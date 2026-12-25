@@ -46,9 +46,7 @@ protected:
 	explicit CargoList(OpenTTDCargoList *state) : state(state) {}
 public:
 	typedef typename Tcont::iterator Iterator;
-	typedef typename Tcont::reverse_iterator ReverseIterator;
 	typedef typename Tcont::const_iterator ConstIterator;
-	typedef typename Tcont::const_reverse_iterator ConstReverseIterator;
 	enum MoveToAction : uint8_t { MTA_BEGIN = 0, MTA_TRANSFER = 0, MTA_DELIVER, MTA_KEEP, MTA_LOAD, MTA_END, NUM_MOVE_TO_ACTION = MTA_END };
 	OpenTTDCargoList *RustOwner() const { return this->state; }
 	void OnCleanPool();

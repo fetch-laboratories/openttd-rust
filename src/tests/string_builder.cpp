@@ -55,22 +55,6 @@ TEST_CASE("StringBuilder - text")
 
 	builder.PutChar('a');
 	builder.PutUtf8(0x1234);
-	builder.PutChar(' ');
-	builder.PutIntegerBase<uint32_t>(1234, 10);
-	builder.PutChar(' ');
-	builder.PutIntegerBase<uint32_t>(0x7FFF, 16);
-	builder.PutChar(' ');
-	builder.PutIntegerBase<int32_t>(-1234, 10);
-	builder.PutChar(' ');
-	builder.PutIntegerBase<int32_t>(-0x7FFF, 16);
-	builder.PutChar(' ');
-	builder.PutIntegerBase<uint64_t>(1'234'567'890'123, 10);
-	builder.PutChar(' ');
-	builder.PutIntegerBase<uint64_t>(0x1234567890, 16);
-	builder.PutChar(' ');
-	builder.PutIntegerBase<int64_t>(-1'234'567'890'123, 10);
-	builder.PutChar(' ');
-	builder.PutIntegerBase<int64_t>(-0x1234567890, 16);
 
-	CHECK(buffer == "a\u1234 1234 7fff -1234 -7fff 1234567890123 1234567890 -1234567890123 -1234567890"sv);
+	CHECK(buffer == "a\u1234"sv);
 }

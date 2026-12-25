@@ -6,7 +6,6 @@
 //! fixture, whose companies are handles the leaves never dereference.
 
 use std::cell::Cell;
-use std::sync::MutexGuard;
 
 use super::*;
 use crate::framerate_type::testing::Effect as Measured;
@@ -61,23 +60,19 @@ extern "C" fn set_current_company(c: u8) {
 /// The info of `company`'s running AI, or null.
 #[expect(unsafe_code, reason = "reads the process-wide core")]
 fn info(company: CompanyID) -> *mut Info {
-    // SAFETY: The module's contract, serialized by the fixture's lock.
+    // SAFETY: The module's contract; the process runs one test.
     unsafe { (*slot(company)).info }
 }
 
 use crate::test_kit::leak;
 
-/// The fixture: the lock, the recording tables bound, and this thread's company and world
+/// The fixture: the recording tables bound, and this thread's company and world
 /// tables installed, with no companies, offline, at competitor speed 4.
 pub(crate) struct Fixture {
-    _lock: MutexGuard<'static, ()>,
     _identity: crate::test_kit::ScopedTls<*const crate::company_identity::Services>,
 }
 impl Fixture {
     pub(crate) fn new() -> Self {
-        let lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         crate::news_func::testing::take();
         crate::window_func::testing::take();
         bind();
@@ -122,7 +117,6 @@ impl Fixture {
         SPEED.set(4);
         take();
         Self {
-            _lock: lock,
             _identity: identity,
         }
     }
@@ -135,7 +129,7 @@ impl Drop for Fixture {
             openttd_rust_ai_release(c);
             c.increment();
         }
-        // SAFETY: The module's contract, serialized by the lock.
+        // SAFETY: The module's contract; the process runs one test.
         unsafe { (*CORE.get()).frame_counter = 0 };
         COMPANIES.with(|c| *c.borrow_mut() = std::ptr::null());
         WORLD.with(|w| *w.borrow_mut() = std::ptr::null());
@@ -151,7 +145,7 @@ pub(crate) fn company(index: u8, ai: bool) -> *mut Host {
         return std::ptr::null_mut();
     }
     let host = crate::script_instance::tests::test_host();
-    // SAFETY: The module's contract, serialized by the fixture's lock.
+    // SAFETY: The module's contract; the process runs one test.
     unsafe { (*slot(CompanyID::from_base(index))).instance = host };
     host
 }

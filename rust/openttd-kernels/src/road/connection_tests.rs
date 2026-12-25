@@ -39,11 +39,10 @@ const STATION: StationID = StationID::from_base(0);
 const fn at(x: u32, y: u32) -> TileIndex {
     TileIndex::from_base(y * 64 + x)
 }
-/// The map and, under the lock, the road type masks.
+/// The map and the road type masks.
 struct Roads {
     map: TestMap,
     _masks: crate::test_kit::RoadTypeMasks,
-    _lock: std::sync::MutexGuard<'static, ()>,
 }
 impl std::ops::Deref for Roads {
     type Target = TestMap;
@@ -74,9 +73,6 @@ extern "C" fn apply_foundation(f: Foundation, slope: Slope) -> crate::services::
 }
 fn map() -> Roads {
     static FREEFORM: bool = true;
-    let lock = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let map = TestMap::new(6, 6)
         .with_shared(|s| {
             s.apply_foundation = apply_foundation;
@@ -98,7 +94,6 @@ fn map() -> Roads {
     Roads {
         map,
         _masks: crate::test_kit::RoadTypeMasks::install(),
-        _lock: lock,
     }
 }
 
@@ -175,8 +170,7 @@ const NEIGHBOURS: [(&str, Make, Sides); 34] = [
         |w, t, d| {
             w.make_canal(t, NONE, 0, || true);
             w.set_water_tile_type(t, crate::water_map::WaterTileType::Lock);
-            let _ = w
-                .types
+            w.types
                 .set_m5(t, World::byte(w.types.m5(t)) | d.to_underlying());
         },
         ALL,

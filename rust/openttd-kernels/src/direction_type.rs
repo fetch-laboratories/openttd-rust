@@ -132,15 +132,10 @@ impl Axis {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Directions(u8);
 
-impl Directions {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Set containing the named element (the element is a bit position).
-    #[must_use]
-    pub const fn from_element(element: Direction) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, element.0))
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    Directions, Direction, u8;
+    EMPTY, from_element, test, with
+);
 
 /// Native `DiagDirections`, retaining every underlying `u8` value.
 #[repr(transparent)]
@@ -148,43 +143,15 @@ impl Directions {
 pub struct DiagDirections(u8);
 crate::strong_typedef_type::impl_base!(DiagDirections, u8; base);
 
-impl DiagDirections {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Set containing the named element (the element is a bit position).
-    #[must_use]
-    pub const fn from_element(element: DiagDirection) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, element.0))
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    DiagDirections, DiagDirection, u8;
+    EMPTY, from_element, test, with
+);
 
 impl Directions {
     /// `for (Direction dir : set)`: the set's directions in ascending order.
     pub fn iter(self) -> impl Iterator<Item = Direction> {
         crate::bitmath_func::SetBitIterator::new(u64::from(self.0)).map(Direction)
-    }
-    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: Direction) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-}
-
-impl DiagDirections {
-    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: DiagDirection) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
     }
 }
 

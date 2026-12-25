@@ -6,10 +6,6 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StoryPageElementID(u16);
 crate::strong_typedef_type::impl_base!(StoryPageElementID, u16);
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (story_type.h)"
-)]
 impl StoryPageElementID {
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);
@@ -23,10 +19,6 @@ impl StoryPageElementID {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StoryPageID(u16);
 crate::strong_typedef_type::impl_base!(StoryPageID, u16);
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (story_type.h)"
-)]
 impl StoryPageID {
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);

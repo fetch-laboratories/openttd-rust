@@ -18,8 +18,8 @@ use crate::company_type::CompanyID;
 use crate::goal_type::{GoalID, GoalType, GoalTypeID};
 use crate::industrytype::NativeVec;
 use crate::owned_bytes;
-use crate::pool::{PoolCore, PoolId, PoolRecord, RecordPool};
-use crate::raw_field::{read_field, write_field};
+use crate::pool::{PoolCore, RecordPool, pool_record};
+use crate::raw_field::record_accessors;
 use crate::services::ByteSpan;
 
 crate::abi::shared_records! {
@@ -58,32 +58,7 @@ impl Goal {
     }
 }
 
-impl PoolRecord for Goal {
-    type Index = GoalID;
-    const NAME: &'static str = "Goal";
-    const MAX_SIZE: usize = GoalID::End.base() as usize;
-    const GROWTH_STEP: usize = 64;
-
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
-    )]
-    fn id(index: usize) -> GoalID {
-        GoalID::from_base(index as u16)
-    }
-
-    #[expect(unsafe_code, reason = "the address of the pool item's field")]
-    fn index_address(item: *mut Self) -> *mut GoalID {
-        // SAFETY: The pool passes the address of an item; no reference is formed.
-        unsafe { &raw mut (*item).index }
-    }
-}
-
-impl PoolId for GoalID {
-    fn index(self) -> usize {
-        usize::from(self.base())
-    }
-}
+pool_record!(Goal, GoalID(u16), "Goal", 64);
 
 /// `_goal_pool`: the pool with all goals.
 pub(crate) static GOAL_POOL: RecordPool<Goal> = RecordPool::new();
@@ -116,24 +91,19 @@ impl GoalRef {
     }
 }
 
+impl GoalRef {
+    record_accessors! {
+        self => self.0;
+        get index: GoalID;
+        get company: CompanyID;
+        set r#type, set_type: GoalType;
+        set dst, set_dst: GoalTypeID;
+        both completed, set_completed: bool;
+    }
+}
+
 #[expect(unsafe_code, reason = "field-sized access to a live goal")]
 impl GoalRef {
-    /// `index`.
-    pub(crate) fn index(self) -> GoalID {
-        read_field!(self.0, index)
-    }
-    /// `company`.
-    pub(crate) fn company(self) -> CompanyID {
-        read_field!(self.0, company)
-    }
-    /// `type = value`.
-    pub(crate) fn set_type(self, value: GoalType) {
-        write_field!(self.0, r#type, value);
-    }
-    /// `dst = value`.
-    pub(crate) fn set_dst(self, value: GoalTypeID) {
-        write_field!(self.0, dst, value);
-    }
     /// `text = value`, whose bytes may be the text's own.
     pub(crate) fn set_text(self, value: ByteSpan) {
         // SAFETY: The live record's text; the command's span is readable for the call.
@@ -143,14 +113,6 @@ impl GoalRef {
     pub(crate) fn set_progress(self, value: ByteSpan) {
         // SAFETY: The live record's text; the command's span is readable for the call.
         unsafe { owned_bytes::assign(&raw mut (*self.0).progress, value) };
-    }
-    /// `completed`.
-    pub(crate) fn completed(self) -> bool {
-        read_field!(self.0, completed)
-    }
-    /// `completed = value`.
-    pub(crate) fn set_completed(self, value: bool) {
-        write_field!(self.0, completed, value);
     }
     /// `delete this`: the record is dead afterwards.
     pub(crate) fn delete(self) {

@@ -590,12 +590,12 @@ pub(crate) fn get_translated_industry_tile_id(gfx: IndustryGfx) -> IndustryGfx {
     }
 }
 /// Give every tile spec `INVALID_INDUSTRYTILE` as its override, as `ResetIndustries` leaves
-/// them, for a test that holds `town::tests::GLOBAL_LOCK` and reads a tile's gfx: the test
+/// them, for a test that reads a tile's gfx: the test
 /// process's specs start zeroed, and no test sets an override.
 #[cfg(test)]
 pub(crate) fn clear_test_overrides() {
     for gfx in 0..IndustryGfx::NUM_INDUSTRYTILES.base() {
-        // SAFETY: Slots of the static array, serialized by the test lock.
+        // SAFETY: Slots of the static array, which the process's one test reaches.
         unsafe {
             (*get_industry_tile_spec(IndustryGfx::from_base(gfx)))
                 .grf_prop
@@ -759,11 +759,7 @@ crate::abi::layouts! {
 mod tests {
     #[test]
     fn spec_indices_follow_native_assertion_policy() {
-        if crate::services_assert::isolate_test_record(
-            "industrytype::tests::spec_indices_follow_native_assertion_policy",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let mut values = [0_u8; 2];
         let base = values.as_mut_ptr();
         assert_eq!(super::spec_index(base, 1, 2), base.wrapping_add(1));
@@ -783,7 +779,6 @@ mod tests {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryLifeType(u8);
 
-#[allow(non_upper_case_globals)]
 impl IndustryLifeType {
     /// Like mines
     pub const Extractive: Self = Self(0);
@@ -852,7 +847,6 @@ impl IndustryConstructionType {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryBehaviour(u8);
 
-#[allow(non_upper_case_globals)]
 impl IndustryBehaviour {
     /// periodically plants fields around itself (temp and arctic farms)
     pub const PlantFields: Self = Self(0);
@@ -913,7 +907,6 @@ crate::base_bitset_type::impl_enum_bitset!(
 pub struct IndustryTileSpecialFlag(u8);
 crate::enum_type::impl_underlying!(IndustryTileSpecialFlag, u8; #[cfg(test)] to_underlying);
 
-#[allow(non_upper_case_globals)]
 impl IndustryTileSpecialFlag {
     /// Callback 0x26 needs random bits
     pub const NextFrameRandomBits: Self = Self(0);

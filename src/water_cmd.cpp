@@ -98,7 +98,7 @@ CommandCost CmdBuildLock(DoCommandFlags flags, TileIndex tile)
 	return cost;
 }
 /* Rust water.rs and water_cmd.rs keep these water.h values and the three-part lock table. */
-static_assert(RIVER_OFFSET_DESERT_DISTANCE == 5 && to_underlying(LockPart::End) == 3);
+static_assert(to_underlying(LockPart::End) == 3);
 const OpenTTDWaterCommandServices &GetRustWaterCommandServices() noexcept
 {
 	static const OpenTTDWaterCommandServices services{
@@ -489,16 +489,11 @@ const OpenTTDWaterGroundServices &GetRustWaterGroundServices() noexcept
 		.cost = &GetRustCommandCostServices(),
 		.rail_commands = &GetRustRailCommandServices(),
 		.road = &GetRustRoadLeaves(),
-		.signal_context = GetRustSignalContext,
 		.train = &GetTrainServices(),
 		.vehicles = &GetRustVehicleServices(),
 		.water_regions = openttd_rust_water_regions,
 	};
 	return services;
-}
-void TileLoop_Water(uint32_t tile) noexcept
-{
-	openttd_rust_water_tile_loop(tile, &GetRustWaterGroundServices(), &GetRustSharedServices());
 }
 
 
@@ -513,14 +508,8 @@ static bool ClickTile_Water(TileIndex tile)
 
 extern const TileTypeProcs _tile_type_water_procs = {
 	DrawTile_Water,           // draw_tile_proc
-	nullptr, // Rust movement owner dispatches directly.
 	nullptr,                     // add_accepted_cargo_proc
 	GetTileDesc_Water,        // get_tile_desc_proc
-	nullptr, // Rust movement owner dispatches directly.
 	ClickTile_Water,          // click_tile_proc
-	TileLoop_Water,           // tile_loop_proc
-	nullptr,                 // Rust ownership dispatcher calls the owner directly.
 	nullptr,                     // add_produced_cargo_proc
-	nullptr, // Rust movement owner dispatches directly.
-	nullptr, // Rust movement owner dispatches directly.
 };

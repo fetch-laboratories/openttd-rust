@@ -11,15 +11,15 @@
 //! game-state mutex.
 #![deny(unsafe_code)]
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{
     SaveLoad, SaveLoadCompat, slc_var, sleg_condsstr, sleg_condvar, sleg_sstr,
 };
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, autolength, corrupt,
-    iterate_array, set_array_index,
+    OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, autolength, corrupt, iterate_array,
+    set_array_index,
 };
 use crate::company_type::{CompanyID, MAX_COMPANIES};
 use crate::debug::{Bytes, debug};
@@ -344,13 +344,7 @@ impl AiplChunkHandler {
 }
 
 impl RustChunkHandler for AiplChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"AIPL")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"AIPL", CH_TABLE);
 
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(services, &ai_company_desc(), &AI_COMPANY_SL_COMPAT)?;

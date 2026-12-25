@@ -498,22 +498,4 @@ inline TileIndex TileAddByDiagDir(TileIndex tile, DiagDirection dir)
 	return TileAdd(tile, TileOffsByDiagDir(dir));
 }
 
-/**
- * Get a random tile out of a given seed.
- * @param r the random 'seed'
- * @return a valid tile
- */
-inline TileIndex RandomTileSeed(uint32_t r)
-{
-	return Map::WrapToMap(TileIndex{r});
-}
-
-/**
- * Get a valid random tile.
- * @note a define so 'random' gets inserted in the place where it is actually
- *       called, thus making the random traces more explicit.
- * @return a valid tile
- */
-#define RandomTile() RandomTileSeed(Random())
-
 #endif /* MAP_FUNC_H */

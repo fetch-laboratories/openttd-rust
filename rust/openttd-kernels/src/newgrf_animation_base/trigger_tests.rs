@@ -177,12 +177,9 @@ fn animation_table(shared: &'static crate::services::Services) -> crate::animate
     }
 }
 
-/// Run `f` over a map and a station pool with every resolver's table installed; the lock
-/// serializes the process-wide registries, which are restored after it.
+/// Run `f` over a map and a station pool with every resolver's table installed in
+/// the process-wide registries, which are restored after it.
 fn run(stations: &TestStations, f: impl FnOnce(&TestMap)) {
-    let _guard = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let groups = leak(crate::newgrf_spritegroup::native_table(answer));
     #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
     thread_local! {
@@ -826,7 +823,7 @@ fn airport_triggers_visit_the_listening_tiles() {
     stations.add(OTHER, |_| {});
     run(&stations, |map| {
         let _specs = crate::newgrf_airport::fixture::Specs::install();
-        // SAFETY: The fixture's slots, which nothing else reaches under its lock.
+        // SAFETY: The fixture's slots, which nothing else reaches in a process with one test.
         unsafe {
             let airport = crate::newgrf_airport::AirportSpec::slot(0);
             (*airport).grf_prop.override_id =

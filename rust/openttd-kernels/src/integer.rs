@@ -105,11 +105,7 @@ pub(crate) mod tests {
     /// `ParseIntegerBase` asserts a supported base after the base-0 prefixes.
     #[test]
     fn parse_asserts_a_supported_base() {
-        if crate::services_assert::isolate_test_exit(
-            "integer::tests::parse_asserts_a_supported_base",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let _ = super::parse(b"12", 7, 32, false, false);
         unreachable!("base 7 fails the assertion");
     }
@@ -117,11 +113,7 @@ pub(crate) mod tests {
     /// `SkipIntegerBase` reaches `assert(false)` for an unsupported base.
     #[test]
     fn skip_asserts_a_supported_base() {
-        if crate::services_assert::isolate_test_exit(
-            "integer::tests::skip_asserts_a_supported_base",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let _ = super::skip(b"12", 7);
         unreachable!("base 7 fails the assertion");
     }

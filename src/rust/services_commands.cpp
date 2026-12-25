@@ -16,7 +16,6 @@
 #include "landscape_command_ffi.h"
 #include "services_ffi.h"
 #include "session_ffi.h"
-#include "signal_ffi.h"
 #include "../command_func.h"
 #include "../command_type.h"
 #include "../error.h"
@@ -101,7 +100,6 @@ const OpenTTDCommandServices &GetRustCommandServices() noexcept
 		.landscape_commands = []() noexcept { return &GetRustLandscapeCommandServices(); },
 		.shared = &GetRustSharedServices(),
 		.shift_pressed = CommandShiftPressed,
-		.signals = &GetRustSignalServices(),
 	};
 	return services;
 }

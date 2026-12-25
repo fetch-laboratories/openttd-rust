@@ -12,24 +12,18 @@
 use super::*;
 use crate::cargopacket::openttd_rust_cargo_packet_new;
 use std::cell::{Cell, RefCell};
-use std::sync::MutexGuard;
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
     /// The raw draws `random_range` scales, in order; zero once they run out.
     static DRAWS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
 }
-/// The production packet pool in a test: it holds the lock of the process-wide state, starts
-/// empty and is checked and left empty.
-pub(crate) struct Packets {
-    _lock: MutexGuard<'static, ()>,
-}
-/// Take the packet pool. The caller holds no `GLOBAL_LOCK`.
+/// The production packet pool in a test: it starts empty and is
+/// checked and left empty.
+pub(crate) struct Packets;
+/// Take the packet pool.
 pub(crate) fn packets() -> Packets {
-    let lock = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     assert_eq!(CARGOPACKET_POOL.num_items(), 0);
-    Packets { _lock: lock }
+    Packets
 }
 impl Drop for Packets {
     fn drop(&mut self) {
@@ -49,7 +43,7 @@ impl Drop for Packets {
 fn while_full<T>(operation: impl FnOnce() -> T) -> T {
     let items = CARGOPACKET_POOL.num_items();
     assert!(items > 0);
-    // SAFETY: The pool's live descriptor, serialised by the lock the test holds.
+    // SAFETY: The pool's live descriptor, which the process's one test reaches.
     let set_max_size = |size| unsafe {
         std::mem::replace(
             &mut (*crate::pool::PoolCore::descriptor(CARGOPACKET_POOL.core())).max_size,
@@ -86,15 +80,7 @@ thread_local! {
     static SHARED: crate::services::Services = crate::services::fixture(std::ptr::null_mut(), draw);
 }
 fn install_map() {
-    crate::map_func::fixture::set(
-        crate::map_func::TileTypeAllocation {
-            base: std::ptr::null(),
-            extended: std::ptr::null(),
-            count: 256 * 256,
-            assertions: true,
-        },
-        8,
-    );
+    crate::map_func::fixture::without_tiles(8, 256 * 256, true);
 }
 pub(crate) fn services() -> Services {
     install_map();
@@ -291,23 +277,16 @@ fn split_denied_preserves_packet_before_share_arithmetic() {
     unsafe { CargoPacket::delete(held) };
 }
 
-#[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
-thread_local! {
-    static FAILED_CHECKS: Cell<u32> = const { Cell::new(0) };
-}
-extern "C" fn record_failed_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-    FAILED_CHECKS.with(|failed| failed.set(failed.get() + 1));
-}
 /// Failed native checks while running `operation`. None may fail between two
 /// operations: the count is zero on entry, and taking it resets it.
-fn failed_checks(operation: impl FnOnce()) -> u32 {
+fn failed_checks(operation: impl FnOnce()) -> usize {
     assert_eq!(
-        FAILED_CHECKS.get(),
+        crate::services_assert::failure_count(),
         0,
         "a native check failed outside an operation"
     );
     operation();
-    FAILED_CHECKS.replace(0)
+    crate::services_assert::take_failure_count()
 }
 
 /// Runs in an isolated child, the only process whose policy counts failed checks.
@@ -317,12 +296,7 @@ fn failed_checks(operation: impl FnOnce()) -> u32 {
     reason = "the fixture builds, reads or frees raw lists, packets and records"
 )]
 fn cargo_packet_preconditions_call_the_native_check_once() {
-    if crate::services_assert::isolate_test_check(
-        "cargo_storage::tests::cargo_packet_preconditions_call_the_native_check_once",
-        record_failed_check,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     let _pool = packets();
     let service = services();
     let shared = service.shared();
@@ -383,7 +357,7 @@ fn cargo_packet_preconditions_call_the_native_check_once() {
             CargoPacket::delete(made.get());
         }
     }
-    assert_eq!(FAILED_CHECKS.get(), 0);
+    assert_eq!(crate::services_assert::failure_count(), 0);
 }
 
 #[expect(
@@ -519,17 +493,12 @@ fn check_return_and_reroute_list_assertions(s: &Services) {
 /// child, the only process whose policy counts failed checks.
 #[test]
 fn list_assertions_reach_the_native_policy() {
-    if crate::services_assert::isolate_test_check(
-        "cargo_storage::tests::list_assertions_reach_the_native_policy",
-        record_failed_check,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     let _pool = packets();
     let s = services();
     check_stage_and_append_list_assertions(&s);
     check_return_and_reroute_list_assertions(&s);
-    assert_eq!(FAILED_CHECKS.get(), 0);
+    assert_eq!(crate::services_assert::failure_count(), 0);
 }
 
 #[test]
@@ -539,15 +508,7 @@ fn list_assertions_reach_the_native_policy() {
 )]
 fn canonical_packet_defaults_and_rectangular_map_coordinates() {
     let service = services();
-    crate::map_func::fixture::set(
-        crate::map_func::TileTypeAllocation {
-            base: std::ptr::null(),
-            extended: std::ptr::null(),
-            count: 512 * 256,
-            assertions: true,
-        },
-        9,
-    );
+    crate::map_func::fixture::without_tiles(9, 512 * 256, true);
     let shared = service.shared();
     let mut observed = CargoPacket::new(CargoPacketID::Begin);
     let packet = &raw mut observed;
@@ -809,11 +770,9 @@ mod payment {
     reason = "the fixture builds, reads or frees raw lists, packets and records"
 )]
 fn stage_order_and_payment_getter_reentry() {
-    // Holds the lock of the process-wide pools.
     let _pool = packets();
     let industries = crate::industry::record::fixture::TestIndustries::new();
     industries.add_at(9, |_| ());
-    let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
     let (service, state, front, _registry) = payment::fixture();
     let veh = list(true);
     let st = list(false);
@@ -989,7 +948,6 @@ fn merge_age_invalidation_and_pool_failure_fallback() {
 )]
 fn all_forced_unloading_selectors() {
     let _pool = packets();
-    let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
     let (s, state, front, _registry) = payment::fixture();
     for (unload_type, action) in [
         (OrderUnloadType::NoUnload, MoveToAction::MTA_KEEP),

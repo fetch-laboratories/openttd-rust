@@ -602,21 +602,21 @@ fn convert_bridge_tile(s: &Shared, w: &World<'_>, t: TileIndex) {
 
                 /* MakeRoadNormal */
                 w.set_tile_type(t, TileType::MP_ROAD);
-                let _ = m.set_m2(t, town.base());
-                let _ = m.set_m3(t, 0);
+                m.set_m2(t, town.base());
+                m.set_m3(t, 0);
                 let bits = if axis == Axis::AXIS_X {
                     RoadBits::ROAD_Y
                 } else {
                     RoadBits::ROAD_X
                 };
-                let _ = m.set_m5(
+                m.set_m5(
                     t,
                     bits.to_underlying() | RoadTileType::Normal.to_underlying() << 6,
                 );
                 let mut m6 = World::byte(m.m6(t));
                 sb_u8(&mut m6, 2, 4, 0);
-                let _ = m.set_m6(t, m6);
-                let _ = m.set_m7(t, 1 << 6);
+                m.set_m6(t, m6);
+                m.set_m7(t, 1 << 6);
                 w.set_road_owner(t, RoadTramType::RTT_TRAM, Owner::OWNER_NONE);
             }
         } else if gb_u8(m5, 3, 2) == 0 {
@@ -635,7 +635,7 @@ fn convert_bridge_tile(s: &Shared, w: &World<'_>, t: TileIndex) {
         let dir = reverse_diag_dir(xyns_to_diag_dir(axis, u32::from(north_south)));
         let kind = gb_u8(m5, 1, 2);
 
-        let _ = m.set_m5(t, 1 << 7 | kind << 2 | dir.to_underlying());
+        m.set_m5(t, 1 << 7 | kind << 2 | dir.to_underlying());
     }
 }
 
@@ -755,7 +755,7 @@ fn reset_tree_counters(s: &Shared) {
         if w.is_tile_type(t, TileType::MP_TREES) {
             let mut m2 = World::word(w.types.m2(t));
             sb_u16(&mut m2, 0, 4, 0);
-            let _ = w.types.set_m2(t, m2);
+            w.types.set_m2(t, m2);
         }
     }
 }

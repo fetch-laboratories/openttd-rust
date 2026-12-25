@@ -1498,9 +1498,6 @@ impl PackCommand for CmdBuildRailStation {
 }
 
 impl Ctx<'_> {
-    fn rail(&self) -> &RailCommandServices {
-        unsafe { &*self.s.rail }
-    }
     /// `CheckIfAuthorityAllowsNewStation`.
     fn check_if_authority_allows_new_station(
         &self,
@@ -2396,11 +2393,8 @@ struct CmdRemoveFromRailBaseStation {
 }
 
 impl Ctx<'_> {
-    fn signals(&self) -> crate::signal::Context {
-        crate::signal::Context {
-            shared: self.s.shared,
-            native: self.rail().signal,
-        }
+    fn signals(&self) -> crate::signal::Signals<'_> {
+        crate::signal::Signals::new(self.shared)
     }
     /// A nested `Command<...>::Do(flags, tile, ...)` running `body` with the
     /// nested command's flags.
@@ -4881,9 +4875,10 @@ impl PackCommand for CmdRemoveFromRailStation {
 impl Ctx<'_> {
     /// `IsPossibleDockingTile`.
     fn is_possible_docking_tile(&self, t: TileIndex) -> bool {
-        match crate::map_func::World::new(self.shared).kind(t) {
+        let world = crate::map_func::World::new(self.shared);
+        native_assert!(world.assertions() => world.is_valid_tile(t));
+        match world.kind(t) {
             TileType::MP_WATER => {
-                let world = crate::map_func::World::new(self.shared);
                 if world.is_lock(t) && world.get_lock_part(t) == LockPart::Middle {
                     return false;
                 }
@@ -5002,14 +4997,17 @@ impl Ctx<'_> {
     /// tiles around a removed dock, if the tile has no neighbours which would
     /// keep it as a docking tile.
     fn clear_docking_tiles_checking_neighbours(&self, tile: TileIndex) {
+        let world = crate::map_func::World::new(self.shared);
+        native_assert!(world.assertions() => world.is_valid_tile(tile));
+
         /* Clear and maybe re-set docking tile */
         for d in DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END) {
             let docking_tile = tile + self.map().tile_offs_by_diag_dir(d);
-            if !crate::map_func::World::new(self.shared).is_valid_tile(docking_tile) {
+            if !world.is_valid_tile(docking_tile) {
                 continue;
             }
             if self.is_possible_docking_tile(docking_tile) {
-                crate::map_func::World::new(self.shared).set_docking_tile(docking_tile, false);
+                world.set_docking_tile(docking_tile, false);
                 self.check_for_docking_tile(docking_tile);
             }
         }
@@ -6224,7 +6222,7 @@ pub(crate) fn closest_deleted_station_fixture(
 #[cfg(test)]
 mod docking_tests {
     use crate::direction_type::DiagDirection;
-    use crate::map_func::{TileTypeAllocation, fixture};
+    use crate::map_func::fixture;
     use crate::tile_type::TileIndex;
 
     /// The docking area of a live station.
@@ -6245,42 +6243,15 @@ mod docking_tests {
     /// buoy; a neighbour past the map is not valid and is not read.
     #[test]
     fn docking_neighbours_wrap_at_the_north_edge_under_native_debug() {
-        if crate::services_assert::isolate_test_record(
-            "station_cmd::docking_tests::docking_neighbours_wrap_at_the_north_edge_under_native_debug",
-        ) {
-            return;
-        }
-        let mut base: Vec<_> = (0..64 * 64)
-            .map(|_| crate::map_func::BaseTileLayout {
-                r#type: crate::tile_type::TileType::MP_INDUSTRY.to_underlying() << 4,
-                height: 0,
-                m2: 0,
-                m1: 0,
-                m3: 0,
-                m4: 0,
-                m5: 0,
-            })
-            .collect();
-        let mut extended: Vec<_> = (0..64 * 64)
-            .map(|_| crate::map_func::ExtendedTileLayout {
-                m6: 0,
-                m7: 0,
-                m8: 0,
-            })
-            .collect();
-        // The buoys themselves are clear tiles.
-        base[320].r#type = crate::tile_type::TileType::MP_CLEAR.to_underlying() << 4;
-        base[0].r#type = crate::tile_type::TileType::MP_CLEAR.to_underlying() << 4;
-        fixture::set(
-            TileTypeAllocation {
-                // Write-capable: production stores through the descriptor.
-                base: base.as_mut_ptr().cast_const(),
-                extended: extended.as_mut_ptr().cast_const(),
-                count: 64 * 64,
-                assertions: true,
-            },
-            6,
-        );
+        crate::services_assert::isolate_test!(isolate_test_record);
+        fixture::install(6, 64 * 64, 64 * 64, true, |base, _| {
+            for tile in base.iter_mut() {
+                tile.r#type = crate::tile_type::TileType::MP_INDUSTRY.to_underlying() << 4;
+            }
+            // The buoys themselves are clear tiles.
+            base[320].r#type = crate::tile_type::TileType::MP_CLEAR.to_underlying() << 4;
+            base[0].r#type = crate::tile_type::TileType::MP_CLEAR.to_underlying() << 4;
+        });
         let movement = crate::test_tables::MOVEMENT;
         let mut shared = crate::test_tables::SHARED;
         shared.map = fixture::statics();
@@ -6327,13 +6298,13 @@ mod docking_tests {
             // A docking tile is a water tile.
             world.make_sea(tile, || false);
             for &neighbour in read {
-                let _ = world.types.set_m2(TileIndex::from_base(neighbour), 1);
+                world.types.set_m2(TileIndex::from_base(neighbour), 1);
                 world.set_docking_tile(tile, false);
                 super::Ctx::area_clear(crate::base_station_base::docking_station(station));
                 crate::map_func::with_native_debug(true, || ctx.check_for_docking_tile(tile));
                 assert_eq!(docking_area(station), (tile, 1, 1), "neighbour {neighbour}");
                 assert!(world.is_docking_tile(tile));
-                let _ = world.types.set_m2(TileIndex::from_base(neighbour), 0);
+                world.types.set_m2(TileIndex::from_base(neighbour), 0);
             }
             assert_eq!(crate::services_assert::failure_count(), 0, "buoy {buoy}");
         }
@@ -6344,26 +6315,62 @@ mod docking_tests {
                 .tile_add_by_diag_dir(TileIndex::from_base(320), DiagDirection::DIAGDIR_NE);
         });
         assert_eq!(crate::services_assert::failure_count(), 1);
-        fixture::set(
-            TileTypeAllocation {
-                base: std::ptr::null(),
-                extended: std::ptr::null(),
-                count: 0,
-                assertions: true,
-            },
-            6,
-        );
+    }
+
+    /// `IsPossibleDockingTile` and `ClearDockingTilesCheckingNeighbours` assert
+    /// `IsValidTile` first: a void tile fails each check once under the native assertion policy
+    /// only, a clear tile never, and neither is a docking tile.
+    #[test]
+    #[expect(unsafe_code, reason = "builds the context over the test's tables")]
+    fn docking_checks_assert_a_valid_tile_under_the_policy_only() {
+        if crate::services_assert::isolate_test_record(
+            "station_cmd::docking_tests::docking_checks_assert_a_valid_tile_under_the_policy_only",
+        ) {
+            return;
+        }
+        let void = TileIndex::from_base(63 * 64 + 5);
+        let clear = TileIndex::from_base(5 * 64 + 5);
+        for assertions in [true, false] {
+            let map = fixture::TestMap::with_assertions(6, 6, assertions);
+            map.with_world(|world| crate::void_map::make_void(world, void, || true));
+            let shared = crate::test_kit::leak(crate::services::Services {
+                map: fixture::statics(),
+                movement: crate::test_kit::leak(crate::test_tables::MOVEMENT),
+                ..crate::test_tables::SHARED
+            });
+            let table = super::CommandServicesTable {
+                shared,
+                cost: &crate::test_tables::COMMAND_COSTS,
+                command: &crate::test_tables::COMMANDS,
+                ..crate::test_tables::STATION_COMMANDS
+            };
+            // SAFETY: Every table outlives the context; no map reset occurs.
+            let ctx = unsafe { super::Ctx::new(&raw const table) };
+            for (tile, failures) in [(clear, 0), (void, usize::from(assertions))] {
+                crate::services_assert::clear_failures();
+                assert!(!ctx.is_possible_docking_tile(tile));
+                assert_eq!(
+                    crate::services_assert::take_failure_count(),
+                    failures,
+                    "possible, tile {}, policy {assertions}",
+                    tile.base()
+                );
+                ctx.clear_docking_tiles_checking_neighbours(tile);
+                assert_eq!(
+                    crate::services_assert::take_failure_count(),
+                    failures,
+                    "clear, tile {}, policy {assertions}",
+                    tile.base()
+                );
+            }
+        }
     }
 
     /// `AirportGetNearestTown` asserts `Town::GetNumItems() > 0` first. With no town
     /// the check fails under the native assertion policy only.
     #[test]
     fn nearest_town_of_an_airport_asserts_a_town_exists_under_the_policy_only() {
-        if crate::services_assert::isolate_test_record(
-            "station_cmd::docking_tests::nearest_town_of_an_airport_asserts_a_town_exists_under_the_policy_only",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let movement = crate::test_tables::MOVEMENT;
         let mut shared = crate::test_tables::SHARED;
         shared.map = fixture::statics();
@@ -6378,15 +6385,7 @@ mod docking_tests {
             ..crate::newgrf_airport::AirportSpec::DEFAULT
         };
         for assertions in [true, false] {
-            fixture::set(
-                TileTypeAllocation {
-                    base: std::ptr::null(),
-                    extended: std::ptr::null(),
-                    count: 0,
-                    assertions,
-                },
-                6,
-            );
+            fixture::without_tiles(6, 0, assertions);
             crate::services_assert::clear_failures();
             // SAFETY: Every table outlives the context; no map reset occurs.
             let ctx = unsafe { super::Ctx::new(&raw const table) };
@@ -6403,15 +6402,6 @@ mod docking_tests {
                 "policy {assertions}"
             );
         }
-        fixture::set(
-            TileTypeAllocation {
-                base: std::ptr::null(),
-                extended: std::ptr::null(),
-                count: 0,
-                assertions: true,
-            },
-            6,
-        );
     }
 }
 

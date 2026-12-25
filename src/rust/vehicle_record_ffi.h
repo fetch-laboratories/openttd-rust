@@ -46,17 +46,6 @@ struct VehicleSpriteSeq {
 		this->seq[0].pal = 0;
 	}
 
-	/**
-	 * Copy data from another sprite sequence, while dropping all recolouring information.
-	 */
-	void CopyWithoutPalette(const VehicleSpriteSeq &src)
-	{
-		this->count = src.count;
-		for (uint i = 0; i < src.count; ++i) {
-			this->seq[i].sprite = src.seq[i].sprite;
-			this->seq[i].pal = 0;
-		}
-	}
 
 	void GetBounds(Rect *bounds) const;
 	void Draw(int x, int y, PaletteID default_pal, bool force_pal) const;

@@ -88,10 +88,6 @@ pub const RATING_ROAD_NEEDED_PERMISSIVE: i32 = RATING_MINIMUM;
 pub struct TownID(u16);
 crate::strong_typedef_type::impl_base!(TownID, u16);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (town_type.h)"
-)]
 impl TownID {
     /// Native `TownID::Invalid()`.
     pub const Invalid: Self = Self(u16::MAX);
@@ -101,10 +97,6 @@ impl TownID {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TownExpandMode(u8);
-#[allow(
-    non_upper_case_globals,
-    reason = "original town_type.h TownExpandMode enumerators"
-)]
 impl TownExpandMode {
     /// Allow town to place buildings.
     pub const Buildings: Self = Self(0);
@@ -117,22 +109,11 @@ impl TownExpandMode {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TownExpandModes(u8);
 crate::strong_typedef_type::impl_base!(TownExpandModes, u8);
+crate::base_bitset_type::impl_enum_bitset!(
+    TownExpandModes, TownExpandMode, u8;
+    from_element, test, with
+);
 impl TownExpandModes {
-    /// Native element-to-set conversion.
-    #[must_use]
-    pub const fn from_element(element: TownExpandMode) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, element.0))
-    }
-    /// Native set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-    /// Native `Test` of one element.
-    #[must_use]
-    pub const fn test(self, element: TownExpandMode) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
     /// `BaseBitSet::None`: whether no mode is in the set.
     #[must_use]
     pub const fn none(self) -> bool {
@@ -148,10 +129,6 @@ impl std::ops::BitOr for TownExpandMode {
     }
 }
 
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (town_type.h)"
-)]
 impl TownID {
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);

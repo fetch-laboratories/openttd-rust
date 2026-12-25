@@ -4,7 +4,7 @@
 #![deny(unsafe_code)]
 
 use super::chunks::{self, Registered, RustChunkHandler};
-use super::tests::{CODEC_TEST, SERVICES};
+use super::tests::SERVICES;
 use super::{
     OpenTTDSaveLoadServices, SaveLoadAction, SaveLoadVersion, Status, codec, dumper_close,
     dumper_open, dumper_size, shared,
@@ -27,9 +27,8 @@ pub(crate) extern "C" fn test_sprite_groups() -> *const crate::newgrf_spritegrou
     }))
 }
 
-/// The serialized test codec, with the version of the file it reads or writes.
+/// The test codec, with the version of the file it reads or writes.
 pub(crate) struct TestCodec {
-    _lock: crate::test_kit::FixtureGuard,
     version: Box<u16>,
     minor_version: Box<u8>,
     shared_services: Box<crate::services::Services>,
@@ -48,10 +47,8 @@ impl TestCodec {
         extern "C" fn unused_random(_: *mut c_void) -> u32 {
             unreachable!()
         }
-        let lock = CODEC_TEST.lock();
         crate::debug::tests::take();
         let mut codec = Self {
-            _lock: lock,
             version: Box::new(version.0),
             minor_version: Box::new(0),
             shared_services: Box::new(crate::services::Services {

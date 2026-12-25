@@ -543,8 +543,7 @@ pub(crate) fn exchange_roadtypes_tram(mask: RoadTypes) -> RoadTypes {
 }
 
 /// The default road type table's classification, `ROADTYPE_ROAD` a road type and `ROADTYPE_TRAM` a
-/// tram type, for a test that holds the game-state lock until this drops, which restores the
-/// previous masks.
+/// tram type, until this drops, which restores the previous masks.
 #[cfg(test)]
 pub(crate) struct DefaultRoadTypeMasks([RoadTypes; 2]);
 #[cfg(test)]
@@ -1544,13 +1543,12 @@ mod tests {
         TYPES.with(Cell::get)
     }
 
-    /// Run `f` with the recording registry installed and the labels `labels` in place, under
-    /// the game-state test lock, restoring the installed table and the road masks after.
+    /// Run `f` with the recording registry installed and the labels `labels` in place,
+    /// restoring the installed table and the road masks after.
     fn with_recording_registry<R>(
         labels: [u32; 64],
         f: impl FnOnce() -> R,
     ) -> (R, Vec<(&'static str, usize, u64)>) {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let shared: &'static Shared = Box::leak(Box::new(Shared {
             rail_type_info,
             rail_type_label: rail_label,

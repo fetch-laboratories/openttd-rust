@@ -127,7 +127,6 @@ mod tests {
     use crate::depot_base::DepotRef;
     use crate::depot_base::fixture::TestDepots;
     use crate::depot_type::DepotID;
-    use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
     use crate::services::{ByteSpan, CommandCost, Cost};
     use crate::tile_type::{TileIndex, TileType};
     use crate::window_func::testing::{Effect, observe, take};
@@ -174,37 +173,11 @@ mod tests {
     /// A depot table of test doubles over a map whose tile `XY` is a road depot of company
     /// `OWNER` (`MP_ROAD`, `RoadTileType::Depot` in m5 bits 6..7, the owner in m1).
     fn services() -> &'static Services {
-        let base: Box<[BaseTileLayout]> = (0..4)
-            .map(|i| BaseTileLayout {
-                r#type: if i == XY {
-                    TileType::MP_ROAD.to_underlying() << 4
-                } else {
-                    0
-                },
-                height: 0,
-                m2: 0,
-                m1: if i == XY { OWNER } else { 0 },
-                m3: 0,
-                m4: 0,
-                m5: if i == XY { 0x80 } else { 0 },
-            })
-            .collect();
-        let extended: Box<[ExtendedTileLayout]> = (0..4)
-            .map(|_| ExtendedTileLayout {
-                m6: 0,
-                m7: 0,
-                m8: 0,
-            })
-            .collect();
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: Box::into_raw(base).cast::<BaseTileLayout>(),
-                extended: Box::into_raw(extended).cast::<ExtendedTileLayout>(),
-                count: 4,
-                assertions: true,
-            },
-            1,
-        );
+        crate::map_func::fixture::install(1, 4, 4, true, |base, _| {
+            let tile = &mut base[XY as usize];
+            tile.r#type = TileType::MP_ROAD.to_underlying() << 4;
+            (tile.m1, tile.m5) = (OWNER, 0x80);
+        });
         let shared: &'static crate::services::Services =
             Box::leak(Box::new(crate::services::Services {
                 map: crate::map_func::fixture::statics(),
@@ -242,9 +215,6 @@ mod tests {
     /// 23 | ID`.
     #[test]
     fn rename_depot_dirties_the_orders_depot_and_depot_list_windows_in_order() {
-        let _lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let s = services();
         let depots = TestDepots::new();
         let d = depots.add_at(ID.base(), |d| d.xy = TileIndex::from_base(XY));

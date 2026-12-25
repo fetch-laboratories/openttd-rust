@@ -536,11 +536,10 @@ impl TileFields<'_> {
 macro_rules! map_stores {
     ($array:ident: $layout:ty => $($setter:ident . $field:ident: $scalar:ty),*) => {$ (
         #[inline]
-        pub(crate) fn $setter(&self, tile: TileIndex, value: $scalar) -> Option<()> {
-            self.available(tile)?;
+        pub(crate) fn $setter(&self, tile: TileIndex, value: $scalar) {
+            self.available(tile).expect("live map scalar");
             // SAFETY: Live allocation under the entry contract, one scalar only.
             unsafe { std::ptr::addr_of_mut!((*self.allocation.$array.cast_mut().add(tile.base() as usize)).$field).write(value) };
-            Some(())
         }
     )*};
 }
@@ -712,24 +711,23 @@ impl TileTypeAccess {
         }
         Some(self.field_addresses(tile))
     }
-    /// Field-sized stores under the same serialized allocation contract as reads.
-    pub(crate) fn set_m3(&self, tile: TileIndex, value: u8) -> Option<()> {
-        self.available(tile)?;
+    /// Field-sized stores under the same serialized allocation contract as reads; without
+    /// storage they panic as `World::byte` does.
+    pub(crate) fn set_m3(&self, tile: TileIndex, value: u8) {
+        self.available(tile).expect("live map scalar");
         unsafe {
             std::ptr::addr_of!((*self.allocation.base.add(tile.base() as usize)).m3)
                 .cast_mut()
                 .write(value);
         }
-        Some(())
     }
-    pub(crate) fn set_m8(&self, tile: TileIndex, value: u16) -> Option<()> {
-        self.available(tile)?;
+    pub(crate) fn set_m8(&self, tile: TileIndex, value: u16) {
+        self.available(tile).expect("live map scalar");
         unsafe {
             std::ptr::addr_of!((*self.allocation.extended.add(tile.base() as usize)).m8)
                 .cast_mut()
                 .write(value);
         }
-        Some(())
     }
     // Named, field-sized loads. No Rust reference or record value is formed.
     map_fields! { base: BaseTileLayout => r#type: u8, m1: u8, m2: u16, m3: u8, m4: u8, m5: u8 }
@@ -842,7 +840,7 @@ impl<'a> World<'a> {
 #[cfg(test)]
 pub(crate) mod fixture {
     use super::{BaseTileLayout, ExtendedTileLayout, MapStorage, TileTypeAllocation};
-    use std::cell::{Cell, RefCell};
+    use std::cell::Cell;
     thread_local! {
         static STATICS: Cell<MapStorage> = const {
             Cell::new(MapStorage {
@@ -850,8 +848,6 @@ pub(crate) mod fixture {
                 ..MapStorage::EMPTY
             })
         };
-        static NEXT_ID: Cell<u64> = const { Cell::new(1) };
-        static ACTIVE: RefCell<Vec<ActiveFrame>> = const { RefCell::new(Vec::new()) };
     }
     /// This thread's map storage, valid for the thread's lifetime.
     pub(crate) fn statics() -> *mut MapStorage {
@@ -876,6 +872,69 @@ pub(crate) mod fixture {
         };
         set_dimensions(log_x, log_y);
     }
+    /// Install a map of `count` tiles over zeroed arrays of `backing` tiles, at least `count`,
+    /// whose tiles `fill` sets first. The arrays live for the test process and are returned.
+    pub(crate) fn install(
+        log_x: u32,
+        count: u32,
+        backing: usize,
+        assertions: bool,
+        fill: impl FnOnce(&mut [BaseTileLayout], &mut [ExtendedTileLayout]),
+    ) -> (*mut BaseTileLayout, *mut ExtendedTileLayout) {
+        assert!(usize::try_from(count).is_ok_and(|count| count <= backing));
+        let base = Box::leak(
+            (0..backing)
+                .map(|_| BaseTileLayout {
+                    r#type: 0,
+                    height: 0,
+                    m2: 0,
+                    m1: 0,
+                    m3: 0,
+                    m4: 0,
+                    m5: 0,
+                })
+                .collect::<Box<[_]>>(),
+        );
+        let extended = Box::leak(
+            (0..backing)
+                .map(|_| ExtendedTileLayout {
+                    m6: 0,
+                    m7: 0,
+                    m8: 0,
+                })
+                .collect::<Box<[_]>>(),
+        );
+        fill(base, extended);
+        // Write-capable: production stores through the descriptor.
+        let (base, extended) = (base.as_mut_ptr(), extended.as_mut_ptr());
+        let allocation = TileTypeAllocation {
+            base,
+            extended,
+            count,
+            assertions,
+        };
+        set(allocation, log_x);
+        (base, extended)
+    }
+    /// Install a map of `count` tiles that no entry reads: it has no tile arrays.
+    pub(crate) fn without_tiles(log_x: u32, count: u32, assertions: bool) {
+        let allocation = TileTypeAllocation {
+            base: std::ptr::null(),
+            extended: std::ptr::null(),
+            count,
+            assertions,
+        };
+        set(allocation, log_x);
+    }
+    /// The shared test table over this thread's map, whose readers report failed assertions:
+    /// it has a movement table.
+    pub(crate) fn recording() -> &'static crate::services::Services {
+        crate::test_kit::leak(crate::services::Services {
+            map: statics(),
+            movement: &crate::test_tables::MOVEMENT,
+            ..crate::test_tables::SHARED
+        })
+    }
     /// Replace the dimensions, keeping the installed allocation.
     pub(crate) fn set_dimensions(log_x: u32, log_y: u32) {
         STATICS.set(MapStorage {
@@ -887,67 +946,24 @@ pub(crate) mod fixture {
         });
     }
 
-    struct Snapshot {
-        allocation: TileTypeAllocation,
-        log_x: u32,
-        log_y: u32,
-    }
-
-    impl Snapshot {
-        const EMPTY: Self = Self {
-            allocation: TileTypeAllocation {
-                base: std::ptr::null(),
-                extended: std::ptr::null(),
-                count: 0,
-                assertions: true,
-            },
-            log_x: 0,
-            log_y: 0,
-        };
-    }
-
-    struct ActiveFrame {
-        id: u64,
-        allocation: TileTypeAllocation,
-        log_x: u32,
-        log_y: u32,
-        /// Non-`TestMap` snapshot installed before this fixture, if any.
-        previous_external: Option<Snapshot>,
-    }
-
     /// Process-lifetime storage for `Map::log_y` addresses handed out by `TestMap::with_world`.
     static LOG_VALUES: [u32; 32] = [
         0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
         25, 26, 27, 28, 29, 30, 31,
     ];
 
-    fn snapshot() -> Snapshot {
-        let map = STATICS.get();
-        Snapshot {
-            allocation: TileTypeAllocation {
-                base: map.base,
-                extended: map.extended,
-                count: map.size,
-                assertions: map.assertions,
-            },
-            log_x: map.log_x,
-            log_y: map.log_y,
-        }
-    }
-
-    /// In-memory tile map installed into this thread's map fixture for a test, restoring
-    /// the previous live fixture on drop.
+    /// In-memory tile map installed into this thread's map fixture for a test, until the test
+    /// installs another.
     ///
     /// Allocates its tile arrays via `Box::into_raw` for the test process lifetime (matching
     /// other `openttd-kernels` unit-test fixtures) so moving `TestMap`, reading through
-    /// `with_world()`, or retaining a `World` opened from thread-local `STATICS` across
-    /// nested teardown never violates `Box` aliasing or dereferences freed tiles.
+    /// `with_world()`, or retaining a `World` opened from thread-local `STATICS` never violates
+    /// `Box` aliasing or dereferences freed tiles.
     /// `Services::map` stays bound to thread-lifetime [`statics`], so copying
     /// [`crate::services::Services`] cannot outlive a freed header. Tile setup methods
     /// perform field-sized raw stores through [`super::TileTypeAccess`] rather than handing
     /// out `&mut BaseTileLayout` / `&mut ExtendedTileLayout` references.
     pub(crate) struct TestMap {
-        id: u64,
         base: *mut BaseTileLayout,
         allocation: TileTypeAllocation,
         log_x: u32,
@@ -958,71 +974,32 @@ pub(crate) mod fixture {
     #[deny(unsafe_code)]
     impl TestMap {
         /// Allocate a zeroed `2^log_x x 2^log_y` map (`MP_CLEAR` tiles) with map assertions
-        /// enabled and bind this thread's map fixture to it until dropped.
+        /// enabled and bind this thread's map fixture to it.
         #[must_use]
         pub(crate) fn new(log_x: u32, log_y: u32) -> Self {
             Self::with_assertions(log_x, log_y, true)
         }
 
         /// Allocate a zeroed `2^log_x x 2^log_y` map (`MP_CLEAR` tiles) with the requested
-        /// map-assertion mode and bind this thread's map fixture to it until dropped.
+        /// map-assertion mode and bind this thread's map fixture to it.
         #[must_use]
         pub(crate) fn with_assertions(log_x: u32, log_y: u32, assertions: bool) -> Self {
             assert!(
                 log_x.checked_add(log_y).is_some_and(|bits| bits < 32),
                 "test map size overflows u32"
             );
-            let count = 1_usize << (log_x + log_y);
-            let count_u32 = u32::try_from(count).expect("test map fits in u32");
-            let base: Box<[BaseTileLayout]> = (0..count)
-                .map(|_| BaseTileLayout {
-                    r#type: 0,
-                    height: 0,
-                    m2: 0,
-                    m1: 0,
-                    m3: 0,
-                    m4: 0,
-                    m5: 0,
-                })
-                .collect();
-            let extended: Box<[ExtendedTileLayout]> = (0..count)
-                .map(|_| ExtendedTileLayout {
-                    m6: 0,
-                    m7: 0,
-                    m8: 0,
-                })
-                .collect();
-            let base_mut = Box::into_raw(base).cast::<BaseTileLayout>();
-            let extended_ptr = Box::into_raw(extended)
-                .cast::<ExtendedTileLayout>()
-                .cast_const();
+            let count = 1_u32 << (log_x + log_y);
+            let backing = usize::try_from(count).expect("test map fits in usize");
+            let (base, extended) = install(log_x, count, backing, assertions, |_, _| {});
             let allocation = TileTypeAllocation {
-                base: base_mut.cast_const(),
-                extended: extended_ptr,
-                count: count_u32,
+                base,
+                extended,
+                count,
                 assertions,
             };
-            let id = NEXT_ID.get();
-            NEXT_ID.set(id.checked_add(1).expect("TestMap id overflow"));
-            let current = snapshot();
-            ACTIVE.with_borrow_mut(|stack| {
-                let is_live_test_map = stack.iter().any(|frame| {
-                    frame.allocation.base == current.allocation.base
-                        || frame.allocation.extended == current.allocation.extended
-                });
-                stack.push(ActiveFrame {
-                    id,
-                    allocation,
-                    log_x,
-                    log_y,
-                    previous_external: (!is_live_test_map).then_some(current),
-                });
-            });
-            set(allocation, log_x);
             set_dimensions(log_x, log_y);
             Self {
-                id,
-                base: base_mut,
+                base,
                 allocation,
                 log_x,
                 log_y,
@@ -1071,8 +1048,7 @@ pub(crate) mod fixture {
                 tile.base() < self.allocation.count,
                 "tile index out of bounds"
             );
-            self.with_world(|w| w.types.set_kind(tile, value))
-                .expect("in-bounds test map tile");
+            self.with_world(|w| w.types.set_kind(tile, value));
         }
 
         /// Set a tile's northern corner height (`BaseTileLayout::height`).
@@ -1081,8 +1057,7 @@ pub(crate) mod fixture {
                 tile.base() < self.allocation.count,
                 "tile index out of bounds"
             );
-            self.with_world(|w| w.types.set_height(tile, value))
-                .expect("in-bounds test map tile");
+            self.with_world(|w| w.types.set_height(tile, value));
         }
 
         /// Set a tile's `m2` field (`BaseTileLayout::m2`).
@@ -1091,8 +1066,7 @@ pub(crate) mod fixture {
                 tile.base() < self.allocation.count,
                 "tile index out of bounds"
             );
-            self.with_world(|w| w.types.set_m2(tile, value))
-                .expect("in-bounds test map tile");
+            self.with_world(|w| w.types.set_m2(tile, value));
         }
 
         /// Set a tile's `m3` field (`BaseTileLayout::m3`).
@@ -1101,8 +1075,7 @@ pub(crate) mod fixture {
                 tile.base() < self.allocation.count,
                 "tile index out of bounds"
             );
-            self.with_world(|w| w.types.set_m3(tile, value))
-                .expect("in-bounds test map tile");
+            self.with_world(|w| w.types.set_m3(tile, value));
         }
 
         /// Set a tile's `m4` field (`BaseTileLayout::m4`).
@@ -1111,8 +1084,7 @@ pub(crate) mod fixture {
                 tile.base() < self.allocation.count,
                 "tile index out of bounds"
             );
-            self.with_world(|w| w.types.set_m4(tile, value))
-                .expect("in-bounds test map tile");
+            self.with_world(|w| w.types.set_m4(tile, value));
         }
 
         /// Set a tile's `m5` field (`BaseTileLayout::m5`).
@@ -1121,8 +1093,7 @@ pub(crate) mod fixture {
                 tile.base() < self.allocation.count,
                 "tile index out of bounds"
             );
-            self.with_world(|w| w.types.set_m5(tile, value))
-                .expect("in-bounds test map tile");
+            self.with_world(|w| w.types.set_m5(tile, value));
         }
 
         /// Set a tile's `m6` field (`ExtendedTileLayout::m6`).
@@ -1131,8 +1102,7 @@ pub(crate) mod fixture {
                 tile.base() < self.allocation.count,
                 "tile index out of bounds"
             );
-            self.with_world(|w| w.types.set_m6(tile, value))
-                .expect("in-bounds test map tile");
+            self.with_world(|w| w.types.set_m6(tile, value));
         }
 
         /// Set a tile's `m7` field (`ExtendedTileLayout::m7`).
@@ -1141,8 +1111,7 @@ pub(crate) mod fixture {
                 tile.base() < self.allocation.count,
                 "tile index out of bounds"
             );
-            self.with_world(|w| w.types.set_m7(tile, value))
-                .expect("in-bounds test map tile");
+            self.with_world(|w| w.types.set_m7(tile, value));
         }
 
         /// Set a tile's `m8` field (`ExtendedTileLayout::m8`).
@@ -1151,8 +1120,7 @@ pub(crate) mod fixture {
                 tile.base() < self.allocation.count,
                 "tile index out of bounds"
             );
-            self.with_world(|w| w.types.set_m8(tile, value))
-                .expect("in-bounds test map tile");
+            self.with_world(|w| w.types.set_m8(tile, value));
         }
 
         /// Set a tile's `TileType` (bits 4..7 of `BaseTileLayout::type`), clearing lower bits.
@@ -1171,8 +1139,7 @@ pub(crate) mod fixture {
             self.with_world(|w| {
                 for tile in 0..count {
                     w.types
-                        .set_kind(crate::tile_type::TileIndex::from_base(tile), packed)
-                        .expect("in-bounds test map tile");
+                        .set_kind(crate::tile_type::TileIndex::from_base(tile), packed);
                 }
             });
         }
@@ -1183,8 +1150,8 @@ pub(crate) mod fixture {
         }
 
         /// Run `f` with a [`super::World`] backed directly by this `TestMap`'s own tiles
-        /// and static dimension metadata, independent of any nested fixture currently
-        /// installed in thread-local `STATICS`.
+        /// and static dimension metadata, independent of any later fixture installed in
+        /// thread-local `STATICS`.
         #[expect(
             unsafe_code,
             reason = "builds an entry-scoped TileTypeAccess over this TestMap's process-lifetime tile slices"
@@ -1203,60 +1170,6 @@ pub(crate) mod fixture {
                 },
             };
             f(&world)
-        }
-    }
-
-    #[deny(unsafe_code)]
-    impl Drop for TestMap {
-        fn drop(&mut self) {
-            let base_ptr = self.allocation.base;
-            let extended_ptr = self.allocation.extended;
-            let restore = ACTIVE.with_borrow_mut(|stack| {
-                let pos = stack
-                    .iter()
-                    .rposition(|frame| frame.id == self.id)
-                    .expect("live TestMap registered on thread-local fixture stack");
-                let mut frame = stack.remove(pos);
-                for other in stack.iter_mut() {
-                    if other.previous_external.as_ref().is_some_and(|ext| {
-                        ext.allocation.base == base_ptr || ext.allocation.extended == extended_ptr
-                    }) {
-                        other.previous_external = None;
-                    }
-                }
-                let bound = STATICS.get();
-                let currently_bound = std::ptr::eq(bound.base, base_ptr)
-                    || std::ptr::eq(bound.extended, extended_ptr);
-                if pos < stack.len() {
-                    if frame.previous_external.is_some() && stack[pos].previous_external.is_none() {
-                        stack[pos].previous_external = frame.previous_external.take();
-                    }
-                    currently_bound.then(|| {
-                        let top = stack.last().expect("pos < stack.len() implies non-empty");
-                        Snapshot {
-                            allocation: top.allocation,
-                            log_x: top.log_x,
-                            log_y: top.log_y,
-                        }
-                    })
-                } else {
-                    currently_bound.then(|| {
-                        frame.previous_external.unwrap_or_else(|| {
-                            stack.last().map_or(Snapshot::EMPTY, |below| Snapshot {
-                                allocation: below.allocation,
-                                log_x: below.log_x,
-                                log_y: below.log_y,
-                            })
-                        })
-                    })
-                }
-            });
-            if let Some(prev) = restore {
-                set(prev.allocation, prev.log_x);
-                set_dimensions(prev.log_x, prev.log_y);
-            }
-            // The tile slices remain allocated for the test process lifetime so any `World`
-            // opened from `fixture::statics()` before teardown stays valid.
         }
     }
 }
@@ -1298,11 +1211,7 @@ mod assertion_tests {
     #[test]
     fn native_debug_tile_add_reconstructs_and_asserts() {
         use crate::tile_type::TileIndex;
-        if crate::services_assert::isolate_test_record(
-            "map_func::assertion_tests::native_debug_tile_add_reconstructs_and_asserts",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let size = 4096;
         let cases = [
             (650, 65, 715, 0),         // (10,10) + (1,1): inside the map.
@@ -1332,11 +1241,7 @@ mod assertion_tests {
     #[test]
     fn zero_backend_native_debug_uses_map_geometry() {
         use crate::tile_type::TileIndex;
-        if crate::services_assert::isolate_test_record(
-            "map_func::assertion_tests::zero_backend_native_debug_uses_map_geometry",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         for debug in [false, true] {
             let map = native_map(0, 7);
             let result =
@@ -1351,12 +1256,7 @@ mod assertion_tests {
     #[test]
     fn tile_add_wrappers_use_native_policy_and_preserve_results() {
         use crate::tile_type::TileIndex;
-        if crate::services_assert::isolate_test_check(
-            "map_func::assertion_tests::tile_add_wrappers_use_native_policy_and_preserve_results",
-            record_tile_add_assertion,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, record_tile_add_assertion);
         let size = 4096;
         for debug in [false, true] {
             let map = native_map(size, 6);
@@ -1377,29 +1277,17 @@ mod assertion_tests {
     /// used: the isolated child's policy ends the process at the failed assertion.
     #[test]
     fn axis_offset_stops_at_its_assertion() {
-        if crate::services_assert::isolate_test_exit(
-            "map_func::assertion_tests::axis_offset_stops_at_its_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let _ = Map::from_log_x(6).offs_by_axis(Axis::AXIS_END);
     }
     #[test]
     fn diag_direction_offset_stops_at_its_assertion() {
-        if crate::services_assert::isolate_test_exit(
-            "map_func::assertion_tests::diag_direction_offset_stops_at_its_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let _ = tile_index_diff_c_by_diag_dir(DiagDirection::DIAGDIR_END);
     }
     #[test]
     fn direction_offset_stops_at_its_assertion() {
-        if crate::services_assert::isolate_test_exit(
-            "map_func::assertion_tests::direction_offset_stops_at_its_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let _ = tile_index_diff_c_by_dir(Direction::DIR_END);
     }
 }
@@ -1438,45 +1326,15 @@ mod offset_tests {
 /// tile, with the requirer's predicate, once; and not at all where it has no reporting reader.
 #[cfg(test)]
 mod reporting_tests {
-    use super::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
+    use super::World;
     use crate::tile_type::{TileIndex, TileType};
 
     /// A four-tile map of clear tiles but water tile 1, over backing one tile longer than its
     /// count, and a shared table with `movement` as its movement table.
     fn world(movement: *const crate::movement::MovementServices) -> World<'static> {
-        let base: Box<[BaseTileLayout]> = (0..5)
-            .map(|tile| BaseTileLayout {
-                r#type: if tile == 1 {
-                    TileType::MP_WATER
-                } else {
-                    TileType::MP_CLEAR
-                }
-                .to_underlying()
-                    << 4,
-                height: 0,
-                m2: 0,
-                m1: 0,
-                m3: 0,
-                m4: 0,
-                m5: 0,
-            })
-            .collect();
-        let extended: Box<[ExtendedTileLayout]> = (0..5)
-            .map(|_| ExtendedTileLayout {
-                m6: 0,
-                m7: 0,
-                m8: 0,
-            })
-            .collect();
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: Box::into_raw(base).cast::<BaseTileLayout>(),
-                extended: Box::into_raw(extended).cast::<ExtendedTileLayout>(),
-                count: 4,
-                assertions: true,
-            },
-            1,
-        );
+        super::fixture::install(1, 4, 5, true, |base, _| {
+            base[1].r#type = TileType::MP_WATER.to_underlying() << 4;
+        });
         World::new(Box::leak(Box::new(crate::services::Services {
             map: crate::map_func::fixture::statics(),
             movement,
@@ -1488,11 +1346,7 @@ mod reporting_tests {
     /// predicate, once; a failed `require_range` reports its own predicate, not the type's.
     #[test]
     fn requirements_report_the_requiring_helper_and_their_own_predicate() {
-        if crate::services_assert::isolate_test_record(
-            "map_func::reporting_tests::requirements_report_the_requiring_helper_and_their_own_predicate",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let w = world(&crate::test_tables::MOVEMENT);
         // Tile 0 is clear; tile 1 is water, so `IsSnowTile`'s `IsTileType(t, MP_CLEAR)` fails
         // in the clear-tile reader.
@@ -1524,11 +1378,7 @@ mod reporting_tests {
     /// each failed check and reads on.
     #[test]
     fn only_a_reader_with_a_movement_table_reports() {
-        if crate::services_assert::isolate_test_record(
-            "map_func::reporting_tests::only_a_reader_with_a_movement_table_reports",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let bare = world(std::ptr::null());
         let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             bare.kind(TileIndex::from_base(4))

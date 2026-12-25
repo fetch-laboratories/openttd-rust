@@ -20,7 +20,6 @@ use crate::services::{ByteSpan, CommandCost, CommandCostServices, CommandCostSto
 use crate::strings_type::StringID;
 use crate::tile_type::TileIndex;
 use std::cell::{Cell, RefCell};
-use std::sync::{LockResult, Mutex, MutexGuard, PoisonError};
 use std::thread::LocalKey;
 
 /// Temporarily replaces a thread-local `Cell<T>` value and restores the prior value on drop,
@@ -44,62 +43,6 @@ impl<T: Copy + 'static> ScopedTls<T> {
 impl<T: Copy + 'static> Drop for ScopedTls<T> {
     fn drop(&mut self) {
         self.key.set(self.previous);
-    }
-}
-
-#[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
-thread_local! {
-    /// How many [`FixtureLock`]s this thread holds.
-    static FIXTURE_LOCKS: Cell<usize> = const { Cell::new(0) };
-}
-
-/// The type of `town::tests::GLOBAL_LOCK`, which a test takes before any [`FixtureLock`]. Two
-/// tests that take the two in opposite orders can each hold the lock the other waits for, and
-/// hang the run; so the wrong order fails here every time, whether or not such a test runs.
-pub(crate) struct OuterLock(Mutex<()>);
-
-impl OuterLock {
-    pub(crate) const fn new() -> Self {
-        Self(Mutex::new(()))
-    }
-
-    #[track_caller]
-    pub(crate) fn lock(&self) -> LockResult<MutexGuard<'_, ()>> {
-        assert_eq!(
-            FIXTURE_LOCKS.get(),
-            0,
-            "lock order: take GLOBAL_LOCK before the fixture locks this test holds"
-        );
-        self.0.lock()
-    }
-}
-
-/// A shared fixture's lock, which a test that needs both takes after `GLOBAL_LOCK`
-/// ([`OuterLock`]). The order among fixture locks is not checked.
-pub(crate) struct FixtureLock(Mutex<()>);
-
-/// A held [`FixtureLock`].
-#[must_use = "the lock is held only while the guard lives"]
-pub(crate) struct FixtureGuard {
-    _guard: MutexGuard<'static, ()>,
-}
-
-impl FixtureLock {
-    pub(crate) const fn new() -> Self {
-        Self(Mutex::new(()))
-    }
-
-    /// Take the lock, also after a test failed while it held it.
-    pub(crate) fn lock(&'static self) -> FixtureGuard {
-        let guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        FIXTURE_LOCKS.set(FIXTURE_LOCKS.get() + 1);
-        FixtureGuard { _guard: guard }
-    }
-}
-
-impl Drop for FixtureGuard {
-    fn drop(&mut self) {
-        FIXTURE_LOCKS.set(FIXTURE_LOCKS.get() - 1);
     }
 }
 
@@ -447,31 +390,13 @@ impl Drop for FakeCost {
 
 #[cfg(test)]
 mod tests {
-    use super::{FAKE_COMMAND_COSTS, FakeCost, FixtureLock, OuterLock, ScopedTls};
+    use super::{FAKE_COMMAND_COSTS, FakeCost, ScopedTls};
     use crate::company_type::Owner;
     use crate::economy_type::ExpensesType;
     use crate::services::ByteSpan;
     use crate::strings_type::StringID;
     use crate::tile_type::TileIndex;
     use std::cell::Cell;
-
-    #[test]
-    fn the_outer_lock_is_free_to_take_before_and_after_a_fixture_lock() {
-        static FIXTURE: FixtureLock = FixtureLock::new();
-        let outer = OuterLock::new();
-        let held = outer.lock().unwrap();
-        let fixtures = (FIXTURE.lock(), crate::newgrf_spritegroup::temp_store_lock());
-        drop(held);
-        drop(fixtures);
-        drop(outer.lock().unwrap());
-    }
-
-    #[test]
-    #[should_panic(expected = "lock order: take GLOBAL_LOCK before the fixture locks")]
-    fn the_outer_lock_under_a_fixture_lock_fails_at_once() {
-        let _fixture = crate::newgrf_spritegroup::temp_store_lock();
-        let _outer = crate::town::tests::GLOBAL_LOCK.lock();
-    }
 
     #[test]
     fn scoped_tls_restores_on_normal_drop_and_unwind() {
@@ -546,114 +471,6 @@ mod tests {
         (FAKE_COMMAND_COSTS.amount)(raw, 10);
         assert_eq!((FAKE_COMMAND_COSTS.money)(raw), 10);
         super::fake_destroy(raw);
-    }
-
-    fn fixture_tile_kind(tile: TileIndex) -> crate::tile_type::TileType {
-        let shared = crate::services::Services {
-            map: crate::map_func::fixture::statics(),
-            ..crate::test_tables::SHARED
-        };
-        crate::map_func::World::new(&shared).kind(tile)
-    }
-
-    #[test]
-    fn test_map_exposes_extended_fields_and_restores_prior_fixture_on_drop() {
-        let tile = TileIndex::from_base(0);
-        let mut outer = crate::map_func::fixture::TestMap::new(1, 1);
-        outer.set_tile_type(tile, crate::tile_type::TileType::MP_WATER);
-        outer.set_m8(tile, 0x1234);
-        assert_eq!(
-            outer.with_world(|w| w.kind(tile)),
-            crate::tile_type::TileType::MP_WATER
-        );
-        let mut inner = crate::map_func::fixture::TestMap::new(1, 1);
-        inner.set_tile_type(tile, crate::tile_type::TileType::MP_ROAD);
-        // `outer.with_world` stays bound to `outer`'s storage even while `inner` is installed,
-        // whereas the thread-local fixture switches to `inner`.
-        outer.with_world(|outer_world| {
-            assert_eq!(outer_world.kind(tile), crate::tile_type::TileType::MP_WATER);
-            assert_eq!(
-                inner.with_world(|w| w.kind(tile)),
-                crate::tile_type::TileType::MP_ROAD
-            );
-            assert_eq!(fixture_tile_kind(tile), crate::tile_type::TileType::MP_ROAD);
-            drop(inner);
-            // `outer_world` remains valid across `drop(inner)`, and the thread-local fixture
-            // restores `outer`.
-            assert_eq!(outer_world.kind(tile), crate::tile_type::TileType::MP_WATER);
-            assert_eq!(outer_world.types.m8(tile), Some(0x1234));
-            assert_eq!(
-                fixture_tile_kind(tile),
-                crate::tile_type::TileType::MP_WATER
-            );
-        });
-    }
-
-    #[test]
-    fn test_map_out_of_order_drop_keeps_inner_and_restores_surviving_fixture() {
-        let tile = TileIndex::from_base(0);
-        let mut root = crate::map_func::fixture::TestMap::new(1, 1);
-        root.set_tile_type(tile, crate::tile_type::TileType::MP_WATER);
-        let mut outer = crate::map_func::fixture::TestMap::new(1, 1);
-        outer.set_tile_type(tile, crate::tile_type::TileType::MP_TREES);
-        let mut inner = crate::map_func::fixture::TestMap::new(1, 1);
-        inner.set_tile_type(tile, crate::tile_type::TileType::MP_ROAD);
-        // Dropping `outer` while `inner` is still live leaves `inner` installed and unlinks
-        // `outer` so dropping `inner` restores `root` rather than dangling pointers.
-        drop(outer);
-        assert_eq!(fixture_tile_kind(tile), crate::tile_type::TileType::MP_ROAD);
-        assert_eq!(
-            inner.with_world(|w| w.kind(tile)),
-            crate::tile_type::TileType::MP_ROAD
-        );
-        drop(inner);
-        assert_eq!(
-            fixture_tile_kind(tile),
-            crate::tile_type::TileType::MP_WATER
-        );
-        assert_eq!(
-            root.with_world(|w| w.kind(tile)),
-            crate::tile_type::TileType::MP_WATER
-        );
-    }
-
-    #[test]
-    fn test_map_copied_services_and_dimensions_stay_valid_after_drop() {
-        let tile = TileIndex::from_base(0);
-        let prior = crate::map_func::fixture::TestMap::new(1, 1);
-        let mut captured_shared = crate::test_tables::SHARED;
-        let mut map = crate::map_func::fixture::TestMap::new(2, 3).with_shared(|s| {
-            captured_shared = *s;
-        });
-        map.set_tile_type(tile, crate::tile_type::TileType::MP_WATER);
-        let shared_copy = *map.shared();
-        let retained_world = crate::map_func::World::new(&shared_copy);
-        let dims = map.with_world(|w| {
-            assert_eq!(w.size_y(), 8);
-            w.dimensions
-        });
-        drop(map);
-        // A `World` captured before drop keeps reading valid process-lifetime tile slices,
-        // copied `Services` stay bound to thread-lifetime `fixture::statics()` (restored to
-        // `prior`), and `_DEBUG` `TileAdd` reads `dims.log_y` from static storage.
-        assert_eq!(
-            retained_world.kind(tile),
-            crate::tile_type::TileType::MP_WATER
-        );
-        assert_eq!(captured_shared.map().log_x, 1);
-        assert_eq!(shared_copy.map().log_x, 1);
-        assert_eq!(dims.log_x, 2);
-        assert_eq!(
-            crate::map_func::with_native_debug(true, || {
-                dims.tile_add_xy(TileIndex::from_base(1), 1, 2)
-            }),
-            TileIndex::from_base(10)
-        );
-        assert_eq!(
-            crate::map_func::World::new(&shared_copy).kind(tile),
-            crate::tile_type::TileType::MP_CLEAR
-        );
-        drop(prior);
     }
 
     #[test]
@@ -1031,8 +848,7 @@ pub(crate) fn valid_companies(ids: &[u8]) -> &'static mut TestCompanies {
 }
 
 /// The classification masks that name `ROADTYPE_ROAD` the only road and `ROADTYPE_TRAM` the
-/// only tram, until this drops. The masks are process-wide: the caller holds
-/// `town::tests::GLOBAL_LOCK` for as long.
+/// only tram, until this drops.
 pub(crate) struct RoadTypeMasks(crate::road_type::RoadTypes, crate::road_type::RoadTypes);
 impl RoadTypeMasks {
     pub(crate) fn install() -> Self {

@@ -15,22 +15,17 @@ use crate::tile_type::TileIndex;
 use crate::timer_game_common::{economy_date, set_economy_date};
 use crate::timer_game_economy::{EconomyDate, EconomyTime};
 use std::cell::Cell;
-use std::sync::{MutexGuard, PoisonError};
 
 /// The economy date of the reference's save, while this lives.
 struct Date {
     saved: EconomyDate,
-    _lock: MutexGuard<'static, ()>,
 }
 impl Date {
     const TODAY: EconomyDate = EconomyDate::from_base(714_207);
     fn set() -> Self {
-        let lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
         let saved = economy_date();
         set_economy_date(Self::TODAY);
-        Self { saved, _lock: lock }
+        Self { saved }
     }
 }
 impl Drop for Date {

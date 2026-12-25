@@ -130,10 +130,6 @@ pub struct NewGRFProfiler {
 pub struct SpriteGroupID(u32);
 crate::strong_typedef_type::impl_base!(SpriteGroupID, u32);
 
-#[expect(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (newgrf_spritegroup.h)"
-)]
 impl SpriteGroupID {
     /// `PoolID::Begin()`.
     pub const Begin: Self = Self(0);
@@ -145,11 +141,7 @@ impl SpriteGroupID {
     pub const Invalid: Self = Self(0xFFFF_FFFF);
 }
 
-impl crate::pool::PoolId for SpriteGroupID {
-    fn index(self) -> usize {
-        self.0 as usize
-    }
-}
+crate::pool::pool_id!(SpriteGroupID);
 
 /// `CallbackResult`.
 pub type CallbackResult = u16;
@@ -2624,7 +2616,8 @@ unsafe fn resolve_randomized(
         let var_scope = (*group).var_scope;
         let scope = ResolverObject::get_scope(s, ro, var_scope, (*group).count);
         let groups = vector(&raw const (*group).groups);
-        let lowest_randbit = (*group).lowest_randbit;
+        // An unchecked NewGRF byte: the original's shifts wrap a count past the operand's width.
+        let lowest_randbit = u32::from((*group).lowest_randbit);
         if (*ro).callback == CallbackID::CBID_RANDOM_TRIGGER {
             // Handle triggers
             let triggers = (*group).triggers;
@@ -2642,12 +2635,17 @@ unsafe fn resolve_randomized(
                 let reseed = (&raw mut (*ro).reseed)
                     .cast::<u32>()
                     .add(usize::from(var_scope.0));
-                *reseed |= (groups.len.wrapping_sub(1) << lowest_randbit) as u32;
+                // `size_t` has 64 bits in the pinned build, so the count wraps at 64 on every target.
+                *reseed |= (groups.len as u64)
+                    .wrapping_sub(1)
+                    .wrapping_shl(lowest_randbit) as u32;
             }
         }
 
-        let mask = (groups.len as u32).wrapping_sub(1) << lowest_randbit;
-        let index = ((scope.get_random_bits(s) & mask) >> lowest_randbit) as u8;
+        let mask = (groups.len as u32)
+            .wrapping_sub(1)
+            .wrapping_shl(lowest_randbit);
+        let index = (scope.get_random_bits(s) & mask).wrapping_shr(lowest_randbit) as u8;
 
         // The original indexes `groups` unchecked.
         SpriteGroup::resolve(s, *groups.data.add(usize::from(index)), ro, false)
@@ -3053,15 +3051,6 @@ crate::abi::layouts! {
         variable,
         vehicle,
     };
-}
-
-/// Serializes the tests that resolve through `DoResolve`, which writes the process-wide
-/// `TEMP_STORE`, so no two of them hold it at once. A test that also holds
-/// `town::tests::GLOBAL_LOCK` takes that one first: two orders can deadlock.
-#[cfg(test)]
-pub(crate) fn temp_store_lock() -> crate::test_kit::FixtureGuard {
-    static LOCK: crate::test_kit::FixtureLock = crate::test_kit::FixtureLock::new();
-    LOCK.lock()
 }
 
 /// Test-only table with no profiler and every other slot unreachable, for

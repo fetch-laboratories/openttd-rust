@@ -12,10 +12,6 @@
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct EndSegmentReason(u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class EndSegmentReason` (pathfinder/yapf/yapf_type.hpp)"
-)]
 impl EndSegmentReason {
     /* The following reasons can be saved into cached segment */
     /// Track ends here.

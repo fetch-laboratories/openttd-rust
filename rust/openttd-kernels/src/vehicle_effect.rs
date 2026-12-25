@@ -568,7 +568,6 @@ pub(crate) fn show_visual_effect(
 mod tests {
     use super::*;
     use crate::engine::Lifecycle;
-    use crate::map_func::TileTypeAllocation;
     use crate::vehicle_base::{GroundVehicleSubtypeFlags, VehicleRecord};
     use std::cell::{Cell, RefCell};
     use std::ffi::c_void;
@@ -588,15 +587,7 @@ mod tests {
     }
     /// A shared table over an empty map whose settings catalog holds `SMOKE_AMOUNT`.
     fn shared() -> &'static Services {
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: std::ptr::null(),
-                extended: std::ptr::null(),
-                count: 0,
-                assertions: true,
-            },
-            0,
-        );
+        crate::map_func::fixture::without_tiles(0, 0, true);
         let mut settings = crate::settings_type::SettingAddresses::NULL;
         settings.smoke_amount = SMOKE_AMOUNT.with(Cell::as_ptr);
         let mut shared = crate::services::fixture(std::ptr::null_mut(), random);
@@ -692,7 +683,6 @@ mod tests {
     /// once; when it may change, the new bit stays and nothing is reported.
     #[test]
     fn update_visual_effect_reports_a_power_change_it_may_not_make() {
-        let _lock = crate::newgrf_spritegroup::temp_store_lock();
         let mut ship = crate::engine::Lifecycle::default();
         ship.r#type = VehicleType::VEH_SHIP;
         ship.vehicle_info_type = VehicleType::VEH_SHIP;

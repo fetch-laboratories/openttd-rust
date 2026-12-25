@@ -58,7 +58,6 @@ fn resolve(group: &Group, param1: u32) -> (ResolverResult, u32) {
 /// its low 15 bits, `0x4003`.
 #[test]
 fn word_group_narrows_its_operands_and_result() {
-    let _temp_store = super::temp_store_lock();
     let group = halving_group(DeterministicSpriteGroupSize::DSG_SIZE_WORD);
     assert_eq!(
         resolve(&group, 0x0001_8005),
@@ -67,42 +66,12 @@ fn word_group_narrows_its_operands_and_result() {
 }
 
 /// `DeterministicSpriteGroup::Resolve`'s `default: NOT_REACHED()` over a size outside the
-/// three: a size of 3 ends at the native unreachable path, in a child whose bound
-/// `NOT_REACHED` writes a marker and exits.
+/// three: a size of 3 ends at the native unreachable path.
 #[test]
-#[allow(unsafe_code, reason = "binds the child's policy")]
 fn invalid_size_is_not_reached() {
-    const NAME: &str = "newgrf_spritegroup::tests::invalid_size_is_not_reached";
-    const EXIT: i32 = 88;
-    const MARKER: &str = "newgrf_spritegroup test: DeterministicSpriteGroup reached NOT_REACHED";
-    extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
-        eprintln!("{MARKER}");
-        std::process::exit(EXIT);
-    }
-    extern "C" fn abort_on_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        std::process::abort();
-    }
-    if crate::services_assert::isolate_test_ends(NAME, EXIT, MARKER) {
-        return;
-    }
-    // `assert_with` reads only `assertions` of the bound map record.
-    let map = Box::leak(Box::new(crate::map::MapStorage {
-        assertions: true,
-        ..crate::map::MapStorage::EMPTY
-    }));
-    let shared = Box::leak(Box::new(crate::services::Services {
-        map,
-        not_reached,
-        ..crate::test_tables::SHARED
-    }));
-    // SAFETY: The leaked map record lives through the child's last assertion.
-    unsafe {
-        crate::services_assert::bind_test_policy(abort_on_failure, shared);
-    }
+    crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
     let group = halving_group(DeterministicSpriteGroupSize::from_underlying(3));
     let _ = resolve(&group, 0x0001_8005);
-    // Reaching this line would mean the unreachable path returned.
-    std::process::exit(0);
 }
 
 /// What the table's division slots return in place of the native trap.
@@ -239,5 +208,41 @@ fn int32_min_by_minus_one_divides_natively() {
         );
         let in_rust = if op == Op::DSGA_OP_SDIV { MIN } else { 0 };
         assert_eq!(eval::<(u32, i32)>(&a, MIN, 1), (in_rust, vec![]));
+    }
+}
+
+/// `RandomizedSpriteGroup::Resolve` shifts by `lowest_randbit`, an unchecked byte of the file,
+/// where the pinned x86-64 build wraps the count: by 64 in the 64-bit reseed and by 32 in the
+/// 32-bit mask and index. A bit of 32 reseeds nothing and chooses as bit 0 does; 64 is bit 0 in
+/// both.
+#[test]
+#[expect(unsafe_code, reason = "resolves a live stack record")]
+fn a_random_bit_past_the_operand_wraps() {
+    use super::test_groups::{callback, randomized};
+    extern "C" fn random_bits(_: *const super::NativeScopeResolver) -> u32 {
+        0b0110
+    }
+    let table = Services {
+        random_bits,
+        ..TABLE
+    };
+    let outcomes = [10, 11, 12, 13].map(callback);
+    for (lowest_randbit, outcome, reseed) in [
+        (0, 12, 0b0011),
+        (1, 13, 0b0110),
+        (32, 12, 0),
+        (64, 12, 0b0011),
+    ] {
+        let mut ro = ResolverObject::new(ptr::null(), CallbackID::CBID_RANDOM_TRIGGER, 0, 0);
+        ro.root_spritegroup = randomized(1, lowest_randbit, &outcomes);
+        ro.waiting_random_triggers = 1;
+        ro.scopes.default_scope.scope_class = super::ScopeClass::UNPORTED;
+        // SAFETY: The record, its scopes and its leaked groups are live for the call.
+        let result = unsafe { ResolverObject::do_resolve(&table, &raw mut ro) };
+        assert_eq!(
+            (result, ro.reseed),
+            (ResolverResult::CallbackResult(outcome), [reseed, 0, 0]),
+            "bit {lowest_randbit}"
+        );
     }
 }

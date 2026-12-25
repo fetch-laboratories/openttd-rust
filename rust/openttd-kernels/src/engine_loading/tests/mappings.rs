@@ -26,7 +26,6 @@ fn reservation_replacement_and_serialized_threads_match_original() {
     // baseline 14ec60f248547d4d062a1160f0fc26d742319888, GNU/Linux x86_64.
     // Counts are the original table sizes. The trace includes every assertion
     // from the retired native mapping case, including unchanged substitute_id.
-    let _lock = super::lock();
     let mut observed = String::new();
     reset_to_default_mapping();
     for kind in VehicleType::VEH_BEGIN.to_underlying()..VehicleType::VEH_COMPANY_END.to_underlying()
@@ -88,11 +87,10 @@ fn reservation_replacement_and_serialized_threads_match_original() {
 #[test]
 #[expect(
     unsafe_code,
-    reason = "the process-wide managers under their fixture's lock"
+    reason = "the process-wide managers in a process with one test"
 )]
 fn persistent_reset_leaves_the_object_mapping() {
     use crate::override_manager::{self, EntityIDMapping, fixture::Managers};
-    let _lock = super::lock();
     let _managers = Managers::install();
     let counts: [u8; 4] = [116, 88, 11, 41];
     let managers = [

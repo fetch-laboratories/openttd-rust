@@ -407,11 +407,7 @@ mod tests {
 
     #[test]
     fn inserting_a_key_twice_into_one_list_records_hashtable_push_assertion() {
-        if crate::services_assert::isolate_test_record(
-            "nodelist::tests::inserting_a_key_twice_into_one_list_records_hashtable_push_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let mut nodes = NodeList::<TestNode>::new();
         nodes.items.push(node(TileIndex::from_base(0)));
         nodes.items.push(node(TileIndex::from_base(0)));

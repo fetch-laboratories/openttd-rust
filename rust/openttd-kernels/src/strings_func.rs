@@ -168,29 +168,18 @@ pub(crate) fn sink_into(target: &mut Vec<u8>) -> (crate::news_func::Sink, *mut c
 mod tests {
     use super::make_string_id;
     use crate::strings_type::{StringID, StringIndexInTab, StringTab};
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    static FAILED: AtomicU32 = AtomicU32::new(0);
-    extern "C" fn check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        FAILED.fetch_add(1, Ordering::Relaxed);
-    }
 
     /// `MakeStringID(TEXT_TAB_NEWGRF_START, index)` asserts `index < TAB_SIZE_NEWGRF` and returns
     /// `(64 << 11) + index` either way.
     #[test]
     fn make_string_id_asserts_the_newgrf_tab_size() {
-        if crate::services_assert::isolate_test_check(
-            "strings_func::tests::make_string_id_asserts_the_newgrf_tab_size",
-            check,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let last = make_string_id(
             StringTab::TEXT_TAB_NEWGRF_START,
             StringIndexInTab::from_base(524_287),
         );
         assert_eq!(
-            (last, FAILED.load(Ordering::Relaxed)),
+            (last, crate::services_assert::failure_count()),
             (StringID::from_base(655_359), 0)
         );
         let over = make_string_id(
@@ -198,7 +187,7 @@ mod tests {
             StringIndexInTab::from_base(524_288),
         );
         assert_eq!(
-            (over, FAILED.load(Ordering::Relaxed)),
+            (over, crate::services_assert::failure_count()),
             (StringID::from_base(655_360), 1)
         );
     }

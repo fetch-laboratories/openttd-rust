@@ -254,48 +254,32 @@ pub struct Vehicle {
     pub state: *mut AircraftState,
 }
 
-/// One accessor pair for each field of `AircraftState`.
-macro_rules! aircraft_fields {
-    ($($(#[$doc:meta])* $field:ident, $set:ident: $ty:ty;)*) => {
-        impl Vehicle {
-            $(
-                $(#[$doc])*
-                pub(crate) fn $field(self) -> $ty {
-                    crate::raw_field::read_field!(self.state, $field)
-                }
-                pub(crate) fn $set(self, value: $ty) {
-                    crate::raw_field::write_field!(self.state, $field, value);
-                }
-            )*
-        }
-    };
-}
-aircraft_fields! {
-    /// `pos`: next desired position of the aircraft.
-    pos, set_pos: u8;
-    /// `previous_pos`: previous desired position of the aircraft.
-    previous_pos, set_previous_pos: u8;
-    /// `state`: state of the airport, see `AirportMovementStates`.
-    state, set_state: u8;
-    /// `targetairport`: airport to go to next.
-    targetairport, set_targetairport: StationID;
-    /// `last_direction`.
-    last_direction, set_last_direction: Direction;
-    /// `number_consecutive_turns`: protection to prevent the aircraft of making a lot of
-    /// turns in order to reach a specific point.
-    number_consecutive_turns, set_number_consecutive_turns: u8;
-    /// `turn_counter`: ticks between each turn to prevent > 45 degree turns.
-    turn_counter, set_turn_counter: u8;
-    /// `flags`: aircraft flags, see `AirVehicleFlags`.
-    flags, set_flags: u8;
-    /// `crashed_counter`: timer for handling crash animations.
-    crashed_counter, set_crashed_counter: u16;
-    /// `acache.cached_max_range`: cached maximum range.
-    cached_max_range, set_cached_max_range: u16;
-    /// `acache.cached_max_range_sqr`: cached squared maximum range.
-    cached_max_range_sqr, set_cached_max_range_sqr: u32;
-}
 impl Vehicle {
+    crate::raw_field::record_accessors! {
+        self => self.state;
+        /// `pos`: next desired position of the aircraft.
+        both pos, set_pos: u8;
+        /// `previous_pos`: previous desired position of the aircraft.
+        both previous_pos, set_previous_pos: u8;
+        /// `state`: state of the airport, see `AirportMovementStates`.
+        both state, set_state: u8;
+        /// `targetairport`: airport to go to next.
+        both targetairport, set_targetairport: StationID;
+        both last_direction, set_last_direction: Direction;
+        /// `number_consecutive_turns`: protection to prevent the aircraft of making a lot of
+        /// turns in order to reach a specific point.
+        both number_consecutive_turns, set_number_consecutive_turns: u8;
+        /// `turn_counter`: ticks between each turn to prevent > 45 degree turns.
+        both turn_counter, set_turn_counter: u8;
+        /// `flags`: aircraft flags, see `AirVehicleFlags`.
+        both flags, set_flags: u8;
+        /// `crashed_counter`: timer for handling crash animations.
+        both crashed_counter, set_crashed_counter: u16;
+        /// `acache.cached_max_range`: cached maximum range.
+        both cached_max_range, set_cached_max_range: u16;
+        /// `acache.cached_max_range_sqr`: cached squared maximum range.
+        both cached_max_range_sqr, set_cached_max_range_sqr: u32;
+    }
     /// `RustAircraftVehicle(v)` over the live aircraft record `v`: the record and its aircraft
     /// state.
     pub(crate) fn of(v: VehicleRef) -> Self {

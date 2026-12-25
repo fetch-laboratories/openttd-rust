@@ -895,9 +895,6 @@ mod tests {
     /// formats and IDs and the subsidy duration, then the offer events.
     #[test]
     fn create_subsidy_offers_the_original_news_and_events() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let industries = crate::industry::record::fixture::TestIndustries::new();
         let src = industries.add_at(8, |_| ());
         let towns = crate::town::record::fixture::TestTowns::new();
@@ -963,9 +960,6 @@ mod tests {
     /// parameters and the duration, then the award events.
     #[test]
     fn award_to_announces_the_original_news_and_events() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let s = services();
         let _names = cargo_names(&[5]);
         let id = SubsidyID::from_base(42);

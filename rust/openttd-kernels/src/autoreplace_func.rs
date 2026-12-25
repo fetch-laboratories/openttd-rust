@@ -98,7 +98,6 @@ mod tests {
     /// Expectations are `autoreplace.cpp`'s.
     #[test]
     fn group_rule_then_all_group_unless_protected() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         // `PLAIN`, `OTHER` and `PROTECTED`, the last with replace protection.
         let groups = TestGroups::new();
         groups.add(|_| {});

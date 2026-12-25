@@ -128,7 +128,6 @@ pub(crate) fn host_with(
 /// needs only an enabled engine, and an invalid company is refused with its error.
 #[test]
 fn an_engine_in_use_stays_valid_until_its_last_vehicle_goes() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let fixture = Fixture::new();
     let ship = record(
         GameVehicleType::VEH_SHIP,
@@ -168,7 +167,6 @@ fn an_engine_in_use_stays_valid_until_its_last_vehicle_goes() {
 /// `GetMaximumOrderDistance` squares the `uint16_t` range as `SQInteger`.
 #[test]
 fn the_widest_range_squares_without_overflow() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let fixture = Fixture::new();
     let aircraft = record(
         GameVehicleType::VEH_AIRCRAFT,
@@ -201,7 +199,6 @@ fn equal_capacities_give_the_first_cargo() {
 /// another; an unrestricted engine takes both, and neither an undefined cargo.
 #[test]
 fn a_passenger_only_engine_pulls_only_passenger_cargoes() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let fixture = Fixture::new();
     let _registry = crate::cargo_registry::TestCargoRegistry::new()
         .spec(
@@ -243,7 +240,6 @@ fn a_passenger_only_engine_pulls_only_passenger_cargoes() {
 /// an invalid company with one before it looks at the engine.
 #[test]
 fn a_preview_answers_for_an_engine_no_company_owns() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let fixture = Fixture::new();
     let ship = record(
         GameVehicleType::VEH_SHIP,

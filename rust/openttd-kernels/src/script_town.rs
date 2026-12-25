@@ -1189,9 +1189,6 @@ mod tests {
     /// station without an airport do not count.
     #[test]
     fn allowed_noise_counts_the_airports_of_this_town_alone() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let towns = TestTowns::new();
         let here = towns.add_at(3, |_| {});
         let other = towns.add_at(5, |_| {});

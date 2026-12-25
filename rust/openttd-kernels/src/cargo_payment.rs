@@ -27,7 +27,7 @@ use crate::industry::Industry;
 use crate::industry_type::IndustryID;
 use crate::math::{clamp_to_u8, clamp_to_u16};
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, CargoCallbackMask};
-use crate::pool::{PoolCore, PoolRecord, RecordPool};
+use crate::pool::{PoolCore, RecordPool, pool_record};
 use crate::services_assert::native_assert;
 use crate::source_type::{Source, SourceType};
 use crate::station_type::StationID;
@@ -66,26 +66,7 @@ crate::abi::shared_records! {
     }
 }
 
-impl PoolRecord for CargoPayment {
-    type Index = CargoPaymentID;
-    const NAME: &'static str = "CargoPayment";
-    const MAX_SIZE: usize = CargoPaymentID::End.base() as usize;
-    const GROWTH_STEP: usize = 512;
-
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
-    )]
-    fn id(index: usize) -> CargoPaymentID {
-        CargoPaymentID::from_base(index as u32)
-    }
-
-    #[expect(unsafe_code, reason = "the address of the pool item's field")]
-    fn index_address(item: *mut Self) -> *mut CargoPaymentID {
-        // SAFETY: The pool passes the address of an item; no reference is formed.
-        unsafe { &raw mut (*item).index }
-    }
-}
+pool_record!(CargoPayment, CargoPaymentID(u32), "CargoPayment", 512);
 
 /// `_cargo_payment_pool`: the actual pool to store cargo payments in.
 pub(crate) static CARGO_PAYMENT_POOL: RecordPool<CargoPayment> = RecordPool::new();
@@ -880,15 +861,7 @@ mod income_tests {
             0
         }
         // A 256 by 256 map: the packet was loaded on tile (0, 0) and is paid on (250, 0).
-        crate::map_func::fixture::set(
-            crate::map_func::TileTypeAllocation {
-                base: ptr::null(),
-                extended: ptr::null(),
-                count: 256 * 256,
-                assertions: true,
-            },
-            8,
-        );
+        crate::map_func::fixture::without_tiles(8, 256 * 256, true);
         let settings = crate::settings_type::SettingAddresses {
             feeder_payment_share: SHARE.with(Cell::as_ptr),
             ..crate::settings_type::SettingAddresses::NULL
@@ -960,7 +933,6 @@ mod income_tests {
 
     #[test]
     fn income_and_transfer_match_original() {
-        let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
         let shared = crate::services::Services {
             sprite_groups,
             ..crate::test_tables::SHARED
@@ -1133,15 +1105,6 @@ mod settlement_tests {
         order
     }
 
-    /// The lock of the process-wide state, with an empty payment pool.
-    fn lock() -> std::sync::MutexGuard<'static, ()> {
-        let lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        assert_eq!(CARGO_PAYMENT_POOL.num_items(), 0);
-        lock
-    }
-
     /// One fixture case: settle (or clean up) a payment whose route and visual profits are
     /// `INT64_MIN`, with a maximal or no transfer.
     #[allow(
@@ -1248,7 +1211,6 @@ mod settlement_tests {
     )]
     #[test]
     fn settlement_order_money_boundaries_and_cleanup() {
-        let _lock = lock();
         let mut finance = FINANCE;
         finance.set_current_company = set_current_company;
         let companies = crate::test_kit::TestCompanies::new().leak();
@@ -1300,7 +1262,6 @@ mod settlement_tests {
     #[test]
     #[expect(unsafe_code, reason = "creates and deletes payments of the pool")]
     fn deletion_settles_once_and_frees_the_slot() {
-        let _lock = lock();
         SETTLEMENT.with(|s| s.borrow_mut().clear());
         let s = CARGO;
         let fronts = [3, 7].map(|station| {

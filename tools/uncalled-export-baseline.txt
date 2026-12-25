@@ -11,6 +11,5 @@ openttd_rust_list_insert | #736 order fixtures: tests/orders.cpp and orders-cons
 openttd_rust_order_implicit | #736 order fixtures: orders-console.cpp calls Order::MakeImplicit
 openttd_rust_order_loading | #736 phase 5 fixtures: ResolverAircraft in fleet-console.cpp calls Order::MakeLoading
 openttd_rust_packet_get_type | #730 network: tests/network_connection.cpp calls Packet::GetPacketType, beside the core-adapter and upstream crypto test boundaries
-openttd_rust_packet_packet_type | #730 network: tests/network_connection.cpp calls Packet::GetPacketType, beside the core-adapter and upstream crypto test boundaries
 openttd_rust_roadstop_town | #736 station fixtures: station-resolver-console.hpp and animation-console.hpp call RoadStopResolverObject::GetTown
 openttd_rust_station_town_scope | #736 station fixtures: station-resolver-console.hpp calls StationResolverObject::GetTown

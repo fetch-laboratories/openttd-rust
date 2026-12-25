@@ -16,7 +16,6 @@
 #include "../company_func.h"
 #include "../settings_type.h"
 #include "../airport_cmd.h"
-#include "../aircraft_cmd.h"
 #include "../autoreplace_cmd.h"
 #include "../company_cmd.h"
 #include "../depot_cmd.h"

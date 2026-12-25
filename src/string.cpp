@@ -229,34 +229,6 @@ bool StrStartsWithIgnoreCase(std::string_view str, std::string_view prefix)
 	return openttd_rust_str_starts_with_ignore_case(RustBytes(str), str.size(), RustBytes(prefix), prefix.size(), CHAR_MIN < 0) != 0;
 }
 
-/** Case insensitive implementation of the standard character type traits. */
-struct CaseInsensitiveCharTraits : public std::char_traits<char> {
-	static bool eq(char c1, char c2) { return toupper(c1) == toupper(c2); }
-	static bool ne(char c1, char c2) { return toupper(c1) != toupper(c2); }
-	static bool lt(char c1, char c2) { return toupper(c1) <  toupper(c2); }
-
-	static int compare(const char *s1, const char *s2, size_t n)
-	{
-		while (n-- != 0) {
-			if (toupper(*s1) < toupper(*s2)) return -1;
-			if (toupper(*s1) > toupper(*s2)) return 1;
-			++s1; ++s2;
-		}
-		return 0;
-	}
-
-	static const char *find(const char *s, size_t n, char a)
-	{
-		for (; n > 0; --n, ++s) {
-			if (toupper(*s) == toupper(a)) return s;
-		}
-		return nullptr;
-	}
-};
-
-/** Case insensitive string view. */
-typedef std::basic_string_view<char, CaseInsensitiveCharTraits> CaseInsensitiveStringView;
-
 /**
  * Check whether the given string ends with the given suffix, ignoring case.
  * @param str    The string to look at.

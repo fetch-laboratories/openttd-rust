@@ -534,14 +534,12 @@ pub(crate) mod fixture {
         unsafe { VehicleRecord::delete(record) };
     }
 
-    /// Fail the test when a bucket still names a vehicle. The caller holds `GLOBAL_LOCK` and
-    /// has freed its vehicles; every other test that indexes one empties the hash too, or runs
-    /// in its own process. The hash is emptied first, so that no later test walks the freed
-    /// records and hangs or fails in place of this one.
+    /// Fail the test when a bucket still names a vehicle after the caller freed its vehicles.
+    /// The hash is emptied first, so that nothing walks the freed records.
     #[expect(unsafe_code, reason = "empties the process-wide hash")]
     pub(crate) fn assert_tile_hash_empty() {
         let left = (0..TOTAL_TILE_HASH_SIZE).find(|&hash| !tile_hash_head(hash).is_null());
-        // SAFETY: The hash's whole extent, which the caller's lock serializes.
+        // SAFETY: The hash's whole extent, which the process's one test reaches.
         unsafe { ptr::write_bytes(tile_hash_bucket(0), 0, TOTAL_TILE_HASH_SIZE) };
         if !std::thread::panicking() {
             assert_eq!(left, None, "a freed fixture left a vehicle in this bucket");
@@ -549,7 +547,7 @@ pub(crate) mod fixture {
     }
 
     /// Trains for a test, each a front engine of its own in the vehicle tile hash, which they
-    /// leave on drop. The hash is process-wide: the test holds `town::tests::GLOBAL_LOCK`.
+    /// leave on drop.
     pub(crate) struct TestTrains {
         map: crate::map_func::Map,
         records: Vec<*mut crate::vehicle_base::VehicleRecord>,
@@ -596,7 +594,7 @@ pub(crate) mod fixture {
         #[expect(unsafe_code, reason = "releases the test's own records")]
         pub(crate) fn clear(&mut self) {
             for record in self.records.drain(..) {
-                // SAFETY: The test's own record, made by `add`, under the hash's lock.
+                // SAFETY: The test's own record, made by `add`, in a process with one test.
                 unsafe { free_vehicle(record) };
             }
         }
@@ -609,17 +607,13 @@ pub(crate) mod fixture {
     }
 }
 
-/// The hash's operations and the three checks over real records on a fixture map. Every test
-/// that indexes a record holds `town::tests::GLOBAL_LOCK`, which the train swap oracle also
-/// holds, from its setup to the end of its cleanup, since the hash is process-wide.
+/// The hash's operations and the three checks over real records on a fixture map.
 #[cfg(test)]
 #[allow(unsafe_code)]
 mod index_tests {
     use super::*;
-    use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
     use crate::services::Services;
     use std::cell::Cell;
-    use std::sync::{MutexGuard, PoisonError};
 
     /// Tile (1, 1) of the fixture's 64x64 map. Its four corners are at height 1, so its
     /// highest pixel is 8.
@@ -628,64 +622,25 @@ mod index_tests {
     const ENDTILE: TileIndex = TileIndex::from_base(3 + 64);
     const MAX_PIXEL_Z: i32 = 8;
 
-    /// The hash held for one test, and the records the test made.
+    /// The shared table over the fixture's map, and the records the test made.
     struct Fixture {
         shared: &'static Services,
         records: Vec<VehicleRef>,
-        _hash: MutexGuard<'static, ()>,
     }
     impl Fixture {
-        /// The fixture's map, installed for this thread, with the hash locked.
+        /// The fixture's map, installed for this thread.
         fn new() -> Self {
             const SIZE: u32 = 64 * 64;
-            let hash = crate::town::tests::GLOBAL_LOCK
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            let base: &'static mut [BaseTileLayout] = Box::leak(
-                (0..SIZE)
-                    .map(|tile| BaseTileLayout {
-                        r#type: 0,
-                        height: u8::from(
-                            [
-                                TILE.base(),
-                                TILE.base() + 1,
-                                TILE.base() + 64,
-                                TILE.base() + 65,
-                            ]
-                            .contains(&tile),
-                        ),
-                        m2: 0,
-                        m1: 0,
-                        m3: 0,
-                        m4: 0,
-                        m5: 0,
-                    })
-                    .collect(),
-            );
-            let extended: &'static mut [ExtendedTileLayout] = Box::leak(
-                (0..SIZE)
-                    .map(|_| ExtendedTileLayout {
-                        m6: 0,
-                        m7: 0,
-                        m8: 0,
-                    })
-                    .collect(),
-            );
-            crate::map_func::fixture::set(
-                TileTypeAllocation {
-                    base: base.as_ptr(),
-                    extended: extended.as_ptr(),
-                    count: SIZE,
-                    assertions: true,
-                },
-                6,
-            );
+            crate::map_func::fixture::install(6, SIZE, SIZE as usize, true, |base, _| {
+                for corner in [0, 1, 64, 65] {
+                    base[TILE.base() as usize + corner].height = 1;
+                }
+            });
             let mut shared = crate::test_tables::SHARED;
             shared.map = crate::map_func::fixture::statics();
             Self {
                 shared: Box::leak(Box::new(shared)),
                 records: Vec::new(),
-                _hash: hash,
             }
         }
         /// A fresh record of `kind` on `tile` at height `z`, outside the hash.
@@ -708,7 +663,7 @@ mod index_tests {
         /// Remove every record from the hash, then free them.
         fn drop(&mut self) {
             for &v in &self.records {
-                // SAFETY: The fixture's records, each freed once, under its lock.
+                // SAFETY: The fixture's records, each freed once, in a process with one test.
                 unsafe { fixture::free_vehicle(v.0.as_ptr()) };
             }
             fixture::assert_tile_hash_empty();
@@ -720,11 +675,7 @@ mod index_tests {
     /// links; the isolated child ends at that assertion.
     #[test]
     fn near_advance_on_an_exhausted_cursor_fails_the_native_assertion() {
-        if crate::services_assert::isolate_test_exit(
-            "vehicle::occupancy::index_tests::near_advance_on_an_exhausted_cursor_fails_the_native_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let mut it = Near {
             left: 0,
             top: 0,

@@ -5,7 +5,7 @@
 //! the ID's width before the pool tests it.
 #![deny(unsafe_code)]
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{
     SaveLoad, SaveLoadCompat, slc_var, sle_condref, sle_condvar, sleg_condsstr, sleg_condvar,
 };
@@ -13,8 +13,8 @@ use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::staged_texts::StagedTexts;
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarTypes, corrupt,
-    iterate_array, set_array_index, version_before,
+    OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarTypes, corrupt, next_row,
+    set_array_index, version_before,
 };
 use crate::depot_base::{DEPOT_POOL, Depot, DepotRef, iterate_depots};
 use crate::depot_type::DepotID;
@@ -102,13 +102,7 @@ pub(super) struct DeptChunkHandler;
 pub(super) static DEPT: DeptChunkHandler = DeptChunkHandler;
 
 impl RustChunkHandler for DeptChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"DEPT")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"DEPT", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let (name, town_index) = (depot_name(), Cell::new(0));
@@ -122,21 +116,12 @@ impl RustChunkHandler for DeptChunkHandler {
         Ok(())
     }
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "DepotID(index) converts the int to uint16_t"
-    )]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let (name, town_index) = (depot_name(), Cell::new(0));
         let description = depot_desc(name.addresses(), town_index.as_ptr());
         let slt = sl_compat_table_header(services, &description, &DEPOT_SL_COMPAT)?;
 
-        loop {
-            let index = iterate_array(services)?;
-            if index == -1 {
-                break;
-            }
+        while let Some(index) = next_row(services)? {
             let depot = DEPOT_POOL
                 .allocate_at(DepotID::from_base(index as u16), Depot::new)
                 .map_err(corrupt)?;

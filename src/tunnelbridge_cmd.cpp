@@ -1000,16 +1000,10 @@ static void GetTileDesc_TunnelBridge(TileIndex tile, TileDesc &td)
 
 extern const TileTypeProcs _tile_type_tunnelbridge_procs = {
 	DrawTile_TunnelBridge,           // draw_tile_proc
-	nullptr, // Rust movement owner dispatches directly.
 	nullptr,                            // add_accepted_cargo_proc
 	GetTileDesc_TunnelBridge,        // get_tile_desc_proc
-	nullptr, // Rust movement owner dispatches directly.
 	nullptr,                            // click_tile_proc
-	nullptr,                 // Rust scheduler calls the owner directly.
-	nullptr,                         // Rust dispatcher calls the owner directly.
 	nullptr,                            // add_produced_cargo_proc
-	nullptr, // Rust movement owner dispatches directly.
-	nullptr, // Rust movement owner dispatches directly.
 };
 
 static_assert(std::is_same_v<BridgeType, uint32_t>);

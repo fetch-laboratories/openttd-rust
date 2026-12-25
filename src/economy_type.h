@@ -196,19 +196,8 @@ enum ExpensesType : uint8_t {
  */
 using Expenses = std::array<Money, EXPENSES_END>;
 
-/**
- * Categories of a price bases.
- */
-enum PriceCategory : uint8_t {
-	PCAT_NONE,         ///< Not affected by difficulty settings
-	PCAT_RUNNING,      ///< Price is affected by "vehicle running cost" difficulty setting
-	PCAT_CONSTRUCTION, ///< Price is affected by "construction cost" difficulty setting
-};
-
 /** The "steps" in loan size, in British Pounds! */
 static const int LOAN_INTERVAL = 10000;
-/** The size of loan for a new company, in British Pounds! */
-static const int64_t INITIAL_LOAN = 100000;
 /** The max amount possible to configure for a max loan of a company. */
 static const int64_t MAX_LOAN_LIMIT = 2000000000;
 
@@ -222,25 +211,6 @@ static const int64_t MAX_LOAN_LIMIT = 2000000000;
  */
 static const uint64_t MAX_INFLATION = (1ull << (63 - 32)) - 1;
 
-/**
- * Maximum NewGRF price modifiers.
- * Increasing base prices by factor 65536 should be enough.
- * @see MAX_INFLATION
- */
-static const int MIN_PRICE_MODIFIER = -8;
-static const int MAX_PRICE_MODIFIER = 16;
-static const int INVALID_PRICE_MODIFIER = MIN_PRICE_MODIFIER - 1;
-
-/** Multiplier for how many regular track bits a tunnel/bridge counts. */
-static const uint TUNNELBRIDGE_TRACKBIT_FACTOR = 4;
-/** Multiplier for how many regular track bits a level crossing counts. */
-static const uint LEVELCROSSING_TRACKBIT_FACTOR = 2;
-/** Multiplier for how many regular track bits a road depot counts. */
-static const uint ROAD_DEPOT_TRACKBIT_FACTOR = 2;
-/** Multiplier for how many regular track bits a bay stop counts. */
-static const uint ROAD_STOP_TRACKBIT_FACTOR = 2;
-/** Multiplier for how many regular tiles a lock counts. */
-static const uint LOCK_DEPOT_TILE_FACTOR = 2;
 
 struct CargoPayment;
 using CargoPaymentID = PoolID<uint32_t, struct CargoPaymentIDTag, 0xFF000, 0xFFFFF>;

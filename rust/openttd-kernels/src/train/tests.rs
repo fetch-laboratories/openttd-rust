@@ -27,12 +27,7 @@ mod handle_tests {
         reason = "stores the train owner to the test's fresh record"
     )]
     fn from_vehicle_asserts_the_vehicle_type_and_carries_the_train_owner() {
-        if crate::services_assert::isolate_test_check(
-            "train::tests::handle_tests::from_vehicle_asserts_the_vehicle_type_and_carries_the_train_owner",
-            record_failure,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, record_failure);
         let record = |kind| {
             VehicleRef::of(crate::vehicle_base::VehicleRecord::new(
                 std::ptr::null_mut(),
@@ -132,34 +127,7 @@ mod bodies {
             shared: &Services,
             vehicle: &crate::vehicle::VehicleServices,
         ) -> Self {
-            let base: Box<[crate::map_func::BaseTileLayout]> = (0..256)
-                .map(|_| crate::map_func::BaseTileLayout {
-                    r#type: 0,
-                    height: 0,
-                    m2: 0,
-                    m1: 0,
-                    m3: 0,
-                    m4: 0,
-                    m5: 0,
-                })
-                .collect();
-            let extended: Box<[crate::map_func::ExtendedTileLayout]> = (0..256)
-                .map(|_| crate::map_func::ExtendedTileLayout {
-                    m6: 0,
-                    m7: 0,
-                    m8: 0,
-                })
-                .collect();
-            let base: *mut crate::map_func::BaseTileLayout = Box::into_raw(base).cast();
-            crate::map_func::fixture::set(
-                crate::map_func::TileTypeAllocation {
-                    base,
-                    extended: Box::into_raw(extended).cast(),
-                    count: 256,
-                    assertions: false,
-                },
-                4,
-            );
+            let (base, _) = crate::map_func::fixture::install(4, 256, 256, false, |_, _| {});
             let shared = Box::leak(Box::new(Services {
                 map: crate::map_func::fixture::statics(),
                 movement: Box::leak(Box::new(crate::movement::MovementServices {
@@ -209,11 +177,7 @@ mod bodies {
     /// the consist: a wagon in a chain fails it, and the child ends at that assertion.
     #[test]
     fn consist_changed_of_a_wagon_in_a_chain_fails_its_first_assertion() {
-        if crate::services_assert::isolate_test_exit(
-            "train::tests::bodies::consist_changed_of_a_wagon_in_a_chain_fails_its_first_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let f = Fixture::new(LOCAL, 0, &SHARED, &VEHICLE);
         f.game().consist_changed(f.train(), CCF_ARRANGE);
     }
@@ -345,9 +309,6 @@ mod bodies {
         thread_local! {
             static MODEL: Cell<u8> = const { Cell::new(0) };
         }
-        let _lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let bridge = crate::bridge::bridge_spec(u32::from(BRIDGE_TYPE));
         let bridge_speed = bridge.speed();
         bridge.set_speed(90);
@@ -862,12 +823,7 @@ mod bodies {
         /// rating change and then the sound.
         #[test]
         fn near_walk_crashes_each_colliding_train_and_reports_the_victims() {
-            if crate::services_assert::isolate_test_check(
-                "train::tests::bodies::collision::near_walk_crashes_each_colliding_train_and_reports_the_victims",
-                record_failure,
-            ) {
-                return;
-            }
+            crate::services_assert::isolate_test!(isolate_test_check, record_failure);
             let f = fixture();
             let v = part(&f, f.record, RAIL, 88, 88, TrackBits::TRACK_BIT_X);
             let first = new_part(&f, RAIL, 90, 88, TrackBits::TRACK_BIT_X);
@@ -925,12 +881,7 @@ mod bodies {
         /// source comparison with the original covers it.
         #[test]
         fn wormhole_walk_visits_the_tile_then_the_other_end() {
-            if crate::services_assert::isolate_test_check(
-                "train::tests::bodies::collision::wormhole_walk_visits_the_tile_then_the_other_end",
-                record_failure,
-            ) {
-                return;
-            }
+            crate::services_assert::isolate_test!(isolate_test_check, record_failure);
             let f = fixture();
             let v = part(&f, f.record, TUNNEL, 136, 40, TrackBits::TRACK_BIT_WORMHOLE);
             let entrance = new_part(&f, TUNNEL, 138, 40, TrackBits::TRACK_BIT_WORMHOLE);
@@ -1411,12 +1362,7 @@ mod bodies {
             reason = "links the test's second record behind the fixture's"
         )]
         fn is_stopped_in_depot_asserts_the_head_of_the_chain() {
-            if crate::services_assert::isolate_test_check(
-                "train::tests::bodies::commands::is_stopped_in_depot_asserts_the_head_of_the_chain",
-                record_head_failure,
-            ) {
-                return;
-            }
+            crate::services_assert::isolate_test!(isolate_test_check, record_head_failure);
             let c = Command::new(LOCAL, front_engine());
             let second = crate::vehicle_base::VehicleRecord::new(
                 std::ptr::null_mut(),
@@ -1532,7 +1478,6 @@ mod lengths {
             finance: finance(),
             shared: shared(),
             shift_pressed: tt::const_false0,
-            signals: leak(crate::signal::SignalServices { ..tt::SIGNALS }),
             ..tt::COMMANDS
         })
     }
@@ -1610,12 +1555,7 @@ mod lengths {
     #[test]
     fn each_broken_train_is_reported_once_and_the_game_pauses_once() {
         static PAUSE_LEVEL: u8 = CommandPauseLevel::NoActions.to_underlying();
-        if crate::services_assert::isolate_test_check(
-            "train::tests::lengths::each_broken_train_is_reported_once_and_the_game_pauses_once",
-            record_failure,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, record_failure);
         let mut map = crate::map_func::fixture::TestMap::new(6, 6);
         map.set_tile_type(DEPOT, TileType::MP_RAILWAY);
         map.set_m5(DEPOT, 0xC0); // `RailTileType::Depot`, `DIAGDIR_NE`

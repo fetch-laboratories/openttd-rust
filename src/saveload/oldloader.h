@@ -15,8 +15,6 @@
 #include "../town_type.h"
 #include "../rust/oldloader_ffi.h"
 
-static const uint BUFFER_SIZE = 4096;
-
 /* OldChunk-Type */
 enum OldChunkType : uint32_t {
 	OC_SIMPLE    = 0,
@@ -66,7 +64,7 @@ typedef uint8_t (OPENTTD_RUST_CALL OldChunkProc)(LoadgameState *ls, int num);
 /** An OCL_SVAR entry's member address in its base record; Rust's LoadChunk calls it directly, so it may not throw. */
 typedef void *(OPENTTD_RUST_CALL OffsetProc)(void *base) noexcept;
 
-/* LoadgameState (the state of one load, which Rust owns) and OldChunks. */
+/* OldChunks. */
 #include "abi-record-oldloader.h"
 
 /**

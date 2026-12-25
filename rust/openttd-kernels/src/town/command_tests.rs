@@ -7,7 +7,6 @@
 
 //! The town commands of `town_cmd.cpp` over the production pools: the deity's commands, the
 //! actions a company can afford, the search for a statue's site, bribes, and the nearest town.
-//! Every test holds `GLOBAL_LOCK`, which serializes the town pool, the prices and the cheats.
 #![deny(unsafe_code)]
 
 use super::commands::{
@@ -135,7 +134,7 @@ pub(super) struct Fixture {
     pub(super) map: TestMap,
 }
 impl Fixture {
-    /// The tables, with `stations` as the station pool. The caller holds `GLOBAL_LOCK`.
+    /// The tables, with `stations` as the station pool.
     #[expect(unsafe_code, reason = "copies the deletion fixture's leaked tables")]
     pub(super) fn new(stations: &TestStations) -> Self {
         CURRENT.set(COMPANY.base());
@@ -335,11 +334,6 @@ impl Fixture {
         unsafe { get_mask_of_town_actions(self.commands, company, self.town) }.base()
     }
 }
-pub(super) fn lock() -> std::sync::MutexGuard<'static, ()> {
-    super::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
 /// `CMD_ERROR`.
 pub(super) fn cmd_error() -> RecordedCost {
     RecordedCost {
@@ -359,7 +353,6 @@ pub(super) fn cmd_error() -> RecordedCost {
     reason = "runs the commands over the fixture's live tables"
 )]
 fn deity_commands_check_and_store_as_the_original() {
-    let _guard = lock();
     let stations = TestStations::new();
     let fixture = Fixture::new(&stations);
     let _cargo = TestCargoRegistry::new().spec(
@@ -536,7 +529,6 @@ fn deity_commands_check_and_store_as_the_original() {
 fn affordable_actions_follow_the_original() {
     // The original's `_town_action_costs` times 1000, shifted right by 8.
     const PRICES: [i64; 8] = [7, 15, 35, 136, 187, 207, 457, 683];
-    let _guard = lock();
     let earlier = crate::economy_func::tests::set_price(Price::PR_TOWN_ACTION, 1000);
     let stations = TestStations::new();
     let fixture = Fixture::new(&stations);
@@ -624,7 +616,6 @@ fn affordable_actions_follow_the_original() {
 /// `BuildObject`'s one tile takes the only draw.
 #[test]
 fn a_statue_takes_the_last_tile_of_the_search() {
-    let _guard = lock();
     let earlier = crate::economy_func::tests::set_price(Price::PR_TOWN_ACTION, 1000);
     crate::newgrf_object::reset_objects();
     let _objects = crate::object_base::fixture::TestObjects::new();
@@ -694,7 +685,6 @@ fn a_statue_takes_the_last_tile_of_the_search() {
 #[test]
 #[expect(unsafe_code, reason = "loads fields of the test's own stations")]
 fn a_bribe_changes_what_the_original_changes() {
-    let _guard = lock();
     let earlier = crate::economy_func::tests::set_price(Price::PR_TOWN_ACTION, 1000);
     let _cheats = crate::cheat::TestCheats::magic_bulldozer(false);
     let mut pool = TestStations::new();
@@ -771,7 +761,6 @@ fn a_bribe_changes_what_the_original_changes() {
 /// none without towns.
 #[test]
 fn the_nearest_town_is_strictly_within_the_threshold() {
-    let _guard = lock();
     let map =
         TestMap::new(6, 6).with_shared(|s| s.kdtree_partition = crate::kdtree::test_partition);
     let shared = map.shared();

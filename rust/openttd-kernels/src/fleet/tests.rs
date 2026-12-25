@@ -302,7 +302,7 @@ pub(super) struct World {
     _orders_owner: RawBox<crate::orders::Leaves>,
     _scheduler_owner: RawBox<crate::vehicle::scheduler::SchedulerServices>,
     _pool: ClearVehiclePool,
-    /// The production group pool, whose lock the test holds, or whose process it is alone in.
+    /// The production group pool.
     groups: TestGroups,
 }
 impl World {
@@ -441,7 +441,6 @@ fn record_close(effect: &Effect) {
     reason = "the five commands' calls, with and without Execute"
 )]
 fn group_command_windows() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let w = table();
     let list = WindowClass::WC_ROADVEH_LIST;
     let road = WindowNumber::from_base(i32::from(VehicleType::VEH_ROAD.to_underlying()));
@@ -650,7 +649,6 @@ fn dispatch(w: &GroupServices, cost: Cost<'_>, command: Command) {
 fn group_command_guards() {
     const ERROR: Option<u32> = Some(crate::strings_type::StringID::INVALID_STRING_ID.base());
     const RECURSION: Option<u32> = Some(STR_ERROR_GROUP_CAN_T_SET_PARENT_RECURSION.base());
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let w = table();
     let invalid = GroupID::from_base(9);
     let none = GroupID::Invalid;
@@ -1029,35 +1027,12 @@ pub(super) fn vehicle(kind: VehicleType, subtype: u8) -> VehicleRef {
     }
     VehicleRef::of(record)
 }
-const NOT_REACHED_EXIT: i32 = 87;
-const NOT_REACHED_MARKER: &str = "openttd-rust test: fleet reached the native NOT_REACHED";
 
 /// Evidence 3: `AddVehicleToGroup` on an effect vehicle ends at the native unreachable path.
 #[test]
-#[allow(unsafe_code, reason = "the fixture's owners, built and read in place")]
 fn add_vehicle_to_group_of_an_effect_is_not_reached() {
-    extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
-        eprintln!("{NOT_REACHED_MARKER}");
-        std::process::exit(NOT_REACHED_EXIT);
-    }
-    extern "C" fn holds(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        panic!("a native assertion failed");
-    }
-    if crate::services_assert::isolate_test_ends(
-        "fleet::tests::add_vehicle_to_group_of_an_effect_is_not_reached",
-        NOT_REACHED_EXIT,
-        NOT_REACHED_MARKER,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
     let _world = World::new();
-    let shared = Box::leak(Box::new(crate::services::Services {
-        not_reached,
-        map: crate::map_func::fixture::statics(),
-        ..SHARED_TABLE
-    }));
-    // SAFETY: The leaked shared table and this thread's map statics live through the child.
-    unsafe { crate::services_assert::bind_test_policy(holds, shared) };
     let w = Box::leak(Box::new(GroupServices {
         vehicles: Box::leak(Box::new(VehicleServices {
             maintenance: Box::leak(Box::new(crate::vehicle::maintenance::Services {
@@ -1079,11 +1054,7 @@ fn add_vehicle_to_group_of_an_effect_is_not_reached() {
 /// that is not `DEFAULT_GROUP`, and fails the assertion for a valid group.
 #[test]
 fn set_train_group_id_of_a_wagon_fails_the_assertion() {
-    if crate::services_assert::isolate_test_exit(
-        "fleet::tests::set_train_group_id_of_a_wagon_fails_the_assertion",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_exit);
     let _world = World::new();
     let w = table();
     let wagon = vehicle(VehicleType::VEH_TRAIN, 0);

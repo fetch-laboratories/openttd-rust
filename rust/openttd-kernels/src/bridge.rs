@@ -21,7 +21,7 @@ use crate::direction_type::Axis;
 use crate::game_state::GameState;
 use crate::gfx_type::{PalSpriteID, PaletteID, SpriteID};
 use crate::industrytype::NativeVec;
-use crate::raw_field::{read_field, write_field};
+use crate::raw_field::{record_accessors, write_field};
 use crate::services::Services;
 use crate::services_assert::native_assert;
 use crate::slope_func::{flattening_foundation, has_slope_highest_corner, inclined_foundation};
@@ -153,76 +153,31 @@ pub(crate) fn get_bridge_spec(i: BridgeType) -> BridgeSpecRef {
     bridge_spec(i)
 }
 
+impl BridgeSpecRef {
+    record_accessors! {
+        self => self.0;
+        /// `BridgeSpec::avail_year`: the year where it becomes available.
+        both avail_year, set_avail_year: CalendarYear;
+        /// `BridgeSpec::min_length`: the minimum length (not counting start and end tile).
+        both min_length, set_min_length: u8;
+        /// `BridgeSpec::max_length`: the maximum length (not counting start and end tile).
+        both max_length, set_max_length: u16;
+        /// `BridgeSpec::price`: the price multiplier.
+        both price, set_price: u16;
+        /// `BridgeSpec::speed`: maximum travel speed (1 unit = 1/1.6 mph = 1 km-ish/h).
+        both speed, set_speed: u16;
+        /// Store `BridgeSpec::flags`: bit 0 set: disable drawing of far pillars.
+        set flags, set_flags: u8;
+        /// `BridgeSpec::ctrl_flags`: control flags.
+        both ctrl_flags, set_ctrl_flags: ControlFlags;
+    }
+}
+
 #[expect(
     unsafe_code,
     reason = "field-sized loads and stores of a live spec, and the reference to its sprite tables (the module contract)"
 )]
 impl BridgeSpecRef {
-    /// `BridgeSpec::avail_year`: the year where it becomes available.
-    pub(crate) fn avail_year(self) -> CalendarYear {
-        read_field!(self.0, avail_year)
-    }
-
-    /// Store `BridgeSpec::avail_year`: the year where it becomes available.
-    pub(crate) fn set_avail_year(self, avail_year: CalendarYear) {
-        write_field!(self.0, avail_year, avail_year);
-    }
-
-    /// `BridgeSpec::min_length`: the minimum length (not counting start and end tile).
-    pub(crate) fn min_length(self) -> u8 {
-        read_field!(self.0, min_length)
-    }
-
-    /// Store `BridgeSpec::min_length`: the minimum length (not counting start and end tile).
-    pub(crate) fn set_min_length(self, min_length: u8) {
-        write_field!(self.0, min_length, min_length);
-    }
-
-    /// `BridgeSpec::max_length`: the maximum length (not counting start and end tile).
-    pub(crate) fn max_length(self) -> u16 {
-        read_field!(self.0, max_length)
-    }
-
-    /// Store `BridgeSpec::max_length`: the maximum length (not counting start and end tile).
-    pub(crate) fn set_max_length(self, max_length: u16) {
-        write_field!(self.0, max_length, max_length);
-    }
-
-    /// `BridgeSpec::price`: the price multiplier.
-    pub(crate) fn price(self) -> u16 {
-        read_field!(self.0, price)
-    }
-
-    /// Store `BridgeSpec::price`: the price multiplier.
-    pub(crate) fn set_price(self, price: u16) {
-        write_field!(self.0, price, price);
-    }
-
-    /// `BridgeSpec::speed`: maximum travel speed (1 unit = 1/1.6 mph = 1 km-ish/h).
-    pub(crate) fn speed(self) -> u16 {
-        read_field!(self.0, speed)
-    }
-
-    /// Store `BridgeSpec::speed`: maximum travel speed (1 unit = 1/1.6 mph = 1 km-ish/h).
-    pub(crate) fn set_speed(self, speed: u16) {
-        write_field!(self.0, speed, speed);
-    }
-
-    /// Store `BridgeSpec::flags`: bit 0 set: disable drawing of far pillars.
-    pub(crate) fn set_flags(self, flags: u8) {
-        write_field!(self.0, flags, flags);
-    }
-
-    /// `BridgeSpec::ctrl_flags`: control flags.
-    pub(crate) fn ctrl_flags(self) -> ControlFlags {
-        read_field!(self.0, ctrl_flags)
-    }
-
-    /// Store `BridgeSpec::ctrl_flags`: control flags.
-    pub(crate) fn set_ctrl_flags(self, ctrl_flags: ControlFlags) {
-        write_field!(self.0, ctrl_flags, ctrl_flags);
-    }
-
     /// `&BridgeSpec::material`: the string that contains the bridge description.
     pub(crate) fn material(self) -> *mut StringID {
         // SAFETY: The module contract: a place in a live element.

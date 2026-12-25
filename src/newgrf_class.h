@@ -13,13 +13,6 @@
 #include "strings_type.h"
 #include "rust/newgrf_class_ffi.h"
 
-/* Base for each type of NewGRF spec to be used with NewGRFClass. */
-template <typename Tindex>
-struct NewGRFSpecBase {
-	Tindex class_index; ///< Class index of this spec, invalid until class is allocated.
-	uint16_t index; ///< Index within class of this spec, invalid until inserted into class.
-};
-
 /**
  * Struct containing information relating to NewGRF classes for stations and airports.
  */

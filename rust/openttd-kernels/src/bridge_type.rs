@@ -14,10 +14,6 @@ pub type BridgeType = u32;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BridgePillarFlag(u8);
-#[expect(
-    non_upper_case_globals,
-    reason = "BridgePillarFlag enumerator spelling"
-)]
 impl BridgePillarFlag {
     /* Corners are in the same order as Corner enum. */
     /// West corner is obstructed.

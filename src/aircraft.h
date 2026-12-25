@@ -14,15 +14,6 @@
 #include "vehicle_base.h"
 #include "rust/aircraft_ffi.h"
 
-/**
- * Base values for flight levels above ground level for 'normal' flight and holding patterns.
- * Due to speed and direction, the actual flight level may be higher.
- */
-static constexpr int AIRCRAFT_MIN_FLYING_ALTITUDE = 120; ///< Minimum flying altitude above tile.
-static constexpr int AIRCRAFT_MAX_FLYING_ALTITUDE = 360; ///< Maximum flying altitude above tile.
-static constexpr int PLANE_HOLD_MAX_FLYING_ALTITUDE = 150; ///< holding flying altitude above tile of planes.
-static constexpr int HELICOPTER_HOLD_MAX_FLYING_ALTITUDE = 184; ///< holding flying altitude above tile of helicopters.
-
 struct Aircraft;
 
 /** An aircraft can be one of those types. */
@@ -46,8 +37,6 @@ enum AirVehicleFlags : uint8_t {
 	VAF_HELI_DIRECT_DESCENT      = 3, ///< The helicopter is descending directly at its destination (helipad or in front of hangar)
 };
 
-static const int ROTOR_Z_OFFSET         = 5;    ///< Z Offset between helicopter- and rotorsprite.
-
 void GetAircraftSpriteSize(EngineID engine, uint &width, uint &height, int &xoffs, int &yoffs, EngineImageType image_type);
 void UpdateAircraftCache(Aircraft *v, bool update_range = false);
 
@@ -55,9 +44,6 @@ void UpdateAircraftCache(Aircraft *v, bool update_range = false);
  * Aircraft, helicopters, rotors and their shadows belong to this class.
  */
 struct Aircraft final : public SpecializedVehicle<Aircraft, VEH_AIRCRAFT> {
-	/** Airport to go to next. */
-	StationID GetTargetAirport() const { return StationID{this->record->aircraft->targetairport}; }
-	void SetTargetAirport(StationID station) { this->record->aircraft->targetairport = station.base(); }
 
 	/** We don't want GCC to zero our struct! It already is zeroed and has an index! */
 	Aircraft() : SpecializedVehicleBase() {}
@@ -67,12 +53,9 @@ protected:
 public:
 
 	void UpdateDeltaXY() override;
-	ExpensesType GetExpenseType(bool income) const override { return income ? EXPENSES_AIRCRAFT_REVENUE : EXPENSES_AIRCRAFT_RUN; }
 	bool IsPrimaryVehicle() const override                  { return this->IsNormalAircraft(); }
 	void GetImage(Direction direction, EngineImageType image_type, VehicleSpriteSeq *result) const override;
 	int GetDisplayMaxSpeed() const override { return this->Record().cached_max_speed; }
-	int GetSpeedOldUnits() const            { return this->Record().cached_max_speed * 10 / 128; }
-	int GetCurrentMaxSpeed() const override { return this->GetSpeedOldUnits(); }
 
 	bool IsInDepot() const override
 	{

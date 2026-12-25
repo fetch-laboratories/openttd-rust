@@ -59,10 +59,6 @@ fn road_owner_of(field: u8) -> Owner {
 pub struct RoadTileType(u8);
 crate::enum_type::impl_underlying!(RoadTileType, u8; to_underlying);
 
-#[expect(
-    non_upper_case_globals,
-    reason = "mirrors the original OpenTTD RoadTileType enumerator names"
-)]
 impl RoadTileType {
     /// Normal road
     pub const Normal: Self = Self(0);
@@ -78,10 +74,6 @@ impl RoadTileType {
 pub struct Roadside(u8);
 crate::enum_type::impl_underlying!(Roadside, u8);
 
-#[expect(
-    non_upper_case_globals,
-    reason = "mirrors the original OpenTTD Roadside enumerator names"
-)]
 impl Roadside {
     /// Road on barren land
     pub const Barren: Self = Self(0);
@@ -614,7 +606,7 @@ impl World<'_> {
         native_assert!(self.assertions() => self.is_level_crossing(t));
         let mut m5 = Self::byte(self.types.m5(t));
         crate::bitmath_func::assign_bit8(&mut m5, 5, barred);
-        let _ = self.types.set_m5(t, m5);
+        self.types.set_m5(t, m5);
     }
 
     /// `SetCrossingReservation`: set the reservation state of the rail crossing. Requires
@@ -624,7 +616,7 @@ impl World<'_> {
         native_assert!(self.assertions() => self.is_level_crossing_tile(t));
         let mut m5 = Self::byte(self.types.m5(t));
         crate::bitmath_func::assign_bit8(&mut m5, 4, b);
-        let _ = self.types.set_m5(t, m5);
+        self.types.set_m5(t, m5);
     }
 
     /// `SetRoadOwner`: set the owner of a specific road type.
@@ -634,11 +626,11 @@ impl World<'_> {
             if self.is_normal_road_tile(t) {
                 let mut m1 = Self::byte(self.types.m1(t));
                 crate::bitmath_func::sb_u8(&mut m1, 0, 5, o.base());
-                let _ = self.types.set_m1(t, m1);
+                self.types.set_m1(t, m1);
             } else {
                 let mut m7 = Self::byte(self.types.m7(t));
                 crate::bitmath_func::sb_u8(&mut m7, 0, 5, o.base());
-                let _ = self.types.set_m7(t, m7);
+                self.types.set_m7(t, m7);
             }
         } else {
             let owner = if o == Owner::OWNER_NONE {
@@ -648,7 +640,7 @@ impl World<'_> {
             };
             let mut m3 = Self::byte(self.types.m3(t));
             crate::bitmath_func::sb_u8(&mut m3, 4, 4, owner.base());
-            let _ = self.types.set_m3(t, m3);
+            self.types.set_m3(t, m3);
         }
     }
 
@@ -660,7 +652,7 @@ impl World<'_> {
             || crate::road::availability::road_type_is_road(rt));
         let mut m4 = Self::byte(self.types.m4(t));
         crate::bitmath_func::sb_u8(&mut m4, 0, 6, rt.to_underlying());
-        let _ = self.types.set_m4(t, m4);
+        self.types.set_m4(t, m4);
     }
 
     /// `SetRoadTypeTram`: set the tram road type of a tile. Requires `MayHaveRoad(t)`.
@@ -671,7 +663,7 @@ impl World<'_> {
             || crate::road::availability::road_type_is_tram(rt));
         let mut m8 = Self::word(self.types.m8(t));
         crate::bitmath_func::sb_u16(&mut m8, 6, 6, u16::from(rt.to_underlying()));
-        let _ = self.types.set_m8(t, m8);
+        self.types.set_m8(t, m8);
     }
 
     /// `SetRoadType`: set the road type of a tile.
@@ -730,7 +722,8 @@ pub(crate) fn is_valid_disallowed_road_directions(drt: DisallowedRoadDirections)
 pub(crate) fn set_roadside(m: &TileTypeAccess, tile: TileIndex, s: Roadside) -> Option<()> {
     let mut m6 = m.m6(tile)?;
     crate::bitmath_func::sb_u8(&mut m6, 3, 3, s.0);
-    m.set_m6(tile, m6)
+    m.set_m6(tile, m6);
+    Some(())
 }
 
 /// `IncreaseRoadWorksCounter`: increase the progress counter of road works. Returns true if
@@ -742,7 +735,7 @@ pub(crate) fn set_roadside(m: &TileTypeAccess, tile: TileIndex, s: Roadside) -> 
 pub(crate) fn increase_road_works_counter(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
     let mut bits = u32::from(m.m7(t)?);
     crate::bitmath_func::ab(&mut bits, 0, 4, 1);
-    m.set_m7(t, bits as u8)?;
+    m.set_m7(t, bits as u8);
 
     Some(gb_u8(m.m7(t)?, 0, 4) == 15)
 }
@@ -796,7 +789,8 @@ pub(crate) fn terminate_road_works(m: &TileTypeAccess, t: TileIndex) -> Option<(
     /* Stop the counter */
     let mut m7 = m.m7(t)?;
     crate::bitmath_func::sb_u8(&mut m7, 0, 4, 0);
-    m.set_m7(t, m7)
+    m.set_m7(t, m7);
+    Some(())
 }
 
 /// `MakeRoadNormal`'s arguments after the tile.
@@ -846,11 +840,11 @@ impl World<'_> {
         if rtt == RoadTramType::RTT_TRAM {
             let mut m3 = Self::byte(self.types.m3(t));
             sb_u8(&mut m3, 0, 4, r.to_underlying());
-            let _ = self.types.set_m3(t, m3);
+            self.types.set_m3(t, m3);
         } else {
             let mut m5 = Self::byte(self.types.m5(t));
             sb_u8(&mut m5, 0, 4, r.to_underlying());
-            let _ = self.types.set_m5(t, m5);
+            self.types.set_m5(t, m5);
         }
     }
 
@@ -865,7 +859,7 @@ impl World<'_> {
         native_assert!(drd < DisallowedRoadDirections::DRD_END);
         let mut m5 = Self::byte(self.types.m5(t));
         sb_u8(&mut m5, 4, 2, drd.to_underlying());
-        let _ = self.types.set_m5(t, m5);
+        self.types.set_m5(t, m5);
     }
 
     /// `ToggleSnowOrDesert`: toggle the snow/desert state of a road tile.
@@ -873,7 +867,7 @@ impl World<'_> {
     pub(crate) fn toggle_snow_or_desert(&self, t: TileIndex) {
         let mut m7 = Self::byte(self.types.m7(t));
         toggle_bit8(&mut m7, 5);
-        let _ = self.types.set_m7(t, m7);
+        self.types.set_m7(t, m7);
     }
 
     /// `MakeRoadNormal`: make a normal road tile.
@@ -896,14 +890,14 @@ impl World<'_> {
             }
         };
         let m = &self.types;
-        let _ = (
-            m.set_m2(t, town.base()),
-            m.set_m3(t, bits_of(tram_rt)),
-            m.set_m5(t, bits_of(road_rt) | RoadTileType::Normal.0 << 6),
-        );
+        m.set_m2(t, town.base());
+        m.set_m3(t, bits_of(tram_rt));
+        m.set_m5(t, bits_of(road_rt) | RoadTileType::Normal.0 << 6);
         let mut m6 = Self::byte(m.m6(t));
         sb_u8(&mut m6, 2, 6, 0);
-        let _ = (m.set_m6(t, m6), m.set_m7(t, 0), m.set_m8(t, 0));
+        m.set_m6(t, m6);
+        m.set_m7(t, 0);
+        m.set_m8(t, 0);
         self.set_road_types(t, road_rt, tram_rt);
         self.set_road_owner(t, RoadTramType::RTT_TRAM, tram);
     }
@@ -923,22 +917,18 @@ impl World<'_> {
         self.set_tile_type(t, TileType::MP_ROAD);
         self.set_tile_owner(t, rail);
         let m = &self.types;
-        let _ = (
-            m.set_m2(t, town.base()),
-            m.set_m3(t, 0),
-            m.set_m4(t, RoadType::INVALID_ROADTYPE.to_underlying()),
-            m.set_m5(t, RoadTileType::Crossing.0 << 6 | roaddir.to_underlying()),
-        );
+        m.set_m2(t, town.base());
+        m.set_m3(t, 0);
+        m.set_m4(t, RoadType::INVALID_ROADTYPE.to_underlying());
+        m.set_m5(t, RoadTileType::Crossing.0 << 6 | roaddir.to_underlying());
         let mut m6 = Self::byte(m.m6(t));
         sb_u8(&mut m6, 2, 6, 0);
-        let _ = (
-            m.set_m6(t, m6),
-            m.set_m7(t, road.base()),
-            m.set_m8(
-                t,
-                u16::from(RoadType::INVALID_ROADTYPE.to_underlying()) << 6
-                    | u16::from(rat.to_underlying()),
-            ),
+        m.set_m6(t, m6);
+        m.set_m7(t, road.base());
+        m.set_m8(
+            t,
+            u16::from(RoadType::INVALID_ROADTYPE.to_underlying()) << 6
+                | u16::from(rat.to_underlying()),
         );
         self.set_road_types(t, road_rt, tram_rt);
         self.set_road_owner(t, RoadTramType::RTT_TRAM, tram);
@@ -950,7 +940,7 @@ impl World<'_> {
         native_assert!(self.assertions() => self.is_road_depot_tile(tile));
         let mut m5 = Self::byte(self.types.m5(tile));
         sb_u8(&mut m5, 0, 2, dir.to_underlying());
-        let _ = self.types.set_m5(tile, m5);
+        self.types.set_m5(tile, m5);
     }
 
     /// `MakeRoadDepot`: make a road depot of the given owner, depot ID, exit direction and
@@ -966,21 +956,17 @@ impl World<'_> {
         self.set_tile_type(tile, TileType::MP_ROAD);
         self.set_tile_owner(tile, owner);
         let m = &self.types;
-        let _ = (
-            m.set_m2(tile, depot_id.base()),
-            m.set_m3(tile, 0),
-            m.set_m4(tile, RoadType::INVALID_ROADTYPE.to_underlying()),
-            m.set_m5(tile, RoadTileType::Depot.0 << 6 | dir.to_underlying()),
-        );
+        m.set_m2(tile, depot_id.base());
+        m.set_m3(tile, 0);
+        m.set_m4(tile, RoadType::INVALID_ROADTYPE.to_underlying());
+        m.set_m5(tile, RoadTileType::Depot.0 << 6 | dir.to_underlying());
         let mut m6 = Self::byte(m.m6(tile));
         sb_u8(&mut m6, 2, 6, 0);
-        let _ = (
-            m.set_m6(tile, m6),
-            m.set_m7(tile, owner.base()),
-            m.set_m8(
-                tile,
-                u16::from(RoadType::INVALID_ROADTYPE.to_underlying()) << 6,
-            ),
+        m.set_m6(tile, m6);
+        m.set_m7(tile, owner.base());
+        m.set_m8(
+            tile,
+            u16::from(RoadType::INVALID_ROADTYPE.to_underlying()) << 6,
         );
         self.set_road_type(tile, crate::road::availability::get_road_tram_type(rt), rt);
         self.set_road_owner(tile, RoadTramType::RTT_TRAM, owner);
@@ -1037,7 +1023,7 @@ impl World<'_> {
 
 #[cfg(test)]
 mod crossing_tests {
-    use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
+    use crate::map_func::World;
     use crate::tile_type::TileIndex;
 
     /// The failed native assertions since the last call, each as the `false` it failed on.
@@ -1048,40 +1034,12 @@ mod crossing_tests {
     /// A shared table over a four-tile map whose native assertion records, with the given
     /// m5 bytes and tile types, and native assertions on or off.
     fn map(m5: [u8; 4], kinds: [u8; 4], assertions: bool) -> &'static crate::services::Services {
-        let base: Box<[BaseTileLayout]> = (0..4)
-            .map(|i| BaseTileLayout {
-                r#type: kinds[i] << 4,
-                height: 0,
-                m2: 0,
-                m1: 0,
-                m3: 0,
-                m4: 0,
-                m5: m5[i],
-            })
-            .collect();
-        let extended: Box<[ExtendedTileLayout]> = (0..4)
-            .map(|_| ExtendedTileLayout {
-                m6: 0,
-                m7: 0,
-                m8: 0,
-            })
-            .collect();
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: Box::into_raw(base).cast::<BaseTileLayout>(),
-                extended: Box::into_raw(extended).cast::<ExtendedTileLayout>(),
-                count: 4,
-                assertions,
-            },
-            1,
-        );
-        Box::leak(Box::new(crate::services::Services {
-            map: crate::map_func::fixture::statics(),
-            movement: Box::leak(Box::new(crate::movement::MovementServices {
-                ..crate::test_tables::MOVEMENT
-            })),
-            ..crate::test_tables::SHARED
-        }))
+        crate::map_func::fixture::install(1, 4, 4, assertions, |base, _| {
+            for ((tile, kind), m5) in base.iter_mut().zip(kinds).zip(m5) {
+                (tile.r#type, tile.m5) = (kind << 4, m5);
+            }
+        });
+        crate::map_func::fixture::recording()
     }
 
     /// `SetCrossingBarred` stores the bar bit (m5 bit 5) in place, leaves the tile's other
@@ -1090,11 +1048,7 @@ mod crossing_tests {
     /// m5 bit set; tile 1 is a normal road.
     #[test]
     fn set_crossing_barred_stores_bit_5_and_asserts_a_level_crossing() {
-        if crate::services_assert::isolate_test_record(
-            "road_map::crossing_tests::set_crossing_barred_stores_bit_5_and_asserts_a_level_crossing",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let road = crate::tile_type::TileType::MP_ROAD.to_underlying();
         let shared = map([0x40 | 0x1F, 0, 0, 0], [road, road, 0, 0], true);
         let world = World::new(shared);
@@ -1150,11 +1104,7 @@ mod crossing_tests {
     #[test]
     fn crossing_reservation_track_bits_follow_bit_4_and_the_rail_axis() {
         use crate::track_type::TrackBits;
-        if crate::services_assert::isolate_test_record(
-            "road_map::crossing_tests::crossing_reservation_track_bits_follow_bit_4_and_the_rail_axis",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let road = crate::tile_type::TileType::MP_ROAD.to_underlying();
         let crossing = 0x40;
         let shared = map(
@@ -1197,56 +1147,32 @@ mod crossing_tests {
     fn town_owned_road_reads_under_its_proof_inside_the_map_and_asserts_past_it() {
         use crate::company_type::Owner;
         use crate::road_type::RoadTramType;
-        if crate::services_assert::isolate_test_record(
-            "road_map::crossing_tests::town_owned_road_reads_under_its_proof_inside_the_map_and_asserts_past_it",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let road = crate::tile_type::TileType::MP_ROAD.to_underlying() << 4;
         let invalid = crate::road_type::RoadType::INVALID_ROADTYPE.to_underlying();
         // `GetRoadTileType`'s bits 6 and 7 of `m5`.
         let crossing = super::RoadTileType::Crossing.to_underlying() << 6;
-        let tile = |m1: u8, m4: u8, m5: u8| BaseTileLayout {
-            r#type: road,
-            height: 0,
-            m2: 0,
-            m1,
-            m3: 0,
-            m4,
-            m5,
-        };
-        let base: Box<[BaseTileLayout]> = Box::new([
-            tile(Owner::OWNER_TOWN.base(), 0, 0),
-            tile(1, 0, 0),
-            tile(Owner::OWNER_TOWN.base(), invalid, 0),
-            tile(1, 0, crossing),
-            tile(Owner::OWNER_TOWN.base(), 0, 0),
-        ]);
-        // A crossing keeps its road owner in `m7`: tile 3's is the town's, under a company
-        // owner in `m1`.
-        let extended: Box<[ExtendedTileLayout]> = (0..5)
-            .map(|t| ExtendedTileLayout {
-                m6: 0,
-                m7: if t == 3 { Owner::OWNER_TOWN.base() } else { 1 },
-                m8: 0,
-            })
-            .collect();
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: Box::into_raw(base).cast::<BaseTileLayout>(),
-                extended: Box::into_raw(extended).cast::<ExtendedTileLayout>(),
-                count: 4,
-                assertions: true,
-            },
-            1,
-        );
-        let world = World::new(Box::leak(Box::new(crate::services::Services {
-            map: crate::map_func::fixture::statics(),
-            movement: Box::leak(Box::new(crate::movement::MovementServices {
-                ..crate::test_tables::MOVEMENT
-            })),
-            ..crate::test_tables::SHARED
-        })));
+        let town = Owner::OWNER_TOWN.base();
+        // The `m1`, `m4` and `m5` of each tile, one past the map included.
+        let tiles = [
+            (town, 0, 0),
+            (1, 0, 0),
+            (town, invalid, 0),
+            (1, 0, crossing),
+            (town, 0, 0),
+        ];
+        crate::map_func::fixture::install(1, 4, 5, true, |base, extended| {
+            for (tile, (m1, m4, m5)) in base.iter_mut().zip(tiles) {
+                tile.r#type = road;
+                (tile.m1, tile.m4, tile.m5) = (m1, m4, m5);
+            }
+            // A crossing keeps its road owner in `m7`: tile 3's is the town's, under a company
+            // owner in `m1`.
+            for (t, tile) in extended.iter_mut().enumerate() {
+                tile.m7 = if t == 3 { town } else { 1 };
+            }
+        });
+        let world = World::new(crate::map_func::fixture::recording());
         take_checks();
         assert!(world.has_town_owned_road(TileIndex::from_base(0)));
         assert!(!world.has_town_owned_road(TileIndex::from_base(1)));

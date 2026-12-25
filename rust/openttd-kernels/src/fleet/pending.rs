@@ -170,7 +170,7 @@ pub(crate) unsafe fn drain(w: &TransactionServices, g: &GroupServices) {
         // SAFETY: The body uses the temporary only within its call and hands its pointer only to
         // synchronous command bodies, as `with_cost` requires.
         unsafe {
-            crate::fleet::transactions::with_cost(base.cost, |res| {
+            crate::command::with_cost(base.cost, |res| {
                 crate::fleet::transactions::command(
                     base,
                     res,
@@ -242,10 +242,6 @@ pub(crate) unsafe fn drain(w: &TransactionServices, g: &GroupServices) {
     set_current_company(finance, cur_company);
 }
 
-/// Serializes the tests that touch the process-wide pending map.
-#[cfg(test)]
-pub(crate) static TEST_LOCK: crate::test_kit::FixtureLock = crate::test_kit::FixtureLock::new();
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -253,16 +249,15 @@ mod tests {
     #[test]
     #[allow(unsafe_code)] // The process-wide pending map, under the module contract.
     fn pending_iteration_observes_later_insertions_and_overwrites() {
-        let _guard = TEST_LOCK.lock();
         // This test retains no pending-map entry while reentering insertion.
-        // SAFETY: Serialized by `TEST_LOCK`; no map borrow is held across the calls.
+        // SAFETY: The process runs one test; no map borrow is held across the calls.
         unsafe { openttd_rust_fleet_pending_clear() };
         for (id, leave) in [(5, true), (3, false), (7, true)] {
-            // SAFETY: Serialized by `TEST_LOCK`; no map borrow is held across the calls.
+            // SAFETY: The process runs one test; no map borrow is held across the calls.
             unsafe { add(VehicleID::from_base(id), leave) };
         }
         let mut trace = Vec::new();
-        // SAFETY: Serialized by `TEST_LOCK`; no map borrow is held across the calls.
+        // SAFETY: The process runs one test; no map borrow is held across the calls.
         unsafe {
             for_each_pending(|id, leave| {
                 trace.push((id.base(), leave));
@@ -287,7 +282,7 @@ mod tests {
             ]
         );
         // Earlier/current keys remain stored, but are not revisited this tick.
-        // SAFETY: Serialized by `TEST_LOCK`; no map borrow is held across the calls.
+        // SAFETY: The process runs one test; no map borrow is held across the calls.
         unsafe {
             assert_eq!(
                 (&*VEHICLES_TO_AUTOREPLACE.get()).get(&VehicleID::from_base(2)),

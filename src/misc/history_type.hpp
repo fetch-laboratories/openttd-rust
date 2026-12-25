@@ -36,9 +36,6 @@ static constexpr HistoryRange HISTORY_MONTH{HISTORY_PERIODS};
 static constexpr HistoryRange HISTORY_QUARTER{HISTORY_MONTH, 3, HISTORY_PERIODS};
 static constexpr HistoryRange HISTORY_YEAR{HISTORY_QUARTER, 4, HISTORY_PERIODS};
 
-/** Maximum number of divisions from previous history range. */
-static constexpr uint8_t HISTORY_MAX_DIVISION = std::max({HISTORY_MONTH.division, HISTORY_QUARTER.division, HISTORY_YEAR.division});
-
 /** Total number of records require for all history data. */
 static constexpr uint8_t HISTORY_RECORDS = HISTORY_YEAR.last;
 

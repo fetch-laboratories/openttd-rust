@@ -12,7 +12,6 @@ add_files(
     clear_land.h
     control_codes.h
     elrail_data.h
-    genland.h
     heightmap_colours.h
     industry_land.h
     landscape_sprite.h
@@ -23,7 +22,6 @@ add_files(
     railtypes.h
     road_land.h
     roadtypes.h
-    roadveh_movement.h
     signal_data.h
     sprites.h
     station_land.h

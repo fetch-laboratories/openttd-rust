@@ -5,13 +5,12 @@
 //! index converts to the ID's width before the pool tests it.
 #![deny(unsafe_code)]
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{SaveLoad, sle_condvar, sle_var, sleg_sstr};
 use super::header::sl_table_header;
 use super::staged_texts::StagedTexts;
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt, iterate_array,
-    set_array_index,
+    OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt, next_row, set_array_index,
 };
 use crate::league_base::{
     LEAGUE_TABLE_ELEMENT_POOL, LEAGUE_TABLE_POOL, LeagueTable, LeagueTableElement,
@@ -87,13 +86,7 @@ pub(super) struct LeaeChunkHandler;
 pub(super) static LEAE: LeaeChunkHandler = LeaeChunkHandler;
 
 impl RustChunkHandler for LeaeChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"LEAE")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"LEAE", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let texts = league_table_elements_texts();
@@ -107,21 +100,12 @@ impl RustChunkHandler for LeaeChunkHandler {
         Ok(())
     }
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "LeagueTableElementID(index) converts the int to uint16_t"
-    )]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let texts = league_table_elements_texts();
         let description = league_table_elements_desc(texts.addresses());
         let slt = sl_table_header(services, &description)?;
 
-        loop {
-            let index = iterate_array(services)?;
-            if index == -1 {
-                break;
-            }
+        while let Some(index) = next_row(services)? {
             let s = LEAGUE_TABLE_ELEMENT_POOL
                 .allocate_at(
                     LeagueTableElementID::from_base(index as u16),
@@ -173,13 +157,7 @@ pub(super) struct LeatChunkHandler;
 pub(super) static LEAT: LeatChunkHandler = LeatChunkHandler;
 
 impl RustChunkHandler for LeatChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"LEAT")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"LEAT", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let texts = league_tables_texts();
@@ -193,21 +171,12 @@ impl RustChunkHandler for LeatChunkHandler {
         Ok(())
     }
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "LeagueTableID(index) converts the int to uint8_t"
-    )]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let texts = league_tables_texts();
         let description = league_tables_desc(texts.addresses());
         let slt = sl_table_header(services, &description)?;
 
-        loop {
-            let index = iterate_array(services)?;
-            if index == -1 {
-                break;
-            }
+        while let Some(index) = next_row(services)? {
             let s = LEAGUE_TABLE_POOL
                 .allocate_at(LeagueTableID::from_base(index as u8), LeagueTable::new)
                 .map_err(corrupt)?;

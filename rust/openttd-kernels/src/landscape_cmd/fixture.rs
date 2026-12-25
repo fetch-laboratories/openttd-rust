@@ -134,7 +134,6 @@ fn install_tables(
         shared,
         cost,
         command: commands,
-        signal: std::ptr::null(),
         train: leak(tables::TRAIN_LEAVES),
         crossing_with_competitor: tables::unreachable0,
     });
@@ -149,7 +148,6 @@ fn install_tables(
         cost,
         rail_commands: rail,
         road: std::ptr::null(),
-        signal_context: tables::unreachable0,
         train: std::ptr::null(),
         vehicles: std::ptr::null(),
         water_regions,
@@ -206,8 +204,7 @@ fn install_tables(
 }
 
 /// Commands over a map of clear land at height 0, for companies 0 and 1, each of which may
-/// clear any number of tiles and holds no money. Company 0 is current and local. The lock
-/// serializes the vehicle hash, the prices and the animated tiles.
+/// clear any number of tiles and holds no money. Company 0 is current and local.
 pub(crate) struct Commands {
     pub(crate) map: TestMap,
     pub(crate) companies: &'static mut TestCompanies,
@@ -218,7 +215,6 @@ pub(crate) struct Commands {
     pub(crate) ground: &'static crate::water::WaterServices,
     previous_animation: *const crate::animated_tile::Services,
     _masks: crate::test_kit::RoadTypeMasks,
-    _lock: std::sync::MutexGuard<'static, ()>,
 }
 
 impl Commands {
@@ -230,9 +226,6 @@ impl Commands {
         stations: &TestStations,
         configure: impl FnOnce(&mut Services),
     ) -> Self {
-        let lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let companies = crate::test_kit::valid_companies(&[0, 1]);
         for id in [0, 1] {
             // SAFETY: The fixture's own fresh record.
@@ -284,7 +277,6 @@ impl Commands {
             ground,
             previous_animation,
             _masks: crate::test_kit::RoadTypeMasks::install(),
-            _lock: lock,
         };
         commands.set_types(&tables::TYPE_AVAILABILITY);
         commands

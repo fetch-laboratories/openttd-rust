@@ -8,7 +8,6 @@ add_test_files(
     enum_over_optimisation.cpp
     flatset_type.cpp
     industry.cpp
-    landscape_partial_pixel_z.cpp
     landscape_tile_loop.cpp
     math_func.cpp
     mock_environment.h

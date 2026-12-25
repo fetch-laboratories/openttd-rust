@@ -54,8 +54,6 @@ pub(crate) struct Game<'a> {
     world: World<'a>,
     /// The PBS routines, resolved once for the entry at their first use.
     pbs: std::cell::OnceCell<Pbs<'a>>,
-    /// The signal update context, resolved once for the entry at its first use.
-    signals: std::cell::OnceCell<crate::signal::Context>,
 }
 
 impl<'a> Game<'a> {
@@ -68,7 +66,6 @@ impl<'a> Game<'a> {
             vs: unsafe { &*leaves.vehicle },
             world: World::new(services),
             pbs: std::cell::OnceCell::new(),
-            signals: std::cell::OnceCell::new(),
         }
     }
     /// The canonical map descriptor of the entry.
@@ -79,11 +76,9 @@ impl<'a> Game<'a> {
     pub(crate) fn pbs(&self) -> Pbs<'a> {
         *self.pbs.get_or_init(|| Pbs::acquire(self.services))
     }
-    /// The signal update context.
-    pub(crate) fn signals(&self) -> crate::signal::Context {
-        *self
-            .signals
-            .get_or_init(|| crate::signal::context(self.services))
+    /// The signal update entries.
+    pub(crate) fn signals(&self) -> crate::signal::Signals<'_> {
+        crate::signal::Signals::new(self.services)
     }
     /// `v->GetVehicleTrackdir()`.
     fn get_vehicle_trackdir(&self, v: Handle) -> Trackdir {
@@ -1869,11 +1864,7 @@ mod tests {
     /// before the depot check reads the depot reservation.
     #[test]
     fn try_path_reserve_asserts_a_front_engine_before_the_depot_check() {
-        if crate::services_assert::isolate_test_exit(
-            "train_reservation::tests::try_path_reserve_asserts_a_front_engine_before_the_depot_check",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let mut m = Mock::new(0);
         let h = m.handle();
         h.set_track(TrackBits::TRACK_BIT_DEPOT);
@@ -1887,11 +1878,7 @@ mod tests {
     #[test]
     fn choose_train_track_asserts_the_track_mask_after_reading_reserve_paths() {
         static RESERVE_PATHS: bool = false;
-        if crate::services_assert::isolate_test_exit(
-            "train_reservation::tests::choose_train_track_asserts_the_track_mask_after_reading_reserve_paths",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let mut m = Mock::new(0);
         let h = m.handle();
         let catalog = crate::settings_type::SettingAddresses {
@@ -1916,11 +1903,7 @@ mod tests {
     #[test]
     fn check_reverse_train_asserts_a_track_before_the_pathfinder() {
         static LINE_REVERSE_MODE: bool = false;
-        if crate::services_assert::isolate_test_exit(
-            "train_reservation::tests::check_reverse_train_asserts_a_track_before_the_pathfinder",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let mut m = Mock::new(0);
         let h = m.handle();
         h.set_track(TrackBits::TRACK_BIT_NONE);

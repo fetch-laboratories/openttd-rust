@@ -517,7 +517,7 @@ int openttd_main(std::span<std::string_view> arguments)
 			break;
 		case 'd': {
 #if defined(_WIN32)
-				CreateConsole();
+				CreateDebugConsole();
 #endif
 				if (!mgo.opt.empty()) SetDebugString(mgo.opt, ShowInfoI);
 				break;

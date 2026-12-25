@@ -8,10 +8,10 @@
 //! ends it before it calls the codec.
 #![deny(unsafe_code)]
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, copy_bytes, corrupt,
-    get_field_length, iterate_array, version_before,
+    OpenTTDSaveLoadServices, SaveLoadVersion, Status, copy_bytes, corrupt, get_field_length,
+    next_row, version_before,
 };
 use crate::bitmath_func::gb;
 use crate::game_state::GameState;
@@ -147,20 +147,10 @@ pub(super) struct NameChunkHandler;
 pub(super) static NAME: NameChunkHandler = NameChunkHandler;
 
 impl RustChunkHandler for NameChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"NAME")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_READONLY
-    }
+    chunk!(b"NAME", CH_READONLY);
 
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
-        loop {
-            let index = iterate_array(services)?;
-            if index == -1 {
-                return Ok(());
-            }
+        while let Some(index) = next_row(services)? {
             if index as usize >= NUM_OLD_STRINGS {
                 return Err(corrupt("Invalid old name index"));
             }
@@ -177,6 +167,7 @@ impl RustChunkHandler for NameChunkHandler {
             with_old_names(|names| names[index as usize] = cell);
             result?;
         }
+        Ok(())
     }
 }
 

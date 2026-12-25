@@ -30,7 +30,7 @@ use crate::gfx_type::Colours;
 use crate::group::GroupStatistics;
 use crate::industrytype::NativeVec;
 use crate::livery::{Livery, LiveryScheme};
-use crate::pool::{PoolId, TypedPool};
+use crate::pool::TypedPool;
 use crate::rail_type::{RailType, RailTypes};
 use crate::raw_field::read_field;
 use crate::road_type::{RoadTramType, RoadType, RoadTypes};
@@ -261,11 +261,7 @@ pub unsafe extern "C" fn openttd_rust_company_record_delete(record: *mut Company
     unsafe { drop(Box::from_raw(record)) };
 }
 
-impl PoolId for CompanyID {
-    fn index(self) -> usize {
-        usize::from(self.base())
-    }
-}
+crate::pool::pool_id!(CompanyID);
 
 /// Typed view of the company pool: its slots hold each company's shell and record.
 pub(crate) type Pool = TypedPool<CompanyID, Company, OpenTTDCompany>;

@@ -333,9 +333,6 @@ mod tests {
     /// gate, before the frame read.
     #[test]
     fn animate_tile_with_a_spec_returns_at_the_closed_speed_gate() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let shared = Box::leak(Box::new(crate::services::Services {
             tick_counter: tick_one,
             ..crate::test_tables::SHARED
@@ -344,8 +341,7 @@ mod tests {
             shared,
             ..crate::test_tables::ANIMATION
         }));
-        // The leaked table outlives its installation; the lock serializes the registry, which
-        // is restored below.
+        // The leaked table outlives its installation; the registry is restored below.
         let previous = crate::animated_tile::exchange(table);
         Base::animate_tile(
             &Spec,
@@ -360,11 +356,7 @@ mod tests {
     /// `assert(spec != nullptr)` is `AnimateTile`'s first statement.
     #[test]
     fn animate_tile_with_a_null_spec_ends_at_the_native_assertion() {
-        if crate::services_assert::isolate_test_exit(
-            "newgrf_animation_base::tests::animate_tile_with_a_null_spec_ends_at_the_native_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         Base::animate_tile(
             std::ptr::null(),
             std::ptr::null_mut(),

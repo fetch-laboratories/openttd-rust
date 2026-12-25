@@ -998,11 +998,9 @@ pub struct OpenTTDSaveLoadServices {
     pub chunk_load_check: extern "C" fn(ch: *const ChunkHandler, len: usize) -> bool,
     pub chunk_save: extern "C" fn(ch: *const ChunkHandler) -> bool,
 
-    /* The containers `SlStorageHelper` reaches, and the strides of the descriptor tables
-     * with the offsets of their `name` members. */
+    /* The strides of the descriptor tables and the offsets of their `name` members. */
     pub compat_name: usize,
     pub compat_stride: usize,
-    pub containers: *const containers::Containers,
     /// The addresses of the `DATE` chunk's globals that C++ still stores.
     pub date_addresses: *const misc_sl::DateAddresses,
     pub descriptor_name: usize,
@@ -1523,6 +1521,13 @@ fn iterate_array(services: &OpenTTDSaveLoadServices) -> Result<i32, OpenTTDRustS
             return Ok(index);
         }
     }
+}
+
+/// `while ((index = SlIterateArray()) != -1)`: the index of the block's next row, `None` at
+/// its end.
+fn next_row(services: &OpenTTDSaveLoadServices) -> Result<Option<i32>, OpenTTDRustSaveLoadStatus> {
+    let index = iterate_array(services)?;
+    Ok((index != -1).then_some(index))
 }
 
 /// `SlSkipBytes`, reading whole buffered runs at a time with the original refills.
@@ -2995,7 +3000,6 @@ crate::abi::layouts! {
         chunk_save,
         compat_name,
         compat_stride,
-        containers,
         date_addresses,
         descriptor_name,
         descriptor_stride,
@@ -3021,9 +3025,6 @@ crate::abi::layouts! {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    pub(super) static CODEC_TEST: crate::test_kit::FixtureLock =
-        crate::test_kit::FixtureLock::new();
 
     extern "C" fn unused_read(_: *mut c_void, _: *mut u8, _: usize, _: *mut usize) -> bool {
         unreachable!("the test buffer holds every byte");
@@ -3126,7 +3127,6 @@ mod tests {
         chunk_save: unused_chunk,
         compat_name: 0,
         compat_stride: 0,
-        containers: std::ptr::null(),
         date_addresses: std::ptr::null(),
         descriptor_name: 0,
         descriptor_stride: 0,
@@ -3201,7 +3201,6 @@ mod tests {
     /// length of 2 MiB or more and that no regression save reaches.
     #[test]
     fn gamma_follows_the_documented_encoding() {
-        let _lock = CODEC_TEST.lock();
         let table: &[(usize, &[u8])] = &[
             (0, &[0x00]),
             (0x7F, &[0x7F]),
@@ -3291,7 +3290,6 @@ mod tests {
         extern "C" fn unused_random(_: *mut c_void) -> u32 {
             unreachable!()
         }
-        let _lock = CODEC_TEST.lock();
         let mut shared_services = crate::services::fixture(std::ptr::null_mut(), unused_random);
         shared_services.string_data = encoded_data;
         let services = OpenTTDSaveLoadServices {
@@ -3363,12 +3361,7 @@ mod tests {
         extern "C" fn fails(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
             panic!("an assertion was evaluated and failed");
         }
-        if crate::services_assert::isolate_test_check(
-            "saveload::tests::table_chunk_without_header_is_corrupt_without_assertions",
-            fails,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, fails);
         crate::services_assert::bind_test_table(crate::test_tables::SHARED.not_reached, false);
         assert_eq!(
             load_table_without_header(),
@@ -3383,11 +3376,7 @@ mod tests {
     /// the expected table header; a policy that continues then rejects the chunk.
     #[test]
     fn table_chunk_without_header_fails_the_header_assertion() {
-        if crate::services_assert::isolate_test_record(
-            "saveload::tests::table_chunk_without_header_fails_the_header_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         assert_eq!(
             load_table_without_header(),
             (

@@ -9,7 +9,6 @@
 #ifndef RUST_SERVICES_RAIL_H
 #define RUST_SERVICES_RAIL_H
 #include <type_traits>
-#include "signal_ffi.h"
 #include "environment_services.h"
 #include "../rail_map.h"
 #include "../rail.h"
@@ -22,12 +21,6 @@
 #include "../depot_map.h"
 #include "../tunnelbridge.h"
 #include "../pbs.h"
-#include "../pathfinder/follow_track.hpp"
-
-inline OpenTTDSignalContext GetRustSignalContext() noexcept
-{
-	return {&GetRustSharedServices(), &GetRustSignalServices()};
-}
 
 /* Rail command, depot and crossing leaves (rail_cmd.rs). */
 inline void RustSetRailCostMultiplier(RailTypeInfo *info, uint16_t value) noexcept { info->cost_multiplier = value; }

@@ -8,10 +8,6 @@ use crate::station_type::{AirportAnimationTriggers, StationAnimationTriggers};
 pub struct AnimationStatus(u8);
 crate::enum_type::impl_underlying!(AnimationStatus, u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "Preserves AnimationStatus enumerator spelling from newgrf_animation_type.h"
-)]
 impl AnimationStatus {
     /// Animation is not looping.
     pub const NonLooping: Self = Self(0);

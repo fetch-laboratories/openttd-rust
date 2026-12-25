@@ -255,7 +255,7 @@ static void GetTileDesc_Town(TileIndex tile, TileDesc &td)
 
 
 /* Constants consumed by the Rust policy retain their original values. */
-static_assert(Ticks::TOWN_GROWTH_TICKS == 70 && MAX_BRIDGES == 13);
+static_assert(MAX_BRIDGES == 13);
 static_assert(OWNER_TOWN.base() == 15 && OWNER_NONE.base() == 16);
 static_assert(CalendarTime::MAX_DATE.base() == 1826212865);
 static OpenTTDTownRoadChoice RustTownRoadInfo(uint8_t id) noexcept
@@ -288,9 +288,9 @@ static bool RustTown_build_tunnel(uint32_t tile, uint32_t road_type, uint32_t ex
 }
 /* Thin FFI conversion facades over the shared station observations. */
 
-static_assert(NEW_HOUSE_OFFSET == 110 && HOUSE_NUM_ACCEPTS == 16 && MP_HOUSE == 3 && TOWN_PRODUCTION_DIVISOR == 256);
-static_assert(OWNER_WATER.base() == 0x11 && CALLBACK_HOUSEPRODCARGO_END == 0x20FF && TOWN_COUNCIL_PERMISSIVE == 3);
-static_assert(RATING_MAXIMUM == 1000 && RATING_HOUSE_MINIMUM == -1000 && PH_ALLOWED_CONSTRUCTED == 2 && EXPENSES_CONSTRUCTION == 0);
+static_assert(NEW_HOUSE_OFFSET == 110 && HOUSE_NUM_ACCEPTS == 16 && MP_HOUSE == 3);
+static_assert(OWNER_WATER.base() == 0x11 && CALLBACK_HOUSEPRODCARGO_END == 0x20FF);
+static_assert(RATING_MAXIMUM == 1000 && PH_ALLOWED_CONSTRUCTED == 2 && EXPENSES_CONSTRUCTION == 0);
 static const OpenTTDHouseServices &GetRustHouseServices() noexcept
 {
 	static const OpenTTDHouseServices services{
@@ -597,16 +597,10 @@ static const IntervalTimer<TimerGameEconomy> _economy_towns_yearly({TimerGameEco
 /** Tile callback functions for a town */
 extern const TileTypeProcs _tile_type_town_procs = {
 	DrawTile_Town,           // draw_tile_proc
-	nullptr, // Rust movement owner dispatches directly.
 	AddAcceptedCargo_Town,   // add_accepted_cargo_proc
 	GetTileDesc_Town,        // get_tile_desc_proc
-	nullptr, // Rust movement owner dispatches directly.
 	nullptr,                    // click_tile_proc
-	nullptr,                 // Rust scheduler calls the owner directly.
-	nullptr,                 // Rust ownership dispatcher calls the owner directly.
 	AddProducedCargo_Town,   // add_produced_cargo_proc
-	nullptr,                    // vehicle_enter_tile_proc
-	nullptr, // Rust movement owner dispatches directly.
 };
 
 std::span<const DrawBuildingsTileStruct> GetTownDrawTileData()

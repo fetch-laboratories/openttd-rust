@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 
 type Pool = TestPool<PersistentStorageID, PersistentStorageArray<256>, PersistentStorage>;
 
-/// The pool of the running test, which holds the codec's lock.
+/// The pool of the running test.
 static POOL: AtomicPtr<Pool> = AtomicPtr::new(std::ptr::null_mut());
 
 extern "C" fn can_allocate_item() -> u8 {
@@ -82,11 +82,11 @@ fn load(version: SaveLoadVersion, chunk: &[u8]) -> (crate::saveload::test_codec:
         ..codec.services()
     };
     let loaded = TestCodec::load_with(&services, &PSAC, chunk);
-    let rows = pool
-        .iter()
-        .map(|(index, _, record)| {
+    let rows = (0..pool.slots_len())
+        .filter(|&index| !pool.slot(index).shell.is_null())
+        .map(|index| {
             // SAFETY: a live slot's record is a live storage.
-            let ps = unsafe { PersistentStorageRef::of_live(record) };
+            let ps = unsafe { PersistentStorageRef::of_live(pool.slot(index).record.cast()) };
             (
                 index,
                 ps.grfid(),

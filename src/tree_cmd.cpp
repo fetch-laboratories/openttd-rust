@@ -46,17 +46,14 @@
 #include "safeguards.h"
 
 static_assert(MP_CLEAR == 0 && MP_TREES == 4 && MP_WATER == 6);
-static_assert(TREE_RAINFOREST == 20 && TREE_CACTUS == 27 && TREE_SUB_TROPICAL == 28 && TREE_TOYLAND == 32 && TREE_INVALID == 255 && TREE_COUNT_TEMPERATE == 12);
-static_assert(TREE_COUNT_SUB_ARCTIC == 8 && TREE_COUNT_RAINFOREST == 7 && TREE_COUNT_SUB_TROPICAL == 4 && TREE_COUNT_TOYLAND == 9);
+static_assert(TREE_RAINFOREST == 20 && TREE_CACTUS == 27 && TREE_SUB_TROPICAL == 28 && TREE_TOYLAND == 32 && TREE_INVALID == 255);
 static_assert(to_underlying(LandscapeType::Temperate) == 0 && to_underlying(LandscapeType::Arctic) == 1 && to_underlying(LandscapeType::Tropic) == 2 && to_underlying(LandscapeType::Toyland) == 3);
 static_assert(CLEAR_GRASS == 0 && CLEAR_ROUGH == 1 && CLEAR_ROCKS == 2 && CLEAR_FIELDS == 3 && CLEAR_DESERT == 5);
 static_assert(TROPICZONE_NORMAL == 0 && TROPICZONE_DESERT == 1 && TROPICZONE_RAINFOREST == 2);
-static_assert(TP_NONE == 0 && TP_ORIGINAL == 1 && TP_IMPROVED == 2);
 static_assert(TREE_GROUND_GRASS == 0 && TREE_GROUND_ROUGH == 1 && TREE_GROUND_SNOW_DESERT == 2 && TREE_GROUND_SHORE == 3 && TREE_GROUND_ROUGH_SNOW == 4);
 static_assert(to_underlying(TreeGrowthStage::Growing1) == 0 && to_underlying(TreeGrowthStage::Grown) == 3 && to_underlying(TreeGrowthStage::Dead) == 6);
 static_assert(SND_42_RAINFOREST_1 == 66 && SND_43_RAINFOREST_2 == 67 && SND_44_RAINFOREST_3 == 68 && SND_48_RAINFOREST_4 == 72 && SND_34_ARCTIC_SNOW_1 == 52 && SND_39_ARCTIC_SNOW_2 == 57);
-static_assert(MAP_HEIGHT_LIMIT_ORIGINAL == 15 && DIR_N == 0 && DIR_NW == 7);
-static_assert(RATING_TREE_DOWN_STEP == -35 && RATING_TREE_MINIMUM == RATING_MINIMUM && RATING_TREE_UP_STEP == 7 && RATING_TREE_MAXIMUM == 220);
+static_assert(DIR_N == 0 && DIR_NW == 7);
 
 /** The AbortGenerateWorldSignal thrown by a progress update, held until the Rust entry returns. */
 static std::exception_ptr _tree_generation_abort;
@@ -228,16 +225,10 @@ static void GetTileDesc_Trees(TileIndex tile, TileDesc &td)
 
 extern const TileTypeProcs _tile_type_trees_procs = {
 	DrawTile_Trees,           // draw_tile_proc
-	nullptr, // Rust movement owner dispatches directly.
 	nullptr,                     // add_accepted_cargo_proc
 	GetTileDesc_Trees,        // get_tile_desc_proc
-	nullptr, // Rust movement owner dispatches directly.
 	nullptr,                     // click_tile_proc
-	nullptr,                 // Rust scheduler calls the owner directly.
-	nullptr,                 // Rust ownership dispatcher calls the owner directly.
 	nullptr,                     // add_produced_cargo_proc
-	nullptr,                     // vehicle_enter_tile_proc
-	nullptr, // Rust movement owner dispatches directly.
 };
 
 #include "rust/service_table_check.hpp"

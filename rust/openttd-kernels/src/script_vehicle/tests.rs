@@ -35,7 +35,6 @@ extern "C" fn orders() -> *const crate::orders::Leaves {
 /// Run `body` over a host table whose vehicle pool is the orders fixture's, with [`ENGINE`] a
 /// ship [`COMPANY`] may buy and `settings` the settings the bodies read.
 pub(crate) fn with_vehicles(settings: &SettingAddresses, body: impl FnOnce(&Services)) {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let fixture = Fixture::new();
     let pool = crate::orders::tests::leaves();
     let _orders = ScopedTls::set(&ORDERS, ptr::from_ref(pool.leaves));
@@ -130,7 +129,6 @@ fn the_maximum_order_distance_is_the_cached_square() {
 #[test]
 #[expect(unsafe_code, reason = "writes the test vehicle's live ground owner")]
 fn each_vehicle_type_displays_its_own_speed() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let _pool = crate::orders::tests::leaves();
     for (index, (kind, expected)) in [
         (GameVehicleType::VEH_TRAIN, 101),

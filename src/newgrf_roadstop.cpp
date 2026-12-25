@@ -23,7 +23,6 @@
 #include "town.h"
 #include "tile_cmd.h"
 #include "viewport_func.h"
-#include "newgrf_animation_base.h"
 #include "rust/roadstop_resolver_table.h"
 #include "rust/services_station.h"
 #include "newgrf_sound.h"

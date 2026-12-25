@@ -90,11 +90,6 @@ pub(crate) fn game_road_type(road_type: RoadType) -> GameRoadType {
     GameRoadType::from_underlying(road_type.0 as u8)
 }
 
-/// The script `RoadType`'s integer, where the original uses it as an index.
-pub(crate) fn road_type_index(road_type: RoadType) -> i32 {
-    road_type.0
-}
-
 /// `ScriptRoad::IsRoadTile`: checks whether the given tile is actually a tile with road that
 /// can be used to traverse a tile. This excludes road depots and 'normal' road stations, but
 /// includes drive through stations.

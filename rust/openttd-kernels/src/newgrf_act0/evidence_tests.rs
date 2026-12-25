@@ -27,18 +27,16 @@ const ENDED: Read = (None, 0);
 /// The data ended inside a label, whose two bytes stay.
 const LABEL_CUT: Read = (None, 2);
 
-/// A version 8 file as `_cur_gps.grffile`, under the lock of the loader's state.
+/// A version 8 file as `_cur_gps.grffile`.
 struct Loader {
     file: *mut GRFFile,
     services: Services,
     _engine: Box<crate::engine_loading::Services>,
-    _lock: std::sync::MutexGuard<'static, ()>,
 }
 
-#[expect(unsafe_code, reason = "the loader's state, under the test lock")]
+#[expect(unsafe_code, reason = "the loader's state, in a process with one test")]
 impl Loader {
     fn new() -> Self {
-        let lock = badges::lock();
         badges::fill(3);
         let engine = Box::new(crate::engine_loading::TEST_TABLE);
         let mut services = crate::newgrf_loading::table_with_engine(&engine);
@@ -49,13 +47,12 @@ impl Loader {
         // Badge 1 is the file's first badge, and 2 its second.
         record.badge_list = NativeVec::from_vec([1, 2].map(BadgeID::from_base).to_vec());
         let file = Box::into_raw(Box::new(record));
-        // SAFETY: The loader's state, which the lock serializes.
+        // SAFETY: The loader's state, which the process's one test reaches.
         unsafe { (*crate::newgrf_loading::cur_gps()).grffile = file };
         Self {
             file,
             services,
             _engine: engine,
-            _lock: lock,
         }
     }
     /// The live file.
@@ -79,7 +76,7 @@ impl Loader {
         (result.ok(), reader.remaining())
     }
 }
-#[expect(unsafe_code, reason = "the loader's state, under the test lock")]
+#[expect(unsafe_code, reason = "the loader's state, in a process with one test")]
 impl Drop for Loader {
     fn drop(&mut self) {
         // SAFETY: As in `new`; the file and its specs are the test's.
@@ -195,7 +192,7 @@ fn airport_properties_keep_what_was_read() {
     let _managers = crate::override_manager::fixture::Managers::install();
     // The two first original airports: each has one layout, of its own size and state machine.
     for (id, size) in [(0_u8, 4), (1, 6)] {
-        // SAFETY: The installed specs, under the fixture's lock.
+        // SAFETY: The installed specs, in a process with one test.
         let spec = unsafe { &mut *AirportSpec::get_without_override(id) };
         spec.fsm = ptr::without_provenance(usize::from(id) + 1);
         (spec.size_x, spec.size_y) = (size, size);
@@ -278,7 +275,7 @@ fn airport_properties_keep_what_was_read() {
     // SAFETY: The defined tile spec of the live file; field-sized accesses.
     let animation = || unsafe { ((*tile_spec).animation.frames, (*tile_spec).animation.status) };
     assert_eq!(animation(), (0, AnimationStatus::NoAnimation));
-    // SAFETY: The installed manager, under its fixture's lock.
+    // SAFETY: The installed manager, in a process with one test.
     let id = unsafe { (*crate::override_manager::airporttile_mngr()).get_id(0, GRFID) };
     assert_eq!(id, u16::from(crate::airport::NEW_AIRPORTTILE_OFFSET));
     for (n, frames) in [(0, 0), (1, 7)] {

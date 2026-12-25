@@ -8,19 +8,18 @@
 //! the log through the same entries, so the save path takes no lock and builds no table.
 #![deny(unsafe_code)]
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{
     LoadDescription, SaveLoad, SaveLoadCompat, StructHandler, slc_var, sle_arr, sle_condarr,
     sle_condsstr, sle_condvar, sle_savebyte, sle_sstr, sle_var, sleg_struct, sleg_structlist,
-    through,
+    tables, through,
 };
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::struct_vector::Container;
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt,
-    get_struct_list_length, iterate_array, read_byte, set_array_index, set_struct_list_length,
-    version_before,
+    OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt, get_struct_list_length,
+    iterate_array, read_byte, set_array_index, set_struct_list_length, version_before,
 };
 use crate::game_state::GameState;
 use crate::gamelog;
@@ -499,13 +498,9 @@ static ACTION_SL_COMPAT: [SaveLoadCompat; 12] = [
 ];
 
 /// `SlGamelogAction`: the changes of a [`LoggedAction`].
-struct SlGamelogAction {
-    load_description: LoadDescription,
-}
+struct SlGamelogAction(LoadDescription);
 
-static ACTION: SlGamelogAction = SlGamelogAction {
-    load_description: LoadDescription::new(),
-};
+static ACTION: SlGamelogAction = SlGamelogAction(LoadDescription::new());
 
 impl SlGamelogAction {
     /// `LoadChange`: load a change of type `ct` and append it to the live action `la`.
@@ -519,7 +514,7 @@ impl SlGamelogAction {
         let Some(mut lc) = LoggedChange::make(GamelogChangeType::from_underlying(ct)) else {
             return Err(corrupt("Invalid gamelog action type"));
         };
-        sl_object(services, (&raw mut lc).cast(), self.load_description.get())?;
+        sl_object(services, (&raw mut lc).cast(), self.0.get())?;
         // SAFETY: The table's object is a live action; the borrow ends with the statement.
         unsafe { &mut (*la).change }.push(lc);
         Ok(())
@@ -575,17 +570,7 @@ impl StructHandler for SlGamelogAction {
         self.load(services, la)
     }
 
-    fn description(&self) -> &'static [SaveLoad] {
-        &ACTION_DESC
-    }
-
-    fn compat_description(&self) -> &'static [SaveLoadCompat] {
-        &ACTION_SL_COMPAT
-    }
-
-    fn load_description(&self) -> &LoadDescription {
-        &self.load_description
-    }
+    tables!(&ACTION_DESC, &ACTION_SL_COMPAT);
 }
 
 /// `_gamelog_desc`.
@@ -672,13 +657,7 @@ impl GLOGChunkHandler {
 }
 
 impl RustChunkHandler for GLOGChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"GLOG")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"GLOG", CH_TABLE);
 
     #[expect(unsafe_code, reason = "walks the live log in place")]
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {

@@ -48,9 +48,6 @@
 
 #include "safeguards.h"
 
-/** Helper type for lists/vectors of trains */
-typedef std::vector<Train *> TrainList;
-
 RailTypeInfo _railtypes[RAILTYPE_END];
 static_assert(sizeof(RailTypes) == sizeof(uint64_t) && alignof(RailTypes) == alignof(uint64_t));
 std::span<RailType> _sorted_railtypes;
@@ -1076,10 +1073,9 @@ static void GetTileDesc_Track(TileIndex tile, TileDesc &td)
 
 static_assert(PR_BUILD_SIGNALS == 3 && PR_BUILD_DEPOT_TRAIN == 5 && PR_CLEAR_ROUGH == 23 && PR_CLEAR_SIGNALS == 28);
 static_assert(PR_CLEAR_DEPOT_TRAIN == 30 && PR_CLEAR_WATER == 34 && PR_BUILD_FOUNDATION == 57);
-static_assert(VALID_LEVEL_CROSSING_SLOPES == 0x6CA1 && INVALID_ROADTYPE == 63 && ROAD_X == 10 && ROAD_Y == 5);
+static_assert(INVALID_ROADTYPE == 63 && ROAD_X == 10 && ROAD_Y == 5);
 static_assert(to_underlying(RailGroundType::Barren) == 0 && to_underlying(RailGroundType::HalfTileWater) == 13);
 static_assert(to_underlying(RailTileType::Normal) == 0 && to_underlying(RailTileType::Signals) == 1 && to_underlying(RailTileType::Depot) == 3);
-static_assert(LEVELCROSSING_TRACKBIT_FACTOR == 2 && TUNNELBRIDGE_TRACKBIT_FACTOR == 4 && TILE_AXIAL_DISTANCE == 192 && TILE_CORNER_DISTANCE == 128);
 static_assert(OWNER_WATER.base() == 0x11 && OWNER_DEITY.base() == 0x12 && OT_LOADING == 3 && SIGTYPE_LAST == 5);
 static_assert(FOUNDATION_RAIL_W == 10 && FOUNDATION_RAIL_N == 13 && FOUNDATION_INVALID == 0xFF);
 
@@ -1089,7 +1085,6 @@ const OpenTTDRailCommandServices &GetRustRailCommandServices() noexcept
 		.shared = &GetRustSharedServices(),
 		.cost = &GetRustCommandCostServices(),
 		.command = &GetRustCommandServices(),
-		.signal = &GetRustSignalServices(),
 		.train = &GetTrainServices(),
 		.crossing_with_competitor = RustCrossingWithCompetitor,
 	};
@@ -1176,16 +1171,10 @@ CommandCost CmdConvertRail(DoCommandFlags flags, TileIndex tile, TileIndex area_
 
 extern const TileTypeProcs _tile_type_rail_procs = {
 	DrawTile_Track,           // draw_tile_proc
-	nullptr, // Rust movement owner dispatches directly.
 	nullptr,                     // add_accepted_cargo_proc
 	GetTileDesc_Track,        // get_tile_desc_proc
-	nullptr, // Rust movement owner dispatches directly.
 	ClickTile_Track,          // click_tile_proc
-	nullptr,                 // Rust scheduler calls the owner directly.
-	nullptr,                 // Rust ownership dispatcher calls the owner directly.
 	nullptr,                     // add_produced_cargo_proc
-	nullptr, // Rust movement owner dispatches directly.
-	nullptr, // Rust movement owner dispatches directly.
 };
 
 #include "rust/service_table_check.hpp"

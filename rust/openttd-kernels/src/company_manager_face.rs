@@ -22,10 +22,6 @@ use openttd_core::byte_strings::WHITESPACE_NO_NEWLINE;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FaceVarType(u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "The `FaceVarType` enumerators' names."
-)]
 impl FaceVarType {
     /// Native `FaceVarType::Sprite`.
     pub const Sprite: Self = Self(0);

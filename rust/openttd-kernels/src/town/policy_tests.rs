@@ -249,7 +249,6 @@ impl Ratings {
 }
 #[test]
 fn ratings_match_original_policy_corpus() {
-    let _guard = super::tests::GLOBAL_LOCK.lock().unwrap();
     let mut r = Ratings::new();
     for initial in [-32768, -1000, 0, 1000, 32767] {
         for add in [-40000, -1, 0, 1, 40000] {
@@ -441,7 +440,6 @@ fn authority_case(
 }
 #[test]
 fn authority_matches_original_policy_corpus() {
-    let _guard = super::tests::GLOBAL_LOCK.lock().unwrap();
     let towns = record::fixture::TestTowns::new();
     let town = towns.add_at(17, |_| ());
     // A 64 by 64 map of houses with assertions off; each case writes the type and town of
@@ -452,7 +450,6 @@ fn authority_matches_original_policy_corpus() {
     for case in 0..4992 {
         authority_case(&mut map, town, &mut rows, case);
     }
-    drop(map);
     drop(towns);
     // The probe's last column, `closest`, counts its calls of `GetTownIndex`, a field read
     // here; the other columns are compared.

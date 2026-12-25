@@ -115,27 +115,12 @@ impl DisallowedRoadDirections {
 pub struct RoadTypes(u64);
 crate::strong_typedef_type::impl_base!(RoadTypes, u64);
 
-impl RoadTypes {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Set containing the named element (the element is a bit position).
-    #[must_use]
-    pub const fn from_element(element: RoadType) -> Self {
-        Self(crate::base_bitset_type::set(0, element.0))
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    RoadTypes, RoadType, u64;
+    EMPTY, from_element, test, with, any, all
+);
 
 impl RoadTypes {
-    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: RoadType) -> bool {
-        crate::base_bitset_type::test(self.0, element.0)
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
     /// Native `BaseBitSet::Set(value, set)`: set or reset `element` depending on `set`.
     #[must_use]
     pub const fn set(self, element: RoadType, set: bool) -> Self {
@@ -149,16 +134,6 @@ impl RoadTypes {
     #[must_use]
     pub const fn reset(self, other: Self) -> Self {
         Self(self.0 & !other.0)
-    }
-    /// Native `BaseBitSet::Any`: test if any of the given values are set.
-    #[must_use]
-    pub const fn any(self, other: Self) -> bool {
-        self.0 & other.0 != 0
-    }
-    /// Native `BaseBitSet::All`: test if all of the given values are set.
-    #[must_use]
-    pub const fn all(self, other: Self) -> bool {
-        self.0 & other.0 == other.0
     }
     /// Native `BaseBitSet` iteration, visiting set elements in ascending bit order.
     pub fn iter(self) -> impl Iterator<Item = RoadType> {

@@ -123,21 +123,21 @@ fn fix_ttd_map_array(ls: State) {
     for tile in Map::iterate(m.count()) {
         match w.kind(tile) {
             TileType::MP_STATION => {
-                let _ = m.set_m4(tile, 0); // We do not understand this TTDP station mapping (yet)
+                m.set_m4(tile, 0); // We do not understand this TTDP station mapping (yet)
                 let m5 = World::byte(m.m5(tile));
                 match m5 {
                     /* We have drive through stops at a totally different place */
                     0x53 | 0x54 => {
-                        let _ = m.set_m5(tile, m5.wrapping_add(170 - 0x53)); // Bus drive through
+                        m.set_m5(tile, m5.wrapping_add(170 - 0x53)); // Bus drive through
                     }
                     0x57 | 0x58 => {
-                        let _ = m.set_m5(tile, m5.wrapping_add(168 - 0x57)); // Truck drive through
+                        m.set_m5(tile, m5.wrapping_add(168 - 0x57)); // Truck drive through
                     }
                     0x55 | 0x56 => {
-                        let _ = m.set_m5(tile, m5.wrapping_add(170 - 0x55)); // Bus tram stop
+                        m.set_m5(tile, m5.wrapping_add(170 - 0x55)); // Bus tram stop
                     }
                     0x59 | 0x5A => {
-                        let _ = m.set_m5(tile, m5.wrapping_add(168 - 0x59)); // Truck tram stop
+                        m.set_m5(tile, m5.wrapping_add(168 - 0x59)); // Truck tram stop
                     }
                     _ => {}
                 }
@@ -151,13 +151,13 @@ fn fix_ttd_map_array(ls: State) {
                     let m4 = World::byte(m.m4(tile));
                     if m4 != 0 {
                         /* Convert the presignals to our own format */
-                        let _ = m.set_m4(tile, (m4 >> 1) & 7);
+                        m.set_m4(tile, (m4 >> 1) & 7);
                     }
                 }
                 /* TTDPatch stores PBS things in L6 and all elsewhere; so we'll just
                  * clear it for ourselves and let OTTD's rebuild PBS itself */
                 let m4 = World::byte(m.m4(tile));
-                let _ = m.set_m4(tile, m4 & 0xF); // Only keep the lower four bits; upper four is PBS
+                m.set_m4(tile, m4 & 0xF); // Only keep the lower four bits; upper four is PBS
             }
 
             /* if water class == 3, make river there */
@@ -166,10 +166,10 @@ fn fix_ttd_map_array(ls: State) {
                     s.settings().freeform_edges()
                 });
                 w.set_tile_owner(tile, Owner::OWNER_WATER);
-                let _ = m.set_m2(tile, 0);
-                let _ = m.set_m3(tile, 2); // WaterClass::River
-                let _ = m.set_m4(tile, s.random() as u8);
-                let _ = m.set_m5(tile, 0);
+                m.set_m2(tile, 0);
+                m.set_m3(tile, 2); // WaterClass::River
+                m.set_m4(tile, s.random() as u8);
+                m.set_m5(tile, 0);
             }
 
             _ => {}
@@ -188,17 +188,17 @@ fn convert_tto_railway(w: &World<'_>, tile: TileIndex) -> bool {
         1 => {
             // RailTileType::Signals
             let m5 = byte(m.m5(tile));
-            let _ = m.set_m4(tile, (!m5 & 1) << 2); // signal variant (present only in OTTD)
+            m.set_m4(tile, (!m5 & 1) << 2); // signal variant (present only in OTTD)
             let mut m2 = World::word(m.m2(tile));
             sb_u16(&mut m2, 6, 2, u16::from(gb_u8(byte(m.m5(tile)), 3, 2))); // signal status
-            let _ = m.set_m2(tile, m2);
-            let _ = m.set_m3(tile, byte(m.m3(tile)) | 0xC0); // both signals are present
-            let _ = m.set_m5(tile, if has_bit(byte(m.m5(tile)), 5) { 2 } else { 1 }); // track direction (only X or Y)
-            let _ = m.set_m5(tile, byte(m.m5(tile)) | 0x40); // RailTileType::Signals
+            m.set_m2(tile, m2);
+            m.set_m3(tile, byte(m.m3(tile)) | 0xC0); // both signals are present
+            m.set_m5(tile, if has_bit(byte(m.m5(tile)), 5) { 2 } else { 1 }); // track direction (only X or Y)
+            m.set_m5(tile, byte(m.m5(tile)) | 0x40); // RailTileType::Signals
         }
         3 => {
             // RailTileType::Depot
-            let _ = m.set_m2(tile, 0);
+            m.set_m2(tile, 0);
         }
         _ => return false,
     }
@@ -214,12 +214,12 @@ fn convert_tto_road(w: &World<'_>, tile: TileIndex) -> bool {
         0 => {
             // RoadTileType::Normal
             if World::word(m.m2(tile)) == 4 {
-                let _ = m.set_m2(tile, 5); // 'small trees' -> Roadside::Trees
+                m.set_m2(tile, 5); // 'small trees' -> Roadside::Trees
             }
         }
         1 => {
             // RoadTileType::Crossing (there aren't monorail crossings in TTO)
-            let _ = m.set_m3(tile, byte(m.m1(tile))); // set owner of road = owner of rail
+            m.set_m3(tile, byte(m.m1(tile))); // set owner of road = owner of rail
         }
         2 => {} // RoadTileType::Depot
         _ => return false,
@@ -231,19 +231,19 @@ fn convert_tto_road(w: &World<'_>, tile: TileIndex) -> bool {
 fn convert_tto_industry(w: &World<'_>, tile: TileIndex) {
     let m = &w.types;
     let byte = World::byte;
-    let _ = m.set_m3(tile, 0);
+    m.set_m3(tile, 0);
     match byte(m.m5(tile)) {
         0x24 => {
             // farm silo
-            let _ = m.set_m5(tile, 0x25);
+            m.set_m5(tile, 0x25);
         }
         // farm, factory
         0x25 | 0x27 | 0x28 | 0x29 | 0x2A | 0x2B => {
-            let _ = m.set_m5(tile, byte(m.m5(tile)) - 1);
+            m.set_m5(tile, byte(m.m5(tile)) - 1);
         }
         m5 => {
             if m5 >= 0x2C {
-                let _ = m.set_m5(tile, m5.wrapping_add(3)); // iron ore mine, steel mill or bank
+                m.set_m5(tile, m5.wrapping_add(3)); // iron ore mine, steel mill or bank
             }
         }
     }
@@ -256,36 +256,36 @@ fn convert_tto_tunnelbridge(w: &World<'_>, tile: TileIndex) {
     if has_bit(byte(m.m5(tile)), 7) {
         // bridge
         let m5 = byte(m.m5(tile));
-        let _ = m.set_m5(tile, m5 & 0xE1); // copy bits 7..5, 1
+        m.set_m5(tile, m5 & 0xE1); // copy bits 7..5, 1
         if gb_u8(m5, 1, 2) == 1 {
-            let _ = m.set_m5(tile, byte(m.m5(tile)) | 0x02); // road bridge
+            m.set_m5(tile, byte(m.m5(tile)) | 0x02); // road bridge
         }
         if gb_u8(m5, 1, 2) == 3 {
-            let _ = m.set_m2(tile, World::word(m.m2(tile)) | 0xA0); // monorail bridge -> tubular, steel bridge
+            m.set_m2(tile, World::word(m.m2(tile)) | 0xA0); // monorail bridge -> tubular, steel bridge
         }
         if has_bit(m5, 6) {
             // middle bridge part
-            let _ = m.set_m3(tile, if has_bit(m5, 2) { 0x10 } else { 0 }); // track subtype on bridge
+            m.set_m3(tile, if has_bit(m5, 2) { 0x10 } else { 0 }); // track subtype on bridge
             if gb_u8(m5, 3, 2) == 3 {
-                let _ = m.set_m3(tile, byte(m.m3(tile)) | 1); // track subtype under bridge
+                m.set_m3(tile, byte(m.m3(tile)) | 1); // track subtype under bridge
             }
             if gb_u8(m5, 3, 2) == 1 {
-                let _ = m.set_m5(tile, byte(m.m5(tile)) | 0x08); // set for road/water under (0 for rail/clear)
+                m.set_m5(tile, byte(m.m5(tile)) | 0x08); // set for road/water under (0 for rail/clear)
             }
         } else {
             // bridge head
-            let _ = m.set_m3(tile, u8::from(gb_u8(m5, 1, 2) == 3)); // track subtype (1 for monorail, 0 for others)
+            m.set_m3(tile, u8::from(gb_u8(m5, 1, 2) == 3)); // track subtype (1 for monorail, 0 for others)
         }
     } else {
         // tunnel entrance/exit
-        let _ = m.set_m2(tile, 0);
-        let _ = m.set_m3(tile, u8::from(has_bit(byte(m.m5(tile)), 3))); // monorail
+        m.set_m2(tile, 0);
+        m.set_m3(tile, u8::from(has_bit(byte(m.m5(tile)), 3))); // monorail
         let mask = if has_bit(byte(m.m5(tile)), 3) {
             0x03
         } else {
             0x07
         };
-        let _ = m.set_m5(tile, byte(m.m5(tile)) & mask); // direction, transport type (== 0 for rail)
+        m.set_m5(tile, byte(m.m5(tile)) & mask); // direction, transport type (== 0 for rail)
     }
 }
 
@@ -297,11 +297,11 @@ fn convert_tto_tile(s: &Services, w: &World<'_>, tile: TileIndex) -> bool {
     if tt.to_underlying() == 11 {
         /* TTO has a different way of storing monorail.
          * Instead of using bits in m3 it uses a different tile type. */
-        let _ = m.set_m3(tile, 1); // rail type = monorail (in TTD)
+        m.set_m3(tile, 1); // rail type = monorail (in TTD)
         set_tile_type(w, tile, TileType::MP_RAILWAY, || {
             s.settings().freeform_edges()
         });
-        let _ = m.set_m2(tile, 1); // set monorail ground to RailGroundType::Grass
+        m.set_m2(tile, 1); // set monorail ground to RailGroundType::Grass
         tt = TileType::MP_RAILWAY;
     }
 
@@ -313,39 +313,39 @@ fn convert_tto_tile(s: &Services, w: &World<'_>, tile: TileIndex) -> bool {
         TileType::MP_ROAD => return convert_tto_road(w, tile),
 
         TileType::MP_HOUSE => {
-            let _ = m.set_m3(tile, (World::word(m.m2(tile)) & 0xC0) as u8); // construction stage
-            let _ = m.set_m2(tile, World::word(m.m2(tile)) & 0x3F); // building type
+            m.set_m3(tile, (World::word(m.m2(tile)) & 0xC0) as u8); // construction stage
+            m.set_m2(tile, World::word(m.m2(tile)) & 0x3F); // building type
             if World::word(m.m2(tile)) >= 5 {
-                let _ = m.set_m2(tile, World::word(m.m2(tile)).wrapping_add(1)); // skip "large office block on snow"
+                m.set_m2(tile, World::word(m.m2(tile)).wrapping_add(1)); // skip "large office block on snow"
             }
         }
 
         TileType::MP_TREES => {
-            let _ = m.set_m3(tile, gb_u8(byte(m.m5(tile)), 3, 3)); // type of trees
-            let _ = m.set_m5(tile, byte(m.m5(tile)) & 0xC7); // number of trees and growth status
+            m.set_m3(tile, gb_u8(byte(m.m5(tile)), 3, 3)); // type of trees
+            m.set_m5(tile, byte(m.m5(tile)) & 0xC7); // number of trees and growth status
         }
 
         TileType::MP_STATION => {
             let m5 = byte(m.m5(tile));
-            let _ = m.set_m3(tile, u8::from((0x08..=0x0F).contains(&m5))); // monorail -> 1, others 0 (rail, road, airport, dock)
+            m.set_m3(tile, u8::from((0x08..=0x0F).contains(&m5))); // monorail -> 1, others 0 (rail, road, airport, dock)
             if byte(m.m5(tile)) >= 8 {
-                let _ = m.set_m5(tile, byte(m.m5(tile)) - 8); // shift for monorail
+                m.set_m5(tile, byte(m.m5(tile)) - 8); // shift for monorail
             }
             if byte(m.m5(tile)) >= 0x42 {
-                let _ = m.set_m5(tile, byte(m.m5(tile)).wrapping_add(1)); // skip heliport
+                m.set_m5(tile, byte(m.m5(tile)).wrapping_add(1)); // skip heliport
             }
         }
 
         // `MP_WATER` writes `m3 = m2 = 0`: `m2` first, as `MP_OBJECT` does.
         TileType::MP_WATER | TileType::MP_OBJECT => {
-            let _ = m.set_m2(tile, 0);
-            let _ = m.set_m3(tile, 0);
+            m.set_m2(tile, 0);
+            m.set_m3(tile, 0);
         }
 
         TileType::MP_VOID => {
-            let _ = m.set_m5(tile, 0);
-            let _ = m.set_m3(tile, 0);
-            let _ = m.set_m2(tile, 0);
+            m.set_m5(tile, 0);
+            m.set_m3(tile, 0);
+            m.set_m2(tile, 0);
         }
 
         TileType::MP_INDUSTRY => convert_tto_industry(w, tile),
@@ -375,8 +375,8 @@ fn fix_tto_map_array(ls: State) -> bool {
 
 /// `ClearOldMap3`.
 fn clear_old_map3(w: &World<'_>, t: TileIndex) {
-    let _ = w.types.set_m3(t, 0);
-    let _ = w.types.set_m4(t, 0);
+    w.types.set_m3(t, 0);
+    w.types.set_m4(t, 0);
 }
 
 /// `ReadTTDPatchFlags`.
@@ -483,24 +483,24 @@ fn load_old_map_part1(ls: State) -> Result<(), Threw> {
     let w = World::new(ls.shared());
     let m = &w.types;
     for t in Map::iterate(m.count()) {
-        let _ = m.set_m1(t, ls.read_byte()?);
+        m.set_m1(t, ls.read_byte()?);
     }
     for t in Map::iterate(m.count()) {
-        let _ = m.set_m2(t, u16::from(ls.read_byte()?));
+        m.set_m2(t, u16::from(ls.read_byte()?));
     }
 
     if ls.savegame_type() != SavegameType::SGT_TTO {
         /* old map3 is split into to m3 and m4 */
         for t in Map::iterate(m.count()) {
-            let _ = m.set_m3(t, ls.read_byte()?);
-            let _ = m.set_m4(t, ls.read_byte()?);
+            m.set_m3(t, ls.read_byte()?);
+            m.set_m4(t, ls.read_byte()?);
         }
         let mut it = Map::iterate(m.count());
         while it.len() != 0 {
             let b = ls.read_byte()?;
             for i in (0..8).step_by(2) {
                 if let Some(t) = it.next() {
-                    let _ = m.set_m6(t, gb_u8(b, i, 2));
+                    m.set_m6(t, gb_u8(b, i, 2));
                 }
             }
         }
@@ -514,10 +514,10 @@ fn load_old_map_part2(ls: State) -> Result<(), Threw> {
     let w = World::new(ls.shared());
     let m = &w.types;
     for t in Map::iterate(m.count()) {
-        let _ = m.set_kind(t, ls.read_byte()?);
+        m.set_kind(t, ls.read_byte()?);
     }
     for t in Map::iterate(m.count()) {
-        let _ = m.set_m5(t, ls.read_byte()?);
+        m.set_m5(t, ls.read_byte()?);
     }
 
     Ok(())
@@ -2429,8 +2429,7 @@ mod tests {
             read_ttdpatch_flags: false,
             old_extra_chunk_nums: 0,
             bump_assert_value: 0,
-            vehicle_names: std::ptr::null_mut(),
-            vehicle_names_count: 0,
+            vehicle_names: Vec::new(),
         }
     }
 
@@ -2439,7 +2438,6 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "reads the staged old orders")]
     fn old_orders_link_the_item_before_each_valid_order() {
-        // The codec's lock serializes the old order pool.
         let _codec = super::super::test_codec::TestCodec::new(
             super::super::SaveLoadVersion::SAVEGAME_VERSION,
         );
@@ -2466,7 +2464,7 @@ mod tests {
         }
         let staged: Vec<_> = (1..=4)
             .map(|reference| {
-                // SAFETY: One of the four staged items, serialized by the codec's lock.
+                // SAFETY: One of the four staged items, which the process's one test reaches.
                 let item = unsafe { *get_old_order(reference) };
                 (
                     item.order.r#type,
@@ -2553,7 +2551,6 @@ mod tests {
     /// read.
     #[test]
     fn custom_strings_read_whole_cells_by_savegame_type() {
-        // The codec's lock serializes `_old_name_array`.
         let _codec = super::super::test_codec::TestCodec::new(
             super::super::SaveLoadVersion::SAVEGAME_VERSION,
         );
@@ -2591,8 +2588,7 @@ mod tests {
                 read_ttdpatch_flags: false,
                 old_extra_chunk_nums: 0,
                 bump_assert_value: 0,
-                vehicle_names: std::ptr::null_mut(),
-                vehicle_names_count: 0,
+                vehicle_names: Vec::new(),
             };
             assert_eq!(
                 openttd_rust_oldloader_load_old_custom_string(&raw mut state, index as i32),
@@ -2636,8 +2632,7 @@ mod tests {
             read_ttdpatch_flags: false,
             old_extra_chunk_nums: 0,
             bump_assert_value: 0,
-            vehicle_names: std::ptr::null_mut(),
-            vehicle_names_count: 0,
+            vehicle_names: Vec::new(),
         };
         let result = f(State(&raw mut state));
         (result, state.total_read)
@@ -2700,9 +2695,6 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "reads the loaded subsidy")]
     fn old_subsidies_keep_their_index_and_go_without_a_valid_cargo() {
-        let _lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _subsidies = crate::subsidy_base::fixture::TestSubsidies::new();
         let load = |num, data: &[u8]| {
             read(SavegameType::SGT_TTD, data, |ls| {
@@ -2805,12 +2797,7 @@ mod tests {
     #[test]
     fn fix_tto_engines_remaps_and_starts_the_defaults() {
         // The calendar date is process-wide, so the test runs in its own process.
-        if crate::services_assert::isolate_test_check(
-            "saveload::oldloader_sl::tests::fix_tto_engines_remaps_and_starts_the_defaults",
-            failed,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, failed);
         let v = crate::vehicle::VehicleRef::of(crate::vehicle_base::VehicleRecord::new(
             std::ptr::null_mut(),
             VehicleType::VEH_TRAIN,
@@ -2939,9 +2926,6 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "reads the loaded towns")]
     fn old_towns_load_their_members_and_name_type() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         for (savegame_type, size, name, loaded_name) in [
             (SavegameType::SGT_TTO, 78, 0x10B6, 0x20C1),
             (SavegameType::SGT_TTO, 78, 0x5207, 0x7C07),
@@ -2991,9 +2975,6 @@ mod tests {
     /// for one below the array and for one whose quotient only its lower 16 bits would make live.
     #[test]
     fn a_missing_town_is_replaced_by_the_closest() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let map =
             TestMap::new(6, 6).with_shared(|s| s.kdtree_partition = crate::kdtree::test_partition);
         let towns = crate::town::record::fixture::TestTowns::new();
@@ -3031,9 +3012,6 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "reads the test's live towns")]
     fn old_generated_names_take_the_setting_s_generator() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let towns = crate::town::record::fixture::TestTowns::new();
         let names = [0x20C0, 0x20C1, 0x20C2, 0x20C3];
         let added = [0, 1, 2, 3].map(|index| {
@@ -3092,9 +3070,6 @@ mod tests {
         extern "C" fn orders_leaves() -> *const crate::orders::Leaves {
             ORDERS.get()
         }
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let fixture = crate::orders::tests::leaves();
         let depots = crate::depot_base::fixture::TestDepots::new();
         let mut map = TestMap::new(2, 2);
@@ -3122,7 +3097,6 @@ mod tests {
             shared: orders.shared(),
             cost: leak(tables::COMMAND_COSTS),
             command: leak(tables::COMMANDS),
-            signal: std::ptr::null(),
             train: leak(crate::train::Leaves {
                 vehicle,
                 ..tables::TRAIN_LEAVES
@@ -3199,9 +3173,6 @@ mod tests {
         extern "C" fn no_random(_: *mut std::ffi::c_void) -> u32 {
             unreachable!()
         }
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _codec = super::super::test_codec::TestCodec::new(
             super::super::SaveLoadVersion::SAVEGAME_VERSION,
         );
@@ -3384,10 +3355,9 @@ mod tests {
             });
             let w = World::new(shared);
             for (tile, m5) in [(10, 168), (11, 167)].map(|(t, m5)| (TileIndex::from_base(t), m5)) {
-                let _ = w
-                    .types
+                w.types
                     .set_kind(tile, TileType::MP_STATION.to_underlying() << 4);
-                let _ = w.types.set_m5(tile, m5);
+                w.types.set_m5(tile, m5);
             }
             super::super::strings_sl::initialize_old_names();
             super::super::strings_sl::with_old_names(|names| {
@@ -3437,9 +3407,7 @@ mod tests {
             state.read_ttdpatch_flags = true;
             let ls = State(&raw mut state);
             ls.resize_vehicle_names(rows.len());
-            let result = f(ls);
-            ls.resize_vehicle_names(0);
-            result
+            f(ls)
         }
     }
 

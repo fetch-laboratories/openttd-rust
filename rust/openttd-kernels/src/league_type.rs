@@ -6,10 +6,6 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LeagueTableID(u8);
 crate::strong_typedef_type::impl_base!(LeagueTableID, u8);
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (league_type.h)"
-)]
 impl LeagueTableID {
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);
@@ -23,10 +19,6 @@ impl LeagueTableID {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LeagueTableElementID(u16);
 crate::strong_typedef_type::impl_base!(LeagueTableElementID, u16);
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (league_type.h)"
-)]
 impl LeagueTableElementID {
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);

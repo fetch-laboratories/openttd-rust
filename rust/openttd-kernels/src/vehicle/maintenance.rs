@@ -710,19 +710,6 @@ entry!(
     handle_breakdown_impl -> bool
 );
 
-// The C++ facades' entries. Each takes a live shell's record and the live vehicle table.
-
-/// `Vehicle::NeedsAutomaticServicing`.
-/// # Safety
-/// `base` is the live vehicle table.
-#[allow(unsafe_code, reason = "the C++ facade's entry")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_needs_automatic_service_abi(
-    v: VehicleRef,
-    base: *const VehicleServices,
-) -> u8 {
-    u8::from(needs_automatic_servicing(v, unsafe { &*base }))
-}
 /// `Vehicle::NeedsAutorenewing`, resolving the vehicle's resolver table.
 fn needs_autorenewing_entry<const C: bool>(
     v: VehicleRef,
@@ -732,28 +719,8 @@ fn needs_autorenewing_entry<const C: bool>(
 ) -> bool {
     needs_autorenewing::<C>(v, Services::of(base).company(), c, use_renew_setting)
 }
-/// `Vehicle::NeedsAutorenewing`; `company` is the record of the vehicle owner the caller
-/// passes.
-/// # Safety
-/// `base` is the live vehicle table and `company` a live company's record.
-#[allow(unsafe_code, reason = "the C++ facade's entry")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_needs_renew_abi(
-    v: VehicleRef,
-    base: *const VehicleServices,
-    company: *mut crate::company_base::Company,
-    use_renew_setting: bool,
-) -> u8 {
-    u8::from(needs_autorenewing_counted(
-        v,
-        // SAFETY: The caller's live vehicle table, as the export requires.
-        unsafe { &*base },
-        CompanyRef(company),
-        use_renew_setting,
-    ))
-}
-/// `Vehicle::NeedsAutorenewing` for Rust and C++ callers, with the maintenance witnesses of
-/// its entry; `company` is the vehicle owner the caller passes.
+/// `Vehicle::NeedsAutorenewing`, with the maintenance witnesses of its entry; `company` is
+/// the vehicle owner the caller passes.
 pub(crate) fn needs_autorenewing_counted(
     v: VehicleRef,
     base: &VehicleServices,
@@ -766,17 +733,6 @@ pub(crate) fn needs_autorenewing_counted(
     } else {
         needs_autorenewing_entry::<false>(v, base, company, use_renew_setting)
     }
-}
-/// `Vehicle::NeedsServicing`.
-/// # Safety
-/// `base` is the live vehicle table.
-#[allow(unsafe_code, reason = "the C++ facade's entry")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_needs_service_abi(
-    v: VehicleRef,
-    base: *const VehicleServices,
-) -> u8 {
-    u8::from(needs_servicing(v, unsafe { &*base }))
 }
 
 crate::abi::layouts! {
@@ -1202,18 +1158,9 @@ mod tests {
         base: &'static crate::vehicle::VehicleServices,
         /// The road `MarkDirty` reads.
         _map: crate::map_func::fixture::TestMap,
-        /// The evaluator's temporary store, which the price callback writes.
-        _temp_store: crate::test_kit::FixtureGuard,
-        /// The process-wide state, the group pool included.
-        _global: std::sync::MutexGuard<'static, ()>,
     }
     impl Fixture {
         fn new() -> Self {
-            // A renewal lookup reads the process-wide group pool, which must stay empty.
-            let global = crate::town::tests::GLOBAL_LOCK
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let temp_store = crate::newgrf_spritegroup::temp_store_lock();
             // Bind the recording window and news services.
             crate::window_func::testing::take();
             crate::news_func::testing::take();
@@ -1274,8 +1221,6 @@ mod tests {
                 engine,
                 base,
                 _map: map,
-                _temp_store: temp_store,
-                _global: global,
             }
         }
         fn set_owner(&self, company: CompanyID) {
@@ -1425,29 +1370,18 @@ mod tests {
         assert!(!f.breakdown(VehicleType::VEH_EFFECT, 0, 2, 0));
     }
 
-    /// The failed assertions the recording policy saw in this test process.
-    static FAILED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        FAILED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    }
-
     /// `NeedsAutorenewing` asserts that it was given the owner's company, looking it up only
     /// for the assertion; under this test's recording policy it then goes on.
     #[test]
     fn needs_autorenewing_asserts_the_owner() {
-        if crate::services_assert::isolate_test_check(
-            "vehicle::maintenance::tests::needs_autorenewing_asserts_the_owner",
-            record_failure,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let f = Fixture::new();
         set(|n| {
             n.age = 100;
             n.max_age = 100;
         });
         owner(|o| o.months = -4);
-        let failed = || FAILED.load(std::sync::atomic::Ordering::SeqCst);
+        let failed = || crate::services_assert::failure_count();
         // The renew setting off refuses when asked to consider it.
         assert!(needs_autorenewing_entry::<false>(
             f.v(),
@@ -1513,12 +1447,7 @@ mod tests {
     /// looked up and the new engine's cost is evaluated before the second money read.
     #[test]
     fn needs_servicing_tests_the_reserve_then_twice_the_new_engine_price() {
-        if crate::services_assert::isolate_test_check(
-            "vehicle::maintenance::tests::needs_servicing_tests_the_reserve_then_twice_the_new_engine_price",
-            record_failure,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let f = due_for_replacement();
         let full = FULL;
 
@@ -1560,7 +1489,7 @@ mod tests {
             assert_eq!(servicing(&f), (due, seen.to_vec()), "money {money}");
         }
 
-        assert_eq!(FAILED.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
     }
 
     /// `GetAvailableMoney` reads the infinite-money setting first and looks the company up
@@ -1568,12 +1497,7 @@ mod tests {
     /// waits for the vehicle to be old.
     #[test]
     fn needs_servicing_money_reads_infinite_money_first() {
-        if crate::services_assert::isolate_test_check(
-            "vehicle::maintenance::tests::needs_servicing_money_reads_infinite_money_first",
-            record_failure,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let f = due_for_replacement();
         let full = FULL;
         // Infinite money set by the price callback, which also spends the money: the second
@@ -1623,7 +1547,7 @@ mod tests {
         assert!(!servicing(&f).0);
         set(|n| n.age = 100);
         assert!(servicing(&f).0);
-        assert_eq!(FAILED.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
     }
 
     /// `AgeVehicle`'s old-vehicle advice: an age of minus one year, zero and a later

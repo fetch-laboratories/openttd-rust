@@ -6,11 +6,11 @@
  */
 
 //! Founding, naming and generating towns, and growth along a second road type, over the tables
-//! of [`super::command_tests`]. Every test holds `GLOBAL_LOCK`.
+//! of [`super::command_tests`].
 #![deny(unsafe_code)]
 
 use super::command_tests::{
-    CENTRE, CLEAR_FAILS, COMPANY, CURRENT, DRAW, DRAWS, EDITOR, Fixture, TOWN, cmd_error, lock,
+    CENTRE, CLEAR_FAILS, COMPANY, CURRENT, DRAW, DRAWS, EDITOR, Fixture, TOWN, cmd_error,
 };
 use super::founding::{
     CmdFoundTown, FoundTownContext, FoundingServices, Frame, TownSize, cmd_found_town,
@@ -129,7 +129,6 @@ fn found(s: &FoundingServices, place: (TileIndex, TownSize, TownLayout, bool)) -
 /// of its 20 attempts, one draw each, and leaves the company as it was.
 #[test]
 fn a_town_that_cannot_be_founded_leaves_nothing() {
-    let _guard = lock();
     let stations = TestStations::new();
     let fixture = Fixture::new(&stations);
     let mut random = Randomizer { state: [1, 2] };
@@ -193,10 +192,9 @@ fn a_town_that_cannot_be_founded_leaves_nothing() {
     reason = "generates into the test's own scratch and result"
 )]
 fn a_thousand_taken_names_exhaust_the_retries() {
-    let _guard = lock();
     let stations = TestStations::new();
     let fixture = Fixture::new(&stations);
-    // SAFETY: `GLOBAL_LOCK` serializes the town-name list; a built-in generator reads none.
+    // SAFETY: The process's one test reads the town-name list; a built-in generator reads none.
     let parameters = unsafe { TownNameParams::new(0) };
     let start = Randomizer {
         state: [0x1234, 0x5678],
@@ -238,7 +236,6 @@ fn a_thousand_taken_names_exhaust_the_retries() {
     reason = "calls the native entry over the fixture's tables"
 )]
 fn the_default_number_of_towns_scales_with_the_map() {
-    let _guard = lock();
     let stations = TestStations::new();
     let fixture = Fixture::new(&stations);
     let s = founding(&fixture, ptr::null_mut());
@@ -260,7 +257,6 @@ fn the_default_number_of_towns_scales_with_the_map() {
 #[test]
 #[expect(unsafe_code, reason = "generates over the fixture's live tables")]
 fn a_cancelled_town_generation_leaves_the_draws_it_took() {
-    let _guard = lock();
     let stations = TestStations::new();
     let fixture = Fixture::new(&stations);
     DRAW.set(0);
@@ -342,7 +338,6 @@ fn build_road(
 /// faster type it selects itself, and leaves a type it may not build alone.
 #[test]
 fn a_town_extends_the_other_road_types_it_may_build() {
-    let _guard = lock();
     let both = RoadTypes::from_base(0b11);
     let saved = crate::type_registry::exchange_roadtypes_road(both);
     let stations = TestStations::new();

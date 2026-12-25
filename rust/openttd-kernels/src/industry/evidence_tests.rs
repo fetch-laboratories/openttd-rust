@@ -66,7 +66,7 @@ struct World {
     mutate_accepted: bool,
 }
 
-/// Process-wide, as the probe's globals are; each test holds `GLOBAL_LOCK`.
+/// Process-wide, as the probe's globals are.
 static WORLD: LazyLock<Mutex<World>> = LazyLock::new(|| Mutex::new(World::default()));
 /// `_settings_client.sound.ambient`.
 static AMBIENT: AtomicBool = AtomicBool::new(false);
@@ -110,7 +110,7 @@ fn map_fields() -> Fields {
 }
 /// Store the random bits of a tile of the installed map.
 fn set_bits(tile: u32, bits: u8) {
-    with_map(|map| map.types.set_m3(TileIndex::from_base(tile), bits)).expect("a tile of the map");
+    with_map(|map| map.types.set_m3(TileIndex::from_base(tile), bits));
 }
 
 /// The fixture's one industry, index 0 of the pool.
@@ -233,36 +233,17 @@ static RESOLVER: AtomicPtr<crate::industry::resolver::ResolverServices> =
 extern "C" fn resolver() -> *const crate::industry::resolver::ResolverServices {
     RESOLVER.load(Ordering::SeqCst)
 }
-/// Make the tile specs `gfx` resolve through `resolver_group`, returning their default
-/// groups to restore.
+/// Make the tile specs `gfx` resolve through `resolver_group`.
 #[allow(
     unsafe_code,
-    reason = "the process-wide spec table, serialized by the test lock"
+    reason = "the process-wide spec table, which the process's one test reaches"
 )]
-fn install_roots(gfx: std::ops::Range<u16>) -> Vec<*const crate::newgrf_spritegroup::SpriteGroup> {
+fn install_roots(gfx: std::ops::Range<u16>) {
     let default = StandardSpriteGroup::Default.to_underlying().cast_unsigned() as usize;
-    gfx.map(|gfx| {
+    for gfx in gfx {
         let spec = get_industry_tile_spec(IndustryGfx::from_base(gfx));
-        // SAFETY: Serialized by the lock; restored by `restore_roots`.
-        unsafe { std::mem::replace(&mut (*spec).grf_prop.props.spritegroups[default], root(gfx)) }
-    })
-    .collect()
-}
-/// Restore the default groups `install_roots(first..)` replaced.
-#[allow(
-    unsafe_code,
-    reason = "the process-wide spec table, serialized by the test lock"
-)]
-fn restore_roots(first: u16, saved: Vec<*const crate::newgrf_spritegroup::SpriteGroup>) {
-    let default = StandardSpriteGroup::Default.to_underlying().cast_unsigned() as usize;
-    for (gfx, group) in (first..).zip(saved) {
-        // SAFETY: Serialized by the lock.
-        unsafe {
-            (*get_industry_tile_spec(IndustryGfx::from_base(gfx)))
-                .grf_prop
-                .props
-                .spritegroups[default] = group;
-        }
+        // SAFETY: The process runs one test.
+        unsafe { (*spec).grf_prop.props.spritegroups[default] = root(gfx) };
     }
 }
 
@@ -399,76 +380,19 @@ fn check_trace(inputs: &dyn Fn() -> String, row: &str, mut shadow: Fields) {
     assert_eq!(now, shadow, "{}: the map after {row}", inputs());
 }
 
-/// Swap the fixture's animation table in, and its queue holding only tile 2, for one test.
-struct AnimationScope {
-    previous: *const crate::animated_tile::Services,
-    queue: Vec<u32>,
-}
-impl AnimationScope {
-    fn new(table: &'static crate::animated_tile::Services) -> Self {
-        let queue = (0..crate::animated_tile::openttd_rust_animation_count())
-            .map(|i| crate::animated_tile::openttd_rust_animation_at(i))
-            .collect();
-        // The table is leaked; the caller holds the test lock.
-        let previous = crate::animated_tile::exchange(table);
-        Self { previous, queue }
-    }
-}
-impl Drop for AnimationScope {
-    fn drop(&mut self) {
-        crate::animated_tile::initialize_animated_tiles();
-        for &tile in &self.queue {
-            crate::animated_tile::openttd_rust_animation_append(tile);
-        }
-        // Restores the table that was installed before this scope.
-        crate::animated_tile::exchange(self.previous);
-    }
-}
-
 const SEEDS: [u32; 4] = [0, 1, 0x1234_5678, u32::MAX];
 const MASKS: [u32; 7] = [0, 1, 0x55, 0xFFFF, 0x10000, 0x1234_5678, u32::MAX];
 
 /// A 4x4 map, installed for this thread, whose tiles `belongs` accepts are tiles of
-/// industry 0 and whose others are clear. The returned layouts back the map.
-fn install_map(
-    belongs: impl Fn(u32) -> bool,
-) -> (
-    Vec<crate::map_func::BaseTileLayout>,
-    Vec<crate::map_func::ExtendedTileLayout>,
-) {
-    let mut base: Vec<_> = (0..16_u32)
-        .map(|tile| crate::map_func::BaseTileLayout {
-            r#type: if belongs(tile) {
-                crate::tile_type::TileType::MP_INDUSTRY.to_underlying()
-            } else {
-                crate::tile_type::TileType::MP_CLEAR.to_underlying()
-            } << 4,
-            height: 0,
-            m2: 0,
-            m1: 0,
-            m3: 0,
-            m4: 0,
-            m5: 0,
-        })
-        .collect();
-    let mut extended: Vec<_> = (0..16)
-        .map(|_| crate::map_func::ExtendedTileLayout {
-            m6: 0,
-            m7: 0,
-            m8: 0,
-        })
-        .collect();
-    crate::map_func::fixture::set(
-        crate::map_func::TileTypeAllocation {
-            // Write-capable: production stores through the descriptor.
-            base: base.as_mut_ptr().cast_const(),
-            extended: extended.as_mut_ptr().cast_const(),
-            count: 16,
-            assertions: true,
-        },
-        2,
-    );
-    (base, extended)
+/// industry 0 and whose others are clear.
+fn install_map(belongs: impl Fn(u32) -> bool) {
+    crate::map_func::fixture::install(2, 16, 16, true, |base, _| {
+        for (tile, layout) in (0..).zip(base) {
+            if belongs(tile) {
+                layout.r#type = crate::tile_type::TileType::MP_INDUSTRY.to_underlying() << 4;
+            }
+        }
+    });
 }
 
 /// One lifecycle case on the fixture's industry: `[seed, mask, variant]`, the trigger and
@@ -497,7 +421,7 @@ fn lifecycle_case(
     for tile in 0..7_u32 {
         let enabled = (variant >> (tile % 3)) & 1 != 0;
         let default = StandardSpriteGroup::Default.to_underlying().cast_unsigned() as usize;
-        // SAFETY: Serialized by the lock; the caller restores the specs' triggers and groups.
+        // SAFETY: The process runs one test.
         unsafe {
             let spec = get_industry_tile_spec(IndustryGfx::from_base(tile as u16));
             (*spec).animation.triggers = (tile * 13 + variant) as u8;
@@ -511,15 +435,13 @@ fn lifecycle_case(
     }
     // The map: the industry's tiles are industry 0's, except tile 1 and, in variant 7,
     // tile 4, which `TileBelongsToIndustry` rejects.
-    let _map = install_map(|tile| tile != 1 && (variant != 7 || tile != 4));
+    install_map(|tile| tile != 1 && (variant != 7 || tile != 4));
     with_map(|map| {
         for number in 0..7_u32 {
             let (tile, m) = (TileIndex::from_base(number), &map.types);
-            let _ = (
-                m.set_m5(tile, number as u8),
-                m.set_m6(tile, (((number * 7 + variant) & 7) << 3) as u8),
-                m.set_m3(tile, (number * 23 + variant) as u8),
-            );
+            m.set_m5(tile, number as u8);
+            m.set_m6(tile, (((number * 7 + variant) & 7) << 3) as u8);
+            m.set_m3(tile, (number * 23 + variant) as u8);
         }
     });
     let before = map_fields();
@@ -527,7 +449,7 @@ fn lifecycle_case(
     // SAFETY: The live industry; a field-sized write with no live reference.
     unsafe { (*i).random = seed as u16 };
     let mut result = true;
-    // SAFETY: The live industry and the fixture's tables; serialized by the lock.
+    // SAFETY: The live industry and the fixture's tables; the process runs one test.
     unsafe {
         match operation {
             0 => trigger_industry_randomisation(
@@ -594,12 +516,9 @@ fn lifecycle_case(
 }
 
 #[test]
-#[allow(unsafe_code, reason = "saves and restores the process-wide tile specs")]
 fn lifecycle_triggers_match_original() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-    let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
     let t = tables();
-    let _scope = AnimationScope::new(t.animation);
+    crate::animated_tile::exchange(t.animation);
     let sections = oracle::parse(ORACLE);
     let industries = record::fixture::TestIndustries::new();
     industries.add_at(0, |i| {
@@ -609,15 +528,7 @@ fn lifecycle_triggers_match_original() {
             h: 2,
         };
     });
-    let roots = install_roots(0..7);
-    // SAFETY: Serialized by the lock; restored below.
-    let saved_triggers: Vec<u8> = (0..7_u16)
-        .map(|gfx| unsafe {
-            (*get_industry_tile_spec(IndustryGfx::from_base(gfx)))
-                .animation
-                .triggers
-        })
-        .collect();
+    install_roots(0..7);
     let lifecycle = &sections["lifecycle"];
     let mut cases = 0;
     for seed in SEEDS {
@@ -640,15 +551,6 @@ fn lifecycle_triggers_match_original() {
                 }
             }
         }
-    }
-    restore_roots(0, roots);
-    for (gfx, triggers) in (0..7_u16).zip(saved_triggers) {
-        // SAFETY: Serialized by the lock.
-        unsafe {
-            (*get_industry_tile_spec(IndustryGfx::from_base(gfx)))
-                .animation
-                .triggers = triggers;
-        };
     }
     assert_eq!((cases, lifecycle.len()), (3136, 3136));
 }
@@ -734,7 +636,7 @@ fn builtin_case(
 /// records the custom animation.
 #[allow(
     unsafe_code,
-    reason = "the process-wide spec table, serialized by the test lock"
+    reason = "the process-wide spec table, which the process's one test reaches"
 )]
 fn set_builtin_spec(gfx: u16, custom: bool) {
     let status = if custom {
@@ -743,7 +645,7 @@ fn set_builtin_spec(gfx: u16, custom: bool) {
         AnimationStatus::NoAnimation
     };
     let spec = get_industry_tile_spec(IndustryGfx::from_base(gfx));
-    // SAFETY: Serialized by the lock; the test restores the spec.
+    // SAFETY: The process runs one test.
     unsafe {
         ((*spec).animation.status, (*spec).animation.speed) = (status.to_underlying(), 1);
         (*spec).callback_mask =
@@ -780,7 +682,6 @@ const TICKS: [u64; 22] = [
 ];
 
 #[test]
-#[allow(unsafe_code, reason = "reads and restores the process-wide tile specs")]
 fn builtin_animation_matches_original() {
     const GFXS: [u16; 15] = [
         1, 10, 30, 31, 32, 48, 88, 143, 148, 151, 155, 162, 165, 174, 175,
@@ -789,34 +690,16 @@ fn builtin_animation_matches_original() {
         0, 1, 3, 4, 5, 6, 7, 14, 23, 28, 39, 49, 50, 56, 69, 70, 96, 127, 128, 130, 191, 192, 194,
         195, 254, 255,
     ];
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-    let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
     let industries = record::fixture::TestIndustries::new();
     industries.add_at(0, |_| ());
     let t = tables();
-    let _scope = AnimationScope::new(t.animation);
+    crate::animated_tile::exchange(t.animation);
     // Tile 2 is industry 0's.
-    let _map = install_map(|tile| tile == 2);
+    install_map(|tile| tile == 2);
     let sections = oracle::parse(ORACLE);
     let toffee_section = &sections["toffee"];
     let toffee: Vec<u8> = (0..toffee_section.len())
         .map(|n| toffee_section.case(n).unwrap().parse().unwrap())
-        .collect();
-    let default = StandardSpriteGroup::Default.to_underlying().cast_unsigned() as usize;
-    let saved: Vec<_> = GFXS
-        .iter()
-        .map(|&gfx| {
-            let spec = get_industry_tile_spec(IndustryGfx::from_base(gfx));
-            // SAFETY: Serialized by the lock; each spec is restored below.
-            unsafe {
-                (
-                    (*spec).animation.status,
-                    (*spec).animation.speed,
-                    (*spec).callback_mask,
-                    (*spec).grf_prop.props.spritegroups[default],
-                )
-            }
-        })
         .collect();
     with(|w| w.toffee.clone_from(&toffee));
     let builtin = &sections["builtin"];
@@ -856,15 +739,6 @@ fn builtin_animation_matches_original() {
             }
         }
     }
-    for (&gfx, &(status, speed, mask, group)) in GFXS.iter().zip(&saved) {
-        let spec = get_industry_tile_spec(IndustryGfx::from_base(gfx));
-        // SAFETY: Serialized by the lock.
-        unsafe {
-            ((*spec).animation.status, (*spec).animation.speed) = (status, speed);
-            (*spec).callback_mask = mask;
-            (*spec).grf_prop.props.spritegroups[default] = group;
-        };
-    }
     assert_eq!((cases, builtin.len()), (400_224, 400_224));
 }
 
@@ -887,7 +761,7 @@ fn acceptance_case(
         w.trace.clear();
         (w.accept_result, w.amount_result, w.mutate_accepted) = (accept, amounts, mutation);
     });
-    // SAFETY: The live industry and spec; serialized by the lock.
+    // SAFETY: The live industry and spec; the process runs one test.
     unsafe {
         let i = industry();
         (*i).accepted.clear();
@@ -955,7 +829,6 @@ fn acceptance_fixture_encodings_are_the_originals() {
 }
 
 #[test]
-#[allow(unsafe_code, reason = "saves and restores the tile spec")]
 fn tile_acceptance_matches_original() {
     /// The fixture's cargo translation: slot `n` is label `(n * 3 + 2) % 64 + 1`, which
     /// is cargo `(n * 3 + 2) % 64`; slot 31 is the invalid label.
@@ -968,13 +841,11 @@ fn tile_acceptance_matches_original() {
         }
         labels
     };
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-    let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
     let t = tables();
     // `GetIndustryTileCallback` asserts that the tile is a valid industry tile.
-    let _map = install_map(|_| true);
+    install_map(|_| true);
     with_map(|map| map.set_industry_gfx(TileIndex::from_base(2), IndustryGfx::from_base(2)));
-    let roots = install_roots(2..3);
+    install_roots(2..3);
     let sections = oracle::parse(ORACLE);
     let cargos: Vec<u8> = LABELS[..31]
         .iter()
@@ -987,17 +858,6 @@ fn tile_acceptance_matches_original() {
     let file = crate::cargo_registry::test_label_file(&LABELS);
     let industries = record::fixture::TestIndustries::new();
     industries.add_at(0, |_| ());
-    let spec = get_industry_tile_spec(IndustryGfx::from_base(2));
-    // SAFETY: Serialized by the lock; restored below.
-    let saved = unsafe {
-        (
-            (*spec).accepts_cargo,
-            (*spec).acceptance,
-            (*spec).special_flags,
-            (*spec).callback_mask,
-            (*spec).grf_prop.props.grffile,
-        )
-    };
     let mut cases = Vec::new();
     for flags in 0..8_u8 {
         for pattern in 0..4_u8 {
@@ -1025,16 +885,5 @@ fn tile_acceptance_matches_original() {
             }
         }
     }
-    // SAFETY: Serialized by the lock; no view of the spec remains.
-    unsafe {
-        (
-            (*spec).accepts_cargo,
-            (*spec).acceptance,
-            (*spec).special_flags,
-            (*spec).callback_mask,
-            (*spec).grf_prop.props.grffile,
-        ) = saved;
-    }
-    restore_roots(2, roots);
     assert_eq!(oracle::check(&sections, "acceptance", cases), 9216);
 }

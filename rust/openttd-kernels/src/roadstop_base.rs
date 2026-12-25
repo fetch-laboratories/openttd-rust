@@ -11,7 +11,7 @@
 //! declaration is C++'s `RoadStop`. `road_stop.rs` holds the stops' bodies and its contract,
 //! which every access here relies on.
 
-use crate::pool::{PoolCore, PoolRecord, RecordPool};
+use crate::pool::{PoolCore, RecordPool, pool_record};
 use crate::services::Services;
 use crate::station_type::RoadStopID;
 use crate::tile_type::TileIndex;
@@ -21,10 +21,6 @@ use crate::tile_type::TileIndex;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadStopStatusFlag(u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the original enumerators of `RoadStop::RoadStopStatusFlag`"
-)]
 impl RoadStopStatusFlag {
     /// Non-zero when bay 0 is free.
     pub const Bay0Free: Self = Self(0);
@@ -42,37 +38,10 @@ impl RoadStopStatusFlag {
 pub struct RoadStopStatusFlags(u8);
 crate::strong_typedef_type::impl_base!(RoadStopStatusFlags, u8);
 
-impl RoadStopStatusFlags {
-    /// A set containing one status bit position.
-    #[must_use]
-    pub const fn from_element(element: RoadStopStatusFlag) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, element.0))
-    }
-
-    /// Native `EnumBitSet::Test`.
-    #[must_use]
-    pub const fn test(self, element: RoadStopStatusFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-
-    /// Native `EnumBitSet::Any`.
-    #[must_use]
-    pub const fn any(self, other: Self) -> bool {
-        self.0 & other.0 != 0
-    }
-
-    /// Native `BaseBitSet::Set`: set the named flag, preserving every other status bit.
-    #[must_use]
-    pub const fn set(self, element: RoadStopStatusFlag) -> Self {
-        Self(crate::base_bitset_type::set_u8(self.0, element.0))
-    }
-
-    /// Native `BaseBitSet::Reset`: reset the named flag, preserving every other status bit.
-    #[must_use]
-    pub const fn reset(self, element: RoadStopStatusFlag) -> Self {
-        Self(crate::base_bitset_type::reset_u8(self.0, element.0))
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    RoadStopStatusFlags, RoadStopStatusFlag, u8;
+    from_element, test, set, reset, any
+);
 
 crate::abi::shared_records! {
     fn abi_record;
@@ -150,26 +119,7 @@ impl Drop for RoadStop {
     }
 }
 
-impl PoolRecord for RoadStop {
-    type Index = RoadStopID;
-    const NAME: &'static str = "RoadStop";
-    const MAX_SIZE: usize = RoadStopID::End.base() as usize;
-    const GROWTH_STEP: usize = 32;
-
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
-    )]
-    fn id(index: usize) -> RoadStopID {
-        RoadStopID::from_base(index as u16)
-    }
-
-    #[expect(unsafe_code, reason = "the address of the pool item's field")]
-    fn index_address(item: *mut Self) -> *mut RoadStopID {
-        // SAFETY: The pool passes the address of an item; no reference is formed.
-        unsafe { &raw mut (*item).index }
-    }
-}
+pool_record!(RoadStop, RoadStopID(u16), "RoadStop", 32);
 
 /// `_roadstop_pool`: the pool of roadstops.
 pub(crate) static ROADSTOP_POOL: RecordPool<RoadStop> = RecordPool::new();

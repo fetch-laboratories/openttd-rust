@@ -11,10 +11,6 @@ pub type HouseClassID = u16;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HouseRandomTrigger(u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "Preserves HouseRandomTrigger enumerator spelling from house_type.h"
-)]
 impl HouseRandomTrigger {
     /// The tile of the house has been triggered during the tileloop.
     pub const TileLoop: Self = Self(0);
@@ -29,12 +25,11 @@ impl HouseRandomTrigger {
 pub struct HouseRandomTriggers(u8);
 crate::strong_typedef_type::impl_base!(HouseRandomTriggers, u8);
 
+crate::base_bitset_type::impl_enum_bitset!(
+    HouseRandomTriggers, HouseRandomTrigger, u8;
+    from_element
+);
 impl HouseRandomTriggers {
-    /// Native element-to-set conversion.
-    #[must_use]
-    pub const fn from_element(element: HouseRandomTrigger) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, element.0))
-    }
     /// Native `Set` of one element.
     pub fn set(&mut self, element: HouseRandomTrigger) {
         self.0 |= Self::from_element(element).0;

@@ -16,7 +16,6 @@ struct OpenTTDCompanyFinanceServices;
 struct OpenTTDCompanyServices;
 struct OpenTTDLandscapeCommandServices;
 struct OpenTTDSharedServices;
-struct OpenTTDSignalServices;
 struct OpenTTDCommandServices {
 	uint16_t (*command_flags)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(command_flags);
 	OpenTTDByteSpan (*command_name)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(command_name);
@@ -31,7 +30,6 @@ struct OpenTTDCommandServices {
 	const OpenTTDLandscapeCommandServices *(*landscape_commands)() noexcept OPENTTD_SERVICE_DEFAULT(landscape_commands);
 	const OpenTTDSharedServices *shared;
 	bool (*shift_pressed)() noexcept OPENTTD_SERVICE_DEFAULT(shift_pressed);
-	const OpenTTDSignalServices *signals;
 };
 const OpenTTDCommandServices &GetRustCommandServices() noexcept;
 /* Predicates return 0 or 1 as uint8_t; see command.rs. */

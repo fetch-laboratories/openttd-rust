@@ -16,8 +16,8 @@ use crate::game_state::GameState;
 use crate::gfx_type::Colours;
 use crate::industrytype::NativeVec;
 use crate::owned_bytes;
-use crate::pool::{PoolCore, PoolId, PoolRecord, RecordPool};
-use crate::raw_field::{read_field, write_field};
+use crate::pool::{PoolCore, RecordPool, pool_record};
+use crate::raw_field::{read_field, record_accessors, write_field};
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use crate::story_type::{StoryPageElementID, StoryPageID};
@@ -245,59 +245,14 @@ impl StoryPage {
     }
 }
 
-impl PoolRecord for StoryPageElement {
-    type Index = StoryPageElementID;
-    const NAME: &'static str = "StoryPageElement";
-    const MAX_SIZE: usize = StoryPageElementID::End.base() as usize;
-    const GROWTH_STEP: usize = 64;
+pool_record!(
+    StoryPageElement,
+    StoryPageElementID(u16),
+    "StoryPageElement",
+    64
+);
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
-    )]
-    fn id(index: usize) -> StoryPageElementID {
-        StoryPageElementID::from_base(index as u16)
-    }
-
-    #[expect(unsafe_code, reason = "the address of the pool item's field")]
-    fn index_address(item: *mut Self) -> *mut StoryPageElementID {
-        // SAFETY: The pool passes the address of an item; no reference is formed.
-        unsafe { &raw mut (*item).index }
-    }
-}
-
-impl PoolId for StoryPageElementID {
-    fn index(self) -> usize {
-        usize::from(self.base())
-    }
-}
-
-impl PoolRecord for StoryPage {
-    type Index = StoryPageID;
-    const NAME: &'static str = "StoryPage";
-    const MAX_SIZE: usize = StoryPageID::End.base() as usize;
-    const GROWTH_STEP: usize = 64;
-
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
-    )]
-    fn id(index: usize) -> StoryPageID {
-        StoryPageID::from_base(index as u16)
-    }
-
-    #[expect(unsafe_code, reason = "the address of the pool item's field")]
-    fn index_address(item: *mut Self) -> *mut StoryPageID {
-        // SAFETY: The pool passes the address of an item; no reference is formed.
-        unsafe { &raw mut (*item).index }
-    }
-}
-
-impl PoolId for StoryPageID {
-    fn index(self) -> usize {
-        usize::from(self.base())
-    }
-}
+pool_record!(StoryPage, StoryPageID(u16), "StoryPage", 64);
 
 /// `_story_page_element_pool`: the pool with all story page elements.
 pub(crate) static STORY_PAGE_ELEMENT_POOL: RecordPool<StoryPageElement> = RecordPool::new();
@@ -379,31 +334,22 @@ impl StoryPageElementRef {
     }
 }
 
+impl StoryPageElementRef {
+    record_accessors! {
+        self => self.0;
+        get index: StoryPageElementID;
+        get sort_value: u32;
+        get page: StoryPageID;
+        get r#type: StoryPageElementType;
+        set referenced_id, set_referenced_id: u32;
+    }
+}
+
 #[expect(
     unsafe_code,
     reason = "field-sized access to a live story page element"
 )]
 impl StoryPageElementRef {
-    /// `index`.
-    pub(crate) fn index(self) -> StoryPageElementID {
-        read_field!(self.0, index)
-    }
-    /// `sort_value`.
-    pub(crate) fn sort_value(self) -> u32 {
-        read_field!(self.0, sort_value)
-    }
-    /// `page`.
-    pub(crate) fn page(self) -> StoryPageID {
-        read_field!(self.0, page)
-    }
-    /// `type`.
-    pub(crate) fn r#type(self) -> StoryPageElementType {
-        read_field!(self.0, r#type)
-    }
-    /// `referenced_id = value`.
-    pub(crate) fn set_referenced_id(self, value: u32) {
-        write_field!(self.0, referenced_id, value);
-    }
     /// `text = value`, whose bytes may be the text's own.
     pub(crate) fn set_text(self, value: ByteSpan) {
         // SAFETY: The live record's text; the command's span is readable for the call.
@@ -449,28 +395,18 @@ impl StoryPageRef {
     }
 }
 
+impl StoryPageRef {
+    record_accessors! {
+        self => self.0;
+        get index: StoryPageID;
+        get sort_value: u32;
+        both date, set_date: CalendarDate;
+        get company: CompanyID;
+    }
+}
+
 #[expect(unsafe_code, reason = "field-sized access to a live story page")]
 impl StoryPageRef {
-    /// `index`.
-    pub(crate) fn index(self) -> StoryPageID {
-        read_field!(self.0, index)
-    }
-    /// `sort_value`.
-    pub(crate) fn sort_value(self) -> u32 {
-        read_field!(self.0, sort_value)
-    }
-    /// `date`.
-    pub(crate) fn date(self) -> CalendarDate {
-        read_field!(self.0, date)
-    }
-    /// `date = value`.
-    pub(crate) fn set_date(self, value: CalendarDate) {
-        write_field!(self.0, date, value);
-    }
-    /// `company`.
-    pub(crate) fn company(self) -> CompanyID {
-        read_field!(self.0, company)
-    }
     /// `title = value`, whose bytes may be the text's own.
     pub(crate) fn set_title(self, value: ByteSpan) {
         // SAFETY: The live record's text; the command's span is readable for the call.

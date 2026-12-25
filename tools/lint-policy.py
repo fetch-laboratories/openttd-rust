@@ -70,9 +70,8 @@ LINT_GROUPS = {
     "unused",
     "warnings",
 }
-# Original enumerator spellings and faithful native casts; see #806.
+# Faithful native casts; see #806.
 FIDELITY = {
-    "non_upper_case_globals",
     "clippy::cast_possible_truncation",
     "clippy::cast_possible_wrap",
     "clippy::cast_sign_loss",
@@ -122,10 +121,13 @@ def lint_level(value: object) -> str | None:
 
 
 def permitted_change(key: str, before: object, after: object) -> bool:
-    if key in RETIRED_THRESHOLDS and after is None:
-        return True
-    if key == "workspace" and before is None and after is True:
-        # A new crate's `[lints] workspace = true` adopts the workspace policy.
+    if (
+        (key in RETIRED_THRESHOLDS and after is None)
+        or (key == "workspace" and before is None and after is True)
+        or (key == "non_upper_case_globals" and before is None and after == "allow")
+    ):
+        # Retired threshold, new crate's `[lints] workspace = true`, or
+        # original enumerator casing (`docs/porting.md`).
         return True
     if key in ("select", "extend-select", "disallowed-macros") and isinstance(
         after, list
@@ -203,6 +205,7 @@ def item_scope(node: Node) -> str:
         "union_item": "union",
         "enum_variant": "variant",
         "field_declaration": "field",
+        "macro_definition": "macro",
     }
     parts = []
     current: Node | None = node
@@ -239,6 +242,25 @@ def attribute_scopes(path: str, text: str) -> dict[tuple[int, int], str]:
     return scopes
 
 
+MACROS = TS.Query(PARSER.language, "(macro_definition) @macro")
+# What follows the `]` of an attribute on a module, strings masked.
+ON_MODULE = re.compile(r"\](?:\s*#\[[^\]]*\])*[^;{}()=]*(?:\([^)]*\)\s*)?\bmod\b")
+
+Point = tuple[int, int]
+
+
+def macro_scopes(path: str, text: str) -> list[tuple[Point, Point, str]]:
+    """The span and scope of each `macro_rules!`: its body is tokens, whose attributes
+    have no parsed target, so the macro is the named item they are reviewed with."""
+    if "macro_rules!" not in text:
+        return []
+    root = syntax_trees({path: text})[path]
+    return [
+        (node.start_point, node.end_point, item_scope(node))
+        for node in TS.QueryCursor(MACROS).captures(root).get("macro", [])
+    ]
+
+
 # What follows an attribute's `]` on a record of `shared_records!`, strings masked:
 # further attributes, the C++ name, its group, and the item the macro declares.
 SHARED_RECORD = re.compile(
@@ -257,6 +279,7 @@ def rust_attributes(path: str, text: str) -> list[tuple[str, str, str]]:
     rows = []
     masked = without_comments(text, path, strings=True)
     scopes = attribute_scopes(path, text)
+    macros = macro_scopes(path, text)
     for match in re.finditer(r"#\s*!?\s*\[([^\]]*)\]", masked, re.S):
         for allow in re.finditer(r"\b(allow|expect)\s*\(([^)]*)\)", match[1]):
             rules = re.sub(r",?\s*reason\s*=.*", "", allow[2], flags=re.S)
@@ -266,6 +289,11 @@ def rust_attributes(path: str, text: str) -> list[tuple[str, str, str]]:
             prefix = text[: match.start()]
             point = (prefix.count("\n"), len(prefix.rsplit("\n", 1)[-1].encode()))
             scope = scopes.get(point, "module")
+            for start, end, name in macros:
+                if start <= point < end and not ON_MODULE.match(
+                    masked, match.end() - 1
+                ):
+                    scope = name
             if record := SHARED_RECORD.match(masked, match.end() - 1):
                 scope = f"{record[1]} {record[2]}"
             if re.match(r"#\s*!", masked[match.start() :]):
@@ -466,7 +494,7 @@ def items_by_scope(path: str, text: str) -> dict[str, list[Node]]:
     in a file version: a parse per site made `ci.py state` take minutes."""
     found: dict[str, list[Node]] = {}
     for node in nodes(syntax_trees({path: text})[path]):
-        if node.type.endswith("_item"):
+        if node.type.endswith("_item") or node.type == "macro_definition":
             found.setdefault(item_scope(node), []).append(node)
     return found
 

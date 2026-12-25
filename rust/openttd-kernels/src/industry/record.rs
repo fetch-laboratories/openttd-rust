@@ -25,7 +25,7 @@ use crate::industry_type::{IndustryID, IndustryType};
 use crate::industrytype::NativeVec;
 use crate::map_func::TileTypeAccess;
 use crate::newgrf_storage::PersistentStorage;
-use crate::pool::{PoolCore, PoolId, PoolRecord, RecordPool};
+use crate::pool::{PoolCore, RecordPool, pool_record};
 use crate::services::ByteSpan;
 use crate::station::StationList;
 use crate::strings_type::StringParameterData::Integer;
@@ -228,32 +228,7 @@ impl Industry {
     }
 }
 
-impl PoolRecord for Industry {
-    type Index = IndustryID;
-    const NAME: &'static str = "Industry";
-    const MAX_SIZE: usize = IndustryID::End.base() as usize;
-    const GROWTH_STEP: usize = 64;
-
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
-    )]
-    fn id(index: usize) -> IndustryID {
-        IndustryID::from_base(index as u16)
-    }
-
-    #[expect(unsafe_code, reason = "the address of the pool item's field")]
-    fn index_address(item: *mut Self) -> *mut IndustryID {
-        // SAFETY: The pool passes the address of an item; no reference is formed.
-        unsafe { &raw mut (*item).index }
-    }
-}
-
-impl PoolId for IndustryID {
-    fn index(self) -> usize {
-        usize::from(self.base())
-    }
-}
+pool_record!(Industry, IndustryID(u16), "Industry", 64);
 
 /// `_industry_pool`: the pool of industries.
 pub(crate) static INDUSTRY_POOL: RecordPool<Industry> = RecordPool::new();
@@ -441,12 +416,6 @@ mod tests {
     use crate::window_func::testing as windows;
     use std::cell::{Cell, RefCell};
 
-    fn lock() -> std::sync::MutexGuard<'static, ()> {
-        crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
     /// `~Industry` of an industry without a size returns before it reaches the world, and its
     /// slot is free when `PostDestructor`'s two window calls run. A walk goes on past the item
     /// it deletes, and the next industry takes the lowest free slot with the members' defaults.
@@ -458,7 +427,6 @@ mod tests {
             /// The pool's items at each window call.
             static AT_WINDOWS: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
         }
-        let _lock = lock();
         let shared = crate::test_kit::leak(crate::test_tables::SHARED);
         let s = Services {
             shared,
@@ -536,10 +504,9 @@ mod tests {
             industries: crate::test_kit::leak(s),
             ..crate::test_tables::ANIMATION
         });
-        let previous = crate::animated_tile::exchange(animation);
+        crate::animated_tile::exchange(animation);
         news::take();
         drop(industries);
-        crate::animated_tile::exchange(previous);
         assert_eq!(INDUSTRY_POOL.num_items(), 0);
         assert_eq!((windows::take(), news::take()), (vec![], vec![]));
     }
@@ -601,7 +568,6 @@ mod tests {
         extern "C" fn deity() -> u8 {
             Owner::OWNER_DEITY.base()
         }
-        let _lock = lock();
         windows::take();
         let shared = crate::services::Services {
             current_company: deity,
@@ -652,7 +618,6 @@ mod tests {
             };
             text.to_vec()
         }
-        let _lock = lock();
         news::take();
         let industries = TestIndustries::new();
         let i = industries.add_at(6, |_| ());

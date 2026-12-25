@@ -1877,17 +1877,13 @@ impl ClassSpec for AirportSpec {
     }
 }
 
-/// The test fixture of the spec arrays: `GameState` is one process-wide cell without a lock
-/// and tests run on parallel threads, so every test that reads or changes `AirportSpec::specs`
-/// or `AirportTileSpec::tiles` installs them through [`fixture::Specs`], which holds one
-/// process-wide lock and restores both arrays when dropped.
+/// The test fixture of the spec arrays: a test that reads or changes `AirportSpec::specs` or
+/// `AirportTileSpec::tiles` installs them through [`fixture::Specs`], which restores both arrays
+/// when dropped.
 #[cfg(test)]
 pub(crate) mod fixture {
     use super::{AirportSpec, AirportTileSpec, SPECS, TILES};
     use crate::airport::{AirportTypes, NUM_AIRPORTTILES};
-    use crate::test_kit::{FixtureGuard, FixtureLock};
-
-    static LOCK: FixtureLock = FixtureLock::new();
 
     /// `NUM_AIRPORTS` specs.
     type Airports = [AirportSpec; AirportTypes::NUM_AIRPORTS.to_underlying() as usize];
@@ -1897,17 +1893,15 @@ pub(crate) mod fixture {
     /// The installed arrays; their previous contents come back on drop.
     pub(crate) struct Specs {
         saved: Option<(Box<Airports>, Box<Tiles>)>,
-        _lock: FixtureGuard,
     }
     #[expect(
         unsafe_code,
-        reason = "swaps the process-wide statics under the fixture's lock"
+        reason = "swaps the process-wide statics in a process with one test"
     )]
     impl Specs {
         /// Install arrays of `AirportSpec{}` and `AirportTileSpec{}`, which the static storage
         /// holds before the first reset.
         pub(crate) fn install() -> Self {
-            let lock = LOCK.lock();
             let mut specs: Box<Airports> =
                 vec![AirportSpec::DEFAULT; AirportTypes::NUM_AIRPORTS.to_underlying() as usize]
                     .into_boxed_slice()
@@ -1917,21 +1911,18 @@ pub(crate) mod fixture {
                 .into_boxed_slice()
                 .try_into()
                 .expect("NUM_AIRPORTTILES specs");
-            // SAFETY: The lock serializes every test access to the statics.
+            // SAFETY: The process's one test alone reaches the statics.
             unsafe {
                 std::ptr::swap(SPECS.get(), &raw mut *specs);
                 std::ptr::swap(TILES.get(), &raw mut *tiles);
             }
             let saved = (specs, tiles);
-            Self {
-                saved: Some(saved),
-                _lock: lock,
-            }
+            Self { saved: Some(saved) }
         }
     }
     #[expect(
         unsafe_code,
-        reason = "restores the process-wide statics under the fixture's lock"
+        reason = "restores the process-wide statics in a process with one test"
     )]
     impl Drop for Specs {
         fn drop(&mut self) {
@@ -1966,7 +1957,6 @@ mod tests {
     use crate::tile_type::TileIndex;
     use crate::tilearea::TileArea;
     use std::ptr;
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// The station of the airport tests: an airport of type 7 at tile `0x0506`.
     fn station() -> *mut BaseStation {
@@ -1980,11 +1970,6 @@ mod tests {
     fn psa(st: *mut BaseStation) -> *mut PersistentStorageArray<256> {
         fixture::array_of(Airport::psa(st))
     }
-    static FAILED_ASSERTIONS: AtomicUsize = AtomicUsize::new(0);
-    extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        FAILED_ASSERTIONS.fetch_add(1, Ordering::SeqCst);
-    }
-
     /// The tables the tests use: the shared table a file's GRFID and an empty badge list, and
     /// the storage table.
     fn tables() -> Services {
@@ -2004,7 +1989,7 @@ mod tests {
     fn a_tile_spec_is_looked_up_again_only_when_overridden() {
         let _specs = super::fixture::Specs::install();
         for gfx in 0..=u8::MAX {
-            // SAFETY: The fixture's slots, which nothing else reaches under its lock.
+            // SAFETY: The fixture's slots, which nothing else reaches in a process with one test.
             unsafe {
                 (*AirportTileSpec::get(StationGfx::from_base(gfx)))
                     .grf_prop
@@ -2038,11 +2023,7 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "live station and file in an isolated child")]
     fn store_psa_creates_the_storage_on_the_first_nonzero_value() {
-        const NAME: &str =
-            "newgrf_airport::tests::store_psa_creates_the_storage_on_the_first_nonzero_value";
-        if crate::services_assert::isolate_test_check(NAME, record_assertion) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let s = tables();
         let own = 0x3931_2345_u32;
         let record = crate::newgrf::GRFFile {
@@ -2080,7 +2061,7 @@ mod tests {
         // SAFETY: the storage just created.
         let get = |pos| unsafe { openttd_rust_storage256_get(psa(st), pos) };
         assert_eq!((get(255), get(254)), (393, -1));
-        assert_eq!(FAILED_ASSERTIONS.load(Ordering::SeqCst), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
     }
 
     /// `AirportTileScopeResolver::AirportTileScopeResolver`: `assert(st != nullptr)`. A station
@@ -2088,10 +2069,7 @@ mod tests {
     /// assertion, before the original's dereference.
     #[test]
     fn tile_scope_constructor_asserts_its_station() {
-        const NAME: &str = "newgrf_airport::tests::tile_scope_constructor_asserts_its_station";
-        if crate::services_assert::isolate_test_exit(NAME) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let st = station();
         let scope = AirportTileScopeResolver::new(ptr::null(), TileIndex::from_base(9), st);
         assert_eq!(
@@ -2109,10 +2087,7 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "stand-in station and file in an isolated child")]
     fn tile_variable_asserts_its_station() {
-        const NAME: &str = "newgrf_airport::tests::tile_variable_asserts_its_station";
-        if crate::services_assert::isolate_test_exit(NAME) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let s = tables();
         let record = crate::newgrf::GRFFile {
             grfid: 0x3931_2345,
@@ -2429,7 +2404,7 @@ mod tests {
         let (origin, origin_tiles) = reset_default_tables();
         let defined = 20;
         let defined_tile = StationGfx::from_base(100);
-        // SAFETY: The fixture's slots, which nothing else reaches under its lock.
+        // SAFETY: The fixture's slots, which nothing else reaches in a process with one test.
         unsafe {
             *AirportSpec::get_without_override(defined) = AirportSpec {
                 layouts: NativeVec::from_vec(vec![two_tile_layout(Direction::DIR_S, 40)]),
@@ -2451,7 +2426,7 @@ mod tests {
             crate::airport_definitions::reset_airport_tiles(&raw const s);
         }
 
-        // SAFETY: The fixture's slots, read under its lock with no call in between.
+        // SAFETY: The fixture's slots, which nothing else reaches; no call comes in between.
         let (slot, tile) = unsafe {
             (
                 &*AirportSpec::get_without_override(defined),

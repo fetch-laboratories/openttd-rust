@@ -74,7 +74,7 @@ mod tests {
     use super::{autoslope_check_for_entrance_edge, autoslope_enabled};
     use crate::company_type::{MAX_COMPANIES, Owner};
     use crate::direction_type::DiagDirection;
-    use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
+    use crate::map_func::World;
     use crate::openttd::GameMode;
     use crate::settings_type::SettingAddresses;
     use crate::slope_type::Slope;
@@ -88,36 +88,11 @@ mod tests {
     /// A 64 by 64 map whose tile 65 has its four corners at height 1: its `GetTileMaxZ` is 1.
     #[test]
     fn entrance_edge_needs_the_old_maximum_height_and_a_depot_slope() {
-        let mut base: Vec<BaseTileLayout> = (0..4096)
-            .map(|_| BaseTileLayout {
-                r#type: crate::tile_type::TileType::MP_CLEAR.to_underlying() << 4,
-                height: 0,
-                m2: 0,
-                m1: 0,
-                m3: 0,
-                m4: 0,
-                m5: 0,
-            })
-            .collect();
-        let extended: Vec<ExtendedTileLayout> = (0..4096)
-            .map(|_| ExtendedTileLayout {
-                m6: 0,
-                m7: 0,
-                m8: 0,
-            })
-            .collect();
-        for corner in [65, 66, 129, 130] {
-            base[corner].height = 1;
-        }
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: base.as_ptr(),
-                extended: extended.as_ptr(),
-                count: 4096,
-                assertions: true,
-            },
-            6,
-        );
+        crate::map_func::fixture::install(6, 4096, 4096, true, |base, _| {
+            for corner in [65, 66, 129, 130] {
+                base[corner].height = 1;
+            }
+        });
         let shared = crate::services::fixture(std::ptr::null_mut(), no_random);
         let world = World::new(&shared);
         let tile = TileIndex::from_base(65);
@@ -155,16 +130,6 @@ mod tests {
             Slope::SLOPE_NE,
             ne
         ));
-
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: std::ptr::null(),
-                extended: std::ptr::null(),
-                count: 0,
-                assertions: true,
-            },
-            6,
-        );
     }
 
     #[test]
@@ -181,9 +146,6 @@ mod tests {
             CURRENT_COMPANY.load(Ordering::Relaxed)
         }
 
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _restore = RestoreMode(crate::session::game_mode());
 
         // Setting false short-circuits before reading `_current_company`.

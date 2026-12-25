@@ -643,22 +643,18 @@ pub unsafe extern "C" fn openttd_rust_industry_definition_id(
     // SAFETY: The caller's contract.
     unsafe { (*manager).industry_get_id(grf_local_id, grfid) }
 }
-/// The test fixture of the six managers: tests run on parallel threads, so every test that
-/// reads or changes a manager holds [`fixture::Managers`], which starts from the constructed
+/// The test fixture of the six managers: a test that reads or changes a
+/// manager holds [`fixture::Managers`], which starts from the constructed
 /// managers and restores their previous contents when dropped.
 #[cfg(test)]
 pub(crate) mod fixture {
     use super::{EntityIDMapping, OverrideManagerBase};
-    use crate::test_kit::{FixtureGuard, FixtureLock};
-
-    static LOCK: FixtureLock = FixtureLock::new();
 
     type Saved = (Vec<u16>, Vec<u32>, Vec<EntityIDMapping>);
 
     /// The managers' previous contents, which come back on drop.
     pub(crate) struct Managers {
         saved: Vec<Saved>,
-        _lock: FixtureGuard,
     }
 
     fn managers() -> [*mut OverrideManagerBase; 6] {
@@ -672,14 +668,16 @@ pub(crate) mod fixture {
         ]
     }
 
-    #[expect(unsafe_code, reason = "the managers' arrays under the fixture's lock")]
+    #[expect(
+        unsafe_code,
+        reason = "the managers' arrays in a process with one test"
+    )]
     impl Managers {
         /// Reset every manager to what its constructor leaves.
         pub(crate) fn install() -> Self {
-            let lock = LOCK.lock();
             let saved = managers()
                 .map(|manager| {
-                    // SAFETY: The lock serializes every test access to the managers.
+                    // SAFETY: The process's one test alone reaches the managers.
                     unsafe {
                         let manager = &mut *manager;
                         let saved = (
@@ -693,11 +691,14 @@ pub(crate) mod fixture {
                     }
                 })
                 .into();
-            Self { saved, _lock: lock }
+            Self { saved }
         }
     }
 
-    #[expect(unsafe_code, reason = "the managers' arrays under the fixture's lock")]
+    #[expect(
+        unsafe_code,
+        reason = "the managers' arrays in a process with one test"
+    )]
     impl Drop for Managers {
         fn drop(&mut self) {
             for (manager, (entities, grfids, mappings)) in managers().into_iter().zip(&self.saved) {
@@ -725,22 +726,12 @@ pub(crate) mod fixture {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    static FAILED_ASSERTIONS: AtomicU32 = AtomicU32::new(0);
-    extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        FAILED_ASSERTIONS.fetch_add(1, Ordering::Relaxed);
-    }
 
     /// `OverrideManagerBase::Add` asserts `entity_type < max_offset` before its first read;
     /// an entity type of `max_offset` ends there, with no store.
     #[test]
     fn add_of_the_max_offset_ends_at_its_assertion() {
-        if crate::services_assert::isolate_test_exit(
-            "override_manager::tests::add_of_the_max_offset_ends_at_its_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let mut manager = OverrideManagerBase::new(3, 10, 0xFF);
         manager.add(7, 123, 3);
         unreachable!("Add returned past its failed assertion");
@@ -750,12 +741,7 @@ mod tests {
     /// override can be set only once, so a second `Add` of the type changes nothing.
     #[test]
     fn add_stores_an_override_only_once() {
-        if crate::services_assert::isolate_test_check(
-            "override_manager::tests::add_stores_an_override_only_once",
-            record_assertion,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let mut manager = OverrideManagerBase::new(3, 10, 0xFF);
         manager.add(7, 123, 2);
         manager.add(8, 456, 2);
@@ -769,7 +755,7 @@ mod tests {
                 (0xFF, 0)
             );
         }
-        assert_eq!(FAILED_ASSERTIONS.load(Ordering::Relaxed), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
     }
 
     /// The resets and searches of `OverrideManagerBase` (`newgrf_commons.cpp`): `ResetMapping`

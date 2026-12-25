@@ -70,7 +70,7 @@ struct Fixture {
     current_company: CompanyID,
     networking: bool,
 }
-/// Process-wide, as the probe's globals are; the test holds `GLOBAL_LOCK`.
+/// Process-wide, as the probe's globals are.
 static FIXTURE: GameState<Fixture> = GameState::new(Fixture {
     trace: Vec::new(),
     graphs: None,
@@ -92,7 +92,7 @@ static FIXTURE: GameState<Fixture> = GameState::new(Fixture {
     reason = "reads or writes the fixture's native shells, records, pools or statics in place"
 )]
 fn with<R>(f: impl FnOnce(&mut Fixture) -> R) -> R {
-    // SAFETY: Serialized by the test lock; the borrow ends with `f`.
+    // SAFETY: The process runs one test; the borrow ends with `f`.
     f(unsafe { &mut *FIXTURE.get() })
 }
 fn graphs() -> *mut PoolDescriptor {
@@ -596,7 +596,6 @@ fn after_load_pause() {
 }
 
 /// Install the fixture's pools and services, with a two-day `recalc_interval`.
-/// Callers must hold `GLOBAL_LOCK` for the lifetime of the returned [`InstallGuard`].
 fn install() -> InstallGuard {
     install_with(crate::test_tables::SHARED.not_reached)
 }
@@ -665,9 +664,6 @@ fn install_session(shared: &'static crate::services::Services, schedule: &'stati
         pool: crate::test_kit::no_company_pool(),
         ..crate::test_tables::FINANCE
     }));
-    let signals: &'static _ = Box::leak(Box::new(crate::signal::SignalServices {
-        ..crate::test_tables::SIGNALS
-    }));
     let commands: &'static CommandServices = Box::leak(Box::new(CommandServices {
         command_flags: pause_flags,
         command_type: pause_type,
@@ -675,7 +671,6 @@ fn install_session(shared: &'static crate::services::Services, schedule: &'stati
         finance,
         shared,
         cost: &crate::test_kit::FAKE_COMMAND_COSTS,
-        signals,
         shift_pressed: no,
         ..crate::test_tables::COMMANDS
     }));
@@ -826,7 +821,7 @@ fn run(schedule: &'static Services) -> (Vec<[i32; 3]>, [*mut GraphShell; 3]) {
 
 /// Unpublishes the fixture's five global tables before clearing and dropping its pools, so
 /// `FIXTURE` retains no dangling table or pool pointer once the test ends by return or panic.
-/// Returned by [`install`] and [`install_with`]; callers must keep `GLOBAL_LOCK` held through drop.
+/// Returned by [`install`] and [`install_with`].
 #[must_use]
 struct InstallGuard {
     schedule: &'static Services,
@@ -853,13 +848,13 @@ impl Drop for InstallGuard {
         });
         if !self.job_pool_slot.is_null() {
             // SAFETY: `install_with` allocated `job_pool_slot` via `Box::into_raw`, all global
-            // table references to it were cleared above, and `GLOBAL_LOCK` serializes access.
+            // table references to it were cleared above, and the process runs one test.
             drop(unsafe { Box::from_raw(self.job_pool_slot) });
             self.job_pool_slot = null_mut();
         }
         if !job_pool.is_null() {
             // SAFETY: `install_with` allocated `job_pool` via `Box::into_raw`, all global table
-            // references to it were cleared above, and `GLOBAL_LOCK` serializes access.
+            // references to it were cleared above, and the process runs one test.
             drop(unsafe { Box::from_raw(job_pool) });
         }
     }
@@ -869,9 +864,6 @@ impl Drop for InstallGuard {
 #[test]
 fn a_panic_after_install_unpublishes_the_tables() {
     const AFTER_INSTALL: &str = "a failed check after install";
-    let _lock = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let published = std::cell::Cell::new(false);
     let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let _guard = install();
@@ -904,9 +896,6 @@ fn a_panic_after_install_unpublishes_the_tables() {
 
 #[test]
 fn schedule_trace_matches_original() {
-    let _lock = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     // `CmdPause`'s window calls go to the recorder.
     crate::window_func::testing::take();
     let saved = (
@@ -972,16 +961,7 @@ fn queue_asserts_the_graph_is_its_pool_slot() {
     extern "C" fn check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         end_with_queues((0, 0));
     }
-    if crate::services_assert::isolate_test_ends(
-        "linkgraph_schedule::evidence_tests::queue_asserts_the_graph_is_its_pool_slot",
-        ENDED,
-        ENDED_MARKER,
-    ) {
-        return;
-    }
-    let _lock = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    crate::services_assert::isolate_test!(isolate_test_ends, ENDED, ENDED_MARKER);
     crate::services_assert::bind_test_check(check);
     let _guard = install();
     import(&[], &[]);
@@ -1003,16 +983,7 @@ fn pool_get_asserts_the_extent() {
         eprintln!("{ENDED_MARKER}");
         std::process::exit(ENDED);
     }
-    if crate::services_assert::isolate_test_ends(
-        "linkgraph_schedule::evidence_tests::pool_get_asserts_the_extent",
-        ENDED,
-        ENDED_MARKER,
-    ) {
-        return;
-    }
-    let _lock = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    crate::services_assert::isolate_test!(isolate_test_ends, ENDED, ENDED_MARKER);
     crate::services_assert::bind_test_check(check);
     let _guard = install();
     new_graph(LinkGraphID::from_base(1), 2, 10);
@@ -1030,16 +1001,7 @@ fn spawn_next_asserts_the_graph_is_its_pool_slot() {
     extern "C" fn check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         end_with_queues((1, 0));
     }
-    if crate::services_assert::isolate_test_ends(
-        "linkgraph_schedule::evidence_tests::spawn_next_asserts_the_graph_is_its_pool_slot",
-        ENDED,
-        ENDED_MARKER,
-    ) {
-        return;
-    }
-    let _lock = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    crate::services_assert::isolate_test!(isolate_test_ends, ENDED, ENDED_MARKER);
     crate::services_assert::bind_test_check(check);
     let _guard = install();
     import(&[], &[]);
@@ -1068,16 +1030,7 @@ fn spawn_next_without_a_free_job_is_not_reached() {
     extern "C" fn check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         panic!("no assertion fails before NOT_REACHED");
     }
-    if crate::services_assert::isolate_test_ends(
-        "linkgraph_schedule::evidence_tests::spawn_next_without_a_free_job_is_not_reached",
-        ENDED,
-        ENDED_MARKER,
-    ) {
-        return;
-    }
-    let _lock = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    crate::services_assert::isolate_test!(isolate_test_ends, ENDED, ENDED_MARKER);
     let guard = install_with(not_reached);
     let schedule = guard.schedule;
     // SAFETY: The leaked shared table and this thread's map statics live through the child.

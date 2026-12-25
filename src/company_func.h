@@ -24,7 +24,6 @@ void CompanyAdminBankrupt(CompanyID company_id);
 
 Money GetAvailableMoney(CompanyID company);
 CommandCost CheckOwnership(Owner owner, TileIndex tile = {});
-CommandCost CheckTileOwnership(TileIndex tile);
 
 extern CompanyID _local_company;
 extern CompanyID _current_company;
@@ -41,8 +40,5 @@ inline bool IsLocalCompany()
 {
 	return _local_company == _current_company;
 }
-
-int CompanyServiceInterval(const Company *c, VehicleType type);
-CompanyID GetFirstPlayableCompanyID();
 
 #endif /* COMPANY_FUNC_H */

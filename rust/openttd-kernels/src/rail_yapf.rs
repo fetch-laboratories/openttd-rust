@@ -2715,7 +2715,7 @@ mod tests {
         PfDestination, S_RAIL_CHANGE_COUNTER, Types, yapf_notify_track_layout_change,
     };
     use crate::follow_track::CFollowTrackT;
-    use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
+    use crate::map_func::{BaseTileLayout, ExtendedTileLayout};
     use crate::pbs::PbsServices;
     use crate::rail_type::RailTypes;
     use crate::services::Services;
@@ -2730,10 +2730,6 @@ mod tests {
     use std::cell::Cell;
     use std::ffi::c_void;
     use std::ptr;
-    use std::sync::{Mutex, PoisonError};
-
-    /// Serializes the tests that reach the process-wide caches and counter.
-    static STATICS: Mutex<()> = Mutex::new(());
 
     thread_local! {
         static PBS: Cell<*const PbsServices> = const { Cell::new(ptr::null()) };
@@ -2842,37 +2838,7 @@ mod tests {
         v: crate::train::Handle,
     }
     fn fixture() -> Fixture {
-        let base: &'static mut [BaseTileLayout] = Box::leak(
-            (0..SIZE)
-                .map(|_| BaseTileLayout {
-                    r#type: 0,
-                    height: 0,
-                    m2: 0,
-                    m1: 0,
-                    m3: 0,
-                    m4: 0,
-                    m5: 0,
-                })
-                .collect(),
-        );
-        let extended: &'static mut [ExtendedTileLayout] = Box::leak(
-            (0..SIZE)
-                .map(|_| ExtendedTileLayout {
-                    m6: 0,
-                    m7: 0,
-                    m8: 0,
-                })
-                .collect(),
-        );
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: base.as_ptr(),
-                extended: extended.as_ptr(),
-                count: 64 * 64,
-                assertions: true,
-            },
-            6,
-        );
+        let (base, extended) = crate::map_func::fixture::install(6, 64 * 64, SIZE, true, |_, _| {});
         crate::services_assert::clear_failures();
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             ..crate::test_tables::MOVEMENT
@@ -2897,8 +2863,8 @@ mod tests {
         unsafe { (*(*record).ground).cache.cached_total_length = 40 };
         Fixture {
             s,
-            base: base.as_mut_ptr(),
-            extended: extended.as_mut_ptr(),
+            base,
+            extended,
             v: crate::train::Handle::from_record(record),
         }
     }
@@ -2930,7 +2896,6 @@ mod tests {
 
     #[test]
     fn cost_settings_reach_the_cost_the_original_adds_them_to() {
-        let _statics = STATICS.lock().unwrap_or_else(PoisonError::into_inner);
         let f = fixture();
         let mut pf = CYapfRailT::<CYapfRail>::new(f.s, f.v);
         let v = &VALUES;
@@ -3032,7 +2997,6 @@ mod tests {
 
     #[test]
     fn signal_and_platform_settings_reach_the_cost_the_original_adds_them_to() {
-        let _statics = STATICS.lock().unwrap_or_else(PoisonError::into_inner);
         let f = fixture();
         let mut pf = CYapfRailT::<CYapfRail>::new(f.s, f.v);
         let v = &VALUES;
@@ -3100,12 +3064,7 @@ mod tests {
 
     #[test]
     fn child_estimate_below_its_parent_records_the_estimate_assertion() {
-        if crate::services_assert::isolate_test_record(
-            "rail_yapf::tests::child_estimate_below_its_parent_records_the_estimate_assertion",
-        ) {
-            return;
-        }
-        let _statics = STATICS.lock().unwrap_or_else(PoisonError::into_inner);
+        crate::services_assert::isolate_test!(isolate_test_record);
         let f = fixture();
         let mut pf = CYapfRailT::<CYapfRail>::new(f.s, f.v);
         pf.dest.dest_tile = TileIndex::from_base(40 + 40 * 64);
@@ -3138,12 +3097,7 @@ mod tests {
 
     #[test]
     fn invalid_trackdir_into_curve_cost_records_its_assertion() {
-        if crate::services_assert::isolate_test_record(
-            "rail_yapf::tests::invalid_trackdir_into_curve_cost_records_its_assertion",
-        ) {
-            return;
-        }
-        let _statics = STATICS.lock().unwrap_or_else(PoisonError::into_inner);
+        crate::services_assert::isolate_test!(isolate_test_record);
         let f = fixture();
         // The no-90 search, so that `HasTrackdir` adds no assertion of its own.
         let pf = CYapfRailT::<CYapfRailNo90>::new(f.s, f.v);
@@ -3161,7 +3115,6 @@ mod tests {
         // thread serializes: each step runs on its own thread, one after the
         // other, with the fixture installed on that thread, so per-thread
         // storage would fail the assertions below.
-        let _statics = STATICS.lock().unwrap_or_else(PoisonError::into_inner);
         let key = CYapfRailSegmentKey::new(CYapfNodeKeyTrackDir::set(
             TileIndex::from_base(5),
             Trackdir::TRACKDIR_X_NE,
@@ -3171,7 +3124,7 @@ mod tests {
             let mut found = false;
             drop(CYapfRailT::<CYapfRail>::new(f.s, f.v));
             drop(CYapfRailT::<CYapfAnyDepotRail>::new(f.s, f.v));
-            // SAFETY: STATICS serializes the process-wide caches for this test,
+            // SAFETY: The process's one test alone reaches the process-wide caches,
             // and the main thread waits for this one.
             unsafe {
                 let caches = &mut *GLOBAL_CACHES.get();
@@ -3190,7 +3143,7 @@ mod tests {
         // constructed here before any change keeps them.
         let f = fixture();
         let mut earlier = CYapfRailT::<CYapfRail>::new(f.s, f.v);
-        // SAFETY: STATICS serializes the process-wide caches for this test.
+        // SAFETY: The process's one test alone reaches the process-wide caches.
         unsafe {
             let caches = &*GLOBAL_CACHES.get();
             assert_eq!(caches[<CYapfRail as Types>::GLOBAL_CACHE].c.heap.len(), 1);
@@ -3216,7 +3169,7 @@ mod tests {
         earlier.set_segment(n.segment, segment);
 
         // The change is notified on another thread.
-        // SAFETY: STATICS serializes the counter for this test.
+        // SAFETY: The process's one test alone reaches the counter.
         let before = unsafe { *S_RAIL_CHANGE_COUNTER.get() };
         std::thread::spawn(|| {
             let _f = fixture();
@@ -3224,11 +3177,11 @@ mod tests {
         })
         .join()
         .unwrap();
-        // SAFETY: STATICS serializes the counter for this test.
+        // SAFETY: The process's one test alone reaches the counter.
         assert_ne!(unsafe { *S_RAIL_CHANGE_COUNTER.get() }, before);
 
         let _later = CYapfRailT::<CYapfRail>::new(f.s, f.v);
-        // SAFETY: STATICS serializes the process-wide caches for this test.
+        // SAFETY: The process's one test alone reaches the process-wide caches.
         unsafe {
             let caches = &*GLOBAL_CACHES.get();
             assert!(caches[<CYapfRail as Types>::GLOBAL_CACHE].c.heap.is_empty());
@@ -3247,37 +3200,11 @@ mod tests {
         assert_eq!(earlier.segment(n.segment).cost, 123);
     }
 
-    const NOT_REACHED_EXIT: i32 = 86;
-    extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
-        std::process::exit(NOT_REACHED_EXIT);
-    }
-    extern "C" fn no_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {}
-
     #[test]
     fn closed_node_bettered_by_a_new_node_takes_the_native_unreachable_path() {
-        // The native unreachable path ends the process, so the search runs in a
-        // child whose `NOT_REACHED` service exits with a code the parent checks.
-        const NAME: &str = "rail_yapf::tests::closed_node_bettered_by_a_new_node_takes_the_native_unreachable_path";
-        const CHILD: &str = "OPENTTD_RAIL_YAPF_NOT_REACHED_CHILD";
-        if std::env::var_os(CHILD).is_none() {
-            let status = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", NAME])
-                .env(CHILD, "1")
-                .env(crate::services_assert::ISOLATED_CHILD, "1")
-                .status()
-                .unwrap();
-            assert_eq!(status.code(), Some(NOT_REACHED_EXIT));
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
         let f = fixture();
-        let s: &'static Services = Box::leak(Box::new(Services {
-            not_reached,
-            ..*f.s
-        }));
-        // SAFETY: The fixture's map statics belong to this thread, which runs every
-        // assertion in the child.
-        unsafe { crate::services_assert::bind_test_policy(no_assertion, s) };
-        let mut pf = CYapfRailT::<CYapfAnyDepotRail>::new(s, f.v);
+        let mut pf = CYapfRailT::<CYapfAnyDepotRail>::new(f.s, f.v);
         // No look-ahead signals, so that the new node takes its global segment.
         pf.sig_look_ahead_costs.clear();
         let destination = TileIndex::from_base(10 + 10 * 64);
@@ -3377,8 +3304,6 @@ mod tests {
         fn at(tile: u32, td: u8) -> (TileIndex, Trackdir) {
             (TileIndex::from_base(tile), Trackdir::from_underlying(td))
         }
-        // Other tests read and write the global caches and the change counter.
-        let _statics = STATICS.lock().unwrap_or_else(PoisonError::into_inner);
         let f = fixture();
         let mut pf1 = CYapfRailT::<T>::new(f.s, f.v);
         let mut pf2 = CYapfRailT::<T>::new(f.s, f.v);
@@ -3392,8 +3317,7 @@ mod tests {
         l1.last_signal_tile = TileIndex::from_base(229);
         l1.last_signal_td = Trackdir::TRACKDIR_Y_SE;
         pf1.local_cache.push(l1);
-        // SAFETY: The statics lock serializes this test with the others that
-        // reach the global caches.
+        // SAFETY: The process's one test alone reaches the global caches.
         let g0 = unsafe {
             let heap = &mut (*GLOBAL_CACHES.get())[T::GLOBAL_CACHE].c.heap;
             heap.push(segment(at(200, 8), at(198, 8), 200, 0x0000));
@@ -3729,8 +3653,7 @@ mod tests {
     /// The native `RailYapfProbe::Run`: a 128 by 128 map whose inner tiles are
     /// plain rail with every track, a train on the start tile facing north-east
     /// on `TRACK_X` bound for `goal` tiles south-west, and the settings
-    /// catalog's four values with every other penalty zero. The test holds
-    /// [`STATICS`]; the witness counts are the differences around the search.
+    /// catalog's four values with every other penalty zero. The witness counts are the differences around the search.
     fn probe(p: Probe) -> Search {
         fn statistics<T: Types>(pf: &CYapfRailT<'_, T>, found: bool, td: Trackdir) -> Search {
             Search {
@@ -3756,7 +3679,7 @@ mod tests {
         ];
         PROBE_SPEED_READS.set(0);
         PROBE_MARKS.with_borrow_mut(Vec::clear);
-        let map = probe_map(p);
+        let _map = probe_map(p);
         let s = probe_services(p);
         let v = probe_train(p);
 
@@ -3782,7 +3705,6 @@ mod tests {
         let after = COUNTED.map(|i| witness::openttd_rust_witness_count(i));
         [search.flushes, search.limits, search.red, search.restored] =
             std::array::from_fn(|i| after[i] - before[i]);
-        drop(map);
         search
     }
 
@@ -3839,7 +3761,6 @@ mod tests {
             row((9, 2, 0, 0, 3, 8, 2, 9, 0)),
             row((9, 7, 0, 0, 8, 18, 7, 24, 0)),
         ];
-        let _statics = STATICS.lock().unwrap_or_else(PoisonError::into_inner);
         for row in &ROWS {
             let r = probe(Probe::new(row.goal, row.limit));
             let at = format!("goal {} limit {}", row.goal, row.limit);
@@ -3862,7 +3783,6 @@ mod tests {
     /// and the notification, the next search flushes once and pays the hill.
     #[test]
     fn live_global_cache_invalidation_after_a_tile_mutation() {
-        let _statics = STATICS.lock().unwrap_or_else(PoisonError::into_inner);
         let cached = Probe {
             curve: 100,
             cache: true,
@@ -3896,7 +3816,6 @@ mod tests {
     /// signal turned red marks its tile after the write.
     #[test]
     fn opposing_pbs_signals_are_restored_on_rollback() {
-        let _statics = STATICS.lock().unwrap_or_else(PoisonError::into_inner);
         invalidate();
         let r = probe(Probe {
             curve: 100,
@@ -3933,7 +3852,6 @@ mod tests {
     /// less to pay for.
     #[test]
     fn choose_rail_track_starts_at_the_end_of_the_trains_reservation() {
-        let _statics = STATICS.lock().unwrap_or_else(PoisonError::into_inner);
         for (layout, cost) in [(Layout::Plain, 300), (Layout::OwnPath, 200)] {
             invalidate();
             let r = probe(Probe {
@@ -3953,7 +3871,6 @@ mod tests {
     /// reserved tracks, and it reads no speed limit for a trackdir it masked.
     #[test]
     fn follow_then_optional_masking_then_speed_limits() {
-        let _statics = STATICS.lock().unwrap_or_else(PoisonError::into_inner);
         for (layout, kind, expected) in [
             // max_nodes=1 expands two search nodes, each with three reachable child
             // trackdirs. Each child's PfCalcCost reads the speed limit of the tile it was

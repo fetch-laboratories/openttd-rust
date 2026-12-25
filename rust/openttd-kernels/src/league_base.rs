@@ -19,8 +19,8 @@ use crate::company_type::CompanyID;
 use crate::industrytype::NativeVec;
 use crate::league_type::{LeagueTableElementID, LeagueTableID, Link, LinkType};
 use crate::owned_bytes;
-use crate::pool::{PoolCore, PoolId, PoolRecord, RecordPool};
-use crate::raw_field::{read_field, write_field};
+use crate::pool::{PoolCore, RecordPool, pool_record};
+use crate::raw_field::{read_field, record_accessors};
 use crate::services::ByteSpan;
 
 crate::abi::shared_records! {
@@ -87,59 +87,14 @@ impl LeagueTable {
     }
 }
 
-impl PoolRecord for LeagueTableElement {
-    type Index = LeagueTableElementID;
-    const NAME: &'static str = "LeagueTableElement";
-    const MAX_SIZE: usize = LeagueTableElementID::End.base() as usize;
-    const GROWTH_STEP: usize = 64;
+pool_record!(
+    LeagueTableElement,
+    LeagueTableElementID(u16),
+    "LeagueTableElement",
+    64
+);
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
-    )]
-    fn id(index: usize) -> LeagueTableElementID {
-        LeagueTableElementID::from_base(index as u16)
-    }
-
-    #[expect(unsafe_code, reason = "the address of the pool item's field")]
-    fn index_address(item: *mut Self) -> *mut LeagueTableElementID {
-        // SAFETY: The pool passes the address of an item; no reference is formed.
-        unsafe { &raw mut (*item).index }
-    }
-}
-
-impl PoolId for LeagueTableElementID {
-    fn index(self) -> usize {
-        usize::from(self.base())
-    }
-}
-
-impl PoolRecord for LeagueTable {
-    type Index = LeagueTableID;
-    const NAME: &'static str = "LeagueTable";
-    const MAX_SIZE: usize = LeagueTableID::End.base() as usize;
-    const GROWTH_STEP: usize = 4;
-
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
-    )]
-    fn id(index: usize) -> LeagueTableID {
-        LeagueTableID::from_base(index as u8)
-    }
-
-    #[expect(unsafe_code, reason = "the address of the pool item's field")]
-    fn index_address(item: *mut Self) -> *mut LeagueTableID {
-        // SAFETY: The pool passes the address of an item; no reference is formed.
-        unsafe { &raw mut (*item).index }
-    }
-}
-
-impl PoolId for LeagueTableID {
-    fn index(self) -> usize {
-        usize::from(self.base())
-    }
-}
+pool_record!(LeagueTable, LeagueTableID(u8), "LeagueTable", 4);
 
 /// `_league_table_element_pool`: the pool with all league table elements.
 pub(crate) static LEAGUE_TABLE_ELEMENT_POOL: RecordPool<LeagueTableElement> = RecordPool::new();
@@ -172,27 +127,22 @@ impl LeagueTableElementRef {
     }
 }
 
+impl LeagueTableElementRef {
+    record_accessors! {
+        self => self.0;
+        get index: LeagueTableElementID;
+        get table: LeagueTableID;
+        set rating, set_rating: i64;
+        set company, set_company: CompanyID;
+        set link, set_link: Link;
+    }
+}
+
 #[expect(
     unsafe_code,
     reason = "field-sized access to a live league table element"
 )]
 impl LeagueTableElementRef {
-    /// `index`.
-    pub(crate) fn index(self) -> LeagueTableElementID {
-        read_field!(self.0, index)
-    }
-    /// `table`.
-    pub(crate) fn table(self) -> LeagueTableID {
-        read_field!(self.0, table)
-    }
-    /// `rating = value`.
-    pub(crate) fn set_rating(self, value: i64) {
-        write_field!(self.0, rating, value);
-    }
-    /// `company = value`.
-    pub(crate) fn set_company(self, value: CompanyID) {
-        write_field!(self.0, company, value);
-    }
     /// `text = value`, whose bytes may be the text's own.
     pub(crate) fn set_text(self, value: ByteSpan) {
         // SAFETY: The live record's text; the command's span is readable for the call.
@@ -202,10 +152,6 @@ impl LeagueTableElementRef {
     pub(crate) fn set_score(self, value: ByteSpan) {
         // SAFETY: The live record's text; the command's span is readable for the call.
         unsafe { owned_bytes::assign(&raw mut (*self.0).score, value) };
-    }
-    /// `link = value`.
-    pub(crate) fn set_link(self, value: Link) {
-        write_field!(self.0, link, value);
     }
     /// `delete this`: the record is dead afterwards.
     pub(crate) fn delete(self) {

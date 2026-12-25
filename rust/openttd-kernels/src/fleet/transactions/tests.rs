@@ -203,7 +203,6 @@ fn set_auto_replace(
     reason = "the seven guard rows and the three removal rows"
 )]
 fn cmd_set_auto_replace_guards_and_windows() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let _world = World::new();
     let w = services();
     let error = Some(crate::strings_type::StringID::INVALID_STRING_ID.base());
@@ -409,11 +408,7 @@ fn get_new_engine_type_rear_head() {
 /// Evidence 2: `GetNewEngineType` on an articulated part of a train fails its assertion.
 #[test]
 fn get_new_engine_type_assertion() {
-    if crate::services_assert::isolate_test_exit(
-        "fleet::transactions::tests::get_new_engine_type_assertion",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_exit);
     let w = crate::test_tables::FLEET_TRANSACTIONS;
     let part = vehicle(
         VehicleType::VEH_TRAIN,

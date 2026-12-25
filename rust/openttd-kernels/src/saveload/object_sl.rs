@@ -4,14 +4,14 @@
 //! by reference only between codec calls, never across one.
 #![deny(unsafe_code)]
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{SaveLoad, SaveLoadCompat, slc_var, sle_condvar, sle_ref, sle_var};
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::newgrf_sl::NewGRFMappingChunkHandler;
 use super::object::sl_object;
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarTypes, corrupt,
-    iterate_array, set_array_index, shared_services, version_before,
+    OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarTypes, corrupt, next_row,
+    set_array_index, shared_services, version_before,
 };
 use crate::map_func::World;
 use crate::object_base::{OBJECT_POOL, Object, iterate_objects};
@@ -91,13 +91,7 @@ pub(super) struct ObjsChunkHandler;
 pub(super) static OBJS: ObjsChunkHandler = ObjsChunkHandler;
 
 impl RustChunkHandler for ObjsChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"OBJS")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"OBJS", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         sl_table_header(services, &OBJECT_DESC)?;
@@ -110,18 +104,10 @@ impl RustChunkHandler for ObjsChunkHandler {
         Ok(())
     }
 
-    #[expect(
-        clippy::cast_sign_loss,
-        reason = "ObjectID(index) converts the int to uint32_t"
-    )]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(services, &OBJECT_DESC, &OBJECT_SL_COMPAT)?;
 
-        loop {
-            let index = iterate_array(services)?;
-            if index == -1 {
-                break;
-            }
+        while let Some(index) = next_row(services)? {
             let o = OBJECT_POOL
                 .allocate_at(ObjectID::from_base(index as u32), Object::new)
                 .map_err(corrupt)?;

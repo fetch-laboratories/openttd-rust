@@ -215,7 +215,6 @@ pub extern "C" fn openttd_rust_house_spec_empty() -> *mut HouseSpec {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BuildingFlag(u8);
 
-#[allow(non_upper_case_globals)]
 impl BuildingFlag {
     /// Native `Size1x1`.
     pub const Size1x1: Self = Self(0);
@@ -271,7 +270,6 @@ crate::base_bitset_type::impl_enum_bitset!(
 pub struct HouseZone(u8);
 crate::enum_type::impl_underlying!(HouseZone, u8; to_underlying, #[cfg(test)] from_underlying);
 
-#[allow(non_upper_case_globals)]
 impl HouseZone {
     /// Town edge.
     pub const TownEdge: Self = Self(0);
@@ -346,7 +344,6 @@ pub const NUM_HOUSE_ZONES: u32 = HouseZone::TownEnd.0 as u32;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HouseExtraFlag(u8);
 
-#[allow(non_upper_case_globals)]
 impl HouseExtraFlag {
     /// This house only appears during town generation in random games, hence historical.
     pub const BuildingIsHistorical: Self = Self(0);
@@ -379,46 +376,36 @@ pub(crate) fn get_translated_house_id(hid: HouseID) -> HouseID {
     }
 }
 
-/// The test fixture of the specs: `GameState` is one process-wide cell without a lock and
-/// tests run on parallel threads, so every test that reads or changes `_house_specs` or the
-/// empty spec installs its specs through [`fixture::Specs`], which holds one process-wide lock
-/// and restores both statics when dropped.
+/// The test fixture of the specs: a test that reads or changes `_house_specs` or the empty
+/// spec installs its specs through [`fixture::Specs`], which restores both when dropped.
 #[cfg(test)]
 pub(crate) mod fixture {
     use super::{EMPTY, HouseSpec, NativeVec, SPECS};
-    use crate::test_kit::{FixtureGuard, FixtureLock};
-
-    static LOCK: FixtureLock = FixtureLock::new();
 
     /// The installed specs; the statics' previous contents come back on drop.
     pub(crate) struct Specs {
         saved: Option<(NativeVec<HouseSpec>, HouseSpec)>,
-        _lock: FixtureGuard,
     }
     #[expect(
         unsafe_code,
-        reason = "swaps the process-wide statics under the fixture's lock"
+        reason = "swaps the process-wide statics in a process with one test"
     )]
     impl Specs {
         /// Install `specs` as `_house_specs`, with `HouseSpec{}` as the empty spec.
         pub(crate) fn install(specs: Vec<HouseSpec>) -> Self {
-            let lock = LOCK.lock();
-            // SAFETY: The lock serializes every test access to the statics.
+            // SAFETY: The process's one test alone reaches the statics.
             let saved = unsafe {
                 (
                     std::mem::replace(&mut *SPECS.get(), NativeVec::from_vec(specs)),
                     std::mem::replace(&mut *EMPTY.get(), HouseSpec::EMPTY),
                 )
             };
-            Self {
-                saved: Some(saved),
-                _lock: lock,
-            }
+            Self { saved: Some(saved) }
         }
     }
     #[expect(
         unsafe_code,
-        reason = "restores the process-wide statics under the fixture's lock"
+        reason = "restores the process-wide statics in a process with one test"
     )]
     impl Drop for Specs {
         fn drop(&mut self) {
@@ -437,45 +424,11 @@ pub(crate) mod fixture {
 mod tests {
     use super::{HouseZone, HouseZones};
 
-    const NOT_REACHED_EXIT: i32 = 86;
-    extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
-        std::process::exit(NOT_REACHED_EXIT);
-    }
-    extern "C" fn no_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {}
-    extern "C" fn no_random(_: *mut std::ffi::c_void) -> u32 {
-        unreachable!("no draw")
-    }
-
     /// `GetClimateMaskForLandscape`'s default case is `NOT_REACHED()`: a landscape past
     /// `LT_TOYLAND` reaches the shared table's native unreachable binding.
-    #[allow(
-        unsafe_code,
-        reason = "binds the process-wide assertion policy in the isolated child"
-    )]
     #[test]
     fn climate_mask_of_an_unknown_landscape_takes_the_native_unreachable_path() {
-        // The native unreachable path ends the process, so the lookup runs in a child
-        // whose `NOT_REACHED` service exits with a code the parent checks.
-        const NAME: &str =
-            "house::tests::climate_mask_of_an_unknown_landscape_takes_the_native_unreachable_path";
-        const CHILD: &str = "OPENTTD_HOUSE_NOT_REACHED_CHILD";
-        if std::env::var_os(CHILD).is_none() {
-            let status = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", NAME])
-                .env(CHILD, "1")
-                .env(crate::services_assert::ISOLATED_CHILD, "1")
-                .status()
-                .unwrap();
-            assert_eq!(status.code(), Some(NOT_REACHED_EXIT));
-            return;
-        }
-        let s: &'static crate::services::Services =
-            Box::leak(Box::new(crate::services::Services {
-                not_reached,
-                ..crate::services::fixture(std::ptr::null_mut(), no_random)
-            }));
-        // SAFETY: The fixture's map statics belong to this thread, which runs the lookup.
-        unsafe { crate::services_assert::bind_test_policy(no_assertion, s) };
+        crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
         let _ = super::get_climate_mask_for_landscape(
             crate::landscape_type::LandscapeType::from_underlying(4),
         );

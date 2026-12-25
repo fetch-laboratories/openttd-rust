@@ -111,15 +111,15 @@ impl World<'_> {
         self.set_tile_type(t, TileType::MP_TUNNELBRIDGE);
         self.set_tile_owner(t, o);
         let m = &self.types;
-        let _ = (
-            m.set_m2(t, 0),
-            m.set_m3(t, 0),
-            m.set_m4(t, 0),
-            m.set_m5(t, tt.to_underlying() << 2 | d.to_underlying()),
-        );
+        m.set_m2(t, 0);
+        m.set_m3(t, 0);
+        m.set_m4(t, 0);
+        m.set_m5(t, tt.to_underlying() << 2 | d.to_underlying());
         let mut m6 = Self::byte(m.m6(t));
         sb_u8(&mut m6, 2, 6, 0);
-        let _ = (m.set_m6(t, m6), m.set_m7(t, 0), m.set_m8(t, 0));
+        m.set_m6(t, m6);
+        m.set_m7(t, 0);
+        m.set_m8(t, 0);
     }
 
     /// `MakeRoadTunnel`: makes a road tunnel entrance of the given owner, facing `d` out of

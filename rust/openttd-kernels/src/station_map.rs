@@ -276,7 +276,8 @@ pub(crate) fn toggle_road_waypoint_on_snow_or_desert(
     require_road_waypoint(m, tile)?;
     let mut value = u32::from(m.m8(tile)?);
     toggle_bit(&mut value, 15);
-    m.set_m8(tile, value as u16)
+    m.set_m8(tile, value as u16);
+    Some(())
 }
 /// `GetRoadWaypointRoadside`: get the decorations of a road waypoint.
 #[expect(
@@ -305,7 +306,8 @@ pub(crate) fn set_road_waypoint_roadside(
     require_road_waypoint(m, tile)?;
     let mut bits = u32::from(m.m3(tile)?);
     sb(&mut bits, 2, 2, u32::from(rs.to_underlying()));
-    m.set_m3(tile, bits as u8)
+    m.set_m3(tile, bits as u8);
+    Some(())
 }
 
 impl crate::map_func::World<'_> {
@@ -522,7 +524,7 @@ impl crate::map_func::World<'_> {
     #[inline]
     pub(crate) fn set_station_gfx(&self, t: TileIndex, gfx: StationGfx) {
         native_assert!(self.assertions() => self.kind(t) == TileType::MP_STATION);
-        let _ = self.types.set_m5(t, gfx.0);
+        self.types.set_m5(t, gfx.0);
     }
     /// `GetStationIndex`: get `StationID` from a tile.
     #[expect(
@@ -578,7 +580,7 @@ impl crate::map_func::World<'_> {
         native_assert!(self.assertions() => self.has_station_rail(t));
         let mut m6 = Self::byte(self.types.m6(t));
         crate::bitmath_func::assign_bit8(&mut m6, 2, b);
-        let _ = self.types.set_m6(t, m6);
+        self.types.set_m6(t, m6);
     }
     /// `GetStationReservationTrackBits`: get the reserved track bits for a waypoint. Requires
     /// `HasStationRail(t)`.
@@ -661,7 +663,7 @@ impl World<'_> {
         native_assert!(self.assertions() => self.has_station_rail(t));
         let mut m3 = Self::byte(self.types.m3(t));
         assign_bit8(&mut m3, 0, b);
-        let _ = self.types.set_m3(t, m3);
+        self.types.set_m3(t, m3);
     }
     /// `SetStationTileHaveWires`: set the catenary wires state of the rail station.
     #[inline]
@@ -669,7 +671,7 @@ impl World<'_> {
         native_assert!(self.assertions() => self.has_station_rail(t));
         let mut m3 = Self::byte(self.types.m3(t));
         assign_bit8(&mut m3, 1, b);
-        let _ = self.types.set_m3(t, m3);
+        self.types.set_m3(t, m3);
     }
     /// `SetStationTileHavePylons`: set the catenary pylon state of the rail station.
     #[inline]
@@ -677,7 +679,7 @@ impl World<'_> {
         native_assert!(self.assertions() => self.has_station_rail(t));
         let mut m3 = Self::byte(self.types.m3(t));
         assign_bit8(&mut m3, 2, b);
-        let _ = self.types.set_m3(t, m3);
+        self.types.set_m3(t, m3);
     }
     /// `IsCustomStationSpecIndex`: is there a custom rail station spec on this tile?
     #[inline]
@@ -689,7 +691,7 @@ impl World<'_> {
     #[inline]
     pub(crate) fn set_custom_station_spec_index(&self, t: TileIndex, specindex: u8) {
         native_assert!(self.assertions() => self.has_station_tile_rail(t));
-        let _ = self.types.set_m4(t, specindex);
+        self.types.set_m4(t, specindex);
     }
     /// `GetCustomStationSpecIndex`: get the custom station spec for this tile.
     #[inline]
@@ -709,7 +711,7 @@ impl World<'_> {
         native_assert!(self.assertions() => self.is_any_road_stop_tile(t));
         let mut m8 = Self::word(self.types.m8(t));
         sb_u16(&mut m8, 0, 6, u16::from(specindex));
-        let _ = self.types.set_m8(t, m8);
+        self.types.set_m8(t, m8);
     }
     /// `GetCustomRoadStopSpecIndex`: get the custom road stop spec for this tile.
     #[inline]
@@ -723,7 +725,7 @@ impl World<'_> {
         native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_STATION));
         let mut m3 = Self::byte(self.types.m3(t));
         sb_u8(&mut m3, 4, 4, random_bits);
-        let _ = self.types.set_m3(t, m3);
+        self.types.set_m3(t, m3);
     }
     /// `GetStationTileRandomBits`: get the random bits of a station tile.
     #[inline]
@@ -749,18 +751,17 @@ impl World<'_> {
         self.set_water_class(t, wc);
         self.set_docking_tile(t, false);
         let m = &self.types;
-        let _ = (
-            m.set_m2(t, sid.base()),
-            m.set_m3(t, 0),
-            m.set_m4(t, 0),
-            m.set_m5(t, section),
-        );
+        m.set_m2(t, sid.base());
+        m.set_m3(t, 0);
+        m.set_m4(t, 0);
+        m.set_m5(t, section);
         for (start, length, value) in [(2, 1, 0), (3, 4, st.to_underlying()), (7, 1, 0)] {
             let mut m6 = Self::byte(m.m6(t));
             sb_u8(&mut m6, start, length, value);
-            let _ = m.set_m6(t, m6);
+            m.set_m6(t, m6);
         }
-        let _ = (m.set_m7(t, 0), m.set_m8(t, 0));
+        m.set_m7(t, 0);
+        m.set_m8(t, 0);
     }
     /// `MakeRailStation`: make the given tile a rail station tile.
     pub(crate) fn make_rail_station(
@@ -905,7 +906,7 @@ impl World<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
+    use crate::map_func::World;
     use crate::station_type::StationType;
     use crate::tile_type::{TileIndex, TileType};
     use crate::track_type::TrackBits;
@@ -926,40 +927,15 @@ mod tests {
             StationType::RailWaypoint,
             StationType::Bus,
         ];
-        let base: Box<[BaseTileLayout]> = (0..4)
-            .map(|i| BaseTileLayout {
-                r#type: TileType::MP_STATION.to_underlying() << 4,
-                height: 0,
-                m2: 0,
-                m1: 0,
-                m3: 0,
-                m4: 0,
-                m5: gfx[i],
-            })
-            .collect();
-        let extended: Box<[ExtendedTileLayout]> = (0..4)
-            .map(|i| ExtendedTileLayout {
-                m6: (types[i].to_underlying() << 3) | if i == 2 { 0x83 } else { 0 },
-                m7: 0,
-                m8: 0,
-            })
-            .collect();
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: Box::into_raw(base).cast::<BaseTileLayout>(),
-                extended: Box::into_raw(extended).cast::<ExtendedTileLayout>(),
-                count: 4,
-                assertions: true,
-            },
-            1,
-        );
-        Box::leak(Box::new(crate::services::Services {
-            map: crate::map_func::fixture::statics(),
-            movement: Box::leak(Box::new(crate::movement::MovementServices {
-                ..crate::test_tables::MOVEMENT
-            })),
-            ..crate::test_tables::SHARED
-        }))
+        crate::map_func::fixture::install(1, 4, 4, true, |base, extended| {
+            for i in 0..4 {
+                base[i].r#type = TileType::MP_STATION.to_underlying() << 4;
+                base[i].m5 = gfx[i];
+                extended[i].m6 = types[i].to_underlying() << 3;
+            }
+            extended[2].m6 |= 0x83;
+        });
+        crate::map_func::fixture::recording()
     }
 
     /// `SetRailStationReservation` stores m6 bit 2 in place and leaves the other bits;
@@ -967,11 +943,7 @@ mod tests {
     /// `TRACK_BIT_NONE` without the reservation. Both assert `HasStationRail(t)`.
     #[test]
     fn rail_station_reservation_is_m6_bit_2_and_reads_back_as_the_axis_track() {
-        if crate::services_assert::isolate_test_record(
-            "station_map::tests::rail_station_reservation_is_m6_bit_2_and_reads_back_as_the_axis_track",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let world = World::new(map());
         take_checks();
         for (tile, track) in [

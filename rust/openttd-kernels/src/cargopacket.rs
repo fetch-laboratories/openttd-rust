@@ -11,7 +11,7 @@
 //! declaration is C++'s `CargoPacket`. `cargo_storage.rs` holds the packets' bodies and its
 //! contract, which every access here relies on.
 
-use crate::pool::{PoolCore, PoolId, PoolRecord, RecordPool};
+use crate::pool::{PoolCore, RecordPool, pool_record};
 use crate::services_assert::native_assert;
 use crate::source_type::Source;
 use crate::station_type::StationID;
@@ -23,10 +23,6 @@ use crate::tile_type::TileIndex;
 pub struct CargoPacketID(u32);
 crate::strong_typedef_type::impl_base!(CargoPacketID, u32);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (cargopacket.h)"
-)]
 impl CargoPacketID {
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);
@@ -58,36 +54,10 @@ impl MoveToAction {
     pub const NUM_MOVE_TO_ACTION: Self = Self::MTA_END;
 }
 
-impl PoolId for CargoPacketID {
-    fn index(self) -> usize {
-        self.base() as usize
-    }
-}
-
 /// The existing cargo packet record, with vocabulary from `cargopacket.h`.
 pub(crate) use crate::cargo_storage::CargoPacket;
 
-impl PoolRecord for CargoPacket {
-    type Index = CargoPacketID;
-    const NAME: &'static str = "CargoPacket";
-    const MAX_SIZE: usize = CargoPacketID::End.base() as usize;
-    const GROWTH_STEP: usize = 1024;
-    const CACHE: bool = true;
-
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
-    )]
-    fn id(index: usize) -> CargoPacketID {
-        CargoPacketID::from_base(index as u32)
-    }
-
-    #[expect(unsafe_code, reason = "the address of the pool item's field")]
-    fn index_address(item: *mut Self) -> *mut CargoPacketID {
-        // SAFETY: The pool passes the address of an item; no reference is formed.
-        unsafe { &raw mut (*item).index }
-    }
-}
+pool_record!(CargoPacket, CargoPacketID(u32), "CargoPacket", 1024, cache);
 
 /// `_cargopacket_pool`: the actual pool with cargo packets.
 pub(crate) static CARGOPACKET_POOL: RecordPool<CargoPacket> = RecordPool::new();

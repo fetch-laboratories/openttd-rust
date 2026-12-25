@@ -20,8 +20,8 @@ use crate::industrytype::NativeVec;
 use crate::map_func::World;
 use crate::order_type::{DestinationID, OrderType};
 use crate::owned_bytes;
-use crate::pool::{PoolCore, PoolId, PoolRecord, RecordPool};
-use crate::raw_field::{read_field, write_field};
+use crate::pool::{PoolCore, PoolRecord, RecordPool, pool_record};
+use crate::raw_field::record_accessors;
 use crate::services::{ByteSpan, Services};
 use crate::tile_type::TileIndex;
 use crate::timer_game_calendar::CalendarDate;
@@ -67,32 +67,7 @@ impl Depot {
     }
 }
 
-impl PoolRecord for Depot {
-    type Index = DepotID;
-    const NAME: &'static str = "Depot";
-    const MAX_SIZE: usize = DepotID::End.base() as usize;
-    const GROWTH_STEP: usize = 64;
-
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
-    )]
-    fn id(index: usize) -> DepotID {
-        DepotID::from_base(index as u16)
-    }
-
-    #[expect(unsafe_code, reason = "the address of the pool item's field")]
-    fn index_address(item: *mut Self) -> *mut DepotID {
-        // SAFETY: The pool passes the address of an item; no reference is formed.
-        unsafe { &raw mut (*item).index }
-    }
-}
-
-impl PoolId for DepotID {
-    fn index(self) -> usize {
-        usize::from(self.base())
-    }
-}
+pool_record!(Depot, DepotID(u16), "Depot", 64);
 
 /// `_depot_pool`: all our depots tucked away in a pool.
 pub(crate) static DEPOT_POOL: RecordPool<Depot> = RecordPool::new();
@@ -208,32 +183,19 @@ impl DepotRef {
     }
 }
 
+impl DepotRef {
+    record_accessors! {
+        self => self.0;
+        get index: DepotID;
+        both town_cn, set_town_cn: u16;
+        get xy: TileIndex;
+        both town, set_town: *mut Town;
+        set build_date, set_build_date: CalendarDate;
+    }
+}
+
 #[expect(unsafe_code, reason = "field-sized access to a live depot")]
 impl DepotRef {
-    /// `index`.
-    pub(crate) fn index(self) -> DepotID {
-        read_field!(self.0, index)
-    }
-    /// `town_cn`.
-    pub(crate) fn town_cn(self) -> u16 {
-        read_field!(self.0, town_cn)
-    }
-    /// `town_cn = value`.
-    pub(crate) fn set_town_cn(self, value: u16) {
-        write_field!(self.0, town_cn, value);
-    }
-    /// `xy`.
-    pub(crate) fn xy(self) -> TileIndex {
-        read_field!(self.0, xy)
-    }
-    /// `town`.
-    pub(crate) fn town(self) -> *mut Town {
-        read_field!(self.0, town)
-    }
-    /// `town = value`.
-    pub(crate) fn set_town(self, value: *mut Town) {
-        write_field!(self.0, town, value);
-    }
     /// `name`, until it is assigned or the depot deleted.
     pub(crate) fn name(self) -> ByteSpan {
         // SAFETY: The live record's name; the borrow ends with the call.
@@ -243,10 +205,6 @@ impl DepotRef {
     pub(crate) fn set_name(self, value: ByteSpan) {
         // SAFETY: The live record's name; the command's span is readable for the call.
         unsafe { owned_bytes::assign(&raw mut (*self.0).name, value) };
-    }
-    /// `build_date = value`.
-    pub(crate) fn set_build_date(self, value: CalendarDate) {
-        write_field!(self.0, build_date, value);
     }
     /// `PoolItem::operator delete`, after the destructor's body.
     fn free(self) {
@@ -287,7 +245,7 @@ impl DefaultName for DepotRef {
     }
 }
 
-/// The production pool in a test, which holds the lock of the process-wide state.
+/// The production pool in a test.
 #[cfg(test)]
 pub(crate) mod fixture {
     use super::{DEPOT_POOL, Depot, DepotRef};
@@ -407,7 +365,7 @@ mod tests {
         // A road depot (`RoadTileType::Depot` in m5 bits 6..7) of company 7.
         map.set_tile_type(TILE, TileType::MP_ROAD);
         map.set_m5(TILE, 0x80);
-        map.with_world(|w| w.types.set_m1(TILE, 7)).expect("a tile");
+        map.with_world(|w| w.types.set_m1(TILE, 7));
         let airport = crate::newgrf_airport::Services::with_shared(map.shared());
         let saved = crate::newgrf_airport::exchange(&raw const airport);
         let orders = orders_over(&map, &fixture, vehicle_next);

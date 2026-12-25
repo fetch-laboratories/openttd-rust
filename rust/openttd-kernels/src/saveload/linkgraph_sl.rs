@@ -11,16 +11,17 @@
 //! original, which the codec's serialized thread alone reaches.
 #![deny(unsafe_code)]
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{
     LoadDescription, SaveLoad, SaveLoadCompat, StructHandler, View, slc_null, slc_var, sle_condvar,
-    sle_condvar_proc, sle_reflist, sle_var, sleg_struct, sleg_structlist,
+    sle_condvar_proc, sle_reflist, sle_var, sleg_struct, sleg_structlist, tables,
 };
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarTypes, corrupt,
-    get_struct_list_length, iterate_array, set_array_index, set_struct_list_length, version_before,
+    OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarTypes, corrupt,
+    get_struct_list_length, iterate_array, next_row, set_array_index, set_struct_list_length,
+    version_before,
 };
 use crate::base_station_base::{self, Station};
 use crate::game_state::GameState;
@@ -76,12 +77,8 @@ fn set_linkgraph_from(from: NodeID) {
 }
 
 /// `SlLinkgraphEdge`: the `edges` struct list of a node.
-pub(crate) struct SlLinkgraphEdge {
-    load_description: LoadDescription,
-}
-static SL_LINKGRAPH_EDGE: SlLinkgraphEdge = SlLinkgraphEdge {
-    load_description: LoadDescription::new(),
-};
+pub(crate) struct SlLinkgraphEdge(LoadDescription);
+static SL_LINKGRAPH_EDGE: SlLinkgraphEdge = SlLinkgraphEdge(LoadDescription::new());
 
 /// `SlLinkgraphEdge::description`.
 static SL_LINKGRAPH_EDGE_DESC: [SaveLoad; 7] = [
@@ -164,7 +161,7 @@ impl StructHandler for SlLinkgraphEdge {
                 /* We used to save the full matrix ... */
                 for to in 0..max_size {
                     let edge = &raw mut edges[usize::from(to)];
-                    sl_object(services, edge.cast(), self.load_description.get())?;
+                    sl_object(services, edge.cast(), self.0.get())?;
                 }
             } else {
                 let mut used_size = if version_before(SaveLoadVersion::SLV_SAVELOAD_LIST_LENGTH) {
@@ -185,7 +182,7 @@ impl StructHandler for SlLinkgraphEdge {
                         return Err(corrupt("Link graph structure overflow"));
                     }
                     let edge = &raw mut edges[usize::from(to.base())];
-                    sl_object(services, edge.cast(), self.load_description.get())?;
+                    sl_object(services, edge.cast(), self.0.get())?;
                     to = edges[usize::from(to.base())].dest_node;
                 }
 
@@ -218,32 +215,18 @@ impl StructHandler for SlLinkgraphEdge {
                     node_edges.push(BaseEdge::new(NodeID::INVALID_NODE));
                     node_edges.as_mut_ptr().wrapping_add(node_edges.len() - 1)
                 };
-                sl_object(services, edge.cast(), self.load_description.get())?;
+                sl_object(services, edge.cast(), self.0.get())?;
             }
         }
         Ok(())
     }
 
-    fn description(&self) -> &'static [SaveLoad] {
-        &SL_LINKGRAPH_EDGE_DESC
-    }
-
-    fn compat_description(&self) -> &'static [SaveLoadCompat] {
-        &LINKGRAPH_EDGE_SL_COMPAT
-    }
-
-    fn load_description(&self) -> &'static LoadDescription {
-        &SL_LINKGRAPH_EDGE.load_description
-    }
+    tables!(&SL_LINKGRAPH_EDGE_DESC, &LINKGRAPH_EDGE_SL_COMPAT);
 }
 
 /// `SlLinkgraphNode`: the `nodes` struct list of a graph.
-pub(crate) struct SlLinkgraphNode {
-    load_description: LoadDescription,
-}
-static SL_LINKGRAPH_NODE: SlLinkgraphNode = SlLinkgraphNode {
-    load_description: LoadDescription::new(),
-};
+pub(crate) struct SlLinkgraphNode(LoadDescription);
+static SL_LINKGRAPH_NODE: SlLinkgraphNode = SlLinkgraphNode(LoadDescription::new());
 
 /// `SlLinkgraphNode::description`.
 static SL_LINKGRAPH_NODE_DESC: [SaveLoad; 6] = [
@@ -328,22 +311,12 @@ impl StructHandler for SlLinkgraphNode {
             set_linkgraph_from(NodeID::from_base(from));
             // SAFETY: As above; loading a node's edges leaves the nodes in place.
             let node = unsafe { (*lg).nodes.as_mut_ptr().wrapping_add(usize::from(from)) };
-            sl_object(services, node.cast(), self.load_description.get())?;
+            sl_object(services, node.cast(), self.0.get())?;
         }
         Ok(())
     }
 
-    fn description(&self) -> &'static [SaveLoad] {
-        &SL_LINKGRAPH_NODE_DESC
-    }
-
-    fn compat_description(&self) -> &'static [SaveLoadCompat] {
-        &LINKGRAPH_NODE_SL_COMPAT
-    }
-
-    fn load_description(&self) -> &'static LoadDescription {
-        &SL_LINKGRAPH_NODE.load_description
-    }
+    tables!(&SL_LINKGRAPH_NODE_DESC, &LINKGRAPH_NODE_SL_COMPAT);
 }
 
 /// `GetLinkGraphDesc`: the description of a link graph.
@@ -377,12 +350,8 @@ static LINKGRAPH_SL_COMPAT: [SaveLoadCompat; 4] = [
 /// `SLEG_STRUCT()` doesn't allow us to select a member. So instead, this glue accepts a
 /// `LinkGraphJob`, gets the `LinkGraph`, and uses that to call the save/load routines for a
 /// regular `LinkGraph`.
-pub(crate) struct SlLinkgraphJobProxy {
-    load_description: LoadDescription,
-}
-static SL_LINKGRAPH_JOB_PROXY: SlLinkgraphJobProxy = SlLinkgraphJobProxy {
-    load_description: LoadDescription::new(),
-};
+pub(crate) struct SlLinkgraphJobProxy(LoadDescription);
+static SL_LINKGRAPH_JOB_PROXY: SlLinkgraphJobProxy = SlLinkgraphJobProxy(LoadDescription::new());
 
 /// `lgj->Graph()` of the job record `object`.
 #[expect(unsafe_code, reason = "reads the job record's snapshot pointer")]
@@ -397,24 +366,10 @@ impl StructHandler for SlLinkgraphJobProxy {
     }
 
     fn load(&self, services: &OpenTTDSaveLoadServices, object: *mut c_void) -> Status {
-        sl_object(
-            services,
-            job_graph(object).cast(),
-            self.load_description.get(),
-        )
+        sl_object(services, job_graph(object).cast(), self.0.get())
     }
 
-    fn description(&self) -> &'static [SaveLoad] {
-        &LINK_GRAPH_DESC
-    }
-
-    fn compat_description(&self) -> &'static [SaveLoadCompat] {
-        &LINKGRAPH_SL_COMPAT
-    }
-
-    fn load_description(&self) -> &'static LoadDescription {
-        &SL_LINKGRAPH_JOB_PROXY.load_description
-    }
+    tables!(&LINK_GRAPH_DESC, &LINKGRAPH_SL_COMPAT);
 }
 
 /// The address of `link_graph.index`, the index of the job's graph snapshot.
@@ -551,13 +506,7 @@ pub(crate) struct Lgrp;
 pub(crate) static LGRP: Lgrp = Lgrp;
 
 impl RustChunkHandler for Lgrp {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"LGRP")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"LGRP", CH_TABLE);
 
     #[expect(unsafe_code, reason = "iterates the live link graph pool")]
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
@@ -573,21 +522,12 @@ impl RustChunkHandler for Lgrp {
         Ok(())
     }
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "`LinkGraphID(index)` narrows the int index to its uint16_t"
-    )]
     #[expect(unsafe_code, reason = "reads the live link graph pool")]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(services, &LINK_GRAPH_DESC, &LINKGRAPH_SL_COMPAT)?;
         let graphs = schedule(services).graphs();
 
-        loop {
-            let index = iterate_array(services)?;
-            if index == -1 {
-                break;
-            }
+        while let Some(index) = next_row(services)? {
             let id = LinkGraphID::from_base(index as u16);
             // The errors of `new (LinkGraphID(index)) LinkGraph()`, returned before the
             // allocation so that no Rust frame spans the native throw.
@@ -617,13 +557,7 @@ pub(crate) struct Lgrj;
 pub(crate) static LGRJ: Lgrj = Lgrj;
 
 impl RustChunkHandler for Lgrj {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"LGRJ")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"LGRJ", CH_TABLE);
 
     #[expect(unsafe_code, reason = "iterates the live link graph job pool")]
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
@@ -640,11 +574,6 @@ impl RustChunkHandler for Lgrj {
         Ok(())
     }
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "`LinkGraphJobID(index)` narrows the int index to its uint16_t"
-    )]
     #[expect(unsafe_code, reason = "reads the live link graph job pool")]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(
@@ -654,11 +583,7 @@ impl RustChunkHandler for Lgrj {
         )?;
         let s = schedule(services);
 
-        loop {
-            let index = iterate_array(services)?;
-            if index == -1 {
-                break;
-            }
+        while let Some(index) = next_row(services)? {
             let id = LinkGraphJobID::from_base(index as u16);
             // The errors of `new (LinkGraphJobID(index)) LinkGraphJob()`, returned before the
             // allocation so that no Rust frame spans the native throw.
@@ -689,13 +614,7 @@ pub(crate) struct Lgrs;
 pub(crate) static LGRS: Lgrs = Lgrs;
 
 impl RustChunkHandler for Lgrs {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"LGRS")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"LGRS", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         sl_table_header(services, &SCHEDULE_DESC)?;

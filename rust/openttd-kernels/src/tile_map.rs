@@ -406,7 +406,7 @@ impl crate::map_func::World<'_> {
         native_assert!(self.assertions() => self.kind(tile) != TileType::MP_INDUSTRY);
         let mut m1 = Self::byte(self.types.m1(tile));
         crate::bitmath_func::sb_u8(&mut m1, 0, 5, owner.base());
-        let _ = self.types.set_m1(tile, m1);
+        self.types.set_m1(tile, m1);
     }
     /// `GetAnimationFrame`: get the current animation frame. Requires a house, object,
     /// industry or station tile.
@@ -420,7 +420,7 @@ impl crate::map_func::World<'_> {
     #[inline]
     pub(crate) fn set_animation_frame(&self, t: TileIndex, frame: u8) {
         native_assert!(self.assertions() => self.is_animation_tile_type(t));
-        let _ = self.types.set_m7(t, frame);
+        self.types.set_m7(t, frame);
     }
     /// The precondition `GetAnimationFrame` and `SetAnimationFrame` assert.
     fn is_animation_tile_type(&self, t: TileIndex) -> bool {
@@ -654,7 +654,7 @@ pub(crate) fn is_inner_tile(
 pub(crate) fn set_tile_height(w: &crate::map_func::World<'_>, t: TileIndex, height: u32) {
     native_assert!(t < w.types.count());
     native_check!(height <= crate::tile_type::MAX_TILE_HEIGHT);
-    let _ = w.types.set_height(t, height as u8);
+    w.types.set_height(t, height as u8);
 }
 /// `SetTileType`; the inner-tile assertion reads `freeform_edges` only in assertion builds.
 #[expect(
@@ -676,7 +676,7 @@ pub(crate) fn set_tile_type(
     }
     let mut value = u32::from(crate::map_func::World::byte(w.types.r#type(t)));
     crate::bitmath_func::sb(&mut value, 4, 4, u32::from(kind.to_underlying()));
-    let _ = w.types.set_kind(t, value as u8);
+    w.types.set_kind(t, value as u8);
 }
 
 impl crate::map_func::World<'_> {
@@ -695,7 +695,7 @@ impl crate::map_func::World<'_> {
             || r#type == TropicZone::TROPICZONE_NORMAL);
         let mut value = Self::byte(self.types.r#type(tile));
         crate::bitmath_func::sb_u8(&mut value, 0, 2, r#type.to_underlying());
-        let _ = self.types.set_kind(tile, value);
+        self.types.set_kind(tile, value);
     }
 }
 
@@ -892,12 +892,7 @@ mod tests {
     #[expect(unsafe_code, reason = "the raw reader over this test's arrays only")]
     fn failed_world_preconditions_assert_then_read_raw_bits() {
         use crate::slope_type::Slope;
-        if crate::services_assert::isolate_test_check(
-            "tile_map::tests::failed_world_preconditions_assert_then_read_raw_bits",
-            count_failure,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, count_failure);
         let (base, extended) = tiles();
         let height_cases: [(&str, Read, [i32; 2], u32); 5] = [
             (
@@ -991,7 +986,6 @@ mod tests {
                 }
             }
         }
-        reset_fixture_map();
     }
 
     thread_local! {
@@ -1006,8 +1000,7 @@ mod tests {
         let low = world.types.r#type(tile).expect("padded tile") & 15;
         world
             .types
-            .set_kind(tile, (kind.to_underlying() << 4) | low)
-            .expect("padded tile");
+            .set_kind(tile, (kind.to_underlying() << 4) | low);
     }
     /// A returning native assertion that counts each failure and makes the padded tile an
     /// industry, so a read that precedes the assertion still sees a house.
@@ -1026,12 +1019,7 @@ mod tests {
     #[test]
     fn tile_type_past_the_map_asserts_then_reads_the_padded_tile() {
         use crate::tile_type::TileType;
-        if crate::services_assert::isolate_test_check(
-            "tile_map::tests::tile_type_past_the_map_asserts_then_reads_the_padded_tile",
-            relabel_padded_tile,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, relabel_padded_tile);
         // The handler writes through the allocation, so it is derived from a unique borrow.
         let (mut base, extended) = tiles();
         let shared: &'static crate::services::Services =
@@ -1072,7 +1060,6 @@ mod tests {
             }
         }
         RELABELLED.set(None);
-        reset_fixture_map();
     }
 
     /// `GetTileType` is the high half of the type byte, whatever the byte, on the first and the
@@ -1091,30 +1078,12 @@ mod tests {
         }
     }
 
-    /// Leave the thread's fixture map empty, as each test found it.
-    fn reset_fixture_map() {
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: std::ptr::null(),
-                extended: std::ptr::null(),
-                count: 0,
-                assertions: true,
-            },
-            6,
-        );
-    }
-
     /// `IsInnerTile`, `SetTileHeight` and `SetTileType` assert `tile < Map::Size()`
     /// themselves: tile 4096 of the 64 by 64 map fails that range assertion once each,
     /// although these backing arrays extend past it, and a returning handler resumes.
     #[test]
     fn setters_assert_the_map_size_range() {
-        if crate::services_assert::isolate_test_check(
-            "tile_map::tests::setters_assert_the_map_size_range",
-            count_failure,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, count_failure);
         let (base, extended) = tiles();
         let shared = crate::services::Services {
             movement: MOVEMENT.with(std::ptr::from_ref),
@@ -1165,14 +1134,5 @@ mod tests {
                 "IsInnerTile setting reads, tile {tile}"
             );
         }
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: std::ptr::null(),
-                extended: std::ptr::null(),
-                count: 0,
-                assertions: true,
-            },
-            6,
-        );
     }
 }

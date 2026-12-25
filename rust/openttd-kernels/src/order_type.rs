@@ -44,10 +44,6 @@ impl OrderType {
 pub struct OrderLoadType(u8);
 crate::enum_type::impl_underlying!(OrderLoadType, u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class OrderLoadType` (order_type.h)"
-)]
 impl OrderLoadType {
     /// Load as long as there is cargo that fits in the train.
     pub const LoadIfPossible: Self = Self(0);
@@ -65,10 +61,6 @@ impl OrderLoadType {
 pub struct OrderUnloadType(u8);
 crate::enum_type::impl_underlying!(OrderUnloadType, u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class OrderUnloadType` (order_type.h)"
-)]
 impl OrderUnloadType {
     /// Unload all cargo that the station accepts.
     pub const UnloadIfPossible: Self = Self(0);
@@ -85,10 +77,6 @@ impl OrderUnloadType {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderNonStopFlag(u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class OrderNonStopFlag` (order_type.h)"
-)]
 impl OrderNonStopFlag {
     /// The vehicle will not stop at any stations it passes except the destination, aka non-stop.
     pub const NoIntermediate: Self = Self(0);
@@ -117,10 +105,6 @@ impl CloneOptions {
 pub struct OrderStopLocation(u8);
 crate::enum_type::impl_underlying!(OrderStopLocation, u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class OrderStopLocation` (order_type.h)"
-)]
 impl OrderStopLocation {
     /// Stop at the near end of the platform
     pub const NearEnd: Self = Self(0);
@@ -137,10 +121,6 @@ impl OrderStopLocation {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderDepotTypeFlag(u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class OrderDepotTypeFlag` (order_type.h)"
-)]
 impl OrderDepotTypeFlag {
     /// This depot order is because of the servicing limit.
     pub const Service: Self = Self(0);
@@ -153,10 +133,6 @@ impl OrderDepotTypeFlag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderDepotActionFlag(u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class OrderDepotActionFlag` (order_type.h)"
-)]
 impl OrderDepotActionFlag {
     /// Service the vehicle and then halt it.
     pub const Halt: Self = Self(0);
@@ -172,14 +148,11 @@ impl OrderDepotActionFlag {
 pub struct OrderNonStopFlags(u8);
 crate::strong_typedef_type::impl_base!(OrderNonStopFlags, u8);
 
+crate::base_bitset_type::impl_enum_bitset!(
+    OrderNonStopFlags, OrderNonStopFlag, u8;
+    EMPTY, from_element, test, with
+);
 impl OrderNonStopFlags {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Set containing the named element (the element is a bit position).
-    #[must_use]
-    pub const fn from_element(element: OrderNonStopFlag) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, element.0))
-    }
     /// Native `BaseBitSet::Reset` of a set, as a new set.
     #[must_use]
     pub const fn reset_all(self, other: Self) -> Self {
@@ -193,15 +166,10 @@ impl OrderNonStopFlags {
 pub struct OrderDepotTypeFlags(u8);
 crate::strong_typedef_type::impl_base!(OrderDepotTypeFlags, u8);
 
-impl OrderDepotTypeFlags {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Set containing the named element (the element is a bit position).
-    #[must_use]
-    pub const fn from_element(element: OrderDepotTypeFlag) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, element.0))
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    OrderDepotTypeFlags, OrderDepotTypeFlag, u8;
+    EMPTY, from_element, test, set, reset, with
+);
 
 /// Native `OrderDepotActionFlags`, retaining every underlying `u8` value.
 #[repr(transparent)]
@@ -209,31 +177,18 @@ impl OrderDepotTypeFlags {
 pub struct OrderDepotActionFlags(u8);
 crate::strong_typedef_type::impl_base!(OrderDepotActionFlags, u8);
 
-impl OrderDepotActionFlags {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Set containing the named element (the element is a bit position).
-    #[must_use]
-    pub const fn from_element(element: OrderDepotActionFlag) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, element.0))
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    OrderDepotActionFlags, OrderDepotActionFlag, u8;
+    EMPTY, from_element, test, set, reset, with
+);
 
 /// Native `OrderListID`, retaining every underlying `u16` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderListID(u16);
 crate::strong_typedef_type::impl_base!(OrderListID, u16);
-impl crate::pool::PoolId for OrderListID {
-    fn index(self) -> usize {
-        usize::from(self.0)
-    }
-}
+crate::pool::pool_id!(OrderListID);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (order_type.h)"
-)]
 impl OrderListID {
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);
@@ -301,42 +256,6 @@ impl OrderNonStopFlags {
     pub const fn any(self) -> bool {
         self.0 != 0
     }
-    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: OrderNonStopFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-}
-
-impl OrderDepotTypeFlags {
-    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: OrderDepotTypeFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-}
-
-impl OrderDepotActionFlags {
-    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: OrderDepotActionFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
 }
 
 impl OrderDepotTypeFlags {
@@ -344,16 +263,6 @@ impl OrderDepotTypeFlags {
     #[must_use]
     pub const fn any(self) -> bool {
         self.0 != 0
-    }
-    /// Native `BaseBitSet::Set` of one element, as a new set.
-    #[must_use]
-    pub const fn set(self, element: OrderDepotTypeFlag) -> Self {
-        Self(crate::base_bitset_type::set_u8(self.0, element.0))
-    }
-    /// Native `BaseBitSet::Reset` of one element, as a new set.
-    #[must_use]
-    pub const fn reset(self, element: OrderDepotTypeFlag) -> Self {
-        Self(crate::base_bitset_type::reset_u8(self.0, element.0))
     }
 }
 
@@ -367,16 +276,6 @@ impl OrderDepotActionFlags {
     #[must_use]
     pub const fn any_of(self, other: Self) -> bool {
         self.0 & other.0 != 0
-    }
-    /// Native `BaseBitSet::Set` of one element, as a new set.
-    #[must_use]
-    pub const fn set(self, element: OrderDepotActionFlag) -> Self {
-        Self(crate::base_bitset_type::set_u8(self.0, element.0))
-    }
-    /// Native `BaseBitSet::Reset` of one element, as a new set.
-    #[must_use]
-    pub const fn reset(self, element: OrderDepotActionFlag) -> Self {
-        Self(crate::base_bitset_type::reset_u8(self.0, element.0))
     }
     /// Native `BaseBitSet::Reset` of a set, as a new set.
     #[must_use]
@@ -399,10 +298,6 @@ pub const IMPLICIT_ORDER_ONLY_CAP: u32 = 32;
 pub struct OrderConditionVariable(u8);
 crate::enum_type::impl_underlying!(OrderConditionVariable, u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the original's `enum class` member names"
-)]
 impl OrderConditionVariable {
     /// Skip based on the amount of load.
     pub const LoadPercentage: Self = Self(0);
@@ -430,10 +325,6 @@ impl OrderConditionVariable {
 pub struct OrderConditionComparator(u8);
 crate::enum_type::impl_underlying!(OrderConditionComparator, u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the original's `enum class` member names"
-)]
 impl OrderConditionComparator {
     /// Skip if both values are equal.
     pub const Equal: Self = Self(0);
@@ -490,10 +381,6 @@ impl ModifyOrderFlags {
 pub struct OrderDepotAction(u8);
 crate::enum_type::impl_underlying!(OrderDepotAction, u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the original's `enum class` member names"
-)]
 impl OrderDepotAction {
     /// Always go to the depot.
     pub const AlwaysGo: Self = Self(0);

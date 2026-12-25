@@ -11,13 +11,6 @@ use crate::saveload::test_codec::{
 use crate::saveload::{SL_STATUS_CORRUPT, SaveLoadVersion};
 use crate::town::record::fixture::TestTowns;
 use crate::town::record::{SuppliedHistory, TOWN_POOL, Town};
-use std::sync::MutexGuard;
-
-fn lock() -> MutexGuard<'static, ()> {
-    crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
 
 /// Read each live town.
 #[expect(unsafe_code, reason = "reads the production pool's live records")]
@@ -39,7 +32,6 @@ fn assert_corrupt(loaded: &Loaded, error: &str) {
 /// town 0. An index at `TownID::End` is out of range. Both refusals keep the rows loaded before.
 #[test]
 fn city_rejects_out_of_range_and_repeated_indices() {
-    let _lock = lock();
     let header = [
         field(FILE_U32, b"xy"),
         field(FILE_U16, b"townnametype"),
@@ -85,7 +77,6 @@ fn city_rejects_out_of_range_and_repeated_indices() {
 /// tab 15, or anything under a GRF ID. The refused town has loaded, with its history mask.
 #[test]
 fn city_refuses_an_unknown_name_generator() {
-    let _lock = lock();
     let header = [
         field(FILE_U32, b"townnamegrfid"),
         field(FILE_U16, b"townnametype"),
@@ -122,7 +113,6 @@ fn city_refuses_an_unknown_name_generator() {
 /// since `SLF_ALLOW_NEWLINE` is not. A town without a name or a text has neither.
 #[test]
 fn city_reads_the_name_and_the_text() {
-    let _lock = lock();
     let header = [
         field(FILE_U16, b"townnametype"),
         field(FILE_STRING, b"name"),
@@ -160,7 +150,6 @@ fn city_reads_the_name_and_the_text() {
 /// the effects leaves the rest. A longer supplied list than the cargo types is refused.
 #[test]
 fn city_reads_list_lengths_and_skips_empty_statistics() {
-    let _lock = lock();
     let statistic = |kind: u8| {
         [
             field(kind, b"old_max"),

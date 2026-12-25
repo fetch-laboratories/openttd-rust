@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file saveload_table.h The native leaves and containers the Rust codec reaches; saveload.cpp fills them. */
+/** @file saveload_table.h The native leaves the Rust codec reaches; saveload.cpp fills them. */
 
 #ifndef RUST_SAVELOAD_TABLE_H
 #define RUST_SAVELOAD_TABLE_H
@@ -9,49 +9,12 @@
 #include "saveload_ffi.h"
 #include "rust_vector.h"
 
-/** Rust walks a list: walk(context, &it) with a std::list<void *>::iterator. */
-typedef OpenTTDRustSaveLoadStatus OpenTTDSaveLoadListWalk(void *context, void *cursor);
-
-/** std::list<void *>; emplace_back is a frame that returns false when it threw. */
-struct OpenTTDSaveLoadList {
-	void (*clear)(void *list);
-	bool (*emplace_back)(void *list, void **item);
-	void *(*first)(void *list, void *cursor); ///< it = begin() on the iterator at cursor: the first element, or null.
-	void *(*next)(void *list, void *cursor); ///< Advance the iterator at cursor: the next element, or null at the end.
-	size_t (*size)(const void *list);
-	OpenTTDRustSaveLoadStatus (*walk)(OpenTTDSaveLoadListWalk *walk, void *context); ///< walk(context, &it) with an iterator local to the call.
-};
-
-/** std::vector<T> for one element type; emplace_back and reserve are frames that return false when they threw. */
-struct OpenTTDSaveLoadVector {
-	void (*clear)(void *vector);
-	void *(*data)(void *vector);
-	size_t element_size; ///< sizeof(T).
-	bool (*emplace_back)(void *vector, void **item);
-	bool (*reserve)(void *vector, size_t length);
-	size_t (*size)(const void *vector);
-};
-
 struct OpenTTDDateAddresses;
 struct OpenTTDOrdersLeaves;
 struct OpenTTDScheduleServices;
 
 /** Rust fills a sub-table: build(context, &vector) with a std::vector<SaveLoad>. */
 typedef OpenTTDRustSaveLoadStatus OpenTTDSaveLoadSubTableBuild(void *context, void *saveloads);
-
-/** The instantiations of SlStorageHelper. */
-struct OpenTTDSaveLoadContainers {
-	OpenTTDSaveLoadList ref_list; ///< std::list<void *>.
-	OpenTTDSaveLoadVector vector_i16;
-	OpenTTDSaveLoadVector vector_i32;
-	OpenTTDSaveLoadVector vector_i64;
-	OpenTTDSaveLoadVector vector_i8;
-	OpenTTDSaveLoadVector vector_string; ///< std::vector<std::string>.
-	OpenTTDSaveLoadVector vector_u16;
-	OpenTTDSaveLoadVector vector_u32;
-	OpenTTDSaveLoadVector vector_u64;
-	OpenTTDSaveLoadVector vector_u8;
-};
 
 /** Native leaves; filter, handler and append frames catch exceptions, keep them and return false. */
 struct OpenTTDSaveLoadServices {
@@ -75,10 +38,9 @@ struct OpenTTDSaveLoadServices {
 	bool (*chunk_load_check)(const struct ChunkHandler *ch, size_t len);
 	bool (*chunk_save)(const struct ChunkHandler *ch);
 
-	/* The containers SlStorageHelper reaches, and the descriptor tables' strides and name offsets. */
+	/* The descriptor tables' strides and name offsets. */
 	size_t compat_name;
 	size_t compat_stride;
-	const struct OpenTTDSaveLoadContainers *containers;
 	const struct OpenTTDDateAddresses *date_addresses; ///< The DATE chunk's globals C++ still stores, in misc_sl_table.h.
 	size_t descriptor_name;
 	size_t descriptor_stride;

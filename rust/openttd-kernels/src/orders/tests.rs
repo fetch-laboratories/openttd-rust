@@ -134,33 +134,28 @@ pub(crate) fn set_network(networking: bool, server: bool) {
     NETWORK.set((networking, server));
 }
 
-/// The process-wide order backup pool for one test: it holds [`crate::town::tests::GLOBAL_LOCK`]
-/// and empties the pool when it ends. A test that also takes the codec makes this first.
+/// The process-wide order backup pool for one test: the pool is emptied when it
+/// ends.
 #[must_use]
 pub(crate) struct TestBackups {
     pool: crate::pool::TypedPool<OrderBackupID, OrderBackup, OrderBackup>,
-    _lock: std::sync::MutexGuard<'static, ()>,
 }
 
 impl TestBackups {
     pub(crate) fn new() -> Self {
-        let lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         Self {
             pool: super::ORDER_BACKUP_POOL.view(),
-            _lock: lock,
         }
     }
     /// The slot and backup of each live backup.
     #[expect(unsafe_code, reason = "reads and writes the fixture's live records")]
     pub(crate) fn live(&self) -> Vec<(usize, *mut OrderBackup)> {
-        // SAFETY: The lock serializes the never-freed pool.
+        // SAFETY: The process runs one test, and the pool is never freed.
         unsafe { self.pool.iter() }
             .map(|(slot, _, ob)| (slot, ob))
             .collect()
     }
-    /// Empty the pool, keeping the lock: a test that holds the codec must not take it again.
+    /// Empty the pool.
     #[expect(unsafe_code, reason = "reads and writes the fixture's live records")]
     pub(crate) fn clear(&mut self) {
         for (slot, ob) in self.live() {
@@ -352,42 +347,6 @@ fn order_with(edit: impl FnOnce(super::OrderRef)) -> Order {
 fn view(o: &Order) -> OrderView<'_> {
     // SAFETY: A reference names a live, initialized order.
     unsafe { OrderView::of(o) }
-}
-
-/// Exit code of [`ends_unreachable`]'s child at the bound native `NOT_REACHED`.
-const NOT_REACHED_EXIT: i32 = 87;
-/// What the bound native `NOT_REACHED` writes before it ends the child.
-const NOT_REACHED_MARKER: &str = "openttd-rust test: orders reached the native NOT_REACHED";
-
-/// Run `body` in a child of this test binary whose native `NOT_REACHED` callback is bound
-/// to write a marker and exit, and require the child to end through that callback.
-#[expect(unsafe_code, reason = "binds the leaked fixture table in the child")]
-fn ends_unreachable(name: &str, body: impl FnOnce()) {
-    extern "C" fn record_not_reached(_: *const u8, _: usize, _: u32) {
-        eprintln!("{NOT_REACHED_MARKER}");
-        std::process::exit(NOT_REACHED_EXIT);
-    }
-    extern "C" fn abort_on_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        std::process::abort();
-    }
-    if crate::services_assert::isolate_test_ends(name, NOT_REACHED_EXIT, NOT_REACHED_MARKER) {
-        return;
-    }
-    // `assert_with` reads only `assertions` of the bound map record.
-    let map = Box::leak(Box::new(crate::map::MapStorage {
-        assertions: true,
-        ..crate::map::MapStorage::EMPTY
-    }));
-    let shared = leak(crate::services::Services {
-        not_reached: record_not_reached,
-        map,
-        ..crate::test_tables::SHARED
-    });
-    // SAFETY: The leaked map record lives through the child's last assertion.
-    unsafe { crate::services_assert::bind_test_policy(abort_on_failure, shared) };
-    body();
-    // Reaching this line would mean the unreachable path returned.
-    std::process::exit(0);
 }
 
 /// `Vehicle::IsWaitingForUnbunching` past its depot assertion: a vehicle sharing a
@@ -871,12 +830,8 @@ fn order_condition_compare_follows_each_comparator() {
 /// `default: NOT_REACHED()` for a comparator past `OCC_IS_FALSE`.
 #[test]
 fn order_condition_compare_past_is_false_is_not_reached() {
-    ends_unreachable(
-        "orders::tests::order_condition_compare_past_is_false_is_not_reached",
-        || {
-            order_condition_compare(OrderConditionComparator::End, 0, 0);
-        },
-    );
+    crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
+    order_condition_compare(OrderConditionComparator::End, 0, 0);
 }
 
 fn conditional(variable: OrderConditionVariable, skip_to: u8) -> Order {
@@ -916,16 +871,12 @@ fn process_conditional_order_returns_the_skip_to_order_or_none() {
 /// `default: NOT_REACHED()` for `OCV_END`, the first variable with no arm.
 #[test]
 fn process_conditional_order_past_the_last_variable_is_not_reached() {
-    ends_unreachable(
-        "orders::tests::process_conditional_order_past_the_last_variable_is_not_reached",
-        || {
-            let fixture = leaves();
-            let s = fixture.leaves;
-            let v = vehicle(0, VehicleType::VEH_TRAIN);
-            let order = conditional(OrderConditionVariable::End, 1);
-            process_conditional_order(view(&order), v, s);
-        },
-    );
+    crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
+    let fixture = leaves();
+    let s = fixture.leaves;
+    let v = vehicle(0, VehicleType::VEH_TRAIN);
+    let order = conditional(OrderConditionVariable::End, 1);
+    process_conditional_order(view(&order), v, s);
 }
 
 /// `ChangeTimetable` with `MTF_WAIT_TIME` writes the list's order and its durations, then,
@@ -1000,23 +951,19 @@ fn change_timetable_updates_only_matching_current_orders() {
 /// `default: NOT_REACHED()` for a flag past `MTF_TRAVEL_SPEED`.
 #[test]
 fn change_timetable_past_the_last_flag_is_not_reached() {
-    ends_unreachable(
-        "orders::tests::change_timetable_past_the_last_flag_is_not_reached",
-        || {
-            let _fixture = leaves();
-            let v = vehicle(0, VehicleType::VEH_TRAIN);
-            share(&[v]);
-            push(order_with(|o| {
-                o.make_go_to_station(StationID::from_base(4));
-            }));
-            change_timetable(
-                v,
-                VehicleOrderID::from_base(0),
-                1,
-                ModifyTimetableFlags::MTF_END,
-                true,
-            );
-        },
+    crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
+    let _fixture = leaves();
+    let v = vehicle(0, VehicleType::VEH_TRAIN);
+    share(&[v]);
+    push(order_with(|o| {
+        o.make_go_to_station(StationID::from_base(4));
+    }));
+    change_timetable(
+        v,
+        VehicleOrderID::from_base(0),
+        1,
+        ModifyTimetableFlags::MTF_END,
+        true,
     );
 }
 
@@ -1157,11 +1104,7 @@ fn to_window_number_packs_the_original_fields() {
 /// `ToWindowNumber`'s `assert(this->index < (1 << 20))`.
 #[test]
 fn to_window_number_asserts_an_index_past_twenty_bits() {
-    if crate::services_assert::isolate_test_exit(
-        "orders::tests::to_window_number_asserts_an_index_past_twenty_bits",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_exit);
     let _ = VehicleListIdentifier {
         r#type: VehicleListType::VL_SHARED_ORDERS,
         vtype: VehicleType::VEH_TRAIN,
@@ -1351,11 +1294,7 @@ fn a_backup_carries_the_name_unless_another_vehicle_took_it() {
 /// that sits in slot 1 stops at the native assertion.
 #[test]
 fn deleting_a_loaded_backup_past_slot_0_asserts() {
-    if crate::services_assert::isolate_test_exit(
-        "orders::tests::deleting_a_loaded_backup_past_slot_0_asserts",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_exit);
     let ob = super::allocate_order_backup_at(OrderBackupID::from_base(1)).unwrap();
     ob.delete();
 }
@@ -1368,12 +1307,7 @@ fn a_loaded_backup_frees_its_own_slot_from_another_thread() {
     extern "C" fn unused_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         std::process::abort();
     }
-    if crate::services_assert::isolate_test_check(
-        "orders::tests::a_loaded_backup_frees_its_own_slot_from_another_thread",
-        unused_check,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_check, unused_check);
     // Before the pool's first use, which copies the policy.
     crate::services_assert::bind_test_table(crate::test_tables::SHARED.not_reached, false);
     let users = || -> Vec<(usize, u32)> {

@@ -1,0 +1,71 @@
+[
+  {
+    "retires": [
+      "ctest:Company control - company or client service-interval defaults"
+    ],
+    "oracle": "RETIRED WITH ITS FACADES (#1471). The case called CompanyServiceInterval and GetFirstPlayableCompanyID, C++ facades that nothing else calls: every caller is Rust and enters company_service_interval and get_first_playable_company_id directly. Fork-only native test, absent from the pinned original; its literals are the ones the Rust tests check, 736-f-vehicle-company.json records their transfer. What that record kept here was the choice between the company's record and the client defaults and the allocation credit. The choice is made in the Rust function, whose client settings binding tools/simulation/session-console.cpp also reads as settings-menu-client; the credit that GetFirstPlayableCompanyID grants is counted by the Rust test and is consumed by every company start.",
+    "observations": {
+      "The first playable company prefers humans, then the first free slot with its allocation credit, then the first company": [
+        "rust:lib:company::tests::control_tests::first_playable_prefers_humans_then_free_slots"
+      ],
+      "Each vehicle type's service interval, from the company's record or from the client defaults": [
+        "rust:lib:company::tests::control_tests::service_intervals_read_the_type_field"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "source:src/tests/landscape_partial_pixel_z.cpp",
+      "ctest:PartialPixelSlopeAdditionTest - A one corner slope, plus the opposite three corner slope results in a flat but elevated slope",
+      "ctest:PartialPixelSlopeAdditionTest - Diagonal slopes with their opposite slope result in a flat but elevated slope",
+      "ctest:PartialPixelSlopeAdditionTest - Half tile slopes with their opposite half tile slope result in a flat but elevated slope",
+      "ctest:PartialPixelSlopeAdditionTest - Two opposite one corner slopes result in the two corner slope with opposite corners",
+      "ctest:PartialPixelSlopeAdditionTest - A steep slope is a one corner slope on top of a three corner slope",
+      "ctest:PartialPixelSlopeAdditionTest - A half tile steep slope is a one corner half tile on top of a three corner slope",
+      "ctest:PartialPixelTest - One corner up slopes - SLOPE_N",
+      "ctest:PartialPixelTest - One corner up slopes - SLOPE_E",
+      "ctest:PartialPixelTest - One corner up slopes - SLOPE_S",
+      "ctest:PartialPixelTest - One corner up slopes - SLOPE_W",
+      "ctest:PartialPixelTest - Two corner up, diagonal slopes - SLOPE_NE",
+      "ctest:PartialPixelTest - Two corner up, diagonal slopes - SLOPE_SE",
+      "ctest:PartialPixelTest - Two corner up, diagonal slopes - SLOPE_SW",
+      "ctest:PartialPixelTest - Two corner up, diagonal slopes - SLOPE_NW",
+      "ctest:PartialPixelTest - Two opposite corner up slopes - SLOPE_NS",
+      "ctest:PartialPixelTest - Two opposite corner up slopes - SLOPE_EW",
+      "ctest:PartialPixelTest - Three corner up slopes - SLOPE_ENW",
+      "ctest:PartialPixelTest - Three corner up slopes - SLOPE_SEN",
+      "ctest:PartialPixelTest - Three corner up slopes - SLOPE_WSE",
+      "ctest:PartialPixelTest - Three corner up slopes - SLOPE_NWS",
+      "ctest:PartialPixelTest - Normal half tile slopes - SLOPE/CORNER_N",
+      "ctest:PartialPixelTest - Normal half tile slopes - SLOPE/CORNER_E",
+      "ctest:PartialPixelTest - Normal half tile slopes - SLOPE/CORNER_S",
+      "ctest:PartialPixelTest - Normal half tile slopes - SLOPE/CORNER_W",
+      "ctest:PartialPixelTest - Steep slopes - SLOPE_STEEP_N",
+      "ctest:PartialPixelTest - Steep slopes - SLOPE_STEEP_E",
+      "ctest:PartialPixelTest - Steep slopes - SLOPE_STEEP_S",
+      "ctest:PartialPixelTest - Steep slopes - SLOPE_STEEP_W",
+      "ctest:PartialPixelTest - Half tile on top of steep slopes - SLOPE_STEEP/CORNER_N",
+      "ctest:PartialPixelTest - Half tile on top of steep slopes - SLOPE_STEEP/CORNER_E",
+      "ctest:PartialPixelTest - Half tile on top of steep slopes - SLOPE_STEEP/CORNER_S",
+      "ctest:PartialPixelTest - Half tile on top of steep slopes - SLOPE_STEEP/CORNER_W"
+    ],
+    "oracle": "RETIRED WITH ITS PORT (#1471). GetPartialPixelZ is one call of openttd_rust_get_partial_pixel_z. The Rust test drives that export for all 256 slope bytes at every x and y from -32 to 32 and at the edge coordinates, against the output recorded from the pinned original 14ec60f248547d4d062a1160f0fc26d742319888 (rust/openttd-kernels/src/landscape/partial-pixel-z-oracle.txt). The native cases sample 26 of those slopes at x and y from 0 to 15, and their slope sums follow from the same values. src/tests/landscape_tile_loop.cpp and tools/migration/windows-abi.cpp still make the C++ call.",
+    "observations": {
+      "GetPartialPixelZ of every slope the native cases sample, at each of their coordinates": [
+        "rust:lib:landscape::partial_pixel_z_tests::partial_pixel_z_matches_original_extended_grid_and_edges"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "source:tools/migration/widget-parser-comparison.cpp",
+      "comparison:widget-parser-comparison.py"
+    ],
+    "oracle": "RETIRED WITH THE PORT IT COMPARED (#1471). The comparison built src/widget.cpp against the parser bodies of the pinned original 14ec60f248547d4d062a1160f0fc26d742319888. #1471 puts those bodies back in place of the Rust pull parser, and src/widget.cpp is byte for byte the original's file, so the comparison would compare the original with itself. src/tests/test_window_desc.cpp (\"WindowDesc - NWidgetPart validity\") still builds the widget tree of every registered window, and the scenario builds those of the menu, the game and the scenario editor when it switches between them.",
+    "observations": {
+      "The nested widget parts of the menu, game and editor windows build into their widget trees": [
+        "scenario:session-lifecycle"
+      ]
+    }
+  }
+]

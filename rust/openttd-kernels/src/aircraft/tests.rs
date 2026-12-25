@@ -15,15 +15,7 @@ fn take_checks() -> Vec<bool> {
 
 /// A shared table whose native assertion records, over this thread's empty map.
 fn shared() -> &'static Services {
-    crate::map_func::fixture::set(
-        crate::map_func::TileTypeAllocation {
-            base: std::ptr::null(),
-            extended: std::ptr::null(),
-            count: 0,
-            assertions: true,
-        },
-        6,
-    );
+    crate::map_func::fixture::without_tiles(6, 0, true);
     let mut shared = crate::test_tables::SHARED;
     shared.map = crate::map_func::fixture::statics();
     shared.movement = Box::leak(Box::new(crate::movement::MovementServices {
@@ -97,34 +89,17 @@ fn rotate_airport_moving_data_follows_the_original_rotations() {
     }
 }
 
-/// `default: NOT_REACHED()` for an odd rotation: the native unreachable path aborts the
-/// process, so the test runs it in a child and observes the abnormal exit.
+/// `default: NOT_REACHED()` for an odd rotation: the native unreachable path.
 #[test]
 fn rotate_airport_moving_data_odd_rotation_is_not_reached() {
-    const CHILD: &str = "OPENTTD_AIRCRAFT_ROTATION_CHILD";
-    if std::env::var_os(CHILD).is_some() {
-        let orig = AirportMovingData {
-            x: 0,
-            y: 0,
-            flags: AirportMovingDataFlags::from_base(0),
-            direction: Direction::DIR_N,
-        };
-        let _ = crate::airport::rotate_airport_moving_data(orig, Direction::DIR_NE, 1, 1);
-        // Reaching this line would mean the unreachable path returned.
-        std::process::exit(0);
-    }
-    let status = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "aircraft::tests::rotate_airport_moving_data_odd_rotation_is_not_reached",
-        ])
-        .env(CHILD, "1")
-        .status()
-        .unwrap();
-    assert!(
-        !status.success(),
-        "the odd rotation must take the native unreachable path"
-    );
+    crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
+    let orig = AirportMovingData {
+        x: 0,
+        y: 0,
+        flags: AirportMovingDataFlags::from_base(0),
+        direction: Direction::DIR_N,
+    };
+    let _ = crate::airport::rotate_airport_moving_data(orig, Direction::DIR_NE, 1, 1);
 }
 
 /// `AircraftGetEntryPoint`'s `assert(apc != nullptr)`, before the target station is read.
@@ -134,11 +109,7 @@ fn aircraft_get_entry_point_asserts_a_null_airport() {
         assert!(apc.is_null());
         dir
     }
-    if crate::services_assert::isolate_test_record(
-        "aircraft::tests::aircraft_get_entry_point_asserts_a_null_airport",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     let mut leaves = leaves(crate::test_tables::VEHICLE);
     leaves.airport_entry = entry;
     let v = aircraft();
@@ -164,11 +135,7 @@ fn airport_move_past_the_last_position_reports_and_asserts() {
     extern "C" fn heading(_: *const c_void) -> u8 {
         AirportMovementStates::TERM1.to_underlying()
     }
-    if crate::services_assert::isolate_test_record(
-        "aircraft::tests::airport_move_past_the_last_position_reports_and_asserts",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     let mut leaves = leaves(crate::test_tables::VEHICLE);
     leaves.airport_elements = one_element;
     leaves.node = node;
@@ -582,7 +549,6 @@ fn aircraft_of_parts(parts: usize) -> Vehicle {
 #[test]
 #[expect(unsafe_code, reason = "builds the test's world over leaked tables")]
 fn update_aircraft_cache_takes_the_callback_results_or_the_engine_s_properties() {
-    let _store = crate::newgrf_spritegroup::temp_store_lock();
     let leaves = fly_tables(shared());
     // SAFETY: The leaked tables outlive the test.
     let w = unsafe { World::<false>::new(&raw const leaves) };
@@ -673,11 +639,7 @@ fn set_aircraft_position_moves_the_aircraft_then_the_shadow_then_the_rotor() {
             calls.push(name);
         });
     }
-    if crate::services_assert::isolate_test_record(
-        "aircraft::tests::set_aircraft_position_moves_the_aircraft_then_the_shadow_then_the_rotor",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     let map = crate::map_func::fixture::TestMap::new(6, 6);
     let mut leaves = crate::test_tables::AIRCRAFT_LEAVES;
     leaves.shared = shared_over(&map);
@@ -841,14 +803,9 @@ fn event_handler_reports_a_destination_out_of_range_once() {
     use crate::news_func::testing::Effect;
     use crate::station_type::StationID;
     use range::{leaves, local, order_station_1, stations};
-    if crate::services_assert::isolate_test_record(
-        "aircraft::tests::event_handler_reports_a_destination_out_of_range_once",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     let _ai = crate::ai::tests::Fixture::new();
     crate::ai::tests::company(3, true);
-    let _store = crate::newgrf_spritegroup::temp_store_lock();
     SPEED.set(crate::newgrf_callbacks::CALLBACK_FAILED);
     let map = crate::map_func::fixture::TestMap::new(6, 6);
     // Any live address names the one state machine.

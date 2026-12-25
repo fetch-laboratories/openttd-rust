@@ -82,6 +82,27 @@ pub(super) trait RustChunkHandler: Sync {
     }
 }
 
+/// The ID and type of a [`RustChunkHandler`], which the original passes to `ChunkHandler`'s
+/// constructor: `chunk!(b"DEPT", CH_TABLE);`.
+macro_rules! chunk {
+    ($id:literal, $type:ident) => {
+        $crate::saveload::chunks::chunk!(@ *$id, $type);
+    };
+    ($id:expr, $type:ident) => {
+        $crate::saveload::chunks::chunk!(@ $id, $type);
+    };
+    (@ $id:expr, $type:ident) => {
+        fn id(&self) -> u32 {
+            u32::from_be_bytes($id)
+        }
+
+        fn r#type(&self) -> $crate::saveload::ChunkType {
+            $crate::saveload::ChunkType::$type
+        }
+    };
+}
+pub(super) use chunk;
+
 /// The default `ChunkHandler::LoadCheck`: skip the chunk's data.
 pub(super) fn default_load_check(services: &OpenTTDSaveLoadServices, len: usize) -> Status {
     match block_mode() {

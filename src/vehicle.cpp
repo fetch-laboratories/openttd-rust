@@ -48,7 +48,6 @@
 #include "tunnel_map.h"
 #include "depot_map.h"
 #include "linkgraph/linkgraph.h"
-#include "linkgraph/refresh.h"
 #include "framerate_type.h"
 #include "autoreplace_cmd.h"
 #include "misc_cmd.h"
@@ -62,7 +61,6 @@
 
 #include "table/strings.h"
 
-#include "rust/vehicle_maintenance_ffi.h"
 #include "rust/presentation_services.h"
 #include "rust/vehicle_services.h"
 #include "rust/company_identity_ffi.h"
@@ -171,38 +169,6 @@ void VehicleSpriteSeq::Draw(int x, int y, PaletteID default_pal, bool force_pal)
 		PaletteID pal = force_pal || !this->seq[i].pal ? default_pal : this->seq[i].pal;
 		DrawSprite(this->seq[i].sprite, pal, x, y);
 	}
-}
-
-/**
- * Function to tell if a vehicle needs to be autorenewed
- * @param *c The vehicle owner
- * @param use_renew_setting Should the company renew setting be considered?
- * @return true if the vehicle is old enough for replacement
- */
-bool Vehicle::NeedsAutorenewing(const Company *c, bool use_renew_setting) const
-{
-	return openttd_rust_vehicle_needs_renew(RustVehicle(this), &GetRustVehicleServices(), c->record, use_renew_setting);
-}
-
-/**
- * Check if the vehicle needs to go to a depot in near future (if a opportunity presents itself) for service or replacement.
- *
- * @see NeedsAutomaticServicing()
- * @return true if the vehicle should go to a depot if a opportunity presents itself.
- */
-bool Vehicle::NeedsServicing() const
-{
-	return openttd_rust_vehicle_needs_service(RustVehicle(this), &GetRustVehicleServices());
-}
-
-/**
- * Checks if the current order should be interrupted for a service-in-depot order.
- * @see NeedsServicing()
- * @return true if the current order should be interrupted.
- */
-bool Vehicle::NeedsAutomaticServicing() const
-{
-	return openttd_rust_vehicle_needs_automatic_service(RustVehicle(this), &GetRustVehicleServices());
 }
 
 /**

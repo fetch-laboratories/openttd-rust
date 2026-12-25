@@ -7,7 +7,6 @@
 //! `_misc_grf_features`; `GRFFile`'s constructors, `GetParam`, `GetFileByGRFID` and
 //! `GetFileByFilename` (`newgrf.cpp`) run here. Rust reaches a file's members through a
 //! [`GRFFileRef`]. Every access holds the game-state mutex.
-use crate::base_bitset_type;
 use crate::bitmath_func::{gb, sb};
 use crate::cargo_registry::{Labels, get_cargo_type_by_label};
 use crate::cargo_type::{CargoLabel, CargoType, MixedCargoType};
@@ -79,10 +78,6 @@ impl GrfLoadingStage {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GrfMiscBit(u8);
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerator names of the original GrfMiscBit (newgrf.h)"
-)]
 impl GrfMiscBit {
     /// Use 32 pixels per train vehicle in depot gui and vehicle details. Never set in the
     /// global variable; see `GRFFile::traininfo_vehicle_width`.
@@ -98,25 +93,11 @@ impl GrfMiscBit {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GrfMiscBits(u8);
 crate::strong_typedef_type::impl_base!(GrfMiscBits, u8);
+crate::base_bitset_type::impl_enum_bitset!(
+    GrfMiscBits, GrfMiscBit, u8;
+    from_element, test, set_mut, reset_mut
+);
 impl GrfMiscBits {
-    /// `BaseBitSet::Test`: whether the bit is set.
-    #[must_use]
-    pub const fn test(self, bit: GrfMiscBit) -> bool {
-        base_bitset_type::test(self.0 as u64, bit.0)
-    }
-    /// `BaseBitSet::Set`: set the bit.
-    pub const fn set(&mut self, bit: GrfMiscBit) {
-        self.0 = base_bitset_type::set_u8(self.0, bit.0);
-    }
-    /// Native `EnumBitSet` construction from one element.
-    #[must_use]
-    pub const fn from_element(bit: GrfMiscBit) -> Self {
-        Self(base_bitset_type::set_u8(0, bit.0))
-    }
-    /// `BaseBitSet::Reset`: clear the bit.
-    pub const fn reset(&mut self, bit: GrfMiscBit) {
-        self.0 = base_bitset_type::reset_u8(self.0, bit.0);
-    }
     /// Native `BaseBitSet::Set(other)`: set every element of `other`.
     pub const fn set_all(&mut self, other: Self) {
         self.0 |= other.0;
@@ -235,21 +216,14 @@ impl GrfSpecFeature {
 pub struct GrfSpecFeatures(u32);
 crate::strong_typedef_type::impl_base!(GrfSpecFeatures, u32; base);
 
+crate::base_bitset_type::impl_enum_bitset!(
+    GrfSpecFeatures, GrfSpecFeature, u32;
+    EMPTY, test, set_mut
+);
 impl GrfSpecFeatures {
-    /// Empty bit set.
-    pub const EMPTY: Self = Self(0);
-    /// `BaseBitSet::Set`: set the feature.
-    pub const fn set(&mut self, element: GrfSpecFeature) {
-        self.0 = base_bitset_type::set_u32(self.0, element.0);
-    }
     /// `BaseBitSet::Set(other)`: set every feature of `other`.
     pub const fn set_all(&mut self, other: Self) {
         self.0 |= other.0;
-    }
-    /// `BaseBitSet::Test`: whether the feature is set.
-    #[must_use]
-    pub const fn test(self, element: GrfSpecFeature) -> bool {
-        base_bitset_type::test(self.0 as u64, element.0)
     }
     /// `EnumBitSet(std::initializer_list<const Tenum>)`.
     #[must_use]
@@ -769,6 +743,27 @@ impl<'a> GRFFileRef<'a> {
     }
 }
 
+impl GRFFileRef<'_> {
+    crate::raw_field::record_accessors! {
+        self => self.record();
+        both grfid, set_grfid: u32;
+        both grf_version, set_grf_version: u8;
+        /// `GRFFile::grf_features`: the bitset of `GrfSpecFeature` the file uses.
+        get grf_features: GrfSpecFeatures;
+        /// `GRFFile::cargo_list_is_fallback`: set if cargo types have been created but a cargo
+        /// list has not been installed.
+        both cargo_list_is_fallback, set_cargo_list_is_fallback: bool;
+        both sound_offset, set_sound_offset: u32;
+        both num_sounds, set_num_sounds: u16;
+        /// `GRFFile::traininfo_vehicle_pitch`: vertical offset for drawing train images in depot
+        /// GUI and vehicle details.
+        both traininfo_vehicle_pitch, set_traininfo_vehicle_pitch: i32;
+        /// `GRFFile::traininfo_vehicle_width`: width (in pixels) of a 8/8 train vehicle in depot
+        /// GUI and vehicle details.
+        both traininfo_vehicle_width, set_traininfo_vehicle_width: u32;
+    }
+}
+
 #[expect(
     unsafe_code,
     reason = "the members of the live record the handle names, loaded, stored or borrowed in place"
@@ -793,26 +788,6 @@ impl<'a> GRFFileRef<'a> {
     /// A non-null `grffile` is a live record, as the type states.
     pub(crate) unsafe fn new(shared: &'a Shared, grffile: *const GRFFile) -> Option<Self> {
         NonNull::new(grffile.cast_mut()).map(|grffile| Self { shared, grffile })
-    }
-
-    /// `GRFFile::grfid`.
-    pub(crate) fn grfid(self) -> u32 {
-        crate::raw_field::read_field!(self.record(), grfid)
-    }
-
-    /// Store `GRFFile::grfid`.
-    pub(crate) fn set_grfid(self, grfid: u32) {
-        crate::raw_field::write_field!(self.record(), grfid, grfid);
-    }
-
-    /// `GRFFile::grf_version`.
-    pub(crate) fn grf_version(self) -> u8 {
-        crate::raw_field::read_field!(self.record(), grf_version)
-    }
-
-    /// Store `GRFFile::grf_version`.
-    pub(crate) fn set_grf_version(self, grf_version: u8) {
-        crate::raw_field::write_field!(self.record(), grf_version, grf_version);
     }
 
     /// `GRFFile::filename`, borrowed from this handle.
@@ -966,11 +941,6 @@ impl<'a> GRFFileRef<'a> {
         );
     }
 
-    /// `GRFFile::grf_features`: the bitset of `GrfSpecFeature` the file uses.
-    pub(crate) fn grf_features(self) -> GrfSpecFeatures {
-        crate::raw_field::read_field!(self.record(), grf_features)
-    }
-
     /// `GRFFile::grf_features.Set(features)`: mark the features as used by the file.
     pub(crate) fn grf_features_set_all(self, features: GrfSpecFeatures) {
         member_mut!(self, grf_features).set_all(features);
@@ -1012,21 +982,6 @@ impl<'a> GRFFileRef<'a> {
     /// Store `GRFFile::cargo_list[id]`.
     pub(crate) fn set_cargo_list(self, id: u32, label: CargoLabel) {
         member_mut!(self, cargo_list)[id as usize] = label;
-    }
-
-    /// `GRFFile::cargo_list_is_fallback`: set if cargo types have been created but a cargo
-    /// list has not been installed.
-    pub(crate) fn cargo_list_is_fallback(self) -> bool {
-        crate::raw_field::read_field!(self.record(), cargo_list_is_fallback)
-    }
-
-    /// Store `GRFFile::cargo_list_is_fallback`.
-    pub(crate) fn set_cargo_list_is_fallback(self, cargo_list_is_fallback: bool) {
-        crate::raw_field::write_field!(
-            self.record(),
-            cargo_list_is_fallback,
-            cargo_list_is_fallback
-        );
     }
 
     /// `GRFFile::cargo_map.fill(value)`.
@@ -1134,26 +1089,6 @@ impl<'a> GRFFileRef<'a> {
         }
     }
 
-    /// `GRFFile::sound_offset`.
-    pub(crate) fn sound_offset(self) -> u32 {
-        crate::raw_field::read_field!(self.record(), sound_offset)
-    }
-
-    /// Store `GRFFile::sound_offset`.
-    pub(crate) fn set_sound_offset(self, sound_offset: u32) {
-        crate::raw_field::write_field!(self.record(), sound_offset, sound_offset);
-    }
-
-    /// `GRFFile::num_sounds`.
-    pub(crate) fn num_sounds(self) -> u16 {
-        crate::raw_field::read_field!(self.record(), num_sounds)
-    }
-
-    /// Store `GRFFile::num_sounds`.
-    pub(crate) fn set_num_sounds(self, num_sounds: u16) {
-        crate::raw_field::write_field!(self.record(), num_sounds, num_sounds);
-    }
-
     /// `GRFFile::param.size()`.
     pub(crate) fn param_size(self) -> usize {
         member!(self, param).len()
@@ -1167,36 +1102,6 @@ impl<'a> GRFFileRef<'a> {
     /// Store `GRFFile::param[index]`.
     pub(crate) fn set_param(self, index: usize, value: u32) {
         member_mut!(self, param)[index] = value;
-    }
-
-    /// `GRFFile::traininfo_vehicle_pitch`: vertical offset for drawing train images in depot
-    /// GUI and vehicle details.
-    pub(crate) fn traininfo_vehicle_pitch(self) -> i32 {
-        crate::raw_field::read_field!(self.record(), traininfo_vehicle_pitch)
-    }
-
-    /// Store `GRFFile::traininfo_vehicle_pitch`.
-    pub(crate) fn set_traininfo_vehicle_pitch(self, traininfo_vehicle_pitch: i32) {
-        crate::raw_field::write_field!(
-            self.record(),
-            traininfo_vehicle_pitch,
-            traininfo_vehicle_pitch
-        );
-    }
-
-    /// `GRFFile::traininfo_vehicle_width`: width (in pixels) of a 8/8 train vehicle in depot
-    /// GUI and vehicle details.
-    pub(crate) fn traininfo_vehicle_width(self) -> u32 {
-        crate::raw_field::read_field!(self.record(), traininfo_vehicle_width)
-    }
-
-    /// Store `GRFFile::traininfo_vehicle_width`.
-    pub(crate) fn set_traininfo_vehicle_width(self, traininfo_vehicle_width: u32) {
-        crate::raw_field::write_field!(
-            self.record(),
-            traininfo_vehicle_width,
-            traininfo_vehicle_width
-        );
     }
 }
 
@@ -1922,45 +1827,30 @@ pub(crate) const TEST_TABLE: Services = Services {
 #[cfg(test)]
 pub(crate) mod testing {
     use super::{GRF_FILES, GRFFile};
-    use crate::test_kit::{FixtureGuard, FixtureLock};
-
-    /// Serializes the tests that install files.
-    static LOCK: FixtureLock = FixtureLock::new();
 
     /// `_grf_files` holds a test's files until the guard drops, which restores the files
-    /// before them; it holds a lock that serializes such tests.
+    /// before them.
     pub(crate) struct Files {
         previous: Vec<GRFFile>,
-        _lock: FixtureGuard,
     }
 
-    /// Serializes the tests that read `_loaded_newgrf_features`.
-    static FEATURES: FixtureLock = FixtureLock::new();
-
-    /// `_loaded_newgrf_features` as `ResetNewGRFData` leaves it, but with no livery used, for
-    /// the test that holds the guard.
-    pub(crate) fn loaded_features() -> FixtureGuard {
-        let lock = FEATURES.lock();
+    /// Leave `_loaded_newgrf_features` as `ResetNewGRFData` does, but with no livery used.
+    pub(crate) fn reset_loaded_features() {
         super::set_has_2cc(false);
         super::set_used_liveries(0);
         super::set_shore(super::ShoreReplacement::SHORE_REPLACE_NONE);
         super::set_tram(super::TramReplacement::TRAMWAY_REPLACE_DEPOT_NONE);
-        lock
     }
 
     /// Install `files` as `_grf_files`, with room for `capacity` files in all.
     #[expect(unsafe_code, reason = "the serialized test vector")]
     pub(crate) fn install(files: Vec<GRFFile>, capacity: usize) -> Files {
-        let lock = LOCK.lock();
         let mut files = files;
         files.reserve_exact(capacity.saturating_sub(files.len()));
         // SAFETY: The lock serializes the tests that reach the vector, and no borrow of it is
         // live.
         let previous = std::mem::replace(unsafe { &mut *GRF_FILES.get() }, files);
-        Files {
-            previous,
-            _lock: lock,
-        }
+        Files { previous }
     }
 
     impl Drop for Files {
@@ -1981,25 +1871,13 @@ mod tests {
         GRFFile, GRFFileRef, GrfMiscBit, GrfMiscBits, TEST_TABLE, get_global_variable,
         set_misc_grf_features,
     };
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    static FAILED_ASSERTIONS: AtomicU32 = AtomicU32::new(0);
-
-    extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        FAILED_ASSERTIONS.fetch_add(1, Ordering::Relaxed);
-    }
 
     /// `newgrf/newgrf_act0_globalvar.cpp`'s variable `0x1E` asserts that the stored bits lack
     /// `TrainWidth32Pixels` and then sets it only for a file of the full width, 32.
     #[test]
     #[expect(unsafe_code, reason = "a live record the test owns")]
     fn misc_grf_features_assert_the_local_bit_and_add_the_file_width() {
-        if crate::services_assert::isolate_test_check(
-            "newgrf::tests::misc_grf_features_assert_the_local_bit_and_add_the_file_width",
-            record_assertion,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let shared = crate::test_tables::SHARED;
         let mut global = TEST_TABLE;
         global.shared = &raw const shared;
@@ -2013,7 +1891,7 @@ mod tests {
         set_misc_grf_features(GrfMiscBits(ambient | local));
         file.set_traininfo_vehicle_width(29);
         let value = get_global_variable(&global, 0x1E, Some(file));
-        assert_eq!(FAILED_ASSERTIONS.load(Ordering::Relaxed), 1);
+        assert_eq!(crate::services_assert::failure_count(), 1);
         assert_eq!(value, Some(u32::from(ambient | local)));
 
         set_misc_grf_features(GrfMiscBits(ambient));
@@ -2026,7 +1904,7 @@ mod tests {
             get_global_variable(&global, 0x1E, Some(file)),
             Some(u32::from(ambient | local))
         );
-        assert_eq!(FAILED_ASSERTIONS.load(Ordering::Relaxed), 1);
+        assert_eq!(crate::services_assert::failure_count(), 1);
     }
 
     /// Variable `0x0D`, the TTD version: the use bit of the palette of the current file's
@@ -2038,7 +1916,6 @@ mod tests {
             GRFConfig, GRFPalette, append_to_grf_config_list, clear_grf_config_list, grfconfig,
             new_config,
         };
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let shared = crate::test_tables::SHARED;
         let mut global = TEST_TABLE;
         global.shared = &raw const shared;

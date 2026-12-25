@@ -37,7 +37,6 @@
 #include "zoom_func.h"
 #include "disaster_vehicle.h"
 #include "newgrf_airporttiles.h"
-#include "aircraft_cmd.h"
 #include "vehicle_cmd.h"
 
 #include "table/strings.h"
@@ -95,14 +94,6 @@ bool IsValidImageIndex<VEH_AIRCRAFT>(uint8_t image_index)
 {
 	return image_index < lengthof(_aircraft_sprite);
 }
-
-/** Helicopter rotor animation states */
-enum HelicopterRotorStates : uint8_t {
-	HRS_ROTOR_STOPPED,
-	HRS_ROTOR_MOVING_1,
-	HRS_ROTOR_MOVING_2,
-	HRS_ROTOR_MOVING_3,
-};
 
 /**
  * Find the nearest hangar to v

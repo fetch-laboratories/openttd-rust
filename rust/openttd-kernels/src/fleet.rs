@@ -30,7 +30,7 @@ use crate::group::{
 use crate::group_cmd::AlterGroupMode;
 use crate::group_type::{GroupID, MAX_LENGTH_GROUP_NAME_CHARS};
 use crate::livery::{Livery, LiveryFlag, LiveryFlags, LiveryScheme};
-use crate::raw_field::{read_field, write_field};
+use crate::raw_field::{read_field, record_accessors, write_field};
 use crate::script_object::PackCommand;
 use crate::services::{CommandCost, Cost};
 use crate::services_assert::native_assert;
@@ -109,65 +109,21 @@ impl EngineRenewRef {
     pub(crate) const fn as_ptr(self) -> *mut Renew {
         self.0.as_ptr()
     }
-    /// The renewal's native shell.
-    #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
-    fn shell(self) -> *mut OpenTTDEngineRenew {
-        read_field!(self.as_ptr(), shell)
-    }
-    /// `EngineRenew::index`.
-    #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
-    pub(crate) fn index(self) -> EngineRenewID {
-        read_field!(self.as_ptr(), index)
-    }
-    /// `EngineRenew::from`.
-    #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
-    pub(crate) fn from(self) -> EngineID {
-        EngineID::from_base(read_field!(self.as_ptr(), from))
-    }
-    /// Store `EngineRenew::from`.
-    #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
-    fn set_from(self, from: EngineID) {
-        write_field!(self.as_ptr(), from, from.base());
-    }
-    /// `EngineRenew::to`.
-    #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
-    pub(crate) fn to(self) -> EngineID {
-        EngineID::from_base(read_field!(self.as_ptr(), to))
-    }
-    /// Store `EngineRenew::to`.
-    #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
-    fn set_to(self, to: EngineID) {
-        write_field!(self.as_ptr(), to, to.base());
-    }
-    /// `EngineRenew::next`.
-    #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
-    pub(crate) fn next(self) -> EngineRenewList {
-        read_field!(self.as_ptr(), next)
-    }
-    /// Store `EngineRenew::next`.
-    #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
-    fn set_next(self, next: EngineRenewList) {
-        write_field!(self.as_ptr(), next, next);
-    }
-    /// `EngineRenew::group_id`.
-    #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
-    pub(crate) fn group_id(self) -> GroupID {
-        GroupID::from_base(read_field!(self.as_ptr(), group_id))
-    }
-    /// Store `EngineRenew::group_id`.
-    #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
-    pub(crate) fn set_group_id(self, group_id: GroupID) {
-        write_field!(self.as_ptr(), group_id, group_id.base());
-    }
-    /// `EngineRenew::replace_when_old`: do replacement only when vehicle is old.
-    #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
-    pub(crate) fn replace_when_old(self) -> bool {
-        read_field!(self.as_ptr(), replace_when_old)
-    }
-    /// Store `EngineRenew::replace_when_old`.
-    #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
-    fn set_replace_when_old(self, value: bool) {
-        write_field!(self.as_ptr(), replace_when_old, value);
+    record_accessors! {
+        self => self.as_ptr();
+        /// The renewal's native shell.
+        @private get shell: *mut OpenTTDEngineRenew;
+        get index: EngineRenewID;
+        get from: EngineID as base;
+        @private set from, set_from: EngineID as base;
+        get to: EngineID as base;
+        @private set to, set_to: EngineID as base;
+        get next: EngineRenewList;
+        @private set next, set_next: EngineRenewList;
+        both group_id, set_group_id: GroupID as base;
+        /// `EngineRenew::replace_when_old`: do replacement only when vehicle is old.
+        get replace_when_old: bool;
+        @private set replace_when_old, set_replace_when_old: bool;
     }
 }
 

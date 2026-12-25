@@ -279,13 +279,3 @@ void SpriteLayoutProcessor::ProcessRegisters(const ResolverObject &object, uint8
 		if (regs != nullptr) regs++;
 	}
 }
-
-/**
- * Set the NewGRF file, and its grfid, associated with grf props.
- * @param grffile GRFFile to set.
- */
-void GRFFilePropsBase::SetGRFFile(const struct GRFFile *grffile)
-{
-	this->grffile = grffile;
-	this->grfid = grffile == nullptr ? 0 : grffile->grfid;
-}
