@@ -100,7 +100,7 @@ jobs:
     - name: Freeze runtime and scenario adapters, then partition the complete inventory
       id: pack
       if: needs.policy.outputs.covered != 'true'
-      run: python3 tools/ci_native.py pack --shards 5
+      run: python3 tools/ci_native.py pack --shards 7
     - name: Export frozen runtime and probe build inputs
       if: needs.policy.outputs.covered != 'true'
       uses: actions/upload-artifact@v4
