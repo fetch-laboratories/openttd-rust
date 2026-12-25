@@ -124,3 +124,35 @@ impl<K: Clone + Eq + Hash, V> LRUCache<K, V> {
         self.oldest = NONE;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::LRUCache;
+
+    #[test]
+    fn the_item_used_longest_ago_goes_first_and_a_hit_renews_one() {
+        let mut cache = LRUCache::new(3);
+        // Use the key, and return whether the cache had it.
+        let mut hits = |keys: &[u32]| {
+            let mut hit = |key: &u32| {
+                let mut has_key = true;
+                let data = *cache.get_or_insert_with(key, || {
+                    has_key = false;
+                    (*key, key * 10)
+                });
+                assert_eq!(data, key * 10);
+                has_key
+            };
+            keys.iter().map(&mut hit).collect::<Vec<_>>()
+        };
+        assert_eq!(hits(&[1, 2, 3]), [false; 3]);
+        // 1 is renewed from the end and 3 from the middle of the order, so 4 takes 2's place.
+        assert_eq!(hits(&[1, 3, 4]), [true, true, false]);
+        assert_eq!(hits(&[1, 3, 4]), [true; 3]);
+        assert_eq!(hits(&[2, 3, 4, 2]), [false, true, true, true]);
+        assert_eq!(hits(&[1]), [false]);
+
+        cache.clear();
+        assert!(cache.lookup.is_empty());
+    }
+}

@@ -24,7 +24,7 @@ use crate::fileio_type::Subdirectory;
 use crate::fontcache::spritefontcache::initialize_unicode_glyph_map;
 use crate::fontcache::{clear_font_caches, get_font_aa_state};
 use crate::game_state::{GameState, ServiceSlot};
-use crate::gfx_type::{FontSize, FontSizes, PaletteType, SpriteID, Support8bpp};
+use crate::gfx_type::{FontSizes, PaletteType, SpriteID, Support8bpp};
 use crate::industrytype::NativeVec;
 use crate::landscape_type::LandscapeType;
 use crate::newgrf_config::{
@@ -72,8 +72,6 @@ crate::abi::service_table! {
         pub queue_real_change_blitter: extern "C" fn(ByteSpan),
         /// `ReInitAllWindows(false)`.
         pub reinit_all_windows: extern "C" fn(),
-        /// `Layouter::ResetFontCache`.
-        pub reset_layout_cache: extern "C" fn(FontSize),
         /// `BlitterFactory::SelectBlitter(name) != nullptr`, which also makes the C++ object that
         /// forwards to the blitter.
         pub select_blitter: extern "C" fn(ByteSpan) -> u8,
