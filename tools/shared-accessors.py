@@ -2,6 +2,7 @@
 """Ratchet shared wrappers, orphan Rust exports and repeated service bindings."""
 
 import argparse
+import bisect
 import hashlib
 import io
 import json
@@ -10,6 +11,7 @@ import subprocess
 import tokenize
 from collections import Counter
 from collections.abc import Iterable, Iterator
+from functools import cache
 from pathlib import Path
 
 import stacked_base
@@ -25,6 +27,8 @@ HEADER = re.compile(
     r"(?P<header>\b\w+(?:::\w+)*\s*\([^{};]*\)\s*(?:const\s*)?(?:noexcept\s*)?"
     r"|\[[^\]\n]*\]\s*(?:\([^{};]*\)\s*)?(?:(?:noexcept|mutable)\s*)*(?:->[^{};]+)?)\{"
 )
+# A capture list holding one of the characters that heads() splits at.
+SPLIT_CAPTURE = re.compile(r"\[[^\]\n]*[{};][^\]\n]*\]")
 OWNER = r"(?:Vehicle|BaseStation|Station|Company)"
 WORLD = re.compile(
     r"\b(?:_settings_game|_settings_client|_game_mode|_current_company)\b|\bTimerGame\w*::\w+|\bMap::\w+"
@@ -37,9 +41,37 @@ def git(*args: str) -> str:
     return vcs.git(*args, cwd=ROOT)
 
 
+def heads(source: str) -> Iterator[re.Match[str]]:
+    """HEADER's matches in masked source, in order.
+
+    No part of a head but a lambda's capture list may hold `{`, `}` or `;`, so
+    a match lies between two of them and ends at a `{`. Only those stretches are
+    searched: over whole files the pattern tried every call's arguments again
+    from each word before them.
+    """
+    if SPLIT_CAPTURE.search(source):
+        yield from HEADER.finditer(source)
+        return
+    start = 0
+    for stop in re.finditer(r"[{};]", source):
+        end = stop.end()
+        if stop[0] == "{" and (
+            source.find("(", start, end) >= 0 or source.find("[", start, end) >= 0
+        ):
+            yield from HEADER.finditer(source, start, end)
+        start = end
+
+
+@cache
 def definitions(
     source: str, with_literals: bool = False
-) -> Iterator[tuple[str, str, int]]:
+) -> tuple[tuple[str, str, int], ...]:
+    """Each definition's header, body up to its first `}` and line. Kept for the
+    run, which reads most files again at the base."""
+    return tuple(_definitions(source, with_literals))
+
+
+def _definitions(source: str, with_literals: bool) -> Iterator[tuple[str, str, int]]:
     # Mask comments/strings without changing brace positions or line boundaries.
     literals: dict[int, str] = {}
 
@@ -56,17 +88,25 @@ def definitions(
         source,
         flags=re.S,
     )
-    for match in HEADER.finditer(source):
+    places = list(literals.items())
+    # Counted on from the last definition: counting from the top of the file for
+    # each one was two fifths of the scan.
+    line, counted = 1, 0
+    for match in heads(source):
+        line += source.count("\n", counted, match.start())
+        counted = match.start()
         header = " ".join(match["header"].split())
         if header.split("(")[0].strip() in {"if", "while", "switch", "for", "catch"}:
             continue
         start, end = match.end(), source.find("}", match.end())
         body = source[start:end]
-        for position, literal in reversed(literals.items()):
-            if start <= position < end:
-                offset = position - start
-                body = body[:offset] + literal + body[offset:]
-        yield header, body, source[: match.start()].count("\n") + 1
+        first = bisect.bisect_left(places, (start,))
+        for position, literal in reversed(
+            places[first : bisect.bisect_left(places, (end,))]
+        ):
+            offset = position - start
+            body = body[:offset] + literal + body[offset:]
+        yield header, body, line
 
 
 def single_read(
@@ -312,7 +352,15 @@ def boundary_hits(
     )
     # Direct bindings may reuse one definition in the canonical shared layer.
     # A port-local definition with the same name must still be checked.
-    functions = set(re.findall(r"\b(\w+)\s*\([^{};]*\)\s*noexcept\s*\{", native))
+    # As in heads(), a match lies between two of the characters it excludes.
+    functions = {
+        name
+        for part in native.split("{")[:-1]
+        if part.rstrip().endswith("noexcept")
+        for name in re.findall(
+            r"\b(\w+)\s*\([^{};]*\)\s*noexcept\s*$", re.split("[};]", part)[-1]
+        )
+    }
     bindings: Counter[str] = Counter()
     for table in re.findall(
         TABLE,

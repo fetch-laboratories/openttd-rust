@@ -4,6 +4,8 @@
 import contextlib
 import importlib.util
 import io
+import random
+import re
 import sys
 import tempfile
 import unittest
@@ -596,6 +598,34 @@ class OrphanTests(unittest.TestCase):
         uncalled, test_only, _ = ORPHANS.uncalled_free_functions(files)
         self.assertEqual(uncalled, {"SecondDecl": "src/company.cpp:2"})
         self.assertEqual(test_only, {"FirstDecl": "src/company.cpp:1"})
+
+    def test_statement_uses_pair_each_name_with_its_statement(self) -> None:
+        pieces = "a b ab int void ( ) { } ; , return \n * &".split(" ")
+        chance = random.Random(1)
+        found = declared = 0
+        for _ in range(4000):
+            text = " ".join(chance.choices(pieces, k=chance.randrange(1, 40)))
+            expected = [
+                (name, statement)
+                for statement in re.split(r"(?<=[;{}])", text)
+                for name in re.findall(r"\b\w+\b", statement)
+                if name in {"a", "ab"}
+            ]
+            uses = list(ORPHANS.statement_uses(text, {"a", "ab"}))
+            self.assertEqual(uses, expected, text)
+            found += len(uses)
+            for name, statement in uses:
+                for typed, pattern in (
+                    (True, ORPHANS.DECLARES_TYPED),
+                    (False, ORPHANS.DECLARES_UNTYPED),
+                ):
+                    # The early refusals hold only where the pattern refuses too.
+                    if ORPHANS.declares(statement, name, typed):
+                        declared += 1
+                    elif (match := pattern.fullmatch(statement)) and match[2] == name:
+                        self.assertIn(statement.split()[0], ORPHANS.CALL_FREE)
+        self.assertGreater(found, 1000)
+        self.assertGreater(declared, 10)
 
     def test_define_macro_replacement_bodies_stay_scanned(self) -> None:
         files = {
