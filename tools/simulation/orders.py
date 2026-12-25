@@ -6,12 +6,10 @@ from pathlib import Path
 from typing import Any, NotRequired, cast
 
 from . import core
-from .console_adapter import prepared_console
 from .core import (
     ROOT,
     SNAPSHOT_TICKS,
     branch_witnesses,
-    capture_pair,
     compare_pair,
     decode_element,
     read_save,
@@ -110,20 +108,12 @@ def adapter(
     )
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if "orders" not in scenario:
         return scenario
 
-    folder = out / scenario["name"] / "input"
-    executables = prepared_console("orders", adapter, binaries, builds, folder, env)
+    folder = job.out / scenario["name"] / "input"
+    executables = job.prepared_console("orders", adapter, folder)
     mode = scenario["orders"]
     if mode.startswith("visits"):
         from .core import normalize
@@ -157,7 +147,7 @@ def prepare(
             "ticks": 1,
         }
 
-    runs = capture_pair(setup, executables, builds, folder, timeout, env)
+    runs = job.capture_pair(setup, executables, folder)
     for role, run in runs.items():
         backup = folder / role / "backups.sav"
         if run["exit"] or "ORDERS backups captured 2" not in run["log"]:
@@ -187,15 +177,7 @@ def prepare(
                 "ticks": 1,
             }
 
-        runs = capture_pair(
-            active,
-            executables,
-            builds,
-            folder,
-            timeout,
-            env,
-            "active",
-        )
+        runs = job.capture_pair(active, executables, folder, "active")
         for role, run in runs.items():
             if (
                 run["exit"]

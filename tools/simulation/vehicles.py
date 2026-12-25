@@ -57,19 +57,11 @@ def scenarios(soak: bool) -> list[Scenario]:
     ]
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if "vehicle_maintenance" not in scenario:
         return scenario
     kind = scenario["vehicle_maintenance"]
-    folder = out / scenario["name"] / "input"
+    folder = job.out / scenario["name"] / "input"
     source, normalization = core.normalize(Path(scenario["save"]), folder)
     original = rows(source)[3]
     if original["type"] != 1 or original[COMMON + "vehstatus"] & 130:

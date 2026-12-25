@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from . import core
-from .console_adapter import console_adapter, prepared_console
+from .console_adapter import console_adapter
 from .core import ROOT
 
 
@@ -185,36 +185,21 @@ def native_probes(folder: Path, env: dict[str, str]) -> None:
         raise RuntimeError("clock native comparison did not run")
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     if "clocks" not in scenario:
         return scenario
-    folder = out / scenario["name"] / "input"
+    folder = job.out / scenario["name"] / "input"
     normalized, _ = core.normalize(Path(scenario["save"]), folder / "source")
     scenario = {**scenario, "save": str(normalized)}
-    native_probes(folder / "native", env)
-    executables = prepared_console("clocks", adapter, binaries, builds, folder, env)
+    native_probes(folder / "native", job.env)
+    executables = job.prepared_console("clocks", adapter, folder)
     saves = {role: folder / role / "fractions.sav" for role in executables}
 
     def capture(role: str) -> Scenario:
         console = [f'clocks_scenario capture "{saves[role]}"', "unpause"]
         return {**scenario, "console": console, "ticks": 1}
 
-    runs = core.capture_pair(
-        capture,
-        executables,
-        builds,
-        folder,
-        timeout,
-        env,
-    )
+    runs = job.capture_pair(capture, executables, folder)
     traces = {}
     for role, run in runs.items():
         traces[role] = [line for line in run["log"] if line.startswith("CLOCK ")]

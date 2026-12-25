@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from . import core, network_protocol
-from .console_adapter import console_adapter, prepared_console
+from .console_adapter import console_adapter
 
 NAME = "content-protocol"
 
@@ -512,23 +512,13 @@ REQUIRED = (
 )
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if "content_protocol" not in scenario:
         return scenario
-    folder = out / scenario["name"] / "input"
+    folder = job.out / scenario["name"] / "input"
     source, _ = core.normalize(Path(scenario["save"]), folder / "normalized")
     scenario = {**scenario, "save": str(source)}
-    executables = prepared_console(
-        "content_protocol", adapter, binaries, builds, folder, env
-    )
+    executables = job.prepared_console("content_protocol", adapter, folder)
     traces: dict[str, list[str]] = {}
     for role in core.ROLES:
         server = ContentServer()
@@ -547,11 +537,11 @@ def prepare(
             run = core.run_game(
                 capture,
                 executables[role],
-                builds[role],
+                job.builds[role],
                 folder / role / "capture",
-                timeout,
+                job.timeout,
                 {
-                    **env,
+                    **job.env,
                     "OTTD_CONTENT_SERVER_CS": f"127.0.0.1:{server.port}",
                     "OTTD_CONTENT_MIRROR_URI": address + "/mirror",
                 },
@@ -565,7 +555,7 @@ def prepare(
             server.close()
         traces[role] = observe(run, server, mirror)
         # Successful scenario directories are removed by the shared runner.
-        (out / f"{NAME}-{role}-trace.json").write_text(
+        (job.out / f"{NAME}-{role}-trace.json").write_text(
             json.dumps(traces[role], indent=2) + "\n"
         )
         missing = [marker for marker in REQUIRED if marker not in traces[role]]

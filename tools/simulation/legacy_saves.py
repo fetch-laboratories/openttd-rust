@@ -270,17 +270,10 @@ def scenarios(soak: bool) -> list[Scenario]:
 
 
 def prepare(
-    scenario: Mapping[str, Any],
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: dict[str, Any],
+    scenario: Mapping[str, Any], job: core.Job, result: dict[str, Any]
 ) -> Mapping[str, Any]:
-    del binaries, builds, timeout, env
     entry = by_name()[scenario["legacy"]]
-    path = materialize(entry, out / scenario["name"] / "input")
+    path = materialize(entry, job.out / scenario["name"] / "input")
     result["legacy_input"] = {"input": entry.name, "inventory": entry.inventory}
     return dict(scenario, save=str(path))
 

@@ -26,7 +26,7 @@ from typing import Any, NamedTuple, NoReturn, cast
 from deep import LOCK_NAME
 from validation_execution import file_lock
 
-from . import core, instructions, reference_counts
+from . import core, game, instructions, reference_counts
 
 GROUPS, PAIRS = 4, 3
 ROLES = ("reference", "candidate")
@@ -220,7 +220,9 @@ def prepare_inputs(
     def no_game(*args: object, **kwargs: object) -> NoReturn:
         raise RuntimeError("speed preparation runs no game")
 
-    games = [m for m in (core, *core.scenario_modules()) if hasattr(m, "run_game")]
+    # `core.Job` starts its games through the module that defines it.
+    modules = (core, game, *core.scenario_modules())
+    games = [module for module in modules if hasattr(module, "run_game")]
     saved: list[Callable[..., core.Run]] = [m.run_game for m in games]
     for module in games:
         cast(Any, module).run_game = no_game
@@ -230,9 +232,8 @@ def prepare_inputs(
             identity: dict[str, Any] = {}
             if details is not None:
                 details[name] = {}
-            scenario = core.prepare_scenario(
-                scenario, binaries, builds, out, 0, env, cast(core.Result, {})
-            )
+            job = core.Job(binaries, builds, out, 0, env)
+            scenario = core.prepare_scenario(scenario, job, cast(core.Result, {}))
             for role in ROLES:
                 # The per-role scenario run_scenario passes to run_game.
                 setup = cast(

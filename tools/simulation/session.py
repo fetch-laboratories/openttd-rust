@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import NotRequired, cast
 
 from . import core, landscape, legacy_saves, old_saves
-from .console_adapter import console_adapter, link_target, prepared_console
+from .console_adapter import console_adapter, link_target
 
 STATES = (
     "normal",
@@ -188,18 +188,10 @@ def compare_state(folder: Path, mode: str, state: str, name: str) -> None:
         raise RuntimeError(f"{mode}: {state} session state differs: {differences}")
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     if not scenario.get("session"):
         return scenario
-    folder = out / scenario["name"] / "input"
+    folder = job.out / scenario["name"] / "input"
     source, _ = core.normalize(Path(scenario["save"]), folder / "source")
     # Old saves the original rejects, each loaded after the partial save.
     rejected = legacy_saves.rejected(folder) + old_saves.rejected(folder)
@@ -210,9 +202,9 @@ def prepare(
         "partial": str(source),
         "legacy_rejected": [str(path) for path in rejected],
         "oldloader": str(old_saves.session_load(folder)),
-        "witnesses": binaries["candidate"] != binaries["reference"],
+        "witnesses": job.binaries["candidate"] != job.binaries["reference"],
     }
-    executables = prepared_console("session", adapter, binaries, builds, folder, env)
+    executables = job.prepared_console("session", adapter, folder)
     captures: dict[str, list[str]] = {}
     saves: dict[str, Path] = {}
     for snapshots in (False, True):
@@ -227,10 +219,10 @@ def prepare(
             capture = core.run_game(
                 setup,
                 executables[role],
-                builds[role],
+                job.builds[role],
                 folder / role / mode,
-                timeout,
-                {**env, **witness_environment(scenario, role)},
+                job.timeout,
+                {**job.env, **witness_environment(scenario, role)},
                 snapshots,
             )
             # The load error a rejected save reports is part of the observation.

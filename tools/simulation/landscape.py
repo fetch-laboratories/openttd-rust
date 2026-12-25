@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import Any, NotRequired
 
 from . import core, objects
-from .console_adapter import prepared_console
 from .core import ROOT, branch_witnesses, patch, read_save, rows
 from .effects import effect_rows
 
@@ -109,23 +108,10 @@ def scenarios(soak: bool) -> list[Scenario]:
     )
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if scenario.get("generation_probe"):
-        executables = prepared_console(
-            "objects",
-            objects.adapter,
-            binaries,
-            builds,
-            out / scenario["name"] / "input",
-            env,
+        executables = job.prepared_console(
+            "objects", objects.adapter, job.out / scenario["name"] / "input"
         )
         return {
             **scenario,
@@ -134,13 +120,11 @@ def prepare(
         }
 
     if "landscape_commands" in scenario:
-        folder = out / scenario["name"] / "input"
+        folder = job.out / scenario["name"] / "input"
         source, record = core.normalize(Path(scenario["save"]), folder / "normalized")
         core.findings(result)["landscape_input"] = record
         scenario = {**scenario, "save": str(source)}
-        executables = prepared_console(
-            "objects", objects.adapter, binaries, builds, folder, env
-        )
+        executables = job.prepared_console("objects", objects.adapter, folder)
         if scenario["landscape_commands"] == "control":
             return {
                 **scenario,
@@ -157,14 +141,7 @@ def prepare(
                 "console": [f'landscape_scenario control "{saves[role]}"', "unpause"],
             }
 
-        runs = core.capture_pair(
-            control,
-            executables,
-            builds,
-            folder,
-            timeout,
-            env,
-        )
+        runs = job.capture_pair(control, executables, folder)
         reload_inputs: dict[str, dict[str, Any]] = {}
         for role, run in runs.items():
             reload_inputs[role] = {
@@ -188,7 +165,7 @@ def prepare(
     if "ground" not in scenario:
         return scenario
     case = scenario["ground"]
-    folder = out / scenario["name"] / "input"
+    folder = job.out / scenario["name"] / "input"
     folder.mkdir(parents=True, exist_ok=True)
     source = Path(scenario["save"])
     chunks = read_save(source)

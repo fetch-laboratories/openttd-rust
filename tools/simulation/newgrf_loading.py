@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import NotRequired, TypedDict, cast
 
 from . import core
-from .console_adapter import console_adapter, prepared_console
+from .console_adapter import console_adapter
 
 
 class Scenario(TypedDict):
@@ -1132,18 +1132,10 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
     )
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     if "newgrf_loading" not in scenario:
         return scenario
-    folder = out / scenario["name"] / "input"
+    folder = job.out / scenario["name"] / "input"
     normalized, record = core.normalize(Path(scenario["save"]), folder / "source")
     result["loading_input"] = record
     mode = scenario["newgrf_loading"]
@@ -1158,9 +1150,7 @@ def prepare(
     if mode == "reload":
         compat_fixtures(folder / "grfs", folder / "grfs-inspected")
     scenario = {**scenario, "loading_fixture_dir": str(folder / "grfs")}
-    executables = prepared_console(
-        "newgrf_loading", adapter, binaries, builds, folder, env
-    )
+    executables = job.prepared_console("newgrf_loading", adapter, folder)
     command = f'loading_scenario run "{folder / "grfs"}"'
     if mode != "reload":
         return {
@@ -1170,7 +1160,7 @@ def prepare(
             "console": ['debug_level "grf=8"', command, "unpause"],
         }
     saves = {role: folder / role / "loaded.sav" for role in executables}
-    captures = core.capture_pair(
+    captures = job.capture_pair(
         lambda role: cast(
             core.Scenario,
             dict(
@@ -1185,10 +1175,7 @@ def prepare(
             ),
         ),
         executables,
-        builds,
         folder,
-        timeout,
-        env,
     )
     for role, run in captures.items():
         seasonal_observations(

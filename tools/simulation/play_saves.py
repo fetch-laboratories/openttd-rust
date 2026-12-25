@@ -12,7 +12,6 @@ from .core import (
     branch_witnesses,
     decode_element,
     read_save,
-    run_game,
     strip_glog,
 )
 
@@ -113,28 +112,12 @@ def scenarios(soak: bool) -> list[Scenario]:
     return scenarios
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if "reload_chunk" in scenario:
         # The fixture comes from the unchanged reference only. Outstanding
         # jobs recompute from their saved graph/settings on load in both.
         setup: Scenario = {**scenario, "ticks": 3 * SNAPSHOT_TICKS}
-        prepared = run_game(
-            setup,
-            binaries["reference"],
-            builds["reference"],
-            out / scenario["name"] / "prepare",
-            timeout,
-            env,
-            True,
-        )
+        prepared = job.reference(setup, job.out / scenario["name"] / "prepare")
         if prepared["exit"] != 0:
             raise RuntimeError(f"reload preparation exited with {prepared['exit']}")
         chunk = scenario["reload_chunk"]

@@ -1127,30 +1127,24 @@ def scenarios(soak: bool) -> list[Scenario]:
     ]
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if not scenario.get("admin_protocol"):
         return scenario
-    folder = out / NAME / "input"
+    folder = job.out / NAME / "input"
     # Each session waits out a game month at the game's own speed, nearly idle, so the
     # two builds' sessions run side by side.
     with ThreadPoolExecutor(len(core.ROLES)) as pool:
         running = {
-            role: pool.submit(session, binaries[role], folder / role, timeout, env)
+            role: pool.submit(
+                session, job.binaries[role], folder / role, job.timeout, job.env
+            )
             for role in core.ROLES
         }
     observations: dict[str, Observation] = {
         role: future.result() for role, future in running.items()
     }
     # Successful scenario directories are removed by the shared runner.
-    (out / f"{NAME}-observations.json").write_text(
+    (job.out / f"{NAME}-observations.json").write_text(
         json.dumps(observations, indent=1) + "\n"
     )
     compare(observations)

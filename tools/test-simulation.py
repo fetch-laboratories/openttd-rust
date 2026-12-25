@@ -5,6 +5,7 @@ import contextlib
 import fcntl
 import gzip
 import hashlib
+import inspect
 import io
 import json
 import os
@@ -417,6 +418,17 @@ class SimulationDeterminismTests(unittest.TestCase):
             found = [p for p in result["problems"] if p.startswith("snapshots: ")]
             self.assertEqual(found, problems)
             self.assertEqual(checked, ["reference"] * 2)
+
+    def test_every_prepare_hook_takes_the_job(self) -> None:
+        # `prepare_scenario` calls the hooks through a cast, so ty checks none.
+        found = 0
+        for module in simulate.scenario_modules():
+            if prepare := getattr(module, "prepare", None):
+                found += 1
+                with self.subTest(module=module.__name__):
+                    names = list(inspect.signature(prepare).parameters)
+                    self.assertEqual(names, ["scenario", "job", "result"])
+        self.assertGreater(found, 0)
 
     @unittest.skipUnless(sys.platform == "linux", "Linux child resource policy")
     def test_launcher_denies_threads_without_changing_parent_limit(self) -> None:
@@ -3062,11 +3074,11 @@ class PassCountTests(unittest.TestCase):
         """A preparation hook that launches a game, as the protocol adapters do."""
 
         def prepare(
-            scenario: simulate.Scenario, binaries: dict[str, Path], *args: object
+            scenario: simulate.Scenario, job: simulate.Job, result: simulate.Result
         ) -> simulate.Scenario:
             game_module.run_game(
                 scenario,
-                binaries["candidate"],
+                job.binaries["candidate"],
                 self.out,
                 self.out / "preparation",
                 10,
@@ -3392,13 +3404,14 @@ class DrawingWorkloadTests(unittest.TestCase):
                 (root / role / "stderr.log").write_text(f"dbg: [driver:1] {loaded}\n")
             builds = {role: root / role for role in ("reference", "candidate")}
             save = simulate.ROOT / "migration/saves/padhattan-ridge-1996.sav"
+            job = simulate.Job({}, builds, root, 1, {})
             prepared = drawing.prepare(
-                dict(scenario, name="draw", save=str(save)), {}, builds, root, 1, {}, {}
+                dict(scenario, name="draw", save=str(save)), job, {}
             )
             self.assertNotIn("GLOG", simulate.read_save(Path(prepared["save"])))
             (root / "candidate/baseset/opengfx.grf").write_bytes(b"other")
             with self.assertRaisesRegex(RuntimeError, "base graphics differ"):
-                drawing.prepare(scenario, {}, builds, root, 1, {}, {})
+                drawing.prepare(scenario, job, {})
             header = bytes(18) + (3).to_bytes(4, "little") + (2).to_bytes(4, "little")
             for candidate, equal in ((b"same", True), (b"diff", False)):
                 result: dict[str, Any] = dict(differences=[])
@@ -3579,6 +3592,7 @@ class CommunityInputTests(unittest.TestCase):
         scenario = community_ai.scenarios(False)[-1]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            job = simulate.Job({}, {}, root, 1, {})
             manifest = root / "packages.json"
             original = json.loads((community_ai.INPUTS / manifest.name).read_text())
             for change in ("none", "newgrf", "ai"):
@@ -3597,9 +3611,9 @@ class CommunityInputTests(unittest.TestCase):
                 ):
                     if change == "ai":
                         with self.assertRaisesRegex(RuntimeError, "packages differ"):
-                            community_ai.prepare(scenario, {}, {}, root, 1, {}, {})
+                            community_ai.prepare(scenario, job, {})
                     else:
-                        community_ai.prepare(scenario, {}, {}, root, 1, {}, {})
+                        community_ai.prepare(scenario, job, {})
 
     def test_download_and_cached_archive_hashes_are_required(self) -> None:
         payload = b"pinned package bytes"
@@ -3760,6 +3774,7 @@ class CommunityNewGRFSaveTests(unittest.TestCase):
         scenario = community_newgrf.scenarios(False)[0]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            job = simulate.Job({}, {}, root, 1, {})
             manifest = root / "packages.json"
             original = json.loads((community_ai.INPUTS / manifest.name).read_text())
             for change in ("none", "newgrf", "ai"):
@@ -3774,22 +3789,14 @@ class CommunityNewGRFSaveTests(unittest.TestCase):
                     if change == "none":
                         community_newgrf.prepare(
                             scenario,
-                            {},
-                            {},
-                            root,
-                            1,
-                            {},
+                            job,
                             cast(community_newgrf.Result, {}),
                         )
                     else:
                         with self.assertRaisesRegex(RuntimeError, "packages differ"):
                             community_newgrf.prepare(
                                 scenario,
-                                {},
-                                {},
-                                root,
-                                1,
-                                {},
+                                job,
                                 cast(community_newgrf.Result, {}),
                             )
 
@@ -4593,14 +4600,14 @@ class ConsoleSettingTests(unittest.TestCase):
         """A preparation hook that launches a game with its own console."""
 
         def prepare(
-            scenario: simulate.Scenario, binaries: dict[str, Path], *args: object
+            scenario: simulate.Scenario, job: simulate.Job, result: simulate.Result
         ) -> simulate.Scenario:
             if self.prepare_console is not None:
                 game_module.run_game(
                     cast(
                         simulate.Scenario, dict(scenario, console=self.prepare_console)
                     ),
-                    binaries["reference"],
+                    job.binaries["reference"],
                     self.out,
                     self.out / "preparation",
                     10,
@@ -4783,16 +4790,14 @@ class ConsoleSettingTests(unittest.TestCase):
             return {role: run for role in simulate.ROLES}
 
         with (
-            patch.object(engines.core, "capture_pair", side_effect=capture),
+            patch.object(simulate.Job, "capture_pair", side_effect=capture),
             patch.object(engines, "compare_pair", return_value=[]),
         ):
             reload = engines.definition_reload(
                 cast(engines.Scenario, scenario),
                 {},
-                {},
+                simulate.Job({}, {}, self.out, 10, {}),
                 self.out,
-                10,
-                {},
                 cast(simulate.Result, {}),
             )
         for each in [*built, reload]:
@@ -4966,20 +4971,11 @@ class ReferenceStopTests(unittest.TestCase):
 
     def hooks(self, scenario: simulate.Scenario, hook: str) -> list[Any]:
         def prepare(
-            scenario: simulate.Scenario,
-            binaries: dict[str, Path],
-            builds: dict[str, Path],
-            out: Path,
-            *options: object,  # The timeout, env and result.
+            scenario: simulate.Scenario, job: simulate.Job, result: simulate.Result
         ) -> simulate.Scenario:
             if self.preparation:
-                runs = game_module.capture_pair(
-                    scenario,
-                    binaries,
-                    builds,
-                    out / scenario["name"] / "input",
-                    10,
-                    cast(dict[str, str], options[1]),
+                runs = job.capture_pair(
+                    scenario, job.binaries, job.out / scenario["name"] / "input"
                 )
                 if any(run["exit"] for run in runs.values()):
                     raise RuntimeError("missing landscape command output")

@@ -98,15 +98,7 @@ def install(scenario: dict[str, Any], run_dir: Path) -> None:
                 shutil.copy(source / "fatal.nut", target / "main.nut")
 
 
-def prepare(
-    scenario: Scenario,
-    executables: dict[str, Path],
-    builds: dict[str, Path],
-    folder: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if scenario["name"] != "script-infrastructure-tile":
         return scenario
     probe: Scenario = {
@@ -119,9 +111,7 @@ def prepare(
             if key != "game_scripts"
         },
     }
-    runs = core.capture_pair(
-        probe, executables, builds, folder, timeout, env, name="road-slope-fatal"
-    )
+    runs = job.capture_pair(probe, job.binaries, job.out, name="road-slope-fatal")
     for role, run in runs.items():
         output = run["stdout"] + "\n".join(run["log"]).encode()
         if (

@@ -317,26 +317,20 @@ def crash_again(binary: Path, save: Path, folder: Path, host: Host) -> None:
         raise RuntimeError(f"{folder.name} crashed again with exit {code}")
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if not scenario.get("crash_log"):
         return scenario
-    folder = out / NAME / "input"
+    folder = job.out / NAME / "input"
     # The scenario's own game is admin-protocol's: one tick of the committed save,
     # without its game log, which would name the build.
     committed, _ = core.normalize(Path(scenario["save"]), folder / "committed")
-    made = make_input(binaries["reference"], builds["reference"], folder, timeout, env)
-    host = Host(admin_protocol.free_ports()[0], timeout, env)
+    made = make_input(
+        job.binaries["reference"], job.builds["reference"], folder, job.timeout, job.env
+    )
+    host = Host(admin_protocol.free_ports()[0], job.timeout, job.env)
     for name, save in ((SCRIPTS, made), (VEHICLES, committed)):
         crashed = {
-            role: crash(binaries[role], save, folder / name / role, host)
+            role: crash(job.binaries[role], save, folder / name / role, host)
             for role in core.ROLES
         }
         logs: dict[str, str] = {role: log for role, (log, _) in crashed.items()}
@@ -347,7 +341,7 @@ def prepare(
         compare_emergencies(name, emergencies)
         for role, emergency in emergencies.items():
             again = folder / name / f"{role}-again"
-            crash_again(binaries[role], emergency, again, host)
+            crash_again(job.binaries[role], emergency, again, host)
         core.findings(result)[f"crash_log_{name}_lines"] = len(
             masked(logs["reference"])
         )

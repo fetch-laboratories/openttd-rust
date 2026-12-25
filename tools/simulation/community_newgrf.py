@@ -126,19 +126,11 @@ def saved_newgrfs(path: Path) -> list[NewGRF]:
     ]
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     if scenario.get("community_ai") != "reload":
         return scenario
     path, record = core.normalize(
-        Path(scenario["save"]), out / scenario["name"] / "input"
+        Path(scenario["save"]), job.out / scenario["name"] / "input"
     )
     provenance = json.loads(FIXTURE.with_suffix(".json").read_text())
     if record["source_sha256"] != provenance["sha256"]:

@@ -605,21 +605,14 @@ def run_stream(
     return original, problems
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     if not scenario.get("load_errors"):
         return scenario
-    folder = out / scenario["name"] / "input"
+    folder = job.out / scenario["name"] / "input"
     folder.mkdir(parents=True, exist_ok=True)
     games: dict[str, Game] = {
-        role: Game(binaries[role], builds[role], timeout, env) for role in core.ROLES
+        role: Game(job.binaries[role], job.builds[role], job.timeout, job.env)
+        for role in core.ROLES
     }
     observed: dict[str, list[str]] = {}
     problems: list[str] = []
