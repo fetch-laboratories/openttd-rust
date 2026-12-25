@@ -537,6 +537,52 @@ mod tests {
         self.assertEqual(removed, 1)
         self.assertTrue(any("matches no call" in line for line in lines))
 
+    def tree_gate(
+        self, base: dict[str, str], head: dict[str, str], renames: dict[str, str]
+    ) -> list[str]:
+        """The gate's printed lines over whole crate trees."""
+        trees = {"base": base, "head": head}
+        with (
+            patch.object(INVENTORY, "KEPT_FIXTURE_CALLS", ()),
+            patch.object(INVENTORY, "ORIGINAL_STATICS", ()),
+            patch.object(
+                INVENTORY,
+                "crate_files",
+                side_effect=lambda revision: [*trees[revision]],
+            ),
+            patch.object(
+                INVENTORY,
+                "show_many",
+                side_effect=lambda revision, paths: {
+                    p: trees[revision][p] for p in paths if p in trees[revision]
+                },
+            ),
+            patch.object(INVENTORY, "renamed_from", return_value=renames),
+            patch.object(INVENTORY.subprocess, "check_output", return_value="base\n"),
+            patch("builtins.print") as printed,
+        ):
+            INVENTORY.gate("origin/rust-migration", "head")
+        return [str(call.args[0]) for call in printed.call_args_list][:-1]
+
+    def test_a_file_its_parent_declares_a_test_has_no_residue(self) -> None:
+        """#1449: the attribute stands in the parent, which the file does not show."""
+        parent, child = f"{INVENTORY.RUST}/foo.rs", f"{INVENTORY.RUST}/foo/bar_tests.rs"
+        call = "fn probe() { openttd_rust_order_list_new(); }\n"
+        production = {parent: "mod bar_tests;\n", child: call}
+        tested = {parent: "#[cfg(test)]\nmod bar_tests;\n", child: call}
+        found = [f"{child}:1: new export call: openttd_rust_order_list_new"]
+        self.assertEqual(self.tree_gate({parent: ""}, tested, {}), [])
+        self.assertEqual(self.tree_gate({parent: ""}, production, {}), found)
+        # Unchanged text that stops being a test file is new production code.
+        self.assertEqual(self.tree_gate(tested, production, {}), found)
+        moved = {parent: "mod live;\n", child.replace("bar_tests", "live"): call}
+        renames = {child.replace("bar_tests", "live"): child}
+        self.assertEqual(
+            self.tree_gate(tested, moved, renames),
+            [found[0].replace("bar_tests", "live")],
+        )
+        self.assertEqual(self.tree_gate(production, production, {}), [])
+
     def test_existing_and_renamed_occurrences_pass(self) -> None:
         self.assertEqual(self.gate(True, FINISHED_BASE, FINISHED_BASE), 0)
         moved = (
@@ -1227,6 +1273,24 @@ impl B { fn update(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, g: u8, h: u8) {} }
         self.assertEqual(
             [call.args[0].kind for call in shown.call_args_list], ["export integer"]
         )
+
+    def test_a_named_file_outside_the_game_crates_is_not_measured(self) -> None:
+        tool = "rust/openttd-strgen/src/main.rs"
+        notice = f"{tool}: not measured: outside the game crates"
+        trees = {"base": {RUST: self.BASE}, "head": {RUST: self.BASE, tool: self.BASE}}
+        self.assertIn(notice, self.compare(trees, files=[tool]))
+        self.assertNotIn(notice, self.compare(trees, files=[RUST]))
+        printed = io.StringIO()
+        with (
+            patch("sys.argv", ["inventory", tool]),
+            patch.object(INVENTORY, "keep_file_results"),
+            patch.object(INVENTORY, "rust_sources", return_value=trees["head"]),
+            patch.object(INVENTORY, "measure"),
+            patch.object(INVENTORY, "totals_line", return_value="totals"),
+            contextlib.redirect_stdout(printed),
+        ):
+            INVENTORY.main()
+        self.assertEqual(printed.getvalue(), f"{notice}\ntotals\n")
 
     def test_every_mode_but_the_gate_stores_results_under_every_source(self) -> None:
         events: list[str] = []

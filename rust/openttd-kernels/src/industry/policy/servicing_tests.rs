@@ -59,7 +59,6 @@ fn go_to(station: StationID, unload: OrderUnloadType) -> Order {
     order
 }
 /// Add a road vehicle of `owner` that carries `cargo` along `orders`; its records are leaked.
-#[cfg(test)] // tools/code-standards-inventory.py reads this file without its parent.
 #[expect(unsafe_code, reason = "fills the test's own vehicle and order records")]
 fn add(owner: CompanyID, cargo: CargoType, orders: Vec<Order>) {
     let list: *mut OrderList = openttd_rust_order_list_new();
