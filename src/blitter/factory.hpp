@@ -32,7 +32,6 @@ private:
 
 public:
 	static Blitter *SelectBlitter(std::string_view name);
-	static bool GetBlitterFactory(std::string_view name);
 
 	/**
 	 * Get the current active blitter (always set by calling SelectBlitter).

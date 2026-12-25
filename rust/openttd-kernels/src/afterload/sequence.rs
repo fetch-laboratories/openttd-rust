@@ -1033,7 +1033,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
 
     /* Load the sprites */
     let world = a.world();
-    (world.load_sprites)();
+    crate::gfxinit::gfx_load_sprites();
     (world.string_widths)();
 
     /* Copy temporary data to Engine pool */
@@ -1963,7 +1963,7 @@ pub(crate) fn reload_newgrf_data(a: &Services) -> Result<(), &'static CStr> {
     let company = a.session().company();
     let vs = a.vehicles();
     /* reload grf data */
-    (a.world().load_sprites)();
+    crate::gfxinit::gfx_load_sprites();
     (a.world().string_widths)();
     recompute_prices(company);
     /* reload vehicles */

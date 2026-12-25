@@ -8,7 +8,6 @@
 #include "../road_type.h"
 #include "byte_span_ffi.h"
 #include "fileio_ffi.h"
-#include <atomic>
 struct SpriteGroup;
 struct GRFFile;
 struct GRFConfig;
@@ -38,11 +37,9 @@ uint32_t openttd_rust_grf_set_size(uint8_t, uint32_t);
 }
 struct OpenTTDGrfLoadingServices;
 extern "C" {
-void openttd_rust_grf_load(const OpenTTDGrfLoadingServices *, SpriteID, uint32_t);
 void openttd_rust_grf_reset(const OpenTTDGrfLoadingServices *);
 void openttd_rust_grf_reset_persistent();
 uint8_t openttd_rust_fill_grf_details(const OpenTTDGrfLoadingServices *, GRFConfig *, bool, Subdirectory);
-uint32_t openttd_rust_grf_file_scanner_scan(const OpenTTDGrfLoadingServices *, const std::atomic<bool> *exit_game, uint32_t *num_scanned, OpenTTDScanFailed, void *target);
 void openttd_rust_update_newgrf_config_palette(const struct OpenTTDSharedServices *);
 uint8_t openttd_rust_grf_change_info_reserve(const OpenTTDGrfLoadingServices *, GrfSpecFeature, uint32_t, uint32_t, int32_t, const uint8_t *, size_t, ChangeInfoResult *, size_t *);
 uint8_t openttd_rust_grf_change_info_activation(const OpenTTDGrfLoadingServices *, GrfSpecFeature, uint32_t, uint32_t, int32_t, const uint8_t *, size_t, ChangeInfoResult *, size_t *);

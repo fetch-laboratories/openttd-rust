@@ -38,7 +38,6 @@ struct OpenTTDGrfLoadingServices {
 	void (*set_unicode_glyph)(FontSize, char32_t, SpriteID) noexcept OPENTTD_SERVICE_DEFAULT(set_unicode_glyph);
 	bool (*skip_sprite_data)(SpriteFile *, uint8_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(skip_sprite_data);
 
-	bool (*calc_grf_md5sum)(const uint8_t *, size_t, Subdirectory, MD5Hash *) noexcept OPENTTD_SERVICE_DEFAULT(calc_grf_md5sum);
 	void (*close_temporary)(TemporarySpriteFile *) noexcept OPENTTD_SERVICE_DEFAULT(close_temporary);
 	void (*game_loop_pause)() noexcept OPENTTD_SERVICE_DEFAULT(game_loop_pause);
 	SpriteFile *(*open_cached)(const uint8_t *, size_t, Subdirectory, bool) noexcept OPENTTD_SERVICE_DEFAULT(open_cached);

@@ -13,6 +13,7 @@ def scenario_modules() -> tuple[ModuleType, ...]:
     from . import (
         admin_protocol,
         aircraft,
+        base_sets,
         cargo_storage,
         clocks,
         commands,
@@ -71,6 +72,7 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         old_saves,
         load_errors,
         files,
+        base_sets,
         gamelog,
         ini_files,
         strings,
