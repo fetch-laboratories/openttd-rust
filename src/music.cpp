@@ -131,12 +131,12 @@ bool MusicSet::FillSetDetails(const IniFile &ini, const std::string &path, const
 			this->songinfo[i].filename = filename; // non-owned pointer
 
 			const IniItem *item = catindex != nullptr ? catindex->GetItem(_music_file_names[i]) : nullptr;
-			if (item != nullptr && item->value.has_value() && !item->value->empty()) {
+			if (item != nullptr && item->Value().has_value() && !item->Value()->empty()) {
 				/* Song has a CAT file index, assume it's MPS MIDI format */
 				this->songinfo[i].filetype = MTT_MPSMIDI;
-				auto value = ParseInteger(*item->value);
+				auto value = ParseInteger(*item->Value());
 				if (!value.has_value()) {
-					Debug(grf, 0, "Invalid base music set song index: {}/{}", filename, *item->value);
+					Debug(grf, 0, "Invalid base music set song index: {}/{}", filename, *item->Value());
 					continue;
 				}
 				this->songinfo[i].cat_index = *value;
@@ -160,7 +160,7 @@ bool MusicSet::FillSetDetails(const IniFile &ini, const std::string &path, const
 				while (trimmed_filename.starts_with(PATHSEPCHAR)) trimmed_filename.remove_prefix(1);
 
 				item = names != nullptr ? names->GetItem(trimmed_filename) : nullptr;
-				if (item != nullptr && item->value.has_value() && !item->value->empty()) break;
+				if (item != nullptr && item->Value().has_value() && !item->Value()->empty()) break;
 
 				auto next = trimmed_filename.find(PATHSEPCHAR);
 				if (next == std::string_view::npos) {
@@ -171,8 +171,8 @@ bool MusicSet::FillSetDetails(const IniFile &ini, const std::string &path, const
 			}
 
 			if (this->songinfo[i].filetype == MTT_STANDARDMIDI) {
-				if (item != nullptr && item->value.has_value() && !item->value->empty()) {
-					this->songinfo[i].songname = item->value.value();
+				if (item != nullptr && item->Value().has_value() && !item->Value()->empty()) {
+					this->songinfo[i].songname = item->Value().value();
 				} else {
 					Debug(grf, 0, "Base music set song name missing: {}", filename);
 					return false;
@@ -188,8 +188,8 @@ bool MusicSet::FillSetDetails(const IniFile &ini, const std::string &path, const
 			}
 
 			item = !trimmed_filename.empty() && timingtrim != nullptr ? timingtrim->GetItem(trimmed_filename) : nullptr;
-			if (item != nullptr && item->value.has_value() && !item->value->empty()) {
-				StringConsumer consumer{*item->value};
+			if (item != nullptr && item->Value().has_value() && !item->Value()->empty()) {
+				StringConsumer consumer{*item->Value()};
 				auto start = consumer.TryReadIntegerBase<uint>(10);
 				auto valid = consumer.ReadIf(":");
 				auto end = consumer.TryReadIntegerBase<uint>(10);

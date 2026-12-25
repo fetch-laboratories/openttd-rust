@@ -187,10 +187,10 @@ static const std::string_view DEFAULTS_GROUP_NAME  = "defaults"; ///< Name of th
 static void DumpGroup(const IniLoadFile &ifile, std::string_view group_name)
 {
 	const IniGroup *grp = ifile.GetGroup(group_name);
-	if (grp != nullptr && grp->type == IGT_SEQUENCE) {
-		for (const IniItem &item : grp->items) {
-			if (!item.name.empty()) {
-				_stored_output.Add(item.name);
+	if (grp != nullptr && grp->Type() == IGT_SEQUENCE) {
+		for (const IniItem &item : grp->Items()) {
+			if (!item.Name().empty()) {
+				_stored_output.Add(item.Name());
 				_stored_output.Add("\n");
 			}
 		}
@@ -209,7 +209,7 @@ static std::optional<std::string_view> FindItemValue(std::string_view name, cons
 	const IniItem *item = grp->GetItem(name);
 	if (item == nullptr && defaults != nullptr) item = defaults->GetItem(name);
 	if (item == nullptr) return std::nullopt;
-	return item->value;
+	return item->Value();
 }
 
 /**
@@ -238,7 +238,7 @@ static void DumpLine(const IniItem *item, const IniGroup *grp, const IniGroup *d
 
 	/* Output text of the template, except template variables of the form '$[_a-z0-9]+' which get replaced by their value. */
 	static const std::string_view variable_name_characters = "_abcdefghijklmnopqrstuvwxyz0123456789";
-	StringConsumer consumer{*item->value};
+	StringConsumer consumer{*item->Value()};
 	while (consumer.AnyBytesLeft()) {
 		char c = consumer.ReadChar();
 		if (c != '$' || consumer.ReadIf("$")) {
@@ -277,19 +277,19 @@ static void DumpSections(const IniLoadFile &ifile)
 	if (templates_grp == nullptr) return;
 
 	/* Output every group, using its name as template name. */
-	for (const IniGroup &grp : ifile.groups) {
+	for (const IniGroup &grp : ifile.Groups()) {
 		/* Exclude special group names. */
-		if (std::ranges::find(special_group_names, grp.name) != std::end(special_group_names)) continue;
+		if (std::ranges::find(special_group_names, grp.Name()) != std::end(special_group_names)) continue;
 
-		const IniItem *template_item = templates_grp->GetItem(grp.name); // Find template value.
-		if (template_item == nullptr || !template_item->value.has_value()) {
-			FatalError("Cannot find template {}", grp.name);
+		const IniItem *template_item = templates_grp->GetItem(grp.Name()); // Find template value.
+		if (template_item == nullptr || !template_item->Value().has_value()) {
+			FatalError("Cannot find template {}", grp.Name());
 		}
 		DumpLine(template_item, &grp, default_grp, _stored_output);
 
 		if (validation_grp != nullptr) {
-			const IniItem *validation_item = validation_grp->GetItem(grp.name); // Find template value.
-			if (validation_item != nullptr && validation_item->value.has_value()) {
+			const IniItem *validation_item = validation_grp->GetItem(grp.Name()); // Find template value.
+			if (validation_item != nullptr && validation_item->Value().has_value()) {
 				DumpLine(validation_item, &grp, default_grp, _post_amble_output);
 			}
 		}

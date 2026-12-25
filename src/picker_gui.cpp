@@ -68,10 +68,10 @@ static void PickerLoadConfig(const IniFile &ini, PickerCallbacks &callbacks)
 	if (group == nullptr) return;
 
 	callbacks.saved.clear();
-	for (const IniItem &item : group->items) {
+	for (const IniItem &item : group->Items()) {
 		std::array<uint8_t, 4> grfid_buf;
 
-		std::string_view str = item.name;
+		std::string_view str = item.Name();
 
 		/* Try reading "<grfid>|<localid>" */
 		auto grfid_pos = str.find('|');

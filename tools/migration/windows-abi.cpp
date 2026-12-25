@@ -38,6 +38,7 @@
 #include "rust/ffi.h"
 #include "rust/history_ffi.h"
 #include "rust/generic_ffi.h"
+#include "rust/ini_ffi.h"
 #include "random_access_file_type.h"
 #include "rust/fileio_ffi.h"
 #include "rust/math_ffi.h"

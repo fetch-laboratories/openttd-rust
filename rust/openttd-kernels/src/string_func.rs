@@ -1,18 +1,12 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Shared helpers from `string_func.h`.
+pub use openttd_core::string_func::is_printable;
 
 /// `GetEnv`: the environment variable, and nothing when it is empty.
 #[cfg(unix)]
 pub(crate) fn get_env(variable: &str) -> Option<Vec<u8>> {
     let value = crate::stdio::fs2ottd(&std::env::var_os(variable)?);
     (!value.is_empty()).then_some(value)
-}
-
-/// `IsPrintable`, including surrogate and sprite codepoints.
-pub fn is_printable(codepoint: u32) -> bool {
-    codepoint >= 0x20
-        && !(crate::control_codes::SCC_CONTROL_START..=crate::control_codes::SCC_CONTROL_END)
-            .contains(&codepoint)
 }
 
 /// `IsValidChar`: only allow certain keys. You can define the filter to be used. This makes

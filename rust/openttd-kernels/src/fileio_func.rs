@@ -153,7 +153,7 @@ fn with_pathsep(path: &str) -> impl Iterator<Item = u8> {
 }
 
 /// `std::error_code::message()`: the system's text, without the number Rust adds.
-fn error_message(error: &std::io::Error) -> String {
+pub(crate) fn error_message(error: &std::io::Error) -> String {
     let mut message = error.to_string();
     if let Some(end) = message.rfind(" (os error ") {
         message.truncate(end);

@@ -16,8 +16,13 @@
 pub mod base_bitset_type;
 pub mod bitmath_func;
 pub mod byte_strings;
+pub mod control_codes;
 pub mod enum_type;
+pub mod ini_load;
 pub mod integer;
+pub mod string_func;
+pub mod string_type;
+pub mod string_validation;
 pub mod strings_type;
 pub mod strong_typedef_type;
 pub mod utf8;

@@ -8,7 +8,6 @@ if (NOT HOST_BINARY_DIR)
             ../3rdparty/fmt/format.cc
             ../misc/getoptdata.cpp
             ../error.cpp
-            ../ini_load.cpp
             ../string.cpp
             ../core/string_builder.cpp
             ../core/string_consumer.cpp
@@ -18,6 +17,8 @@ if (NOT HOST_BINARY_DIR)
     add_definitions(-DSETTINGSGEN)
     add_executable(settingsgen ${sourcefiles})
     target_link_libraries(settingsgen PRIVATE openttd_rust)
+    # ini_type.h includes the generated declarations of the records.
+    add_dependencies(settingsgen openttd_rust_abi_gen)
 
     export(TARGETS settingsgen FILE ${CMAKE_BINARY_DIR}/settingsgen.cmake)
     add_dependencies(tools settingsgen)

@@ -676,13 +676,13 @@ static void IniLoadSettings(IniFile &ini, const SettingTable &settings_table, st
 
 void IntSettingDesc::ParseValue(const IniItem *item, void *object) const
 {
-	int32_t val = (item != nullptr && item->value.has_value()) ? this->ParseValue(*item->value) : this->GetDefaultValue();
+	int32_t val = (item != nullptr && item->Value().has_value()) ? this->ParseValue(*item->Value()) : this->GetDefaultValue();
 	this->MakeValueValidAndWrite(object, val);
 }
 
 void StringSettingDesc::ParseValue(const IniItem *item, void *object) const
 {
-	std::string str{(item == nullptr) ? this->def : item->value.value_or("")};
+	std::string str{(item == nullptr) ? this->def : item->Value().value_or("")};
 	this->MakeValueValid(str);
 	this->Write(object, str);
 }
@@ -691,7 +691,7 @@ void ListSettingDesc::ParseValue(const IniItem *item, void *object) const
 {
 	std::optional<std::string_view> str;
 	if (item != nullptr) {
-		str = item->value;
+		str = item->Value();
 	} else if (!this->def.empty()) {
 		str = this->def;
 	}
@@ -742,9 +742,9 @@ static void IniSaveSettings(IniFile &ini, const SettingTable &settings_table, st
 
 		IniItem &item = group->GetOrCreateItem(s);
 
-		if (!item.value.has_value() || !sd->IsSameValue(&item, object)) {
+		if (!item.Value().has_value() || !sd->IsSameValue(&item, object)) {
 			/* The value is different, that means we have to write it to the ini */
-			item.value.emplace(sd->FormatValue(object));
+			item.SetValue(sd->FormatValue(object));
 		}
 	}
 }
@@ -768,7 +768,7 @@ std::string BoolSettingDesc::FormatValue(const void *object) const
 
 bool IntSettingDesc::IsSameValue(const IniItem *item, void *object) const
 {
-	int32_t item_value = static_cast<int32_t>(this->ParseValue(*item->value));
+	int32_t item_value = static_cast<int32_t>(this->ParseValue(*item->Value()));
 	int32_t object_value = this->Read(object);
 	return item_value == object_value;
 }
@@ -807,7 +807,7 @@ bool StringSettingDesc::IsSameValue(const IniItem *item, void *object) const
 	if (GetVarMemType(this->save.conv) == SLE_VAR_STRQ) return false;
 
 	const std::string &str = this->Read(object);
-	return item->value->compare(str) == 0;
+	return item->Value()->compare(str) == 0;
 }
 
 bool StringSettingDesc::IsDefaultValue(void *object) const
@@ -856,8 +856,8 @@ static void IniLoadSettingList(IniFile &ini, std::string_view grpname, StringLis
 
 	list.clear();
 
-	for (const IniItem &item : group->items) {
-		if (!item.name.empty()) list.push_back(item.name);
+	for (const IniItem &item : group->Items()) {
+		if (!item.Name().empty()) list.emplace_back(item.Name());
 	}
 }
 
@@ -977,17 +977,17 @@ static void AILoadConfig(const IniFile &ini, std::string_view grpname)
 	if (group == nullptr) return;
 
 	CompanyID c = CompanyID::Begin();
-	for (const IniItem &item : group->items) {
+	for (const IniItem &item : group->Items()) {
 		AIConfig *config = AIConfig::GetConfig(c, AIConfig::SSS_FORCE_NEWGAME);
 
-		config->Change(item.name);
+		config->Change(item.Name());
 		if (!config->HasScript()) {
-			if (item.name != "none") {
-				Debug(script, 0, "The AI by the name '{}' was no longer found, and removed from the list.", item.name);
+			if (item.Name() != "none") {
+				Debug(script, 0, "The AI by the name '{}' was no longer found, and removed from the list.", item.Name());
 				continue;
 			}
 		}
-		if (item.value.has_value()) config->StringToSettings(*item.value);
+		if (item.Value().has_value()) config->StringToSettings(*item.Value());
 		++c;
 		if (c >= MAX_COMPANIES) break;
 	}
@@ -1001,20 +1001,20 @@ static void GameLoadConfig(const IniFile &ini, std::string_view grpname)
 	GameConfig::GetConfig(GameConfig::SSS_FORCE_NEWGAME)->Change(std::nullopt);
 
 	/* If no group exists, return */
-	if (group == nullptr || group->items.empty()) return;
+	if (group == nullptr || group->Items().empty()) return;
 
-	const IniItem &item = group->items.front();
+	const IniItem &item = group->Items().front();
 
 	GameConfig *config = GameConfig::GetConfig(AIConfig::SSS_FORCE_NEWGAME);
 
-	config->Change(item.name);
+	config->Change(item.Name());
 	if (!config->HasScript()) {
-		if (item.name != "none") {
-			Debug(script, 0, "The GameScript by the name '{}' was no longer found, and removed from the list.", item.name);
+		if (item.Name() != "none") {
+			Debug(script, 0, "The GameScript by the name '{}' was no longer found, and removed from the list.", item.Name());
 			return;
 		}
 	}
-	if (item.value.has_value()) config->StringToSettings(*item.value);
+	if (item.Value().has_value()) config->StringToSettings(*item.Value());
 }
 
 /**
@@ -1024,37 +1024,37 @@ static void GraphicsSetLoadConfig(IniFile &ini)
 {
 	if (const IniGroup *group = ini.GetGroup("misc"); group != nullptr) {
 		/* Load old setting first. */
-		if (const IniItem *item = group->GetItem("graphicsset"); item != nullptr && item->value) BaseGraphics::ini_data.name = *item->value;
+		if (const IniItem *item = group->GetItem("graphicsset"); item != nullptr && item->Value()) BaseGraphics::ini_data.name = *item->Value();
 	}
 
 	if (const IniGroup *group = ini.GetGroup("graphicsset"); group != nullptr) {
 		/* Load new settings. */
-		if (const IniItem *item = group->GetItem("name"); item != nullptr && item->value) BaseGraphics::ini_data.name = *item->value;
+		if (const IniItem *item = group->GetItem("name"); item != nullptr && item->Value()) BaseGraphics::ini_data.name = *item->Value();
 
-		if (const IniItem *item = group->GetItem("shortname"); item != nullptr && item->value && item->value->size() == 8) {
-			auto val = ParseInteger<uint32_t>(*item->value, 16);
+		if (const IniItem *item = group->GetItem("shortname"); item != nullptr && item->Value() && item->Value()->size() == 8) {
+			auto val = ParseInteger<uint32_t>(*item->Value(), 16);
 			if (val.has_value()) {
 				BaseGraphics::ini_data.shortname = std::byteswap<uint32_t>(*val);
 			} else {
 				ShowErrorMessage(GetEncodedString(STR_CONFIG_ERROR),
-					GetEncodedString(STR_CONFIG_ERROR_INVALID_VALUE, *item->value, BaseGraphics::ini_data.name),
+					GetEncodedString(STR_CONFIG_ERROR_INVALID_VALUE, *item->Value(), BaseGraphics::ini_data.name),
 					WL_CRITICAL);
 			}
 		}
 
-		if (const IniItem *item = group->GetItem("extra_version"); item != nullptr && item->value) {
-			auto val = ParseInteger<uint32_t>(*item->value);
+		if (const IniItem *item = group->GetItem("extra_version"); item != nullptr && item->Value()) {
+			auto val = ParseInteger<uint32_t>(*item->Value());
 			if (val.has_value()) {
 				BaseGraphics::ini_data.extra_version = *val;
 			} else {
 				ShowErrorMessage(GetEncodedString(STR_CONFIG_ERROR),
-					GetEncodedString(STR_CONFIG_ERROR_INVALID_VALUE, *item->value, BaseGraphics::ini_data.name),
+					GetEncodedString(STR_CONFIG_ERROR_INVALID_VALUE, *item->Value(), BaseGraphics::ini_data.name),
 					WL_CRITICAL);
 			}
 		}
 
-		if (const IniItem *item = group->GetItem("extra_params"); item != nullptr && item->value) {
-			auto params = ParseIntList(*item->value);
+		if (const IniItem *item = group->GetItem("extra_params"); item != nullptr && item->Value()) {
+			auto params = ParseIntList(*item->Value());
 			if (params.has_value()) {
 				BaseGraphics::ini_data.extra_params = params.value();
 			} else {
@@ -1080,12 +1080,12 @@ static OwnedGRFConfigList GRFLoadConfig(const IniFile &ini, std::string_view grp
 	if (group == nullptr) return list;
 
 	uint num_grfs = 0;
-	for (const IniItem &item : group->items) {
+	for (const IniItem &item : group->Items()) {
 		GRFConfigPtr c{};
 
 		std::array<uint8_t, 4> grfid_buf;
 		MD5Hash md5sum;
-		std::string_view item_name = item.name;
+		std::string_view item_name = item.Name();
 		bool has_md5sum = false;
 
 		/* Try reading "<grfid>|" and on success, "<md5sum>|". */
@@ -1120,8 +1120,8 @@ static OwnedGRFConfigList GRFLoadConfig(const IniFile &ini, std::string_view grp
 		if (c == nullptr) c = MakeGRFConfig(filename);
 
 		/* Parse parameters */
-		if (item.value.has_value() && !item.value->empty()) {
-			auto params = ParseIntList(*item.value);
+		if (item.Value().has_value() && !item.Value()->empty()) {
+			auto params = ParseIntList(*item.Value());
 			if (params.has_value()) {
 				SetParams(*c, params.value());
 			} else {
@@ -1147,7 +1147,7 @@ static OwnedGRFConfigList GRFLoadConfig(const IniFile &ini, std::string_view grp
 			}
 
 			ShowErrorMessage(GetEncodedString(STR_CONFIG_ERROR),
-				GetEncodedString(STR_CONFIG_ERROR_INVALID_GRF, filename.empty() ? item.name : filename, reason),
+				GetEncodedString(STR_CONFIG_ERROR_INVALID_GRF, filename.empty() ? item.Name() : filename, reason),
 				WL_CRITICAL);
 			continue;
 		}
@@ -1185,10 +1185,10 @@ static IniFileVersion LoadVersionFromConfig(const IniFile &ini)
 
 	auto version_number = group->GetItem("ini_version");
 	/* Older ini-file versions don't have this key yet. */
-	if (version_number == nullptr || !version_number->value.has_value()) return IFV_0;
+	if (version_number == nullptr || !version_number->Value().has_value()) return IFV_0;
 
 	uint32_t version = 0;
-	std::from_chars(version_number->value->data(), version_number->value->data() + version_number->value->size(), version);
+	std::from_chars(version_number->Value()->data(), version_number->Value()->data() + version_number->Value()->size(), version);
 
 	return static_cast<IniFileVersion>(version);
 }
@@ -1423,11 +1423,11 @@ void LoadFromConfig(bool startup)
 			if (network != nullptr) {
 				const IniItem *use_relay_service = network->GetItem("use_relay_service");
 				if (use_relay_service != nullptr) {
-					if (use_relay_service->value == "never") {
+					if (use_relay_service->Value() == "never") {
 						_settings_client.network.use_relay_service = UseRelayService::URS_NEVER;
-					} else if (use_relay_service->value == "ask") {
+					} else if (use_relay_service->Value() == "ask") {
 						_settings_client.network.use_relay_service = UseRelayService::URS_ASK;
-					} else if (use_relay_service->value == "allow") {
+					} else if (use_relay_service->Value() == "allow") {
 						_settings_client.network.use_relay_service = UseRelayService::URS_ALLOW;
 					}
 				}
@@ -1437,13 +1437,13 @@ void LoadFromConfig(bool startup)
 		const IniItem *old_item;
 
 		if (generic_version < IFV_GAME_TYPE && IsConversionNeeded(generic_ini, "network", "server_advertise", "server_game_type", &old_item)) {
-			auto old_value = BoolSettingDesc::ParseSingleValue(*old_item->value);
+			auto old_value = BoolSettingDesc::ParseSingleValue(*old_item->Value());
 			_settings_client.network.server_game_type = old_value.value_or(false) ? SERVER_GAME_TYPE_PUBLIC : SERVER_GAME_TYPE_LOCAL;
 		}
 
 		if (generic_version < IFV_AUTOSAVE_RENAME && IsConversionNeeded(generic_ini, "gui", "autosave", "autosave_interval", &old_item)) {
 			static constexpr std::initializer_list<std::string_view> _old_autosave_interval{"off"sv, "monthly"sv, "quarterly"sv, "half year"sv, "yearly"sv};
-			auto old_value = OneOfManySettingDesc::ParseSingleValue(*old_item->value, _old_autosave_interval).value_or(-1);
+			auto old_value = OneOfManySettingDesc::ParseSingleValue(*old_item->Value(), _old_autosave_interval).value_or(-1);
 
 			switch (old_value) {
 				case 0: _settings_client.gui.autosave_interval = 0; break;
@@ -1457,7 +1457,7 @@ void LoadFromConfig(bool startup)
 
 		/* Persist the right click close option from older versions. */
 		if (generic_version < IFV_RIGHT_CLICK_CLOSE && IsConversionNeeded(generic_ini, "gui", "right_mouse_wnd_close", "right_click_wnd_close", &old_item)) {
-			auto old_value = BoolSettingDesc::ParseSingleValue(*old_item->value);
+			auto old_value = BoolSettingDesc::ParseSingleValue(*old_item->Value());
 			_settings_client.gui.right_click_wnd_close = old_value.value_or(false) ? RCC_YES : RCC_NO;
 		}
 
@@ -1497,8 +1497,8 @@ void SaveToConfig()
 	 * just so we can add a comment before it (that is how IniFile works).
 	 * This to explain what the file is about. After doing it once, never touch
 	 * it again, as otherwise we might be reverting user changes. */
-	if (IniGroup *group = private_ini.GetGroup("private"); group != nullptr) group->comment = "; This file possibly contains private information which can identify you as person.\n";
-	if (IniGroup *group = secrets_ini.GetGroup("secrets"); group != nullptr) group->comment = "; Do not share this file with others, not even if they claim to be technical support.\n; This file contains saved passwords and other secrets that should remain private to you!\n";
+	if (IniGroup *group = private_ini.GetGroup("private"); group != nullptr) group->SetComment("; This file possibly contains private information which can identify you as person.\n");
+	if (IniGroup *group = secrets_ini.GetGroup("secrets"); group != nullptr) group->SetComment("; Do not share this file with others, not even if they claim to be technical support.\n; This file contains saved passwords and other secrets that should remain private to you!\n");
 
 	if (generic_version == IFV_0) {
 		/* Remove some obsolete groups. These have all been loaded into other groups. */
@@ -1564,9 +1564,9 @@ StringList GetGRFPresetList()
 	StringList list;
 
 	ConfigIniFile ini(_config_file);
-	for (const IniGroup &group : ini.groups) {
-		if (group.name.starts_with("preset-")) {
-			list.push_back(group.name.substr(7));
+	for (const IniGroup &group : ini.Groups()) {
+		if (group.Name().starts_with("preset-")) {
+			list.emplace_back(group.Name().substr(7));
 		}
 	}
 

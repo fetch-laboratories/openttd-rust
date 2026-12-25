@@ -235,8 +235,6 @@ add_files(
     industry_map.h
     industry_type.h
     industrytype.h
-    ini.cpp
-    ini_load.cpp
     ini_type.h
     intro_gui.cpp
     landscape.cpp
