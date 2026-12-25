@@ -11,6 +11,7 @@
 //! Contract: the fixed palette, `_palette` of `table/palettes.h`, is bound for the process
 //! before `main` and never changes. The lookup tables are filled under the game-state mutex.
 
+use crate::bitmath_func::gb_u64;
 use crate::game_state::{GameState, ServiceSlot};
 use crate::gfx_type::{Colour, Palette};
 use crate::palette_func::DEFAULT_BRIGHTNESS;
@@ -163,8 +164,11 @@ pub fn really_adjust_brightness(colour: Colour, brightness: i32) -> Colour {
     let combined = (u64::from(colour.r) << 32) | (u64::from(colour.g) << 16) | u64::from(colour.b);
     let combined = combined.wrapping_mul(i64::from(brightness) as u64);
 
-    let field = |start: u32| ((combined >> start) & 0x1FF) as u16;
-    let (r, g, b) = (field(39), field(23), field(7));
+    let (r, g, b) = (
+        gb_u64(combined, 39, 9) as u16,
+        gb_u64(combined, 23, 9) as u16,
+        gb_u64(combined, 7, 9) as u16,
+    );
 
     if combined & 0x8000_8000_8000 == 0 {
         return Colour::new(r as u8, g as u8, b as u8, colour.a);
