@@ -21,6 +21,7 @@
 #include "../../src/rust/town_table.h"
 #include "abi-record-setting_addresses.h"
 #include "../../src/company_func.h"
+#include "../../src/debug.h"
 #include "../../src/newgrf_storage.h"
 #include "../../src/settings_type.h"
 #include "../../src/timer/timer_game_tick.h"
@@ -71,6 +72,7 @@ struct SessionFixture {
 	OpenTTDAnimationServices animation{};
 	std::optional<RustAnimationScope> animation_scope;
 	std::optional<RustAnimationSave> animation_queue;
+	std::optional<int> saved_desync_level;
 	/* An empty vehicle and company pool, and a resolver table that no vehicle reaches. The tick entry
 	 * holds the resolver for the process, so it and the tables it links are static. */
 	static inline RustPoolDescriptor empty_pool{};
@@ -184,10 +186,12 @@ struct SessionFixture {
 	OpenTTDLandscapeGenerationServices storage{};
 	/* Around the production animated tiles: Run enters the loop and installs an empty animation
 	 * queue for the fixture when animation is skipped, and console_exception, called after them,
-	 * restores the queue before the clocks. */
+	 * restores the queue before the clocks. The desync level is 0 in between: the cache checks
+	 * would rebuild the live game's caches over the fixture's empty tables. */
 	void BeginAnimation() noexcept
 	{
 		this->in_loop = true;
+		if (!this->saved_desync_level.has_value()) this->saved_desync_level = std::exchange(_debug_desync_level, 0);
 		if (this->skip_animation) {
 			this->animation_queue.emplace(true);
 			openttd_rust_animation_initialize();
@@ -196,6 +200,7 @@ struct SessionFixture {
 	}
 	void EndAnimation() noexcept
 	{
+		if (this->saved_desync_level.has_value()) _debug_desync_level = *std::exchange(this->saved_desync_level, std::nullopt);
 		this->animation_scope.reset();
 		this->animation_queue.reset();
 		this->skip_animation = false;
