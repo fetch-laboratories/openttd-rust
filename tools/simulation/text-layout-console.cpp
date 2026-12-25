@@ -9,7 +9,7 @@
 #include "table/control_codes.h"
 
 /** The font of a run is a pointer in one game and a value in the other. */
-static Font FontOf(const Font *font) { return *font; }
+[[maybe_unused]] static Font FontOf(const Font *font) { return *font; }
 [[maybe_unused]] static Font FontOf(const Font &font) { return font; }
 
 /** The characters of these codes in UTF-8. */
