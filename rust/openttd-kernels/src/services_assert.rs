@@ -467,7 +467,7 @@ pub(crate) fn bind_test_table(not_reached: NotReached, assertions: bool) {
         not_reached,
         ..crate::test_tables::SHARED
     };
-    bind_test_services(Box::new(table), assertions);
+    bind_test_services(&table, assertions);
 }
 
 /// [`bind_test_table`] with every service of `table` but its map statics.
@@ -476,7 +476,7 @@ pub(crate) fn bind_test_table(not_reached: NotReached, assertions: bool) {
     unsafe_code,
     reason = "Copies this thread's map statics into a leaked table that is never written"
 )]
-pub(crate) fn bind_test_services(table: Box<crate::services::Services>, assertions: bool) {
+pub(crate) fn bind_test_services(table: &crate::services::Services, assertions: bool) {
     let statics = crate::map::MapStorage {
         assertions,
         // SAFETY: This thread's fixture statics live for the thread.

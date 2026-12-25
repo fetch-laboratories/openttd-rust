@@ -188,7 +188,7 @@ fn initialize() {
         init_thread: crate::test_tables::noop1,
         ..crate::test_tables::SHARED
     };
-    crate::services_assert::bind_test_services(Box::new(table), true);
+    crate::services_assert::bind_test_services(&table, true);
     network_http_initialize(b"test-revision");
 }
 
