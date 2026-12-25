@@ -5,7 +5,25 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! String-validation flags from `string_type.h`.
+//! String-validation flags and special characters from `string_type.h`.
+
+/// A non-breaking space.
+pub const NBSP: &[u8] = b"\xC2\xA0";
+
+/// The next character acts like a left-to-right character.
+pub const CHAR_TD_LRM: u32 = 0x200E;
+/// The next character acts like a right-to-left character.
+pub const CHAR_TD_RLM: u32 = 0x200F;
+/// The following text is embedded left-to-right.
+pub const CHAR_TD_LRE: u32 = 0x202A;
+/// The following text is embedded right-to-left.
+pub const CHAR_TD_RLE: u32 = 0x202B;
+/// Force the following characters to be treated as left-to-right characters.
+pub const CHAR_TD_LRO: u32 = 0x202D;
+/// Force the following characters to be treated as right-to-left characters.
+pub const CHAR_TD_RLO: u32 = 0x202E;
+/// Restore the text-direction state to before the last LRE, RLE, LRO or RLO.
+pub const CHAR_TD_PDF: u32 = 0x202C;
 
 /// Native `StringValidationSetting`, retaining every underlying `u8` value.
 #[repr(transparent)]

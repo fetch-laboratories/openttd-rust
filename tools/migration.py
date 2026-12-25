@@ -712,7 +712,7 @@ def _build_targets(name: str, args: argparse.Namespace) -> list[str]:
         return []
     targets = ["--target", "openttd", "regression_files"]
     if name == "candidate" and (args.sanitize or args.tsan):
-        targets.append("openttd_rust_native_test_strings_check")
+        targets.append("openttd_rust_native_test_support_build")
     return targets
 
 

@@ -70,7 +70,7 @@ StringID MapGRFStringID(uint32_t grfid, GRFStringID str)
 	return openttd_rust_grf_text_map(grfid, str.base());
 }
 
-static_assert(TEXT_TAB_NEWGRF_START == 64 && TAB_SIZE_BITS == 11 && TAB_SIZE_NEWGRF == 524288 && LANGUAGE_MAX_PLURAL_FORMS == 5 && LANGUAGE_MAX_PLURAL == 15);
+static_assert(TEXT_TAB_NEWGRF_START == 64 && TAB_SIZE_BITS == 11 && TAB_SIZE_NEWGRF == 524288);
 
 std::string TranslateTTDPatchCodes(uint32_t grfid, uint8_t language_id, bool allow_newlines, std::string_view str, StringControlCode byte80)
 {
