@@ -10,7 +10,132 @@
 //! Coordinates and fractions wrap where the original's signed arithmetic could overflow:
 //! `GfxDoDrawLine` bounds neither the line nor its width.
 
-use crate::blitter::Line;
+use super::{Line, ScrollArea, screen_pitch, settings};
+use crate::gfx_type::SpriteType;
+use crate::services_assert::native_assert;
+use crate::zoom_type::ZoomLevel;
+use std::ffi::c_void;
+
+/// The number of items that `std::fill_n` or `std::copy_n` handles for a count of `n`.
+pub(super) fn count(n: i32) -> usize {
+    usize::try_from(n).unwrap_or(0)
+}
+
+/// Copy `height` rows of `width` bytes. Each side is its first row and the bytes from row to
+/// row; no row needs an alignment.
+#[expect(unsafe_code, reason = "copies pixels between the screen and a buffer")]
+pub(super) fn copy_rows(
+    (mut src, src_pitch): (*const u8, isize),
+    (mut dst, dst_pitch): (*mut u8, isize),
+    width: usize,
+    height: i32,
+) {
+    for _ in 0..height {
+        // SAFETY: The contract of `blitter`: both rows are live, and a buffer is not part of
+        // the screen.
+        unsafe { std::ptr::copy_nonoverlapping(src, dst, width) };
+        src = src.wrapping_offset(src_pitch);
+        dst = dst.wrapping_offset(dst_pitch);
+    }
+}
+
+/// The pixel `(x, y)` from `video` of a screen of `T` whose rows are `pitch` pixels apart.
+pub(super) fn pixel<T>(video: *mut c_void, x: i32, y: i32, pitch: i32) -> *mut T {
+    video
+        .cast::<T>()
+        .wrapping_offset(x as isize)
+        .wrapping_offset(y.wrapping_mul(pitch) as isize)
+}
+
+/// Call `pixel` for each pixel of a rectangle, row by row, with its offset in pixels from the
+/// first one. As in the original's `do ... while (--height)`, there is at least one row.
+#[inline]
+pub(super) fn for_each_pixel(width: i32, height: i32, pitch: i32, mut pixel: impl FnMut(isize)) {
+    let mut row = 0isize;
+    let mut height = height;
+    loop {
+        for x in 0..width as isize {
+            pixel(row.wrapping_add(x));
+        }
+        row = row.wrapping_add(pitch as isize);
+        height = height.wrapping_sub(1);
+        if height == 0 {
+            break;
+        }
+    }
+}
+
+/// `Blitter_8bppBase::ScrollBuffer` and `Blitter_32bppBase::ScrollBuffer`, which differ in the
+/// type of a pixel.
+#[expect(unsafe_code, reason = "moves the screen's pixels")]
+#[expect(
+    clippy::cast_sign_loss,
+    reason = "`MovePixels` takes the `int` sizes as `size_t`"
+)]
+pub(super) fn scroll_buffer<T>(
+    video: *mut c_void,
+    area: &mut ScrollArea,
+    scroll_x: i32,
+    scroll_y: i32,
+) {
+    let pitch = screen_pitch();
+    let (mut dst, row_pitch) = if scroll_y > 0 {
+        // Calculate pointers
+        let bottom = area.top.wrapping_add(area.height).wrapping_sub(1);
+        let dst = pixel::<T>(video, area.left, bottom, pitch);
+
+        // Decrease height and increase top
+        area.top = area.top.wrapping_add(scroll_y);
+        area.height = area.height.wrapping_sub(scroll_y);
+        (dst, pitch.wrapping_neg())
+    } else {
+        // Calculate pointers
+        let dst = pixel::<T>(video, area.left, area.top, pitch);
+
+        // Decrease height. (scroll_y is <=0).
+        area.height = area.height.wrapping_add(scroll_y);
+        (dst, pitch)
+    };
+    let mut src = dst.wrapping_offset(scroll_y.wrapping_mul(pitch).wrapping_neg() as isize);
+    let height = area.height;
+    native_assert!(height > 0);
+
+    // Adjust left & width
+    if scroll_x >= 0 {
+        dst = dst.wrapping_offset(scroll_x as isize);
+        area.left = area.left.wrapping_add(scroll_x);
+        area.width = area.width.wrapping_sub(scroll_x);
+    } else {
+        src = src.wrapping_offset((scroll_x as isize).wrapping_neg());
+        area.width = area.width.wrapping_add(scroll_x);
+    }
+
+    // SAFETY: The contract of `blitter`: the area is on the screen, and so is what is left
+    // of it after the scroll.
+    unsafe {
+        move_pixels(
+            src,
+            dst,
+            area.width as usize,
+            height as usize,
+            row_pitch as isize,
+        );
+    }
+}
+
+/// The zoom levels for which an encoder that stores several makes data, from the first to the
+/// last.
+pub(super) fn encoded_zoom_levels(sprite_type: SpriteType) -> (ZoomLevel, ZoomLevel) {
+    if sprite_type == SpriteType::Font {
+        return (ZoomLevel::Min, ZoomLevel::Min);
+    }
+    let (zoom_min, zoom_max) = (settings().zoom_min(), settings().zoom_max());
+    if zoom_max == zoom_min {
+        (zoom_min, ZoomLevel::Max)
+    } else {
+        (zoom_min, zoom_max)
+    }
+}
 
 /// The start of a line that begins before the screen: the fraction and the bound `bound` of the
 /// drawn range after `skipped` steps along the line.

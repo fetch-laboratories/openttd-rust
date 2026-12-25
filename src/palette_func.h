@@ -41,22 +41,6 @@ static inline Colour AdjustBrightness(Colour colour, uint8_t brightness)
 }
 
 /**
- * Get the brightness of a colour.
- * This uses the maximum value of R, G or B channel, instead of perceptual brightness.
- * @param colour Colour to get the brightness of.
- * @returns Brightness of colour.
- */
-static inline uint8_t GetColourBrightness(Colour colour)
-{
-	uint8_t rgb_max = std::max(colour.r, std::max(colour.g, colour.b));
-
-	/* Black pixel (8bpp or old 32bpp image), so use default value */
-	if (rgb_max == 0) rgb_max = DEFAULT_BRIGHTNESS;
-
-	return rgb_max;
-}
-
-/**
  * Checks if a Colours value is valid.
  *
  * @param colours The value to check
