@@ -183,7 +183,6 @@ impl DepotRef {
     }
 }
 
-#[expect(unsafe_code, reason = "field-sized access to a live depot")]
 impl DepotRef {
     record_accessors! {
         self => self.0;
@@ -193,6 +192,10 @@ impl DepotRef {
         both town, set_town: *mut Town;
         set build_date, set_build_date: CalendarDate;
     }
+}
+
+#[expect(unsafe_code, reason = "field-sized access to a live depot")]
+impl DepotRef {
     /// `name`, until it is assigned or the depot deleted.
     pub(crate) fn name(self) -> ByteSpan {
         // SAFETY: The live record's name; the borrow ends with the call.

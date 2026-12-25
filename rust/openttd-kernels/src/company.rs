@@ -321,20 +321,7 @@ impl CompanyRef {
     }
 }
 
-#[expect(
-    unsafe_code,
-    reason = "field-sized access to the live record, under the module contract"
-)]
 impl CompanyRef {
-    /// The native shell, which the native operations over a company take.
-    pub(crate) fn company(self) -> *mut OpenTTDCompany {
-        read_field!(self.0, shell)
-    }
-    /// `&c->Finances()`.
-    pub(crate) fn finances(self) -> *mut Finances {
-        // SAFETY: The record is live under `company_base`'s contract; no reference is made.
-        unsafe { &raw mut (*self.0).finances }
-    }
     record_accessors! {
         self => self.0;
         get index: CompanyID;
@@ -351,6 +338,30 @@ impl CompanyRef {
         both president_name_1, set_president_name_1: crate::strings_type::StringID;
         both president_name_2, set_president_name_2: u32;
     }
+
+    record_accessors! {
+        self => self.0, settings;
+        get engine_renew: bool;
+        get engine_renew_months: i16;
+        get engine_renew_money: u32;
+        get renew_keep_length: bool;
+    }
+}
+
+#[expect(
+    unsafe_code,
+    reason = "field-sized access to the live record, under the module contract"
+)]
+impl CompanyRef {
+    /// The native shell, which the native operations over a company take.
+    pub(crate) fn company(self) -> *mut OpenTTDCompany {
+        read_field!(self.0, shell)
+    }
+    /// `&c->Finances()`.
+    pub(crate) fn finances(self) -> *mut Finances {
+        // SAFETY: The record is live under `company_base`'s contract; no reference is made.
+        unsafe { &raw mut (*self.0).finances }
+    }
     /// `&c->infrastructure`.
     pub(crate) fn infrastructure(self) -> *mut crate::company_base::CompanyInfrastructure {
         // SAFETY: As `finances`.
@@ -360,13 +371,6 @@ impl CompanyRef {
     pub(crate) fn settings(self) -> *mut crate::settings_table::CompanySettings {
         // SAFETY: As `finances`.
         unsafe { &raw mut (*self.0).settings }
-    }
-    record_accessors! {
-        self => self.0, settings;
-        get engine_renew: bool;
-        get engine_renew_months: i16;
-        get engine_renew_money: u32;
-        get renew_keep_length: bool;
     }
     /// `&c->settings.vehicle`.
     pub(crate) fn vehicle_defaults(self) -> *mut crate::settings_table::VehicleDefaults {

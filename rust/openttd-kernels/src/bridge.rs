@@ -153,10 +153,6 @@ pub(crate) fn get_bridge_spec(i: BridgeType) -> BridgeSpecRef {
     bridge_spec(i)
 }
 
-#[expect(
-    unsafe_code,
-    reason = "field-sized loads and stores of a live spec, and the reference to its sprite tables (the module contract)"
-)]
 impl BridgeSpecRef {
     record_accessors! {
         self => self.0;
@@ -175,7 +171,13 @@ impl BridgeSpecRef {
         /// `BridgeSpec::ctrl_flags`: control flags.
         both ctrl_flags, set_ctrl_flags: ControlFlags;
     }
+}
 
+#[expect(
+    unsafe_code,
+    reason = "field-sized loads and stores of a live spec, and the reference to its sprite tables (the module contract)"
+)]
+impl BridgeSpecRef {
     /// `&BridgeSpec::material`: the string that contains the bridge description.
     pub(crate) fn material(self) -> *mut StringID {
         // SAFETY: The module contract: a place in a live element.

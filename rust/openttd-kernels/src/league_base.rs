@@ -127,10 +127,6 @@ impl LeagueTableElementRef {
     }
 }
 
-#[expect(
-    unsafe_code,
-    reason = "field-sized access to a live league table element"
-)]
 impl LeagueTableElementRef {
     record_accessors! {
         self => self.0;
@@ -140,6 +136,13 @@ impl LeagueTableElementRef {
         set company, set_company: CompanyID;
         set link, set_link: Link;
     }
+}
+
+#[expect(
+    unsafe_code,
+    reason = "field-sized access to a live league table element"
+)]
+impl LeagueTableElementRef {
     /// `text = value`, whose bytes may be the text's own.
     pub(crate) fn set_text(self, value: ByteSpan) {
         // SAFETY: The live record's text; the command's span is readable for the call.
