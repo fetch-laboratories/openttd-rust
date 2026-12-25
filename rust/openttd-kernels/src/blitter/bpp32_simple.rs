@@ -18,6 +18,7 @@ use crate::debug::debug;
 use crate::gfx_type::{Colour, PaletteID, SpriteType};
 use crate::palette::get_nearest_colour_index;
 use crate::palette_func::{adjust_brightness, get_colour_brightness};
+use crate::raw_field::record_accessors;
 use crate::spritecache_type::Sprite;
 use crate::spriteloader::{SpriteAllocator, SpriteCollection};
 use crate::sprites::{PALETTE_NEWSPAPER, PALETTE_TO_TRANSPARENT};
@@ -49,6 +50,77 @@ struct Pixel {
     v: u8,
 }
 
+/// A pixel of the rectangle that is drawn: its places in the sprite and on the screen.
+///
+/// Each channel is loaded where it is needed. Most pixels of a sprite are transparent, and for
+/// those the original reads the alpha channel alone.
+#[derive(Clone, Copy)]
+struct Place {
+    src: *const Pixel,
+    dst: *mut Colour,
+}
+
+impl Place {
+    record_accessors! {
+        self => self.src;
+        @private get a: u8;
+        @private get m: u8;
+        @private get v: u8;
+        @private get r: u8;
+        @private get g: u8;
+        @private get b: u8;
+    }
+
+    /// The colour of the sprite's pixel.
+    #[inline]
+    fn colour(self) -> Colour {
+        Colour::new(self.r(), self.g(), self.b(), self.a())
+    }
+
+    /// Replace the colour on the screen by what `colour` makes of it.
+    #[expect(unsafe_code, reason = "writes the screen")]
+    #[inline]
+    fn change(self, colour: impl FnOnce(Colour) -> Colour) {
+        // SAFETY: The contract of `blitter`: the rectangle lies in the destination.
+        unsafe { *self.dst = colour(*self.dst) };
+    }
+
+    /// Compose `colour` with the colour on the screen, by the alpha channel of the sprite.
+    #[inline]
+    fn compose(self, colour: Colour) {
+        self.change(|current| compose_colour(colour, self.a(), current));
+    }
+}
+
+/// Call `draw` for each pixel of the rectangle.
+#[inline]
+fn for_each_place(bp: &BlitterParams, zoom: ZoomLevel, draw: impl Fn(Place)) {
+    let step = scale_by_zoom(1, zoom);
+    // Find where to start reading in the source sprite
+    let skipped = bp.skip_top.wrapping_mul(bp.sprite_width);
+    let start = skipped.wrapping_add(bp.skip_left).wrapping_mul(step);
+    let mut src_line = bp.sprite.cast::<Pixel>().wrapping_offset(start as isize);
+    let mut dst_line = bp
+        .dst
+        .cast::<Colour>()
+        .wrapping_offset(bp.top.wrapping_mul(bp.pitch) as isize)
+        .wrapping_offset(bp.left as isize);
+
+    for _ in 0..bp.height {
+        let mut dst = dst_line;
+        dst_line = dst_line.wrapping_offset(bp.pitch as isize);
+
+        let mut src = src_line;
+        src_line = src_line.wrapping_offset(bp.sprite_width.wrapping_mul(step) as isize);
+
+        for _ in 0..bp.width {
+            draw(Place { src, dst });
+            dst = dst.wrapping_add(1);
+            src = src.wrapping_offset(step as isize);
+        }
+    }
+}
+
 /// `Blitter_32bppSimple::DrawColourMappingRect`.
 #[expect(unsafe_code, reason = "recolours the screen in place")]
 pub(super) fn draw_colour_mapping_rect(dst: *mut c_void, width: i32, height: i32, pal: PaletteID) {
@@ -71,75 +143,64 @@ pub(super) fn draw_colour_mapping_rect(dst: *mut c_void, width: i32, height: i32
 }
 
 impl Sprites32bpp for Simple {
-    #[expect(unsafe_code, reason = "reads the encoded sprite and writes the screen")]
+    #[expect(unsafe_code, reason = "reads the remap")]
     fn draw(bp: &BlitterParams, mode: BlitterMode, zoom: ZoomLevel) {
         let palette = CurrentPalette::get();
-        let step = scale_by_zoom(1, zoom);
-        // Find where to start reading in the source sprite
-        let skipped = bp.skip_top.wrapping_mul(bp.sprite_width);
-        let start = skipped.wrapping_add(bp.skip_left).wrapping_mul(step);
-        let mut src_line = bp.sprite.cast::<Pixel>().wrapping_offset(start as isize);
-        let mut dst_line = bp
-            .dst
-            .cast::<Colour>()
-            .wrapping_offset(bp.top.wrapping_mul(bp.pitch) as isize)
-            .wrapping_offset(bp.left as isize);
+        let remap = bp.remap;
         let remap = |index: u8| {
             // SAFETY: The contract of `blitter`: the modes that call this have a remap of 256
             // bytes.
-            unsafe { *bp.remap.add(usize::from(index)) }
+            unsafe { *remap.add(usize::from(index)) }
         };
-        // The colour of a pixel with a mapping, `None` where the remap leaves it out.
-        let remapped = |src: Pixel, current: Colour| {
-            let colour = remap(src.m);
-            (colour != 0).then(|| {
-                let colour = adjust_brightness(palette.lookup(colour), src.v);
-                compose_colour(colour, src.a, current)
-            })
+        let draw_remapped = |at: Place| {
+            let colour = remap(at.m());
+            if colour != 0 {
+                at.compose(adjust_brightness(palette.lookup(colour), at.v()));
+            }
         };
 
-        for _ in 0..bp.height {
-            let mut dst = dst_line;
-            dst_line = dst_line.wrapping_offset(bp.pitch as isize);
-
-            let mut src = src_line;
-            src_line = src_line.wrapping_offset(bp.sprite_width.wrapping_mul(step) as isize);
-
-            for _ in 0..bp.width {
-                // SAFETY: The contract of `blitter`: the rectangle lies in the sprite and in the
-                // destination.
-                let (pixel, current) = unsafe { (*src, *dst) };
-                let rgb = Colour::new(pixel.r, pixel.g, pixel.b, pixel.a);
-                let visible = pixel.a != 0;
-
-                let colour = match mode {
-                    // In case the m-channel is zero, do not remap this pixel in any way
-                    BlitterMode::ColourRemap | BlitterMode::CrashRemap if pixel.m != 0 => {
-                        remapped(pixel, current)
-                    }
-                    BlitterMode::CrashRemap => {
-                        visible.then(|| compose_colour(make_dark(rgb), pixel.a, current))
-                    }
-                    BlitterMode::BlackRemap => visible.then_some(Colour::new(0, 0, 0, 0xFF)),
-                    // Make the current colour a bit more black, so it looks like this image is
-                    // transparent
-                    BlitterMode::Transparent => {
-                        visible.then(|| make_transparent(current, 192, 256))
-                    }
-                    // Apply custom transparency remap.
-                    BlitterMode::TransparentRemap => visible.then(|| {
+        match mode {
+            BlitterMode::ColourRemap => for_each_place(bp, zoom, |at| {
+                // In case the m-channel is zero, do not remap this pixel in any way
+                if at.m() != 0 {
+                    draw_remapped(at);
+                } else if at.a() != 0 {
+                    at.compose(at.colour());
+                }
+            }),
+            BlitterMode::CrashRemap => for_each_place(bp, zoom, |at| {
+                if at.m() != 0 {
+                    draw_remapped(at);
+                } else if at.a() != 0 {
+                    at.compose(make_dark(at.colour()));
+                }
+            }),
+            BlitterMode::BlackRemap => for_each_place(bp, zoom, |at| {
+                if at.a() != 0 {
+                    at.change(|_| Colour::new(0, 0, 0, 0xFF));
+                }
+            }),
+            BlitterMode::Transparent => for_each_place(bp, zoom, |at| {
+                // Make the current colour a bit more black, so it looks like this image is
+                // transparent
+                if at.a() != 0 {
+                    at.change(|current| make_transparent(current, 192, 256));
+                }
+            }),
+            BlitterMode::TransparentRemap => for_each_place(bp, zoom, |at| {
+                // Apply custom transparency remap.
+                if at.a() != 0 {
+                    at.change(|current| {
                         let nearest = get_nearest_colour_index(current.r, current.g, current.b);
                         palette.lookup(remap(nearest))
-                    }),
-                    _ => visible.then(|| compose_colour(rgb, pixel.a, current)),
-                };
-                if let Some(colour) = colour {
-                    // SAFETY: As above.
-                    unsafe { *dst = colour };
+                    });
                 }
-                dst = dst.wrapping_add(1);
-                src = src.wrapping_offset(step as isize);
-            }
+            }),
+            _ => for_each_place(bp, zoom, |at| {
+                if at.a() != 0 {
+                    at.compose(at.colour());
+                }
+            }),
         }
     }
 
