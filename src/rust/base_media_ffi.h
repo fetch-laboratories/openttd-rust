@@ -2,7 +2,7 @@
 /** @file base_media_ffi.h The base sets and their lists (`base_media_func.rs`), the config of a graphics set (`base_media_graphics.rs`) and the CAT files of DOS music (`music.rs`). */
 #ifndef RUST_BASE_MEDIA_FFI_H
 #define RUST_BASE_MEDIA_FFI_H
-#include "../3rdparty/md5/md5.h"
+#include "../md5_type.h"
 #include "byte_span_ffi.h"
 #include "call_ffi.h"
 #include "owned_bytes.h"

@@ -57,15 +57,3 @@ bool LoadOldSaveGame(std::string_view file)
 	SetSaveLoadError(error);
 	return false;
 }
-
-std::string GetOldSaveGameName(std::string_view file)
-{
-	auto f = FioFOpenFile(file, "rb", NO_DIRECTORY);
-	if (!f.has_value()) return {};
-
-	std::string name;
-	openttd_rust_oldloader_save_game_name(*f, [](void *target, const uint8_t *bytes, size_t length) noexcept {
-		static_cast<std::string *>(target)->assign(reinterpret_cast<const char *>(bytes), length);
-	}, &name);
-	return name;
-}

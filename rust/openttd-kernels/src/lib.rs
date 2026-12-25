@@ -101,6 +101,7 @@ mod error;
 mod error_func;
 mod fileio_func;
 mod fileio_type;
+mod fios;
 mod flatset_type;
 mod fleet;
 mod fmt;

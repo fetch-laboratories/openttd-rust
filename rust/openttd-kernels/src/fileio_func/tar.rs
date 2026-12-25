@@ -414,6 +414,20 @@ fn extract_tar(tar_filename: &[u8], subdir: Subdirectory) -> bool {
     true
 }
 
+/// The files of the tar `tar_filename` in `_tar_filelist[subdir]`, in the order of the list;
+/// `None` when `_tar_list[subdir]` does not hold the tar.
+pub(crate) fn tar_files(subdir: Subdirectory, tar_filename: &[u8]) -> Option<Vec<Vec<u8>>> {
+    if !with_tar_list(subdir, |list| list.contains_key(tar_filename)) {
+        return None;
+    }
+    Some(with_tar_filelist(subdir, |list| {
+        list.iter()
+            .filter(|(_, entry)| entry.tar_filename == tar_filename)
+            .map(|(name, _)| name.clone())
+            .collect()
+    }))
+}
+
 /* Exports for the C++ facades of fileio_func.h. */
 
 /// `TarScanner::DoScan(modes)`.
@@ -454,62 +468,6 @@ pub unsafe extern "C" fn openttd_rust_extract_tar(
 ) -> u8 {
     // SAFETY: This function's contract.
     u8::from(extract_tar(unsafe { tar_filename.bytes() }, subdir))
-}
-
-/// The files of the tar `tar_filename` in `_tar_filelist[subdir]`, given to `visit` in the
-/// order of the list; 0 when `_tar_list[subdir]` does not hold the tar. `visit` scans nothing.
-///
-/// # Safety
-/// `tar_filename` views live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_tar_files(
-    subdir: Subdirectory,
-    tar_filename: ByteSpan,
-    visit: crate::news_func::Sink,
-    target: *mut c_void,
-) -> u8 {
-    // SAFETY: This function's contract.
-    let tar_filename = unsafe { tar_filename.bytes() };
-    if !with_tar_list(subdir, |list| list.contains_key(tar_filename)) {
-        return 0;
-    }
-    with_tar_filelist(subdir, |filelist| {
-        for (name, entry) in filelist {
-            if entry.tar_filename == tar_filename {
-                visit(target, name.as_ptr(), name.len());
-            }
-        }
-    });
-    1
-}
-
-/// The tar that holds the file `name` of `_tar_filelist[subdir]`, given to `sink`; 0 when none
-/// does. `sink` scans nothing.
-///
-/// # Safety
-/// `name` views live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_tar_of_file(
-    subdir: Subdirectory,
-    name: ByteSpan,
-    sink: crate::news_func::Sink,
-    target: *mut c_void,
-) -> u8 {
-    // SAFETY: This function's contract.
-    let name = unsafe { name.bytes() };
-    with_tar_filelist(subdir, |filelist| {
-        let Some(entry) = filelist.get(name) else {
-            return 0;
-        };
-        sink(
-            target,
-            entry.tar_filename.as_ptr(),
-            entry.tar_filename.len(),
-        );
-        1
-    })
 }
 
 #[cfg(test)]

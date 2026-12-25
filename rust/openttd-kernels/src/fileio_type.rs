@@ -4,22 +4,28 @@
 /// Native `AbstractFileType : uint8_t`: the different abstract types of files that the system
 /// knows about. Every underlying byte remains valid.
 #[repr(transparent)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct AbstractFileType(u8);
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AbstractFileType(u8);
 impl AbstractFileType {
+    /// nothing to do
+    pub(crate) const FT_NONE: Self = Self(0);
     /// old or new savegame
     pub(crate) const FT_SAVEGAME: Self = Self(1);
     /// old or new scenario
     pub(crate) const FT_SCENARIO: Self = Self(2);
     /// heightmap file
     pub(crate) const FT_HEIGHTMAP: Self = Self(3);
+    /// town data file
+    pub(crate) const FT_TOWN_DATA: Self = Self(4);
+    /// Invalid or unknown file type.
+    pub(crate) const FT_INVALID: Self = Self(7);
 }
 
 /// Native `DetailedFileType : uint8_t`: kinds of files in each `AbstractFileType`.
 /// Every underlying byte remains valid.
 #[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct DetailedFileType(u8);
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DetailedFileType(u8);
 crate::enum_type::impl_underlying!(DetailedFileType, u8; from_underlying);
 impl DetailedFileType {
     /// Old save game or scenario file.
@@ -30,16 +36,101 @@ impl DetailedFileType {
     pub(crate) const DFT_HEIGHTMAP_BMP: Self = Self(2);
     /// PNG file.
     pub(crate) const DFT_HEIGHTMAP_PNG: Self = Self(3);
+    /// JSON file.
+    pub(crate) const DFT_TOWN_DATA_JSON: Self = Self(4);
+    /// A drive (letter) entry.
+    pub(crate) const DFT_FIOS_DRIVE: Self = Self(5);
+    /// A parent directory entry.
+    pub(crate) const DFT_FIOS_PARENT: Self = Self(6);
+    /// A directory entry.
+    pub(crate) const DFT_FIOS_DIR: Self = Self(7);
+    /// Direct filename.
+    pub(crate) const DFT_FIOS_DIRECT: Self = Self(8);
+    /// Unknown or invalid file.
+    pub(crate) const DFT_INVALID: Self = Self(255);
 }
 
 /// Native `SaveLoadOperation : uint8_t`: operation performed on the file. Every underlying
 /// byte remains valid.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct SaveLoadOperation(u8);
+pub struct SaveLoadOperation(u8);
 impl SaveLoadOperation {
     /// File is being loaded.
     pub(crate) const SLO_LOAD: Self = Self(1);
+    /// File is being saved.
+    pub(crate) const SLO_SAVE: Self = Self(2);
+}
+
+/// `FiosType`: elements of a file system that are recognized.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FiosType {
+    /// Abstract file type.
+    pub r#abstract: AbstractFileType,
+    /// Detailed file type.
+    pub detailed: DetailedFileType,
+}
+crate::abi::layouts! {
+    fn abi_layout;
+    "FiosType" ["fios"] => FiosType { r#abstract => abstract, detailed };
+}
+
+impl FiosType {
+    const fn new(r#abstract: AbstractFileType, detailed: DetailedFileType) -> Self {
+        Self {
+            r#abstract,
+            detailed,
+        }
+    }
+
+    /// `FIOS_TYPE_DRIVE`.
+    pub(crate) const FIOS_TYPE_DRIVE: Self =
+        Self::new(AbstractFileType::FT_NONE, DetailedFileType::DFT_FIOS_DRIVE);
+    /// `FIOS_TYPE_PARENT`.
+    pub(crate) const FIOS_TYPE_PARENT: Self =
+        Self::new(AbstractFileType::FT_NONE, DetailedFileType::DFT_FIOS_PARENT);
+    /// `FIOS_TYPE_DIR`.
+    pub(crate) const FIOS_TYPE_DIR: Self =
+        Self::new(AbstractFileType::FT_NONE, DetailedFileType::DFT_FIOS_DIR);
+    /// `FIOS_TYPE_FILE`.
+    pub(crate) const FIOS_TYPE_FILE: Self = Self::new(
+        AbstractFileType::FT_SAVEGAME,
+        DetailedFileType::DFT_GAME_FILE,
+    );
+    /// `FIOS_TYPE_OLDFILE`.
+    pub(crate) const FIOS_TYPE_OLDFILE: Self = Self::new(
+        AbstractFileType::FT_SAVEGAME,
+        DetailedFileType::DFT_OLD_GAME_FILE,
+    );
+    /// `FIOS_TYPE_SCENARIO`.
+    pub(crate) const FIOS_TYPE_SCENARIO: Self = Self::new(
+        AbstractFileType::FT_SCENARIO,
+        DetailedFileType::DFT_GAME_FILE,
+    );
+    /// `FIOS_TYPE_OLD_SCENARIO`.
+    pub(crate) const FIOS_TYPE_OLD_SCENARIO: Self = Self::new(
+        AbstractFileType::FT_SCENARIO,
+        DetailedFileType::DFT_OLD_GAME_FILE,
+    );
+    /// `FIOS_TYPE_PNG`.
+    pub(crate) const FIOS_TYPE_PNG: Self = Self::new(
+        AbstractFileType::FT_HEIGHTMAP,
+        DetailedFileType::DFT_HEIGHTMAP_PNG,
+    );
+    /// `FIOS_TYPE_BMP`.
+    pub(crate) const FIOS_TYPE_BMP: Self = Self::new(
+        AbstractFileType::FT_HEIGHTMAP,
+        DetailedFileType::DFT_HEIGHTMAP_BMP,
+    );
+    /// `FIOS_TYPE_JSON`.
+    pub(crate) const FIOS_TYPE_JSON: Self = Self::new(
+        AbstractFileType::FT_TOWN_DATA,
+        DetailedFileType::DFT_TOWN_DATA_JSON,
+    );
+    /// `FIOS_TYPE_INVALID`.
+    pub(crate) const FIOS_TYPE_INVALID: Self =
+        Self::new(AbstractFileType::FT_INVALID, DetailedFileType::DFT_INVALID);
 }
 
 /// Native `Subdirectory : uint8_t`: the different kinds of subdirectories `OpenTTD` uses.

@@ -65,14 +65,6 @@ public:
 	void GetConsoleList(std::string &output, bool newest_only) const { openttd_rust_script_scanner_get_console_list(this->registry.get(), &output, newest_only); }
 
 	/**
-	 * Check whether we have a script with the exact characteristics as ci.
-	 * @param ci The characteristics to search on (shortname and md5sum).
-	 * @param md5sum Whether to check the MD5 checksum.
-	 * @return True iff we have a script matching.
-	 */
-	bool HasScript(const struct ContentInfo &ci, bool md5sum);
-
-	/**
 	 * Find a script of a #ContentInfo
 	 * @param ci The information to compare to.
 	 * @param md5sum Whether to check the MD5 checksum.

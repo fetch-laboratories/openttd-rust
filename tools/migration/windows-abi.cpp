@@ -16,6 +16,7 @@
 #include "company_base.h"
 #include "company_manager_face.h"
 #include "economy_base.h"
+#include "fios.h"
 #include "roadstop_base.h"
 #include "tests/fixture_map.hpp"
 #include "ground_vehicle.hpp"

@@ -21,14 +21,20 @@
 //! reference into the registry or a record is live across it.
 
 use std::ffi::c_void;
+use std::ops::ControlFlow;
 
+use crate::byte_strings::native_str_equals_ignore_case;
 use crate::debug::{Bytes, debug};
+use crate::fileio_func::scan::{FileScanner, Scan};
+use crate::fileio_func::tar::tar_files;
+use crate::fileio_func::{PATHSEPCHAR, fio_fopen_file};
 use crate::fileio_type::Subdirectory;
 use crate::fmt::compute_width;
 use crate::game_state::GameState;
 use crate::industrytype::NativeVec;
-use crate::md5::{MD5_HASH_BYTES, MD5Hash};
+use crate::md5::{MD5_HASH_BYTES, MD5Hash, md5_of_file};
 use crate::script_info::{Info, ScriptInfo, ScriptInfoKind};
+use crate::script_instance::ScriptUnwind;
 use crate::services::ByteSpan;
 use crate::tcp_content_type::ContentInfo;
 
@@ -61,48 +67,27 @@ pub struct ScriptScanner {
     _private: [u8; 0],
 }
 
-/// The native leaves the registry and the AI and Game cores call.
-#[derive(Debug)]
-#[repr(C)]
-pub struct Services {
-    /// The shared table. Only [`Services::shared`] dereferences it.
-    pub shared: *const crate::services::Services,
-    /// `std::make_unique<AIScannerInfo>()` stored in the slot, then its `Initialize`.
-    pub ai_scanner_info_new:
-        extern "C" fn(*mut crate::script_instance::ScriptUnwind, *mut *mut ScriptScanner) -> bool,
-    /// `std::make_unique<AIScannerLibrary>()` stored in the slot, then its `Initialize`.
-    pub ai_scanner_library_new:
-        extern "C" fn(*mut crate::script_instance::ScriptUnwind, *mut *mut ScriptScanner) -> bool,
-    /// `std::make_unique<GameScannerInfo>()` stored in the slot, then its `Initialize`.
-    pub game_scanner_info_new:
-        extern "C" fn(*mut crate::script_instance::ScriptUnwind, *mut *mut ScriptScanner) -> bool,
-    /// `std::make_unique<GameScannerLibrary>()` stored in the slot, then its `Initialize`.
-    pub game_scanner_library_new:
-        extern "C" fn(*mut crate::script_instance::ScriptUnwind, *mut *mut ScriptScanner) -> bool,
-    /// `delete info`: destroy a script's shell, which frees its record.
-    pub info_delete: extern "C" fn(*mut ScriptInfo),
-    /// `ScriptScanner::RescanDir` of the scanner.
-    pub rescan_dir:
-        extern "C" fn(*mut crate::script_instance::ScriptUnwind, *mut ScriptScanner) -> bool,
-    /// `delete scanner`: destroy a scanner's shell, which frees its registry.
-    pub scanner_delete: extern "C" fn(*mut ScriptScanner),
-    /// `ScriptFileChecksumCreator` over a script's files in `dir`: those in its tar, or the
-    /// `.nut` files of its main script's directory, combined by exclusive or.
-    pub script_checksum: extern "C" fn(Subdirectory, ByteSpan, ByteSpan, *mut MD5Hash),
-}
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDScriptScannerServices" ["probe"] => Services {
-        shared,
-        ai_scanner_info_new,
-        ai_scanner_library_new,
-        game_scanner_info_new,
-        game_scanner_library_new,
-        info_delete,
-        rescan_dir,
-        scanner_delete,
-        script_checksum,
-    };
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The native leaves the registry and the AI and Game cores call.
+    "OpenTTDScriptScannerServices" ["script_scanner"] => pub struct Services {
+        /// `std::make_unique<AIScannerInfo>()` stored in the slot, then its `Initialize`.
+        pub ai_scanner_info_new: extern "C" fn(*mut ScriptUnwind, *mut *mut ScriptScanner) -> u8,
+        /// `std::make_unique<AIScannerLibrary>()` stored in the slot, then its `Initialize`.
+        pub ai_scanner_library_new: extern "C" fn(*mut ScriptUnwind, *mut *mut ScriptScanner) -> u8,
+        /// `std::make_unique<GameScannerInfo>()` stored in the slot, then its `Initialize`.
+        pub game_scanner_info_new: extern "C" fn(*mut ScriptUnwind, *mut *mut ScriptScanner) -> u8,
+        /// `std::make_unique<GameScannerLibrary>()` stored in the slot, then its `Initialize`.
+        pub game_scanner_library_new: extern "C" fn(*mut ScriptUnwind, *mut *mut ScriptScanner) -> u8,
+        /// `delete info`: destroy a script's shell, which frees its record.
+        pub info_delete: extern "C" fn(*mut ScriptInfo),
+        /// `ScriptScanner::RescanDir` of the scanner.
+        pub rescan_dir: extern "C" fn(*mut ScriptUnwind, *mut ScriptScanner) -> u8,
+        /// `delete scanner`: destroy a scanner's shell, which frees its registry.
+        pub scanner_delete: extern "C" fn(*mut ScriptScanner),
+        /// The shared table. Only [`Services::shared`] dereferences it.
+        pub shared: *const crate::services::Services,
+    }
 }
 impl Services {
     /// The shared table.
@@ -172,6 +157,16 @@ impl ScriptInfoKind {
             Self::AI_LIBRARY => b"AI Libraries",
             Self::GAME_INFO => b"Game Scripts",
             _ => b"GS Libraries",
+        }
+    }
+
+    /// `GetDirectory`: the directory to scan in.
+    const fn directory(self) -> Subdirectory {
+        match self {
+            Self::AI_INFO => Subdirectory::AI_DIR,
+            Self::AI_LIBRARY => Subdirectory::AI_LIBRARY_DIR,
+            Self::GAME_INFO => Subdirectory::GAME_DIR,
+            _ => Subdirectory::GAME_LIBRARY_DIR,
         }
     }
 }
@@ -364,18 +359,12 @@ impl Registry {
     }
 
     /// `ScriptScanner::HasScript` and `FindMainScript`: the first script in the list order
-    /// that matches the content `ci` (its ID and checksum), whose files are in the scanner's
-    /// directory `dir`, or null.
-    fn find_same_script(
-        &self,
-        s: &Services,
-        ci: ContentKey,
-        md5sum: bool,
-        dir: Subdirectory,
-    ) -> *const Info {
+    /// that matches the content `ci` (its ID and checksum), or null.
+    fn find_same_script(&self, ci: &ContentInfo, md5sum: bool) -> *const Info {
+        let dir = self.kind.directory();
         self.info_list
             .iter()
-            .find(|item| is_same_script(s, ci, md5sum, item.info, dir))
+            .find(|item| is_same_script(ci, md5sum, item.info, dir))
             .map_or(std::ptr::null(), |item| item.info.cast_const())
     }
 
@@ -410,41 +399,101 @@ impl Registry {
     }
 }
 
-/// The fields of a `ContentInfo` that `IsSameScript` compares.
-#[derive(Clone, Copy)]
-pub(crate) struct ContentKey {
-    pub unique_id: u32,
-    pub md5sum: MD5Hash,
+/// `AI::HasAI`, `AI::HasAILibrary`, `Game::HasGame` and `Game::HasGameLibrary`: check whether we
+/// have a script of `kind` with the exact characteristics as `ci`. `md5sum` is whether to check
+/// the MD5 checksum. The original reads the scanner without a check, as [`find_info`].
+#[expect(unsafe_code, reason = "a borrow of the live registry")]
+pub(crate) fn has_script(kind: ScriptInfoKind, ci: &ContentInfo, md5sum: bool) -> bool {
+    // SAFETY: The registry is live while its scanner exists, and the search changes none.
+    let registry = unsafe { &*registry(kind) };
+    !registry.find_same_script(ci, md5sum).is_null()
 }
-impl ContentKey {
-    /// The key of a live content record, read field by field.
-    ///
-    /// # Safety
-    /// `ci` points to a live content record.
-    #[allow(unsafe_code, reason = "two field-sized loads of the native record")]
-    unsafe fn of(ci: *const ContentInfo) -> Self {
-        // SAFETY: The caller's contract.
-        unsafe {
-            Self {
-                unique_id: (*ci).unique_id,
-                md5sum: (*ci).md5sum,
+
+/// `ScriptFileChecksumCreator`: the exclusive or of the checksums of a script's files.
+struct ScriptFileChecksumCreator {
+    /// The final md5sum.
+    md5sum: MD5Hash,
+    /// The directory to look in.
+    dir: Subdirectory,
+}
+
+impl ScriptFileChecksumCreator {
+    /// Add the file and calculate the md5 sum.
+    fn add(&mut self, filename: &[u8]) -> bool {
+        // Open the file ...
+        let mut size = 0;
+        let Some(mut f) = fio_fopen_file(filename, b"rb", self.dir, Some(&mut size)) else {
+            return false;
+        };
+
+        // ... calculate md5sum...
+        let tmp_md5sum = md5_of_file(&mut f, size);
+
+        // ... and xor it to the overall md5sum.
+        for (byte, tmp) in self.md5sum.iter_mut().zip(tmp_md5sum) {
+            *byte ^= tmp;
+        }
+
+        true
+    }
+}
+
+impl FileScanner for ScriptFileChecksumCreator {
+    fn add_file(
+        &mut self,
+        _subdir: Subdirectory,
+        filename: &[u8],
+        _basepath_length: usize,
+        _tar_filename: &[u8],
+    ) -> ControlFlow<(), bool> {
+        ControlFlow::Continue(self.add(filename))
+    }
+}
+
+/// The checksum `IsSameScript` compares: of the script's files in its tar, or of the `.nut` files
+/// beside its main script. `tar_file` is the tar file the script was in, if any.
+fn script_checksum(dir: Subdirectory, tar_file: &[u8], main_script: &[u8]) -> MD5Hash {
+    let mut checksum = ScriptFileChecksumCreator {
+        md5sum: [0; MD5_HASH_BYTES],
+        dir,
+    };
+    let files = if tar_file.is_empty() {
+        None
+    } else {
+        tar_files(dir, tar_file)
+    };
+    if let Some(files) = files {
+        // The main script is in a tar file, so find all files that
+        // are in the same tar and add them to the MD5 checksumming.
+        for name in &files {
+            // Check the extension.
+            let ext = name.iter().rposition(|&c| c == b'.');
+            if ext.is_some_and(|ext| native_str_equals_ignore_case(&name[ext..], b".nut")) {
+                checksum.add(name);
             }
         }
+    } else {
+        // There'll always be at least 1 path separator character in a script
+        // main script name as the search algorithm requires the main script to
+        // be in a subdirectory of the script directory; so <dir>/<path>/main.nut.
+        let separator = main_script.iter().rposition(|&c| c == PATHSEPCHAR);
+        let path = &main_script[..separator.unwrap_or(main_script.len())];
+        Scan {
+            scanner: &mut checksum,
+            extension: b".nut",
+        }
+        .scan_directory(path, true)
+        .unwrap_or_else(|end| end.terminate());
     }
+    checksum.md5sum
 }
 
 /// `IsSameScript`: whether `info` is the script `ci` describes, by its short name's ID and,
 /// when `md5sum` is set, its files' checksum.
 #[allow(unsafe_code, reason = "reads the fields of a record the registry owns")]
-fn is_same_script(
-    s: &Services,
-    ci: ContentKey,
-    md5sum: bool,
-    info: *const Info,
-    dir: Subdirectory,
-) -> bool {
+fn is_same_script(ci: &ContentInfo, md5sum: bool, info: *const Info, dir: Subdirectory) -> bool {
     // SAFETY (every field read below): `info` is a live record the registry owns; each
-    // borrow is one field's, and ends before the checksum leaf, which reaches no record.
+    // borrow is one field's, and the checksum reads files alone.
     let short_name = unsafe { (*info).short_name.as_slice() };
     let mut id: u32 = 0;
     let str = &short_name[..short_name.len().min(4)];
@@ -459,11 +508,9 @@ fn is_same_script(
         return true;
     }
 
-    let mut checksum: MD5Hash = [0; MD5_HASH_BYTES];
-    let tar_file = ByteSpan::of(unsafe { (*info).tar_file.as_slice() });
-    let main_script = ByteSpan::of(unsafe { (*info).main_script.as_slice() });
-    (s.script_checksum)(dir, tar_file, main_script, &raw mut checksum);
-    ci.md5sum == checksum
+    let tar_file = unsafe { (*info).tar_file.as_slice() };
+    let main_script = unsafe { (*info).main_script.as_slice() };
+    ci.md5sum == script_checksum(dir, tar_file, main_script)
 }
 
 /// The shell's allocation of its registry.
@@ -550,40 +597,20 @@ pub unsafe extern "C" fn openttd_rust_script_scanner_get_console_list(
     unsafe { (*registry).get_console_list(output, newest_only) };
 }
 
-/// `ScriptScanner::HasScript`: check whether we have a script with the exact
-/// characteristics as `ci`. `dir` is the shell's `GetDirectory()`.
+/// `ScriptScanner::FindMainScript`: the record of the first script matching `ci`, whose main
+/// script C++ returns, or null.
 ///
 /// # Safety
 /// `registry` is the shell's live registry and `ci` a live content record.
 #[allow(unsafe_code, reason = "the exported symbol and the shell's registry")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_script_scanner_has_script(
-    registry: *const Registry,
-    s: &Services,
-    ci: *const ContentInfo,
-    md5sum: bool,
-    dir: Subdirectory,
-) -> u8 {
-    // SAFETY: The caller's contract; the checksum leaf reaches neither.
-    u8::from(!unsafe { (*registry).find_same_script(s, ContentKey::of(ci), md5sum, dir) }.is_null())
-}
-
-/// `ScriptScanner::FindMainScript`: the record of the first script matching `ci`, whose main
-/// script C++ returns, or null.
-///
-/// # Safety
-/// As [`openttd_rust_script_scanner_has_script`].
-#[allow(unsafe_code, reason = "the exported symbol and the shell's registry")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_script_scanner_find_main_script(
     registry: *const Registry,
-    s: &Services,
     ci: *const ContentInfo,
     md5sum: bool,
-    dir: Subdirectory,
 ) -> *const Info {
-    // SAFETY: The caller's contract; the checksum leaf reaches neither.
-    unsafe { (*registry).find_same_script(s, ContentKey::of(ci), md5sum, dir) }
+    // SAFETY: The caller's contract; the search reads files and changes neither.
+    unsafe { (*registry).find_same_script(&*ci, md5sum) }
 }
 
 /// `AIScannerLibrary::FindLibrary` and `GameScannerLibrary::FindLibrary`: the shell of the
@@ -622,12 +649,11 @@ mod tests {
 
     use super::*;
     use crate::company_type::Owner;
+    use crate::fileio_func::fixture::{TestSearchPaths, tar_entry};
     use crate::openttd::GameMode;
     use crate::script_info::{openttd_rust_script_info_free, openttd_rust_script_info_new};
+    use crate::test_kit::TestDir;
     use std::cell::{Cell, RefCell};
-
-    /// A checksum call: its directory, tar file and main script.
-    type ChecksumCall = (Subdirectory, Vec<u8>, Vec<u8>);
 
     /// A shell `info_delete` destroyed, with the registry's lists' lengths and its dummy at
     /// the call.
@@ -647,9 +673,6 @@ mod tests {
         static OBSERVED: Cell<*const Registry> = const { Cell::new(std::ptr::null()) };
         /// The records of the shells, freed as a shell destructor frees its own.
         static RECORDS: RefCell<Vec<(*mut ScriptInfo, *mut Info)>> = const { RefCell::new(Vec::new()) };
-        /// The checksum the recording leaf returns, and its calls' directories and files.
-        static CHECKSUM: Cell<MD5Hash> = const { Cell::new([0; 16]) };
-        static CHECKSUMS: RefCell<Vec<ChecksumCall>> = const { RefCell::new(Vec::new()) };
         static DEVELOPER_TOOLS: Cell<bool> = const { Cell::new(false) };
     }
 
@@ -682,21 +705,6 @@ mod tests {
         unsafe { openttd_rust_script_info_free(record) };
     }
 
-    #[allow(
-        unsafe_code,
-        reason = "the test builds and frees the records and states it passes"
-    )]
-    extern "C" fn checksum(dir: Subdirectory, tar: ByteSpan, main: ByteSpan, out: *mut MD5Hash) {
-        // SAFETY: The registry passes live record spans and its own hash.
-        unsafe {
-            CHECKSUMS.with(|c| {
-                c.borrow_mut()
-                    .push((dir, tar.bytes().to_vec(), main.bytes().to_vec()));
-            });
-            *out = CHECKSUM.get();
-        }
-    }
-
     /// [`Registry::reset`] of the test's registry, which the recording leaf observes through
     /// the same pointer.
     #[allow(unsafe_code, reason = "the test resets its own registry")]
@@ -708,7 +716,6 @@ mod tests {
     }
 
     fn services() -> Services {
-        use crate::test_tables::{unreachable1, unreachable2};
         let shared = Box::leak(Box::new(crate::services::Services {
             settings: Box::leak(Box::new(crate::settings_type::SettingAddresses {
                 ai_developer_tools: DEVELOPER_TOOLS.with(Cell::as_ptr).cast_const(),
@@ -718,14 +725,8 @@ mod tests {
         }));
         Services {
             shared,
-            ai_scanner_info_new: unreachable2,
-            ai_scanner_library_new: unreachable2,
-            game_scanner_info_new: unreachable2,
-            game_scanner_library_new: unreachable2,
             info_delete: delete,
-            rescan_dir: unreachable2,
-            scanner_delete: unreachable1,
-            script_checksum: checksum,
+            ..Services::TEST_TABLE
         }
     }
 
@@ -793,73 +794,77 @@ mod tests {
     }
 
     /// Test 5: the content ID is the short name's first four bytes, little-endian; without
-    /// `md5sum` it matches by ID alone, with no checksum; with it the files' checksum decides.
+    /// `md5sum` it matches by ID alone. With it the checksum decides: the exclusive or of those
+    /// of the `.nut` files, of the script's tar, or of its folder and the folders below where
+    /// there is no tar or none the game knows.
     #[test]
-    #[allow(
-        unsafe_code,
-        reason = "the test builds and frees the records and states it passes"
-    )]
+    #[expect(unsafe_code, reason = "the test builds and frees the record it passes")]
     fn same_script_by_id_and_checksum() {
-        let s = services();
-        let info = script(2, ScriptInfoKind::AI_INFO, b"Name", 1);
-        // SAFETY: The record is live, and no other reference reaches it.
-        unsafe {
-            (*info).short_name = NativeVec::from_vec(b"ABCD".to_vec());
-            (*info).tar_file = NativeVec::from_vec(b"t.tar".to_vec());
+        let dir = TestDir::new();
+        let _paths = TestSearchPaths::new(&[&dir]);
+        for (name, contents) in [
+            ("ai/loose/main.nut", &b"one"[..]),
+            ("ai/loose/sub/more.NUT", b"two"),
+            ("ai/loose/empty.nut", b""),
+            ("ai/loose/readme.txt", b"three"),
+        ] {
+            dir.write(name, contents);
         }
-        let mut ci = ContentKey {
-            unique_id: 0x4443_4241,
-            md5sum: [7; 16],
+        let tar = [
+            tar_entry("script/main.nut", b'0', b"one"),
+            tar_entry("script/lang/notes.txt", b'0', b"three"),
+            tar_entry("script/z.nut", b'0', b"four"),
+        ];
+        let tar = dir.write("ai/script.tar", &tar.concat());
+        assert!(crate::fileio_func::tar::add_file(
+            Subdirectory::AI_DIR,
+            &tar
+        ));
+        // The MD5 digests of the contents, by `md5sum`: f97c5d29941bfb1b2fdab0874906ab82 of
+        // "one", b8a9f715dbb64fd5c56e7783c6820a61 of "two", d41d8cd98f00b204e9800998ecf8427e of
+        // nothing and 8cbad96aced40b3838dd9f07f6ef5772 of "four".
+        let loose: MD5Hash = 0x95c8_26e5_c0ad_06ca_0334_ce9c_637c_e39d_u128.to_be_bytes();
+        let in_tar: MD5Hash = 0x75c6_8443_5acf_f023_1707_2f80_bfe9_fcf0_u128.to_be_bytes();
+
+        let info = script(2, ScriptInfoKind::AI_INFO, b"Name", 1);
+        let set = |short_name: &[u8], tar_file: &[u8], main_script: &[u8]| {
+            // SAFETY: The record is live, and no other reference reaches it.
+            unsafe {
+                (*info).short_name = NativeVec::from_vec(short_name.to_vec());
+                (*info).tar_file = NativeVec::from_vec(tar_file.to_vec());
+                (*info).main_script = NativeVec::from_vec(main_script.to_vec());
+            }
         };
-        CHECKSUMS.with(|c| c.borrow_mut().clear());
-        assert!(is_same_script(
-            &s,
-            ci,
-            false,
-            info,
-            Subdirectory::BASESET_DIR
-        ));
-        assert!(CHECKSUMS.with(|c| c.borrow().is_empty()));
-        CHECKSUM.set([7; 16]);
-        assert!(is_same_script(&s, ci, true, info, Subdirectory::NEWGRF_DIR));
-        CHECKSUM.set([8; 16]);
-        assert!(!is_same_script(
-            &s,
-            ci,
-            true,
-            info,
-            Subdirectory::NEWGRF_DIR
-        ));
-        assert_eq!(
-            CHECKSUMS.with(|c| c.borrow().clone()),
-            vec![
-                (
-                    Subdirectory::NEWGRF_DIR,
-                    b"t.tar".to_vec(),
-                    b"ai/2/main.nut".to_vec()
-                );
-                2
-            ]
-        );
-        ci.unique_id = 0x4443_4242;
-        assert!(!is_same_script(
-            &s,
-            ci,
-            false,
-            info,
-            Subdirectory::BASESET_DIR
-        ));
+        let same = |unique_id, md5sum: Option<MD5Hash>| {
+            let ci = ContentInfo {
+                r#type: 3,
+                id: 1,
+                filesize: 1,
+                unique_id,
+                md5sum: md5sum.unwrap_or([7; 16]),
+                state: 0,
+                upgrade: false,
+            };
+            is_same_script(&ci, md5sum.is_some(), info, Subdirectory::AI_DIR)
+        };
+        let main_script = dir.name("ai/loose/main.nut");
+        set(b"ABCD", b"", &main_script);
+        assert!(same(0x4443_4241, None));
+        assert!(!same(0x4443_4242, None));
+        assert!(same(0x4443_4241, Some(loose)));
+        assert!(!same(0x4443_4242, Some(loose)));
+        assert!(!same(0x4443_4241, Some(in_tar)));
+        // A tar the game does not know leaves the folder of the main script.
+        set(b"ABCD", b"unknown.tar", &main_script);
+        assert!(same(0x4443_4241, Some(loose)));
+        let separator = std::path::MAIN_SEPARATOR;
+        let member = format!("{separator}script{separator}main.nut");
+        set(b"ABCD", &tar, &[&*tar, member.as_bytes()].concat());
+        assert!(same(0x4443_4241, Some(in_tar)));
         // A short name of more than four bytes uses its first four.
-        // SAFETY: As above.
-        unsafe { (*info).short_name = NativeVec::from_vec(b"ABCDE".to_vec()) };
-        ci.unique_id = 0x4443_4241;
-        assert!(is_same_script(
-            &s,
-            ci,
-            false,
-            info,
-            Subdirectory::BASESET_DIR
-        ));
+        set(b"ABCDE", b"", &main_script);
+        assert!(same(0x4443_4241, None));
+
         RECORDS.with(|r| r.borrow_mut().clear());
         // SAFETY: The record is the test's own.
         unsafe { openttd_rust_script_info_free(info) };

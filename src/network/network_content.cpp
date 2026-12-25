@@ -19,8 +19,9 @@
 #include "../timer/timer.h"
 #include "../timer/timer_window.h"
 #include "network_content.h"
-#include "../rust/network_content_table.h"
+#include "../rust/network_content_ffi.h"
 #include "../rust/string_services.h"
+#include "abi-table-network_content.h"
 
 #include "table/strings.h"
 
@@ -34,46 +35,10 @@
 
 #include "../safeguards.h"
 
-extern bool HasScenario(const ContentInfo &ci, bool md5sum);
-
 /** The client we use to connect to the server. */
 ClientNetworkContentSocketHandler _network_content_client;
 
 static const OpenTTDContentServices &S() noexcept { return GetRustContentServices(); }
-
-/** Wrapper function for the HasProc */
-static bool HasGRFConfig(const ContentInfo &ci, bool md5sum)
-{
-	return FindGRFConfig(std::byteswap(ci.unique_id), md5sum ? FGCM_EXACT : FGCM_ANY, md5sum ? &ci.md5sum : nullptr) != nullptr;
-}
-
-/**
- * Check whether a function piece of content is locally known.
- * Matches on the unique ID and possibly the MD5 checksum.
- * @param ci     the content info to search for
- * @param md5sum also match the MD5 checksum?
- * @return true iff it's known
- */
-using HasContentProc = bool(const ContentInfo &ci, bool md5sum);
-
-/**
- * Get the has-content check function for the given content type. Rust answers for the base sets itself.
- * @param type Content type to get check function for.
- * @return Check function pointer.
- */
-static HasContentProc *GetHasContentProcforContentType(ContentType type)
-{
-	switch (type) {
-		case CONTENT_TYPE_NEWGRF: return HasGRFConfig;
-		case CONTENT_TYPE_AI: return AI::HasAI;
-		case CONTENT_TYPE_AI_LIBRARY: return AI::HasAILibrary;
-		case CONTENT_TYPE_GAME: return Game::HasGame;
-		case CONTENT_TYPE_GAME_LIBRARY: return Game::HasGameLibrary;
-		case CONTENT_TYPE_SCENARIO: return HasScenario;
-		case CONTENT_TYPE_HEIGHTMAP: return HasScenario;
-		default: return nullptr;
-	}
-}
 
 /**
  * Determine the full filename of a piece of content information
@@ -277,33 +242,31 @@ const OpenTTDContentServices &GetRustContentServices() noexcept
 		.dependencies = [](const OpenTTDContentInfo *ci) noexcept { auto &d = static_cast<const ContentInfo *>(ci)->dependencies; return OpenTTDContentIdSpan{d.data(), d.size()}; },
 		.dependency_push = [](OpenTTDContentInfo *ci, ContentID id) noexcept { Info(ci).dependencies.push_back(id); },
 		.description = [](OpenTTDContentInfo *ci) noexcept -> void * { return &Info(ci).description; },
-		.extract = [](const OpenTTDContentInfo *ci) noexcept { return ExtractDownload(static_cast<const ContentInfo &>(*ci)); },
+		.extract = [](const OpenTTDContentInfo *ci) noexcept -> uint8_t { return ExtractDownload(static_cast<const ContentInfo &>(*ci)); },
 		.file_close = []() noexcept { c.cur_file.reset(); },
-		.file_create = [](const OpenTTDContentInfo *ci) noexcept {
+		.file_create = [](const OpenTTDContentInfo *ci) noexcept -> uint8_t {
 			std::string filename = GetFullFilename(static_cast<const ContentInfo &>(*ci), true);
 			return !filename.empty() && (c.cur_file = FileHandle::Open(filename, "wb")).has_value();
 		},
-		.file_open = []() noexcept { return c.cur_file.has_value(); },
+		.file_open = []() noexcept -> uint8_t { return c.cur_file.has_value(); },
 		.file_write = [](const uint8_t *data, size_t length) noexcept { return fwrite(data, 1, length, *c.cur_file); },
 		.filename = [](OpenTTDContentInfo *ci) noexcept -> void * { return &Info(ci).filename; },
-		.get_has_content_proc_for_content_type = [](ContentType type) noexcept { return reinterpret_cast<OpenTTDHasContentProc *>(GetHasContentProcforContentType(type)); },
-		.has_content_proc = [](OpenTTDHasContentProc *proc, const OpenTTDContentInfo *ci, bool md5sum) noexcept { return reinterpret_cast<HasContentProc *>(proc)(static_cast<const ContentInfo &>(*ci), md5sum); },
 		.http_get = [](OpenTTDByteSpan url) noexcept { NetworkHTTPSocketHandler::Connect({reinterpret_cast<const char *>(url.data), url.size}, &c); },
 		.http_mirror = [](OpenTTDByteSpan request) noexcept { NetworkHTTPSocketHandler::Connect(NetworkContentMirrorUriString(), &c, std::string(reinterpret_cast<const char *>(request.data), request.size)); },
 		.info_assign = [](OpenTTDContentInfo *to, const OpenTTDContentInfo *from) noexcept { Info(to) = static_cast<const ContentInfo &>(*from); },
 		.info_delete = [](OpenTTDContentInfo *ci) noexcept { delete &Info(ci); },
 		.info_new = []() noexcept -> OpenTTDContentInfo * { return new ContentInfo(); },
-		.list_get = [](ContentVector *cv, size_t i) noexcept -> OpenTTDContentInfo * { return (*cv)[i].get(); },
-		.list_release = [](ContentVector *cv, size_t i) noexcept -> OpenTTDContentInfo * { return (*cv)[i].release(); },
-		.list_size = [](const ContentVector *cv) noexcept { return cv->size(); },
+		.list_get = [](void *cv, size_t i) noexcept -> OpenTTDContentInfo * { return (*static_cast<ContentVector *>(cv))[i].get(); },
+		.list_release = [](void *cv, size_t i) noexcept -> OpenTTDContentInfo * { return (*static_cast<ContentVector *>(cv))[i].release(); },
+		.list_size = [](const void *cv) noexcept { return static_cast<const ContentVector *>(cv)->size(); },
 		.name = [](OpenTTDContentInfo *ci) noexcept -> void * { return &Info(ci).name; },
 		.queue_reset = []() noexcept { _request_queue_timeout.Reset(); },
 		.string_assign = [](void *to, const void *from) noexcept { *static_cast<std::string *>(to) = *static_cast<const std::string *>(from); },
-		.string_empty = [](const void *text) noexcept { return static_cast<const std::string *>(text)->empty(); },
+		.string_empty = [](const void *text) noexcept -> uint8_t { return static_cast<const std::string *>(text)->empty(); },
 		.tag = [](OpenTTDContentInfo *ci) noexcept -> void * { return &Info(ci).tags.emplace_back(); },
 		.tcp = &GetRustNetworkTcpServices(),
 		.tcp_close = []() noexcept { c.NetworkTCPSocketHandler::CloseConnection(); },
-		.tree_push = [](ConstContentVector *tree, const OpenTTDContentInfo *ci) noexcept { tree->push_back(static_cast<const ContentInfo *>(ci)); },
+		.tree_push = [](void *tree, const OpenTTDContentInfo *ci) noexcept { static_cast<ConstContentVector *>(tree)->push_back(static_cast<const ContentInfo *>(ci)); },
 		.url = [](OpenTTDContentInfo *ci) noexcept -> void * { return &Info(ci).url; },
 		.version = [](OpenTTDContentInfo *ci) noexcept -> void * { return &Info(ci).version; },
 	};

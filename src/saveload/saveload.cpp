@@ -1618,7 +1618,7 @@ void FileToSaveLoad::SetMode(const FiosType &ft, SaveLoadOperation fop)
 void FileToSaveLoad::Set(const FiosItem &item)
 {
 	this->SetMode(item.type);
-	this->name = item.name;
+	this->name = RustBytesView(item.name);
 	this->title = item.title;
 }
 
