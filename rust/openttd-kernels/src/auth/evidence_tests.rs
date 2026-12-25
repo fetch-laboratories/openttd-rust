@@ -577,25 +577,16 @@ impl Endpoint {
         unsafe {
             let mut message = unhex(a);
             let mut mac = [0; X25519_MAC_SIZE];
-            let mut ok = 1;
+            let stream = (*this).stream;
+            let mut ok = true;
             if encrypt {
-                openttd_rust_auth_stream_encrypt(
-                    (*this).stream,
-                    mac.as_mut_ptr(),
-                    message.as_mut_ptr(),
-                    message.len(),
-                );
+                (*stream).encrypt(mac.as_mut_ptr(), &mut message);
             } else {
                 let tag = unhex(b);
                 mac[..tag.len()].copy_from_slice(&tag);
-                ok = openttd_rust_auth_stream_decrypt(
-                    (*this).stream,
-                    mac.as_ptr(),
-                    message.as_mut_ptr(),
-                    message.len(),
-                );
+                ok = (*stream).decrypt(&mac, &mut message);
             }
-            format!("{ok} {} {}", hex(&mac), hex(&message))
+            format!("{} {} {}", u8::from(ok), hex(&mac), hex(&message))
         }
     }
     /// The stream of the direction the recorded side names: 0 client to server, otherwise
