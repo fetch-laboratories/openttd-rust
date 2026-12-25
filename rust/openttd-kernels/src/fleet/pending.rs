@@ -170,7 +170,7 @@ pub(crate) unsafe fn drain(w: &TransactionServices, g: &GroupServices) {
         // SAFETY: The body uses the temporary only within its call and hands its pointer only to
         // synchronous command bodies, as `with_cost` requires.
         unsafe {
-            crate::fleet::transactions::with_cost(base.cost, |res| {
+            crate::command::with_cost(base.cost, |res| {
                 crate::fleet::transactions::command(
                     base,
                     res,
