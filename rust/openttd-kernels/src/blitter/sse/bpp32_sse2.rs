@@ -178,30 +178,36 @@ fn encode(
             let row = &pixels[y * width..][..width];
             // Count the number of transparent pixels from the left, and from the right.
             let transparent = |pixel: &&spriteloader::CommonPixel| pixel.a == 0;
-            let left = row.iter().take_while(transparent).count() as u32;
-            let right = row.iter().rev().take_while(transparent).count() as u32;
+            let left = row.iter().take_while(transparent).count();
+            let right = row.iter().rev().take_while(transparent).count();
+            let dst_rgba = dst_rgba_line.wrapping_add(META_LENGTH * size_of::<Colour>());
             // SAFETY: The contract of `spriteloader`: the memory has room for the sizes above.
             unsafe {
                 dst_rgba_line
                     .cast::<[u32; META_LENGTH]>()
-                    .write_unaligned([left, right]);
-            };
+                    .write_unaligned([left as u32, right as u32]);
+                // A transparent pixel is stored as 0. Most are at the two ends of a row.
+                dst_rgba.write_bytes(0, width * size_of::<Colour>());
+                dst_mv.write_bytes(0, width * size_of::<MapValue>());
+            }
 
-            let mut dst_rgba = dst_rgba_line.wrapping_add(META_LENGTH * size_of::<Colour>());
-            for src in row {
-                let (colour, mapping) = if src.a == 0 {
-                    (Colour::from_data(0), MapValue::default())
-                } else {
-                    seen.encode_pixel(src, palette)
-                };
-                // SAFETY: As above.
-                unsafe {
-                    dst_rgba.cast::<Colour>().write_unaligned(colour);
-                    dst_mv.cast::<MapValue>().write(mapping);
+            // An empty row has all of its pixels at both ends.
+            let visible = row.get(left..width.saturating_sub(right)).unwrap_or(&[]);
+            let mut dst_rgba = dst_rgba.wrapping_add(left * size_of::<Colour>());
+            let mut dst_visible_mv = dst_mv.wrapping_add(left * size_of::<MapValue>());
+            for src in visible {
+                if src.a != 0 {
+                    let (colour, mapping) = seen.encode_pixel(src, palette);
+                    // SAFETY: As above.
+                    unsafe {
+                        dst_rgba.cast::<Colour>().write_unaligned(colour);
+                        dst_visible_mv.cast::<MapValue>().write(mapping);
+                    }
                 }
                 dst_rgba = dst_rgba.wrapping_add(size_of::<Colour>());
-                dst_mv = dst_mv.wrapping_add(size_of::<MapValue>());
+                dst_visible_mv = dst_visible_mv.wrapping_add(size_of::<MapValue>());
             }
+            dst_mv = dst_mv.wrapping_add(width * size_of::<MapValue>());
             dst_rgba_line = dst_rgba_line.wrapping_add(info.sprite_line_size.into());
         }
     }
