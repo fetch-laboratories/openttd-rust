@@ -167,7 +167,6 @@ pub(crate) unsafe fn get_string_ptr<'a>(string: StringID) -> &'a [u8] {
             let langpack = unsafe { language::langpack::<'a>() };
             let start = langpack.langtab_start[usize::from(tab.to_underlying())];
             let offset = start as usize + get_string_index(string).base() as usize;
-            // The original reads what lies behind its table for an index past the last string.
             langpack
                 .strings
                 .get(offset)
