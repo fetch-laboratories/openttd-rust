@@ -16,6 +16,7 @@ use crate::newgrf_callbacks::{IndustryCallbackMask, IndustryCallbackMasks};
 use crate::news_func::add_industry_news_item;
 use crate::news_type::NewsType;
 use crate::order_type::{OrderType, OrderUnloadType};
+use crate::random_func;
 use crate::script_event_types::ScriptEvent;
 use crate::services_assert::native_check;
 use crate::strings_func::get_encoded_string;
@@ -146,12 +147,12 @@ pub(super) fn servicing(ind: *mut Industry, s: &Services) -> Servicing {
     clippy::cast_possible_truncation,
     reason = "Industry::GetRandom keeps the original's implicit C++ integer conversions"
 )]
-pub(crate) fn random_industry(s: &Services) -> Option<*mut Industry> {
+pub(crate) fn random_industry() -> Option<*mut Industry> {
     let count = INDUSTRY_POOL.num_items();
     if count == 0 {
         return None;
     }
-    let num = s.shared().random_range(u32::from(count as u16));
+    let num = random_func::random_range(u32::from(count as u16));
     // Make sure we have a valid industry
     INDUSTRY_POOL.iter().nth(num as usize)
 }

@@ -17,6 +17,7 @@ use crate::direction_type::DiagDirection;
 use crate::game_state::GameState;
 use crate::landscape_generation;
 use crate::openttd::{GameMode, SwitchMode};
+use crate::random_func;
 use crate::tile_type::{DEF_SNOWLINE_HEIGHT, MAX_MAP_HEIGHT_LIMIT, TileIndex, TileType};
 use std::cell::Cell;
 
@@ -214,8 +215,6 @@ pub struct ObjectCall {
 /// The tables, native leaves and frame services of world generation.
 #[repr(C)]
 pub struct WorldServices {
-    /// `StartupDisasters`' table.
-    pub disasters: *const crate::disaster::Services,
     /// `StartupEngines`' table.
     pub engines: *const crate::engine::Services,
     /// `GenerateIndustries`' table.
@@ -241,18 +240,12 @@ pub struct WorldServices {
     pub exit_game: extern "C" fn() -> bool,
     /// `HideVitalWindows`.
     pub hide_windows: extern "C" fn(),
-    /// `InteractiveRandom`.
-    pub interactive_random: extern "C" fn() -> u32,
     /// `HasModalProgress`.
     pub modal: extern "C" fn() -> bool,
     /// `SetObjectToPlace(SPR_CURSOR_ZZZ, PAL_NONE, HT_NONE, WC_MAIN_WINDOW, 0)`.
     pub place_cursor: extern "C" fn(),
     /// `PrepareGenerateWorldProgress`.
     pub prepare_progress: extern "C" fn(),
-    /// `&_random`, which `ScriptObject::InitializeRandomizers` copies.
-    pub random: *const crate::random_func::Randomizer,
-    /// `_random.SetSeed(seed)`.
-    pub random_seed: extern "C" fn(u32),
     /// `ResetObjectToPlace`.
     pub reset_object: extern "C" fn(),
     /// `ResetWindowSystem`.
@@ -435,11 +428,12 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
             debug!(net, 3, "Generating map, please wait...");
         }
         /* Set the Random() seed to generation_seed so we produce the same map with the same seed */
-        (s.random_seed)(parent.shared().settings().generation_seed());
+        let seed = parent.shared().settings().generation_seed();
+        // SAFETY: `SetSeed` only stores to the randomizer.
+        unsafe { random_func::with_random_stream(|random| random.set_seed(seed)) };
         world.set_generating_world_progress(GenWorldProgress::GWP_MAP_INIT, 2)?;
         (s.place_cursor)();
-        // SAFETY: C++ fills `random` with `&_random`, which nothing writes during the call.
-        unsafe { crate::script_object::initialize_randomizers(s.random) };
+        crate::script_object::initialize_randomizers();
 
         crate::newgrf_storage::switch_mode(
             crate::newgrf_storage::PersistentStorageMode::PSM_ENTER_GAMELOOP,
@@ -572,8 +566,7 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
         // SAFETY: The module's contract.
         crate::engine::startup_engines(unsafe { &*s.engines });
         world.increase_generating_world_progress(GenWorldProgress::GWP_GAME_INIT)?;
-        // SAFETY: The module's contract.
-        unsafe { crate::disaster::startup_disasters(s.disasters) };
+        crate::disaster::startup_disasters();
         set_generating(false);
 
         native(crate::game::start_new((s.script_unwind)(frame)).is_ok())?;
@@ -759,9 +752,8 @@ pub extern "C" fn openttd_rust_world_handle_abort_abi(s: &WorldServices, frame: 
     reason = "the uint result of std::max(.., std::min(..)) stored to the uint8_t map_height_limit"
 )]
 fn store_automatic_settings(session: &crate::session::Session<'_>) {
-    let parent = session.services();
-    let s = session.world();
-    let settings = parent.shared().settings();
+    let shared = session.services().shared();
+    let settings = shared.settings();
     let info = GenWorldInfo::get();
     if settings.map_height_limit() == 0 {
         let estimated_height = if info.mode.get() == GenWorldMode::GWM_EMPTY
@@ -771,7 +763,7 @@ fn store_automatic_settings(session: &crate::session::Session<'_>) {
         } else if info.mode.get() == GenWorldMode::GWM_HEIGHTMAP {
             u32::from(settings.heightmap_height())
         } else if settings.land_generator() == LandscapeGenerator::LG_TERRAGENESIS {
-            crate::tgp::get_estimation_tgp_map_height(parent.shared())
+            crate::tgp::get_estimation_tgp_map_height(shared)
         } else {
             0
         };
@@ -785,7 +777,7 @@ fn store_automatic_settings(session: &crate::session::Session<'_>) {
     }
 
     if settings.generation_seed() == GENERATE_NEW_SEED {
-        settings.set_generation_seed((s.interactive_random)());
+        settings.set_generation_seed(random_func::interactive_random());
     }
 }
 
@@ -920,15 +912,15 @@ fn generate_clear_tile(world: &GenWorld<'_>) -> Result<(), Failure> {
         let view = crate::map_func::World::new(shared);
         (view.dimensions, view.size_y())
     };
-    let mut i = map.scale_by_size(size_y, gb(shared.random(), 0, 10) + 0x400);
-    let gi = map.scale_by_size(size_y, gb(shared.random(), 0, 7) + 0x80);
+    let mut i = map.scale_by_size(size_y, gb(random_func::random(), 0, 10) + 0x400);
+    let gi = map.scale_by_size(size_y, gb(random_func::random(), 0, 7) + 0x80);
 
     world.set_generating_world_progress(GenWorldProgress::GWP_ROUGH_ROCKY, gi.wrapping_add(i))?;
     loop {
         world.increase_generating_world_progress(GenWorldProgress::GWP_ROUGH_ROCKY)?;
         // The view lives until the next progress call, which can yield the game-state mutex.
         let view = crate::map_func::World::new(shared);
-        let tile = map.random_tile_seed(size_y, shared.random());
+        let tile = map.random_tile_seed(size_y, random_func::random());
         if view.is_tile_type(tile, TileType::MP_CLEAR) {
             // The proof is taken only on a clear tile: on another, it would assert.
             let clear = ClearTile::new(&view, tile);
@@ -945,7 +937,7 @@ fn generate_clear_tile(world: &GenWorld<'_>) -> Result<(), Failure> {
     /* add rocky tiles */
     i = gi;
     loop {
-        let r = shared.random();
+        let r = random_func::random();
         let mut tile = map.random_tile_seed(size_y, r);
 
         world.increase_generating_world_progress(GenWorldProgress::GWP_ROUGH_ROCKY)?;
@@ -964,7 +956,7 @@ fn generate_clear_tile(world: &GenWorld<'_>) -> Result<(), Failure> {
                     }
                     let tile_new = tile
                         + map.tile_offs_by_diag_dir(DiagDirection::from_underlying(gb(
-                            shared.random(),
+                            random_func::random(),
                             0,
                             2,
                         )
@@ -993,7 +985,6 @@ crate::abi::layouts! {
     "OpenTTDWorldTown" ["genworld"] => TownCall { frame, road, };
     "OpenTTDWorldObject" ["genworld"] => ObjectCall { out, tmp, aux, };
     "OpenTTDWorldServices" ["genworld"] => WorldServices {
-        disasters,
         engines,
         industry,
         industry_generation,
@@ -1007,12 +998,9 @@ crate::abi::layouts! {
         dedicated,
         exit_game,
         hide_windows,
-        interactive_random,
         modal,
         place_cursor,
         prepare_progress,
-        random,
-        random_seed,
         reset_object,
         reset_windows,
         scroll,
@@ -1061,12 +1049,12 @@ mod tests {
     };
     use crate::company_type::CompanyID;
     use crate::openttd::{GameMode, SwitchMode};
+    use crate::random_func::testing::INTERACTIVE;
     use std::cell::Cell;
 
     thread_local! {
         static LOCAL: Cell<u8> = const { Cell::new(3) };
         static CURRENT: Cell<u8> = const { Cell::new(3) };
-        static DRAWS: Cell<u32> = const { Cell::new(0) };
         static INITIALIZED: Cell<Option<(GenWorldMode, u32, u32)>> = const { Cell::new(None) };
     }
     extern "C" fn no() -> bool {
@@ -1093,10 +1081,6 @@ mod tests {
         INITIALIZED.set(Some((info.mode.get(), size_x, size_y)));
         false
     }
-    extern "C" fn interactive_random() -> u32 {
-        DRAWS.set(DRAWS.get() + 1);
-        0x8765_4321
-    }
     extern "C" fn setup_begin(_: *mut crate::session::Frame) -> *mut SetupFrame {
         std::ptr::null_mut()
     }
@@ -1104,7 +1088,6 @@ mod tests {
         true
     }
     const WORLD: WorldServices = WorldServices {
-        interactive_random,
         modal: no,
         set_modal,
         initialize,
@@ -1125,7 +1108,7 @@ mod tests {
         for (estimate, limit) in [(7_u8, 30_u8), (100, 115), (250, 255)] {
             LOCAL.set(3);
             CURRENT.set(3);
-            DRAWS.set(0);
+            INTERACTIVE.set(0x8765_4321, 0);
             INITIALIZED.set(None);
             let height_limit: &'static Cell<u8> = Box::leak(Box::new(Cell::new(0)));
             let seed: &'static Cell<u32> = Box::leak(Box::new(Cell::new(GENERATE_NEW_SEED)));
@@ -1178,7 +1161,7 @@ mod tests {
             assert!(INITIALIZED.get() == Some((GenWorldMode::GWM_HEIGHTMAP, 64, 32)));
             assert_eq!(height_limit.get(), limit, "estimate {estimate}");
             assert_eq!(seed.get(), 0x8765_4321);
-            assert_eq!(DRAWS.get(), 1);
+            assert_eq!(INTERACTIVE.taken(), 1);
             assert_eq!(GenWorldInfo::get().lc.get(), CompanyID::from_base(3));
             assert_eq!(
                 CompanyID::from_base(LOCAL.get()),

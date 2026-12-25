@@ -3,6 +3,7 @@
 #![allow(clippy::many_single_char_names)]
 use super::refit;
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
+use crate::random_func;
 use crate::services_assert::native_assert;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_type::VehicleType;
@@ -146,7 +147,7 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
         v.set_engine_type(engine_type);
         v.set_value(0);
         v.set_sprite_seq(crate::sprites::SPR_IMG_QUERY);
-        v.set_random_bits(c.base.shared.random() as u16);
+        v.set_random_bits(random_func::random() as u16);
         if flip_image {
             v.set_spritenum(v.spritenum().wrapping_add(1));
         }

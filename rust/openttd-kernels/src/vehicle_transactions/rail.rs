@@ -54,6 +54,7 @@ pub struct Services {
 }
 
 use crate::economy_type::ExpensesType;
+use crate::random_func;
 use crate::table::strings::{
     STR_ERROR_INCOMPATIBLE_RAIL_TYPES, STR_ERROR_NO_MORE_SPACE_FOR_ORDERS,
     STR_ERROR_REAR_ENGINE_FOLLOW_FRONT, STR_ERROR_TOO_MANY_VEHICLES_IN_GAME,
@@ -358,7 +359,7 @@ unsafe fn cmd_build_rail_wagon(
         new.set_date_of_last_service_newgrf(crate::timer_game_common::calendar_date());
         new.set_build_year(crate::timer_game_common::calendar_year());
         new.set_sprite_seq(crate::sprites::SPR_IMG_QUERY);
-        Ctx::vref(v).set_random_bits(x.t.shared.random() as u16);
+        Ctx::vref(v).set_random_bits(random_func::random() as u16);
         Ctx::vref(v).set_group_id(crate::group_type::GroupID::DEFAULT_GROUP);
         x.reverse_on_build(v);
         unsafe { super::articulated::add_articulated_parts(a, Ctx::vref(v)) };
@@ -462,7 +463,7 @@ fn add_rear_engine_to_multiheaded_train(x: Ctx, v: R) {
     new.set_date_of_last_service_newgrf(front.date_of_last_service_newgrf());
     new.set_build_year(front.build_year());
     new.set_sprite_seq(crate::sprites::SPR_IMG_QUERY);
-    Ctx::vref(u).set_random_bits(x.t.shared.random() as u16);
+    Ctx::vref(u).set_random_bits(random_func::random() as u16);
     x.set_subtype(v, gv::set_multiheaded);
     x.set_subtype(u, gv::set_multiheaded);
     x.set_next(v, u);
@@ -563,7 +564,7 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
         Ctx::vref(v).set_date_of_last_service_newgrf(crate::timer_game_common::calendar_date());
         Ctx::vref(v).set_build_year(crate::timer_game_common::calendar_year());
         Ctx::vref(v).set_sprite_seq(crate::sprites::SPR_IMG_QUERY);
-        Ctx::vref(v).set_random_bits(x.t.shared.random() as u16);
+        Ctx::vref(v).set_random_bits(random_func::random() as u16);
         if crate::vehicle::EngineRef::of(e)
             .flags()
             .test(crate::engine_type::EngineFlag::ExclusivePreview)

@@ -3,14 +3,58 @@
 //! its unreachable rotation and the native assertions this port added.
 
 use super::{AircraftState, Leaves, Vehicle, World};
-use crate::airport::{AirportMovementStates, AirportMovingData, AirportMovingDataFlags};
+use crate::airport::{
+    AirportBlocks, AirportFTA, AirportFTAClass, AirportFTAClassFlag, AirportFTAClassFlags,
+    AirportMovementStates, AirportMovingData, AirportMovingDataFlags,
+};
 use crate::direction_type::Direction;
 use crate::services::Services;
-use std::ffi::c_void;
-
 /// The failed native assertions since the last call, each as the `false` it failed on.
 fn take_checks() -> Vec<bool> {
     vec![false; crate::services_assert::take_failure_count()]
+}
+
+/// A machine of `layout`, with one helipad and still moving data at (0, 0).
+const fn machine(layout: &'static [&'static [AirportFTA]]) -> AirportFTAClass {
+    const STILL: AirportMovingData = AirportMovingData {
+        x: 0,
+        y: 0,
+        flags: AirportMovingDataFlags::EMPTY,
+        direction: Direction::DIR_N,
+    };
+    AirportFTAClass {
+        moving_data: &[STILL; 3],
+        layout,
+        terminals: &[],
+        num_helipads: 1,
+        flags: AirportFTAClassFlags::from_element(AirportFTAClassFlag::Helicopters),
+        entry_points: [0; 4],
+        delta_z: 0,
+    }
+}
+
+/// The one choice of a position, which leads to position 0.
+const fn node(heading: AirportMovementStates) -> AirportFTA {
+    AirportFTA {
+        blocks: AirportBlocks::EMPTY,
+        position: 0,
+        next_position: 0,
+        heading: heading.to_underlying(),
+    }
+}
+
+/// The panic message of `f`, which must panic.
+fn panic_message(f: impl FnOnce()) -> String {
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).expect_err("a panic");
+    panic
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| {
+            panic
+                .downcast_ref::<&str>()
+                .map(|&message| message.to_owned())
+        })
+        .expect("a panic message")
 }
 
 /// A shared table whose native assertion records, over this thread's empty map.
@@ -102,44 +146,30 @@ fn rotate_airport_moving_data_odd_rotation_is_not_reached() {
     let _ = crate::airport::rotate_airport_moving_data(orig, Direction::DIR_NE, 1, 1);
 }
 
-/// `AircraftGetEntryPoint`'s `assert(apc != nullptr)`, before the target station is read.
+/// `AircraftGetEntryPoint`'s `assert(apc != nullptr)`. Past the recorded failure the body
+/// reaches the null machine, where a native build would already have stopped.
 #[test]
 fn aircraft_get_entry_point_asserts_a_null_airport() {
-    extern "C" fn entry(apc: *const c_void, dir: u8) -> u8 {
-        assert!(apc.is_null());
-        dir
-    }
     crate::services_assert::isolate_test!(isolate_test_record);
-    let mut leaves = leaves(crate::test_tables::VEHICLE);
-    leaves.airport_entry = entry;
+    let leaves = leaves(crate::test_tables::VEHICLE);
     let v = aircraft();
     take_checks();
     // SAFETY: The leaked tables outlive the test.
     let w = unsafe { World::<false>::new(&raw const leaves) };
-    // With target tile 0 and the aircraft at (0, 0), the direction is DIAGDIR_SE.
-    let entry_point = w.aircraft_get_entry_point(v, std::ptr::null(), Direction::DIR_N);
-    assert_eq!(entry_point, 1);
+    let message = panic_message(|| {
+        w.aircraft_get_entry_point(v, None, Direction::DIR_N);
+    });
+    assert_eq!(message, "the assertion above");
     assert_eq!(take_checks(), [false], "assert(apc != nullptr)");
 }
 
 /// `AirportMove` at a position past `nofelements`: the debug line, then the failed
-/// assertion, then the original body over the out-of-range position.
+/// assertion, then the read past the machine's positions.
 #[test]
 fn airport_move_past_the_last_position_reports_and_asserts() {
-    extern "C" fn one_element(_: *const c_void) -> u8 {
-        1
-    }
-    extern "C" fn node(apc: *const c_void, _: u8) -> *const c_void {
-        apc
-    }
-    extern "C" fn heading(_: *const c_void) -> u8 {
-        AirportMovementStates::TERM1.to_underlying()
-    }
+    static MACHINE: AirportFTAClass = machine(&[&[node(AirportMovementStates::TERM1)]]);
     crate::services_assert::isolate_test!(isolate_test_record);
-    let mut leaves = leaves(crate::test_tables::VEHICLE);
-    leaves.airport_elements = one_element;
-    leaves.node = node;
-    leaves.fta_heading = heading;
+    let leaves = leaves(crate::test_tables::VEHICLE);
     let v = aircraft();
     // SAFETY: The test owns the live state allocation.
     unsafe {
@@ -152,12 +182,13 @@ fn airport_move_past_the_last_position_reports_and_asserts() {
     take_checks();
     // SAFETY: The leaked tables outlive the test.
     let w = unsafe { World::<false>::new(&raw const leaves) };
-    let apc = std::ptr::NonNull::<u8>::dangling()
-        .as_ptr()
-        .cast_const()
-        .cast();
-    /* At a terminal with no order, AircraftEventHandler_AtTerminal returns at once. */
-    assert!(w.airport_move(v, apc));
+    let message = panic_message(|| {
+        w.airport_move(v, &MACHINE);
+    });
+    assert_eq!(
+        message,
+        "index out of bounds: the len is 1 but the index is 5"
+    );
     let lines = crate::debug::tests::take();
     assert_eq!(
         lines,
@@ -191,7 +222,7 @@ fn aircraft_event_handler_general_is_a_fatal_error() {
         unsafe { (*v.state).state = 0 };
         // SAFETY: The leaked tables outlive the test.
         let w = unsafe { World::<false>::new(&raw const leaves) };
-        w.aircraft_state_handler(v, std::ptr::null());
+        w.aircraft_state_handler(v, &crate::airport::AIRPORTFTA_DUMMY);
         std::process::exit(0);
     }
     let output = std::process::Command::new(std::env::current_exe().unwrap())
@@ -342,21 +373,6 @@ fn tick_times_a_normal_aircraft_only() {
     assert_eq!(shadow.base().tick_counter(), 0);
 }
 
-mod helipad_service {
-    use crate::airport::AirportMovementStates;
-    use std::ffi::c_void;
-
-    pub(super) extern "C" fn node(apc: *const c_void, _: u8) -> *const c_void {
-        apc
-    }
-    pub(super) extern "C" fn heading(_: *const c_void) -> u8 {
-        AirportMovementStates::HELIPAD1.to_underlying()
-    }
-    pub(super) extern "C" fn one_helipad(_: *const c_void) -> u8 {
-        1
-    }
-}
-
 /// `AircraftEventHandler_AtTerminal` (`aircraft_cmd.cpp`): arriving at an airport with helipads
 /// services a helicopter only when `order.serviceathelipad` is enabled; with it disabled, all
 /// four service writes and the vehicle-details dirty call are skipped.
@@ -371,7 +387,9 @@ fn helicopter_at_terminal_honors_service_at_helipad() {
     use crate::settings_type::SettingAddresses;
     use crate::window_func::testing::{Effect, take};
     use crate::window_type::{WindowClass, WindowNumber};
-    use helipad_service::{heading, node, one_helipad};
+
+    const AT_HELIPAD: &[AirportFTA] = &[node(AirportMovementStates::HELIPAD1)];
+    static MACHINE: AirportFTAClass = machine(&[AT_HELIPAD; 3]);
 
     let mut engine_record = Lifecycle::default();
     engine_record.reliability = 0x1234;
@@ -388,9 +406,6 @@ fn helicopter_at_terminal_honors_service_at_helipad() {
     vehicle_services.engine_pool = engines.slot();
     let mut leaves = leaves(vehicle_services);
     leaves.shared = &raw const shared;
-    leaves.node = node;
-    leaves.fta_heading = heading;
-    leaves.helipads = one_helipad;
 
     let v = aircraft_with_order(OrderType::OT_GOTO_DEPOT);
     v.base()
@@ -402,7 +417,6 @@ fn helicopter_at_terminal_honors_service_at_helipad() {
 
     // SAFETY: `leaves`, `shared`, and `settings` stay live for the duration of `w`.
     let w = unsafe { World::<false>::new(&raw const leaves) };
-    let apc = std::ptr::NonNull::<u8>::dangling().as_ptr().cast();
 
     // The four service fields hold values the arrival can be told apart from.
     let b = v.base();
@@ -421,13 +435,13 @@ fn helicopter_at_terminal_honors_service_at_helipad() {
 
     // Setting off: arrival enters the terminal but leaves all service fields untouched.
     take();
-    w.aircraft_event_handler_at_terminal(v, apc);
+    w.aircraft_event_handler_at_terminal(v, &MACHINE);
     assert_eq!(service(), (-7, -8, 9, 10));
     assert_eq!(take(), []);
 
     // Setting on: the same arrival writes all four service fields and dirties vehicle details.
     service_at_helipad.set(true);
-    w.aircraft_event_handler_at_terminal(v, apc);
+    w.aircraft_event_handler_at_terminal(v, &MACHINE);
     assert_eq!(
         service(),
         (
@@ -685,12 +699,9 @@ fn shared_over(map: &crate::map_func::fixture::TestMap) -> &'static Services {
     })
 }
 
-/// The state machine of one position, the stations and the order of the range test.
+/// The stations and the order of the range test.
 mod range {
-    use super::helipad_service::{node, one_helipad};
-    use super::{
-        AirportMovingData, AirportMovingDataFlags, Direction, Leaves, Services, c_void, fly_tables,
-    };
+    use super::{Direction, Leaves, Services, fly_tables};
     use crate::order_type::OrderType;
     use crate::station_type::{StationFacilities, StationFacility, StationID};
     use crate::tile_type::TileIndex;
@@ -700,21 +711,6 @@ mod range {
     pub(super) extern "C" fn local() -> u8 {
         3
     }
-    extern "C" fn moving(_: *const c_void, _: u8) -> AirportMovingData {
-        AirportMovingData {
-            x: 0,
-            y: 0,
-            flags: AirportMovingDataFlags::from_base(0),
-            direction: Direction::DIR_N,
-        }
-    }
-    extern "C" fn no_next(_: *const c_void) -> *const c_void {
-        std::ptr::null()
-    }
-    extern "C" fn entry(_: *const c_void, _: u8) -> u8 {
-        0
-    }
-
     /// Give `b` a list of one order, to station 1, which is also its current one, so that it
     /// stays unchanged.
     #[expect(unsafe_code, reason = "stores to the test's own record")]
@@ -758,19 +754,10 @@ mod range {
         stations
     }
 
-    /// [`fly_tables`] over `shared`, with the state machine and the calls a move makes.
+    /// [`fly_tables`] over `shared`, with the calls a move makes.
     #[expect(unsafe_code, reason = "copies the leaked vehicle table")]
     pub(super) fn leaves(shared: &'static Services) -> Leaves {
         let mut leaves = fly_tables(shared);
-        leaves.airport_elements = one_helipad;
-        leaves.airport_entry = entry;
-        leaves.fta_blocks = crate::test_tables::const_default1;
-        leaves.fta_heading = crate::test_tables::const_default1;
-        leaves.fta_next = no_next;
-        leaves.fta_next_position = crate::test_tables::const_default1;
-        leaves.fta_position = crate::test_tables::const_default1;
-        leaves.moving = moving;
-        leaves.node = node;
         leaves.viewport = crate::test_tables::noop1;
         // SAFETY: `fly_tables` leaks the vehicle table it names.
         let vehicles = crate::test_kit::leak(unsafe {
@@ -803,17 +790,16 @@ fn event_handler_reports_a_destination_out_of_range_once() {
     use crate::news_func::testing::Effect;
     use crate::station_type::StationID;
     use range::{leaves, local, order_station_1, stations};
+    static MACHINE: AirportFTAClass = machine(&[&[node(AirportMovementStates::TO_ALL)]]);
     crate::services_assert::isolate_test!(isolate_test_record);
     let _ai = crate::ai::tests::Fixture::new();
     crate::ai::tests::company(3, true);
     SPEED.set(crate::newgrf_callbacks::CALLBACK_FAILED);
     let map = crate::map_func::fixture::TestMap::new(6, 6);
-    // Any live address names the one state machine.
-    let fsm: *const c_void = std::ptr::from_ref(crate::test_kit::leak(0_u8)).cast();
     // SAFETY: The child's own static array of specs.
     unsafe {
         let spec = crate::newgrf_airport::AirportSpec::get_without_override(0);
-        (*spec).fsm = fsm;
+        (*spec).fsm = Some(&MACHINE);
         (*spec).enabled = true;
         (*spec).grf_prop.override_id =
             u16::from(crate::airport::AirportTypes::AT_INVALID.to_underlying());
@@ -835,8 +821,7 @@ fn event_handler_reports_a_destination_out_of_range_once() {
         shared.station_pool = stations.slot();
         shared.local_company = local;
         let shared = crate::test_kit::leak(shared);
-        let mut airports = crate::newgrf_airport::Services::with_shared(shared);
-        airports.dummy_fta = fsm;
+        let airports = crate::newgrf_airport::Services::with_shared(shared);
         crate::newgrf_airport::exchange(crate::test_kit::leak(airports));
         let leaves = leaves(shared);
         // SAFETY: The table outlives its use below.

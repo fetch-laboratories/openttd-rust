@@ -51,9 +51,6 @@ extern int _debug_sl_level;
 extern int _debug_gamelog_level;
 extern int _debug_desync_level;
 extern int _debug_console_level;
-#ifdef RANDOM_DEBUG
-extern int _debug_random_level;
-#endif
 
 void DumpDebugFacilityNames(std::back_insert_iterator<std::string> &output_iterator);
 using SetDebugStringErrorFunc = void(std::string_view);

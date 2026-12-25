@@ -48,6 +48,7 @@ use crate::object_base::OBJECT_POOL;
 use crate::openttd::{GameMode, PauseMode, PauseModes};
 use crate::orders::Leaves;
 use crate::rail_type::RailType;
+use crate::random_func;
 use crate::raw_field::{read_field, write_field};
 use crate::road_cmd::{CommandSlot, RoadCommandServices};
 use crate::road_map::RoadTileType;
@@ -643,7 +644,7 @@ fn convert_bridge_tile(s: &Shared, w: &World<'_>, t: TileIndex) {
     reason = "MakeCanal takes the uint32_t Random() as its uint8_t random_bits"
 )]
 fn make_canal(s: &Shared, w: &World<'_>, t: TileIndex) {
-    w.make_canal(t, w.owner(t), s.random() as u8, || {
+    w.make_canal(t, w.owner(t), random_func::random() as u8, || {
         s.settings().freeform_edges()
     });
 }
@@ -1870,8 +1871,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
     }
 
     if version_before(SaveLoadVersion::SLV_SCRIPT_RANDOMIZER) {
-        // SAFETY: C++ fills `random` with `&_random`, which nothing writes during the call.
-        unsafe { crate::script_object::initialize_randomizers(world.random) };
+        crate::script_object::initialize_randomizers();
     }
 
     if version_before(SaveLoadVersion::SLV_COMPANY_INAUGURATED_PERIOD_V2) {

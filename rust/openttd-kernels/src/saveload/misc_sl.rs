@@ -58,8 +58,6 @@ pub struct DateAddresses {
     pub competitor_period: *mut u32,
     /// `&_load_check_data.current_date`.
     pub load_check_current_date: *mut i32,
-    /// `&_random`.
-    pub random: *mut Randomizer,
     /// `&TimerGameTick::counter`.
     pub tick_counter: *mut u64,
 }
@@ -71,7 +69,6 @@ crate::abi::layouts! {
         competitor_fired,
         competitor_period,
         load_check_current_date,
-        random,
         tick_counter,
     };
 }
@@ -133,7 +130,7 @@ fn date_desc(a: &DateAddresses) -> [SaveLoad; 24] {
     let date = clock(offset_of!(ClockState, calendar_date));
     let cursor = crate::tile_loop::cur_tileloop_tile_storage().cast();
     let random_state = |i: usize| {
-        a.random
+        crate::random_func::random_stream()
             .wrapping_byte_add(offset_of!(Randomizer, state) + i * size_of::<u32>())
             .cast()
     };
@@ -538,7 +535,7 @@ mod tests {
     use super::{
         AGE_CARGO_SKIP_COUNTER, DATE, DateAddresses, SAVED_SCROLLPOS, SavedScrollPosition, VIEW,
     };
-    use crate::random_func::Randomizer;
+    use crate::random_func::{Randomizer, testing::GAME};
     use crate::timer_game_common::{ClockState, clock_storage};
 
     /// The globals C++ stores, as the test's own locals.
@@ -548,7 +545,6 @@ mod tests {
         competitor_fired: bool,
         competitor_period: u32,
         load_check_current_date: i32,
-        random: Randomizer,
         tick_counter: u64,
     }
 
@@ -559,7 +555,6 @@ mod tests {
                 competitor_fired: &raw mut self.competitor_fired,
                 competitor_period: &raw mut self.competitor_period,
                 load_check_current_date: &raw mut self.load_check_current_date,
-                random: &raw mut self.random,
                 tick_counter: &raw mut self.tick_counter,
             }
         }
@@ -733,7 +728,7 @@ mod tests {
             )
         };
         assert_eq!(loaded, (9, 0x123, 0x45, 7, 0x0B));
-        assert_eq!(native.random.state, [0x0102_0304, 0x0506_0708]);
+        assert_eq!(GAME.copy().state, [0x0102_0304, 0x0506_0708]);
         assert_eq!(native.competitor_period, 0x200);
 
         let view = [&[0xFF, 0xFE][..], &[0x00, 0x10], &[0x02]].concat();
@@ -785,9 +780,9 @@ mod tests {
             competitor_fired: true,
             competitor_period: 12,
             load_check_current_date: 13,
-            random: Randomizer { state: [14, 15] },
             tick_counter: 16,
         };
+        GAME.store(Randomizer { state: [14, 15] });
         let addresses = native.addresses();
         let mut codec = TestCodec::new(SaveLoadVersion(30));
         // The compat order's nulls at version 30, after the date.
@@ -833,7 +828,7 @@ mod tests {
                     native.competitor_elapsed,
                     native.competitor_fired,
                     native.competitor_period,
-                    native.random.state,
+                    GAME.copy().state,
                     native.tick_counter,
                 ),
                 (11, true, 12, [14, 15], 16),

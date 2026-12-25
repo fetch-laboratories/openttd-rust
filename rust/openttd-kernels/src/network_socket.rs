@@ -283,12 +283,15 @@ pub(crate) fn send_clients(s: &Services, mut cursor: usize, work: Actions) {
     process_deferred(s);
 }
 
-#[repr(u8)]
-#[expect(dead_code, reason = "Constructed by the native select callback.")]
-pub enum Poll {
-    Error,
-    Ready,
-    Exception,
+/// `OpenTTDNetworkPoll`: the answer of a select callback, `Error`, `Exception` or else `Ready`.
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Poll(u8);
+impl Poll {
+    /// No socket is ready, or the select failed.
+    pub const ERROR: Self = Self(0);
+    /// The callback threw; the exception is in the frame.
+    pub const EXCEPTION: Self = Self(2);
 }
 
 /// `NetworkReceive`: admin protocol precedes game sockets, then deferred destruction.
@@ -304,15 +307,15 @@ pub(crate) fn receive_all(
             return Err(());
         }
         match (s.server_poll)(frame) {
-            Poll::Exception => return Err(()),
-            Poll::Error => return Ok(receive_finish(s, frame, true, false, work)),
-            Poll::Ready => (),
+            Poll::EXCEPTION => return Err(()),
+            Poll::ERROR => return Ok(receive_finish(s, frame, true, false, work)),
+            _ => (),
         }
         loop {
             match (s.server_accept_next)(frame) {
-                Poll::Exception => return Err(()),
-                Poll::Error => break,
-                Poll::Ready => {
+                Poll::EXCEPTION => return Err(()),
+                Poll::ERROR => break,
+                _ => {
                     let id = crate::network_connection::next_client_id().to_underlying();
                     if !(s.server_accept)(frame, id) {
                         return Err(());

@@ -42,12 +42,14 @@ use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;
 use std::mem::MaybeUninit;
 
-/// The native exception and resource frame of one session entry (`OpenTTDSessionFrame`). It
-/// lives on its native caller's stack; Rust only passes its address back to the services.
+/// The native exception and resource frame of one session entry. It lives on its native
+/// caller's stack; Rust only passes its address back to the services.
 #[repr(C)]
-pub struct Frame {
-    _opaque: [u8; 0],
+pub struct OpenTTDSessionFrame {
+    _private: [u8; 0],
 }
+/// The module's name for it.
+pub type Frame = OpenTTDSessionFrame;
 /// Uninterpreted native stack capacity for the state loop's nested frame; C++ checks that the
 /// frame fits its size and alignment.
 #[repr(C, align(16))]

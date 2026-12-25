@@ -392,9 +392,9 @@ fn a_destroyed_station_leaves_no_vehicle_link_or_cargo_behind() {
         s.kdtree_partition = crate::kdtree::test_partition;
         s.vehicle_next = vehicle_next;
         s.tick_counter = tt::const_default0;
-        // The rerouted packet draws its next hop.
-        s.random = tables::random_max;
     });
+    // The rerouted packet draws its next hop.
+    tables::draw_max();
     map.set_tile_type(TileIndex::from_base(650), TileType::MP_ROAD);
     let shared: &'static Shared = leak(Shared { ..*map.shared() });
     crate::station::spatial::rebuild_station_kdtree(shared);

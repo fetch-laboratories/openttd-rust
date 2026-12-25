@@ -241,6 +241,12 @@ def cargo_tables(lines: Sequence[str]) -> list[str]:
     return [row for name in ("cargo", "climate") for row in section(name, s[name])]
 
 
+def airport_tables(lines: Sequence[str]) -> list[str]:
+    s = streams(lines)
+    names = ("machine", "position", "spec", "tile")
+    return [row for name in names for row in section(name, s[name])]
+
+
 def type_tables(lines: Sequence[str]) -> list[str]:
     s = streams(lines)
     return [row for name in ("rail", "road") for row in section(name, s[name])]
@@ -311,6 +317,35 @@ RECIPE: dict[str, Recipe] = {
         flags=(
             "-DUNIX",
             "-DFMT_HEADER_ONLY",
+            "-I",
+            str(probe.migration.REFERENCE_BUILD / "generated"),
+        ),
+    ),
+    "airport_tables": Recipe(
+        oracle="table/airport_movement-oracle.txt",
+        fixture=None,
+        convert=airport_tables,
+        extract=(
+            (
+                "airport-original.inc",
+                "src/airport.cpp",
+                "/**\n * Define a generic airport.",
+                "\n/**\n * Rotate the airport moving data",
+            ),
+            (
+                "airport-original.inc",
+                "src/airport.cpp",
+                "AirportFTAClass::AirportFTAClass(",
+                "\n/**\n * Get the finite state machine",
+            ),
+        ),
+        # The original's strgen wrote table/strings.h into the reference build. The headers'
+        # unused inline functions name globals that no source here defines.
+        flags=(
+            "-DUNIX",
+            "-DFMT_HEADER_ONLY",
+            "-ffunction-sections",
+            "-Wl,--gc-sections",
             "-I",
             str(probe.migration.REFERENCE_BUILD / "generated"),
         ),

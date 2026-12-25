@@ -55,6 +55,7 @@ use crate::newgrf_callbacks::{
 };
 use crate::newgrf_debug::delete_newgrf_inspect_window;
 use crate::newgrf_spritegroup::ResolverObjectMethods;
+use crate::random_func;
 use crate::random_func::chance16_i;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Services};
 use crate::services_assert::native_assert;
@@ -247,7 +248,6 @@ impl<'a> House<'a> {
     }
     /// `TriggerHouseAnimation_ConstructionStageChanged`.
     fn trigger_house_animation_construction_stage_changed(
-        &self,
         town: *mut Town,
         tile: TileIndex,
         house: HouseID,
@@ -258,7 +258,7 @@ impl<'a> House<'a> {
         if unsafe { (*hs).callback_mask }
             .test(HouseCallbackMask::AnimationTriggerConstructionStageChanged)
         {
-            let random = self.s.random();
+            let random = random_func::random();
             HouseAnimationBase::change_animation_frame(
                 CallbackID::CBID_HOUSE_ANIMATION_TRIGGER_CONSTRUCTION_STAGE_CHANGED,
                 hs,
@@ -407,9 +407,9 @@ impl<'a> House<'a> {
             && unsafe { (*hs).extra_flags }.test(HouseExtraFlag::SynchronisedCallback1B) == sync
         {
             let param = if sync {
-                gb(self.s.random(), 0, 16) | u32::from(random_bits) << 16
+                gb(random_func::random(), 0, 16) | u32::from(random_bits) << 16
             } else {
-                self.s.random()
+                random_func::random()
             };
             HouseAnimationBase::change_animation_frame(
                 CallbackID::CBID_HOUSE_ANIMATION_TRIGGER_TILE_LOOP,
@@ -458,7 +458,7 @@ impl<'a> House<'a> {
 
         // Rerandomise bits. Scopes other than SELF are invalid for houses. For
         // bug-to-bug-compatibility with TTDP we ignore the scope.
-        let new_random_bits = self.s.random() as u8;
+        let new_random_bits = random_func::random() as u8;
         let mut random_bits = self.world().get_house_random_bits(tile);
         let reseed = object.get_reseed_sum();
         random_bits = (u32::from(random_bits) & !reseed) as u8;
@@ -517,7 +517,7 @@ impl<'a> House<'a> {
         self.trigger_house_animation_tile_loop(town, tile, false, 0);
         // Call the synchronized tile loop trigger, if this is the north tile.
         if flags.any(BuildingFlags::BUILDING_HAS_1_TILE) {
-            let random = gb(self.s.random(), 0, 16) as u16;
+            let random = gb(random_func::random(), 0, 16) as u16;
             self.trigger_house_animation_tile_loop(town, tile, true, random);
             if flags.any(BuildingFlags::BUILDING_2_TILES_Y) {
                 let part = self.tile_add_xy(tile, 0, 1);
@@ -571,7 +571,7 @@ impl<'a> House<'a> {
         }
         witness::hit(W_STAGE);
         let house = world.get_house_type(tile);
-        self.trigger_house_animation_construction_stage_changed(town, tile, house, false);
+        Self::trigger_house_animation_construction_stage_changed(town, tile, house, false);
         if world.is_house_completed(tile) {
             witness::hit(W_COMPLETE);
             // Now that construction is complete, we can add the population of the
@@ -674,7 +674,7 @@ impl<'a> House<'a> {
         while at < town_production_cargoes.len() {
             let cs = town_production_cargoes.get(at);
             at += 1;
-            let r = self.s.random();
+            let r = random_func::random();
             if gb(r, 0, 8) < u32::from(rate) {
                 witness::hit(W_ORIGINAL);
                 let cargo_type = cs.index();
@@ -700,7 +700,7 @@ impl<'a> House<'a> {
             let cs = town_production_cargoes.get(at);
             at += 1;
             let cargo_type = cs.index();
-            let r = self.s.random();
+            let r = random_func::random();
             // Make a bitmask with up to 32 bits set, one for each potential pax.
             let genmax = u32::from(rate).div_ceil(8);
             let genmask = if genmax >= 32 {
@@ -738,11 +738,11 @@ impl<'a> House<'a> {
         if flags.test(BuildingFlag::IsAnimated)
             && house_id < NEW_HOUSE_OFFSET
             && !self.world().lift_has_destination(tile)
-            && chance16_i(1, 2, self.s.random())
+            && chance16_i(1, 2, random_func::random())
         {
             crate::animated_tile::add_animated_tile(tile, true);
         }
-        let r = self.s.random();
+        let r = random_func::random();
         let stations = StationFinder::new(tile);
         // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
         if unsafe { (*hs).callback_mask }.test(HouseCallbackMask::ProduceCargo) {
@@ -914,7 +914,7 @@ impl<'a> House<'a> {
             //  the height of 2 'normal' floors.
             // Furthermore, there are 6 lift positions from floor N (incl) to floor N + 1 (excl)
             loop {
-                i = self.s.random_range(7);
+                i = random_func::random_range(7);
                 if !(i == 1 || i * 6 == u32::from(world.get_lift_position(tile))) {
                     break;
                 }
@@ -1204,7 +1204,7 @@ impl<'a> House<'a> {
             let house_completed = PlaceHouses::from_underlying((self.h.place_houses)())
                 == PlaceHouses::PH_ALLOWED_CONSTRUCTED;
             // `BuildTownHouse` takes `uint8_t random_bits`.
-            let random_bits = gb(self.s.random(), 0, 8) as u8;
+            let random_bits = gb(random_func::random(), 0, 8) as u8;
             self.engine(town.cast_mut()).build_town_house(
                 super::index(town),
                 super::BuildTownHouse {
@@ -1402,7 +1402,7 @@ impl<'a> House<'a> {
             return;
         }
         // Same random value for all tiles of a multi-tile house.
-        let r = self.s.random() as u16;
+        let r = random_func::random() as u16;
         let map = self.map();
         // Do the callback, start at northern tile.
         let north = tile + self.get_house_north_part(&mut id);
@@ -1569,7 +1569,7 @@ pub(super) fn trigger_house_animation_construction_stage_changed(
     // The original reads GetHouseType after construction for each part: the
     // stored ID can have a NewGRF override, including on CmdPlaceHouse.
     let house_id = engine.world().get_house_type(tile);
-    engine.trigger_house_animation_construction_stage_changed(town, tile, house_id, true);
+    House::trigger_house_animation_construction_stage_changed(town, tile, house_id, true);
 }
 
 // Native entries: immutable static tables outlive each synchronous call; native

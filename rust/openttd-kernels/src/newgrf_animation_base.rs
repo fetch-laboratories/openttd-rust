@@ -19,6 +19,7 @@ use crate::map_func::World;
 use crate::newgrf::{GRFFile, GRFFileRef};
 use crate::newgrf_animation_type::AnimationStatus;
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
+use crate::random_func;
 use crate::services_assert::native_assert;
 use crate::tile_type::TileIndex;
 
@@ -161,7 +162,11 @@ pub trait AnimationBase {
         if Self::callback_mask(spec).test(Self::CBM_ANIMATION_NEXT_FRAME) {
             let callback = Self::get_callback(
                 Self::CB_ANIMATION_NEXT_FRAME,
-                if random_animation { shared.random() } else { 0 },
+                if random_animation {
+                    random_func::random()
+                } else {
+                    0
+                },
                 0,
                 spec,
                 obj,
@@ -386,6 +391,7 @@ mod step_tests {
         CALLBACK_FAILED, CallbackID, ObjectCallbackMask, ObjectCallbackMasks,
     };
     use crate::newgrf_config::GRFBugs;
+    use crate::random_func::testing::GAME;
     use crate::tile_type::{TileIndex, TileType};
     use std::cell::{Cell, RefCell};
 
@@ -444,9 +450,7 @@ mod step_tests {
             _: i32,
         ) -> u16 {
             assert_eq!(tile, TILE);
-            EVENTS.with_borrow_mut(|e| {
-                e.push(Event::Callback(callback, param1, param2, state()));
-            });
+            record(Event::Callback(callback, param1, param2, state()));
             with(spec, |s| {
                 if callback == SPEED {
                     s.speed_result
@@ -506,25 +510,30 @@ mod step_tests {
     extern "C" fn tick() -> u64 {
         TICK.get()
     }
-    extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
-        EVENTS.with_borrow_mut(|e| e.push(Event::Random));
-        0x1234_5678
+    /// Record the draws since the last event, then `event`.
+    fn record(event: Event) {
+        record_draws();
+        EVENTS.with_borrow_mut(|e| e.push(event));
+    }
+    fn record_draws() {
+        for _ in 0..GAME.taken() {
+            EVENTS.with_borrow_mut(|e| e.push(Event::Random));
+        }
     }
     extern "C" fn dirty(tile: u32) {
         assert_eq!(tile, TILE.base());
-        EVENTS.with_borrow_mut(|e| e.push(Event::Dirty(state())));
+        record(Event::Dirty(state()));
     }
     extern "C" fn sound(file: *const GRFFile, sound: u16, tile: u32) {
         assert!(!file.is_null());
         assert_eq!(tile, TILE.base());
-        EVENTS.with_borrow_mut(|e| e.push(Event::Sound(sound, state())));
+        record(Event::Sound(sound, state()));
     }
 
     /// Run `f` with an object tile on the map, the services above and one config of [`GRFID`].
     fn run(f: impl FnOnce()) {
         let mut map = TestMap::new(6, 6).with_shared(|s| {
             s.tick_counter = tick;
-            s.random = random;
             s.mark_dirty = dirty;
             s.play_tile_sound = sound;
         });
@@ -556,12 +565,14 @@ mod step_tests {
         map.set_animated_tile_state(TILE, AnimatedTileState::None);
         add_animated_tile(TILE, false);
         map.set_animation_frame(TILE, frame);
+        GAME.set(0x1234_5678, 0);
         EVENTS.take();
     }
     /// The tile's state after `AnimateTile`, and what the call did.
     fn animate(spec: &Spec, random: bool) -> (State, Vec<Event>) {
         Base::animate_tile(spec, std::ptr::null_mut(), TILE, random, 0);
         assert_eq!(animated_tile_indices(), [TILE.base()]);
+        record_draws();
         (state(), EVENTS.take())
     }
 

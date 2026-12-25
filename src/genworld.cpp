@@ -104,7 +104,6 @@ static uint8_t WorldExceptionKind(OpenTTDWorldFrame *frame) noexcept
 const OpenTTDWorldServices &GetRustWorldServices() noexcept
 {
 	static const OpenTTDWorldServices services{
-		.disasters = &DisasterServices(),
 		.engines = &EngineServices(),
 		.industry = &GetIndustryRustServices(),
 		.industry_generation = &GetIndustryGenerationServices(),
@@ -118,12 +117,9 @@ const OpenTTDWorldServices &GetRustWorldServices() noexcept
 		.dedicated = RustNetworkDedicated,
 		.exit_game = RustExitGame,
 		.hide_windows = []() noexcept { HideVitalWindows(); },
-		.interactive_random = []() noexcept { return InteractiveRandom(); },
 		.modal = RustHasModalProgress,
 		.place_cursor = []() noexcept { SetObjectToPlace(SPR_CURSOR_ZZZ, PAL_NONE, HT_NONE, WC_MAIN_WINDOW, 0); },
 		.prepare_progress = []() noexcept { PrepareGenerateWorldProgress(); },
-		.random = &_random,
-		.random_seed = [](uint32_t value) noexcept { _random.SetSeed(value); },
 		.reset_object = []() noexcept { ResetObjectToPlace(); },
 		.reset_windows = RustResetWindowSystem,
 		.scroll = [](uint32_t tile) noexcept { ScrollMainWindowToTile(TileIndex(tile), true); },

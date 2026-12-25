@@ -99,7 +99,7 @@ crate::abi::layouts! {
     };
     "TemporarySpriteFile" ["grf_loading"] => TemporarySpriteFile { storage };
     "OpenTTDGrfLoadingServices" ["grf_loading"] => Services {
-        airports, clocks, engine, engines, finance,
+        clocks, engine, engines, finance,
         generic, houses, industry, objects, stations, text, types,
         dup_sprite, get_container_version, get_grf_sprite_offset, load_next_sprite,
         read_grf_sprite_offsets, set_unicode_glyph, skip_sprite_data, close_temporary, game_loop_pause, open_cached,
@@ -327,8 +327,6 @@ static GRF_LINE_TO_ACTION6_SPRITE_OVERRIDE: GameState<BTreeMap<GRFLocation, Vec<
 /// C++ record the loader reads or writes, and one for each C++ body it calls.
 #[repr(C)]
 pub struct Services {
-    /// The airport definitions' table.
-    pub(crate) airports: *const crate::airport_definitions::Services,
     /// The clock table.
     clocks: &'static crate::timer_game_common::ClockServices,
     /// The engine loading table.
@@ -769,11 +767,9 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
     crate::newgrf_station::StationClass::reset();
 
     // Reset airport-related structures
-    unsafe {
-        crate::newgrf_airport::AirportClass::reset();
-        crate::airport_definitions::reset_airports(s.airports);
-        crate::airport_definitions::reset_airport_tiles(s.airports);
-    }
+    crate::newgrf_airport::AirportClass::reset();
+    crate::airport_definitions::reset_airports();
+    crate::airport_definitions::reset_airport_tiles();
 
     // Reset road stop classes
     crate::newgrf_roadstop::RoadStopClass::reset();
@@ -3322,7 +3318,6 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
 /// Test-only table for `crate::test_tables`; its private fields keep it in this module.
 #[cfg(test)]
 pub(crate) const TEST_TABLE: Services = Services {
-    airports: std::ptr::null(),
     clocks: &crate::test_tables::CLOCK,
     engine: std::ptr::null(),
     engines: std::ptr::null(),

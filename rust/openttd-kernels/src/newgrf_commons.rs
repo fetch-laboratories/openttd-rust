@@ -1240,10 +1240,6 @@ mod tests {
     use crate::map_func::World;
     use crate::tile_type::{TileIndex, TileType};
 
-    extern "C" fn no_random(_: *mut std::ffi::c_void) -> u32 {
-        std::process::abort()
-    }
-
     /// The four tiles of a 64 by 64 map: clear (10, 10), a rail station of axis X at (20, 20),
     /// a rail waypoint of axis Y at (30, 30) and clear (63, 63) at the map's edge.
     const TILES: [(&str, u32); 4] = [
@@ -1298,7 +1294,7 @@ mod tests {
             base[1950].m5 = 1;
             extended[1950].m6 = 7 << 3;
         });
-        let shared = crate::services::fixture(std::ptr::null_mut(), no_random);
+        let shared = crate::services::fixture();
         let world = World::new(&shared);
         let axes = [Axis::INVALID_AXIS, Axis::AXIS_X, Axis::AXIS_Y];
         for (&(name, tile), expected) in TILES.iter().zip(EXPECTED) {

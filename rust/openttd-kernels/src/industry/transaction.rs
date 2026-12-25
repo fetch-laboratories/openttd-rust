@@ -30,6 +30,7 @@ use crate::newgrf_callbacks::{
 };
 use crate::newgrf_industries::IndustryAvailabilityCallType;
 use crate::newgrf_spritegroup::{RegisterSpan, ResolverObjectMethods};
+use crate::random_func;
 use crate::script_object::PackCommand;
 use crate::services_assert::native_assert;
 use crate::slope_func::{complement_slope, is_steep_slope};
@@ -1032,7 +1033,7 @@ pub(crate) unsafe fn cmd_build_industry(
             // can be built on the map, so the chance gets lower when the map is fuller, but
             // there is nothing we can really do about that.
             let prospect_success =
-                deity_prospect || e.s.shared().random() <= unsafe { (*indspec).prospecting_chance };
+                deity_prospect || random_func::random() <= unsafe { (*indspec).prospecting_chance };
             if prospect_success {
                 // Prospected industries are build as OWNER_TOWN to not e.g. be build on owned
                 // land of the founder.
@@ -1048,9 +1049,9 @@ pub(crate) unsafe fn cmd_build_industry(
                     let world = &e.world;
                     let tile = world
                         .dimensions
-                        .random_tile_seed(world.size_y(), e.s.shared().random());
+                        .random_tile_seed(world.size_y(), random_func::random());
                     // Start with a random layout.
-                    let mut layout = e.s.shared().random_range(num_layouts as u32) as usize;
+                    let mut layout = random_func::random_range(num_layouts as u32) as usize;
                     // Check now each layout, starting with the random one.
                     for _ in 0..num_layouts {
                         layout = layout.wrapping_add(1) % num_layouts;
@@ -1241,11 +1242,10 @@ unsafe fn create_new_industry(
     creation_type: IndustryAvailabilityCallType,
 ) {
     let indspec = get_industry_spec(kind);
-    let seed = e.s.shared().random();
-    let seed2 = e.s.shared().random();
+    let seed = random_func::random();
+    let seed2 = random_func::random();
     let layout_index =
-        e.s.shared()
-            .random_range(unsafe { (*indspec).layouts.len() } as u32) as usize;
+        random_func::random_range(unsafe { (*indspec).layouts.len() } as u32) as usize;
     let candidate = IndustryCandidate {
         tile,
         kind,
