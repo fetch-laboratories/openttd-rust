@@ -19,10 +19,10 @@
 #include "tree_map.h"
 #include "tunnel_map.h"
 #include "road_internal.h"
-extern RoadTypeInfo _roadtypes[ROADTYPE_END];
 #ifdef WITH_RUST
 extern RoadTypes &_roadtypes_road;
 #else
+extern RoadTypeInfo _roadtypes[ROADTYPE_END];
 extern RoadTypes _roadtypes_road;
 #endif
 #include "road_func.h"
@@ -201,6 +201,7 @@ static bool RoadCommandsScenario(std::span<std::string_view> args)
 	auto t = [origin](uint x, uint y) { return origin + TileDiffXY(x, y); };
 	/* Declared builtin-like type inputs, identical on both executables. No resolver is replaced. */
 	RoadType alternate = static_cast<RoadType>(2);
+	/* No NewGRF has given either type labels or badges, so neither vector owns storage for the candidate's copy to share. */
 	_roadtypes[alternate] = _roadtypes[ROADTYPE_ROAD];
 	_roadtypes[alternate].powered_roadtypes.Set(alternate);
 	_roadtypes_road.Set(alternate);

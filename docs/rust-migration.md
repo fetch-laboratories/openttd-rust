@@ -50,7 +50,7 @@ Via `python3 tools/migration.py <cmd>` unless noted:
 | `lint-policy.py` | Weaker lint config, new `allow`/`expect`, `noqa`. |
 | `growth-ratchet.py` | Tools/test C++, exports, or callback growth. |
 | `code-standards-inventory.py --gate` | New raw calls, `execute: bool`, `GameState<Vec<...>>`, >7-arg cmds in `rust/*/src/`. |
-| `windows-check.py` | `cargo check` for Windows, in preflight only when a line under a platform `cfg` changed. |
+| `platform-clippy.py` | CI's Clippy for 64-bit Windows and 32-bit Linux, in preflight only when Rust changed. |
 | `check-rust-workspace.py` | Hygiene (`M-*`); `--feature-powerset` for features. |
 | `update-third-party-notices.py --check` | Stale `rust/THIRD_PARTY_NOTICES.txt` (`--write`). |
 
@@ -98,7 +98,7 @@ Real `.local/` dirs live on the SSD: write no `/mnt/storage` paths and do not re
 
 ## Shared-code checks and port metrics
 
-Quick runs all except `port-metrics.py`; baselines only shrink.
+Quick runs all except `port-metrics.py`; baselines only shrink. To measure a window, check out a commit of `rust-migration` and pass its first commit as `--base-ref`; from a branch with commits of its own the gates count only those.
 
 | Tool (`tools/...`) | Checks |
 | --- | --- |

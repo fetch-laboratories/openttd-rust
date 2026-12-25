@@ -39,10 +39,9 @@ const STATION: StationID = StationID::from_base(0);
 const fn at(x: u32, y: u32) -> TileIndex {
     TileIndex::from_base(y * 64 + x)
 }
-/// The map and the road type masks.
+/// The map, over the default road types.
 struct Roads {
     map: TestMap,
-    _masks: crate::test_kit::RoadTypeMasks,
 }
 impl std::ops::Deref for Roads {
     type Target = TestMap;
@@ -91,10 +90,8 @@ fn map() -> Roads {
             ..crate::test_tables::MOVEMENT
         });
     });
-    Roads {
-        map,
-        _masks: crate::test_kit::RoadTypeMasks::install(),
-    }
+    crate::type_registry::reset_types();
+    Roads { map }
 }
 
 /// Makes the neighbour, oriented to the direction.

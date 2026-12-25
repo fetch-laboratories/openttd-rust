@@ -31,11 +31,11 @@
 #include "network_gamelist.h"
 #include "../core/backup_type.hpp"
 #include "../thread.h"
-#include "../social_integration.h"
 
 #include "table/strings.h"
 
 #include "../rust/network_client_ffi.h"
+#include "abi-table-network_client.h"
 #include "../rust/network_auth_ffi.h"
 #include "../rust/session_native.hpp"
 #include "../rust/settings_services.h"
@@ -608,13 +608,12 @@ const OpenTTDNetworkClientServices &GetRustNetworkClientServices() noexcept
 		.client_name = RustNetworkClientName,
 		.delete_info = [](void *info) noexcept { delete static_cast<NetworkClientInfo *>(info); },
 		.emergency_save = []() noexcept { ClientNetworkEmergencySave(); },
-		.enable_encryption = [](void *game, OpenTTDAuthStream *receive, OpenTTDAuthStream *send) noexcept {
+		.enable_encryption = [](void *game, void *receive, void *send) noexcept {
 			auto *cs = ClientFromGame(game);
-			cs->receive_encryption_handler = MakeNetworkEncryptionHandler(receive);
-			cs->send_encryption_handler = MakeNetworkEncryptionHandler(send);
+			cs->receive_encryption_handler = MakeNetworkEncryptionHandler(static_cast<OpenTTDAuthStream *>(receive));
+			cs->send_encryption_handler = MakeNetworkEncryptionHandler(static_cast<OpenTTDAuthStream *>(send));
 			cs->authentication_handler = nullptr;
 		},
-		.enter_multiplayer = []() noexcept { SocialIntegration::EventEnterMultiplayer(Map::SizeX(), Map::SizeY()); },
 		.join_bytes = &_network_join_bytes,
 		.join_bytes_total = &_network_join_bytes_total,
 		.join_company = reinterpret_cast<const uint8_t *>(&_network_join.company),
@@ -623,12 +622,12 @@ const OpenTTDNetworkClientServices &GetRustNetworkClientServices() noexcept
 		.map_append_data = [](void *game, OpenTTDByteSpan data) noexcept -> uint32_t { auto *cs = ClientFromGame(game); assert(cs->savegame->read_bytes == 0); std::ranges::copy(std::span(data.data, data.size), std::back_inserter(cs->savegame->buffer)); return static_cast<uint32_t>(cs->savegame->buffer.size()); },
 		.map_create = [](void *game) noexcept { ClientFromGame(game)->savegame = std::make_shared<PacketReader>(); },
 		.map_exists = [](void *game) noexcept -> bool { return ClientFromGame(game)->savegame != nullptr; },
-		.map_load_prepare = [](void *game, OpenTTDSessionLoad *load) noexcept {
+		.map_load_prepare = [](void *game, void *load) noexcept {
 			auto *cs = ClientFromGame(game);
 			cs->savegame->Reset();
 			ClearErrorMessages();
 			_file_to_saveload.SetMode(FIOS_TYPE_FILE, SLO_LOAD);
-			load->filter = cs->savegame;
+			static_cast<OpenTTDSessionLoad *>(load)->filter = cs->savegame;
 		},
 		.map_release = [](void *game) noexcept { ClientFromGame(game)->savegame = nullptr; },
 		.own_client_id = reinterpret_cast<uint32_t *>(&_network_own_client_id),

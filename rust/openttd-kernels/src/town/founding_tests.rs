@@ -13,20 +13,19 @@ use super::command_tests::{
     CENTRE, CLEAR_FAILS, COMPANY, CURRENT, DRAW, DRAWS, EDITOR, Fixture, TOWN, cmd_error,
 };
 use super::founding::{
-    CmdFoundTown, FoundTownContext, FoundingServices, Frame, TownSize, cmd_found_town,
-    generate_towns, openttd_rust_town_default_number,
+    CmdFoundTown, FoundTownContext, FoundingServices, TownSize, cmd_found_town, generate_towns,
+    openttd_rust_town_default_number,
 };
 use super::names::generate_town_name;
 use super::*;
 use crate::map_func::fixture::TestMap;
 use crate::news_func::testing::formatted;
 use crate::random_func::Randomizer;
-use crate::road::{RoadTypeFlags, RoadTypeInfo};
+use crate::road::RoadTypeFlags;
 use crate::road_type::RoadTypes;
 use crate::services::{ByteSpan, CommandCost};
 use crate::table::strings::{STR_ERROR_NO_SPACE_FOR_TOWN, STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP_SUB};
 use crate::test_kit::{FAKE_COMMAND_COSTS, FakeCost, RecordedCost, TestStations, leak};
-use crate::test_tables::unreachable2;
 use crate::townname_type::{TownNameParams, TownNames};
 use std::cell::{Cell, RefCell};
 use std::ptr;
@@ -39,10 +38,6 @@ thread_local! {
     static PROGRESS: Cell<u32> = const { Cell::new(0) };
     /// `_settings_game.difficulty.number_towns`, read through the settings catalog.
     pub(super) static DENSITY: Cell<u8> = const { Cell::new(0) };
-    /// Whether a town may extend road type 1.
-    static TOWN_BUILD: Cell<bool> = const { Cell::new(false) };
-    /// The speed of road type 1; type 0 has 50.
-    static SPEED: Cell<u16> = const { Cell::new(0) };
     static ROADS: RefCell<Vec<(TileIndex, RoadBits, RoadType)>> =
         const { RefCell::new(Vec::new()) };
 }
@@ -51,7 +46,7 @@ extern "C" fn initialize_cost(cost: *mut CommandCost, multiplier: i32) {
     let other = crate::economy_type::ExpensesType::EXPENSES_OTHER.to_underlying();
     (FAKE_COMMAND_COSTS.expense_money)(cost, other, i64::from(multiplier) * 100);
 }
-extern "C" fn money_deficit(_: *mut Frame, cost: *const CommandCost) {
+extern "C" fn money_deficit(_: *mut std::ffi::c_void, cost: *const CommandCost) {
     DEFICIT.set(Some((FAKE_COMMAND_COSTS.money)(cost)));
 }
 fn go_on() -> bool {
@@ -59,11 +54,11 @@ fn go_on() -> bool {
     PROGRESS.set(left.saturating_sub(1));
     left != 0
 }
-extern "C" fn set_progress(_: *mut Frame, total: u32) -> bool {
+extern "C" fn set_progress(_: *mut std::ffi::c_void, total: u32) -> bool {
     TOTALS.with_borrow_mut(|t| t.push(total));
     go_on()
 }
-extern "C" fn increase_progress(_: *mut Frame) -> bool {
+extern "C" fn increase_progress(_: *mut std::ffi::c_void) -> bool {
     go_on()
 }
 extern "C" fn custom_number() -> u16 {
@@ -73,13 +68,12 @@ extern "C" fn custom_number() -> u16 {
 /// The founding table over the fixture's, with `random` as `_random`.
 fn founding(fixture: &Fixture, random: *mut Randomizer) -> &'static FoundingServices {
     leak(FoundingServices {
+        custom_number,
+        increase_progress,
         initialize_cost,
         money_deficit,
-        set_progress,
-        increase_progress,
-        custom_number,
-        set_result: unreachable2,
         random,
+        set_progress,
         ..*fixture.founding
     })
 }
@@ -296,31 +290,6 @@ fn a_cancelled_town_generation_leaves_the_draws_it_took() {
     }
 }
 
-extern "C" fn road_choice(rt: u8) -> RoadChoice {
-    RoadChoice {
-        introduction_date: crate::timer_game_calendar::CalendarDate::from_base(0),
-        max_speed: if rt == 0 { 50 } else { SPEED.get() },
-        town_build: rt == 0 || TOWN_BUILD.get(),
-    }
-}
-/// The road type itself, as its info's address.
-extern "C" fn road_type_info(rt: RoadType) -> *const RoadTypeInfo {
-    ptr::without_provenance(usize::from(rt.to_underlying()) + 1)
-}
-extern "C" fn road_type_flags(info: *const RoadTypeInfo) -> RoadTypeFlags {
-    if info.addr() == 1 || TOWN_BUILD.get() {
-        RoadTypeFlags::from_element(RoadTypeFlag::TownBuild)
-    } else {
-        RoadTypeFlags::from_base(0)
-    }
-}
-extern "C" fn road_types() -> *const crate::type_availability::Services {
-    leak(crate::type_availability::Services {
-        road_info: road_type_info,
-        road_flags: road_type_flags,
-        ..crate::test_tables::TYPE_AVAILABILITY
-    })
-}
 fn build_road(
     _: *const crate::road_cmd::CommandContext,
     flags: DoCommandFlags,
@@ -338,16 +307,15 @@ fn build_road(
 /// faster type it selects itself, and leaves a type it may not build alone.
 #[test]
 fn a_town_extends_the_other_road_types_it_may_build() {
-    let both = RoadTypes::from_base(0b11);
-    let saved = crate::type_registry::exchange_roadtypes_road(both);
+    let types = [0, 1].map(|rt| crate::type_registry::roadtypes(RoadType::from_underlying(rt)));
+    crate::type_registry::reset_types();
+    crate::type_registry::exchange_roadtypes_road(RoadTypes::from_base(0b11));
+    types[0].set_max_speed(50);
     let stations = TestStations::new();
     let mut fixture = Fixture::new(&stations);
-    let mut shared = *fixture.shared;
-    shared.type_availability = road_types;
-    let shared = leak(shared);
+    let shared = fixture.shared;
     let leaves = leak(Leaves {
         shared,
-        road_info: road_choice,
         ..crate::test_tables::TOWN_LEAVES
     });
     // A straight road along X of type 1, reached from its south-east side.
@@ -358,8 +326,12 @@ fn a_town_extends_the_other_road_types_it_may_build() {
     let town = TOWN_POOL.get(TOWN);
     for (town_build, speed, selected) in [(true, 1, Some(0)), (false, 1, None), (true, 90, Some(1))]
     {
-        TOWN_BUILD.set(town_build);
-        SPEED.set(speed);
+        types[1].set_flags(if town_build {
+            RoadTypeFlags::from_element(RoadTypeFlag::TownBuild)
+        } else {
+            RoadTypeFlags::EMPTY
+        });
+        types[1].set_max_speed(speed);
         let mut engine = engine(leaves, shared);
         engine.build_road = build_road;
         let mut tile = CENTRE;
@@ -379,5 +351,4 @@ fn a_town_extends_the_other_road_types_it_may_build() {
         };
         assert!(result == expected && tile == CENTRE);
     }
-    crate::type_registry::exchange_roadtypes_road(saved);
 }

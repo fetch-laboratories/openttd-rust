@@ -58,13 +58,6 @@ UNCALLED_FREE = "tools/uncalled-free-function-baseline.txt"
 ENTRY_POINTS = {"WinMain"}
 # src/tests/service_tables.cpp calls each CheckAbi_<unit> by token pasting.
 ABI_CHECK = re.compile(r"CheckAbi_\w+")
-# Functions and exports without a caller that the scan first saw in #1471, so the
-# base's lists lack them; once merged, the lists hold them and this holds nothing.
-FIRST_SEEN = {
-    "AB",
-    "openttd_rust_packet_can_read_abi",
-    "openttd_rust_station_rect_before_add_tile_abi",
-}
 # These name functions in their own words and tests, not to call them.
 OWN_FILES = ("tools/orphan-exports.py", "tools/test-orphan-exports.py")
 KEPT_FIXTURES = "tools/kept-fixture-exports.txt"
@@ -685,7 +678,7 @@ def uncalled_errors(found: dict[str, str], baseline: str, previous: str) -> list
     ]
     errors += [
         f"uncalled baseline cannot grow: {name}"
-        for name in sorted(rows.keys() - before.keys() - FIRST_SEEN)
+        for name in sorted(rows.keys() - before.keys())
     ]
     errors += [
         f"row names no owner issue: {name}"

@@ -66,7 +66,7 @@ def fixture_commit(root: Path, title: str) -> str:
 
 # Passing stand-ins for the steps preflight adds to Quick's.
 OWN_STEPS = dict.fromkeys(
-    ("tools/compile-check.py", "tools/windows-check.py"), "pass\n"
+    ("tools/compile-check.py", "tools/platform-clippy.py"), "pass\n"
 )
 
 
@@ -1079,7 +1079,7 @@ class RunTests(unittest.TestCase):
             else:
                 self.assertIn("1/5 passed in", lines)
                 self.assertIn("stopped: Second\n", lines)
-                self.assertIn(f"stopped: {preflight.WINDOWS}", lines)
+                self.assertIn(f"stopped: {preflight.PLATFORMS}", lines)
                 self.assertIn(f"stopped: {preflight.PROBES}", lines)
 
     def test_the_rust_checks_are_a_step_of_quick(self) -> None:
@@ -1114,7 +1114,7 @@ class RunTests(unittest.TestCase):
                 ["python3", "tools/compile-check.py", "--base", "sha"], commands
             )
             self.assertIn(
-                ["python3", "tools/windows-check.py", "--base", "sha"], commands
+                ["python3", "tools/platform-clippy.py", "--base", "sha"], commands
             )
 
     def test_a_stale_build_refuses_the_run_before_any_step(self) -> None:
@@ -1472,7 +1472,7 @@ class SlotTests(unittest.TestCase):
             "Tests": 30.0,
             preflight.RUST_CHECKS: 12.0,
             preflight.PROBES: 20.0,
-            preflight.WINDOWS: 4.0,
+            preflight.PLATFORMS: 4.0,
         }
         with patch.object(preflight, "last_timings", return_value=recorded):
             self.assertTrue(needs(None, ["Gate"]), "a full run")
@@ -1483,7 +1483,7 @@ class SlotTests(unittest.TestCase):
             # A failed attempt recorded these under 60 s; they build regardless.
             self.assertTrue(needs(["rust"], [preflight.RUST_CHECKS]))
             self.assertTrue(needs(["probes"], [preflight.PROBES]))
-            self.assertTrue(needs(["windows"], [preflight.WINDOWS]))
+            self.assertTrue(needs(["clippy for"], [preflight.PLATFORMS]))
 
     def test_the_wait_is_recorded_and_an_older_line_reads_as_none(self) -> None:
         with (
@@ -3637,11 +3637,12 @@ class Fathom1170RegressionTests(unittest.TestCase):
                     self.assertEqual(preflight.report_runs("2026-12-01"), 0)
                 self.assertIn("1 with --keep-going", output.getvalue())
 
-    def test_force_warn_always_runs_after_rust_checks(self) -> None:
+    def test_steps_on_one_cargo_directory_run_one_by_one(self) -> None:
         for keep_going, rust_rc, expect_fw in (
             (False, 0, True),
             (False, 1, False),
             (True, 1, True),
+            (False, None, True),
         ):
             with (
                 self.subTest(keep_going=keep_going, rust_rc=rust_rc),
@@ -3656,16 +3657,23 @@ class Fathom1170RegressionTests(unittest.TestCase):
                     f"echo rust-start >> {order_log}; sleep 0.05; "
                     f"echo rust-end >> {order_log}; exit {rust_rc}",
                 ]
-                fw_cmd = [*preflight.SHELL, f"echo fw-start >> {order_log}"]
+                fw_cmd = [
+                    *preflight.SHELL,
+                    f"echo fw-start >> {order_log}; sleep 0.05; echo fw-end >> {order_log}",
+                ]
+                platforms = [*preflight.SHELL, f"echo platforms >> {order_log}"]
                 steps = [
+                    preflight.Step(preflight.PLATFORMS, platforms),
                     preflight.Step(preflight.RUST_CHECKS, rust_cmd),
                     preflight.Step(preflight.FORCE_WARN, fw_cmd),
                 ]
+                if rust_rc is None:  # They ran before, in the early lane.
+                    del steps[1]
                 preflight.run_steps(steps, {}, root, 2, keep_going=keep_going)
                 events = order_log.read_text().splitlines()
-                expected = ["rust-start", "rust-end"]
+                expected = ["rust-start", "rust-end"] if rust_rc is not None else []
                 if expect_fw:
-                    expected.append("fw-start")
+                    expected += ["fw-start", "fw-end", "platforms"]
                 self.assertEqual(events, expected)
 
     def test_stopped_message_does_not_suggest_keep_going(self) -> None:

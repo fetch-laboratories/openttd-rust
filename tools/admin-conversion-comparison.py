@@ -66,6 +66,8 @@ def _write_fixtures(out: Path) -> tuple[Path, Path]:
     original = out / "original.cpp"
     original.write_text(
         '#include "stdafx.h"\n#include <squirrel.h>\n'
+        # Without it the header includes <cassert> again, which resets `assert`.
+        "#define JSON_ASSERT(x) assert(x)\n"
         f'#include "{REFERENCE}/src/3rdparty/nlohmann/json.hpp"\n'
         '#include "script/api/script_log.hpp"\n#include "script/script_instance.hpp"\n'
         + bodies["outgoing"].replace("ScriptAdminMakeJSON", "OriginalOutgoing")

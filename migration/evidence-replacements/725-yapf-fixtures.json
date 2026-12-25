@@ -8,7 +8,7 @@
       "ctest:Rail YAPF opposing PBS signals restored in insertion order on rollback",
       "ctest:Rail YAPF observes Follow then optional masking then speed limits"
     ],
-    "oracle": "The twelve rows are what the unchanged CYapfBaseT (OpenTTD 15.3, pinned commit 14ec60f248547d4d062a1160f0fc26d742319888, src/pathfinder/yapf/yapf_base.hpp) gave over the native fixture's follower at merge 227 (a503eead70), carried from src/tests/rail_yapf.cpp unchanged. The cache cost 350 and the two red and two restored signals are the native cases' hand-derived literals, carried unchanged. Since #565 PR 2 the map is written in place, with no service to log: the first seven of the nine ordered writes are the seven marks, each with the map at that point; the order of the last two, the restored signals, is not observed, and no reader can see it (nothing runs between them in the original's loop, yapf_rail.cpp:191). The speed limit reads are those of the four read strings; their reservation reads are replaced by two cases over a reserved tile and by the search cost from the end of the train's own reservation, hand-derived from the original's PfFollowNode and ChooseRailTrack. The Rust tests rebuild the native RailYapfProbe::Run fixture (its 128 by 128 map, settings catalog, train and recording services) and run the production ChooseRailTrack and FindNearestSafeTile of rail_yapf.rs. No expected value comes from Rust.",
+    "oracle": "The twelve rows are what the unchanged CYapfBaseT (OpenTTD 15.3, pinned commit 14ec60f248547d4d062a1160f0fc26d742319888, src/pathfinder/yapf/yapf_base.hpp) gave over the native fixture's follower at merge 227 (a503eead70), carried from src/tests/rail_yapf.cpp unchanged. The cache cost 350 and the two red and two restored signals are the native cases' hand-derived literals, carried unchanged. Since #565 PR 2 the map is written in place, with no service to log: the first seven of the nine ordered writes are the seven marks, each with the map at that point; the order of the last two, the restored signals, is not observed, and no reader can see it (nothing runs between them in the original's loop, yapf_rail.cpp:191). The PfCalcCost calls are the speed limit reads of the four read strings, one read a call until #1436 made the limit a field; their reservation reads are replaced by two cases over a reserved tile and by the search cost from the end of the train's own reservation, hand-derived from the original's PfFollowNode and ChooseRailTrack. The Rust tests rebuild the native RailYapfProbe::Run fixture (its 128 by 128 map, settings catalog, train and recording services) and run the production ChooseRailTrack and FindNearestSafeTile of rail_yapf.rs. No expected value comes from Rust.",
     "observations": {
       "found, first trackdir, num_steps, open and closed counts, stats_cost_calcs, the node-limit witness and the best cost for all twelve goal and limit rows": [
         "rust:lib:rail_yapf::tests::finite_limit_and_heap_ordering_match_the_unchanged_base"
@@ -19,7 +19,7 @@
       "each tile marked on rollback, in order, with the reservations and signals of the three tiles at that mark, two signals set red and two restored after the last release": [
         "rust:lib:rail_yapf::tests::opposing_pbs_signals_are_restored_on_rollback"
       ],
-      "the number of speed limit reads for each of ChooseRailTrack and FindNearestSafeTile with and without a failed follow, and none once the safe tile search has masked every child": [
+      "the number of PfCalcCost calls (each read the speed limit once before #1436 made it a field) for each of ChooseRailTrack and FindNearestSafeTile with and without a failed follow, and none once the safe tile search has masked every child": [
         "rust:lib:rail_yapf::tests::follow_then_optional_masking_then_speed_limits",
         "rust:lib:rail_yapf::tests::choose_rail_track_starts_at_the_end_of_the_trains_reservation"
       ]
@@ -40,7 +40,7 @@
       "found, best node tile and cost, num_steps, open and closed counts and stats_cost_calcs for all 32 limit, distance and max cost rows": [
         "rust:lib:road_yapf::tests::low_limit_timing_and_exit_key_replacement_match_the_unchanged_base"
       ],
-      "the road type limit read once only for the accepted continuation, its cost 417, and the found and cost of the destination, startup, rejected and max cost exits": [
+      "the road type limit charged once only for the accepted continuation, its cost 417 (the read itself is a field read since #1436), and the found and cost of the destination, startup, rejected and max cost exits": [
         "rust:lib:road_yapf::tests::accepted_traversal_is_observed_once_after_transient_exits"
       ]
     }

@@ -38,5 +38,5 @@ void GameScannerLibrary::RegisterAPI(class Squirrel &engine)
 
 GameLibrary *GameScannerLibrary::FindLibrary(std::string_view library, int version)
 {
-	return static_cast<GameLibrary *>(openttd_rust_script_scanner_find_library(this->registry.get(), ScriptInfoSpan(library), version));
+	return static_cast<GameLibrary *>(openttd_rust_script_scanner_find_library(this->registry.get(), RustByteSpan(library), version));
 }

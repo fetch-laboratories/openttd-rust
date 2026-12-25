@@ -5,6 +5,7 @@
 //!
 //! Strings and keys are bytes. The parser only accepts UTF-8, but native text reaches a value
 //! unchecked, and only writing it fails. Members are ordered by the bytes of their keys.
+//! [`dtoa`] writes the floating-point numbers.
 //!
 //! # Handles
 //!
@@ -40,8 +41,12 @@
 //! OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 //! SOFTWARE.
 
+mod dtoa;
+
+use crate::error_func::terminate;
 use crate::news_func::Sink;
 use crate::services::ByteSpan;
+use crate::services_assert::native_assert;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::fmt;
@@ -58,9 +63,8 @@ pub enum Value {
     NumberInteger(i64),
     /// Number value (unsigned integer).
     NumberUnsigned(u64),
-    /// Number value (floating-point). Which one is not kept: no caller reads it, and the
-    /// writer refuses it (#1347).
-    NumberFloat,
+    /// Number value (floating-point).
+    NumberFloat(f64),
     /// String value.
     String(Vec<u8>),
     /// Array (ordered collection of values).
@@ -94,7 +98,7 @@ impl Value {
         match self {
             Self::Null => "null",
             Self::Boolean(_) => "boolean",
-            Self::NumberInteger(_) | Self::NumberUnsigned(_) | Self::NumberFloat => "number",
+            Self::NumberInteger(_) | Self::NumberUnsigned(_) | Self::NumberFloat(_) => "number",
             Self::String(_) => "string",
             Self::Array(_) => "array",
             Self::Object(_) => "object",
@@ -113,6 +117,50 @@ impl Value {
         }
     }
 
+    /// `operator[](key)` of a constant value: the member. Any value but an object has none, for
+    /// which the library throws an exception that no caller catches. It asserts that an object
+    /// has the member; where the build asserts nothing, this is a null value.
+    pub(crate) fn at(&self, key: &str) -> &Self {
+        const NULL: &Value = &Value::Null;
+        let Self::Object(members) = self else {
+            terminate(&format!(
+                "[json.exception.type_error.305] cannot use operator[] with a string argument with {}",
+                self.type_name()
+            ));
+        };
+        let member = members.get(key.as_bytes());
+        native_assert!(member.is_some());
+        member.map_or(NULL, |member| member)
+    }
+
+    /// `get<std::string>()`: the string's bytes. The library throws an exception for any other
+    /// type, which no caller catches.
+    pub(crate) fn string(&self) -> &[u8] {
+        let Self::String(string) = self else {
+            terminate(&format!(
+                "[json.exception.type_error.302] type must be string, but is {}",
+                self.type_name()
+            ));
+        };
+        string
+    }
+
+    /// `is_null()`.
+    pub(crate) const fn is_null(&self) -> bool {
+        matches!(self, Self::Null)
+    }
+
+    /// The values that a loop over this one visits: an array's elements, an object's members by
+    /// key, none for null, and the value itself for a scalar.
+    pub(crate) fn iter(&self) -> Box<dyn Iterator<Item = &Self> + '_> {
+        match self {
+            Self::Null => Box::new(std::iter::empty()),
+            Self::Array(elements) => Box::new(elements.iter()),
+            Self::Object(members) => Box::new(members.values().map(|member| &**member)),
+            _ => Box::new(std::iter::once(self)),
+        }
+    }
+
     /// Assign to a member of a value that is null or an object.
     pub(crate) fn set(&mut self, key: &str, value: Self) {
         if let Some(member) = self.member(key.as_bytes()) {
@@ -121,7 +169,7 @@ impl Value {
     }
 
     /// `push_back(value)`: a null value becomes an array; any other type takes no elements.
-    fn push_back(&mut self, value: Self) -> Option<&mut Self> {
+    pub(crate) fn push_back(&mut self, value: Self) -> Option<&mut Self> {
         if matches!(self, Self::Null) {
             *self = Self::Array(Vec::new());
         }
@@ -155,7 +203,7 @@ impl Value {
             Self::Boolean(false) => out.extend_from_slice(b"false"),
             Self::NumberInteger(value) => out.extend_from_slice(value.to_string().as_bytes()),
             Self::NumberUnsigned(value) => out.extend_from_slice(value.to_string().as_bytes()),
-            Self::NumberFloat => return Err(DumpError::Float),
+            Self::NumberFloat(value) => dtoa::dump_float(out, *value),
             Self::String(value) => dump_escaped(out, value)?,
             Self::Array(elements) if elements.is_empty() => out.extend_from_slice(b"[]"),
             Self::Object(members) if members.is_empty() => out.extend_from_slice(b"{}"),
@@ -232,9 +280,6 @@ pub(crate) enum DumpError {
         /// The string's last byte.
         last: u8,
     },
-    /// The value holds a floating-point number, whose digits the library chooses with an
-    /// algorithm this writer does not have. Nothing the game writes through it holds one.
-    Float,
 }
 
 /// `type_error::what()`.
@@ -249,7 +294,6 @@ impl fmt::Display for DumpError {
                 f,
                 "[json.exception.type_error.316] incomplete UTF-8 string; last byte: 0x{last:02X}"
             ),
-            Self::Float => f.write_str("a floating-point number cannot be written"),
         }
     }
 }
@@ -549,7 +593,7 @@ impl Lexer<'_> {
             return Some(Value::NumberUnsigned(value));
         }
         let value: f64 = number.parse().ok()?;
-        value.is_finite().then_some(Value::NumberFloat)
+        value.is_finite().then_some(Value::NumberFloat(value))
     }
 
     /// At least one decimal digit.

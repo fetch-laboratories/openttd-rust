@@ -19,7 +19,6 @@ use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_config::GRFConfigFlag;
 use crate::newgrf_internal::ChangeInfoResult;
 use crate::newgrf_loading::{Services, cur_grffile, disable_grf, grf_unsafe};
-use crate::newgrf_specs::BadgeList;
 use crate::road_type::RoadTramType;
 use crate::table::strings::{STR_NEWGRF_ERROR_INVALID_ID, STR_NEWGRF_ERROR_UNKNOWN_PROPERTY};
 
@@ -467,19 +466,6 @@ pub(crate) fn read_badge_list(
     }
 
     Ok(badges)
-}
-
-/// `badges = ReadBadgeList(buf, feature)`, for the spec's native badge vector `badges`, which
-/// the assignment replaces only once the whole list is read.
-pub(crate) fn assign_badge_list(
-    file: GRFFileRef<'_>,
-    buf: &mut ByteReader,
-    feature: GrfSpecFeature,
-    badges: *mut BadgeList,
-) -> Result<(), OTTDByteReaderSignal> {
-    let ids = read_badge_list(file, buf, feature)?;
-    (file.shared().badge_list_assign)(badges, ids.as_ptr().cast(), ids.len());
-    Ok(())
 }
 
 /// The member a fixture calls: `GrfChangeInfoHandler<feature>::Reserve` or `Activation`, by

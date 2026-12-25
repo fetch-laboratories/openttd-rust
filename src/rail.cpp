@@ -29,7 +29,6 @@
  */
 RailType RailTypeInfo::Index() const
 {
-	extern RailTypeInfo _railtypes[RAILTYPE_END];
 	size_t index = this - _railtypes;
 	assert(index < RAILTYPE_END);
 	return static_cast<RailType>(index);

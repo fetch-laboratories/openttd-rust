@@ -199,7 +199,6 @@ pub(crate) fn road_veh_has_power_on_road(
     }
 
     crate::road::has_power_on_road(
-        shared,
         game_road_type(engine_road_type),
         game_road_type(road_road_type),
     )
@@ -1220,7 +1219,7 @@ pub(crate) fn get_build_cost(
 
     let price = |index| crate::economy_func::get_price(shared, index, 1, None, 0);
     match build_type {
-        BuildType::BT_ROAD => crate::road::road_build_cost(shared, game_road_type(roadtype)),
+        BuildType::BT_ROAD => crate::road::road_build_cost(game_road_type(roadtype)),
         BuildType::BT_DEPOT => price(Price::PR_BUILD_DEPOT_ROAD),
         BuildType::BT_BUS_STOP => price(Price::PR_BUILD_STATION_BUS),
         BuildType::BT_TRUCK_STOP => price(Price::PR_BUILD_STATION_TRUCK),
@@ -1229,15 +1228,13 @@ pub(crate) fn get_build_cost(
 }
 
 /// `ScriptRoad::GetMaxSpeed`: get the maximum speed of road vehicles running on this road
-/// type, through the native `GetRoadTypeInfo(rt)->max_speed`.
+/// type.
 pub(crate) fn get_max_speed(shared: &crate::services::Services, road_type: RoadType) -> i64 {
     if !is_road_type_available(shared, road_type) {
         return -1;
     }
 
-    i64::from((crate::movement::table(shared).road_type_speed)(
-        game_road_type(road_type),
-    ))
+    i64::from(crate::road::get_road_type_info(game_road_type(road_type)).max_speed())
 }
 
 /// `ScriptRoad::GetRoadTramType`: get the `RoadTramType` of the given `RoadType`.
@@ -1258,13 +1255,7 @@ pub(crate) fn get_maintenance_cost_factor(
         return 0;
     }
 
-    i64::from(
-        crate::road::get_road_type_info(
-            crate::type_availability::services(shared),
-            game_road_type(roadtype),
-        )
-        .maintenance_multiplier(),
-    )
+    i64::from(crate::road::get_road_type_info(game_road_type(roadtype)).maintenance_multiplier())
 }
 
 // The exports below are the native `ScriptRoad` facade's shims: each builds the entry's

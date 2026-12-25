@@ -232,30 +232,12 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     tick_counter: unreachable0,
     // Map reads and writes.
     apply_foundation: unreachable2,
-    // Rail types.
-    rail_type_acceleration_type: unreachable1,
-    rail_type_badges: unreachable1,
-    rail_type_compatible_railtypes: unreachable1,
-    rail_type_cost_multiplier: unreachable1,
-    rail_type_curve_speed: unreachable1,
-    rail_type_flags: unreachable1,
-    rail_type_info: unreachable1,
-    rail_type_introduces_railtypes: unreachable1,
-    rail_type_introduction_date: unreachable1,
-    rail_type_introduction_required_railtypes: unreachable1,
-    rail_type_label: unreachable1,
-    rail_type_maintenance_multiplier: unreachable1,
-    rail_type_max_speed: unreachable1,
-    rail_type_powered_railtypes: unreachable1,
-    // Road.
-    road_powered: unreachable2,
     // Stations and waypoints.
     station_pool: NO_STATIONS,
     // Towns.
     // Vehicles.
     vehicle_next: unreachable1,
     // NewGRF files and callbacks.
-    badge_list_assign: unreachable3,
     currency_spec_code_clear: unreachable1,
     currency_spec_set_name: unreachable2,
     currency_spec_set_prefix: unreachable3,
@@ -316,27 +298,10 @@ pub(crate) const COMMAND_COSTS: crate::services::CommandCostServices =
     };
 
 /// `crate::town::Leaves` with every callback unreachable.
-pub(crate) const TOWN_LEAVES: crate::town::Leaves = crate::town::Leaves {
-    shared: &SHARED,
-    environment: crate::services::EnvironmentServices::TEST_TABLE,
-    climate: unreachable0,
-    road_info: unreachable1,
-    terraform_price: unreachable0,
-    exchange_company: unreachable1,
-    update_virt: unreachable1,
-    build_bridge: unreachable5,
-    build_tunnel: unreachable3,
-    houses: ptr::null(),
-};
+pub(crate) const TOWN_LEAVES: crate::town::Leaves = crate::town::Leaves::TEST_TABLE;
 
 /// `crate::pbs::PbsServices` with every callback unreachable.
-pub(crate) const PBS: crate::pbs::PbsServices = crate::pbs::PbsServices {
-    shared: ptr::null(),
-    train: ptr::null(),
-    show_reservation: unreachable0,
-    assertions: false,
-    rail90: unreachable3,
-};
+pub(crate) const PBS: crate::pbs::PbsServices = crate::pbs::PbsServices::TEST_TABLE;
 
 /// `crate::services::CommandServices` with every callback unreachable but `command_name`.
 pub(crate) const COMMANDS: crate::services::CommandServices = crate::services::CommandServices {
@@ -483,16 +448,8 @@ pub(crate) const AIRCRAFT_LEAVES: crate::aircraft::Leaves = crate::aircraft::Lea
 };
 
 /// `crate::movement::MovementServices` with every callback unreachable.
-pub(crate) const MOVEMENT: crate::movement::MovementServices = crate::movement::MovementServices {
-    shared: ptr::null(),
-    orders: ptr::null(),
-    train: ptr::null(),
-    vehicle: ptr::null(),
-    road_type_speed: unreachable1,
-    objects: ptr::null(),
-    town: ptr::null(),
-    industry_tiles: ptr::null(),
-};
+pub(crate) const MOVEMENT: crate::movement::MovementServices =
+    crate::movement::MovementServices::TEST_TABLE;
 
 /// `crate::animated_tile::Services` with every table null.
 pub(crate) const ANIMATION: crate::animated_tile::Services = crate::animated_tile::Services {
@@ -590,35 +547,6 @@ pub(crate) const PACKET: crate::packet::Services = crate::packet::Services {
     send_handler: unreachable1,
     stream: unreachable1,
 };
-
-/// `crate::network_client::Services` with every callback unreachable.
-pub(crate) const NETWORK_CLIENT: crate::network_client::Services =
-    crate::network_client::Services {
-        auth: unreachable1,
-        auth_create: unreachable1,
-        check_grf: unreachable2,
-        client_name: unreachable0,
-        delete_info: unreachable1,
-        emergency_save: unreachable0,
-        enable_encryption: unreachable3,
-        enter_multiplayer: unreachable0,
-        join_bytes: ptr::null_mut(),
-        join_bytes_total: ptr::null_mut(),
-        join_company: ptr::null(),
-        join_status: ptr::null_mut(),
-        join_waiting: ptr::null_mut(),
-        map_append_data: unreachable2,
-        map_create: unreachable1,
-        map_exists: unreachable1,
-        map_load_prepare: unreachable2,
-        map_release: unreachable1,
-        own_client_id: ptr::null_mut(),
-        reconnect: ptr::null_mut(),
-        revision: unreachable0,
-        show_client_list: unreachable0,
-        show_join_window: unreachable0,
-        wait_for_quit_packets: unreachable0,
-    };
 
 /// `crate::network_connection::Services` with every callback unreachable.
 pub(crate) const NETWORK_CONNECTION: crate::network_connection::Services =
@@ -802,7 +730,7 @@ pub(crate) const NETWORK_FRAME: crate::network_frame::Services = crate::network_
     admins_receive: unreachable1,
     admins_send: unreachable1,
     auth_owner: unreachable1,
-    client: &NETWORK_CLIENT,
+    client: &crate::network_client::Services::TEST_TABLE,
     client_game: unreachable0,
     command: &NETWORK_COMMAND,
     connection: &NETWORK_CONNECTION,
@@ -880,7 +808,6 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     get_save_load_error_message: unreachable2,
     get_save_load_error_type: unreachable2,
     has_gui: unreachable0,
-    joining_social: unreachable0,
     leave_survey: unreachable0,
     load_arguments: unreachable1,
     load_config: unreachable0,
@@ -903,8 +830,6 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     scripts_enabled: unreachable0,
     set_company_settings: unreachable1,
     set_sound_ini_set: unreachable0,
-    social_callbacks: unreachable0,
-    social_mode: unreachable1,
     sound: unreachable0,
     sprite_lru: unreachable0,
     vehicle_calendar_tables: unreachable0,
@@ -1162,22 +1087,7 @@ pub(crate) const ENGINE: crate::engine::Services = crate::engine::Services {
 
 /// `crate::type_availability::Services` with every callback unreachable.
 pub(crate) const TYPE_AVAILABILITY: crate::type_availability::Services =
-    crate::type_availability::Services {
-        capabilities: ptr::null(),
-        environment: ptr::null(),
-        identity: ptr::null(),
-        road_badges: unreachable1,
-        road_cost_multiplier: unreachable1,
-        road_flags: unreachable1,
-        road_info: unreachable1,
-        road_introduces_roadtypes: unreachable1,
-        road_introduction_date: unreachable1,
-        road_introduction_required_roadtypes: unreachable1,
-        road_label: unreachable1,
-        road_maintenance_multiplier: unreachable1,
-        road_powered_roadtypes: unreachable1,
-        shared: ptr::null(),
-    };
+    crate::type_availability::Services::TEST_TABLE;
 
 // The crate compiles this module only for tests; the attribute marks the state as test-only.
 #[cfg(test)]

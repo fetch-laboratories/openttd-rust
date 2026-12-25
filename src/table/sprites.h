@@ -198,9 +198,6 @@ static const uint16_t AQUEDUCT_SPRITE_COUNT = 8;
 
 /** Sprites for 'highlighting' tracks on sloped land. */
 static const SpriteID SPR_TRACKS_FOR_SLOPES_BASE        = SPR_AQUEDUCT_BASE + AQUEDUCT_SPRITE_COUNT;
-static const SpriteID SPR_TRACKS_FOR_SLOPES_RAIL_BASE   = SPR_TRACKS_FOR_SLOPES_BASE + 0;
-static const SpriteID SPR_TRACKS_FOR_SLOPES_MONO_BASE   = SPR_TRACKS_FOR_SLOPES_BASE + 4;
-static const SpriteID SPR_TRACKS_FOR_SLOPES_MAGLEV_BASE = SPR_TRACKS_FOR_SLOPES_BASE + 8;
 static const uint16_t TRACKS_FOR_SLOPES_SPRITE_COUNT = 12;
 
 static const SpriteID SPR_SLOPES_BASE              = SPR_TRACKS_FOR_SLOPES_BASE + TRACKS_FOR_SLOPES_SPRITE_COUNT;
@@ -322,9 +319,6 @@ static constexpr uint16_t OVERLAY_ROCKS_SPRITE_COUNT = 19 * 5; /* Rock overlays:
 /** Bridge deck sprites. */
 static constexpr SpriteID SPR_BRIDGE_DECKS_BASE = SPR_OVERLAY_ROCKS_BASE + OVERLAY_ROCKS_SPRITE_COUNT;
 static constexpr uint16_t BRIDGE_DECKS_SPRITE_COUNT = 6 * 4; /* Bridge deck sprites: 6 directions * (3 track types + 1 road type). */
-static const SpriteID SPR_BRIDGE_DECKS_RAIL = SPR_BRIDGE_DECKS_BASE + 0;
-static const SpriteID SPR_BRIDGE_DECKS_MONO = SPR_BRIDGE_DECKS_BASE + 6;
-static const SpriteID SPR_BRIDGE_DECKS_MGLV = SPR_BRIDGE_DECKS_BASE + 12;
 static const SpriteID SPR_BRIDGE_DECKS_ROAD = SPR_BRIDGE_DECKS_BASE + 18;
 
 /* From where can we start putting NewGRFs? */
@@ -379,22 +373,10 @@ static const SpriteID SPR_STATUE_COMPANY          = 2632;
 static const SpriteID SPR_BOUGHT_LAND             = 4790;
 
 /* sprites for rail and rail stations*/
-static const uint16_t SPR_RAIL_SNOW_OFFSET        = 26;
-static const uint16_t SPR_MONO_SNOW_OFFSET        = 26;
-static const uint16_t SPR_MGLV_SNOW_OFFSET        = 26;
-
 static const SpriteID SPR_ORIGINAL_SIGNALS_BASE   = 1275;
 
-static const SpriteID SPR_RAIL_SINGLE_X           = 1005;
-static const SpriteID SPR_RAIL_SINGLE_Y           = 1006;
-static const SpriteID SPR_RAIL_SINGLE_NORTH       = 1007;
-static const SpriteID SPR_RAIL_SINGLE_SOUTH       = 1008;
-static const SpriteID SPR_RAIL_SINGLE_EAST        = 1009;
-static const SpriteID SPR_RAIL_SINGLE_WEST        = 1010;
 static const SpriteID SPR_RAIL_TRACK_Y            = 1011;
 static const SpriteID SPR_RAIL_TRACK_X            = 1012;
-static const SpriteID SPR_RAIL_TRACK_BASE         = 1018;
-static const SpriteID SPR_RAIL_TRACK_N_S          = 1035;
 static const SpriteID SPR_RAIL_TRACK_Y_SNOW       = 1037;
 static const SpriteID SPR_RAIL_TRACK_X_SNOW       = 1038;
 static const SpriteID SPR_RAIL_DEPOT_SE_1         = 1063;
@@ -421,30 +403,14 @@ static const SpriteID SPR_RAIL_ROOF_GLASS_X_TILE_A      = 1083; // First half of
 static const SpriteID SPR_RAIL_ROOF_GLASS_Y_TILE_A      = 1084;
 static const SpriteID SPR_RAIL_ROOF_GLASS_X_TILE_B      = 1085; // second half of the roof glass
 static const SpriteID SPR_RAIL_ROOF_GLASS_Y_TILE_B      = 1086;
-static const SpriteID SPR_MONO_SINGLE_X                 = 1087;
-static const SpriteID SPR_MONO_SINGLE_Y                 = 1088;
-static const SpriteID SPR_MONO_SINGLE_NORTH             = 1089;
-static const SpriteID SPR_MONO_SINGLE_SOUTH             = 1090;
-static const SpriteID SPR_MONO_SINGLE_EAST              = 1091;
-static const SpriteID SPR_MONO_SINGLE_WEST              = 1092;
 static const SpriteID SPR_MONO_TRACK_Y                  = 1093;
 static const SpriteID SPR_MONO_TRACK_X                  = 1094;
-static const SpriteID SPR_MONO_TRACK_BASE               = 1100;
-static const SpriteID SPR_MONO_TRACK_N_S                = 1117;
 static const SpriteID SPR_MONO_TRACK_Y_SNOW             = 1119;
 static const SpriteID SPR_MONO_TRACK_X_SNOW             = 1120;
-static const SpriteID SPR_MGLV_SINGLE_X                 = 1169;
-static const SpriteID SPR_MGLV_SINGLE_Y                 = 1170;
-static const SpriteID SPR_MGLV_SINGLE_NORTH             = 1171;
-static const SpriteID SPR_MGLV_SINGLE_SOUTH             = 1172;
-static const SpriteID SPR_MGLV_SINGLE_EAST              = 1173;
-static const SpriteID SPR_MGLV_SINGLE_WEST              = 1174;
 static const SpriteID SPR_MGLV_TRACK_Y                  = 1175;
 static const SpriteID SPR_MGLV_TRACK_X                  = 1176;
-static const SpriteID SPR_MGLV_TRACK_BASE               = 1182;
 static const SpriteID SPR_MGLV_TRACK_Y_SNOW             = 1184;
 static const SpriteID SPR_MGLV_TRACK_X_SNOW             = 1185;
-static const SpriteID SPR_MGLV_TRACK_N_S                = 1199;
 static const SpriteID SPR_WAYPOINT_X_1            = SPR_OPENTTD_BASE + 78;
 static const SpriteID SPR_WAYPOINT_X_2            = SPR_OPENTTD_BASE + 79;
 static const SpriteID SPR_WAYPOINT_Y_1            = SPR_OPENTTD_BASE + 80;
@@ -677,15 +643,7 @@ static const SpriteID SPR_LOCK_Y_DOWN_TOP_FRONT     = SPR_CANALS_BASE + 27;
 static const SpriteID SPR_CANAL_DIKES_BASE          = SPR_CANALS_BASE + 52;
 
 /* Sprites for tunnels and bridges */
-static const SpriteID SPR_TUNNEL_ENTRY_REAR_RAIL   = 2365;
-static const SpriteID SPR_TUNNEL_ENTRY_REAR_MONO   = 2373;
-static const SpriteID SPR_TUNNEL_ENTRY_REAR_MAGLEV = 2381;
 static const SpriteID SPR_TUNNEL_ENTRY_REAR_ROAD   = 2389;
-
-/* Level crossings */
-static const SpriteID SPR_CROSSING_OFF_X_RAIL   = 1370;
-static const SpriteID SPR_CROSSING_OFF_X_MONO   = 1382;
-static const SpriteID SPR_CROSSING_OFF_X_MAGLEV = 1394;
 
 /* bridge type sprites */
 static const SpriteID SPR_PILLARS_BASE = SPR_OPENTTD_BASE + 14;
@@ -945,7 +903,6 @@ static const SpriteID SPR_BTTUB_Y_MGLV_REAR_BEG   = 2590;
 static const SpriteID SPR_BTTUB_Y_MGLV_REAR_MID   = 2591;
 static const SpriteID SPR_BTTUB_Y_MGLV_REAR_END   = 2592;
 
-
 /* ramps (for all bridges except wood and tubular?)*/
 static const SpriteID SPR_BTGEN_RAIL_X_SLOPE_DOWN = 2437;
 static const SpriteID SPR_BTGEN_RAIL_X_SLOPE_UP   = 2438;
@@ -1149,11 +1106,7 @@ static const SpriteID SPR_IT_POWER_PLANT_TRANSFORMERS = 2054;
 static const SpriteID SPR_CARGO_GOODS                 = 4302;
 
 /* Electrified rail build menu */
-static const SpriteID SPR_BUILD_NS_ELRAIL = SPR_ELRAIL_BASE + 36;
 static const SpriteID SPR_BUILD_X_ELRAIL  = SPR_ELRAIL_BASE + 37;
-static const SpriteID SPR_BUILD_EW_ELRAIL = SPR_ELRAIL_BASE + 38;
-static const SpriteID SPR_BUILD_Y_ELRAIL  = SPR_ELRAIL_BASE + 39;
-static const SpriteID SPR_BUILD_TUNNEL_ELRAIL = SPR_ELRAIL_BASE + 44;
 
 /* airport_gui.cpp */
 static const SpriteID SPR_IMG_AIRPORT       = 744;
@@ -1191,16 +1144,10 @@ static const SpriteID SPR_IMG_RAIL_NE    = 1252;
 static const SpriteID SPR_IMG_RAIL_EW    = 1253;
 static const SpriteID SPR_IMG_RAIL_NW    = 1254;
 static const SpriteID SPR_IMG_AUTORAIL   = SPR_OPENTTD_BASE + 53;
-static const SpriteID SPR_IMG_AUTOELRAIL = SPR_OPENTTD_BASE + 57;
-static const SpriteID SPR_IMG_AUTOMONO   = SPR_OPENTTD_BASE + 63;
-static const SpriteID SPR_IMG_AUTOMAGLEV = SPR_OPENTTD_BASE + 69;
 
 static const SpriteID SPR_IMG_WAYPOINT = SPR_OPENTTD_BASE + 76;
 
 static const SpriteID SPR_IMG_DEPOT_RAIL   = 1294;
-static const SpriteID SPR_IMG_DEPOT_ELRAIL = SPR_OPENTTD_BASE + 61;
-static const SpriteID SPR_IMG_DEPOT_MONO   = SPR_OPENTTD_BASE + 67;
-static const SpriteID SPR_IMG_DEPOT_MAGLEV = SPR_OPENTTD_BASE + 73;
 
 static const SpriteID SPR_IMG_RAIL_STATION = 1298;
 static const SpriteID SPR_IMG_RAIL_SIGNALS = 1291;
@@ -1220,13 +1167,8 @@ static const SpriteID SPR_IMG_SIGNAL_SEMAPHORE_PBS_OWAY= SPR_SIGNALS_BASE + 204;
 static const SpriteID SPR_IMG_SIGNAL_CONVERT           = SPR_OPENTTD_BASE + 135;
 
 static const SpriteID SPR_IMG_TUNNEL_RAIL   = 2430;
-static const SpriteID SPR_IMG_TUNNEL_MONO   = 2431;
-static const SpriteID SPR_IMG_TUNNEL_MAGLEV = 2432;
 
 static const SpriteID SPR_IMG_CONVERT_RAIL   = SPR_OPENTTD_BASE + 55;
-static const SpriteID SPR_IMG_CONVERT_ELRAIL = SPR_OPENTTD_BASE + 59;
-static const SpriteID SPR_IMG_CONVERT_MONO   = SPR_OPENTTD_BASE + 65;
-static const SpriteID SPR_IMG_CONVERT_MAGLEV = SPR_OPENTTD_BASE + 71;
 
 /* story_gui.cpp */
 static const SpriteID SPR_IMG_VIEW_LOCATION  = SPR_OPENTTD_BASE + 170;
@@ -1235,9 +1177,6 @@ static const SpriteID SPR_IMG_GOAL_COMPLETED = SPR_OPENTTD_BASE + 172;
 static const SpriteID SPR_IMG_GOAL_BROKEN_REF= SPR_OPENTTD_BASE + 173;
 
 static const SpriteID SPR_IMG_CONVERT_ROAD           = SPR_OPENTTD_BASE + 180;
-static const CursorID SPR_CURSOR_CONVERT_ROAD        = SPR_OPENTTD_BASE + 181;
-static const SpriteID SPR_IMG_CONVERT_TRAM           = SPR_OPENTTD_BASE + 182;
-static const CursorID SPR_CURSOR_CONVERT_TRAM        = SPR_OPENTTD_BASE + 183;
 
 /* intro_gui.cpp, genworld_gui.cpp */
 static const SpriteID SPR_SELECT_TEMPERATE           = 4882;
@@ -1285,25 +1224,6 @@ static const CursorID SPR_CURSOR_AQUEDUCT       = SPR_OPENTTD_BASE + 146;
 static const CursorID SPR_CURSOR_BRIDGE         = 2593;
 
 /* rail cursors */
-static const CursorID SPR_CURSOR_NS_TRACK       = 1263;
-static const CursorID SPR_CURSOR_SWNE_TRACK     = 1264;
-static const CursorID SPR_CURSOR_EW_TRACK       = 1265;
-static const CursorID SPR_CURSOR_NWSE_TRACK     = 1266;
-
-static const CursorID SPR_CURSOR_NS_MONO        = 1267;
-static const CursorID SPR_CURSOR_SWNE_MONO      = 1268;
-static const CursorID SPR_CURSOR_EW_MONO        = 1269;
-static const CursorID SPR_CURSOR_NWSE_MONO      = 1270;
-
-static const CursorID SPR_CURSOR_NS_MAGLEV      = 1271;
-static const CursorID SPR_CURSOR_SWNE_MAGLEV    = 1272;
-static const CursorID SPR_CURSOR_EW_MAGLEV      = 1273;
-static const CursorID SPR_CURSOR_NWSE_MAGLEV    = 1274;
-
-static const CursorID SPR_CURSOR_NS_ELRAIL      = SPR_ELRAIL_BASE + 40;
-static const CursorID SPR_CURSOR_SWNE_ELRAIL    = SPR_ELRAIL_BASE + 41;
-static const CursorID SPR_CURSOR_EW_ELRAIL      = SPR_ELRAIL_BASE + 42;
-static const CursorID SPR_CURSOR_NWSE_ELRAIL    = SPR_ELRAIL_BASE + 43;
 
 static const CursorID SPR_CURSOR_RAIL_STATION   = 1300;
 
@@ -1330,11 +1250,7 @@ static const CursorID SPR_CURSOR_CONVERT_MONO   = SPR_OPENTTD_BASE + 66;
 static const CursorID SPR_CURSOR_CONVERT_MAGLEV = SPR_OPENTTD_BASE + 72;
 
 /* road cursors */
-static const CursorID SPR_CURSOR_ROAD_NESW      = 1311;
-static const CursorID SPR_CURSOR_ROAD_NWSE      = 1312;
 static const CursorID SPR_CURSOR_AUTOROAD       = SPR_OPENTTD_BASE + 83;
-static const CursorID SPR_CURSOR_TRAMWAY_NESW   = SPR_TRAMWAY_BASE + 2;
-static const CursorID SPR_CURSOR_TRAMWAY_NWSE   = SPR_TRAMWAY_BASE + 3;
 static const CursorID SPR_CURSOR_AUTOTRAM       = SPR_OPENTTD_BASE + 85;
 
 static const CursorID SPR_CURSOR_ROAD_DEPOT     = 1297;
@@ -1429,7 +1345,6 @@ static_assert( (1U << RECOLOUR_BIT & SPRITE_MASK) == 0 );
 static_assert( TRANSPARENT_BIT != RECOLOUR_BIT );
 static_assert( (1U << TRANSPARENT_BIT & PALETTE_MASK) == 0 );
 static_assert( (1U << RECOLOUR_BIT & PALETTE_MASK) == 0 );
-
 
 static const PaletteID PAL_NONE                    = 0;
 static const PaletteID PALETTE_TILE_RED_PULSATING  = 771;  ///< pulsating red tile drawn if you try to build a wrong tunnel or raise/lower land where it is not possible
