@@ -6,7 +6,7 @@
 //! probe `tools/migration/industry-lifecycle-gap.cpp`, which `python3 tools/oracle-capture.py
 //! industry_lifecycle` builds at its pinned commit and runs; these tests rebuild the same stub
 //! world around the production entries. Each stub records its call as `kind:a:b:c` in call order, with the kinds the
-//! oracle header lists, and a draw as its kind alone: the draws are the fixture's linear
+//! oracle header lists, and a draw as its kind alone: `_random` is fed the probe's linear
 //! congruential generator, so a draw's value follows from the seed and the draw count.
 //! The resolver and cargo translation leaves stand in for the native ones as the probe's do,
 //! and the probe's animation callback is recorded at the resolver. The probe's map leaves
@@ -23,8 +23,8 @@ use crate::newgrf_animation_type::AnimationStatus;
 use crate::newgrf_commons::StandardSpriteGroup;
 use crate::newgrf_spritegroup::{ResolverObject, ResolverResult, ResultValue, SpriteGroup};
 use crate::oracle;
+use crate::random_func::testing::Script;
 use crate::test_tables::{ANIMATION, CATCHMENT, INDUSTRY_RESOLVER, INDUSTRY_TILES, SHARED};
-use std::ffi::c_void;
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 use std::sync::{LazyLock, Mutex, PoisonError};
@@ -55,7 +55,7 @@ type Observation = ([u32; 4], Fields);
 #[derive(Default)]
 struct World {
     trace: Vec<Observation>,
-    rng: u32,
+    script: Option<Script<Lcg>>,
     mask: u32,
     tick: u64,
     toffee: Vec<u8>,
@@ -75,9 +75,30 @@ static AMBIENT: AtomicBool = AtomicBool::new(false);
 fn with<R>(f: impl FnOnce(&mut World) -> R) -> R {
     f(&mut WORLD.lock().unwrap_or_else(PoisonError::into_inner))
 }
+/// Record the draws since the last call, then the call.
 fn record(entry: [u32; 4]) {
+    record_draws();
     let fields = map_fields();
     with(|w| w.trace.push((entry, fields)));
+}
+/// Record the draws since the last call. The map's fields at a draw are not known, and no
+/// caller can observe them: they are left out of the comparison.
+fn record_draws() {
+    with(|w| {
+        let draws = w.script.as_mut().map_or(0, Script::sync);
+        for _ in 0..draws {
+            w.trace.push(([0; 4], Fields::default()));
+        }
+    });
+}
+/// The probe's generator, whose values are fed to `_random`.
+struct Lcg(u32);
+impl Iterator for Lcg {
+    type Item = u32;
+    fn next(&mut self) -> Option<u32> {
+        self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        Some(self.0)
+    }
 }
 /// Run `f` on the installed map.
 #[expect(unsafe_code, reason = "the fixture's leaked shared table")]
@@ -118,14 +139,6 @@ fn industry() -> *mut Industry {
     INDUSTRY_POOL.get(IndustryID::from_base(0))
 }
 
-extern "C" fn random(_: *mut c_void) -> u32 {
-    let value = with(|w| {
-        w.rng = w.rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        w.rng
-    });
-    record([0, value, 0, 0]);
-    value
-}
 extern "C" fn mark_dirty(tile: u32) {
     record([3, tile, 0, 0]);
 }
@@ -266,7 +279,6 @@ fn tables() -> Tables {
     let mut settings = crate::settings_type::SettingAddresses::NULL;
     settings.ambient = AMBIENT.as_ptr();
     let mut shared = SHARED;
-    shared.random = random;
     shared.mark_dirty = mark_dirty;
     shared.tick_counter = tick_counter;
     shared.play_sound = play_sound;
@@ -329,6 +341,7 @@ fn trace() -> String {
     })
 }
 fn draws() -> usize {
+    record_draws();
     with(|w| w.trace.iter().filter(|(entry, _)| entry[0] == 0).count())
 }
 
@@ -358,18 +371,17 @@ fn check_trace(inputs: &dyn Fn() -> String, row: &str, mut shadow: Fields) {
             9 => shadow.gfx = u16::try_from(value).expect("a gfx"),
             10 => shadow.stage = byte(),
             _ => {
-                let (mut call, fields) = calls
+                let (call, fields) = calls
                     .next()
                     .unwrap_or_else(|| panic!("{}: no call for the original's {entry}", inputs()));
-                if kind == 0 {
-                    call[1] = 0; // The value follows from the seed and the draw count.
-                }
                 if kind == 4 {
                     original[2] &= 7;
                     original[3] &= 7;
                 }
                 assert_eq!(call, original, "{}: the call at {entry} of {row}", inputs());
-                assert_eq!(fields, shadow, "{}: the map at {entry} of {row}", inputs());
+                if kind != 0 {
+                    assert_eq!(fields, shadow, "{}: the map at {entry} of {row}", inputs());
+                }
                 if kind == 4 {
                     shadow.tiles[tile as usize].bits ^= RESOLVER_BITS;
                 }
@@ -413,7 +425,7 @@ fn lifecycle_case(
     row: &str,
 ) {
     with(|w| {
-        (w.rng, w.mask) = (seed, mask);
+        (w.script, w.mask) = (Some(Script::new(Lcg(seed))), mask);
         w.trace.clear();
     });
     // The animation triggers of the tiles' specs, gfx `tile` for each tile, and whether each
@@ -598,7 +610,7 @@ fn builtin_case(
     map.set_industry_construction_stage(tile, 0);
     let before = map_fields();
     with(|w| {
-        w.rng = seed;
+        w.script = Some(Script::new(Lcg(seed)));
         w.trace.clear();
         w.tick = if custom { 1 } else { tick };
     });

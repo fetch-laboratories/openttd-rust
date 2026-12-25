@@ -1001,10 +1001,6 @@ mod tests {
         static EXTENDED: RefCell<Vec<ExtendedTileLayout>> = const { RefCell::new(Vec::new()) };
     }
 
-    extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
-        unreachable!("no draw")
-    }
-
     /// Install a map where `water` tiles are clear sea, the rest of the owner's map
     /// is clear land and its `Map::MaxX` column and the guard rows are void.
     fn install(water: impl Fn(u32) -> bool) {
@@ -1047,10 +1043,7 @@ mod tests {
 
     /// The shared table and the movement registry that points back at it, leaked for the test.
     fn services() -> &'static crate::services::Services {
-        let s = Box::leak(Box::new(crate::services::fixture(
-            std::ptr::null_mut(),
-            random,
-        )));
+        let s = Box::leak(Box::new(crate::services::fixture()));
         s.map = crate::map_func::fixture::statics();
         let mut movement = crate::test_tables::MOVEMENT;
         movement.shared = std::ptr::from_ref(s);

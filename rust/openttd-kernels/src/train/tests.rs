@@ -499,10 +499,8 @@ mod bodies {
     /// A ground vehicle table whose vehicles' base `Crash` kills every passenger, with `slot`
     /// called where it marks each part.
     fn crash_physics(slot: fn(&str, VehicleRef)) -> &'static crate::ground_vehicle::Services {
-        let shared = Box::leak(Box::new(Services {
-            random: tables::random_max,
-            ..SHARED
-        }));
+        tables::draw_max();
+        let shared = &SHARED;
         Box::leak(Box::new(crate::ground_vehicle::Services {
             vehicle: tables::vehicles(&tables::Parts::new(shared, slot)),
             ..GROUND_VEHICLE
@@ -687,6 +685,7 @@ mod bodies {
             assert_eq!(name, "mark_all_viewports_dirty");
             assert!(v.vehstatus().test(VehState::Crashed));
             call(Call::Crash(v.0.as_ptr().cast(), reserved()));
+            tables::draw_max(); // For the victims, which `Crash` draws next.
         }
         static TRUE: bool = true;
         extern "C" fn play_sound(v: VehicleRef, sound: u16) {

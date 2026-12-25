@@ -129,16 +129,13 @@ fn rows_without_parameters_keep_the_rows_before() {
 #[test]
 fn a_load_before_101_sets_the_palette() {
     in_mode(GameMode::GM_NORMAL, || {
-        extern "C" fn unused_random(_: *mut std::ffi::c_void) -> u32 {
-            unreachable!()
-        }
         let codec = TestCodec::new(SaveLoadVersion(100));
         let shared = crate::services::Services {
             settings: crate::test_kit::leak(crate::settings_type::SettingAddresses {
                 newgrf_default_palette: &1,
                 ..crate::settings_type::SettingAddresses::NULL
             }),
-            ..crate::services::fixture(std::ptr::null_mut(), unused_random)
+            ..crate::services::fixture()
         };
         let services = OpenTTDSaveLoadServices {
             shared: &raw const shared,

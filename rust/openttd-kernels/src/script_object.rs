@@ -295,16 +295,9 @@ pub(crate) fn random_next(owner: Owner, limit: u32) -> u32 {
 /// `ScriptObject::InitializeRandomizers`: initialize/reset the script random states. The
 /// state of the scripts are based on the current `_random` seed, but `_random` does not get
 /// changed: each owner is seeded from successive draws of a copy of it.
-///
-/// # Safety
-/// `random` points to the live `_random`, which nothing writes during the call.
-#[allow(
-    unsafe_code,
-    reason = "reads `_random` through the pointer C++ publishes"
-)]
-pub(crate) unsafe fn initialize_randomizers(random: *const Randomizer) {
-    // SAFETY: The caller's contract.
-    let mut random = unsafe { *random };
+#[expect(unsafe_code, reason = "seeds the process-wide states")]
+pub(crate) fn initialize_randomizers() {
+    let mut random = crate::random_func::random_state();
     let mut owner = Owner::OWNER_BEGIN;
     while owner < Owner::OWNER_END {
         let seed = random.next();
@@ -319,19 +312,6 @@ pub(crate) unsafe fn initialize_randomizers(random: *const Randomizer) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_object_randomizer(owner: u8) -> *mut Randomizer {
     get_randomizer(Owner::from_base(owner))
-}
-
-/// [`initialize_randomizers`] for `ScriptObject::InitializeRandomizers`.
-///
-/// # Safety
-/// As [`initialize_randomizers`].
-#[allow(unsafe_code, reason = "the exported symbol and the caller's `_random`")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_script_object_initialize_randomizers(
-    random: *const Randomizer,
-) {
-    // SAFETY: The caller meets the contract, which is this export's.
-    unsafe { initialize_randomizers(random) };
 }
 
 /// Test-only: the tables a script API body reads, over a map fixture.
@@ -409,6 +389,7 @@ pub(crate) mod test_support {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::random_func::testing::GAME;
 
     /// `core/random_func.cpp`'s `Randomizer::Next`, written out for the expectations.
     fn reference_next(state: &mut [u32; 2]) -> u32 {
@@ -427,19 +408,13 @@ mod tests {
     fn initialize_seeds_each_owner_from_a_copy_of_random() {
         // SAFETY: The process runs one test.
         let saved = unsafe { *RANDOM_STATES.get() };
-        let random = Randomizer {
+        GAME.store(Randomizer {
             state: [0x0123_4567, 0x89AB_CDEF],
-        };
+        });
         // The states are process-wide: seeded on one thread, read on another, as the GUI
         // and the game loop's threads share them.
-        let random = std::thread::spawn(move || {
-            // SAFETY: `random` is live and unchanged during the call.
-            unsafe { initialize_randomizers(&raw const random) };
-            random
-        })
-        .join()
-        .unwrap();
-        assert_eq!(random.state, [0x0123_4567, 0x89AB_CDEF]);
+        std::thread::spawn(initialize_randomizers).join().unwrap();
+        assert_eq!(GAME.taken(), 0);
         let mut copy = [0x0123_4567, 0x89AB_CDEF];
         for owner in 0..OWNER_COUNT {
             let seed = reference_next(&mut copy);

@@ -35,6 +35,7 @@ use crate::order_type::{
     DestinationID, OrderDepotActionFlag, OrderDepotActionFlags, OrderDepotTypeFlag,
     OrderDepotTypeFlags, OrderNonStopFlag, OrderNonStopFlags, OrderType,
 };
+use crate::random_func;
 use crate::roadveh::RoadVehicleStates;
 use crate::script_event_types::ScriptEvent;
 use crate::services::{CommandServices, Cost};
@@ -264,7 +265,7 @@ pub(crate) fn crash(this: VehicleRef, vs: &VehicleServices) -> u32 {
     let visits = vs.visits();
     delete_cargo_payment(this, visits);
 
-    visits.shared.random_range(pass.wrapping_add(1)) // Randomise deceased passengers.
+    random_func::random_range(pass.wrapping_add(1)) // Randomise deceased passengers.
 }
 
 /// `Vehicle::HandlePathfindingResult`: handle the pathfinding result, especially the lost

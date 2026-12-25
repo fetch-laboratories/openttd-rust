@@ -9,6 +9,7 @@
 //! tests that nest one command in another.
 use crate::company_type::{CompanyID, Owner};
 use crate::map_func::fixture::TestMap;
+use crate::random_func::testing::GAME;
 use crate::services::{CommandServices, Services};
 use crate::settings_type::SettingAddresses;
 use crate::test_kit::{FAKE_COMMAND_COSTS, TestCompanies, TestStations, leak};
@@ -33,7 +34,6 @@ thread_local! {
     static LOCAL: Cell<Owner> = const { Cell::new(CompanyID::from_base(0)) };
     static FREEFORM: Cell<bool> = const { Cell::new(true) };
     static MAX_TUNNEL_LENGTH: Cell<u16> = const { Cell::new(u16::MAX) };
-    static DRAWS: Cell<u32> = const { Cell::new(0) };
     static DIRTY: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
     static REGIONS: RefCell<Option<crate::water_regions::Regions>> =
         const { RefCell::new(None) };
@@ -71,11 +71,6 @@ extern "C" fn current_company() -> u8 {
 extern "C" fn local_company() -> u8 {
     LOCAL.get().base()
 }
-/// `Random`: 1, 2 and so on.
-extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
-    DRAWS.set(DRAWS.get() + 1);
-    DRAWS.get()
-}
 extern "C" fn mark_dirty(tile: u32) {
     DIRTY.with_borrow_mut(|tiles| tiles.push(tile));
 }
@@ -101,7 +96,6 @@ fn test_map(
         s.local_company = local_company;
         s.company_identity = crate::test_kit::company_identity;
         s.mark_dirty = mark_dirty;
-        s.random = random;
         s.road_commands = road_commands;
         s.station_commands = station_commands;
         s.station_pool = stations.slot();
@@ -265,7 +259,7 @@ impl Commands {
                 shared,
                 ..tables::ANIMATION
             }));
-        DRAWS.set(0);
+        GAME.seed(1);
         DIRTY.take();
         let commands = Self {
             map,
@@ -315,7 +309,7 @@ impl Commands {
     }
     /// The number of `Random` draws since the last call.
     pub(crate) fn draws() -> u32 {
-        DRAWS.replace(0)
+        GAME.taken()
     }
     /// The tiles marked dirty since the last call.
     pub(crate) fn dirty() -> Vec<TileIndex> {

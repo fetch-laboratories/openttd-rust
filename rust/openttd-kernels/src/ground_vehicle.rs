@@ -1436,9 +1436,6 @@ crate::abi::layouts! {
 mod tests {
     use super::*;
 
-    extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
-        0
-    }
     extern "C" fn viewport(_: VehicleRef, _: bool, _: bool) {}
 
     /// Ground services whose native assertion records failures, over `shared`.
@@ -1582,10 +1579,7 @@ mod tests {
     fn power_changed_on_a_later_part_reports_the_failed_assertion_and_continues() {
         crate::services_assert::isolate_test!(isolate_test_record);
         crate::services_assert::clear_failures();
-        let s = services(
-            Box::new(crate::services::fixture(std::ptr::null_mut(), random)),
-            true,
-        );
+        let s = services(Box::new(crate::services::fixture()), true);
         let part = LaterPart::new();
         let v = part.v();
         GroundVehicle::<Fixed>::power_changed(s, v, Owner::of(v));
@@ -1600,10 +1594,7 @@ mod tests {
     fn cargo_changed_on_a_later_part_reports_both_failed_assertions_and_continues() {
         crate::services_assert::isolate_test!(isolate_test_record);
         crate::services_assert::clear_failures();
-        let s = services(
-            Box::new(crate::services::fixture(std::ptr::null_mut(), random)),
-            true,
-        );
+        let s = services(Box::new(crate::services::fixture()), true);
         let part = LaterPart::new();
         let v = part.v();
         GroundVehicle::<Fixed>::cargo_changed(s, v, Owner::of(v));
@@ -1624,7 +1615,7 @@ mod tests {
                 tile.height = 3;
             }
         });
-        let mut shared = crate::services::fixture(std::ptr::null_mut(), random);
+        let mut shared = crate::services::fixture();
         shared.map = crate::map_func::fixture::statics();
         let s = services(Box::new(shared), true);
         let part = LaterPart::new();
@@ -1645,7 +1636,7 @@ mod tests {
     fn update_z_position_without_assertions_does_not_read_the_slope() {
         crate::services_assert::clear_failures();
         crate::map_func::fixture::without_tiles(6, 0, true);
-        let shared = crate::services::fixture(std::ptr::null_mut(), random);
+        let shared = crate::services::fixture();
         let s = services(Box::new(shared), false);
         let part = LaterPart::new();
         let v = part.v();
@@ -1660,10 +1651,7 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "reads the test's own ground state")]
     fn air_drag_follows_the_property_or_the_display_speed() {
-        let s = services(
-            Box::new(crate::services::fixture(std::ptr::null_mut(), random)),
-            true,
-        );
+        let s = services(Box::new(crate::services::fixture()), true);
         for (parts, rows) in [
             (
                 8,
@@ -1725,7 +1713,7 @@ mod tests {
     fn acceleration_passes_32_bits() {
         let mut map = crate::map_func::fixture::TestMap::new(6, 6);
         map.fill_tile_type(crate::tile_type::TileType::MP_RAILWAY);
-        let mut shared = crate::services::fixture(std::ptr::null_mut(), random);
+        let mut shared = crate::services::fixture();
         shared.map = crate::map_func::fixture::statics();
         crate::type_registry::reset_types();
         let s = services(Box::new(shared), true);

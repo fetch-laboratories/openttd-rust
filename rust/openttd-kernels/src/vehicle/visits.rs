@@ -34,6 +34,7 @@ use crate::order_type::{
     OrderDepotActionFlag, OrderDepotTypeFlag, OrderLoadType, OrderType, OrderUnloadType,
     VehicleOrderID,
 };
+use crate::random_func;
 use crate::script_event_types::ScriptEvent;
 use crate::services::Services as SharedServices;
 use crate::services_assert::{native_assert, not_reached};
@@ -593,9 +594,7 @@ impl Refresher {
                             EdgeUpdateModes::from_element(EdgeUpdateMode::Increase),
                         ),
                     );
-                } else if s
-                    .shared
-                    .random_range(span.get_total_duration().cast_unsigned())
+                } else if random_func::random_range(span.get_total_duration().cast_unsigned())
                     < effective_capacity
                 {
                     witness::hit(witness::VISITS_FULL_LOAD_RANDOM);

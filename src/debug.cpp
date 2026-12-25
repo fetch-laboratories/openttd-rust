@@ -50,9 +50,6 @@ int _debug_sl_level;
 int _debug_gamelog_level;
 int _debug_desync_level;
 int _debug_console_level;
-#ifdef RANDOM_DEBUG
-int _debug_random_level;
-#endif
 
 struct DebugLevel {
 	std::string_view name;
@@ -75,9 +72,6 @@ static const std::initializer_list<DebugLevel> _debug_levels{
 	DEBUG_LEVEL(gamelog),
 	DEBUG_LEVEL(desync),
 	DEBUG_LEVEL(console),
-#ifdef RANDOM_DEBUG
-	DEBUG_LEVEL(random),
-#endif
 };
 #undef DEBUG_LEVEL
 
@@ -115,14 +109,6 @@ void DebugPrint(std::string_view category, int level, std::string &&message)
 
 		fmt::print(*f, "{}{}\n", GetLogPrefix(true), message);
 		fflush(*f);
-#ifdef RANDOM_DEBUG
-	} else if (category == "random") {
-		static auto f = FioFOpenFile("random-out.log", "wb", AUTOSAVE_DIR);
-		if (!f.has_value()) return;
-
-		fmt::print(*f, "{}\n", message);
-		fflush(*f);
-#endif
 	} else {
 		fmt::print(stderr, "{}dbg: [{}:{}] {}\n", GetLogPrefix(true), category, level, message);
 

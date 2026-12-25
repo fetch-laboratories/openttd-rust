@@ -3,10 +3,10 @@
 //! are the pinned `afterload.cpp`'s.
 
 use std::cell::Cell;
-use std::ffi::c_void;
 
 use super::*;
 use crate::map_func::fixture::TestMap;
+use crate::random_func::testing::GAME;
 use crate::saveload::test_codec::TestCodec;
 use crate::town::record::fixture::TestTowns;
 
@@ -133,16 +133,6 @@ fn the_old_unit_setting_is_split_within_each_new_range() {
     assert_eq!(settings.units.each_ref().map(Cell::get), [9; 7]);
 }
 
-#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
-thread_local! {
-    /// The draws of the test's `Random()`.
-    static DRAWS: Cell<u32> = const { Cell::new(0) };
-}
-extern "C" fn random(_: *mut c_void) -> u32 {
-    DRAWS.set(DRAWS.get() + 1);
-    0x1234_565A
-}
-
 /// The raw bytes of a tile: type, `m1` to `m8`.
 type Raw = (u8, u8, u16, u8, u8, u8, u8, u8, u16);
 
@@ -179,14 +169,13 @@ fn an_old_bridge_leaves_what_was_under_it() {
         ..SettingAddresses::NULL
     });
     let mut map = TestMap::new(6, 6).with_shared(|s| {
-        s.random = random;
         s.settings = settings;
     });
     let tile = |index: u32| TileIndex::from_base(64 * 10 + 10 + 3 * index);
     let towns = TestTowns::new();
     towns.add_at(5, |t| t.xy = tile(1));
     let _indexed = IndexedTown::new(map.shared(), TownID::from_base(5));
-    DRAWS.set(0);
+    GAME.set(0x1234_565A, 0);
 
     /* `m1`, `m5` and the tile that is left; every tile starts with 0x2C in `m3`, 0xFF in `m6` and
      * rail type 3 in `m8`. */
@@ -237,7 +226,7 @@ fn an_old_bridge_leaves_what_was_under_it() {
         });
         assert_eq!(found, *expected, "tile {index}");
     }
-    assert_eq!(DRAWS.get(), 1);
+    assert_eq!(GAME.taken(), 1);
 }
 
 /// `SLV_AI_START_DATE` takes the interval of a new game, and a timeout without a period has
@@ -265,7 +254,6 @@ fn an_older_save_deduces_the_competitor_timeout() {
                 competitor_fired: fired.as_ptr(),
                 competitor_period: period.as_ptr(),
                 load_check_current_date: std::ptr::null_mut(),
-                random: std::ptr::null_mut(),
                 tick_counter: std::ptr::null_mut(),
             },
             newgame_competitors_interval: &raw const newgame,

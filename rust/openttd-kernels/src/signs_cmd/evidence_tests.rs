@@ -113,9 +113,6 @@ extern "C" fn company_three() -> u8 {
 extern "C" fn utf8_length(data: *const u8, size: usize) -> usize {
     text_bytes(ByteSpan { data, size }).len()
 }
-extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
-    unreachable!()
-}
 /// `ApplyFoundationToSlope`, on [`RAIL`] alone: one level up and flat. The pool holds one
 /// sign, whose record is not bound to its slot while the sign is being constructed.
 #[expect(unsafe_code, reason = "reads the live pool's one slot")]
@@ -152,7 +149,7 @@ fn shared() -> &'static crate::services::Services {
         current_company: company_three,
         utf8_length,
         apply_foundation,
-        ..crate::services::fixture(std::ptr::null_mut(), random)
+        ..crate::services::fixture()
     }));
     let movement = Box::leak(Box::new(crate::movement::MovementServices {
         shared: shared.cast_const(),

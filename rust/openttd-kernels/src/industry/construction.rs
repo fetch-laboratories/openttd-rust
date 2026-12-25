@@ -35,6 +35,7 @@ use crate::industrytype::{
 use crate::newgrf_animation_type::AnimationStatus;
 use crate::newgrf_callbacks::CALLBACK_FAILED;
 use crate::newgrf_callbacks::{CallbackID, IndustryCallbackMask, IndustryCallbackMasks};
+use crate::random_func;
 use crate::tile_type::TileIndex;
 
 /// One `IndustrySpec::layouts` entry, read in place.
@@ -325,7 +326,7 @@ pub(crate) unsafe fn do_create_new_industry(
     // production related callbacks.
     if !super::uses_original_economy(callbacks, prod.economy_type()) {
         for slot in 0..super::produced_count(i) {
-            let random = prod.shared().random_range(256);
+            let random = random_func::random_range(256);
             let p = produced(i, slot);
             let rate = unsafe { u32::from((*p).rate) };
             // SAFETY: A live, in-bounds slot of a live industry, under the game-state mutex.
@@ -341,7 +342,7 @@ pub(crate) unsafe fn do_create_new_industry(
         (*i).town = req.town.cast_mut();
         (*i).owner = Owner::OWNER_NONE;
     }
-    let random = prod.shared().random() as u16;
+    let random = random_func::random() as u16;
     // SAFETY: A live industry under the game-state mutex; no reference spans a call.
     unsafe {
         (*i).random_colour = Colours::from_underlying(gb(u32::from(random), 0, 4) as u8);
@@ -377,7 +378,7 @@ pub(crate) unsafe fn do_create_new_industry(
     }
     // Call callbacks after the regular fields got initialised.
     if callbacks.test(IndustryCallbackMask::ProdChangeBuild) {
-        let random = prod.shared().random();
+        let random = random_func::random();
         let res = industry_callback(
             prod.resolver(),
             i,
@@ -513,7 +514,7 @@ pub(crate) unsafe fn do_create_new_industry(
                         .base(),
                 );
             }
-            let random = prod.shared().random();
+            let random = random_func::random();
             world.make_industry(
                 cur_tile,
                 id,

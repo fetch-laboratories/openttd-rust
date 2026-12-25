@@ -6,7 +6,7 @@
 | --- | --- |
 | Owner | Rust state that holds a component's data and runs its control flow (per-entity allocation or process-wide static). |
 | Shell | A C++ object (typically a pool item like `Vehicle`, `Station`, `Town`) holding a Rust owner, pool identity, unmoved C++ fields and save aliases. |
-| Leaf | A typed `noexcept` C++ service Rust calls for a shared operation (`Random`, sound, viewport) or an unmoved C++ field. |
+| Leaf | A typed `noexcept` C++ service Rust calls for a shared operation (sound, viewport) or an unmoved C++ field. |
 
 ## Ownership ports
 

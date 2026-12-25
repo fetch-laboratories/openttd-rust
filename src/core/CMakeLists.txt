@@ -20,7 +20,6 @@ add_files(
     pool_func.cpp
     pool_func.hpp
     pool_type.hpp
-    random_func.cpp
     random_func.hpp
     string_builder.cpp
     string_builder.hpp

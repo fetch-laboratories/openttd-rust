@@ -18,35 +18,24 @@ use crate::newgrf_spritegroup::{
 };
 use crate::rail_type::RailType;
 use crate::random_func::Randomizer;
+use crate::random_func::testing::GAME;
 use crate::station_type::{
     StationAnimationTriggers, StationFacilities, StationFacility, StationID,
 };
 use crate::test_kit::{TestStations, leak};
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 
-#[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
-thread_local! {
-    /// `_random`.
-    static RANDOM: RefCell<Randomizer> = const { RefCell::new(Randomizer { state: [0; 2] }) };
-    /// The draws since [`seed`].
-    static DRAWS: Cell<u32> = const { Cell::new(0) };
-}
-extern "C" fn random(_: *mut c_void) -> u32 {
-    DRAWS.set(DRAWS.get() + 1);
-    RANDOM.with_borrow_mut(Randomizer::next)
-}
 /// `_random.state = state`.
 pub(crate) fn seed(state: [u32; 2]) {
-    DRAWS.set(0);
-    RANDOM.set(Randomizer { state });
+    GAME.store(Randomizer { state });
 }
 /// `_random.state`.
 pub(crate) fn state() -> [u32; 2] {
-    RANDOM.with_borrow(|random| random.state)
+    GAME.copy().state
 }
 /// The draws since the last [`seed`].
 pub(crate) fn draws() -> u32 {
-    DRAWS.get()
+    GAME.taken()
 }
 
 /// The station, road stop and animation tables over one shared table, installed until dropped.
@@ -59,12 +48,11 @@ pub(crate) struct Tables {
 }
 
 impl Tables {
-    /// Install the tables over `shared` completed with the test's `_random` and the sprite
+    /// Install the tables over `shared` completed with the sprite
     /// group evaluator; returns the completed table too.
     pub(crate) fn install(shared: &Shared) -> (Self, &'static Shared) {
         crate::type_registry::reset_types();
         let shared: &'static Shared = leak(Shared {
-            random,
             sprite_groups,
             mark_dirty: crate::test_tables::noop1,
             ..*shared

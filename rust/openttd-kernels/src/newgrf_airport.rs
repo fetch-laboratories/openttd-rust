@@ -56,6 +56,7 @@ use crate::newgrf_spritegroup::{
     ScopeData, ScopeResolver, VarSpriteGroupScope,
 };
 use crate::newgrf_storage::PersistentStorageRef;
+use crate::random_func;
 use crate::services_assert::native_assert;
 use crate::station_base::Airport;
 use crate::station_map::StationGfx;
@@ -1602,7 +1603,7 @@ pub(crate) fn trigger_airport_tile_animation(
     tile: TileIndex,
     trigger: AirportAnimationTrigger,
 ) -> bool {
-    do_trigger_airport_tile_animation(st, tile, trigger, runtime().shared().random(), 0)
+    do_trigger_airport_tile_animation(st, tile, trigger, random_func::random(), 0)
 }
 
 /// [`trigger_airport_tile_animation`], for the C++ facade.
@@ -1639,7 +1640,7 @@ pub(crate) fn trigger_airport_animation(
     }
 
     let mut ret = true;
-    let mut random = shared.random();
+    let mut random = random_func::random();
     let world = World::new(shared);
     let index = base_station_base::index(st);
     // The loop's range is read where the original's range-for reads it.
@@ -1665,7 +1666,7 @@ pub(crate) fn trigger_airport_animation(
         }
 
         if do_trigger_airport_tile_animation(st, tile, trigger, random, u32::from(var18_extra)) {
-            sb(&mut random, 0, 16, shared.random());
+            sb(&mut random, 0, 16, random_func::random());
         } else {
             ret = false;
         }

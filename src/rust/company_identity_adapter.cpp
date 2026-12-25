@@ -27,15 +27,14 @@ static void OPENTTD_RUST_CALL Identity_build_owner_legend() noexcept { BuildOwne
 const OpenTTDCompanyIdentityServices &GetRustCompanyIdentityServices() noexcept
 {
 	static const OpenTTDCompanyIdentityServices services{
+	.admin_update = Identity_admin_update,
+	.build_owner_legend = Identity_build_owner_legend,
 	.capabilities = &GetRustEngineCapabilitiesServices(),
 	.commands = &GetRustCommandServices(),
 	.groups = &FleetGroupServices(),
-	.randomizer = &_random,
-	.shared = &GetRustSharedServices(),
-	.admin_update = Identity_admin_update,
-	.build_owner_legend = Identity_build_owner_legend,
 	.objects = []() noexcept { return &GetRustObjectServices(); },
 	.pool = &_company_pool.descriptor,
+	.shared = &GetRustSharedServices(),
 	};
 	return services;
 }

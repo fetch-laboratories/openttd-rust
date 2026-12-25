@@ -21,6 +21,7 @@ use crate::disaster::disaster_delay_storage;
 use crate::economy_type::MAX_INFLATION;
 use crate::landscape_type::{LandscapeType, NUM_LANDSCAPE};
 use crate::math::clamp;
+use crate::random_func::random_stream;
 use crate::raw_field::{read_field, write_field};
 use crate::saveload::SavegameType;
 use crate::saveload::misc_sl::{age_cargo_skip_counter_storage, saved_scrollpos};
@@ -165,7 +166,11 @@ fn load_main_chunk(ls: State) -> Result<bool, Threw> {
                 &raw mut (*clock).calendar_date_fract,
             ),
             ocl_null(600), // TextEffects
-            ocl_var(OldChunkType::OC_UINT32, 2, &raw mut (*date.random).state),
+            ocl_var(
+                OldChunkType::OC_UINT32,
+                2,
+                &raw mut (*random_stream()).state,
+            ),
             ocl_assert(OldChunkType::OC_TTD, 0x264),
             ocl_assert(OldChunkType::OC_TTO, 0x264),
             ocl_cchunk(OldChunkType::OC_TTD, 70, load_old_town),

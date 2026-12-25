@@ -239,7 +239,7 @@ void AnimateNewObjectTile(TileIndex tile)
  */
 bool TriggerObjectTileAnimation(Object *o, TileIndex tile, ObjectAnimationTrigger trigger, const ObjectSpec *spec)
 {
-	return openttd_rust_object_trigger_tile(&GetRustObjectServices(), o, tile.base(), trigger, spec);
+	return openttd_rust_object_trigger_tile(o, tile.base(), trigger, spec);
 }
 
 /**

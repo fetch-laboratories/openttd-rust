@@ -37,6 +37,7 @@ use crate::newgrf_spritegroup::{
 use crate::newgrf_station::{StationSpec, StationSpecFlags, trigger_station_animation};
 use crate::object_type::ObjectType;
 use crate::rail_type::RailType;
+use crate::random_func::{Randomizer, testing::GAME};
 use crate::road_type::RoadType;
 use crate::station_map::{MakeRoadStop, StationGfx};
 use crate::station_type::{
@@ -70,7 +71,6 @@ enum Event {
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
     static EVENTS: RefCell<Vec<Event>> = const { RefCell::new(Vec::new()) };
-    static DRAWS: Cell<u32> = const { Cell::new(0) };
     /// The spec whose triggers the next callback clears.
     static CLEAR: Cell<Clear> = const { Cell::new(Clear::Nothing) };
 }
@@ -80,11 +80,6 @@ enum Clear {
     Station(*mut StationSpec),
     RoadStop(*mut RoadStopSpec),
     Airport,
-}
-/// `Random`: the number of the draw, in both halves.
-extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
-    DRAWS.set(DRAWS.get() + 1);
-    DRAWS.get() * 0x1_0001
 }
 extern "C" fn dirty(tile: u32) {
     EVENTS.with_borrow_mut(|e| e.push(Event::Dirty(TileIndex::from_base(tile))));
@@ -191,7 +186,6 @@ fn run(stations: &TestStations, f: impl FnOnce(&TestMap)) {
     }
     GROUPS.set(groups);
     let map = TestMap::new(6, 6).with_shared(|s| {
-        s.random = random;
         s.mark_dirty = dirty;
         s.tick_counter = tick;
         s.sprite_groups = sprite_groups;
@@ -236,25 +230,29 @@ fn file() -> &'static GRFFile {
     file.cargo_map[0] = 37;
     leak(file)
 }
+/// The seed of `_random` for each observation.
+const SEED: u32 = 0x1234;
 /// `f`'s callbacks and dirty marks, and how often it drew.
 fn observe(f: impl FnOnce()) -> (Vec<Event>, u32) {
     EVENTS.take();
-    DRAWS.set(0);
+    GAME.seed(SEED);
     f();
-    (EVENTS.take(), DRAWS.get())
+    (EVENTS.take(), GAME.taken())
 }
 /// The visits of `tiles` by a station trigger: the first draw's low half goes to every tile,
 /// above a draw of its own. The cargo's local ID is shifted out of the original's `uint8_t`.
 fn visits(tiles: &[TileIndex], callback: CallbackID, trigger: u8) -> (Vec<Event>, u32) {
-    let mut draw = 1;
-    let events = tiles
+    let mut random = Randomizer { state: [SEED; 2] };
+    let shared = random.next() << 16;
+    let events: Vec<_> = tiles
         .iter()
         .map(|&tile| {
-            draw += 1;
-            Event::Callback(callback, tile, 1 << 16 | draw, u32::from(trigger))
+            let own = random.next() & 0xFFFF;
+            Event::Callback(callback, tile, shared | own, u32::from(trigger))
         })
         .collect();
-    (events, draw)
+    let draws = 1 + u32::try_from(events.len()).unwrap();
+    (events, draws)
 }
 
 const STATION_TRIGGERS: [StationAnimationTrigger; 9] = [
@@ -548,7 +546,10 @@ fn steps(map: &TestMap, tile: TileIndex, names: &Names, write: impl Fn(Step)) {
             events.push(callback(names.speed, 0));
         }
         if next_frame {
-            events.push(callback(names.next_frame, draws * 0x1_0001));
+            events.push(callback(
+                names.next_frame,
+                draws * Randomizer { state: [SEED; 2] }.next(),
+            ));
         }
         events.push(Event::Dirty(tile));
         assert_eq!(
@@ -858,14 +859,17 @@ fn airport_triggers_visit_the_listening_tiles() {
             (seen.0, seen.1, answer)
         };
         let visited = |tiles: &[TileIndex]| {
+            let mut stream = Randomizer { state: [SEED; 2] };
+            let mut high = 0;
             tiles
                 .iter()
-                .zip(1..)
-                .map(|(&tile, draw)| {
+                .map(|&tile| {
                     let callback = CallbackID::CBID_AIRPTILE_ANIMATION_TRIGGER;
                     let param2 = u32::from(trigger.to_underlying());
-                    let high: u32 = (1..=draw).fold(0, |high, draw| high | draw);
-                    Event::Callback(callback, tile, high << 16 | draw, param2)
+                    // `SB` clears the low half alone, so the high halves accumulate.
+                    let draw = stream.next();
+                    high |= draw & 0xFFFF_0000;
+                    Event::Callback(callback, tile, high | draw, param2)
                 })
                 .collect::<Vec<_>>()
         };
