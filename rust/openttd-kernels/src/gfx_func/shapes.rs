@@ -23,11 +23,11 @@ use std::ffi::c_void;
 
 impl Fill {
     /// The variant's member that `mode` reads. Any mode but the two others is opaque.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "GetFillColour of gfx_func.h widened the original's uint8_t palette index"
+    )]
     const fn new(mode: FillRectMode, colour: u32) -> Self {
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "the caller widened the palette index"
-        )]
         let pixel = PixelColour { p: colour as u8 };
         match mode {
             FillRectMode::FILLRECT_CHECKER => Self::Checker(pixel),

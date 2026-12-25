@@ -64,7 +64,11 @@ pub(crate) fn picks_sprites() -> bool {
 }
 
 /// Add a sprite to the picker's if the clicked pixel lies in what `bp` draws of it.
-#[expect(unsafe_code, reason = "the one mutable borrow of the picker's set")]
+#[expect(
+    unsafe_code,
+    clippy::cast_sign_loss,
+    reason = "the one mutable borrow of the picker's set; the original computes the offset in `size_t`"
+)]
 #[cold]
 pub(crate) fn pick_sprite(sprite_id: SpriteID, bp: &BlitterParams) {
     let blitter = current_blitter();
@@ -75,7 +79,6 @@ pub(crate) fn pick_sprite(sprite_id: SpriteID, bp: &BlitterParams) {
 
     if topleft <= clicked && clicked <= bottomright {
         let pixel_size = usize::from(blitter.screen_depth() / 8);
-        #[expect(clippy::cast_sign_loss, reason = "the original computes in `size_t`")]
         let offset = (clicked.addr() - topleft.addr()) / pixel_size % bp.pitch as usize;
         if offset < bp.width.cast_unsigned() as usize {
             // SAFETY: The module's contract; the borrow makes no call that leaves Rust.
