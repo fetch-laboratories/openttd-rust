@@ -13,6 +13,7 @@ for each step:
 
 import array
 import contextlib
+import filecmp
 import json
 import os
 import subprocess
@@ -86,14 +87,17 @@ def move(label: str, x: int, y: int, wait: int = 10) -> Step:
     return Step(label, f"move {x},{y}", (), (f"motion {x} {y}",), wait)
 
 
-def click(label: str, x: int, y: int, wait: int = 10, button: int = LEFT) -> Step:
-    return Step(
-        label,
-        f"{'right ' if button == RIGHT else ''}click {x},{y}",
-        (f"motion {x} {y}", f"round {SETTLING}"),
-        (f"button down {button} {x} {y}", "round 2", f"button up {button} {x} {y}"),
-        wait,
-    )
+def click(
+    label: str, x: int, y: int, wait: int = 10, button: int = LEFT, ctrl: bool = False
+) -> Step:
+    scancode, keycode, mask = MODIFIER_KEYS["ctrl"]
+    press = (f"button down {button} {x} {y}", "round 2", f"button up {button} {x} {y}")
+    if ctrl:
+        down = f"key down {scancode} {keycode} {mask}"
+        press = (down, "round 1", *press, "round 1", f"key up {scancode} {keycode} 0")
+    kind = "right click" if button == RIGHT else "ctrl+click" if ctrl else "click"
+    approach = (f"motion {x} {y}", f"round {SETTLING}")
+    return Step(label, f"{kind} {x},{y}", approach, press, wait)
 
 
 def drag(
@@ -187,10 +191,152 @@ class Script:
     commands: tuple[str, ...] = ()
 
 
+# The main toolbar's buttons that open a menu, by the middle of each.
+MENUS = {
+    "settings": 52,
+    "save": 73,
+    "map": 94,
+    "towns": 115,
+    "subsidies": 136,
+    "stations": 157,
+    "finances": 178,
+    "companies": 199,
+    "graphs": 262,
+    "league": 283,
+    "industries": 304,
+    "trains": 325,
+    "road vehicles": 346,
+    "ships": 367,
+    "aircraft": 388,
+    "railways": 451,
+    "roads": 472,
+    "trams": 493,
+    "waterways": 514,
+    "airports": 535,
+    "landscaping": 556,
+    "sound": 577,
+    "messages": 598,
+    "help": 619,
+}
+
+
+def menu(name: str) -> Step:
+    return click(f"main toolbar: open the {name} menu", MENUS[name], 11, 4)
+
+
 SCRIPTS = {
     "gui-toolbar": Script(
         "32bpp-anim",
-        (click("main toolbar: open the settings menu", 56, 11),),
+        (
+            *(
+                step
+                for name in MENUS
+                for step in (
+                    menu(name),
+                    click(f"main toolbar: close the {name} menu", MENUS[name], 11, 4),
+                )
+            ),
+            *(
+                step
+                for name, hotkey in (
+                    ("the map", "f4"),
+                    ("the town directory", "f5"),
+                    ("the stations", "f7"),
+                    ("the finances", "f8"),
+                    ("the operating profit graph", "f10"),
+                    ("the train list", "shift+f1"),
+                    ("the rail toolbar", "shift+f7"),
+                    ("the tree window", "shift+f11"),
+                )
+                for step in (
+                    key(f"open {name}", hotkey, 4),
+                    key(f"close {name}", "delete", 4),
+                )
+            ),
+            click("main toolbar: zoom in", 409, 11),
+            click("main toolbar: zoom out", 430, 11),
+            wheel("main view: zoom in", 320, 240, 1),
+            wheel("main view: zoom out", 320, 240, -1),
+            drag("main view: scroll", (400, 300), (250, 200), button=RIGHT),
+            key("main view: scroll to the right", "right", held=15),
+            key("main view: scroll up", "up", held=15),
+        ),
+    ),
+    "gui-town-industry": Script(
+        "8bpp-optimized",
+        (
+            menu("towns"),
+            click("towns menu: open the town directory", 160, 28),
+            click("town directory: sort downwards", 40, 43),
+            click("town directory: open the sort orders", 135, 43),
+            click("town directory: sort by population", 100, 70),
+            click("town directory: enter the filter", 175, 43),
+            text("town directory: filter", "dun"),
+            click("town directory: show the first town", 60, 56, 90),
+            click("main view: open the town", 320, 226),
+            click("town window: rename the town", 249, 29),
+            key("town name: delete the last letter", "backspace", 4),
+            key("town name: go to the start", "home", 4),
+            # The caret may be in the dark half of its blinking.
+            unseen(key("town name: go right", "right", 4)),
+            key("town name: delete the second letter", "delete", 4),
+            text("town name: type two letters", "ow"),
+            key("town name: accept", "return"),
+            click("main toolbar: end the pause", 10, 11),
+            click("town window: open the local authority", 270, 178),
+            click("local authority: close it", 19, 43),
+            menu("industries"),
+            click("industries menu: open the industry directory", 360, 28),
+            click("industry directory: sort downwards", 40, 237),
+            drag("industry directory: scroll sideways", (420, 395), (300, 395)),
+            click("main view: open the industry", 115, 425),
+            pause("the windows follow the running game", 60),
+        ),
+        ("CmdRenameTown",),
+    ),
+    "gui-rail-station": Script(
+        "32bpp-optimized",
+        (
+            click("main toolbar: end the pause", 10, 11),
+            menu("railways"),
+            click("railways menu: open the rail toolbar", 500, 33),
+            click("rail toolbar: open the station picker", 488, 49),
+            click("station picker: the other direction", 392, 116),
+            click("station picker: show the coverage", 390, 222),
+            drag("main view: build a station", (210, 395), (170, 415)),
+            click("station picker: a fixed size", 360, 197),
+            click("main view: fail to build on a road", 480, 395),
+            click("error message: close it", 348, 139),
+            click("rail toolbar: remove", 607, 49),
+            drag("main view: remove a part of the station", (210, 395), (190, 405)),
+        ),
+        ("CmdBuildRailStation", "CmdRemoveFromRailStation"),
+    ),
+    "gui-options": Script(
+        "32bpp-optimized",
+        (
+            menu("settings"),
+            click("settings menu: open the game options", 80, 28),
+            click("game options: open the currencies", 500, 205),
+            click("game options: pick a currency", 200, 227),
+            click("game options: turn to graphics", 240, 81),
+            click("game options: turn to sound", 318, 81),
+            click("game options: turn to social", 396, 81),
+            click("game options: turn to advanced", 474, 81),
+            drag("game options: make it larger", (518, 424), (560, 444)),
+            drag("game options: move it", (320, 56), (290, 40)),
+            wheel("game options: scroll", 250, 180, -3),
+            click("game options: enter the filter", 300, 85),
+            text("game options: filter", "scroll", 20),
+            click("game options: raise the wheel's speed", 150, 256),
+            click("game options: open the wheel's functions", 142, 240),
+            click("game options: pick a function", 160, 264),
+            click("game options: close it", 92, 40),
+            key("open the town directory", "f5"),
+            drag("town directory: make it larger", (225, 210), (300, 260)),
+            click("town directory: keep this size", 281, 29, ctrl=True),
+            click("town directory: keep it sticky", 294, 29, ctrl=True),
+        ),
     ),
 }
 
@@ -438,6 +584,8 @@ def shown_path(path: Path) -> str:
 
 def frame_problem(name: str, reference: Path, candidate: Path) -> str | None:
     """Where the frames part, in words and in an image beside the two runs."""
+    if filecmp.cmp(reference / RECORD, candidate / RECORD, shallow=False):
+        return None
     records = [Record(reference), Record(candidate)]
     contents = [map(record.content, record.entries) for record in records]
     equal = 0
@@ -445,8 +593,6 @@ def frame_problem(name: str, reference: Path, candidate: Path) -> str | None:
         if a != b:
             break
         equal += 1
-    if all(equal == len(record.entries) for record in records):
-        return None
     here = [r.entries[equal] for r in records if equal < len(r.entries)]
     first = min(here, key=lambda entry: entry.round)
     # Marks begin in the same round of both games.
@@ -540,10 +686,10 @@ def failed(
     scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result
 ) -> None:
     """Where a game was that did not end by itself."""
-    record = Record(run["dir"])
-    if not record.entries:
-        result["problems"].append(f"{mode}: {role} ended before the first step")
+    if not (run["dir"] / RECORD).is_file():
+        result["problems"].append(f"{mode}: {role} ended before it asked for input")
         return
+    record = Record(run["dir"])
     last = record.entries[-1]
     path = run["dir"].parent / f"{role}-last.png"
     record.screen_after(last.round).write(path)

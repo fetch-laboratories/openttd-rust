@@ -20,6 +20,7 @@ import threading
 import time
 import unittest
 import unittest.mock
+import zlib
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -38,6 +39,7 @@ from simulation import (
     console_settings,
     downloads,
     engines,
+    gui,
     legacy_saves,
     newgrf_loading,
     newgrf_sets,
@@ -358,6 +360,11 @@ class SimulationDeterminismTests(unittest.TestCase):
             checked.append(role)
             run["snapshots"][-1]
 
+        def failed(
+            _: object, run: dict[str, Any], mode: str, role: str, result: dict[str, Any]
+        ) -> None:
+            result["notes"].append(f"{mode}: {role} said why")
+
         for saves, problems in (
             # The game saved, then failed as it shut down: both ended together.
             (["exit.sav"], ["snapshots: candidate exited with 139"]),
@@ -397,7 +404,7 @@ class SimulationDeterminismTests(unittest.TestCase):
                 patch.object(
                     scenario_runner,
                     "hook_modules",
-                    lambda _, hook: [SimpleNamespace(check=check)] * (hook == "check"),
+                    lambda _, hook: [SimpleNamespace(check=check, failed=failed)],
                 ),
                 patch.object(scenario_runner, "run_game", side_effect=run),
                 patch.object(scenario_runner, "save_moment", return_value=(1, 0, 74)),
@@ -418,6 +425,10 @@ class SimulationDeterminismTests(unittest.TestCase):
             found = [p for p in result["problems"] if p.startswith("snapshots: ")]
             self.assertEqual(found, problems)
             self.assertEqual(checked, ["reference"] * 2)
+            self.assertEqual(
+                result["notes"],
+                ["snapshots: candidate said why", "plain: candidate said why"],
+            )
 
     def test_every_prepare_hook_takes_the_job(self) -> None:
         # `prepare_scenario` calls the hooks through a cast, so ty checks none.
@@ -3443,6 +3454,167 @@ class DrawingWorkloadTests(unittest.TestCase):
                 )
 
 
+class GuiTests(unittest.TestCase):
+    """The report of the input-driven scenarios, from records written by hand."""
+
+    STEPS = (
+        gui.click("list: open the first town", 3, 1),
+        gui.unseen(gui.key("list: go right", "right")),
+    )
+    # The marks of a whole script: loaded, approach, click, key, closed.
+    MARKS = ((0, 1), (30, 2), (32, 3), (46, 5), (57, 7))
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        script = gui.Script("32bpp-simple", self.STEPS, ("CmdPause",))
+        patched = patch.dict(gui.SCRIPTS, {"gui-test": script})
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    def game(
+        self,
+        role: str,
+        frames: Sequence[tuple[int, int, dict[int, list[int]]]],
+        *,
+        marks: Sequence[tuple[int, int]] = MARKS,
+        commands: Sequence[str] = ("cmd: 0; 1 (CmdPause)",),
+        settings: str = "zoom = 1",
+        exit_code: int = 0,
+    ) -> dict[str, Any]:
+        """A run whose window has 4 by 2 pixels; a frame names its runs by their start."""
+        folder = self.root / role
+        (folder / "save/autosave").mkdir(parents=True, exist_ok=True)
+        entries = [(turn, [gui.STEP, turn, mark]) for turn, mark in marks]
+        for turn, mark, runs in frames:
+            words = [w for at, run in runs.items() for w in (at, len(run), *run)]
+            frame = [gui.FRAME, turn, mark, 4, 2, len(words), *words]
+            entries.append((turn, frame))
+        entries.sort(key=lambda entry: entry[0])
+        (folder / gui.RECORD).write_bytes(
+            b"".join(w.to_bytes(4, "little") for _, words in entries for w in words)
+        )
+        (folder / "save/autosave/commands-out.log").write_text(
+            f"[now] load: {folder}\n" + "".join(f"[now] {c}\n" for c in commands)
+        )
+        (folder / "openttd.cfg").write_text(
+            f"[version]\nversion_string = {role}\nversion_number = {role}\n{settings}\n"
+        )
+        (folder / "exit-status.json").write_text(json.dumps({"exit": exit_code}))
+        loaded = "dbg: [driver:1] Successfully loaded blitter '32bpp-simple'\n"
+        (folder / "stderr.log").write_text(loaded)
+        return {"dir": folder, "exit": exit_code, "log": ["the last words"]}
+
+    FRAMES = ((1, 1, {0: [9] * 8}), (33, 3, {2: [5]}))
+
+    def problems(self, run: dict[str, Any], hook: str = "check") -> list[str]:
+        result: dict[str, Any] = {"problems": []}
+        scenario = {"gui": "gui-test"}
+        getattr(gui, hook)(scenario, run, "snapshots", run["dir"].name, result)
+        return result["problems"]
+
+    def test_equal_games_pass_though_the_build_and_the_folders_differ(self) -> None:
+        self.assertEqual(self.problems(self.game("reference", self.FRAMES)), [])
+        self.assertEqual(self.problems(self.game("candidate", self.FRAMES)), [])
+
+    def test_a_different_frame_names_its_step_rectangle_and_image(self) -> None:
+        self.game("reference", self.FRAMES)
+        found = self.problems(
+            self.game("candidate", (self.FRAMES[0], (33, 3, {2: [5, 7], 6: [1]})))
+        )
+        self.assertEqual(len(found), 2)
+        self.assertIn(
+            'snapshots/frames: step 1 "list: open the first town" (click 3,1), '
+            "1 rounds after it began (round 33): 2 pixels differ in x 2-3, y 0-1 -> ",
+            found[0],
+        )
+        self.assertIn("equal in both games: commands, configuration", found[1])
+        image = (self.root / "step-1.png").read_bytes()
+        width, height = (int.from_bytes(image[i : i + 4], "big") for i in (16, 20))
+        self.assertEqual((width, height), (3 * 4 + 2 * 4, 2))
+        at = image.index(b"IDAT")
+        size = int.from_bytes(image[at - 4 : at], "big")
+        row = zlib.decompress(image[at + 4 : at + 4 + size])[1 : 1 + 3 * width]
+        colours = [int.from_bytes(row[i : i + 3], "big") for i in range(0, len(row), 3)]
+        white, red = 0xFFFFFF, 0xFF0000
+        self.assertEqual(colours[:4], [9, 9, 5, 9])
+        self.assertEqual(colours[4:12], [white] * 4 + [9, 9, 5, 7])
+        self.assertEqual(colours[12:], [white] * 4 + [2, 2, 1, red])
+
+    def test_a_frame_that_is_missing_or_late_is_found(self) -> None:
+        self.game("reference", self.FRAMES)
+        for frames in (self.FRAMES[:1], (self.FRAMES[0], (35, 3, {2: [5]}))):
+            found = self.problems(self.game("candidate", frames))
+            self.assertIn("(round 33): 1 pixels differ in x 2-2, y 0-0", found[0])
+
+    def test_commands_and_settings_are_reported_with_what_is_equal(self) -> None:
+        self.game("reference", self.FRAMES)
+        found = self.problems(
+            self.game(
+                "candidate",
+                self.FRAMES,
+                commands=["cmd: 0; 2 (CmdPause)"],
+                settings="zoom = 2",
+            )
+        )
+        self.assertEqual(
+            found,
+            [
+                "snapshots/commands: line 1: 'cmd: 0; 1 (CmdPause)' -> "
+                "'cmd: 0; 2 (CmdPause)'",
+                "snapshots/configuration: line 2: 'openttd.cfg: zoom = 1' -> "
+                "'openttd.cfg: zoom = 2'",
+                "snapshots: equal in both games: frames",
+            ],
+        )
+
+    def test_an_input_that_reaches_nothing_in_the_original_fails(self) -> None:
+        # The mouse's own frame, on its way there, is not the click's effect.
+        frames = (self.FRAMES[0], (31, 2, {2: [5]}))
+        found = self.problems(
+            self.game("reference", frames, marks=self.MARKS[:-1], commands=())
+        )
+        self.assertEqual(len(found), 3)
+        self.assertIn(
+            'step 1 "list: open the first town" (click 3,1) changed', found[0]
+        )
+        self.assertIn('ended in step 2 "list: go right" (key right)', found[1])
+        self.assertIn("the original sent no CmdPause", found[2])
+
+    def test_a_game_that_stops_is_reported_with_its_step_and_last_screen(self) -> None:
+        run = self.game("candidate", self.FRAMES, marks=self.MARKS[:4], exit_code=-6)
+        record = run["dir"] / gui.RECORD
+        # The entry being written when the game stopped is cut short.
+        record.write_bytes(record.read_bytes()[:-5])
+        (found,) = self.problems(run, "failed")
+        self.assertIn('candidate ended in step 1 "list: open the first town"', found)
+        self.assertIn("its log ends 'the last words'", found)
+        self.assertTrue((self.root / "candidate-last.png").is_file())
+        record.unlink()
+        (found,) = self.problems(run, "failed")
+        self.assertIn("candidate ended before it asked for input", found)
+        # The candidate is compared with no original that stopped.
+        self.game("reference", self.FRAMES[:1], exit_code=1)
+        self.assertEqual(self.problems(self.game("candidate", self.FRAMES)), [])
+
+    def test_the_library_is_loaded_into_the_game_alone(self) -> None:
+        launcher = simulate.ROOT / "tools/simulation/game_launcher.py"
+        code = "import os; print(os.environ.get('LD_PRELOAD'), 'OPENTTD_HARNESS_PRELOAD' in os.environ)"
+        for library in ("", "/none.so"):
+            env = {**os.environ, "OPENTTD_HARNESS_PRELOAD": library}
+            env.pop("LD_PRELOAD", None)
+            ran = subprocess.run(
+                [sys.executable, str(launcher), sys.executable, "-c", code],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertEqual(ran.stdout.split(), [library or "None", "False"])
+            self.assertEqual("/none.so" in ran.stderr, bool(library))
+
+
 class LoadErrorTests(unittest.TestCase):
     def test_a_stream_only_one_game_accepts_is_a_recorded_departure(self) -> None:
         """Neither game's save or recovery is read: there is no pair to compare."""
@@ -3721,6 +3893,7 @@ class CommunityInputTests(unittest.TestCase):
                 )
             (run / "stderr.log").write_text("scenario failed")
             (run / "exit.sav").write_bytes(b"save metadata")
+            (run / "step-3.png").write_bytes(b"both games' screens")
             # A save under any `legacy-` folder holds an upstream map (#1242); its log
             # is kept.
             legacy = root / ".local/simulation/run/legacy-title-4/plain/reference"
@@ -3733,7 +3906,7 @@ class CommunityInputTests(unittest.TestCase):
                 ci_native.collect_evidence(evidence)
             self.assertEqual(
                 sorted(p.name for p in evidence.rglob("*") if p.is_file()),
-                ["exit.sav", "stderr.log", "stderr.log"],
+                ["exit.sav", "stderr.log", "stderr.log", "step-3.png"],
             )
 
     def test_running_ai_identity_is_distinct_from_slot_configuration(self) -> None:

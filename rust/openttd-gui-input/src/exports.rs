@@ -120,8 +120,8 @@ impl TimeSpec {
 /// The start of an `SDL_Surface`.
 #[repr(C)]
 struct Surface {
-    flags: u32,
-    format: *const c_void,
+    _flags: u32,
+    _format: *const c_void,
     width: c_int,
     height: c_int,
     pitch: c_int,
