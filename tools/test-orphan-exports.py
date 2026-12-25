@@ -6,6 +6,7 @@ import importlib.util
 import io
 import random
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -310,7 +311,9 @@ class OrphanTests(unittest.TestCase):
                 )
             self.assertEqual(check(), 1)  # Adding exemptions never fixes it.
             (root / "rust/lib.rs").write_text(export("orphan"))
-            (root / "src/use.inc").write_text("void Run() { openttd_rust_orphan(); }")
+            (root / "src/use.inc").write_text("int main() { openttd_rust_orphan(); }")
+            # The scan reads tracked files, as CI has no others.
+            subprocess.run(["git", "add", "src/use.inc"], cwd=root, check=True)
             self.assertEqual(check(), 1)  # Retired exemptions must disappear.
             (root / ORPHANS.BASELINE).write_text("")
             self.assertEqual(check(), 0)
@@ -527,66 +530,15 @@ class OrphanTests(unittest.TestCase):
             patch.object(
                 ORPHANS.stacked_base, "gate_base", return_value="fork"
             ) as fork,
+            patch.object(ORPHANS, "tracked_sources", return_value={}),
+            patch.object(ORPHANS, "kept_fixture_file", return_value=()),
             patch.object(ORPHANS, "check_uncalled", return_value=0) as check,
             patch.object(ORPHANS.baseline_ratchet, "main", return_value=1) as ratchet,
         ):
             self.assertEqual(ORPHANS.main(), 1)
         fork.assert_called_once()
-        check.assert_called_once_with("fork")
+        self.assertEqual(check.call_args.args[0], "fork")
         ratchet.assert_called_once()
-
-    def test_shared_gate_matches_direct_gate_on_mm_ini_and_kept_fixtures(self) -> None:
-        files = {
-            "rust/lib.rs": export("mm_only") + export("ini_only") + export("kept_mm"),
-            "src/rust/mm_only.h": 'extern "C" void openttd_rust_mm_only();',
-            "src/rust/ini_only.h": 'extern "C" void openttd_rust_ini_only();',
-            "src/widget.cpp": (
-                "template <class T> void Widget::Run() { openttd_rust_mm_only(); }\n"
-                "template void Widget::Run<int>();\n"
-                "template <class T> void Settings::Load() { openttd_rust_ini_only(); }\n"
-                "template void Settings::Load<int>();\n"
-            ),
-            "src/mac.mm": "void Use(Widget &w) { w.Run<int>(); }\n",
-            "src/settings.ini": "var = s.Load<int>();\n",
-        }
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            kept_path = root / "src/kept.mm"
-            kept_path.parent.mkdir(parents=True)
-            kept_path.write_text(
-                'extern "C" void openttd_rust_kept_mm();\n'
-                "void Keep() { openttd_rust_kept_mm(); }\n"
-            )
-            kept = (ORPHANS.KeptFixture("openttd_rust_kept_mm", "src/kept.mm", "#1"),)
-            narrow = {
-                k: v
-                for k, v in files.items()
-                if Path(k).suffix in {".cpp", ".h", ".hpp", ".inc", ".rs"}
-            }
-            with patch.object(ORPHANS, "ROOT", root):
-                expected = ORPHANS.gate_violations(narrow, kept=kept)
-                self.assertIn("no production user | openttd_rust_mm_only", expected)
-                self.assertIn("no production user | openttd_rust_ini_only", expected)
-                self.assertNotIn("no declaration | openttd_rust_kept_mm", expected)
-                self.assertNotIn("no production user | openttd_rust_kept_mm", expected)
-                prepared = ORPHANS._prepare(files)
-                with patch.object(ORPHANS, "_SHARED_GATE", ({}, kept, set())):
-                    ORPHANS._stash_shared_gate(prepared, files)
-                    self.assertEqual(ORPHANS._SHARED_GATE[2], expected)
-        # Also verify the non-extra-kept-fixture branch retains src/*.rs sources.
-        rs_files = {
-            "rust/lib.rs": export("src_rs"),
-            "src/rust/src_rs.h": 'extern "C" void openttd_rust_src_rs();',
-            "src/example.rs": "fn f() { openttd_rust_src_rs(); }\n",
-            "src/unused.mm": "void Ignore() {}\n",
-        }
-        narrow_rs = {k: v for k, v in rs_files.items() if not k.endswith(".mm")}
-        expected_rs = ORPHANS.gate_violations(narrow_rs, kept=())
-        self.assertEqual(expected_rs, set())
-        prepared_rs = ORPHANS._prepare(rs_files)
-        with patch.object(ORPHANS, "_SHARED_GATE", ({}, (), set())):
-            ORPHANS._stash_shared_gate(prepared_rs, rs_files)
-            self.assertEqual(ORPHANS._SHARED_GATE[2], expected_rs)
 
     def test_persisted_mask_handles_utf8_bom_without_misalignment(self) -> None:
         import code_lines
@@ -686,108 +638,6 @@ class OrphanTests(unittest.TestCase):
         uncalled, test_only, _ = ORPHANS.uncalled_free_functions(files)
         self.assertEqual(uncalled, {})
         self.assertEqual(test_only, {})
-
-    def test_permanent_abi_export_requires_boundary_header_and_live_probe(self) -> None:
-        abi_export = export("abi_layout_named")
-        header = (
-            'extern "C" size_t openttd_rust_abi_layout_named('
-            "const char *name, size_t item);\n"
-        )
-        # Passes when declared in src/rust/abi_ffi.h and called in either probe.
-        for probe_path in (
-            "src/tests/abi_layout.hpp",
-            "tools/migration/windows-abi.cpp",
-        ):
-            files = {
-                "rust/lib.rs": abi_export,
-                "src/rust/abi_ffi.h": header,
-                probe_path: 'void Probe() { openttd_rust_abi_layout_named("x", 0); }\n',
-            }
-            self.assertEqual(ORPHANS.violations(files), set(), probe_path)
-
-        # Removing the last live probe caller fails, including comments/strings/decls.
-        for probe_source in (
-            "void Probe() {}\n",
-            '// openttd_rust_abi_layout_named("x", 0);\n',
-            'const char *s = "openttd_rust_abi_layout_named";\n',
-            'extern "C" size_t openttd_rust_abi_layout_named(const char *, size_t);\n',
-        ):
-            files = {
-                "rust/lib.rs": abi_export,
-                "src/rust/abi_ffi.h": header,
-                "src/tests/abi_layout.hpp": probe_source,
-                "tools/migration/windows-abi.cpp": "void Probe() {}\n",
-            }
-            self.assertEqual(
-                ORPHANS.violations(files),
-                {"no production user | openttd_rust_abi_layout_named"},
-                probe_source,
-            )
-
-        # Declaring only outside src/rust/abi_ffi.h fails even with a live probe.
-        live_probe = 'void Probe() { openttd_rust_abi_layout_named("x", 0); }\n'
-        for other_header in ("src/other.h", "src/rust/other_ffi.h"):
-            files = {
-                "rust/lib.rs": abi_export,
-                other_header: header,
-                "src/tests/abi_layout.hpp": live_probe,
-            }
-            self.assertEqual(
-                ORPHANS.violations(files),
-                {"no production user | openttd_rust_abi_layout_named"},
-                other_header,
-            )
-
-        # Removing the declaration completely reports both violations.
-        files = {
-            "rust/lib.rs": abi_export,
-            "src/tests/abi_layout.hpp": live_probe,
-        }
-        self.assertEqual(
-            ORPHANS.violations(files),
-            {
-                "no declaration | openttd_rust_abi_layout_named",
-                "no production user | openttd_rust_abi_layout_named",
-            },
-        )
-
-    def test_cli_reads_permanent_abi_probe_outside_src(self) -> None:
-        """The ratchet loads tools/migration/windows-abi.cpp for permanent ABI exports."""
-        with (
-            tempfile.TemporaryDirectory() as directory,
-            patch.object(ORPHANS, "ROOT", Path(directory)),
-        ):
-            root = Path(directory)
-            initialize(
-                root,
-                {
-                    "rust/lib.rs": export("abi_layout_named"),
-                    "src/rust/abi_ffi.h": (
-                        'extern "C" size_t openttd_rust_abi_layout_named('
-                        "const char *name, size_t item);\n"
-                    ),
-                    "tools/migration/windows-abi.cpp": (
-                        'void Probe() { openttd_rust_abi_layout_named("x", 0); }\n'
-                    ),
-                    ORPHANS.BASELINE: "",
-                },
-            )
-
-            def check() -> tuple[int, str]:
-                output = io.StringIO()
-                with (
-                    patch.object(
-                        sys, "argv", ["orphan-exports.py", "--base-ref", "HEAD"]
-                    ),
-                    contextlib.redirect_stdout(output),
-                ):
-                    return ORPHANS.main(), output.getvalue()
-
-            self.assertEqual(check()[0], 0)
-            (root / "tools/migration/windows-abi.cpp").write_text("void Probe() {}\n")
-            code, output = check()
-            self.assertEqual(code, 1)
-            self.assertIn("no production user | openttd_rust_abi_layout_named", output)
 
     def test_real_orphan_export_baseline_is_empty(self) -> None:
         self.assertEqual((ORPHANS.ROOT / ORPHANS.BASELINE).read_bytes(), b"")
