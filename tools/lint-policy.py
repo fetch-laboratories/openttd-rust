@@ -37,7 +37,7 @@ from cleanup_contract import (
     write,
 )
 from code_lines import persist_repo_masks, without_comments
-from rust_syntax import Node, nodes, syntax_trees
+from rust_syntax import PARSER, TS, Node, nodes, syntax_trees
 from stacked_base import gate_base
 from vcs import git
 
@@ -220,18 +220,22 @@ def item_scope(node: Node) -> str:
     return " > ".join(reversed(parts)) or "module"
 
 
+COMMENTS = ("line_comment", "block_comment")
+# Found by the parser's own search: walking every node in Python was most of a
+# file's cost.
+ATTRIBUTES = TS.Query(PARSER.language, "(attribute_item) @attribute")
+
+
 def attribute_scopes(path: str, text: str) -> dict[tuple[int, int], str]:
     """Associate outer attributes with siblings, never text in later strings/items."""
     scopes = {}
-    for parent in nodes(syntax_trees({path: text})[path]):
-        pending = []
-        for child in parent.named_children:
-            if child.type == "attribute_item":
-                pending.append(child.start_point)
-            elif pending and child.type not in ("line_comment", "block_comment"):
-                scope = item_scope(child)
-                scopes.update((point, scope) for point in pending)
-                pending.clear()
+    root = syntax_trees({path: text})[path]
+    for attribute in TS.QueryCursor(ATTRIBUTES).captures(root).get("attribute", []):
+        target = attribute.next_named_sibling
+        while target and target.type in ("attribute_item", *COMMENTS):
+            target = target.next_named_sibling
+        if target:
+            scopes[attribute.start_point] = item_scope(target)
     return scopes
 
 
@@ -456,9 +460,6 @@ def unchanged_scope(site: str, revision: str, current: str | None = None) -> boo
     return new is not None and same_code(path, old, new, scope)
 
 
-COMMENTS = ("line_comment", "block_comment")
-
-
 @lru_cache(maxsize=8)
 def items_by_scope(path: str, text: str) -> dict[str, list[Node]]:
     """Every item of the file by scope. One parse serves all the sites compared
@@ -623,6 +624,8 @@ def _commit_blob(
 
 def _unsafe_sites(path: str, text: str) -> set[str]:
     """All item-scoped `unsafe_code` sites (`allow` or `expect`) in one file."""
+    if UNSAFE not in text:
+        return set()
     return {
         site
         for site, _, _ in rust_attributes(path, text)
@@ -916,9 +919,11 @@ def main() -> int:
         " sites added or changed on branch commits between BEFORE and AFTER",
     )
     args = parser.parse_args()
+    # Every mode masks comments. `ci.py` asks for the changed unsafe_code items on
+    # each state, acceptances and enqueue, and most file versions recur.
+    _persist_masks()
     if (status := _dispatch_mode(args)) is not None:
         return status
-    _persist_masks()
     args.base_ref = gate_base(args.base_ref, run=git, announce=True)
     # Quick runs lint policy on every change, so every record file is validated
     # here even when no gate needs its records.
