@@ -62,7 +62,7 @@ Execution order: phase 2, then phases 4, 5, 6 ([goal and phases](planning.md#goa
 
 | Order | Stage | Remaining scope | Exit criterion | Status |
 | ---: | --- | --- | --- | --- |
-| 1 | Phase 2: storage (#716) | Rust owns every simulation pool and the map. Left: the rail and road type tables (#1436), the airport state machines and last pool services (#1437), the old loader (#1351), and the fixtures of #736 (`COMMAND_SOURCE` stays in `stations.py` until phase 5) | Rust owns every simulation pool and the map (the three network pools are phase 5's); no Rust-used field behind a native service | **Current** |
+| 1 | Phase 2: storage (#716) | Rust owns every simulation pool and the map. Left: the rail and road type tables (#1436), the airport state machines and last pool services (#1437), the old loader (#1351), and the fixtures of #736 (`COMMAND_SOURCE` stays in `stations.py` until phase 5) | Rust owns every simulation pool and the map (the three network pools are phase 5's); no field of a pool or the map that Rust uses is behind a native service. State with a phase 4 owner (settings, `_random`, timers, signs) does not count | **Current** |
 | 2 | Phase 4: support | ~31,900 lines (support, graphics/viewport, the gamelog and `GSTR` chunks with the save codec's last C++, `newgrf_profiling`, `openttd.cpp` startup) | Per [planning](planning.md#goal-and-phases) | Begun beside phase 2; plan: [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393), 36,335 lines with the bundled JSON's users and the leaves of phase 2 |
 | 3 | Phase 5: GUI, drawing, networking, platform | ~74,600 lines of its own areas (incl. #730, #1199, #668 reviewed network plans, [ADR 0057](adr/0057-networking-moves-to-phase-5.md)), and about 11,000 phase 2 leaves: type and map headers, command facades, simulation drawing | Per [planning](planning.md#goal-and-phases) | Plan when next |
 | 4 | Phase 6: Squirrel & final retirement | Squirrel with about 7,500 lines of script declarations and VM shims; remaining glue and tests | Zero C++; native candidate targets removed ([ADR 0001](adr/0001-full-rust-rewrite.md)) | Plan when next |
@@ -76,14 +76,17 @@ Root's first actions:
 
 Undispatched work orders ([team](team.md#ready-queue-and-pipelining)); open PRs are in the [checkpoint](#resume-checkpoint). Re-read each plan against current base before dispatch.
 
+Planned and reviewed, waiting on nothing: **#1399 PR 1** (console, debug output, NewGRF profiler; about 4,550), for the first free slot. No reviewer has read its last corrections.
+
 Planned and reviewed, waiting on a port that is open:
-1. **#1395 PR 3** (the other blitters; 5,000 to 5,800), behind PR 2.
-2. **#1321 PR 1a** (game settings; about 4,400), in a gap between ports, since it overlaps most of them. It heads the settings chain (#1321, #1406, #1400 PR 2). No reviewer has read its last corrections: name them to the PR's behaviour reviewer.
-3. **#1400 PR 1** (timers, cache check, high scores, CPU test; about 3,300; two implementers can write it), once #1351 PR 2 and #1437 PR 2 have merged. No reviewer has read its last corrections.
+1. **#1437 PR 2** (the last pool services and `_current_company`; about 4,200 lines over 115 Rust files), once PR 1 has merged, in a gap between simulation ports. Phase 2 cannot exit without it. No reviewer has read its last corrections.
+2. **#1395 PR 3** (the other blitters; 5,000 to 5,800), behind PR 2.
+3. **#1321 PR 1a** (game settings; about 4,400), in a gap between ports, since it overlaps most of them. It heads the settings chain (#1321, #1406, #1400 PR 2). No reviewer has read its last corrections: name them to the PR's behaviour reviewer.
+4. **#1400 PR 1** (timers, cache check, high scores, CPU test; about 3,300; two implementers can write it), once #1351 PR 2 and #1437 PR 2 have merged. No reviewer has read its last corrections.
 
-Being planned: **#1437 PR 2** (the last pool services and `_current_company`; phase 2 cannot exit without it), **#1394 PRs 2 and 3** (base media, file lists), **#1399 PR 1** and **#1396 PR 1** (string formatting, on #1397 PR 1's first commits).
+Being planned: **#1394 PRs 2 and 3** (base media, file lists), **#1396 PR 1** (string formatting, on #1397 PR 1's first commits) and **#1400's random streams** (a PR of its own, before #1400 PR 2).
 
-To plan next: **#1400's random streams** (a PR of its own, before #1400 PR 2), and **#1321 PR 1b** (client settings, about 2,000) behind PR 1a.
+To plan next: **#1321 PR 1b** (client settings, about 2,000) behind PR 1a.
 
 Behind them, as [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393)'s table says: #1401 (sprites), #1402 (fonts), #1403 (drawing primitives), #1404 (viewport), #1405 (screenshots), #1406 (save codec), #1320 and #1321.
 
