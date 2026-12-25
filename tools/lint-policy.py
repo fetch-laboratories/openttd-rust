@@ -43,8 +43,6 @@ from stacked_base import gate_base
 from vcs import git
 
 ROOT = Path(__file__).resolve().parents[1]
-# --same-item's status for an item whose text differs between the two commits.
-ITEM_DIFFERS = 3
 RANK = {"allow": 0, "warn": 1, "deny": 2, "forbid": 3}
 LINT_GROUPS = {
     "all",
@@ -433,23 +431,6 @@ def carry_rule(site: str) -> tuple[str, bool]:
     return site.rsplit(" | ", 1)[1], item_scoped(site)
 
 
-def unchanged_scope(site: str, revision: str, current: str | None = None) -> bool:
-    """Whether the site's item code at `revision` equals `current`'s, comments aside.
-
-    `current` is a commit, or None for the working tree.
-    """
-    path, scope, _ = site.rsplit(" | ", 2)
-    try:
-        old = git("show", f"{revision}:{path}")
-        if current is None:
-            new = (ROOT / path).read_text() if (ROOT / path).is_file() else None
-        else:
-            new = git("show", f"{current}:{path}")
-    except subprocess.CalledProcessError:
-        return False
-    return new is not None and same_code(path, old, new, scope)
-
-
 @lru_cache(maxsize=8)
 def items_by_scope(path: str, text: str) -> dict[str, list[Node]]:
     """Every item of the file by scope. One parse serves all the sites compared
@@ -747,17 +728,14 @@ def suppression_state(
     after: int,
     contract: tuple[str, list[dict[str, Any]], list[str], str],
 ) -> str:
-    """Review state of a Rust item operation; never a module or lint group.
-
-    An `unsafe_code` acceptance holds only while the item's code is unchanged.
-    """
-    if not item_scoped(site):
+    """Review state of a Rust item operation; never a module or lint group, nor
+    `unsafe_code`, whose one form is the exempt `#[expect(..., reason = ...)]`: no
+    record would bind an acceptance to the item's code."""
+    if not item_scoped(site) or rule_name(site) == UNSAFE:
         return MISSING
     author, proposals, comments, head = contract
     matching = Excepted("suppression", "rust", site, before, after).proposals(proposals)
-    unsafe = rule_name(site) == UNSAFE
-    unchanged = partial(unchanged_scope, site) if unsafe else None
-    state, _ = review_state(matching, comments, author, head, unchanged)
+    state, _ = review_state(matching, comments, author)
     if state == ACCEPTED:
         print(f"reviewed suppression at {head}: {site} ({before} -> {after})")
     return state
@@ -812,7 +790,12 @@ def suppression_errors(
                 continue
             unexplained.append(site)
             if state == MISSING:
-                errors.append(f"new suppression: {site} ({added[site]})")
+                form = (
+                    '; write #[expect(unsafe_code, reason = "...")], which needs no record'
+                    if rule_name(site) == UNSAFE and item_scoped(site)
+                    else ""
+                )
+                errors.append(f"new suppression: {site} ({added[site]}){form}")
             elif pending_fails(event):
                 errors.append(
                     f"new suppression: {site} ({added[site]})"
@@ -853,15 +836,6 @@ def _dispatch_mode(args: argparse.Namespace) -> int | None:
     if args.same_items:
         print(json.dumps(same_items(json.load(sys.stdin))))
         return 0
-    if args.same_item:
-        # 0: the item's code is equal; ITEM_DIFFERS: it differs. An unreadable
-        # file, a crash or a failed start exits otherwise, so a caller never
-        # reads it as a change.
-        site, accepted, head = args.same_item
-        path, scope, _ = site.rsplit(" | ", 2)
-        # Each blob is read once; a failed read raises, exiting 1, never 3.
-        old, new = (git("show", f"{revision}:{path}") for revision in (accepted, head))
-        return 0 if same_code(path, old, new, scope) else ITEM_DIFFERS
     if args.retire_records:
         return retire_records(args.base_ref)
     return None
@@ -886,13 +860,6 @@ def main() -> int:
         default=default_event(),
         help="the CI event (default: GITHUB_EVENT_NAME, else pull_request);"
         " a suppression pending review fails only in merge_group",
-    )
-    parser.add_argument(
-        "--same-item",
-        nargs=3,
-        metavar=("SITE", "ACCEPTED", "HEAD"),
-        help="exit 0 when the suppressed item's code, comments aside, is equal "
-        "at both commits, 3 when it differs",
     )
     parser.add_argument(
         "--same-items",

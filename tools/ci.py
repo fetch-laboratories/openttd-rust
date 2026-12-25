@@ -12,7 +12,7 @@ import subprocess
 import sys
 import time
 import uuid
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from functools import partial
@@ -2857,38 +2857,6 @@ def added_records(repository: str, head: str) -> list[dict[str, Any]]:
     return cleanup_contract.records_between(base, head)
 
 
-# lint-policy.py --same-item's status for a changed item.
-ITEM_DIFFERS = 3
-
-
-def unsafe_item_unchanged(
-    site: str, head: str, unreadable: set[str]
-) -> Callable[[str], bool]:
-    """Whether an unsafe_code item's text at an accepted commit equals head's.
-    An accepted commit this clone lacks counts as changed and is noted in
-    `unreadable`, so the search goes on through later acceptances.
-
-    lint-policy.py runs as its own process: its parser dependencies re-execute
-    the importing process under uv.
-    """
-
-    def unchanged(accepted: str) -> bool:
-        if not cleanup_contract.has_commit(accepted):
-            unreadable.add(accepted)
-            return False
-        script = Path(__file__).with_name("lint-policy.py")
-        command = [sys.executable, str(script), "--same-item", site, accepted, head]
-        done = subprocess.run(command, capture_output=True, text=True)
-        if done.returncode not in (0, ITEM_DIFFERS):
-            raise ValueError(
-                f"Comparing {site} at {accepted} and {head} failed (exit "
-                f"{done.returncode}): {(done.stderr or done.stdout).strip()[-2000:]}"
-            )
-        return done.returncode == 0
-
-    return unchanged
-
-
 def changed_exempt_unsafe_sites(before_sha: str, head: str) -> list[str]:
     """Exempt unsafe_code sites whose body changed between `before_sha` and `head`.
 
@@ -3049,19 +3017,8 @@ def unaccepted_records(repository: str, pr: int, body: str, head: str) -> list[s
     comments = cleanup_contract.discussion(f"repos/{repository}", pr, run=gh)
     missing = []
     for record in records:
-        name = cleanup_contract.record_name(record)
-        if not cleanup_contract.reviewed(record, comments, author, head):
-            missing.append(name)
-            continue
-        if not cleanup_contract.unsafe_site(record):
-            continue
-        unreadable: set[str] = set()
-        unchanged = unsafe_item_unchanged(record["site"], head, unreadable)
-        if not cleanup_contract.reviewed(record, comments, author, head, unchanged):
-            why = "item changed since the accepted head"
-            if unreadable:
-                why += f", or fetch the accepted {', '.join(sorted(unreadable))}"
-            missing.append(f"{name}: {why}")
+        if not cleanup_contract.reviewed(record, comments, author):
+            missing.append(cleanup_contract.record_name(record))
     return missing
 
 

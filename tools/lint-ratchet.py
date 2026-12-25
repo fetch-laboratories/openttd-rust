@@ -433,9 +433,7 @@ def reviewed_debt(
         allowed.pop(old, None)
     for site, values in grown(allowed).items():
         excepted = Excepted("lint", kind, site, previous.get(site, []), values)
-        state, proposal = review_state(
-            excepted.proposals(proposals), comments, author, head
-        )
+        state, proposal = review_state(excepted.proposals(proposals), comments, author)
         if state == ACCEPTED:
             allowed[site] = values
             print(

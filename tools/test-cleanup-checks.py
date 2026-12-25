@@ -142,6 +142,22 @@ POLICY = load("lint-policy")
 GROWTH = load("growth-ratchet")
 
 
+def same_items(site: str, before: str, versions: Mapping[str, str]) -> dict[str, bool]:
+    """Whether the site's item in rust/x.rs has equal code in each later version,
+    each a commit of its own, as `ci.py enqueue` asks lint-policy.py."""
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        initialize(root, {"rust/x.rs": before})
+        reviewed_head = git("rev-parse", "HEAD", cwd=root).strip()
+        questions = []
+        for text in versions.values():
+            (root / "rust/x.rs").write_text(text)
+            questions.append([site, reviewed_head, commit(root)])
+        with patch.object(POLICY, "git", partial(git, cwd=root)):
+            answers = POLICY.same_items(questions)
+    return dict(zip(versions, answers, strict=True))
+
+
 class DebtTests(unittest.TestCase):
     def test_only_growth_fails(self) -> None:
         baseline = {"one item/site": [101, 102]}
@@ -1136,7 +1152,7 @@ class GrowthTests(unittest.TestCase):
             with self.assertRaisesRegex(
                 cleanup_contract.ContractError, "head a full 40-digit SHA"
             ):
-                reviewed(proposal, [report("/review", malformed)], "/impl", head)
+                reviewed(proposal, [report("/review", malformed)], "/impl")
         # Rewording why or until when keeps the acceptance; what is excepted
         # does not change without a new one.
         for field in (
@@ -1147,9 +1163,7 @@ class GrowthTests(unittest.TestCase):
         ):
             reworded = dict(proposal, **{field: "reworded"})
             self.assertTrue(
-                reviewed(
-                    reworded, [report("/review", "a" * 40)], "/implementation", "head"
-                )
+                reviewed(reworded, [report("/review", "a" * 40)], "/implementation")
             )
         for changed in (
             dict(proposal, added={"x": 2}),
@@ -1158,9 +1172,7 @@ class GrowthTests(unittest.TestCase):
             dict(proposal, retiring_owner="owner", extra="field"),
         ):
             self.assertFalse(
-                reviewed(
-                    changed, [report("/review", "a" * 40)], "/implementation", "head"
-                )
+                reviewed(changed, [report("/review", "a" * 40)], "/implementation")
             )
         lint = Suppression(
             kind="suppression",
@@ -1180,14 +1192,11 @@ class GrowthTests(unittest.TestCase):
                 dict(lint, source_contract="the original header's spelling"),
                 [comment],
                 "/implementation",
-                "head",
             )
         )
         for key, value in (("site", "rust/x.rs | impl C | allow x"), ("after", 2)):
             self.assertFalse(
-                reviewed(
-                    dict(lint, **{key: value}), [comment], "/implementation", "head"
-                )
+                reviewed(dict(lint, **{key: value}), [comment], "/implementation")
             )
 
     def test_growth_acceptance_binds_added_keys_not_counter_totals(self) -> None:
@@ -1922,43 +1931,22 @@ class CarryTests(unittest.TestCase):
         self.assertEqual(run(old, {macro: [1], arguments: [8]}, [site, grown]), 1)
         self.assertEqual(run(old + ', "disallowed_macros"', {macro: [1]}, [site]), 1)
 
-    def test_attribute_and_signature_changes_invalidate_acceptance(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            original = "#[cfg_attr(test, allow(dead_code))]\npub fn work() {}\n"
-            initialize(root, {"rust/x.rs": original})
-            accepted = git("rev-parse", "HEAD", cwd=root).strip()
-            site = "rust/x.rs | fn work | allow dead_code"
-            proposal = {"kind": "suppression"}
-            comment = acceptance_comment(accepted, proposal)
-            for changed in (
-                original.replace(
+    def test_attribute_and_signature_changes_change_an_items_code(self) -> None:
+        original = "#[cfg_attr(test, allow(dead_code))]\npub fn work() {}\n"
+        same = same_items(
+            "rust/x.rs | fn work | allow dead_code",
+            original,
+            {
+                "attribute": original.replace(
                     "cfg_attr(test, allow(dead_code))", "allow(dead_code)"
                 ),
-                original.replace("pub fn", "pub unsafe fn"),
-                original.replace("pub fn", "fn"),
-            ):
-                (root / "rust/x.rs").write_text(changed)
-                predicate = partial(POLICY.unchanged_scope, site)
-                with (
-                    patch.object(POLICY, "ROOT", root),
-                    patch.object(POLICY, "git", partial(git, cwd=root)),
-                ):
-                    self.assertFalse(
-                        reviewed(proposal, [comment], "/impl", "new-head", predicate)
-                    )
-            # A comment is not the item's code: a reworded contract keeps it.
-            (root / "rust/x.rs").write_text(
-                original.replace("pub fn", "/// changed contract\npub fn")
-            )
-            with (
-                patch.object(POLICY, "ROOT", root),
-                patch.object(POLICY, "git", partial(git, cwd=root)),
-            ):
-                predicate = partial(POLICY.unchanged_scope, site)
-                self.assertTrue(
-                    reviewed(proposal, [comment], "/impl", "new-head", predicate)
-                )
+                "unsafe": original.replace("pub fn", "pub unsafe fn"),
+                "visibility": original.replace("pub fn", "fn"),
+                # A comment is not the item's code.
+                "contract": original.replace("pub fn", "/// changed contract\npub fn"),
+            },
+        )
+        self.assertEqual([name for name, equal in same.items() if equal], ["contract"])
 
     def test_suppression_carry_and_fidelity_reasons(self) -> None:
         old = "rust/a.rs | impl Flag > const ReplaceProtection | allow non_upper_case_globals"
@@ -2056,15 +2044,8 @@ class CarryTests(unittest.TestCase):
                 ):
                     self.assertEqual(POLICY.main(), 0)
 
-    def test_acceptance_binds_to_the_record_and_unsafe_code_to_its_item(
-        self,
-    ) -> None:
-        for rule, kept in (("non_upper_case_globals", True), ("unsafe_code", False)):
-            with self.subTest(rule=rule):
-                self.check_item_binding(rule, kept)
-
-    def test_unsafe_code_acceptance_survives_a_comment_only_change(self) -> None:
-        """A reworded contract keeps the acceptance; a changed operation voids it."""
+    def test_an_unsafe_items_code_survives_a_comment_only_change(self) -> None:
+        """A reworded contract keeps the reviewed code; a changed operation does not."""
         body = (
             "/// Reads a live record.\n///\n/// # Safety\n/// `p` names a live record.\n"
             "#[allow(unsafe_code)]\npub unsafe fn read(p: *const u8) -> u8 {\n"
@@ -2090,38 +2071,9 @@ class CarryTests(unittest.TestCase):
             "macro spacing": body.replace("stringify!(><)", "stringify!(> <)"),
             "macro doc": body.replace("/** Alpha */ 1", "/** Beta */ 1"),
         }
-        script = Path(__file__).with_name("lint-policy.py")
         site = "rust/x.rs | fn read | allow unsafe_code"
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            initialize(root, {"rust/x.rs": body})
-            accepted = git("rev-parse", "HEAD", cwd=root).strip()
-            for name, text in [*kept.items(), *voided.items()]:
-                (root / "rust/x.rs").write_text(text)
-                head = commit(root)
-                with self.subTest(change=name):
-                    with patch.object(POLICY, "git", partial(git, cwd=root)):
-                        same = POLICY.unchanged_scope(site, accepted, head)
-                    # `ci.py enqueue` asks the same question through --same-item.
-                    done = subprocess.run(
-                        [
-                            sys.executable,
-                            str(script),
-                            "--same-item",
-                            site,
-                            accepted,
-                            head,
-                        ],
-                        capture_output=True,
-                        text=True,
-                        env={**os.environ, "GIT_DIR": str(root / ".git")},
-                    )
-                    self.assertEqual(same, name in kept)
-                    self.assertEqual(
-                        done.returncode,
-                        0 if name in kept else POLICY.ITEM_DIFFERS,
-                        done.stderr,
-                    )
+        same = same_items(site, body, {**kept, **voided})
+        self.assertEqual({name for name, equal in same.items() if equal}, set(kept))
 
     def test_a_comment_in_an_impl_header_leaves_its_site(self) -> None:
         sites = [
@@ -2134,7 +2086,14 @@ class CarryTests(unittest.TestCase):
         self.assertEqual(sites[0], sites[1])
         self.assertEqual(sites[1], sites[2])
 
-    def check_item_binding(self, rule: str, kept_when_item_changes: bool) -> None:
+    def test_an_acceptance_binds_to_the_record_not_its_items_text(self) -> None:
+        for rule, refused in (("non_upper_case_globals", False), ("unsafe_code", True)):
+            with self.subTest(rule=rule):
+                self.check_item_binding(rule, refused)
+
+    def check_item_binding(self, rule: str, refused: bool) -> None:
+        """No record admits `unsafe_code`, whose acceptance would hold for any
+        later text of the item (#1471)."""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             initialize(root, {"rust/x.rs": "pub struct Native;\npub fn other() {}\n"})
@@ -2169,10 +2128,7 @@ class CarryTests(unittest.TestCase):
                 + allowed.replace("= 1", "= 2")
             )
             changed = commit(root)
-            for head, expected in (
-                (unchanged, 0),
-                (changed, 0 if kept_when_item_changes else 1),
-            ):
+            for head in (reviewed_head, unchanged, changed):
                 git("checkout", "-q", head, cwd=root)
                 with (
                     patch.object(POLICY, "ROOT", root),
@@ -2196,11 +2152,7 @@ class CarryTests(unittest.TestCase):
                     ),
                     contextlib.redirect_stdout(io.StringIO()),
                 ):
-                    self.assertEqual(POLICY.main(), expected)
-            # Two commits compare without a checkout, as `ci.py enqueue` does.
-            with patch.object(POLICY, "git", partial(git, cwd=root)):
-                self.assertTrue(POLICY.unchanged_scope(site, reviewed_head, unchanged))
-                self.assertFalse(POLICY.unchanged_scope(site, reviewed_head, changed))
+                    self.assertEqual(POLICY.main(), int(refused))
             # A lint exception binds to its record, whatever its item's text.
             row = "rust/x.rs | fn other | too_many_arguments | 4a33eacd5fa65f2b2e28"
             lint = dict(
@@ -2252,24 +2204,6 @@ class ExpectFoldTests(unittest.TestCase):
         ):
             return POLICY.main(), output.getvalue()
 
-    @staticmethod
-    def same_item(root: Path, site: str, accepted: str, head: str) -> int:
-        """`--same-item`'s status, as `ci.py enqueue` asks it."""
-        return subprocess.run(
-            [
-                sys.executable,
-                str(Path(__file__).with_name("lint-policy.py")),
-                "--same-item",
-                site,
-                accepted,
-                head,
-            ],
-            capture_output=True,
-            text=True,
-            env={**os.environ, "GIT_DIR": str(root / ".git")},
-            check=False,
-        ).returncode
-
     def test_an_allow_becoming_expect_needs_no_record(self) -> None:
         allowed = "#[allow(clippy::inline_always)]\n#[inline(always)]\nfn f() {}\n"
         expected = allowed.replace(
@@ -2320,60 +2254,41 @@ class ExpectFoldTests(unittest.TestCase):
             ):
                 self.assertEqual(POLICY.suppression_errors(before, after), ([], []))
 
-    def accepted_unsafe_code(
-        self, record_keyword: str, change: Mapping[str, str]
-    ) -> tuple[int, str, int]:
-        """Lint policy's status and output, and --same-item's status, for an
-        `unsafe_code` record accepted at one head and checked at a later head
-        whose item `change` rewrites."""
+    def test_a_new_allow_of_unsafe_code_is_refused_with_the_form_to_write(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             initialize(root, {"rust/x.rs": "pub fn other() {}\n"})
             base = git("rev-parse", "HEAD", cwd=root).strip()
-            source = self.UNSAFE.format()
-            (root / "rust/x.rs").write_text("pub fn other() {}\n" + source)
-            accepted = commit(root)
-            site = "rust/x.rs | fn read | allow unsafe_code"
-            proposal = {
-                "kind": "suppression",
-                "tool": "rust",
-                "site": site,
-                "before": 0,
-                "after": 1,
-                "operation": "read",
-                "source_contract": "the caller's live record",
-                "reason": "dereferences the original's record",
-                "retiring_owner": "record owner",
-                "retirement_condition": "When the record is owned in Rust",
-            }
-            comment = acceptance_comment(accepted, proposal)
-            for old, new in change.items():
-                source = source.replace(old, new)
-            (root / "rust/x.rs").write_text("pub fn other() {}\n" + source)
+            (root / "rust/x.rs").write_text(self.UNSAFE.format())
             head = commit(root)
-            # The author may rewrite the record's site to the new keyword.
-            record = dict(proposal, site=site.replace("allow", record_keyword))
-            status, shown = self.policy(
-                root, base, ("/impl", [record], [comment], head)
-            )
-            return (
-                status,
-                shown,
-                self.same_item(root, str(record["site"]), accepted, head),
-            )
+            status, shown = self.policy(root, base, ("/impl", [], [], head))
+        self.assertEqual(status, 1)
+        self.assertIn(
+            "new suppression: rust/x.rs | fn read | allow unsafe_code (1); write"
+            ' #[expect(unsafe_code, reason = "...")], which needs no record',
+            shown,
+        )
 
-    def test_an_accepted_unsafe_code_item_keeps_its_acceptance_as_expect(
-        self,
-    ) -> None:
-        # Without a reason, `#[expect(unsafe_code)]` is non-exempt and keeps
-        # its acceptance when converted from `allow`.
-        converted = {"allow(unsafe_code)": "expect(unsafe_code)"}
-        for keyword in ("allow", "expect"):
-            with self.subTest(record=keyword):
-                status, shown, same = self.accepted_unsafe_code(keyword, converted)
-                self.assertEqual(status, 0, shown)
-                self.assertIn("reviewed suppression at", shown)
-                self.assertEqual(same, 0)
+    def test_a_keyword_change_keeps_an_items_code(self) -> None:
+        source = self.UNSAFE.format()
+        allowed = f"allow(unsafe_code, {self.REASON})"
+        reasoned = source.replace("allow(unsafe_code)", allowed)
+        same = same_items(
+            "rust/x.rs | fn read | allow unsafe_code",
+            source,
+            {
+                "keyword": source.replace("allow(", "expect("),
+                "keyword and reason": reasoned.replace("allow(", "expect("),
+                "body": reasoned.replace("unsafe { *p }", "unsafe { *p.add(1) }"),
+                "lint list": reasoned.replace(
+                    "unsafe_code,", "unsafe_code, clippy::inline_always,"
+                ),
+            },
+        )
+        self.assertEqual(
+            [name for name, equal in same.items() if equal],
+            ["keyword", "keyword and reason"],
+        )
 
     def test_a_conditional_lint_attribute_keeps_its_condition(self) -> None:
         """`cfg_attr(unix, allow(X), ...)` becoming `expect` keeps the item's
@@ -2387,62 +2302,19 @@ class ExpectFoldTests(unittest.TestCase):
         source = self.UNSAFE.format().replace("allow(unsafe_code)", original)
         site = "rust/x.rs | fn read | allow unsafe_code"
         converted = f"cfg_attr(unix, expect(unsafe_code, {self.REASON}), {sibling})"
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            initialize(root, {"rust/x.rs": source})
-            accepted = git("rev-parse", "HEAD", cwd=root).strip()
-            self.assertEqual(POLICY.rust_suppressions("rust/x.rs", source)[site], 1)
-            for name, attribute, same in (
-                ("keyword", converted, 0),
-                (
-                    "condition",
-                    converted.replace("unix", "windows"),
-                    POLICY.ITEM_DIFFERS,
-                ),
-                (
-                    "sibling literal",
-                    converted.replace("review  symbol", "review symbol"),
-                    POLICY.ITEM_DIFFERS,
-                ),
-                (
-                    "sibling macro input",
-                    converted.replace('"old"', '"new"'),
-                    POLICY.ITEM_DIFFERS,
-                ),
-            ):
-                (root / "rust/x.rs").write_text(source.replace(original, attribute))
-                head = commit(root)
-                with self.subTest(change=name):
-                    self.assertEqual(self.same_item(root, site, accepted, head), same)
-
-    def test_a_changed_item_or_lint_list_voids_the_acceptance(self) -> None:
-        allowed = f"allow(unsafe_code, {self.REASON})"
-        for name, change in (
-            (
-                "body",
-                {
-                    "allow(unsafe_code)": allowed,
-                    "unsafe { *p }": "unsafe { *p.add(1) }",
-                },
-            ),
-            (
-                "lint list",
-                {
-                    "allow(unsafe_code)": allowed.replace(
-                        "unsafe_code,", "unsafe_code, clippy::inline_always,"
-                    )
-                },
-            ),
-        ):
-            with self.subTest(change=name):
-                status, shown, same = self.accepted_unsafe_code("allow", change)
-                self.assertEqual(status, 1, shown)
-                self.assertIn(
-                    "new suppression: rust/x.rs | fn read | allow unsafe_code (1)"
-                    " lacks its reviewer's acceptance",
-                    shown,
-                )
-                self.assertEqual(same, POLICY.ITEM_DIFFERS)
+        self.assertEqual(POLICY.rust_suppressions("rust/x.rs", source)[site], 1)
+        attributes = {
+            "keyword": converted,
+            "condition": converted.replace("unix", "windows"),
+            "sibling literal": converted.replace("review  symbol", "review symbol"),
+            "sibling macro input": converted.replace('"old"', '"new"'),
+        }
+        same = same_items(
+            site,
+            source,
+            {name: source.replace(original, a) for name, a in attributes.items()},
+        )
+        self.assertEqual([name for name, equal in same.items() if equal], ["keyword"])
 
 
 class ExemptUnsafeCodeTests(unittest.TestCase):
@@ -2756,6 +2628,18 @@ make! { #[inside_a_macro] fn hidden() {} }
 
 
 class RetiredThresholdTests(unittest.TestCase):
+    def test_the_toolchain_may_only_move_to_a_newer_release(self) -> None:
+        for before, after, allowed in (
+            ("1.99.0", "1.100.0", True),
+            ("1.99.0", "1.98.0", False),
+            ("1.99.0", "nightly", False),
+            ("1.99.0", None, False),
+        ):
+            with self.subTest(after=after):
+                self.assertEqual(
+                    POLICY.permitted_change("channel", before, after), allowed
+                )
+
     def test_only_the_three_retired_thresholds_may_be_removed(self) -> None:
         for key, before in (
             ("too-many-lines-threshold", 100),
@@ -2773,18 +2657,6 @@ class RetiredThresholdTests(unittest.TestCase):
         self.assertTrue(POLICY.permitted_change(key, macros[:1], macros))
         self.assertFalse(POLICY.permitted_change(key, macros, macros[:1]))
         self.assertFalse(POLICY.permitted_change(key, macros, None))
-
-    def test_the_toolchain_may_only_move_to_a_newer_release(self) -> None:
-        for before, after, allowed in (
-            ("1.99.0", "1.100.0", True),
-            ("1.99.0", "1.98.0", False),
-            ("1.99.0", "nightly", False),
-            ("1.99.0", None, False),
-        ):
-            with self.subTest(after=after):
-                self.assertEqual(
-                    POLICY.permitted_change("channel", before, after), allowed
-                )
 
     def test_a_new_crate_may_adopt_the_workspace_lints(self) -> None:
         self.assertFalse(
@@ -3126,29 +2998,22 @@ class TrackedRecordTests(unittest.TestCase):
                 ["edited.json", "tools-921-x.json"],
             )
 
-    def test_same_item_never_reports_an_unreadable_file_as_changed(self) -> None:
+    def test_a_failed_read_is_never_an_unequal_item(self) -> None:
+        """An item absent at a commit is unequal; Git failing at either read is an
+        error of the --same-items process."""
         script = Path(__file__).with_name("lint-policy.py")
-        site = "rust/absent.rs | impl Native | allow unsafe_code"
-        done = subprocess.run(
-            [sys.executable, str(script), "--same-item", site, "HEAD", "HEAD"],
-            capture_output=True,
-            text=True,
+        path = "rust/openttd-kernels/src/utf8.rs"
+        absent = "rust/absent.rs | impl Native | allow unsafe_code"
+        present = next(
+            site
+            for site in POLICY.rust_suppressions(path, (REPO / path).read_text())
+            if POLICY.rule_name(site) == "unsafe_code" and POLICY.item_scoped(site)
         )
-        self.assertNotIn(done.returncode, (0, POLICY.ITEM_DIFFERS), done.stderr)
-        # A read that fails after an earlier one succeeded is still an error.
         real = subprocess.check_output(["which", "git"], text=True).strip()
         with tempfile.TemporaryDirectory() as directory:
-            shim = Path(directory) / "git"
-            count = Path(directory) / "shows"
-            env = {**os.environ, "PATH": f"{directory}{os.pathsep}{os.environ['PATH']}"}
-            path = "rust/openttd-kernels/src/utf8.rs"
-            present = next(
-                site
-                for site in POLICY.rust_suppressions(path, (REPO / path).read_text())
-                if POLICY.rule_name(site) == "unsafe_code" and POLICY.item_scoped(site)
-            )
+            shim, count = Path(directory) / "git", Path(directory) / "shows"
 
-            def same_item(failing_read: int) -> subprocess.CompletedProcess[str]:
+            def ask(failing_read: int) -> subprocess.CompletedProcess[str]:
                 count.unlink(missing_ok=True)
                 shim.write_text(
                     "#!/bin/sh\n"
@@ -3157,26 +3022,21 @@ class TrackedRecordTests(unittest.TestCase):
                     f'exec {real} "$@"\n'
                 )
                 shim.chmod(0o755)
+                asked = [[present, "HEAD", "HEAD"], [absent, "HEAD", "HEAD"]]
                 return subprocess.run(
-                    [
-                        sys.executable,
-                        str(script),
-                        "--same-item",
-                        present,
-                        "HEAD",
-                        "HEAD",
-                    ],
+                    [sys.executable, str(script), "--same-items"],
+                    input=json.dumps(asked),
                     capture_output=True,
                     text=True,
-                    env=env,
+                    env={
+                        **os.environ,
+                        "PATH": f"{directory}{os.pathsep}{os.environ['PATH']}",
+                    },
                 )
 
-            second = same_item(2)
-            # Two reads answer the comparison: a third, failing read is never made,
-            # so the equal item is equal (a reader that reads again would say 3).
-            third = same_item(3)
-        self.assertNotIn(second.returncode, (0, POLICY.ITEM_DIFFERS), second.stderr)
-        self.assertEqual(third.returncode, 0, third.stderr)
+            whole, failed = ask(9), ask(1)
+        self.assertEqual((whole.returncode, whole.stdout), (0, "[true, false]\n"))
+        self.assertNotEqual(failed.returncode, 0)
 
     def test_a_committed_record_file_with_a_non_ascii_name_is_read(self) -> None:
         record = {"kind": "carry", "tool": "rust", "from": "a", "to": "b"}
@@ -3265,10 +3125,10 @@ class TrackedRecordTests(unittest.TestCase):
                 self.subTest(block=block),
                 self.assertRaisesRegex(cleanup_contract.ContractError, message),
             ):
-                reviewed(proposal, [comment], "/impl", "h")
+                reviewed(proposal, [comment], "/impl")
         # A block that accepts nothing, such as a quoted proposal, is no acceptance.
         quoted = signed + "```cleanup-acceptance\n{}\n```"
-        self.assertFalse(reviewed(proposal, [quoted], "/impl", "h"))
+        self.assertFalse(reviewed(proposal, [quoted], "/impl"))
 
     def test_moved_suppression_passes_after_one_write(self) -> None:
         source = "#[allow(clippy::inline_always)]\n#[inline(always)]\nfn f() {}\n"
