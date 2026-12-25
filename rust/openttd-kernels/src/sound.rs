@@ -572,10 +572,16 @@ pub(crate) mod testing {
         id: EngineID,
         kind: VehicleType,
     ) -> &'static VehicleServices {
+        // A caller's table without a catalog reads no other client setting.
+        let settings = if shared.settings.is_null() {
+            &crate::settings_type::SettingAddresses::NULL
+        } else {
+            shared.settings()
+        };
         let shared = leak(crate::services::Services {
             settings: leak(crate::settings_type::SettingAddresses {
                 vehicle_sound: VEHICLE_SOUND.with(Cell::as_ptr),
-                ..*shared.settings()
+                ..*settings
             }),
             ..*shared
         });
