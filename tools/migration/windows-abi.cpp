@@ -80,7 +80,6 @@
 #include "abi-table-town_founding.h"
 #include "rust/town_ffi.h"
 #include "town.h"
-#include "rust/townname_ffi.h"
 #include "rust/train_ffi.h"
 #include "rust/train_reservation_ffi.h"
 #include "rust/utf8_ffi.h"
@@ -233,7 +232,7 @@ using EncodedOwner = std::unique_ptr<OpenTTDRustEncodedResult, decltype(&openttd
 static void Encoded()
 {
 	const std::array<uint8_t, 3> bytes{'A', 0, 'B'};
-	const std::array<OpenTTDRustEncodedParameter, 3> parameters{{{UINT64_MAX, nullptr, 0, 1}, {0, bytes.data(), bytes.size(), 2}, {0, nullptr, 0, 0}}};
+	const std::array<OpenTTDRustEncodedParameter, 3> parameters{{{UINT64_MAX, nullptr, 0, 0, 1}, {0, bytes.data(), bytes.size(), 0, 2}, {0, nullptr, 0, 0, 0}}};
 	std::printf("descriptor_array_alignment %zu address_mod %zu\n", alignof(OpenTTDRustEncodedParameter), reinterpret_cast<uintptr_t>(parameters.data()) % alignof(OpenTTDRustEncodedParameter));
 	EncodedOwner owner(openttd_rust_encoded_serialize(42, parameters.data(), parameters.size(), 0), openttd_rust_encoded_destroy);
 	auto view = openttd_rust_encoded_view(owner.get());
@@ -457,12 +456,6 @@ int main()
 	for (auto name : _unchecked_layouts) std::fprintf(stderr, "missing ABI layout: %s\n", name.data());
 	CHECK(_unchecked_layouts.empty());
 
-	/* Opaque owner, native size_t, immutable byte borrow and complete UTF-8 output. */
-	const OpenTTDFixtureMap townname_map{6}; OpenTTDSharedServices townname_shared{}; townname_shared.map = &townname_map.statics;
-	auto *townname = openttd_rust_townname_generate(&townname_shared, 1, UINT32_MAX);
-	size_t name_length; const char *name = openttd_rust_townname_data(townname, &name_length);
-	CHECK(name_length == 8 && std::memcmp(name, "Alen\xc3\xa7on", name_length) == 0);
-	openttd_rust_townname_destroy(townname);
 	Calls();
 	Encoded();
 	History();

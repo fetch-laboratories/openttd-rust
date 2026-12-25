@@ -1179,25 +1179,14 @@ mod pool {
     extern "C" fn engine_loading() -> *const crate::engine_loading::Services {
         &crate::engine_loading::Services::TEST_TABLE
     }
-    /// `ErrorUnknownCallbackResult`'s report as a day, recorded when its debug output's
-    /// `GetString` of `STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT` runs: the callback and
-    /// result.
-    fn unknown_day(effect: &crate::news_func::testing::Effect) {
-        use crate::news_func::testing::{Effect, Parameter};
-        if let Effect::GetStringParameters(string, params) = effect
-            && *string == crate::table::strings::STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT.base()
-        {
-            match params.as_slice() {
-                [
-                    Parameter::Empty,
-                    Parameter::Integer(callback),
-                    Parameter::Integer(result),
-                ] => day(Day::Unknown(
-                    u16::try_from(*callback).unwrap(),
-                    u16::try_from(*result).unwrap(),
-                )),
-                _ => panic!("unexpected parameters {params:?}"),
-            }
+    /// `ErrorUnknownCallbackResult`'s report as a day, recorded when it prints its second debug
+    /// line: the callback and result.
+    fn unknown_day(message: &[u8]) {
+        if let Some((callback, result)) = crate::newgrf_commons::callback_tests::report(message) {
+            day(Day::Unknown(
+                u16::try_from(callback).unwrap(),
+                u16::try_from(result).unwrap(),
+            ));
         }
     }
     /// `RoadVehicle::MarkDirty`'s `UpdateViewport(true, false)`.
@@ -1383,8 +1372,10 @@ mod pool {
                 crate::industrytype::NativeVec::from_vec(b"engine.grf".to_vec()),
             )),
         );
+        crate::newgrf_commons::callback_tests::install_report_strings();
         crate::news_func::testing::take();
-        crate::news_func::testing::observe(Some(unknown_day));
+        crate::debug::tests::take();
+        crate::debug::tests::observe(Some(unknown_day));
         let trigger = crate::base_bitset_type::set_u8(
             0,
             crate::vehicle_type::VehicleRandomTrigger::Callback32.to_underlying(),

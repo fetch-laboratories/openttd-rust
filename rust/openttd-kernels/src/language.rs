@@ -529,7 +529,66 @@ pub unsafe extern "C" fn openttd_rust_get_current_locale(
 /// Test-only: a current language for one test.
 #[cfg(test)]
 pub(crate) mod testing {
-    use super::{CURRENT_LANGUAGE, LanguageMetadata, NO_HEADER, NativeVec};
+    use super::{
+        ByteSpan, CURRENT_LANGUAGE, CURRENT_TEXT_DIR, LANGPACK, LanguageMetadata, NO_HEADER,
+        NativeVec, TAB_SIZE, TextDirection,
+    };
+    use crate::control_codes::SCC_NUM;
+    use crate::strings_type::StringID;
+
+    /// Load a pack in which each string of `texts` has its text, and any other is empty.
+    #[expect(
+        unsafe_code,
+        reason = "a store to the static of the test's own process"
+    )]
+    pub(crate) fn install_strings(texts: &[(StringID, Vec<u8>)]) {
+        let mut strings = Vec::new();
+        // SAFETY: Each test has its own process, and nothing formats a string now.
+        let pack = unsafe { &mut *LANGPACK.get() };
+        for start in &mut pack.langtab_start {
+            *start = u32::try_from(strings.len()).unwrap();
+            strings.resize(strings.len() + TAB_SIZE as usize, ByteSpan::EMPTY);
+        }
+        for (id, text) in texts {
+            strings[id.base() as usize] = ByteSpan::of(text.clone().leak());
+        }
+        pack.langtab_num = [TAB_SIZE; _];
+        pack.strings = NativeVec::from_vec(strings);
+    }
+
+    /// A text that prints the `count` numbers it takes, as [`formatted`] gives it.
+    pub(crate) fn numbers(id: StringID, count: usize) -> (StringID, Vec<u8>) {
+        let mut text = formatted(id.base(), &[]);
+        for i in 0..count {
+            if i != 0 {
+                text.push(b',');
+            }
+            text.extend(code(SCC_NUM));
+        }
+        (id, text)
+    }
+
+    /// Make right-to-left the direction of the current language.
+    #[expect(
+        unsafe_code,
+        reason = "a store to the static of the test's own process"
+    )]
+    pub(crate) fn set_right_to_left() {
+        // SAFETY: Each test has its own process.
+        unsafe { *CURRENT_TEXT_DIR.get() = TextDirection::TD_RTL };
+    }
+
+    /// The bytes of a control code.
+    pub(crate) fn code(scc: u32) -> Vec<u8> {
+        let encoded = crate::utf8::encode(scc);
+        encoded.bytes[..encoded.length].to_vec()
+    }
+
+    /// What a text of [`numbers`] prints: `S<string>:<params>`.
+    pub(crate) fn formatted(string: u32, params: &[u64]) -> Vec<u8> {
+        let params: Vec<String> = params.iter().map(u64::to_string).collect();
+        format!("S{string}:{}", params.join(",")).into_bytes()
+    }
 
     /// Make a language with these numbers of cases and genders the current one.
     pub(crate) fn install(num_cases: u8, num_genders: u8) {

@@ -359,3 +359,49 @@ pub unsafe extern "C" fn openttd_rust_missing_glyphs_find(
     // SAFETY: This function's contract.
     unsafe { *searcher }.find_missing_glyphs().into()
 }
+
+#[cfg(all(test, not(feature = "harfbuzz")))]
+mod tests {
+    use super::*;
+    use crate::fontcache::spritefontcache::set_unicode_glyph;
+    use crate::gfxinit::testing::{bind_blitters, install_default, select};
+    use crate::language::testing::{install_strings, set_right_to_left};
+    use crate::news_func::testing::{Effect, take};
+    use crate::strings_type::StringID;
+
+    /// The severity of each error message since the last call, and whether it names ICU.
+    fn messages() -> Vec<(u8, bool)> {
+        let message = |effect| match effect {
+            Effect::ShowErrorMessage {
+                summary_msg, wl, ..
+            } => Some((wl, summary_msg.windows(3).any(|text| text == b"ICU"))),
+            _ => None,
+        };
+        take().into_iter().filter_map(message).collect()
+    }
+
+    /// The scenarios' build has ICU and `HarfBuzz`, so no scenario shows this warning.
+    #[test]
+    fn a_right_to_left_language_needs_icu() {
+        install_default();
+        bind_blitters(false, false);
+        select("8bpp-simple");
+        set_unicode_glyph(FontSize::FS_NORMAL, u32::from(b'a'), 1);
+        install_strings(&[(StringID::from_base(1), b"a".to_vec())]);
+
+        check_for_missing_glyphs(None);
+        assert_eq!(messages(), []);
+
+        set_right_to_left();
+        check_for_missing_glyphs(None);
+        assert_eq!(messages(), [(WarningLevel::WL_ERROR.to_underlying(), true)]);
+
+        // A glyph that no font has gives the other message, and that one alone.
+        install_strings(&[(StringID::from_base(1), b"b".to_vec())]);
+        check_for_missing_glyphs(None);
+        assert_eq!(
+            messages(),
+            [(WarningLevel::WL_WARNING.to_underlying(), false)]
+        );
+    }
+}

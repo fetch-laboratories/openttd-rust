@@ -16,29 +16,6 @@
 #include "rust/glyph_search_ffi.h"
 
 /**
- * Extract the StringTab from a StringID.
- * @param str String identifier
- * @return StringTab from \a str
- */
-inline StringTab GetStringTab(StringID str)
-{
-	StringTab result = (StringTab)(str >> TAB_SIZE_BITS);
-	if (result >= TEXT_TAB_NEWGRF_START) return TEXT_TAB_NEWGRF_START;
-	if (result >= TEXT_TAB_GAMESCRIPT_START) return TEXT_TAB_GAMESCRIPT_START;
-	return result;
-}
-
-/**
- * Extract the StringIndex from a StringID.
- * @param str String identifier
- * @return StringIndex from \a str
- */
-inline StringIndexInTab GetStringIndex(StringID str)
-{
-	return StringIndexInTab{str - (GetStringTab(str) << TAB_SIZE_BITS)};
-}
-
-/**
  * Create a StringID
  * @param tab StringTab
  * @param index Index of the string within the given tab.

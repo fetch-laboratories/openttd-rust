@@ -4,7 +4,6 @@
 use super::*;
 use crate::fileio_func::fixture::{TestSearchPaths, tar_entry};
 use crate::fileio_func::tar;
-use crate::strings_func::StringParameterSlot;
 use crate::tcp_content_type::ContentType;
 use crate::test_kit::{TestDir, leak};
 use std::path::Path;
@@ -32,29 +31,6 @@ extern "C" fn get_drives(file_list: *mut c_void) {
     // SAFETY: `fios_get_file_list` passes its list, and the name is live.
     unsafe { openttd_rust_file_list_add_drive(&mut *file_list.cast(), ByteSpan::of(b"D:")) };
 }
-/// The text parameter of an encoded title, which is what its string shows.
-#[expect(unsafe_code, reason = "the caller's live parameter")]
-extern "C" fn get_string(
-    _: u32,
-    args: *const crate::encoded::Descriptor,
-    _: *mut StringParameterSlot,
-    _: usize,
-    sink: Sink,
-    target: *mut c_void,
-) {
-    // SAFETY: The decoding passes its one parameter.
-    let title = unsafe {
-        let title = &*args;
-        std::slice::from_raw_parts(title.bytes, title.length)
-    };
-    let marker = "\u{e003}".as_bytes();
-    let start = title
-        .windows(marker.len())
-        .position(|window| window == marker)
-        .expect("a text parameter")
-        + marker.len();
-    sink(target, title[start..].as_ptr(), title.len() - start);
-}
 extern "C" fn os_string_compare(_: ByteSpan, _: ByteSpan) -> i32 {
     0
 }
@@ -62,10 +38,16 @@ extern "C" fn os_string_compare(_: ByteSpan, _: ByteSpan) -> i32 {
 /// Bind the native tables for the test's process.
 #[expect(unsafe_code, reason = "binds leaked tables")]
 fn install() {
-    crate::news_func::bind(leak(crate::news_func::Services {
-        get_string,
-        ..crate::news_func::Services::TEST_TABLE
-    }));
+    // Each title shows its text parameter alone.
+    let text = crate::language::testing::code(crate::control_codes::SCC_RAW_STRING_POINTER);
+    crate::language::testing::install_strings(
+        &[
+            STR_JUST_RAW_STRING,
+            STR_SAVELOAD_DIRECTORY,
+            STR_SAVELOAD_PARENT_DIRECTORY,
+        ]
+        .map(|id| (id, text.clone())),
+    );
     // SAFETY: The tables are leaked.
     unsafe {
         crate::string_func::openttd_rust_string_bind(leak(crate::string_func::Services {

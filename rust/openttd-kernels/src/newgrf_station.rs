@@ -40,7 +40,10 @@ use crate::newgrf_callbacks::{
     CALLBACK_FAILED, CallbackID, StationCallbackMask, StationCallbackMasks,
 };
 use crate::newgrf_class::{ClassSpec, Registry};
-use crate::newgrf_commons::{CargoGRFFileProps, NewGRFSpriteLayout, get_nearby_tile};
+use crate::newgrf_commons::{
+    CargoGRFFileProps, NewGRFSpriteLayout, get_error_message_from_location_callback_result,
+    get_nearby_tile,
+};
 use crate::newgrf_spritegroup::{
     RandomTriggersBase, RegisterSpan, ResolverClass, ResolverObject, ResolverObjectMethods,
     ResolverScopes, ScopeClass, ScopeData, ScopeResolver, SpecializedResolverObject, SpriteGroup,
@@ -48,7 +51,7 @@ use crate::newgrf_spritegroup::{
 };
 use crate::random_func;
 use crate::raw_field::read_field;
-use crate::services::{CommandCost, Services as Shared};
+use crate::services::{CommandCost, Cost, Services as Shared};
 use crate::services_assert::native_assert;
 use crate::slope_type::{Corner, Slope};
 use crate::station_base::{Airport, GoodsEntry, get_primary_road_stop};
@@ -1887,14 +1890,15 @@ pub(crate) fn perform_station_tile_slope_check(
     /* The meaning of bit 10 is inverted for a grf version < 8. */
     let grffile = read_field!(statspec, grf_prop.grffile).cast();
     // SAFETY: A spec's file is live while the spec is, and the original dereferences it.
-    if unsafe { GRFFileRef::of(shared, grffile) }.grf_version() < 8 {
+    let grffile = unsafe { GRFFileRef::of(shared, grffile) };
+    if grffile.grf_version() < 8 {
         cb_res ^= 1 << 10;
     }
-    (shared.get_error_message_from_location_callback_result)(
-        out,
+    get_error_message_from_location_callback_result(
+        // SAFETY: As for the failed callback.
+        Cost(out, unsafe { &*commands(shared).cost }),
         cb_res,
-        regs100.as_ptr(),
-        regs100.len(),
+        &regs100,
         grffile,
         STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION,
     );

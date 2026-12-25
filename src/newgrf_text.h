@@ -56,13 +56,11 @@ inline void AddGRFTextToList(GRFTextWrapper &list, std::string_view text_to_add)
 inline void AssignGRFText(GRFTextWrapper &dst, const GRFTextWrapper &src) { openttd_rust_grf_text_wrapper_assign(&dst, &src); }
 
 StringID GetGRFStringID(uint32_t grfid, GRFStringID stringid);
-std::string_view GetGRFStringPtr(StringIndexInTab stringid);
 void SetCurrentGrfLangID(uint8_t language_id);
 std::string TranslateTTDPatchCodes(uint32_t grfid, uint8_t language_id, bool allow_newlines, std::string_view str, StringControlCode byte80 = SCC_NEWGRF_PRINT_WORD_STRING_ID);
 
 bool CheckGrfLangID(uint8_t lang_id, uint8_t grf_version);
 
-std::vector<StringParameter> GetGRFStringTextStackParameters(const struct GRFFile *grffile, StringID stringid, std::span<const int32_t> textstack);
 std::string GetGRFStringWithTextStack(const struct GRFFile *grffile, GRFStringID grfstringid, std::span<const int32_t> textstack);
 
 #endif /* NEWGRF_TEXT_H */

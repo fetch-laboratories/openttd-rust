@@ -325,13 +325,6 @@ pub(crate) fn map_grf_string_id(grfid: u32, mut str: GRFStringID) -> StringID {
     }
 }
 
-/// `MapGRFStringID` for its C++ caller, the formatting-time text stack.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_grf_text_map(grfid: u32, str: u32) -> u32 {
-    map_grf_string_id(grfid, GRFStringID::from_base(str)).base()
-}
-
 /// `FinaliseStringMapping`: finalise all string mappings, in the order they were added, and
 /// empty the list.
 #[allow(unsafe_code, reason = "the loader's process-wide static")]
