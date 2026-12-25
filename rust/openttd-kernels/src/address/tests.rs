@@ -14,10 +14,7 @@ use std::time::{Duration, Instant};
 
 /// Winsock, which each process starts itself.
 fn start() {
-    assert_eq!(
-        crate::network_core::openttd_rust_network_core_initialize(),
-        1
-    );
+    assert!(crate::network_core::network_core_initialize());
 }
 
 fn text(bytes: &[u8]) -> &str {

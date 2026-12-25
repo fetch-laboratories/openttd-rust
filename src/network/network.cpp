@@ -39,7 +39,6 @@
 #include "../misc_cmd.h"
 #include "../core/string_builder.hpp"
 #include "../rust/network_tcp_ffi.h"
-#include "abi-table-network_lifecycle.h"
 #include "../rust/network_dispatch_ffi.h"
 #include "../rust/network_frame_table.h"
 #include "../rust/session_native.hpp"

@@ -26,7 +26,6 @@ OpenTTDNetworkAddress *openttd_rust_network_broadcast_list(size_t *count) noexce
 OpenTTDByteSpan openttd_rust_network_error_as_string(OpenTTDNetworkError *) noexcept;
 void openttd_rust_network_error_free(OpenTTDNetworkError *) noexcept;
 void openttd_rust_network_error_get_last(OpenTTDNetworkError *) noexcept;
-uint8_t openttd_rust_network_error_has_error(const OpenTTDNetworkError *) noexcept;
 uint8_t openttd_rust_network_error_is_connect_in_progress(const OpenTTDNetworkError *) noexcept;
 void openttd_rust_network_find_broadcast_ips() noexcept;
 uint8_t openttd_rust_server_address_parse(OpenTTDByteSpan connection_string, uint16_t default_port, uint8_t *company_id, void *resolved) noexcept;

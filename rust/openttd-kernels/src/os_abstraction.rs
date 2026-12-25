@@ -11,7 +11,7 @@
 //! Every system call is the C interface's own, because `std::net` differs from the original in
 //! what players see: its lookup flags, socket options, address and error texts.
 //!
-//! Safety contract: a [`SOCKET`] is a number that the system checks, so a call with a closed one
+//! Safety contract: a [`Socket`] is a number that the system checks, so a call with a closed one
 //! fails and touches no memory. Each call reads or writes only the buffers it is given, for its
 //! own duration. Each `SAFETY` line below cites this contract.
 
@@ -186,11 +186,6 @@ impl NetworkError {
             error,
             message: NativeVec::new(),
         }
-    }
-
-    /// `HasError`: check whether an error was actually set.
-    pub(crate) fn has_error(&self) -> bool {
-        self.error != 0
     }
 
     /// `WouldBlock`: check whether this error describes that the operation would block.
@@ -399,13 +394,6 @@ pub extern "C" fn openttd_rust_network_error_free(error: &mut NetworkError) {
 #[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_network_error_get_last(error: &mut NetworkError) {
     *error = NetworkError::get_last();
-}
-
-/// `NetworkError::HasError` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_error_has_error(error: &NetworkError) -> u8 {
-    u8::from(error.has_error())
 }
 
 /// `NetworkError::IsConnectInProgress` for C++.

@@ -94,7 +94,7 @@ public:
 	NetworkError(NetworkError &&other) noexcept : OpenTTDNetworkError(other) { other.message = {}; }
 	~NetworkError() { openttd_rust_network_error_free(this); }
 
-	bool HasError() const { return openttd_rust_network_error_has_error(this) != 0; }
+	bool HasError() const { return this->error != 0; }
 	bool IsConnectInProgress() const { return openttd_rust_network_error_is_connect_in_progress(this) != 0; }
 
 	/**

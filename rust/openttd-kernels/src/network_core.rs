@@ -11,7 +11,7 @@
 /// whether the core has been initialized.
 #[cfg(windows)]
 #[expect(unsafe_code, reason = "a system call over a local record")]
-fn network_core_initialize() -> bool {
+pub(crate) fn network_core_initialize() -> bool {
     use crate::debug::debug;
     use windows_sys::Win32::Networking::WinSock::{WSADATA, WSAStartup};
     /// `MAKEWORD(2, 0)`.
@@ -32,7 +32,7 @@ fn network_core_initialize() -> bool {
 /// `NetworkCoreInitialize`: initializes the network core (as that is needed for some platforms);
 /// whether the core has been initialized.
 #[cfg(unix)]
-fn network_core_initialize() -> bool {
+pub(crate) fn network_core_initialize() -> bool {
     true
 }
 

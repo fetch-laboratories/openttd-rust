@@ -324,18 +324,17 @@ fn connect_game(
         join_server_password,
         resolved,
     } = args;
+    // SAFETY: The caller's connection string is readable until this returns; `resolved` is another
+    // string.
+    let connection_string = unsafe { connection_string.bytes() };
     debug!(
         net,
         9,
         "NetworkClientConnectGame(): connection_string={}",
-        Bytes(unsafe { connection_string.bytes() })
+        Bytes(connection_string)
     );
     let mut join_as = default_company;
-    let address = ServerAddress::parse(
-        unsafe { connection_string.bytes() },
-        NETWORK_DEFAULT_PORT,
-        Some(&mut join_as),
-    );
+    let address = ServerAddress::parse(connection_string, NETWORK_DEFAULT_PORT, Some(&mut join_as));
     // SAFETY: `resolved` is the caller's live, empty string.
     unsafe { append(resolved, &address.connection_string) };
     if !(session.network_available)() {

@@ -42,7 +42,7 @@ fn connect(sock: Socket, port: u16) -> NetworkError {
 
 fn kinds(error: &NetworkError) -> [bool; 4] {
     [
-        error.has_error(),
+        error.error != 0,
         error.would_block(),
         error.is_connection_reset(),
         error.is_connect_in_progress(),
@@ -83,7 +83,7 @@ fn real_sockets_give_errors_of_each_kind() {
     let deadline = Instant::now() + Duration::from_secs(10);
     let error = loop {
         let error = get_socket_error(sock);
-        if error.has_error() {
+        if error.error != 0 {
             break error;
         }
         assert!(Instant::now() < deadline, "the connect is not refused");
@@ -100,7 +100,7 @@ fn real_sockets_give_errors_of_each_kind() {
 /// A closed socket has no error to give.
 #[test]
 fn an_error_that_cannot_be_read_has_its_own_text() {
-    crate::network_core::openttd_rust_network_core_initialize();
+    assert!(crate::network_core::network_core_initialize());
     let mut error = get_socket_error(Socket::INVALID_SOCKET);
     assert_eq!(error.error, -1);
     assert_eq!(error.as_string(), b"Could not get error for socket");
