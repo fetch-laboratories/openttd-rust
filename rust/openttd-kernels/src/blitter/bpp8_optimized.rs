@@ -251,25 +251,27 @@ impl Sprites8bpp for Optimized {
             })
             * 5;
 
-        // SAFETY: Encoding holds the game-state mutex, and the allocator does not encode.
-        let temp_dst = unsafe { &mut *TEMP_BUFFER.get() };
-        temp_dst.clear();
-        temp_dst.reserve(memory);
-        temp_dst.resize(size_of::<SpriteData>(), 0);
+        let size = {
+            // SAFETY: Encoding holds the game-state mutex, and the borrow ends before the
+            // allocator is called.
+            let temp_dst = unsafe { &mut *TEMP_BUFFER.get() };
+            temp_dst.clear();
+            temp_dst.reserve(memory);
+            temp_dst.resize(size_of::<SpriteData>(), 0);
 
-        // Make the sprites per zoom-level
-        for i in ZoomLevel::range_inclusive(zoom_min, zoom_max) {
-            let src_orig = &sprite[i];
-            // Store the index table
-            store_offset(temp_dst, i);
+            // Make the sprites per zoom-level
+            for i in ZoomLevel::range_inclusive(zoom_min, zoom_max) {
+                let src_orig = &sprite[i];
+                // Store the index table
+                store_offset(temp_dst, i);
 
-            let (width, pixels) = (usize::from(src_orig.width), src_orig.pixels());
-            for y in 0..usize::from(src_orig.height) {
-                encode_row(temp_dst, &pixels[y * width..][..width]);
+                let (width, pixels) = (usize::from(src_orig.width), src_orig.pixels());
+                for y in 0..usize::from(src_orig.height) {
+                    encode_row(temp_dst, &pixels[y * width..][..width]);
+                }
             }
-        }
-
-        let size = temp_dst.len();
+            temp_dst.len()
+        };
 
         // Safety check, to make sure we guessed the size correctly
         native_assert!(size < memory);
@@ -277,9 +279,10 @@ impl Sprites8bpp for Optimized {
         // Allocate the exact amount of memory we need
         let dest_sprite = allocator.allocate_sprite(sprite.root(), size);
         // SAFETY: The contract of `spriteloader`: the memory has `size` bytes after the sprite's
-        // header.
+        // header. The buffer still holds the `size` bytes, as the allocator does not encode.
         unsafe {
-            std::ptr::copy_nonoverlapping(temp_dst.as_ptr(), Sprite::data(dest_sprite), size);
+            let temp_dst = (*TEMP_BUFFER.get()).as_ptr();
+            std::ptr::copy_nonoverlapping(temp_dst, Sprite::data(dest_sprite), size);
         }
 
         dest_sprite
