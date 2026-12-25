@@ -298,7 +298,7 @@ impl<'a> Tables<'a> {
             .update_position_and_viewport(v, || world.dimensions);
     }
     /// `if (_settings_client.sound.disaster) SndPlayVehicleFx(SND_12_EXPLOSION, v)`.
-    fn play_explosion(&self, v: VehicleRef) {
+    fn play_explosion(v: VehicleRef) {
         if settings_client().sound.disaster.get() {
             snd_play_vehicle_fx(SoundFx::SND_12_EXPLOSION.into(), v);
         }
@@ -638,7 +638,7 @@ fn disaster_tick_zeppeliner(t: &Tables<'_>, v: DisasterVehicle) -> bool {
     let age = increment_age(v.v);
     if age == 1 {
         let _ = create_effect_vehicle_rel(v.v, 0, 7, 8, EffectVehicleType::EV_EXPLOSION_LARGE);
-        t.play_explosion(v.v);
+        Tables::play_explosion(v.v);
         v.set_image_override(SPR_BLIMP_CRASHING);
     } else if age == 70 {
         v.set_image_override(SPR_BLIMP_CRASHED);
@@ -827,7 +827,7 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
     /* Destroy? */
     if ufo.v.age() > 50 {
         let _ = create_effect_vehicle_rel(ufo.v, 0, 7, 8, EffectVehicleType::EV_EXPLOSION_LARGE);
-        t.play_explosion(ufo.v);
+        Tables::play_explosion(ufo.v);
         t.delete(ufo.v);
         return false;
     }
@@ -1185,7 +1185,7 @@ fn disaster_tick_big_ufo_destroyer(t: &Tables<'_>, v: DisasterVehicle) -> bool {
         v.set_state(1);
 
         let _ = create_effect_vehicle_rel(u, 0, 7, 8, EffectVehicleType::EV_EXPLOSION_LARGE);
-        t.play_explosion(u);
+        Tables::play_explosion(u);
 
         t.delete(u);
 

@@ -387,7 +387,7 @@ impl<'a> Flood<'a> {
     /// `FloodVehicle`: handle the flooding of a vehicle. This sets the vehicle state to
     /// crashed, creates a newsitem and dirties the necessary windows. `crash` is the body
     /// `v->Crash(flooded)` reaches for the vehicle's type.
-    fn flood_vehicle(&self, v: VehicleRef, crash: impl FnOnce(bool) -> u32) {
+    fn flood_vehicle(v: VehicleRef, crash: impl FnOnce(bool) -> u32) {
         let victims = crash(true);
 
         crate::ai::new_event(
@@ -449,7 +449,7 @@ impl<'a> Flood<'a> {
                     return;
                 }
 
-                self.flood_vehicle(v, |flooded| {
+                Self::flood_vehicle(v, |flooded| {
                     crate::aircraft::crash(
                         self.water.aircraft(),
                         crate::aircraft::Vehicle::of(v),
@@ -464,7 +464,7 @@ impl<'a> Flood<'a> {
                 }
                 let first = v.first();
                 if kind == VehicleType::VEH_TRAIN {
-                    self.flood_vehicle(first, |flooded| {
+                    Self::flood_vehicle(first, |flooded| {
                         crate::train::crash(
                             self.water.train(),
                             self.shared(),
@@ -473,7 +473,7 @@ impl<'a> Flood<'a> {
                         )
                     });
                 } else {
-                    self.flood_vehicle(first, |flooded| self.water.road_crash(first, flooded));
+                    Self::flood_vehicle(first, |flooded| self.water.road_crash(first, flooded));
                 }
             }
 
