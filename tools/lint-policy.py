@@ -17,6 +17,7 @@ from functools import lru_cache, partial
 from pathlib import Path
 from typing import Any
 
+import vcs
 from cleanup_contract import (
     ACCEPTED,
     MISSING,
@@ -382,28 +383,6 @@ def suppressions(files: dict[str, str]) -> Counter[str]:
     return rows
 
 
-def _git_blobs(revision: str, paths: list[str]) -> dict[str, str]:
-    """Read many blobs at revision with one `git cat-file --batch` call."""
-    if not paths:
-        return {}
-    request = "".join(f"{revision}:{path}\n" for path in paths).encode()
-    raw = subprocess.check_output(
-        ["git", "cat-file", "--batch"], cwd=ROOT, input=request
-    )
-    blobs: dict[str, str] = {}
-    position = 0
-    for path in paths:
-        newline = raw.index(b"\n", position)
-        header = raw[position:newline].decode()
-        position = newline + 1
-        if header.endswith(" missing"):
-            continue
-        size = int(header.rsplit(" ", 1)[1])
-        blobs[path] = raw[position : position + size].decode()
-        position += size + 1
-    return blobs
-
-
 def inventory(revision: str | None) -> dict[str, str]:
     paths = [
         path
@@ -417,7 +396,7 @@ def inventory(revision: str | None) -> dict[str, str]:
         if path.endswith((".rs", ".py")) and (revision or (ROOT / path).is_file())
     ]
     if revision:
-        return _git_blobs(revision, paths)
+        return vcs.blobs(revision, paths, cwd=ROOT)
     return {path: (ROOT / path).read_text() for path in paths}
 
 

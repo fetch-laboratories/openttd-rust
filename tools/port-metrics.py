@@ -273,7 +273,9 @@ def read_ahead(rev: str, paths: Iterable[str]) -> None:
         return
     wanted = [path for path in dict.fromkeys(paths) if (rev, path) not in _TEXTS]
     # `cat-file --batch` reads one name a line.
-    texts = _git_blobs(rev, [path for path in wanted if "\n" not in path])
+    texts = vcs.blobs(
+        rev, [path for path in wanted if "\n" not in path], cwd=ROOT, errors="replace"
+    )
     for path, text in texts.items():
         # As show() reads text: subprocess translates line ends.
         _TEXTS[rev, path] = text.replace("\r\n", "\n").replace("\r", "\n")
@@ -527,28 +529,6 @@ def boundary(head: str) -> BoundaryMetrics:
 
 _EXPANDED: dict[str, str] = {}
 _BOUNDARY_IDENTITIES: dict[str, dict[str, set[str]]] = {}
-
-
-def _git_blobs(rev: str, paths: list[str]) -> dict[str, str]:
-    """Read many blobs at rev with one `git cat-file --batch` call."""
-    if not paths:
-        return {}
-    request = "".join(f"{rev}:{path}\n" for path in paths).encode()
-    raw = subprocess.check_output(
-        ["git", "cat-file", "--batch"], cwd=ROOT, input=request
-    )
-    blobs: dict[str, str] = {}
-    position = 0
-    for path in paths:
-        newline = raw.index(b"\n", position)
-        header = raw[position:newline].decode()
-        position = newline + 1
-        if header.endswith(" missing"):
-            continue
-        size = int(header.rsplit(" ", 1)[1])
-        blobs[path] = raw[position : position + size].decode(errors="replace")
-        position += size + 1
-    return blobs
 
 
 def extract(archive: bytes, destination: Path) -> None:
@@ -850,7 +830,7 @@ def evidence_cpp(head: str, all_lines: bool = False) -> EvidenceMetrics:
         for path in git("ls-tree", "-r", "--name-only", head).splitlines()
         if not path.startswith("src/") and path.endswith(SOURCES)
     ]
-    blobs = _git_blobs(head, paths)
+    blobs = vcs.blobs(head, paths, cwd=ROOT, errors="replace")
     for path in paths:
         text = blobs.get(path, "")
         dependency, reason = (

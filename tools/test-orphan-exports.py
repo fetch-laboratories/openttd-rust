@@ -433,9 +433,10 @@ class OrphanTests(unittest.TestCase):
             initialize(root, {ORPHANS.UNCALLED: "old | #1\n"})
             (root / ORPHANS.UNCALLED).write_text("new | #2\n")
             (root / ORPHANS.UNCALLED_FREE).write_text("seeded | #3\n")
-            blobs = ORPHANS._git_blobs(
+            blobs = ORPHANS.vcs.blobs(
                 "HEAD",
                 (ORPHANS.UNCALLED, ORPHANS.UNCALLED_FREE, "tools"),
+                root,
             )
             self.assertEqual(blobs, {ORPHANS.UNCALLED: "old | #1\n"})
             self.assertEqual(

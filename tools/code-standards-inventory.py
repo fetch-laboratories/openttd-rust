@@ -1075,29 +1075,7 @@ def crate_files(revision: str) -> list[str]:
 
 
 def show_many(revision: str, paths: Iterable[str]) -> dict[str, str]:
-    """Read many blobs at revision with one `git cat-file --batch` call."""
-    ordered = sorted(set(paths))
-    if not ordered:
-        return {}
-    request = "".join(f"{revision}:{path}\n" for path in ordered).encode()
-    raw = subprocess.check_output(
-        ["git", "cat-file", "--batch"], cwd=ROOT, input=request
-    )
-    blobs: dict[str, str] = {}
-    position = 0
-    for path in ordered:
-        newline = raw.index(b"\n", position)
-        header = raw[position:newline].decode()
-        position = newline + 1
-        if header.endswith(" missing"):
-            continue
-        _, kind, size_text = header.rsplit(" ", 2)
-        size = int(size_text)
-        blob = raw[position : position + size]
-        position += size + 1  # trailing newline
-        if kind == "blob":
-            blobs[path] = blob.decode()
-    return blobs
+    return vcs.blobs(revision, paths, cwd=ROOT)
 
 
 def show(revision: str, path: str) -> str | None:

@@ -7,10 +7,9 @@ import hashlib
 import io
 import json
 import re
-import subprocess
 import tokenize
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator
 from functools import cache
 from pathlib import Path
 
@@ -192,32 +191,6 @@ def collect(
 NATIVE_SUFFIXES = {".cpp", ".h", ".hpp", ".inc"}
 
 
-def _git_blobs(revision: str, paths: Iterable[str]) -> dict[str, str]:
-    """Read many blobs at revision with one `git cat-file --batch` call."""
-    ordered = sorted(set(paths))
-    if not ordered:
-        return {}
-    request = "".join(f"{revision}:{path}\n" for path in ordered).encode()
-    raw = subprocess.check_output(
-        ["git", "cat-file", "--batch"], cwd=ROOT, input=request
-    )
-    blobs: dict[str, str] = {}
-    position = 0
-    for path in ordered:
-        newline = raw.index(b"\n", position)
-        header = raw[position:newline].decode()
-        position = newline + 1
-        if header.endswith(" missing"):
-            continue
-        _, kind, size_text = header.rsplit(" ", 2)
-        size = int(size_text)
-        blob = raw[position : position + size]
-        position += size + 1  # trailing newline
-        if kind == "blob":
-            blobs[path] = blob.decode()
-    return blobs
-
-
 def sources(revision: str | None = None) -> dict[str, str]:
     command = ("ls-tree", "-r", "--name-only", revision) if revision else ("ls-files",)
     paths = [
@@ -227,7 +200,7 @@ def sources(revision: str | None = None) -> dict[str, str]:
         and (revision or (ROOT / p).is_file())
     ]
     if revision:
-        return _git_blobs(revision, paths)
+        return vcs.blobs(revision, paths, cwd=ROOT)
     return {p: (ROOT / p).read_text() for p in paths}
 
 
@@ -441,7 +414,7 @@ def _scan_parts(
         if all_files is not None and all(p in all_files for p in wanted):
             files = {p: all_files[p] for p in wanted}
         else:
-            files = _git_blobs(revision, wanted)
+            files = vcs.blobs(revision, wanted, cwd=ROOT)
     else:
         paths = git("diff", "--name-only", pinned, "--", "src").splitlines()
         files = {
@@ -450,7 +423,7 @@ def _scan_parts(
             if (ROOT / p).is_file() and Path(p).suffix in NATIVE_SUFFIXES
         }
     tracked = set(git("ls-tree", "-r", "--name-only", pinned, "src").splitlines())
-    originals = _git_blobs(pinned, [p for p in files if p in tracked])
+    originals = vcs.blobs(pinned, [p for p in files if p in tracked], cwd=ROOT)
     if all_files is None:
         all_files = sources(revision)
     other = collect(files, originals) | boundary_hits(all_files, files, originals)
@@ -494,7 +467,9 @@ def _previous_baseline(
                 for p, s in base_sources.items()
                 if p in base_paths and Path(p).suffix in NATIVE_SUFFIXES
             }
-            reference = _git_blobs(pinned, [p for p in wrappers if p in tracked])
+            reference = vcs.blobs(
+                pinned, [p for p in wrappers if p in tracked], cwd=ROOT
+            )
             previous |= set(boundary_hits(base_sources, wrappers, reference))
     for key in previous.copy():
         if key.startswith("binding | "):
