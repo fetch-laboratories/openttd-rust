@@ -5,8 +5,8 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! PBS support routines (`pbs.cpp`, `pbs.h`). Map arrays and native shells stay
-//! canonical; the native leaves in [`PbsServices`] reach the fields still stored
+//! PBS support routines (`pbs.cpp`, `pbs.h`). The map is read and
+//! written in place; [`PbsServices`] reaches the train table and the operations still
 //! in C++. No world reference survives a call.
 // The `switch` cases keep the original's `if` inside each `case`.
 #![allow(unsafe_code, clippy::collapsible_match)]
@@ -19,7 +19,7 @@ use crate::direction_type::DiagDirection;
 use crate::follow_track::CFollowTrackT;
 use crate::map_func::World;
 use crate::rail_type::RailTypes;
-use crate::services::{RailMapServices, Services};
+use crate::services::Services;
 use crate::services_assert::native_assert;
 use crate::signal_type::SignalType;
 use crate::station_type::StationAnimationTrigger;
@@ -41,19 +41,12 @@ use crate::vehicle_base::VehState;
 #[repr(C)]
 pub struct PbsServices {
     pub shared: *const Services,
-    pub rail: *const RailMapServices,
     pub train: *const crate::train::Leaves,
-    pub depot_bits: extern "C" fn(u32) -> TrackBits,
-    pub try_track: extern "C" fn(u32, u8) -> bool,
-    pub unreserve_track: extern "C" fn(u32, u8) -> (),
     pub show_reservation: extern "C" fn() -> bool,
-
     pub read_train_on_res: extern "C" fn(*const TrainOutput) -> Handle,
     pub write_train_on_res: extern "C" fn(*mut TrainOutput, Handle),
     pub assertions: bool,
     pub rail90: extern "C" fn(u8, u8, bool) -> bool,
-    pub blocking: extern "C" fn(u32, u8) -> bool,
-    pub has_pbs: extern "C" fn(u32, u8) -> bool,
 }
 
 /// The end of a followed reservation (`pbs.h`).
@@ -127,10 +120,6 @@ impl<'a> Pbs<'a> {
         // SAFETY: tables have process lifetime; they contain operations, no world borrows.
         unsafe { &*self.0.shared }
     }
-    fn rail(self) -> &'a RailMapServices {
-        // SAFETY: same table contract.
-        unsafe { &*self.0.rail }
-    }
     fn train(self) -> &'a crate::train::Leaves {
         // SAFETY: same table contract.
         unsafe { &*self.0.train }
@@ -150,10 +139,10 @@ impl<'a> Pbs<'a> {
         match w.kind(t) {
             TileType::MP_RAILWAY => {
                 if w.is_rail_depot(t) {
-                    return (self.0.depot_bits)(t.base());
+                    return w.get_depot_reservation_track_bits(t);
                 }
                 if w.is_plain_rail(t) {
-                    return (self.rail().rail_reservation)(t.base());
+                    return w.get_rail_reservation_track_bits(t);
                 }
             }
             TileType::MP_ROAD => {
@@ -253,9 +242,9 @@ impl<'a> Pbs<'a> {
         match w.kind(tile) {
             TileType::MP_RAILWAY => {
                 if w.is_plain_rail(tile) {
-                    return (self.0.try_track)(tile.base(), t.to_underlying());
+                    return w.try_reserve_track(tile, t);
                 }
-                if w.is_rail_depot(tile) && !(self.rail().depot_reserved)(tile.base()) {
+                if w.is_rail_depot(tile) && !w.has_depot_reservation(tile) {
                     w.set_depot_reservation(tile, true);
                     (s.mark_dirty)(tile.base()); // some GRFs change their appearance when tile is reserved
                     return true;
@@ -319,7 +308,7 @@ impl<'a> Pbs<'a> {
                     w.set_depot_reservation(tile, false);
                     (s.mark_dirty)(tile.base());
                 } else if w.is_plain_rail(tile) {
-                    (self.0.unreserve_track)(tile.base(), t.to_underlying());
+                    w.unreserve_track(tile, t);
                 }
             }
             TileType::MP_ROAD => {
@@ -412,8 +401,7 @@ impl<'a> Pbs<'a> {
 
             /* One-way signal against us. The reservation can't be ours as it is not
              * a safe position from our direction and we can never pass the signal. */
-            if !ignore_oneway && (self.0.blocking)(ft.new_tile.base(), new_trackdir.to_underlying())
-            {
+            if !ignore_oneway && w.has_oneway_signal_blocking_trackdir(ft.new_tile, new_trackdir) {
                 crate::witness::hit(crate::witness::PBS_ONEWAY_STOP);
                 break;
             }
@@ -498,7 +486,7 @@ impl<'a> Pbs<'a> {
         let trackdir = crate::train::get_vehicle_trackdir(self.train(), s, v);
 
         if w.is_rail_depot_tile(tile)
-            && (self.0.depot_bits)(tile.base()) == TrackBits::TRACK_BIT_NONE
+            && w.get_depot_reservation_track_bits(tile) == TrackBits::TRACK_BIT_NONE
         {
             return PBSTileInfo {
                 tile,
@@ -589,8 +577,8 @@ impl<'a> Pbs<'a> {
             }
             /* If the tile has a one-way block signal in the current trackdir, skip the
              * search in this direction as the reservation can't come from this side.*/
-            if (self.0.blocking)(tile.base(), reverse_trackdir(trackdir).to_underlying())
-                && !(self.0.has_pbs)(tile.base(), trackdir.to_underlying())
+            if w.has_oneway_signal_blocking_trackdir(tile, reverse_trackdir(trackdir))
+                && !w.has_pbs_signal_on_trackdir(tile, trackdir)
             {
                 crate::witness::hit(crate::witness::PBS_SEARCH_ONEWAY_SKIP);
                 continue;
@@ -705,7 +693,7 @@ impl<'a> Pbs<'a> {
         {
             let td = find_first_trackdir(ft.new_td_bits);
             /* PBS signal on next trackdir? Safe position. */
-            if (self.0.has_pbs)(ft.new_tile.base(), td.to_underlying()) {
+            if w.has_pbs_signal_on_trackdir(ft.new_tile, td) {
                 crate::witness::hit(crate::witness::PBS_SAFE_PBS);
                 return true;
             }
@@ -945,19 +933,12 @@ crate::abi::layouts! {
     };
     "OpenTTDPbsServices" ["probe"] => PbsServices {
         shared,
-        rail,
         train,
-        depot_bits,
-        try_track,
-        unreserve_track,
         show_reservation,
-
         read_train_on_res,
         write_train_on_res,
         assertions,
         rail90,
-        blocking,
-        has_pbs,
     };
 }
 
@@ -970,10 +951,6 @@ mod tests {
     use crate::train::Handle;
     use std::ffi::c_void;
     use std::ptr;
-
-    extern "C" fn no_depot_bits(_: u32) -> TrackBits {
-        TrackBits::TRACK_BIT_NONE
-    }
 
     /// `FollowTrainReservation` returns at a rail depot with no reserved depot
     /// bits before it reads or writes `*train_on_res`: the slot's bytes stay
@@ -992,7 +969,6 @@ mod tests {
         let pbs = PbsServices {
             shared: map.shared(),
             train: &crate::test_tables::TRAIN_LEAVES,
-            depot_bits: no_depot_bits,
             ..crate::test_tables::PBS
         };
         let record = crate::vehicle_base::VehicleRecord::new(

@@ -81,7 +81,6 @@ extern const SaveLoadVersion SAVEGAME_VERSION = (SaveLoadVersion)(SL_MAX_VERSION
 SavegameType _savegame_type; ///< type of savegame we are loading
 FileToSaveLoad _file_to_saveload; ///< File to save or load in the openttd loop.
 
-uint32_t _ttdp_version;         ///< version of TTDP savegame (if applicable)
 SaveLoadVersion _sl_version;  ///< the major savegame version identifier
 uint8_t   _sl_minor_version;     ///< the minor savegame version, DO NOT USE!
 std::string _savegame_format; ///< how to compress savegames
@@ -251,7 +250,8 @@ static const SaveLoad &SlDescriptor(const OpenTTDSaveLoadDescriptor *sld)
 extern TimeoutTimer<TimerGameTick> _new_competitor_timeout;
 
 /** The DATE chunk's globals that C++ still stores. */
-static const OpenTTDDateAddresses _sl_date_addresses = {
+extern const OpenTTDDateAddresses _sl_date_addresses;
+const OpenTTDDateAddresses _sl_date_addresses = {
 	.competitor_elapsed = &_new_competitor_timeout.storage.elapsed,
 	.competitor_fired = &_new_competitor_timeout.fired,
 	.competitor_period = &_new_competitor_timeout.period.value,
@@ -364,13 +364,11 @@ static const OpenTTDSaveLoadServices _sl_services = {
 std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 {
 	/* These define the chunks */
-	extern const ChunkHandlerTable _gamelog_chunk_handlers;
 	extern const ChunkHandlerTable _setting_chunk_handlers;
 	extern const ChunkHandlerTable _game_chunk_handlers;
 
 	/** The native chunks. */
 	static const ChunkHandlerTable _chunk_handler_tables[] = {
-		_gamelog_chunk_handlers,
 		_setting_chunk_handlers,
 		_game_chunk_handlers,
 	};
@@ -490,16 +488,6 @@ void ProcessAsyncSaveFinish()
 	if (_save_thread.joinable()) {
 		_save_thread.join();
 	}
-}
-
-/**
- * Wrapper for reading a byte from the buffer.
- * @return The read byte.
- */
-uint8_t SlReadByte()
-{
-	if (_codec.read_cursor == _codec.read_end) SlRaise(openttd_rust_saveload_fill(&_sl_services));
-	return *_codec.read_cursor++;
 }
 
 void SlSetArrayIndex(uint index)

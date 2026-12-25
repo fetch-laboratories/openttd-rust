@@ -550,23 +550,16 @@ mod bodies {
 
     thread_local! {
         static PBS: Cell<*const crate::pbs::PbsServices> = const { Cell::new(std::ptr::null()) };
-        /// Each `TryReserveRailTrack` call's tile and track, with the effects recorded
-        /// before it.
-        static RESERVED: std::cell::RefCell<Vec<(TileIndex, Track, Vec<Effect>)>> =
+        /// Each tile that `TryReserveRailTrack` marks before it reserves, with the effects
+        /// recorded before it.
+        static MARKED: std::cell::RefCell<Vec<(TileIndex, Vec<Effect>)>> =
             const { std::cell::RefCell::new(Vec::new()) };
     }
     extern "C" fn pbs_services(_: *const Services) -> *const crate::pbs::PbsServices {
         PBS.with(Cell::get)
     }
-    extern "C" fn try_track(tile: u32, track: u8) -> bool {
-        RESERVED.with(|r| {
-            r.borrow_mut().push((
-                TileIndex::from_base(tile),
-                Track::from_underlying(track),
-                take(),
-            ));
-        });
-        true
+    extern "C" fn mark_dirty(tile: u32) {
+        MARKED.with(|m| m.borrow_mut().push((TileIndex::from_base(tile), take())));
     }
     extern "C" fn hidden() -> bool {
         false
@@ -588,6 +581,7 @@ mod bodies {
                 0,
                 &Services {
                     pbs_services,
+                    mark_dirty,
                     ..SHARED
                 },
                 &VEHICLE,
@@ -600,8 +594,7 @@ mod bodies {
             PBS.with(|p| {
                 p.set(Box::leak(Box::new(crate::pbs::PbsServices {
                     shared: f.shared,
-                    try_track,
-                    show_reservation: hidden,
+                    show_reservation: crate::test_tables::const_true0,
                     assertions: false,
                     ..crate::test_tables::PBS
                 })));
@@ -615,7 +608,8 @@ mod bodies {
             }
             f.train().set_track(TrackBits::TRACK_BIT_X);
             take();
-            RESERVED.with(|r| r.borrow_mut().clear());
+            MARKED.with(|m| m.borrow_mut().clear());
+            let world = crate::map_func::World::new(f.shared);
             assert_eq!(f.game().train_crashed(f.train()), 4);
             assert_eq!(f.train().crash_anim_pos(), 1);
             // `new ScriptEventVehicleCrashed(v->index, v->tile, CRASH_TRAIN, victims,
@@ -644,10 +638,9 @@ mod bodies {
                 text_length: 0,
             };
             assert_eq!(
-                RESERVED.with(std::cell::RefCell::take),
+                MARKED.with(std::cell::RefCell::take),
                 vec![(
                     TILE,
-                    Track::TRACK_X,
                     vec![
                         Effect::ScriptEventNew(crashed),
                         Effect::ScriptEventNew(crashed)
@@ -655,15 +648,24 @@ mod bodies {
                 )]
             );
             assert_eq!(take(), Vec::new());
+            assert_eq!(
+                world.get_rail_reservation_track_bits(TILE),
+                TrackBits::TRACK_BIT_X
+            );
 
             // Already crashed: no events, no victims, and the track is reserved again.
+            world.unreserve_track(TILE, Track::TRACK_X);
             f.train()
                 .vehicle()
                 .set_vehstatus(f.train().vehicle().vehstatus().set(VehState::Crashed));
             assert_eq!(f.game().train_crashed(f.train()), 0);
             assert_eq!(
-                RESERVED.with(std::cell::RefCell::take),
-                vec![(TILE, Track::TRACK_X, Vec::new())]
+                MARKED.with(std::cell::RefCell::take),
+                vec![(TILE, Vec::new())]
+            );
+            assert_eq!(
+                world.get_rail_reservation_track_bits(TILE),
+                TrackBits::TRACK_BIT_X
             );
             assert_eq!(take(), Vec::new());
         }
@@ -770,7 +772,6 @@ mod bodies {
             PBS.with(|p| {
                 p.set(Box::leak(Box::new(crate::pbs::PbsServices {
                     shared: f.shared,
-                    try_track,
                     show_reservation: hidden,
                     assertions: false,
                     ..crate::test_tables::PBS
@@ -1667,7 +1668,7 @@ mod lengths {
         take();
 
         NETWORKING.set(true);
-        openttd_rust_check_trains_lengths(vs);
+        check_trains_lengths(vs);
         assert_eq!(messages(), [message(10), message(30)]);
         assert_eq!(
             (PAUSES.get(), crate::session::pause_mode().any()),
@@ -1675,7 +1676,7 @@ mod lengths {
         );
 
         NETWORKING.set(false);
-        openttd_rust_check_trains_lengths(vs);
+        check_trains_lengths(vs);
         assert_eq!(messages(), [message(10), message(30)]);
         assert_eq!(PAUSES.get(), 1);
         assert!(crate::session::pause_mode().test(PauseMode::Error));

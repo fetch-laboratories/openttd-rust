@@ -15,7 +15,6 @@
 #include "shared_services_table.h"
 #include "pbs_ffi.h"
 #include "movement_ffi.h"
-#include "services_bridge.h"
 #include "services_viewport.h"
 #include "station_command_ffi.h"
 #include "station_catchment_ffi.h"
@@ -23,11 +22,8 @@
 #include "road_stop_ffi.h"
 #include "presentation_services.h"
 #include "services_assert.h"
-#include "tile_animation_services.h"
 #include "vehicle_services.h"
-#include "services_water.h"
 #include "town_ffi.h"
-#include "services_map.h"
 #include "company_services.h"
 #include "company_adapter.h"
 #include "company_identity_ffi.h"
@@ -46,6 +42,7 @@
 #include "services_newgrf.h"
 #include "../newgrf_canal.h"
 #include "../rail.h"
+#include "../rev.h"
 #include "../road.h"
 #include "services_road.h"
 #include "../road_map.h"
@@ -113,13 +110,6 @@ const OpenTTDEnvironmentServices &GetRustEnvironmentServices() noexcept
 	static const OpenTTDEnvironmentServices services{.editor = OpenTTDEditor, .freeform_edges = OpenTTDFreeformEdges};
 	return services;
 }
-const OpenTTDWaterRestorationServices &GetRustWaterRestorationServices() noexcept
-{
-	static const OpenTTDWaterRestorationServices services{
-		.make_river = RustMakeRiver,
-	};
-	return services;
-}
 
 static SnowLine *CreateSnowLine() noexcept { return new SnowLine(); }
 static void DestroySnowLine(SnowLine *record) noexcept { delete record; }
@@ -128,19 +118,9 @@ static void DestroySnowLine(SnowLine *record) noexcept { delete record; }
 static uint32_t SharedRandom(void *) noexcept { return Random(); }
 void OpenTTDAssertTownGenerationContext() noexcept { assert(_game_mode == GM_EDITOR || _generating_world); }
 
-static int32_t SharedTileZ(uint32_t tile) noexcept { return RustTileZ(TileIndex{tile}); }
-static uint8_t SharedTileSlope(uint32_t tile) noexcept { return GetTileSlope(TileIndex{tile}); }
-static void Shared_set_road_bits(uint32_t tile, uint8_t bits, uint8_t rtt) noexcept { SetRoadBits(TileIndex{tile}, static_cast<RoadBits>(bits), static_cast<RoadTramType>(rtt)); }
-static void Shared_set_road_directions(uint32_t tile, uint8_t drd) noexcept { SetDisallowedRoadDirections(TileIndex{tile}, static_cast<DisallowedRoadDirections>(drd)); }
 static bool Shared_road_powered(uint8_t from, uint8_t to) noexcept { return HasPowerOnRoad(static_cast<RoadType>(from), static_cast<RoadType>(to)); }
-static void SharedSetTropicZone(uint32_t tile, uint8_t zone) noexcept { SetTropicZone(TileIndex{tile}, static_cast<TropicZone>(zone)); }
 
-static uint16_t MapSvcDepotIndex(uint32_t tile) noexcept { return GetDepotIndex(TileIndex(tile)).base(); }
 
-static bool Shared_tile_valid(uint32_t tile) noexcept { return IsValidTile(TileIndex{tile}); }
-static int32_t Shared_tile_max_z(uint32_t tile) noexcept { return OpenTTDTileMaxZ(TileIndex{tile}); }
-static uint16_t Shared_town_index(uint32_t tile) noexcept { return GetTownIndex(TileIndex{tile}).base(); }
-static uint8_t Shared_road_bits(uint32_t tile, uint8_t type, bool straight) noexcept { return GetAnyRoadBits(TileIndex{tile}, static_cast<RoadTramType>(type), straight); }
 
 static bool SharedRecession() noexcept { return EconomyIsInRecession(); }
 
@@ -188,20 +168,18 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.set_local_company_id = [](uint8_t company) noexcept { _local_company = CompanyID(company); },
 	/* Game state and settings, read as values. */
 	.recession = SharedRecession,
+	.revision = []() noexcept {
+		static const OpenTTDRevision revision{
+			.newgrf_version = _openttd_newgrf_version,
+			.revision = {reinterpret_cast<const uint8_t *>(_openttd_revision.data()), _openttd_revision.size()},
+			.revision_hash = {reinterpret_cast<const uint8_t *>(_openttd_revision_hash.data()), _openttd_revision_hash.size()},
+			.revision_modified = _openttd_revision_modified,
+		};
+		return &revision;
+	},
 	.tick_counter = openttd_orders_tick_counter,
 	/* Map reads and writes. */
 	.apply_foundation = RustApplyFoundation,
-	.clear_bridge_middle = RustClearBridgeMiddle,
-	.depot_index = MapSvcDepotIndex,
-	.industry_gfx = [](uint32_t tile) noexcept -> uint16_t { return GetIndustryGfx(TileIndex(tile)); },
-	.make_shore = OpenTTDMakeShore,
-	.make_snow = RustMakeSnow,
-	.set_tropic_zone = SharedSetTropicZone,
-	.tile_max_z = Shared_tile_max_z,
-	.tile_slope = SharedTileSlope,
-	.tile_valid = Shared_tile_valid,
-	.tile_z = SharedTileZ,
-	.town_index = Shared_town_index,
 	/* Rail types. */
 	.rail_type_acceleration_type = [](const RailTypeInfo *rti) noexcept { return to_underlying(rti->acceleration_type); },
 	.rail_type_badges = [](const RailTypeInfo *rti) noexcept { return RustSpecBadgeView(rti); },
@@ -217,11 +195,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.rail_type_maintenance_multiplier = [](const RailTypeInfo *rti) noexcept { return rti->maintenance_multiplier; },
 	.rail_type_max_speed = [](const RailTypeInfo *rti) noexcept { return rti->max_speed; },
 	.rail_type_powered_railtypes = [](const RailTypeInfo *rti) noexcept { return rti->powered_railtypes.base(); },
-	/* Road. */
-	.road_bits = Shared_road_bits,
 	.road_powered = Shared_road_powered,
-	.set_road_bits = Shared_set_road_bits,
-	.set_road_directions = Shared_set_road_directions,
 	/* Stations and waypoints. */
 	.station_pool = &_station_pool.descriptor,
 	/* Vehicles. */
@@ -297,46 +271,22 @@ const OpenTTDRandomServices &GetRustRandomServices() noexcept
 	return services;
 }
 
-const OpenTTDRailMapServices &GetRustRailMapServices() noexcept
-{
-	static const OpenTTDRailMapServices services{
-		.cycle_signal_side = RustCycleSignalSide,
-		.depot_reserved = RustDepotReserved,
-		.ground = &GetRustRailGroundServices(),
-		.make_rail_depot = RustMakeRailDepot,
-		.make_rail_normal = RustMakeRailNormal,
-		.rail_reservation = RustRailReservation,
-		.set_depot_exit = RustSetDepotExit,
-		.set_has_signals = RustSetHasSignals,
-		.set_present_signals = RustSetPresentSignals,
-		.set_signal_state = RustRailSetSignalState,
-		.set_signal_type = RustSetSignalType,
-		.set_track_bits = RustSetTrackBits,
-		.signal_variant = RustSignalVariant,
-	};
-	return services;
-}
-
 #include "service_table_check.hpp"
 #include "abi-visit-OpenTTDRandomServices.hpp"
-#include "abi-visit-OpenTTDRailMapServices.hpp"
 #include "abi-visit-OpenTTDSharedServices.hpp"
 #include "abi-visit-OpenTTDSnowLineSupport.hpp"
 #include "abi-visit-OpenTTDPbsServices.hpp"
 #include "abi-visit-OpenTTDScheduleServices.hpp"
 #include "abi-visit-OpenTTDLiveGraphServices.hpp"
 #include "abi-visit-OpenTTDEnvironmentServices.hpp"
-#include "abi-visit-OpenTTDWaterRestorationServices.hpp"
 extern bool CheckAbi_command_services();
 bool CheckAbi_services()
 {
 	return AbiServicesComplete(GetPbsServices()) && AbiServicesComplete(GetRustLiveGraphServices()) &&
 		AbiServicesComplete(GetRustEnvironmentServices()) &&
 		AbiServicesComplete(GetRustRandomServices()) &&
-		AbiServicesComplete(GetRustRailMapServices()) &&
 		AbiServicesComplete(GetRustSharedServices()) &&
 		AbiServicesComplete(GetRustSharedServices().snow_line_support) &&
-		AbiServicesComplete(GetRustWaterRestorationServices()) &&
 		AbiServicesComplete(LinkGraphSchedule::services) &&
 		CheckAbi_command_services();
 }

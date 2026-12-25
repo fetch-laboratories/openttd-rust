@@ -396,31 +396,6 @@ inline void MakeCanal(Tile t, Owner o, uint8_t random_bits)
 }
 
 /**
- * Make a ship depot section.
- * @param t    Tile to place the ship depot section.
- * @param o    Owner of the depot.
- * @param did  Depot ID.
- * @param part Depot part (either #DepotPart::North or #DepotPart::South).
- * @param a    Axis of the depot.
- * @param original_water_class Original water class.
- */
-inline void MakeShipDepot(Tile t, Owner o, DepotID did, DepotPart part, Axis a, WaterClass original_water_class)
-{
-	SetTileType(t, MP_WATER);
-	SetTileOwner(t, o);
-	SetWaterClass(t, original_water_class);
-	SetDockingTile(t, false);
-	t.m2() = did.base();
-	t.m3() = 0;
-	t.m4() = 0;
-	t.m5() = to_underlying(part) << WBL_DEPOT_PART | a << WBL_DEPOT_AXIS;
-	SetWaterTileType(t, WaterTileType::Depot);
-	SB(t.m6(), 2, 6, 0);
-	t.m7() = 0;
-	t.m8() = 0;
-}
-
-/**
  * Make a lock section.
  * @param t Tile to place the water lock section.
  * @param o Owner of the lock.
@@ -443,28 +418,6 @@ inline void MakeLockTile(Tile t, Owner o, LockPart part, DiagDirection dir, Wate
 	SB(t.m6(), 2, 6, 0);
 	t.m7() = 0;
 	t.m8() = 0;
-}
-
-/**
- * Make a water lock.
- * @param t Tile to place the water lock section.
- * @param o Owner of the lock.
- * @param d Direction of the water lock.
- * @param wc_lower Original water class of the lower part.
- * @param wc_upper Original water class of the upper part.
- * @param wc_middle Original water class of the middle part.
- */
-inline void MakeLock(Tile t, Owner o, DiagDirection d, WaterClass wc_lower, WaterClass wc_upper, WaterClass wc_middle)
-{
-	TileIndexDiff delta = TileOffsByDiagDir(d);
-	Tile lower_tile = TileIndex(t) - delta;
-	Tile upper_tile = TileIndex(t) + delta;
-
-	/* Keep the current waterclass and owner for the tiles.
-	 * It allows to restore them after the lock is deleted */
-	MakeLockTile(t, o, LockPart::Middle, d, wc_middle);
-	MakeLockTile(lower_tile, IsWaterTile(lower_tile) ? GetTileOwner(lower_tile) : o, LockPart::Lower, d, wc_lower);
-	MakeLockTile(upper_tile, IsWaterTile(upper_tile) ? GetTileOwner(upper_tile) : o, LockPart::Upper, d, wc_upper);
 }
 
 /**

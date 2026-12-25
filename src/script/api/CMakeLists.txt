@@ -224,14 +224,11 @@ add_files(
     script_basestation.cpp
     script_bridge.cpp
     script_cargo.cpp
-    script_cargolist.cpp
-    script_cargomonitor.cpp
     script_client.cpp
     script_clientlist.cpp
     script_company.cpp
     script_companymode.cpp
     script_controller.cpp
-    script_depotlist.cpp
     script_engine.cpp
     script_error.cpp
     script_event.cpp
@@ -254,7 +251,6 @@ add_files(
     script_news.cpp
     script_object.cpp
     script_objecttype.cpp
-    script_objecttypelist.cpp
     script_order.cpp
     script_priorityqueue.cpp
     script_rail.cpp
@@ -262,7 +258,6 @@ add_files(
     script_sign.cpp
     script_signlist.cpp
     script_station.cpp
-    script_stationlist.cpp
     script_story_page.cpp
     script_subsidy.cpp
     script_subsidylist.cpp
@@ -276,7 +271,5 @@ add_files(
     script_vehicle.cpp
     script_vehiclelist.cpp
     script_viewport.cpp
-    script_waypoint.cpp
-    script_waypointlist.cpp
     script_window.cpp
 )

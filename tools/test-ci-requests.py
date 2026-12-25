@@ -90,6 +90,11 @@ class RequestTests(unittest.TestCase):
                     command(args)
             gh.assert_not_called()
         self.assertEqual(self.stamp.call_args.args, (170, HEAD, None))
+        args.unstamped = "root: a seeded control"
+        with self.assertRaisesRegex(ValueError, "no preflight stamp"):
+            with patch.object(ci, "api", return_value=PULL):
+                ci.ready(args)
+        self.assertEqual(self.stamp.call_args.args, (170, HEAD, args.unstamped))
 
     def ready(
         self,
@@ -107,7 +112,7 @@ class RequestTests(unittest.TestCase):
                 return {"workflow_runs": runs or []}
             return {"check_runs": quick}
 
-        args = argparse.Namespace(repo="example/fork", pr=170)
+        args = argparse.Namespace(repo="example/fork", pr=170, unstamped=None)
         with (
             patch.object(ci, "api", side_effect=answers),
             patch.object(
@@ -2523,42 +2528,29 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "2 times.*root"):
             self.enqueue(queue=twice, retry="job timeout", entry=entry)
 
-    def test_new_head_after_ejection_needs_base_and_a_stamp(self) -> None:
+    def test_a_new_head_after_ejection_needs_a_stamp_and_the_joined_checks(
+        self,
+    ) -> None:
         entry = {"state": "QUEUED", "position": 1}
-        code = [{"filename": "tools/ci.py"}]
-        with self.assertRaisesRegex(
-            ValueError, "3 commits behind, changing tools/ci.py"
-        ):
-            self.enqueue(
-                queue=[self.EJECTED], ejected=PREVIOUS, behind=3, base_files=code
-            )
-        self.enqueue(queue=[self.EJECTED], ejected=PREVIOUS, entry=entry)
+        reported, _ = self.enqueue(queue=[self.EJECTED], ejected=PREVIOUS, entry=entry)
+        self.assertTrue(reported.startswith("queued"))
         self.assertEqual(self.stamp.call_args.args, (170, HEAD, None))
+        for check in ("queue_clash", "build_clash"):
+            with (
+                self.subTest(check),
+                patch.object(ci, check, Mock(return_value="clashes")),
+                self.assertRaisesRegex(ValueError, "clashes"),
+            ):
+                self.enqueue(queue=[self.EJECTED], ejected=PREVIOUS, entry=entry)
 
-    def test_a_head_behind_only_by_inert_markdown_queues_again(self) -> None:
-        entry = {"state": "QUEUED", "position": 1}
-        roadmap = [{"filename": "docs/roadmap.md"}, {"filename": "AGENTS.md"}]
-        self.enqueue(
-            queue=[self.EJECTED],
-            ejected=PREVIOUS,
-            behind=2,
-            base_files=roadmap,
-            entry=entry,
-        )
-        self.assertEqual(self.stamp.call_args.args, (170, HEAD, None))
-        for label, files in (
-            ("code", [{"filename": "tools/ci.py"}]),
-            ("built doc", [{"filename": "docs/multiplayer.md"}]),
-            (
-                "rename from code",
-                [{"filename": "docs/x.md", "previous_filename": "tools/x.py"}],
-            ),
-            ("listing at the limit", [{"filename": "docs/roadmap.md"}] * 300),
+    def test_a_new_head_after_ejection_without_a_stamp_is_refused(self) -> None:
+        with (
+            patch.object(ci, "queue_runs", return_value=[self.EJECTED]),
+            patch.object(ci, "ejected_head", return_value=PREVIOUS),
+            patch.object(ci.preflight_stamp, "stamp_for", return_value=None),
+            self.assertRaisesRegex(ValueError, "no preflight stamp"),
         ):
-            with self.subTest(label), self.assertRaisesRegex(ValueError, "behind"):
-                self.enqueue(
-                    queue=[self.EJECTED], ejected=PREVIOUS, behind=1, base_files=files
-                )
+            ci.requeue_gate("example/fork", 170, HEAD, None)
 
     def test_enqueue_refuses_a_body_without_its_attribution_line(self) -> None:
         for body in (
@@ -2651,7 +2643,7 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
     def ready(self, **options: object) -> list[tuple[str, ...]]:
         """Run ready on an EnqueueWorld of `options`; return its writes."""
         world = EnqueueWorld(**cast(dict[str, Any], options))
-        args = argparse.Namespace(repo="example/fork", pr=170)
+        args = argparse.Namespace(repo="example/fork", pr=170, unstamped=None)
         self.within(world, lambda: ci.ready(args))
         return self.calls
 

@@ -20,6 +20,7 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         community_newgrf,
         companies,
         content_protocol,
+        crash_log,
         disasters,
         drawing,
         economy,
@@ -27,6 +28,7 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         engines,
         files,
         fleet,
+        gamelog,
         generated,
         industries,
         ini_files,
@@ -67,6 +69,7 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         old_saves,
         load_errors,
         files,
+        gamelog,
         ini_files,
         community_ai,
         community_newgrf,
@@ -78,6 +81,7 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         network_protocol,
         content_protocol,
         admin_protocol,
+        crash_log,
         newgrf_sets,
         fleet,
         rails,
@@ -129,8 +133,6 @@ SHARED_HOOKS: dict[str, tuple[Hook, ...]] = {
     "play_saves": ("game_environment", "check"),
     # engine inputs of economy, fleet and stations; candidate engine crossings
     "engines": ("game_environment", "prepare", "check"),
-    # effects-emission* fleets
-    "fleet": ("prepare",),
     # unnamed controller setup inputs; disaster and play-save witnesses
     "aircraft": ("install", "game_args", "game_environment", "check"),
     # cargo storage, industry and station economies; engine monitors

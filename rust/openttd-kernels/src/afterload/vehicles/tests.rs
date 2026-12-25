@@ -7,7 +7,7 @@
 
 //! Tests of the vehicle conversions that no pinned savegame reaches, over records of the tests'
 //! own. Expected values come from the pinned `afterload.cpp`.
-use super::openttd_rust_afterload_delete_ufos;
+use super::delete_ufos;
 use crate::disaster::DisasterVehicle;
 use crate::disaster_vehicle::DisasterSubType;
 use crate::map_func::fixture::{TestMap, statics};
@@ -108,7 +108,7 @@ fn small_ufos_without_a_road_vehicle_to_head_for_are_deleted() {
     // A deletion closes the vehicle's news and windows; this binds their recording tables.
     crate::news_func::testing::take();
     crate::window_func::testing::take();
-    openttd_rust_afterload_delete_ufos(vs);
+    delete_ufos(vs);
 
     assert_eq!(DESTROYED.take(), expected);
 }
@@ -143,7 +143,7 @@ fn vehicles_that_are_not_loading_leave_the_queue() {
         }
     }
 
-    crate::afterload::openttd_rust_afterload_clean_loading_queues(&Services {
+    crate::afterload::clean_loading_queues(&Services {
         station_pool: stations.slot(),
         ..SHARED
     });

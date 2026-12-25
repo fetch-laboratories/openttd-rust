@@ -6,7 +6,7 @@
 //!
 //! One process-wide [`Codec`] holds the state the original keeps in `_sl`, `_next_offs`,
 //! `ReadBuffer` and `MemoryDumper`. Its [`OpenTTDRustSaveLoadCodec`] head has a C layout
-//! that native `SlReadByte` and the native chunk handlers access in place.
+//! that the native facade and chunk handlers access in place.
 //! Saving to memory and loading run under the game-state mutex; the `ottd:savegame`
 //! thread flushes and closes the dumper while the main thread holds `saveinprogress`
 //! and touches no codec state, as in the original.
@@ -52,6 +52,7 @@ pub(crate) mod descriptor;
 pub(crate) mod economy_sl;
 pub(crate) mod engine_sl;
 pub(crate) mod game_sl;
+pub(crate) mod gamelog_sl;
 pub(crate) mod goal_sl;
 pub(crate) mod group_sl;
 pub(crate) mod header;
@@ -106,7 +107,7 @@ impl SaveOrLoadResult {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SavegameType(u8);
-crate::enum_type::impl_underlying!(SavegameType, u8; from_underlying);
+crate::enum_type::impl_underlying!(SavegameType, u8);
 impl SavegameType {
     /// TTD  savegame (can be detected incorrectly)
     pub(crate) const SGT_TTD: Self = Self(0);
@@ -114,6 +115,8 @@ impl SavegameType {
     pub(crate) const SGT_TTDP1: Self = Self(1);
     /// TTDP savegame in new format (data at SE border)
     pub(crate) const SGT_TTDP2: Self = Self(2);
+    /// OTTD savegame
+    pub(crate) const SGT_OTTD: Self = Self(3);
     /// TTO savegame
     pub(crate) const SGT_TTO: Self = Self(4);
     /// broken savegame (used internally)
@@ -211,17 +214,18 @@ impl SaveLoadType {
     }
 }
 
-/// `SaveLoadVersion` in `saveload.h`, with the versions the codec tests.
+/// `SaveLoadVersion` in `saveload.h`, with the versions the codec and `AfterLoadGame` test.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SaveLoadVersion(u16);
+crate::enum_type::impl_underlying!(SaveLoadVersion, u16; to_underlying);
 impl SaveLoadVersion {
     /// First savegame version.
     const SL_MIN_VERSION: Self = Self(0);
     /// 1.0 0.1.x, 0.2.x
-    const SLV_1: Self = Self(1);
+    pub(crate) const SLV_1: Self = Self(1);
     /// 2.0         0.3.0
-    const SLV_2: Self = Self(2);
+    pub(crate) const SLV_2: Self = Self(2);
     /// 3.x         lost
     pub(crate) const SLV_3: Self = Self(3);
     /// 4.0     1
@@ -242,78 +246,102 @@ impl SaveLoadVersion {
     /// 8.0  1786
     const SLV_8: Self = Self(8);
     /// 9.0  1909
-    const SLV_9: Self = Self(9);
+    pub(crate) const SLV_9: Self = Self(9);
     /// 10.0  2030
     const SLV_10: Self = Self(10);
     /// 11.0  2033
     /// 11.1  2041
-    const SLV_11: Self = Self(11);
+    pub(crate) const SLV_11: Self = Self(11);
     /// 12.1  2046
     const SLV_12: Self = Self(12);
     /// 13.1 2080 0.4.0, 0.4.0.1
     const SLV_13: Self = Self(13);
     /// 14.0  2441
     const SLV_14: Self = Self(14);
+    /// 15.0 2499
+    pub(crate) const SLV_15: Self = Self(15);
     /// 16.0 2817
     /// 16.1 3155
-    const SLV_16: Self = Self(16);
+    pub(crate) const SLV_16: Self = Self(16);
     /// 17.0  3212
     /// 17.1  3218
-    const SLV_17: Self = Self(17);
+    pub(crate) const SLV_17: Self = Self(17);
     /// 19 3396
     const SLV_19: Self = Self(19);
     /// 20    3403
     const SLV_20: Self = Self(20);
+    /// 21 3472 0.4.x
+    pub(crate) const SLV_21: Self = Self(21);
     /// 22    3726
     pub(crate) const SLV_22: Self = Self(22);
+    /// 24 4150
+    pub(crate) const SLV_24: Self = Self(24);
     /// 25    4259
-    const SLV_25: Self = Self(25);
+    pub(crate) const SLV_25: Self = Self(25);
     /// 26    4466
-    const SLV_26: Self = Self(26);
+    pub(crate) const SLV_26: Self = Self(26);
     /// 27    4757
     const SLV_27: Self = Self(27);
     /// 31    5999
-    const SLV_31: Self = Self(31);
+    pub(crate) const SLV_31: Self = Self(31);
+    /// 32 6001
+    pub(crate) const SLV_32: Self = Self(32);
     /// 34 6455
-    const SLV_34: Self = Self(34);
+    pub(crate) const SLV_34: Self = Self(34);
     /// 35    6602
     const SLV_35: Self = Self(35);
     /// 36    6624
-    const SLV_36: Self = Self(36);
+    pub(crate) const SLV_36: Self = Self(36);
     /// 37    7182
     const SLV_37: Self = Self(37);
+    /// 38 7195
+    pub(crate) const SLV_38: Self = Self(38);
     /// 40    7326
     const SLV_40: Self = Self(40);
     /// 42    7573
-    const SLV_42: Self = Self(42);
+    pub(crate) const SLV_42: Self = Self(42);
+    /// 43 7642
+    pub(crate) const SLV_43: Self = Self(43);
     /// 44    8144
     const SLV_44: Self = Self(44);
     /// 45    8501
-    const SLV_45: Self = Self(45);
+    pub(crate) const SLV_45: Self = Self(45);
     /// 46    8705
-    const SLV_46: Self = Self(46);
+    pub(crate) const SLV_46: Self = Self(46);
+    /// 48 8935
+    pub(crate) const SLV_48: Self = Self(48);
     /// 49 8969
     pub(crate) const SLV_49: Self = Self(49);
+    /// 50 8973
+    pub(crate) const SLV_50: Self = Self(50);
     /// 51    8978
     const SLV_51: Self = Self(51);
+    /// 52 9066
+    pub(crate) const SLV_52: Self = Self(52);
+    /// 53 9316
+    pub(crate) const SLV_53: Self = Self(53);
     /// 54   9613
     const SLV_54: Self = Self(54);
     /// 55    9638
     const SLV_55: Self = Self(55);
     /// 56   9667
-    const SLV_56: Self = Self(56);
+    pub(crate) const SLV_56: Self = Self(56);
     /// 57    9691
-    const SLV_57: Self = Self(57);
+    pub(crate) const SLV_57: Self = Self(57);
     /// 58    9762
-    const SLV_58: Self = Self(58);
+    pub(crate) const SLV_58: Self = Self(58);
     /// 59    9779
-    const SLV_59: Self = Self(59);
+    pub(crate) const SLV_59: Self = Self(59);
     /// 60    9874
     const SLV_60: Self = Self(60);
     /// 61    9892
-    const SLV_61: Self = Self(61);
+    pub(crate) const SLV_61: Self = Self(61);
+    /// 62 9905
+    pub(crate) const SLV_62: Self = Self(62);
     /// 63 9956
     const SLV_63: Self = Self(63);
+    /// 64 10006
+    pub(crate) const SLV_64: Self = Self(64);
     /// 65   10210
     const SLV_65: Self = Self(65);
     /// 66   10211
@@ -323,119 +351,177 @@ impl SaveLoadVersion {
     /// 68   10266
     const SLV_68: Self = Self(68);
     /// 69   10319
-    const SLV_69: Self = Self(69);
+    pub(crate) const SLV_69: Self = Self(69);
     /// 70   10541
-    const SLV_70: Self = Self(70);
+    pub(crate) const SLV_70: Self = Self(70);
     /// 71   10567
     const SLV_71: Self = Self(71);
+    /// 72 10601
+    pub(crate) const SLV_72: Self = Self(72);
     /// 73   10903
     const SLV_73: Self = Self(73);
+    /// 74 11030
+    pub(crate) const SLV_74: Self = Self(74);
     /// 76   11139
-    const SLV_76: Self = Self(76);
+    pub(crate) const SLV_76: Self = Self(76);
     /// 78   11176
-    const SLV_78: Self = Self(78);
+    pub(crate) const SLV_78: Self = Self(78);
     /// 80   11228
     const SLV_80: Self = Self(80);
+    /// 81 11244
+    pub(crate) const SLV_81: Self = Self(81);
     /// 82   11410
-    const SLV_82: Self = Self(82);
+    pub(crate) const SLV_82: Self = Self(82);
     /// 83   11589
-    const SLV_83: Self = Self(83);
+    pub(crate) const SLV_83: Self = Self(83);
     /// 84   11822
-    const SLV_84: Self = Self(84);
+    pub(crate) const SLV_84: Self = Self(84);
     /// 85 11874
     const SLV_85: Self = Self(85);
+    /// 86 12042
+    pub(crate) const SLV_86: Self = Self(86);
+    /// 87 12129
+    pub(crate) const SLV_87: Self = Self(87);
     /// 88   12134
-    const SLV_88: Self = Self(88);
+    pub(crate) const SLV_88: Self = Self(88);
     /// 89   12160
     const SLV_89: Self = Self(89);
+    /// 90 12293
+    pub(crate) const SLV_90: Self = Self(90);
+    /// 91 12347
+    pub(crate) const SLV_91: Self = Self(91);
     /// 92   12381   0.6.x
     const SLV_92: Self = Self(92);
+    /// 93 12648
+    pub(crate) const SLV_93: Self = Self(93);
     /// 94 12816
-    const SLV_94: Self = Self(94);
+    pub(crate) const SLV_94: Self = Self(94);
+    /// 95 12924
+    pub(crate) const SLV_95: Self = Self(95);
+    /// 96 13226
+    pub(crate) const SLV_96: Self = Self(96);
+    /// 98 13375
+    pub(crate) const SLV_98: Self = Self(98);
+    /// 99 13838
+    pub(crate) const SLV_99: Self = Self(99);
     /// 100   13952
-    const SLV_100: Self = Self(100);
+    pub(crate) const SLV_100: Self = Self(100);
     /// 101   14233
-    const SLV_101: Self = Self(101);
+    pub(crate) const SLV_101: Self = Self(101);
     /// 102   14332
     const SLV_102: Self = Self(102);
     /// 103   14598
-    const SLV_103: Self = Self(103);
+    pub(crate) const SLV_103: Self = Self(103);
     /// 104   14735
-    const SLV_104: Self = Self(104);
+    pub(crate) const SLV_104: Self = Self(104);
     /// 105   14803
     const SLV_105: Self = Self(105);
+    /// 106 14919
+    pub(crate) const SLV_106: Self = Self(106);
     /// 107 15027
     const SLV_107: Self = Self(107);
     /// 108   15045
     const SLV_108: Self = Self(108);
     /// 109   15075
     const SLV_109: Self = Self(109);
+    /// 111 15190
+    pub(crate) const SLV_111: Self = Self(111);
     /// 112 15290
-    const SLV_112: Self = Self(112);
+    pub(crate) const SLV_112: Self = Self(112);
     /// 113   15340
-    const SLV_113: Self = Self(113);
+    pub(crate) const SLV_113: Self = Self(113);
+    /// 114 15601
+    pub(crate) const SLV_114: Self = Self(114);
+    /// 117 16037
+    pub(crate) const SLV_117: Self = Self(117);
+    /// 119 16242
+    pub(crate) const SLV_119: Self = Self(119);
     /// 120   16439
-    const SLV_120: Self = Self(120);
+    pub(crate) const SLV_120: Self = Self(120);
     /// 121   16694
-    const SLV_121: Self = Self(121);
+    pub(crate) const SLV_121: Self = Self(121);
     /// 122   16855
-    const SLV_122: Self = Self(122);
+    pub(crate) const SLV_122: Self = Self(122);
     /// 123   16909
-    const SLV_123: Self = Self(123);
+    pub(crate) const SLV_123: Self = Self(123);
     /// 124   16993
-    const SLV_124: Self = Self(124);
+    pub(crate) const SLV_124: Self = Self(124);
     /// 125   17113
-    const SLV_125: Self = Self(125);
+    pub(crate) const SLV_125: Self = Self(125);
     /// 126   17433
-    const SLV_126: Self = Self(126);
+    pub(crate) const SLV_126: Self = Self(126);
     /// 127   17439
-    const SLV_127: Self = Self(127);
+    pub(crate) const SLV_127: Self = Self(127);
+    /// 128 18281
+    pub(crate) const SLV_128: Self = Self(128);
     /// 129   18292
     const SLV_129: Self = Self(129);
     /// 131   18481
-    const SLV_131: Self = Self(131);
+    pub(crate) const SLV_131: Self = Self(131);
+    /// 133 18674
+    pub(crate) const SLV_133: Self = Self(133);
+    /// 134 18703
+    pub(crate) const SLV_134: Self = Self(134);
+    /// 135 18719
+    pub(crate) const SLV_135: Self = Self(135);
     /// 136   18764
-    const SLV_136: Self = Self(136);
+    pub(crate) const SLV_136: Self = Self(136);
+    /// 137 18912
+    pub(crate) const SLV_137: Self = Self(137);
+    /// 138 18942 1.0.x
+    pub(crate) const SLV_138: Self = Self(138);
     /// 139   19346
-    const SLV_139: Self = Self(139);
+    pub(crate) const SLV_139: Self = Self(139);
     /// 140   19382
-    const SLV_140: Self = Self(140);
+    pub(crate) const SLV_140: Self = Self(140);
     /// 141   19799
-    const SLV_141: Self = Self(141);
+    pub(crate) const SLV_141: Self = Self(141);
     /// 142   20003
-    const SLV_142: Self = Self(142);
+    pub(crate) const SLV_142: Self = Self(142);
+    /// 143 20048
+    pub(crate) const SLV_143: Self = Self(143);
     /// 144   20334
-    const SLV_144: Self = Self(144);
+    pub(crate) const SLV_144: Self = Self(144);
     /// 145   20376
-    const SLV_145: Self = Self(145);
+    pub(crate) const SLV_145: Self = Self(145);
+    /// 146 20446
+    pub(crate) const SLV_146: Self = Self(146);
+    /// 147 20621
+    pub(crate) const SLV_147: Self = Self(147);
     /// 148   20659
-    const SLV_148: Self = Self(148);
+    pub(crate) const SLV_148: Self = Self(148);
+    /// 149 20832
+    pub(crate) const SLV_149: Self = Self(149);
     /// 150   20857
     const SLV_150: Self = Self(150);
     /// 151   20918
     const SLV_151: Self = Self(151);
     /// 152   21171
-    const SLV_152: Self = Self(152);
+    pub(crate) const SLV_152: Self = Self(152);
+    /// 153 21263
+    pub(crate) const SLV_153: Self = Self(153);
     /// 155   21453
     const SLV_155: Self = Self(155);
     /// 156 21728
-    const SLV_156: Self = Self(156);
+    pub(crate) const SLV_156: Self = Self(156);
     /// 157   21862
     const SLV_157: Self = Self(157);
     /// 158   21933
-    const SLV_158: Self = Self(158);
+    pub(crate) const SLV_158: Self = Self(158);
+    /// 159 21962
+    pub(crate) const SLV_159: Self = Self(159);
     /// 160   21974   1.1.x
-    const SLV_160: Self = Self(160);
+    pub(crate) const SLV_160: Self = Self(160);
     /// 161   22567
-    const SLV_161: Self = Self(161);
+    pub(crate) const SLV_161: Self = Self(161);
     /// 162   22713
     const SLV_162: Self = Self(162);
     /// 164   23290
-    const SLV_164: Self = Self(164);
+    pub(crate) const SLV_164: Self = Self(164);
     /// 165   23304
-    const SLV_165: Self = Self(165);
+    pub(crate) const SLV_165: Self = Self(165);
     /// 166   23415
-    const SLV_166: Self = Self(166);
+    pub(crate) const SLV_166: Self = Self(166);
     /// 167   23504
     const SLV_167: Self = Self(167);
     /// 168   23637
@@ -447,13 +533,15 @@ impl SaveLoadVersion {
     /// 171   23835
     const SLV_171: Self = Self(171);
     /// 172   23947
-    const SLV_172: Self = Self(172);
+    pub(crate) const SLV_172: Self = Self(172);
     /// 174   23973   1.2.x
     const SLV_174: Self = Self(174);
     /// 175   24136
-    const SLV_175: Self = Self(175);
+    pub(crate) const SLV_175: Self = Self(175);
     /// 176   24446
     const SLV_176: Self = Self(176);
+    /// 177 24619
+    pub(crate) const SLV_177: Self = Self(177);
     /// 179   24810
     const SLV_179: Self = Self(179);
     /// 180   24998   1.3.x
@@ -461,17 +549,23 @@ impl SaveLoadVersion {
     /// 181   25012
     const SLV_181: Self = Self(181);
     /// 182   25115 FS#5492, r25259, r25296 Goal status
-    const SLV_182: Self = Self(182);
+    pub(crate) const SLV_182: Self = Self(182);
     /// 183   25363 Cargodist
-    const SLV_183: Self = Self(183);
+    pub(crate) const SLV_183: Self = Self(183);
+    /// 184 25508 Unit localisation split
+    pub(crate) const SLV_184: Self = Self(184);
     /// 185   25620 Storybooks
-    const SLV_185: Self = Self(185);
+    pub(crate) const SLV_185: Self = Self(185);
     /// 186   25833 Objects storage
-    const SLV_186: Self = Self(186);
+    pub(crate) const SLV_186: Self = Self(186);
     /// 187   25899 Linkgraph - restricted flows
     const SLV_187: Self = Self(187);
+    /// 188 26169 v1.4 FS#5831 Unify RV travel time
+    pub(crate) const SLV_188: Self = Self(188);
     /// 189   26450 Hierarchical vehicle subgroups
     const SLV_189: Self = Self(189);
+    /// 190 26547 Separate order travel and wait times
+    pub(crate) const SLV_190: Self = Self(190);
     /// 191   26636 FS#6026 Fix disaster vehicle storage (No bump)
     const SLV_191: Self = Self(191);
     /// 192   26700 FS#6066 Fix saving of order backups
@@ -479,37 +573,53 @@ impl SaveLoadVersion {
     /// 193   26802
     const SLV_193: Self = Self(193);
     /// 194   26881 v1.5
-    const SLV_194: Self = Self(194);
+    pub(crate) const SLV_194: Self = Self(194);
     /// 197   27978 v1.8
     const SLV_197: Self = Self(197);
+    /// 198 PR#6763 Switch town growth rate and counter to actual game ticks
+    pub(crate) const SLV_198: Self = Self(198);
     /// 199  PR#6802 Extend cargotypes to 64
     const SLV_EXTEND_CARGOTYPES: Self = Self(199);
+    /// 200 PR#6805 Extend railtypes to 64, adding `uint16_t` to map array.
+    pub(crate) const SLV_EXTEND_RAILTYPES: Self = Self(200);
     /// 201  PR#6885 Extend `NewGRF` persistent storages.
     const SLV_EXTEND_PERSISTENT_STORAGE: Self = Self(201);
     /// 202  PR#6867 Increase industry cargo slots to 16 in, 16 out
-    const SLV_EXTEND_INDUSTRY_CARGO_SLOTS: Self = Self(202);
+    pub(crate) const SLV_EXTEND_INDUSTRY_CARGO_SLOTS: Self = Self(202);
     /// 203  PR#7072 Add path cache for ships
     const SLV_SHIP_PATH_CACHE: Self = Self(203);
     /// 204  PR#7065 Add extra rotation stages for ships.
     const SLV_SHIP_ROTATION: Self = Self(204);
     /// 205  PR#7108 Livery storage change and group liveries.
     const SLV_GROUP_LIVERIES: Self = Self(205);
+    /// 206 PR#7150 Ship/lock movement changes.
+    pub(crate) const SLV_SHIPS_STOP_IN_LOCKS: Self = Self(206);
     /// 207  PR#7175 v1.9  Cargo monitor data packing fix to support 64 cargotypes.
     const SLV_FIX_CARGO_MONITOR: Self = Self(207);
+    /// 208 PR#6965 New algorithms for town building cargo generation.
+    pub(crate) const SLV_TOWN_CARGOGEN: Self = Self(208);
     /// 210  PR#7234 Company stations can serve industries with attached neutral stations.
-    const SLV_SERVE_NEUTRAL_INDUSTRIES: Self = Self(210);
+    pub(crate) const SLV_SERVE_NEUTRAL_INDUSTRIES: Self = Self(210);
     /// 211  PR#7261 Add path cache for road vehicles.
     const SLV_ROADVEH_PATH_CACHE: Self = Self(211);
+    /// 213 PR#7405 `WaterClass` update for tree tiles.
+    pub(crate) const SLV_TREES_WATER_CLASS: Self = Self(213);
+    /// 214 PR#6811 `NewGRF` road types.
+    pub(crate) const SLV_ROAD_TYPES: Self = Self(214);
     /// 216  PR#7380 Multiple docks per station.
-    const SLV_MULTITILE_DOCKS: Self = Self(216);
+    pub(crate) const SLV_MULTITILE_DOCKS: Self = Self(216);
+    /// 218 PR#7747 v1.10 Configurable ending year.
+    pub(crate) const SLV_ENDING_YEAR: Self = Self(218);
     /// 219  PR#8258 Remove town cargo acceptance and production caches.
     const SLV_REMOVE_TOWN_CARGO_CACHE: Self = Self(219);
     /// 287  PR#7912 and PR#8115 GS industry control.
-    const SLV_GS_INDUSTRY_CONTROL: Self = Self(287);
+    pub(crate) const SLV_GS_INDUSTRY_CONTROL: Self = Self(287);
     /// 288  PR#8591 Desync safe motion counter
     const SLV_VEH_MOTION_COUNTER: Self = Self(288);
     /// 289  PR#8576 v1.11.0-RC1  Additional GS text for industries.
     const SLV_INDUSTRY_TEXT: Self = Self(289);
+    /// 291 PR#7441 Per-group wagon removal flag.
+    pub(crate) const SLV_GROUP_REPLACE_WAGON_REMOVAL: Self = Self(291);
     /// 292  PR#9081 Configurable subsidy duration.
     const SLV_CUSTOM_SUBSIDY_DURATION: Self = Self(292);
     /// 293  PR#9374 Consistency in list length with `SL_STRUCT` / `SL_STRUCTLIST` /
@@ -523,19 +633,29 @@ impl SaveLoadVersion {
     pub(crate) const SLV_SCRIPT_INT64: Self = Self(296);
     /// 297  PR#9457 v12.0-RC1  Store travel time in the linkgraph.
     const SLV_LINKGRAPH_TRAVEL_TIME: Self = Self(297);
+    /// 299 PR#9594 v12.0 Fixing issue with docking tiles overlapping objects.
+    pub(crate) const SLV_REPAIR_OBJECT_DOCKING_TILES: Self = Self(299);
     /// 300  PR#10035 Make tick counter 64bit to avoid wrapping.
     const SLV_U64_TICK_COUNTER: Self = Self(300);
     /// 301  PR#9693 Store tick of last loading for vehicles.
-    const SLV_LAST_LOADING_TICK: Self = Self(301);
+    pub(crate) const SLV_LAST_LOADING_TICK: Self = Self(301);
+    /// 302 PR#9931 v13.0 Multi-track level crossings.
+    pub(crate) const SLV_MULTITRACK_LEVEL_CROSSINGS: Self = Self(302);
     /// 303  PR#10144 `NewGRF` road stops.
     const SLV_NEWGRF_ROAD_STOPS: Self = Self(303);
     /// 304  PR#10314 Explicitly store link graph edges destination, PR#10471 `int64_t` instead
     /// of `uint64_t` league rating
     const SLV_LINKGRAPH_EDGES: Self = Self(304);
+    /// 305 PR#10594 Separation of land and nautical velocity (knots!)
+    pub(crate) const SLV_VELOCITY_NAUTICAL: Self = Self(305);
+    /// 306 PR#10570 Conversion from an inconsistent partial Z calculation for slopes, to one that is (more) consistent.
+    pub(crate) const SLV_CONSISTENT_PARTIAL_Z: Self = Self(306);
     /// 307  PR#10596 Track cargo age for a longer period.
     const SLV_MORE_CARGO_AGE: Self = Self(307);
+    /// 308 PR#10610 Store linkgraph update intervals in seconds instead of days.
+    pub(crate) const SLV_LINKGRAPH_SECONDS: Self = Self(308);
     /// 309  PR#10653 Removal of individual AI start dates and added a generic one.
-    const SLV_AI_START_DATE: Self = Self(309);
+    pub(crate) const SLV_AI_START_DATE: Self = Self(309);
     /// 310  PR#10701 Extend vehicle random bits.
     const SLV_EXTEND_VEHICLE_RANDOM: Self = Self(310);
     /// 311  PR#10672 Extend entity mapping range.
@@ -543,13 +663,15 @@ impl SaveLoadVersion {
     /// 312  PR#10798 Explicit storage of disaster vehicle state.
     const SLV_DISASTER_VEH_STATE: Self = Self(312);
     /// 313  PR#10719 Add an unique ID to every savegame (used to deduplicate surveys).
-    const SLV_SAVEGAME_ID: Self = Self(313);
+    pub(crate) const SLV_SAVEGAME_ID: Self = Self(313);
+    /// 314  PR#10801 Use `std::string` in gamelog.
+    const SLV_STRING_GAMELOG: Self = Self(314);
     /// 315  PR#10853 Industry accepts/produced data reorganised.
     const SLV_INDUSTRY_CARGO_REORGANISE: Self = Self(315);
     /// 316  PR#11112 Rename days in transit to (cargo) periods in transit.
     const SLV_PERIODS_IN_TRANSIT_RENAME: Self = Self(316);
     /// 317  PR#11124 Added stable `date_of_last_service` to avoid `NewGRF` trouble.
-    const SLV_NEWGRF_LAST_SERVICE: Self = Self(317);
+    pub(crate) const SLV_NEWGRF_LAST_SERVICE: Self = Self(317);
     /// 318  PR#11276 Remove `loaded_at_xy` variable from `CargoPacket`.
     const SLV_REMOVE_LOADED_AT_XY: Self = Self(318);
     /// 319  PR#11283 `CargoPacket` now tracks how far it travelled inside a vehicle.
@@ -563,35 +685,55 @@ impl SaveLoadVersion {
     /// 323  PR#11435 Convert timetable current order time to ticks.
     const SLV_TIMETABLE_TICKS_TYPE: Self = Self(323);
     /// 326  PR#10700 Split calendar and economy timers and dates.
-    const SLV_ECONOMY_DATE: Self = Self(326);
+    pub(crate) const SLV_ECONOMY_DATE: Self = Self(326);
+    /// 327 PR#11341 Mode to display economy measurements in wallclock units.
+    pub(crate) const SLV_ECONOMY_MODE_TIMEKEEPING_UNITS: Self = Self(327);
     /// 328  PR#11428 Add `sub_date_fract` to measure calendar days.
-    const SLV_CALENDAR_SUB_DATE_FRACT: Self = Self(328);
+    pub(crate) const SLV_CALENDAR_SUB_DATE_FRACT: Self = Self(328);
+    /// 329 PR#10734 Start using Vehicle's acceleration field for ships too.
+    pub(crate) const SLV_SHIP_ACCELERATION: Self = Self(329);
     /// 330 PR#11224 Separate max loan for each company.
-    const SLV_MAX_LOAN_FOR_COMPANY: Self = Self(330);
+    pub(crate) const SLV_MAX_LOAN_FOR_COMPANY: Self = Self(330);
     /// 331  PR#11945 Allow unbunching shared order vehicles at a depot.
-    const SLV_DEPOT_UNBUNCHING: Self = Self(331);
+    pub(crate) const SLV_DEPOT_UNBUNCHING: Self = Self(331);
     /// 332  PR#12003 Config of running AI is stored inside Company.
     const SLV_AI_LOCAL_CONFIG: Self = Self(332);
+    /// 333 PR#12063 v14.0-RC1 Save script randomizers.
+    pub(crate) const SLV_SCRIPT_RANDOMIZER: Self = Self(333);
     /// 334  PR#12141 v14.0 Add vehicle age in economy year, for profit stats minimum age
-    const SLV_VEHICLE_ECONOMY_AGE: Self = Self(334);
+    pub(crate) const SLV_VEHICLE_ECONOMY_AGE: Self = Self(334);
     /// 335 PR#12337 Saving of list of client keys that are allowed to join this company.
     const SLV_COMPANY_ALLOW_LIST: Self = Self(335);
     /// 336  PR#12297 Add per-company group numbers.
     pub(crate) const SLV_GROUP_NUMBERS: Self = Self(336);
+    /// 337 PR#12572 Increase size of `StationType` field in map array
+    pub(crate) const SLV_INCREASE_STATION_TYPE_FIELD_SIZE: Self = Self(337);
     /// 338  PR#12572 Road waypoints
     const SLV_ROAD_WAYPOINTS: Self = Self(338);
     /// 340  PR#12883 Move storage of road stop tile data, also save for road waypoints.
     const SLV_ROAD_STOP_TILE_DATA: Self = Self(340);
     /// 341 PR#12908 Fixed savegame format for saving of list of client keys that are allowed to join this company.
     const SLV_COMPANY_ALLOW_LIST_V2: Self = Self(341);
+    /// 342 PR#13030 Simplify water tile type.
+    pub(crate) const SLV_WATER_TILE_TYPE: Self = Self(342);
     /// 343  PR#10541 Industry production history.
     const SLV_PRODUCTION_HISTORY: Self = Self(343);
+    /// 345 PR#13013 Store water tile non-flooding state.
+    pub(crate) const SLV_NONFLOODING_WATER_TILES: Self = Self(345);
     /// 346  PR#12345 Vehicle path cache format changed.
     const SLV_PATH_CACHE_FORMAT: Self = Self(346);
+    /// 347 PR#13082 Animated tile state saved for improved performance.
+    pub(crate) const SLV_ANIMATED_TILE_STATE_IN_MAP: Self = Self(347);
+    /// 348 PR#12288 Increase house limit to 4096.
+    pub(crate) const SLV_INCREASE_HOUSE_LIMIT: Self = Self(348);
     /// 349 PR#13448 Fix savegame storage for company inaugurated year in wallclock mode.
-    const SLV_COMPANY_INAUGURATED_PERIOD_V2: Self = Self(349);
+    pub(crate) const SLV_COMPANY_INAUGURATED_PERIOD_V2: Self = Self(349);
     /// 350  PR#13499 Encoded String format changed.
     const SLV_ENCODED_STRING_FORMAT: Self = Self(350);
+    /// 351 PR#13270 Houses individually placed by players can be protected from town/AI removal.
+    pub(crate) const SLV_PROTECT_PLACED_HOUSES: Self = Self(351);
+    /// 352 PR#13556 Scripts are allowed to save instances.
+    pub(crate) const SLV_SCRIPT_SAVE_INSTANCES: Self = Self(352);
     /// 353  PR#14049 Fix encoding of negative parameters.
     const SLV_FIX_SCC_ENCODED_NEGATIVE: Self = Self(353);
     /// 354  PR#13948 Orders stored in `OrderList`, pool removed.
@@ -1124,7 +1266,7 @@ pub(crate) fn version_before(major: SaveLoadVersion) -> bool {
 
 /// `IsSavegameVersionBefore(major, minor)`: whether the savegame is below `major.minor`.
 /// If `minor` is 0, only the major number is checked.
-fn version_before_minor(major: SaveLoadVersion, minor: u8) -> bool {
+pub(crate) fn version_before_minor(major: SaveLoadVersion, minor: u8) -> bool {
     let (version, minor_version) = shared(|s| (s.version, s.minor_version));
     // SAFETY: Native code points the codec at `_sl_version` and `_sl_minor_version` before
     // any save or load.
@@ -1132,6 +1274,13 @@ fn version_before_minor(major: SaveLoadVersion, minor: u8) -> bool {
         let version = SaveLoadVersion(*version);
         version < major || (minor > 0 && version == major && *minor_version < minor)
     }
+}
+
+/// `IsSavegameVersionBeforeOrAt(major)`: checks whether the savegame is below or at `major`.
+/// This should be used to repair data from existing savegames which is no longer corrupted in
+/// new savegames, but for which otherwise no savegame bump is required.
+pub(crate) fn version_before_or_at(major: SaveLoadVersion) -> bool {
+    version() <= major
 }
 
 /// `_sl_version = version`.
@@ -1145,6 +1294,13 @@ fn set_version(version: SaveLoadVersion) {
 fn version() -> SaveLoadVersion {
     // SAFETY: Native code points the codec at `_sl_version` before any save or load.
     SaveLoadVersion(unsafe { *shared(|s| s.version) })
+}
+
+/// `(uint32_t)_sl_version << 8 | _sl_minor_version`.
+pub(crate) fn version_with_minor() -> u32 {
+    // SAFETY: As `version`, also for `_sl_minor_version`.
+    let minor_version = unsafe { *shared(|s| s.minor_version) };
+    u32::from(version().0) << 8 | u32::from(minor_version)
 }
 
 /// `std::make_unique<ReadBuffer>(filter)`.
@@ -2472,14 +2628,6 @@ pub extern "C" fn openttd_rust_saveload_reader_open(filter: *mut c_void) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_saveload_reader_close() {
     reader_close();
-}
-
-/// `ReadBuffer::ReadByte`'s refill, for native `SlReadByte` at an empty buffer.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_saveload_fill(
-    services: &OpenTTDSaveLoadServices,
-) -> OpenTTDRustSaveLoadStatus {
-    status(fill(services))
 }
 
 /// `std::make_unique<MemoryDumper>()`.

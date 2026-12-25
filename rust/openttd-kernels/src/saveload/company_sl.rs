@@ -389,7 +389,7 @@ impl InfrastructureWalk<'_> {
     unsafe_code,
     reason = "field-sized additions to live companies' records"
 )]
-fn after_load_company_stats(s: &Services) {
+pub(crate) fn after_load_company_stats(s: &Services) {
     let companies = s.company_pool();
 
     /* Reset infrastructure statistics to zero. */

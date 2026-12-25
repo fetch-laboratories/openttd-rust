@@ -10,25 +10,16 @@
 #include "stdafx.h"
 
 #include "survey.h"
-#include "company_base.h"
 
 #include "settings_table.h"
 #include "network/network.h"
 #include "rev.h"
 #include "settings_type.h"
-#include "timer/timer_game_tick.h"
-#include "timer/timer_game_calendar.h"
-#include "timer/timer_game_economy.h"
 #include "3rdparty/fmt/ranges.h"
 
 #include "currency.h"
 #include "fontcache.h"
 #include "language.h"
-
-#include "ai/ai.hpp"
-#include "ai/ai_info.hpp"
-#include "game/game.hpp"
-#include "game/game_info.hpp"
 
 #include "music/music_driver.hpp"
 #include "sound/sound_driver.hpp"
@@ -41,6 +32,9 @@
 #include "blitter/factory.hpp"
 
 #include "social_integration.h"
+
+#include "rust/clock_ffi.h"
+#include "rust/survey_ffi.h"
 
 #ifdef WITH_ALLEGRO
 #	include <allegro.h>
@@ -81,32 +75,20 @@
 
 #include "safeguards.h"
 
-NLOHMANN_JSON_SERIALIZE_ENUM(GRFStatus, {
-	{GRFStatus::GCS_UNKNOWN, "unknown"},
-	{GRFStatus::GCS_DISABLED, "disabled"},
-	{GRFStatus::GCS_NOT_FOUND, "not found"},
-	{GRFStatus::GCS_INITIALISED, "initialised"},
-	{GRFStatus::GCS_ACTIVATED, "activated"},
-})
-
-NLOHMANN_JSON_SERIALIZE_ENUM(SocialIntegrationPlugin::State, {
-	{SocialIntegrationPlugin::State::RUNNING, "running"},
-	{SocialIntegrationPlugin::State::FAILED, "failed"},
-	{SocialIntegrationPlugin::State::PLATFORM_NOT_RUNNING, "platform_not_running"},
-	{SocialIntegrationPlugin::State::UNLOADED, "unloaded"},
-	{SocialIntegrationPlugin::State::DUPLICATE, "duplicate"},
-	{SocialIntegrationPlugin::State::UNSUPPORTED_API, "unsupported_api"},
-	{SocialIntegrationPlugin::State::INVALID_SIGNATURE, "invalid_signature"},
-})
-
-
-/** Lookup table to convert a VehicleType to a string. */
-static const std::string _vehicle_type_to_string[] = {
-	"train",
-	"roadveh",
-	"ship",
-	"aircraft",
-};
+/** The text of each SocialIntegrationPlugin::State. */
+static std::string_view PluginStateToString(SocialIntegrationPlugin::State state)
+{
+	switch (state) {
+		default:
+		case SocialIntegrationPlugin::State::RUNNING: return "running";
+		case SocialIntegrationPlugin::State::FAILED: return "failed";
+		case SocialIntegrationPlugin::State::PLATFORM_NOT_RUNNING: return "platform_not_running";
+		case SocialIntegrationPlugin::State::UNLOADED: return "unloaded";
+		case SocialIntegrationPlugin::State::DUPLICATE: return "duplicate";
+		case SocialIntegrationPlugin::State::UNSUPPORTED_API: return "unsupported_api";
+		case SocialIntegrationPlugin::State::INVALID_SIGNATURE: return "invalid_signature";
+	}
+}
 
 /**
  * List of all the generic setting tables.
@@ -145,7 +127,7 @@ static auto &GenericSettingTables()
  * @param object The object to get the settings from.
  * @param skip_if_default If true, skip any settings that are on their default value.
  */
-static void SurveySettingsTable(nlohmann::json &survey, const SettingTable &table, void *object, bool skip_if_default)
+static void SurveySettingsTable(JsonRef survey, const SettingTable &table, void *object, bool skip_if_default)
 {
 	for (auto &desc : table) {
 		const SettingDesc *sd = GetSettingDesc(desc);
@@ -163,7 +145,7 @@ static void SurveySettingsTable(nlohmann::json &survey, const SettingTable &tabl
  *
  * @param survey The JSON object.
  */
-void SurveySettings(nlohmann::json &survey, bool skip_if_default)
+void SurveySettings(JsonRef survey, bool skip_if_default)
 {
 	SurveySettingsTable(survey, _misc_settings, nullptr, skip_if_default);
 #if defined(_WIN32) && !defined(DEDICATED)
@@ -181,7 +163,7 @@ void SurveySettings(nlohmann::json &survey, bool skip_if_default)
  *
  * @param survey The JSON object.
  */
-void SurveyCompiler(nlohmann::json &survey)
+void SurveyCompiler(JsonRef survey)
 {
 #if defined(_MSC_VER)
 	survey["name"] = "MSVC";
@@ -209,7 +191,7 @@ void SurveyCompiler(nlohmann::json &survey)
  *
  * @param survey The JSON object.
  */
-void SurveyOpenTTD(nlohmann::json &survey)
+void SurveyOpenTTD(JsonRef survey)
 {
 	survey["version"]["revision"] = std::string(_openttd_revision);
 	survey["version"]["modified"] = _openttd_revision_modified;
@@ -241,7 +223,7 @@ void SurveyOpenTTD(nlohmann::json &survey)
  *
  * @param survey The JSON object.
  */
-void SurveyGameSession(nlohmann::json &survey)
+void SurveyGameSession(JsonRef survey)
 {
 	survey["id"] = GetSavegameId();
 	survey["seconds"] = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - _game_session_stats.start_time).count();
@@ -255,7 +237,7 @@ void SurveyGameSession(nlohmann::json &survey)
  *
  * @param survey The JSON object.
  */
-void SurveyConfiguration(nlohmann::json &survey)
+void SurveyConfiguration(JsonRef survey)
 {
 	survey["network"] = _networking ? (_network_server ? "server" : "client") : "no";
 	if (_current_language != nullptr) {
@@ -298,7 +280,7 @@ void SurveyConfiguration(nlohmann::json &survey)
  *
  * @param survey The JSON object.
  */
-void SurveyFont(nlohmann::json &survey)
+void SurveyFont(JsonRef survey)
 {
 	survey["small"] = FontCache::Get(FS_SMALL)->GetFontName();
 	survey["medium"] = FontCache::Get(FS_NORMAL)->GetFontName();
@@ -311,31 +293,9 @@ void SurveyFont(nlohmann::json &survey)
  *
  * @param survey The JSON object.
  */
-void SurveyCompanies(nlohmann::json &survey)
+void SurveyCompanies(JsonRef survey)
 {
-	for (const Company *c : Company::Iterate()) {
-		auto &company = survey[fmt::format("{}", c->index.base())];
-		const AIInfo *info = AI::GetInfo(c->index);
-		if (info == nullptr) {
-			company["type"] = "human";
-		} else {
-			company["type"] = "ai";
-			company["script"] = fmt::format("{}.{}", info->GetName(), info->GetVersion());
-		}
-
-		for (VehicleType type = VEH_BEGIN; type < VEH_COMPANY_END; type++) {
-			uint amount = c->Record().group_all[type].num_vehicle;
-			company["vehicles"][_vehicle_type_to_string[type]] = amount;
-		}
-
-		company["infrastructure"]["road"] = c->Record().infrastructure.GetRoadTotal();
-		company["infrastructure"]["tram"] = c->Record().infrastructure.GetTramTotal();
-		company["infrastructure"]["rail"] = c->Record().infrastructure.GetRailTotal();
-		company["infrastructure"]["signal"] = c->Record().infrastructure.signal;
-		company["infrastructure"]["water"] = c->Record().infrastructure.water;
-		company["infrastructure"]["station"] = c->Record().infrastructure.station;
-		company["infrastructure"]["airport"] = c->Record().infrastructure.airport;
-	}
+	openttd_rust_survey_companies(survey.Get(), &GetRustClockServices());
 }
 
 /**
@@ -343,15 +303,9 @@ void SurveyCompanies(nlohmann::json &survey)
  *
  * @param survey The JSON object.
  */
-void SurveyTimers(nlohmann::json &survey)
+void SurveyTimers(JsonRef survey)
 {
-	survey["ticks"] = TimerGameTick::counter;
-
-	TimerGameEconomy::YearMonthDay economy_ymd = TimerGameEconomy::ConvertDateToYMD(TimerGameEconomy::date);
-	survey["economy"] = fmt::format("{:04}-{:02}-{:02} ({})", economy_ymd.year, economy_ymd.month + 1, economy_ymd.day, TimerGameEconomy::date_fract);
-
-	TimerGameCalendar::YearMonthDay ymd = TimerGameCalendar::ConvertDateToYMD(TimerGameCalendar::date);
-	survey["calendar"] = fmt::format("{:04}-{:02}-{:02} ({})", ymd.year, ymd.month + 1, ymd.day, TimerGameCalendar::date_fract);
+	openttd_rust_survey_timers(survey.Get(), &GetRustClockServices());
 }
 
 /**
@@ -359,26 +313,9 @@ void SurveyTimers(nlohmann::json &survey)
  *
  * @param survey The JSON object.
  */
-void SurveyGrfs(nlohmann::json &survey)
+void SurveyGrfs(JsonRef survey)
 {
-	for (const auto &c : _grfconfig) {
-		auto grfid = fmt::format("{:08x}", std::byteswap(c->ident.grfid));
-		auto &grf = survey[std::move(grfid)];
-
-		grf["md5sum"] = FormatArrayAsHex(c->ident.md5sum);
-		grf["status"] = c->status;
-
-		if ((c->palette & GRFP_GRF_MASK) == GRFP_GRF_UNSET) grf["palette"] = "unset";
-		if ((c->palette & GRFP_GRF_MASK) == GRFP_GRF_DOS) grf["palette"] = "dos";
-		if ((c->palette & GRFP_GRF_MASK) == GRFP_GRF_WINDOWS) grf["palette"] = "windows";
-		if ((c->palette & GRFP_GRF_MASK) == GRFP_GRF_ANY) grf["palette"] = "any";
-
-		if ((c->palette & GRFP_BLT_MASK) == GRFP_BLT_UNSET) grf["blitter"] = "unset";
-		if ((c->palette & GRFP_BLT_MASK) == GRFP_BLT_32BPP) grf["blitter"] = "32bpp";
-
-		grf["is_static"] = c->flags.Test(GRFConfigFlag::Static);
-		grf["parameters"] = std::span<const uint32_t>(c->param);
-	}
+	openttd_rust_survey_grfs(survey.Get());
 }
 
 /**
@@ -386,11 +323,19 @@ void SurveyGrfs(nlohmann::json &survey)
  *
  * @param survey The JSON object.
  */
-void SurveyGameScript(nlohmann::json &survey)
+void SurveyGameScript(JsonRef survey)
 {
-	if (Game::GetInfo() == nullptr) return;
+	openttd_rust_survey_game_script(survey.Get());
+}
 
-	survey = fmt::format("{}.{}", Game::GetInfo()->GetName(), Game::GetInfo()->GetVersion());
+/**
+ * Writes the gamelog data to the buffer.
+ *
+ * @param survey The JSON object.
+ */
+void SurveyGamelog(JsonRef survey)
+{
+	openttd_rust_survey_gamelog(survey.Get());
 }
 
 /**
@@ -398,7 +343,7 @@ void SurveyGameScript(nlohmann::json &survey)
  *
  * @param survey The JSON object.
  */
-void SurveyLibraries(nlohmann::json &survey)
+void SurveyLibraries(JsonRef survey)
 {
 #ifdef WITH_ALLEGRO
 	survey["allegro"] = std::string(allegro_id);
@@ -465,18 +410,17 @@ void SurveyLibraries(nlohmann::json &survey)
  *
  * @param survey The JSON object.
  */
-void SurveyPlugins(nlohmann::json &survey)
+void SurveyPlugins(JsonRef survey)
 {
 	auto _plugins = SocialIntegration::GetPlugins();
 
 	for (auto &plugin : _plugins) {
-		auto &platform = survey[plugin->social_platform];
-		platform.push_back({
-			{"name", plugin->name},
-			{"version", plugin->version},
-			{"basepath", plugin->basepath},
-			{"state", plugin->state},
-		});
+		auto platform = survey[plugin->social_platform];
+		auto entry = platform.Append();
+		entry["name"] = plugin->name;
+		entry["version"] = plugin->version;
+		entry["basepath"] = plugin->basepath;
+		entry["state"] = PluginStateToString(plugin->state);
 	}
 }
 
@@ -485,24 +429,10 @@ void SurveyPlugins(nlohmann::json &survey)
  *
  * For example, 16751108096 would become 16 GiB.
  *
+ * @param survey The JSON object to set to the textual representation.
  * @param memory The bytes of memory.
- * @return std::string A textual representation.
  */
-std::string SurveyMemoryToText(uint64_t memory)
+void SurveyMemoryToText(JsonRef survey, uint64_t memory)
 {
-	memory = memory / 1024; // KiB
-	memory = CeilDiv(memory, 1024); // MiB
-
-	/* Anything above 512 MiB we represent in GiB. */
-	if (memory > 512) {
-		return fmt::format("{} GiB", CeilDiv(memory, 1024));
-	}
-
-	/* Anything above 64 MiB we represent in a multiplier of 128 MiB. */
-	if (memory > 64) {
-		return fmt::format("{} MiB", Ceil(memory, 128));
-	}
-
-	/* Anything else in a multiplier of 4 MiB. */
-	return fmt::format("{} MiB", Ceil(memory, 4));
+	openttd_rust_survey_memory_to_text(survey.Get(), memory);
 }

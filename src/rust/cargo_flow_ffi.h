@@ -39,8 +39,6 @@ void openttd_rust_flow_append_share(OpenTTDCargoFlow *flow, uint16_t st, uint32_
 uint32_t openttd_rust_flow_get_unrestricted(const OpenTTDCargoFlow *flow);
 OpenTTDCargoShare openttd_rust_flow_shares_begin(const OpenTTDCargoFlow *flow);
 OpenTTDCargoShare openttd_rust_flow_shares_next(const OpenTTDCargoFlow *flow, uint32_t key);
-OpenTTDCargoFlowMap *openttd_rust_flow_map_new();
-void openttd_rust_flow_map_destroy(OpenTTDCargoFlowMap *map);
 OpenTTDCargoOrigin openttd_rust_flow_map_begin(const OpenTTDCargoFlowMap *map);
 OpenTTDCargoOrigin openttd_rust_flow_map_find(const OpenTTDCargoFlowMap *map, uint16_t origin);
 OpenTTDCargoOrigin openttd_rust_flow_map_next(const OpenTTDCargoFlowMap *map, uint16_t origin);
@@ -48,8 +46,6 @@ OpenTTDCargoOrigin openttd_rust_flow_map_next(const OpenTTDCargoFlowMap *map, ui
 uint8_t openttd_rust_flow_map_insert(OpenTTDCargoFlowMap *map, uint16_t origin, const OpenTTDCargoFlow *flow);
 uint32_t openttd_rust_flow_map_get_flow(const OpenTTDCargoFlowMap *map);
 uint32_t openttd_rust_flow_map_get_flow_via(const OpenTTDCargoFlowMap *map, uint16_t via);
-uint32_t openttd_rust_flow_map_get_flow_from(const OpenTTDCargoFlowMap *map, uint16_t from);
-uint32_t openttd_rust_flow_map_get_flow_from_via(const OpenTTDCargoFlowMap *map, uint16_t from, uint16_t via);
 /* LinkGraphJob::~LinkGraphJob after the join: the CleaningPool() return, the abort assertion and
  * the publication of the job's flows to the stations. */
 void openttd_rust_flow_apply(const struct OpenTTDCargoFlowServices *services, struct OpenTTDLinkGraphJobRecord *job);

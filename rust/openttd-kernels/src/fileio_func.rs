@@ -25,7 +25,7 @@ use crate::industrytype::NativeVec;
 use crate::news_func::Sink;
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
-use crate::stdio::{FileHandle, SEEK_END, SEEK_SET, ottd2fs};
+use crate::stdio::{FileHandle, SEEK_END, SEEK_SET, ottd2fs, position_to_size};
 use crate::tar_type::{TarFileListEntry, with_tar_filelist};
 use std::ffi::c_void;
 
@@ -59,10 +59,6 @@ crate::base_bitset_type::impl_enum_bitset!(
 );
 
 /// `PATHSEPCHAR`: `\` on Windows, else `/`.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "PATHSEPCHAR is an ASCII char in the original"
-)]
 pub(crate) const PATHSEPCHAR: u8 = std::path::MAIN_SEPARATOR as u8;
 
 /// `_subdirs` with `/` where the original has `PATHSEP`.
@@ -93,13 +89,13 @@ static SEARCHPATHS: GameState<[Vec<u8>; Searchpath::NUM_SEARCHPATHS]> =
     GameState::new([const { Vec::new() }; Searchpath::NUM_SEARCHPATHS]);
 
 /// `_valid_searchpaths`, which C++ reads in place.
-#[unsafe(export_name = "openttd_rust_valid_searchpaths")]
+#[unsafe(export_name = "_valid_searchpaths")]
 #[expect(unsafe_code, reason = "a static C++ reads by its symbol")]
 static VALID_SEARCHPATHS: GameState<NativeVec<Searchpath>> = GameState::new(NativeVec::new());
 
 /// `_personal_dir`: custom directory for personal settings, saves, newgrf, etc. C++ reads it in
 /// place, a crash handler included.
-#[unsafe(export_name = "openttd_rust_personal_dir")]
+#[unsafe(export_name = "_personal_dir")]
 #[expect(unsafe_code, reason = "a static C++ reads by its symbol")]
 static PERSONAL_DIR: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
 
@@ -113,11 +109,16 @@ pub(crate) fn do_scan_working_directory() -> bool {
     unsafe { *DO_SCAN_WORKING_DIRECTORY.get() }
 }
 
-/// `_searchpaths[sp]`.
-#[expect(unsafe_code, reason = "a copy of the static's path")]
+/// Read `_searchpaths[sp]` in place; `read` stores no search path.
+#[expect(unsafe_code, reason = "a borrow of the static's path")]
+fn with_searchpath<R>(sp: Searchpath, read: impl FnOnce(&[u8]) -> R) -> R {
+    // SAFETY: As `do_scan_working_directory`; the borrow ends with `read`.
+    read(unsafe { &(&*SEARCHPATHS.get())[sp.index()] })
+}
+
+/// A copy of `_searchpaths[sp]`.
 fn searchpath(sp: Searchpath) -> Vec<u8> {
-    // SAFETY: As `do_scan_working_directory`; the borrow ends with the copy.
-    unsafe { (&*SEARCHPATHS.get())[sp.index()].clone() }
+    with_searchpath(sp, <[u8]>::to_vec)
 }
 
 /// `_searchpaths[sp] = path`.
@@ -183,7 +184,9 @@ fn fio_find_full_path(subdir: Subdirectory, filename: &[u8]) -> Vec<u8> {
         }
         // Be, as opening files, aware that sometimes the filename might be in uppercase when it
         // is in lowercase on the disk. Of course Windows doesn't care about casing.
-        if cfg!(not(windows)) && strtolower(&mut buf, searchpath(sp).len() - 1) && file_exists(&buf)
+        if cfg!(not(windows))
+            && strtolower(&mut buf, with_searchpath(sp, <[u8]>::len) - 1)
+            && file_exists(&buf)
         {
             return buf;
         }
@@ -195,6 +198,7 @@ fn fio_find_full_path(subdir: Subdirectory, filename: &[u8]) -> Vec<u8> {
 /// `FioGetDirectory`: the directory of `subdir` in the search path.
 pub(crate) fn fio_get_directory(sp: Searchpath, subdir: Subdirectory) -> Vec<u8> {
     native_assert!(subdir < Subdirectory::NUM_SUBDIRS);
+    native_assert!(sp.index() < Searchpath::NUM_SEARCHPATHS);
 
     let mut directory = searchpath(sp);
     directory.extend(with_pathsep(SUBDIRS[subdir.index()]));
@@ -218,10 +222,6 @@ fn fio_find_directory(subdir: Subdirectory) -> Vec<u8> {
 }
 
 /// `FioFOpenFileSp`: open the file in `subdir` of one search path.
-#[expect(
-    clippy::cast_sign_loss,
-    reason = "FioFOpenFileSp stores ftell's long in a size_t"
-)]
 fn fio_fopen_file_sp(
     filename: &[u8],
     mode: &[u8],
@@ -242,7 +242,7 @@ fn fio_fopen_file_sp(
         let offset = if subdir == Subdirectory::NO_DIRECTORY {
             0
         } else {
-            searchpath(sp).len() - 1
+            with_searchpath(sp, <[u8]>::len) - 1
         };
         if strtolower(&mut buf, offset) {
             f = FileHandle::open(&buf, mode);
@@ -251,7 +251,7 @@ fn fio_fopen_file_sp(
     if let (Some(f), Some(filesize)) = (&mut f, filesize) {
         // Find the size of the file
         f.seek(0, SEEK_END);
-        *filesize = f.tell() as usize;
+        *filesize = position_to_size(f.tell());
         f.seek(0, SEEK_SET);
     }
     f
@@ -373,7 +373,12 @@ fn fio_remove(filename: &[u8]) -> bool {
     });
     match removed {
         Ok(()) => true,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
             debug!(
                 misc,
                 0,
@@ -415,10 +420,6 @@ fn sanitize_filename(filename: &mut [u8]) {
 /// # Safety
 /// `allocate` returns as many writable bytes as it is asked for.
 #[expect(unsafe_code, reason = "a read into the caller's raw memory")]
-#[expect(
-    clippy::cast_sign_loss,
-    reason = "ReadFileToMem stores ftell's long in a size_t"
-)]
 unsafe fn read_file_to_mem(
     filename: &[u8],
     maxsize: usize,
@@ -427,7 +428,7 @@ unsafe fn read_file_to_mem(
     let mut input = FileHandle::open(filename, b"rb")?;
 
     input.seek(0, SEEK_END);
-    let len = input.tell() as usize;
+    let len = position_to_size(input.tell());
     input.seek(0, SEEK_SET);
     if len > maxsize {
         return None;

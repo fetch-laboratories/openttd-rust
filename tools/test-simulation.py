@@ -34,6 +34,7 @@ from simulation import (
     community_newgrf,
     configuration,
     console_settings,
+    downloads,
     engines,
     legacy_saves,
     newgrf_loading,
@@ -3373,8 +3374,9 @@ class DrawingWorkloadTests(unittest.TestCase):
     def test_profiled_launch_counts_drawing_in_both_builds(self) -> None:
         from simulation import drawing
 
-        (scenario,) = cast(list[simulate.Scenario], drawing.scenarios(False))
-        self.assertIn(scenario, simulate.scenario_list(False))
+        (scenario,) = (
+            s for s in simulate.scenario_list(False) if s["name"] == drawing.NAME
+        )
         self.assertIn(scenario["name"], ir.PROFILED)
         for reference in (True, False):
             self.assertEqual(
@@ -3390,16 +3392,39 @@ class DrawingWorkloadTests(unittest.TestCase):
         self.assertEqual(command[command.index("-b") + 1], drawing.BLITTER)
         self.assertEqual(plan["env"]["SDL_VIDEODRIVER"], "dummy")
 
+    def test_each_scenario_names_and_requires_its_own_blitter(self) -> None:
+        from simulation import drawing
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for scenario in drawing.scenarios(False):
+                name = scenario["name"]
+                blitter = name.removeprefix("draw-")
+                if name == drawing.NAME:
+                    blitter = drawing.BLITTER
+                self.assertEqual(
+                    drawing.game_args(scenario), ["-b", blitter, "-d", "driver=1"]
+                )
+                message = "dbg: [driver:1] Successfully loaded blitter '{}'\n"
+                (root / "stderr.log").write_text(message.format(blitter))
+                drawing.check_blitter(scenario, dict(dir=root))
+                for other in ("", message.format("null")):
+                    (root / "stderr.log").write_text(other)
+                    with self.assertRaisesRegex(RuntimeError, "no message"):
+                        drawing.check_blitter(scenario, dict(dir=root))
+
     def test_images_compare_byte_for_byte_and_require_equal_graphics(self) -> None:
         from simulation import drawing
 
-        scenario = dict(draw=True)
+        scenario = dict(draw=True, name=drawing.NAME)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for role in ("reference", "candidate"):
                 (root / role / "baseset").mkdir(parents=True)
                 (root / role / "baseset/opengfx.grf").write_bytes(b"gfx")
                 (root / role / "screenshot").mkdir()
+                loaded = f"Successfully loaded blitter '{drawing.BLITTER}'"
+                (root / role / "stderr.log").write_text(f"dbg: [driver:1] {loaded}\n")
             builds = {role: root / role for role in ("reference", "candidate")}
             save = simulate.ROOT / "migration/saves/padhattan-ridge-1996.sav"
             prepared = drawing.prepare(
@@ -3572,18 +3597,14 @@ class CommunityInputTests(unittest.TestCase):
             cache = root / ".local/community-ai" / package.filename
             for invalid in (True, False):
 
-                def download(
-                    command: list[str], *, check: bool, invalid: bool = invalid
-                ) -> None:
-                    Path(command[-1]).write_bytes(b"corrupt" if invalid else payload)
+                def download(_url: str, path: Path, invalid: bool = invalid) -> None:
+                    path.write_bytes(b"corrupt" if invalid else payload)
 
                 with (
                     self.subTest(invalid=invalid),
                     patch.object(simulate, "ROOT", root),
                     patch.object(community_ai, "packages", return_value=[package]),
-                    patch.object(
-                        community_ai.subprocess, "run", side_effect=download
-                    ) as curl,
+                    patch.object(downloads, "download", side_effect=download) as curl,
                 ):
                     if invalid:
                         with self.assertRaisesRegex(

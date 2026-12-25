@@ -19,6 +19,7 @@ use crate::base_station_base;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
 use crate::company_type::CompanyID;
+use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::error::{WarningLevel, show_error_message};
 use crate::map_func::{Map, World};
 use crate::openttd::GameMode;
@@ -31,6 +32,7 @@ use crate::order_func::{
 };
 use crate::pool::PoolId;
 use crate::raw_field::{read_field, write_field};
+use crate::script_object::PackCommand;
 use crate::services::{ByteSpan, CommandCost};
 use crate::session::game_mode;
 use crate::settings_type::TimekeepingUnits;
@@ -843,11 +845,20 @@ pub(crate) fn cmd_change_setting(
 
 /// Arguments of `CmdChangeCompanySetting`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdChangeCompanySetting {
+pub(crate) struct CmdChangeCompanySetting<T = ByteSpan> {
     /// The name of the company setting to change.
-    pub(crate) name: ByteSpan,
+    pub(crate) name: T,
     /// The new value for the setting.
     pub(crate) value: i32,
+}
+
+impl PackCommand for CmdChangeCompanySetting<&[u8]> {
+    const PACKED_SIZE: usize = 5;
+    const HAS_STRINGS: bool = true;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_string(self.name)
+            .write_u32(self.value.cast_unsigned());
+    }
 }
 
 /// `CmdChangeCompanySetting`: change one of the per-company settings. The new value is properly

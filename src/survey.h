@@ -10,24 +10,25 @@
 #ifndef SURVEY_H
 #define SURVEY_H
 
-#include "3rdparty/nlohmann/json.hpp"
+#include "rust/json.hpp"
 
-std::string SurveyMemoryToText(uint64_t memory);
+void SurveyMemoryToText(JsonRef survey, uint64_t memory);
 
-void SurveyCompanies(nlohmann::json &survey);
-void SurveyCompiler(nlohmann::json &survey);
-void SurveyGameSession(nlohmann::json &survey);
-void SurveyConfiguration(nlohmann::json &survey);
-void SurveyFont(nlohmann::json &survey);
-void SurveyGameScript(nlohmann::json &survey);
-void SurveyGrfs(nlohmann::json &survey);
-void SurveyLibraries(nlohmann::json &survey);
-void SurveyPlugins(nlohmann::json &survey);
-void SurveyOpenTTD(nlohmann::json &survey);
-void SurveySettings(nlohmann::json &survey, bool skip_if_default);
-void SurveyTimers(nlohmann::json &survey);
+void SurveyCompanies(JsonRef survey);
+void SurveyCompiler(JsonRef survey);
+void SurveyGameSession(JsonRef survey);
+void SurveyConfiguration(JsonRef survey);
+void SurveyFont(JsonRef survey);
+void SurveyGameScript(JsonRef survey);
+void SurveyGamelog(JsonRef survey);
+void SurveyGrfs(JsonRef survey);
+void SurveyLibraries(JsonRef survey);
+void SurveyPlugins(JsonRef survey);
+void SurveyOpenTTD(JsonRef survey);
+void SurveySettings(JsonRef survey, bool skip_if_default);
+void SurveyTimers(JsonRef survey);
 
 /* Defined in os/<os>/survey_<os>.cpp. */
-void SurveyOS(nlohmann::json &json);
+void SurveyOS(JsonRef json);
 
 #endif /* SURVEY_H */

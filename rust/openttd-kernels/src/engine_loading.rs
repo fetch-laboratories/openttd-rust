@@ -66,6 +66,9 @@ pub struct Services {
     /// The shared table.
     pub(crate) shared: *const Shared,
 
+    /// The after-load table, for `ReloadNewGRFData`, resolved at the call: its initialiser
+    /// reaches this table.
+    after_load: extern "C" fn() -> *const crate::afterload::sequence::Services,
     /// `_engine_pool.CleanPool()`.
     clean_pool: extern "C" fn(),
     /// `new Engine(type, internal_id)`: the new engine's record.
@@ -80,8 +83,6 @@ pub struct Services {
     pub(crate) is_valid_image_index_ship: extern "C" fn(u8) -> bool,
     /// `IsValidImageIndex<VEH_TRAIN>` (`train_cmd.cpp`), over `_engine_sprite_base`.
     pub(crate) is_valid_image_index_train: extern "C" fn(u8) -> bool,
-    /// `ReloadNewGRFData` (`saveload/afterload.cpp`).
-    reload_newgrf_data: extern "C" fn(),
 }
 
 impl Services {
@@ -107,6 +108,7 @@ pub(crate) const TEST_TABLE: Services = Services {
     identity: &crate::test_tables::COMPANY_IDENTITY,
     resolver: std::ptr::null(),
     shared: &crate::test_tables::SHARED,
+    after_load: crate::test_tables::unreachable0,
     clean_pool: crate::test_tables::unreachable0,
     construct: crate::test_tables::unreachable2,
     construct_at: crate::test_tables::unreachable3,
@@ -114,8 +116,15 @@ pub(crate) const TEST_TABLE: Services = Services {
     is_valid_image_index_road: crate::test_tables::unreachable1,
     is_valid_image_index_ship: crate::test_tables::unreachable1,
     is_valid_image_index_train: crate::test_tables::unreachable1,
-    reload_newgrf_data: crate::test_tables::unreachable0,
 };
+
+#[cfg(test)]
+impl Services {
+    /// This table over the shared table `shared`, for tests outside this module.
+    pub(crate) const fn with_shared(self, shared: *const Shared) -> Self {
+        Self { shared, ..self }
+    }
+}
 
 /* EngineOverrideManager (engine.cpp) */
 
@@ -261,6 +270,7 @@ pub(crate) fn set_id(
 /// `EngineOverrideManager::ResetToCurrentNewGRFConfig`: tries to reset the engine mapping to
 /// match the current `NewGRF` configuration. This is only possible when there are currently
 /// no vehicles in the game. Returns false if resetting failed due to present vehicles.
+#[expect(unsafe_code, reason = "the process-lifetime after-load table")]
 pub(crate) fn reset_to_current_newgrf_config(s: &Services) -> bool {
     let mut from = 0_u32;
     while let Some(v) = (s.shared().vehicle_next)(from) {
@@ -272,7 +282,10 @@ pub(crate) fn reset_to_current_newgrf_config(s: &Services) -> bool {
 
     // Reset the engines, they will get new EngineIDs
     reset_to_default_mapping();
-    (s.reload_newgrf_data)();
+    // Only a company vehicle reaches an error of the two vehicle phases.
+    // SAFETY: The table names the process-lifetime after-load table (the module's contract).
+    crate::afterload::sequence::reload_newgrf_data(unsafe { &*(s.after_load)() })
+        .expect("no company vehicle exists");
 
     true
 }
@@ -1529,6 +1542,7 @@ crate::abi::layouts! {
         identity,
         resolver,
         shared,
+        after_load,
         clean_pool,
         construct,
         construct_at,
@@ -1536,7 +1550,6 @@ crate::abi::layouts! {
         is_valid_image_index_road,
         is_valid_image_index_ship,
         is_valid_image_index_train,
-        reload_newgrf_data,
     };
     "EngineIDMapping" ["engine_loading"] => EngineIDMapping { grfid, internal_id, r#type => type, substitute_id, engine };
     "OpenTTDEngineMappingView" ["engine_loading"] => MappingView { data, size };

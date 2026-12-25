@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file script_vehicle_ffi.h Rust-owned `ScriptVehicle` and vehicle list bodies, and the predicates of `ScriptBaseStation`, `ScriptGameSettings`, `ScriptGroup` and `ScriptWaypoint` they call; see `script_vehicle.rs`, `script_vehiclelist.rs`, `script_basestation.rs`, `script_gamesettings.rs`, `script_group.rs` and `script_waypoint.rs`. */
+/** @file script_vehicle_ffi.h Rust-owned `ScriptVehicle` and vehicle list bodies, and the predicates of `ScriptBaseStation`, `ScriptGameSettings` and `ScriptWaypoint` they call; see `script_vehicle.rs`, `script_vehiclelist.rs`, `script_basestation.rs`, `script_gamesettings.rs` and `script_waypoint.rs`. */
 #ifndef OPENTTD_RUST_SCRIPT_VEHICLE_FFI_H
 #define OPENTTD_RUST_SCRIPT_VEHICLE_FFI_H
 #include <stdint.h>
@@ -71,7 +71,6 @@ void OPENTTD_RUST_CALL openttd_rust_script_vehicle_list_default_group(const Open
 
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_base_station_is_valid(const OpenTTDScriptHostServices *, uint16_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_game_settings_is_disabled_vehicle_type(const OpenTTDScriptHostServices *, uint32_t);
-uint8_t OPENTTD_RUST_CALL openttd_rust_script_group_is_valid_group(const OpenTTDScriptHostServices *, uint16_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_waypoint_is_valid(const OpenTTDScriptHostServices *, uint16_t);
 }
 #endif /* OPENTTD_RUST_SCRIPT_VEHICLE_FFI_H */

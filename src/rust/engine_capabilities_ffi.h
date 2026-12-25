@@ -16,7 +16,6 @@ struct OpenTTDEngineCapabilitiesServices {
 };
 const OpenTTDEngineCapabilitiesServices &GetRustEngineCapabilitiesServices() noexcept;
 extern "C" {
-void openttd_rust_engine_copy_temp_data(const OpenTTDEngineCapabilitiesServices *);
 void openttd_rust_engine_reset_temp_data();
 uint32_t openttd_rust_engine_grfid(const OpenTTDEngineCapabilitiesServices *, const OpenTTDEngine *);
 int64_t openttd_rust_engine_running_cost(const OpenTTDEngineCapabilitiesServices *, const OpenTTDEngine *);
@@ -32,13 +31,9 @@ extern "C++" inline bool openttd_rust_engine_can_carry(const OpenTTDEngineCapabi
 uint32_t openttd_rust_engine_capacity(const OpenTTDEngineCapabilitiesServices *, const OpenTTDEngine *, const OpenTTDVehicle *, uint16_t *);
 uint8_t openttd_rust_engine_refittable_abi(const OpenTTDEngineCapabilitiesServices *, uint16_t);
 extern "C++" inline bool openttd_rust_engine_refittable(const OpenTTDEngineCapabilitiesServices *a0, uint16_t a1) { return openttd_rust_engine_refittable_abi(a0, a1) != 0; }
-uint32_t openttd_rust_articulated_count(const OpenTTDEngineCapabilitiesServices *, uint16_t, bool);
 void openttd_rust_articulated_capacity(const OpenTTDEngineCapabilitiesServices *, uint16_t, uint32_t *);
-uint64_t openttd_rust_articulated_cargoes(const OpenTTDEngineCapabilitiesServices *, uint16_t);
 uint8_t openttd_rust_articulated_refittable_abi(const OpenTTDEngineCapabilitiesServices *, uint16_t);
 extern "C++" inline bool openttd_rust_articulated_refittable(const OpenTTDEngineCapabilitiesServices *a0, uint16_t a1) { return openttd_rust_articulated_refittable_abi(a0, a1) != 0; }
-void openttd_rust_articulated_refit_masks(const OpenTTDEngineCapabilitiesServices *, uint16_t, bool, uint64_t *, uint64_t *);
 uint64_t openttd_rust_articulated_refit_union(const OpenTTDEngineCapabilitiesServices *, uint16_t, bool);
-uint64_t openttd_rust_articulated_live_cargoes(const OpenTTDEngineCapabilitiesServices *, const OpenTTDVehicle *, uint8_t *);
 }
 #endif

@@ -15,12 +15,6 @@
 struct Town;
 struct OpenTTDCommandServices;
 
-/** Narrow observations, acquired only at the phase that uses these fields. */
-struct OpenTTDHouseLoopTile { uint8_t age; bool completed, lift_has_destination; };
-struct OpenTTDHouseLift { uint8_t position, destination; bool has_destination; };
-struct OpenTTDHouseConstruction { uint16_t house; uint8_t tick; bool completed; };
-struct OpenTTDHouseCache { uint16_t house, town; bool completed; };
-struct OpenTTDHouseAge { uint8_t age; bool completed; };
 struct OpenTTDHouseServices;
 /* Resolver and AnimationBase services live beside their native templates. */
 
@@ -31,6 +25,5 @@ void openttd_rust_house_accepted_prototype(const OpenTTDTownLeaves *, const Open
 void openttd_rust_house_place(const OpenTTDTownLeaves *, const OpenTTDSharedServices *, OpenTTDCommandCost *, uint16_t flags, uint32_t tile, uint16_t house, bool is_protected, bool replace);
 void openttd_rust_house_produced(const OpenTTDTownLeaves *, const OpenTTDSharedServices *, uint32_t tile, uint32_t *produced);
 void openttd_rust_house_rebuild_caches(const OpenTTDTownLeaves *, const OpenTTDSharedServices *);
-void openttd_rust_house_update_all(const OpenTTDTownLeaves *, const OpenTTDSharedServices *);
 }
 #endif /* RUST_HOUSE_FFI_H */

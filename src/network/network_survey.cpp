@@ -22,12 +22,17 @@
 
 NetworkSurveyHandler _survey = {};
 
-NLOHMANN_JSON_SERIALIZE_ENUM(NetworkSurveyHandler::Reason, {
-	{NetworkSurveyHandler::Reason::PREVIEW, "preview"},
-	{NetworkSurveyHandler::Reason::LEAVE, "leave"},
-	{NetworkSurveyHandler::Reason::EXIT, "exit"},
-	{NetworkSurveyHandler::Reason::CRASH, "crash"},
-})
+/** The text of each NetworkSurveyHandler::Reason. */
+static std::string_view SurveyReasonToString(NetworkSurveyHandler::Reason reason)
+{
+	switch (reason) {
+		default:
+		case NetworkSurveyHandler::Reason::PREVIEW: return "preview";
+		case NetworkSurveyHandler::Reason::LEAVE: return "leave";
+		case NetworkSurveyHandler::Reason::EXIT: return "exit";
+		case NetworkSurveyHandler::Reason::CRASH: return "crash";
+	}
+}
 
 /**
  * Create the payload for the survey.
@@ -38,10 +43,10 @@ NLOHMANN_JSON_SERIALIZE_ENUM(NetworkSurveyHandler::Reason, {
  */
 std::string NetworkSurveyHandler::CreatePayload(Reason reason, bool for_preview)
 {
-	nlohmann::json survey;
+	Json survey;
 
 	survey["schema"] = NETWORK_SURVEY_VERSION;
-	survey["reason"] = reason;
+	survey["reason"] = SurveyReasonToString(reason);
 	survey["date"] = fmt::format("{:%Y-%m-%d %H:%M:%S} (UTC)", fmt::gmtime(time(nullptr)));
 
 #ifdef SURVEY_KEY
@@ -54,7 +59,7 @@ std::string NetworkSurveyHandler::CreatePayload(Reason reason, bool for_preview)
 	SurveyGameSession(survey["session"]);
 
 	{
-		auto &info = survey["info"];
+		auto info = survey["info"];
 		SurveyOS(info["os"]);
 		SurveyOpenTTD(info["openttd"]);
 		SurveyConfiguration(info["configuration"]);
@@ -65,7 +70,7 @@ std::string NetworkSurveyHandler::CreatePayload(Reason reason, bool for_preview)
 	}
 
 	{
-		auto &game = survey["game"];
+		auto game = survey["game"];
 		SurveyTimers(game["timers"]);
 		SurveyCompanies(game["companies"]);
 		SurveySettings(game["settings"], false);
@@ -75,7 +80,7 @@ std::string NetworkSurveyHandler::CreatePayload(Reason reason, bool for_preview)
 
 	/* For preview, we indent with 4 whitespaces to make things more readable. */
 	int indent = for_preview ? 4 : -1;
-	return survey.dump(indent);
+	return survey.Dump(indent);
 }
 
 /**

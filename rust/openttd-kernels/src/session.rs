@@ -175,6 +175,8 @@ pub struct Services {
     pub publish_settings: extern "C" fn(),
     /// `InitializeRailGUI()`.
     pub rail_gui: extern "C" fn(),
+    /// `ReinitGuiAfterToggleElrail(disable)`.
+    pub reinit_gui_after_toggle_elrail: extern "C" fn(bool),
     /// `DebugSendRemoteMessages()`.
     pub remote_messages: extern "C" fn(),
     /// `_file_to_saveload.SetMode(FIOS_TYPE_INVALID, SLO_INVALID)`.
@@ -191,8 +193,6 @@ pub struct Services {
     pub set_company_settings: extern "C" fn(*mut crate::settings_table::CompanySettings),
     /// `BaseSounds::ini_set = BaseSounds::GetUsedSet()->name`.
     pub set_sound_ini_set: extern "C" fn(),
-    /// `SettingsDisableElrail(new_value)`.
-    pub settings_elrail: extern "C" fn(bool),
     /// `SocialIntegration::RunCallbacks()`.
     pub social_callbacks: extern "C" fn(),
     /// `UpdateSocialIntegration(game_mode)`.
@@ -287,13 +287,13 @@ impl Services {
     }
     /// The clocks' table.
     #[expect(unsafe_code, reason = "the process-lifetime table C++ binds")]
-    fn clock(&self) -> &crate::timer_game_common::ClockServices {
+    pub(crate) fn clock(&self) -> &crate::timer_game_common::ClockServices {
         // SAFETY: As `company`.
         unsafe { &*self.clock }
     }
     /// The engine loader's table.
     #[expect(unsafe_code, reason = "the process-lifetime table C++ binds")]
-    fn engines(&self) -> &crate::engine_loading::Services {
+    pub(crate) fn engines(&self) -> &crate::engine_loading::Services {
         // SAFETY: As `company`.
         unsafe { &*self.engines }
     }
@@ -776,7 +776,7 @@ impl<'a> Session<'a> {
     pub(crate) fn make_new_game_done(&self) -> Outcome {
         let s = self.s;
         let settings = s.shared().settings();
-        (s.settings_elrail)(settings.disable_elrails());
+        crate::elrail::settings_disable_elrail(s, i32::from(settings.disable_elrails()));
 
         /* In a dedicated server, the server does not play */
         if !(s.has_gui)() {
@@ -1672,6 +1672,7 @@ crate::abi::layouts! {
         publish_old_settings,
         publish_settings,
         rail_gui,
+        reinit_gui_after_toggle_elrail,
         remote_messages,
         reset_file_mode,
         reset_session_stats,
@@ -1679,7 +1680,6 @@ crate::abi::layouts! {
         scripts_enabled,
         set_company_settings,
         set_sound_ini_set,
-        settings_elrail,
         social_callbacks,
         social_mode,
         sound,

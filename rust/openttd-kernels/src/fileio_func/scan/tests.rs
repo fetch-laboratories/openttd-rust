@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::fileio_func::fixture::{TestSearchPaths, tar_entry};
-use crate::fileio_func::tar::openttd_rust_tar_scanner_add_file;
+use crate::fileio_func::tar;
 use crate::test_kit::TestDir;
 
 /// Records each file, and stops after `limit` of them.
@@ -57,7 +57,6 @@ fn scan(limit: usize) -> (Result<u32, ScanEnd>, Vec<String>) {
 }
 
 #[test]
-#[expect(unsafe_code, reason = "calls the export over live bytes")]
 fn a_scan_enters_folders_tars_and_the_old_directory() {
     let dir = TestDir::new();
     let _paths = TestSearchPaths::new(&[&dir]);
@@ -67,8 +66,7 @@ fn a_scan_enters_folders_tars_and_the_old_directory() {
     dir.write("data/d.grf", b"");
     let tar = [tar_entry("e.grf", b'0', b""), tar_entry("e.txt", b'0', b"")];
     let tar = dir.write("t.tar", &tar.concat());
-    // SAFETY: The name is live for the call.
-    unsafe { openttd_rust_tar_scanner_add_file(Subdirectory::NEWGRF_DIR, ByteSpan::of(&tar)) };
+    assert!(tar::add_file(Subdirectory::NEWGRF_DIR, &tar));
     let (result, names) = scan(usize::MAX);
     assert_eq!(result.expect("a scan"), 4);
     assert_eq!(names, ["a.GRF", "d.grf", "deep/b.grf", "t.tar/e.grf"]);

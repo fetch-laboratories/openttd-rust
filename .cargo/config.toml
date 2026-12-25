@@ -1,0 +1,14 @@
+# Cargo runs every test binary through tools/test_processes.py, which gives
+# each test a process of its own (#1440): ported C++ globals are process-wide
+# statics, and tests run as threads of one process raced on them.
+#
+# Cargo resolves a runner's program but not its arguments, which it passes
+# from the package's folder; [env] makes the script's path absolute.
+[env]
+OPENTTD_TEST_PROCESSES = { value = "tools/test_processes.py", relative = true }
+
+[target.'cfg(unix)']
+runner = ["python3", "-c", "import os, runpy; runpy.run_path(os.environ['OPENTTD_TEST_PROCESSES'], run_name='__main__')"]
+
+[target.'cfg(windows)']
+runner = ["python", "-c", "import os, runpy; runpy.run_path(os.environ['OPENTTD_TEST_PROCESSES'], run_name='__main__')"]

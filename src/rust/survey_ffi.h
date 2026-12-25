@@ -1,0 +1,19 @@
+/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
+/** @file survey_ffi.h The parts of the survey whose state Rust owns (survey.rs), for survey.cpp. */
+#ifndef RUST_SURVEY_FFI_H
+#define RUST_SURVEY_FFI_H
+#include "call_ffi.h"
+#include <stdint.h>
+struct OpenTTDClockServices;
+struct OpenTTDRustJson;
+
+/* Each entry fills a live null value, or assigns to it. */
+extern "C" {
+void OPENTTD_RUST_CALL openttd_rust_survey_companies(OpenTTDRustJson *survey, const OpenTTDClockServices *services);
+void OPENTTD_RUST_CALL openttd_rust_survey_game_script(OpenTTDRustJson *survey);
+void OPENTTD_RUST_CALL openttd_rust_survey_gamelog(OpenTTDRustJson *survey);
+void OPENTTD_RUST_CALL openttd_rust_survey_grfs(OpenTTDRustJson *survey);
+void OPENTTD_RUST_CALL openttd_rust_survey_memory_to_text(OpenTTDRustJson *survey, uint64_t memory);
+void OPENTTD_RUST_CALL openttd_rust_survey_timers(OpenTTDRustJson *survey, const OpenTTDClockServices *services);
+}
+#endif /* RUST_SURVEY_FFI_H */

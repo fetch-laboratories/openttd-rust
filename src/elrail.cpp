@@ -63,6 +63,8 @@
 #include "company_base.h"
 #include "newgrf_railtype.h"
 
+#include "rust/session_ffi.h"
+
 #include "table/elrail_data.h"
 
 #include "safeguards.h"
@@ -574,51 +576,5 @@ void DrawRailCatenary(const TileInfo *ti)
 
 void SettingsDisableElrail(int32_t new_value)
 {
-	bool disable = (new_value != 0);
-	UpdateDisableElrailSettingState(disable, true);
-}
-
-void UpdateDisableElrailSettingState(bool disable, bool update_vehicles)
-{
-	/* walk through all train engines */
-	for (Engine *e : Engine::IterateType(VEH_TRAIN)) {
-		RailVehicleInfo *rv_info = &e->VehInfo<RailVehicleInfo>();
-		/* update railtype of engines intended to use elrail */
-		if (rv_info->intended_railtypes.Test(RAILTYPE_ELECTRIC)) {
-			rv_info->railtypes.Set(RAILTYPE_ELECTRIC, !disable);
-			rv_info->railtypes.Set(RAILTYPE_RAIL, disable || rv_info->intended_railtypes.Test(RAILTYPE_RAIL));
-		}
-	}
-
-	/* when disabling elrails, make sure that all existing trains can run on
-	 *  normal rail too */
-	if (disable) {
-		for (Train *t : Train::Iterate()) {
-			if (t->GetRailTypes().Test(RAILTYPE_ELECTRIC)) {
-				/* this railroad vehicle is now compatible only with elrail,
-				 *  so add there also normal rail compatibility */
-				t->SetCompatibleRailTypes(t->GetCompatibleRailTypes().Set(RAILTYPE_RAIL));
-				t->SetRailTypes(t->GetRailTypes().Reset(RAILTYPE_ELECTRIC));
-				t->SetRailTypes(t->GetRailTypes().Set(RAILTYPE_RAIL));
-				t->SetTrainFlag(VehicleRailFlag::AllowedOnNormalRail);
-			}
-		}
-	}
-
-	/* Fix the total power and acceleration for trains */
-	if (update_vehicles) {
-		for (Train *t : Train::Iterate()) {
-			/* power and acceleration is cached only for front engines */
-			if (t->IsFrontEngine()) {
-				t->ConsistChanged(CCF_TRACK);
-			}
-		}
-	}
-
-	for (Company *c : Company::Iterate()) c->Record().avail_railtypes = GetCompanyRailTypes(c->index);
-
-	/* This resets the _last_built_railtype, which will be invalid for electric
-	 * rails. It may have unintended consequences if that function is ever
-	 * extended, though. */
-	ReinitGuiAfterToggleElrail(disable);
+	openttd_rust_settings_disable_elrail(&GetRustSessionServices(), new_value);
 }

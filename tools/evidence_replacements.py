@@ -12,12 +12,15 @@ make only there (for example glibc locale behaviour), "64-bit" for oracles whose
 size_t-dependent outputs were captured on a 64-bit original.
 
 Use rust:<lib or auto-discovered integration target>:<exact test name>.
+A case:DRIVER: LINE identity retires part of a comparison that keeps running: LINE
+is the summary line harness-inventory.json recorded before the transfer.
 Every observation needs a destination. Review establishes that these names carry
 all original observations; registration establishes that they actually execute.
 No manifest is needed until a component transfers evidence.
 """
 
 import argparse
+import itertools
 import json
 import os
 import re
@@ -109,6 +112,78 @@ def rust_selector(check: str, root: Path = ROOT) -> list[str]:
     return ["--test", target, name]
 
 
+PUBLIC = r"(?:pub(?:\([^)]*\))? )?"
+
+
+def module_line(lines: list[str], indent: str, name: str) -> tuple[int, str] | None:
+    """Where a module is declared at this indent, and whether its body follows (`{`) or
+    is in another file (`;`)."""
+    for number, line in enumerate(lines):
+        if f"mod {name}" in line and (
+            end := re.match(rf"{indent}{PUBLIC}mod {name}\s*([;{{])", line)
+        ):
+            return number, end[1]
+    return None
+
+
+def runs_as_test(lines: list[str], indent: str, name: str) -> bool:
+    """Whether a function of this name at this indent is a test that is not ignored."""
+    for number, line in enumerate(lines):
+        if not line.startswith(indent) or f"fn {name}(" not in line:
+            continue
+        if not re.match(rf"{PUBLIC}fn {name}\(", line[len(indent) :]):
+            continue
+        above = number
+        while above and not re.fullmatch(r"|.*[;{}]", lines[above - 1].strip()):
+            above -= 1
+        attributes = "\n".join(lines[above:number])
+        if "#[test]" in attributes and "#[ignore" not in attributes:
+            return True
+    return False
+
+
+def has_test(check: str, root: Path) -> bool:
+    """Whether the sources hold the test a check names, and not as an ignored one.
+
+    Reads text alone, by the indents that `cargo fmt` gives: CTest runs Cargo for each
+    check, so it finds a name that matches nothing only after the native build (#1411)."""
+    _, target, name = check.split(":", 2)
+    *modules, function = name.split("::")
+    crate = root / "rust/openttd-kernels"
+    file = crate / ("src/lib.rs" if target == "lib" else f"tests/{target}.rs")
+    if not file.is_file():
+        file = crate / f"tests/{target}/main.rs"
+    if not file.is_file():
+        return False
+    # Where the files of the current module's own modules are.
+    folder = file.parent
+    lines, indent = file.read_text(encoding="utf-8").splitlines(), ""
+    for module in modules:
+        declared = module_line(lines, indent, module)
+        if declared is None:
+            return False
+        number, end = declared
+        if end == "{":
+            # `mod name {}` closes on its own line.
+            rest = [] if lines[number].endswith("}") else lines[number + 1 :]
+            body = itertools.takewhile(f"{indent}}}".__ne__, rest)
+            lines, indent = list(body), indent + "    "
+            folder /= module
+            continue
+        path = re.fullmatch(r'\s*#\[path = "([^"]+)"\]', lines[number - 1])
+        if path:
+            file = file.parent / path[1]
+            folder = file.parent
+        else:
+            file, folder = folder / f"{module}.rs", folder / module
+            if not file.is_file():
+                file = folder / "mod.rs"
+        if not file.is_file():
+            return False
+        lines, indent = file.read_text(encoding="utf-8").splitlines(), ""
+    return runs_as_test(lines, indent, function)
+
+
 def destination_errors(
     check: str, default: Sequence[str] | None, root: Path
 ) -> list[str]:
@@ -121,6 +196,8 @@ def destination_errors(
             rust_selector(check, root)
         except ValueError as error:
             return [str(error)]
+        if not has_test(check, root):
+            return [f"no such Rust test, or an ignored one: {check}"]
     return []
 
 
@@ -135,7 +212,7 @@ def errors(
     for record in records:
         for retired in record["retires"]:
             if not re.fullmatch(
-                r"(?:source|target|ctest|comparison|scenario):.+", retired
+                r"(?:source|target|ctest|case|comparison|scenario):.+", retired
             ):
                 found.append(f"invalid retired evidence identity: {retired}")
             if retired in owners:

@@ -2,7 +2,6 @@
 //! Tests of the order in which files are opened, and of the small file operations.
 
 use super::fixture::{TestSearchPaths, tar_entry};
-use super::tar::openttd_rust_tar_scanner_add_file;
 use super::*;
 use crate::test_kit::TestDir;
 
@@ -14,13 +13,6 @@ fn contents(filename: &str, subdir: Subdirectory) -> Option<String> {
     let mut buffer = vec![0; size];
     assert_eq!(f.read(&mut buffer), size);
     Some(String::from_utf8(buffer).expect("text"))
-}
-
-/// Add the tar at `name` to the lists of `subdir`.
-#[expect(unsafe_code, reason = "calls the export over live bytes")]
-fn add_tar(subdir: Subdirectory, name: &[u8]) -> bool {
-    // SAFETY: `name` is live for the call.
-    unsafe { openttd_rust_tar_scanner_add_file(subdir, ByteSpan::of(name)) != 0 }
 }
 
 #[test]
@@ -35,7 +27,7 @@ fn a_file_opens_from_the_paths_then_the_tar_then_the_old_directories() {
         ]
         .concat(),
     );
-    assert!(add_tar(Subdirectory::BASESET_DIR, &tar));
+    assert!(tar::add_file(Subdirectory::BASESET_DIR, &tar));
 
     let baseset = Subdirectory::BASESET_DIR;
     second.write("data/set.tar/dir/a", b"data");
@@ -123,7 +115,7 @@ fn a_failed_name_is_tried_in_lower_case() {
         Some("x")
     );
     let found = fio_find_full_path(Subdirectory::SAVE_DIR, b"NAME");
-    assert_eq!(found, [&path[..], b"save/name"].concat());
+    assert_eq!(found, [path.as_slice(), b"save/name"].concat());
     assert_eq!(fio_find_full_path(Subdirectory::SAVE_DIR, b"other"), b"");
 }
 

@@ -22,6 +22,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Protocol
 
 import evidence_replacements
+import reference_build
 import vcs
 from simulation.configuration import Configuration, configure
 from validation_execution import (
@@ -320,6 +321,18 @@ def shared_test_archive_option(action: str, instruction_mode: bool) -> str:
     return f"-D{SHARED_TEST_ARCHIVE}={'OFF' if separate else 'ON'}"
 
 
+def debug_info_options(action: str, instruction_mode: bool) -> list[str]:
+    """The candidate's C and C++ debug level. An ordinary local build keeps line
+    tables alone (`-g1`): a crash's stacks and a sanitizer's report need no more,
+    GCC emits the same code, and each compile takes about 20% less CPU (#1438).
+    A speed count asks for CMake's own `-g` again, since it shares build-rust
+    and records the cache and the executable; CI and `tools` keep their default."""
+    if action == "tools" or "GITHUB_ACTIONS" in os.environ:
+        return []
+    flags = f"-O2 {'-g' if instruction_mode else '-g1'} -DNDEBUG"
+    return [f"-DCMAKE_{lang}_FLAGS_RELWITHDEBINFO={flags}" for lang in ("C", "CXX")]
+
+
 CCACHE_POLICY = {
     "compiler_check": "content",
     "direct_mode": "true",
@@ -563,10 +576,15 @@ def ensure_reference() -> None:
         )
     if git("rev-parse", "HEAD", cwd=REFERENCE) != BASELINE["commit"]:
         raise RuntimeError("Reference checkout differs from migration/baseline.json")
-    if git("status", "--porcelain", "--untracked-files=all", cwd=REFERENCE):
+    # Under the shared lock too, where Git must not refresh the index.
+    status = ("status", "--porcelain", "--untracked-files=all")
+    if git("--no-optional-locks", *status, cwd=REFERENCE):
         raise RuntimeError(
             "Reference checkout has changes; restore the original before comparison"
         )
+
+
+GRAPHICS = "baseset/opengfx"
 
 
 def supply_graphics(build: Path) -> None:
@@ -581,7 +599,7 @@ def supply_graphics(build: Path) -> None:
         raise RuntimeError(
             "OpenGFX is needed for regression games; install it (see docs/rust-migration.md)"
         )
-    destination = build / "baseset/opengfx"
+    destination = build / GRAPHICS
     destination.parent.mkdir(parents=True, exist_ok=True)
     if not destination.exists():
         destination.symlink_to(source, target_is_directory=True)
@@ -683,16 +701,129 @@ def _build_targets(name: str, args: argparse.Namespace) -> list[str]:
     return targets
 
 
+def configure_command(
+    execution: Execution, name: str, build: Path, common: list[str]
+) -> list[str]:
+    args = execution.args
+    extra = (
+        []
+        if name == "reference"
+        else [
+            "-DBINARY_NAME=openttd-rust",
+            shared_test_archive_option(args.action, execution.instruction_mode),
+            *debug_info_options(args.action, execution.instruction_mode),
+            *deps_build_options(),
+        ]
+    )
+    if args.action == "tools":
+        extra.append("-DOPTION_TOOLS_ONLY=ON")
+    source = str(game_source(name))
+    return ["cmake", "-S", source, "-B", str(build), *common, *extra]
+
+
+def game_source(name: str) -> Path:
+    return REFERENCE.resolve() if name == "reference" else ROOT
+
+
+def build_game(
+    execution: Execution, name: str, build: Path, common: list[str], env: dict[str, str]
+) -> None:
+    """Configure and build one game under its lock."""
+    args, run, report = execution.args, execution.run, execution.report
+    source = game_source(name)
+    configure = configure_command(execution, name, build, common)
+    # Ninja reruns CMake itself when any CMake input changes, so an
+    # explicit configure is only needed when the cache lacks a requested value.
+    if configured_as(build, source, configure, env):
+        print(
+            f"{name}-configure: CMakeCache already matches; reusing {build}",
+            flush=True,
+        )
+    else:
+        run(f"{name}-configure", configure)
+    report[f"{name}_compiler_settings"] = verify_compiler_cache_options(
+        build, execution.cache_executable
+    )
+    if name == "candidate":
+        report["rust_configuration"] = rust_configuration(build)
+    if args.action != "tools":
+        supply_graphics(build)
+    # Sanitized trees build only the game and its runtime data: the test
+    # executables would also run under ASan during test discovery.
+    run(
+        f"{name}-build",
+        [
+            "cmake",
+            "--build",
+            str(build),
+            "--parallel",
+            str(args.jobs),
+            *_build_targets(name, args),
+        ],
+    )
+    sanitized_rust_tests(execution, name, build)
+    if execution.instruction_mode:
+        record_instruction_build(report, build, source, name, env)
+
+
+def stale_reference(
+    execution: Execution, build: Path, common: list[str], env: dict[str, str]
+) -> str | None:
+    """What a build of the reference would still do, or None; writes nothing there."""
+    from simulation.instructions import RECORD, build_record
+
+    ensure_reference()
+    source = game_source("reference")
+    configure = configure_command(execution, "reference", build, common)
+    if not configured_as(build, source, configure, env):
+        return "not configured as asked"
+    if not (build / GRAPHICS).exists():
+        return "no graphics"
+    ninja = cmake_cache(build)["CMAKE_MAKE_PROGRAM"]
+    targets = [
+        argument
+        for argument in _build_targets("reference", execution.args)
+        if argument != "--target"
+    ]
+    if reason := reference_build.outdated(build, source, ninja, targets):
+        return reason
+    if execution.instruction_mode:
+        record = build / RECORD
+        now = build_record(build, source, "reference", env)
+        if not record.is_file() or record.read_text() != now:
+            return "its instruction record is not of this build"
+    execution.report["reference_compiler_settings"] = verify_compiler_cache_options(
+        build, execution.cache_executable
+    )
+    return None
+
+
+def build_reference(execution: Execution, build: Path, common: list[str]) -> None:
+    """Build the reference, or find under the shared lock that it is built: preflights
+    hold that lock for minutes, and nearly every run finds it so (#1411).
+
+    A stale one waits for the lock inside its build slot. Taken before the slot, the
+    lock could wait for a slot whose holder, a preflight, waits for the lock."""
+    env = execution.select_role("reference")
+    for shared in (True, False):
+        with reference_lock(shared=shared):
+            # Asked again under the exclusive lock: another run may have built it.
+            reason = stale_reference(execution, build, common, env)
+            if reason is None:
+                print(f"reference-build: nothing to do; reusing {build}", flush=True)
+                return
+            print(f"reference-build: stale: {reason}", flush=True)
+            if not shared:
+                build_game(execution, "reference", build, common, env)
+
+
 def build_games(execution: Execution) -> None:
     """Configure and build each game under a build slot, taken before the
     build locks; a caller's games run after the slot is released."""
     with build_slot(f"migration.py {execution.args.action}"):
         execution.choose_jobs()
-        args, run = execution.args, execution.run
-        builds, report = execution.builds, execution.report
+        args, builds = execution.args, execution.builds
         cache_executable = execution.cache_executable
-        instruction_mode = execution.instruction_mode
-        select_role = execution.select_role
         common = [
             "-G",
             "Ninja",
@@ -728,69 +859,16 @@ def build_games(execution: Execution) -> None:
             ]
         common.extend(compiler_cache_options(cache_executable))
         for name, build in builds.items():
-            with (
-                reference_lock()
-                if name == "reference" and args.action != "coverage"
-                else candidate_lock(build)
-            ):
+            if name == "reference" and args.action != "coverage":
+                build_reference(execution, build, common)
+                continue
+            with candidate_lock(build):
                 # Other worktrees rebuild the shared pinned reference concurrently;
                 # its record stays bound to the executable digest instead.
                 if name != "reference":
                     (build / "instruction-build.json").unlink(missing_ok=True)
-                env = select_role(name)
-                source = REFERENCE.resolve() if name == "reference" else ROOT
-                extra = (
-                    []
-                    if name == "reference"
-                    else [
-                        "-DBINARY_NAME=openttd-rust",
-                        shared_test_archive_option(args.action, instruction_mode),
-                        *deps_build_options(),
-                    ]
-                )
-                if args.action == "tools":
-                    extra.append("-DOPTION_TOOLS_ONLY=ON")
-                configure = [
-                    "cmake",
-                    "-S",
-                    str(source),
-                    "-B",
-                    str(build),
-                    *common,
-                    *extra,
-                ]
-                # Ninja reruns CMake itself when any CMake input changes, so an
-                # explicit configure is only needed when the cache lacks a requested value.
-                if configured_as(build, source, configure, env):
-                    print(
-                        f"{name}-configure: CMakeCache already matches; reusing {build}",
-                        flush=True,
-                    )
-                else:
-                    run(f"{name}-configure", configure)
-                report[f"{name}_compiler_settings"] = verify_compiler_cache_options(
-                    build, cache_executable
-                )
-                if name == "candidate":
-                    report["rust_configuration"] = rust_configuration(build)
-                if args.action != "tools":
-                    supply_graphics(build)
-                # Sanitized trees build only the game and its runtime data: the test
-                # executables would also run under ASan during test discovery.
-                run(
-                    f"{name}-build",
-                    [
-                        "cmake",
-                        "--build",
-                        str(build),
-                        "--parallel",
-                        str(args.jobs),
-                        *_build_targets(name, args),
-                    ],
-                )
-                sanitized_rust_tests(execution, name, build)
-                if instruction_mode:
-                    record_instruction_build(report, build, source, name, env)
+                env = execution.select_role(name)
+                build_game(execution, name, build, common, env)
 
 
 # Where crash_stacks.py writes a crashed test binary's full stacks.
@@ -798,16 +876,11 @@ CRASH_STACKS = "crash-stacks"
 
 
 def crash_runner(stacks: Path) -> list[str]:
-    """Cargo's runner for Linux test binaries: crash_stacks.py prints every
-    thread's stack when one dies by a signal (#1012)."""
-    runner = json.dumps([sys.executable, str(ROOT / "tools/crash_stacks.py")])
-    return [
-        "env",
-        f"CRASH_STACKS_DIR={stacks}",
-        "cargo",
-        "--config",
-        f"target.'cfg(target_os = \"linux\")'.runner = {runner}",
-    ]
+    """Cargo with CRASH_STACKS_DIR set: the runner `.cargo/config.toml` names,
+    tools/test_processes.py, then prints every thread's stack when a Linux test
+    dies by a signal (#1012). Passing crash_stacks.py as a second runner would
+    make Cargo refuse two matching runners."""
+    return ["env", f"CRASH_STACKS_DIR={stacks}", "cargo"]
 
 
 def with_crash_stacks(name: str, text: str, evidence: Path) -> str:
@@ -1597,7 +1670,8 @@ def main() -> None:
         command_deep(args, simulate_args, parser)
     started = time.monotonic()
     if args.action != "rust-checks":
-        with reference_lock():
+        # One that is there is only checked (#1411).
+        with reference_lock(shared=REFERENCE.exists()):
             ensure_reference()
     env = environment()
     # `build --instructions` builds the instruction games without profiling;

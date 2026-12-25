@@ -63,26 +63,4 @@ inline uint8_t GetObjectRandomBits(Tile t)
 }
 
 
-/**
- * Make an Object tile.
- * @param t      The tile to make and object tile.
- * @param o      The new owner of the tile.
- * @param index  Index to the object.
- * @param wc     Water class for this object.
- * @param random Random data to store on the tile
- */
-inline void MakeObject(Tile t, Owner o, ObjectID index, WaterClass wc, uint8_t random)
-{
-	SetTileType(t, MP_OBJECT);
-	SetTileOwner(t, o);
-	SetWaterClass(t, wc);
-	t.m2() = index.base();
-	t.m3() = random;
-	t.m4() = 0;
-	t.m5() = index.base() >> 16;
-	SB(t.m6(), 2, 6, 0);
-	t.m7() = 0;
-	t.m8() = 0;
-}
-
 #endif /* OBJECT_MAP_H */

@@ -292,36 +292,6 @@ public:
 	{
 		return this->Map::size();
 	}
-
-	/**
-	 * Get a pair of iterators specifying a range of items with equal keys.
-	 * @param key Key to look for.
-	 * @return Range of items with given key.
-	 */
-	std::pair<iterator, iterator> equal_range(const Tkey &key)
-	{
-		MapIterator begin(this->lower_bound(key));
-		if (begin != this->Map::end() && begin->first == key) {
-			MapIterator end = begin;
-			return std::make_pair(begin, ++end);
-		}
-		return std::make_pair(begin, begin);
-	}
-
-	/**
-	 * Get a pair of constant iterators specifying a range of items with equal keys.
-	 * @param key Key to look for.
-	 * @return Constant range of items with given key.
-	 */
-	std::pair<const_iterator, const_iterator> equal_range(const Tkey &key) const
-	{
-		ConstMapIterator begin(this->lower_bound(key));
-		if (begin != this->Map::end() && begin->first == key) {
-			ConstMapIterator end = begin;
-			return std::make_pair(begin, ++end);
-		}
-		return std::make_pair(begin, begin);
-	}
 };
 
 #endif /* MULTIMAP_HPP */

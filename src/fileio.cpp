@@ -42,7 +42,7 @@ static std::string_view FileView(OpenTTDByteSpan span)
 }
 
 /** #OpenTTDPathSink that stores a path in a std::string. */
-static void OPENTTD_RUST_CALL AssignPath(void *target, const uint8_t *bytes, size_t length)
+static void OPENTTD_RUST_CALL AssignPath(void *target, const uint8_t *bytes, size_t length) noexcept
 {
 	static_cast<std::string *>(target)->assign(reinterpret_cast<const char *>(bytes), length);
 }
@@ -139,7 +139,7 @@ void AppendPathSeparator(std::string &buf)
 	if (buf.back() != PATHSEPCHAR) buf.push_back(PATHSEPCHAR);
 }
 
-/* static */ void OPENTTD_RUST_CALL ScanException::Failed(void *target, uint8_t step, int32_t code, OpenTTDByteSpan path)
+/* static */ void OPENTTD_RUST_CALL ScanException::Failed(void *target, uint8_t step, int32_t code, OpenTTDByteSpan path) noexcept
 {
 	std::error_code error_code(code, std::system_category());
 	auto &exception = static_cast<ScanException *>(target)->exception;
@@ -178,7 +178,7 @@ void AppendPathSeparator(std::string &buf)
 std::optional<std::vector<std::string>> GetTarFiles(Subdirectory subdir, std::string_view tar_filename)
 {
 	std::vector<std::string> files;
-	auto visit = [](void *target, const uint8_t *bytes, size_t length) {
+	auto visit = [](void *target, const uint8_t *bytes, size_t length) noexcept {
 		static_cast<std::vector<std::string> *>(target)->emplace_back(reinterpret_cast<const char *>(bytes), length);
 	};
 	if (openttd_rust_tar_files(subdir, FileSpan(tar_filename), visit, &files) == 0) return std::nullopt;
@@ -247,11 +247,11 @@ void DeterminePaths(std::string_view exe, bool only_local_path)
 #endif
 		.config_file = FileSpan(config_file),
 #if defined(_WIN32)
-		.determine_base_paths = [](OpenTTDByteSpan path) { DetermineBasePaths(FileView(path)); },
+		.determine_base_paths = [](OpenTTDByteSpan path) noexcept { DetermineBasePaths(FileView(path)); },
 #else
-		.determine_base_paths = [](OpenTTDByteSpan) {}, // Rust has the body.
+		.determine_base_paths = [](OpenTTDByteSpan) noexcept {}, // Rust has the body.
 #endif
-		.set_config_dir = [](OpenTTDByteSpan span) {
+		.set_config_dir = [](OpenTTDByteSpan span) noexcept {
 			std::string config_dir{FileView(span)};
 			if (_config_file.empty()) _config_file = config_dir + "openttd.cfg";
 			_highscore_file = config_dir + "hs.dat";
@@ -287,7 +287,7 @@ void SanitizeFilename(std::string &filename)
 std::unique_ptr<char[]> ReadFileToMem(const std::string &filename, size_t &lenp, size_t maxsize)
 {
 	std::unique_ptr<char[]> mem;
-	auto allocate = [](void *target, size_t len) {
+	auto allocate = [](void *target, size_t len) noexcept {
 		auto &mem = *static_cast<std::unique_ptr<char[]> *>(target);
 		mem = std::make_unique<char[]>(len + 1); // Zeroed, so the data ends in a NUL.
 		return reinterpret_cast<uint8_t *>(mem.get());
@@ -304,7 +304,7 @@ struct ScanFrame : ScanException {
 	OpenTTDFileScanner Scanner()
 	{
 		return {
-			.add_file = [](void *target, Subdirectory subdir, OpenTTDByteSpan filename, size_t basepath_length, OpenTTDByteSpan tar_filename) -> uint8_t {
+			.add_file = [](void *target, Subdirectory subdir, OpenTTDByteSpan filename, size_t basepath_length, OpenTTDByteSpan tar_filename) noexcept -> uint8_t {
 				auto &frame = *static_cast<ScanFrame *>(target);
 				try {
 					return frame.add_file(subdir, filename, basepath_length, tar_filename) ? 1 : 0;
@@ -313,7 +313,7 @@ struct ScanFrame : ScanException {
 					return 2;
 				}
 			},
-			.failed = [](void *target, uint8_t step, int32_t code, OpenTTDByteSpan path) { ScanException::Failed(static_cast<ScanException *>(static_cast<ScanFrame *>(target)), step, code, path); },
+			.failed = [](void *target, uint8_t step, int32_t code, OpenTTDByteSpan path) noexcept { ScanException::Failed(static_cast<ScanException *>(static_cast<ScanFrame *>(target)), step, code, path); },
 			.target = this,
 		};
 	}

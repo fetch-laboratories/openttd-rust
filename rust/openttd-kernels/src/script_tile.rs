@@ -79,6 +79,12 @@ impl TransportType {
     /// Tile with road.
     pub const TRANSPORT_ROAD: Self =
         Self(crate::transport_type::TransportType::TRANSPORT_ROAD.to_underlying() as i32);
+    /// Tile with navigable waterways.
+    pub const TRANSPORT_WATER: Self =
+        Self(crate::transport_type::TransportType::TRANSPORT_WATER.to_underlying() as i32);
+    /// Tile with airport.
+    pub const TRANSPORT_AIR: Self =
+        Self(crate::transport_type::TransportType::TRANSPORT_AIR.to_underlying() as i32);
 }
 
 /// `ScriptTile::BuildType`: get the base cost for building/clearing several things.
@@ -693,7 +699,7 @@ pub(crate) fn get_cargo_acceptance(
         tile,
         width as i32,
         height as i32,
-        if (c.c.modified_catchment)() {
+        if c.s.settings().modified_catchment() {
             radius as i32
         } else {
             CA_UNMODIFIED as i32
@@ -734,7 +740,7 @@ pub(crate) fn get_cargo_production(
         tile,
         width as i32,
         height as i32,
-        if (c.c.modified_catchment)() {
+        if c.s.settings().modified_catchment() {
             radius as i32
         } else {
             CA_UNMODIFIED as i32

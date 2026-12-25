@@ -118,14 +118,13 @@ pub(crate) fn closest_town_from_tile_in(
     tile: TileIndex,
     threshold: u32,
 ) -> *const Town {
-    let s = world.shared;
     match world.kind(tile) {
         TileType::MP_ROAD => {
             if world.is_road_depot(tile) {
                 return calc_closest_town_from_tile_in(world.dimensions, tile, threshold);
             }
             if !world.has_town_owned_road(tile) {
-                let tid = TownID::from_base((s.town_index)(tile.base()));
+                let tid = world.get_town_index(tile);
                 if tid == TownID::Invalid {
                     // In the case we are generating "many random towns", this value may be
                     // TownID::Invalid().
@@ -166,14 +165,6 @@ pub(crate) fn get_random_town(s: &Services) -> *mut Town {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_town_rebuild_index(s: *const Services) {
     rebuild_town_kdtree(unsafe { &*s });
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_calc_closest(
-    s: *const Services,
-    tile: u32,
-    threshold: u32,
-) -> *const Town {
-    calc_closest_town_from_tile(unsafe { &*s }, TileIndex::from_base(tile), threshold)
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_town_closest(

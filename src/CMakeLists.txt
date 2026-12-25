@@ -74,7 +74,6 @@ add_files(
     autoreplace_gui.cpp
     autoreplace_gui.h
     autoreplace_type.h
-    autoslope.h
     base_consist.h
     base_media_base.h
     base_media_func.h
@@ -189,9 +188,7 @@ add_files(
     fontcache.h
     framerate_gui.cpp
     framerate_type.h
-    gamelog.cpp
     gamelog.h
-    gamelog_internal.h
     genworld.cpp
     genworld.h
     genworld_gui.cpp

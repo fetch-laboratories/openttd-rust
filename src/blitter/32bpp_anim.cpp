@@ -8,6 +8,7 @@
 /** @file 32bpp_anim.cpp Implementation of the optimized 32 bpp blitter with animation support. */
 
 #include "../stdafx.h"
+#include "../debug.h"
 #include "../video/video_driver.hpp"
 #include "../palette_func.h"
 #include "32bpp_anim.hpp"
@@ -16,9 +17,6 @@
 #include "../table/sprites.h"
 
 #include "../safeguards.h"
-
-/** Instantiation of the 32bpp with animation blitter factory. */
-static FBlitter_32bppAnim iFBlitter_32bppAnim;
 
 template <BlitterMode mode>
 inline void Blitter_32bppAnim::Draw(const Blitter::BlitterParams *bp, ZoomLevel zoom)

@@ -37,6 +37,8 @@ common::timer_game!(
         SECONDS_PER_DAY,
         ORIGINAL_BASE_YEAR,
         ORIGINAL_MAX_YEAR,
+        ORIGINAL_END_YEAR,
+        DEF_END_YEAR,
         MAX_YEAR,
         MIN_YEAR,
         DAYS_TILL_ORIGINAL_BASE_YEAR,

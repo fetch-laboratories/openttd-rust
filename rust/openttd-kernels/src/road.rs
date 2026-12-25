@@ -372,13 +372,11 @@ pub(crate) fn clean_up_road_bits(
                             /* Always connective */
                             connective = true;
                         } else {
-                            let neighbour_rb = crate::road_map::get_any_road_bits(
-                                shared,
+                            let neighbour_rb = world.get_any_road_bits(
                                 neighbour_tile,
                                 RoadTramType::RTT_ROAD,
                                 false,
-                            ) | crate::road_map::get_any_road_bits(
-                                shared,
+                            ) | world.get_any_road_bits(
                                 neighbour_tile,
                                 RoadTramType::RTT_TRAM,
                                 false,
@@ -1039,7 +1037,7 @@ impl<'a> Game<'a> {
             let veh_len = self.get_road_veh_length(u);
             /* Verify length hasn't changed. */
             if same_length && veh_len != u32::from(u.gcache().cached_veh_length()) {
-                service!(self.vs.length_changed)(u);
+                crate::vehicle::vehicle_length_changed(self.vs, u);
             }
 
             let (u_cache, v_cache) = (u.gcache(), v.v.gcache());
@@ -1109,7 +1107,7 @@ impl<'a> Game<'a> {
 
         ClosestDepot::new(
             rfdd.tile,
-            DestinationID::from_base(service!(self.ss.depot_index)(rfdd.tile.base())),
+            DestinationID::from_base(self.world().get_depot_index(rfdd.tile).base()),
             false,
         )
     }
@@ -1878,12 +1876,9 @@ impl<'a> Game<'a> {
                 if road_type_is_tram(v.v.roadtype()) {
                     /* Trams may only reverse on a tile if it contains at least the straight
                      * trackbits or when it is a valid turning tile (i.e. one roadbit) */
-                    let rb = service!(crate::road_map::get_any_road_bits)(
-                        self.ss,
-                        tile,
-                        RoadTramType::RTT_TRAM,
-                        false,
-                    );
+                    let rb = self
+                        .world()
+                        .get_any_road_bits(tile, RoadTramType::RTT_TRAM, false);
                     let straight = crate::road_func::axis_to_road_bits(diag_dir_to_axis(enterdir));
                     reverse = ((rb & straight) == straight)
                         || (rb == crate::road_func::diag_dir_to_road_bits(enterdir));
@@ -2136,12 +2131,9 @@ impl<'a> Game<'a> {
         let required = REQUIRED_ROADBITS[usize::from(dir.to_underlying() & 0x07)];
 
         if (required
-            & service!(crate::road_map::get_any_road_bits)(
-                self.ss,
-                tile,
-                get_road_tram_type(v.v.roadtype()),
-                true,
-            ))
+            & self
+                .world()
+                .get_any_road_bits(tile, get_road_tram_type(v.v.roadtype()), true))
             == RoadBits::ROAD_NONE
         {
             dir = Trackdir::INVALID_TRACKDIR;
@@ -2356,8 +2348,7 @@ impl<'a> Game<'a> {
                                 needed,
                             )
                             || ((!needed
-                                & service!(crate::road_map::get_any_road_bits)(
-                                    self.ss,
+                                & self.world().get_any_road_bits(
                                     v.v.tile(),
                                     RoadTramType::RTT_TRAM,
                                     false,
@@ -2516,13 +2507,9 @@ impl<'a> Game<'a> {
             if road_type_is_tram(v.v.roadtype())
                 && !self.world().is_road_depot_tile(v.v.tile())
                 && crate::bitmath_func::has_exactly_one_bit(
-                    service!(crate::road_map::get_any_road_bits)(
-                        self.ss,
-                        v.v.tile(),
-                        RoadTramType::RTT_TRAM,
-                        true,
-                    )
-                    .to_underlying(),
+                    self.world()
+                        .get_any_road_bits(v.v.tile(), RoadTramType::RTT_TRAM, true)
+                        .to_underlying(),
                 )
             {
                 /*
@@ -3028,7 +3015,7 @@ impl<'a> Game<'a> {
             return;
         }
 
-        let depot = service!(self.ss.depot_index)(rfdd.tile.base());
+        let depot = self.world().get_depot_index(rfdd.tile).base();
 
         if v.v.current_order().is_type(OrderType::OT_GOTO_DEPOT)
             && v.v

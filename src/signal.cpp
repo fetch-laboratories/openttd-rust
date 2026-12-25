@@ -44,21 +44,21 @@ const OpenTTDSignalServices &GetRustSignalServices() noexcept
 
 void UpdateSignalsInBuffer()
 {
-	openttd_rust_signal_flush(&GetRustSharedServices(), &GetRustRailMapServices(), &_signal_services);
+	openttd_rust_signal_flush(&GetRustSharedServices(), &_signal_services);
 }
 void AddTrackToSignalBuffer(TileIndex tile, Track track, Owner owner)
 {
-	openttd_rust_signal_add_track(&GetRustSharedServices(), &GetRustRailMapServices(), &_signal_services, tile.base(), track, owner.base());
+	openttd_rust_signal_add_track(&GetRustSharedServices(), &_signal_services, tile.base(), track, owner.base());
 }
 void AddSideToSignalBuffer(TileIndex tile, DiagDirection side, Owner owner)
 {
-	openttd_rust_signal_add_side(&GetRustSharedServices(), &GetRustRailMapServices(), &_signal_services, tile.base(), side, owner.base());
+	openttd_rust_signal_add_side(&GetRustSharedServices(), &_signal_services, tile.base(), side, owner.base());
 }
 SigSegState UpdateSignalsOnSegment(TileIndex tile, DiagDirection side, Owner owner)
 {
-	return static_cast<SigSegState>(openttd_rust_signal_segment(&GetRustSharedServices(), &GetRustRailMapServices(), &_signal_services, tile.base(), side, owner.base()));
+	return static_cast<SigSegState>(openttd_rust_signal_segment(&GetRustSharedServices(), &_signal_services, tile.base(), side, owner.base()));
 }
 void SetSignalsOnBothDir(TileIndex tile, Track track, Owner owner)
 {
-	openttd_rust_signal_both(&GetRustSharedServices(), &GetRustRailMapServices(), &_signal_services, tile.base(), track, owner.base());
+	openttd_rust_signal_both(&GetRustSharedServices(), &_signal_services, tile.base(), track, owner.base());
 }

@@ -16,11 +16,11 @@
 //! `house_get_variable`, `house_get_debug_id`, `house_get_scope`, `town_get_scope`, and
 //! `get_simple_house_callback`.
 //!
-//! `ResolverServices` references `Leaves`, `Services`, `newgrf_storage::Services`, and native readers
-//! (`stage`, `age`, `random_bits`, `random_triggers`), backing the `extern "C"` exports
+//! `ResolverServices` references `Leaves`, `Services` and `newgrf_storage::Services`, backing the
+//! `extern "C"` exports
 //! (`openttd_rust_house_*`, `openttd_rust_town_variable`, `openttd_rust_town_scope*`).
 //! `HouseSpec` (`crate::house` / `crate::house_definition`) and `GRFFile` (`crate::newgrf`)
-//! records live in Rust and are viewed in place by C++; the storages of a town's `psa_list`, packed house tile fields, and C++-built resolver objects hosting optional town scopes
+//! records live in Rust and are viewed in place by C++; the storages of a town's `psa_list` and C++-built resolver objects hosting optional town scopes
 //! (bridged via `NativeTownHolder`) stay native.
 //!
 //! Access is serialized by the game-state mutex. `REGISTRY` must be installed on house reset
@@ -91,10 +91,6 @@ pub struct ResolverServices {
     pub(crate) towns: *const Leaves,
     pub(crate) shared: *const Services,
     storage: *const newgrf_storage::Services,
-    stage: extern "C" fn(u32) -> u8,
-    age: extern "C" fn(u32) -> i32,
-    random_bits: extern "C" fn(u32) -> u8,
-    random_triggers: extern "C" fn(u32) -> u8,
 }
 /// Test-only table for `crate::test_tables`; its private fields keep it in this module.
 #[cfg(test)]
@@ -102,10 +98,6 @@ pub(crate) const TEST_TABLE: ResolverServices = ResolverServices {
     towns: std::ptr::null(),
     shared: std::ptr::null(),
     storage: std::ptr::null(),
-    stage: crate::test_tables::unreachable1,
-    age: crate::test_tables::unreachable1,
-    random_bits: crate::test_tables::unreachable1,
-    random_triggers: crate::test_tables::unreachable1,
 };
 impl ResolverServices {
     pub(crate) fn shared(&self) -> &Services {
@@ -473,14 +465,6 @@ pub(crate) unsafe fn town_store_psa(
     // SAFETY: The scope's live town, to whose list no reference is held.
     unsafe { (*scope.town).psa_list.push(psa.shell()) };
 }
-/// `GetHouseRandomTriggers`.
-pub(super) fn get_house_random_triggers(s: &ResolverServices, t: TileIndex) -> HouseRandomTriggers {
-    HouseRandomTriggers::from_base((s.random_triggers)(t.base()))
-}
-/// `GetHouseRandomBits`.
-pub(super) fn get_house_random_bits(s: &ResolverServices, t: TileIndex) -> u8 {
-    (s.random_bits)(t.base())
-}
 /// `HouseScopeResolver::GetRandomBits`.
 ///
 /// # Safety
@@ -492,7 +476,11 @@ pub(crate) unsafe fn house_get_random_bits(s: &ResolverServices, scope: *const H
     if scope.not_yet_constructed {
         u32::from(scope.initial_random_bits)
     } else {
-        u32::from(get_house_random_bits(s, TileIndex::from_base(scope.tile)))
+        // SAFETY: The shared table lives for the process.
+        u32::from(
+            World::new(unsafe { &*s.shared })
+                .get_house_random_bits(TileIndex::from_base(scope.tile)),
+        )
     }
 }
 /// `HouseScopeResolver::GetRandomTriggers`.
@@ -509,7 +497,12 @@ pub(crate) unsafe fn house_get_random_triggers(
     if scope.not_yet_constructed {
         0
     } else {
-        u32::from(get_house_random_triggers(s, TileIndex::from_base(scope.tile)).base())
+        // SAFETY: The shared table lives for the process.
+        u32::from(
+            World::new(unsafe { &*s.shared })
+                .get_house_random_triggers(TileIndex::from_base(scope.tile))
+                .base(),
+        )
     }
 }
 /// `HouseScopeResolver::GetRandomBits`, for the C++ scope's override.
@@ -632,7 +625,6 @@ pub(crate) unsafe fn house_get_variable(
     available: *mut bool,
 ) -> u32 {
     let scope = unsafe { *scope };
-    let l = unsafe { &*s.towns };
     let shared = unsafe { &*s.shared };
     let tile = TileIndex::from_base(scope.tile);
     if tile == TileIndex::INVALID_TILE {
@@ -662,18 +654,17 @@ pub(crate) unsafe fn house_get_variable(
             }
         };
     }
-    let dimensions = OnceCell::new();
-    let map = || *dimensions.get_or_init(|| Map::from_log_x((l.map_log_x)()));
     // The query's reads and callbacks neither allocate the map nor yield. The descriptor is
     // loaded at its first use, so a variable whose helper loads its own loads it once.
     let loaded = OnceCell::new();
     let world = || loaded.get_or_init(|| World::new(shared));
+    let map = || world().dimensions;
     let is_house = |tile: TileIndex| world().is_tile_type(tile, TileType::MP_HOUSE);
     match variable {
         // Construction stage.
         0x40 => {
             let stage = if is_house(tile) {
-                u32::from((s.stage)(tile.base()))
+                u32::from(world().get_house_building_stage(tile))
             } else {
                 0
             };
@@ -682,7 +673,7 @@ pub(crate) unsafe fn house_get_variable(
         // Building age.
         0x41 => {
             if is_house(tile) {
-                (s.age)(tile.base()) as u32
+                world().get_house_age(tile).base() as u32
             } else {
                 0
             }
@@ -914,8 +905,7 @@ crate::abi::layouts! {
     "OpenTTDTownScope" ["probe"] => TownScope { town, readonly };
     "OpenTTDHouseScope" ["probe"] => HouseScope { town, watched_cargo_triggers, tile, view, house_id, initial_random_bits, not_yet_constructed };
     "OpenTTDHouseResolverServices" ["probe"] => ResolverServices {
-        towns, shared, storage, stage, age, random_bits,
-        random_triggers, };
+        towns, shared, storage, };
 }
 
 /// Immutable process-lifetime native leaves, installed on house-class reset
@@ -1552,6 +1542,27 @@ mod tests {
     static FAILED_ASSERTIONS: AtomicUsize = AtomicUsize::new(0);
     extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         FAILED_ASSERTIONS.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// `AllocateHouseClassID`: the class IDs of a file are its own, in the order the files ask
+    /// for them from 1 on, and start over at `ResetHouseClassIDs`.
+    #[test]
+    fn house_classes_are_numbered_per_file() {
+        let _guard = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (one, other) = (0x4091_2345, 0x4095_4321);
+        let allocate = |classes: &[(u8, u32)]| -> Vec<_> {
+            super::reset_house_classes();
+            classes
+                .iter()
+                .map(|(class, file)| super::allocate_house_class_id(*class, *file))
+                .collect()
+        };
+        assert_eq!(allocate(&[(42, one), (42, other), (42, one)]), [1, 2, 1]);
+        // Class 0 of file 0 is not the entry of `HOUSE_NO_CLASS`.
+        assert_eq!(allocate(&[(7, other), (42, one), (0, 0)]), [1, 2, 3]);
+        super::reset_house_classes();
     }
 
     /// `TownScopeResolver::StorePSA` and the `0x7C` case of `GetVariable`. A read-only

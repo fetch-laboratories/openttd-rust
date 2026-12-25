@@ -48,12 +48,5 @@ public:
 	using Blitter_32bppSSE2_Anim::LookupColourInPalette;
 };
 
-/** Factory for the SSE4 32 bpp blitter (with palette animation). */
-class FBlitter_32bppSSE4_Anim: public BlitterFactory {
-public:
-	FBlitter_32bppSSE4_Anim() : BlitterFactory("32bpp-sse4-anim", "32bpp SSE4 Blitter (palette animation)", HasCPUIDFlag(1, 2, 19)) {}
-	std::unique_ptr<Blitter> CreateInstance() override { return std::unique_ptr<Blitter>(static_cast<Blitter_32bppSSE2_Anim *>(new Blitter_32bppSSE4_Anim())); }
-};
-
 #endif /* WITH_SSE */
 #endif /* BLITTER_32BPP_SSE4_ANIM_HPP */

@@ -1427,3 +1427,6 @@ crate::abi::layouts! {
         company_dirty, depot_changed,
     };
 }
+
+#[cfg(test)]
+mod tests;

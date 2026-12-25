@@ -55,7 +55,6 @@ inline void AddGRFTextToList(GRFTextWrapper &list, std::string_view text_to_add)
 /** GRFTextWrapper's copy assignment: \a dst shares \a src's list. */
 inline void AssignGRFText(GRFTextWrapper &dst, const GRFTextWrapper &src) { openttd_rust_grf_text_wrapper_assign(&dst, &src); }
 
-StringID AddGRFString(uint32_t grfid, GRFStringID stringid, uint8_t langid, bool new_scheme, bool allow_newlines, std::string_view text_to_add, StringID def_string);
 StringID GetGRFStringID(uint32_t grfid, GRFStringID stringid);
 std::string_view GetGRFStringPtr(StringIndexInTab stringid);
 void SetCurrentGrfLangID(uint8_t language_id);

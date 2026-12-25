@@ -173,15 +173,4 @@ inline void MakeRailBridgeRamp(Tile t, Owner o, BridgeType bridgetype, DiagDirec
 	SetRailType(t, rt);
 }
 
-/**
- * Make a bridge ramp for aqueducts.
- * @param t          the tile to make a bridge ramp
- * @param o          the new owner of the bridge ramp
- * @param d          the direction this ramp must be facing
- */
-inline void MakeAqueductBridgeRamp(Tile t, Owner o, DiagDirection d)
-{
-	MakeBridgeRamp(t, o, 0, d, TRANSPORT_WATER);
-}
-
 #endif /* BRIDGE_MAP_H */

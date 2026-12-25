@@ -19,7 +19,7 @@ use crate::services_assert::native_assert;
 use crate::tile_cmd::may_animate_tile;
 use crate::tile_type::{TileIndex, TileType};
 use crate::{
-    industry::{ConstructionServices, Services as Industries, TileServices},
+    industry::{Services as Industries, TileServices},
     services::Services as Shared,
     town::Leaves,
 };
@@ -28,8 +28,6 @@ use std::mem::MaybeUninit;
 /// The native tables `AnimateTile` hands to the tile types' animation procs.
 #[repr(C)]
 pub struct Services {
-    /// `AnimateTile_Industry`'s construction table.
-    pub construction: *const ConstructionServices,
     /// `AnimateTile_Industry`'s industry table.
     pub industries: *const Industries,
     /// `AnimateTile_Industry`'s tile table.
@@ -262,12 +260,7 @@ pub(crate) fn animate_tile(a: &Services, map: &World<'_>, tile: TileIndex) {
         TileType::MP_HOUSE => unsafe { crate::town::house::animate(a.town, a.shared, tile) },
         // SAFETY: The installed table points at the process-lifetime industry tables.
         TileType::MP_INDUSTRY => unsafe {
-            crate::industry::tile::animate_tile_industry(
-                tile,
-                &*a.industries,
-                &*a.construction,
-                &*a.industry_tiles,
-            );
+            crate::industry::tile::animate_tile_industry(tile, &*a.industries, &*a.industry_tiles);
         },
         TileType::MP_OBJECT => crate::objects::animate_tile_object(tile),
         TileType::MP_STATION => crate::station_lifecycle::animate_tile_station(map, tile),
@@ -277,9 +270,7 @@ pub(crate) fn animate_tile(a: &Services, map: &World<'_>, tile: TileIndex) {
 }
 
 /// `AfterLoadGame`'s repair of saves before `SLV_122`.
-#[allow(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_animation_afterload_remove_invalid() {
+pub(crate) fn afterload_remove_invalid() {
     /* Animated tiles would sometimes not be actually animated or
      * in case of old savegames duplicate. */
     let map = World::new(services().shared());
@@ -305,10 +296,15 @@ pub extern "C" fn openttd_rust_animation_afterload_remove_invalid() {
     });
 }
 
-/// `AfterLoadGame`'s repair of saves before `SLV_ANIMATED_TILE_STATE_IN_MAP`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+/// [`afterload_remove_invalid`], for the native fixture that runs it alone.
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_animation_afterload_set_state() {
+pub extern "C" fn openttd_rust_animation_afterload_remove_invalid() {
+    afterload_remove_invalid();
+}
+
+/// `AfterLoadGame`'s repair of saves before `SLV_ANIMATED_TILE_STATE_IN_MAP`.
+pub(crate) fn afterload_set_state() {
     /* Animated tile state is stored in the map array, allowing
      * quicker addition and deletion of animated tiles. */
     let map = World::new(services().shared());
@@ -330,10 +326,16 @@ pub extern "C" fn openttd_rust_animation_afterload_set_state() {
     });
 }
 
+/// [`afterload_set_state`], for the native fixture that runs it alone.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_animation_afterload_set_state() {
+    afterload_set_state();
+}
+
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDAnimationServices" ["probe"] => Services {
-        construction,
         industries,
         industry_tiles,
         shared,

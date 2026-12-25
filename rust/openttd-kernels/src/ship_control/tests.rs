@@ -114,8 +114,9 @@ fn ship(tile: TileIndex) -> Ship {
 /// Free a ship of [`ship`].
 #[allow(unsafe_code, reason = "frees the test's record")]
 fn free(v: Ship) {
-    // SAFETY: The test's record, freed once.
-    unsafe { VehicleRecord::delete(v.v.0.as_ptr()) };
+    // SAFETY: The test's record, freed once. A test that puts its ship in the hash runs in its
+    // own process.
+    unsafe { crate::vehicle::occupancy::fixture::free_vehicle(v.v.0.as_ptr()) };
 }
 
 #[test]
@@ -259,7 +260,6 @@ fn reverse_ship_into_trackdir_turns_onto_the_trackdir_and_stops() {
     assert_eq!(VIEWPORTS.get(), 1, "one viewport call");
     assert_eq!(FAILED.load(Ordering::Relaxed), 0, "no failed assertion");
 
-    crate::vehicle::occupancy::update_vehicle_tile_hash(v.v, std::ptr::null_mut());
     free(v);
 }
 
@@ -377,7 +377,6 @@ fn reverse_ship_turns_about_and_remembers_its_narrowed_position() {
     reverse_ship(&Tables::new(&leaves, &s), v);
     assert_eq!(VIEWPORTS.get(), 1);
     assert_eq!(FAILED.load(Ordering::Relaxed), 0);
-    crate::vehicle::occupancy::update_vehicle_tile_hash(v.v, std::ptr::null_mut());
     free(v);
 }
 

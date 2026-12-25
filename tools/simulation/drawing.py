@@ -1,8 +1,11 @@
-"""Giant-screenshot drawing workload: rendered image and Ir under ViewportDoDraw (#566).
+"""Giant screenshots, one per blitter: rendered image and Ir under ViewportDoDraw (#566).
 
 The null video driver forces the null blitter and never drains the main-thread
 queue `screenshot` posts to, so the paused save is drawn through SDL's headless
 dummy video driver instead, without game threads and with an explicit blitter.
+
+A giant screenshot sets `_screen_disable_anim`, so the animated blitters draw here
+through their parents; `40bpp-anim` needs OpenGL and has no scenario.
 """
 
 import hashlib
@@ -15,6 +18,26 @@ Scenario = dict[str, Any]
 
 NAME = "draw-padhattan-ridge-1996-giant"
 BLITTER = "32bpp-optimized"
+# Every blitter that draws without OpenGL, by scenario name. NAME is a speed anchor, whose
+# identity covers its name and every key of its scenario: neither may change, so the blitter
+# is no key.
+BLITTERS = {
+    NAME: BLITTER,
+    **{
+        f"draw-{blitter}": blitter
+        for blitter in (
+            "8bpp-optimized",
+            "8bpp-simple",
+            "32bpp-anim",
+            "32bpp-simple",
+            "32bpp-sse2",
+            "32bpp-sse2-anim",
+            "32bpp-sse4",
+            "32bpp-sse4-anim",
+            "32bpp-ssse3",
+        )
+    },
+}
 
 
 def scenarios(soak: bool) -> list[Scenario]:
@@ -22,7 +45,7 @@ def scenarios(soak: bool) -> list[Scenario]:
     # tick drains the queued screenshot before the main loop ends.
     return [
         {
-            "name": NAME,
+            "name": name,
             "kind": "save",
             "draw": True,
             "save": str(ROOT / "migration/saves/padhattan-ridge-1996.sav"),
@@ -32,11 +55,15 @@ def scenarios(soak: bool) -> list[Scenario]:
             "ticks": 1,
             "short_checkpoint": True,
         }
+        for name in BLITTERS
     ]
 
 
 def game_args(scenario: Scenario) -> list[str]:
-    return ["-b", BLITTER] if scenario.get("draw") else []
+    # The driver messages name the blitter that `check_blitter` expects.
+    if not scenario.get("draw"):
+        return []
+    return ["-b", BLITTERS[scenario["name"]], "-d", "driver=1"]
 
 
 def game_environment(scenario: Scenario) -> dict[str, str]:
@@ -80,6 +107,14 @@ def image(run: dict[str, Any], mode: str, role: str) -> Path:
     return images[0]
 
 
+def check_blitter(scenario: Scenario, run: dict[str, Any]) -> None:
+    """The name comes from the blitter object: the registry's kind and the class that C++
+    constructs for it must agree, which equal images of two blitters cannot show."""
+    expected = f"Successfully loaded blitter '{BLITTERS[scenario['name']]}'"
+    if expected not in (run["dir"] / "stderr.log").read_text(errors="replace"):
+        raise RuntimeError(f"{scenario['name']}: no message {expected!r}")
+
+
 def check(
     scenario: Scenario,
     run: dict[str, Any],
@@ -90,6 +125,7 @@ def check(
     """Compare the candidate's image with the sibling reference run's, byte for byte."""
     if not scenario.get("draw"):
         return
+    check_blitter(scenario, run)
     path = image(run, mode, role)
     if role == "reference":
         return

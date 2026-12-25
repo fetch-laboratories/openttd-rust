@@ -1,0 +1,21 @@
+[
+  {
+    "retires": [
+      "case:script-list-comparison.py: ScriptList comparison passed: 1118 records at O0 and O2",
+      "target:windows-abi.cpp station_cargo line"
+    ],
+    "oracle": "The pinned original's CargoCollector in script_stationlist.cpp. Before the retirement, the probe's reference half (the original Update, SetValue, destructor and planned traversal bodies, extracted unchanged) was compiled against the unchanged original 14ec60f248547d4d062a1160f0fc26d742319888 and printed its 176 cargo lines; the Rust tests expect the final lists it printed for the same inputs, for each of the four selectors. Not carried: the list's cursor and modification counter across the probe's sorted lists, which are ScriptList's own and stay in script-list-comparison.py's owner lines, and the probe's injected throw, because no exception crosses a Rust constructor. The windows-abi.cpp line also checked the C layout and a second finish call, which end with the C collector.",
+    "observations": {
+      "A run's amount wraps as uint, a run of zero adds nothing, and a key whose run returns adds to its item, under each filter": [
+        "rust:lib:script_stationlist::tests::runs_wrap_and_add_to_their_key"
+      ],
+      "Planned shares start again at each origin, over filtered and restricted shares, and an origin without a flow lists nothing": [
+        "rust:lib:script_stationlist::tests::planned_shares_start_again_at_each_origin"
+      ],
+      "The production constructors sum the packets of a station's goods entry": [
+        "rust:lib:script_stationlist::tests::waiting_lists_sum_past_the_packet_count",
+        "scenario:regression-stationlist"
+      ]
+    }
+  }
+]

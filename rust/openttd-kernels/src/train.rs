@@ -742,21 +742,6 @@ impl<'a> Game<'a> {
         // SAFETY: As above.
         unsafe { self.services.settings().reverse_at_signals.read() }
     }
-    /// `_settings_game.pf.wait_oneway_signal`.
-    fn wait_oneway_signal(&self) -> u8 {
-        // SAFETY: As above.
-        unsafe { self.services.settings().wait_oneway_signal.read() }
-    }
-    /// `_settings_game.pf.wait_twoway_signal`.
-    fn wait_twoway_signal(&self) -> u8 {
-        // SAFETY: As above.
-        unsafe { self.services.settings().wait_twoway_signal.read() }
-    }
-    /// `_settings_game.pf.wait_for_pbs_path`.
-    fn wait_for_pbs_path(&self) -> u8 {
-        // SAFETY: As above.
-        unsafe { self.services.settings().wait_for_pbs_path.read() }
-    }
     /// `_settings_game.pf.reserve_paths`.
     fn reserve_paths(&self) -> bool {
         // SAFETY: As above.
@@ -1010,7 +995,7 @@ impl Game<'_> {
             } else {
                 /* Verify length hasn't changed. */
                 if veh_len != u.cached_veh_length() {
-                    (self.vs.length_changed)(u.vehicle());
+                    crate::vehicle::vehicle_length_changed(self.vs, u.vehicle());
                 }
             }
 
@@ -2171,9 +2156,9 @@ impl Game<'_> {
 
         ClosestDepot::new(
             tfdd.tile,
-            crate::order_type::DestinationID::from_base((self.services.depot_index)(
-                tfdd.tile.base(),
-            )),
+            crate::order_type::DestinationID::from_base(
+                self.world().get_depot_index(tfdd.tile).base(),
+            ),
             tfdd.reverse,
         )
     }
@@ -2302,8 +2287,7 @@ impl Game<'_> {
 
     /// `HasDepotReservation(tile)`.
     fn has_depot_reservation(&self, tile: TileIndex) -> bool {
-        // SAFETY: The PBS table names the immutable rail map table.
-        (unsafe { &*self.pbs().0.rail }.depot_reserved)(tile.base())
+        self.world().has_depot_reservation(tile)
     }
 
     /// `Train::MarkDirty`: goods at the consist have changed, update the graphics, cargo, and
@@ -2853,8 +2837,9 @@ impl Game<'_> {
                                         if !self.reverse_at_signals() || {
                                             v.set_wait_counter(v.wait_counter().wrapping_add(1));
                                             i32::from(v.wait_counter())
-                                                < i32::from(self.wait_oneway_signal())
-                                                    * crate::timer_game_tick::DAY_TICKS
+                                                < i32::from(
+                                                    self.services.settings().wait_oneway_signal(),
+                                                ) * crate::timer_game_tick::DAY_TICKS
                                                     * 2
                                         } {
                                             return false;
@@ -2867,8 +2852,9 @@ impl Game<'_> {
                                         if !self.reverse_at_signals() || {
                                             v.set_wait_counter(v.wait_counter().wrapping_add(1));
                                             i32::from(v.wait_counter())
-                                                < i32::from(self.wait_twoway_signal())
-                                                    * crate::timer_game_tick::DAY_TICKS
+                                                < i32::from(
+                                                    self.services.settings().wait_twoway_signal(),
+                                                ) * crate::timer_game_tick::DAY_TICKS
                                                     * 2
                                         } {
                                             let mut exitdir =
@@ -2922,10 +2908,9 @@ impl Game<'_> {
                                      * This does not apply if the reason for reversing is a one-way
                                      * signal blocking us, because a train would then be stuck forever. */
                                     if !self.reverse_at_signals()
-                                        && !(self.pbs().0.blocking)(
-                                            gp.new_tile.base(),
-                                            i.to_underlying(),
-                                        )
+                                        && !self
+                                            .world()
+                                            .has_oneway_signal_blocking_trackdir(gp.new_tile, i)
                                         && self.update_signals_on_segment(
                                             v.vehicle().tile(),
                                             enterdir,
@@ -3039,17 +3024,12 @@ impl Game<'_> {
                                     track, chosen_dir,
                                 );
                                 if v.is_front_engine()
-                                    && (self.pbs().0.has_pbs)(
-                                        gp.new_tile.base(),
-                                        tdir.to_underlying(),
-                                    )
+                                    && self.world().has_pbs_signal_on_trackdir(gp.new_tile, tdir)
                                 {
-                                    // SAFETY: The PBS table names the immutable rail map table.
-                                    (unsafe { &*self.pbs().0.rail }.set_signal_state)(
-                                        gp.new_tile.base(),
-                                        tdir.to_underlying(),
-                                        crate::signal_type::SignalState::SIGNAL_STATE_RED
-                                            .to_underlying(),
+                                    self.world().set_signal_state_by_trackdir(
+                                        gp.new_tile,
+                                        tdir,
+                                        crate::signal_type::SignalState::SIGNAL_STATE_RED,
                                     );
                                     self.mark_tile_dirty_by_tile(gp.new_tile);
                                 }
@@ -3747,7 +3727,8 @@ impl Game<'_> {
 
             /* Should we try reversing this tick if still stuck? */
             let turn_around = i32::from(v.wait_counter())
-                % (i32::from(self.wait_for_pbs_path()) * crate::timer_game_tick::DAY_TICKS)
+                % (i32::from(self.services.settings().wait_for_pbs_path())
+                    * crate::timer_game_tick::DAY_TICKS)
                 == 0
                 && self.reverse_at_signals();
 
@@ -3766,7 +3747,7 @@ impl Game<'_> {
 
                 if v.flags().test(VehicleRailFlag::Stuck)
                     && i32::from(v.wait_counter())
-                        > 2 * i32::from(self.wait_for_pbs_path())
+                        > 2 * i32::from(self.services.settings().wait_for_pbs_path())
                             * crate::timer_game_tick::DAY_TICKS
                 {
                     /* Show message to player. */
@@ -3993,9 +3974,9 @@ impl Game<'_> {
             return;
         }
 
-        let depot = crate::order_type::DestinationID::from_base((self.services.depot_index)(
-            tfdd.tile.base(),
-        ));
+        let depot = crate::order_type::DestinationID::from_base(
+            self.world().get_depot_index(tfdd.tile).base(),
+        );
 
         if v.vehicle()
             .current_order()
@@ -4294,11 +4275,6 @@ pub(crate) fn check_trains_lengths(vs: &VehicleServices) {
         }
     }
 }
-/// [`check_trains_lengths`]'s export, for `InitializeWindowsAndCaches` and `ReloadNewGRFData`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_check_trains_lengths(vs: &VehicleServices) {
-    check_trains_lengths(vs);
-}
 
 /// `Train::ConsistChanged`.
 /// # Safety
@@ -4322,17 +4298,6 @@ pub unsafe extern "C" fn openttd_rust_train_current_max_speed(
     services: *const Services,
 ) -> i32 {
     entry_game!(leaves, services).get_current_max_speed(v)
-}
-/// `Train::UpdateSpeed`.
-/// # Safety
-/// As [`openttd_rust_train_consist_changed`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_train_update_speed(
-    v: Handle,
-    leaves: *const Leaves,
-    services: *const Services,
-) -> i32 {
-    entry_game!(leaves, services).update_speed(v)
 }
 /// `Train::Tick`, for the scheduler's dispatch over a live train.
 pub(crate) fn tick(id: Handle, leaves: &Leaves, services: &Services) -> bool {

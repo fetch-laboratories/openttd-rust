@@ -26,6 +26,7 @@ use crate::table::strings::{
     STR_NULL,
 };
 use std::ffi::{c_char, c_int, c_void};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 /// `BUFFER_SIZE` in `oldloader.h`.
 pub const BUFFER_SIZE: usize = 4096;
@@ -115,6 +116,19 @@ pub type OldChunkProc = extern "C" fn(ls: *mut LoadgameState, num: i32) -> OldCh
 /// An `OCL_SVAR` entry's member address in its base record.
 pub type OffsetProc = extern "C" fn(base: *mut c_void) -> *mut c_void;
 
+/// `_ttdp_version`: version of TTDP savegame (if applicable). It keeps its value between loads.
+static TTDP_VERSION: AtomicU32 = AtomicU32::new(0);
+
+/// `_ttdp_version`.
+pub(crate) fn ttdp_version() -> u32 {
+    TTDP_VERSION.load(Ordering::Relaxed)
+}
+
+/// `_ttdp_version = value`.
+pub(crate) fn set_ttdp_version(value: u32) {
+    TTDP_VERSION.store(value, Ordering::Relaxed);
+}
+
 /// Where the original throws: the native facade throws again, and a native frame catches it.
 #[derive(Debug)]
 pub(crate) struct Threw;
@@ -134,8 +148,6 @@ pub struct OldLoaderServices {
     pub shared: *const crate::services::Services,
     /// The town command table, for the deletion of a town.
     pub town_commands: *const crate::town::commands::CommandServices,
-    /// `&_ttdp_version`.
-    pub ttdp_version: *mut u32,
 }
 
 crate::abi::layouts! {
@@ -147,7 +159,6 @@ crate::abi::layouts! {
         savegame_type,
         shared,
         town_commands,
-        ttdp_version,
     };
 }
 
@@ -226,11 +237,6 @@ impl State {
     pub(crate) fn set_savegame_type(self, value: SavegameType) {
         // SAFETY: As `savegame_type`.
         unsafe { *self.services().savegame_type = value }
-    }
-    /// `_ttdp_version = value`.
-    pub(crate) fn set_ttdp_version(self, value: u32) {
-        // SAFETY: As `savegame_type`.
-        unsafe { *self.services().ttdp_version = value }
     }
     pub(crate) fn total_read(self) -> u32 {
         // SAFETY: The module contract.
@@ -767,7 +773,6 @@ mod tests {
     /// `LoadChunk` over `chunks` from an in-memory state whose buffer holds every byte.
     fn load(chunks: &[OldChunks]) -> (Result<bool, Threw>, u32) {
         let mut savegame_type = SavegameType::SGT_TTD;
-        let mut ttdp_version = 0;
         let services = OldLoaderServices {
             load_ttd_main: unused_main,
             load_tto_main: unused_main,
@@ -775,7 +780,6 @@ mod tests {
             savegame_type: &raw mut savegame_type,
             shared: std::ptr::null(),
             town_commands: std::ptr::null(),
-            ttdp_version: &raw mut ttdp_version,
         };
         let mut state = LoadgameState {
             services: &raw const services,

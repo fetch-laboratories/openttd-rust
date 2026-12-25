@@ -73,7 +73,6 @@ const uint8_t *openttd_rust_saveload_error_message(size_t *length);
 
 void openttd_rust_saveload_reader_open(void *filter);
 void openttd_rust_saveload_reader_close(void);
-OpenTTDRustSaveLoadStatus openttd_rust_saveload_fill(const OpenTTDSaveLoadServices *services);
 
 void openttd_rust_saveload_dumper_open(void);
 void openttd_rust_saveload_dumper_close(void);
@@ -104,7 +103,6 @@ uint32_t openttd_rust_saveload_chunk_entry(size_t index, uint8_t *native);
 OpenTTDRustSaveLoadStatus openttd_rust_script_instance_save_empty(const OpenTTDSaveLoadServices *services);
 
 void openttd_rust_old_names_initialize(void);
-void openttd_rust_old_names_reset(void);
 uint32_t openttd_rust_old_string_remap(uint32_t s);
 void openttd_rust_old_name_assign(uint32_t id, RustVector<uint8_t> *name);
 

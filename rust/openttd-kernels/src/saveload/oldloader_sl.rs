@@ -27,7 +27,7 @@ use super::company_sl::new_company_at;
 use super::engine_sl::get_temp_data_engine;
 use super::oldloader::{
     LoadgameState, OLD_CHUNK_DONE, OLD_CHUNK_FAILED, OLD_CHUNK_THREW, OLD_MAP_SIZE, OldChunkStatus,
-    State, Threw, read_uint16, read_uint32,
+    State, Threw, read_uint16, read_uint32, set_ttdp_version,
 };
 use super::order_sl::{allocate_old_order, get_old_order, unpack_old_order};
 use super::station_sl::new_station_at;
@@ -393,7 +393,7 @@ fn read_ttdpatch_flags(ls: State) {
 
     /* Set default values */
     ls.set_vehicle_multiplier(1);
-    ls.set_ttdp_version(0);
+    set_ttdp_version(0);
     ls.set_old_extra_chunk_nums(0);
     ls.set_bump_assert_value(0);
 
@@ -630,7 +630,7 @@ fn load_ttdpatch_extra_chunks(ls: State) -> Result<(), Threw> {
             /* TTDPatch version and configuration */
             0x3 => {
                 let ttdp_version = read_uint32(ls)?;
-                ls.set_ttdp_version(ttdp_version);
+                set_ttdp_version(ttdp_version);
                 debug!(
                     oldloader,
                     3,
@@ -866,7 +866,7 @@ fn fix_ttd_depots(ls: State) {
     let w = World::new(s);
     for d in iterate_depots().filter(|d| d.index().base() >= 252) {
         let xy = d.xy();
-        if !w.is_depot_tile(xy) || DepotID::from_base((s.depot_index)(xy.base())) != d.index() {
+        if !w.is_depot_tile(xy) || w.get_depot_index(xy) != d.index() {
             /* Workaround for SVXConverter bug, depots 252-255 could be invalid */
             d.delete(orders_services(s));
         }
@@ -2446,7 +2446,6 @@ mod tests {
         super::super::order_sl::clear_old_orders();
         let map = TestMap::new(1, 1);
         let mut savegame_type = SavegameType::SGT_TTD;
-        let mut ttdp_version = 0;
         let services = OldLoaderServices {
             load_ttd_main: unused_main,
             load_tto_main: unused_main,
@@ -2454,7 +2453,6 @@ mod tests {
             savegame_type: &raw mut savegame_type,
             shared: std::ptr::from_ref(map.shared()),
             town_commands: std::ptr::null(),
-            ttdp_version: &raw mut ttdp_version,
         };
         // A station order to 3, nothing, a depot order to 5 with flag 1, a waypoint-less type 1
         // order to 7: destination in the high byte, flags and type in the low byte's nibbles.
@@ -2489,7 +2487,6 @@ mod tests {
     fn the_map_parts_store_every_byte_they_read() {
         let map = TestMap::new(1, 1);
         let mut savegame_type = SavegameType::SGT_TTD;
-        let mut ttdp_version = 0;
         let services = OldLoaderServices {
             load_ttd_main: unused_main,
             load_tto_main: unused_main,
@@ -2498,7 +2495,6 @@ mod tests {
             // The map outlives the load.
             shared: std::ptr::from_ref(map.shared()),
             town_commands: std::ptr::null(),
-            ttdp_version: &raw mut ttdp_version,
         };
         // Part 1: m1, m2, m3 and m4 pairs, and one byte of four packed m6 values;
         // part 2: the type byte, with the height in its low nibble, and m5.
@@ -2566,7 +2562,6 @@ mod tests {
             (SavegameType::SGT_TTO, 24u8, 3usize),
             (SavegameType::SGT_TTD, 32, 499),
         ] {
-            let mut ttdp_version = 0;
             let services = OldLoaderServices {
                 load_ttd_main: unused_main,
                 load_tto_main: unused_main,
@@ -2574,7 +2569,6 @@ mod tests {
                 savegame_type: &raw mut savegame_type,
                 shared: std::ptr::null(),
                 town_commands: std::ptr::null(),
-                ttdp_version: &raw mut ttdp_version,
             };
             let data: Vec<u8> = (1..=length).collect();
             super::super::strings_sl::with_old_names(|names| names[index] = vec![b'x'; 40]);
@@ -2617,7 +2611,6 @@ mod tests {
         data: &[u8],
         f: impl FnOnce(State) -> R,
     ) -> (R, u32) {
-        let mut ttdp_version = 0;
         let services = OldLoaderServices {
             load_ttd_main: unused_main,
             load_tto_main: unused_main,
@@ -2625,7 +2618,6 @@ mod tests {
             savegame_type: &raw mut savegame_type,
             shared: std::ptr::null(),
             town_commands: std::ptr::null(),
-            ttdp_version: &raw mut ttdp_version,
         };
         let mut buffer = [0; BUFFER_SIZE];
         buffer[0] = u8::try_from(data.len() - 1).expect("one literal run");
@@ -3008,7 +3000,6 @@ mod tests {
         let tile = TileIndex::from_base;
         let far = towns.add_at(3, |t| t.xy = tile(64 * 60 + 60));
         let near = towns.add_at(5, |t| t.xy = tile(64 * 2 + 2));
-        let mut ttdp_version = 0;
         for (mut savegame_type, size) in [(SavegameType::SGT_TTO, 78), (SavegameType::SGT_TTD, 94)]
         {
             let services = OldLoaderServices {
@@ -3018,7 +3009,6 @@ mod tests {
                 savegame_type: &raw mut savegame_type,
                 shared: std::ptr::from_ref(map.shared()),
                 town_commands: std::ptr::null(),
-                ttdp_version: &raw mut ttdp_version,
             };
             let mut state = reading(&services, &[0]);
             let ls = State(&raw mut state);
@@ -3061,7 +3051,7 @@ mod tests {
             settings: &raw const settings,
             ..crate::test_tables::SHARED
         };
-        let (mut savegame_type, mut ttdp_version) = (SavegameType::SGT_TTD, 0);
+        let mut savegame_type = SavegameType::SGT_TTD;
         let services = OldLoaderServices {
             load_ttd_main: unused_main,
             load_tto_main: unused_main,
@@ -3069,7 +3059,6 @@ mod tests {
             savegame_type: &raw mut savegame_type,
             shared: &raw const shared,
             town_commands: std::ptr::null(),
-            ttdp_version: &raw mut ttdp_version,
         };
         let mut state = reading(&services, &[0]);
         openttd_rust_oldloader_fix_old_towns(&raw mut state);
@@ -3131,7 +3120,6 @@ mod tests {
         };
         let rail = leak(crate::rail_cmd::RailCommandServices {
             shared: orders.shared(),
-            rail: leak(tables::RAIL_MAP),
             cost: leak(tables::COMMAND_COSTS),
             command: leak(tables::COMMANDS),
             signal: std::ptr::null(),
@@ -3140,8 +3128,6 @@ mod tests {
                 ..tables::TRAIN_LEAVES
             }),
             crossing_with_competitor: tables::unreachable0,
-            make_crossing: tables::unreachable9,
-            make_road: tables::unreachable2,
         });
         COMMANDS.set(leak(crate::station_cmd::CommandServicesTable {
             rail,
@@ -3150,7 +3136,7 @@ mod tests {
         for (index, xy) in [(251, 2), (252, 2), (253, 5), (254, 6)] {
             depots.add_at(index, |d| d.xy = tile(xy));
         }
-        let (mut savegame_type, mut ttdp_version) = (SavegameType::SGT_TTD, 0);
+        let mut savegame_type = SavegameType::SGT_TTD;
         let services = OldLoaderServices {
             load_ttd_main: unused_main,
             load_tto_main: unused_main,
@@ -3158,7 +3144,6 @@ mod tests {
             savegame_type: &raw mut savegame_type,
             shared: &raw const shared,
             town_commands: std::ptr::null(),
-            ttdp_version: &raw mut ttdp_version,
         };
         let mut state = reading(&services, &[0]);
         openttd_rust_oldloader_fix_ttd_depots(&raw mut state);
@@ -3234,7 +3219,6 @@ mod tests {
             ..crate::test_tables::CLOCK
         };
         let mut savegame_type = SavegameType::SGT_TTO;
-        let mut ttdp_version = 0;
         let services = OldLoaderServices {
             load_ttd_main: unused_main,
             load_tto_main: unused_main,
@@ -3242,7 +3226,6 @@ mod tests {
             savegame_type: &raw mut savegame_type,
             shared,
             town_commands: std::ptr::null(),
-            ttdp_version: &raw mut ttdp_version,
         };
         let year = crate::timer_game_economy::convert_date_to_ymd(
             &clock,
@@ -3433,7 +3416,6 @@ mod tests {
                 scheduler: self.vehicles.scheduler,
                 ..crate::test_tables::CLOCK
             };
-            let mut ttdp_version = 0;
             let services = OldLoaderServices {
                 load_ttd_main: unused_main,
                 load_tto_main: unused_main,
@@ -3441,7 +3423,6 @@ mod tests {
                 savegame_type: &raw mut savegame_type,
                 shared: self.shared,
                 town_commands: std::ptr::null(),
-                ttdp_version: &raw mut ttdp_version,
             };
             let mut state = reading(&services, &[0]);
             let mut length = 0;

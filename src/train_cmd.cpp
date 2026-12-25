@@ -39,7 +39,6 @@
 #include "table/train_sprites.h"
 
 #include "rust/train_ffi.h"
-#include "rust/services_map.h"
 #include "rust/train_reservation_ffi.h"
 #include "rust/vehicle_services.h"
 #include "rust/vehicle_refit_ffi.h"
@@ -530,19 +529,6 @@ void Train::PlayLeaveStationSound(bool force) const
  */
 
 /** This class will save the current order of a vehicle and restore it on destruction. */
-
-
-/**
- * This function looks at the vehicle and updates its speed (cur_speed
- * and subspeed) variables. Furthermore, it returns the distance that
- * the train can drive this tick. #Vehicle::GetAdvanceDistance() determines
- * the distance to drive before moving a step on the map.
- * @return distance to drive.
- */
-int Train::UpdateSpeed()
-{
-	return static_cast<int>(openttd_rust_train_update_speed(TrainHandle(this), &GetTrainServices(), &GetRustSharedServices()));
-}
 
 /**
  * Trains enters a station, send out a news item if it is the first train, and start loading.

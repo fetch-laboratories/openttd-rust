@@ -7,15 +7,15 @@
 #include "byte_span_ffi.h"
 #include "call_ffi.h"
 /** Receives the bytes of a path during the call that produced it. */
-using OpenTTDPathSink = void (OPENTTD_RUST_CALL *)(void *target, const uint8_t *bytes, size_t length);
+using OpenTTDPathSink = void (OPENTTD_RUST_CALL *)(void *target, const uint8_t *bytes, size_t length) noexcept;
 /** Receives the step (0: an entry's status, 1: the next entry), the error code and the path of the error that ended a scan. */
-using OpenTTDScanFailed = void (OPENTTD_RUST_CALL *)(void *target, uint8_t step, int32_t code, OpenTTDByteSpan path);
+using OpenTTDScanFailed = void (OPENTTD_RUST_CALL *)(void *target, uint8_t step, int32_t code, OpenTTDByteSpan path) noexcept;
 /** Receives one file of a scan: its sub directory, name, base path length and tar; 0 or 1 is AddFile's result, and 2 stops the scan. */
-using OpenTTDScanAddFile = uint8_t (OPENTTD_RUST_CALL *)(void *target, Subdirectory subdir, OpenTTDByteSpan filename, size_t basepath_length, OpenTTDByteSpan tar_filename);
+using OpenTTDScanAddFile = uint8_t (OPENTTD_RUST_CALL *)(void *target, Subdirectory subdir, OpenTTDByteSpan filename, size_t basepath_length, OpenTTDByteSpan tar_filename) noexcept;
 /** Receives one path. */
-using OpenTTDPathCallback = void (OPENTTD_RUST_CALL *)(OpenTTDByteSpan path);
+using OpenTTDPathCallback = void (OPENTTD_RUST_CALL *)(OpenTTDByteSpan path) noexcept;
 /** Returns writable memory of the asked length. */
-using OpenTTDAllocate = uint8_t *(OPENTTD_RUST_CALL *)(void *target, size_t length);
+using OpenTTDAllocate = uint8_t *(OPENTTD_RUST_CALL *)(void *target, size_t length) noexcept;
 /* These records name the callbacks above. */
 #include "abi-record-file_scanner.h"
 #include "abi-record-path_setup.h"
@@ -49,7 +49,7 @@ struct ScanException {
 	std::exception_ptr exception;
 
 	/** #OpenTTDScanFailed: raise the original's `filesystem_error` in the facade. */
-	static void OPENTTD_RUST_CALL Failed(void *target, uint8_t step, int32_t code, OpenTTDByteSpan path);
+	static void OPENTTD_RUST_CALL Failed(void *target, uint8_t step, int32_t code, OpenTTDByteSpan path) noexcept;
 	/** Raise what the scan raised, for its caller to handle. */
 	void Rethrow() const { if (this->exception != nullptr) std::rethrow_exception(this->exception); }
 };

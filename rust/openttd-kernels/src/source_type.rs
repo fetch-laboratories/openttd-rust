@@ -13,7 +13,7 @@ use crate::table::strings::{STR_INDUSTRY_NAME, STR_TOWN_NAME};
 /// `Source`: a location from where cargo can come from (or go to). Specifically industries,
 /// towns and headquarters. Padding carries no state.
 #[repr(C)]
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Source {
     /// Index of industry/town/HQ, `Source::Invalid` if unknown/invalid.
     pub id: SourceID,

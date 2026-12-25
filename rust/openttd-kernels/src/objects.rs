@@ -25,6 +25,7 @@ use crate::company_base::{CompanyInfrastructure, get_company_recolour_offset};
 use crate::company_type::{CompanyID, MAX_COMPANIES, Owner};
 use crate::debug::debug;
 use crate::economy_type::Price;
+use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::game_state::GameState;
 use crate::genworld::GenWorldProgress;
 use crate::livery::LiveryScheme;
@@ -45,6 +46,7 @@ use crate::object_map::{get_object_index, get_object_type, is_object_type, is_ob
 use crate::object_type::{ObjectAnimationTrigger, ObjectID, ObjectType};
 use crate::openttd::GameMode;
 use crate::raw_field::read_field;
+use crate::script_object::PackCommand;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
 use crate::services_assert::{native_assert, native_check};
 use crate::slope_type::{Foundation, Slope};
@@ -305,14 +307,8 @@ pub struct ObjectServices {
     pub company: *const crate::company::Services,
     /// The command result table.
     pub cost: *const CommandCostServices,
-    /// `GetObjectRandomBits(tile)`.
-    pub get_object_random_bits: extern "C" fn(TileIndex) -> u8,
-    /// `MakeObject(tile, owner, index, wc, random)`.
-    pub make_object: extern "C" fn(TileIndex, Owner, ObjectID, WaterClass, u8),
     /// The resolver table.
     pub resolver: *const ResolverServices,
-    /// The water restoration table.
-    pub restoration: *const crate::water::RestorationServices,
     /// The shared table.
     pub shared: *const Services,
     /// The town table, for the house table's cargo scale.
@@ -394,7 +390,7 @@ fn build_object_limit(company: crate::company::CompanyRef) -> *mut u32 {
 
 /// `_object_mngr.GetID(grf_local_id, grfid)`.
 #[allow(unsafe_code, reason = "the native manager's live owner")]
-fn object_mngr_get_id(grf_local_id: u16, grfid: u32) -> u16 {
+pub(crate) fn object_mngr_get_id(grf_local_id: u16, grfid: u32) -> u16 {
     // SAFETY: The manager's owner lives for the process.
     unsafe { (*crate::override_manager::object_mngr()).get_id(grf_local_id, grfid) }
 }
@@ -643,7 +639,7 @@ pub(crate) fn build_object(
         }
         let remove = map.is_docking_tile(t);
         let index = o.index();
-        (s.make_object)(t, owner, index, wc, c.shared.random().to_le_bytes()[0]);
+        map.make_object(t, owner, index, wc, c.shared.random().to_le_bytes()[0]);
         if remove {
             // SAFETY: The station table is live.
             unsafe { crate::station_cmd::remove_docking_tile((c.shared.station_commands)(), t) };
@@ -897,6 +893,15 @@ impl<'a> Costs<'a> {
 /// `Command<CMD_LANDSCAPE_CLEAR>::Do(flags, tile)`, into `out`.
 fn landscape_clear(c: Ctx<'_>, out: Cost<'_>, flags: DoCommandFlags, tile: TileIndex) {
     crate::landscape_cmd::clear_command(c.commands(), out.0, tile, flags);
+}
+
+impl PackCommand for CmdBuildObject {
+    const PACKED_SIZE: usize = 7;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.tile.base())
+            .write_u16(self.r#type.base())
+            .write_u8(self.view);
+    }
 }
 
 /// `CmdBuildObject`: build an object object. `flags` is the type of operation; the result is
@@ -1412,13 +1417,7 @@ fn really_clear_object_tile(c: Ctx<'_>, o: ObjectRef) {
 
         // SAFETY: the getter lends the process-lifetime water table.
         let water = unsafe { &*(c.shared.water_services)() };
-        crate::water::make_water_keeping_class(
-            c.shared,
-            water,
-            table(c.s.restoration),
-            tile_cur,
-            map.owner(tile_cur),
-        );
+        crate::water::make_water_keeping_class(c.shared, water, tile_cur, map.owner(tile_cur));
     }
     o.delete();
     crate::witness::hit(crate::witness::OBJECT_REMOVE);
@@ -2483,7 +2482,7 @@ impl ObjectResolverArgs {
 pub(crate) fn get_random_bits(s: &ObjectServices, scope: &ObjectScope) -> u32 {
     let map = Ctx::new(s).map();
     if map.is_valid_tile(scope.tile) && map.is_tile_type(scope.tile, TileType::MP_OBJECT) {
-        u32::from((s.get_object_random_bits)(scope.tile))
+        u32::from(map.get_object_random_bits(scope.tile))
     } else {
         0
     }
@@ -2790,7 +2789,7 @@ pub(crate) unsafe fn get_variable(
             if map.is_tile_type(tile, TileType::MP_OBJECT)
                 && ObjectRef::get_by_tile(&map, tile).0 == scope.obj
             {
-                u32::from((s.get_object_random_bits)(tile))
+                u32::from(map.get_object_random_bits(tile))
             } else {
                 0
             }
@@ -3199,10 +3198,7 @@ crate::abi::layouts! {
         command,
         company,
         cost,
-        get_object_random_bits,
-        make_object,
         resolver,
-        restoration,
         shared,
         towns,
     };

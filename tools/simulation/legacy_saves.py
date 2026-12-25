@@ -13,11 +13,8 @@ Every path that holds one of these maps starts with `legacy-`, so `ci_native.py`
 them out of the evidence artifacts.
 """
 
-import hashlib
 import json
 import shutil
-import subprocess
-import tempfile
 import urllib.parse
 from collections import Counter
 from collections.abc import Callable, Mapping
@@ -26,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from . import core
+from .downloads import fetch_pinned
 from .savegame import Chunks, parse_save, unpack
 
 MANIFEST = core.ROOT / "migration/legacy-saves.json"
@@ -95,32 +93,7 @@ def fetch() -> dict[str, Path]:
             if entry.save:
                 continue
             path = CACHE / f"{entry.name}.sav"
-            if not path.exists():
-                with tempfile.TemporaryDirectory(dir=CACHE) as temporary:
-                    download = Path(temporary) / path.name
-                    subprocess.run(
-                        [
-                            "curl",
-                            "--fail",
-                            "--location",
-                            "--silent",
-                            "--show-error",
-                            "--max-time",
-                            "120",
-                            entry.url,
-                            "--output",
-                            str(download),
-                        ],
-                        check=True,
-                    )
-                    if (
-                        hashlib.sha256(download.read_bytes()).hexdigest()
-                        != entry.sha256
-                    ):
-                        raise RuntimeError(f"download hash mismatch: {entry.name}")
-                    download.replace(path)
-            if hashlib.sha256(path.read_bytes()).hexdigest() != entry.sha256:
-                raise RuntimeError(f"cached input hash mismatch: {entry.name}")
+            fetch_pinned(entry.url, entry.sha256, path)
             paths[entry.name] = path
     return paths
 

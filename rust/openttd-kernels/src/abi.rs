@@ -203,6 +203,9 @@ macro_rules! service_table {
                     $($field: $crate::abi::service_table_default!($type $(, $default)?),)*
                 };
             }
+            // The defaults build, also for a table whose tests set every field themselves.
+            #[cfg(test)]
+            const _: $name = $name::TEST_TABLE;
         )*
         pub(crate) fn $function(name: &str, item: usize) -> usize {
             match name {

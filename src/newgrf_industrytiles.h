@@ -50,11 +50,5 @@ uint16_t GetIndustryTileCallback(CallbackID callback, uint32_t param1, uint32_t 
 CommandCost PerformIndustryTileSlopeCheck(TileIndex ind_base_tile, TileIndex ind_tile, const IndustryTileSpec *its, IndustryType type, IndustryGfx gfx, size_t layout_index, uint16_t initial_random_bits, Owner founder, IndustryAvailabilityCallType creation_type);
 
 void AnimateNewIndustryTile(TileIndex tile);
-bool TriggerIndustryTileAnimation(TileIndex tile, IndustryAnimationTrigger iat);
-bool TriggerIndustryTileAnimation_ConstructionStageChanged(TileIndex tile, bool first_call);
-bool TriggerIndustryAnimation(const Industry *ind, IndustryAnimationTrigger iat);
-
-void TriggerIndustryTileRandomisation(TileIndex t, IndustryRandomTrigger trigger);
-void TriggerIndustryRandomisation(Industry *ind, IndustryRandomTrigger trigger);
 
 #endif /* NEWGRF_INDUSTRYTILES_H */

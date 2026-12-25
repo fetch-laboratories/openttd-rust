@@ -32,8 +32,6 @@
 #include "rust/object_resolver_table.h"
 #include "abi-record-object.h"
 #include "rust/services_newgrf.h"
-#include "rust/tile_animation_services.h"
-#include "rust/services_map.h"
 #include "rust/environment_services.h"
 
 #include "safeguards.h"

@@ -3,9 +3,9 @@
 //! makes. It runs at startup, alone.
 
 use super::{
-    DO_SCAN_WORKING_DIRECTORY, PATHSEPCHAR, PERSONAL_DIR, VALID_SEARCHPATHS,
-    do_scan_working_directory, fio_create_directory, fio_find_full_path, fio_get_directory,
-    searchpath, set_searchpath, valid_searchpaths, with_pathsep,
+    PATHSEPCHAR, PERSONAL_DIR, VALID_SEARCHPATHS, do_scan_working_directory, fio_create_directory,
+    fio_find_full_path, fio_get_directory, searchpath, set_searchpath, valid_searchpaths,
+    with_pathsep, with_searchpath,
 };
 use crate::debug::{Bytes, debug};
 use crate::fileio_type::{Searchpath, Subdirectory};
@@ -40,22 +40,22 @@ crate::abi::shared_records! {
 /// [`PathSetup`] with its paths borrowed.
 struct Setup<'a> {
     personal_dir: Option<&'a [u8]>,
-    #[cfg_attr(
-        windows,
-        expect(dead_code, reason = "win32.cpp reads the macro itself")
-    )]
+    /// `win32.cpp` reads the macro itself.
+    #[cfg(unix)]
     shared_dir: Option<&'a [u8]>,
-    #[cfg_attr(windows, expect(dead_code, reason = "no Windows path uses it"))]
+    /// No Windows path uses it.
+    #[cfg(unix)]
     global_data_dir: Option<&'a [u8]>,
     config_file: &'a [u8],
-    #[cfg_attr(not(windows), expect(dead_code, reason = "Rust has the Unix body"))]
+    /// Rust has the Unix body.
+    #[cfg(windows)]
     determine_base_paths: PathCallback,
     set_config_dir: PathCallback,
 }
 
 /// `IsValidSearchPath`: whether the given search path is a valid search path.
 fn is_valid_search_path(sp: Searchpath) -> bool {
-    !searchpath(sp).is_empty()
+    !with_searchpath(sp, <[u8]>::is_empty)
 }
 
 /// `FillValidSearchPaths`.
@@ -108,10 +108,12 @@ fn fill_valid_search_paths(only_local_path: bool) {
 /// The original's `DetermineBasePaths` for Unix, and what only it uses.
 #[cfg(unix)]
 mod unix {
-    use super::*;
+    use super::super::{DO_SCAN_WORKING_DIRECTORY, PATHSEPCHAR, searchpath, set_searchpath};
+    use super::{Searchpath, Setup, debug};
     use crate::error_func::terminate;
     use crate::fileio_func::{append_path_separator, error_message};
     use crate::stdio::{fs2ottd, ottd2fs};
+    use crate::string_func::get_env;
     use std::ffi::CStr;
     use std::os::unix::ffi::OsStrExt;
     use std::path::{Component, Path};
@@ -141,12 +143,6 @@ mod unix {
         };
         append_path_separator(&mut config_home);
         Some(config_home)
-    }
-
-    /// `GetEnv`: the environment variable, and nothing when it is empty.
-    fn get_env(variable: &str) -> Option<Vec<u8>> {
-        let value = fs2ottd(&std::env::var_os(variable)?);
-        (!value.is_empty()).then_some(value)
     }
 
     /// `GetHomeDir`: gets the home directory of the user. May return an empty string in the
@@ -571,9 +567,12 @@ pub unsafe extern "C" fn openttd_rust_determine_paths(
     };
     let setup = Setup {
         personal_dir: optional(setup.personal_dir),
+        #[cfg(unix)]
         shared_dir: optional(setup.shared_dir),
+        #[cfg(unix)]
         global_data_dir: optional(setup.global_data_dir),
         config_file: optional(setup.config_file).unwrap_or_default(),
+        #[cfg(windows)]
         determine_base_paths: setup.determine_base_paths,
         set_config_dir: setup.set_config_dir,
     };

@@ -32,7 +32,17 @@ def retired_files_absent() -> "contextlib.AbstractContextManager[object]":
     stack = contextlib.ExitStack()
     directory = stack.enter_context(tempfile.TemporaryDirectory())
     stack.enter_context(patch.object(er, "ROOT", Path(directory)))
+    stack.enter_context(patch.object(er, "has_test", return_value=True))
     return stack
+
+
+def crypto_test(root: Path) -> None:
+    """Sources that hold ReplacementTests.RUST, under a root of their own."""
+    source = root / "rust/openttd-kernels/src"
+    source.mkdir(parents=True)
+    (source / "lib.rs").write_text("mod crypto;\n")
+    test = "    #[test]\n    fn monocypher_known_answers() {}\n"
+    (source / "crypto.rs").write_text(f"mod tests {{\n{test}}}\n")
 
 
 class InventoryTests(unittest.TestCase):
@@ -83,6 +93,20 @@ class InventoryTests(unittest.TestCase):
         ]
         self.tree["comparisons"] = self.recorded["comparisons"]
         self.assertRegex(" ".join(self.errors()), "zero count")
+
+    def test_only_a_record_of_the_exact_line_lets_a_comparison_shrink(self) -> None:
+        line = "A passed: 27 O0 records"
+        base = {"a.py": [line], "b.py": [line]}
+        now = {"a.py": ["A passed: 26 O0 records"], "b.py": [line]}
+        for retired, message in (
+            (f"case:a.py: {line}", ""),
+            ("case:a.py: A passed: 28 O0 records", "a.py: fewer cases"),
+            (f"case:b.py: {line}", "a.py: fewer cases"),
+            ("comparison:a.py", "a.py: fewer cases"),
+        ):
+            errors = hi.case_errors(hi.unretired_cases(base, {retired}), now)
+            self.assertEqual(bool(errors), bool(message), retired)
+            self.assertIn(message, " ".join(errors))
 
     def test_masks_cannot_grow_or_widen_but_can_shrink(self) -> None:
         widened = [mask.replace("revision.text", "*") for mask in RECORDED["masks"]]
@@ -264,6 +288,75 @@ class ReplacementTests(unittest.TestCase):
             "require Rust CTest", " ".join(er.errors([record], TREE["default"]))
         )
         self.assertTrue(er.ctest_errors(reference, candidate, [record]))
+
+    def test_a_rust_name_must_be_a_test_of_the_sources(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        crate = root / "rust/openttd-kernels"
+        for name, text in {
+            "src/lib.rs": "pub mod a;\nmod b;\nmod gone;\n",
+            "src/a.rs": """\
+#[cfg(test)]
+#[path = "elsewhere/checks.rs"]
+mod named;
+pub(crate) mod deep;
+fn helper() {}
+mod empty {}
+#[cfg(test)]
+mod tests {
+    mod inner;
+
+    /// What it shows.
+    #[test]
+    #[expect(
+        clippy::float_cmp,
+        reason = "exact"
+    )]
+    fn holds() {}
+
+    #[test]
+    #[ignore = "slow"]
+    fn ignored() {}
+
+    fn plain() {}
+}
+""",
+            "src/elsewhere/checks.rs": "#[test]\nfn holds() {}\n",
+            "src/a/deep.rs": "#[test]\nfn holds() {}\n",
+            "src/a/tests/inner.rs": "#[test]\nfn holds() {}\n",
+            "src/b/mod.rs": "mod c;\n",
+            "src/b/c.rs": "#[test]\npub fn holds() {}\n",
+            "tests/one.rs": "#[test]\nfn holds() {}\n",
+            "tests/two/main.rs": "mod part;\n",
+            "tests/two/part.rs": "#[test]\nfn holds() {}\n",
+        }.items():
+            (crate / name).parent.mkdir(parents=True, exist_ok=True)
+            (crate / name).write_text(text)
+        for check, found in {
+            "lib:a::tests::holds": True,
+            "lib:a::named::holds": True,
+            "lib:a::deep::holds": True,
+            "lib:a::tests::inner::holds": True,
+            "lib:b::c::holds": True,
+            "one:holds": True,
+            "two:part::holds": True,
+            "lib:a::tests::renamed": False,
+            "lib:a::tests::ignored": False,
+            "lib:a::tests::plain": False,
+            "lib:a::holds": False,
+            "lib:a::other::holds": False,
+            "lib:a::inner::holds": False,
+            "lib:gone::holds": False,
+            "one:part::holds": False,
+            "lib:a::empty::holds": False,
+        }.items():
+            with self.subTest(check):
+                self.assertEqual(er.has_test(f"rust:{check}", root), found)
+        record = self.record()
+        record["observations"] = {"a": ["rust:lib:a::tests::renamed"]}
+        self.assertEqual(
+            er.errors([record], None, root),
+            ["no such Rust test, or an ignored one: rust:lib:a::tests::renamed"],
+        )
 
     def test_source_target_and_driver_loss_cannot_be_recorded_away(self) -> None:
         for key, identity in (
@@ -451,6 +544,7 @@ class ReplacementTests(unittest.TestCase):
         record = self.record()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            crypto_test(root)
             kept = root / "src/tests/test_network_crypto.cpp"
             kept.parent.mkdir(parents=True)
             kept.touch()
@@ -467,6 +561,7 @@ class ReplacementTests(unittest.TestCase):
     def test_cmake_registers_rust_and_filters_only_retired_native_source(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            crypto_test(root)
             (root / "src/tests").mkdir(parents=True)
             # Use the actual common CMake helper and existing native fixture names.
             # The retired file is deleted but still listed; only the filter drops it.

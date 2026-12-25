@@ -79,6 +79,13 @@ pub(crate) fn instance() -> *mut Host {
     unsafe { (*CORE.get()).instance }
 }
 
+/// `Game::GetInfo()`: the current selected `GameInfo`, or null.
+#[expect(unsafe_code, reason = "reads the process-wide core")]
+pub(crate) fn get_info() -> *mut Info {
+    // SAFETY: The module's contract; one field-sized read.
+    unsafe { (*CORE.get()).info }
+}
+
 /// `_networking && !_network_server`: the game is a network client.
 fn is_client(s: &crate::company::Services) -> bool {
     (s.finance.networking)() && !(s.network_server)()

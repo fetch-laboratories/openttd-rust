@@ -17,7 +17,7 @@ use crate::fileio_type::Subdirectory;
 use crate::industrytype::NativeVec;
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
-use crate::stdio::{SEEK_CUR, SEEK_SET, close_file, read_file, seek_file};
+use crate::stdio::{SEEK_CUR, SEEK_SET, close_file, position_to_size, read_file, seek_file};
 use std::ffi::{c_int, c_void};
 
 /// The number of bytes to allocate for the buffer.
@@ -70,10 +70,6 @@ impl OpenStatus {
 impl RandomAccessFile {
     /// `RandomAccessFile::RandomAccessFile(filename, subdir)`: open the file with the name
     /// `filename` at the disk, searched for in the sub directory `subdir`.
-    #[expect(
-        clippy::cast_sign_loss,
-        reason = "the constructor stores ftell's long in a size_t once it is not negative"
-    )]
     pub(crate) fn new(filename: &[u8], subdir: Subdirectory) -> Result<Self, OpenStatus> {
         let mut file_size = 0;
         let file_handle = fio_fopen_file(filename, b"rb", subdir, Some(&mut file_size))
@@ -84,7 +80,7 @@ impl RandomAccessFile {
         if pos < 0 {
             return Err(OpenStatus::CANNOT_READ);
         }
-        let pos = pos as usize;
+        let pos = position_to_size(pos);
 
         // Store the filename without path and extension
         let t = filename.iter().rposition(|&c| c == PATHSEPCHAR);

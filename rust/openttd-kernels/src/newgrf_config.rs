@@ -132,7 +132,7 @@ impl GRFListCompatibility {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GRFPalette(u8);
-crate::enum_type::impl_underlying!(GRFPalette, u8; to_underlying);
+crate::enum_type::impl_underlying!(GRFPalette, u8);
 impl GRFPalette {
     /// The bit used for storing the palette to use.
     pub const GRFP_USE_BIT: Self = Self(0);

@@ -36,8 +36,6 @@ Money GetTransportedGoodsIncome(uint num_pieces, uint dist, uint16_t transit_per
 Money GetPrice(Price index, uint cost_factor, const struct GRFFile *grf_file, int shift = 0);
 
 void InitializeEconomy();
-void RecomputePrices();
-bool AddInflation(bool check_year = true);
 
 /**
  * Is the economy in recession?

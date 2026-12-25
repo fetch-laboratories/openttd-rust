@@ -311,7 +311,7 @@ static bool SwitchNewGRFBlitter()
 		if (replacement_blitter.name == cur_blitter) {
 			return false;
 		}
-		if (BlitterFactory::GetBlitterFactory(replacement_blitter.name) == nullptr) continue;
+		if (!BlitterFactory::GetBlitterFactory(replacement_blitter.name)) continue;
 
 		/* Inform the video driver we want to switch blitter as soon as possible. */
 		VideoDriver::GetInstance()->QueueOnMainThread(std::bind(&RealChangeBlitter, replacement_blitter.name));

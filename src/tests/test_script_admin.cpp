@@ -14,11 +14,11 @@
 #include "../game/game_instance.hpp"
 #include "../script/api/script_admin.hpp"
 #include "../script/api/script_event_types.hpp"
+#include "../script/admin_conversion.hpp"
 #include "../script/script_instance.hpp"
 #include "../script/squirrel.hpp"
 
 #include "../3rdparty/fmt/format.h"
-#include "../3rdparty/nlohmann/json.hpp"
 
 #include <squirrel.h>
 
@@ -42,8 +42,6 @@ public:
 	Squirrel engine{"test"};
 	ScriptAllocatorScope scope{&engine};
 };
-
-extern bool ScriptAdminMakeJSON(nlohmann::json &json, HSQUIRRELVM vm, SQInteger index, int depth = 0);
 
 /**
  * Small wrapper around ScriptAdmin's MakeJSON that prepares the Squirrel
@@ -72,14 +70,9 @@ static std::optional<std::string> TestScriptAdminMakeJSON(std::string_view squir
 	REQUIRE(sq_gettype(vm, -1) == OT_TABLE);
 
 	/* Feed the snippet into the MakeJSON function. */
-	nlohmann::json json;
-	if (!ScriptAdminMakeJSON(json, vm, -1)) {
-		sq_close(vm);
-		return std::nullopt;
-	}
-
+	auto json = ScriptAdminMakeJSON(vm, -1);
 	sq_close(vm);
-	return json.dump();
+	return json;
 }
 
 /**
@@ -111,11 +104,11 @@ static std::optional<std::string> TestScriptEventAdminPort(const std::string &js
 	}
 	REQUIRE(sq_gettype(vm, -1) == OT_TABLE);
 
-	nlohmann::json squirrel_json;
-	REQUIRE(ScriptAdminMakeJSON(squirrel_json, vm, -1) == true);
+	auto squirrel_json = ScriptAdminMakeJSON(vm, -1);
+	REQUIRE(squirrel_json.has_value());
 
 	sq_close(vm);
-	return squirrel_json.dump();
+	return squirrel_json;
 }
 
 TEST_CASE("Squirrel -> JSON conversion")

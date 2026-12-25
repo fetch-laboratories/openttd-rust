@@ -40,22 +40,19 @@ class Result(core.Result, total=False):
     files: dict[str, int]
 
 
-def member(
-    name: str,
-    contents: bytes = b"",
-    kind: bytes = b"0",
-    prefix: str = "",
-    link: str = "",
-    magic: bytes = b"ustar",
-) -> bytes:
-    """One entry of a tar: its header, and its contents with their padding."""
+# Where a tar header holds the fields the cases vary.
+FIELDS = {"kind": 156, "link": 157, "magic": 257, "prefix": 345}
+
+
+def member(name: str, contents: bytes = b"", **fields: bytes) -> bytes:
+    """One entry of a tar: its header, and its contents with their padding. It is a
+    regular file of the `ustar` format where `fields` does not say otherwise."""
     header = bytearray(512)
     header[: len(name)] = name.encode()
     header[124:135] = f"{len(contents):011o}".encode()
-    header[156:157] = kind
-    header[157 : 157 + len(link)] = link.encode()
-    header[257 : 257 + len(magic)] = magic
-    header[345 : 345 + len(prefix)] = prefix.encode()
+    for field_name, value in {"kind": b"0", "magic": b"ustar", **fields}.items():
+        start = FIELDS[field_name]
+        header[start : start + len(value)] = value
     return bytes(header) + contents + bytes(-len(contents) % 512)
 
 
@@ -65,9 +62,9 @@ MEMBERS = b"".join(
         member("Folder/", kind=b"5"),
         member("Folder/Upper.OBG", SET % (b"InTar", b"INTR")),
         member("./dotted/./file.obs", b"[metadata]\n"),
-        member("name.obm", b"[metadata]\n", prefix="long/prefix"),
-        member("hard", kind=b"1", link="Folder/Upper.OBG"),
-        member("soft", kind=b"2", link="Folder/Upper.OBG"),
+        member("name.obm", b"[metadata]\n", prefix=b"long/prefix"),
+        member("hard", kind=b"1", link=b"Folder/Upper.OBG"),
+        member("soft", kind=b"2", link=b"Folder/Upper.OBG"),
         bytes(512),
         member("after-zeros.obg", SET % (b"After", b"AFTR")),
         member("folder/upper.obg", b"a second entry of one name"),
@@ -80,7 +77,8 @@ MEMBERS = b"".join(
 
 @dataclass(frozen=True)
 class Case:
-    """One start: `{run}` in a value stands for the game's own folder."""
+    """One start: `{run}` in a value stands for the game's own folder, and `{game}` in the
+    name of a file for that of its personal folder."""
 
     name: str
     # What the original's output must hold, so that a case cannot go blind.
@@ -147,7 +145,7 @@ CASES = (
         ("<RUN>/work/ found as config directory",),
         files={
             "work/openttd.cfg": CONFIG,
-            "home/.local/share/openttd/openttd.cfg": CONFIG,
+            "home/.local/share/{game}/openttd.cfg": CONFIG,
         },
         env=HOME,
     ),
@@ -155,15 +153,15 @@ CASES = (
         "config-in-xdg-data",
         ("<RUN>/home/.local/share/openttd/ found as config directory",),
         files={
-            "home/.local/share/openttd/openttd.cfg": CONFIG,
-            "home/.openttd/openttd.cfg": CONFIG,
+            "home/.local/share/{game}/openttd.cfg": CONFIG,
+            "home/.{game}/openttd.cfg": CONFIG,
         },
         env=HOME,
     ),
     Case(
         "config-in-home",
         ("<RUN>/home/.openttd/ found as config directory",),
-        files={"home/.openttd/openttd.cfg": CONFIG, "bin/openttd.cfg": CONFIG},
+        files={"home/.{game}/openttd.cfg": CONFIG, "bin/openttd.cfg": CONFIG},
         env=HOME,
     ),
     Case(
@@ -222,7 +220,7 @@ CASES = (
             "work/baseset/one/two/deep.obg": SET % (b"Deep", b"DEEP"),
             "work/baseset/all.tar": MEMBERS,
             "work/baseset/same.TAR": member("a.obg", SET % (b"First", b"FRST")),
-            "home/.openttd/baseset/same.TAR": member(
+            "home/.{game}/baseset/same.TAR": member(
                 "a.obg", SET % (b"Second", b"2ND ")
             ),
             "work/data/old.tar": member("old.obg", SET % (b"Old", b"OLD ")),
@@ -254,6 +252,7 @@ def scenarios(_soak: bool) -> list[Scenario]:
             "kind": "generate",
             "seed": 1394,
             "map_log2": 6,
+            "land_generator": 1,
             "ticks": 200,
             "short_checkpoint": True,
             "files": True,
@@ -261,7 +260,19 @@ def scenarios(_soak: bool) -> list[Scenario]:
     ]
 
 
-def lay_out(case: Case, run: Path, binary: Path) -> None:
+def personal_name(run: Path, binary: Path, timeout: int, env: dict[str, str]) -> str:
+    """The name of the game's personal folder, without its dot. It is a build option, and
+    the two builds have different ones; the game itself prints it as a search path."""
+    probe = Case("name", (), env=HOME, args=("-c", "{run}/own.cfg"), action=PATHS_ONLY)
+    lay_out(probe, run, binary, "")
+    for line in start(probe, run, timeout, env)[1]:
+        if match := re.search(r"/home/\.([^/]+)/ added as search path", line):
+            if match[1] != "local":
+                return match[1]
+    raise RuntimeError(f"files: {binary} names no personal folder")
+
+
+def lay_out(case: Case, run: Path, binary: Path, game: str) -> None:
     """Create the case's tree below `run`, in the order the case lists it."""
     if run.exists():
         shutil.rmtree(run)
@@ -269,7 +280,7 @@ def lay_out(case: Case, run: Path, binary: Path) -> None:
         (run / folder).mkdir(parents=True)
     (run / "bin/openttd").symlink_to(binary)
     for name, contents in case.files.items():
-        path = run / name
+        path = run / name.replace("{game}", game)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(contents)
     for name, target in case.links.items():
@@ -287,24 +298,21 @@ class Observation:
     tree: list[str]
 
 
-def observe(
-    case: Case, run: Path, binary: Path, timeout: int, env: dict[str, str]
-) -> Observation:
-    """Start the game in its tree: its exit, its debug lines and base sets, and the tree
-    it leaves, with the folders replaced by names."""
-    lay_out(case, run, binary)
+def start(
+    case: Case, run: Path, timeout: int, env: dict[str, str]
+) -> tuple[int, list[str]]:
+    """Start the game in its tree: its exit, and the lines it prints."""
     unset = ("HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME")
     environment = {key: value for key, value in env.items() if key not in unset}
     environment |= {key: value.format(run=run) for key, value in case.env.items()}
-    command = [
-        str(run / "bin/openttd"),
-        "-d",
-        "misc=9",
-        *(arg.format(run=run) for arg in case.args),
-        *case.action,
-    ]
     completed = subprocess.run(
-        command,
+        [
+            str(run / "bin/openttd"),
+            "-d",
+            "misc=9",
+            *(arg.format(run=run) for arg in case.args),
+            *case.action,
+        ],
         cwd=run / case.cwd,
         env=environment,
         capture_output=True,
@@ -312,15 +320,35 @@ def observe(
         check=False,
     )
     text = (completed.stderr + completed.stdout).decode(errors="surrogateescape")
-    text = text.replace(str(run), "<RUN>")
-    text = text.replace(pwd.getpwuid(os.getuid()).pw_dir, "<PASSWORD HOME>")
-    lines = text.splitlines()
-    tree = sorted(
-        str(path.relative_to(run))
-        for path in run.rglob("*")
-        if not path.name.startswith("crash")
+    return completed.returncode, text.splitlines()
+
+
+def observe(
+    case: Case, run: Path, binary: Path, timeout: int, env: dict[str, str]
+) -> Observation:
+    """What the game does in its tree, and the tree it leaves, with the folders and the
+    game's personal folder replaced by names."""
+    game = personal_name(run, binary, timeout, env)
+    lay_out(case, run, binary, game)
+    status, lines = start(case, run, timeout, env)
+    home = pwd.getpwuid(os.getuid()).pw_dir
+    personal = re.compile(rf"(?<=[/.]){re.escape(game)}(?=/|$)")
+
+    def neutral(text: str) -> str:
+        return personal.sub("openttd", text)
+
+    return Observation(
+        status,
+        [
+            neutral(line.replace(str(run), "<RUN>").replace(home, "<PASSWORD HOME>"))
+            for line in lines
+        ],
+        sorted(
+            neutral(str(path.relative_to(run)))
+            for path in run.rglob("*")
+            if not path.name.startswith("crash")
+        ),
     )
-    return Observation(completed.returncode, lines, tree)
 
 
 def kept(lines: list[str]) -> list[str]:

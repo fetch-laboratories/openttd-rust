@@ -5,57 +5,47 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file admin_conversion_ffi.h Admin-only resumable conversion control. */
+/** @file admin_conversion_ffi.h The conversions between Squirrel values and JSON (admin_conversion.rs). */
 #ifndef RUST_ADMIN_CONVERSION_FFI_H
 #define RUST_ADMIN_CONVERSION_FFI_H
-#include <stdint.h>
-#ifdef __cplusplus
-extern "C" {
-#endif
+#include "byte_span_ffi.h"
+#include "call_ffi.h"
+#include "abi-record-admin_conversion.h"
 
-typedef struct OpenTTDRustAdminConversion OpenTTDRustAdminConversion;
+/** One conversion. */
+struct OpenTTDRustAdminConversion;
 
-typedef struct {
-	uint64_t frame; ///< Stable LIFO C++ frame slot; never a pointer.
-	int64_t index; ///< Original signed SQInteger index or saved stack top.
-	uint8_t kind;
-	uint8_t argument;
-} OpenTTDRustAdminAction;
-
-enum OpenTTDRustAdminOperation {
-	OTTD_ADMIN_DONE, OTTD_ADMIN_INSPECT_OUT, OTTD_ADMIN_INSPECT_IN,
-	OTTD_ADMIN_COPY_OUT_SCALAR, OTTD_ADMIN_PUSH_IN_SCALAR,
-	OTTD_ADMIN_BEGIN_OUT, OTTD_ADMIN_BEGIN_IN, OTTD_ADMIN_NEXT_OUT,
-	OTTD_ADMIN_CHECK_IN_ITERATOR, OTTD_ADMIN_COPY_OUT_KEY, OTTD_ADMIN_PUSH_IN_KEY,
-	OTTD_ADMIN_CHILD_OUT, OTTD_ADMIN_CHILD_IN, OTTD_ADMIN_POP_PAIR,
-	OTTD_ADMIN_POP_ITERATOR, OTTD_ADMIN_COMMIT_OUT_ARRAY, OTTD_ADMIN_COMMIT_OUT_TABLE,
-	OTTD_ADMIN_COMMIT_IN_ARRAY, OTTD_ADMIN_COMMIT_IN_TABLE, OTTD_ADMIN_ADVANCE_IN_ITERATOR,
-	OTTD_ADMIN_RELEASE_FRAME, OTTD_ADMIN_ERROR_DEPTH, OTTD_ADMIN_ERROR_OUT_TYPE,
-	OTTD_ADMIN_ERROR_ROOT, OTTD_ADMIN_ERROR_IN_TYPE, OTTD_ADMIN_SAVE_TOP,
-	OTTD_ADMIN_RESTORE_TOP, OTTD_ADMIN_PUSH_NULL,
+/** The calls that a conversion asks for. */
+enum OpenTTDRustAdminOperation : uint8_t {
+	OTTD_ADMIN_DONE, ///< No call: the conversion is over. To JSON, value is whether it succeeded.
+	OTTD_ADMIN_GET_TYPE, ///< sq_gettype(vm, value).
+	OTTD_ADMIN_GET_BOOL, ///< sq_getbool(vm, value).
+	OTTD_ADMIN_GET_INTEGER, ///< sq_getinteger(vm, value).
+	OTTD_ADMIN_GET_STRING, ///< sq_getstring(vm, value).
+	OTTD_ADMIN_KEY_TO_STRING, ///< sq_tostring(vm, -2), then sq_getstring(vm, -1).
+	OTTD_ADMIN_NEXT, ///< sq_next(vm, value), which answers 1 while there is a pair.
+	OTTD_ADMIN_POP, ///< sq_pop(vm, value).
+	OTTD_ADMIN_GET_TOP, ///< sq_gettop(vm).
+	OTTD_ADMIN_SET_TOP, ///< sq_settop(vm, value).
+	OTTD_ADMIN_PUSH_NULL, ///< sq_pushnull(vm).
+	OTTD_ADMIN_PUSH_BOOL, ///< sq_pushbool(vm, value).
+	OTTD_ADMIN_PUSH_INTEGER, ///< sq_pushinteger(vm, value).
+	OTTD_ADMIN_PUSH_STRING, ///< sq_pushstring(vm, bytes).
+	OTTD_ADMIN_NEW_TABLE, ///< sq_newtable(vm).
+	OTTD_ADMIN_NEW_ARRAY, ///< sq_newarray(vm, 0).
+	OTTD_ADMIN_RAW_SET, ///< sq_rawset(vm, -3).
+	OTTD_ADMIN_ARRAY_APPEND, ///< sq_arrayappend(vm, -2).
+	OTTD_ADMIN_LOG_ERROR, ///< ScriptLog::Error(bytes).
 };
 
-/** The create functions make the engine of ScriptAdminConvertToJSON (Squirrel->JSON) and of
- * ScriptAdminConvertFromJSON (incoming GetObject including root/rollback policy). index is
- * int64 SQInteger even on i686; depth is the original 32-bit int. C++ executes each action after
- * advance returns, so VM, metamethod, JSON and log exceptions never cross a Rust frame; destroy on
- * an exception runs no pending VM pops, rollback or diagnostics. Reentrant calls own separate
- * engines. Handles are live, nonnull and exclusive, use original valid VM indices and are destroyed
- * once; additional control allocations change resource-exhaustion timing. */
-OpenTTDRustAdminConversion *openttd_rust_admin_conversion_create_to_json(int64_t index, int32_t depth);
-OpenTTDRustAdminConversion *openttd_rust_admin_conversion_create_from_json();
-
-/**
- * Supply the previous action's result: raw pinned type, 0/1 iterator availability,
- * modulo-2^64 saved SQInteger top, or zero for void operations. Initial result 0.
- * Done argument is outgoing success / incoming conversion outcome. Scalar argument
- * is 0 null, 1 boolean, 2 string, 3 integer. Container argument is 0 array, 1 table.
- * Release argument 1 destroys the child then its parent's copied table key.
- * Frame values are stack slots representable by size_t on this native target.
- */
-OpenTTDRustAdminAction openttd_rust_admin_conversion_advance(OpenTTDRustAdminConversion *engine, uint64_t response);
-void openttd_rust_admin_conversion_destroy(OpenTTDRustAdminConversion *engine); ///< Destroy exactly once, including C++ unwinding; no VM cleanup.
-#ifdef __cplusplus
+/* The Rust module states the contract of the handles. C++ runs each call after advance returns, so
+ * an exception of the VM or the log crosses no Rust frame; destroying the engine then makes no
+ * further call. */
+extern "C" {
+OpenTTDRustAdminConversion *OPENTTD_RUST_CALL openttd_rust_admin_conversion_make_json(int64_t index, int32_t depth);
+OpenTTDRustAdminConversion *OPENTTD_RUST_CALL openttd_rust_admin_conversion_get_object(OpenTTDByteSpan text);
+OpenTTDRustAdminAction OPENTTD_RUST_CALL openttd_rust_admin_conversion_advance(OpenTTDRustAdminConversion *engine, uint64_t response, OpenTTDByteSpan bytes);
+uint8_t OPENTTD_RUST_CALL openttd_rust_admin_conversion_dump(const OpenTTDRustAdminConversion *engine, void (OPENTTD_RUST_CALL *sink)(void *target, const uint8_t *bytes, size_t length) noexcept, void *target);
+void OPENTTD_RUST_CALL openttd_rust_admin_conversion_destroy(OpenTTDRustAdminConversion *engine);
 }
-#endif
 #endif /* RUST_ADMIN_CONVERSION_FFI_H */

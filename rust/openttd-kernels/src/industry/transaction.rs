@@ -113,7 +113,6 @@ struct Engine<'a> {
     context: &'a TransactionContext,
     coordinates: OnceCell<crate::map_func::Map>,
     s: &'a Services,
-    c: &'a ConstructionServices,
     cost: crate::services::Cost<'a>,
     x: &'a TransactionServices,
     /// The entry's map view, for the height reads of the platform and terraform checks.
@@ -165,16 +164,16 @@ impl Engine<'_> {
             .tile_add_xy(tile, x, y)
     }
     fn tile_type(&self, tile: TileIndex) -> TileType {
-        crate::map_func::World::new(self.s.shared()).kind(tile)
+        self.world.kind(tile)
     }
     fn tile_height(&self, tile: TileIndex) -> u32 {
         crate::tile_map::tile_height_in(&self.world, tile)
     }
     fn tile_slope(&self, tile: TileIndex) -> Slope {
-        crate::map_func::World::new(self.s.shared()).tile_slope(tile)
+        self.world.tile_slope(tile)
     }
     fn tropic_zone(&self, tile: TileIndex) -> TropicZone {
-        crate::map_func::World::new(self.s.shared())
+        self.world
             .asserted(move |m| crate::tile_map::get_tropic_zone(m, tile))
     }
     fn editor(&self) -> bool {
@@ -197,7 +196,7 @@ impl Engine<'_> {
         if map.size_y > 256 {
             maxdist_y = maxdist_y.wrapping_mul(map.size_y / 256);
         }
-        let world = crate::map_func::World::new(self.s.shared());
+        let world = &self.world;
         let distance = |dir| world.distance_from_edge_dir(tile, dir);
         distance(DiagDirection::DIAGDIR_NE) < maxdist_x
             || distance(DiagDirection::DIAGDIR_NW) < maxdist_y
@@ -215,7 +214,7 @@ impl Engine<'_> {
             // the arctic climate.
             CheckProc::CHECK_FOREST => {
                 if self.arctic()
-                    && crate::map_func::World::new(shared).tile_z(tile)
+                    && self.world.tile_z(tile)
                         < i32::from(crate::snow_line::highest_snow_line(shared)) + 2
                 {
                     return self.fail(STR_ERROR_FOREST_CAN_ONLY_BE_PLANTED);
@@ -236,9 +235,7 @@ impl Engine<'_> {
             // `CheckNewIndustry_Farm`: industry should be below the snow line in the arctic.
             CheckProc::CHECK_FARM => {
                 if self.arctic()
-                    && crate::map_func::World::new(shared)
-                        .tile_z(tile)
-                        .wrapping_add(2)
+                    && self.world.tile_z(tile).wrapping_add(2)
                         >= i32::from(crate::snow_line::highest_snow_line(shared))
                 {
                     return self.fail(STR_ERROR_SITE_UNSUITABLE);
@@ -261,7 +258,7 @@ impl Engine<'_> {
                 return self.fail(STR_ERROR_CAN_ONLY_BE_BUILT_IN_RAINFOREST);
             }
             // `CheckNewIndustry_BubbleGen`: industry should be in low land.
-            CheckProc::CHECK_BUBBLEGEN if crate::map_func::World::new(shared).tile_z(tile) > 4 => {
+            CheckProc::CHECK_BUBBLEGEN if self.world.tile_z(tile) > 4 => {
                 return self.fail(STR_ERROR_CAN_ONLY_BE_BUILT_IN_LOW_AREAS);
             }
             // `CheckNewIndustry_OilRig`: industries at sea should be positioned near the
@@ -363,12 +360,14 @@ impl Engine<'_> {
     ) -> bool {
         let ind_behav =
             IndustryBehaviours::from_base(unsafe { (*get_industry_spec(kind)).behaviour });
-        let shared = self.s.shared();
+        // SAFETY: The caller's layout is live for the check.
         for n in 0..unsafe { (*layout).len() } {
             let it = super::layout_tile(layout, n);
-            let gfx = IndustryGfx::from_base(unsafe { (self.c.translated_gfx)(it.gfx) });
+            let gfx = crate::industrytype::get_translated_industry_tile_id(IndustryGfx::from_base(
+                it.gfx,
+            ));
             let cur_tile = self.tile_add_wrap(tile, i32::from(it.x), i32::from(it.y));
-            let world = crate::map_func::World::new(shared);
+            let world = &self.world;
             if !world.is_valid_tile(cur_tile) {
                 return self.fail(STR_ERROR_SITE_UNSUITABLE);
             }
@@ -453,11 +452,14 @@ impl Engine<'_> {
     ) -> bool {
         let mut refused_slope = false;
         let mut custom_shape = false;
+        // SAFETY: The caller's layout is live for the check.
         for n in 0..unsafe { (*layout).len() } {
             let it = super::layout_tile(layout, n);
-            let gfx = IndustryGfx::from_base(unsafe { (self.c.translated_gfx)(it.gfx) });
+            let gfx = crate::industrytype::get_translated_industry_tile_id(IndustryGfx::from_base(
+                it.gfx,
+            ));
             let cur_tile = self.tile_add_wrap(candidate.tile, i32::from(it.x), i32::from(it.y));
-            let world = crate::map_func::World::new(self.s.shared());
+            let world = &self.world;
             native_assert!(world.assertions() => world.is_valid_tile(cur_tile)); // checked before in CheckIfIndustryTilesAreFree
 
             if gfx != IndustryGfx::GFX_WATERTILE_SPECIALCHECK {
@@ -560,6 +562,7 @@ impl Engine<'_> {
     ) -> bool {
         let (mut max_x, mut max_y) = (0_i32, 0_i32);
         // Finds dimensions of largest variant of this industry.
+        // SAFETY: The caller's layout is live for the check.
         for n in 0..unsafe { (*layout).len() } {
             let it = super::layout_tile(layout, n);
             // Watercheck tiles don't count for footprint size.
@@ -894,8 +897,14 @@ fn is_slope_refused(current: Slope, refused: Slope) -> bool {
     }
     false
 }
+/// The entry's tables and map view.
+///
+/// # Safety
+/// `context` and the tables it points at outlive the entry; `out` is its live cost.
 unsafe fn engine<'a>(context: *const TransactionContext, out: *mut IndustryCost) -> Engine<'a> {
+    // SAFETY: The caller's contract.
     let context = unsafe { &*context };
+    // SAFETY: The caller's contract covers the nested tables.
     unsafe {
         let s: &Services = &*context.production;
         let cost = crate::services::Cost(out.cast(), ((s.shared().command_post)().command)().cost);
@@ -903,7 +912,6 @@ unsafe fn engine<'a>(context: *const TransactionContext, out: *mut IndustryCost)
             context,
             coordinates: OnceCell::new(),
             s,
-            c: &*context.construction,
             cost,
             x: &*context.transaction,
             world: crate::map_func::World::new(s.shared()),
@@ -1037,7 +1045,7 @@ pub(crate) unsafe fn cmd_build_industry(
                 for _ in 0..5000 {
                     // We should not have more than one Random() in a function call because
                     // parameter evaluation order is not guaranteed in the c++ standard.
-                    let world = crate::map_func::World::new(e.s.shared());
+                    let world = &e.world;
                     let tile = world
                         .dimensions
                         .random_tile_seed(world.size_y(), e.s.shared().random());
@@ -1205,7 +1213,6 @@ pub(super) unsafe fn create_new_industry_with_services(
                 coordinates: OnceCell::new(),
                 s,
                 // SAFETY: Process-lifetime tables supplied through `Services`.
-                c: &*s.construction,
                 cost,
                 // SAFETY: Process-lifetime tables supplied through `Services`.
                 x: &*s.transaction,
@@ -1257,64 +1264,8 @@ unsafe fn create_new_industry(
     native_assert!(e.s.assertions() => unsafe { !(*industry).is_null() } || !succeeded);
 }
 
-/// # Safety
-/// Native stack cost and immutable tables. The unpooled industry lives for
-/// this synchronous call, which no resolver pointer to it may outlive.
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn openttd_rust_industry_location_check(
-    out: *mut IndustryCost,
-    tile: u32,
-    kind: u8,
-    layout: usize,
-    random: u32,
-    bits: u16,
-    founder: u8,
-    creation: u8,
-    context: *const TransactionContext,
-) {
-    let candidate = IndustryCandidate {
-        tile: TileIndex::from_base(tile),
-        kind: IndustryType::from_base(kind),
-        layout_index: layout,
-        initial_random_bits: bits,
-        founder: CompanyID::from_base(founder),
-        creation_type: IndustryAvailabilityCallType::from_underlying(creation),
-    };
-    unsafe { engine(context, out) }.check_if_call_back_allows_creation(&candidate, random);
-}
-/// # Safety
-/// Same unpooled industry and stack cost contract as the native location callback.
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn openttd_rust_industry_shape_check(
-    out: *mut IndustryCost,
-    tile: u32,
-    current: u32,
-    spec: *const super::TileSpec,
-    kind: u8,
-    gfx: u16,
-    layout: usize,
-    bits: u16,
-    founder: u8,
-    creation: u8,
-    context: *const TransactionContext,
-) {
-    let candidate = IndustryCandidate {
-        tile: TileIndex::from_base(tile),
-        kind: IndustryType::from_base(kind),
-        layout_index: layout,
-        initial_random_bits: bits,
-        founder: CompanyID::from_base(founder),
-        creation_type: IndustryAvailabilityCallType::from_underlying(creation),
-    };
-    unsafe { engine(context, out) }.perform_industry_tile_slope_check(
-        &candidate,
-        TileIndex::from_base(current),
-        spec,
-        IndustryGfx::from_base(gfx),
-    );
-}
+#[cfg(test)]
+mod check_tests;
 
 #[cfg(test)]
 mod tests {

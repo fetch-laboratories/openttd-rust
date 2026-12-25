@@ -18,9 +18,6 @@
 
 #include "../safeguards.h"
 
-/** Instantiation of the SSE4 32bpp blitter factory. */
-static FBlitter_32bppSSE4_Anim iFBlitter_32bppSSE4_Anim;
-
 /**
  * Draws a sprite to a (screen) buffer. It is templated to allow faster operation.
  *

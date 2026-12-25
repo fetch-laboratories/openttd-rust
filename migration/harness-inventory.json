@@ -52,6 +52,7 @@
   "companies-timeout",
   "companies-warning",
   "content-protocol",
+  "crash-log-survey",
   "disasters-big-sub-expiry",
   "disasters-big-sub-motion",
   "disasters-countdown-wrap",
@@ -82,6 +83,15 @@
   "disasters-zeppelin-large-5000",
   "disasters-zeppelin-small-19000",
   "disasters-zeppelin-small-5000",
+  "draw-32bpp-anim",
+  "draw-32bpp-simple",
+  "draw-32bpp-sse2",
+  "draw-32bpp-sse2-anim",
+  "draw-32bpp-sse4",
+  "draw-32bpp-sse4-anim",
+  "draw-32bpp-ssse3",
+  "draw-8bpp-optimized",
+  "draw-8bpp-simple",
   "draw-padhattan-ridge-1996-giant",
   "economy-cargo-profit",
   "economy-cargodist",
@@ -152,6 +162,7 @@
   "fleet-transaction-refit-road",
   "fleet-transaction-refit-ship",
   "fleet-transaction-refit-train",
+  "gamelog-table",
   "generate-heightmap-and-cancellation",
   "generate-lifecycle",
   "generate-original-128-1",
@@ -240,6 +251,7 @@
   "legacy-scenario-41-river",
   "legacy-title-136",
   "legacy-title-194",
+  "legacy-title-194-gamelog",
   "legacy-title-194-tram",
   "legacy-title-4",
   "legacy-title-4-owners",
@@ -594,7 +606,7 @@
  ],
  "comparisons": {
   "admin-conversion-comparison.py": [
-   "Admin conversion comparison passed: 27 O0 records, 27 O2 records"
+   "Admin conversion comparison passed: 30 O0 records, 30 O2 records"
   ],
   "auth-comparison.py": [
    "Authentication comparison passed: 18 public cases, 2544 mixed endpoint records"
@@ -646,7 +658,7 @@
    "Packet comparison passed: 271 O0 lines, 277 O2 lines"
   ],
   "script-list-comparison.py": [
-   "ScriptList comparison passed: 1118 records at O0 and O2"
+   "ScriptList comparison passed: 942 records at O0 and O2"
   ],
   "train-edge-comparison.py": [
    "Train edge comparison passed: 20000 curve cases, 20000 reversal cases"
