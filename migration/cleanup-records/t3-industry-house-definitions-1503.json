@@ -1,0 +1,16 @@
+[
+  {
+    "kind": "growth",
+    "added": {
+      "abi-table-animation.h": 8,
+      "abi-table-industry_tile.h": 6,
+      "abi-table-linkgraph_schedule.h": 13,
+      "abi-table-vehicle_visits.h": 15
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "The hand-written C++ declarations of the four tables, which these replace: a second member list beside Rust's.",
+    "reason": "The generated declarations of the tables OpenTTDAnimationServices, OpenTTDIndustryTileServices, OpenTTDScheduleServices and OpenTTDVehicleVisits. Each replaces a hand-written declaration of a table that this change removes members from, as docs/porting.md asks of a touched table (service_table!).",
+    "retirement_condition": "When C++ fills the table no more.",
+    "retiring_owner": "#1404 (OpenTTDVehicleVisits), #1523 and #1321 PR 3 (OpenTTDScheduleServices), and #1400 PR 2, which removes the service tables that name only other tables"
+  }
+]
