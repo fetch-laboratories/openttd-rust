@@ -23,6 +23,7 @@ from .savegame import FILE_STRING, FILE_STRUCT, HAS_LENGTH, gamma
 TABLE, LEGACY = "gamelog-table", "legacy-title-194-gamelog"
 CURRENT = 362
 CONSOLE_LOG = "gamelog.log"
+END = "---- gamelog end ----"
 
 START, LOAD, GRF, CHEAT, SETTING, GRFBUG, EMERGENCY = range(7)
 Value = int | bytes
@@ -387,11 +388,15 @@ def printed(run_dir: Path) -> list[list[str]]:
     path = run_dir / CONSOLE_LOG
     lines = path.read_text().splitlines() if path.is_file() else []
     logs: list[list[str]] = []
+    inside = False
     for line in lines:
         if line == "---- gamelog start ----":
             logs.append([])
-        elif logs and line != "---- gamelog end ----":
+            inside = True
+        elif inside:
+            # The end marker is kept, so a log without one differs.
             logs[-1].append(line)
+            inside = line != END
     written = sum(1 + len(action.changes) for action in LOG)
     revision = "Revision text changed to "
     return [
@@ -406,6 +411,8 @@ def own_problems(run_dir: Path) -> list[str]:
     logs = printed(run_dir)
     if len(logs) != 2:
         return [f"printed {len(logs)} logs"]
+    if any(log[-1:] != [END] for log in logs):
+        return ["printed a log without its end"]
     text = "\n".join(logs[0])
     problems = [f"did not print {part!r}" for part in PRINTED if part not in text]
     if SETTING_LINE in text or SETTING_LINE not in logs[1]:
