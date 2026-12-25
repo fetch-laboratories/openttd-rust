@@ -426,8 +426,12 @@ pub unsafe extern "C" fn openttd_rust_console_suggestions(
     };
     // SAFETY: The module's contract; `sink` starts no borrow of the registry, and these end here.
     let (commands, aliases) = unsafe { (&*COMMANDS.get(), &*ALIASES.get()) };
-    commands.values().for_each(|command| suggest(&command.name));
-    aliases.values().for_each(|alias| suggest(&alias.name));
+    for command in commands.values() {
+        suggest(&command.name);
+    }
+    for alias in aliases.values() {
+        suggest(&alias.name);
+    }
 }
 
 /// `CloseConsoleLogIfActive` for the Windows crash handler.
