@@ -265,11 +265,6 @@ size_t Utf8StringLength(std::string_view str)
 	return std::distance(view.begin(), view.end());
 }
 
-bool strtolower(std::string &str, std::string::size_type offs)
-{
-	return openttd_rust_bytes_lower(reinterpret_cast<uint8_t *>(str.data()), str.size(), offs) != 0;
-}
-
 /**
  * Only allow certain keys. You can define the filter to be used. This makes
  *  sure no invalid keys can get into an editbox, like BELL.

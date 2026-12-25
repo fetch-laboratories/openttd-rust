@@ -177,7 +177,6 @@ pub(crate) fn get_monthly_rail_costs(
 
     let c = CompanyInfrastructure::get(shared, script_company::from_script_company_id(company));
     crate::rail::rail_maintenance_cost(
-        shared,
         script_rail::game_rail_type(railtype),
         rail_count(c, script_rail::game_rail_type(railtype)),
         // SAFETY: The module's contract.
@@ -204,7 +203,6 @@ pub(crate) fn get_monthly_road_costs(
     let c = CompanyInfrastructure::get(shared, script_company::from_script_company_id(company));
     let rt = script_road::game_road_type(roadtype);
     crate::road_func::road_maintenance_cost(
-        shared,
         rt,
         road_count(c, rt),
         // SAFETY: The module's contract.
@@ -245,7 +243,6 @@ pub(crate) fn get_monthly_infrastructure_costs(
             for rt in GameRailType::range(GameRailType::RAILTYPE_BEGIN, GameRailType::RAILTYPE_END)
             {
                 cost = cost.saturating_add(crate::rail::rail_maintenance_cost(
-                    shared,
                     rt,
                     read_field!(c, rail[usize::from(rt.to_underlying())]),
                     rail_total,
@@ -267,7 +264,6 @@ pub(crate) fn get_monthly_infrastructure_costs(
             for rt in GameRoadType::range(GameRoadType::ROADTYPE_BEGIN, GameRoadType::ROADTYPE_END)
             {
                 cost = cost.saturating_add(crate::road_func::road_maintenance_cost(
-                    shared,
                     rt,
                     read_field!(c, road[usize::from(rt.to_underlying())]),
                     if crate::road::availability::road_type_is_road(rt) {

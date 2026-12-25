@@ -23,7 +23,6 @@ struct OpenTTDIndustryLoopServices {
 /* Configuration is invariant under the same serialized callback proof as the
  * existing tree settings. */
 struct OpenTTDGroundLoopServices {
-	const OpenTTDRoadGroundServices *road;
 	const OpenTTDRoadCommandContext *road_command;
 	const OpenTTDWaterGroundServices *water;
 	LandscapeType climate;

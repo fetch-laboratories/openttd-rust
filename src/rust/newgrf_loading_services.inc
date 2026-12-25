@@ -70,8 +70,9 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 }
 #include "abi-visit-OpenTTDGrfLoadingServices.hpp"
 #include "abi-visit-OpenTTDGrfTextServices.hpp"
+#include "abi-visit-OpenTTDTypeRegistryServices.hpp"
 bool CheckAbi_grf_loading()
 {
 	const auto &s = GetRustGrfLoadingServices();
-	return AbiServicesComplete(s) && AbiServicesComplete(*s.text);
+	return AbiServicesComplete(s) && AbiServicesComplete(*s.text) && AbiServicesComplete(*s.types);
 }

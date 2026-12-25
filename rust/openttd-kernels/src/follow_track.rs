@@ -291,9 +291,9 @@ impl CFollowTrackT {
         }
         if (self.mode != RAIL && !self.allow90)
             || (self.mode == RAIL
-                && (Pbs::acquire(s).0.rail90)(
-                    w.get_tile_rail_type(self.old_tile).to_underlying(),
-                    w.get_tile_rail_type(self.new_tile).to_underlying(),
+                && crate::rail::rail_90_deg_turn_disallowed(
+                    w.get_tile_rail_type(self.old_tile),
+                    w.get_tile_rail_type(self.new_tile),
                     !self.allow90,
                 ))
         {
@@ -657,7 +657,6 @@ pub(crate) fn get_speed_limit_with_road(
     old_tile: TileIndex,
     rtt: Option<RoadTramType>,
 ) -> i32 {
-    let m = crate::movement::table(w.shared);
     let mut max_speed = i32::MAX; // no limit
 
     /* Check for on-bridge speed limit */
@@ -671,8 +670,7 @@ pub(crate) fn get_speed_limit_with_road(
     }
     /* Check for speed limit imposed by railtype */
     if mode == RAIL {
-        let rail_speed =
-            crate::rail::get_rail_type_info(w.shared, w.get_rail_type(old_tile)).max_speed();
+        let rail_speed = crate::rail::get_rail_type_info(w.get_rail_type(old_tile)).max_speed();
         if rail_speed > 0 {
             max_speed = max_speed.min(i32::from(rail_speed));
         }
@@ -680,7 +678,8 @@ pub(crate) fn get_speed_limit_with_road(
     if mode == ROAD {
         /* max_speed is already in roadvehicle units, no need to further modify (divide by 2) */
         let rtt = rtt.unwrap_or_else(|| crate::road::get_road_tram_type(deref_veh(veh).roadtype()));
-        let road_speed = (m.road_type_speed)(w.get_road_type(old_tile, rtt));
+        let road_speed =
+            crate::road::get_road_type_info(w.get_road_type(old_tile, rtt)).max_speed();
         if road_speed > 0 {
             max_speed = max_speed.min(i32::from(road_speed));
         }

@@ -5,48 +5,27 @@
 //! engine test both `GetCompanyRailTypes` and `GetCompanyRoadTypes` write.
 //!
 //! The table is C++'s process-lifetime `GetRustTypeAvailabilityServices()`. The companies
-//! the slots take live in C++'s company pool, and the `RoadTypeInfo` records `road_info`
-//! returns in `_roadtypes`; both are read only by the call that resolved them, under the
-//! game-state mutex, and no read of either lasts across a call.
+//! the slots take live in C++'s company pool and are read only by the call that resolved them,
+//! under the game-state mutex; no read of one lasts across a call.
 use crate::company_type::CompanyID;
-use crate::road::{RoadTypeFlags, RoadTypeInfo};
-use crate::road_type::{RoadType, RoadTypeLabel, RoadTypes};
 use crate::services::Services as Shared;
-use crate::timer_game_calendar::{CalendarDate, CalendarTime};
+use crate::timer_game_calendar::CalendarTime;
 use crate::timer_game_common::calendar_date;
 use crate::vehicle::EngineRef;
 
-/// The availability table.
-#[repr(C)]
-pub struct Services {
-    /// The engine table: the engine pool's lookups and `Engine::Iterate`.
-    pub capabilities: *const crate::engine_capabilities::Services,
-    /// The environment table, for `_game_mode == GM_EDITOR`.
-    pub environment: *const crate::services::EnvironmentServices,
-    /// The company identity table, for `Company::Get` and `Company::GetIfValid`.
-    pub identity: *const crate::company_identity::Services,
-    /// `RoadTypeInfo::badges`.
-    pub road_badges: extern "C" fn(*const RoadTypeInfo) -> crate::newgrf_specs::BadgeSpan,
-    /// `RoadTypeInfo::cost_multiplier`.
-    pub road_cost_multiplier: extern "C" fn(*const RoadTypeInfo) -> u16,
-    /// `RoadTypeInfo::flags`.
-    pub road_flags: extern "C" fn(*const RoadTypeInfo) -> RoadTypeFlags,
-    /// `GetRoadTypeInfo`, with its assertion.
-    pub road_info: extern "C" fn(RoadType) -> *const RoadTypeInfo,
-    /// `RoadTypeInfo::introduces_roadtypes`.
-    pub road_introduces_roadtypes: extern "C" fn(*const RoadTypeInfo) -> RoadTypes,
-    /// `RoadTypeInfo::introduction_date`.
-    pub road_introduction_date: extern "C" fn(*const RoadTypeInfo) -> CalendarDate,
-    /// `RoadTypeInfo::introduction_required_roadtypes`.
-    pub road_introduction_required_roadtypes: extern "C" fn(*const RoadTypeInfo) -> RoadTypes,
-    /// `RoadTypeInfo::label`.
-    pub road_label: extern "C" fn(*const RoadTypeInfo) -> RoadTypeLabel,
-    /// `RoadTypeInfo::maintenance_multiplier`.
-    pub road_maintenance_multiplier: extern "C" fn(*const RoadTypeInfo) -> u16,
-    /// `RoadTypeInfo::powered_roadtypes`.
-    pub road_powered_roadtypes: extern "C" fn(*const RoadTypeInfo) -> RoadTypes,
-    /// The shared table.
-    pub shared: *const Shared,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The availability table.
+    "OpenTTDTypeAvailabilityServices" ["type_availability"] => pub struct Services {
+        /// The engine table: the engine pool's lookups and `Engine::Iterate`.
+        pub capabilities: *const crate::engine_capabilities::Services,
+        /// The environment table, for `_game_mode == GM_EDITOR`.
+        pub environment: *const crate::services::EnvironmentServices,
+        /// The company identity table, for `Company::Get` and `Company::GetIfValid`.
+        pub identity: *const crate::company_identity::Services,
+        /// The shared table.
+        pub shared: *const Shared,
+    }
 }
 
 /// The availability table the shared table names.
@@ -88,32 +67,13 @@ pub(crate) fn company_available(e: EngineRef, company: CompanyID) -> bool {
         || calendar_date() >= e.intro_date() + CalendarTime::DAYS_IN_YEAR
 }
 
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDTypeAvailabilityServices" ["engine"] => Services {
-        capabilities,
-        environment,
-        identity,
-        road_badges,
-        road_cost_multiplier,
-        road_flags,
-        road_info,
-        road_introduces_roadtypes,
-        road_introduction_date,
-        road_introduction_required_roadtypes,
-        road_label,
-        road_maintenance_multiplier,
-        road_powered_roadtypes,
-        shared,
-    };
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::rail::{has_rail_type_avail, val_param_rail_type};
     use crate::rail_type::{RailType, RailTypes};
     use crate::road::availability::{has_road_type_avail, val_param_road_type};
+    use crate::road_type::{RoadType, RoadTypes};
     use crate::test_kit::leak;
 
     extern "C" fn failed(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {

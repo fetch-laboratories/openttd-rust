@@ -257,7 +257,7 @@ extern std::string _config_file;
 /** Store a search path; an empty one tells that there is no such path. */
 static void SetSearchpath(Searchpath sp, std::string_view path)
 {
-	openttd_rust_set_searchpath(sp, FileSpan(path));
+	openttd_rust_set_searchpath(sp, RustByteSpan(path));
 }
 
 void DetermineBasePaths(std::string_view exe)

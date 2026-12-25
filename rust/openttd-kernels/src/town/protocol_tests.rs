@@ -117,13 +117,6 @@ fn sync_specs() {
         }
     });
 }
-extern "C" fn road_info(_: u8) -> RoadChoice {
-    RoadChoice {
-        introduction_date: crate::timer_game_calendar::CalendarDate::from_base(0),
-        max_speed: 0,
-        town_build: false,
-    }
-}
 extern "C" fn exchange_company(company: u32) -> u32 {
     with(|w| std::mem::replace(&mut w.company, company))
 }
@@ -467,7 +460,6 @@ fn fixture_services() -> *mut Services {
     services.movement = leak(movement);
     services.mark_dirty = mark_dirty;
     services.water_services = water_services;
-    services.type_availability = road_types;
     services.station_catchment = station_catchment;
     services.map = crate::map_func::fixture::statics();
     let services = Box::into_raw(Box::new(services));
@@ -478,23 +470,6 @@ fn fixture_services() -> *mut Services {
     CATCHMENT_TABLE.set(leak(catchment));
 
     services
-}
-
-/// `GetRoadTypeInfo(rt)`: one stand-in road type, whose flags are empty.
-extern "C" fn road_type_info(_: crate::road_type::RoadType) -> *const crate::road::RoadTypeInfo {
-    std::ptr::NonNull::dangling().as_ptr()
-}
-extern "C" fn no_road_type_flags(
-    _: *const crate::road::RoadTypeInfo,
-) -> crate::road::RoadTypeFlags {
-    crate::road::RoadTypeFlags::from_base(0)
-}
-extern "C" fn road_types() -> *const crate::type_availability::Services {
-    leak(crate::type_availability::Services {
-        road_info: road_type_info,
-        road_flags: no_road_type_flags,
-        ..crate::test_tables::TYPE_AVAILABILITY
-    })
 }
 
 /// The fixture's leaves, with the house services the rebuild and `CmdPlaceHouse` reach.
@@ -549,7 +524,6 @@ fn fixture_leaves(services: *const Services) -> &'static Leaves {
     leaves.environment.editor = const_false0;
     leaves.environment.freeform_edges = const_false0;
     leaves.climate = const_default0;
-    leaves.road_info = road_info;
     leaves.terraform_price = const_default0;
     leaves.exchange_company = exchange_company;
     leaves.update_virt = update_virt;

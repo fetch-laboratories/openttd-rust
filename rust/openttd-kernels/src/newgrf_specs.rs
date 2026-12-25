@@ -5,14 +5,8 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! A spec's badge list as the native leaves see it: `BadgeList`, the native vector a
-//! leaf assigns, and `BadgeSpan`, a borrow of badge IDs for one synchronous leaf.
-
-/// C++ `std::vector<BadgeID>`, a spec's `badges`.
-#[repr(C)]
-pub struct BadgeList {
-    _opaque: [u8; 0],
-}
+//! A spec's badge list as the native leaves see it: `BadgeSpan`, a borrow of badge IDs for one
+//! synchronous leaf.
 
 crate::abi::shared_records! {
     fn abi_record;

@@ -374,7 +374,7 @@ impl GetObject {
                 return self.then(ReadStep::Loop, AdminAction::of(NEW_ARRAY));
             }
             // These types are not supported by Squirrel.
-            Value::NumberFloat => {
+            Value::NumberFloat(_) => {
                 self.open.clear();
                 // Rewind the stack, removing anything that might be left on top.
                 return self.then(ReadStep::Rewound, AdminAction::with(SET_TOP, self.top));

@@ -16,9 +16,7 @@ add_files(
     object_land.h
     palette_convert.h
     palettes.h
-    railtypes.h
     road_land.h
-    roadtypes.h
     signal_data.h
     sprites.h
     station_land.h

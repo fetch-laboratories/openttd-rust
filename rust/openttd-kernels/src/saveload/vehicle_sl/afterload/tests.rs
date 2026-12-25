@@ -387,21 +387,9 @@ fn trip_occupancy(v: VehicleRef) -> i8 {
 #[test]
 #[expect(unsafe_code, reason = "reads the live road vehicle's owner")]
 fn phase_2_deletes_the_second_ufo_of_one_road_vehicle_and_goes_on() {
-    extern "C" fn road_info(_: RoadType) -> *const crate::road::RoadTypeInfo {
-        std::ptr::null()
-    }
-    extern "C" fn powered(_: *const crate::road::RoadTypeInfo) -> RoadTypes {
-        RoadTypes::from_base(1)
-    }
-    extern "C" fn type_availability() -> *const crate::type_availability::Services {
-        leak(crate::type_availability::Services {
-            road_info,
-            road_powered_roadtypes: powered,
-            ..tt::TYPE_AVAILABILITY
-        })
-    }
     static MODEL: u8 = 0; // `AM_ORIGINAL`
 
+    crate::type_registry::reset_types();
     let vehicles = Vehicles::new();
     let mut map = TestMap::new(6, 6);
     map.fill_tile_type(TileType::MP_ROAD);
@@ -410,7 +398,6 @@ fn phase_2_deletes_the_second_ufo_of_one_road_vehicle_and_goes_on() {
             roadveh_acceleration_model: &raw const MODEL,
             ..SettingAddresses::NULL
         }),
-        type_availability,
         ..tt::SHARED
     });
     let road = RoadVehicleInfo {

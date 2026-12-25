@@ -38,8 +38,7 @@ use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, VehicleCallbackMask};
 use crate::newgrf_internal::ChangeInfoResult;
 use crate::newgrf_properties::PropertyID;
-use crate::rail_type::{RailType, RailTypeLabel};
-use crate::road_type::RoadType;
+use crate::rail_type::RailTypeLabel;
 use crate::services::Services as Shared;
 use crate::services_assert::{native_assert, not_reached};
 use crate::std_sort::sort;
@@ -506,7 +505,7 @@ pub(crate) fn get_new_engine(
         resize_gted(get_pool_size(s.capabilities));
     }
     if r#type == VehicleType::VEH_TRAIN {
-        fill_rail_type_labels(s, e);
+        fill_rail_type_labels(e);
     }
 
     grf_msg!(
@@ -807,13 +806,13 @@ pub(crate) fn resize_gted(size: usize) {
     unsafe_code,
     reason = "the element of `_gted` the module's contract allows"
 )]
-pub(crate) fn fill_rail_type_labels(s: &Services, e: EngineRef) {
+pub(crate) fn fill_rail_type_labels(e: EngineRef) {
     let g = gted(e.index());
     // SAFETY: The module's contract; each borrow ends with its statement.
     unsafe { (*g).railtypelabels.clear() };
     let railtypes = e.rail_veh_info().railtypes();
     for rt in railtypes.iter() {
-        let label = crate::rail::get_rail_type_info(s.shared(), rt).label();
+        let label = crate::rail::get_rail_type_info(rt).label();
         // SAFETY: As above.
         unsafe { (*g).railtypelabels.push(label) };
     }
@@ -1268,14 +1267,14 @@ pub(crate) fn finalise_engine_array(s: &Services) {
             VehicleType::VEH_TRAIN => {
                 let railtypes = e.rail_veh_info().railtypes();
                 for rt in railtypes.iter() {
-                    let src = rail_type_badges(s, rt);
+                    let src = crate::rail::get_rail_type_info(rt).badges();
                     e.edit_badges(|badges| {
                         src.append_copyable_to(badges, GrfSpecFeature::GSF_TRAINS);
                     });
                 }
             }
             VehicleType::VEH_ROAD => {
-                let src = road_type_badges(s, e.road_veh_info().roadtype());
+                let src = crate::road::get_road_type_info(e.road_veh_info().roadtype()).badges();
                 e.edit_badges(|badges| {
                     src.append_copyable_to(badges, GrfSpecFeature::GSF_ROADVEHICLES);
                 });
@@ -1377,17 +1376,6 @@ pub(crate) fn finalise_engine_array(s: &Services) {
             );
         }
     }
-}
-
-/// `GetRailTypeInfo(rt)->badges`.
-fn rail_type_badges(s: &Services, rt: RailType) -> crate::newgrf_specs::BadgeSpan {
-    crate::rail::get_rail_type_info(s.resolver().shared, rt).badges()
-}
-
-/// `GetRoadTypeInfo(rt)->badges`.
-fn road_type_badges(s: &Services, rt: RoadType) -> crate::newgrf_specs::BadgeSpan {
-    let shared = s.resolver().shared;
-    crate::road::get_road_type_info(crate::type_availability::services(shared), rt).badges()
 }
 
 /// `FinaliseBadges`' engine loop for the badge of `file`: append `badge` to every engine

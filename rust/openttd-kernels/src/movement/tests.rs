@@ -10,7 +10,6 @@
 use super::MovementServices;
 use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, fixture};
 use crate::road_type::RoadBits;
-use crate::road_type::RoadType;
 use crate::services::Services;
 use crate::slope_type::Slope;
 use crate::track_type::TrackBits;
@@ -96,9 +95,6 @@ thread_local! {
 extern "C" fn random(_: *mut c_void) -> u32 {
     unreachable!()
 }
-extern "C" fn speed(_: RoadType) -> u16 {
-    unreachable!()
-}
 
 fn services(shared: &Services) -> MovementServices {
     MovementServices {
@@ -106,7 +102,6 @@ fn services(shared: &Services) -> MovementServices {
         orders: ptr::null(),
         train: ptr::null(),
         vehicle: ptr::null(),
-        road_type_speed: speed,
         objects: ptr::null(),
         town: ptr::null(),
         industry_tiles: ptr::null(),

@@ -982,7 +982,7 @@ unsafe fn vehicle_get_variable(
         0x4A => match v.r#type() {
             VehicleType::VEH_TRAIN => {
                 let rt = World::new(shared).get_tile_rail_type(v.tile());
-                let rti = crate::rail::get_rail_type_info(shared, rt);
+                let rti = crate::rail::get_rail_type_info(rt);
                 // SAFETY: The module's contract.
                 let grffile = unsafe { ro_grffile_or_none(s, ro) };
                 return (if rti.flags().test(crate::rail::RailTypeFlag::Catenary) {
@@ -990,7 +990,6 @@ unsafe fn vehicle_get_variable(
                 } else {
                     0
                 }) | (if crate::rail::has_power_on_rail_types(
-                    shared,
                     crate::train::Handle::from_vehicle(v).railtypes(),
                     rt,
                 ) {
@@ -1005,8 +1004,7 @@ unsafe fn vehicle_get_variable(
             VehicleType::VEH_ROAD => {
                 let rt = World::new(shared)
                     .get_road_type(v.tile(), crate::road::get_road_tram_type(v.roadtype()));
-                let types = crate::type_availability::services(shared);
-                let rti = crate::road::get_road_type_info(types, rt);
+                let rti = crate::road::get_road_type_info(rt);
                 // SAFETY: The module's contract.
                 let grffile = unsafe { ro_grffile_or_none(s, ro) };
                 return (if rti.flags().test(crate::road::RoadTypeFlag::Catenary) {
@@ -1210,11 +1208,11 @@ unsafe fn vehicle_get_variable(
                     if tile_type == param_type {
                         return 0x0F;
                     }
-                    return (if crate::rail::has_power_on_rail(shared, param_type, tile_type) {
+                    return (if crate::rail::has_power_on_rail(param_type, tile_type) {
                         0x04
                     } else {
                         0x00
-                    }) | (if crate::rail::is_compatible_rail(shared, param_type, tile_type) {
+                    }) | (if crate::rail::is_compatible_rail(param_type, tile_type) {
                         0x02
                     } else {
                         0x00
@@ -1234,7 +1232,7 @@ unsafe fn vehicle_get_variable(
                     if tile_type == param_type {
                         return 0x0F;
                     }
-                    return (if crate::road::has_power_on_road(shared, param_type, tile_type) {
+                    return (if crate::road::has_power_on_road(param_type, tile_type) {
                         0x06
                     } else {
                         0x00
@@ -1279,7 +1277,7 @@ unsafe fn vehicle_get_variable(
                 let rt = World::new(shared).get_rail_type(v.tile());
                 // SAFETY: The module's contract.
                 let grffile = unsafe { ro_grffile(s, ro) };
-                return crate::rail::get_rail_type_info(shared, rt)
+                return crate::rail::get_rail_type_info(rt)
                     .badges()
                     .get_badge_variable_result(grffile, parameter);
             }
@@ -1288,8 +1286,7 @@ unsafe fn vehicle_get_variable(
                     .get_road_type(v.tile(), crate::road::get_road_tram_type(v.roadtype()));
                 // SAFETY: The module's contract.
                 let grffile = unsafe { ro_grffile(s, ro) };
-                let types = crate::type_availability::services(shared);
-                return crate::road::get_road_type_info(types, rt)
+                return crate::road::get_road_type_info(rt)
                     .badges()
                     .get_badge_variable_result(grffile, parameter);
             }
@@ -1320,8 +1317,7 @@ unsafe fn vehicle_get_variable(
                 };
                 let railtype = World::new(shared).get_rail_type(v.tile());
                 let powered = t.is_engine() || is_powered_wagon;
-                let has_power =
-                    crate::rail::has_power_on_rail_types(shared, u.railtypes(), railtype);
+                let has_power = crate::rail::has_power_on_rail_types(u.railtypes(), railtype);
 
                 if powered && has_power {
                     set_bit16(&mut modflags, 5);

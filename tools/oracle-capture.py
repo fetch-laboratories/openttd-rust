@@ -247,6 +247,11 @@ def airport_tables(lines: Sequence[str]) -> list[str]:
     return [row for name in names for row in section(name, s[name])]
 
 
+def type_tables(lines: Sequence[str]) -> list[str]:
+    s = streams(lines)
+    return [row for name in ("rail", "road") for row in section(name, s[name])]
+
+
 def manager_faces(lines: Sequence[str]) -> list[str]:
     return list(lines)
 
@@ -612,6 +617,21 @@ RECIPE: dict[str, Recipe] = {
             "-Wl,--gc-sections",
         ),
         driver="24c0fc242b:tools/auth-comparison.py",
+    ),
+    "type_tables": Recipe(
+        oracle="table/types-oracle.txt",
+        fixture=None,
+        convert=type_tables,
+        # The original's strgen wrote table/strings.h into the reference build.
+        flags=(
+            "-DUNIX",
+            "-DFMT_HEADER_ONLY",
+            "-Wno-multichar",
+            "-ffunction-sections",
+            "-Wl,--gc-sections",
+            "-I",
+            str(probe.migration.REFERENCE_BUILD / "generated"),
+        ),
     ),
     "yapf_base": Recipe(
         oracle="yapf_base/oracle.txt",

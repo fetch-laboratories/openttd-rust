@@ -1605,7 +1605,7 @@ impl Ctx<'_> {
                 return true;
             }
             /* The current rail type must have power on the to-be-built type (e.g. convert normal rail to electrified rail). */
-            if crate::rail::has_power_on_rail(self.shared, world.get_rail_type(tile_cur), rt) {
+            if crate::rail::has_power_on_rail(world.get_rail_type(tile_cur), rt) {
                 let mut tracks = world.get_track_bits(tile_cur);
                 let track = crate::track_func::remove_first_track(&mut tracks);
                 let expected_track = if invalid_dirs.test(DiagDirection::DIAGDIR_NE) {
@@ -1795,7 +1795,7 @@ impl Ctx<'_> {
             {
                 cost.add_cost(ret_cost);
                 cost.add_cost(crate::company::price(Price::PR_BUILD_STATION_RAIL));
-                cost.add_cost(crate::rail::rail_build_cost(self.shared, rt));
+                cost.add_cost(crate::rail::rail_build_cost(rt));
                 if length_price_ready {
                     cost.add_cost(crate::company::price(Price::PR_BUILD_STATION_RAIL_LENGTH));
                     length_price_ready = false;
@@ -2930,7 +2930,7 @@ impl Ctx<'_> {
                 .count_ones();
             if rt != RoadType::INVALID_ROADTYPE
                 && road_type_is_road(rt)
-                && !crate::road::has_power_on_road(self.shared, rt, road_rt)
+                && !crate::road::has_power_on_road(rt, road_rt)
             {
                 return cost.error(STR_ERROR_NO_SUITABLE_ROAD);
             }
@@ -2947,11 +2947,11 @@ impl Ctx<'_> {
                 }
             }
             cost.add_cost(
-                crate::road::road_build_cost(self.shared, road_rt)
+                crate::road::road_build_cost(road_rt)
                     .saturating_mul(i64::from(2_u32.wrapping_sub(num_pieces))),
             );
         } else if rt != RoadType::INVALID_ROADTYPE && road_type_is_road(rt) {
-            cost.add_cost(crate::road::road_build_cost(self.shared, rt).saturating_mul(2));
+            cost.add_cost(crate::road::road_build_cost(rt).saturating_mul(2));
         }
         /* There is a tram, check if we can build road+tram stop over it. */
         let tram_rt = world.get_road_type(cur_tile, RoadTramType::RTT_TRAM);
@@ -2980,16 +2980,16 @@ impl Ctx<'_> {
                 .count_ones();
             if rt != RoadType::INVALID_ROADTYPE
                 && road_type_is_tram(rt)
-                && !crate::road::has_power_on_road(self.shared, rt, tram_rt)
+                && !crate::road::has_power_on_road(rt, tram_rt)
             {
                 return cost.error(STR_ERROR_NO_SUITABLE_ROAD);
             }
             cost.add_cost(
-                crate::road::road_build_cost(self.shared, tram_rt)
+                crate::road::road_build_cost(tram_rt)
                     .saturating_mul(i64::from(2_u32.wrapping_sub(num_pieces))),
             );
         } else if rt != RoadType::INVALID_ROADTYPE && road_type_is_tram(rt) {
-            cost.add_cost(crate::road::road_build_cost(self.shared, rt).saturating_mul(2));
+            cost.add_cost(crate::road::road_build_cost(rt).saturating_mul(2));
         }
     }
     /// `CheckFlatLandRoadStop`: checks if a road stop can be built at the given
@@ -3097,7 +3097,7 @@ impl Ctx<'_> {
                 return cost.take(ret);
             }
             cost.add_cost(ret.get_cost());
-            cost.add_cost(crate::road::road_build_cost(self.shared, rt).saturating_mul(2));
+            cost.add_cost(crate::road::road_build_cost(rt).saturating_mul(2));
         }
     }
     /// `CalculateRoadStopCost`: calculates cost of new road stops within the

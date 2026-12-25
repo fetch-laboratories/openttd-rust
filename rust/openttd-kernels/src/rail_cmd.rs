@@ -684,7 +684,7 @@ impl<'a> Ctx<'a> {
                         return self.landscape_clear(cost, flags, tile); // just get appropriate error message
                     }
 
-                    if !is_compatible_rail(self.shared, self.world.get_rail_type(tile), railtype) {
+                    if !is_compatible_rail(self.world.get_rail_type(tile), railtype) {
                         return cost.error(STR_ERROR_IMPOSSIBLE_TRACK_COMBINATION);
                     }
 
@@ -744,10 +744,9 @@ impl<'a> Ctx<'a> {
                      * the new rail type are not powered on the present rail type and engines of
                      * the present rail type are powered on the new rail type. */
                     if self.world.get_rail_type(tile) != railtype
-                        && !has_power_on_rail(self.shared, railtype, self.world.get_rail_type(tile))
+                        && !has_power_on_rail(railtype, self.world.get_rail_type(tile))
                     {
-                        if has_power_on_rail(self.shared, self.world.get_rail_type(tile), railtype)
-                        {
+                        if has_power_on_rail(self.world.get_rail_type(tile), railtype) {
                             w::hit(w::RAIL_CMD_BUILD_CONVERT);
                             self.convert_rail_command(
                                 ret,
@@ -828,7 +827,7 @@ impl<'a> Ctx<'a> {
                             return cost.error(STR_ERROR_CROSSING_ON_ONEWAY_ROAD);
                         }
 
-                        if rail_no_level_crossings(self.shared, railtype) {
+                        if rail_no_level_crossings(railtype) {
                             return cost.error(STR_ERROR_CROSSING_DISALLOWED_RAIL);
                         }
 
@@ -836,12 +835,12 @@ impl<'a> Ctx<'a> {
                         let roadtype_tram = self.world.get_road_type_tram(tile);
 
                         if roadtype_road != RoadType::INVALID_ROADTYPE
-                            && road_no_level_crossing(self.shared, roadtype_road)
+                            && road_no_level_crossing(roadtype_road)
                         {
                             return cost.error(STR_ERROR_CROSSING_DISALLOWED_ROAD);
                         }
                         if roadtype_tram != RoadType::INVALID_ROADTYPE
-                            && road_no_level_crossing(self.shared, roadtype_tram)
+                            && road_no_level_crossing(roadtype_tram)
                         {
                             return cost.error(STR_ERROR_CROSSING_DISALLOWED_ROAD);
                         }
@@ -875,7 +874,7 @@ impl<'a> Ctx<'a> {
                             };
                             if num_new_road_pieces > 0 {
                                 cost.add_cost(
-                                    crate::road::road_build_cost(self.shared, roadtype_road)
+                                    crate::road::road_build_cost(roadtype_road)
                                         .saturating_mul(i64::from(num_new_road_pieces)),
                                 );
                             }
@@ -887,7 +886,7 @@ impl<'a> Ctx<'a> {
                             };
                             if num_new_tram_pieces > 0 {
                                 cost.add_cost(
-                                    crate::road::road_build_cost(self.shared, roadtype_tram)
+                                    crate::road::road_build_cost(roadtype_tram)
                                         .saturating_mul(i64::from(num_new_tram_pieces)),
                                 );
                             }
@@ -1036,7 +1035,7 @@ impl<'a> Ctx<'a> {
             yapf_notify_track_layout_change(tile, track);
         }
 
-        cost.add_cost(rail_build_cost(self.shared, railtype));
+        cost.add_cost(rail_build_cost(railtype));
     }
 
     /// `CmdRemoveSingleRail`: remove a single piece of track.
@@ -1086,7 +1085,7 @@ impl<'a> Ctx<'a> {
                     }
                 }
 
-                cost.add_cost(rail_clear_cost(self.shared, self.world.get_rail_type(tile)));
+                cost.add_cost(rail_clear_cost(self.world.get_rail_type(tile)));
 
                 if flags.test(DoCommandFlag::Execute) {
                     w::hit(w::RAIL_CMD_REMOVE_CROSSING);
@@ -1156,7 +1155,7 @@ impl<'a> Ctx<'a> {
                     crossing = true;
                 }
 
-                cost.add_cost(rail_clear_cost(self.shared, self.world.get_rail_type(tile)));
+                cost.add_cost(rail_clear_cost(self.world.get_rail_type(tile)));
 
                 /* Charge extra to remove signals on the track, if they are there */
                 if self.world.has_signal_on_track(tile, track) {
@@ -1537,7 +1536,7 @@ impl<'a> Ctx<'a> {
         }
 
         cost.add_cost(crate::company::price(Price::PR_BUILD_DEPOT_TRAIN));
-        cost.add_cost(rail_build_cost(self.shared, railtype));
+        cost.add_cost(rail_build_cost(railtype));
     }
 
     /// `CmdBuildSingleSignal`: build signals, alternate between double/single,
@@ -2400,7 +2399,7 @@ impl<'a> Ctx<'a> {
                         if !self.world.is_level_crossing(tile) {
                             break 'tile;
                         }
-                        if rail_no_level_crossings(self.shared, totype) {
+                        if rail_no_level_crossings(totype) {
                             error.make_error(STR_ERROR_CROSSING_DISALLOWED_RAIL);
                             break 'tile;
                         }
@@ -2439,7 +2438,7 @@ impl<'a> Ctx<'a> {
                 /* Vehicle on the tile when not converting Rail <-> ElRail
                  * Tunnels and bridges have special check later */
                 if tt != TileType::MP_TUNNELBRIDGE {
-                    if !is_compatible_rail(self.shared, r#type, totype) {
+                    if !is_compatible_rail(r#type, totype) {
                         if self.world.is_plain_rail_tile(tile) {
                             self.command
                                 .no_train(ret.0, tile, self.world.get_track_bits(tile));
@@ -2460,8 +2459,7 @@ impl<'a> Ctx<'a> {
                                 break;
                             }
                             let v = self.pbs.get_train_for_reservation(tile, track);
-                            if v != Handle::NONE
-                                && !has_power_on_rail_types(self.shared, v.railtypes(), totype)
+                            if v != Handle::NONE && !has_power_on_rail_types(v.railtypes(), totype)
                             {
                                 w::hit(w::RAIL_CMD_CONVERT_REROUTE);
                                 /* No power on new rail type, reroute. */
@@ -2534,7 +2532,7 @@ impl<'a> Ctx<'a> {
                                 );
                             }
                             found_convertible_track = true;
-                            cost.add_cost(rail_convert_cost(self.shared, r#type, totype));
+                            cost.add_cost(rail_convert_cost(r#type, totype));
                         } else {
                             // RailTileType::Normal, RailTileType::Signals
                             if flags.test(DoCommandFlag::Execute) {
@@ -2549,16 +2547,11 @@ impl<'a> Ctx<'a> {
                                 }
                             }
                             found_convertible_track = true;
-                            cost.add_cost(
-                                rail_convert_cost(self.shared, r#type, totype).saturating_mul(
-                                    i64::from(
-                                        self.world
-                                            .get_track_bits(tile)
-                                            .to_underlying()
-                                            .count_ones(),
-                                    ),
+                            cost.add_cost(rail_convert_cost(r#type, totype).saturating_mul(
+                                i64::from(
+                                    self.world.get_track_bits(tile).to_underlying().count_ones(),
                                 ),
-                            );
+                            ));
                         }
                     }
 
@@ -2592,8 +2585,7 @@ impl<'a> Ctx<'a> {
                         }
 
                         /* When not converting rail <-> el. rail, any vehicle cannot be in tunnel/bridge */
-                        if !is_compatible_rail(self.shared, self.world.get_rail_type(tile), totype)
-                        {
+                        if !is_compatible_rail(self.world.get_rail_type(tile), totype) {
                             self.command.wormhole_free(ret.0, tile, endtile, None);
                             if ret.failed() {
                                 error.take(ret);
@@ -2609,7 +2601,7 @@ impl<'a> Ctx<'a> {
                             if self.world.has_tunnel_bridge_reservation(tile) {
                                 let v = self.pbs.get_train_for_reservation(tile, track);
                                 if v != Handle::NONE
-                                    && !has_power_on_rail_types(self.shared, v.railtypes(), totype)
+                                    && !has_power_on_rail_types(v.railtypes(), totype)
                                 {
                                     w::hit(w::RAIL_CMD_CONVERT_REROUTE);
                                     /* No power on new rail type, reroute. */
@@ -2667,16 +2659,14 @@ impl<'a> Ctx<'a> {
 
                         found_convertible_track = true;
                         cost.add_cost(
-                            rail_convert_cost(self.shared, r#type, totype).saturating_mul(
-                                i64::from(
-                                    crate::tunnelbridge::get_tunnel_bridge_length(
-                                        self.map(),
-                                        tile,
-                                        endtile,
-                                    )
-                                    .wrapping_add(2),
-                                ),
-                            ),
+                            rail_convert_cost(r#type, totype).saturating_mul(i64::from(
+                                crate::tunnelbridge::get_tunnel_bridge_length(
+                                    self.map(),
+                                    tile,
+                                    endtile,
+                                )
+                                .wrapping_add(2),
+                            )),
                         );
                     }
 
@@ -2693,7 +2683,7 @@ impl<'a> Ctx<'a> {
                         }
 
                         found_convertible_track = true;
-                        cost.add_cost(rail_convert_cost(self.shared, r#type, totype));
+                        cost.add_cost(rail_convert_cost(r#type, totype));
                     }
                 }
 

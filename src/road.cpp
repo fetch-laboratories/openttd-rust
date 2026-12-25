@@ -33,7 +33,6 @@
  */
 RoadType RoadTypeInfo::Index() const
 {
-	extern RoadTypeInfo _roadtypes[ROADTYPE_END];
 	size_t index = this - _roadtypes;
 	assert(index < ROADTYPE_END);
 	return static_cast<RoadType>(index);
@@ -59,7 +58,7 @@ bool ValParamRoadType(RoadType roadtype)
  */
 RoadTypes AddDateIntroducedRoadTypes(RoadTypes current, TimerGameCalendar::Date date)
 {
-	return RoadTypes{openttd_rust_add_date_road_types(&GetRustTypeAvailabilityServices(), current.base(), date.base())};
+	return RoadTypes{openttd_rust_add_date_road_types(current.base(), date.base())};
 }
 
 /**

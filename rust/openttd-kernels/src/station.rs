@@ -614,12 +614,6 @@ pub(crate) unsafe fn set_neutral_industry(
         });
     }
 }
-/// `FlatSet::insert` into a local sorted vector.
-fn flat_insert<T: Ord>(set: &mut Vec<T>, id: T) {
-    if let Err(at) = set.binary_search(&id) {
-        set.insert(at, id);
-    }
-}
 /// `Station::RemoveFromAllNearbyLists`: inherited rectangular iteration over the
 /// bitmap bounds, including tiles outside the catchment.
 pub(crate) fn remove_from_all_nearby_lists(st: *mut BaseStation, c: &Ctx<'_>) {
@@ -631,9 +625,9 @@ pub(crate) fn remove_from_all_nearby_lists(st: *mut BaseStation, c: &Ctx<'_>) {
     for tile in area.tiles(c.map) {
         let kind = world.kind(tile);
         if kind == TileType::MP_HOUSE {
-            flat_insert(&mut towns, world.get_town_index(tile));
+            crate::flatset_type::insert(&mut towns, world.get_town_index(tile));
         } else if kind == TileType::MP_INDUSTRY {
-            flat_insert(&mut industries, world.get_industry_index(tile));
+            crate::flatset_type::insert(&mut industries, world.get_industry_index(tile));
         }
     }
     let id = base_station_base::index(st);
@@ -822,7 +816,7 @@ pub(crate) fn for_all_stations_around_tiles(
         if !world.is_tile_type(tile, TileType::MP_STATION) {
             continue;
         }
-        flat_insert(&mut seen, world.get_station_index(tile));
+        crate::flatset_type::insert(&mut seen, world.get_station_index(tile));
     }
     for id in seen {
         let st = Station::get_if_valid(c.s, id);
@@ -924,7 +918,7 @@ pub(crate) fn production_around_tiles(
     // everything except industries.
     for tile in ta.tiles(c.map) {
         if world.is_tile_type(tile, TileType::MP_INDUSTRY) {
-            flat_insert(&mut industries, world.get_industry_index(tile));
+            crate::flatset_type::insert(&mut industries, world.get_industry_index(tile));
         }
         crate::tile_cmd::add_produced_cargo(world, tile, &mut produced, c);
     }

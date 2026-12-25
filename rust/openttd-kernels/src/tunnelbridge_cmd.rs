@@ -558,18 +558,18 @@ impl<'a> Ctx<'a> {
                 let tram_rt = self.world.get_road_type_tram(tile);
 
                 if road_rt != RoadType::INVALID_ROADTYPE {
-                    base_cost = base_cost
-                        .saturating_add(road_clear_cost(self.shared, road_rt).saturating_mul(2));
+                    base_cost =
+                        base_cost.saturating_add(road_clear_cost(road_rt).saturating_mul(2));
                 }
                 if tram_rt != RoadType::INVALID_ROADTYPE {
-                    base_cost = base_cost
-                        .saturating_add(road_clear_cost(self.shared, tram_rt).saturating_mul(2));
+                    base_cost =
+                        base_cost.saturating_add(road_clear_cost(tram_rt).saturating_mul(2));
                 }
             }
 
             TransportType::TRANSPORT_RAIL => {
-                base_cost = base_cost
-                    .saturating_add(rail_clear_cost(self.shared, self.world.get_rail_type(tile)));
+                base_cost =
+                    base_cost.saturating_add(rail_clear_cost(self.world.get_rail_type(tile)));
             }
             /* Aqueducts have their own clear price. */
             TransportType::TRANSPORT_WATER => base_cost = price(Price::PR_CLEAR_AQUEDUCT),
@@ -1134,21 +1134,21 @@ impl<'a> Ctx<'a> {
                 TransportType::TRANSPORT_ROAD => {
                     if road_rt != RoadType::INVALID_ROADTYPE {
                         cost.add_cost(
-                            road_build_cost(self.shared, road_rt)
+                            road_build_cost(road_rt)
                                 .saturating_mul(i64::from(bridge_len.wrapping_mul(2))),
                         );
                     }
                     if tram_rt != RoadType::INVALID_ROADTYPE {
                         cost.add_cost(
-                            road_build_cost(self.shared, tram_rt)
+                            road_build_cost(tram_rt)
                                 .saturating_mul(i64::from(bridge_len.wrapping_mul(2))),
                         );
                     }
                 }
 
-                TransportType::TRANSPORT_RAIL => cost.add_cost(
-                    rail_build_cost(self.shared, railtype).saturating_mul(i64::from(bridge_len)),
-                ),
+                TransportType::TRANSPORT_RAIL => {
+                    cost.add_cost(rail_build_cost(railtype).saturating_mul(i64::from(bridge_len)));
+                }
                 _ => {}
             }
 
@@ -1358,13 +1358,12 @@ impl<'a> Ctx<'a> {
         /* Pay for the rail/road in the tunnel including entrances */
         match transport_type {
             TransportType::TRANSPORT_ROAD => cost.add_cost(
-                road_build_cost(self.shared, roadtype)
+                road_build_cost(roadtype)
                     .saturating_mul(i64::from(tiles.wrapping_add(2)))
                     .saturating_mul(2),
             ),
             TransportType::TRANSPORT_RAIL => cost.add_cost(
-                rail_build_cost(self.shared, railtype)
-                    .saturating_mul(i64::from(tiles.wrapping_add(2))),
+                rail_build_cost(railtype).saturating_mul(i64::from(tiles.wrapping_add(2))),
             ),
             _ => crate::services_assert::not_reached(),
         }

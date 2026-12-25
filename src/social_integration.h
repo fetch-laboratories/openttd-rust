@@ -10,8 +10,14 @@
 #ifndef SOCIAL_INTEGRATION_H
 #define SOCIAL_INTEGRATION_H
 
-class SocialIntegrationPlugin {
+#include "rust/owned_bytes.h"
+#include "abi-record-social_integration.h"
+
+/** Information of a plugin, which Rust makes and owns. It lives until SocialIntegration::Shutdown. */
+class SocialIntegrationPlugin : public OpenTTDSocialIntegrationPlugin {
 public:
+	SocialIntegrationPlugin() = delete;
+
 	enum State : uint8_t {
 		RUNNING, ///< The plugin is successfully loaded and running.
 
@@ -22,16 +28,6 @@ public:
 		UNSUPPORTED_API, ///< The plugin does not support the current API version.
 		INVALID_SIGNATURE, ///< The signature of the plugin is invalid.
 	};
-
-	std::string basepath; ///< Base path of the plugin.
-
-	std::string social_platform = "unknown"; ///< Social platform this plugin is for.
-	std::string name = ""; ///< Name of the plugin.
-	std::string version = ""; ///< Version of the plugin.
-
-	State state = FAILED; ///< Result of the plugin's init function.
-
-	SocialIntegrationPlugin(const std::string &basepath) : basepath(basepath) {}
 };
 
 class SocialIntegration {
@@ -50,36 +46,6 @@ public:
 	 * Shutdown the social integration system, and all social integration plugins that are loaded.
 	 */
 	static void Shutdown();
-
-	/**
-	 * Allow any social integration library to handle their own events.
-	 */
-	static void RunCallbacks();
-
-	/**
-	 * Event: user entered the main menu.
-	 */
-	static void EventEnterMainMenu();
-
-	/**
-	 * Event: user entered the Scenario Editor.
-	 */
-	static void EventEnterScenarioEditor(uint map_width, uint map_height);
-
-	/**
-	 * Event: user entered a singleplayer game.
-	 */
-	static void EventEnterSingleplayer(uint map_width, uint map_height);
-
-	/**
-	 * Event: user entered a multiplayer game.
-	 */
-	static void EventEnterMultiplayer(uint map_width, uint map_height);
-
-	/**
-	 * Event: user is joining a multiplayer game.
-	 */
-	static void EventJoiningMultiplayer();
 };
 
 #endif /* SOCIAL_INTEGRATION_H */

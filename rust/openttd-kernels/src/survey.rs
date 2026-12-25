@@ -19,6 +19,7 @@ use crate::math::{ceil, ceil_div};
 use crate::newgrf_config::{GRFConfig, GRFConfigFlag, GRFPalette, GRFStatus};
 use crate::raw_field::read_field;
 use crate::script_info::Info;
+use crate::social_integration::{SocialIntegrationPlugin, State};
 use crate::timer_game_common::{self as clock, ClockServices};
 use crate::vehicle_type::VehicleType;
 use crate::{timer_game_calendar, timer_game_economy};
@@ -39,6 +40,20 @@ const fn grf_status_to_string(status: GRFStatus) -> &'static str {
         GRFStatus::GCS_INITIALISED => "initialised",
         GRFStatus::GCS_ACTIVATED => "activated",
         _ => "unknown",
+    }
+}
+
+/// The JSON text of a `SocialIntegrationPlugin::State`; a value outside the enumeration has the
+/// first one's.
+const fn plugin_state_to_string(state: State) -> &'static str {
+    match state {
+        State::FAILED => "failed",
+        State::PLATFORM_NOT_RUNNING => "platform_not_running",
+        State::UNLOADED => "unloaded",
+        State::DUPLICATE => "duplicate",
+        State::UNSUPPORTED_API => "unsupported_api",
+        State::INVALID_SIGNATURE => "invalid_signature",
+        _ => "running",
     }
 }
 
@@ -186,6 +201,29 @@ fn survey_gamelog(survey: &mut Value) {
     });
 }
 
+/// `SurveyPlugins`: convert plugin information to JSON.
+#[expect(unsafe_code, reason = "reads the live plugins in place")]
+fn survey_plugins(survey: &mut Value) {
+    for plugin in crate::social_integration::get_plugins() {
+        // SAFETY: The module's contract: nothing here changes or frees a plugin.
+        survey_plugin(survey, unsafe { &*plugin });
+    }
+}
+
+/// The body of `SurveyPlugins`' loop: one plugin, in the array of its platform.
+fn survey_plugin(survey: &mut Value, plugin: &SocialIntegrationPlugin) {
+    let Some(platform) = survey.member(&plugin.social_platform) else {
+        return;
+    };
+    let Some(entry) = platform.push_back(Value::Null) else {
+        return;
+    };
+    entry.set("name", Value::String(plugin.name.to_vec()));
+    entry.set("version", Value::String(plugin.version.to_vec()));
+    entry.set("basepath", Value::String(plugin.basepath.to_vec()));
+    entry.set("state", plugin_state_to_string(plugin.state).into());
+}
+
 /// `SurveyMemoryToText`: change the bytes of memory into a textual version rounded up to the
 /// biggest unit.
 ///
@@ -268,6 +306,17 @@ pub unsafe extern "C" fn openttd_rust_survey_grfs(survey: *mut Value) {
 pub unsafe extern "C" fn openttd_rust_survey_memory_to_text(survey: *mut Value, memory: u64) {
     // SAFETY: The module's contract.
     unsafe { *survey = survey_memory_to_text(memory).into() };
+}
+
+/// `SurveyPlugins`.
+///
+/// # Safety
+/// The module's contract.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export over a live value")]
+pub unsafe extern "C" fn openttd_rust_survey_plugins(survey: *mut Value) {
+    // SAFETY: The module's contract.
+    survey_plugins(unsafe { &mut *survey });
 }
 
 /// `SurveyTimers`.
