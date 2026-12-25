@@ -24,6 +24,8 @@ fn scores() -> Vec<u16> {
 #[test]
 #[expect(unsafe_code, reason = "sets the live company's performance")]
 fn a_score_takes_its_place() {
+    // Binds the recording `GetString`.
+    crate::news_func::testing::take();
     let mut companies = TestCompanies::new();
     let c = companies.add(CompanyID::from_base(4), |_| {});
     let save = |score: i32| {
@@ -58,6 +60,38 @@ fn a_score_takes_its_place() {
         end_game_get_performance_title_from_value(319),
         STR_HIGHSCORE_PERFORMANCE_TITLE_BUSINESSMAN
     );
+}
+
+/// A network game's table holds its companies by score, and the local company's place is
+/// returned. A table of an earlier game leaves nothing behind.
+#[test]
+fn a_network_game_ranks_its_companies() {
+    extern "C" fn local_company() -> u8 {
+        6
+    }
+    crate::news_func::testing::take();
+    let companies = TestCompanies::new().leak();
+    for (id, score) in [(1, 300), (2, 800), (6, 500)] {
+        companies.add(CompanyID::from_base(id), |c| {
+            c.finances.old_economy[0].performance_history = score;
+        });
+    }
+    crate::test_kit::set_company_identity(
+        companies.identity(&crate::test_tables::COMPANY_IDENTITY),
+    );
+    let shared = Services {
+        company_identity: crate::test_kit::company_identity,
+        local_company,
+        ..crate::test_tables::SHARED
+    };
+    let multiplayer = table_of(SettingsProfile::SP_MULTIPLAYER);
+    with_table(|table| table[multiplayer][4].score = 9);
+
+    assert_eq!(save_high_score_value_network(&shared), 1);
+    let ranked = entries(SettingsProfile::SP_MULTIPLAYER);
+    let ranked: Vec<_> = ranked.into_iter().map(|(_, score)| score).collect();
+    assert_eq!(ranked, [800, 500, 300, 0, 0]);
+    assert_eq!(scores(), [0; 5]);
 }
 
 /// The bytes of one entry of the file.
