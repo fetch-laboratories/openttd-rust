@@ -71,6 +71,9 @@ impl State {
     pub(crate) const UNSUPPORTED_API: Self = Self(5);
     /// The signature of the plugin is invalid.
     pub(crate) const INVALID_SIGNATURE: Self = Self(6);
+    /// A value outside the enumeration.
+    #[cfg(test)]
+    pub(crate) const UNLISTED: Self = Self(7);
 }
 
 crate::abi::shared_records! {

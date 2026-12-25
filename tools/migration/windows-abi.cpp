@@ -278,7 +278,7 @@ static void Locale()
 #ifdef _WIN32
 	CHECK(expected == 0xE9); // A real non-C mapping is required to distinguish locale state.
 #endif
-	/* Rust compares through the tolower of the same locale state. */
+	/* Rust compares through the toupper of the same locale state. */
 	CHECK(openttd_rust_str_equals_ignore_case(&byte, 1, &expected, 1, 0) != 0);
 	std::printf("shared_locale %s lower_C9 %u\n", std::setlocale(LC_CTYPE, nullptr), static_cast<unsigned>(expected));
 	CHECK(std::setlocale(LC_CTYPE, "C") != nullptr);

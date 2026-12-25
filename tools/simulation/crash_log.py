@@ -3,9 +3,9 @@
 One is a committed save: a human company with vehicles of every type, without
 NewGRFs, AIs or a Game Script. The original makes the other when the scenario runs:
 a small generated map with two AI companies, one of which built a station, a NewGRF
-with parameters and a Game Script, whose games also find social plugins. No build
-loads one: the checks of their signature files refuse all. A dedicated server of each
-build loads a save, pauses, and is aborted while it idles. Both `crash*.json.log` files must then hold
+with parameters and a Game Script; the servers that load it also find social plugins,
+and refuse all for their signature files. A dedicated server of each build loads a
+save, pauses, and is aborted while it idles. Both `crash*.json.log` files must then hold
 the same bytes, but for the values that name the build or the moment. The parts of
 the log about this host are only compared between the two builds. The emergency saves
 hold the same game log, and a game that loaded one leaves no log when it crashes.
@@ -91,6 +91,7 @@ EXPECTED: dict[str, dict[str, Any]] = {
         "infrastructure": ["road", "station"],
         "NewGRFs": {GRF_ID.hex(): PARAMETERS},
         "Game Script": "AdminProtocolEcho.1",
+        "plugins": sorted(f"{plugin}{PLUGIN_END}" for plugin in PLUGINS),
     },
     VEHICLES: {
         "companies": ["human"],
@@ -98,6 +99,7 @@ EXPECTED: dict[str, dict[str, Any]] = {
         "infrastructure": ["airport", "rail", "road", "signal", "station", "water"],
         "NewGRFs": {},
         "Game Script": None,
+        "plugins": None,
     },
 }
 REVISION_LINE = re.compile(
@@ -159,9 +161,10 @@ def problems(name: str, log: dict[str, Any]) -> list[str]:
         "infrastructure": sorted(
             {kind for c in records for kind, n in c["infrastructure"].items() if n}
         ),
-        "plugins": sorted(
+        "plugins": log["info"]["plugins"]
+        and sorted(
             plugin["basepath"]
-            for plugin in (log["info"]["plugins"] or {}).get("unknown", [])
+            for plugin in log["info"]["plugins"]["unknown"]
             if plugin["state"] == "invalid_signature"
         ),
         "NewGRFs": {
@@ -174,7 +177,6 @@ def problems(name: str, log: dict[str, Any]) -> list[str]:
         "reason": signal.strsignal(signal.SIGABRT),
         "stack trace": True,
         "crashed sections": False,
-        "plugins": sorted(f"{plugin}{PLUGIN_END}" for plugin in PLUGINS),
         **EXPECTED[name],
     }
     return [
@@ -222,11 +224,13 @@ def game(name: str, console: list[str], settings: Settings) -> core.Scenario:
 
 # Not `install`, which the scenario runner calls as a hook.
 def add_inputs(run_dir: Path) -> None:
-    """The Game Script, the NewGRF and the social plugins, which a run folder does not
-    have by itself."""
+    """The Game Script and the NewGRF, which a run folder does not have by itself."""
     shutil.copytree(admin_protocol.GAME, run_dir / "game/admin-protocol-game")
     (run_dir / "newgrf").mkdir()
     (run_dir / "newgrf" / GRF_NAME).write_bytes(grf([info(GRF_ID)], 2))
+
+
+def add_plugins(run_dir: Path) -> None:
     plugins = run_dir / "social_integration"
     plugins.mkdir()
     for plugin, (text, _) in PLUGINS.items():
@@ -302,7 +306,9 @@ class Host:
     env: dict[str, str]
 
 
-def abort_loaded(binary: Path, save: Path, folder: Path, host: Host) -> int:
+def abort_loaded(
+    binary: Path, save: Path, folder: Path, host: Host, plugins: bool = False
+) -> int:
     """The exit code of a server that is aborted while the loaded game is paused."""
     settings: Settings = {
         "network": {
@@ -314,6 +320,8 @@ def abort_loaded(binary: Path, save: Path, folder: Path, host: Host) -> int:
     }
     core.prepare_run_dir(game("server", ["pause"], settings), binary.parent, folder)
     add_inputs(folder)
+    if plugins:
+        add_plugins(folder)
     peers: list[Peer] = []
     try:
         with core.game_slot():
@@ -348,9 +356,18 @@ def refusals(folder: Path) -> list[str]:
     return found
 
 
-def crash(binary: Path, save: Path, folder: Path, host: Host) -> tuple[str, Path]:
+def compare_refusals(folder: Path) -> None:
+    reference, candidate = (refusals(folder / role) for role in core.ROLES)
+    if reference != candidate:
+        first = core.first_difference(reference, candidate)
+        raise RuntimeError(f"the refused plugins differ: {first}")
+
+
+def crash(
+    binary: Path, save: Path, folder: Path, host: Host, plugins: bool
+) -> tuple[str, Path]:
     """The crash log and the emergency save of the server."""
-    code = abort_loaded(binary, save, folder, host)
+    code = abort_loaded(binary, save, folder, host, plugins)
     logs, saves = list(folder.glob("crash*.json.log")), list(folder.glob("crash*.sav"))
     # HandleCrash leaves with 2 after it wrote everything.
     if code != 2 or len(logs) != 1 or len(saves) != 1:
@@ -396,15 +413,15 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     host = Host(admin_protocol.free_ports()[0], job.timeout, job.env)
     for name, save in ((SCRIPTS, made), (VEHICLES, committed)):
         crashed = {
-            role: crash(job.binaries[role], save, folder / name / role, host)
+            role: crash(
+                job.binaries[role], save, folder / name / role, host, name == SCRIPTS
+            )
             for role in core.ROLES
         }
         logs: dict[str, str] = {role: log for role, (log, _) in crashed.items()}
         compare(name, logs)
-        refused = [refusals(folder / name / role) for role in core.ROLES]
-        if refused[0] != refused[1]:
-            first = core.first_difference(*refused)
-            raise RuntimeError(f"the refused plugins of {name} differ: {first}")
+        if name == SCRIPTS:
+            compare_refusals(folder / name)
         emergencies: dict[str, Path] = {
             role: emergency for role, (_, emergency) in crashed.items()
         }

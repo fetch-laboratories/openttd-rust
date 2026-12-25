@@ -33,7 +33,7 @@ struct Fake {
     stays: u8,
 }
 
-const FAKES: [Fake; 6] = {
+const FAKES: [Fake; 7] = {
     const fn fake(platform: &'static CStr, init: InitResult, api: bool, stays: u8) -> Fake {
         Fake {
             platform,
@@ -49,6 +49,7 @@ const FAKES: [Fake; 6] = {
         fake(c"Absent", InitResult::PLATFORM_NOT_RUNNING, true, 1),
         fake(c"Silent", InitResult::SUCCESS, false, 1),
         fake(c"lower", InitResult::SUCCESS, true, 0),
+        fake(c"Mixed", InitResult::SUCCESS, true, 0),
     ]
 };
 
@@ -110,13 +111,14 @@ unsafe extern "C" fn init_of<const K: usize>(
     FAKES[K].init
 }
 
-const FUNCTIONS: [(GetInfo, Init); 6] = [
+const FUNCTIONS: [(GetInfo, Init); 7] = [
     (get_info_of::<0>, init_of::<0>),
     (get_info_of::<1>, init_of::<1>),
     (get_info_of::<2>, init_of::<2>),
     (get_info_of::<3>, init_of::<3>),
     (get_info_of::<4>, init_of::<4>),
     (get_info_of::<5>, init_of::<5>),
+    (get_info_of::<6>, init_of::<6>),
 ];
 
 /// `RustBytesAssign(error, text)`.
@@ -303,8 +305,7 @@ extern "C" fn no_networking() -> bool {
     false
 }
 
-/// A plugin that gives no functions is skipped. One that asks to be unloaded is not shut down,
-/// and its platform is free again only if its name is in lower case.
+/// A plugin that gives no functions is skipped. One that asks to be unloaded is not shut down.
 #[test]
 fn events_reach_the_running_plugins_until_one_asks_to_be_unloaded() {
     load(&["0", "4", "5"]);
@@ -355,4 +356,15 @@ fn events_reach_the_running_plugins_until_one_asks_to_be_unloaded() {
             "close 105"
         ]
     );
+}
+
+/// The set of platforms holds names in lower case, and unloading takes the name as given out.
+#[test]
+fn an_unloaded_plugin_with_capitals_in_its_name_keeps_its_platform_taken() {
+    load(&["5", "6"]);
+    run_callbacks();
+    assert_eq!(states(), [State::UNLOADED, State::UNLOADED]);
+    let loaded: Vec<Vec<u8>> =
+        with_loaded_platforms(|platforms| platforms.iter().cloned().collect());
+    assert_eq!(loaded, [b"mixed"]);
 }
