@@ -185,7 +185,7 @@ mod tests {
             [
                 r"[sequence] ; before\n",
                 "=None ",
-                r##"# \"a\" = b=None "##,
+                r#"# \"a\" = b=None "#,
                 "! ini [5]: invalid group name \\'[next] x\\'",
                 "[next] ",
             ]

@@ -152,6 +152,7 @@ struct IniLoadFile : OpenTTDIniLoadFile {
 	virtual void ReportFileError(std::string_view message) = 0;
 };
 
+#ifndef SETTINGSGEN
 /** Ini file that supports both loading and saving. */
 struct IniFile : IniLoadFile {
 	/**
@@ -176,5 +177,6 @@ struct IniFile : IniLoadFile {
 
 	void ReportFileError(std::string_view message) override { ShowInfo("{}", message); }
 };
+#endif /* SETTINGSGEN */
 
 #endif /* INI_TYPE_H */

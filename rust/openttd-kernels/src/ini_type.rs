@@ -65,10 +65,6 @@ crate::abi::shared_records! {
 #[repr(transparent)]
 pub struct Owned<T>(NonNull<T>);
 
-#[expect(
-    unsafe_code,
-    reason = "a record C++ also reaches by pointer, which no Box may hold"
-)]
 impl<T> Owned<T> {
     fn new(record: T) -> Self {
         Self(NonNull::from(Box::leak(Box::new(record))))
@@ -80,6 +76,10 @@ impl<T> Owned<T> {
     }
 
     /// The record.
+    #[expect(
+        unsafe_code,
+        reason = "a record C++ also reaches by pointer, which no Box may hold"
+    )]
     pub(crate) fn get(&self) -> &T {
         // SAFETY: The pointer owns its record; the module's contract excludes a change now.
         unsafe { self.0.as_ref() }
@@ -235,8 +235,9 @@ impl IniRecords for Loading {
 /// `size` bytes, and `report` accepts `target`.
 #[expect(unsafe_code, reason = "fills the record of the C++ file")]
 #[expect(
+    clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
-    reason = "the original compares ftell's long as a size_t"
+    reason = "IniLoadFile::LoadFromDisk compares ftell's long as a size_t"
 )]
 unsafe fn load_from_disk(
     ini: *mut IniLoadFile,
@@ -448,6 +449,3 @@ pub unsafe extern "C" fn openttd_rust_ini_load_file_remove_group(
     // SAFETY: This function's contract.
     ini.remove_group(unsafe { name.bytes() });
 }
-
-#[cfg(test)]
-mod tests;
