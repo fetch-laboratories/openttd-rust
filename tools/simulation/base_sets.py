@@ -46,24 +46,19 @@ DATA = b"some data"
 
 
 def base_set(
-    entries: Iterable[str],
-    name: str,
-    shortname: str,
-    /,
-    file: str = "data",
-    checksum: str = md5(DATA),
-    more: str = "",
-    **metadata: str | None,
+    entries: Iterable[str], name: str, shortname: str, /, **changes: str | None
 ) -> bytes:
-    """The text of a set whose every file is `file`. A keyword replaces a line of its
-    metadata, or leaves it out where it is None; `more` holds further groups."""
+    """The text of a set whose every file is `file` with the checksum `checksum`. Any other
+    keyword replaces a line of its metadata, or leaves it out where it is None."""
+    file = changes.pop("file", "data")
+    checksum = changes.pop("checksum", md5(DATA))
     values = {
         "name": name,
         "shortname": shortname,
         "version": "1",
         "description": "A set",
         "palette": "DOS",
-        **metadata,
+        **changes,
     }
     lines = [
         "[metadata]",
@@ -74,17 +69,16 @@ def base_set(
         f"{file} = {checksum}",
         "[origin]",
         "default = Look elsewhere",
-        more,
     ]
     return "\n".join(lines).encode() + b"\n"
 
 
 def sounds(name: str, shortname: str, /, **changes: str | None) -> bytes:
-    return base_set(SOUNDS, name, shortname, **changes)  # type: ignore[arg-type]
+    return base_set(SOUNDS, name, shortname, **changes)
 
 
 def graphics(name: str, shortname: str, /, **changes: str | None) -> bytes:
-    return base_set(GRAPHICS, name, shortname, **changes)  # type: ignore[arg-type]
+    return base_set(GRAPHICS, name, shortname, **changes)
 
 
 def loose(sets: Mapping[str, bytes]) -> dict[str, bytes]:
