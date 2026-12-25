@@ -1,0 +1,180 @@
+[
+  {
+    "retires": [
+      "source:src/tests/follower_probe.hpp",
+      "source:tools/simulation/pbs-console.cpp"
+    ],
+    "oracle": "OpenTTD 15.3, pinned commit 14ec60f248547d4d062a1160f0fc26d742319888: src/pbs.cpp and src/newgrf_station.cpp. Expected trackdirs, end tiles, trains and callback orders are read from their statements over built maps; the retired probe ran the original's bodies beside the port's over the saved maps.",
+    "observations": {
+      "Following a reservation through plain track, stations, wormholes, depots and loops, and past signals": [
+        "rust:lib:pbs::tests::a_reservation_is_followed_to_its_end",
+        "rust:lib:pbs::tests::signals_end_a_reservation",
+        "rust:lib:pbs::tests::a_train_follows_its_own_reservation_to_another_train"
+      ],
+      "The train of a reservation: the lower ID, at the other end, behind a blocking signal": [
+        "rust:lib:pbs::tests::the_train_of_a_reservation_is_found_at_either_end",
+        "rust:lib:pbs::tests::a_blocking_signal_hides_the_train_beyond_it"
+      ],
+      "Safe and free waiting positions with and without 90 degree turns": [
+        "rust:lib:pbs::tests::a_position_is_safe_before_a_path_signal_or_at_a_line_end",
+        "rust:lib:pbs::tests::a_position_is_free_unless_it_or_the_next_track_is_reserved"
+      ],
+      "Platform reservation, and the randomisation before the animation of a reserved station tile": [
+        "rust:lib:pbs::tests::a_platform_is_reserved_from_either_end",
+        "rust:lib:newgrf_animation_base::trigger_tests::reserving_a_station_tile_randomises_before_it_animates"
+      ],
+      "Reservations of live trains in the compared saves": [
+        "scenario:rail-reservation-90-1",
+        "scenario:rail-controller-collision"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "scenario:signals-worksets",
+      "scenario:signals-overflow",
+      "scenario:signals-reload"
+    ],
+    "oracle": "OpenTTD 15.3, pinned commit 14ec60f248547d4d062a1160f0fc26d742319888: src/signal.cpp. The unmodified scenarios ran on the reference game before they retired: the overflow answers SIGSEG_FULL, the opened block SIGSEG_FREE, and the pending sets are empty after both.",
+    "observations": {
+      "Duplicates, removal, a full set, a drained set that still reports its overflow, and a reset for each set size": [
+        "rust:lib:signal::tests::work_sets_keep_duplicates_and_a_sticky_overflow"
+      ],
+      "The buffer's flush at its threshold and another owner after it": [
+        "rust:lib:signal::tests::the_buffer_flushes_at_its_threshold_and_then_takes_another_owner"
+      ],
+      "Free, occupied and path segments, and another owner's track at a segment's end": [
+        "rust:lib:signal::tests::a_segment_is_free_occupied_or_reserved_and_ends_at_another_owner"
+      ],
+      "More signals than a set holds": [
+        "rust:lib:signal::tests::a_block_with_too_many_signals_is_occupied_and_resets_the_sets"
+      ],
+      "Combo signals with no, one and several green exits": [
+        "rust:lib:signal::tests::a_combo_signal_needs_a_green_exit_besides_its_own"
+      ],
+      "Signals through years of play": [
+        "scenario:signals-1996",
+        "scenario:signals-2000",
+        "scenario:signals-2006"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "scenario:landscape-generic-callbacks"
+    ],
+    "oracle": "OpenTTD 15.3, pinned commit 14ec60f248547d4d062a1160f0fc26d742319888: src/newgrf_generic.cpp, clear_cmd.cpp, tree_cmd.cpp and water_cmd.cpp. The scenario passed on the reference game before it retired; the packed parameters are worked out from AmbientSoundEffectCallback.",
+    "observations": {
+      "The order of the callbacks, the low byte below version 8 and the variables of a purchase": [
+        "rust:lib:newgrf_generic::tests::the_callback_added_last_answers_first"
+      ],
+      "Industry substitutes and the town and unknown types": [
+        "rust:lib:newgrf_generic::tests::an_industry_is_named_by_its_substitute"
+      ],
+      "Ambient sounds of clear, tree and water tiles with their draws": [
+        "rust:lib:newgrf_generic::tests::tile_loops_ask_for_an_ambient_sound"
+      ],
+      "A tree that its ambient sound callback changes": [
+        "rust:lib:newgrf_generic::tests::the_tree_loop_reads_the_tree_after_its_ambient_sound"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "scenario:engines-types",
+      "scenario:engines-types-reload"
+    ],
+    "oracle": "OpenTTD 15.3, pinned commit 14ec60f248547d4d062a1160f0fc26d742319888: src/rail.cpp, src/road.cpp and src/engine.cpp.",
+    "observations": {
+      "The introduction of types by date to its fixed point": [
+        "rust:lib:rail::tests::date_introduction_skips_each_gate_and_runs_again",
+        "rust:lib:road::availability::tests::date_introduction_runs_to_its_fixed_point"
+      ],
+      "Types of a company's engines: preview, one year, climate, wagons": [
+        "rust:lib:rail::tests::company_rail_types_gate_on_availability_and_skip_wagons",
+        "rust:lib:road::availability::tests::a_company_has_the_types_of_its_engines"
+      ],
+      "Hidden types for companies, towns, deities, the editor and generation": [
+        "rust:lib:type_availability::tests::a_type_is_available_when_the_company_has_it_and_it_is_not_hidden",
+        "rust:lib:road::availability::tests::hidden_types_are_built_for_towns_alone"
+      ],
+      "A company's masks after an engine is allowed, forbidden or released to all": [
+        "rust:lib:engine::tests::a_company_s_types_follow_its_engines"
+      ],
+      "Types from files, their use and their reordering": [
+        "scenario:engines-types-definitions"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "ctest:Rust snow-line owner preserves native allocation, dates and serialized threads"
+    ],
+    "oracle": "OpenTTD 15.3, pinned commit 14ec60f248547d4d062a1160f0fc26d742319888: src/landscape.cpp, GetSnowLine to ClearSnowLine.",
+    "observations": {
+      "Every day of four years, the highest and lowest value, and a replaced and cleared table from another thread": [
+        "rust:lib:snow_line::tests::the_snow_line_follows_the_date_through_its_table"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "ctest:Town import coordinates preserve native float conversions"
+    ],
+    "oracle": "OpenTTD 15.3, pinned commit 14ec60f248547d4d062a1160f0fc26d742319888: src/genworld.cpp, LoadTownData. The 48 tiles come from a C++ program with the original's expressions, compiled for x86-64.",
+    "observations": {
+      "Import coordinates around the rounding boundary for three map widths": [
+        "rust:lib:town::import::tests::a_town_s_tile_keeps_the_native_float_conversions"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "ctest:Clear-ground production entry keeps native zero-cost metadata"
+    ],
+    "oracle": "OpenTTD 15.3, pinned commit 14ec60f248547d4d062a1160f0fc26d742319888: src/clear_cmd.cpp, ClearTile_Clear.",
+    "observations": {
+      "The cost, expense type and message of clearing each ground": [
+        "rust:lib:ground::clear_tests::clearing_each_ground_costs_its_price_and_leaves_grass"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "ctest:Session tile fixtures restore storage mode across nested entries",
+      "ctest:Rust landscape scalar native handler calls",
+      "ctest:Rust ground enum and consumed-record native calls",
+      "source:src/tests/landscape_protocol.hpp",
+      "source:src/tests/ground_protocol.hpp"
+    ],
+    "oracle": "OpenTTD 15.3, pinned commit 14ec60f248547d4d062a1160f0fc26d742319888: src/landscape.cpp, RunTileLoop. These cases called through a native tile loop that no production C++ has any more, and one tested its own fixture. Not carried: the round trips of the ground enums and of OpenTTDFoundationSlope through a C++ callee; GetSlopePixelZ over that callee stays observed by the pixel height cases of landscape_tile_loop.cpp.",
+    "observations": {
+      "The tiles that the tile loop visits, in order, and the handler of each type": [
+        "rust:lib:tile_loop::comparison_tests::tile_loop_matches_original_scheduler"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "ctest:Rust shared tile-type allocation and all native byte values"
+    ],
+    "oracle": "OpenTTD 15.3, pinned commit 14ec60f248547d4d062a1160f0fc26d742319888: src/tile_map.h, GetTileType.",
+    "observations": {
+      "Every value of the type byte on the first and last tile, after each write and in a map of another size": [
+        "rust:lib:tile_map::tests::a_tile_type_is_the_high_half_of_its_byte_in_the_live_map"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "ctest:Rust world generation shares native lvalues across serialized threads",
+      "ctest:Rust world generation replaces transient callbacks before invoking them"
+    ],
+    "oracle": "OpenTTD 15.3, pinned commit 14ec60f248547d4d062a1160f0fc26d742319888: src/genworld.cpp, AbortGeneratingWorld and HandleGeneratingWorldAbortion.",
+    "observations": {
+      "An abort asked for on one thread and seen on another, and the last callback set, run once": [
+        "rust:lib:genworld::tests::an_abort_requested_on_another_thread_runs_the_last_callback"
+      ]
+    }
+  }
+]

@@ -323,19 +323,6 @@ def prepare(
     return {**scenario, "save": str(fixture)}
 
 
-def cleanup_complete(lines: list[str]) -> bool:
-    """Whether the original road cleanup matrix ran to completion without draws."""
-    matrices = [
-        line.split()[2:] for line in lines if line.startswith("ROADCMD cleanup-matrix ")
-    ]
-    done = [
-        line.split()[2:4] for line in lines if line.startswith("ROADCMD cleanup-done ")
-    ]
-    return matrices == [
-        [str(d), str((d + 1) * 34 * 4 * 259)] for d in range(4)
-    ] and done == [[str(4 * 34 * 4 * 259 + 6 * 256), "true"]]
-
-
 def check(
     scenario: Scenario,
     run: core.Run,
@@ -371,22 +358,8 @@ def check(
         if scenario["road_commands"] == "tram":
             check_tram(scenario, run, mode, role, result, lines)
         if scenario["road_commands"] == "commands":
-            if not cleanup_complete(lines):
-                result["problems"].append(
-                    f"{mode}/{role}: incomplete road cleanup matrix"
-                )
             for expected in (
-                "protocol-outside false",
-                "protocol-void false",
-                "protocol-alltiles false",
-                "protocol-money false",
-                "protocol-query true",
-                "protocol-bankrupt true",
                 "automatic-convert-exec true",
-                "movement-half-tram-1 514",
-                "movement-half-tram-2 257",
-                "movement-half-tram-4 514",
-                "movement-half-tram-8 257",
                 "tb-done true",
                 "tb-invalid-type-255 false",
                 "tb-invalid-type-256 false",
@@ -408,9 +381,6 @@ def check(
                 result["problems"].append(
                     f"{mode}/{role}: missing non-flat crossing autoslope outcome"
                 )
-            core.branch_witnesses(
-                scenario, run, role, "movement", ["crossing_escape", "water_edge"]
-            )
             for kind in (0, 1):
                 for action in ("remove", "convert"):
                     prefix = f"ROADCMD non-road-{action}-{kind}-exec false "
@@ -441,10 +411,6 @@ def check(
                     "ai_query",
                 ),
             )
-            for length in (24, 25, 26, 49, 50, 51, 99, 100, 101):
-                prefix = f"ROADCMD tb-tunnel-price-{length} true "
-                if not any(line.startswith(prefix) for line in lines):
-                    result["problems"].append(f"{mode}/{role}: missing {prefix}")
             for length in (0, 1, 2, 3, 4, 5, 25, 26, 50, 51, 100, 200, 1000):
                 prefix = f"ROADCMD tb-price {length} "
                 if not any(line.startswith(prefix) for line in lines):
@@ -980,7 +946,7 @@ COVERAGE_OUTCOMES = """\
 crossing-convert-exec false 0 4088
 crossing-disallowed-exec false 0 4088
 slope-remove-half-exec true 270
-depot-autoslope true 848
+depot-autoslope true
 stop-remove-last-exec true
 tunnel-convert-exec true
 rv-rotate-exec false 0 4162

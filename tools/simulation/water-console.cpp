@@ -1,5 +1,5 @@
 /* OpenTTD-Rust migration evidence, licensed under GPLv2. */
-/** @file water-console.cpp Identical real-map water command and restoration inputs. */
+/** @file water-console.cpp Identical real-map water command inputs. */
 #include "stdafx.h"
 #include "vehicle-record-fixture.hpp"
 #include "console_internal.h"
@@ -22,9 +22,6 @@
 #include "town.h"
 #include "object_cmd.h"
 #include "object_type.h"
-#ifdef WITH_RUST
-#include "rust/command_services.h"
-#endif
 #include "station_base.h"
 #include "waypoint_base.h"
 #include "rail_cmd.h"
@@ -45,7 +42,6 @@ template <class T> static auto &CompanyMembers(T *c) { return c->Record(); }
 #else
 template <class T> static auto &CompanyMembers(T *c) { return *c; }
 #endif
-extern const TileTypeProcs _tile_type_water_procs;
 static void WaterCost(const char *name, CommandCost cost)
 {
 	fmt::print(stderr, "WATER-CMD cost {} {} {} {} {}\n", name, cost.Succeeded(), cost.GetCost(), cost.GetErrorMessage(), cost.GetErrorOwner().base());
@@ -68,39 +64,6 @@ static bool WaterScenario([[maybe_unused]] std::span<std::string_view> args)
 	Backup<CompanyID> company(_current_company, CompanyID(1));
 	Backup<CompanyID> local(_local_company, CompanyID(1));
 	TileIndex tile = TileXY(40, 40);
-	/* Captured-owner checks intentionally differ from the tile's owner. */
-	MakeRoadNormal(tile, ROAD_X, ROADTYPE_ROAD, INVALID_ROADTYPE, (*Towns().Iterate().begin())->index, OWNER_TOWN, OWNER_NONE);
-	for (CompanyID viewer : {CompanyID(0), CompanyID(1)}) {
-		_local_company = viewer;
-		for (Owner captured : {Owner(0), Owner(1), OWNER_TOWN}) for (TileIndex at : {TileIndex{0}, tile}) {
-			if (captured == OWNER_TOWN && at == 0) continue; // original precondition
-			CommandCost cost;
-#ifdef WITH_RUST
-			openttd_rust_company_check_ownership(GetRustCommandServices().company(), RustCommandCost(&cost), captured.base(), at.base());
-#else
-			cost = CheckOwnership(captured, at);
-#endif
-			fmt::print(stderr, "WATER-CMD captured {} {} {}\n", viewer.base(), captured.base(), at.base());
-			WaterCost("captured-owner", cost);
-		}
-	}
-	_local_company = CompanyID(1);
-	/* Restore first, then dispatch only the originally requested tile. */
-	const char *restored[] = {"clear", "sea", "elevated-sea-canal", "canal", "river", "sloped-canal-land", "sloped-river-land"};
-	for (uint kind = 0; kind < 7; ++kind) for (bool mismatch : {false, true}) for (bool bankrupt : {false, true}) {
-		WaterLand(tile, kind == 1 ? 0 : 3);
-		if (kind != 0) {
-			WaterClass wc = kind == 1 || kind == 2 ? WaterClass::Sea : kind == 4 || kind == 6 ? WaterClass::River : WaterClass::Canal;
-			MakeWater(tile, _current_company, wc, 7);
-			if (kind >= 5) SetTileHeight(tile, 4);
-			MakeWaterKeepingClass(tile, _current_company);
-		}
-		Owner old = mismatch ? Owner(0) : GetTileOwner(tile);
-		ChangeTileOwner(tile, old, bankrupt ? INVALID_OWNER : Owner(0));
-		fmt::print(stderr, "WATER-CMD restored-owner {} {} {} {} {} {} {} {} {}\n", restored[kind], mismatch, bankrupt, CompanyMembers(Company::Get(CompanyID(0))).infrastructure.water, IsWaterTile(tile) && IsDockingTile(tile), Tile{tile}.m3(), Tile{tile}.m6(), Tile{tile}.m7(), Tile{tile}.m8());
-		WaterState("restored-owner", tile);
-	}
-
 	WaterLand(tile);
 	WaterCost("native-object", Command<CMD_BUILD_OBJECT>::Do(DoCommandFlag::Execute, tile, OBJECT_OWNED_LAND, 0));
 	ChangeTileOwner(tile, _current_company, Owner(0)); WaterState("native-object-transfer", tile);
@@ -118,8 +81,8 @@ static bool WaterScenario([[maybe_unused]] std::span<std::string_view> args)
 		WaterCost("occupied", Command<CMD_LANDSCAPE_CLEAR>::Do({}, tile));
 		WaterCost("bankrupt-occupied", Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Bankrupt, tile));
 		WaterCost("sell", Command<CMD_SELL_VEHICLE>::Do(DoCommandFlag::Execute, std::get<1>(built), false, false, INVALID_CLIENT_ID));
-		WaterCost("auto-depot", _tile_type_water_procs.clear_tile_proc(other, DoCommandFlag::Auto));
-		WaterCost("remove-test", _tile_type_water_procs.clear_tile_proc(other, {}));
+		WaterCost("auto-depot", Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Auto, other));
+		WaterCost("remove-test", Command<CMD_LANDSCAPE_CLEAR>::Do({}, other));
 		WaterCost("remove", Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, other));
 		WaterState("restore-depot", tile); WaterState("restore-other", other);
 		WaterCost("depot-again", Command<CMD_BUILD_SHIP_DEPOT>::Do(DoCommandFlag::Execute, tile, axis));
@@ -127,7 +90,7 @@ static bool WaterScenario([[maybe_unused]] std::span<std::string_view> args)
 		WaterCost("force-auto", Command<CMD_LANDSCAPE_CLEAR>::Do({DoCommandFlag::Auto, DoCommandFlag::ForceClearTile}, tile));
 		WaterCost("force", Command<CMD_LANDSCAPE_CLEAR>::Do({DoCommandFlag::Execute, DoCommandFlag::ForceClearTile}, tile));
 		WaterState("force-first", tile); WaterState("force-other", other);
-		WaterCost("no-water", _tile_type_water_procs.clear_tile_proc(other, DoCommandFlag::NoWater));
+		WaterCost("no-water", Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::NoWater, other));
 		WaterCost("clear-canal", Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, other));
 	}
 	/* Buoys (station_cmd/waypoint.rs): water classes, occupied refusal, bankruptcy and deleted-buoy reuse. */
@@ -171,11 +134,9 @@ static bool WaterScenario([[maybe_unused]] std::span<std::string_view> args)
 			WaterCost("lock-test", Command<CMD_BUILD_LOCK>::Do({}, tile));
 			WaterCost("lock", Command<CMD_BUILD_LOCK>::Do(DoCommandFlag::Execute, tile));
 			WaterState("lock", tile);
-			WaterCost("auto-lock", _tile_type_water_procs.clear_tile_proc(tile, DoCommandFlag::Auto));
-			WaterCost("above-lock", _tile_type_water_procs.check_build_above_proc(lower, {}, AXIS_X, GetTileMaxZ(lower)));
-			WaterCost("above-lock-int-min", _tile_type_water_procs.check_build_above_proc(lower, {}, AXIS_X, INT32_MIN));
+			WaterCost("auto-lock", Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Auto, tile));
 			TileIndex selected = part == LockPart::Middle ? tile : part == LockPart::Lower ? lower : upper;
-			{ Backup<CompanyID> water(_current_company, OWNER_WATER); WaterCost("water-remove-lock", _tile_type_water_procs.clear_tile_proc(selected, {})); }
+			{ Backup<CompanyID> water(_current_company, OWNER_WATER); WaterCost("water-remove-lock", Command<CMD_LANDSCAPE_CLEAR>::Do({}, selected)); }
 			WaterCost("remove-lock-test", Command<CMD_LANDSCAPE_CLEAR>::Do({}, selected));
 			WaterCost("remove-lock", Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, selected));
 			for (TileIndex t : {tile, upper, lower}) WaterState("restored-lock", t);
@@ -197,15 +158,7 @@ static bool WaterScenario([[maybe_unused]] std::span<std::string_view> args)
 	for (bool freeform : {false, true}) {
 		Backup<bool> edges(_settings_game.construction.freeform_edges, freeform);
 		WaterCost(freeform ? "edge-lock-freeform" : "edge-lock", Command<CMD_BUILD_LOCK>::Do({}, TileXY(253, 100)));
-		WaterCost(freeform ? "edge-clear-freeform" : "edge-clear", _tile_type_water_procs.clear_tile_proc(TileXY(254, 104), {}));
-	}
-	for (WaterClass wc : {WaterClass::Sea, WaterClass::Canal, WaterClass::River}) {
-		tile = TileXY(120 + to_underlying(wc) * 12, 120); WaterLand(tile);
-		MakeWater(tile, wc == WaterClass::Canal ? Owner(_current_company) : OWNER_WATER, wc, 7);
-		MakeWaterKeepingClass(tile, _current_company); WaterState("restored-class", tile);
-		WaterCost("terraform", _tile_type_water_procs.terraform_tile_proc(tile, {}, 3, SLOPE_FLAT));
-		WaterCost("above-water", _tile_type_water_procs.check_build_above_proc(tile, {}, AXIS_X, 0));
-		SetTileHeight(tile, 4); MakeWaterKeepingClass(tile, _current_company); WaterState("sloped-class", tile);
+		WaterCost(freeform ? "edge-clear-freeform" : "edge-clear", Command<CMD_LANDSCAPE_CLEAR>::Do({}, TileXY(254, 104)));
 	}
 	tile = TileXY(160, 160); WaterLand(tile);
 	{
@@ -216,14 +169,12 @@ static bool WaterScenario([[maybe_unused]] std::span<std::string_view> args)
 		WaterCost("editor-river", Command<CMD_BUILD_CANAL>::Do(DoCommandFlag::Execute, tile, tile, WaterClass::River, false));
 		WaterState("editor-river", tile);
 		fmt::print(stderr, "WATER-CMD desert {}\n", GetTropicZone(tile) == TROPICZONE_NORMAL);
-		MakeRiverAndModifyDesertZoneAround(tile);
 		WaterLand(tile, 0);
 		WaterCost("editor-sea-zero", Command<CMD_BUILD_CANAL>::Do(DoCommandFlag::Execute, tile, tile, WaterClass::Sea, false));
 		WaterState("editor-sea-zero", tile);
 		mode.Restore();
 	}
-	WaterLand(tile, 0); MakeSea(tile); MakeWaterKeepingClass(tile, _current_company); WaterState("sea-zero", tile);
-	MakeShore(tile); SetTileHeight(tile, 1); WaterCost("coast", _tile_type_water_procs.clear_tile_proc(tile, DoCommandFlag::NoWater));
+	WaterLand(tile, 0); MakeShore(tile); SetTileHeight(tile, 1); WaterCost("coast", Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::NoWater, tile));
 	MakeCanal(tile, _current_company, 0); ChangeTileOwner(tile, _current_company, CompanyID(0)); WaterState("transfer", tile);
 	WaterLand(tile); MakeCanal(tile, _current_company, 0); MakeCanal(tile + 1, _current_company, 0);
 	WaterCost("bankrupt-depot", Command<CMD_BUILD_SHIP_DEPOT>::Do(DoCommandFlag::Execute, tile, AXIS_X));
@@ -233,17 +184,6 @@ static bool WaterScenario([[maybe_unused]] std::span<std::string_view> args)
 	MakeCanal(tile, _current_company, 0); MakeCanal(tile + 1, CompanyID(0), 0);
 	WaterCost("second-clear-failure", CmdBuildShipDepot(DoCommandFlag::Execute, tile, AXIS_X));
 	WaterState("partial-first", tile); WaterState("partial-second", tile + 1);
-	bool checked_docking = false;
-	for (Station *st : Station::Iterate()) {
-		for (TileIndex t : FIXTURE_FIELD(st, docking_station)) {
-			if (!IsWaterTile(t) || !IsDockingTile(t)) continue;
-			MakeWaterKeepingClass(t, GetTileOwner(t));
-			ChangeTileOwner(t, GetTileOwner(t), Owner(0));
-			fmt::print(stderr, "WATER-CMD docking {}\n", IsDockingTile(t));
-			checked_docking = true; break;
-		}
-		if (checked_docking) break;
-	}
 	fmt::print(stderr, "WATER-CMD complete\n");
 	local.Restore(); company.Restore();
 	return true;

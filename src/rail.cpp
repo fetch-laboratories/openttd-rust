@@ -75,16 +75,6 @@ bool HasRailTypeAvail(const CompanyID company, const RailType railtype)
 }
 
 /**
- * Test if any buildable railtype is available for a company.
- * @param company the company in question
- * @return true if company has any RailTypes available
- */
-bool HasAnyRailTypesAvail(const CompanyID company)
-{
-	return openttd_rust_has_any_rail_types(&GetRustTypeAvailabilityServices(), company.base());
-}
-
-/**
  * Validate functions for rail building.
  * @param rail the railtype to check.
  * @return true if the current company may build the rail.
@@ -92,18 +82,6 @@ bool HasAnyRailTypesAvail(const CompanyID company)
 bool ValParamRailType(const RailType rail)
 {
 	return openttd_rust_val_rail_type(&GetRustSharedServices(), rail) != 0;
-}
-
-/**
- * Add the rail types that are to be introduced at the given date.
- * @param current The currently available railtypes.
- * @param date    The date for the introduction comparisons.
- * @return The rail types that should be available when date
- *         introduced rail types are taken into account as well.
- */
-RailTypes AddDateIntroducedRailTypes(RailTypes current, TimerGameCalendar::Date date)
-{
-	return RailTypes{openttd_rust_add_date_rail_types(&GetRustTypeAvailabilityServices(), current.base(), date.base())};
 }
 
 /**

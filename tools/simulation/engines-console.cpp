@@ -93,7 +93,7 @@ static bool EnginesScenario(std::span<std::string_view> args)
 		if (args.size() == 3 && SaveOrLoad(args[2], SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false) != SL_OK) FixtureAbort(__LINE__);
 		return true;
 	}
-	if (args[1].starts_with("types")) return TypesScenario(args);
+	if (args[1].starts_with("types-definitions")) return DefinitionScenario(args);
 	if (args[1].starts_with("monitors")) return MonitorScenario(args);
 	Company *c = nullptr;
 	for (Vehicle *v : Vehicle::Iterate()) if (FIXTURE_GET(v, Type, type) == VEH_TRAIN && v->GetEngine()->CanCarryCargo()) { c = Company::Get(FIXTURE_GET(v, Owner, owner)); break; }

@@ -1110,13 +1110,6 @@ pub(crate) fn animate_road_stop_tile(tile: TileIndex) {
     );
 }
 
-/// [`animate_road_stop_tile`], for the C++ facade.
-#[allow(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_animate_roadstop(tile: u32) {
-    animate_road_stop_tile(TileIndex::from_base(tile));
-}
-
 /// `TriggerRoadStopAnimation`: trigger the animation of the road stops of `st` that `trigger`
 /// with `cargo_type` reaches: every custom road stop tile of the station for the cargo and
 /// acceptance triggers, else `trigger_tile`.
@@ -1174,23 +1167,6 @@ pub(crate) fn trigger_road_stop_animation(
     } else {
         process_tile(trigger_tile);
     }
-}
-
-/// [`trigger_road_stop_animation`], for the C++ facade.
-#[allow(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_trigger_roadstop(
-    st: *mut BaseStation,
-    trigger_tile: u32,
-    trigger: u8,
-    cargo_type: u8,
-) {
-    trigger_road_stop_animation(
-        st,
-        TileIndex::from_base(trigger_tile),
-        StationAnimationTrigger::from_underlying(trigger),
-        CargoType::from_base(cargo_type),
-    );
 }
 
 /// `TriggerRoadStopRandomisation`: trigger road stop randomisation. `st` is the station being

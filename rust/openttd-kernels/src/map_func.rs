@@ -1046,6 +1046,19 @@ pub(crate) mod fixture {
             self
         }
 
+        /// This map with the movement table's `shared` set to a copy of its shared table as it
+        /// is now, for the entries that open the map through the movement table.
+        #[must_use]
+        pub(crate) fn with_movement(self) -> Self {
+            let shared = crate::test_kit::leak(*self.shared());
+            self.with_shared(|s| {
+                s.movement = crate::test_kit::leak(crate::movement::MovementServices {
+                    shared,
+                    ..crate::test_tables::MOVEMENT
+                });
+            })
+        }
+
         /// Raw mutable pointer to the tile base array.
         #[must_use]
         pub(crate) const fn base_mut_ptr(&self) -> *mut BaseTileLayout {

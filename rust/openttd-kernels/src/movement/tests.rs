@@ -5,8 +5,7 @@
 //! `GetRoadFoundation`, `GetPartialPixelZ`, `GetTileSlopeGivenHeight`,
 //! `GetTilePixelSlopeOutsideMap`, `GetSlopePixelZ_Void` and `GetSlopePixelZOutsideMap`.
 //! The original-only runner used `MovementGap`'s identical inputs and height shim;
-//! no candidate function or output contributed an expected value. Native ABI
-//! round trips remain in `ground_protocol.hpp` and `landscape_protocol.hpp`.
+//! no candidate function or output contributed an expected value.
 
 use super::MovementServices;
 use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, fixture};

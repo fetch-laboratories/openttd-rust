@@ -1189,66 +1189,6 @@ pub extern "C" fn openttd_rust_water_build_canal(
     );
 }
 
-/// `MakeRiverAndModifyDesertZoneAround`.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_water_make_river(s: &WaterCommandServices, tile: u32) {
-    make_river_and_modify_desert_zone_around(s, TileIndex::from_base(tile));
-}
-
-/// `ClearTile_Water`.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_water_clear(
-    s: &WaterCommandServices,
-    cost: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-) {
-    clear_tile_water(
-        s,
-        cost,
-        TileIndex::from_base(tile),
-        DoCommandFlags::from_base(flags),
-    );
-}
-
-/// `TerraformTile_Water`.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_water_terraform(
-    s: &WaterCommandServices,
-    cost: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-) {
-    terraform_tile_water(
-        s,
-        cost,
-        TileIndex::from_base(tile),
-        DoCommandFlags::from_base(flags),
-    );
-}
-
-/// `CheckBuildAbove_Water`.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_water_build_above(
-    s: &WaterCommandServices,
-    cost: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-    height: i32,
-) {
-    check_build_above_water(
-        s,
-        cost,
-        TileIndex::from_base(tile),
-        DoCommandFlags::from_base(flags),
-        height,
-    );
-}
-
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDWaterCommandServices" ["common"] => WaterCommandServices {
@@ -1259,6 +1199,9 @@ crate::abi::layouts! {
         water,
     };
 }
+
+#[cfg(test)]
+mod tests;
 
 #[cfg(test)]
 mod packing_tests {

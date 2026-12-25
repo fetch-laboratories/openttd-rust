@@ -229,7 +229,6 @@ static void GetTileDesc_Trees(TileIndex tile, TileDesc &td)
 extern const TileTypeProcs _tile_type_trees_procs = {
 	DrawTile_Trees,           // draw_tile_proc
 	nullptr, // Rust movement owner dispatches directly.
-	nullptr,                 // Rust landscape commands call the owner directly.
 	nullptr,                     // add_accepted_cargo_proc
 	GetTileDesc_Trees,        // get_tile_desc_proc
 	nullptr, // Rust movement owner dispatches directly.
@@ -239,8 +238,6 @@ extern const TileTypeProcs _tile_type_trees_procs = {
 	nullptr,                     // add_produced_cargo_proc
 	nullptr,                     // vehicle_enter_tile_proc
 	nullptr, // Rust movement owner dispatches directly.
-	nullptr,                 // Rust landscape commands call the owner directly.
-	nullptr, // check_build_above_proc
 };
 
 #include "rust/service_table_check.hpp"

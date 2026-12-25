@@ -1075,6 +1075,22 @@ mod tests {
         reset_fixture_map();
     }
 
+    /// `GetTileType` is the high half of the type byte, whatever the byte, on the first and the
+    /// last tile of the live map: a write is read at once, and so is a map of another size.
+    #[test]
+    fn a_tile_type_is_the_high_half_of_its_byte_in_the_live_map() {
+        for (log_x, log_y) in [(7, 6), (6, 6)] {
+            let mut map = crate::map_func::fixture::TestMap::new(log_x, log_y);
+            for tile in [0, (1 << (log_x + log_y)) - 1].map(TileIndex::from_base) {
+                for byte in 0..=u8::MAX {
+                    map.set_kind(tile, byte);
+                    let kind = map.with_world(|w| w.kind(tile));
+                    assert_eq!(kind.to_underlying(), byte >> 4, "{tile:?} {byte:#x}");
+                }
+            }
+        }
+    }
+
     /// Leave the thread's fixture map empty, as each test found it.
     fn reset_fixture_map() {
         crate::map_func::fixture::set(

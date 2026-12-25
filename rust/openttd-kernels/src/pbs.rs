@@ -43,8 +43,6 @@ pub struct PbsServices {
     pub shared: *const Services,
     pub train: *const crate::train::Leaves,
     pub show_reservation: extern "C" fn() -> bool,
-    pub read_train_on_res: extern "C" fn(*const TrainOutput) -> Handle,
-    pub write_train_on_res: extern "C" fn(*mut TrainOutput, Handle),
     pub assertions: bool,
     pub rail90: extern "C" fn(u8, u8, bool) -> bool,
 }
@@ -69,32 +67,6 @@ impl Default for PBSTileInfo {
             okay: false,
         }
     }
-}
-
-impl PBSTileInfo {
-    /// The FFI record of this result, carrying `other` beside it.
-    fn to_ffi(self, other: Handle) -> PBSTileInfoRecord {
-        PBSTileInfoRecord {
-            tile: self.tile.base(),
-            other,
-            td: self.trackdir.to_underlying(),
-            okay: u8::from(self.okay),
-        }
-    }
-}
-
-/// `PBSTileInfo` as the exports return it to C++, with a train beside it.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct PBSTileInfoRecord {
-    /// `PBSTileInfo::tile`.
-    pub tile: u32,
-    /// A train the follower met, or [`Handle::NONE`].
-    pub other: Handle,
-    /// `PBSTileInfo::trackdir`.
-    pub td: u8,
-    /// `PBSTileInfo::okay`.
-    pub okay: u8,
 }
 
 /// Helper struct for finding the best matching vehicle on a specific track.
@@ -262,20 +234,17 @@ impl<'a> Pbs<'a> {
                     w.set_rail_station_reservation(tile, true);
                     if trigger_stations {
                         let st = BaseStation::get_by_tile(&w, tile);
-                        // The PBS comparison probe interposes these two exports
-                        // (`tools/simulation/rails.py`'s `pbs_interpose`); the probe
-                        // leaves with `tools/simulation/pbs-console.cpp` (#656).
-                        crate::newgrf_station::openttd_rust_station_randomisation(
+                        crate::newgrf_station::trigger_station_randomisation(
                             st,
-                            tile.base(),
-                            StationRandomTrigger::PathReservation.to_underlying(),
-                            CargoType::INVALID_CARGO.base(),
+                            tile,
+                            StationRandomTrigger::PathReservation,
+                            CargoType::INVALID_CARGO,
                         );
-                        crate::newgrf_station::openttd_rust_trigger_station(
+                        crate::newgrf_station::trigger_station_animation(
                             st,
-                            tile.base(),
-                            StationAnimationTrigger::PathReservation.to_underlying(),
-                            CargoType::INVALID_CARGO.base(),
+                            tile,
+                            StationAnimationTrigger::PathReservation,
+                            CargoType::INVALID_CARGO,
                         );
                     }
                     (s.mark_dirty)(tile.base()); // some GRFs need redraw after reserving track
@@ -770,131 +739,6 @@ pub unsafe extern "C" fn openttd_rust_pbs_reserved(s: *const PbsServices, tile: 
         .get_reserved_trackbits(TileIndex::from_base(tile))
         .to_underlying()
 }
-/// # Safety
-/// Same synchronous service/world contract; platform has the source preconditions.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_pbs_platform(
-    s: *const PbsServices,
-    tile: u32,
-    dir: u8,
-    b: bool,
-) {
-    Pbs(unsafe { &*s }).set_rail_station_platform_reservation(
-        TileIndex::from_base(tile),
-        DiagDirection::from_underlying(dir),
-        b,
-    );
-}
-/// # Safety
-/// Same synchronous service/world contract; track has the source preconditions.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_pbs_try_reserve_abi(
-    s: *const PbsServices,
-    tile: u32,
-    track: u8,
-    trigger: bool,
-) -> u8 {
-    u8::from(Pbs(unsafe { &*s }).try_reserve_rail_track(
-        TileIndex::from_base(tile),
-        Track::from_underlying(track),
-        trigger,
-    ))
-}
-/// # Safety
-/// Same synchronous service/world contract; track has the source preconditions.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_pbs_unreserve(s: *const PbsServices, tile: u32, track: u8) {
-    Pbs(unsafe { &*s })
-        .unreserve_rail_track(TileIndex::from_base(tile), Track::from_underlying(track));
-}
-/// # Safety
-/// Live serialized train and service tables outlive the synchronous call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_pbs_follow_train(
-    s: *const PbsServices,
-    v: Handle,
-    output: *mut TrainOutput,
-) -> PBSTileInfoRecord {
-    let pbs = Pbs(unsafe { &*s });
-    let mut train_on_res = NativeTrainOnRes { pbs, output };
-    let res = pbs.follow_train_reservation(v, (!output.is_null()).then_some(&mut train_on_res));
-    res.to_ffi(Handle::NONE)
-}
-/// # Safety
-/// Live world and tables; source requires a reserved track on this tile.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_pbs_train_for(
-    s: *const PbsServices,
-    tile: u32,
-    track: u8,
-) -> Handle {
-    Pbs(unsafe { &*s })
-        .get_train_for_reservation(TileIndex::from_base(tile), Track::from_underlying(track))
-}
-/// # Safety
-/// Live train and tables; original tile and trackdir preconditions apply.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_pbs_safe_abi(
-    s: *const PbsServices,
-    v: Handle,
-    tile: u32,
-    td: u8,
-    end: bool,
-    no90: bool,
-) -> u8 {
-    u8::from(Pbs(unsafe { &*s }).is_safe_waiting_position(
-        v,
-        TileIndex::from_base(tile),
-        Trackdir::from_underlying(td),
-        end,
-        no90,
-    ))
-}
-/// # Safety
-/// Live train and tables; original tile and trackdir preconditions apply.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_pbs_free_abi(
-    s: *const PbsServices,
-    v: Handle,
-    tile: u32,
-    td: u8,
-    no90: bool,
-) -> u8 {
-    u8::from(Pbs(unsafe { &*s }).is_waiting_position_free(
-        v,
-        TileIndex::from_base(tile),
-        Trackdir::from_underlying(td),
-        no90,
-    ))
-}
-
-/// Transient endpoint observation for the default unchanged-body gap check.
-/// # Safety
-/// Live serialized world/tables and original track follower preconditions.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_pbs_follow(
-    s: *const PbsServices,
-    owner: u8,
-    types: u64,
-    tile: u32,
-    td: u8,
-) -> PBSTileInfoRecord {
-    Pbs(unsafe { &*s })
-        .follow_reservation(
-            crate::company_type::CompanyID::from_base(owner),
-            RailTypes::from_base(types),
-            TileIndex::from_base(tile),
-            Trackdir::from_underlying(td),
-            false,
-        )
-        .to_ffi(Handle::NONE)
-}
-
-/// Opaque native output slot, never dereferenced or borrowed by Rust.
-#[repr(C)]
-pub struct TrainOutput {
-    _private: [u8; 0],
-}
 /// The `train_on_res` slot of `FollowTrainReservation`, read and written only
 /// where the original reads and writes `*train_on_res`.
 pub(crate) trait TrainOnRes {
@@ -909,34 +753,12 @@ impl TrainOnRes for Handle {
         *self = value;
     }
 }
-/// The native caller's `Vehicle **` slot, through the facade's two leaves.
-struct NativeTrainOnRes<'a> {
-    pbs: Pbs<'a>,
-    output: *mut TrainOutput,
-}
-impl TrainOnRes for NativeTrainOnRes<'_> {
-    fn read(&self) -> Handle {
-        (self.pbs.0.read_train_on_res)(self.output)
-    }
-    fn write(&mut self, value: Handle) {
-        (self.pbs.0.write_train_on_res)(self.output, value);
-    }
-}
-
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDPbsTileInfo" ["probe"] => PBSTileInfoRecord {
-        tile,
-        other,
-        td,
-        okay,
-    };
     "OpenTTDPbsServices" ["probe"] => PbsServices {
         shared,
         train,
         show_reservation,
-        read_train_on_res,
-        write_train_on_res,
         assertions,
         rail90,
     };
@@ -944,57 +766,563 @@ crate::abi::layouts! {
 
 #[cfg(test)]
 mod tests {
-    use super::{PbsServices, TrainOutput, openttd_rust_pbs_follow_train};
+    use super::{PBSTileInfo, Pbs, PbsServices, TrainOnRes};
+    use crate::company_type::{CompanyID, Owner};
+    use crate::depot_type::DepotID;
+    use crate::direction_type::{Axis, DiagDirection};
+    use crate::map_func::World;
     use crate::map_func::fixture::TestMap;
+    use crate::rail_type::{RailType, RailTypes};
+    use crate::signal_func::{signal_along_trackdir, signal_on_track};
+    use crate::signal_type::SignalType;
+    use crate::station_type::StationID;
+    use crate::test_kit::{TestStations, leak};
     use crate::tile_type::{TileIndex, TileType};
-    use crate::track_type::{TrackBits, Trackdir};
+    use crate::track_func::track_to_track_bits;
+    use crate::track_type::{Track, TrackBits, Trackdir};
     use crate::train::Handle;
-    use std::ffi::c_void;
-    use std::ptr;
+    use crate::vehicle::occupancy::fixture::TestTrains;
+    use std::cell::Cell;
+
+    const OWNER: Owner = CompanyID::from_base(0);
+    const RAIL: RailType = RailType::RAILTYPE_RAIL;
+    const NE: Trackdir = Trackdir::TRACKDIR_X_NE;
+    const SW: Trackdir = Trackdir::TRACKDIR_X_SW;
+
+    /// The tile at `x`, `y` of the 64 by 64 test map.
+    const fn at(x: u32, y: u32) -> TileIndex {
+        TileIndex::from_base(y * 64 + x)
+    }
+    /// A tile of the line along the X axis, on which north-east is a smaller `x`.
+    const fn line(x: u32) -> TileIndex {
+        at(x, 10)
+    }
+
+    thread_local! {
+        /// The table of this thread's last [`Rails`].
+        static INSTALLED: Cell<*const PbsServices> = const { Cell::new(std::ptr::null()) };
+    }
+
+    /// A map of clear land with trains; every rail type is compatible with plain rail.
+    struct Rails {
+        map: TestMap,
+        pbs: &'static PbsServices,
+        trains: TestTrains,
+        _stations: TestStations,
+        _lock: std::sync::MutexGuard<'static, ()>,
+    }
+    impl Rails {
+        fn new() -> Self {
+            extern "C" fn rail_type_info(_: RailType) -> *const crate::rail::RailTypeInfo {
+                std::ptr::dangling()
+            }
+            extern "C" fn one_rail_type(_: *const crate::rail::RailTypeInfo) -> u64 {
+                1
+            }
+            /// `Rail90DegTurnDisallowed` of two types without a rule of their own.
+            extern "C" fn rail90(_: u8, _: u8, def: bool) -> bool {
+                def
+            }
+            extern "C" fn pbs_services(_: *const crate::services::Services) -> *const PbsServices {
+                INSTALLED.get()
+            }
+            static FORBID_90_DEG: bool = false;
+            let lock = crate::town::tests::GLOBAL_LOCK
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut stations = TestStations::new();
+            stations.add(StationID::from_base(1), |_| {});
+            let map = TestMap::new(6, 6).with_shared(|s| {
+                s.station_pool = stations.slot();
+                s.movement = leak(crate::test_tables::MOVEMENT);
+                s.pbs_services = pbs_services;
+                s.mark_dirty = crate::test_tables::noop1;
+                s.rail_type_info = rail_type_info;
+                s.rail_type_compatible_railtypes = one_rail_type;
+                s.settings = leak(crate::settings_type::SettingAddresses {
+                    forbid_90_deg: &raw const FORBID_90_DEG,
+                    ..crate::settings_type::SettingAddresses::NULL
+                });
+            });
+            let pbs: &'static PbsServices = leak(PbsServices {
+                shared: leak(*map.shared()),
+                train: &crate::test_tables::TRAIN_LEAVES,
+                show_reservation: crate::test_tables::const_false0,
+                assertions: true,
+                rail90,
+            });
+            INSTALLED.set(pbs);
+            let trains = TestTrains::new(map.shared().map());
+            Self {
+                map,
+                pbs,
+                trains,
+                _stations: stations,
+                _lock: lock,
+            }
+        }
+        fn pbs(&self) -> Pbs<'static> {
+            Pbs(self.pbs)
+        }
+        fn world<R>(&self, f: impl FnOnce(&World<'_>) -> R) -> R {
+            self.map.with_world(f)
+        }
+        /// Plain rail with `tracks` on `tile`, of which `reserved` is reserved.
+        fn rail(&self, tile: TileIndex, tracks: TrackBits, reserved: TrackBits) {
+            self.world(|w| {
+                w.make_rail_normal(tile, OWNER, tracks, RAIL);
+                w.set_track_reservation(tile, reserved);
+            });
+        }
+        /// Reserved plain rail on the line from `from` to `to`.
+        fn reserved_line(&self, from: u32, to: u32) {
+            for x in from..=to {
+                self.rail(line(x), TrackBits::TRACK_BIT_X, TrackBits::TRACK_BIT_X);
+            }
+        }
+        /// Signals of `kind` on `track`, present for the trackdirs of `present`.
+        fn signals(&self, tile: TileIndex, track: Track, kind: SignalType, present: u8) {
+            self.world(|w| {
+                w.set_has_signals(tile, true);
+                w.set_signal_type(tile, track, kind);
+                w.set_present_signals(tile, u32::from(present));
+            });
+        }
+        /// Station `id`'s platform along the line from `from` to `to`, with the tiles of
+        /// `reserved` reserved.
+        fn platform(&self, id: u16, from: u32, to: u32, reserved: &[u32]) {
+            self.world(|w| {
+                for x in from..=to {
+                    let id = StationID::from_base(id);
+                    w.make_rail_station(line(x), OWNER, id, Axis::AXIS_X, 0, RAIL);
+                    w.set_rail_station_reservation(line(x), reserved.contains(&x));
+                }
+            });
+        }
+        /// `FollowReservation` for company 0 and plain rail: the end's tile and trackdir.
+        fn follow(
+            &self,
+            tile: TileIndex,
+            td: Trackdir,
+            ignore_oneway: bool,
+        ) -> (TileIndex, Trackdir) {
+            let types = RailTypes::from_base(1);
+            let end = self
+                .pbs()
+                .follow_reservation(OWNER, types, tile, td, ignore_oneway);
+            assert!(!end.okay);
+            (end.tile, end.trackdir)
+        }
+        /// `GetTrainForReservation` on the line: the train's index.
+        fn holder(&self, x: u32) -> Option<u32> {
+            let v = self
+                .pbs()
+                .get_train_for_reservation(line(x), Track::TRACK_X);
+            (!v.record.is_null()).then(|| v.vehicle().index().base())
+        }
+    }
 
     /// `FollowTrainReservation` returns at a rail depot with no reserved depot
-    /// bits before it reads or writes `*train_on_res`: the slot's bytes stay
-    /// null, and the result is the train's own tile and trackdir, not okay.
-    /// The table's slot services are unreachable, so a read or write fails here.
+    /// bits before it reads or writes `*train_on_res`; the result is the train's own tile and
+    /// trackdir, not okay.
     #[test]
-    #[expect(
-        unsafe_code,
-        reason = "calls the export over the test's own tables and slot"
-    )]
     fn depot_early_return_does_not_read_or_write_train_on_res() {
-        let mut map = TestMap::new(6, 6);
-        let depot = TileIndex::from_base(23);
-        map.set_tile_type(depot, TileType::MP_RAILWAY);
-        map.set_m5(depot, 3 << 6);
-        let pbs = PbsServices {
-            shared: map.shared(),
-            train: &crate::test_tables::TRAIN_LEAVES,
-            ..crate::test_tables::PBS
-        };
-        let record = crate::vehicle_base::VehicleRecord::new(
-            ptr::null_mut(),
-            crate::vehicle_type::VehicleType::VEH_TRAIN,
-        );
-        // SAFETY: The fresh record is exclusive to this test.
-        unsafe {
-            (*record).tile = depot;
-            (*record).direction = crate::direction_type::Direction::DIR_NE;
-            (*(*record).train).track = TrackBits::TRACK_BIT_X;
+        struct Unreachable;
+        impl TrainOnRes for Unreachable {
+            fn read(&self) -> Handle {
+                unreachable!("read *train_on_res")
+            }
+            fn write(&mut self, _: Handle) {
+                unreachable!("wrote *train_on_res")
+            }
         }
-        let mut other: *mut c_void = ptr::null_mut();
-        // SAFETY: The tables, the record and the slot outlive the call.
-        let result = unsafe {
-            openttd_rust_pbs_follow_train(
-                &raw const pbs,
-                Handle::from_record(record),
-                (&raw mut other).cast::<TrainOutput>(),
-            )
+        let mut rails = Rails::new();
+        let depot = TileIndex::from_base(23);
+        rails.map.set_tile_type(depot, TileType::MP_RAILWAY);
+        rails.map.set_m5(depot, 3 << 6);
+        let train = rails.trains.add(1, depot, TrackBits::TRACK_BIT_X);
+        let end = rails
+            .pbs()
+            .follow_train_reservation(train, Some(&mut Unreachable));
+        assert_eq!((end.tile, end.trackdir, end.okay), (depot, NE, false));
+    }
+
+    /// A reservation ends on its last reserved tile, or where it starts when that is not
+    /// reserved. A platform's reservation may end inside it; the middle of a bridge or tunnel
+    /// is skipped; a depot, a block signal and the start of a loop end it.
+    #[test]
+    fn a_reservation_is_followed_to_its_end() {
+        let rails = Rails::new();
+        rails.reserved_line(17, 30);
+        rails.rail(line(16), TrackBits::TRACK_BIT_X, TrackBits::TRACK_BIT_NONE);
+        assert_eq!(rails.follow(line(30), NE, false), (line(17), NE));
+        assert_eq!(rails.follow(line(17), SW, false), (line(30), SW));
+        assert_eq!(rails.follow(line(16), SW, false), (line(16), SW));
+
+        // Three platform tiles, of which the first two, all, or only the last are reserved.
+        rails.platform(1, 22, 24, &[23, 24]);
+        assert_eq!(rails.follow(line(30), NE, false), (line(23), NE));
+        rails.platform(1, 22, 24, &[22, 23, 24]);
+        assert_eq!(rails.follow(line(30), NE, false), (line(17), NE));
+        rails.platform(1, 22, 24, &[]);
+        assert_eq!(rails.follow(line(30), NE, false), (line(25), NE));
+
+        for bridge in [false, true] {
+            rails.world(|w| {
+                for (x, dir) in [
+                    (24, DiagDirection::DIAGDIR_NE),
+                    (22, DiagDirection::DIAGDIR_SW),
+                ] {
+                    if bridge {
+                        w.make_rail_bridge_ramp(line(x), OWNER, 0, dir, RAIL);
+                    } else {
+                        w.make_rail_tunnel(line(x), OWNER, dir, RAIL);
+                    }
+                    w.set_tunnel_bridge_reservation(line(x), true);
+                }
+            });
+            // The rail between the ends is not theirs: it plays no part.
+            rails.rail(line(23), TrackBits::TRACK_BIT_X, TrackBits::TRACK_BIT_NONE);
+            assert_eq!(
+                rails.follow(line(30), NE, false),
+                (line(17), NE),
+                "{bridge}"
+            );
+            rails.world(|w| w.set_tunnel_bridge_reservation(line(22), false));
+            assert_eq!(
+                rails.follow(line(30), NE, false),
+                (line(24), NE),
+                "{bridge}"
+            );
+        }
+
+        rails.reserved_line(17, 30);
+        rails.world(|w| {
+            w.make_rail_depot(
+                line(20),
+                OWNER,
+                DepotID::from_base(0),
+                DiagDirection::DIAGDIR_SW,
+                RAIL,
+            );
+            w.set_depot_reservation(line(20), true);
+        });
+        assert_eq!(rails.follow(line(30), NE, false), (line(20), NE));
+
+        // Four corners: the first step sets the start, so the loop ends on the second tile.
+        for (tile, track) in [
+            (at(20, 20), Track::TRACK_LOWER),
+            (at(21, 20), Track::TRACK_RIGHT),
+            (at(21, 21), Track::TRACK_UPPER),
+            (at(20, 21), Track::TRACK_LEFT),
+        ] {
+            let bits = track_to_track_bits(track);
+            rails.rail(tile, bits, bits);
+        }
+        assert_eq!(
+            rails.follow(at(20, 20), Trackdir::TRACKDIR_LOWER_W, false),
+            (at(21, 20), Trackdir::TRACKDIR_RIGHT_S)
+        );
+    }
+
+    /// A signal only against the path ends the reservation before it, whatever its type but
+    /// the two-way path signal, unless one-way signals are ignored. A block signal along the
+    /// path ends it on the signal; a path signal does not.
+    #[test]
+    fn signals_end_a_reservation() {
+        let along = signal_along_trackdir(NE);
+        let against = signal_along_trackdir(SW);
+        for (kind, present, end, ignoring) in [
+            (SignalType::SIGTYPE_BLOCK, against, 21, 17),
+            (SignalType::SIGTYPE_PBS_ONEWAY, against, 21, 17),
+            (SignalType::SIGTYPE_PBS, against, 17, 17),
+            (SignalType::SIGTYPE_BLOCK, along, 20, 20),
+            (SignalType::SIGTYPE_COMBO, along | against, 20, 20),
+            (SignalType::SIGTYPE_PBS, along, 17, 17),
+            (SignalType::SIGTYPE_PBS_ONEWAY, along, 17, 17),
+        ] {
+            let rails = Rails::new();
+            rails.reserved_line(17, 30);
+            rails.signals(line(20), Track::TRACK_X, kind, present);
+            let ends = [false, true].map(|ignore| rails.follow(line(30), NE, ignore).0);
+            assert_eq!(ends, [line(end), line(ignoring)], "{kind:?} {present:#x}");
+        }
+    }
+
+    /// The train that holds a reservation stands on either end of it: the lowest index of
+    /// several, anywhere on a platform, or at the other end of a bridge or tunnel. A crashed
+    /// train and a train on another track hold none.
+    #[test]
+    fn the_train_of_a_reservation_is_found_at_either_end() {
+        let mut rails = Rails::new();
+        let x = TrackBits::TRACK_BIT_X;
+        rails.reserved_line(17, 30);
+        assert_eq!(rails.holder(20), None);
+        for index in [5, 3, 9] {
+            rails
+                .trains
+                .add(index, line(17), TrackBits::TRACK_BIT_WORMHOLE);
+        }
+        assert_eq!(rails.holder(20), Some(3));
+        rails.trains.clear();
+        rails.trains.add(8, line(30), x);
+        assert_eq!(rails.holder(20), Some(8));
+        rails.trains.add(9, line(17), TrackBits::TRACK_BIT_Y);
+        assert_eq!(rails.holder(20), Some(8));
+        // `TrackToTrackdir` leads north-east, which is searched first.
+        let ahead = rails.trains.add(9, line(17), x);
+        assert_eq!(rails.holder(20), Some(9));
+        ahead
+            .vehicle()
+            .set_vehstatus(crate::vehicle_base::VehStates::from_element(
+                crate::vehicle_base::VehState::Crashed,
+            ));
+        assert_eq!(rails.holder(20), Some(8));
+        rails.trains.clear();
+
+        rails.platform(1, 17, 19, &[19]);
+        rails.trains.add(4, line(18), x);
+        assert_eq!(rails.holder(25), None);
+        rails.platform(1, 17, 19, &[17, 18, 19]);
+        assert_eq!(rails.holder(25), Some(4));
+        rails.trains.clear();
+
+        for bridge in [false, true] {
+            rails.world(|w| {
+                for (x, dir) in [
+                    (19, DiagDirection::DIAGDIR_NE),
+                    (17, DiagDirection::DIAGDIR_SW),
+                ] {
+                    if bridge {
+                        w.make_rail_bridge_ramp(line(x), OWNER, 0, dir, RAIL);
+                    } else {
+                        w.make_rail_tunnel(line(x), OWNER, dir, RAIL);
+                    }
+                }
+                w.set_tunnel_bridge_reservation(line(19), true);
+            });
+            rails.trains.add(6, line(17), TrackBits::TRACK_BIT_WORMHOLE);
+            assert_eq!(rails.holder(25), Some(6), "{bridge}");
+            assert_eq!(rails.holder(19), Some(6), "{bridge}");
+            rails.trains.clear();
+        }
+    }
+
+    /// The path cannot come from beyond a one-way block signal, so that side is not searched;
+    /// a path signal does not hide it.
+    #[test]
+    fn a_blocking_signal_hides_the_train_beyond_it() {
+        for (kind, present, train) in [
+            (SignalType::SIGTYPE_BLOCK, signal_along_trackdir(NE), 7),
+            (SignalType::SIGTYPE_BLOCK, signal_along_trackdir(SW), 2),
+            (SignalType::SIGTYPE_PBS_ONEWAY, signal_along_trackdir(NE), 2),
+        ] {
+            let mut rails = Rails::new();
+            rails.reserved_line(17, 30);
+            rails.signals(line(20), Track::TRACK_X, kind, present);
+            rails.trains.add(2, line(17), TrackBits::TRACK_BIT_X);
+            rails.trains.add(7, line(30), TrackBits::TRACK_BIT_X);
+            assert_eq!(rails.holder(20), Some(train), "{kind:?} {present:#x}");
+        }
+    }
+
+    /// `FollowTrainReservation` returns the end of the train's own path and whether it may wait
+    /// there, and the other train that already stands on it.
+    #[test]
+    fn a_train_follows_its_own_reservation_to_another_train() {
+        let mut rails = Rails::new();
+        let train = rails.trains.add(5, line(30), TrackBits::TRACK_BIT_X);
+        let follow = |rails: &Rails| {
+            let mut other = Handle::NONE;
+            let PBSTileInfo {
+                tile,
+                trackdir,
+                okay,
+            } = rails
+                .pbs()
+                .follow_train_reservation(train, Some(&mut other));
+            let other = (!other.record.is_null()).then(|| other.vehicle().index().base());
+            (tile, trackdir, okay, other)
         };
-        // SAFETY: The record came from `VehicleRecord::new` and is released once.
-        unsafe { crate::vehicle_base::VehicleRecord::delete(record) };
-        assert_eq!(result.tile, 23);
-        assert_eq!(result.td, Trackdir::TRACKDIR_X_NE.to_underlying());
-        assert_eq!(result.okay, 0);
-        assert!(other.is_null());
+        rails.reserved_line(17, 30);
+        // Nothing follows tile 17: the end of the line is safe.
+        assert_eq!(follow(&rails), (line(17), NE, true, None));
+        rails.rail(line(16), TrackBits::TRACK_BIT_X, TrackBits::TRACK_BIT_NONE);
+        assert_eq!(follow(&rails), (line(17), NE, false, None));
+        rails.trains.add(2, line(17), TrackBits::TRACK_BIT_X);
+        assert_eq!(follow(&rails), (line(17), NE, false, Some(2)));
+
+        // The far end of the platform or bridge that the path ends on is searched too.
+        rails.rail(line(20), TrackBits::TRACK_BIT_X, TrackBits::TRACK_BIT_NONE);
+        rails.platform(1, 21, 23, &[21, 22, 23]);
+        rails.trains.add(3, line(23), TrackBits::TRACK_BIT_X);
+        assert_eq!(follow(&rails), (line(21), NE, false, Some(3)));
+        rails.reserved_line(24, 26);
+        rails.world(|w| {
+            w.make_rail_bridge_ramp(line(25), OWNER, 0, DiagDirection::DIAGDIR_NE, RAIL);
+            w.make_rail_bridge_ramp(line(23), OWNER, 0, DiagDirection::DIAGDIR_SW, RAIL);
+            w.set_tunnel_bridge_reservation(line(25), true);
+        });
+        assert_eq!(follow(&rails).0, line(25));
+        assert_eq!(follow(&rails).3, Some(3));
+    }
+
+    /// A safe waiting position: a depot, a block signal, or a tile before a path signal; before
+    /// a one-way path signal against the train and at the end of the line only where line ends
+    /// count. Forbidding 90 degree turns turns a corner into a line end.
+    #[test]
+    fn a_position_is_safe_before_a_path_signal_or_at_a_line_end() {
+        let mut rails = Rails::new();
+        let train = rails.trains.add(1, line(30), TrackBits::TRACK_BIT_X);
+        let safe = |rails: &Rails, tile, td| {
+            [(false, false), (true, false), (false, true), (true, true)].map(|(end, no90)| {
+                rails
+                    .pbs()
+                    .is_safe_waiting_position(train, tile, td, end, no90)
+            })
+        };
+        let line_end = [false, true, false, true];
+        rails.reserved_line(17, 30);
+        assert_eq!(safe(&rails, line(20), NE), [false; 4]);
+        assert_eq!(safe(&rails, line(17), NE), line_end);
+
+        let along = signal_along_trackdir(NE);
+        let against = signal_along_trackdir(SW);
+        for (kind, present, on, before) in [
+            (SignalType::SIGTYPE_BLOCK, along, [true; 4], [false; 4]),
+            (SignalType::SIGTYPE_PBS, along, [false; 4], [true; 4]),
+            (SignalType::SIGTYPE_PBS, against, [false; 4], [false; 4]),
+            (SignalType::SIGTYPE_PBS_ONEWAY, along, [false; 4], [true; 4]),
+            // The follower cannot pass it, yet the tile before it is a line end.
+            (
+                SignalType::SIGTYPE_PBS_ONEWAY,
+                against,
+                [false; 4],
+                line_end,
+            ),
+        ] {
+            rails.reserved_line(17, 30);
+            rails.signals(line(20), Track::TRACK_X, kind, present);
+            assert_eq!(safe(&rails, line(20), NE), on, "on {kind:?} {present:#x}");
+            assert_eq!(
+                safe(&rails, line(21), NE),
+                before,
+                "before {kind:?} {present:#x}"
+            );
+        }
+
+        rails.world(|w| {
+            let id = DepotID::from_base(0);
+            w.make_rail_depot(line(20), OWNER, id, DiagDirection::DIAGDIR_SW, RAIL);
+        });
+        assert_eq!(safe(&rails, line(20), NE), [true; 4]);
+
+        let td = Trackdir::TRACKDIR_LOWER_W;
+        let lower = TrackBits::TRACK_BIT_LOWER;
+        rails.rail(at(20, 20), lower, lower);
+        rails.rail(
+            at(21, 20),
+            TrackBits::TRACK_BIT_RIGHT,
+            TrackBits::TRACK_BIT_NONE,
+        );
+        assert_eq!(safe(&rails, at(20, 20), td), [false, false, false, true]);
+        let right = Trackdir::TRACKDIR_RIGHT_S;
+        rails.signals(
+            at(21, 20),
+            Track::TRACK_RIGHT,
+            SignalType::SIGTYPE_PBS,
+            signal_along_trackdir(right),
+        );
+        assert_eq!(safe(&rails, at(20, 20), td), [true, true, false, true]);
+    }
+
+    /// A free waiting position is not reserved itself, nor is any track the train could take
+    /// from it, unless a depot or a block signal holds it there. A 90 degree turn that is
+    /// forbidden is no such track.
+    #[test]
+    fn a_position_is_free_unless_it_or_the_next_track_is_reserved() {
+        let mut rails = Rails::new();
+        let train = rails.trains.add(1, line(30), TrackBits::TRACK_BIT_X);
+        let free = |rails: &Rails, tile, td| {
+            [false, true].map(|no90| rails.pbs().is_waiting_position_free(train, tile, td, no90))
+        };
+        let (x, none) = (TrackBits::TRACK_BIT_X, TrackBits::TRACK_BIT_NONE);
+        for (own, next, expected) in [
+            (none, none, true),
+            (x, none, false),
+            (none, x, false),
+            (x, x, false),
+        ] {
+            rails.rail(line(20), x, own);
+            rails.rail(line(19), x, next);
+            assert_eq!(free(&rails, line(20), NE), [expected; 2]);
+        }
+        // The end of the line, on clear land.
+        rails.rail(line(20), x, none);
+        rails.world(|w| w.make_clear(line(19), crate::clear_map::ClearGround::CLEAR_GRASS, 3));
+        assert_eq!(free(&rails, line(20), NE), [true; 2]);
+
+        rails.rail(line(19), x, x);
+        let both = signal_on_track(Track::TRACK_X);
+        rails.signals(line(20), Track::TRACK_X, SignalType::SIGTYPE_BLOCK, both);
+        assert_eq!(free(&rails, line(20), NE), [true; 2]);
+        rails.signals(line(20), Track::TRACK_X, SignalType::SIGTYPE_PBS, both);
+        assert_eq!(free(&rails, line(20), NE), [false; 2]);
+        rails.world(|w| {
+            let id = DepotID::from_base(0);
+            w.make_rail_depot(line(20), OWNER, id, DiagDirection::DIAGDIR_NE, RAIL);
+        });
+        assert_eq!(free(&rails, line(20), NE), [true; 2]);
+
+        rails.rail(at(20, 20), TrackBits::TRACK_BIT_LOWER, none);
+        let right = TrackBits::TRACK_BIT_RIGHT;
+        rails.rail(at(21, 20), right, right);
+        let td = Trackdir::TRACKDIR_LOWER_W;
+        assert_eq!(free(&rails, at(20, 20), td), [false, true]);
+    }
+
+    /// A platform is reserved and released whole from its first tile in the given direction,
+    /// each tile marked after its write; the next station's tiles are not touched.
+    #[test]
+    fn a_platform_is_reserved_from_either_end() {
+        thread_local! {
+            static MARKED: Cell<[u32; 3]> = const { Cell::new([0; 3]) };
+        }
+        extern "C" fn mark(tile: u32) {
+            let [_, a, b] = MARKED.get();
+            MARKED.set([a, b, tile]);
+        }
+        let mut rails = Rails::new();
+        rails.platform(1, 20, 22, &[]);
+        rails.platform(2, 23, 24, &[]);
+        rails.pbs = leak(PbsServices {
+            shared: leak(crate::services::Services {
+                mark_dirty: mark,
+                ..*rails.map.shared()
+            }),
+            ..*rails.pbs
+        });
+        let reserved = |rails: &Rails| {
+            rails.world(|w| [20, 21, 22, 23, 24].map(|x| w.has_station_reservation(line(x))))
+        };
+        for reserve in [true, false] {
+            for (start, td, marked) in [(22, NE, [22, 21, 20]), (20, SW, [20, 21, 22])] {
+                rails.platform(1, 20, 22, if reserve { &[] } else { &[20, 21, 22] });
+                let dir = crate::track_func::trackdir_to_exitdir(td);
+                rails
+                    .pbs()
+                    .set_rail_station_platform_reservation(line(start), dir, reserve);
+                assert_eq!(MARKED.get(), marked.map(|x| line(x).base()));
+                assert_eq!(reserved(&rails), [reserve, reserve, reserve, false, false]);
+            }
+        }
+        // From the middle tile only the tiles ahead follow.
+        rails.platform(1, 20, 22, &[]);
+        rails.pbs().set_rail_station_platform_reservation(
+            line(21),
+            DiagDirection::DIAGDIR_NE,
+            true,
+        );
+        assert_eq!(reserved(&rails), [true, true, false, false, false]);
     }
 }

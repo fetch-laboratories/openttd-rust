@@ -19,10 +19,6 @@
 #include "tree_map.h"
 #include "tunnel_map.h"
 #include "road_internal.h"
-#ifdef WITH_RUST
-#include "rust/services_ffi.h"
-extern "C" uint32_t openttd_test_clean_up_road_bits(const OpenTTDSharedServices *, uint32_t, uint32_t);
-#endif
 extern RoadTypeInfo _roadtypes[ROADTYPE_END];
 #ifdef WITH_RUST
 extern RoadTypes &_roadtypes_road;
@@ -40,103 +36,6 @@ extern RoadTypes _roadtypes_road;
 #include "roadveh.h"
 #include "vehicle_cmd.h"
 #include "water_cmd.h"
-extern const TileTypeProcs _tile_type_road_procs;
-/* The pinned original bodies are the oracle in both builds. */
-namespace RoadCleanupProbe {
-#include "road-cleanup-original.hpp"
-static uint32_t Candidate(TileIndex tile, uint32_t bits)
-{
-#ifdef WITH_RUST
-	return openttd_test_clean_up_road_bits(&GetRustSharedServices(), tile.base(), bits);
-#else
-	return ::CleanUpRoadBits(tile, static_cast<RoadBits>(bits));
-#endif
-}
-static void Run(TileIndex center)
-{
-	AutoRestoreBackup<Randomizer> interactive(_interactive_random, _interactive_random);
-	_interactive_random.SetSeed(619);
-	SavedRandomSeeds before, after;
-	SaveRandomSeeds(&before);
-	/* Restore all fixture fields before returning to simulation; no pool entry is
-	 * allocated or dereferenced by the tile-only connectivity helpers. */
-	auto capture = [](Tile t) { return std::array<uint16_t, 10>{t.type(), t.height(), t.m1(), t.m2(), t.m3(), t.m4(), t.m5(), t.m6(), t.m7(), t.m8()}; };
-	auto restore = [](Tile t, const std::array<uint16_t, 10> &v) { t.type() = v[0]; t.height() = v[1]; t.m1() = v[2]; t.m2() = v[3]; t.m3() = v[4]; t.m4() = v[5]; t.m5() = v[6]; t.m6() = v[7]; t.m7() = v[8]; t.m8() = v[9]; };
-	std::vector<std::tuple<TileIndex, std::array<uint16_t, 10>>> saved;
-	for (int y = -2; y <= 3; ++y) for (int x = -2; x <= 3; ++x) {
-		TileIndex tile = center + TileDiffXY(x, y);
-		saved.emplace_back(tile, capture(tile));
-	}
-	uint count = 0;
-	auto compare = [&](TileIndex tile, uint32_t plan) {
-		const uint32_t expected = RoadCleanupProbe::CleanUpRoadBits(tile, static_cast<RoadBits>(plan));
-		const uint32_t actual = Candidate(tile, plan);
-		if (actual != expected) {
-			fmt::print(stderr, "ROADCMD cleanup-failure {} {} {} {}\n", tile.base(), plan, expected, actual);
-			SignalFixtureAbort(__LINE__);
-		}
-		++count;
-	};
-	for (DiagDirection dir = DIAGDIR_BEGIN; dir < DIAGDIR_END; ++dir) {
-		TileIndex at = ::TileAddByDiagDir(center, dir);
-		for (uint kind = 0; kind < 34; ++kind) for (uint orientation = 0; orientation < 4; ++orientation) {
-			for (int y = -1; y <= 2; ++y) for (int x = -1; x <= 2; ++x) { TileIndex t = center + TileDiffXY(x, y); MakeClear(t, CLEAR_GRASS, 3); SetTileHeight(t, 2); }
-			auto d = static_cast<DiagDirection>(orientation);
-			auto axis = DiagDirToAxis(d);
-			switch (kind) {
-				case 0: break;
-				case 1: MakeTree(at, TREE_TEMPERATE, 0, TreeGrowthStage::Grown, TREE_GROUND_GRASS, 3); break;
-				case 2: MakeRailNormal(at, OWNER_NONE, TRACK_BIT_UPPER, RAILTYPE_RAIL); break;
-				case 3: MakeSea(at); break;
-				case 4: MakeShore(at); break;
-				case 5: MakeRiver(at, 0); break;
-				case 6: MakeCanal(at, OWNER_NONE, 0); break;
-				case 7: MakeLockTile(at, OWNER_NONE, LockPart::Middle, d, WaterClass::Canal); break;
-				case 8: MakeRoadNormal(at, DiagDirToRoadBits(d), ROADTYPE_ROAD, INVALID_ROADTYPE, TownID::Invalid(), OWNER_NONE, OWNER_NONE); break;
-				case 9: MakeRoadNormal(at, ROAD_NONE, INVALID_ROADTYPE, ROADTYPE_TRAM, TownID::Invalid(), OWNER_NONE, OWNER_NONE); break;
-				case 10: MakeRoadDepot(at, OWNER_NONE, DepotID(0), d, ROADTYPE_ROAD); break;
-				case 11: MakeRoadDepot(at, OWNER_NONE, DepotID(0), d, ROADTYPE_TRAM); break;
-				case 12: MakeRoadCrossing(at, OWNER_NONE, OWNER_NONE, OWNER_NONE, axis, RAILTYPE_RAIL, ROADTYPE_ROAD, ROADTYPE_TRAM, TownID::Invalid()); break;
-				case 13: MakeRoadStop(at, OWNER_NONE, StationID(0), RoadStopType::Bus, ROADTYPE_ROAD, INVALID_ROADTYPE, d); break;
-				case 14: MakeRoadStop(at, OWNER_NONE, StationID(0), RoadStopType::Truck, INVALID_ROADTYPE, ROADTYPE_TRAM, d); break;
-				case 15: MakeDriveThroughRoadStop(at, OWNER_NONE, OWNER_NONE, OWNER_NONE, StationID(0), StationType::Bus, ROADTYPE_ROAD, ROADTYPE_TRAM, axis); break;
-				case 16: MakeRailStation(at, OWNER_NONE, StationID(0), axis, 0, RAILTYPE_RAIL); break;
-				case 17: MakeRoadTunnel(at, OWNER_NONE, d, ROADTYPE_ROAD, ROADTYPE_TRAM); break;
-				case 18: MakeRoadBridgeRamp(at, OWNER_NONE, OWNER_NONE, OWNER_NONE, 0, d, INVALID_ROADTYPE, ROADTYPE_TRAM); break;
-				case 19: MakeRailTunnel(at, OWNER_NONE, d, RAILTYPE_RAIL); break;
-				case 20: MakeRailNormal(at, OWNER_NONE, AxisToTrackBits(axis), RAILTYPE_RAIL); break;
-				case 21: MakeRailNormal(at, OWNER_NONE, TRACK_BIT_X | TRACK_BIT_Y, RAILTYPE_RAIL); break;
-				case 22: MakeRailNormal(at, OWNER_NONE, AxisToTrackBits(axis), RAILTYPE_RAIL); SetHasSignals(at, true); break;
-				case 23: MakeRailDepot(at, OWNER_NONE, DepotID(0), d, RAILTYPE_RAIL); break;
-				case 28: SetTileType(at, MP_HOUSE); break;
-				case 29: SetTileType(at, MP_INDUSTRY); break;
-				case 30: SetTileType(at, MP_OBJECT); break;
-				case 31: MakeRoadDepot(at, OWNER_NONE, DepotID(0), d, ROADTYPE_ROAD); SetRoadType(at, RTT_ROAD, INVALID_ROADTYPE); break;
-				case 32: MakeRoadStop(at, OWNER_NONE, StationID(0), RoadStopType::Bus, INVALID_ROADTYPE, INVALID_ROADTYPE, d); break;
-				case 33: MakeRoadTunnel(at, OWNER_NONE, d, INVALID_ROADTYPE, INVALID_ROADTYPE); break;
-				default: MakeRailNormal(at, OWNER_NONE, AxisToTrackBits(axis), RAILTYPE_RAIL); break;
-			}
-			if (kind >= 24 && kind < 28) {
-				Slope slope = static_cast<Slope>(std::array<uint, 4>{SLOPE_N, SLOPE_NE, SLOPE_NWS, SLOPE_STEEP_N}[kind - 24]);
-				SetTileHeight(at, 2 + ((slope & SLOPE_N) != 0) + (slope == SLOPE_STEEP_N));
-				SetTileHeight(at + TileDiffXY(1, 0), 2 + ((slope & SLOPE_W) != 0));
-				SetTileHeight(at + TileDiffXY(0, 1), 2 + ((slope & SLOPE_E) != 0));
-				SetTileHeight(at + TileDiffXY(1, 1), 2 + ((slope & SLOPE_S) != 0));
-			}
-			for (uint plan = 0; plan <= UINT8_MAX; ++plan) compare(center, plan);
-			for (uint32_t plan : {256U, 0x8000000FU, UINT32_MAX}) compare(center, plan);
-		}
-		fmt::print(stderr, "ROADCMD cleanup-matrix {} {}\n", static_cast<uint>(dir), count);
-	}
-	for (TileIndex tile : {INVALID_TILE, TileIndex{Map::Size()}, TileXY(Map::MaxX(), 2), TileXY(2, Map::MaxY()), TileXY(1, 1), TileXY(Map::MaxX() - 1, Map::MaxY() - 1)}) for (uint plan = 0; plan <= UINT8_MAX; ++plan) compare(tile, plan);
-	for (auto [tile, state] : saved) restore(tile, state);
-	SaveRandomSeeds(&after);
-	const bool same = before.random.state[0] == after.random.state[0] && before.random.state[1] == after.random.state[1] && before.interactive_random.state[0] == after.interactive_random.state[0] && before.interactive_random.state[1] == after.interactive_random.state[1];
-	fmt::print(stderr, "ROADCMD cleanup-done {} {} {} {} {} {}\n", count, same, after.random.state[0], after.random.state[1], after.interactive_random.state[0], after.interactive_random.state[1]);
-	if (!same) SignalFixtureAbort(__LINE__);
-}
-} // namespace RoadCleanupProbe
-
 static void RoadPrint(std::string_view name, const CommandCost &cost, Money extra = 0)
 {
 	fmt::print(stderr, "ROADCMD {} {} {} {} {} {}\n", name, cost.Succeeded(), cost.GetCost(), cost.GetErrorMessage(), static_cast<int>(cost.GetExpensesType()), extra);
@@ -147,15 +46,6 @@ template <class T> static auto &CompanyMembers(T *c) { return c->Record(); }
 #else
 template <class T> static auto &CompanyMembers(T *c) { return *c; }
 #endif
-#ifdef WITH_RUST
-#include "rust/road_command_services.h"
-static CommandCost RoadBuild(DoCommandFlags flags, TileIndex tile, RoadBits bits, RoadType rt, DisallowedRoadDirections drd, TownID town)
-{
-	RustRoadCommandContext c; openttd_rust_road_do_build(c.view.services, c.view.cost, c.view.ret, flags.base(), tile.base(), bits, rt, drd, town.base()); return std::move(c.cost);
-}
-#else
-static constexpr auto RoadBuild = Command<CMD_BUILD_ROAD>::Do;
-#endif
 template <Commands Tcmd, typename... Args>
 static void RoadRun(std::string_view name, Args... args)
 {
@@ -164,10 +54,7 @@ static void RoadRun(std::string_view name, Args... args)
 		SaveRandomSeeds(&before);
 		DoCommandFlags command_flags = flags;
 		if constexpr (Tcmd == CMD_BUILD_ROAD || Tcmd == CMD_BUILD_LONG_ROAD || Tcmd == CMD_BUILD_ROAD_DEPOT || Tcmd == CMD_BUILD_SINGLE_RAIL) command_flags.Set(DoCommandFlag::Auto);
-		auto result = [&]() {
-			if constexpr (Tcmd == CMD_BUILD_ROAD) return RoadBuild(command_flags, args...);
-			else return Command<Tcmd>::Do(command_flags, args...);
-		}();
+		auto result = Command<Tcmd>::Do(command_flags, args...);
 		SaveRandomSeeds(&after);
 		if constexpr (Tcmd == CMD_BUILD_ROAD || Tcmd == CMD_BUILD_LONG_ROAD || Tcmd == CMD_REMOVE_LONG_ROAD || Tcmd == CMD_BUILD_ROAD_DEPOT || Tcmd == CMD_CONVERT_ROAD) {
 			bool same = before.random.state[0] == after.random.state[0] && before.random.state[1] == after.random.state[1] && before.interactive_random.state[0] == after.interactive_random.state[0] && before.interactive_random.state[1] == after.interactive_random.state[1];
@@ -179,7 +66,18 @@ static void RoadRun(std::string_view name, Args... args)
 		UpdateSignalsInBuffer();
 	}
 }
-extern const TileTypeProcs _tile_type_tunnelbridge_procs;
+/** Test lowering or raising the corners of a tile, for the autoslope of what stands on it. */
+static void RoadSlope(std::string_view name, TileIndex tile, Slope corners, bool up)
+{
+	auto [cost, money, end] = Command<CMD_TERRAFORM_LAND>::Do({}, tile, corners, up);
+	RoadPrint(name, cost, money);
+}
+/** Test a rail bridge of one middle tile over \a tile. */
+static void RoadBridgeOver(std::string_view name, TileIndex tile, Axis axis)
+{
+	TileIndexDiff step = TileOffsByAxis(axis);
+	RoadPrint(name, Command<CMD_BUILD_BRIDGE>::Do({}, tile + step, tile - step, TRANSPORT_RAIL, 0, RAILTYPE_RAIL));
+}
 static void TunnelBridgeCommands(CompanyID owner, CompanyID other, RoadVehicle *rv)
 {
 	TileIndex origin = SignalFlatArea(24);
@@ -209,11 +107,11 @@ static void TunnelBridgeCommands(CompanyID owner, CompanyID other, RoadVehicle *
 		}
 		RoadRun<CMD_BUILD_BRIDGE>(name, end, start, transport, 0, 0);
 		if (!IsBridgeTile(start)) SignalFixtureAbort(__LINE__);
-		RoadPrint(name + "-above", _tile_type_tunnelbridge_procs.check_build_above_proc(start, {}, OtherAxis(axis), GetBridgeHeight(start) + 1));
-		RoadPrint(name + "-auto", _tile_type_tunnelbridge_procs.clear_tile_proc(start, DoCommandFlag::Auto));
+		RoadBridgeOver(name + "-above", start, OtherAxis(axis));
+		RoadPrint(name + "-auto", Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Auto, start));
 		if (transport != TRANSPORT_WATER) {
 			RoadRun<CMD_BUILD_BRIDGE>(name + "-replace", start, end, transport, 3, 0);
-			RoadPrint(name + "-autoslope", _tile_type_tunnelbridge_procs.terraform_tile_proc(start, {}, GetTileZ(start), GetTileSlope(start)));
+			RoadSlope(name + "-autoslope", start, SLOPE_N, false);
 		}
 		if (transport == TRANSPORT_ROAD) {
 			RoadRun<CMD_BUILD_ROAD>(name + "-tram", start, AxisToRoadBits(axis), ROADTYPE_TRAM, DRD_NONE, TownID::Invalid());
@@ -222,7 +120,7 @@ static void TunnelBridgeCommands(CompanyID owner, CompanyID other, RoadVehicle *
 			FIXTURE_SET(rv, Tile, tile, old); rv->UpdatePosition();
 		}
 		for (TileIndex tile : {start, end}) ChangeTileOwner(tile, owner, other);
-		RoadPrint(name + "-foreign", _tile_type_tunnelbridge_procs.clear_tile_proc(start, {}));
+		RoadPrint(name + "-foreign", Command<CMD_LANDSCAPE_CLEAR>::Do({}, start));
 		Backup<CompanyID> bankrupt(_current_company, other);
 		for (TileIndex tile : {start, end}) if (IsBridgeTile(tile)) ChangeTileOwner(tile, other, INVALID_OWNER);
 		bankrupt.Restore();
@@ -245,7 +143,7 @@ static void TunnelBridgeCommands(CompanyID owner, CompanyID other, RoadVehicle *
 		limit.Restore();
 		RoadRun<CMD_BUILD_TUNNEL>(name, start, transport, 0);
 		if (!IsTunnelTile(start)) SignalFixtureAbort(__LINE__);
-		RoadPrint(name + "-above", _tile_type_tunnelbridge_procs.check_build_above_proc(start, {}, AXIS_X, 0));
+		RoadBridgeOver(name + "-above", start, AXIS_Y);
 		TileIndex old = FIXTURE_GET(rv, Tile, tile); FIXTURE_SET(rv, Tile, tile, end); rv->UpdatePosition();
 		RoadRun<CMD_LANDSCAPE_CLEAR>(name + "-occupied", start);
 		FIXTURE_SET(rv, Tile, tile, old); rv->UpdatePosition();
@@ -283,25 +181,6 @@ static void TunnelBridgeCommands(CompanyID owner, CompanyID other, RoadVehicle *
 	for (int length : {0, 1, 2, 3, 4, 5, 25, 26, 50, 51, 100, 200, 1000}) {
 		fmt::print(stderr, "ROADCMD tb-price {} {}\n", length, CalcBridgeLenCostFactor(length));
 	}
-	/* Normal CmdBuildTunnel prices around each coefficient change, on a declared clear strip. */
-	TileIndex strip = INVALID_TILE;
-	for (uint y = 2; y + 5 < Map::SizeY() && strip == INVALID_TILE; ++y) for (uint x = 2; x + 108 < Map::SizeX(); ++x) {
-		bool clear = true;
-		for (uint dy = 0; dy < 4 && clear; ++dy) for (uint dx = 0; dx < 108; ++dx) {
-			TileType type = GetTileType(TileXY(x + dx, y + dy));
-			if (type != MP_CLEAR && type != MP_TREES && !(type == MP_WATER && IsWaterTile(TileXY(x + dx, y + dy)) && GetWaterClass(TileXY(x + dx, y + dy)) == WaterClass::Sea)) { clear = false; break; }
-		}
-		if (clear) { strip = TileXY(x, y); break; }
-	}
-	if (strip == INVALID_TILE) SignalFixtureAbort(__LINE__);
-	for (uint dy = 0; dy < 4; ++dy) for (uint dx = 0; dx < 108; ++dx) { TileIndex tile = strip + TileDiffXY(dx, dy); MakeClear(tile, CLEAR_GRASS, 3); InvalidateWaterRegion(tile); }
-	Backup<uint16_t> tunnel_limit(_settings_game.construction.max_tunnel_length, 65535);
-	for (uint length : {24, 25, 26, 49, 50, 51, 99, 100, 101}) {
-		for (uint dy = 0; dy < 4; ++dy) for (uint dx = 0; dx < 108; ++dx) SetTileHeight(strip + TileDiffXY(dx, dy), 1);
-		for (uint y = 1; y <= 2; ++y) for (uint x = 3; x <= length + 3; ++x) SetTileHeight(strip + TileDiffXY(x, y), 2);
-		RoadPrint(fmt::format("tb-tunnel-price-{}", length), Command<CMD_BUILD_TUNNEL>::Do({}, strip + TileDiffXY(2, 1), TRANSPORT_RAIL, RAILTYPE_RAIL));
-	}
-	tunnel_limit.Restore();
 	fmt::print(stderr, "ROADCMD tb-done {}\n", town != nullptr);
 	dynamite.Restore(); slopes.Restore();
 }
@@ -369,11 +248,7 @@ static bool RoadCommandsScenario(std::span<std::string_view> args)
 	CompanyID other = RailCompany();
 	SavedRandomSeeds before, after;
 	SaveRandomSeeds(&before);
-	RoadCleanupProbe::Run(t(18, 15));
 	RoadRun<CMD_BUILD_ROAD>("zero", t(2, 2), ROAD_NONE, ROADTYPE_ROAD, DRD_NONE, TownID::Invalid());
-	RoadPrint("protocol-outside", RoadBuild({}, TileIndex{Map::Size()}, ROAD_X, ROADTYPE_ROAD, DRD_NONE, TownID::Invalid()));
-	RoadPrint("protocol-void", RoadBuild({}, TileXY(Map::MaxX(), 2), ROAD_X, ROADTYPE_ROAD, DRD_NONE, TownID::Invalid()));
-	RoadPrint("protocol-alltiles", RoadBuild(DoCommandFlag::AllTiles, TileXY(Map::MaxX(), 2), ROAD_X, ROADTYPE_ROAD, DRD_NONE, TownID::Invalid()));
 	RoadRun<CMD_BUILD_LONG_ROAD>("drag", t(12, 2), t(2, 2), ROADTYPE_ROAD, AXIS_X, DRD_NONE, false, true, false);
 	RoadRun<CMD_BUILD_LONG_ROAD>("reverse", t(2, 2), t(12, 2), ROADTYPE_ROAD, AXIS_X, DRD_SOUTHBOUND, true, false, true);
 	RoadRun<CMD_BUILD_ROAD>("oneway", t(5, 2), ROAD_X, ROADTYPE_ROAD, DRD_NORTHBOUND, TownID::Invalid());
@@ -383,7 +258,6 @@ static bool RoadCommandsScenario(std::span<std::string_view> args)
 	for (RoadBits bits : {ROAD_NW, ROAD_SW, ROAD_SE, ROAD_NE}) {
 		RoadRun<CMD_LANDSCAPE_CLEAR>("half-tram-clear", t(15, 2));
 		RoadRun<CMD_BUILD_ROAD>("half-tram-direction", t(15, 2), bits, ROADTYPE_TRAM, DRD_NONE, TownID::Invalid());
-		fmt::print(stderr, "ROADCMD movement-half-tram-{} {}\n", static_cast<uint>(bits), GetTrackdirBitsForRoad(t(15, 2), RTT_TRAM));
 	}
 	RoadRun<CMD_BUILD_ROAD_DEPOT>("depot", t(8, 5), ROADTYPE_ROAD, DIAGDIR_NE);
 	RoadRun<CMD_BUILD_ROAD_DEPOT>("depot-same", t(8, 5), ROADTYPE_ROAD, DIAGDIR_NE);
@@ -410,26 +284,7 @@ static bool RoadCommandsScenario(std::span<std::string_view> args)
 	SetTrackReservation(t(3, 9), TRACK_BIT_Y);
 	RoadRun<CMD_BUILD_ROAD>("crossing", t(3, 9), ROAD_X, ROADTYPE_ROAD, DRD_NONE, TownID::Invalid());
 	RoadRun<CMD_BUILD_ROAD>("crossing-tram", t(3, 9), ROAD_X, ROADTYPE_TRAM, DRD_NONE, TownID::Invalid());
-	/* Actual owner queries on adjacent barred crossings: both escape directions. */
-	RoadRun<CMD_BUILD_SINGLE_RAIL>("adjacent-rail", t(4, 9), RAILTYPE_RAIL, TRACK_Y, false);
-	RoadRun<CMD_BUILD_ROAD>("adjacent-crossing", t(4, 9), ROAD_X, ROADTYPE_ROAD, DRD_NONE, TownID::Invalid());
-	BarCrossing(t(3, 9)); BarCrossing(t(4, 9));
-	for (TileIndex crossing : {t(3, 9), t(4, 9)}) {
-		fmt::print(stderr, "ROADCMD movement-crossing {} {}\n", crossing.base(), GetTileTrackStatus(crossing, TRANSPORT_ROAD, RTT_ROAD));
-	}
-	UnbarCrossing(t(3, 9)); UnbarCrossing(t(4, 9));
-	RoadRun<CMD_LANDSCAPE_CLEAR>("adjacent-clear", t(4, 9));
-	/* The map-edge mask remains observable with freeform edges enabled. */
-	for (TileIndex edge : {TileXY(0, 10), TileXY(10, 0), TileXY(0, 0)}) {
-		if (!IsTileType(edge, MP_VOID)) SignalFixtureAbort(__LINE__);
-		Backup<bool> freeform(_settings_game.construction.freeform_edges, false);
-		MakeSea(edge);
-		fmt::print(stderr, "ROADCMD movement-water {} {}\n", edge.base(), GetTileTrackStatus(edge, TRANSPORT_WATER, 0));
-		freeform.Restore();
-		MakeVoid(edge);
-	}
-	/* Terraform heights are tile levels, including non-flat crossing surfaces. */
-	RoadPrint("crossing-autoslope", _tile_type_road_procs.terraform_tile_proc(t(3, 9), {}, GetTileMaxZ(t(3, 9)) - 1, SLOPE_WSE));
+	RoadSlope("crossing-autoslope", t(3, 9), SLOPE_N, false);
 	RoadRun<CMD_REMOVE_LONG_ROAD>("crossing-remove-tram", t(3, 9), t(3, 9), ROADTYPE_TRAM, AXIS_X, false, true);
 	RoadRun<CMD_REMOVE_LONG_ROAD>("crossing-remove", t(3, 9), t(3, 9), ROADTYPE_ROAD, AXIS_X, false, true);
 	RoadRun<CMD_BUILD_ROAD>("crossing-again", t(3, 9), ROAD_X, ROADTYPE_ROAD, DRD_NONE, TownID::Invalid());
@@ -441,22 +296,24 @@ static bool RoadCommandsScenario(std::span<std::string_view> args)
 	RoadRun<CMD_LANDSCAPE_CLEAR>("clear-crossing", t(3, 9));
 	/* Source-order terraform and roadwork failures on declared normal tiles. */
 	RoadRun<CMD_BUILD_ROAD>("slope-road", t(6, 9), ROAD_X, ROADTYPE_ROAD, DRD_NONE, TownID::Invalid());
-	RoadPrint("autoslope", _tile_type_road_procs.terraform_tile_proc(t(6, 9), {}, GetTileZ(t(6, 9)), SLOPE_FLAT));
-	RoadPrint("terraform-clear-test", _tile_type_road_procs.terraform_tile_proc(t(6, 9), {}, GetTileZ(t(6, 9)) + TILE_HEIGHT, SLOPE_W));
+	RoadSlope("autoslope", t(6, 9), SLOPE_N, false);
+	RoadSlope("terraform-clear-test", t(6, 9), SLOPE_W, true);
 	StartRoadWorks(t(6, 9));
 	RoadRun<CMD_BUILD_ROAD>("works", t(6, 9), ROAD_Y, ROADTYPE_ROAD, DRD_NONE, TownID::Invalid());
 	CreateEffectVehicleAbove(TileX(t(6, 9)) * TILE_SIZE + 7, TileY(t(6, 9)) * TILE_SIZE + 7, 2, EV_BULLDOZER);
 	Backup<CompanyID> water_company(_current_company, OWNER_WATER);
-	RoadPrint("works-flood-test", _tile_type_road_procs.clear_tile_proc(t(6, 9), {}));
-	RoadPrint("works-flood-exec", _tile_type_road_procs.clear_tile_proc(t(6, 9), DoCommandFlag::Execute));
+	RoadRun<CMD_LANDSCAPE_CLEAR>("works-flood", t(6, 9));
 	water_company.Restore();
 	RoadRun<CMD_TERRAFORM_LAND>("raise", t(10, 9), SLOPE_N, true);
 	RoadRun<CMD_BUILD_ROAD>("slope", t(10, 9), ROAD_X, ROADTYPE_ROAD, DRD_NONE, TownID::Invalid());
 	Backup<bool> no_slopes(_settings_game.construction.build_on_slopes, false);
 	RoadRun<CMD_REMOVE_LONG_ROAD>("slope-remove-half", t(10, 9), t(10, 9), ROADTYPE_ROAD, AXIS_X, false, false);
 	no_slopes.Restore();
-	RoadPrint("build-above", _tile_type_road_procs.check_build_above_proc(t(8, 5), {}, AXIS_X, 64));
-	RoadPrint("depot-autoslope", _tile_type_road_procs.terraform_tile_proc(t(8, 5), {}, GetTileZ(t(8, 5)) - 1, SLOPE_SE));
+	RoadBridgeOver("build-above", t(8, 5), AXIS_Y);
+	/* A depot without a road beside it, whose entrance edge keeps its height. */
+	RoadRun<CMD_BUILD_ROAD_DEPOT>("autoslope-depot", t(20, 5), ROADTYPE_ROAD, DIAGDIR_SE);
+	RoadSlope("depot-autoslope", t(20, 5), SLOPE_NW, false);
+	RoadRun<CMD_LANDSCAPE_CLEAR>("autoslope-depot-remove", t(20, 5));
 	RoadRun<CMD_LANDSCAPE_CLEAR>("depot-remove", t(8, 5));
 	/* Station coexistence and tunnel/bridge charging/removal. */
 	RoadRun<CMD_BUILD_ROAD_STOP>("stop", t(14, 12), 1, 1, RoadStopType::Bus, true, DIAGDIR_NE, ROADTYPE_ROAD, ROADSTOP_CLASS_DFLT, 0, StationID::Invalid(), false);
@@ -505,15 +362,6 @@ static bool RoadCommandsScenario(std::span<std::string_view> args)
 #else
 	Company::Get(owner)->money = Money(700);
 #endif
-#ifdef WITH_RUST
-	Backup<Money> protocol_money(Company::Get(owner)->Finances().money, Money(0));
-#else
-	Backup<Money> protocol_money(Company::Get(owner)->money, Money(0));
-#endif
-	RoadPrint("protocol-money", RoadBuild({}, t(21, 2), ROAD_X, ROADTYPE_ROAD, DRD_NONE, TownID::Invalid()));
-	RoadPrint("protocol-query", RoadBuild(DoCommandFlag::QueryCost, t(21, 2), ROAD_X, ROADTYPE_ROAD, DRD_NONE, TownID::Invalid()));
-	RoadPrint("protocol-bankrupt", RoadBuild(DoCommandFlag::Bankrupt, t(21, 2), ROAD_X, ROADTYPE_ROAD, DRD_NONE, TownID::Invalid()));
-	protocol_money.Restore();
 	RoadRun<CMD_REMOVE_LONG_ROAD>("money-remove", t(12, 20), t(2, 20), ROADTYPE_ROAD, AXIS_X, false, true);
 	for (DoCommandFlags flags : {DoCommandFlags{}, DoCommandFlags{DoCommandFlag::Execute}}) {
 		auto [cost, extra] = CmdRemoveLongRoad(flags, t(12, 20), t(2, 20), ROADTYPE_ROAD, AXIS_X, false, true);

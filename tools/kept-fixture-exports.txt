@@ -17,8 +17,6 @@ openttd_rust_encoded_negatives | tools/migration/core-boundary-comparison.cpp | 
 openttd_rust_encoded_negatives | tools/migration/windows-abi.cpp | #736
 openttd_rust_engine_mapping_get | tools/simulation/engine-loading-console.inc | #736
 openttd_rust_engine_mappings | tools/simulation/engine-loading-console.inc | #736
-openttd_rust_engine_set_override | tools/simulation/engine-types-console.inc | #736
-openttd_rust_generic_reset | tools/simulation/landscape-console.hpp | #565
 openttd_rust_goods_convert_state | src/tests/station_service.cpp | #634
 openttd_rust_goods_convert_state | tools/simulation/vehicle-record-fixture.hpp | #634
 openttd_rust_goods_entry_create_data | tools/simulation/vehicle-record-fixture.hpp | #634
@@ -39,16 +37,12 @@ openttd_rust_object_tunnel_hide | tools/simulation/objects-console.cpp | #736
 openttd_rust_override_add | tools/simulation/override-manager-fixture.hpp | #736
 openttd_rust_override_get | tools/simulation/override-manager-fixture.hpp | #736
 openttd_rust_override_reset_mapping | tools/simulation/override-manager-fixture.hpp | #736
-openttd_rust_pbs_follow | tools/simulation/pbs-console.cpp | #565
-openttd_rust_road_do_build | tools/simulation/roads-console.cpp | #565
 openttd_rust_road_stop_leave | tools/simulation/cargo-pool-fixture.hpp | #634
 openttd_rust_road_tick | tools/simulation/station-spatial-console.hpp | #634
 openttd_rust_roadstop_cache | tools/simulation/station-spec-fixture.hpp | #634
 openttd_rust_saveload_chunk_entry | src/tests/session.cpp | #669
 openttd_rust_saveload_load_chunk | tools/simulation/saveload-codec-console.hpp | #1351
 openttd_rust_saveload_save_chunk | tools/simulation/saveload-codec-console.hpp | #1351
-openttd_rust_signal_inspect | tools/simulation/signals-console.cpp | #565
-openttd_rust_signal_workset_probe | tools/simulation/signals-console.cpp | #565
 openttd_rust_station_acceptance | tools/simulation/station-spec-fixture.hpp | #634
 openttd_rust_station_airport_get_num_hangars | tools/simulation/vehicle-record-fixture.hpp | #634
 openttd_rust_station_cargo_list_reserve | tools/simulation/orders-console.cpp | #736

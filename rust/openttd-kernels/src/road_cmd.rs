@@ -2993,36 +2993,6 @@ pub extern "C" fn openttd_rust_road_build(
     );
 }
 
-/// `Command<CMD_BUILD_ROAD>::Do(flags, tile, pieces, rt, toggle_drd, town_id)`, for the road
-/// simulation console.
-#[allow(unsafe_code, reason = "the native fixture's export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_road_do_build(
-    s: &RoadCommandServices,
-    cost: *mut CommandCost,
-    ret: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-    pieces: u8,
-    rt: u8,
-    toggle_drd: u8,
-    town_id: u16,
-) {
-    let x = Ctx::new(s);
-    x.build_road_into(
-        x.c(cost),
-        x.c(ret),
-        DoCommandFlags::from_base(flags),
-        CmdBuildRoad {
-            tile: TileIndex::from_base(tile),
-            pieces: RoadBits::from_underlying(pieces),
-            rt: RoadType::from_underlying(rt),
-            toggle_drd: DisallowedRoadDirections::from_underlying(toggle_drd),
-            town_id: TownID::from_base(town_id),
-        },
-    );
-}
-
 /// `CmdBuildLongRoad`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
@@ -3123,53 +3093,11 @@ pub extern "C" fn openttd_rust_road_build_depot(
     );
 }
 
-/// `ClearTile_Road`.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_road_clear(
-    s: &RoadCommandServices,
-    cost: *mut CommandCost,
-    ret: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-) {
-    clear_tile_road(
-        s,
-        cost,
-        ret,
-        TileIndex::from_base(tile),
-        DoCommandFlags::from_base(flags),
-    );
-}
-
 /// `UpdateNearestTownForRoadTiles`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_road_nearest_towns(s: &RoadCommandServices, invalidate: bool) {
     update_nearest_town_for_road_tiles(s, invalidate);
-}
-
-/// `TerraformTile_Road`.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_road_terraform(
-    s: &RoadCommandServices,
-    cost: *mut CommandCost,
-    scratch: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-    z_new: i32,
-    tileh_new: u8,
-) {
-    terraform_tile_road(
-        s,
-        cost,
-        scratch,
-        TileIndex::from_base(tile),
-        DoCommandFlags::from_base(flags),
-        z_new,
-        Slope::from_underlying(tileh_new),
-    );
 }
 
 /// `CmdConvertRoad`.
@@ -3202,23 +3130,6 @@ pub extern "C" fn openttd_rust_road_convert(
     );
 }
 
-/// `CheckBuildAbove_Road`.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_road_build_above(
-    s: &RoadCommandServices,
-    cost: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-) {
-    check_build_above_road(
-        s,
-        cost,
-        TileIndex::from_base(tile),
-        DoCommandFlags::from_base(flags),
-    );
-}
-
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDRoadCommandContext" ["probe"] => CommandContext {
@@ -3233,6 +3144,9 @@ crate::abi::layouts! {
 pub(crate) fn road_vehicles_are_built(mut kinds: impl Iterator<Item = VehicleType>) -> bool {
     kinds.any(|kind| kind == VehicleType::VEH_ROAD)
 }
+
+#[cfg(test)]
+mod tests;
 
 #[cfg(test)]
 mod packing_tests {

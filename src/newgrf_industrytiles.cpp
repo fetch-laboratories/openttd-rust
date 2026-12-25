@@ -123,11 +123,6 @@ bool DrawNewIndustryTile(TileInfo *ti, Industry *i, IndustryGfx gfx, const Indus
 	return true;
 }
 
-void AnimateNewIndustryTile(TileIndex tile)
-{
-	openttd_rust_animate_industry(tile.base());
-}
-
 
 IndustryTileScopeResolver::IndustryTileScopeResolver(ResolverObject &ro, Industry *industry, TileIndex tile)
 	: ScopeResolver(ro)

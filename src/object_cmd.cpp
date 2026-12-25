@@ -268,14 +268,14 @@ static void ChangeTileOwner_Object(TileIndex tile, Owner old_owner, Owner new_ow
 	ChangeTileOwner(tile, old_owner, new_owner);
 }
 
-static CommandCost TerraformTile_Object(TileIndex tile, DoCommandFlags flags, int z_new, Slope tileh_new)
+[[maybe_unused]] static CommandCost TerraformTile_Object(TileIndex tile, DoCommandFlags flags, int z_new, Slope tileh_new)
 {
 	CommandCost out;
 	openttd_rust_object_terraform(&GetRustObjectServices(), RustCommandCost(&out), tile.base(), flags.base(), z_new, tileh_new);
 	return out;
 }
 
-static CommandCost CheckBuildAbove_Object(TileIndex tile, DoCommandFlags flags, Axis, int height)
+[[maybe_unused]] static CommandCost CheckBuildAbove_Object(TileIndex tile, DoCommandFlags flags, Axis, int height)
 {
 	CommandCost out;
 	openttd_rust_object_build_above(&GetRustObjectServices(), RustCommandCost(&out), tile.base(), flags.base(), height);
@@ -285,7 +285,6 @@ static CommandCost CheckBuildAbove_Object(TileIndex tile, DoCommandFlags flags, 
 extern const TileTypeProcs _tile_type_object_procs = {
 	DrawTile_Object,             // draw_tile_proc
 	nullptr, // Rust movement owner dispatches directly.
-	nullptr,                 // Rust landscape commands call the owner directly.
 	AddAcceptedCargo_Object,     // add_accepted_cargo_proc
 	GetTileDesc_Object,          // get_tile_desc_proc
 	nullptr, // Rust movement owner dispatches directly.
@@ -295,8 +294,6 @@ extern const TileTypeProcs _tile_type_object_procs = {
 	AddProducedCargo_Object,     // add_produced_cargo_proc
 	nullptr,                        // vehicle_enter_tile_proc
 	nullptr, // Rust movement owner dispatches directly.
-	TerraformTile_Object,        // terraform_tile_proc
-	CheckBuildAbove_Object, // check_build_above_proc
 };
 
 const OpenTTDObjectServices &GetRustObjectServices() noexcept

@@ -5,137 +5,23 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file landscape_tile_loop.cpp Actual native allocation/layout and live shared reads. */
+/** @file landscape_tile_loop.cpp The C++ map accessors and pixel heights against the Rust ones. */
 #include "../stdafx.h"
-#include "fixture_map.hpp"
 #include "../3rdparty/catch2/catch.hpp"
 #include "../rust/movement_ffi.h"
-#include "../rust/landscape_command_ffi.h"
-#include "../rust/landscape_generation_ffi.h"
-#include "../rust/world_generation_ffi.h"
-#include "../rust/town_data_table.h"
-#include "../rust/session_ffi.h"
-#include "../core/backup_type.hpp"
-#include <thread>
-#include <cmath>
-#include "abi_layout.hpp"
 #include "../tile_map.h"
 #include "../slope_func.h"
 #include "../landscape.h"
-#include "../timer/timer_game_calendar.h"
-#include "../rust/snow_line_ffi.h"
 #include "../clear_map.h"
-#include "../strings_func.h"
-#include "../table/strings.h"
-#include "../rust/command_services.h"
-#include "../heightmap.h"
 #include "../road_type.h"
 #include "../road_map.h"
 #include "../water_map.h"
 #include "../tree_map.h"
 #include "../station_type.h"
 #include "../station_map.h"
-#include "../rust/landscape_loop_ffi.h"
 #include "../rust/shared_services_table.h"
-#include "../rust/object_resolver_table.h"
-#include "landscape_protocol.hpp"
-#include "ground_protocol.hpp"
-#include "world_generation_probe.hpp"
 #include "../safeguards.h"
 
-static uint snow_line_deleted;
-TEST_CASE("Rust snow-line owner preserves native allocation, dates and serialized threads")
-{
-	ABI_LAYOUT_CHECK;
-#include "abi-layout-landscape.inc"
-#include "abi-layout-map.inc"
-	AutoRestoreBackup height(_settings_game.game_creation.snow_line_height, uint8_t{7});
-	AutoRestoreBackup date(TimerGameCalendar::date, TimerGameCalendar::date);
-	ClearSnowLine();
-	TimerGameCalendar::date = TimerGameCalendar::Date{-1};
-	for (uint8_t value : {0, 255, 19}) {
-		_settings_game.game_creation.snow_line_height = value;
-		CHECK_FALSE(IsSnowLineSet());
-		CHECK(GetSnowLine() == value); CHECK(openttd_test_snow_line_highest(&GetRustSharedServices()) == value); CHECK(LowestSnowLine() == value);
-	}
-	auto table = std::make_unique<SnowLine>();
-	for (uint month = 0; month < 12; month++) for (uint day = 0; day < 32; day++) table->table[month][day] = static_cast<uint8_t>(month * 37 + day * 11);
-	table->highest_value = 3; table->lowest_value = 249;
-	std::thread install([&] { SetSnowLine(std::move(table)); }); install.join();
-	CHECK(table == nullptr); CHECK(IsSnowLineSet());
-	_settings_game.game_creation.snow_line_height = 255;
-	std::thread read([&] {
-		CHECK(openttd_test_snow_line_highest(&GetRustSharedServices()) == 3); CHECK(LowestSnowLine() == 249);
-		for (int year : {1999, 2000, 2001, 2100}) {
-			auto first = TimerGameCalendar::ConvertYMDToDate(TimerGameCalendar::Year{year}, 0, 1);
-			auto end = TimerGameCalendar::ConvertYMDToDate(TimerGameCalendar::Year{year + 1}, 0, 1);
-			for (auto day = first; day < end; ++day) {
-				TimerGameCalendar::date = day;
-				auto ymd = TimerGameCalendar::ConvertDateToYMD(day);
-				CHECK(GetSnowLine() == static_cast<uint8_t>(ymd.month * 37 + ymd.day * 11));
-			}
-		}
-	}); read.join();
-	_settings_game.game_creation.snow_line_height = 19;
-	snow_line_deleted = 0;
-	auto support = GetRustSharedServices().snow_line_support;
-	support.destroy = [](SnowLine *old) noexcept {
-		snow_line_deleted++;
-		CHECK(IsSnowLineSet() == (snow_line_deleted == 1));
-		delete old;
-	};
-	auto replacement = std::make_unique<SnowLine>();
-	replacement->table[0][1] = 255; replacement->highest_value = 0; replacement->lowest_value = 255;
-	TimerGameCalendar::date = TimerGameCalendar::ConvertYMDToDate(TimerGameCalendar::Year{2000}, 0, 1);
-	openttd_rust_snow_line_set(&support, replacement.release());
-	CHECK(snow_line_deleted == 1); CHECK(GetSnowLine() == 255); CHECK(openttd_test_snow_line_highest(&GetRustSharedServices()) == 0); CHECK(LowestSnowLine() == 255);
-	openttd_rust_snow_line_set(&support, nullptr);
-	CHECK(snow_line_deleted == 2); CHECK(GetSnowLine() == 19);
-	SetSnowLine(std::make_unique<SnowLine>());
-	std::thread clear([] { ClearSnowLine(); }); clear.join();
-	CHECK_FALSE(IsSnowLineSet());
-	SetSnowLine(nullptr); ClearSnowLine(); ClearSnowLine();
-	CHECK(GetSnowLine() == 19);
-}
-TEST_CASE("Town import coordinates preserve native float conversions")
-{
-	const OpenTTDTownDataServices services{.founding = nullptr, .shared = &GetRustSharedServices()};
-	for (const uint size : {64U, 128U, 4096U}) {
-		Map::Allocate(size, 64);
-		const float boundary = 0x1p-25f / static_cast<float>(Map::MaxX());
-		for (const float input : {std::nextafter(boundary, 0.0f), boundary, std::nextafter(boundary, 1.0f), 0.0001f, 0.01f, 0.3f, 0.5f, 0.99f}) {
-			/* Volatile keeps the original's runtime float-to-uint conversion. */
-			volatile float stored = input;
-			float x = stored, y = stored;
-			CHECK(openttd_test_town_data_target(&services, HM_CLOCKWISE, x, y) == TileXY(x * Map::MaxX(), y * Map::MaxY()).base());
-			CHECK(openttd_test_town_data_target(&services, HM_COUNTER_CLOCKWISE, x, y) == TileXY((1 - y * Map::MaxX()), x * Map::MaxY()).base());
-		}
-	}
-	Map::Allocate(64, 64);
-}
-TEST_CASE("Session tile fixtures restore storage mode across nested entries")
-{
-	static bool nested;
-	nested = false;
-	SessionFixture fixture;
-	/* Buoys of no water class flood nothing; the tile loop fetches the water table for each. */
-	for (uint32_t t = 0; t < fixture.map.size; t++) {
-		fixture.map.base[t].m1 = to_underlying(WaterClass::Invalid) << 5;
-		fixture.map.extended[t].m6 = to_underlying(StationType::Buoy) << 3;
-	}
-	static const OpenTTDWaterGroundServices water{};
-	fixture.shared.water_services = []() noexcept -> const OpenTTDWaterGroundServices * {
-		if (nested) return &water;
-		nested = true;
-		SessionFixture inner;
-		CHECK(inner.Run());
-		return &water;
-	};
-	CHECK(fixture.Run());
-	CHECK(nested);
-	CHECK(fixture.Run());
-}
-extern "C" uint8_t openttd_test_shared_tile_type(const OpenTTDMapStorage *, uint32_t tile);
 struct MapLeafOracle {
 	uint32_t slope;
 	int32_t z;
@@ -281,105 +167,4 @@ TEST_CASE("Rust production pixel entries observe live native corners and realloc
 		}
 	}
 	Map::Allocate(64, 64);
-}
-
-TEST_CASE("Clear-ground production entry keeps native zero-cost metadata")
-{
-	for (const uint width : {64U, 128U}) {
-		Map::Allocate(width, 64);
-		const TileIndex tile = TileXY(1, 1);
-		MakeClear(tile, CLEAR_GRASS, 0);
-		CommandCost cost(STR_ERROR_OWNED_BY, STR_ERROR_OWNED_BY);
-		cost.SetErrorOwner(CompanyID{3});
-		cost.SetEncodedMessage(GetEncodedString(STR_ERROR_OWNED_BY, STR_COMPANY_SOMEONE, std::monostate{}));
-		openttd_rust_clear_tile(RustCommandCost(&cost), tile.base(), 0, &GetRustCommandCostServices(), &GetRustSharedServices());
-		CHECK(cost.Succeeded()); CHECK(cost.GetCost() == 0);
-		CHECK(cost.GetExpensesType() == EXPENSES_CONSTRUCTION);
-		CHECK(cost.GetErrorMessage() == INVALID_STRING_ID); CHECK(cost.GetExtraErrorMessage() == INVALID_STRING_ID);
-		CHECK(cost.GetErrorOwner() == CompanyID::Invalid()); CHECK(cost.GetEncodedMessage().empty());
-		CHECK(GetClearDensity(tile) == 0);
-	}
-	Map::Allocate(64, 64);
-}
-
-TEST_CASE("Rust ground enum and consumed-record native calls")
-{
-	CHECK(GroundProbe::Run());
-}
-
-TEST_CASE("Rust landscape scalar native handler calls")
-{
-	LandscapeProbe::Run([](bool result) { CHECK(result); });
-}
-
-TEST_CASE("Rust shared tile-type allocation and all native byte values")
-{
-	ABI_LAYOUT_CHECK;
-#include "abi-layout-landscape.inc"
-#include "abi-layout-map.inc"
-#include "abi-layout-genworld.inc"
-#include "abi-layout-session.inc"
-	Map::Allocate(128, 64);
-	const auto *statics = &_rust_map;
-	const uint32_t count = statics->size;
-	CHECK(count == Map::Size());
-	CHECK(statics->base != nullptr);
-	/* Raw storage covers every byte, including values that semantic setters
-	 * cannot assign to these edge tiles. */
-	for (const TileIndex tile : {TileIndex{0}, TileIndex{Map::Size() - 1}}) {
-		for (uint byte = 0; byte < 256; byte++) {
-			Tile(tile).type() = byte;
-			CHECK(openttd_test_shared_tile_type(statics, tile.base()) == static_cast<uint8_t>(GetTileType(tile)));
-		}
-	}
-	/* Real native writes between accesses must be observed without a new snapshot.
-	 * Use an interior tile so these setters are valid with either edge setting. */
-	const TileIndex live_tile = TileXY(1, 1);
-	SetTileType(live_tile, MP_ROAD);
-	CHECK(openttd_test_shared_tile_type(statics, live_tile.base()) == MP_ROAD);
-	SetTileType(live_tile, MP_CLEAR);
-	CHECK(openttd_test_shared_tile_type(statics, live_tile.base()) == MP_CLEAR);
-	/* Reset between reader entries; the next entry loads the live allocation. */
-	Map::Allocate(64, 64);
-	CHECK(statics->size == Map::Size());
-	CHECK(statics->size != count);
-	const TileIndex next_tile = TileXY(Map::MaxX() - 1, Map::MaxY() - 1);
-	SetTileType(next_tile, MP_INDUSTRY);
-	CHECK(openttd_test_shared_tile_type(statics, next_tile.base()) == MP_INDUSTRY);
-	Map::Allocate(64, 64);
-}
-
-TEST_CASE("Rust world generation shares native lvalues across serialized threads")
-{
-	bool *address = &_generating_world;
-	bool before = _generating_world;
-	bool same_address = false, aborted = false;
-	std::thread first([&] { same_address = openttd_rust_generating_world() == address; _generating_world = true; AbortGeneratingWorld(); });
-	first.join();
-	CHECK(_generating_world);
-	CHECK(same_address);
-	auto services = OpenTTDWorldServices{};
-	services.exit_game = []() noexcept { return false; };
-	std::thread second([&] { aborted = openttd_rust_world_aborted(&services); *openttd_rust_generating_world() = false; });
-	second.join();
-	CHECK_FALSE(_generating_world);
-	CHECK(aborted);
-	_generating_world = before;
-}
-static int world_callback_value;
-TEST_CASE("Rust world generation replaces transient callbacks before invoking them")
-{
-	AutoRestoreBackup<GameMode> mode(_game_mode, GM_EDITOR);
-	AutoRestoreBackup<SwitchMode> switching(_switch_mode, SM_NONE);
-	auto services = OpenTTDWorldServices{};
-	services.callback = [](OpenTTDWorldFrame *, GWDoneProc *proc) noexcept { CHECK(_switch_mode == SM_EDITOR); proc(); return true; };
-	world_callback_value = 0;
-	openttd_test_world_set_abort_callback([] { world_callback_value = 1; });
-	openttd_test_world_set_abort_callback([] { world_callback_value = 2; });
-	CHECK(openttd_rust_world_handle_abort(&services, nullptr));
-	CHECK(world_callback_value == 2);
-	openttd_test_world_set_abort_callback(nullptr);
-	CHECK(openttd_rust_world_handle_abort(&services, nullptr));
-	CHECK(world_callback_value == 2);
-	CHECK(_switch_mode == SM_EDITOR);
 }

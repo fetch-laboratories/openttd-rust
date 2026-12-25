@@ -21,24 +21,17 @@ use crate::clear_map::{
 };
 use crate::company_type::CompanyID;
 use crate::direction_type::DiagDirection;
-use crate::follow_track::CFollowTrackT as State;
 use crate::genworld::GWAbortProc;
 use crate::heightmap::Input as HeightmapInput;
-use crate::landscape_generation::{Frame as GenerationFrame, GenerationServices};
+use crate::landscape_generation::GenerationServices;
 use crate::map_func::{MapStorage, TileTypeAccess, World};
 use crate::movement::native_test_support::{MapLeafOracle, map_read_probe};
-use crate::pbs::Pbs;
-use crate::rail_type::RailTypes;
-use crate::road_type::RoadBits;
 use crate::services::Services;
 use crate::tile_type::{TileIndex, TileType};
-use crate::track_type::Trackdir;
-use crate::transport_type::TransportType;
 use crate::tree_map::{
     get_tree_count, get_tree_density, get_tree_ground, get_tree_growth, get_tree_type,
 };
 use crate::vehicle::VehicleRef;
-use crate::vehicle_base::VehicleRecord;
 
 /// `Edge::LastUpdate`, compared with the original graph trace.
 #[unsafe(no_mangle)]
@@ -88,21 +81,6 @@ pub extern "C" fn openttd_test_command_cost_error(
     message: u32,
 ) {
     crate::services::Cost(out, costs).error(crate::strings_type::StringID::from_base(message));
-}
-
-/// `GetTileType` through the shared map descriptor.
-/// # Safety
-/// `TileTypeAccess::raw`'s contract holds for the call, and `tile` is on the
-/// map: the reader does not report, so a tile off the map panics where
-/// assertions are on.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_shared_tile_type(
-    statics: *const MapStorage,
-    tile: u32,
-) -> u8 {
-    unsafe { TileTypeAccess::raw(MapStorage::load(statics).0) }
-        .read(TileIndex::from_base(tile))
-        .to_underlying()
 }
 
 /// Compare the in-place map reads with the typed services and with the native
@@ -209,125 +187,10 @@ pub unsafe extern "C" fn openttd_test_map_read_probe(
     )
 }
 
-/// Follower fields the native evidence adapters print and compare after each call.
-#[repr(C)]
-pub struct FollowerOutput {
-    pub followed: bool,
-    pub old_tile: u32,
-    pub new_tile: u32,
-    pub tiles_skipped: i32,
-    pub new_td_bits: u16,
-    pub old_td: u8,
-    pub exitdir: u8,
-    pub is_tunnel: bool,
-    pub is_bridge: bool,
-    pub is_station: bool,
-    pub err: u8,
-}
-fn follower_output(state: &State, followed: bool) -> FollowerOutput {
-    FollowerOutput {
-        followed,
-        old_tile: state.old_tile.base(),
-        new_tile: state.new_tile.base(),
-        tiles_skipped: state.tiles_skipped,
-        new_td_bits: state.new_td_bits.to_underlying(),
-        old_td: state.old_td.to_underlying(),
-        exitdir: state.exitdir.to_underlying(),
-        is_tunnel: state.is_tunnel,
-        is_bridge: state.is_bridge,
-        is_station: state.is_station,
-        err: state.err.to_underlying(),
-    }
-}
-/// A boxed production follower, initialised by `Init(const VehicleType *v,
-/// RailTypes)` when `from_vehicle`, else by `Init(Owner, RailTypes)`.
-/// # Safety
-/// `v` is null or a vehicle that stays live while the follower is used;
-/// `openttd_test_follower_delete` frees the result.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_follower_new(
-    mode: u8,
-    v: *mut VehicleRecord,
-    owner: u8,
-    types: u64,
-    allow90: bool,
-    from_vehicle: bool,
-) -> *mut State {
-    let mode = TransportType::from_underlying(mode);
-    let v = std::ptr::NonNull::new(v).map(VehicleRef);
-    let types = RailTypes::from_base(types);
-    Box::into_raw(Box::new(if from_vehicle {
-        State::vehicle(mode, v, types, allow90)
-    } else {
-        State::new(mode, v, CompanyID::from_base(owner), types, allow90)
-    }))
-}
-/// Frees a follower from `openttd_test_follower_new`.
-/// # Safety
-/// `state` came from `openttd_test_follower_new` and is not used afterwards.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_follower_delete(state: *mut State) {
-    drop(unsafe { Box::from_raw(state) });
-}
-/// `CFollowTrackT::Follow` from `tile` and `td`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_follower_follow(
-    s: *const Services,
-    state: *mut State,
-    tile: u32,
-    td: u8,
-) -> FollowerOutput {
-    let state = unsafe { &mut *state };
-    let followed = state.follow(
-        unsafe { &*s },
-        TileIndex::from_base(tile),
-        Trackdir::from_underlying(td),
-    );
-    follower_output(state, followed)
-}
-/// The production `MaskReservedTracks` step after a successful follow.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_follower_mask(
-    s: *const Services,
-    state: *mut State,
-) -> FollowerOutput {
-    let state = unsafe { &mut *state };
-    let masked = state.mask_reserved_tracks(Pbs::acquire(unsafe { &*s }));
-    follower_output(state, masked)
-}
-
 /// `GenerateWorldSetAbortCallback`, for fixtures that replace the registered cleanup.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_test_world_set_abort_callback(callback: Option<GWAbortProc>) {
     crate::genworld::generate_world_set_abort_callback(callback);
-}
-
-/// The registered `GenWorldInfo::abortp`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_test_world_abort_callback() -> Option<GWAbortProc> {
-    crate::genworld::abortp()
-}
-
-/// `GenerateLandscape`.
-/// # Safety
-/// As `landscape_generation::generate_landscape`: native abortion during
-/// progress returns false, and no native exception or Rust panic unwinds
-/// across the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_generate_landscape_abi(
-    a: *const GenerationServices,
-    frame: *mut GenerationFrame,
-    input: *const HeightmapInput,
-    mode: u8,
-) -> u8 {
-    u8::from(unsafe {
-        crate::landscape_generation::generate_landscape(
-            a,
-            frame,
-            input,
-            crate::genworld::GenWorldMode::from_underlying(mode),
-        )
-    })
 }
 
 /// `LoadHeightmap`, which has no production caller beside `GenerateLandscape`.
@@ -348,65 +211,10 @@ pub unsafe extern "C" fn openttd_test_load_heightmap_abi(
     })
 }
 
-/// `FlatEmptyWorld`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_flat_empty_world(
-    a: *const GenerationServices,
-    tile_height: u8,
-) {
-    unsafe { crate::landscape_generation::flat_empty_world(a, tile_height) }
-}
-
-/// `LoadTownData` coordinate policy, compared with the original native expression.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_town_data_target(
-    services: *const crate::town::import::ImportServices,
-    rotation: u8,
-    x: f32,
-    y: f32,
-) -> u32 {
-    unsafe { &*services }
-        .target(
-            crate::heightmap::HeightmapRotation::from_underlying(rotation),
-            x,
-            y,
-        )
-        .base()
-}
-
-/// `IsMapSurroundedByWater`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_test_map_surrounded_by_water_abi(s: &Services) -> u8 {
-    u8::from(crate::landscape::is_map_surrounded_by_water(
-        &crate::map_func::World::new(s),
-    ))
-}
-
 /// `HighestSnowLine`.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_test_snow_line_highest(s: &Services) -> u8 {
     crate::snow_line::highest_snow_line(s)
-}
-
-/// `CleanUpRoadBits` over a town's planned road bits.
-#[unsafe(no_mangle)]
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "the roads console's static_cast<RoadBits>(bits)"
-)]
-pub unsafe extern "C" fn openttd_test_clean_up_road_bits(
-    shared: *const Services,
-    tile: u32,
-    bits: u32,
-) -> u32 {
-    u32::from(
-        crate::road::clean_up_road_bits(
-            unsafe { &*shared },
-            TileIndex::from_base(tile),
-            RoadBits::from_underlying(bits as u8),
-        )
-        .to_underlying(),
-    )
 }
 
 /// `_station_kdtree.Insert(st->index)`.
@@ -610,16 +418,6 @@ pub unsafe extern "C" fn openttd_test_grf_text_dump(
     ),
 ) -> u8 {
     unsafe { crate::newgrf_text::visit(context, visitor) }
-}
-
-/// Exercise native record returns and enum arguments.
-/// # Safety
-/// The table returns only ABI marker values, never dereferenced handles.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_ground_abi_calls(
-    calls: *const crate::ground::ABICalls,
-) -> u8 {
-    unsafe { crate::ground::abi_calls(calls) }
 }
 
 /// Exercise production object generation through native fixture storage, with the

@@ -11,42 +11,9 @@
 #define PBS_H
 
 #include "tile_type.h"
-#include "direction_type.h"
 #include "track_type.h"
-#include "vehicle_type.h"
 
 TrackBits GetReservedTrackbits(TileIndex t);
-
-void SetRailStationPlatformReservation(TileIndex start, DiagDirection dir, bool b);
-
-bool TryReserveRailTrack(TileIndex tile, Track t, bool trigger_stations = true);
-void UnreserveRailTrack(TileIndex tile, Track t);
-
-/** This struct contains information about the end of a reserved path. */
-struct PBSTileInfo {
-	TileIndex tile;      ///< Tile the path ends, INVALID_TILE if no valid path was found.
-	Trackdir  trackdir;  ///< The reserved trackdir on the tile.
-	bool      okay;      ///< True if tile is a safe waiting position, false otherwise.
-
-	/**
-	 * Create an empty PBSTileInfo.
-	 */
-	PBSTileInfo() : tile(INVALID_TILE), trackdir(INVALID_TRACKDIR), okay(false) {}
-
-	/**
-	 * Create a PBSTileInfo with given tile, track direction and safe waiting position information.
-	 * @param _t The tile where the path ends.
-	 * @param _td The reserved track dir on the tile.
-	 * @param _okay Whether the tile is a safe waiting point or not.
-	 */
-	PBSTileInfo(TileIndex _t, Trackdir _td, bool _okay) : tile(_t), trackdir(_td), okay(_okay) {}
-};
-
-PBSTileInfo FollowTrainReservation(const Train *v, Vehicle **train_on_res = nullptr);
-bool IsSafeWaitingPosition(const Train *v, TileIndex tile, Trackdir trackdir, bool include_line_end, bool forbid_90deg = false);
-bool IsWaitingPositionFree(const Train *v, TileIndex tile, Trackdir trackdir, bool forbid_90deg = false);
-
-Train *GetTrainForReservation(TileIndex tile, Track track);
 
 /**
  * Check whether some of tracks is reserved on a tile.

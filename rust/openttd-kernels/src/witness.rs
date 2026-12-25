@@ -541,11 +541,10 @@ witness_blocks! {
         SIGNAL_CONTEXT_ACQUISITIONS = 25 => "signal.context_acquisitions",
         SIGNAL_OCCUPANCY_ACCESSORS = 26 => "signal.occupancy_accessors",
         SIGNAL_CONTEXT_BYTES = 27 => "signal.context_bytes",
-        SIGNAL_CLASSIFICATION_BYTES = 28 => "signal.classification_bytes",
-        SIGNAL_MULTI_EXIT = 29 => "signal.multi_exit",
-        SIGNAL_MULTI_GREEN = 30 => "signal.multi_green",
-        SIGNAL_COMBO_RED = 31 => "signal.combo_red",
-        SIGNAL_NEIGHBOUR_CONTINUE = 32 => "signal.neighbour_continue",
+        SIGNAL_MULTI_EXIT = 28 => "signal.multi_exit",
+        SIGNAL_MULTI_GREEN = 29 => "signal.multi_green",
+        SIGNAL_COMBO_RED = 30 => "signal.combo_red",
+        SIGNAL_NEIGHBOUR_CONTINUE = 31 => "signal.neighbour_continue",
     }
     station {
         STATION_REJECTED_DELIVERY = 0 => "station.rejected_delivery",

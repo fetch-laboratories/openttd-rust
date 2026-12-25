@@ -30,13 +30,6 @@
 
 static_assert(PR_CLEAR_GRASS == 22 && PR_CLEAR_ROUGH == 23 && PR_CLEAR_ROCKS == 24 && PR_CLEAR_FIELDS == 25);
 
-static CommandCost ClearTile_Clear(TileIndex tile, DoCommandFlags flags)
-{
-	CommandCost price;
-	openttd_rust_clear_tile(RustCommandCost(&price), tile.base(), flags.base(), &GetRustCommandCostServices(), &GetRustSharedServices());
-	return price;
-}
-
 void DrawClearLandTile(const TileInfo *ti, uint8_t set)
 {
 	DrawGroundSprite(SPR_FLAT_BARE_LAND + SlopeToSpriteOffset(ti->tileh) + set * 19, PAL_NONE);
@@ -170,7 +163,6 @@ static void GetTileDesc_Clear(TileIndex tile, TileDesc &td)
 extern const TileTypeProcs _tile_type_clear_procs = {
 	DrawTile_Clear,           ///< draw_tile_proc
 	nullptr, // Rust movement owner dispatches directly.
-	ClearTile_Clear,          ///< clear_tile_proc
 	nullptr,                     ///< add_accepted_cargo_proc
 	GetTileDesc_Clear,        ///< get_tile_desc_proc
 	nullptr, // Rust movement owner dispatches directly.
@@ -180,6 +172,4 @@ extern const TileTypeProcs _tile_type_clear_procs = {
 	nullptr,                     ///< add_produced_cargo_proc
 	nullptr,                     ///< vehicle_enter_tile_proc
 	nullptr, // Rust movement owner dispatches directly.
-	nullptr,                 // Rust landscape commands call the owner directly.
-	nullptr,                 // Rust tunnel and bridge construction owns the check.
 };

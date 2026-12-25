@@ -12,22 +12,4 @@
 
 #include "tile_map.h"
 
-/**
- * Make a nice void tile ;)
- * @param t the tile to make void
- */
-inline void MakeVoid(Tile t)
-{
-	SetTileType(t, MP_VOID);
-	SetTileHeight(t, 0);
-	t.m1() = 0;
-	t.m2() = 0;
-	t.m3() = 0;
-	t.m4() = 0;
-	t.m5() = 0;
-	t.m6() = 0;
-	t.m7() = 0;
-	t.m8() = 0;
-}
-
 #endif /* VOID_MAP_H */

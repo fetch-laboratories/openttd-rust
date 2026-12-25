@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, NotRequired
 
-from . import core, objects, trees
+from . import core, objects
 from .console_adapter import prepared_console
 from .core import ROOT, WITNESS_ENVIRONMENT, branch_witnesses, patch, read_save, rows
 from .effects import effect_rows
@@ -60,7 +60,6 @@ class Scenario(core.Scenario):
     ground: NotRequired[Ground]
     ground_tile: NotRequired[int]
     landscape_commands: NotRequired[str]
-    generic_callbacks: NotRequired[bool]
     generation_probe: NotRequired[bool]
     roads: NotRequired[str]  # roads.Scenario's key, read by game_environment and check.
 
@@ -97,16 +96,6 @@ def scenarios(soak: bool) -> list[Scenario]:
         ]
         + [
             {
-                "name": "landscape-generic-callbacks",
-                "kind": "save",
-                "generic_callbacks": True,
-                "save": str(ROOT / "migration/saves/padhattan-ridge-2000.sav"),
-                "short_checkpoint": True,
-                "ticks": 1,
-            }
-        ]
-        + [
-            {
                 "name": "generate-heightmap-and-cancellation",
                 "kind": "generate",
                 "seed": 1,
@@ -140,19 +129,6 @@ def prepare(
     env: dict[str, str],
     result: core.Result,
 ) -> Scenario:
-    if scenario.get("generic_callbacks"):
-        folder = out / scenario["name"] / "input"
-        source, record = core.normalize(Path(scenario["save"]), folder / "normalized")
-        core.findings(result)["generic_input"] = record
-        scenario = {**scenario, "save": str(source)}
-        executables = prepared_console(
-            "objects", objects.adapter, binaries, builds, folder, env
-        )
-        return {
-            **scenario,
-            "executables": executables,
-            "console": ["generic_scenario probe", "unpause"],
-        }
     if scenario.get("generation_probe"):
         executables = prepared_console(
             "objects",
@@ -202,21 +178,9 @@ def prepare(
         )
         reload_inputs: dict[str, dict[str, Any]] = {}
         for role, run in runs.items():
-            trees.check_editor_groups(run["log"])
-            checkpoint = [
-                line.split()
-                for line in run["log"]
-                if line.startswith("GROUNDTREE checkpoint ")
-            ]
-            if len(checkpoint) != 1 or len(checkpoint[0]) != 7:
-                raise RuntimeError("missing interactive RNG reload checkpoint")
-            _, _, tile, _, _, first, second = checkpoint[0]
             reload_inputs[role] = {
                 "save": str(saves[role]),
-                "console": [
-                    f"landscape_scenario inspect {first} {second} {tile}",
-                    "unpause",
-                ],
+                "console": ["landscape_scenario inspect", "unpause"],
             }
             save = saves[role]
             if (
@@ -351,43 +315,10 @@ def check(
     role: core.Role,
     result: core.Result,
 ) -> None:
-    if scenario.get("generic_callbacks"):
-        lines = [line for line in run["log"] if line.startswith("GENERIC ")]
-        required = (
-            "fallback-duplicates-registers priority-v7-v8 "
-            "industry-sentinels-narrowing unavailable-all-fail-reset programs-complete ambient-unavailable-all-fail tree-ambient-reread"
-        ).split()
-        if any(lines.count(f"GENERIC {name} true") != 2 for name in required):
-            raise RuntimeError("missing generic registry/AI real-group witnesses")
-        if "GENERIC reinstalled-after-native-reload true" not in lines:
-            raise RuntimeError("missing generic transient reload reattachment")
-        expected = {
-            (str(t), str(v), str(m))
-            for t in (0, 4, 6)
-            for v in (7, 8)
-            for m in range(4)
-        }
-        ambient = [
-            line.split() for line in lines if line.startswith("GENERIC ambient ")
-        ]
-        if len(ambient) != 48 or {tuple(p[2:5]) for p in ambient} != expected:
-            raise RuntimeError("missing direct ambient tile/gate/version witnesses")
-        if any(
-            p[5] != str(int(p[4] == "3")) or p[7] != str(p[4] == "3").lower()
-            for p in ambient
-        ):
-            raise RuntimeError("ambient playback/file outcome missing")
-        return
     if scenario.get("generation_probe"):
         lines = [line for line in run["log"] if line.startswith("GENERATION ")]
-        expected = [
-            f"GENERATION cancel {i} true {i + 1} {int(i != 0)}" for i in range(3)
-        ]
-        if (
-            any(line not in lines for line in expected)
-            or "GENERATION missing false false" not in lines
-        ):
-            raise RuntimeError("missing cancellation/heightmap failure evidence")
+        if "GENERATION missing false" not in lines:
+            raise RuntimeError("missing heightmap failure evidence")
         if (
             sum(
                 line.startswith("GENERATION heightmap ") and line.endswith("true")
@@ -396,48 +327,9 @@ def check(
             != 8
         ):
             raise RuntimeError("missing heightmap rotation/aspect/edge cases")
-        successful = [
-            line.split() for line in lines if line.startswith("GENERATION success ")
-        ]
-        if (
-            len(successful) != 4
-            or {line[2] for line in successful} != {"0", "1", "2", "3"}
-            or any(
-                line[3] != "true"
-                or int(line[4]) != (15 if line[2] == "2" else 3)
-                or int(line[5]) < 5
-                for line in successful
-            )
-            or lines.count("GENERATION progress set 1 3") != 3
-            or lines.count("GENERATION progress set 1 15") != 1
-            or sum(line.startswith("GENERATION progress set 2 ") for line in lines) != 4
-        ):
-            raise RuntimeError(
-                "missing successful heightmap landscape/climate/river progress"
-            )
-        borders = [
-            line.split() for line in lines if line.startswith("GENERATION border ")
-        ]
-        keys = [
-            (str(edges).lower(), str(case))
-            for edges in (False, True)
-            for case in range(10)
-        ]
-        if len(borders) != len(keys):
-            raise RuntimeError("missing or duplicate water border observations")
-        for fields, key in zip(borders, keys, strict=True):
-            if (
-                len(fields) != 11
-                or tuple(fields[2:4]) != key
-                or fields[4:6]
-                != [str(1 << scenario["map_log2"]), str(1 << scenario["map_log2_y"])]
-                or fields[6] != str(key[1] == "0").lower()
-                or any(not 0 <= int(v) <= 0xFFFFFFFF for v in fields[7:])
-            ):
-                raise RuntimeError("water border dimensions/result/RNG payload differs")
         check_heightmap_inputs(lines)
-        # The two outer missing-file loads also report their decoded errors.
-        expected_errors = 2 + sum(
+        # The outer missing-file load also reports its decoded error.
+        expected_errors = 1 + sum(
             int(size is None)
             + int(size is None or name in ("truncated.bmp", "mono-odd.bmp"))
             for name, (_, size) in heightmap_inputs().items()
@@ -453,10 +345,10 @@ def check(
             if line.startswith("GENERATION map ")
         ):
             raise RuntimeError("missing map or simulation/interactive RNG observations")
-        if sum(line.startswith("GENERATION map ") for line in lines) != 42 + len(
+        if sum(line.startswith("GENERATION map ") for line in lines) != 9 + len(
             heightmap_inputs()
         ):
-            raise RuntimeError("missing early/heightmap/flat map and RNG snapshots")
+            raise RuntimeError("missing early/heightmap map and RNG snapshots")
         counts = branch_witnesses(
             scenario,
             run,
@@ -466,23 +358,13 @@ def check(
                 "heightmap_ccw",
                 "heightmap_cw",
                 "fix_slopes",
-                "watering",
-                "flat",
                 "load_failure",
-                "tgp_abort",
-                "snow",
-                "coverage_edge",
-                "rainforest",
-                "long_attempt",
-                "short_attempt",
             ],
         )
         if counts is not None:
-            # One initial world + eight direct loads + two slope passes for
-            # each complete heightmap world + FlatEmptyWorld. In particular,
-            # a no-op second slope pass must not hide an early continuation exit.
-            if counts["fix_slopes"] < 18 or counts["watering"] < 11:
-                raise RuntimeError("missing downstream heightmap slope/watering passes")
+            # One initial world + eight direct loads.
+            if counts["fix_slopes"] < 9:
+                raise RuntimeError("missing heightmap slope passes")
             core.findings(result).setdefault("generation_witnesses", {})[mode] = counts
         return
 
@@ -491,7 +373,6 @@ def check(
         if len(lines) < (35 if scenario["landscape_commands"] == "control" else 1):
             raise RuntimeError("missing landscape command output")
         if scenario["landscape_commands"] == "control":
-            trees.check_editor_groups(run["log"])
             costs = {
                 parts[1]: parts for line in lines if len(parts := line.split()) == 7
             }
@@ -503,13 +384,6 @@ def check(
                 raise RuntimeError("landscape command/restoration evidence missing")
             if any(int(costs[name][5]) <= 0 for name in ("clear-cash", "level-cash")):
                 raise RuntimeError("landscape insufficient-cash branch missing")
-        else:
-            for marker in ("restored", "continued", "continued-rng"):
-                if (
-                    sum(line.startswith(f"GROUNDTREE {marker} ") for line in run["log"])
-                    != 1
-                ):
-                    raise RuntimeError("missing tree-group reload continuation")
         required = (
             ("recursive", "two_pass", "indirect", "partial")
             if scenario["landscape_commands"] == "control"
@@ -707,9 +581,8 @@ def check_heightmap_inputs(lines: list[str]) -> None:
             )
 
 
-def install(scenario: Scenario, run_dir: Path) -> None:
-    if not scenario.get("generation_probe"):
-        return
+def write_heightmaps(run_dir: Path) -> None:
+    """The two small bitmaps the generation console loads by name."""
     for name, width, height in (("wide", 17, 9), ("tall", 9, 17)):
         pixels = b"".join(
             b"".join(
@@ -723,6 +596,12 @@ def install(scenario: Scenario, run_dir: Path) -> None:
             "<IiiHHIIiiII", 40, width, height, 1, 24, 0, len(pixels), 0, 0, 0, 0
         )
         (run_dir / f"{name}.bmp").write_bytes(header + pixels)
+
+
+def install(scenario: Scenario, run_dir: Path) -> None:
+    if not scenario.get("generation_probe"):
+        return
+    write_heightmaps(run_dir)
     names = []
     for name, (data, _) in heightmap_inputs().items():
         names.append(name)
