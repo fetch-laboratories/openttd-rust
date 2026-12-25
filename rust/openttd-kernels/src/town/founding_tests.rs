@@ -73,11 +73,11 @@ extern "C" fn custom_number() -> u16 {
 fn founding(fixture: &Fixture, random: *mut Randomizer) -> &'static FoundingServices {
     leak(FoundingServices {
         custom_number,
+        increase_progress,
         initialize_cost,
         money_deficit,
-        set_progress,
-        increase_progress,
         random,
+        set_progress,
         ..*fixture.founding
     })
 }
