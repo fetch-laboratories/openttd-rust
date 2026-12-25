@@ -130,7 +130,7 @@ struct IniLoadFile : OpenTTDIniLoadFile {
 		auto in = this->OpenFile(filename, subdir, &size);
 		if (!in.has_value()) return;
 
-		auto report = [](void *target, OpenTTDByteSpan message) {
+		auto report = [](void *target, OpenTTDByteSpan message) noexcept {
 			static_cast<IniLoadFile *>(target)->ReportFileError({reinterpret_cast<const char *>(message.data), message.size});
 		};
 		openttd_rust_ini_load_file_load(this, *in, size, report, this);

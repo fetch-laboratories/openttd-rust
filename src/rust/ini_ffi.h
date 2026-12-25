@@ -13,7 +13,7 @@ enum IniGroupType : uint8_t {
 };
 #include "abi-record-ini.h"
 /** Receives a message about the file that is being read. */
-using OpenTTDReportFileError = void (OPENTTD_RUST_CALL *)(void *target, OpenTTDByteSpan message);
+using OpenTTDReportFileError = void (OPENTTD_RUST_CALL *)(void *target, OpenTTDByteSpan message) noexcept;
 extern "C" {
 uint8_t openttd_rust_ini_file_save_to_disk(const OpenTTDIniLoadFile &ini, OpenTTDByteSpan filename);
 void openttd_rust_ini_group_clear(OpenTTDIniGroup &group);
