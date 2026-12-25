@@ -27,7 +27,7 @@ use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
 use crate::company_func::current_company;
 use crate::company_type::{CompanyID, CompanyMask, MAX_COMPANIES};
-use crate::endian_buffer::{Destination, EndianBufferWriter};
+use crate::endian_buffer::command_args;
 use crate::engine_capabilities::{
     can_carry_cargo, get, get_if_valid, get_union_of_articulated_refit_masks, is_valid_id, iterate,
     iterate_type,
@@ -52,7 +52,6 @@ use crate::road::availability::{add_date_introduced_road_types, get_company_road
 use crate::road::get_road_type_info;
 use crate::road_type::RoadType;
 use crate::script_event_types::ScriptEvent;
-use crate::script_object::PackCommand;
 use crate::services::{ByteSpan, CalendarYmd, CommandCost, Cost};
 use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::settings_game;
@@ -899,6 +898,8 @@ pub(crate) struct CmdSetVehicleVisibility {
     pub(crate) hide: bool,
 }
 
+command_args!(CMD_SET_VEHICLE_VISIBILITY: CmdSetVehicleVisibility { engine_id, hide });
+
 /// `CmdSetVehicleVisibility`: set the visibility of an engine.
 fn cmd_set_vehicle_visibility(
     s: &Services,
@@ -932,12 +933,7 @@ pub(crate) struct CmdWantEnginePreview {
     pub(crate) engine_id: EngineID,
 }
 
-impl PackCommand for CmdWantEnginePreview {
-    const PACKED_SIZE: usize = 2;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u16(self.engine_id.base());
-    }
-}
+command_args!(CMD_WANT_ENGINE_PREVIEW: CmdWantEnginePreview { engine_id });
 
 /// `CmdWantEnginePreview`: accept an engine prototype. XXX - it is possible that the
 /// top-company changes while you are waiting to accept the offer? Then it becomes invalid
@@ -972,14 +968,7 @@ pub(crate) struct CmdEngineCtrl {
     pub(crate) allow: bool,
 }
 
-impl PackCommand for CmdEngineCtrl {
-    const PACKED_SIZE: usize = 4;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u16(self.engine_id.base())
-            .write_u8(self.company_id.base())
-            .write_bool(self.allow);
-    }
-}
+command_args!(CMD_ENGINE_CTRL: CmdEngineCtrl { engine_id, company_id, allow });
 
 /// `CmdEngineCtrl`: allow or forbid a specific company to use an engine.
 fn cmd_engine_ctrl(s: &Services, out: Cost<'_>, flags: DoCommandFlags, cmd: CmdEngineCtrl) {
@@ -1205,6 +1194,8 @@ pub(crate) struct CmdRenameEngine<'a> {
     /// The new name or an empty string when resetting to the default.
     pub(crate) text: &'a [u8],
 }
+
+command_args!(CMD_RENAME_ENGINE: for<'a> CmdRenameEngine<'a> { engine_id, text });
 
 /// `CmdRenameEngine`: rename an engine.
 fn cmd_rename_engine(s: &Services, out: Cost<'_>, flags: DoCommandFlags, cmd: CmdRenameEngine<'_>) {

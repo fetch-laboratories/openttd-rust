@@ -1071,7 +1071,7 @@ CommandCost CmdBuildSingleSignal(DoCommandFlags flags, TileIndex tile, Track tra
 	return cost;
 }
 
-static CommandCost RailSignalDrag(DoCommandFlags flags, TileIndex tile, TileIndex end_tile, Track track, SignalType sigtype, SignalVariant sigvar, bool mode, bool remove, bool autofill, bool minimise_gaps, int signal_density)
+static CommandCost RailSignalDrag(DoCommandFlags flags, TileIndex tile, TileIndex end_tile, Track track, SignalType sigtype, SignalVariant sigvar, bool mode, bool remove, bool autofill, bool minimise_gaps, uint8_t signal_density)
 {
 	CommandCost total, last_error, ret;
 	openttd_rust_rail_signal_drag(RailServices(), RustCommandCost(&total), RustCommandCost(&last_error), RustCommandCost(&ret), flags.base(), tile.base(), end_tile.base(), track, sigtype, sigvar, mode, remove, autofill, minimise_gaps, signal_density);

@@ -19,11 +19,10 @@ use crate::company::price;
 use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, CompanyMask, MAX_COMPANIES};
 use crate::economy_type::{ExpensesType, Price};
-use crate::endian_buffer::{Destination, EndianBufferWriter};
+use crate::endian_buffer::command_args;
 use crate::landscape_type::LandscapeType;
 use crate::openttd::GameMode;
 use crate::overflowsafe_type::mul_i64;
-use crate::script_object::PackCommand;
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, Services};
 use crate::settings_type::settings_game;
 use crate::settings_type::settings_newgame;
@@ -634,7 +633,7 @@ pub(crate) struct FoundTownContext {
 /// Gameplay arguments of `town_cmd.cpp::CmdFoundTown`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdFoundTown<T = ByteSpan> {
-    pub tile: Tile,
+    pub tile: TileIndex,
     pub size: TownSize,
     pub city: bool,
     pub layout: TownLayout,
@@ -642,19 +641,9 @@ pub(crate) struct CmdFoundTown<T = ByteSpan> {
     pub townnameparts: u32,
     pub text: T,
 }
-impl PackCommand for CmdFoundTown<&[u8]> {
-    const PACKED_SIZE: usize = 13;
-    const HAS_STRINGS: bool = true;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.tile.base())
-            .write_u8(self.size.to_underlying())
-            .write_bool(self.city)
-            .write_u8(self.layout.to_underlying())
-            .write_bool(self.random_location)
-            .write_u32(self.townnameparts)
-            .write_string(self.text);
-    }
-}
+command_args!(CMD_FOUND_TOWN: for<'a> CmdFoundTown<&'a [u8]> {
+    tile, size, city, layout, random_location, townnameparts, text,
+} -> (i64, TownID));
 /// `CmdFoundTown`: create a new town. Returns the ID of the new town, `TownID::Invalid` where
 /// the command makes none. The missing money goes to the native frame.
 /// # Safety
@@ -1022,13 +1011,7 @@ pub(crate) struct CmdRenameTown<T = ByteSpan> {
     pub town_id: TownID,
     pub text: T,
 }
-impl PackCommand for CmdRenameTown<&[u8]> {
-    const PACKED_SIZE: usize = 3;
-    const HAS_STRINGS: bool = true;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u16(self.town_id.base()).write_string(self.text);
-    }
-}
+command_args!(CMD_RENAME_TOWN: for<'a> CmdRenameTown<&'a [u8]> { town_id, text });
 /// `CmdRenameTown`: rename a town (server-only).
 /// # Safety
 /// Live tables, result storage and text bytes for the call.

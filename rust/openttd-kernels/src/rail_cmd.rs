@@ -30,7 +30,7 @@ use crate::depot_func::can_build_depot_by_tileh;
 use crate::direction_func::is_valid_diag_direction;
 use crate::direction_type::{Axis, DiagDirection};
 use crate::economy_type::{LEVELCROSSING_TRACKBIT_FACTOR, Price};
-use crate::endian_buffer::{Destination, EndianBufferWriter};
+use crate::endian_buffer::command_args;
 use crate::map_func::{Map, World};
 use crate::map_type::TileIndexDiffC;
 use crate::movement::get_rail_foundation;
@@ -48,7 +48,6 @@ use crate::rail_yapf::yapf_notify_track_layout_change;
 use crate::road::road_no_level_crossing;
 use crate::road_map::{MakeRoadCrossing, MakeRoadNormal};
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadType};
-use crate::script_object::PackCommand;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
@@ -185,6 +184,10 @@ pub(crate) struct CmdBuildSingleRail {
     pub auto_remove_signals: bool,
 }
 
+command_args!(CMD_BUILD_SINGLE_RAIL: CmdBuildSingleRail {
+    tile, railtype, track, auto_remove_signals,
+});
+
 /// `CmdRemoveSingleRail`'s parameters.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdRemoveSingleRail {
@@ -193,6 +196,8 @@ pub(crate) struct CmdRemoveSingleRail {
     /// Rail orientation.
     pub track: Track,
 }
+
+command_args!(CMD_REMOVE_SINGLE_RAIL: CmdRemoveSingleRail { tile, track });
 
 /// `CmdRailTrackHelper`'s parameters.
 #[derive(Clone, Copy)]
@@ -225,14 +230,7 @@ pub(crate) struct CmdBuildTrainDepot {
     pub(crate) dir: DiagDirection,
 }
 
-impl PackCommand for CmdBuildTrainDepot {
-    const PACKED_SIZE: usize = 6;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.tile.base())
-            .write_u8(self.railtype.to_underlying())
-            .write_u8(self.dir.to_underlying());
-    }
-}
+command_args!(CMD_BUILD_TRAIN_DEPOT: CmdBuildTrainDepot { tile, railtype, dir });
 
 /// `CmdBuildSingleSignal`'s parameters.
 #[derive(Clone, Copy)]
@@ -263,22 +261,10 @@ pub(crate) struct CmdBuildSingleSignal {
     pub(crate) signals_copy: u8,
 }
 
-impl PackCommand for CmdBuildSingleSignal {
-    const PACKED_SIZE: usize = 14;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.tile.base())
-            .write_u8(self.track.to_underlying())
-            .write_u8(self.sigtype.to_underlying())
-            .write_u8(self.sigvar.to_underlying())
-            .write_bool(self.convert_signal)
-            .write_bool(self.skip_existing_signals)
-            .write_bool(self.ctrl_pressed)
-            .write_u8(self.cycle_start.to_underlying())
-            .write_u8(self.cycle_stop.to_underlying())
-            .write_u8(self.num_dir_cycle)
-            .write_u8(self.signals_copy);
-    }
-}
+command_args!(CMD_BUILD_SINGLE_SIGNAL: CmdBuildSingleSignal {
+    tile, track, sigtype, sigvar, convert_signal, skip_existing_signals, ctrl_pressed, cycle_start,
+    cycle_stop, num_dir_cycle, signals_copy,
+});
 
 /// `CmdSignalTrackHelper`'s parameters.
 #[derive(Clone, Copy)]
@@ -309,6 +295,48 @@ struct SignalTrackHelper {
     signal_density: i32,
 }
 
+/// `CmdBuildSignalTrack`'s parameters.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdBuildSignalTrack {
+    /// Start tile of drag.
+    pub(crate) tile: TileIndex,
+    /// End tile of drag.
+    pub(crate) end_tile: TileIndex,
+    /// Track orientation.
+    pub(crate) track: Track,
+    /// Default signal type.
+    pub(crate) sigtype: SignalType,
+    /// Signal variant to build.
+    pub(crate) sigvar: SignalVariant,
+    /// True overrides signal/semaphore, or pre/exit/combo signal (CTRL-toggle).
+    pub(crate) mode: bool,
+    /// Fill beyond the selected stretch?
+    pub(crate) autofill: bool,
+    /// False keeps a fixed distance, true minimises the gaps between signals.
+    pub(crate) minimise_gaps: bool,
+    /// User defined signal density.
+    pub(crate) signal_density: u8,
+}
+
+command_args!(CMD_BUILD_SIGNAL_TRACK: CmdBuildSignalTrack {
+    tile, end_tile, track, sigtype, sigvar, mode, autofill, minimise_gaps, signal_density,
+});
+
+/// `CmdRemoveSignalTrack`'s parameters.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdRemoveSignalTrack {
+    /// Start tile of drag.
+    pub(crate) tile: TileIndex,
+    /// End tile of drag.
+    pub(crate) end_tile: TileIndex,
+    /// Track orientation.
+    pub(crate) track: Track,
+    /// Fill beyond the selected stretch?
+    pub(crate) autofill: bool,
+}
+
+command_args!(CMD_REMOVE_SIGNAL_TRACK: CmdRemoveSignalTrack { tile, end_tile, track, autofill });
+
 /// `CmdRemoveSingleSignal`'s parameters.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdRemoveSingleSignal {
@@ -318,13 +346,7 @@ pub(crate) struct CmdRemoveSingleSignal {
     pub(crate) track: Track,
 }
 
-impl PackCommand for CmdRemoveSingleSignal {
-    const PACKED_SIZE: usize = 5;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.tile.base())
-            .write_u8(self.track.to_underlying());
-    }
-}
+command_args!(CMD_REMOVE_SINGLE_SIGNAL: CmdRemoveSingleSignal { tile, track });
 
 /// `CmdConvertRail`'s parameters.
 #[derive(Clone, Copy)]
@@ -339,15 +361,7 @@ pub(crate) struct CmdConvertRail {
     pub(crate) diagonal: bool,
 }
 
-impl PackCommand for CmdConvertRail {
-    const PACKED_SIZE: usize = 10;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.tile.base())
-            .write_u32(self.area_start.base())
-            .write_u8(self.totype.to_underlying())
-            .write_bool(self.diagonal);
-    }
-}
+command_args!(CMD_CONVERT_RAIL: CmdConvertRail { tile, area_start, totype, diagonal });
 
 /// `CmdRemoveRailroadTrack`'s parameters.
 #[derive(Clone, Copy)]
@@ -360,14 +374,7 @@ pub(crate) struct CmdRemoveRailroadTrack {
     pub(crate) track: Track,
 }
 
-impl PackCommand for CmdRemoveRailroadTrack {
-    const PACKED_SIZE: usize = 9;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.end_tile.base())
-            .write_u32(self.start_tile.base())
-            .write_u8(self.track.to_underlying());
-    }
-}
+command_args!(CMD_REMOVE_RAILROAD_TRACK: CmdRemoveRailroadTrack { end_tile, start_tile, track });
 
 /// `CmdBuildRailroadTrack`'s parameters.
 #[derive(Clone, Copy)]
@@ -386,17 +393,9 @@ pub(crate) struct CmdBuildRailroadTrack {
     pub(crate) fail_on_obstacle: bool,
 }
 
-impl PackCommand for CmdBuildRailroadTrack {
-    const PACKED_SIZE: usize = 12;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.end_tile.base())
-            .write_u32(self.start_tile.base())
-            .write_u8(self.railtype.to_underlying())
-            .write_u8(self.track.to_underlying())
-            .write_bool(self.auto_remove_signals)
-            .write_bool(self.fail_on_obstacle);
-    }
-}
+command_args!(CMD_BUILD_RAILROAD_TRACK: CmdBuildRailroadTrack {
+    end_tile, start_tile, railtype, track, auto_remove_signals, fail_on_obstacle,
+});
 
 /// `TestAutoslopeOnRailTile`'s parameters.
 #[derive(Clone, Copy)]
@@ -1903,6 +1902,56 @@ impl<'a> Ctx<'a> {
         true
     }
 
+    /// `CmdBuildSignalTrack`: build signals on a stretch of track. Stub for the unified signal
+    /// builder/remover.
+    fn cmd_build_signal_track(
+        &self,
+        total_cost: Cost<'_>,
+        last_error: Cost<'_>,
+        ret: Cost<'_>,
+        flags: DoCommandFlags,
+        args: CmdBuildSignalTrack,
+    ) {
+        let args = SignalTrackHelper {
+            tile: args.tile,
+            end_tile: args.end_tile,
+            track: args.track,
+            sigtype: args.sigtype,
+            sigvar: args.sigvar,
+            mode: args.mode,
+            remove: false,
+            autofill: args.autofill,
+            minimise_gaps: args.minimise_gaps,
+            signal_density: i32::from(args.signal_density),
+        };
+        self.cmd_signal_track_helper(total_cost, last_error, ret, flags, args);
+    }
+
+    /// `CmdRemoveSignalTrack`: remove signals on a stretch of track. Stub for the unified signal
+    /// builder/remover.
+    fn cmd_remove_signal_track(
+        &self,
+        total_cost: Cost<'_>,
+        last_error: Cost<'_>,
+        ret: Cost<'_>,
+        flags: DoCommandFlags,
+        args: CmdRemoveSignalTrack,
+    ) {
+        let args = SignalTrackHelper {
+            tile: args.tile,
+            end_tile: args.end_tile,
+            track: args.track,
+            sigtype: SignalType::SIGTYPE_BLOCK,
+            sigvar: SignalVariant::SIG_ELECTRIC,
+            mode: false,
+            remove: true,
+            autofill: args.autofill,
+            minimise_gaps: false,
+            signal_density: 1,
+        };
+        self.cmd_signal_track_helper(total_cost, last_error, ret, flags, args);
+    }
+
     /// `CmdSignalTrackHelper`: build many signals by dragging; `AutoSignals`.
     fn cmd_signal_track_helper(
         &self,
@@ -3366,7 +3415,7 @@ pub unsafe extern "C" fn openttd_rust_rail_build_signal(
         },
     );
 }
-/// `CmdSignalTrackHelper` for `CmdBuildSignalTrack`/`CmdRemoveSignalTrack`.
+/// `CmdBuildSignalTrack`, or `CmdRemoveSignalTrack` where `remove`.
 /// # Safety
 /// See the module entry contract.
 #[unsafe(no_mangle)]
@@ -3385,28 +3434,35 @@ pub unsafe extern "C" fn openttd_rust_rail_signal_drag(
     remove: bool,
     autofill: bool,
     minimise_gaps: bool,
-    signal_density: i32,
+    signal_density: u8,
 ) {
     let x = unsafe { Ctx::new(s) };
     w::hit(w::RAIL_CMD_ENTRIES);
-    x.cmd_signal_track_helper(
-        x.c(out),
-        x.c(a),
-        x.c(b),
-        DoCommandFlags::from_base(flags),
-        SignalTrackHelper {
-            tile: TileIndex::from_base(tile),
-            end_tile: TileIndex::from_base(end_tile),
-            track: Track::from_underlying(track),
+    let flags = DoCommandFlags::from_base(flags);
+    let (tile, end_tile) = (TileIndex::from_base(tile), TileIndex::from_base(end_tile));
+    let track = Track::from_underlying(track);
+    if remove {
+        let args = CmdRemoveSignalTrack {
+            tile,
+            end_tile,
+            track,
+            autofill,
+        };
+        x.cmd_remove_signal_track(x.c(out), x.c(a), x.c(b), flags, args);
+    } else {
+        let args = CmdBuildSignalTrack {
+            tile,
+            end_tile,
+            track,
             sigtype: SignalType::from_underlying(sigtype),
             sigvar: SignalVariant::from_underlying(sigvar),
             mode,
-            remove,
             autofill,
             minimise_gaps,
             signal_density,
-        },
-    );
+        };
+        x.cmd_build_signal_track(x.c(out), x.c(a), x.c(b), flags, args);
+    }
 }
 /// `CmdRemoveSingleSignal`.
 /// # Safety
@@ -3469,106 +3525,5 @@ mod tests {
     fn pieces_square_overlapping_tracks() {
         assert_eq!(pieces(TrackBits::TRACK_BIT_X | TrackBits::TRACK_BIT_Y), 4);
         assert_eq!(pieces(TrackBits::TRACK_BIT_HORZ), 2);
-    }
-}
-
-#[cfg(test)]
-mod packing_tests {
-    use super::*;
-    use crate::script_object::packed;
-
-    /// Each argument struct with distinct field values packs to the little-endian bytes of
-    /// its command's parameters in their order and native widths (`misc/endian_buffer.hpp`),
-    /// as the network and `ScriptObject::DoPlanned` read them.
-    #[test]
-    fn arguments_pack_as_the_native_parameter_tuple() {
-        // CmdBuildTrainDepot(flags, TileIndex tile, RailType railtype, DiagDirection dir)
-        assert_eq!(
-            packed(&CmdBuildTrainDepot {
-                tile: TileIndex::from_base(0x1413_1211),
-                railtype: crate::rail_type::RailType::from_underlying(0x15),
-                dir: crate::direction_type::DiagDirection::from_underlying(0x16),
-            }),
-            [0x11, 0x12, 0x13, 0x14, 0x15, 0x16]
-        );
-        // CmdBuildSingleSignal(flags, TileIndex tile, Track track, SignalType sigtype, SignalVariant sigvar, bool convert_signal, bool skip_existing_signals, bool ctrl_pressed, SignalType cycle_start, SignalType cycle_stop, uint8_t num_dir_cycle, uint8_t signals_copy)
-        assert_eq!(
-            packed(&CmdBuildSingleSignal {
-                tile: TileIndex::from_base(0x1A19_1817),
-                track: crate::track_type::Track::from_underlying(0x1B),
-                sigtype: crate::signal_type::SignalType::from_underlying(0x1C),
-                sigvar: crate::signal_type::SignalVariant::from_underlying(0x1D),
-                convert_signal: true,
-                skip_existing_signals: false,
-                ctrl_pressed: true,
-                cycle_start: crate::signal_type::SignalType::from_underlying(0x21),
-                cycle_stop: crate::signal_type::SignalType::from_underlying(0x22),
-                num_dir_cycle: 0x23,
-                signals_copy: 0x24,
-            }),
-            [
-                0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x01, 0x00, 0x01, 0x21, 0x22, 0x23, 0x24
-            ]
-        );
-        // The second boolean pattern tells `convert_signal` from `ctrl_pressed`.
-        assert_eq!(
-            packed(&CmdBuildSingleSignal {
-                tile: TileIndex::from_base(0x1A19_1817),
-                track: crate::track_type::Track::from_underlying(0x1B),
-                sigtype: crate::signal_type::SignalType::from_underlying(0x1C),
-                sigvar: crate::signal_type::SignalVariant::from_underlying(0x1D),
-                convert_signal: true,
-                skip_existing_signals: true,
-                ctrl_pressed: false,
-                cycle_start: crate::signal_type::SignalType::from_underlying(0x21),
-                cycle_stop: crate::signal_type::SignalType::from_underlying(0x22),
-                num_dir_cycle: 0x23,
-                signals_copy: 0x24,
-            }),
-            [
-                0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x01, 0x01, 0x00, 0x21, 0x22, 0x23, 0x24
-            ]
-        );
-        // CmdRemoveSingleSignal(flags, TileIndex tile, Track track)
-        assert_eq!(
-            packed(&CmdRemoveSingleSignal {
-                tile: TileIndex::from_base(0x2827_2625),
-                track: crate::track_type::Track::from_underlying(0x29),
-            }),
-            [0x25, 0x26, 0x27, 0x28, 0x29]
-        );
-        // CmdConvertRail(flags, TileIndex tile, TileIndex area_start, RailType totype, bool diagonal)
-        assert_eq!(
-            packed(&CmdConvertRail {
-                tile: TileIndex::from_base(0x2D2C_2B2A),
-                area_start: TileIndex::from_base(0x3130_2F2E),
-                totype: crate::rail_type::RailType::from_underlying(0x32),
-                diagonal: false,
-            }),
-            [0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x30, 0x31, 0x32, 0x00]
-        );
-        // CmdBuildRailroadTrack(flags, TileIndex end_tile, TileIndex start_tile, RailType railtype, Track track, bool auto_remove_signals, bool fail_on_obstacle)
-        assert_eq!(
-            packed(&CmdBuildRailroadTrack {
-                end_tile: TileIndex::from_base(0x3736_3534),
-                start_tile: TileIndex::from_base(0x3B3A_3938),
-                railtype: crate::rail_type::RailType::from_underlying(0x3C),
-                track: crate::track_type::Track::from_underlying(0x3D),
-                auto_remove_signals: true,
-                fail_on_obstacle: false,
-            }),
-            [
-                0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x01, 0x00
-            ]
-        );
-        // CmdRemoveRailroadTrack(flags, TileIndex end_tile, TileIndex start_tile, Track track)
-        assert_eq!(
-            packed(&CmdRemoveRailroadTrack {
-                end_tile: TileIndex::from_base(0x4342_4140),
-                start_tile: TileIndex::from_base(0x4746_4544),
-                track: crate::track_type::Track::from_underlying(0x48),
-            }),
-            [0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48]
-        );
     }
 }

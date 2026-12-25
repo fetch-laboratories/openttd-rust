@@ -7,6 +7,9 @@
 
 //! Types related to news (`news_type.h`).
 
+use crate::endian_buffer::{CommandArg, Destination, EndianBufferWriter};
+#[cfg(test)]
+use crate::endian_buffer::{EndianBufferReader, ReadArg};
 use crate::engine_type::EngineID;
 use crate::industry_type::IndustryID;
 use crate::station_type::StationID;
@@ -195,44 +198,36 @@ impl NewsReference {
     }
 }
 
-impl NewsReference {
-    /// `EndianBufferWriter::operator <<(const std::variant<...> &)`: the alternative's index,
-    /// then its value at the width of its type.
-    pub(crate) fn pack<D: crate::endian_buffer::Destination>(
-        self,
-        w: &mut crate::endian_buffer::EndianBufferWriter<D>,
-    ) {
-        let record = self.record();
-        w.write_variant(record.index, |w| match self {
+/// The operators `misc/endian_buffer.hpp` gives a `std::variant`: the alternative's index as
+/// one byte, then the alternative, which is nothing for `std::monostate`.
+impl CommandArg for NewsReference {
+    const MAX_SIZE: Option<usize> = Some(1 + size_of::<u32>());
+    fn write<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        self.record().index.write(w);
+        match self {
             Self::None => {}
-            Self::Tile(tile) => {
-                w.write_u32(tile.base());
-            }
-            Self::Vehicle(vehicle) => {
-                w.write_u32(vehicle.base());
-            }
-            Self::Station(station) => {
-                w.write_u16(station.base());
-            }
-            Self::Industry(industry) => {
-                w.write_u16(industry.base());
-            }
-            Self::Town(town) => {
-                w.write_u16(town.base());
-            }
-            Self::Engine(engine) => {
-                w.write_u16(engine.base());
-            }
-        });
+            Self::Tile(tile) => tile.write(w),
+            Self::Vehicle(vehicle) => vehicle.write(w),
+            Self::Station(station) => station.write(w),
+            Self::Industry(industry) => industry.write(w),
+            Self::Town(town) => town.write(w),
+            Self::Engine(engine) => engine.write(w),
+        }
     }
-
-    /// The bytes [`pack`](Self::pack) writes.
-    #[cfg(test)]
-    pub(crate) fn packed_size(self) -> usize {
-        1 + match self {
-            Self::None => 0,
-            Self::Tile(_) | Self::Vehicle(_) => 4,
-            Self::Station(_) | Self::Industry(_) | Self::Town(_) | Self::Engine(_) => 2,
+}
+/// An index that names no alternative leaves the first and reads nothing more.
+#[cfg(test)]
+impl ReadArg<'_> for NewsReference {
+    const TYPE: &'static str = "NewsReference";
+    fn read(r: &mut EndianBufferReader<'_>) -> Self {
+        match u8::read(r) {
+            1 => Self::Tile(ReadArg::read(r)),
+            2 => Self::Vehicle(ReadArg::read(r)),
+            3 => Self::Station(ReadArg::read(r)),
+            4 => Self::Industry(ReadArg::read(r)),
+            5 => Self::Town(ReadArg::read(r)),
+            6 => Self::Engine(ReadArg::read(r)),
+            _ => Self::None,
         }
     }
 }

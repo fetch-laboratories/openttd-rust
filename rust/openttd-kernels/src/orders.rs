@@ -40,7 +40,9 @@ use crate::cargo_type::CargoType;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
 use crate::depot_base::DepotRef;
-use crate::endian_buffer::{Destination, EndianBufferWriter};
+use crate::endian_buffer::{CommandArg, Destination, EndianBufferWriter, command_args};
+#[cfg(test)]
+use crate::endian_buffer::{EndianBufferReader, ReadArg};
 use crate::ground_vehicle::GroundVehicleFlags;
 use crate::group_type::GroupID;
 use crate::network_type::ClientID;
@@ -55,7 +57,6 @@ use crate::order_type::{
 };
 use crate::pool::{PoolCore, PoolDescriptor, PoolId, RecordPool, pool_record};
 use crate::raw_field::{read_field, record_accessors, write_field};
-use crate::script_object::PackCommand;
 use crate::services::{ByteSpan, CommandCost, Cost};
 use crate::services_assert::{native_assert, not_reached};
 use crate::station_type::StationID;
@@ -1039,18 +1040,6 @@ impl OrderView<'_> {
             return false;
         }
         true
-    }
-    /// `EndianBufferWriter::operator <<(const Order &order)` (`order_cmd.h`): each member in the
-    /// original's order.
-    #[expect(unsafe_code, reason = "field-sized reads of a live order")]
-    fn pack<D: Destination>(self, w: &mut EndianBufferWriter<D>) {
-        w.write_u8(read_field!(self.0, r#type))
-            .write_u8(read_field!(self.0, flags))
-            .write_u16(read_field!(self.0, dest))
-            .write_u8(read_field!(self.0, refit_cargo))
-            .write_u16(read_field!(self.0, wait_time))
-            .write_u16(read_field!(self.0, travel_time))
-            .write_u16(read_field!(self.0, max_speed));
     }
     /// `Order::Equals`: does this order have the same type, flags and destination?
     #[expect(unsafe_code, reason = "field-sized read of a live order")]
@@ -4039,21 +4028,44 @@ fn ship_station_tile(st: StationID, s: &Leaves) -> TileIndex {
 
 /// `CmdInsertOrder`'s arguments.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdInsertOrder<'a> {
+pub(crate) struct CmdInsertOrder {
     /// ID of the vehicle.
     pub(crate) veh: VehicleID,
     /// The selected order (if any). If the last order is given, the order will be inserted
     /// before that one; the maximum vehicle order id is 254.
     pub(crate) sel_ord: VehicleOrderID,
     /// Order to insert.
-    pub(crate) new_order: OrderView<'a>,
+    pub(crate) new_order: Order,
 }
 
-impl PackCommand for CmdInsertOrder<'_> {
-    const PACKED_SIZE: usize = 16;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.veh.base()).write_u8(self.sel_ord.base());
-        self.new_order.pack(w);
+command_args!(CMD_INSERT_ORDER: CmdInsertOrder { veh, sel_ord, new_order }, location);
+
+/// The operators `order_cmd.h` gives an `Order`: each member in the original's order.
+impl CommandArg for Order {
+    const MAX_SIZE: Option<usize> = Some(11);
+    fn write<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        self.r#type.write(w);
+        self.flags.write(w);
+        self.dest.write(w);
+        self.refit_cargo.write(w);
+        self.wait_time.write(w);
+        self.travel_time.write(w);
+        self.max_speed.write(w);
+    }
+}
+#[cfg(test)]
+impl ReadArg<'_> for Order {
+    const TYPE: &'static str = "Order";
+    fn read(r: &mut EndianBufferReader<'_>) -> Self {
+        Self {
+            r#type: ReadArg::read(r),
+            flags: ReadArg::read(r),
+            dest: ReadArg::read(r),
+            refit_cargo: ReadArg::read(r),
+            wait_time: ReadArg::read(r),
+            travel_time: ReadArg::read(r),
+            max_speed: ReadArg::read(r),
+        }
     }
 }
 
@@ -4067,13 +4079,14 @@ pub(crate) fn cmd_insert_order(
     s: &Leaves,
     cost: Cost<'_>,
     flags: DoCommandFlags,
-    args: CmdInsertOrder<'_>,
+    args: CmdInsertOrder,
 ) {
     let CmdInsertOrder {
         veh,
         sel_ord,
-        new_order,
+        ref new_order,
     } = args;
+    let new_order = new_order.view();
     let Some(v) = vehicle_get_if_valid(veh, s).filter(|v| v.is_primary_vehicle()) else {
         return crate::command_func::cmd_error(cost);
     };
@@ -4454,13 +4467,7 @@ pub(crate) struct CmdDeleteOrder {
     pub(crate) sel_ord: VehicleOrderID,
 }
 
-impl PackCommand for CmdDeleteOrder {
-    const PACKED_SIZE: usize = 5;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.veh_id.base())
-            .write_u8(self.sel_ord.base());
-    }
-}
+command_args!(CMD_DELETE_ORDER: CmdDeleteOrder { veh_id, sel_ord }, location);
 
 /// `CmdDeleteOrder`: delete an order from the orderlist of a vehicle.
 pub(crate) fn cmd_delete_order(
@@ -4504,13 +4511,7 @@ pub(crate) struct CmdSkipToOrder {
     pub(crate) sel_ord: VehicleOrderID,
 }
 
-impl PackCommand for CmdSkipToOrder {
-    const PACKED_SIZE: usize = 5;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.veh_id.base())
-            .write_u8(self.sel_ord.base());
-    }
-}
+command_args!(CMD_SKIP_TO_ORDER: CmdSkipToOrder { veh_id, sel_ord }, location);
 
 /// `CmdSkipToOrder`: goto order of order-list.
 pub(crate) fn cmd_skip_to_order(
@@ -4574,14 +4575,7 @@ pub(crate) struct CmdMoveOrder {
     pub(crate) target_order: VehicleOrderID,
 }
 
-impl PackCommand for CmdMoveOrder {
-    const PACKED_SIZE: usize = 6;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.veh.base())
-            .write_u8(self.moving_order.base())
-            .write_u8(self.target_order.base());
-    }
-}
+command_args!(CMD_MOVE_ORDER: CmdMoveOrder { veh, moving_order, target_order }, location);
 
 /// `CmdMoveOrder`: move an order inside the orderlist. The target order will move one place
 /// down in the orderlist if you move the order upwards else it'll move it one place down.
@@ -4709,15 +4703,7 @@ pub(crate) struct CmdModifyOrder {
     pub(crate) data: u16,
 }
 
-impl PackCommand for CmdModifyOrder {
-    const PACKED_SIZE: usize = 8;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.veh.base())
-            .write_u8(self.sel_ord.base())
-            .write_u8(self.mof.to_underlying())
-            .write_u16(self.data);
-    }
-}
+command_args!(CMD_MODIFY_ORDER: CmdModifyOrder { veh, sel_ord, mof, data }, location);
 
 /// `CmdModifyOrder`: modify an order in the orderlist of a vehicle.
 #[expect(
@@ -5181,14 +5167,7 @@ pub(crate) struct CmdCloneOrder {
     pub(crate) veh_src: VehicleID,
 }
 
-impl PackCommand for CmdCloneOrder {
-    const PACKED_SIZE: usize = 9;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u8(self.action.to_underlying())
-            .write_u32(self.veh_dst.base())
-            .write_u32(self.veh_src.base());
-    }
-}
+command_args!(CMD_CLONE_ORDER: CmdCloneOrder { action, veh_dst, veh_src }, location);
 
 /// `CmdCloneOrder`: clone/share/copy an order-list of another vehicle.
 #[expect(
@@ -5440,14 +5419,7 @@ pub(crate) struct CmdOrderRefit {
     pub(crate) cargo: CargoType,
 }
 
-impl PackCommand for CmdOrderRefit {
-    const PACKED_SIZE: usize = 6;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.veh.base())
-            .write_u8(self.order_number.base())
-            .write_u8(self.cargo.base());
-    }
-}
+command_args!(CMD_ORDER_REFIT: CmdOrderRefit { veh, order_number, cargo }, location);
 
 /// `CmdOrderRefit`: add/remove refit orders from an order.
 pub(crate) fn cmd_order_refit(
@@ -5679,6 +5651,8 @@ pub(crate) struct CmdChangeTimetable {
     pub(crate) data: u16,
 }
 
+command_args!(CMD_CHANGE_TIMETABLE: CmdChangeTimetable { veh, order_number, mtf, data });
+
 /// `CmdChangeTimetable`: change timetable data of an order.
 #[expect(clippy::too_many_lines, reason = "one function per original body")]
 #[expect(
@@ -5836,6 +5810,8 @@ pub(crate) struct CmdBulkChangeTimetable {
     pub(crate) data: u16,
 }
 
+command_args!(CMD_BULK_CHANGE_TIMETABLE: CmdBulkChangeTimetable { veh, mtf, data });
+
 /// `CmdBulkChangeTimetable`: change timetable data of all orders of a vehicle.
 pub(crate) fn cmd_bulk_change_timetable(
     s: &Leaves,
@@ -5899,6 +5875,8 @@ pub(crate) struct CmdSetVehicleOnTime {
     /// Set to reset the late counter for all vehicles sharing the orders.
     pub(crate) apply_to_group: bool,
 }
+
+command_args!(CMD_SET_VEHICLE_ON_TIME: CmdSetVehicleOnTime { veh, apply_to_group });
 
 /// `CmdSetVehicleOnTime`: clear the lateness counter to make the vehicle on time.
 pub(crate) fn cmd_set_vehicle_on_time(
@@ -6034,6 +6012,8 @@ pub(crate) struct CmdSetTimetableStart {
     pub(crate) start_tick: u64,
 }
 
+command_args!(CMD_SET_TIMETABLE_START: CmdSetTimetableStart { veh_id, timetable_all, start_tick });
+
 /// `CmdSetTimetableStart`: set the start date of the timetable.
 #[expect(
     clippy::cast_possible_truncation,
@@ -6161,6 +6141,8 @@ pub(crate) struct CmdAutofillTimetable {
     /// Set to preserve waiting times in non-destructive mode.
     pub(crate) preserve_wait_time: bool,
 }
+
+command_args!(CMD_AUTOFILL_TIMETABLE: CmdAutofillTimetable { veh, autofill, preserve_wait_time });
 
 /// `CmdAutofillTimetable`: start or stop filling the timetable automatically from the time
 /// the vehicle actually takes to complete it. When starting to autofill the current times are
@@ -6587,6 +6569,8 @@ pub(crate) struct CmdClearOrderBackup {
     pub(crate) user_id: ClientID,
 }
 
+command_args!(CMD_CLEAR_ORDER_BACKUP: CmdClearOrderBackup { tile, user_id });
+
 /// `CmdClearOrderBackup`: clear an `OrderBackup`.
 pub(crate) fn cmd_clear_order_backup(
     _s: &Leaves,
@@ -6972,7 +6956,7 @@ pub extern "C" fn openttd_rust_command_insert(
         CmdInsertOrder {
             veh: VehicleID::from_base(veh),
             sel_ord: VehicleOrderID::from_base(sel_ord),
-            new_order: order_arg(new_order),
+            new_order: order_arg(new_order).copied(),
         },
     );
 }

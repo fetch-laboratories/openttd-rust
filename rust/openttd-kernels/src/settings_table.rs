@@ -20,7 +20,7 @@ use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
 use crate::company_func::current_company;
 use crate::company_type::CompanyID;
-use crate::endian_buffer::{Destination, EndianBufferWriter};
+use crate::endian_buffer::command_args;
 use crate::error::{WarningLevel, show_error_message};
 use crate::map_func::{Map, World};
 use crate::openttd::GameMode;
@@ -34,7 +34,6 @@ use crate::order_func::{
 };
 use crate::pool::PoolId;
 use crate::raw_field::{read_field, write_field};
-use crate::script_object::PackCommand;
 use crate::services::{ByteSpan, CommandCost};
 use crate::session::game_mode;
 use crate::settings_type::TimekeepingUnits;
@@ -784,12 +783,14 @@ fn can_change_timetable_mode() -> bool {
 
 /// Arguments of `CmdChangeSetting`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdChangeSetting {
+pub(crate) struct CmdChangeSetting<T = ByteSpan> {
     /// The name of the setting to change.
-    pub(crate) name: ByteSpan,
+    pub(crate) name: T,
     /// The new value for the setting.
     pub(crate) value: i32,
 }
+
+command_args!(CMD_CHANGE_SETTING: for<'a> CmdChangeSetting<&'a [u8]> { name, value });
 
 /// `CmdChangeSetting`: network-safe changing of settings (server-only). The new value is properly
 /// clamped to its minimum/maximum when setting. `cost` receives `CMD_ERROR` where the original
@@ -839,14 +840,9 @@ pub(crate) struct CmdChangeCompanySetting<T = ByteSpan> {
     pub(crate) value: i32,
 }
 
-impl PackCommand for CmdChangeCompanySetting<&[u8]> {
-    const PACKED_SIZE: usize = 5;
-    const HAS_STRINGS: bool = true;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_string(self.name)
-            .write_u32(self.value.cast_unsigned());
-    }
-}
+command_args!(CMD_CHANGE_COMPANY_SETTING: for<'a> CmdChangeCompanySetting<&'a [u8]> {
+    name, value,
+});
 
 /// `CmdChangeCompanySetting`: change one of the per-company settings. The new value is properly
 /// clamped to its minimum/maximum when setting. `cost` receives `CMD_ERROR` where the original

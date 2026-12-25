@@ -18,8 +18,8 @@
 
 use crate::cargo_type::get_sum_i32;
 use crate::company::{
-    self, CmdChangeBankBalance, CmdLoan, CmdSetCompanyMaxLoan, CompanyEconomyEntry, CompanyRef,
-    economy,
+    self, CmdChangeBankBalance, CmdDecreaseLoan, CmdIncreaseLoan, CmdSetCompanyMaxLoan,
+    CompanyEconomyEntry, CompanyRef, economy,
 };
 use crate::company_base::COMPANY_MAX_LOAN_DEFAULT;
 use crate::company_func::current_company;
@@ -540,13 +540,12 @@ pub(crate) fn set_loan_amount(
         return LoanPlan::NOTHING_TO_DO;
     }
 
-    plan.write(&CmdLoan {
-        cmd: LoanCommand::Amount,
-        amount: difference.saturating_abs(),
-    });
+    let (cmd, amount) = (LoanCommand::Amount, difference.saturating_abs());
     if difference > 0 {
+        plan.write(&CmdIncreaseLoan { cmd, amount });
         LoanPlan::INCREASE_LOAN
     } else {
+        plan.write(&CmdDecreaseLoan { cmd, amount });
         LoanPlan::DECREASE_LOAN
     }
 }
