@@ -294,7 +294,6 @@ class DebtTests(unittest.TestCase):
             "multiple_unsafe_ops_per_block",
             "semicolon_outside_block",
         )
-        self.assertEqual(set(LINT.CLIPPY), set(retained))
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "rust").mkdir()

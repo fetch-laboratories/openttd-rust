@@ -394,7 +394,9 @@ class HoldTests(Stack):
             patch.object(GROWTH, "context", return_value=("", [], [], head)),
             patch.object(GROWTH, "increases", self.increases),
             patch.object(stacked_base, "unmerged_pulls", return_value=self.pulls),
-            patch.object(stacked_base.time, "sleep"),
+            # hold() took time.sleep as a default when it was defined, so a patched
+            # time.sleep does not reach it.
+            patch.object(stacked_base, "HOLD_INTERVAL", 0),
             contextlib.redirect_stdout(io.StringIO()),
             contextlib.redirect_stderr(io.StringIO()),
         ):

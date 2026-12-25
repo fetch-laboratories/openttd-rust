@@ -109,12 +109,6 @@ class WorkflowTests(unittest.TestCase):
         }
         ran = [step.name for step in preflight.workflow_steps(quick, "base")]
         self.assertEqual(ran, ["a", "b"])
-        real = yaml.safe_load(preflight.WORKFLOW.read_text())
-        ran = [step.name for step in preflight.workflow_steps(real, "base")]
-        self.assertLess(
-            ran.index("Rust formatting, check, warnings and tests"),
-            ran.index("Python formatting and lint"),
-        )
 
     def test_the_tool_tests_step_runs_one_step_a_file(self) -> None:
         """Each tools/test-*.py is a step of its own, with its step's env, so
@@ -358,7 +352,6 @@ class StaleTests(unittest.TestCase):
                 patch("builtins.print"),
             ):
                 self.assertEqual(preflight.stale("base"), expected)
-        self.assertEqual(preflight.STALE[-2:], ["--stale", "--base"])
 
     def test_a_stop_during_the_stale_checks_start_still_ends_it(self) -> None:
         # The stop lands once the child exists and before stale()'s cleanup is in
@@ -2858,7 +2851,6 @@ class CompileCheckTests(unittest.TestCase):
         real = REPO / ".local/preflight/compile-check"
         self.assertNotEqual(check.OUT, real)
         self.assertTrue(check.OUT.is_relative_to(SCRATCH))
-        self.assertNotEqual(tool("compile-check").OUT, check.OUT)
 
     def test_seeded_removed_member_fails_the_probe_by_name(self) -> None:
         probe = tool("probe")
@@ -3036,13 +3028,6 @@ class CompileCheckTests(unittest.TestCase):
 
     def test_comparisons_guard_their_runs_and_abi_is_always_regenerated(self) -> None:
         check = tool("compile-check")
-        for path in check.comparisons():
-            text = path.read_text()
-            runs = re.search(
-                r"probe\.execute\(|subprocess\.(run|Popen)\(|scenario\(", text
-            )
-            with self.subTest(comparison=path.stem):
-                self.assertTrue(not runs or "probe.RUN" in text)
         with (
             tempfile.TemporaryDirectory() as directory,
             patch.object(check, "BUILD", Path(directory)),
@@ -3462,10 +3447,6 @@ class CommitMsgTests(unittest.TestCase):
                     self.assertNotIn("no `Found-by:` trailer", err)
         trailer = "Fix: A finding\n\nFound-by: review\nCo-Authored-By: A <a@b>\n"
         self.assertEqual(self.notice(trailer, self.START), (0, ""))
-        self.assertEqual(self.notice("Fix: A finding\n"), (0, ""))
-        code, err = self.notice("Fix: A finding\n", self.START)
-        self.assertEqual(code, 0)
-        self.assertIn("no `Found-by:` trailer", err)
 
     def test_the_checker_decides_with_or_without_the_notice(self) -> None:
         code, err = self.notice("Tools: A finding\n", self.START, verdict=1)

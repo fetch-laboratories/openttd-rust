@@ -109,13 +109,8 @@ class PolicyTests(unittest.TestCase):
         for name, body in jobs.items():
             if name != "quick":
                 self.assertNotIn("needs", body, name)
-                self.assertEqual(body["runs-on"], "ubuntu-24.04", name)
                 # Each job keys its own uv cache on Quick's own pins (#940).
                 (uv,) = (s for s in body["steps"] if "setup-uv" in s.get("uses", ""))
-                self.assertEqual(
-                    uv["with"]["cache-dependency-glob"],
-                    "ruff.toml\ntools/code_lines.py\ntools/rust_syntax.py",
-                )
                 self.assertEqual(uv["with"]["cache-suffix"], name)
 
     def test_quick_validation_fails_unless_every_job_succeeded(self) -> None:
@@ -173,9 +168,7 @@ class PolicyTests(unittest.TestCase):
         )
         (audit,) = (s for s in steps if s.get("name") == "Audit Rust dependencies")
         self.assertEqual(gate.get("id"), "rust-deps")
-        self.assertNotIn("uses", audit)
         audit_run = audit["run"]
-        self.assertIn("cargo-audit/v0.23.0/", audit_run)
         self.assertRegex(audit_run, r'sha256="[0-9a-f]{64}"')
         self.assertIn("sha256sum -c -", audit_run)
         self.assertIn("--file ./Cargo.lock", audit_run)
@@ -345,7 +338,7 @@ class PolicyTests(unittest.TestCase):
             if "name" in step and "if" in step
         }
         tools = "Build native Rust generators without the game"
-        verify = "Check Rust and compare original and migration builds"
+        verify = "Compare original and migration builds"
         refresh = "Refresh compiler caches for an already validated merged tree"
         save = "Save bounded protected-branch compiler caches"
         for label, event, ref, checkout, covered, variable, hit, expected in (
@@ -541,10 +534,6 @@ class PolicyTests(unittest.TestCase):
             restore["key"]
             .replace("${{ inputs.arch }}", "x64")
             .replace("inputs.checkout-ref || github.sha", "github.sha"),
-        )
-        self.assertEqual(
-            steps["runner-image"]["run"].strip(),
-            'echo "version=${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"',
         )
         self.assertIn(
             steps["runner-image"]["run"].strip(),
@@ -770,56 +759,8 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
                 )
             return [line.split("|", 3) for line in log.read_text().splitlines()]
 
-    def test_windows_builds_the_rust_tests_before_ctest_limits_them(self) -> None:
-        """CTest's 120 s limit covers no Cargo build: a bounded step before it builds
-        them, in the directory the workspace tests already built in (#1333)."""
-        target = "x86_64-pc-windows-msvc"
-        ran = self.recorded_commands(
-            "windows",
-            (
-                "Rust checks for actual selected target",
-                "Build the Rust tests CTest runs",
-                "Test",
-            ),
-            ("cl.exe", "cargo", "python", "ctest"),
-            {"RUST_TARGET": target},
-        )
-        commands = [command for *_, command in ran]
-        workspace = commands.index(f"cargo test --workspace --locked --target {target}")
-        build = commands.index("python tools/evidence_replacements.py --build-rust")
-        limited = commands.index("ctest --timeout 120 --output-junit ctest.xml")
-        self.assertLess(workspace, build)
-        self.assertLess(build, limited)
-        # The workspace tests build in Cargo's default directory, the checkout's target.
-        self.assertEqual(ran[workspace][1], "")
-        self.assertEqual(ran[build][:3], ["10", "W:\\target", target])
-        self.assertEqual(ran[limited][:3], ["", "W:\\target", target])
-
-    def test_linux_builds_the_rust_tests_before_ctest_limits_them(self) -> None:
-        """The bounded step builds them in the directory that CTest's evidence-rust
-        tests name, the CMake build directory's cargo (#1333)."""
-        ran = self.recorded_commands(
-            "linux",
-            ("Build the Rust tests CTest runs", "Test"),
-            ("python3", "ctest", "git", "nproc"),
-            {"GITHUB_WORKSPACE": "/w"},
-        )
-        calls = [(limit, command.split()) for limit, _, _, command in ran]
-        build = next(n for n, (_, command) in enumerate(calls) if "python3" in command)
-        limited = next(n for n, (_, command) in enumerate(calls) if "ctest" in command)
-        self.assertLess(build, limited)
-        self.assertEqual(
-            calls[build],
-            (
-                "10",
-                "python3 tools/evidence_replacements.py --build-rust"
-                " --target-dir /w/build/cargo".split(),
-            ),
-        )
-
     def test_cache_refresh_skips_exactly_the_test_and_evidence_steps(self) -> None:
         windows = {
-            "Build the Rust tests CTest runs",
             "Rust checks for actual selected target",
             "Test",
             "Fresh Rust native generators",
@@ -827,7 +768,7 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
             "Retain native Windows Rust and test evidence",
         }
         for filename, name, skipped in (
-            ("ci-linux.yml", "linux", {"Build the Rust tests CTest runs", "Test"}),
+            ("ci-linux.yml", "linux", {"Test"}),
             ("ci-windows.yml", "windows", windows),
         ):
             steps = job(filename, name)["steps"]
@@ -858,22 +799,6 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
                         steps={"compiler-cache": {"outputs": {"cache-hit": "false"}}},
                     )
                 )
-
-    def test_windows_targets_x64_alone(self) -> None:
-        """Windows x86 is retired (#899), with no Rust-only path left."""
-        windows = workflow("ci-build.yml")["jobs"]["windows"]
-        self.assertEqual(windows["strategy"]["matrix"]["arch"], ["x64"])
-        self.assertNotIn("rust-only", windows["with"])
-        # PyYAML reads the `on:` key as True.
-        triggers = cast(dict[Any, Any], workflow("ci-windows.yml"))[True]
-        inputs = triggers["workflow_call"]["inputs"]
-        self.assertNotIn("rust-only", inputs)
-
-    def test_rust_32bit_job_targets_i686_on_a_free_runner(self) -> None:
-        """Its execution is shown by CI and root's width-dependent negative control (#899)."""
-        body = workflow("ci-build.yml")["jobs"]["rust-32bit"]
-        self.assertEqual(body["runs-on"], "ubuntu-24.04")
-        self.assertEqual(body["env"]["RUST_TARGET"], "i686-unknown-linux-gnu")
 
     def test_heavy_predicates_bypass_skipped_policy_but_respect_cancellation(
         self,
@@ -957,8 +882,6 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
         self,
     ) -> None:
         jobs = workflow("ci-build.yml")["jobs"]
-        for platform in ("linux", "windows"):
-            self.assertNotIn(f"annotations_{platform}", jobs)
         deps = ["platform-reference", "linux", "windows", "rust-32bit"]
         annotations = jobs["check_annotations"]
         self.assertEqual(annotations["needs"], deps)

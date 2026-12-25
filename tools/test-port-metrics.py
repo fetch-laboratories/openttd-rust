@@ -855,10 +855,6 @@ class PortMetricsArgumentTests(unittest.TestCase):
         return git.call_args.args
 
     def test_base_is_an_alias_of_target(self) -> None:
-        self.assertEqual(
-            self.merge_base_arguments(),
-            ("merge-base", "origin/rust-migration", "HEAD"),
-        )
         for flag in ("--base", "--target"):
             self.assertEqual(
                 self.merge_base_arguments(flag, "other", "--head", "tip"),

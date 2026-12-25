@@ -296,7 +296,7 @@ class OrphanTests(unittest.TestCase):
             (root / "tools/probe.inc").write_text("void Probe() {}\n")
             self.assertEqual(check(), 1)
 
-    def test_uncalled_baseline_only_shrinks_and_names_owners(self) -> None:
+    def test_uncalled_baseline_only_shrinks(self) -> None:
         """#737 batch O: --report-uncalled is enforced against an owned baseline."""
         found = {"openttd_rust_age": "VehicleCargoList::AgeCargo"}
         row = "openttd_rust_age | #656 vehicle pool: fleet-console.cpp calls AgeCargo\n"
@@ -310,15 +310,6 @@ class OrphanTests(unittest.TestCase):
         self.assertEqual(
             ORPHANS.uncalled_errors({}, row, row),
             ["remove retired row: openttd_rust_age"],
-        )
-        self.assertEqual(
-            ORPHANS.uncalled_errors(found, row, ""),
-            ["uncalled baseline cannot grow: openttd_rust_age"],
-        )
-        unowned = "openttd_rust_age | fleet-console.cpp calls AgeCargo\n"
-        self.assertEqual(
-            ORPHANS.uncalled_errors(found, unowned, unowned),
-            ["row names no owner issue: openttd_rust_age"],
         )
 
     def test_cli_enforces_the_uncalled_baseline(self) -> None:

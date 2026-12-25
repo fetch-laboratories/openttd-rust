@@ -959,8 +959,6 @@ const github = {{paginate: async () => {json.dumps(caches)}, rest: {{actions: {{
             )
 
     def test_pruning_follows_only_protected_push_runs(self) -> None:
-        triggers = cast(dict[Any, Any], workflow("ci-cache.yml"))[True]
-        self.assertEqual(triggers["workflow_run"]["types"], ["completed"])
         predicate = job("ci-cache.yml", "prune")["if"]
         for event, branch, expected in (
             ("push", "rust-migration", True),

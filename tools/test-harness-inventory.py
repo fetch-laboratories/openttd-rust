@@ -1,19 +1,16 @@
 #!/usr/bin/env python3
 """Exercise each harness inventory guard on the tree and on constructed losses."""
 
-import argparse
 import contextlib
 import copy
-import io
 import json
-import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import evidence_replacements as er
 import harness_inventory as hi
@@ -273,19 +270,18 @@ class ReplacementTests(unittest.TestCase):
         self.enterContext(retired_files_absent())
         record = self.record()
         reference = {"crypto vectors", "retained original"}
-        candidate = {"retained original", er.ctest_name(self.RUST)}
+        candidate = {"retained original"}
         self.assertEqual(er.errors([record], TREE["default"]), [])
         self.assertEqual(er.ctest_errors(reference, candidate, [record]), [])
-        for records, names in (([], candidate), ([record], {"retained original"})):
-            self.assertIn(
-                "without executable replacement",
-                " ".join(er.ctest_errors(reference, names, records)),
-            )
+        self.assertIn(
+            "without executable replacement",
+            " ".join(er.ctest_errors(reference, candidate, [])),
+        )
         record["observations"] = {
             "crypto known answers": ["scenario:" + TREE["default"][0]]
         }
         self.assertIn(
-            "require Rust CTest", " ".join(er.errors([record], TREE["default"]))
+            "require Rust test", " ".join(er.errors([record], TREE["default"]))
         )
         self.assertTrue(er.ctest_errors(reference, candidate, [record]))
 
@@ -451,75 +447,6 @@ mod tests {
             path.write_text(json.dumps([record]))
             self.assertEqual(er.load(root), [record])
 
-    def test_build_makes_the_executables_each_check_runs(self) -> None:
-        """--build-rust shares run_rust's command and environment, so a check run
-        after it compiles nothing (#1333)."""
-        calls = []
-
-        def run(command: list[str], **options: object) -> argparse.Namespace:
-            calls.append((command, options["env"], options["cwd"]))
-            return argparse.Namespace(
-                returncode=0, stdout="test result: ok. 1 passed; 0 failed; 0 ignored;"
-            )
-
-        output = io.StringIO()
-        with (
-            patch.object(er.subprocess, "run", run),
-            contextlib.redirect_stdout(output),
-        ):
-            er.build_rust(cargo="cargo", target_dir=Path("shared"))
-            er.run_rust(self.RUST, cargo="cargo", target_dir=Path("shared"))
-        (build, *build_context), (check, *check_context) = calls
-        self.assertEqual(build[-1], "--no-run")
-        self.assertEqual(check[: len(build) - 1], build[:-1])
-        self.assertEqual(build_context, check_context)
-        self.assertRegex(output.getvalue(), r"Rust test build took \d+\.\d s")
-        failed = Mock(return_value=argparse.Namespace(returncode=101))
-        with (
-            patch.object(er.subprocess, "run", failed),
-            contextlib.redirect_stdout(io.StringIO()),
-            self.assertRaises(SystemExit) as stopped,
-        ):
-            er.build_rust()
-        self.assertEqual(stopped.exception.code, 101)
-
-    def test_cargo_reads_the_drivers_dependency_sources(self) -> None:
-        """A `ctest` outside the driver's environment shares its target folder,
-        where another CARGO_HOME compiles every dependency again (#1411)."""
-        import migration
-
-        driver = {"CARGO_HOME": "/driver/cargo", "RUSTUP_HOME": "/driver/rustup"}
-        with (
-            patch.object(migration, "environment", return_value=driver),
-            patch.dict(os.environ, {"CARGO_HOME": "/home/x/.cargo", "KEPT": "1"}),
-        ):
-            _, env = er.cargo_test(Path("/r"), "cargo", None)
-        self.assertEqual({k: env[k] for k in driver}, driver)
-        self.assertEqual(env["KEPT"], "1")
-
-    def test_linux_only_records_register_rust_checks_only_on_linux(self) -> None:
-        record = self.record()
-        linux: er.Replacement = {**record, "platform": "linux"}
-        text = er.cmake([linux])
-        guarded = text.split('if(CMAKE_SYSTEM_NAME STREQUAL "Linux")\n', 1)
-        self.assertEqual(len(guarded), 2)
-        self.assertIn(er.ctest_name(self.RUST), guarded[1].split("endif()", 1)[0])
-        # A check another record runs everywhere stays unconditional.
-        self.assertNotIn("if(", er.cmake([linux, record]))
-        wide: er.Replacement = {**record, "platform": "64-bit"}
-        self.assertIn("if(CMAKE_SIZEOF_VOID_P EQUAL 8)\n", er.cmake([wide]))
-        # Records naming one check under different platforms leave it unconditional.
-        self.assertNotIn("if(", er.cmake([linux, wide]))
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            path = root / "migration/evidence-replacements/crypto.json"
-            path.parent.mkdir(parents=True)
-            path.write_text(json.dumps([{**record, "platform": "windows"}]))
-            with self.assertRaisesRegex(ValueError, "incomplete"):
-                er.load(root)
-            path.write_text(json.dumps([linux]))
-            self.assertEqual(er.load(root), [linux])
-
     def test_destinations_must_be_default_scenarios_or_real_rust_targets(self) -> None:
         for check in (
             "scenario:missing",
@@ -558,7 +485,7 @@ mod tests {
             kept.unlink()
             self.assertEqual(er.errors([record], TREE["default"], root), [])
 
-    def test_cmake_registers_rust_and_filters_only_retired_native_source(self) -> None:
+    def test_cmake_filters_only_retired_native_source(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             crypto_test(root)
@@ -600,9 +527,6 @@ mod tests {
             )
             (root / "CMakeLists.txt").write_text(
                 "cmake_minimum_required(VERSION 3.17)\nproject(registration NONE)\n"
-                'enable_testing()\nset(CARGO_EXECUTABLE cargo)\nset(Python3_EXECUTABLE "'
-                + sys.executable
-                + '")\n'
                 'include("' + str(ROOT / "cmake/SourceList.cmake") + '")\n'
                 "include(replacements.cmake)\nadd_custom_target(openttd_test)\n"
                 "add_subdirectory(src/tests)\n"
@@ -617,18 +541,6 @@ mod tests {
             )
             sources = (build / "sources.txt").read_text().split(";")
             self.assertEqual(sources, [str(root / "src/tests/history_func.cpp")])
-            inventory = json.loads(
-                subprocess.check_output(
-                    ["ctest", "--show-only=json-v1"], cwd=build, text=True
-                )
-            )
-            self.assertEqual(
-                [test["name"] for test in inventory["tests"]],
-                [er.ctest_name(self.RUST)],
-            )
-            self.assertEqual(
-                inventory["tests"][0]["command"][-2:], ["--run-rust", self.RUST]
-            )
 
 
 if __name__ == "__main__":

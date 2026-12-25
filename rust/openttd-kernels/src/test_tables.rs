@@ -125,11 +125,6 @@ pub(crate) extern "C" fn const_false0() -> bool {
     false
 }
 
-/// Constant `false` stub for 1-argument predicate callbacks.
-pub(crate) extern "C" fn const_false1<A>(_: A) -> bool {
-    false
-}
-
 /// Constant `true` stub for 0-argument predicate callbacks.
 pub(crate) extern "C" fn const_true0() -> bool {
     true

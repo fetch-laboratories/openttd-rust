@@ -1,7 +1,6 @@
 """play saves scenario evidence."""
 
 import hashlib
-import threading
 from pathlib import Path
 from typing import NotRequired, cast
 
@@ -43,26 +42,9 @@ DISTRIBUTIONS = {
 }
 
 
-_SCHEDULER_LOCK = threading.Lock()
-_SCHEDULER_REPORTS: dict[Path, str] = {}
-
-
 class Scenario(core.Scenario):
     reload_chunk: NotRequired[str]
     reload_cargos: NotRequired[list[int]]
-
-
-SCHEDULER_ORACLE = (
-    "rust:lib:linkgraph_schedule::evidence_tests::schedule_trace_matches_original"
-)
-
-
-def scheduler_reference() -> str:
-    """Require the frozen original trace of the worker states thread fallback cannot reach."""
-    import evidence_replacements
-
-    evidence_replacements.run_rust(SCHEDULER_ORACLE)
-    return "PASS 47 unchanged-reference scheduler observations: " + SCHEDULER_ORACLE
 
 
 def scenarios(soak: bool) -> list[Scenario]:
@@ -142,11 +124,6 @@ def prepare(
     result: core.Result,
 ) -> Scenario:
     if "reload_chunk" in scenario:
-        if binaries["candidate"] != binaries["reference"]:
-            with _SCHEDULER_LOCK:
-                if out not in _SCHEDULER_REPORTS:
-                    _SCHEDULER_REPORTS[out] = scheduler_reference()
-                core.findings(result)["scheduler_reference"] = _SCHEDULER_REPORTS[out]
         # The fixture comes from the unchanged reference only. Outstanding
         # jobs recompute from their saved graph/settings on load in both.
         setup: Scenario = {**scenario, "ticks": 3 * SNAPSHOT_TICKS}

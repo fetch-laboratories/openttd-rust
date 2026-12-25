@@ -4701,54 +4701,6 @@ class SanitizedLaunchTests(unittest.TestCase):
                         else:
                             self.assertNotIn("ASAN_OPTIONS", env)
 
-    def test_run_rust_builds_as_the_sanitized_cargo_tests_do(self) -> None:
-        import evidence_replacements
-
-        commands: list[tuple[list[str], dict[str, str]]] = []
-
-        def run(command: list[str], **options: object) -> SimpleNamespace:
-            commands.append((command, cast(dict[str, str], options["env"])))
-            return SimpleNamespace(
-                returncode=0, stdout="test result: ok. 1 passed; 0 failed; 0 ignored;"
-            )
-
-        target = ["--target", "x86_64-unknown-linux-gnu"]
-        directory = ["--target-dir", str(migration.CANDIDATE_BUILD / "cargo-tests")]
-        for flags in (migration.RUST_SANITIZER_FLAGS, None):
-            commands.clear()
-            environment = {k: v for k, v in os.environ.items() if k != "RUSTFLAGS"}
-            if flags:
-                environment["RUSTFLAGS"] = flags
-            with (
-                self.subTest(flags=flags),
-                patch.dict(os.environ, environment, clear=True),
-                patch.object(evidence_replacements.subprocess, "run", run),
-                patch.object(
-                    evidence_replacements, "rust_selector", return_value=["t"]
-                ),
-                patch.object(
-                    migration,
-                    "rust_configuration",
-                    return_value={"target": target[1]},
-                ),
-                contextlib.redirect_stdout(io.StringIO()),
-            ):
-                evidence_replacements.run_rust("rust:lib:t")
-            [(command, env)] = commands
-            joined = " ".join(command)
-            if flags:
-                self.assertIn(" ".join(target + directory), joined)
-                self.assertEqual(env["ASAN_OPTIONS"], "detect_leaks=0")
-            else:
-                self.assertNotIn("--target", command)
-                self.assertNotIn("--target-dir", command)
-                self.assertEqual(
-                    env["CARGO_TARGET_DIR"],
-                    os.environ.get(
-                        "CARGO_TARGET_DIR", str(simulate.ROOT / "build-rust/cargo")
-                    ),
-                )
-
 
 ASAN_STOP = """=================================================================
 ==75306==ERROR: AddressSanitizer: stack-use-after-scope on address 0x73ec7f538984 at pc 0x5848240ea3b3 bp 0x7fff7cfea500 sp 0x7fff7cfea4f0

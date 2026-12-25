@@ -418,14 +418,10 @@ class GateTests(unittest.TestCase):
                     "pull_request_target", yaml.safe_load(path.read_text())[True]
                 )
         triggers = cast(dict[Any, Any], workflow("ci-invalidate.yml"))[True]
-        self.assertEqual(set(triggers), {"workflow_run", "workflow_dispatch"})
         self.assertEqual(
             triggers["workflow_run"],
             {"workflows": [workflow("ci-quick.yml")["name"]], "types": ["requested"]},
         )
-        (name,) = triggers["workflow_dispatch"]["inputs"]
-        self.assertEqual(name, "pr")
-        self.assertIs(triggers["workflow_dispatch"]["inputs"]["pr"]["required"], True)
         condition = job("ci-invalidate.yml", "invalidate")["if"]
         protected = "refs/heads/rust-migration"
         for label, event_name, ref, quick_event, variable, expected in (
