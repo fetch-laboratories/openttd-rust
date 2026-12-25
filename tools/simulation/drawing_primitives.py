@@ -66,22 +66,28 @@ def section(line: str) -> str:
     return line.split(maxsplit=2)[1].split("/")[0]
 
 
+def blind(lines: Sequence[str]) -> list[str]:
+    """The steps that changed nothing and should have, or the reverse."""
+    return [line for line in lines if line.startswith("DRAW BLIND ")]
+
+
 def compare(blitter: str, reference: Sequence[str], candidate: Sequence[str]) -> None:
     printed = {section(line) for line in reference}
     if missing := [name for name in SECTIONS if name not in printed]:
         raise RuntimeError(f"{blitter}: the original printed nothing of {missing}")
-    if blind := [line for line in reference if line.startswith("DRAW BLIND ")]:
-        raise RuntimeError(f"{blitter}: steps of the original show nothing: {blind}")
+    if steps := blind(reference):
+        raise RuntimeError(f"{blitter}: steps of the original show nothing: {steps}")
     if reference == candidate:
         return
+    # A line that only the candidate prints would shift all lines after it.
+    extra = blind(candidate)
+    rest = [line for line in candidate if line not in extra]
     differing = Counter(
-        section(a or b)
-        for a, b in zip_longest(reference, candidate, fillvalue="")
-        if a != b
+        section(a or b) for a, b in zip_longest(reference, rest, fillvalue="") if a != b
     )
     raise RuntimeError(
-        f"{blitter}: {core.first_difference(list(reference), list(candidate))}; "
-        f"differing lines by part: {dict(differing)}"
+        f"{blitter}: {core.first_difference(reference, candidate)}; "
+        f"differing lines by part: {dict(differing)}; blind: {extra[:20]}"
     )
 
 

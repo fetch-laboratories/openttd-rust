@@ -62,6 +62,7 @@ static uint64_t Digest(std::span<const uint8_t> bytes)
 static constexpr int MARGIN = 8;
 static std::vector<uint8_t> _buffer;     ///< The screen and its margins.
 static std::vector<uint8_t> _before;     ///< The buffer when the step began.
+static std::vector<uint8_t> _pristine;   ///< The buffer with nothing but the pattern.
 static std::vector<uint8_t> _background; ///< The pattern, in the blitter's own form.
 
 /** Give the game a screen of another size, with a pattern on it that has each colour but 0. */
@@ -77,12 +78,14 @@ static void SetScreen(int width, int height)
 	for (int y = 0; y < height; y++) {
 		for (int x = 0; x < width; x++) Blit()->SetPixel(_screen.dst_ptr, x, y, PixelColour(static_cast<uint8_t>((x * 7 + y * 13 + x * y / 5) % 255 + 1)));
 	}
+	_pristine = _buffer;
 	_background.resize(Blit()->BufferSize(width, height));
 	Blit()->CopyToBuffer(_screen.dst_ptr, _background.data(), width, height);
 }
 
 static void ResetScreen()
 {
+	std::ranges::copy(_pristine, _buffer.begin());
 	Blit()->CopyFromBuffer(_screen.dst_ptr, _background.data(), _screen.width, _screen.height);
 }
 
