@@ -2295,13 +2295,7 @@ impl StationSpecFlag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StationSpecFlags(u8);
 crate::strong_typedef_type::impl_base!(StationSpecFlags, u8);
-impl StationSpecFlags {
-    /// Native `EnumBitSet::Test`.
-    #[must_use]
-    pub fn test(self, flag: StationSpecFlag) -> bool {
-        crate::base_bitset_type::test(u64::from(self.0), flag.0)
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(StationSpecFlags, StationSpecFlag, u8; test);
 
 /// `StationSpecTileFlag` (`StationSpec::TileFlag` of the original): native tile flag bit
 /// position.
@@ -2322,19 +2316,8 @@ impl TileFlag {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TileFlags(u8);
 crate::strong_typedef_type::impl_base!(TileFlags, u8; from_base);
+crate::base_bitset_type::impl_enum_bitset!(TileFlags, TileFlag, u8; EMPTY, from_element, test);
 impl TileFlags {
-    /// `TileFlags{}`: no flag set.
-    pub const EMPTY: Self = Self(0);
-    /// `EnumBitSet(value)`: the set holding one flag.
-    #[must_use]
-    pub const fn from_element(flag: TileFlag) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, flag.0))
-    }
-    /// Native `EnumBitSet::Test`.
-    #[must_use]
-    pub fn test(self, flag: TileFlag) -> bool {
-        crate::base_bitset_type::test(u64::from(self.0), flag.0)
-    }
     /// Native `EnumBitSet::Set(value, set)`: set or reset one flag.
     pub fn set(&mut self, flag: TileFlag, set: bool) {
         self.0 = if set {

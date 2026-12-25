@@ -37,25 +37,10 @@ impl ObjectAnimationTrigger {
 pub struct ObjectAnimationTriggers(u16);
 crate::strong_typedef_type::impl_base!(ObjectAnimationTriggers, u16);
 
-impl ObjectAnimationTriggers {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Native `EnumBitSet` construction from one element (a bit position).
-    #[must_use]
-    pub const fn from_element(element: ObjectAnimationTrigger) -> Self {
-        Self(crate::base_bitset_type::set_u16(0, element.0))
-    }
-    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: ObjectAnimationTrigger) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    ObjectAnimationTriggers, ObjectAnimationTrigger, u16;
+    EMPTY, from_element, test, with
+);
 
 crate::base_bitset_type::impl_bitset_ops!(ObjectAnimationTriggers);
 

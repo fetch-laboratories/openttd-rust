@@ -545,37 +545,12 @@ impl CargoClass {
 pub struct CargoClasses(u16);
 crate::strong_typedef_type::impl_base!(CargoClasses, u16);
 
-impl CargoClasses {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Native `EnumBitSet` construction from one element: `BaseBitSet::Set` on an empty set.
-    #[must_use]
-    pub const fn from_element(element: CargoClass) -> Self {
-        Self(crate::base_bitset_type::set_u16(0, element.0))
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    CargoClasses, CargoClass, u16;
+    EMPTY, from_element, test, with, any, all
+);
 
 impl CargoClasses {
-    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: CargoClass) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-    /// Native `BaseBitSet::Any` of a set.
-    #[must_use]
-    pub const fn any(self, other: Self) -> bool {
-        self.0 & other.0 != 0
-    }
-    /// Native `BaseBitSet::All` of a set: test if all of the given values are set.
-    #[must_use]
-    pub const fn all(self, other: Self) -> bool {
-        self.0 & other.0 == other.0
-    }
     /// Native `BaseBitSet::None`: test if none of the values are set; `!None()` is the
     /// no-argument `Any()`.
     #[must_use]

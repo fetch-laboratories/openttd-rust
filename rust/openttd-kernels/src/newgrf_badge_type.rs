@@ -33,25 +33,10 @@ impl BadgeFlag {
 pub struct BadgeFlags(u8);
 crate::strong_typedef_type::impl_base!(BadgeFlags, u8);
 
-impl BadgeFlags {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Set containing the named element (the element is a bit position).
-    #[must_use]
-    pub const fn from_element(element: BadgeFlag) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, element.0))
-    }
-    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: BadgeFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    BadgeFlags, BadgeFlag, u8;
+    EMPTY, from_element, test, with
+);
 
 /// Native `BadgeID`, retaining every underlying `u32` value.
 #[repr(transparent)]

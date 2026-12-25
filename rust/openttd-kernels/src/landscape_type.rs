@@ -28,28 +28,10 @@ impl LandscapeType {
 pub struct LandscapeTypes(u8);
 crate::strong_typedef_type::impl_base!(LandscapeTypes, u8);
 
-impl LandscapeTypes {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Set containing the named element (the element is a bit position).
-    #[must_use]
-    pub const fn from_element(element: LandscapeType) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, element.0))
-    }
-}
-
-impl LandscapeTypes {
-    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: LandscapeType) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    LandscapeTypes, LandscapeType, u8;
+    EMPTY, from_element, test, with
+);
 
 crate::base_bitset_type::impl_bitset_ops!(LandscapeTypes);
 
@@ -78,18 +60,7 @@ impl BorderFlag {
 pub struct BorderFlags(u8);
 crate::strong_typedef_type::impl_base!(BorderFlags, u8; from_base);
 
-impl BorderFlags {
-    /// The set holding one element, as `EnumBitSet`'s converting constructor builds it.
-    #[must_use]
-    pub const fn from_element(element: BorderFlag) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, element.0))
-    }
-    /// Native `BaseBitSet::Test`.
-    #[must_use]
-    pub const fn test(self, element: BorderFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(BorderFlags, BorderFlag, u8; from_element, test);
 
 /// `BORDERFLAGS_ALL`: border on all sides.
 pub const BORDERFLAGS_ALL: BorderFlags = BorderFlags(

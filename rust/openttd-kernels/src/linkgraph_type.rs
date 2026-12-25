@@ -34,18 +34,10 @@ impl crate::pool::PoolId for LinkGraphJobID {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EdgeUpdateModes(u8);
 crate::strong_typedef_type::impl_base!(EdgeUpdateModes, u8; from_base);
-impl EdgeUpdateModes {
-    /// `EnumBitSet::Test`: whether the set holds the update mode `element`.
-    #[must_use]
-    pub const fn test(self, element: EdgeUpdateMode) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-    /// Set union, `{a, b}`.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    EdgeUpdateModes, EdgeUpdateMode, u8;
+    EMPTY, from_element, test, with
+);
 
 impl LinkGraphID {
     /// Native `PoolID::Begin()`.
@@ -108,16 +100,6 @@ impl DistributionType {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NodeID(u16);
 crate::strong_typedef_type::impl_base!(NodeID, u16);
-
-impl EdgeUpdateModes {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Native `EnumBitSet` construction from one element (a bit position).
-    #[must_use]
-    pub const fn from_element(element: EdgeUpdateMode) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, element.0))
-    }
-}
 
 impl NodeID {
     /// Native invalid node sentinel.

@@ -7,7 +7,6 @@
 //! `_misc_grf_features`; `GRFFile`'s constructors, `GetParam`, `GetFileByGRFID` and
 //! `GetFileByFilename` (`newgrf.cpp`) run here. Rust reaches a file's members through a
 //! [`GRFFileRef`]. Every access holds the game-state mutex.
-use crate::base_bitset_type;
 use crate::bitmath_func::{gb, sb};
 use crate::cargo_registry::{Labels, get_cargo_type_by_label};
 use crate::cargo_type::{CargoLabel, CargoType, MixedCargoType};
@@ -94,25 +93,11 @@ impl GrfMiscBit {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GrfMiscBits(u8);
 crate::strong_typedef_type::impl_base!(GrfMiscBits, u8);
+crate::base_bitset_type::impl_enum_bitset!(
+    GrfMiscBits, GrfMiscBit, u8;
+    from_element, test, set_mut, reset_mut
+);
 impl GrfMiscBits {
-    /// `BaseBitSet::Test`: whether the bit is set.
-    #[must_use]
-    pub const fn test(self, bit: GrfMiscBit) -> bool {
-        base_bitset_type::test(self.0 as u64, bit.0)
-    }
-    /// `BaseBitSet::Set`: set the bit.
-    pub const fn set(&mut self, bit: GrfMiscBit) {
-        self.0 = base_bitset_type::set_u8(self.0, bit.0);
-    }
-    /// Native `EnumBitSet` construction from one element.
-    #[must_use]
-    pub const fn from_element(bit: GrfMiscBit) -> Self {
-        Self(base_bitset_type::set_u8(0, bit.0))
-    }
-    /// `BaseBitSet::Reset`: clear the bit.
-    pub const fn reset(&mut self, bit: GrfMiscBit) {
-        self.0 = base_bitset_type::reset_u8(self.0, bit.0);
-    }
     /// Native `BaseBitSet::Set(other)`: set every element of `other`.
     pub const fn set_all(&mut self, other: Self) {
         self.0 |= other.0;
@@ -231,21 +216,14 @@ impl GrfSpecFeature {
 pub struct GrfSpecFeatures(u32);
 crate::strong_typedef_type::impl_base!(GrfSpecFeatures, u32; base);
 
+crate::base_bitset_type::impl_enum_bitset!(
+    GrfSpecFeatures, GrfSpecFeature, u32;
+    EMPTY, test, set_mut
+);
 impl GrfSpecFeatures {
-    /// Empty bit set.
-    pub const EMPTY: Self = Self(0);
-    /// `BaseBitSet::Set`: set the feature.
-    pub const fn set(&mut self, element: GrfSpecFeature) {
-        self.0 = base_bitset_type::set_u32(self.0, element.0);
-    }
     /// `BaseBitSet::Set(other)`: set every feature of `other`.
     pub const fn set_all(&mut self, other: Self) {
         self.0 |= other.0;
-    }
-    /// `BaseBitSet::Test`: whether the feature is set.
-    #[must_use]
-    pub const fn test(self, element: GrfSpecFeature) -> bool {
-        base_bitset_type::test(self.0 as u64, element.0)
     }
     /// `EnumBitSet(std::initializer_list<const Tenum>)`.
     #[must_use]

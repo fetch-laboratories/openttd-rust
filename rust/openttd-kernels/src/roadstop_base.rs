@@ -38,37 +38,10 @@ impl RoadStopStatusFlag {
 pub struct RoadStopStatusFlags(u8);
 crate::strong_typedef_type::impl_base!(RoadStopStatusFlags, u8);
 
-impl RoadStopStatusFlags {
-    /// A set containing one status bit position.
-    #[must_use]
-    pub const fn from_element(element: RoadStopStatusFlag) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, element.0))
-    }
-
-    /// Native `EnumBitSet::Test`.
-    #[must_use]
-    pub const fn test(self, element: RoadStopStatusFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-
-    /// Native `EnumBitSet::Any`.
-    #[must_use]
-    pub const fn any(self, other: Self) -> bool {
-        self.0 & other.0 != 0
-    }
-
-    /// Native `BaseBitSet::Set`: set the named flag, preserving every other status bit.
-    #[must_use]
-    pub const fn set(self, element: RoadStopStatusFlag) -> Self {
-        Self(crate::base_bitset_type::set_u8(self.0, element.0))
-    }
-
-    /// Native `BaseBitSet::Reset`: reset the named flag, preserving every other status bit.
-    #[must_use]
-    pub const fn reset(self, element: RoadStopStatusFlag) -> Self {
-        Self(crate::base_bitset_type::reset_u8(self.0, element.0))
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    RoadStopStatusFlags, RoadStopStatusFlag, u8;
+    from_element, test, set, reset, any
+);
 
 crate::abi::shared_records! {
     fn abi_record;
