@@ -12,8 +12,8 @@ row names the owner issue that retires the fixture calling those members (#737).
 Free functions get the same treatment: a file-scope definition with no
 `Class::` qualifier is uncalled when its name appears nowhere but as the name
 of its own definition heads and in declarations, in any tracked C++ or
-Objective-C++ file under src/ or tools/ (tests and consoles included), in a src/ `.ini` table, or anywhere in a tools/
-Python file, which may embed a console's C++. --report-uncalled lists
+Objective-C++ file under src/ or tools/ (tests and consoles included), in a src/ `.ini` table, or
+as a call (`Name(`) in a tools/ Python file, which may embed a console's C++. --report-uncalled lists
 those, and those that only tests and tools call. An export whose only production
 references sit in uncalled free functions is a row in
 tools/uncalled-function-baseline.txt, which follows the member baseline's rules.
@@ -62,6 +62,17 @@ UNCALLED_FREE = "tools/uncalled-free-function-baseline.txt"
 ENTRY_POINTS = {"WinMain"}
 # src/tests/service_tables.cpp calls each CheckAbi_<unit> by token pasting.
 ABI_CHECK = re.compile(r"CheckAbi_\w+")
+# Functions and exports without a caller that the scan first saw in #1471, so the
+# base's lists lack them; once merged, the lists hold them and this holds nothing.
+FIRST_SEEN = {
+    "AB",
+    "openttd_rust_station_rect_before_add_tile_abi",
+    "openttd_rust_vehicle_needs_automatic_service_abi",
+    "openttd_rust_vehicle_needs_renew_abi",
+    "openttd_rust_vehicle_needs_service_abi",
+}
+# These name functions in their own words and tests, not to call them.
+OWN_FILES = ("tools/orphan-exports.py", "tools/test-orphan-exports.py")
 KEPT_FIXTURES = "tools/kept-fixture-exports.txt"
 # Permanent ABI layout check infrastructure: exempt from "no production user"
 # only while declared in its boundary header and used by an ABI probe source.
@@ -107,6 +118,13 @@ MEMBER_HEAD = re.compile(r"\b(\w+)::(\w+)\s*(?:<[^;(){}]*>\s*)?\(")
 QUALIFIERS = re.compile(r"\s*(?:(?:const|noexcept|override|final)\b\s*)*")
 INSTANTIATION = re.compile(r"(?<![\w<])template\s+(?!<)[^;{}]*;")
 INSTANTIATED = re.compile(r"(?<![\w<])template\s+(?!<)[^;{}]*?\b(\w+)\s*<[^;{}]*>\s*\(")
+# A C++ function that only gives an export's integer its C++ type: a use of
+# openttd_rust_X is a use of openttd_rust_X_abi.
+WRAPPER = re.compile(
+    rf"\binline\s+[\w:<>]+[\s*&]+({NAME})\s*\([^;{{}}]*\)\s*(?:noexcept\s*)?"
+    r"\{[^{}]*\b\1_abi\s*\([^{}]*\}"
+)
+CONDITIONAL = re.compile(r"(?m)^[ \t]*#[ \t]*(if|ifdef|ifndef|elif|else|endif)\b")
 CALL_FREE = ("return", "co_return", "throw", "delete", "else", "case", "goto")
 
 
@@ -224,14 +242,41 @@ def free_head(text: str) -> str | None:
     return named[1]
 
 
+def first_branches(source: str) -> str:
+    """The source with each `#elif` and `#else` branch blanked, lines kept: two
+    branches may open a brace that one line after them closes."""
+    kept, position, depth, dropped = [], 0, 0, 0
+    for directive in CONDITIONAL.finditer(source):
+        word = directive[1]
+        depth += word in ("if", "ifdef", "ifndef")
+        starts = word in ("elif", "else") and not dropped
+        if starts:
+            kept.append(source[position : directive.start()])
+            position, dropped = directive.start(), depth
+        elif word == "endif" and dropped == depth:
+            branch = source[position : directive.start()]
+            kept.append(re.sub(r"[^\n]", " ", branch))
+            position, dropped = directive.start(), 0
+        depth -= word == "endif"
+    return "".join(kept) + source[position:]
+
+
 @cache
 def free_definitions(source: str) -> tuple[tuple[str, int, int, int], ...]:
     """Each file-scope free function definition: name, head start, body start, body end.
 
     Namespace and `extern` blocks are file scope; the bodies of classes,
     functions and initializers are skipped whole, so members and lambdas are
-    not free functions. Preprocessor lines are not part of a head.
+    not free functions. Preprocessor lines are not part of a head. Raises
+    ValueError on a brace that never closes, which would hide what follows it.
     """
+    try:
+        return _free_definitions(source)
+    except ValueError:
+        return _free_definitions(first_branches(source))
+
+
+def _free_definitions(source: str) -> tuple[tuple[str, int, int, int], ...]:
     found = []
     head = 0
     index = 0
@@ -246,7 +291,8 @@ def free_definitions(source: str) -> tuple[tuple[str, int, int, int], ...]:
             continue
         end = closing(source, match.start(), "{", "}")
         if end < 0:
-            break
+            line = source.count("\n", 0, match.start()) + 1
+            raise ValueError(f"line {line}: this brace never closes")
         name = free_head(text)
         if name is not None:
             start = head + len(text) - len(text.lstrip())
@@ -260,6 +306,11 @@ def free_uses(sources: dict[str, str], names: set[str]) -> dict[str, set[str]]:
     used: dict[str, set[str]] = {}
     for path, source in sources.items():
         raw = path.endswith((".ini", ".py"))
+        if path.endswith(".py"):
+            called = re.findall(r"\b(\w+)\s*\(", source)
+            for name in names.intersection(called):
+                used.setdefault(name, set()).add(path)
+            continue
         if not raw:
             for name, start, body, _ in free_definitions(source):
                 own = re.search(rf"\b{name}\s*\(", source[start:body])
@@ -311,14 +362,25 @@ def declared(source: str) -> tuple[tuple[str, ...], str]:
     return tuple(DECLARATION.findall(source)), DECLARATION.sub("", source)
 
 
+@cache
+def unwrapped(source: str) -> tuple[frozenset[str], str]:
+    """The names of a source's WRAPPERs, and the source without them."""
+    if "_abi" not in source:
+        return frozenset(), source
+    return frozenset(found[1] for found in WRAPPER.finditer(source)), WRAPPER.sub(
+        "", source
+    )
+
+
 def exports_held_by(sources: dict[str, str], uncalled: set[str]) -> dict[str, set[str]]:
     """Exports whose production references all sit inside the uncalled functions."""
     held: dict[str, set[str]] = {}
-    before, after = set(), set()
+    before, after, wrappers = set(), set(), set()
     for path, source in sources.items():
         if not production_cpp(path):
             continue
-        source = declared(source)[1]
+        found, source = unwrapped(declared(source)[1])
+        wrappers |= found
         before.update(re.findall(NAME, source))
         for name, start, _, end in reversed(free_definitions(source)):
             if name in uncalled:
@@ -326,7 +388,11 @@ def exports_held_by(sources: dict[str, str], uncalled: set[str]) -> dict[str, se
                     held.setdefault(export, set()).add(name)
                 source = source[:start] + " " * (end - start) + source[end:]
         after.update(re.findall(NAME, source))
-    return {name: held[name] for name in before - after if name in held}
+    return {
+        f"{name}_abi" if name in wrappers else name: held[name]
+        for name in before - after
+        if name in held
+    }
 
 
 def uncalled_free_functions(
@@ -350,7 +416,14 @@ def uncalled_free_functions(
         if path.startswith(("src/", "tools/"))
         and Path(path).suffix in {".cpp", ".h", ".hpp", ".inc", ".mm", ".ini", ".py"}
         and not path.startswith("src/3rdparty/")
+        and path not in OWN_FILES
     }
+    for path, source in sources.items():
+        if not path.endswith((".ini", ".py")):
+            try:
+                free_definitions(source)
+            except ValueError as error:
+                raise ValueError(f"{path}: {error}") from error
     defined = free_function_sites(sources)
     used = free_uses(sources, set(defined))
     production = {
@@ -510,6 +583,7 @@ def _scan_prepared(
     kept: tuple[KeptFixture, ...] = (),
 ) -> dict[str, set[str]]:
     declarations, boundary_declarations, references = set(), set(), set()
+    wrappers: set[str] = set()
     uncalled_members = (
         prepared.defined if broad else prepared.defined & prepared.instantiated
     ) - prepared.used
@@ -519,9 +593,15 @@ def _scan_prepared(
         declarations.update(found)
         if path.startswith("src/rust/"):
             boundary_declarations.update(found)
+        found, source = unwrapped(source)
+        wrappers |= found
         if not path.startswith("src/script/api/"):
             source = without_uncalled_members(source, uncalled_members, owners)
         references.update(re.findall(NAME, source))
+    # A wrapper no member holds is a free function, which its own check judges.
+    held = wrappers & (owners.keys() - references)
+    references |= {f"{name}_abi" for name in wrappers - held}
+    owners |= {f"{name}_abi": owners[name] for name in held}
     result = {
         f"no declaration | {name}": set() for name in prepared.exports - declarations
     }
@@ -646,7 +726,7 @@ def uncalled_errors(found: dict[str, str], baseline: str, previous: str) -> list
     ]
     errors += [
         f"uncalled baseline cannot grow: {name}"
-        for name in sorted(rows.keys() - before.keys())
+        for name in sorted(rows.keys() - before.keys() - FIRST_SEEN)
     ]
     errors += [
         f"row names no owner issue: {name}"
