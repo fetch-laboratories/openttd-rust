@@ -6,6 +6,7 @@ It then requires identical output.
 """
 
 import difflib
+import functools
 import hashlib
 import json
 import os
@@ -15,8 +16,10 @@ import subprocess
 import sys
 import tempfile
 import threading
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from typing import NamedTuple
 
 import migration
 
@@ -38,6 +41,14 @@ COMPILER = re.compile(r"(c\+\+|[gc]\+\+|clang\+\+|gcc|cc|clang)(-[0-9.]+)?$")
 # The options that name an include folder, and the variables that do.
 INCLUDE_FLAGS = ("-I", "-iquote", "-isystem", "-idirafter")
 INCLUDE_VARIABLES = ("CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH")
+# Where GCC and Clang look without being told, on the Linux hosts that run the check.
+SYSTEM_INCLUDES = (
+    Path("/usr/include"),
+    Path("/usr/local/include"),
+    Path("/usr/lib/gcc"),
+    *sorted(Path("/usr/lib").glob("llvm-*/lib/clang")),
+)
+HAS_INCLUDE = re.compile(r"""\b__has_include\s*\(\s*["<]([^">]+)""")
 INCLUDED = re.compile(r"\.(c|cc|cpp|cxx|mm|h|hh|hpp|hxx|inc|def)$")
 
 
@@ -72,11 +83,13 @@ def compile_only(
 
 def include_folders(
     argv: Sequence[str], env: Mapping[str, str], cwd: Path
-) -> set[Path]:
-    """Every worktree folder a compile can include from: each include option's,
-    each include variable's, its sources' own, and the whole src/ and tools/
-    trees, whose files reach both through `../` in a header the compile reads.
-    The pinned reference's sources never change, so its folders are left out."""
+) -> tuple[set[Path], set[Path]]:
+    """Every folder a compile can include from, inside and outside the worktree.
+
+    Inside: each include option's, each include variable's, its sources' own,
+    and the whole src/ and tools/ trees, whose files reach both through `../` in
+    a header the compile reads. Outside: the system's, the pinned reference's
+    src/ when the command names a folder of it, and every other named folder."""
     named = [
         entry
         for variable in INCLUDE_VARIABLES
@@ -91,32 +104,77 @@ def include_folders(
         elif argument.endswith(SOURCE_SUFFIXES):
             named.append(str(Path(argument).parent))
     root = ROOT.resolve()
-    folders = {root / "src", root / "tools"}
+    inside, outside = {root / "src", root / "tools"}, set(SYSTEM_INCLUDES)
     for name in named:
         folder = (cwd / name).resolve()
-        if not folder.is_relative_to(root) or folder.is_relative_to(REFERENCE):
-            continue
-        if folder.relative_to(root).parts[:1] not in (("src",), ("tools",)):
-            folders.add(folder)
-    return folders
+        if folder.is_relative_to(REFERENCE):
+            outside.add(REFERENCE / "src")
+        elif not folder.is_relative_to(root):
+            outside.add(folder)
+        elif folder.relative_to(root).parts[:1] not in (("src",), ("tools",)):
+            inside.add(folder)
+    return inside, outside
 
 
-def listed(folder: Path) -> list[str]:
-    """Each header and source under folder, relative to the worktree."""
+class Listing(NamedTuple):
+    """A folder's headers and sources, relative to the worktree, and the name in
+    each of their `__has_include`s, which a compile can ask for and not find."""
+
+    paths: list[str]
+    asked: set[str]
+
+
+def listed(folder: Path) -> Listing:
+    """What one folder of the worktree holds, read once for many compiles."""
     root = ROOT.resolve()
-    return [
-        os.path.relpath(Path(parent, name), root)
-        for parent, _folders, names in os.walk(folder)
+    listing = Listing([], set())
+    for parent, _folders, names in os.walk(folder):
+        for name in filter(INCLUDED.search, names):
+            path = os.path.join(parent, name)
+            listing.paths.append(os.path.relpath(path, root))
+            with open(path, "rb") as file:
+                text = file.read()
+            if b"__has_include" in text:
+                listing.asked.update(
+                    os.path.basename(asked)
+                    for asked in HAS_INCLUDE.findall(text.decode(errors="replace"))
+                )
+    return listing
+
+
+@functools.cache
+def outside_names(folder: Path) -> frozenset[str]:
+    """The name of each header and source under a folder no agent edits."""
+    return frozenset(
+        name
+        for _parent, _folders, names in os.walk(folder)
         for name in names
         if INCLUDED.search(name)
-    ]
+    )
+
+
+def shadowing(paths: set[str], asked: set[str], outside: set[Path]) -> list[str]:
+    """The paths whose coming or going can change a compile that never read them.
+
+    An include finds a different file only where two files share its last
+    component: two of these paths, or one of them and a header outside the
+    worktree. `__has_include` also answers for a file that is not there
+    (``asked``). Any other path is the only file its name can mean."""
+    counts = Counter(os.path.basename(path) for path in paths)
+    foreign = [asked, *(outside_names(folder) for folder in outside)]
+    return sorted(
+        path
+        for path in paths
+        if counts[name := os.path.basename(path)] > 1
+        or any(name in names for names in foreign)
+    )
 
 
 def cached(
     command: Sequence[Argument],
     env: Mapping[str, str],
     cwd: Path | None = None,
-    listings: dict[Path, list[str]] | None = None,
+    listings: dict[Path, Listing] | None = None,
 ) -> tuple[list[str], dict[str, str]]:
     """The command and environment that run a compile through ccache (#1350).
 
@@ -126,9 +184,11 @@ def cached(
 
     ccache's direct mode checks the headers a compile read before, so it would
     miss a new header that shadows one of them. CCACHE_EXTRAFILES adds a file
-    naming every header and source the compile could include: adding or removing
-    one compiles again. A caller passes one `listings` for many compiles only
-    when nothing writes to their folders in between.
+    naming every header and source the compile could include whose name another
+    one shares (`shadowing`): adding or removing one compiles again, while a
+    file with a name of its own leaves every other compile's entry in place. A
+    caller passes one `listings` for many compiles only when nothing writes to
+    their folders in between.
     """
     argv, result = list(map(str, command)), dict(env)
     asked = env.get("PROBE_COMPILE_ONLY") or env.get("ADAPTER_BUILD_CHECK")
@@ -138,12 +198,15 @@ def cached(
         return argv, result
     cwd = Path(cwd or Path.cwd())
     listings = {} if listings is None else listings
-    lines: set[str] = set()
-    for folder in include_folders(argv, env, cwd):
+    paths: set[str] = set()
+    asked: set[str] = set()
+    inside, outside = include_folders(argv, env, cwd)
+    for folder in inside:
         if folder not in listings:
             listings[folder] = listed(folder)
-        lines.update(listings[folder])
-    text = "\n".join(sorted(lines)).encode()
+        paths.update(listings[folder].paths)
+        asked.update(listings[folder].asked)
+    text = "\n".join(shadowing(paths, asked, outside)).encode()
     folder = migration.LOCAL / "preflight/compile-check/listings"
     folder.mkdir(parents=True, exist_ok=True)
     listing = folder / f"{hashlib.sha256(text).hexdigest()}.txt"
