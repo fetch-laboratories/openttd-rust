@@ -29,6 +29,5 @@ void openttd_rust_cargo_finalise();
 uint8_t openttd_rust_cargo_translate(uint8_t, const GRFFile *, bool);
 void openttd_rust_cargo_build_inverse(const GRFFile *);
 uint32_t openttd_rust_cargo_custom_sprite(const CargoSpec *);
-uint16_t openttd_rust_cargo_callback(uint16_t, uint32_t, uint32_t, const CargoSpec *, int32_t *, size_t);
 }
 #endif

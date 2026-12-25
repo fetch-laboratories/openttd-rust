@@ -95,7 +95,6 @@
     "rust/openttd-kernels/src/byte_strings.rs | module | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
     "rust/openttd-kernels/src/cargo_flow.rs | mod tests | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1, 1, 1],
     "rust/openttd-kernels/src/cargo_flow.rs | mod tests::fn live_application_erases_before_rerouting_and_preserves_node_order | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1, 1, 1],
-    "rust/openttd-kernels/src/cargo_payment.rs | fn openttd_rust_cargo_payment_final | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1],
     "rust/openttd-kernels/src/cargo_payment.rs | fn settle | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1, 1, 1],
     "rust/openttd-kernels/src/cargo_payment.rs | mod expense_type_tests | allow_attributes | 4a33eacd5fa65f2b2e28": [1],
     "rust/openttd-kernels/src/cargo_payment.rs | mod income_tests | allow_attributes | 4a33eacd5fa65f2b2e28": [1, 1],

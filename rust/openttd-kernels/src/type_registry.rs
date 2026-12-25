@@ -542,6 +542,30 @@ pub(crate) fn exchange_roadtypes_tram(mask: RoadTypes) -> RoadTypes {
     previous
 }
 
+/// The default road type table's classification, `ROADTYPE_ROAD` a road type and `ROADTYPE_TRAM` a
+/// tram type, for a test that holds the game-state lock until this drops, which restores the
+/// previous masks.
+#[cfg(test)]
+pub(crate) struct DefaultRoadTypeMasks([RoadTypes; 2]);
+#[cfg(test)]
+impl DefaultRoadTypeMasks {
+    /// Store the default masks.
+    pub(crate) fn new() -> Self {
+        let mask = RoadTypes::from_element;
+        Self([
+            exchange_roadtypes_road(mask(RoadType::ROADTYPE_ROAD)),
+            exchange_roadtypes_tram(mask(RoadType::ROADTYPE_TRAM)),
+        ])
+    }
+}
+#[cfg(test)]
+impl Drop for DefaultRoadTypeMasks {
+    fn drop(&mut self) {
+        exchange_roadtypes_road(self.0[0]);
+        exchange_roadtypes_tram(self.0[1]);
+    }
+}
+
 /// The registry state C++ does not read in place, with the table the last reset installed.
 /// The sorted lists' buffers are published to C++ as spans after each change.
 struct Registry {

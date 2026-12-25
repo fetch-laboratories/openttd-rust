@@ -37,14 +37,6 @@ OpenTTDBaseStation *openttd_rust_base_station_new();
 void openttd_rust_base_station_delete(OpenTTDBaseStation *);
 OpenTTDByteSpan openttd_rust_station_cached_name(OpenTTDBaseStation *);
 void openttd_rust_station_clear_cached_names(const struct OpenTTDSharedServices *);
-size_t openttd_rust_station_queue_size(const OpenTTDBaseStation *);
-void openttd_rust_station_queue_push(OpenTTDBaseStation *, OpenTTDVehicle *);
-void openttd_rust_station_queue_remove(OpenTTDBaseStation *, OpenTTDVehicle *);
-void openttd_rust_station_queue_clear(OpenTTDBaseStation *);
-OpenTTDStationQueueEntry *openttd_rust_station_queue_first(const OpenTTDBaseStation *);
-OpenTTDStationQueueEntry *openttd_rust_station_queue_next(const OpenTTDBaseStation *, const OpenTTDStationQueueEntry *);
-OpenTTDVehicle *openttd_rust_station_queue_value(const OpenTTDStationQueueEntry *);
-OpenTTDStationQueueEntry *openttd_rust_station_queue_erase_node(OpenTTDBaseStation *, OpenTTDStationQueueEntry *);
 /* An empty queue touches only its Rust owner; service tables may be null then. */
 void openttd_rust_station_acceptance(OpenTTDBaseStation *, const OpenTTDStationServices *, uint8_t);
 

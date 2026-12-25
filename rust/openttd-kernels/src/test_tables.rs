@@ -1031,8 +1031,6 @@ pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
         close_stop_inspect: unreachable1,
         aircraft: ptr::null(),
         airport_runtime: ptr::null(),
-        iterator_tile: unreachable1,
-        iterator_next: unreachable1,
         airport_airplanes: unreachable1,
         town_view_dirty: unreachable1,
         station_list_classes_invalidate: unreachable0,

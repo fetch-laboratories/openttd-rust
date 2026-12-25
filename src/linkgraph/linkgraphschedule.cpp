@@ -46,7 +46,6 @@ const OpenTTDScheduleServices LinkGraphSchedule::services = {
 	.shared = &_rust_shared_services,
 	.start_thread = +[](OpenTTDLinkGraphJobRecord *j) noexcept { return j->shell->StartThread(); },
 };
-void LinkGraphSchedule::Queue(LinkGraph *g) { openttd_rust_schedule_queue(&services, g->RustState()); }
 void LinkGraphSchedule::Clear() { openttd_rust_schedule_clear(); }
 void LinkGraphSchedule::ShiftDates(TimerGameEconomy::Date interval) { openttd_rust_schedule_shift(&services, interval.base()); }
 

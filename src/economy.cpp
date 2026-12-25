@@ -45,7 +45,6 @@
 #include "cargo_type.h"
 #include "water.h"
 #include "game/game.hpp"
-#include "cargomonitor.h"
 #include "goal_base.h"
 #include "story_base.h"
 #include "linkgraph/refresh.h"
@@ -222,9 +221,6 @@ Money GetTransportedGoodsIncome(uint num_pieces, uint dist, uint16_t transit_per
 {
 	return openttd_rust_cargo_income(num_pieces, dist, transit_periods, cargo_type);
 }
-
-/** Settle and delete a payment, or do nothing for nullptr (~CargoPayment). */
-void DeleteCargoPayment(CargoPayment *payment) { openttd_rust_cargo_payment_delete(payment, &_cargo_services); }
 
 static_assert(to_underlying(VehicleCallbackMask::LoadAmount) == 2);
 static const OpenTTDStationLoading _rust_station_loading = {

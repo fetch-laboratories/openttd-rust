@@ -15,11 +15,9 @@ extern "C" {
 Industry *openttd_test_industry_new(const OpenTTDSharedServices *shared, uint32_t tile);
 void openttd_test_industry_default(Industry *industry);
 void openttd_test_industry_drop(Industry *industry);
-void openttd_test_industry_add_produced(Industry *industry, uint8_t cargo);
 void openttd_test_industry_register(uint8_t type, uint16_t id);
 void openttd_test_industry_unregister(uint8_t type, uint16_t id);
 Subsidy *openttd_test_subsidy_new(const OpenTTDSharedServices *shared, uint8_t cargo_type, Source src, Source dst, uint16_t remaining);
-Town *openttd_test_town_new(const OpenTTDSharedServices *shared, uint32_t tile);
 TownSuppliedCargo *openttd_test_town_supplied_entry(Town *town, uint8_t cargo);
 }
 /** The pool of industries. */
@@ -32,8 +30,6 @@ inline void FixtureDeleteIndustry(Industry *i) { openttd_rust_industry_delete(i)
 inline void FixtureRegisterIndustry(IndustryType type, IndustryID id) { openttd_test_industry_register(type, id.base()); }
 /** `Industry::industries[type].erase(id)`. */
 inline void FixtureUnregisterIndustry(IndustryType type, IndustryID id) { openttd_test_industry_unregister(type, id.base()); }
-/** Add a produced slot of @a cargo with nothing else set. */
-inline void FixtureAddProduced(Industry *i, CargoType cargo) { openttd_test_industry_add_produced(i, cargo); }
 /** `i->stations_near`. */
 inline RustStationList<Station> FixtureStationsNear(const Industry *i) { return RustStationList<Station>(&i->stations_near); }
 /** The pool of subsidies. */
@@ -42,14 +38,8 @@ inline const auto &Subsidies() { return _subsidy_pool; }
 inline bool FixtureCanAllocateSubsidy() { return openttd_rust_pool_can_allocate(openttd_rust_subsidy_pool(), 1) != 0; }
 /** `new Subsidy(cargo_type, src, dst, remaining)`. */
 inline Subsidy *FixtureNewSubsidy(CargoType cargo_type, Source src, Source dst, uint16_t remaining) { return openttd_test_subsidy_new(&GetRustSharedServices(), cargo_type, src, dst, remaining); }
-/** `delete s`. */
-inline void FixtureDeleteSubsidy(Subsidy *s) { openttd_rust_subsidy_delete(s); }
 /** The pool of towns. */
 inline const auto &Towns() { return _town_pool; }
-/** `new Town(tile)`. */
-inline Town *FixtureNewTown(TileIndex tile = INVALID_TILE) { return openttd_test_town_new(&GetRustSharedServices(), tile.base()); }
-/** `delete t`. */
-inline void FixtureDeleteTown(Town *t) { openttd_rust_town_delete(t, &GetRustTownCommandServices()); }
 /** `t->GetOrCreateCargoSupplied(cargo)`. */
 inline TownSuppliedCargo &FixtureSupplied(Town *t, CargoType cargo) { return *openttd_test_town_supplied_entry(t, cargo); }
 /** `t->stations_near`. */
@@ -77,7 +67,6 @@ inline Industry *FixtureNewIndustry()
 inline void FixtureDeleteIndustry(Industry *i) { delete i; }
 inline void FixtureRegisterIndustry(IndustryType type, IndustryID id) { Industry::industries[type].insert(id); }
 inline void FixtureUnregisterIndustry(IndustryType type, IndustryID id) { Industry::industries[type].erase(id); }
-inline void FixtureAddProduced(Industry *i, CargoType cargo) { i->produced.emplace_back().cargo = cargo; }
 inline const auto &FixtureStationsNear(const Industry *i) { return i->stations_near; }
 using FixtureIndustry = Industry;
 struct FixtureSubsidyPool {
@@ -89,7 +78,6 @@ struct FixtureSubsidyPool {
 inline FixtureSubsidyPool Subsidies() { return {}; }
 inline bool FixtureCanAllocateSubsidy() { return Subsidy::CanAllocateItem(); }
 inline Subsidy *FixtureNewSubsidy(CargoType cargo_type, Source src, Source dst, uint16_t remaining) { return new Subsidy(cargo_type, src, dst, remaining); }
-inline void FixtureDeleteSubsidy(Subsidy *s) { delete s; }
 inline bool IsAwarded(const Subsidy *s) { return s->IsAwarded(); }
 inline Industry *GetIndustryByTile(TileIndex tile) { return Industry::GetByTile(tile); }
 inline uint16_t GetIndustryTypeCount(IndustryType type) { return Industry::GetIndustryTypeCount(type); }
@@ -101,12 +89,6 @@ struct FixtureTownPool {
 	static size_t GetNumItems() { return Town::GetNumItems(); }
 };
 inline FixtureTownPool Towns() { return {}; }
-inline Town *FixtureNewTown(TileIndex tile = INVALID_TILE)
-{
-	if (!Town::CanAllocateItem()) std::abort();
-	return new Town(tile);
-}
-inline void FixtureDeleteTown(Town *t) { delete t; }
 inline auto &FixtureSupplied(Town *t, CargoType cargo) { return t->GetOrCreateCargoSupplied(cargo); }
 inline const auto &FixtureStationsNear(const Town *t) { return t->stations_near; }
 inline Town *GetTownByTile(TileIndex tile) { return Town::GetByTile(tile); }

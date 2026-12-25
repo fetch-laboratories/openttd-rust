@@ -948,6 +948,8 @@ crate::abi::layouts! {
 }
 
 #[cfg(test)]
+mod evidence_tests;
+#[cfg(test)]
 mod tests {
     use super::{BaseEdge, LinkGraph};
     use crate::linkgraph_type::{EdgeUpdateMode, EdgeUpdateModes, NodeID};

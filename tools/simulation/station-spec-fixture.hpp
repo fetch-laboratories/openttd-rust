@@ -88,8 +88,6 @@ inline std::span<const uint8_t> FixtureStationLayout(const StationSpec &spec, ui
 	return it->second;
 }
 #endif
-/** `spec.layouts.size()`. */
-inline size_t FixtureStationLayoutCount(const StationSpec &spec) { return spec.layouts.size(); }
 /** `a.layouts == b.layouts`: the same keys, each with the same bytes. */
 inline bool FixtureStationLayoutsEqual(const StationSpec &a, const StationSpec &b)
 {

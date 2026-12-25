@@ -202,8 +202,6 @@
     "tools/simulation/stations.py | check_commands | C901": [35],
     "tools/simulation/stations.py | check_commands | PLR0912": [34],
     "tools/simulation/stations.py | check_commands | PLR0915": [75],
-    "tools/simulation/stations.py | check_spatial602 | C901": [13],
-    "tools/simulation/stations.py | check_spatial602 | PLR0912": [14],
     "tools/simulation/stations.py | prepare | C901": [27],
     "tools/simulation/stations.py | prepare | PLR0912": [24],
     "tools/simulation/stations.py | prepare | PLR0913": [7],

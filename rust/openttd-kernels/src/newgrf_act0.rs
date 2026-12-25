@@ -599,6 +599,8 @@ pub unsafe extern "C" fn openttd_rust_grf_change_info_activation(
 }
 
 #[cfg(test)]
+mod evidence_tests;
+#[cfg(test)]
 mod tests {
     use super::{read_badge_list, skip_badge_list};
     use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};

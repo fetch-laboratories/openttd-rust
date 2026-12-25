@@ -1901,29 +1901,6 @@ pub(crate) fn perform_station_tile_slope_check(
     );
 }
 
-/// `PerformStationTileSlopeCheck`, for the C++ facade.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_station_slope_check(
-    out: *mut CommandCost,
-    north_tile: u32,
-    cur_tile: u32,
-    statspec: *const StationSpec,
-    axis: u8,
-    plat_len: u8,
-    numtracks: u8,
-) {
-    perform_station_tile_slope_check(
-        out,
-        TileIndex::from_base(north_tile),
-        TileIndex::from_base(cur_tile),
-        statspec,
-        Axis::from_underlying(axis),
-        plat_len,
-        numtracks,
-    );
-}
-
 /// `GetStationSpec`: the station spec of a custom station tile, or null.
 pub(crate) fn get_station_spec(shared: &Shared, t: TileIndex) -> *const StationSpec {
     let world = World::new(shared);
@@ -2040,23 +2017,6 @@ pub(crate) fn trigger_station_animation(
             }
         }
     }
-}
-
-/// [`trigger_station_animation`], for the C++ facade.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_trigger_station(
-    st: *mut BaseStation,
-    trigger_tile: u32,
-    trigger: u8,
-    cargo_type: u8,
-) {
-    trigger_station_animation(
-        st,
-        TileIndex::from_base(trigger_tile),
-        StationAnimationTrigger::from_underlying(trigger),
-        CargoType::from_base(cargo_type),
-    );
 }
 
 /// `TriggerStationRandomisation`: trigger station randomisation. `st` is the station being
@@ -2456,6 +2416,8 @@ impl Clone for StationLayout {
     }
 }
 
+#[cfg(test)]
+pub(crate) mod evidence_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

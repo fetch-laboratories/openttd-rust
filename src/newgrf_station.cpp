@@ -201,23 +201,6 @@ uint16_t GetStationCallback(CallbackID callback, uint32_t param1, uint32_t param
 }
 
 /**
- * Check the slope of a tile of a new station.
- * @param north_tile Norther tile of the station rect.
- * @param cur_tile Tile to check.
- * @param statspec Station spec.
- * @param axis Axis of the new station.
- * @param plat_len Platform length.
- * @param numtracks Number of platforms.
- * @return Succeeded or failed command.
- */
-CommandCost PerformStationTileSlopeCheck(TileIndex north_tile, TileIndex cur_tile, const StationSpec *statspec, Axis axis, uint8_t plat_len, uint8_t numtracks)
-{
-	CommandCost result;
-	openttd_rust_station_slope_check(reinterpret_cast<OpenTTDCommandCost *>(&result), north_tile.base(), cur_tile.base(), statspec, axis, plat_len, numtracks);
-	return result;
-}
-
-/**
  * Draw representation of a station tile for GUI purposes.
  * @param x Position x of image.
  * @param y Position y of image.
@@ -300,11 +283,6 @@ bool DrawStationTile(int x, int y, RailType railtype, Axis axis, StationClassID 
 const StationSpec *GetStationSpec(TileIndex t)
 {
 	return openttd_rust_station_spec(t.base());
-}
-
-void TriggerStationAnimation(BaseStation *st, TileIndex trigger_tile, StationAnimationTrigger trigger, CargoType cargo_type)
-{
-	openttd_rust_trigger_station(st->record, trigger_tile.base(), to_underlying(trigger), cargo_type);
 }
 
 /**

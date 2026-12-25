@@ -1948,6 +1948,8 @@ pub(crate) mod fixture {
 }
 
 #[cfg(test)]
+mod evidence_tests;
+#[cfg(test)]
 mod tests {
     use super::{
         Airport, AirportScopeResolver, AirportTileScopeResolver, AirportTileSpec, BaseStation,

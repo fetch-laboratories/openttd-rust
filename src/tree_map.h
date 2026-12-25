@@ -162,30 +162,4 @@ inline TreeGrowthStage GetTreeGrowth(Tile t)
 	return static_cast<TreeGrowthStage>(GB(t.m5(), 0, 3));
 }
 
-/**
- * Make a tree-tile.
- *
- * This functions change the tile to a tile with trees and all information which belongs to it.
- *
- * @param t The tile to make a tree-tile from
- * @param type The type of the tree
- * @param count the number of trees
- * @param growth the growth stage
- * @param ground the ground type
- * @param density the density (not the number of trees)
- */
-inline void MakeTree(Tile t, TreeType type, uint count, TreeGrowthStage growth, TreeGround ground, uint density)
-{
-	SetTileType(t, MP_TREES);
-	SetTileOwner(t, OWNER_NONE);
-	SetWaterClass(t, ground == TREE_GROUND_SHORE ? WaterClass::Sea : WaterClass::Invalid);
-	t.m2() = ground << 6 | density << 4 | 0;
-	t.m3() = type;
-	t.m4() = 0 << 5 | 0 << 2;
-	t.m5() = count << 6 | to_underlying(growth);
-	SB(t.m6(), 2, 6, 0);
-	t.m7() = 0;
-	t.m8() = 0;
-}
-
 #endif /* TREE_MAP_H */

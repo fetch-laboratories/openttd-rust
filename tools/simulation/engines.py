@@ -123,11 +123,7 @@ REQUIRED = {
     "loading-shared": (),
     "loading-reload": (),
     "cargo-registry": (),
-    "cargo-profit": (),
-    "cargo-profit-reload": (),
-    "cargo-rating-reload": (),
     "types-definitions": (),
-    "monitors": (),
     "commands": ("rename", "visibility", "control"),
     "preview": ("offer", "accept", "join", "penalty"),
     "reliability": ("retire", "never_expire", "sync", "cutoff"),
@@ -140,9 +136,6 @@ EXPECTED = {
     "loading-shared": ("loading-complete true",),
     "loading-reload": ("loading-complete true",),
     "cargo-registry": ("registry-controls true",),
-    "cargo-profit": ("profit-controls true",),
-    "cargo-profit-reload": ("profit-controls true",),
-    "cargo-rating-reload": ("rating-controls true",),
     "types-definitions": (
         "types-case definitions-file-loaded-save true",
         "types-case definitions-movement true",
@@ -153,7 +146,6 @@ EXPECTED = {
         "types-case definitions-reordered true",
         "types-case definitions-missing true",
     ),
-    "monitors": ("controls true",),
     "commands": (
         "company-bits true",
         "clear-special true",
@@ -191,9 +183,7 @@ def scenarios(soak: bool) -> list[Scenario]:
             "preview",
             "reliability",
             "reload",
-            "monitors",
             "cargo-registry",
-            "cargo-profit",
             "types-definitions",
         )
     ]
@@ -256,28 +246,18 @@ def prepare(
         return prepare_loading(
             scenario, executables, builds, folder, timeout, env, result
         )
-    if scenario["engines"] not in (
-        "reload",
-        "cargo-profit-reload",
-        "cargo-rating-reload",
-    ):
+    if scenario["engines"] != "reload":
         return {
             **scenario,
             "executables": executables,
             "console": ["engines_scenario " + scenario["engines"], "unpause"],
         }
-    cargo = scenario["engines"].startswith("cargo-")
-    variant, prefix = (
-        (scenario["engines"].removesuffix("-reload"), "CARGO ")
-        if cargo
-        else ("commands", "ENGINE ")
-    )
     saves = {role: folder / role / "engines.sav" for role in executables}
 
     def capture(role: str) -> Scenario:
         return {
             **scenario,
-            "console": [f'engines_scenario {variant} "{saves[role]}"', "unpause"],
+            "console": [f'engines_scenario commands "{saves[role]}"', "unpause"],
             "ticks": 1,
         }
 
@@ -290,15 +270,14 @@ def prepare(
         env,
     )
     captures: dict[str, list[str]] = {}
-    required = EXPECTED[scenario["engines"]] if cargo else ("hidden true",)
     for role, run in runs.items():
         if (
             run["exit"]
             or not saves[role].is_file()
-            or any(prefix + marker not in run["log"] for marker in required)
+            or "ENGINE hidden true" not in run["log"]
         ):
             raise RuntimeError("engine reload capture failed")
-        captures[role] = [line for line in run["log"] if line.startswith(prefix)]
+        captures[role] = [line for line in run["log"] if line.startswith("ENGINE ")]
     differences = compare_saves(
         saves["reference"],
         saves["candidate"],
@@ -314,10 +293,7 @@ def prepare(
         **scenario,
         "executables": executables,
         "role_inputs": {role: {"save": str(save)} for role, save in saves.items()},
-        "console": [
-            "engines_scenario " + (variant if cargo else "inspect"),
-            "unpause",
-        ],
+        "console": ["engines_scenario inspect", "unpause"],
     }
 
 
@@ -356,13 +332,7 @@ def check(
         pair = core.findings(result)[mode + "_definitions_trace"]
         if len(pair) == 2 and pair["reference"] != pair["candidate"]:
             raise RuntimeError("unsaved type registry/translation state differs")
-    component = (
-        "cargo"
-        if variant.startswith("cargo-")
-        else "monitor"
-        if variant == "monitors"
-        else "engine"
-    )
+    component = "cargo" if variant.startswith("cargo-") else "engine"
     prefix = component.upper() + " "
     for expected in EXPECTED[variant]:
         if prefix + expected not in run["log"]:

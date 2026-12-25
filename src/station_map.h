@@ -280,17 +280,6 @@ static inline Roadside GetRoadWaypointRoadside(Tile tile)
 }
 
 /**
- * Set the decorations of a road waypoint.
- * @param tile The tile to change.
- * @param s    The new road decoration of the tile.
- */
-static inline void SetRoadWaypointRoadside(Tile tile, Roadside s)
-{
-	assert(IsRoadWaypointTile(tile));
-	SB(tile.m3(), 2, 2, to_underlying(s));
-}
-
-/**
  * Check if a road waypoint tile has snow/desert.
  * @param t The tile to query.
  * @return True if the tile has snow/desert.
@@ -299,16 +288,6 @@ static inline bool IsRoadWaypointOnSnowOrDesert(Tile t)
 {
 	assert(IsRoadWaypointTile(t));
 	return HasBit(t.m8(), 15);
-}
-
-/**
- * Toggle the snow/desert state of a road waypoint tile.
- * @param t The tile to change.
- */
-static inline void ToggleRoadWaypointOnSnowOrDesert(Tile t)
-{
-	assert(IsRoadWaypointTile(t));
-	ToggleBit(t.m8(), 15);
 }
 
 /**
@@ -408,18 +387,6 @@ inline bool IsBuoyTile(Tile t)
 inline bool IsHangarTile(Tile t)
 {
 	return IsTileType(t, MP_STATION) && IsHangar(t);
-}
-
-/**
- * Set the blocked state of the rail station
- * @pre HasStationRail(t)
- * @param t the station tile
- * @param b the blocked state
- */
-inline void SetStationTileBlocked(Tile t, bool b)
-{
-	assert(HasStationRail(t));
-	AssignBit(t.m3(), 0, b);
 }
 
 /**
@@ -565,30 +532,6 @@ inline uint GetCustomRoadStopSpecIndex(Tile t)
 {
 	assert(IsAnyRoadStopTile(t));
 	return GB(t.m8(), 0, 6);
-}
-
-/**
- * Set the random bits for a station tile.
- * @param t Tile to set random bits for.
- * @param random_bits The random bits.
- * @pre IsTileType(t, MP_STATION)
- */
-inline void SetStationTileRandomBits(Tile t, uint8_t random_bits)
-{
-	assert(IsTileType(t, MP_STATION));
-	SB(t.m3(), 4, 4, random_bits);
-}
-
-/**
- * Get the random bits of a station tile.
- * @param t Tile to query
- * @pre IsTileType(t, MP_STATION)
- * @return The random bits for this station tile.
- */
-inline uint8_t GetStationTileRandomBits(Tile t)
-{
-	assert(IsTileType(t, MP_STATION));
-	return GB(t.m3(), 4, 4);
 }
 
 /**

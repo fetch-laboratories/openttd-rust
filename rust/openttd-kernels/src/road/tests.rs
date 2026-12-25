@@ -87,6 +87,8 @@ mod controller {
         static VICTIMS: Cell<u32> = const { Cell::new(0) };
         /// The station whose rating a crash lowers.
         static RATED_STATION: Cell<*mut BaseStation> = const { Cell::new(std::ptr::null_mut()) };
+        /// The explosions a crash played.
+        static EXPLOSIONS: Cell<u32> = const { Cell::new(0) };
     }
     const VEHICLE_ID: VehicleID = VehicleID::from_base(17);
     const STATION: StationID = StationID::from_base(55);
@@ -129,40 +131,24 @@ mod controller {
     /// which restores the previous masks. Of the fixture's cargoes, [`BUS_CARGO`] is passengers
     /// and [`TRUCK_CARGO`] is mail.
     struct DefaultRoadTypes {
-        saved: (RoadTypes, RoadTypes),
+        _masks: crate::type_registry::DefaultRoadTypeMasks,
         _registry: crate::cargo_registry::TestCargoRegistry,
         _guard: std::sync::MutexGuard<'static, ()>,
     }
     impl DefaultRoadTypes {
         fn new() -> Self {
             let guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-            // Process-wide masks, serialized by the lock and restored on drop.
-            let saved = (
-                crate::type_registry::exchange_roadtypes_road(RoadTypes::from_element(
-                    RoadType::ROADTYPE_ROAD,
-                )),
-                crate::type_registry::exchange_roadtypes_tram(RoadTypes::from_element(
-                    RoadType::ROADTYPE_TRAM,
-                )),
-            );
             let cargo = |class| crate::cargotype::CargoSpec {
                 classes: crate::cargotype::CargoClasses::from_element(class),
                 ..crate::cargotype::CargoSpec::DEFAULT
             };
             Self {
-                saved,
+                _masks: crate::type_registry::DefaultRoadTypeMasks::new(),
                 _registry: crate::cargo_registry::TestCargoRegistry::new()
                     .spec(BUS_CARGO, cargo(crate::cargotype::CargoClass::Passengers))
                     .spec(TRUCK_CARGO, cargo(crate::cargotype::CargoClass::Mail)),
                 _guard: guard,
             }
-        }
-    }
-    impl Drop for DefaultRoadTypes {
-        fn drop(&mut self) {
-            // The lock is still held.
-            crate::type_registry::exchange_roadtypes_road(self.saved.0);
-            crate::type_registry::exchange_roadtypes_tram(self.saved.1);
         }
     }
 
@@ -343,6 +329,16 @@ mod controller {
         crate::news_func::testing::observe(None);
     }
 
+    /// `SndPlayVehicleFx(SND_12_EXPLOSION, v)` of a crash, which finds the rating lowered.
+    extern "C" fn explode_after_the_ratings(v: VehicleRef, sound: u16) {
+        let explosion =
+            crate::sound_type::SoundID::from(crate::sound_type::SoundFx::SND_12_EXPLOSION);
+        assert_eq!((v.index(), sound), (VEHICLE_ID, explosion.base()));
+        let rating = crate::station_service::fixture::rating(RATED_STATION.get());
+        assert_eq!(rating, 200 - 160);
+        EXPLOSIONS.set(EXPLOSIONS.get() + 1);
+    }
+
     /// The command that runs the named test alone in a child, with `case` in `var`.
     fn child(name: &str, var: &str, case: &str) -> std::process::Command {
         let mut command = std::process::Command::new(std::env::current_exe().unwrap());
@@ -356,7 +352,8 @@ mod controller {
     /// tile news: `STR_NEWS_ROAD_VEHICLE_CRASH_DRIVER` for one victim, otherwise
     /// `STR_NEWS_ROAD_VEHICLE_CRASH` with the victim count, `Accident` for the local
     /// company and `AccidentOther` otherwise; then the station ratings around, which
-    /// each effect still sees unchanged. Each case runs in a child, for its station index.
+    /// each effect still sees unchanged; then the explosion, where the setting has it. Each case
+    /// runs in a child, for its station index.
     #[test]
     #[expect(unsafe_code, reason = "indexes the child's station")]
     fn road_veh_crash_reports_events_then_news_before_the_ratings() {
@@ -391,9 +388,9 @@ mod controller {
             ..GROUND_VEHICLE
         }));
         let _map = crate::map_func::fixture::TestMap::new(6, 6);
-        static QUIET: bool = false;
+        static DISASTER_SOUND: bool = true;
         let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
-            disaster_sound: &raw const QUIET,
+            disaster_sound: &raw const DISASTER_SOUND,
             ..crate::settings_type::SettingAddresses::NULL
         }));
         let (station_pool, st) = crate::test_kit::TestStations::rated(RATED, TILE, owner);
@@ -410,8 +407,14 @@ mod controller {
         // SAFETY: The fixture's shared table; the child's station index is its own.
         unsafe { crate::station::spatial::openttd_rust_station_rebuild_index(f.leaves.shared) };
         let ground = Box::leak(Box::new(GroundServices { physics }));
+        let vehicle = Box::leak(Box::new(crate::vehicle::VehicleServices {
+            play_sound: explode_after_the_ratings,
+            // SAFETY: The fixture's leaked table.
+            ..unsafe { std::ptr::read(f.leaves.vehicle) }
+        }));
         let leaves = Leaves {
             ground,
+            vehicle,
             ..*f.leaves
         };
         f.leaves = Box::leak(Box::new(leaves));
@@ -480,6 +483,7 @@ mod controller {
         crate::news_func::testing::observe(None);
         assert_eq!(take(), expected);
         assert_eq!(crate::station_service::fixture::rating(st), 200 - 160);
+        assert_eq!(EXPLOSIONS.get(), 1);
     }
 
     extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {

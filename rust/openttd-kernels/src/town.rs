@@ -19,7 +19,7 @@
 //! (`check_if_authority_allows_new_station`, `check_for_town_rating`, `max_town_noise`), rating
 //! test mode and mutations (`set_town_rating_test_mode`, `change_town_rating`), simulation loops
 //! (`tick_all`, `economy_towns_monthly`), town road-type and population/transported queries, and
-//! `extern "C"` exports (`openttd_rust_town_*` and `openttd_test_town_stations`).
+//! `extern "C"` exports (`openttd_rust_town_*`).
 //!
 //! Submodules:
 //! - `commands`: town commands, authority actions, and ordered deletion.
@@ -3049,20 +3049,6 @@ pub(crate) unsafe fn economy_towns_monthly(
         crate::window_func::set_window_dirty(WindowClass::WC_TOWN_VIEW, WindowNumber::from(t));
     }
 }
-/// Native fixture observes the real station-count and monthly-rating consumers.
-#[cfg(feature = "native-test-support")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_town_stations(
-    leaves: *const Leaves,
-    services: *const Services,
-    town: u32,
-) -> u32 {
-    let t = TownID::from_base(town as u16);
-    let e = engine(leaves, services).bind(TOWN_POOL.get(t));
-    let count = e.count_active_stations();
-    e.update_town_rating(t);
-    count
-}
 /// `_town_rating_test` and `_town_test_ratings`; the town rating is in test-mode
 /// while `depth` is not zero.
 #[derive(Default)]
@@ -3226,6 +3212,9 @@ crate::abi::layouts! {
 
 #[cfg(test)]
 pub(crate) mod tests;
+
+#[cfg(test)]
+mod activity_tests;
 
 #[cfg(test)]
 mod command_tests;
