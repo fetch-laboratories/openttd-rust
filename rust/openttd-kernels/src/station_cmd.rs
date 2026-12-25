@@ -4881,9 +4881,10 @@ impl PackCommand for CmdRemoveFromRailStation {
 impl Ctx<'_> {
     /// `IsPossibleDockingTile`.
     fn is_possible_docking_tile(&self, t: TileIndex) -> bool {
-        match crate::map_func::World::new(self.shared).kind(t) {
+        let world = crate::map_func::World::new(self.shared);
+        native_assert!(world.assertions() => world.is_valid_tile(t));
+        match world.kind(t) {
             TileType::MP_WATER => {
-                let world = crate::map_func::World::new(self.shared);
                 if world.is_lock(t) && world.get_lock_part(t) == LockPart::Middle {
                     return false;
                 }
@@ -5002,6 +5003,9 @@ impl Ctx<'_> {
     /// tiles around a removed dock, if the tile has no neighbours which would
     /// keep it as a docking tile.
     fn clear_docking_tiles_checking_neighbours(&self, tile: TileIndex) {
+        let world = crate::map_func::World::new(self.shared);
+        native_assert!(world.assertions() => world.is_valid_tile(tile));
+
         /* Clear and maybe re-set docking tile */
         for d in DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END) {
             let docking_tile = tile + self.map().tile_offs_by_diag_dir(d);
@@ -6353,6 +6357,55 @@ mod docking_tests {
             },
             6,
         );
+    }
+
+    /// `IsPossibleDockingTile` and `ClearDockingTilesCheckingNeighbours` assert
+    /// `IsValidTile` first: a void tile fails each check once under the native assertion policy
+    /// only, a clear tile never, and neither is a docking tile.
+    #[test]
+    #[expect(unsafe_code, reason = "builds the context over the test's tables")]
+    fn docking_checks_assert_a_valid_tile_under_the_policy_only() {
+        if crate::services_assert::isolate_test_record(
+            "station_cmd::docking_tests::docking_checks_assert_a_valid_tile_under_the_policy_only",
+        ) {
+            return;
+        }
+        let void = TileIndex::from_base(63 * 64 + 5);
+        let clear = TileIndex::from_base(5 * 64 + 5);
+        for assertions in [true, false] {
+            let map = fixture::TestMap::with_assertions(6, 6, assertions);
+            map.with_world(|world| crate::void_map::make_void(world, void, || true));
+            let shared = crate::test_kit::leak(crate::services::Services {
+                map: fixture::statics(),
+                movement: crate::test_kit::leak(crate::test_tables::MOVEMENT),
+                ..crate::test_tables::SHARED
+            });
+            let table = super::CommandServicesTable {
+                shared,
+                cost: &crate::test_tables::COMMAND_COSTS,
+                command: &crate::test_tables::COMMANDS,
+                ..crate::test_tables::STATION_COMMANDS
+            };
+            // SAFETY: Every table outlives the context; no map reset occurs.
+            let ctx = unsafe { super::Ctx::new(&raw const table) };
+            for (tile, failures) in [(clear, 0), (void, usize::from(assertions))] {
+                crate::services_assert::clear_failures();
+                assert!(!ctx.is_possible_docking_tile(tile));
+                assert_eq!(
+                    crate::services_assert::take_failure_count(),
+                    failures,
+                    "possible, tile {}, policy {assertions}",
+                    tile.base()
+                );
+                ctx.clear_docking_tiles_checking_neighbours(tile);
+                assert_eq!(
+                    crate::services_assert::take_failure_count(),
+                    failures,
+                    "clear, tile {}, policy {assertions}",
+                    tile.base()
+                );
+            }
+        }
     }
 
     /// `AirportGetNearestTown` asserts `Town::GetNumItems() > 0` first. With no town
