@@ -3,9 +3,10 @@
 #ifndef RUST_BASE_MEDIA_FFI_H
 #define RUST_BASE_MEDIA_FFI_H
 #include "../3rdparty/md5/md5.h"
+#include "byte_span_ffi.h"
 #include "call_ffi.h"
 #include "owned_bytes.h"
-#include "string_services.h"
+#include "string_sink_ffi.h"
 #include "abi-record-base_media.h"
 struct GRFConfig;
 struct OpenTTDContentInfo;

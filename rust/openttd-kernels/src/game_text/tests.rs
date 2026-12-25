@@ -11,10 +11,9 @@ fn language(language: &[u8], lines: &[&[u8]]) -> LanguageStrings {
 }
 
 /// The game changes its language to `name`: the string 0 then, `None` for `STR_UNDEFINED`.
-#[expect(unsafe_code, reason = "calls the export as `ReadLanguagePack` does")]
 fn string_in(name: &[u8]) -> Option<Vec<u8>> {
-    // SAFETY: `name` outlives the call.
-    unsafe { openttd_rust_game_text_set_language(ByteSpan::of(name)) };
+    crate::language::testing::install_file(&[b"lang/", name, b".lng"].concat());
+    openttd_rust_game_text_reconsider_language();
     with_current(|gs| {
         gs.string(StringIndexInTab::from_base(0))
             .map(<[u8]>::to_vec)

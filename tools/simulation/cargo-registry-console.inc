@@ -11,7 +11,6 @@
 #endif
 #include "change-info-fixture.hpp"
 #include "economy_func.h"
-#include "newgrf_profiling.h"
 #include "grf-file-fixture.hpp"
 
 static void CargoRequire(bool good, int line) { if (!good) { fmt::print(stderr, "CARGO failure {}\n", line); std::abort(); } }

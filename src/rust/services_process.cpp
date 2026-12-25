@@ -5,16 +5,17 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file services_process.cpp Process-lifetime debug, encoded-string, news, script-event, script-object, window and framerate tables bound once for Rust. */
+/** @file services_process.cpp Process-lifetime encoded-string, news, script-event, script-object, text-collation, window and framerate tables bound once for Rust. */
 #include "../stdafx.h"
-#include "debug_ffi.h"
 #include "encoded_adapter.hpp"
 #include "framerate_ffi.h"
-#include "news_ffi.h"
+#include "news_table.h"
 #include "owned_bytes.h"
 #include "script_object_table.h"
 #include "service_table_check.hpp"
 #include "session_ffi.h"
+#include "string_services.h"
+#include "string_table.h"
 #include "window_ffi.h"
 #include "../console_func.h"
 #include "../console_type.h"
@@ -37,29 +38,13 @@
 #include "../widgets/vehicle_widget.h"
 #include "../window_func.h"
 #include "../window_type.h"
+#ifdef _WIN32
+#	include "../os/windows/win32.h"
+#endif
+#ifdef WITH_COCOA
+#	include "../os/macosx/string_osx.h"
+#endif
 #include "../safeguards.h"
-
-static const OpenTTDDebugServices _rust_debug_services{
-	.console = &_debug_console_level,
-	.desync = &_debug_desync_level,
-	.driver = &_debug_driver_level,
-	.fontcache = &_debug_fontcache_level,
-	.gamelog = &_debug_gamelog_level,
-	.grf = &_debug_grf_level,
-	.grf_msg = [](int severity, const char *message, size_t size) noexcept { GrfMsgI(severity, std::string(message, size)); },
-	.map = &_debug_map_level,
-	.misc = &_debug_misc_level,
-	.net = &_debug_net_level,
-	.oldloader = &_debug_oldloader_level,
-	.print = [](const char *category, size_t category_size, int level, const char *message, size_t size) noexcept { DebugPrint({category, category_size}, level, std::string(message, size)); },
-	.script = &_debug_script_level,
-	.sl = &_debug_sl_level,
-	.sprite = &_debug_sprite_level,
-	.yapf = &_debug_yapf_level,
-};
-/* Bound before main, so Rust Debug and GrfMsg see the native levels from the first message. */
-[[maybe_unused]] static const bool _rust_debug_bound = (openttd_rust_debug_bind(&_rust_debug_services), true);
-#include "abi-visit-OpenTTDDebugServices.hpp"
 
 /** An EncodedString that Rust encoded with GetEncodedStringWithArgs's encoding. */
 EncodedString RustEncodedString(std::string_view bytes)
@@ -131,7 +116,7 @@ static const OpenTTDNewsServices _rust_news_services{
 		AssertRustEncoded({.bytes = nullptr, .length = 0, .diagnostic_count = 0, .assertion_offset = 0, .assertion_length = length, .assertion_codepoint = codepoint, .apply = 0, .assertion_kind = 2}, {});
 	},
 	.company_news_company_name = [](const NewsAllocatedData *data, OpenTTDRustStringSink sink, void *target) noexcept { RustSinkString(sink, target, static_cast<const CompanyNewsInformation *>(data)->company_name); },
-	.company_news_information = [](uint32_t title, const Company *c, const Company *other) noexcept -> NewsAllocatedData * { return new CompanyNewsInformation(StringID{title}, c, other); },
+	.company_news_information = [](uint32_t title, const OpenTTDCompany *c, const OpenTTDCompany *other) noexcept -> NewsAllocatedData * { return new CompanyNewsInformation(StringID{title}, reinterpret_cast<const Company *>(c), reinterpret_cast<const Company *>(other)); },
 	.company_news_other_company_name = [](const NewsAllocatedData *data, OpenTTDRustStringSink sink, void *target) noexcept { RustSinkString(sink, target, static_cast<const CompanyNewsInformation *>(data)->other_company_name); },
 	.delete_industry_news = [](uint16_t industry) noexcept { DeleteIndustryNews(IndustryID{industry}); },
 	.delete_station_news = [](uint16_t station) noexcept { DeleteStationNews(StationID{station}); },
@@ -142,9 +127,6 @@ static const OpenTTDNewsServices _rust_news_services{
 		for (size_t i = 0; i < count; ++i) params[i] = RustStringParameter(args[i]);
 		RustSinkString(sink, target, GetStringWithArgs(StringID{string}, params));
 		std::destroy_n(params.data(), count);
-	},
-	.iconsole_print = [](uint16_t colour_code, OpenTTDByteSpan string) noexcept {
-		IConsolePrint(static_cast<TextColour>(colour_code), std::string_view{reinterpret_cast<const char *>(string.data), string.size});
 	},
 	.network_server_send_chat = [](uint8_t action, uint8_t type, int32_t dest, OpenTTDByteSpan msg, uint32_t from_id, int64_t data, bool from_admin) noexcept {
 		NetworkServerSendChat(static_cast<NetworkAction>(action), static_cast<DestType>(type), dest, {reinterpret_cast<const char *>(msg.data), msg.size}, static_cast<ClientID>(from_id), data, from_admin);
@@ -228,6 +210,29 @@ static const OpenTTDScriptObjectServices _rust_script_object_services{
 #include "abi-visit-OpenTTDScriptObjectServices.hpp"
 
 static_assert(GOID_NEWGRF_RESCANNED == 1);
+static const OpenTTDStringServices _rust_string_services{
+	.os_string_compare = []([[maybe_unused]] OpenTTDByteSpan s1, [[maybe_unused]] OpenTTDByteSpan s2) noexcept -> int32_t {
+#if defined(_WIN32)
+		return OTTDStringCompare(RustByteSpanView(s1), RustByteSpanView(s2));
+#elif defined(WITH_COCOA)
+		return MacOSStringCompare(RustByteSpanView(s1), RustByteSpanView(s2));
+#else
+		return 0;
+#endif
+	},
+	.os_string_contains = []([[maybe_unused]] OpenTTDByteSpan str, [[maybe_unused]] OpenTTDByteSpan value, [[maybe_unused]] bool case_insensitive) noexcept -> int32_t {
+#if defined(_WIN32)
+		return Win32StringContains(RustByteSpanView(str), RustByteSpanView(value), case_insensitive);
+#elif defined(WITH_COCOA)
+		return MacOSStringContains(RustByteSpanView(str), RustByteSpanView(value), case_insensitive);
+#else
+		return -1;
+#endif
+	},
+};
+[[maybe_unused]] static const bool _rust_string_bound = (openttd_rust_string_bind(&_rust_string_services), true);
+#include "abi-visit-OpenTTDStringServices.hpp"
+
 static_assert(WC_GOAL_QUESTION == 13 && WC_TOWN_AUTHORITY == 22 && WC_VEHICLE_DETAILS == 23 && WC_VEHICLE_REFIT == 24 && WC_VEHICLE_ORDERS == 25 && WC_VEHICLE_TIMETABLE == 27);
 static_assert(WC_COMPANY_COLOUR == 28 && WC_SELECT_STATION == 30 && WC_TOWN_DIRECTORY == 32 && WC_SIGN_LIST == 36 && WC_GOALS_LIST == 38 && WC_STORY_BOOK == 39);
 static_assert(WC_STATION_LIST == 40 && WC_TRAINS_LIST == 41 && WC_ROADVEH_LIST == 42 && WC_SHIPS_LIST == 43 && WC_AIRCRAFT_LIST == 44 && WC_TOWN_VIEW == 45);
@@ -273,4 +278,4 @@ const OpenTTDFramerateServices &GetRustFramerateServices() noexcept { return _ru
 [[maybe_unused]] static const bool _rust_framerate_bound = (openttd_rust_framerate_bind(&_rust_framerate_services), true);
 #include "abi-visit-OpenTTDFramerateServices.hpp"
 /** The tables bound once for the process. */
-bool CheckAbi_debug() { return AbiServicesComplete(_rust_debug_services) && AbiServicesComplete(_rust_framerate_services) && AbiServicesComplete(_rust_news_services) && AbiServicesComplete(_rust_script_event_services) && AbiServicesComplete(_rust_script_object_services) && AbiServicesComplete(_rust_window_services); }
+bool CheckAbi_process() { return AbiServicesComplete(_rust_framerate_services) && AbiServicesComplete(_rust_news_services) && AbiServicesComplete(_rust_script_event_services) && AbiServicesComplete(_rust_script_object_services) && AbiServicesComplete(_rust_string_services) && AbiServicesComplete(_rust_window_services); }

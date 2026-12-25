@@ -112,7 +112,6 @@ add_files(
     company_gui.h
     company_manager_face.h
     company_type.h
-    console.cpp
     console_cmds.cpp
     console_func.h
     console_gui.cpp
@@ -236,6 +235,11 @@ add_files(
     landscape.cpp
     rust/company_identity_adapter.cpp
     rust/company_adapter.cpp
+    rust/console_ffi.h
+    rust/console_services.cpp
+    rust/console_table.h
+    rust/news_table.h
+    rust/string_sink_ffi.h
     rust/services_constants.cpp
     rust/services_commands.cpp
     rust/services_process.cpp
@@ -325,8 +329,6 @@ add_files(
     newgrf_industrytiles.h
     newgrf_object.cpp
     newgrf_object.h
-    newgrf_profiling.cpp
-    newgrf_profiling.h
     newgrf_properties.h
     newgrf_railtype.cpp
     newgrf_railtype.h
@@ -495,7 +497,6 @@ add_files(
     string_base.h
     string_func.h
     string_type.h
-    stringfilter.cpp
     stringfilter_type.h
     strings.cpp
     strings_func.h

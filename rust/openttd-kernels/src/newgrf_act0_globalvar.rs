@@ -77,14 +77,10 @@ fn read_dword_as_string(reader: &mut ByteReader) -> Result<([u8; 4], usize), OTT
 
 /// The lambda of property 0x0A, with the currency's index as its capture:
 /// `_currency_specs[curidx].name = str; _currency_specs[curidx].code.clear()`.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "the capture holds an index below CURRENCY_END"
-)]
-fn store_currency_name(shared: &Shared, curidx: *mut c_void, str: StringID) {
-    let currency = currency_spec(shared, curidx.addr() as u32);
+fn store_currency_name(_: &Shared, curidx: *mut c_void, str: StringID) {
+    let currency = currency_spec(curidx.addr());
     currency.set_name(str);
-    currency.code_clear();
+    currency.set_code(b"");
 }
 
 /// `GlobalVarChangeInfo`: define properties for global variables.
@@ -179,7 +175,6 @@ pub(crate) fn global_var_change_info(
         _ => {}
     }
 
-    let shared = grffile.shared();
     let currency_end = u32::from(Currencies::CURRENCY_END.to_underlying());
 
     // Properties which are handled per item
@@ -230,7 +225,7 @@ pub(crate) fn global_var_change_info(
                     /* TTDPatch uses a multiple of 1000 for its conversion calculations,
                      * which OTTD does not. For this reason, divide grf value by 1000,
                      * to be compatible */
-                    currency_spec(shared, curidx).set_rate((rate / 1000) as u16);
+                    currency_spec(curidx as usize).set_rate((rate / 1000) as u16);
                 } else {
                     grf_msg!(
                         1,
@@ -246,7 +241,7 @@ pub(crate) fn global_var_change_info(
                 let options = u32::from(buf.read_word()?);
 
                 if curidx < currency_end {
-                    let currency = currency_spec(shared, curidx);
+                    let currency = currency_spec(curidx as usize);
                     let (separator, length) = str_make_valid_fixed::<1>(&[gb(options, 0, 8) as u8]);
                     currency.set_separator(&separator[..length]);
                     /* By specifying only one bit, we prevent errors,
@@ -267,7 +262,7 @@ pub(crate) fn global_var_change_info(
                 let (prefix, length) = read_dword_as_string(buf)?;
 
                 if curidx < currency_end {
-                    currency_spec(shared, curidx).set_prefix(&prefix[..length]);
+                    currency_spec(curidx as usize).set_prefix(&prefix[..length]);
                 } else {
                     grf_msg!(
                         1,
@@ -283,7 +278,7 @@ pub(crate) fn global_var_change_info(
                 let (suffix, length) = read_dword_as_string(buf)?;
 
                 if curidx < currency_end {
-                    currency_spec(shared, curidx).set_suffix(&suffix[..length]);
+                    currency_spec(curidx as usize).set_suffix(&suffix[..length]);
                 } else {
                     grf_msg!(
                         1,
@@ -299,7 +294,7 @@ pub(crate) fn global_var_change_info(
                 let year_euro = CalendarYear::from_base(i32::from(buf.read_word()?));
 
                 if curidx < currency_end {
-                    currency_spec(shared, curidx).set_to_euro(year_euro);
+                    currency_spec(curidx as usize).set_to_euro(year_euro);
                 } else {
                     grf_msg!(
                         1,
@@ -412,7 +407,7 @@ fn language_property(
 ) -> Result<(), OTTDByteReaderSignal> {
     let curidx = id; // The current index, i.e. language.
     let lang = if curidx < MAX_LANG {
-        get_language(grffile.shared(), curidx as u8)
+        get_language(curidx as u8)
     } else {
         None
     };
@@ -461,7 +456,7 @@ fn language_property(
         }
 
         if prop == 0x13 {
-            let openttd_id = lang.get_gender_index(name);
+            let openttd_id = lang.header.get_gender_index(name);
             if openttd_id >= MAX_NUM_GENDERS {
                 grf_msg!(
                     1,
@@ -472,7 +467,7 @@ fn language_property(
                 grffile.language_map_gender_map_push_back(curidx as u8, newgrf_id, openttd_id);
             }
         } else {
-            let openttd_id = lang.get_case_index(name);
+            let openttd_id = lang.header.get_case_index(name);
             if openttd_id >= MAX_NUM_CASES {
                 grf_msg!(
                     1,

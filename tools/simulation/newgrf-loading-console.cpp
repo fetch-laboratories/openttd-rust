@@ -543,7 +543,7 @@ static void Action0Records(const char *phase)
 	}
 	for (uint i : {12, 20}) {
 		const CurrencySpec &c = _currency_specs[i];
-		fmt::print(stderr, "LOADING act0 {} currency {} {} {} {} {} {} {} {} {}\n", phase, i, c.rate, HexOrDash(c.separator), c.to_euro, HexOrDash(c.prefix), HexOrDash(c.suffix), HexOrDash(c.code), c.symbol_pos, c.name);
+		fmt::print(stderr, "LOADING act0 {} currency {} {} {} {} {} {} {} {} {}\n", phase, i, c.rate, HexOrDash(FixtureView(c.separator)), c.to_euro, HexOrDash(FixtureView(c.prefix)), HexOrDash(FixtureView(c.suffix)), HexOrDash(FixtureView(c.code)), c.symbol_pos, c.name);
 	}
 	for (uint16_t local = 0; local < 2; local++) {
 		const ObjectSpec *spec = nullptr;

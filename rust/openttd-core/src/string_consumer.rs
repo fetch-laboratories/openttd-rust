@@ -136,6 +136,13 @@ macro_rules! impl_integer {
     };
 }
 impl_integer!(i32, u32, usize);
+impl Integer for u64 {
+    const WIDTH: u8 = 64;
+    const SIGNED: bool = false;
+    fn from_bits(bits: u64) -> Self {
+        bits
+    }
+}
 
 /// Parse data from a string / buffer.
 #[derive(Clone, Copy, Debug)]
@@ -185,6 +192,40 @@ impl<'a> StringConsumer<'a> {
         }
         self.read(decoded.length);
         Some(decoded.codepoint)
+    }
+
+    /// `ReadUtf8`: read a UTF-8 character, and advance the reader, even if no valid data was
+    /// present; then the character is the default `?`. `log_error` takes the text of
+    /// `StringConsumer::LogError`, at the end of the data.
+    pub fn read_utf8(&mut self, log_error: impl FnOnce(&str)) -> u32 {
+        self.try_read_utf8().unwrap_or_else(|| {
+            if self.src.is_empty() {
+                log_error("Source buffer too short: 1 > 0");
+            }
+            self.read(1); // advance at least one byte
+            u32::from(b'?')
+        })
+    }
+
+    /// `ReadUtf8If`: check whether the next UTF-8 char matches `c`, and skip it.
+    pub fn read_utf8_if(&mut self, c: u32) -> bool {
+        let decoded = utf8::decode(self.src);
+        let matched = decoded.length > 0 && decoded.codepoint == c;
+        if matched {
+            self.read(decoded.length);
+        }
+        matched
+    }
+
+    /// `ReadUntilCharNotIn`: read 8-bit chars, while they are in `chars`, until they are not;
+    /// and advance reader.
+    pub fn read_until_char_not_in(&mut self, chars: &[u8]) -> &'a [u8] {
+        self.read(find_char_not_in(self.src, chars))
+    }
+
+    /// `SkipUntilCharIn`: skip 8-bit chars, while they are not in `chars`, until they are.
+    pub fn skip_until_char_in(&mut self, chars: &[u8]) {
+        self.read(find_char_in(self.src, chars));
     }
 
     /// `ReadUntilCharIn`: read 8-bit chars, while they are not in `chars`, until they are; and

@@ -5,8 +5,6 @@
 #include <string>
 #include <string_view>
 #include "byte_span_ffi.h"
-/** Receives the bytes of a string during the call that produced it. */
-using OpenTTDRustStringSink = void (*)(void *target, const uint8_t *bytes, size_t length) noexcept;
 /** The bytes of a text, for a call that keeps none of them. */
 inline OpenTTDByteSpan RustByteSpan(std::string_view text) { return {reinterpret_cast<const uint8_t *>(text.data()), text.size()}; }
 /** The text of the bytes that Rust lends. */

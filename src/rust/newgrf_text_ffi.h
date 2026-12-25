@@ -1,18 +1,12 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file newgrf_text_table.h GRF text table and language selection; only the C++ that fills or calls the text table includes this header. */
-#ifndef RUST_NEWGRF_TEXT_TABLE_H
-#define RUST_NEWGRF_TEXT_TABLE_H
+/** @file newgrf_text_ffi.h GRF text table and language selection, which Rust owns (`newgrf_text.rs`). */
+#ifndef RUST_NEWGRF_TEXT_FFI_H
+#define RUST_NEWGRF_TEXT_FFI_H
 #include "byte_span_ffi.h"
 #include "../newgrf_text_type.h"
-#include "service_table_check.hpp"
-struct OpenTTDGrfTextServices {
-	uint8_t (*num_cases)() noexcept OPENTTD_SERVICE_DEFAULT(num_cases);
-	uint8_t (*num_genders)() noexcept OPENTTD_SERVICE_DEFAULT(num_genders);
-};
-const OpenTTDGrfTextServices &GetRustGrfTextServices() noexcept;
 struct OpenTTDSharedServices;
 extern "C" {
-void openttd_rust_grf_text_translate(const OpenTTDGrfTextServices *, uint32_t, uint8_t, bool, const uint8_t *, size_t, uint32_t, void *, void (*)(void *, const uint8_t *, size_t) noexcept);
+void openttd_rust_grf_text_translate(uint32_t, uint8_t, bool, const uint8_t *, size_t, uint32_t, void *, void (*)(void *, const uint8_t *, size_t) noexcept);
 uint32_t openttd_rust_grf_text_id(uint32_t, uint32_t);
 uint32_t openttd_rust_grf_text_map(uint32_t, uint32_t);
 OpenTTDByteSpan openttd_rust_grf_text_get(const OpenTTDSharedServices *, size_t, uint32_t *);
