@@ -70,7 +70,6 @@ pub struct IndustryServices {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct GroundServices {
-    pub road: *const ground::RoadServices,
     pub road_command: *const crate::road_cmd::CommandContext,
     pub water: *const water::WaterServices,
     pub climate: crate::landscape_type::LandscapeType,
@@ -271,7 +270,6 @@ unsafe fn run_batch<const AMBIENT: bool>(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDGroundLoopServices" ["landscape"] => GroundServices {
-        road,
         road_command,
         water,
         climate,
@@ -481,7 +479,6 @@ mod comparison_tests {
                 generation: ptr::null(),
             },
             ground: GroundServices {
-                road: ptr::null(),
                 road_command: ptr::null(),
                 water: ptr::null(),
                 climate: crate::landscape_type::LandscapeType::from_underlying(0),
@@ -823,7 +820,6 @@ mod comparison_tests {
                     generation: ptr::null(),
                 },
                 ground: GroundServices {
-                    road: ptr::null(),
                     road_command: ptr::null(),
                     water: ptr::null(),
                     climate: crate::landscape_type::LandscapeType::from_underlying(0),

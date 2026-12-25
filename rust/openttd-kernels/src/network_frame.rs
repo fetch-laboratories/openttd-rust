@@ -75,7 +75,7 @@ crate::abi::service_table! {
         /// The Rust handler of a native authentication handler.
         pub auth_owner: extern "C" fn(*const crate::network_crypto::NetworkAuthenticationHandler) -> *mut crate::auth::OpenTTDAuthHandler,
         /// The client table.
-        pub client: &'static crate::network_client::Services = &crate::test_tables::NETWORK_CLIENT,
+        pub client: &'static crate::network_client::Services = &crate::network_client::Services::TEST_TABLE,
         /// `my_client` as a `NetworkGameSocketHandler *`.
         pub client_game: extern "C" fn() -> *mut socket::GameSocket,
         /// The network command table.

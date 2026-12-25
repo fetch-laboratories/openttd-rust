@@ -144,9 +144,6 @@ pub(crate) mod tables {
     /// The engine of [`train_leaves`]: a road engine without a `NewGRF`.
     pub(crate) const PLAIN_ENGINE: crate::engine_type::EngineID =
         crate::engine_type::EngineID::from_base(0);
-    extern "C" fn no_speed_limit(_: crate::road_type::RoadType) -> u16 {
-        0
-    }
     /// A train table whose ground vehicle table marks the vehicles of [`on_plain_road`] dirty,
     /// calling `viewport` for each part.
     pub(crate) fn train_leaves(
@@ -154,10 +151,7 @@ pub(crate) mod tables {
     ) -> &'static crate::train::Leaves {
         let shared: &'static Shared = leak(Shared {
             map: crate::map_func::fixture::statics(),
-            movement: leak(crate::movement::MovementServices {
-                road_type_speed: no_speed_limit,
-                ..tt::MOVEMENT
-            }),
+            movement: leak(tt::MOVEMENT),
             settings: leak(crate::settings_type::SettingAddresses {
                 roadveh_slope_steepness: leak(0),
                 ..crate::settings_type::SettingAddresses::NULL

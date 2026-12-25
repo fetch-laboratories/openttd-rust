@@ -630,11 +630,7 @@ impl<'a> Game<'a> {
     }
     /// `Rail90DegTurnDisallowed(rt1, rt2)` with the default `_settings_game.pf.forbid_90_deg`.
     fn rail_90_deg_turn_disallowed(&self, rt1: RailType, rt2: RailType) -> bool {
-        (self.pbs().0.rail90)(
-            rt1.to_underlying(),
-            rt2.to_underlying(),
-            self.services.settings().forbid_90_deg(),
-        )
+        crate::rail::rail_90_deg_turn_disallowed(rt1, rt2, self.services.settings().forbid_90_deg())
     }
     /// `GetTileRailType(tile)`.
     fn get_tile_rail_type(&self, tile: TileIndex) -> RailType {
@@ -884,9 +880,10 @@ impl Game<'_> {
                 /* Do not count powered wagons for the compatible railtypes, as wagons always
                 have railtype normal */
                 if e_u.rail_veh_info().power() > 0 {
-                    this.set_compatible_railtypes(this.compatible_railtypes().with(
-                        crate::rail::get_all_powered_rail_types(self.services, u.railtypes()),
-                    ));
+                    this.set_compatible_railtypes(
+                        this.compatible_railtypes()
+                            .with(crate::rail::get_all_powered_rail_types(u.railtypes())),
+                    );
                 }
 
                 /* Some electric engines can be allowed to run on normal rail. It happens to all
@@ -1200,11 +1197,9 @@ impl Game<'_> {
 
         if max_speed != ABSOLUTE_MAX_SPEED {
             /* Apply the current railtype's curve speed advantage */
-            let curve_speed = crate::rail::get_rail_type_info(
-                self.services,
-                self.world().get_rail_type(this.vehicle().tile()),
-            )
-            .curve_speed();
+            let curve_speed =
+                crate::rail::get_rail_type_info(self.world().get_rail_type(this.vehicle().tile()))
+                    .curve_speed();
             max_speed =
                 max_speed.wrapping_add((max_speed / 2).wrapping_mul(i32::from(curve_speed)));
 

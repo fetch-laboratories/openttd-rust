@@ -21,7 +21,6 @@ struct OpenTTDTownCommandServices;
 struct OpenTTDTownFoundingFrame {
 	std::exception_ptr cancellation;
 	Money extra_money = 0;
-	TownID town_id = TownID::Invalid();
 };
 /** Only set_progress/increase_progress can signal ordinary cancellation. Each
  * catches AbortGenerateWorldSignal in the native frame; Rust drops scratch and
@@ -30,10 +29,11 @@ struct OpenTTDTownFoundingFrame {
 /** Strong native IDs cross only as their documented wire representations:
  * TileIndex uint32_t, TownID uint16_t, CompanyID uint8_t. Native wrappers
  * explicitly construct IDs and expose .base(); enums retain their native type. */
-#include "abi-table-town_founding.h"
+/** Defined in the generated table header, which only the C++ that fills it includes. */
+struct OpenTTDTownFoundingServices;
 const OpenTTDTownFoundingServices &GetRustTownFoundingServices() noexcept;
 extern "C" {
-void openttd_rust_town_found(const OpenTTDTownFoundingServices *, const OpenTTDRoadCommandContext *, OpenTTDTownFoundingFrame *, OpenTTDCommandCost *, uint32_t, TownSize, bool, TownLayout, bool, uint32_t, OpenTTDByteSpan, uint16_t);
+uint16_t openttd_rust_town_found(const OpenTTDTownFoundingServices *, const OpenTTDRoadCommandContext *, OpenTTDTownFoundingFrame *, OpenTTDCommandCost *, uint32_t, TownSize, bool, TownLayout, bool, uint32_t, OpenTTDByteSpan, uint16_t);
 uint openttd_rust_town_default_number(const OpenTTDTownFoundingServices *);
 uint8_t openttd_rust_town_generate_abi(const OpenTTDTownFoundingServices *, const OpenTTDRoadCommandContext *, OpenTTDTownFoundingFrame *, TownLayout, bool, uint, bool *);
 extern "C++" inline bool openttd_rust_town_generate(const OpenTTDTownFoundingServices *a0, const OpenTTDRoadCommandContext *a1, OpenTTDTownFoundingFrame *a2, TownLayout a3, bool a4, uint a5, bool *a6) { return openttd_rust_town_generate_abi(a0, a1, a2, a3, a4, a5, a6) != 0; }

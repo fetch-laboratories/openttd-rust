@@ -608,6 +608,26 @@ pub(crate) fn isolate_test_ends(name: &str, code: i32, marker: &str) -> bool {
     true
 }
 
+/// Run a test in a separate process that must end at [`crate::error_func::terminate`] with the
+/// text `what`. Return true in the parent; the child, which binds nothing, returns false to
+/// execute the test body.
+#[cfg(test)]
+pub(crate) fn isolate_test_terminates(name: &str, what: &str) -> bool {
+    const CHILD: &str = "OPENTTD_TERMINATING_TEST_CHILD";
+    if std::env::var(CHILD).ok().as_deref() == Some(name) {
+        return false;
+    }
+    let (status, stdout, stderr) = run_isolated_child(CHILD, name);
+    assert!(
+        !status.success()
+            && stdout.contains("running 1 test")
+            && stderr.contains(&format!("what():  {what}\n")),
+        "isolated test {name} did not run and terminate with {what:?}: \
+         {status:?}\n{stdout}{stderr}",
+    );
+    true
+}
+
 /// Exit code of `isolate_test_not_reached`'s child at the native `NOT_REACHED`.
 #[cfg(test)]
 const NOT_REACHED_EXIT_CODE: i32 = 87;

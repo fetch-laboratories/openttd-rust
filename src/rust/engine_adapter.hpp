@@ -14,7 +14,9 @@
 #include "engine_services.h"
 #include "presentation_services.h"
 #include "environment_services.h"
-#include "type_availability_services.h"
+#include "type_availability_ffi.h"
+#include "../rail.h"
+#include "../road.h"
 #include "engine_capabilities_ffi.h"
 #include "company_identity_ffi.h"
 static_assert(sizeof(EngineID) == sizeof(uint16_t) && sizeof(StringID) == sizeof(uint32_t));
@@ -24,16 +26,6 @@ const OpenTTDTypeAvailabilityServices &GetRustTypeAvailabilityServices() noexcep
 		.capabilities = &GetRustEngineCapabilitiesServices(),
 		.environment = &GetRustEnvironmentServices(),
 		.identity = &GetRustCompanyIdentityServices(),
-		.road_badges = [](const RoadTypeInfo *rti) noexcept -> OpenTTDBadgeSpan { return {rti->badges.data(), rti->badges.size()}; },
-		.road_cost_multiplier = [](const RoadTypeInfo *rti) noexcept { return rti->cost_multiplier; },
-		.road_flags = [](const RoadTypeInfo *rti) noexcept { return rti->flags.base(); },
-		.road_info = [](RoadType rt) noexcept { return GetRoadTypeInfo(rt); },
-		.road_introduces_roadtypes = [](const RoadTypeInfo *rti) noexcept { return rti->introduces_roadtypes.base(); },
-		.road_introduction_date = RustRoadTypeIntroductionDate,
-		.road_introduction_required_roadtypes = [](const RoadTypeInfo *rti) noexcept { return rti->introduction_required_roadtypes.base(); },
-		.road_label = [](const RoadTypeInfo *rti) noexcept { return rti->label; },
-		.road_maintenance_multiplier = [](const RoadTypeInfo *rti) noexcept { return rti->maintenance_multiplier; },
-		.road_powered_roadtypes = [](const RoadTypeInfo *rti) noexcept { return rti->powered_roadtypes.base(); },
 		.shared = &GetRustSharedServices(),
 	};
 	return services;

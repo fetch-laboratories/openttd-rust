@@ -6,6 +6,7 @@
 #include "byte_span_ffi.h"
 #include "rust_vector.h"
 #include "owned_bytes.h"
+#include "string_services.h"
 #include "abi-record-script_info.h"
 
 struct OpenTTDContentInfo;
@@ -50,8 +51,5 @@ void OPENTTD_RUST_CALL openttd_rust_ai_config_swap(uint8_t a, uint8_t b);
 
 OpenTTDScriptConfig *OPENTTD_RUST_CALL openttd_rust_game_config_get(uint8_t source);
 }
-
-/** A byte span over a view, for the duration of a call. */
-inline OpenTTDByteSpan ScriptInfoSpan(std::string_view text) { return {reinterpret_cast<const uint8_t *>(text.data()), text.size()}; }
 
 #endif /* RUST_SCRIPT_INFO_FFI_H */

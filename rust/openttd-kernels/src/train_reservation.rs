@@ -162,10 +162,6 @@ impl<'a> Game<'a> {
             true,
         )
     }
-    /// `GetAllCompatibleRailTypes(railtypes)`.
-    fn get_all_compatible_rail_types(&self, railtypes: RailTypes) -> RailTypes {
-        crate::rail::get_all_compatible_rail_types(self.services, railtypes)
-    }
     /// `IsTileType(tile, type)`.
     fn is_tile_type(&self, tile: TileIndex, kind: TileType) -> bool {
         self.world.is_tile_type(tile, kind)
@@ -222,11 +218,7 @@ impl<'a> Game<'a> {
     }
     /// `Rail90DegTurnDisallowed(rt1, rt2)` with the default `_settings_game.pf.forbid_90_deg`.
     fn rail_90_deg_turn_disallowed(&self, rt1: RailType, rt2: RailType) -> bool {
-        (self.pbs().0.rail90)(
-            rt1.to_underlying(),
-            rt2.to_underlying(),
-            self.forbid_90_deg(),
-        )
+        crate::rail::rail_90_deg_turn_disallowed(rt1, rt2, self.forbid_90_deg())
     }
     /// `HasDepotReservation(tile)`.
     fn has_depot_reservation(&self, tile: TileIndex) -> bool {
@@ -539,7 +531,8 @@ pub(crate) fn free_train_track_reservation(g: &Game, v: Handle) {
         return;
     }
 
-    let mut ft = Game::follower_override(v, g.get_all_compatible_rail_types(v.railtypes()));
+    let mut ft =
+        Game::follower_override(v, crate::rail::get_all_compatible_rail_types(v.railtypes()));
     while ft.follow(g.services, tile, td) {
         tile = ft.new_tile;
         let mut bits = ft.new_td_bits & track_bits_to_trackdir_bits(g.get_reserved_trackbits(tile));
@@ -1479,17 +1472,6 @@ mod tests {
     extern "C" fn pbs_services(_: *const Services) -> *const PbsServices {
         PBS_TABLE.get()
     }
-    /// `GetRailTypeInfo`: any rail type resolves to one stand-in record.
-    extern "C" fn rail_type_info(_: RailType) -> *const crate::rail::RailTypeInfo {
-        std::ptr::NonNull::dangling().as_ptr()
-    }
-    /// `RailTypeInfo::compatible_railtypes`: every rail type is compatible with plain rail.
-    extern "C" fn compatible_with_rail(_: *const crate::rail::RailTypeInfo) -> u64 {
-        1
-    }
-    extern "C" fn no_rail90(_: u8, _: u8, _: bool) -> bool {
-        false
-    }
     /// `MarkTileDirtyByTile`: the marked tile, with the line's state at the call.
     extern "C" fn mark(tile: u32) {
         current().log.push(("mark", ordinal(tile), line_state()));
@@ -1537,17 +1519,15 @@ mod tests {
     }
     impl Line {
         fn new() -> Box<Self> {
+            crate::type_registry::reset_types();
             let mut line = Box::new(Self {
                 shared: Services {
                     pbs_services,
-                    rail_type_compatible_railtypes: compatible_with_rail,
-                    rail_type_info,
                     mark_dirty: mark,
                     ..crate::services::fixture()
                 },
                 pbs: PbsServices {
                     show_reservation: crate::test_tables::const_true0,
-                    rail90: no_rail90,
                     // The rollback walks read the PBS assertion policy; the line runs without.
                     assertions: false,
                     ..PBS

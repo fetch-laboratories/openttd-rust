@@ -827,12 +827,10 @@ pub(crate) fn calendar_engines_daily(s: &Services) {
     hit(ENGINE_ENTRIES);
     companies(s, |c| {
         c.set_avail_railtypes(add_date_introduced_rail_types(
-            s.types,
             c.avail_railtypes(),
             calendar_date(),
         ));
         c.set_avail_roadtypes(add_date_introduced_road_types(
-            s.types,
             c.avail_roadtypes(),
             calendar_date(),
         ));
@@ -1055,10 +1053,9 @@ fn new_vehicle_available(s: &Services, e: EngineRef) {
     if e.r#type() == VehicleType::VEH_TRAIN {
         /* maybe make another rail type available */
         native_assert!(e.rail_veh_info().railtypes() != RailTypes::EMPTY);
-        let introduced = get_all_introduces_rail_types(s.shared(), e.rail_veh_info().railtypes());
+        let introduced = get_all_introduces_rail_types(e.rail_veh_info().railtypes());
         companies(s, |c| {
             c.set_avail_railtypes(add_date_introduced_rail_types(
-                s.types,
                 c.avail_railtypes() | introduced,
                 calendar_date(),
             ));
@@ -1068,10 +1065,8 @@ fn new_vehicle_available(s: &Services, e: EngineRef) {
         native_assert!(e.road_veh_info().roadtype() < RoadType::ROADTYPE_END);
         companies(s, |c| {
             c.set_avail_roadtypes(add_date_introduced_road_types(
-                s.types,
                 c.avail_roadtypes()
-                    | get_road_type_info(s.types, e.road_veh_info().roadtype())
-                        .introduces_roadtypes(),
+                    | get_road_type_info(e.road_veh_info().roadtype()).introduces_roadtypes(),
                 calendar_date(),
             ));
         });
@@ -1278,8 +1273,7 @@ pub(crate) fn is_engine_buildable(
     if r#type == VehicleType::VEH_TRAIN && company != CompanyID::OWNER_DEITY {
         /* Check if the rail type is available to this company */
         let c = company_get(s, company);
-        if !get_all_compatible_rail_types(s.shared(), e.rail_veh_info().railtypes())
-            .any_of(c.avail_railtypes())
+        if !get_all_compatible_rail_types(e.rail_veh_info().railtypes()).any_of(c.avail_railtypes())
         {
             return false;
         }
@@ -1287,7 +1281,7 @@ pub(crate) fn is_engine_buildable(
     if r#type == VehicleType::VEH_ROAD && company != CompanyID::OWNER_DEITY {
         /* Check if the road type is available to this company */
         let c = company_get(s, company);
-        if !get_road_type_info(s.types, e.road_veh_info().roadtype())
+        if !get_road_type_info(e.road_veh_info().roadtype())
             .powered_roadtypes()
             .any(c.avail_roadtypes())
         {

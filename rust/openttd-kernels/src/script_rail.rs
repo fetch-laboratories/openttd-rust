@@ -266,7 +266,6 @@ pub(crate) fn train_can_run_on_rail(
     }
 
     crate::rail::is_compatible_rail(
-        shared,
         GameRailType::from_underlying(engine_rail_type.0 as u8),
         GameRailType::from_underlying(track_rail_type.0 as u8),
     )
@@ -292,7 +291,6 @@ pub(crate) fn train_has_power_on_rail(
     }
 
     crate::rail::has_power_on_rail(
-        shared,
         GameRailType::from_underlying(engine_rail_type.0 as u8),
         GameRailType::from_underlying(track_rail_type.0 as u8),
     )
@@ -1378,7 +1376,7 @@ pub(crate) fn get_build_cost(
     let price = |index| crate::economy_func::get_price(shared, index, 1, None, 0);
     match build_type {
         BuildType::BT_TRACK => {
-            crate::rail::rail_build_cost(shared, GameRailType::from_underlying(railtype.0 as u8))
+            crate::rail::rail_build_cost(GameRailType::from_underlying(railtype.0 as u8))
         }
         BuildType::BT_SIGNAL => price(Price::PR_BUILD_SIGNALS),
         BuildType::BT_DEPOT => price(Price::PR_BUILD_DEPOT_TRAIN),
@@ -1401,7 +1399,7 @@ pub(crate) fn get_max_speed(shared: &crate::services::Services, railtype: RailTy
     }
 
     i64::from(
-        crate::rail::get_rail_type_info(shared, GameRailType::from_underlying(railtype.0 as u8))
+        crate::rail::get_rail_type_info(GameRailType::from_underlying(railtype.0 as u8))
             .max_speed(),
     )
 }
@@ -1415,9 +1413,7 @@ pub(crate) fn get_maintenance_cost_factor(
         return 0;
     }
 
-    i64::from(
-        crate::rail::get_rail_type_info(shared, game_rail_type(railtype)).maintenance_multiplier(),
-    )
+    i64::from(crate::rail::get_rail_type_info(game_rail_type(railtype)).maintenance_multiplier())
 }
 
 // The exports below are the native `ScriptRail` facade's shims: each builds the entry's

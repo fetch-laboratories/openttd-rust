@@ -266,41 +266,6 @@ pub struct Services {
     /// `ApplyFoundationToSlope`, returning the height added and the modified slope.
     pub apply_foundation:
         extern "C" fn(crate::slope_type::Foundation, crate::slope_type::Slope) -> FoundationSlope,
-    // Rail types.
-    /// `RailTypeInfo::acceleration_type`.
-    pub rail_type_acceleration_type: extern "C" fn(*const crate::rail::RailTypeInfo) -> u8,
-    /// `RailTypeInfo::badges`.
-    pub rail_type_badges:
-        extern "C" fn(*const crate::rail::RailTypeInfo) -> crate::newgrf_specs::BadgeSpan,
-    /// `RailTypeInfo::compatible_railtypes`.
-    pub rail_type_compatible_railtypes: extern "C" fn(*const crate::rail::RailTypeInfo) -> u64,
-    /// `RailTypeInfo::cost_multiplier`.
-    pub rail_type_cost_multiplier: extern "C" fn(*const crate::rail::RailTypeInfo) -> u16,
-    /// `RailTypeInfo::curve_speed`.
-    pub rail_type_curve_speed: extern "C" fn(*const crate::rail::RailTypeInfo) -> u8,
-    /// `RailTypeInfo::flags`.
-    pub rail_type_flags: extern "C" fn(*const crate::rail::RailTypeInfo) -> u8,
-    /// `GetRailTypeInfo`, retaining its assertion.
-    pub rail_type_info:
-        extern "C" fn(crate::rail_type::RailType) -> *const crate::rail::RailTypeInfo,
-    /// `RailTypeInfo::introduces_railtypes`.
-    pub rail_type_introduces_railtypes: extern "C" fn(*const crate::rail::RailTypeInfo) -> u64,
-    /// `RailTypeInfo::introduction_date`.
-    pub rail_type_introduction_date: extern "C" fn(*const crate::rail::RailTypeInfo) -> i32,
-    /// `RailTypeInfo::introduction_required_railtypes`.
-    pub rail_type_introduction_required_railtypes:
-        extern "C" fn(*const crate::rail::RailTypeInfo) -> u64,
-    /// `RailTypeInfo::label`.
-    pub rail_type_label: extern "C" fn(*const crate::rail::RailTypeInfo) -> u32,
-    /// `RailTypeInfo::maintenance_multiplier`.
-    pub rail_type_maintenance_multiplier: extern "C" fn(*const crate::rail::RailTypeInfo) -> u16,
-    /// `RailTypeInfo::max_speed`.
-    pub rail_type_max_speed: extern "C" fn(*const crate::rail::RailTypeInfo) -> u16,
-    /// `RailTypeInfo::powered_railtypes`.
-    pub rail_type_powered_railtypes: extern "C" fn(*const crate::rail::RailTypeInfo) -> u64,
-    // Road.
-    /// `HasPowerOnRoad(enginetype, tiletype)`.
-    pub road_powered: extern "C" fn(u8, u8) -> bool,
     // Stations and waypoints.
     /// `&_station_pool.descriptor`: the station pool's descriptor, Rust's own record.
     pub station_pool: *const *const crate::pool::PoolDescriptor,
@@ -308,8 +273,6 @@ pub struct Services {
     /// The first vehicle of `Vehicle::Iterate(from)`, or none past the end.
     pub vehicle_next: extern "C" fn(u32) -> Option<crate::vehicle::VehicleRef>,
     // NewGRF files and callbacks.
-    /// `badges = std::vector<BadgeID>(ids, ids + count)`: a spec's native badge list assigned the list `ReadBadgeList` returned.
-    pub badge_list_assign: extern "C" fn(*mut crate::newgrf_specs::BadgeList, *const u32, usize),
     /// `_currency_specs[index].code.clear()`.
     pub currency_spec_code_clear: extern "C" fn(usize),
     /// Store `_currency_specs[index].name`.
@@ -513,29 +476,11 @@ crate::abi::layouts! {
         tick_counter,
         // Map reads and writes.
         apply_foundation,
-        // Rail types.
-        rail_type_acceleration_type,
-        rail_type_badges,
-        rail_type_compatible_railtypes,
-        rail_type_cost_multiplier,
-        rail_type_curve_speed,
-        rail_type_flags,
-        rail_type_info,
-        rail_type_introduces_railtypes,
-        rail_type_introduction_date,
-        rail_type_introduction_required_railtypes,
-        rail_type_label,
-        rail_type_maintenance_multiplier,
-        rail_type_max_speed,
-        rail_type_powered_railtypes,
-        // Road.
-        road_powered,
         // Stations and waypoints.
         station_pool,
         // Vehicles.
         vehicle_next,
         // NewGRF files and callbacks.
-        badge_list_assign,
         currency_spec_code_clear,
         currency_spec_set_name,
         currency_spec_set_prefix,
@@ -615,9 +560,6 @@ pub fn fixture() -> Services {
     ) -> FoundationSlope {
         FoundationSlope { z: 0, slope }
     }
-    extern "C" fn two_types(_: u8, _: u8) -> bool {
-        false
-    }
     extern "C" fn current_company() -> u8 {
         u8::MAX
     }
@@ -649,29 +591,11 @@ pub fn fixture() -> Services {
         tick_counter: tick0,
         // Map reads and writes.
         apply_foundation,
-        // Rail types.
-        rail_type_acceleration_type: crate::test_tables::unreachable1,
-        rail_type_badges: crate::test_tables::unreachable1,
-        rail_type_compatible_railtypes: crate::test_tables::unreachable1,
-        rail_type_cost_multiplier: crate::test_tables::unreachable1,
-        rail_type_curve_speed: crate::test_tables::unreachable1,
-        rail_type_flags: crate::test_tables::unreachable1,
-        rail_type_info: crate::test_tables::unreachable1,
-        rail_type_introduces_railtypes: crate::test_tables::unreachable1,
-        rail_type_introduction_date: crate::test_tables::unreachable1,
-        rail_type_introduction_required_railtypes: crate::test_tables::unreachable1,
-        rail_type_label: crate::test_tables::unreachable1,
-        rail_type_maintenance_multiplier: crate::test_tables::unreachable1,
-        rail_type_max_speed: crate::test_tables::unreachable1,
-        rail_type_powered_railtypes: crate::test_tables::unreachable1,
-        // Road.
-        road_powered: two_types,
         // Stations and waypoints.
         station_pool: crate::test_tables::NO_STATIONS,
         // Vehicles.
         vehicle_next: crate::test_tables::unreachable1,
         // NewGRF files and callbacks.
-        badge_list_assign: crate::test_tables::unreachable3,
         currency_spec_code_clear: crate::test_tables::unreachable1,
         currency_spec_set_name: crate::test_tables::unreachable2,
         currency_spec_set_prefix: crate::test_tables::unreachable3,

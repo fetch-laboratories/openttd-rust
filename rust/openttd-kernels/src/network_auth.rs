@@ -141,7 +141,7 @@ pub(crate) fn receive_server_enable_encryption(
 
     let receive = auth::create_server_to_client_encryption_handler(owner);
     let send = auth::create_client_to_server_encryption_handler(owner);
-    (s.enable_encryption)(native, receive, send);
+    (s.enable_encryption)(native, receive.cast(), send.cast());
 
     debug!(net, 9, "Client::status = ENCRYPTED");
     crate::network_client::set_status(game, ServerStatus::STATUS_ENCRYPTED);

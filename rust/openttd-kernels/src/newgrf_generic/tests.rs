@@ -243,7 +243,6 @@ fn an_industry_is_named_by_its_substitute() {
 }
 
 const NO_GROUND: crate::tile_loop::GroundServices = crate::tile_loop::GroundServices {
-    road: std::ptr::null(),
     road_command: std::ptr::null(),
     water: std::ptr::null(),
     climate: LandscapeType::Temperate,

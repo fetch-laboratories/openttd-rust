@@ -794,7 +794,7 @@ mod tests {
         use crate::station_type::{StationID, StationType};
         use crate::vehicle_base::VehicleRecord;
 
-        let _masks = crate::type_registry::DefaultRoadTypeMasks::new();
+        crate::type_registry::reset_types();
         let cargo = |class| CargoSpec {
             classes: CargoClasses::from_element(class),
             ..CargoSpec::DEFAULT

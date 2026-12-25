@@ -16,7 +16,6 @@ use crate::newgrf_spritegroup::{
     DeterministicSpriteGroupAdjustOperation as Operation, RandomizedSpriteGroupCompareMode,
     get_register,
 };
-use crate::rail::RailTypeInfo;
 use crate::rail_type::RailType;
 use crate::random_func::Randomizer;
 use crate::random_func::testing::GAME;
@@ -39,14 +38,6 @@ pub(crate) fn draws() -> u32 {
     GAME.taken()
 }
 
-extern "C" fn rail_type_info(rt: RailType) -> *const RailTypeInfo {
-    ptr::without_provenance(usize::from(rt.to_underlying()) + 1)
-}
-/// Each rail type is compatible with itself alone.
-extern "C" fn compatible_railtypes(rti: *const RailTypeInfo) -> u64 {
-    1 << (rti.addr() - 1)
-}
-
 /// The station, road stop and animation tables over one shared table, installed until dropped.
 pub(crate) struct Tables {
     previous: (
@@ -60,11 +51,10 @@ impl Tables {
     /// Install the tables over `shared` completed with the sprite
     /// group evaluator; returns the completed table too.
     pub(crate) fn install(shared: &Shared) -> (Self, &'static Shared) {
+        crate::type_registry::reset_types();
         let shared: &'static Shared = leak(Shared {
             sprite_groups,
             mark_dirty: crate::test_tables::noop1,
-            rail_type_info,
-            rail_type_compatible_railtypes: compatible_railtypes,
             ..*shared
         });
         let tables = Self {

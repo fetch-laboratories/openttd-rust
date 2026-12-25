@@ -29,22 +29,6 @@ thread_local! {
 extern "C" fn pbs_services(_: *const Services) -> *const crate::pbs::PbsServices {
     PBS.get()
 }
-extern "C" fn rail90(_: u8, _: u8, disallowed: bool) -> bool {
-    disallowed
-}
-/// A rail type's record is its number, and each type is compatible with itself.
-extern "C" fn rail_type_info(rail_type: RailType) -> *const crate::rail::RailTypeInfo {
-    ptr::without_provenance(usize::from(rail_type.to_underlying()))
-}
-extern "C" fn compatible(info: *const crate::rail::RailTypeInfo) -> u64 {
-    1 << info.addr()
-}
-extern "C" fn no_limit(_: RoadType) -> u16 {
-    0
-}
-extern "C" fn no_rail_limit(_: *const crate::rail::RailTypeInfo) -> u16 {
-    0
-}
 
 /// A tile as `MakeRailNormal` and its siblings leave it; the other members are zero.
 #[derive(Clone, Copy)]
@@ -180,40 +164,27 @@ fn row(followed: bool, new_tile: u32, new_td_bits: u16, exitdir: u8, err: ErrorC
 struct Fixture {
     s: &'static Services,
     station: *mut crate::base_station_base::BaseStation,
-    _masks: crate::type_registry::DefaultRoadTypeMasks,
     map: TestMap,
 }
 impl Fixture {
     fn new() -> Self {
-        let masks = crate::type_registry::DefaultRoadTypeMasks::new();
+        crate::type_registry::reset_types();
         crate::bridge::reset_bridges();
         let map = TestMap::new(7, 7);
         let (station_pool, station) = TestStations::one(STATION, |_| {});
-        let movement = leak(crate::movement::MovementServices {
-            road_type_speed: no_limit,
-            ..crate::test_tables::MOVEMENT
-        });
+        let movement = leak(crate::test_tables::MOVEMENT);
         let s = leak(Services {
             map: statics(),
             movement: ptr::from_ref(movement),
             pbs_services,
-            rail_type_compatible_railtypes: compatible,
-            rail_type_info,
-            rail_type_max_speed: no_rail_limit,
             station_pool,
             ..crate::test_tables::SHARED
         });
         PBS.set(leak(crate::pbs::PbsServices {
             shared: s,
-            rail90,
             ..crate::test_tables::PBS
         }));
-        Self {
-            s,
-            station,
-            _masks: masks,
-            map,
-        }
+        Self { s, station, map }
     }
 
     fn put(&mut self, tile: TileIndex, t: Tile) {

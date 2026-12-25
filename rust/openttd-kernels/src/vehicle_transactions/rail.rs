@@ -299,7 +299,7 @@ unsafe fn cmd_build_rail_wagon(
     /* Check that the wagon can drive on the track in question */
     let railtypes = crate::vehicle::EngineRef::of(e).rail_veh_info().railtypes();
     let tiletype = crate::map_func::World::new(x.t.shared).get_rail_type(tile);
-    if !crate::rail::is_compatible_rail_types(x.t.shared, railtypes, tiletype) {
+    if !crate::rail::is_compatible_rail_types(railtypes, tiletype) {
         crate::command_func::cmd_error(crate::services::Cost(out, x.t.cost));
         return ptr::null_mut();
     }
@@ -507,7 +507,7 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
      * We need to see if the engine got power on the tile to avoid electric engines in non-electric depots */
     let railtypes = crate::vehicle::EngineRef::of(e).rail_veh_info().railtypes();
     let tiletype = crate::map_func::World::new(x.t.shared).get_rail_type(tile);
-    if !crate::rail::has_power_on_rail_types(x.t.shared, railtypes, tiletype) {
+    if !crate::rail::has_power_on_rail_types(railtypes, tiletype) {
         crate::command_func::cmd_error(crate::services::Cost(out, x.t.cost));
         return None;
     }

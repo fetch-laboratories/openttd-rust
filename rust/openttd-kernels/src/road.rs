@@ -37,14 +37,21 @@ use crate::direction_type::{Axis, DiagDirection, DirDiff, Direction};
 use crate::economy_type::Price;
 use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::engine_type::EngineID;
+use crate::flatset_type;
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
+use crate::gfx_type::{CursorID, PixelColour, SpriteID};
 use crate::ground_vehicle::GroundVehicleFlags;
+use crate::industrytype::NativeVec;
 use crate::map_func::{Map, World};
 use crate::math::is_inside_mm;
 use crate::movement::CachedTable;
+use crate::newgrf::GRFFile;
+use crate::newgrf_badge_type::BadgeID;
 use crate::newgrf_callbacks::CallbackID;
 use crate::newgrf_properties::PropertyID;
 use crate::newgrf_sound::VehicleSoundEvent;
+use crate::newgrf_specs::BadgeSpan;
+use crate::newgrf_spritegroup::SpriteGroup;
 use crate::news_func::{add_tile_news_item, add_vehicle_news_item};
 use crate::news_type::NewsType;
 use crate::order_type::{
@@ -53,7 +60,7 @@ use crate::order_type::{
 };
 use crate::pathfinder_type::FindDepotData;
 use crate::random_func;
-use crate::raw_field::{read_field, write_field};
+use crate::raw_field::{read_field, record_accessors, write_field};
 use crate::road_type::{RoadBits, RoadTramType, RoadType, RoadTypeLabel, RoadTypes};
 use crate::roadveh::{
     RDE_NEXT_TILE, RDE_TURNED, RV_OVERTAKE_TIMEOUT, RVC_DEFAULT_START_FRAME, RVC_DEPOT_START_FRAME,
@@ -71,6 +78,7 @@ use crate::station_type::{
     StationAnimationTrigger, StationHadVehicleOfType, StationID, StationRandomTrigger,
 };
 use crate::strings_func::get_encoded_string;
+use crate::strings_type::StringID;
 use crate::strings_type::StringParameterData::Integer;
 use crate::table::strings::{
     STR_NEWS_FIRST_BUS_ARRIVAL, STR_NEWS_FIRST_CARGO_TRAM_ARRIVAL,
@@ -87,6 +95,7 @@ use crate::track_func::{
 };
 use crate::track_type::{TrackBits, TrackStatus, Trackdir, TrackdirBits};
 use crate::transport_type::TransportType;
+use crate::type_registry::roadtypes;
 use crate::vehicle::maintenance;
 use crate::vehicle::{GroundServices, VehicleRef, VehicleServices};
 use crate::vehicle_base::ClosestDepot;
@@ -118,7 +127,7 @@ impl RoadTypeFlag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadTypeFlags(u8);
 crate::strong_typedef_type::impl_base!(RoadTypeFlags, u8; #[cfg(test)] base, from_base);
-crate::base_bitset_type::impl_enum_bitset!(RoadTypeFlags, RoadTypeFlag, u8; from_element, test);
+crate::base_bitset_type::impl_enum_bitset!(RoadTypeFlags, RoadTypeFlag, u8; EMPTY, from_element, set, test);
 
 /// `RoadTypeSpriteGroup`: sprite groups for a road type.
 #[repr(transparent)]
@@ -156,95 +165,159 @@ impl RoadTypeSpriteGroup {
     pub const ROTSG_END: Self = Self(12);
 }
 
-/// Native `RoadTypeInfo` (`road.h`), opaque: `RoadTypeInfo` stays a C++ class in `_roadtypes`
-/// until its storage port, and Rust holds one only through a [`RoadTypeInfoRef`].
-#[repr(C)]
-pub struct RoadTypeInfo {
-    _private: [u8; 0],
-}
+/// `ROTSG_END`, as the bound of a C array.
+pub(crate) const ROTSG_END: usize = RoadTypeSpriteGroup::ROTSG_END.to_underlying() as usize;
 
-/// A resolved `const RoadTypeInfo *` with the availability table whose readers it calls. It is
-/// valid for the call that resolved it.
+/// A `RoadTypeInfo *`: an element of `_roadtypes`, which lives for the process, so that a handle
+/// may be kept across any call. What a member holds is read again at each call.
+///
+/// `_roadtypes` is a static of `type_registry.rs`, which C++ reads in place. Each member is
+/// reached by one field-sized raw load or store, and a reference to a vector member lives only
+/// inside one accessor call. An element never moves: the string mappings of Action 0 hold the
+/// addresses of its `strings` until `FinaliseStringMapping`. `NewGRF` loading alone changes the
+/// types, outside the game loop and command execution.
 #[derive(Clone, Copy)]
-pub(crate) struct RoadTypeInfoRef<'a> {
-    types: &'a crate::type_availability::Services,
-    rti: *const RoadTypeInfo,
+pub(crate) struct RoadTypeInfoRef(pub(crate) *mut RoadTypeInfo);
+
+/// `GetRoadTypeInfo`: returns a pointer to the Roadtype information for a given roadtype.
+#[inline]
+pub(crate) fn get_road_type_info(roadtype: RoadType) -> RoadTypeInfoRef {
+    native_assert!(roadtype < RoadType::ROADTYPE_END);
+    roadtypes(roadtype)
 }
 
-/// `GetRoadTypeInfo`: returns a pointer to the road type information for a given road type,
-/// through the native helper and its `assert(roadtype < ROADTYPE_END)`.
-#[inline]
-pub(crate) fn get_road_type_info(
-    types: &crate::type_availability::Services,
-    roadtype: RoadType,
-) -> RoadTypeInfoRef<'_> {
-    RoadTypeInfoRef {
-        types,
-        rti: (types.road_info)(roadtype),
+impl RoadTypeInfoRef {
+    record_accessors! {
+        self => self.0;
+        /// `RoadTypeInfo::powered_roadtypes`: bitmask to the OTHER roadtypes on which a vehicle of
+        /// THIS roadtype generates power.
+        both powered_roadtypes, set_powered_roadtypes: RoadTypes;
+        /// `RoadTypeInfo::flags`: bit mask of road type flags.
+        both flags, set_flags: RoadTypeFlags;
+        /// `RoadTypeInfo::cost_multiplier`: cost multiplier for building this road type.
+        both cost_multiplier, set_cost_multiplier: u16;
+        /// `RoadTypeInfo::maintenance_multiplier`: cost multiplier for maintenance of this road
+        /// type.
+        both maintenance_multiplier, set_maintenance_multiplier: u16;
+        /// `RoadTypeInfo::max_speed`: maximum speed for vehicles travelling on this road type.
+        both max_speed, set_max_speed: u16;
+        /// `RoadTypeInfo::label`: unique 32 bit road type identifier.
+        both label, set_label: RoadTypeLabel;
+        /// Store `RoadTypeInfo::map_colour`: colour on mini-map.
+        set map_colour, set_map_colour: PixelColour;
+        /// `RoadTypeInfo::introduction_date`: introduction date. When `INVALID_DATE` or a vehicle
+        /// using this roadtype gets introduced earlier, the vehicle's introduction date will be
+        /// used instead for this roadtype.
+        both introduction_date, set_introduction_date: CalendarDate;
+        /// `RoadTypeInfo::introduction_required_roadtypes`: bitmask of roadtypes that are required
+        /// for this roadtype to be introduced at a given `introduction_date`.
+        both introduction_required_roadtypes, set_introduction_required_roadtypes: RoadTypes;
+        /// `RoadTypeInfo::introduces_roadtypes`: bitmask of which other roadtypes are introduced
+        /// when this roadtype is introduced.
+        both introduces_roadtypes, set_introduces_roadtypes: RoadTypes;
+        /// `RoadTypeInfo::sorting_order`: the sorting order of this roadtype for the toolbar
+        /// dropdown.
+        both sorting_order, set_sorting_order: u8;
     }
 }
 
-impl<'a> RoadTypeInfoRef<'a> {
-    /// The handle of `&_roadtypes[rt]`, for the bodies that index the array without
-    /// `GetRoadTypeInfo`'s assertion: `rti` is what the type registry's `spec` returned.
-    #[inline]
-    pub(crate) fn of(
-        types: &'a crate::type_availability::Services,
-        rti: *const RoadTypeInfo,
-    ) -> Self {
-        Self { types, rti }
+impl RoadTypeInfoRef {
+    /// The element's value.
+    #[cfg(test)]
+    pub(crate) fn load(self) -> RoadTypeInfo {
+        // SAFETY: As for `assign`.
+        unsafe { (*self.0).clone() }
+    }
+
+    /// `*this = rti`, which frees the vectors the element held.
+    pub(crate) fn assign(self, rti: RoadTypeInfo) {
+        // SAFETY: The contract of `RoadTypeInfoRef`: a live element, which always holds a value
+        // and to which no reference is live.
+        unsafe { *self.0 = rti };
+    }
+
+    /// `&RoadTypeInfo::strings.name`: name of this rail type.
+    pub(crate) fn strings_name(self) -> *mut StringID {
+        // SAFETY: The contract of `RoadTypeInfoRef`: a place in a live element.
+        unsafe { &raw mut (*self.0).strings.name }
+    }
+
+    /// `&RoadTypeInfo::strings.toolbar_caption`: caption in the construction toolbar GUI for this
+    /// rail type.
+    pub(crate) fn strings_toolbar_caption(self) -> *mut StringID {
+        // SAFETY: As for `strings_name`.
+        unsafe { &raw mut (*self.0).strings.toolbar_caption }
+    }
+
+    /// `&RoadTypeInfo::strings.menu_text`: name of this rail type in the main toolbar dropdown.
+    pub(crate) fn strings_menu_text(self) -> *mut StringID {
+        // SAFETY: As for `strings_name`.
+        unsafe { &raw mut (*self.0).strings.menu_text }
+    }
+
+    /// `&RoadTypeInfo::strings.build_caption`: caption of the build vehicle GUI for this rail
+    /// type.
+    pub(crate) fn strings_build_caption(self) -> *mut StringID {
+        // SAFETY: As for `strings_name`.
+        unsafe { &raw mut (*self.0).strings.build_caption }
+    }
+
+    /// `&RoadTypeInfo::strings.replace_text`: text used in the autoreplace GUI.
+    pub(crate) fn strings_replace_text(self) -> *mut StringID {
+        // SAFETY: As for `strings_name`.
+        unsafe { &raw mut (*self.0).strings.replace_text }
+    }
+
+    /// `&RoadTypeInfo::strings.new_engine`: name of an engine for this type of road in the engine
+    /// preview GUI.
+    pub(crate) fn strings_new_engine(self) -> *mut StringID {
+        // SAFETY: As for `strings_name`.
+        unsafe { &raw mut (*self.0).strings.new_engine }
+    }
+
+    /// `alternate_labels.clear()`.
+    pub(crate) fn alternate_labels_clear(self) {
+        // SAFETY: The contract of `RoadTypeInfoRef`: the one reference to the member, which ends
+        // here.
+        unsafe { (*self.0).alternate_labels.clear() };
+    }
+
+    /// `alternate_labels.contains(label)`.
+    pub(crate) fn alternate_labels_contains(self, label: RoadTypeLabel) -> bool {
+        // SAFETY: As for `alternate_labels_clear`.
+        flatset_type::contains(unsafe { (*self.0).alternate_labels.as_slice() }, &label)
+    }
+
+    /// `alternate_labels.insert(label)`.
+    pub(crate) fn alternate_labels_insert(self, label: RoadTypeLabel) {
+        // SAFETY: As for `alternate_labels_clear`.
+        unsafe {
+            (*self.0)
+                .alternate_labels
+                .edit(|data| flatset_type::insert(data, label));
+        }
+    }
+
+    /// Store `RoadTypeInfo::grffile[rotsg]`: `NewGRF` providing the Action3 for the roadtype.
+    pub(crate) fn set_grffile(self, rotsg: u8, grffile: *const GRFFile) {
+        write_field!(self.0, grffile[usize::from(rotsg)], grffile);
+    }
+
+    /// Store `RoadTypeInfo::group[rotsg]`: sprite groups for resolving sprites.
+    pub(crate) fn set_group(self, rotsg: u8, group: *const SpriteGroup) {
+        write_field!(self.0, group[usize::from(rotsg)], group);
     }
 
     /// `RoadTypeInfo::badges`.
-    #[inline]
-    pub(crate) fn badges(self) -> crate::newgrf_specs::BadgeSpan {
-        (self.types.road_badges)(self.rti)
+    pub(crate) fn badges(self) -> BadgeSpan {
+        // SAFETY: As for `alternate_labels_clear`.
+        unsafe { &(*self.0).badges }.badge_view()
     }
-    /// `RoadTypeInfo::flags`: bit mask of road type flags.
-    #[inline]
-    pub(crate) fn flags(self) -> RoadTypeFlags {
-        (self.types.road_flags)(self.rti)
-    }
-    /// `RoadTypeInfo::introduces_roadtypes`: bitmask of which other roadtypes are introduced
-    /// when this roadtype is introduced.
-    #[inline]
-    pub(crate) fn introduces_roadtypes(self) -> RoadTypes {
-        (self.types.road_introduces_roadtypes)(self.rti)
-    }
-    /// `RoadTypeInfo::powered_roadtypes`: bitmask to the OTHER roadtypes on which a vehicle of
-    /// THIS roadtype generates power.
-    #[inline]
-    pub(crate) fn powered_roadtypes(self) -> RoadTypes {
-        (self.types.road_powered_roadtypes)(self.rti)
-    }
-    /// `RoadTypeInfo::introduction_date`: introduction date. When `INVALID_DATE` or a vehicle
-    /// using this roadtype gets introduced earlier, the vehicle's introduction date will be
-    /// used instead for this roadtype.
-    #[inline]
-    pub(crate) fn introduction_date(self) -> CalendarDate {
-        (self.types.road_introduction_date)(self.rti)
-    }
-    /// `RoadTypeInfo::introduction_required_roadtypes`: bitmask of roadtypes that are required
-    /// for this roadtype to be introduced at a given `introduction_date`.
-    #[inline]
-    pub(crate) fn introduction_required_roadtypes(self) -> RoadTypes {
-        (self.types.road_introduction_required_roadtypes)(self.rti)
-    }
-    /// `RoadTypeInfo::label`: unique 32 bit road type identifier.
-    #[inline]
-    pub(crate) fn label(self) -> RoadTypeLabel {
-        (self.types.road_label)(self.rti)
-    }
-    /// `RoadTypeInfo::cost_multiplier`: cost multiplier for building this road type.
-    #[inline]
-    pub(crate) fn cost_multiplier(self) -> u16 {
-        (self.types.road_cost_multiplier)(self.rti)
-    }
-    /// `RoadTypeInfo::maintenance_multiplier`: cost multiplier for maintenance of this road
-    /// type.
-    #[inline]
-    pub(crate) fn maintenance_multiplier(self) -> u16 {
-        (self.types.road_maintenance_multiplier)(self.rti)
+
+    /// `badges = badges`, which frees the list the element held.
+    pub(crate) fn set_badges(self, badges: Vec<BadgeID>) {
+        // SAFETY: As for `alternate_labels_clear`.
+        unsafe { (*self.0).badges = NativeVec::from_vec(badges) };
     }
 }
 
@@ -261,24 +334,22 @@ pub(crate) fn other_road_tram_type(rtt: RoadTramType) -> RoadTramType {
 /// `HasPowerOnRoad` (`road.h`): checks if an engine of the given `RoadType` got power on a
 /// tile with a given `RoadType`. This would normally just be an equality check, but for
 /// electrified roads (which also support non-electric vehicles) this is not the case.
-pub(crate) fn has_power_on_road(
-    shared: &Services,
-    enginetype: RoadType,
-    tiletype: RoadType,
-) -> bool {
-    (shared.road_powered)(enginetype.to_underlying(), tiletype.to_underlying())
+pub(crate) fn has_power_on_road(enginetype: RoadType, tiletype: RoadType) -> bool {
+    get_road_type_info(enginetype)
+        .powered_roadtypes()
+        .test(tiletype)
 }
 
 /// `RoadBuildCost` (`road.h`): returns the cost of building the specified roadtype.
-pub(crate) fn road_build_cost(shared: &Services, roadtype: RoadType) -> i64 {
+pub(crate) fn road_build_cost(roadtype: RoadType) -> i64 {
     native_assert!(roadtype < RoadType::ROADTYPE_END);
-    crate::company::price(Price::PR_BUILD_ROAD).saturating_mul(i64::from(
-        get_road_type_info(crate::type_availability::services(shared), roadtype).cost_multiplier(),
-    )) >> 3
+    crate::company::price(Price::PR_BUILD_ROAD)
+        .saturating_mul(i64::from(get_road_type_info(roadtype).cost_multiplier()))
+        >> 3
 }
 
 /// `RoadClearCost` (`road.h`): returns the cost of clearing the specified roadtype.
-pub(crate) fn road_clear_cost(shared: &Services, roadtype: RoadType) -> i64 {
+pub(crate) fn road_clear_cost(roadtype: RoadType) -> i64 {
     native_assert!(roadtype < RoadType::ROADTYPE_END);
 
     /* Flat fee for removing road. */
@@ -289,32 +360,32 @@ pub(crate) fn road_clear_cost(shared: &Services, roadtype: RoadType) -> i64 {
     /* Clearing tram earns a little money, but also incurs the standard clear road cost,
      * so no profit can be made. */
     crate::company::price(Price::PR_CLEAR_ROAD)
-        .saturating_sub(road_build_cost(shared, roadtype).saturating_mul(3) / 4)
+        .saturating_sub(road_build_cost(roadtype).saturating_mul(3) / 4)
 }
 
 /// `RoadConvertCost` (`road.h`): calculates the cost of road conversion.
-pub(crate) fn road_convert_cost(shared: &Services, from: RoadType, to: RoadType) -> i64 {
+pub(crate) fn road_convert_cost(from: RoadType, to: RoadType) -> i64 {
     /* Don't apply convert costs when converting to the same roadtype (ex. building a roadstop over existing road) */
     if from == to {
         return 0;
     }
 
     /* Same cost as removing and then building. */
-    road_build_cost(shared, to).saturating_add(road_clear_cost(shared, from))
+    road_build_cost(to).saturating_add(road_clear_cost(from))
 }
 
 /// `RoadNoLevelCrossing` (`road.h`): test if road disallows level crossings.
-pub(crate) fn road_no_level_crossing(shared: &Services, roadtype: RoadType) -> bool {
+pub(crate) fn road_no_level_crossing(roadtype: RoadType) -> bool {
     native_assert!(roadtype < RoadType::ROADTYPE_END);
-    get_road_type_info(crate::type_availability::services(shared), roadtype)
+    get_road_type_info(roadtype)
         .flags()
         .test(RoadTypeFlag::NoLevelCrossing)
 }
 
 /// `RoadBuildCost`, for `road.h`'s native callers.
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_road_build_cost(shared: &Services, roadtype: RoadType) -> i64 {
-    road_build_cost(shared, roadtype)
+pub extern "C" fn openttd_rust_road_build_cost(roadtype: RoadType) -> i64 {
+    road_build_cost(roadtype)
 }
 
 /// `IsPossibleCrossing` (`road.cpp`): return if the tile is a valid tile for a crossing.
@@ -431,6 +502,118 @@ const ROAD_REVERSE_TABLE: [Trackdir; 4] = [
 
 crate::abi::shared_records! {
     fn abi_record;
+    /// `RoadTypeInfo::gui_sprites`: struct containing the sprites for the road GUI. Only sprites
+    /// referred to directly in the code are listed.
+    #[derive(Clone, Debug, PartialEq)]
+    "OpenTTDRoadTypeGuiSprites" ["road_type_info"] => pub struct RoadTypeGuiSprites {
+        /// button for building single rail in X direction
+        pub build_x_road: SpriteID,
+        /// button for building single rail in Y direction
+        pub build_y_road: SpriteID,
+        /// button for the autoroad construction
+        pub auto_road: SpriteID,
+        /// button for building depots
+        pub build_depot: SpriteID,
+        /// button for building a tunnel
+        pub build_tunnel: SpriteID,
+        /// button for converting road types
+        pub convert_road: SpriteID,
+    }
+    /// `RoadTypeInfo::cursor`: cursors associated with the road type.
+    #[derive(Clone, Debug, PartialEq)]
+    "OpenTTDRoadTypeCursors" ["road_type_info"] => pub struct RoadTypeCursors {
+        /// Cursor for building rail in X direction
+        pub road_swne: CursorID,
+        /// Cursor for building rail in Y direction
+        pub road_nwse: CursorID,
+        /// Cursor for autorail tool
+        pub autoroad: CursorID,
+        /// Cursor for building a depot
+        pub depot: CursorID,
+        /// Cursor for building a tunnel
+        pub tunnel: CursorID,
+        /// Cursor for converting road types
+        pub convert_road: SpriteID,
+    }
+    /// `RoadTypeInfo::strings`: strings associated with the rail type.
+    #[derive(Clone, Debug, PartialEq)]
+    "OpenTTDRoadTypeStrings" ["road_type_info"] => pub struct RoadTypeStrings {
+        /// Name of this rail type.
+        pub name: StringID => "StringID",
+        /// Caption in the construction toolbar GUI for this rail type.
+        pub toolbar_caption: StringID => "StringID",
+        /// Name of this rail type in the main toolbar dropdown.
+        pub menu_text: StringID => "StringID",
+        /// Caption of the build vehicle GUI for this rail type.
+        pub build_caption: StringID => "StringID",
+        /// Text used in the autoreplace GUI.
+        pub replace_text: StringID => "StringID",
+        /// Name of an engine for this type of road in the engine preview GUI.
+        pub new_engine: StringID => "StringID",
+        /// Building a normal piece of road
+        pub err_build_road: StringID => "StringID",
+        /// Removing a normal piece of road
+        pub err_remove_road: StringID => "StringID",
+        /// Building a depot
+        pub err_depot: StringID => "StringID",
+        /// Building a bus or truck station
+        pub err_build_station: [StringID; 2] => "StringID[2]",
+        /// Removing of a bus or truck station
+        pub err_remove_station: [StringID; 2] => "StringID[2]",
+        /// Converting a road type
+        pub err_convert_road: StringID => "StringID",
+        /// Title for the station picker for bus or truck stations
+        pub picker_title: [StringID; 2] => "StringID[2]",
+        /// Tooltip for the station picker for bus or truck stations
+        pub picker_tooltip: [StringID; 2] => "StringID[2]",
+    }
+    /// `RoadTypeInfo`: C++ derives its `RoadTypeInfo` from the generated declaration and adds the
+    /// original's member functions, but no data.
+    #[derive(Clone, Debug, PartialEq)]
+    "OpenTTDRoadTypeInfo" ["road_type_info"] => pub struct RoadTypeInfo {
+        /// The sprites for the road GUI.
+        pub gui_sprites: RoadTypeGuiSprites,
+        /// Cursors associated with the road type.
+        pub cursor: RoadTypeCursors,
+        /// Strings associated with the rail type.
+        pub strings: RoadTypeStrings,
+        /// bitmask to the OTHER roadtypes on which a vehicle of THIS roadtype generates power
+        pub powered_roadtypes: RoadTypes => "RoadTypes",
+        /// Bit mask of road type flags
+        pub flags: RoadTypeFlags => "RoadTypeFlags",
+        /// Cost multiplier for building this road type
+        pub cost_multiplier: u16,
+        /// Cost multiplier for maintenance of this road type
+        pub maintenance_multiplier: u16,
+        /// Maximum speed for vehicles travelling on this road type
+        pub max_speed: u16,
+        /// Unique 32 bit road type identifier
+        pub label: RoadTypeLabel => "RoadTypeLabel",
+        /// Road type labels this type provides in addition to the main label: a `FlatSet`,
+        /// ascending and unique.
+        pub alternate_labels: NativeVec<RoadTypeLabel> => "RustVector<RoadTypeLabel>",
+        /// Colour on mini-map
+        pub map_colour: PixelColour => "PixelColour",
+        /// Introduction date.
+        /// When `INVALID_DATE` or a vehicle using this roadtype gets introduced earlier,
+        /// the vehicle's introduction date will be used instead for this roadtype.
+        /// The introduction at this date is furthermore limited by the
+        /// `introduction_required_types`.
+        pub introduction_date: CalendarDate => "TimerGameCalendar::Date",
+        /// Bitmask of roadtypes that are required for this roadtype to be introduced
+        /// at a given `introduction_date`.
+        pub introduction_required_roadtypes: RoadTypes => "RoadTypes",
+        /// Bitmask of which other roadtypes are introduced when this roadtype is introduced.
+        pub introduces_roadtypes: RoadTypes => "RoadTypes",
+        /// The sorting order of this roadtype for the toolbar dropdown.
+        pub sorting_order: u8,
+        /// `NewGRF` providing the Action3 for the roadtype. `nullptr` if not available.
+        pub grffile: [*const GRFFile; ROTSG_END] => "const GRFFile *[ROTSG_END]",
+        /// Sprite groups for resolving sprites
+        pub group: [*const SpriteGroup; ROTSG_END] => "const SpriteGroup *[ROTSG_END]",
+        /// Badges of the road type.
+        pub badges: NativeVec<BadgeID> => "RustVector<BadgeID>",
+    }
     /// The scalar members of `RoadVehicle`, with the original widths and zero defaults.
     /// This is the first member of the stable allocation; the path stays Rust-private.
     "OpenTTDRoadState" ["road_state"] => pub struct OpenTTDRoadState {
@@ -452,6 +635,59 @@ crate::abi::shared_records! {
         /// NOSAVE: Roadtypes this consist is powered on.
         pub compatible_roadtypes: RoadTypes,
     }
+}
+
+impl RoadTypeInfo {
+    /// `RoadTypeInfo{}`.
+    pub(crate) const DEFAULT: Self = Self {
+        gui_sprites: RoadTypeGuiSprites {
+            build_x_road: 0,
+            build_y_road: 0,
+            auto_road: 0,
+            build_depot: 0,
+            build_tunnel: 0,
+            convert_road: 0,
+        },
+        cursor: RoadTypeCursors {
+            road_swne: 0,
+            road_nwse: 0,
+            autoroad: 0,
+            depot: 0,
+            tunnel: 0,
+            convert_road: 0,
+        },
+        strings: RoadTypeStrings {
+            name: StringID::from_base(0),
+            toolbar_caption: StringID::from_base(0),
+            menu_text: StringID::from_base(0),
+            build_caption: StringID::from_base(0),
+            replace_text: StringID::from_base(0),
+            new_engine: StringID::from_base(0),
+            err_build_road: StringID::from_base(0),
+            err_remove_road: StringID::from_base(0),
+            err_depot: StringID::from_base(0),
+            err_build_station: [StringID::from_base(0); 2],
+            err_remove_station: [StringID::from_base(0); 2],
+            err_convert_road: StringID::from_base(0),
+            picker_title: [StringID::from_base(0); 2],
+            picker_tooltip: [StringID::from_base(0); 2],
+        },
+        powered_roadtypes: RoadTypes::EMPTY,
+        flags: RoadTypeFlags::EMPTY,
+        cost_multiplier: 0,
+        maintenance_multiplier: 0,
+        max_speed: 0,
+        label: RoadTypeLabel::from_base(0),
+        alternate_labels: NativeVec::new(),
+        map_colour: PixelColour { p: 0 },
+        introduction_date: CalendarDate::from_base(0),
+        introduction_required_roadtypes: RoadTypes::EMPTY,
+        introduces_roadtypes: RoadTypes::EMPTY,
+        sorting_order: 0,
+        grffile: [std::ptr::null(); ROTSG_END],
+        group: [std::ptr::null(); ROTSG_END],
+        badges: NativeVec::new(),
+    };
 }
 
 impl Default for OpenTTDRoadState {

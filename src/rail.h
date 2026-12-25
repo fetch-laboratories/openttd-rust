@@ -14,7 +14,6 @@
 #include "track_type.h"
 #include "gfx_type.h"
 #include "core/enum_type.hpp"
-#include "core/flatset_type.hpp"
 #include "economy_func.h"
 #include "slope_type.h"
 #include "strings_type.h"
@@ -109,168 +108,15 @@ enum RailFenceOffset : uint8_t {
 	RFO_SLOPE_NW_SW,   //!< Slope NW,   Track Y,     Fence SW
 };
 
+#include "rust/rust_vector.h"
+#include "abi-record-rail_type_info.h"
+
 /**
  * This struct contains all the info that is needed to draw and construct tracks.
+ * The members are the Rust record's (OpenTTDRailTypeInfo, rail.rs); this adds no data.
  */
-class RailTypeInfo {
+class RailTypeInfo : public OpenTTDRailTypeInfo {
 public:
-	/**
-	 * Struct containing the main sprites. @note not all sprites are listed, but only
-	 *  the ones used directly in the code
-	 */
-	struct {
-		SpriteID track_y;      ///< single piece of rail in Y direction, with ground
-		SpriteID track_ns;     ///< two pieces of rail in North and South corner (East-West direction)
-		SpriteID ground;       ///< ground sprite for a 3-way switch
-		SpriteID single_x;     ///< single piece of rail in X direction, without ground
-		SpriteID single_y;     ///< single piece of rail in Y direction, without ground
-		SpriteID single_n;     ///< single piece of rail in the northern corner
-		SpriteID single_s;     ///< single piece of rail in the southern corner
-		SpriteID single_e;     ///< single piece of rail in the eastern corner
-		SpriteID single_w;     ///< single piece of rail in the western corner
-		SpriteID single_sloped;///< single piece of rail for slopes
-		SpriteID crossing;     ///< level crossing, rail in X direction
-		SpriteID tunnel;       ///< tunnel sprites base
-		SpriteID bridge_deck;  ///< bridge deck sprites base
-	} base_sprites;
-
-	/**
-	 * struct containing the sprites for the rail GUI. @note only sprites referred to
-	 * directly in the code are listed
-	 */
-	struct {
-		SpriteID build_ns_rail;      ///< button for building single rail in N-S direction
-		SpriteID build_x_rail;       ///< button for building single rail in X direction
-		SpriteID build_ew_rail;      ///< button for building single rail in E-W direction
-		SpriteID build_y_rail;       ///< button for building single rail in Y direction
-		SpriteID auto_rail;          ///< button for the autorail construction
-		SpriteID build_depot;        ///< button for building depots
-		SpriteID build_tunnel;       ///< button for building a tunnel
-		SpriteID convert_rail;       ///< button for converting rail
-		SpriteID signals[SIGTYPE_END][2][2]; ///< signal GUI sprites (type, variant, state)
-	} gui_sprites;
-
-	struct {
-		CursorID rail_ns;    ///< Cursor for building rail in N-S direction
-		CursorID rail_swne;  ///< Cursor for building rail in X direction
-		CursorID rail_ew;    ///< Cursor for building rail in E-W direction
-		CursorID rail_nwse;  ///< Cursor for building rail in Y direction
-		CursorID autorail;   ///< Cursor for autorail tool
-		CursorID depot;      ///< Cursor for building a depot
-		CursorID tunnel;     ///< Cursor for building a tunnel
-		CursorID convert;    ///< Cursor for converting track
-	} cursor;                    ///< Cursors associated with the rail type.
-
-	struct {
-		StringID name;            ///< Name of this rail type.
-		StringID toolbar_caption; ///< Caption in the construction toolbar GUI for this rail type.
-		StringID menu_text;       ///< Name of this rail type in the main toolbar dropdown.
-		StringID build_caption;   ///< Caption of the build vehicle GUI for this rail type.
-		StringID replace_text;    ///< Text used in the autoreplace GUI.
-		StringID new_loco;        ///< Name of an engine for this type of rail in the engine preview GUI.
-	} strings;                        ///< Strings associated with the rail type.
-
-	/** sprite number difference between a piece of track on a snowy ground and the corresponding one on normal ground */
-	SpriteID snow_offset;
-
-	/** bitmask to the OTHER railtypes on which an engine of THIS railtype generates power */
-	RailTypes powered_railtypes;
-
-	/** bitmask to the OTHER railtypes on which an engine of THIS railtype can physically travel */
-	RailTypes compatible_railtypes;
-
-	/**
-	 * Bridge offset
-	 */
-	uint8_t bridge_offset;
-
-	/**
-	 * Original railtype number to use when drawing non-newgrf railtypes, or when drawing stations.
-	 */
-	uint8_t fallback_railtype;
-
-	/**
-	 * Multiplier for curve maximum speed advantage
-	 */
-	uint8_t curve_speed;
-
-	/**
-	 * Bit mask of rail type flags
-	 */
-	RailTypeFlags flags;
-
-	/**
-	 * Cost multiplier for building this rail type
-	 */
-	uint16_t cost_multiplier;
-
-	/**
-	 * Cost multiplier for maintenance of this rail type
-	 */
-	uint16_t maintenance_multiplier;
-
-	/**
-	 * Acceleration type of this rail type
-	 */
-	VehicleAccelerationModel acceleration_type;
-
-	/**
-	 * Maximum speed for vehicles travelling on this rail type
-	 */
-	uint16_t max_speed;
-
-	/**
-	 * Unique 32 bit rail type identifier
-	 */
-	RailTypeLabel label;
-
-	/**
-	 * Rail type labels this type provides in addition to the main label.
-	 */
-	FlatSet<RailTypeLabel> alternate_labels;
-
-	/**
-	 * Colour on mini-map
-	 */
-	PixelColour map_colour;
-
-	/**
-	 * Introduction date.
-	 * When #INVALID_DATE or a vehicle using this railtype gets introduced earlier,
-	 * the vehicle's introduction date will be used instead for this railtype.
-	 * The introduction at this date is furthermore limited by the
-	 * #introduction_required_railtypes.
-	 */
-	TimerGameCalendar::Date introduction_date;
-
-	/**
-	 * Bitmask of railtypes that are required for this railtype to be introduced
-	 * at a given #introduction_date.
-	 */
-	RailTypes introduction_required_railtypes;
-
-	/**
-	 * Bitmask of which other railtypes are introduced when this railtype is introduced.
-	 */
-	RailTypes introduces_railtypes;
-
-	/**
-	 * The sorting order of this railtype for the toolbar dropdown.
-	 */
-	uint8_t sorting_order;
-
-	/**
-	 * NewGRF providing the Action3 for the railtype. nullptr if not available.
-	 */
-	const GRFFile *grffile[RTSG_END];
-
-	/**
-	 * Sprite groups for resolving sprites
-	 */
-	const SpriteGroup *group[RTSG_END];
-
-	std::vector<BadgeID> badges;
-
 	inline bool UsesOverlay() const
 	{
 		return this->group[RTSG_GROUND] != nullptr;
@@ -290,7 +136,9 @@ public:
 
 	RailType Index() const;
 };
+static_assert(sizeof(RailTypeInfo) == sizeof(OpenTTDRailTypeInfo) && alignof(RailTypeInfo) == alignof(OpenTTDRailTypeInfo));
 
+extern RailTypeInfo (&_railtypes)[RAILTYPE_END];
 
 /**
  * Returns a pointer to the Railtype information for a given railtype
@@ -299,7 +147,6 @@ public:
  */
 inline const RailTypeInfo *GetRailTypeInfo(RailType railtype)
 {
-	extern RailTypeInfo _railtypes[RAILTYPE_END];
 	assert(railtype < RAILTYPE_END);
 	return &_railtypes[railtype];
 }
@@ -348,26 +195,6 @@ inline bool HasPowerOnRail(RailTypes enginetype, RailType tiletype)
 }
 
 /**
- * Test if 90 degree turns are disallowed between two railtypes.
- * @param rt1 First railtype to test for.
- * @param rt2 Second railtype to test for.
- * @param def Default value to use if the rail type doesn't specify anything.
- * @return True if 90 degree turns are disallowed between the two rail types.
- */
-inline bool Rail90DegTurnDisallowed(RailType rt1, RailType rt2, bool def = _settings_game.pf.forbid_90_deg)
-{
-	if (rt1 == INVALID_RAILTYPE || rt2 == INVALID_RAILTYPE) return def;
-
-	const RailTypeInfo *rti1 = GetRailTypeInfo(rt1);
-	const RailTypeInfo *rti2 = GetRailTypeInfo(rt2);
-
-	bool rt1_90deg = rti1->flags.Test(RailTypeFlag::Disallow90Deg) || (!rti1->flags.Test(RailTypeFlag::Allow90Deg) && def);
-	bool rt2_90deg = rti2->flags.Test(RailTypeFlag::Disallow90Deg) || (!rti2->flags.Test(RailTypeFlag::Allow90Deg) && def);
-
-	return rt1_90deg || rt2_90deg;
-}
-
-/**
  * Returns the cost of building the specified railtype.
  * @param railtype The railtype being built.
  * @return The cost multiplier.
@@ -401,6 +228,7 @@ inline Money SignalMaintenanceCost(uint32_t num)
 	return (_price[PR_INFRASTRUCTURE_RAIL] * 15 * num * (1 + IntSqrt(num))) >> 8; // 1 bit fraction for the multiplier and 7 bits scaling.
 }
 
+void ResolveRailTypeGUISprites(RailTypeInfo *rti);
 void DrawTrainDepotSprite(int x, int y, int image, RailType railtype);
 
 Foundation GetRailFoundation(Slope tileh, TrackBits bits);
@@ -415,7 +243,7 @@ RailTypes GetRailTypes(bool introduces);
 RailType GetRailTypeByLabel(RailTypeLabel label, bool allow_alternate_labels = true);
 
 
-extern std::span<RailType> _sorted_railtypes;
+extern RustVector<RailType> &_sorted_railtypes;
 extern RailTypes &_railtypes_hidden_mask;
 
 #endif /* RAIL_H */

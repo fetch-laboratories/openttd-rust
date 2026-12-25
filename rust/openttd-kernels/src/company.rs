@@ -3080,9 +3080,8 @@ fn companies_gen_statistics(s: &Services) {
             ) {
                 let rail = read_field!(infrastructure, rail[usize::from(rt.to_underlying())]);
                 if rail != 0 {
-                    cost = cost.saturating_add(crate::rail::rail_maintenance_cost(
-                        s.shared, rt, rail, rail_total,
-                    ));
+                    cost = cost
+                        .saturating_add(crate::rail::rail_maintenance_cost(rt, rail, rail_total));
                 }
             }
             cost = cost.saturating_add(crate::rail::signal_maintenance_cost(read_field!(
@@ -3103,7 +3102,6 @@ fn companies_gen_statistics(s: &Services) {
                 let road = read_field!(infrastructure, road[usize::from(rt.to_underlying())]);
                 if road != 0 {
                     cost = cost.saturating_add(crate::road_func::road_maintenance_cost(
-                        s.shared,
                         rt,
                         road,
                         if crate::road::road_type_is_road(rt) {

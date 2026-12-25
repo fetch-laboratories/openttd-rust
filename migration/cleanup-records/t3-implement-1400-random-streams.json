@@ -21,13 +21,12 @@
       "abi-table-company_identity.h": 17,
       "abi-table-engine.h": 13,
       "abi-table-network_frame.h": 34,
-      "abi-table-town_founding.h": 25,
       "abi-table-vehicle_build.h": 12
     },
     "counter": "generated_records",
     "existing_alternatives": "The hand-written C++ declarations of the same tables, which these replace: a second field list beside Rust's.",
-    "reason": "The generated declarations of the six service tables this PR takes members from, which service_table! writes as the code standards ask.",
+    "reason": "The generated declarations of five service tables this PR takes members from, which service_table! writes as the code standards ask.",
     "retirement_condition": "Each when the last C++ callback it holds is Rust.",
-    "retiring_owner": "#730 (authentication, network frame, the company admin update); #1448 (the engine, vehicle build, founding and company identity callbacks into windows)"
+    "retiring_owner": "#730 (authentication, network frame, the company admin update); #1448 (the engine, vehicle build and company identity callbacks into windows)"
   }
 ]

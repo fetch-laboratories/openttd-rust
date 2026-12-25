@@ -38,13 +38,19 @@ use crate::train::Handle;
 use crate::transport_type::TransportType;
 use crate::vehicle_base::VehState;
 
-#[repr(C)]
-pub struct PbsServices {
-    pub shared: *const Services,
-    pub train: *const crate::train::Leaves,
-    pub show_reservation: extern "C" fn() -> bool,
-    pub assertions: bool,
-    pub rail90: extern "C" fn(u8, u8, bool) -> bool,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The path reservation table.
+    "OpenTTDPbsServices" ["pbs"] => pub struct PbsServices {
+        /// Whether the build evaluates the original's assertions.
+        pub assertions: bool,
+        /// The shared table.
+        pub shared: *const Services,
+        /// `_settings_client.gui.show_track_reservation`.
+        pub show_reservation: extern "C" fn() -> bool,
+        /// The train table.
+        pub train: *const crate::train::Leaves,
+    }
 }
 
 /// The end of a followed reservation (`pbs.h`).
@@ -467,7 +473,7 @@ impl<'a> Pbs<'a> {
         let mut ftoti = FindTrainOnTrackInfo {
             res: self.follow_reservation(
                 v.vehicle().owner(),
-                crate::rail::get_all_compatible_rail_types(s, v.railtypes()),
+                crate::rail::get_all_compatible_rail_types(v.railtypes()),
                 tile,
                 trackdir,
                 false,
@@ -532,7 +538,7 @@ impl<'a> Pbs<'a> {
         let mut trackdir = track_to_trackdir(track);
 
         let rts =
-            crate::rail::get_rail_type_info(s, w.get_tile_rail_type(tile)).compatible_railtypes();
+            crate::rail::get_rail_type_info(w.get_tile_rail_type(tile)).compatible_railtypes();
 
         /* Follow the path from tile to both ends, one of the end tiles should
          * have a train on it. We need FollowReservation to ignore one-way signals
@@ -602,9 +608,9 @@ impl<'a> Pbs<'a> {
     fn mask_reachable_tracks(self, ft: &mut CFollowTrackT, trackdir: Trackdir, forbid_90deg: bool) {
         ft.new_td_bits &= diagdir_reaches_trackdirs(ft.exitdir);
         let w = World::new(self.shared());
-        if (self.0.rail90)(
-            w.get_tile_rail_type(ft.old_tile).to_underlying(),
-            w.get_tile_rail_type(ft.new_tile).to_underlying(),
+        if crate::rail::rail_90_deg_turn_disallowed(
+            w.get_tile_rail_type(ft.old_tile),
+            w.get_tile_rail_type(ft.new_tile),
             forbid_90deg,
         ) {
             ft.new_td_bits &= !trackdir_crosses_trackdirs(trackdir);
@@ -637,7 +643,7 @@ impl<'a> Pbs<'a> {
         let mut ft = CFollowTrackT::vehicle(
             TransportType::TRANSPORT_RAIL,
             Some(v.vehicle()),
-            crate::rail::get_all_compatible_rail_types(s, v.railtypes()),
+            crate::rail::get_all_compatible_rail_types(v.railtypes()),
             true,
         );
 
@@ -753,16 +759,6 @@ impl TrainOnRes for Handle {
         *self = value;
     }
 }
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDPbsServices" ["probe"] => PbsServices {
-        shared,
-        train,
-        show_reservation,
-        assertions,
-        rail90,
-    };
-}
 
 #[cfg(test)]
 mod tests {
@@ -803,7 +799,7 @@ mod tests {
         static INSTALLED: Cell<*const PbsServices> = const { Cell::new(std::ptr::null()) };
     }
 
-    /// A map of clear land with trains; every rail type is compatible with plain rail.
+    /// A map of clear land with trains, and the default rail types.
     struct Rails {
         map: TestMap,
         pbs: &'static PbsServices,
@@ -812,20 +808,11 @@ mod tests {
     }
     impl Rails {
         fn new() -> Self {
-            extern "C" fn rail_type_info(_: RailType) -> *const crate::rail::RailTypeInfo {
-                std::ptr::dangling()
-            }
-            extern "C" fn one_rail_type(_: *const crate::rail::RailTypeInfo) -> u64 {
-                1
-            }
-            /// `Rail90DegTurnDisallowed` of two types without a rule of their own.
-            extern "C" fn rail90(_: u8, _: u8, def: bool) -> bool {
-                def
-            }
             extern "C" fn pbs_services(_: *const crate::services::Services) -> *const PbsServices {
                 INSTALLED.get()
             }
             static FORBID_90_DEG: bool = false;
+            crate::type_registry::reset_types();
             let mut stations = TestStations::new();
             stations.add(StationID::from_base(1), |_| {});
             let map = TestMap::new(6, 6).with_shared(|s| {
@@ -833,8 +820,6 @@ mod tests {
                 s.movement = leak(crate::test_tables::MOVEMENT);
                 s.pbs_services = pbs_services;
                 s.mark_dirty = crate::test_tables::noop1;
-                s.rail_type_info = rail_type_info;
-                s.rail_type_compatible_railtypes = one_rail_type;
                 s.settings = leak(crate::settings_type::SettingAddresses {
                     forbid_90_deg: &raw const FORBID_90_DEG,
                     ..crate::settings_type::SettingAddresses::NULL
@@ -845,7 +830,6 @@ mod tests {
                 train: &crate::test_tables::TRAIN_LEAVES,
                 show_reservation: crate::test_tables::const_false0,
                 assertions: true,
-                rail90,
             });
             INSTALLED.set(pbs);
             let trains = TestTrains::new(map.shared().map());

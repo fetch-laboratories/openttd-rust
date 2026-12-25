@@ -18,15 +18,14 @@
 const OpenTTDPbsServices &GetPbsServices() noexcept
 {
 	static const OpenTTDPbsServices s{
-		.shared = &GetRustSharedServices(),
-		.train = &GetTrainServices(),
-		.show_reservation = RustShowTrackReservation,
 #if !defined(NDEBUG) || defined(WITH_ASSERT)
 		.assertions = true,
 #else
 		.assertions = false,
 #endif
-		.rail90 = RustRail90Disallowed,
+		.shared = &GetRustSharedServices(),
+		.show_reservation = RustShowTrackReservation,
+		.train = &GetTrainServices(),
 	};
 	return s;
 }

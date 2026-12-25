@@ -10,7 +10,7 @@ use crate::engine_type::EngineID;
 use crate::map_func::fixture::{TestMap, statics};
 use crate::newgrf_config::GRFBugs;
 use crate::newgrf_spritegroup::{ResolverObject, ResolverResult, ResultValue, SpriteGroup};
-use crate::rail_type::{RailType, RailTypes};
+use crate::rail_type::RailTypes;
 use crate::random_func::testing::GAME;
 use crate::test_kit::{TestEngines, leak};
 use crate::tile_type::{TileIndex, TileType};
@@ -80,12 +80,6 @@ extern "C" fn new_vehicle(kind: VehicleType) -> VehicleRef {
     v
 }
 extern "C" fn ignore(_: VehicleRef) {}
-extern "C" fn rail_type_info(_: RailType) -> *const crate::rail::RailTypeInfo {
-    std::ptr::without_provenance(1)
-}
-extern "C" fn powered(_: *const crate::rail::RailTypeInfo) -> u64 {
-    1
-}
 extern "C" fn unused_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
     std::process::abort();
 }
@@ -101,13 +95,12 @@ struct Fixture {
 
 impl Fixture {
     fn new(kind: VehicleType, vehicle_info: VehicleInfo, land: TileType) -> Self {
+        crate::type_registry::reset_types();
         let mut map = TestMap::new(6, 6);
         map.set_tile_type(TILE, land);
         map.set_m5(TILE, TrackBits::TRACK_BIT_X.to_underlying());
         let shared: &'static Services = leak(Services {
             map: statics(),
-            rail_type_info,
-            rail_type_powered_railtypes: powered,
             settings: leak(crate::settings_type::SettingAddresses {
                 smoke_amount: leak(2_u8),
                 ..crate::settings_type::SettingAddresses::NULL

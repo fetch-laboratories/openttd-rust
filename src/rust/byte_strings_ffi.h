@@ -40,9 +40,6 @@ uint8_t openttd_rust_str_equals_ignore_case(const uint8_t *left, size_t left_len
 /** The span and locale contract of openttd_rust_str_compare_ignore_case. */
 uint8_t openttd_rust_str_starts_with_ignore_case(const uint8_t *str, size_t str_length, const uint8_t *prefix, size_t prefix_length, uint8_t signed_char);
 
-/** Exclusive initialized writable span; offset <= length. Empty permits NULL. */
-uint8_t openttd_rust_bytes_lower(uint8_t *data, size_t length, size_t offset);
-
 /** Readable input and exclusive initialized output are disjoint; output is 2*length bytes. */
 void openttd_rust_bytes_hex_encode(const uint8_t *data, size_t length, uint8_t *output);
 

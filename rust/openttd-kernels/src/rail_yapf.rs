@@ -1108,7 +1108,6 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             self.compatible_railtypes =
                 self.compatible_railtypes
                     .with(crate::rail::get_all_compatible_rail_types(
-                        self.s,
                         self.v.railtypes(),
                     ));
         }
@@ -3451,8 +3450,6 @@ mod tests {
     const PROBE_START: u32 = 32 + 32 * 128;
 
     thread_local! {
-        /// The number of rail type speed limit reads.
-        static PROBE_SPEED_READS: Cell<u32> = const { Cell::new(0) };
         /// Each `MarkTileDirtyByTile`: the marked tile's distance from the start, with
         /// [`probe_line`] at the call.
         static PROBE_MARKS: std::cell::RefCell<Vec<(u32, String)>> = const { std::cell::RefCell::new(Vec::new()) };
@@ -3488,22 +3485,6 @@ mod tests {
     }
     extern "C" fn probe_mark(tile: u32) {
         PROBE_MARKS.with_borrow_mut(|m| m.push((PROBE_START - tile, probe_line())));
-    }
-    extern "C" fn probe_speed(_: *const crate::rail::RailTypeInfo) -> u16 {
-        PROBE_SPEED_READS.set(PROBE_SPEED_READS.get() + 1);
-        0
-    }
-    extern "C" fn probe_rail90(_: u8, _: u8, def: bool) -> bool {
-        def
-    }
-    /// The rail type is the stand-in record's address; each is compatible with itself.
-    extern "C" fn probe_rail_type_info(
-        rail_type: crate::rail_type::RailType,
-    ) -> *const crate::rail::RailTypeInfo {
-        ptr::without_provenance(usize::from(rail_type.to_underlying()))
-    }
-    extern "C" fn probe_compatible(info: *const crate::rail::RailTypeInfo) -> u64 {
-        1 << info.addr()
     }
 
     /// The probe's map, bound to this thread until dropped: inner tiles plain
@@ -3596,6 +3577,7 @@ mod tests {
             rail_station_penalty: zero,
             ..SettingAddresses::NULL
         };
+        crate::type_registry::reset_types();
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             ..crate::test_tables::MOVEMENT
         }));
@@ -3604,9 +3586,6 @@ mod tests {
             settings: Box::leak(Box::new(settings)),
             pbs_services,
             mark_dirty: probe_mark,
-            rail_type_info: probe_rail_type_info,
-            rail_type_compatible_railtypes: probe_compatible,
-            rail_type_max_speed: probe_speed,
             ..crate::services::fixture()
         }));
         movement.shared = s;
@@ -3614,7 +3593,6 @@ mod tests {
             shared: s,
             train: &crate::test_tables::TRAIN_LEAVES,
             show_reservation: crate::test_tables::const_true0,
-            rail90: probe_rail90,
             ..crate::test_tables::PBS
         })));
         s
@@ -3674,7 +3652,6 @@ mod tests {
             witness::RAIL_SIGNALS_RED,
             witness::RAIL_SIGNALS_RESTORED,
         ];
-        PROBE_SPEED_READS.set(0);
         PROBE_MARKS.with_borrow_mut(Vec::clear);
         let _map = probe_map(p);
         let s = probe_services(p);
@@ -3862,24 +3839,22 @@ mod tests {
         invalidate();
     }
 
-    /// `Follow`, then the optional masking, then the speed limits: the speed limit reads of
-    /// `ChooseRailTrack` and of `FindNearestSafeTile`, with and without a failed follow, and
-    /// with a reservation that leaves the search no way on. Only the safe tile search masks
-    /// reserved tracks, and it reads no speed limit for a trackdir it masked.
+    /// `Follow`, then the optional masking, then the costs with their speed limits: the
+    /// `PfCalcCost` calls of `ChooseRailTrack` and of `FindNearestSafeTile`, with and without a
+    /// failed follow, and with a reservation that leaves the search no way on. Only the safe tile
+    /// search masks reserved tracks, and it costs no trackdir it masked.
     #[test]
     fn follow_then_optional_masking_then_speed_limits() {
         for (layout, kind, expected) in [
             // max_nodes=1 expands two search nodes, each with three reachable child
-            // trackdirs. Each child's PfCalcCost reads the speed limit of the tile it was
-            // followed from once, inside the look-ahead radius, and its segment ends at the
-            // next choice without another read.
+            // trackdirs, and PfCalcCost costs each child once.
             (Layout::Plain, 0, 6),
             (Layout::Plain, 3, 6),
             (Layout::Reserved, 0, 6),
             // PfFollowNode masks every child before any PfCalcCost.
             (Layout::Reserved, 3, 0),
-            // One failed search-node follow adds no child segment, so no PfCalcCost reads a
-            // speed limit. With the concrete missing track, the original safe-tile search
+            // One failed search-node follow adds no child segment, so there is no PfCalcCost.
+            // With the concrete missing track, the original safe-tile search
             // accepts its free line-end origin before calling PfFollowNode.
             (Layout::FollowFail, 0, 0),
             (Layout::FollowFail, 3, 0),
@@ -3895,7 +3870,7 @@ mod tests {
             if layout == Layout::FollowFail && kind == 3 {
                 assert!(r.found, "{at}");
             }
-            assert_eq!(PROBE_SPEED_READS.get(), expected, "{at}");
+            assert_eq!(r.cost_calcs, expected, "{at}");
         }
         invalidate();
     }

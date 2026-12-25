@@ -4,7 +4,8 @@
 use super::founding::FoundingServices;
 use super::{Engine, TOWN_POOL, Town, TownAction, TownActions, TownID, engine};
 use crate::base_station_base::{self, Station, Waypoint};
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command::PostedCommand;
+use crate::command_type::{Commands as CommandID, DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
 use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::error::{WarningLevel, show_error_message};
@@ -17,7 +18,7 @@ use crate::objects::ObjectServices;
 use crate::random_func;
 use crate::script_event_types::ScriptEvent;
 use crate::script_object::PackCommand;
-use crate::services::{ByteSpan, CommandCost, CommandCostServices, Services};
+use crate::services::{ByteSpan, CommandCost, CommandCostServices, Cost, Services};
 use crate::services_assert::native_check;
 use crate::slope_func::is_steep_slope;
 use crate::station_type::StationFacility;
@@ -943,6 +944,27 @@ impl PackCommand for CmdExpandTown {
         w.write_u16(self.town_id.base())
             .write_u32(self.grow_amount)
             .write_u8(self.modes.base());
+    }
+}
+/// The tables of one posted `CmdExpandTown`, live for the call.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ExpandTownContext {
+    /// The town command table.
+    pub(crate) s: *const CommandServices,
+    /// The road context the town's roads are built with.
+    pub(crate) road: *const crate::road_cmd::CommandContext,
+}
+/// `Command<CMD_EXPAND_TOWN>::Post`.
+impl PostedCommand for CmdExpandTown {
+    type Context = ExpandTownContext;
+    const CMD: CommandID = CommandID::CMD_EXPAND_TOWN;
+    #[expect(unsafe_code, reason = "runs the command over its live tables")]
+    fn proc(&self, context: &Self::Context, out: Cost<'_>, flags: DoCommandFlags) {
+        // SAFETY: The context's contract, and `out` is the post's live result.
+        unsafe { cmd_expand_town(&*context.s, context.road, out.0, flags, *self) };
+    }
+    fn pack(&self) -> Vec<u8> {
+        EndianBufferWriter::from_value(|w| PackCommand::pack(self, w))
     }
 }
 /// `CmdExpandTown`: expand a town (scenario editor only).

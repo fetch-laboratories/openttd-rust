@@ -828,7 +828,6 @@ mod tests {
     use crate::vehicle::VehicleRef;
     use crate::yapf_base::Yapf;
     use crate::yapf_node::TrackNode;
-    use std::cell::Cell;
 
     use std::ptr::{self, NonNull};
 
@@ -1200,18 +1199,17 @@ mod tests {
         );
     }
 
-    /// The native road fixture's tables over a map the test binds, with `road_type_speed` as
-    /// given; the vehicle's road kind and compatible types are its road state's. The tests'
+    /// The native road fixture's tables over a map the test binds, with a speed limit of
+    /// `max_speed` on `ROADTYPE_ROAD`; the vehicle's road kind and compatible types are its road state's. The tests'
     /// searches take a fresh `NodeList` where the retired exports took the
     /// retained scratch (`CYapfRoad::reused`); `nodelist`'s tests cover that
     /// storage's reset.
-    fn road_services(
-        road_type_speed: extern "C" fn(crate::road_type::RoadType) -> u16,
-        configure: impl FnOnce(&mut Services),
-    ) -> Services {
+    fn road_services(max_speed: u16, configure: impl FnOnce(&mut Services)) -> Services {
+        crate::type_registry::reset_types();
+        crate::type_registry::roadtypes(crate::road_type::RoadType::ROADTYPE_ROAD)
+            .set_max_speed(max_speed);
         let mut s = shared();
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
-            road_type_speed,
             ..crate::test_tables::MOVEMENT
         }));
         s.movement = movement;
@@ -1270,7 +1268,7 @@ mod tests {
         let mut state = Box::<crate::road::State>::default();
         for entry in 0..4_u8 {
             for td in (0..14_u8).filter(|td| *td != 6 && *td != 7) {
-                let s = road_services(crate::test_tables::const_default1, |_| {});
+                let s = road_services(0, |_| {});
                 let mut map = TestMap::new(6, 6);
                 road_tile(
                     &mut map,
@@ -1365,7 +1363,7 @@ mod tests {
             (7, 10, 71, false, Some(2079), 71, 4, 0, 3, 9),
             (7, 10, 100, false, Some(2079), 100, 5, 0, 4, 12),
         ];
-        let s = road_services(crate::test_tables::const_default1, |_| {});
+        let s = road_services(0, |_| {});
         let mut map = TestMap::new(6, 6);
         for t in 0..64 * 64 {
             road_tile(&mut map, t, 15);
@@ -1401,13 +1399,6 @@ mod tests {
         }
     }
 
-    thread_local! {
-        static ROAD_LIMITS: Cell<u32> = const { Cell::new(0) };
-    }
-    extern "C" fn counted_road_limit(_: crate::road_type::RoadType) -> u16 {
-        ROAD_LIMITS.set(ROAD_LIMITS.get() + 1);
-        40
-    }
     /// `ApplyFoundationToSlope` (`landscape.cpp`) for the foundations this
     /// fixture's slopes reach: none, and an inclined one.
     extern "C" fn apply_foundation(
@@ -1440,9 +1431,10 @@ mod tests {
         crate::services::FoundationSlope { z, slope }
     }
 
-    /// The road type limit is observed once per accepted continuation, after the
-    /// transient rejection, destination, junction and cost-limit checks; the
-    /// order's speed limit beside it is read in place from the vehicle record.
+    /// The road type limit is charged once per accepted continuation, after the
+    /// transient rejection, destination, junction and cost-limit checks: a second charge
+    /// would add 200 to the accepted cost, a destination and the start pay none, and the
+    /// other exits leave no node. The order's speed limit beside it is read in place from the vehicle record.
     #[test]
     fn accepted_traversal_is_observed_once_after_transient_exits() {
         #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1462,7 +1454,7 @@ mod tests {
         // ROAD_X with its one-way bits.
         const ONE_WAY_X: u8 = 0b1010 | 0x20;
         for mode in [Rejected, Junction, Destination, MaxCost, Accepted, Startup] {
-            let s = road_services(counted_road_limit, |s| {
+            let s = road_services(40, |s| {
                 s.apply_foundation = apply_foundation;
             });
             let mut map = TestMap::new(6, 6);
@@ -1497,7 +1489,6 @@ mod tests {
             // Raising the north corner of tile ROW + 1 raises its centre above flat
             // tile ROW + 2, so the accepted step pays the uphill penalty.
             map.set_height(TileIndex::from_base(ROW + 1), 1);
-            ROAD_LIMITS.set(0);
             // `RoadVehicle::GetDisplayMaxSpeed()` is 100. The fixture's order limit of
             // 40 caps the vehicle at 80, under its display speed of 100, so the
             // accepted step pays 100 * (80 - 40) * 4 / 80 = 200 for the road limit of
@@ -1520,16 +1511,13 @@ mod tests {
                 .map_or(0, |n| pf.base.nodes.items[n].cost);
             let at = format!("{mode:?}");
             if mode == Accepted {
-                assert_eq!(ROAD_LIMITS.get(), 1, "{at}");
                 assert!(found, "{at}");
                 assert_eq!(cost, 417, "{at}");
             } else {
-                assert_eq!(ROAD_LIMITS.get(), 0, "{at}");
                 match mode {
                     Destination => assert_eq!((found, cost), (true, 100), "{at}"),
                     Startup => assert_eq!((found, cost), (true, 0), "{at}"),
-                    Rejected | MaxCost => assert!(!found, "{at}"),
-                    _ => {}
+                    _ => assert_eq!((found, cost), (false, 0), "{at}"),
                 }
             }
         }

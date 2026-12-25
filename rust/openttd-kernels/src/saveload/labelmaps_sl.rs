@@ -13,10 +13,9 @@ use crate::rail::get_rail_type_info;
 use crate::rail_type::{RailType, RailTypeLabel};
 use crate::road::{get_road_tram_type, get_road_type_info};
 use crate::road_type::{RoadType, RoadTypeLabel};
-use crate::type_availability;
 use crate::type_registry::{
     push_rail_type_label, push_road_type_label, reserve_rail_type_label_list,
-    reserve_road_type_label_list, services as type_services,
+    reserve_road_type_label_list,
 };
 use std::mem::offset_of;
 
@@ -56,13 +55,12 @@ impl RustChunkHandler for RailChunkHandler {
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         sl_table_header(services, &RAIL_DESCRIPTION)?;
 
-        let shared = type_services().shared();
         let mut lo = LabelObject {
             label: RailTypeLabel::from_base(0),
             subtype: 0,
         };
         for r in RailType::range(RailType::RAILTYPE_BEGIN, RailType::RAILTYPE_END) {
-            lo.label = get_rail_type_info(shared, r).label();
+            lo.label = get_rail_type_info(r).label();
 
             set_array_index(u32::from(r.to_underlying()));
             sl_object(services, (&raw mut lo).cast(), &RAIL_DESCRIPTION)?;
@@ -100,13 +98,12 @@ impl RustChunkHandler for RottChunkHandler {
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         sl_table_header(services, &ROTT_DESCRIPTION)?;
 
-        let types = type_availability::services(type_services().shared());
         let mut lo = LabelObject {
             label: RoadTypeLabel::from_base(0),
             subtype: 0,
         };
         for r in RoadType::range(RoadType::ROADTYPE_BEGIN, RoadType::ROADTYPE_END) {
-            lo.label = get_road_type_info(types, r).label();
+            lo.label = get_road_type_info(r).label();
             lo.subtype = u8::from(get_road_tram_type(r).to_underlying());
 
             set_array_index(u32::from(r.to_underlying()));
