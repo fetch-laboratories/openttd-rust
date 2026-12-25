@@ -195,10 +195,13 @@ def environment() -> dict[str, str]:
 
 
 def driver_environment() -> dict[str, str]:
-    """environment() plus the driver's Cargo target directory, so hand-run Cargo
-    reuses its output. `env` exports it and `exec` runs under it."""
+    """environment() plus the driver's Cargo target directory and compiler cache,
+    so hand-run Cargo and Ninja reuse its output. `env` exports it and `exec` runs
+    under it."""
     env = environment()
     env["CARGO_TARGET_DIR"] = str(CARGO_TARGET_DIR)
+    cache = compiler_cache_environment(env, "candidate")
+    env |= {key: cache[key] for key in cache if key.startswith("CCACHE_")}
     return env
 
 
@@ -357,7 +360,12 @@ def compiler_cache_base(role: str) -> Path:
 def compiler_cache_environment(
     env: Mapping[str, str], role: str, *, bypass: bool = False
 ) -> dict[str, str]:
-    """Isolate role caches and ignore ambient cache-policy overrides."""
+    """Isolate role caches and ignore ambient cache-policy overrides.
+
+    A game build also loses environment()'s CPATH entry for the generated ABI
+    headers, which only probes need: CMake names that folder with -I. ccache hashes
+    CPATH as it stands, so the entry, a path of one worktree, kept every compile of
+    another from a direct hit, which costs 0.01 CPU-seconds, not 0.3 (#1452)."""
     if role not in COMPILER_CACHE_SIZES:
         raise ValueError(
             f"Compiler cache role must be one of {[*COMPILER_CACHE_SIZES]}"
@@ -367,6 +375,13 @@ def compiler_cache_environment(
     result["CCACHE_DIR"] = str(COMMON_LOCAL / "compiler-cache" / role)
     result["CCACHE_BASEDIR"] = str(compiler_cache_base(role))
     result["CCACHE_MAXSIZE"] = COMPILER_CACHE_SIZES[role]
+    if role != "check" and "CPATH" in result:
+        generated = str(CANDIDATE_BUILD / "generated-abi")
+        kept = [p for p in result["CPATH"].split(os.pathsep) if p != generated]
+        # An empty CPATH would name the current directory.
+        del result["CPATH"]
+        if kept:
+            result["CPATH"] = os.pathsep.join(kept)
     if bypass:
         result["CCACHE_DISABLE"] = "1"
     return result
