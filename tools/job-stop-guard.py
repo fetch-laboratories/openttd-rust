@@ -36,6 +36,7 @@ runs it.
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import posixpath
@@ -71,7 +72,10 @@ READERS = {"read", "mapfile", "readarray"}
 DECLARERS = {"declare", "export", "local", "readonly", "typeset"}
 VARIABLE = re.compile(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)")
 OPERATORS = ("&&", "||", ";", "|", "&", "(")
-ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\+?=")
+# `-C`, alone or with its value attached, also after letters that take no value.
+PS_BY_NAME = re.compile(r"-[AacdefFHjlLmMNPTwyZ]*C")
+OPTION = re.compile("-.")
 # Words that may precede the command word without being it.
 RESERVED = {"!", "{", "if", "then", "else", "elif", "do", "while", "until"}
 # Option letters of a wrapper that take the next word as their value.
@@ -404,7 +408,8 @@ def command_word(words: list[str]) -> Invocation:
         elif name in WRAPPERS:
             via_xargs = via_xargs or name == "xargs"
             i += 1
-            if name == "command" and re.match(r"-p*[vV]", "".join(words[i : i + 1])):
+            options = "".join(itertools.takewhile(OPTION.match, words[i:]))
+            if name == "command" and re.search("[vV]", options):
                 return Invocation(name, words[i:], via_xargs)  # only looks it up
             while i < len(words) and (
                 words[i].startswith("-")
@@ -441,7 +446,7 @@ def found_by_name(commands: list[Command], held: Set[str] = frozenset()) -> bool
         invocation = command_word(command.words)
         if (
             invocation.name in FINDERS
-            or (invocation.name == "ps" and "-C" in invocation.args)
+            or (invocation.name == "ps" and any(map(PS_BY_NAME.match, invocation.args)))
             or held & set(VARIABLE.findall(" ".join(command.words)))
             or any(found_by_name(inner, held) for inner in command.substitutions)
         ):
@@ -490,12 +495,16 @@ def variables_set(
         return set(invocation.args), found_by_name(source, held)
     if invocation.name and invocation.name not in DECLARERS:
         return set(), False
-    names = {word.partition("=")[0].rstrip("+") for word in words if "=" in word}
+    targets = {word.partition("=")[0] for word in words if "=" in word}
+    names = {target.rstrip("+") for target in targets}
     source = [command]
     if words and words[-1].endswith("=") and n + 1 < len(commands):
         # `pids=(...)`: the scanner reads the array's words as the next command.
         source += [commands[n + 1]] if commands[n + 1].after == "(" else []
-    return names, found_by_name(source, held)
+    by_name = found_by_name(source, held)
+    if not by_name:  # `x+=` keeps what x held.
+        names = {target for target in targets if not target.endswith("+")}
+    return names, by_name
 
 
 def stops_by_name(
