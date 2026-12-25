@@ -899,12 +899,12 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "stores the pooled job's worker and flows")]
     fn cleaning_the_pool_joins_a_running_aborted_job_and_publishes_nothing() {
+        static FINISHED: AtomicBool = AtomicBool::new(false);
         extern "C" fn init_thread(_: crate::services::ByteSpan) {}
         let shared = crate::services::Services {
             init_thread,
             ..crate::test_tables::SHARED
         };
-        static FINISHED: AtomicBool = AtomicBool::new(false);
         let settings = LinkGraphSettings {
             recalc_time: 60,
             recalc_interval: 4,
