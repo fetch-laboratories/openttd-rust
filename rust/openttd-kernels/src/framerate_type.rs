@@ -186,10 +186,6 @@ impl<'a> PerformanceMeasurer<'a> {
             thread: PhantomData,
         }
     }
-    /// Set the rate of expected cycles per second of a performance element.
-    pub(crate) fn set_expected_rate(&mut self, rate: f64) {
-        (self.services.measurer_set_expected_rate)(self.storage.as_mut_ptr(), rate);
-    }
     /// Mark a performance element as not currently in use.
     ///
     /// # Safety
@@ -205,6 +201,12 @@ impl<'a> PerformanceMeasurer<'a> {
     /// framerate call by the game-state mutex.
     pub(crate) unsafe fn paused(elem: PerformanceElement) {
         (services().measurer_paused)(elem.to_underlying());
+    }
+}
+impl PerformanceMeasurer<'_> {
+    /// Set the rate of expected cycles per second of a performance element.
+    pub(crate) fn set_expected_rate(&mut self, rate: f64) {
+        (self.services.measurer_set_expected_rate)(self.storage.as_mut_ptr(), rate);
     }
 }
 impl Drop for PerformanceMeasurer<'_> {

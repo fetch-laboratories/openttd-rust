@@ -77,6 +77,13 @@ crate::abi::service_table! {
     }
 }
 
+impl WaterServices {
+    /// The current map's water region owner.
+    pub(crate) fn regions(&self) -> *mut crate::water_regions::Regions {
+        (self.water_regions)().cast()
+    }
+}
+
 /// The nested tables of the water table, each immutable and live for the process.
 #[allow(
     unsafe_code,
@@ -110,10 +117,6 @@ impl WaterServices {
     fn aircraft(&self) -> &crate::aircraft::Leaves {
         // SAFETY: as `commands`.
         unsafe { &*self.aircraft }
-    }
-    /// The current map's water region owner.
-    pub(crate) fn regions(&self) -> *mut crate::water_regions::Regions {
-        (self.water_regions)().cast()
     }
     /// `InvalidateWaterRegion`.
     pub(crate) fn invalidate_water_region(&self, s: &Services, tile: TileIndex) {

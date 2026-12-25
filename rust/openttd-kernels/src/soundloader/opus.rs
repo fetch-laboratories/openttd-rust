@@ -35,12 +35,9 @@ struct OggOpusFile<'a> {
     data: PhantomData<&'a [u8]>,
 }
 
-#[expect(
-    unsafe_code,
-    reason = "calls of the library on the open stream this type owns"
-)]
 impl<'a> OggOpusFile<'a> {
     /// `op_open_memory`: `None` where it reports an error.
+    #[expect(unsafe_code, reason = "opens a stream of the library")]
     fn open_memory(data: &'a [u8]) -> Option<Self> {
         unsafe extern "C" {
             fn op_open_memory(data: *const u8, size: usize, error: *mut c_int) -> *mut c_void;
@@ -60,6 +57,7 @@ impl<'a> OggOpusFile<'a> {
     ///
     /// The library counts the size of the buffer in values. The original passes its size in
     /// bytes, which no packet of one or two channels reaches; a sound with more is refused.
+    #[expect(unsafe_code, reason = "a call of the library on the open stream")]
     fn read(&mut self, buffer: &mut [i16]) -> (c_int, c_int) {
         unsafe extern "C" {
             fn op_read(of: *mut c_void, pcm: *mut i16, buf_size: c_int, li: *mut c_int) -> c_int;
@@ -72,6 +70,7 @@ impl<'a> OggOpusFile<'a> {
     }
 
     /// `op_channel_count`: the number of channels of the link.
+    #[expect(unsafe_code, reason = "a call of the library on the open stream")]
     fn channel_count(&self, link_index: c_int) -> c_int {
         unsafe extern "C" {
             fn op_channel_count(of: *const c_void, li: c_int) -> c_int;
