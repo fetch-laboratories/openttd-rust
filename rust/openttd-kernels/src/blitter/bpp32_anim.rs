@@ -571,7 +571,7 @@ impl<T: AnimSprites> Blitter for Blitter32bppAnim<T> {
             .wrapping_mul(height as usize)
     }
 
-    #[expect(unsafe_code, reason = "field-sized loads of the native screen")]
+    #[expect(unsafe_code, reason = "field-sized loads of the screen")]
     fn palette_animate(&self, palette: &Palette) {
         native_assert!(!screen_disable_anim());
 
@@ -595,7 +595,7 @@ impl<T: AnimSprites> Blitter for Blitter32bppAnim<T> {
         PaletteAnimation::Blitter
     }
 
-    #[expect(unsafe_code, reason = "field-sized loads of the native screen")]
+    #[expect(unsafe_code, reason = "field-sized loads of the screen")]
     fn post_resize(&self) {
         let screen = screen_address();
         let (width, height) = (read_field!(screen, width), read_field!(screen, height));

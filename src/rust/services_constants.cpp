@@ -18,15 +18,18 @@
 #include "../economy_type.h"
 #include "../effectvehicle_func.h"
 #include "../engine_type.h"
+#include "../gfx_func.h"
 #include "../language.h"
 #include "../linkgraph/linkgraph.h"
 #include "../linkgraph/linkgraph_type.h"
 #include "../newgrf.h"
 #include "../newgrf_callbacks.h"
 #include "../newgrf_commons.h"
+#include "../newgrf_debug.h"
 #include "../newgrf_sound.h"
 #include "../object_type.h"
 #include "../order_type.h"
+#include "../palette_func.h"
 #include "../rail.h"
 #include "../rail_map.h"
 #include "../road.h"
@@ -53,11 +56,21 @@
 #ifdef WITH_FONTCONFIG
 #include <fontconfig/fontconfig.h>
 #endif /* WITH_FONTCONFIG */
+#include "../table/sprites.h"
 #include "../safeguards.h"
 
 static_assert(CBID_VEHICLE_VISUAL_EFFECT == 16);
 
 static_assert(TILE_HEIGHT == 8 && TILE_SIZE == 16);
+
+static_assert(S8BPP_NONE == 0 && S8BPP_HARDWARE == 2);
+static_assert(TC_INVALID == 0xFF && TC_IS_PALETTE_COLOUR == 0x100 && TC_NO_SHADE == 0x200 && TC_FORCED == 0x400);
+static_assert(FILLRECT_CHECKER == 1 && FILLRECT_RECOLOUR == 2);
+static_assert(SPM_NONE == 0 && SPM_REDRAW == 2);
+static_assert(MIN_INTERFACE_SCALE == 100 && MAX_INTERFACE_SCALE == 500);
+static_assert(SPR_CURSOR_MOUSE == 0 && SPR_CURSOR_ZZZ == 1);
+static_assert(PALETTE_CRASH == 804 && PALETTE_ALL_BLACK == SPR_PALETTE_BASE && PALETTE_TEXT_RECOLOUR == 31 && PALETTE_WIDTH == 24);
+static_assert(PC_WHITE.p == 15);
 /* Values of the shared Rust header modules (tile_type.rs, slope_func.rs and the like). */
 static_assert(MP_CLEAR == 0 && MP_RAILWAY == 1 && MP_ROAD == 2 && MP_HOUSE == 3 && MP_TREES == 4 && MP_STATION == 5 && MP_WATER == 6 && MP_VOID == 7 && MP_INDUSTRY == 8 && MP_TUNNELBRIDGE == 9 && MP_OBJECT == 10);
 static_assert(INVALID_TILE.base() == UINT32_MAX && TILE_HEIGHT_STEP == 50 && CALLBACK_FAILED == 0xFFFF && INVALID_STRING_ID == 0xFFFF && SPECSTR_TOWNNAME_START == 0x20C0 && BUILTIN_TOWNNAME_GENERATOR_COUNT == 21 && SPECSTR_COMPANY_NAME_START == 0x70EA && SPECSTR_ANDCO_NAME == 0x70E6 && SPECSTR_PRESIDENT_NAME == 0x70E7 && MAX_LANG == 0x7F);

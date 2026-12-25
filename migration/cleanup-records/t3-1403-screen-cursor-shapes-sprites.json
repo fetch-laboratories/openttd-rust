@@ -11,7 +11,7 @@
       "rust/expanded.rs | gfxinit::Services.update_all_virt_coords": 1,
       "rust/expanded.rs | gfxinit::Services.use_system_cursor": 1
     },
-    "reason": "Five slots go for direct calls and four addresses with them: UpdateCursorSize, MarkWholeScreenDirty, SetMouseCursorBusy, _shift_pressed, and UpdateAllVirtCoords from the afterload table. That last one moves here, one binding for both callers. The others are new, each one C++ body that the moved code calls: DrawOverlappedWindowForAll, the loop over the windows at the end of AdjustGUIZoom, SetupWidgetDimensions, the chat message, and two questions to the video driver.",
+    "reason": "Five slots go for direct calls and six addresses of variables with them: UpdateCursorSize, MarkWholeScreenDirty, SetMouseCursorBusy, _shift_pressed, and UpdateAllVirtCoords from the afterload table. That last one moves here, one binding for both callers. The others are new, each one C++ body that the moved code calls: DrawOverlappedWindowForAll, the loop over the windows at the end of AdjustGUIZoom, SetupWidgetDimensions, the chat message, and two questions to the video driver.",
     "existing_alternatives": "The original's C++ bodies left in gfx.cpp, which would then keep the dirty blocks, the cursor and the scale.",
     "retirement_condition": "Each slot when Rust owns the body it calls.",
     "retiring_owner": "#1507 (the windows and the widget dimensions); #1404 (update_all_virt_coords); #1519 (undraw_chat_message); #1522 (has_video_driver, use_system_cursor)"
@@ -91,7 +91,7 @@
     "reason": "DrawPixelInfo, CursorVarsRecord, SubSprite and AnimCursor were C++ structs in gfx_type.h, and NewGrfDebugSpritePicker one in newgrf_debug.h; their declarations now come from the Rust records. The gfxinit table has three lines more, for the slots recorded under callback_slots.",
     "existing_alternatives": "A second, handwritten C++ declaration of each record.",
     "retirement_condition": "The records with their last C++ user.",
-    "retiring_owner": "#1507 (windows); #1518 (the sprite picker); #1522 (video drivers)"
+    "retiring_owner": "#1404 (viewports); #1507 (windows); #1518 (the sprite picker); #1519 (the chat message); #1522 (video drivers)"
   },
   {
     "kind": "growth",
@@ -116,7 +116,7 @@
     "operation": "UpdateGUIZoom, the automatic interface scale",
     "source_contract": "_screen.width / 640.f and _screen.height / 480.f convert the int sizes to float",
     "reason": "The original computes the scale in float; another type would round differently at some screen sizes.",
-    "retiring_owner": "#1403",
+    "retiring_owner": "none: the original's arithmetic",
     "retirement_condition": "When std has a conversion from i32 to f32 that names the rounding, or the scale is no longer computed in float."
   },
   {

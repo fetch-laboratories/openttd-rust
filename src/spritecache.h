@@ -92,8 +92,6 @@ inline const uint8_t *GetNonSprite(SpriteID sprite, SpriteType type)
 /** Remove all encoded sprites from the sprite cache without discarding sprite location information. */
 inline void GfxClearSpriteCache() { openttd_rust_gfx_clear_sprite_cache(); }
 
-/** Remove all encoded font sprites from the sprite cache without discarding sprite location information. */
-
 /**
  * Get the list of cached SpriteFiles.
  * @return Read-only list of cache SpriteFiles.

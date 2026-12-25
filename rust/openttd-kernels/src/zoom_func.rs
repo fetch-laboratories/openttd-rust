@@ -2,7 +2,7 @@
 //! Functions related to zooming, from `zoom_func.h`.
 //!
 //! Every shift is by a level from `ZoomLevel::Min` to `ZoomLevel::Max`, as in the original.
-use crate::gfx_func::screen::gui_scale;
+use crate::gfx_func::screen::{gui_scale, gui_zoom};
 use crate::zoom_type::ZoomLevel;
 
 /// `ScaleByZoom`: scale by zoom level, usually shift left (when zoom > `ZoomLevel::Min`).
@@ -26,6 +26,12 @@ pub const fn un_scale_by_zoom(value: i32, zoom: ZoomLevel) -> i32 {
 #[must_use]
 pub const fn un_scale_by_zoom_lower(value: i32, zoom: ZoomLevel) -> i32 {
     value >> zoom.to_underlying()
+}
+
+/// `UnScaleGUI`: short-hand to apply GUI zoom level. `value` is the pixel amount at
+/// `ZoomLevel::Min` (full zoom in); returns the pixel amount at the current interface size.
+pub(crate) fn un_scale_gui(value: i32) -> i32 {
+    un_scale_by_zoom(value, gui_zoom())
 }
 
 /// `ScaleGUITrad`: scale traditional pixel dimensions to GUI zoom level.

@@ -22,7 +22,7 @@ use crate::services::ffi_slice;
 use crate::services_assert::native_assert;
 use crate::spritecache::{get_max_sprite_id, get_sprite};
 use crate::sprites::{PAL_NONE, SPR_CURSOR_MOUSE, SPR_CURSOR_ZZZ, SPRITE_WIDTH};
-use crate::zoom_func::un_scale_by_zoom;
+use crate::zoom_func::un_scale_gui;
 use std::cell::{Cell, UnsafeCell};
 
 /// The point that C++ initializes a member to.
@@ -251,20 +251,18 @@ pub(crate) fn update_cursor_size() {
     }
 
     let cursor = cursor();
-    let un_scale_gui = |value: u16| un_scale_by_zoom(value.into(), gui_zoom());
-    let un_scale_offs = |value: i16| un_scale_by_zoom(value.into(), gui_zoom());
     let mut index = 0;
     while let Some(cs) = sprite(index) {
         // SAFETY: The sprite cache returned the sprite just now; the borrow ends before the next
         // one is loaded.
         let p = unsafe { &*get_sprite(gb(cs.image.sprite, 0, SPRITE_WIDTH), SpriteType::Normal) };
         let offs = Point {
-            x: un_scale_offs(p.x_offs).wrapping_add(cs.pos.x),
-            y: un_scale_offs(p.y_offs).wrapping_add(cs.pos.y),
+            x: un_scale_gui(p.x_offs.into()).wrapping_add(cs.pos.x),
+            y: un_scale_gui(p.y_offs.into()).wrapping_add(cs.pos.y),
         };
         let size = Point {
-            x: un_scale_gui(p.width),
-            y: un_scale_gui(p.height),
+            x: un_scale_gui(p.width.into()),
+            y: un_scale_gui(p.height.into()),
         };
 
         if index == 0 {
