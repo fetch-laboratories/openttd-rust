@@ -115,13 +115,12 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 ### Open ports
 
-An agent holds each; the PR's status comment has its state. They fill the seven [slots](team.md#slots).
+An agent holds each; the PR's status comment has its state. The stocktake's profile holds the seventh [slot](team.md#slots), since every reviewed plan waits on an open port.
 
 | Port | Waits on |
 | --- | --- |
 | #1437 PR 2 (last pool services, `_current_company`) | Nothing; phase 2's last port |
-| #1401 (sprite cache, sprite files, palettes) | #1394 PR 2 and #1395 PR 3, on which it finishes; it heads the drawing chain (#1402, #1403, #1404, #1405) |
-| #1395 PR 3 (last blitters) | Nothing |
+| #1401 (sprite cache, sprite files, palettes) | #1394 PR 2, on which it finishes; it heads the drawing chain (#1402, #1403, #1404, #1405) |
 | #1396 PR 1 (string formatting) | Root's bootstrap Full before it queues, for its two workflow files; it leads to #1402 |
 | #1399 PR 1 (console, debug output, profiler) | A Windows run of its `-d` console before review |
 | #1394 PR 2 (base media, music, NewGRF scan) | Nothing; frees #1320 |
@@ -129,8 +128,8 @@ An agent holds each; the PR's status comment has its state. They fill the seven 
 
 | Work | State | Next action |
 | --- | --- | --- |
-| Platform cadence | Passed at merge 346 (run 51766243072) | Running at merge 355; next at merge 365 ([every 10th](root-workflow.md#cadences)) |
-| Speed set & stocktake | Stocktake counts at merge 345; its profile was stopped at one of six scenarios, starved by the ports' builds | Profile in halves from `.local/worktrees/root-stocktake-345` when the build slots are quiet; the reference counts need two new runs. Next stocktake after merge 357 |
+| Platform cadence | Passed at merge 355 (run 51797587225) | Next at merge 365 ([every 10th](root-workflow.md#cadences)) |
+| Speed set & stocktake | Stocktake counts at merge 345; its profile runs in halves at merge 356 in `.local/worktrees/root-stocktake-345` | Next stocktake after merge 357 |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes):
 - Speed & stocktake: `.local/worktrees/root-stocktake-345`, `.local/stocktake-311/`, `.local/stocktake-299/`, `.local/stocktake-287/`, `.local/stocktake-275/`, `.local/stocktake-263/`, `.local/worktrees/root-stocktake-255`, `.local/stocktake-255/`, `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`, `.local/integration-records/`.
