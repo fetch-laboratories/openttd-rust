@@ -66,12 +66,12 @@ class InventoryTests(unittest.TestCase):
             self.recorded[key].pop()
             self.assertEqual(self.errors(), [])
             self.assertEqual(len(hi.removals(self.recorded, RECORDED)), 1)
-        del self.tree["comparisons"]["widget-parser-comparison.py"]
+        del self.tree["comparisons"]["core-boundary-comparison.py"]
         self.assertIn("comparison drivers differ", " ".join(self.errors()))
-        del self.recorded["comparisons"]["widget-parser-comparison.py"]
+        del self.recorded["comparisons"]["core-boundary-comparison.py"]
         self.assertEqual(self.errors(), [])
         removed = hi.removals(self.recorded, RECORDED)
-        self.assertIn("comparison widget-parser-comparison.py", removed)
+        self.assertIn("comparison core-boundary-comparison.py", removed)
 
     def test_zero_missing_or_fewer_cases_fail(self) -> None:
         recorded = {"a.py": ["A passed: 27 O0 records, 3 cases"]}
@@ -85,7 +85,7 @@ class InventoryTests(unittest.TestCase):
             self.assertRegex(" ".join(errors), message)
         more = {"a.py": ["A passed: 28 O0 records, 3 cases"]}
         self.assertEqual(hi.case_errors(recorded, more), [])
-        self.recorded["comparisons"]["widget-parser-comparison.py"] = [
+        self.recorded["comparisons"]["core-boundary-comparison.py"] = [
             "M passed: 0 lines"
         ]
         self.tree["comparisons"] = self.recorded["comparisons"]

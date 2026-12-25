@@ -55,5 +55,17 @@
         "rust:lib:landscape::partial_pixel_z_tests::partial_pixel_z_matches_original_extended_grid_and_edges"
       ]
     }
+  },
+  {
+    "retires": [
+      "source:tools/migration/widget-parser-comparison.cpp",
+      "comparison:widget-parser-comparison.py"
+    ],
+    "oracle": "RETIRED WITH THE PORT IT COMPARED (#1471). The comparison built src/widget.cpp against the parser bodies of the pinned original 14ec60f248547d4d062a1160f0fc26d742319888. #1471 puts those bodies back in place of the Rust pull parser, and src/widget.cpp is byte for byte the original's file, so the comparison would compare the original with itself. src/tests/test_window_desc.cpp (\"WindowDesc - NWidgetPart validity\") still builds the widget tree of every registered window, and the scenario builds those of the menu, the game and the scenario editor when it switches between them.",
+    "observations": {
+      "The nested widget parts of the menu, game and editor windows build into their widget trees": [
+        "scenario:session-lifecycle"
+      ]
+    }
   }
 ]
