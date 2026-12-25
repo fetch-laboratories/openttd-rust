@@ -208,9 +208,8 @@ def check(
             "schedule",
             ("queue", "spawn", "join", "requeue", "reload_job", "import"),
         )
-    counts = branch_witnesses(
-        scenario, run, role, "road", ("ticks", "services", "entries")
-    )
+    # `services` may be 0: an ordinary road tick calls no C++ since its sounds are Rust's.
+    counts = branch_witnesses(scenario, run, role, "road", ("ticks", "entries"))
     if counts is None:
         return
     crossings = counts["services"] + counts["visitors"]
