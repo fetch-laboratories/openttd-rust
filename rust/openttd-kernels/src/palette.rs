@@ -53,12 +53,13 @@ pub(crate) fn cur_palette_colour(index: u8) -> Colour {
 /// `palette_animation_counter`: animation counter for the palette animation.
 static PALETTE_MUTEX: Mutex<i32> = Mutex::new(0);
 
-/// Take [`PALETTE_MUTEX`] and the palette it coordinates.
+/// Take [`PALETTE_MUTEX`] and the palette it coordinates, to change its colours. Only for a caller that
+/// also excludes the palette's other readers: under the game-state mutex or at startup.
 #[expect(unsafe_code, reason = "borrows the palette its mutex protects")]
 fn lock_palette<'a>() -> (MutexGuard<'a, i32>, &'a mut Palette) {
     let guard = PALETTE_MUTEX.lock().unwrap_or_else(PoisonError::into_inner);
-    // SAFETY: The module's contract: every writer holds the mutex, and each function here ends the
-    // borrow before it releases the guard.
+    // SAFETY: This function's callers exclude the readers without the mutex, which are on the game
+    // thread, and the mutex excludes `copy_palette`. They end the borrow before they release it.
     (guard, unsafe { &mut *cur_palette() })
 }
 
@@ -243,15 +244,29 @@ pub(crate) fn gfx_init_palettes() {
 /// accessing the same piece of memory (with a good chance one is already updating the palette while
 /// the other is drawing based on it). `force_copy` ignores whether there is an update for the
 /// palette. True iff a copy was done.
+///
+/// The game thread can read the colours meanwhile, so this takes no reference to the palette.
+#[expect(
+    unsafe_code,
+    reason = "loads and stores of the current palette's fields"
+)]
 fn copy_palette(local_palette: &mut Palette, force_copy: bool) -> bool {
-    let (_guard, current) = lock_palette();
+    let _guard = PALETTE_MUTEX.lock().unwrap_or_else(PoisonError::into_inner);
+    let current = cur_palette();
 
-    if !force_copy && current.count_dirty == 0 {
+    // SAFETY: The mutex excludes every writer, and only its holders use the dirty range.
+    let count_dirty = unsafe { (*current).count_dirty };
+    if !force_copy && count_dirty == 0 {
         return false;
     }
 
-    local_palette.clone_from(current);
-    current.count_dirty = 0;
+    // SAFETY: As above. The load of the colours is one of several at a time at most.
+    unsafe {
+        local_palette.palette = (*current).palette;
+        local_palette.first_dirty = (*current).first_dirty;
+        local_palette.count_dirty = count_dirty;
+        (*current).count_dirty = 0;
+    }
 
     if force_copy {
         local_palette.first_dirty = 0;
