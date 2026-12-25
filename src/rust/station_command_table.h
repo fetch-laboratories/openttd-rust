@@ -33,8 +33,6 @@ struct OpenTTDStationCommandServices {
 	void (*close_stop_inspect)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(close_stop_inspect);
 	const OpenTTDAircraftLeaves *aircraft;
 	const OpenTTDAirportResolverServices *airport_runtime;
-	uint32_t (*iterator_tile)(TileIterator *) noexcept OPENTTD_SERVICE_DEFAULT(iterator_tile);
-	void (*iterator_next)(TileIterator *) noexcept OPENTTD_SERVICE_DEFAULT(iterator_next);
 	bool (*airport_airplanes)(const AirportFTAClass *) noexcept OPENTTD_SERVICE_DEFAULT(airport_airplanes);
 
 	void (*town_view_dirty)(const Town *) noexcept OPENTTD_SERVICE_DEFAULT(town_view_dirty);

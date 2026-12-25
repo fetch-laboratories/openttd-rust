@@ -49,6 +49,12 @@ crate::abi::layouts! {
     "OpenTTDStationDefinitionServices" ["station_definition"] => Services { origin };
 }
 
+/// A table without the original's layouts.
+#[cfg(test)]
+pub(crate) const TEST_TABLE: Services = Services {
+    origin: std::ptr::null(),
+};
+
 /// The `_cur_gps` loading state that `StationChangeInfo` reads.
 pub(crate) struct StationChangeCtx<'a> {
     /// The definition table.

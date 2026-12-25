@@ -151,7 +151,12 @@ jobs:
       shell: bash
       run: |
         baseline=$(sed -n 's/  "commit": "\(.*\)"/\1/p' migration/baseline.json)
-        git fetch --no-tags --depth=1 origin "$baseline"
+        # A dropped connection here failed three runs in a month.
+        for wait in 5 20 60 0; do
+          if git fetch --no-tags --depth=1 origin "$baseline"; then break; fi
+          if [ "$wait" = 0 ]; then exit 1; fi
+          sleep "$wait"
+        done
 
     - name: Build
       id: build
@@ -264,29 +269,11 @@ jobs:
       shell: bash
       run: echo "The compiler cache of this commit is saved"
 
-    # CTest's evidence-rust tests run `cargo test`. In a target directory of their own the
-    # first of them compiled the crate inside CTest's 120 s limit and could be killed (#1333).
-    # Both steps use the directory the Rust checks above built in, so this step normally has
-    # nothing to compile, and a build it does need is outside that limit.
-    - name: Build the Rust tests CTest runs
-      if: ${{ !inputs.cache-only }}
-      timeout-minutes: 10
-      shell: bash
-      env:
-        CARGO_TARGET_DIR: ${{ github.workspace }}\target
-      run: |
-        export PATH="$(dirname "$(command -v cl.exe)"):$PATH"
-        export CARGO_BUILD_TARGET="$RUST_TARGET"
-        python tools/evidence_replacements.py --build-rust
-
     - name: Test
       if: ${{ !inputs.cache-only }}
       shell: bash
-      env:
-        CARGO_TARGET_DIR: ${{ github.workspace }}\target
       run: |
         export PATH="$(dirname "$(command -v cl.exe)"):$PATH"
-        export CARGO_BUILD_TARGET="$RUST_TARGET"
         cd build
         ctest --show-only=json-v1 > ctest-inventory.json
         python -c 'import json; tests=json.load(open("ctest-inventory.json"))["tests"]; assert tests, "Empty test inventory"; print(f"Discovered {len(tests)} tests")'

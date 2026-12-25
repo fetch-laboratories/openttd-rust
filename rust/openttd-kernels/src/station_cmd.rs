@@ -20,7 +20,7 @@
 //! `CommandServicesTable` bundles shared, station (`World`), rail (`RailCommandServices`),
 //! cost/command, `Links`, lifecycle, rail-association, and
 //! native station/spec accessors; `Ctx<'_>` wraps one entry's table. Support types include
-//! `StationNaming`, `BridgeSpan`, `SpecIndex`, `TileIterator` and `AirportTile`, one
+//! `StationNaming`, `BridgeSpan`, `SpecIndex` and `AirportTile`, one
 //! entry of an airport layout's tiles. `StationSpec` (`crate::newgrf_station`), `RoadStopSpec`
 //! (`crate::newgrf_roadstop`), `AirportSpec` (`crate::newgrf_airport`) and `GRFFile`
 //! (`crate::newgrf`) records live in Rust and are viewed in place by C++; airport specs are read
@@ -254,10 +254,6 @@ pub struct SpecIndex {
     pub value: u8,
     pub valid: bool,
 }
-#[repr(C)]
-pub struct TileIterator {
-    _private: [u8; 0],
-}
 /// One tile of `AirportTileTableIterator`: the tile, and its `StationGfx`.
 pub struct AirportTile {
     pub tile: TileIndex,
@@ -288,8 +284,6 @@ pub struct CommandServicesTable {
     pub close_stop_inspect: extern "C" fn(u32),
     pub aircraft: *const crate::aircraft::Leaves,
     pub airport_runtime: *const crate::newgrf_airport::Services,
-    pub iterator_tile: extern "C" fn(*mut TileIterator) -> u32,
-    pub iterator_next: extern "C" fn(*mut TileIterator),
     pub airport_airplanes: extern "C" fn(*const std::ffi::c_void) -> bool,
 
     pub town_view_dirty: extern "C" fn(*const crate::town::Town),
@@ -4743,42 +4737,6 @@ impl Ctx<'_> {
         }
     }
 }
-/// # Safety
-/// The native iterator, spec, tables and distance output remain live for this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_airport_nearest(
-    s: *const CommandServicesTable,
-    spec: *const AirportSpec,
-    rotation: u8,
-    origin: u32,
-    iterator: *mut TileIterator,
-    distance: *mut u32,
-) -> *const crate::town::Town {
-    let c = unsafe { Ctx::new(s) };
-    let mut started = false;
-    let it = std::iter::from_fn(|| {
-        if started {
-            (c.s.iterator_next)(iterator);
-        }
-        started = true;
-        let tile = TileIndex::from_base((c.s.iterator_tile)(iterator));
-        if tile == TileIndex::INVALID_TILE {
-            None
-        } else {
-            Some(tile)
-        }
-    });
-    let (town, mindist) = c.airport_get_nearest_town(
-        spec,
-        Direction::from_underlying(rotation),
-        TileIndex::from_base(origin),
-        it,
-    );
-    unsafe {
-        distance.write(mindist);
-    }
-    town
-}
 /// `AirportGetNearestTown(as, layout.rotation, tile, AirportTileTableIterator(layout.tiles, tile),
 /// dist)` of the first layout of `spec`, and `GetAirportNoiseLevelForDistance(as, dist)`: the
 /// noise an airport of the spec makes with its top corner at `tile`.
@@ -6221,8 +6179,6 @@ crate::abi::layouts! {
         close_stop_inspect,
         aircraft,
         airport_runtime,
-        iterator_tile,
-        iterator_next,
         airport_airplanes,
         town_view_dirty,
         station_list_classes_invalidate,
@@ -6243,6 +6199,26 @@ crate::abi::layouts! {
         value,
         valid,
     };
+}
+
+/// `GetClosestDeletedStation` for company 0, for the tests of the station index.
+#[cfg(test)]
+#[expect(unsafe_code, reason = "builds the entry's context over leaked tables")]
+pub(crate) fn closest_deleted_station_fixture(
+    shared: &Services,
+    tile: TileIndex,
+) -> *mut BaseStation {
+    let table = crate::test_kit::leak(CommandServicesTable {
+        shared: crate::test_kit::leak(Services {
+            current_company: crate::test_tables::const_default0,
+            ..*shared
+        }),
+        cost: &crate::test_tables::COMMAND_COSTS,
+        command: &crate::test_tables::COMMANDS,
+        ..crate::test_tables::STATION_COMMANDS
+    });
+    // SAFETY: Every table lives for the process, and the map is the test's.
+    unsafe { Ctx::new(table) }.get_closest_deleted_station(tile)
 }
 
 #[cfg(test)]

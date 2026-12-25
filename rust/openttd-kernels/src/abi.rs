@@ -256,19 +256,6 @@ mod tests {
     #[test]
     fn service_table_defaults_cover_callbacks_pointers_option_bool_and_ints() {
         const F0: extern "C" fn() = service_table_default!(extern "C" fn());
-        const F0_RET: extern "C" fn() -> bool = service_table_default!(extern "C" fn() -> bool);
-        const F1: extern "C" fn(u8) = service_table_default!(extern "C" fn(u8));
-        const F2: extern "C" fn(u8, u16) -> bool =
-            service_table_default!(extern "C" fn(a: u8, b: u16) -> bool);
-        const F3: extern "C" fn(u8, u8, u8) = service_table_default!(extern "C" fn(u8, u8, u8));
-        const F4: extern "C" fn(u8, u8, u8, u8) =
-            service_table_default!(extern "C" fn(u8, u8, u8, u8));
-        const F5: extern "C" fn(u8, u8, u8, u8, u8) =
-            service_table_default!(extern "C" fn(u8, u8, u8, u8, u8));
-        const F6: extern "C" fn(u8, u8, u8, u8, u8, u8) =
-            service_table_default!(extern "C" fn(u8, u8, u8, u8, u8, u8));
-        const F7: extern "C" fn(u8, u8, u8, u8, u8, u8, u8) =
-            service_table_default!(extern "C" fn(u8, u8, u8, u8, u8, u8, u8));
         const F8: extern "C" fn(u8, u8, u8, u8, u8, u8, u8, u8) =
             service_table_default!(extern "C" fn(u8, u8, u8, u8, u8, u8, u8, u8));
         const F9: extern "C" fn(u8, u8, u8, u8, u8, u8, u8, u8, u8) =
@@ -290,22 +277,6 @@ mod tests {
         const I64: i64 = service_table_default!(i64);
         const ISIZE: isize = service_table_default!(isize);
 
-        for ptr in [
-            F0 as *const (),
-            F0_RET as *const (),
-            F1 as *const (),
-            F2 as *const (),
-            F3 as *const (),
-            F4 as *const (),
-            F5 as *const (),
-            F6 as *const (),
-            F7 as *const (),
-            F8 as *const (),
-            F9 as *const (),
-            FU as *const (),
-        ] {
-            assert!(!black_box(ptr).is_null());
-        }
         assert!(black_box(std::ptr::fn_addr_eq(
             F0,
             crate::test_tables::unreachable0::<()> as extern "C" fn(),

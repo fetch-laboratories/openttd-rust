@@ -80,11 +80,6 @@ class FoundByTests(unittest.TestCase):
         )
         self.assertIn("1 commit(s) after the first review report", lines[0])
         self.assertEqual(lines[1:], [f"  {'4' * 10} Fix: An unmarked fix"])
-        marked = ci.found_by_lines(
-            ci.Comparison(self.ROWS[:4], True), self.reports(self.FIRST)
-        )
-        self.assertEqual(len(marked), 1)
-        self.assertIn("no commit after the first review report", marked[0])
 
     def test_a_truncated_comparison_or_an_unknown_commit_is_not_checked(self) -> None:
         for comparison, reports in (

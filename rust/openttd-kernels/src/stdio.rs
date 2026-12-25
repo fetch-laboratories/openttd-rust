@@ -18,17 +18,17 @@ pub(crate) const SEEK_CUR: c_int = 1;
 /// `SEEK_END`; see [`SEEK_SET`].
 pub(crate) const SEEK_END: c_int = 2;
 
-/// `fclose(file)`.
+/// `fclose(file)`: whether all that was written to the file reached the system.
 ///
 /// # Safety
 /// `file` is open, and nothing uses it afterwards.
 #[expect(unsafe_code, reason = "a C runtime call on an open file")]
-pub(crate) unsafe fn close_file(file: *mut c_void) {
+pub(crate) unsafe fn close_file(file: *mut c_void) -> bool {
     unsafe extern "C" {
         fn fclose(file: *mut c_void) -> c_int;
     }
     // SAFETY: This function's contract.
-    unsafe { fclose(file) };
+    unsafe { fclose(file) == 0 }
 }
 
 /// `fread(buffer, 1, length, file)` into raw storage, for a record native code also reaches.
@@ -42,6 +42,23 @@ pub(crate) unsafe fn read_file(file: *mut c_void, buffer: *mut u8, length: usize
     }
     // SAFETY: This function's contract.
     unsafe { fread(buffer.cast(), 1, length, file) }
+}
+
+/// `fgets(buffer, sizeof(buffer), file)`: the next line, or as much of it as fits with a NUL
+/// behind it, up to the first NUL of either; `None` at the end of the file or on an error.
+#[expect(unsafe_code, reason = "a C runtime call on an open file")]
+pub(crate) fn read_line(file: *mut c_void, buffer: &mut [u8]) -> Option<&[u8]> {
+    unsafe extern "C" {
+        fn fgets(
+            buffer: *mut std::ffi::c_char,
+            size: c_int,
+            file: *mut c_void,
+        ) -> *mut std::ffi::c_char;
+    }
+    let size = c_int::try_from(buffer.len()).unwrap_or(c_int::MAX);
+    // SAFETY: The module's contract: `file` is open; `buffer` is writable for `size` bytes.
+    let line = unsafe { fgets(buffer.as_mut_ptr().cast(), size, file) };
+    (!line.is_null()).then(|| until_nul(buffer))
 }
 
 /// `ftell(file)`.
@@ -147,6 +164,13 @@ impl FileHandle {
     /// The `FILE *`, which the caller now closes.
     pub(crate) fn release(self) -> *mut c_void {
         std::mem::ManuallyDrop::new(self).as_ptr()
+    }
+
+    /// Close the file, and tell whether all that was written to it reached the system.
+    #[expect(unsafe_code, reason = "closes the file the handle owns")]
+    pub(crate) fn close(self) -> bool {
+        // SAFETY: The handle gives its open file up, which is closed once.
+        unsafe { close_file(self.release()) }
     }
 
     /// `fread(buffer, 1, buffer.len(), file)`: the number of bytes read.

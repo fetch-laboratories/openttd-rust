@@ -126,3 +126,6 @@ pub(crate) fn modify_station_rating_around(
 pub unsafe extern "C" fn openttd_rust_station_rebuild_index(s: *const Services) {
     rebuild_station_kdtree(unsafe { &*s });
 }
+
+#[cfg(test)]
+mod tests;

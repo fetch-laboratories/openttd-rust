@@ -3,7 +3,10 @@
 import json
 import os
 import shlex
+import shutil
 import subprocess
+import threading
+from collections import defaultdict
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
@@ -95,6 +98,45 @@ def console_adapter(
     return binary
 
 
+# Held while one adapter of a run is built, so scenarios that need it wait for it.
+_BUILDING: defaultdict[Path, threading.Lock] = defaultdict(threading.Lock)
+_NAMING = threading.Lock()
+
+
+def run_adapter(
+    kind: str,
+    build_adapter: Callable[[Path, Path, dict[str, str]], Path],
+    native: Path,
+    runtime: Path,
+    env: dict[str, str],
+) -> None:
+    """Build an adapter where CI's bundle holds it, in the run's copy of the game,
+    unless an earlier scenario of the run has. An adapter is a whole game relinked,
+    at least 12 CPU-seconds, and most runs name several scenarios of one family."""
+    import migration
+
+    from . import continuation
+
+    finished = runtime / kind
+    with _NAMING:
+        building = _BUILDING[finished]
+    with building:
+        if finished.is_dir():
+            return
+        lock = (
+            migration.reference_lock(shared=True)
+            if native == migration.REFERENCE_BUILD
+            else migration.candidate_lock(native, shared=True)
+        )
+        # Renamed whole, so a build that fails or is cut short leaves no adapter.
+        partial = runtime / f"{kind}.partial"
+        shutil.rmtree(partial, ignore_errors=True)
+        with lock:
+            continuation.native_inputs(native)
+            build_adapter(native, partial, env)
+        partial.rename(finished)
+
+
 def prepared_console(
     kind: str,
     build_adapter: Callable[[Path, Path, dict[str, str]], Path],
@@ -103,10 +145,10 @@ def prepared_console(
     folder: Path,
     env: dict[str, str],
 ) -> dict[str, Path]:
-    """Reuse a prepared console, or relink under its existing native build lock."""
+    """Link the run's adapter into the scenario's folder, building it if CI's bundle
+    or an earlier scenario has not."""
     import migration
 
-    from . import continuation
     from .core import RUNTIME_DIRECTORIES
     from .models import CANDIDATE_BOTH
     from .runtime import prepared_adapter
@@ -123,12 +165,10 @@ def prepared_console(
             native = (
                 migration.REFERENCE_BUILD if reference else migration.CANDIDATE_BUILD
             )
-            lock = migration.candidate_lock(native, shared=True)
-            if reference:
-                lock = migration.reference_lock(shared=True)
-            with lock:
-                continuation.native_inputs(native)
-                executable = build_adapter(native, target, env)
+            run_adapter(kind, build_adapter, native, builds[role], env)
+            executable = prepared_adapter(kind, role, builds, target)
+            if executable is None:
+                raise RuntimeError(f"the {kind} adapter's build left no executable")
         executables[role] = executable
         for name in RUNTIME_DIRECTORIES:
             data = builds[role] / name

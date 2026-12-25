@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Run the real shared-accessors CLI for every seeded category, upstream scope and ratchet."""
 
+import importlib.util
 import json
+import random
 import re
 import subprocess
 import tempfile
@@ -15,6 +17,28 @@ EXPRESSIONS = (
     "Canonical(v)|to_underlying(Canonical(v))|static_cast<Vehicle *>(context)->owner|"
     "Company::Get(id)->money"
 ).split("|")
+SPEC = importlib.util.spec_from_file_location("accessors", SCRIPT)
+assert SPEC and SPEC.loader
+ACCESSORS = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(ACCESSORS)
+
+
+def test_heads_are_the_whole_file_patterns_matches() -> None:
+    """The stretches heads() searches lose and add no match (seeded texts)."""
+    pieces = "f ns::g if ( ) [ ] [a] [] [b{1}] { } ; , const noexcept mutable -> int = \n".split(
+        " "
+    )
+    chance = random.Random(1)
+    found = 0
+    for _ in range(4000):
+        text = " ".join(chance.choices(pieces, k=chance.randrange(1, 40)))
+        expected = [m.span() for m in ACCESSORS.HEADER.finditer(text)]
+        assert [m.span() for m in ACCESSORS.heads(text)] == expected, text
+        found += len(expected)
+    assert found > 500, found
+
+
+test_heads_are_the_whole_file_patterns_matches()
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
     for name in ["src/rust", "tools", "migration"]:

@@ -16,6 +16,4 @@
 #include "abi-record-economy_base.h"
 /* CargoPayment, helper class to perform the cargo payment, is defined in Rust (cargo_payment.rs). */
 
-void DeleteCargoPayment(CargoPayment *payment);
-
 #endif /* ECONOMY_BASE_H */

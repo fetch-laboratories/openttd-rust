@@ -274,7 +274,7 @@ void HotkeyList::Load(const IniFile &ini)
 		const IniItem *item = group->GetItem(hotkey.name);
 		if (item != nullptr) {
 			hotkey.keycodes.clear();
-			if (item->value.has_value()) ParseHotkeys(hotkey, *item->value);
+			if (item->Value().has_value()) ParseHotkeys(hotkey, *item->Value());
 		}
 	}
 }

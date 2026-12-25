@@ -667,3 +667,6 @@ pub(crate) fn airport_maintenance_cost(s: &Services, owner: CompanyID) -> i64 {
     /* 3 bits fraction for the maintenance cost factor. */
     total >> 3
 }
+
+#[cfg(test)]
+mod evidence_tests;

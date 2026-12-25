@@ -87,7 +87,7 @@ Resolve from recorded stream decisions, `docs/adr/` and docs, citing the source.
 
 ## Checks
 
-Confirm suspected differences with the narrowest check (`python3 tools/migration.py exec -- cargo test ...`, `rust-checks`, or named scenarios). Run long jobs in the background ([background jobs](team.md#background-jobs)). Keep `TMPDIR` and build output under your worktree's `.local` (you may borrow a matching-stamp build read-only; cite its commit).
+Confirm suspected differences with the narrowest check: `python3 tools/migration.py exec -- cargo test ... NAME` for the tests that show one, or named scenarios. Do not repeat what every head gets from preflight, Quick and `native`: a whole-crate `cargo test`, `rust-checks`, Clippy, `orphan-exports.py`, `growth-ratchet.py` (#1452). Run long jobs in the background ([background jobs](team.md#background-jobs)). Keep `TMPDIR` and build output under your worktree's `.local` (you may borrow a matching-stamp build read-only; cite its commit).
 
 ## Report
 

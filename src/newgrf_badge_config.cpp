@@ -146,19 +146,19 @@ static void BadgeClassLoadConfigFeature(const IniFile &ini, GrfSpecFeature featu
 	const IniGroup *group = ini.GetGroup(BadgeClassConfig::sections[feature]);
 	if (group == nullptr) return;
 
-	for (const IniItem &item : group->items) {
+	for (const IniItem &item : group->Items()) {
 		int column = 0;
 		bool show_icon = true;
 		bool show_filter = false;
 
-		if (item.value.has_value() && !item.value.value().empty()) {
-			StringConsumer consumer(item.value.value());
+		if (item.Value().has_value() && !item.Value().value().empty()) {
+			StringConsumer consumer(item.Value().value());
 			if (consumer.ReadCharIf('?')) show_filter = true;
 			if (consumer.ReadCharIf('!')) show_icon = false;
 			if (auto value = consumer.TryReadIntegerBase<int>(10); value.has_value()) column = *value;
 		}
 
-		config.emplace_back(item.name, column, show_icon, show_filter);
+		config.emplace_back(std::string{item.Name()}, column, show_icon, show_filter);
 	}
 }
 

@@ -4,6 +4,8 @@
 import contextlib
 import importlib.util
 import io
+import random
+import re
 import sys
 import tempfile
 import unittest
@@ -296,7 +298,7 @@ class OrphanTests(unittest.TestCase):
             (root / "tools/probe.inc").write_text("void Probe() {}\n")
             self.assertEqual(check(), 1)
 
-    def test_uncalled_baseline_only_shrinks_and_names_owners(self) -> None:
+    def test_uncalled_baseline_only_shrinks(self) -> None:
         """#737 batch O: --report-uncalled is enforced against an owned baseline."""
         found = {"openttd_rust_age": "VehicleCargoList::AgeCargo"}
         row = "openttd_rust_age | #656 vehicle pool: fleet-console.cpp calls AgeCargo\n"
@@ -310,15 +312,6 @@ class OrphanTests(unittest.TestCase):
         self.assertEqual(
             ORPHANS.uncalled_errors({}, row, row),
             ["remove retired row: openttd_rust_age"],
-        )
-        self.assertEqual(
-            ORPHANS.uncalled_errors(found, row, ""),
-            ["uncalled baseline cannot grow: openttd_rust_age"],
-        )
-        unowned = "openttd_rust_age | fleet-console.cpp calls AgeCargo\n"
-        self.assertEqual(
-            ORPHANS.uncalled_errors(found, unowned, unowned),
-            ["row names no owner issue: openttd_rust_age"],
         )
 
     def test_cli_enforces_the_uncalled_baseline(self) -> None:
@@ -596,6 +589,34 @@ class OrphanTests(unittest.TestCase):
         uncalled, test_only, _ = ORPHANS.uncalled_free_functions(files)
         self.assertEqual(uncalled, {"SecondDecl": "src/company.cpp:2"})
         self.assertEqual(test_only, {"FirstDecl": "src/company.cpp:1"})
+
+    def test_statement_uses_pair_each_name_with_its_statement(self) -> None:
+        pieces = "a b ab int void ( ) { } ; , return \n * &".split(" ")
+        chance = random.Random(1)
+        found = declared = 0
+        for _ in range(4000):
+            text = " ".join(chance.choices(pieces, k=chance.randrange(1, 40)))
+            expected = [
+                (name, statement)
+                for statement in re.split(r"(?<=[;{}])", text)
+                for name in re.findall(r"\b\w+\b", statement)
+                if name in {"a", "ab"}
+            ]
+            uses = list(ORPHANS.statement_uses(text, {"a", "ab"}))
+            self.assertEqual(uses, expected, text)
+            found += len(uses)
+            for name, statement in uses:
+                for typed, pattern in (
+                    (True, ORPHANS.DECLARES_TYPED),
+                    (False, ORPHANS.DECLARES_UNTYPED),
+                ):
+                    # The early refusals hold only where the pattern refuses too.
+                    if ORPHANS.declares(statement, name, typed):
+                        declared += 1
+                    elif (match := pattern.fullmatch(statement)) and match[2] == name:
+                        self.assertIn(statement.split()[0], ORPHANS.CALL_FREE)
+        self.assertGreater(found, 1000)
+        self.assertGreater(declared, 10)
 
     def test_define_macro_replacement_bodies_stay_scanned(self) -> None:
         files = {

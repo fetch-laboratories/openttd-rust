@@ -901,10 +901,9 @@ def command_rust_checks(execution: Execution) -> None:
         execution.choose_jobs()
         for name, command in (
             ("rust-fmt", ["cargo", "fmt", "--all", "--", "--check"]),
-            (
-                "rust-check",
-                ["cargo", "check", "--workspace", "--all-targets", "--locked"],
-            ),
+            # The crates as the game links them, without native-test-support:
+            # Clippy checks every target with it, and the tests build without.
+            ("rust-check", ["cargo", "check", "--workspace", "--locked"]),
             ("rust-clippy", clippy_command()),
             ("rust-tests", [*tests, "--workspace", "--locked"]),
         ):
@@ -920,7 +919,8 @@ def command_tools(execution: Execution) -> None:
 
 
 def command_verify(execution: Execution) -> None:
-    command_rust_checks(execution)
+    if not execution.args.no_rust_checks:
+        command_rust_checks(execution)
     build_games(execution)
     args, run = execution.args, execution.run
     builds, report, evidence = execution.builds, execution.report, execution.evidence
@@ -1456,6 +1456,11 @@ def arguments(
         ),
     )
     parser.add_argument(
+        "--no-rust-checks",
+        action="store_true",
+        help="verify only: leave out rust-checks, which another job of the run makes",
+    )
+    parser.add_argument(
         "--ccache",
         action="store_true",
         help="Require the shared compiler cache (default: use it when ccache is available)",
@@ -1540,6 +1545,8 @@ def arguments(
         args.jobs = workers()
     if args.jobs < 1:
         parser.error("--jobs must be positive")
+    if args.no_rust_checks and args.action != "verify":
+        parser.error("--no-rust-checks applies only to verify")
     return parser, args, simulate_args
 
 

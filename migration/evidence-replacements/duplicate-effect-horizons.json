@@ -1,0 +1,79 @@
+[
+  {
+    "retires": [
+      "scenario:trees-temperate-commands-3"
+    ],
+    "oracle": "DUPLICATE HORIZON OR VALUE. It differs from commands-2 only in allowing two trees instead of one before the budget runs out. The partial-success, debit and exhaustion branches are the same, and later commands see the same remaining budget of 1. The one extra action, clearing and planting the farm field tile, is already run by commands-4096, which also saves any per-tile debit error in company tree_limit. commands-1 keeps the exact `limit < 1` boundary where nothing may be planted.",
+    "observations": {
+      "The same setup and code paths, compared with the original at the horizons or values that stay": [
+        "scenario:trees-temperate-commands-2",
+        "scenario:trees-temperate-commands-4096",
+        "scenario:trees-temperate-commands-1"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "scenario:effects-controllers-4"
+    ],
+    "oracle": "DUPLICATE HORIZON OR VALUE. It follows the same trajectory from the same patched input as effects-controllers-16, where steam, smoke, diesel and explosion effects are still alive and their cadence errors accumulate.",
+    "observations": {
+      "The same setup and code paths, compared with the original at the horizons or values that stay": [
+        "scenario:effects-controllers-1",
+        "scenario:effects-controllers-16"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "scenario:effects-controllers-80"
+    ],
+    "oracle": "DUPLICATE HORIZON OR VALUE. Most short-lived effects are already gone by tick 80, and their cadence is compared at 16. The long-lived bulldozer and bubbles run further, and cumulatively, in reload-256 (256 candidate ticks from the reference's tick-16 state). Expiry is still checked by 1 and 1024.",
+    "observations": {
+      "The same setup and code paths, compared with the original at the horizons or values that stay": [
+        "scenario:effects-controllers-16",
+        "scenario:effects-reload-256",
+        "scenario:effects-controllers-1024"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "scenario:effects-bubble-16"
+    ],
+    "oracle": "DUPLICATE HORIZON OR VALUE. Bubble kind has no patched variants and the same setup. 256 takes the same elapsed >= 16 creation branch. The generation-phase tick is also driven by the patched bubble-generate variants in controllers.",
+    "observations": {
+      "The same setup and code paths, compared with the original at the horizons or values that stay": [
+        "scenario:effects-bubble-256",
+        "scenario:effects-bubble-1",
+        "scenario:effects-controllers-16"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "scenario:effects-breakdown-16"
+    ],
+    "oracle": "DUPLICATE HORIZON OR VALUE. The constructor and duration setter are observed at tick 1 (state 73). The breakdown smoke tick cadence and countdown are compared by the patched subtype-6 and countdown variants in effects-controllers-16. The smoke is probably gone by 256, but its mid-life state adds no branch beyond those.",
+    "observations": {
+      "The same setup and code paths, compared with the original at the horizons or values that stay": [
+        "scenario:effects-breakdown-1",
+        "scenario:effects-breakdown-256",
+        "scenario:effects-controllers-16"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "scenario:effects-chimney-16"
+    ],
+    "oracle": "DUPLICATE HORIZON OR VALUE. Same natural chimney setup. 259 runs many countdown, increment and wrap cycles, and check_effects has no horizon-specific branch for chimney.",
+    "observations": {
+      "The same setup and code paths, compared with the original at the horizons or values that stay": [
+        "scenario:effects-chimney-1",
+        "scenario:effects-chimney-259",
+        "scenario:effects-controllers-16"
+      ]
+    }
+  }
+]

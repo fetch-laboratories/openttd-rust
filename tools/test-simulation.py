@@ -19,6 +19,7 @@ import time
 import unittest
 import unittest.mock
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any, cast
@@ -47,7 +48,6 @@ from simulation import (
     sanitizers,
     savegame,
     scenario_runner,
-    stations,
 )
 from simulation import core as simulate
 from simulation import (
@@ -128,110 +128,6 @@ class SimulationDeterminismTests(unittest.TestCase):
                         self.assertEqual(
                             [(r["reference"], r["candidate"]) for r in order],
                             [(repr("AAAA BBBB"), repr(candidate))],
-                        )
-
-    def test_station_spatial_requires_complete_unique_rows(self) -> None:
-        for reload in (False, True):
-            phases = (
-                ("reload",)
-                if reload
-                else (
-                    "build",
-                    "move-unchanged",
-                    "move-away",
-                    "move-back",
-                    "remove",
-                    "reuse",
-                )
-            )
-            lines = [
-                f"STCMD spatial602-visit {phase} 1000 8 1:true:32767"
-                for phase in phases
-            ]
-            lines += [
-                "STCMD spatial602-visit zero 1000 0",
-                "STCMD spatial602-visit edge 0 1",
-            ]
-            lines += [
-                f"STCMD owner562-rng {phase} 1 2 3 4"
-                for phase in ("spatial602-before", "spatial602")
-            ]
-            lines += [
-                f"STCMD spatial602-town {initial} 10 1000"
-                for initial in (-32768, -1000, 999, 32767)
-            ]
-            ratings = " ".join(f"{i}:0" for i in range(19 if reload else 20))
-            lines += [
-                f"STCMD spatial602-rating {radius} {amount} {ratings}"
-                for radius in (0, 1, 2, 8)
-                for amount in (-160, -1, 0, 1, 255)
-            ]
-            tiles = " ".join(f"{i}:0" for i in range(6))
-            for axis in (0, 1):
-                for blocked in ("false", "true"):
-                    for mode in (0, 1, 2):
-                        lines.append(
-                            f"STCMD spatial602-animation {axis} {blocked} {mode} {tiles} rng 1 2 3 4"
-                        )
-                        if mode != 0:
-                            lines.append(
-                                f"STCMD spatial602-random {axis} {blocked} {mode} {tiles} rng 1 2 3 4"
-                            )
-                        if not reload:
-                            lines.append(
-                                f"STCMD spatial602-rail {axis} {blocked} {mode} 1000 3 2"
-                            )
-            if reload:
-                lines.append("STCMD spatial602-crash-reload 40")
-            else:
-                lines += ["STCMD spatial602-crash-input 20 3 1 2 3 4"]
-                lines += [
-                    f"STCMD spatial602-crash-event {event} type 0 id 21 site 10005 reason 1 victims 3 expected 3 rng 1 2"
-                    for event in ("ai-event", "game-event")
-                ]
-                lines += [
-                    f"STCMD spatial602-crash {i} {operation} {40 if i == 3 else 200}"
-                    for i, operation in enumerate(
-                        ("ai-event", "game-event", "news", "sound")
-                    )
-                ]
-                lines += [
-                    "STCMD owner562-rng spatial602-crash 1 2 3 4",
-                    "STCMD spatial602-stop occupied-articulated 0 1",
-                    "STCMD spatial602-collisions true true",
-                    "STCMD spatial602-deleted-tie 0 0",
-                    "STCMD spatial602-waypoint 1000 1 1",
-                ]
-                lines += [
-                    f"STCMD spatial602-stop {bus} {incompatible} 0 1"
-                    for bus in ("true", "false")
-                    for incompatible in ("false", "true")
-                ]
-            lines.append("STCMD complete")
-            stations.check_spatial602(lines, reload)
-            for index, line in enumerate(lines):
-                with (
-                    self.subTest(reload=reload, missing=line),
-                    self.assertRaises(RuntimeError),
-                ):
-                    stations.check_spatial602(
-                        lines[:index] + lines[index + 1 :], reload
-                    )
-                with (
-                    self.subTest(reload=reload, duplicate=line),
-                    self.assertRaises(RuntimeError),
-                ):
-                    stations.check_spatial602(lines + [line], reload)
-                if line.endswith(" rng 1 2 3 4"):
-                    with (
-                        self.subTest(reload=reload, incomplete=line),
-                        self.assertRaises(RuntimeError),
-                    ):
-                        stations.check_spatial602(
-                            lines[:index]
-                            + [line.split(" rng ")[0]]
-                            + lines[index + 1 :],
-                            reload,
                         )
 
     def test_engine_runtime_requires_complete_price_matrix_and_rng(self) -> None:
@@ -4806,54 +4702,6 @@ class SanitizedLaunchTests(unittest.TestCase):
                         else:
                             self.assertNotIn("ASAN_OPTIONS", env)
 
-    def test_run_rust_builds_as_the_sanitized_cargo_tests_do(self) -> None:
-        import evidence_replacements
-
-        commands: list[tuple[list[str], dict[str, str]]] = []
-
-        def run(command: list[str], **options: object) -> SimpleNamespace:
-            commands.append((command, cast(dict[str, str], options["env"])))
-            return SimpleNamespace(
-                returncode=0, stdout="test result: ok. 1 passed; 0 failed; 0 ignored;"
-            )
-
-        target = ["--target", "x86_64-unknown-linux-gnu"]
-        directory = ["--target-dir", str(migration.CANDIDATE_BUILD / "cargo-tests")]
-        for flags in (migration.RUST_SANITIZER_FLAGS, None):
-            commands.clear()
-            environment = {k: v for k, v in os.environ.items() if k != "RUSTFLAGS"}
-            if flags:
-                environment["RUSTFLAGS"] = flags
-            with (
-                self.subTest(flags=flags),
-                patch.dict(os.environ, environment, clear=True),
-                patch.object(evidence_replacements.subprocess, "run", run),
-                patch.object(
-                    evidence_replacements, "rust_selector", return_value=["t"]
-                ),
-                patch.object(
-                    migration,
-                    "rust_configuration",
-                    return_value={"target": target[1]},
-                ),
-                contextlib.redirect_stdout(io.StringIO()),
-            ):
-                evidence_replacements.run_rust("rust:lib:t")
-            [(command, env)] = commands
-            joined = " ".join(command)
-            if flags:
-                self.assertIn(" ".join(target + directory), joined)
-                self.assertEqual(env["ASAN_OPTIONS"], "detect_leaks=0")
-            else:
-                self.assertNotIn("--target", command)
-                self.assertNotIn("--target-dir", command)
-                self.assertEqual(
-                    env["CARGO_TARGET_DIR"],
-                    os.environ.get(
-                        "CARGO_TARGET_DIR", str(simulate.ROOT / "build-rust/cargo")
-                    ),
-                )
-
 
 ASAN_STOP = """=================================================================
 ==75306==ERROR: AddressSanitizer: stack-use-after-scope on address 0x73ec7f538984 at pc 0x5848240ea3b3 bp 0x7fff7cfea500 sp 0x7fff7cfea4f0
@@ -5172,7 +5020,9 @@ class ReferenceStopTests(unittest.TestCase):
 
         def build(native: Path, target: Path, env: dict[str, str]) -> Path:
             linked.append(native)
-            return target / "adapter"
+            target.mkdir(parents=True)
+            (target / "openttd-towns").write_text(native.name)
+            return target / "openttd-towns"
 
         same: dict[str, Path] = {
             role: self.binaries["candidate"] for role in simulate.ROLES
@@ -5194,8 +5044,12 @@ class ReferenceStopTests(unittest.TestCase):
                 ({}, [trees["REFERENCE_BUILD"]] * 2),
             ):
                 linked.clear()
+                run = self.out / f"run-{len(env)}"
+                builds: dict[str, Path] = {
+                    role: run / f"{role}-runtime" for role in simulate.ROLES
+                }
                 console_adapter.prepared_console(
-                    "towns", build, same, self.builds, self.out / "adapters", env
+                    "towns", build, same, builds, run / "scenario", env
                 )
                 self.assertEqual(linked, expected)
 
@@ -5215,6 +5069,100 @@ class ReferenceStopTests(unittest.TestCase):
         self.assertEqual(
             simulation_cli.sanitizer_summary([result, stopped])["reference_stops"],
             {"S": ["b"]},
+        )
+
+
+class RunAdapterTests(unittest.TestCase):
+    """A run builds each adapter once, however many scenarios need it."""
+
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.out = Path(directory.name)
+        self.builds: dict[str, Path] = {
+            role: self.out / f"{role}-runtime" for role in simulate.ROLES
+        }
+        self.binaries: dict[str, Path] = {
+            role: build / "game" for role, build in self.builds.items()
+        }
+        self.linked: list[str] = []
+        for name in ("reference", "candidate"):
+            tree = self.out / f"native-{name}"
+            self.enterContext(
+                patch.object(migration, f"{name.upper()}_BUILD", tree),
+            )
+            self.enterContext(
+                patch.object(
+                    migration, f"{name}_lock", lambda *_, **__: contextlib.nullcontext()
+                )
+            )
+
+    def build(self, native: Path, folder: Path, env: dict[str, str]) -> Path:
+        self.linked.append(native.name)
+        folder.mkdir(parents=True)
+        binary = folder / "openttd-towns"
+        binary.write_text(f"{native.name} {len(self.linked)}")
+        if "FAIL" in env:
+            raise subprocess.CalledProcessError(1, "link")
+        return binary
+
+    def prepare(self, scenario: str, env: dict[str, str] | None = None) -> list[str]:
+        from simulation import console_adapter
+
+        executables = console_adapter.prepared_console(
+            "towns",
+            self.build,
+            self.binaries,
+            self.builds,
+            self.out / scenario / "input",
+            env or {},
+        )
+        for role, executable in executables.items():
+            self.assertEqual(
+                executable, self.out / scenario / "input" / role / "openttd-towns"
+            )
+        return [executable.read_text() for executable in executables.values()]
+
+    def test_a_second_scenario_takes_the_first_ones_adapters(self) -> None:
+        first = self.prepare("one")
+        self.assertEqual(first, ["native-reference 1", "native-candidate 2"])
+        # A passed scenario's folder is removed while others still run.
+        shutil.rmtree(self.out / "one")
+        self.assertEqual(self.prepare("two"), first)
+        self.assertEqual(self.linked, ["native-reference", "native-candidate"])
+
+    def test_the_original_against_itself_builds_one(self) -> None:
+        self.builds["candidate"] = self.builds["reference"]
+        self.binaries["candidate"] = self.binaries["reference"]
+        self.assertEqual(self.prepare("one"), ["native-reference 1"] * 2)
+
+    def test_scenarios_at_once_wait_for_one_build(self) -> None:
+        together = threading.Barrier(4)
+        build = self.build
+
+        def slow(native: Path, folder: Path, env: dict[str, str]) -> Path:
+            time.sleep(0.05)
+            return build(native, folder, env)
+
+        def scenario(number: int) -> list[str]:
+            together.wait(30)
+            return self.prepare(f"scenario-{number}")
+
+        with (
+            patch.object(self, "build", slow),
+            ThreadPoolExecutor(4) as pool,
+        ):
+            found = list(pool.map(scenario, range(4)))
+        self.assertEqual(len(self.linked), 2)
+        self.assertEqual(found, [found[0]] * 4)
+
+    def test_a_failed_build_leaves_no_adapter(self) -> None:
+        for _ in range(2):  # The next scenario tries again and fails too.
+            with self.assertRaises(subprocess.CalledProcessError):
+                self.prepare("one", {"FAIL": "1"})
+        self.assertEqual(self.linked, ["native-reference"] * 2)
+        self.assertEqual(
+            self.prepare("two"), ["native-reference 3", "native-candidate 4"]
         )
 
 

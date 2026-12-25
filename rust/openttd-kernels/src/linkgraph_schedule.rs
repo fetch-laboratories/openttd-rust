@@ -376,12 +376,6 @@ pub(crate) fn on_tick_link_graph(s: &Services, company: &crate::company::Service
 extern "C" fn openttd_rust_schedule_run(s: &Services, job: *mut Job) {
     run(s, job);
 }
-/// [`queue`] for the station lifecycle console fixture.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-extern "C" fn openttd_rust_schedule_queue(s: &Services, lg: *mut Graph) {
-    queue(s, lg);
-}
 /// [`clear`] for `LinkGraphSchedule::Clear`.
 #[allow(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]

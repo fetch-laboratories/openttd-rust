@@ -4,6 +4,7 @@
 import contextlib
 import importlib.util
 import io
+import random
 import sys
 import tempfile
 import unittest
@@ -29,6 +30,17 @@ SERVICES = (
 
 
 class ReboundTests(unittest.TestCase):
+    def test_the_searched_stretches_hold_every_noexcept_name(self) -> None:
+        pieces = "f Get T ( ) { } ; , const noexcept noexcept(true) \n".split(" ")
+        chance = random.Random(1)
+        found = 0
+        for _ in range(4000):
+            text = " ".join(chance.choices(pieces, k=chance.randrange(1, 40)))
+            expected = set(REBOUND.NOEXCEPT.findall(text))
+            self.assertEqual(REBOUND.noexcept_names(text), expected, text)
+            found += len(expected)
+        self.assertGreater(found, 1000)
+
     def test_comments_and_directives_before_a_single_field(self) -> None:
         files = {"src/services.h": SERVICES}
         for name, initializer in {

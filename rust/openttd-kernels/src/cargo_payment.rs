@@ -680,49 +680,6 @@ pub(crate) unsafe fn pay_final_delivery(
     }
 }
 
-/// `delete payment`, for the vehicle's C++ destructor and loader.
-///
-/// # Safety
-/// `payment` is null or a live payment, not read after, and `s` the live payment table.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol and the caller's payment")]
-pub unsafe extern "C" fn openttd_rust_cargo_payment_delete(
-    payment: *mut CargoPayment,
-    s: *const Services,
-) {
-    // SAFETY: The caller's payment and table.
-    unsafe { CargoPayment::delete(payment, &*s) };
-}
-/// `CargoPayment::PayFinalDelivery`, for the consoles: `payment` pays for `count` items of the
-/// packet `cp` on `tile`.
-///
-/// # Safety
-/// `s` is the live storage table, `payment` a live payment and `cp` a live packet.
-#[unsafe(no_mangle)]
-#[allow(
-    unsafe_code,
-    reason = "the exported symbol and the caller's payment and packet"
-)]
-pub unsafe extern "C" fn openttd_rust_cargo_payment_final(
-    s: *const crate::cargo_storage::Services,
-    payment: *mut CargoPayment,
-    cargo: u8,
-    cp: *mut CargoPacket,
-    count: u32,
-    tile: u32,
-) {
-    // SAFETY: The caller's live table, payment and packet.
-    let s = unsafe { &*s };
-    unsafe {
-        pay_final_delivery(
-            &FinalDelivery::of(s, payment),
-            CargoType::from_base(cargo),
-            cp,
-            count,
-            TileIndex::from_base(tile),
-        );
-    }
-}
 /// `GetTransportedGoodsIncome`, for its C++ callers.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "the exported symbol")]
@@ -751,6 +708,9 @@ crate::abi::layouts! {
         vehicles,
     };
 }
+
+#[cfg(test)]
+mod delivery_tests;
 
 /// `GetTransportedGoodsIncome` and `CargoPayment::PayTransfer` over the retired
 /// `tools/migration/cargo-income-gap.cpp` domain (#736 F), against its original-only capture

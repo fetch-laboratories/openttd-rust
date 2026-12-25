@@ -65,7 +65,6 @@ mod console_func;
 mod console_type;
 mod consumer;
 mod container_func;
-mod control_codes;
 mod crypto;
 mod currency;
 mod dbg_helpers;
@@ -127,6 +126,8 @@ mod industry;
 mod industry_map;
 pub mod industry_type;
 mod industrytype;
+mod ini;
+mod ini_type;
 mod integer;
 mod json;
 mod kdtree;
@@ -460,6 +461,9 @@ mod yapf_river_builder;
 mod yapf_type;
 pub mod zoom_func;
 pub mod zoom_type;
+
+/// `table/control_codes.h`, which `openttd-core` defines for the build tools too.
+use openttd_core::control_codes;
 
 // These modules define the original's enumerators and constants whether or not Rust code names
 // each yet; the root exports them so that the unused-item lint does not fire on those not yet

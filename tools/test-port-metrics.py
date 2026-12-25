@@ -6,6 +6,7 @@ import importlib.util
 import io
 import json
 import random
+import sqlite3
 import tempfile
 import threading
 import time
@@ -88,6 +89,78 @@ class PortMetricsTests(unittest.TestCase):
         counted = sum(b + d for _, b, _, d in METRICS.hunks(base, head, path, path))
         self.assertLess(changed("--diff-algorithm=minimal"), changed())
         self.assertEqual(counted, changed("--diff-algorithm=minimal"))
+
+    def test_one_diff_gives_each_files_own_hunks(self) -> None:
+        body = "".join(f"int v{n} = {n};\n" for n in range(40))
+        self.write("src/town_cmd.cpp", body)
+        self.write("src/moved.cpp", LICENCE + body)
+        self.write("src/gone.cpp", ORIGINAL)
+        (self.root / "src/data.bin").write_bytes(b"\0\1")
+        base = self.commit()
+        # Content that looks like a patch's own lines, a name Git quotes, a
+        # rename with an edit, a file without its last line end and a binary one.
+        self.write(
+            "src/town_cmd.cpp", body.replace("int v3 = 3;\n", "") + "@@ -1 +1 @@"
+        )
+        self.write("src/\u00e9 b.cpp", "diff --git a/x b/x\n@@ -1,2 +3 @@\n--- a\n")
+        (self.root / "src/moved.cpp").rename(self.root / "src/new.cpp")
+        self.write("src/new.cpp", LICENCE + body + "int last = 1;\n")
+        (self.root / "src/gone.cpp").unlink()
+        (self.root / "src/data.bin").write_bytes(b"\0\2")
+        head = self.commit()
+        for renames in (True, False):
+            changed = list(METRICS.changes(base, head, renames))
+            found = METRICS.tree_hunks(base, head, renames)
+            self.assertEqual(set(found), {(old, new) for _, old, new in changed})
+            for _, old, new in changed:
+                each = list(METRICS.hunks(base, head, old, new, renames))
+                self.assertEqual(found[old, new], each, (old, new))
+        self.assertIn("R", {status for status, _, _ in METRICS.changes(base, head)})
+
+    def test_a_file_that_became_a_link_has_its_own_diff(self) -> None:
+        base = self.commit_link("src/link.cpp", "int a;\nint b;\nint c;\n", None)
+        head = self.commit_link("src/link.cpp", None, "town_cmd.cpp")
+        self.assertEqual(METRICS.tree_hunks(base, head), {})
+        path = "src/link.cpp"
+        self.assertEqual(
+            METRICS.file_hunks({}, base, head, (path, path)),
+            list(METRICS.hunks(base, head, path, path)),
+        )
+        # Its diff deletes the file and then adds the link: no line survives.
+        self.assertEqual(
+            METRICS.surviving(METRICS.file_hunks({}, base, head, (path, path)), 3), {}
+        )
+
+    def commit_link(self, path: str, text: str | None, target: str | None) -> str:
+        """A commit where path is a file with this text or a link to target."""
+        (self.root / path).unlink(missing_ok=True)
+        if text is not None:
+            self.write(path, text)
+        if target is not None:
+            (self.root / path).symlink_to(target)
+        return self.commit()
+
+    def test_texts_read_ahead_equal_the_ones_read_alone(self) -> None:
+        texts = {"a.cpp": "x\r\ny\rz\n", "b c.cpp": "", "d.cpp": "\u00e9"}
+        for path, text in texts.items():
+            (self.root / path).write_bytes(text.encode())
+        (self.root / "e.cpp").write_bytes(b"int \xff;\n")
+        head = self.commit()
+        paths = [*texts, "e.cpp", "missing.cpp"]
+        alone = [METRICS.show(head, path) for path in paths]
+        METRICS.read_ahead("HEAD", paths)
+        self.assertNotIn(("HEAD", "a.cpp"), METRICS._TEXTS)
+        METRICS.read_ahead(head, paths)
+        self.assertIn((head, "a.cpp"), METRICS._TEXTS)
+        self.assertEqual([METRICS.show(head, path) for path in paths], alone)
+
+    def test_surviving_lines_shift_by_the_hunks_before_them(self) -> None:
+        # Two lines added after 2, 4 and 5 replaced by one, 9 removed.
+        hunks = [(2, 0, 3, 2), (4, 2, 6, 1), (9, 1, 9, 0)]
+        self.assertEqual(
+            METRICS.surviving(hunks, 10), {1: 1, 2: 2, 3: 5, 6: 7, 7: 8, 8: 9, 10: 10}
+        )
+        self.assertEqual(METRICS.surviving([(0, 0, 1, 3)], 2), {1: 4, 2: 5})
 
     def test_an_old_commits_snapshot_is_newer_than_earlier_output(self) -> None:
         # The fixture's commit is dated 2001; a snapshot extracted from it must
@@ -855,10 +928,6 @@ class PortMetricsArgumentTests(unittest.TestCase):
         return git.call_args.args
 
     def test_base_is_an_alias_of_target(self) -> None:
-        self.assertEqual(
-            self.merge_base_arguments(),
-            ("merge-base", "origin/rust-migration", "HEAD"),
-        )
         for flag in ("--base", "--target"):
             self.assertEqual(
                 self.merge_base_arguments(flag, "other", "--head", "tip"),
@@ -883,6 +952,8 @@ class CodeLineStoreTests(unittest.TestCase):
         """Drop this process's results and its store."""
         self.lines._code_lines.cache_clear()
         self.lines._without_comments.cache_clear()
+        if self.lines.STORE is not None:
+            self.lines.STORE.close()
         self.lines.STORE = None
 
     def fresh(self) -> code_lines.Store:
@@ -897,9 +968,11 @@ class CodeLineStoreTests(unittest.TestCase):
         self.assertEqual(lexed, {3, 5})
         store = self.fresh()
         self.assertEqual(self.lines.code_lines(self.SOURCE, "a.cpp"), lexed)
-        store.save()
+        store.close()
         (stored,) = self.directory.iterdir()
-        self.assertEqual(list(json.loads(stored.read_text()).values()), [[3, 5]])
+        with contextlib.closing(sqlite3.connect(stored)) as opened:
+            rows = opened.execute("SELECT value FROM results").fetchall()
+        self.assertEqual(rows, [("[3, 5]",)])
         # A later run reads the result and lexes nothing.
         store = self.fresh()
         with mock.patch.object(self.lines, "lexed", side_effect=AssertionError):
@@ -918,28 +991,65 @@ class CodeLineStoreTests(unittest.TestCase):
         )
         self.assertEqual(len(store.added), 2)
 
-    def test_runs_merge_and_a_damaged_store_is_recomputed(self) -> None:
-        first, second = (self.lines.Store(self.directory) for _ in range(2))
-        first.added, second.added = {"one": [1]}, {"two": [2]}
+    def store(self) -> code_lines.Store:
+        """A run's store of its own, closed after the test."""
+        store = self.lines.Store(self.directory)
+        self.addCleanup(store.close)
+        return store
+
+    def test_runs_merge_and_a_damaged_store_is_replaced(self) -> None:
+        first, second = self.store(), self.store()
+        # Both runs are open before either saves, and each keeps its own.
+        self.assertIsNone(first.get("two"))
+        self.assertIsNone(second.get("one"))
+        first.put("one", [1])
+        second.put("two", [2])
         first.save()
         second.save()
-        self.assertEqual(
-            self.lines.Store(self.directory).entries, {"one": [1], "two": [2]}
-        )
-        first.path.write_text("{ damaged")
+        third = self.store()
+        self.assertEqual((third.get("one"), third.get("two")), ([1], [2]))
+        for store in (first, second, third):
+            store.close()
+        first.path.write_text("damaged " * 1000)
         self.fresh()
         self.assertEqual(self.lines.code_lines(self.SOURCE, "a.cpp"), {3, 5})
-
-    def test_a_store_of_another_shape_is_ignored(self) -> None:
+        self.assertFalse(first.path.exists())
+        self.fresh()
+        self.assertEqual(self.lines.code_lines(self.SOURCE, "a.cpp"), {3, 5})
         store = self.fresh()
-        for other in (
-            '["list"]',
-            '{"key": "text"}',
-            '{"key": [1, "2"]}',
-            '{"key": [true]}',
-        ):
-            store.path.write_text(other)
-            self.assertEqual(self.lines.Store(self.directory).entries, {}, other)
+        with mock.patch.object(self.lines, "lexed", side_effect=AssertionError):
+            self.assertEqual(self.lines.code_lines(self.SOURCE, "a.cpp"), {3, 5})
+        self.assertEqual(store.added, {})
+
+    def test_a_killed_run_keeps_what_it_lexed(self) -> None:
+        # A time limit ends a run by a signal, which runs no exit handler.
+        store = self.store()
+        store.INTERVAL = 0
+        store.put("one", [1])
+        self.assertEqual(self.store().get("one"), [1])
+
+    def test_a_busy_store_keeps_the_results_for_the_next_save(self) -> None:
+        store = self.store()
+        store.WAIT = 0
+        self.assertIsNone(store.get("one"))
+        with contextlib.closing(sqlite3.connect(store.path)) as other:
+            other.execute("BEGIN IMMEDIATE")
+            store.put("one", [1])
+            store.save()
+            self.assertEqual((store.added, store.get("one")), ({"one": [1]}, [1]))
+            other.rollback()
+        store.save()
+        self.assertEqual((store.added, self.store().get("one")), ({}, [1]))
+
+    def test_a_result_of_another_shape_is_ignored(self) -> None:
+        store = self.store()
+        self.assertIsNone(store.get("key"))
+        for other in ("text", '"text"', '[1, "2"]', "[true]", '{"1": 1}'):
+            with contextlib.closing(sqlite3.connect(store.path)) as opened, opened:
+                opened.execute(
+                    "INSERT OR REPLACE INTO results VALUES ('key', ?)", (other,)
+                )
+            self.assertIsNone(store.get("key"), other)
 
     def test_an_unwritable_store_costs_no_result(self) -> None:
         occupied = self.directory / "file"

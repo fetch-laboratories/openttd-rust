@@ -452,10 +452,6 @@ mod tests {
     use crate::economy_type::ExpensesType;
     use crate::services::ByteSpan;
     use crate::strings_type::StringID;
-    use crate::test_tables::{
-        const_default0, const_default1, const_false0, const_false1, const_true0, const_true1,
-        noop0, noop1, noop2, noop3,
-    };
     use crate::tile_type::TileIndex;
     use std::cell::Cell;
 
@@ -550,20 +546,6 @@ mod tests {
         (FAKE_COMMAND_COSTS.amount)(raw, 10);
         assert_eq!((FAKE_COMMAND_COSTS.money)(raw), 10);
         super::fake_destroy(raw);
-    }
-
-    #[test]
-    fn common_test_table_stubs_return_expected_defaults() {
-        noop0();
-        noop1(1_u8);
-        noop2(1_u8, 2_u8);
-        noop3(1_u8, 2_u8, 3_u8);
-        assert!(!const_false0());
-        assert!(!const_false1(0_u32));
-        assert!(const_true0());
-        assert!(const_true1(0_u32));
-        assert_eq!(const_default0::<u32>(), 0);
-        assert_eq!(const_default1::<u8, u64>(1), 0);
     }
 
     fn fixture_tile_kind(tile: TileIndex) -> crate::tile_type::TileType {
@@ -672,12 +654,6 @@ mod tests {
             crate::tile_type::TileType::MP_CLEAR
         );
         drop(prior);
-    }
-
-    #[test]
-    fn leak_returns_static_reference() {
-        let value: &'static String = super::leak(String::from("fixture"));
-        assert_eq!(value.as_str(), "fixture");
     }
 
     #[test]

@@ -113,17 +113,6 @@ pub extern "C" fn openttd_rust_subsidy_pool() -> *mut PoolCore {
     SUBSIDY_POOL.core()
 }
 
-/// `delete s`, for the native fixtures.
-///
-/// # Safety
-/// `s` is a live item of the pool, not read after, and no reference to it is held.
-#[expect(unsafe_code, reason = "an export that destroys a pool item")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_subsidy_delete(s: *mut Subsidy) {
-    // SAFETY: The caller's contract.
-    unsafe { SUBSIDY_POOL.delete(s) };
-}
-
 #[cfg(test)]
 pub(crate) mod fixture {
     use super::{SUBSIDY_POOL, Subsidy, SubsidyID};

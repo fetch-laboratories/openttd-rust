@@ -16,7 +16,6 @@
 #include "cargopacket.h"
 #include "rust/airport_resolver_ffi.h"
 #include "bitmap_type.h"
-#include "rust/station_queue.hpp"
 
 static const uint8_t INITIAL_STATION_RATING = 175;
 static const uint8_t MAX_STATION_RATING = 255;
@@ -120,9 +119,6 @@ public:
 /** The tiles a station's catchment covers. */
 inline BitmapTileArea GetStationCatchmentTiles(const Station *st) { return BitmapTileArea(openttd_rust_station_catchment_tiles(const_cast<OpenTTDBaseStation *>(&st->Record()))); }
 
-/** The vehicles loading at a station. */
-inline RustStationLoadingQueue GetStationLoadingVehicles(const Station *st) { return RustStationLoadingQueue(const_cast<OpenTTDBaseStation *>(&st->Record())); }
-
 /** The industries a station can deliver cargo to, ordered by distance. */
 inline RustIndustryList GetStationIndustriesNear(const Station *st) { return RustIndustryList(const_cast<OpenTTDBaseStation *>(&st->Record())); }
 
@@ -153,37 +149,5 @@ inline TileIndex GetStationHangarTile(const Station *st, uint hangar_num) { retu
  * @return The hangar number of the hangar at the given tile.
  */
 inline uint GetStationHangarNum(const Station *st, TileIndex tile) { return openttd_rust_station_airport_get_hangar_num(&st->Record(), tile.base()); }
-
-/** Iterator to iterate over all tiles belonging to an airport. */
-class AirportTileIterator : public OrthogonalTileIterator {
-private:
-	const Station *st = nullptr; ///< The station the airport is a part of.
-
-public:
-	/**
-	 * Construct the iterator.
-	 * @param st Station the airport is part of.
-	 */
-	AirportTileIterator(const Station *st) : OrthogonalTileIterator(GetStationAirportArea(st)), st(st)
-	{
-		if (!st->TileBelongsToAirport(this->tile)) ++(*this);
-	}
-
-	inline TileIterator& operator ++() override
-	{
-		this->OrthogonalTileIterator::operator++();
-		while (this->tile != INVALID_TILE && !st->TileBelongsToAirport(this->tile)) {
-			this->OrthogonalTileIterator::operator++();
-		}
-		return *this;
-	}
-
-	std::unique_ptr<TileIterator> Clone() const override
-	{
-		return std::make_unique<AirportTileIterator>(*this);
-	}
-};
-
-
 
 #endif /* STATION_BASE_H */

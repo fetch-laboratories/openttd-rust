@@ -38,11 +38,12 @@ referenced outside declarations in at least one listed ABI probe source.
 """
 
 import argparse
+import bisect
 import re
 import subprocess
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
-from functools import partial
+from functools import cache, partial
 from pathlib import Path
 from typing import NamedTuple
 
@@ -112,18 +113,41 @@ CALL_FREE = ("return", "co_return", "throw", "delete", "else", "case", "goto")
 def closing(source: str, start: int, opening: str, closing_char: str) -> int:
     """Index just past the bracket matching the one at start, or -1."""
     depth = 0
-    for index in range(start, len(source)):
-        if source[index] == opening:
+    for bracket in PAIRS[opening + closing_char].finditer(source, start):
+        if bracket[0] == opening:
             depth += 1
-        elif source[index] == closing_char:
+        else:
             depth -= 1
             if depth == 0:
-                return index + 1
+                return bracket.end()
     return -1
 
 
-def member_definitions(source: str) -> list[tuple[str, str, int, int, int]]:
-    """Each out-of-class definition: owner, member, head start, body start, body end."""
+PAIRS = {pair: re.compile(f"[{re.escape(pair)}]") for pair in ("()", "{}")}
+
+
+def statement_uses(source: str, names: set[str]) -> Iterator[tuple[str, str]]:
+    """Each use of one of names in source with its statement: the text after one
+    `;`, `{` or `}` up to and with the next."""
+    found = [m for m in WORD.finditer(source) if m[0] in names] if names else []
+    if not found:
+        return
+    ends = [m.end() for m in re.finditer(r"[;{}]", source)]
+    for match in found:
+        index = bisect.bisect_right(ends, match.start())
+        start = ends[index - 1] if index else 0
+        end = ends[index] if index < len(ends) else len(source)
+        yield match[0], source[start:end]
+
+
+WORD = re.compile(r"\w+")
+
+
+@cache
+def member_definitions(source: str) -> tuple[tuple[str, str, int, int, int], ...]:
+    """Each out-of-class definition: owner, member, head start, body start, body end.
+
+    Kept for the run: the checks ask for the same sources several times."""
     found = []
     for match in MEMBER_HEAD.finditer(source):
         owner, member = match.groups()
@@ -137,7 +161,7 @@ def member_definitions(source: str) -> list[tuple[str, str, int, int, int]]:
         if source.startswith("{", body):
             end = closing(source, body, "{", "}")
             found.append((owner, member, match.start(), body, end))
-    return found
+    return tuple(found)
 
 
 DECLARES_TYPED = re.compile(
@@ -163,12 +187,13 @@ def declares(statement: str, member: str, typed: bool = False) -> bool:
     if "(" not in statement or not statement.rstrip().endswith(";"):
         return False
     words = statement.split()
+    # The patterns below are slow on a long statement, and fail these first.
+    if words[0] in CALL_FREE or not re.search(rf"\b{member}\s*\(", statement):
+        return False
     pattern = DECLARES_TYPED if typed else DECLARES_UNTYPED
     found = pattern.fullmatch(statement)
     return (
-        bool(words)
-        and words[0] not in CALL_FREE
-        and found is not None
+        found is not None
         and found[2] == member
         and not found[1].rstrip(" \t\n*&").endswith("<")
         and found[1].count(">") <= found[1].count("<")
@@ -199,7 +224,8 @@ def free_head(text: str) -> str | None:
     return named[1]
 
 
-def free_definitions(source: str) -> list[tuple[str, int, int, int]]:
+@cache
+def free_definitions(source: str) -> tuple[tuple[str, int, int, int], ...]:
     """Each file-scope free function definition: name, head start, body start, body end.
 
     Namespace and `extern` blocks are file scope; the bodies of classes,
@@ -226,7 +252,7 @@ def free_definitions(source: str) -> list[tuple[str, int, int, int]]:
             start = head + len(text) - len(text.lstrip())
             found.append((name, start, match.start(), end))
         head = index = end
-    return found
+    return tuple(found)
 
 
 def free_uses(sources: dict[str, str], names: set[str]) -> dict[str, set[str]]:
@@ -241,10 +267,11 @@ def free_uses(sources: dict[str, str], names: set[str]) -> dict[str, set[str]]:
                     at = start + own.start()
                     source = source[:at] + " " * len(name) + source[at + len(name) :]
             source = NON_MACRO_DIRECTIVE.sub("", source)
-        for statement in re.split(r"(?<=[;{}])", source):
-            for name in names.intersection(re.findall(r"\b\w+\b", statement)):
-                if raw or not declares(statement, name, typed=True):
-                    used.setdefault(name, set()).add(path)
+        for name, statement in statement_uses(source, names):
+            if path not in used.get(name, ()) and (
+                raw or not declares(statement, name, typed=True)
+            ):
+                used.setdefault(name, set()).add(path)
     return used
 
 
@@ -273,6 +300,17 @@ def free_function_sites(sources: dict[str, str]) -> dict[str, str]:
     return defined
 
 
+@cache
+def declared(source: str) -> tuple[tuple[str, ...], str]:
+    """The exports a source declares, and the source without those declarations.
+
+    Kept for the run, and no pattern runs on a source that names no export: the
+    scans ask for each source several times and few of them name one."""
+    if "openttd_rust_" not in source:
+        return (), source
+    return tuple(DECLARATION.findall(source)), DECLARATION.sub("", source)
+
+
 def exports_held_by(sources: dict[str, str], uncalled: set[str]) -> dict[str, set[str]]:
     """Exports whose production references all sit inside the uncalled functions."""
     held: dict[str, set[str]] = {}
@@ -280,7 +318,7 @@ def exports_held_by(sources: dict[str, str], uncalled: set[str]) -> dict[str, se
     for path, source in sources.items():
         if not production_cpp(path):
             continue
-        source = DECLARATION.sub("", source)
+        source = declared(source)[1]
         before.update(re.findall(NAME, source))
         for name, start, _, end in reversed(free_definitions(source)):
             if name in uncalled:
@@ -337,14 +375,18 @@ def member_uses(sources: dict[str, str]) -> set[str]:
         for source in sources.values()
         for definition in member_definitions(source)
     }
-    used = set()
+    used: set[str] = set()
     for source in sources.values():
+        # A name another file already uses needs no second look.
+        sought = members.difference(used).intersection(WORD.findall(source))
+        if not sought:
+            continue
         source = INSTANTIATION.sub(";", source)
         for _, _, start, body, _ in member_definitions(source):
             source = source[:start] + " " * (body - start) + source[body:]
-        for statement in re.split(r"(?<=[;{}])", source):
-            names = members.intersection(re.findall(r"\b\w+\b", statement))
-            used |= {name for name in names if not declares(statement, name)}
+        for name, statement in statement_uses(source, sought):
+            if name not in used and not declares(statement, name):
+                used.add(name)
     return used
 
 
@@ -473,11 +515,10 @@ def _scan_prepared(
     ) - prepared.used
     owners: dict[str, set[str]] = {}
     for path, source in prepared.sources.items():
-        found = set(DECLARATION.findall(source))
+        found, source = declared(source)
         declarations.update(found)
         if path.startswith("src/rust/"):
             boundary_declarations.update(found)
-        source = DECLARATION.sub("", source)
         if not path.startswith("src/script/api/"):
             source = without_uncalled_members(source, uncalled_members, owners)
         references.update(re.findall(NAME, source))

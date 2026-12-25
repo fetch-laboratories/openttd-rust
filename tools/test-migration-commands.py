@@ -95,7 +95,6 @@ class MigrationFmtTests(unittest.TestCase):
             self.calls(),
             [["cargo", "fmt", "--all", "--", "--check"], quick_ruff("format")],
         )
-        self.assertIn("--check", quick_ruff("format"))
         with mock.patch.dict(os.environ, {"FAIL_CARGO": "1"}):
             code, errors = self.fmt("--check")
         self.assertEqual(code, 1)
@@ -625,8 +624,6 @@ class SimulateSelectionTests(unittest.TestCase):
         for argv, child in (
             (["NAME"], ["NAME"]),
             (["--timeout", "600", "NAME"], ["--timeout", "600", "NAME"]),
-            (["--list"], ["--list"]),
-            (["--instructions"], ["--instructions"]),
             (["--prepare-aircraft-save"], ["--prepare-aircraft-save"]),
             (["--prepare-water-save", "ferry"], ["--prepare-water-save", "ferry"]),
             (["--threaded"], []),

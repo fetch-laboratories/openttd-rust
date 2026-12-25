@@ -1,7 +1,7 @@
 # Exports held only by uncalled C++ members (#737 batch O). This list only shrinks.
 # Each row names the owner issue that retires the evidence fixture calling those
 # members, from the #736 classification; that owner removes the row.
-openttd_rust_airport_town | #634 station pools: airport-resolver-console.hpp calls AirportResolverObject::GetTown
+openttd_rust_airport_town | #736 station fixtures: airport-resolver-console.hpp calls AirportResolverObject::GetTown
 openttd_rust_auth_handler_receive_enable | #730 network: tests/network_connection.cpp calls ReceiveEnableEncryption
 openttd_rust_auth_handler_receive_request | #730 network: tests/network_connection.cpp calls ReceiveRequest
 openttd_rust_backup_clear_user | #736 order fixtures: orders-console.cpp calls OrderBackup::ResetOfUser
@@ -9,9 +9,8 @@ openttd_rust_delete_implicit | #736 order fixtures: orders-console.cpp calls Veh
 openttd_rust_industry_resolver_town | #635 industry pools and #1351 storage: industries-console.cpp and storage-console.inc call IndustriesResolverObject::GetTown
 openttd_rust_list_insert | #736 order fixtures: tests/orders.cpp and orders-console.cpp call OrderList::InsertOrderAt
 openttd_rust_order_implicit | #736 order fixtures: orders-console.cpp calls Order::MakeImplicit
-openttd_rust_order_loading | #736 phase 5 fixtures and #634 station pools: ResolverAircraft in fleet-console.cpp and station-lifecycle-console.hpp call Order::MakeLoading
+openttd_rust_order_loading | #736 phase 5 fixtures: ResolverAircraft in fleet-console.cpp calls Order::MakeLoading
 openttd_rust_packet_get_type | #730 network: tests/network_connection.cpp calls Packet::GetPacketType, beside the core-adapter and upstream crypto test boundaries
 openttd_rust_packet_packet_type | #730 network: tests/network_connection.cpp calls Packet::GetPacketType, beside the core-adapter and upstream crypto test boundaries
-openttd_rust_roadstop_town | #634 station pools: station-resolver-console.hpp and animation-console.hpp call RoadStopResolverObject::GetTown
-openttd_rust_schedule_queue | #634 station pools: station-lifecycle-console.hpp calls LinkGraphSchedule::Queue
-openttd_rust_station_town_scope | #634 station pools: station-resolver-console.hpp calls StationResolverObject::GetTown
+openttd_rust_roadstop_town | #736 station fixtures: station-resolver-console.hpp and animation-console.hpp call RoadStopResolverObject::GetTown
+openttd_rust_station_town_scope | #736 station fixtures: station-resolver-console.hpp calls StationResolverObject::GetTown
