@@ -20,8 +20,8 @@ import shutil
 import subprocess
 import sys
 import threading
-from collections.abc import Generator, Iterator
-from dataclasses import dataclass, replace
+from collections.abc import Generator, Iterator, Mapping
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import NamedTuple, NotRequired, cast
 
@@ -42,6 +42,8 @@ from .registry import sanitized
 LIBRARY_SOURCE = ROOT / "rust/openttd-gui-input/src/lib.rs"
 SCRIPT, RECORD = "gui-script.txt", "gui-record.bin"
 SAVE = ROOT / "migration/saves/padhattan-ridge-1996.sav"
+# The same company four years later, with helicopters.
+LATER_SAVE = ROOT / "migration/saves/padhattan-ridge-2000.sav"
 
 LEFT, RIGHT = 1, 3  # SDL's button numbers.
 SHIFT, CTRL = 0x0001, 0x0040  # KMOD_LSHIFT, KMOD_LCTRL.
@@ -185,6 +187,9 @@ class Script:
     steps: tuple[Step, ...]
     # Commands that the original must send.
     commands: tuple[str, ...] = ()
+    # Client settings that the harness does not set by itself.
+    settings: Mapping[str, Mapping[str, int | bool | str]] = field(default_factory=dict)
+    save: Path = SAVE
 
 
 # The main toolbar's buttons that open a menu, by the middle of each.
@@ -335,6 +340,61 @@ SCRIPTS = {
             click("town directory: keep it sticky", 294, 29, ctrl=True),
         ),
     ),
+    "gui-drawing": Script(
+        "32bpp-anim",
+        (
+            key("main view: show bounding boxes", "ctrl+b"),
+            click("main toolbar: zoom out", 430, 11),
+            click("main toolbar: zoom in", 409, 11),
+            key("main view: hide bounding boxes", "ctrl+b"),
+            key("show dirty blocks", "ctrl+i"),
+            move("main view: move over dirty blocks", 200, 300),
+            key("open the town directory", "f5"),
+            key("hide dirty blocks", "ctrl+i"),
+            key("show widget outlines", "ctrl+o"),
+            key("hide widget outlines", "ctrl+o"),
+            key("close the town directory", "delete"),
+            menu("help"),
+            click("help menu: open the sprite aligner", 560, 108),
+            click("sprite aligner: pick a sprite", 326, 51),
+            click("main view: pick the sprites of the transmitter", 157, 388),
+            click("sprite aligner: show the second one", 320, 85),
+            click("sprite aligner: zoom in", 326, 281),
+            key("close the sprite aligner", "delete"),
+            key("main view: make everything transparent", "x"),
+            key("main view: make everything opaque", "x"),
+            key("open the aircraft list", "shift+f4"),
+            # Its cursor has two sprites, as the rotor is one of its own; that of a dragged
+            # wagon has one, however long the train is.
+            drag("aircraft list: drag a helicopter away", (320, 85), (500, 400)),
+            drag("aircraft list: drag another to the edge", (320, 133), (638, 350)),
+            key("close the aircraft list", "delete"),
+            key("open the rail toolbar", "shift+f7"),
+            click("rail toolbar: choose the demolition", 408, 49),
+            move("main view: move there with the demolition", 300, 200),
+            pause("the cursor of the demolition changes", 60),
+            click("main toolbar: end the pause", 10, 11),
+            click("rail toolbar: choose the depot", 432, 49),
+            click("main view: build a depot", 440, 320),
+            key("rail toolbar: choose nothing", "escape"),
+            click("main view: open the depot", 440, 320),
+            click("depot: open the new vehicles", 355, 198),
+            click("new vehicles: choose the mail van", 130, 154),
+            click("new vehicles: buy one", 60, 271),
+            click("new vehicles: buy another", 60, 271),
+            click("new vehicles: choose the engine", 130, 120),
+            click("new vehicles: buy it", 60, 271),
+            drag("depot: take a van out of the train", (375, 82), (375, 120)),
+            menu("settings"),
+            click("settings menu: open the game options", 80, 28),
+            click("game options: turn to graphics", 240, 81),
+            click("game options: double the interface size", 283, 127, 30),
+            move("move the large cursor", 200, 400),
+        ),
+        ("CmdBuildTrainDepot", "CmdBuildVehicle", "CmdMoveRailVehicle"),
+        settings={"gui": {"newgrf_developer_tools": "true"}},
+        save=LATER_SAVE,
+    ),
 }
 
 
@@ -371,13 +431,14 @@ def scenarios(soak: bool) -> list[Scenario]:
             "name": name,
             "kind": "save",
             "gui": name,
-            "save": str(SAVE),
+            "save": str(script.save),
             "save_config": True,
             "video": "-vsdl:no_threads",
             "ticks": 1,
             "short_checkpoint": True,
+            **({"settings": script.settings} if script.settings else {}),
         }
-        for name in SCRIPTS
+        for name, script in SCRIPTS.items()
     ]
 
 
