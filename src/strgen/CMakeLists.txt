@@ -28,7 +28,8 @@ if (NOT HOST_BINARY_DIR)
             VERBATIM
     )
     # ALL: an imported executable is in no default build, but a tools-only tree builds only that.
-    add_custom_target(strgen_build ALL DEPENDS "${STRGEN_EXECUTABLE}")
+    # SOURCES: DEPENDS would take the name of the file for the target strgen below.
+    add_custom_target(strgen_build ALL SOURCES "${STRGEN_EXECUTABLE}")
 
     # GLOBAL: src/lang runs it.
     add_executable(strgen IMPORTED GLOBAL)
