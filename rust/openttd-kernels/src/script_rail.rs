@@ -232,11 +232,6 @@ pub(crate) fn current_rail_type() -> GameRailType {
     game_rail_type(get_current_rail_type())
 }
 
-/// The script `RailType`'s integer, where the original uses it as an index.
-pub(crate) fn rail_type_index(rail_type: RailType) -> i32 {
-    rail_type.0
-}
-
 /// `ScriptRail::SetCurrentRailType`: set the `RailType` for all further `Build*Rail` calls.
 #[expect(
     clippy::cast_possible_truncation,

@@ -56,32 +56,18 @@ fn resolve(
     ))
 }
 
-/// `infrastructure.rail[railtype]`, indexed by the script `RailType`'s integer as the
-/// original indexes it, after its `(::RailType)railtype < RAILTYPE_END` check.
+/// `infrastructure.rail[railtype]`, after the `railtype < RAILTYPE_END` check. The original's
+/// subscript is the script's integer, which equals the game's type wherever it is in bounds.
 #[expect(unsafe_code, reason = "a field-sized load of the live native counts")]
-#[expect(clippy::cast_sign_loss, reason = "the original's int subscript")]
-fn rail_count(infrastructure: *const CompanyInfrastructure, railtype: RailType) -> u32 {
-    // SAFETY: The module's contract; the subscript is the original's.
-    unsafe {
-        std::ptr::addr_of!((*infrastructure).rail)
-            .cast::<u32>()
-            .wrapping_add(script_rail::rail_type_index(railtype) as usize)
-            .read()
-    }
+fn rail_count(infrastructure: *const CompanyInfrastructure, railtype: GameRailType) -> u32 {
+    read_field!(infrastructure, rail[usize::from(railtype.to_underlying())])
 }
 
-/// `infrastructure.road[roadtype]`, indexed by the script `RoadType`'s integer as the
-/// original indexes it, after its `(::RoadType)roadtype < ROADTYPE_END` check.
+/// `infrastructure.road[roadtype]`, after the `roadtype < ROADTYPE_END` check. The original's
+/// subscript is the script's integer, which equals the game's type wherever it is in bounds.
 #[expect(unsafe_code, reason = "a field-sized load of the live native counts")]
-#[expect(clippy::cast_sign_loss, reason = "the original's int subscript")]
-fn road_count(infrastructure: *const CompanyInfrastructure, roadtype: RoadType) -> u32 {
-    // SAFETY: The module's contract; the subscript is the original's.
-    unsafe {
-        std::ptr::addr_of!((*infrastructure).road)
-            .cast::<u32>()
-            .wrapping_add(script_road::road_type_index(roadtype) as usize)
-            .read()
-    }
+fn road_count(infrastructure: *const CompanyInfrastructure, roadtype: GameRoadType) -> u32 {
+    read_field!(infrastructure, road[usize::from(roadtype.to_underlying())])
 }
 
 /// `_settings_game.economy.infrastructure_maintenance`.
@@ -110,7 +96,10 @@ pub(crate) fn get_rail_piece_count(
 
     let infrastructure =
         CompanyInfrastructure::get(shared, script_company::from_script_company_id(company));
-    i64::from(rail_count(infrastructure, railtype))
+    i64::from(rail_count(
+        infrastructure,
+        script_rail::game_rail_type(railtype),
+    ))
 }
 
 /// `ScriptInfrastructure::GetRoadPieceCount`: return the number of road pieces of a specific
@@ -129,7 +118,10 @@ pub(crate) fn get_road_piece_count(
 
     let infrastructure =
         CompanyInfrastructure::get(shared, script_company::from_script_company_id(company));
-    i64::from(road_count(infrastructure, roadtype))
+    i64::from(road_count(
+        infrastructure,
+        script_road::game_road_type(roadtype),
+    ))
 }
 
 /// `ScriptInfrastructure::GetInfrastructurePieceCount`: return the number of pieces of an
@@ -187,7 +179,7 @@ pub(crate) fn get_monthly_rail_costs(
     crate::rail::rail_maintenance_cost(
         shared,
         script_rail::game_rail_type(railtype),
-        rail_count(c, railtype),
+        rail_count(c, script_rail::game_rail_type(railtype)),
         // SAFETY: The module's contract.
         unsafe { CompanyInfrastructure::get_rail_total(c) },
     )
@@ -214,7 +206,7 @@ pub(crate) fn get_monthly_road_costs(
     crate::road_func::road_maintenance_cost(
         shared,
         rt,
-        road_count(c, roadtype),
+        road_count(c, rt),
         // SAFETY: The module's contract.
         unsafe {
             if crate::road::availability::road_type_is_road(rt) {
