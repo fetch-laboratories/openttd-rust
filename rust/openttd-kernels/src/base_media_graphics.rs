@@ -14,7 +14,7 @@ use crate::fileio_func::fio_fopen_file;
 use crate::fileio_type::Subdirectory;
 use crate::gfx_type::PaletteType;
 use crate::industrytype::NativeVec;
-use crate::ini_type::IniLoadFile;
+use crate::ini_type::{IniItem, IniLoadFile};
 use crate::newgrf_config::{
     GRFConfig, GRFPalette, fill_grf_details, grf_get_size_of_data_section, new_config,
 };
@@ -114,7 +114,7 @@ impl Set for GraphicsSet {
         };
 
         // Get optional blitter information.
-        let blitter = metadata.item(b"blitter").flatten();
+        let blitter = metadata.item(b"blitter").and_then(IniItem::value);
         self.blitter = if blitter.unwrap_or_default().starts_with(b"3") {
             BlitterType::BLT_32BPP
         } else {

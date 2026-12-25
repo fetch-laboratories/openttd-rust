@@ -250,7 +250,7 @@ pub(crate) fn check_external_files() {
         error_msg.extend(incomplete_set(sounds_set, "sound"));
 
         // No need to loop each file, as long as there is only a single sound file.
-        const { assert!(SoundsSet::FILENAMES.len() == 1) };
+        let _: [(); 1] = [(); SoundsSet::FILENAMES.len()];
         let file = &sounds_set.files[0];
         let res = check_whole_md5(file, Subdirectory::BASESET_DIR);
         error_msg.extend(format(format_args!(

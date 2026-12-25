@@ -366,7 +366,7 @@ impl BlitterKind {
     /// `GetScreenDepth`: the screen depth this blitter works for, or 0 for the null blitter. Every
     /// blitter that is still a C++ class is a 32bpp one.
     pub(crate) fn screen_depth(self) -> u8 {
-        self.blitter().map_or(32, |blitter| blitter.screen_depth())
+        self.blitter().map_or(32, Blitter::screen_depth)
     }
 
     /// Whether this build has the blitter and the computer can run it: whether the original

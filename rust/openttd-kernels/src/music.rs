@@ -15,7 +15,7 @@ use crate::debug::{Bytes, debug, format};
 use crate::fileio_func::{PATHSEPCHAR, fio_check_file_exists};
 use crate::fileio_type::Subdirectory;
 use crate::industrytype::NativeVec;
-use crate::ini_type::{IniGroup, IniLoadFile};
+use crate::ini_type::{IniGroup, IniItem, IniLoadFile};
 use crate::integer::parse_integer;
 use crate::news_func::Sink;
 use crate::random_access_file_type::{OpenStatus, RandomAccessFile};
@@ -133,8 +133,9 @@ const MUSIC_FILE_NAMES: [&str; NUM_SONGS_AVAILABLE] = [
 ];
 
 /// A value of an ini item that is there and not empty.
-fn present(item: Option<Option<&[u8]>>) -> Option<&[u8]> {
-    item.flatten().filter(|value| !value.is_empty())
+fn present(item: Option<&IniItem>) -> Option<&[u8]> {
+    item.and_then(IniItem::value)
+        .filter(|value| !value.is_empty())
 }
 
 /// The first of the file name and its ends behind a path separator that the group `names` holds,
@@ -181,7 +182,6 @@ impl MusicSongInfo {
     /// Returns false where the file has no such song.
     #[expect(
         clippy::cast_possible_truncation,
-        clippy::cast_possible_wrap,
         reason = "the original stores a parsed uint32_t in the int cat_index"
     )]
     #[expect(

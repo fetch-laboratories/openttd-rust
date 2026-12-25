@@ -23,7 +23,7 @@ use crate::fileio_type::Subdirectory;
 use crate::fmt::compute_width;
 use crate::game_state::GameState;
 use crate::industrytype::NativeVec;
-use crate::ini_type::{IniGroup, IniLoadFile};
+use crate::ini_type::{IniGroup, IniItem, IniLoadFile};
 use crate::md5::{MD5_HASH_BYTES, MD5Hash, md5_of_file};
 use crate::news_func::Sink;
 use crate::owned_record::Owned;
@@ -53,7 +53,7 @@ pub(crate) fn get_mandatory_item<'a, T: Set>(
     group: &'a IniGroup,
     name: &str,
 ) -> Option<&'a [u8]> {
-    let item = group.item(name.as_bytes()).flatten();
+    let item = group.item(name.as_bytes()).and_then(IniItem::value);
     if let Some(value) = item
         && !value.is_empty()
     {
@@ -97,7 +97,7 @@ fn fill_metadata<T: Set>(
     set.set_description(b"", mandatory("description")?);
 
     if let Some(url) = metadata.item(b"url") {
-        set.url = owned(url.unwrap_or_default());
+        set.url = owned(url.value().unwrap_or_default());
     }
 
     // Add the translations of the descriptions too.
@@ -124,10 +124,13 @@ fn fill_metadata<T: Set>(
     };
     set.version = NativeVec::from_vec(parts);
 
-    let fallback = metadata.item(b"fallback").flatten();
+    let fallback = metadata.item(b"fallback").and_then(IniItem::value);
     set.fallback = fallback.is_some_and(|value| value != b"0" && value != b"false");
     Some(())
 }
+
+/// A set whose loading was not successful, which is logged.
+struct Refused;
 
 /// The groups of an ini file that describe the files of its set.
 struct FileGroups<'a> {
@@ -137,56 +140,56 @@ struct FileGroups<'a> {
 }
 
 impl FileGroups<'_> {
-    /// `BaseSet::FillSetDetails` for the file `file_name` of a set, up to its check: find the
-    /// file, MD5 checksum and warning message. Returns its name in the ini file, or `Some(None)`
-    /// where the set says that it has no such file; `None` where loading was not successful.
+    /// `BaseSet::FillSetDetails` for the file `entry` of a set, up to its check: find the
+    /// file, MD5 checksum and warning message. Returns its name in the ini file, or `None` where
+    /// the set says that it has no such file.
     fn fill_file<T: Set>(
         &self,
         file: &mut MD5File,
-        file_name: &str,
+        entry: &str,
         path: &[u8],
         full_filename: &[u8],
         allow_empty_filename: bool,
-    ) -> Option<Option<&[u8]>> {
+    ) -> Result<Option<&[u8]>, Refused> {
         let error = |detail: std::fmt::Arguments<'_>, level| {
             log_error::<T>(full_filename, &format(detail), level);
         };
 
         // Find the filename first.
-        let item = self
-            .files
-            .and_then(|files| files.item(file_name.as_bytes()));
-        let filename = match item {
+        let item = self.files.and_then(|files| files.item(entry.as_bytes()));
+        let filename = match item.map(IniItem::value) {
             Some(Some(filename)) => filename,
-            Some(None) if allow_empty_filename => return Some(None),
+            Some(None) if allow_empty_filename => return Ok(None),
             _ => {
-                error(format_args!("files.{file_name} field missing"), 0);
-                return None;
+                error(format_args!("files.{entry} field missing"), 0);
+                return Err(Refused);
             }
         };
 
         file.filename = NativeVec::from_vec([path, filename].concat());
 
         // Then find the MD5 checksum
-        let Some(md5) = self.md5s.and_then(|md5s| md5s.item(filename)).flatten() else {
+        let checksum = self.md5s.and_then(|md5s| md5s.item(filename));
+        let Some(checksum) = checksum.and_then(IniItem::value) else {
             error(format_args!("md5s.{} field missing", Bytes(filename)), 0);
-            return None;
+            return Err(Refused);
         };
-        if !hex_as_array(md5, &mut file.hash) {
-            let (filename, md5) = (Bytes(filename), Bytes(md5));
-            error(format_args!("md5s.{filename} is malformed: {md5}"), 0);
-            return None;
+        if !hex_as_array(checksum, &mut file.hash) {
+            let (name, value) = (Bytes(filename), Bytes(checksum));
+            error(format_args!("md5s.{name} is malformed: {value}"), 0);
+            return Err(Refused);
         }
 
         // Then find the warning message when the file's missing
         let origin = |name: &[u8]| self.origin.and_then(|origin| origin.item(name));
-        if let Some(warning) = origin(filename).or_else(|| origin(b"default")).flatten() {
+        let warning = origin(filename).or_else(|| origin(b"default"));
+        if let Some(warning) = warning.and_then(IniItem::value) {
             file.missing_warning = owned(warning);
         } else {
             error(format_args!("origin.{} field missing", Bytes(filename)), 1);
             file.missing_warning = NativeVec::new();
         }
-        Some(Some(filename))
+        Ok(Some(filename))
     }
 }
 
@@ -228,7 +231,7 @@ pub(crate) fn fill_set_details<T: Set>(
     for (file, file_name) in set.files.iter_mut().zip(T::FILENAMES) {
         let filled =
             groups.fill_file::<T>(file, file_name, path, full_filename, allow_empty_filename);
-        let Some(filename) = filled else {
+        let Ok(filename) = filled else {
             return false;
         };
         let Some(filename) = filename else {

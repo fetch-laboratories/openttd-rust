@@ -96,10 +96,9 @@ impl IniGroup {
         self.items.iter().find(|item| *item.get().name == *name)
     }
 
-    /// The value of the first item with the given name: `None` where there is no such item, and
-    /// `Some(None)` where it has no value.
-    pub(crate) fn item(&self, name: &[u8]) -> Option<Option<&[u8]>> {
-        self.get_item(name).map(|item| item.get().value())
+    /// `GetItem`, to read the item.
+    pub(crate) fn item(&self, name: &[u8]) -> Option<&IniItem> {
+        self.get_item(name).map(Owned::get)
     }
 
     /// `CreateItem`: create an item with the given name. This does not reuse an existing item
@@ -332,10 +331,8 @@ pub unsafe extern "C" fn openttd_rust_ini_group_get_or_create_item(
 ) -> *mut IniItem {
     // SAFETY: This function's contract.
     let name = unsafe { name.bytes() };
-    group
-        .get_item(name)
-        .map(Owned::as_ptr)
-        .unwrap_or_else(|| group.create_item(IniItem::new(name)))
+    let item = group.get_item(name).map(Owned::as_ptr);
+    item.unwrap_or_else(|| group.create_item(IniItem::new(name)))
 }
 
 /// `IniGroup::RemoveItem`.
@@ -416,9 +413,8 @@ pub unsafe extern "C" fn openttd_rust_ini_load_file_get_or_create_group(
 ) -> *mut IniGroup {
     // SAFETY: This function's contract.
     let name = unsafe { name.bytes() };
-    ini.get_group(name)
-        .map(Owned::as_ptr)
-        .unwrap_or_else(|| ini.create_group(name))
+    let group = ini.get_group(name).map(Owned::as_ptr);
+    group.unwrap_or_else(|| ini.create_group(name))
 }
 
 /// `IniLoadFile::LoadFromDisk`, from where the file is open.
