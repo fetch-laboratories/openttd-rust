@@ -706,10 +706,6 @@ impl<'a> Game<'a> {
     fn try_reserve_rail_track(&self, tile: TileIndex, t: Track, trigger_stations: bool) -> bool {
         self.pbs().try_reserve_rail_track(tile, t, trigger_stations)
     }
-    /// `_settings_client.sound.ambient`.
-    fn ambient(&self) -> bool {
-        settings_client().sound.ambient.get()
-    }
     /// `SetWindowDirty(WC_VEHICLE_VIEW, v->index)`.
     fn set_vehicle_view_dirty(v: Handle) {
         set_window_dirty(
@@ -1422,7 +1418,7 @@ impl Game<'_> {
             } else {
                 crate::witness::TRAIN_CROSS_UNBAR
             });
-            if set_barred && sound && self.ambient() {
+            if set_barred && sound && settings_client().sound.ambient.get() {
                 self.snd_play_tile_fx(SoundFx::SND_0E_LEVEL_CROSSING, tile);
             }
             self.world().set_crossing_barred(tile, set_barred);
@@ -3049,7 +3045,7 @@ impl Game<'_> {
                                 let crossing = self.train_approaching_crossing_tile(v);
                                 if crossing != TileIndex::INVALID_TILE
                                     && self.world().has_crossing_reservation(crossing)
-                                    && self.ambient()
+                                    && settings_client().sound.ambient.get()
                                 {
                                     self.snd_play_tile_fx(SoundFx::SND_0E_LEVEL_CROSSING, crossing);
                                 }

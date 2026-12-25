@@ -26,7 +26,7 @@ use crate::oracle;
 use crate::random_func::testing::Script;
 use crate::test_tables::{ANIMATION, CATCHMENT, INDUSTRY_RESOLVER, INDUSTRY_TILES, SHARED};
 use std::fmt::Write as _;
-use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
+use std::sync::atomic::{AtomicPtr, Ordering};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 const ORACLE: &str = include_str!("lifecycle-oracle.txt");

@@ -629,7 +629,7 @@ crate::abi::shared_records! {
         pub persistent_buildingtools: Cell<bool>,
         /// Layout of expenses window.
         pub expenses_layout: Cell<bool>,
-        /// The numbers of NewGRFs we found during the last scan.
+        /// The numbers of `NewGRF`s we found during the last scan.
         pub last_newgrf_count: Cell<u32>,
         /// The number of missing strings before showing the warning.
         pub missing_strings_threshold: Cell<u8>,
@@ -641,7 +641,7 @@ crate::abi::shared_records! {
         pub starting_colour: Cell<Colours> => "Colours",
         /// Default secondary colour scheme for the company to start a new game with.
         pub starting_colour_secondary: Cell<Colours> => "Colours",
-        /// Show the name of the NewGRF in the build vehicle window.
+        /// Show the name of the `NewGRF` in the build vehicle window.
         pub show_newgrf_name: Cell<bool>,
         /// Show the cargoes the vehicles can carry in the list windows.
         pub show_cargo_in_vehicle_lists: Cell<bool>,
@@ -672,17 +672,17 @@ crate::abi::shared_records! {
         pub developer: Cell<u8>,
         /// Whether to show dates in console logs.
         pub show_date_in_logs: Cell<bool>,
-        /// Activate NewGRF developer tools and allow modifying NewGRFs in an existing game.
+        /// Activate `NewGRF` developer tools and allow modifying `NewGRF`s in an existing game.
         pub newgrf_developer_tools: Cell<bool>,
         /// Activate AI/GS developer tools.
         pub ai_developer_tools: Cell<bool>,
-        /// Activate scenario developer: allow modifying NewGRFs in an existing game.
+        /// Activate scenario developer: allow modifying `NewGRF`s in an existing game.
         pub scenario_developer: Cell<bool>,
         /// Selected restriction mode in adv. settings GUI. @see `RestrictionMode`.
         pub settings_restriction_mode: Cell<u8>,
-        /// Whether to show old versions in the NewGRF list.
+        /// Whether to show old versions in the `NewGRF` list.
         pub newgrf_show_old_versions: Cell<bool>,
-        /// Default palette to use for NewGRFs without action 14 palette information.
+        /// Default palette to use for `NewGRF`s without action 14 palette information.
         pub newgrf_default_palette: Cell<u8>,
         /// Bevels are scaled with GUI scale.
         pub scale_bevels: Cell<bool>,

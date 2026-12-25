@@ -16,7 +16,7 @@ use crate::oracle;
 use crate::spriteloader::{self, CommonPixel, SpriteCollMap, SpriteComponent, SpriteComponents};
 use crate::zoom_func::un_scale_by_zoom;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicI8};
+use std::sync::atomic::AtomicBool;
 
 pub(crate) const ORACLE: &str = include_str!("oracle.txt");
 

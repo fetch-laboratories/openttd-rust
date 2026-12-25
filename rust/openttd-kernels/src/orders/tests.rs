@@ -176,8 +176,6 @@ extern "C" fn local_company() -> u8 {
 
 use crate::test_kit::leak;
 
-/// `OrderReviewSystem` 2: check every vehicle's orders.
-
 /// Restores the previous `POOL_OWNER` entry on drop, dropping the current `TestPool`.
 struct ScopedPool(Option<TestPool<VehicleID, VehicleRecord, c_void>>);
 
@@ -227,6 +225,7 @@ pub(crate) fn leaves() -> Fixture {
     LIST.set(openttd_rust_order_list_new(0));
     INVALIDATED.with_borrow_mut(Vec::clear);
     NETWORK.set((false, false));
+    // Check every vehicle's orders.
     crate::settings_type::settings_client()
         .gui
         .order_review_system

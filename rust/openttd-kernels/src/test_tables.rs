@@ -184,7 +184,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     movement: ptr::null(),
     pbs_services: unreachable1,
     road_commands: unreachable0,
-    settings: ptr::null(),
     snow_line_support: crate::snow_line::Support {
         create: unreachable0,
         destroy: unreachable1,

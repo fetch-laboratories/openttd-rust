@@ -391,8 +391,9 @@ mod step_tests {
     };
     use crate::newgrf_config::GRFBugs;
     use crate::random_func::testing::GAME;
+    use crate::settings_type::settings_client;
     use crate::tile_type::{TileIndex, TileType};
-    use std::cell::{Cell, RefCell};
+    use std::cell::RefCell;
 
     const TILE: TileIndex = TileIndex::from_base(70);
     const ANIMATED: AnimatedTileState = AnimatedTileState::Animated;

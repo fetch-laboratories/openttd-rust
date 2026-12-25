@@ -167,7 +167,7 @@ fn only_the_first_playable_company_takes_the_client_settings() {
                 })
                 .into(),
         );
-        company_renewal(s, (!dedicated).then_some(&client));
+        company_renewal(s, (!dedicated).then_some(client));
         for (c, base) in companies.iter().zip([10, 20, 30]) {
             assert!(read_field!(c.record(), renewal_head).is_null());
             let expected = if base == 20 && !dedicated {

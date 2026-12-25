@@ -936,7 +936,7 @@ mod tests {
     use crate::map_func::fixture::TestMap;
     use crate::random_func::testing::GAME;
     use crate::vehicle_base::VehicleRecord;
-    use std::cell::{Cell, RefCell};
+    use std::cell::RefCell;
 
     /// What one test's services observed.
     #[derive(Default)]

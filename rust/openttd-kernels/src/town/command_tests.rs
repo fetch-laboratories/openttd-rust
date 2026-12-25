@@ -171,7 +171,6 @@ impl Fixture {
             ..tables::LANDSCAPE
         }));
         let growth = leak(Leaves {
-            shared,
             update_virt: noop1,
             houses: leak(house::HouseServices {
                 commands: command,

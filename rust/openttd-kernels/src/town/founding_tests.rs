@@ -304,10 +304,7 @@ fn a_town_extends_the_other_road_types_it_may_build() {
     let stations = TestStations::new();
     let mut fixture = Fixture::new(&stations);
     let shared = fixture.shared;
-    let leaves = leak(Leaves {
-        shared,
-        ..crate::test_tables::TOWN_LEAVES
-    });
+    let leaves = &crate::test_tables::TOWN_LEAVES;
     // A straight road along X of type 1, reached from its south-east side.
     fixture.map.set_tile_type(CENTRE, TileType::MP_ROAD);
     fixture.map.set_m4(CENTRE, 1);

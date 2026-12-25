@@ -590,7 +590,9 @@ mod tests {
     use super::{Services, server_start};
     use crate::console::{IConsoleCmdProc, Threw};
     use crate::network_action::Actions;
+    use crate::network_type::ServerGameType;
     use crate::session::Frame;
+    use crate::settings_type::settings_client;
     use crate::timer_game_common::ConsoleException;
     use std::cell::{Cell, RefCell};
 
