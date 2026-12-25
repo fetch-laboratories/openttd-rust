@@ -202,9 +202,8 @@ See the comments in the source files in `src/3rdparty/md5` for the complete lice
 The fmt implementation in `src/3rdparty/fmt` is licensed under the MIT license.
 See `src/3rdparty/fmt/LICENSE.rst` for the complete license text.
 
-The nlohmann json implementation in `src/3rdparty/nlohmann` is licensed under the MIT license.
-The Rust parser and writer in `rust/openttd-kernels/src/json.rs` are ported from it.
-See `src/3rdparty/nlohmann/LICENSE.MIT` for the complete license text.
+The JSON parser and writer in `rust/openttd-kernels/src/json.rs` and `rust/openttd-kernels/src/json/dtoa.rs` are ported from the nlohmann json implementation, which is licensed under the MIT license.
+See the start of these files for the complete license text.
 
 The OpenGL API in `src/3rdparty/opengl` is licensed under the MIT license.
 See `src/3rdparty/opengl/khrplatform.h` for the complete license text.
@@ -218,8 +217,8 @@ See `src/3rdparty/icu/LICENSE` for the complete license text.
 The maintained Rust cryptography crates are pinned in `Cargo.lock`.
 See `rust/THIRD_PARTY_NOTICES.txt` for their notices and the retained Monocypher construction attribution.
 
-The OpenTTD Social Integration API in `src/3rdparty/openttd_social_integration_api` is licensed under the MIT license.
-See `src/3rdparty/openttd_social_integration_api/LICENSE` for the complete license text.
+The OpenTTD Social Integration API in `rust/openttd-kernels/src/social_integration/api_v1.rs` is licensed under the MIT license.
+See the start of this file for the complete license text.
 
 The atomic datatype support detection in `cmake/3rdparty/llvm/CheckAtomic.cmake` is licensed under the Apache 2.0 license.
 See `cmake/3rdparty/llvm/LICENSE.txt` for the complete license text.
