@@ -119,8 +119,8 @@ crate::abi::shared_records! {
         pub score: T => "OpenTTDByteSpan",
         /// Type of the referenced object
         pub link_type: LinkType,
-        /// Id of the referenced object (`LinkTargetID`)
-        pub link_target: u32,
+        /// Id of the referenced object
+        pub link_target: LinkTargetID,
     }
 }
 

@@ -6009,7 +6009,7 @@ pub(crate) struct CmdSetTimetableStart {
     /// Set to set timetable start for all vehicles sharing this order.
     pub(crate) timetable_all: bool,
     /// The `TimerGameTick::counter` tick when the timetable starts.
-    pub(crate) start_tick: u64,
+    pub(crate) start_tick: TickCounter,
 }
 
 command_args!(CMD_SET_TIMETABLE_START: CmdSetTimetableStart { veh_id, timetable_all, start_tick });
