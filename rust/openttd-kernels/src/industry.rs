@@ -73,7 +73,7 @@ pub(crate) use tile::{
     TerraformServices, clear_tile_industry, get_foundation_industry, terraform_tile_industry,
     tile_loop,
 };
-pub use tile::{TileAcceptance, TilePolicyServices, TileServices, TileSpec};
+pub use tile::{TileAcceptance, TilePolicyServices, TileServices};
 mod construction;
 pub use construction::{
     CargoLists, ConstructionRequest, ConstructionServices, LayoutHandle, LayoutTile,

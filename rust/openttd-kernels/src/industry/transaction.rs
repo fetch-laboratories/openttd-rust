@@ -1264,64 +1264,8 @@ unsafe fn create_new_industry(
     native_assert!(e.s.assertions() => unsafe { !(*industry).is_null() } || !succeeded);
 }
 
-/// # Safety
-/// Native stack cost and immutable tables. The unpooled industry lives for
-/// this synchronous call, which no resolver pointer to it may outlive.
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn openttd_rust_industry_location_check(
-    out: *mut IndustryCost,
-    tile: u32,
-    kind: u8,
-    layout: usize,
-    random: u32,
-    bits: u16,
-    founder: u8,
-    creation: u8,
-    context: *const TransactionContext,
-) {
-    let candidate = IndustryCandidate {
-        tile: TileIndex::from_base(tile),
-        kind: IndustryType::from_base(kind),
-        layout_index: layout,
-        initial_random_bits: bits,
-        founder: CompanyID::from_base(founder),
-        creation_type: IndustryAvailabilityCallType::from_underlying(creation),
-    };
-    unsafe { engine(context, out) }.check_if_call_back_allows_creation(&candidate, random);
-}
-/// # Safety
-/// Same unpooled industry and stack cost contract as the native location callback.
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn openttd_rust_industry_shape_check(
-    out: *mut IndustryCost,
-    tile: u32,
-    current: u32,
-    spec: *const super::TileSpec,
-    kind: u8,
-    gfx: u16,
-    layout: usize,
-    bits: u16,
-    founder: u8,
-    creation: u8,
-    context: *const TransactionContext,
-) {
-    let candidate = IndustryCandidate {
-        tile: TileIndex::from_base(tile),
-        kind: IndustryType::from_base(kind),
-        layout_index: layout,
-        initial_random_bits: bits,
-        founder: CompanyID::from_base(founder),
-        creation_type: IndustryAvailabilityCallType::from_underlying(creation),
-    };
-    unsafe { engine(context, out) }.perform_industry_tile_slope_check(
-        &candidate,
-        TileIndex::from_base(current),
-        spec,
-        IndustryGfx::from_base(gfx),
-    );
-}
+#[cfg(test)]
+mod check_tests;
 
 #[cfg(test)]
 mod tests {

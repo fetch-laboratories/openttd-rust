@@ -123,44 +123,6 @@ bool DrawNewIndustryTile(TileInfo *ti, Industry *i, IndustryGfx gfx, const Indus
 	return true;
 }
 
-bool TriggerIndustryTileAnimation_ConstructionStageChanged(TileIndex tile, bool first_call)
-{
-	return openttd_rust_industry_animate_tile(tile.base(), to_underlying(IndustryAnimationTrigger::ConstructionStageChanged), first_call ? 0x100 : 0, &GetIndustryRustServices());
-}
-
-bool TriggerIndustryTileAnimation(TileIndex tile, IndustryAnimationTrigger iat)
-{
-	assert(iat != IndustryAnimationTrigger::ConstructionStageChanged);
-	return openttd_rust_industry_animate_tile(tile.base(), to_underlying(iat), 0, &GetIndustryRustServices());
-}
-
-bool TriggerIndustryAnimation(const Industry *ind, IndustryAnimationTrigger iat)
-{
-	return openttd_rust_industry_animate(ind, to_underlying(iat), Map::SizeX(), &GetIndustryRustServices());
-}
-
-
-/**
- * Trigger a random trigger for a single industry tile.
- * @param tile Industry tile to trigger.
- * @param trigger Trigger to trigger.
- */
-void TriggerIndustryTileRandomisation(TileIndex tile, IndustryRandomTrigger trigger)
-{
-	Industry *ind = GetIndustryByTile(tile);
-	openttd_rust_industry_randomise_tile(tile.base(), to_underlying(trigger), ind, &GetIndustryRustServices());
-}
-
-/**
- * Trigger a random trigger for all industry tiles.
- * @param ind Industry to trigger.
- * @param trigger Trigger to trigger.
- */
-void TriggerIndustryRandomisation(Industry *ind, IndustryRandomTrigger trigger)
-{
-	openttd_rust_industry_randomise(ind, to_underlying(trigger), Map::SizeX(), &GetIndustryRustServices());
-}
-
 
 IndustryTileScopeResolver::IndustryTileScopeResolver(ResolverObject &ro, Industry *industry, TileIndex tile)
 	: ScopeResolver(ro)

@@ -2349,6 +2349,27 @@ mod evidence_tests {
         ]
     }
 
+    /// Subsidies 0 and 1 between the two towns, awarded to companies 1 and 2.
+    fn awarded_subsidies() -> crate::subsidy_base::fixture::TestSubsidies {
+        let town = |id| crate::source_type::Source::town(crate::town_type::TownID::from_base(id));
+        let subsidies = crate::subsidy_base::fixture::TestSubsidies::new();
+        for index in [0, 1] {
+            subsidies.add_at(index, |s| {
+                (s.src, s.dst, s.remaining) = (town(0), town(1), 12);
+                s.awarded = CompanyID::from_base(index as u8 + 1);
+            });
+        }
+        subsidies
+    }
+    /// Each subsidy's index and the company it is awarded to.
+    fn awards() -> Vec<(u16, u8)> {
+        crate::subsidy_base::SUBSIDY_POOL
+            .iter()
+            // SAFETY: A live subsidy, which nothing changes during the read.
+            .map(|s| unsafe { ((*s).index.base(), (*s).awarded.base()) })
+            .collect()
+    }
+
     /// Evidence 5: `ChangeOwnershipOfCompanyItems` for a takeover over two towns, one
     /// group, one station and a map of no tiles. Either way the goals, the story pages and the
     /// pages' elements of the old company go; the global ones and another company's stay.
@@ -2363,6 +2384,7 @@ mod evidence_tests {
         world.town(0b011, [100, 700, 0], 2, 5);
         let s = services();
         add_objectives();
+        let _subsidies = awarded_subsidies();
         change_ownership_of_company_items(
             &s,
             &ownership(),
@@ -2386,6 +2408,7 @@ mod evidence_tests {
         assert!(read_field!(record(1).vehicle_defaults(), servint_ispercent));
         assert_eq!(traced(), takeover_walk());
         assert_eq!(objectives_left(), objectives_kept());
+        assert_eq!(awards(), [(0, 0), (1, 2)]);
         drop(world);
     }
 
@@ -2415,6 +2438,7 @@ mod evidence_tests {
         VEHICLES.set(parts.to_vec());
         let s = services();
         add_objectives();
+        let _subsidies = awarded_subsidies();
         change_ownership_of_company_items(
             &s,
             &ownership(),
@@ -2436,6 +2460,7 @@ mod evidence_tests {
         assert_eq!(read_field!(finances_of(1), money), (u64::MAX >> 2) as i64);
         assert_eq!(read_field!(record(0).infrastructure(), airport), 4);
         assert_eq!(objectives_left(), objectives_kept());
+        assert_eq!(awards(), [(1, 2)]);
         drop(world);
     }
 

@@ -206,7 +206,7 @@ impl TownLayout {
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct TownFounding(u8);
-crate::enum_type::impl_underlying!(TownFounding, u8; from_underlying);
+crate::enum_type::impl_underlying!(TownFounding, u8; from_underlying, #[cfg(test)] to_underlying);
 impl TownFounding {
     /// Used for iterations and limit testing.
     pub const TF_BEGIN: Self = Self(0);

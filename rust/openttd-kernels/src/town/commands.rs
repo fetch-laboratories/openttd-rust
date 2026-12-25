@@ -1331,10 +1331,14 @@ pub(super) mod fixture {
         static GROUPS: Cell<*const crate::newgrf_spritegroup::Services> =
             const { Cell::new(ptr::null()) };
     }
-    extern "C" fn sprite_groups() -> *const crate::newgrf_spritegroup::Services {
+    /// The sprite-group table of the last [`deletion_commands`], over its storage table.
+    pub(in crate::town) extern "C" fn sprite_groups() -> *const crate::newgrf_spritegroup::Services
+    {
         GROUPS.get()
     }
-    extern "C" fn road_commands() -> *const crate::road_cmd::RoadCommandServices {
+    /// The road command table of the last [`deletion_commands`].
+    pub(in crate::town) extern "C" fn road_commands() -> *const crate::road_cmd::RoadCommandServices
+    {
         ROAD.get()
     }
 

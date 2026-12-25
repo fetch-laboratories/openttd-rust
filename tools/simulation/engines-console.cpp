@@ -9,6 +9,9 @@
 #include "stdafx.h"
 #include "engine-record-fixture.hpp"
 #include "vehicle-record-fixture.hpp"
+#include "industry-pool-fixture.hpp"
+#include "cargo-pool-fixture.hpp"
+#include "subsidy_func.h"
 #include "console_internal.h"
 #include "command_func.h"
 #include "company_base.h"
@@ -66,7 +69,8 @@ template <class T> static auto &CompanyMembers(T *c) { return c->Record(); }
 #else
 template <class T> static auto &CompanyMembers(T *c) { return *c; }
 #endif
-#include "subsidies-console.inc"
+/* CargoProfitFixture's only use of the pool; it goes with that case (#634 PR 5). */
+static void SubsidyClean() { for (Subsidy *s : Subsidies().Iterate()) FixtureDeleteSubsidy(s); RebuildSubsidisedSourceAndDestinationCache(); }
 #include "cargomonitor-console.inc"
 #include "cargo-registry-console.inc"
 #include "engine-types-console.inc"
@@ -91,7 +95,6 @@ static bool EnginesScenario(std::span<std::string_view> args)
 	}
 	if (args[1].starts_with("types-definitions")) return DefinitionScenario(args);
 	if (args[1].starts_with("monitors")) return MonitorScenario(args);
-	if (args[1].starts_with("subsidies")) return SubsidyScenario(args);
 	Company *c = nullptr;
 	for (Vehicle *v : Vehicle::Iterate()) if (FIXTURE_GET(v, Type, type) == VEH_TRAIN && v->GetEngine()->CanCarryCargo()) { c = Company::Get(FIXTURE_GET(v, Owner, owner)); break; }
 	if (c == nullptr) FixtureAbort(__LINE__);

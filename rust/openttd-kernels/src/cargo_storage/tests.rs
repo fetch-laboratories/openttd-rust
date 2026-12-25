@@ -342,7 +342,7 @@ fn cargo_packet_preconditions_call_the_native_check_once() {
         // `GetDistance`: a valid source, then in a vehicle.
         let at = 3 + 4 * 256;
         let both = failed_checks(|| {
-            openttd_rust_cargo_packet_distance(p, &raw const service, at);
+            (*p).get_distance(shared, TileIndex::from_base(at));
         });
         assert_eq!(both, 2);
         // `UpdateUnloadingTile`: in a vehicle.
@@ -359,11 +359,7 @@ fn cargo_packet_preconditions_call_the_native_check_once() {
         let distance = Cell::new(u32::MAX);
         assert_eq!(
             failed_checks(|| {
-                distance.set(openttd_rust_cargo_packet_distance(
-                    p,
-                    &raw const service,
-                    at,
-                ));
+                distance.set((*p).get_distance(shared, TileIndex::from_base(at)));
             }),
             0
         );
@@ -577,13 +573,11 @@ fn canonical_packet_defaults_and_rectangular_map_coordinates() {
     assert_eq!(observed.source_xy, 5 + 10 * 512);
     assert_eq!((observed.travelled_x, observed.travelled_y), (25, 30));
     // SAFETY: packet, service table and map remain live for the synchronous read.
-    let distance =
-        unsafe { openttd_rust_cargo_packet_distance(packet, &raw const service, 100 + 100 * 512) };
+    let distance = unsafe { (*packet).get_distance(shared, TileIndex::from_base(100 + 100 * 512)) };
     assert_eq!(distance, 145);
     // Paid distance cannot exceed the direct source-to-destination distance.
     // SAFETY: the same packet, service table and map remain live.
-    let distance =
-        unsafe { openttd_rust_cargo_packet_distance(packet, &raw const service, 5 + 10 * 512) };
+    let distance = unsafe { (*packet).get_distance(shared, TileIndex::from_base(5 + 10 * 512)) };
     assert_eq!(distance, 0);
     // SAFETY: this test destroys its owned packet exactly once, after all reads.
 }

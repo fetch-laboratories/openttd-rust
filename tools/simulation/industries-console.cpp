@@ -9,7 +9,6 @@
 #include "town.h"
 #include "core/backup_type.hpp"
 #include "core/random_func.hpp"
-#include "industry-policy-console.hpp"
 #include "grf-file-fixture.hpp"
 #include "safeguards.h"
 
@@ -212,28 +211,6 @@ static bool CallbackCases(Industry *i, IndustrySpec *spec, GRFFile &file)
 		FixtureDelete(answer);
 	}
 	file.grf_version = 8;
-	if (i->produced.empty() || !IsValidCargoType(i->produced[0].cargo)) return false;
-	Backup<uint16_t> input(i->accepted[0].waiting), output(i->produced[0].waiting);
-	Backup<uint8_t> level(i->prod_level);
-	i->accepted[0].waiting = 48; i->produced[0].waiting = 7; i->prod_level = 16;
-	spec->callback_mask.Set(IndustryCallbackMask::ProductionCargoArrival);
-	FixtureCanAllocateGroups(); auto *production = FixtureNew<IndustryProductionSpriteGroup>();
-	production->version = 1; production->num_input = production->num_output = 1; production->subtract_input[0] = 0x102; production->add_output[0] = 0x103; production->again = 4;
-	FixtureCanAllocateGroups(); auto *program = FixtureNew<DeterministicSpriteGroup>(); program->size = DSG_SIZE_DWORD;
-	Store(program, 0x103, 5); Store(program, 4, 0);
-	FixturePush(program->adjusts, Read(0x10)); FixturePush(program->adjusts, Read(0x1A, 0, 0x105, DSGA_OP_STO));
-	FixturePush(program->adjusts, Read(0x40)); FixturePush(program->adjusts, Read(0x1A, 0, 0x102, DSGA_OP_STO)); program->default_result.group = FixtureBase(production);
-	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(program));
-	Backup<IndustryBehaviours> behaviour(spec->behaviour); spec->behaviour.Reset(IndustryBehaviour::ProdMultiHandling); spec->behaviour.Set(IndustryBehaviour::ProdCallbackRandom);
-	Randomizer expected_rng = _random; uint32_t expected_random = expected_rng.Next();
-	IndustryProductionCallback(i, 0);
-	ResolverObject registers(&file);
-	bool parameters = static_cast<uint32_t>(registers.GetRegister(0x105)) == expected_random && std::ranges::equal(_random.state, expected_rng.state);
-	equal &= parameters;
-	fmt::print(stderr, "INDUSTRY-RESOLVER production-params {}\n", parameters);
-	equal &= i->accepted[0].waiting == 0 && i->produced[0].waiting == 12;
-	fmt::print(stderr, "INDUSTRY-RESOLVER production {} {}\n", i->accepted[0].waiting, i->produced[0].waiting);
-	FixtureDelete(program); FixtureDelete(production);
 	fmt::print(stderr, "INDUSTRY-RESOLVER callbacks {}\n", equal);
 	return equal;
 }
@@ -253,11 +230,6 @@ static bool RandomCases(Industry *i, IndustryTileSpec *spec, IndustryGfx gfx, Ti
 		std::array<int32_t, 1> regs{}; object.callback = CBID_INDTILE_SHAPE_CHECK;
 		equal &= object.ResolveCallback(regs) == ((bits & 0x200) != 0 ? 1 : 0);
 		fmt::print(stderr, "INDUSTRY-RESOLVER random-query {} {} {}\n", bits, object.GetReseedSum(), object.indtile_scope.GetRandomBits());
-	}
-	for (uint8_t bits : {0, 4, 255}) {
-		SetIndustryRandomBits(tile, bits); SetIndustryRandomTriggers(tile, IndustryRandomTriggers(2));
-		TriggerIndustryTileRandomisation(tile, IndustryRandomTrigger::TileLoop);
-		fmt::print(stderr, "INDUSTRY-RESOLVER reseed {} {} {} {} {}\n", GetIndustryRandomBits(tile), GetIndustryRandomTriggers(tile).base(), i->random, _random.state[0], _random.state[1]);
 	}
 	FixtureDelete(self); FixtureDelete(parent); FixtureDelete(one); FixtureDelete(zero);
 	fmt::print(stderr, "INDUSTRY-RESOLVER randomized {}\n", equal);
@@ -353,7 +325,6 @@ extern "C" void __real__Z22IConsoleStdLibRegisterv();
 extern "C" void __wrap__Z22IConsoleStdLibRegisterv()
 {
 	__real__Z22IConsoleStdLibRegisterv();
-	IConsole::CmdRegister("industry_policy", IndustryPolicy);
 	IConsole::CmdRegister("industries_scenario", IndustriesScenario);
 	IConsole::CmdRegister("industry_definitions", IndustryDefinitionsScenario);
 }

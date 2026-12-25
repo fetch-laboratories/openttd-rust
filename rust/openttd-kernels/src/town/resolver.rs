@@ -1551,6 +1551,27 @@ mod tests {
         FAILED_ASSERTIONS.fetch_add(1, Ordering::SeqCst);
     }
 
+    /// `AllocateHouseClassID`: the class IDs of a file are its own, in the order the files ask
+    /// for them from 1 on, and start over at `ResetHouseClassIDs`.
+    #[test]
+    fn house_classes_are_numbered_per_file() {
+        let _guard = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (one, other) = (0x4091_2345, 0x4095_4321);
+        let allocate = |classes: &[(u8, u32)]| -> Vec<_> {
+            super::reset_house_classes();
+            classes
+                .iter()
+                .map(|(class, file)| super::allocate_house_class_id(*class, *file))
+                .collect()
+        };
+        assert_eq!(allocate(&[(42, one), (42, other), (42, one)]), [1, 2, 1]);
+        // Class 0 of file 0 is not the entry of `HOUSE_NO_CLASS`.
+        assert_eq!(allocate(&[(7, other), (42, one), (0, 0)]), [1, 2, 3]);
+        super::reset_house_classes();
+    }
+
     /// `TownScopeResolver::StorePSA` and the `0x7C` case of `GetVariable`. A read-only
     /// scope stores nothing before it reads the file; a resolver without a file and a
     /// foreign GRFID in register `0x100` store nothing. Otherwise a write goes to the

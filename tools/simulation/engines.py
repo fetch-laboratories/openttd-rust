@@ -132,8 +132,6 @@ REQUIRED = {
     "preview": ("offer", "accept", "join", "penalty"),
     "reliability": ("retire", "never_expire", "sync", "cutoff"),
     "reload": (),
-    "subsidies": ("create", "award", "expire"),
-    "subsidies-reload": (),
 }
 EXPECTED = {
     "properties": ("properties-complete true",),
@@ -171,18 +169,6 @@ EXPECTED = {
         "cutoff true",
     ),
     "reload": ("reloaded true",),
-    "subsidies": (
-        "nearby true",
-        "commands true true",
-        "classes true true",
-        "multipliers true",
-        "wrap true",
-        "disabled true true",
-        "retries true",
-        "routes true true true",
-        "transfer true true",
-    ),
-    "subsidies-reload": ("loaded true",),
 }
 
 
@@ -227,7 +213,6 @@ def game_environment(scenario: Scenario) -> Mapping[str, str]:
 
 
 def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
-    economy.subsidy_reference(folder)
     return console_adapter(
         build,
         folder,
@@ -273,7 +258,6 @@ def prepare(
         )
     if scenario["engines"] not in (
         "reload",
-        "subsidies-reload",
         "cargo-profit-reload",
         "cargo-rating-reload",
     ):
@@ -282,13 +266,10 @@ def prepare(
             "executables": executables,
             "console": ["engines_scenario " + scenario["engines"], "unpause"],
         }
-    subsidy = scenario["engines"] == "subsidies-reload"
     cargo = scenario["engines"].startswith("cargo-")
     variant, prefix = (
         (scenario["engines"].removesuffix("-reload"), "CARGO ")
         if cargo
-        else ("subsidies", "SUBSIDY ")
-        if subsidy
         else ("commands", "ENGINE ")
     )
     saves = {role: folder / role / "engines.sav" for role in executables}
@@ -309,13 +290,7 @@ def prepare(
         env,
     )
     captures: dict[str, list[str]] = {}
-    required = (
-        EXPECTED[scenario["engines"]]
-        if cargo
-        else ("transfer true true",)
-        if subsidy
-        else ("hidden true",)
-    )
+    required = EXPECTED[scenario["engines"]] if cargo else ("hidden true",)
     for role, run in runs.items():
         if (
             run["exit"]
@@ -340,8 +315,7 @@ def prepare(
         "executables": executables,
         "role_inputs": {role: {"save": str(save)} for role, save in saves.items()},
         "console": [
-            "engines_scenario "
-            + (variant if cargo else "subsidies-inspect" if subsidy else "inspect"),
+            "engines_scenario " + (variant if cargo else "inspect"),
             "unpause",
         ],
     }
@@ -387,32 +361,9 @@ def check(
         if variant.startswith("cargo-")
         else "monitor"
         if variant == "monitors"
-        else ("subsidy" if variant.startswith("subsidies") else "engine")
+        else "engine"
     )
     prefix = component.upper() + " "
-    if variant == "subsidies" and not any(
-        line.startswith(prefix + "retry-rng ") for line in run["log"]
-    ):
-        raise RuntimeError("subsidy retry RNG result missing")
-    if variant == "subsidies":
-        routes = [
-            line.split()
-            for line in run["log"]
-            if line.startswith("SUBSIDY random-route ")
-        ]
-        offers = [
-            line.split()
-            for line in run["log"]
-            if line.startswith("SUBSIDY random-offer ")
-        ]
-        if (
-            len(routes) != 3
-            or {int(row[2]) for row in routes} != {0, 2, 3}
-            or {int(row[2]) for row in offers} != {0, 2, 3}
-        ):
-            raise RuntimeError(
-                "subsidy random-town routes, offers or RNG streams missing"
-            )
     for expected in EXPECTED[variant]:
         if prefix + expected not in run["log"]:
             raise RuntimeError("engine branch result missing: " + expected)

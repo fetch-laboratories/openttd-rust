@@ -763,25 +763,7 @@ def prepare_house_definitions(
 
 
 def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
-    import probe
-
-    import migration
-
     folder.mkdir(parents=True, exist_ok=True)
-    migration.ensure_reference()
-    source = (migration.REFERENCE / "src/town_cmd.cpp").read_text()
-    original = probe.body(source, "bool GenerateTowns(") + "\n"
-    # Both games compile this copy, so it names the towns as industry-pool-fixture.hpp does.
-    for theirs, shared in (
-        ("TownPool::MAX_SIZE", "TownID::End().base()"),
-        ("Town::Iterate()", "Towns().Iterate()"),
-        ("Town::GetNumItems()", "Towns().GetNumItems()"),
-        ("town->GetCachedName()", "std::string(GetTownCachedName(town))"),
-    ):
-        if theirs not in original:
-            raise RuntimeError(f"GenerateTowns no longer reads {theirs}")
-        original = original.replace(theirs, shared)
-    (folder / "town-generation-original.hpp").write_text(original)
     local = folder / "towns-console.cpp"
     local.write_bytes((ROOT / "tools/simulation/towns-console.cpp").read_bytes())
     shutil.copy2(ROOT / "tools/simulation/storage-console.inc", folder)
@@ -819,8 +801,6 @@ def prepare_founding(
     folder = out / scenario["name"] / "input"
     executables = prepared_console("towns", adapter, binaries, builds, folder, env)
     scenario = {**scenario, "executables": executables}
-    if scenario["town_founding"] == "road-types":
-        return {**scenario, "console": ["towns_scenario road-types", "unpause"]}
     if scenario["town_founding"] == "data" and not scenario["town_data_reload"]:
         return {**scenario, "console": ["towns_scenario data", "unpause"]}
     if scenario["town_founding"] == "data":
@@ -947,9 +927,6 @@ def prepare_founding(
             or "TOWN deletion-reuse true" not in run["log"]
         ):
             raise RuntimeError("town authority reload capture failed")
-        if not any(line.startswith("TOWN spatial ties ") for line in run["log"]):
-            raise RuntimeError("town nearest tie/threshold capture missing")
-        check_statue_search(scenario, run, "capture", "reference", result)
         from .core import normalize
 
         save, core.findings(result)["town_reload_input"] = normalize(
@@ -959,7 +936,7 @@ def prepare_founding(
             **scenario,
             "kind": "save",
             "save": str(save),
-            "console": ["towns_scenario authority-inspect", "unpause"],
+            "console": ["unpause"],
         }
     if scenario["town_founding"] == "houses":
         mode = scenario["house_mode"]
@@ -1019,11 +996,7 @@ def prepare_founding(
         env,
         False,
     )
-    if (
-        run["exit"]
-        or not save.is_file()
-        or "TOWN lifetime true true true" not in run["log"]
-    ):
+    if run["exit"] or not save.is_file() or "TOWN lifetime true true" not in run["log"]:
         raise RuntimeError("town command reload capture failed")
     save, core.findings(result)["town_reload_input"] = normalize(
         save, folder / "normalized"
@@ -1280,40 +1253,6 @@ def game_environment(scenario: Scenario) -> Mapping[str, str]:
     )
 
 
-class TownRoadTypeGrowthCapture(TypedDict):
-    selected_type: int
-    existing_type: int
-    converted_tiles: int
-    added_road_tiles: int
-    changed_road_tiles: int
-    random_state: tuple[int, int, int, int]
-
-
-def check_road_type_growth(run: core.Run) -> TownRoadTypeGrowthCapture:
-    inputs = [line for line in run["log"] if line.startswith("TOWN road-growth input ")]
-    outputs = [
-        line for line in run["log"] if line.startswith("TOWN road-growth output ")
-    ]
-    if len(inputs) != 1 or len(outputs) != 1:
-        raise RuntimeError("town road-type growth observations missing")
-    selected, existing, flags, converted = map(int, inputs[0].split()[3:])
-    added, changed, r0, r1, i0, i1 = map(int, outputs[0].split()[3:])
-    if selected == existing or not flags & 16 or converted <= 0:
-        raise RuntimeError(
-            "town growth did not use a differing town-buildable road type"
-        )
-    if added + changed <= 0:
-        raise RuntimeError("town road-type growth did not change physical roads")
-    return TownRoadTypeGrowthCapture(
-        selected_type=selected,
-        existing_type=existing,
-        converted_tiles=converted,
-        added_road_tiles=added,
-        changed_road_tiles=changed,
-        random_state=(r0, r1, i0, i1),
-    )
-
-
 def scenarios(soak: bool) -> list[Scenario]:
     scenarios: list[Scenario] = []
     for style, label in enumerate(TOWN_STYLES):
@@ -1346,21 +1285,6 @@ def scenarios(soak: bool) -> list[Scenario]:
         + command_scenarios(soak)
         + town_data_scenarios(soak)
         + [
-            {
-                "name": "town-growth-differing-road-type",
-                "kind": "generate",
-                "seed": 1,
-                "map_log2": 7,
-                "land_generator": 1,
-                "town_founding": "road-types",
-                "short_checkpoint": True,
-                "ticks": 1,
-                "settings": {
-                    "difficulty": {"number_towns": 4},
-                    "game_creation": {"custom_town_number": 12},
-                    "economy": {"town_layout": 0},
-                },
-            },
             {
                 "name": "town-storage-reload",
                 "witnesses": not soak,
@@ -1402,347 +1326,9 @@ HOUSE_BRANCHES = (
 ).split()
 HOUSE_MODE_BRANCHES = {"original": ["original", "recession"], "binomial": ["binomial"]}
 FOUNDING_BRANCHES = (
-    "placement growth generated coast manual deity editor invalid duplicate money "
-    "zero_growth retry rename name_retry name_exhausted name_duplicate cancelled grid name_set"
+    "placement growth generated coast manual deity editor duplicate "
+    "retry rename name_duplicate grid name_set"
 ).split()
-
-
-def check_action_money(
-    scenario: Scenario,
-    run: core.Run,
-    mode: core.Mode | Literal["capture"],
-    role: core.Role,
-    result: core.Result,
-) -> None:
-    """Affordability masks and real command refusal/success, before time advances."""
-    prices = [
-        list(map(int, line.split()[2:]))
-        for line in run["log"]
-        if line.startswith("TOWN money-price ")
-    ]
-    if len(prices) != 8 or [row[0] for row in prices] != list(range(8)):
-        raise RuntimeError("town action price markers missing")
-    prices = [row[1] for row in prices]
-    if prices[0] <= 1 or prices != sorted(set(prices)):
-        raise RuntimeError("town action prices must distinguish affordability levels")
-    balances = {-1, 0} | {price + delta for price in prices for delta in (-1, 0, 1)}
-    masks = [
-        line.split()[2:] for line in run["log"] if line.startswith("TOWN money-mask ")
-    ]
-    expected = [
-        [
-            str(foreign).lower(),
-            str(balance),
-            str(sum(1 << i for i, price in enumerate(prices) if balance >= price)),
-            "255",
-        ]
-        for foreign in (False, True)
-        for balance in sorted(balances)
-    ]
-    if masks != expected:
-        raise RuntimeError("town action affordability/query-company masks differ")
-    commands = [
-        line.split()[2:]
-        for line in run["log"]
-        if line.startswith("TOWN money-command ")
-    ]
-    if len(commands) != 2 or [int(row[0]) for row in commands] != [-1, 0]:
-        raise RuntimeError("town action affordability command markers missing")
-    captures = []
-    for delta, price, town, company in commands:
-        if int(price) != prices[5]:
-            raise RuntimeError("town funding command price differs")
-        saves = {
-            phase: run["dir"] / f"money-{delta}-{phase}.sav"
-            for phase in ("before", "test", "after")
-        }
-        if not all(path.is_file() for path in saves.values()):
-            raise RuntimeError("town action affordability semantic save missing")
-        if differences := core.compare_saves(
-            saves["before"], saves["test"], scenario["name"], 10, result["stats"]
-        ):
-            raise RuntimeError(f"town funding test mutated state: {differences}")
-        if delta == "-1" and (
-            differences := core.compare_saves(
-                saves["before"], saves["after"], scenario["name"], 10, result["stats"]
-            )
-        ):
-            raise RuntimeError(
-                f"unaffordable town funding mutated state: {differences}"
-            )
-        for phase, path in saves.items():
-            chunks = read_save(path)
-            finances = cast(
-                core.Row,
-                decode_element(
-                    chunks["PLYR"], dict(chunks["PLYR"]["elements"])[int(company)]
-                ),
-            )
-            if finances["money"] != int(price) + int(delta):
-                raise RuntimeError("town funding prepared balance changed")
-            city = cast(
-                core.Row,
-                decode_element(
-                    chunks["CITY"], dict(chunks["CITY"]["elements"])[int(town)]
-                ),
-            )
-            if city["fund_buildings_months"] != (
-                3 if delta == "0" and phase == "after" else 0
-            ):
-                raise RuntimeError("town funding CITY effect missing")
-            captures.append(path.name)
-            if role == "candidate" and (
-                differences := core.compare_saves(
-                    run["dir"].with_name("reference") / path.name,
-                    path,
-                    scenario["name"],
-                    10,
-                    result["stats"],
-                )
-            ):
-                raise RuntimeError(
-                    f"town affordability semantic state differs: {differences}"
-                )
-    for label in ("test", "exec"):
-        costs = [
-            line.split()[3:]
-            for line in run["log"]
-            if line.startswith(f"TOWN cost money-{label} ")
-        ]
-        if len(costs) != 2 or [row[:2] for row in costs] != [
-            ["false", "0"],
-            ["true", str(prices[5])],
-        ]:
-            raise RuntimeError("town funding command gate outcome missing")
-    rng = [line for line in run["log"] if line.startswith("TOWN money-rng ")]
-    if len(rng) != 1 or not rng[0].endswith(" true"):
-        raise RuntimeError("town affordability changed simulation/interactive RNG")
-    core.findings(result)[mode + "_town_money_saves"] = captures
-
-
-def check_statue_search(
-    scenario: Scenario,
-    run: core.Run,
-    mode: core.Mode | Literal["capture"],
-    role: core.Role,
-    result: core.Result,
-) -> None:
-    """No suitable statue site versus the sole opening at search position 81."""
-    rows = [
-        line.split()[2:] for line in run["log"] if line.startswith("TOWN statue-input ")
-    ]
-    if (
-        len(rows) != 2
-        or [row[0] for row in rows] != ["false", "true"]
-        or rows[0][1:] != rows[1][1:]
-        or rows[0][4] != "81"
-        or int(rows[0][5]) <= 0
-    ):
-        raise RuntimeError("town statue blocked/last-opening inputs missing")
-    _, town, company, tile, _, price = rows[0]
-    errors = [
-        line.split()[2:] for line in run["log"] if line.startswith("TOWN statue-error ")
-    ]
-    rng = [
-        line.split()[2:] for line in run["log"] if line.startswith("TOWN statue-rng ")
-    ]
-    expected = [[a, b] for a in ("false", "true") for b in ("false", "true")]
-    if errors != [row + [str(row[0] == "false").lower()] for row in expected]:
-        raise RuntimeError("town statue native no-suitable-place error missing")
-    if len(rng) != 4 or any(
-        row[:2] != wanted or len(row) != 7 or row[-1] != "true"
-        for row, wanted in zip(rng, expected, strict=True)
-    ):
-        raise RuntimeError("town statue simulation/interactive RNG sequence differs")
-    states = [line for line in run["log"] if line.startswith("TOWN statue-state ")]
-    if (
-        states
-        != [
-            "TOWN statue-state false false 0 false",
-            "TOWN statue-state true true 1 true",
-        ]
-        or "TOWN statue-cleanup true true" not in run["log"]
-    ):
-        raise RuntimeError("town statue exact placement/owner/town/bit missing")
-    for label in ("test", "exec"):
-        costs = [
-            line.split()[3:5]
-            for line in run["log"]
-            if line.startswith(f"TOWN cost statue-{label} ")
-        ]
-        if costs != [["false", "0"], ["true", price]]:
-            raise RuntimeError("town statue blocked/open command outcome differs")
-    captures = []
-    for opening in ("false", "true"):
-        saves = {
-            phase: run["dir"] / f"statue-{opening}-{phase}.sav"
-            for phase in ("before", "test", "after")
-        }
-        if not all(path.is_file() for path in saves.values()):
-            raise RuntimeError("town statue immediate semantic save missing")
-        for phase in ("test", "after") if opening == "false" else ("test",):
-            if differences := core.compare_saves(
-                saves["before"], saves[phase], scenario["name"], 10, result["stats"]
-            ):
-                raise RuntimeError(
-                    f"town statue refusal/test mutated state: {differences}"
-                )
-        before = dict(read_save(saves["before"])["OBJS"]["elements"])
-        for phase, path in saves.items():
-            chunks = read_save(path)
-            city = cast(
-                core.Row,
-                decode_element(
-                    chunks["CITY"], dict(chunks["CITY"]["elements"])[int(town)]
-                ),
-            )
-            built = opening == "true" and phase == "after"
-            if bool(city["statues"] & (1 << int(company))) != built:
-                raise RuntimeError("town statue saved company bit differs")
-            objects = dict(chunks["OBJS"]["elements"])
-            added = objects.keys() - before.keys()
-            if len(added) != int(built):
-                raise RuntimeError("town statue saved object count differs")
-            if built:
-                obj = cast(
-                    core.Row, decode_element(chunks["OBJS"], objects[added.pop()])
-                )
-                if (obj["location.tile"], obj["town"], obj["type"]) != (
-                    int(tile),
-                    int(town) + 1,
-                    2,
-                ):
-                    raise RuntimeError("town statue saved location/town/type differs")
-            if role == "candidate" and (
-                differences := core.compare_saves(
-                    run["dir"].with_name("reference") / path.name,
-                    path,
-                    scenario["name"],
-                    10,
-                    result["stats"],
-                )
-            ):
-                raise RuntimeError(
-                    f"town statue immediate semantic state differs: {differences}"
-                )
-            captures.append(path.name)
-    core.findings(result)[mode + "_town_statue_saves"] = captures
-
-
-def check_bribes(
-    scenario: Scenario,
-    run: core.Run,
-    mode: core.Mode | Literal["capture"],
-    role: core.Role,
-    result: core.Result,
-) -> None:
-    """Require real threshold/filter inputs and compare their immediate saves."""
-    inputs = [
-        line.split()[2:] for line in run["log"] if line.startswith("TOWN bribe-input ")
-    ]
-    if len(inputs) != 4 or [int(row[0]) for row in inputs] != [500, -51, -50, -49]:
-        raise RuntimeError("town bribe threshold/filter input marker missing")
-    captures = {}
-    for row in inputs:
-        initial, failed, seed, town, company, other, neighbour, *stations = row
-        initial, town, company, other, neighbour = map(
-            int, (initial, town, company, other, neighbour)
-        )
-        failed = initial != 500
-        if (
-            row[1] != str(failed).lower()
-            or int(seed) < 1
-            or town == neighbour
-            or company == other
-            or len(set(stations)) != 4
-        ):
-            raise RuntimeError("town bribe threshold/filter preconditions missing")
-        saves = {
-            phase: run["dir"] / f"bribe-{initial}-{phase}.sav"
-            for phase in ("before", "test", "after")
-        }
-        if not all(path.is_file() for path in saves.values()):
-            raise RuntimeError("town bribe immediate semantic save missing")
-        stats: core.Stats = core.empty_stats()
-        if differences := core.compare_saves(
-            saves["before"], saves["test"], scenario["name"], 10, stats
-        ):
-            raise RuntimeError(f"town bribe test mutated state: {differences}")
-        before, after = (read_save(saves[phase]) for phase in ("before", "after"))
-        cities = [
-            cast(
-                core.Row,
-                decode_element(chunks["CITY"], dict(chunks["CITY"]["elements"])[town]),
-            )
-            for chunks in (before, after)
-        ]
-        if (
-            cities[0]["ratings"][company] != initial
-            or cities[1]["ratings"][company] != (min(initial, -50) if failed else 700)
-            or cities[0]["unwanted"][company] != 0
-            or cities[1]["unwanted"][company] != (6 if failed else 0)
-            or cities[1]["exclusive_counter"] != (12 if failed else 0)
-            or cities[1]["exclusivity"] != (other if failed else 255)
-        ):
-            raise RuntimeError("town bribe CITY rating/cooloff/rights outcome missing")
-        for index, station in enumerate(stations):
-            for phase, chunks in (("before", before), ("after", after)):
-                st = cast(
-                    core.Row,
-                    decode_element(
-                        chunks["STNN"], dict(chunks["STNN"]["elements"])[int(station)]
-                    ),
-                )
-                # Saved pool references are one-based; owner IDs are raw values.
-                if st["normal[0]/base[0]/town"] != (
-                    town if index < 2 else neighbour
-                ) + 1 or st["normal[0]/base[0]/owner"] != (
-                    company if index % 2 == 0 else other
-                ):
-                    raise RuntimeError("town bribe mixed station associations missing")
-                ratings = [
-                    st[f"normal[0]/goods[{cargo}]/rating"] for cargo in range(64)
-                ]
-                expected = (
-                    [0] * 64
-                    if phase == "after" and failed and index == 0
-                    else [70 + 20 * index + cargo for cargo in range(64)]
-                )
-                if ratings != expected:
-                    raise RuntimeError(
-                        f"town bribe {initial}/{phase} station {index} cargo ratings differ"
-                    )
-        if f"TOWN bribe-test-errors {initial} 0" not in run["log"]:
-            raise RuntimeError("town bribe test error request differs")
-        outcomes = [
-            line.split()[2:]
-            for line in run["log"]
-            if line.startswith(f"TOWN bribe-outcome {initial} ")
-        ]
-        if (
-            len(outcomes) != 1
-            or outcomes[0][1] != str(int(failed))
-            or outcomes[0][-1] != "true"
-        ):
-            raise RuntimeError(
-                "town bribe error request or single-draw RNG outcome missing"
-            )
-        for phase, path in saves.items():
-            captures[f"{initial}/{phase}"] = path
-    key = mode + "_town_bribe_saves"
-    if role == "candidate":
-        for label, path in captures.items():
-            if differences := core.compare_saves(
-                run["dir"].with_name("reference") / path.name,
-                path,
-                scenario["name"],
-                10,
-                result["stats"],
-            ):
-                raise RuntimeError(
-                    f"town bribe {label} semantic state differs: {differences}"
-                )
-    core.findings(result)[key] = list(captures)
 
 
 def check(
@@ -1758,10 +1344,6 @@ def check(
                 raise RuntimeError("reloaded imported towns or signs missing")
         else:
             check_town_data(run)
-    elif scenario.get("town_founding") == "road-types" and not run["exit"]:
-        core.findings(result)[f"{mode}_{role}_road_type_growth"] = (
-            check_road_type_growth(run)
-        )
     elif scenario.get("town_founding") == "definitions" and not run["exit"]:
         if "TOWN definition-reloaded true" not in run["log"]:
             raise RuntimeError(
@@ -1781,47 +1363,17 @@ def check(
         ):
             core.findings(result)[mode + "_common_action2_branches"] = counts
     elif scenario.get("town_founding") == "authority" and not run["exit"]:
-        for phase in (
-            ("reload",)
-            if scenario["town_commands_reload"]
-            else ("ties", "deleted", "empty")
-        ):
-            observations = [
-                line.split()
-                for line in run["log"]
-                if line.startswith(f"TOWN spatial {phase} ")
-            ]
-            if not observations or {int(row[4]) for row in observations} != {
-                0,
-                1,
-                9,
-                10,
-                11,
-                2**32 - 1,
-            }:
-                raise RuntimeError(
-                    f"town spatial {phase} threshold observations missing"
-                )
-            if not any(
-                line.startswith(f"TOWN spatial-rng {phase} ") for line in run["log"]
-            ):
-                raise RuntimeError(f"town spatial {phase} RNG streams missing")
-        if not scenario["town_commands_reload"]:
-            check_action_money(scenario, run, mode, role, result)
-            check_statue_search(scenario, run, mode, role, result)
-            check_bribes(scenario, run, mode, role, result)
         required = (
             ()
             if scenario["town_commands_reload"]
-            else "action bribe_failed bribe_success delete delete_bridge delete_oilrig destruct expand goal object_detach object_rehome rate rating rights_cancel statue text".split()
+            else "action delete delete_bridge delete_oilrig destruct object_detach object_rehome statue".split()
         )
         if counts := branch_witnesses(scenario, run, role, "town_command", required):
             core.findings(result)[mode + "_town_command_branches"] = counts
         markers = (
-            ("authority-reload true",)
+            ()
             if scenario["town_commands_reload"]
             else (
-                "foreign-mask 191",
                 "oilrig-refusal true true",
                 "deleted-dependencies true true true",
                 "deletion true true true",
@@ -1841,9 +1393,7 @@ def check(
         if counts := branch_witnesses(scenario, run, role, "house", required):
             core.findings(result)[mode + "_house_branches"] = counts
         markers = (
-            "class-reset true",
             "parent-readonly-null true",
-            "tile-loop-rerandomised true",
             "construction-production-var44-var64-var65 true",
         )
         if any("HOUSE_RESOLVER " + marker not in run["log"] for marker in markers):
@@ -1874,18 +1424,18 @@ def check(
             if scenario["town_founding"] == "reload"
             else (
                 "automatic true true",
-                "deficit true true true",
-                "lifetime true true true",
+                "lifetime true true",
                 "reuse true",
                 "generate true",
-                "name-retries true",
+                "name-generated true ",
                 "default 4 65535",
-                "cancellation 0 true true true",
-                "cancellation 1 true true true",
             )
         )
-        if any("TOWN " + line not in run["log"] for line in expected):
-            raise RuntimeError("town command/lifetime/cancellation witness missing")
+        if any(
+            not any(line.startswith("TOWN " + marker) for line in run["log"])
+            for marker in expected
+        ):
+            raise RuntimeError("town command/lifetime witness missing")
     if "town_growth" in scenario:
         core.findings(result)[f"{mode}_{role}_town_growth"] = check_growth(
             scenario, run
