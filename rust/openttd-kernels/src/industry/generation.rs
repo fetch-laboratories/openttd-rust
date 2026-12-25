@@ -318,7 +318,7 @@ mod tests {
     use super::*;
     use crate::cargo_type::CargoType;
     use crate::industry::{ConstructionServices, INDUSTRY_POOL, TransactionServices, resolver};
-    use crate::industrytype::{IndustrySpec, NativeVec};
+    use crate::industrytype::NativeVec;
     use crate::newgrf_callbacks::{CallbackID, IndustryCallbackMask, IndustryCallbackMasks};
     use crate::newgrf_commons::StandardSpriteGroup;
     use crate::newgrf_spritegroup::{
@@ -336,21 +336,6 @@ mod tests {
         static CATCHMENT: Cell<*const crate::station::CatchmentServices> = const { Cell::new(ptr::null()) };
         static OBSERVED_CREATION_TYPES: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
         static RESTORED_COMPANIES: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
-    }
-
-    struct SpecGuard {
-        saved: Option<IndustrySpec>,
-    }
-
-    impl Drop for SpecGuard {
-        fn drop(&mut self) {
-            if let Some(saved) = self.saved.take() {
-                // SAFETY: Restores the process-lifetime spec entry exclusively owned by this test.
-                unsafe {
-                    *industrytype::get_industry_spec(TEST_TYPE) = saved;
-                }
-            }
-        }
     }
 
     extern "C" fn zero_random(_: *mut c_void) -> u32 {
@@ -407,13 +392,13 @@ mod tests {
         &SPRITE_GROUPS
     }
 
-    fn install_location_test_spec() -> SpecGuard {
+    fn install_location_test_spec() {
         let layouts = NativeVec::from_vec(vec![NativeVec::new()]);
         let default_group = usize::try_from(StandardSpriteGroup::Default.to_underlying()).unwrap();
         let purchase_group =
             usize::try_from(StandardSpriteGroup::Purchase.to_underlying()).unwrap();
         let spec_ptr = industrytype::get_industry_spec(TEST_TYPE);
-        // SAFETY: `TEST_TYPE` (204) is reserved for this test and restored by `SpecGuard`.
+        // SAFETY: `TEST_TYPE` (204) is reserved for this test.
         let mut test_spec = unsafe { (*spec_ptr).clone() };
         test_spec.enabled = true;
         test_spec.layouts = layouts;
@@ -426,9 +411,8 @@ mod tests {
         test_spec.accepts_cargo = [CargoType::INVALID_CARGO.base(); 16];
         test_spec.grf_prop.spritegroups[default_group] = (&raw const ROOT).cast();
         test_spec.grf_prop.spritegroups[purchase_group] = (&raw const ROOT).cast();
-        // SAFETY: `spec_ptr` is the live spec table entry for `TEST_TYPE`; `SpecGuard` restores it.
-        let saved = unsafe { std::mem::replace(&mut *spec_ptr, test_spec) };
-        SpecGuard { saved: Some(saved) }
+        // SAFETY: `spec_ptr` is the live spec table entry for `TEST_TYPE`.
+        unsafe { *spec_ptr = test_spec };
     }
 
     fn make_placement_services(
@@ -498,7 +482,7 @@ mod tests {
             ..crate::test_tables::CATCHMENT
         }));
         let (services, generation) = make_placement_services(shared);
-        let _spec_guard = install_location_test_spec();
+        install_location_test_spec();
 
         OBSERVED_CREATION_TYPES.with_borrow_mut(Vec::clear);
         RESTORED_COMPANIES.with_borrow_mut(Vec::clear);
@@ -557,41 +541,25 @@ mod tests {
         INCREASES.get() != CANCEL.get().1
     }
 
-    /// Every industry spec before the test; the types 0 and 1 are available with one empty
-    /// layout, 1 on water, and no other type is.
-    struct TwoTypes(Vec<IndustrySpec>);
-    impl TwoTypes {
-        fn install() -> Self {
-            let saved = (0..IndustryType::NUM_INDUSTRYTYPES.base()).map(|it| {
-                let spec = industrytype::get_industry_spec(IndustryType::from_base(it));
-                // SAFETY: The process-wide table's entry, which the process's one test reaches.
-                unsafe {
-                    let saved = (*spec).clone();
-                    (*spec).enabled = it <= 1;
-                    (*spec).layouts = NativeVec::from_vec(vec![NativeVec::new()]);
-                    (*spec).behaviour = if it == 1 {
-                        IndustryBehaviours::from_element(IndustryBehaviour::BuiltOnWater).base()
-                    } else {
-                        0
-                    };
-                    (*spec).appear_creation = [1; 4];
-                    (*spec).check_proc = CheckProc::CHECK_NOTHING.to_underlying();
-                    (*spec).callback_mask = 0;
-                    (*spec).conflicting = [IndustryType::IT_INVALID.base(); 3];
-                    (*spec).produced_cargo = [CargoType::INVALID_CARGO.base(); 16];
-                    (*spec).accepts_cargo = [CargoType::INVALID_CARGO.base(); 16];
-                    saved
-                }
-            });
-            Self(saved.collect())
-        }
-    }
-    impl Drop for TwoTypes {
-        fn drop(&mut self) {
-            for (it, saved) in (0..).zip(self.0.drain(..)) {
-                let spec = industrytype::get_industry_spec(IndustryType::from_base(it));
-                // SAFETY: As in `install`.
-                unsafe { *spec = saved };
+    /// Make the types 0 and 1 available with one empty layout, 1 on water, and no other type.
+    fn install_two_types() {
+        for it in 0..IndustryType::NUM_INDUSTRYTYPES.base() {
+            let spec = industrytype::get_industry_spec(IndustryType::from_base(it));
+            // SAFETY: The process-wide table's entry, which the process's one test reaches.
+            unsafe {
+                (*spec).enabled = it <= 1;
+                (*spec).layouts = NativeVec::from_vec(vec![NativeVec::new()]);
+                (*spec).behaviour = if it == 1 {
+                    IndustryBehaviours::from_element(IndustryBehaviour::BuiltOnWater).base()
+                } else {
+                    0
+                };
+                (*spec).appear_creation = [1; 4];
+                (*spec).check_proc = CheckProc::CHECK_NOTHING.to_underlying();
+                (*spec).callback_mask = 0;
+                (*spec).conflicting = [IndustryType::IT_INVALID.base(); 3];
+                (*spec).produced_cargo = [CargoType::INVALID_CARGO.base(); 16];
+                (*spec).accepts_cargo = [CargoType::INVALID_CARGO.base(); 16];
             }
         }
     }
@@ -630,7 +598,7 @@ mod tests {
         let (mut services, mut generation) = make_placement_services(shared);
         (services.company_none, services.restore_company) = (become_none, become_again);
         (generation.set_progress, generation.increase_progress) = (set_total, increase);
-        let _specs = TwoTypes::install();
+        install_two_types();
         let towns = crate::town::record::fixture::TestTowns::new();
         let town = towns.add_at(0, |_| ());
         // The cancelling calls, then the industries, the draws for their types, and the calls.

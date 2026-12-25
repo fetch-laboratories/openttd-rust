@@ -529,10 +529,9 @@ mod tests {
             industries: crate::test_kit::leak(s),
             ..crate::test_tables::ANIMATION
         });
-        let previous = crate::animated_tile::exchange(animation);
+        crate::animated_tile::exchange(animation);
         news::take();
         drop(industries);
-        crate::animated_tile::exchange(previous);
         assert_eq!(INDUSTRY_POOL.num_items(), 0);
         assert_eq!((windows::take(), news::take()), (vec![], vec![]));
     }

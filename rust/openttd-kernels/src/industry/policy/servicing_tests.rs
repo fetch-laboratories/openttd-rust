@@ -201,8 +201,6 @@ fn a_forest_is_an_organic_industry_that_produces_wood() {
     map.set_tile_type(tile, TileType::MP_INDUSTRY);
     map.set_m2(tile, 6);
     let spec = get_industry_spec(IndustryType::from_base(3));
-    // SAFETY: The process-wide spec, which the process's one test reaches; field-sized accesses, as below.
-    let saved = unsafe { (*spec).life_type };
     let [extractive, organic, processing] = [
         IndustryLifeType::Extractive,
         IndustryLifeType::Organic,
@@ -224,19 +222,16 @@ fn a_forest_is_an_organic_industry_that_produces_wood() {
                 i.produced.push(ProducedCargo::new(*cargo));
             }
         });
-        // SAFETY: As above.
+        // SAFETY: The process-wide spec, which the process's one test reaches.
         unsafe { (*spec).life_type = life.base() };
         assert_eq!(is_tile_forest_industry(tile, &services), forest);
     }
-    // SAFETY: As above.
-    unsafe { (*spec).life_type = saved };
 }
 
 /// `GetRemovalCost`: the multiplier is converted to `int`, the product saturates as
 /// `OverflowSafeInt64` and its shift rounds down.
 #[test]
 fn the_removal_cost_saturates_before_its_shift() {
-    let earlier = crate::economy_func::tests::set_price(Price::PR_CLEAR_INDUSTRY, 0);
     let (least, most) = (-36_028_797_018_963_968, 36_028_797_018_963_967);
     for (price, costs) in [
         (i64::MIN, [0, least, least, most, most]),
@@ -249,5 +244,4 @@ fn the_removal_cost_saturates_before_its_shift() {
         let multipliers = [0, 1, 0x7FFF_FFFF, 0x8000_0000, u32::MAX];
         assert_eq!(multipliers.map(removal_cost), costs, "{price}");
     }
-    crate::economy_func::tests::set_price(Price::PR_CLEAR_INDUSTRY, earlier);
 }
