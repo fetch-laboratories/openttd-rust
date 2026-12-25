@@ -45,6 +45,7 @@ fn decode(height: u16, data: &[u8], container_format: u8) -> Vec<Vec<u8>> {
     warnings
 }
 
+const NO_WARNING: [&[u8]; 0] = [];
 const CORRUPT: &[u8] = b"[126] Loading corrupted sprite from a at position 0";
 
 // In the row tables of these two tests each entry is the offset 128, and what lies there is one too: a
@@ -54,14 +55,14 @@ const CORRUPT: &[u8] = b"[126] Loading corrupted sprite from a at position 0";
 #[test]
 fn a_row_table_longer_than_the_data_is_corrupt() {
     let data = [0x80, 0].repeat(65);
-    assert!(decode(65, &data, 1).is_empty());
+    assert_eq!(decode(65, &data, 1), NO_WARNING);
     assert_eq!(decode(66, &data, 1), [CORRUPT]);
 }
 
 #[test]
 fn a_row_table_of_long_offsets_longer_than_the_data_is_corrupt() {
     let data = [0x80, 0, 0, 0].repeat(0x4001);
-    assert!(decode(0x4001, &data, 2).is_empty());
+    assert_eq!(decode(0x4001, &data, 2), NO_WARNING);
     assert_eq!(decode(0x4002, &data, 2), [CORRUPT]);
 }
 
@@ -73,6 +74,6 @@ fn a_negative_row_offset_is_corrupt() {
         data[..4].copy_from_slice(&offset.to_le_bytes());
         decode(1, &data, 2)
     };
-    assert!(decode_at(0x100).is_empty());
+    assert_eq!(decode_at(0x100), NO_WARNING);
     assert_eq!(decode_at(-0x100), [CORRUPT]);
 }

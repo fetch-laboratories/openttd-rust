@@ -13,7 +13,7 @@ pub(crate) fn set_sprite(sprite: SpriteID, r#type: SpriteType, file_pos: usize, 
     let ptr = SpriteData::new(data.len());
     // SAFETY: The new allocation has as many bytes as `data`.
     unsafe { ptr.0.copy_from_nonoverlapping(data.as_ptr(), data.len()) };
-    let length = data.len().try_into().unwrap();
+    let length = data.len().try_into().expect("a sprite of a test is small");
     allocate_sprite_cache(sprite);
     with_cache(|cache| {
         *cache.entry(sprite) = SpriteCache {
