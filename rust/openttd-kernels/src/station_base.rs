@@ -19,7 +19,7 @@ use crate::linkgraph_type::{LinkGraphID, NodeID};
 use crate::map_type::TileIndexDiffC;
 use crate::newgrf_airport::{AirportSpec, HangarTileTable};
 use crate::newgrf_storage::PersistentStorage;
-use crate::raw_field::{read_field, write_field};
+use crate::raw_field::{read_field, record_accessors, write_field};
 use crate::roadstop_base::RoadStop;
 use crate::services_assert::native_assert;
 use crate::station_type::{RoadStopType, StationID};
@@ -312,34 +312,13 @@ pub unsafe extern "C" fn openttd_rust_goods_entry_create_data(ge: *mut GoodsEntr
 /// The members and methods of a live station's goods entry, each a field-sized load through the
 /// entry's pointer.
 impl GoodsEntry {
-    /// `GoodsEntry::status`.
-    #[expect(unsafe_code, reason = "a field-sized load of the live goods entry")]
-    pub(crate) fn status(ge: *const Self) -> goods_entry::States {
-        read_field!(ge, status)
-    }
-
-    /// `GoodsEntry::time_since_pickup`.
-    #[expect(unsafe_code, reason = "a field-sized load of the live goods entry")]
-    pub(crate) fn time_since_pickup(ge: *const Self) -> u8 {
-        read_field!(ge, time_since_pickup)
-    }
-
-    /// `GoodsEntry::rating`.
-    #[expect(unsafe_code, reason = "a field-sized load of the live goods entry")]
-    pub(crate) fn rating(ge: *const Self) -> u8 {
-        read_field!(ge, rating)
-    }
-
-    /// `GoodsEntry::last_speed`.
-    #[expect(unsafe_code, reason = "a field-sized load of the live goods entry")]
-    pub(crate) fn last_speed(ge: *const Self) -> u8 {
-        read_field!(ge, last_speed)
-    }
-
-    /// `GoodsEntry::last_age`.
-    #[expect(unsafe_code, reason = "a field-sized load of the live goods entry")]
-    pub(crate) fn last_age(ge: *const Self) -> u8 {
-        read_field!(ge, last_age)
+    record_accessors! {
+        ge: Self => ge;
+        get status: goods_entry::States;
+        get time_since_pickup: u8;
+        get rating: u8;
+        get last_speed: u8;
+        get last_age: u8;
     }
 
     /// `GoodsEntry::HasVehicleEverTriedLoading`.
@@ -376,10 +355,14 @@ impl Default for Airport {
 
 /// The members of a live station's `airport`, each a field-sized access at the point of the call.
 impl Airport {
-    /// `st->airport.tile`.
-    #[expect(unsafe_code, reason = "a field-sized load of the live record")]
-    pub(crate) fn tile(st: *const BaseStation) -> TileIndex {
-        read_field!(st, members.airport.tile)
+    record_accessors! {
+        st: BaseStation => st, members.airport;
+        get tile: TileIndex;
+        both blocks, set_blocks: AirportBlocks;
+        both r#type, set_type: u8;
+        both layout, set_layout: u8;
+        both rotation, set_rotation: Direction;
+        both psa, set_psa: *mut PersistentStorage;
     }
 
     /// `st->airport`, as the `TileArea` it derives from.
@@ -400,18 +383,6 @@ impl Airport {
         write_field!(st, members.airport.h, value.h);
     }
 
-    /// `st->airport.blocks`.
-    #[expect(unsafe_code, reason = "a field-sized load of the live record")]
-    pub(crate) fn blocks(st: *const BaseStation) -> AirportBlocks {
-        read_field!(st, members.airport.blocks)
-    }
-
-    /// `st->airport.blocks = value`.
-    #[expect(unsafe_code, reason = "a field-sized store to the live record")]
-    pub(crate) fn set_blocks(st: *mut BaseStation, value: AirportBlocks) {
-        write_field!(st, members.airport.blocks, value);
-    }
-
     /// `st->airport.Clear()`, which is `TileArea::Clear`: the other members keep their values.
     pub(crate) fn clear(st: *mut BaseStation) {
         let mut area = Self::area(st);
@@ -427,54 +398,6 @@ impl Airport {
     /// `st->airport.blocks.Reset(reset)`.
     pub(crate) fn reset_blocks(st: *const BaseStation, reset: AirportBlocks) {
         Self::set_blocks(st.cast_mut(), *Self::blocks(st).reset(reset));
-    }
-
-    /// `st->airport.type`.
-    #[expect(unsafe_code, reason = "a field-sized load of the live record")]
-    pub(crate) fn r#type(st: *const BaseStation) -> u8 {
-        read_field!(st, members.airport.r#type)
-    }
-
-    /// `st->airport.type = value`.
-    #[expect(unsafe_code, reason = "a field-sized store to the live record")]
-    pub(crate) fn set_type(st: *mut BaseStation, value: u8) {
-        write_field!(st, members.airport.r#type, value);
-    }
-
-    /// `st->airport.layout`.
-    #[expect(unsafe_code, reason = "a field-sized load of the live record")]
-    pub(crate) fn layout(st: *const BaseStation) -> u8 {
-        read_field!(st, members.airport.layout)
-    }
-
-    /// `st->airport.layout = value`.
-    #[expect(unsafe_code, reason = "a field-sized store to the live record")]
-    pub(crate) fn set_layout(st: *mut BaseStation, value: u8) {
-        write_field!(st, members.airport.layout, value);
-    }
-
-    /// `st->airport.rotation`.
-    #[expect(unsafe_code, reason = "a field-sized load of the live record")]
-    pub(crate) fn rotation(st: *const BaseStation) -> Direction {
-        read_field!(st, members.airport.rotation)
-    }
-
-    /// `st->airport.rotation = value`.
-    #[expect(unsafe_code, reason = "a field-sized store to the live record")]
-    pub(crate) fn set_rotation(st: *mut BaseStation, value: Direction) {
-        write_field!(st, members.airport.rotation, value);
-    }
-
-    /// `st->airport.psa`.
-    #[expect(unsafe_code, reason = "a field-sized load of the live record")]
-    pub(crate) fn psa(st: *const BaseStation) -> *mut PersistentStorage {
-        read_field!(st, members.airport.psa)
-    }
-
-    /// `st->airport.psa = value`.
-    #[expect(unsafe_code, reason = "a field-sized store to the live record")]
-    pub(crate) fn set_psa(st: *mut BaseStation, value: *mut PersistentStorage) {
-        write_field!(st, members.airport.psa, value);
     }
 }
 

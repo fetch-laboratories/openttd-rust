@@ -20,7 +20,7 @@ use crate::industrytype::NativeVec;
 use crate::league_type::{LeagueTableElementID, LeagueTableID, Link, LinkType};
 use crate::owned_bytes;
 use crate::pool::{PoolCore, PoolId, PoolRecord, RecordPool};
-use crate::raw_field::{read_field, write_field};
+use crate::raw_field::{read_field, record_accessors};
 use crate::services::ByteSpan;
 
 crate::abi::shared_records! {
@@ -177,21 +177,13 @@ impl LeagueTableElementRef {
     reason = "field-sized access to a live league table element"
 )]
 impl LeagueTableElementRef {
-    /// `index`.
-    pub(crate) fn index(self) -> LeagueTableElementID {
-        read_field!(self.0, index)
-    }
-    /// `table`.
-    pub(crate) fn table(self) -> LeagueTableID {
-        read_field!(self.0, table)
-    }
-    /// `rating = value`.
-    pub(crate) fn set_rating(self, value: i64) {
-        write_field!(self.0, rating, value);
-    }
-    /// `company = value`.
-    pub(crate) fn set_company(self, value: CompanyID) {
-        write_field!(self.0, company, value);
+    record_accessors! {
+        self => self.0;
+        get index: LeagueTableElementID;
+        get table: LeagueTableID;
+        set rating, set_rating: i64;
+        set company, set_company: CompanyID;
+        set link, set_link: Link;
     }
     /// `text = value`, whose bytes may be the text's own.
     pub(crate) fn set_text(self, value: ByteSpan) {
@@ -202,10 +194,6 @@ impl LeagueTableElementRef {
     pub(crate) fn set_score(self, value: ByteSpan) {
         // SAFETY: The live record's text; the command's span is readable for the call.
         unsafe { owned_bytes::assign(&raw mut (*self.0).score, value) };
-    }
-    /// `link = value`.
-    pub(crate) fn set_link(self, value: Link) {
-        write_field!(self.0, link, value);
     }
     /// `delete this`: the record is dead afterwards.
     pub(crate) fn delete(self) {

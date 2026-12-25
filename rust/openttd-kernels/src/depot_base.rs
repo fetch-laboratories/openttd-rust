@@ -21,7 +21,7 @@ use crate::map_func::World;
 use crate::order_type::{DestinationID, OrderType};
 use crate::owned_bytes;
 use crate::pool::{PoolCore, PoolId, PoolRecord, RecordPool};
-use crate::raw_field::{read_field, write_field};
+use crate::raw_field::record_accessors;
 use crate::services::{ByteSpan, Services};
 use crate::tile_type::TileIndex;
 use crate::timer_game_calendar::CalendarDate;
@@ -210,29 +210,13 @@ impl DepotRef {
 
 #[expect(unsafe_code, reason = "field-sized access to a live depot")]
 impl DepotRef {
-    /// `index`.
-    pub(crate) fn index(self) -> DepotID {
-        read_field!(self.0, index)
-    }
-    /// `town_cn`.
-    pub(crate) fn town_cn(self) -> u16 {
-        read_field!(self.0, town_cn)
-    }
-    /// `town_cn = value`.
-    pub(crate) fn set_town_cn(self, value: u16) {
-        write_field!(self.0, town_cn, value);
-    }
-    /// `xy`.
-    pub(crate) fn xy(self) -> TileIndex {
-        read_field!(self.0, xy)
-    }
-    /// `town`.
-    pub(crate) fn town(self) -> *mut Town {
-        read_field!(self.0, town)
-    }
-    /// `town = value`.
-    pub(crate) fn set_town(self, value: *mut Town) {
-        write_field!(self.0, town, value);
+    record_accessors! {
+        self => self.0;
+        get index: DepotID;
+        both town_cn, set_town_cn: u16;
+        get xy: TileIndex;
+        both town, set_town: *mut Town;
+        set build_date, set_build_date: CalendarDate;
     }
     /// `name`, until it is assigned or the depot deleted.
     pub(crate) fn name(self) -> ByteSpan {
@@ -243,10 +227,6 @@ impl DepotRef {
     pub(crate) fn set_name(self, value: ByteSpan) {
         // SAFETY: The live record's name; the command's span is readable for the call.
         unsafe { owned_bytes::assign(&raw mut (*self.0).name, value) };
-    }
-    /// `build_date = value`.
-    pub(crate) fn set_build_date(self, value: CalendarDate) {
-        write_field!(self.0, build_date, value);
     }
     /// `PoolItem::operator delete`, after the destructor's body.
     fn free(self) {

@@ -769,24 +769,23 @@ impl<'a> GRFFileRef<'a> {
         NonNull::new(grffile.cast_mut()).map(|grffile| Self { shared, grffile })
     }
 
-    /// `GRFFile::grfid`.
-    pub(crate) fn grfid(self) -> u32 {
-        crate::raw_field::read_field!(self.record(), grfid)
-    }
-
-    /// Store `GRFFile::grfid`.
-    pub(crate) fn set_grfid(self, grfid: u32) {
-        crate::raw_field::write_field!(self.record(), grfid, grfid);
-    }
-
-    /// `GRFFile::grf_version`.
-    pub(crate) fn grf_version(self) -> u8 {
-        crate::raw_field::read_field!(self.record(), grf_version)
-    }
-
-    /// Store `GRFFile::grf_version`.
-    pub(crate) fn set_grf_version(self, grf_version: u8) {
-        crate::raw_field::write_field!(self.record(), grf_version, grf_version);
+    crate::raw_field::record_accessors! {
+        self => self.record();
+        both grfid, set_grfid: u32;
+        both grf_version, set_grf_version: u8;
+        /// `GRFFile::grf_features`: the bitset of `GrfSpecFeature` the file uses.
+        get grf_features: GrfSpecFeatures;
+        /// `GRFFile::cargo_list_is_fallback`: set if cargo types have been created but a cargo
+        /// list has not been installed.
+        both cargo_list_is_fallback, set_cargo_list_is_fallback: bool;
+        both sound_offset, set_sound_offset: u32;
+        both num_sounds, set_num_sounds: u16;
+        /// `GRFFile::traininfo_vehicle_pitch`: vertical offset for drawing train images in depot
+        /// GUI and vehicle details.
+        both traininfo_vehicle_pitch, set_traininfo_vehicle_pitch: i32;
+        /// `GRFFile::traininfo_vehicle_width`: width (in pixels) of a 8/8 train vehicle in depot
+        /// GUI and vehicle details.
+        both traininfo_vehicle_width, set_traininfo_vehicle_width: u32;
     }
 
     /// `GRFFile::filename`, borrowed from this handle.
@@ -940,11 +939,6 @@ impl<'a> GRFFileRef<'a> {
         );
     }
 
-    /// `GRFFile::grf_features`: the bitset of `GrfSpecFeature` the file uses.
-    pub(crate) fn grf_features(self) -> GrfSpecFeatures {
-        crate::raw_field::read_field!(self.record(), grf_features)
-    }
-
     /// `GRFFile::grf_features.Set(features)`: mark the features as used by the file.
     pub(crate) fn grf_features_set_all(self, features: GrfSpecFeatures) {
         member_mut!(self, grf_features).set_all(features);
@@ -986,21 +980,6 @@ impl<'a> GRFFileRef<'a> {
     /// Store `GRFFile::cargo_list[id]`.
     pub(crate) fn set_cargo_list(self, id: u32, label: CargoLabel) {
         member_mut!(self, cargo_list)[id as usize] = label;
-    }
-
-    /// `GRFFile::cargo_list_is_fallback`: set if cargo types have been created but a cargo
-    /// list has not been installed.
-    pub(crate) fn cargo_list_is_fallback(self) -> bool {
-        crate::raw_field::read_field!(self.record(), cargo_list_is_fallback)
-    }
-
-    /// Store `GRFFile::cargo_list_is_fallback`.
-    pub(crate) fn set_cargo_list_is_fallback(self, cargo_list_is_fallback: bool) {
-        crate::raw_field::write_field!(
-            self.record(),
-            cargo_list_is_fallback,
-            cargo_list_is_fallback
-        );
     }
 
     /// `GRFFile::cargo_map.fill(value)`.
@@ -1108,26 +1087,6 @@ impl<'a> GRFFileRef<'a> {
         }
     }
 
-    /// `GRFFile::sound_offset`.
-    pub(crate) fn sound_offset(self) -> u32 {
-        crate::raw_field::read_field!(self.record(), sound_offset)
-    }
-
-    /// Store `GRFFile::sound_offset`.
-    pub(crate) fn set_sound_offset(self, sound_offset: u32) {
-        crate::raw_field::write_field!(self.record(), sound_offset, sound_offset);
-    }
-
-    /// `GRFFile::num_sounds`.
-    pub(crate) fn num_sounds(self) -> u16 {
-        crate::raw_field::read_field!(self.record(), num_sounds)
-    }
-
-    /// Store `GRFFile::num_sounds`.
-    pub(crate) fn set_num_sounds(self, num_sounds: u16) {
-        crate::raw_field::write_field!(self.record(), num_sounds, num_sounds);
-    }
-
     /// `GRFFile::param.size()`.
     pub(crate) fn param_size(self) -> usize {
         member!(self, param).len()
@@ -1141,36 +1100,6 @@ impl<'a> GRFFileRef<'a> {
     /// Store `GRFFile::param[index]`.
     pub(crate) fn set_param(self, index: usize, value: u32) {
         member_mut!(self, param)[index] = value;
-    }
-
-    /// `GRFFile::traininfo_vehicle_pitch`: vertical offset for drawing train images in depot
-    /// GUI and vehicle details.
-    pub(crate) fn traininfo_vehicle_pitch(self) -> i32 {
-        crate::raw_field::read_field!(self.record(), traininfo_vehicle_pitch)
-    }
-
-    /// Store `GRFFile::traininfo_vehicle_pitch`.
-    pub(crate) fn set_traininfo_vehicle_pitch(self, traininfo_vehicle_pitch: i32) {
-        crate::raw_field::write_field!(
-            self.record(),
-            traininfo_vehicle_pitch,
-            traininfo_vehicle_pitch
-        );
-    }
-
-    /// `GRFFile::traininfo_vehicle_width`: width (in pixels) of a 8/8 train vehicle in depot
-    /// GUI and vehicle details.
-    pub(crate) fn traininfo_vehicle_width(self) -> u32 {
-        crate::raw_field::read_field!(self.record(), traininfo_vehicle_width)
-    }
-
-    /// Store `GRFFile::traininfo_vehicle_width`.
-    pub(crate) fn set_traininfo_vehicle_width(self, traininfo_vehicle_width: u32) {
-        crate::raw_field::write_field!(
-            self.record(),
-            traininfo_vehicle_width,
-            traininfo_vehicle_width
-        );
     }
 }
 
