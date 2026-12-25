@@ -12,22 +12,10 @@
 
 #include "32bpp_base.hpp"
 
-/** The most trivial 32 bpp blitter (without palette animation). */
+/** The most trivial 32 bpp blitter (without palette animation), which is in Rust, for the C++ classes that extend it. */
 class Blitter_32bppSimple : public Blitter_32bppBase {
-	struct Pixel {
-		uint8_t r;  ///< Red-channel
-		uint8_t g;  ///< Green-channel
-		uint8_t b;  ///< Blue-channel
-		uint8_t a;  ///< Alpha-channel
-		uint8_t m;  ///< Remap-channel
-		uint8_t v;  ///< Brightness-channel
-	};
 public:
-	void Draw(Blitter::BlitterParams *bp, BlitterMode mode, ZoomLevel zoom) override;
-	void DrawColourMappingRect(void *dst, int width, int height, PaletteID pal) override;
-	Sprite *Encode(SpriteType sprite_type, const SpriteLoader::SpriteCollection &sprite, SpriteAllocator &allocator) override;
-
-	std::string_view GetName() override { return "32bpp-simple"; }
+	explicit Blitter_32bppSimple(OpenTTDBlitterKind kind = OpenTTDBlitterKind::Bpp32Simple) : Blitter_32bppBase(kind) {}
 };
 
 #endif /* BLITTER_32BPP_SIMPLE_HPP */

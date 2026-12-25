@@ -1,11 +1,8 @@
 add_files(
     32bpp_anim.cpp
     32bpp_anim.hpp
-    32bpp_base.cpp
     32bpp_base.hpp
-    32bpp_optimized.cpp
     32bpp_optimized.hpp
-    32bpp_simple.cpp
     32bpp_simple.hpp
     CONDITION NOT OPTION_DEDICATED
 )
@@ -24,12 +21,6 @@ add_files(
     32bpp_ssse3.cpp
     32bpp_ssse3.hpp
     CONDITION NOT OPTION_DEDICATED AND SSE_FOUND
-)
-
-add_files(
-    40bpp_anim.cpp
-    40bpp_anim.hpp
-    CONDITION NOT OPTION_DEDICATED AND OPENGL_FOUND
 )
 
 add_files(
