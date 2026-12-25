@@ -158,7 +158,7 @@ static void BadgeClassLoadConfigFeature(const IniFile &ini, GrfSpecFeature featu
 			if (auto value = consumer.TryReadIntegerBase<int>(10); value.has_value()) column = *value;
 		}
 
-		config.emplace_back(item.Name(), column, show_icon, show_filter);
+		config.emplace_back(std::string{item.Name()}, column, show_icon, show_filter);
 	}
 }
 
