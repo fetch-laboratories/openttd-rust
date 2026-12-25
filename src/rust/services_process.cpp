@@ -5,12 +5,11 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file services_process.cpp Process-lifetime debug, encoded-string, news, script-event, script-object, text-collation, window and framerate tables bound once for Rust. */
+/** @file services_process.cpp Process-lifetime encoded-string, news, script-event, script-object, text-collation, window and framerate tables bound once for Rust. */
 #include "../stdafx.h"
-#include "debug_ffi.h"
 #include "encoded_adapter.hpp"
 #include "framerate_ffi.h"
-#include "news_ffi.h"
+#include "news_table.h"
 #include "owned_bytes.h"
 #include "script_object_table.h"
 #include "service_table_check.hpp"
@@ -46,28 +45,6 @@
 #	include "../os/macosx/string_osx.h"
 #endif
 #include "../safeguards.h"
-
-static const OpenTTDDebugServices _rust_debug_services{
-	.console = &_debug_console_level,
-	.desync = &_debug_desync_level,
-	.driver = &_debug_driver_level,
-	.fontcache = &_debug_fontcache_level,
-	.gamelog = &_debug_gamelog_level,
-	.grf = &_debug_grf_level,
-	.grf_msg = [](int severity, const char *message, size_t size) noexcept { GrfMsgI(severity, std::string(message, size)); },
-	.map = &_debug_map_level,
-	.misc = &_debug_misc_level,
-	.net = &_debug_net_level,
-	.oldloader = &_debug_oldloader_level,
-	.print = [](const char *category, size_t category_size, int level, const char *message, size_t size) noexcept { DebugPrint({category, category_size}, level, std::string(message, size)); },
-	.script = &_debug_script_level,
-	.sl = &_debug_sl_level,
-	.sprite = &_debug_sprite_level,
-	.yapf = &_debug_yapf_level,
-};
-/* Bound before main, so Rust Debug and GrfMsg see the native levels from the first message. */
-[[maybe_unused]] static const bool _rust_debug_bound = (openttd_rust_debug_bind(&_rust_debug_services), true);
-#include "abi-visit-OpenTTDDebugServices.hpp"
 
 /** An EncodedString that Rust encoded with GetEncodedStringWithArgs's encoding. */
 EncodedString RustEncodedString(std::string_view bytes)
@@ -135,14 +112,11 @@ static const OpenTTDNewsServices _rust_news_services{
 			NewsFlags(args->flags), RustNewsReference(args->ref1), RustNewsReference(args->ref2), std::unique_ptr<NewsAllocatedData>(args->data), static_cast<AdviceType>(args->advice_type));
 	},
 	.company_news_company_name = [](const NewsAllocatedData *data, OpenTTDRustStringSink sink, void *target) noexcept { RustSinkString(sink, target, static_cast<const CompanyNewsInformation *>(data)->company_name); },
-	.company_news_information = [](uint32_t title, const Company *c, const Company *other) noexcept -> NewsAllocatedData * { return new CompanyNewsInformation(StringID{title}, c, other); },
+	.company_news_information = [](uint32_t title, const OpenTTDCompany *c, const OpenTTDCompany *other) noexcept -> NewsAllocatedData * { return new CompanyNewsInformation(StringID{title}, reinterpret_cast<const Company *>(c), reinterpret_cast<const Company *>(other)); },
 	.company_news_other_company_name = [](const NewsAllocatedData *data, OpenTTDRustStringSink sink, void *target) noexcept { RustSinkString(sink, target, static_cast<const CompanyNewsInformation *>(data)->other_company_name); },
 	.delete_industry_news = [](uint16_t industry) noexcept { DeleteIndustryNews(IndustryID{industry}); },
 	.delete_station_news = [](uint16_t station) noexcept { DeleteStationNews(StationID{station}); },
 	.delete_vehicle_news = [](uint32_t vehicle, uint8_t advice_type) noexcept { DeleteVehicleNews(VehicleID{vehicle}, static_cast<AdviceType>(advice_type)); },
-	.iconsole_print = [](uint16_t colour_code, OpenTTDByteSpan string) noexcept {
-		IConsolePrint(static_cast<TextColour>(colour_code), std::string_view{reinterpret_cast<const char *>(string.data), string.size});
-	},
 	.network_server_send_chat = [](uint8_t action, uint8_t type, int32_t dest, OpenTTDByteSpan msg, uint32_t from_id, int64_t data, bool from_admin) noexcept {
 		NetworkServerSendChat(static_cast<NetworkAction>(action), static_cast<DestType>(type), dest, {reinterpret_cast<const char *>(msg.data), msg.size}, static_cast<ClientID>(from_id), data, from_admin);
 	},
@@ -291,4 +265,4 @@ const OpenTTDFramerateServices &GetRustFramerateServices() noexcept { return _ru
 [[maybe_unused]] static const bool _rust_framerate_bound = (openttd_rust_framerate_bind(&_rust_framerate_services), true);
 #include "abi-visit-OpenTTDFramerateServices.hpp"
 /** The tables bound once for the process. */
-bool CheckAbi_debug() { return AbiServicesComplete(_rust_debug_services) && AbiServicesComplete(_rust_framerate_services) && AbiServicesComplete(_rust_news_services) && AbiServicesComplete(_rust_script_event_services) && AbiServicesComplete(_rust_script_object_services) && AbiServicesComplete(_rust_string_services) && AbiServicesComplete(_rust_window_services); }
+bool CheckAbi_process() { return AbiServicesComplete(_rust_framerate_services) && AbiServicesComplete(_rust_news_services) && AbiServicesComplete(_rust_script_event_services) && AbiServicesComplete(_rust_script_object_services) && AbiServicesComplete(_rust_string_services) && AbiServicesComplete(_rust_window_services); }

@@ -220,6 +220,13 @@ fn fio_find_directory(subdir: Subdirectory) -> Vec<u8> {
     unsafe { (*PERSONAL_DIR.get()).as_slice().to_vec() }
 }
 
+/// `FiosGetScreenshotDir`: the directory for screenshots, found once.
+pub(crate) fn fios_get_screenshot_dir() -> &'static [u8] {
+    static FIOS_SCREENSHOT_PATH: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+
+    FIOS_SCREENSHOT_PATH.get_or_init(|| fio_find_directory(Subdirectory::SCREENSHOT_DIR))
+}
+
 /// `FioFOpenFileSp`: open the file in `subdir` of one search path.
 fn fio_fopen_file_sp(
     filename: &[u8],
@@ -561,6 +568,13 @@ pub extern "C" fn openttd_rust_fio_find_directory(
     target: *mut c_void,
 ) {
     sink_path(&fio_find_directory(subdir), sink, target);
+}
+
+/// `FiosGetScreenshotDir`, whose bytes live for the process.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_fios_get_screenshot_dir() -> ByteSpan {
+    ByteSpan::of(fios_get_screenshot_dir())
 }
 
 /// `FioCreateDirectory`.

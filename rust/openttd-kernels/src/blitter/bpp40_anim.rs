@@ -14,17 +14,17 @@
 //! maps the buffer anew for each frame, so each call here asks for it and none keeps it.
 
 use super::bpp32_base::{
-    CurrentPalette, PIXEL_SIZE, compose_colour_no_check, make_dark, make_grey, make_transparent,
+    PIXEL_SIZE, PaletteColours, compose_colour_no_check, make_dark, make_grey, make_transparent,
 };
-use super::bpp32_optimized::{self, BLITTER as PARENT, Run, for_each_run};
+use super::bpp32_optimized::{self, BLITTER as PARENT, Target, for_each_run, remap_of};
 use super::common::{copy_rows, count, draw_line_generic, for_each_pixel, pixel, scroll_buffer};
 use super::{
-    Blitter, BlitterMode, BlitterParams, Line, PaletteAnimation, ScrollArea, screen_pitch, services,
+    Blitter, BlitterMode, BlitterParams, Line, PaletteAnimation, ScrollArea, is_on_screen,
+    screen_disable_anim, screen_dst_ptr, screen_pitch, services,
 };
 use crate::gfx_type::{Colour, Palette, PaletteID, PixelColour, SpriteType};
 use crate::palette::get_nearest_colour_index;
 use crate::palette_func::{adjust_brightness, get_colour_brightness};
-use crate::raw_field::read_field;
 use crate::services_assert::{native_assert, not_reached};
 use crate::spritecache_type::Sprite;
 use crate::spriteloader::{SpriteAllocator, SpriteCollection, SpriteEncoder};
@@ -38,20 +38,6 @@ pub(super) struct Bpp40Anim;
 /// `_black_colour`: cached black value.
 const BLACK_COLOUR: Colour = Colour::new(0, 0, 0, 0xFF);
 
-/// `_screen_disable_anim`: whether the output is not to the screen, so that there can't be any
-/// animation stuff and the parent class draws.
-#[expect(unsafe_code, reason = "loads a native flag")]
-fn screen_disable_anim() -> bool {
-    // SAFETY: The contract of `blitter`: the flag lives for the process.
-    unsafe { services().screen_disable_anim.read() }
-}
-
-/// `_screen.dst_ptr`.
-#[expect(unsafe_code, reason = "a field-sized load of the native screen")]
-fn screen_dst_ptr() -> *mut c_void {
-    read_field!(services().screen, dst_ptr)
-}
-
 /// `VideoDriver::GetInstance()->GetAnimBuffer()`.
 fn anim_buffer() -> *mut u8 {
     (services().get_anim_buffer)()
@@ -63,18 +49,9 @@ fn anim_at(anim_buf: *mut u8, video: *const c_void) -> *mut u8 {
     anim_buf.wrapping_offset(bytes.cast_signed() / PIXEL_SIZE)
 }
 
-/// Whether `video` lies in the screen, or at its end.
-#[expect(unsafe_code, reason = "field-sized loads of the native screen")]
-fn is_on_screen(video: *const c_void) -> bool {
-    let screen = services().screen;
-    let (width, height) = (read_field!(screen, width), read_field!(screen, height));
-    let end = pixel::<Colour>(screen_dst_ptr(), width, height, screen_pitch());
-    video >= screen_dst_ptr().cast_const() && video <= end.cast_const().cast()
-}
-
 /// `RealizeBlendedColour`: the colour that the pixel has on the screen.
 #[inline]
-fn realize_blended_colour(palette: CurrentPalette, anim: u8, c: Colour) -> Colour {
+fn realize_blended_colour(palette: PaletteColours, anim: u8, c: Colour) -> Colour {
     if anim == 0 {
         c
     } else {
@@ -95,52 +72,16 @@ fn colour_to_darken(anim: u8, c: Colour) -> Colour {
     }
 }
 
-/// What to store for a pixel in the video buffer and in the animation buffer, if anything.
-type Change = (Option<Colour>, Option<u8>);
-
-/// A place in the video buffer and in the animation buffer.
-#[derive(Clone, Copy)]
-struct Target {
-    dst: *mut Colour,
-    anim: *mut u8,
-}
-
-impl Target {
-    /// Replace the pixel at `at` by what `change` makes of it.
-    #[expect(unsafe_code, reason = "writes the screen and the animation buffer")]
-    #[inline]
-    fn change(self, at: isize, change: impl FnOnce(Colour, u8) -> Change) {
-        let (dst, anim) = (self.dst.wrapping_offset(at), self.anim.wrapping_offset(at));
-        // SAFETY: The module's contract: the pixel is in both buffers.
-        unsafe {
-            let (colour, index) = change(*dst, *anim);
-            if let Some(colour) = colour {
-                *dst = colour;
-            }
-            if let Some(index) = index {
-                *anim = index;
-            }
-        }
-    }
-
-    /// Replace each pixel of `run` by what `change` makes of the sprite's colour, its remap
-    /// channel, and the pixel's present colour and animation index.
-    #[inline]
-    fn draw(self, run: &Run, change: impl Fn(Colour, u8, Colour, u8) -> Change) {
-        for (at, src, m, _) in run.pixels() {
-            self.change(at, |current, anim| change(src, m, current, anim));
-        }
-    }
-
+impl Target<u8> {
     /// `Draw` for `ColourRemap` and, with `CRASH`, for `CrashRemap`.
     fn draw_remapped<const CRASH: bool>(self, bp: &BlitterParams, zoom: ZoomLevel) {
-        let palette = CurrentPalette::get();
+        let palette = PaletteColours::current();
         let remap = remap_of(bp);
         // In case the m-channel is zero, only apply the crash remap by darkening the RGB colour.
         let unmapped = |src: Colour| if CRASH { make_dark(src) } else { src };
         for_each_run(bp, zoom, |run| {
             if run.solid {
-                self.draw(run, |src, m, _, _| {
+                self.draw(run, |src, m, _, _, _| {
                     if m == 0 {
                         return (Some(unmapped(src)), Some(0));
                     }
@@ -150,7 +91,7 @@ impl Target {
                     }
                 });
             } else {
-                self.draw(run, |src, m, current, anim| {
+                self.draw(run, |src, m, _, current, anim| {
                     let colour = if m == 0 {
                         unmapped(src)
                     } else {
@@ -166,15 +107,6 @@ impl Target {
             }
         });
     }
-}
-
-/// The remap of `bp`, for the modes that have one.
-#[expect(unsafe_code, reason = "reads the remap")]
-fn remap_of(bp: &BlitterParams) -> impl Fn(u8) -> u8 + Copy + use<> {
-    // store so we don't have to access it via bp every time (compiler assumes pointer aliasing)
-    let remap = bp.remap;
-    // SAFETY: The contract of `blitter`: the modes that call this have a remap of 256 bytes.
-    move |index| unsafe { *remap.add(usize::from(index)) }
 }
 
 /// The recolour sprite of `pal`.
@@ -223,13 +155,13 @@ impl Blitter for Bpp40Anim {
             dst: bp.dst.cast(),
             anim: anim_at(anim_buf, bp.dst),
         };
-        let palette = CurrentPalette::get();
+        let palette = PaletteColours::current();
         match mode {
             BlitterMode::Normal => for_each_run(bp, zoom, |run| {
                 if run.solid {
-                    target.draw(run, |src, m, _, _| (Some(src), Some(m)));
+                    target.draw(run, |src, m, _, _, _| (Some(src), Some(m)));
                 } else {
-                    target.draw(run, |src, m, current, anim| {
+                    target.draw(run, |src, m, _, current, anim| {
                         let b = realize_blended_colour(palette, anim, current);
                         let colour = if m == 0 { src } else { palette.lookup(m) };
                         (Some(compose_colour_no_check(colour, src.a, b)), Some(m))
@@ -239,18 +171,18 @@ impl Blitter for Bpp40Anim {
             BlitterMode::ColourRemap => target.draw_remapped::<false>(bp, zoom),
             BlitterMode::CrashRemap => target.draw_remapped::<true>(bp, zoom),
             BlitterMode::BlackRemap => for_each_run(bp, zoom, |run| {
-                target.draw(run, |_, _, _, _| (Some(BLACK_COLOUR), Some(0)));
+                target.draw(run, |_, _, _, _, _| (Some(BLACK_COLOUR), Some(0)));
             }),
             // Make the current colour a bit more black, so it looks like this image is
             // transparent
             BlitterMode::Transparent => for_each_run(bp, zoom, |run| {
                 if run.solid {
-                    target.draw(run, |_, _, current, anim| {
+                    target.draw(run, |_, _, _, current, anim| {
                         let b = colour_to_darken(anim, current);
                         (Some(make_transparent(b, 3, 4)), None)
                     });
                 } else {
-                    target.draw(run, |src, _, current, anim| {
+                    target.draw(run, |src, _, _, current, anim| {
                         let b = realize_blended_colour(palette, anim, current);
                         let nom = 256 * 4 - u32::from(src.a);
                         // Animation colours don't work with alpha-blending.
@@ -262,7 +194,7 @@ impl Blitter for Bpp40Anim {
             BlitterMode::TransparentRemap => {
                 let remap = remap_of(bp);
                 for_each_run(bp, zoom, |run| {
-                    target.draw(run, |_, _, current, anim| {
+                    target.draw(run, |_, _, _, current, anim| {
                         if anim != 0 {
                             return (None, Some(remap(anim)));
                         }
@@ -435,7 +367,7 @@ impl Blitter for Bpp40Anim {
             return;
         }
 
-        let palette = CurrentPalette::get();
+        let palette = PaletteColours::current();
         let pitch = screen_pitch();
         let mut udst = dst.cast::<Colour>();
         let mut src = video.cast::<Colour>();
@@ -466,7 +398,12 @@ impl Blitter for Bpp40Anim {
 
         // We need to scroll the anim-buffer too. As in the original, the area is taken from the
         // start of the buffer, wherever `video` is.
-        scroll_buffer::<u8>(anim_buffer().cast(), &mut area.clone(), scroll_x, scroll_y);
+        scroll_buffer::<u8>(
+            anim_buffer().cast(),
+            &mut area.clone(),
+            (scroll_x, scroll_y),
+            screen_pitch(),
+        );
         PARENT.scroll_buffer(video, area, scroll_x, scroll_y);
     }
 

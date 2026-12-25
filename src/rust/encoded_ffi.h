@@ -20,7 +20,7 @@ extern "C" {
 typedef struct OpenTTDRustEncodedResult OpenTTDRustEncodedResult;
 
 /** 0 monostate, 1 uint64 bits, 2 borrowed arbitrary bytes; no C++ variant layout. */
-typedef struct {
+typedef struct OpenTTDRustEncodedParameter {
 	uint64_t value;
 	const uint8_t *bytes;
 	size_t length;

@@ -7,8 +7,7 @@
 
 //! The blitters (`blitter/base.hpp`) and the registry of all of them (`blitter/factory.hpp`).
 //!
-//! C++'s `RustBlitter` reaches the blitters that are in Rust through the exports here. The
-//! others are C++ classes, which `CreateBlitter` constructs; the registry covers them too.
+//! C++'s `Blitter` forwards to the blitters through the exports here.
 //!
 //! Contract: the native table is bound for the process before `main`, and the statics it points
 //! at live as long. A call names only live memory: the rectangle or the pixels it draws lie in
@@ -27,6 +26,7 @@
 //! calls it on the drawing thread after it released the mutex. So a blitter's own palette and
 //! animation buffer belong to the drawing thread, and its encoder may not touch them.
 
+mod bpp32_anim;
 mod bpp32_base;
 mod bpp32_optimized;
 mod bpp32_simple;
@@ -36,10 +36,12 @@ mod bpp8_optimized;
 mod bpp8_simple;
 mod common;
 mod null;
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+mod sse;
 
 use crate::byte_strings::native_str_equals_ignore_case;
 use crate::game_state::ServiceSlot;
-use crate::gfx_type::{DrawPixelInfo, Palette, PaletteID, PixelColour, SpriteType};
+use crate::gfx_type::{Colour, DrawPixelInfo, Palette, PaletteID, PixelColour, SpriteType};
 use crate::raw_field::read_field;
 use crate::services::ByteSpan;
 use crate::settings_type::SettingAddresses;
@@ -179,6 +181,8 @@ crate::abi::service_table! {
         pub get_non_sprite: extern "C" fn(PaletteID, SpriteType) -> *const u8,
         /// `VideoDriver::GetInstance()->HasAnimBuffer()`, and true when there is no driver.
         pub has_anim_buffer: extern "C" fn() -> u8,
+        /// `VideoDriver::GetInstance()->MakeDirty(left, top, width, height)`.
+        pub make_dirty: extern "C" fn(i32, i32, i32, i32),
         /// `_screen`.
         pub screen: *const DrawPixelInfo,
         /// `_screen_disable_anim`.
@@ -209,6 +213,29 @@ fn services() -> &'static Services {
 #[expect(unsafe_code, reason = "a field-sized load of the native screen")]
 fn screen_pitch() -> i32 {
     read_field!(services().screen, pitch)
+}
+
+/// `_screen_disable_anim`: whether the output is not to the screen, so that there can't be any
+/// animation stuff and the parent class draws.
+#[expect(unsafe_code, reason = "loads a native flag")]
+fn screen_disable_anim() -> bool {
+    // SAFETY: The contract of `blitter`: the flag lives for the process.
+    unsafe { services().screen_disable_anim.read() }
+}
+
+/// `_screen.dst_ptr`.
+#[expect(unsafe_code, reason = "a field-sized load of the native screen")]
+fn screen_dst_ptr() -> *mut c_void {
+    read_field!(services().screen, dst_ptr)
+}
+
+/// Whether `video` lies in the screen, or at its end.
+#[expect(unsafe_code, reason = "field-sized loads of the native screen")]
+fn is_on_screen(video: *const c_void) -> bool {
+    let screen = services().screen;
+    let (width, height) = (read_field!(screen, width), read_field!(screen, height));
+    let end = common::pixel::<Colour>(screen_dst_ptr(), width, height, screen_pitch());
+    video >= screen_dst_ptr().cast_const() && video <= end.cast_const().cast()
 }
 
 /// The canonical settings.
@@ -291,6 +318,15 @@ pub trait Blitter: SpriteEncoder + Sync {
     fn needs_animation_buffer(&self) -> bool {
         false
     }
+
+    /// `PostResize`: post resize event.
+    fn post_resize(&self) {}
+
+    /// The class's constructor, for a blitter with members: `SelectBlitter` made it.
+    fn constructed(&self) {}
+
+    /// The class's destructor: `SelectBlitter` replaces the blitter.
+    fn destroyed(&self) {}
 }
 
 /// One of the twelve blitters: its place in the byte order of their names, in which the original
@@ -391,12 +427,21 @@ impl BlitterKind {
             .filter(|kind| kind.is_registered(services))
     }
 
-    /// The blitter, or `None` for one that is still a C++ class.
+    /// The blitter, or `None` for `INVALID` and for a kind that this architecture cannot run.
     #[must_use]
     pub fn blitter(self) -> Option<&'static dyn Blitter> {
         match self {
+            Self::BPP32_ANIM => Some(&bpp32_anim::BLITTER),
             Self::BPP32_OPTIMIZED => Some(&bpp32_optimized::BLITTER),
             Self::BPP32_SIMPLE => Some(&bpp32_simple::BLITTER),
+            #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+            Self::BPP32_SSE2 => Some(&sse::SSE2),
+            #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+            Self::BPP32_SSE2_ANIM => Some(&sse::SSE2_ANIM),
+            #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+            Self::BPP32_SSE4 | Self::BPP32_SSSE3 => Some(&sse::SSSE3),
+            #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+            Self::BPP32_SSE4_ANIM => Some(&sse::SSE4_ANIM),
             Self::BPP40_ANIM => Some(&bpp40_anim::Bpp40Anim),
             Self::BPP8_OPTIMIZED => Some(&bpp8_optimized::BLITTER),
             Self::BPP8_SIMPLE => Some(&bpp8_simple::BLITTER),
@@ -462,9 +507,16 @@ fn get_blitter_factory(services: &Services, name: &[u8]) -> Option<BlitterKind> 
 }
 
 /// `BlitterFactory::SelectBlitter`: find the requested blitter and make it the current one. C++
-/// then constructs it.
+/// then makes the object that forwards to it.
+///
+/// The original destroys the blitter it replaces after it constructed the new one. Neither is
+/// used in between, and here the blitters with an animation buffer share their members.
 fn select_blitter(services: &Services, name: &[u8]) -> Option<BlitterKind> {
     let kind = get_blitter_factory(services, name)?;
+    if let Some(replaced) = get_current_blitter() {
+        blitter_of(replaced).destroyed();
+    }
+    blitter_of(kind).constructed();
     CURRENT.store(kind.0, Ordering::Release);
     Some(kind)
 }
@@ -525,17 +577,17 @@ pub unsafe extern "C" fn openttd_rust_blitters_info(output: *mut c_void) {
     unsafe { crate::string_services::append(output, get_blitters_info(services()).as_bytes()) };
 }
 
-/// The ported blitter that a `RustBlitter` names.
-fn ported(kind: BlitterKind) -> &'static dyn Blitter {
+/// The blitter that a C++ `Blitter` names.
+fn blitter_of(kind: BlitterKind) -> &'static dyn Blitter {
     kind.blitter()
-        .expect("C++ makes a RustBlitter only of a ported kind")
+        .expect("only a registered kind is ever selected")
 }
 
-/// The [`Traits`] of a ported blitter.
+/// The [`Traits`] of a blitter.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_blitter_traits(kind: BlitterKind) -> Traits {
-    let (name, blitter) = (kind.name(), ported(kind));
+    let (name, blitter) = (kind.name(), blitter_of(kind));
     Traits {
         name: name.as_ptr(),
         name_size: name.len(),
@@ -558,7 +610,7 @@ pub unsafe extern "C" fn openttd_rust_blitter_draw(
     zoom: ZoomLevel,
 ) {
     // SAFETY: C++ passes its live record, which nothing changes during the call.
-    ported(kind).draw(unsafe { &*bp }, mode, zoom);
+    blitter_of(kind).draw(unsafe { &*bp }, mode, zoom);
 }
 
 /// `Blitter::DrawColourMappingRect`.
@@ -571,7 +623,7 @@ pub extern "C" fn openttd_rust_blitter_draw_colour_mapping_rect(
     height: i32,
     pal: PaletteID,
 ) {
-    ported(kind).draw_colour_mapping_rect(dst, width, height, pal);
+    blitter_of(kind).draw_colour_mapping_rect(dst, width, height, pal);
 }
 
 /// `Blitter::Encode`.
@@ -588,7 +640,7 @@ pub unsafe extern "C" fn openttd_rust_blitter_encode(
 ) -> *mut Sprite {
     // SAFETY: This function's contract; C++ holds no other access to either record meanwhile.
     let (sprite, allocator) = unsafe { (&*sprite, &mut *allocator) };
-    ported(kind).encode(sprite_type, sprite, allocator)
+    blitter_of(kind).encode(sprite_type, sprite, allocator)
 }
 
 /// `Blitter::MoveTo`.
@@ -600,7 +652,7 @@ pub extern "C" fn openttd_rust_blitter_move_to(
     x: i32,
     y: i32,
 ) -> *mut c_void {
-    ported(kind).move_to(video, x, y)
+    blitter_of(kind).move_to(video, x, y)
 }
 
 /// `Blitter::SetPixel`.
@@ -613,7 +665,7 @@ pub extern "C" fn openttd_rust_blitter_set_pixel(
     y: i32,
     colour: u8,
 ) {
-    ported(kind).set_pixel(video, x, y, PixelColour { p: colour });
+    blitter_of(kind).set_pixel(video, x, y, PixelColour { p: colour });
 }
 
 /// `Blitter::DrawRect`.
@@ -626,7 +678,7 @@ pub extern "C" fn openttd_rust_blitter_draw_rect(
     height: i32,
     colour: u8,
 ) {
-    ported(kind).draw_rect(video, width, height, PixelColour { p: colour });
+    blitter_of(kind).draw_rect(video, width, height, PixelColour { p: colour });
 }
 
 /// `Blitter::DrawLine`.
@@ -637,7 +689,7 @@ pub extern "C" fn openttd_rust_blitter_draw_rect(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_blitter_draw_line(kind: BlitterKind, line: *const Line) {
     // SAFETY: This function's contract.
-    ported(kind).draw_line(unsafe { &*line });
+    blitter_of(kind).draw_line(unsafe { &*line });
 }
 
 /// `Blitter::CopyFromBuffer`.
@@ -650,7 +702,7 @@ pub extern "C" fn openttd_rust_blitter_copy_from_buffer(
     width: i32,
     height: i32,
 ) {
-    ported(kind).copy_from_buffer(video, src, width, height);
+    blitter_of(kind).copy_from_buffer(video, src, width, height);
 }
 
 /// `Blitter::CopyToBuffer`.
@@ -663,7 +715,7 @@ pub extern "C" fn openttd_rust_blitter_copy_to_buffer(
     width: i32,
     height: i32,
 ) {
-    ported(kind).copy_to_buffer(video, dst, width, height);
+    blitter_of(kind).copy_to_buffer(video, dst, width, height);
 }
 
 /// `Blitter::CopyImageToBuffer`.
@@ -677,7 +729,7 @@ pub extern "C" fn openttd_rust_blitter_copy_image_to_buffer(
     height: i32,
     dst_pitch: i32,
 ) {
-    ported(kind).copy_image_to_buffer(video, dst, width, height, dst_pitch);
+    blitter_of(kind).copy_image_to_buffer(video, dst, width, height, dst_pitch);
 }
 
 /// `Blitter::ScrollBuffer`.
@@ -694,7 +746,7 @@ pub unsafe extern "C" fn openttd_rust_blitter_scroll_buffer(
     scroll_y: i32,
 ) {
     // SAFETY: This function's contract.
-    ported(kind).scroll_buffer(video, unsafe { &mut *area }, scroll_x, scroll_y);
+    blitter_of(kind).scroll_buffer(video, unsafe { &mut *area }, scroll_x, scroll_y);
 }
 
 /// `Blitter::BufferSize`.
@@ -705,7 +757,7 @@ pub extern "C" fn openttd_rust_blitter_buffer_size(
     width: u32,
     height: u32,
 ) -> usize {
-    ported(kind).buffer_size(width, height)
+    blitter_of(kind).buffer_size(width, height)
 }
 
 /// `Blitter::PaletteAnimate`.
@@ -719,7 +771,14 @@ pub unsafe extern "C" fn openttd_rust_blitter_palette_animate(
     palette: *const Palette,
 ) {
     // SAFETY: This function's contract.
-    ported(kind).palette_animate(unsafe { &*palette });
+    blitter_of(kind).palette_animate(unsafe { &*palette });
+}
+
+/// `Blitter::PostResize`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_blitter_post_resize(kind: BlitterKind) {
+    blitter_of(kind).post_resize();
 }
 
 #[cfg(test)]

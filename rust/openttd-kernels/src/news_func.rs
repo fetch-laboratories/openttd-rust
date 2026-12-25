@@ -9,11 +9,11 @@
 //!
 //! The inline wrappers of `news_func.h` are ported here; they call the native `AddNewsItem`
 //! (`news_gui.cpp`), which owns the news list until the GUI is ported. The native table is
-//! bound once for the process, as `debug.rs` binds its table; it also carries
-//! `ShowErrorMessage` of `error.rs`, `IConsolePrint` of
-//! `console_func.rs`, `NetworkTextMessage` of `network_internal.rs`, `NetworkServerSendChat` of
-//! `network_server.rs` and the `CompanyNewsInformation` services of `news_type.rs`. Every
-//! service is a synchronous `noexcept` call that holds no Rust borrow.
+//! bound once for the process, as `console.rs` binds its table; it also carries
+//! `ShowErrorMessage` of `error.rs`, `NetworkTextMessage` of
+//! `network_internal.rs`, `NetworkServerSendChat` of `network_server.rs` and the
+//! `CompanyNewsInformation` services of `news_type.rs`. Every service is a synchronous
+//! `noexcept` call that holds no Rust borrow.
 
 use crate::encoded::Descriptor;
 use crate::industry_type::IndustryID;
@@ -32,55 +32,38 @@ use std::sync::OnceLock;
 /// Receives the bytes of a native `std::string` during the call that produced it.
 pub type Sink = extern "C" fn(*mut c_void, *const u8, usize);
 
-/// Native news services.
-#[repr(C)]
-pub struct Services {
-    /// `AddNewsItem`.
-    pub add_news_item: extern "C" fn(*const AddNewsItemArgs),
-    /// Sink `CompanyNewsInformation::company_name`.
-    pub company_news_company_name: extern "C" fn(*const NewsAllocatedData, Sink, *mut c_void),
-    /// `new CompanyNewsInformation(title, c, other)`; `other` is null when not relevant.
-    pub company_news_information: extern "C" fn(
-        u32,
-        *const crate::company_type::OpenTTDCompany,
-        *const crate::company_type::OpenTTDCompany,
-    ) -> *mut NewsAllocatedData,
-    /// Sink `CompanyNewsInformation::other_company_name`.
-    pub company_news_other_company_name: extern "C" fn(*const NewsAllocatedData, Sink, *mut c_void),
-    /// `DeleteIndustryNews`.
-    pub delete_industry_news: extern "C" fn(u16),
-    /// `DeleteStationNews`.
-    pub delete_station_news: extern "C" fn(u16),
-    /// `DeleteVehicleNews`.
-    pub delete_vehicle_news: extern "C" fn(u32, u8),
-    /// `IConsolePrint(colour_code, string)`, with the string's bytes borrowed for the call.
-    pub iconsole_print: extern "C" fn(u16, ByteSpan),
-    /// `NetworkServerSendChat(action, type, dest, msg, from_id, data, from_admin)`, with the
-    /// message's bytes borrowed for the call.
-    pub network_server_send_chat: extern "C" fn(u8, u8, i32, ByteSpan, u32, i64, bool),
-    /// `NetworkTextMessage(action, colour, self_send, name, str, data)`, with the bytes and
-    /// the parameter's descriptor borrowed for the call.
-    pub network_text_message: extern "C" fn(u8, u16, bool, ByteSpan, ByteSpan, *const Descriptor),
-    /// `ShowErrorMessage(summary_msg, detailed_msg, wl, x, y, extra_msg, company)`, with the
-    /// encoded strings' bytes borrowed for the call.
-    pub show_error_message: extern "C" fn(ByteSpan, ByteSpan, u8, i32, i32, ByteSpan, u8),
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDNewsServices" ["news"] => Services {
-        add_news_item,
-        company_news_company_name,
-        company_news_information,
-        company_news_other_company_name,
-        delete_industry_news,
-        delete_station_news,
-        delete_vehicle_news,
-        iconsole_print,
-        network_server_send_chat,
-        network_text_message,
-        show_error_message,
-    };
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// Native news services.
+    "OpenTTDNewsServices" ["news"] => pub struct Services {
+        /// `AddNewsItem`.
+        pub add_news_item: extern "C" fn(*const AddNewsItemArgs),
+        /// Sink `CompanyNewsInformation::company_name`.
+        pub company_news_company_name: extern "C" fn(*const NewsAllocatedData, extern "C" fn(*mut c_void, *const u8, usize), *mut c_void),
+        /// `new CompanyNewsInformation(title, c, other)`; `other` is null when not relevant.
+        pub company_news_information: extern "C" fn(
+            u32,
+            *const crate::company_type::OpenTTDCompany,
+            *const crate::company_type::OpenTTDCompany,
+        ) -> *mut NewsAllocatedData,
+        /// Sink `CompanyNewsInformation::other_company_name`.
+        pub company_news_other_company_name: extern "C" fn(*const NewsAllocatedData, extern "C" fn(*mut c_void, *const u8, usize), *mut c_void),
+        /// `DeleteIndustryNews`.
+        pub delete_industry_news: extern "C" fn(u16),
+        /// `DeleteStationNews`.
+        pub delete_station_news: extern "C" fn(u16),
+        /// `DeleteVehicleNews`.
+        pub delete_vehicle_news: extern "C" fn(u32, u8),
+        /// `NetworkServerSendChat(action, type, dest, msg, from_id, data, from_admin)`, with the
+        /// message's bytes borrowed for the call.
+        pub network_server_send_chat: extern "C" fn(u8, u8, i32, ByteSpan, u32, i64, bool),
+        /// `NetworkTextMessage(action, colour, self_send, name, str, data)`, with the bytes and
+        /// the parameter's descriptor borrowed for the call.
+        pub network_text_message: extern "C" fn(u8, u16, bool, ByteSpan, ByteSpan, *const Descriptor),
+        /// `ShowErrorMessage(summary_msg, detailed_msg, wl, x, y, extra_msg, company)`, with the
+        /// encoded strings' bytes borrowed for the call.
+        pub show_error_message: extern "C" fn(ByteSpan, ByteSpan, u8, i32, i32, ByteSpan, u8),
+    }
 }
 
 crate::abi::shared_records! {
@@ -157,9 +140,6 @@ extern "C" fn unbound_delete_id(_: u16) {
 extern "C" fn unbound_delete_vehicle_news(_: u32, _: u8) {
     std::process::abort()
 }
-extern "C" fn unbound_iconsole_print(_: u16, _: ByteSpan) {
-    std::process::abort()
-}
 extern "C" fn unbound_network_server_send_chat(
     _: u8,
     _: u8,
@@ -201,7 +181,6 @@ static UNBOUND: Services = Services {
     delete_industry_news: unbound_delete_id,
     delete_station_news: unbound_delete_id,
     delete_vehicle_news: unbound_delete_vehicle_news,
-    iconsole_print: unbound_iconsole_print,
     network_server_send_chat: unbound_network_server_send_chat,
     network_text_message: unbound_network_text_message,
     show_error_message: unbound_show_error_message,
@@ -378,8 +357,10 @@ pub(crate) mod testing {
         DeleteVehicleNews(u32, u8),
         DeleteStationNews(u16),
         DeleteIndustryNews(u16),
-        /// `IConsolePrint(colour_code, string)`.
+        /// `IConsolePrint(colour_code, string)`, as the console window receives it.
         IConsolePrint(u16, Vec<u8>),
+        /// `NetworkAdminConsole(origin, string)`.
+        NetworkAdminConsole(Vec<u8>, Vec<u8>),
         /// `NetworkServerSendChat(action, type, dest, msg, from_id, data, from_admin)`.
         NetworkServerSendChat {
             action: u8,
@@ -591,8 +572,34 @@ pub(crate) mod testing {
         Integer(u64),
         String(Vec<u8>),
     }
-    extern "C" fn iconsole_print(colour_code: u16, string: crate::services::ByteSpan) {
+    extern "C" fn gui_print(colour_code: u16, string: crate::services::ByteSpan) {
         push(Effect::IConsolePrint(colour_code, bytes(string)));
+    }
+    extern "C" fn admin_console(
+        origin: crate::services::ByteSpan,
+        string: crate::services::ByteSpan,
+    ) {
+        push(Effect::NetworkAdminConsole(bytes(origin), bytes(string)));
+    }
+    /// The console table of a game that is no dedicated server, at the settings' defaults.
+    fn console() -> &'static crate::console::Services {
+        use crate::settings_type::SettingAddresses;
+        use crate::test_kit::leak;
+        leak(crate::console::Services {
+            admin_console,
+            gui_print,
+            is_valid_console_colour: crate::test_tables::const_true1,
+            network_dedicated: leak(false),
+            shared: leak(crate::services::Services {
+                settings: leak(SettingAddresses {
+                    developer: leak(1_u8),
+                    show_date_in_logs: leak(false),
+                    ..SettingAddresses::NULL
+                }),
+                ..crate::test_tables::SHARED
+            }),
+            ..crate::console::Services::TEST_TABLE
+        })
     }
     extern "C" fn network_server_send_chat(
         action: u8,
@@ -659,7 +666,6 @@ pub(crate) mod testing {
         delete_industry_news,
         delete_station_news,
         delete_vehicle_news,
-        iconsole_print,
         network_server_send_chat,
         network_text_message,
         show_error_message,
@@ -709,6 +715,7 @@ pub(crate) mod testing {
         static BIND: Once = Once::new();
         BIND.call_once(|| {
             super::bind(&NEWS);
+            crate::console::bind(console());
             crate::script_event::bind(&EVENTS);
             crate::script_instance::tests::bind();
         });

@@ -22,9 +22,9 @@ use openttd_core::control_codes::{
     SCC_SWITCH_CASE,
 };
 use openttd_core::language::{LanguagePackHeader, MAX_NUM_CASES, MAX_NUM_GENDERS};
+use openttd_core::string_builder::put_utf8;
 use openttd_core::string_consumer::{SeparatorUsage, StringConsumer};
 use openttd_core::strings_type::TAB_SIZE;
-use openttd_core::utf8;
 use std::collections::HashMap;
 use std::ffi::c_char;
 use std::fmt;
@@ -301,12 +301,6 @@ fn version_hash_str(mut hash: u32, s: &[u8]) -> u32 {
         hash = version_step(hash, 0xDEAD_BEEF);
     }
     hash
-}
-
-/// `StringBuilder::PutUtf8`.
-fn put_utf8(builder: &mut Vec<u8>, c: u32) {
-    let encoded = utf8::encode(c);
-    builder.extend_from_slice(&encoded.bytes[..encoded.length]);
 }
 
 /// `StringBuilder::PutUint8(static_cast<uint8_t>(value))`.

@@ -41,7 +41,7 @@ def console_adapter(
     """Relink a component console adapter with the frozen game's built objects."""
     folder.mkdir(parents=True, exist_ok=True)
     commands = json.loads((build / "compile_commands.json").read_text())
-    entry = next(item for item in commands if item["file"].endswith("/console.cpp"))
+    entry = next(item for item in commands if item["file"].endswith("/console_gui.cpp"))
     compile_args = shlex.split(entry["command"])
     compile_args[compile_args.index("-o") + 1] = str(folder / f"{kind}.o")
     compile_args[compile_args.index("-c") + 1] = str(source)

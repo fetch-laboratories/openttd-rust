@@ -333,11 +333,14 @@ pub(crate) unsafe fn receive_ack(
         write_field!(sync, last_token_frame, frame_counter());
 
         /* Execute script for, e.g. MOTD */
-        if !crate::console_func::iconsole_cmd_exec(
-            session,
-            session_frame,
+        let exception = (session.console_exception)(session_frame);
+        if crate::console_func::iconsole_cmd_exec(
             b"exec scripts/on_server_connect.scr 0",
-        ) {
+            0,
+            exception,
+        )
+        .is_err()
+        {
             return NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY;
         }
     }

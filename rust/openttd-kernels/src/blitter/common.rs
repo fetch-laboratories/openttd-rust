@@ -10,7 +10,7 @@
 //! Coordinates and fractions wrap where the original's signed arithmetic could overflow:
 //! `GfxDoDrawLine` bounds neither the line nor its width.
 
-use super::{Line, ScrollArea, screen_pitch, settings};
+use super::{Line, ScrollArea, settings};
 use crate::gfx_type::SpriteType;
 use crate::services_assert::native_assert;
 use crate::zoom_type::ZoomLevel;
@@ -66,7 +66,7 @@ pub(super) fn for_each_pixel(width: i32, height: i32, pitch: i32, mut pixel: imp
 }
 
 /// `Blitter_8bppBase::ScrollBuffer` and `Blitter_32bppBase::ScrollBuffer`, which differ in the
-/// type of a pixel.
+/// type of a pixel. An animation buffer scrolls alike, with its own `pitch`.
 #[expect(unsafe_code, reason = "moves the screen's pixels")]
 #[expect(
     clippy::cast_sign_loss,
@@ -75,10 +75,9 @@ pub(super) fn for_each_pixel(width: i32, height: i32, pitch: i32, mut pixel: imp
 pub(super) fn scroll_buffer<T>(
     video: *mut c_void,
     area: &mut ScrollArea,
-    scroll_x: i32,
-    scroll_y: i32,
+    (scroll_x, scroll_y): (i32, i32),
+    pitch: i32,
 ) {
-    let pitch = screen_pitch();
     let (mut dst, row_pitch) = if scroll_y > 0 {
         // Calculate pointers
         let bottom = area.top.wrapping_add(area.height).wrapping_sub(1);
