@@ -246,6 +246,11 @@ impl<T: std::fmt::Debug> std::fmt::Debug for NativeVec<T> {
         f.debug_list().entries(self.as_slice()).finish()
     }
 }
+impl<T: PartialEq> PartialEq for NativeVec<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_slice() == other.as_slice()
+    }
+}
 impl<T> Default for NativeVec<T> {
     fn default() -> Self {
         Self::new()

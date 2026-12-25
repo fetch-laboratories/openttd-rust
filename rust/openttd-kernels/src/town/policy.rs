@@ -46,25 +46,25 @@ pub(crate) fn update_town_max_pass(leaves: &Leaves, owner: *mut Town) {
 /// Get the calendar date of the earliest town-buildable road type
 /// (`GetTownRoadTypeFirstIntroductionDate`).
 /// Return the introduction date of the earliest road type, or `INT32_MAX` if none is available.
-fn get_town_road_type_first_introduction_date(leaves: &Leaves) -> CalendarDate {
+fn get_town_road_type_first_introduction_date() -> CalendarDate {
     let mut best = CalendarDate::from_base(i32::MAX);
     for rt in crate::road::get_mask_for_road_tram_type(RoadTramType::RTT_ROAD).iter() {
-        let rti = (leaves.road_info)(rt.to_underlying());
+        let rti = crate::road::get_road_type_info(rt);
         // Town can't build this road type.
-        if !rti.town_build {
+        if !rti.flags().test(crate::road::RoadTypeFlag::TownBuild) {
             continue;
         }
-        if rti.introduction_date >= best {
+        if rti.introduction_date() >= best {
             continue;
         }
-        best = rti.introduction_date;
+        best = rti.introduction_date();
     }
     best
 }
 /// Check if towns are able to build road (`CheckTownRoadTypes`).
 /// Return true iff the towns are currently able to build road.
-pub(crate) fn check_town_road_types(leaves: &Leaves) -> bool {
-    let min_date = get_town_road_type_first_introduction_date(leaves);
+pub(crate) fn check_town_road_types() -> bool {
+    let min_date = get_town_road_type_first_introduction_date();
     if min_date <= crate::timer_game_common::calendar_date() {
         return true;
     }
@@ -136,47 +136,29 @@ pub extern "C" fn openttd_rust_town_climate_mask(landscape: u8) -> u16 {
 #[cfg(test)]
 mod tests {
     use crate::news_func::testing::{Param, encoded, error_message, take};
-    use crate::road_type::{RoadType, RoadTypes};
+    use crate::road_type::RoadType;
     use crate::table::strings::{
         STR_ERROR_NO_TOWN_ROADTYPES_AVAILABLE_AT_ALL,
         STR_ERROR_NO_TOWN_ROADTYPES_AVAILABLE_AT_ALL_EXPLANATION,
         STR_ERROR_NO_TOWN_ROADTYPES_AVAILABLE_YET,
         STR_ERROR_NO_TOWN_ROADTYPES_AVAILABLE_YET_EXPLANATION,
     };
-    use crate::town::RoadChoice;
-    use std::cell::Cell;
-
-    thread_local! {
-        static INTRODUCTION: Cell<i32> = const { Cell::new(0) };
-    }
-    extern "C" fn road_info(rt: u8) -> RoadChoice {
-        assert_eq!(rt, 0);
-        RoadChoice {
-            introduction_date: crate::timer_game_calendar::CalendarDate::from_base(
-                INTRODUCTION.get(),
-            ),
-            max_speed: 0,
-            town_build: true,
-        }
-    }
-
+    use crate::timer_game_calendar::CalendarDate;
     /// `CheckTownRoadTypes`: a road type introduced later shows "not yet" with the date as the
     /// detail's one parameter; none at all (`INT32_MAX`) shows "not at all" without parameters.
     #[test]
     fn check_town_road_types_shows_the_original_messages() {
-        // The registry mask is a process-wide scalar.
-        let saved_mask = crate::type_registry::exchange_roadtypes_road(RoadTypes::from_element(
-            RoadType::ROADTYPE_ROAD,
-        ));
-        let mut leaves = crate::test_tables::TOWN_LEAVES;
-        leaves.road_info = road_info;
+        crate::type_registry::reset_types();
+        let introduce = |date| {
+            crate::type_registry::roadtypes(RoadType::ROADTYPE_ROAD)
+                .set_introduction_date(CalendarDate::from_base(date));
+        };
         take();
         // Later than any date of the test clock.
-        INTRODUCTION.set(i32::MAX - 1);
-        let later = super::check_town_road_types(&leaves);
-        INTRODUCTION.set(i32::MAX);
-        let never = super::check_town_road_types(&leaves);
-        crate::type_registry::exchange_roadtypes_road(saved_mask);
+        introduce(i32::MAX - 1);
+        let later = super::check_town_road_types();
+        introduce(i32::MAX);
+        let never = super::check_town_road_types();
         assert!(!later && !never);
         assert_eq!(
             take(),

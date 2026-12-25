@@ -2,6 +2,7 @@
 #include "rust/trees_ffi.h"
 #include "rust/landscape_loop_ffi.h"
 #include "rust/company_ffi.h"
+#include "rust/movement_table.h"
 #include "tree_map.h"
 #include "../../simulation/session-fixture.hpp"
 #include "rust/shared_services_table.h"

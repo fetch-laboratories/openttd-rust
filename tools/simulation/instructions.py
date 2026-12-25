@@ -539,8 +539,8 @@ class Profiling(enum.IntEnum):
 
     STOCKTAKE is `simulate --instructions`: both roles, their identities, the
     reference cache and the anchor guard. PASS_COUNT is `simulate --pass-count`
-    (docs/implementer-brief.md, Speed check): the candidate alone under the same options, with no identity,
-    for a pass's count at its base and head. STALE_ANCHOR is `simulate
+    (docs/speed.md, Instruction projections): the candidate alone under the same
+    options, with no identity, for a pass's count at its base and head. STALE_ANCHOR is `simulate
     --instructions --stale-anchor`: a stocktake that marks a scenario whose anchor
     is stale in place of projecting it. `True` is STOCKTAKE."""
 

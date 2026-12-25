@@ -408,95 +408,58 @@ mod financial_command_tests {
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 mod road_price_tests {
     use crate::economy_type::Price;
-    use crate::road::{RoadTypeInfo, road_build_cost, road_clear_cost, road_convert_cost};
+    use crate::road::{road_build_cost, road_clear_cost, road_convert_cost};
     use crate::road_type::RoadType;
-    use std::cell::Cell;
 
     const PR_BUILD_ROAD: Price = Price::PR_BUILD_ROAD;
     const PR_CLEAR_ROAD: Price = Price::PR_CLEAR_ROAD;
 
-    /// One stand-in `RoadTypeInfo` per road type; `road_info` returns its address.
-    static INFOS: [u8; 2] = [0, 1];
-    thread_local! {
-        static TYPES: Cell<*const crate::type_availability::Services> =
-            const { Cell::new(std::ptr::null()) };
-    }
-    extern "C" fn road_info(rt: RoadType) -> *const RoadTypeInfo {
-        (&raw const INFOS[usize::from(rt.to_underlying())]).cast()
-    }
-    extern "C" fn cost_multiplier(rti: *const RoadTypeInfo) -> u16 {
-        if rti == road_info(RoadType::ROADTYPE_ROAD) {
-            3
-        } else if rti == road_info(RoadType::ROADTYPE_TRAM) {
-            u16::MAX
-        } else {
-            unreachable!()
-        }
-    }
-    extern "C" fn type_availability() -> *const crate::type_availability::Services {
-        TYPES.with(Cell::get)
-    }
     use crate::company::price;
     use crate::company::testing::set_price;
     use crate::road_type::RoadTypes;
-    use crate::type_registry::{exchange_roadtypes_road, exchange_roadtypes_tram};
+    use crate::type_registry::{exchange_roadtypes_road, reset_types, roadtypes};
 
     #[test]
     fn road_price_saturation_rounding_and_type_masks() {
         // Process-wide scalars, restored below.
-        let saved = (
-            price(PR_BUILD_ROAD),
-            price(PR_CLEAR_ROAD),
-            exchange_roadtypes_road(RoadTypes::from_element(RoadType::ROADTYPE_ROAD)),
-            exchange_roadtypes_tram(RoadTypes::from_element(RoadType::ROADTYPE_TRAM)),
-        );
-        TYPES.with(|t| {
-            t.set(Box::leak(Box::new(crate::type_availability::Services {
-                road_cost_multiplier: cost_multiplier,
-                road_info,
-                ..crate::test_tables::TYPE_AVAILABILITY
-            })));
-        });
-        let s = crate::services::Services {
-            type_availability,
-            ..crate::test_tables::SHARED
-        };
+        let saved = (price(PR_BUILD_ROAD), price(PR_CLEAR_ROAD));
+        reset_types();
+        roadtypes(RoadType::ROADTYPE_ROAD).set_cost_multiplier(3);
+        roadtypes(RoadType::ROADTYPE_TRAM).set_cost_multiplier(u16::MAX);
         set_price(PR_BUILD_ROAD, 7);
         set_price(PR_CLEAR_ROAD, -27);
-        assert_eq!(road_build_cost(&s, RoadType::ROADTYPE_ROAD), 2);
-        assert_eq!(road_clear_cost(&s, RoadType::ROADTYPE_ROAD), -27);
+        assert_eq!(road_build_cost(RoadType::ROADTYPE_ROAD), 2);
+        assert_eq!(road_clear_cost(RoadType::ROADTYPE_ROAD), -27);
         assert_eq!(
-            road_convert_cost(&s, RoadType::ROADTYPE_ROAD, RoadType::ROADTYPE_ROAD),
+            road_convert_cost(RoadType::ROADTYPE_ROAD, RoadType::ROADTYPE_ROAD),
             0
         );
         // Neither road nor tram: the source clear policy still earns removal value.
         exchange_roadtypes_road(RoadTypes::EMPTY);
-        assert_eq!(road_clear_cost(&s, RoadType::ROADTYPE_ROAD), -28);
+        assert_eq!(road_clear_cost(RoadType::ROADTYPE_ROAD), -28);
         set_price(PR_BUILD_ROAD, -7);
-        assert_eq!(road_build_cost(&s, RoadType::ROADTYPE_ROAD), -3);
-        assert_eq!(road_clear_cost(&s, RoadType::ROADTYPE_ROAD), -25);
+        assert_eq!(road_build_cost(RoadType::ROADTYPE_ROAD), -3);
+        assert_eq!(road_clear_cost(RoadType::ROADTYPE_ROAD), -25);
         set_price(PR_BUILD_ROAD, i64::MAX);
         assert_eq!(
-            road_build_cost(&s, RoadType::ROADTYPE_TRAM),
+            road_build_cost(RoadType::ROADTYPE_TRAM),
             1_152_921_504_606_846_975
         );
         assert_eq!(
-            road_clear_cost(&s, RoadType::ROADTYPE_TRAM),
+            road_clear_cost(RoadType::ROADTYPE_TRAM),
             -864_691_128_455_135_258
         );
         set_price(PR_BUILD_ROAD, i64::MIN);
         assert_eq!(
-            road_build_cost(&s, RoadType::ROADTYPE_TRAM),
+            road_build_cost(RoadType::ROADTYPE_TRAM),
             -1_152_921_504_606_846_976
         );
         assert_eq!(
-            road_clear_cost(&s, RoadType::ROADTYPE_TRAM),
+            road_clear_cost(RoadType::ROADTYPE_TRAM),
             864_691_128_455_135_205
         );
         set_price(PR_BUILD_ROAD, saved.0);
         set_price(PR_CLEAR_ROAD, saved.1);
-        exchange_roadtypes_road(saved.2);
-        exchange_roadtypes_tram(saved.3);
     }
 }
 
@@ -1059,22 +1022,6 @@ mod startup_tests {
     extern "C" fn no_client(_: u32) -> *mut std::ffi::c_void {
         std::ptr::null_mut()
     }
-    extern "C" fn no_rail_type_info(
-        _: crate::rail_type::RailType,
-    ) -> *const crate::rail::RailTypeInfo {
-        std::ptr::null()
-    }
-    extern "C" fn no_rail_label(_: *const crate::rail::RailTypeInfo) -> u32 {
-        0
-    }
-    extern "C" fn no_road_info(_: crate::road_type::RoadType) -> *const crate::road::RoadTypeInfo {
-        std::ptr::null()
-    }
-    extern "C" fn no_road_label(
-        _: *const crate::road::RoadTypeInfo,
-    ) -> crate::road_type::RoadTypeLabel {
-        crate::road_type::RoadTypeLabel::from_base(0)
-    }
 
     extern "C" fn networking() -> bool {
         NETWORKING.get()
@@ -1202,8 +1149,6 @@ mod startup_tests {
             command_post,
             network_client_info: no_client,
             type_availability,
-            rail_type_info: no_rail_type_info,
-            rail_type_label: no_rail_label,
             movement: leak(crate::movement::MovementServices { ..MOVEMENT }),
             ..SHARED
         })
@@ -1242,8 +1187,6 @@ mod startup_tests {
             types: leak(crate::type_availability::Services {
                 capabilities,
                 shared,
-                road_info: no_road_info,
-                road_label: no_road_label,
                 ..TYPE_AVAILABILITY
             }),
             ..ENGINE

@@ -12,7 +12,6 @@ use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::testing::set_price;
 use crate::economy_type::Price;
 use crate::landscape_cmd::fixture::Commands;
-use crate::road::RoadTypeInfo;
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadType, RoadTypes};
 use crate::strings_type::StringID;
 use crate::table::strings::{
@@ -34,19 +33,8 @@ const fn at(x: u32, y: u32) -> TileIndex {
 #[test]
 #[expect(unsafe_code, reason = "writes the fixture's own company")]
 fn a_nested_road_checks_the_tile_and_the_money() {
-    extern "C" fn road_info(_: RoadType) -> *const RoadTypeInfo {
-        std::ptr::dangling()
-    }
-    extern "C" fn cost_multiplier(_: *const RoadTypeInfo) -> u16 {
-        8
-    }
     let stations = TestStations::new();
     let c = Commands::new((6, 6), &stations, |_| {});
-    c.set_types(&crate::type_availability::Services {
-        road_info,
-        road_cost_multiplier: cost_multiplier,
-        ..crate::test_tables::TYPE_AVAILABILITY
-    });
     // SAFETY: The fixture's live record, which nothing borrows.
     unsafe { (*c.company(0)).avail_roadtypes = RoadTypes::from_base(1) };
     set_price(Price::PR_BUILD_ROAD, 100);

@@ -2,8 +2,8 @@
 
 `ci.py reviewer PR KIND` prints the `delegate_task` call that starts one
 reviewer: the review row's default model, provider and effort from docs/team.md's
-role table (Roles and models), worktree isolation and the fixed message of
-docs/implementer-brief.md. Before printing it, the command counts the PR's
+role table (Roles and models), worktree isolation and a fixed message for its
+kind. Before printing it, the command counts the PR's
 reviews, from the reports on GitHub and the starts it printed in this checkout,
 and refuses a review beyond what docs/workflow.md's Review gives a PR: a second
 whole-PR review of one kind, a second re-check after an accepted one, or any
@@ -29,11 +29,13 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 from collections.abc import Generator, Iterable, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import cache
 from pathlib import Path
 from typing import TypedDict
 
@@ -53,7 +55,7 @@ SCOPED = {"base": "behaviour", "simulation": "behaviour", "records": "porting"}
 FIRST_STAGE = ("behaviour", "porting")
 # The first stage's parallel reviews are one round, each later review another.
 ROUNDS = 3
-GAME_CODE = ("src/", "rust/")
+PROTECTED = "origin/rust-migration"
 # A first-stage name, including legacy numbered names.
 FIRST = re.compile(r"(behaviour|porting)(?:-\d+)?")
 PROVIDERS = {
@@ -63,8 +65,8 @@ PROVIDERS = {
 }
 CELL = re.compile(r"`([^`]+)`,\s*([a-z]+)")
 HELP = """Print the delegate_task call that starts one reviewer of a PR, on the
-review row of docs/team.md with the fixed message of docs/implementer-brief.md,
-or refuse a review beyond the PR's limits (--override passes any limit).
+review row of docs/team.md with a fixed message for its kind, or refuse a
+review beyond the PR's limits (--override passes any limit).
 KIND is behaviour or porting (the first stage), recheck, or a scoped review:
 base (a base update's conflicts), simulation (a CI-found simulation fix) or
 records (the acceptance of any pending cleanup record or unsafe_code item at the head)."""
@@ -515,11 +517,30 @@ def pull_files(repository: str, pr: int) -> list[str]:
     return [item["filename"] for page in pages for item in page]
 
 
-def first_stage(files: list[str]) -> tuple[str, ...]:
+@cache
+def changes_game_rust(head: str) -> bool:
+    """Whether a commit changes more than test code under rust/. One this clone
+    lacks, or whose files cannot be read, is taken to. The check runs as its own
+    process: its parser dependencies re-execute the importing process under uv."""
+    script = vcs.ROOT / "tools/code-standards-inventory.py"
+    command = [sys.executable, str(script), "--game-code", PROTECTED, "--head", head]
+    done = subprocess.run(command, capture_output=True, text=True, check=False)
+    if done.returncode:
+        reason = (done.stderr.strip().splitlines() or ["no output"])[-1]
+        print(f"rust/ at {head[:10]} counted as game code: {reason}", file=sys.stderr)
+        return True
+    return bool(json.loads(done.stdout))
+
+
+def first_stage(files: list[str], head: str) -> tuple[str, ...]:
     """Behaviour and porting for a PR that changes game code, behaviour alone
-    for one that changes only tools, CI or records (docs/workflow.md, Review)."""
-    game = any(name.startswith(GAME_CODE) for name in files)
-    return FIRST_STAGE if game else ("behaviour",)
+    for one that changes only tools, CI, records or the tests under rust/
+    (docs/workflow.md, Review)."""
+    if any(name.startswith("src/") for name in files):
+        return FIRST_STAGE
+    if any(name.startswith("rust/") for name in files) and changes_game_rust(head):
+        return FIRST_STAGE
+    return ("behaviour",)
 
 
 def posting(item: status_comment.Comment | review_report.Review) -> Posted:
@@ -543,7 +564,7 @@ def read_reviews(repository: str, pr: int) -> Facts:
     # text under a header is no review.
     posted = {item["html_url"]: posting(item) for item in [*comments, *submitted]}
     earlier = reviews(pr, found, started(pr), posted)
-    return Facts(head, earlier, first_stage(pull_files(repository, pr)))
+    return Facts(head, earlier, first_stage(pull_files(repository, pr), head))
 
 
 def show(pr: int, facts: Facts) -> None:

@@ -743,7 +743,7 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
 
     // Fill rail type label temporary data for default trains
     for e in iterate_type(engine.capabilities, VehicleType::VEH_TRAIN) {
-        crate::engine_loading::fill_rail_type_labels(engine, e);
+        crate::engine_loading::fill_rail_type_labels(e);
     }
 
     // Reset GRM reservations
@@ -2160,9 +2160,8 @@ pub(crate) fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
 
         // Rail track type cost factors
         0x8F => {
-            let rail = s.types().rail();
             let set = |rt: RailType, value: u32| {
-                (rail.set_cost_multiplier)((rail.spec)(rt), value as u16);
+                crate::type_registry::railtypes(rt).set_cost_multiplier(value as u16);
             };
             set(RailType::RAILTYPE_RAIL, gb(res, 0, 8));
             if s.shared().settings().disable_elrails() {

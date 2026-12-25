@@ -30,7 +30,7 @@ pub fn has_road_type_avail(s: &Services, company: CompanyID, roadtype: RoadType)
         || (s.environment().editor)()
         || crate::genworld::generating()
     {
-        let rti = get_road_type_info(s, roadtype);
+        let rti = get_road_type_info(roadtype);
         if rti.label().base() == 0 {
             return false;
         }
@@ -80,25 +80,17 @@ pub extern "C" fn openttd_rust_val_road_type(shared: &Shared, rt: u8) -> u8 {
     u8::from(val_param_road_type(shared, RoadType::from_underlying(rt)))
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_add_date_road_types(s: &Services, current: u64, date: i32) -> u64 {
-    add_date_introduced_road_types(
-        s,
-        RoadTypes::from_base(current),
-        CalendarDate::from_base(date),
-    )
-    .base()
+pub extern "C" fn openttd_rust_add_date_road_types(current: u64, date: i32) -> u64 {
+    add_date_introduced_road_types(RoadTypes::from_base(current), CalendarDate::from_base(date))
+        .base()
 }
 /// `AddDateIntroducedRoadTypes`: add the road types that are to be introduced at the given
 /// date to `current`, the currently available roadtypes.
-pub fn add_date_introduced_road_types(
-    s: &Services,
-    mut current: RoadTypes,
-    date: CalendarDate,
-) -> RoadTypes {
+pub fn add_date_introduced_road_types(mut current: RoadTypes, date: CalendarDate) -> RoadTypes {
     loop {
         let mut rts = current;
         for rt in RoadType::range(RoadType::ROADTYPE_BEGIN, RoadType::ROADTYPE_END) {
-            let rti = get_road_type_info(s, rt);
+            let rti = get_road_type_info(rt);
             /* Unused road type. */
             if rti.label().base() == 0 {
                 continue;
@@ -153,7 +145,7 @@ fn engine_road_types(s: &Services, company: Option<CompanyID>, introduces: bool)
         let roadtype = engine.road_veh_info().roadtype();
         native_check!(roadtype < RoadType::ROADTYPE_END);
         rts = rts.with(if introduces {
-            get_road_type_info(s, roadtype).introduces_roadtypes()
+            get_road_type_info(roadtype).introduces_roadtypes()
         } else {
             RoadTypes::from_element(roadtype)
         });
@@ -173,7 +165,7 @@ pub extern "C" fn openttd_rust_company_road_types(
 pub fn get_company_road_types(s: &Services, company: CompanyID, introduces: bool) -> RoadTypes {
     let rts = engine_road_types(s, Some(company), introduces);
     if introduces {
-        return add_date_introduced_road_types(s, rts, crate::timer_game_common::calendar_date());
+        return add_date_introduced_road_types(rts, crate::timer_game_common::calendar_date());
     }
     rts
 }
@@ -186,7 +178,7 @@ pub extern "C" fn openttd_rust_road_types(s: &Services, introduces: bool) -> u64
 pub fn get_road_types(s: &Services, introduces: bool) -> RoadTypes {
     let rts = engine_road_types(s, None, introduces);
     if introduces {
-        return add_date_introduced_road_types(s, rts, CalendarTime::MAX_DATE);
+        return add_date_introduced_road_types(rts, CalendarTime::MAX_DATE);
     }
     rts
 }
@@ -218,7 +210,7 @@ mod tests {
     use crate::engine_type::EngineID;
     use crate::road_type::RoadTypeLabel;
     use crate::test_kit::{TestEngines, leak};
-    use std::cell::{Cell, RefCell};
+    use std::cell::Cell;
 
     /// One fixture road type's members.
     #[derive(Clone, Copy, Default)]
@@ -229,33 +221,9 @@ mod tests {
         introduces: u64,
         flags: u8,
     }
+    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
-        static TYPES: RefCell<[Info; 64]> = const {
-            RefCell::new([Info { label: 0, date: 0, required: 0, introduces: 0, flags: 0 }; 64])
-        };
         static EDITOR: Cell<bool> = const { Cell::new(false) };
-    }
-    /// The record of the type that the handle holds as its address.
-    fn read(rti: *const crate::road::RoadTypeInfo) -> Info {
-        TYPES.with_borrow(|types| types[rti.addr()])
-    }
-    extern "C" fn road_info(rt: RoadType) -> *const crate::road::RoadTypeInfo {
-        std::ptr::without_provenance(usize::from(rt.to_underlying()))
-    }
-    extern "C" fn label(rti: *const crate::road::RoadTypeInfo) -> RoadTypeLabel {
-        RoadTypeLabel::from_base(read(rti).label)
-    }
-    extern "C" fn date(rti: *const crate::road::RoadTypeInfo) -> CalendarDate {
-        CalendarDate::from_base(read(rti).date)
-    }
-    extern "C" fn required(rti: *const crate::road::RoadTypeInfo) -> RoadTypes {
-        RoadTypes::from_base(read(rti).required)
-    }
-    extern "C" fn introduces(rti: *const crate::road::RoadTypeInfo) -> RoadTypes {
-        RoadTypes::from_base(read(rti).introduces)
-    }
-    extern "C" fn flags(rti: *const crate::road::RoadTypeInfo) -> crate::road::RoadTypeFlags {
-        crate::road::RoadTypeFlags::from_base(read(rti).flags)
     }
     extern "C" fn editor() -> bool {
         EDITOR.get()
@@ -268,9 +236,13 @@ mod tests {
         engines: &TestEngines,
         companies: &'static crate::test_kit::TestCompanies,
     ) -> &'static Services {
-        TYPES.set([Info::default(); 64]);
         for &(rt, info) in types {
-            TYPES.with_borrow_mut(|t| t[usize::from(rt)] = info);
+            let rti = crate::type_registry::roadtypes(RoadType::from_underlying(rt));
+            rti.set_label(RoadTypeLabel::from_base(info.label));
+            rti.set_introduction_date(CalendarDate::from_base(info.date));
+            rti.set_introduction_required_roadtypes(RoadTypes::from_base(info.required));
+            rti.set_introduces_roadtypes(RoadTypes::from_base(info.introduces));
+            rti.set_flags(crate::road::RoadTypeFlags::from_base(info.flags));
         }
         let settings = leak(crate::settings_type::SettingAddresses {
             landscape: leak(0),
@@ -286,17 +258,10 @@ mod tests {
                 freeform_edges: editor,
             }),
             identity: companies.identity(&crate::test_tables::COMPANY_IDENTITY),
-            road_flags: flags,
-            road_info,
-            road_introduces_roadtypes: introduces,
-            road_introduction_date: date,
-            road_introduction_required_roadtypes: required,
-            road_label: label,
             shared: leak(Shared {
                 settings,
                 ..crate::test_tables::SHARED
             }),
-            ..crate::test_tables::TYPE_AVAILABILITY
         })
     }
     fn set(bits: &[u8]) -> RoadTypes {
@@ -338,9 +303,9 @@ mod tests {
             types.push(dated(rt, TODAY, &[rt + 1]));
         }
         let companies = crate::test_kit::TestCompanies::new().leak();
-        let s = tables(&types, &TestEngines::new(), companies);
+        tables(&types, &TestEngines::new(), companies);
         let add = |current: &[u8], day| {
-            add_date_introduced_road_types(s, set(current), CalendarDate::from_base(day))
+            add_date_introduced_road_types(set(current), CalendarDate::from_base(day))
         };
         let chain = set(&(58..=LAST).collect::<Vec<_>>());
         assert_eq!(add(&[0], TODAY), chain.with(set(&[0, 51])));

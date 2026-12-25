@@ -115,7 +115,6 @@ static void DestroySnowLine(SnowLine *record) noexcept { delete record; }
 static uint32_t SharedRandom(void *) noexcept { return Random(); }
 void OpenTTDAssertTownGenerationContext() noexcept { assert(_game_mode == GM_EDITOR || _generating_world); }
 
-static bool Shared_road_powered(uint8_t from, uint8_t to) noexcept { return HasPowerOnRoad(static_cast<RoadType>(from), static_cast<RoadType>(to)); }
 
 
 
@@ -177,28 +176,11 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.tick_counter = openttd_orders_tick_counter,
 	/* Map reads and writes. */
 	.apply_foundation = RustApplyFoundation,
-	/* Rail types. */
-	.rail_type_acceleration_type = [](const RailTypeInfo *rti) noexcept { return to_underlying(rti->acceleration_type); },
-	.rail_type_badges = [](const RailTypeInfo *rti) noexcept { return RustSpecBadgeView(rti); },
-	.rail_type_compatible_railtypes = [](const RailTypeInfo *rti) noexcept { return rti->compatible_railtypes.base(); },
-	.rail_type_cost_multiplier = [](const RailTypeInfo *rti) noexcept { return rti->cost_multiplier; },
-	.rail_type_curve_speed = [](const RailTypeInfo *rti) noexcept { return rti->curve_speed; },
-	.rail_type_flags = [](const RailTypeInfo *rti) noexcept { return rti->flags.base(); },
-	.rail_type_info = [](RailType rt) noexcept { return GetRailTypeInfo(rt); },
-	.rail_type_introduces_railtypes = [](const RailTypeInfo *rti) noexcept { return rti->introduces_railtypes.base(); },
-	.rail_type_introduction_date = [](const RailTypeInfo *rti) noexcept { return rti->introduction_date.base(); },
-	.rail_type_introduction_required_railtypes = [](const RailTypeInfo *rti) noexcept { return rti->introduction_required_railtypes.base(); },
-	.rail_type_label = [](const RailTypeInfo *rti) noexcept { return rti->label; },
-	.rail_type_maintenance_multiplier = [](const RailTypeInfo *rti) noexcept { return rti->maintenance_multiplier; },
-	.rail_type_max_speed = [](const RailTypeInfo *rti) noexcept { return rti->max_speed; },
-	.rail_type_powered_railtypes = [](const RailTypeInfo *rti) noexcept { return rti->powered_railtypes.base(); },
-	.road_powered = Shared_road_powered,
 	/* Stations and waypoints. */
 	.station_pool = &_station_pool.descriptor,
 	/* Vehicles. */
 	.vehicle_next = RustNextVehicle,
 	/* NewGRF files and callbacks. */
-	.badge_list_assign = [](std::vector<BadgeID> *badges, const BadgeID *ids, size_t count) noexcept { /* An empty Rust list hands over a dangling pointer: form no range from it. */ if (count == 0) { badges->clear(); } else { badges->assign(ids, ids + count); } },
 	.get_error_message_from_location_callback_result = [](OpenTTDCommandCost *out, uint16_t cb_res, const int32_t *textstack, size_t textstack_len, const GRFFile *grffile, StringID default_error) noexcept { *reinterpret_cast<CommandCost *>(out) = GetErrorMessageFromLocationCallbackResult(cb_res, {textstack, textstack_len}, grffile, default_error); },
 	.sort_cargo_specs = SortCargoSpecs,
 	.sound_data_assign = [](SoundEntry *target, const SoundEntry *source) noexcept { target->data = source->data; },

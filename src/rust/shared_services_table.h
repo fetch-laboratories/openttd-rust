@@ -62,7 +62,6 @@ struct OpenTTDMovementServices;
 struct GRFFile;
 struct OpenTTDCommandPostServices;
 struct OpenTTDCompanyIdentityServices;
-class RailTypeInfo;
 struct OpenTTDSharedServices {
 	/* The entry's context and random draw. */
 	void *context;
@@ -90,29 +89,11 @@ struct OpenTTDSharedServices {
 	uint64_t (*tick_counter)() noexcept OPENTTD_SERVICE_DEFAULT(tick_counter);
 	/* Map reads and writes. */
 	OpenTTDFoundationSlope (*apply_foundation)(Foundation, Slope) noexcept OPENTTD_SERVICE_DEFAULT(apply_foundation);
-	/* Rail types. */
-	uint8_t (*rail_type_acceleration_type)(const RailTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(rail_type_acceleration_type);
-	OpenTTDBadgeSpan (*rail_type_badges)(const RailTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(rail_type_badges);
-	uint64_t (*rail_type_compatible_railtypes)(const RailTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(rail_type_compatible_railtypes);
-	uint16_t (*rail_type_cost_multiplier)(const RailTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(rail_type_cost_multiplier);
-	uint8_t (*rail_type_curve_speed)(const RailTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(rail_type_curve_speed);
-	uint8_t (*rail_type_flags)(const RailTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(rail_type_flags);
-	const RailTypeInfo *(*rail_type_info)(RailType) noexcept OPENTTD_SERVICE_DEFAULT(rail_type_info);
-	uint64_t (*rail_type_introduces_railtypes)(const RailTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(rail_type_introduces_railtypes);
-	int32_t (*rail_type_introduction_date)(const RailTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(rail_type_introduction_date);
-	uint64_t (*rail_type_introduction_required_railtypes)(const RailTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(rail_type_introduction_required_railtypes);
-	uint32_t (*rail_type_label)(const RailTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(rail_type_label);
-	uint16_t (*rail_type_maintenance_multiplier)(const RailTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(rail_type_maintenance_multiplier);
-	uint16_t (*rail_type_max_speed)(const RailTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(rail_type_max_speed);
-	uint64_t (*rail_type_powered_railtypes)(const RailTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(rail_type_powered_railtypes);
-	/* Road. */
-	bool (*road_powered)(uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(road_powered);
 	/* Stations and waypoints. */
 	const RustPoolDescriptor *const *station_pool = nullptr; ///< &_station_pool.descriptor.
 	/* Vehicles. */
 	OpenTTDVehicle *(*vehicle_next)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(vehicle_next);
 	/* NewGRF files and callbacks. */
-	void (*badge_list_assign)(std::vector<BadgeID> *, const BadgeID *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(badge_list_assign);
 	void (*get_error_message_from_location_callback_result)(OpenTTDCommandCost *, uint16_t, const int32_t *, size_t, const GRFFile *, StringID) noexcept OPENTTD_SERVICE_DEFAULT(get_error_message_from_location_callback_result);
 	void (*sort_cargo_specs)(const CargoSpec **, size_t) noexcept OPENTTD_SERVICE_DEFAULT(sort_cargo_specs); ///< std::sort with CargoSpecClassSorter; growth record: retires with the strings' owner (phase 4).
 	void (*sound_data_assign)(SoundEntry *, const SoundEntry *) noexcept OPENTTD_SERVICE_DEFAULT(sound_data_assign);

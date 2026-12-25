@@ -6,7 +6,7 @@ use super::*;
 use crate::landscape_type::{LandscapeType, LandscapeTypes};
 use crate::news_func::testing::{Effect as News, Param, encoded};
 use crate::rail_type::RailType;
-use crate::road_type::{RoadTypeLabel, RoadTypes};
+use crate::road_type::RoadTypes;
 use crate::script_event::ScriptEventType;
 use crate::window_func::testing::Effect as Window;
 use std::cell::{Cell, RefCell};
@@ -88,26 +88,6 @@ extern "C" fn vehicle_resolver() -> *const crate::newgrf_vehicle::Services {
     const TABLE: crate::newgrf_vehicle::Services = crate::newgrf_vehicle::TEST_TABLE;
     &raw const *Box::leak(Box::new(TABLE))
 }
-/// The type's number as the address of its record: null for type 0.
-extern "C" fn rail_type_info(rt: RailType) -> *const crate::rail::RailTypeInfo {
-    ptr::without_provenance(usize::from(rt.to_underlying()))
-}
-/// Each type introduces itself.
-extern "C" fn introduces_railtypes(rti: *const crate::rail::RailTypeInfo) -> u64 {
-    1 << rti.addr()
-}
-extern "C" fn no_rail_label(_: *const crate::rail::RailTypeInfo) -> u32 {
-    0
-}
-extern "C" fn road_info(rt: RoadType) -> *const crate::road::RoadTypeInfo {
-    ptr::without_provenance(usize::from(rt.to_underlying()))
-}
-extern "C" fn introduces_roadtypes(rti: *const crate::road::RoadTypeInfo) -> RoadTypes {
-    RoadTypes::from_base(1 << rti.addr())
-}
-extern "C" fn no_road_label(_: *const crate::road::RoadTypeInfo) -> RoadTypeLabel {
-    RoadTypeLabel::from_base(0)
-}
 extern "C" fn add_remove(r#type: VehicleType) {
     push(Call::AddRemoveEngineFromAutoreplaceAndBuildWindows(r#type));
 }
@@ -129,6 +109,13 @@ fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'sta
     crate::window_func::testing::observe(Some(on_window));
     crate::news_func::testing::observe(Some(on_news));
     calls();
+    // Each type introduces itself, and none has a label.
+    for rt in RailType::range(RailType::RAILTYPE_BEGIN, RailType::RAILTYPE_END) {
+        crate::type_registry::railtypes(rt).set_introduces_railtypes(RailTypes::from_element(rt));
+    }
+    for rt in RoadType::range(RoadType::ROADTYPE_BEGIN, RoadType::ROADTYPE_END) {
+        crate::type_registry::roadtypes(rt).set_introduces_roadtypes(RoadTypes::from_element(rt));
+    }
     let engine_pool = ENGINES.with_borrow_mut(|pool| {
         pool.clear();
         for (id, engine) in (0_u16..).zip(engines) {
@@ -175,9 +162,6 @@ fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'sta
             vehicle_next,
             current_company,
             company_identity: crate::test_kit::company_identity,
-            rail_type_info,
-            rail_type_introduces_railtypes: introduces_railtypes,
-            rail_type_label: no_rail_label,
             ..crate::test_tables::SHARED
         }));
     let vehicles = Box::leak(Box::new(crate::vehicle::VehicleServices {
@@ -200,9 +184,6 @@ fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'sta
     let types = Box::leak(Box::new(crate::type_availability::Services {
         capabilities,
         identity,
-        road_info,
-        road_introduces_roadtypes: introduces_roadtypes,
-        road_label: no_road_label,
         shared,
         ..crate::test_tables::TYPE_AVAILABILITY
     }));

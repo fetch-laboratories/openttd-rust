@@ -126,12 +126,9 @@ mod controller {
     };
     const BUS_CARGO: u8 = 0;
     const TRUCK_CARGO: u8 = 1;
-    /// The default road type table's classification, `ROADTYPE_ROAD` a road type and
-    /// `ROADTYPE_TRAM` a tram type, until dropped,
-    /// which restores the previous masks. Of the fixture's cargoes, [`BUS_CARGO`] is passengers
-    /// and [`TRUCK_CARGO`] is mail.
+    /// The default road types. Of the fixture's cargoes, [`BUS_CARGO`] is passengers and
+    /// [`TRUCK_CARGO`] is mail.
     struct DefaultRoadTypes {
-        _masks: crate::type_registry::DefaultRoadTypeMasks,
         _registry: crate::cargo_registry::TestCargoRegistry,
     }
     impl DefaultRoadTypes {
@@ -140,8 +137,8 @@ mod controller {
                 classes: crate::cargotype::CargoClasses::from_element(class),
                 ..crate::cargotype::CargoSpec::DEFAULT
             };
+            crate::type_registry::reset_types();
             Self {
-                _masks: crate::type_registry::DefaultRoadTypeMasks::new(),
                 _registry: crate::cargo_registry::TestCargoRegistry::new()
                     .spec(BUS_CARGO, cargo(crate::cargotype::CargoClass::Passengers))
                     .spec(TRUCK_CARGO, cargo(crate::cargotype::CargoClass::Mail)),
@@ -1033,8 +1030,6 @@ mod controller {
     }
 
     thread_local! {
-        /// The road speed reads of the search's followed tiles since the last reset.
-        static FOLLOWED: Cell<u32> = const { Cell::new(0) };
         /// The orders marked dirty by the service handler since the last reset.
         static DEPOT_ORDERS: Cell<u32> = const { Cell::new(0) };
         /// The serviced vehicle, and its view window's number.
@@ -1048,11 +1043,6 @@ mod controller {
             companies.identity(&crate::test_tables::COMPANY_IDENTITY)
         };
         static SERVICE_PENALTY: Cell<u32> = const { Cell::new(0) };
-    }
-    /// `GetRoadTypeInfo(rt)->max_speed` of a followed tile: counted, no limit.
-    extern "C" fn service_road_type_speed(_: crate::road_type::RoadType) -> u16 {
-        FOLLOWED.set(FOLLOWED.get() + 1);
-        0
     }
     extern "C" fn service_company() -> *const crate::company::Services {
         thread_local! {
@@ -1125,7 +1115,6 @@ mod controller {
             ..crate::settings_type::SettingAddresses::NULL
         }));
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
-            road_type_speed: service_road_type_speed,
             ..crate::test_tables::MOVEMENT
         }));
         let shared: &'static crate::services::Services =
@@ -1191,8 +1180,7 @@ mod controller {
     /// (`TRACKDIR_X_NE`); the depot's south-west entrance faces it. With the depot one
     /// tile on, at cost 100, a penalty of 99 orders nothing and 100 orders the depot.
     /// With the depot three tiles on, a penalty of 150 ends the search on the second
-    /// road tile (cost 200) before following it, where an unlimited search follows on
-    /// to the depot: the road speed of each followed tile counts the follows.
+    /// road tile (cost 200), where an unlimited search follows on to the depot.
     #[test]
     #[allow(
         unsafe_code,
@@ -1253,7 +1241,6 @@ mod controller {
         /* A stopped vehicle with no order heading north-east, due for service. */
         let day = |f: &mut Fixture, penalty: u32| {
             SERVICE_PENALTY.set(penalty);
-            FOLLOWED.set(0);
             DEPOT_ORDERS.set(0);
             // SAFETY: The fixture's live record and owners.
             unsafe {
@@ -1285,9 +1272,9 @@ mod controller {
             TileIndex::from_base(42),
             "a penalty below the depot's cost"
         );
-        assert_eq!((DEPOT_ORDERS.get(), FOLLOWED.get()), (0, 0));
+        assert_eq!(DEPOT_ORDERS.get(), 0);
         assert_eq!(day(&mut f, 100), VEHICLE_TILE - 1, "a penalty covering it");
-        assert_eq!((DEPOT_ORDERS.get(), FOLLOWED.get()), (1, 0));
+        assert_eq!(DEPOT_ORDERS.get(), 1);
 
         /* The depot three tiles on costs 300. */
         road(
@@ -1307,22 +1294,13 @@ mod controller {
             TileIndex::from_base(42),
             "the search stops at its limit"
         );
-        assert_eq!(
-            (DEPOT_ORDERS.get(), FOLLOWED.get()),
-            (0, 1),
-            "one tile is followed before the second exceeds the penalty"
-        );
-        FOLLOWED.set(0);
+        assert_eq!(DEPOT_ORDERS.get(), 0);
         let part = f.part();
         let unlimited = f.game().find_closest_road_depot(part, 0);
         assert_eq!(
             (unlimited.tile, unlimited.best_length),
             (VEHICLE_TILE - 3, 300),
             "an unlimited search reaches the depot"
-        );
-        assert!(
-            FOLLOWED.get() > 1,
-            "an unlimited search follows past the limited one's last tile"
         );
         assert_eq!(crate::services_assert::failure_count(), 0);
         crate::window_func::testing::observe(None);

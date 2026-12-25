@@ -326,7 +326,6 @@ pub(crate) fn can_run_on_rail(
     }
 
     crate::rail::is_compatible_rail_types(
-        s.command.shared,
         e.rail_veh_info().railtypes(),
         script_rail::game_rail_type(track_rail_type),
     )
@@ -349,7 +348,6 @@ pub(crate) fn has_power_on_rail(
     }
 
     crate::rail::has_power_on_rail_types(
-        s.command.shared,
         e.rail_veh_info().railtypes(),
         script_rail::game_rail_type(track_rail_type),
     )
@@ -369,7 +367,6 @@ pub(crate) fn has_power_on_road(s: &Services, engine_id: EngineID, road_type: Ro
     }
 
     crate::road::has_power_on_road(
-        s.command.shared,
         e.road_veh_info().roadtype(),
         script_road::game_road_type(road_type),
     )

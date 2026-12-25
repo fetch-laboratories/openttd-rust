@@ -2,7 +2,9 @@
 
 A lower PR is one whose commits another PR, the upper one, contains. While it is
 in the merge queue, the upper PR's base-relative gates compare with its head
-(`gate_base`), so the upper PR answers for its own change only.
+(`gate_base`), so the upper PR answers for its own change only. A gate run here,
+as preflight runs it, already does so while the lower PR is only open (#1449);
+Quick, the queue and `ci.py enqueue` wait until it is queued.
 
 The queue groups `ALLGREEN`, but that does not keep the lower PR's commits out
 when the lower PR leaves: the upper head contains them, its rebuilt group has the
@@ -163,14 +165,34 @@ def own_heads(run: Git, head: str, remote: Remote, event: str) -> set[str]:
     return own | {remote.pulls.get(int(number or 0), "")}
 
 
-def lower_heads(run: Git, base: str, head: str, event: str) -> tuple[list[str], str]:
+def open_pulls(numbers: Iterable[int]) -> list[int]:
+    """Those of the PRs that are open. The remote also lists closed ones' heads.
+    Where GitHub cannot be asked, none: the gate then counts their changes too."""
+    try:
+        return [
+            n
+            for n in numbers
+            if json.loads(vcs.gh("api", f"repos/{{owner}}/{{repo}}/pulls/{n}"))["state"]
+            == "open"
+        ]
+    except (OSError, subprocess.CalledProcessError, ValueError) as error:
+        print(f"open PRs below this one not read: {error}", file=sys.stderr)
+        return []
+
+
+def lower_heads(
+    run: Git, base: str, head: str, event: str, unqueued: bool
+) -> tuple[list[str], str]:
     """What the change stacks on beyond `base`, with a description: the heads of
-    queued PRs it contains and, where it contains a PR merged since `base`, its
-    merge bases with the live protected tip."""
+    queued PRs it contains, with `unqueued` those of open ones too, and, where it
+    contains a PR merged since `base`, its merge bases with the live protected tip.
+    A head on the protected branch is no PR's: it stacks on nothing, so that a gate
+    can measure the window from `base` to it."""
     mine = commits(run, head, f"^{base}")
     if not mine or "origin" not in run("remote").split():
         return [], ""
-    remote = read_remote(run, run("rev-parse", "--abbrev-ref", "HEAD").strip())
+    branch = run("rev-parse", "--abbrev-ref", "HEAD").strip()
+    remote = read_remote(run, branch)
     own = own_heads(run, head, remote, event)
     others = {n: s for n, s in remote.pulls.items() if s in mine and s not in own}
     if not others:
@@ -180,6 +202,14 @@ def lower_heads(run: Git, base: str, head: str, event: str) -> tuple[list[str], 
     names = [f"queued #{n}" for n in queued]
     fetch(run, [remote.tip])
     unmerged = commits(run, head, f"^{base}", f"^{remote.tip}")
+    if not unmerged:
+        return [], ""
+    # A detached head names no branch, so its own PR could pass for a lower one.
+    if unqueued and branch != "HEAD":
+        waiting = [n for n, s in others.items() if s in unmerged and n not in queued]
+        opened = open_pulls(waiting)
+        heads += [others[n] for n in opened]
+        names += [f"open #{n}" for n in opened]
     if merged := [n for n, sha in others.items() if sha not in unmerged]:
         heads = [*run("merge-base", "--all", head, remote.tip).split(), *heads]
         names = [*(f"merged #{n}" for n in merged), *names]
@@ -187,11 +217,17 @@ def lower_heads(run: Git, base: str, head: str, event: str) -> tuple[list[str], 
 
 
 def gate_base(
-    base_ref: str, head: str = "HEAD", *, run: Git = vcs.git, announce: bool = False
+    base_ref: str,
+    head: str = "HEAD",
+    *,
+    run: Git = vcs.git,
+    announce: bool = False,
+    queued_only: bool = False,
 ) -> str:
     """The commit a base-relative gate compares with: `vcs.merge_base`, moved up to
-    the PRs this change stacks on. Where they cannot be read or joined the merge
-    base stays, which also counts their changes as this change's."""
+    the PRs this change stacks on. In a GitHub event, or with `queued_only`, those
+    are the queued ones alone. Where they cannot be read or joined the merge base
+    stays, which also counts their changes as this change's."""
     base = vcs.merge_base(base_ref, head, run=run, announce=announce)
     event = os.getenv("GITHUB_EVENT_NAME") or ""
     if event not in STACKING_EVENTS:
@@ -200,7 +236,8 @@ def gate_base(
     if given != base and run("log", "-1", "--format=%ce", given).strip() == JOINED:
         return given
     try:
-        heads, names = lower_heads(run, base, head, event)
+        unqueued = not event and not queued_only
+        heads, names = lower_heads(run, base, head, event, unqueued)
         joined = join(run, base, heads)
     except (subprocess.CalledProcessError, ValueError) as error:
         print(f"PRs below this one not read or joined: {error}", file=sys.stderr)

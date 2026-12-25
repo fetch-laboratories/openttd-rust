@@ -14,7 +14,7 @@
 //! depth plus a `BTreeMap` keyed by the town's address).
 //!
 //! Core types and entry points cover `TownFlag`/`TownFlags`, `TownCouncilAttitudes`,
-//! `TownRatingCheckType`, `TownAction`/`TownActions`, `Leaves`, `RoadChoice`, `CommandResult`,
+//! `TownRatingCheckType`, `TownAction`/`TownActions`, `Leaves`, `CommandResult`,
 //! `BuildTownHouse`, `Engine<'_>`, `RatingChange`, authority checks
 //! (`check_if_authority_allows_new_station`, `check_for_town_rating`, `max_town_noise`), rating
 //! test mode and mutations (`set_town_rating_test_mode`, `change_town_rating`), simulation loops
@@ -654,14 +654,6 @@ fn take_house_candidate(mut random: u32) -> (HouseID, u32) {
     candidates.slots[index] = candidates.slots[candidates.len];
     selected
 }
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct RoadChoice {
-    pub introduction_date: crate::timer_game_calendar::CalendarDate,
-    pub max_speed: u16,
-    pub town_build: bool,
-}
-
 /// `_settings_game.difficulty.town_council_tolerance`, from the settings catalog.
 pub(crate) fn council_tolerance(s: &Services) -> u8 {
     // SAFETY: The catalog addresses the process-wide setting; one field-sized load.
@@ -808,21 +800,30 @@ pub(crate) unsafe fn check_for_town_rating(
     }
 }
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Leaves {
-    pub shared: *const Services,
-    pub environment: crate::services::EnvironmentServices,
-    pub climate: extern "C" fn() -> u8,
-    pub road_info: extern "C" fn(u8) -> RoadChoice,
-    pub terraform_price: extern "C" fn() -> i64,
-    pub exchange_company: extern "C" fn(u32) -> u32,
-
-    /// `Town::UpdateVirtCoord`: resize the sign (label) of the town after it changes.
-    pub update_virt: extern "C" fn(*mut Town),
-    pub build_bridge: extern "C" fn(u32, u32, u32, u32, u32) -> bool,
-    pub build_tunnel: extern "C" fn(u32, u32, u32) -> bool,
-    pub houses: *const house::HouseServices,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The town table.
+    #[derive(Clone, Copy)]
+    "OpenTTDTownLeaves" ["town"] => pub struct Leaves {
+        /// `Command<CMD_BUILD_BRIDGE>::Do` of a road bridge, whether it succeeded.
+        pub build_bridge: extern "C" fn(u32, u32, u32, u32, u32) -> bool,
+        /// `Command<CMD_BUILD_TUNNEL>::Do` of a road tunnel, whether it succeeded.
+        pub build_tunnel: extern "C" fn(u32, u32, u32) -> bool,
+        /// `_settings_game.game_creation.landscape`.
+        pub climate: extern "C" fn() -> u8,
+        /// The environment table.
+        pub environment: crate::services::EnvironmentServices = crate::services::EnvironmentServices::TEST_TABLE,
+        /// Store `_current_company`, returning the previous one.
+        pub exchange_company: extern "C" fn(u32) -> u32,
+        /// The house table.
+        pub houses: *const house::HouseServices,
+        /// The shared table.
+        pub shared: *const Services = &crate::test_tables::SHARED,
+        /// `_price[PR_TERRAFORM]`.
+        pub terraform_price: extern "C" fn() -> i64,
+        /// `Town::UpdateVirtCoord`: resize the sign (label) of the town after it changes.
+        pub update_virt: extern "C" fn(*mut Town),
+    }
 }
 impl Leaves {
     pub(crate) fn shared(&self) -> &Services {
@@ -1279,41 +1280,41 @@ fn engine<'a>(leaves: *const Leaves, services: *const Services) -> Engine<'a> {
         owner: std::ptr::null_mut(),
     }
 }
+/// `GetTownRoadType`: the road type that towns should build at this current
+/// moment. They may have built a different type in the past.
+pub(crate) fn get_town_road_type() -> RoadType {
+    const ASSUME_MAX_SPEED: u16 = 50;
+    let mut best_rt = RoadType::ROADTYPE_ROAD;
+    let mut best_speed = None;
+    for rt in
+        crate::road::get_mask_for_road_tram_type(crate::road_type::RoadTramType::RTT_ROAD).iter()
+    {
+        let rti = crate::road::get_road_type_info(rt);
+        /* Can town build this road. */
+        if !rti.flags().test(RoadTypeFlag::TownBuild) {
+            continue;
+        }
+        /* Not yet introduced at this date. */
+        if crate::timer_game_calendar::is_introduction_date(rti.introduction_date())
+            && rti.introduction_date() > crate::timer_game_common::calendar_date()
+        {
+            continue;
+        }
+        let speed = if rti.max_speed() == 0 {
+            ASSUME_MAX_SPEED
+        } else {
+            rti.max_speed()
+        };
+        if best_speed.is_some_and(|best| speed < best) {
+            continue;
+        }
+        best_rt = rt;
+        best_speed = Some(speed);
+    }
+    best_rt
+}
 /// Town road building (`town_cmd.cpp`).
 impl Engine<'_> {
-    /// `GetTownRoadType`: the road type that towns should build at this current
-    /// moment. They may have built a different type in the past.
-    fn get_town_road_type(&self) -> RoadType {
-        const ASSUME_MAX_SPEED: u16 = 50;
-        let mut best_rt = RoadType::ROADTYPE_ROAD;
-        let mut best_speed = None;
-        for rt in crate::road::get_mask_for_road_tram_type(crate::road_type::RoadTramType::RTT_ROAD)
-            .iter()
-        {
-            let rti = (self.leaves.road_info)(rt.to_underlying());
-            /* Can town build this road. */
-            if !rti.town_build {
-                continue;
-            }
-            /* Not yet introduced at this date. */
-            if crate::timer_game_calendar::is_introduction_date(rti.introduction_date)
-                && rti.introduction_date > crate::timer_game_common::calendar_date()
-            {
-                continue;
-            }
-            let speed = if rti.max_speed == 0 {
-                ASSUME_MAX_SPEED
-            } else {
-                rti.max_speed
-            };
-            if best_speed.is_some_and(|best| speed < best) {
-                continue;
-            }
-            best_rt = rt;
-            best_speed = Some(speed);
-        }
-        best_rt
-    }
     /// `IsNeighbourRoadTile`: check for parallel road inside a given distance.
     /// Assuming a road from (tile - `TileOffsByDiagDir(dir)`) to tile, is there a
     /// parallel road left or right of it within distance `dist_multi`?
@@ -1368,7 +1369,7 @@ impl Engine<'_> {
             /* No, try if we are able to build a road piece there.
              * If that fails clear the land, and if that fails exit.
              * This is to make sure that we can build a road here later. */
-            let rt = self.get_town_road_type();
+            let rt = get_town_road_type();
             let rcmd = if dir == DiagDirection::DIAGDIR_NW || dir == DiagDirection::DIAGDIR_SE {
                 RoadBits::ROAD_Y
             } else {
@@ -1543,7 +1544,7 @@ impl Engine<'_> {
     }
     /// `GrowTownWithRoad`: grow the town with a road piece.
     fn grow_town_with_road(&self, t: TownID, tile: TileIndex, rcmd: RoadBits) -> bool {
-        let rt = self.get_town_road_type();
+        let rt = get_town_road_type();
         self.cmd_build_road(DC_EXECUTE_AUTO_NO_WATER, tile, rcmd, rt, t)
     }
     /// `CanRoadContinueIntoNextTile`: check if a town road can be continued into
@@ -1558,7 +1559,7 @@ impl Engine<'_> {
         let world = self.world();
         let delta = self.map().tile_offs_by_diag_dir(road_dir); // +1 tile in the direction of the road
         let next_tile = tile + delta; // The tile beyond which must be connectable to the target tile
-        let rt = self.get_town_road_type();
+        let rt = get_town_road_type();
         /* Before we try anything, make sure the tile is on the map and not the void. */
         if !self.is_valid_tile(next_tile) {
             return false;
@@ -1716,7 +1717,7 @@ impl Engine<'_> {
         for _times in 0..=22_u8 {
             let bridge_type = self.services.random_range(MAX_BRIDGES - 1);
             /* Can we actually build the bridge? */
-            let rt = self.get_town_road_type();
+            let rt = get_town_road_type();
             if (self.leaves.build_bridge)(
                 tile.base(),
                 bridge_tile.base(),
@@ -1807,7 +1808,7 @@ impl Engine<'_> {
             return false;
         }
         /* Attempt to build the tunnel. Return false if it fails to let the town build a road instead. */
-        let rt = self.get_town_road_type();
+        let rt = get_town_road_type();
         if (self.leaves.build_tunnel)(tile.base(), u32::from(rt.to_underlying()), 0) {
             (self.leaves.build_tunnel)(tile.base(), u32::from(rt.to_underlying()), 1);
             return true;
@@ -1842,12 +1843,9 @@ impl Engine<'_> {
             allow = true;
             let road_rt = world.get_road_type_road(cur_tile);
             if road_rt != RoadType::INVALID_ROADTYPE
-                && !crate::road::get_road_type_info(
-                    crate::type_availability::services(self.services),
-                    road_rt,
-                )
-                .flags()
-                .test(RoadTypeFlag::NoHouses)
+                && !crate::road::get_road_type_info(road_rt)
+                    .flags()
+                    .test(RoadTypeFlag::NoHouses)
             {
                 return true;
             }
@@ -1865,10 +1863,10 @@ impl Engine<'_> {
         }
         /* Allow extending on roadtypes which can be built by town, or if the road type matches the type the town will build. */
         let rt = world.get_road_type_road(tile);
-        crate::road::get_road_type_info(crate::type_availability::services(self.services), rt)
+        crate::road::get_road_type_info(rt)
             .flags()
             .test(RoadTypeFlag::TownBuild)
-            || self.get_town_road_type() == rt
+            || get_town_road_type() == rt
     }
     /// `CanFollowRoad`: whether a road can be followed or is a dead end that can
     /// not be extended to the next tile. This only checks trivial but often cases.
@@ -2289,7 +2287,7 @@ impl Engine<'_> {
                     && world.tile_flat(tile)
                     && self.cmd_landscape_clear(DC_AUTO_NO_WATER, tile).success
                 {
-                    let rt = self.get_town_road_type();
+                    let rt = get_town_road_type();
                     self.cmd_build_road(DC_EXECUTE_AUTO, tile, self.gen_random_road_bits(), rt, t);
                     (self.leaves.exchange_company)(u32::from(cur_company.base()));
                     return true;
@@ -2892,15 +2890,6 @@ pub(crate) unsafe fn tick_all(
     engine.road = road;
     engine.on_tick_town();
 }
-/// `GetTownRoadType`: the direct Rust entry.
-/// # Safety
-/// Both tables are the live process-lifetime town tables.
-pub(crate) unsafe fn get_town_road_type(
-    leaves: *const Leaves,
-    services: *const Services,
-) -> RoadType {
-    engine(leaves, services).get_town_road_type()
-}
 /// The `SumHistory` specialisation for `Town::SuppliedHistory`.
 impl crate::history::HistoryElement for SuppliedHistory {
     // Original std::accumulate's literal 0 deduces an int accumulator. Each lambda
@@ -3163,11 +3152,6 @@ pub(crate) unsafe fn get_percent_transported(state: *const Town, cargo_type: Car
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDTownRoadChoice" ["probe"] => RoadChoice {
-        introduction_date,
-        max_speed,
-        town_build,
-    };
     "OpenTTDTownStationActivity" ["probe"] => StationActivity {
         time_since_load,
         time_since_unload,
@@ -3177,21 +3161,6 @@ crate::abi::layouts! {
         size,
     };
 
-    "OpenTTDTownLeaves" ["probe"] => crate::town::Leaves {
-        shared,
-
-        environment,
-        climate,
-
-        road_info,
-        terraform_price,
-        exchange_company,
-
-        update_virt,
-        build_bridge,
-        build_tunnel,
-        houses,
-    };
 }
 
 #[cfg(test)]
