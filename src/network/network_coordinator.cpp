@@ -23,6 +23,7 @@
 #include "network_server.h"
 #include "network_stun.h"
 #include "table/strings.h"
+#include "../rust/owned_bytes.h"
 
 #include "../safeguards.h"
 
@@ -180,10 +181,10 @@ bool ClientNetworkCoordinatorSocketHandler::Receive_GC_REGISTER_ACK(Packet &p)
 	/* Schedule sending an update. */
 	this->next_update = std::chrono::steady_clock::now();
 
-	_settings_client.network.server_invite_code = p.Recv_string(NETWORK_INVITE_CODE_LENGTH);
-	_settings_client.network.server_invite_code_secret = p.Recv_string(NETWORK_INVITE_CODE_SECRET_LENGTH);
+	RustBytesAssign(_settings_client.network.server_invite_code, p.Recv_string(NETWORK_INVITE_CODE_LENGTH));
+	RustBytesAssign(_settings_client.network.server_invite_code_secret, p.Recv_string(NETWORK_INVITE_CODE_SECRET_LENGTH));
 	_network_server_connection_type = (ConnectionType)p.Recv_uint8();
-	Debug(net, 9, "Coordinator::Receive_GC_REGISTER_ACK({}, {})", _settings_client.network.server_invite_code, _network_server_connection_type);
+	Debug(net, 9, "Coordinator::Receive_GC_REGISTER_ACK({}, {})", RustBytesView(_settings_client.network.server_invite_code), _network_server_connection_type);
 
 	if (_network_server_connection_type == CONNECTION_TYPE_ISOLATED) {
 		ShowErrorMessage(
@@ -197,7 +198,7 @@ bool ClientNetworkCoordinatorSocketHandler::Receive_GC_REGISTER_ACK(Packet &p)
 	 * _network_server_invite_code contains the current invite code,
 	 * and _settings_client.network.server_invite_code contains the one we will
 	 * attempt to re-use when registering again. */
-	_network_server_invite_code = _settings_client.network.server_invite_code;
+	_network_server_invite_code = RustBytesView(_settings_client.network.server_invite_code);
 
 	SetWindowDirty(WC_CLIENT_LIST, 0);
 
@@ -474,11 +475,11 @@ void ClientNetworkCoordinatorSocketHandler::Register()
 		p->Send_string("");
 		p->Send_string("");
 	} else {
-		p->Send_string(_settings_client.network.server_invite_code);
-		p->Send_string(_settings_client.network.server_invite_code_secret);
+		p->Send_string(RustBytesView(_settings_client.network.server_invite_code));
+		p->Send_string(RustBytesView(_settings_client.network.server_invite_code_secret));
 	}
 
-	Debug(net, 9, "Coordinator::SendRegister({}, {}, {})", _settings_client.network.server_game_type, _settings_client.network.server_port, _settings_client.network.server_invite_code);
+	Debug(net, 9, "Coordinator::SendRegister({}, {}, {})", _settings_client.network.server_game_type, _settings_client.network.server_port, RustBytesView(_settings_client.network.server_invite_code));
 	this->SendPacket(std::move(p));
 }
 

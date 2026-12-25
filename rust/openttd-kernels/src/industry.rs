@@ -42,7 +42,7 @@ use crate::news_type::NewsType;
 use crate::random_func::chance16_i;
 use crate::script_event_types::ScriptEvent;
 use crate::services_assert::native_assert;
-use crate::settings_type::settings_game;
+use crate::settings_type::{settings_client, settings_game};
 use crate::sound_type::SoundFx;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringParameterData::Integer;
@@ -465,7 +465,7 @@ fn produce_industry_goods(i: *mut Industry, svc: &Services) {
         if chance16_i(1, 14, r) {
             let sounds = unsafe { (*indsp).random_sounds.len() } as u16;
             if sounds != 0
-                && svc.shared().settings().ambient()
+                && settings_client().sound.ambient.get()
                 // SAFETY: A live industry under the game-state mutex; field-sized loads of its slots.
         && (0..produced_count(i)).any(|slot| unsafe {
                     (*produced(i, slot)).history[usize::from(LAST_MONTH)].production > 0
@@ -592,7 +592,7 @@ pub(crate) unsafe fn on_tick_industry(services: *const Services) {
         if (*b).sound_ctr != 0 {
             (*b).sound_ctr = (*b).sound_ctr.wrapping_add(1);
             if (*b).sound_ctr == 75 {
-                if s.shared().settings().ambient() {
+                if settings_client().sound.ambient.get() {
                     (s.shared().play_sound)(
                         (*b).sound_tile,
                         u16::from(SoundFx::SND_37_LUMBER_MILL_2.to_underlying()),
@@ -600,7 +600,7 @@ pub(crate) unsafe fn on_tick_industry(services: *const Services) {
                 }
             } else if (*b).sound_ctr == 160 {
                 (*b).sound_ctr = 0;
-                if s.shared().settings().ambient() {
+                if settings_client().sound.ambient.get() {
                     (s.shared().play_sound)(
                         (*b).sound_tile,
                         u16::from(SoundFx::SND_36_LUMBER_MILL_3.to_underlying()),

@@ -3,7 +3,6 @@
 #include "engine_services.h"
 #include "engine_loading_ffi.h"
 #include "services_cargo.h"
-#include "settings_services.h"
 const OpenTTDEngineCapabilitiesServices &GetRustEngineCapabilitiesServices() noexcept
 {
 	static const OpenTTDEngineCapabilitiesServices services{

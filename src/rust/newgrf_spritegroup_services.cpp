@@ -5,7 +5,6 @@
 #include "../newgrf.h"
 #include "../debug.h"
 #include "newgrf_global_ffi.h"
-#include "settings_services.h"
 #include "services_rail.h"
 #include "environment_services.h"
 #include "services_newgrf.h"

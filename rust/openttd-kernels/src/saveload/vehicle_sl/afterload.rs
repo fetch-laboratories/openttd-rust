@@ -460,8 +460,7 @@ fn convert_loaded_vehicles(vs: &VehicleServices) -> Conversion {
             }
 
             let c = CompanyRef::get(shared, v.owner());
-            let settings = (crate::command_post::company(shared).settings)();
-            let interval = company_service_interval(settings, Some(c), v.r#type());
+            let interval = company_service_interval(Some(c), v.r#type());
 
             v.set_service_interval_is_custom(i32::from(v.get_service_interval()) != interval);
             v.set_service_interval_is_percent(read_field!(c.vehicle_defaults(), servint_ispercent));

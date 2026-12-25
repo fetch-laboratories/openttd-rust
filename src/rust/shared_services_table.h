@@ -4,7 +4,6 @@
 #define RUST_SHARED_SERVICES_TABLE_H
 #include "services_ffi.h"
 #include "pool_ffi.h"
-#include "abi-record-setting_addresses.h"
 #include "../newgrf_badge_type.h"
 #include "abi-record-probe.h"
 #include "abi-record-rev.h"
@@ -12,8 +11,6 @@
 #include "../direction_type.h"
 #include "../gfx_type.h"
 
-struct OpenTTDSettingAddresses;
-extern const OpenTTDSettingAddresses _rust_setting_addresses;
 struct Livery;
 enum class LandscapeType : uint8_t;
 enum RailType : uint8_t;
@@ -70,7 +67,6 @@ struct OpenTTDSharedServices {
 	const OpenTTDMovementServices *movement = nullptr;
 	const OpenTTDPbsServices *(*pbs_services)(const OpenTTDSharedServices *) noexcept OPENTTD_SERVICE_DEFAULT(pbs_services);
 	const OpenTTDRoadCommandServices *(*road_commands)() noexcept OPENTTD_SERVICE_DEFAULT(road_commands);
-	const OpenTTDSettingAddresses *settings = nullptr;
 	OpenTTDSnowLineSupport snow_line_support;
 	const OpenTTDStationCatchmentServices *(*station_catchment)() noexcept OPENTTD_SERVICE_DEFAULT(station_catchment);
 	const OpenTTDStationCommandServices *(*station_commands)() noexcept OPENTTD_SERVICE_DEFAULT(station_commands);

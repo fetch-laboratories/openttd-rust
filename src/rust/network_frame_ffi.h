@@ -31,7 +31,7 @@ void openttd_rust_network_actions_resume(OpenTTDNetworkActionsStorage *);
 void openttd_rust_network_actions_drop(OpenTTDNetworkActionsStorage *);
 uint8_t openttd_rust_network_actions_result(const OpenTTDNetworkActionsStorage *);
 OpenTTDNetworkFrameState *openttd_rust_network_frame_storage();
-uint32_t openttd_rust_network_calculate_lag(const OpenTTDNetworkFrameServices *, const OpenTTDNetworkSocketSync *sync);
+uint32_t openttd_rust_network_calculate_lag(const OpenTTDNetworkSocketSync *sync);
 }
 /** The Rust frame state. */
 inline OpenTTDNetworkFrameState &GetRustNetworkFrameState() noexcept

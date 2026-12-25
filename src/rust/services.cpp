@@ -129,7 +129,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.movement = &_rust_movement_services,
 	.pbs_services = [](const OpenTTDSharedServices *) noexcept { return &GetPbsServices(); },
 	.road_commands = []() noexcept { return &GetRustRoadCommandServices(); },
-	.settings = &_rust_setting_addresses,
 	.snow_line_support = { .create = CreateSnowLine, .destroy = DestroySnowLine },
 	.station_catchment = []() noexcept { return &GetRustStationCatchmentServices(); },
 	.station_commands = []() noexcept { return &GetRustStationCommandServices(); },

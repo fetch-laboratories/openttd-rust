@@ -63,9 +63,9 @@ use crate::saveload::{
 use crate::script_instance::{Raised, ScriptUnwind, Unwound};
 use crate::services::Services as Shared;
 use crate::session::{self, pause_mode, set_pause_mode};
-use crate::settings_table::{CompanySettings, VehicleDefaults};
 use crate::settings_type::{
-    GameSettings, IndustryDensity, TimekeepingUnits, old_units, settings_game, settings_newgame,
+    GameSettings, IndustryDensity, TimekeepingUnits, old_units, old_vds, settings_client,
+    settings_game, settings_newgame,
 };
 use crate::station_base::Airport;
 use crate::strings_func::get_encoded_string;
@@ -100,14 +100,10 @@ crate::abi::service_table! {
     /// The tables, addresses and leaves of `AfterLoadGame` and `ReloadNewGRFData`. A leaf runs
     /// the one original call it names, into C++ that a later phase ports.
     "OpenTTDAfterLoadServices" ["afterload"] => pub struct Services {
-        /// `&_settings_client.company`.
-        pub client_company_settings: *const CompanySettings => "const CompanySettings *",
         /// `DeleteInvalidEngineNews()`.
         pub delete_invalid_engine_news: extern "C" fn(),
         /// `InvalidateAllPickerWindows()`.
         pub invalidate_all_picker_windows: extern "C" fn(),
-        /// `&_old_vds`.
-        pub old_vds: *const VehicleDefaults => "const VehicleDefaultSettings *",
         /// `RebuildViewportKdtree()`.
         pub rebuild_viewport_kdtree: extern "C" fn(),
         /// `ResetSignalHandlers()`.
@@ -1133,9 +1129,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
     /* From version 16.0, we included autorenew on engines, which are now saved, but
      *  of course, we do need to initialize them for older savegames. */
     if version_before(SaveLoadVersion::SLV_16) {
-        let client_settings = (!a.network_dedicated())
-            // SAFETY: The module's contract: the process-lifetime client settings.
-            .then(|| unsafe { &*a.client_company_settings });
+        let client_settings = (!a.network_dedicated()).then(|| settings_client().company.get());
         companies::company_renewal(s, client_settings);
     }
 
@@ -1502,8 +1496,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
     }
 
     if version_before(SaveLoadVersion::SLV_120) {
-        // SAFETY: The module's contract: the process-lifetime old settings.
-        companies::company_vehicle_defaults(s, unsafe { &*a.old_vds });
+        companies::company_vehicle_defaults(s, old_vds().get());
     }
 
     if version_before(SaveLoadVersion::SLV_121) {
@@ -1951,7 +1944,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
                 false,
                 first_human_company,
             )?;
-            (session.set_company_settings)(CompanyRef(c).settings());
+            CompanyRef(c).set_settings(settings_client().company.get());
         }
     }
 

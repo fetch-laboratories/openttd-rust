@@ -41,10 +41,10 @@
 
 #include "../rust/company_services.h"
 #include "../rust/presentation_services.h"
-#include "../rust/settings_services.h"
 #include "../rust/network_auth_ffi.h"
 #include "../rust/network_connection_table.h"
 #include "../rust/session_native.hpp"
+#include "../rust/owned_bytes.h"
 
 #include "../safeguards.h"
 
@@ -364,7 +364,7 @@ NetworkRecvStatus ServerNetworkGameSocketHandler::SendConfigUpdate()
 	auto p = std::make_unique<Packet>(this, PACKET_SERVER_CONFIG_UPDATE);
 
 	p->Send_uint8(_settings_client.network.max_companies);
-	p->Send_string(_settings_client.network.server_name);
+	p->Send_string(RustBytesView(_settings_client.network.server_name));
 	this->SendPacket(std::move(p));
 	return NETWORK_RECV_STATUS_OKAY;
 }
@@ -581,7 +581,7 @@ NetworkRecvStatus ServerNetworkGameSocketHandler::Receive_CLIENT_RCON(Packet &p)
 		/* We are allowed, nothing more to validate. */
 	} else if (_settings_client.network.rcon_password.empty()) {
 		return NETWORK_RECV_STATUS_OKAY;
-	} else if (_settings_client.network.rcon_password != password) {
+	} else if (RustBytesView(_settings_client.network.rcon_password) != password) {
 		Debug(net, 1, "[rcon] Wrong password from client-id {}", this->client_id);
 		return NETWORK_RECV_STATUS_OKAY;
 	}

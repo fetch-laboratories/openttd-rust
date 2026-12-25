@@ -28,7 +28,7 @@ use crate::pbs::{PBSTileInfo, Pbs};
 use crate::rail_type::{RailType, RailTypes};
 use crate::services::Services;
 use crate::services_assert::native_assert;
-use crate::settings_type::settings_game;
+use crate::settings_type::{settings_client, settings_game};
 use crate::signal_type::{SignalState, SignalType};
 use crate::station_type::{StationFacility, StationID};
 use crate::tile_type::{TileIndex, TileType};
@@ -126,11 +126,6 @@ impl<'a> Game<'a> {
     fn increment_real_order_index(&self, v: Handle) {
         crate::orders::increment_real_order_index(v.vehicle(), self.vs.orders());
     }
-    /// `_settings_client.gui.show_track_reservation`.
-    fn show_track_reservation(&self) -> bool {
-        (self.pbs().0.show_reservation)()
-    }
-
     /// `CFollowTrackRail ft(v)`.
     fn follower(v: Handle) -> CFollowTrackT {
         Self::follower_override(v, RailTypes::INVALID_RAILTYPES)
@@ -454,7 +449,7 @@ pub(crate) fn clear_path_reservation(g: &Game, v: Handle, tile: TileIndex, track
                 g.world().set_tunnel_bridge_reservation(tile, false);
                 g.world().set_tunnel_bridge_reservation(end, false);
 
-                if g.show_track_reservation() {
+                if settings_client().gui.show_track_reservation.get() {
                     if g.world.is_bridge(tile) {
                         g.mark_bridge_dirty(tile);
                     } else {
@@ -1246,7 +1241,7 @@ pub(crate) fn try_path_reserve(
     /* If we are in a depot, tentatively reserve the depot. */
     if v.track() == TrackBits::TRACK_BIT_DEPOT {
         g.world().set_depot_reservation(v.vehicle().tile(), true);
-        if g.show_track_reservation() {
+        if settings_client().gui.show_track_reservation.get() {
             g.mark_tile_dirty_by_tile(v.vehicle().tile());
         }
     }
@@ -1513,6 +1508,7 @@ mod tests {
     }
     impl Line {
         fn new() -> Box<Self> {
+            settings_client().gui.show_track_reservation.set(true);
             crate::type_registry::reset_types();
             let mut line = Box::new(Self {
                 shared: Services {
@@ -1521,7 +1517,6 @@ mod tests {
                     ..crate::services::fixture()
                 },
                 pbs: PbsServices {
-                    show_reservation: crate::test_tables::const_true0,
                     // The rollback walks read the PBS assertion policy; the line runs without.
                     assertions: false,
                     ..PBS

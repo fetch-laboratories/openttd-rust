@@ -13,7 +13,6 @@
 #include "news_ffi.h"
 #include "../strings_type.h"
 struct NewGRFScanCallback;
-struct CompanySettings;
 struct OpenTTDSessionFrame;
 struct ScriptUnwind;
 struct OpenTTDNetworkActionsStorage;
@@ -65,14 +64,12 @@ struct OpenTTDSessionServices {
 	void (*pause_change)(uint8_t, PauseMode) noexcept OPENTTD_SERVICE_DEFAULT(pause_change);
 	void (*pause_query)(OpenTTDByteSpan, OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(pause_query);
 	void (*process_async_save)() noexcept OPENTTD_SERVICE_DEFAULT(process_async_save);
-	void (*publish_old_settings)() noexcept OPENTTD_SERVICE_DEFAULT(publish_old_settings);
 	void (*rail_gui)() noexcept OPENTTD_SERVICE_DEFAULT(rail_gui);
 	void (*reinit_gui_after_toggle_elrail)(bool) noexcept OPENTTD_SERVICE_DEFAULT(reinit_gui_after_toggle_elrail);
 	void (*reset_file_mode)() noexcept OPENTTD_SERVICE_DEFAULT(reset_file_mode);
 	void (*reset_session_stats)() noexcept OPENTTD_SERVICE_DEFAULT(reset_session_stats);
 	void (*road_gui)() noexcept OPENTTD_SERVICE_DEFAULT(road_gui);
 	bool (*scripts_enabled)() noexcept OPENTTD_SERVICE_DEFAULT(scripts_enabled);
-	void (*set_company_settings)(CompanySettings *) noexcept OPENTTD_SERVICE_DEFAULT(set_company_settings);
 	void (*set_sound_ini_set)(OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(set_sound_ini_set);
 	void (*sound)() noexcept OPENTTD_SERVICE_DEFAULT(sound);
 	bool (*sound_has_output)() noexcept OPENTTD_SERVICE_DEFAULT(sound_has_output);
@@ -121,7 +118,7 @@ OpenTTDVehicleSchedulerTables RustVehicleSchedulerTables(OpenTTDCommandCost *ref
 extern "C" {
 uint8_t openttd_rust_session_intro_abi(const OpenTTDSessionServices *, OpenTTDSessionFrame *, bool);
 extern "C++" inline bool openttd_rust_session_intro(const OpenTTDSessionServices *a0, OpenTTDSessionFrame *a1, bool a2) { return openttd_rust_session_intro_abi(a0, a1, a2) != 0; }
-void openttd_rust_session_settings(const OpenTTDSessionServices *);
+void openttd_rust_session_settings();
 void openttd_rust_settings_disable_elrail(const OpenTTDSessionServices *, int32_t new_value);
 uint8_t openttd_rust_session_switch_abi(const OpenTTDSessionServices *, OpenTTDSessionFrame *, SwitchMode);
 extern "C++" inline bool openttd_rust_session_switch(const OpenTTDSessionServices *a0, OpenTTDSessionFrame *a1, SwitchMode a2) { return openttd_rust_session_switch_abi(a0, a1, a2) != 0; }

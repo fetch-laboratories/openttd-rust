@@ -36,8 +36,7 @@ use crate::random_func::chance16_i;
 use crate::script_object::PackCommand;
 use crate::services::{CommandCost, CommandServices, Cost, Services};
 use crate::services_assert::{native_assert, not_reached};
-use crate::settings_type::TreePlacer;
-use crate::settings_type::settings_game;
+use crate::settings_type::{TreePlacer, settings_client, settings_game};
 use crate::sound_type::SoundFx;
 use crate::strings_type::StringID;
 use crate::table::strings::{
@@ -101,7 +100,6 @@ pub extern "C" fn openttd_rust_tree_counter() -> *mut u8 {
 #[derive(Clone, Copy)]
 pub struct LoopInputs {
     pub size_x: u32,
-    pub ambient: bool,
     pub ambient_callback: bool,
 }
 
@@ -116,14 +114,15 @@ pub struct LoopSettings {
 }
 
 impl LoopSettings {
-    /// The batch's settings: [`LoopInputs`] and the game settings, each read once.
+    /// The batch's settings: [`LoopInputs`] and the game's and client's settings, each read
+    /// once.
     pub(crate) fn new(inputs: LoopInputs) -> Self {
         let settings = settings_game();
         Self {
             size_x: inputs.size_x,
             climate: settings.game_creation.landscape.get(),
             extra: settings.construction.extra_tree_placement.get(),
-            ambient: inputs.ambient,
+            ambient: settings_client().sound.ambient.get(),
             ambient_callback: inputs.ambient_callback,
         }
     }
@@ -1579,7 +1578,6 @@ crate::abi::layouts! {
     };
     "OpenTTDTreeLoopSettings" ["probe"] => LoopInputs {
         size_x,
-        ambient,
         ambient_callback,
     };
 }

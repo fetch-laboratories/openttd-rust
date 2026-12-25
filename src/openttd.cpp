@@ -313,7 +313,7 @@ static void LoadIntroGame(bool load_newgrfs = true)
 
 void MakeNewgameSettingsLive()
 {
-	openttd_rust_session_settings(&GetRustSessionServices());
+	openttd_rust_session_settings();
 }
 
 void OpenBrowser(const std::string &url)

@@ -35,7 +35,7 @@ use crate::rail_type::{RailType, RailTypes};
 use crate::raw_field::read_field;
 use crate::road_type::{RoadTramType, RoadType, RoadTypes};
 use crate::services_assert::native_assert;
-use crate::settings_table::CompanySettings;
+use crate::settings_type::CompanySettings;
 use crate::strings_type::StringID;
 use crate::tile_type::TileIndex;
 use crate::timer_game_calendar::CalendarYear;

@@ -8,7 +8,6 @@ use crate::fileio_func::fixture::TestSearchPaths;
 use crate::gfx_type::PaletteType;
 use crate::gfxinit::testing::install_default;
 use crate::newgrf_config::GRFParameterInfo;
-use crate::settings_type::SettingAddresses;
 use crate::tcp_content_type::ContentType;
 use crate::test_kit::TestDir;
 
@@ -184,7 +183,6 @@ fn an_index_past_the_sets_is_fatal() {
             fatal_error,
             ..crate::test_tables::SHARED
         },
-        &SettingAddresses::NULL,
         |_| {},
     );
     let media = SoundsSet::media();

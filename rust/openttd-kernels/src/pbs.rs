@@ -21,7 +21,7 @@ use crate::map_func::World;
 use crate::rail_type::RailTypes;
 use crate::services::Services;
 use crate::services_assert::native_assert;
-use crate::settings_type::settings_game;
+use crate::settings_type::{settings_client, settings_game};
 use crate::signal_type::SignalType;
 use crate::station_type::StationAnimationTrigger;
 use crate::station_type::StationRandomTrigger;
@@ -47,8 +47,6 @@ crate::abi::service_table! {
         pub assertions: bool,
         /// The shared table.
         pub shared: *const Services,
-        /// `_settings_client.gui.show_track_reservation`.
-        pub show_reservation: extern "C" fn() -> bool,
         /// The train table.
         pub train: *const crate::train::Leaves,
     }
@@ -193,7 +191,7 @@ impl<'a> Pbs<'a> {
     /// `if (_settings_client.gui.show_track_reservation)`: the redraw that
     /// `TryReserveRailTrack` and `UnreserveRailTrack` make before changing a reservation.
     fn mark_reservation_dirty(self, tile: TileIndex) {
-        if (self.0.show_reservation)() {
+        if settings_client().gui.show_track_reservation.get() {
             if World::new(self.shared()).is_bridge_tile(tile) {
                 crate::tunnelbridge::mark_bridge_dirty(self.shared(), tile);
             } else {
@@ -827,7 +825,6 @@ mod tests {
             let pbs: &'static PbsServices = leak(PbsServices {
                 shared: leak(*map.shared()),
                 train: &crate::test_tables::TRAIN_LEAVES,
-                show_reservation: crate::test_tables::const_false0,
                 assertions: true,
             });
             INSTALLED.set(pbs);
