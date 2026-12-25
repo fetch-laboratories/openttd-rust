@@ -602,7 +602,6 @@ mod maintenance_tests {
     /// saturates before the shift.
     #[test]
     fn rail_maintenance_cost_follows_the_original_formula() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let s = crate::services::Services {
             rail_type_info,
             rail_type_maintenance_multiplier: maintenance_multiplier,
@@ -630,7 +629,6 @@ mod maintenance_tests {
     /// `rail_maintenance_cost_follows_the_original_formula` is.
     #[test]
     fn signal_maintenance_cost_follows_the_original_formula() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let saved = price(Price::PR_INFRASTRUCTURE_RAIL);
         let cost = |price: i64, num: u32| {
             set_price(Price::PR_INFRASTRUCTURE_RAIL, price);
@@ -845,7 +843,6 @@ mod tests {
     /// crossing test follows the type's flag.
     #[test]
     fn cost_helpers_follow_rail_h() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let types = [
             (
                 1,

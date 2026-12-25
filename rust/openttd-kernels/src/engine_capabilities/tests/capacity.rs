@@ -117,14 +117,12 @@ fn slot(name: &str, _: VehicleRef) {
     }
 }
 
-/// Two engines with a table, cargoes with multiplier 256, and the locks both need.
+/// Two engines with a table, and cargoes with multiplier 256.
 struct Fixture {
     s: &'static Services,
     front: EngineRef,
     part: EngineRef,
     _registry: TestCargoRegistry,
-    _groups: crate::test_kit::FixtureGuard,
-    _global: std::sync::MutexGuard<'static, ()>,
 }
 
 fn set_multiplier(cargo: CargoType, multiplier: u16) {
@@ -139,9 +137,6 @@ impl Fixture {
     /// The front engine is of `kind` with `info` and the part a train engine of capacity 7 for
     /// mail; both may be refitted to mail.
     fn new(kind: VehicleType, info: VehicleInfo) -> Self {
-        let global = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let spec = |class| CargoSpec {
             classes: CargoClasses::from_element(class),
             multiplier: 0x100,
@@ -209,8 +204,6 @@ impl Fixture {
             front,
             part,
             _registry: registry,
-            _groups: crate::newgrf_spritegroup::temp_store_lock(),
-            _global: global,
         }
     }
 

@@ -95,7 +95,6 @@ fn services() -> Services {
 
 #[test]
 fn pause_input_matrix_matches_original_and_callback_order() {
-    let _lock = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     crate::window_func::testing::take();
     crate::window_func::testing::observe(Some(window));
     let saved_pause = super::pause_mode();
@@ -143,7 +142,6 @@ fn pause_input_matrix_matches_original_and_callback_order() {
 #[test]
 fn unsafe_unpause_query_passes_the_two_warning_strings() {
     use crate::table::strings::{STR_NEWGRF_UNPAUSE_WARNING, STR_NEWGRF_UNPAUSE_WARNING_TITLE};
-    let _lock = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     crate::window_func::testing::take();
     let saved_pause = super::pause_mode();
     let services = services();
@@ -243,7 +241,6 @@ extern "C" fn world() -> *const crate::genworld::WorldServices {
 fn failed_switch_loads_and_saves_show_the_save_load_error() {
     use crate::news_func::testing::take;
     use crate::openttd::{GameMode, SwitchMode};
-    let _lock = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let settings: &'static _ = Box::leak(Box::new(crate::settings_type::SettingAddresses::NULL));
     let shared: &'static _ = Box::leak(Box::new(crate::services::Services {
         settings,

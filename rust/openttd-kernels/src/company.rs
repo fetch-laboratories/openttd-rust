@@ -4360,7 +4360,7 @@ crate::abi::layouts! {
 pub(crate) mod testing {
     use crate::economy_type::Price;
 
-    /// `_price[index] = value`, for a test that holds the game-state test lock.
+    /// `_price[index] = value`, for a test.
     pub(crate) fn set_price(index: Price, value: i64) {
         super::set_price(index, value);
     }

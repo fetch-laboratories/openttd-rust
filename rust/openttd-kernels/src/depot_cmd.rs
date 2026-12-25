@@ -242,9 +242,6 @@ mod tests {
     /// 23 | ID`.
     #[test]
     fn rename_depot_dirties_the_orders_depot_and_depot_list_windows_in_order() {
-        let _lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let s = services();
         let depots = TestDepots::new();
         let d = depots.add_at(ID.base(), |d| d.xy = TileIndex::from_base(XY));

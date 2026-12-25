@@ -359,9 +359,6 @@ mod tests {
     /// the first is loaded.
     #[test]
     fn economy_rejects_a_second_row() {
-        let _lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
         let header = [field(FILE_I16, b"fluct"), vec![0]].concat();
         let fluct = crate::company::economy_fluct();
@@ -390,9 +387,6 @@ mod tests {
     fn capy_rejects_out_of_range_and_repeated_indices() {
         /// `SLE_FILE_I64`, the file type of the money members.
         const FILE_I64: u8 = 7;
-        let _lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         assert_eq!(CARGO_PAYMENT_POOL.num_items(), 0);
         let header = [
             field(FILE_U32, b"front"),

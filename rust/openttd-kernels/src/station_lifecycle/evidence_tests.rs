@@ -18,7 +18,6 @@ use crate::tree_map::{TreeGround, TreeGrowthStage, TreeType};
 use crate::water_map::WaterClass;
 use std::cell::Cell;
 use std::ptr;
-use std::sync::PoisonError;
 
 const OWNER: CompanyID = CompanyID::from_base(0);
 
@@ -113,11 +112,11 @@ struct SpecBackup {
     station_name: u32,
     life_type: u8,
 }
-#[expect(unsafe_code, reason = "the static spec, under the test lock")]
+#[expect(unsafe_code, reason = "the static spec, in a process with one test")]
 impl SpecBackup {
     fn set(station_name: StringID, life_type: IndustryLifeTypes) -> Self {
         let spec = Services::spec(IndustryType::from_base(0)).cast_mut();
-        // SAFETY: The caller holds the test lock; field-sized accesses.
+        // SAFETY: The process runs one test; field-sized accesses.
         unsafe {
             let saved = Self {
                 station_name: (*spec).station_name,
@@ -129,7 +128,7 @@ impl SpecBackup {
         }
     }
 }
-#[expect(unsafe_code, reason = "the static spec, under the test lock")]
+#[expect(unsafe_code, reason = "the static spec, in a process with one test")]
 impl Drop for SpecBackup {
     fn drop(&mut self) {
         let spec = Services::spec(IndustryType::from_base(0)).cast_mut();
@@ -153,9 +152,6 @@ fn default_names() -> impl Iterator<Item = StringID> {
 /// next. An oil rig has the oil field's name. A town with every name used gives the fallback.
 #[test]
 fn names_follow_the_surroundings_the_industry_and_the_names_in_use() {
-    let _lock = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
     let at = |x: u32, y: u32| TileIndex::from_base(y * 64 + x);
     let coal = CargoType::from_base(1);
     let _registry = crate::cargo_registry::TestCargoRegistry::new().spec(
@@ -271,7 +267,6 @@ fn names_follow_the_surroundings_the_industry_and_the_names_in_use() {
 fn a_road_waypoint_takes_the_ground_of_its_climate_and_town() {
     let tile = TileIndex::from_base(20 * 64 + 20);
     let map = TestMap::new(6, 6);
-    // The tables hold the test lock, which the town pool needs.
     let (_tables, _) = Tables::install(map.shared());
     let _masks = crate::type_registry::DefaultRoadTypeMasks::new();
     let mut site = Site::new(TileIndex::from_base(20 * 64 + 26), |s| {
@@ -381,9 +376,6 @@ fn a_destroyed_station_leaves_no_vehicle_link_or_cargo_behind() {
     use crate::vehicle::lifecycle::tests::tables;
     use crate::vehicle_base::VehicleRecord;
 
-    let _lock = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
     // Binds the recording window and news tables.
     crate::window_func::testing::take();
     crate::news_func::testing::take();

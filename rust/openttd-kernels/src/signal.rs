@@ -1039,7 +1039,6 @@ mod tests {
     use super::*;
     use crate::company_type::CompanyID;
     use std::cell::Cell;
-    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     /// `GetRustSignalContext` is `{&GetRustSharedServices(), &GetRustSignalServices()}`; the
     /// Rust context takes the caller's shared table and the signal table the command services
@@ -1089,7 +1088,6 @@ mod tests {
 
     #[test]
     fn empty_flush_and_queue_only_entries_leave_map_metadata_unused() {
-        let _lock = LOCK.lock().unwrap();
         let mut shared = crate::test_tables::SHARED;
         shared.map = std::ptr::null_mut();
         let mut native = crate::test_tables::SIGNALS;
@@ -1139,7 +1137,6 @@ mod tests {
 
     #[test]
     fn process_owner_is_shared_across_serialized_game_threads() {
-        let _lock = LOCK.lock().unwrap();
         access(|s| {
             s.globset.reset();
             s.last_owner = CompanyID::from_base(7);
@@ -1182,7 +1179,6 @@ mod tests {
     /// is full (maximum {})", name, items)` once, with that set's name and capacity.
     #[test]
     fn full_set_add_prints_name_and_capacity() {
-        let _lock = LOCK.lock().unwrap();
         crate::debug::tests::take();
         reset_sets();
         access(|s| {
@@ -1238,7 +1234,6 @@ mod tests {
         ) {
             return;
         }
-        let _lock = LOCK.lock().unwrap();
         let mut shared = crate::test_tables::SHARED;
         shared.map = std::ptr::null_mut();
         shared.company_identity = invalid_company;
@@ -1387,19 +1382,10 @@ mod tests {
             )
         })
     }
-    /// `GLOBAL_LOCK`, for the vehicle hash, then this module's lock over the empty sets.
-    fn locks() -> (
-        std::sync::MutexGuard<'static, ()>,
-        std::sync::MutexGuard<'static, ()>,
-    ) {
-        let poisoned = std::sync::PoisonError::into_inner;
-        let global = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(poisoned);
-        let lock = LOCK.lock().unwrap_or_else(poisoned);
+    /// Start from empty sets and no owner.
+    fn start() {
         reset_sets();
         access(|s| s.last_owner = Owner::INVALID_OWNER);
-        (global, lock)
     }
 
     /// The buffer keeps each queued side, duplicates too, and its owner until the 64th item
@@ -1408,7 +1394,7 @@ mod tests {
     /// land updates nothing. `SetSignalsOnBothDir` leaves its owner behind.
     #[test]
     fn the_buffer_flushes_at_its_threshold_and_then_takes_another_owner() {
-        let _locks = locks();
+        start();
         let rails = Rails::new();
         let context = rails.context();
         let tile = at(20, 20);
@@ -1441,7 +1427,7 @@ mod tests {
     /// A tile of another company is no part of the block, nor is it searched from.
     #[test]
     fn a_segment_is_free_occupied_or_reserved_and_ends_at_another_owner() {
-        let _locks = locks();
+        start();
         let mut rails = Rails::new();
         for x in 20..=26 {
             rails.rail(at(x, 20), OWNER, TrackBits::TRACK_BIT_X);
@@ -1510,7 +1496,7 @@ mod tests {
     #[test]
     fn a_block_with_too_many_signals_is_occupied_and_resets_the_sets() {
         const N: u32 = 20;
-        let _locks = locks();
+        start();
         let rails = Rails::new();
         let mut boundary = Vec::new();
         for y in 1..=N {
@@ -1560,7 +1546,7 @@ mod tests {
     /// its own included. A train behind an exit keeps that exit red.
     #[test]
     fn a_combo_signal_needs_a_green_exit_besides_its_own() {
-        let _locks = locks();
+        start();
         // Each arm's signal tile, the tile behind it and the trackdir that leads out.
         let arms = [
             (

@@ -12,24 +12,18 @@
 use super::*;
 use crate::cargopacket::openttd_rust_cargo_packet_new;
 use std::cell::{Cell, RefCell};
-use std::sync::MutexGuard;
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
     /// The raw draws `random_range` scales, in order; zero once they run out.
     static DRAWS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
 }
-/// The production packet pool in a test: it holds the lock of the process-wide state, starts
-/// empty and is checked and left empty.
-pub(crate) struct Packets {
-    _lock: MutexGuard<'static, ()>,
-}
-/// Take the packet pool. The caller holds no `GLOBAL_LOCK`.
+/// The production packet pool in a test: it starts empty and is
+/// checked and left empty.
+pub(crate) struct Packets;
+/// Take the packet pool.
 pub(crate) fn packets() -> Packets {
-    let lock = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     assert_eq!(CARGOPACKET_POOL.num_items(), 0);
-    Packets { _lock: lock }
+    Packets
 }
 impl Drop for Packets {
     fn drop(&mut self) {
@@ -49,7 +43,7 @@ impl Drop for Packets {
 fn while_full<T>(operation: impl FnOnce() -> T) -> T {
     let items = CARGOPACKET_POOL.num_items();
     assert!(items > 0);
-    // SAFETY: The pool's live descriptor, serialised by the lock the test holds.
+    // SAFETY: The pool's live descriptor, which the process's one test reaches.
     let set_max_size = |size| unsafe {
         std::mem::replace(
             &mut (*crate::pool::PoolCore::descriptor(CARGOPACKET_POOL.core())).max_size,
@@ -809,11 +803,9 @@ mod payment {
     reason = "the fixture builds, reads or frees raw lists, packets and records"
 )]
 fn stage_order_and_payment_getter_reentry() {
-    // Holds the lock of the process-wide pools.
     let _pool = packets();
     let industries = crate::industry::record::fixture::TestIndustries::new();
     industries.add_at(9, |_| ());
-    let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
     let (service, state, front, _registry) = payment::fixture();
     let veh = list(true);
     let st = list(false);
@@ -989,7 +981,6 @@ fn merge_age_invalidation_and_pool_failure_fallback() {
 )]
 fn all_forced_unloading_selectors() {
     let _pool = packets();
-    let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
     let (s, state, front, _registry) = payment::fixture();
     for (unload_type, action) in [
         (OrderUnloadType::NoUnload, MoveToAction::MTA_KEEP),

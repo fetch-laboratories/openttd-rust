@@ -9,9 +9,8 @@
 //! native style lookup and display through `GetGRFTownNameName` and `GetString`, the
 //! truncated file's loader error, and founding towns with these styles.
 //!
-//! The town-name and text lists and the loader's state are process-wide; the test holds
-//! `GLOBAL_LOCK`, which serializes every access to them, and the fixture's tables live for
-//! the whole test.
+//! The town-name and text lists and the loader's state are process-wide, and the fixture's
+//! tables live for the whole test.
 #![deny(unsafe_code)]
 use super::*;
 use crate::newgrf_config::{GRFConfig, GRFStatus};
@@ -171,7 +170,7 @@ impl Fixture {
             crate::industrytype::NativeVec::new(),
         )));
         let state = newgrf_loading::cur_gps();
-        // SAFETY: The module's contract: the loader state, serialized by the lock.
+        // SAFETY: The module's contract: the loader state, which the process's one test reaches.
         unsafe {
             (*state).grffile = std::ptr::from_mut(grf);
             (*state).grfconfig = config;
@@ -259,7 +258,6 @@ fn name_type(gen_: u16) -> u16 {
     reason = "looks up a file's town names in the process-wide lists"
 )]
 fn action_0f_parsing_and_generation_match_the_original() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let mut f = Fixture::new();
     f.load_all();
     let first = names();

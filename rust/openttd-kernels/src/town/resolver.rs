@@ -1555,9 +1555,6 @@ mod tests {
     /// for them from 1 on, and start over at `ResetHouseClassIDs`.
     #[test]
     fn house_classes_are_numbered_per_file() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (one, other) = (0x4091_2345, 0x4095_4321);
         let allocate = |classes: &[(u8, u32)]| -> Vec<_> {
             super::reset_house_classes();

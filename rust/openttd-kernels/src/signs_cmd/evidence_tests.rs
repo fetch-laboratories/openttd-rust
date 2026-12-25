@@ -398,7 +398,6 @@ fn check_move(s: &Services, signs: &TestSigns, editor: bool, tile: TileIndex, at
 fn sign_commands_make_the_original_calls_in_order() {
     // Sequences written out from `signs_cmd.cpp`: `CmdPlaceSign`, `CmdRenameSign` with a
     // name and with an empty one, and `CmdMoveSign`, in a game and in the editor.
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let saved_mode = crate::session::game_mode();
     let _map = install_map();
     let objects = crate::object_base::fixture::TestObjects::new();
@@ -432,7 +431,6 @@ fn ordinary_company_sign_is_editable_without_actor_or_mode_reads() {
     // Original 14ec60f248547d4d062a1160f0fc26d742319888, signs.cpp:
     // CompanyCanEditSign only inspects actor/mode for an OWNER_DEITY sign.
     // The native scenario retains this branch with real sign records and commands.
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let signs = TestSigns::new();
     let si = signs.add_at(0, |si| si.owner = CompanyID::from_base(0));
     // All services abort on use, including the current-company callback.
@@ -493,7 +491,6 @@ fn sign_test_mode_matches_original_without_mutations() {
         costs: &COSTS,
         ..Services::TEST_TABLE
     };
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let signs = TestSigns::new();
     let before = Record {
         kdtree_valid: true,

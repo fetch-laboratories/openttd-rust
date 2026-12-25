@@ -356,9 +356,6 @@ mod tests {
     /// adds what it introduces, by today for a company and by the last date without one.
     #[test]
     fn a_company_has_the_types_of_its_engines() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let today = crate::timer_game_common::calendar_date();
         let engine = |roadtype: u8, climates: u8, company_avail: u16, age: i32| {
             let mut record = Lifecycle::default();

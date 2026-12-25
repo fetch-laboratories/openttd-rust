@@ -52,7 +52,6 @@ fn install_map() -> (Vec<BaseTileLayout>, Vec<ExtendedTileLayout>) {
 /// and accepts the highest tile's own height silently; in a game it refuses silently.
 #[test]
 fn check_max_height_level_refuses_below_the_highest_tile() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let saved_mode = crate::session::game_mode();
     let _map = install_map();
     let mut shared = crate::services::fixture(std::ptr::null_mut(), random);

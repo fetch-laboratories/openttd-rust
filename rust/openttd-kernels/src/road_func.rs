@@ -122,7 +122,6 @@ mod tests {
     /// saturates before the shift.
     #[test]
     fn road_maintenance_cost_follows_the_original_formula() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         TYPES.with(|t| {
             t.set(Box::leak(Box::new(crate::type_availability::Services {
                 road_info,

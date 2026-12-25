@@ -582,7 +582,6 @@ fn aircraft_of_parts(parts: usize) -> Vehicle {
 #[test]
 #[expect(unsafe_code, reason = "builds the test's world over leaked tables")]
 fn update_aircraft_cache_takes_the_callback_results_or_the_engine_s_properties() {
-    let _store = crate::newgrf_spritegroup::temp_store_lock();
     let leaves = fly_tables(shared());
     // SAFETY: The leaked tables outlive the test.
     let w = unsafe { World::<false>::new(&raw const leaves) };
@@ -848,7 +847,6 @@ fn event_handler_reports_a_destination_out_of_range_once() {
     }
     let _ai = crate::ai::tests::Fixture::new();
     crate::ai::tests::company(3, true);
-    let _store = crate::newgrf_spritegroup::temp_store_lock();
     SPEED.set(crate::newgrf_callbacks::CALLBACK_FAILED);
     let map = crate::map_func::fixture::TestMap::new(6, 6);
     // Any live address names the one state machine.

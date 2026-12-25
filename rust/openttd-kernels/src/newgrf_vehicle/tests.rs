@@ -183,7 +183,6 @@ impl Train {
 /// The purchase list takes the first loading set, or else the first loaded one.
 #[test]
 fn real_groups_select_by_order_and_load() {
-    let _lock = crate::newgrf_spritegroup::temp_store_lock();
     let train = Train::new();
     let v = train.parts[0];
     let loaded = [101, 102, 103].map(callback);
@@ -256,7 +255,6 @@ fn the_first_matching_wagon_override_wins() {
     const OTHER: CargoType = CargoType::from_base(5);
     const THIRD: CargoType = CargoType::from_base(6);
     const DEFAULT: CargoType = CargoGRFFileProps::SG_DEFAULT;
-    let _lock = crate::newgrf_spritegroup::temp_store_lock();
     let (first, second, own) = (callback(311), callback(419), callback(523));
     let none = ptr::null();
     for (overrides, expected) in [
@@ -292,7 +290,6 @@ fn the_first_matching_wagon_override_wins() {
 #[test]
 fn signed_properties_extend_fifteen_bits() {
     const PROPERTY: PropertyID = PropertyID::PROP_TRAIN_SPEED;
-    let _lock = crate::newgrf_spritegroup::temp_store_lock();
     let train = Train::new();
     let v = train.parts[0];
     for (value, signed) in [
@@ -390,7 +387,6 @@ fn variable_42_is_cached_untranslated() {
 /// group's error group.
 #[test]
 fn groups_reach_the_parent_and_relative_scopes() {
-    let _lock = crate::newgrf_spritegroup::temp_store_lock();
     let train = Train::new();
     let [v, second, _] = train.parts;
     // Variable 84 is the low word of the vehicle's index.
@@ -434,7 +430,6 @@ fn groups_reach_the_parent_and_relative_scopes() {
 /// random bits and triggers. A vehicle outside the chain is available and zero.
 #[test]
 fn variable_61_reads_other_vehicles_for_callbacks_without_properties() {
-    let _lock = crate::newgrf_spritegroup::temp_store_lock();
     let train = Train::new();
     let [v, second, _] = train.parts;
     second.set_random_bits(0x1234);
@@ -470,7 +465,6 @@ fn variable_61_reads_other_vehicles_for_callbacks_without_properties() {
 /// on, and not at all for a failed callback.
 #[test]
 fn a_build_probability_draws_only_for_a_result() {
-    let _lock = crate::newgrf_spritegroup::temp_store_lock();
     let train = Train::new();
     let ask = || {
         DRAWS.set(0);
@@ -519,7 +513,6 @@ fn variable_64_counts_the_parts_with_a_badge() {
 /// Every part draws once for each trigger it gets, and uses the trigger up.
 #[test]
 fn random_triggers_reseed_the_chain() {
-    let _lock = crate::newgrf_spritegroup::temp_store_lock();
     let train = Train::new();
     let v = train.parts[0];
     let outcome = callback(7);

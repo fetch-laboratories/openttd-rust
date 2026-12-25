@@ -1775,9 +1775,6 @@ mod tests {
         ) -> *const crate::rail::RailTypeInfo {
             std::ptr::without_provenance(1)
         }
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut map = crate::map_func::fixture::TestMap::new(6, 6);
         map.fill_tile_type(crate::tile_type::TileType::MP_RAILWAY);
         let mut shared = crate::services::fixture(std::ptr::null_mut(), random);

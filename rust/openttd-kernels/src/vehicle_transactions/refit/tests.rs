@@ -59,9 +59,6 @@ extern "C" fn expense_money(_: *mut CommandCost, expense: u8, money: i64) {
     reason = "calls the body with the test's own tables and vehicle"
 )]
 fn the_refit_cost_asks_with_or_without_a_vehicle() {
-    let _guard = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let _registry = TestCargoRegistry::new().spec(
         MAIL.base(),
         CargoSpec {
@@ -69,7 +66,6 @@ fn the_refit_cost_asks_with_or_without_a_vehicle() {
             ..CargoSpec::DEFAULT
         },
     );
-    let _lock = crate::newgrf_spritegroup::temp_store_lock();
     let mut file = crate::newgrf::GRFFile::new();
     file.cargo_map[usize::from(MAIL.base())] = 9;
     let mut record = crate::engine::Lifecycle::default();

@@ -693,15 +693,6 @@ pub(crate) mod tests {
     use crate::script_scanner::{
         ListEntry, Registry, openttd_rust_script_scanner_free, openttd_rust_script_scanner_new,
     };
-    use std::sync::MutexGuard;
-
-    /// Hold the process-wide registries, slots and session state for one test: the lock
-    /// every test that writes the session's game mode takes.
-    pub(crate) fn statics() -> MutexGuard<'static, ()> {
-        crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
 
     /// A shell address nothing dereferences.
     fn shell(n: usize) -> *mut ScriptInfo {
@@ -1033,7 +1024,6 @@ pub(crate) mod tests {
     #[test]
     #[expect(unsafe_code, reason = "reads the slots' live records")]
     fn reset_slot_finds_or_removes_the_script() {
-        let _statics = statics();
         let old = settings_script(3, ScriptInfoKind::AI_INFO, b"Here", 1);
         let new = settings_script(4, ScriptInfoKind::AI_INFO, b"Here", 2);
         let ai = registry(ScriptInfoKind::AI_INFO, &[old, new]);

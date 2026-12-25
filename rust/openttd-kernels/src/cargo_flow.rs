@@ -1410,8 +1410,6 @@ mod tests {
         reason = "calls the export and reads and frees the fixture's raw records"
     )]
     fn live_application_erases_before_rerouting_and_preserves_node_order() {
-        // Its lock also covers the economy date other tests set, which the job's constructor
-        // reads.
         let _pool = crate::cargo_storage::tests::packets();
         let _registry = crate::cargo_registry::TestCargoRegistry::new();
         for manual in [false, true] {
@@ -1527,10 +1525,6 @@ mod tests {
         reason = "calls the export and reads and frees the fixture's raw records"
     )]
     fn apply_without_reading_stations(live: bool, cleaning: bool, aborted: bool) {
-        // The job's constructor reads the economy date other tests set.
-        let _lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (graph, job) = job_fixture([
             map([(1, 102, 10)]),
             FlowStatMap::default(),

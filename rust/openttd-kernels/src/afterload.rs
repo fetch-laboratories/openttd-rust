@@ -2999,9 +2999,6 @@ mod tests {
     /// the one its creation counted.
     #[test]
     fn old_object_tiles_become_objects() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         crate::objects::reset_type_counts();
         let map = old_objects();
         let towns = Towns::new(&map);
@@ -3079,9 +3076,6 @@ mod tests {
     /// it converted; with no town it clears every object tile and makes nothing.
     #[test]
     fn old_object_tiles_without_room_or_town() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         crate::objects::reset_type_counts();
         let map = old_objects();
         let towns = Towns::new(&map);
@@ -3157,9 +3151,6 @@ mod tests {
     /// a tunnel and a bridge. A road without a town owner gets the closest town.
     #[test]
     fn road_owners_moves_each_tile_s_fields() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut map = TestMap::new(6, 6);
         let _towns = Towns::new(&map);
         let cases = [
@@ -3260,9 +3251,6 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "reads and writes the test's live towns")]
     fn exclusive_rights_are_cleared_and_statues_get_their_closest_town() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut map = old_objects();
         let _towns = Towns::new(&map);
         for t in TOWN_POOL.iter() {
@@ -3290,9 +3278,6 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "reads the test's live towns")]
     fn town_growth_becomes_ticks() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let towns = TestTowns::new();
         let cases = [
             (17, (0x8005, 61), (419, 4356, true)),
@@ -3321,9 +3306,6 @@ mod tests {
     fn town_goals_follow_the_climate_and_its_cargoes() {
         const WINTER: u32 = 0xFFFF_FFFE;
         const DESERT: u32 = 0xFFFF_FFFF;
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         for (landscape, effects, water, food) in [
             (LandscapeType::Temperate, &[4, 5][..], 0, 0),
             (LandscapeType::Arctic, &[4, 5], 0, WINTER),
@@ -3358,9 +3340,6 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "reads the test's live towns")]
     fn town_layouts_follow_the_setting_or_the_old_hash() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut map = TestMap::new(8, 8);
         let towns = TestTowns::new();
         // Each town's position and the hash's remainder: 0, 1, 2, 3, 5, and 3 of 0xFFFFFFFF.
@@ -3418,9 +3397,6 @@ mod tests {
         const INDUSTRY: u8 = 0;
         const TOWN: u8 = 1;
         const NOBODY: u8 = 0xFF;
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut registry = TestCargoRegistry::new();
         for effect in [COAL, PASSENGERS, MAIL, GOODS, FOOD] {
             registry = registry.spec(effect, cargo(effect));
@@ -3519,9 +3495,6 @@ mod tests {
     /// depot's tile and both tiles of a ship depot get the depot's index.
     #[test]
     fn depot_indices_removes_invalid_depots_and_stores_the_index() {
-        let _lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let fixture = crate::orders::tests::leaves();
         let depots = crate::depot_base::fixture::TestDepots::new();
         let mut map = TestMap::new(2, 2);
@@ -3584,9 +3557,6 @@ mod tests {
             }
             TABLE.with(|t| std::ptr::from_ref(*t))
         }
-        let _lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _managers = crate::override_manager::fixture::Managers::install();
         let industries = crate::industry::record::fixture::TestIndustries::new();
         let storage = |last: i32| {
@@ -3606,7 +3576,7 @@ mod tests {
             })
         };
         let (first, second) = (add(0, empty), add(4, used));
-        // SAFETY: The manager's own entry, under the fixture's lock.
+        // SAFETY: The manager's own entry, in a process with one test.
         unsafe {
             let mapping =
                 (*crate::override_manager::industry_mngr()).mappings(u16::from(kind.base()));

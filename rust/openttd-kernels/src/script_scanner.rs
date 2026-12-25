@@ -1000,11 +1000,10 @@ mod tests {
         reason = "the test builds and frees the records and states it passes"
     )]
     fn random_ai_falls_back_to_the_dummy_without_a_draw() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let s = services();
         let saved_mode = crate::session::game_mode();
         let state = crate::script_object::get_randomizer(Owner::OWNER_NONE);
-        // SAFETY: The process-wide state, serialized by the lock.
+        // SAFETY: The process-wide state, which the process's one test reaches.
         let saved_state = unsafe { *state };
         // SAFETY: As above.
         unsafe { (*state).state = [1, 2] };

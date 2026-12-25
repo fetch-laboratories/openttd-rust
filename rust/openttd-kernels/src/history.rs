@@ -355,13 +355,9 @@ mod comparison_tests {
         crate::timer_game_common::set_economy_month(u8::try_from(month).unwrap());
     }
 
-    /// One test: every part sets the process-wide economy month its queries read, under the
-    /// lock the other tests that set the clocks take.
+    /// One test: every part sets the process-wide economy month its queries read.
     #[test]
     fn history_queries_match_original() {
-        let _lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let o = oracle::parse(ORACLE);
         let month_range = initial(24);
         let quarter = sub(month_range, 3, 24);
@@ -612,9 +608,6 @@ mod comparison_tests {
         use crate::history_type::{
             HISTORY_MONTH, HISTORY_PERIODS, HISTORY_QUARTER, HISTORY_YEAR, THIS_MONTH,
         };
-        let _lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let saved = crate::timer_game_common::economy_month();
         // The original test reads `TimerGameEconomy::month` at its initial value.
         set_month(0);

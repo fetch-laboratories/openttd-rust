@@ -92,7 +92,7 @@ fn company(index: u8) -> &'static Company {
 /// The companies of the preview.
 #[expect(unsafe_code, reason = "reads the process-wide list")]
 fn previewed() -> &'static [LoadCheckCompany] {
-    // SAFETY: The codec's lock serializes the preview's list for the test.
+    // SAFETY: The process runs one test, and no load runs while the slice is read.
     unsafe { (*LOAD_CHECK_COMPANIES.get()).as_slice() }
 }
 

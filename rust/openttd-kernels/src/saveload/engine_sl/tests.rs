@@ -1,7 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! The engine staging, and `ENGN` and `ENGS` of old savegames decoded through the codec.
-//! Expectations are `engine_sl.cpp`'s. Every test holds the test codec, which serializes the
-//! process-wide staging.
+//! Expectations are `engine_sl.cpp`'s.
 
 use super::super::strings_sl::{initialize_old_names, reset_old_names, with_old_names};
 use super::super::test_codec::{CH_ARRAY, TestCodec, array, riff};

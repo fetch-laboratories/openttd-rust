@@ -2439,7 +2439,6 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "reads the staged old orders")]
     fn old_orders_link_the_item_before_each_valid_order() {
-        // The codec's lock serializes the old order pool.
         let _codec = super::super::test_codec::TestCodec::new(
             super::super::SaveLoadVersion::SAVEGAME_VERSION,
         );
@@ -2466,7 +2465,7 @@ mod tests {
         }
         let staged: Vec<_> = (1..=4)
             .map(|reference| {
-                // SAFETY: One of the four staged items, serialized by the codec's lock.
+                // SAFETY: One of the four staged items, which the process's one test reaches.
                 let item = unsafe { *get_old_order(reference) };
                 (
                     item.order.r#type,
@@ -2553,7 +2552,6 @@ mod tests {
     /// read.
     #[test]
     fn custom_strings_read_whole_cells_by_savegame_type() {
-        // The codec's lock serializes `_old_name_array`.
         let _codec = super::super::test_codec::TestCodec::new(
             super::super::SaveLoadVersion::SAVEGAME_VERSION,
         );
@@ -2700,9 +2698,6 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "reads the loaded subsidy")]
     fn old_subsidies_keep_their_index_and_go_without_a_valid_cargo() {
-        let _lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _subsidies = crate::subsidy_base::fixture::TestSubsidies::new();
         let load = |num, data: &[u8]| {
             read(SavegameType::SGT_TTD, data, |ls| {
@@ -2939,9 +2934,6 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "reads the loaded towns")]
     fn old_towns_load_their_members_and_name_type() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         for (savegame_type, size, name, loaded_name) in [
             (SavegameType::SGT_TTO, 78, 0x10B6, 0x20C1),
             (SavegameType::SGT_TTO, 78, 0x5207, 0x7C07),
@@ -2991,9 +2983,6 @@ mod tests {
     /// for one below the array and for one whose quotient only its lower 16 bits would make live.
     #[test]
     fn a_missing_town_is_replaced_by_the_closest() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let map =
             TestMap::new(6, 6).with_shared(|s| s.kdtree_partition = crate::kdtree::test_partition);
         let towns = crate::town::record::fixture::TestTowns::new();
@@ -3031,9 +3020,6 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "reads the test's live towns")]
     fn old_generated_names_take_the_setting_s_generator() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let towns = crate::town::record::fixture::TestTowns::new();
         let names = [0x20C0, 0x20C1, 0x20C2, 0x20C3];
         let added = [0, 1, 2, 3].map(|index| {
@@ -3092,9 +3078,6 @@ mod tests {
         extern "C" fn orders_leaves() -> *const crate::orders::Leaves {
             ORDERS.get()
         }
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let fixture = crate::orders::tests::leaves();
         let depots = crate::depot_base::fixture::TestDepots::new();
         let mut map = TestMap::new(2, 2);
@@ -3199,9 +3182,6 @@ mod tests {
         extern "C" fn no_random(_: *mut std::ffi::c_void) -> u32 {
             unreachable!()
         }
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _codec = super::super::test_codec::TestCodec::new(
             super::super::SaveLoadVersion::SAVEGAME_VERSION,
         );

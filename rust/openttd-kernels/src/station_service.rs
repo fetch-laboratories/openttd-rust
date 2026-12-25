@@ -2721,9 +2721,6 @@ mod tests {
     /// kept. The entry stays without data.
     #[test]
     fn prepare_unload_keeps_cargo_a_station_without_goods_data_does_not_accept() {
-        let _lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let id = StationID::from_base(0);
         let (station_pool, st) =
             crate::test_kit::TestStations::one(id, |st| super::fixture::rate(st, 1));
@@ -2887,10 +2884,6 @@ mod tests {
         use crate::newgrf_spritegroup::{VarSpriteGroupScope, get_register};
         use crate::station_type::{StationFacilities, StationFacility};
 
-        let _lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
         // Binds the recording window table.
         crate::window_func::testing::take();
         let (station_pool, st) =

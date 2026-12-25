@@ -11,7 +11,6 @@ use crate::livery::{LiveryFlag, LiveryFlags};
 /// each, also when the body erases the child it visits.
 #[test]
 fn engine_counts_and_children_are_ordered_sets() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let groups = TestGroups::new();
     let g = groups.add(|_| {});
     let stats = g.statistics();
@@ -47,7 +46,6 @@ fn engine_counts_and_children_are_ordered_sets() {
 #[test]
 #[expect(unsafe_code, reason = "reads the live group of the test")]
 fn a_new_group_has_the_member_initialisers() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let groups = TestGroups::new();
     let old = groups.add(|g| {
         g.owner = Owner::from_base(1);

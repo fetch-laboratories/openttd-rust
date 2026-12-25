@@ -287,7 +287,7 @@ impl DefaultName for DepotRef {
     }
 }
 
-/// The production pool in a test, which holds the lock of the process-wide state.
+/// The production pool in a test.
 #[cfg(test)]
 pub(crate) mod fixture {
     use super::{DEPOT_POOL, Depot, DepotRef};

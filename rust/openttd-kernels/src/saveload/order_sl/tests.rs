@@ -3,7 +3,7 @@
 //!
 //! The fixture is an order list pool whose shells are the integers `index + 1`, each with a
 //! record from the production constructor, and the orders table over it; the old order pool
-//! is the production static, emptied by each test under the codec's lock.
+//! is the production static, emptied by each test.
 
 use super::super::chunks::RustChunkHandler;
 use super::super::test_codec::{
@@ -132,7 +132,7 @@ fn fix_pointers(services: &OpenTTDSaveLoadServices, handler: &dyn RustChunkHandl
 #[expect(unsafe_code, reason = "reads a staged old order")]
 fn old_order(ref_index: usize) -> (u8, u8, u16, u32) {
     let item = get_old_order(ref_index);
-    // SAFETY: A staged item; the test's codec lock serializes the old order pool.
+    // SAFETY: A staged item, and the process's one test reaches the old order pool.
     let OldOrderSaveLoadItem { next, order, .. } = unsafe { *item };
     (order.r#type, order.flags, order.dest, next)
 }

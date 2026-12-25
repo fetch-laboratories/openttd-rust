@@ -2,13 +2,13 @@
 //! Tests of what the vehicle handlers write that no scenario distinguishes: the statements a
 //! failed read leaves, each sprite ID case's `IsValidImageIndex<T>` and `has_2CC`. They run
 //! over the pool of `engine_loading`'s fixture, one original engine of each vehicle type, and
-//! share its statics, so each takes its lock and resets what it uses.
+//! share its statics, so each resets what it uses.
 use super::*;
 use crate::engine::Lifecycle;
 use crate::engine::records::{
     AircraftVehicleInfo, RailVehicleInfo, RoadVehicleInfo, ShipVehicleInfo, VehicleInfo,
 };
-use crate::engine_loading::tests::{Settings, engine, file, fixture, lock};
+use crate::engine_loading::tests::{Settings, engine, file, fixture};
 use crate::engine_loading::{GTED, LIST_ORDER_CHANGES, clear_mapping, resize_gted};
 use crate::newgrf::GRFFile;
 use std::sync::Mutex;
@@ -63,7 +63,7 @@ fn pool() -> (&'static Services, &'static Settings) {
 /// Empties what the handlers write to the loader's statics.
 #[allow(unsafe_code)] // The serialized loader's static.
 fn reset() {
-    // SAFETY: The test holds the lock, and no pointer into `_gted` or the queue is held.
+    // SAFETY: The process runs one test, and no pointer into `_gted` or the queue is held.
     unsafe {
         (*GTED.get()).clear();
         (*LIST_ORDER_CHANGES.get()).clear();
@@ -107,7 +107,6 @@ fn run(
 #[test]
 #[allow(unsafe_code)] // Elements of `_gted` under the module's contract.
 fn a_failed_read_leaves_what_its_case_stored_before_it() {
-    let _lock = lock();
     let (s, _) = pool();
     let g = gted(EngineID::from_base(0));
     let file: *const GRFFile = file();
@@ -168,7 +167,7 @@ fn a_failed_read_leaves_what_its_case_stored_before_it() {
     let (result, remaining) = run(s, rail_vehicle_change_info, 0x1A, &[0xFF, 1]);
     result.unwrap_err();
     assert_eq!(remaining, 1);
-    // SAFETY: The test holds the lock.
+    // SAFETY: The process runs one test.
     assert!(unsafe { (*LIST_ORDER_CHANGES.get()).is_empty() });
     reset();
 }
@@ -202,7 +201,6 @@ extern "C" fn aircraft_image(image_index: u8) -> bool {
 /// of slot; no fixture GRF sets a sprite ID.
 #[test]
 fn each_sprite_id_case_asks_its_own_types_image_index() {
-    let _lock = lock();
     let (s, _) = pool();
     let s: &'static Services = Box::leak(Box::new(Services {
         is_valid_image_index_aircraft: aircraft_image,
@@ -284,8 +282,7 @@ fn each_sprite_id_case_asks_its_own_types_image_index() {
 /// with a plain store.
 #[test]
 fn misc_flags_set_has_2cc_and_never_clear_it() {
-    let _lock = lock();
-    let _features = crate::newgrf::testing::loaded_features();
+    crate::newgrf::testing::reset_loaded_features();
     let (s, _) = pool();
     let uses_2cc = EngineMiscFlags::from_element(EngineMiscFlag::Uses2CC).base();
     let (result, _) = run(s, rail_vehicle_change_info, 0x27, &[uses_2cc]);

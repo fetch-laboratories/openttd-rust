@@ -744,9 +744,6 @@ mod tests {
     /// stop with both bays free and no entries.
     #[test]
     fn cleaning_frees_a_line_and_its_indices_are_reused() {
-        let _lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         assert_eq!(ROADSTOP_POOL.num_items(), 0);
         let (station_pool, station) = crate::test_kit::TestStations::one(
             crate::station_type::StationID::from_base(0),
@@ -821,9 +818,6 @@ mod tests {
         use crate::station_type::{StationID, StationType};
         use crate::vehicle_base::VehicleRecord;
 
-        let _lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _masks = crate::type_registry::DefaultRoadTypeMasks::new();
         let cargo = |class| CargoSpec {
             classes: CargoClasses::from_element(class),

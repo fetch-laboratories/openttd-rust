@@ -730,19 +730,15 @@ pub(crate) fn test_label_file(labels: &[u32]) -> crate::newgrf::GRFFile {
 }
 
 /// Test-only: the process-wide registry, held by one test. It starts with no valid spec, no
-/// label and no shared table, and the drop puts the specs back and forgets the rest. A test that
-/// holds another lock takes that one first.
+/// label and no shared table, and the drop puts the specs back and forgets the rest.
 #[cfg(test)]
 pub(crate) struct TestCargoRegistry {
     specs: Vec<CargoSpec>,
-    _lock: crate::test_kit::FixtureGuard,
 }
 
 #[cfg(test)]
 impl TestCargoRegistry {
     pub(crate) fn new() -> Self {
-        static LOCK: crate::test_kit::FixtureLock = crate::test_kit::FixtureLock::new();
-        let lock = LOCK.lock();
         let specs = (0..CargoType::NUM_CARGO.base())
             .map(|index| {
                 let cs = cargo_spec_get(CargoType::from_base(index));
@@ -751,7 +747,7 @@ impl TestCargoRegistry {
                 saved
             })
             .collect();
-        Self { specs, _lock: lock }
+        Self { specs }
     }
 
     /// `*CargoSpec::Get(cargo) = spec`.

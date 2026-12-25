@@ -977,8 +977,7 @@ pub(crate) mod test_support {
     use super::*;
 
     /// Run `f` with a fresh host executing as `company` active, with the default road and rail
-    /// types, and free the host after. The context is process-wide: callers hold
-    /// `town::tests::GLOBAL_LOCK`.
+    /// types, and free the host after.
     #[expect(unsafe_code, reason = "the process-wide active-instance context")]
     pub(crate) fn with_active_host<R>(company: CompanyID, f: impl FnOnce() -> R) -> R {
         let mut owner = Owner::new(std::ptr::null_mut());
@@ -986,7 +985,7 @@ pub(crate) mod test_support {
         owner.host.road_type = RoadType::ROADTYPE_ROAD;
         owner.host.rail_type = RailType::RAILTYPE_RAIL;
         let host = Box::into_raw(owner).cast::<Host>();
-        // SAFETY: The caller serializes the context.
+        // SAFETY: The process runs one test, so nothing else reaches the context.
         let saved = unsafe { std::mem::replace(&mut (*CONTEXT.get()).active, host) };
         let result = f();
         // SAFETY: As above.

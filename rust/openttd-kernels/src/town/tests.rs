@@ -18,28 +18,22 @@ fn fixture_shared() -> Services {
     crate::services::fixture(std::ptr::null_mut(), fixture_random)
 }
 
-/// Serializes the tests that touch process-wide game state: the town owners and index,
-/// the road and tram masks, the price table and the rating-test flag. A test takes it before
-/// any fixture's lock.
-pub(crate) static GLOBAL_LOCK: crate::test_kit::OuterLock = crate::test_kit::OuterLock::new();
-
 #[test]
 #[expect(
     unsafe_code,
     reason = "reads and mutates serialized town test globals, building counts, and rating test scratch through raw pointers"
 )]
 fn gui_and_game_threads_share_original_globals() {
-    let _guard = GLOBAL_LOCK.lock().unwrap();
     // Spawn/join serializes each access like the native game-state mutex.
     // Size a NewGRF-range house ID on the command thread before ottd:game.
-    // SAFETY: Serialized by the lock; no view of the counts is live.
+    // SAFETY: The process runs one test; no view of the counts is live.
     unsafe {
         let counts = &mut *BUILDING_COUNTS.get();
         counts.ids.resize(4096, 0);
         counts.classes.resize(16, 0);
     }
     let ids = openttd_rust_town_global_id_counts();
-    // SAFETY: Serialized by the lock; sized above and not resized until the end.
+    // SAFETY: The process runs one test; sized above and not resized until the end.
     let classes = unsafe { (*BUILDING_COUNTS.get()).classes.as_mut_ptr() };
     let mut owner = Town::default();
     owner.cache.building_counts.id_count.resize(4096, 0);
@@ -98,7 +92,7 @@ fn gui_and_game_threads_share_original_globals() {
         unsafe { get_rating(&raw const owner, CompanyID::from_base(0),) },
         77
     );
-    // SAFETY: Serialized by the lock; the views above are no longer used.
+    // SAFETY: The process runs one test; the views above are no longer used.
     unsafe {
         let counts = &mut *BUILDING_COUNTS.get();
         counts.ids.clear();

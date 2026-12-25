@@ -134,7 +134,7 @@ pub(crate) mod tests {
         get_price(&SHARED, index, cost_factor, Some(file), shift)
     }
 
-    /// Store `_price[index]` and return its earlier value, under `GLOBAL_LOCK`.
+    /// Store `_price[index]` and return its earlier value.
     pub(crate) fn set_price(index: Price, value: i64) -> i64 {
         let earlier = crate::company::price(index);
         crate::company::testing::set_price(index, value);
@@ -160,7 +160,6 @@ pub(crate) mod tests {
     /// shifts right arithmetically.
     #[test]
     fn get_price_shifts_by_the_file_multiplier() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let earlier = set_price(Price::PR_BUILD_OBJECT, -800);
         let none = SHARED;
         assert_eq!(get_price(&none, Price::PR_BUILD_OBJECT, 3, None, 2), -9600);
@@ -172,7 +171,6 @@ pub(crate) mod tests {
     /// The `uint` factor narrows to `int` and the product saturates as `OverflowSafeInt64`.
     #[test]
     fn get_price_multiplies_as_overflow_safe_int() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let earlier = set_price(Price::PR_BUILD_OBJECT, i64::MAX / 2);
         let none = SHARED;
         assert_eq!(

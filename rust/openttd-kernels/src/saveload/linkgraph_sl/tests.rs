@@ -5,8 +5,8 @@
 //!
 //! The fixture is a graph pool and a job pool whose shells are the integers `index + 1`, each
 //! with a record from the production constructor, and the schedule table over them; the
-//! schedule's queues are the production statics, which each test that reaches them holds
-//! under `town::tests::GLOBAL_LOCK` and empties again.
+//! schedule's queues are the production statics, which each test that fills them
+//! empties again.
 
 use super::super::chunks::RustChunkHandler;
 use super::super::test_codec::{
@@ -561,7 +561,7 @@ fn indexed_allocation_refuses_the_pools_errors_before_allocating() {
 /// The schedule's two queues: each graph's and job's address as a number.
 #[expect(unsafe_code, reason = "reads the schedule's queues")]
 fn queues() -> (Vec<usize>, Vec<usize>) {
-    // SAFETY: The test holds `GLOBAL_LOCK`, which serializes the queues.
+    // SAFETY: The process runs one test, so nothing else reaches the queues.
     let state = unsafe { &*linkgraph_schedule::instance() };
     (
         state.schedule.iter().map(|&g| g.addr()).collect(),
@@ -596,9 +596,6 @@ fn fix_pointers(services: &OpenTTDSaveLoadServices, action: SaveLoadAction) -> L
 /// resolves the read indices to the pools' records and refuses an index no record holds.
 #[test]
 fn lgrs_works_on_the_queues_in_place() {
-    let _lock = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
     let pools = Pools::new();
     let services = pools.services(&codec);
@@ -690,9 +687,6 @@ extern "C" fn not_server() -> bool {
 #[test]
 #[expect(unsafe_code, reason = "builds the fixture's graphs and job")]
 fn old_saves_take_station_locations_before_jobs_spawn() {
-    let _lock = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let codec = TestCodec::new(SaveLoadVersion(190));
     let pools = Pools::new();
     let set_nodes = |lg: *mut LinkGraph, stations: [u16; 3]| {

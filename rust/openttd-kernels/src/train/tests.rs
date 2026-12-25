@@ -345,9 +345,6 @@ mod bodies {
         thread_local! {
             static MODEL: Cell<u8> = const { Cell::new(0) };
         }
-        let _lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let bridge = crate::bridge::bridge_spec(u32::from(BRIDGE_TYPE));
         let bridge_speed = bridge.speed();
         bridge.set_speed(90);

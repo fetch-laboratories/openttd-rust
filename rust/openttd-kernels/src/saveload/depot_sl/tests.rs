@@ -55,9 +55,6 @@ fn name(d: DepotRef) -> Vec<u8> {
 /// and 64000 is out of range. Each refusal keeps the rows before it.
 #[test]
 fn dept_narrows_each_index_before_the_refusals() {
-    let _lock = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     for (index, error) in [
         (70, None),
         (0x1_0046, None),
@@ -88,9 +85,6 @@ fn dept_narrows_each_index_before_the_refusals() {
 /// Before `SLV_141` each row keeps its own town's number until pointer fixing resolves it.
 #[test]
 fn dept_resolves_the_town_index_before_slv_141() {
-    let _lock = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let _depots = TestDepots::new();
     let pool = TestTowns::new();
     let [near, far] = [3, 0x104].map(|index| pool.add_at(index, |_| ()).addr());
@@ -118,9 +112,6 @@ fn dept_resolves_the_town_index_before_slv_141() {
 /// index plus one, and the whole index is tested before it narrows to a `TownID`.
 #[test]
 fn town_references_are_indices_plus_one_over_the_live_pool() {
-    let _lock = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let pool = TestTowns::new();
     let [first, last] = [0, 3].map(|index| pool.add_at(index, |_| ()));
     let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);

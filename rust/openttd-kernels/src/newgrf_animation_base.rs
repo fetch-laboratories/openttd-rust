@@ -333,9 +333,6 @@ mod tests {
     /// gate, before the frame read.
     #[test]
     fn animate_tile_with_a_spec_returns_at_the_closed_speed_gate() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let shared = Box::leak(Box::new(crate::services::Services {
             tick_counter: tick_one,
             ..crate::test_tables::SHARED
@@ -344,8 +341,7 @@ mod tests {
             shared,
             ..crate::test_tables::ANIMATION
         }));
-        // The leaked table outlives its installation; the lock serializes the registry, which
-        // is restored below.
+        // The leaked table outlives its installation; the registry is restored below.
         let previous = crate::animated_tile::exchange(table);
         Base::animate_tile(
             &Spec,

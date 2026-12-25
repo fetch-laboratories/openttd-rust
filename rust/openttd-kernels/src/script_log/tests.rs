@@ -17,9 +17,6 @@ fn lines() -> Vec<Vec<u8>> {
 /// levels up to 1).
 #[test]
 fn log_keeps_400_lines_cuts_at_newline_and_prints_the_letter() {
-    let _lock = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     crate::window_func::testing::take();
     crate::debug::tests::take();
     crate::script_host::test_support::with_active_host(CompanyID::from_base(3), || {

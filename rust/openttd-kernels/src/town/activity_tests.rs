@@ -16,9 +16,6 @@ use crate::test_kit::TestStations;
 #[test]
 #[expect(unsafe_code, reason = "edits the test's town and stations")]
 fn active_stations_raise_the_rating_and_idle_ones_lower_it() {
-    let _lock = tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let company = CompanyID::from_base(0);
     // Binds the recording window table.
     crate::window_func::testing::take();

@@ -595,10 +595,10 @@ mod tests {
     impl RustGlobals {
         #[expect(
             unsafe_code,
-            reason = "the test reads and restores the globals the test lock serializes"
+            reason = "the test reads and restores the globals of one test's process"
         )]
         fn take() -> Self {
-            // SAFETY: Each test holds `town::GLOBAL_LOCK`; the reads copy the storage.
+            // SAFETY: The process runs one test; the reads copy the storage.
             unsafe {
                 let view = SAVED_SCROLLPOS.get();
                 Self {
@@ -638,10 +638,10 @@ mod tests {
         }
 
         /// Give every global but the clock a distinct nonzero value; the clock keeps its
-        /// value, which other tests read.
+        /// value.
         #[expect(
             unsafe_code,
-            reason = "the test writes the globals the test lock serializes"
+            reason = "the test writes the globals of one test's process"
         )]
         fn fill() {
             // SAFETY: As `take`; each store writes one global.
@@ -665,7 +665,7 @@ mod tests {
     impl Drop for RustGlobals {
         #[expect(
             unsafe_code,
-            reason = "the test reads and restores the globals the test lock serializes"
+            reason = "the test reads and restores the globals of one test's process"
         )]
         fn drop(&mut self) {
             // SAFETY: As `take`.
@@ -704,10 +704,9 @@ mod tests {
     #[test]
     #[expect(
         unsafe_code,
-        reason = "the test reads and restores the globals the test lock serializes"
+        reason = "the test reads and restores the globals of one test's process"
     )]
     fn old_chunks_load_in_the_compat_order() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let _restore = RustGlobals::take();
         let mut native = NativeGlobals::default();
         let addresses = native.addresses();
@@ -737,7 +736,7 @@ mod tests {
         assert_eq!(crate::timer_game_common::calendar_date().base(), 0x1234);
         assert_eq!(crate::timer_game_common::calendar_date_fract(), 0x56);
         assert_eq!(native.tick_counter, 0x78);
-        // SAFETY: The test lock serializes the globals; each read copies one.
+        // SAFETY: The process's one test reaches the globals; each read copies one.
         let loaded = unsafe {
             (
                 AGE_CARGO_SKIP_COUNTER.get().read(),
@@ -755,7 +754,7 @@ mod tests {
         let loaded = TestCodec::load_with(&services, &VIEW, &riff(&view));
         assert_eq!(loaded.status, Ok(()));
         assert_eq!(loaded.unread, 1);
-        // SAFETY: The test lock serializes the global.
+        // SAFETY: The process's one test reaches the global.
         let saved = unsafe { SAVED_SCROLLPOS.get().read() };
         assert_eq!((saved.x, saved.y), (-2, 0x10));
         assert_eq!(saved.zoom.to_underlying(), 2);
@@ -765,7 +764,6 @@ mod tests {
     /// same message for both chunks.
     #[test]
     fn second_row_is_too_many_date_entries() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let _restore = RustGlobals::take();
         let mut native = NativeGlobals::default();
         let addresses = native.addresses();
@@ -794,7 +792,6 @@ mod tests {
     /// No other global changes.
     #[test]
     fn load_check_previews_the_date() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let _restore = RustGlobals::take();
         RustGlobals::fill();
         let mut native = NativeGlobals {
@@ -865,10 +862,9 @@ mod tests {
     #[test]
     #[expect(
         unsafe_code,
-        reason = "the test reads and restores the globals the test lock serializes"
+        reason = "the test reads and restores the globals of one test's process"
     )]
     fn id_is_the_sessions_savegame_id() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let _restore = RustGlobals::take();
         let mut native = NativeGlobals::default();
         let addresses = native.addresses();
@@ -879,7 +875,7 @@ mod tests {
         let loaded =
             TestCodec::load_with(&services, &DATE, &array(CH_TABLE, Some(&header), &[&row]));
         assert_eq!(loaded.status, Ok(()));
-        // SAFETY: The test lock serializes the static.
+        // SAFETY: The process's one test reaches the static.
         assert_eq!(unsafe { &*crate::session::savegame_id() }, b"abcd");
 
         // SAFETY: As above.

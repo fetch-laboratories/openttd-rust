@@ -70,7 +70,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let vehicles = Vehicles::new();
-        // The classes a game has before any load; `vehicles` holds the lock of the registry.
+        // The classes a game has before any load.
         StationClass::reset();
         let towns = TestTowns::new();
         let town = towns.add_at(3, |_| ());

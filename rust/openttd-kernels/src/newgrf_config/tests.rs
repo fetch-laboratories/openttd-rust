@@ -1,8 +1,7 @@
 //! The list and config bodies no scenario reaches, with expectations from the original
 //! `newgrf_config.cpp`.
 //!
-//! Each test holds `GLOBAL_LOCK`, which serializes the process-wide lists, fills the lists it
-//! uses and empties them again before it returns.
+//! Each test fills the process-wide lists it uses and empties them again before it returns.
 use super::*;
 use crate::newgrf_text_type::GRFText;
 use crate::window_func::testing::{Effect, take};
@@ -30,7 +29,7 @@ fn push(list: *mut GRFConfigList, c: GRFConfig) -> *mut GRFConfig {
 /// The configs of a list, by reference, for reading once no body runs.
 #[expect(unsafe_code, reason = "the test's live configs")]
 fn configs<'a>(list: *const GRFConfigList) -> Vec<&'a GRFConfig> {
-    // SAFETY: The test holds the lock; the configs live until the list is cleared, after the
+    // SAFETY: The process runs one test; the configs live until the list is cleared, after the
     // references' last use.
     (0..list_len(list))
         .map(|i| unsafe { &*list_at(list, i) })
@@ -66,7 +65,6 @@ fn texts(text: &[u8]) -> GRFTextWrapper {
 #[test]
 fn find_grf_config_ranks_by_mode() {
     const G: u32 = 0x0102_0304;
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let all = ALL_GRFS.get();
     // The first config of the GRF ID is invalid and the newest.
     let mut invalid = config(G, 1, 5);
@@ -111,7 +109,6 @@ fn find_grf_config_ranks_by_mode() {
 
 #[test]
 fn is_good_grf_config_list_copies_the_scanned_config() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let all = ALL_GRFS.get();
     // Scanned: an exact match; an invalid exact match beside a compatible one; one config for
     // the compatible-only and Copy cases.
@@ -216,7 +213,6 @@ fn is_good_grf_config_list_copies_the_scanned_config() {
 
 #[test]
 fn is_good_grf_config_list_ranks_the_outcomes() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     push(ALL_GRFS.get(), config(1, 1, 7));
     let mut compatible = config(2, 3, 8);
     compatible.min_loadable_version = 1;
@@ -238,7 +234,6 @@ fn is_good_grf_config_list_ranks_the_outcomes() {
 
 #[test]
 fn list_functions_copy_append_and_reset() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let grfids = |list| {
         configs(list)
             .iter()
@@ -316,7 +311,6 @@ fn list_functions_copy_append_and_reset() {
 #[test]
 #[expect(unsafe_code, reason = "the test's live config")]
 fn parameter_values_and_defaults() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let c = new_config(config(1, 1, 0));
     let mut full = GRFParameterInfo::new(0);
     full.min_value = 5;
@@ -380,8 +374,6 @@ fn parameter_values_and_defaults() {
 #[test]
 #[expect(unsafe_code, reason = "the text export over the test's live wrapper")]
 fn clone_shares_texts_and_copies_the_rest() {
-    // The text selector reads the process-wide current language.
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let mut c = config(1, 1, 3);
     c.flags.set(GRFConfigFlag::Copy);
     c.flags.set(GRFConfigFlag::Static);
@@ -422,8 +414,7 @@ fn clone_shares_texts_and_copies_the_rest() {
     assert_eq!(text_of(&copy.name), Some(b"renamed".to_vec()));
 }
 
-/// A wrapper's selected text, copied out of the shared list before anything adds to it. The
-/// selector reads the current language, so the caller holds `GLOBAL_LOCK`.
+/// A wrapper's selected text, copied out of the shared list before anything adds to it.
 #[expect(unsafe_code, reason = "the selected text's raw span, read at once")]
 fn text_of(text: &GRFTextWrapper) -> Option<Vec<u8>> {
     // SAFETY: The span names the list's live text, and nothing adds to the list before the

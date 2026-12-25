@@ -809,7 +809,6 @@ mod tests {
         pbs: &'static PbsServices,
         trains: TestTrains,
         _stations: TestStations,
-        _lock: std::sync::MutexGuard<'static, ()>,
     }
     impl Rails {
         fn new() -> Self {
@@ -827,9 +826,6 @@ mod tests {
                 INSTALLED.get()
             }
             static FORBID_90_DEG: bool = false;
-            let lock = crate::town::tests::GLOBAL_LOCK
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let mut stations = TestStations::new();
             stations.add(StationID::from_base(1), |_| {});
             let map = TestMap::new(6, 6).with_shared(|s| {
@@ -858,7 +854,6 @@ mod tests {
                 pbs,
                 trains,
                 _stations: stations,
-                _lock: lock,
             }
         }
         fn pbs(&self) -> Pbs<'static> {
