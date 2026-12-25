@@ -382,7 +382,7 @@
     "rust/openttd-kernels/src/linkgraph/live.rs | module | missing_debug_implementations | 4a33eacd5fa65f2b2e28": [1, 1],
     "rust/openttd-kernels/src/linkgraph_schedule.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [1, 1, 1, 1],
     "rust/openttd-kernels/src/linkgraph_schedule/evidence_tests.rs | fn slot | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1],
-    "rust/openttd-kernels/src/linkgraph_schedule/evidence_tests.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+    "rust/openttd-kernels/src/linkgraph_schedule/evidence_tests.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
     "rust/openttd-kernels/src/map_func.rs | impl < ' a > World < ' a > | allow_attributes | 4a33eacd5fa65f2b2e28": [1, 1, 1, 1, 1],
     "rust/openttd-kernels/src/map_func.rs | impl < ' a > World < ' a > | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [1, 1, 1, 1],
     "rust/openttd-kernels/src/map_func.rs | impl Map | allow_attributes | 4a33eacd5fa65f2b2e28": [1, 1],
