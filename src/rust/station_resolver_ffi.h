@@ -25,7 +25,6 @@ uint32_t openttd_rust_station_variable(OpenTTDStationScopeResolver *, OpenTTDRes
 uint32_t openttd_rust_station_random_bits(const OpenTTDStationScopeResolver *);
 uint32_t openttd_rust_station_random_triggers(const OpenTTDStationScopeResolver *);
 void openttd_rust_station_randomisation(OpenTTDBaseStation *, uint32_t, uint8_t, uint8_t);
-void openttd_rust_trigger_station(OpenTTDBaseStation *, uint32_t, uint8_t, uint8_t);
 uint16_t openttd_rust_station_callback(uint16_t, uint32_t, uint32_t, const StationSpec *, OpenTTDBaseStation *, uint32_t, int32_t *, size_t);
 const StationSpec *openttd_rust_station_spec(uint32_t);
 }

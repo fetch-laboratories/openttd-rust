@@ -19,7 +19,6 @@ use crate::clear_map::{
     ClearGround, get_clear_counter, get_clear_density, get_fence, get_field_type,
     get_industry_index_of_field, is_clear_ground, is_snow_tile, require_field,
 };
-use crate::company_type::CompanyID;
 use crate::direction_type::DiagDirection;
 use crate::genworld::GWAbortProc;
 use crate::heightmap::Input as HeightmapInput;
@@ -31,7 +30,6 @@ use crate::tile_type::{TileIndex, TileType};
 use crate::tree_map::{
     get_tree_count, get_tree_density, get_tree_ground, get_tree_growth, get_tree_type,
 };
-use crate::vehicle::VehicleRef;
 
 /// `CommandCost(message)` into `out` through the production cost writer, for the native
 /// observation that the `error` callback receives all 32 bits of a string.
@@ -197,19 +195,6 @@ pub unsafe extern "C" fn openttd_test_cargo_packet_delete(
 ) {
     // SAFETY: The caller's contract: a live packet of the pool, which no list holds.
     unsafe { crate::cargo_storage::CargoPacket::delete(cp) };
-}
-/// `new CargoPayment(front)`, for the consoles, which leave the vehicle's link alone.
-#[expect(
-    unsafe_code,
-    reason = "the exported symbol, and borrows the console's shared table"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_cargo_payment_new(
-    s: *const Services,
-    front: VehicleRef,
-) -> *mut crate::cargo_payment::CargoPayment {
-    // SAFETY: The module contract: the console's shared table is live for the call.
-    crate::cargo_payment::CargoPayment::create(unsafe { &*s }, front)
 }
 
 /// The station kd-tree's builds, insertions, removals and searches over
@@ -556,25 +541,6 @@ pub unsafe extern "C" fn openttd_test_grf_text_wrapper_list(
     unsafe { &*text }.list().cast_const()
 }
 
-/// `new Town(tile)`, for the consoles and Catch2 tests.
-#[expect(
-    unsafe_code,
-    reason = "the export and the process-lifetime shared table"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_town_new(
-    shared: *const crate::services::Services,
-    tile: u32,
-) -> *mut crate::town::Town {
-    let pool = &crate::town::TOWN_POOL;
-    let fits = pool.can_allocate(1);
-    crate::services_assert::native_assert!(fits);
-    // SAFETY: The module's contract: the process-lifetime shared table.
-    pool.allocate(unsafe { &*shared }, |index| {
-        crate::town::Town::new(index, TileIndex::from_base(tile))
-    })
-}
-
 /// `t->GetOrCreateCargoSupplied(cargo)`, for the consoles and Catch2 tests.
 #[expect(unsafe_code, reason = "the export and the fixture's live town")]
 #[unsafe(no_mangle)]
@@ -668,16 +634,6 @@ pub unsafe extern "C" fn openttd_test_industry_default(industry: *mut crate::ind
 pub unsafe extern "C" fn openttd_test_industry_drop(industry: *mut crate::industry::Industry) {
     // SAFETY: The module's contract: the fixture's own live industry, dropped once.
     unsafe { std::ptr::drop_in_place(industry) };
-}
-/// `i->produced.emplace_back().cargo = cargo`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_industry_add_produced(
-    industry: *mut crate::industry::Industry,
-    cargo: u8,
-) {
-    let slot = crate::industry::ProducedCargo::new(crate::cargo_type::CargoType::from_base(cargo));
-    // SAFETY: The module's contract: the fixture's live industry.
-    unsafe { (*industry).produced.push(slot) };
 }
 /// `Industry::industries[type].insert(id)`.
 #[unsafe(no_mangle)]

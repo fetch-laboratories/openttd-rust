@@ -2019,23 +2019,6 @@ pub(crate) fn trigger_station_animation(
     }
 }
 
-/// [`trigger_station_animation`], for the C++ facade.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_trigger_station(
-    st: *mut BaseStation,
-    trigger_tile: u32,
-    trigger: u8,
-    cargo_type: u8,
-) {
-    trigger_station_animation(
-        st,
-        TileIndex::from_base(trigger_tile),
-        StationAnimationTrigger::from_underlying(trigger),
-        CargoType::from_base(cargo_type),
-    );
-}
-
 /// `TriggerStationRandomisation`: trigger station randomisation. `st` is the station being
 /// triggered, `trigger_tile` the specific tile of platform to trigger, `trigger` the trigger
 /// type and `cargo_type` the cargo type causing the trigger.

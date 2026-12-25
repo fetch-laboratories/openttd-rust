@@ -279,17 +279,6 @@ pub(crate) unsafe fn delete_town(t: *mut Town, s: &CommandServices) {
     }
 }
 
-/// `delete town`, for the native fixtures.
-///
-/// # Safety
-/// As [`delete_town`].
-#[expect(unsafe_code, reason = "an export that destroys a pool item")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_delete(t: *mut Town, s: &CommandServices) {
-    // SAFETY: The caller's contract.
-    unsafe { delete_town(t, s) };
-}
-
 /// `t->psa_list = list`, for the native fixtures.
 ///
 /// # Safety
