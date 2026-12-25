@@ -288,6 +288,24 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         write_heightmaps(run_dir)
 
 
+def heightmap_worlds_check(lines: list[str]) -> None:
+    """Check the climate, landscape steps and river steps of the four worlds."""
+    worlds = [
+        list(map(int, line.split()[2:]))
+        for line in lines
+        if line.startswith("GENERATION heightmap-world ")
+    ]
+    if (
+        [world[0] for world in worlds] != [0, 1, 2, 3]
+        or any(steps != (15 if climate == 2 else 3) for climate, steps, _ in worlds)
+        or any(rivers < 5 for _, _, rivers in worlds)
+        or lines.count("GENERATION progress set 1 3") != 3
+        or lines.count("GENERATION progress set 1 15") != 1
+        or sum(line.startswith("GENERATION progress set 2 ") for line in lines) != 4
+    ):
+        raise RuntimeError(f"heightmap landscape/climate/river steps differ: {worlds}")
+
+
 def lifecycle_check(lines: list[str]) -> None:
     callbacks = [
         line.split()[2:4]
@@ -327,10 +345,8 @@ def lifecycle_check(lines: list[str]) -> None:
                 raise RuntimeError(
                     f"empty editor automatic height/reset changed: {row}"
                 )
-            if kind == 8 and (mode, height) != (3, 78):
-                raise RuntimeError(f"failed heightmap fallback height changed: {row}")
-            if kind >= 16 and (mode, height) != (3, 78):
-                raise RuntimeError(f"heightmap world height changed: {row}")
+            if (kind == 8 or kind >= 16) and (mode, height) != (3, 78):
+                raise RuntimeError(f"heightmap world or fallback height changed: {row}")
             if kind == 10 and height != 30:
                 raise RuntimeError(f"original automatic height changed: {row}")
         if kind == 14 and (active_mode != "0" or company != local):
@@ -347,18 +363,4 @@ def lifecycle_check(lines: list[str]) -> None:
         raise RuntimeError(
             "nondedicated abortion did not return through mode switching"
         )
-    # The heightmap worlds: the climate, its landscape steps and its river steps.
-    worlds = [
-        list(map(int, line.split()[2:]))
-        for line in lines
-        if line.startswith("GENERATION heightmap-world ")
-    ]
-    if (
-        [world[0] for world in worlds] != [0, 1, 2, 3]
-        or any(steps != (15 if climate == 2 else 3) for climate, steps, _ in worlds)
-        or any(rivers < 5 for _, _, rivers in worlds)
-        or lines.count("GENERATION progress set 1 3") != 3
-        or lines.count("GENERATION progress set 1 15") != 1
-        or sum(line.startswith("GENERATION progress set 2 ") for line in lines) != 4
-    ):
-        raise RuntimeError(f"heightmap landscape/climate/river steps differ: {worlds}")
+    heightmap_worlds_check(lines)

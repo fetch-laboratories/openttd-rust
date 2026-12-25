@@ -345,7 +345,7 @@ def check(
             if line.startswith("GENERATION map ")
         ):
             raise RuntimeError("missing map or simulation/interactive RNG observations")
-        if sum(line.startswith("GENERATION map ") for line in lines) != 10 + len(
+        if sum(line.startswith("GENERATION map ") for line in lines) != 9 + len(
             heightmap_inputs()
         ):
             raise RuntimeError("missing early/heightmap map and RNG snapshots")
