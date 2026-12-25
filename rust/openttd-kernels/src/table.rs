@@ -19,6 +19,8 @@ pub(crate) mod engines;
 pub(crate) mod industry_land;
 pub(crate) mod landscape_sprite;
 pub(crate) mod object_land;
+pub(crate) mod palette_convert;
+pub(crate) mod palettes;
 pub(crate) mod pricebase;
 pub(crate) mod railtypes;
 pub(crate) mod roadtypes;

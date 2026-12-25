@@ -28,6 +28,7 @@
 #include "../3rdparty/opengl/glext.h"
 
 #include "opengl.h"
+#include "../core/alloc_type.hpp"
 #include "../core/geometry_func.hpp"
 #include "../core/math_func.hpp"
 #include "../gfx_func.h"

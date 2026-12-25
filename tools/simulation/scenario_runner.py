@@ -23,7 +23,7 @@ from .models import (
     empty_stats,
     findings,
 )
-from .registry import hook_modules
+from .registry import Hook, hook_modules
 from .savegame import (
     Row,
     compare_saves,
@@ -173,10 +173,13 @@ def run_scenario(
                     found = sanitizer_reports.setdefault(role, Findings())
                     for key, text in run["sanitizer"].reports.items():
                         found.add(key, text)
-                # A failed game lacks what its checks read; its exit is recorded.
-                if run["exit"] == 0:
-                    for module in hook_modules(scenario, "check"):
-                        cast(Check, module.check)(scenario, run, mode, role, result)
+                # A failed game lacks what its checks read; its exit is recorded, and
+                # a module may say more in `failed`.
+                hook: Hook = "check" if run["exit"] == 0 else "failed"
+                for module in hook_modules(scenario, hook):
+                    cast(Check, getattr(module, hook))(
+                        scenario, run, mode, role, result
+                    )
                 findings(result)[f"{mode}_{role}_seconds"] = run["seconds"]
                 # Cache-check mismatches are repaired before the next tick, so they
                 # never reach a save; any desync warning fails the scenario.

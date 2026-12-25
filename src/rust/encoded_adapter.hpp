@@ -45,14 +45,16 @@ inline RustEncodedOwner OwnRustEncoded(OpenTTDRustEncodedResult *result)
 inline OpenTTDRustEncodedParameter RustEncodedParameter(const StringParameter &parameter)
 {
 	struct visitor {
-		OpenTTDRustEncodedParameter operator()(const std::monostate &) const { return {0, nullptr, 0, 0}; }
-		OpenTTDRustEncodedParameter operator()(uint64_t value) const { return {value, nullptr, 0, 1}; }
+		OpenTTDRustEncodedParameter operator()(const std::monostate &) const { return {0, nullptr, 0, 0, 0}; }
+		OpenTTDRustEncodedParameter operator()(uint64_t value) const { return {value, nullptr, 0, 0, 1}; }
 		OpenTTDRustEncodedParameter operator()(const std::string &value) const
 		{
-			return {0, reinterpret_cast<const uint8_t *>(value.data()), value.size(), 2};
+			return {0, reinterpret_cast<const uint8_t *>(value.data()), value.size(), 0, 2};
 		}
 	};
-	return std::visit(visitor{}, parameter.data);
+	auto descriptor = std::visit(visitor{}, parameter.data);
+	descriptor.type = parameter.type;
+	return descriptor;
 }
 
 /** Use the same logger routing as StringConsumer without exposing its private helper. */

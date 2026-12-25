@@ -21,6 +21,7 @@
 #include "window_gui.h"
 #include "window_func.h"
 #include "newgrf_debug.h"
+#include "core/alloc_type.hpp"
 #include "core/backup_type.hpp"
 #include "core/geometry_func.hpp"
 #include "viewport_func.h"

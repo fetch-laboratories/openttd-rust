@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file news_ffi.h The records of news items, string parameters and script events, and the script event entries that Rust calls, bound once for the process. */
+/** @file news_ffi.h The records of news items and script events, and the script event entries that Rust calls, bound once for the process. */
 #ifndef RUST_NEWS_FFI_H
 #define RUST_NEWS_FFI_H
 #include <cstddef>
@@ -20,10 +20,6 @@
 struct Company;
 class ScriptEvent;
 
-/** Storage for one StringParameter, constructed in place on the Rust caller's stack. */
-struct OpenTTDStringParameterSlot {
-	alignas(8) uint8_t bytes[64];
-};
 
 struct OpenTTDScriptEventServices {
 	void (*add_ref)(ScriptEvent *event) noexcept OPENTTD_SERVICE_DEFAULT(add_ref);

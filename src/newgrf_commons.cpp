@@ -55,53 +55,6 @@ uint32_t GetTerrainType(TileIndex tile, TileContext context)
 }
 
 /**
- * Get the error message from a shape/location/slope check callback result.
- * @param cb_res Callback result to translate. If bit 10 is set this is a standard error message, otherwise a NewGRF provided string.
- * @param textstack Text parameter stack.
- * @param grffile NewGRF to use to resolve a custom error message.
- * @param default_error Error message to use for the generic error.
- * @return CommandCost indicating success or the error message.
- */
-CommandCost GetErrorMessageFromLocationCallbackResult(uint16_t cb_res, std::span<const int32_t> textstack, const GRFFile *grffile, StringID default_error)
-{
-	auto get_newgrf_text = [&grffile](GRFStringID text_id, std::span<const int32_t> textstack) {
-		CommandCost res = CommandCost(GetGRFStringID(grffile->grfid, text_id));
-
-		/* If this error isn't for the local player then it won't be seen, so don't bother encoding anything. */
-		if (IsLocalCompany()) {
-			StringID stringid = GetGRFStringID(grffile->grfid, text_id);
-			auto params = GetGRFStringTextStackParameters(grffile, stringid, textstack);
-			res.SetEncodedMessage(GetEncodedStringWithArgs(stringid, params));
-		}
-
-		return res;
-	};
-
-	CommandCost res;
-	if (cb_res < 0x400) {
-		res = get_newgrf_text(GRFSTR_MISC_GRF_TEXT + cb_res, textstack);
-	} else {
-		switch (cb_res) {
-			case 0x400: return res; // No error.
-
-			default:    // unknown reason -> default error
-			case 0x401: res = CommandCost(default_error); break;
-
-			case 0x402: res = CommandCost(STR_ERROR_CAN_ONLY_BE_BUILT_IN_RAINFOREST); break;
-			case 0x403: res = CommandCost(STR_ERROR_CAN_ONLY_BE_BUILT_IN_DESERT); break;
-			case 0x404: res = CommandCost(STR_ERROR_CAN_ONLY_BE_BUILT_ABOVE_SNOW_LINE); break;
-			case 0x405: res = CommandCost(STR_ERROR_CAN_ONLY_BE_BUILT_BELOW_SNOW_LINE); break;
-			case 0x406: res = CommandCost(STR_ERROR_CAN_T_BUILD_ON_SEA); break;
-			case 0x407: res = CommandCost(STR_ERROR_CAN_T_BUILD_ON_CANAL); break;
-			case 0x408: res = CommandCost(STR_ERROR_CAN_T_BUILD_ON_RIVER); break;
-			case 0x40F: res = get_newgrf_text(static_cast<GRFStringID>(textstack[0]), textstack.subspan(1)); break;
-		}
-	}
-
-	return res;
-}
-
-/**
  * Record that a NewGRF returned an unknown/invalid callback result.
  * Also show an error to the user.
  * @param grfid ID of the NewGRF causing the problem.

@@ -629,6 +629,13 @@ pub(crate) fn is_name_empty(st: *const BaseStation) -> bool {
     name(st).is_empty()
 }
 
+/// `st->name`, until it is assigned or the station deleted.
+#[expect(unsafe_code, reason = "views the live record's bytes")]
+pub(crate) fn custom_name(st: *const BaseStation) -> ByteSpan {
+    // SAFETY: The module's contract; the borrow ends with the view's construction.
+    ByteSpan::of(unsafe { &*name(st).0 })
+}
+
 /// `!st->name.empty() && st->name == text`: the comparison of `IsUniqueStationName` and
 /// `IsUniqueWaypointName`.
 #[expect(

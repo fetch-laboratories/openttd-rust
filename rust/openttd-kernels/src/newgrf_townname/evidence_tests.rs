@@ -15,7 +15,9 @@
 use super::*;
 use crate::newgrf_config::{GRFConfig, GRFStatus};
 use crate::newgrf_loading::{Services as LoadingServices, TEST_TABLE};
+use crate::services::ByteSpan;
 use crate::test_tables::SHARED;
+use std::ffi::c_void;
 use std::ptr::null_mut;
 use std::sync::Mutex;
 
@@ -317,7 +319,6 @@ fn action_0f_parsing_and_generation_match_the_original() {
     reason = "visits the process-wide text table and runs the built-in generator"
 )]
 fn check_oracle(list: &[StringID]) {
-    let builtin = crate::services::fixture();
     let mut styles = 0;
     let mut samples = 0;
     TEXT_ROWS.lock().unwrap().clear();
@@ -356,15 +357,9 @@ fn check_oracle(list: &[StringID]) {
                 hex(&Fixture::name(id, kind, seed))
             } else {
                 // The built-in English generator, which the fallback selects.
-                // SAFETY: The fixture's shared table is live for the call.
-                let owner = unsafe {
-                    crate::townname::openttd_rust_townname_generate(&raw const builtin, 0, seed)
-                };
-                // SAFETY: The generated name, released once below.
-                let text = hex(unsafe { &*owner }.as_bytes());
-                // SAFETY: As above.
-                unsafe { crate::townname::openttd_rust_townname_destroy(owner) };
-                text
+                let mut name = Vec::new();
+                crate::townname::generate_town_name_string(&mut name, 0, seed);
+                hex(&name)
             };
             assert_eq!(actual, expected, "{row}");
         }

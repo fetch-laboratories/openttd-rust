@@ -346,7 +346,7 @@ bool IsTileForestIndustry(TileIndex tile)
  * Build/Fund an industry
  * @param flags of operations to conduct
  * @param tile tile where industry is built
- * @param it industry type see build_industry.h and see industry.h
+ * @param it industry type see table/build_industry.rs and see industry.h
  * @param first_layout first layout to try
  * @param fund false = prospect, true = fund (only valid if current company is DEITY)
  * @param seed seed to use for desyncfree randomisations

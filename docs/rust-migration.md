@@ -6,7 +6,7 @@ Local builds, checks, and harness. CI: [ci.md](ci.md).
 
 - Fork/`origin`: `https://github.com/fetch-laboratories/openttd-rust`; `upstream`: `https://github.com/OpenTTD/OpenTTD.git`; branch: `rust-migration`.
 - Original: OpenTTD 15.3 (`14ec60f248547d4d062a1160f0fc26d742319888`, `migration/baseline.json`). Reference: `.local/reference/openttd`, `.local/build-reference` (main checkout). Candidate: `build-rust/openttd-rust`.
-- Crates: `openttd-core`, `openttd-crypto` (network auth/encryption), `openttd-kernels` (staticlib), `openttd-strgen` (the language compiler `strgen`).
+- Crates: `openttd-core`, `openttd-crypto` (network auth/encryption), `openttd-gui-input` (preloaded by the [`gui-*` scenarios](#windows-gui-)), `openttd-kernels` (staticlib), `openttd-strgen` (the language compiler `strgen`).
 - Read original: `python3 tools/migration.py original show FILE[:A-B] | grep PATTERN [PATH ...] | path`. Direct CMake needs `git fetch --no-tags --depth=1 origin 14ec60f248547d4d062a1160f0fc26d742319888`.
 
 ## Prerequisites and host
@@ -87,6 +87,15 @@ Real `.local/` dirs live on the SSD: write no `/mnt/storage` paths and do not re
 - Put scenarios/hooks in `tools/simulation/` (`registry.py`). A known divergence fails until fixed: give it an [issue](porting.md), never a new `MASKS` entry.
 - Run `python3 tools/harness_inventory.py --write` after changing scenarios, cases, or `MASKS`; also `python3 tools/run-comparisons.py --record` for comparison cases.
 - Inputs/saves: [community-ai](../migration/community-ai/README.md), [evidence](porting.md#evidence), [saves](../migration/saves/README.md). See [speed](speed.md), [deep checks](deep-checks.md).
+
+### Windows (`gui-*`)
+
+A `gui-*` scenario gives both games one script of mouse and keyboard input on a clock that moves only when they sleep, and compares every frame, the commands sent, the exit save and the configuration files (`tools/simulation/gui.py`; its preloaded library is `rust/openttd-gui-input`).
+
+- **Add one** to `SCRIPTS`, from `click`, `drag`, `wheel`, `key`, `text`, `move` and `pause`. Give each step a label that says what it does, and name the commands the script must send. Positions are pixels at 640x480.
+- **Read positions** from the images that `python3 -m tools.simulation.gui NAME` writes, one for each step of the original, and look at every image: a missed click gives equal frames too. The check fails a step that changes nothing on the original's screen, unless it is `unseen(...)`, but moving water or vehicles hide a miss from it.
+- **A failure** names the first step that differs, its rectangle, and an image of the original, the candidate and the differing pixels in red. Frames alone point to drawing or layout; frames and commands to input or a click handler; configuration alone to settings or window sizes.
+- **Not observed:** fast forward without a speed limit (it never sleeps, so the library stops the game), threads, OpenGL, full screen, other screen sizes, input methods and the clipboard.
 
 ## Platform linkage
 
