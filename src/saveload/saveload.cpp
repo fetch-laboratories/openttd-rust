@@ -490,16 +490,6 @@ void ProcessAsyncSaveFinish()
 	}
 }
 
-/**
- * Wrapper for reading a byte from the buffer.
- * @return The read byte.
- */
-uint8_t SlReadByte()
-{
-	if (_codec.read_cursor == _codec.read_end) SlRaise(openttd_rust_saveload_fill(&_sl_services));
-	return *_codec.read_cursor++;
-}
-
 void SlSetArrayIndex(uint index)
 {
 	openttd_rust_saveload_set_array_index(index);

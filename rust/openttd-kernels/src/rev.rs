@@ -9,7 +9,7 @@ use crate::services::{ByteSpan, Services};
 crate::abi::shared_records! {
     fn abi_record;
     /// The variables of `rev.h` that Rust reads.
-    "OpenTTDRevision" ["rev"] => pub struct Revision {
+    "OpenTTDRevision" ["rev"] => pub struct RevisionVariables {
         /// `_openttd_newgrf_version`: the `NewGRF` revision of `OpenTTD`.
         pub newgrf_version: u32,
         /// `_openttd_revision`: the text version of `OpenTTD`'s revision.
@@ -28,21 +28,22 @@ crate::abi::shared_records! {
     unsafe_code,
     reason = "a reference to the process-lifetime revision record"
 )]
-pub(crate) fn revision(s: &Services) -> &'static Revision {
+pub(crate) fn revision(s: &Services) -> &'static RevisionVariables {
     // SAFETY: The shared table's contract: the slot returns a constant that lives for the
     // process.
     unsafe { &*(s.revision)() }
 }
 
-#[expect(unsafe_code, reason = "the bytes of process-lifetime constants")]
-impl Revision {
+impl RevisionVariables {
     /// `_openttd_revision`.
+    #[expect(unsafe_code, reason = "the bytes of a process-lifetime constant")]
     pub(crate) fn revision(&self) -> &'static [u8] {
         // SAFETY: The span names a string constant that lives for the process.
         unsafe { self.revision.bytes() }
     }
 
     /// `_openttd_revision_hash`.
+    #[expect(unsafe_code, reason = "the bytes of a process-lifetime constant")]
     pub(crate) fn revision_hash(&self) -> &'static [u8] {
         // SAFETY: As `revision`.
         unsafe { self.revision_hash.bytes() }

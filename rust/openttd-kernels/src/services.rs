@@ -266,7 +266,7 @@ pub struct Services {
     pub recession: extern "C" fn() -> bool,
     /// The variables of `rev.h`: a record constant for the process, read through
     /// [`crate::rev::revision`]. It retires with the generated `rev.cpp`.
-    pub revision: extern "C" fn() -> *const crate::rev::Revision,
+    pub revision: extern "C" fn() -> *const crate::rev::RevisionVariables,
     /// `TimerGameTick::counter`.
     pub tick_counter: extern "C" fn() -> u64,
     // Map reads and writes.

@@ -36,7 +36,7 @@ use crate::newgrf_config::{
     find_grf_config, grfconfig, list_at, list_len,
 };
 use crate::raw_field::{read_field, write_field};
-use crate::rev::{Revision, revision};
+use crate::rev::{RevisionVariables, revision};
 use crate::saveload::{SaveLoadVersion, SavegameType};
 use crate::services::{ByteSpan, Services};
 use crate::services_assert::{native_assert, not_reached};
@@ -85,7 +85,7 @@ fn changes<'a>() -> impl Iterator<Item = &'a LoggedChange> {
 }
 
 /// Return the revision string for the current client version, for use in gamelog.
-fn get_gamelog_revision_string(rev: &Revision) -> Vec<u8> {
+fn get_gamelog_revision_string(rev: &RevisionVariables) -> Vec<u8> {
     if rev.is_released_version() {
         return rev.revision().to_vec();
     }
@@ -956,4 +956,4 @@ pub extern "C" fn openttd_rust_gamelog_get_overridden_identifier(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

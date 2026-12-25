@@ -73,7 +73,6 @@ const uint8_t *openttd_rust_saveload_error_message(size_t *length);
 
 void openttd_rust_saveload_reader_open(void *filter);
 void openttd_rust_saveload_reader_close(void);
-OpenTTDRustSaveLoadStatus openttd_rust_saveload_fill(const OpenTTDSaveLoadServices *services);
 
 void openttd_rust_saveload_dumper_open(void);
 void openttd_rust_saveload_dumper_close(void);

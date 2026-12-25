@@ -6,7 +6,7 @@
 //!
 //! One process-wide [`Codec`] holds the state the original keeps in `_sl`, `_next_offs`,
 //! `ReadBuffer` and `MemoryDumper`. Its [`OpenTTDRustSaveLoadCodec`] head has a C layout
-//! that native `SlReadByte` and the native chunk handlers access in place.
+//! that the native facade and chunk handlers access in place.
 //! Saving to memory and loading run under the game-state mutex; the `ottd:savegame`
 //! thread flushes and closes the dumper while the main thread holds `saveinprogress`
 //! and touches no codec state, as in the original.
@@ -2628,14 +2628,6 @@ pub extern "C" fn openttd_rust_saveload_reader_open(filter: *mut c_void) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_saveload_reader_close() {
     reader_close();
-}
-
-/// `ReadBuffer::ReadByte`'s refill, for native `SlReadByte` at an empty buffer.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_saveload_fill(
-    services: &OpenTTDSaveLoadServices,
-) -> OpenTTDRustSaveLoadStatus {
-    status(fill(services))
 }
 
 /// `std::make_unique<MemoryDumper>()`.

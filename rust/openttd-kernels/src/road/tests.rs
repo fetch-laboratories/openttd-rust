@@ -1625,11 +1625,13 @@ mod controller {
     /// the file of that part's engine, and is clamped to 7. A failed speed callback takes the
     /// engine's speed, and an answer is in units of 2 km-ish/h, stored in halves. Each part
     /// keeps its engine's cargo age period. `VehicleLengthChanged` runs only under
-    /// `same_length`, for each part whose length changed: the front's file has no config, which
-    /// only the second change of one engine reads.
+    /// `same_length`, for each part whose length changed: once for each engine, then until
+    /// its file's bug is shown. The front's file has no config, which only the second change of
+    /// one engine reads.
     #[test]
     #[expect(unsafe_code, reason = "a field-sized store to the fixture's record")]
     fn update_cache_takes_the_callback_results_or_the_engine_s_properties() {
+        use crate::gamelog_internal::{GamelogActionType, LoggedChange, LoggedChangeGRFBug};
         const FAILED: u16 = crate::newgrf_callbacks::CALLBACK_FAILED;
         const PART_FILE: u32 = 0x5241_4232;
         let engine = |grfid, shorten_factor, max_speed, cargo_age_period| {
@@ -1659,6 +1661,7 @@ mod controller {
             crate::newgrf_config::GRFBugs::EMPTY,
             || {
                 use crate::newgrf_commons::callback_tests::reports;
+                crate::gamelog::tests::clear();
                 let _store = crate::newgrf_spritegroup::temp_store_lock();
                 let map = crate::map_func::fixture::TestMap::new(6, 6);
                 let mut engines = crate::test_kit::TestEngines::new();
@@ -1719,6 +1722,30 @@ mod controller {
                 assert_eq!(update([0, 3, 20], false), ((8, 5, 13), 80, vec![]));
                 assert_eq!(update([0, 3, 20], true), ((8, 5, 13), 80, vec![]));
                 assert_eq!(update([0, 7, 20], true), ((8, 1, 9), 80, vec![9]));
+                // An engine that is logged, of a file whose bug was shown, reports nothing.
+                let config = crate::newgrf_config::get_grf_config(PART_FILE, u32::MAX);
+                // SAFETY: The live config that `with_config` made.
+                unsafe {
+                    (*config)
+                        .grf_bugs
+                        .set(crate::newgrf_config::GRFBug::VehLength)
+                };
+                assert_eq!(update([0, 3, 20], true), ((8, 5, 13), 80, vec![]));
+                let bug = |grfid| {
+                    (
+                        GamelogActionType::GLAT_GRFBUG,
+                        vec![LoggedChange::GRFBug(LoggedChangeGRFBug {
+                            data: 0,
+                            grfid,
+                            bug: crate::newgrf_config::GRFBug::VehLength,
+                        })],
+                    )
+                };
+                assert_eq!(
+                    crate::gamelog::tests::logged(),
+                    [bug(0x5241_4231), bug(PART_FILE)]
+                );
+                crate::gamelog::tests::clear();
                 assert_eq!(reports(), []);
                 assert_eq!(
                     [front, part].map(VehicleRef::cached_cargo_age_period),
