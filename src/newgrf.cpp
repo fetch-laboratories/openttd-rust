@@ -113,17 +113,6 @@ void ResetPersistentNewGRFData()
 	openttd_rust_grf_reset_persistent();
 }
 
-
-/**
- * Load all the NewGRFs.
- * @param load_index The offset for the first sprite to add.
- * @param num_baseset Number of NewGRFs at the front of the list to look up in the baseset dir instead of the newgrf dir.
- */
-void LoadNewGRF(SpriteID load_index, uint num_baseset)
-{
-	openttd_rust_grf_load(&GetRustGrfLoadingServices(), load_index, num_baseset);
-}
-
 const OpenTTDTypeRegistryServices &GetRustTypeRegistryServices() noexcept
 {
 	static const OpenTTDTypeRegistryServices table = {

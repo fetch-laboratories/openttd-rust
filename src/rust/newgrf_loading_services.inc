@@ -45,7 +45,6 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 		.set_unicode_glyph = [](FontSize size, char32_t key, SpriteID sprite) noexcept { SetUnicodeGlyph(size, key, sprite); },
 		.skip_sprite_data = [](SpriteFile *f, uint8_t type, uint16_t size) noexcept { return SkipSpriteData(*f, type, size); },
 
-		.calc_grf_md5sum = [](const uint8_t *filename, size_t size, Subdirectory subdir, MD5Hash *md5sum) noexcept { return CalcGRFMD5Sum({reinterpret_cast<const char *>(filename), size}, subdir, *md5sum); },
 		.close_temporary = [](TemporarySpriteFile *storage) noexcept { std::destroy_at(reinterpret_cast<std::optional<SpriteFile> *>(storage)); },
 		.game_loop_pause = []() noexcept { VideoDriver::GetInstance()->GameLoopPause(); },
 		.open_cached = [](const uint8_t *filename, size_t size, Subdirectory subdir, bool palette_remap) noexcept { return &OpenCachedSpriteFile({reinterpret_cast<const char *>(filename), size}, subdir, palette_remap); },

@@ -25,6 +25,15 @@ impl PaletteType {
 /// `MILLISECONDS_PER_TICK`.
 pub(crate) const MILLISECONDS_PER_TICK: u32 = 27;
 
+/// `Support8bpp`: modes for 8bpp support.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Support8bpp(u8);
+impl Support8bpp {
+    /// No support for 8bpp by OS or hardware, force 32bpp blitters.
+    pub const S8BPP_NONE: Self = Self(0);
+}
+
 /// `FontSize`: available font sizes.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

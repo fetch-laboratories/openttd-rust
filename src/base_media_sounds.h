@@ -11,18 +11,13 @@
 #define BASE_MEDIA_SOUNDS_H
 
 #include "base_media_base.h"
-
-template <> struct BaseSetTraits<struct SoundsSet> {
-	static constexpr size_t num_files = 1;
-	static constexpr bool search_in_tars = true;
-	static constexpr std::string_view set_type = "sounds";
-};
+#include "abi-record-base_media_sounds.h"
 
 /** All data of a sounds set. */
-struct SoundsSet : BaseSet<SoundsSet> {};
+struct SoundsSet : BaseSet<OpenTTDSoundsSet> {};
 
 /** All data/functions related with replacing the base sounds */
-class BaseSounds : public BaseMedia<SoundsSet> {
+class BaseSounds : public BaseMedia<SoundsSet, OpenTTDBaseSetKind::Sounds> {
 public:
 	/** The set as saved in the config file. */
 	static inline std::string ini_set;

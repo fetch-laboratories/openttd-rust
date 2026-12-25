@@ -75,16 +75,6 @@ static OpenTTDByteSpan BlitterName(std::string_view name) { return {reinterpret_
 }
 
 /**
- * Is there a usable blitter with the given name?
- * @param name the blitter to select.
- * @return True iff SelectBlitter() would find it.
- */
-/* static */ bool BlitterFactory::GetBlitterFactory(std::string_view name)
-{
-	return openttd_rust_blitter_find(BlitterName(name)) != OpenTTDBlitterKind::Invalid;
-}
-
-/**
  * Fill a buffer with information about the blitters.
  * @param output_iterator The buffer to fill.
  */

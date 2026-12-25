@@ -839,10 +839,10 @@ bool MidiFile::LoadSong(const MusicSongInfo &song)
 {
 	switch (song.filetype) {
 		case MTT_STANDARDMIDI:
-			return this->LoadFile(song.filename);
+			return this->LoadFile(std::string{RustBytesView(song.filename)});
 		case MTT_MPSMIDI:
 		{
-			auto songdata = GetMusicCatEntryData(song.filename, song.cat_index);
+			auto songdata = GetMusicCatEntryData(RustBytesView(song.filename), song.cat_index);
 			if (songdata.has_value()) {
 				bool result = this->LoadMpsData(songdata->data(), songdata->size());
 				return result;
@@ -1033,9 +1033,9 @@ bool MidiFile::WriteSMF(const std::string &filename)
 std::string MidiFile::GetSMFFile(const MusicSongInfo &song)
 {
 	if (song.filetype == MTT_STANDARDMIDI) {
-		std::string filename = FioFindFullPath(Subdirectory::BASESET_DIR, song.filename);
+		std::string filename = FioFindFullPath(Subdirectory::BASESET_DIR, RustBytesView(song.filename));
 		if (!filename.empty()) return filename;
-		filename = FioFindFullPath(Subdirectory::OLD_GM_DIR, song.filename);
+		filename = FioFindFullPath(Subdirectory::OLD_GM_DIR, RustBytesView(song.filename));
 		if (!filename.empty()) return filename;
 
 		return std::string();
@@ -1045,7 +1045,7 @@ std::string MidiFile::GetSMFFile(const MusicSongInfo &song)
 
 	std::string tempdirname = FioGetDirectory(Searchpath::SP_AUTODOWNLOAD_DIR, Subdirectory::BASESET_DIR);
 	{
-		std::string_view basename{song.filename};
+		std::string_view basename{RustBytesView(song.filename)};
 		auto fnstart = basename.rfind(PATHSEPCHAR);
 		if (fnstart != std::string_view::npos) basename.remove_prefix(fnstart + 1);
 
@@ -1066,7 +1066,7 @@ std::string MidiFile::GetSMFFile(const MusicSongInfo &song)
 		return output_filename;
 	}
 
-	auto songdata = GetMusicCatEntryData(song.filename, song.cat_index);
+	auto songdata = GetMusicCatEntryData(RustBytesView(song.filename), song.cat_index);
 	if (!songdata.has_value()) return std::string();
 
 	MidiFile midifile;

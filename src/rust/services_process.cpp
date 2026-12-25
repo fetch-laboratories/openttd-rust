@@ -197,6 +197,7 @@ static const OpenTTDScriptObjectServices _rust_script_object_services{
 [[maybe_unused]] static const bool _rust_script_object_bound = (openttd_rust_script_object_bind(&_rust_script_object_services), true);
 #include "abi-visit-OpenTTDScriptObjectServices.hpp"
 
+static_assert(GOID_NEWGRF_RESCANNED == 1);
 static const OpenTTDStringServices _rust_string_services{
 	.os_string_compare = []([[maybe_unused]] OpenTTDByteSpan s1, [[maybe_unused]] OpenTTDByteSpan s2) noexcept -> int32_t {
 #if defined(_WIN32)

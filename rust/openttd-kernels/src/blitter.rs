@@ -204,7 +204,7 @@ static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
 
 /// The bound native table.
 #[expect(unsafe_code, reason = "reads the bound native table")]
-fn services() -> &'static Services {
+pub(crate) fn services() -> &'static Services {
     // SAFETY: The module's contract: bound before `main`, for the process.
     unsafe { SERVICES.table() }
 }
@@ -395,7 +395,7 @@ impl BlitterKind {
     ];
 
     /// The name of the blitter.
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         Self::REGISTRY[usize::from(self.0)].0
     }
 
@@ -487,7 +487,7 @@ pub fn get_current_blitter() -> Option<BlitterKind> {
 
 /// `BlitterFactory::GetBlitterFactory`: the blitter with the given name, or the default one for
 /// an empty name. `None` when there isn't one with the wanted name, or it is not usable.
-fn get_blitter_factory(services: &Services, name: &[u8]) -> Option<BlitterKind> {
+pub(crate) fn get_blitter_factory(services: &Services, name: &[u8]) -> Option<BlitterKind> {
     let default_blitter = if services.with_dedicated {
         "null"
     } else if services.with_cocoa {
@@ -542,18 +542,6 @@ pub unsafe extern "C" fn openttd_rust_blitter_bind(services: *const Services) {
     SERVICES.exchange(services);
 }
 
-/// [`get_blitter_factory`] for C++, `INVALID` for none.
-///
-/// # Safety
-/// `name` is readable for the call.
-#[expect(unsafe_code, reason = "a C ABI export that reads its name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_blitter_find(name: ByteSpan) -> BlitterKind {
-    // SAFETY: This function's contract.
-    let name = unsafe { name.bytes() };
-    get_blitter_factory(services(), name).unwrap_or(BlitterKind::INVALID)
-}
-
 /// [`select_blitter`] for C++, `INVALID` for none.
 ///
 /// # Safety
@@ -577,8 +565,8 @@ pub unsafe extern "C" fn openttd_rust_blitters_info(output: *mut c_void) {
     unsafe { crate::string_services::append(output, get_blitters_info(services()).as_bytes()) };
 }
 
-/// The blitter that a C++ `Blitter` names.
-fn blitter_of(kind: BlitterKind) -> &'static dyn Blitter {
+/// The blitter of a kind that was selected.
+pub(crate) fn blitter_of(kind: BlitterKind) -> &'static dyn Blitter {
     kind.blitter()
         .expect("only a registered kind is ever selected")
 }

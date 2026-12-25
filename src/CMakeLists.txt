@@ -74,7 +74,6 @@ add_files(
     autoreplace_type.h
     base_consist.h
     base_media_base.h
-    base_media_func.h
     base_media_graphics.h
     base_media_music.h
     base_media_sounds.h
@@ -195,7 +194,6 @@ add_files(
     gfx_layout_fallback.h
     gfx_type.h
     gfxinit.cpp
-    gfxinit.h
     goal.cpp
     goal_base.h
     goal_cmd.h
@@ -289,7 +287,6 @@ add_files(
     misc_gui.cpp
     mixer.cpp
     mixer.h
-    music.cpp
     music_gui.cpp
     newgrf.cpp
     newgrf.h
