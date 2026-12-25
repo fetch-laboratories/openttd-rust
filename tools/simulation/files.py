@@ -255,6 +255,7 @@ def scenarios(_soak: bool) -> list[Scenario]:
             "kind": "generate",
             "seed": 1394,
             "map_log2": 6,
+            "land_generator": 1,
             "ticks": 200,
             "short_checkpoint": True,
             "files": True,
