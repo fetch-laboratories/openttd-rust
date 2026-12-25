@@ -711,7 +711,7 @@ def ready(args: argparse.Namespace) -> str:
     repository = repository_of(args.repo)
     pull = api(repository, f"pulls/{args.pr}")
     head = current_head(pull)
-    require_stamp(args.pr, head, None)
+    require_stamp(args.pr, head, args.unstamped)
     require_attribution(args.pr, pull.get("body"))
     # Before the mark a status is missing only because the push started no Quick
     # run; after it, the Quick run the mark starts sets one, and a dispatch would
@@ -3683,6 +3683,12 @@ def pr_parsers(commands: argparse._SubParsersAction) -> None:
         action="store_true",
         help="then wait for Quick at the head: exit 0 passed, 1 failed, 2 still "
         "running at the timeout",
+    )
+    marked.add_argument(
+        "--unstamped",
+        metavar="REASON",
+        help="mark a head without a preflight stamp; logged. For root, or an agent "
+        "root authorizes",
     )
     timing(marked)
     for command in ("state", "status"):
