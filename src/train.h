@@ -96,36 +96,15 @@ public:
 	{
 		return VehicleRailFlags(this->record->train->flags);
 	}
-	void SetTrainFlags(VehicleRailFlags value)
-	{
-		this->record->train->flags = value.base();
-	}
-
-	uint16_t GetWaitCounter() const
-	{
-		return this->record->train->wait_counter;
-	}
-	void SetWaitCounter(uint16_t value)
-	{
-		this->record->train->wait_counter = value;
-	}
 
 	RailTypes GetCompatibleRailTypes() const
 	{
 		return RailTypes(this->record->train->compatible_railtypes);
 	}
-	void SetCompatibleRailTypes(RailTypes value)
-	{
-		this->record->train->compatible_railtypes = value.base();
-	}
 
 	RailTypes GetRailTypes() const
 	{
 		return RailTypes(this->record->train->railtypes);
-	}
-	void SetRailTypes(RailTypes value)
-	{
-		this->record->train->railtypes = value.base();
 	}
 
 	TrackBits GetTrack() const
@@ -140,10 +119,6 @@ public:
 	TrainForceProceeding GetForceProceed() const
 	{
 		return static_cast<TrainForceProceeding>(this->record->train->force_proceed);
-	}
-	void SetForceProceed(TrainForceProceeding value)
-	{
-		this->record->train->force_proceed = value;
 	}
 
 	bool GetCachedTilt() const
@@ -166,10 +141,6 @@ public:
 		return this->record->train->cached_max_curve_speed;
 	}
 
-	void SetTrainFlag(VehicleRailFlag flag, bool value = true) { this->SetTrainFlags(this->GetTrainFlags().Set(flag, value)); }
-	void ResetTrainFlag(VehicleRailFlag flag) { this->SetTrainFlags(this->GetTrainFlags().Reset(flag)); }
-	void FlipTrainFlag(VehicleRailFlag flag) { this->SetTrainFlags(this->GetTrainFlags().Flip(flag)); }
-
 	/** Copied diagnostic view of the private cache state. */
 	TrainCache CopyTrainCache() const
 	{
@@ -180,7 +151,6 @@ public:
 	friend struct GroundVehicle<Train, VEH_TRAIN>; // GroundVehicle needs to use the acceleration functions defined at Train.
 
 	void UpdateDeltaXY() override;
-	ExpensesType GetExpenseType(bool income) const override { return income ? EXPENSES_TRAIN_REVENUE : EXPENSES_TRAIN_RUN; }
 	void PlayLeaveStationSound(bool force = false) const override;
 	bool IsPrimaryVehicle() const override { return this->IsFrontEngine(); }
 	void GetImage(Direction direction, EngineImageType image_type, VehicleSpriteSeq *result) const override;
@@ -194,21 +164,7 @@ public:
 	void ConsistChanged(ConsistChangeFlags allowed_changes);
 
 
-	int GetCurrentMaxSpeed() const override;
 
-
-	/**
-	 * Calculate the offset from this vehicle's center to the following center taking the vehicle lengths into account.
-	 * @return Offset from center to center.
-	 */
-	int CalcNextVehicleOffset() const
-	{
-		/* For vehicles with odd lengths the part before the center will be one unit
-		 * longer than the part after the center. This means we have to round up the
-		 * length of the next vehicle but may not round the length of the current
-		 * vehicle. */
-		return this->Record().ground->cache.cached_veh_length / 2 + (this->Next() != nullptr ? this->Next()->Record().ground->cache.cached_veh_length + 1 : 0) / 2;
-	}
 
 	/**
 	 * Allows to know the acceleration type of a vehicle.
@@ -281,15 +237,6 @@ protected: // These functions should not be called outside acceleration code.
 	 * Gets the maximum speed allowed by the track for this vehicle.
 	 * @return Maximum speed allowed.
 	 */
-
-	/**
-	 * Returns the curve speed modifier of this vehicle.
-	 * @return Current curve speed modifier, in fixed-point binary representation with 8 fractional bits.
-	 */
-	inline int16_t GetCurveSpeedModifier() const
-	{
-		return GetVehicleProperty(this, PROP_TRAIN_CURVE_SPEED_MOD, RailVehInfo(this->GetEngineType())->curve_speed_mod, true);
-	}
 
 	/**
 	 * Checks if the vehicle is at a tile that can be sloped.

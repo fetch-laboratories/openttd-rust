@@ -710,19 +710,6 @@ entry!(
     handle_breakdown_impl -> bool
 );
 
-// The C++ facades' entries. Each takes a live shell's record and the live vehicle table.
-
-/// `Vehicle::NeedsAutomaticServicing`.
-/// # Safety
-/// `base` is the live vehicle table.
-#[allow(unsafe_code, reason = "the C++ facade's entry")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_needs_automatic_service_abi(
-    v: VehicleRef,
-    base: *const VehicleServices,
-) -> u8 {
-    u8::from(needs_automatic_servicing(v, unsafe { &*base }))
-}
 /// `Vehicle::NeedsAutorenewing`, resolving the vehicle's resolver table.
 fn needs_autorenewing_entry<const C: bool>(
     v: VehicleRef,
@@ -732,28 +719,8 @@ fn needs_autorenewing_entry<const C: bool>(
 ) -> bool {
     needs_autorenewing::<C>(v, Services::of(base).company(), c, use_renew_setting)
 }
-/// `Vehicle::NeedsAutorenewing`; `company` is the record of the vehicle owner the caller
-/// passes.
-/// # Safety
-/// `base` is the live vehicle table and `company` a live company's record.
-#[allow(unsafe_code, reason = "the C++ facade's entry")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_needs_renew_abi(
-    v: VehicleRef,
-    base: *const VehicleServices,
-    company: *mut crate::company_base::Company,
-    use_renew_setting: bool,
-) -> u8 {
-    u8::from(needs_autorenewing_counted(
-        v,
-        // SAFETY: The caller's live vehicle table, as the export requires.
-        unsafe { &*base },
-        CompanyRef(company),
-        use_renew_setting,
-    ))
-}
-/// `Vehicle::NeedsAutorenewing` for Rust and C++ callers, with the maintenance witnesses of
-/// its entry; `company` is the vehicle owner the caller passes.
+/// `Vehicle::NeedsAutorenewing`, with the maintenance witnesses of its entry; `company` is
+/// the vehicle owner the caller passes.
 pub(crate) fn needs_autorenewing_counted(
     v: VehicleRef,
     base: &VehicleServices,
@@ -766,17 +733,6 @@ pub(crate) fn needs_autorenewing_counted(
     } else {
         needs_autorenewing_entry::<false>(v, base, company, use_renew_setting)
     }
-}
-/// `Vehicle::NeedsServicing`.
-/// # Safety
-/// `base` is the live vehicle table.
-#[allow(unsafe_code, reason = "the C++ facade's entry")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_needs_service_abi(
-    v: VehicleRef,
-    base: *const VehicleServices,
-) -> u8 {
-    u8::from(needs_servicing(v, unsafe { &*base }))
 }
 
 crate::abi::layouts! {

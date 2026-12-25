@@ -88,7 +88,6 @@ use crate::window_func::{
     set_window_classes_dirty, set_window_dirty,
 };
 use crate::window_type::{WindowClass, WindowNumber};
-use std::ffi::c_void;
 use std::ptr;
 
 /// Opaque live native `OrderList` shell; never dereferenced by Rust.
@@ -589,9 +588,6 @@ crate::abi::service_table! {
         /// tested the index against the pool's range and its free slot, so the allocation
         /// cannot fail.
         pub allocate_list_at: extern "C" fn(index: u16) -> *mut OrderList,
-        /// `next_station.push_back(station)` on the output vector of the export of
-        /// `GetNextStoppingStation`.
-        pub append_station: unsafe extern "C" fn(next_station: *mut c_void, station: u16),
         /// The base vehicle table.
         pub base: &'static VehicleServices = &crate::test_tables::VEHICLE,
         /// `delete list`, given the list's shell.
@@ -6879,25 +6875,6 @@ pub extern "C" fn openttd_rust_order_distance(
 pub extern "C" fn openttd_rust_list_init(list: *mut OrderList, v: VehicleRef) {
     OrderListRef::of(list).initialize(v);
 }
-/// `OrderList::GetNextStoppingStation`, appending to the C++ vector `next_station`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_list_stopping(
-    list: *mut OrderList,
-    next_station: *mut c_void,
-    v: VehicleRef,
-    first: u8,
-    hops: u32,
-    s: &'static Leaves,
-) {
-    OrderListRef::of(list).get_next_stopping_station(
-        // SAFETY: The facade's live output vector.
-        &mut |station| unsafe { (s.append_station)(next_station, station.base()) },
-        v,
-        VehicleOrderID::from_base(first),
-        hops,
-    );
-}
 /// `OrderList::InsertOrderAt`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
@@ -6937,18 +6914,6 @@ pub extern "C" fn openttd_rust_leave_unbunching(v: VehicleRef, s: &'static Leave
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_wait_unbunching(v: VehicleRef, s: &'static Leaves) -> u8 {
     u8::from(is_waiting_for_unbunching(v, s))
-}
-/// `Vehicle::IncrementImplicitOrderIndex`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_increment_implicit(v: VehicleRef, s: &'static Leaves) {
-    increment_implicit_order_index(v, s);
-}
-/// `Vehicle::IncrementRealOrderIndex`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_increment_real(v: VehicleRef, s: &'static Leaves) {
-    increment_real_order_index(v, s);
 }
 /// `InsertOrder`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]

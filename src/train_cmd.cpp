@@ -97,14 +97,6 @@ void Train::ConsistChanged(ConsistChangeFlags allowed_changes)
  */
 
 
-/**
- * Calculates the maximum speed of the vehicle under its current conditions.
- * @return Maximum speed of the vehicle.
- */
-int Train::GetCurrentMaxSpeed() const
-{
-	return static_cast<int>(openttd_rust_train_current_max_speed(TrainHandle(this), &GetTrainServices(), &GetRustSharedServices()));
-}
 
 int Train::GetCursorImageOffset() const
 {

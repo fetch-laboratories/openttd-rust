@@ -2392,30 +2392,6 @@ pub(crate) fn get_engine_property(
     orig_value
 }
 
-/// `GetEngineProperty`, or `GetVehicleProperty` where `v` is given, for the C++ facades.
-///
-/// # Safety
-/// `v` is null or a live record.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_property(
-    s: &Services,
-    engine: u16,
-    property: u8,
-    orig_value: i32,
-    v: *mut VehicleRecord,
-    is_signed: bool,
-) -> i32 {
-    get_engine_property(
-        s,
-        EngineID::from_base(engine),
-        PropertyID::from_underlying(property),
-        orig_value,
-        std::ptr::NonNull::new(v).map(VehicleRef),
-        is_signed,
-    )
-}
-
 /// `BuildProbabilityType`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
