@@ -98,7 +98,7 @@ Real `.local/` dirs live on the SSD: write no `/mnt/storage` paths and do not re
 
 ## Shared-code checks and port metrics
 
-Quick runs all except `port-metrics.py`; baselines only shrink.
+Quick runs all except `port-metrics.py`; baselines only shrink. To measure a window, check out a commit of `rust-migration` and pass its first commit as `--base-ref`; from a branch with commits of its own the gates count only those.
 
 | Tool (`tools/...`) | Checks |
 | --- | --- |
