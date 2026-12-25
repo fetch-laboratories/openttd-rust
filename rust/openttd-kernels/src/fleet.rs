@@ -1766,18 +1766,6 @@ pub extern "C" fn openttd_rust_fleet_statistics_get(
 }
 // The bodies' C++ callers.
 
-/// `UpdateGroupChildren`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_fleet_update_children() {
-    update_group_children();
-}
-/// `GroupStatistics::UpdateAfterLoad`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_fleet_update_afterload(w: &'static GroupServices) {
-    update_after_load(w);
-}
 /// `CmdCreateGroup`, writing its cost to `out`; the tuple's `GroupID`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]

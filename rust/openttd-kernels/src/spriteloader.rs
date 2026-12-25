@@ -42,7 +42,7 @@ openttd_core::impl_enum_bitset!(
 /// `SpriteCollMap`: map zoom level to data.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default)]
-pub struct SpriteCollMap<T>([T; index(ZoomLevel::END)]);
+pub struct SpriteCollMap<T>([T; index(ZoomLevel::End)]);
 
 impl<T> SpriteCollMap<T> {
     /// `Root()`: the data of the most detailed zoom level.
@@ -51,8 +51,8 @@ impl<T> SpriteCollMap<T> {
     }
 }
 
-impl<T> From<[T; index(ZoomLevel::END)]> for SpriteCollMap<T> {
-    fn from(data: [T; index(ZoomLevel::END)]) -> Self {
+impl<T> From<[T; index(ZoomLevel::End)]> for SpriteCollMap<T> {
+    fn from(data: [T; index(ZoomLevel::End)]) -> Self {
         Self(data)
     }
 }

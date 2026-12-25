@@ -234,11 +234,11 @@ impl Sprites8bpp for Optimized {
     ) -> *mut Sprite {
         // Make memory for all zoom-levels
         let (zoom_min, zoom_max) = if sprite_type == SpriteType::Font {
-            (ZoomLevel::MIN, ZoomLevel::MIN)
+            (ZoomLevel::Min, ZoomLevel::Min)
         } else {
             let (zoom_min, zoom_max) = (settings().zoom_min(), settings().zoom_max());
             if zoom_max == zoom_min {
-                (zoom_min, ZoomLevel::MAX)
+                (zoom_min, ZoomLevel::Max)
             } else {
                 (zoom_min, zoom_max)
             }

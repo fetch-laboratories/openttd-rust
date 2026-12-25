@@ -10,11 +10,11 @@
 //! (`saveload/afterload.cpp`): code updating the map array, the objects, the cargo payments,
 //! the engine pool, the groups, the industries and the orders of an old savegame after it is loaded.
 //!
-//! `AfterLoadGame` keeps each conversion's savegame version gate and calls one export here
-//! per conversion, in its own order, so the conversions of other records still run between
-//! them. The engine conversions walk the engine pool, the group conversions the group and
-//! company pools and the order conversions the order pools the orders table names; the others follow this contract: each export runs over the
-//! loaded map through one `map_func::World`: a load
+//! [`sequence`] holds `AfterLoadGame` itself: it tests each conversion's savegame version gate
+//! and calls the conversion at the original's place. The engine conversions walk the engine
+//! pool, the group conversions the group and company pools and the order conversions the order
+//! pools the orders table names; the others follow this contract: each runs over the loaded map
+//! through one `map_func::World`: a load
 //! allocates the map before `AfterLoadGame` and nothing these bodies call allocates it again
 //! or yields the game-state mutex. The only calls out of a map conversion are `Random`,
 //! `MarkTileDirtyByTile`, `GetIndustryGfx` and the house spec reads; the object conversions
@@ -26,8 +26,8 @@
 //!
 //! Several conversions read raw map bits because the accessor already has the new meaning;
 //! the original's comments at those reads say so. A conversion that reached
-//! `SlErrorCorrupt` in the original returns its message at the point of the throw, null on
-//! success, and the C++ caller raises it: the tiles converted before it stay converted.
+//! `SlErrorCorrupt` in the original returns its message at the point of the throw, which ends
+//! the sequence: the tiles converted before it stay converted.
 //!
 //! The town conversions walk the town pool (`town/record.rs`), and the subsidy one the subsidy
 //! pool (`subsidy_base.rs`), each under its contract.
@@ -37,9 +37,10 @@
 //! Planting fields draws random numbers and clears tiles, so no reference to an industry spans it.
 
 pub(crate) mod companies;
+pub(crate) mod sequence;
 pub(crate) mod vehicles;
 
-use std::ffi::{CStr, c_char};
+use std::ffi::CStr;
 
 use crate::airport::AirportTypes;
 use crate::base_consist::VehicleFlag;
@@ -73,7 +74,7 @@ use crate::map_func::{Map, World};
 use crate::math::clamp_to_u8;
 use crate::newgrf_station::commands;
 use crate::newgrf_storage::PersistentStorageRef;
-use crate::object_base::{OBJECT_POOL, Object, ObjectRef};
+use crate::object_base::{Object, ObjectRef};
 use crate::object_type::{ObjectID, ObjectType};
 use crate::order_type::{OrderStopLocation, OrderType};
 use crate::orders::{Leaves, iterate_lists, iterate_order_backups};
@@ -128,14 +129,6 @@ use crate::vehicle_base::{VehState, VehStates, vehicles};
 use crate::vehicle_type::VehicleType;
 use crate::water_map::{WaterClass, WaterTileType};
 use crate::waypoint_base::WaypointRef;
-
-/// An `SlErrorCorrupt` message the C++ caller raises; null where the conversion finished.
-pub(crate) type Corrupt = *const c_char;
-
-/// The boundary form of a conversion's result.
-pub(crate) fn corrupt(result: Result<(), &'static CStr>) -> Corrupt {
-    result.map_or_else(CStr::as_ptr, |()| std::ptr::null())
-}
 
 /// `MayHaveBridgeAbove`: checks for the possibility that a bridge may be on this tile. These
 /// are in fact all the tile types on which a bridge can be found. Returns true if a bridge
@@ -240,7 +233,7 @@ fn set_water_class_depending_on_surroundings(
 }
 
 /// `SLV_194`: in old savegame versions, the heightlevel was coded in bits 0..3 of the type
-/// field. The C++ caller sets `map_height_limit` first.
+/// field. [`sequence`] sets `map_height_limit` first.
 fn move_height_level(s: &Services) {
     let w = World::new(s);
     let m = &w.types;
@@ -267,13 +260,6 @@ fn move_height_level(s: &Services) {
     }
 }
 
-/// [`move_height_level`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_move_height_level(s: &Services) {
-    move_height_level(s);
-}
-
 /// `ConvertTownOwner` (`SLV_2`, minor 1): in version 2.1 of the savegame, town owner was
 /// unified.
 fn convert_town_owner(s: &Services) {
@@ -296,13 +282,6 @@ fn convert_town_owner(s: &Services) {
     }
 }
 
-/// [`convert_town_owner`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_convert_town_owner(s: &Services) {
-    convert_town_owner(s);
-}
-
 /// `SLV_4`, minor 3: in old version there seems to be a problem that water is owned by
 /// `OWNER_NONE`, not `OWNER_WATER`.. I can't replicate it for the current (4.3) version, so I
 /// just check when versions are older, and then walk through the whole map..
@@ -313,13 +292,6 @@ fn water_owner(s: &Services) {
             w.set_tile_owner(t, Owner::OWNER_WATER);
         }
     }
-}
-
-/// [`water_owner`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_water_owner(s: &Services) {
-    water_owner(s);
 }
 
 /// `UpdateVoidTiles` (`SLV_87`): up to revision 1413 the invisible tiles at the southern
@@ -337,13 +309,6 @@ fn update_void_tiles(s: &Services) {
             s.settings().freeform_edges()
         });
     }
-}
-
-/// [`update_void_tiles`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_update_void_tiles(s: &Services) {
-    update_void_tiles(s);
 }
 
 /// `SLV_WATER_TILE_TYPE`: prior to `SLV_WATER_TILE_TYPE`, the water tile type was stored
@@ -377,16 +342,9 @@ fn water_tile_type(s: &Services) {
     }
 }
 
-/// [`water_tile_type`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_water_tile_type(s: &Services) {
-    water_tile_type(s);
-}
-
 /// `SLV_72`: locks in very old savegames had `OWNER_WATER` as owner, and the station types
-/// move into `m6`. Returns 0 at a station graphic no range covers, where the original
-/// restores the signal handlers and fails the load, and 1 otherwise.
+/// move into `m6`. Returns false at a station graphic no range covers, where the
+/// original restores the signal handlers and fails the load, and true otherwise.
 #[expect(
     clippy::cast_possible_truncation,
     reason = "SetStationGfx narrows each int gfx expression to the uint8_t StationGfx"
@@ -471,13 +429,6 @@ fn station_types(s: &Services) -> bool {
     true
 }
 
-/// [`station_types`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_station_types(s: &Services) -> u8 {
-    u8::from(station_types(s))
-}
-
 /// `SLV_INCREASE_STATION_TYPE_FIELD_SIZE`: expansion of station type field in `m6`.
 fn station_type_field_size(s: &Services) {
     let w = World::new(s);
@@ -489,13 +440,6 @@ fn station_type_field_size(s: &Services) {
             let _ = m.set_m6(t, m6);
         }
     }
-}
-
-/// [`station_type_field_size`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_station_type_field_size(s: &Services) {
-    station_type_field_size(s);
 }
 
 /// `SLV_48`: swap the rail ground and signal type bits, and road `m3` and `m4`.
@@ -542,13 +486,6 @@ fn rail_ground_bits(s: &Services) {
             _ => {}
         }
     }
-}
-
-/// [`rail_ground_bits`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_rail_ground_bits(s: &Services) {
-    rail_ground_bits(s);
 }
 
 /// The transport type of a tunnel or bridge head, whose bits an "old" bridge, of a save before
@@ -627,13 +564,6 @@ fn road_type_bits(s: &Services, old_bridge: bool) -> Result<(), &'static CStr> {
     Ok(())
 }
 
-/// [`road_type_bits`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_road_type_bits(s: &Services, old_bridge: bool) -> Corrupt {
-    road_type_bits(s, old_bridge).map_or_else(CStr::as_ptr, |()| std::ptr::null())
-}
-
 /// `SLV_EXTEND_RAILTYPES`: railtype moved from `m3` to `m8`.
 fn rail_type_to_m8(s: &Services) {
     let w = World::new(s);
@@ -665,13 +595,6 @@ fn rail_type_to_m8(s: &Services) {
             _ => {}
         }
     }
-}
-
-/// [`rail_type_to_m8`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_rail_type_to_m8(s: &Services) {
-    rail_type_to_m8(s);
 }
 
 /// `SLV_ROAD_TYPES`: add road subtypes.
@@ -707,13 +630,6 @@ fn road_subtypes(s: &Services) {
             let _ = m.set_m7(t, m7);
         }
     }
-}
-
-/// [`road_subtypes`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_road_subtypes(s: &Services) {
-    road_subtypes(s);
 }
 
 /// `SLV_21` from `SLV_15`: from version 15, we moved a semaphore bit from bit 2 to bit 3 in
@@ -779,13 +695,6 @@ fn semaphore_bit(s: &Services) {
     }
 }
 
-/// [`semaphore_bit`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_semaphore_bit(s: &Services) {
-    semaphore_bit(s);
-}
-
 /// `SLV_53`: from version 53, the map array was changed for house tiles to allow space for
 /// newhouses grf features. A new byte, `m7`, was also added.
 fn house_construction_bits(s: &Services) {
@@ -836,13 +745,6 @@ fn house_construction_bits(s: &Services) {
     }
 }
 
-/// [`house_construction_bits`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_house_construction_bits(s: &Services) {
-    house_construction_bits(s);
-}
-
 /// `SLV_INCREASE_HOUSE_LIMIT`: house type is moved from `m4` + `m3[6]` to `m8`.
 fn house_type_to_m8(s: &Services) {
     let w = World::new(s);
@@ -863,13 +765,6 @@ fn house_type_to_m8(s: &Services) {
     }
 }
 
-/// [`house_type_to_m8`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_house_type_to_m8(s: &Services) {
-    house_type_to_m8(s);
-}
-
 /// `SLV_PROTECT_PLACED_HOUSES`: we now store house protection status in the map. Set this
 /// based on the house spec flags.
 #[expect(unsafe_code, reason = "one field-sized load of each spec (`house.rs`)")]
@@ -886,13 +781,6 @@ fn house_protection(s: &Services) {
             );
         }
     }
-}
-
-/// [`house_protection`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_house_protection(s: &Services) {
-    house_protection(s);
 }
 
 /// `SLV_43`: the industry animation states move from `m1` to `m3`.
@@ -925,13 +813,6 @@ fn industry_animation_state(s: &Services) {
     }
 }
 
-/// [`industry_animation_state`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_industry_animation_state(s: &Services) {
-    industry_animation_state(s);
-}
-
 /// `SLV_64`: since now we allow different signal types and variants on a single tile. Move
 /// signal states to `m4` to make room and clone the signal type/variant.
 fn signal_states(s: &Services) {
@@ -953,13 +834,6 @@ fn signal_states(s: &Services) {
     }
 }
 
-/// [`signal_states`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_signal_states(s: &Services) {
-    signal_states(s);
-}
-
 /// `SLV_82`: old style canals (above sealevel (0), WATER owner) are no longer supported.
 /// Replace the owner for those by `OWNER_NONE`.
 fn canal_owner(s: &Services) {
@@ -973,13 +847,6 @@ fn canal_owner(s: &Services) {
             w.set_tile_owner(t, Owner::OWNER_NONE);
         }
     }
-}
-
-/// [`canal_owner`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_canal_owner(s: &Services) {
-    canal_owner(s);
 }
 
 /// `SLV_83`: add the 'previous' owner to the ship depots so we can reset it with the correct
@@ -999,13 +866,6 @@ fn ship_depot_owner(s: &Services) {
     }
 }
 
-/// [`ship_depot_owner`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_ship_depot_owner(s: &Services) {
-    ship_depot_owner(s);
-}
-
 /// `SLV_81`: grassy/rough land trees used to have zero density, now they have full density.
 /// Therefore, make all grassy/rough land trees have a density of 3.
 fn tree_density(s: &Services) {
@@ -1021,13 +881,6 @@ fn tree_density(s: &Services) {
             }
         }
     }
-}
-
-/// [`tree_density`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_tree_density(s: &Services) {
-    tree_density(s);
 }
 
 /// `SLV_146`: the water class was moved/unified.
@@ -1057,13 +910,6 @@ fn water_class(s: &Services) {
             _ => {} /* No water class. */
         }
     }
-}
-
-/// [`water_class`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_water_class(s: &Services) {
-    water_class(s);
 }
 
 /// `SLV_86`: move the river flag and update canals to use the water class, then give locks,
@@ -1118,13 +964,6 @@ fn canal_water_class(s: &Services) -> Result<(), &'static CStr> {
     Ok(())
 }
 
-/// [`canal_water_class`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_canal_water_class(s: &Services) -> Corrupt {
-    canal_water_class(s).map_or_else(CStr::as_ptr, |()| std::ptr::null())
-}
-
 /// `SLV_91`: increase `HouseAnimationFrame` from 5 to 7 bits.
 fn house_animation_frame(s: &Services) {
     let w = World::new(s);
@@ -1140,13 +979,6 @@ fn house_animation_frame(s: &Services) {
             let _ = m.set_m3(t, m3);
         }
     }
-}
-
-/// [`house_animation_frame`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_house_animation_frame(s: &Services) {
-    house_animation_frame(s);
 }
 
 /// `SLV_100`: move the signal variant back up one bit for PBS. We don't convert the old PBS
@@ -1211,13 +1043,6 @@ fn pbs_signal_variant(s: &Services) {
     }
 }
 
-/// [`pbs_signal_variant`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_pbs_signal_variant(s: &Services) {
-    pbs_signal_variant(s);
-}
-
 /// `SLV_112`: move size and part identification of HQ out of the `m5` attribute, on new
 /// locations.
 #[expect(
@@ -1237,13 +1062,6 @@ fn hq_bits(s: &Services) {
             let _ = m.set_m5(t, ObjectType::OBJECT_HQ.base() as u8);
         }
     }
-}
-
-/// [`hq_bits`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_hq_bits(s: &Services) {
-    hq_bits(s);
 }
 
 /// `SLV_144`: reordering/generalisation of the object bits.
@@ -1286,13 +1104,6 @@ fn object_bits(s: &Services) {
     }
 }
 
-/// [`object_bits`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_object_bits(s: &Services) {
-    object_bits(s);
-}
-
 /// `SLV_NONFLOODING_WATER_TILES`: water tiles start flooding.
 fn non_flooding_water(s: &Services) {
     let w = World::new(s);
@@ -1302,13 +1113,6 @@ fn non_flooding_water(s: &Services) {
         }
         w.set_non_flooding_water_tile(t, false);
     }
-}
-
-/// [`non_flooding_water`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_non_flooding_water(s: &Services) {
-    non_flooding_water(s);
 }
 
 /// `SLV_135`: the bits for the tree ground and tree density have been swapped (`m2` bits
@@ -1344,13 +1148,6 @@ fn snow_and_tree_bits(s: &Services) {
             let _ = m.set_m2(t, (ground << 6 | density << 4) as u16);
         }
     }
-}
-
-/// [`snow_and_tree_bits`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_snow_and_tree_bits(s: &Services) {
-    snow_and_tree_bits(s);
 }
 
 /// `SLV_137`: airport tile animation uses animation frame instead of other graphics id.
@@ -1434,13 +1231,6 @@ fn airport_animation_frame(s: &Services) {
     }
 }
 
-/// [`airport_animation_frame`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_airport_animation_frame(s: &Services) {
-    airport_animation_frame(s);
-}
-
 /// `SLV_147`: move the animation frame to the same location (`m7`) for all objects.
 fn animation_frame_to_m7(s: &Services) {
     let w = World::new(s);
@@ -1480,17 +1270,9 @@ fn animation_frame_to_m7(s: &Services) {
     }
 }
 
-/// [`animation_frame_to_m7`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_animation_frame_to_m7(s: &Services) {
-    animation_frame_to_m7(s);
-}
-
 /// Fix the cache for cargo payments.
-#[expect(unsafe_code, reason = "a C ABI export over the live payments")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_fix_cargo_payments() {
+#[expect(unsafe_code, reason = "the live payments' fields")]
+fn fix_cargo_payments() {
     for cp in CARGO_PAYMENT_POOL.iter() {
         let front = VehicleRef::of(read_field!(cp, front));
         front.set_cargo_payment(cp);
@@ -1503,12 +1285,8 @@ pub extern "C" fn openttd_rust_afterload_fix_cargo_payments() {
 /// payment anymore they just removed in the next load/unload cycle.
 /// However, some 0.7 versions might have cargo payment. For those we just
 /// add cargopayment for the vehicles that don't have it.
-#[expect(
-    unsafe_code,
-    reason = "a C ABI export over the stations' live loading queues"
-)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_make_cargo_payments(s: &Services) {
+#[expect(unsafe_code, reason = "walks the stations' live loading queues")]
+fn make_cargo_payments(s: &Services) {
     for st in Station::iterate(s) {
         // SAFETY: The station's live queue, which the body does not change; its entries hold
         // live vehicles' records.
@@ -1533,14 +1311,6 @@ fn count_objects(pool: &RecordPool<Object>) {
     for o in pool.iter().map(ObjectRef) {
         crate::objects::inc_type_count(o.r#type());
     }
-}
-
-/// [`count_objects`]'s export, which `InitializeWindowsAndCaches` calls after every
-/// conversion.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_count_objects() {
-    count_objects(&OBJECT_POOL);
 }
 
 /// `SLV_147`, where the save holds no object: make real objects for object tiles, in `pool`.
@@ -1613,14 +1383,6 @@ fn make_objects(s: &Services, pool: &RecordPool<Object>) -> bool {
     true
 }
 
-/// [`make_objects`]'s export, behind its version gate in `AfterLoadGame`: 0 where the caller
-/// raises `SlError(STR_ERROR_TOO_MANY_OBJECTS)`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_make_objects(s: &Services) -> u8 {
-    u8::from(make_objects(s, &OBJECT_POOL))
-}
-
 /// `SLV_148`: add (random) colour to all objects of `pool`.
 fn object_colours(s: &Services, pool: &RecordPool<Object>) {
     let w = World::new(s);
@@ -1639,13 +1401,6 @@ fn object_colours(s: &Services, pool: &RecordPool<Object>) {
     }
 }
 
-/// [`object_colours`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_object_colours(s: &Services) {
-    object_colours(s, &OBJECT_POOL);
-}
-
 /// `SLV_186`: move `ObjectType` from map to `pool`.
 fn object_types_to_pool(s: &Services, pool: &RecordPool<Object>) {
     let w = World::new(s);
@@ -1659,17 +1414,10 @@ fn object_types_to_pool(s: &Services, pool: &RecordPool<Object>) {
     }
 }
 
-/// [`object_types_to_pool`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_object_types_to_pool(s: &Services) {
-    object_types_to_pool(s, &OBJECT_POOL);
-}
-
 /// The manager faces of the loaded companies: `SLV_49` converts the oldest face bits,
 /// `SLV_FACE_STYLES` the gender and ethnicity bits, and later savegames name each style.
 #[expect(unsafe_code, reason = "borrows the process-lifetime identity table")]
-fn company_faces(s: &Services) {
+pub(crate) fn company_faces(s: &Services) {
     // SAFETY: `company_identity` returns the process-lifetime company identity table.
     let identity = unsafe { &*(s.company_identity)() };
     let companies = identity.company_pool();
@@ -1699,15 +1447,8 @@ fn company_faces(s: &Services) {
     }
 }
 
-/// [`company_faces`]' export, which tests its version gates itself.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_company_faces(s: &Services) {
-    company_faces(s);
-}
-
 /// `SLV_GROUP_REPLACE_WAGON_REMOVAL`: propagate wagon removal flag for compatibility.
-fn group_replace_flags(s: &Services) {
+pub(crate) fn group_replace_flags(s: &Services) {
     /* Temporary bitmask of company wagon removal setting */
     let mut wagon_removal = CompanyMask::default();
     for c in crate::company_base::iterate(s, 0).map(CompanyRef) {
@@ -1728,15 +1469,8 @@ fn group_replace_flags(s: &Services) {
     }
 }
 
-/// [`group_replace_flags`]' export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_group_replace_flags(s: &Services) {
-    group_replace_flags(s);
-}
-
 /// Update free group numbers data for each company, required regardless of savegame version.
-fn group_numbers(s: &Services) {
+pub(crate) fn group_numbers(s: &Services) {
     for g in GroupRef::iterate() {
         let c = CompanyRef::get(s, g.owner());
         if version_before(SaveLoadVersion::SLV_GROUP_NUMBERS) {
@@ -1746,13 +1480,6 @@ fn group_numbers(s: &Services) {
             c.freegroups().use_id(g.number());
         }
     }
-}
-
-/// [`group_numbers`]' export, which tests its version gate itself.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_group_numbers(s: &Services) {
-    group_numbers(s);
 }
 
 /// `SLV_164` from `SLV_32`: we store 4 fences in the field tiles instead of only SE and SW.
@@ -1789,13 +1516,6 @@ fn field_fences(s: &Services) {
     }
 }
 
-/// [`field_fences`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_field_fences(s: &Services) {
-    field_fences(s);
-}
-
 /// `SLV_172`: the road owner of standard road stops was not properly accounted for.
 fn road_stop_owner(s: &Services) {
     let w = World::new(s);
@@ -1807,13 +1527,6 @@ fn road_stop_owner(s: &Services) {
         w.set_road_owner(t, RoadTramType::RTT_ROAD, o);
         w.set_road_owner(t, RoadTramType::RTT_TRAM, o);
     }
-}
-
-/// [`road_stop_owner`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_road_stop_owner(s: &Services) {
-    road_stop_owner(s);
 }
 
 /// `SLV_TREES_WATER_CLASS`: update water class for trees.
@@ -1835,26 +1548,12 @@ fn tree_water_class(s: &Services) {
     }
 }
 
-/// [`tree_water_class`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_tree_water_class(s: &Services) {
-    tree_water_class(s);
-}
-
 /// `SLV_31`: time starts at 0 instead of 1920. Account for this in older games by adding an
 /// offset, here to each engine's `intro_date`.
 fn engine_intro_dates(s: &Capabilities) {
     for e in iterate(s) {
         e.set_intro_date(e.intro_date() + CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR.base());
     }
-}
-
-/// [`engine_intro_dates`] for `AfterLoadGame`.
-#[expect(unsafe_code, reason = "export attribute only")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_engine_intro_dates(s: &Capabilities) {
-    engine_intro_dates(s);
 }
 
 /// `SLV_104`: more companies ... an engine available to all eight is available to all.
@@ -1864,13 +1563,6 @@ fn engine_company_avail(s: &Capabilities) {
             e.set_company_avail(*CompanyMask::default().set_all());
         }
     }
-}
-
-/// [`engine_company_avail`] for `AfterLoadGame`.
-#[expect(unsafe_code, reason = "export attribute only")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_engine_company_avail(s: &Capabilities) {
-    engine_company_avail(s);
 }
 
 /// From `SLV_INCREASE_HOUSE_LIMIT` to `SLV_SCRIPT_SAVE_INSTANCES`: between these two versions
@@ -1891,15 +1583,8 @@ fn engine_flags(s: &Capabilities) {
     }
 }
 
-/// [`engine_flags`] for `AfterLoadGame`.
-#[expect(unsafe_code, reason = "export attribute only")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_engine_flags(s: &Capabilities) {
-    engine_flags(s);
-}
-
 /// `AfterLoadGame`'s `SLV_117` statement: every station order stops at the far end.
-fn station_order_stop_location(s: &Leaves) {
+pub(crate) fn station_order_stop_location(s: &Leaves) {
     for orderlist in iterate_lists(s) {
         for index in 0..orderlist.len() {
             let o = orderlist.order(index);
@@ -1910,16 +1595,9 @@ fn station_order_stop_location(s: &Leaves) {
     }
 }
 
-/// [`station_order_stop_location`] for `AfterLoadGame`.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_station_order_stop_location(s: &Leaves) {
-    station_order_stop_location(s);
-}
-
 /// `AfterLoadGame`'s `SLV_190` statement: an order's travel and wait times are timetabled
 /// where they are nonzero.
-fn order_timetabled_flags(s: &Leaves) {
+pub(crate) fn order_timetabled_flags(s: &Leaves) {
     for orderlist in iterate_lists(s) {
         for index in 0..orderlist.len() {
             let order = orderlist.order(index);
@@ -1930,13 +1608,6 @@ fn order_timetabled_flags(s: &Leaves) {
     }
 }
 
-/// [`order_timetabled_flags`] for `AfterLoadGame`.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_order_timetabled_flags(s: &Leaves) {
-    order_timetabled_flags(s);
-}
-
 /// `SLV_103`: signs with invalid owner left from older savegames.
 fn sign_owners(s: &Services) {
     for si in iterate_signs() {
@@ -1944,13 +1615,6 @@ fn sign_owners(s: &Services) {
             si.set_owner(Owner::OWNER_NONE);
         }
     }
-}
-
-/// [`sign_owners`] for `AfterLoadGame`.
-#[expect(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_sign_owners(s: &Services) {
-    sign_owners(s);
 }
 
 /// `SLV_128`: store each depot's index on its tiles, and remove the invalid depots.
@@ -1980,13 +1644,6 @@ fn depot_indices(orders: &Leaves) {
     }
 }
 
-/// [`depot_indices`] for `AfterLoadGame`.
-#[expect(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_depot_indices(orders: &Leaves) {
-    depot_indices(orders);
-}
-
 /// `SLV_141`: properly number/name the depots.
 fn depot_names(s: &Services) {
     /* We need to properly number/name the depots.
@@ -2002,25 +1659,11 @@ fn depot_names(s: &Services) {
     }
 }
 
-/// [`depot_names`] for `AfterLoadGame`.
-#[expect(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_depot_names(s: &Services) {
-    depot_names(s);
-}
-
 /// `SLV_142`: depots get a construction date.
 fn depot_build_dates() {
     for d in iterate_depots() {
         d.set_build_date(crate::timer_game_common::calendar_date());
     }
-}
-
-/// [`depot_build_dates`] for `AfterLoadGame`.
-#[expect(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_depot_build_dates() {
-    depot_build_dates();
 }
 
 /// `SLV_149`: waypoints with a custom name are renumbered.
@@ -2043,25 +1686,15 @@ fn waypoint_names(s: &Services) {
     }
 }
 
-/// [`waypoint_names`] for `AfterLoadGame`.
-#[expect(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_waypoint_names(s: &Services) {
-    waypoint_names(s);
-}
-
-/// `AfterLoadStoryBook`'s `SLV_185` statement: trash all story pages and page elements because
-/// they were saved with wrong data types.
-fn trash_story_book() {
-    STORY_PAGE_ELEMENT_POOL.clean();
-    STORY_PAGE_POOL.clean();
-}
-
-/// [`trash_story_book`] for `AfterLoadGame`.
-#[expect(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_trash_story_book() {
-    trash_story_book();
+/// `AfterLoadStoryBook` (`story_sl.cpp`).
+pub(crate) fn after_load_story_book() {
+    if version_before(SaveLoadVersion::SLV_185) {
+        /* Trash all story pages and page elements because
+         * they were saved with wrong data types.
+         */
+        STORY_PAGE_ELEMENT_POOL.clean();
+        STORY_PAGE_POOL.clean();
+    }
 }
 
 /// `AfterLoadGame`'s order-backup statement.
@@ -2070,7 +1703,7 @@ pub extern "C" fn openttd_rust_afterload_trash_story_book() {
 /// If we are a network server or not networking, then we just loaded a previously
 /// saved-by-server savegame. There are no clients with a backup, so clear it.
 /// Furthermore before savegame version `SLV_192` the actual content was always corrupt.
-fn clear_order_backups(s: &Leaves) {
+pub(crate) fn clear_order_backups(s: &Leaves) {
     if !s.networking() || s.network_server() || version_before(SaveLoadVersion::SLV_192) {
         /* Note: The original cannot use CleanPool since that skips part of the destructor
          * and then leaks un-reachable Orders in the order pool. */
@@ -2080,13 +1713,6 @@ fn clear_order_backups(s: &Leaves) {
     }
 }
 
-/// [`clear_order_backups`] for `AfterLoadGame`.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_clear_order_backups(s: &Leaves) {
-    clear_order_backups(s);
-}
-
 /// `SLV_31`'s industry statement: economy years count from 0 instead of 1920.
 #[expect(unsafe_code, reason = "field access of the live industries")]
 fn industry_prod_years() {
@@ -2094,13 +1720,6 @@ fn industry_prod_years() {
         // SAFETY: A live item, to which no reference is held.
         unsafe { (*i).last_prod_year += EconomyTime::ORIGINAL_BASE_YEAR };
     }
-}
-
-/// [`industry_prod_years`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_industry_prod_years() {
-    industry_prod_years();
 }
 
 /// `SLV_32`: from 32 on we save the industry who made the farmland. To give this prettiness to
@@ -2130,13 +1749,6 @@ fn farm_fields(industries: &industry::Services) {
     }
 }
 
-/// [`farm_fields`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_farm_fields(industries: &industry::Services) {
-    farm_fields(industries);
-}
-
 /// `SLV_70`: added variables to support newindustries.
 #[expect(unsafe_code, reason = "field access of the live industries")]
 fn industry_founders() {
@@ -2144,13 +1756,6 @@ fn industry_founders() {
         // SAFETY: A live item, to which no reference is held.
         unsafe { (*i).founder = Owner::OWNER_NONE };
     }
-}
-
-/// [`industry_founders`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_industry_founders() {
-    industry_founders();
 }
 
 /// `SLV_78`: industry cargo types can be changed, and are stored with the industry. For older
@@ -2177,13 +1782,6 @@ fn industry_cargo_types() {
     }
 }
 
-/// [`industry_cargo_types`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_industry_cargo_types() {
-    industry_cargo_types();
-}
-
 /// Up to `SLV_VEHICLE_ECONOMY_AGE`: industry cargo slots were fixed size before (and including)
 /// that version (either 2/3 or 16/16), after this they are dynamic. Trim excess slots.
 #[expect(unsafe_code, reason = "trims the live industries")]
@@ -2192,13 +1790,6 @@ fn industry_cargo_slots() {
         // SAFETY: A live item, to which no reference is held.
         unsafe { industry::trim_industry_accepted_produced(i) };
     }
-}
-
-/// [`industry_cargo_slots`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_industry_cargo_slots() {
-    industry_cargo_slots();
 }
 
 /// `SLV_99`: the water class of industry tiles, and the age of houses. Returns the
@@ -2228,22 +1819,6 @@ fn industry_water_class_and_house_age(s: &Services) -> Result<(), &'static CStr>
         }
     }
     Ok(())
-}
-
-/// [`industry_water_class_and_house_age`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_industry_water_class_and_house_age(
-    s: &Services,
-) -> Corrupt {
-    industry_water_class_and_house_age(s).map_or_else(CStr::as_ptr, |()| std::ptr::null())
-}
-
-/// `SLV_152`'s `_industry_builder.Reset()`: initialize industry build data.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_industry_build_data() {
-    industry::industry_build_data_reset();
 }
 
 /// `SLV_161`'s industry statements, from `SLV_76`: before savegame version 161, persistent
@@ -2276,16 +1851,9 @@ fn industry_storages(s: &Services) {
     }
 }
 
-/// [`industry_storages`]'s export, behind its version gates in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_industry_storages(s: &Services) {
-    industry_storages(s);
-}
-
 /// `SLV_EXTEND_INDUSTRY_CARGO_SLOTS`: make sure added industry cargo slots are cleared.
 #[expect(unsafe_code, reason = "field access of the live industries")]
-fn industry_last_accepted() {
+pub(crate) fn industry_last_accepted() {
     for i in INDUSTRY_POOL.iter() {
         /* Make sure last_cargo_accepted_at is copied to elements for every valid input cargo.
          * The loading routine should put the original singular value into the first array element. */
@@ -2304,13 +1872,6 @@ fn industry_last_accepted() {
     }
 }
 
-/// [`industry_last_accepted`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_industry_last_accepted() {
-    industry_last_accepted();
-}
-
 /// `SLV_GS_INDUSTRY_CONTROL`: make sure all industries exclusive supplier/consumer set correctly.
 #[expect(unsafe_code, reason = "field access of the live industries")]
 fn industry_exclusivity() {
@@ -2323,13 +1884,6 @@ fn industry_exclusivity() {
     }
 }
 
-/// [`industry_exclusivity`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_industry_exclusivity() {
-    industry_exclusivity();
-}
-
 /// `UpdateExclusiveRights` (`SLV_4`, minor 1): since savegame version 4.1, exclusive transport
 /// rights are stored at towns.
 #[expect(unsafe_code, reason = "field access of the live towns")]
@@ -2338,13 +1892,6 @@ fn update_exclusive_rights() {
         // SAFETY: A live item, to which no reference is held.
         unsafe { (*t).exclusivity = CompanyID::Invalid };
     }
-}
-
-/// [`update_exclusive_rights`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_update_exclusive_rights() {
-    update_exclusive_rights();
 }
 
 /// `SLV_84`: the old custom names of the towns.
@@ -2366,13 +1913,6 @@ fn town_names(s: &Services) {
             }
         }
     }
-}
-
-/// [`town_names`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_town_names(s: &Services) {
-    town_names(s);
 }
 
 /// `SLV_6`, minor 1: in version 6.1 we put the town index in the map-array. To do this, we need
@@ -2419,26 +1959,12 @@ fn town_indices(s: &Services) {
     }
 }
 
-/// [`town_indices`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_town_indices(s: &Services) {
-    town_indices(s);
-}
-
 /// `SLV_9`: from version 9.0, we update the max passengers of a town (was sometimes negative
 /// before that.
 fn town_max_pass(leaves: &TownLeaves) {
     for t in TOWN_POOL.iter() {
         update_town_max_pass(leaves, t);
     }
-}
-
-/// [`town_max_pass`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_town_max_pass(leaves: &TownLeaves) {
-    town_max_pass(leaves);
 }
 
 /// `SLV_114`: the owners, road works, ground, tram and road bits of the road tiles, road stops,
@@ -2555,17 +2081,6 @@ fn road_owners(s: &Services, fix_roadtypes: bool, old_bridge: bool) -> Result<()
     Ok(())
 }
 
-/// [`road_owners`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_road_owners(
-    s: &Services,
-    fix_roadtypes: bool,
-    old_bridge: bool,
-) -> Corrupt {
-    corrupt(road_owners(s, fix_roadtypes, old_bridge))
-}
-
 /// `SLV_52`: a statue's tile holds its closest town.
 fn statue_towns(s: &Services) {
     let w = World::new(s);
@@ -2580,13 +2095,6 @@ fn statue_towns(s: &Services) {
     }
 }
 
-/// [`statue_towns`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_statue_towns(s: &Services) {
-    statue_towns(s);
-}
-
 /// `SLV_56`: a setting containing the proportion of towns that grow twice as fast was added in
 /// version 54. From version 56 this is now saved in the town as cities can be built specifically
 /// in the scenario editor.
@@ -2599,13 +2107,6 @@ fn larger_towns(s: &Services) {
             unsafe { (*t).larger_town = true };
         }
     }
-}
-
-/// [`larger_towns`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_larger_towns(s: &Services) {
-    larger_towns(s);
 }
 
 /// `SLV_104`'s town statements: more companies ...
@@ -2626,15 +2127,8 @@ fn town_ratings() {
     }
 }
 
-/// [`town_ratings`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_town_ratings() {
-    town_ratings();
-}
-
 /// `SLV_113`'s town statements: initialize layout of all towns. Older versions were using
-/// different generator for random town layout, use it if needed. The C++ caller converts
+/// different generator for random town layout, use it if needed. [`sequence`] converts
 /// `town_layout` first.
 #[expect(unsafe_code, reason = "field access of the live towns")]
 fn town_layouts(s: &Services) {
@@ -2657,13 +2151,6 @@ fn town_layouts(s: &Services) {
         // SAFETY: A live item, to which no reference is held.
         unsafe { (*t).layout = layout };
     }
-}
-
-/// [`town_layouts`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_town_layouts(s: &Services) {
-    town_layouts(s);
 }
 
 /// `SLV_125`: convert old subsidies.
@@ -2743,13 +2230,6 @@ fn convert_subsidy(shared: &Services, s: &mut Subsidy) -> bool {
     }
 }
 
-/// [`subsidies`]' export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_subsidies(s: &Services) {
-    subsidies(s);
-}
-
 /// `SLV_165`'s town statements: set the default cargo requirement for town growth.
 #[expect(unsafe_code, reason = "field access of the live towns")]
 fn town_goals(s: &Services) {
@@ -2775,13 +2255,6 @@ fn town_goals(s: &Services) {
     }
 }
 
-/// [`town_goals`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_town_goals(s: &Services) {
-    town_goals(s);
-}
-
 /// `SLV_198`: convert towns `growth_rate` and `grow_counter` to ticks.
 #[expect(unsafe_code, reason = "field access of the live towns")]
 #[expect(
@@ -2804,13 +2277,6 @@ fn town_growth_ticks() {
         t.grow_counter = (i32::from(town_ticks_to_game_ticks(t.grow_counter))
             + i32::from(t.index.base()) % TOWN_GROWTH_TICKS) as u16;
     }
-}
-
-/// [`town_growth_ticks`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_town_growth_ticks() {
-    town_growth_ticks();
 }
 
 /// `SLV_2`: in very old versions, size of train stations was stored differently.
@@ -2851,13 +2317,6 @@ fn rail_station_sizes(s: &Services) {
     }
 }
 
-/// [`rail_station_sizes`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_rail_station_sizes(s: &Services) {
-    rail_station_sizes(s);
-}
-
 /// `SLV_84`: the old custom names of the stations.
 fn station_names(s: &Services) {
     for st in Station::iterate(s) {
@@ -2868,13 +2327,6 @@ fn station_names(s: &Services) {
             base_station_base::set_string_id(st, STR_SV_STNAME_FALLBACK);
         }
     }
-}
-
-/// [`station_names`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_station_names(s: &Services) {
-    station_names(s);
 }
 
 /// `SLV_106`: no station is determined by 'tile == `INVALID_TILE`' now (instead of '0').
@@ -2902,13 +2354,6 @@ fn no_station_tiles(s: &Services) {
             );
         }
     }
-}
-
-/// [`no_station_tiles`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_no_station_tiles(s: &Services) {
-    no_station_tiles(s);
 }
 
 /// `AfterLoadGame`'s loop over the station tiles, which every load runs: the owner check, the
@@ -3000,13 +2445,6 @@ fn station_tiles(s: &Services) -> Result<(), &'static CStr> {
     Ok(())
 }
 
-/// [`station_tiles`]'s export.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_station_tiles(s: &Services) -> Corrupt {
-    station_tiles(s).map_or_else(CStr::as_ptr, |()| std::ptr::null())
-}
-
 /// `SLV_26`: no vehicle type was the last to visit a station.
 #[expect(unsafe_code, reason = "a field-sized store to the live stations")]
 fn station_last_vehicle_type(s: &Services) {
@@ -3019,13 +2457,6 @@ fn station_last_vehicle_type(s: &Services) {
     }
 }
 
-/// [`station_last_vehicle_type`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_station_last_vehicle_type(s: &Services) {
-    station_last_vehicle_type(s);
-}
-
 /// `SLV_31`: time starts at 0 instead of 1920. Account for this in older games by adding an
 /// offset, here to the `build_date` of each station and waypoint.
 fn station_build_dates(s: &Services) {
@@ -3035,13 +2466,6 @@ fn station_build_dates(s: &Services) {
             base_station_base::build_date(st) + CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR.base(),
         );
     }
-}
-
-/// [`station_build_dates`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_station_build_dates(s: &Services) {
-    station_build_dates(s);
 }
 
 /// `SLV_46`: buoys do now store the owner of the previous water tile, which can never
@@ -3057,13 +2481,6 @@ fn buoy_tile_owners(s: &Services) {
             w.set_tile_owner(xy, Owner::OWNER_WATER);
         }
     }
-}
-
-/// [`buoy_tile_owners`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_buoy_tile_owners(s: &Services) {
-    buoy_tile_owners(s);
 }
 
 /// `SLV_57`: added a FIFO queue of vehicles loading at stations.
@@ -3087,13 +2504,6 @@ fn fill_loading_queues(s: &Services) {
     }
 }
 
-/// [`fill_loading_queues`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_fill_loading_queues(s: &Services) {
-    fill_loading_queues(s);
-}
-
 /// `SLV_59`: for some reason non-loading vehicles could be in the station's loading vehicle
 /// list.
 #[expect(unsafe_code, reason = "edits the live stations' queues")]
@@ -3115,13 +2525,6 @@ fn clean_loading_queues(s: &Services) {
     }
 }
 
-/// [`clean_loading_queues`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_clean_loading_queues(s: &Services) {
-    clean_loading_queues(s);
-}
-
 /// `SLV_74`: a cargo with some waiting has a rating.
 #[expect(unsafe_code, reason = "field-sized stores to the live goods entries")]
 fn goods_ratings(s: &Services) {
@@ -3138,26 +2541,12 @@ fn goods_ratings(s: &Services) {
     }
 }
 
-/// [`goods_ratings`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_goods_ratings(s: &Services) {
-    goods_ratings(s);
-}
-
 /// `SLV_103`: station can get named based on an industry type, but the current ones
 /// are not, so mark them as if they are not named by an industry.
 fn station_industry_names(s: &Services) {
     for st in Station::iterate(s) {
         base_station_base::set_indtype(st, IndustryType::IT_INVALID);
     }
-}
-
-/// [`station_industry_names`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_station_industry_names(s: &Services) {
-    station_industry_names(s);
 }
 
 /// `SLV_114`: there could be (deleted) stations with invalid owner, set owner to OWNER NONE.
@@ -3169,13 +2558,6 @@ fn station_owners(s: &Services) {
             base_station_base::set_owner(st, Owner::OWNER_NONE);
         }
     }
-}
-
-/// [`station_owners`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_station_owners(s: &Services) {
-    station_owners(s);
 }
 
 /// `SLV_124`, from `SLV_1`: the train station tile area was added, but for really old
@@ -3191,13 +2573,6 @@ fn waypoint_areas(s: &Services) {
     }
 }
 
-/// [`waypoint_areas`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_waypoint_areas(s: &Services) {
-    waypoint_areas(s);
-}
-
 /// `SLV_139`: oilrig was moved from id 15 to 9.
 fn oil_rig_type(s: &Services) {
     for st in Station::iterate(s) {
@@ -3205,13 +2580,6 @@ fn oil_rig_type(s: &Services) {
             Airport::set_type(st, AirportTypes::AT_OILRIG.to_underlying());
         }
     }
-}
-
-/// [`oil_rig_type`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_oil_rig_type(s: &Services) {
-    oil_rig_type(s);
 }
 
 /// `SLV_140`: the airports' areas get the size of their spec.
@@ -3234,13 +2602,6 @@ fn airport_sizes(s: &Services) {
     }
 }
 
-/// [`airport_sizes`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_airport_sizes(s: &Services) {
-    airport_sizes(s);
-}
-
 /// `SLV_145`: airports were not rotated before.
 fn airport_rotation(s: &Services) {
     for st in Station::iterate(s) {
@@ -3248,13 +2609,6 @@ fn airport_rotation(s: &Services) {
             Airport::set_rotation(st, Direction::DIR_N);
         }
     }
-}
-
-/// [`airport_rotation`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_airport_rotation(s: &Services) {
-    airport_rotation(s);
 }
 
 /// `SLV_161`, from `SLV_145`: before savegame version 161, persistent storages were not stored
@@ -3286,13 +2640,6 @@ fn airport_storages(s: &Services) {
     }
 }
 
-/// [`airport_storages`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_airport_storages(s: &Services) {
-    airport_storages(s);
-}
-
 /// Before `SLV_SERVE_NEUTRAL_INDUSTRIES`: link oil rigs to their industry and back.
 #[expect(unsafe_code, reason = "a field-sized store to the live industries")]
 fn oil_rig_links(s: &Services) {
@@ -3308,13 +2655,6 @@ fn oil_rig_links(s: &Services) {
     }
 }
 
-/// [`oil_rig_links`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_oil_rig_links(s: &Services) {
-    oil_rig_links(s);
-}
-
 /// From `SLV_SERVE_NEUTRAL_INDUSTRIES`: link neutral station back to industry, as this is not
 /// saved.
 fn neutral_station_industries() {
@@ -3326,13 +2666,6 @@ fn neutral_station_industries() {
     }
 }
 
-/// [`neutral_station_industries`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_neutral_station_industries() {
-    neutral_station_industries();
-}
-
 /// `SLV_182`: blocked tiles could be reserved due to a bug, which causes
 /// other places to assert upon e.g. station reconstruction.
 fn blocked_station_reservations(s: &Services) {
@@ -3342,13 +2675,6 @@ fn blocked_station_reservations(s: &Services) {
             w.set_rail_station_reservation(t, false);
         }
     }
-}
-
-/// [`blocked_station_reservations`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_blocked_station_reservations(s: &Services) {
-    blocked_station_reservations(s);
 }
 
 /// `SLV_MULTITILE_DOCKS`: update structures for multitile docks.
@@ -3374,13 +2700,6 @@ fn multitile_docks(s: &Services) {
     }
 }
 
-/// [`multitile_docks`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_multitile_docks(s: &Services) {
-    multitile_docks(s);
-}
-
 /// `SLV_REPAIR_OBJECT_DOCKING_TILES`: placing objects on docking tiles was not updating
 /// adjacent station's docking tiles.
 #[expect(unsafe_code, reason = "reads the live stations' dock areas")]
@@ -3393,13 +2712,6 @@ fn station_docking_tiles(s: &Services) {
     }
 }
 
-/// [`station_docking_tiles`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_station_docking_tiles(s: &Services) {
-    station_docking_tiles(s);
-}
-
 /// `SLV_127`: station acceptance is some kind of cache.
 #[expect(unsafe_code, reason = "recomputes the live stations' acceptance")]
 fn station_acceptance(s: &Services) {
@@ -3408,13 +2720,6 @@ fn station_acceptance(s: &Services) {
         // SAFETY: The live station, and the catchment table's process-lifetime station table.
         unsafe { update_station_acceptance(st, false, &*catchment.c.station) };
     }
-}
-
-/// [`station_acceptance`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_station_acceptance(s: &Services) {
-    station_acceptance(s);
 }
 
 #[cfg(test)]

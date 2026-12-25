@@ -83,6 +83,7 @@ mod economy_func;
 pub mod economy_type;
 mod effect;
 mod effectvehicle_func;
+mod elrail;
 mod encoded;
 mod endian_buffer;
 mod engine;

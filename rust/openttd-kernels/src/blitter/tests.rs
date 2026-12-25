@@ -29,7 +29,7 @@ static SCREEN: GameState<DrawPixelInfo> = GameState::new(DrawPixelInfo {
     width: 40,
     height: 30,
     pitch: PITCH,
-    zoom: ZoomLevel::MIN,
+    zoom: ZoomLevel::Min,
 });
 /// `gui.zoom_min` and `gui.zoom_max`.
 static ZOOM: [AtomicI8; 2] = [AtomicI8::new(0), AtomicI8::new(0)];
@@ -202,7 +202,7 @@ fn make_pixel(shape: Shape, input: &mut Input, x: usize) -> CommonPixel {
 
 /// Every zoom level.
 fn zoom_levels() -> impl Iterator<Item = ZoomLevel> {
-    ZoomLevel::range_inclusive(ZoomLevel::MIN, ZoomLevel::MAX)
+    ZoomLevel::range_inclusive(ZoomLevel::Min, ZoomLevel::Max)
 }
 
 fn scaled(size: u16, zoom: ZoomLevel) -> u16 {
@@ -301,10 +301,10 @@ fn encoded_sprites_are_the_originals() {
     let _guard = fixture();
     let oracle = oracle::parse(ORACLE);
     let cases = [
-        (SpriteType::Font, ZoomLevel::MIN, ZoomLevel::MAX),
-        (SpriteType::Normal, ZoomLevel::MIN, ZoomLevel::MAX),
-        (SpriteType::Normal, ZoomLevel::IN_2X, ZoomLevel::OUT_2X),
-        (SpriteType::Normal, ZoomLevel::NORMAL, ZoomLevel::NORMAL),
+        (SpriteType::Font, ZoomLevel::Min, ZoomLevel::Max),
+        (SpriteType::Normal, ZoomLevel::Min, ZoomLevel::Max),
+        (SpriteType::Normal, ZoomLevel::In2x, ZoomLevel::Out2x),
+        (SpriteType::Normal, ZoomLevel::Normal, ZoomLevel::Normal),
     ];
     for kind in PORTED {
         let blitter = kind.blitter().unwrap();
@@ -391,7 +391,7 @@ fn draw(
 #[test]
 fn drawn_sprites_are_the_originals() {
     let _guard = fixture();
-    set_zoom_range(ZoomLevel::MIN, ZoomLevel::MAX);
+    set_zoom_range(ZoomLevel::Min, ZoomLevel::Max);
     let oracle = oracle::parse(ORACLE);
     for kind in PORTED.into_iter().filter(|&kind| kind != BlitterKind::NULL) {
         let blitter = kind.blitter().unwrap();

@@ -137,18 +137,6 @@ inline DiagDirection AxisToDiagDir(Axis a)
 }
 
 /**
- * Convert an axis and a flag for north/south into a DiagDirection
- * @param xy axis to convert
- * @param ns north -> 0, south -> 1
- * @return the desired DiagDirection
- */
-inline DiagDirection XYNSToDiagDir(Axis xy, uint ns)
-{
-	assert(IsValidAxis(xy));
-	return (DiagDirection)(xy * 3 ^ ns * 2);
-}
-
-/**
  * Checks if a given Direction is diagonal.
  *
  * @param dir The given direction.

@@ -11,7 +11,7 @@
 //! borrow of either spans a codec call.
 #![deny(unsafe_code)]
 
-mod afterload;
+pub(crate) mod afterload;
 
 use super::chunks::RustChunkHandler;
 use super::descriptor::{

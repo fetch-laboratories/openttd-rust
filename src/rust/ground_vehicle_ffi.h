@@ -19,7 +19,6 @@ struct OpenTTDGroundPhysicsServices {
 	const OpenTTDRoadLeaves *road;
 	bool assertions;
 	const OpenTTDEngineCapabilitiesServices *capabilities;
-	uint32_t (*steepness)(VehicleType) noexcept OPENTTD_SERVICE_DEFAULT(steepness);
 	void (*viewport)(OpenTTDVehicle *, bool, bool) noexcept OPENTTD_SERVICE_DEFAULT(viewport);
 };
 const OpenTTDGroundPhysicsServices &GetRustGroundPhysicsServices() noexcept;
