@@ -29,6 +29,7 @@ use crate::map_func::{Map, World};
 use crate::map_type::{MAX_MAP_SIZE, MIN_MAP_SIZE};
 use crate::math::is_inside_mm;
 use crate::services::Services;
+use crate::settings_type::settings_game;
 use crate::tile_type::{TileIndex, TileType};
 use std::alloc::{Layout, alloc_zeroed, dealloc, handle_alloc_error};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -245,7 +246,7 @@ impl World<'_> {
     /// Returns the distance from the edge in tiles.
     pub(crate) fn distance_from_edge_dir(&self, tile: TileIndex, dir: DiagDirection) -> u32 {
         let map = self.dimensions;
-        let freeform = || u32::from(self.shared.settings().freeform_edges());
+        let freeform = || u32::from(settings_game().construction.freeform_edges.get());
         match dir {
             DiagDirection::DIAGDIR_NE => map.tile_x(tile).wrapping_sub(freeform()),
             DiagDirection::DIAGDIR_NW => map.tile_y(tile).wrapping_sub(freeform()),
@@ -280,7 +281,7 @@ impl World<'_> {
 
         let max_x = map.max_x() as usize;
         let max_y = Map::max_y(self.size_y()) as usize;
-        let min_xy = usize::from(self.shared.settings().freeform_edges());
+        let min_xy = usize::from(settings_game().construction.freeform_edges.get());
 
         /* go in a 'spiral' with increasing manhattan distance in each iteration */
         for dist in 1..max_dist {
@@ -325,6 +326,7 @@ impl World<'_> {
 mod tests {
     use crate::map_func::Map;
     use crate::map_func::fixture::TestMap;
+    use crate::settings_type::settings_game;
     use crate::tile_type::TileType;
 
     /// The distance from (`x`, `y`) on a map of `kind` tiles but for those of `other` at
@@ -337,11 +339,8 @@ mod tests {
         water: bool,
     ) -> u32 {
         let map = Map::from_log_x(log_x);
-        let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
-            freeform_edges: Box::leak(Box::new(true)),
-            ..crate::settings_type::SettingAddresses::NULL
-        }));
-        let mut tiles = TestMap::new(log_x, log_y).with_shared(|s| s.settings = settings);
+        settings_game().construction.freeform_edges.set(true);
+        let mut tiles = TestMap::new(log_x, log_y);
         tiles.fill_tile_type(kind);
         for &(x, y) in others {
             tiles.set_tile_type(map.tile_xy(x, y), other);

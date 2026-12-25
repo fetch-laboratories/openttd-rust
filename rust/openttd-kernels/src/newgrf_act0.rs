@@ -197,14 +197,9 @@ fn activation(
             F::GSF_BRIDGES => {
                 crate::newgrf_act0_bridges::bridge_change_info(file(), first, last, prop, buf)
             }
-            F::GSF_HOUSES => crate::house_definition::town_house_change_info(
-                &*s.houses,
-                file(),
-                first,
-                last,
-                prop,
-                buf,
-            ),
+            F::GSF_HOUSES => {
+                crate::house_definition::town_house_change_info(file(), first, last, prop, buf)
+            }
             F::GSF_GLOBALVAR => crate::newgrf_act0_globalvar::global_var_change_info(
                 s,
                 file(),

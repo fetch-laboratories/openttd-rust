@@ -920,7 +920,6 @@ static_assert(FOUNDATION_NONE == 0 && FOUNDATION_LEVELED == 1 && FOUNDATION_INCL
 const OpenTTDRoadCommandServices &GetRustRoadCommandServices() noexcept
 {
 	static const OpenTTDRoadCommandServices services{
-		.extra_dynamite = RustExtraDynamite,
 		.physics = &GetRustGroundPhysicsServices(),
 		.rail_commands = &GetRustRailCommandServices(),
 	};

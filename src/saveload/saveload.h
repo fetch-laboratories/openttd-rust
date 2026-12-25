@@ -13,6 +13,7 @@
 #include "saveload_error.hpp"
 #include "../fileio_type.h"
 #include "../fios.h"
+#include "../rust/rust_vector.h"
 #include "../rust/saveload_descriptor_ffi.h"
 
 /** SaveLoad versions
@@ -710,7 +711,7 @@ enum SaveLoadType : uint8_t {
 	SL_NULL        = 11, ///< Save null-bytes and load to nowhere.
 
 	SL_REFVECTOR   = 12, ///< Save/load a vector of #SL_REF elements.
-	SL_RUSTSTR     = 13, ///< A Rust-owned string, which only the configuration reads and writes.
+	SL_RUSTSTR     = 13, ///< Save/load a Rust-owned string, as #SL_STDSTR.
 };
 
 /** SaveLoad type struct. Do NOT use this directly but use the SLE_ macros defined just below! */

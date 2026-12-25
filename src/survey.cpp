@@ -288,7 +288,7 @@ void SurveyCompanies(JsonRef survey)
  */
 void SurveyTimers(JsonRef survey)
 {
-	openttd_rust_survey_timers(survey.Get(), &GetRustClockServices());
+	openttd_rust_survey_timers(survey.Get());
 }
 
 /**

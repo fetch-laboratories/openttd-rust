@@ -14,6 +14,7 @@ use crate::newgrf_animation_type::AnimationStatus;
 use crate::newgrf_badge_type::BadgeID;
 use crate::newgrf_commons::StandardProps;
 use crate::services_assert::native_check;
+use crate::settings_type::settings_game;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::ptr::NonNull;
@@ -734,23 +735,18 @@ pub unsafe extern "C" fn openttd_rust_industry_spec_raw_abi(spec: *const Industr
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_original_economy_abi(
     spec: *const IndustrySpec,
-    shared: *const crate::services::Services,
 ) -> u8 {
-    // SAFETY: The catalog addresses the process-wide setting; one field-sized load.
-    let economy = unsafe { (*shared).settings().economy_type.read() };
+    let economy = settings_game().economy.r#type.get();
     u8::from(crate::industry::uses_original_economy(
         crate::newgrf_callbacks::IndustryCallbackMasks::from_base(unsafe { (*spec).callback_mask }),
-        crate::economy_type::EconomyType::from_underlying(economy),
+        economy,
     ))
 }
 /// `IndustrySpec::GetConstructionCost` under the raw-industry construction setting.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_construction_cost(
-    spec: *const IndustrySpec,
-    shared: *const crate::services::Services,
-) -> i64 {
-    // SAFETY: This function's contract: the live shared table.
-    let raw_setting = unsafe { &*shared }.settings().raw_industry_construction();
+pub unsafe extern "C" fn openttd_rust_industry_construction_cost(spec: *const IndustrySpec) -> i64 {
+    let raw_setting = settings_game().construction.raw_industry_construction.get();
+    // SAFETY: The caller's live specification.
     let (cost_multiplier, life_type) = unsafe { ((*spec).cost_multiplier, (*spec).life_type) };
     crate::industry::get_construction_cost(
         cost_multiplier,

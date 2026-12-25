@@ -28,6 +28,7 @@ use crate::pbs::{PBSTileInfo, Pbs};
 use crate::rail_type::{RailType, RailTypes};
 use crate::services::Services;
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::signal_type::{SignalState, SignalType};
 use crate::station_type::{StationFacility, StationID};
 use crate::tile_type::{TileIndex, TileType};
@@ -125,25 +126,6 @@ impl<'a> Game<'a> {
     fn increment_real_order_index(&self, v: Handle) {
         crate::orders::increment_real_order_index(v.vehicle(), self.vs.orders());
     }
-    /// `_settings_game.pf.reserve_paths`.
-    fn reserve_paths(&self) -> bool {
-        // SAFETY: The catalog addresses the process-wide setting; one field-sized load.
-        unsafe { self.services.settings().reserve_paths.read() }
-    }
-    /// `_settings_game.pf.path_backoff_interval`.
-    fn path_backoff_interval(&self) -> u8 {
-        // SAFETY: As above.
-        unsafe { self.services.settings().path_backoff_interval.read() }
-    }
-    /// `_settings_game.difficulty.line_reverse_mode`.
-    fn line_reverse_mode(&self) -> bool {
-        // SAFETY: As above.
-        unsafe { self.services.settings().line_reverse_mode.read() }
-    }
-    /// `_settings_game.pf.forbid_90_deg`.
-    fn forbid_90_deg(&self) -> bool {
-        self.services.settings().forbid_90_deg()
-    }
     /// `_settings_client.gui.show_track_reservation`.
     fn show_track_reservation(&self) -> bool {
         (self.pbs().0.show_reservation)()
@@ -217,8 +199,8 @@ impl<'a> Game<'a> {
         self.world.get_tile_rail_type(tile)
     }
     /// `Rail90DegTurnDisallowed(rt1, rt2)` with the default `_settings_game.pf.forbid_90_deg`.
-    fn rail_90_deg_turn_disallowed(&self, rt1: RailType, rt2: RailType) -> bool {
-        crate::rail::rail_90_deg_turn_disallowed(rt1, rt2, self.forbid_90_deg())
+    fn rail_90_deg_turn_disallowed(rt1: RailType, rt2: RailType) -> bool {
+        crate::rail::rail_90_deg_turn_disallowed(rt1, rt2, settings_game().pf.forbid_90_deg.get())
     }
     /// `HasDepotReservation(tile)`.
     fn has_depot_reservation(&self, tile: TileIndex) -> bool {
@@ -376,7 +358,7 @@ impl<'a> Game<'a> {
 /// the path then.
 pub(crate) fn check_next_train_tile(g: &Game, v: Handle) {
     /* Don't do any look-ahead if path_backoff_interval is 255. */
-    if g.path_backoff_interval() == 255 {
+    if settings_game().pf.path_backoff_interval.get() == 255 {
         return;
     }
 
@@ -446,7 +428,7 @@ pub(crate) fn check_next_train_tile(g: &Game, v: Handle) {
         {
             /* If the next tile is a PBS signal, try to make a reservation. */
             let mut tracks = trackdir_bits_to_track_bits(ft.new_td_bits);
-            if g.rail_90_deg_turn_disallowed(
+            if Game::rail_90_deg_turn_disallowed(
                 g.get_tile_rail_type(ft.old_tile),
                 g.get_tile_rail_type(ft.new_tile),
             ) {
@@ -618,7 +600,7 @@ fn extend_train_reservation(
             break;
         }
 
-        if g.rail_90_deg_turn_disallowed(
+        if Game::rail_90_deg_turn_disallowed(
             g.get_tile_rail_type(ft.old_tile),
             g.get_tile_rail_type(ft.new_tile),
         ) {
@@ -667,8 +649,15 @@ fn extend_train_reservation(
         cur_td = find_first_trackdir(ft.new_td_bits);
 
         let rev_td = reverse_trackdir(cur_td);
-        if g.is_safe_waiting_position(v, tile, cur_td, true, g.forbid_90_deg()) {
-            let wp_free = g.is_waiting_position_free(v, tile, cur_td, g.forbid_90_deg());
+        if g.is_safe_waiting_position(
+            v,
+            tile,
+            cur_td,
+            true,
+            settings_game().pf.forbid_90_deg.get(),
+        ) {
+            let wp_free =
+                g.is_waiting_position_free(v, tile, cur_td, settings_game().pf.forbid_90_deg.get());
             if !(wp_free && g.try_reserve_rail_track(tile, trackdir_to_track(cur_td))) {
                 break;
             }
@@ -724,7 +713,7 @@ fn extend_train_reservation(
             break;
         }
 
-        if g.rail_90_deg_turn_disallowed(
+        if Game::rail_90_deg_turn_disallowed(
             g.get_tile_rail_type(ft.old_tile),
             g.get_tile_rail_type(ft.new_tile),
         ) {
@@ -910,7 +899,7 @@ pub(crate) fn choose_train_track(
 ) -> (Track, bool) {
     crate::witness::hit(crate::witness::TRAIN_CHOOSE_TRACK);
     let mut best_track = Track::INVALID_TRACK;
-    let mut do_track_reservation = g.reserve_paths() || force_res;
+    let mut do_track_reservation = settings_game().pf.reserve_paths.get() || force_res;
     let mut changed_signal = false;
     let mut final_dest = TileIndex::INVALID_TILE;
 
@@ -1099,8 +1088,13 @@ pub(crate) fn choose_train_track(
     got_reservation = true;
 
     /* Reservation target found and free, check if it is safe. */
-    while !g.is_safe_waiting_position(v, res_dest.tile, res_dest.trackdir, true, g.forbid_90_deg())
-    {
+    while !g.is_safe_waiting_position(
+        v,
+        res_dest.tile,
+        res_dest.trackdir,
+        true,
+        settings_game().pf.forbid_90_deg.get(),
+    ) {
         /* Extend reservation until we have found a safe position. */
         let exitdir = trackdir_to_exitdir(res_dest.trackdir);
         let next_tile = g.tile_add_by_diag_dir(res_dest.tile, exitdir);
@@ -1110,7 +1104,7 @@ pub(crate) fn choose_train_track(
         )]
         let status = TrackdirBits::from_underlying(g.get_tile_track_status(next_tile) as u16);
         let mut reachable = trackdir_bits_to_track_bits(status) & diagdir_reaches_tracks(exitdir);
-        if g.rail_90_deg_turn_disallowed(
+        if Game::rail_90_deg_turn_disallowed(
             g.get_tile_rail_type(res_dest.tile),
             g.get_tile_rail_type(next_tile),
         ) {
@@ -1264,7 +1258,7 @@ pub(crate) fn try_path_reserve(
             & diagdir_reaches_trackdirs(exitdir),
     );
 
-    if g.rail_90_deg_turn_disallowed(
+    if Game::rail_90_deg_turn_disallowed(
         g.get_tile_rail_type(origin.tile),
         g.get_tile_rail_type(new_tile),
     ) {
@@ -1291,7 +1285,7 @@ pub(crate) fn try_path_reserve(
 
 /// `CheckReverseTrain`.
 pub(crate) fn check_reverse_train(g: &Game, v: Handle) -> bool {
-    if g.line_reverse_mode()
+    if settings_game().difficulty.line_reverse_mode.get()
         || v.track() == TrackBits::TRACK_BIT_DEPOT
         || v.track() == TrackBits::TRACK_BIT_WORMHOLE
         || v.vehicle().direction().to_underlying() & 1 == 0
@@ -1766,14 +1760,11 @@ mod tests {
     fn plain_rail_reservation_can_reenter_the_same_owner() {
         extern "C" fn nested(_: u32) {
             let line_reverse = false;
-            let settings = crate::settings_type::SettingAddresses {
-                line_reverse_mode: &raw const line_reverse,
-                ..crate::settings_type::SettingAddresses::NULL
-            };
-            let shared = Services {
-                settings: &raw const settings,
-                ..crate::services::fixture()
-            };
+            settings_game()
+                .difficulty
+                .line_reverse_mode
+                .set(line_reverse);
+            let shared = crate::services::fixture();
             let h = TRAIN.get();
             h.set_track(TrackBits::TRACK_BIT_DEPOT);
             assert!(!check_reverse_train(&Game::new(&TRAIN_LEAVES, &shared), h));
@@ -1804,15 +1795,13 @@ mod tests {
         );
     }
 
-    /// The tables of an entry whose every PBS, rail map and pathfinder service aborts,
-    /// with the settings `catalog`.
-    fn unreachable_services(catalog: &crate::settings_type::SettingAddresses) -> Services {
+    /// The tables of an entry whose every PBS, rail map and pathfinder service aborts.
+    fn unreachable_services() -> Services {
         extern "C" fn unreachable_pbs(_: *const Services) -> *const PbsServices {
             std::process::abort()
         }
         Services {
             pbs_services: unreachable_pbs,
-            settings: catalog,
             ..crate::services::fixture()
         }
     }
@@ -1822,15 +1811,11 @@ mod tests {
     /// service is reached (each aborts).
     #[test]
     fn check_next_train_tile_with_backoff_255_skips_the_lookahead() {
-        static PATH_BACKOFF_INTERVAL: u8 = 255;
         let mut m = Mock::new(0);
         let h = m.handle();
         h.set_track(TrackBits::TRACK_BIT_NONE);
-        let catalog = crate::settings_type::SettingAddresses {
-            path_backoff_interval: &raw const PATH_BACKOFF_INTERVAL,
-            ..crate::settings_type::SettingAddresses::NULL
-        };
-        let shared = unreachable_services(&catalog);
+        settings_game().pf.path_backoff_interval.set(255);
+        let shared = unreachable_services();
         check_next_train_tile(&Game::new(&TRAIN_LEAVES, &shared), h);
         assert_eq!(h.track(), TrackBits::TRACK_BIT_NONE);
         assert_eq!(m.log, []);
@@ -1844,7 +1829,7 @@ mod tests {
         let mut m = Mock::new(0);
         let h = m.handle();
         h.set_track(TrackBits::TRACK_BIT_DEPOT);
-        let shared = unreachable_services(&crate::settings_type::SettingAddresses::NULL);
+        let shared = unreachable_services();
         try_path_reserve(&Game::new(&TRAIN_LEAVES, &shared), h, false, false);
     }
 
@@ -1853,15 +1838,11 @@ mod tests {
     /// reserved track bits are read.
     #[test]
     fn choose_train_track_asserts_the_track_mask_after_reading_reserve_paths() {
-        static RESERVE_PATHS: bool = false;
         crate::services_assert::isolate_test!(isolate_test_exit);
         let mut m = Mock::new(0);
         let h = m.handle();
-        let catalog = crate::settings_type::SettingAddresses {
-            reserve_paths: &raw const RESERVE_PATHS,
-            ..crate::settings_type::SettingAddresses::NULL
-        };
-        let shared = unreachable_services(&catalog);
+        settings_game().pf.reserve_paths.set(false);
+        let shared = unreachable_services();
         choose_train_track(
             &Game::new(&TRAIN_LEAVES, &shared),
             h,
@@ -1878,16 +1859,12 @@ mod tests {
     /// pathfinder runs.
     #[test]
     fn check_reverse_train_asserts_a_track_before_the_pathfinder() {
-        static LINE_REVERSE_MODE: bool = false;
         crate::services_assert::isolate_test!(isolate_test_exit);
         let mut m = Mock::new(0);
         let h = m.handle();
         h.set_track(TrackBits::TRACK_BIT_NONE);
-        let catalog = crate::settings_type::SettingAddresses {
-            line_reverse_mode: &raw const LINE_REVERSE_MODE,
-            ..crate::settings_type::SettingAddresses::NULL
-        };
-        let shared = unreachable_services(&catalog);
+        settings_game().difficulty.line_reverse_mode.set(false);
+        let shared = unreachable_services();
         check_reverse_train(&Game::new(&TRAIN_LEAVES, &shared), h);
     }
 

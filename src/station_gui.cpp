@@ -1368,7 +1368,7 @@ struct StationViewWindow : public Window {
 	void ShowCargo(CargoDataEntry *data, CargoType cargo, StationID source, StationID next, StationID dest, uint count)
 	{
 		if (count == 0) return;
-		bool auto_distributed = _settings_game.linkgraph.GetDistributionType(cargo) != DT_MANUAL;
+		bool auto_distributed = GetDistributionType(_settings_game.linkgraph, cargo) != DT_MANUAL;
 		const CargoDataEntry *expand = &this->expanded_rows;
 		for (int i = 0; i < NUM_COLUMNS && expand != nullptr; ++i) {
 			switch (groupings[i]) {
@@ -1814,7 +1814,7 @@ struct StationViewWindow : public Window {
 
 			Grouping grouping = this->groupings[column];
 			if (grouping == GR_CARGO) cargo = cd.GetCargo();
-			bool auto_distributed = _settings_game.linkgraph.GetDistributionType(cargo) != DT_MANUAL;
+			bool auto_distributed = GetDistributionType(_settings_game.linkgraph, cargo) != DT_MANUAL;
 
 			if (pos > -maxrows && pos <= 0) {
 				StringID str = STR_EMPTY;

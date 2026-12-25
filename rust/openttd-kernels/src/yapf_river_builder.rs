@@ -15,6 +15,7 @@ use crate::landscape_generation::{World, river_flows_down};
 use crate::nodelist::NodeList;
 use crate::random_func;
 use crate::services_assert::{native_assert, not_reached};
+use crate::settings_type::settings_game;
 use crate::tile_type::TileIndex;
 use crate::track_type::Trackdir;
 use crate::witness as w;
@@ -27,28 +28,25 @@ type YapfRiverBuilderNode = crate::yapf_node::Node<CYapfNodeKeyTrackDir>;
 /// `YapfRiverBuilder`: river builder pathfinder implementation. Each search
 /// builds its own `RiverBuilderNodeList`, as the original's `pf` is a local; a
 /// river search is not on a per-tick path.
-struct YapfRiverBuilder<'a, 'w> {
-    /// The generation call.
-    world: &'a World<'w>,
+struct YapfRiverBuilder<'w> {
     /// The search's map view.
     view: crate::map_func::World<'w>,
     base: CYapfBaseT<YapfRiverBuilderNode>,
     /// End tile of the river.
     end_tile: TileIndex,
 }
-impl<'a, 'w> YapfRiverBuilder<'a, 'w> {
+impl<'w> YapfRiverBuilder<'w> {
     /// `YapfRiverBuilder(start_tile, end_tile)`, after `CYapfBaseT()`.
     #[allow(
         clippy::cast_possible_wrap,
         reason = "`int max_search_nodes` takes the uint32_t setting"
     )]
-    fn new(world: &'a World<'w>, start_tile: TileIndex, end_tile: TileIndex) -> Self {
+    fn new(world: &World<'w>, start_tile: TileIndex, end_tile: TileIndex) -> Self {
         let mut pf = Self {
-            world,
             view: crate::map_func::World::new(world.s),
             base: CYapfBaseT::new(
                 NodeList::new(),
-                world.s.settings().max_search_nodes() as i32,
+                settings_game().pf.yapf.max_search_nodes.get() as i32,
             ),
             end_tile,
         };
@@ -91,11 +89,12 @@ impl<'a, 'w> YapfRiverBuilder<'a, 'w> {
         /* If the river is a main river, go back along the path to widen it.
          * Don't make wide rivers if we're using the original landscape generator.
          */
-        let settings = world.s.settings();
-        if settings.land_generator() != crate::genworld::LandscapeGenerator::LG_ORIGINAL
+        let settings = settings_game();
+        if settings.game_creation.land_generator.get()
+            != crate::genworld::LandscapeGenerator::LG_ORIGINAL
             && main_river
         {
-            let long_river_length = u32::from(settings.min_river_length()) * 4;
+            let long_river_length = u32::from(settings.game_creation.min_river_length.get()) * 4;
 
             let mut node = pf.get_best_node();
             while let Some(n) = node {
@@ -120,7 +119,7 @@ impl<'a, 'w> YapfRiverBuilder<'a, 'w> {
     }
 }
 
-impl Yapf for YapfRiverBuilder<'_, '_> {
+impl Yapf for YapfRiverBuilder<'_> {
     type Node = YapfRiverBuilderNode;
     /// No follower: `PfFollowNode` steps to each neighbouring tile itself.
     type TrackFollower = ();
@@ -148,7 +147,7 @@ impl Yapf for YapfRiverBuilder<'_, '_> {
         n.cost = (self.base.nodes.items[parent].cost + 1)
             .cast_unsigned()
             .wrapping_add(random_func::random_range(u32::from(
-                self.world.s.settings().river_route_random(),
+                settings_game().game_creation.river_route_random.get(),
             )))
             .cast_signed();
         true

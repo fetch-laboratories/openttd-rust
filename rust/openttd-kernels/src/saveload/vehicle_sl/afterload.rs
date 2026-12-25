@@ -38,6 +38,7 @@ use crate::raw_field::{read_field, write_field};
 use crate::road::{get_road_tram_type, get_road_type_info};
 use crate::road_type::RoadType;
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::ship_control::{self, Ship};
 use crate::station_base::Airport;
 use crate::station_service::{
@@ -569,7 +570,6 @@ pub(crate) fn after_load_vehicles_phase1(vs: &VehicleServices, part_of_load: boo
 )]
 fn update_road_vehicle(vs: &VehicleServices, w: &World<'_>, rv: VehicleRef) -> Conversion {
     let leaves = vs.scheduler().road();
-    let shared = vs.scheduler().shared();
     write_field!(rv.ground(), cache.last_speed, rv.cur_speed()); // update displayed road vehicle speed
 
     let set_types = |u: VehicleRef, roadtype, compatible_roadtypes| {
@@ -593,7 +593,7 @@ fn update_road_vehicle(vs: &VehicleServices, w: &World<'_>, rv: VehicleRef) -> C
 
     // SAFETY: The live front road vehicle and the process-lifetime table.
     unsafe { crate::road::road_veh_update_cache(leaves, rv, false) };
-    if shared.settings().roadveh_acceleration_model() != AccelerationModel::AM_ORIGINAL {
+    if settings_game().vehicle.roadveh_acceleration_model.get() != AccelerationModel::AM_ORIGINAL {
         // SAFETY: The road table names the process-lifetime ground vehicle table.
         crate::ground_vehicle::cargo_changed(unsafe { &*leaves.ground }.physics, rv);
     }

@@ -21,8 +21,8 @@
       "Invalid running cost class, wagon price and aircraft range": [
         "rust:lib:engine_capabilities::tests::invalid_running_class_wagon_price_and_range"
       ],
-      "IsEnabled tests the invalid name before the climate": [
-        "rust:lib:engine::tests::is_enabled_tests_the_name_before_the_climate"
+      "IsEnabled tests the invalid name and the climate": [
+        "rust:lib:engine::tests::is_enabled_tests_the_name_and_the_climate"
       ],
       "GetLifeLengthInDays wraps in 32 bits": [
         "rust:lib:engine_capabilities::tests::life_length_wraps_as_the_originals_day_count"

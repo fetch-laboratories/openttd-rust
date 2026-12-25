@@ -12,6 +12,7 @@ use crate::map_func::World;
 use crate::newgrf_callbacks::CallbackID;
 use crate::rail_map::RailGroundType;
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::sprite::DrawTileSeqStruct;
 use crate::strings_type::StringParameterData;
 use crate::table::strings::{STR_NEWGRF_BUGGY, STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT};
@@ -249,8 +250,7 @@ pub(crate) fn get_nearby_tile(
 /// The value corresponds to the grf expected format: terrain type 0 normal, 1 desert, 2
 /// rainforest, 4 on or above snowline.
 pub(crate) fn get_terrain_type(world: &World<'_>, tile: TileIndex, context: TileContext) -> u32 {
-    let shared = world.shared;
-    match shared.settings().landscape() {
+    match settings_game().game_creation.landscape.get() {
         // The tropic zone: 0 normal, 1 desert, 2 rainforest.
         LandscapeType::Tropic => u32::from(
             world
@@ -258,7 +258,7 @@ pub(crate) fn get_terrain_type(world: &World<'_>, tile: TileIndex, context: Tile
                 .to_underlying(),
         ),
         LandscapeType::Arctic => {
-            let snow_line = || i32::from(crate::snow_line::get_snow_line(shared));
+            let snow_line = || i32::from(crate::snow_line::get_snow_line());
             // The arms that read the snow state go during map generation to the height test of
             // `MP_VOID` and `MP_WATER`, the original's `genworld` label.
             let genworld = || world.tile_z(tile) > snow_line();
@@ -978,6 +978,7 @@ mod terrain_tests {
     use crate::landscape_type::LandscapeType;
     use crate::map_func::fixture::TestMap;
     use crate::services::FoundationSlope;
+    use crate::settings_type::settings_game;
     use crate::slope_type::{Foundation, Slope};
     use crate::tile_type::{TileIndex, TileType};
 
@@ -1006,14 +1007,11 @@ mod terrain_tests {
 
     /// The map: every tile at `height`, the test's tiles as their names say, `MP_VOID` at
     /// (0, 0) and every other tile bare `MP_CLEAR`.
-    fn map(height: u8, landscape: &'static u8, snow_line: &'static u8) -> TestMap {
-        let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
-            landscape,
-            snow_line_height: snow_line,
-            ..crate::settings_type::SettingAddresses::NULL
-        }));
+    fn map(height: u8, landscape: LandscapeType, snow_line: u8) -> TestMap {
+        let game_creation = &settings_game().game_creation;
+        game_creation.landscape.set(landscape);
+        game_creation.snow_line_height.set(snow_line);
         let mut map = TestMap::new(3, 3).with_shared(|s| {
-            s.settings = settings;
             s.apply_foundation = no_foundation;
         });
         for index in 0..64 {
@@ -1088,10 +1086,7 @@ mod terrain_tests {
     }
 
     /// The landscapes and the snow line of the tests.
-    static ARCTIC: u8 = 1;
-    static TROPIC: u8 = 2;
-    static TEMPERATE: u8 = 0;
-    static SNOW_LINE: u8 = 2;
+    const SNOW_LINE: u8 = 2;
 
     /// `GetTerrainType` in arctic, at and below the snow line: outside world generation each
     /// tile type reads its own snow state (the clear and tree arms only from a density of 2,
@@ -1102,11 +1097,10 @@ mod terrain_tests {
     /// bridge's height, one above its flat head.
     #[test]
     fn get_terrain_type_reads_the_snow_state_at_the_snow_line() {
-        assert_eq!(LandscapeType::Arctic.to_underlying(), ARCTIC);
         let generating = crate::genworld::generating();
 
         // At the snow line: no height test answers snow, but a bridge one above it does.
-        let at_line = map(2, &ARCTIC, &SNOW_LINE);
+        let at_line = map(2, LandscapeType::Arctic, SNOW_LINE);
         crate::genworld::set_generating(false);
         let snow = |tiles: &[u32]| -> Vec<(u32, u32)> {
             terrain(&at_line, TileContext::TCX_NORMAL)
@@ -1157,7 +1151,7 @@ mod terrain_tests {
         );
 
         // Below the snow line, a bridge is not above it either.
-        let below = map(1, &ARCTIC, &SNOW_LINE);
+        let below = map(1, LandscapeType::Arctic, SNOW_LINE);
         let all = terrain(&below, TileContext::TCX_ON_BRIDGE);
         assert!(all.iter().all(|&(_, terrain)| terrain == 0), "{all:?}");
         crate::genworld::set_generating(false);
@@ -1172,7 +1166,7 @@ mod terrain_tests {
         let generating = crate::genworld::generating();
         // Above the snow line: the height tests answer snow, and the snow state is read only
         // outside world generation.
-        let above = map(3, &ARCTIC, &SNOW_LINE);
+        let above = map(3, LandscapeType::Arctic, SNOW_LINE);
         let snow_above = |tiles: &[u32]| -> Vec<(u32, u32)> {
             terrain(&above, TileContext::TCX_NORMAL)
                 .into_iter()
@@ -1210,7 +1204,7 @@ mod terrain_tests {
         let generating = crate::genworld::generating();
         crate::genworld::set_generating(false);
         // Tropic answers the tropic zone of the tile's type byte; temperate answers 0.
-        let mut tropic = map(3, &TROPIC, &SNOW_LINE);
+        let mut tropic = map(3, LandscapeType::Tropic, SNOW_LINE);
         let tile_one = TileIndex::from_base(1);
         let tile_house = TileIndex::from_base(HOUSE);
         let kind_one = tropic.with_world(|w| w.types.r#type(tile_one).expect("tile 1"));
@@ -1222,7 +1216,7 @@ mod terrain_tests {
             .filter(|&(_, terrain)| terrain != 0)
             .collect();
         assert_eq!(zones, [(HOUSE, 2), (1, 1)]);
-        let temperate = map(3, &TEMPERATE, &SNOW_LINE);
+        let temperate = map(3, LandscapeType::Temperate, SNOW_LINE);
         assert!(
             terrain(&temperate, TileContext::TCX_NORMAL)
                 .iter()

@@ -47,7 +47,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.display_opt = &_display_opt,
 		.file_to_saveload_abstract = &_file_to_saveload.ftype.abstract,
 		.is_network_server = &_is_network_server,
-		.newgame_starting_year = reinterpret_cast<int32_t *>(&_settings_newgame.game_creation.starting_year),
 
 		.ask_survey = []() noexcept { ShowNetworkAskSurvey(); },
 		.autosave_frequency = [](bool reset) noexcept { ChangeAutosaveFrequency(reset); },
@@ -70,7 +69,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.pause_query = RustAskUnsafeUnpause,
 		.process_async_save = []() noexcept { ProcessAsyncSaveFinish(); },
 		.publish_old_settings = []() noexcept { _old_vds = _settings_client.company.vehicle; },
-		.publish_settings = []() noexcept { _settings_game = _settings_newgame; },
 		.rail_gui = []() noexcept { InitializeRailGUI(); },
 		.reinit_gui_after_toggle_elrail = [](bool disable) noexcept { ReinitGuiAfterToggleElrail(disable); },
 		.reset_file_mode = []() noexcept { _file_to_saveload.SetMode(FIOS_TYPE_INVALID, SLO_INVALID); },

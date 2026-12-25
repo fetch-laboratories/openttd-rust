@@ -310,9 +310,9 @@ static void ChangeTimekeepingUnits(int32_t) { openttd_rust_settings_change_timek
 static void ChangeMinutesPerYear(int32_t new_value) { openttd_rust_settings_change_minutes_per_year(&GetRustSettingServices(), new_value); }
 static std::tuple<int32_t, uint32_t> GetMinutesPerYearRange(const IntSettingDesc &)
 {
-	OpenTTDSettingRange range = openttd_rust_settings_minutes_per_year_range(&GetRustSettingServices());
+	OpenTTDSettingRange range = openttd_rust_settings_minutes_per_year_range();
 	return {range.min, range.max};
 }
-static bool CanChangeTimetableMode(int32_t &) { return openttd_rust_settings_can_change_timetable_mode(&GetRustSettingServices()); }
+static bool CanChangeTimetableMode(int32_t &) { return openttd_rust_settings_can_change_timetable_mode(); }
 
 /* End - Callback Functions */

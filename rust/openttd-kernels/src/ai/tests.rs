@@ -19,8 +19,6 @@ thread_local! {
     static DEDICATED: Cell<bool> = const { Cell::new(false) };
     /// This thread's leaked company pool.
     static POOL: Cell<*mut crate::test_kit::TestCompanies> = const { Cell::new(std::ptr::null_mut()) };
-    static MULTIPLAYER: Cell<bool> = const { Cell::new(false) };
-    static SPEED: Cell<u8> = const { Cell::new(4) };
 }
 
 /// This thread's companies: a pool whose extent is the original's 15 slots.
@@ -70,12 +68,10 @@ impl Fixture {
         crate::news_func::testing::take();
         crate::window_func::testing::take();
         bind();
-        let settings = leak(crate::settings_type::SettingAddresses {
-            ai_in_multiplayer: MULTIPLAYER.with(Cell::as_ptr).cast_const(),
-            competitor_speed: SPEED.with(Cell::as_ptr).cast_const(),
-            script_max_opcode_till_suspend: &10_000,
-            ..crate::settings_type::SettingAddresses::NULL
-        });
+        settings_game()
+            .script
+            .script_max_opcode_till_suspend
+            .set(10_000);
         let companies = leak(crate::company::Services {
             finance: leak(crate::company::FinanceServices {
                 networking,
@@ -83,7 +79,6 @@ impl Fixture {
             }),
             identity: pool().identity(&crate::test_tables::COMPANY_IDENTITY),
             shared: leak(crate::services::Services {
-                settings,
                 company_identity: crate::test_kit::company_identity,
                 ..crate::test_tables::SHARED
             }),
@@ -105,8 +100,8 @@ impl Fixture {
         for c in 0..15 {
             pool.remove(CompanyID::from_base(c));
         }
-        MULTIPLAYER.set(false);
-        SPEED.set(4);
+        settings_game().ai.ai_in_multiplayer.set(false);
+        settings_game().difficulty.competitor_speed.set(4);
         take();
         Self {
             _identity: identity,
@@ -151,7 +146,7 @@ fn game_loop_runs_each_ai_by_the_speed_mask_and_collects_in_turn() {
     let host = company(2, true);
     company(3, false);
     for speed in 0..=4_u8 {
-        SPEED.set(speed);
+        settings_game().difficulty.competitor_speed.set(speed);
         // SAFETY: Serialized by the fixture.
         unsafe { (*CORE.get()).frame_counter = 0 };
         let mut ticks = Vec::new();
@@ -196,7 +191,7 @@ fn game_loop_runs_each_ai_by_the_speed_mask_and_collects_in_turn() {
     let other = company(5, true);
     // SAFETY: The test's live host.
     unsafe { (*other).is_started = true };
-    SPEED.set(4);
+    settings_game().difficulty.competitor_speed.set(4);
     for (started, dead, collects) in [
         (false, false, false),
         (true, true, false),
@@ -249,7 +244,7 @@ fn game_loop_runs_each_ai_by_the_speed_mask_and_collects_in_turn() {
     assert_eq!(game_loop(std::ptr::null_mut()), Ok(()));
     // SAFETY: As above.
     assert_eq!(unsafe { (*CORE.get()).frame_counter }, before);
-    MULTIPLAYER.set(true);
+    settings_game().ai.ai_in_multiplayer.set(true);
     assert_eq!(game_loop(std::ptr::null_mut()), Ok(()));
     assert_eq!(take(), ["game_loop", "game_loop"]);
 }

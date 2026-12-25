@@ -8,8 +8,7 @@
 //! [`get_new_engine`] returns is a live engine of the pool, `_gted` holds an element for it,
 //! and a pointer from [`gted`] is used only at its statement, as no handler resizes or clears
 //! `_gted`. A `GRFFile::railtype_list` span is read where the original reads the member and
-//! indexed only below its size, before any call that can change it. The settings catalog's
-//! `has_2cc` names the process-lifetime `_loaded_newgrf_features.has_2CC`.
+//! indexed only below its size, before any call that can change it.
 //!
 //! A read that fails returns [`OTTDByteReaderSignal`] through the handler at the point the
 //! original's read throws, leaving what the case stored before it, and on through Action 0's

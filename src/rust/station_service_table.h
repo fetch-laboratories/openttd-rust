@@ -3,16 +3,8 @@
 #ifndef RUST_STATION_SERVICE_TABLE_H
 #define RUST_STATION_SERVICE_TABLE_H
 #include "service_defaults.hpp"
-#include "environment_table.h"
 #include "station_service_ffi.h"
-struct OpenTTDStationServices {
-	const OpenTTDLiveGraphServices *graphs;
-	OpenTTDEnvironmentServices environment;
-	void (*delete_station)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(delete_station);
-
-
-	const OpenTTDSharedServices *shared;
-};
+#include "abi-table-station_service_world.h"
 
 struct OpenTTDStationResolverServices;
 struct OpenTTDVehicleResolverServices;

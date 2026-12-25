@@ -36,7 +36,6 @@ struct OpenTTDByteSpan { const uint8_t *data; size_t size; };
 #include "timer/timer_game_calendar.h"
 #ifdef WITH_RUST
 #include "tests/world_generation_probe.hpp"
-#include "rust/services_ffi.h"
 #endif
 #include "tile_map.h"
 #include "vehicle_base.h"
@@ -737,7 +736,7 @@ static void Action2Consumers()
 static uint8_t SeasonalHighest()
 {
 #ifdef WITH_RUST
-	return openttd_test_snow_line_highest(&GetRustSharedServices());
+	return openttd_test_snow_line_highest();
 #else
 	return HighestSnowLine();
 #endif

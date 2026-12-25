@@ -19,6 +19,7 @@ use crate::fileio_type::Subdirectory;
 use crate::heightmap::HeightmapRotation;
 use crate::json::{self, Value};
 use crate::services::{ByteSpan, CommandServices, Services};
+use crate::settings_type::settings_game;
 use crate::signs_cmd::CmdPlaceSign;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::{EncodedString, StringID, StringParameterData};
@@ -229,7 +230,7 @@ impl Import<'_> {
     /// `LoadTownData`'s founding loop over `SpiralTileSequence(target_tile, 16, 0, 0)`.
     fn found(&self, target_tile: TileIndex, feature: &Feature<'_>) -> TownID {
         let s = self.shared;
-        let layout = s.settings().town_layout();
+        let layout = settings_game().economy.town_layout.get();
         let map = s.map();
         let size_y = crate::map_func::World::new(s).size_y();
         let mut spiral = crate::spiral::hole(

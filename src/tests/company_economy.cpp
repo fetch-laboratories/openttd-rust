@@ -192,10 +192,10 @@ TEST_CASE("Company economy - session loop posts each competitor through its call
 		companies.network_server = FixtureServer;
 		companies.new_competitor_timeout_has_fired = []() noexcept { return true; };
 		REQUIRE(Company::GetNumItems() == 0);
-		fixture.max_competitors = 2;
+		_settings_game.difficulty.max_no_competitors = 2;
 		fixture.services.company = &companies;
 		fixture.services.post_ai = [](OpenTTDSessionFrame *) noexcept { CHECK(fixture_trace.empty()); ++posts; return true; };
-		if (change_limit) fixture.services.post_ai = [](OpenTTDSessionFrame *) noexcept { CHECK(fixture_trace.empty()); ++posts; SessionFixture::active->max_competitors = 1; return true; };
+		if (change_limit) fixture.services.post_ai = [](OpenTTDSessionFrame *) noexcept { CHECK(fixture_trace.empty()); ++posts; _settings_game.difficulty.max_no_competitors = 1; return true; };
 		/* After the posts the timeout draws once from OWNER_NONE: Next gives 0xE02468AB, 4859 of 5550, so 22200 + 4859 - 2775. */
 		Randomizer &state = ScriptObject::GetRandomizer(OWNER_NONE), saved = std::exchange(state, Randomizer{{0x01234567, 0x89ABCDEF}});
 		CHECK(fixture.Run(GM_NORMAL));

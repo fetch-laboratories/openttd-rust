@@ -14,7 +14,7 @@ use crate::cargotype::{
     CargoClass, CargoClasses, TownAcceptanceEffect, cargo_spec_get, is_cargo_in_class,
 };
 use crate::math::clamp;
-use crate::script_host::Services;
+use crate::settings_type::settings_game;
 
 /// `ScriptCargo::CC_PASSENGERS`: passengers. Cargoes of this class appear at bus stops, cargoes
 /// not of this class at truck stops.
@@ -142,14 +142,12 @@ pub(crate) fn get_cargo_income(cargo_type: CargoType, distance: i64, days_in_tra
 }
 
 /// `ScriptCargo::GetDistributionType`: get the cargo distribution type for a cargo.
-pub(crate) fn get_distribution_type(s: &Services, cargo_type: CargoType) -> DistributionType {
+pub(crate) fn get_distribution_type(cargo_type: CargoType) -> DistributionType {
     if !is_valid_cargo(cargo_type) {
         return DistributionType::INVALID_DISTRIBUTION_TYPE;
     }
     DistributionType(u32::from(
-        s.command
-            .shared
-            .settings()
+        settings_game()
             .distribution_type(cargo_type)
             .to_underlying(),
     ))
@@ -195,11 +193,8 @@ pub extern "C" fn openttd_rust_script_cargo_income(
 /// `ScriptCargo::GetDistributionType`.
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_cargo_distribution_type(
-    s: &Services,
-    cargo_type: u8,
-) -> DistributionType {
-    get_distribution_type(s, CargoType::from_base(cargo_type))
+pub extern "C" fn openttd_rust_script_cargo_distribution_type(cargo_type: u8) -> DistributionType {
+    get_distribution_type(CargoType::from_base(cargo_type))
 }
 
 /// `ScriptCargo::GetWeight`.

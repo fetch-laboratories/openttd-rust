@@ -29,20 +29,4 @@ inline void RustNetworkSetLastJoined(OpenTTDByteSpan connection) noexcept
 	_settings_client.network.last_joined.assign(reinterpret_cast<const char *>(connection.data), connection.size);
 }
 inline bool RustNetworkAdminAuthenticationConfigured() noexcept { return _settings_client.network.AdminAuthenticationConfigured(); }
-inline uint8_t OpenTTDInitialCitySize() noexcept { return _settings_game.economy.initial_city_size; }
-inline uint16_t OpenTTDCustomTownNumber() noexcept { return _settings_newgame.game_creation.custom_town_number; }
-inline bool RustCrossingWithCompetitor() noexcept { return _settings_game.construction.crossing_with_competitor; }
-inline uint8_t OpenTTDPlaceHouses() noexcept { return _settings_game.economy.place_houses; }
-inline uint8_t RustStationSpread() noexcept { return _settings_game.station.station_spread; }
-inline bool RustStationStopOnTownRoad() noexcept { return _settings_game.construction.road_stop_on_town_road; }
-inline bool RustStationStopOnCompetitorRoad() noexcept { return _settings_game.construction.road_stop_on_competitor_road; }
-inline bool RustStationDistantJoin() noexcept { return _settings_game.station.distant_join_stations; }
-inline bool RustExtraDynamite() noexcept { return _settings_game.construction.extra_dynamite; }
-inline uint16_t OpenTTDSubsidyDuration() noexcept { return _settings_game.difficulty.subsidy_duration; }
-inline bool OpenTTDManualPassengerDistribution() noexcept { return _settings_game.linkgraph.distribution_pax == DT_MANUAL; }
-inline bool OpenTTDFundRoads() noexcept { return _settings_game.economy.fund_roads; }
-inline bool OpenTTDFundBuildings() noexcept { return _settings_game.economy.fund_buildings; }
-inline bool OpenTTDExclusiveRights() noexcept { return _settings_game.economy.exclusive_rights; }
-inline bool OpenTTDBribe() noexcept { return _settings_game.economy.bribe; }
-inline bool RustUsingWallclockUnits(bool newgame) noexcept { return (newgame ? _settings_newgame : _settings_game).economy.timekeeping_units == TKU_WALLCLOCK; }
 #endif /* RUST_SETTINGS_SERVICES_H */

@@ -12,6 +12,7 @@ use crate::depot_func::can_build_depot_by_tileh;
 use crate::direction_func::{axis_to_diag_dir, reverse_diag_dir};
 use crate::direction_type::{Axis, DiagDirection};
 use crate::map_func::World;
+use crate::settings_type::settings_game;
 use crate::slope_func::get_slope_max_z;
 use crate::slope_type::Slope;
 use crate::tile_type::TileIndex;
@@ -60,8 +61,8 @@ pub(crate) fn autoslope_check_for_axis(
 /// `AutoslopeEnabled` (`autoslope.h`): tests if autoslope is enabled for `_current_company`.
 ///
 /// Autoslope is disabled for town/industry construction.
-pub(crate) fn autoslope_enabled(shared: &crate::services::Services) -> bool {
-    if !shared.settings().autoslope() {
+pub(crate) fn autoslope_enabled() -> bool {
+    if !settings_game().construction.autoslope.get() {
         return false;
     }
     let current = current_company();
@@ -78,7 +79,7 @@ mod tests {
     use crate::direction_type::DiagDirection;
     use crate::map_func::World;
     use crate::openttd::GameMode;
-    use crate::settings_type::SettingAddresses;
+    use crate::settings_type::settings_game;
     use crate::slope_type::Slope;
     use crate::tile_type::TileIndex;
 
@@ -140,41 +141,30 @@ mod tests {
 
         let _restore = RestoreMode(crate::session::game_mode());
 
-        let autoslope_off = false;
-        let off_settings = SettingAddresses {
-            autoslope: &raw const autoslope_off,
-            ..SettingAddresses::NULL
-        };
-        let mut shared = crate::services::fixture();
-        shared.settings = &raw const off_settings;
+        settings_game().construction.autoslope.set(false);
         crate::session::set_game_mode(GameMode::GM_EDITOR);
-        assert!(!autoslope_enabled(&shared));
+        assert!(!autoslope_enabled());
 
-        let autoslope_on = true;
-        let on_settings = SettingAddresses {
-            autoslope: &raw const autoslope_on,
-            ..SettingAddresses::NULL
-        };
-        shared.settings = &raw const on_settings;
+        settings_game().construction.autoslope.set(true);
 
         for company in [0, MAX_COMPANIES - 1] {
             set_current_company(CompanyID::from_base(company));
             crate::session::set_game_mode(GameMode::GM_NORMAL);
-            assert!(autoslope_enabled(&shared));
+            assert!(autoslope_enabled());
             crate::session::set_game_mode(GameMode::GM_EDITOR);
-            assert!(autoslope_enabled(&shared));
+            assert!(autoslope_enabled());
         }
 
         set_current_company(Owner::OWNER_NONE);
         crate::session::set_game_mode(GameMode::GM_EDITOR);
-        assert!(autoslope_enabled(&shared));
+        assert!(autoslope_enabled());
         crate::session::set_game_mode(GameMode::GM_NORMAL);
-        assert!(!autoslope_enabled(&shared));
+        assert!(!autoslope_enabled());
 
         crate::session::set_game_mode(GameMode::GM_EDITOR);
         for owner in [Owner::OWNER_TOWN, Owner::OWNER_DEITY] {
             set_current_company(owner);
-            assert!(!autoslope_enabled(&shared));
+            assert!(!autoslope_enabled());
         }
     }
 }

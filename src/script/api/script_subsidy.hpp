@@ -87,7 +87,7 @@ public:
 	 *  awarded.
 	 * @see \ref ScriptEconomyTime
 	 */
-	static ScriptDate::Date GetExpireDate(SubsidyID subsidy_id) { return static_cast<ScriptDate::Date>(openttd_rust_script_subsidy_get_expire_date(&GetRustClockServices(), subsidy_id.base())); }
+	static ScriptDate::Date GetExpireDate(SubsidyID subsidy_id) { return static_cast<ScriptDate::Date>(openttd_rust_script_subsidy_get_expire_date(subsidy_id.base())); }
 
 	/**
 	 * Get the cargo type that has to be transported in order to be awarded this

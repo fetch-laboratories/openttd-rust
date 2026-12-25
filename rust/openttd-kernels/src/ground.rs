@@ -32,6 +32,7 @@ use crate::road_type::RoadBits;
 use crate::road_type::RoadTramType;
 use crate::services::Services;
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::slope_func::{is_slope_with_three_corners_raised, is_steep_slope};
 use crate::slope_type::Foundation;
 use crate::slope_type::Slope;
@@ -174,6 +175,8 @@ pub(crate) struct TileLoop<'a> {
     pub ground: &'a crate::tile_loop::GroundServices,
     /// The batch's client settings, with its `AmbientSoundEffect` callback gate.
     pub settings: crate::trees::LoopSettings,
+    /// `_settings_game.economy.mod_road_rebuild`, read once for the batch.
+    mod_road_rebuild: bool,
 }
 impl<'a> TileLoop<'a> {
     /// The batch's context over `world`, whose reader does not report: the bodies probe
@@ -195,11 +198,12 @@ impl<'a> TileLoop<'a> {
             size_y,
             ground,
             settings,
+            mod_road_rebuild: settings_game().economy.mod_road_rebuild.get(),
         }
     }
     /// `_settings_game.game_creation.landscape`.
     fn landscape(&self) -> LandscapeType {
-        self.ground.climate
+        self.settings.climate
     }
     /// `_game_mode == GM_EDITOR`.
     fn game_mode_editor() -> bool {
@@ -211,7 +215,7 @@ impl<'a> TileLoop<'a> {
     }
     /// `_settings_game.economy.mod_road_rebuild`.
     fn mod_road_rebuild(&self) -> bool {
-        self.ground.rebuild
+        self.mod_road_rebuild
     }
     fn s(&self) -> &Services {
         self.world.shared
@@ -222,9 +226,6 @@ impl<'a> TileLoop<'a> {
     }
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
         (self.s().mark_dirty)(tile.base());
-    }
-    fn get_snow_line(&self) -> i32 {
-        i32::from(crate::snow_line::get_snow_line(self.s()))
     }
     fn get_tropic_zone(&self, tile: TileIndex) -> TropicZone {
         self.world
@@ -289,7 +290,7 @@ fn update_fence(c: &TileLoop<'_>, field: FieldTile<'_>, dir: DiagDirection) -> b
 fn tile_loop_clear_alps(c: &TileLoop<'_>, clear: ClearTile<'_>) {
     let w = &c.world;
     let tile = clear.tile();
-    let k = w.tile_z(tile) - c.get_snow_line() + 1;
+    let k = w.tile_z(tile) - i32::from(crate::snow_line::get_snow_line()) + 1;
 
     if !clear.is_snow_tile() {
         /* Below the snow line, do nothing if no snow. */
@@ -600,8 +601,8 @@ pub(crate) fn tile_loop_track(c: &TileLoop<'_>, tile: TileIndex) {
                  * for sloped track, it is 'z' of lower part
                  * for two track bits, it is 'z' of higher track bit
                  * For non-continuous foundations (and STEEP_BOTH), 'half' is set */
-                if z > c.get_snow_line() {
-                    if half && z - c.get_snow_line() == 1 {
+                if z > i32::from(crate::snow_line::get_snow_line()) {
+                    if half && z - i32::from(crate::snow_line::get_snow_line()) == 1 {
                         /* track on non-continuous foundation, lower part is not under snow */
                         break 'set_ground RailGroundType::HalfTileSnow;
                     }
@@ -647,7 +648,7 @@ pub(crate) fn tile_loop_tunnel_bridge(c: &TileLoop<'_>, tile: TileIndex) {
             } else {
                 w.tile_z(tile)
             };
-            if snow_or_desert != (z > c.get_snow_line()) {
+            if snow_or_desert != (z > i32::from(crate::snow_line::get_snow_line())) {
                 w.set_tunnel_bridge_snow_or_desert(tile, !snow_or_desert);
                 hit(Witness::TunnelGround);
                 c.mark_tile_dirty_by_tile(tile);
@@ -784,7 +785,9 @@ pub(crate) fn tile_loop_road(c: &TileLoop<'_>, tile: TileIndex) {
             } else {
                 w.tile_z(tile)
             };
-            if w.is_on_snow_or_desert(tile) != (tile_z > c.get_snow_line()) {
+            if w.is_on_snow_or_desert(tile)
+                != (tile_z > i32::from(crate::snow_line::get_snow_line()))
+            {
                 w.toggle_snow_or_desert(tile);
                 c.mark_tile_dirty_by_tile(tile);
             }
@@ -920,8 +923,6 @@ mod tests {
     const NO_TABLES: crate::tile_loop::GroundServices = crate::tile_loop::GroundServices {
         road_command: std::ptr::null(),
         water: std::ptr::null(),
-        climate: LandscapeType::Temperate,
-        rebuild: false,
     };
 
     /// The batch context `tile_loop::run` builds, over this thread's map.
@@ -929,10 +930,7 @@ mod tests {
         TileLoop::new(
             &World::new(s),
             64,
-            Box::leak(Box::new(crate::tile_loop::GroundServices {
-                climate: landscape,
-                ..NO_TABLES
-            })),
+            &NO_TABLES,
             crate::trees::LoopSettings {
                 size_x: 64,
                 climate: landscape,
