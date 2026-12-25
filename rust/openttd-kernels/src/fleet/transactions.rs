@@ -40,7 +40,7 @@ use crate::order_type::{CloneOptions, VehicleOrderID};
 use crate::road::get_road_type_info;
 use crate::script_event_types::ScriptEvent;
 use crate::script_object::PackCommand;
-use crate::services::{CommandCostServices, CommandServices, Cost};
+use crate::services::{CommandServices, Cost};
 use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
 use crate::strings_type::StringParameterData::Integer;
@@ -137,19 +137,22 @@ impl Services {
     }
 }
 
-/// A `CommandCost` temporary: constructed before `body` and destroyed after it.
-///
-/// # Safety
-/// As [`crate::command::with_cost`]: `body` neither retains nor returns the cost or its
-/// pointer, rebuilds no `Cost` from that pointer outside the callback, destroys it nor sends
-/// it elsewhere; a native callback it calls uses the pointer only until it returns.
-#[allow(unsafe_code, reason = "the native result lives on this stack frame")]
-pub(crate) unsafe fn with_cost<T>(
-    cost: &CommandCostServices,
-    body: impl for<'a> FnOnce(Cost<'a>) -> T,
-) -> T {
-    // SAFETY: The caller's contract.
-    unsafe { crate::command::with_cost(cost, body) }
+/// Run `body` on a `CommandCost` temporary from `cost`'s table, constructed before it and
+/// destroyed after it.
+#[expect(unsafe_code, reason = "the native result lives on this stack frame")]
+fn with_cost<T>(cost: Cost<'_>, body: impl for<'a> FnOnce(Cost<'a>) -> T) -> T {
+    // SAFETY: This module's bodies use the temporary only within their call and hand its
+    // pointer only to synchronous command bodies.
+    unsafe { crate::command::with_cost(cost.1, body) }
+}
+
+/// `cost.AddCost(...)` of a nested command: run `body` on a temporary, then add it to `cost`.
+fn add_cost<T>(cost: Cost<'_>, body: impl for<'a> FnOnce(Cost<'a>) -> T) -> T {
+    with_cost(cost, |ret| {
+        let result = body(ret);
+        cost.add_cost_from(ret);
+        result
+    })
 }
 
 /// `Command<cmd>::Do(flags, ...)` around the Rust body `body` of `cmd`, its result in `out`.
@@ -594,8 +597,8 @@ fn build_replacement_vehicle(
     // SAFETY: The bodies use each temporary only within its call, as `with_cost` requires; the
     // build body takes the module's tables and three distinct live results.
     let result = unsafe {
-        with_cost(base.cost, |temporary| {
-            with_cost(base.cost, |refit_temporary| {
+        with_cost(cost, |temporary| {
+            with_cost(cost, |refit_temporary| {
                 let mut result = build::Result::default();
                 command(
                     base,
@@ -644,8 +647,8 @@ fn build_replacement_vehicle(
         // SAFETY: The bodies use each temporary only within its call, as `with_cost` requires; the
         // refit body takes the module's tables and two distinct live results.
         unsafe {
-            with_cost(base.cost, |ret| {
-                with_cost(base.cost, |temporary| {
+            with_cost(cost, |ret| {
+                with_cost(cost, |temporary| {
                     command(
                         base,
                         ret,
@@ -699,31 +702,27 @@ fn build_replacement_vehicle(
         {
             let veh_id = new_veh.index();
             let scheduler = groups.vehicles.orders().scheduler();
-            // SAFETY: The body uses the temporary only within its call and hands its pointer only to
-            // synchronous command bodies, as `with_cost` requires.
-            unsafe {
-                with_cost(base.cost, |ret| {
-                    command(
-                        base,
-                        ret,
-                        TileIndex::from_base(0),
-                        DoCommandFlags::from_element(DoCommandFlag::Execute),
-                        |flags| {
-                            crate::train::cmd_reverse_train_direction(
-                                b,
-                                ret.0,
-                                flags,
-                                crate::train::CmdReverseTrainDirection {
-                                    veh_id,
-                                    reverse_single_veh: true,
-                                },
-                                scheduler.train(),
-                                scheduler.shared(),
-                            );
-                        },
-                    );
-                });
-            };
+            with_cost(cost, |ret| {
+                command(
+                    base,
+                    ret,
+                    TileIndex::from_base(0),
+                    DoCommandFlags::from_element(DoCommandFlag::Execute),
+                    |flags| {
+                        crate::train::cmd_reverse_train_direction(
+                            b,
+                            ret.0,
+                            flags,
+                            crate::train::CmdReverseTrainDirection {
+                                veh_id,
+                                reverse_single_veh: true,
+                            },
+                            scheduler.train(),
+                            scheduler.shared(),
+                        );
+                    },
+                );
+            });
         }
     }
 
@@ -813,7 +812,6 @@ fn sell_vehicle(w: &Services, cost: Cost<'_>, flags: DoCommandFlags, v: VehicleR
 /// `CopyHeadSpecificThings`: copy head specific things from the old front vehicle `old_head`
 /// (no wagons attached anymore) to the new head `new_head` of the completely replaced
 /// vehicle chain after it was successfully constructed, the cost in `cost`.
-#[allow(unsafe_code, reason = "the command results are stack temporaries")]
 fn copy_head_specific_things(
     w: &Services,
     cost: Cost<'_>,
@@ -830,88 +828,68 @@ fn copy_head_specific_things(
     if cost.succeeded() && old_head != new_head {
         let veh_dst = new_head.index();
         let veh_src = old_head.index();
-        // SAFETY: The body uses the temporary only within its call and hands its pointer only to
-        // synchronous command bodies, as `with_cost` requires.
-        unsafe {
-            with_cost(base.cost, |ret| {
-                command(
-                    base,
-                    ret,
-                    TileIndex::from_base(0),
-                    DoCommandFlags::from_element(DoCommandFlag::Execute),
-                    |flags| {
-                        crate::orders::cmd_clone_order(
-                            common.orders,
-                            ret,
-                            flags,
-                            crate::orders::CmdCloneOrder {
-                                action: CloneOptions::CO_SHARE,
-                                veh_dst,
-                                veh_src,
-                            },
-                        );
-                    },
-                );
-                cost.add_cost_from(ret);
-            });
-        };
+        add_cost(cost, |ret| {
+            command(
+                base,
+                ret,
+                TileIndex::from_base(0),
+                DoCommandFlags::from_element(DoCommandFlag::Execute),
+                |flags| {
+                    crate::orders::cmd_clone_order(
+                        common.orders,
+                        ret,
+                        flags,
+                        crate::orders::CmdCloneOrder {
+                            action: CloneOptions::CO_SHARE,
+                            veh_dst,
+                            veh_src,
+                        },
+                    );
+                },
+            );
+        });
     }
 
     /* Copy group membership */
     if cost.succeeded() && old_head != new_head {
         let group_id = old_head.group_id();
         let veh_id = new_head.index();
-        // SAFETY: The body uses the temporary only within its call and hands its pointer only to
-        // synchronous command bodies, as `with_cost` requires.
-        unsafe {
-            with_cost(base.cost, |ret| {
-                command(
-                    base,
-                    ret,
-                    TileIndex::from_base(0),
-                    DoCommandFlags::from_element(DoCommandFlag::Execute),
-                    |flags| {
-                        cmd_add_vehicle_group(
-                            groups,
-                            ret,
-                            flags,
-                            crate::fleet::CmdAddVehicleGroup {
-                                group_id,
-                                veh_id,
-                                add_shared: false,
-                                vli: VehicleListIdentifier::default(),
-                            },
-                        );
-                    },
-                );
-                cost.add_cost_from(ret);
-            });
-        };
+        add_cost(cost, |ret| {
+            command(
+                base,
+                ret,
+                TileIndex::from_base(0),
+                DoCommandFlags::from_element(DoCommandFlag::Execute),
+                |flags| {
+                    cmd_add_vehicle_group(
+                        groups,
+                        ret,
+                        flags,
+                        crate::fleet::CmdAddVehicleGroup {
+                            group_id,
+                            veh_id,
+                            add_shared: false,
+                            vli: VehicleListIdentifier::default(),
+                        },
+                    );
+                },
+            );
+        });
     }
 
     /* Perform start/stop check whether the new vehicle suits newgrf restrictions etc. */
     if cost.succeeded() {
         /* Start the vehicle, might be denied by certain things */
         native_assert!(new_head.vehstatus().test(VehState::Stopped));
-        // SAFETY: The body uses the temporary only within its call and hands its pointer only to
-        // synchronous command bodies, as `with_cost` requires.
-        unsafe {
-            with_cost(base.cost, |ret| {
-                do_cmd_start_stop_vehicle(w, ret, new_head, true);
-                cost.add_cost_from(ret);
-            });
-        };
+        add_cost(cost, |ret| {
+            do_cmd_start_stop_vehicle(w, ret, new_head, true);
+        });
 
         /* Stop the vehicle again, but do not care about evil newgrfs allowing starting but not stopping :p */
         if cost.succeeded() {
-            // SAFETY: The body uses the temporary only within its call and hands its pointer only to
-            // synchronous command bodies, as `with_cost` requires.
-            unsafe {
-                with_cost(base.cost, |ret| {
-                    do_cmd_start_stop_vehicle(w, ret, new_head, false);
-                    cost.add_cost_from(ret);
-                });
-            };
+            add_cost(cost, |ret| {
+                do_cmd_start_stop_vehicle(w, ret, new_head, false);
+            });
         }
     }
 
@@ -933,7 +911,6 @@ fn copy_head_specific_things(
 /// `ReplaceFreeUnit`: replace the single unit `single_unit` of a free wagon chain, the cost
 /// in `cost`. `nothing_to_do` is set to false when something was done (only valid when not
 /// failed).
-#[allow(unsafe_code, reason = "the command results are stack temporaries")]
 fn replace_free_unit(
     w: &Services,
     cost: Cost<'_>,
@@ -943,20 +920,13 @@ fn replace_free_unit(
 ) {
     let old_v = train_from(*single_unit);
     native_assert!(!old_v.is_articulated_part() && !is_rear_dualheaded(old_v));
-    let base = w.build().refit.common.base;
 
     cost.expense_money(ExpensesType::EXPENSES_NEW_VEHICLES, 0);
 
     /* Build and refit replacement vehicle */
-    // SAFETY: The body uses the temporary only within its call and hands its pointer only to
-    // synchronous command bodies, as `with_cost` requires.
-    let new_v = unsafe {
-        with_cost(base.cost, |ret| {
-            let new_v = build_replacement_vehicle(w, ret, old_v, false, flags);
-            cost.add_cost_from(ret);
-            new_v
-        })
-    };
+    let new_v = add_cost(cost, |ret| {
+        build_replacement_vehicle(w, ret, old_v, false, flags)
+    });
 
     /* Was a new vehicle constructed? */
     if cost.succeeded()
@@ -966,20 +936,16 @@ fn replace_free_unit(
 
         if flags.test(DoCommandFlag::Execute) {
             /* Move the new vehicle behind the old */
-            // SAFETY: The body uses the temporary only within its call and hands its pointer only to
-            // synchronous command bodies, as `with_cost` requires.
-            unsafe {
-                with_cost(base.cost, |ret| {
-                    cmd_move_vehicle(
-                        w,
-                        ret,
-                        new_v,
-                        Some(old_v),
-                        DoCommandFlags::from_element(DoCommandFlag::Execute),
-                        false,
-                    );
-                });
-            };
+            with_cost(cost, |ret| {
+                cmd_move_vehicle(
+                    w,
+                    ret,
+                    new_v,
+                    Some(old_v),
+                    DoCommandFlags::from_element(DoCommandFlag::Execute),
+                    false,
+                );
+            });
 
             /* Take over cargo
              * Note: We do only transfer cargo from the old to the new vehicle.
@@ -998,29 +964,20 @@ fn replace_free_unit(
         }
 
         /* Sell the old vehicle */
-        // SAFETY: The body uses the temporary only within its call and hands its pointer only to
-        // synchronous command bodies, as `with_cost` requires.
-        unsafe {
-            with_cost(base.cost, |ret| {
-                sell_vehicle(w, ret, flags, old_v);
-                cost.add_cost_from(ret);
-            });
-        };
+        add_cost(cost, |ret| {
+            sell_vehicle(w, ret, flags, old_v);
+        });
 
         /* If we are not in DoCommandFlag::Execute undo everything */
         if !flags.test(DoCommandFlag::Execute) {
-            // SAFETY: The body uses the temporary only within its call and hands its pointer only to
-            // synchronous command bodies, as `with_cost` requires.
-            unsafe {
-                with_cost(base.cost, |ret| {
-                    sell_vehicle(
-                        w,
-                        ret,
-                        DoCommandFlags::from_element(DoCommandFlag::Execute),
-                        new_v,
-                    );
-                });
-            };
+            with_cost(cost, |ret| {
+                sell_vehicle(
+                    w,
+                    ret,
+                    DoCommandFlags::from_element(DoCommandFlag::Execute),
+                    new_v,
+                );
+            });
         }
     }
 }
@@ -1065,7 +1022,6 @@ fn replace_chain(
 ) {
     let old_head = *chain;
     native_assert!(old_head.is_primary_vehicle());
-    let base = w.build().refit.common.base;
     let newgrf = w.newgrf();
     let execute = DoCommandFlags::from_element(DoCommandFlag::Execute);
     let execute_autoreplace = execute.set(DoCommandFlag::AutoReplace);
@@ -1096,19 +1052,13 @@ fn replace_chain(
             });
             let index = replacements.len() - 1;
 
-            // SAFETY: The body uses the temporary only within its call and hands its pointer only to
-            // synchronous command bodies, as `with_cost` requires.
-            let failed = unsafe {
-                with_cost(base.cost, |ret| {
-                    let replacement = &mut replacements[index];
-                    replacement.new_veh =
-                        build_replacement_vehicle(w, ret, replacement.old_veh, true, flags);
-                    replacement.cost = ret.get_cost();
-                    cost.add_cost_from(ret);
-                    cost.failed()
-                })
-            };
-            if failed {
+            add_cost(cost, |ret| {
+                let replacement = &mut replacements[index];
+                replacement.new_veh =
+                    build_replacement_vehicle(w, ret, replacement.old_veh, true, flags);
+                replacement.cost = ret.get_cost();
+            });
+            if cost.failed() {
                 break;
             }
 
@@ -1124,14 +1074,9 @@ fn replace_chain(
             /* Separate the head, so we can start constructing the new chain */
             let second = train_from(old_head).next_unit();
             if let Some(second) = second {
-                // SAFETY: The body uses the temporary only within its call and hands its pointer only to
-                // synchronous command bodies, as `with_cost` requires.
-                unsafe {
-                    with_cost(base.cost, |ret| {
-                        cmd_move_vehicle(w, ret, second, None, execute_autoreplace, true);
-                        cost.add_cost_from(ret);
-                    });
-                };
+                add_cost(cost, |ret| {
+                    cmd_move_vehicle(w, ret, second, None, execute_autoreplace, true);
+                });
             }
 
             native_assert!(train_from(new_head).next_unit().is_none());
@@ -1153,33 +1098,17 @@ fn replace_chain(
                         /* Move the old engine to a separate row with DoCommandFlag::AutoReplace. Else
                          * moving the wagon in front may fail later due to unitnumber limit.
                          * (We have to attach wagons without DoCommandFlag::AutoReplace.) */
-                        // SAFETY: The body uses the temporary only within its call and hands its pointer only to
-                        // synchronous command bodies, as `with_cost` requires.
-                        unsafe {
-                            with_cost(base.cost, |ret| {
-                                cmd_move_vehicle(
-                                    w,
-                                    ret,
-                                    it.old_veh,
-                                    None,
-                                    execute_autoreplace,
-                                    false,
-                                );
-                            });
-                        };
+                        with_cost(cost, |ret| {
+                            cmd_move_vehicle(w, ret, it.old_veh, None, execute_autoreplace, false);
+                        });
                     }
 
                     if last_engine.is_none() {
                         last_engine = Some(append);
                     }
-                    // SAFETY: The body uses the temporary only within its call and hands its pointer only to
-                    // synchronous command bodies, as `with_cost` requires.
-                    unsafe {
-                        with_cost(base.cost, |ret| {
-                            cmd_move_vehicle(w, ret, append, Some(new_head), execute, false);
-                            cost.add_cost_from(ret);
-                        });
-                    };
+                    add_cost(cost, |ret| {
+                        cmd_move_vehicle(w, ret, append, Some(new_head), execute, false);
+                    });
                     if cost.failed() {
                         break;
                     }
@@ -1205,39 +1134,35 @@ fn replace_chain(
 
                     if is_wagon(w, append.engine_type()) {
                         /* Insert wagon after 'last_engine' */
-                        // SAFETY: The body uses the temporary only within its call and hands its pointer only to
-                        // synchronous command bodies, as `with_cost` requires.
-                        let stop = unsafe {
-                            with_cost(base.cost, |res| {
-                                cmd_move_vehicle(w, res, append, last_engine, execute, false);
+                        let stop = with_cost(cost, |res| {
+                            cmd_move_vehicle(w, res, append, last_engine, execute, false);
 
-                                /* When we allow removal of wagons, either the move failing due
-                                 * to the train becoming too long, or the train becoming longer
-                                 * would move the vehicle to the empty vehicle chain. */
-                                if wagon_removal
-                                    && if res.succeeded() {
-                                        cached_total_length(new_head) > old_total_length
-                                    } else {
-                                        res.get_error_message() == STR_ERROR_TRAIN_TOO_LONG
-                                    }
-                                {
-                                    with_cost(base.cost, |ret| {
-                                        cmd_move_vehicle(
-                                            w,
-                                            ret,
-                                            append,
-                                            None,
-                                            execute_autoreplace,
-                                            false,
-                                        );
-                                    });
-                                    return true;
+                            /* When we allow removal of wagons, either the move failing due
+                             * to the train becoming too long, or the train becoming longer
+                             * would move the vehicle to the empty vehicle chain. */
+                            if wagon_removal
+                                && if res.succeeded() {
+                                    cached_total_length(new_head) > old_total_length
+                                } else {
+                                    res.get_error_message() == STR_ERROR_TRAIN_TOO_LONG
                                 }
+                            {
+                                with_cost(cost, |ret| {
+                                    cmd_move_vehicle(
+                                        w,
+                                        ret,
+                                        append,
+                                        None,
+                                        execute_autoreplace,
+                                        false,
+                                    );
+                                });
+                                return true;
+                            }
 
-                                cost.add_cost_from(res);
-                                cost.failed()
-                            })
-                        };
+                            cost.add_cost_from(res);
+                            cost.failed()
+                        });
                         if stop {
                             break;
                         }
@@ -1266,14 +1191,10 @@ fn replace_chain(
                     native_assert!(is_wagon(w, wagon.engine_type()));
 
                     /* Sell wagon */
-                    // SAFETY: The body uses the temporary only within its call and hands its pointer only to
-                    // synchronous command bodies, as `with_cost` requires.
-                    unsafe {
-                        with_cost(base.cost, |ret| {
-                            sell_vehicle(w, ret, execute, wagon);
-                            native_assert!(ret.succeeded());
-                        });
-                    };
+                    with_cost(cost, |ret| {
+                        sell_vehicle(w, ret, execute, wagon);
+                        native_assert!(ret.succeeded());
+                    });
                     it.new_veh = None;
 
                     /* Revert the money subtraction when the vehicle was built.
@@ -1284,14 +1205,9 @@ fn replace_chain(
 
             /* The new vehicle chain is constructed, now take over orders and everything... */
             if cost.succeeded() {
-                // SAFETY: The body uses the temporary only within its call and hands its pointer only to
-                // synchronous command bodies, as `with_cost` requires.
-                unsafe {
-                    with_cost(base.cost, |ret| {
-                        copy_head_specific_things(w, ret, old_head, new_head, flags);
-                        cost.add_cost_from(ret);
-                    });
-                };
+                add_cost(cost, |ret| {
+                    copy_head_specific_things(w, ret, old_head, new_head, flags);
+                });
             }
 
             if cost.succeeded() {
@@ -1320,14 +1236,9 @@ fn replace_chain(
                     /* Sell the vehicle.
                      * Note: This might temporarily construct new trains, so use DoCommandFlag::AutoReplace to prevent
                      *       it from failing due to engine limits. */
-                    // SAFETY: The body uses the temporary only within its call and hands its pointer only to
-                    // synchronous command bodies, as `with_cost` requires.
-                    unsafe {
-                        with_cost(base.cost, |ret| {
-                            sell_vehicle(w, ret, flags.set(DoCommandFlag::AutoReplace), w_old);
-                            cost.add_cost_from(ret);
-                        });
-                    };
+                    add_cost(cost, |ret| {
+                        sell_vehicle(w, ret, flags.set(DoCommandFlag::AutoReplace), w_old);
+                    });
                 }
 
                 if flags.test(DoCommandFlag::Execute) {
@@ -1344,33 +1255,25 @@ fn replace_chain(
                 /* Separate the head, so we can reattach the old vehicles */
                 let second = train_from(old_head).next_unit();
                 if let Some(second) = second {
-                    // SAFETY: The body uses the temporary only within its call and hands its pointer only to
-                    // synchronous command bodies, as `with_cost` requires.
-                    unsafe {
-                        with_cost(base.cost, |ret| {
-                            cmd_move_vehicle(w, ret, second, None, execute_autoreplace, true);
-                        });
-                    };
+                    with_cost(cost, |ret| {
+                        cmd_move_vehicle(w, ret, second, None, execute_autoreplace, true);
+                    });
                 }
 
                 native_assert!(train_from(old_head).next_unit().is_none());
 
                 for it in replacements.iter().rev() {
-                    // SAFETY: The body uses the temporary only within its call and hands its pointer only to
-                    // synchronous command bodies, as `with_cost` requires.
-                    unsafe {
-                        with_cost(base.cost, |ret| {
-                            cmd_move_vehicle(
-                                w,
-                                ret,
-                                it.old_veh,
-                                Some(old_head),
-                                execute_autoreplace,
-                                false,
-                            );
-                            native_assert!(ret.succeeded());
-                        });
-                    };
+                    with_cost(cost, |ret| {
+                        cmd_move_vehicle(
+                            w,
+                            ret,
+                            it.old_veh,
+                            Some(old_head),
+                            execute_autoreplace,
+                            false,
+                        );
+                        native_assert!(ret.succeeded());
+                    });
                 }
             }
         }
@@ -1379,24 +1282,16 @@ fn replace_chain(
         if !flags.test(DoCommandFlag::Execute) {
             for it in replacements.iter_mut().rev() {
                 if let Some(new_veh) = it.new_veh {
-                    // SAFETY: The body uses the temporary only within its call and hands its pointer only to
-                    // synchronous command bodies, as `with_cost` requires.
-                    unsafe { with_cost(base.cost, |ret| sell_vehicle(w, ret, execute, new_veh)) };
+                    with_cost(cost, |ret| sell_vehicle(w, ret, execute, new_veh));
                     it.new_veh = None;
                 }
             }
         }
     } else {
         /* Build and refit replacement vehicle */
-        // SAFETY: The body uses the temporary only within its call and hands its pointer only to
-        // synchronous command bodies, as `with_cost` requires.
-        let new_head = unsafe {
-            with_cost(base.cost, |ret| {
-                let new_head = build_replacement_vehicle(w, ret, old_head, true, flags);
-                cost.add_cost_from(ret);
-                new_head
-            })
-        };
+        let new_head = add_cost(cost, |ret| {
+            build_replacement_vehicle(w, ret, old_head, true, flags)
+        });
 
         /* Was a new vehicle constructed? */
         if cost.succeeded()
@@ -1405,14 +1300,9 @@ fn replace_chain(
             *nothing_to_do = false;
 
             /* The new vehicle is constructed, now take over orders and everything... */
-            // SAFETY: The body uses the temporary only within its call and hands its pointer only to
-            // synchronous command bodies, as `with_cost` requires.
-            unsafe {
-                with_cost(base.cost, |ret| {
-                    copy_head_specific_things(w, ret, old_head, new_head, flags);
-                    cost.add_cost_from(ret);
-                });
-            };
+            add_cost(cost, |ret| {
+                copy_head_specific_things(w, ret, old_head, new_head, flags);
+            });
 
             if cost.succeeded() {
                 /* The new vehicle is constructed, now take over cargo */
@@ -1427,21 +1317,14 @@ fn replace_chain(
                 }
 
                 /* Sell the old vehicle */
-                // SAFETY: The body uses the temporary only within its call and hands its pointer only to
-                // synchronous command bodies, as `with_cost` requires.
-                unsafe {
-                    with_cost(base.cost, |ret| {
-                        sell_vehicle(w, ret, flags, old_head);
-                        cost.add_cost_from(ret);
-                    });
-                };
+                add_cost(cost, |ret| {
+                    sell_vehicle(w, ret, flags, old_head);
+                });
             }
 
             /* If we are not in DoCommandFlag::Execute undo everything */
             if !flags.test(DoCommandFlag::Execute) {
-                // SAFETY: The body uses the temporary only within its call and hands its pointer only to
-                // synchronous command bodies, as `with_cost` requires.
-                unsafe { with_cost(base.cost, |ret| sell_vehicle(w, ret, execute, new_head)) };
+                with_cost(cost, |ret| sell_vehicle(w, ret, execute, new_head));
             }
         }
     }
@@ -1513,19 +1396,15 @@ pub(crate) fn cmd_autoreplace_vehicle(
     let mut unit = Some(v);
     let mut any_replacements = false;
     while let Some(u) = unit {
-        // SAFETY: The body uses the temporary only within its call and hands its pointer only to
-        // synchronous command bodies, as `with_cost` requires.
-        let e = unsafe {
-            with_cost(base.cost, |ret| {
-                let e = get_new_engine_type(w, ret, u, c, false);
-                if ret.succeeded() {
-                    Some(e)
-                } else {
-                    cost.take(ret);
-                    None
-                }
-            })
-        };
+        let e = with_cost(cost, |ret| {
+            let e = get_new_engine_type(w, ret, u, c, false);
+            if ret.succeeded() {
+                Some(e)
+            } else {
+                cost.take(ret);
+                None
+            }
+        });
         let Some(e) = e else {
             return;
         };
@@ -1545,14 +1424,9 @@ pub(crate) fn cmd_autoreplace_vehicle(
 
         /* Stop the vehicle */
         if !was_stopped {
-            // SAFETY: The body uses the temporary only within its call and hands its pointer only to
-            // synchronous command bodies, as `with_cost` requires.
-            unsafe {
-                with_cost(base.cost, |ret| {
-                    do_cmd_start_stop_vehicle(w, ret, v, true);
-                    cost.add_cost_from(ret);
-                });
-            };
+            add_cost(cost, |ret| {
+                do_cmd_start_stop_vehicle(w, ret, v, true);
+            });
         }
         if cost.failed() {
             return;
@@ -1565,61 +1439,47 @@ pub(crate) fn cmd_autoreplace_vehicle(
          * to prevent desyncs and to replay newgrf callbacks during DoCommandFlag::Execute */
         // SAFETY: The random table saves both streams without a draw.
         let saved_seeds = unsafe { (b.random.save)() };
-        // SAFETY: The body uses the temporary only within its call and hands its pointer only to
-        // synchronous command bodies, as `with_cost` requires.
-        unsafe {
-            with_cost(base.cost, |ret| {
-                if free_wagon {
-                    replace_free_unit(
-                        w,
-                        ret,
-                        &mut v,
-                        flags.reset(DoCommandFlag::Execute),
-                        &mut nothing_to_do,
-                    );
-                } else {
-                    replace_chain(
-                        w,
-                        ret,
-                        &mut v,
-                        flags.reset(DoCommandFlag::Execute),
-                        wagon_removal,
-                        &mut nothing_to_do,
-                    );
-                }
-                cost.add_cost_from(ret);
-            });
-        };
+        add_cost(cost, |ret| {
+            if free_wagon {
+                replace_free_unit(
+                    w,
+                    ret,
+                    &mut v,
+                    flags.reset(DoCommandFlag::Execute),
+                    &mut nothing_to_do,
+                );
+            } else {
+                replace_chain(
+                    w,
+                    ret,
+                    &mut v,
+                    flags.reset(DoCommandFlag::Execute),
+                    wagon_removal,
+                    &mut nothing_to_do,
+                );
+            }
+        });
         // SAFETY: As the save's.
         unsafe {
             (b.random.restore)(saved_seeds);
         }
 
         if cost.succeeded() && flags.test(DoCommandFlag::Execute) {
-            // SAFETY: The body uses the temporary only within its call and hands its pointer only to
-            // synchronous command bodies, as `with_cost` requires.
-            unsafe {
-                with_cost(base.cost, |ret| {
-                    if free_wagon {
-                        replace_free_unit(w, ret, &mut v, flags, &mut nothing_to_do);
-                    } else {
-                        replace_chain(w, ret, &mut v, flags, wagon_removal, &mut nothing_to_do);
-                    }
-                    native_assert!(ret.succeeded() && ret.get_cost() == cost.get_cost());
-                });
-            };
+            with_cost(cost, |ret| {
+                if free_wagon {
+                    replace_free_unit(w, ret, &mut v, flags, &mut nothing_to_do);
+                } else {
+                    replace_chain(w, ret, &mut v, flags, wagon_removal, &mut nothing_to_do);
+                }
+                native_assert!(ret.succeeded() && ret.get_cost() == cost.get_cost());
+            });
         }
 
         /* Restart the vehicle */
         if !was_stopped {
-            // SAFETY: The body uses the temporary only within its call and hands its pointer only to
-            // synchronous command bodies, as `with_cost` requires.
-            unsafe {
-                with_cost(base.cost, |ret| {
-                    do_cmd_start_stop_vehicle(w, ret, v, false);
-                    cost.add_cost_from(ret);
-                });
-            };
+            add_cost(cost, |ret| {
+                do_cmd_start_stop_vehicle(w, ret, v, false);
+            });
         }
     }
 
