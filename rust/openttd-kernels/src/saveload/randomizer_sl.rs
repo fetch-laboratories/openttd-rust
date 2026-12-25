@@ -4,11 +4,11 @@
 //! place, one owner's randomizer per row.
 #![deny(unsafe_code)]
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{SaveLoad, sle_var};
 use super::header::sl_table_header;
 use super::object::sl_object;
-use super::{ChunkType, OpenTTDSaveLoadServices, Status, VarTypes, iterate_array, set_array_index};
+use super::{OpenTTDSaveLoadServices, Status, VarTypes, iterate_array, set_array_index};
 use crate::company_type::Owner;
 use crate::random_func::Randomizer;
 use crate::script_object::get_randomizer;
@@ -35,13 +35,7 @@ pub(super) struct SrndChunkHandler;
 pub(super) static SRND: SrndChunkHandler = SrndChunkHandler;
 
 impl RustChunkHandler for SrndChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"SRND")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"SRND", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         sl_table_header(services, &RANDOMIZER_DESC)?;

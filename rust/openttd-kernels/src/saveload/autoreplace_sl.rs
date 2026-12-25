@@ -5,13 +5,13 @@
 //! hands the codec.
 #![deny(unsafe_code)]
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{SaveLoad, SaveLoadCompat, slc_var, sle_condvar, sle_ref, sle_var};
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarTypes, corrupt,
-    iterate_array, set_array_index, version_before,
+    OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarTypes, corrupt, next_row,
+    set_array_index, version_before,
 };
 use crate::autoreplace_base::{EngineRenewID, is_valid_id, iterate};
 use crate::fleet::{EngineRenewRef, GroupServices, Renew};
@@ -94,13 +94,7 @@ fn new_at(
 }
 
 impl RustChunkHandler for ErnwChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"ERNW")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"ERNW", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         sl_table_header(services, &ENGINE_RENEW_DESC)?;
@@ -115,11 +109,7 @@ impl RustChunkHandler for ErnwChunkHandler {
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(services, &ENGINE_RENEW_DESC, &ENGINE_RENEW_SL_COMPAT)?;
 
-        loop {
-            let index = iterate_array(services)?;
-            if index == -1 {
-                break;
-            }
+        while let Some(index) = next_row(services)? {
             let er = new_at(groups(services), index)?;
             sl_object(services, er.as_ptr().cast(), &slt)?;
 

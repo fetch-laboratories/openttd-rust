@@ -1525,6 +1525,13 @@ fn iterate_array(services: &OpenTTDSaveLoadServices) -> Result<i32, OpenTTDRustS
     }
 }
 
+/// `while ((index = SlIterateArray()) != -1)`: the index of the block's next row, `None` at
+/// its end.
+fn next_row(services: &OpenTTDSaveLoadServices) -> Result<Option<i32>, OpenTTDRustSaveLoadStatus> {
+    let index = iterate_array(services)?;
+    Ok((index != -1).then_some(index))
+}
+
 /// `SlSkipBytes`, reading whole buffered runs at a time with the original refills.
 fn skip_bytes(services: &OpenTTDSaveLoadServices, mut length: usize) -> Status {
     while length != 0 {

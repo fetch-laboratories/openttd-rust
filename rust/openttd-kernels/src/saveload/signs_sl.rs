@@ -5,7 +5,7 @@
 //! the ID's width before the pool tests it.
 #![deny(unsafe_code)]
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{
     SaveLoad, SaveLoadCompat, slc_var, sle_condvar, sleg_condsstr, sleg_condvar,
 };
@@ -13,8 +13,8 @@ use super::header::{sl_compat_table_header, sl_table_header};
 use super::staged_texts::StagedTexts;
 use super::strings_sl::copy_from_old_name;
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt, iterate_array,
-    set_array_index, shared_services, version_before, version_before_minor,
+    OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt, next_row, set_array_index,
+    shared_services, version_before, version_before_minor,
 };
 use crate::company_type::Owner;
 use crate::fileio_type::AbstractFileType;
@@ -117,13 +117,7 @@ pub(super) struct SignChunkHandler;
 pub(super) static SIGN: SignChunkHandler = SignChunkHandler;
 
 impl RustChunkHandler for SignChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"SIGN")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"SIGN", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let (name, name_id) = (sign_name(), Cell::new(0));
@@ -137,21 +131,12 @@ impl RustChunkHandler for SignChunkHandler {
         Ok(())
     }
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "SignID(index) converts the int to uint16_t"
-    )]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let (name, name_id) = (sign_name(), Cell::new(0));
         let description = sign_desc(name.addresses(), name_id.as_ptr());
         let slt = sl_compat_table_header(services, &description, &SIGN_SL_COMPAT)?;
 
-        loop {
-            let index = iterate_array(services)?;
-            if index == -1 {
-                break;
-            }
+        while let Some(index) = next_row(services)? {
             let si = SignRef(
                 SIGN_POOL
                     .allocate_at(SignID::from_base(index as u16), Sign::new)

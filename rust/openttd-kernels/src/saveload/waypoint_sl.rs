@@ -14,13 +14,13 @@
 //! can reach it.
 #![deny(unsafe_code)]
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{SaveLoad, sle_condref, sle_condsstr, sle_condvar, sle_var};
 use super::object::sl_object;
 use super::strings_sl::copy_from_old_name;
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarTypes, corrupt,
-    iterate_array, shared_services, version_before,
+    OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarTypes, corrupt, next_row,
+    shared_services, version_before,
 };
 use crate::afterload::sequence::Failure;
 use crate::base_station_base::{self, BaseStation, StationRectMode};
@@ -421,28 +421,13 @@ pub(super) struct ChkpChunkHandler;
 pub(super) static CHKP: ChkpChunkHandler = ChkpChunkHandler;
 
 impl RustChunkHandler for ChkpChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"CHKP")
-    }
+    chunk!(b"CHKP", CH_READONLY);
 
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_READONLY
-    }
-
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "static_cast<OldWaypointID>(index)"
-    )]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         /* Precaution for when loading failed and it didn't get cleared */
         reset_old_waypoints();
 
-        loop {
-            let index = iterate_array(services)?;
-            if index == -1 {
-                break;
-            }
+        while let Some(index) = next_row(services)? {
             let wp = with_old_waypoints(|list| {
                 std::ptr::from_mut(list.push_mut(OldWaypoint::new(index as OldWaypointID)))
             });

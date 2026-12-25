@@ -3,13 +3,13 @@
 //! The table addresses `_cheats`, a Rust static (`cheat.rs`), in place.
 #![deny(unsafe_code)]
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{SaveLoad, SaveLoadCompat, slc_null, slc_var, sle_condvar, sle_var};
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt,
-    get_field_length, iterate_array, set_array_index, version_before,
+    OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt, get_field_length,
+    iterate_array, set_array_index, version_before,
 };
 use crate::cheat::cheats;
 use crate::cheat_type::Cheats;
@@ -173,13 +173,7 @@ pub(super) struct ChtsChunkHandler;
 pub(super) static CHTS: ChtsChunkHandler = ChtsChunkHandler;
 
 impl RustChunkHandler for ChtsChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"CHTS")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"CHTS", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         sl_table_header(services, &CHEATS_DESC)?;

@@ -4,13 +4,13 @@
 //! addresses in place; a record is created through the storage table's indexed allocation
 //! and read or written only between codec calls.
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{SaveLoad, SaveLoadCompat, slc_var, sle_condarr, sle_condvar};
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt, iterate_array,
-    set_array_index, shared_services,
+    OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt, next_row, set_array_index,
+    shared_services,
 };
 use crate::newgrf_storage::{
     PersistentStorageID, PersistentStorageRecord, PersistentStorageRef, Services,
@@ -61,28 +61,14 @@ fn storage(services: &OpenTTDSaveLoadServices) -> &Services {
 }
 
 impl RustChunkHandler for PsacChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"PSAC")
-    }
+    chunk!(b"PSAC", CH_TABLE);
 
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
-
-    #[expect(
-        clippy::cast_sign_loss,
-        reason = "PersistentStorageID(index) converts the int to uint32_t"
-    )]
     #[expect(unsafe_code, reason = "a slot load of the live storage pool")]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(services, &STORAGE_DESC, &STORAGE_SL_COMPAT)?;
         let storage = storage(services);
 
-        loop {
-            let index = iterate_array(services)?;
-            if index == -1 {
-                break;
-            }
+        while let Some(index) = next_row(services)? {
             native_assert!(PersistentStorageRef::can_allocate_item(storage));
             // `new (PersistentStorageID(index)) PersistentStorage(0, GSF_INVALID, TileIndex{})`:
             // the index converts to the ID's `uint32_t`, and the pool's indexed allocation

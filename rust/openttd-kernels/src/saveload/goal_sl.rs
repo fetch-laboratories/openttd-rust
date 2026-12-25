@@ -5,15 +5,14 @@
 //! index converts to the ID's width before the pool tests it.
 #![deny(unsafe_code)]
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{
     SaveLoad, SaveLoadCompat, slc_var, sle_condvar, sle_var, sleg_condsstr, sleg_sstr,
 };
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::staged_texts::StagedTexts;
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt, iterate_array,
-    set_array_index,
+    OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt, next_row, set_array_index,
 };
 use crate::goal_base::{GOAL_POOL, Goal, GoalRef};
 use crate::goal_type::GoalID;
@@ -82,13 +81,7 @@ pub(super) struct GoalChunkHandler;
 pub(super) static GOAL: GoalChunkHandler = GoalChunkHandler;
 
 impl RustChunkHandler for GoalChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"GOAL")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"GOAL", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let texts = goals_texts();
@@ -102,21 +95,12 @@ impl RustChunkHandler for GoalChunkHandler {
         Ok(())
     }
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "GoalID(index) converts the int to uint16_t"
-    )]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let texts = goals_texts();
         let description = goals_desc(texts.addresses());
         let slt = sl_compat_table_header(services, &description, &GOALS_SL_COMPAT)?;
 
-        loop {
-            let index = iterate_array(services)?;
-            if index == -1 {
-                break;
-            }
+        while let Some(index) = next_row(services)? {
             let s = GOAL_POOL
                 .allocate_at(GoalID::from_base(index as u16), Goal::new)
                 .map_err(corrupt)?;

@@ -7,11 +7,11 @@
 //! are process-wide statics, as in the original.
 #![deny(unsafe_code)]
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{
     LoadDescription, SaveLoad, SaveLoadCompat, StructHandler, slc_null, slc_var, sle_condarr,
     sle_condrefvector, sle_condvar, sle_var, sleg_condsstr, sleg_condstructlist, sleg_condvar,
-    sleg_structlist,
+    sleg_structlist, tables,
 };
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::newgrf_sl::NewGRFMappingChunkHandler;
@@ -19,8 +19,8 @@ use super::object::sl_object;
 use super::staged_texts::StagedTexts;
 use super::struct_vector::{load_vector, save_vector};
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarTypes, corrupt,
-    get_struct_list_length, iterate_array, set_array_index, set_struct_list_length, skip_bytes,
+    OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarTypes, corrupt,
+    get_struct_list_length, next_row, set_array_index, set_struct_list_length, skip_bytes,
     version_before,
 };
 use crate::base_station_base::NUM_CARGO;
@@ -73,12 +73,8 @@ struct OldSuppliedStat {
 }
 
 /// `SlTownOldSupplied`: the `supplied` struct list of a town before `SLV_TOWN_SUPPLY_HISTORY`.
-struct SlTownOldSupplied {
-    load_description: LoadDescription,
-}
-static SL_TOWN_OLD_SUPPLIED: SlTownOldSupplied = SlTownOldSupplied {
-    load_description: LoadDescription::new(),
-};
+struct SlTownOldSupplied(LoadDescription);
+static SL_TOWN_OLD_SUPPLIED: SlTownOldSupplied = SlTownOldSupplied(LoadDescription::new());
 
 /// `SlTownOldSupplied::description`.
 static SL_TOWN_OLD_SUPPLIED_DESC: [SaveLoad; 4] = [
@@ -155,11 +151,7 @@ impl StructHandler for SlTownOldSupplied {
         let num_cargo = get_num_cargo(services)?;
         for i in 0..num_cargo {
             let mut cargo_stat = OldSuppliedStat::default();
-            sl_object(
-                services,
-                (&raw mut cargo_stat).cast(),
-                self.load_description.get(),
-            )?;
+            sl_object(services, (&raw mut cargo_stat).cast(), self.0.get())?;
 
             /* Ignore empty statistics. */
             if cargo_stat.new_act == 0
@@ -188,26 +180,16 @@ impl StructHandler for SlTownOldSupplied {
         Ok(())
     }
 
-    fn description(&self) -> &'static [SaveLoad] {
-        &SL_TOWN_OLD_SUPPLIED_DESC
-    }
-
-    fn compat_description(&self) -> &'static [SaveLoadCompat] {
+    tables!(
+        &SL_TOWN_OLD_SUPPLIED_DESC,
         &TRANSPORTED_CARGO_STAT_SL_COMPAT
-    }
-
-    fn load_description(&self) -> &'static LoadDescription {
-        &SL_TOWN_OLD_SUPPLIED.load_description
-    }
+    );
 }
 
 /// `SlTownSuppliedHistory`: the `history` struct list of a supplied cargo.
-struct SlTownSuppliedHistory {
-    load_description: LoadDescription,
-}
-static SL_TOWN_SUPPLIED_HISTORY: SlTownSuppliedHistory = SlTownSuppliedHistory {
-    load_description: LoadDescription::new(),
-};
+struct SlTownSuppliedHistory(LoadDescription);
+static SL_TOWN_SUPPLIED_HISTORY: SlTownSuppliedHistory =
+    SlTownSuppliedHistory(LoadDescription::new());
 
 /// `SlTownSuppliedHistory::description`.
 static SL_TOWN_SUPPLIED_HISTORY_DESC: [SaveLoad; 2] = [
@@ -250,35 +232,17 @@ impl StructHandler for SlTownSuppliedHistory {
             if len > HISTORY_RECORDS {
                 break; // unsigned so wraps after hitting zero.
             }
-            sl_object(
-                services,
-                supplied_history(object, h),
-                self.load_description.get(),
-            )?;
+            sl_object(services, supplied_history(object, h), self.0.get())?;
         }
         Ok(())
     }
 
-    fn description(&self) -> &'static [SaveLoad] {
-        &SL_TOWN_SUPPLIED_HISTORY_DESC
-    }
-
-    fn compat_description(&self) -> &'static [SaveLoadCompat] {
-        &[]
-    }
-
-    fn load_description(&self) -> &'static LoadDescription {
-        &SL_TOWN_SUPPLIED_HISTORY.load_description
-    }
+    tables!(&SL_TOWN_SUPPLIED_HISTORY_DESC, &[]);
 }
 
 /// `SlTownSupplied`: the `supplied` struct list of a town.
-struct SlTownSupplied {
-    load_description: LoadDescription,
-}
-static SL_TOWN_SUPPLIED: SlTownSupplied = SlTownSupplied {
-    load_description: LoadDescription::new(),
-};
+struct SlTownSupplied(LoadDescription);
+static SL_TOWN_SUPPLIED: SlTownSupplied = SlTownSupplied(LoadDescription::new());
 
 /// `SlTownSupplied::description`.
 static SL_TOWN_SUPPLIED_DESC: [SaveLoad; 2] = [
@@ -301,30 +265,16 @@ impl StructHandler for SlTownSupplied {
             supplied(object),
             u32::MAX as usize,
             || SuppliedCargo::new(CargoType::INVALID_CARGO),
-            self.load_description.get(),
+            self.0.get(),
         )
     }
 
-    fn description(&self) -> &'static [SaveLoad] {
-        &SL_TOWN_SUPPLIED_DESC
-    }
-
-    fn compat_description(&self) -> &'static [SaveLoadCompat] {
-        &[]
-    }
-
-    fn load_description(&self) -> &'static LoadDescription {
-        &SL_TOWN_SUPPLIED.load_description
-    }
+    tables!(&SL_TOWN_SUPPLIED_DESC, &[]);
 }
 
 /// `SlTownReceived`: the `received` struct list of a town.
-struct SlTownReceived {
-    load_description: LoadDescription,
-}
-static SL_TOWN_RECEIVED: SlTownReceived = SlTownReceived {
-    load_description: LoadDescription::new(),
-};
+struct SlTownReceived(LoadDescription);
+static SL_TOWN_RECEIVED: SlTownReceived = SlTownReceived(LoadDescription::new());
 
 /// `SlTownReceived::description`.
 static SL_TOWN_RECEIVED_DESC: [SaveLoad; 4] = [
@@ -387,32 +337,19 @@ impl StructHandler for SlTownReceived {
             sl_object(
                 services,
                 object.wrapping_byte_add(received_offset(i)),
-                self.load_description.get(),
+                self.0.get(),
             )?;
         }
         Ok(())
     }
 
-    fn description(&self) -> &'static [SaveLoad] {
-        &SL_TOWN_RECEIVED_DESC
-    }
-
-    fn compat_description(&self) -> &'static [SaveLoadCompat] {
-        &TRANSPORTED_CARGO_STAT_SL_COMPAT
-    }
-
-    fn load_description(&self) -> &'static LoadDescription {
-        &SL_TOWN_RECEIVED.load_description
-    }
+    tables!(&SL_TOWN_RECEIVED_DESC, &TRANSPORTED_CARGO_STAT_SL_COMPAT);
 }
 
 /// `SlTownAcceptanceMatrix`: the `acceptance_matrix` struct list of a town.
-struct SlTownAcceptanceMatrix {
-    load_description: LoadDescription,
-}
-static SL_TOWN_ACCEPTANCE_MATRIX: SlTownAcceptanceMatrix = SlTownAcceptanceMatrix {
-    load_description: LoadDescription::new(),
-};
+struct SlTownAcceptanceMatrix(LoadDescription);
+static SL_TOWN_ACCEPTANCE_MATRIX: SlTownAcceptanceMatrix =
+    SlTownAcceptanceMatrix(LoadDescription::new());
 
 /// `AcceptanceMatrix`: compatibility struct with just enough of `TileMatrix` to facilitate
 /// loading.
@@ -456,11 +393,7 @@ impl StructHandler for SlTownAcceptanceMatrix {
         let mut dummy = AcceptanceMatrix {
             area: TileArea::new(TileIndex::INVALID_TILE, 0, 0),
         };
-        sl_object(
-            services,
-            (&raw mut dummy).cast(),
-            self.load_description.get(),
-        )?;
+        sl_object(services, (&raw mut dummy).cast(), self.0.get())?;
         if dummy.area.w != 0 {
             let arr_len = u32::from(dummy.area.w) / AcceptanceMatrix::GRID
                 * u32::from(dummy.area.h)
@@ -470,17 +403,10 @@ impl StructHandler for SlTownAcceptanceMatrix {
         Ok(())
     }
 
-    fn description(&self) -> &'static [SaveLoad] {
-        &SL_TOWN_ACCEPTANCE_MATRIX_DESC
-    }
-
-    fn compat_description(&self) -> &'static [SaveLoadCompat] {
+    tables!(
+        &SL_TOWN_ACCEPTANCE_MATRIX_DESC,
         &TOWN_ACCEPTANCE_MATRIX_SL_COMPAT
-    }
-
-    fn load_description(&self) -> &'static LoadDescription {
-        &SL_TOWN_ACCEPTANCE_MATRIX.load_description
-    }
+    );
 }
 
 /// `_old_pass_supplied` and `_old_mail_supplied`, each by month.
@@ -938,13 +864,7 @@ pub(super) struct CityChunkHandler;
 pub(super) static CITY: CityChunkHandler = CityChunkHandler;
 
 impl RustChunkHandler for CityChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"CITY")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"CITY", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let texts = town_texts();
@@ -958,22 +878,13 @@ impl RustChunkHandler for CityChunkHandler {
         Ok(())
     }
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "TownID(index) converts the int to uint16_t"
-    )]
     #[expect(unsafe_code, reason = "fills the loaded towns in place")]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let texts = town_texts();
         let description = town_desc(texts.addresses());
         let slt = sl_compat_table_header(services, &description, &TOWN_SL_COMPAT)?;
 
-        loop {
-            let index = iterate_array(services)?;
-            if index == -1 {
-                break;
-            }
+        while let Some(index) = next_row(services)? {
             let t = TOWN_POOL
                 .allocate_at(TownID::from_base(index as u16), |index| {
                     Town::new(index, TileIndex::INVALID_TILE)

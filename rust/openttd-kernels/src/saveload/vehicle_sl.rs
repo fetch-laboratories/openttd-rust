@@ -13,19 +13,19 @@
 
 pub(crate) mod afterload;
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{
     LoadDescription, SaveLoad, SaveLoadCompat, StructHandler, slc_null, slc_var, sle_condarr,
     sle_condref, sle_condreflist, sle_condsstr, sle_condvar, sle_condvar_proc, sle_condvector,
-    sle_ref, sle_savebyte, sle_var, sleg_condstructlist, sleg_struct, through,
+    sle_ref, sle_savebyte, sle_var, sleg_condstructlist, sleg_struct, tables, through,
 };
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::strings_sl::copy_from_old_name;
 use super::struct_vector::{load_vector, save_vector};
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarTypes, corrupt,
-    iterate_array, read_byte, set_array_index, shared_services, version_before,
+    OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarTypes, corrupt, next_row,
+    read_byte, set_array_index, shared_services, version_before,
 };
 use crate::aircraft::AircraftState;
 use crate::bitmath_func::gb_u8;
@@ -773,14 +773,10 @@ static VEHICLE_COMMON_SL_COMPAT: [SaveLoadCompat; 79] = [
 
 /// `SlVehicleCommon`: the `common` struct of a company vehicle. Each vehicle type has its own
 /// instance, whose load description is that of its own header.
-struct SlVehicleCommon {
-    load_description: LoadDescription,
-}
+struct SlVehicleCommon(LoadDescription);
 impl SlVehicleCommon {
     const fn new() -> Self {
-        Self {
-            load_description: LoadDescription::new(),
-        }
+        Self(LoadDescription::new())
     }
 }
 /// `SlVehicleTrain`'s.
@@ -834,7 +830,7 @@ impl StructHandler for SlVehicleCommon {
             staging.name.clear();
             staging.name_id = 0;
         });
-        sl_object(services, object, self.load_description.get())?;
+        sl_object(services, object, self.0.get())?;
         import_packets(v);
         let name = if version_before(SaveLoadVersion::SLV_84) {
             copy_from_old_name(StringID::from_base(with_staging(|staging| staging.name_id)))
@@ -853,17 +849,7 @@ impl StructHandler for SlVehicleCommon {
         Ok(())
     }
 
-    fn description(&self) -> &'static [SaveLoad] {
-        &SL_VEHICLE_COMMON_DESC
-    }
-
-    fn compat_description(&self) -> &'static [SaveLoadCompat] {
-        &VEHICLE_COMMON_SL_COMPAT
-    }
-
-    fn load_description(&self) -> &LoadDescription {
-        &self.load_description
-    }
+    tables!(&SL_VEHICLE_COMMON_DESC, &VEHICLE_COMMON_SL_COMPAT);
 }
 
 /// `VectorSaveLoadHandler` over a vehicle's cached path of `T`.
@@ -1608,13 +1594,7 @@ pub(super) struct VehsChunkHandler;
 pub(super) static VEHS: VehsChunkHandler = VehsChunkHandler;
 
 impl RustChunkHandler for VehsChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"VEHS")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_SPARSE_TABLE
-    }
+    chunk!(b"VEHS", CH_SPARSE_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         sl_table_header(services, &VEHICLE_DESC)?;
@@ -1627,21 +1607,13 @@ impl RustChunkHandler for VehsChunkHandler {
         Ok(())
     }
 
-    #[expect(
-        clippy::cast_sign_loss,
-        reason = "`VehicleID(index)` converts the int to uint32_t"
-    )]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(services, &VEHICLE_DESC, &VEHICLE_SL_COMPAT)?;
         let scheduler = super::order_sl::orders(services).scheduler();
 
         with_staging(|staging| staging.cargo_count = 0);
 
-        loop {
-            let index = iterate_array(services)?;
-            if index == -1 {
-                break;
-            }
+        while let Some(index) = next_row(services)? {
             let vtype = VehicleType::from_underlying(read_byte(services)?);
             if vtype >= VehicleType::VEH_END {
                 // Savegame shouldn't contain invalid vehicles
