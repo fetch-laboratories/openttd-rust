@@ -33,11 +33,7 @@ struct OpenTTDHouseCallbackArgs {
 	uint8_t initial_random_bits;
 	bool not_yet_constructed;
 };
-struct OpenTTDHouseResolverServices {
-	const OpenTTDTownLeaves *towns;
-	const OpenTTDSharedServices *shared;
-	const OpenTTDStorageServices *storage;
-};
+struct OpenTTDHouseResolverServices;
 const OpenTTDHouseResolverServices &GetHouseResolverServices() noexcept;
 extern "C" {
 const OpenTTDHouseResolverServices *openttd_rust_house_resolver_exchange(const OpenTTDHouseResolverServices *);

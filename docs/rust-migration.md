@@ -6,7 +6,7 @@ Local builds, checks, and harness. CI: [ci.md](ci.md).
 
 - Fork/`origin`: `https://github.com/fetch-laboratories/openttd-rust`; `upstream`: `https://github.com/OpenTTD/OpenTTD.git`; branch: `rust-migration`.
 - Original: OpenTTD 15.3 (`14ec60f248547d4d062a1160f0fc26d742319888`, `migration/baseline.json`). Reference: `.local/reference/openttd`, `.local/build-reference` (main checkout). Candidate: `build-rust/openttd-rust`.
-- Crates: `openttd-core`, `openttd-crypto` (network auth/encryption), `openttd-kernels` (staticlib), `openttd-strgen` (string IDs).
+- Crates: `openttd-core`, `openttd-crypto` (network auth/encryption), `openttd-kernels` (staticlib), `openttd-strgen` (the language compiler `strgen`).
 - Read original: `python3 tools/migration.py original show FILE[:A-B] | grep PATTERN [PATH ...] | path`. Direct CMake needs `git fetch --no-tags --depth=1 origin 14ec60f248547d4d062a1160f0fc26d742319888`.
 
 ## Prerequisites and host
@@ -36,7 +36,7 @@ Via `python3 tools/migration.py <cmd>` unless noted:
 
 - An ordinary local build compiles the candidate's C and C++ with line tables alone (`-g1`): stacks and sanitizer reports keep file and line, GCC emits the same code, and each compile takes about 20% less CPU. Speed counts (`--instructions`), `tools`, CI and the reference keep CMake's `-g` (#1438).
 - `cargo test` runs each Rust test in a process of its own: `.cargo/config.toml` makes [`tools/test_processes.py`](../tools/test_processes.py) the runner (#1440). Run a test binary by hand with `--exact NAME`; run whole, its tests share one process and can race. The runner marks each such process with `OPENTTD_TEST_PROCESS_ISOLATED=1`, where `isolate_test!` (`services_assert.rs`) binds a test's assertion policy in place; without the mark it starts a child for the test.
-- Run candidate with `./build-rust/openttd-rust -X`. `openttd-strgen` generates `table::strings`, checked against C++ `table/strings.h`.
+- Run candidate with `./build-rust/openttd-rust -X`. `openttd-strgen` compiles the language files, `table/strings.h` and `table::strings`.
 - Targets ([ADR 0044](adr/0044-supported-targets-no-releases.md)): Linux x86-64, [Windows MSVC](#windows-msvc); no cross-compilation.
 
 ### Quick cleanup checks

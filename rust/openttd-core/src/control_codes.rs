@@ -1,5 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Shared `table/control_codes.h` constants used by GRF text translation.
+//! `table/control_codes.h`: the string control codes used for string formatting, displaying,
+//! and by strgen to generate the language files.
 
 /// Native `StringControlCode`, retaining every underlying `uint16_t` value.
 #[repr(transparent)]
@@ -7,288 +8,240 @@
 pub struct StringControlCode(u16);
 crate::impl_underlying!(StringControlCode, u16; from_underlying);
 
-// All SCC_ENCODED* control codes must have stable ids as they are stored in
-// strings that are saved in savegames.
 impl StringControlCode {
-    /// Switch to large font
-    pub const SCC_BIGFONT: Self = Self(0xe006);
-    /// `SCC_BLACK` from `table/control_codes.h`.
-    pub const SCC_BLACK: Self = Self(0xe052);
-    /// `SCC_BLUE` from `table/control_codes.h`.
-    pub const SCC_BLUE: Self = Self(0xe042);
-    /// `SCC_BROWN` from `table/control_codes.h`.
-    pub const SCC_BROWN: Self = Self(0xe04d);
-    /// `SCC_BUS` from `table/control_codes.h`.
-    pub const SCC_BUS: Self = Self(0xe2b6);
-    /// `SCC_CHECKMARK` from `table/control_codes.h`.
-    pub const SCC_CHECKMARK: Self = Self(0xe2ac);
-    /// `SCC_CITY` from `table/control_codes.h`.
-    pub const SCC_CITY: Self = Self(0xe29c);
-    /// `SCC_CREAM` from `table/control_codes.h`.
-    pub const SCC_CREAM: Self = Self(0xe04c);
-    /// `SCC_CROSS` from `table/control_codes.h`.
-    pub const SCC_CROSS: Self = Self(0xe2ad);
-    /// `SCC_DKBLUE` from `table/control_codes.h`.
-    pub const SCC_DKBLUE: Self = Self(0xe051);
-    /// `SCC_DKGREEN` from `table/control_codes.h`.
-    pub const SCC_DKGREEN: Self = Self(0xe04b);
-    /// `SCC_DOWN_ARROW` from `table/control_codes.h`.
-    pub const SCC_DOWN_ARROW: Self = Self(0xe2aa);
-    /// `SCC_GENDER_INDEX` from `table/control_codes.h`.
-    pub const SCC_GENDER_INDEX: Self = Self(0xe03e);
-    /// `SCC_GENDER_LIST` from `table/control_codes.h`.
-    pub const SCC_GENDER_LIST: Self = Self(0xe03d);
-    /// `SCC_GOLD` from `table/control_codes.h`.
-    pub const SCC_GOLD: Self = Self(0xe044);
-    /// `SCC_GRAY` from `table/control_codes.h`.
-    pub const SCC_GRAY: Self = Self(0xe050);
-    /// `SCC_GREEN` from `table/control_codes.h`.
-    pub const SCC_GREEN: Self = Self(0xe049);
-    /// `SCC_LORRY` from `table/control_codes.h`.
-    pub const SCC_LORRY: Self = Self(0xe2b5);
-    /// `SCC_LTBLUE` from `table/control_codes.h`.
-    pub const SCC_LTBLUE: Self = Self(0xe04f);
-    /// `SCC_LTBROWN` from `table/control_codes.h`.
-    pub const SCC_LTBROWN: Self = Self(0xe047);
-    /* The next variables are part of a NewGRF subsystem for creating text strings.
-     * It uses a "stack" of bytes and reads from there. */
-    /// 85: Discard the next two bytes
-    pub const SCC_NEWGRF_DISCARD_WORD: Self = Self(0xe072);
-    /// 9A 06: Read 1 byte from the stack and print it as hex
-    pub const SCC_NEWGRF_PRINT_BYTE_HEX: Self = Self(0xe063);
-    /// 9A 16: Read 4 bytes from the stack as base 0 date
-    pub const SCC_NEWGRF_PRINT_DWORD_DATE_LONG: Self = Self(0xe067);
-    /// 9A 21: Read 4 bytes from the stack as unsigned force
-    pub const SCC_NEWGRF_PRINT_DWORD_FORCE: Self = Self(0xe070);
-    /// 9A 08: Read 4 bytes from the stack and print it as hex
-    pub const SCC_NEWGRF_PRINT_DWORD_HEX: Self = Self(0xe065);
-    /// 7B: Read 4 bytes from the stack
-    pub const SCC_NEWGRF_PRINT_DWORD_SIGNED: Self = Self(0xe056);
-    /// 9A 01: Read 8 bytes from the stack as currency
-    pub const SCC_NEWGRF_PRINT_QWORD_CURRENCY: Self = Self(0xe062);
-    /// 9A 0B: Read 8 bytes from the stack and print it as hex
-    pub const SCC_NEWGRF_PRINT_QWORD_HEX: Self = Self(0xe066);
-    /// 82: Read 2 bytes from the stack as base 1920 date
-    pub const SCC_NEWGRF_PRINT_WORD_DATE_LONG: Self = Self(0xe05c);
-    /// 9A 07: Read 2 bytes from the stack and print it as hex
-    pub const SCC_NEWGRF_PRINT_WORD_HEX: Self = Self(0xe064);
-    /// 9A 0C: Read 2 bytes from the stack as station name
-    pub const SCC_NEWGRF_PRINT_WORD_STATION_NAME: Self = Self(0xe061);
-    /// 81: Read 2 bytes from the stack as String ID
-    pub const SCC_NEWGRF_PRINT_WORD_STRING_ID: Self = Self(0xe05b);
-    /// 87: Read 2 bytes from the stack as long signed volume
-    pub const SCC_NEWGRF_PRINT_WORD_VOLUME_LONG: Self = Self(0xe05f);
-    /// 9A 0D: Read 2 bytes from the stack as long unsigned weight
-    pub const SCC_NEWGRF_PRINT_WORD_WEIGHT_LONG: Self = Self(0xe060);
-    /// 9A 03: Pushes 2 bytes onto the stack
-    pub const SCC_NEWGRF_PUSH_WORD: Self = Self(0xe071);
-    /// 86: Rotate the top 4 words of the stack (W4 W1 W2 W3)
-    pub const SCC_NEWGRF_ROTATE_TOP_4_WORDS: Self = Self(0xe073);
-    /// Inline another string at the current position, `StringID` is encoded in the string
-    pub const SCC_NEWGRF_STRINL: Self = Self(0xe074);
-    /// `SCC_ORANGE` from `table/control_codes.h`.
-    pub const SCC_ORANGE: Self = Self(0xe048);
-    /// `SCC_PLANE` from `table/control_codes.h`.
-    pub const SCC_PLANE: Self = Self(0xe2b7);
-    /// `SCC_PLURAL_LIST` from `table/control_codes.h`.
-    pub const SCC_PLURAL_LIST: Self = Self(0xe03c);
-    /// `SCC_POP_COLOUR` from `table/control_codes.h`.
-    pub const SCC_POP_COLOUR: Self = Self(0xe055);
-    /// `SCC_PURPLE` from `table/control_codes.h`.
-    pub const SCC_PURPLE: Self = Self(0xe046);
-    /// `SCC_PUSH_COLOUR` from `table/control_codes.h`.
-    pub const SCC_PUSH_COLOUR: Self = Self(0xe054);
-    /// `SCC_RAW_STRING_POINTER` from `table/control_codes.h`.
-    pub const SCC_RAW_STRING_POINTER: Self = Self(0xe03b);
-    /// `SCC_RED` from `table/control_codes.h`.
-    pub const SCC_RED: Self = Self(0xe045);
-    /// `SCC_RIGHT_ARROW` from `table/control_codes.h`.
-    pub const SCC_RIGHT_ARROW: Self = Self(0xe2af);
-    /// `SCC_SET_CASE` from `table/control_codes.h`.
-    pub const SCC_SET_CASE: Self = Self(0xe040);
-    /// `SCC_SHIP` from `table/control_codes.h`.
-    pub const SCC_SHIP: Self = Self(0xe2b8);
-    /// `SCC_SILVER` from `table/control_codes.h`.
-    pub const SCC_SILVER: Self = Self(0xe043);
-    /// `SCC_SMALL_DOWN_ARROW` from `table/control_codes.h`.
-    pub const SCC_SMALL_DOWN_ARROW: Self = Self(0xe2bd);
-    /// `SCC_SMALL_UP_ARROW` from `table/control_codes.h`.
-    pub const SCC_SMALL_UP_ARROW: Self = Self(0xe2bc);
-    /// `SCC_SUPERSCRIPT_M1` from `table/control_codes.h`.
-    pub const SCC_SUPERSCRIPT_M1: Self = Self(0xe2b9);
-    /// `SCC_SWITCH_CASE` from `table/control_codes.h`.
-    pub const SCC_SWITCH_CASE: Self = Self(0xe041);
-    /// Switch to small font
-    pub const SCC_TINYFONT: Self = Self(0xe005);
-    /// `SCC_TOWN` from `table/control_codes.h`.
-    pub const SCC_TOWN: Self = Self(0xe29b);
-    /// `SCC_TRAIN` from `table/control_codes.h`.
-    pub const SCC_TRAIN: Self = Self(0xe2b4);
-    /// `SCC_UP_ARROW` from `table/control_codes.h`.
-    pub const SCC_UP_ARROW: Self = Self(0xe2a0);
-    /// `SCC_WHITE` from `table/control_codes.h`.
-    pub const SCC_WHITE: Self = Self(0xe04e);
-    /// `SCC_YELLOW` from `table/control_codes.h`.
-    pub const SCC_YELLOW: Self = Self(0xe04a);
-    /// Record separator for encoded strings.
-    pub const SCC_RECORD_SEPARATOR: Self = Self(0x1e);
-    /// First nonprintable string control code.
-    pub const SCC_CONTROL_START: Self = Self(0xe000);
-    /// Last nonprintable string control code.
-    pub const SCC_CONTROL_END: Self = Self(0xe1ff);
-    /// First special printable sprite symbol; these map to original glyphs.
-    pub const SCC_SPRITE_START: Self = Self(0xe200);
-    /// Last special printable sprite symbol.
-    pub const SCC_SPRITE_END: Self = Self(Self::SCC_SPRITE_START.0 + 0xff);
-    /// Encoded string marker and sub-string parameter.
-    pub const SCC_ENCODED: Self = Self(Self::SCC_CONTROL_START.0);
-    /// Encoded text from `OpenTTD`.
-    pub const SCC_ENCODED_INTERNAL: Self = Self(Self::SCC_ENCODED.0 + 1);
-    /// Encoded numeric parameter.
-    pub const SCC_ENCODED_NUMERIC: Self = Self(Self::SCC_ENCODED.0 + 2);
-    /// Encoded string parameter.
-    pub const SCC_ENCODED_STRING: Self = Self(Self::SCC_ENCODED.0 + 3);
-    /// Promote the native enum to the original `char32_t` codepoint domain.
+    /// The code in the original's `char32_t` codepoint domain.
     #[must_use]
     pub const fn codepoint(self) -> u32 {
         self.0 as u32
     }
 }
 
-/// `SCC_BIGFONT` in the native codepoint domain.
-pub const SCC_BIGFONT: u32 = StringControlCode::SCC_BIGFONT.codepoint();
-/// `SCC_BLACK` in the native codepoint domain.
-pub const SCC_BLACK: u32 = StringControlCode::SCC_BLACK.codepoint();
-/// `SCC_BLUE` in the native codepoint domain.
-pub const SCC_BLUE: u32 = StringControlCode::SCC_BLUE.codepoint();
-/// `SCC_BROWN` in the native codepoint domain.
-pub const SCC_BROWN: u32 = StringControlCode::SCC_BROWN.codepoint();
-/// `SCC_BUS` in the native codepoint domain.
-pub const SCC_BUS: u32 = StringControlCode::SCC_BUS.codepoint();
-/// `SCC_CHECKMARK` in the native codepoint domain.
-pub const SCC_CHECKMARK: u32 = StringControlCode::SCC_CHECKMARK.codepoint();
-/// `SCC_CITY` in the native codepoint domain.
-pub const SCC_CITY: u32 = StringControlCode::SCC_CITY.codepoint();
-/// `SCC_CREAM` in the native codepoint domain.
-pub const SCC_CREAM: u32 = StringControlCode::SCC_CREAM.codepoint();
-/// `SCC_CROSS` in the native codepoint domain.
-pub const SCC_CROSS: u32 = StringControlCode::SCC_CROSS.codepoint();
-/// `SCC_DKBLUE` in the native codepoint domain.
-pub const SCC_DKBLUE: u32 = StringControlCode::SCC_DKBLUE.codepoint();
-/// `SCC_DKGREEN` in the native codepoint domain.
-pub const SCC_DKGREEN: u32 = StringControlCode::SCC_DKGREEN.codepoint();
-/// `SCC_DOWN_ARROW` in the native codepoint domain.
-pub const SCC_DOWN_ARROW: u32 = StringControlCode::SCC_DOWN_ARROW.codepoint();
-/// `SCC_GENDER_INDEX` in the native codepoint domain.
-pub const SCC_GENDER_INDEX: u32 = StringControlCode::SCC_GENDER_INDEX.codepoint();
-/// `SCC_GOLD` in the native codepoint domain.
-pub const SCC_GOLD: u32 = StringControlCode::SCC_GOLD.codepoint();
-/// `SCC_GRAY` in the native codepoint domain.
-pub const SCC_GRAY: u32 = StringControlCode::SCC_GRAY.codepoint();
-/// `SCC_GREEN` in the native codepoint domain.
-pub const SCC_GREEN: u32 = StringControlCode::SCC_GREEN.codepoint();
-/// `SCC_LORRY` in the native codepoint domain.
-pub const SCC_LORRY: u32 = StringControlCode::SCC_LORRY.codepoint();
-/// `SCC_LTBLUE` in the native codepoint domain.
-pub const SCC_LTBLUE: u32 = StringControlCode::SCC_LTBLUE.codepoint();
-/// `SCC_LTBROWN` in the native codepoint domain.
-pub const SCC_LTBROWN: u32 = StringControlCode::SCC_LTBROWN.codepoint();
-/// `SCC_NEWGRF_DISCARD_WORD` in the native codepoint domain.
-pub const SCC_NEWGRF_DISCARD_WORD: u32 = StringControlCode::SCC_NEWGRF_DISCARD_WORD.codepoint();
-/// `SCC_NEWGRF_PRINT_BYTE_HEX` in the native codepoint domain.
-pub const SCC_NEWGRF_PRINT_BYTE_HEX: u32 = StringControlCode::SCC_NEWGRF_PRINT_BYTE_HEX.codepoint();
-/// `SCC_NEWGRF_PRINT_DWORD_DATE_LONG` in the native codepoint domain.
-pub const SCC_NEWGRF_PRINT_DWORD_DATE_LONG: u32 =
-    StringControlCode::SCC_NEWGRF_PRINT_DWORD_DATE_LONG.codepoint();
-/// `SCC_NEWGRF_PRINT_DWORD_FORCE` in the native codepoint domain.
-pub const SCC_NEWGRF_PRINT_DWORD_FORCE: u32 =
-    StringControlCode::SCC_NEWGRF_PRINT_DWORD_FORCE.codepoint();
-/// `SCC_NEWGRF_PRINT_DWORD_HEX` in the native codepoint domain.
-pub const SCC_NEWGRF_PRINT_DWORD_HEX: u32 =
-    StringControlCode::SCC_NEWGRF_PRINT_DWORD_HEX.codepoint();
-/// `SCC_NEWGRF_PRINT_DWORD_SIGNED` in the native codepoint domain.
-pub const SCC_NEWGRF_PRINT_DWORD_SIGNED: u32 =
-    StringControlCode::SCC_NEWGRF_PRINT_DWORD_SIGNED.codepoint();
-/// `SCC_NEWGRF_PRINT_QWORD_CURRENCY` in the native codepoint domain.
-pub const SCC_NEWGRF_PRINT_QWORD_CURRENCY: u32 =
-    StringControlCode::SCC_NEWGRF_PRINT_QWORD_CURRENCY.codepoint();
-/// `SCC_NEWGRF_PRINT_QWORD_HEX` in the native codepoint domain.
-pub const SCC_NEWGRF_PRINT_QWORD_HEX: u32 =
-    StringControlCode::SCC_NEWGRF_PRINT_QWORD_HEX.codepoint();
-/// `SCC_NEWGRF_PRINT_WORD_DATE_LONG` in the native codepoint domain.
-pub const SCC_NEWGRF_PRINT_WORD_DATE_LONG: u32 =
-    StringControlCode::SCC_NEWGRF_PRINT_WORD_DATE_LONG.codepoint();
-/// `SCC_NEWGRF_PRINT_WORD_HEX` in the native codepoint domain.
-pub const SCC_NEWGRF_PRINT_WORD_HEX: u32 = StringControlCode::SCC_NEWGRF_PRINT_WORD_HEX.codepoint();
-/// `SCC_NEWGRF_PRINT_WORD_STATION_NAME` in the native codepoint domain.
-pub const SCC_NEWGRF_PRINT_WORD_STATION_NAME: u32 =
-    StringControlCode::SCC_NEWGRF_PRINT_WORD_STATION_NAME.codepoint();
-/// `SCC_NEWGRF_PRINT_WORD_VOLUME_LONG` in the native codepoint domain.
-pub const SCC_NEWGRF_PRINT_WORD_VOLUME_LONG: u32 =
-    StringControlCode::SCC_NEWGRF_PRINT_WORD_VOLUME_LONG.codepoint();
-/// `SCC_NEWGRF_PRINT_WORD_WEIGHT_LONG` in the native codepoint domain.
-pub const SCC_NEWGRF_PRINT_WORD_WEIGHT_LONG: u32 =
-    StringControlCode::SCC_NEWGRF_PRINT_WORD_WEIGHT_LONG.codepoint();
-/// `SCC_NEWGRF_PUSH_WORD` in the native codepoint domain.
-pub const SCC_NEWGRF_PUSH_WORD: u32 = StringControlCode::SCC_NEWGRF_PUSH_WORD.codepoint();
-/// `SCC_NEWGRF_ROTATE_TOP_4_WORDS` in the native codepoint domain.
-pub const SCC_NEWGRF_ROTATE_TOP_4_WORDS: u32 =
-    StringControlCode::SCC_NEWGRF_ROTATE_TOP_4_WORDS.codepoint();
-/// `SCC_NEWGRF_STRINL` in the native codepoint domain.
-pub const SCC_NEWGRF_STRINL: u32 = StringControlCode::SCC_NEWGRF_STRINL.codepoint();
-/// `SCC_ORANGE` in the native codepoint domain.
-pub const SCC_ORANGE: u32 = StringControlCode::SCC_ORANGE.codepoint();
-/// `SCC_PLANE` in the native codepoint domain.
-pub const SCC_PLANE: u32 = StringControlCode::SCC_PLANE.codepoint();
-/// `SCC_POP_COLOUR` in the native codepoint domain.
-pub const SCC_POP_COLOUR: u32 = StringControlCode::SCC_POP_COLOUR.codepoint();
-/// `SCC_PURPLE` in the native codepoint domain.
-pub const SCC_PURPLE: u32 = StringControlCode::SCC_PURPLE.codepoint();
-/// `SCC_PUSH_COLOUR` in the native codepoint domain.
-pub const SCC_PUSH_COLOUR: u32 = StringControlCode::SCC_PUSH_COLOUR.codepoint();
-/// `SCC_RED` in the native codepoint domain.
-pub const SCC_RED: u32 = StringControlCode::SCC_RED.codepoint();
-/// `SCC_RIGHT_ARROW` in the native codepoint domain.
-pub const SCC_RIGHT_ARROW: u32 = StringControlCode::SCC_RIGHT_ARROW.codepoint();
-/// `SCC_SET_CASE` in the native codepoint domain.
-pub const SCC_SET_CASE: u32 = StringControlCode::SCC_SET_CASE.codepoint();
-/// `SCC_SHIP` in the native codepoint domain.
-pub const SCC_SHIP: u32 = StringControlCode::SCC_SHIP.codepoint();
-/// `SCC_SILVER` in the native codepoint domain.
-pub const SCC_SILVER: u32 = StringControlCode::SCC_SILVER.codepoint();
-/// `SCC_SMALL_DOWN_ARROW` in the native codepoint domain.
-pub const SCC_SMALL_DOWN_ARROW: u32 = StringControlCode::SCC_SMALL_DOWN_ARROW.codepoint();
-/// `SCC_SMALL_UP_ARROW` in the native codepoint domain.
-pub const SCC_SMALL_UP_ARROW: u32 = StringControlCode::SCC_SMALL_UP_ARROW.codepoint();
-/// `SCC_SUPERSCRIPT_M1` in the native codepoint domain.
-pub const SCC_SUPERSCRIPT_M1: u32 = StringControlCode::SCC_SUPERSCRIPT_M1.codepoint();
-/// `SCC_TINYFONT` in the native codepoint domain.
-pub const SCC_TINYFONT: u32 = StringControlCode::SCC_TINYFONT.codepoint();
-/// `SCC_TOWN` in the native codepoint domain.
-pub const SCC_TOWN: u32 = StringControlCode::SCC_TOWN.codepoint();
-/// `SCC_TRAIN` in the native codepoint domain.
-pub const SCC_TRAIN: u32 = StringControlCode::SCC_TRAIN.codepoint();
-/// `SCC_UP_ARROW` in the native codepoint domain.
-pub const SCC_UP_ARROW: u32 = StringControlCode::SCC_UP_ARROW.codepoint();
-/// `SCC_WHITE` in the native codepoint domain.
-pub const SCC_WHITE: u32 = StringControlCode::SCC_WHITE.codepoint();
-/// `SCC_YELLOW` in the native codepoint domain.
-pub const SCC_YELLOW: u32 = StringControlCode::SCC_YELLOW.codepoint();
-/// `SCC_RECORD_SEPARATOR` in the native codepoint domain.
-pub const SCC_RECORD_SEPARATOR: u32 = StringControlCode::SCC_RECORD_SEPARATOR.codepoint();
-/// `SCC_CONTROL_START` in the native codepoint domain.
-pub const SCC_CONTROL_START: u32 = StringControlCode::SCC_CONTROL_START.codepoint();
-/// `SCC_CONTROL_END` in the native codepoint domain.
-pub const SCC_CONTROL_END: u32 = StringControlCode::SCC_CONTROL_END.codepoint();
-/// `SCC_SPRITE_START` in the native codepoint domain.
-pub const SCC_SPRITE_START: u32 = StringControlCode::SCC_SPRITE_START.codepoint();
-/// `SCC_SPRITE_END` in the native codepoint domain.
-pub const SCC_SPRITE_END: u32 = StringControlCode::SCC_SPRITE_END.codepoint();
-/// `SCC_ENCODED` in the native codepoint domain.
-pub const SCC_ENCODED: u32 = StringControlCode::SCC_ENCODED.codepoint();
-/// `SCC_ENCODED_INTERNAL` in the native codepoint domain.
-pub const SCC_ENCODED_INTERNAL: u32 = StringControlCode::SCC_ENCODED_INTERNAL.codepoint();
-/// `SCC_ENCODED_NUMERIC` in the native codepoint domain.
-pub const SCC_ENCODED_NUMERIC: u32 = StringControlCode::SCC_ENCODED_NUMERIC.codepoint();
-/// `SCC_ENCODED_STRING` in the native codepoint domain.
-pub const SCC_ENCODED_STRING: u32 = StringControlCode::SCC_ENCODED_STRING.codepoint();
+/// Defines each enumerator as a [`StringControlCode`] and, under the same name, as the
+/// `char32_t` codepoint the original converts it to in text.
+macro_rules! control_codes {
+    ($($(#[$meta:meta])* $name:ident = $value:literal,)+) => {
+        impl StringControlCode {
+            $(
+                #[doc = concat!("`", stringify!($name), "` of `table/control_codes.h`.")]
+                ///
+                $(#[$meta])*
+                pub const $name: Self = Self($value);
+            )+
+        }
+        $(
+            #[doc = concat!("`", stringify!($name), "` as a codepoint.")]
+            pub const $name: u32 = StringControlCode::$name.codepoint();
+        )+
+    };
+}
+
+control_codes! {
+    SCC_RECORD_SEPARATOR = 0x1e,
+
+    SCC_CONTROL_START = 0xe000,
+    SCC_CONTROL_END = 0xe1ff,
+
+    SCC_SPRITE_START = 0xe200,
+    SCC_SPRITE_END = 0xe2ff,
+
+    /* All SCC_ENCODED* control codes must have stable ids as they are stored in strings that are saved in savegames. */
+    /// Encoded string marker and sub-string parameter.
+    SCC_ENCODED = 0xe000,
+    /// Encoded text from `OpenTTD`.
+    SCC_ENCODED_INTERNAL = 0xe001,
+    /// Encoded numeric parameter.
+    SCC_ENCODED_NUMERIC = 0xe002,
+    /// Encoded string parameter.
+    SCC_ENCODED_STRING = 0xe003,
+
+    /* Font selection codes, must be in same order as FontSize enum */
+    SCC_FIRST_FONT = 0xe004,
+    /// Switch to normal size font.
+    SCC_NORMALFONT = 0xe004,
+    /// Switch to small font.
+    SCC_TINYFONT = 0xe005,
+    /// Switch to large font.
+    SCC_BIGFONT = 0xe006,
+    /// Switch to monospaced font.
+    SCC_MONOFONT = 0xe007,
+    SCC_LAST_FONT = 0xe007,
+
+    /* Formatting control codes */
+    SCC_REVISION = 0xe008,
+    SCC_COMPANY_NUM = 0xe009,
+    SCC_STATION_FEATURES = 0xe00a,
+    SCC_INDUSTRY_NAME = 0xe00b,
+    SCC_WAYPOINT_NAME = 0xe00c,
+    SCC_STATION_NAME = 0xe00d,
+    SCC_DEPOT_NAME = 0xe00e,
+    SCC_TOWN_NAME = 0xe00f,
+    SCC_GROUP_NAME = 0xe010,
+    SCC_VEHICLE_NAME = 0xe011,
+    SCC_SIGN_NAME = 0xe012,
+    SCC_COMPANY_NAME = 0xe013,
+    SCC_PRESIDENT_NAME = 0xe014,
+    SCC_ENGINE_NAME = 0xe015,
+
+    SCC_CURRENCY_SHORT = 0xe016,
+    SCC_CURRENCY_LONG = 0xe017,
+
+    SCC_CARGO_LONG = 0xe018,
+    SCC_CARGO_SHORT = 0xe019,
+    SCC_CARGO_TINY = 0xe01a,
+    SCC_CARGO_LIST = 0xe01b,
+    SCC_POWER = 0xe01c,
+    SCC_POWER_TO_WEIGHT = 0xe01d,
+    SCC_VOLUME_LONG = 0xe01e,
+    SCC_VOLUME_SHORT = 0xe01f,
+    SCC_WEIGHT_LONG = 0xe020,
+    SCC_WEIGHT_SHORT = 0xe021,
+    SCC_FORCE = 0xe022,
+    SCC_VELOCITY = 0xe023,
+    SCC_HEIGHT = 0xe024,
+
+    SCC_UNITS_DAYS_OR_SECONDS = 0xe025,
+    SCC_UNITS_MONTHS_OR_MINUTES = 0xe026,
+    SCC_UNITS_YEARS_OR_PERIODS = 0xe027,
+    SCC_UNITS_YEARS_OR_MINUTES = 0xe028,
+
+    SCC_DATE_TINY = 0xe029,
+    SCC_DATE_SHORT = 0xe02a,
+    SCC_DATE_LONG = 0xe02b,
+    SCC_DATE_ISO = 0xe02c,
+
+    /* Must be consecutive */
+    SCC_STRING1 = 0xe02d,
+    SCC_STRING2 = 0xe02e,
+    SCC_STRING3 = 0xe02f,
+    SCC_STRING4 = 0xe030,
+    SCC_STRING5 = 0xe031,
+    SCC_STRING6 = 0xe032,
+    SCC_STRING7 = 0xe033,
+
+    SCC_STRING = 0xe034,
+    SCC_COMMA = 0xe035,
+    SCC_DECIMAL = 0xe036,
+    SCC_NUM = 0xe037,
+    SCC_ZEROFILL_NUM = 0xe038,
+    SCC_HEX = 0xe039,
+    SCC_BYTES = 0xe03a,
+
+    SCC_RAW_STRING_POINTER = 0xe03b,
+    SCC_PLURAL_LIST = 0xe03c,
+    SCC_GENDER_LIST = 0xe03d,
+    SCC_GENDER_INDEX = 0xe03e,
+    SCC_ARG_INDEX = 0xe03f,
+    SCC_SET_CASE = 0xe040,
+    SCC_SWITCH_CASE = 0xe041,
+
+    /* Colour codes */
+    SCC_BLUE = 0xe042,
+    SCC_SILVER = 0xe043,
+    SCC_GOLD = 0xe044,
+    SCC_RED = 0xe045,
+    SCC_PURPLE = 0xe046,
+    SCC_LTBROWN = 0xe047,
+    SCC_ORANGE = 0xe048,
+    SCC_GREEN = 0xe049,
+    SCC_YELLOW = 0xe04a,
+    SCC_DKGREEN = 0xe04b,
+    SCC_CREAM = 0xe04c,
+    SCC_BROWN = 0xe04d,
+    SCC_WHITE = 0xe04e,
+    SCC_LTBLUE = 0xe04f,
+    SCC_GRAY = 0xe050,
+    SCC_DKBLUE = 0xe051,
+    SCC_BLACK = 0xe052,
+    SCC_COLOUR = 0xe053,
+    SCC_PUSH_COLOUR = 0xe054,
+    SCC_POP_COLOUR = 0xe055,
+
+    /* The next variables are part of a NewGRF subsystem for creating text strings.
+     * It uses a "stack" of bytes and reads from there. */
+    SCC_NEWGRF_FIRST = 0xe056,
+    /// 7B: Read 4 bytes from the stack.
+    SCC_NEWGRF_PRINT_DWORD_SIGNED = 0xe056,
+    /// 7C: Read 2 bytes from the stack as signed value.
+    SCC_NEWGRF_PRINT_WORD_SIGNED = 0xe057,
+    /// 7D: Read 1 byte from the stack as signed value.
+    SCC_NEWGRF_PRINT_BYTE_SIGNED = 0xe058,
+    /// 7E: Read 2 bytes from the stack as unsigned value.
+    SCC_NEWGRF_PRINT_WORD_UNSIGNED = 0xe059,
+    /// 8F: Read 4 bytes from the stack as currency.
+    SCC_NEWGRF_PRINT_DWORD_CURRENCY = 0xe05a,
+    /// 81: Read 2 bytes from the stack as String ID.
+    SCC_NEWGRF_PRINT_WORD_STRING_ID = 0xe05b,
+    /// 82: Read 2 bytes from the stack as base 1920 date.
+    SCC_NEWGRF_PRINT_WORD_DATE_LONG = 0xe05c,
+    /// 83: Read 2 bytes from the stack as base 1920 date.
+    SCC_NEWGRF_PRINT_WORD_DATE_SHORT = 0xe05d,
+    /// 84: Read 2 bytes from the stack as signed speed.
+    SCC_NEWGRF_PRINT_WORD_SPEED = 0xe05e,
+    /// 87: Read 2 bytes from the stack as long signed volume.
+    SCC_NEWGRF_PRINT_WORD_VOLUME_LONG = 0xe05f,
+    /// 9A 0D: Read 2 bytes from the stack as long unsigned weight.
+    SCC_NEWGRF_PRINT_WORD_WEIGHT_LONG = 0xe060,
+    /// 9A 0C: Read 2 bytes from the stack as station name.
+    SCC_NEWGRF_PRINT_WORD_STATION_NAME = 0xe061,
+    /// 9A 01: Read 8 bytes from the stack as currency.
+    SCC_NEWGRF_PRINT_QWORD_CURRENCY = 0xe062,
+    /// 9A 06: Read 1 byte from the stack and print it as hex.
+    SCC_NEWGRF_PRINT_BYTE_HEX = 0xe063,
+    /// 9A 07: Read 2 bytes from the stack and print it as hex.
+    SCC_NEWGRF_PRINT_WORD_HEX = 0xe064,
+    /// 9A 08: Read 4 bytes from the stack and print it as hex.
+    SCC_NEWGRF_PRINT_DWORD_HEX = 0xe065,
+    /// 9A 0B: Read 8 bytes from the stack and print it as hex.
+    SCC_NEWGRF_PRINT_QWORD_HEX = 0xe066,
+    /// 9A 16: Read 4 bytes from the stack as base 0 date.
+    SCC_NEWGRF_PRINT_DWORD_DATE_LONG = 0xe067,
+    /// 9A 17: Read 4 bytes from the stack as base 0 date.
+    SCC_NEWGRF_PRINT_DWORD_DATE_SHORT = 0xe068,
+    /// 9A 18: Read 2 bytes from the stack as unsigned power.
+    SCC_NEWGRF_PRINT_WORD_POWER = 0xe069,
+    /// 9A 19: Read 2 bytes from the stack as short signed volume.
+    SCC_NEWGRF_PRINT_WORD_VOLUME_SHORT = 0xe06a,
+    /// 9A 1A: Read 2 bytes from the stack as short unsigned weight.
+    SCC_NEWGRF_PRINT_WORD_WEIGHT_SHORT = 0xe06b,
+    /// 9A 1B: Read 2 + 2 bytes from the stack as cargo type (translated) and unsigned cargo amount.
+    SCC_NEWGRF_PRINT_WORD_CARGO_LONG = 0xe06c,
+    /// 9A 1C: Read 2 + 2 bytes from the stack as cargo type (translated) and unsigned cargo amount.
+    SCC_NEWGRF_PRINT_WORD_CARGO_SHORT = 0xe06d,
+    /// 9A 1D: Read 2 + 2 bytes from the stack as cargo type (translated) and unsigned cargo amount.
+    SCC_NEWGRF_PRINT_WORD_CARGO_TINY = 0xe06e,
+    /// 9A 1E: Read 2 bytes from the stack as cargo name.
+    SCC_NEWGRF_PRINT_WORD_CARGO_NAME = 0xe06f,
+    /// 9A 21: Read 4 bytes from the stack as unsigned force.
+    SCC_NEWGRF_PRINT_DWORD_FORCE = 0xe070,
+    /// 9A 03: Pushes 2 bytes onto the stack.
+    SCC_NEWGRF_PUSH_WORD = 0xe071,
+    /// 85: Discard the next two bytes.
+    SCC_NEWGRF_DISCARD_WORD = 0xe072,
+    /// 86: Rotate the top 4 words of the stack (W4 W1 W2 W3).
+    SCC_NEWGRF_ROTATE_TOP_4_WORDS = 0xe073,
+    SCC_NEWGRF_LAST = 0xe073,
+
+    /// Inline another string at the current position, `StringID` is encoded in the string.
+    SCC_NEWGRF_STRINL = 0xe074,
+
+    /* Special printable symbols.
+     * These are mapped to the original glyphs */
+    SCC_LESS_THAN = 0xe23c,
+    SCC_GREATER_THAN = 0xe23e,
+    SCC_TOWN = 0xe29b,
+    SCC_CITY = 0xe29c,
+    SCC_LEFT_ARROW = 0xe29d,
+    SCC_UP_ARROW = 0xe2a0,
+    SCC_DOWN_ARROW = 0xe2aa,
+    SCC_CHECKMARK = 0xe2ac,
+    SCC_CROSS = 0xe2ad,
+    SCC_RIGHT_ARROW = 0xe2af,
+    SCC_TRAIN = 0xe2b4,
+    SCC_LORRY = 0xe2b5,
+    SCC_BUS = 0xe2b6,
+    SCC_PLANE = 0xe2b7,
+    SCC_SHIP = 0xe2b8,
+    SCC_SUPERSCRIPT_M1 = 0xe2b9,
+    SCC_SMALL_UP_ARROW = 0xe2bc,
+    SCC_SMALL_DOWN_ARROW = 0xe2bd,
+}

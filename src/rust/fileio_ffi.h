@@ -6,6 +6,7 @@
 #include "../fileio_type.h"
 #include "byte_span_ffi.h"
 #include "call_ffi.h"
+#include "string_services.h"
 /** Receives the bytes of a path during the call that produced it. */
 using OpenTTDPathSink = void (OPENTTD_RUST_CALL *)(void *target, const uint8_t *bytes, size_t length) noexcept;
 /** Receives the step (0: an entry's status, 1: the next entry), the error code and the path of the error that ended a scan. */
@@ -41,8 +42,6 @@ uint8_t openttd_rust_tar_of_file(Subdirectory subdir, OpenTTDByteSpan name, Open
 uint8_t openttd_rust_tar_scanner_add_file(Subdirectory sd, OpenTTDByteSpan filename);
 uint32_t openttd_rust_tar_scanner_do_scan(uint8_t modes, OpenTTDScanFailed failed, void *target);
 }
-/** The bytes of a path or an extension. */
-inline OpenTTDByteSpan FileSpan(std::string_view text) { return {reinterpret_cast<const uint8_t *>(text.data()), text.size()}; }
 
 /** What a scan raised, kept in the frame of the facade that started it, because no exception crosses Rust. */
 struct ScanException {

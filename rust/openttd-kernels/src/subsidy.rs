@@ -58,17 +58,18 @@ use crate::{
 pub struct Cargo {
     pub data: *mut u32,
 }
-#[repr(C)]
-pub struct Services {
-    pub shared: *const crate::services::Services,
-    pub town: *const crate::town::Leaves,
-    pub industry: *const crate::industry::Services,
-    pub duration: extern "C" fn() -> u16,
-    /// `_settings_game.difficulty.subsidy_multiplier`.
-    pub multiplier: extern "C" fn() -> u8,
-    pub manual_pax: extern "C" fn() -> bool,
-    pub any_manual: extern "C" fn() -> bool,
-    pub dirty: extern "C" fn(),
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The tables and leaves of the subsidies.
+    "OpenTTDSubsidyServices" ["subsidy"] => pub struct Services {
+        pub any_manual: extern "C" fn() -> bool,
+        pub dirty: extern "C" fn(),
+        pub duration: extern "C" fn() -> u16,
+        pub industry: *const crate::industry::Services,
+        pub manual_pax: extern "C" fn() -> bool,
+        pub shared: *const crate::services::Services,
+        pub town: *const crate::town::Leaves,
+    }
 }
 /// `Industry::Get(index)->part_of_subsidy`.
 fn industry_part_of_subsidy(index: IndustryID) -> PartsOfSubsidy {
@@ -259,7 +260,7 @@ impl Services {
             StringID::from_base(
                 STR_NEWS_SERVICE_SUBSIDY_AWARDED_HALF
                     .base()
-                    .wrapping_add(u32::from((self.multiplier)())),
+                    .wrapping_add(u32::from(self.shared().settings().subsidy_multiplier())),
             ),
             &parameters,
         );
@@ -810,16 +811,6 @@ crate::abi::layouts! {
     fn abi_layout;
     "Source" ["probe"] => crate::source_type::Source { id, r#type => type, };
     "OpenTTDSubsidyCargo" ["probe"] => Cargo { data, };
-    "OpenTTDSubsidyServices" ["probe"] => Services {
-        shared,
-        town,
-        industry,
-        duration,
-        multiplier,
-        manual_pax,
-        any_manual,
-        dirty,
-    };
 }
 
 #[cfg(test)]
@@ -835,6 +826,7 @@ mod tests {
     use crate::news_func::testing::{Effect, Param, encoded, formatted, take};
     use crate::news_type::{AdviceType, NewsFlags, NewsReference, NewsStyle, NewsType};
     use crate::script_event_types::ScriptEvent;
+    use crate::settings_type::SettingAddresses;
     use crate::strings_type::StringID;
     use crate::subsidy_base::fixture::TestSubsidies;
     use crate::subsidy_type::SubsidyID;
@@ -842,8 +834,7 @@ mod tests {
         STR_COMPANY_NAME, STR_INDUSTRY_NAME, STR_NEWS_SERVICE_SUBSIDY_AWARDED_HALF,
         STR_NEWS_SERVICE_SUBSIDY_OFFERED, STR_TOWN_NAME,
     };
-    use crate::test_tables::unreachable0;
-    use std::ptr;
+    use crate::test_kit::leak;
 
     /// `CargoSpec::Get(cargo)->name` is `0x300 + cargo` for the cargoes the tests name.
     fn cargo_names(cargoes: &[u8]) -> TestCargoRegistry {
@@ -863,20 +854,19 @@ mod tests {
     extern "C" fn duration() -> u16 {
         2
     }
-    extern "C" fn multiplier() -> u8 {
-        3
-    }
     fn services() -> Services {
-        let shared = Box::leak(Box::new(crate::test_tables::SHARED));
+        let shared = leak(crate::services::Services {
+            settings: leak(SettingAddresses {
+                subsidy_multiplier: leak(3),
+                ..SettingAddresses::NULL
+            }),
+            ..crate::test_tables::SHARED
+        });
         Services {
-            shared,
-            town: ptr::null(),
-            industry: ptr::null(),
-            duration,
-            multiplier,
-            manual_pax: unreachable0,
-            any_manual: unreachable0,
             dirty: nothing,
+            duration,
+            shared,
+            ..Services::TEST_TABLE
         }
     }
     fn subsidy_news(headline: Vec<u8>) -> Effect {

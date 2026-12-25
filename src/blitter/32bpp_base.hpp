@@ -13,22 +13,12 @@
 #include "base.hpp"
 #include "../gfx_func.h"
 #include "../palette_func.h"
+#include "../rust/blitter_adapter.hpp"
 
-/** Base for all 32bpp blitters. */
-class Blitter_32bppBase : public Blitter {
+/** Base for all 32bpp blitters: the forwarding class, and the colour functions for those that are C++. */
+class Blitter_32bppBase : public RustBlitter {
 public:
-	uint8_t GetScreenDepth() override { return 32; }
-	void *MoveTo(void *video, int x, int y) override;
-	void SetPixel(void *video, int x, int y, PixelColour colour) override;
-	void DrawLine(void *video, int x, int y, int x2, int y2, int screen_width, int screen_height, PixelColour colour, int width, int dash) override;
-	void DrawRect(void *video, int width, int height, PixelColour colour) override;
-	void CopyFromBuffer(void *video, const void *src, int width, int height) override;
-	void CopyToBuffer(const void *video, void *dst, int width, int height) override;
-	void CopyImageToBuffer(const void *video, void *dst, int width, int height, int dst_pitch) override;
-	void ScrollBuffer(void *video, int &left, int &top, int &width, int &height, int scroll_x, int scroll_y) override;
-	size_t BufferSize(uint width, uint height) override;
-	void PaletteAnimate(const Palette &palette) override;
-	Blitter::PaletteAnimation UsePaletteAnimation() override;
+	using RustBlitter::RustBlitter;
 
 	/**
 	 * Look up the colour in the current palette.
@@ -79,21 +69,6 @@ public:
 	}
 
 	/**
-	 * Compose a colour based on Pixel value, alpha value, and the current pixel value.
-	 * Handles fully transparent and solid pixels in a special (faster) way.
-	 */
-	static inline Colour ComposeColourPA(Colour colour, uint a, Colour current)
-	{
-		if (a == 0) return current;
-		if (a >= 255) {
-			colour.a = 255;
-			return colour;
-		}
-
-		return ComposeColourPANoCheck(colour, a, current);
-	}
-
-	/**
 	 * Make a pixel looks like it is transparent.
 	 * @param colour the colour already on the screen.
 	 * @param nom the amount of transparency, nominator, makes colour lighter.
@@ -120,18 +95,6 @@ public:
 	{
 		/* Magic-numbers are ~66% of those used in MakeGrey() */
 		return ((r * 13063) + (g * 25647) + (b * 4981)) / 65536;
-	}
-
-	/**
-	 * Make a colour dark grey, for specialized 32bpp remapping.
-	 * @param colour the colour to make dark.
-	 * @return the new colour, now darker.
-	 */
-	static inline Colour MakeDark(Colour colour)
-	{
-		uint8_t d = MakeDark(colour.r, colour.g, colour.b);
-
-		return Colour(d, d, d);
 	}
 
 	/**

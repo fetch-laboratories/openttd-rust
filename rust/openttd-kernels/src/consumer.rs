@@ -9,22 +9,8 @@
 //! retains the borrowed views, the diagnostics and the cursor commit.
 
 use crate::services_assert::{native_assert, native_check};
-/// `StringConsumer::SeparatorUsage`.
-#[repr(transparent)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct SeparatorUsage(i32);
-impl SeparatorUsage {
-    /// Read all consecutive separators, and include them all in the result
-    pub const READ_ALL_SEPARATORS: Self = Self(0);
-    /// Read one separator, and include it in the result
-    pub const READ_ONE_SEPARATOR: Self = Self(1);
-    /// Keep the separator in the data as next value to be read.
-    pub const KEEP_SEPARATOR: Self = Self(2);
-    /// Read and discard one separator, do not include it in the result.
-    pub const SKIP_ONE_SEPARATOR: Self = Self(3);
-    /// Read and discard all consecutive separators, do not include any in the result.
-    pub const SKIP_ALL_SEPARATORS: Self = Self(4);
-}
+use openttd_core::string_consumer;
+pub use openttd_core::string_consumer::{SeparatorResult, SeparatorUsage};
 
 /// Bounded read/skip decision with a cursor commit performed only after logging.
 #[repr(C)]
@@ -53,15 +39,6 @@ pub struct MatchResult {
     pub length: usize,
     /// One if the prefix matches, including an empty prefix at end.
     pub matched: u8,
-}
-
-/// Separator policies distinguish returned bytes from cursor advancement.
-#[repr(C)]
-pub struct SeparatorResult {
-    /// Length of the view returned by peek/read.
-    pub result_length: usize,
-    /// Bytes consumed by read/skip.
-    pub consumed_length: usize,
 }
 
 /// `Peek`, `Skip` and `Read`'s clamping: `requested` is `npos` (`usize::MAX`) for
@@ -128,34 +105,21 @@ pub fn read_utf8_if(bytes: &[u8], c: u32) -> usize {
 /// not found.
 pub fn find(bytes: &[u8], str: &[u8]) -> usize {
     native_assert!(!str.is_empty());
-    if str.is_empty() {
-        /* An empty string is found at the start. */
-        return 0;
-    }
-    bytes
-        .windows(str.len())
-        .position(|window| window == str)
-        .unwrap_or(usize::MAX)
+    string_consumer::find(bytes, str)
 }
 
 /// `StringConsumer::FindCharIn`: find first occurrence of any 8-bit char in `chars`;
 /// `npos` (`usize::MAX`) if not found.
 pub fn find_char_in(bytes: &[u8], chars: &[u8]) -> usize {
     native_assert!(!chars.is_empty());
-    bytes
-        .iter()
-        .position(|byte| chars.contains(byte))
-        .unwrap_or(usize::MAX)
+    string_consumer::find_char_in(bytes, chars)
 }
 
 /// `StringConsumer::FindCharNotIn`: find first occurrence of any 8-bit char not in
 /// `chars`; `npos` (`usize::MAX`) if not found.
 pub fn find_char_not_in(bytes: &[u8], chars: &[u8]) -> usize {
     native_assert!(!chars.is_empty());
-    bytes
-        .iter()
-        .position(|byte| !chars.contains(byte))
-        .unwrap_or(usize::MAX)
+    string_consumer::find_char_not_in(bytes, chars)
 }
 
 /// `StringConsumer::PeekCharIfIn`: check whether the next 8-bit char is in `chars`.
@@ -188,37 +152,8 @@ pub fn peek_char_if_not_in(bytes: &[u8], chars: &[u8]) -> ByteResult {
 /// `PeekUntil`'s result and `ReadUntil` and `SkipUntil`'s consumed length for the
 /// separator `str` and usage `sep`.
 pub fn until(bytes: &[u8], str: &[u8], sep: SeparatorUsage) -> SeparatorResult {
-    let start = find(bytes, str);
-    if start == usize::MAX {
-        return SeparatorResult {
-            result_length: bytes.len(),
-            consumed_length: bytes.len(),
-        };
-    }
-    let mut end = start;
-    match sep {
-        SeparatorUsage::READ_ALL_SEPARATORS | SeparatorUsage::SKIP_ALL_SEPARATORS => {
-            while bytes[end..].starts_with(str) {
-                end += str.len();
-            }
-        }
-        SeparatorUsage::READ_ONE_SEPARATOR | SeparatorUsage::SKIP_ONE_SEPARATOR => {
-            end += str.len();
-        }
-        // KEEP_SEPARATOR, and any other value, take the original `default`.
-        SeparatorUsage::KEEP_SEPARATOR | SeparatorUsage(_) => {}
-    }
-    SeparatorResult {
-        result_length: if matches!(
-            sep,
-            SeparatorUsage::READ_ALL_SEPARATORS | SeparatorUsage::READ_ONE_SEPARATOR
-        ) {
-            end
-        } else {
-            start
-        },
-        consumed_length: end,
-    }
+    native_assert!(!str.is_empty());
+    string_consumer::until(bytes, str, sep)
 }
 
 crate::abi::layouts! {
@@ -411,7 +346,7 @@ pub unsafe extern "C" fn openttd_rust_consumer_separator(
     let bytes = unsafe { crate::utf8::borrow(data, length) };
     // SAFETY: The byte-span contract of this function.
     let pattern = unsafe { crate::utf8::borrow(pattern, pattern_length) };
-    until(bytes, pattern, SeparatorUsage(policy))
+    until(bytes, pattern, SeparatorUsage::from_underlying(policy))
 }
 
 /// The integer reads of the C++ `StringConsumer` glue over the production Rust parsers, for

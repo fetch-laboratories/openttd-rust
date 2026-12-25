@@ -20,16 +20,7 @@ struct Industry;
 struct OpenTTDIndustryServices;
 /** The contiguous scalar data of a native stack CargoArray. */
 struct OpenTTDSubsidyCargo { uint32_t *data; };
-struct OpenTTDSubsidyServices {
-	const OpenTTDSharedServices * shared;
-	const OpenTTDTownLeaves * town;
-	const OpenTTDIndustryServices * industry;
-	uint16_t (*duration)() noexcept OPENTTD_SERVICE_DEFAULT(duration);
-	uint8_t (*multiplier)() noexcept OPENTTD_SERVICE_DEFAULT(multiplier);
-	bool (*manual_pax)() noexcept OPENTTD_SERVICE_DEFAULT(manual_pax);
-	bool (*any_manual)() noexcept OPENTTD_SERVICE_DEFAULT(any_manual);
-	void (*dirty)() noexcept OPENTTD_SERVICE_DEFAULT(dirty);
-};
+struct OpenTTDSubsidyServices;
 extern "C" {
 struct RustPoolCore *openttd_rust_subsidy_pool();
 void openttd_rust_subsidy_rebuild();

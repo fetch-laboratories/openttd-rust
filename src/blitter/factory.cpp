@@ -9,6 +9,7 @@
 
 #include "../stdafx.h"
 #include "../gfx_func.h"
+#include "../palette_func.h"
 #include "../settings_type.h"
 #include "../spritecache.h"
 #include "../video/video_driver.hpp"
@@ -19,9 +20,6 @@
 #		include "32bpp_anim_sse4.hpp"
 #	endif /* WITH_SSE */
 #	include "32bpp_anim.hpp"
-#	ifdef WITH_OPENGL
-#		include "40bpp_anim.hpp"
-#	endif /* WITH_OPENGL */
 #endif /* DEDICATED */
 #include "../rust/blitter_adapter.hpp"
 #include "../rust/blitter_table.h"
@@ -31,9 +29,12 @@
 
 /** The state outside the blitters that Rust reads, and what this build has. */
 static const OpenTTDBlitterServices _rust_blitter_services{
+	.cur_palette = &_cur_palette,
+	.get_anim_buffer = []() noexcept { return VideoDriver::GetInstance()->GetAnimBuffer(); },
 	.get_non_sprite = [](uint32_t sprite, uint8_t type) noexcept { return GetNonSprite(sprite, static_cast<SpriteType>(type)); },
 	.has_anim_buffer = []() noexcept -> uint8_t { return VideoDriver::GetInstance() == nullptr || VideoDriver::GetInstance()->HasAnimBuffer(); },
 	.screen = &_screen,
+	.screen_disable_anim = &_screen_disable_anim,
 	.settings = &_rust_setting_addresses,
 #ifdef WITH_COCOA
 	.with_cocoa = true,
@@ -74,8 +75,6 @@ static std::unique_ptr<Blitter> CreateBlitter(OpenTTDBlitterKind kind)
 	switch (kind) {
 #ifndef DEDICATED
 		case OpenTTDBlitterKind::Bpp32Anim: return std::make_unique<Blitter_32bppAnim>();
-		case OpenTTDBlitterKind::Bpp32Optimized: return std::make_unique<Blitter_32bppOptimized>();
-		case OpenTTDBlitterKind::Bpp32Simple: return std::make_unique<Blitter_32bppSimple>();
 #	ifdef WITH_SSE
 		case OpenTTDBlitterKind::Bpp32Sse2: return std::make_unique<Blitter_32bppSSE2>();
 		case OpenTTDBlitterKind::Bpp32Sse2Anim: return std::make_unique<Blitter_32bppSSE2_Anim>();
@@ -83,9 +82,6 @@ static std::unique_ptr<Blitter> CreateBlitter(OpenTTDBlitterKind kind)
 		case OpenTTDBlitterKind::Bpp32Sse4Anim: return std::unique_ptr<Blitter>(static_cast<Blitter_32bppSSE2_Anim *>(new Blitter_32bppSSE4_Anim()));
 		case OpenTTDBlitterKind::Bpp32Ssse3: return std::make_unique<Blitter_32bppSSSE3>();
 #	endif /* WITH_SSE */
-#	ifdef WITH_OPENGL
-		case OpenTTDBlitterKind::Bpp40Anim: return std::make_unique<Blitter_40bppAnim>();
-#	endif /* WITH_OPENGL */
 #endif /* DEDICATED */
 		default: return std::make_unique<RustBlitter>(kind);
 	}

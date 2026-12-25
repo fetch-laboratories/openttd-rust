@@ -797,7 +797,7 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
                 (["rust/openttd-kernels/Cargo.toml"], "true"),
                 (["rust/openttd-kernels/build.rs"], "true"),
                 (["rust/openttd-strgen/src/lib.rs"], "true"),
-                (["src/strgen/strgen.cpp"], "true"),
+                (["src/strgen/strgen_base.cpp"], "true"),
                 (["Cargo.lock"], "true"),
                 ([".cargo/config.toml"], "true"),
                 (["tools/check-rust-platform.py"], "true"),

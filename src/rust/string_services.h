@@ -3,6 +3,12 @@
 #ifndef RUST_STRING_SERVICES_H
 #define RUST_STRING_SERVICES_H
 #include <string>
+#include <string_view>
+#include "byte_span_ffi.h"
+/** The bytes of a text, for a call that keeps none of them. */
+inline OpenTTDByteSpan RustByteSpan(std::string_view text) { return {reinterpret_cast<const uint8_t *>(text.data()), text.size()}; }
+/** The text of the bytes that Rust lends. */
+inline std::string_view RustByteSpanView(OpenTTDByteSpan span) { return {reinterpret_cast<const char *>(span.data), span.size}; }
 inline void RustStringAppend(void *text, const uint8_t *data, size_t size) noexcept
 {
 	static_cast<std::string *>(text)->append(reinterpret_cast<const char *>(data), size);

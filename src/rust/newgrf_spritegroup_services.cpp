@@ -168,7 +168,6 @@ const OpenTTDSpriteGroupServices &GetRustSpriteGroupServices() noexcept
 		.begin_resolve = [](NewGRFProfiler *p, OpenTTDResolverObject *ro) noexcept { WithResolver(ro, [&](ResolverObject &object) { p->BeginResolve(object); }); },
 		.divide = IntDivide,
 		.end_resolve = [](NewGRFProfiler *p, const OpenTTDResolverResult *result) noexcept { p->EndResolve(NativeResult(*result)); },
-		.global = &GetRustGlobalVariableServices(),
 		.house = &GetHouseResolverServices(),
 		.industry = &GetIndustryResolverServices(),
 		.native = [](const SpriteGroup *g, OpenTTDResolverObject *ro) noexcept { return WithResolver(ro, [&](ResolverObject &object) { return RustResult(static_cast<const NativeSpriteGroup *>(g)->Resolve(object)); }); },
@@ -180,17 +179,10 @@ const OpenTTDSpriteGroupServices &GetRustSpriteGroupServices() noexcept
 		.resolver_binding = ResolverBinding,
 		.scope = [](ResolverObject *ro, uint8_t scope, uint8_t relative) noexcept { return ro->GetScope(static_cast<VarSpriteGroupScope>(scope), relative); },
 		.scope_binding = ScopeBinding,
-		.storage = &GetRustStorageServices(),
+		.shared = &GetRustSharedServices(),
 		.store_psa = [](ScopeResolver *s, uint32_t reg, int32_t value) noexcept { s->StorePSA(reg, value); },
 		.variable = [](const ScopeResolver *s, uint8_t var, uint32_t param, bool *available) noexcept { return s->GetVariable(var, param, *available); },
 		.vehicle = &GetRustVehicleResolverServices(),
-	};
-	return services;
-}
-const OpenTTDGlobalVariableServices &GetRustGlobalVariableServices() noexcept
-{
-	static const OpenTTDGlobalVariableServices services{
-		.shared = &GetRustSharedServices(),
 	};
 	return services;
 }

@@ -62,18 +62,6 @@ impl StringID {
     pub const INVALID_STRING_ID: Self = Self(0xFFFF);
 }
 
-/// Native `TextDirection`, retaining every underlying `u8` value.
-#[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TextDirection(u8);
-
-impl TextDirection {
-    /// Text is written left-to-right by default
-    pub const TD_LTR: Self = Self(0);
-    /// Text is written right-to-left by default
-    pub const TD_RTL: Self = Self(1);
-}
-
 /// Native `StringTab`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

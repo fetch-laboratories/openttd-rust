@@ -1,6 +1,6 @@
 --- /dev/null
 +++ b/capture.in
-@@ -0,0 +1,376 @@
+@@ -0,0 +1,484 @@
 +/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 +/** @file capture.cpp Original-only observations of the blitters, their sprite encoders and the colour functions of palette.cpp. */
 +#include "stdafx.h"
@@ -11,6 +11,7 @@
 +#include "spritecache.h"
 +#include "string_func.h"
 +#include "zoom_func.h"
++#include "video/video_driver.hpp"
 +#include "table/palettes.h"
 +#include <algorithm>
 +#include <cctype>
@@ -28,6 +29,7 @@
 +ScriptConfigSettings::ScriptConfigSettings() {}
 +ScriptConfigSettings::~ScriptConfigSettings() {}
 +int _debug_driver_level;
++int _debug_misc_level;
 +void DebugPrint(std::string_view, int, std::string &&) {}
 +void NOT_REACHED(const std::source_location) { abort(); }
 +void AssertFailedError(std::string_view expression, const std::source_location location)
@@ -60,6 +62,43 @@
 +	}
 +	void Fill(std::vector<uint8_t> &bytes) { for (uint8_t &b : bytes) b = this->Next() >> 11; }
 +};
++
++/** The animation buffer of the video driver, which has none while this is empty. */
++static std::vector<uint8_t> _anim;
++/** Whether NewAnim() makes a buffer. */
++static bool _has_anim;
++
++/** Start a new animation buffer, in which about half of the pixels have no index. */
++static void NewAnim(size_t pixels, uint32_t seed)
++{
++	_anim.clear();
++	Input input(seed + 1000);
++	for (size_t i = 0; _has_anim && i < pixels; i++) {
++		uint32_t value = input.Next();
++		_anim.push_back((value & 0x100000) != 0 ? value >> 11 : 0);
++	}
++}
++
++/** The part of the video driver that 40bpp-anim uses. */
++class AnimDriver : public VideoDriver {
++public:
++	std::string_view GetName() const override { return "capture"; }
++	std::optional<std::string_view> Start(const StringList &) override { return std::nullopt; }
++	void Stop() override {}
++	void MakeDirty(int, int, int, int) override {}
++	void MainLoop() override {}
++	bool ChangeResolution(int, int) override { return false; }
++	bool ToggleFullscreen(bool) override { return false; }
++	bool HasAnimBuffer() override { return true; }
++	uint8_t *GetAnimBuffer() override { return _anim.empty() ? nullptr : _anim.data(); }
++};
++
++/** Reaches the private DriverFactoryBase::GetActiveDriver, as an explicit instantiation may name it. */
++template <auto Tget> struct ActiveDriverAccess {
++	friend std::unique_ptr<Driver> &ActiveDriver(Driver::Type type) { return Tget(type); }
++};
++std::unique_ptr<Driver> &ActiveDriver(Driver::Type type);
++template struct ActiveDriverAccess<&DriverFactoryBase::GetActiveDriver>;
 +
 +/** FNV-1a of 64 bits. */
 +struct Digest {
@@ -177,13 +216,13 @@
 +	}
 +}
 +
-+static void Draws(Blitter *blitter, const char *name)
++static void Draws(Blitter *blitter, const char *name, uint sprites = std::size(SPRITES))
 +{
 +	const uint bytes = blitter->GetScreenDepth() / 8;
 +	uint8_t remap[256];
 +	for (uint i = 0; i < 256; i++) remap[i] = i * 73 + 41;
 +	SetZoomRange(ZoomLevel::Min, ZoomLevel::Max);
-+	for (uint index = 0; index < std::size(SPRITES); index++) {
++	for (uint index = 0; index < sprites; index++) {
 +		const Collection collection(index);
 +		VectorAllocator allocator;
 +		const Sprite *sprite = blitter->Encode(SpriteType::Normal, collection.sprites, allocator);
@@ -201,6 +240,8 @@
 +					const int pitch = width + 11;
 +					std::vector<uint8_t> screen(pitch * (height + 4) * bytes);
 +					Input(mode * 64 + sides + 7).Fill(screen);
++					NewAnim(pitch * (height + 4), mode * 64 + sides + 7);
++					_screen.dst_ptr = screen.data();
 +					Blitter::BlitterParams bp;
 +					bp.sprite = sprite->data;
 +					bp.remap = mode == 0 || mode == 5 ? nullptr : remap;
@@ -216,6 +257,7 @@
 +					bp.pitch = pitch;
 +					blitter->Draw(&bp, static_cast<BlitterMode>(mode), zoom);
 +					digest.Bytes(screen.data(), screen.size());
++					digest.Bytes(_anim.data(), _anim.size());
 +				}
 +				printf(" %016llx", (unsigned long long)digest.value);
 +			}
@@ -230,12 +272,19 @@
 +	explicit Screen(Blitter *blitter, uint seed) : pixels(48 * 30 * std::max(1, blitter->GetScreenDepth() / 8))
 +	{
 +		Input(seed).Fill(this->pixels);
++		NewAnim(48 * 30, seed);
 +		_screen.dst_ptr = this->pixels.data();
 +		_screen.pitch = 48;
 +		_screen.width = 40;
 +		_screen.height = 30;
 +	}
 +	void *At(int x, int y) { return this->pixels.data() + (x + y * 48) * this->pixels.size() / (48 * 30); }
++	/** Add the screen and the animation buffer to a digest. */
++	void AddTo(Digest &digest) const
++	{
++		digest.Bytes(this->pixels.data(), this->pixels.size());
++		digest.Bytes(_anim.data(), _anim.size());
++	}
 +};
 +
 +static const int LINES[][4] = {
@@ -244,12 +293,24 @@
 +	{-25, -9, 60, 41}, {60, 41, -25, -9}, {-9, -70, 50, 90}, {50, 90, -9, -70}, {-20, 10, -4, 12}, {41, 3, 90, 9}, {3, -40, 9, -2}, {8, 31, 9, 80}, {-1000, 5, 1000, 25}, {7, -2000, 25, 1500},
 +};
 +
-+static void Calls(Blitter *blitter, const char *name)
-+{
-+	auto print = [&](const std::string &call, const Digest &digest) { printf("call-%s %s %016llx\n", name, call.c_str(), (unsigned long long)digest.value); };
++/** The calls of one blitter, whose name in the stream is `name`. */
++struct Calls {
++	Blitter *blitter;
++	const char *name;
 +
++	void print(const std::string &call, const Digest &digest) { printf("call-%s %s %016llx\n", this->name, call.c_str(), (unsigned long long)digest.value); }
++	void Properties();
++	void Lines();
++	void Rectangles();
++	void Copies();
++	void Scrolls();
++	void PaletteAnimates();
++};
++
++void Calls::Properties()
++{
 +	printf("call-%s traits %d %d %d %d %u %s\n", name, blitter->GetScreenDepth(), blitter->Is32BppSupported(), to_underlying(blitter->UsePaletteAnimation()), blitter->NeedsAnimationBuffer(), blitter->GetSpriteAlignment(), std::string(blitter->GetName()).c_str());
-+	printf("call-%s sizes %zu %zu %zu\n", name, blitter->BufferSize(0, 9), blitter->BufferSize(13, 7), blitter->BufferSize(65535, 65537));
++	printf("call-%s sizes %zu %zu %zu\n", name, blitter->BufferSize(0, 9), blitter->BufferSize(13, 7), blitter->BufferSize(40000, 20000));
 +
 +	printf("call-%s move-to", name);
 +	for (auto [x, y] : {std::pair{0, 0}, {3, 4}, {-2, 5}, {7, -1}}) {
@@ -258,7 +319,10 @@
 +		if (at == nullptr) { printf(" null"); } else { printf(" %td", static_cast<uint8_t *>(at) - static_cast<uint8_t *>(screen.At(20, 10))); }
 +	}
 +	printf("\n");
++}
 +
++void Calls::Lines()
++{
 +	for (uint i = 0; i < std::size(LINES); i++) {
 +		const auto &l = LINES[i];
 +		Digest digest;
@@ -266,26 +330,29 @@
 +			for (int dash : {0, 1, 3, 5}) {
 +				Screen screen(blitter, i * 32 + width);
 +				blitter->DrawLine(screen.At(0, 0), l[0], l[1], l[2], l[3], 40, 30, PixelColour(i * 9 + width), width, dash);
-+				digest.Bytes(screen.pixels.data(), screen.pixels.size());
++				screen.AddTo(digest);
 +			}
 +		}
 +		print("line-" + std::to_string(i), digest);
 +	}
++}
 +
++void Calls::Rectangles()
++{
 +	for (auto [width, height] : {std::pair{1, 1}, {7, 3}, {33, 1}, {2, 19}}) {
 +		const std::string size = std::to_string(width) + "x" + std::to_string(height);
 +		Digest rect;
 +		{
 +			Screen screen(blitter, width);
 +			blitter->DrawRect(screen.At(4, 5), width, height, PixelColour(0xB7));
-+			rect.Bytes(screen.pixels.data(), screen.pixels.size());
++			screen.AddTo(rect);
 +		}
 +		print("rect-" + size, rect);
 +		for (PaletteID pal : {802, 803, 775}) {
 +			Screen screen(blitter, pal);
 +			blitter->DrawColourMappingRect(screen.At(4, 5), width, height, pal);
 +			Digest mapping;
-+			mapping.Bytes(screen.pixels.data(), screen.pixels.size());
++			screen.AddTo(mapping);
 +			print("mapping-" + size + "-" + std::to_string(pal), mapping);
 +		}
 +	}
@@ -294,44 +361,53 @@
 +		Screen screen(blitter, 77);
 +		for (int i = 0; i < 25; i++) blitter->SetPixel(screen.At(2, 1), i + 3, i, PixelColour(i * 11));
 +		Digest digest;
-+		digest.Bytes(screen.pixels.data(), screen.pixels.size());
++		screen.AddTo(digest);
 +		print("pixels", digest);
 +	}
++}
 +
++void Calls::Copies()
++{
 +	for (auto [width, height] : {std::pair{1, 4}, {3, 5}, {8, 1}, {13, 9}, {0, 3}, {5, 0}}) {
 +		const std::string size = std::to_string(width) + "x" + std::to_string(height);
 +		Screen screen(blitter, width + 90);
-+		std::vector<uint8_t> buffer(1024, 0x5A);
++		std::vector<uint8_t> buffer(1024 * std::max(1, blitter->GetScreenDepth() / 8), 0x5A);
 +		blitter->CopyToBuffer(screen.At(6, 7), buffer.data(), width, height);
 +		Digest to, from, image;
 +		to.Bytes(buffer.data(), buffer.size());
 +		print("copy-to-" + size, to);
 +		blitter->CopyFromBuffer(screen.At(11, 9), buffer.data(), width, height);
-+		from.Bytes(screen.pixels.data(), screen.pixels.size());
++		screen.AddTo(from);
 +		print("copy-from-" + size, from);
 +		std::ranges::fill(buffer, 0xA5);
 +		blitter->CopyImageToBuffer(screen.At(6, 7), buffer.data(), width, height, 60);
 +		image.Bytes(buffer.data(), buffer.size());
 +		print("copy-image-" + size, image);
 +	}
++}
 +
++void Calls::Scrolls()
++{
 +	for (int scroll_y : {-4, 0, 5}) {
 +		for (int scroll_x : {-7, 0, 6}) {
 +			Screen screen(blitter, 200);
 +			int left = 3, top = 2, width = 30, height = 21;
 +			blitter->ScrollBuffer(screen.At(0, 0), left, top, width, height, scroll_x, scroll_y);
 +			Digest digest;
-+			digest.Bytes(screen.pixels.data(), screen.pixels.size());
++			screen.AddTo(digest);
 +			print("scroll:" + std::to_string(scroll_x) + ":" + std::to_string(scroll_y) + " " + std::to_string(left) + " " + std::to_string(top) + " " + std::to_string(width) + " " + std::to_string(height), digest);
 +		}
 +	}
++}
 +
++void Calls::PaletteAnimates()
++{
 +	{
 +		Screen screen(blitter, 300);
 +		blitter->PaletteAnimate(_palette);
 +		blitter->PostResize();
 +		Digest digest;
-+		digest.Bytes(screen.pixels.data(), screen.pixels.size());
++		screen.AddTo(digest);
 +		print("palette-animate", digest);
 +	}
 +}
@@ -366,14 +442,46 @@
 +	}
 +}
 +
++/** Every observation of a blitter that is the current one. */
++static void Everything(Blitter *blitter, const char *name)
++{
++	Encodes(blitter, name);
++	if (blitter->GetScreenDepth() != 0) Draws(blitter, name);
++	Calls calls{blitter, name};
++	calls.Properties();
++	calls.Lines();
++	calls.Rectangles();
++	calls.Copies();
++	calls.Scrolls();
++	calls.PaletteAnimates();
++}
++
 +int main()
 +{
-+	for (const char *name : {"null", "8bpp-simple", "8bpp-optimized"}) {
-+		Blitter *blitter = BlitterFactory::SelectBlitter(name);
-+		Encodes(blitter, name);
-+		if (blitter->GetScreenDepth() != 0) Draws(blitter, name);
-+		Calls(blitter, name);
++	/* Not the fixed palette, in which a colour is looked up by its nearest index. */
++	Input colours(4242);
++	for (uint i = 1; i < 256; i++) _cur_palette.palette[i].data = colours.Next() | 0xFF000000;
++
++	for (const char *name : {"null", "8bpp-simple", "8bpp-optimized", "32bpp-simple", "32bpp-optimized"}) {
++		Everything(BlitterFactory::SelectBlitter(name), name);
 +	}
++
++	ActiveDriver(Driver::DT_VIDEO) = std::make_unique<AnimDriver>();
++	Blitter *blitter = BlitterFactory::SelectBlitter("40bpp-anim");
++	_has_anim = true;
++	Everything(blitter, "40bpp-anim");
++	/* A giant screenshot. The copies and the scrolling assert that there is none. */
++	_screen_disable_anim = true;
++	Draws(blitter, "40bpp-anim:disabled");
++	Calls disabled{blitter, "40bpp-anim:disabled"};
++	disabled.Lines();
++	disabled.Rectangles();
++	_screen_disable_anim = false;
++	/* The driver has no buffer. The other calls need one. */
++	_has_anim = false;
++	Draws(blitter, "40bpp-anim:bare", 3);
++	Calls{blitter, "40bpp-anim:bare"}.Copies();
++
 +	Colours_();
 +	return 0;
 +}

@@ -1,8 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `storage_sl.cpp`: code handling saving and loading of persistent storages. The rows are
 //! the records of the persistent storage pool (`newgrf_storage.rs`), which the table
-//! addresses in place; a record is created through the storage table's indexed allocation
-//! and read or written only between codec calls.
+//! addresses in place, read or written only between codec calls.
 
 use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{SaveLoad, SaveLoadCompat, slc_var, sle_condarr, sle_condvar};
@@ -10,27 +9,27 @@ use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::{
     OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt, next_row, set_array_index,
-    shared_services,
 };
+use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_storage::{
-    PersistentStorageID, PersistentStorageRecord, PersistentStorageRef, Services,
+    PersistentStorage, PersistentStorageID, PersistentStorageRef, STORAGE_POOL,
 };
-use crate::pool::PoolId;
 use crate::services_assert::native_assert;
+use crate::tile_type::TileIndex;
 use std::mem::offset_of;
 
 /// Description of the data to save and load in `PersistentStorage`.
 static STORAGE_DESC: [SaveLoad; 3] = [
     sle_condvar(
         b"grfid",
-        offset_of!(PersistentStorageRecord, base.grfid),
+        offset_of!(PersistentStorage, grfid),
         VarTypes::SLE_UINT32,
         SaveLoadVersion::SLV_6,
         SaveLoadVersion::SL_MAX_VERSION,
     ),
     sle_condarr(
         b"storage",
-        offset_of!(PersistentStorageRecord, storage),
+        offset_of!(PersistentStorage, storage),
         VarTypes::SLE_UINT32,
         16,
         SaveLoadVersion::SLV_161,
@@ -38,7 +37,7 @@ static STORAGE_DESC: [SaveLoad; 3] = [
     ),
     sle_condarr(
         b"storage",
-        offset_of!(PersistentStorageRecord, storage),
+        offset_of!(PersistentStorage, storage),
         VarTypes::SLE_UINT32,
         256,
         SaveLoadVersion::SLV_EXTEND_PERSISTENT_STORAGE,
@@ -55,42 +54,25 @@ pub(super) struct PsacChunkHandler;
 /// The chunk of the persistent storages.
 pub(super) static PSAC: PsacChunkHandler = PsacChunkHandler;
 
-/// The storage table, which the sprite group table binds for the process.
-fn storage(services: &OpenTTDSaveLoadServices) -> &Services {
-    shared_services(services).sprite_groups().storage()
-}
-
 impl RustChunkHandler for PsacChunkHandler {
     chunk!(b"PSAC", CH_TABLE);
 
-    #[expect(unsafe_code, reason = "a slot load of the live storage pool")]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(services, &STORAGE_DESC, &STORAGE_SL_COMPAT)?;
-        let storage = storage(services);
 
         while let Some(index) = next_row(services)? {
-            native_assert!(PersistentStorageRef::can_allocate_item(storage));
-            // `new (PersistentStorageID(index)) PersistentStorage(0, GSF_INVALID, TileIndex{})`:
-            // the index converts to the ID's `uint32_t`, and the pool's indexed allocation
-            // rejects an index out of range, then one in use, before constructing.
-            let id = PersistentStorageID::from_base(index as u32);
-            if id >= PersistentStorageID::End {
-                return Err(corrupt(format!(
-                    "PersistentStorage index {} out of range ({})",
-                    id.index(),
-                    PersistentStorageID::End.index()
-                )));
-            }
-            // SAFETY: the pool's descriptor lives for the process; nothing changes the pool
-            // during the load.
-            let in_use = !unsafe { storage.pool().shell(id) }.is_null();
-            if in_use {
-                return Err(corrupt(format!(
-                    "PersistentStorage index {} already in use",
-                    id.index()
-                )));
-            }
-            let ps = (storage.new_storage_at)(id.base());
+            native_assert!(STORAGE_POOL.can_allocate(1));
+            // The row's index converts to the ID's `uint32_t`.
+            let ps = STORAGE_POOL
+                .allocate_at(PersistentStorageID::from_base(index as u32), |index| {
+                    PersistentStorage::new(
+                        index,
+                        0,
+                        GrfSpecFeature::GSF_INVALID,
+                        TileIndex::from_base(0),
+                    )
+                })
+                .map_err(corrupt)?;
             sl_object(services, ps.cast(), &slt)?;
         }
         Ok(())
@@ -106,17 +88,14 @@ impl RustChunkHandler for PsacChunkHandler {
     )]
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         sl_table_header(services, &STORAGE_DESC)?;
-        let storage = storage(services);
 
         /* Write the industries */
-        // SAFETY: the pool's descriptor lives for the process; nothing changes the pool
-        // during the save.
-        for (index, _, record) in unsafe { storage.pool().iter() } {
+        for (index, record) in STORAGE_POOL.iter_slots() {
             // SAFETY: a live slot's record is a live storage.
             let ps = unsafe { PersistentStorageRef::of_live(record) };
             ps.clear_changes();
             set_array_index(index as u32);
-            sl_object(services, ps.record().cast(), &STORAGE_DESC)?;
+            sl_object(services, record.cast(), &STORAGE_DESC)?;
         }
         Ok(())
     }

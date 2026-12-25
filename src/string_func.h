@@ -16,8 +16,6 @@
 
 #include "string_type.h"
 
-void strecpy(std::span<char> dst, std::string_view src);
-
 std::string FormatArrayAsHex(std::span<const uint8_t> data);
 
 void StrMakeValidInPlace(char *str, StringValidationSettings settings = StringValidationSetting::ReplaceWithQuestionMark);
@@ -29,8 +27,6 @@ void StrMakeValidInPlace(std::string &str, StringValidationSettings settings = S
 	StrMakeValidInPlace(str, settings);
 	return std::move(str);
 }
-
-bool strtolower(std::string &str, std::string::size_type offs = 0);
 
 [[nodiscard]] bool StrValid(std::span<const char> str);
 void StrTrimInPlace(std::string &str);

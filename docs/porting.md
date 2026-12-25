@@ -109,7 +109,7 @@ Changed bodies call each callee through its single shared binding, even while a 
   - `raw_field::record_accessors!` for every plain field reader and store of a record; `openttd_core::impl_enum_bitset!` for a flag set's methods (never raw `1 << x.0` shifts).
   - `pool::pool_record!` for a record in a `RecordPool` and its ID, `pool::pool_id!` for an ID alone.
   - `saveload::chunks::chunk!` for a chunk handler's ID and type, `saveload::descriptor::tables!` for a struct handler's tables, `saveload::next_row` for a chunk's rows.
-  - `abi::service_table!` for every new service table, and for an existing one a change touches.
+  - `abi::service_table!` for every new service table, and for an existing one a change touches. Four large ones (shared, session, world generation, NewGRF loading) shrink with every port and stay handwritten until #1400 PR 2 converts what is left of them.
   - `game_state::ServiceSlot` and `services::{ByteSpan, ffi_slice, ffi_slice_mut}`.
 - **Test kit:** Reuse `map_func::fixture::{TestMap, install, without_tiles}` for a test's map, `services_assert::isolate_test!` for a test that needs its own process, `test_kit::{FakeCost, FAKE_COMMAND_COSTS, ScopedTls}` and `test_tables::{noop*, const_*}`. Cargo runs each Rust test in a process of its own (`tools/test_processes.py`, #1440), so a new test takes no lock against other tests (`GLOBAL_LOCK`, `FixtureLock`).
 - **Style overrides:** Generic Rust style guidelines yield to [original vocabulary](#original-vocabulary), [fidelity](#fidelity), [where `unsafe` sits](#where-unsafe-sits) and [storage ports](#storage-ports).

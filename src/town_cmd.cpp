@@ -52,7 +52,9 @@
 #include "rust/services_station.h"
 #include "rust/services_landscape.h"
 #include "rust/settings_services.h"
+#include "rust/string_services.h"
 #include "rust/town_founding_ffi.h"
+#include "abi-table-town_founding.h"
 #include "rust/generation_services.hpp"
 #include "rust/house_ffi.h"
 #include "rust/town_command_ffi.h"
@@ -339,23 +341,22 @@ static_assert(INVALID_STRING_ID == 0xFFFF && MAX_LENGTH_TOWN_NAME_CHARS == 32);
 const OpenTTDTownFoundingServices &GetRustTownFoundingServices() noexcept
 {
 	static const OpenTTDTownFoundingServices services{
-		.shared = &GetRustSharedServices(),
-		.growth = &GetRustTownServices(),
-		.cost = &GetRustCommandCostServices(),
-		.initial_city_size = OpenTTDInitialCitySize,
-		.custom_number = OpenTTDCustomTownNumber,
-		.directory_rebuild = []() noexcept { InvalidateWindowData(WC_TOWN_DIRECTORY, 0, TDIWD_FORCE_REBUILD); },
 		.assert_random_context = OpenTTDAssertTownGenerationContext,
-		.initialize_cost = [](OpenTTDCommandCost *cost, int multiplier) noexcept { auto *native = reinterpret_cast<CommandCost *>(cost); *native = CommandCost(EXPENSES_OTHER, _price[PR_BUILD_TOWN]); native->MultiplyCost(multiplier); },
 		.command = &GetRustCommandServices(),
 		.commands = []() noexcept { return &GetRustTownCommandServices(); },
-		.money_deficit = [](OpenTTDTownFoundingFrame *frame, const OpenTTDCommandCost *cost) noexcept { frame->extra_money = reinterpret_cast<const CommandCost *>(cost)->GetCost(); },
-		.set_result = [](OpenTTDTownFoundingFrame *frame, uint16_t id) noexcept { frame->town_id = TownID(id); },
+		.cost = &GetRustCommandCostServices(),
+		.custom_number = OpenTTDCustomTownNumber,
+		.directory_rebuild = []() noexcept { InvalidateWindowData(WC_TOWN_DIRECTORY, 0, TDIWD_FORCE_REBUILD); },
 		.exchange_generating = OpenTTDExchangeGeneratingWorld,
-		.update_station_coords = []() noexcept { UpdateAllStationVirtCoords(); },
-		.set_progress = [](OpenTTDTownFoundingFrame *frame, uint total) noexcept { return RunGenerationProgress(frame, [total] { RustSetGeneratingWorldProgress(GWP_TOWN, total); }); },
-		.increase_progress = [](OpenTTDTownFoundingFrame *frame) noexcept { return RunGenerationProgress(frame, [] { RustIncreaseGeneratingWorldProgress(GWP_TOWN); }); },
+		.growth = &GetRustTownServices(),
+		.increase_progress = [](void *frame) noexcept { return RunGenerationProgress(static_cast<OpenTTDTownFoundingFrame *>(frame), [] { RustIncreaseGeneratingWorldProgress(GWP_TOWN); }); },
+		.initial_city_size = OpenTTDInitialCitySize,
+		.initialize_cost = [](CommandCost *cost, int32_t multiplier) noexcept { *cost = CommandCost(EXPENSES_OTHER, _price[PR_BUILD_TOWN]); cost->MultiplyCost(multiplier); },
+		.money_deficit = [](void *frame, const CommandCost *cost) noexcept { static_cast<OpenTTDTownFoundingFrame *>(frame)->extra_money = cost->GetCost(); },
 		.random = &_random,
+		.set_progress = [](void *frame, uint32_t total) noexcept { return RunGenerationProgress(static_cast<OpenTTDTownFoundingFrame *>(frame), [total] { RustSetGeneratingWorldProgress(GWP_TOWN, total); }); },
+		.shared = &GetRustSharedServices(),
+		.update_station_coords = []() noexcept { UpdateAllStationVirtCoords(); },
 	};
 	return services;
 }
@@ -365,8 +366,8 @@ std::tuple<CommandCost, Money, TownID> CmdFoundTown(DoCommandFlags flags, TileIn
 	OpenTTDTownFoundingFrame frame;
 	CommandCost cost;
 	RustRoadCommandContext road;
-	openttd_rust_town_found(&GetRustTownFoundingServices(), &road.view, &frame, RustCommandCost(&cost), tile.base(), size, city, layout, random_location, townnameparts, {reinterpret_cast<const uint8_t *>(text.data()), text.size()}, flags.base());
-	return {std::move(cost), frame.extra_money, frame.town_id};
+	TownID town_id{openttd_rust_town_found(&GetRustTownFoundingServices(), &road.view, &frame, RustCommandCost(&cost), tile.base(), size, city, layout, random_location, townnameparts, RustByteSpan(text), flags.base())};
+	return {std::move(cost), frame.extra_money, town_id};
 }
 uint GetDefaultTownsForMapSize()
 {
@@ -426,7 +427,7 @@ CommandCost CmdPlaceHouse(DoCommandFlags flags, TileIndex tile, HouseID house, b
 CommandCost CmdRenameTown(DoCommandFlags flags, TownID town_id, const std::string &text)
 {
 	CommandCost result;
-	openttd_rust_town_rename(&GetRustTownFoundingServices(), RustCommandCost(&result), town_id.base(), {reinterpret_cast<const uint8_t *>(text.data()), text.size()}, flags.base());
+	openttd_rust_town_rename(&GetRustTownFoundingServices(), RustCommandCost(&result), town_id.base(), RustByteSpan(text), flags.base());
 	return result;
 }
 

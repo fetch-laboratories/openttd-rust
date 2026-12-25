@@ -82,9 +82,9 @@ pub const RATING_ROAD_NEEDED_HOSTILE: i32 = 112;
 /// "Permissive" (local authority disabled).
 pub const RATING_ROAD_NEEDED_PERMISSIVE: i32 = RATING_MINIMUM;
 
-/// Native `TownID`; all uint16 values remain representable.
+/// Native `TownID`; all uint16 values remain representable. The default is 0, as `TownID{}` is.
 #[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TownID(u16);
 crate::strong_typedef_type::impl_base!(TownID, u16);
 

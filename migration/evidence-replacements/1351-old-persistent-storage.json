@@ -1,0 +1,13 @@
+[
+  {
+    "retires": [
+      "ctest:NewGRF storage canonical aliases"
+    ],
+    "oracle": "Fork-only native case, absent from the pinned original 14ec60f248547d4d062a1160f0fc26d742319888. It observed the stack 16-entry OldPersistentStorage shell over a Rust array: the alias's address, a direct write through storage read back by GetValue, an out-of-range read, and the rollback of a store at a mode switch to the value written directly. #1351 PR 2 deletes the shell and its Rust array with their last C++ reader, so no alias is left; the pooled storage's Rust test carries the other observations. The case's sprite group layout checks stay, in \"NewGRF sprite group records\".",
+    "observations": {
+      "A value written past StoreValue reads back; a read past the array gives zero; a store outside the game loop reads back until the next switch, which restores the value written directly": [
+        "rust:lib:newgrf_storage::evidence_tests::store_rollback_and_ownership_policy"
+      ]
+    }
+  }
+]

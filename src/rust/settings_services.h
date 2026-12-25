@@ -39,7 +39,6 @@ inline bool RustStationStopOnCompetitorRoad() noexcept { return _settings_game.c
 inline bool RustStationDistantJoin() noexcept { return _settings_game.station.distant_join_stations; }
 inline bool RustExtraDynamite() noexcept { return _settings_game.construction.extra_dynamite; }
 inline uint16_t OpenTTDSubsidyDuration() noexcept { return _settings_game.difficulty.subsidy_duration; }
-inline uint8_t RustSubsidyMultiplier() noexcept { return _settings_game.difficulty.subsidy_multiplier; }
 inline bool OpenTTDManualPassengerDistribution() noexcept { return _settings_game.linkgraph.distribution_pax == DT_MANUAL; }
 inline bool OpenTTDFundRoads() noexcept { return _settings_game.economy.fund_roads; }
 inline bool OpenTTDFundBuildings() noexcept { return _settings_game.economy.fund_buildings; }

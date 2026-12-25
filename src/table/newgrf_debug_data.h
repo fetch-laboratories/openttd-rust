@@ -376,7 +376,7 @@ class NIHIndustry : public NIHelper {
 	{
 		const Industry *i = (const Industry *)this->GetInstance(index);
 		if (i->psa == nullptr) return {};
-		return i->psa->Record().storage;
+		return i->psa->storage;
 	}
 };
 
@@ -552,7 +552,7 @@ class NIHAirport : public NIHelper {
 	{
 		const Station *st = (const Station *)this->GetInstance(index);
 		if (st->Record().airport.psa == nullptr) return {};
-		return st->Record().airport.psa->Record().storage;
+		return st->Record().airport.psa->storage;
 	}
 };
 
@@ -599,7 +599,7 @@ class NIHTown : public NIHelper {
 		Town *t = _town_pool.Get(index);
 
 		for (const auto &it : t->psa_list) {
-			if (it->Record().base.grfid == grfid) return it->Record().storage;
+			if (it->grfid == grfid) return it->storage;
 		}
 
 		return {};

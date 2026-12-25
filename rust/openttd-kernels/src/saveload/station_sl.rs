@@ -1097,15 +1097,13 @@ impl StructHandler for SlStationGoods {
             && base_station_base::facilities(st).test(StationFacility::Airport)
         {
             /* Store the old persistent storage. The GRFID will be added later. */
-            let storage = shared_services(services).sprite_groups().storage();
-            native_assert!(PersistentStorageRef::can_allocate_item(storage));
             let psa = PersistentStorageRef::new(
-                storage,
+                shared_services(services),
                 0,
                 GrfSpecFeature::GSF_INVALID,
                 TileIndex::from_base(0),
             );
-            Airport::set_psa(st, psa.shell());
+            Airport::set_psa(st, psa.as_ptr());
             psa.set_first_values(with_staging(|staging| staging.old_storage));
         }
 

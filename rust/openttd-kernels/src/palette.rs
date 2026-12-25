@@ -157,7 +157,7 @@ pub fn get_nearest_colour_reshade_index(b: u8) -> u8 {
     reason = "the original's 9-bit fields, and its `int` factor as `uint64_t`"
 )]
 pub fn really_adjust_brightness(colour: Colour, brightness: i32) -> Colour {
-    if brightness == DEFAULT_BRIGHTNESS {
+    if brightness == i32::from(DEFAULT_BRIGHTNESS) {
         return colour;
     }
 
@@ -221,4 +221,4 @@ pub extern "C" fn openttd_rust_really_adjust_brightness(colour: u32, brightness:
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

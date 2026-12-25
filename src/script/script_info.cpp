@@ -181,7 +181,7 @@ SQInteger ScriptInfo::AddSetting(HSQUIRRELVM vm)
 
 	/* The default from medium_value, the required properties and the append are Rust's. */
 	config.present = present.base();
-	if (openttd_rust_script_info_add_setting(this->record.get(), ScriptInfoSpan(name), ScriptInfoSpan(description), &config) == 0) {
+	if (openttd_rust_script_info_add_setting(this->record.get(), RustByteSpan(name), RustByteSpan(description), &config) == 0) {
 		this->engine->ThrowError("please define all properties of a setting (min/max not allowed for booleans)");
 		return SQ_ERROR;
 	}
@@ -195,7 +195,7 @@ SQInteger ScriptInfo::AddLabels(HSQUIRRELVM vm)
 	std::string setting_name = StrMakeValid(setting_name_view);
 
 	/* The last setting of the name; named by index, since a script's iterator can add settings between the calls. */
-	size_t config = openttd_rust_script_info_labels_begin(this->record.get(), ScriptInfoSpan(setting_name));
+	size_t config = openttd_rust_script_info_labels_begin(this->record.get(), RustByteSpan(setting_name));
 
 	if (config == SIZE_MAX) {
 		this->engine->ThrowError(fmt::format("Trying to add labels for non-defined setting '{}'", setting_name));
@@ -221,7 +221,7 @@ SQInteger ScriptInfo::AddLabels(HSQUIRRELVM vm)
 		}
 		auto key = ParseInteger<int>(key_string);
 		if (!key.has_value()) return SQ_ERROR;
-		openttd_rust_script_info_label_insert(this->record.get(), config, *key * sign, ScriptInfoSpan(StrMakeValid(label)));
+		openttd_rust_script_info_label_insert(this->record.get(), config, *key * sign, RustByteSpan(StrMakeValid(label)));
 
 		sq_pop(vm, 2);
 	}

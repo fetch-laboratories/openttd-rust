@@ -391,7 +391,6 @@ fn a_destroyed_station_leaves_no_vehicle_link_or_cargo_behind() {
         s.station_pool = stations.slot();
         s.kdtree_partition = crate::kdtree::test_partition;
         s.vehicle_next = vehicle_next;
-        s.sprite_groups = sprite_groups;
         s.tick_counter = tt::const_default0;
         // The rerouted packet draws its next hop.
         s.random = tables::random_max;
@@ -567,15 +566,6 @@ thread_local! {
 }
 extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
     COMMANDS.get()
-}
-extern "C" fn delete_storage(_: *mut crate::newgrf_storage::PersistentStorage) {}
-extern "C" fn sprite_groups() -> *const crate::newgrf_spritegroup::Services {
-    leak(crate::newgrf_spritegroup::TEST_TABLE.with_storage(leak(
-        crate::newgrf_storage::Services {
-            delete_storage,
-            ..crate::newgrf_storage::Services::TEST_TABLE
-        },
-    )))
 }
 /// A graph pool's descriptor slot with `graphs` at their indices.
 fn graph_pool(

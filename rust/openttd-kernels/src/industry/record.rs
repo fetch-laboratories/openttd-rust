@@ -140,7 +140,7 @@ crate::abi::shared_records! {
         pub text: NativeVec<u8> => "RustEncodedText",
         /// Random value used for randomisation of all kinds of things
         pub random: u16,
-        /// Persistent storage for `NewGRF` industries: its C++ pool item, or the reference
+        /// Persistent storage for `NewGRF` industries: its record, or the reference
         /// number as `town`.
         pub psa: *mut PersistentStorage => "PersistentStorage *",
     }
