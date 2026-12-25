@@ -66,7 +66,7 @@ def fixture_commit(root: Path, title: str) -> str:
 
 # Passing stand-ins for the steps preflight adds to Quick's.
 OWN_STEPS = dict.fromkeys(
-    ("tools/compile-check.py", "tools/windows-check.py"), "pass\n"
+    ("tools/compile-check.py", "tools/platform-clippy.py"), "pass\n"
 )
 
 
@@ -1079,7 +1079,7 @@ class RunTests(unittest.TestCase):
             else:
                 self.assertIn("1/5 passed in", lines)
                 self.assertIn("stopped: Second\n", lines)
-                self.assertIn(f"stopped: {preflight.WINDOWS}", lines)
+                self.assertIn(f"stopped: {preflight.PLATFORMS}", lines)
                 self.assertIn(f"stopped: {preflight.PROBES}", lines)
 
     def test_the_rust_checks_are_a_step_of_quick(self) -> None:
@@ -1114,7 +1114,7 @@ class RunTests(unittest.TestCase):
                 ["python3", "tools/compile-check.py", "--base", "sha"], commands
             )
             self.assertIn(
-                ["python3", "tools/windows-check.py", "--base", "sha"], commands
+                ["python3", "tools/platform-clippy.py", "--base", "sha"], commands
             )
 
     def test_a_stale_build_refuses_the_run_before_any_step(self) -> None:
@@ -1472,7 +1472,7 @@ class SlotTests(unittest.TestCase):
             "Tests": 30.0,
             preflight.RUST_CHECKS: 12.0,
             preflight.PROBES: 20.0,
-            preflight.WINDOWS: 4.0,
+            preflight.PLATFORMS: 4.0,
         }
         with patch.object(preflight, "last_timings", return_value=recorded):
             self.assertTrue(needs(None, ["Gate"]), "a full run")
@@ -1483,7 +1483,7 @@ class SlotTests(unittest.TestCase):
             # A failed attempt recorded these under 60 s; they build regardless.
             self.assertTrue(needs(["rust"], [preflight.RUST_CHECKS]))
             self.assertTrue(needs(["probes"], [preflight.PROBES]))
-            self.assertTrue(needs(["windows"], [preflight.WINDOWS]))
+            self.assertTrue(needs(["clippy for"], [preflight.PLATFORMS]))
 
     def test_the_wait_is_recorded_and_an_older_line_reads_as_none(self) -> None:
         with (
