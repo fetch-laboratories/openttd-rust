@@ -29,12 +29,17 @@ jobs:
     # The pinned breakpad dependency uses stdext::checked_array_iterator,
     # which newer Visual Studio standard libraries removed.
     runs-on: ${{ vars.CI_WINDOWS_HEAVY || 'windows-2022' }}
+    # The longest passing run took 26 minutes. Without a limit GitHub ends a hung one,
+    # on a paid runner, after six hours.
+    timeout-minutes: 45
 
     steps:
     - name: Checkout
       uses: actions/checkout@v6
       with:
         ref: ${{ inputs.checkout-ref }}
+        # The tested merge and its parents, which the build rules step compares.
+        fetch-depth: 2
         persist-credentials: false
 
     - name: Setup vcpkg
@@ -82,7 +87,6 @@ jobs:
         # Git Bash prepends its unrelated link.exe; use the configured MSVC tools.
         export PATH="$(dirname "$(command -v cl.exe)"):$PATH"
         cargo fmt --all -- --check
-        cargo check --workspace --all-targets --locked --target "$RUST_TARGET"
         cargo clippy --workspace --all-targets --locked --features openttd-kernels/native-test-support --target "$RUST_TARGET" -- -D warnings --force-warn clippy::too_many_arguments --force-warn clippy::missing_safety_doc --force-warn clippy::disallowed_macros --force-warn clippy::unwrap_used --force-warn missing_debug_implementations --force-warn clippy::allow_attributes_without_reason --force-warn clippy::undocumented_unsafe_blocks --force-warn clippy::allow_attributes
         cargo test --workspace --locked --target "$RUST_TARGET"
 
@@ -275,8 +279,29 @@ jobs:
         python -c 'import json; tests=json.load(open("ctest-inventory.json"))["tests"]; assert tests, "Empty test inventory"; print(f"Discovered {len(tests)} tests")'
         ctest --timeout 120 --output-junit ctest.xml
 
-    - name: Fresh Rust native generators
+    # The two steps after this one test how CMake and Cargo configure, build and link for
+    # this target, three minutes of a paid runner in all (#1452). A merge that changes none
+    # of that skips them. The build above compiles the same generators and reads every
+    # folder's source list, and Linux builds the generators alone each time. The platform
+    # run after every tenth merge names no merge, so it runs both, as any doubt does.
+    - name: Decide whether the build rules changed
+      id: build-rules
       if: ${{ !inputs.cache-only }}
+      shell: bash
+      env:
+        MERGE: ${{ inputs.checkout-ref }}
+      run: |
+        changed=true
+        if [ -n "$MERGE" ] && paths=$(git diff --name-only --no-renames HEAD^1 HEAD) && [ -n "$paths" ]; then
+          rules='^(src/)?CMakeLists\.txt$|\.cmake(\.in)?$|^cmake/|(^|/)Cargo\.(toml|lock)$|(^|/)build\.rs$|^\.cargo/'
+          rules="$rules|^rust-toolchain|^rust/openttd-(core|strgen)/|^src/(strgen|settingsgen)/|^vcpkg|^\.github/"
+          rules="$rules|^tools/(check-rust-platform|migration|generate-abi)\.py$|^\""
+          grep -qE "$rules" <<< "$paths" || changed=false
+        fi
+        echo "changed=$changed" | tee -a "$GITHUB_OUTPUT"
+
+    - name: Fresh Rust native generators
+      if: ${{ !inputs.cache-only && steps.build-rules.outputs.changed != 'false' }}
       shell: bash
       env:
         VCPKG_BINARY_SOURCES: clear
@@ -291,7 +316,7 @@ jobs:
         cmake --build .local/build-tools-windows --target tools --parallel 4 -- -d keeprsp
 
     - name: Validate refusals and actual archive freshness
-      if: ${{ !inputs.cache-only }}
+      if: ${{ !inputs.cache-only && steps.build-rules.outputs.changed != 'false' }}
       shell: bash
       env:
         VCPKG_BINARY_SOURCES: clear

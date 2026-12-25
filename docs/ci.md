@@ -21,6 +21,7 @@ Full is the merge gate (`ci-build.yml` and `ci-request.yml` are authoritative).
 
 - Quick runs `Rust checks`, `Python checks`, `Cleanup gates`, then `Quick validation`. `rust-migration.yml` builds once, then runs comparisons and 7 sim shards; it leaves the Rust checks to Quick, which every profile with `native` runs beside it.
 - Cadence (`gh workflow run ci-build.yml --ref rust-migration`) also runs `tools/simulate.py platform` (Windows x64 Release vs Linux).
+- Windows x64 builds the generators alone and tests CMake's refusals only when the merge changes the build rules, and on every cadence run (`Decide whether the build rules changed`, #1452).
 - No 32-bit Windows; `Rust tests (32-bit)` runs `i686-unknown-linux-gnu` only; macOS is deferred ([ADR 0044](adr/0044-supported-targets-no-releases.md)).
 - Keep warm-cache Full within ~15 min (parallelize, don't serialize).
 - Drafts skip Quick until ready/requested. Quick-checker, debt, `clippy.toml`, and [docs-only](workflow.md#change-types) PRs run Quick alone in Full. `Full validation` publishes only when every selected job succeeds.

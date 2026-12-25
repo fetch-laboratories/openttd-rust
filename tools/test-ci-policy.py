@@ -763,6 +763,7 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
         windows = {
             "Rust checks for actual selected target",
             "Test",
+            "Decide whether the build rules changed",
             "Fresh Rust native generators",
             "Validate refusals and actual archive freshness",
             "Retain native Windows Rust and test evidence",
@@ -799,6 +800,84 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
                         steps={"compiler-cache": {"outputs": {"cache-hit": "false"}}},
                     )
                 )
+
+    def test_windows_tests_the_build_rules_only_where_a_merge_changes_them(
+        self,
+    ) -> None:
+        """#1452: the step's own script on scratch merges. No merge named, as on the
+        platform cadence, or none to compare with runs both steps."""
+        steps = {s.get("name"): s for s in job("ci-windows.yml", "windows")["steps"]}
+        decide = steps["Decide whether the build rules changed"]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "tree"
+            output = Path(directory) / "output"
+            root.mkdir()
+
+            def git(*arguments: str) -> None:
+                identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+                subprocess.run(["git", *identity, *arguments], cwd=root, check=True)
+
+            def changed(merge: str = MERGE) -> str:
+                output.write_text("")
+                subprocess.run(
+                    ["bash", "-eo", "pipefail", "-c", decide["run"]],
+                    cwd=root,
+                    env={**os.environ, "MERGE": merge, "GITHUB_OUTPUT": str(output)},
+                    check=True,
+                    capture_output=True,
+                )
+                return output.read_text().strip().removeprefix("changed=")
+
+            git("init", "--quiet")
+            git("commit", "--quiet", "--allow-empty", "-m", "base")
+            self.assertEqual(changed(), "true")
+            for paths, expected in (
+                (["src/town_cmd.cpp", "rust/openttd-kernels/src/town.rs"], "false"),
+                (["docs/ci.md", "tools/ci.py", "src/core/CMakeLists.txt"], "false"),
+                (["src/town_cmd.cpp", "cmake/Rust.cmake"], "true"),
+                (["src/CMakeLists.txt"], "true"),
+                (["rust/openttd-kernels/Cargo.toml"], "true"),
+                (["rust/openttd-kernels/build.rs"], "true"),
+                (["rust/openttd-strgen/src/lib.rs"], "true"),
+                (["src/strgen/strgen.cpp"], "true"),
+                (["Cargo.lock"], "true"),
+                ([".cargo/config.toml"], "true"),
+                (["tools/check-rust-platform.py"], "true"),
+                ([".github/workflows/ci-windows.yml"], "true"),
+            ):
+                with self.subTest(paths=paths):
+                    for path in paths:
+                        (root / path).parent.mkdir(parents=True, exist_ok=True)
+                        (root / path).write_text(str(paths))
+                    git("add", ".")
+                    git("commit", "--quiet", "-m", "change")
+                    self.assertEqual(changed(), expected)
+                    self.assertEqual(changed(""), "true")
+            # A renamed build file counts by its old name.
+            git("mv", "cmake/Rust.cmake", "notes.txt")
+            git("commit", "--quiet", "-m", "rename")
+            self.assertEqual(changed(), "true")
+        for name in (
+            "Fresh Rust native generators",
+            "Validate refusals and actual archive freshness",
+        ):
+            for value, expected in (("false", False), ("true", True), ("", True)):
+                found = evaluate(
+                    steps[name]["if"],
+                    inputs={"cache-only": False},
+                    steps={"build-rules": {"outputs": {"changed": value}}},
+                )
+                self.assertEqual(bool(found), expected, (name, value))
+
+    def test_every_build_and_quick_job_has_a_limit(self) -> None:
+        """A hung job otherwise holds its runner for GitHub's six hours."""
+        for filename, names in (
+            ("ci-windows.yml", ("windows",)),
+            ("ci-linux.yml", ("linux",)),
+            ("ci-quick.yml", ("rust", "python", "cleanup")),
+        ):
+            for name in names:
+                self.assertLessEqual(job(filename, name)["timeout-minutes"], 45)
 
     def test_heavy_predicates_bypass_skipped_policy_but_respect_cancellation(
         self,
