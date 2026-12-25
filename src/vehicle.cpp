@@ -61,7 +61,6 @@
 
 #include "table/strings.h"
 
-#include "rust/vehicle_maintenance_ffi.h"
 #include "rust/presentation_services.h"
 #include "rust/vehicle_services.h"
 #include "rust/company_identity_ffi.h"

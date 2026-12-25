@@ -11,7 +11,6 @@
 #include "service_defaults.hpp"
 #include "services_ffi.h"
 #include "command_services_ffi.h"
-#include "signal_ffi.h"
 
 /* Rust owns the command and tile-proc control flow and runs the nested rail commands;
  * company counters and every CommandCost stay native. Reservations and

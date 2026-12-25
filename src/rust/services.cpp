@@ -77,7 +77,6 @@
 #include "../slope_func.h"
 #include "clock_ffi.h"
 #include "newgrf_storage_ffi.h"
-#include "signal_ffi.h"
 #include "services_cargo.h"
 #include "engine_services.h"
 #include "../newgrf.h"

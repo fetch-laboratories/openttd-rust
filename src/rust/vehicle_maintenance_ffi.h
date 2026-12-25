@@ -9,10 +9,7 @@
 #ifndef RUST_VEHICLE_MAINTENANCE_FFI_H
 #define RUST_VEHICLE_MAINTENANCE_FFI_H
 #include "service_defaults.hpp"
-#include "vehicle_ffi.h"
 #include "services_ffi.h"
-struct Company;
-struct OpenTTDCompanyRecord;
 struct OpenTTDClockServices;
 struct OpenTTDCompanyIdentityServices;
 struct OpenTTDFleetGroupServices;

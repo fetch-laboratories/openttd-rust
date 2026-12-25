@@ -9,7 +9,6 @@
 #ifndef RUST_SERVICES_RAIL_H
 #define RUST_SERVICES_RAIL_H
 #include <type_traits>
-#include "signal_ffi.h"
 #include "environment_services.h"
 #include "../rail_map.h"
 #include "../rail.h"
