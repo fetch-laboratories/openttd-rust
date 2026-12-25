@@ -408,7 +408,7 @@ impl World<'_> {
             WBL_TYPE_COUNT,
             r#type.to_underlying(),
         );
-        let _ = self.types.set_m5(t, m5);
+        self.types.set_m5(t, m5);
     }
 
     /// `SetWaterClass`: set the water class at a tile.
@@ -417,7 +417,7 @@ impl World<'_> {
         native_assert!(self.assertions() => self.has_tile_water_class(t));
         let mut m1 = Self::byte(self.types.m1(t));
         sb_u8(&mut m1, 5, 2, wc.to_underlying());
-        let _ = self.types.set_m1(t, m1);
+        self.types.set_m1(t, m1);
     }
 
     /// `SetDockingTile`: set the docking tile state of a tile. This is used by pathfinding to
@@ -430,7 +430,7 @@ impl World<'_> {
             || self.is_tile_type(t, TileType::MP_TUNNELBRIDGE));
         let mut m1 = Self::byte(self.types.m1(t));
         assign_bit8(&mut m1, 7, b);
-        let _ = self.types.set_m1(t, m1);
+        self.types.set_m1(t, m1);
     }
 
     /// `SetNonFloodingWaterTile`: set the non-flooding water tile state of a tile.
@@ -439,7 +439,7 @@ impl World<'_> {
         native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_WATER));
         let mut m3 = Self::byte(self.types.m3(t));
         assign_bit8(&mut m3, 0, b);
-        let _ = self.types.set_m3(t, m3);
+        self.types.set_m3(t, m3);
     }
 
     /// `MakeWater`: make a clear water tile of the given owner, water class and random bits.
@@ -458,16 +458,16 @@ impl World<'_> {
         self.set_water_class(t, wc);
         self.set_docking_tile(t, false);
         let m = &self.types;
-        let _ = (
-            m.set_m2(t, 0),
-            m.set_m3(t, 0),
-            m.set_m4(t, random_bits),
-            m.set_m5(t, 0),
-        );
+        m.set_m2(t, 0);
+        m.set_m3(t, 0);
+        m.set_m4(t, random_bits);
+        m.set_m5(t, 0);
         self.set_water_tile_type(t, WaterTileType::Clear);
         let mut m6 = Self::byte(m.m6(t));
         sb_u8(&mut m6, 2, 6, 0);
-        let _ = (m.set_m6(t, m6), m.set_m7(t, 0), m.set_m8(t, 0));
+        m.set_m6(t, m6);
+        m.set_m7(t, 0);
+        m.set_m8(t, 0);
     }
 
     /// `MakeSea`: make a sea tile.
@@ -483,16 +483,16 @@ impl World<'_> {
         self.set_water_class(t, WaterClass::Sea);
         self.set_docking_tile(t, false);
         let m = &self.types;
-        let _ = (
-            m.set_m2(t, 0),
-            m.set_m3(t, 0),
-            m.set_m4(t, 0),
-            m.set_m5(t, 0),
-        );
+        m.set_m2(t, 0);
+        m.set_m3(t, 0);
+        m.set_m4(t, 0);
+        m.set_m5(t, 0);
         self.set_water_tile_type(t, WaterTileType::Coast);
         let mut m6 = Self::byte(m.m6(t));
         sb_u8(&mut m6, 2, 6, 0);
-        let _ = (m.set_m6(t, m6), m.set_m7(t, 0), m.set_m8(t, 0));
+        m.set_m6(t, m6);
+        m.set_m7(t, 0);
+        m.set_m8(t, 0);
     }
 
     /// `MakeRiver`: make a river tile.
@@ -523,19 +523,19 @@ impl World<'_> {
         self.set_water_class(t, original_water_class);
         self.set_docking_tile(t, false);
         let m = &self.types;
-        let _ = (
-            m.set_m2(t, did.base()),
-            m.set_m3(t, 0),
-            m.set_m4(t, 0),
-            m.set_m5(
-                t,
-                part.0 << WBL_DEPOT_PART | a.to_underlying() << WBL_DEPOT_AXIS,
-            ),
+        m.set_m2(t, did.base());
+        m.set_m3(t, 0);
+        m.set_m4(t, 0);
+        m.set_m5(
+            t,
+            part.0 << WBL_DEPOT_PART | a.to_underlying() << WBL_DEPOT_AXIS,
         );
         self.set_water_tile_type(t, WaterTileType::Depot);
         let mut m6 = Self::byte(m.m6(t));
         sb_u8(&mut m6, 2, 6, 0);
-        let _ = (m.set_m6(t, m6), m.set_m7(t, 0), m.set_m8(t, 0));
+        m.set_m6(t, m6);
+        m.set_m7(t, 0);
+        m.set_m8(t, 0);
     }
 
     /// `MakeLockTile`: make a lock section.
@@ -552,19 +552,19 @@ impl World<'_> {
         self.set_water_class(t, original_water_class);
         self.set_docking_tile(t, false);
         let m = &self.types;
-        let _ = (
-            m.set_m2(t, 0),
-            m.set_m3(t, 0),
-            m.set_m4(t, 0),
-            m.set_m5(
-                t,
-                part.0 << WBL_LOCK_PART_BEGIN | dir.to_underlying() << WBL_LOCK_ORIENT_BEGIN,
-            ),
+        m.set_m2(t, 0);
+        m.set_m3(t, 0);
+        m.set_m4(t, 0);
+        m.set_m5(
+            t,
+            part.0 << WBL_LOCK_PART_BEGIN | dir.to_underlying() << WBL_LOCK_ORIENT_BEGIN,
         );
         self.set_water_tile_type(t, WaterTileType::Lock);
         let mut m6 = Self::byte(m.m6(t));
         sb_u8(&mut m6, 2, 6, 0);
-        let _ = (m.set_m6(t, m6), m.set_m7(t, 0), m.set_m8(t, 0));
+        m.set_m6(t, m6);
+        m.set_m7(t, 0);
+        m.set_m8(t, 0);
     }
 
     /// `MakeLock`: make a water lock of the direction `d`, with the original water classes of

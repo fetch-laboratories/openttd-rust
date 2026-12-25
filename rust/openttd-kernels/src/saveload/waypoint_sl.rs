@@ -135,7 +135,7 @@ fn find_specs(w: &World<'_>, old_waypoints: &mut [OldWaypoint]) {
 
             /* Waypoint indices were not added to the map prior to this. */
             let tile = wp.xy;
-            let _ = w.types.set_m2(tile, wp.index);
+            w.types.set_m2(tile, wp.index);
 
             if has_bit(World::byte(w.types.m3(tile)), 4) {
                 wp.spec = StationClass::get(StationClassID::STAT_CLASS_WAYP)

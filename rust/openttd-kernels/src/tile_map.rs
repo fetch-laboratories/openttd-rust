@@ -406,7 +406,7 @@ impl crate::map_func::World<'_> {
         native_assert!(self.assertions() => self.kind(tile) != TileType::MP_INDUSTRY);
         let mut m1 = Self::byte(self.types.m1(tile));
         crate::bitmath_func::sb_u8(&mut m1, 0, 5, owner.base());
-        let _ = self.types.set_m1(tile, m1);
+        self.types.set_m1(tile, m1);
     }
     /// `GetAnimationFrame`: get the current animation frame. Requires a house, object,
     /// industry or station tile.
@@ -420,7 +420,7 @@ impl crate::map_func::World<'_> {
     #[inline]
     pub(crate) fn set_animation_frame(&self, t: TileIndex, frame: u8) {
         native_assert!(self.assertions() => self.is_animation_tile_type(t));
-        let _ = self.types.set_m7(t, frame);
+        self.types.set_m7(t, frame);
     }
     /// The precondition `GetAnimationFrame` and `SetAnimationFrame` assert.
     fn is_animation_tile_type(&self, t: TileIndex) -> bool {
@@ -654,7 +654,7 @@ pub(crate) fn is_inner_tile(
 pub(crate) fn set_tile_height(w: &crate::map_func::World<'_>, t: TileIndex, height: u32) {
     native_assert!(t < w.types.count());
     native_check!(height <= crate::tile_type::MAX_TILE_HEIGHT);
-    let _ = w.types.set_height(t, height as u8);
+    w.types.set_height(t, height as u8);
 }
 /// `SetTileType`; the inner-tile assertion reads `freeform_edges` only in assertion builds.
 #[expect(
@@ -676,7 +676,7 @@ pub(crate) fn set_tile_type(
     }
     let mut value = u32::from(crate::map_func::World::byte(w.types.r#type(t)));
     crate::bitmath_func::sb(&mut value, 4, 4, u32::from(kind.to_underlying()));
-    let _ = w.types.set_kind(t, value as u8);
+    w.types.set_kind(t, value as u8);
 }
 
 impl crate::map_func::World<'_> {
@@ -695,7 +695,7 @@ impl crate::map_func::World<'_> {
             || r#type == TropicZone::TROPICZONE_NORMAL);
         let mut value = Self::byte(self.types.r#type(tile));
         crate::bitmath_func::sb_u8(&mut value, 0, 2, r#type.to_underlying());
-        let _ = self.types.set_kind(tile, value);
+        self.types.set_kind(tile, value);
     }
 }
 
@@ -1006,8 +1006,7 @@ mod tests {
         let low = world.types.r#type(tile).expect("padded tile") & 15;
         world
             .types
-            .set_kind(tile, (kind.to_underlying() << 4) | low)
-            .expect("padded tile");
+            .set_kind(tile, (kind.to_underlying() << 4) | low);
     }
     /// A returning native assertion that counts each failure and makes the padded tile an
     /// industry, so a read that precedes the assertion still sees a house.

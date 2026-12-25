@@ -175,8 +175,7 @@ const NEIGHBOURS: [(&str, Make, Sides); 34] = [
         |w, t, d| {
             w.make_canal(t, NONE, 0, || true);
             w.set_water_tile_type(t, crate::water_map::WaterTileType::Lock);
-            let _ = w
-                .types
+            w.types
                 .set_m5(t, World::byte(w.types.m5(t)) | d.to_underlying());
         },
         ALL,

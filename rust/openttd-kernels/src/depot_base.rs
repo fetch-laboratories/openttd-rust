@@ -362,7 +362,7 @@ mod tests {
         // A road depot (`RoadTileType::Depot` in m5 bits 6..7) of company 7.
         map.set_tile_type(TILE, TileType::MP_ROAD);
         map.set_m5(TILE, 0x80);
-        map.with_world(|w| w.types.set_m1(TILE, 7)).expect("a tile");
+        map.with_world(|w| w.types.set_m1(TILE, 7));
         let airport = crate::newgrf_airport::Services::with_shared(map.shared());
         let saved = crate::newgrf_airport::exchange(&raw const airport);
         let orders = orders_over(&map, &fixture, vehicle_next);

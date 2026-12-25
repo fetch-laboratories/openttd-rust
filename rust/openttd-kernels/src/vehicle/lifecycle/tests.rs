@@ -489,8 +489,8 @@ fn failures() -> u32 {
 fn build_drive_through(shared: &Shared) {
     // Station type Bus, gfx 4.
     let world = crate::map_func::World::new(shared);
-    let _ = world.types.set_m5(TILE, 4);
-    let _ = world.types.set_m6(
+    world.types.set_m5(TILE, 4);
+    world.types.set_m6(
         TILE,
         crate::station_type::StationType::Bus.to_underlying() << 3,
     );

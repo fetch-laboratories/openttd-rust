@@ -37,7 +37,7 @@ impl crate::map_func::World<'_> {
         native_assert!(self.assertions() => self.is_tile_type(tile, TileType::MP_INDUSTRY));
         let mut m1 = Self::byte(self.types.m1(tile));
         set_bit8(&mut m1, 7);
-        let _ = self.types.set_m1(tile, m1);
+        self.types.set_m1(tile, m1);
     }
     /// `GetIndustryConstructionStage`: returns the industry construction stage of the
     /// specified tile.
@@ -61,7 +61,7 @@ impl crate::map_func::World<'_> {
         native_assert!(self.assertions() => self.is_tile_type(tile, TileType::MP_INDUSTRY));
         let mut m1 = Self::byte(self.types.m1(tile));
         sb_u8(&mut m1, 0, 2, value);
-        let _ = self.types.set_m1(tile, m1);
+        self.types.set_m1(tile, m1);
     }
     /// `GetCleanIndustryGfx`: get the industry graphics ID for the given industry tile as
     /// stored in the without translation.
@@ -87,10 +87,10 @@ impl crate::map_func::World<'_> {
     #[inline]
     pub(crate) fn set_industry_gfx(&self, t: TileIndex, gfx: IndustryGfx) {
         native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_INDUSTRY));
-        let _ = self.types.set_m5(t, gb(u32::from(gfx.base()), 0, 8) as u8);
+        self.types.set_m5(t, gb(u32::from(gfx.base()), 0, 8) as u8);
         let mut m6 = Self::byte(self.types.m6(t));
         sb_u8(&mut m6, 2, 1, gb(u32::from(gfx.base()), 8, 1) as u8);
-        let _ = self.types.set_m6(t, m6);
+        self.types.set_m6(t, m6);
     }
     /// `GetIndustryConstructionCounter`: returns this industry tile's construction counter
     /// value.
@@ -105,7 +105,7 @@ impl crate::map_func::World<'_> {
         native_assert!(self.assertions() => self.is_tile_type(tile, TileType::MP_INDUSTRY));
         let mut m1 = Self::byte(self.types.m1(tile));
         sb_u8(&mut m1, 2, 2, value);
-        let _ = self.types.set_m1(tile, m1);
+        self.types.set_m1(tile, m1);
     }
     /// `ResetIndustryConstructionStage`: reset the construction stage counter of the industry,
     /// as well as the completion bit. In fact, it is the same as restarting construction from
@@ -115,10 +115,10 @@ impl crate::map_func::World<'_> {
         native_assert!(self.assertions() => self.is_tile_type(tile, TileType::MP_INDUSTRY));
         let mut m1 = Self::byte(self.types.m1(tile));
         sb_u8(&mut m1, 0, 4, 0);
-        let _ = self.types.set_m1(tile, m1);
+        self.types.set_m1(tile, m1);
         let mut m1 = Self::byte(self.types.m1(tile));
         sb_u8(&mut m1, 7, 1, 0);
-        let _ = self.types.set_m1(tile, m1);
+        self.types.set_m1(tile, m1);
     }
     /// `GetIndustryAnimationLoop`: get the animation loop number.
     #[inline]
@@ -130,7 +130,7 @@ impl crate::map_func::World<'_> {
     #[inline]
     pub(crate) fn set_industry_animation_loop(&self, tile: TileIndex, count: u8) {
         native_assert!(self.assertions() => self.is_tile_type(tile, TileType::MP_INDUSTRY));
-        let _ = self.types.set_m4(tile, count);
+        self.types.set_m4(tile, count);
     }
     /// `GetIndustryRandomBits`: get the random bits for this tile. Used for grf callbacks.
     #[inline]
@@ -142,7 +142,7 @@ impl crate::map_func::World<'_> {
     #[inline]
     pub(crate) fn set_industry_random_bits(&self, tile: TileIndex, bits: u8) {
         native_assert!(self.assertions() => self.is_tile_type(tile, TileType::MP_INDUSTRY));
-        let _ = self.types.set_m3(tile, bits);
+        self.types.set_m3(tile, bits);
     }
     /// `GetIndustryRandomTriggers`: get the activated triggers bits for this industry tile.
     /// Used for grf callbacks.
@@ -162,7 +162,7 @@ impl crate::map_func::World<'_> {
         native_assert!(self.assertions() => self.is_tile_type(tile, TileType::MP_INDUSTRY));
         let mut m6 = Self::byte(self.types.m6(tile));
         sb_u8(&mut m6, 3, 3, triggers.base());
-        let _ = self.types.set_m6(tile, m6);
+        self.types.set_m6(tile, m6);
     }
     /// `MakeIndustry`: make the given tile an industry tile of the given industry, graphics,
     /// random value and water class (only useful when build on water).
@@ -176,15 +176,18 @@ impl crate::map_func::World<'_> {
     ) {
         self.set_tile_type(t, TileType::MP_INDUSTRY);
         let m = &self.types;
-        let _ = (m.set_m1(t, 0), m.set_m2(t, index.base()));
+        m.set_m1(t, 0);
+        m.set_m2(t, index.base());
         self.set_industry_random_bits(t, random); // m3
-        let _ = m.set_m4(t, 0);
+        m.set_m4(t, 0);
         self.set_industry_gfx(t, gfx); // m5, part of m6
         self.set_industry_random_triggers(t, IndustryRandomTriggers::from_base(0)); // rest of m6
         self.set_water_class(t, wc);
         let mut m6 = Self::byte(m.m6(t));
         sb_u8(&mut m6, 6, 2, 0);
-        let _ = (m.set_m6(t, m6), m.set_m7(t, 0), m.set_m8(t, 0));
+        m.set_m6(t, m6);
+        m.set_m7(t, 0);
+        m.set_m8(t, 0);
     }
 }
 /// `GetIndustryType`: retrieve the type for this industry. Although it is called

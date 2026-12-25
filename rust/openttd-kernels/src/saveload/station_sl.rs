@@ -409,7 +409,7 @@ pub(crate) fn move_buoys_to_waypoints(orders: &Leaves) {
 
                 let mut m6 = World::byte(w.types.m6(t));
                 sb_u8(&mut m6, 3, 3, StationType::RailWaypoint.to_underlying());
-                let _ = w.types.set_m6(t, m6);
+                w.types.set_m6(t, m6);
                 add_tile(wp, t);
             }
 
