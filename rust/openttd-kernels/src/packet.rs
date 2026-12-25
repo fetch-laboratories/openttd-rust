@@ -60,13 +60,6 @@ pub struct OpenTTDAuthStream {
 
 crate::abi::shared_records! {
     fn abi_record;
-    /// Packet-specific framing offsets, with native unsigned arithmetic.
-    "OpenTTDPacketFrame" ["packet"] => pub struct Frame {
-        /// Offset after the MAC.
-        pub message: usize,
-        /// Number of message bytes.
-        pub payload: usize,
-    }
     /// Rust-owned allocation, accessed in place by the native Packet facade.
     "OpenTTDPacketState" ["packet"] => pub struct State {
         /// Initialized bytes, null only when capacity is zero.
@@ -100,7 +93,7 @@ pub struct Services {
     /// Resolve the current send handler without invoking its codec.
     pub send_handler:
         unsafe extern "C" fn(*const NetworkSocketHandler) -> *mut NetworkEncryptionHandler,
-    /// Resolve the Rust stream owner, null for a native virtual implementation.
+    /// Resolve the Rust stream owner.
     pub stream: unsafe extern "C" fn(*const NetworkEncryptionHandler) -> *mut OpenTTDAuthStream,
 }
 
@@ -473,9 +466,16 @@ fn prefix(size: usize) -> PacketSize {
     }
 }
 
+/// Packet-specific framing offsets.
+struct Frame {
+    /// Offset after the MAC.
+    message: usize,
+    /// Number of message bytes.
+    payload: usize,
+}
+
 /// Packet framing with original native unsigned arithmetic.
-#[must_use]
-pub fn frame(position: PacketSize, size: usize, mac: usize) -> Frame {
+fn frame(position: PacketSize, size: usize, mac: usize) -> Frame {
     let message = usize::from(position).wrapping_add(mac);
     Frame {
         message,
@@ -770,22 +770,6 @@ pub unsafe extern "C" fn openttd_rust_packet_init_receive(
     }
 }
 
-/// Native facade for `init_send`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_init_send(
-    state: *mut State,
-    socket: *mut NetworkSocketHandler,
-    packet_type: u8,
-    limit: usize,
-    mac: usize,
-) {
-    unsafe {
-        state.write(State::new_send(limit, packet_type, mac, socket));
-    }
-}
-
 /// Native facade for `clone`.
 /// # Safety
 /// Record and service pointers follow this module's ownership and byte-span contract.
@@ -846,54 +830,6 @@ pub unsafe extern "C" fn openttd_rust_packet_parse_size_abi(state: *mut State) -
     u8::from(unsafe { (&mut *state).parse_size() })
 }
 
-/// Native facade for `begin_send`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_begin_send(state: *mut State) {
-    unsafe {
-        (&mut *state).begin_send();
-    }
-}
-
-/// Native facade for `finish_send`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_finish_send(state: *mut State) {
-    unsafe {
-        (&mut *state).finish_send();
-    }
-}
-
-/// Native facade for `begin_read`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_begin_read(state: *mut State) {
-    unsafe {
-        (&mut *state).begin_read();
-    }
-}
-
-/// Native facade for `finish_read`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_finish_read(state: *mut State, mac: usize) {
-    unsafe {
-        (&mut *state).finish_read(mac);
-    }
-}
-
-/// Native facade for `packet_type`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_packet_type(state: *const State, mac: usize) -> u8 {
-    unsafe { (&*state).packet_type(mac) }
-}
-
 /// Native facade for `transfer_amount`.
 /// # Safety
 /// Record and service pointers follow this module's ownership and byte-span contract.
@@ -913,24 +849,6 @@ pub unsafe extern "C" fn openttd_rust_packet_transfer_commit(state: *mut State, 
     unsafe {
         (&mut *state).transfer_commit(amount);
     }
-}
-
-/// Native facade for `frame`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_frame_abi(
-    position: u16,
-    size: usize,
-    mac: usize,
-    output: *mut Frame,
-) -> u8 {
-    u8::from(unsafe {
-        let frame = frame(position, size, mac);
-        let accepted = size > frame.message;
-        output.write(frame);
-        accepted
-    })
 }
 
 /// Native facade for `prepare_to_send`.
@@ -1194,10 +1112,9 @@ pub(crate) fn test_services() -> &'static Services {
 /// Observations of the retired `packet-comparison.cpp` probe (#736 P), frozen from the unchanged
 /// original only (`packet/comparison-oracle.txt`) and replayed on the production packet exports.
 ///
-/// The `transfer`, `crypto`, `strict-mac` and `type` sections mirror the fork's C++ glue around
-/// those exports (packet.h's transfer templates and packet.cpp's native encryption-handler path)
-/// with `Err` standing for a C++ exception. The real C++ frames, exceptions, move operations and
-/// the base `MarkClosed` dispatch stay in `tools/migration/core-boundary-comparison.cpp`
+/// The `transfer` section mirrors packet.h's transfer templates around those exports, with `Err`
+/// standing for a C++ exception. The real C++ frames, exceptions, move operations and the base
+/// `MarkClosed` dispatch stay in `tools/migration/core-boundary-comparison.cpp`
 /// (`CORE_BOUNDARY_PACKET`).
 #[cfg(test)]
 mod comparison_tests {
@@ -1229,7 +1146,7 @@ mod comparison_tests {
     unsafe extern "C" fn mark_closed(socket: *mut NetworkSocketHandler) {
         unsafe { (*socket.cast::<Socket>()).quit.set(true) }
     }
-    /// The C++ glue reaches native handlers directly; Rust services never see them.
+    /// No case sets an encryption handler.
     unsafe extern "C" fn no_handler(
         _: *const NetworkSocketHandler,
     ) -> *mut NetworkEncryptionHandler {
@@ -1694,170 +1611,6 @@ mod comparison_tests {
         cases
     }
 
-    /// The probe's native `Encryption` handler: call log, mode, MAC size and reentry target.
-    struct Handler {
-        mode: u32,
-        mac: usize,
-        packet: *mut State,
-        log: Vec<String>,
-    }
-
-    impl Handler {
-        fn new(mac: usize) -> Self {
-            Self {
-                mode: 0,
-                mac,
-                packet: ptr::null_mut(),
-                log: Vec::new(),
-            }
-        }
-
-        unsafe fn mac_size(&mut self) -> Result<usize, Thrown> {
-            self.log.push(format!("mac {}", self.mode));
-            if self.mode == 4 {
-                return Err(Thrown);
-            }
-            if self.mode == 5 {
-                unsafe { openttd_rust_packet_recv_uint8(self.packet, services()) };
-            }
-            Ok(self.mac)
-        }
-
-        /// `Encrypt`/`Decrypt`: log, mark both spans, optionally reenter, optionally throw.
-        unsafe fn crypt(
-            &mut self,
-            name: &str,
-            mac: (*mut u8, usize),
-            message: (*mut u8, usize),
-            marks: (u8, u8),
-        ) -> Result<(), Thrown> {
-            unsafe {
-                self.log.push(format!(
-                    "{name} {} {} {}/",
-                    mac.1,
-                    message.1,
-                    hex(span(message.0, message.1))
-                ));
-                if mac.1 != 0 {
-                    *mac.0 = marks.0;
-                }
-                if message.1 != 0 {
-                    *message.0 = marks.1;
-                }
-                if self.mode == 2 || self.mode == 3 {
-                    openttd_rust_packet_recv_uint8(self.packet, services());
-                }
-            }
-            if self.mode == 1 || self.mode == 3 {
-                return Err(Thrown);
-            }
-            Ok(())
-        }
-    }
-
-    /// packet.cpp's `Packet(cs, type, limit)` with a native send handler.
-    unsafe fn native_outgoing(
-        socket: &Socket,
-        handler: &mut Handler,
-        packet_type: PacketType,
-    ) -> State {
-        let Ok(mac) = (unsafe { handler.mac_size() }) else {
-            panic!("the probe constructs in mode 0");
-        };
-        let mut state = MaybeUninit::uninit();
-        unsafe {
-            openttd_rust_packet_init_send(
-                state.as_mut_ptr(),
-                socket.handle(),
-                packet_type,
-                100,
-                mac,
-            );
-            state.assume_init()
-        }
-    }
-
-    /// packet.cpp's `PrepareToSend` with a native send handler.
-    unsafe fn native_prepare_to_send(
-        packet: *mut State,
-        handler: &mut Handler,
-    ) -> Result<(), Thrown> {
-        unsafe {
-            openttd_rust_packet_begin_send(packet);
-            let mac = handler.mac_size()?;
-            let mut frame = MaybeUninit::uninit();
-            openttd_rust_packet_frame_abi(
-                prefix(encoded_length_of_packet_size()),
-                (*packet).size,
-                mac,
-                frame.as_mut_ptr(),
-            );
-            let frame = frame.assume_init();
-            let data = (*packet).data;
-            handler.crypt(
-                "encrypt",
-                (data.add(encoded_length_of_packet_size()), mac),
-                (data.add(frame.message), frame.payload),
-                (0xA1, 0xB2),
-            )?;
-            openttd_rust_packet_finish_send(packet);
-            Ok(())
-        }
-    }
-
-    /// packet.cpp's `PrepareToRead` with a native receive handler.
-    unsafe fn native_prepare_to_read(
-        packet: *mut State,
-        handler: &mut Handler,
-    ) -> Result<bool, Thrown> {
-        unsafe {
-            openttd_rust_packet_begin_read(packet);
-            let mac = handler.mac_size()?;
-            let mut frame = MaybeUninit::uninit();
-            if openttd_rust_packet_frame_abi(
-                (*packet).position,
-                (*packet).size,
-                mac,
-                frame.as_mut_ptr(),
-            ) == 0
-            {
-                return Ok(false);
-            }
-            let frame = frame.assume_init();
-            let data = (*packet).data;
-            let position = usize::from((*packet).position);
-            handler.crypt(
-                "decrypt",
-                (data.add(position), mac),
-                (data.add(frame.message), frame.payload),
-                (0xC3, 0xD4),
-            )?;
-            openttd_rust_packet_finish_read(packet, mac);
-            Ok(handler.mode != 0)
-        }
-    }
-
-    /// packet.cpp's `GetPacketType` with a native send handler.
-    unsafe fn native_packet_type(
-        packet: *mut State,
-        handler: &mut Handler,
-    ) -> Result<PacketType, Thrown> {
-        unsafe {
-            crate::services_assert::native_check!(
-                (*packet).size >= encoded_length_of_packet_size() + encoded_length_of_packet_type(),
-            );
-            let mac = handler.mac_size()?;
-            Ok(openttd_rust_packet_packet_type(packet, mac))
-        }
-    }
-
-    fn outcome(result: Result<bool, Thrown>) -> String {
-        match result {
-            Ok(valid) => format!("{} 0", u8::from(valid)),
-            Err(Thrown) => String::from("0 1"),
-        }
-    }
-
     fn transfer_cases() -> Vec<(String, String)> {
         let mut cases = Vec::new();
         for mode in 0..7 {
@@ -1923,75 +1676,6 @@ mod comparison_tests {
         cases
     }
 
-    fn crypto_cases() -> Vec<(String, String)> {
-        let mut cases = Vec::new();
-        for mode in 0..6 {
-            for sending in [false, true] {
-                let socket = Socket::default();
-                let mut handler = Handler::new(2);
-                let mut packet = if sending {
-                    unsafe { native_outgoing(&socket, &mut handler, 7) }
-                } else {
-                    outgoing(&socket, 7, 100)
-                };
-                let p = &raw mut packet;
-                let result = unsafe {
-                    for byte in [9, 10, 11] {
-                        openttd_rust_packet_send_uint8(p, byte);
-                    }
-                    handler.packet = p;
-                    handler.mode = mode;
-                    if sending {
-                        native_prepare_to_send(p, &mut handler).map(|()| false)
-                    } else {
-                        native_prepare_to_read(p, &mut handler)
-                    }
-                };
-                handler.log.push(outcome(result));
-                handler.log.push(unsafe { observe(p, &socket) });
-                cases.push((
-                    format!("mode={mode} sending={sending}"),
-                    handler.log.join(" | "),
-                ));
-            }
-        }
-        for mac in [0, 3, 4] {
-            let socket = Socket::default();
-            let mut handler = Handler::new(mac);
-            let mut packet = outgoing(&socket, 1, 100);
-            let p = &raw mut packet;
-            let result = unsafe {
-                openttd_rust_packet_send_uint8(p, 2);
-                openttd_rust_packet_send_uint8(p, 3);
-                handler.packet = p;
-                native_prepare_to_read(p, &mut handler)
-            };
-            let Ok(valid) = result else {
-                panic!("mode 0 never throws")
-            };
-            handler.log.push(u8::from(valid).to_string());
-            handler.log.push(unsafe { observe(p, &socket) });
-            cases.push((format!("strict mac={mac}"), handler.log.join(" | ")));
-        }
-        cases
-    }
-
-    fn type_cases() -> Vec<(String, String)> {
-        let socket = Socket::default();
-        let mut packet = read(&socket, &[6, 0, 0xAA, 0xBB, 0xCC, 0xDD]);
-        let mut handler = Handler::new(1);
-        handler.packet = &raw mut packet;
-        let packet_type = unsafe { native_packet_type(handler.packet, &mut handler) };
-        let Ok(packet_type) = packet_type else {
-            panic!("mode 0 never throws")
-        };
-        handler.log.push(packet_type.to_string());
-        handler.mode = 4;
-        let threw = unsafe { native_packet_type(handler.packet, &mut handler) }.is_err();
-        handler.log.push(u8::from(threw).to_string());
-        vec![(String::from("send-handler type"), handler.log.join(" | "))]
-    }
-
     #[test]
     fn packet_bytes_cursors_and_strings_match_original() {
         crate::services_assert::isolate_test!(isolate_test_record);
@@ -2017,15 +1701,10 @@ mod comparison_tests {
     }
 
     #[test]
-    fn packet_transfer_and_native_handler_glue_match_original() {
+    fn packet_transfers_match_original() {
         crate::services_assert::isolate_test!(isolate_test_record);
         let oracle = oracle::parse(ORACLE);
         assert_eq!(oracle::check(&oracle, "transfer", transfer_cases()), 14);
-        let mut crypto = crypto_cases();
-        let strict = crypto.split_off(12);
-        assert_eq!(oracle::check(&oracle, "crypto", crypto), 12);
-        assert_eq!(oracle::check(&oracle, "strict-mac", strict), 3);
-        assert_eq!(oracle::check(&oracle, "type", type_cases()), 1);
         assert_eq!(
             crate::services_assert::failure_count(),
             0,

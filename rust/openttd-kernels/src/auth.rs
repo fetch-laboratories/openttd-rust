@@ -63,13 +63,6 @@ unsafe fn bytes<'a>(data: *const u8, length: usize) -> &'a [u8] {
         unsafe { std::slice::from_raw_parts(data, length) }
     }
 }
-unsafe fn bytes_mut<'a>(data: *mut u8, length: usize) -> &'a mut [u8] {
-    if length == 0 {
-        &mut []
-    } else {
-        unsafe { std::slice::from_raw_parts_mut(data, length) }
-    }
-}
 
 /// `X25519AuthenticationHandler`: both peers exchange public keys and derive two
 /// `BLAKE2b` keys from the shared secret, server public key, client public key and
@@ -832,34 +825,6 @@ pub(crate) unsafe extern "C" fn openttd_rust_auth_stream_destroy(owner: *mut Str
     unsafe {
         destroy_stream(owner);
     }
-}
-/// `NetworkEncryptionHandler::Encrypt` for the packet facade's native handler.
-/// # Safety
-/// `owner` is a live stream, `mac` is writable for the 16-byte tag, and `message` is
-/// `length` initialized writable bytes of one packet, so `length` is at most `isize::MAX`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn openttd_rust_auth_stream_encrypt(
-    owner: *mut Stream,
-    mac: *mut u8,
-    message: *mut u8,
-    length: usize,
-) {
-    unsafe {
-        (*owner).encrypt(mac, bytes_mut(message, length));
-    }
-}
-/// `NetworkEncryptionHandler::Decrypt` for the packet facade's native handler.
-/// # Safety
-/// `owner` is a live stream, `mac` is the readable 16-byte tag, and `message` is `length`
-/// initialized writable bytes of one packet, so `length` is at most `isize::MAX`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn openttd_rust_auth_stream_decrypt(
-    owner: *mut Stream,
-    mac: *const u8,
-    message: *mut u8,
-    length: usize,
-) -> u8 {
-    unsafe { u8::from((*owner).decrypt(&*mac.cast::<X25519Mac>(), bytes_mut(message, length))) }
 }
 
 crate::abi::layouts! {

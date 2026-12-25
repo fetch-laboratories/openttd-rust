@@ -592,11 +592,8 @@ int main()
  * 2. The TransferIn/TransferOutWithLimit templates (packet.h) call the C++ callback once with
  *    the planned span, propagate its exception uncommitted and commit a normal return to the
  *    live cursor after reentry. Retires with the last C++ transfer caller.
- * 3. packet.cpp's native encryption-handler path: virtual MACSize/Encrypt/Decrypt order, spans,
- *    exceptions with their partial effects and reentry, the strict MAC frame and GetPacketType's
- *    send-handler MAC; and the socket services' base MarkClosed dispatch (the derived count
- *    stays 0). Retires with the native NetworkEncryptionHandler implementations and socket
- *    services (the final native Packet consumer).
+ * 3. The socket services' base MarkClosed dispatch (the derived count stays 0). Retires with the
+ *    socket services (the final native Packet consumer).
  */
 #include "network/core/packet.h"
 #include <cstdio>
@@ -608,8 +605,6 @@ int main()
 void DebugPrint(std::string_view, int, std::string &&) { std::abort(); }
 
 struct Socket : NetworkSocketHandler {
-	using NetworkSocketHandler::receive_encryption_handler;
-	using NetworkSocketHandler::send_encryption_handler;
 	unsigned derived_closed = 0;
 	void MarkClosed() { ++derived_closed; }
 };
@@ -625,39 +620,6 @@ static void State(const char *name, Packet &packet, Socket &socket)
 	copy.TransferOut([](std::span<const uint8_t> bytes) { Bytes(bytes); return static_cast<ssize_t>(bytes.size()); });
 	std::printf("\n");
 }
-static Packet Read(Socket &socket, std::span<const uint8_t> bytes)
-{
-	Packet packet(&socket, size_t{70000}, bytes.size());
-	packet.TransferIn([&](std::span<uint8_t> output) { std::ranges::copy(bytes, output.begin()); return static_cast<ssize_t>(bytes.size()); });
-	(void)packet.PrepareToRead();
-	return packet;
-}
-struct Encryption : NetworkEncryptionHandler {
-	Packet *packet = nullptr;
-	unsigned mode = 0;
-	size_t mac_size = 2;
-	size_t MACSize() const override
-	{
-		std::printf("mac %u %zu\n", mode, mac_size);
-		if (mode == 4) throw std::runtime_error("MACSize");
-		if (mode == 5) packet->Recv_uint8();
-		return mac_size;
-	}
-	void Crypt(const char *name, std::span<uint8_t> mac, std::span<uint8_t> message, uint8_t mac_mark, uint8_t message_mark) const
-	{
-		std::printf("%s %zu %zu ", name, mac.size(), message.size()); Bytes(message); std::printf("\n");
-		if (!mac.empty()) mac[0] = mac_mark;
-		if (!message.empty()) message[0] = message_mark;
-		if (mode == 2 || mode == 3) packet->Recv_uint8();
-		if (mode == 1 || mode == 3) throw std::runtime_error(name);
-	}
-	void Encrypt(std::span<uint8_t> mac, std::span<uint8_t> message) override { Crypt("encrypt", mac, message, 0xA1, 0xB2); }
-	bool Decrypt(std::span<uint8_t> mac, std::span<uint8_t> message) override
-	{
-		Crypt("decrypt", mac, message, 0xC3, 0xD4);
-		return mode != 0;
-	}
-};
 
 static void Move()
 {
@@ -696,32 +658,6 @@ static void Transfer()
 	}
 }
 
-/* Native handlers: construction, PrepareToSend/PrepareToRead, strict MAC frame, packet type. */
-static void Crypto()
-{
-	for (unsigned mode = 0; mode < 6; ++mode) for (bool sending : {false, true}) {
-		Socket socket; auto handler = std::make_unique<Encryption>(); auto *observed = handler.get();
-		(sending ? socket.send_encryption_handler : socket.receive_encryption_handler) = std::move(handler);
-		Packet packet(&socket, PacketType{7}, 100); packet.Send_uint8(9); packet.Send_uint8(10); packet.Send_uint8(11);
-		observed->packet = &packet; observed->mode = mode; bool threw = false, valid = false;
-		try { if (sending) packet.PrepareToSend(); else valid = packet.PrepareToRead(); } catch (const std::runtime_error &) { threw = true; }
-		std::printf("crypto-result %u %d %d %d\n", mode, sending, valid, threw); State("crypto-state", packet, socket);
-	}
-	for (size_t mac : {size_t{0}, size_t{3}, size_t{4}}) {
-		Socket socket; auto handler = std::make_unique<Encryption>(); handler->mac_size = mac; socket.receive_encryption_handler = std::move(handler);
-		Packet packet(&socket, PacketType{1}, 100); packet.Send_uint8(2); packet.Send_uint8(3);
-		std::printf("strict-mac %zu %d\n", mac, packet.PrepareToRead()); State("strict-mac-state", packet, socket);
-	}
-	Socket socket; std::array<uint8_t, 6> bytes{6, 0, 0xAA, 0xBB, 0xCC, 0xDD}; auto packet = Read(socket, bytes);
-	auto send = std::make_unique<Encryption>(); send->mac_size = 1; send->packet = &packet; auto *observed = send.get();
-	/* The receive handler's different MAC size must not be used. */
-	auto receive = std::make_unique<Encryption>(); receive->mac_size = 2;
-	socket.send_encryption_handler = std::move(send); socket.receive_encryption_handler = std::move(receive);
-	std::printf("type-send-handler %u\n", packet.GetPacketType());
-	observed->mode = 4; bool threw = false; try { packet.GetPacketType(); } catch (const std::runtime_error &) { threw = true; }
-	std::printf("type-throw %d\n", threw);
-}
-
 /* Bounds failure closes through the base MarkClosed only. */
 static void Close()
 {
@@ -735,7 +671,6 @@ int main()
 	Move();
 	SendBytes();
 	Transfer();
-	Crypto();
 	Close();
 	std::printf("packet boundary passed\n");
 }

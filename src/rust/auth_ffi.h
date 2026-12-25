@@ -53,7 +53,5 @@ uint8_t OPENTTD_RUST_CALL openttd_rust_auth_handler_receive_enable(OpenTTDAuthHa
 OpenTTDAuthStream *OPENTTD_RUST_CALL openttd_rust_auth_create_client_to_server_encryption_handler(const OpenTTDAuthHandler *);
 OpenTTDAuthStream *OPENTTD_RUST_CALL openttd_rust_auth_create_server_to_client_encryption_handler(const OpenTTDAuthHandler *);
 void OPENTTD_RUST_CALL openttd_rust_auth_stream_destroy(OpenTTDAuthStream *);
-void OPENTTD_RUST_CALL openttd_rust_auth_stream_encrypt(OpenTTDAuthStream *, uint8_t *, uint8_t *, size_t);
-uint8_t OPENTTD_RUST_CALL openttd_rust_auth_stream_decrypt(OpenTTDAuthStream *, const uint8_t *, uint8_t *, size_t);
 }
 #endif /* OPENTTD_RUST_AUTH_FFI_H */

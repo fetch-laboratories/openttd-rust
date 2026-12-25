@@ -44,29 +44,14 @@ struct OpenTTDAuthStream;
 class NetworkEncryptionHandler {
 public:
 	virtual ~NetworkEncryptionHandler() = default;
-	/** Resolve stable Rust stream metadata without callbacks. Native handlers return null. */
-	virtual OpenTTDAuthStream *GetRustStream() const noexcept { return nullptr; }
+	/** Get the Rust stream that encrypts and decrypts, live as long as this handler. */
+	virtual OpenTTDAuthStream *GetRustStream() const noexcept = 0;
 
 	/**
 	 * Get the size of the MAC (Message Authentication Code) used by the underlying encryption protocol.
 	 * @return The size, in bytes, of the MACs.
 	 */
 	virtual size_t MACSize() const = 0;
-
-	/**
-	 * Decrypt the given message in-place, validating against the given MAC.
-	 * @param mac The message authentication code (MAC).
-	 * @param message The location of the message to decrypt.
-	 * @return Whether decryption and authentication/validation of the message succeeded.
-	 */
-	virtual bool Decrypt(std::span<std::uint8_t> mac, std::span<std::uint8_t> message) = 0;
-
-	/**
-	 * Encrypt the given message in-place, and write the associated MAC.
-	 * @param mac The location to write the message authentication code (MAC) to.
-	 * @param message The location of the message to encrypt.
-	 */
-	virtual void Encrypt(std::span<std::uint8_t> mac, std::span<std::uint8_t> message) = 0;
 };
 
 
