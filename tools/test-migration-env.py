@@ -90,7 +90,9 @@ class MigrationEnvTests(unittest.TestCase):
     def test_exports_point_inside_bootstrapped_local(self) -> None:
         self.bootstrap()
         exports = self.exports()
-        self.assertEqual(set(exports), PATH_LISTS | DIRECTORIES | set(CHECKOUT))
+        self.assertEqual(
+            set(exports), PATH_LISTS | DIRECTORIES | set(CHECKOUT) | set(self.cache())
+        )
         for name, path in CHECKOUT.items():
             self.assertEqual(exports[name], str(path))
         for name in DIRECTORIES:
@@ -135,6 +137,15 @@ class MigrationEnvTests(unittest.TestCase):
         for name, value in exports.items():
             self.assertEqual(evaluated.get(name), value, name)
 
+    def cache(self) -> dict[str, str]:
+        """The shared candidate cache, which a hand-run compile uses too (#1452)."""
+        return {
+            "CCACHE_CONFIGPATH": str(migration.ROOT / "migration/ccache.conf"),
+            "CCACHE_DIR": str(self.local / "compiler-cache/candidate"),
+            "CCACHE_BASEDIR": str(migration.ROOT.resolve()),
+            "CCACHE_MAXSIZE": "20G",
+        }
+
     def test_generated_headers_exported_without_bootstrap(self) -> None:
         with mock.patch.dict(os.environ, {}, clear=True):
             self.assertEqual(
@@ -142,6 +153,7 @@ class MigrationEnvTests(unittest.TestCase):
                 {
                     "CARGO_TARGET_DIR": str(self.build / "cargo"),
                     "CPATH": str(self.build / "generated-abi"),
+                    **self.cache(),
                     **{name: str(path) for name, path in CHECKOUT.items()},
                 },
             )

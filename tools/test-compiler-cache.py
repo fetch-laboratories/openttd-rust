@@ -14,6 +14,8 @@ import probe
 
 import migration
 
+CONFIG = migration.ROOT / "migration/ccache.conf"
+
 
 class CompilerCacheTests(unittest.TestCase):
     def test_provenance_and_ambient_policy_overrides(self) -> None:
@@ -46,6 +48,61 @@ class CompilerCacheTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             migration.compiler_cache_environment(original, "../reference")
+
+    def test_a_game_build_drops_only_the_worktrees_own_include_path(self) -> None:
+        own = str(migration.CANDIDATE_BUILD / "generated-abi")
+        for before, after in (
+            (own, None),
+            (f"{own}:/deps/include", "/deps/include"),
+            ("/deps/include", "/deps/include"),
+            (None, None),
+        ):
+            env = {"PATH": "/bin"} | ({"CPATH": before} if before else {})
+            for role in ("reference", "candidate"):
+                with self.subTest(before=before, role=role):
+                    found = migration.compiler_cache_environment(env, role)
+                    self.assertEqual(found.get("CPATH"), after)
+            # Preflight's probes find the records through it.
+            check = migration.compiler_cache_environment(env, "check")
+            self.assertEqual(check.get("CPATH"), before)
+
+    @unittest.skipUnless(
+        shutil.which("ccache") and shutil.which("g++"), "ccache or g++ not installed"
+    )
+    def test_a_second_worktree_hits_without_preprocessing(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            counted: list[Counter[str]] = []
+            for name in ("one", "two"):
+                root = base / name
+                (root / "build-rust/generated-abi").mkdir(parents=True)
+                (root / "build-rust/generated-abi/record.h").write_text(
+                    "struct R {};\n"
+                )
+                (root / "a.cpp").write_text('#include "record.h"\nR r;\n')
+                log = base / f"{name}.log"
+                with (
+                    patch.object(migration, "ROOT", root),
+                    patch.object(migration, "CANDIDATE_BUILD", root / "build-rust"),
+                    patch.object(migration, "COMMON_LOCAL", base / ".local"),
+                    patch.dict(os.environ),
+                ):
+                    os.environ.pop("CPATH", None)
+                    env = migration.compiler_cache_environment(
+                        migration.environment(), "candidate"
+                    )
+                env["CCACHE_CONFIGPATH"] = str(CONFIG)
+                env["CCACHE_STATSLOG"] = str(log)
+                subprocess.run(
+                    ["ccache", "g++", "-c", f"-I{root}/build-rust/generated-abi"]
+                    + [str(root / "a.cpp"), "-o", "a.o"],
+                    cwd=root / "build-rust",
+                    env=env,
+                    check=True,
+                )
+                counted.append(Counter(log.read_text().splitlines()))
+        self.assertEqual(counted[0]["cache_miss"], 1)
+        self.assertEqual(counted[1]["direct_cache_hit"], 1)
 
     def test_disabled_mode_clears_launchers_and_pch_override(self) -> None:
         options = migration.compiler_cache_options(None)
