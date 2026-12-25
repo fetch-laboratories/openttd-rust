@@ -1,5 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 /** @file commands-console.cpp Production command entries with native input and unwind observations. */
+#include "stdafx.h"
 #include "command_func.h"
 #include "landscape_cmd.h"
 /* The registered callback of CMD_LANDSCAPE_CLEAR, which nothing here posts with it: its entry holds the observer. */
