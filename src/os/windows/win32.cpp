@@ -167,7 +167,7 @@ void CreateConsole()
  * Open the console for the debug output of `-d`.
  * The original always calls #CreateConsole here. This keeps a stderr that the caller redirected
  * to a file or pipe instead: AllocConsole replaces the standard handles, so the caller would lose
- * the diagnostics. Only `-d` has this exception; a dedicated server always opens its console.
+ * the diagnostics. Only `-d` has this exception (#1399); a dedicated server always opens its console.
  */
 void CreateDebugConsole()
 {
