@@ -105,12 +105,6 @@ fn chain(parts: &[VehicleRef]) {
 fn subtypes(parts: &[VehicleRef]) -> Vec<u8> {
     parts.iter().map(|v| v.subtype()).collect()
 }
-/// The message of a conversion's export.
-#[expect(unsafe_code, reason = "reads the returned static message")]
-fn text(message: Corrupt) -> Option<&'static str> {
-    // SAFETY: Null or one of the static messages.
-    (!message.is_null()).then(|| unsafe { CStr::from_ptr(message) }.to_str().unwrap())
-}
 
 /// An engine of `kind`.
 fn engine(kind: VehicleType, info: VehicleInfo) -> Lifecycle {
@@ -231,7 +225,7 @@ fn multiheaded_parts_pair_in_sequence_in_trains_and_like_brackets_in_free_chains
     // A stale link of the loaded game is dropped first.
     sequence[1].set_other_multiheaded_part(Some(sequence[0]));
 
-    openttd_rust_connect_multiheaded_trains(vs);
+    connect_multiheaded_trains(vs);
 
     assert_eq!(
         others(&sequence),
@@ -297,9 +291,9 @@ fn an_invalid_train_subtype_ends_the_conversion_where_it_is() {
     let broken = train(20, &[(0, SINGLE), (3, SINGLE), (2, CAR)]);
     let after = train(30, &[(0, SINGLE)]);
 
-    let message = openttd_rust_convert_old_multihead_to_new(vs);
+    let message = convert_old_multihead_to_new(vs);
 
-    assert_eq!(text(message), Some("Invalid train subtype"));
+    assert_eq!(message, Err(c"Invalid train subtype"));
     assert_eq!(
         subtypes(&whole),
         [
@@ -339,9 +333,9 @@ fn an_invalid_road_vehicle_subtype_ends_phase_1() {
         .collect();
     chain(&road[..2]);
 
-    let message = openttd_rust_after_load_vehicles_phase1(vs, 1);
+    let message = after_load_vehicles_phase1(vs, true);
 
-    assert_eq!(text(message), Some("Invalid road vehicle subtype"));
+    assert_eq!(message, Err(c"Invalid road vehicle subtype"));
     assert_eq!(subtypes(&road), [FRONT, ARTICULATED, 5, 0]);
     let first = [0, 0, 2, 3].map(|index| Some(road[index]));
     assert_eq!(
@@ -356,8 +350,8 @@ fn an_invalid_road_vehicle_subtype_ends_phase_1() {
 #[test]
 fn an_aircraft_without_its_parts_ends_phase_2() {
     for (parts, message) in [
-        (1, "Missing shadow for aircraft"),
-        (2, "Missing rotor for helicopter"),
+        (1, c"Missing shadow for aircraft"),
+        (2, c"Missing rotor for helicopter"),
     ] {
         let vehicles = Vehicles::new();
         let _map = TestMap::new(6, 6);
@@ -380,9 +374,9 @@ fn an_aircraft_without_its_parts_ends_phase_2() {
         let after = made(5, VehicleType::VEH_EFFECT, 0);
         drain();
 
-        let returned = openttd_rust_after_load_vehicles_phase2(vs, 0);
+        let returned = after_load_vehicles_phase2(vs, false);
 
-        assert_eq!(text(returned), Some(message));
+        assert_eq!(returned, Err(message));
         assert_eq!(drain(), ["delta 0", "viewport 0", "image 1"]);
         for v in [before, helicopter[0], after] {
             // `CalcPercentVehicleFilled` of a vehicle without capacity.
@@ -471,7 +465,7 @@ fn phase_2_deletes_the_second_ufo_of_one_road_vehicle_and_goes_on() {
     made(5, VehicleType::VEH_EFFECT, 0);
     drain();
 
-    assert_eq!(text(openttd_rust_after_load_vehicles_phase2(vs, 0)), None);
+    assert_eq!(after_load_vehicles_phase2(vs, false), Ok(()));
 
     assert_eq!(
         drain(),
@@ -600,7 +594,7 @@ fn a_shared_chain_without_a_list_gets_one_empty_list() {
     share_next(trains[0], trains[1]);
     share_next(trains[1], trains[2]);
 
-    assert_eq!(text(openttd_rust_after_load_vehicles_phase1(vs, 1)), None);
+    assert_eq!(after_load_vehicles_phase1(vs, true), Ok(()));
 
     let lists = LISTS.take();
     let [list] = lists[..] else {
@@ -796,7 +790,7 @@ fn old_aircraft_leave_the_ground_and_the_loading_queue() {
     }
     drain();
 
-    openttd_rust_update_old_aircraft(vs);
+    update_old_aircraft(vs);
 
     let parked = aircraft::Vehicle::of(plane[0]);
     assert_eq!(

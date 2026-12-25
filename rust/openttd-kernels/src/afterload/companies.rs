@@ -6,7 +6,7 @@
  */
 
 //! The company loops of `AfterLoadGame` and `InitializeWindowsAndCaches`
-//! (`saveload/afterload.cpp`), each behind its version gate there, and `SLV_87`'s conversion of
+//! (`saveload/afterload.cpp`), each behind its version gate in [`super::sequence`], and `SLV_87`'s conversion of
 //! the tiles whose owner is no company, under the parent's contract.
 //!
 //! The loops walk the company pool under `company_base`'s contract and allocate and delete no
@@ -46,7 +46,7 @@ use crate::water_map::WaterClass;
 
 /// `SLV_84`: the custom names of the companies and their presidents, which later savegames
 /// store with the company.
-fn company_names(s: &Services) {
+pub(super) fn company_names(s: &Services) {
     for c in CompanyRef::iterate(s) {
         c.set_name(ByteSpan::of(&copy_from_old_name(c.name_1())));
         if c.name().size != 0 {
@@ -59,17 +59,10 @@ fn company_names(s: &Services) {
     }
 }
 
-/// [`company_names`]' export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_company_names(s: &Services) {
-    company_names(s);
-}
-
 /// `SLV_106`: the headquarters' tile is `INVALID_TILE` where a company has none, instead of 0
 /// or, before `SLV_4`, 0xFFFF.
 #[expect(unsafe_code, reason = "field-sized access to the live records")]
-fn company_headquarters(s: &Services) {
+pub(super) fn company_headquarters(s: &Services) {
     for c in CompanyRef::iterate(s) {
         // SAFETY: A live company's member; one field-sized load.
         let location_of_hq = unsafe { c.location_of_hq().read() };
@@ -83,20 +76,13 @@ fn company_headquarters(s: &Services) {
     }
 }
 
-/// [`company_headquarters`]' export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_company_headquarters(s: &Services) {
-    company_headquarters(s);
-}
-
 /// `SLV_16`: from version 16.0, we included autorenew on engines, which are now saved, but of
 /// course, we do need to initialize them for older savegames. `client_settings` is
 /// `_settings_client.company`, or `None` where `_network_dedicated`.
 ///
 /// The renewal head is overwritten, as the original does: an older savegame has no list.
 #[expect(unsafe_code, reason = "stores to the live records")]
-fn company_renewal(s: &Services, client_settings: Option<&CompanySettings>) {
+pub(super) fn company_renewal(s: &Services, client_settings: Option<&CompanySettings>) {
     for c in CompanyRef::iterate(s) {
         // SAFETY: A live company's member; one field-sized store.
         unsafe { c.renewal_head().write(std::ptr::null_mut()) };
@@ -122,48 +108,24 @@ fn company_renewal(s: &Services, client_settings: Option<&CompanySettings>) {
     }
 }
 
-/// [`company_renewal`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_company_renewal(
-    s: &Services,
-    client_settings: Option<&CompanySettings>,
-) {
-    company_renewal(s, client_settings);
-}
-
 /// `SLV_16`, 1: in version 16.1 of the savegame a company can decide if trains, which get
 /// replaced, shall keep their old length. In all prior versions, just default to false.
 #[expect(unsafe_code, reason = "field-sized access to the live records")]
-fn company_renew_keep_length(s: &Services) {
+pub(super) fn company_renew_keep_length(s: &Services) {
     for c in CompanyRef::iterate(s) {
         write_field!(c.settings(), renew_keep_length, false);
     }
 }
 
-/// [`company_renew_keep_length`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_company_renew_keep_length(s: &Services) {
-    company_renew_keep_length(s);
-}
-
 /// `SLV_34`: savegames without livery information get the company colour for every scheme.
-fn company_livery_resets(s: &Services) {
+pub(super) fn company_livery_resets(s: &Services) {
     for c in CompanyRef::iterate(s) {
         reset_company_livery(c);
     }
 }
 
-/// [`company_livery_resets`]' export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_company_livery_resets(s: &Services) {
-    company_livery_resets(s);
-}
-
 /// The rail and road types each company can build.
-fn company_available_types(s: &Services) {
+pub(super) fn company_available_types(s: &Services) {
     let types = crate::type_availability::services(s);
     for c in CompanyRef::iterate(s) {
         c.set_avail_railtypes(crate::rail::get_company_rail_types(types, c.index(), true));
@@ -175,30 +137,16 @@ fn company_available_types(s: &Services) {
     }
 }
 
-/// [`company_available_types`]' export, which `AfterLoadGame` calls for every savegame.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_company_available_types(s: &Services) {
-    company_available_types(s);
-}
-
 /// `SLV_31`'s company statement: economy years count from 0 instead of 1920.
-fn company_inaugurated_years(s: &Services) {
+pub(super) fn company_inaugurated_years(s: &Services) {
     for c in CompanyRef::iterate(s) {
         c.set_inaugurated_year(c.inaugurated_year() + EconomyTime::ORIGINAL_BASE_YEAR);
     }
 }
 
-/// [`company_inaugurated_years`]' export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_company_inaugurated_years(s: &Services) {
-    company_inaugurated_years(s);
-}
-
 /// `SLV_104`: more companies ... an offer made to all eight was made to all.
 #[expect(unsafe_code, reason = "field-sized access to the live records")]
-fn company_bankrupt_asked(s: &Services) {
+pub(super) fn company_bankrupt_asked(s: &Services) {
     for c in CompanyRef::iterate(s) {
         if read_field!(c.finances(), bankrupt_asked).base() == 0xFF {
             write_field!(
@@ -210,16 +158,9 @@ fn company_bankrupt_asked(s: &Services) {
     }
 }
 
-/// [`company_bankrupt_asked`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_company_bankrupt_asked(s: &Services) {
-    company_bankrupt_asked(s);
-}
-
 /// `SLV_120`: the vehicle defaults, `old_vds`, moved from the game's settings to each company's.
 #[expect(unsafe_code, reason = "stores to the live records")]
-fn company_vehicle_defaults(s: &Services, old_vds: &VehicleDefaults) {
+pub(super) fn company_vehicle_defaults(s: &Services, old_vds: &VehicleDefaults) {
     for c in CompanyRef::iterate(s) {
         // SAFETY: The live record's settings, which `_old_vds` does not overlap; they are plain
         // values.
@@ -227,19 +168,9 @@ fn company_vehicle_defaults(s: &Services, old_vds: &VehicleDefaults) {
     }
 }
 
-/// [`company_vehicle_defaults`]' export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_company_vehicle_defaults(
-    s: &Services,
-    old_vds: &VehicleDefaults,
-) {
-    company_vehicle_defaults(s, old_vds);
-}
-
 /// `SLV_156`: introduced terraform/clear limits.
 #[expect(unsafe_code, reason = "field-sized access to the live records")]
-fn company_landscaping_limits(s: &Services) {
+pub(super) fn company_landscaping_limits(s: &Services) {
     let limits = s.settings().limits;
     for c in CompanyRef::iterate(s) {
         write_field!(
@@ -255,16 +186,9 @@ fn company_landscaping_limits(s: &Services) {
     }
 }
 
-/// [`company_landscaping_limits`]' export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_company_landscaping_limits(s: &Services) {
-    company_landscaping_limits(s);
-}
-
 /// `SLV_175`: introduced tree planting limit.
 #[expect(unsafe_code, reason = "field-sized access to the live records")]
-fn company_tree_limits(s: &Services) {
+pub(super) fn company_tree_limits(s: &Services) {
     let limits = s.settings().limits;
     for c in CompanyRef::iterate(s) {
         write_field!(
@@ -275,62 +199,34 @@ fn company_tree_limits(s: &Services) {
     }
 }
 
-/// [`company_tree_limits`]' export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_company_tree_limits(s: &Services) {
-    company_tree_limits(s);
-}
-
 /// `SLV_177`: we have to convert the quarters of bankruptcy into months of bankruptcy. The
 /// product narrows to the member's 8 bits.
 #[expect(unsafe_code, reason = "field-sized access to the live records")]
-fn company_months_of_bankruptcy(s: &Services) {
+pub(super) fn company_months_of_bankruptcy(s: &Services) {
     for c in CompanyRef::iterate(s) {
         let quarters = read_field!(c.finances(), months_of_bankruptcy);
         write_field!(c.finances(), months_of_bankruptcy, quarters.wrapping_mul(3));
     }
 }
 
-/// [`company_months_of_bankruptcy`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_company_months_of_bankruptcy(s: &Services) {
-    company_months_of_bankruptcy(s);
-}
-
 /// `SLV_MAX_LOAN_FOR_COMPANY`: each company's maximum loan follows the economy's.
 #[expect(unsafe_code, reason = "field-sized access to the live records")]
-fn company_max_loans(s: &Services) {
+pub(super) fn company_max_loans(s: &Services) {
     for c in CompanyRef::iterate(s) {
         write_field!(c.finances(), max_loan, COMPANY_MAX_LOAN_DEFAULT);
     }
 }
 
-/// [`company_max_loans`]' export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_company_max_loans(s: &Services) {
-    company_max_loans(s);
-}
-
 /// `SLV_COMPANY_INAUGURATED_PERIOD_V2`: the calendar year of starting each company.
-fn company_calendar_years(s: &Services) {
+pub(super) fn company_calendar_years(s: &Services) {
     for c in CompanyRef::iterate(s) {
         c.set_inaugurated_year_calendar(s.settings().starting_year());
     }
 }
 
-/// [`company_calendar_years`]' export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_company_calendar_years(s: &Services) {
-    company_calendar_years(s);
-}
-
 /// Each company's schemes that follow its default livery.
 #[expect(unsafe_code, reason = "borrows the process-lifetime identity table")]
-fn company_liveries(s: &Services) {
+pub(super) fn company_liveries(s: &Services) {
     // SAFETY: `company_identity` returns the process-lifetime company identity table.
     let identity = unsafe { &*(s.company_identity)() };
     for c in CompanyRef::iterate(s) {
@@ -338,30 +234,16 @@ fn company_liveries(s: &Services) {
     }
 }
 
-/// [`company_liveries`]' export, which `AfterLoadGame` calls for every savegame.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_company_liveries(s: &Services) {
-    company_liveries(s);
-}
-
 /// For each company, verify (while loading a scenario) that the inauguration date is the
 /// current year and set it accordingly if it is not the case. No need to set it on companies
 /// that are not been used already, thus the `MIN_YEAR` (which is really nothing more than Zero,
 /// initialized value) test.
-fn scenario_company_years(s: &Services) {
+pub(super) fn scenario_company_years(s: &Services) {
     for c in CompanyRef::iterate(s) {
         if c.inaugurated_year() != EconomyTime::MIN_YEAR {
             c.set_inaugurated_year(economy_year());
         }
     }
-}
-
-/// [`scenario_company_years`]' export, which `InitializeWindowsAndCaches` calls for a scenario.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_scenario_company_years(s: &Services) {
-    scenario_company_years(s);
 }
 
 /// `FixOwnerOfRailTrack`: tries to change owner of this rail tile to a valid owner. In very old
@@ -441,7 +323,7 @@ fn remove_tile_owner(s: &Services, ownership: &Context, t: TileIndex, o: Owner) 
 
 /// `SLV_87`: tiles of companies that no longer exist lose their owner.
 #[expect(unsafe_code, reason = "the caller's process-lifetime tables")]
-fn dead_company_tiles(ownership: &Context) {
+pub(super) fn dead_company_tiles(ownership: &Context) {
     // SAFETY: The context names the process-lifetime tables.
     let s = unsafe { &*(*ownership.services).shared };
     let w = World::new(s);
@@ -488,13 +370,6 @@ fn dead_company_tiles(ownership: &Context) {
             fix_owner_of_rail_track(s, &w, t);
         }
     }
-}
-
-/// [`dead_company_tiles`]' export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_dead_company_tiles(ownership: &Context) {
-    dead_company_tiles(ownership);
 }
 
 #[cfg(test)]

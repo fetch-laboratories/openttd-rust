@@ -250,8 +250,9 @@ pub(crate) fn get_coverage_radius(shared: &Services, station_type: StationType) 
     }
 
     if !(crate::station::Ctx::from_shared(shared)
-        .c
-        .modified_catchment)()
+        .s
+        .settings()
+        .modified_catchment())
     {
         return i64::from(CA_UNMODIFIED);
     }

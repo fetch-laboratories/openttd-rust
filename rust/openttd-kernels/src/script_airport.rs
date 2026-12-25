@@ -151,7 +151,7 @@ pub(crate) fn get_airport_height(r#type: AirportType) -> i64 {
 pub(crate) fn get_airport_coverage_radius(s: &Services, r#type: AirportType) -> i64 {
     get_information(r#type).map_or(-1, |r#as| {
         let c = crate::station::Ctx::from_shared(s.command.shared);
-        i64::from(if (c.c.modified_catchment)() {
+        i64::from(if c.s.settings().modified_catchment() {
             u32::from(read_field!(r#as, catchment))
         } else {
             CA_UNMODIFIED

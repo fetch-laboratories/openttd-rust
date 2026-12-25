@@ -1668,7 +1668,7 @@ mod lengths {
         take();
 
         NETWORKING.set(true);
-        openttd_rust_check_trains_lengths(vs);
+        check_trains_lengths(vs);
         assert_eq!(messages(), [message(10), message(30)]);
         assert_eq!(
             (PAUSES.get(), crate::session::pause_mode().any()),
@@ -1676,7 +1676,7 @@ mod lengths {
         );
 
         NETWORKING.set(false);
-        openttd_rust_check_trains_lengths(vs);
+        check_trains_lengths(vs);
         assert_eq!(messages(), [message(10), message(30)]);
         assert_eq!(PAUSES.get(), 1);
         assert!(crate::session::pause_mode().test(PauseMode::Error));

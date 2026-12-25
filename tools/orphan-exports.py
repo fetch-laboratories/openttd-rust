@@ -66,7 +66,8 @@ ABI_CHECK = re.compile(r"CheckAbi_\w+")
 # and compiles against the candidate's headers, where no tracked file holds the
 # call: tools/simulation/rails.py writes pbs-original.hpp (the five track helpers, the
 # four reservation readers of `GetReservedTrackbits`, the track, depot and crossing
-# reservation writers of `TryReserveRailTrack` and `UnreserveRailTrack`, and the two
+# reservation writers of `TryReserveRailTrack` and `UnreserveRailTrack` with the crossing
+# update both call, and the two
 # signal queries of `IsSafeWaitingPosition` and `FollowReservation`) and
 # tools/simulation/signals.py writes road-cleanup-original.hpp (GetAnyRoadBits and
 # MirrorRoadBits). The scan counts each as called from
@@ -82,6 +83,7 @@ GENERATED_CALLERS = {
     "GetRailStationTrackBits": "tools/simulation/rails.py",
     "SetCrossingReservation": "tools/simulation/rails.py",
     "SetDepotReservation": "tools/simulation/rails.py",
+    "UpdateLevelCrossing": "tools/simulation/rails.py",
     "GetDepotReservationTrackBits": "tools/simulation/rails.py",
     "TryReserveTrack": "tools/simulation/rails.py",
     "UnreserveTrack": "tools/simulation/rails.py",

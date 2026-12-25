@@ -14,7 +14,6 @@
 #include "command_func.h"
 #include "depot_func.h"
 #include "company_func.h"
-#include "pathfinder/yapf/yapf_cache.h"
 #include "depot_base.h"
 #include "newgrf.h"
 #include "tunnelbridge_map.h"

@@ -313,10 +313,16 @@ static void UpdateVehicleViewportHash(Vehicle *v, int x, int y, int old_x, int o
 	}
 }
 
+/** The viewport part of ResetVehicleHash, for ReloadNewGRFData. */
+void ResetVehicleViewportHash()
+{
+	_vehicle_viewport_hash.fill(nullptr);
+}
+
 void ResetVehicleHash()
 {
 	openttd_rust_occupancy_reset(&GetRustVehicleSchedulerServices());
-	_vehicle_viewport_hash.fill(nullptr);
+	ResetVehicleViewportHash();
 }
 
 int Vehicle::GetDisplaySpeed() const

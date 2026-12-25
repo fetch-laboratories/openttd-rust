@@ -290,7 +290,6 @@ pub struct Services {
     pub road: &'static crate::road::Leaves,
     pub assertions: bool,
     pub(crate) capabilities: &'static crate::engine_capabilities::Services,
-    pub steepness: extern "C" fn(VehicleType) -> u32,
     pub viewport: extern "C" fn(VehicleRef, bool, bool),
 }
 impl Services {
@@ -556,7 +555,7 @@ impl GroundVehicleType for Train {
     /// Returns the slope steepness used by this vehicle.
     #[inline]
     fn get_slope_steepness(s: &Services) -> u32 {
-        (s.steepness)(VehicleType::VEH_TRAIN)
+        u32::from(s.shared().settings().train_slope_steepness())
     }
     /// `Train::GetDisplayMaxSpeed`.
     #[inline]
@@ -744,7 +743,7 @@ impl GroundVehicleType for RoadVehicle {
     /// Returns the slope steepness used by this vehicle.
     #[inline]
     fn get_slope_steepness(s: &Services) -> u32 {
-        (s.steepness)(VehicleType::VEH_ROAD)
+        u32::from(s.shared().settings().roadveh_slope_steepness())
     }
     /// `RoadVehicle::GetDisplayMaxSpeed`.
     #[inline]
@@ -1435,7 +1434,7 @@ pub unsafe extern "C" fn openttd_rust_ground_acceleration_type(
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDGroundPhysicsServices" ["probe"] => crate::ground_vehicle::Services { vehicle, road, assertions, capabilities, steepness, viewport, };
+    "OpenTTDGroundPhysicsServices" ["probe"] => crate::ground_vehicle::Services { vehicle, road, assertions, capabilities, viewport, };
 }
 
 #[cfg(test)]

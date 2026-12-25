@@ -208,7 +208,7 @@ impl AfterLoad<'_> {
 
 /// `CargoPacket::AfterLoad`: savegame conversion for cargopackets.
 #[expect(unsafe_code, reason = "the live lists of every vehicle and station")]
-fn after_load(shared: &Services) {
+pub(crate) fn after_load(shared: &Services) {
     let s = AfterLoad { shared };
 
     if version_before(SaveLoadVersion::SLV_44) {
@@ -318,13 +318,6 @@ fn estimate_travelled(s: &AfterLoad<'_>) {
             }
         }
     });
-}
-
-/// [`after_load`]'s export, for `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_cargo_packet_after_load(shared: &Services) {
-    after_load(shared);
 }
 
 #[cfg(test)]

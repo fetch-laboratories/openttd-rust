@@ -641,8 +641,8 @@ fn afterload_converts_the_orders_of_every_list() {
         list.orders().push_back(times(2, 3, 0));
     }
 
-    crate::afterload::openttd_rust_afterload_station_order_stop_location(&lists.table);
-    crate::afterload::openttd_rust_afterload_order_timetabled_flags(&lists.table);
+    crate::afterload::station_order_stop_location(&lists.table);
+    crate::afterload::order_timetabled_flags(&lists.table);
     for index in [0, 2] {
         let list = live_list(index).expect("live list");
         let (station, depot) = (list.order(0).view(), list.order(1).view());
@@ -671,7 +671,7 @@ fn afterload_keeps_the_backups_of_a_network_client_only() {
             openttd_rust_backup_create(vehicle(index, VehicleType::VEH_ROAD), user, fixture.leaves);
         }
         set_network(networking, server);
-        crate::afterload::openttd_rust_afterload_clear_order_backups(fixture.leaves);
+        crate::afterload::clear_order_backups(fixture.leaves);
         assert_eq!(
             backups.live().len(),
             if kept { 2 } else { 0 },
@@ -808,7 +808,7 @@ fn afterload_makes_unload_type_3_a_transfer_without_loading() {
         ..*fixture.leaves
     };
 
-    crate::afterload::vehicles::openttd_rust_afterload_unload_transfer(&table);
+    crate::afterload::vehicles::unload_transfer(&table);
 
     let flags = |index| live_list(0).expect("live list").order(index).view().flags();
     assert_eq!((flags(0), flags(1)), (0x42, 0x21));
