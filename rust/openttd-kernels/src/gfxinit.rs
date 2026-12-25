@@ -30,13 +30,19 @@ use crate::newgrf_config::{
     grfconfig, insert_grf_config, list_at, list_len, new_config, set_parameter_defaults,
 };
 use crate::openttd::DisplayOptions;
+use crate::palette::gfx_init_palettes;
 use crate::services::ByteSpan;
 use crate::services_assert::{native_assert, not_reached};
 use crate::sprite_file_type::SpriteFileRef;
+use crate::spritecache::{
+    get_sprite_count_for_file, gfx_clear_sprite_cache, gfx_init_sprite_mem, load_next_sprite,
+    open_cached_sprite_file, read_grf_sprite_offsets,
+};
 use crate::sprites::{MAX_SPRITES, SPR_NEWGRFS_BASE, SPR_OPENTTD_BASE};
 use crate::table::landscape_sprite::{
     LANDSCAPE_SPRITEINDEXES_ARCTIC, LANDSCAPE_SPRITEINDEXES_TOYLAND, LANDSCAPE_SPRITEINDEXES_TROPIC,
 };
+use crate::zoom_type::ZoomLevel;
 
 crate::abi::service_table! {
     fn abi_service_table;
@@ -48,18 +54,14 @@ crate::abi::service_table! {
         pub blitter_autodetected: *const bool,
         /// `FontCache::ClearFontCaches(FONTSIZES_ALL)`.
         pub clear_font_caches: extern "C" fn(),
-        /// `GfxClearSpriteCache`.
-        pub clear_sprite_cache: extern "C" fn(),
         /// `VideoDriver::GetInstance()->ClearSystemSprites()`.
         pub clear_system_sprites: extern "C" fn(),
         /// `GetFontAAState`.
         pub font_aa_state: extern "C" fn() -> u8,
+        /// `_font_zoom`: sprite font zoom level (not clamped).
+        pub font_zoom: *const ZoomLevel,
         /// The `NewGRF` loader's table, whose sprite file calls this module shares.
         pub grf: extern "C" fn() -> *const crate::newgrf_loading::Services,
-        /// `GfxInitPalettes`.
-        pub init_palettes: extern "C" fn(),
-        /// `GfxInitSpriteMem`.
-        pub init_sprite_mem: extern "C" fn(),
         /// `InitializeUnicodeGlyphMap`.
         pub init_unicode_glyph_map: extern "C" fn(),
         /// `NetworkAfterNewGRFScan`.
@@ -74,8 +76,6 @@ crate::abi::service_table! {
         pub select_blitter: extern "C" fn(ByteSpan) -> u8,
         /// `ShowInfoI(message)`.
         pub show_info: extern "C" fn(ByteSpan),
-        /// `GetSpriteCountForFile(filename, begin, end)`.
-        pub sprite_count_for_file: extern "C" fn(ByteSpan, SpriteID, SpriteID) -> u32,
         /// `StrNaturalCompare(s1, s2)`.
         pub str_natural_compare: extern "C" fn(ByteSpan, ByteSpan) -> i32,
         /// `_support8bpp`.
@@ -130,24 +130,18 @@ const LANDSCAPE_SPRITEINDEXES: [&[(SpriteID, SpriteID)]; 3] = [
 /// Open the file `filename` of a base set at its first sprite, as `LoadGrfFile` and
 /// `LoadGrfFileIndexed` do; `kind` names the file in the debug output.
 fn open_grf_file(filename: &[u8], needs_palette_remap: bool, kind: &str) -> SpriteFileRef {
-    let grf = grf_services();
-    let file = SpriteFileRef::at((grf.open_cached)(
-        filename.as_ptr(),
-        filename.len(),
-        Subdirectory::BASESET_DIR,
-        needs_palette_remap,
-    ));
+    let file = open_cached_sprite_file(filename, Subdirectory::BASESET_DIR, needs_palette_remap);
 
     debug!(sprite, 2, "Reading {kind} '{}'", Bytes(filename));
 
-    let container_ver = (grf.get_container_version)(file.as_ptr());
+    let container_ver = file.get_container_version();
     if container_ver == 0 {
         user_error(&format(format_args!(
             "Base grf '{}' is corrupt",
             Bytes(filename)
         )));
     }
-    (grf.read_grf_sprite_offsets)(file.as_ptr());
+    read_grf_sprite_offsets(file);
     if container_ver >= 2 {
         // Read compression.
         let compression = file.read_byte();
@@ -165,7 +159,7 @@ fn load_grf_file(filename: &[u8], mut load_index: SpriteID, needs_palette_remap:
     let mut sprite_id = 0;
     let file = open_grf_file(filename, needs_palette_remap, "grf-file");
 
-    while (grf_services().load_next_sprite)(load_index, file.as_ptr(), sprite_id) {
+    while load_next_sprite(load_index, file, sprite_id) {
         load_index += 1;
         sprite_id += 1;
         if load_index >= MAX_SPRITES {
@@ -189,7 +183,7 @@ fn load_grf_file_indexed(
 
     for &(first, last) in index_tbl {
         for load_index in first..=last {
-            let b = (grf_services().load_next_sprite)(load_index, file.as_ptr(), sprite_id);
+            let b = load_next_sprite(load_index, file, sprite_id);
             native_assert!(b);
             sprite_id += 1;
         }
@@ -366,11 +360,8 @@ fn load_sprite_tables() {
 
     let total_extra_graphics = SPR_NEWGRFS_BASE - SPR_OPENTTD_BASE;
     debug!(sprite, 4, "Checking sprites from fallback grf");
-    let mut missing = (services().sprite_count_for_file)(
-        ByteSpan::of(&default_filename),
-        SPR_OPENTTD_BASE,
-        SPR_NEWGRFS_BASE,
-    );
+    let mut missing =
+        get_sprite_count_for_file(&default_filename, SPR_OPENTTD_BASE..SPR_NEWGRFS_BASE);
     debug!(
         sprite,
         1,
@@ -398,7 +389,7 @@ fn current_blitter() -> BlitterKind {
 /// Clear caches that might have sprites for another blitter.
 fn clear_caches() {
     (services().clear_font_caches)();
-    (services().clear_sprite_cache)();
+    gfx_clear_sprite_cache();
     (services().reinit_all_windows)();
 }
 
@@ -616,9 +607,9 @@ pub(crate) fn gfx_load_sprites() {
     switch_new_grf_blitter();
     (s.clear_system_sprites)();
     (s.clear_font_caches)();
-    (s.init_sprite_mem)();
+    gfx_init_sprite_mem();
     load_sprite_tables();
-    (s.init_palettes)();
+    gfx_init_palettes();
 
     (s.update_cursor_size)();
 }

@@ -207,6 +207,7 @@ const OpenTTDSettingAddresses _rust_setting_addresses{
 	.smoke_amount = &_settings_game.vehicle.smoke_amount,
 	.snow_coverage = &_settings_game.game_creation.snow_coverage,
 	.snow_line_height = &_settings_game.game_creation.snow_line_height,
+	.sprite_zoom_min = reinterpret_cast<const int8_t *>(&_settings_client.gui.sprite_zoom_min),
 	.starting_colour = reinterpret_cast<const uint8_t *>(&_settings_client.gui.starting_colour),
 	.starting_colour_secondary = reinterpret_cast<const uint8_t *>(&_settings_client.gui.starting_colour_secondary),
 	.starting_year = reinterpret_cast<const int32_t *>(&_settings_game.game_creation.starting_year),

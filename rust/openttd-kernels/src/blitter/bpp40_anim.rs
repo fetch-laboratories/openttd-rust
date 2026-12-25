@@ -112,7 +112,7 @@ impl Target<u8> {
 /// The recolour sprite of `pal`.
 #[expect(unsafe_code, reason = "reads a recolour sprite")]
 fn recolour_sprite(pal: PaletteID) -> impl Fn(u8) -> u8 {
-    let remap = (services().get_non_sprite)(pal, SpriteType::Recolour).wrapping_add(1);
+    let remap = crate::spritecache::get_non_sprite(pal, SpriteType::Recolour).wrapping_add(1);
     // SAFETY: The contract of `blitter`: a recolour sprite has 256 colours after its first byte.
     move |index| unsafe { *remap.add(usize::from(index)) }
 }

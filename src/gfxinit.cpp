@@ -16,8 +16,7 @@
 #include "network/network_func.h"
 #include "video/video_driver.hpp"
 #include "window_func.h"
-#include "palette_func.h"
-#include "spritecache.h"
+#include "zoom_type.h"
 #include "string_func.h"
 #include "rust/gfxinit_table.h"
 #include "rust/newgrf_loading_ffi.h"
@@ -32,19 +31,16 @@ static const OpenTTDGfxInitServices _rust_gfxinit_services{
 	.after_blitter_change = []() noexcept -> uint8_t { return VideoDriver::GetInstance()->AfterBlitterChange(); },
 	.blitter_autodetected = &_blitter_autodetected,
 	.clear_font_caches = []() noexcept { FontCache::ClearFontCaches(FONTSIZES_ALL); },
-	.clear_sprite_cache = []() noexcept { GfxClearSpriteCache(); },
 	.clear_system_sprites = []() noexcept { VideoDriver::GetInstance()->ClearSystemSprites(); },
 	.font_aa_state = []() noexcept -> uint8_t { return GetFontAAState(); },
+	.font_zoom = reinterpret_cast<const int8_t *>(&_font_zoom),
 	.grf = []() noexcept { return &GetRustGrfLoadingServices(); },
-	.init_palettes = []() noexcept { GfxInitPalettes(); },
-	.init_sprite_mem = []() noexcept { GfxInitSpriteMem(); },
 	.init_unicode_glyph_map = []() noexcept { InitializeUnicodeGlyphMap(); },
 	.network_after_newgrf_scan = []() noexcept { NetworkAfterNewGRFScan(); },
 	.queue_real_change_blitter = [](OpenTTDByteSpan repl_blitter) noexcept { VideoDriver::GetInstance()->QueueOnMainThread([repl_blitter]() { openttd_rust_real_change_blitter(repl_blitter); }); },
 	.reinit_all_windows = []() noexcept { ReInitAllWindows(false); },
 	.select_blitter = [](OpenTTDByteSpan name) noexcept -> uint8_t { return BlitterFactory::SelectBlitter(RustByteSpanView(name)) != nullptr; },
 	.show_info = [](OpenTTDByteSpan message) noexcept { ShowInfoI(RustByteSpanView(message)); },
-	.sprite_count_for_file = [](OpenTTDByteSpan filename, SpriteID begin, SpriteID end) noexcept -> uint32_t { return GetSpriteCountForFile(std::string{RustByteSpanView(filename)}, begin, end); },
 	.str_natural_compare = [](OpenTTDByteSpan s1, OpenTTDByteSpan s2) noexcept { return StrNaturalCompare(RustByteSpanView(s1), RustByteSpanView(s2)); },
 	.support8bpp = &_support8bpp,
 	.update_cursor_size = []() noexcept { UpdateCursorSize(); },

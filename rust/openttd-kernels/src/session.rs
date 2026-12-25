@@ -160,8 +160,6 @@ pub struct Services {
     pub network_background: extern "C" fn(),
     /// `NewsLoop()`.
     pub news: extern "C" fn(),
-    /// `DoPaletteAnimations()`.
-    pub palette: extern "C" fn(),
     /// `NetworkHandlePauseChange(prev_mode, changed_mode)`.
     pub pause_change: extern "C" fn(u8, PauseMode),
     /// `ShowQuery(caption, message, nullptr, AskUnsafeUnpauseCallback)`.
@@ -198,8 +196,6 @@ pub struct Services {
     pub sound_has_output: extern "C" fn() -> bool,
     /// `BaseSounds::ini_set.empty()`.
     pub sound_ini_set_empty: extern "C" fn() -> bool,
-    /// `IncreaseSpriteLRU()`.
-    pub sprite_lru: extern "C" fn(),
     /// `RustVehicleSchedulerTables()`: the tables of `RunVehicleCalendarDayProc`.
     pub vehicle_calendar_tables: extern "C" fn() -> crate::vehicle::scheduler::Tables,
     /// `CallWindowGameTickEvent()`.
@@ -1517,7 +1513,7 @@ impl<'a> Session<'a> {
     fn game_loop_network(&self) -> Outcome {
         let s = self.s;
         let work = self.actions();
-        (s.sprite_lru)();
+        crate::spritecache::increase_sprite_lru();
 
         /* Check for UDP stuff */
         if (s.network_available)() {
@@ -1571,7 +1567,7 @@ impl<'a> Session<'a> {
                 DisplayOptions::DO_FULL_ANIMATION.to_underlying(),
             )
         {
-            (s.palette)();
+            crate::palette::do_palette_animations();
         }
 
         (s.sound)();
@@ -1688,7 +1684,6 @@ crate::abi::layouts! {
         network_available,
         network_background,
         news,
-        palette,
         pause_change,
         pause_query,
         process_async_save,
@@ -1706,7 +1701,6 @@ crate::abi::layouts! {
         sound,
         sound_has_output,
         sound_ini_set_empty,
-        sprite_lru,
         vehicle_calendar_tables,
         window_tick,
 

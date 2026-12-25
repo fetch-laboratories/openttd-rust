@@ -3,6 +3,8 @@
 use crate::gfx_type::{CursorID, PaletteID, SpriteID};
 /// `SPR_MAPGEN_BEGIN`.
 pub const SPR_MAPGEN_BEGIN: SpriteID = 4845;
+/// `SPR_MAPGEN_END`.
+pub const SPR_MAPGEN_END: SpriteID = 4882;
 
 /// `SPR_IMG_QUERY`.
 pub const SPR_IMG_QUERY: SpriteID = 723;
@@ -602,3 +604,7 @@ pub const SPR_CARGO_PLASTIC: SpriteID = 4322;
 pub const SPR_CARGO_FIZZY_DRINKS: SpriteID = 4319;
 /// `SPR_CARGO_NOTHING`: Placeholder for void cargo slots.
 pub const SPR_CARGO_NOTHING: SpriteID = SPR_ASCII_SPACE;
+
+/* Recolour sprites. */
+/// `PALETTE_TO_DARK_BLUE`.
+pub const PALETTE_TO_DARK_BLUE: PaletteID = 775;

@@ -189,7 +189,7 @@ pub struct SetupFrame {
 #[repr(C)]
 pub struct LandscapeCall {
     /// The generation's frame.
-    pub frame: *mut landscape_generation::Frame,
+    pub frame: *mut landscape_generation::OpenTTDGenerationFrame,
     /// The heightmap reader.
     pub decoder: *const crate::heightmap::Input,
 }

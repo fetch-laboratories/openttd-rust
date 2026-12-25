@@ -10,30 +10,9 @@
 use super::*;
 use crate::blitter::tests::{Digest, ORACLE};
 use crate::oracle::{self, Section};
+use crate::table::palette_convert::{PALMAP_D2W, PALMAP_W2D};
 use std::collections::HashMap;
-use std::sync::OnceLock;
-
-/// Bind the original's `_palette`, which the oracle holds, and return it.
-#[expect(unsafe_code, reason = "binds a palette that lives for the process")]
-pub(crate) fn bind(oracle: &HashMap<&str, Section<'_>>) -> &'static Palette {
-    static ONCE: OnceLock<Palette> = OnceLock::new();
-    let palette = ONCE.get_or_init(|| {
-        let mut fields = oracle["palette"].case(0).unwrap().split(' ');
-        let mut number = || fields.next().unwrap().parse().unwrap();
-        let (first_dirty, count_dirty) = (number(), number());
-        let colours: Vec<_> = fields
-            .map(|data| Colour::from_data(u32::from_str_radix(data, 16).unwrap()))
-            .collect();
-        Palette {
-            palette: colours.try_into().unwrap(),
-            first_dirty,
-            count_dirty,
-        }
-    });
-    // SAFETY: The palette is in a static and never changes.
-    unsafe { openttd_rust_palette_bind(palette) };
-    palette
-}
+use std::fmt::Write as _;
 
 /// Every key of both lookup tables.
 fn check_nearest(oracle: &HashMap<&str, Section<'_>>) {
@@ -63,21 +42,18 @@ fn check_nearest(oracle: &HashMap<&str, Section<'_>>) {
     );
 }
 
-/// The game thread searches the palette that the main thread bound, and the main thread then
-/// finds every colour in the tables: a search of the black palette would not give it.
+/// The game thread fills the lookup tables, and the main thread then finds every colour there.
 #[test]
-#[expect(unsafe_code, reason = "binds a palette that lives for the process")]
+#[expect(
+    unsafe_code,
+    reason = "reads the static table, which no search uses now"
+)]
 fn every_nearest_colour_is_the_originals() {
-    static BLACK: Palette = Palette {
-        palette: [Colour::new(0, 0, 0, 0); 256],
-        first_dirty: 0,
-        count_dirty: 0,
-    };
     let oracle = oracle::parse(ORACLE);
-    bind(&oracle);
     std::thread::scope(|scope| scope.spawn(|| check_nearest(&oracle)).join().unwrap());
-    // SAFETY: The palette is a static and never changes.
-    unsafe { openttd_rust_palette_bind(&raw const BLACK) };
+    // SAFETY: Only this test's thread is left.
+    let is_filled = unsafe { &*PALETTE_LOOKUP.get() }.iter().all(|&i| i != 0);
+    assert!(is_filled);
     check_nearest(&oracle);
 }
 
@@ -105,4 +81,93 @@ fn every_brightness_is_the_originals() {
             )
         }),
     );
+}
+
+/// The fixed palette in full, and digests of the two conversion tables, which were taken from
+/// `table/palette_convert.h`.
+#[test]
+fn the_palette_tables_are_the_originals() {
+    let oracle = oracle::parse(ORACLE);
+    let mut text = format!("{} {}", PALETTE.first_dirty, PALETTE.count_dirty);
+    for colour in PALETTE.palette {
+        let _ = write!(text, " {:08x}", colour.data());
+    }
+    assert_eq!(oracle["palette"].case(0), Some(text.as_str()));
+
+    let digest = |table: &[u8]| {
+        let mut digest = Digest::new();
+        digest.bytes(table);
+        digest.text()
+    };
+    assert_eq!(digest(&PALMAP_W2D), "a2cf6ffff865d8f9");
+    assert_eq!(digest(&PALMAP_D2W), "2e0f01ccc591be1e");
+}
+
+/// The current palette, which one test at a time uses.
+#[expect(unsafe_code, reason = "each test has a process of its own")]
+fn current() -> &'static mut Palette {
+    // SAFETY: No reference outlives the statement that asks for it.
+    unsafe { &mut *cur_palette() }
+}
+
+/// The dirty range of a palette.
+fn dirty(palette: &Palette) -> (i32, i32) {
+    (palette.first_dirty, palette.count_dirty)
+}
+
+#[test]
+fn a_copy_takes_the_dirty_range_and_leaves_the_palette_clean() {
+    current().clone_from(&PALETTE);
+    let mut local = Palette {
+        palette: [Colour::default(); 256],
+        first_dirty: 0,
+        count_dirty: 0,
+    };
+
+    (current().first_dirty, current().count_dirty) = (227, 28);
+    assert!(copy_palette(&mut local, false));
+    assert_eq!((dirty(&local), dirty(current())), ((227, 28), (227, 0)));
+    assert_eq!(local.palette, PALETTE.palette);
+
+    current().palette[3] = Colour::default();
+    assert!(!copy_palette(&mut local, false));
+    assert_eq!(local.palette, PALETTE.palette);
+    assert_eq!(dirty(&local), (227, 28));
+
+    assert!(copy_palette(&mut local, true));
+    assert_eq!((dirty(&local), dirty(current())), ((0, 256), (227, 0)));
+    assert_eq!(local.palette[3], Colour::default());
+}
+
+#[test]
+fn the_animation_marks_a_clean_palette_that_it_changes() {
+    crate::blitter::tests::select_animated(LandscapeType::Temperate);
+    gfx_init_palettes();
+    assert_eq!(dirty(current()), (0, 256));
+
+    // What is dirty already stays that.
+    do_palette_animations();
+    assert_eq!(dirty(current()), (0, 256));
+
+    // The colours change at the latest when the light of the radio tower does.
+    current().count_dirty = 0;
+    let before = current().palette;
+    do_palette_animations();
+    let is_changed = current().palette != before;
+    assert_eq!(is_changed, current().count_dirty != 0);
+    let mut changed = u32::from(is_changed);
+    let mut unchanged = u32::from(!is_changed);
+    for _ in 0..64 {
+        let before = current().palette;
+        (current().first_dirty, current().count_dirty) = (0, 0);
+        do_palette_animations();
+        if current().palette == before {
+            assert_eq!(dirty(current()), (0, 0));
+            unchanged += 1;
+        } else {
+            assert_eq!(dirty(current()), (227, 28));
+            changed += 1;
+        }
+    }
+    assert!(changed > 0 && unchanged > 0, "{changed} {unchanged}");
 }

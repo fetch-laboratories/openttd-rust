@@ -38,7 +38,6 @@ macro_rules! recorded {
 }
 recorded!(
     clear_font_caches,
-    clear_sprite_cache,
     clear_system_sprites,
     network_after_newgrf_scan,
     reinit_all_windows
@@ -69,7 +68,6 @@ extern "C" fn grf() -> *const crate::newgrf_loading::Services {
 pub(crate) fn table() -> Services {
     Services {
         clear_font_caches,
-        clear_sprite_cache,
         clear_system_sprites,
         font_aa_state: no_font_aa,
         network_after_newgrf_scan,

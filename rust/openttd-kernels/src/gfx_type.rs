@@ -101,8 +101,12 @@ crate::enum_type::impl_underlying!(TextColour, u16; to_underlying, #[cfg(test)] 
 impl TextColour {
     /// `TC_SILVER`.
     pub const TC_SILVER: Self = Self(0x01);
+    /// `TC_WHITE`.
+    pub const TC_WHITE: Self = Self(0x0C);
     /// `TC_LIGHT_BLUE`.
     pub const TC_LIGHT_BLUE: Self = Self(0x0D);
+    /// `TC_BLACK`.
+    pub const TC_BLACK: Self = Self(0x10);
 }
 
 /// Declare `Colour` with its channels in the order they have in memory.

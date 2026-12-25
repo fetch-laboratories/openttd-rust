@@ -366,6 +366,7 @@ pub mod source_type;
 mod spiral;
 mod sprite;
 mod sprite_file_type;
+mod spritecache;
 pub mod spritecache_type;
 pub mod spriteloader;
 mod sprites;

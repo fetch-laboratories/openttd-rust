@@ -12,6 +12,7 @@
 use super::*;
 use crate::game_state::GameState;
 use crate::gfx_type::{PALETTE_ANIM_SIZE, PALETTE_ANIM_START};
+use crate::landscape_type::LandscapeType;
 use crate::oracle;
 use crate::spriteloader::{self, CommonPixel, SpriteCollMap, SpriteComponent, SpriteComponents};
 use crate::zoom_func::un_scale_by_zoom;
@@ -36,20 +37,12 @@ static SETTINGS: GameState<SettingAddresses> = GameState::new(SettingAddresses {
     zoom_max: ZOOM[1].as_ptr(),
     ..SettingAddresses::NULL
 });
-/// `_cur_palette`.
-static CUR_PALETTE: GameState<Palette> = GameState::new(Palette {
-    palette: [Colour::new(0, 0, 0, 0); 256],
-    first_dirty: 0,
-    count_dirty: 0,
-});
 /// `_screen_disable_anim`.
 static SCREEN_DISABLE_ANIM: AtomicBool = AtomicBool::new(false);
 /// The animation buffer of the video driver, which has none while this is empty.
 static ANIM: GameState<Vec<u8>> = GameState::new(Vec::new());
 static TABLE: GameState<Services> = GameState::new(Services {
-    cur_palette: CUR_PALETTE.get(),
     get_anim_buffer: driver_anim_buffer,
-    get_non_sprite: recolour_sprite,
     make_dirty,
     screen: SCREEN.get(),
     screen_disable_anim: SCREEN_DISABLE_ANIM.as_ptr(),
@@ -58,27 +51,20 @@ static TABLE: GameState<Services> = GameState::new(Services {
 });
 /// The areas that the blitter asked the driver to redraw.
 static DIRTY: GameState<String> = GameState::new(String::new());
-static RECOLOUR: GameState<[u8; 257]> = GameState::new([0; 257]);
 
-/// The recolour sprite of a palette: 256 colours after the first byte.
-#[expect(
-    unsafe_code,
-    reason = "fills the static, which one test at a time uses"
-)]
-extern "C" fn recolour_sprite(sprite: PaletteID, sprite_type: SpriteType) -> *const u8 {
-    assert_eq!(sprite_type, SpriteType::Recolour);
-    // SAFETY: Each test has a process of its own, and no caller keeps the table.
-    let table = unsafe { &mut *RECOLOUR.get() };
+/// Put the recolour sprite of a palette in the sprite cache: 256 colours after the first byte.
+fn load_recolour_sprite(sprite: PaletteID) {
+    let mut table = [0; 257];
     for (i, entry) in (0u32..).zip(&mut table[1..]) {
         *entry = low_byte(i.wrapping_mul(37).wrapping_add(sprite));
     }
-    table.as_ptr()
+    crate::spritecache::testing::set_sprite(sprite, SpriteType::Recolour, 1, &table);
 }
 
 /// The stand-ins of the state outside the blitters. Each test has a process of its own, and no
 /// reference to one outlives the statement that asks for it.
 mod native {
-    use super::{ANIM, CUR_PALETTE, DIRTY, DrawPixelInfo, Palette, SCREEN};
+    use super::{ANIM, DIRTY, DrawPixelInfo, Palette, SCREEN};
 
     #[expect(unsafe_code, reason = "one test at a time uses the static")]
     pub(super) fn anim() -> &'static mut Vec<u8> {
@@ -88,7 +74,7 @@ mod native {
     #[expect(unsafe_code, reason = "one test at a time uses the static")]
     pub(super) fn cur_palette() -> &'static mut Palette {
         // SAFETY: The module's contract.
-        unsafe { &mut *CUR_PALETTE.get() }
+        unsafe { &mut *crate::palette::cur_palette() }
     }
     #[expect(unsafe_code, reason = "one test at a time uses the static")]
     pub(super) fn dirty() -> &'static mut String {
@@ -115,13 +101,30 @@ extern "C" fn make_dirty(left: i32, top: i32, width: i32, height: i32) {
     let _ = write!(native::dirty(), " {left}:{top}:{width}:{height}");
 }
 
-/// Bind the table and both palettes, and return the fixed one. The current one is not the fixed palette, in which a colour
-/// is looked up by its nearest index.
-fn bind_table() -> &'static Palette {
+/// Bind the table, load the recolour sprites and set the current palette. That is not the fixed
+/// palette, in which a colour is looked up by its nearest index.
+fn bind_table() {
     SERVICES.exchange(TABLE.get());
-    let fixed = crate::palette::tests::bind(&oracle::parse(ORACLE));
+    MAPPINGS.into_iter().for_each(load_recolour_sprite);
     set_colours(native::cur_palette(), &mut Input::new(4242));
-    fixed
+}
+
+/// The palettes that the capture draws a colour mapping with.
+const MAPPINGS: [PaletteID; 3] = [802, 803, 775];
+
+/// Bind the table with the settings of `landscape`, and select a blitter whose palette the video
+/// backend animates.
+#[expect(unsafe_code, reason = "sets the test's settings")]
+pub(crate) fn select_animated(landscape: LandscapeType) {
+    static LANDSCAPE: AtomicU8 = AtomicU8::new(0);
+    LANDSCAPE.store(landscape.to_underlying(), Ordering::Relaxed);
+    // SAFETY: Each test has a process of its own; nothing holds the settings yet.
+    unsafe { (*SETTINGS.get()).landscape = LANDSCAPE.as_ptr() };
+    SERVICES.exchange(TABLE.get());
+    assert_eq!(
+        select_blitter(&EVERYTHING, b"8bpp-optimized"),
+        Some(BlitterKind::BPP8_OPTIMIZED)
+    );
 }
 
 /// Give a palette new colours.
@@ -866,11 +869,10 @@ impl Calls {
             self.blitter
                 .draw_rect(screen.at(4, 5), width, height, colour);
             self.push(&format!("rect-{width}x{height}"), &screen.left());
-            for pal in [802, 803, 775] {
-                let mut screen = Screen::new(self.case, pal);
-                let palette = PaletteID::try_from(pal).unwrap();
+            for pal in MAPPINGS {
+                let mut screen = Screen::new(self.case, pal.cast_signed());
                 self.blitter
-                    .draw_colour_mapping_rect(screen.at(4, 5), width, height, palette);
+                    .draw_colour_mapping_rect(screen.at(4, 5), width, height, pal);
                 self.push(&format!("mapping-{width}x{height}-{pal}"), &screen.left());
             }
         }
@@ -1004,7 +1006,8 @@ impl Calls {
 
 #[test]
 fn the_other_calls_leave_the_originals_pixels() {
-    let fixed = bind_table();
+    bind_table();
+    let fixed = &crate::table::palettes::PALETTE;
     crate::debug::tests::take();
     let oracle = oracle::parse(ORACLE);
     for case in cases_without_own_anim() {

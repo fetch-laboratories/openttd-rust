@@ -5,18 +5,62 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The colour functions of `palette.cpp`: the nearest colour of the fixed palette and the
-//! adjustment of a colour's brightness. The current palette and its animation are still C++.
+//! Handling of palettes (`palette.cpp`): the current palette and its animation, the nearest colour
+//! of the fixed palette, the adjustment of a colour's brightness and the colour gradients.
 //!
-//! Contract: the fixed palette, `_palette` of `table/palettes.h`, is bound for the process
-//! before `main` and never changes. The lookup tables are filled under the game-state mutex.
+//! Contract: the lookup tables and the gradients are used under the game-state mutex or at
+//! startup. The current palette changes under [`PALETTE_MUTEX`] too, because the video driver
+//! copies it on the drawing thread without the game-state mutex. The other readers of the current
+//! palette take no lock, as in the original.
 
 use crate::bitmath_func::gb_u64;
-use crate::game_state::{GameState, ServiceSlot};
-use crate::gfx_type::{Colour, Palette};
-use crate::palette_func::DEFAULT_BRIGHTNESS;
+use crate::blitter::{BlitterKind, PaletteAnimation, get_current_blitter};
+use crate::game_state::GameState;
+use crate::gfx_type::{
+    Colour, Colours, PALETTE_ANIM_SIZE, PALETTE_ANIM_START, Palette, PixelColour, TextColour,
+};
+use crate::landscape_type::LandscapeType;
+use crate::palette_func::{ColourShade, DEFAULT_BRIGHTNESS};
+use crate::services_assert::native_assert;
+use crate::table::palettes::{
+    EPV_CYCLES_DARK_WATER, EPV_CYCLES_FIZZY_DRINK, EPV_CYCLES_GLITTER_WATER, EPV_CYCLES_LIGHTHOUSE,
+    EPV_CYCLES_OIL_REFINERY, EXTRA_PALETTE_VALUES, PALETTE,
+};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
-static PALETTE: ServiceSlot<Palette> = ServiceSlot::null();
+/// `_cur_palette`: current palette. C++ reads it in place.
+#[unsafe(export_name = "_cur_palette")]
+#[expect(unsafe_code, reason = "a static C++ reads by its symbol")]
+static CUR_PALETTE: GameState<Palette> = GameState::new(Palette {
+    palette: [Colour::new(0, 0, 0, 0); 256],
+    first_dirty: 0,
+    count_dirty: 0,
+});
+
+/// The address of `_cur_palette`, of which a reader loads one field at a time.
+pub(crate) const fn cur_palette() -> *mut Palette {
+    CUR_PALETTE.get()
+}
+
+/// The colour at an index of `_cur_palette`.
+#[expect(unsafe_code, reason = "one load of the current palette")]
+pub(crate) fn cur_palette_colour(index: u8) -> Colour {
+    // SAFETY: The module's contract; the load takes no reference.
+    unsafe { (*cur_palette()).palette[usize::from(index)] }
+}
+
+/// `_palette_mutex`: to coordinate access to `_cur_palette`. It holds what only the animation uses,
+/// `palette_animation_counter`: animation counter for the palette animation.
+static PALETTE_MUTEX: Mutex<i32> = Mutex::new(0);
+
+/// Take [`PALETTE_MUTEX`] and the palette it coordinates.
+#[expect(unsafe_code, reason = "borrows the palette its mutex protects")]
+fn lock_palette<'a>() -> (MutexGuard<'a, i32>, &'a mut Palette) {
+    let guard = PALETTE_MUTEX.lock().unwrap_or_else(PoisonError::into_inner);
+    // SAFETY: The module's contract: every writer holds the mutex, and each function here ends the
+    // borrow before it releases the guard.
+    (guard, unsafe { &mut *cur_palette() })
+}
 
 /// `PALETTE_BITS` reduces the bits-per-channel of 32bpp graphics data to allow faster palette
 /// lookups from a smaller lookup table.
@@ -81,15 +125,12 @@ const PALETTE_INDEX_START: u8 = 1;
 const PALETTE_INDEX_END: u8 = 215;
 
 /// The first of `indices` whose colour is nearest to the given one.
-#[expect(unsafe_code, reason = "reads the bound palette")]
 fn find_nearest(indices: impl Iterator<Item = u8>, r: u8, g: u8, b: u8) -> u8 {
-    // SAFETY: The module's contract.
-    let palette = unsafe { PALETTE.table() };
     let mut best_index = 0;
     let mut best_distance = u32::MAX;
 
     for i in indices {
-        let distance = calculate_colour_distance(palette.palette[usize::from(i)], r, g, b);
+        let distance = calculate_colour_distance(PALETTE.palette[usize::from(i)], r, g, b);
         if distance < best_distance {
             best_index = i;
             best_distance = distance;
@@ -189,35 +230,218 @@ pub fn really_adjust_brightness(colour: Colour, brightness: i32) -> Colour {
     Colour::new(brighten(r), brighten(g), brighten(b), colour.a)
 }
 
-/// Bind the fixed palette.
+/// `GfxInitPalettes`.
+pub(crate) fn gfx_init_palettes() {
+    let (mut counter, current) = lock_palette();
+    current.clone_from(&PALETTE);
+    animate(&mut counter, current);
+}
+
+/// `CopyPalette`: copy the current palette if the palette was updated.
+///
+/// Used by video-driver to get a current up-to-date version of the palette, to avoid two threads
+/// accessing the same piece of memory (with a good chance one is already updating the palette while
+/// the other is drawing based on it). `force_copy` ignores whether there is an update for the
+/// palette. True iff a copy was done.
+fn copy_palette(local_palette: &mut Palette, force_copy: bool) -> bool {
+    let (_guard, current) = lock_palette();
+
+    if !force_copy && current.count_dirty == 0 {
+        return false;
+    }
+
+    local_palette.clone_from(current);
+    current.count_dirty = 0;
+
+    if force_copy {
+        local_palette.first_dirty = 0;
+        local_palette.count_dirty = 256;
+    }
+
+    true
+}
+
+/// `EXTR`, and `EXTR2` for the complement of the counter: the position in a cycle of `q` colours.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the original's `uint16_t` of the product"
+)]
+fn extr(counter: i32, p: i32, q: usize) -> usize {
+    (usize::from(counter.wrapping_mul(p) as u16) * q) >> 16
+}
+
+/// The colours of a cycle, from the one at `start` around to the one before it.
+fn cycle(colours: &[Colour], start: usize) -> impl Iterator<Item = Colour> {
+    let (before, after) = colours.split_at(start);
+    after.iter().chain(before).copied()
+}
+
+/// The red of the radio tower's light at a point of its blinking.
+const fn radio_tower_red(i: u8) -> u8 {
+    if i < 0x3f {
+        255
+    } else if i < 0x4A || i >= 0x75 {
+        128
+    } else {
+        20
+    }
+}
+
+/// `DoPaletteAnimations`.
+pub(crate) fn do_palette_animations() {
+    let (mut counter, current) = lock_palette();
+    animate(&mut counter, current);
+}
+
+/// `DoPaletteAnimations` with the mutex held, which `GfxInitPalettes` already has.
+#[expect(
+    clippy::cast_sign_loss,
+    reason = "the original's `uint8_t i` of the counter"
+)]
+fn animate(palette_animation_counter: &mut i32, current: &mut Palette) {
+    *palette_animation_counter = palette_animation_counter.wrapping_add(8);
+
+    // Animation counter for the palette animation.
+    let is_animated = get_current_blitter()
+        .and_then(BlitterKind::blitter)
+        .is_none_or(|blitter| blitter.use_palette_animation() != PaletteAnimation::None);
+    let counter = if is_animated {
+        *palette_animation_counter
+    } else {
+        0
+    };
+
+    let ev = &EXTRA_PALETTE_VALUES;
+    let (dark_water, glitter_water) =
+        if crate::blitter::settings().landscape() == LandscapeType::Toyland {
+            (&ev.dark_water_toyland, &ev.glitter_water_toyland)
+        } else {
+            (&ev.dark_water, &ev.glitter_water)
+        };
+    let blinking = ((counter >> 1) & 0x7F) as u8;
+
+    // Fizzy Drink bubbles animation
+    let animation = cycle(&ev.fizzy_drink, extr(!counter, 512, EPV_CYCLES_FIZZY_DRINK))
+        // Oil refinery fire animation
+        .chain(cycle(
+            &ev.oil_refinery,
+            extr(!counter, 512, EPV_CYCLES_OIL_REFINERY),
+        ))
+        // Radio tower blinking
+        .chain([blinking, blinking ^ 0x40].map(|i| Colour::new(radio_tower_red(i), 0, 0, 0xFF)))
+        // Handle lighthouse and stadium animation
+        .chain(cycle(
+            &ev.lighthouse,
+            extr(counter, 256, EPV_CYCLES_LIGHTHOUSE),
+        ))
+        // Dark blue water
+        .chain(cycle(dark_water, extr(counter, 320, EPV_CYCLES_DARK_WATER)))
+        // Glittery water
+        .chain(cycle(glitter_water, extr(counter, 128, EPV_CYCLES_GLITTER_WATER)).step_by(3));
+
+    // The old value of each colour is compared with the work on the current palette, to see if there
+    // has been any changes
+    let current_palette =
+        &mut current.palette[usize::from(PALETTE_ANIM_START)..][..usize::from(PALETTE_ANIM_SIZE)];
+    let mut is_changed = false;
+    for (colour, animated) in current_palette.iter_mut().zip(animation) {
+        is_changed |= *colour != animated;
+        *colour = animated;
+    }
+
+    if is_animated && current.count_dirty == 0 && is_changed {
+        // Did we changed anything on the palette? Seems so.  Mark it as dirty
+        current.first_dirty = PALETTE_ANIM_START.into();
+        current.count_dirty = PALETTE_ANIM_SIZE.into();
+    }
+}
+
+/// `GetContrastColour`: determine a contrasty text colour for a coloured background.
+/// `threshold` is the background colour brightness threshold below which the background is
+/// considered dark and `TC_WHITE` is returned, range: 0 - 255. `TC_BLACK` or `TC_WHITE` depending on
+/// what gives a better contrast.
+fn get_contrast_colour(background: PixelColour, threshold: u8) -> TextColour {
+    let c = cur_palette_colour(background.p);
+    let square = |channel: u8| u32::from(channel) * u32::from(channel);
+    // Compute brightness according to http://www.w3.org/TR/AERT#color-contrast.
+    // The following formula computes 1000 * brightness^2, with brightness being in range 0 to 255.
+    let sq1000_brightness = square(c.r) * 299 + square(c.g) * 587 + square(c.b) * 114;
+    // Compare with threshold brightness which defaults to 128 (50%)
+    if sq1000_brightness < square(threshold) * 1000 {
+        TextColour::TC_WHITE
+    } else {
+        TextColour::TC_BLACK
+    }
+}
+
+/// `ColourGradients::gradient`: lookup table of colour shades for all 16 colour gradients. 8 colours
+/// per gradient from darkest (0) to lightest (7).
+static GRADIENT: GameState<
+    [[PixelColour; ColourShade::SHADE_END.to_underlying() as usize];
+        Colours::COLOUR_END.to_underlying() as usize],
+> = GameState::new([[PixelColour { p: 0 }; _]; _]);
+
+/// The place in the table of a colour's shade.
+#[expect(unsafe_code, reason = "a place in the static table")]
+fn gradient_entry(colour: Colours, shade: ColourShade) -> *mut PixelColour {
+    let colour = usize::from(colour.to_underlying() % Colours::COLOUR_END.to_underlying());
+    let shade = usize::from(shade.to_underlying() % ColourShade::SHADE_END.to_underlying());
+    // SAFETY: The module's contract; both indices are inside their arrays.
+    unsafe { &raw mut (*GRADIENT.get())[colour][shade] }
+}
+
+/// `CopyPalette` for C++.
 ///
 /// # Safety
-/// `palette` lives for the process and never changes.
-#[expect(unsafe_code, reason = "a C ABI export")]
+/// `local_palette` is the caller's live palette, and not the current one.
+#[expect(unsafe_code, reason = "a C ABI export that fills its record")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_palette_bind(palette: *const Palette) {
-    PALETTE.exchange(palette);
+pub unsafe extern "C" fn openttd_rust_copy_palette(
+    local_palette: *mut Palette,
+    force_copy: u8,
+) -> u8 {
+    // SAFETY: This function's contract.
+    u8::from(copy_palette(
+        unsafe { &mut *local_palette },
+        force_copy != 0,
+    ))
 }
 
-/// [`get_nearest_colour_index`] for C++.
+/// [`gfx_init_palettes`] for C++.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_get_nearest_colour_index(r: u8, g: u8, b: u8) -> u8 {
-    get_nearest_colour_index(r, g, b)
+pub extern "C" fn openttd_rust_gfx_init_palettes() {
+    gfx_init_palettes();
 }
 
-/// [`get_nearest_colour_reshade_index`] for C++.
+/// `GetContrastColour` for C++.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_get_nearest_colour_reshade_index(b: u8) -> u8 {
-    get_nearest_colour_reshade_index(b)
+pub extern "C" fn openttd_rust_get_contrast_colour(background: u8, threshold: u8) -> u16 {
+    get_contrast_colour(PixelColour { p: background }, threshold).to_underlying()
 }
 
-/// [`really_adjust_brightness`] for C++, on the colours' data.
-#[expect(unsafe_code, reason = "a C ABI export")]
+/// `GetColourGradient`: get colour gradient palette index of a colour at a shade level from 1 to 7.
+#[expect(unsafe_code, reason = "a C ABI export that loads one entry")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_really_adjust_brightness(colour: u32, brightness: i32) -> u32 {
-    really_adjust_brightness(Colour::from_data(colour), brightness).data()
+pub extern "C" fn openttd_rust_get_colour_gradient(colour: Colours, shade: ColourShade) -> u8 {
+    // SAFETY: The module's contract.
+    unsafe { (*gradient_entry(colour, shade)).p }
+}
+
+/// `SetColourGradient`: set colour gradient palette index of a colour at a shade level from 1 to 7.
+#[expect(unsafe_code, reason = "a C ABI export that stores one entry")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_set_colour_gradient(
+    colour: Colours,
+    shade: ColourShade,
+    palette_index: u8,
+) {
+    native_assert!(colour < Colours::COLOUR_END);
+    native_assert!(shade < ColourShade::SHADE_END);
+    // SAFETY: The module's contract.
+    unsafe { gradient_entry(colour, shade).write(PixelColour { p: palette_index }) };
 }
 
 #[cfg(test)]

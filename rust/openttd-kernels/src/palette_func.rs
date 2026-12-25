@@ -40,6 +40,16 @@ pub(crate) fn is_valid_colours(colours: Colours) -> bool {
     colours < Colours::COLOUR_END
 }
 
+/// `ColourShade`: the shades of a colour gradient, from the darkest.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ColourShade(u8);
+crate::enum_type::impl_underlying!(ColourShade, u8; to_underlying);
+impl ColourShade {
+    /// One past `SHADE_LIGHTEREST`.
+    pub const SHADE_END: Self = Self(8);
+}
+
 /// `GREY_SCALE`: return the colour for a particular greyscale level.
 const fn grey_scale(level: u8) -> PixelColour {
     PixelColour { p: level }

@@ -89,7 +89,6 @@
 
 #include "safeguards.h"
 
-void DoPaletteAnimations();
 void MusicLoop();
 void CallWindowGameTickEvent();
 bool HandleBootstrap();

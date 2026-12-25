@@ -147,7 +147,7 @@ use crate::game_state::GameState;
 use crate::genworld::{
     CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY, CUSTOM_TERRAIN_TYPE_NUMBER_DIFFICULTY, GenWorldProgress,
 };
-use crate::landscape_generation::{Frame, World};
+use crate::landscape_generation::{OpenTTDGenerationFrame, World};
 use crate::landscape_type::{BORDERFLAGS_ALL, BorderFlag, BorderFlags, LandscapeType};
 use crate::map_type::MIN_MAP_SIZE_BITS;
 use crate::random_func;
@@ -1199,7 +1199,10 @@ fn tgen_set_tile_height(
     reason = "GenerateTerrainPerlin's non-negative int coordinates passed to TileXY and HeightMap::height as uint"
 )]
 #[allow(unsafe_code)]
-pub(crate) fn generate_terrain_perlin(world: &World<'_>, frame: *mut Frame) -> bool {
+pub(crate) fn generate_terrain_perlin(
+    world: &World<'_>,
+    frame: *mut OpenTTDGenerationFrame,
+) -> bool {
     let s = world.s;
     {
         // SAFETY: The module's contract; this borrow ends before the progress call.
@@ -1357,7 +1360,9 @@ mod tests {
     fn a_cancelled_generation_frees_the_height_map() {
         use crate::genworld::{GenWorldMode, GenWorldProgress, abortp};
         use crate::heightmap::Input;
-        use crate::landscape_generation::{Frame, GenerationServices, generate_landscape};
+        use crate::landscape_generation::{
+            GenerationServices, OpenTTDGenerationFrame, generate_landscape,
+        };
         use crate::test_tables::{unreachable1, unreachable2};
         use std::cell::Cell;
         thread_local! {
@@ -1384,11 +1389,18 @@ mod tests {
             CANCELLED.set(Some((callback.is_some(), before, heights())));
             false
         }
-        extern "C" fn set_progress(_: *mut Frame, stage: GenWorldProgress, total: u32) -> bool {
+        extern "C" fn set_progress(
+            _: *mut OpenTTDGenerationFrame,
+            stage: GenWorldProgress,
+            total: u32,
+        ) -> bool {
             assert!(stage == GenWorldProgress::GWP_LANDSCAPE && total == 4);
             progress()
         }
-        extern "C" fn increase_progress(_: *mut Frame, stage: GenWorldProgress) -> bool {
+        extern "C" fn increase_progress(
+            _: *mut OpenTTDGenerationFrame,
+            stage: GenWorldProgress,
+        ) -> bool {
             assert!(stage == GenWorldProgress::GWP_LANDSCAPE);
             progress()
         }
@@ -1403,7 +1415,6 @@ mod tests {
             increase_progress,
             begin_loop: unreachable1,
             end_loop: unreachable1,
-            terrain_template: unreachable1,
             file_to_saveload_detailed: std::ptr::null(),
         };
         let input = Input {

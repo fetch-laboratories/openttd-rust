@@ -203,6 +203,7 @@ crate::abi::shared_records! {
         pub smoke_amount: *const u8,
         pub snow_coverage: *const u8,
         pub snow_line_height: *const u8,
+        pub sprite_zoom_min: *const i8,
         pub starting_colour: *const u8,
         pub starting_colour_secondary: *const u8,
         pub starting_year: *const i32,
@@ -337,6 +338,13 @@ impl SettingAddresses {
         // SAFETY: The catalog addresses the process-wide setting, serialized by the
         // game-state mutex; no reference to the setting is live.
         unsafe { self.minutes_per_calendar_year.cast_mut().write(minutes) }
+    }
+    /// `_settings_client.gui.sprite_zoom_min`: maximum zoom level at which higher-resolution
+    /// alternative sprites will be used (if available) instead of scaling a lower resolution sprite.
+    /// One field-sized load.
+    pub(crate) fn sprite_zoom_min(&self) -> ZoomLevel {
+        // SAFETY: The catalog names the canonical setting for the process.
+        ZoomLevel::from_underlying(unsafe { self.sprite_zoom_min.read() })
     }
     /// `_settings_client.gui.zoom_max`; one field-sized load.
     pub(crate) fn zoom_max(&self) -> ZoomLevel {
@@ -1138,6 +1146,7 @@ impl SettingAddresses {
         smoke_amount: std::ptr::null(),
         snow_coverage: std::ptr::null(),
         snow_line_height: std::ptr::null(),
+        sprite_zoom_min: std::ptr::null(),
         starting_colour: std::ptr::null(),
         starting_colour_secondary: std::ptr::null(),
         starting_year: std::ptr::null(),

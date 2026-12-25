@@ -15,7 +15,7 @@
 #include "../rust/settings_table_ffi.h"
 #include "../rust/newgrf_vehicle_table.h"
 #include "../rust/landscape_command_ffi.h"
-#include "../rust/landscape_generation_ffi.h"
+#include "../rust/landscape_generation_table.h"
 #include "../rust/landscape_loop_ffi.h"
 #include "../rust/movement_ffi.h"
 #include "../rust/object_resolver_table.h"

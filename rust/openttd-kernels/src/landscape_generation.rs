@@ -18,12 +18,14 @@ use crate::fileio_type::DetailedFileType;
 use crate::genworld::{
     CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY, GenWorldMode, GenWorldProgress, LandscapeGenerator,
 };
+use crate::gfx_type::SpriteType;
 use crate::heightmap::{HeightmapRotation, Input, MAX_HEIGHTMAP_SIDE_LENGTH_IN_PIXELS};
 use crate::landscape::TILE_UPDATE_FREQUENCY;
 use crate::landscape_type::LandscapeType;
 use crate::map_func::{Map, tile_index_diff_c_by_diag_dir};
 use crate::node_hash::NodeSet;
 use crate::random_func;
+use crate::raw_field::read_field;
 use crate::services::Services;
 use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::{SettingAddresses, TreePlacer};
@@ -32,6 +34,7 @@ use crate::slope_func::{
     is_slope_with_one_corner_raised, is_slope_with_three_corners_raised, is_steep_slope,
 };
 use crate::slope_type::Slope;
+use crate::spritecache_type::Sprite;
 use crate::tile_map::{is_inner_tile, set_tile_height, tile_height_in};
 use crate::tile_type::{MAX_TILE_HEIGHT, TileIndex, TileType, TropicZone};
 use crate::water_cmd::make_river_and_modify_desert_zone_around;
@@ -40,18 +43,8 @@ use crate::witness as w;
 
 /// The native frame of one generation call.
 #[repr(C)]
-pub struct Frame {
+pub struct OpenTTDGenerationFrame {
     _private: [u8; 0],
-}
-/// A map generator sprite: `width * height` template heights.
-#[repr(C)]
-pub struct Template {
-    /// `Sprite::width`.
-    pub width: u32,
-    /// `Sprite::height`.
-    pub height: u32,
-    /// `Sprite::data`.
-    pub data: *const u8,
 }
 /// The native tile loop frame of one `RunTileLoop`.
 #[repr(C)]
@@ -68,29 +61,29 @@ pub struct LoopStorage {
     /// The tables' bytes, which only C++ interprets.
     pub storage: [std::mem::MaybeUninit<u8>; 1024],
 }
-/// The tables and native leaves of landscape generation.
-#[repr(C)]
-pub struct GenerationServices {
-    /// The shared table.
-    pub shared: *const Services,
-    /// `PlaceTree`'s tables.
-    pub trees: *const crate::trees::TreeServices,
-    /// `CMD_TERRAFORM_LAND`'s tables.
-    pub landscape_commands: *const crate::landscape_cmd::LandscapeServices,
-    /// `MakeRiverAndModifyDesertZoneAround`'s tables.
-    pub water_commands: *const crate::water_cmd::WaterCommandServices,
-    /// `SetGeneratingWorldProgress`; false when the progress call aborted generation.
-    pub set_progress: extern "C" fn(*mut Frame, GenWorldProgress, u32) -> bool,
-    /// `IncreaseGeneratingWorldProgress`; false when the progress call aborted generation.
-    pub increase_progress: extern "C" fn(*mut Frame, GenWorldProgress) -> bool,
-    /// Construct a native tile loop in the storage.
-    pub begin_loop: extern "C" fn(*mut LoopStorage) -> *const Loop,
-    /// Destroy the storage's native tile loop.
-    pub end_loop: extern "C" fn(*mut LoopStorage),
-    /// `GetSprite(index, SpriteType::MapGen)`, with its `UserError` when it is missing.
-    pub terrain_template: extern "C" fn(u32) -> Template,
-    /// `&_file_to_saveload.ftype.detailed`.
-    pub file_to_saveload_detailed: *const DetailedFileType,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The tables and native leaves of landscape generation.
+    "OpenTTDLandscapeGenerationServices" ["landscape_generation"] => pub struct GenerationServices {
+        /// Construct a native tile loop in the storage.
+        pub begin_loop: extern "C" fn(*mut LoopStorage) -> *const Loop,
+        /// Destroy the storage's native tile loop.
+        pub end_loop: extern "C" fn(*mut LoopStorage),
+        /// `&_file_to_saveload.ftype.detailed`.
+        pub file_to_saveload_detailed: *const DetailedFileType,
+        /// `IncreaseGeneratingWorldProgress`; false when the progress call aborted generation.
+        pub increase_progress: extern "C" fn(*mut OpenTTDGenerationFrame, GenWorldProgress) -> bool,
+        /// `CMD_TERRAFORM_LAND`'s tables.
+        pub landscape_commands: *const crate::landscape_cmd::LandscapeServices,
+        /// `SetGeneratingWorldProgress`; false when the progress call aborted generation.
+        pub set_progress: extern "C" fn(*mut OpenTTDGenerationFrame, GenWorldProgress, u32) -> bool,
+        /// The shared table.
+        pub shared: *const Services,
+        /// `PlaceTree`'s tables.
+        pub trees: *const crate::trees::TreeServices,
+        /// `MakeRiverAndModifyDesertZoneAround`'s tables.
+        pub water_commands: *const crate::water_cmd::WaterCommandServices,
+    }
 }
 
 /// The tables of one generation call, with the map view each body takes.
@@ -130,11 +123,20 @@ impl<'a> World<'a> {
         unsafe { &*self.a.landscape_commands }
     }
     /// `IncreaseGeneratingWorldProgress(stage)`; false when it aborted generation.
-    pub(crate) fn increase_progress(&self, frame: *mut Frame, stage: GenWorldProgress) -> bool {
+    pub(crate) fn increase_progress(
+        &self,
+        frame: *mut OpenTTDGenerationFrame,
+        stage: GenWorldProgress,
+    ) -> bool {
         (self.a.increase_progress)(frame, stage)
     }
     /// `SetGeneratingWorldProgress(stage, total)`; false when it aborted generation.
-    fn set_progress(&self, frame: *mut Frame, stage: GenWorldProgress, total: u32) -> bool {
+    fn set_progress(
+        &self,
+        frame: *mut OpenTTDGenerationFrame,
+        stage: GenWorldProgress,
+        total: u32,
+    ) -> bool {
         (self.a.set_progress)(frame, stage, total)
     }
     /// The two loops the original writes wherever freeform edges void the map's north
@@ -241,11 +243,13 @@ impl World<'_> {
         let r = random_func::random();
 
         /* Choose one of the templates from the graphics file. */
-        let templ = (self.a.terrain_template)(
-            (((r >> 24) * u32::from(_GENTERRAIN_TBL_1[r#type as usize])) >> 8)
-                + u32::from(_GENTERRAIN_TBL_2[r#type as usize])
-                + crate::sprites::SPR_MAPGEN_BEGIN,
-        );
+        let index = (((r >> 24) * u32::from(_GENTERRAIN_TBL_1[r#type as usize])) >> 8)
+            + u32::from(_GENTERRAIN_TBL_2[r#type as usize])
+            + crate::sprites::SPR_MAPGEN_BEGIN;
+        let templ = crate::spritecache::get_sprite(index, SpriteType::MapGen);
+        if templ.is_null() {
+            crate::gfxinit::user_error(b"Map generator sprites could not be loaded");
+        }
 
         let view = self.view();
         let map = view.dimensions;
@@ -261,14 +265,14 @@ impl World<'_> {
         }
 
         let direction = DiagDirection::from_underlying(crate::bitmath_func::gb(r, 22, 2) as u8);
-        let mut w = templ.width;
-        let mut h = templ.height;
+        let mut w = u32::from(read_field!(templ, width));
+        let mut h = u32::from(read_field!(templ, height));
 
         if diag_dir_to_axis(direction) == Axis::AXIS_Y {
             std::mem::swap(&mut w, &mut h);
         }
 
-        let mut p = templ.data;
+        let mut p = Sprite::data(templ).cast_const();
 
         if (flag & 4) != 0 {
             /* This is only executed in secondary/tertiary loops to generate the terrain for arctic and tropic.
@@ -415,7 +419,11 @@ impl World<'_> {
     }
 
     /// `CreateDesertOrRainForest`; false when a progress call aborted generation.
-    fn create_desert_or_rain_forest(&self, frame: *mut Frame, desert_tropic_line: u32) -> bool {
+    fn create_desert_or_rain_forest(
+        &self,
+        frame: *mut OpenTTDGenerationFrame,
+        desert_tropic_line: u32,
+    ) -> bool {
         let mut view = self.view();
         // `Map::Size() / 4` and each `Map::Iterate()`'s end are read where each loop
         // starts; the neighbours' wraps read the dimensions again after each progress call.
@@ -1078,7 +1086,7 @@ impl World<'_> {
 
     /// `CreateRivers`: actually (try to) create some rivers. False when a progress call
     /// aborted generation.
-    fn create_rivers(&self, frame: *mut Frame) -> bool {
+    fn create_rivers(&self, frame: *mut OpenTTDGenerationFrame) -> bool {
         let amount = i32::from(self.settings().amount_of_rivers());
         if amount == 0 {
             return true;
@@ -1317,7 +1325,12 @@ impl World<'_> {
         clippy::too_many_lines,
         reason = "the original's body, with its comments"
     )]
-    fn generate_landscape(&self, frame: *mut Frame, input: &Input, mode: GenWorldMode) -> bool {
+    fn generate_landscape(
+        &self,
+        frame: *mut OpenTTDGenerationFrame,
+        input: &Input,
+        mode: GenWorldMode,
+    ) -> bool {
         /* Number of steps of landscape generation */
         /// Loading a heightmap
         const GLS_HEIGHTMAP: u32 = 3;
@@ -2022,7 +2035,7 @@ pub(crate) fn run_tile_loop(a: &GenerationServices) {
 #[allow(unsafe_code, reason = "the module's entry contract")]
 pub(crate) unsafe fn generate_landscape(
     a: *const GenerationServices,
-    frame: *mut Frame,
+    frame: *mut OpenTTDGenerationFrame,
     input: *const Input,
     mode: GenWorldMode,
 ) -> bool {
@@ -2062,12 +2075,8 @@ pub(crate) unsafe fn load_heightmap(
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDTerrainTemplate" ["landscape"] => crate::landscape_generation::Template {width,height,data,};
     "OpenTTDGenerationLoop" ["landscape"] => crate::landscape_generation::Loop {settings,services,};
     "OpenTTDGenerationLoopStorage" ["landscape"] => crate::landscape_generation::LoopStorage {storage,};
-    "OpenTTDLandscapeGenerationServices" ["landscape"] => crate::landscape_generation::GenerationServices {
-        shared, trees, landscape_commands, water_commands, set_progress, increase_progress, begin_loop, end_loop, terrain_template, file_to_saveload_detailed,
-    };
 }
 
 #[cfg(test)]

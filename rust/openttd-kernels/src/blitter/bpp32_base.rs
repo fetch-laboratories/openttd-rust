@@ -11,7 +11,7 @@
 use super::bpp32_simple;
 use super::common::{copy_rows, count, draw_line_generic, for_each_pixel, pixel, scroll_buffer};
 use super::{
-    Blitter, BlitterMode, BlitterParams, Line, PaletteAnimation, ScrollArea, screen_pitch, services,
+    Blitter, BlitterMode, BlitterParams, Line, PaletteAnimation, ScrollArea, screen_pitch,
 };
 use crate::gfx_type::{Colour, Palette, PaletteID, PixelColour, SpriteType};
 use crate::spritecache_type::Sprite;
@@ -30,7 +30,7 @@ pub(super) struct PaletteColours(*const Colour);
 impl PaletteColours {
     /// The colours of `_cur_palette`.
     pub(super) fn current() -> Self {
-        Self::of(services().cur_palette)
+        Self::of(crate::palette::cur_palette())
     }
 
     /// The colours of `palette`, which lives for the process.
