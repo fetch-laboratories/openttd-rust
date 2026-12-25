@@ -931,7 +931,6 @@ class EnqueueHarness:
             },
             "actions/runs/6/jobs": {"jobs": []},
             "actions/runs/9/jobs": {"jobs": world.recorded_jobs},
-            "event=merge_group": {"workflow_runs": world.queue},
             f"commits/{MERGE}": {"parents": [{"sha": PARENT}, {"sha": world.ejected}]},
             f"compare/rust-migration...{HEAD}": compare,
             "actions/runs/9": world.recorded,
@@ -943,6 +942,7 @@ class EnqueueHarness:
                 for page in (world.pages if world.pages is not None else [dispatched])
             ],
             "event=pull_request": [{"workflow_runs": world.labeled}],
+            "event=merge_group": [{"workflow_runs": world.queue}],
             "pulls/170/files": [world.files],
             "issues/170/comments": [world.reports],
             "pulls/170/reviews": [world.reviews],
@@ -1147,7 +1147,6 @@ class FakeGitHub:
             "actions/workflows/ci-quick.yml/runs": {
                 "workflow_runs": self.world.quick_runs
             },
-            "event=merge_group": {"workflow_runs": self.world.group},
             "compare/rust-migration...": {
                 "commits": [{"sha": sha} for sha in self.world.commits],
                 "total_commits": len(self.world.commits),
@@ -1183,6 +1182,7 @@ class FakeGitHub:
             "/reviews": [[]],
             "event=workflow_dispatch": [{"workflow_runs": p} for p in runs],
             "event=pull_request": [{"workflow_runs": self.world.labeled}],
+            "event=merge_group": [{"workflow_runs": self.world.group}],
             "pulls/170/files": [[{"filename": "tools/ci.py"}]],
             "/jobs": [{"jobs": []}],
         }

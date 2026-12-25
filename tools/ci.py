@@ -14,7 +14,7 @@ import time
 import uuid
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import partial
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict, cast
@@ -976,6 +976,14 @@ def recorded_run(path: Path, record: dict) -> dict | None:
         "workflow_runs"
     ]
     run = find_run(record, runs)
+    if run is None and runs and runs[-1]["created_at"] > record["created_at"]:
+        # Newer runs filled the newest page: search from the request, allowing
+        # for a clock behind GitHub's.
+        made = datetime.fromisoformat(record["created_at"].replace("Z", "+00:00"))
+        opened = utc_stamp(made - timedelta(hours=1))
+        event = "pull_request" if record["bootstrap"] else "workflow_dispatch"
+        found = workflow_runs(repository, event, opened)
+        run = find_run(record, cast(list[dict], found))
     if run:
         record["run_id"] = run["id"]
         record["run_url"] = run["html_url"]
@@ -1343,13 +1351,21 @@ class RunsPage(TypedDict):
     workflow_runs: list[ci_log.Run]
 
 
-def workflow_runs(
-    repository: str, event: str, opened: str, until: datetime | None = None
+def workflow_runs(repository: str, event: str, opened: str) -> list[ci_log.Run]:
+    """Every ci-request.yml run of `event` created since `opened`."""
+    listing = f"actions/workflows/{WORKFLOW}/runs?event={event}"
+    return listed_runs(repository, listing, opened)
+
+
+def listed_runs(
+    repository: str, listing: str, opened: str, until: datetime | None = None
 ) -> list[ci_log.Run]:
-    """Every ci-request.yml run of `event` created from `opened` to `until` (now),
-    paginated. A search GitHub cuts at its limit is split in two, so a PR open
-    across more runs than that is read back to its opening."""
+    """Every run of a listing created from `opened` to `until` (now), paginated.
+    A search GitHub cuts at its limit is split in two, so a PR open across more
+    runs than that is read back to its opening."""
     start = datetime.fromisoformat(opened.replace("Z", "+00:00"))
+    if start.tzinfo is None:  # A bare date is UTC, as GitHub reads it.
+        start = start.replace(tzinfo=timezone.utc)
     end = until or datetime.now(timezone.utc)
     span = quote(f"{utc_stamp(start)}..{utc_stamp(end)}")
     pages: list[RunsPage] = json.loads(
@@ -1357,8 +1373,7 @@ def workflow_runs(
             "api",
             "--paginate",
             "--slurp",
-            f"repos/{repository}/actions/workflows/{WORKFLOW}/runs"
-            f"?event={event}&created={span}&per_page=100",
+            f"repos/{repository}/{listing}&created={span}&per_page=100",
         )
     )
     runs = [run for page in pages for run in page["workflow_runs"]]
@@ -1368,8 +1383,8 @@ def workflow_runs(
     middle = start + (end - start) / 2
     found = {
         run["id"]: run
-        for run in workflow_runs(repository, event, utc_stamp(middle), end)
-        + workflow_runs(repository, event, opened, middle)
+        for run in listed_runs(repository, listing, utc_stamp(middle), end)
+        + listed_runs(repository, listing, opened, middle)
     }
     return list(found.values())
 
@@ -1548,23 +1563,21 @@ def branch_queue(repository: str, branch: str) -> BranchQueue:
         raise unread from error
 
 
-def queue_runs(repository: str, pr: int) -> list[QueueRun]:
-    """The PR's merge-group runs of the CI request workflow, newest first."""
-    runs: list[QueueRun] = api(
-        repository, f"actions/workflows/{WORKFLOW}/runs?event=merge_group&per_page=100"
-    )["workflow_runs"]
+def queue_runs(repository: str, pr: int, opened: str) -> list[QueueRun]:
+    """The merge-group runs of the PR opened at `opened`, newest first."""
+    runs = cast(list[QueueRun], workflow_runs(repository, "merge_group", opened))
     prefix = f"gh-readonly-queue/{PROTECTED_REF}/pr-{pr}-"
     ours = [run for run in runs if (run["head_branch"] or "").startswith(prefix)]
     return sorted(ours, key=lambda run: run["created_at"], reverse=True)
 
 
-def queue_run(repository: str, pr: int) -> QueueRun | None:
+def queue_run(repository: str, pr: int, opened: str) -> QueueRun | None:
     """The PR's latest merge-group run of the CI request workflow."""
-    return next(iter(queue_runs(repository, pr)), None)
+    return next(iter(queue_runs(repository, pr, opened)), None)
 
 
 def removal(repository: str, pr: int, state: str) -> QueueRemoved:
-    run = queue_run(repository, pr)
+    run = queue_run(repository, pr, api(repository, f"pulls/{pr}")["created_at"])
     if run is None:
         return QueueRemoved(
             f"PR #{pr} left the merge queue ({state}); no merge-group run found",
@@ -1716,11 +1729,17 @@ def leave_clash(repository: str, pr: int) -> QueueConflict:
 
 def leave_queue(repository: str, pr: int, lost: list[int]) -> QueueRemoved:
     """Take a PR out of the queue after one it stacks on left, and cancel its
-    group's runs, which can only fail."""
+    group's runs, which can only fail. Cancelling only saves machine time: a run
+    that has just ended refuses it."""
     dequeue(repository, pr)
-    for run in queue_runs(repository, pr):
+    runs: list[QueueRun] = []
+    with contextlib.suppress(subprocess.CalledProcessError):
+        opened = api(repository, f"pulls/{pr}")["created_at"]
+        runs = queue_runs(repository, pr, opened)
+    for run in runs:
         if run["status"] != "completed":
-            gh("run", "cancel", str(run["id"]), "--repo", repository)
+            with contextlib.suppress(subprocess.CalledProcessError):
+                gh("run", "cancel", str(run["id"]), "--repo", repository)
     return QueueRemoved(
         f"PR #{pr} taken out of the merge queue: {stacked_base.names(lost)}, which it "
         "stacks on, left without merging. Queue it again behind that PR, with --retry "
@@ -1950,12 +1969,14 @@ def ejected_head(repository: str, run: QueueRun) -> str:
     return api(repository, f"commits/{run['head_sha']}")["parents"][1]["sha"]
 
 
-def requeue_gate(repository: str, pr: int, head: str, retry: str | None) -> None:
+def requeue_gate(
+    repository: str, pr: int, opened: str, head: str, retry: str | None
+) -> None:
     """After the queue removes a PR for a failure, it queues again only with a new
     head that has a preflight stamp, or once unchanged after a runner or network
     failure the agent names with --retry. A new head may be behind the base:
     refuse_clash tests it on the current one (#1411)."""
-    runs = queue_runs(repository, pr)
+    runs = queue_runs(repository, pr, opened)
     if not runs or runs[0]["conclusion"] not in REMOVED:
         return
     url = runs[0]["html_url"]
@@ -3156,7 +3177,7 @@ def enqueue(args: argparse.Namespace) -> str:
     )
     for line in found_by_lines(read.comparison, reports):
         print(line, flush=True)
-    requeue_gate(repository, args.pr, head, args.retry)
+    requeue_gate(repository, args.pr, pull["created_at"], head, args.retry)
     if skipped and override is not None:
         log = preflight_stamp.log_override(
             "enqueue-override", f"PR #{args.pr}", head, override
@@ -3209,7 +3230,7 @@ def enqueue_assessment(
         if isinstance(read, Exception):
             raise read
         head = enqueue_checks(repository, pr, pull, read, discussion=discussion)
-        requeue_gate(repository, pr, head, None)
+        requeue_gate(repository, pr, pull["created_at"], head, None)
     except (ValueError, subprocess.CalledProcessError) as error:
         return f"blocked: {error}"
     return "pass"
@@ -3221,13 +3242,13 @@ def listing(repository: str, path: str) -> list:
     return [item for page in pages for item in page]
 
 
-def queue_fact(repository: str, pr: int) -> QueueFact:
+def queue_fact(repository: str, pr: int, opened: str) -> QueueFact:
     pull = queue_state(repository, pr)
     if pull["state"] == "MERGED":
         return QueueFact(False, "merged")
     if position := queue_position(pull):
         return QueueFact(True, position)
-    last = queue_run(repository, pr)
+    last = queue_run(repository, pr, opened)
     text = "not queued"
     if last and last["conclusion"] in REMOVED:
         text += f"; last merge-group run {last['conclusion']}: {last['html_url']}"
@@ -3262,7 +3283,7 @@ def pull_state(repository: str, pr: int) -> PullState:
         quick=run_fact(quick) if quick else None,
         requests=requests_at_head(shown.runs, head),
         newest_request=newest_on_commits(shown.runs, shown.commits),
-        queue=queue_fact(repository, pr),
+        queue=queue_fact(repository, pr, pull["created_at"]),
         reports=reports,
         enqueue_checks=enqueue_assessment(
             repository, pr, pull, read, discussion=(comments, reviews)
@@ -3315,7 +3336,7 @@ def pr_runs(repository: str, pr: int, profile: str | None) -> tuple[str, list[Pr
                 run["html_url"],
                 run,
             )
-            for run in queue_runs(repository, pr)
+            for run in queue_runs(repository, pr, pull["created_at"])
         ]
     return head, runs
 
@@ -3449,18 +3470,9 @@ def failures(args: argparse.Namespace) -> None:
     """Count failed workflow runs since a date, leaving out negative controls."""
     repository = repository_of(args.repo)
     runs = [
-        run
+        cast(dict, run)
         for status in FAILED
-        for page in json.loads(
-            gh(
-                "api",
-                "--paginate",
-                "--slurp",
-                f"repos/{repository}/actions/runs?status={status}"
-                f"&created=%3E%3D{args.since}&per_page=100",
-            )
-        )
-        for run in page["workflow_runs"]
+        for run in listed_runs(repository, f"actions/runs?status={status}", args.since)
     ]
     branches: dict[int, str] = {}
     controls = [run for run in runs if control(repository, run, branches)]
