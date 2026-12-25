@@ -2436,6 +2436,41 @@ class ExemptUnsafeCodeTests(unittest.TestCase):
                     self.assertEqual(status, 1, shown)
                     self.assertIn("new suppression:", shown)
 
+    def test_attribute_scopes_name_the_next_item_past_comments(self) -> None:
+        text = """#![allow(dead_code)]
+#[first]
+// between
+#[second] /* and */ #[third]
+fn one() { #[inner] let x = 1; }
+mod outer {
+    impl Trait for Kind {
+        #[cfg(test)]
+        #[method]
+        fn go(&self) {}
+        #[trailing]
+    }
+    struct Named { #[field] a: u8 }
+}
+make! { #[inside_a_macro] fn hidden() {} }
+"""
+        found = POLICY.attribute_scopes("rust/a.rs", text)
+        lines = text.splitlines()
+        self.assertEqual(
+            {
+                lines[row][column:].split("]")[0]: at
+                for (row, column), at in found.items()
+            },
+            {
+                "#[first": "fn one",
+                "#[second": "fn one",
+                "#[third": "fn one",
+                "#[inner": "module",
+                "#[cfg(test)": "mod outer > impl Trait for Kind > fn go",
+                "#[method": "mod outer > impl Trait for Kind > fn go",
+                "#[field": "mod outer > struct Named > field a",
+            },
+        )
+
     def test_changed_exempt_unsafe_reports_branch_edits_only(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

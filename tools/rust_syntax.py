@@ -21,6 +21,7 @@ class Node(Protocol):
     children: list["Node"]
     child_count: int
     prev_named_sibling: "Node | None"
+    next_named_sibling: "Node | None"
     next_sibling: "Node | None"
     parent: "Node | None"
 
