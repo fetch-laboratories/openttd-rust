@@ -72,8 +72,9 @@ fn a_wrong_town_cache_is_reported() {
     let session = Session::new(&services, std::ptr::null_mut());
     let towns = TestTowns::new();
     let town = towns.add_at(17, |_| {});
-    // SAFETY: The test's live town, here and below.
+    // SAFETY: The test's live town.
     let population = || unsafe { (*town).cache.population };
+    // SAFETY: As above.
     let set_population = |value| unsafe { (*town).cache.population = value };
 
     take();

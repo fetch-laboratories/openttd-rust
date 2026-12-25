@@ -864,10 +864,8 @@ mod competitor_tests {
             assert!(!new_competitor_timeout(&s));
             assert!(!NEW_COMPETITOR_TIMEOUT.has_fired());
             // SAFETY: As above.
-            assert_eq!(
-                unsafe { NEW_COMPETITOR_TIMEOUT.period_value().read() },
-                24_284
-            );
+            let period = unsafe { NEW_COMPETITOR_TIMEOUT.period_value().read() };
+            assert_eq!(period, 24_284);
             // SAFETY: As above.
             assert_eq!(unsafe { (*state).state }, [0x225A_849F, 0xE024_68AB]);
             // SAFETY: As above.
