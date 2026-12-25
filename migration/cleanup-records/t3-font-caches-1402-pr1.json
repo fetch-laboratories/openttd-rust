@@ -51,7 +51,7 @@
     "kind": "growth",
     "counter": "tools_cpp",
     "added": {
-      "tools/simulation/fonts-console.cpp": 258
+      "tools/simulation/fonts-console.cpp": 226
     },
     "reason": "The console adapter of the scenario fonts, compiled into both games: measures, glyph IDs, widths and digests of glyph sprites for four fonts at five interface scales, and the search for a fallback font. No scenario printed a measure, a glyph or a font's name.",
     "existing_alternatives": "Drawing scenarios, which run with sprite fonts and show only what a screen holds; Rust tests, which link no FreeType and have no original to compare with.",
