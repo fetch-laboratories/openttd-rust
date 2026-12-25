@@ -117,13 +117,17 @@ class PortMetricsTests(unittest.TestCase):
         self.assertIn("R", {status for status, _, _ in METRICS.changes(base, head)})
 
     def test_a_file_that_became_a_link_has_its_own_diff(self) -> None:
-        base = self.commit_link("src/link.cpp", "int a = 1;\n", None)
+        base = self.commit_link("src/link.cpp", "int a;\nint b;\nint c;\n", None)
         head = self.commit_link("src/link.cpp", None, "town_cmd.cpp")
         self.assertEqual(METRICS.tree_hunks(base, head), {})
         path = "src/link.cpp"
         self.assertEqual(
             METRICS.file_hunks({}, base, head, (path, path)),
             list(METRICS.hunks(base, head, path, path)),
+        )
+        # Its diff deletes the file and then adds the link: no line survives.
+        self.assertEqual(
+            METRICS.surviving(METRICS.file_hunks({}, base, head, (path, path)), 3), {}
         )
 
     def commit_link(self, path: str, text: str | None, target: str | None) -> str:
