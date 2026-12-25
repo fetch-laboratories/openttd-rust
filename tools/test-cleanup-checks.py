@@ -2752,8 +2752,13 @@ class OrdinaryRustTests(unittest.TestCase):
         cases = [
             (["fmt", "--all", "--", "--check"], "pub fn x( )->i32{1}\n", "Diff in"),
             (
-                ["check", "--workspace", "--all-targets", "--locked"],
+                ["check", "--workspace", "--locked"],
                 "pub fn x() { missing(); }\n",
+                "cannot find function `missing`",
+            ),
+            (
+                ["check", "--workspace", "--locked"],
+                '#[cfg(not(feature = "native-test-support"))]\npub fn x() { missing(); }\n',
                 "cannot find function `missing`",
             ),
             (
@@ -2770,6 +2775,11 @@ class OrdinaryRustTests(unittest.TestCase):
                 ["test", "--workspace", "--locked"],
                 '#[test]\nfn failure() { panic!("seeded"); }\n',
                 "seeded",
+            ),
+            (
+                ["test", "--workspace", "--locked"],
+                "#[test]\nfn failure() { missing(); }\n",
+                "cannot find function `missing`",
             ),
         ]
         with tempfile.TemporaryDirectory() as directory:

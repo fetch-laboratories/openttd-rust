@@ -499,6 +499,10 @@ def check_feature_powerset(
                 "CI checks all additive combinations)"
             )
             continue
+        if changes is not None:
+            # With none and with all, each gated item is compiled and left out
+            # once. CI's Quick checks the combinations between (#1452).
+            combos = list(dict.fromkeys((combos[0], combos[-1])))
         errors.extend(cargo_check_features(root, crate, combos, env))
     return errors
 
@@ -529,7 +533,7 @@ def main() -> int:
     parser.add_argument(
         "--base-ref",
         default=None,
-        help="skip local feature-matrix cargo checks for crates without manifest or feature-gate changes since this ref",
+        help="skip local feature-matrix cargo checks for crates without manifest or feature-gate changes since this ref, and check the others with no feature and with all",
     )
     args = parser.parse_args()
     base_ref = effective_base_ref(args.base_ref)

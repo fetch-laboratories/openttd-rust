@@ -901,10 +901,9 @@ def command_rust_checks(execution: Execution) -> None:
         execution.choose_jobs()
         for name, command in (
             ("rust-fmt", ["cargo", "fmt", "--all", "--", "--check"]),
-            (
-                "rust-check",
-                ["cargo", "check", "--workspace", "--all-targets", "--locked"],
-            ),
+            # The crates as the game links them, without native-test-support:
+            # Clippy checks every target with it, and the tests build without.
+            ("rust-check", ["cargo", "check", "--workspace", "--locked"]),
             ("rust-clippy", clippy_command()),
             ("rust-tests", [*tests, "--workspace", "--locked"]),
         ):
