@@ -29,6 +29,7 @@
 #include "table/strings.h"
 
 #include "rust/services_ffi.h"
+#include "rust/string_services.h"
 
 #include "safeguards.h"
 

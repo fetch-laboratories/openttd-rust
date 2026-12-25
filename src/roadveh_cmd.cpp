@@ -192,17 +192,6 @@ void GetRoadVehSpriteSize(EngineID engine, uint &width, uint &height, int &xoffs
  */
 
 
-/**
- * Update the cache of a road vehicle.
- * @param v Road vehicle needing an update of its cache.
- * @param same_length should length of vehicles stay the same?
- * @pre \a v must be first road vehicle.
- */
-void RoadVehUpdateCache(RoadVehicle *v, bool same_length)
-{
-	openttd_rust_road_update_cache(RustVehicle(v), v->GetRustState(), same_length, &GetRoadLeaves());
-}
-
 
 /**
  * Turn a roadvehicle around.

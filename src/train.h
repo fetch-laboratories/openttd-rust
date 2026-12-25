@@ -111,7 +111,6 @@ public:
 	Trackdir GetVehicleTrackdir() const override;
 
 
-	void ConsistChanged(ConsistChangeFlags allowed_changes);
 
 
 

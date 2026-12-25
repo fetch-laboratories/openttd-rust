@@ -76,17 +76,6 @@ uint8_t FreightWagonMult(CargoType cargo)
 }
 
 /**
- * Recalculates the cached stuff of a train. Should be called each time a vehicle is added
- * to/removed from the chain, and when the game is loaded.
- * Note: this needs to be called too for 'wagon chains' (in the depot, without an engine)
- * @param allowed_changes Stuff that is allowed to change.
- */
-void Train::ConsistChanged(ConsistChangeFlags allowed_changes)
-{
-	openttd_rust_train_consist_changed(TrainHandle(this), static_cast<uint8_t>(allowed_changes.base()), &GetTrainServices(), &GetRustSharedServices());
-}
-
-/**
  * Get the stop location of (the center) of the front vehicle of a train at
  * a platform of a station.
  * @param station_id     the ID of the station where we're stopping

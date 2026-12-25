@@ -1430,18 +1430,6 @@ pub(crate) fn get_running_cost(vs: &VehicleServices, v: VehicleRef) -> i64 {
     )
 }
 
-/// `Ship::UpdateCache`.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_ship_cache(
-    v: VehicleRef,
-    leaves: *const Leaves,
-    shared: *const Services,
-) {
-    // SAFETY: As the entries' contract.
-    let t = unsafe { Tables::new(&*leaves, &*shared) };
-    update_cache(&t, Ship::of(v));
-}
 /// `Ship::SetDestTile`.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]

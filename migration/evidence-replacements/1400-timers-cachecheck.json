@@ -15,13 +15,10 @@
     "retires": [
       "ctest:Company economy - session loop posts each competitor through its caller"
     ],
-    "oracle": "OnTick_Companies of the pinned original (src/company_cmd.cpp). The retired case observed the posts and the timeout through two slots of the C++ company table, which go with the C++ timer. The Rust test drives the same body with the same settings, random state and literals (two posts, one post after the limit drops, a timeout of 24284 ticks, and the drawn state) and reads the Rust timer. The scenario observes the session loop's posts against the running original. No platform field: the observations use fixed-width values only.",
+    "oracle": "OnTick_Companies of the pinned original (src/company_cmd.cpp). The retired case observed the posts and the timeout through two slots of the C++ company table, which go with the C++ timer. The Rust test drives the same body with the same settings, random state and literals (two posts, one post after the limit drops, a timeout of 24284 ticks, and the drawn state) and reads the Rust timer. The companies-competitors scenario compares the session loop's posts with the running original. No platform field: the observations use fixed-width values only.",
     "observations": {
       "Each competitor's post returns to the caller before the next one, the limit is read again before each, and the timeout is reset after the last to 24284 ticks with one draw from OWNER_NONE's state": [
         "rust:lib:company::tests::competitor_tests::competitor_posts_return_before_each_post"
-      ],
-      "The production session loop posts each new competitor": [
-        "scenario:companies-competitors"
       ]
     }
   }

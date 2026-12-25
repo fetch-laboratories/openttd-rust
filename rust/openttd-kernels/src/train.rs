@@ -4262,18 +4262,6 @@ pub(crate) fn check_trains_lengths(vs: &VehicleServices) {
     }
 }
 
-/// `Train::ConsistChanged`.
-/// # Safety
-/// The tables and shell must remain live until the call returns; callbacks may reenter.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_train_consist_changed(
-    v: Handle,
-    allowed_changes: u8,
-    leaves: *const Leaves,
-    services: *const Services,
-) {
-    entry_game!(leaves, services).consist_changed(v, ConsistChangeFlags(allowed_changes));
-}
 /// `Train::Tick`, for the scheduler's dispatch over a live train.
 pub(crate) fn tick(id: Handle, leaves: &Leaves, services: &Services) -> bool {
     Game::new(leaves, services).tick(id)
@@ -4292,7 +4280,7 @@ pub(crate) fn get_running_cost(v: VehicleRef, leaves: &Leaves, services: &Servic
 }
 /// `Train::GetVehicleTrackdir`.
 /// # Safety
-/// As [`openttd_rust_train_consist_changed`].
+/// The tables and shell must remain live until the call returns; callbacks may reenter.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_train_trackdir(
     v: Handle,
@@ -4309,7 +4297,7 @@ pub(crate) fn crash(leaves: &Leaves, services: &Services, v: Handle, flooded: bo
 }
 /// `CmdReverseTrainDirection`, over the positional base integers of the command.
 /// # Safety
-/// As [`openttd_rust_train_consist_changed`]; `out` is the command's live native result.
+/// As [`openttd_rust_train_trackdir`]; `out` is the command's live native result.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_train_reverse_direction(
     build: &crate::vehicle_transactions::build::Services,
