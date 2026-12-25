@@ -1,0 +1,304 @@
+"""Configuration files that both games read and write back, compared as bytes (#1394).
+
+No other scenario compares a written configuration file. Each case here is a folder of
+made-up files that each game gets in its own place: a start reaches the title screen, ends
+after a tick and saves every configuration file as it does so, and a second start reads what
+the first wrote. A last case ends a file inside a tar without a newline.
+"""
+
+import re
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import core, files
+
+NAME = "ini-round-trip"
+
+
+class Scenario(core.Scenario):
+    ini_files: bool
+
+
+class Result(core.Result, total=False):
+    """The number of bytes each case's original wrote in its last start."""
+
+    ini_files: dict[str, int]
+
+
+# What a run draws at random, and the revision, which the two builds do not share.
+MASKED = re.compile(
+    rb"^(network_id|client_secret_key|client_public_key|server_invite_code_secret"
+    rb"|version_string) = .*$",
+    re.MULTILINE,
+)
+# A line of 2,500 bytes, which the reader takes in three parts: the later ones are items too.
+LONG = b"long = " + b"".join(b"%04d," % i for i in range(500)) + b"\n"
+# Lines in every form the reader knows, in groups the game does not use and so keeps.
+LINES = (
+    b"  ; a comment before any group \t\r\n"
+    b"orphan = 1\n"
+    b"# one more, still waiting for its group\n"
+    b"\n"
+    b"[unknown]\r\n"
+    b"plain = value\r\n"
+    b"\n"
+    b"  # before an item  \n"
+    b"\tindented\t=\tby tabs\t\n"
+    b"plain = a duplicate\n"
+    b'"quoted name" = "  outer spaces  "\n'
+    b'"[bracket" = "inner " quotes"\n'
+    b'"open = never closed\n'
+    b'one quote = "\n'
+    b'quoted empty = ""\n'
+    b"absent\n"
+    b"absent too =\n"
+    b"= only a value\n"
+    b"separators == \t= many\n"
+    b"spaces in the value\n"
+    b"[unclosed\n"
+    b"a = 1\n"
+    b"[closed] and more\n"
+    b"b = 2\n"
+    b"[]\n"
+    b"c = 3\n"
+    b"[unknown]\n"
+    b"d = a second group of the name\n"
+    b"before\0after = nothing\n"
+    b"\xff\xfe = \xc3\x28 and h\xc3\xa9t \xee\x80\x80\n"
+    b"control\x01\x1f = \x02\x7f\n" + LONG
+)
+# Sections the game reads, some of them wrong. The base set is only an unknown one: the
+# original has no strings yet to say that a `shortname` is malformed, and ends there.
+SECTIONS = (
+    b"[misc]\nlanguage = english.lng\nresolution = 800,600\n"
+    b"[graphicsset]\nshortname = 41424344\nextra_version = 3\nextra_params = 1,2\n"
+    b"[newgrf]\nmissing.grf = 1 2 3\n12345678|also-missing.grf = 1 x\n"
+    b"[newgrf-static]\nstatic.grf =\n"
+    b"[preset-one]\nkept.grf = 4\n"
+    b"[ai_players]\nnone =\nAbsentAI = a=1\n"
+    b"[game_scripts]\nAbsentGS = b=2\n"
+)
+CURRENT = LINES + SECTIONS + b"[version]\nini_version = 7\n; the last comment"
+# A file from before the versions: the game takes settings over from old places, and removes
+# old groups and, from the groups it keeps, old items.
+OLD = (
+    b"[patches]\nvehicle_speed = 1\n[patches-too]\na = 1\n[yapf]\nb = 2\n"
+    b"[gameopt]\ncurrency = USD\n"
+    b"[game_creation]\ngeneration_seed = 1\nmap_x = 7\ngeneration_seed = 2\n"
+    b"[network]\nserver_advertise = true\nuse_relay_service = never\nclient_name = Old\n"
+    b"[gui]\nautosave = quarterly\nright_mouse_wnd_close = true\n"
+    b"[servers]\nexample.invalid:3979\n[bans]\n192.0.2.1\n192.0.2.2 =\n"
+    b"[last]\nitem = without a newline"
+)
+
+
+@dataclass(frozen=True)
+class Case:
+    name: str
+    files: dict[str, bytes]
+    # What the original's files must hold after the first start, so that no case goes blind.
+    expects: tuple[tuple[str, bytes], ...]
+
+
+CASES = (
+    Case(
+        "current",
+        {
+            "openttd.cfg": CURRENT,
+            "private.cfg": b"[private]\n[network]\nclient_name = Somebody\n"
+            b"[bans]\n192.0.2.3\n",
+            "secrets.cfg": b"[secrets]\n",
+            "favs.cfg": b"[fav_stations]\n01020304|5\nFFFFFFFF|0 = 1\nnone\n"
+            b"[badges_trains]\npower = ?!2\nlivery\n",
+            "hotkeys.cfg": b"[global]\nconsole = F5,CTRL+G\nmenu =\n",
+            "windows.cfg": b"[music]\npref_sticky = true\npref_width = 400\n",
+        },
+        (
+            ("openttd.cfg", b"\n[unknown]\nplain = value\n\n# before an item\n"),
+            ("openttd.cfg", b'"quoted name" =   outer spaces  \n'),
+            ("openttd.cfg", b"\n; the last comment\n"),
+            ("private.cfg", b"; This file possibly contains private information"),
+            ("private.cfg", b"client_name = Somebody\n"),
+            ("secrets.cfg", b"; Do not share this file with others"),
+            ("favs.cfg", b"01020304|5 = \n"),
+            ("hotkeys.cfg", b"console = F5,CTRL+G\nmenu = \n"),
+            ("windows.cfg", b"pref_width = 400\n"),
+        ),
+    ),
+    Case(
+        "old",
+        {"openttd.cfg": OLD},
+        (
+            ("openttd.cfg", b"right_click_wnd_close = yes\n"),
+            ("openttd.cfg", b"\n[last]\nitem = without a newline\n"),
+            ("private.cfg", b"client_name = Old\n"),
+            ("private.cfg", b"192.0.2.2 = \n"),
+        ),
+    ),
+    Case("empty", {}, (("openttd.cfg", b"\n[misc]\n"),)),
+)
+
+
+def filler(length: int) -> bytes:
+    """The comment that fills a block of a tar beside `length` bytes."""
+    return b";" + b"-" * (512 - length - 2) + b"\n"
+
+
+def sound_set() -> bytes:
+    """A base set that ends in the last byte of a block, in the middle of its description."""
+    start = b"[files]\nsamples =\n[metadata]\nname = At the end\nshortname = ATND\nversion = 1\n"
+    end = b"description = It reads on into "
+    return start + filler(len(start) + len(end)) + end
+
+
+# The reader compares its place with the end of the file before each line only, so the last
+# line goes on in the header of the next entry, up to the first NUL after its name.
+PAST_THE_END = files.Case(
+    "past-the-end-of-a-member",
+    ("It reads on into next-entry.txt",),
+    files={
+        "work/baseset/set.tar": files.member("set.obs", sound_set())
+        + files.member("next-entry.txt")
+    },
+    env=files.HOME,
+)
+
+
+def scenarios(_soak: bool) -> list[Scenario]:
+    # The game after the cases only shows that a start still reaches one.
+    return [
+        {
+            "name": NAME,
+            "kind": "generate",
+            "seed": 1394,
+            "map_log2": 6,
+            "ticks": 200,
+            "short_checkpoint": True,
+            "ini_files": True,
+        }
+    ]
+
+
+@dataclass(frozen=True)
+class Observation:
+    """What one start did: its exit, the reader's reports, and the files it leaves."""
+
+    exit: int
+    reports: list[str]
+    files: dict[str, bytes]
+
+
+def start(
+    run: Path, binary: Path, build: Path, timeout: int, env: dict[str, str]
+) -> Observation:
+    """Reach the title screen, with every folder of the user's below `run`."""
+    environment = env | {
+        "HOME": str(run),
+        "XDG_DATA_HOME": str(run / "data"),
+        "XDG_CONFIG_HOME": str(run / "config"),
+    }
+    options = ("-snull", "-mnull", "-vnull:ticks=1")
+    completed = subprocess.run(
+        [str(binary), "-c", str(run / "openttd.cfg"), *options],
+        cwd=build,
+        env=environment,
+        capture_output=True,
+        timeout=timeout,
+        check=False,
+    )
+    output = completed.stderr.decode(errors="surrogateescape").splitlines()
+    written = {
+        path.name: MASKED.sub(rb"\1 = <MASKED>", path.read_bytes())
+        for path in sorted(run.glob("*.cfg*"))
+    }
+    reports = [line for line in output if "ini [" in line]
+    return Observation(completed.returncode, reports, written)
+
+
+def compare(where: str, reference: Observation, candidate: Observation) -> list[str]:
+    """Every departure of the candidate in one start."""
+    problems: list[str] = []
+    if (reference.exit, candidate.exit) != (0, 0):
+        problems.append(f"{where}: exits {reference.exit} and {candidate.exit}")
+    pairs: list[tuple[str, list[str] | list[bytes], list[str] | list[bytes]]] = [
+        ("reports", reference.reports, candidate.reports),
+        ("names of the files", [*reference.files], [*candidate.files]),
+    ]
+    pairs += [
+        (
+            name,
+            contents.splitlines(keepends=True),
+            candidate.files.get(name, b"").splitlines(keepends=True),
+        )
+        for name, contents in reference.files.items()
+    ]
+    problems += [
+        f"{where}: {what} differ: {core.first_difference(original, port)}"
+        for what, original, port in pairs
+        if original != port
+    ]
+    return problems
+
+
+def run_case(
+    case: Case,
+    binaries: dict[str, Path],
+    builds: dict[str, Path],
+    folder: Path,
+    timeout: int,
+    env: dict[str, str],
+) -> tuple[int, list[str]]:
+    """Two starts of both games: the bytes the original wrote, and every departure."""
+    problems: list[str] = []
+    for role in core.ROLES:
+        run = folder / case.name / role
+        run.mkdir(parents=True)
+        for name, contents in case.files.items():
+            (run / name).write_bytes(contents)
+    size = 0
+    for number in ("first", "second"):
+        seen = {
+            role: start(
+                folder / case.name / role, binaries[role], builds[role], timeout, env
+            )
+            for role in core.ROLES
+        }
+        written = seen["reference"].files
+        where = f"{case.name}, {number} start"
+        problems += compare(where, seen["reference"], seen["candidate"])
+        size = sum(map(len, written.values()))
+        if number == "first":
+            problems += [
+                f"{where}: the original's {name} does not hold {text!r}"
+                for name, text in case.expects
+                if text not in written.get(name, b"")
+            ]
+    return size, problems
+
+
+def prepare(
+    scenario: Scenario,
+    binaries: dict[str, Path],
+    builds: dict[str, Path],
+    out: Path,
+    timeout: int,
+    env: dict[str, str],
+    result: Result,
+) -> Scenario:
+    if not scenario.get("ini_files"):
+        return scenario
+    folder = out / scenario["name"] / "input"
+    observed: dict[str, int] = {}
+    problems: list[str] = []
+    for case in CASES:
+        observed[case.name], found = run_case(
+            case, binaries, builds, folder, timeout, env
+        )
+        problems += found
+    _, found = files.run_case(PAST_THE_END, binaries, folder, timeout, env)
+    problems += found
+    result["ini_files"] = observed
+    if problems:
+        raise RuntimeError("ini files: " + "; ".join(problems))
+    return scenario
