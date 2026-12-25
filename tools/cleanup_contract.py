@@ -231,8 +231,7 @@ def acceptances(body: str, where: str) -> list[Acceptance]:
     """A comment's acceptance blocks: objects with `head` and `accept`.
 
     `head` names the commit the reviewer read. It is not compared with the
-    checked head, except for an `unsafe_code` suppression, but it must be a
-    full SHA whatever the payload.
+    checked head, but it must be a full SHA whatever the payload.
     """
     found = []
     for n, text in enumerate(BLOCK.findall(body), 1):

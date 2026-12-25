@@ -583,6 +583,12 @@ mod tests {
             [found[0].replace("bar_tests", "live")],
         )
         self.assertEqual(self.tree_gate(production, production, {}), [])
+        # A new crate changes no file the base has.
+        added = {
+            path.replace(INVENTORY.RUST, f"{INVENTORY.RUST_ROOT}/new-crate/src"): text
+            for path, text in tested.items()
+        }
+        self.assertEqual(self.tree_gate(production, production | added, {}), [])
 
     def test_existing_and_renamed_occurrences_pass(self) -> None:
         self.assertEqual(self.gate(True, FINISHED_BASE, FINISHED_BASE), 0)
