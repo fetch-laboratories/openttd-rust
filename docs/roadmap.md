@@ -64,7 +64,7 @@ Execution order: phase 2, then phases 4, 5, 6 ([goal and phases](planning.md#goa
 | ---: | --- | --- | --- | --- |
 | 1 | Phase 2: storage (#716) | Rust owns every simulation pool and the map. The recount is done and every line left has an owner. Left: two slots that still reach a record or a shell member through C++ (`hide_filling_percent`, #1404; `LinkGraphJob::thread`, #1502), and the memory check, whose form waits for the user ([action 2](#phases)) (`COMMAND_SOURCE` stays in `stations.py` until phase 5) | Rust owns every simulation pool and the map (the three network pools are phase 5's); no field of a pool or the map that Rust uses is behind a native service. State with a phase 4 owner (settings, `_random`, timers, signs) does not count, nor do the sprites and viewport bounds that phase 5's drawing writes (#1447) | **Current** |
 | 2 | Phase 4: support | ~24,000 lines (support, graphics/viewport, the settings chunks with the save codec's last C++, `openttd.cpp` startup) | Per [planning](planning.md#goal-and-phases) | Begun beside phase 2; plan: [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393), 36,335 lines with the bundled JSON's users and the leaves of phase 2 |
-| 3 | Phase 5: GUI, drawing, networking, platform | ~74,600 lines of its own areas (incl. #730, #1199, #668 reviewed network plans, [ADR 0057](adr/0057-networking-moves-to-phase-5.md)), and about 20,100 phase 2 leaves: #1447 (drawing), #1448 (what windows need), #1501 (command layer), #1502 (headers and pool shells) | Per [planning](planning.md#goal-and-phases) | Plan when next |
+| 3 | Phase 5: GUI, drawing, networking, platform | 99,459 lines in 25 owners and 73 PRs, the leaves of phases 2 and 4 included | Per [planning](planning.md#goal-and-phases) | Planned: [#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505). #1506 and #1520 wait on nothing; phase 4's ready items keep precedence |
 | 4 | Phase 6: Squirrel & final retirement | Squirrel with about 7,500 lines of script declarations and VM shims; remaining glue and tests | Zero C++; native candidate targets removed ([ADR 0001](adr/0001-full-rust-rewrite.md)) | Plan when next |
 
 Root's first actions:
@@ -83,12 +83,12 @@ Planned and reviewed, waiting on a port that is open:
 2. **#1402 PR 1** (font caches; about 5,350, with room for one partner), once #1401 and #1396 PR 2 are queued. It changes two workflow files, so root reviews and requests its [bootstrap Full](root-workflow.md#ci-administration) before it queues.
 3. **#1402 PR 2** (text layout; about 5,000, with room for one partner), on PR 1's head once its first review round has reported and its Major findings are fixed. #1403 waits for it.
 
-Being planned: **#1503** (original industry and house definitions; 1,911 original lines) with phase 2's last two slots (`hide_filling_percent`, `LinkGraphJob::thread`). It waits on nothing.
+Running beside the ports, without a slot: **#1506** (phase 5's input-driven comparison of windows, a tools PR of about 1,950 lines). It also observes text, sprites and the cursor for #1402 to #1404, so it is wanted before #1403. The window descriptor table moved to #1507.
 
 Behind them, as [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393)'s table says: #1401 (sprites), #1402 (fonts), #1403 (drawing primitives), #1404 (viewport), #1405 (screenshots), #1406 (save codec), #1320 and #1321.
 
 Phase plans & standing maintenance:
-- Full phase plans: [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393) (phase 4) and [#716](https://github.com/fetch-laboratories/openttd-rust/issues/716#issuecomment-7831767431) (phase 2). Phase-5 network plans (#730, #1199, #668) wait for phase 5 ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)). #1447 holds the simulation drawing that phase 2 leaves for phase 5, and #1448 what only C++ windows still need.
+- Full phase plans: [#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505) (phase 5), [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393) (phase 4) and [#716](https://github.com/fetch-laboratories/openttd-rust/issues/716#issuecomment-7831767431) (phase 2). The network plans #730, #1199 and #668 may start beside phase 4 in #1505's order ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1505)). #1447 holds the simulation drawing that phase 2 leaves for phase 5, and #1448 what only C++ windows still need.
 - **#736 test evidence:** a fixture retires when a Rust test or scenario observes the same behaviour. #736 is done when each C++ file left names the boundary that removes it, whatever the line count.
 
 ## Latest steering actions
@@ -120,12 +120,12 @@ An agent holds each; the PR's status comment has its state. They fill the seven 
 | Port | Waits on |
 | --- | --- |
 | #1400 PR 1 (timers, cache check, high scores, CPU test) | Nothing |
-| #1401 (sprite cache, sprite files, palettes) | #1394 PR 2, on which it finishes; it heads the drawing chain (#1402, #1403, #1404, #1405) |
-| #1396 PR 2 (formatter, currencies, collation) | Nothing |
-| #1394 PR 2 (base media, music, NewGRF scan) | Nothing; frees #1320 |
-| #1394 PR 3 (file lists, script checksum, `3rdparty/md5`) | PR 2, on whose reviewed head it starts; #1399 PR 2 waits for it |
-| #1320 (sound, mixer, sound loaders) | #1394 PR 2, on whose reviewed head it starts; then root's bootstrap Full, for its two workflow files and an action |
-| #1321 PR 1a (game settings) | Merges after the ports above, which it overlaps. It heads the settings chain (#1321, #1406, #1400 PR 2); #1400 PR 2 also converts the four large service tables, the shared one under #1487 |
+| #1401 (sprite cache, sprite files, palettes; #1499) | Nothing; it heads the drawing chain (#1402, #1403, #1404, #1405) |
+| #1396 PR 2 (formatter, currencies, collation; #1500) | Nothing |
+| #1503 (original industry and house definitions, with phase 2's last two slots) | Nothing to start; it takes #1321 PR 1a's head once that is queued. Phase 2's exit waits on its part B |
+| #1394 PR 3 (file lists, script checksum, `3rdparty/md5`; #1504) | Nothing; #1399 PR 2 waits for it |
+| #1320 (sound, mixer, sound loaders) | Root's bootstrap Full, for its two workflow files and an action |
+| #1321 PR 1a (game settings; #1498) | Nothing; reviewed. It heads the settings chain (#1321, #1406, #1400 PR 2); #1400 PR 2 also converts the four large service tables, the shared one under #1487 |
 
 | Work | State | Next action |
 | --- | --- | --- |
