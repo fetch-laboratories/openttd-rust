@@ -81,12 +81,13 @@ Planned and reviewed, waiting on nothing: **#1399 PR 1** (console, debug output,
 Planned and reviewed, waiting on a port that is open:
 1. **#1437 PR 2** (the last pool services and `_current_company`; about 4,200 lines over 115 Rust files), once PR 1 has merged, in a gap between simulation ports. Phase 2 cannot exit without it. No reviewer has read its last corrections.
 2. **#1395 PR 3** (the other blitters; 5,000 to 5,800), behind PR 2.
-3. **#1321 PR 1a** (game settings; about 4,400), in a gap between ports, since it overlaps most of them. It heads the settings chain (#1321, #1406, #1400 PR 2). No reviewer has read its last corrections: name them to the PR's behaviour reviewer.
-4. **#1400 PR 1** (timers, cache check, high scores, CPU test; about 3,300; two implementers can write it), once #1351 PR 2 and #1437 PR 2 have merged. No reviewer has read its last corrections.
+3. **#1394 PR 2** (base media, music, the rest of the NewGRF scan; about 5,200, with room for one partner), once #1347 PR 2 has merged. It frees #1320. No reviewer has read its last corrections.
+4. **#1321 PR 1a** (game settings; about 4,400), in a gap between ports, since it overlaps most of them. It heads the settings chain (#1321, #1406, #1400 PR 2). No reviewer has read its last corrections: name them to the PR's behaviour reviewer.
+5. **#1400 PR 1** (timers, cache check, high scores, CPU test; about 3,300; two implementers can write it), once #1351 PR 2 and #1437 PR 2 have merged. No reviewer has read its last corrections.
 
-Being planned: **#1394 PRs 2 and 3** (base media, file lists), **#1396 PR 1** (string formatting, on #1397 PR 1's first commits) and **#1400's random streams** (a PR of its own, before #1400 PR 2).
+Being planned: **#1396 PR 1** (string formatting, on #1397 PR 1's first commits) and **#1400's random streams** (a PR of its own, before #1400 PR 2).
 
-To plan next: **#1321 PR 1b** (client settings, about 2,000) behind PR 1a.
+To plan next: **#1394 PR 3** (file lists, script checksum, `3rdparty/md5`; about 3,300) once PR 2 is in review, and **#1321 PR 1b** (client settings, about 2,000) behind PR 1a.
 
 Behind them, as [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393)'s table says: #1401 (sprites), #1402 (fonts), #1403 (drawing primitives), #1404 (viewport), #1405 (screenshots), #1406 (save codec), #1320 and #1321.
 
