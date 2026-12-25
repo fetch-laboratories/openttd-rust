@@ -1,7 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Tests of error codes and texts, on errors that real sockets give.
 
-use super::{NetworkError, SOCKET, get_socket_error, last_error, set_non_blocking};
+use super::{NetworkError, Socket, get_socket_error, last_error, set_non_blocking};
 use crate::address::NetworkAddress;
 use crate::os_abstraction::system::{self, AF_INET, SOCK_STREAM};
 use std::ffi::c_int;
@@ -26,7 +26,7 @@ pub(crate) fn set_last_error(error: c_int) {
 
 /// The error of `connect` to `port` of this machine, on a socket that does not block.
 #[expect(unsafe_code, reason = "a system call over the address of a record")]
-fn connect(sock: SOCKET, port: u16) -> NetworkError {
+fn connect(sock: Socket, port: u16) -> NetworkError {
     #[cfg(unix)]
     use libc::connect;
     #[cfg(windows)]
@@ -76,7 +76,7 @@ fn real_sockets_give_errors_of_each_kind() {
 
     // A connect is in progress, and refused once nobody listens.
     drop(listener);
-    let sock = SOCKET::open(AF_INET, SOCK_STREAM, 0);
+    let sock = Socket::open(AF_INET, SOCK_STREAM, 0);
     assert!(set_non_blocking(sock));
     let error = connect(sock, port);
     assert_eq!(kinds(&error), [true, cfg!(windows), false, true]);
@@ -101,7 +101,7 @@ fn real_sockets_give_errors_of_each_kind() {
 #[test]
 fn an_error_that_cannot_be_read_has_its_own_text() {
     crate::network_core::openttd_rust_network_core_initialize();
-    let mut error = get_socket_error(SOCKET::INVALID_SOCKET);
+    let mut error = get_socket_error(Socket::INVALID_SOCKET);
     assert_eq!(error.error, -1);
     assert_eq!(error.as_string(), b"Could not get error for socket");
 }

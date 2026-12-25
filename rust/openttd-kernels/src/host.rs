@@ -15,6 +15,7 @@ use crate::address::NetworkAddress;
 use crate::debug::{Bytes, debug};
 use crate::game_state::GameState;
 use crate::network_config::NETWORK_DEFAULT_PORT;
+use crate::os_abstraction::int_size_of;
 
 /// `_broadcast_list`: list of broadcast addresses.
 static BROADCAST_LIST: GameState<Vec<NetworkAddress>> = GameState::new(Vec::new());
@@ -29,9 +30,13 @@ fn add(broadcast: &mut Vec<NetworkAddress>, mut addr: NetworkAddress) {
 /// `NetworkFindBroadcastIPsInternal`: internal implementation for finding the broadcast IPs.
 #[cfg(windows)]
 #[expect(unsafe_code, reason = "system calls over local buffers")]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the original's cast of the size to `DWORD`"
+)]
 fn network_find_broadcast_ips_internal(broadcast: &mut Vec<NetworkAddress>) {
-    use crate::os_abstraction::SOCKET;
-    use crate::os_abstraction::system::{AF_INET, SOCK_DGRAM, length, sockaddr, socklen};
+    use crate::os_abstraction::Socket;
+    use crate::os_abstraction::system::{AF_INET, SOCK_DGRAM, sockaddr};
     use windows_sys::Win32::Networking::WinSock::{
         IFF_BROADCAST, IFF_LOOPBACK, INTERFACE_INFO, SOCKADDR_IN, WSAEFAULT, WSAGetLastError,
         WSAIoctl,
@@ -39,8 +44,8 @@ fn network_find_broadcast_ips_internal(broadcast: &mut Vec<NetworkAddress>) {
     /// `_IOR('t', 127, u_long)`, which the bindings leave out.
     const SIO_GET_INTERFACE_LIST: u32 = 0x4004_747F;
 
-    let sock = SOCKET::open(AF_INET, SOCK_DGRAM, 0);
-    if sock == SOCKET::INVALID_SOCKET {
+    let sock = Socket::open(AF_INET, SOCK_DGRAM, 0);
+    if sock == Socket::INVALID_SOCKET {
         return;
     }
 
@@ -87,8 +92,7 @@ fn network_find_broadcast_ips_internal(broadcast: &mut Vec<NetworkAddress>) {
             /* iiBroadcast is unusable, because it always seems to be set to 255.255.255.255. */
             let mut address: SOCKADDR_IN = ifo.iiAddress.AddressIn;
             address.sin_addr.S_un.S_addr |= !ifo.iiNetmask.AddressIn.sin_addr.S_un.S_addr;
-            let address_length = length(socklen(size_of::<sockaddr>() as i32));
-            NetworkAddress::from_sockaddr((&raw const address).cast(), address_length)
+            NetworkAddress::from_sockaddr((&raw const address).cast(), int_size_of::<sockaddr>())
         };
         add(broadcast, addr);
     }
@@ -122,8 +126,7 @@ fn network_find_broadcast_ips_internal(broadcast: &mut Vec<NetworkAddress>) {
                 continue;
             }
 
-            let addr =
-                NetworkAddress::from_sockaddr(ifa.ifa_ifu, size_of::<libc::sockaddr>() as i32);
+            let addr = NetworkAddress::from_sockaddr(ifa.ifa_ifu, int_size_of::<libc::sockaddr>());
             add(broadcast, addr);
         }
         libc::freeifaddrs(ifap);

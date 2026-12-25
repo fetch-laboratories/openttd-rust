@@ -88,6 +88,11 @@ pub(crate) mod system {
         length
     }
     /// `(int)runp->ai_addrlen`.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        reason = "the original's cast of an address's length"
+    )]
     pub(crate) const fn entry_length(runp: &addrinfo) -> c_int {
         runp.ai_addrlen as c_int
     }
@@ -96,9 +101,9 @@ pub(crate) mod system {
 /// `SOCKET`: a socket of the system.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct SOCKET(system::RawSocket);
+pub struct Socket(system::RawSocket);
 
-impl SOCKET {
+impl Socket {
     /// `INVALID_SOCKET`.
     pub(crate) const INVALID_SOCKET: Self = Self(system::INVALID_SOCKET);
 
@@ -138,7 +143,17 @@ impl SOCKET {
 }
 
 /// `sizeof(int)` as a socket option's length.
-const INT_LENGTH: system::socklen_t = system::socklen(size_of::<c_int>() as c_int);
+const INT_LENGTH: system::socklen_t = system::socklen(int_size_of::<c_int>());
+
+/// `(int)sizeof(T)`.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    reason = "the original passes the size of a small record as an `int`"
+)]
+pub(crate) const fn int_size_of<T>() -> c_int {
+    size_of::<T>() as c_int
+}
 
 crate::abi::shared_records! {
     fn abi_record;
@@ -231,7 +246,7 @@ fn error_text(error: c_int) -> Vec<u8> {
     let mut buffer = [0_u8; 512];
     // SAFETY: The module's contract; the buffer is writable for its length.
     unsafe { libc::strerror_r(error, buffer.as_mut_ptr().cast(), buffer.len()) };
-    until_nul(&buffer).to_vec()
+    crate::stdio::until_nul(&buffer).to_vec()
 }
 
 /// `FormatMessage` for `error`, or `Unknown error` with its number.
@@ -253,7 +268,7 @@ fn error_text(error: c_int) -> Vec<u8> {
 /// `module` is null or a loaded module that stays loaded.
 #[cfg(windows)]
 #[expect(unsafe_code, reason = "a system call over a local buffer")]
-pub(crate) fn format_message(
+fn format_message(
     flags: u32,
     module: windows_sys::Win32::Foundation::HMODULE,
     code: u32,
@@ -272,7 +287,7 @@ pub(crate) fn format_message(
             code,
             DEFAULT_LANGUAGE,
             buffer.as_mut_ptr(),
-            buffer.len() as u32,
+            int_size_of::<[u16; 512]>().cast_unsigned() / 2,
             std::ptr::null(),
         )
     };
@@ -310,18 +325,10 @@ pub(crate) fn gai_strerror(error: c_int) -> Vec<u8> {
     .unwrap_or_default()
 }
 
-/// The bytes of a C string's buffer before its NUL.
-pub(crate) fn until_nul(buffer: &[u8]) -> &[u8] {
-    buffer
-        .split(|&byte| byte == 0)
-        .next()
-        .expect("a split has a first part")
-}
-
 /// `SetNonBlocking`: try to set the socket into non-blocking mode; whether it succeeded.
 #[cfg(unix)]
 #[expect(unsafe_code, reason = "a system call over a local value")]
-pub(crate) fn set_non_blocking(d: SOCKET) -> bool {
+pub(crate) fn set_non_blocking(d: Socket) -> bool {
     let mut nonblocking: c_int = 1;
     // SAFETY: The module's contract; `FIONBIO` reads one `int`.
     unsafe { libc::ioctl(d.0, libc::FIONBIO, &raw mut nonblocking) == 0 }
@@ -330,7 +337,7 @@ pub(crate) fn set_non_blocking(d: SOCKET) -> bool {
 /// `SetNonBlocking`: try to set the socket into non-blocking mode; whether it succeeded.
 #[cfg(windows)]
 #[expect(unsafe_code, reason = "a system call over a local value")]
-pub(crate) fn set_non_blocking(d: SOCKET) -> bool {
+pub(crate) fn set_non_blocking(d: Socket) -> bool {
     use windows_sys::Win32::Networking::WinSock::{FIONBIO, ioctlsocket};
     let mut nonblocking = 1;
     // SAFETY: The module's contract; `FIONBIO` reads one `u_long`.
@@ -338,18 +345,18 @@ pub(crate) fn set_non_blocking(d: SOCKET) -> bool {
 }
 
 /// `SetNoDelay`: try to set the socket to not delay sending; whether it succeeded.
-pub(crate) fn set_no_delay(d: SOCKET) -> bool {
+pub(crate) fn set_no_delay(d: Socket) -> bool {
     d.set_option(system::IPPROTO_TCP, system::TCP_NODELAY, 1)
 }
 
 /// `SetReusePort`: try to set the socket to reuse ports; whether it succeeded.
-pub(crate) fn set_reuse_port(d: SOCKET) -> bool {
+pub(crate) fn set_reuse_port(d: Socket) -> bool {
     d.set_option(system::SOL_SOCKET, system::REUSE_PORT, 1)
 }
 
 /// `GetSocketError`: get the error from a socket, if any.
 #[expect(unsafe_code, reason = "a system call over local values")]
-pub(crate) fn get_socket_error(d: SOCKET) -> NetworkError {
+pub(crate) fn get_socket_error(d: Socket) -> NetworkError {
     let mut err: c_int = 0;
     let mut len = INT_LENGTH;
     let value = (&raw mut err).cast::<system::OptionValue>();
@@ -411,28 +418,28 @@ pub extern "C" fn openttd_rust_network_error_is_connect_in_progress(error: &Netw
 /// `SetNonBlocking` for C++.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_set_non_blocking(d: SOCKET) -> u8 {
+pub extern "C" fn openttd_rust_set_non_blocking(d: Socket) -> u8 {
     u8::from(set_non_blocking(d))
 }
 
 /// `SetNoDelay` for C++.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_set_no_delay(d: SOCKET) -> u8 {
+pub extern "C" fn openttd_rust_set_no_delay(d: Socket) -> u8 {
     u8::from(set_no_delay(d))
 }
 
 /// `SetReusePort` for C++.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_set_reuse_port(d: SOCKET) -> u8 {
+pub extern "C" fn openttd_rust_set_reuse_port(d: Socket) -> u8 {
     u8::from(set_reuse_port(d))
 }
 
 /// `GetSocketError` for C++, stored in `error`, which holds none yet.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_get_socket_error(d: SOCKET, error: &mut NetworkError) {
+pub extern "C" fn openttd_rust_get_socket_error(d: Socket, error: &mut NetworkError) {
     *error = get_socket_error(d);
 }
 

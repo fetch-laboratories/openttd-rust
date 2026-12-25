@@ -20,11 +20,12 @@ use crate::industrytype::NativeVec;
 use crate::network_config::NETWORK_HOSTNAME_LENGTH;
 use crate::network_internal::{parse_company_from_connection_string, parse_full_connection_string};
 use crate::os_abstraction::{
-    NetworkError, SOCKET, gai_strerror, set_no_delay, set_non_blocking, set_reuse_port, system,
-    until_nul,
+    NetworkError, Socket, gai_strerror, int_size_of, set_no_delay, set_non_blocking,
+    set_reuse_port, system,
 };
 use crate::services::ByteSpan;
 use crate::services_assert::{native_assert, not_reached};
+use crate::stdio::until_nul;
 use openttd_core::string_consumer::StringConsumer;
 use std::cmp::Ordering;
 use std::convert::Infallible;
@@ -68,7 +69,7 @@ crate::abi::shared_records! {
     #[derive(Debug)]
     "OpenTTDSocketListEntry" ["socket_list"] => pub struct SocketListEntry {
         /// The socket.
-        pub first: SOCKET => "SOCKET",
+        pub first: Socket => "SOCKET",
         /// The address it is bound to.
         pub second: NetworkAddress => "NetworkAddress",
     }
@@ -78,8 +79,17 @@ crate::abi::shared_records! {
 /// sockets.
 pub(crate) type SocketList = NativeVec<SocketListEntry>;
 
+/// `address_length` as the `size_t` of a copy or comparison.
+#[expect(
+    clippy::cast_sign_loss,
+    reason = "the original converts the `int`, which is never negative"
+)]
+const fn byte_count(address_length: c_int) -> usize {
+    address_length as usize
+}
+
 /// `sockets[first] = second`.
-fn insert_or_assign(sockets: &mut SocketList, first: SOCKET, second: NetworkAddress) {
+fn insert_or_assign(sockets: &mut SocketList, first: Socket, second: NetworkAddress) {
     match sockets.binary_search_by_key(&first, |entry| entry.first) {
         Ok(index) => sockets[index].second = second,
         Err(index) => sockets.insert(index, SocketListEntry { first, second }),
@@ -147,21 +157,18 @@ fn address_of(runp: &addrinfo) -> NetworkAddress {
 /// Whether the first `cidr` bits of two addresses in network order are the same: the loop of
 /// `NetworkAddress::IsInNetmask` over their words.
 fn matches_prefix(ip: &[u8], mask: &[u8], mut cidr: c_int) -> bool {
-    for (ip, mask) in ip.chunks_exact(4).zip(mask.chunks_exact(4)) {
+    let (ip, _) = ip.as_chunks();
+    let (mask, _) = mask.as_chunks();
+    for (ip, mask) in ip.iter().zip(mask) {
         if cidr <= 0 {
             break;
         }
-        let msk = if cidr >= 32 {
+        let bits = if cidr >= 32 {
             u32::MAX
         } else {
             u32::MAX << (32 - cidr)
         };
-        if ip
-            .iter()
-            .zip(mask)
-            .zip(msk.to_be_bytes())
-            .any(|((ip, mask), msk)| mask & msk != ip & msk)
-        {
+        if u32::from_be_bytes(*mask) & bits != u32::from_be_bytes(*ip) & bits {
             return false;
         }
 
@@ -198,7 +205,7 @@ impl NetworkAddress {
             std::ptr::copy_nonoverlapping(
                 address.cast::<u8>(),
                 (&raw mut storage).cast::<u8>(),
-                address_length as usize,
+                byte_count(address_length),
             );
         }
         Self {
@@ -211,6 +218,11 @@ impl NetworkAddress {
 
     /// Create a network address based on a unresolved host, port and address family:
     /// `NetworkAddress(hostname, port, family)`.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the original assigns the `int` to `ss_family`"
+    )]
     pub(crate) fn new(hostname: &[u8], port: u16, family: c_int) -> Self {
         let mut result = Self {
             hostname: NativeVec::new(),
@@ -280,7 +292,7 @@ impl NetworkAddress {
                     self.as_sockaddr(),
                     system::socklen(self.address_length),
                     buffer.as_mut_ptr().cast(),
-                    buffer.len() as u32,
+                    int_size_of::<[u8; NETWORK_HOSTNAME_LENGTH]>().cast_unsigned(),
                     std::ptr::null_mut(),
                     0,
                     system::NI_NUMERICHOST,
@@ -405,7 +417,9 @@ impl NetworkAddress {
         length
             .cmp(&address.get_address_length())
             .then_with(|| self.ss_family().cmp(&address.ss_family()))
-            .then_with(|| self.bytes()[..length as usize].cmp(&address.bytes()[..length as usize]))
+            .then_with(|| {
+                self.bytes()[..byte_count(length)].cmp(&address.bytes()[..byte_count(length)])
+            })
             .then_with(|| self.get_port().cmp(&address.get_port()))
     }
 
@@ -498,10 +512,10 @@ impl NetworkAddress {
         let Some(sockets) = sockets else {
             /* We just want the first 'entry'. */
             if let Some(runp) = ai.iter().next() {
-                native_assert!(size_of::<Storage>() >= system::entry_length(runp) as usize);
+                native_assert!(size_of::<Storage>() >= byte_count(system::entry_length(runp)));
                 let resolved = address_of(runp);
                 self.address_length = resolved.address_length;
-                let length = resolved.address_length as usize;
+                let length = byte_count(resolved.address_length);
                 self.bytes_mut()[..length].copy_from_slice(&resolved.bytes()[..length]);
             }
             return;
@@ -518,7 +532,7 @@ impl NetworkAddress {
                 continue;
             }
             let sock = listen_loop_proc(runp);
-            if sock == SOCKET::INVALID_SOCKET {
+            if sock == Socket::INVALID_SOCKET {
                 continue;
             }
             insert_or_assign(sockets, sock, address);
@@ -553,11 +567,11 @@ impl NetworkAddress {
     unsafe_code,
     reason = "system calls over the address of the system's entry"
 )]
-fn listen_loop_proc(runp: &addrinfo) -> SOCKET {
+fn listen_loop_proc(runp: &addrinfo) -> Socket {
     let address = address_of(runp).get_address_as_string(true);
 
-    let sock = SOCKET::open(runp.ai_family, runp.ai_socktype, runp.ai_protocol);
-    if sock == SOCKET::INVALID_SOCKET {
+    let sock = Socket::open(runp.ai_family, runp.ai_socktype, runp.ai_protocol);
+    if sock == Socket::INVALID_SOCKET {
         let mut error = NetworkError::get_last();
         debug!(
             net,
@@ -567,7 +581,7 @@ fn listen_loop_proc(runp: &addrinfo) -> SOCKET {
             address_family_as_string(runp.ai_family),
             Bytes(error.as_string())
         );
-        return SOCKET::INVALID_SOCKET;
+        return Socket::INVALID_SOCKET;
     }
 
     if runp.ai_socktype == SOCK_STREAM && !set_no_delay(sock) {
@@ -609,7 +623,7 @@ fn listen_loop_proc(runp: &addrinfo) -> SOCKET {
             Bytes(NetworkError::get_last().as_string())
         );
         sock.close();
-        return SOCKET::INVALID_SOCKET;
+        return Socket::INVALID_SOCKET;
     }
 
     // SAFETY: The module's contract; the call takes no pointer.
@@ -621,7 +635,7 @@ fn listen_loop_proc(runp: &addrinfo) -> SOCKET {
             Bytes(NetworkError::get_last().as_string())
         );
         sock.close();
-        return SOCKET::INVALID_SOCKET;
+        return Socket::INVALID_SOCKET;
     }
 
     /* Connection succeeded */
@@ -668,7 +682,7 @@ fn address_from(
     name_of: impl FnOnce(*mut sockaddr, &mut system::socklen_t) -> c_int,
 ) -> NetworkAddress {
     let mut addr: Storage = [0; 16];
-    let mut addr_len = system::socklen(size_of::<Storage>() as c_int);
+    let mut addr_len = system::socklen(int_size_of::<Storage>());
     if name_of((&raw mut addr).cast(), &mut addr_len) != 0 {
         debug!(
             net,
@@ -685,7 +699,7 @@ fn address_from(
 
 /// `GetPeerAddress`: get the peer address of a socket as `NetworkAddress`.
 #[expect(unsafe_code, reason = "a system call over a buffer of the caller")]
-fn get_peer_address(sock: SOCKET) -> NetworkAddress {
+fn get_peer_address(sock: Socket) -> NetworkAddress {
     address_from("peer", |addr, addr_len| {
         // SAFETY: The module's contract; `addr` is writable for `addr_len` bytes.
         unsafe { system::getpeername(sock.raw(), addr, addr_len) }
@@ -694,7 +708,7 @@ fn get_peer_address(sock: SOCKET) -> NetworkAddress {
 
 /// `GetSockAddress`: get the local address of a socket as `NetworkAddress`.
 #[expect(unsafe_code, reason = "a system call over a buffer of the caller")]
-fn get_sock_address(sock: SOCKET) -> NetworkAddress {
+fn get_sock_address(sock: Socket) -> NetworkAddress {
     address_from("socket", |addr, addr_len| {
         // SAFETY: The module's contract; `addr` is writable for `addr_len` bytes.
         unsafe { system::getsockname(sock.raw(), addr, addr_len) }
@@ -883,14 +897,14 @@ pub extern "C" fn openttd_rust_address_family_as_string(family: c_int) -> ByteSp
 /// `NetworkAddress::GetPeerAddress` for C++, stored in `address`, which holds none yet.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_get_peer_address(sock: SOCKET, address: &mut NetworkAddress) {
+pub extern "C" fn openttd_rust_get_peer_address(sock: Socket, address: &mut NetworkAddress) {
     *address = get_peer_address(sock);
 }
 
 /// `NetworkAddress::GetSockAddress` for C++, stored in `address`, which holds none yet.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_get_sock_address(sock: SOCKET, address: &mut NetworkAddress) {
+pub extern "C" fn openttd_rust_get_sock_address(sock: Socket, address: &mut NetworkAddress) {
     *address = get_sock_address(sock);
 }
 

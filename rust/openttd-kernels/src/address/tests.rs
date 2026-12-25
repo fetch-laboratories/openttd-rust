@@ -6,10 +6,8 @@ use super::{
 };
 use crate::company_type::CompanyID;
 use crate::debug::tests::take;
-use crate::os_abstraction::SOCKET;
-use crate::os_abstraction::system::{
-    AF_INET, AF_INET6, AF_UNSPEC, SOCK_STREAM, sockaddr, sockaddr_in6,
-};
+use crate::os_abstraction::system::{AF_INET, AF_INET6, AF_UNSPEC, SOCK_STREAM, sockaddr_in6};
+use crate::os_abstraction::{Socket, int_size_of};
 use std::io::ErrorKind;
 use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
@@ -73,19 +71,13 @@ fn addresses_and_connection_strings_are_the_originals() {
 }
 
 /// An address of the words `segments`, as the system gives it, without a lookup.
-#[expect(
-    unsafe_code,
-    reason = "builds the system's address record from its bytes"
-)]
 fn ipv6(segments: [u16; 8], port: u16) -> NetworkAddress {
-    let mut bytes = [0_u8; size_of::<sockaddr_in6>()];
-    bytes[..2].copy_from_slice(&(AF_INET6 as u16).to_ne_bytes());
-    bytes[2..4].copy_from_slice(&port.to_be_bytes());
-    for (to, segment) in bytes[8..24].chunks_exact_mut(2).zip(segments) {
-        to.copy_from_slice(&segment.to_be_bytes());
-    }
-    // SAFETY: The bytes are readable for their length, that of the address.
-    unsafe { NetworkAddress::from_sockaddr(bytes.as_ptr().cast::<sockaddr>(), bytes.len() as i32) }
+    let mut address = NetworkAddress::new(b"", port, AF_INET6);
+    let bytes = segments.map(u16::to_be_bytes);
+    address.bytes_mut()[8..24].copy_from_slice(bytes.as_flattened());
+    address.address_length = int_size_of::<sockaddr_in6>();
+    address.resolved = true;
+    address
 }
 
 /// The texts are `getnameinfo`'s: an address compatible with IPv4 ends in its dotted form, which
@@ -143,12 +135,12 @@ fn an_ipv6_mask_covers_whole_words_and_a_part() {
 #[test]
 fn only_get_address_remembers_a_failed_lookup() {
     start();
-    let mut address = NetworkAddress::new(b"::1", 1, AF_INET);
-    assert!(!address.is_family(AF_INET6));
+    let mut address = NetworkAddress::new(b"::1", 1, AF_UNSPEC);
+    assert!(!address.is_family(AF_INET));
     assert!(!address.resolved);
+    let mut address = NetworkAddress::new(b"::1", 1, AF_INET);
     assert_eq!(address.get_address_length(), 0);
     assert!(address.resolved);
-    // Without a family the same name, which the record still holds, would be found.
     assert_eq!(address.get_hostname(), b"::1");
     // An empty name and no port stand for every address during the lookup only.
     let mut any = NetworkAddress::new(b"", 0, AF_INET);
@@ -159,19 +151,19 @@ fn only_get_address_remembers_a_failed_lookup() {
 
 /// `accept`, as the callers of the list do it: the peer, or `None` when it would block.
 #[expect(unsafe_code, reason = "a system call without buffers")]
-fn accept(sock: SOCKET) -> Option<NetworkAddress> {
+fn accept(sock: Socket) -> Option<NetworkAddress> {
     #[cfg(unix)]
     use libc::accept;
     #[cfg(windows)]
     use windows_sys::Win32::Networking::WinSock::accept;
     // SAFETY: A null address asks for none.
     let peer = unsafe { accept(sock.raw(), std::ptr::null_mut(), std::ptr::null_mut()) };
-    if peer == SOCKET::INVALID_SOCKET.raw() {
+    if peer == Socket::INVALID_SOCKET.raw() {
         let error = crate::os_abstraction::NetworkError::get_last();
         assert!(error.would_block(), "{error:?}");
         return None;
     }
-    let peer = SOCKET::from_raw(peer);
+    let peer = Socket::from_raw(peer);
     let address = get_peer_address(peer);
     peer.close();
     Some(address)
@@ -241,7 +233,7 @@ fn listening_sockets_accept_without_blocking_and_are_not_doubled() {
 fn a_socket_without_a_peer_gives_an_empty_address() {
     start();
     take();
-    let sock = SOCKET::open(AF_INET, SOCK_STREAM, 0);
+    let sock = Socket::open(AF_INET, SOCK_STREAM, 0);
     let mut address = get_peer_address(sock);
     sock.close();
     assert_eq!(address.get_hostname(), b"");
@@ -261,7 +253,7 @@ fn the_socket_list_is_ordered_by_socket() {
     for (sock, port) in [(5, 1), (3, 2), (9, 3), (5, 4)] {
         insert_or_assign(
             &mut sockets,
-            SOCKET::from_raw(sock),
+            Socket::from_raw(sock),
             NetworkAddress::new(b"", port, AF_INET),
         );
     }
