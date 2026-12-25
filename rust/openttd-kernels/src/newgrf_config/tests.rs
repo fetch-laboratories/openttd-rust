@@ -499,10 +499,14 @@ const BEFORE: [&str; 5] = [
 ];
 const AFTER: [&str; 3] = ["close", "modal false", "dirty"];
 
+/// The calls of a scan with `middle` between them.
+fn calls<'a>(middle: &[&'a str]) -> Vec<&'a str> {
+    [&BEFORE[..], middle, &AFTER].concat()
+}
+
 /// `-Q` skips one scan and `-QQ` every one. The count stays, and all else happens each time.
 #[test]
 fn a_skipped_scan_still_tells_the_windows() {
-    let calls = |middle: &[&str]| [&BEFORE[..], middle, &AFTER].concat();
     let scanned = calls(&["scanned"]);
     let (result, made, count, skip) = scan(0, false, Some(true));
     assert_eq!((result, count, skip), (true, 0, 0));

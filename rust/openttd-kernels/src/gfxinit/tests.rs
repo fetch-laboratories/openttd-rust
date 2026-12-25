@@ -105,7 +105,7 @@ fn switch(case: Case, current: &str) -> (bool, Vec<String>) {
     bind_blitters(case.opengl, case.sse);
     select(current);
     SUPPORT8BPP.store(case.support8bpp, Ordering::Relaxed);
-    DISPLAY_OPT.store(u8::from(case.animation) << 2, Ordering::Relaxed);
+    DISPLAY_OPT.store(u8::from(case.animation) << 3, Ordering::Relaxed);
     let mut set = GraphicsSet::new();
     set.blitter = case.base;
     GraphicsSet::media().use_new_set(set);
@@ -123,7 +123,6 @@ const BASE8: Case = Case {
 
 #[test]
 fn the_blitter_follows_the_depth_the_animation_and_the_build() {
-    assert_eq!(DisplayOptions::DO_FULL_ANIMATION.to_underlying(), 2);
     install_tables();
     let base32 = Case {
         base: BlitterType::BLT_32BPP,

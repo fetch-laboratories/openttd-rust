@@ -960,6 +960,16 @@ class OriginalStatic:
 # so whoever renames, moves or retires the static edits the entry (#1411).
 ORIGINAL_STATICS = (
     OriginalStatic(
+        f"{RUST}/base_media_func.rs",
+        "available_sets",
+        "src/base_media_base.h: BaseMedia::available_sets",
+    ),
+    OriginalStatic(
+        f"{RUST}/base_media_func.rs",
+        "duplicate_sets",
+        "src/base_media_base.h: BaseMedia::duplicate_sets",
+    ),
+    OriginalStatic(
         f"{RUST}/blitter/bpp8_optimized.rs",
         "TEMP_BUFFER",
         "src/blitter/8bpp_optimized.cpp: temp_buffer",

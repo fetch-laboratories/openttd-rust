@@ -95,7 +95,10 @@ fn songs_of_a_cat_file_are_named_by_it() {
     install_default();
     let dir = TestDir::new();
     let _paths = TestSearchPaths::new(&[&dir]);
-    dir.write("gm/sub/gm.cat", &cat(&[(b"One", b"x"), (b"Two\xff", b"y")]));
+    dir.write(
+        "gm/sub/gm.cat",
+        &cat(&[(b"One", b"x"), (b"Tw\xffo\x01", b"y")]),
+    );
     let songs = [
         ("old_0", "gm.cat"),
         ("old_1", "gm.cat"),
@@ -105,6 +108,7 @@ fn songs_of_a_cat_file_are_named_by_it() {
     let rest = "[catindex]\nold_0 = 1\nold_1 = 2\nold_2 = one\nold_3 = 0\n\
         [names]\ngm.cat = Unused\n[timingtrim]\ngm.cat = 3:4\n";
     let set = music_set(&dir, &songs, rest).expect("a complete set");
+    // `StrMakeValid` drops a byte that is no UTF-8 and replaces a control character.
     // An index past the end and one that is no number leave a song out, without a number.
     assert_eq!(set.num_available, 2);
     assert_eq!(song(&set, 1), ("Two?".into(), 1, 3, 4));

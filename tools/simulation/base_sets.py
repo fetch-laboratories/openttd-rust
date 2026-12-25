@@ -49,6 +49,7 @@ def base_set(
     entries: Iterable[str],
     name: str,
     shortname: str,
+    /,
     file: str = "data",
     checksum: str = md5(DATA),
     more: str = "",
@@ -78,11 +79,11 @@ def base_set(
     return "\n".join(lines).encode() + b"\n"
 
 
-def sounds(name: str, shortname: str, **changes: str | None) -> bytes:
+def sounds(name: str, shortname: str, /, **changes: str | None) -> bytes:
     return base_set(SOUNDS, name, shortname, **changes)  # type: ignore[arg-type]
 
 
-def graphics(name: str, shortname: str, **changes: str | None) -> bytes:
+def graphics(name: str, shortname: str, /, **changes: str | None) -> bytes:
     return base_set(GRAPHICS, name, shortname, **changes)  # type: ignore[arg-type]
 
 

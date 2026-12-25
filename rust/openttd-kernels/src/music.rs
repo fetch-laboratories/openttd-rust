@@ -15,7 +15,7 @@ use crate::debug::{Bytes, debug, format};
 use crate::fileio_func::{PATHSEPCHAR, fio_check_file_exists};
 use crate::fileio_type::Subdirectory;
 use crate::industrytype::NativeVec;
-use crate::ini_type::IniLoadFile;
+use crate::ini_type::{IniGroup, IniLoadFile};
 use crate::integer::parse_integer;
 use crate::news_func::Sink;
 use crate::random_access_file_type::{OpenStatus, RandomAccessFile};
@@ -132,23 +132,103 @@ const MUSIC_FILE_NAMES: [&str; NUM_SONGS_AVAILABLE] = [
     "ezy_0", "ezy_1", "ezy_2", "ezy_3", "ezy_4", "ezy_5", "ezy_6", "ezy_7", "ezy_8", "ezy_9",
 ];
 
+/// A value of an ini item that is there and not empty.
+fn present(item: Option<Option<&[u8]>>) -> Option<&[u8]> {
+    item.flatten().filter(|value| !value.is_empty())
+}
+
+/// The first of the file name and its ends behind a path separator that the group `names` holds,
+/// with the name of the song; an empty file name where it holds none.
+fn find_song_name<'a>(
+    filename: &'a [u8],
+    names: Option<&'a IniGroup>,
+) -> (&'a [u8], Option<&'a [u8]>) {
+    let mut trimmed_filename = filename;
+    // As we possibly add a path to the filename and we compare
+    // on the filename with the path as in the .obm, we need to
+    // keep stripping path elements until we find a match.
+    while !trimmed_filename.is_empty() {
+        // Remove possible double path separator characters from
+        // the beginning, so we don't start reading e.g. root.
+        while let Some(rest) = trimmed_filename.strip_prefix(&[PATHSEPCHAR]) {
+            trimmed_filename = rest;
+        }
+
+        let name = present(names.and_then(|names| names.item(trimmed_filename)));
+        if name.is_some() {
+            return (trimmed_filename, name);
+        }
+
+        let next = trimmed_filename.iter().position(|&c| c == PATHSEPCHAR);
+        trimmed_filename = next.map_or(&[], |next| &trimmed_filename[next..]);
+    }
+    (trimmed_filename, None)
+}
+
+/// The start and the end of a song in MIDI ticks, `<start>:<end>`.
+fn parse_timing(value: &[u8]) -> Option<(u32, u32)> {
+    let mut consumer = StringConsumer::new(value);
+    let start = consumer.try_read_integer_base::<u32>(10)?;
+    if !consumer.read_char_if(b':') {
+        return None;
+    }
+    let end = consumer.try_read_integer_base::<u32>(10)?;
+    (!consumer.any_bytes_left()).then_some((start, end))
+}
+
+impl MusicSongInfo {
+    /// Fill in a song with the CAT file index `index`, assumed to be of the MPS MIDI format.
+    /// Returns false where the file has no such song.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        reason = "the original stores a parsed uint32_t in the int cat_index"
+    )]
+    #[expect(
+        clippy::cast_sign_loss,
+        reason = "the original passes the int cat_index as size_t"
+    )]
+    fn fill_from_cat(&mut self, filename: &[u8], index: &[u8]) -> bool {
+        self.filetype = MusicTrackType::MTT_MPSMIDI;
+        let Some(value) = parse_integer(index, 10, 32, false) else {
+            debug!(
+                grf,
+                0,
+                "Invalid base music set song index: {}/{}",
+                Bytes(filename),
+                Bytes(index)
+            );
+            return false;
+        };
+        self.cat_index = value as i32;
+        let songname = get_music_cat_entry_name(filename, self.cat_index as usize);
+        let Some(songname) = songname else {
+            debug!(
+                grf,
+                0,
+                "Base music set song missing from CAT file: {}/{}",
+                Bytes(filename),
+                self.cat_index
+            );
+            return false;
+        };
+        self.songname = NativeVec::from_vec(songname);
+        true
+    }
+}
+
 impl MusicSet {
     /// `MusicSet::FillSetDetails` after that of `BaseSet`: the songs of the set's files. Returns
     /// false where the name of a MIDI file's song is missing.
     #[expect(
         clippy::cast_possible_wrap,
-        reason = "the original stores uint32_t numbers of the file in int members"
-    )]
-    #[expect(
-        clippy::cast_sign_loss,
-        reason = "the original passes the int index as size_t"
+        reason = "the original stores the uint ticks in int members"
     )]
     fn fill_song_info(&mut self, ini: &IniLoadFile) -> bool {
         self.num_available = 0;
         let names = ini.group(b"names");
         let catindex = ini.group(b"catindex");
         let timingtrim = ini.group(b"timingtrim");
-        let present = |value: &&[u8]| !value.is_empty();
         let mut tracknr = 1_u8;
         let songs = self.songinfo.iter_mut().zip(&self.base.files);
         for (i, (song, file)) in songs.enumerate() {
@@ -159,63 +239,16 @@ impl MusicSet {
 
             song.filename = NativeVec::from_vec(filename.to_vec());
 
-            let item = catindex.and_then(|group| group.item(MUSIC_FILE_NAMES[i].as_bytes()));
-            if let Some(index) = item.flatten().filter(present) {
-                // Song has a CAT file index, assume it's MPS MIDI format
-                song.filetype = MusicTrackType::MTT_MPSMIDI;
-                let Some(value) = parse_integer(index, 10, 32, false) else {
-                    debug!(
-                        grf,
-                        0,
-                        "Invalid base music set song index: {}/{}",
-                        Bytes(filename),
-                        Bytes(index)
-                    );
+            let index = catindex.and_then(|group| group.item(MUSIC_FILE_NAMES[i].as_bytes()));
+            if let Some(index) = present(index) {
+                if !song.fill_from_cat(filename, index) {
                     continue;
-                };
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    reason = "the parser returns 32 bits"
-                )]
-                let value = value as u32;
-                song.cat_index = value as i32;
-                let Some(songname) = get_music_cat_entry_name(filename, song.cat_index as usize)
-                else {
-                    debug!(
-                        grf,
-                        0,
-                        "Base music set song missing from CAT file: {}/{}",
-                        Bytes(filename),
-                        song.cat_index
-                    );
-                    continue;
-                };
-                song.songname = NativeVec::from_vec(songname);
+                }
             } else {
                 song.filetype = MusicTrackType::MTT_STANDARDMIDI;
             }
 
-            let mut trimmed_filename = filename;
-            let mut name = None;
-            // As we possibly add a path to the filename and we compare
-            // on the filename with the path as in the .obm, we need to
-            // keep stripping path elements until we find a match.
-            while !trimmed_filename.is_empty() {
-                // Remove possible double path separator characters from
-                // the beginning, so we don't start reading e.g. root.
-                while let Some(rest) = trimmed_filename.strip_prefix(&[PATHSEPCHAR]) {
-                    trimmed_filename = rest;
-                }
-
-                let item = names.and_then(|names| names.item(trimmed_filename));
-                name = item.flatten().filter(present);
-                if name.is_some() {
-                    break;
-                }
-
-                let next = trimmed_filename.iter().position(|&c| c == PATHSEPCHAR);
-                trimmed_filename = next.map_or(&[], |next| &trimmed_filename[next..]);
-            }
+            let (trimmed_filename, name) = find_song_name(filename, names);
 
             if song.filetype == MusicTrackType::MTT_STANDARDMIDI {
                 let Some(name) = name else {
@@ -239,22 +272,11 @@ impl MusicSet {
                 tracknr += 1;
             }
 
-            let item = if trimmed_filename.is_empty() {
-                None
-            } else {
-                timingtrim.and_then(|group| group.item(trimmed_filename))
-            };
-            if let Some(trim) = item.flatten().filter(present) {
-                let mut consumer = StringConsumer::new(trim);
-                let start = consumer.try_read_integer_base::<u32>(10);
-                let valid = consumer.read_char_if(b':');
-                let end = consumer.try_read_integer_base::<u32>(10);
-                if let (Some(start), true, Some(end), false) =
-                    (start, valid, end, consumer.any_bytes_left())
-                {
-                    song.override_start = start as i32;
-                    song.override_end = end as i32;
-                }
+            let timing = timingtrim.filter(|_| !trimmed_filename.is_empty());
+            let timing = present(timing.and_then(|group| group.item(trimmed_filename)));
+            if let Some((start, end)) = timing.and_then(parse_timing) {
+                song.override_start = start as i32;
+                song.override_end = end as i32;
             }
         }
         true

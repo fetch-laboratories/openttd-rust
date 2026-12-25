@@ -79,42 +79,22 @@ fn parse_version(value: &[u8]) -> Option<Vec<u32>> {
     }
 }
 
-/// `BaseSet::FillSetDetails`: read the set information from a loaded ini. `path` is the path to
-/// this ini file (for filenames), `full_filename` the full filename of the loaded file (for error
-/// reporting purposes), `allow_empty_filename` whether empty filenames are valid, and `check` the
-/// kind's `CheckMD5`. Returns whether loading was successful.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one original body, BaseSet::FillSetDetails (base_media_func.h)"
-)]
-pub(crate) fn fill_set_details<T: Set>(
-    set: &mut BaseSet,
-    ini: &IniLoadFile,
-    path: &[u8],
-    full_filename: &[u8],
-    allow_empty_filename: bool,
-    check: fn(&MD5File, Subdirectory) -> ChecksumResult,
-) -> bool {
-    let owned = |text: &[u8]| NativeVec::from_vec(text.to_vec());
-    let error = |detail: std::fmt::Arguments<'_>| log_error::<T>(full_filename, &format(detail), 0);
+/// `std::string{text}`.
+fn owned(text: &[u8]) -> NativeVec<u8> {
+    NativeVec::from_vec(text.to_vec())
+}
 
-    let Some(metadata) = ini.group(b"metadata") else {
-        error(format_args!(
-            "Is the file readable for the user running OpenTTD?"
-        ));
-        return false;
-    };
+/// `BaseSet::FillSetDetails` for the group `metadata`; `None` where loading was not successful.
+fn fill_metadata<T: Set>(
+    set: &mut BaseSet,
+    metadata: &IniGroup,
+    full_filename: &[u8],
+) -> Option<()> {
     let mandatory = |name| get_mandatory_item::<T>(full_filename, metadata, name);
 
-    let Some(name) = mandatory("name") else {
-        return false;
-    };
-    set.name = owned(name);
+    set.name = owned(mandatory("name")?);
 
-    let Some(description) = mandatory("description") else {
-        return false;
-    };
-    set.set_description(b"", description);
+    set.set_description(b"", mandatory("description")?);
 
     if let Some(url) = metadata.item(b"url") {
         set.url = owned(url.unwrap_or_default());
@@ -129,32 +109,114 @@ pub(crate) fn fill_set_details<T: Set>(
         set.set_description(isocode, titem.value().unwrap_or_default());
     }
 
-    let Some(shortname) = mandatory("shortname") else {
-        return false;
-    };
-    for (i, &c) in (0..4).zip(shortname) {
+    for (i, &c) in (0..4).zip(mandatory("shortname")?) {
         set.shortname |= u32::from(c) << (i * 8);
     }
 
-    let Some(version) = mandatory("version") else {
-        return false;
-    };
+    let version = mandatory("version")?;
     let Some(parts) = parse_version(version) else {
-        error(format_args!(
+        let detail = format(format_args!(
             "metadata.version field is invalid: {}",
             Bytes(version)
         ));
-        return false;
+        log_error::<T>(full_filename, &detail, 0);
+        return None;
     };
     set.version = NativeVec::from_vec(parts);
 
     let fallback = metadata.item(b"fallback").flatten();
     set.fallback = fallback.is_some_and(|value| value != b"0" && value != b"false");
+    Some(())
+}
+
+/// The groups of an ini file that describe the files of its set.
+struct FileGroups<'a> {
+    files: Option<&'a IniGroup>,
+    md5s: Option<&'a IniGroup>,
+    origin: Option<&'a IniGroup>,
+}
+
+impl FileGroups<'_> {
+    /// `BaseSet::FillSetDetails` for the file `file_name` of a set, up to its check: find the
+    /// file, MD5 checksum and warning message. Returns its name in the ini file, or `Some(None)`
+    /// where the set says that it has no such file; `None` where loading was not successful.
+    fn fill_file<T: Set>(
+        &self,
+        file: &mut MD5File,
+        file_name: &str,
+        path: &[u8],
+        full_filename: &[u8],
+        allow_empty_filename: bool,
+    ) -> Option<Option<&[u8]>> {
+        let error = |detail: std::fmt::Arguments<'_>, level| {
+            log_error::<T>(full_filename, &format(detail), level);
+        };
+
+        // Find the filename first.
+        let item = self
+            .files
+            .and_then(|files| files.item(file_name.as_bytes()));
+        let filename = match item {
+            Some(Some(filename)) => filename,
+            Some(None) if allow_empty_filename => return Some(None),
+            _ => {
+                error(format_args!("files.{file_name} field missing"), 0);
+                return None;
+            }
+        };
+
+        file.filename = NativeVec::from_vec([path, filename].concat());
+
+        // Then find the MD5 checksum
+        let Some(md5) = self.md5s.and_then(|md5s| md5s.item(filename)).flatten() else {
+            error(format_args!("md5s.{} field missing", Bytes(filename)), 0);
+            return None;
+        };
+        if !hex_as_array(md5, &mut file.hash) {
+            let (filename, md5) = (Bytes(filename), Bytes(md5));
+            error(format_args!("md5s.{filename} is malformed: {md5}"), 0);
+            return None;
+        }
+
+        // Then find the warning message when the file's missing
+        let origin = |name: &[u8]| self.origin.and_then(|origin| origin.item(name));
+        if let Some(warning) = origin(filename).or_else(|| origin(b"default")).flatten() {
+            file.missing_warning = owned(warning);
+        } else {
+            error(format_args!("origin.{} field missing", Bytes(filename)), 1);
+            file.missing_warning = NativeVec::new();
+        }
+        Some(Some(filename))
+    }
+}
+
+/// `BaseSet::FillSetDetails`: read the set information from a loaded ini. `path` is the path to
+/// this ini file (for filenames), `full_filename` the full filename of the loaded file (for error
+/// reporting purposes), `allow_empty_filename` whether empty filenames are valid, and `check` the
+/// kind's `CheckMD5`. Returns whether loading was successful.
+pub(crate) fn fill_set_details<T: Set>(
+    set: &mut BaseSet,
+    ini: &IniLoadFile,
+    path: &[u8],
+    full_filename: &[u8],
+    allow_empty_filename: bool,
+    check: fn(&MD5File, Subdirectory) -> ChecksumResult,
+) -> bool {
+    let Some(metadata) = ini.group(b"metadata") else {
+        let detail = b"Is the file readable for the user running OpenTTD?";
+        log_error::<T>(full_filename, detail, 0);
+        return false;
+    };
+    if fill_metadata::<T>(set, metadata, full_filename).is_none() {
+        return false;
+    }
 
     // For each of the file types we want to find the file, MD5 checksums and warning messages.
-    let files = ini.group(b"files");
-    let md5s = ini.group(b"md5s");
-    let origin = ini.group(b"origin");
+    let groups = FileGroups {
+        files: ini.group(b"files"),
+        md5s: ini.group(b"md5s"),
+        origin: ini.group(b"origin"),
+    };
     let original_set = matches!(
         &set.shortname.to_le_bytes(),
         b"TTDD" // TTD DOS graphics, TTD DOS music
@@ -164,51 +226,22 @@ pub(crate) fn fill_set_details<T: Set>(
     );
 
     for (file, file_name) in set.files.iter_mut().zip(T::FILENAMES) {
-        // Find the filename first.
-        let item = files.and_then(|files| files.item(file_name.as_bytes()));
-        let filename = match item {
-            Some(Some(filename)) => filename,
-            Some(None) if allow_empty_filename => {
-                file.filename = NativeVec::new();
-                // If we list no file, that file must be valid
-                set.valid_files += 1;
-                set.found_files += 1;
-                continue;
-            }
-            _ => {
-                error(format_args!("files.{file_name} field missing"));
-                return false;
-            }
-        };
-
-        file.filename = NativeVec::from_vec([path, filename].concat());
-
-        // Then find the MD5 checksum
-        let Some(md5) = md5s.and_then(|md5s| md5s.item(filename)).flatten() else {
-            error(format_args!("md5s.{} field missing", Bytes(filename)));
+        let filled =
+            groups.fill_file::<T>(file, file_name, path, full_filename, allow_empty_filename);
+        let Some(filename) = filled else {
             return false;
         };
-        if !hex_as_array(md5, &mut file.hash) {
-            error(format_args!(
-                "md5s.{} is malformed: {}",
-                Bytes(filename),
-                Bytes(md5)
-            ));
-            return false;
-        }
+        let Some(filename) = filename else {
+            // If we list no file, that file must be valid
+            set.valid_files += 1;
+            set.found_files += 1;
+            continue;
+        };
 
-        // Then find the warning message when the file's missing
-        let warning = origin
-            .and_then(|origin| origin.item(filename).or_else(|| origin.item(b"default")))
-            .flatten();
-        if let Some(warning) = warning {
-            file.missing_warning = owned(warning);
-        } else {
-            let detail = format(format_args!("origin.{} field missing", Bytes(filename)));
-            log_error::<T>(full_filename, &detail, 1);
-            file.missing_warning = NativeVec::new();
-        }
-
+        let error = |problem: &str| {
+            let detail = format(format_args!("{problem}: {}", Bytes(filename)));
+            log_error::<T>(full_filename, &detail, i32::from(original_set));
+        };
         file.check_result = check(file, Subdirectory::BASESET_DIR);
         match file.check_result {
             ChecksumResult::CR_MATCH => {
@@ -219,19 +252,12 @@ pub(crate) fn fill_set_details<T: Set>(
             ChecksumResult::CR_MISMATCH => {
                 // This is normal for original sample.cat, which either matches with orig_dos or
                 // orig_win.
-                let detail = format(format_args!(
-                    "MD5 checksum mismatch for: {}",
-                    Bytes(filename)
-                ));
-                log_error::<T>(full_filename, &detail, i32::from(original_set));
+                error("MD5 checksum mismatch for");
                 set.found_files += 1;
             }
 
-            ChecksumResult::CR_NO_FILE => {
-                // Missing files is normal for the original basesets. Use lower debug level
-                let detail = format(format_args!("File is missing: {}", Bytes(filename)));
-                log_error::<T>(full_filename, &detail, i32::from(original_set));
-            }
+            // Missing files is normal for the original basesets. Use lower debug level
+            ChecksumResult::CR_NO_FILE => error("File is missing"),
 
             _ => {}
         }
@@ -313,11 +339,11 @@ impl<T: Set> BaseMedia<T> {
         unsafe { &*self.duplicate_sets.get() }
     }
 
-    /// Change a list, which nothing else borrows meanwhile.
+    /// Change one of the two lists, which nothing else borrows meanwhile.
     #[expect(unsafe_code, reason = "a change of a static's list")]
-    fn edit<R>(sets: &GameState<Vec<Owned<T>>>, edit: impl FnOnce(&mut Vec<Owned<T>>) -> R) -> R {
+    fn edit<R>(sets: *mut Vec<Owned<T>>, edit: impl FnOnce(&mut Vec<Owned<T>>) -> R) -> R {
         // SAFETY: The module's contract; `edit` reaches no list by another way.
-        edit(unsafe { &mut *sets.get() })
+        edit(unsafe { &mut *sets })
     }
 
     /// `GetUsedSet`: return the used set, null for none.
@@ -383,7 +409,7 @@ impl<T: Set> BaseMedia<T> {
                 new.version.as_slice(),
                 T::SET_TYPE
             );
-            Self::edit(&self.available_sets, |sets| sets.push(set));
+            Self::edit(self.available_sets.get(), |sets| sets.push(set));
             return true;
         };
 
@@ -409,7 +435,7 @@ impl<T: Set> BaseMedia<T> {
                     }
                 );
 
-                Self::edit(&self.duplicate_sets, |sets| sets.push(set));
+                Self::edit(self.duplicate_sets.get(), |sets| sets.push(set));
                 return false;
             }
         }
@@ -448,10 +474,10 @@ impl<T: Set> BaseMedia<T> {
             T::SET_TYPE
         );
         // Existing set is worse, move it to duplicates and replace with the current set.
-        let old = Self::edit(&self.available_sets, |sets| {
+        let old = Self::edit(self.available_sets.get(), |sets| {
             std::mem::replace(&mut sets[position], set)
         });
-        Self::edit(&self.duplicate_sets, |sets| sets.push(old));
+        Self::edit(self.duplicate_sets.get(), |sets| sets.push(old));
 
         true
     }
@@ -639,7 +665,7 @@ impl<T: Set> BaseMedia<T> {
     pub(crate) fn add_new_set(&self, set: T) -> *mut T {
         let set = Owned::new(set);
         let added = set.as_ptr();
-        Self::edit(&self.available_sets, |sets| sets.push(set));
+        Self::edit(self.available_sets.get(), |sets| sets.push(set));
         added
     }
 
@@ -653,8 +679,8 @@ impl<T: Set> BaseMedia<T> {
     /// Forget every set.
     fn clear(&self) {
         self.set_used_set(std::ptr::null());
-        Self::edit(&self.available_sets, Vec::clear);
-        Self::edit(&self.duplicate_sets, Vec::clear);
+        Self::edit(self.available_sets.get(), Vec::clear);
+        Self::edit(self.duplicate_sets.get(), Vec::clear);
     }
 }
 
