@@ -422,7 +422,6 @@ mod tests {
         reason = "the original's `_BuildBridgeRoad1` and `_BuildBridgeRoad2`"
     )]
     fn road_bridges_take_the_continuations_and_set_both_variables() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let fixture = Fixture::new();
         let w = fixture.world();
         let bridge = |transport_type, road_rail_type| CmdBuildBridge {

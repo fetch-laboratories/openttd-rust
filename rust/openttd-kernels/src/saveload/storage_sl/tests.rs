@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 
 type Pool = TestPool<PersistentStorageID, PersistentStorageArray<256>, PersistentStorage>;
 
-/// The pool of the running test, which holds the codec's lock.
+/// The pool of the running test.
 static POOL: AtomicPtr<Pool> = AtomicPtr::new(std::ptr::null_mut());
 
 extern "C" fn can_allocate_item() -> u8 {

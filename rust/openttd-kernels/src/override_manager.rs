@@ -643,22 +643,18 @@ pub unsafe extern "C" fn openttd_rust_industry_definition_id(
     // SAFETY: The caller's contract.
     unsafe { (*manager).industry_get_id(grf_local_id, grfid) }
 }
-/// The test fixture of the six managers: tests run on parallel threads, so every test that
-/// reads or changes a manager holds [`fixture::Managers`], which starts from the constructed
+/// The test fixture of the six managers: a test that reads or changes a
+/// manager holds [`fixture::Managers`], which starts from the constructed
 /// managers and restores their previous contents when dropped.
 #[cfg(test)]
 pub(crate) mod fixture {
     use super::{EntityIDMapping, OverrideManagerBase};
-    use crate::test_kit::{FixtureGuard, FixtureLock};
-
-    static LOCK: FixtureLock = FixtureLock::new();
 
     type Saved = (Vec<u16>, Vec<u32>, Vec<EntityIDMapping>);
 
     /// The managers' previous contents, which come back on drop.
     pub(crate) struct Managers {
         saved: Vec<Saved>,
-        _lock: FixtureGuard,
     }
 
     fn managers() -> [*mut OverrideManagerBase; 6] {
@@ -672,14 +668,16 @@ pub(crate) mod fixture {
         ]
     }
 
-    #[expect(unsafe_code, reason = "the managers' arrays under the fixture's lock")]
+    #[expect(
+        unsafe_code,
+        reason = "the managers' arrays in a process with one test"
+    )]
     impl Managers {
         /// Reset every manager to what its constructor leaves.
         pub(crate) fn install() -> Self {
-            let lock = LOCK.lock();
             let saved = managers()
                 .map(|manager| {
-                    // SAFETY: The lock serializes every test access to the managers.
+                    // SAFETY: The process's one test alone reaches the managers.
                     unsafe {
                         let manager = &mut *manager;
                         let saved = (
@@ -693,11 +691,14 @@ pub(crate) mod fixture {
                     }
                 })
                 .into();
-            Self { saved, _lock: lock }
+            Self { saved }
         }
     }
 
-    #[expect(unsafe_code, reason = "the managers' arrays under the fixture's lock")]
+    #[expect(
+        unsafe_code,
+        reason = "the managers' arrays in a process with one test"
+    )]
     impl Drop for Managers {
         fn drop(&mut self) {
             for (manager, (entities, grfids, mappings)) in managers().into_iter().zip(&self.saved) {

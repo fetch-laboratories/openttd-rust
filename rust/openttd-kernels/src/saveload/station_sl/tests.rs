@@ -36,15 +36,6 @@ use crate::vehicle_type::{VehicleID, VehicleType};
 use std::cell::{Cell, RefCell};
 use std::ptr;
 
-/// The lock of the process-wide state, with an empty road stop pool.
-fn lock() -> std::sync::MutexGuard<'static, ()> {
-    let lock = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    assert_eq!(ROADSTOP_POOL.num_items(), 0);
-    lock
-}
-
 /// Load a sparse table of stops, each an index, a tile and the reference to the next stop.
 fn load(codec: &TestCodec, stops: &[(u32, u32, u32)]) -> Loaded {
     let header = [
@@ -76,7 +67,6 @@ fn load(codec: &TestCodec, stops: &[(u32, u32, u32)]) -> Loaded {
 #[test]
 #[expect(unsafe_code, reason = "reads the pool's live stops")]
 fn road_narrows_indices_and_rejects_out_of_range_and_repeated_ones() {
-    let _lock = lock();
     for (index, kept, error) in [
         (70, Some(70), None),
         (65536 + 9, Some(9), None),
@@ -117,7 +107,6 @@ fn road_narrows_indices_and_rejects_out_of_range_and_repeated_ones() {
 #[test]
 #[expect(unsafe_code, reason = "reads the pool's live stops")]
 fn road_stop_references_resolve_through_the_pool() {
-    let _lock = lock();
     let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
     let fix = || {
         codec.read(SaveLoadAction::SLA_PTRS, &[], |services| {

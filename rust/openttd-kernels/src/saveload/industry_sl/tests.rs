@@ -18,13 +18,6 @@ use crate::saveload::test_codec::{
 };
 use crate::saveload::{OpenTTDSaveLoadServices, SL_STATUS_CORRUPT, SaveLoadVersion};
 use std::ffi::c_void;
-use std::sync::MutexGuard;
-
-fn lock() -> MutexGuard<'static, ()> {
-    crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
 
 /// Read each live industry.
 #[expect(unsafe_code, reason = "reads the production pool's live records")]
@@ -41,7 +34,6 @@ fn industries<T>(read: impl Fn(&Industry) -> T) -> Vec<T> {
 /// loaded before.
 #[test]
 fn indy_rejects_out_of_range_and_repeated_indices() {
-    let _lock = lock();
     let header = [field(FILE_U32, b"location.tile"), vec![0]].concat();
     let row = |index: u32, tile: u32| [gamma(index as usize), tile.to_be_bytes().to_vec()].concat();
     for (index, error) in [
@@ -201,7 +193,6 @@ fn old_row(version: u16) -> Vec<u8> {
 /// history. The conversion of the acceptance dates then runs on what each file left.
 #[test]
 fn indy_loads_the_original_slots() {
-    let _lock = lock();
     let months = [[(41, 51), (61, 71)], [(42, 52), (62, 72)]];
     for (version, outputs, inputs, psa, random) in [
         (160, [5, 6], [7, 8, 9], Some((-5, 10)), 0xABCD),
@@ -249,7 +240,6 @@ fn indy_loads_the_original_slots() {
 /// `last_month_transported`: a file without that field gets the values of the file before.
 #[test]
 fn indy_keeps_the_staged_transported_cargo_of_the_file_before() {
-    let _lock = lock();
     let header = |fields: &[(u8, &[u8])]| {
         let mut bytes: Vec<u8> = fields
             .iter()
@@ -301,7 +291,6 @@ fn indy_keeps_the_staged_transported_cargo_of_the_file_before() {
 /// zero is taken as valid, over the slots that have a cargo.
 #[test]
 fn indy_assumes_the_valid_history_up_to_the_oldest_record() {
-    let _lock = lock();
     let header = [
         field(FILE_STRUCT, b"accepted"),
         field(FILE_STRUCT, b"produced"),
@@ -357,7 +346,6 @@ fn indy_assumes_the_valid_history_up_to_the_oldest_record() {
 #[test]
 #[expect(unsafe_code, reason = "reads and writes the builder's field")]
 fn ibld_accepts_an_empty_array_and_refuses_a_second_row() {
-    let _lock = lock();
     let _industries = TestIndustries::new();
     let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
     let header = [field(FILE_U32, b"wanted_inds"), vec![0]].concat();
@@ -371,7 +359,7 @@ fn ibld_accepts_an_empty_array_and_refuses_a_second_row() {
             Some("Too many IBLD entries"),
         ),
     ] {
-        // SAFETY: The builder's field, under the test's lock.
+        // SAFETY: The builder's field, in a process with one test.
         unsafe { *wanted_inds() = 77 };
         let loaded = codec.load(&IBLD, &array(CH_TABLE, Some(&header), rows));
         assert_eq!(
@@ -390,7 +378,6 @@ fn ibld_accepts_an_empty_array_and_refuses_a_second_row() {
 #[test]
 #[expect(unsafe_code, reason = "reads and writes the builder's entries")]
 fn itbl_resets_unnamed_entries_and_refuses_an_index_out_of_range() {
-    let _lock = lock();
     let _industries = TestIndustries::new();
     let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
     let header = [
@@ -404,7 +391,7 @@ fn itbl_resets_unnamed_entries_and_refuses_an_index_out_of_range() {
     .concat();
     let row = |index: usize| [gamma(index), vec![0, 0, 1, 2, 1, 0, 3, 0, 4, 0, 5]].concat();
     let entry = |it: u8| {
-        // SAFETY: The builder's entry, under the test's lock.
+        // SAFETY: The builder's entry, in a process with one test.
         let e = unsafe { *industry_type_build_data(IndustryType::from_base(it)) };
         (
             e.probability,

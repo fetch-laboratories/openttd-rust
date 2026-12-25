@@ -302,7 +302,7 @@ pub(super) struct World {
     _orders_owner: RawBox<crate::orders::Leaves>,
     _scheduler_owner: RawBox<crate::vehicle::scheduler::SchedulerServices>,
     _pool: ClearVehiclePool,
-    /// The production group pool, whose lock the test holds, or whose process it is alone in.
+    /// The production group pool.
     groups: TestGroups,
 }
 impl World {
@@ -441,7 +441,6 @@ fn record_close(effect: &Effect) {
     reason = "the five commands' calls, with and without Execute"
 )]
 fn group_command_windows() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let w = table();
     let list = WindowClass::WC_ROADVEH_LIST;
     let road = WindowNumber::from_base(i32::from(VehicleType::VEH_ROAD.to_underlying()));
@@ -650,7 +649,6 @@ fn dispatch(w: &GroupServices, cost: Cost<'_>, command: Command) {
 fn group_command_guards() {
     const ERROR: Option<u32> = Some(crate::strings_type::StringID::INVALID_STRING_ID.base());
     const RECURSION: Option<u32> = Some(STR_ERROR_GROUP_CAN_T_SET_PARENT_RECURSION.base());
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let w = table();
     let invalid = GroupID::from_base(9);
     let none = GroupID::Invalid;

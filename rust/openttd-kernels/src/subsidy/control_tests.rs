@@ -8,7 +8,7 @@
 //! `subsidy.cpp` over a small world: the command, the deliveries that qualify and what they
 //! pay, the monthly loop with each of its searches, and the ends of a subsidy. A station near
 //! `(12, 10)` serves the houses of town 0 and industry 1; town 1 and industry 0 are out of its
-//! reach. Every test holds `GLOBAL_LOCK`.
+//! reach.
 #![deny(unsafe_code)]
 
 use super::{Cargo, CmdCreateSubsidy, SUBSIDY_POOL, Services, Subsidy};
@@ -339,18 +339,11 @@ impl World {
         })
     }
 }
-fn lock() -> std::sync::MutexGuard<'static, ()> {
-    crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
 /// `CmdCreateSubsidy`: the deity alone, a cargo in use and two live ends, each a town or an
 /// industry. A test run makes nothing; the same route may be offered twice, and a town may be
 /// both ends.
 #[test]
 fn the_command_checks_its_company_cargo_and_ends() {
-    let _guard = lock();
     let world = World::new();
     let ends = [town(0), industry(0)];
     for (src, dst) in ends.into_iter().flat_map(|s| ends.map(|d| (s, d))) {
@@ -399,7 +392,6 @@ fn the_command_checks_its_company_cargo_and_ends() {
 /// from then on another company gets nothing.
 #[test]
 fn a_delivery_wins_every_offer_the_station_reaches() {
-    let _guard = lock();
     let world = World::new();
     DURATION.set(u16::MAX);
     for src in [town(0), industry(0)] {
@@ -438,7 +430,6 @@ fn a_delivery_wins_every_offer_the_station_reaches() {
 #[expect(unsafe_code, reason = "builds the payment's vehicle and packet")]
 fn a_final_delivery_pays_the_subsidy_multiplier() {
     use crate::cargo_payment::{CARGO_PAYMENT_POOL, CargoPayment, FinalDelivery};
-    let _guard = lock();
     let world = World::new();
     let shared = world.s.shared();
     // The passengers are always accepted here.
@@ -524,7 +515,6 @@ const INDUSTRY: u32 = 0xFFFF;
 /// month without a draw, unless something expired, which draws once and updates the window.
 #[test]
 fn a_month_expires_subsidies_before_it_draws() {
-    let _guard = lock();
     let world = World::new();
     let route = |slot, months, company| (slot, COAL, town(0), town(1), months, company);
     let (nobody, unused) = (CompanyID::Invalid, chance(4));
@@ -561,7 +551,6 @@ fn a_month_expires_subsidies_before_it_draws() {
 #[test]
 #[expect(unsafe_code, reason = "changes the population of the test's towns")]
 fn a_month_searches_the_route_of_its_chance() {
-    let _guard = lock();
     let world = World::new();
     let offer = |cargo, src, dst| (0, cargo, src, dst, 12, CompanyID::Invalid);
     for (draws, made) in [
@@ -624,7 +613,6 @@ fn a_month_searches_the_route_of_its_chance() {
 /// that is removed; `DeleteSubsidyWith` deletes the subsidies of either end.
 #[test]
 fn subsidies_end_with_their_company_and_their_ends() {
-    let _guard = lock();
     let world = World::new();
     let all = [
         (0, COAL, industry(0), town(1), 12, RIVAL),

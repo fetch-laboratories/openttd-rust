@@ -65,9 +65,6 @@ fn objects() -> Vec<(u32, u32, u16)> {
 /// messages, and keeps the rows loaded before.
 #[test]
 fn objs_rejects_out_of_range_and_repeated_indices() {
-    let _lock = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     for (index, error) in [
         (70, None),
         (
@@ -111,9 +108,6 @@ fn objs_pointer_fixing_deletes_stale_objects() {
     extern "C" fn unused_random(_: *mut c_void) -> u32 {
         unreachable!()
     }
-    let _lock = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let _objects = TestObjects::new();
     let mut map = TestMap::new(6, 6);
     map.set_tile_type(TileIndex::from_base(18), TileType::MP_OBJECT);

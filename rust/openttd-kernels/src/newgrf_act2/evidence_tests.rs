@@ -24,7 +24,7 @@ fn handle(index: usize) -> *const SpriteGroup {
 #[expect(unsafe_code, reason = "a borrow of a live pooled group between parses")]
 fn record<'a, T: SpriteGroupRecord>(group: *const SpriteGroup) -> &'a T {
     assert!(!group.is_null());
-    // SAFETY: The test holds GLOBAL_LOCK and no parse runs while the borrow lives; the group
+    // SAFETY: The process runs one test, and no parse runs while the borrow lives; the group
     // is live until the fixture cleans the pool, and its kind is `T`'s.
     unsafe {
         assert_eq!((*group).kind, T::KIND);
@@ -83,7 +83,7 @@ impl Fixture {
         f.loading.engine = &raw const f.engine;
         f.loading.global = &raw const f.global;
         newgrf_spritegroup::clean_pool();
-        // SAFETY: The test holds GLOBAL_LOCK; the borrow ends before any parse.
+        // SAFETY: The process runs one test; the borrow ends before any parse.
         unsafe {
             let state = &mut *cur_gps();
             state.grffile = &raw mut *f.file;
@@ -102,7 +102,7 @@ impl Fixture {
         reason = "the reader over the test's bytes and the loader's current config"
     )]
     fn parse(&self, bytes: &[u8]) -> (bool, usize) {
-        // SAFETY: The test holds GLOBAL_LOCK; the config is the fixture's, and no borrow of it
+        // SAFETY: The process runs one test; the config is the fixture's, and no borrow of it
         // spans the parse.
         let config = unsafe { (*cur_gps()).grfconfig };
         // SAFETY: As above.
@@ -139,7 +139,7 @@ impl Drop for Fixture {
     reason = "reads the loader's state in place between parses"
 )]
 fn slot(id: usize) -> *const SpriteGroup {
-    // SAFETY: The test holds GLOBAL_LOCK, and no parse runs during the read.
+    // SAFETY: The process runs one test, and no parse runs during the read.
     unsafe { (*cur_gps()).spritegroups[id] }
 }
 #[allow(
@@ -166,7 +166,6 @@ fn count() -> usize {
 
 #[test]
 fn partial_reads_publication_and_interner() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let mut f = Fixture::new();
 
     // First publication of a deterministic group with one callback range.
@@ -286,7 +285,6 @@ fn partial_reads_publication_and_interner() {
 #[test]
 fn production_duplicate_and_invalid_cargo() {
     static LABELS: [u32; 1] = [0x4C49_414D];
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let _registry = crate::cargo_registry::TestCargoRegistry::new().labels(&LABELS, &[0]);
     let mut f = Fixture::new();
     *f.file = crate::cargo_registry::test_label_file(&LABELS);
@@ -321,7 +319,6 @@ fn production_duplicate_and_invalid_cargo() {
 #[test]
 #[allow(unsafe_code, reason = "the fixture lent to the serialized thread")]
 fn callback_interner_crosses_serialized_threads() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let f = Fixture::new();
     let address = (&raw const *f).expose_provenance();
     let parse = |id: u8| {
@@ -371,7 +368,6 @@ extern "C" fn division_table() -> *const newgrf_spritegroup::Services {
 /// and a divisor of 1 divides in Rust, neither reaching the native division.
 #[test]
 fn param_set_stores_the_native_division_of_int32_min_by_minus_one() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let mut f = Fixture::new();
     f.shared.sprite_groups = division_table;
     f.action = crate::newgrf_loading::param_set;

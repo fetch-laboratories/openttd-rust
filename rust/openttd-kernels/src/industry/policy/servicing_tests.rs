@@ -88,9 +88,6 @@ fn add(owner: CompanyID, cargo: CargoType, orders: Vec<Order>) {
 #[test]
 #[expect(unsafe_code, reason = "adds the station to the test's own industry")]
 fn the_orders_of_every_vehicle_decide_who_services_an_industry() {
-    let _guard = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut stations = TestStations::new();
     let near = stations.add(NEAR, |_| ());
     stations.add(FAR, |_| ());
@@ -177,15 +174,15 @@ fn the_orders_of_every_vehicle_decide_who_services_an_industry() {
 /// `IsTileForestIndustry`: a tile of an organic industry that produces wood, whatever else it
 /// produces; not a processing or extractive one, another organic one or clear land.
 #[test]
-#[expect(unsafe_code, reason = "changes an industry spec under GLOBAL_LOCK")]
+#[expect(
+    unsafe_code,
+    reason = "changes an industry spec in a process with one test"
+)]
 fn a_forest_is_an_organic_industry_that_produces_wood() {
     use crate::cargo_type::CargoLabel;
     use crate::industry_type::IndustryType;
     use crate::industrytype::get_industry_spec;
     use crate::tile_type::{TileIndex, TileType};
-    let _guard = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let cargo = |bitnum, label| crate::cargotype::CargoSpec {
         label,
         bitnum,
@@ -204,7 +201,7 @@ fn a_forest_is_an_organic_industry_that_produces_wood() {
     map.set_tile_type(tile, TileType::MP_INDUSTRY);
     map.set_m2(tile, 6);
     let spec = get_industry_spec(IndustryType::from_base(3));
-    // SAFETY: The process-wide spec, serialized by the lock; field-sized accesses, as below.
+    // SAFETY: The process-wide spec, which the process's one test reaches; field-sized accesses, as below.
     let saved = unsafe { (*spec).life_type };
     let [extractive, organic, processing] = [
         IndustryLifeType::Extractive,
@@ -239,9 +236,6 @@ fn a_forest_is_an_organic_industry_that_produces_wood() {
 /// `OverflowSafeInt64` and its shift rounds down.
 #[test]
 fn the_removal_cost_saturates_before_its_shift() {
-    let _guard = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let earlier = crate::economy_func::tests::set_price(Price::PR_CLEAR_INDUSTRY, 0);
     let (least, most) = (-36_028_797_018_963_968, 36_028_797_018_963_967);
     for (price, costs) in [

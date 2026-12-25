@@ -692,7 +692,6 @@ mod tests {
     /// once; when it may change, the new bit stays and nothing is reported.
     #[test]
     fn update_visual_effect_reports_a_power_change_it_may_not_make() {
-        let _lock = crate::newgrf_spritegroup::temp_store_lock();
         let mut ship = crate::engine::Lifecycle::default();
         ship.r#type = VehicleType::VEH_SHIP;
         ship.vehicle_info_type = VehicleType::VEH_SHIP;

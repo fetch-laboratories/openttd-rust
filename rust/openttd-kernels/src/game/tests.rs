@@ -10,7 +10,7 @@ use crate::script_instance::tests::{raise, take};
 #[expect(unsafe_code, reason = "stores the host in the core")]
 pub(crate) fn running() -> *mut Host {
     let host = crate::script_instance::tests::test_host();
-    // SAFETY: The module's contract, serialized by the fixture's lock.
+    // SAFETY: The module's contract; the process runs one test.
     unsafe { (*CORE.get()).instance = host };
     // SAFETY: As above.
     unsafe { (*CORE.get()).frame_counter = 0 };

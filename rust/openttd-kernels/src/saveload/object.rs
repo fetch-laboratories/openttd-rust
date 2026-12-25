@@ -461,7 +461,10 @@ mod tests {
         .status
     }
 
-    #[expect(unsafe_code, reason = "the test codec serializes the probe's statics")]
+    #[expect(
+        unsafe_code,
+        reason = "the probe's statics, in a process with one test"
+    )]
     extern "C" fn record_replay(
         input: *const u8,
         length: usize,
@@ -476,10 +479,13 @@ mod tests {
 
     /// A saved string is its gamma length and its bytes, and loads back unchanged.
     #[test]
-    #[expect(unsafe_code, reason = "the test codec serializes the probe's statics")]
+    #[expect(
+        unsafe_code,
+        reason = "the probe's statics, in a process with one test"
+    )]
     fn rust_string_saves_and_loads() {
         let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
-        // SAFETY: The test codec's lock serializes the probe's string.
+        // SAFETY: The process runs one test; no borrow of the probe's string is live.
         unsafe { *STRING.get() = b"Hello".to_vec() };
         let (status, bytes) = codec.save(&PROBE);
         assert_eq!(status, Ok(()));

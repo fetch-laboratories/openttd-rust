@@ -22,9 +22,8 @@ use crate::random_func::Randomizer;
 use crate::station_type::{
     StationAnimationTriggers, StationFacilities, StationFacility, StationID,
 };
-use crate::test_kit::{FixtureGuard, TestStations, leak};
+use crate::test_kit::{TestStations, leak};
 use std::cell::{Cell, RefCell};
-use std::sync::{MutexGuard, PoisonError};
 
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
@@ -59,26 +58,19 @@ extern "C" fn compatible_railtypes(rti: *const RailTypeInfo) -> u64 {
     1 << (rti.addr() - 1)
 }
 
-/// The station, road stop and animation tables over one shared table, installed until dropped
-/// under the locks of the process-wide state that the resolver and the triggers change.
+/// The station, road stop and animation tables over one shared table, installed until dropped.
 pub(crate) struct Tables {
     previous: (
         *const Services,
         *const crate::newgrf_roadstop::Services,
         *const crate::animated_tile::Services,
     ),
-    _temp_store: FixtureGuard,
-    _lock: MutexGuard<'static, ()>,
 }
 
 impl Tables {
     /// Install the tables over `shared` completed with the test's `_random` and the sprite
     /// group evaluator; returns the completed table too.
     pub(crate) fn install(shared: &Shared) -> (Self, &'static Shared) {
-        let lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let temp_store = crate::newgrf_spritegroup::temp_store_lock();
         let shared: &'static Shared = leak(Shared {
             random,
             sprite_groups,
@@ -102,8 +94,6 @@ impl Tables {
                     ..crate::test_tables::ANIMATION
                 })),
             ),
-            _temp_store: temp_store,
-            _lock: lock,
         };
         (tables, shared)
     }

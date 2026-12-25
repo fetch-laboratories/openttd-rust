@@ -585,19 +585,12 @@ pub unsafe extern "C" fn openttd_rust_badge_get_or_create(label: *const u8, size
     read_field!(get_or_create_badge(label), index).base()
 }
 
-/// Test support: the badges a test fills, under the lock that serializes `_badges`.
+/// Test support: the badges a test fills.
 #[cfg(test)]
 pub(crate) mod testing {
     use super::{badge_at, badges_size, get_or_create_badge, reset_badges};
     use crate::newgrf::GrfSpecFeatures;
     use crate::raw_field::read_field;
-
-    /// Hold the lock that serializes the tests that fill the process-wide badges.
-    pub(crate) fn lock() -> std::sync::MutexGuard<'static, ()> {
-        crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
 
     /// Reset the badges and create `count` class badges, labelled by their index in decimal,
     /// so that badge `i` has index `i`.

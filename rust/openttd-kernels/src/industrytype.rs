@@ -590,12 +590,12 @@ pub(crate) fn get_translated_industry_tile_id(gfx: IndustryGfx) -> IndustryGfx {
     }
 }
 /// Give every tile spec `INVALID_INDUSTRYTILE` as its override, as `ResetIndustries` leaves
-/// them, for a test that holds `town::tests::GLOBAL_LOCK` and reads a tile's gfx: the test
+/// them, for a test that reads a tile's gfx: the test
 /// process's specs start zeroed, and no test sets an override.
 #[cfg(test)]
 pub(crate) fn clear_test_overrides() {
     for gfx in 0..IndustryGfx::NUM_INDUSTRYTILES.base() {
-        // SAFETY: Slots of the static array, serialized by the test lock.
+        // SAFETY: Slots of the static array, which the process's one test reaches.
         unsafe {
             (*get_industry_tile_spec(IndustryGfx::from_base(gfx)))
                 .grf_prop

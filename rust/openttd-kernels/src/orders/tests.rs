@@ -134,33 +134,28 @@ pub(crate) fn set_network(networking: bool, server: bool) {
     NETWORK.set((networking, server));
 }
 
-/// The process-wide order backup pool for one test: it holds [`crate::town::tests::GLOBAL_LOCK`]
-/// and empties the pool when it ends. A test that also takes the codec makes this first.
+/// The process-wide order backup pool for one test: the pool is emptied when it
+/// ends.
 #[must_use]
 pub(crate) struct TestBackups {
     pool: crate::pool::TypedPool<OrderBackupID, OrderBackup, OrderBackup>,
-    _lock: std::sync::MutexGuard<'static, ()>,
 }
 
 impl TestBackups {
     pub(crate) fn new() -> Self {
-        let lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         Self {
             pool: super::ORDER_BACKUP_POOL.view(),
-            _lock: lock,
         }
     }
     /// The slot and backup of each live backup.
     #[expect(unsafe_code, reason = "reads and writes the fixture's live records")]
     pub(crate) fn live(&self) -> Vec<(usize, *mut OrderBackup)> {
-        // SAFETY: The lock serializes the never-freed pool.
+        // SAFETY: The process runs one test, and the pool is never freed.
         unsafe { self.pool.iter() }
             .map(|(slot, _, ob)| (slot, ob))
             .collect()
     }
-    /// Empty the pool, keeping the lock: a test that holds the codec must not take it again.
+    /// Empty the pool.
     #[expect(unsafe_code, reason = "reads and writes the fixture's live records")]
     pub(crate) fn clear(&mut self) {
         for (slot, ob) in self.live() {

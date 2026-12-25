@@ -760,7 +760,6 @@ mod tests {
             &mut ByteReader,
         ) -> Result<ChangeInfoResult, OTTDByteReaderSignal>,
     ) -> (Option<ChangeInfoResult>, Vec<Store>, usize, GRFFile) {
-        let _guard = crate::newgrf_badge::testing::lock();
         let _masks = crate::test_kit::RoadTypeMasks::install();
         crate::type_registry::exchange_roadtypes_road(crate::road_type::RoadTypes::from_element(
             RoadType::from_underlying(5),

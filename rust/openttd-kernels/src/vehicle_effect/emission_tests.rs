@@ -417,7 +417,6 @@ fn the_visual_effect_callback_is_normalised() {
 #[test]
 #[expect(unsafe_code, reason = "edits the test's own engine")]
 fn only_train_engines_have_default_effects() {
-    let _lock = crate::newgrf_spritegroup::temp_store_lock();
     if crate::services_assert::isolate_test_check(
         "vehicle_effect::emission_tests::only_train_engines_have_default_effects",
         unused_check,

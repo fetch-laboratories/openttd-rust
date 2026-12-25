@@ -179,8 +179,6 @@ fn price_of(base: i64, factor: u16, shift: i8) -> i64 {
 /// type's price kind and the file's shift. The values are the retired native case's.
 #[test]
 fn costs_price_the_callback_result_or_the_property() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-    let _lock = crate::newgrf_spritegroup::temp_store_lock();
     for (kind, build, running, build_prop, run_prop) in [
         (
             VehicleType::VEH_TRAIN,
@@ -245,8 +243,6 @@ fn costs_price_the_callback_result_or_the_property() {
 /// wagon; and `Engine::GetRange` takes the callback's result or the property.
 #[test]
 fn invalid_running_class_wagon_price_and_range() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-    let _lock = crate::newgrf_spritegroup::temp_store_lock();
     let file = leak(crate::newgrf::GRFFile::new());
     ANSWER.set(CALLBACK_FAILED);
     asked();
@@ -387,8 +383,6 @@ fn reach(s: &'static Services) {
 /// kept. A callback speed of zero is no answer for a road vehicle or an aircraft.
 #[test]
 fn display_max_speed_scales_the_callback_result_or_the_property() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-    let _lock = crate::newgrf_spritegroup::temp_store_lock();
     let e = Displayed::new();
     let check = |e, property, expected| {
         check_display(get_display_max_speed, e, &[property], expected);
@@ -404,8 +398,6 @@ fn display_max_speed_scales_the_callback_result_or_the_property() {
 /// for a multihead engine.
 #[test]
 fn power_and_display_weight_scale_the_callback_result_or_the_property() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-    let _lock = crate::newgrf_spritegroup::temp_store_lock();
     let e = Displayed::new();
     let power = |e, property, expected| check_display(get_power, e, &[property], expected);
     power(e.single, PropertyID::PROP_TRAIN_POWER, [1001, 0, 75]);
@@ -422,8 +414,6 @@ fn power_and_display_weight_scale_the_callback_result_or_the_property() {
 /// coefficient, wrapping in the original's `uint`, and divides by 256.
 #[test]
 fn display_max_tractive_effort_wraps_its_product() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-    let _lock = crate::newgrf_spritegroup::temp_store_lock();
     let e = Displayed::new();
     let rail = [
         PropertyID::PROP_TRAIN_WEIGHT,

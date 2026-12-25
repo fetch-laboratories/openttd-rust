@@ -51,9 +51,6 @@ fn name(si: SignRef) -> Vec<u8> {
 /// and 64000 is out of range. Each refusal keeps the rows before it.
 #[test]
 fn sign_narrows_each_index_before_the_refusals() {
-    let _lock = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     for (index, error) in [
         (70, None),
         (0x1_0046, None),
@@ -111,9 +108,6 @@ fn sign_owners_and_names_follow_the_version() {
     extern "C" fn unused_random(_: *mut c_void) -> u32 {
         unreachable!()
     }
-    let _lock = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     for (version, file_type, owners) in [
         (6, AbstractFileType::FT_SAVEGAME, [16, 16, 16]),
         (6, AbstractFileType::FT_SCENARIO, [18, 18, 18]),

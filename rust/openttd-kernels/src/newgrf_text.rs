@@ -794,14 +794,13 @@ mod tests {
         reason = "the process-wide text table and the native exports under test"
     )]
     fn language_priority_and_process_state() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         assert_eq!(select(9, &[0, 1, 0x7f, 0x7f]), Some(3));
         assert_eq!(select(1, &[0x7f, 1, 0x7f]), Some(1));
         assert_eq!(select(9, &[1, 0]), Some(0));
         assert_eq!(select(9, &[2, 3]), None);
         set_current_grf_lang_id(1);
         let services = translation::tests::services();
-        // SAFETY: The lock serializes the process-wide table; no borrow of it outlives its
+        // SAFETY: The process runs one test; no borrow of it outlives its
         // statement, and the native exports take live locals and the test's tables.
         unsafe {
             clean_up_strings();
@@ -868,7 +867,7 @@ mod tests {
         }
         std::thread::scope(|scope| {
             scope
-                // SAFETY: As above; the spawning thread waits, holding the lock, and the span
+                // SAFETY: As above; the spawning thread waits, and the span
                 // is read before the table changes again.
                 .spawn(|| unsafe {
                     let mut default = 0;

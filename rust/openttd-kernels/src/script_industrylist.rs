@@ -70,9 +70,6 @@ mod tests {
     /// alone, so the invalid cargo lists the industries that have an empty slot.
     #[test]
     fn cargo_lists_match_empty_slots_for_the_invalid_cargo() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let industries = TestIndustries::new();
         let coal = CargoType::from_base(1);
         for (index, accepted, produced) in [

@@ -9,10 +9,10 @@ use crate::newgrf::GRFFile;
 /// target)` it held, in order. Other mappings are dropped.
 #[allow(
     unsafe_code,
-    reason = "the loader's process-wide static, under the test lock"
+    reason = "the loader's process-wide static, in a process with one test"
 )]
 pub(crate) fn take_targets() -> Vec<(GRFStringID, *mut StringID)> {
-    // SAFETY: The caller holds the test lock, and the borrow ends with the statement.
+    // SAFETY: The process runs one test, and the borrow ends with the statement.
     let list = std::mem::take(&mut unsafe { &mut *STRING_TO_GRF_MAPPING.get() }.0);
     list.into_iter()
         .filter(|mapping| std::ptr::fn_addr_eq(mapping.func.call, store_target as fn(_, _, _)))
@@ -126,7 +126,7 @@ fn ttdp_string_ids_map_as_the_original_lists_them() {
     assert_eq!(lines[lines.len() - 1], ("grf".to_owned(), 0, line(0xFFFF)));
 }
 
-/// The calls of the recording mappings: capture and string, under the test lock.
+/// The calls of the recording mappings: capture and string.
 static CALLS: std::sync::Mutex<Vec<(usize, StringID)>> = std::sync::Mutex::new(Vec::new());
 
 /// The calls recorded so far.
@@ -151,10 +151,9 @@ fn record() -> GRFFile {
 #[test]
 #[allow(
     unsafe_code,
-    reason = "the stand-in file and the process-wide list, under the test lock"
+    reason = "the stand-in file and the process-wide list, in a process with one test"
 )]
 fn mappings_call_at_once_and_finalise_in_insertion_order() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let shared: &'static Shared = Box::leak(Box::new(Shared {
         ..crate::test_tables::SHARED
     }));
@@ -198,10 +197,9 @@ fn mappings_call_at_once_and_finalise_in_insertion_order() {
 #[test]
 #[allow(
     unsafe_code,
-    reason = "the stand-in file and the process-wide tables, under the test lock"
+    reason = "the stand-in file and the process-wide tables, in a process with one test"
 )]
 fn a_mapping_added_on_one_thread_finalises_on_another() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     take_targets();
     CALLS.lock().unwrap().clear();
     let services = crate::newgrf_text::test_services();

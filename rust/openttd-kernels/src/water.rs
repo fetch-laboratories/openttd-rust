@@ -799,7 +799,6 @@ mod maintenance_tests {
     /// the shift.
     #[test]
     fn canal_maintenance_cost_follows_the_original_formula() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let saved = price(Price::PR_INFRASTRUCTURE_WATER);
         let cost = |price: i64, num: u32| {
             set_price(Price::PR_INFRASTRUCTURE_WATER, price);

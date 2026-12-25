@@ -257,7 +257,6 @@ mod tests {
         const DEFAULT: ScriptSettingSource = ScriptSettingSource::SSS_DEFAULT;
         const NEWGAME: ScriptSettingSource = ScriptSettingSource::SSS_FORCE_NEWGAME;
         const GAME: ScriptSettingSource = ScriptSettingSource::SSS_FORCE_GAME;
-        let _statics = crate::script_config::tests::statics();
         clear();
 
         let newgame = get_in(GameMode::GM_MENU, c(3), DEFAULT);
@@ -315,7 +314,6 @@ mod tests {
     fn swap_moves_the_records_between_slots() {
         const NEWGAME: ScriptSettingSource = ScriptSettingSource::SSS_FORCE_NEWGAME;
         const GAME: ScriptSettingSource = ScriptSettingSource::SSS_FORCE_GAME;
-        let _statics = crate::script_config::tests::statics();
         clear();
         let get = |company, source| get_in(GameMode::GM_NORMAL, c(company), source);
         let (new1, new2) = (get(1, NEWGAME), get(2, NEWGAME));

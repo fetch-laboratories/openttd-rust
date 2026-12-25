@@ -816,9 +816,6 @@ pub(crate) mod callback_tests {
     /// file `grf-<grfid in hex>`, with `bugs`; the config's bugs after `f`.
     #[expect(unsafe_code, reason = "the test's own live config")]
     pub(crate) fn with_config(grfid: u32, bugs: GRFBugs, f: impl FnOnce()) -> GRFBugs {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let list = crate::newgrf_config::grfconfig();
         crate::newgrf_config::clear_grf_config_list(list);
         let mut config = GRFConfig::new(NativeVec::from_vec(format!("grf-{grfid:x}").into_bytes()));
@@ -1107,9 +1104,6 @@ mod terrain_tests {
     #[test]
     fn get_terrain_type_reads_the_snow_state_at_the_snow_line() {
         assert_eq!(LandscapeType::Arctic.to_underlying(), ARCTIC);
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let generating = crate::genworld::generating();
 
         // At the snow line: no height test answers snow, but a bridge one above it does.
@@ -1178,9 +1172,6 @@ mod terrain_tests {
     /// snow state is read only outside world generation.
     #[test]
     fn get_terrain_type_compares_heights_above_the_snow_line() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let generating = crate::genworld::generating();
         // Above the snow line: the height tests answer snow, and the snow state is read only
         // outside world generation.
@@ -1220,9 +1211,6 @@ mod terrain_tests {
     /// `GetTerrainType` in tropic answers the tile's tropic zone, and in temperate 0.
     #[test]
     fn get_terrain_type_answers_the_tropic_zone_or_nothing() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let generating = crate::genworld::generating();
         crate::genworld::set_generating(false);
         // Tropic answers the tropic zone of the tile's type byte; temperate answers 0.

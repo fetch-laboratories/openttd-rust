@@ -1050,9 +1050,6 @@ mod tests {
     /// graphics. (0x35, 0x52) is on tile (3, 5), index 323; its transpose (5, 3) is index 197.
     #[test]
     fn bubble_tick_animates_the_catcher_of_its_own_industry_tile() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         crate::industrytype::clear_test_overrides();
         AMBIENT.set(true);
         for (industry, animated) in [(None, vec![]), (Some(197), vec![]), (Some(323), vec![323])] {
@@ -1422,9 +1419,6 @@ mod tests {
     /// leaves the process-wide list as it is.
     #[test]
     fn absorbed_bubble_animates_only_the_bubble_catcher() {
-        let _lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         crate::industrytype::clear_test_overrides();
         let tile = TileIndex::from_base(64);
         let mut map = TestMap::new(6, 6);

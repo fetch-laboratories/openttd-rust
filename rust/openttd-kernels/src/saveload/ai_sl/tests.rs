@@ -1,6 +1,6 @@
 //! Tests of the `AIPL` chunk against expectations written from `ai_sl.cpp`, through the
-//! production codec over hand-built bytes. Each test holds the AI core's fixture, which owns
-//! the process-wide lock, then the codec's; the scripts are `script_config`'s test registry.
+//! production codec over hand-built bytes. Each test holds the AI core's fixture;
+//! the scripts are `script_config`'s test registry.
 
 use super::super::test_codec::{CH_SPARSE_TABLE, FILE_I8, FILE_STRING, FILE_U32, TestCodec};
 use super::super::test_codec::{array, field, gamma};
@@ -63,7 +63,7 @@ fn game_config(company: u8) -> (*mut Info, i32) {
         CompanyID::from_base(company),
         ScriptSettingSource::SSS_FORCE_GAME,
     );
-    // SAFETY: The slot's live record, under the fixture's lock.
+    // SAFETY: The slot's live record, in a process with one test.
     unsafe { ((*config).info, (*config).version) }
 }
 
@@ -78,7 +78,7 @@ fn running_config(company: u8) -> Option<(*mut Info, i32, Option<Vec<Item>>)> {
     if config.is_null() {
         return None;
     }
-    // SAFETY: The slot's live record, under the fixture's lock; the list is the record's.
+    // SAFETY: The slot's live record, in a process with one test; the list is the record's.
     unsafe {
         let data = (*config).to_load_data;
         let values = (!data.is_null()).then(|| {

@@ -1865,7 +1865,6 @@ mod tests {
     /// `ERR_PRECONDITION_FAILED` and writes no plan.
     #[test]
     fn each_of_the_last_four_preconditions_refuses_in_order() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let fixture = Fixture::new();
         let w = fixture.world();
         // Cargo 4 is valid.

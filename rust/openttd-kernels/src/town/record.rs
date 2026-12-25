@@ -358,8 +358,7 @@ pub extern "C" fn openttd_rust_town_clear_cached_names() {
     clear_all_town_cached_names();
 }
 
-/// Towns for tests: an unpooled one, and those of the production pool, whose user holds the lock
-/// of the process-wide state.
+/// Towns for tests: an unpooled one, and those of the production pool.
 #[cfg(test)]
 pub(crate) mod fixture {
     use super::{TOWN_POOL, Town};
@@ -418,12 +417,6 @@ mod tests {
     use std::cell::RefCell;
     use std::ptr;
 
-    fn lock() -> std::sync::MutexGuard<'static, ()> {
-        crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
     /// `GetOrCreateCargoSupplied` keeps the rows sorted by cargo and returns the row it finds.
     #[test]
     #[expect(unsafe_code, reason = "reads and writes the test's own town")]
@@ -459,7 +452,6 @@ mod tests {
         reason = "the uint16_t town name type (townname.cpp)"
     )]
     fn a_custom_name_wins_and_a_generated_name_is_cached_until_cleared() {
-        let _lock = lock();
         news::take();
         let id = SPECSTR_TOWNNAME_START.base();
         // SAFETY: The pool's live town, to which no reference is held at any call.
@@ -505,7 +497,6 @@ mod tests {
                 "delete 16"
             });
         }
-        let _lock = lock();
         let map = crate::map_func::fixture::TestMap::new(6, 6);
         let commands = crate::town::commands::fixture::deletion_commands(
             map.shared(),

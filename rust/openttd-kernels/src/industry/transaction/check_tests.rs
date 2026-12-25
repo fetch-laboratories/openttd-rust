@@ -147,7 +147,7 @@ fn stores(
 struct Specs(Option<(IndustrySpec, IndustryTileSpec)>);
 impl Specs {
     /// Give both specs their groups, for a proposed industry and a finished one alike.
-    #[expect(unsafe_code, reason = "changes the specs under GLOBAL_LOCK")]
+    #[expect(unsafe_code, reason = "changes the specs in a process with one test")]
     fn install(
         location: *const SpriteGroup,
         shape: *const SpriteGroup,
@@ -156,7 +156,7 @@ impl Specs {
         let slots = [StandardSpriteGroup::Default, StandardSpriteGroup::Purchase]
             .map(|g| usize::try_from(g.to_underlying()).unwrap());
         let (spec, tile) = (get_industry_spec(KIND), get_industry_tile_spec(GFX));
-        // SAFETY: The process-wide tables' entries, serialized by the caller's lock.
+        // SAFETY: The process-wide tables' entries, which the process's one test reaches.
         unsafe {
             let saved = ((*spec).clone(), (*tile).clone());
             for slot in slots {
@@ -173,7 +173,7 @@ impl Specs {
     }
 }
 impl Drop for Specs {
-    #[expect(unsafe_code, reason = "restores the specs under GLOBAL_LOCK")]
+    #[expect(unsafe_code, reason = "restores the specs in a process with one test")]
     fn drop(&mut self) {
         let (spec, tile) = self.0.take().expect("the saved specs");
         // SAFETY: As in `install`.
@@ -266,10 +266,6 @@ fn candidate(creation_type: IndustryAvailabilityCallType) -> IndustryCandidate {
 #[test]
 #[expect(unsafe_code, reason = "runs the checks over the test's live context")]
 fn a_proposed_industry_reads_and_answers_as_the_original() {
-    let _guard = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let _registers = newgrf_spritegroup::temp_store_lock();
     let _towns = crate::town::record::fixture::TestTowns::new();
     let mut map = TestMap::new(6, 6).with_shared(|s| {
         s.sprite_groups = sprite_groups;

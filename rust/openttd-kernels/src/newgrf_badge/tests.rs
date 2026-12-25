@@ -1,8 +1,7 @@
 //! Tests of `newgrf_badge.rs`, with expectations from the original `newgrf_badge.cpp`.
 //!
-//! Each test holds [`testing::lock`], which serializes the process-wide badges, and resets
-//! them before it fills them.
-use super::testing::{fill, lock, seen};
+//! Each test resets the process-wide badges before it fills them.
+use super::testing::{fill, seen};
 use super::*;
 
 /// The index and class index of the live badge `badge`.
@@ -24,7 +23,7 @@ fn label(badge: *const Badge) -> Vec<u8> {
 /// The classes' badges, in class order.
 #[expect(unsafe_code, reason = "a copy of the serialized class vector")]
 fn classes() -> Vec<u32> {
-    // SAFETY: The test holds the lock; the borrow ends with the copy.
+    // SAFETY: The process runs one test; the borrow ends with the copy.
     unsafe { &*CLASSES.get() }
         .as_slice()
         .iter()
@@ -39,7 +38,6 @@ fn classes() -> Vec<u32> {
 /// belongs to the class before the first. The returned badge is live after the vector grew.
 #[test]
 fn get_or_create_badge_creates_classes_first() {
-    let _lock = lock();
     reset_badges();
 
     let first = get_or_create_badge(b"power");
@@ -90,7 +88,6 @@ fn get_or_create_badge_creates_classes_first() {
 #[test]
 #[expect(unsafe_code, reason = "field-sized stores to the test's live badges")]
 fn append_copyable_badge_list_skips_present_missing_and_uncopyable_badges() {
-    let _lock = lock();
     fill(5);
     let copy = BadgeFlags::from_element(BadgeFlag::Copy);
     for index in [0, 1, 3] {
@@ -110,7 +107,6 @@ fn append_copyable_badge_list_skips_present_missing_and_uncopyable_badges() {
 #[test]
 #[expect(unsafe_code, reason = "field-sized accesses of the test's live badges")]
 fn class_badges_gain_their_members_features_and_text() {
-    let _lock = lock();
     reset_badges();
     let red = read_field!(get_or_create_badge(b"colour/red"), index);
     let size = read_field!(get_or_create_badge(b"size/big"), index);

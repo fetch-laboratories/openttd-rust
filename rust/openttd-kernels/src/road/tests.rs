@@ -127,17 +127,15 @@ mod controller {
     const BUS_CARGO: u8 = 0;
     const TRUCK_CARGO: u8 = 1;
     /// The default road type table's classification, `ROADTYPE_ROAD` a road type and
-    /// `ROADTYPE_TRAM` a tram type, held under the game-state test lock until dropped,
+    /// `ROADTYPE_TRAM` a tram type, until dropped,
     /// which restores the previous masks. Of the fixture's cargoes, [`BUS_CARGO`] is passengers
     /// and [`TRUCK_CARGO`] is mail.
     struct DefaultRoadTypes {
         _masks: crate::type_registry::DefaultRoadTypeMasks,
         _registry: crate::cargo_registry::TestCargoRegistry,
-        _guard: std::sync::MutexGuard<'static, ()>,
     }
     impl DefaultRoadTypes {
         fn new() -> Self {
-            let guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
             let cargo = |class| crate::cargotype::CargoSpec {
                 classes: crate::cargotype::CargoClasses::from_element(class),
                 ..crate::cargotype::CargoSpec::DEFAULT
@@ -147,7 +145,6 @@ mod controller {
                 _registry: crate::cargo_registry::TestCargoRegistry::new()
                     .spec(BUS_CARGO, cargo(crate::cargotype::CargoClass::Passengers))
                     .spec(TRUCK_CARGO, cargo(crate::cargotype::CargoClass::Mail)),
-                _guard: guard,
             }
         }
     }
@@ -749,7 +746,7 @@ mod controller {
                 },
             )));
             let stations = Box::leak(Box::new(stations));
-            // Serialized by the game-state test lock; restored below.
+            // The process runs one test; restored below.
             let previous_stations = crate::newgrf_airport::exchange(stations);
             let roadstops = Box::leak(Box::new(crate::test_tables::ROAD_STOPS));
             let previous_roadstops = crate::newgrf_roadstop::exchange(roadstops);
@@ -1666,7 +1663,6 @@ mod controller {
             || {
                 use crate::newgrf_commons::callback_tests::reports;
                 crate::gamelog::tests::clear();
-                let _store = crate::newgrf_spritegroup::temp_store_lock();
                 let map = crate::map_func::fixture::TestMap::new(6, 6);
                 let mut engines = crate::test_kit::TestEngines::new();
                 for (id, engine) in [
@@ -1779,9 +1775,6 @@ mod controller {
         thread_local! {
             static MODEL: Cell<u8> = const { Cell::new(0) };
         }
-        let _lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let bridge = crate::bridge::bridge_spec(u32::from(BRIDGE_TYPE));
         let bridge_speed = bridge.speed();
         bridge.set_speed(37);

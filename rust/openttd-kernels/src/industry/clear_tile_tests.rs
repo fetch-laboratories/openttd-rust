@@ -2,7 +2,7 @@
 //! `ClearTile_Industry` through the whole of `~Industry` of an industry with one tile.
 //!
 //! The fixture's tables are leaked once a thread, and the production pools hold only the test's
-//! industry, under `town::tests::GLOBAL_LOCK`.
+//! industry.
 
 use super::{
     GenerationServices, INDUSTRY_POOL, IndustryCost, IndustryCostServices, LifecycleServices,
@@ -166,9 +166,6 @@ fn clear_tile(shared: &crate::services::Services) {
 /// then `PostDestructor`'s windows with it free, as the original's order.
 #[test]
 fn clear_tile_industry_closes_before_destroying() {
-    let _guard = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut map = crate::map_func::fixture::TestMap::new(6, 6).with_shared(|s| {
         s.current_company = const_default0;
         s.mark_dirty = mark_dirty;

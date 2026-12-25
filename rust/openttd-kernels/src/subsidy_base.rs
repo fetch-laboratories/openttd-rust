@@ -118,8 +118,7 @@ pub(crate) mod fixture {
     use super::{SUBSIDY_POOL, Subsidy, SubsidyID};
     use crate::pool::RecordPool;
 
-    /// The production pool's subsidies, which are cleaned when this is dropped. Its user holds
-    /// `GLOBAL_LOCK`.
+    /// The production pool's subsidies, which are cleaned when this is dropped.
     pub(crate) struct TestSubsidies(&'static RecordPool<Subsidy>);
 
     impl TestSubsidies {

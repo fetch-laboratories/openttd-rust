@@ -181,9 +181,6 @@ mod tests {
             CURRENT_COMPANY.load(Ordering::Relaxed)
         }
 
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _restore = RestoreMode(crate::session::game_mode());
 
         // Setting false short-circuits before reading `_current_company`.

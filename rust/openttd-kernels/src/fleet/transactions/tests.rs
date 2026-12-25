@@ -203,7 +203,6 @@ fn set_auto_replace(
     reason = "the seven guard rows and the three removal rows"
 )]
 fn cmd_set_auto_replace_guards_and_windows() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let _world = World::new();
     let w = services();
     let error = Some(crate::strings_type::StringID::INVALID_STRING_ID.base());

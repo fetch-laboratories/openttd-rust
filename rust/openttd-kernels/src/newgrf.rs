@@ -1922,45 +1922,30 @@ pub(crate) const TEST_TABLE: Services = Services {
 #[cfg(test)]
 pub(crate) mod testing {
     use super::{GRF_FILES, GRFFile};
-    use crate::test_kit::{FixtureGuard, FixtureLock};
-
-    /// Serializes the tests that install files.
-    static LOCK: FixtureLock = FixtureLock::new();
 
     /// `_grf_files` holds a test's files until the guard drops, which restores the files
-    /// before them; it holds a lock that serializes such tests.
+    /// before them.
     pub(crate) struct Files {
         previous: Vec<GRFFile>,
-        _lock: FixtureGuard,
     }
 
-    /// Serializes the tests that read `_loaded_newgrf_features`.
-    static FEATURES: FixtureLock = FixtureLock::new();
-
-    /// `_loaded_newgrf_features` as `ResetNewGRFData` leaves it, but with no livery used, for
-    /// the test that holds the guard.
-    pub(crate) fn loaded_features() -> FixtureGuard {
-        let lock = FEATURES.lock();
+    /// Leave `_loaded_newgrf_features` as `ResetNewGRFData` does, but with no livery used.
+    pub(crate) fn reset_loaded_features() {
         super::set_has_2cc(false);
         super::set_used_liveries(0);
         super::set_shore(super::ShoreReplacement::SHORE_REPLACE_NONE);
         super::set_tram(super::TramReplacement::TRAMWAY_REPLACE_DEPOT_NONE);
-        lock
     }
 
     /// Install `files` as `_grf_files`, with room for `capacity` files in all.
     #[expect(unsafe_code, reason = "the serialized test vector")]
     pub(crate) fn install(files: Vec<GRFFile>, capacity: usize) -> Files {
-        let lock = LOCK.lock();
         let mut files = files;
         files.reserve_exact(capacity.saturating_sub(files.len()));
         // SAFETY: The lock serializes the tests that reach the vector, and no borrow of it is
         // live.
         let previous = std::mem::replace(unsafe { &mut *GRF_FILES.get() }, files);
-        Files {
-            previous,
-            _lock: lock,
-        }
+        Files { previous }
     }
 
     impl Drop for Files {
@@ -2038,7 +2023,6 @@ mod tests {
             GRFConfig, GRFPalette, append_to_grf_config_list, clear_grf_config_list, grfconfig,
             new_config,
         };
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let shared = crate::test_tables::SHARED;
         let mut global = TEST_TABLE;
         global.shared = &raw const shared;

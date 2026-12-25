@@ -441,12 +441,6 @@ mod tests {
     use crate::window_func::testing as windows;
     use std::cell::{Cell, RefCell};
 
-    fn lock() -> std::sync::MutexGuard<'static, ()> {
-        crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
     /// `~Industry` of an industry without a size returns before it reaches the world, and its
     /// slot is free when `PostDestructor`'s two window calls run. A walk goes on past the item
     /// it deletes, and the next industry takes the lowest free slot with the members' defaults.
@@ -458,7 +452,6 @@ mod tests {
             /// The pool's items at each window call.
             static AT_WINDOWS: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
         }
-        let _lock = lock();
         let shared = crate::test_kit::leak(crate::test_tables::SHARED);
         let s = Services {
             shared,
@@ -601,7 +594,6 @@ mod tests {
         extern "C" fn deity() -> u8 {
             Owner::OWNER_DEITY.base()
         }
-        let _lock = lock();
         windows::take();
         let shared = crate::services::Services {
             current_company: deity,
@@ -652,7 +644,6 @@ mod tests {
             };
             text.to_vec()
         }
-        let _lock = lock();
         news::take();
         let industries = TestIndustries::new();
         let i = industries.add_at(6, |_| ());

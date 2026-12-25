@@ -379,46 +379,36 @@ pub(crate) fn get_translated_house_id(hid: HouseID) -> HouseID {
     }
 }
 
-/// The test fixture of the specs: `GameState` is one process-wide cell without a lock and
-/// tests run on parallel threads, so every test that reads or changes `_house_specs` or the
-/// empty spec installs its specs through [`fixture::Specs`], which holds one process-wide lock
-/// and restores both statics when dropped.
+/// The test fixture of the specs: a test that reads or changes `_house_specs` or the empty
+/// spec installs its specs through [`fixture::Specs`], which restores both when dropped.
 #[cfg(test)]
 pub(crate) mod fixture {
     use super::{EMPTY, HouseSpec, NativeVec, SPECS};
-    use crate::test_kit::{FixtureGuard, FixtureLock};
-
-    static LOCK: FixtureLock = FixtureLock::new();
 
     /// The installed specs; the statics' previous contents come back on drop.
     pub(crate) struct Specs {
         saved: Option<(NativeVec<HouseSpec>, HouseSpec)>,
-        _lock: FixtureGuard,
     }
     #[expect(
         unsafe_code,
-        reason = "swaps the process-wide statics under the fixture's lock"
+        reason = "swaps the process-wide statics in a process with one test"
     )]
     impl Specs {
         /// Install `specs` as `_house_specs`, with `HouseSpec{}` as the empty spec.
         pub(crate) fn install(specs: Vec<HouseSpec>) -> Self {
-            let lock = LOCK.lock();
-            // SAFETY: The lock serializes every test access to the statics.
+            // SAFETY: The process's one test alone reaches the statics.
             let saved = unsafe {
                 (
                     std::mem::replace(&mut *SPECS.get(), NativeVec::from_vec(specs)),
                     std::mem::replace(&mut *EMPTY.get(), HouseSpec::EMPTY),
                 )
             };
-            Self {
-                saved: Some(saved),
-                _lock: lock,
-            }
+            Self { saved: Some(saved) }
         }
     }
     #[expect(
         unsafe_code,
-        reason = "restores the process-wide statics under the fixture's lock"
+        reason = "restores the process-wide statics in a process with one test"
     )]
     impl Drop for Specs {
         fn drop(&mut self) {

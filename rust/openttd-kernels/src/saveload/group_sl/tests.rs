@@ -33,7 +33,6 @@ fn row(name: u16, owner: u8, replace_protection: u8) -> Vec<u8> {
 /// index is the number, of which 0 reserves nothing; from it the saved number is reserved.
 #[test]
 fn old_groups_are_converted() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let _groups = TestGroups::new();
     let mut codec = TestCodec::new(SaveLoadVersion(83));
     initialize_old_names();

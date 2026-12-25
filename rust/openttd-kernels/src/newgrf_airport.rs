@@ -1877,17 +1877,13 @@ impl ClassSpec for AirportSpec {
     }
 }
 
-/// The test fixture of the spec arrays: `GameState` is one process-wide cell without a lock
-/// and tests run on parallel threads, so every test that reads or changes `AirportSpec::specs`
-/// or `AirportTileSpec::tiles` installs them through [`fixture::Specs`], which holds one
-/// process-wide lock and restores both arrays when dropped.
+/// The test fixture of the spec arrays: a test that reads or changes `AirportSpec::specs` or
+/// `AirportTileSpec::tiles` installs them through [`fixture::Specs`], which restores both arrays
+/// when dropped.
 #[cfg(test)]
 pub(crate) mod fixture {
     use super::{AirportSpec, AirportTileSpec, SPECS, TILES};
     use crate::airport::{AirportTypes, NUM_AIRPORTTILES};
-    use crate::test_kit::{FixtureGuard, FixtureLock};
-
-    static LOCK: FixtureLock = FixtureLock::new();
 
     /// `NUM_AIRPORTS` specs.
     type Airports = [AirportSpec; AirportTypes::NUM_AIRPORTS.to_underlying() as usize];
@@ -1897,17 +1893,15 @@ pub(crate) mod fixture {
     /// The installed arrays; their previous contents come back on drop.
     pub(crate) struct Specs {
         saved: Option<(Box<Airports>, Box<Tiles>)>,
-        _lock: FixtureGuard,
     }
     #[expect(
         unsafe_code,
-        reason = "swaps the process-wide statics under the fixture's lock"
+        reason = "swaps the process-wide statics in a process with one test"
     )]
     impl Specs {
         /// Install arrays of `AirportSpec{}` and `AirportTileSpec{}`, which the static storage
         /// holds before the first reset.
         pub(crate) fn install() -> Self {
-            let lock = LOCK.lock();
             let mut specs: Box<Airports> =
                 vec![AirportSpec::DEFAULT; AirportTypes::NUM_AIRPORTS.to_underlying() as usize]
                     .into_boxed_slice()
@@ -1917,21 +1911,18 @@ pub(crate) mod fixture {
                 .into_boxed_slice()
                 .try_into()
                 .expect("NUM_AIRPORTTILES specs");
-            // SAFETY: The lock serializes every test access to the statics.
+            // SAFETY: The process's one test alone reaches the statics.
             unsafe {
                 std::ptr::swap(SPECS.get(), &raw mut *specs);
                 std::ptr::swap(TILES.get(), &raw mut *tiles);
             }
             let saved = (specs, tiles);
-            Self {
-                saved: Some(saved),
-                _lock: lock,
-            }
+            Self { saved: Some(saved) }
         }
     }
     #[expect(
         unsafe_code,
-        reason = "restores the process-wide statics under the fixture's lock"
+        reason = "restores the process-wide statics in a process with one test"
     )]
     impl Drop for Specs {
         fn drop(&mut self) {
@@ -2004,7 +1995,7 @@ mod tests {
     fn a_tile_spec_is_looked_up_again_only_when_overridden() {
         let _specs = super::fixture::Specs::install();
         for gfx in 0..=u8::MAX {
-            // SAFETY: The fixture's slots, which nothing else reaches under its lock.
+            // SAFETY: The fixture's slots, which nothing else reaches in a process with one test.
             unsafe {
                 (*AirportTileSpec::get(StationGfx::from_base(gfx)))
                     .grf_prop
@@ -2429,7 +2420,7 @@ mod tests {
         let (origin, origin_tiles) = reset_default_tables();
         let defined = 20;
         let defined_tile = StationGfx::from_base(100);
-        // SAFETY: The fixture's slots, which nothing else reaches under its lock.
+        // SAFETY: The fixture's slots, which nothing else reaches in a process with one test.
         unsafe {
             *AirportSpec::get_without_override(defined) = AirportSpec {
                 layouts: NativeVec::from_vec(vec![two_tile_layout(Direction::DIR_S, 40)]),
@@ -2451,7 +2442,7 @@ mod tests {
             crate::airport_definitions::reset_airport_tiles(&raw const s);
         }
 
-        // SAFETY: The fixture's slots, read under its lock with no call in between.
+        // SAFETY: The fixture's slots, which nothing else reaches; no call comes in between.
         let (slot, tile) = unsafe {
             (
                 &*AirportSpec::get_without_override(defined),

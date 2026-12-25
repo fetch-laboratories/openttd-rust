@@ -484,9 +484,6 @@ mod tests {
                 station_serve_neutral: &false,
                 ..crate::settings_type::SettingAddresses::NULL
             };
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut map = crate::map_func::fixture::TestMap::new(6, 6);
         map.set_tile_type(TileIndex::from_base(0), TileType::MP_HOUSE);
         let shared = crate::test_kit::leak(crate::services::Services {
@@ -567,7 +564,7 @@ mod tests {
         fn install() -> Self {
             let saved = (0..IndustryType::NUM_INDUSTRYTYPES.base()).map(|it| {
                 let spec = industrytype::get_industry_spec(IndustryType::from_base(it));
-                // SAFETY: The process-wide table's entry, serialized by the caller's lock.
+                // SAFETY: The process-wide table's entry, which the process's one test reaches.
                 unsafe {
                     let saved = (*spec).clone();
                     (*spec).enabled = it <= 1;
@@ -605,9 +602,6 @@ mod tests {
     /// builder's number alone, which a complete generation sets.
     #[test]
     fn a_cancelled_industry_generation_keeps_what_it_built() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut map = crate::map_func::fixture::TestMap::new(8, 8);
         map.set_tile_type(TileIndex::from_base(0), TileType::MP_HOUSE);
         let settings = crate::test_kit::leak(crate::settings_type::SettingAddresses {
@@ -653,7 +647,7 @@ mod tests {
             CANCEL.set(cancel);
             DRAWS.set(0);
             INCREASES.set(0);
-            // SAFETY: The builder's live field, serialized by the lock.
+            // SAFETY: The builder's live field, which the process's one test reaches.
             unsafe { *crate::industry::wanted_inds() = 123 };
             // SAFETY: The test's live tables; the callbacks take no context.
             let complete = unsafe { generate_industries(ptr::null_mut(), &services, &generation) };

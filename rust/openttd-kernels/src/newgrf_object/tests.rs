@@ -171,7 +171,7 @@ fn slots() -> Vec<(u16, u8, Vec<u32>)> {
 /// gap below a slot past the specs with default records, and its move drops the badges of the
 /// slot it replaces. Out of IDs, it leaves both the specs and the file's spec as they are.
 #[test]
-#[expect(unsafe_code, reason = "the object manager under its fixture's lock")]
+#[expect(unsafe_code, reason = "the object manager in a process with one test")]
 fn set_entity_spec_reuses_saved_mappings_and_fills_gaps() {
     if crate::services_assert::isolate_test_check(
         "newgrf_object::tests::set_entity_spec_reuses_saved_mappings_and_fills_gaps",

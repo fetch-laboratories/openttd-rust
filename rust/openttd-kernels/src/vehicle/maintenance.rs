@@ -1202,18 +1202,9 @@ mod tests {
         base: &'static crate::vehicle::VehicleServices,
         /// The road `MarkDirty` reads.
         _map: crate::map_func::fixture::TestMap,
-        /// The evaluator's temporary store, which the price callback writes.
-        _temp_store: crate::test_kit::FixtureGuard,
-        /// The process-wide state, the group pool included.
-        _global: std::sync::MutexGuard<'static, ()>,
     }
     impl Fixture {
         fn new() -> Self {
-            // A renewal lookup reads the process-wide group pool, which must stay empty.
-            let global = crate::town::tests::GLOBAL_LOCK
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let temp_store = crate::newgrf_spritegroup::temp_store_lock();
             // Bind the recording window and news services.
             crate::window_func::testing::take();
             crate::news_func::testing::take();
@@ -1274,8 +1265,6 @@ mod tests {
                 engine,
                 base,
                 _map: map,
-                _temp_store: temp_store,
-                _global: global,
             }
         }
         fn set_owner(&self, company: CompanyID) {

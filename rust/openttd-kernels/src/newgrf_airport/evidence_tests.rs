@@ -109,7 +109,7 @@ fn the_built_trigger_reaches_the_airport_through_the_parent_scope() {
         badge_list: NativeVec::from_vec(vec![badge(0), badge(1)]),
         ..crate::newgrf::GRFFile::new()
     });
-    // SAFETY: The installed specs, under the fixture's lock.
+    // SAFETY: The installed specs, in a process with one test.
     unsafe {
         let spec = &mut *AirportSpec::get_without_override(AirportTypes::AT_LARGE.to_underlying());
         spec.enabled = true;

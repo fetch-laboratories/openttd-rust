@@ -1287,7 +1287,6 @@ mod money_tests {
     #[test]
     #[allow(unsafe_code, reason = "the zeroed finance record")]
     fn money_short_circuits_and_cash_error() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let mut costs_table = COMMAND_COSTS;
         costs_table.success = success;
         costs_table.money = money;
@@ -1405,7 +1404,6 @@ mod lifecycle_tests {
     /// message, the arguments as uppercase hexadecimal and the command's name.
     #[test]
     fn log_command_execution_writes_the_original_line() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         crate::debug::tests::take();
         let saved = (
             crate::timer_game_common::economy_date(),

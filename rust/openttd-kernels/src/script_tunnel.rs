@@ -288,7 +288,6 @@ mod tests {
     /// with the road continuation; rail sets none and takes no callback.
     #[test]
     fn road_tunnels_take_the_continuation_and_set_the_start() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let fixture = Fixture::new();
         let w = fixture.world();
         let start = TileIndex::from_base(10 * 64 + 10);

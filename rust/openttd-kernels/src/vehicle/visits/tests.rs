@@ -333,7 +333,6 @@ fn autorefit_restore_reuses_storage_and_restores_payload() {
 /// remaining capacity of its old cargo.
 #[test]
 fn handle_refit_stores_and_restores_type_and_subtype_in_the_original_order() {
-    let _lock = crate::newgrf_spritegroup::temp_store_lock();
     let s = visits(|_, _, _| {});
     let engine = crate::engine::openttd_rust_engine_new();
     // A ship engine carrying cargo 1, with capacity 40 and no callbacks.
@@ -426,9 +425,6 @@ fn percent_filled_asserts_that_a_colour_needs_a_valid_station() {
 /// `trip_occupancy`: 200 cargo in a capacity of 100 is 200%, stored as -56.
 #[test]
 fn leave_station_stores_the_fill_as_the_signed_trip_occupancy() {
-    let _lock = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let s = visits(|shared, _, loading| {
         (shared.station_pool, _) =
             crate::test_kit::TestStations::one(StationID::from_base(5), |_| ());

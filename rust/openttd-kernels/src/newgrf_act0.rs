@@ -678,7 +678,6 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "readers over local arrays and the test's file")]
     fn badge_lists_read_and_skip_as_the_original() {
-        let _badges = crate::newgrf_badge::testing::lock();
         let shared = &crate::test_tables::SHARED;
         // The file's badge list holds one badge, 42.
         let mut record = GRFFile::new();

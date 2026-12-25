@@ -88,7 +88,6 @@ mod tests {
     /// A static file, which no scenario loads, is hidden from every query.
     #[test]
     fn static_files_are_hidden_from_scripts() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         clear_grf_config_list(grfconfig());
         for (grfid, is_static) in [(0x0403_0202, true), (0x0403_0201, false)] {
             let mut c = GRFConfig::new(NativeVec::new());

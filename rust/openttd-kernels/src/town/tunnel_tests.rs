@@ -499,9 +499,8 @@ fn cases() -> Vec<Case> {
 
 #[test]
 fn tunnel_growth_matches_original_fixture_matrix() {
-    let _guard = super::tests::GLOBAL_LOCK.lock().unwrap();
     // The fixture's road-type registry and clock: one road type, 1950-01-01 at date 0.
-    // The registry mask is a process-wide scalar serialized by the lock.
+    // The registry mask is a process-wide scalar.
     let saved_mask = crate::type_registry::exchange_roadtypes_road(RoadTypes::from_element(
         RoadType::ROADTYPE_ROAD,
     ));

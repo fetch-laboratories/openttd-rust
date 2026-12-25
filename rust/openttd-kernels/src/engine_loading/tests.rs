@@ -1,27 +1,18 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Tests of the loader's statics and of what `FinaliseEngineArray` writes that no scenario
 //! distinguishes. The tests share the process-wide `_engine_mngr.mappings`, `_gted` and
-//! `_list_order_changes`, so each takes [`lock`] and resets what it reads.
+//! `_list_order_changes`, so each resets what it reads.
 use super::*;
 use crate::engine::records::RailVehicleInfo;
 use crate::engine_type::{EngineClass, EngineMiscFlag, EngineMiscFlags};
 use crate::rail_type::RailTypes;
 use std::cell::{Cell, RefCell};
 use std::ptr;
-use std::sync::{Mutex, MutexGuard, PoisonError};
 mod mappings;
-
-/// The lock every test of this module and of `properties`' holds while it uses the loader's
-/// statics.
-pub(super) fn lock() -> MutexGuard<'static, ()> {
-    static LOCK: Mutex<()> = Mutex::new(());
-    LOCK.lock().unwrap_or_else(PoisonError::into_inner)
-}
 
 #[test]
 #[allow(unsafe_code)] // Elements of `_gted` under the module's contract.
 fn loading_state_and_order_queue_cross_serialized_threads() {
-    let _lock = lock();
     let one = EngineID::from_base(1);
     resize_gted(3);
     unsafe {
@@ -209,7 +200,6 @@ pub(super) fn engine(id: u16) -> EngineRef {
 /// and count the cleared cycles.
 #[test]
 fn finalise_engine_array_folds_each_parent_and_breaks_a_cycle_at_its_first_engine() {
-    let _lock = lock();
     let none = LandscapeTypes::EMPTY;
     let engine_only = |variant| {
         train(
@@ -248,7 +238,6 @@ fn finalise_engine_array_folds_each_parent_and_breaks_a_cycle_at_its_first_engin
 /// engine outside the climate. The scenarios compare only the union over all engines.
 #[test]
 fn finalise_engine_array_sets_the_liveries_of_each_engine() {
-    let _lock = lock();
     let temperate = LandscapeTypes::from_element(LandscapeType::Temperate);
     let bits = |schemes: &[LiveryScheme]| {
         schemes
@@ -306,7 +295,7 @@ fn finalise_engine_array_sets_the_liveries_of_each_engine() {
             0,
         ),
     ] {
-        let _features = crate::newgrf::testing::loaded_features();
+        crate::newgrf::testing::reset_loaded_features();
         let (s, _) = fixture(vec![record], [1, 0, 0, 0]);
         finalise_engine_array(s);
         assert_eq!(crate::newgrf::used_liveries(), expected);

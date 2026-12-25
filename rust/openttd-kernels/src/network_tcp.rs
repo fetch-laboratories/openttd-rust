@@ -306,8 +306,7 @@ mod tests {
     }
     // SAFETY: The packet owns its allocation; socket identities are never dereferenced.
     unsafe impl std::marker::Send for Fixture {}
-    // Error callbacks have no socket argument; serialize the two fixture entries.
-    static ENTRY: Mutex<()> = Mutex::new(());
+    // Error callbacks have no socket argument, so the fixture is a static.
     static FIXTURE: Mutex<Option<Fixture>> = Mutex::new(None);
     fn with<R>(f: impl FnOnce(&mut Fixture) -> R) -> R {
         f(FIXTURE.lock().unwrap().as_mut().unwrap())
@@ -431,7 +430,6 @@ mod tests {
 
     #[test]
     fn partial_writes_and_close_requests_preserve_cursor_and_closing_policy() {
-        let _entry = ENTRY.lock().unwrap();
         let cases = [
             (-2, false, false, true, true, Send::All, 0, 1, 0, 1),
             (2, false, false, true, true, Send::Partly, 2, 1, 0, 0),
@@ -470,7 +468,6 @@ mod tests {
     }
     #[test]
     fn fragmented_headers_resume_and_invalid_sizes_request_close() {
-        let _entry = ENTRY.lock().unwrap();
         *FIXTURE.lock().unwrap() = Some(Fixture {
             valid: true,
             blocked: true,

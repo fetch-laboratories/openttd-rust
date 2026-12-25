@@ -52,7 +52,7 @@ pub extern "C" fn openttd_rust_cheats() -> *mut Cheats {
     cheats()
 }
 
-/// The cheats a test sets, restored when it ends; the test holds `town::GLOBAL_LOCK`.
+/// The cheats a test sets, restored when it ends.
 #[cfg(test)]
 pub(crate) struct TestCheats(Cheats);
 
@@ -64,7 +64,7 @@ impl TestCheats {
         reason = "the serialized static, under the module contract"
     )]
     pub(crate) fn set(cheats: Cheats) -> Self {
-        // SAFETY: The caller holds the test lock that serializes the static.
+        // SAFETY: The process runs one test, so nothing else reaches the static.
         Self(unsafe { std::ptr::replace(self::cheats(), cheats) })
     }
 
@@ -87,7 +87,7 @@ impl TestCheats {
 )]
 impl Drop for TestCheats {
     fn drop(&mut self) {
-        // SAFETY: The guard's holder still holds the test lock.
+        // SAFETY: As in `set`.
         unsafe { self::cheats().write(self.0) };
     }
 }

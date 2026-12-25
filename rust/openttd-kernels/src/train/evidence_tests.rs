@@ -17,8 +17,7 @@
 //! by 256 map and the movement table. Every other entry is an `unreachable` stub, so a call to
 //! any other service fails the test. The counters of `VehicleEnter_Track` show each tile
 //! entry, whether the vehicle's position update preceded it and whether the vehicle was on the
-//! tile. They are process-wide, so every test that enters a rail tile holds `GLOBAL_LOCK`, as
-//! this one does.
+//! tile.
 //!
 //! Each tile entry the original made was asserted to be on the entering vehicle's tile, so
 //! the expected entry tiles are decoded from the expected line. As in the probe, the map is
@@ -125,7 +124,7 @@ struct World {
     /// [`entry_counts`] at the last observation.
     counts: [u64; 3],
 }
-/// Process-wide, as the probe's globals are; the test holds `GLOBAL_LOCK`.
+/// Process-wide, as the probe's globals are.
 static WORLD: GameState<World> = GameState::new(World {
     records: [null_mut(); VEHICLES],
     indexed: [false; VEHICLES],
@@ -141,10 +140,10 @@ static MODEL: GameState<u8> = GameState::new(0);
 /// No production entry is called while the world is borrowed.
 #[allow(
     unsafe_code,
-    reason = "borrows the process-wide world under the test lock"
+    reason = "borrows the process-wide world in a process with one test"
 )]
 fn with<R>(f: impl FnOnce(&mut World) -> R) -> R {
-    // SAFETY: Serialized by the test lock; the borrow ends with `f`.
+    // SAFETY: The process runs one test; the borrow ends with `f`.
     f(unsafe { &mut *WORLD.get() })
 }
 
@@ -388,8 +387,8 @@ impl Drop for Fixture {
             w.records = [null_mut(); VEHICLES];
             w.base = null_mut();
         });
-        // SAFETY: Each allocation was made by `Fixture::new` and is released once, under the
-        // test's lock. A trial that fails leaves its vehicles in the tile index.
+        // SAFETY: Each allocation was made by `Fixture::new` and is released once.
+        // A trial that fails leaves its vehicles in the tile index.
         unsafe {
             for record in self.records {
                 free_vehicle(record);
@@ -466,7 +465,6 @@ type Cases = Vec<(String, String)>;
     reason = "writes the process-wide model setting and runs the entries over the fixture"
 )]
 fn run() -> (Cases, Cases) {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let sections = oracle::parse(ORACLE);
     let swaps = &sections["swap"];
     assert_eq!(swaps.len(), TRIALS, "the oracle holds every swap trial");
@@ -476,7 +474,7 @@ fn run() -> (Cases, Cases) {
     let (mut curves, mut lines) = (Vec::new(), Vec::new());
     for trial in 0..TRIALS {
         let mut t = draws.trial(trial);
-        // SAFETY: Serialized by the test lock; nothing reads the setting during the store.
+        // SAFETY: The process runs one test; nothing reads the setting during the store.
         unsafe { MODEL.get().write(t.model) };
         with(|w| w.curve_speed = t.curve_speed);
         fixture.sync(&t);

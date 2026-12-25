@@ -10,13 +10,6 @@ use crate::saveload::test_codec::{
 use crate::saveload::{SL_STATUS_CORRUPT, SaveLoadVersion};
 use crate::subsidy_base::SUBSIDY_POOL;
 use crate::subsidy_base::fixture::TestSubsidies;
-use std::sync::MutexGuard;
-
-fn lock() -> MutexGuard<'static, ()> {
-    crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
 
 /// Each live subsidy: index, cargo, remaining months, company, and the ID and type of the
 /// source and of the destination.
@@ -44,7 +37,6 @@ fn subsidies() -> Vec<Row> {
 /// 291 the months are one byte. A member the row lacks keeps the record's default.
 #[test]
 fn subs_reads_the_layouts_before_versions_5_125_and_292() {
-    let _lock = lock();
     let cases: [(u16, &[u8], Row); 4] = [
         (
             4,
@@ -81,7 +73,6 @@ fn subs_reads_the_layouts_before_versions_5_125_and_292() {
 /// loaded before.
 #[test]
 fn subs_rejects_out_of_range_and_repeated_indices() {
-    let _lock = lock();
     let header = [field(FILE_U8, b"cargo_type"), vec![0]].concat();
     for (index, error) in [
         (255, None),

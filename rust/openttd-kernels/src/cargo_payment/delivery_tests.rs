@@ -22,7 +22,6 @@ use crate::test_tables::{CARGO, CATCHMENT, FINANCE, INDUSTRY_RESOLVER, SHARED, S
 use crate::town::record::fixture::TestTowns;
 use crate::town_type::TownID;
 use std::ptr;
-use std::sync::PoisonError;
 
 const COMPANY: CompanyID = CompanyID::from_base(3);
 const STATION: StationID = StationID::from_base(4);
@@ -54,17 +53,11 @@ struct Delivery {
     _industries: TestIndustries,
     _towns: TestTowns,
     _registry: crate::cargo_registry::TestCargoRegistry,
-    _temp_store: crate::test_kit::FixtureGuard,
-    _lock: std::sync::MutexGuard<'static, ()>,
 }
 
 impl Delivery {
     #[expect(unsafe_code, reason = "opens the catchment context over live tables")]
     fn new() -> Self {
-        let lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let temp_store = crate::newgrf_spritegroup::temp_store_lock();
         let towns = TestTowns::new();
         let town = towns.add_at(TOWN.base(), |_| {});
         let (station_pool, station) = TestStations::one(STATION, |st| {
@@ -130,8 +123,6 @@ impl Delivery {
             _industries: industries,
             _towns: towns,
             _registry: registry,
-            _temp_store: temp_store,
-            _lock: lock,
         }
     }
 

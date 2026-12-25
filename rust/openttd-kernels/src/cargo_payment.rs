@@ -960,7 +960,6 @@ mod income_tests {
 
     #[test]
     fn income_and_transfer_match_original() {
-        let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
         let shared = crate::services::Services {
             sprite_groups,
             ..crate::test_tables::SHARED
@@ -1133,15 +1132,6 @@ mod settlement_tests {
         order
     }
 
-    /// The lock of the process-wide state, with an empty payment pool.
-    fn lock() -> std::sync::MutexGuard<'static, ()> {
-        let lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        assert_eq!(CARGO_PAYMENT_POOL.num_items(), 0);
-        lock
-    }
-
     /// One fixture case: settle (or clean up) a payment whose route and visual profits are
     /// `INT64_MIN`, with a maximal or no transfer.
     #[allow(
@@ -1248,7 +1238,6 @@ mod settlement_tests {
     )]
     #[test]
     fn settlement_order_money_boundaries_and_cleanup() {
-        let _lock = lock();
         let mut finance = FINANCE;
         finance.set_current_company = set_current_company;
         let companies = crate::test_kit::TestCompanies::new().leak();
@@ -1300,7 +1289,6 @@ mod settlement_tests {
     #[test]
     #[expect(unsafe_code, reason = "creates and deletes payments of the pool")]
     fn deletion_settles_once_and_frees_the_slot() {
-        let _lock = lock();
         SETTLEMENT.with(|s| s.borrow_mut().clear());
         let s = CARGO;
         let fronts = [3, 7].map(|station| {

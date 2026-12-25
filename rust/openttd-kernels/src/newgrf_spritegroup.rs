@@ -3055,15 +3055,6 @@ crate::abi::layouts! {
     };
 }
 
-/// Serializes the tests that resolve through `DoResolve`, which writes the process-wide
-/// `TEMP_STORE`, so no two of them hold it at once. A test that also holds
-/// `town::tests::GLOBAL_LOCK` takes that one first: two orders can deadlock.
-#[cfg(test)]
-pub(crate) fn temp_store_lock() -> crate::test_kit::FixtureGuard {
-    static LOCK: crate::test_kit::FixtureLock = crate::test_kit::FixtureLock::new();
-    LOCK.lock()
-}
-
 /// Test-only table with no profiler and every other slot unreachable, for
 /// `newgrf_spritegroup`'s tests and [`native_table`].
 #[cfg(test)]

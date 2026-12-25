@@ -2810,7 +2810,6 @@ mod property_tests {
     #[test]
     #[expect(unsafe_code, reason = "the test's own records")]
     fn get_vehicle_property_returns_the_fallback_when_the_callback_fails() {
-        let _lock = crate::newgrf_spritegroup::temp_store_lock();
         let e = crate::engine::openttd_rust_engine_new();
         give_test_group(e);
         let capabilities: &'static _ = Box::leak(Box::new(
@@ -2939,7 +2938,6 @@ mod assertion_tests {
         ) {
             return;
         }
-        let _lock = crate::newgrf_spritegroup::temp_store_lock();
         let capabilities: &'static _ = Box::leak(Box::new(
             (crate::engine_capabilities::TEST_TABLE).with_pool(engines()),
         ));

@@ -52,9 +52,6 @@ fn map() -> TestMap {
 /// does, `OF_GOTO_NEAREST_DEPOT` making any destination a depot.
 #[test]
 fn order_types_and_their_flags_follow_the_tile() {
-    let _lock = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let map = map();
     let airport = crate::newgrf_airport::Services::with_shared(map.shared());
     let saved = crate::newgrf_airport::exchange(&raw const airport);

@@ -762,7 +762,7 @@ mod pool {
         }
     }
     /// Run `CallVehicleTicks` (outside normal play: no day work) over the effects' tables. It
-    /// clears and drains the process-wide pending map, so it holds that map's test lock.
+    /// clears and drains the process-wide pending map.
     fn run_ticks() {
         run_ticks_with(&VEHICLES, null());
     }
@@ -776,7 +776,6 @@ mod pool {
             set_current_company: crate::test_tables::noop1,
             ..crate::test_tables::FINANCE
         };
-        let _guard = crate::fleet::pending::TEST_LOCK.lock();
         let mut shared = crate::services::fixture(null_mut(), crate::test_tables::const_default1);
         shared.station_pool = STATION_POOL.get();
         let station = crate::station_service::World {
@@ -1028,7 +1027,6 @@ mod pool {
     )]
     fn tick_dispatches_each_body_and_its_timing_scope_ends_before_the_post_tick_body() {
         use PerformanceElement as E;
-        // The walk reads the process-wide game mode, which other tests write.
         if crate::services_assert::isolate_test_check(
             "vehicle::scheduler::tests::pool::tick_dispatches_each_body_and_its_timing_scope_ends_before_the_post_tick_body",
             record_failure,

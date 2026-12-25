@@ -37,7 +37,6 @@ fn with_company(
     infinite_money: bool,
     body: impl FnOnce(&script_host::Services, *mut company::Finances),
 ) {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let fixture = Fixture::new();
     let shared = leak(Services {
         settings: leak(SettingAddresses {
