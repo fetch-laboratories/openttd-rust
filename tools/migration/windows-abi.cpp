@@ -119,7 +119,15 @@ static void Layout(const char *name, std::initializer_list<size_t> values)
 
 static void Layouts()
 {
+/* Town and its TownCache are not standard-layout, so offsetof is conditionally supported for them. */
+#if defined(__GNUC__)
+#	pragma GCC diagnostic push
+#	pragma GCC diagnostic ignored "-Winvalid-offsetof"
+#endif
 #include "abi-layouts.inc"
+#if defined(__GNUC__)
+#	pragma GCC diagnostic pop
+#endif
 
 	static_assert(std::is_same_v<decltype(OpenTTDAbiRecordFixture::tag), uint8_t>);
 	static_assert(std::is_same_v<decltype(OpenTTDAbiRecordFixture::value), uint32_t>);
