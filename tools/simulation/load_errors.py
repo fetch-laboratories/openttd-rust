@@ -593,6 +593,8 @@ def run_stream(
         problems.append(
             f"{stream.name}: original outcome {original} is not the frozen {OUTCOMES.get(stream.name)}"
         )
+    if outcomes["candidate"].load != original.load:
+        return original, problems  # The games left no two saves to compare.
     if original.load == "loaded":
         problems += accepted(stream, source, runs)
     elif original.load.startswith("rejected"):
