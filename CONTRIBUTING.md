@@ -185,7 +185,6 @@ The GitHub repo also includes some non-comprehensive documentation in [/docs](./
 These include:
 - When to [change other languages and when not to](./docs/eints.md).
 - The [savegame format](./docs/savegame_format.md).
-- The [release process](./docs/releasing_openttd.md).
 - Some [notes on the link graph algorithm](./docs/linkgraph.md).
 - The [network game coordinator](./docs/game_coordinator.md).
 - How to use [the admin port for network games](./docs/admin_network.md), also useful for multiplayer server hosts.
