@@ -7,10 +7,6 @@
 pub struct DepotID(u16);
 crate::strong_typedef_type::impl_base!(DepotID, u16);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (depot_type.h)"
-)]
 impl DepotID {
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);

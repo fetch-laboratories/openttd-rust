@@ -27,7 +27,6 @@ use crate::timer_game_calendar::CalendarDate;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObjectFlag(u8);
 
-#[allow(non_upper_case_globals, reason = "ObjectFlag enumerator spelling")]
 impl ObjectFlag {
     /// Object can only be constructed in the scenario editor.
     pub const OnlyInScenedit: Self = Self(0);
@@ -70,28 +69,10 @@ pub const OBJECT_SIZE_1X1: u8 = 0x11;
 pub struct ObjectFlags(u16);
 crate::strong_typedef_type::impl_base!(ObjectFlags, u16);
 
-impl ObjectFlags {
-    /// Native `EnumBitSet(Tenum value)`: the set holding one element.
-    #[must_use]
-    pub const fn from_element(element: ObjectFlag) -> Self {
-        Self(crate::base_bitset_type::set_u16(0, element.0))
-    }
-    /// Native `BaseBitSet::Set`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn set(self, element: ObjectFlag) -> Self {
-        Self(crate::base_bitset_type::set_u16(self.0, element.0))
-    }
-    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: ObjectFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-    /// Native `BaseBitSet::Any(const Timpl &other)`: test if any of the given values are set.
-    #[must_use]
-    pub const fn any(self, other: Self) -> bool {
-        self.0 & other.0 != 0
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    ObjectFlags, ObjectFlag, u16;
+    from_element, test, set, any
+);
 
 /// Native `ObjectClassID`: class IDs for objects.
 #[repr(transparent)]

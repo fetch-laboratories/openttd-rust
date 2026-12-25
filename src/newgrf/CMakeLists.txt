@@ -1,11 +1,4 @@
 add_files(
-    newgrf_act6.cpp
-    newgrf_act7_9.cpp
-    newgrf_act8.cpp
-    newgrf_actd.cpp
-    newgrf_acte.cpp
-    newgrf_actf.cpp
-    newgrf_act10.cpp
     newgrf_internal_vehicle.h
     newgrf_internal.h
 )

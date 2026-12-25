@@ -128,8 +128,6 @@ pub struct CommandServices {
     pub shared: &'static Services,
     /// `_shift_pressed`.
     pub shift_pressed: extern "C" fn() -> bool,
-    /// `GetRustSignalServices()`: the signal table.
-    pub signals: &'static crate::signal::SignalServices,
 }
 
 impl CommandServices {
@@ -494,7 +492,6 @@ crate::abi::layouts! {
         landscape_commands,
         shared,
         shift_pressed,
-        signals,
     };
     "OpenTTDCommandCostServices" ["probe"] => crate::services::CommandCostServices {
         add,

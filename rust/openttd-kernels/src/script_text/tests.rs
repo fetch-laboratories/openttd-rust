@@ -39,7 +39,7 @@ fn first_object(owner: *const ScriptTextOwner) -> Option<usize> {
     reason = "calls the exports and reads the fixture as the native text does"
 )]
 extern "C" fn add_ref(object: *mut ScriptObject) {
-    // SAFETY: Serialized by the test lock.
+    // SAFETY: The process runs one test.
     unsafe { (*CALLS.get()).push(Count::AddRef(object as usize)) };
 }
 
@@ -48,7 +48,7 @@ extern "C" fn add_ref(object: *mut ScriptObject) {
     reason = "calls the exports and reads the fixture as the native text does"
 )]
 extern "C" fn release(object: *mut ScriptObject) {
-    // SAFETY: Serialized by the test lock.
+    // SAFETY: The process runs one test.
     let watched = unsafe { *WATCHED.get() };
     let first = (!watched.is_null())
         .then(|| first_object(watched))
@@ -70,7 +70,7 @@ static OBJECTS: ObjectServices = {
     reason = "calls the exports and reads the fixture as the native text does"
 )]
 fn take_calls() -> Vec<Count> {
-    // SAFETY: Serialized by the test lock.
+    // SAFETY: The process runs one test.
     unsafe { std::mem::take(&mut *CALLS.get()) }
 }
 
@@ -209,9 +209,6 @@ fn log() -> Vec<(ScriptLogType, String)> {
 /// Run `f` with the fixture's strings and object table bound and an active instance whose
 /// log it writes, at the given padding.
 fn with_fixture(pad: i32, f: impl FnOnce()) {
-    let _lock = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     crate::window_func::testing::take();
     crate::debug::tests::take();
     let _strings = bind(strings());
@@ -445,7 +442,7 @@ fn a_stored_text_is_counted_before_the_store_and_the_old_released_after() {
         set_text(owner, 2, 3, children[2]);
         assert_eq!(take_calls(), [Count::AddRef(0x1000), Count::AddRef(0x3000)]);
 
-        // SAFETY: Serialized by the test lock; the owner is live until it is freed.
+        // SAFETY: The process runs one test; the owner is live until it is freed.
         unsafe { *WATCHED.get() = owner };
         set_text(owner, 0, 2, children[1]);
         assert_eq!(

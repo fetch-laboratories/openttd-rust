@@ -9,19 +9,19 @@
 //! company table and its pool are reached through the shared table the codec's services name.
 #![deny(unsafe_code)]
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{
     LoadDescription, SaveLoad, SaveLoadCompat, StructHandler, slc_null, slc_var, sle_condarr,
     sle_condref, sle_condvar, sle_sstr, sle_var, sleg_condsstr, sleg_condstruct,
-    sleg_condstructlist, sleg_condvector, sleg_struct, sleg_structlist,
+    sleg_condstructlist, sleg_condvector, sleg_struct, sleg_structlist, tables,
 };
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::staged_texts::StagedTexts;
 use super::{
-    ChunkType, OpenTTDRustSaveLoadStatus, OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion,
-    Status, VarTypes, corrupt, get_struct_list_length, iterate_array, set_array_index,
-    set_struct_list_length, shared_services, version_before,
+    OpenTTDRustSaveLoadStatus, OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status,
+    VarTypes, corrupt, get_struct_list_length, next_row, set_array_index, set_struct_list_length,
+    shared_services, version_before,
 };
 use crate::base_station_base::{self, Station};
 use crate::bitmath_func::{gb, has_bit};
@@ -444,23 +444,6 @@ struct CompanyOldAI {
     num_build_rec: u8,
 }
 
-/// The common members of a company's struct handler: its tables and its load description.
-macro_rules! descriptions {
-    ($description:expr, $compat:expr) => {
-        fn description(&self) -> &'static [SaveLoad] {
-            $description
-        }
-
-        fn compat_description(&self) -> &'static [SaveLoadCompat] {
-            $compat
-        }
-
-        fn load_description(&self) -> &LoadDescription {
-            &self.0
-        }
-    };
-}
-
 /// `SlCompanyOldAIBuildRec`: the build records of a [`CompanyOldAI`], which are skipped.
 struct SlCompanyOldAIBuildRec(LoadDescription);
 static SL_COMPANY_OLD_AI_BUILD_REC: SlCompanyOldAIBuildRec =
@@ -489,7 +472,7 @@ impl StructHandler for SlCompanyOldAIBuildRec {
         self.load(services, object)
     }
 
-    descriptions!(&[], &COMPANY_OLD_AI_BUILDREC_COMPAT);
+    tables!(&[], &COMPANY_OLD_AI_BUILDREC_COMPAT);
 }
 
 /// `SlCompanyOldAI`: the state of the AI of old savegames, which is skipped.
@@ -561,7 +544,7 @@ impl StructHandler for SlCompanyOldAI {
         self.load(services, object)
     }
 
-    descriptions!(&COMPANY_OLD_AI_DESC, &COMPANY_OLD_AI_COMPAT);
+    tables!(&COMPANY_OLD_AI_DESC, &COMPANY_OLD_AI_COMPAT);
 }
 
 /// `SlCompanySettings`: a company's `settings` and the head of its renewal list.
@@ -677,7 +660,7 @@ impl StructHandler for SlCompanySettings {
         self.load(services, object)
     }
 
-    descriptions!(&COMPANY_SETTINGS_DESC, &COMPANY_SETTINGS_COMPAT);
+    tables!(&COMPANY_SETTINGS_DESC, &COMPANY_SETTINGS_COMPAT);
 }
 
 /// `SlCompanyEconomy`: the economy of a company's current quarter.
@@ -814,7 +797,7 @@ impl StructHandler for SlCompanyEconomy {
         self.load(services, object)
     }
 
-    descriptions!(&COMPANY_ECONOMY_DESC, &COMPANY_ECONOMY_COMPAT);
+    tables!(&COMPANY_ECONOMY_DESC, &COMPANY_ECONOMY_COMPAT);
 }
 
 /// `SlCompanyOldEconomy`: the economies of a company's last quarters.
@@ -862,7 +845,7 @@ impl StructHandler for SlCompanyOldEconomy {
         self.load(services, object)
     }
 
-    descriptions!(&COMPANY_ECONOMY_DESC, &COMPANY_ECONOMY_COMPAT);
+    tables!(&COMPANY_ECONOMY_DESC, &COMPANY_ECONOMY_COMPAT);
 }
 
 /// `SlCompanyLiveries`: a company's liveries.
@@ -995,7 +978,7 @@ impl StructHandler for SlCompanyLiveries {
         self.load(services, object)
     }
 
-    descriptions!(&COMPANY_LIVERIES_DESC, &COMPANY_LIVERIES_COMPAT);
+    tables!(&COMPANY_LIVERIES_DESC, &COMPANY_LIVERIES_COMPAT);
 }
 
 /// `SlAllowListData`: the keys of a company's allow list.
@@ -1037,7 +1020,7 @@ impl StructHandler for SlAllowListData {
         self.load(services, object)
     }
 
-    descriptions!(&ALLOW_LIST_DATA_DESC, &[]);
+    tables!(&ALLOW_LIST_DATA_DESC, &[]);
 }
 
 /// Original field order for `_company_desc`.
@@ -1500,13 +1483,7 @@ pub(super) struct PlyrChunkHandler;
 pub(super) static PLYR: PlyrChunkHandler = PlyrChunkHandler;
 
 impl RustChunkHandler for PlyrChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"PLYR")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"PLYR", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let row = CompanyRow::new();
@@ -1525,11 +1502,7 @@ impl RustChunkHandler for PlyrChunkHandler {
         let slt = sl_compat_table_header(services, &row.description(), &COMPANY_SL_COMPAT)?;
         let s = crate::command_post::company(shared_services(services));
 
-        loop {
-            let index = iterate_array(services)?;
-            if index == -1 {
-                break;
-            }
+        while let Some(index) = next_row(services)? {
             let c = new_company_at(s, index).map_err(corrupt)?;
             row.load(services, c, &slt)?;
             set_company_colour(c.index(), c.colour());
@@ -1537,19 +1510,11 @@ impl RustChunkHandler for PlyrChunkHandler {
         Ok(())
     }
 
-    #[expect(
-        clippy::cast_sign_loss,
-        reason = "the map's `uint` key of the `int` array index"
-    )]
     fn load_check(&self, services: &OpenTTDSaveLoadServices, _len: usize) -> Status {
         let row = CompanyRow::new();
         let slt = sl_compat_table_header(services, &row.description(), &COMPANY_SL_COMPAT)?;
 
-        loop {
-            let index = iterate_array(services)?;
-            if index == -1 {
-                break;
-            }
+        while let Some(index) = next_row(services)? {
             let mut company: Box<Company> = Box::default();
             row.load(services, CompanyRef(&raw mut *company), &slt)?;
 

@@ -2503,9 +2503,6 @@ mod registry_tests {
     /// registry.
     #[test]
     fn the_type_registry_is_ascending_and_cleared_before_the_build_data() {
-        let _lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _industries = record::fixture::TestIndustries::new();
         let [kind, other] = [3, 4].map(IndustryType::from_base);
         let ids = |kind| -> Vec<u16> {
@@ -2527,7 +2524,7 @@ mod registry_tests {
 
         industry_build_data_reset();
         let b = build_fields();
-        // SAFETY: The builder's own fields, under the test's lock.
+        // SAFETY: The builder's own fields, in a process with one test.
         unsafe {
             assert_eq!((*b).wanted_inds, 3 << 16);
             (*b).sound_tile = 7;
@@ -2600,7 +2597,6 @@ mod delivery_tests {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryControlFlag(u8);
 
-#[allow(non_upper_case_globals)]
 impl IndustryControlFlag {
     /// Ignore rolls to decrease when evaluating industry production changes.
     pub const NoProductionDecrease: Self = Self(0);
@@ -2769,15 +2765,7 @@ mod production_policy_tests {
     /// The tables the news of an industry reach.
     fn news_services() -> Services {
         use crate::test_tables::{unreachable1, unreachable3, unreachable4};
-        crate::map_func::fixture::set(
-            crate::map_func::TileTypeAllocation {
-                base: ptr::null(),
-                extended: ptr::null(),
-                count: 0,
-                assertions: true,
-            },
-            6,
-        );
+        crate::map_func::fixture::without_tiles(6, 0, true);
         let shared = Box::leak(Box::new(crate::services::Services {
             station_catchment: catchment,
             map: crate::map_func::fixture::statics(),
@@ -3246,7 +3234,6 @@ mod production_policy_tests {
     /// spec whose behaviour and root group the case sets.
     #[test]
     fn production_callback_matches_complete_original_corpus() {
-        let _temp_store = newgrf_spritegroup::temp_store_lock();
         let shared = crate::services::Services {
             station_catchment: catchment,
             sprite_groups: production_table,

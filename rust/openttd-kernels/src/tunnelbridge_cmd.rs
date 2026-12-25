@@ -423,11 +423,7 @@ impl<'a> Ctx<'a> {
     }
     /// `AddSideToSignalBuffer`.
     fn add_side_to_signal_buffer(&self, tile: TileIndex, side: DiagDirection, owner: Owner) {
-        crate::signal::Context {
-            shared: self.rail.shared,
-            native: self.rail.signal,
-        }
-        .add_side_to_signal_buffer(tile, side, owner);
+        crate::signal::Signals::new(self.shared).add_side_to_signal_buffer(tile, side, owner);
     }
     /// The path reservation context of the train table.
     fn reservation(&self) -> crate::train_reservation::Game<'_> {
@@ -2113,10 +2109,6 @@ mod tests {
     use super::*;
     #[test]
     fn tunnel_output_is_shared_with_the_gui_thread() {
-        // A test that builds a tunnel under this lock writes the same value.
-        let _lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let before = BUILD_TUNNEL_ENDTILE.swap(0x1234_5678, Ordering::Relaxed);
         let value = std::thread::spawn(|| {
             assert_eq!(openttd_rust_tunnel_endtile(), 0x1234_5678);

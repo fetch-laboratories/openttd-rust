@@ -47,7 +47,6 @@
 #include "game/game.hpp"
 #include "goal_base.h"
 #include "story_base.h"
-#include "linkgraph/refresh.h"
 #include "company_cmd.h"
 #include "economy_cmd.h"
 #include "vehicle_cmd.h"

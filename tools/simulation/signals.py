@@ -130,11 +130,10 @@ def boundary_profile(counts: dict[str, int] | None) -> dict[str, Any] | None:
         for name in (
             "entries",
             "services",
-            "context_acquisitions",
             "occupancy_accessors",
         )
     )
-    copied = counts["bytes"] + counts["context_bytes"] + counts["occupancy_accessors"]
+    copied = counts["bytes"] + counts["occupancy_accessors"]
     return {
         "counts": counts,
         "total_crossings": total,
@@ -154,7 +153,7 @@ def boundary_profile(counts: dict[str, int] | None) -> dict[str, Any] | None:
         "returned_bytes_per_update": copied / counts["updates"]
         if counts["updates"]
         else None,
-        "scope": "ordinary facade entries, signal world services, context acquisitions through the native GetRustSignalContext getter (signal::context reads the command tables uncounted), direct occupancy GetTrack reads; returned typed records/context/scalars include padding; excludes call arguments and witness reporting; counters disabled during timing",
+        "scope": "ordinary facade entries, signal world services, direct occupancy GetTrack reads; returned typed records/scalars include padding; excludes call arguments and witness reporting; counters disabled during timing",
     }
 
 

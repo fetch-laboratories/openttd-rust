@@ -820,7 +820,6 @@ mod tests {
     use super::{CYapfRoad, CYapfRoadNode, Input, road_input};
     use crate::direction_type::DiagDirection;
     use crate::map_func::fixture::TestMap;
-    use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
     use crate::nodelist::NodeList;
     use crate::order_type::OrderType;
     use crate::services::Services;
@@ -862,15 +861,7 @@ mod tests {
     /// A 64 by 64 map with an empty allocation, with recorded native
     /// assertions. The tables live for the test process.
     fn shared() -> Services {
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: ptr::null(),
-                extended: ptr::null(),
-                count: 0,
-                assertions: true,
-            },
-            6,
-        );
+        crate::map_func::fixture::without_tiles(6, 0, true);
         crate::services_assert::clear_failures();
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             ..crate::test_tables::MOVEMENT
@@ -1099,11 +1090,7 @@ mod tests {
 
     #[test]
     fn lowered_child_estimate_records_pf_calc_estimate_assertion() {
-        if crate::services_assert::isolate_test_record(
-            "road_yapf::tests::lowered_child_estimate_records_pf_calc_estimate_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let s = shared();
         let mut pf = search(&s, input());
         pf.dest_tile = TileIndex::from_base(40 + 40 * 64);
@@ -1134,40 +1121,10 @@ mod tests {
 
     #[test]
     fn best_origin_node_on_another_tile_records_choose_road_track_assertion() {
-        if crate::services_assert::isolate_test_record(
-            "road_yapf::tests::best_origin_node_on_another_tile_records_choose_road_track_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let s = shared();
         // A zeroed 64 by 64 map: every tile is `MP_CLEAR`.
-        let base: Vec<_> = (0..4096)
-            .map(|_| BaseTileLayout {
-                r#type: 0,
-                height: 0,
-                m2: 0,
-                m1: 0,
-                m3: 0,
-                m4: 0,
-                m5: 0,
-            })
-            .collect();
-        let extended: Vec<_> = (0..4096)
-            .map(|_| ExtendedTileLayout {
-                m6: 0,
-                m7: 0,
-                m8: 0,
-            })
-            .collect();
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: base.as_ptr(),
-                extended: extended.as_ptr(),
-                count: 4096,
-                assertions: true,
-            },
-            6,
-        );
+        crate::map_func::fixture::install(6, 4096, 4096, true, |_, _| {});
         let mut pf = search_to(&s, input(), OrderType::OT_GOTO_STATION, 0);
         let mut state = crate::road::State::default();
         // A destination origin node on tile 2, where the vehicle's next tile is
@@ -1195,8 +1152,6 @@ mod tests {
         assert_eq!(td, Trackdir::TRACKDIR_X_NE);
         assert_eq!(crate::services_assert::failure_count(), 1);
         assert!(state.path.is_empty());
-        // Leave the thread's fixture map empty, as `shared` installs it.
-        shared();
     }
 
     /// `SetDestination` reads the live order: a waypoint order, whose stored type byte carries
@@ -1220,41 +1175,14 @@ mod tests {
         assert_eq!(pf.dest_tile, TileIndex::from_base(7));
         assert_eq!(pf.dest_trackdirs, TrackdirBits::INVALID_TRACKDIR_BIT);
         assert_eq!(crate::services_assert::failure_count(), 0);
-        // Leave the thread's fixture map empty, as `shared` installs it.
-        shared();
     }
-
-    const NOT_REACHED_EXIT: i32 = 86;
-    extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
-        std::process::exit(NOT_REACHED_EXIT);
-    }
-    extern "C" fn no_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {}
 
     #[test]
     fn closed_node_bettered_by_a_new_node_takes_the_native_unreachable_path() {
-        // The native unreachable path ends the process, so the search runs in a
-        // child whose `NOT_REACHED` service exits with a code the parent checks.
-        const NAME: &str = "road_yapf::tests::closed_node_bettered_by_a_new_node_takes_the_native_unreachable_path";
-        const CHILD: &str = "OPENTTD_ROAD_YAPF_NOT_REACHED_CHILD";
-        if std::env::var_os(CHILD).is_none() {
-            let status = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", NAME])
-                .env(CHILD, "1")
-                .env(crate::services_assert::ISOLATED_CHILD, "1")
-                .status()
-                .unwrap();
-            assert_eq!(status.code(), Some(NOT_REACHED_EXIT));
-            return;
-        }
-        let s: &'static Services = Box::leak(Box::new(Services {
-            not_reached,
-            ..shared()
-        }));
-        // SAFETY: The fixture's map statics belong to this thread, which runs every
-        // assertion in the child.
-        unsafe { crate::services_assert::bind_test_policy(no_assertion, s) };
+        crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
+        let s = shared();
         let destination = TileIndex::from_base(10 + 10 * 64);
-        let mut pf = search(s, input());
+        let mut pf = search(&s, input());
         pf.dest_tile = destination;
         pf.dest_trackdirs = TrackdirBits::INVALID_TRACKDIR_BIT;
         // A closed node keyed by the destination tile and the north-east exit.

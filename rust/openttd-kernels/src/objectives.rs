@@ -2021,26 +2021,20 @@ pub(crate) mod fixture {
         set_story_page_element_next_sort_value, set_story_page_next_sort_value,
         story_page_element_next_sort_value, story_page_next_sort_value,
     };
-    use std::sync::{MutexGuard, PoisonError};
 
-    /// The lock of the process-wide state over the five empty pools, which are cleaned, and
-    /// the two story counters restored, when this is dropped.
+    /// The five pools, empty at the start, which are cleaned, and the two story counters,
+    /// which are restored, when this is dropped.
     pub(crate) struct TestObjectives {
         counters: (u32, u32),
-        _lock: MutexGuard<'static, ()>,
     }
 
     impl TestObjectives {
         pub(crate) fn new() -> Self {
-            let lock = crate::town::tests::GLOBAL_LOCK
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
             Self {
                 counters: (
                     story_page_next_sort_value(),
                     story_page_element_next_sort_value(),
                 ),
-                _lock: lock,
             }
         }
 

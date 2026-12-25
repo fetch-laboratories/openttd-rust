@@ -32,7 +32,7 @@ use crate::engine_type::EngineID;
 use crate::gfx_type::{PalSpriteID, SpriteID};
 use crate::group_type::GroupID;
 use crate::industrytype::NativeVec;
-use crate::raw_field::{read_field, write_field};
+use crate::raw_field::{read_field, record_accessors, write_field};
 use crate::services::ByteSpan;
 use crate::services_assert::{native_assert, native_check};
 use crate::station_type::StationID;
@@ -53,7 +53,6 @@ pub const TILE_CORNER_DISTANCE: u32 = 128;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehState(u8);
 
-#[allow(non_upper_case_globals)]
 impl VehState {
     /// Vehicle is not visible.
     pub const Hidden: Self = Self(0);
@@ -979,33 +978,6 @@ pub(crate) fn orders(v: *mut crate::vehicle_base::VehicleRecord) -> *mut crate::
     crate::raw_field::read_field!(state, orders)
 }
 
-/// A reader and a store per named `VehicleRecord` field, each a field-sized load or store in
-/// place at the caller's observation point. `get` names a field Rust only reads, `set` one it
-/// only stores.
-macro_rules! record_accessors {
-    ($($(#[$doc:meta])* $kind:ident $field:ident $(, $set:ident)?: $type:ty;)*) => {
-        $(record_accessors!(@$kind $(#[$doc])* $field $(, $set)?: $type);)*
-    };
-    (@get $(#[$doc:meta])* $field:ident: $type:ty) => {
-        $(#[$doc])*
-        #[inline]
-        pub(crate) fn $field(self) -> $type {
-            read_field!(self.0.as_ptr(), $field)
-        }
-    };
-    (@set $(#[$doc:meta])* $field:ident, $set:ident: $type:ty) => {
-        $(#[$doc])*
-        #[inline]
-        pub(crate) fn $set(self, value: $type) {
-            write_field!(self.0.as_ptr(), $field, value);
-        }
-    };
-    (@both $(#[$doc:meta])* $field:ident, $set:ident: $type:ty) => {
-        record_accessors!(@get $(#[$doc])* $field: $type);
-        record_accessors!(@set #[doc = concat!("Store `Vehicle::", stringify!($field), "`.")] $field, $set: $type);
-    };
-}
-
 impl crate::vehicle::VehicleRef {
     /// `Vehicle::First`: get the first vehicle of this vehicle chain.
     pub(crate) fn first(self) -> Self {
@@ -1042,41 +1014,11 @@ impl crate::vehicle::VehicleRef {
     pub(crate) fn previous(self) -> Option<Self> {
         std::ptr::NonNull::new(read_field!(self.0.as_ptr(), previous)).map(Self)
     }
-    /// `hash_tile_next`: next vehicle in the tile location hash.
-    #[inline]
-    pub(crate) fn hash_tile_next(self) -> *mut VehicleRecord {
-        read_field!(self.0.as_ptr(), hash_tile_next)
-    }
-    /// `hash_tile_next = value`.
-    #[inline]
-    pub(crate) fn set_hash_tile_next(self, value: *mut VehicleRecord) {
-        write_field!(self.0.as_ptr(), hash_tile_next, value);
-    }
     /// `&hash_tile_next`, the address the successor's `hash_tile_prev` stores.
     #[inline]
     pub(crate) fn hash_tile_next_address(self) -> *mut *mut VehicleRecord {
         // SAFETY: The module's live record; the address forms no reference.
         unsafe { std::ptr::addr_of_mut!((*self.0.as_ptr()).hash_tile_next) }
-    }
-    /// `hash_tile_prev`: previous vehicle in the tile location hash.
-    #[inline]
-    pub(crate) fn hash_tile_prev(self) -> *mut *mut VehicleRecord {
-        read_field!(self.0.as_ptr(), hash_tile_prev)
-    }
-    /// `hash_tile_prev = value`.
-    #[inline]
-    pub(crate) fn set_hash_tile_prev(self, value: *mut *mut VehicleRecord) {
-        write_field!(self.0.as_ptr(), hash_tile_prev, value);
-    }
-    /// `hash_tile_current`: cache of the current hash chain.
-    #[inline]
-    pub(crate) fn hash_tile_current(self) -> *mut *mut VehicleRecord {
-        read_field!(self.0.as_ptr(), hash_tile_current)
-    }
-    /// `hash_tile_current = value`.
-    #[inline]
-    pub(crate) fn set_hash_tile_current(self, value: *mut *mut VehicleRecord) {
-        write_field!(self.0.as_ptr(), hash_tile_current, value);
     }
     /// `Vehicle::Move(n)` from a nullable record: get the vehicle at offset `n`
     /// of this vehicle chain, or null if the offset is out of bounds.
@@ -1265,10 +1207,6 @@ impl crate::vehicle::VehicleRef {
         // `OpenTTDRoadState` is the first field of the `#[repr(C)]` road owner.
         read_field!(self.0.as_ptr(), road).cast()
     }
-    /// The ground vehicle owner link; the record is a live train or road vehicle.
-    pub(crate) fn ground(self) -> *mut crate::ground_vehicle::GroundState {
-        read_field!(self.0.as_ptr(), ground)
-    }
     /// `Vehicle::GetGroundVehicleCache`: the ground vehicle cache, with the original's
     /// `IsGroundVehicle` assertion and the selected `Train::From` or `RoadVehicle::From` one.
     pub(crate) fn get_ground_vehicle_cache(self) -> GroundCacheRef {
@@ -1288,26 +1226,6 @@ impl crate::vehicle::VehicleRef {
     /// `GroundVehicle::gcache.cached_veh_length` of a live train or road vehicle.
     pub(crate) fn cached_veh_length(self) -> u8 {
         self.gcache().cached_veh_length()
-    }
-    /// The ship owner link; the record is a live ship.
-    pub(crate) fn ship(self) -> *mut crate::ship_control::ShipState {
-        read_field!(self.0.as_ptr(), ship)
-    }
-    /// The disaster owner link; the record is a live disaster vehicle.
-    pub(crate) fn disaster(self) -> *mut crate::disaster::State {
-        read_field!(self.0.as_ptr(), disaster)
-    }
-    /// The effect owner link; the record is a live effect vehicle.
-    pub(crate) fn effect(self) -> *mut crate::effect::State {
-        read_field!(self.0.as_ptr(), effect)
-    }
-    /// Store `Vehicle::acceleration`.
-    pub(crate) fn set_acceleration(self, value: u8) {
-        write_field!(self.0.as_ptr(), acceleration, value);
-    }
-    /// Store `Vehicle::sprite_cache.last_direction`.
-    pub(crate) fn set_sprite_cache_last_direction(self, value: Direction) {
-        write_field!(self.0.as_ptr(), sprite_cache_last_direction, value);
     }
     /// The aircraft owner link; the record is a live aircraft.
     pub(crate) fn aircraft_state(self) -> *mut crate::aircraft::AircraftState {
@@ -1392,11 +1310,6 @@ impl crate::vehicle::VehicleRef {
         ));
         /* date_of_last_service_newgrf is not updated here as it must stay stable
          * for vehicles outside of a depot. */
-    }
-    /// `Vehicle::index`.
-    #[inline]
-    pub(crate) fn index(self) -> VehicleID {
-        read_field!(self.0.as_ptr(), index)
     }
     /// `Vehicle::GetDisplayProfitLastYear`: gets the profit vehicle had last year. It can be
     /// sent into `SetDParam` for string processing.
@@ -1493,10 +1406,6 @@ impl crate::vehicle::VehicleRef {
         self.set_vehicle_flag(VehicleFlag::ServiceIntervalIsPercent, on);
     }
 
-    #[inline]
-    pub(crate) fn tile(self) -> TileIndex {
-        read_field!(self.0.as_ptr(), tile)
-    }
     /// `Vehicle::GetCargoTile`: the tile cargo is loaded or unloaded on, which is the vehicle's
     /// own tile; `Aircraft::GetCargoTile` overrides it with the first part's (`First()->tile`).
     pub(crate) fn get_cargo_tile(self) -> TileIndex {
@@ -1546,45 +1455,6 @@ impl crate::vehicle::VehicleRef {
             _ => ExpensesType::EXPENSES_OTHER,
         }
     }
-    #[inline]
-    pub(crate) fn set_tile(self, value: TileIndex) {
-        write_field!(self.0.as_ptr(), tile, value);
-    }
-    #[inline]
-    pub(crate) fn dest_tile(self) -> TileIndex {
-        read_field!(self.0.as_ptr(), dest_tile)
-    }
-    #[inline]
-    pub(crate) fn set_dest_tile(self, value: TileIndex) {
-        write_field!(self.0.as_ptr(), dest_tile, value);
-    }
-    #[inline]
-    pub(crate) fn motion_counter(self) -> u32 {
-        read_field!(self.0.as_ptr(), motion_counter)
-    }
-    /// Store `Vehicle::motion_counter`: counter to occasionally play a vehicle sound.
-    #[inline]
-    pub(crate) fn set_motion_counter(self, value: u32) {
-        write_field!(self.0.as_ptr(), motion_counter, value);
-    }
-    pub(crate) fn x_pos(self) -> i32 {
-        read_field!(self.0.as_ptr(), x_pos)
-    }
-    pub(crate) fn set_x_pos(self, value: i32) {
-        write_field!(self.0.as_ptr(), x_pos, value);
-    }
-    pub(crate) fn y_pos(self) -> i32 {
-        read_field!(self.0.as_ptr(), y_pos)
-    }
-    pub(crate) fn set_y_pos(self, value: i32) {
-        write_field!(self.0.as_ptr(), y_pos, value);
-    }
-    pub(crate) fn z_pos(self) -> i32 {
-        read_field!(self.0.as_ptr(), z_pos)
-    }
-    pub(crate) fn set_z_pos(self, value: i32) {
-        write_field!(self.0.as_ptr(), z_pos, value);
-    }
     /// Store `x_pos`, then `y_pos`.
     pub(crate) fn set_xy(self, x: i32, y: i32) {
         self.set_x_pos(x);
@@ -1595,158 +1465,66 @@ impl crate::vehicle::VehicleRef {
         self.set_xy(x, y);
         self.set_z_pos(z);
     }
-    #[inline]
-    pub(crate) fn engine_type(self) -> EngineID {
-        read_field!(self.0.as_ptr(), engine_type)
-    }
-    #[inline]
-    pub(crate) fn set_engine_type(self, value: EngineID) {
-        write_field!(self.0.as_ptr(), engine_type, value);
-    }
-    pub(crate) fn cur_speed(self) -> u16 {
-        read_field!(self.0.as_ptr(), cur_speed)
-    }
-    pub(crate) fn set_cur_speed(self, value: u16) {
-        write_field!(self.0.as_ptr(), cur_speed, value);
-    }
-    pub(crate) fn cargo_cap(self) -> u16 {
-        read_field!(self.0.as_ptr(), cargo_cap)
-    }
-    pub(crate) fn set_cargo_cap(self, value: u16) {
-        write_field!(self.0.as_ptr(), cargo_cap, value);
-    }
     /// `&Vehicle::cargo_cap`, the live field a caller passes as an output that callbacks may
     /// read between its writes.
     pub(crate) fn cargo_cap_address(self) -> *mut u16 {
         // SAFETY: The record is live (the type's contract); this takes the field's address.
         unsafe { std::ptr::addr_of_mut!((*self.0.as_ptr()).cargo_cap) }
     }
-    pub(crate) fn refit_cap(self) -> u16 {
-        read_field!(self.0.as_ptr(), refit_cap)
-    }
-    pub(crate) fn set_refit_cap(self, value: u16) {
-        write_field!(self.0.as_ptr(), refit_cap, value);
-    }
-    #[inline]
-    pub(crate) fn last_station_visited(self) -> StationID {
-        read_field!(self.0.as_ptr(), last_station_visited)
-    }
-    #[inline]
-    pub(crate) fn set_last_station_visited(self, value: StationID) {
-        write_field!(self.0.as_ptr(), last_station_visited, value);
-    }
-    pub(crate) fn cached_max_speed(self) -> u16 {
-        read_field!(self.0.as_ptr(), cached_max_speed)
-    }
-    pub(crate) fn set_cached_max_speed(self, value: u16) {
-        write_field!(self.0.as_ptr(), cached_max_speed, value);
-    }
-    /// `Vehicle::vcache.cached_cargo_age_period`: number of ticks before carried cargo is
-    /// aged.
-    #[inline]
-    pub(crate) fn cached_cargo_age_period(self) -> u16 {
-        read_field!(self.0.as_ptr(), cached_cargo_age_period)
-    }
-    pub(crate) fn set_cached_cargo_age_period(self, value: u16) {
-        write_field!(self.0.as_ptr(), cached_cargo_age_period, value);
-    }
-    /// `Vehicle::cargo_age_counter`: ticks till cargo is aged next.
-    #[inline]
-    pub(crate) fn cargo_age_counter(self) -> u16 {
-        read_field!(self.0.as_ptr(), cargo_age_counter)
-    }
-    /// Store `Vehicle::cargo_age_counter`.
-    #[inline]
-    pub(crate) fn set_cargo_age_counter(self, value: u16) {
-        write_field!(self.0.as_ptr(), cargo_age_counter, value);
-    }
-    /// `&v->cargo`: the cargo this vehicle is carrying.
-    #[inline]
-    pub(crate) fn cargo(self) -> *mut VehicleCargoList {
-        read_field!(self.0.as_ptr(), cargo)
-    }
-    #[inline]
-    pub(crate) fn r#type(self) -> VehicleType {
-        read_field!(self.0.as_ptr(), r#type)
-    }
-    pub(crate) fn subtype(self) -> u8 {
-        read_field!(self.0.as_ptr(), subtype)
-    }
-    pub(crate) fn set_subtype(self, value: u8) {
-        write_field!(self.0.as_ptr(), subtype, value);
-    }
-    #[inline]
-    pub(crate) fn owner(self) -> Owner {
-        read_field!(self.0.as_ptr(), owner)
-    }
-    #[inline]
-    pub(crate) fn set_owner(self, value: Owner) {
-        write_field!(self.0.as_ptr(), owner, value);
-    }
-    #[inline]
-    pub(crate) fn direction(self) -> Direction {
-        read_field!(self.0.as_ptr(), direction)
-    }
-    #[inline]
-    pub(crate) fn set_direction(self, value: Direction) {
-        write_field!(self.0.as_ptr(), direction, value);
-    }
-    #[inline]
-    pub(crate) fn vehstatus(self) -> VehStates {
-        read_field!(self.0.as_ptr(), vehstatus)
-    }
-    #[inline]
-    pub(crate) fn set_vehstatus(self, value: VehStates) {
-        write_field!(self.0.as_ptr(), vehstatus, value);
-    }
-    pub(crate) fn subspeed(self) -> u8 {
-        read_field!(self.0.as_ptr(), subspeed)
-    }
-    pub(crate) fn set_subspeed(self, value: u8) {
-        write_field!(self.0.as_ptr(), subspeed, value);
-    }
-    pub(crate) fn acceleration(self) -> u8 {
-        read_field!(self.0.as_ptr(), acceleration)
-    }
-    pub(crate) fn progress(self) -> u8 {
-        read_field!(self.0.as_ptr(), progress)
-    }
-    pub(crate) fn set_progress(self, value: u8) {
-        write_field!(self.0.as_ptr(), progress, value);
-    }
-    pub(crate) fn tick_counter(self) -> u8 {
-        read_field!(self.0.as_ptr(), tick_counter)
-    }
-    pub(crate) fn set_tick_counter(self, value: u8) {
-        write_field!(self.0.as_ptr(), tick_counter, value);
-    }
-    pub(crate) fn running_ticks(self) -> u8 {
-        read_field!(self.0.as_ptr(), running_ticks)
-    }
-    pub(crate) fn set_running_ticks(self, value: u8) {
-        write_field!(self.0.as_ptr(), running_ticks, value);
-    }
-    pub(crate) fn day_counter(self) -> u8 {
-        read_field!(self.0.as_ptr(), day_counter)
-    }
-    pub(crate) fn set_day_counter(self, value: u8) {
-        write_field!(self.0.as_ptr(), day_counter, value);
-    }
-    pub(crate) fn breakdown_ctr(self) -> u8 {
-        read_field!(self.0.as_ptr(), breakdown_ctr)
-    }
-    pub(crate) fn set_breakdown_ctr(self, value: u8) {
-        write_field!(self.0.as_ptr(), breakdown_ctr, value);
-    }
 }
 
-#[expect(
-    unsafe_code,
-    reason = "each accessor reads or writes the live record's field in place"
-)]
 impl crate::vehicle::VehicleRef {
     // `Vehicle` members of the record, each read and stored in place.
     record_accessors! {
+        self => self.0.as_ptr();
+        /// `hash_tile_next`: next vehicle in the tile location hash.
+        both hash_tile_next, set_hash_tile_next: *mut VehicleRecord;
+        /// `hash_tile_prev`: previous vehicle in the tile location hash.
+        both hash_tile_prev, set_hash_tile_prev: *mut *mut VehicleRecord;
+        /// `hash_tile_current`: cache of the current hash chain.
+        both hash_tile_current, set_hash_tile_current: *mut *mut VehicleRecord;
+        /// The ground vehicle owner link; the record is a live train or road vehicle.
+        get ground: *mut crate::ground_vehicle::GroundState;
+        /// The ship owner link; the record is a live ship.
+        get ship: *mut crate::ship_control::ShipState;
+        /// The disaster owner link; the record is a live disaster vehicle.
+        get disaster: *mut crate::disaster::State;
+        /// The effect owner link; the record is a live effect vehicle.
+        get effect: *mut crate::effect::State;
+        both acceleration, set_acceleration: u8;
+        set sprite_cache_last_direction, set_sprite_cache_last_direction: Direction;
+        get index: VehicleID;
+        both tile, set_tile: TileIndex;
+        both dest_tile, set_dest_tile: TileIndex;
+        /// `Vehicle::motion_counter`: counter to occasionally play a vehicle sound.
+        both motion_counter, set_motion_counter: u32;
+        both x_pos, set_x_pos: i32;
+        both y_pos, set_y_pos: i32;
+        both z_pos, set_z_pos: i32;
+        both engine_type, set_engine_type: EngineID;
+        both cur_speed, set_cur_speed: u16;
+        both cargo_cap, set_cargo_cap: u16;
+        both refit_cap, set_refit_cap: u16;
+        both last_station_visited, set_last_station_visited: StationID;
+        both cached_max_speed, set_cached_max_speed: u16;
+        /// `Vehicle::vcache.cached_cargo_age_period`: number of ticks before carried cargo is
+        /// aged.
+        both cached_cargo_age_period, set_cached_cargo_age_period: u16;
+        /// `Vehicle::cargo_age_counter`: ticks till cargo is aged next.
+        both cargo_age_counter, set_cargo_age_counter: u16;
+        /// `&v->cargo`: the cargo this vehicle is carrying.
+        get cargo: *mut VehicleCargoList;
+        get r#type: VehicleType;
+        both subtype, set_subtype: u8;
+        both owner, set_owner: Owner;
+        both direction, set_direction: Direction;
+        both vehstatus, set_vehstatus: VehStates;
+        both subspeed, set_subspeed: u8;
+        both progress, set_progress: u8;
+        both tick_counter, set_tick_counter: u8;
+        both running_ticks, set_running_ticks: u8;
+        both day_counter, set_day_counter: u8;
+        both breakdown_ctr, set_breakdown_ctr: u8;
         /// `Vehicle::profit_this_year`: profit this year << 8, low 8 bits are fract.
         both profit_this_year, set_profit_this_year: i64;
         /// `Vehicle::profit_last_year`: profit last year << 8, low 8 bits are fract.
@@ -1898,46 +1676,17 @@ impl GroundCacheRef {
         // SAFETY: Ground shells bind a live owner before controller entries.
         Self(unsafe { std::ptr::addr_of_mut!((*ground).cache) })
     }
-    /// `gcache.cached_power`.
-    pub(crate) fn cached_power(self) -> u32 {
-        read_field!(self.0, cached_power)
-    }
-    /// `gcache.cached_weight`.
-    pub(crate) fn cached_weight(self) -> u32 {
-        read_field!(self.0, cached_weight)
-    }
-    /// `gcache.cached_veh_length`.
-    pub(crate) fn cached_veh_length(self) -> u8 {
-        read_field!(self.0, cached_veh_length)
-    }
-    /// `gcache.cached_veh_length = value`.
-    pub(crate) fn set_cached_veh_length(self, value: u8) {
-        write_field!(self.0, cached_veh_length, value);
-    }
-    /// `gcache.cached_total_length`.
-    pub(crate) fn cached_total_length(self) -> u16 {
-        read_field!(self.0, cached_total_length)
-    }
-    /// `gcache.cached_total_length = value`.
-    pub(crate) fn set_cached_total_length(self, value: u16) {
-        write_field!(self.0, cached_total_length, value);
-    }
-    /// `gcache.last_speed`: the last speed we did display, so we only have to redraw when this
-    /// changes.
-    pub(crate) fn last_speed(self) -> u16 {
-        read_field!(self.0, last_speed)
-    }
-    /// `gcache.cached_max_track_speed`.
-    pub(crate) fn cached_max_track_speed(self) -> u16 {
-        read_field!(self.0, cached_max_track_speed)
-    }
-    /// `gcache.first_engine`.
-    pub(crate) fn first_engine(self) -> EngineID {
-        EngineID::from_base(read_field!(self.0, first_engine))
-    }
-    /// `gcache.first_engine = value`.
-    pub(crate) fn set_first_engine(self, value: EngineID) {
-        write_field!(self.0, first_engine, value.base());
+    record_accessors! {
+        self => self.0;
+        get cached_power: u32;
+        get cached_weight: u32;
+        both cached_veh_length, set_cached_veh_length: u8;
+        both cached_total_length, set_cached_total_length: u16;
+        /// `gcache.last_speed`: the last speed we did display, so we only have to redraw when this
+        /// changes.
+        get last_speed: u16;
+        get cached_max_track_speed: u16;
+        both first_engine, set_first_engine: EngineID as base;
     }
 }
 
@@ -1945,14 +1694,6 @@ impl GroundCacheRef {
 mod record_tests {
     use super::*;
     use crate::vehicle::VehicleRef;
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    /// Failed native assertions seen by `record_failure` in this test process.
-    static FAILED: AtomicU32 = AtomicU32::new(0);
-
-    extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        FAILED.fetch_add(1, Ordering::SeqCst);
-    }
 
     extern "C" fn exit_on_any_call(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         std::process::exit(87);
@@ -2335,23 +2076,18 @@ mod record_tests {
     /// `Next()`.
     #[test]
     fn next_articulated_part_asserts_that_one_follows() {
-        if crate::services_assert::isolate_test_check(
-            "vehicle_base::record_tests::next_articulated_part_asserts_that_one_follows",
-            record_failure,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let articulated = crate::ground_vehicle::set_articulated_part(0);
         let records = chain(&[0, articulated, 0]);
         let [engine, part, wagon] = records[..] else {
             unreachable!()
         };
         assert_eq!(engine.get_next_articulated_part(), Some(part));
-        assert_eq!(FAILED.load(Ordering::SeqCst), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
         assert_eq!(part.get_next_articulated_part(), Some(wagon));
-        assert_eq!(FAILED.load(Ordering::SeqCst), 1);
+        assert_eq!(crate::services_assert::failure_count(), 1);
         assert_eq!(wagon.get_next_articulated_part(), None);
-        assert_eq!(FAILED.load(Ordering::SeqCst), 2);
+        assert_eq!(crate::services_assert::failure_count(), 2);
         release(records);
     }
 
@@ -2359,11 +2095,7 @@ mod record_tests {
     /// vehicle to itself reaches the native assertion, which here ends the process.
     #[test]
     fn set_next_asserts_against_a_self_link() {
-        if crate::services_assert::isolate_test_exit(
-            "vehicle_base::record_tests::set_next_asserts_against_a_self_link",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let records = chain(&[0]);
         // SAFETY: The record stays live; the failed assertion ends the process.
         unsafe { set_next(records[0].0.as_ptr(), records[0].0.as_ptr()) };
@@ -2373,12 +2105,7 @@ mod record_tests {
     /// Linking two distinct vehicles makes no assertion call.
     #[test]
     fn set_next_of_distinct_vehicles_makes_no_assertion_call() {
-        if crate::services_assert::isolate_test_check(
-            "vehicle_base::record_tests::set_next_of_distinct_vehicles_makes_no_assertion_call",
-            exit_on_any_call,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, exit_on_any_call);
         let records = chain(&[0, 0]);
         assert_eq!(records[0].next(), Some(records[1]));
         release(records);

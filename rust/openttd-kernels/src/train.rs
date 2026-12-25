@@ -83,10 +83,6 @@ use std::mem::MaybeUninit;
 pub struct VehicleRailFlag(u8);
 crate::enum_type::impl_underlying!(VehicleRailFlag, u8; from_underlying);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerator names of the original VehicleRailFlag (train.h)"
-)]
 impl VehicleRailFlag {
     /// Train is slowing down to reverse.
     pub const Reversing: Self = Self(0);
@@ -136,10 +132,6 @@ impl TrainForceProceeding {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConsistChangeFlag(u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerator names of the original ConsistChangeFlag (train.h)"
-)]
 impl ConsistChangeFlag {
     /// Allow vehicles to change length.
     pub const Length: Self = Self(0);
@@ -557,7 +549,7 @@ impl<'a> Game<'a> {
         &self.reservation
     }
     /// The signal update context.
-    fn signals(&self) -> crate::signal::Context {
+    fn signals(&self) -> crate::signal::Signals<'_> {
         self.reservation.signals()
     }
     /// `v->GetEngine()`.
@@ -4287,17 +4279,6 @@ pub unsafe extern "C" fn openttd_rust_train_consist_changed(
     services: *const Services,
 ) {
     entry_game!(leaves, services).consist_changed(v, ConsistChangeFlags(allowed_changes));
-}
-/// `Train::GetCurrentMaxSpeed`.
-/// # Safety
-/// As [`openttd_rust_train_consist_changed`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_train_current_max_speed(
-    v: Handle,
-    leaves: *const Leaves,
-    services: *const Services,
-) -> i32 {
-    entry_game!(leaves, services).get_current_max_speed(v)
 }
 /// `Train::Tick`, for the scheduler's dispatch over a live train.
 pub(crate) fn tick(id: Handle, leaves: &Leaves, services: &Services) -> bool {

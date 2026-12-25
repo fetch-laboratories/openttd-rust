@@ -3212,9 +3212,6 @@ mod tests {
     /// changes them: their callers count.
     #[test]
     fn type_counts_wrap_and_ignore_the_pool() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let objects = crate::object_base::fixture::TestObjects::new();
         reset_type_counts();
         let last = ObjectType::from_base(63999);
@@ -3233,9 +3230,6 @@ mod tests {
 
     #[test]
     fn process_counts_and_nested_industry_tunnel_scratch_follow_source_scope() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         reset_type_counts();
         dec_type_count(ObjectType::from_base(63999));
         assert_eq!(get_type_count(ObjectType::from_base(63999)), u16::MAX);

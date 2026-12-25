@@ -5,13 +5,12 @@
 //! ID's width before the pool tests it.
 #![deny(unsafe_code)]
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{SaveLoad, SaveLoadCompat, slc_var, sle_condvar, sle_var};
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt, iterate_array,
-    set_array_index,
+    OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt, next_row, set_array_index,
 };
 use crate::subsidy_base::{SUBSIDY_POOL, Subsidy};
 use crate::subsidy_type::SubsidyID;
@@ -107,13 +106,7 @@ pub(super) struct SubsChunkHandler;
 pub(super) static SUBS: SubsChunkHandler = SubsChunkHandler;
 
 impl RustChunkHandler for SubsChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"SUBS")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"SUBS", CH_TABLE);
 
     #[expect(unsafe_code, reason = "reads the live subsidy's index")]
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
@@ -127,19 +120,10 @@ impl RustChunkHandler for SubsChunkHandler {
         Ok(())
     }
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "SubsidyID(index) converts the int to uint16_t"
-    )]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(services, &SUBSIDIES_DESC, &SUBSIDIES_SL_COMPAT)?;
 
-        loop {
-            let index = iterate_array(services)?;
-            if index == -1 {
-                break;
-            }
+        while let Some(index) = next_row(services)? {
             let s = SUBSIDY_POOL
                 .allocate_at(SubsidyID::from_base(index as u16), Subsidy::new)
                 .map_err(corrupt)?;

@@ -38,7 +38,6 @@ mod tests {
     /// the shift.
     #[test]
     fn station_maintenance_cost_follows_the_original_formula() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let saved = price(Price::PR_INFRASTRUCTURE_STATION);
         let cost = |price: i64, num: u32| {
             set_price(Price::PR_INFRASTRUCTURE_STATION, price);

@@ -51,9 +51,8 @@ TEST_CASE("Company economy - canonical owner layouts")
 	CHECK(AbiServicesComplete(GetRustCompanyIdentityServices()));
 }
 
-/* Native owned-by error encodings; the first playable company, service intervals and the
- * owned-by error and owner selection are company::control_tests (#736 F). Retires with the
- * native CommandCost string encoding. */
+/* Native owned-by error encodings; the owned-by error and owner selection are
+ * company::control_tests (#736 F). Retires with the native CommandCost string encoding. */
 TEST_CASE("Company control - native owned-by error encodings")
 {
 	REQUIRE(Company::GetNumItems() == 0);
@@ -70,43 +69,6 @@ TEST_CASE("Company control - native owned-by error encodings")
 			if (observer == 0) expected = owner == 3 ? GetEncodedString(STR_ERROR_OWNED_BY, STR_COMPANY_NAME, CompanyID(3)) : GetEncodedString(STR_ERROR_OWNED_BY, STR_COMPANY_SOMEONE, std::monostate{});
 			CHECK(error.GetEncodedMessage() == expected);
 		}
-	}
-	Map::Allocate(64, 64);
-	TileIndex tile = TileXY(20, 20);
-	SetTileType(tile, MP_CLEAR); SetTileOwner(tile, CompanyID(3));
-	_local_company = CompanyID(0);
-	auto tile_error = CheckTileOwnership(tile), owner_error = CheckOwnership(CompanyID(3), tile);
-	CHECK(tile_error.GetEncodedMessage() == owner_error.GetEncodedMessage());
-	CHECK(tile_error.GetErrorOwner() == CompanyID(3));
-}
-
-/* The company-or-client defaults choice goes through the native settings services, and each
- * type's interval is read from the native VehicleDefaultSettings record they return; the
- * per-type field selection and the ignored percent flag are company::control_tests (#736 F).
- * With no human company, GetFirstPlayableCompanyID's Company::CanAllocateItem grants the
- * allocation credit that the unindexed construction of the company it returns consumes. Retires with the native settings-table services
- * and the native company pool. */
-TEST_CASE("Company control - company or client service-interval defaults")
-{
-	REQUIRE(Company::GetNumItems() == 0);
-	AutoRestoreBackup<VehicleDefaultSettings> client(_settings_client.company.vehicle, {});
-	AutoRestoreBackup<GameMode> mode(_game_mode, GM_MENU);
-	CompanyID vacant = GetFirstPlayableCompanyID();
-	CHECK(vacant == CompanyID::Begin());
-#ifdef WITH_ASSERT
-	CHECK(_company_pool.descriptor->checked == 1);
-#endif
-	/* Pool::GetNew(size) asserts and consumes the credit; placement at an index would not. */
-	std::unique_ptr<Company> company(new Company(STR_SV_UNNAMED, false));
-	CHECK(company->index == vacant);
-#ifdef WITH_ASSERT
-	CHECK(_company_pool.descriptor->checked == 0);
-#endif
-	company->Record().settings.vehicle = {.servint_ispercent = false, .servint_trains = 0, .servint_roadveh = 121, .servint_aircraft = 65535, .servint_ships = 423};
-	_settings_client.company.vehicle = {.servint_ispercent = true, .servint_trains = 224, .servint_roadveh = 0, .servint_aircraft = 426, .servint_ships = 65535};
-	for (auto [type, company_interval, client_interval] : {std::tuple{VEH_TRAIN, 0, 224}, {VEH_ROAD, 121, 0}, {VEH_AIRCRAFT, 65535, 426}, {VEH_SHIP, 423, 65535}}) {
-		CHECK(CompanyServiceInterval(company.get(), type) == company_interval);
-		CHECK(CompanyServiceInterval(nullptr, type) == client_interval);
 	}
 }
 

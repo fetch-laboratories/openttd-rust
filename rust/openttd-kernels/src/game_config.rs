@@ -113,7 +113,7 @@ pub(crate) fn reset_game() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::script_config::tests::{free, registry, settings_script, statics};
+    use crate::script_config::tests::{free, registry, settings_script};
 
     /// `Game::ResetConfig`'s slots after a rescan replaced the script's info record: both
     /// slots link the new record, and the current game's reset hands it back for
@@ -124,7 +124,6 @@ mod tests {
         reason = "reads the slots' live records and the test's info records"
     )]
     fn reset_settings_relinks_both_slots_to_the_rescanned_info() {
-        let _statics = statics();
         reset_all();
         let old = settings_script(7, ScriptInfoKind::GAME_INFO, b"Story", 1);
         let before = registry(ScriptInfoKind::GAME_INFO, &[old]);

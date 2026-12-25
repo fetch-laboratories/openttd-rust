@@ -69,10 +69,6 @@ pub struct NativeEngine {
 pub struct EngineID(u16);
 crate::strong_typedef_type::impl_base!(EngineID, u16);
 crate::enum_type::impl_increment!(EngineID, u16; increment);
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (engine_type.h)"
-)]
 impl EngineID {
     /// Native invalid sentinel.
     pub const Invalid: Self = Self(u16::MAX);
@@ -118,10 +114,6 @@ impl EngineClass {
 pub struct VehicleAccelerationModel(u8);
 crate::enum_type::impl_underlying!(VehicleAccelerationModel, u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class VehicleAccelerationModel` (engine_type.h)"
-)]
 impl VehicleAccelerationModel {
     /// Default acceleration model.
     pub const Normal: Self = Self(0);
@@ -136,10 +128,6 @@ impl VehicleAccelerationModel {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ExtraEngineFlag(u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class ExtraEngineFlag` (engine_type.h)"
-)]
 impl ExtraEngineFlag {
     /// No 'new vehicle' news will be generated.
     pub const NoNews: Self = Self(0);
@@ -156,10 +144,6 @@ impl ExtraEngineFlag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EngineMiscFlag(u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class EngineMiscFlag` (engine_type.h)"
-)]
 impl EngineMiscFlag {
     /// Rail vehicle tilts in curves
     pub const RailTilts: Self = Self(0);
@@ -186,10 +170,6 @@ impl EngineMiscFlag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EngineFlag(u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class EngineFlag` (engine_type.h)"
-)]
 impl EngineFlag {
     /// This vehicle is available to everyone.
     pub const Available: Self = Self(0);
@@ -205,15 +185,10 @@ impl EngineFlag {
 pub struct ExtraEngineFlags(u8);
 crate::strong_typedef_type::impl_base!(ExtraEngineFlags, u8);
 
-impl ExtraEngineFlags {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Set containing the named element (the element is a bit position).
-    #[must_use]
-    pub const fn from_element(element: ExtraEngineFlag) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, element.0))
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    ExtraEngineFlags, ExtraEngineFlag, u8;
+    EMPTY, from_element, test, with
+);
 
 /// Native `EngineMiscFlags`, retaining every underlying `u8` value.
 #[repr(transparent)]
@@ -221,15 +196,10 @@ impl ExtraEngineFlags {
 pub struct EngineMiscFlags(u8);
 crate::strong_typedef_type::impl_base!(EngineMiscFlags, u8);
 
-impl EngineMiscFlags {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Set containing the named element (the element is a bit position).
-    #[must_use]
-    pub const fn from_element(element: EngineMiscFlag) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, element.0))
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    EngineMiscFlags, EngineMiscFlag, u8;
+    EMPTY, from_element, test, with
+);
 
 /// Native `EngineFlags`, retaining every underlying `u8` value.
 #[repr(transparent)]
@@ -237,69 +207,16 @@ impl EngineMiscFlags {
 pub struct EngineFlags(u8);
 crate::strong_typedef_type::impl_base!(EngineFlags, u8);
 
-impl EngineFlags {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Set containing the named element (the element is a bit position).
-    #[must_use]
-    pub const fn from_element(element: EngineFlag) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, element.0))
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    EngineFlags, EngineFlag, u8;
+    EMPTY, from_element, test, reset, with
+);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (engine_type.h)"
-)]
 impl EngineID {
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);
     /// Native `PoolID::End()`.
     pub const End: Self = Self(64000);
-}
-
-impl ExtraEngineFlags {
-    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: ExtraEngineFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-}
-
-impl EngineMiscFlags {
-    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: EngineMiscFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-}
-
-impl EngineFlags {
-    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: EngineFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-    /// Native `BaseBitSet::Reset`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn reset(self, element: EngineFlag) -> Self {
-        Self(crate::base_bitset_type::reset_u8(self.0, element.0))
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
 }
 
 crate::base_bitset_type::impl_bitset_ops!(ExtraEngineFlags);
@@ -313,7 +230,6 @@ crate::base_bitset_type::impl_bitset_ops!(EngineFlags);
 pub struct EngineDisplayFlag(u8);
 
 #[allow(
-    non_upper_case_globals,
     dead_code,
     reason = "the original's `EngineDisplayFlag` enumerator spellings (engine_base.h), its whole enum; Rust sets HasVariants and IsFolded only"
 )]
@@ -332,15 +248,10 @@ impl EngineDisplayFlag {
 pub struct EngineDisplayFlags(u8);
 crate::strong_typedef_type::impl_base!(EngineDisplayFlags, u8);
 
-impl EngineDisplayFlags {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Set containing the named element (the element is a bit position).
-    #[must_use]
-    pub const fn from_element(element: EngineDisplayFlag) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, element.0))
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    EngineDisplayFlags, EngineDisplayFlag, u8;
+    EMPTY, from_element
+);
 
 crate::base_bitset_type::impl_bitset_ops!(EngineDisplayFlags);
 
@@ -349,10 +260,6 @@ crate::base_bitset_type::impl_bitset_ops!(EngineDisplayFlags);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EngineNameContext(u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the original's `EngineNameContext` enumerator spellings"
-)]
 impl EngineNameContext {
     /// Name is shown in exclusive preview or newspaper.
     pub const PreviewNews: Self = Self(0x21);

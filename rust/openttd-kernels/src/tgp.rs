@@ -1256,38 +1256,19 @@ pub(crate) fn generate_terrain_perlin(world: &World<'_>, frame: *mut Frame) -> b
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    static FAILED_CHECKS: AtomicU32 = AtomicU32::new(0);
-    extern "C" fn count_failed_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        FAILED_CHECKS.fetch_add(1, Ordering::Relaxed);
-    }
 
     /// `AllocHeightMap` asserts that the height map is empty (`tgp.cpp:328`), and
     /// `HeightMapMakeHistogram` that each height lies within the bounds it is given
     /// (`tgp.cpp:452` and `:453`); generation never fails them.
     #[test]
     fn alloc_and_histogram_report_the_original_assertions() {
-        if crate::services_assert::isolate_test_check(
-            "tgp::tests::alloc_and_histogram_report_the_original_assertions",
-            count_failed_check,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let s = crate::services::Services {
             map: crate::map_func::fixture::statics(),
             ..crate::test_tables::SHARED
         };
         // A 64 by 128 map: `Map::SizeX()` from its width, `Map::SizeY()` from its size.
-        crate::map_func::fixture::set(
-            crate::map_func::TileTypeAllocation {
-                base: std::ptr::null(),
-                extended: std::ptr::null(),
-                count: 64 * 128,
-                assertions: true,
-            },
-            6,
-        );
+        crate::map_func::fixture::without_tiles(6, 64 * 128, true);
 
         let mut hm = super::HeightMap {
             h: Vec::new(),
@@ -1296,7 +1277,7 @@ mod tests {
             size_y: 0,
         };
         super::alloc_height_map(&mut hm, &s);
-        assert_eq!(FAILED_CHECKS.load(Ordering::Relaxed), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
         assert_eq!(
             (hm.size_x, hm.size_y, hm.dim_x, hm.h.len()),
             (64, 128, 65, 65 * 129)
@@ -1304,7 +1285,7 @@ mod tests {
 
         // The map is not empty: the assertion fails, and the vector is resized as it was.
         super::alloc_height_map(&mut hm, &s);
-        assert_eq!(FAILED_CHECKS.load(Ordering::Relaxed), 1);
+        assert_eq!(crate::services_assert::failure_count(), 1);
         assert_eq!(hm.h.len(), 65 * 129);
 
         *hm.height(3, 2) = 9;
@@ -1312,14 +1293,14 @@ mod tests {
         let mut hist = [0_i32; 16];
         // Every height lies in -4..=11.
         super::height_map_make_histogram(&hm, -4, 11, &mut hist);
-        assert_eq!(FAILED_CHECKS.load(Ordering::Relaxed), 1);
+        assert_eq!(crate::services_assert::failure_count(), 1);
         assert_eq!((hist[0], hist[4], hist[13]), (1, 65 * 129 - 2, 1));
 
         // The height 9 is above the bounds -4..=8: `h <= h_max` fails once, and the count
         // lands where the original's would.
         let mut hist = [0_i32; 16];
         super::height_map_make_histogram(&hm, -4, 8, &mut hist);
-        assert_eq!(FAILED_CHECKS.load(Ordering::Relaxed), 2);
+        assert_eq!(crate::services_assert::failure_count(), 2);
         assert_eq!(hist[13], 1);
     }
 
@@ -1327,11 +1308,7 @@ mod tests {
     /// height below the buffer: the child ends at that assertion.
     #[test]
     fn histogram_asserts_each_height_is_at_least_its_minimum() {
-        if crate::services_assert::isolate_test_exit(
-            "tgp::tests::histogram_asserts_each_height_is_at_least_its_minimum",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let hm = super::HeightMap {
             h: vec![2, 1, 3],
             dim_x: 2,
@@ -1425,12 +1402,7 @@ mod tests {
             assert!(stage == GenWorldProgress::GWP_LANDSCAPE);
             progress()
         }
-        if crate::services_assert::isolate_test_check(
-            "tgp::tests::a_cancelled_generation_frees_the_height_map",
-            count_failed_check,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let map = map_to_generate();
         let table = GenerationServices {
             shared: map.shared(),
@@ -1478,6 +1450,6 @@ mod tests {
                 }
             });
         }
-        assert_eq!(FAILED_CHECKS.load(Ordering::Relaxed), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
     }
 }

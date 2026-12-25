@@ -6,7 +6,6 @@ pub type SQInteger = i64;
 /// `SQBool`: the VM's boolean, a full-width `SQUnsignedInteger`.
 pub type SQBool = u64;
 /// `SQTrue`.
-#[allow(non_upper_case_globals, reason = "squirrel.h's SQTrue")]
 pub const SQTrue: SQBool = 1;
 /// `SQ_ERROR`.
 pub const SQ_ERROR: SQInteger = -1;

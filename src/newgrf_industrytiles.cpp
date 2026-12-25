@@ -17,7 +17,7 @@
 #include "town.h"
 #include "command_func.h"
 #include "water.h"
-#include "newgrf_animation_base.h"
+#include "viewport_func.h"
 #include "rust/services_newgrf.h"
 
 #include "table/strings.h"

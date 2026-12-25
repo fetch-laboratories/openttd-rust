@@ -13,16 +13,7 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderBackupID(u8);
 crate::strong_typedef_type::impl_base!(OrderBackupID, u8);
-impl crate::pool::PoolId for OrderBackupID {
-    fn index(self) -> usize {
-        usize::from(self.0)
-    }
-}
 
-#[expect(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin` and `End` (order_backup.h)"
-)]
 impl OrderBackupID {
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);

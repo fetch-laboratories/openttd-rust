@@ -30,8 +30,8 @@ use crate::industrytype::NativeVec;
 use crate::map_func::World;
 use crate::newgrf_roadstop::RoadStopSpec;
 use crate::newgrf_station::StationSpec;
-use crate::pool::{PoolId, TypedPool};
-use crate::raw_field::{read_field, write_field};
+use crate::pool::TypedPool;
+use crate::raw_field::{record_accessors, write_field};
 use crate::roadstop_base::RoadStop;
 use crate::services::{ByteSpan, Services};
 use crate::services_assert::native_assert;
@@ -336,106 +336,30 @@ pub unsafe extern "C" fn openttd_rust_base_station_delete(st: *mut BaseStation) 
     unsafe { drop(Box::from_raw(st)) };
 }
 
-/// `st->index`.
-#[expect(unsafe_code, reason = "a field-sized load of the live record")]
-pub(crate) fn index(st: *const BaseStation) -> StationID {
-    read_field!(st, members.index)
-}
-
-/// `st->xy`.
-#[expect(unsafe_code, reason = "a field-sized load of the live record")]
-pub(crate) fn xy(st: *const BaseStation) -> TileIndex {
-    read_field!(st, members.xy)
-}
-
-/// `st->xy = value`.
-#[expect(unsafe_code, reason = "a field-sized store to the live record")]
-pub(crate) fn set_xy(st: *mut BaseStation, value: TileIndex) {
-    write_field!(st, members.xy, value);
-}
-
-/// `st->string_id`.
-#[expect(unsafe_code, reason = "a field-sized load of the live record")]
-pub(crate) fn string_id(st: *const BaseStation) -> StringID {
-    read_field!(st, members.string_id)
-}
-
-/// `st->string_id = value`.
-#[expect(unsafe_code, reason = "a field-sized store to the live record")]
-pub(crate) fn set_string_id(st: *mut BaseStation, value: StringID) {
-    write_field!(st, members.string_id, value);
-}
-
-/// `st->owner`.
-#[expect(unsafe_code, reason = "a field-sized load of the live record")]
-pub(crate) fn owner(st: *const BaseStation) -> CompanyID {
-    read_field!(st, members.owner)
-}
-
-/// `st->owner = value`.
-#[expect(unsafe_code, reason = "a field-sized store to the live record")]
-pub(crate) fn set_owner(st: *mut BaseStation, value: CompanyID) {
-    write_field!(st, members.owner, value);
-}
-
-/// `st->facilities`.
-#[expect(unsafe_code, reason = "a field-sized load of the live record")]
-pub(crate) fn facilities(st: *const BaseStation) -> StationFacilities {
-    read_field!(st, members.facilities)
-}
-
-/// `st->facilities = value`.
-#[expect(unsafe_code, reason = "a field-sized store to the live record")]
-pub(crate) fn set_facilities(st: *mut BaseStation, value: StationFacilities) {
-    write_field!(st, members.facilities, value);
-}
-
-/// `st->build_date`.
-#[expect(unsafe_code, reason = "a field-sized load of the live record")]
-pub(crate) fn build_date(st: *const BaseStation) -> CalendarDate {
-    read_field!(st, members.build_date)
-}
-
-/// `st->build_date = value`.
-#[expect(unsafe_code, reason = "a field-sized store to the live record")]
-pub(crate) fn set_build_date(st: *mut BaseStation, value: CalendarDate) {
-    write_field!(st, members.build_date, value);
-}
-
-/// `st->train_station`.
-#[expect(unsafe_code, reason = "a field-sized load of the live record")]
-pub(crate) fn train_station(st: *const BaseStation) -> TileArea {
-    read_field!(st, members.train_station)
-}
-
-/// `st->train_station = value`.
-#[expect(unsafe_code, reason = "a field-sized store to the live record")]
-pub(crate) fn set_train_station(st: *mut BaseStation, value: TileArea) {
-    write_field!(st, members.train_station, value);
-}
-
-/// `st->delete_ctr`.
-#[expect(unsafe_code, reason = "a field-sized load of the live record")]
-pub(crate) fn delete_ctr(st: *const BaseStation) -> u8 {
-    read_field!(st, members.delete_ctr)
-}
-
-/// `st->delete_ctr = value`.
-#[expect(unsafe_code, reason = "a field-sized store to the live record")]
-pub(crate) fn set_delete_ctr(st: *mut BaseStation, value: u8) {
-    write_field!(st, members.delete_ctr, value);
-}
-
-/// `st->town_cn`.
-#[expect(unsafe_code, reason = "a field-sized load of the live record")]
-pub(crate) fn town_cn(st: *const BaseStation) -> u16 {
-    read_field!(st, members.town_cn)
-}
-
-/// `st->town_cn = value`.
-#[expect(unsafe_code, reason = "a field-sized store to the live record")]
-pub(crate) fn set_town_cn(st: *mut BaseStation, value: u16) {
-    write_field!(st, members.town_cn, value);
+record_accessors! {
+    st: BaseStation => st, members;
+    get index: StationID;
+    both xy, set_xy: TileIndex;
+    both string_id, set_string_id: StringID;
+    both owner, set_owner: CompanyID;
+    both facilities, set_facilities: StationFacilities;
+    both build_date, set_build_date: CalendarDate;
+    both train_station, set_train_station: TileArea;
+    both delete_ctr, set_delete_ctr: u8;
+    both town_cn, set_town_cn: u16;
+    get town: *const Town;
+    both random_bits, set_random_bits: u16;
+    both waiting_random_triggers, set_waiting_random_triggers: StationRandomTriggers;
+    both cached_anim_triggers, set_cached_anim_triggers: StationAnimationTriggers;
+    both cached_roadstop_anim_triggers, set_cached_roadstop_anim_triggers: StationAnimationTriggers;
+    both cached_cargo_triggers, set_cached_cargo_triggers: CargoTypes;
+    both cached_roadstop_cargo_triggers, set_cached_roadstop_cargo_triggers: CargoTypes;
+    set bus_stops, set_bus_stops: *mut RoadStop;
+    set truck_stops, set_truck_stops: *mut RoadStop;
+    both indtype, set_indtype: IndustryType;
+    both had_vehicle_of_type, set_had_vehicle_of_type: StationHadVehicleOfType;
+    both industry, set_industry: *mut Industry;
+    both waypoint_flags, set_waypoint_flags: u16;
 }
 
 /// `st->facilities.Set(facilities)`.
@@ -447,12 +371,6 @@ pub(crate) fn add_facilities(st: *mut BaseStation, value: StationFacilities) {
 pub(crate) fn reset_facilities(st: *mut BaseStation, value: StationFacilities) {
     let kept = facilities(st).base() & !value.base();
     set_facilities(st, StationFacilities::from_base(kept));
-}
-
-/// `st->town`.
-#[expect(unsafe_code, reason = "a field-sized load of the live record")]
-pub(crate) fn town(st: *const BaseStation) -> *const Town {
-    read_field!(st, members.town)
 }
 
 /// `st->town = value`.
@@ -468,98 +386,11 @@ pub(crate) fn rect(st: *mut BaseStation) -> *mut StationRect {
     unsafe { &raw mut (*st).members.rect }
 }
 
-/// `st->random_bits`.
-#[expect(unsafe_code, reason = "a field-sized load of the live record")]
-pub(crate) fn random_bits(st: *const BaseStation) -> u16 {
-    read_field!(st, members.random_bits)
-}
-
-/// `st->random_bits = value`.
-#[expect(unsafe_code, reason = "a field-sized store to the live record")]
-pub(crate) fn set_random_bits(st: *mut BaseStation, value: u16) {
-    write_field!(st, members.random_bits, value);
-}
-
-/// `st->waiting_random_triggers`.
-#[expect(unsafe_code, reason = "a field-sized load of the live record")]
-pub(crate) fn waiting_random_triggers(st: *const BaseStation) -> StationRandomTriggers {
-    read_field!(st, members.waiting_random_triggers)
-}
-
-/// `st->waiting_random_triggers = value`.
-#[expect(unsafe_code, reason = "a field-sized store to the live record")]
-pub(crate) fn set_waiting_random_triggers(st: *mut BaseStation, value: StationRandomTriggers) {
-    write_field!(st, members.waiting_random_triggers, value);
-}
-
-/// `st->cached_anim_triggers`.
-#[expect(unsafe_code, reason = "a field-sized load of the live record")]
-pub(crate) fn cached_anim_triggers(st: *const BaseStation) -> StationAnimationTriggers {
-    read_field!(st, members.cached_anim_triggers)
-}
-
-/// `st->cached_anim_triggers = value`.
-#[expect(unsafe_code, reason = "a field-sized store to the live record")]
-pub(crate) fn set_cached_anim_triggers(st: *mut BaseStation, value: StationAnimationTriggers) {
-    write_field!(st, members.cached_anim_triggers, value);
-}
-
-/// `st->cached_roadstop_anim_triggers`.
-#[expect(unsafe_code, reason = "a field-sized load of the live record")]
-pub(crate) fn cached_roadstop_anim_triggers(st: *const BaseStation) -> StationAnimationTriggers {
-    read_field!(st, members.cached_roadstop_anim_triggers)
-}
-
-/// `st->cached_roadstop_anim_triggers = value`.
-#[expect(unsafe_code, reason = "a field-sized store to the live record")]
-pub(crate) fn set_cached_roadstop_anim_triggers(
-    st: *mut BaseStation,
-    value: StationAnimationTriggers,
-) {
-    write_field!(st, members.cached_roadstop_anim_triggers, value);
-}
-
-/// `st->cached_cargo_triggers`.
-#[expect(unsafe_code, reason = "a field-sized load of the live record")]
-pub(crate) fn cached_cargo_triggers(st: *const BaseStation) -> CargoTypes {
-    read_field!(st, members.cached_cargo_triggers)
-}
-
-/// `st->cached_cargo_triggers = value`.
-#[expect(unsafe_code, reason = "a field-sized store to the live record")]
-pub(crate) fn set_cached_cargo_triggers(st: *mut BaseStation, value: CargoTypes) {
-    write_field!(st, members.cached_cargo_triggers, value);
-}
-
-/// `st->cached_roadstop_cargo_triggers`.
-#[expect(unsafe_code, reason = "a field-sized load of the live record")]
-pub(crate) fn cached_roadstop_cargo_triggers(st: *const BaseStation) -> CargoTypes {
-    read_field!(st, members.cached_roadstop_cargo_triggers)
-}
-
-/// `st->cached_roadstop_cargo_triggers = value`.
-#[expect(unsafe_code, reason = "a field-sized store to the live record")]
-pub(crate) fn set_cached_roadstop_cargo_triggers(st: *mut BaseStation, value: CargoTypes) {
-    write_field!(st, members.cached_roadstop_cargo_triggers, value);
-}
-
-/// `st->bus_stops = value`.
-#[expect(unsafe_code, reason = "a field-sized store to the live record")]
-pub(crate) fn set_bus_stops(st: *mut BaseStation, value: *mut RoadStop) {
-    write_field!(st, members.bus_stops, value);
-}
-
 /// `&st->bus_station`, for immediate access only.
 #[expect(unsafe_code, reason = "the address of a member of the live record")]
 pub(crate) fn bus_station(st: *mut BaseStation) -> *mut TileArea {
     // SAFETY: The module's contract: a live record; no reference is created.
     unsafe { &raw mut (*st).members.bus_station }
-}
-
-/// `st->truck_stops = value`.
-#[expect(unsafe_code, reason = "a field-sized store to the live record")]
-pub(crate) fn set_truck_stops(st: *mut BaseStation, value: *mut RoadStop) {
-    write_field!(st, members.truck_stops, value);
 }
 
 /// `&st->truck_station`, for immediate access only.
@@ -581,54 +412,6 @@ pub(crate) fn ship_station(st: *mut BaseStation) -> *mut TileArea {
 pub(crate) fn docking_station(st: *mut BaseStation) -> *mut TileArea {
     // SAFETY: The module's contract: a live record; no reference is created.
     unsafe { &raw mut (*st).members.docking_station }
-}
-
-/// `st->indtype`.
-#[expect(unsafe_code, reason = "a field-sized load of the live record")]
-pub(crate) fn indtype(st: *const BaseStation) -> IndustryType {
-    read_field!(st, members.indtype)
-}
-
-/// `st->indtype = value`.
-#[expect(unsafe_code, reason = "a field-sized store to the live record")]
-pub(crate) fn set_indtype(st: *mut BaseStation, value: IndustryType) {
-    write_field!(st, members.indtype, value);
-}
-
-/// `st->had_vehicle_of_type`.
-#[expect(unsafe_code, reason = "a field-sized load of the live record")]
-pub(crate) fn had_vehicle_of_type(st: *const BaseStation) -> StationHadVehicleOfType {
-    read_field!(st, members.had_vehicle_of_type)
-}
-
-/// `st->had_vehicle_of_type = value`.
-#[expect(unsafe_code, reason = "a field-sized store to the live record")]
-pub(crate) fn set_had_vehicle_of_type(st: *mut BaseStation, value: StationHadVehicleOfType) {
-    write_field!(st, members.had_vehicle_of_type, value);
-}
-
-/// `st->industry`.
-#[expect(unsafe_code, reason = "a field-sized load of the live record")]
-pub(crate) fn industry(st: *const BaseStation) -> *mut Industry {
-    read_field!(st, members.industry)
-}
-
-/// `st->industry = value`.
-#[expect(unsafe_code, reason = "a field-sized store to the live record")]
-pub(crate) fn set_industry(st: *mut BaseStation, value: *mut Industry) {
-    write_field!(st, members.industry, value);
-}
-
-/// `st->waypoint_flags`.
-#[expect(unsafe_code, reason = "a field-sized load of the live record")]
-pub(crate) fn waypoint_flags(st: *const BaseStation) -> u16 {
-    read_field!(st, members.waypoint_flags)
-}
-
-/// `st->waypoint_flags = value`.
-#[expect(unsafe_code, reason = "a field-sized store to the live record")]
-pub(crate) fn set_waypoint_flags(st: *mut BaseStation, value: u16) {
-    write_field!(st, members.waypoint_flags, value);
 }
 
 /// `&st->road_waypoint_area`, for immediate access only.
@@ -952,11 +735,7 @@ pub(crate) fn is_in_use(st: *const BaseStation) -> bool {
     )
 }
 
-impl PoolId for StationID {
-    fn index(self) -> usize {
-        usize::from(self.base())
-    }
-}
+crate::pool::pool_id!(StationID);
 
 /// Typed view of the station pool: its slots hold each shell and its record.
 pub(crate) type Pool = TypedPool<StationID, BaseStation, BaseStationShell>;

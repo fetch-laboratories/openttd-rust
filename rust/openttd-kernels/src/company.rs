@@ -44,7 +44,7 @@ use crate::network_type::{ClientID, DestType, NetworkAction};
 use crate::news_func::{AddNewsItemArgs, add_company_news_item, add_news_item};
 use crate::news_type::{CompanyNewsInformation, NewsFlags, NewsStyle, NewsType};
 use crate::openttd::GameMode;
-use crate::raw_field::{read_field, write_field};
+use crate::raw_field::{read_field, record_accessors, write_field};
 use crate::script_event_types::ScriptEvent;
 use crate::script_instance::{ScriptUnwind, Unwound};
 use crate::script_object::PackCommand;
@@ -321,6 +321,33 @@ impl CompanyRef {
     }
 }
 
+impl CompanyRef {
+    record_accessors! {
+        self => self.0;
+        get index: CompanyID;
+        both colour, set_colour: crate::gfx_type::Colours;
+        both is_ai, set_is_ai: bool;
+        both last_build_coordinate, set_last_build_coordinate: TileIndex;
+        both inaugurated_year, set_inaugurated_year: crate::timer_game_economy::EconomyYear;
+        set inaugurated_year_calendar, set_inaugurated_year_calendar:
+            crate::timer_game_calendar::CalendarYear;
+        both avail_railtypes, set_avail_railtypes: crate::rail_type::RailTypes;
+        both avail_roadtypes, set_avail_roadtypes: crate::road_type::RoadTypes;
+        both name_1, set_name_1: crate::strings_type::StringID;
+        both name_2, set_name_2: u32;
+        both president_name_1, set_president_name_1: crate::strings_type::StringID;
+        both president_name_2, set_president_name_2: u32;
+    }
+
+    record_accessors! {
+        self => self.0, settings;
+        get engine_renew: bool;
+        get engine_renew_months: i16;
+        get engine_renew_money: u32;
+        get renew_keep_length: bool;
+    }
+}
+
 #[expect(
     unsafe_code,
     reason = "field-sized access to the live record, under the module contract"
@@ -335,10 +362,6 @@ impl CompanyRef {
         // SAFETY: The record is live under `company_base`'s contract; no reference is made.
         unsafe { &raw mut (*self.0).finances }
     }
-    /// `c->index`.
-    pub(crate) fn index(self) -> CompanyID {
-        read_field!(self.0, index)
-    }
     /// `&c->infrastructure`.
     pub(crate) fn infrastructure(self) -> *mut crate::company_base::CompanyInfrastructure {
         // SAFETY: As `finances`.
@@ -348,22 +371,6 @@ impl CompanyRef {
     pub(crate) fn settings(self) -> *mut crate::settings_table::CompanySettings {
         // SAFETY: As `finances`.
         unsafe { &raw mut (*self.0).settings }
-    }
-    /// `c->settings.engine_renew`.
-    pub(crate) fn engine_renew(self) -> bool {
-        read_field!(self.0, settings.engine_renew)
-    }
-    /// `c->settings.engine_renew_months`.
-    pub(crate) fn engine_renew_months(self) -> i16 {
-        read_field!(self.0, settings.engine_renew_months)
-    }
-    /// `c->settings.engine_renew_money`.
-    pub(crate) fn engine_renew_money(self) -> u32 {
-        read_field!(self.0, settings.engine_renew_money)
-    }
-    /// `c->settings.renew_keep_length`.
-    pub(crate) fn renew_keep_length(self) -> bool {
-        read_field!(self.0, settings.renew_keep_length)
     }
     /// `&c->settings.vehicle`.
     pub(crate) fn vehicle_defaults(self) -> *mut crate::settings_table::VehicleDefaults {
@@ -423,93 +430,6 @@ impl CompanyRef {
     pub(crate) fn freegroups(self) -> crate::company_base::FreeUnitIDGeneratorRef {
         // SAFETY: As `finances`.
         crate::company_base::FreeUnitIDGeneratorRef(unsafe { &raw mut (*self.0).freegroups })
-    }
-    /// `c->colour`.
-    pub(crate) fn colour(self) -> crate::gfx_type::Colours {
-        read_field!(self.0, colour)
-    }
-    /// `c->colour = colour`.
-    pub(crate) fn set_colour(self, colour: crate::gfx_type::Colours) {
-        write_field!(self.0, colour, colour);
-    }
-    /// `c->is_ai`.
-    pub(crate) fn is_ai(self) -> bool {
-        read_field!(self.0, is_ai)
-    }
-    /// `c->is_ai = is_ai`.
-    pub(crate) fn set_is_ai(self, is_ai: bool) {
-        write_field!(self.0, is_ai, is_ai);
-    }
-    /// `c->last_build_coordinate`.
-    pub(crate) fn last_build_coordinate(self) -> TileIndex {
-        read_field!(self.0, last_build_coordinate)
-    }
-    /// `c->last_build_coordinate = tile`.
-    pub(crate) fn set_last_build_coordinate(self, tile: TileIndex) {
-        write_field!(self.0, last_build_coordinate, tile);
-    }
-    /// `c->inaugurated_year`.
-    pub(crate) fn inaugurated_year(self) -> crate::timer_game_economy::EconomyYear {
-        read_field!(self.0, inaugurated_year)
-    }
-    /// `c->inaugurated_year = year`.
-    pub(crate) fn set_inaugurated_year(self, year: crate::timer_game_economy::EconomyYear) {
-        write_field!(self.0, inaugurated_year, year);
-    }
-    /// `c->inaugurated_year_calendar = year`.
-    pub(crate) fn set_inaugurated_year_calendar(
-        self,
-        year: crate::timer_game_calendar::CalendarYear,
-    ) {
-        write_field!(self.0, inaugurated_year_calendar, year);
-    }
-    /// `c->avail_railtypes`.
-    pub(crate) fn avail_railtypes(self) -> crate::rail_type::RailTypes {
-        read_field!(self.0, avail_railtypes)
-    }
-    /// `c->avail_railtypes = types`.
-    pub(crate) fn set_avail_railtypes(self, types: crate::rail_type::RailTypes) {
-        write_field!(self.0, avail_railtypes, types);
-    }
-    /// `c->avail_roadtypes`.
-    pub(crate) fn avail_roadtypes(self) -> crate::road_type::RoadTypes {
-        read_field!(self.0, avail_roadtypes)
-    }
-    /// `c->avail_roadtypes = types`.
-    pub(crate) fn set_avail_roadtypes(self, types: crate::road_type::RoadTypes) {
-        write_field!(self.0, avail_roadtypes, types);
-    }
-    /// `c->name_1`.
-    pub(crate) fn name_1(self) -> crate::strings_type::StringID {
-        read_field!(self.0, name_1)
-    }
-    /// `c->name_1 = value`.
-    pub(crate) fn set_name_1(self, value: crate::strings_type::StringID) {
-        write_field!(self.0, name_1, value);
-    }
-    /// `c->name_2`.
-    pub(crate) fn name_2(self) -> u32 {
-        read_field!(self.0, name_2)
-    }
-    /// `c->name_2 = value`.
-    pub(crate) fn set_name_2(self, value: u32) {
-        write_field!(self.0, name_2, value);
-    }
-    /// `c->president_name_1`.
-    pub(crate) fn president_name_1(self) -> crate::strings_type::StringID {
-        read_field!(self.0, president_name_1)
-    }
-    /// `c->president_name_1 = value`.
-    pub(crate) fn set_president_name_1(self, value: crate::strings_type::StringID) {
-        write_field!(self.0, president_name_1, value);
-    }
-    /// `c->president_name_2`.
-    pub(crate) fn president_name_2(self) -> u32 {
-        read_field!(self.0, president_name_2)
-    }
-    /// `c->president_name_2 = value`.
-    pub(crate) fn set_president_name_2(self, value: u32) {
-        write_field!(self.0, president_name_2, value);
     }
     /// `c->name`: a span live until the next assignment of the name.
     pub(crate) fn name(self) -> ByteSpan {
@@ -1293,20 +1213,6 @@ pub extern "C" fn openttd_rust_company_check_ownership(
     tile: TileIndex,
 ) {
     check_ownership(s, Cost(out, s.cost), owner, tile);
-}
-
-/// `CheckTileOwnership`, for the native function.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_check_tile_ownership(
-    s: &Services,
-    out: *mut CommandCost,
-    tile: TileIndex,
-) {
-    check_tile_ownership(s, Cost(out, s.cost), tile);
 }
 
 /// `ParseCompanyManagerFaceCode(_company_manager_face)`: the favourite company manager face,
@@ -2188,25 +2094,6 @@ pub(crate) fn company_service_interval(
     })
 }
 
-/// `CompanyServiceInterval`, for the native function; `c` is the company's record, or null
-/// for the client defaults.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_service_interval(
-    s: &Services,
-    c: *mut crate::company_base::Company,
-    kind: VehicleType,
-) -> i32 {
-    company_service_interval(
-        (s.settings)(),
-        (!c.is_null()).then_some(CompanyRef(c)),
-        kind,
-    )
-}
-
 /// Arguments of `CmdGiveMoney`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdGiveMoney {
@@ -2333,16 +2220,6 @@ pub(crate) fn get_first_playable_company_id(s: &Services) -> CompanyID {
     }
 
     CompanyID::Begin
-}
-
-/// `GetFirstPlayableCompanyID`, for the native function.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_first_playable(s: &Services) -> CompanyID {
-    get_first_playable_company_id(s)
 }
 
 /// `for (const Vehicle *v : Vehicle::Iterate())`. The next vehicle is looked up after `body`
@@ -2941,10 +2818,7 @@ pub(crate) fn change_ownership_of_company_items(
         }
 
         let commands = s.identity.commands;
-        let signals = crate::signal::Context {
-            shared: commands.shared,
-            native: commands.signals,
-        };
+        let signals = crate::signal::Signals::new(commands.shared);
         if new_owner != Owner::INVALID_OWNER {
             // Update all signals because there can be new segment that was owned by two
             // companies and signals were not propagated
@@ -4360,7 +4234,7 @@ crate::abi::layouts! {
 pub(crate) mod testing {
     use crate::economy_type::Price;
 
-    /// `_price[index] = value`, for a test that holds the game-state test lock.
+    /// `_price[index] = value`, for a test.
     pub(crate) fn set_price(index: Price, value: i64) {
         super::set_price(index, value);
     }

@@ -3,11 +3,11 @@
 //! saved label lists are the type registry's (`type_registry.rs`); a row is staged in a local
 //! `LabelObject` the table addresses.
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{SaveLoad, SaveLoadCompat, slc_var, sle_var};
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
-use super::{ChunkType, OpenTTDSaveLoadServices, Status, VarTypes, iterate_array, set_array_index};
+use super::{OpenTTDSaveLoadServices, Status, VarTypes, iterate_array, set_array_index};
 use crate::newgrf_commons::LabelObject;
 use crate::rail::get_rail_type_info;
 use crate::rail_type::{RailType, RailTypeLabel};
@@ -51,13 +51,7 @@ pub(super) struct RailChunkHandler;
 pub(super) static RAIL: RailChunkHandler = RailChunkHandler;
 
 impl RustChunkHandler for RailChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"RAIL")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"RAIL", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         sl_table_header(services, &RAIL_DESCRIPTION)?;
@@ -101,13 +95,7 @@ pub(super) struct RottChunkHandler;
 pub(super) static ROTT: RottChunkHandler = RottChunkHandler;
 
 impl RustChunkHandler for RottChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"ROTT")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"ROTT", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         sl_table_header(services, &ROTT_DESCRIPTION)?;

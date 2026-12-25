@@ -339,7 +339,6 @@ bool IsTileForestIndustry(TileIndex tile)
  * @return Succeeded or failed command.
  */
 
-static_assert(Ticks::INDUSTRY_PRODUCE_TICKS == 256);
 
 /**
  * Are the tiles of the industry free?
@@ -508,16 +507,10 @@ const OpenTTDIndustryDefinitionServices &GetIndustryDefinitionServices() noexcep
 
 extern const TileTypeProcs _tile_type_industry_procs = {
 	DrawTile_Industry,           // draw_tile_proc
-	nullptr, // Rust movement owner dispatches directly.
 	AddAcceptedCargo_Industry,   // add_accepted_cargo_proc
 	GetTileDesc_Industry,        // get_tile_desc_proc
-	nullptr, // Rust movement owner dispatches directly.
 	ClickTile_Industry,          // click_tile_proc
-	nullptr,                 // Rust scheduler calls the owner directly.
-	nullptr,                 // Rust ownership dispatcher calls the owner directly.
 	nullptr,                        // add_produced_cargo_proc
-	nullptr,                        // vehicle_enter_tile_proc
-	nullptr, // Rust movement owner dispatches directly.
 };
 
 

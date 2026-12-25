@@ -58,27 +58,6 @@ enum RoadVehicleStates : uint8_t {
 	RVSB_ROAD_STOP_TRACKDIR_MASK = 0x09,                      ///< Only bits 0 and 3 are used to encode the trackdir for road stops
 };
 
-/** State information about the Road Vehicle controller */
-static const uint RDE_NEXT_TILE = 0x80; ///< We should enter the next tile
-static const uint RDE_TURNED    = 0x40; ///< We just finished turning
-
-/* Start frames for when a vehicle enters a tile/changes its state.
- * The start frame is different for vehicles that turned around or
- * are leaving the depot as the do not start at the edge of the tile.
- * For trams there are a few different start frames as there are two
- * places where trams can turn. */
-static const uint RVC_DEFAULT_START_FRAME                =  0;
-static const uint RVC_TURN_AROUND_START_FRAME            =  1;
-static const uint RVC_DEPOT_START_FRAME                  =  6;
-static const uint RVC_START_FRAME_AFTER_LONG_TRAM        = 21;
-static const uint RVC_TURN_AROUND_START_FRAME_SHORT_TRAM = 16;
-/* Stop frame for a vehicle in a drive-through stop */
-static const uint RVC_DRIVE_THROUGH_STOP_FRAME           = 11;
-static const uint RVC_DEPOT_STOP_FRAME                   = 11;
-
-/** The number of ticks a vehicle has for overtaking. */
-static const uint8_t RV_OVERTAKE_TIMEOUT = 35;
-
 void RoadVehUpdateCache(RoadVehicle *v, bool same_length = false);
 void GetRoadVehSpriteSize(EngineID engine, uint &width, uint &height, int &xoffs, int &yoffs, EngineImageType image_type);
 
@@ -101,10 +80,6 @@ public:
 	RoadTypes GetCompatibleRoadTypes() const { return RoadTypes{this->record->road->compatible_roadtypes}; }
 	void SetCompatibleRoadTypes(RoadTypes roadtypes) { this->record->road->compatible_roadtypes = roadtypes.base(); }
 
-	/** NOSAVE: Disaster vehicle targetting this vehicle. */
-	VehicleID GetDisasterVehicle() const { return VehicleID{this->record->road->disaster_vehicle}; }
-	void SetDisasterVehicle(VehicleID value) { this->record->road->disaster_vehicle = value.base(); }
-
 	uint8_t GetState() const
 	{
 		return this->record->road->state;
@@ -114,10 +89,6 @@ public:
 		this->record->road->state = value;
 	}
 
-	uint8_t GetFrame() const
-	{
-		return this->record->road->frame;
-	}
 	void SetFrame(uint8_t value)
 	{
 		this->record->road->frame = value;
@@ -135,7 +106,6 @@ public:
 	friend struct GroundVehicle<RoadVehicle, VEH_ROAD>; // GroundVehicle needs to use the acceleration functions defined at RoadVehicle.
 
 	void UpdateDeltaXY() override;
-	ExpensesType GetExpenseType(bool income) const override { return income ? EXPENSES_ROADVEH_REVENUE : EXPENSES_ROADVEH_RUN; }
 	bool IsPrimaryVehicle() const override { return this->IsFrontEngine(); }
 	void GetImage(Direction direction, EngineImageType image_type, VehicleSpriteSeq *result) const override;
 	int GetDisplayMaxSpeed() const override { return this->Record().cached_max_speed / 2; }
@@ -145,7 +115,6 @@ public:
 
 	bool IsBus() const;
 
-	int GetCurrentMaxSpeed() const override;
 	void SetDestTile(TileIndex tile) override;
 
 protected: // These functions should not be called outside acceleration code.

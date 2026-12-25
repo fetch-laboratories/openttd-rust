@@ -9,7 +9,6 @@ use crate::map_func::fixture::TestMap;
 use crate::station_service::fixture::{rate, rating};
 use crate::station_type::{StationFacilities, StationFacility};
 use crate::test_kit::{TestStations, leak};
-use std::sync::{MutexGuard, PoisonError};
 
 /// The signs of stations 0 to 9.
 const SIGNS: [(u32, u32); 10] = [
@@ -41,13 +40,9 @@ extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTa
 struct Signs {
     map: TestMap,
     stations: Vec<*mut BaseStation>,
-    _lock: MutexGuard<'static, ()>,
 }
 impl Signs {
     fn new() -> Self {
-        let lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
         let pool = Box::leak(Box::new(TestStations::new()));
         let map = TestMap::new(6, 6).with_shared(|s| {
             s.station_pool = pool.slot();
@@ -67,11 +62,7 @@ impl Signs {
                 st
             })
             .collect();
-        Self {
-            map,
-            stations,
-            _lock: lock,
-        }
+        Self { map, stations }
     }
     /// The stations that `ForAllStationsRadius` visits, in order.
     fn visits(&self, center: TileIndex, radius: u32) -> Vec<u16> {

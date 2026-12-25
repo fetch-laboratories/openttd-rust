@@ -2,7 +2,7 @@
 //! `ClearTile_Industry` through the whole of `~Industry` of an industry with one tile.
 //!
 //! The fixture's tables are leaked once a thread, and the production pools hold only the test's
-//! industry, under `town::tests::GLOBAL_LOCK`.
+//! industry.
 
 use super::{
     GenerationServices, INDUSTRY_POOL, IndustryCost, IndustryCostServices, LifecycleServices,
@@ -38,7 +38,6 @@ thread_local! {
         cost: ptr::null(),
         rail_commands: ptr::null(),
         road: ptr::null(),
-        signal_context: unreachable0,
         train: ptr::null(),
         vehicles: ptr::null(),
         water_regions,
@@ -166,9 +165,6 @@ fn clear_tile(shared: &crate::services::Services) {
 /// then `PostDestructor`'s windows with it free, as the original's order.
 #[test]
 fn clear_tile_industry_closes_before_destroying() {
-    let _guard = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut map = crate::map_func::fixture::TestMap::new(6, 6).with_shared(|s| {
         s.current_company = const_default0;
         s.mark_dirty = mark_dirty;
@@ -186,8 +182,7 @@ fn clear_tile_industry_closes_before_destroying() {
     map.set_tile_type(TILE, TileType::MP_INDUSTRY);
     map.set_m2(TILE, 12);
     // `WaterClass::Invalid`, above the owner's bits.
-    map.with_world(|w| w.types.set_m1(TILE, 3 << 5))
-        .expect("in-bounds test map tile");
+    map.with_world(|w| w.types.set_m1(TILE, 3 << 5));
     let previous = crate::animated_tile::exchange(industries(map.shared()));
     let pool = record::fixture::TestIndustries::new();
     pool.add_at(12, |i| {

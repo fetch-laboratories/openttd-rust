@@ -28,7 +28,6 @@ static const uint CUSTOM_TOWN_MAX_NUMBER = 5000;  ///< this is the maximum numbe
 
 static const uint TOWN_GROWTH_WINTER = 0xFFFFFFFE; ///< The town only needs this cargo in the winter (any amount)
 static const uint TOWN_GROWTH_DESERT = 0xFFFFFFFF; ///< The town needs the cargo for growth when on desert (any amount)
-static const uint16_t TOWN_GROWTH_RATE_NONE = 0xFFFF; ///< Special value for Town::growth_rate to disable town growth.
 
 /** Flags controlling various town behaviours. */
 enum class TownFlag : uint8_t {
@@ -107,14 +106,6 @@ void ShowTownViewWindow(TownID town);
 void ExpandTown(Town *t);
 
 void RebuildTownKdtree();
-
-/** Settings for town council attitudes. */
-enum TownCouncilAttitudes {
-	TOWN_COUNCIL_LENIENT    = 0,
-	TOWN_COUNCIL_TOLERANT   = 1,
-	TOWN_COUNCIL_HOSTILE    = 2,
-	TOWN_COUNCIL_PERMISSIVE = 3,
-};
 
 /** Special values for town list window for the data parameter of #InvalidateWindowData. */
 enum TownDirectoryInvalidateWindowData {

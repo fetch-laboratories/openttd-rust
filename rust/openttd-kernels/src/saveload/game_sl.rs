@@ -10,13 +10,13 @@
 //! those reenter neither. Every access is serialized by the game-state mutex.
 #![deny(unsafe_code)]
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{SaveLoad, SaveLoadCompat, slc_null, slc_var, sleg_sstr, sleg_var};
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, autolength, corrupt,
-    iterate_array, set_array_index,
+    OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, autolength, corrupt, iterate_array,
+    set_array_index,
 };
 use crate::debug::{Bytes, debug};
 use crate::game_state::GameState;
@@ -236,13 +236,7 @@ impl GsdtChunkHandler {
 }
 
 impl RustChunkHandler for GsdtChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"GSDT")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"GSDT", CH_TABLE);
 
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(services, &game_script_desc(), &GAME_SCRIPT_SL_COMPAT)?;

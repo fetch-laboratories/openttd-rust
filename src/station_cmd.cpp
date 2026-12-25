@@ -55,7 +55,6 @@
 #include "newgrf_house.h"
 #include "company_gui.h"
 #include "linkgraph/linkgraph_base.h"
-#include "linkgraph/refresh.h"
 #include "tunnelbridge_map.h"
 #include "station_cmd.h"
 #include "waypoint_cmd.h"
@@ -1126,16 +1125,10 @@ void BuildOilRig(TileIndex tile)
 
 extern const TileTypeProcs _tile_type_station_procs = {
 	DrawTile_Station,           // draw_tile_proc
-	nullptr, // Rust movement owner dispatches directly.
 	nullptr,                       // add_accepted_cargo_proc
 	GetTileDesc_Station,        // get_tile_desc_proc
-	nullptr, // Rust movement owner dispatches directly.
 	ClickTile_Station,          // click_tile_proc
-	nullptr, // Rust tile scheduler calls the station owner directly.
-	nullptr,                 // Rust ownership dispatcher calls the owner directly.
 	nullptr,                       // add_produced_cargo_proc
-	nullptr, // Rust movement owner dispatches directly.
-	nullptr, // Rust movement owner dispatches directly.
 };
 
 #include "rust/service_table_check.hpp"

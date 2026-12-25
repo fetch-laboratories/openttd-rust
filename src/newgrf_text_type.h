@@ -17,9 +17,6 @@ using GRFStringID = StrongType::Typedef<uint32_t, struct GRFStringIDTag, StrongT
 
 static constexpr GRFStringID GRFSTR_MISC_GRF_TEXT{0xD000}; ///< Miscellaneous GRF text range.
 
-/** This character (thorn) indicates a unicode string to NFO. */
-static const char32_t NFO_UTF8_IDENTIFIER = 0x00DE;
-
 /* GRFText, GRFTextWrapper, LanguageMapping and LanguageMap, the GRF texts and the mapping of language data between a NewGRF and OpenTTD, are defined in Rust (newgrf_text_type.rs). */
 #include "rust/rust_vector.h"
 #include "abi-record-newgrf_text_type.h"

@@ -689,7 +689,6 @@ pub(crate) unsafe fn set_grf_file(
 pub struct StandardSpriteGroup(i32);
 crate::enum_type::impl_underlying!(StandardSpriteGroup, i32; to_underlying);
 
-#[allow(non_upper_case_globals)]
 impl StandardSpriteGroup {
     /// Default type used when no more-specific group matches.
     pub const Default: Self = Self(0);
@@ -816,9 +815,6 @@ pub(crate) mod callback_tests {
     /// file `grf-<grfid in hex>`, with `bugs`; the config's bugs after `f`.
     #[expect(unsafe_code, reason = "the test's own live config")]
     pub(crate) fn with_config(grfid: u32, bugs: GRFBugs, f: impl FnOnce()) -> GRFBugs {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let list = crate::newgrf_config::grfconfig();
         crate::newgrf_config::clear_grf_config_list(list);
         let mut config = GRFConfig::new(NativeVec::from_vec(format!("grf-{grfid:x}").into_bytes()));
@@ -1107,9 +1103,6 @@ mod terrain_tests {
     #[test]
     fn get_terrain_type_reads_the_snow_state_at_the_snow_line() {
         assert_eq!(LandscapeType::Arctic.to_underlying(), ARCTIC);
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let generating = crate::genworld::generating();
 
         // At the snow line: no height test answers snow, but a bridge one above it does.
@@ -1162,14 +1155,12 @@ mod terrain_tests {
             terrain(&at_line, TileContext::TCX_ON_BRIDGE),
             snow(&[BRIDGE_SNOW, BRIDGE_BARE])
         );
-        drop(at_line);
 
         // Below the snow line, a bridge is not above it either.
         let below = map(1, &ARCTIC, &SNOW_LINE);
         let all = terrain(&below, TileContext::TCX_ON_BRIDGE);
         assert!(all.iter().all(|&(_, terrain)| terrain == 0), "{all:?}");
         crate::genworld::set_generating(false);
-        drop(below);
 
         crate::genworld::set_generating(generating);
     }
@@ -1178,9 +1169,6 @@ mod terrain_tests {
     /// snow state is read only outside world generation.
     #[test]
     fn get_terrain_type_compares_heights_above_the_snow_line() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let generating = crate::genworld::generating();
         // Above the snow line: the height tests answer snow, and the snow state is read only
         // outside world generation.
@@ -1212,7 +1200,6 @@ mod terrain_tests {
                 .all(|&(_, terrain)| terrain == 4)
         );
         crate::genworld::set_generating(false);
-        drop(above);
 
         crate::genworld::set_generating(generating);
     }
@@ -1220,9 +1207,6 @@ mod terrain_tests {
     /// `GetTerrainType` in tropic answers the tile's tropic zone, and in temperate 0.
     #[test]
     fn get_terrain_type_answers_the_tropic_zone_or_nothing() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let generating = crate::genworld::generating();
         crate::genworld::set_generating(false);
         // Tropic answers the tropic zone of the tile's type byte; temperate answers 0.
@@ -1238,14 +1222,12 @@ mod terrain_tests {
             .filter(|&(_, terrain)| terrain != 0)
             .collect();
         assert_eq!(zones, [(HOUSE, 2), (1, 1)]);
-        drop(tropic);
         let temperate = map(3, &TEMPERATE, &SNOW_LINE);
         assert!(
             terrain(&temperate, TileContext::TCX_NORMAL)
                 .iter()
                 .all(|&(_, terrain)| terrain == 0)
         );
-        drop(temperate);
         crate::genworld::set_generating(generating);
         crate::genworld::set_generating(generating);
     }
@@ -1255,7 +1237,7 @@ mod terrain_tests {
 mod tests {
     use super::get_nearby_tile;
     use crate::direction_type::Axis;
-    use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
+    use crate::map_func::World;
     use crate::tile_type::{TileIndex, TileType};
 
     extern "C" fn no_random(_: *mut std::ffi::c_void) -> u32 {
@@ -1307,46 +1289,17 @@ mod tests {
     /// axis overrides the tile's, the signed form subtracts 16 from a nibble of 8 or more, and
     /// an offset past the map's edge wraps.
     #[test]
-    #[allow(unsafe_code)] // The raw reader over this test's arrays only.
     fn get_nearby_tile_matches_the_original() {
-        let mut base: Vec<BaseTileLayout> = (0..4096)
-            .map(|_| BaseTileLayout {
-                r#type: TileType::MP_CLEAR.to_underlying() << 4,
-                height: 0,
-                m2: 0,
-                m1: 0,
-                m3: 0,
-                m4: 0,
-                m5: 0,
-            })
-            .collect();
-        let mut extended: Vec<ExtendedTileLayout> = (0..4096)
-            .map(|_| ExtendedTileLayout {
-                m6: 0,
-                m7: 0,
-                m8: 0,
-            })
-            .collect();
-        // A rail station (type 0) with graphics 0, axis X.
-        base[1300].r#type = TileType::MP_STATION.to_underlying() << 4;
-        // A rail waypoint (type 7) with graphics 1, axis Y.
-        base[1950].r#type = TileType::MP_STATION.to_underlying() << 4;
-        base[1950].m5 = 1;
-        extended[1950].m6 = 7 << 3;
-        let allocation = TileTypeAllocation {
-            base: base.as_ptr(),
-            extended: extended.as_ptr(),
-            count: 4096,
-            assertions: false,
-        };
+        crate::map_func::fixture::install(6, 4096, 4096, false, |base, extended| {
+            // A rail station (type 0) with graphics 0, axis X.
+            base[1300].r#type = TileType::MP_STATION.to_underlying() << 4;
+            // A rail waypoint (type 7) with graphics 1, axis Y.
+            base[1950].r#type = TileType::MP_STATION.to_underlying() << 4;
+            base[1950].m5 = 1;
+            extended[1950].m6 = 7 << 3;
+        });
         let shared = crate::services::fixture(std::ptr::null_mut(), no_random);
-        // SAFETY: Both arrays hold 4096 initialized tiles that outlive the reader.
-        let types = unsafe { crate::map_func::TileTypeAccess::raw(allocation) };
-        let world = World {
-            types,
-            shared: &shared,
-            dimensions: crate::map_func::Map::from_log_x(6),
-        };
+        let world = World::new(&shared);
         let axes = [Axis::INVALID_AXIS, Axis::AXIS_X, Axis::AXIS_Y];
         for (&(name, tile), expected) in TILES.iter().zip(EXPECTED) {
             for (&axis, expected) in axes.iter().zip(expected) {

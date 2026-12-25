@@ -355,13 +355,9 @@ mod comparison_tests {
         crate::timer_game_common::set_economy_month(u8::try_from(month).unwrap());
     }
 
-    /// One test: every part sets the process-wide economy month its queries read, under the
-    /// lock the other tests that set the clocks take.
+    /// One test: every part sets the process-wide economy month its queries read.
     #[test]
     fn history_queries_match_original() {
-        let _lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let o = oracle::parse(ORACLE);
         let month_range = initial(24);
         let quarter = sub(month_range, 3, 24);
@@ -612,9 +608,6 @@ mod comparison_tests {
         use crate::history_type::{
             HISTORY_MONTH, HISTORY_PERIODS, HISTORY_QUARTER, HISTORY_YEAR, THIS_MONTH,
         };
-        let _lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let saved = crate::timer_game_common::economy_month();
         // The original test reads `TimerGameEconomy::month` at its initial value.
         set_month(0);
@@ -680,39 +673,12 @@ mod comparison_tests {
         assert_eq!(update_valid_history(mask, &hr, 0), expected);
     }
 
-    /// What the ending child writes before it exits with `ENDED`.
-    const ENDED_MARKER: &str = "openttd-rust test: history NOT_REACHED reached";
-    const ENDED: i32 = 85;
-
     /// `GetHistory` past a range's periods reaches `NOT_REACHED()`: the industry export takes
     /// the native unreachable path, where the oracle records a fatal outcome.
     #[test]
-    #[allow(
-        unsafe_code,
-        reason = "binds the native policy and calls the export as C++ does"
-    )]
+    #[allow(unsafe_code, reason = "calls the export as C++ does")]
     fn industry_query_past_the_range_is_not_reached() {
-        extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
-            eprintln!("{ENDED_MARKER}");
-            std::process::exit(ENDED);
-        }
-        extern "C" fn check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-            panic!("no assertion fails before NOT_REACHED");
-        }
-        if crate::services_assert::isolate_test_ends(
-            "history::comparison_tests::industry_query_past_the_range_is_not_reached",
-            ENDED,
-            ENDED_MARKER,
-        ) {
-            return;
-        }
-        let shared: &'static _ = Box::leak(Box::new(crate::services::Services {
-            map: crate::map_func::fixture::statics(),
-            not_reached,
-            ..crate::test_tables::SHARED
-        }));
-        // SAFETY: The leaked shared table and this thread's map statics live through the child.
-        unsafe { crate::services_assert::bind_test_policy(check, shared) };
+        crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
         let history = [ProducedHistory::default(); RECORDS];
         let mut result = ProducedHistory::default();
         // SAFETY: An initialized array, a distinct result and a static range.

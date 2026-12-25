@@ -1,6 +1,5 @@
 //! Tests of the `NGRF` chunk against expectations written from `newgrf_sl.cpp`, through the
-//! production codec over hand-built bytes. Each test holds the process-wide lock for the game
-//! mode and `_grfconfig`, then the codec's, and leaves `_grfconfig` empty.
+//! production codec over hand-built bytes. Each test leaves `_grfconfig` empty.
 
 use super::super::test_codec::{
     CH_ARRAY, CH_TABLE, FILE_STRING, FILE_U8, FILE_U32, TestCodec, array, field, gamma,
@@ -60,7 +59,7 @@ fn full_row(filename: &[u8], grfid: u32, param: &[u32], num_params: u8) -> Vec<u
 fn configs(list: *const GRFConfigList) -> Vec<(Vec<u8>, u32, Vec<u32>, u8)> {
     (0..list_len(list))
         .map(|i| {
-            // SAFETY: A live config of the list, under the test's lock.
+            // SAFETY: A live config of the list, in a process with one test.
             let c = unsafe { &*list_at(list, i) };
             (
                 c.filename.to_vec(),
@@ -72,9 +71,8 @@ fn configs(list: *const GRFConfigList) -> Vec<(Vec<u8>, u32, Vec<u32>, u8)> {
         .collect()
 }
 
-/// Hold the lock in `mode`, run `test`, then empty `_grfconfig` and restore the mode.
+/// Enter `mode`, run `test`, then empty `_grfconfig` and restore the mode.
 fn in_mode(mode: GameMode, test: impl FnOnce()) {
-    let _statics = crate::script_config::tests::statics();
     let saved_mode = crate::session::game_mode();
     crate::session::set_game_mode(mode);
     clear_grf_config_list(grfconfig());

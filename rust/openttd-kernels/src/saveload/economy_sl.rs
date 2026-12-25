@@ -5,15 +5,15 @@
 //! pool's records (`cargo_payment.rs`), which its table addresses in place between codec calls.
 #![deny(unsafe_code)]
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{
     SaveLoad, SaveLoadCompat, slc_null, slc_var, sle_condvar, sle_ref, sle_var, sleg_condvar,
 };
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarType, VarTypes,
-    copy_null, corrupt, iterate_array, set_array_index, shared_services, version_before,
+    OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarType, VarTypes, copy_null,
+    corrupt, iterate_array, next_row, set_array_index, shared_services, version_before,
 };
 use crate::cargo_payment::{CARGO_PAYMENT_POOL, CargoPayment};
 use crate::cargo_type::CargoType;
@@ -63,13 +63,7 @@ pub(super) struct CapyChunkHandler;
 pub(super) static CAPY: CapyChunkHandler = CapyChunkHandler;
 
 impl RustChunkHandler for CapyChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"CAPY")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"CAPY", CH_TABLE);
 
     #[expect(unsafe_code, reason = "reads each live payment's index")]
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
@@ -82,18 +76,10 @@ impl RustChunkHandler for CapyChunkHandler {
         Ok(())
     }
 
-    #[expect(
-        clippy::cast_sign_loss,
-        reason = "CargoPaymentID(index) converts the int to uint32_t"
-    )]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(services, &CARGOPAYMENT_DESC, &CARGOPAYMENT_SL_COMPAT)?;
 
-        loop {
-            let index = iterate_array(services)?;
-            if index == -1 {
-                break;
-            }
+        while let Some(index) = next_row(services)? {
             let cp = CARGO_PAYMENT_POOL
                 .allocate_at(CargoPaymentID::from_base(index as u32), CargoPayment::new)
                 .map_err(corrupt)?;
@@ -117,13 +103,7 @@ pub(super) struct PricChunkHandler;
 pub(super) static PRIC: PricChunkHandler = PricChunkHandler;
 
 impl RustChunkHandler for PricChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"PRIC")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_READONLY
-    }
+    chunk!(b"PRIC", CH_READONLY);
 
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         /* Old games store 49 base prices, very old games store them as int32_t */
@@ -158,13 +138,7 @@ pub(super) struct CaprChunkHandler;
 pub(super) static CAPR: CaprChunkHandler = CaprChunkHandler;
 
 impl RustChunkHandler for CaprChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"CAPR")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_READONLY
-    }
+    chunk!(b"CAPR", CH_READONLY);
 
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let num_cargo = if version_before(SaveLoadVersion::SLV_55) {
@@ -269,13 +243,7 @@ pub(super) struct EcmyChunkHandler;
 pub(super) static ECMY: EcmyChunkHandler = EcmyChunkHandler;
 
 impl RustChunkHandler for EcmyChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"ECMY")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"ECMY", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let economy_desc = economy_desc();
@@ -359,9 +327,6 @@ mod tests {
     /// the first is loaded.
     #[test]
     fn economy_rejects_a_second_row() {
-        let _lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
         let header = [field(FILE_I16, b"fluct"), vec![0]].concat();
         let fluct = crate::company::economy_fluct();
@@ -390,9 +355,6 @@ mod tests {
     fn capy_rejects_out_of_range_and_repeated_indices() {
         /// `SLE_FILE_I64`, the file type of the money members.
         const FILE_I64: u8 = 7;
-        let _lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         assert_eq!(CARGO_PAYMENT_POOL.num_items(), 0);
         let header = [
             field(FILE_U32, b"front"),

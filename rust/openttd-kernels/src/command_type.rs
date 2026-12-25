@@ -13,10 +13,6 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DoCommandFlag(u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class DoCommandFlag` (command_type.h)"
-)]
 impl DoCommandFlag {
     /// execute the given command
     pub const Execute: Self = Self(0);
@@ -47,10 +43,6 @@ impl DoCommandFlag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CommandFlag(u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class CommandFlag` (command_type.h)"
-)]
 impl CommandFlag {
     /// the command can only be initiated by the server
     pub const Server: Self = Self(0);
@@ -84,10 +76,6 @@ impl CommandFlag {
 pub struct CommandType(u8);
 crate::enum_type::impl_underlying!(CommandType, u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class CommandType` (command_type.h)"
-)]
 impl CommandType {
     /// Construction and destruction of objects on the map.
     pub const LandscapeConstruction: Self = Self(0);
@@ -117,15 +105,10 @@ impl CommandType {
 pub struct DoCommandFlags(u16);
 crate::strong_typedef_type::impl_base!(DoCommandFlags, u16);
 
-impl DoCommandFlags {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Set containing the named element (the element is a bit position).
-    #[must_use]
-    pub const fn from_element(element: DoCommandFlag) -> Self {
-        Self(crate::base_bitset_type::set_u16(0, element.0))
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    DoCommandFlags, DoCommandFlag, u16;
+    EMPTY, from_element, test, set, reset, with, any
+);
 
 /// Native `CommandFlags`, retaining every underlying `u16` value.
 #[repr(transparent)]
@@ -133,61 +116,10 @@ impl DoCommandFlags {
 pub struct CommandFlags(u16);
 crate::strong_typedef_type::impl_base!(CommandFlags, u16; #[cfg(test)] base, from_base);
 
-impl CommandFlags {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Set containing the named element (the element is a bit position).
-    #[must_use]
-    pub const fn from_element(element: CommandFlag) -> Self {
-        Self(crate::base_bitset_type::set_u16(0, element.0))
-    }
-}
-
-impl DoCommandFlags {
-    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: DoCommandFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-    /// Native `BaseBitSet::Reset`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn reset(self, element: DoCommandFlag) -> Self {
-        Self(crate::base_bitset_type::reset_u16(self.0, element.0))
-    }
-    /// Native `BaseBitSet::Set`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn set(self, element: DoCommandFlag) -> Self {
-        Self(crate::base_bitset_type::set_u16(self.0, element.0))
-    }
-    /// Native `BaseBitSet::Any(other)`: whether any element of `other` is set.
-    #[must_use]
-    pub const fn any(self, other: Self) -> bool {
-        self.0 & other.0 != 0
-    }
-}
-
-impl CommandFlags {
-    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: CommandFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-    /// Native `BaseBitSet::Any(other)`: whether any element of `other` is set.
-    #[must_use]
-    pub const fn any(self, other: Self) -> bool {
-        self.0 & other.0 != 0
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    CommandFlags, CommandFlag, u16;
+    EMPTY, from_element, test, with, any
+);
 
 /// Native `Commands`, retaining every underlying `u8` value.
 #[repr(transparent)]
@@ -496,10 +428,6 @@ impl Commands {
 pub struct CommandPauseLevel(u8);
 crate::enum_type::impl_underlying!(CommandPauseLevel, u8; #[cfg(test)] to_underlying, from_underlying);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class CommandPauseLevel` (command_type.h)"
-)]
 impl CommandPauseLevel {
     /// No user actions may be executed.
     pub const NoActions: Self = Self(0);

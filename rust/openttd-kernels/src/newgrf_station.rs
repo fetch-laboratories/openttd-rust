@@ -2277,10 +2277,6 @@ impl ClassSpec for StationSpec {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StationSpecFlag(u8);
-#[expect(
-    non_upper_case_globals,
-    reason = "the original's enum class StationSpecFlag names its values in CamelCase"
-)]
 impl StationSpecFlag {
     /// Use different sprite set for ground sprites.
     pub const SeparateGround: Self = Self(0);
@@ -2299,23 +2295,13 @@ impl StationSpecFlag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StationSpecFlags(u8);
 crate::strong_typedef_type::impl_base!(StationSpecFlags, u8);
-impl StationSpecFlags {
-    /// Native `EnumBitSet::Test`.
-    #[must_use]
-    pub fn test(self, flag: StationSpecFlag) -> bool {
-        crate::base_bitset_type::test(u64::from(self.0), flag.0)
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(StationSpecFlags, StationSpecFlag, u8; test);
 
 /// `StationSpecTileFlag` (`StationSpec::TileFlag` of the original): native tile flag bit
 /// position.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TileFlag(u8);
-#[expect(
-    non_upper_case_globals,
-    reason = "the original's enum class StationSpec::TileFlag names its values in CamelCase"
-)]
 impl TileFlag {
     /// Tile should contain catenary pylons.
     pub const Pylons: Self = Self(0);
@@ -2330,19 +2316,8 @@ impl TileFlag {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TileFlags(u8);
 crate::strong_typedef_type::impl_base!(TileFlags, u8; from_base);
+crate::base_bitset_type::impl_enum_bitset!(TileFlags, TileFlag, u8; EMPTY, from_element, test);
 impl TileFlags {
-    /// `TileFlags{}`: no flag set.
-    pub const EMPTY: Self = Self(0);
-    /// `EnumBitSet(value)`: the set holding one flag.
-    #[must_use]
-    pub const fn from_element(flag: TileFlag) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, flag.0))
-    }
-    /// Native `EnumBitSet::Test`.
-    #[must_use]
-    pub fn test(self, flag: TileFlag) -> bool {
-        crate::base_bitset_type::test(u64::from(self.0), flag.0)
-    }
     /// Native `EnumBitSet::Set(value, set)`: set or reset one flag.
     pub fn set(&mut self, flag: TileFlag, set: bool) {
         self.0 = if set {
@@ -2454,11 +2429,7 @@ mod tests {
     /// `assert(st != nullptr)` is `TriggerStationAnimation`'s first statement after its table.
     #[test]
     fn trigger_station_animation_with_a_null_station_ends_at_the_native_assertion() {
-        if crate::services_assert::isolate_test_exit(
-            "newgrf_station::tests::trigger_station_animation_with_a_null_station_ends_at_the_native_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         trigger_station_animation(
             ptr::null_mut(),
             TileIndex::from_base(5),

@@ -151,13 +151,13 @@ pub(crate) mod test_support {
     /// The strings the bound table reads, by index.
     static STRINGS: GameState<Vec<GameString>> = GameState::new(Vec::new());
 
-    /// The fixture's strings; the caller holds the global test lock.
+    /// The fixture's strings.
     #[expect(
         unsafe_code,
-        reason = "the fixture's strings, which the test lock serializes"
+        reason = "the fixture's strings, which the process's one test reaches"
     )]
     fn strings() -> &'static [GameString] {
-        // SAFETY: Serialized by the test lock; `bind` replaces them only between tests.
+        // SAFETY: The process runs one test, which reads no view across a `bind`.
         unsafe { &*STRINGS.get() }
     }
 
@@ -192,14 +192,13 @@ pub(crate) mod test_support {
         }
     }
 
-    /// Bind `strings` as the game strings, by index, until the guard drops. The caller holds
-    /// the global test lock.
+    /// Bind `strings` as the game strings, by index, until the guard drops.
     #[expect(
         unsafe_code,
-        reason = "the fixture's strings, which the test lock serializes"
+        reason = "the fixture's strings, which the process's one test reaches"
     )]
     pub(crate) fn bind(strings: Vec<GameString>) -> ServiceGuard<Services> {
-        // SAFETY: Serialized by the test lock; no view of the old strings is live.
+        // SAFETY: The process runs one test; no view of the old strings is live.
         unsafe { *STRINGS.get() = strings };
         SERVICES.guard(&raw const TABLE)
     }

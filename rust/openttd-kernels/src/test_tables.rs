@@ -350,7 +350,6 @@ pub(crate) const COMMANDS: crate::services::CommandServices = crate::services::C
     company: unreachable0,
     shared: &SHARED,
     cost: &COMMAND_COSTS,
-    signals: &SIGNALS,
     shift_pressed: unreachable0,
     error_message: unreachable4,
     estimate: unreachable3,
@@ -401,10 +400,6 @@ pub(crate) const FINANCE: crate::company::FinanceServices = crate::company::Fina
     pool: NO_COMPANIES,
     invalidate_company_windows: unreachable1,
 };
-
-/// `crate::signal::SignalServices` with every callback unreachable.
-pub(crate) const SIGNALS: crate::signal::SignalServices =
-    crate::signal::SignalServices { assertions: false };
 
 /// `crate::landscape_cmd::LandscapeServices` with every callback unreachable.
 pub(crate) const LANDSCAPE: crate::landscape_cmd::LandscapeServices =

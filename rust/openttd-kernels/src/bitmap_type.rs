@@ -293,11 +293,7 @@ mod tests {
     #[test]
     #[allow(unsafe_code, reason = "Builds a cursor over a stack bitmap")]
     fn default_empty_cursor_keeps_the_assertion_quirk() {
-        if crate::services_assert::isolate_test_record(
-            "bitmap_type::tests::default_empty_cursor_keeps_the_assertion_quirk",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         // #71: constructing over a default-empty bitmap steps from INVALID_TILE.
         let m = map();
         let b = BitmapTileArea::new();

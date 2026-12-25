@@ -16,7 +16,6 @@
 #include "company_func.h"
 #include "articulated_vehicles.h"
 #include "newgrf_sound.h"
-#include "pathfinder/yapf/yapf.h"
 #include "strings_func.h"
 #include "tunnelbridge_map.h"
 #include "timer/timer_game_calendar.h"
@@ -273,14 +272,6 @@ void RoadVehicle::UpdateDeltaXY()
 	}
 }
 
-/**
- * Calculates the maximum speed of the vehicle under its current conditions.
- * @return Maximum speed of the vehicle.
- */
-int RoadVehicle::GetCurrentMaxSpeed() const
-{
-	return openttd_rust_road_max_speed(RustVehicle(this), this->GetRustState(), &GetRoadLeaves());
-}
 
 /**
  * Delete last vehicle of a chain road vehicles.

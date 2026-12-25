@@ -5,7 +5,7 @@
 - Deep checks run only on user request, plus once with all members at phase-2 exit.
 - Root runs requested members (all by default) on the integrated tip in the background and reads the report before the next integration after completion.
 - Do not restart an interrupted run without a request. Continuing an unfinished run at its own tip with `deep --continue` is the same run and needs no new request.
-- A failure alone does not block integration: bisect since the last clean deep check. New divergences follow the [rollback rule](root-workflow.md#automatic-rollback-and-wind-down); older ones become #156 fidelity items or new issues.
+- A failure alone does not block integration: bisect since the last clean deep check. New divergences follow the [rollback rule](root-workflow.md#automatic-rollback-and-wind-down); older ones go on the sub-issue of #156 that fits or in new issues.
 
 ## Running
 

@@ -477,20 +477,12 @@ impl Drop for Recording {
     }
 }
 
-static FAILED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-    FAILED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-}
-fn failures() -> u32 {
-    FAILED.load(std::sync::atomic::Ordering::Relaxed)
-}
-
 /// A drive-through bus stop on [`TILE`], bound as the station's one stop.
 fn build_drive_through(shared: &Shared) {
     // Station type Bus, gfx 4.
     let world = crate::map_func::World::new(shared);
-    let _ = world.types.set_m5(TILE, 4);
-    let _ = world.types.set_m6(
+    world.types.set_m5(TILE, 4);
+    world.types.set_m6(
         TILE,
         crate::station_type::StationType::Bus.to_underlying() << 3,
     );
@@ -603,12 +595,7 @@ fn deletion_steps() -> Vec<String> {
 /// vehicle's whole deletion inside the front's, and the shell freed last for each.
 #[test]
 fn a_deletion_runs_each_step_once_and_frees_the_shell_last() {
-    if crate::services_assert::isolate_test_check(
-        "vehicle::lifecycle::tests::a_deletion_runs_each_step_once_and_frees_the_shell_last",
-        record_failure,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     let road = VehicleType::VEH_ROAD;
     let _cargo = tables::passengers_and_mail();
     let mut map = crate::map_func::fixture::TestMap::new(6, 6);
@@ -706,7 +693,7 @@ fn a_deletion_runs_each_step_once_and_frees_the_shell_last() {
     drop(recording);
 
     assert_eq!(drain(), deletion_steps());
-    assert_eq!(failures(), 0);
+    assert_eq!(crate::services_assert::failure_count(), 0);
 }
 
 /// Only the company vehicle types' destructors call `PreDestructor`, and an effect has neither
@@ -736,12 +723,7 @@ fn an_effect_s_deletion_skips_the_company_and_the_news() {
 /// `pass + 1` gives the victims.
 #[test]
 fn a_crash_marks_each_part_counts_the_passengers_and_draws_once() {
-    if crate::services_assert::isolate_test_check(
-        "vehicle::lifecycle::tests::a_crash_marks_each_part_counts_the_passengers_and_draws_once",
-        record_failure,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
         static DRAWS: Cell<u32> = const { Cell::new(0) };
@@ -812,7 +794,7 @@ fn a_crash_marks_each_part_counts_the_passengers_and_draws_once() {
             ]
         );
     }
-    assert_eq!(failures(), 0);
+    assert_eq!(crate::services_assert::failure_count(), 0);
 }
 
 const EXECUTE: DoCommandFlags = DoCommandFlags::from_element(DoCommandFlag::Execute);
@@ -891,12 +873,7 @@ fn depot_order(v: VehicleRef, order: OrderDepotTypeFlags, action: OrderDepotActi
 /// hangar to find.
 #[test]
 fn send_to_depot_refuses_before_and_after_the_search() {
-    if crate::services_assert::isolate_test_check(
-        "vehicle::lifecycle::tests::send_to_depot_refuses_before_and_after_the_search",
-        record_failure,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     let _map = crate::map_func::fixture::TestMap::new(6, 6);
     let vs = depot_tables();
 
@@ -939,7 +916,7 @@ fn send_to_depot_refuses_before_and_after_the_search() {
             STR_ERROR_UNABLE_TO_FIND_LOCAL_DEPOT
         ]
     );
-    assert_eq!(failures(), 0);
+    assert_eq!(crate::services_assert::failure_count(), 0);
 }
 
 /// `Vehicle::SendToDepot` with a depot order already there: its change, its cancellation, and
@@ -948,12 +925,7 @@ fn send_to_depot_refuses_before_and_after_the_search() {
 fn send_to_depot_changes_and_cancels_the_order_that_is_there() {
     const PART_OF_ORDERS: OrderDepotTypeFlags =
         OrderDepotTypeFlags::from_element(OrderDepotTypeFlag::PartOfOrders);
-    if crate::services_assert::isolate_test_check(
-        "vehicle::lifecycle::tests::send_to_depot_changes_and_cancels_the_order_that_is_there",
-        record_failure,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     let _map = crate::map_func::fixture::TestMap::new(6, 6);
     let vs = depot_tables();
     let dont_cancel = DepotCommandFlags::from_element(DepotCommandFlag::DontCancel);
@@ -1023,7 +995,7 @@ fn send_to_depot_changes_and_cancels_the_order_that_is_there() {
         crate::ground_vehicle::GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.to_underlying()
     ));
 
-    assert_eq!(failures(), 0);
+    assert_eq!(crate::services_assert::failure_count(), 0);
 }
 
 /// `_economy_vehicles_yearly`: a primary vehicle at least two years old that lost money reaches
@@ -1035,12 +1007,7 @@ fn a_new_year_reports_the_losses_and_moves_the_profits() {
     extern "C" fn days(_: bool) -> bool {
         false
     }
-    if crate::services_assert::isolate_test_check(
-        "vehicle::lifecycle::tests::a_new_year_reports_the_losses_and_moves_the_profits",
-        record_failure,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     let companies = TestCompanies::new().leak();
     companies.add(OWNER, |_| {});
     companies.add(CompanyID::from_base(2), |_| {});
@@ -1130,5 +1097,5 @@ fn a_new_year_reports_the_losses_and_moves_the_profits() {
         assert_eq!(shadow.profit_this_year(), -9);
     }
     VEHICLES.take();
-    assert_eq!(failures(), 0);
+    assert_eq!(crate::services_assert::failure_count(), 0);
 }

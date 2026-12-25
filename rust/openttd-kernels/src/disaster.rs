@@ -92,7 +92,6 @@ use std::ptr::NonNull;
 // Process-wide, initialized without runtime construction. The game-state mutex serializes
 // access; save/load dereferences its address only when no Rust call is active, and no Rust
 // reference to it is formed.
-#[allow(non_upper_case_globals, reason = "the original's name")]
 static mut _disaster_delay: u16 = 0;
 
 crate::abi::shared_records! {
@@ -337,7 +336,7 @@ fn disaster_clear_square(t: &Tables<'_>, tile: TileIndex) {
                 landscape_clear_as(t, tile, Owner::OWNER_WATER);
 
                 /* update signals in buffer */
-                crate::signal::context(t.shared).update_signals_in_buffer();
+                crate::signal::Signals::new(t.shared).update_signals_in_buffer();
             }
         }
 
@@ -375,13 +374,9 @@ fn landscape_clear_as(t: &Tables<'_>, tile: TileIndex, company: CompanyID) {
     (commands.finance.set_current_company)(cur_company);
 }
 
-#[allow(non_upper_case_globals, reason = "the original's name")]
 static _disaster_images_1: [SpriteID; 8] = [SPR_BLIMP; 8];
-#[allow(non_upper_case_globals, reason = "the original's name")]
 static _disaster_images_2: [SpriteID; 8] = [SPR_UFO_SMALL_SCOUT; 8];
-#[allow(non_upper_case_globals, reason = "the original's name")]
 static _disaster_images_3: [SpriteID; 8] = [SPR_F_15; 8];
-#[allow(non_upper_case_globals, reason = "the original's name")]
 static _disaster_images_4: [SpriteID; 8] = [
     SPR_SUB_SMALL_NE,
     SPR_SUB_SMALL_NE,
@@ -392,7 +387,6 @@ static _disaster_images_4: [SpriteID; 8] = [
     SPR_SUB_SMALL_NW,
     SPR_SUB_SMALL_NW,
 ];
-#[allow(non_upper_case_globals, reason = "the original's name")]
 static _disaster_images_5: [SpriteID; 8] = [
     SPR_SUB_LARGE_NE,
     SPR_SUB_LARGE_NE,
@@ -403,16 +397,11 @@ static _disaster_images_5: [SpriteID; 8] = [
     SPR_SUB_LARGE_NW,
     SPR_SUB_LARGE_NW,
 ];
-#[allow(non_upper_case_globals, reason = "the original's name")]
 static _disaster_images_6: [SpriteID; 8] = [SPR_UFO_HARVESTER; 8];
-#[allow(non_upper_case_globals, reason = "the original's name")]
 static _disaster_images_7: [SpriteID; 8] = [SPR_XCOM_SKYRANGER; 8];
-#[allow(non_upper_case_globals, reason = "the original's name")]
 static _disaster_images_8: [SpriteID; 8] = [SPR_AH_64A; 8];
-#[allow(non_upper_case_globals, reason = "the original's name")]
 static _disaster_images_9: [SpriteID; 8] = [SPR_ROTOR_MOVING_1; 8];
 
-#[allow(non_upper_case_globals, reason = "the original's name")]
 static _disaster_images: [&[SpriteID; 8]; 15] = [
     &_disaster_images_1,
     &_disaster_images_1, // zeppeliner and zeppeliner shadow
@@ -1298,7 +1287,6 @@ fn disaster_tick_null(_: &Tables<'_>, _: DisasterVehicle) -> bool {
 
 type DisasterVehicleTickProc = fn(&Tables<'_>, DisasterVehicle) -> bool;
 
-#[allow(non_upper_case_globals, reason = "the original's name")]
 static _disastervehicle_tick_procs: [DisasterVehicleTickProc; 15] = [
     disaster_tick_zeppeliner,
     disaster_tick_null,
@@ -1655,7 +1643,6 @@ struct Disaster {
     max_year: CalendarYear,
 }
 
-#[allow(non_upper_case_globals, reason = "the original's name")]
 static _disasters: [Disaster; 8] = [
     Disaster {
         init_proc: disaster_zeppeliner_init,

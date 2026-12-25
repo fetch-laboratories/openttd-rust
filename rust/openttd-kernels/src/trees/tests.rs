@@ -392,12 +392,11 @@ pub(crate) fn loop_settings(climate: LandscapeType, extra: ExtraTreePlacement) -
 #[test]
 #[expect(
     unsafe_code,
-    reason = "reads and writes the process-wide tree counter pointer under the global test lock"
+    reason = "reads and writes the process-wide tree counter pointer in a process with one test"
 )]
 fn counter_full_byte_and_scale_domain() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let counter = openttd_rust_tree_counter();
-    // SAFETY: The process-wide counter, serialized by the global test lock.
+    // SAFETY: The process-wide counter, which the process's one test reaches.
     let saved = unsafe { counter.read() };
     // 64x64 scales by 1 and 512x512 by 4.
     for (log_x, scale) in [(6, 1_u32), (9, 4)] {
@@ -500,7 +499,6 @@ fn tree_tables_match_the_original() {
 // aborting progress call is the last service: no draw, read or write follows it.
 #[test]
 fn generation_abort_returns_at_the_progress_call() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let saved = set_mode(GameMode::from_underlying(1));
     let _map = install(6, TileType::MP_TREES, true);
     ABORT_AT.set(1);
@@ -635,7 +633,6 @@ fn arctic_loop_uses_configured_snow_line() {
 // the simulation harness.
 #[test]
 fn explicit_editor_planting_and_diagonal_iterator_request() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let saved = set_mode(GameMode::GM_EDITOR);
     set_prices(15, 0);
     let _map = install(6, TileType::MP_VOID, true);
@@ -684,7 +681,6 @@ fn explicit_editor_planting_and_diagonal_iterator_request() {
 
 #[test]
 fn explicit_tree_type_checks_and_wrong_tropical_zone() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let saved = set_mode(GameMode::from_underlying(1));
     let _map = install(6, TileType::MP_VOID, true);
     clear(TileIndex::from_base(1), ClearGround::CLEAR_GRASS, 3);
@@ -729,7 +725,6 @@ fn explicit_tree_type_checks_and_wrong_tropical_zone() {
 
 #[test]
 fn non_coast_water_reports_water_before_bridge_and_zone() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let saved = set_mode(GameMode::from_underlying(1));
     let _map = install(6, TileType::MP_VOID, true);
     // Plain water under a bridge, in the desert, for a rainforest tree.
@@ -757,7 +752,6 @@ fn non_coast_water_reports_water_before_bridge_and_zone() {
 
 #[test]
 fn exhausted_limit_checks_zero_and_negative_separately() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let saved = set_mode(GameMode::from_underlying(1));
     let _map = install(6, TileType::MP_VOID, true);
     let company = finances(1 << 16, 0);
@@ -806,7 +800,6 @@ fn exhausted_limit_checks_zero_and_negative_separately() {
 
 #[test]
 fn tree_limit_is_debited_per_planted_tile_under_execute() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let saved = set_mode(GameMode::from_underlying(1));
     set_prices(15, 0);
     let _map = install(6, TileType::MP_VOID, true);
@@ -895,7 +888,6 @@ fn failed_nested_clear_is_the_result_and_debits_nothing() {
     extern "C" fn success(_: *const CommandCost) -> bool {
         !LOG.with_borrow(|l| l.iter().any(|e| matches!(e, Event::Error(_))))
     }
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let saved = set_mode(GameMode::from_underlying(1));
     let _map = install(6, TileType::MP_VOID, true);
     clear(TileIndex::from_base(1), ClearGround::CLEAR_FIELDS, 3);
@@ -956,7 +948,6 @@ fn set_rating(t: *mut Town, rating: i16) {
 
 #[test]
 fn town_rating_steps_and_limits_of_planting_and_clearing() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let saved = set_mode(GameMode::from_underlying(1));
     set_prices(15, 4);
     let _map = install(6, TileType::MP_VOID, true);
@@ -1013,7 +1004,6 @@ fn town_rating_steps_and_limits_of_planting_and_clearing() {
 
 #[test]
 fn money_extremes_keep_original_saturation_order() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let saved = set_mode(GameMode::from_underlying(1));
     let _map = install(6, TileType::MP_VOID, true);
     for price in [i64::MIN, i64::MAX] {
@@ -1075,12 +1065,7 @@ fn money_extremes_keep_original_saturation_order() {
 
 #[test]
 fn planting_an_unsuitable_tile_asserts_once_where_the_build_asserts() {
-    if crate::services_assert::isolate_test_check(
-        "trees::tests::planting_an_unsuitable_tile_asserts_once_where_the_build_asserts",
-        record_assert,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_check, record_assert);
     for assertions in [true, false] {
         let _map = install(6, TileType::MP_VOID, assertions);
         clear(TileIndex::from_base(1), ClearGround::CLEAR_FIELDS, 2);
@@ -1109,67 +1094,29 @@ fn planting_an_unsuitable_tile_asserts_once_where_the_build_asserts() {
     }
 }
 
-/// Run `body` in a child test process whose `NOT_REACHED` exits with status 73, and
-/// check that it does.
-#[expect(
-    unsafe_code,
-    reason = "binds the isolated child's assertion test policy to the leaked shared services"
-)]
-fn takes_native_unreachable(name: &str, body: fn()) {
-    const CHILD: &str = "OPENTTD_TREES_UNREACHABLE_CHILD";
-    extern "C" fn exit_not_reached(_: *const u8, _: usize, _: u32) {
-        std::process::exit(73);
-    }
-    if std::env::var(CHILD).ok().as_deref() == Some(name) {
-        let shared: &'static Services = Box::leak(Box::new(Services {
-            not_reached: exit_not_reached,
-            ..*shared()
-        }));
-        // SAFETY: The fixture's map statics belong to this thread, which runs every
-        // assertion in the child.
-        unsafe { crate::services_assert::bind_test_policy(record_assert, shared) };
-        body();
-        std::process::exit(0);
-    }
-    let status = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", name])
-        .env(CHILD, name)
-        .env(crate::services_assert::ISOLATED_CHILD, "1")
-        .status()
-        .unwrap();
-    assert_eq!(status.code(), Some(73), "{name}");
-}
-
 #[test]
 fn planting_a_tile_of_another_type_is_not_reached() {
-    takes_native_unreachable(
-        "trees::tests::planting_a_tile_of_another_type_is_not_reached",
-        || {
-            let _map = install(6, TileType::MP_TREES, true);
-            let c = trees();
-            let w = World::new(c.s);
-            plant_trees_on_tile(
-                &c,
-                &w,
-                TileIndex::from_base(1),
-                TreeType::from_underlying(0),
-                0,
-                TreeGrowthStage::Growing1,
-            );
-        },
+    // `CanPlantTreesOnTile` is asserted first.
+    crate::services_assert::isolate_test!(isolate_test_not_reached, 1);
+    let _map = install(6, TileType::MP_TREES, true);
+    let c = trees();
+    let w = World::new(c.s);
+    plant_trees_on_tile(
+        &c,
+        &w,
+        TileIndex::from_base(1),
+        TreeType::from_underlying(0),
+        0,
+        TreeGrowthStage::Growing1,
     );
 }
 
 #[test]
 fn an_unknown_tree_placer_is_not_reached() {
-    takes_native_unreachable(
-        "trees::tests::an_unknown_tree_placer_is_not_reached",
-        || {
-            let _map = install(6, TileType::MP_TREES, true);
-            PLACER.set(3);
-            generate_trees(&trees());
-        },
-    );
+    crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
+    let _map = install(6, TileType::MP_TREES, true);
+    PLACER.set(3);
+    generate_trees(&trees());
 }
 
 /// `WaterTileType::Coast` in `m5`'s bits 4 to 7.
@@ -1177,7 +1124,6 @@ const COAST_M5: u8 = 1 << 4;
 
 #[test]
 fn place_tree_rerandomizes_from_the_ground_read_back() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let saved = set_mode(GameMode::from_underlying(1));
     let _map = install(6, TileType::MP_VOID, true);
     let c = trees();
@@ -1222,12 +1168,7 @@ fn place_tree_rerandomizes_from_the_ground_read_back() {
 /// the read: the child ends there, after the direction draw.
 #[test]
 fn edge_tree_spread_off_the_map_fails_the_tile_type_assertion() {
-    if crate::services_assert::isolate_test_exit_after(
-        "trees::tests::edge_tree_spread_off_the_map_fails_the_tile_type_assertion",
-        DRAWN,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_exit_after, DRAWN);
     let _map = install(6, TileType::MP_CLEAR, true);
     tree(
         TileIndex::from_base(1),
@@ -1342,7 +1283,6 @@ fn xy(x: u32, y: u32) -> TileIndex {
 /// desert. The result counts the trees planted.
 #[test]
 fn a_tree_group_plants_where_the_original_does() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let saved = set_mode(GameMode::GM_EDITOR);
     let _map = install(6, TileType::MP_CLEAR, true);
     let c = trees();
@@ -1473,7 +1413,6 @@ fn a_tree_group_plants_where_the_original_does() {
 /// the map, whose edge starts at 1 with freeform edges; and `dist * radius` wraps at 32 bits.
 #[test]
 fn a_tree_group_off_the_map_still_draws() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let saved = set_mode(GameMode::GM_EDITOR);
     let _map = install(6, TileType::MP_CLEAR, true);
     let c = trees();
@@ -1498,7 +1437,6 @@ fn a_tree_group_off_the_map_still_draws() {
 /// it, leave the zones alone.
 #[test]
 fn a_rainforest_group_sets_the_zone_inside_its_radius() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let saved = set_mode(GameMode::GM_EDITOR);
     let _map = install(6, TileType::MP_CLEAR, true);
     let c = trees();

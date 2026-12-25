@@ -88,7 +88,7 @@ fn object_services() -> &'static ObjectServices {
     unsafe { &*table }
 }
 
-/// Bind `services` until the returned guard drops; the caller holds the global test lock.
+/// Bind `services` until the returned guard drops.
 #[cfg(test)]
 pub(crate) fn bind_for_test(
     services: &'static ObjectServices,
@@ -425,8 +425,7 @@ mod tests {
     #[test]
     #[allow(unsafe_code, reason = "reads the process-wide states the test writes")]
     fn initialize_seeds_each_owner_from_a_copy_of_random() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-        // SAFETY: Serialized by the lock.
+        // SAFETY: The process runs one test.
         let saved = unsafe { *RANDOM_STATES.get() };
         let random = Randomizer {
             state: [0x0123_4567, 0x89AB_CDEF],
@@ -444,11 +443,11 @@ mod tests {
         let mut copy = [0x0123_4567, 0x89AB_CDEF];
         for owner in 0..OWNER_COUNT {
             let seed = reference_next(&mut copy);
-            // SAFETY: Serialized by the lock.
+            // SAFETY: The process runs one test.
             let state = unsafe { (*RANDOM_STATES.get())[owner].state };
             assert_eq!(state, [seed, seed], "owner {owner}");
         }
-        // SAFETY: Serialized by the lock.
+        // SAFETY: The process runs one test.
         unsafe { *RANDOM_STATES.get() = saved };
     }
 }

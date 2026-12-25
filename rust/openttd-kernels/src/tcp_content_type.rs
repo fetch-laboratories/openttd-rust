@@ -9,10 +9,6 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ContentInfoState(u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "original ContentInfo::State enumerator vocabulary"
-)]
 impl ContentInfoState {
     /// The content has not been selected.
     pub const Unselected: Self = Self(0);

@@ -622,10 +622,7 @@ mod tests {
         extern "C" fn no_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
             panic!("no assertion fails");
         }
-        const NAME: &str = "newgrf_act0::tests::defined_industry_tiles_reserve_ids_from_the_offset";
-        if crate::services_assert::isolate_test_check(NAME, no_assertion) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, no_assertion);
         let _managers = crate::override_manager::fixture::Managers::install();
         let mut record = GRFFile::new();
         record.grfid = 0x47_5475;
@@ -678,7 +675,6 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "readers over local arrays and the test's file")]
     fn badge_lists_read_and_skip_as_the_original() {
-        let _badges = crate::newgrf_badge::testing::lock();
         let shared = &crate::test_tables::SHARED;
         // The file's badge list holds one badge, 42.
         let mut record = GRFFile::new();

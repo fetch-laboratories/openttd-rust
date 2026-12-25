@@ -214,18 +214,6 @@ uint16_t GetVehicleCallback(CallbackID callback, uint32_t param1, uint32_t param
 	return openttd_rust_vehicle_callback(&GetRustVehicleResolverServices(), callback, param1, param2, engine.base(), RustVehicle(v), regs100.data(), regs100.size());
 }
 
-/* Callback 36 handlers */
-int GetVehicleProperty(const Vehicle *v, PropertyID property, int orig_value, bool is_signed)
-{
-	return GetEngineProperty(v->GetEngineType(), property, orig_value, v, is_signed);
-}
-
-
-int GetEngineProperty(EngineID engine, PropertyID property, int orig_value, const Vehicle *v, bool is_signed)
-{
-	return openttd_rust_vehicle_property(&GetRustVehicleResolverServices(), engine.base(), property, orig_value, RustVehicle(v), is_signed);
-}
-
 void TriggerVehicleRandomisation(Vehicle *v, VehicleRandomTrigger trigger)
 {
 	openttd_rust_vehicle_randomise(&GetRustVehicleResolverServices(), RustVehicle(v), to_underlying(trigger));

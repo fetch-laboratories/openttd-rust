@@ -190,15 +190,6 @@ fn extreme_coordinates_match_original() {
             }
         }
     }
-    fixture::set(
-        TileTypeAllocation {
-            base: ptr::null(),
-            extended: ptr::null(),
-            count: 0,
-            assertions: true,
-        },
-        0,
-    );
     assert!(oracle.next().is_none());
     assert_eq!(cases, 9880);
 }
@@ -229,11 +220,7 @@ extern "C" fn foundation_as_height(
 /// bits that choose it show in the heights.
 #[test]
 fn road_slope_pixel_z_reads_under_its_proof_inside_the_map_and_asserts_past_it() {
-    if crate::services_assert::isolate_test_record(
-        "movement::evidence_tests::road_slope_pixel_z_reads_under_its_proof_inside_the_map_and_asserts_past_it",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     // Both tables are finished through their owning raw pointers before the first
     // reference to either is formed, so no write follows a reborrow.
     let shared = Box::into_raw(Box::new(crate::services::fixture(ptr::null_mut(), random)));
@@ -251,49 +238,23 @@ fn road_slope_pixel_z_reads_under_its_proof_inside_the_map_and_asserts_past_it()
         (*shared).movement = movement;
         &*movement
     };
-    let road = |height: u8, m5: u8, m3: u8| BaseTileLayout {
-        r#type: crate::tile_type::TileType::MP_ROAD.to_underlying() << 4,
-        height,
-        m2: 0,
-        m1: 0,
-        m3,
-        m4: 0,
-        m5,
-    };
     let road_x = RoadBits::ROAD_X.to_underlying();
-    let mut tiles: Vec<_> = (0..258)
-        .map(|_| BaseTileLayout {
-            r#type: 0,
-            height: 3,
-            m2: 0,
-            m1: 0,
-            m3: 0,
-            m4: 0,
-            m5: 0,
-        })
-        .collect();
-    tiles[17] = road(4, road_x, 0);
-    tiles[18] = road(3, road_x, 0);
-    tiles[21] = road(4, 0, RoadBits::ROAD_NW.to_underlying());
-    tiles[25] = road(4, 0, 0);
-    tiles[256] = road(4, road_x, 0);
-    let extended: Vec<_> = (0..tiles.len())
-        .map(|_| ExtendedTileLayout {
-            m6: 0,
-            m7: 0,
-            m8: 0,
-        })
-        .collect();
     DIMENSIONS.set((16, 16));
-    fixture::set(
-        TileTypeAllocation {
-            base: tiles.as_mut_ptr(),
-            extended: extended.as_ptr(),
-            count: 256,
-            assertions: true,
-        },
-        4,
-    );
+    fixture::install(4, 256, 258, true, |base, _| {
+        for tile in base.iter_mut() {
+            tile.height = 3;
+        }
+        for (tile, height, m5, m3) in [
+            (17, 4, road_x, 0),
+            (18, 3, road_x, 0),
+            (21, 4, 0, RoadBits::ROAD_NW.to_underlying()),
+            (25, 4, 0, 0),
+            (256, 4, road_x, 0),
+        ] {
+            base[tile].r#type = crate::tile_type::TileType::MP_ROAD.to_underlying() << 4;
+            (base[tile].height, base[tile].m5, base[tile].m3) = (height, m5, m3);
+        }
+    });
     let mut observed = Vec::new();
     for (x, y) in [
         (16, 16),
@@ -315,15 +276,6 @@ fn road_slope_pixel_z_reads_under_its_proof_inside_the_map_and_asserts_past_it()
         let z = movement.get_slope_pixel_z(x, y, true);
         observed.push((x, y, z, crate::services_assert::failure_count()));
     }
-    fixture::set(
-        TileTypeAllocation {
-            base: ptr::null(),
-            extended: ptr::null(),
-            count: 0,
-            assertions: true,
-        },
-        0,
-    );
     assert_eq!(
         observed,
         [

@@ -85,7 +85,8 @@ pub(crate) fn get_clear_counter_from_fields(fields: &TileFields<'_>) -> u8 {
 /// `AddClearDensity`: increment the density of a non-field clear tile.
 pub(crate) fn add_clear_density(m: &TileTypeAccess, t: TileIndex, d: i32) -> Option<()> {
     let fields = m.require_type(t, TileType::MP_CLEAR)?; // XXX incomplete
-    add_clear_density_from_fields(m, t, &fields, d)
+    add_clear_density_from_fields(m, t, &fields, d);
+    Some(())
 }
 /// `AddClearDensity`'s store over fields already checked as `MP_CLEAR`.
 #[allow(
@@ -99,14 +100,15 @@ pub(crate) fn add_clear_density_from_fields(
     t: TileIndex,
     fields: &TileFields<'_>,
     d: i32,
-) -> Option<()> {
-    m.set_m5(t, i32::from(fields.m5()).wrapping_add(d) as u8)
+) {
+    m.set_m5(t, i32::from(fields.m5()).wrapping_add(d) as u8);
 }
 /// `AddClearCounter`: increments the counter used to advance to the next clear density/field
 /// type.
 pub(crate) fn add_clear_counter(m: &TileTypeAccess, t: TileIndex, c: i32) -> Option<()> {
     let fields = m.require_type(t, TileType::MP_CLEAR)?; // XXX incomplete
-    add_clear_counter_from_fields(m, t, &fields, c)
+    add_clear_counter_from_fields(m, t, &fields, c);
+    Some(())
 }
 /// `AddClearCounter`'s store over fields already checked as `MP_CLEAR`.
 #[allow(
@@ -120,8 +122,8 @@ pub(crate) fn add_clear_counter_from_fields(
     t: TileIndex,
     fields: &TileFields<'_>,
     c: i32,
-) -> Option<()> {
-    m.set_m5(t, i32::from(fields.m5()).wrapping_add(c << 5) as u8)
+) {
+    m.set_m5(t, i32::from(fields.m5()).wrapping_add(c << 5) as u8);
 }
 /// `SetClearGroundDensity`: sets ground type and density in one go, also sets the counter to 0.
 pub(crate) fn set_clear_ground_density(
@@ -131,7 +133,8 @@ pub(crate) fn set_clear_ground_density(
     density: u32,
 ) -> Option<()> {
     let fields = m.require_type(t, TileType::MP_CLEAR)?; // XXX incomplete
-    set_clear_ground_density_from_fields(m, t, &fields, r#type, density)
+    set_clear_ground_density_from_fields(m, t, &fields, r#type, density);
+    Some(())
 }
 /// `SetClearGroundDensity`'s store over fields already checked as `MP_CLEAR`; the fields are
 /// the proof and are not read.
@@ -146,8 +149,8 @@ pub(crate) fn set_clear_ground_density_from_fields(
     _fields: &TileFields<'_>,
     r#type: ClearGround,
     density: u32,
-) -> Option<()> {
-    m.set_m5(t, (u32::from(r#type.0) << 2 | density) as u8)
+) {
+    m.set_m5(t, (u32::from(r#type.0) << 2 | density) as u8);
 }
 /// The fields of a tile, checked as `IsClearGround(t, CLEAR_FIELDS)` when asserting.
 #[allow(clippy::inline_always)]
@@ -199,7 +202,7 @@ impl World<'_> {
     /// Requires `IsClearGround(t, CLEAR_FIELDS)`.
     pub(crate) fn set_industry_index_of_field(&self, t: TileIndex, i: IndustryID) {
         native_assert!(self.assertions() => self.asserted(move |m| is_clear_ground(m, t, ClearGround::CLEAR_FIELDS)));
-        let _ = self.types.set_m2(t, i.base());
+        self.types.set_m2(t, i.base());
     }
     /// `SetFence`: sets the type of fence (and whether there is one) for the given border.
     /// Requires `IsClearGround(t, CLEAR_FIELDS)`.
@@ -214,22 +217,22 @@ impl World<'_> {
             DiagDirection::DIAGDIR_SE => {
                 let mut m4 = u32::from(Self::byte(m.m4(t)));
                 crate::bitmath_func::sb(&mut m4, 2, 3, h);
-                let _ = m.set_m4(t, m4 as u8);
+                m.set_m4(t, m4 as u8);
             }
             DiagDirection::DIAGDIR_SW => {
                 let mut m4 = u32::from(Self::byte(m.m4(t)));
                 crate::bitmath_func::sb(&mut m4, 5, 3, h);
-                let _ = m.set_m4(t, m4 as u8);
+                m.set_m4(t, m4 as u8);
             }
             DiagDirection::DIAGDIR_NE => {
                 let mut m3 = u32::from(Self::byte(m.m3(t)));
                 crate::bitmath_func::sb(&mut m3, 5, 3, h);
-                let _ = m.set_m3(t, m3 as u8);
+                m.set_m3(t, m3 as u8);
             }
             DiagDirection::DIAGDIR_NW => {
                 let mut m6 = u32::from(Self::byte(m.m6(t)));
                 crate::bitmath_func::sb(&mut m6, 2, 3, h);
-                let _ = m.set_m6(t, m6 as u8);
+                m.set_m6(t, m6 as u8);
             }
             _ => crate::services_assert::not_reached(),
         }
@@ -247,7 +250,7 @@ impl World<'_> {
         native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_CLEAR));
         let mut m5 = u32::from(Self::byte(self.types.m5(t)));
         crate::bitmath_func::sb(&mut m5, 0, 2, d);
-        let _ = self.types.set_m5(t, m5 as u8);
+        self.types.set_m5(t, m5 as u8);
     }
     /// `SetClearCounter`: sets the counter used to advance to the next clear density/field
     /// type.
@@ -256,7 +259,7 @@ impl World<'_> {
         native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_CLEAR)); // XXX incomplete
         let mut m5 = u32::from(Self::byte(self.types.m5(t)));
         crate::bitmath_func::sb(&mut m5, 5, 3, c);
-        let _ = self.types.set_m5(t, m5 as u8);
+        self.types.set_m5(t, m5 as u8);
     }
     /// `SetFieldType`: set the field type (production stage) of the field. Requires
     /// `GetClearGround(t) == CLEAR_FIELDS`.
@@ -265,42 +268,46 @@ impl World<'_> {
         native_assert!(self.assertions() => self.asserted(move |m| get_clear_ground(m, t)) == ClearGround::CLEAR_FIELDS); // XXX incomplete
         let mut m3 = u32::from(Self::byte(self.types.m3(t)));
         crate::bitmath_func::sb(&mut m3, 0, 4, f);
-        let _ = self.types.set_m3(t, m3 as u8);
+        self.types.set_m3(t, m3 as u8);
     }
     /// `MakeClear`: make a clear tile of the given ground and density of the
     /// grass/snow/desert etc.
     pub(crate) fn make_clear(&self, t: TileIndex, g: ClearGround, density: u32) {
         self.set_tile_type(t, TileType::MP_CLEAR);
         let m = &self.types;
-        let _ = m.set_m1(t, 0);
+        m.set_m1(t, 0);
         self.set_tile_owner(t, Owner::OWNER_NONE);
-        let _ = (m.set_m2(t, 0), m.set_m3(t, 0), m.set_m4(t, 0));
+        m.set_m2(t, 0);
+        m.set_m3(t, 0);
+        m.set_m4(t, 0);
         self.asserted(move |m| set_clear_ground_density(m, t, g, density)); // Sets m5
-        let _ = (m.set_m6(t, 0), m.set_m7(t, 0), m.set_m8(t, 0));
+        m.set_m6(t, 0);
+        m.set_m7(t, 0);
+        m.set_m8(t, 0);
     }
     /// `MakeField`: make a (farm) field tile of the given 'growth' level, belonging to the
     /// given industry.
     pub(crate) fn make_field(&self, t: TileIndex, field_type: u32, industry: IndustryID) {
         self.set_tile_type(t, TileType::MP_CLEAR);
         let m = &self.types;
-        let _ = m.set_m1(t, 0);
+        m.set_m1(t, 0);
         self.set_tile_owner(t, Owner::OWNER_NONE);
-        let _ = (
-            m.set_m2(t, industry.base()),
-            m.set_m3(t, field_type as u8),
-            m.set_m4(t, 0),
-        );
+        m.set_m2(t, industry.base());
+        m.set_m3(t, field_type as u8);
+        m.set_m4(t, 0);
         self.asserted(move |m| set_clear_ground_density(m, t, ClearGround::CLEAR_FIELDS, 3));
         let mut m6 = Self::byte(m.m6(t));
         crate::bitmath_func::sb_u8(&mut m6, 2, 6, 0);
-        let _ = (m.set_m6(t, m6), m.set_m7(t, 0), m.set_m8(t, 0));
+        m.set_m6(t, m6);
+        m.set_m7(t, 0);
+        m.set_m8(t, 0);
     }
     /// `MakeSnow`: make a snow tile of the given density. Requires `!IsSnowTile(t)`.
     pub(crate) fn make_snow(&self, t: TileIndex, density: u32) {
         native_assert!(self.assertions() => !self.asserted(move |m| is_snow_tile(m, t)));
         let mut m3 = Self::byte(self.types.m3(t));
         crate::bitmath_func::set_bit8(&mut m3, 4);
-        let _ = self.types.set_m3(t, m3);
+        self.types.set_m3(t, m3);
         if self.asserted(move |m| get_clear_ground(m, t)) == ClearGround::CLEAR_FIELDS {
             self.asserted(move |m| {
                 set_clear_ground_density(m, t, ClearGround::CLEAR_GRASS, density)
@@ -315,7 +322,7 @@ impl World<'_> {
         native_assert!(self.assertions() => self.asserted(move |m| is_snow_tile(m, t)));
         let mut m3 = Self::byte(self.types.m3(t));
         crate::bitmath_func::clr_bit8(&mut m3, 4);
-        let _ = self.types.set_m3(t, m3);
+        self.types.set_m3(t, m3);
         self.set_clear_density(t, 3);
     }
 }
@@ -435,8 +442,7 @@ impl<'w> ClearTile<'w> {
             fields,
         } = self;
         match fields {
-            Some(fields) => add_clear_density_from_fields(&world.types, tile, &fields, d)
-                .expect("live map scalar"),
+            Some(fields) => add_clear_density_from_fields(&world.types, tile, &fields, d),
             None => asserted(world, move |m| add_clear_density(m, tile, d)),
         }
     }
@@ -449,8 +455,7 @@ impl<'w> ClearTile<'w> {
             fields,
         } = self;
         match fields {
-            Some(fields) => add_clear_counter_from_fields(&world.types, tile, &fields, c)
-                .expect("live map scalar"),
+            Some(fields) => add_clear_counter_from_fields(&world.types, tile, &fields, c),
             None => asserted(world, move |m| add_clear_counter(m, tile, c)),
         }
     }
@@ -464,8 +469,7 @@ impl<'w> ClearTile<'w> {
         } = self;
         match fields {
             Some(fields) => {
-                set_clear_ground_density_from_fields(&world.types, tile, &fields, r#type, density)
-                    .expect("live map scalar");
+                set_clear_ground_density_from_fields(&world.types, tile, &fields, r#type, density);
             }
             None => asserted(world, move |m| {
                 set_clear_ground_density(m, tile, r#type, density)

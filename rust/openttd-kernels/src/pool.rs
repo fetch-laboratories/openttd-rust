@@ -473,6 +473,18 @@ pub trait PoolId: Copy {
     fn index(self) -> usize;
 }
 
+/// Implements [`PoolId`] for an original ID type by its `base()`.
+macro_rules! pool_id {
+    ($id:ty) => {
+        impl $crate::pool::PoolId for $id {
+            fn index(self) -> usize {
+                self.base() as usize
+            }
+        }
+    };
+}
+pub(crate) use pool_id;
+
 /// `GetRawIndex(size_t)`.
 impl PoolId for usize {
     fn index(self) -> usize {
@@ -480,11 +492,7 @@ impl PoolId for usize {
     }
 }
 
-impl PoolId for crate::vehicle_type::VehicleID {
-    fn index(self) -> usize {
-        self.base() as usize
-    }
-}
+pool_id!(crate::vehicle_type::VehicleID);
 
 /// Nonowning typed access, invalidated when the owner is destroyed.
 pub struct TypedPool<I, R, S> {
@@ -836,6 +844,41 @@ pub(crate) trait PoolRecord: Sized + 'static {
     fn index_address(item: *mut Self) -> *mut Self::Index;
 }
 
+/// Implements [`PoolRecord`] for a record with its ID in the field `index`, and [`PoolId`] for
+/// that ID, from what the original's `Pool<Titem, Tindex, Tgrowth_step, Tpool_type, Tcache>`
+/// and pool name state: `pool_record!(Depot, DepotID(u16), "Depot", 64)`, with the ID's base
+/// type in brackets and a last `cache` where `Tcache` is set.
+macro_rules! pool_record {
+    ($record:ty, $id:ident($base:ty), $name:literal, $growth_step:literal $(, $cache:ident)?) => {
+        impl $crate::pool::PoolRecord for $record {
+            type Index = $id;
+            const NAME: &'static str = $name;
+            const MAX_SIZE: usize = $id::End.base() as usize;
+            const GROWTH_STEP: usize = $growth_step;
+            $(const CACHE: bool = $crate::pool::pool_record!(@$cache);)?
+
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
+            )]
+            fn id(index: usize) -> $id {
+                $id::from_base(index as $base)
+            }
+
+            #[expect(unsafe_code, reason = "the address of the pool item's field")]
+            fn index_address(item: *mut Self) -> *mut $id {
+                // SAFETY: The pool passes the address of an item; no reference is formed.
+                unsafe { &raw mut (*item).index }
+            }
+        }
+        $crate::pool::pool_id!($id);
+    };
+    (@cache) => {
+        true
+    };
+}
+pub(crate) use pool_record;
+
 /// The process-wide pool of a [`PoolRecord`], made at its first use and never freed, as the
 /// original's static, with no `PostDestructor`. Every operation runs under the
 /// module's contract: the game-state mutex serializes the pool.
@@ -1119,7 +1162,7 @@ impl<T: PoolRecord> RecordPool<T> {
 
 #[cfg(test)]
 pub(crate) mod fixture {
-    use super::{PoolDescriptor, PoolId, PoolSlot, TypedPool};
+    use super::{PoolDescriptor, PoolSlot};
     use crate::industrytype::NativeVec;
     use std::cell::UnsafeCell;
     use std::marker::PhantomData;
@@ -1345,201 +1388,6 @@ pub(crate) mod fixture {
             // SAFETY: `self.inner` points to a live descriptor with no concurrent mutable
             // reference.
             unsafe { (*self.descriptor()).slots.len() }
-        }
-    }
-
-    /// Borrowed ascending iterator over live slots of a [`TestPool`].
-    pub(crate) struct TestPoolIter<'a, I, R, S> {
-        pool: &'a TestPool<I, R, S>,
-        next: usize,
-    }
-
-    impl<I, R, S> std::fmt::Debug for TestPoolIter<'_, I, R, S> {
-        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.debug_struct("TestPoolIter")
-                .field("descriptor", &self.pool.descriptor())
-                .field("next", &self.next)
-                .finish()
-        }
-    }
-
-    impl<I: PoolId, R, S> Iterator for TestPoolIter<'_, I, R, S> {
-        type Item = (usize, *mut S, *mut R);
-
-        #[expect(
-            unsafe_code,
-            reason = "scans live slots in the immutably borrowed TestPool descriptor"
-        )]
-        fn next(&mut self) -> Option<Self::Item> {
-            if self.next == usize::MAX {
-                return None;
-            }
-            // SAFETY: `self.pool` is borrowed immutably for `'a`, so its descriptor stays live and
-            // cannot be mutated through `&mut TestPool` while this iterator exists.
-            let Some(item) = (unsafe { self.pool.typed().next_item(self.next) }) else {
-                self.next = usize::MAX;
-                return None;
-            };
-            self.next = item.0 + 1;
-            Some(item)
-        }
-    }
-
-    impl<I: PoolId, R, S> std::iter::FusedIterator for TestPoolIter<'_, I, R, S> {}
-
-    impl<I: PoolId, R, S> TestPool<I, R, S> {
-        /// Construct a non-owning [`TypedPool`] pointing at this fixture's descriptor.
-        ///
-        /// # Safety
-        /// The caller must not use the returned [`TypedPool`] after `self` is dropped.
-        #[must_use]
-        #[expect(
-            unsafe_code,
-            reason = "constructs a non-owning TypedPool view over TestPool's stable descriptor"
-        )]
-        pub(crate) unsafe fn typed(&self) -> TypedPool<I, R, S> {
-            // SAFETY: Caller ensures the returned view is not used after `self` drops.
-            unsafe { TypedPool::from_descriptor(self.descriptor()) }
-        }
-
-        /// `Pool::CanAllocate`: tests whether `count` items can be allocated and updates `checked`
-        /// when `assertions` is enabled.
-        #[must_use]
-        #[expect(
-            unsafe_code,
-            reason = "delegates to TypedPool::can_allocate on TestPool's live UnsafeCell descriptor"
-        )]
-        pub(crate) fn can_allocate(&self, count: usize) -> bool {
-            // SAFETY: `self.inner` points to a live `UnsafeCell<PoolDescriptor>`, and no other
-            // reference to the descriptor exists during this synchronous call.
-            unsafe { self.typed().can_allocate(count) }
-        }
-
-        /// `Pool::IsValidID`: tests whether `id` is within `first_unused` and has a non-null
-        /// shell.
-        #[must_use]
-        #[expect(
-            unsafe_code,
-            reason = "delegates to TypedPool::is_valid_id on TestPool's live descriptor"
-        )]
-        pub(crate) fn is_valid_id(&self, id: I) -> bool {
-            // SAFETY: `self` stays live and unaliased mutably during this synchronous call.
-            unsafe { self.typed().is_valid_id(id) }
-        }
-
-        /// `Pool::GetNumItems`: returns the number of occupied shell slots.
-        #[must_use]
-        #[expect(
-            unsafe_code,
-            reason = "delegates to TypedPool::num_items on TestPool's live descriptor"
-        )]
-        pub(crate) fn num_items(&self) -> usize {
-            // SAFETY: `self` stays live during this synchronous call.
-            unsafe { self.typed().num_items() }
-        }
-
-        /// `Pool::GetPoolSize`: returns `first_unused`.
-        #[must_use]
-        #[expect(
-            unsafe_code,
-            reason = "delegates to TypedPool::pool_size on TestPool's live descriptor"
-        )]
-        pub(crate) fn pool_size(&self) -> usize {
-            // SAFETY: `self` stays live during this synchronous call.
-            unsafe { self.typed().pool_size() }
-        }
-
-        /// `Pool::CleaningPool`: returns whether `cleaning` is set.
-        #[must_use]
-        #[expect(
-            unsafe_code,
-            reason = "delegates to TypedPool::cleaning on TestPool's live descriptor"
-        )]
-        pub(crate) fn cleaning(&self) -> bool {
-            // SAFETY: `self` stays live during this synchronous call.
-            unsafe { self.typed().cleaning() }
-        }
-
-        /// Resolve the record pointer at `id`, returning null if out of range or empty.
-        #[must_use]
-        #[expect(
-            unsafe_code,
-            reason = "delegates to TypedPool::record on TestPool's live descriptor"
-        )]
-        pub(crate) fn record(&self, id: I) -> *mut R {
-            // SAFETY: `self` stays live and unaliased mutably during this synchronous call.
-            unsafe { self.typed().record(id) }
-        }
-
-        /// Resolve the shell pointer at `id`, returning null if out of range or empty.
-        #[must_use]
-        #[expect(
-            unsafe_code,
-            reason = "delegates to TypedPool::shell on TestPool's live descriptor"
-        )]
-        pub(crate) fn shell(&self, id: I) -> *mut S {
-            // SAFETY: `self` stays live and unaliased mutably during this synchronous call.
-            unsafe { self.typed().shell(id) }
-        }
-
-        /// Borrowed ascending iterator over all live shell slots starting at index `0`.
-        #[must_use]
-        pub(crate) fn iter(&self) -> TestPoolIter<'_, I, R, S> {
-            TestPoolIter {
-                pool: self,
-                next: 0,
-            }
-        }
-
-        /// Borrowed ascending iterator over all live shell slots starting at `from`.
-        #[must_use]
-        pub(crate) fn iter_from(&self, from: usize) -> TestPoolIter<'_, I, R, S> {
-            TestPoolIter {
-                pool: self,
-                next: from,
-            }
-        }
-
-        /// Resolve an ordinary 1-based wire saveload reference to `(shell, record)`.
-        ///
-        /// # Errors
-        /// Returns `Err(raw_ref - 1)` when the decoded slot index is out of range or vacant.
-        #[expect(
-            unsafe_code,
-            reason = "delegates to TypedPool::resolve_saveload_ref on TestPool's live descriptor"
-        )]
-        pub(crate) fn resolve_saveload_ref(
-            &self,
-            raw_ref: usize,
-        ) -> Result<Option<(*mut S, *mut R)>, usize> {
-            // SAFETY: `self` stays live and unaliased mutably during this synchronous call.
-            unsafe { self.typed().resolve_saveload_ref(raw_ref) }
-        }
-
-        /// Resolve an ordinary 1-based wire saveload reference to its record pointer.
-        ///
-        /// # Errors
-        /// Returns `Err(raw_ref - 1)` when the decoded slot index is out of range or vacant.
-        #[expect(
-            unsafe_code,
-            reason = "delegates to TypedPool::resolve_saveload_record on TestPool's live descriptor"
-        )]
-        pub(crate) fn resolve_saveload_record(&self, raw_ref: usize) -> Result<*mut R, usize> {
-            // SAFETY: `self` stays live and unaliased mutably during this synchronous call.
-            unsafe { self.typed().resolve_saveload_record(raw_ref) }
-        }
-
-        /// Resolve an ordinary 1-based wire saveload reference to its shell pointer.
-        ///
-        /// # Errors
-        /// Returns `Err(raw_ref - 1)` when the decoded slot index is out of range or vacant.
-        #[expect(
-            unsafe_code,
-            reason = "delegates to TypedPool::resolve_saveload_shell on TestPool's live descriptor"
-        )]
-        pub(crate) fn resolve_saveload_shell(&self, raw_ref: usize) -> Result<*mut S, usize> {
-            // SAFETY: `self` stays live and unaliased mutably during this synchronous call.
-            unsafe { self.typed().resolve_saveload_shell(raw_ref) }
         }
     }
 }

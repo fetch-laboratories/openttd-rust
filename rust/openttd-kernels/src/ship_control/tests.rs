@@ -8,15 +8,13 @@
 //! Unit tests of the ship bodies against expectations read from `ship_cmd.cpp`.
 
 use super::*;
-use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
 use crate::vehicle_base::VehicleRecord;
 use std::cell::Cell;
-use std::sync::atomic::{AtomicU32, Ordering};
 
 /// `(type, m1, m4, m5)` of each tile of an 8 by 1 map: canal water, an aqueduct head, a
 /// rail bridge head, a half-tile water rail tile, a barren rail tile, the south part of a
 /// ship depot along the Y axis and two clear tiles.
-fn install_map() -> (Vec<BaseTileLayout>, Vec<ExtendedTileLayout>) {
+fn install_map() {
     let tiles = [
         (
             TileType::MP_WATER,
@@ -60,35 +58,12 @@ fn install_map() -> (Vec<BaseTileLayout>, Vec<ExtendedTileLayout>) {
         (TileType::MP_CLEAR, 0, 0, 0),
         (TileType::MP_CLEAR, 0, 0, 0),
     ];
-    let base: Vec<BaseTileLayout> = tiles
-        .iter()
-        .map(|&(kind, m1, m4, m5)| BaseTileLayout {
-            r#type: kind.to_underlying() << 4,
-            height: 0,
-            m2: 0,
-            m1,
-            m3: 0,
-            m4,
-            m5,
-        })
-        .collect();
-    let extended: Vec<ExtendedTileLayout> = (0..8)
-        .map(|_| ExtendedTileLayout {
-            m6: 0,
-            m7: 0,
-            m8: 0,
-        })
-        .collect();
-    crate::map_func::fixture::set(
-        TileTypeAllocation {
-            base: base.as_ptr(),
-            extended: extended.as_ptr(),
-            count: 8,
-            assertions: true,
-        },
-        3,
-    );
-    (base, extended)
+    crate::map_func::fixture::install(3, 8, 8, true, |base, _| {
+        for (tile, (kind, m1, m4, m5)) in base.iter_mut().zip(tiles) {
+            tile.r#type = kind.to_underlying() << 4;
+            (tile.m1, tile.m4, tile.m5) = (m1, m4, m5);
+        }
+    });
 }
 extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
     unreachable!()
@@ -121,13 +96,9 @@ fn free(v: Ship) {
 
 #[test]
 fn get_effective_water_class_takes_each_arm_and_records_each_assertion() {
-    if crate::services_assert::isolate_test_record(
-        "ship_control::tests::get_effective_water_class_takes_each_arm_and_records_each_assertion",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     #[cfg(test)]
-    let _map = install_map();
+    install_map();
     let s = shared();
     let world = World::new(&s);
     let class = |tile| get_effective_water_class(&world, TileIndex::from_base(tile));
@@ -157,7 +128,7 @@ fn get_effective_water_class_takes_each_arm_and_records_each_assertion() {
 /// distinguishes for a crashed ship or one on an aqueduct.
 #[test]
 fn get_vehicle_trackdir_takes_each_arm() {
-    let _map = install_map();
+    install_map();
     let s = shared();
     let world = World::new(&s);
     let v = ship(TileIndex::from_base(5));
@@ -202,15 +173,7 @@ fn get_vehicle_trackdir_takes_each_arm() {
     reason = "reads and fills the test's live owner and removes its record from the tile index"
 )]
 fn reverse_ship_into_trackdir_turns_onto_the_trackdir_and_stops() {
-    const NAME: &str =
-        "ship_control::tests::reverse_ship_into_trackdir_turns_onto_the_trackdir_and_stops";
-    static FAILED: AtomicU32 = AtomicU32::new(0);
-    extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        FAILED.fetch_add(1, Ordering::Relaxed);
-    }
-    if crate::services_assert::isolate_test_check(NAME, record_failure) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     #[cfg(test)]
     thread_local! {
         static VIEWPORTS: Cell<u32> = const { Cell::new(0) };
@@ -240,7 +203,7 @@ fn reverse_ship_into_trackdir_turns_onto_the_trackdir_and_stops() {
         );
         VIEWPORTS.set(VIEWPORTS.get() + 1);
     }
-    let _map = install_map();
+    install_map();
     let s = shared();
     let leaves = Leaves {
         update_viewport,
@@ -258,7 +221,11 @@ fn reverse_ship_into_trackdir_turns_onto_the_trackdir_and_stops() {
     let t = Tables::new(&leaves, &s);
     reverse_ship_into_trackdir(&t, v, Trackdir::TRACKDIR_LOWER_E);
     assert_eq!(VIEWPORTS.get(), 1, "one viewport call");
-    assert_eq!(FAILED.load(Ordering::Relaxed), 0, "no failed assertion");
+    assert_eq!(
+        crate::services_assert::failure_count(),
+        0,
+        "no failed assertion"
+    );
 
     free(v);
 }
@@ -328,16 +295,7 @@ fn tick_times_the_controller() {
 #[test]
 #[expect(unsafe_code, reason = "reads the test's live owner")]
 fn reverse_ship_turns_about_and_remembers_its_narrowed_position() {
-    static FAILED: AtomicU32 = AtomicU32::new(0);
-    extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        FAILED.fetch_add(1, Ordering::Relaxed);
-    }
-    if crate::services_assert::isolate_test_check(
-        "ship_control::tests::reverse_ship_turns_about_and_remembers_its_narrowed_position",
-        record_failure,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     #[cfg(test)]
     thread_local! {
         static VIEWPORTS: Cell<u32> = const { Cell::new(0) };
@@ -362,7 +320,7 @@ fn reverse_ship_turns_about_and_remembers_its_narrowed_position() {
         );
         VIEWPORTS.set(VIEWPORTS.get() + 1);
     }
-    let _map = install_map();
+    install_map();
     let s = shared();
     let leaves = Leaves {
         update_viewport,
@@ -376,7 +334,7 @@ fn reverse_ship_turns_about_and_remembers_its_narrowed_position() {
     v.with_path(|path| path.0.push(Trackdir::TRACKDIR_X_NE));
     reverse_ship(&Tables::new(&leaves, &s), v);
     assert_eq!(VIEWPORTS.get(), 1);
-    assert_eq!(FAILED.load(Ordering::Relaxed), 0);
+    assert_eq!(crate::services_assert::failure_count(), 0);
     free(v);
 }
 
@@ -384,7 +342,7 @@ fn reverse_ship_turns_about_and_remembers_its_narrowed_position() {
 /// any order or position update: the cached path stays.
 #[test]
 fn a_broken_down_ship_keeps_its_path() {
-    let _map = install_map();
+    install_map();
     let s = shared();
     let leaves = crate::test_tables::SHIP_LEAVES;
     let v = ship(TileIndex::from_base(0));
@@ -490,11 +448,7 @@ fn a_new_order_to_a_tile_behind_the_ship_reverses_it() {
         assert!(v.current_order().is_type(OrderType::OT_GOTO_DEPOT));
         INVALIDATED.set(INVALIDATED.get() + 1);
     }
-    if crate::services_assert::isolate_test_record(
-        "ship_control::tests::a_new_order_to_a_tile_behind_the_ship_reverses_it",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     let map = sea();
     let shared: &'static Services = Box::leak(Box::new(*map.shared()));
     let vehicles = Box::leak(Box::new(VehicleServices {
@@ -560,11 +514,7 @@ fn a_new_order_to_a_tile_behind_the_ship_reverses_it() {
 #[test]
 #[expect(unsafe_code, reason = "stores to the child's depot")]
 fn find_closest_depot_takes_only_a_ship_depot_of_the_owner() {
-    if crate::services_assert::isolate_test_record(
-        "ship_control::tests::find_closest_depot_takes_only_a_ship_depot_of_the_owner",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     let tile = SEA_TILE;
     let map = sea();
     let leaves = crate::test_tables::SHIP_LEAVES;
@@ -579,8 +529,8 @@ fn find_closest_depot_takes_only_a_ship_depot_of_the_owner() {
     for (owner, found) in [(2, false), (3, true)] {
         // `MakeShipDepot`'s south part along the Y axis.
         let world = World::new(map.shared());
-        let _ = world.types.set_m1(tile, owner);
-        let _ = world.types.set_m5(
+        world.types.set_m1(tile, owner);
+        world.types.set_m5(
             tile,
             crate::water_map::WaterTileType::Depot.to_underlying() << 4
                 | crate::direction_type::Axis::AXIS_Y.to_underlying() << 1

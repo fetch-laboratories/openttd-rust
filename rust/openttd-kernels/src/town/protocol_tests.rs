@@ -141,19 +141,15 @@ fn reset_map() {
     with_map(|map| {
         let m = &map.types;
         for tile in crate::map_func::Map::iterate(m.count()) {
-            let _ = (
-                m.set_kind(tile, TileType::MP_CLEAR.to_underlying() << 4),
-                m.set_m1(tile, 0),
-                m.set_m2(tile, 0),
-                m.set_m3(tile, 0),
-                m.set_m4(tile, 0),
-            );
-            let _ = (
-                m.set_m5(tile, 0),
-                m.set_m6(tile, 0),
-                m.set_m7(tile, 0),
-                m.set_m8(tile, 0),
-            );
+            m.set_kind(tile, TileType::MP_CLEAR.to_underlying() << 4);
+            m.set_m1(tile, 0);
+            m.set_m2(tile, 0);
+            m.set_m3(tile, 0);
+            m.set_m4(tile, 0);
+            m.set_m5(tile, 0);
+            m.set_m6(tile, 0);
+            m.set_m7(tile, 0);
+            m.set_m8(tile, 0);
         }
     });
 }
@@ -165,7 +161,7 @@ fn make_old_house() {
         map.set_town_index(tile, TownID::from_base(0));
         map.set_house_type(tile, 2);
         map.set_house_completed(tile, true);
-        let _ = map.types.set_m5(tile, 255);
+        map.types.set_m5(tile, 255);
     });
 }
 /// `MarkTileDirtyByTile`. The two writers whose tile it redraws at once, with no other call in
@@ -621,11 +617,8 @@ impl Drop for RestoreCallbacks {
 #[test]
 fn a_panic_after_install_callbacks_restores_the_registries() {
     const AFTER_INSTALL: &str = "a failed check after install_callbacks";
-    let _guard = super::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let installed = || {
-        // Serialized by the lock; each table is put back as it was read.
+        // Each table is put back as it was read.
         let r = resolver::exchange(ptr::null());
         resolver::exchange(r);
         let a = crate::animated_tile::exchange(ptr::null());
@@ -970,12 +963,12 @@ fn check_bound_growth(services: *mut Services, expand: impl Fn(u8)) {
     // `RoadTileType::Normal` and the bit in m5, and road type 0 in m4.
     // SAFETY: As above.
     let world = crate::map_func::World::new(unsafe { &*services });
-    let _ = world.types.set_kind(
+    world.types.set_kind(
         TileIndex::from_base(2080),
         crate::tile_type::TileType::MP_ROAD.to_underlying() << 4,
     );
-    let _ = world.types.set_m4(TileIndex::from_base(2080), 0);
-    let _ = world.types.set_m5(
+    world.types.set_m4(TileIndex::from_base(2080), 0);
+    world.types.set_m5(
         TileIndex::from_base(2080),
         RoadBits::ROAD_NW.to_underlying(),
     );
@@ -1003,12 +996,7 @@ fn protocol_matches_fixture_checks() {
 /// assertion of its success, so `check_placement` still sees the four clears.
 #[test]
 fn protocol_matches_fixture_checks_without_assertions() {
-    if crate::services_assert::isolate_test_check(
-        "town::protocol_tests::protocol_matches_fixture_checks_without_assertions",
-        evaluated_and_failed,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_check, evaluated_and_failed);
     protocol_checks(false);
 }
 
@@ -1025,11 +1013,9 @@ extern "C" fn evaluated_and_failed(_: *const u8, _: usize, _: *const u8, _: usiz
     reason = "saves and restores BUILDING_COUNTS, rebinds fixture services, and frees fixture allocations"
 )]
 fn protocol_checks(assertions: bool) {
-    let _guard = super::tests::GLOBAL_LOCK.lock().unwrap();
-    let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
     // Commands the protocol reaches run nested, without the top-level money steps.
     crate::command::openttd_rust_command_enter();
-    // Process-wide registry scalar serialized by the lock.
+    // Process-wide registry scalar.
     let saved_mask = crate::type_registry::exchange_roadtypes_road(RoadTypes::EMPTY);
     let saved_year = crate::timer_game_common::calendar_year();
     let saved_date = crate::timer_game_common::calendar_date();
@@ -1040,7 +1026,7 @@ fn protocol_checks(assertions: bool) {
         crate::timer_game_calendar::CalendarDate::from_base(0),
     );
     // Preserve the process-wide game counters around the isolated fixture.
-    // SAFETY: Serialized by the lock; no view of the counters is live.
+    // SAFETY: The process runs one test; no view of the counters is live.
     let saved_counts = unsafe {
         let counts = &mut *BUILDING_COUNTS.get();
         let saved = (counts.ids.clone(), counts.classes.clone());
@@ -1089,7 +1075,7 @@ fn protocol_checks(assertions: bool) {
 
     drop(restore);
     SPECS.with(|specs| specs.borrow_mut().take());
-    // SAFETY: Serialized by the lock; the fixture's tables are restored or unused hereafter.
+    // SAFETY: The process runs one test; the fixture's tables are restored or unused hereafter.
     unsafe {
         let counts = &mut *BUILDING_COUNTS.get();
         (counts.ids, counts.classes) = saved_counts;
@@ -1144,11 +1130,7 @@ fn the_house_tile_loop_reseeds_and_destroys_as_the_original() {
         CallbackResultSpriteGroup, RandomizedSpriteGroup, RandomizedSpriteGroupCompareMode,
         SpriteGroup, SpriteGroupID, VarSpriteGroupScope, native_group,
     };
-    let _guard = super::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
-    // SAFETY: Serialized by the lock; no view of the counters is live.
+    // SAFETY: The process runs one test; no view of the counters is live.
     let saved_counts = unsafe {
         let counts = &mut *BUILDING_COUNTS.get();
         let saved = (counts.ids.clone(), counts.classes.clone());
@@ -1158,7 +1140,7 @@ fn the_house_tile_loop_reseeds_and_destroys_as_the_original() {
         counts.classes.resize(saved.1.len().max(2), 0);
         saved
     };
-    let map = crate::map_func::fixture::TestMap::new(6, 6);
+    let _map = crate::map_func::fixture::TestMap::new(6, 6);
     let towns = TestTowns::new();
     let owner = fixture_owner(&towns);
     // The single-tile house 2 of the fixture, as a file's.
@@ -1229,8 +1211,7 @@ fn the_house_tile_loop_reseeds_and_destroys_as_the_original() {
 
     drop(restore);
     drop(specs);
-    drop(map);
-    // SAFETY: Serialized by the lock; the fixture's tables are restored or unused hereafter.
+    // SAFETY: The process runs one test; the fixture's tables are restored or unused hereafter.
     unsafe {
         let counts = &mut *BUILDING_COUNTS.get();
         (counts.ids, counts.classes) = saved_counts;

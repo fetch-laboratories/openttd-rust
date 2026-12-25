@@ -3,13 +3,13 @@
 //! The table addresses `_cheats`, a Rust static (`cheat.rs`), in place.
 #![deny(unsafe_code)]
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{SaveLoad, SaveLoadCompat, slc_null, slc_var, sle_condvar, sle_var};
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt,
-    get_field_length, iterate_array, set_array_index, version_before,
+    OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt, get_field_length,
+    iterate_array, set_array_index, version_before,
 };
 use crate::cheat::cheats;
 use crate::cheat_type::Cheats;
@@ -173,13 +173,7 @@ pub(super) struct ChtsChunkHandler;
 pub(super) static CHTS: ChtsChunkHandler = ChtsChunkHandler;
 
 impl RustChunkHandler for ChtsChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"CHTS")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"CHTS", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         sl_table_header(services, &CHEATS_DESC)?;
@@ -237,9 +231,9 @@ mod tests {
     };
 
     /// The cheats now in `_cheats`.
-    #[expect(unsafe_code, reason = "a copy of the static the test lock serializes")]
+    #[expect(unsafe_code, reason = "a copy of the static of one test's process")]
     fn current() -> Cheats {
-        // SAFETY: The test holds `town::GLOBAL_LOCK`.
+        // SAFETY: The process runs one test.
         unsafe { cheats().read() }
     }
 
@@ -248,7 +242,6 @@ mod tests {
     /// were.
     #[test]
     fn old_chunk_reads_only_the_stored_booleans() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let _cheats = TestCheats::set(Cheats {
             crossing_tunnels: ALL,
             no_jetcrash: ALL,
@@ -273,7 +266,6 @@ mod tests {
     /// first is loaded through the file's header.
     #[test]
     fn second_row_is_too_many() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let _cheats = TestCheats::set(Cheats::NONE);
         let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
         let header = [field(FILE_I8, b"money.value"), vec![0]].concat();
@@ -286,7 +278,6 @@ mod tests {
     /// The saved row holds the 18 booleans in the table's order after the header.
     #[test]
     fn save_writes_every_cheat_in_order() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let _cheats = TestCheats::set(Cheats {
             money: Cheat {
                 been_used: true,

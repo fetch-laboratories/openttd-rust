@@ -176,19 +176,15 @@ fn row(followed: bool, new_tile: u32, new_td_bits: u16, exitdir: u8, err: ErrorC
     }
 }
 
-/// The map of every case, its tables, the type masks and the locks they need.
+/// The map of every case, its tables and the type masks.
 struct Fixture {
     s: &'static Services,
     station: *mut crate::base_station_base::BaseStation,
     _masks: crate::type_registry::DefaultRoadTypeMasks,
     map: TestMap,
-    _global: std::sync::MutexGuard<'static, ()>,
 }
 impl Fixture {
     fn new() -> Self {
-        let global = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let masks = crate::type_registry::DefaultRoadTypeMasks::new();
         crate::bridge::reset_bridges();
         let map = TestMap::new(7, 7);
@@ -217,7 +213,6 @@ impl Fixture {
             station,
             _masks: masks,
             map,
-            _global: global,
         }
     }
 

@@ -11,7 +11,6 @@
 #include "service_defaults.hpp"
 #include "services_ffi.h"
 #include "water_regions_ffi.h"
-#include "signal_ffi.h"
 /* Actual fixed-underlying native enums, not byte aliases. Rust transparent
  * carriers preserve every stored bit pattern without enum-discriminant guards. */
 enum ClearGround : uint8_t;
@@ -51,14 +50,10 @@ struct OpenTTDWaterGroundServices {
 	const OpenTTDCommandCostServices *cost;
 	const OpenTTDRailCommandServices *rail_commands;
 	const OpenTTDRoadLeaves *road;
-	OpenTTDSignalContext (*signal_context)() noexcept OPENTTD_SERVICE_DEFAULT(signal_context);
 	const OpenTTDTrainServices *train;
 	const OpenTTDVehicleServices *vehicles;
 	OpenTTDWaterRegions *(*water_regions)() noexcept OPENTTD_SERVICE_DEFAULT(water_regions);
 };
 const OpenTTDWaterGroundServices &GetRustWaterGroundServices() noexcept;
-extern "C" {
-void openttd_rust_water_tile_loop(uint32_t, const OpenTTDWaterGroundServices *, const OpenTTDSharedServices *);
-}
 extern "C" void openttd_rust_clear_square(uint32_t, const OpenTTDSharedServices *);
 #endif /* RUST_GROUND_FFI_H */

@@ -321,7 +321,6 @@ fn run(s: &Services, command: impl Fn(Cost<'_>, DoCommandFlags)) -> FixtureCost 
 /// rendered `STR_PRESIDENT_NAME` in both renamed events.
 #[test]
 fn rename_president_renames_an_unnamed_company() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let mut other = Record::new(Colours::COLOUR_RED);
     other.president_name = b"Bob".to_vec();
     let s = services(vec![Record::new(Colours::COLOUR_BLUE), other], 0);
@@ -359,7 +358,6 @@ fn rename_president_renames_an_unnamed_company() {
 /// fails with `STR_ERROR_NAME_MUST_BE_UNIQUE` before any effect.
 #[test]
 fn rename_president_resets_and_refuses_a_taken_name() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let mut other = Record::new(Colours::COLOUR_RED);
     other.president_name = b"Bob".to_vec();
     let s = services(vec![Record::new(Colours::COLOUR_BLUE), other], 0);
@@ -490,7 +488,6 @@ fn owned_land() -> (
 /// order; then only the current company's vehicles lose their cache, before the objects.
 #[test]
 fn set_company_colour_invalidates_in_order() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let s = services(
         vec![
             Record::new(Colours::COLOUR_BLUE),
@@ -505,7 +502,7 @@ fn set_company_colour_invalidates_in_order() {
     ]);
     let _objects = owned_land();
     let saved = crate::company_identity::openttd_rust_company_colours().wrapping_add(1);
-    // SAFETY: The process-wide colour cache, serialized by the lock and restored below.
+    // SAFETY: The process-wide colour cache, which the process's one test reaches; restored below.
     let earlier = unsafe { saved.read() };
     TRACE_ITERATION.set(true);
     let result = run(s, |out, flags| {
@@ -597,35 +594,17 @@ fn set_company_colour_invalidates_in_order() {
 }
 
 /// A 64x64 map whose tile 5 is a house of town 3, named by the town name generator 7.
-fn house_map() -> (Vec<crate::map_func::BaseTileLayout>, TestTowns) {
-    let mut base: Vec<_> = (0..4096)
-        .map(|_| crate::map_func::BaseTileLayout {
-            r#type: 0,
-            height: 0,
-            m2: 0,
-            m1: 0,
-            m3: 0,
-            m4: 0,
-            m5: 0,
-        })
-        .collect();
-    base[5].r#type = crate::tile_type::TileType::MP_HOUSE.to_underlying() << 4;
-    base[5].m2 = 3;
-    crate::map_func::fixture::set(
-        crate::map_func::TileTypeAllocation {
-            base: base.as_ptr(),
-            extended: std::ptr::null(),
-            count: 4096,
-            assertions: true,
-        },
-        6,
-    );
+fn house_map() -> TestTowns {
+    crate::map_func::fixture::install(6, 4096, 4096, true, |base, _| {
+        base[5].r#type = crate::tile_type::TileType::MP_HOUSE.to_underlying() << 4;
+        base[5].m2 = 3;
+    });
     let towns = TestTowns::new();
     towns.add_at(3, |t| {
         t.townnametype = u16::try_from(SPECSTR_TOWNNAME_START.base() + 7).unwrap();
         t.townnameparts = 0x55;
     });
-    (base, towns)
+    towns
 }
 
 /// `GenerateCompanyName` names an AI company after its closest town and launches its news:
@@ -634,7 +613,6 @@ fn house_map() -> (Vec<crate::map_func::BaseTileLayout>, TestTowns) {
 /// and the town. A human company gets no news.
 #[test]
 fn generate_company_name_launches_an_ai_company() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let _map = house_map();
     for ai in [true, false] {
         let mut company = Record::new(Colours::COLOUR_BLUE);
@@ -701,7 +679,6 @@ fn engine_livery_scheme_reads_the_cargo_classes() {
     use crate::cargotype::{CargoClass, CargoClasses, CargoSpec};
     use crate::engine_type::{EngineMiscFlag, EngineMiscFlags};
     use crate::vehicle_type::VehicleType;
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let spec = |class| CargoSpec {
         classes: CargoClasses::from_element(class),
         ..CargoSpec::DEFAULT
@@ -777,7 +754,6 @@ fn engine_livery_walks_the_groups_parents() {
     extern "C" fn local_company() -> u8 {
         1
     }
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let mut companies = crate::test_kit::TestCompanies::new();
     let c = companies.add(CompanyID::from_base(0), |_| {});
     let s = companies.identity(&Services {

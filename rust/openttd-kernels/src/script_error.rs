@@ -209,9 +209,6 @@ mod tests {
     /// and elsewhere the map decides, unknown when unmapped.
     #[test]
     fn string_to_error_maps_tabs_then_the_registered_ids() {
-        let _lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mapped = ScriptErrorType::from_base(0x101);
         for registered in [
             id(StringTab::TEXT_TAB_SPECIAL, 0xE3),

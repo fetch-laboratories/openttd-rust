@@ -127,17 +127,15 @@ mod controller {
     const BUS_CARGO: u8 = 0;
     const TRUCK_CARGO: u8 = 1;
     /// The default road type table's classification, `ROADTYPE_ROAD` a road type and
-    /// `ROADTYPE_TRAM` a tram type, held under the game-state test lock until dropped,
+    /// `ROADTYPE_TRAM` a tram type, until dropped,
     /// which restores the previous masks. Of the fixture's cargoes, [`BUS_CARGO`] is passengers
     /// and [`TRUCK_CARGO`] is mail.
     struct DefaultRoadTypes {
         _masks: crate::type_registry::DefaultRoadTypeMasks,
         _registry: crate::cargo_registry::TestCargoRegistry,
-        _guard: std::sync::MutexGuard<'static, ()>,
     }
     impl DefaultRoadTypes {
         fn new() -> Self {
-            let guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
             let cargo = |class| crate::cargotype::CargoSpec {
                 classes: crate::cargotype::CargoClasses::from_element(class),
                 ..crate::cargotype::CargoSpec::DEFAULT
@@ -147,7 +145,6 @@ mod controller {
                 _registry: crate::cargo_registry::TestCargoRegistry::new()
                     .spec(BUS_CARGO, cargo(crate::cargotype::CargoClass::Passengers))
                     .spec(TRUCK_CARGO, cargo(crate::cargotype::CargoClass::Mail)),
-                _guard: guard,
             }
         }
     }
@@ -339,12 +336,6 @@ mod controller {
         EXPLOSIONS.set(EXPLOSIONS.get() + 1);
     }
 
-    /// The command that runs the named test alone in a child, with `case` in `var`.
-    fn child(name: &str, var: &str, case: &str) -> std::process::Command {
-        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
-        command.args(["--exact", name]).env(var, case);
-        command
-    }
     /// The station whose rating the crash lowers.
     const RATED: StationID = StationID::from_base(7);
     /// `RoadVehCrash`: the crash counts the driver, then the AI event of the owner and
@@ -362,7 +353,11 @@ mod controller {
         const CHILD: &str = "OPENTTD_ROAD_CRASH_CHILD";
         let Some(case) = std::env::var_os(CHILD) else {
             for case in ["0 3", "0 4", "4 3", "4 4"] {
-                let status = child(NAME, CHILD, case).status().unwrap();
+                let status = std::process::Command::new(std::env::current_exe().unwrap())
+                    .args(["--exact", NAME])
+                    .env(CHILD, case)
+                    .status()
+                    .unwrap();
                 assert_eq!(status.code(), Some(0), "case {case}");
             }
             return;
@@ -486,44 +481,22 @@ mod controller {
         assert_eq!(EXPLOSIONS.get(), 1);
     }
 
-    extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
-        std::process::exit(NOT_REACHED_EXIT);
-    }
-    extern "C" fn no_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {}
-    const NOT_REACHED_EXIT: i32 = 41;
-
     /// `RoadVehicle::UpdateSpeed`: an acceleration model other than `AM_ORIGINAL` and
-    /// `AM_REALISTIC` takes the switch's `default: NOT_REACHED()`. The native unreachable
-    /// path ends the process, so the call runs in a child whose `NOT_REACHED` service
-    /// exits with a code the parent checks.
+    /// `AM_REALISTIC` takes the switch's `default: NOT_REACHED()`. The child ends there.
     #[test]
-    #[allow(unsafe_code, reason = "binds the native assertion policy in the child")]
     fn update_speed_of_an_unknown_acceleration_model_takes_the_native_unreachable_path() {
-        const NAME: &str = "road::tests::controller::update_speed_of_an_unknown_acceleration_model_takes_the_native_unreachable_path";
-        const CHILD: &str = "OPENTTD_ROAD_UPDATE_SPEED_CHILD";
         static MODEL: u8 = 2;
-        if std::env::var_os(CHILD).is_none() {
-            let status = child(NAME, CHILD, "1")
-                .env(crate::services_assert::ISOLATED_CHILD, "1")
-                .status()
-                .unwrap();
-            assert_eq!(status.code(), Some(NOT_REACHED_EXIT));
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
         let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
             roadveh_acceleration_model: &raw const MODEL,
             ..crate::settings_type::SettingAddresses::NULL
         }));
         let shared = crate::services::Services {
             settings,
-            not_reached,
             map: crate::map_func::fixture::statics(),
             ..SHARED
         };
         let mut f = Fixture::new(LOCAL, &shared);
-        // SAFETY: `Fixture::new` leaks the shared table, so it lives for the process, and
-        // its map statics belong to this thread, which runs every assertion in the child.
-        unsafe { crate::services_assert::bind_test_policy(no_assertion, &*f.leaves.shared) };
         let part = f.part();
         f.game().update_speed(part);
     }
@@ -535,10 +508,7 @@ mod controller {
     #[test]
     #[allow(unsafe_code, reason = "stores to the fixture's record")]
     fn road_veh_update_cache_of_a_part_asserts_that_it_is_the_front_engine() {
-        const NAME: &str = "road::tests::controller::road_veh_update_cache_of_a_part_asserts_that_it_is_the_front_engine";
-        if crate::services_assert::isolate_test_exit(NAME) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             ..crate::test_tables::MOVEMENT
         }));
@@ -570,10 +540,7 @@ mod controller {
     #[test]
     #[allow(unsafe_code, reason = "stores to the fixture's record")]
     fn road_veh_update_cache_asserts_a_null_first_link_through_the_native_handler() {
-        const NAME: &str = "road::tests::controller::road_veh_update_cache_asserts_a_null_first_link_through_the_native_handler";
-        if crate::services_assert::isolate_test_exit(NAME) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         extern "C" fn newgrf_with_cache() -> *const crate::newgrf_vehicle::Services {
             Box::leak(Box::new(crate::newgrf_vehicle::TEST_TABLE))
         }
@@ -605,11 +572,7 @@ mod controller {
     /// asserts `IsValidTrackdirForRoadVehicle` first.
     #[test]
     fn is_straight_road_trackdir_matches_the_original_over_every_trackdir() {
-        if crate::services_assert::isolate_test_record(
-            "road::tests::controller::is_straight_road_trackdir_matches_the_original_over_every_trackdir",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         for dir in 0..16_u8 {
             let straight =
                 crate::track_func::is_straight_road_trackdir(Trackdir::from_underlying(dir));
@@ -676,57 +639,23 @@ mod controller {
         LOADING_STATUS.set(Some(unsafe { (*bay().stop).status.base() }));
         ARRIVAL_WINDOWS.set(crate::window_func::testing::take());
     }
-    /// Failed native assertions in the isolated child.
-    static FAILED_CHECKS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    extern "C" fn record_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        FAILED_CHECKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    }
     /// The map of a bus bay of [`STATION`] at [`TILE`] and the station's rail tile; the arrays
     /// it reads.
-    fn bay_map() -> (
-        Vec<crate::map_func::BaseTileLayout>,
-        Vec<crate::map_func::ExtendedTileLayout>,
-    ) {
-        let mut base: Vec<_> = (0..4096)
-            .map(|_| crate::map_func::BaseTileLayout {
-                r#type: 0,
-                height: 0,
-                m2: 0,
-                m1: 0,
-                m3: 0,
-                m4: 0,
-                m5: 0,
-            })
-            .collect();
-        let mut extended: Vec<_> = (0..4096)
-            .map(|_| crate::map_func::ExtendedTileLayout {
-                m6: 0,
-                m7: 0,
-                m8: 0,
-            })
-            .collect();
-        /* The bus bay of station 55: GFX 0 is a bay, not a drive-through stop. */
-        let bay_tile = &mut base[TILE.base() as usize];
-        bay_tile.r#type = crate::tile_type::TileType::MP_STATION.to_underlying() << 4;
-        bay_tile.m2 = STATION.base();
-        extended[TILE.base() as usize].m6 =
-            crate::station_type::StationType::Bus.to_underlying() << 3;
-        /* The station's one rail tile, for `Station::MarkTilesDirty(true)`. */
-        let rail_tile = &mut base[RAIL_TILE.base() as usize];
-        rail_tile.r#type = crate::tile_type::TileType::MP_STATION.to_underlying() << 4;
-        rail_tile.m2 = STATION.base();
-        extended[RAIL_TILE.base() as usize].m6 =
-            crate::station_type::StationType::Rail.to_underlying() << 3;
-        crate::map_func::fixture::set(
-            crate::map_func::TileTypeAllocation {
-                base: base.as_ptr(),
-                extended: extended.as_ptr(),
-                count: 4096,
-                assertions: false,
-            },
-            6,
-        );
-        (base, extended)
+    fn bay_map() {
+        crate::map_func::fixture::install(6, 4096, 4096, false, |base, extended| {
+            /* The bus bay of station 55: GFX 0 is a bay, not a drive-through stop. */
+            let bay_tile = &mut base[TILE.base() as usize];
+            bay_tile.r#type = crate::tile_type::TileType::MP_STATION.to_underlying() << 4;
+            bay_tile.m2 = STATION.base();
+            extended[TILE.base() as usize].m6 =
+                crate::station_type::StationType::Bus.to_underlying() << 3;
+            /* The station's one rail tile, for `Station::MarkTilesDirty(true)`. */
+            let rail_tile = &mut base[RAIL_TILE.base() as usize];
+            rail_tile.r#type = crate::tile_type::TileType::MP_STATION.to_underlying() << 4;
+            rail_tile.m2 = STATION.base();
+            extended[RAIL_TILE.base() as usize].m6 =
+                crate::station_type::StationType::Rail.to_underlying() << 3;
+        });
     }
     /// A station with an entered bay, bound to the process-wide tables that find it until it
     /// drops. The map must be [`bay_map`]'s.
@@ -749,7 +678,7 @@ mod controller {
                 },
             )));
             let stations = Box::leak(Box::new(stations));
-            // Serialized by the game-state test lock; restored below.
+            // The process runs one test; restored below.
             let previous_stations = crate::newgrf_airport::exchange(stations);
             let roadstops = Box::leak(Box::new(crate::test_tables::ROAD_STOPS));
             let previous_roadstops = crate::newgrf_roadstop::exchange(roadstops);
@@ -817,14 +746,9 @@ mod controller {
     fn scheduled_bay_arrival_frees_the_entrance_before_loading_begins() {
         /* The ground vehicle flag accessors check the vehicle type through the
          * process-wide native policy, bound in a child process. */
-        if crate::services_assert::isolate_test_check(
-            "road::tests::controller::scheduled_bay_arrival_frees_the_entrance_before_loading_begins",
-            record_check,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let _types = DefaultRoadTypes::new();
-        let _map = bay_map();
+        bay_map();
         let bay_station = BayStation::new();
         let BayStation {
             station_pool,
@@ -938,7 +862,7 @@ mod controller {
 
         let part = f.part();
         let moved = f.game().individual_road_vehicle_controller(part, None);
-        assert_eq!(FAILED_CHECKS.load(std::sync::atomic::Ordering::Relaxed), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
 
         assert!(!moved, "the arrival returns false");
         assert_eq!(
@@ -1025,12 +949,7 @@ mod controller {
         reason = "reads the bay's owners and the fixture's record"
     )]
     fn a_bay_s_stopping_frame_without_a_station_order_starts_no_loading() {
-        if crate::services_assert::isolate_test_check(
-            "road::tests::controller::a_bay_s_stopping_frame_without_a_station_order_starts_no_loading",
-            record_check,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         thread_local! {
             static SOUNDS: Cell<u32> = const { Cell::new(0) };
         }
@@ -1041,7 +960,7 @@ mod controller {
         }
         extern "C" fn viewport(_: VehicleRef, _: bool, _: bool) {}
         let _types = DefaultRoadTypes::new();
-        let _map = bay_map();
+        bay_map();
         let bay_station = BayStation::new();
         let mut world = crate::services::Services {
             map: crate::map_func::fixture::statics(),
@@ -1077,7 +996,7 @@ mod controller {
 
         let part = f.part();
         let moved = f.game().individual_road_vehicle_controller(part, None);
-        assert_eq!(FAILED_CHECKS.load(std::sync::atomic::Ordering::Relaxed), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
 
         assert!(moved, "the bus moves on");
         assert_eq!((f.state().state, f.state().frame), (32 | 1 << 2, 21));
@@ -1283,12 +1202,7 @@ mod controller {
         /* The ground vehicle accessors check the vehicle type through the process-wide
          * native policy, and the search takes the process-wide YAPF scratch: run in a
          * child process. */
-        if crate::services_assert::isolate_test_check(
-            "road::tests::controller::service_search_orders_the_depot_only_within_the_configured_penalty",
-            record_check,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let _types = DefaultRoadTypes::new();
         const VEHICLE_TILE: TileIndex = TileIndex::from_base(32 + 32 * 64);
         let road = |kind: &mut crate::map_func::BaseTileLayout, m5: u8| {
@@ -1410,7 +1324,7 @@ mod controller {
             FOLLOWED.get() > 1,
             "an unlimited search follows past the limited one's last tile"
         );
-        assert_eq!(FAILED_CHECKS.load(std::sync::atomic::Ordering::Relaxed), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
         crate::window_func::testing::observe(None);
     }
 
@@ -1422,12 +1336,7 @@ mod controller {
     fn only_a_stationary_chain_wholly_in_the_depot_is_serviced() {
         /* The search statics and the dates are process-wide, and the ground vehicle accessors
          * check through the process-wide native policy: run in a child process. */
-        if crate::services_assert::isolate_test_check(
-            "road::tests::controller::only_a_stationary_chain_wholly_in_the_depot_is_serviced",
-            record_check,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         const DEPOT: TileIndex = TileIndex::from_base(3091);
         const IN_DEPOT: u8 = RoadVehicleStates::RVSB_IN_DEPOT.to_underlying();
         let _types = DefaultRoadTypes::new();
@@ -1520,7 +1429,7 @@ mod controller {
                 "{case}"
             );
         }
-        assert_eq!(FAILED_CHECKS.load(std::sync::atomic::Ordering::Relaxed), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
         crate::window_func::testing::observe(None);
     }
 
@@ -1666,7 +1575,6 @@ mod controller {
             || {
                 use crate::newgrf_commons::callback_tests::reports;
                 crate::gamelog::tests::clear();
-                let _store = crate::newgrf_spritegroup::temp_store_lock();
                 let map = crate::map_func::fixture::TestMap::new(6, 6);
                 let mut engines = crate::test_kit::TestEngines::new();
                 for (id, engine) in [
@@ -1779,9 +1687,6 @@ mod controller {
         thread_local! {
             static MODEL: Cell<u8> = const { Cell::new(0) };
         }
-        let _lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let bridge = crate::bridge::bridge_spec(u32::from(BRIDGE_TYPE));
         let bridge_speed = bridge.speed();
         bridge.set_speed(37);

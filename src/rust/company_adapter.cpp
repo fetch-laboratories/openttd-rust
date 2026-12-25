@@ -51,9 +51,9 @@ extern TimeoutTimer<TimerGameTick> _new_competitor_timeout;
 static_assert(Ticks::DAY_TICKS == 74 && Ticks::TICKS_PER_SECOND == 37);
 static_assert(PR_END == 71 && MAX_COMPANIES == 15 && MAX_HISTORY_QUARTERS == 24 && EXPENSES_END == 13 && SCORE_END == 10);
 static_assert(CompanyID::Invalid().base() == 255 && OWNER_NONE.base() == 16 && OWNER_DEITY.base() == 18 && CRR_END == 3);
-static_assert(OWNER_END.base() == 19 && NETWORK_PUBLIC_KEY_LENGTH == 65 && CALCA_ADD == 0 && CALCA_REMOVE == 1 && CCA_NEW == 0 && CCA_NEW_AI == 1 && CCA_DELETE == 2);
+static_assert(NETWORK_PUBLIC_KEY_LENGTH == 65 && CALCA_ADD == 0 && CALCA_REMOVE == 1 && CCA_NEW == 0 && CCA_NEW_AI == 1 && CCA_DELETE == 2);
 static_assert(to_underlying(LoanCommand::Interval) == 0 && to_underlying(LoanCommand::Max) == 1 && to_underlying(LoanCommand::Amount) == 2);
-static_assert(PCAT_NONE == 0 && PCAT_RUNNING == 1 && PCAT_CONSTRUCTION == 2 && LOAN_INTERVAL == 10000 && INITIAL_LOAN == 100000 && MAX_LOAN_LIMIT == 2000000000);
+static_assert(LOAN_INTERVAL == 10000 && MAX_LOAN_LIMIT == 2000000000);
 static_assert(sizeof(Owner) == sizeof(uint8_t));
 
 /* Finance services. */

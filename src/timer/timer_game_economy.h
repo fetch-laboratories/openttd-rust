@@ -50,7 +50,6 @@ public:
  */
 class EconomyTime : public TimerGameConst<struct Economy> {
 public:
-	static constexpr int DAYS_IN_ECONOMY_YEAR = 360; ///< Days in an economy year, when in wallclock timekeeping mode.
 	static constexpr int DAYS_IN_ECONOMY_MONTH = 30; ///< Days in an economy month, when in wallclock timekeeping mode.
 };
 

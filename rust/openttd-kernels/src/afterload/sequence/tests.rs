@@ -173,9 +173,6 @@ fn an_old_bridge_leaves_what_was_under_it() {
     const TOWN: u8 = Owner::OWNER_TOWN.base();
     const WATER: u8 = Owner::OWNER_WATER.base();
 
-    let _towns_lock = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let freeform_edges: &'static bool = crate::test_kit::leak(true);
     let settings = crate::test_kit::leak(SettingAddresses {
         freeform_edges,
@@ -212,7 +209,7 @@ fn an_old_bridge_leaves_what_was_under_it() {
     for (index, &(m1, m5, _)) in (0..).zip(&cases) {
         let t = tile(index);
         map.set_tile_type(t, TileType::MP_TUNNELBRIDGE);
-        map.with_world(|w| w.types.set_m1(t, m1)).unwrap();
+        map.with_world(|w| w.types.set_m1(t, m1));
         map.set_m3(t, 0x2C);
         map.set_m5(t, m5);
         map.set_m6(t, 0xFF);

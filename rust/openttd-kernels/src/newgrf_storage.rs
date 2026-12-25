@@ -13,7 +13,7 @@
 use crate::debug::debug;
 use crate::game_state::GameState;
 use crate::newgrf::GrfSpecFeature;
-use crate::pool::{PoolDescriptor, PoolId, TypedPool};
+use crate::pool::{PoolDescriptor, TypedPool};
 use crate::services_assert;
 use crate::services_assert::native_assert;
 use crate::tile_type::TileIndex;
@@ -699,10 +699,6 @@ pub(crate) extern "C" fn test_storage(
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PersistentStorageID(u32);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (newgrf_storage.h)"
-)]
 impl PersistentStorageID {
     /// The ID of a pool index.
     pub(crate) const fn from_base(index: u32) -> Self {
@@ -720,8 +716,4 @@ impl PersistentStorageID {
     pub const Invalid: Self = Self(0xFFFFF);
 }
 
-impl PoolId for PersistentStorageID {
-    fn index(self) -> usize {
-        self.0 as usize
-    }
-}
+crate::pool::pool_id!(PersistentStorageID);

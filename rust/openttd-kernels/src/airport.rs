@@ -55,10 +55,6 @@ impl AirportTypes {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AirportMovingDataFlag(u8);
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class AirportMovingDataFlag` (airport.h)"
-)]
 impl AirportMovingDataFlag {
     /// No speed restrictions.
     pub const NoSpeedClamp: Self = Self(0);
@@ -85,12 +81,11 @@ impl AirportMovingDataFlag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct AirportMovingDataFlags(u16);
 crate::strong_typedef_type::impl_base!(AirportMovingDataFlags, u16; #[cfg(test)] from_base);
+crate::base_bitset_type::impl_enum_bitset!(
+    AirportMovingDataFlags, AirportMovingDataFlag, u16;
+    test
+);
 impl AirportMovingDataFlags {
-    /// `Test`: whether the flag is set.
-    #[must_use]
-    pub const fn test(self, flag: AirportMovingDataFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, flag.0)
-    }
     /// `Any`: whether any of the flags is set.
     #[must_use]
     pub fn any(self, flags: &[AirportMovingDataFlag]) -> bool {
@@ -164,10 +159,6 @@ impl AirportMovementStates {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AirportBlock(u8);
 crate::enum_type::impl_underlying!(AirportBlock, u8; from_underlying);
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class AirportBlock` (airport.h)"
-)]
 impl AirportBlock {
     /// Block belonging to terminal 1.
     pub const Term1: Self = Self(0);
@@ -212,32 +203,11 @@ impl AirportBlock {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct AirportBlocks(u64);
 crate::strong_typedef_type::impl_base!(AirportBlocks, u64);
+crate::base_bitset_type::impl_enum_bitset!(
+    AirportBlocks, AirportBlock, u64;
+    from_element, test, any, all, is_any
+);
 impl AirportBlocks {
-    /// The set holding one block.
-    #[must_use]
-    pub const fn from_element(block: AirportBlock) -> Self {
-        Self(crate::base_bitset_type::set(0, block.0))
-    }
-    /// `Test`: whether the block is set.
-    #[must_use]
-    pub const fn test(self, block: AirportBlock) -> bool {
-        crate::base_bitset_type::test(self.0, block.0)
-    }
-    /// `Any()`: whether any block is set.
-    #[must_use]
-    pub const fn is_any(self) -> bool {
-        self.0 != 0
-    }
-    /// `Any(other)`: whether any of the other blocks is set.
-    #[must_use]
-    pub const fn any(self, other: Self) -> bool {
-        self.0 & other.0 != 0
-    }
-    /// `All(other)`: whether all of the other blocks are set.
-    #[must_use]
-    pub const fn all(self, other: Self) -> bool {
-        self.0 & other.0 == other.0
-    }
     /// `Set(other)`.
     pub const fn set(&mut self, other: Self) -> &mut Self {
         self.0 |= other.0;
@@ -328,10 +298,6 @@ pub(crate) fn rotate_airport_moving_data(
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AirportFTAClassFlag(u8);
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class AirportFTAClass::Flag` (airport.h)"
-)]
 impl AirportFTAClassFlag {
     /// Can planes land on this airport type?
     pub const Airplanes: Self = Self(0);

@@ -362,7 +362,6 @@ crate::abi::layouts! {
 pub struct VehicleCallbackMask(u8);
 crate::enum_type::impl_underlying!(VehicleCallbackMask, u8; #[cfg(test)] from_underlying);
 
-#[allow(non_upper_case_globals)]
 impl VehicleCallbackMask {
     /// Visual effects and wagon power (trains, road vehicles and ships)
     pub const VisualEffect: Self = Self(0);
@@ -391,7 +390,6 @@ impl VehicleCallbackMask {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StationCallbackMask(u8);
 
-#[allow(non_upper_case_globals)]
 impl StationCallbackMask {
     /// Availability of station in construction window
     pub const Avail: Self = Self(0);
@@ -411,7 +409,6 @@ impl StationCallbackMask {
 pub struct RoadStopCallbackMask(u8);
 crate::enum_type::impl_underlying!(RoadStopCallbackMask, u8; #[cfg(test)] from_underlying);
 
-#[allow(non_upper_case_globals)]
 impl RoadStopCallbackMask {
     /// Availability of road stop in construction window
     pub const Avail: Self = Self(0);
@@ -426,7 +423,6 @@ impl RoadStopCallbackMask {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HouseCallbackMask(u8);
 
-#[allow(non_upper_case_globals)]
 impl HouseCallbackMask {
     /// decide whether the house can be built on a given tile
     pub const AllowConstruction: Self = Self(0);
@@ -461,7 +457,6 @@ impl HouseCallbackMask {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CanalCallbackMask(u8);
 
-#[allow(non_upper_case_globals)]
 impl CanalCallbackMask {
     /// Enable add sprite offset callback
     pub const SpriteOffset: Self = Self(0);
@@ -472,7 +467,6 @@ impl CanalCallbackMask {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CargoCallbackMask(u8);
 
-#[allow(non_upper_case_globals)]
 impl CargoCallbackMask {
     /// custom profit calculation
     pub const ProfitCalc: Self = Self(0);
@@ -485,7 +479,6 @@ impl CargoCallbackMask {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryCallbackMask(u8);
 
-#[allow(non_upper_case_globals)]
 impl IndustryCallbackMask {
     /// industry availability/probability callback
     pub const Probability: Self = Self(0);
@@ -525,7 +518,6 @@ impl IndustryCallbackMask {
 pub struct IndustryTileCallbackMask(u8);
 crate::enum_type::impl_underlying!(IndustryTileCallbackMask, u8; #[cfg(test)] to_underlying);
 
-#[allow(non_upper_case_globals)]
 impl IndustryTileCallbackMask {
     /// decides next animation frame
     pub const AnimationNextFrame: Self = Self(0);
@@ -548,7 +540,6 @@ impl IndustryTileCallbackMask {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObjectCallbackMask(u8);
 
-#[allow(non_upper_case_globals)]
 impl ObjectCallbackMask {
     /// decides slope suitability
     pub const SlopeCheck: Self = Self(0);
@@ -569,7 +560,6 @@ impl ObjectCallbackMask {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AirportTileCallbackMask(u8);
 
-#[allow(non_upper_case_globals)]
 impl AirportTileCallbackMask {
     /// decides next animation frame
     pub const AnimationNextFrame: Self = Self(0);

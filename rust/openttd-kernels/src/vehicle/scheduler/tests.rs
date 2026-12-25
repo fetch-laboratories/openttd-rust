@@ -304,17 +304,7 @@ mod post_tick {
     /// their `case` it holds, so the native policy records no failure on each type's own path.
     #[test]
     fn subtype_casts_assert_their_own_type() {
-        use std::sync::atomic::{AtomicU32, Ordering};
-        static FAILURES: AtomicU32 = AtomicU32::new(0);
-        extern "C" fn record(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-            FAILURES.fetch_add(1, Ordering::Relaxed);
-        }
-        if crate::services_assert::isolate_test_check(
-            "vehicle::scheduler::tests::post_tick::subtype_casts_assert_their_own_type",
-            record,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         for (kind, subtype) in [
             (TRAIN, ENGINE),
             (ROAD, FRONT),
@@ -330,7 +320,7 @@ mod post_tick {
             pair.run();
             assert_eq!(events(), ["running-sound"], "{kind:?} reaches its sounds");
         }
-        assert_eq!(FAILURES.load(Ordering::Relaxed), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
     }
 }
 
@@ -762,7 +752,7 @@ mod pool {
         }
     }
     /// Run `CallVehicleTicks` (outside normal play: no day work) over the effects' tables. It
-    /// clears and drains the process-wide pending map, so it holds that map's test lock.
+    /// clears and drains the process-wide pending map.
     fn run_ticks() {
         run_ticks_with(&VEHICLES, null());
     }
@@ -776,7 +766,6 @@ mod pool {
             set_current_company: crate::test_tables::noop1,
             ..crate::test_tables::FINANCE
         };
-        let _guard = crate::fleet::pending::TEST_LOCK.lock();
         let mut shared = crate::services::fixture(null_mut(), crate::test_tables::const_default1);
         shared.station_pool = STATION_POOL.get();
         let station = crate::station_service::World {
@@ -1028,13 +1017,7 @@ mod pool {
     )]
     fn tick_dispatches_each_body_and_its_timing_scope_ends_before_the_post_tick_body() {
         use PerformanceElement as E;
-        // The walk reads the process-wide game mode, which other tests write.
-        if crate::services_assert::isolate_test_check(
-            "vehicle::scheduler::tests::pool::tick_dispatches_each_body_and_its_timing_scope_ends_before_the_post_tick_body",
-            record_failure,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let _pool = new_pool();
         new_vehicle(0);
         expire(0);
@@ -1056,12 +1039,12 @@ mod pool {
         STEPS.with(|s| s.borrow_mut().clear());
         VISIT.set(ordered_visit);
         framerate::take();
-        FAILURES.store(0, Ordering::Relaxed);
+        crate::services_assert::clear_failures();
         framerate::observe(Some(record_framerate_and_count));
         run_ticks_with(&VEHICLES, day_scheduler(VEHICLES).road);
         framerate::observe(None);
         assert_eq!(
-            FAILURES.load(Ordering::Relaxed),
+            crate::services_assert::failure_count(),
             0,
             "no failed native assertion"
         );
@@ -1091,13 +1074,6 @@ mod pool {
     }
 
     use crate::engine_type::EngineID;
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    /// The failed native assertions an isolated child records.
-    static FAILURES: AtomicU32 = AtomicU32::new(0);
-    extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        FAILURES.fetch_add(1, Ordering::Relaxed);
-    }
 
     /// An effect's tick that deletes its own vehicle from the pool, keeping its record and
     /// owner allocated for the rest of its procedure, which then reports survival.
@@ -1110,11 +1086,7 @@ mod pool {
     /// policy must end the process at the failed assertion rather than return into it.
     #[test]
     fn a_deleting_tick_that_reports_survival_fails_the_native_assertion() {
-        if crate::services_assert::isolate_test_exit(
-            "vehicle::scheduler::tests::pool::a_deleting_tick_that_reports_survival_fails_the_native_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let _pool = new_pool();
         new_vehicle(0);
         VISIT.set(deleting_survivor_visit);
@@ -1126,12 +1098,7 @@ mod pool {
     /// a `Tick` that reports a deletion it did not make records one.
     #[test]
     fn survival_assertions_run_through_the_native_policy() {
-        if crate::services_assert::isolate_test_check(
-            "vehicle::scheduler::tests::pool::survival_assertions_run_through_the_native_policy",
-            record_failure,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         // Whether the effect expires, whether its `delete v` deletes it, and the failures.
         let ticks = [(false, true, 0), (true, true, 0), (true, false, 1)];
         VISIT.set(|_| {});
@@ -1142,9 +1109,9 @@ mod pool {
                 expire(0);
             }
             DELETES.set(deletes);
-            FAILURES.store(0, Ordering::Relaxed);
+            crate::services_assert::clear_failures();
             run_ticks();
-            assert_eq!(FAILURES.load(Ordering::Relaxed), failures);
+            assert_eq!(crate::services_assert::failure_count(), failures);
             clean();
         }
     }
@@ -1275,15 +1242,7 @@ mod pool {
         #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
         thread_local! {
             static SHARED: &'static crate::services::Services = {
-                crate::map_func::fixture::set(
-                    crate::map_func::TileTypeAllocation {
-                        base: null(),
-                        extended: null(),
-                        count: 0,
-                        assertions: true,
-                    },
-                    6,
-                );
+                crate::map_func::fixture::without_tiles(6, 0, true);
                 let mut shared =
                     crate::services::fixture(null_mut(), crate::test_tables::const_default1);
                 shared.map = crate::map_func::fixture::statics();
@@ -1371,12 +1330,7 @@ mod pool {
     /// procedure asks no callback, and neither runs outside normal play.
     #[test]
     fn economy_day_visits_every_day_ticks_vehicle_from_the_fraction() {
-        if crate::services_assert::isolate_test_check(
-            "vehicle::scheduler::tests::pool::economy_day_visits_every_day_ticks_vehicle_from_the_fraction",
-            record_failure,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let _pool = new_pool();
         in_normal_play(3);
         let stride = DAY_TICKS as usize;
@@ -1402,7 +1356,7 @@ mod pool {
         run_economy_vehicle_day_proc::<false>(&scheduler);
         run_vehicle_calendar_day_proc::<false>(&scheduler);
         assert_eq!(take_days(), Vec::<Day>::new());
-        assert_eq!(FAILURES.load(Ordering::Relaxed), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
     }
 
     /// The 32-day callback's result: bit 0 triggers the randomisation (trigger 10, waiting
@@ -1414,12 +1368,7 @@ mod pool {
         reason = "links the road part VehicleRecord to its front record"
     )]
     fn economy_day_callback_results() {
-        if crate::services_assert::isolate_test_check(
-            "vehicle::scheduler::tests::pool::economy_day_callback_results",
-            record_failure,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let _pool = new_pool();
         in_normal_play(0);
         let part = road_part(0, EngineID::from_base(7), 32);
@@ -1472,7 +1421,7 @@ mod pool {
             run_economy_vehicle_day_proc::<false>(&scheduler);
             assert_eq!(take_days(), expected, "callback result {answer}");
         }
-        assert_eq!(FAILURES.load(Ordering::Relaxed), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
     }
 
     /// The day virtuals' dispatch: effect and disaster vehicles keep the base class's empty
@@ -1481,12 +1430,7 @@ mod pool {
     /// Every controller leaf traps.
     #[test]
     fn day_dispatch_skips_vehicles_without_a_handler_or_past_its_guard() {
-        if crate::services_assert::isolate_test_check(
-            "vehicle::scheduler::tests::pool::day_dispatch_skips_vehicles_without_a_handler_or_past_its_guard",
-            record_failure,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let _pool = new_pool();
         in_normal_play(0);
         let stride = DAY_TICKS as usize;
@@ -1499,7 +1443,7 @@ mod pool {
         let scheduler = day_scheduler(VEHICLE);
         run_vehicle_calendar_day_proc::<false>(&scheduler);
         run_economy_vehicle_day_proc::<false>(&scheduler);
-        assert_eq!(FAILURES.load(Ordering::Relaxed), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
     }
 
     /// One day arm for a vehicle no scenario shows: the production day procedure over a live
@@ -1580,11 +1524,7 @@ mod pool {
 
     #[test]
     fn calendar_day_dispatches_a_train() {
-        if crate::services_assert::isolate_test_exit(
-            "vehicle::scheduler::tests::pool::calendar_day_dispatches_a_train",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let vehicle = VehicleServices {
             maintenance: &crate::test_tables::MAINTENANCE,
             ..VEHICLE
@@ -1593,11 +1533,7 @@ mod pool {
     }
     #[test]
     fn economy_day_dispatches_a_train() {
-        if crate::services_assert::isolate_test_exit(
-            "vehicle::scheduler::tests::pool::economy_day_dispatches_a_train",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         // Day counter 0 and an engine type: the 32-day callback runs first and fails. A front
         // engine is primary, so `EconomyAgeVehicle` counts it at its minimum age.
         let vehicle = VehicleServices {
@@ -1613,11 +1549,7 @@ mod pool {
     }
     #[test]
     fn calendar_day_dispatches_an_aircraft() {
-        if crate::services_assert::isolate_test_exit(
-            "vehicle::scheduler::tests::pool::calendar_day_dispatches_an_aircraft",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let vehicle = VehicleServices {
             maintenance: &crate::test_tables::MAINTENANCE,
             ..VEHICLE
@@ -1626,11 +1558,7 @@ mod pool {
     }
     #[test]
     fn economy_day_dispatches_an_aircraft() {
-        if crate::services_assert::isolate_test_exit(
-            "vehicle::scheduler::tests::pool::economy_day_dispatches_an_aircraft",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let vehicle = VehicleServices {
             newgrf: failing_callback_resolver,
             ..economy_age_vehicles()
@@ -1640,11 +1568,7 @@ mod pool {
     /// `Ship::OnNewCalendarDay` is `AgeVehicle(this)`: its first leaf is the details window.
     #[test]
     fn calendar_day_dispatches_a_ship() {
-        if crate::services_assert::isolate_test_exit(
-            "vehicle::scheduler::tests::pool::calendar_day_dispatches_a_ship",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let vehicle = VehicleServices {
             maintenance: &crate::test_tables::MAINTENANCE,
             ..VEHICLE

@@ -30,9 +30,8 @@ typedef struct {
 /** The finished job's publication table, defined in cargo_flow_table.h. */
 struct OpenTTDCargoFlowServices;
 struct OpenTTDLinkGraphJobRecord;
-/* A map owns each flow in its own allocation, which insertion and the erasure of another origin
- * leave in place, so a borrowed flow stays valid until its own entry is erased. Calls are serial:
- * the game-state mutex for a station's flows, and the joined job for its maps. */
+/* A flow borrowed from a map is only read, and stays valid until the map next changes. Calls are
+ * serial: the game-state mutex for a station's flows, and the joined job for its maps. */
 OpenTTDCargoFlow *openttd_rust_flow_new(uint16_t st, uint32_t flow, uint8_t restricted);
 void openttd_rust_flow_destroy(OpenTTDCargoFlow *flow);
 void openttd_rust_flow_append_share(OpenTTDCargoFlow *flow, uint16_t st, uint32_t amount, uint8_t restricted);

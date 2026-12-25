@@ -2121,50 +2121,23 @@ mod tests {
     /// compares only the map, which does not show the set.
     #[test]
     fn sea_search_past_its_limit_goes_on_inserting_during_its_unwind() {
-        use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
         use crate::tile_type::TileType;
         const LOG: u32 = 9;
         const SIZE: u32 = 1 << LOG;
-        let mut base: Vec<BaseTileLayout> = (0..SIZE * SIZE)
-            .map(|tile| {
+        let backing = (SIZE * SIZE) as usize;
+        crate::map_func::fixture::install(LOG, SIZE * SIZE, backing, true, |base, _| {
+            for (tile, layout) in (0..).zip(base) {
                 let (x, y) = (tile % SIZE, tile / SIZE);
-                let sea = (2..=129).contains(&x) && (2..=129).contains(&y);
-                BaseTileLayout {
-                    // Sea: `MP_WATER`, `WATER_CLASS_SEA` and `WATER_TILE_CLEAR`.
-                    r#type: if sea {
-                        TileType::MP_WATER.to_underlying()
-                    } else {
-                        TileType::MP_CLEAR.to_underlying()
-                    } << 4,
-                    height: 0,
-                    m2: 0,
-                    m1: 0,
-                    m3: 0,
-                    m4: 0,
-                    m5: 0,
+                if (2..=129).contains(&x) && (2..=129).contains(&y) {
+                    // Sea: `WATER_CLASS_SEA` and `WATER_TILE_CLEAR` are 0.
+                    layout.r#type = TileType::MP_WATER.to_underlying() << 4;
                 }
-            })
-            .collect();
-        let extended: Vec<ExtendedTileLayout> = (0..SIZE * SIZE)
-            .map(|_| ExtendedTileLayout {
-                m6: 0,
-                m7: 0,
-                m8: 0,
-            })
-            .collect();
+            }
+        });
         let s = crate::services::Services {
             map: crate::map_func::fixture::statics(),
             ..crate::test_tables::SHARED
         };
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: base.as_mut_ptr(),
-                extended: extended.as_ptr(),
-                count: SIZE * SIZE,
-                assertions: true,
-            },
-            LOG,
-        );
         let view = crate::map_func::World::new(&s);
         let mut sea = SeaSet::new();
         let found_edge = super::count_connected_sea_tiles(

@@ -212,20 +212,7 @@ mod financial_command_tests {
                     .finances()
             }));
             // A flat 64x64 map of clear tiles for `GetTilePixelZ` of the animation tile.
-            let tiles = 1 << 12;
-            let base: Box<[crate::map_func::BaseTileLayout]> =
-                (0..tiles).map(|_| unsafe { std::mem::zeroed() }).collect();
-            let extended: Box<[crate::map_func::ExtendedTileLayout]> =
-                (0..tiles).map(|_| unsafe { std::mem::zeroed() }).collect();
-            crate::map_func::fixture::set(
-                crate::map_func::TileTypeAllocation {
-                    base: Box::leak(base).as_ptr(),
-                    extended: Box::leak(extended).as_ptr(),
-                    count: tiles,
-                    assertions: true,
-                },
-                6,
-            );
+            crate::map_func::fixture::install(6, 4096, 4096, true, |_, _| {});
             crate::news_func::testing::take();
             crate::news_func::testing::observe(Some(message));
             let old_max_loan = read_field!(super::super::economy(), max_loan);
@@ -371,7 +358,6 @@ mod financial_command_tests {
 
     #[test]
     fn all_financial_commands_match_original() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let _run = Run::start();
         let mut actual: Vec<Vec<(String, String)>> = vec![Vec::new(); SECTIONS.len()];
         for row in 0..2_520 {
@@ -401,7 +387,6 @@ mod financial_command_tests {
     /// (`company_cmd.cpp:326`), never the `GetIfValid` finance lookup.
     #[test]
     fn fract_charge_uses_checked_company_get() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let _run = Run::start();
         let finance = finance();
         let owner = OWNERS.get()[1];
@@ -458,8 +443,7 @@ mod road_price_tests {
 
     #[test]
     fn road_price_saturation_rounding_and_type_masks() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-        // Process-wide scalars, serialized by the lock and restored below.
+        // Process-wide scalars, restored below.
         let saved = (
             price(PR_BUILD_ROAD),
             price(PR_CLEAR_ROAD),
@@ -534,9 +518,6 @@ mod control_tests {
         static LOCAL: Cell<u8> = const { Cell::new(0) };
         static ERRORS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     }
-    /// The isolated child's native assertion results, in order.
-    static FAILED: std::sync::Mutex<Vec<bool>> = std::sync::Mutex::new(Vec::new());
-
     /// The thread's company pool.
     fn pool() -> &'static mut crate::test_kit::TestCompanies {
         // SAFETY: The thread's leaked pool, borrowed for one call at a time.
@@ -574,10 +555,6 @@ mod control_tests {
     extern "C" fn error_owner(_: *mut crate::services::CommandCost, owner: Owner) {
         log(format!("owner {}", owner.base()));
     }
-    extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        FAILED.lock().unwrap().push(false);
-    }
-
     use crate::test_kit::leak;
     fn identity() -> crate::company_identity::Services {
         crate::company_identity::Services {
@@ -816,12 +793,7 @@ mod control_tests {
     /// owner.
     #[test]
     fn ownership_assertions_precede_error_selection() {
-        if crate::services_assert::isolate_test_check(
-            "company::tests::control_tests::ownership_assertions_precede_error_selection",
-            record_failure,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let s = services();
         CURRENT.set(0);
         LOCAL.set(CompanyID::COMPANY_SPECTATOR.base());
@@ -829,15 +801,20 @@ mod control_tests {
             (Owner::OWNER_END, TileIndex::from_base(1)),
             (Owner::OWNER_TOWN, TileIndex::from_base(0)),
         ] {
-            FAILED.lock().unwrap().clear();
+            crate::services_assert::clear_failures();
             assert_eq!(
                 check(&s, owner, tile),
                 [format!("error {}", STR_ERROR_OWNED_BY.base())]
             );
-            assert_eq!(*FAILED.lock().unwrap(), [false], "owner {}", owner.base());
+            assert_eq!(
+                crate::services_assert::failure_count(),
+                1,
+                "owner {}",
+                owner.base()
+            );
         }
         LOCAL.set(0);
-        FAILED.lock().unwrap().clear();
+        crate::services_assert::clear_failures();
         assert_eq!(
             check(&s, Owner::OWNER_TOWN, TileIndex::from_base(0)),
             [
@@ -845,7 +822,7 @@ mod control_tests {
                 format!("encode {} 0", Owner::OWNER_TOWN.base()),
             ]
         );
-        assert_eq!(*FAILED.lock().unwrap(), [false]);
+        assert_eq!(crate::services_assert::failure_count(), 1);
     }
 }
 
@@ -901,13 +878,12 @@ mod competitor_tests {
 
     #[test]
     fn competitor_posts_return_before_each_post() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let s = services();
         let saved_mode = crate::session::game_mode();
         crate::session::set_game_mode(GameMode::GM_NORMAL);
         for change_limit in [false, true] {
             TRACE.with(|t| t.borrow_mut().clear());
-            // SAFETY: The process-wide tick cursor, serialized by the lock.
+            // SAFETY: The process-wide tick cursor, which the process's one test reaches.
             let cursor = unsafe { *openttd_rust_company_tick() };
             MAX_COMPETITORS.set(2);
             INTERVAL.set(0);
@@ -915,7 +891,7 @@ mod competitor_tests {
             // 0x89ABCDEF], `Randomizer::Next` gives 0xE02468AB, which scales to 4859 of the
             // 22200 / 4 = 5550 range, so the timeout is 22200 + 4859 - 22200 / 8 = 24284.
             let state = crate::script_object::get_randomizer(Owner::OWNER_NONE);
-            // SAFETY: The process-wide state, serialized by the lock.
+            // SAFETY: The process-wide state, which the process's one test reaches.
             let saved_state = unsafe { *state };
             // SAFETY: As above.
             unsafe { (*state).state = [0x0123_4567, 0x89AB_CDEF] };
@@ -1381,7 +1357,7 @@ mod startup_tests {
         );
     }
     fn colour_scope<R>(f: impl FnOnce() -> R) -> R {
-        // SAFETY: The process-wide colour cache, serialized by the game-state test lock.
+        // SAFETY: The process-wide colour cache, which the process's one test reaches.
         let slot =
             unsafe { crate::company_identity::openttd_rust_company_colours().add(usize::from(ID)) };
         // SAFETY: As above.
@@ -1433,7 +1409,6 @@ mod startup_tests {
     #[test]
     #[expect(unsafe_code, reason = "pops the new AI's queue")]
     fn ai_startup_creates_the_events_after_the_start() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         colour_scope(|| {
             let s = services(false, false);
             let info = arm_start(s);
@@ -1486,7 +1461,6 @@ mod startup_tests {
     /// invalidations and its cost.
     #[test]
     fn a_raised_ai_start_keeps_the_company_and_skips_the_rest() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         colour_scope(|| {
             let s = services(false, false);
             let info = arm_start(s);
@@ -1544,7 +1518,6 @@ mod startup_tests {
     /// A human's company in a single player game takes the favourite face.
     #[test]
     fn offline_human_startup_takes_the_favourite_face() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         colour_scope(|| {
             let s = services(false, false);
             let c = do_startup_new_company(s, std::ptr::null_mut(), false, CompanyID::Invalid);
@@ -1561,7 +1534,6 @@ mod startup_tests {
     /// settings sync, and only when the client asked for it.
     #[test]
     fn network_local_switch_precedes_face_and_settings_sync() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         colour_scope(|| {
             for matching_client in [false, true] {
                 let s = services(true, false);
@@ -1655,7 +1627,6 @@ mod bankruptcy_tests {
     #[test]
     fn network_client_never_deletes_bankrupt_companies() {
         static FINITE: bool = false;
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let economy = openttd_rust_economy_state();
         let saved = read_field!(economy, max_loan);
         write_field!(economy, max_loan, 300_000);
@@ -2097,7 +2068,6 @@ mod evidence_tests {
     /// news with its headline, then the AI and Game events, and only then the admin update.
     #[test]
     fn bankrupt_month_four_warns_before_the_admin_update() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let _world = World::new();
         let s = services();
         let f = finances_of(1);
@@ -2170,7 +2140,6 @@ mod evidence_tests {
     fn acquire_company_news_events_transfer_and_deletion_in_order() {
         use crate::window_func::testing::Effect as W;
         use crate::window_type::{WindowClass, WindowNumber};
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         for (hostile, ai) in [(false, false), (false, true), (true, true)] {
             let mut world = World::new();
             world.town(0, [0; 3], 0, 0);
@@ -2263,7 +2232,6 @@ mod evidence_tests {
     /// asked, with the value, and shows the dialog only to the local company.
     #[test]
     fn bankruptcy_takeover_asks_the_best_company() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         for local in [0, 2] {
             let world = World::new();
             let s = services();
@@ -2299,11 +2267,7 @@ mod evidence_tests {
     /// assertion.
     #[test]
     fn bankruptcy_takeover_without_an_offer_fails_the_assertion() {
-        if crate::services_assert::isolate_test_exit(
-            "company::tests::evidence_tests::bankruptcy_takeover_without_an_offer_fails_the_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let world = World::new();
         let s = services();
         handle_bankruptcy_takeover(&s, get(&s, 1));
@@ -2468,11 +2432,7 @@ mod evidence_tests {
     /// assertion.
     #[test]
     fn change_ownership_to_the_same_owner_fails_the_assertion() {
-        if crate::services_assert::isolate_test_exit(
-            "company::tests::evidence_tests::change_ownership_to_the_same_owner_fails_the_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let world = World::new();
         let s = services();
         LOCAL.set(2);
@@ -2509,7 +2469,6 @@ mod evidence_tests {
     #[test]
     fn recompute_prices_keeps_each_price_off_zero() {
         static COSTS: u8 = 1;
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let s = price_services(&COSTS);
         let e = economy();
         let saved = (
@@ -2555,34 +2514,12 @@ mod evidence_tests {
         write_field!(e, inflation_payment, saved.2);
     }
 
-    const ENDED: i32 = 87;
-    const ENDED_MARKER: &str = "openttd-rust test: NOT_REACHED";
     /// Evidence 6: A difficulty of 3 ends at the native unreachable path.
     #[test]
     fn recompute_prices_of_an_unknown_difficulty_is_not_reached() {
         static COSTS: u8 = 3;
-        extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
-            eprintln!("{ENDED_MARKER}");
-            std::process::exit(ENDED);
-        }
-        extern "C" fn holds(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-            panic!("a native assertion failed");
-        }
-        if crate::services_assert::isolate_test_ends(
-            "company::tests::evidence_tests::recompute_prices_of_an_unknown_difficulty_is_not_reached",
-            ENDED,
-            ENDED_MARKER,
-        ) {
-            return;
-        }
-        let mut s = price_services(&COSTS);
-        s.shared = leak(crate::services::Services {
-            not_reached,
-            map: crate::map_func::fixture::statics(),
-            ..*s.shared
-        });
-        // SAFETY: The leaked shared table and this thread's map statics live through the child.
-        unsafe { crate::services_assert::bind_test_policy(holds, s.shared) };
+        crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
+        let s = price_services(&COSTS);
         recompute_prices(&s);
         unreachable!("NOT_REACHED ends the child");
     }
@@ -2591,11 +2528,7 @@ mod evidence_tests {
     /// at the assertion for `INVALID_EXPENSES` with a cost.
     #[test]
     fn subtracting_an_invalid_expense_fails_the_assertion() {
-        if crate::services_assert::isolate_test_exit(
-            "company::tests::evidence_tests::subtracting_an_invalid_expense_fails_the_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let world = World::new();
         let s = services();
         let f = finances_of(1);
@@ -2720,9 +2653,6 @@ mod evidence_tests {
             company: post_company,
             shared,
             cost: &crate::test_kit::FAKE_COMMAND_COSTS,
-            signals: leak(crate::signal::SignalServices {
-                ..crate::test_tables::SIGNALS
-            }),
             shift_pressed: no,
             ..COMMANDS
         }));
@@ -2769,7 +2699,6 @@ mod evidence_tests {
     /// everyone, with its admin update instead.
     #[test]
     fn offline_bankrupt_deletion_executes_in_id_order() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let world = World::new();
         let s = month_services();
         world.groups.clear();
@@ -2935,9 +2864,6 @@ mod evidence_tests {
             finance: base.finance,
             company: takeover_company,
             cost: &crate::test_kit::FAKE_COMMAND_COSTS,
-            signals: leak(crate::signal::SignalServices {
-                ..crate::test_tables::SIGNALS
-            }),
             ..COMMANDS
         });
         let transactions = leak(crate::vehicle_transactions::TransactionServices {
@@ -3030,7 +2956,6 @@ mod evidence_tests {
                 });
             }
         }
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let world = World::new();
         world.groups.clear();
         road_vehicle(CompanyID::from_base(1), true);
@@ -3085,7 +3010,6 @@ mod evidence_tests {
     /// default; a vehicle with a custom interval runs none.
     #[test]
     fn takeover_resets_each_non_custom_service_interval() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let world = World::new();
         world.groups.clear();
         road_vehicle(CompanyID::from_base(1), false);

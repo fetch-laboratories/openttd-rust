@@ -1,9 +1,9 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `water_regions_sl.cpp`: handles saving and loading of water region data.
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::header::skip_table_header;
-use super::{ChunkType, OpenTTDSaveLoadServices, Status, skip_array};
+use super::{OpenTTDSaveLoadServices, Status, skip_array};
 
 /// Water Region savegame data is no longer used, but still needed for old savegames to load
 /// without errors.
@@ -13,13 +13,7 @@ pub(super) struct WaterRegionChunkHandler;
 pub(super) static WRGN: WaterRegionChunkHandler = WaterRegionChunkHandler;
 
 impl RustChunkHandler for WaterRegionChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"WRGN")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_READONLY
-    }
+    chunk!(b"WRGN", CH_READONLY);
 
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         skip_table_header(services)?;

@@ -24,8 +24,6 @@
 #include "rust/owned_bytes.h"
 #include "rust/pool.hpp"
 
-static const TimerGameEconomy::Year PROCESSING_INDUSTRY_ABANDONMENT_YEARS{5}; ///< If a processing industry doesn't produce for this many consecutive economy years, it may close.
-
 /*
  * Production level maximum, minimum and default values.
  * It is not a value been really used in order to change, but rather an indicator

@@ -11,7 +11,8 @@
 #include "articulated_vehicles.h"
 #include "command_func.h"
 #include "error_func.h"
-#include "pathfinder/yapf/yapf.h"
+#include "station_base.h"
+#include "train.h"
 #include "news_func.h"
 #include "company_func.h"
 #include "newgrf_sound.h"
@@ -97,14 +98,6 @@ void Train::ConsistChanged(ConsistChangeFlags allowed_changes)
  */
 
 
-/**
- * Calculates the maximum speed of the vehicle under its current conditions.
- * @return Maximum speed of the vehicle.
- */
-int Train::GetCurrentMaxSpeed() const
-{
-	return static_cast<int>(openttd_rust_train_current_max_speed(TrainHandle(this), &GetTrainServices(), &GetRustSharedServices()));
-}
 
 int Train::GetCursorImageOffset() const
 {

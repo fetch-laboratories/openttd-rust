@@ -1585,11 +1585,7 @@ mod tests {
     /// assertion on a later part, and the body then runs as the release build does.
     #[test]
     fn power_changed_on_a_later_part_reports_the_failed_assertion_and_continues() {
-        if crate::services_assert::isolate_test_record(
-            "ground_vehicle::tests::power_changed_on_a_later_part_reports_the_failed_assertion_and_continues",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         crate::services_assert::clear_failures();
         let s = services(
             Box::new(crate::services::fixture(std::ptr::null_mut(), random)),
@@ -1607,11 +1603,7 @@ mod tests {
     /// weight caches between them.
     #[test]
     fn cargo_changed_on_a_later_part_reports_both_failed_assertions_and_continues() {
-        if crate::services_assert::isolate_test_record(
-            "ground_vehicle::tests::cargo_changed_on_a_later_part_reports_both_failed_assertions_and_continues",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         crate::services_assert::clear_failures();
         let s = services(
             Box::new(crate::services::fixture(std::ptr::null_mut(), random)),
@@ -1630,39 +1622,13 @@ mod tests {
     /// at height 0 over a flat tile at height 3 reports one failed assertion.
     #[test]
     fn update_z_position_reports_a_z_that_differs_from_the_slope() {
-        if crate::services_assert::isolate_test_record(
-            "ground_vehicle::tests::update_z_position_reports_a_z_that_differs_from_the_slope",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         crate::services_assert::clear_failures();
-        let mut tiles: Vec<_> = (0..64 * 64)
-            .map(|_| crate::map_func::BaseTileLayout {
-                r#type: 0,
-                height: 3,
-                m1: 0,
-                m2: 0,
-                m3: 0,
-                m4: 0,
-                m5: 0,
-            })
-            .collect();
-        let extended: Vec<_> = (0..64 * 64)
-            .map(|_| crate::map_func::ExtendedTileLayout {
-                m6: 0,
-                m7: 0,
-                m8: 0,
-            })
-            .collect();
-        crate::map_func::fixture::set(
-            crate::map_func::TileTypeAllocation {
-                base: tiles.as_mut_ptr(),
-                extended: extended.as_ptr(),
-                count: 64 * 64,
-                assertions: true,
-            },
-            6,
-        );
+        crate::map_func::fixture::install(6, 64 * 64, 64 * 64, true, |base, _| {
+            for tile in base {
+                tile.height = 3;
+            }
+        });
         let mut shared = crate::services::fixture(std::ptr::null_mut(), random);
         shared.map = crate::map_func::fixture::statics();
         let s = services(Box::new(shared), true);
@@ -1683,15 +1649,7 @@ mod tests {
     #[test]
     fn update_z_position_without_assertions_does_not_read_the_slope() {
         crate::services_assert::clear_failures();
-        crate::map_func::fixture::set(
-            crate::map_func::TileTypeAllocation {
-                base: std::ptr::null(),
-                extended: std::ptr::null(),
-                count: 0,
-                assertions: true,
-            },
-            6,
-        );
+        crate::map_func::fixture::without_tiles(6, 0, true);
         let shared = crate::services::fixture(std::ptr::null_mut(), random);
         let s = services(Box::new(shared), false);
         let part = LaterPart::new();
@@ -1775,9 +1733,6 @@ mod tests {
         ) -> *const crate::rail::RailTypeInfo {
             std::ptr::without_provenance(1)
         }
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut map = crate::map_func::fixture::TestMap::new(6, 6);
         map.fill_tile_type(crate::tile_type::TileType::MP_RAILWAY);
         let mut shared = crate::services::fixture(std::ptr::null_mut(), random);

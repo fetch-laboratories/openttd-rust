@@ -32,8 +32,6 @@ static const HouseID NEW_HOUSE_OFFSET = 110; ///< Offset for new houses.
 static const HouseID NUM_HOUSES       = 4096; ///< Total number of houses.
 static const HouseID INVALID_HOUSE_ID = UINT16_MAX;
 
-static const HouseID NUM_HOUSES_PER_GRF = NUM_HOUSES; ///< Number of supported houses per NewGRF.
-
 static const uint HOUSE_NUM_ACCEPTS = 16; ///< Max number of cargoes accepted by a tile
 static const uint HOUSE_ORIGINAL_NUM_ACCEPTS = 3; ///< Original number of accepted cargo types.
 
@@ -50,7 +48,6 @@ enum class BuildingFlag : uint8_t {
 using BuildingFlags = EnumBitSet<BuildingFlag, uint8_t>;
 
 static constexpr BuildingFlags BUILDING_HAS_1_TILE  = {BuildingFlag::Size1x1, BuildingFlag::Size2x1, BuildingFlag::Size1x2, BuildingFlag::Size2x2};
-static constexpr BuildingFlags BUILDING_HAS_2_TILES = {BuildingFlag::Size2x1, BuildingFlag::Size1x2, BuildingFlag::Size2x2};
 static constexpr BuildingFlags BUILDING_2_TILES_X   = {BuildingFlag::Size2x1, BuildingFlag::Size2x2};
 static constexpr BuildingFlags BUILDING_2_TILES_Y   = {BuildingFlag::Size1x2, BuildingFlag::Size2x2};
 static constexpr BuildingFlags BUILDING_HAS_4_TILES = {BuildingFlag::Size2x2};
@@ -80,14 +77,6 @@ static constexpr HouseZones HZ_ZONE_ALL = {
 	HouseZone::TownOuterSuburb,
 	HouseZone::TownInnerSuburb,
 	HouseZone::TownCentre,
-};
-
-static constexpr HouseZones HZ_CLIMATE_ALL = {
-	HouseZone::ClimateSubarcticAboveSnow,
-	HouseZone::ClimateTemperate,
-	HouseZone::ClimateSubarcticBelowSnow,
-	HouseZone::ClimateSubtropic,
-	HouseZone::ClimateToyland,
 };
 
 enum class HouseExtraFlag : uint8_t {

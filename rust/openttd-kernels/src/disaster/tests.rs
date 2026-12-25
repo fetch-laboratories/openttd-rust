@@ -9,7 +9,7 @@
 use super::{DisasterVehicle, Services, Tables};
 use crate::company_type::{CompanyID, Owner};
 use crate::direction_type::{DiagDirection, Direction};
-use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, fixture};
+use crate::map_func::fixture;
 use crate::services::{CommandCost, Services as Shared};
 use crate::tile_type::{TileIndex, TileType};
 use crate::vehicle::VehicleRef;
@@ -57,35 +57,12 @@ fn vehicles() -> &'static crate::vehicle::VehicleServices {
 }
 
 /// A 64 by 64 map with every tile of `kind`, installed for this thread.
-fn install_map(kind: TileType, m1: u8) -> (Vec<BaseTileLayout>, Vec<ExtendedTileLayout>) {
-    let base: Vec<_> = (0..4096)
-        .map(|_| BaseTileLayout {
-            r#type: kind.to_underlying() << 4,
-            height: 0,
-            m2: 0,
-            m1,
-            m3: 0,
-            m4: 0,
-            m5: 0,
-        })
-        .collect();
-    let extended: Vec<_> = (0..4096)
-        .map(|_| ExtendedTileLayout {
-            m6: 0,
-            m7: 0,
-            m8: 0,
-        })
-        .collect();
-    fixture::set(
-        TileTypeAllocation {
-            base: base.as_ptr(),
-            extended: extended.as_ptr(),
-            count: 4096,
-            assertions: true,
-        },
-        6,
-    );
-    (base, extended)
+fn install_map(kind: TileType, m1: u8) {
+    fixture::install(6, 4096, 4096, true, |base, _| {
+        for tile in base {
+            (tile.r#type, tile.m1) = (kind.to_underlying() << 4, m1);
+        }
+    });
 }
 
 /// The submarine test's service table: the shared table over this thread's map, and the
@@ -118,13 +95,8 @@ fn disaster_vehicle() -> DisasterVehicle {
 #[test]
 #[allow(unsafe_code)]
 fn submarine_leaves_row_zero_without_assertion_under_native_debug() {
-    if crate::services_assert::isolate_test_check(
-        "disaster::tests::submarine_leaves_row_zero_without_assertion_under_native_debug",
-        record_assertion,
-    ) {
-        return;
-    }
-    let _map = install_map(TileType::MP_WATER, Owner::OWNER_WATER.base());
+    crate::services_assert::isolate_test!(isolate_test_check, record_assertion);
+    install_map(TileType::MP_WATER, Owner::OWNER_WATER.base());
     // SAFETY: The small submarine's tick reaches only the shared and vehicle tables and the
     // vehicle table's resolver and maintenance links, which the fixture leaks.
     let t = unsafe { Tables::new(submarine_services()) };
@@ -162,8 +134,6 @@ fn submarine_leaves_row_zero_without_assertion_under_native_debug() {
 #[test]
 #[allow(unsafe_code)]
 fn disaster_delay_is_process_wide_across_serialized_threads() {
-    // The delay is process-wide; the save/load tests hold the same lock.
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let address = super::openttd_rust_disaster_delay() as usize;
     // SAFETY: The worker runs after this access and is joined before the next.
     unsafe {
@@ -310,7 +280,6 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
         pool: companies.slot(),
         ..crate::test_tables::FINANCE
     });
-    let signals = leak(crate::signal::SignalServices { assertions: true });
     let mut shared = crate::services::fixture(ptr::null_mut(), random);
     shared.map = fixture::statics();
     shared.current_company = current_company;
@@ -334,7 +303,6 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
             finance,
             shared: landscape_shared,
             cost: costs,
-            signals,
             landscape_commands,
             ..crate::test_tables::COMMANDS
         });
@@ -378,12 +346,7 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
 #[test]
 #[allow(unsafe_code)]
 fn disaster_clear_square_clears_house_and_human_rail_as_its_owner() {
-    if crate::services_assert::isolate_test_check(
-        "disaster::tests::disaster_clear_square_clears_house_and_human_rail_as_its_owner",
-        record_assertion,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_check, record_assertion);
     let house = TileIndex::from_base(100);
     let rail = TileIndex::from_base(200);
     let depot = TileIndex::from_base(300);
@@ -395,7 +358,7 @@ fn disaster_clear_square_clears_house_and_human_rail_as_its_owner() {
     for (tile, owner, m5) in [(rail, 1, 0x01), (depot, 1, 0xC0), (ai_rail, 2, 0x01)] {
         map.set_tile_type(tile, TileType::MP_RAILWAY);
         map.with_world(|w| {
-            let _ = w.types.set_m1(tile, owner);
+            w.types.set_m1(tile, owner);
         });
         map.set_m5(tile, m5);
     }
@@ -415,7 +378,7 @@ fn disaster_clear_square_clears_house_and_human_rail_as_its_owner() {
 
     // One block queued for company 5 on clear ground, before the house clear. The house's
     // clear leaves it queued, and the rail's clear updates it.
-    crate::signal::context(shared).add_track_to_signal_buffer(
+    crate::signal::Signals::new(shared).add_track_to_signal_buffer(
         block,
         crate::track_type::Track::TRACK_X,
         CompanyID::from_base(5),
@@ -561,16 +524,11 @@ extern "C" fn no_room(count: usize) -> bool {
 fn daily_timer_counts_down_then_starts_a_disaster_of_the_year() {
     use crate::news_func::testing::{Effect, Param, encoded, take};
     use crate::timer_game_calendar::CalendarYear;
-    if crate::services_assert::isolate_test_check(
-        "disaster::tests::daily_timer_counts_down_then_starts_a_disaster_of_the_year",
-        record_assertion,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_check, record_assertion);
     let set_year =
         |year| crate::timer_game_common::set_calendar_year(CalendarYear::from_base(year));
     // The subsidence finds only sea, which it leaves as it is.
-    let _map = install_map(TileType::MP_WATER, Owner::OWNER_WATER.base());
+    install_map(TileType::MP_WATER, Owner::OWNER_WATER.base());
     let on = leak(Cell::new(false));
     let services = daily_services(on, no_room);
     RANDOM.set(511);
@@ -633,6 +591,7 @@ fn daily_timer_counts_down_then_starts_a_disaster_of_the_year() {
         *ref1,
         crate::news_type::NewsReference::Tile(TileIndex::from_base(65))
     );
+    assert_eq!(FAILED_ASSERTIONS.get(), 0);
 }
 
 /// `DisasterTick_Helicopter_Rotors` steps the rotor's sprite every second tick, wraps it after
@@ -640,12 +599,7 @@ fn daily_timer_counts_down_then_starts_a_disaster_of_the_year() {
 #[test]
 #[expect(unsafe_code, reason = "tables whose reachable links the test leaks")]
 fn helicopter_rotors_step_their_sprite_every_second_tick() {
-    if crate::services_assert::isolate_test_check(
-        "disaster::tests::helicopter_rotors_step_their_sprite_every_second_tick",
-        record_assertion,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_check, record_assertion);
     #[cfg(test)]
     thread_local! {
         static SPRITES: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
@@ -654,7 +608,7 @@ fn helicopter_rotors_step_their_sprite_every_second_tick() {
         assert!(!v.hash_tile_current().is_null());
         SPRITES.with_borrow_mut(|sprites| sprites.push(v.first_sprite()));
     }
-    let _map = install_map(TileType::MP_CLEAR, 0);
+    install_map(TileType::MP_CLEAR, 0);
     let mut shared = crate::services::fixture(ptr::null_mut(), random);
     shared.map = fixture::statics();
     let services = leak(Services {
@@ -677,4 +631,5 @@ fn helicopter_rotors_step_their_sprite_every_second_tick() {
     assert_eq!(v.v.tick_counter(), 5);
     assert_eq!(SPRITES.take(), [3904, 3902]);
     assert_eq!(DRAWS.get(), 0);
+    assert_eq!(FAILED_ASSERTIONS.get(), 0);
 }

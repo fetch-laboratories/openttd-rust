@@ -72,10 +72,6 @@ impl DisplayOptions {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PauseMode(u8);
 crate::enum_type::impl_underlying!(PauseMode, u8; to_underlying, #[cfg(test)] from_underlying);
-#[allow(
-    non_upper_case_globals,
-    reason = "enum class PauseMode (openttd.h) names its values in CamelCase"
-)]
 impl PauseMode {
     /// A game normally paused
     pub const Normal: Self = Self(0);
@@ -101,12 +97,8 @@ impl PauseMode {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PauseModes(u8);
 crate::strong_typedef_type::impl_base!(PauseModes, u8);
+crate::base_bitset_type::impl_enum_bitset!(PauseModes, PauseMode, u8; from_element, test);
 impl PauseModes {
-    /// The set holding one element, as `EnumBitSet`'s converting constructor builds it.
-    #[must_use]
-    pub const fn from_element(element: PauseMode) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, element.0))
-    }
     /// `BaseBitSet::Set(Tvalue_type value)`: set the value-th bit.
     pub fn set(&mut self, value: PauseMode) -> &mut Self {
         self.0 = crate::base_bitset_type::set_u8(self.0, value.0);
@@ -116,11 +108,6 @@ impl PauseModes {
     pub fn reset(&mut self, value: PauseMode) -> &mut Self {
         self.0 = crate::base_bitset_type::reset_u8(self.0, value.0);
         self
-    }
-    /// `BaseBitSet::Test(Tvalue_type value)`: test if the value-th bit is set.
-    #[must_use]
-    pub const fn test(self, value: PauseMode) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, value.0)
     }
     /// `BaseBitSet::Any()`: test if any of the bits are set.
     #[must_use]

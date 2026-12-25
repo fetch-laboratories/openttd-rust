@@ -8,11 +8,11 @@
 //! original.
 #![deny(unsafe_code)]
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{
     LoadDescription, SaveLoad, SaveLoadCompat, StructHandler, slc_null, slc_var, sle_condref,
     sle_condvar, sle_ref, sle_var, sleg_condarr, sleg_condsstr, sleg_condstructlist, sleg_condvar,
-    sleg_structlist, sleg_var,
+    sleg_structlist, sleg_var, tables,
 };
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::newgrf_sl::NewGRFMappingChunkHandler;
@@ -20,8 +20,8 @@ use super::object::sl_object;
 use super::staged_texts::StagedTexts;
 use super::struct_vector::{load_vector, save_vector};
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarTypes, corrupt,
-    get_struct_list_length, iterate_array, set_array_index, set_struct_list_length,
+    OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarTypes, corrupt,
+    get_struct_list_length, iterate_array, next_row, set_array_index, set_struct_list_length,
     shared_services, version_before,
 };
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
@@ -118,12 +118,9 @@ macro_rules! old {
 }
 
 /// `SlIndustryAcceptedHistory`: the `history` struct list of an accepted cargo.
-struct SlIndustryAcceptedHistory {
-    load_description: LoadDescription,
-}
-static SL_INDUSTRY_ACCEPTED_HISTORY: SlIndustryAcceptedHistory = SlIndustryAcceptedHistory {
-    load_description: LoadDescription::new(),
-};
+struct SlIndustryAcceptedHistory(LoadDescription);
+static SL_INDUSTRY_ACCEPTED_HISTORY: SlIndustryAcceptedHistory =
+    SlIndustryAcceptedHistory(LoadDescription::new());
 
 /// `SlIndustryAcceptedHistory::description`.
 static SL_INDUSTRY_ACCEPTED_HISTORY_DESC: [SaveLoad; 2] = [
@@ -206,29 +203,19 @@ impl StructHandler for SlIndustryAcceptedHistory {
 
         // SAFETY: The module's contract: the slot being loaded; the borrow ends here.
         let history = unsafe { (*object.cast::<AcceptedCargo>()).get_or_create_history() };
-        load_history(services, history, len, self.load_description.get())
+        load_history(services, history, len, self.0.get())
     }
 
-    fn description(&self) -> &'static [SaveLoad] {
-        &SL_INDUSTRY_ACCEPTED_HISTORY_DESC
-    }
-
-    fn compat_description(&self) -> &'static [SaveLoadCompat] {
+    tables!(
+        &SL_INDUSTRY_ACCEPTED_HISTORY_DESC,
         &INDUSTRY_PRODUCED_HISTORY_SL_COMPAT
-    }
-
-    fn load_description(&self) -> &'static LoadDescription {
-        &SL_INDUSTRY_ACCEPTED_HISTORY.load_description
-    }
+    );
 }
 
 /// `SlIndustryProducedHistory`: the `history` struct list of a produced cargo.
-struct SlIndustryProducedHistory {
-    load_description: LoadDescription,
-}
-static SL_INDUSTRY_PRODUCED_HISTORY: SlIndustryProducedHistory = SlIndustryProducedHistory {
-    load_description: LoadDescription::new(),
-};
+struct SlIndustryProducedHistory(LoadDescription);
+static SL_INDUSTRY_PRODUCED_HISTORY: SlIndustryProducedHistory =
+    SlIndustryProducedHistory(LoadDescription::new());
 
 /// `SlIndustryProducedHistory::description`.
 static SL_INDUSTRY_PRODUCED_HISTORY_DESC: [SaveLoad; 2] = [
@@ -265,34 +252,18 @@ impl StructHandler for SlIndustryProducedHistory {
 
     fn load(&self, services: &OpenTTDSaveLoadServices, object: *mut c_void) -> Status {
         let len = get_struct_list_length(services, HISTORY_RECORDS)?;
-        load_history(
-            services,
-            produced_history(object),
-            len,
-            self.load_description.get(),
-        )
+        load_history(services, produced_history(object), len, self.0.get())
     }
 
-    fn description(&self) -> &'static [SaveLoad] {
-        &SL_INDUSTRY_PRODUCED_HISTORY_DESC
-    }
-
-    fn compat_description(&self) -> &'static [SaveLoadCompat] {
+    tables!(
+        &SL_INDUSTRY_PRODUCED_HISTORY_DESC,
         &INDUSTRY_PRODUCED_HISTORY_SL_COMPAT
-    }
-
-    fn load_description(&self) -> &'static LoadDescription {
-        &SL_INDUSTRY_PRODUCED_HISTORY.load_description
-    }
+    );
 }
 
 /// `SlIndustryAccepted`: the `accepted` struct list of an industry.
-struct SlIndustryAccepted {
-    load_description: LoadDescription,
-}
-static SL_INDUSTRY_ACCEPTED: SlIndustryAccepted = SlIndustryAccepted {
-    load_description: LoadDescription::new(),
-};
+struct SlIndustryAccepted(LoadDescription);
+static SL_INDUSTRY_ACCEPTED: SlIndustryAccepted = SlIndustryAccepted(LoadDescription::new());
 
 /// `SlIndustryAccepted::description`.
 static SL_INDUSTRY_ACCEPTED_DESC: [SaveLoad; 5] = [
@@ -351,30 +322,16 @@ impl StructHandler for SlIndustryAccepted {
             accepted(object),
             INDUSTRY_NUM_INPUTS,
             || AcceptedCargo::new(CargoType::from_base(0)),
-            self.load_description.get(),
+            self.0.get(),
         )
     }
 
-    fn description(&self) -> &'static [SaveLoad] {
-        &SL_INDUSTRY_ACCEPTED_DESC
-    }
-
-    fn compat_description(&self) -> &'static [SaveLoadCompat] {
-        &INDUSTRY_ACCEPTS_SL_COMPAT
-    }
-
-    fn load_description(&self) -> &'static LoadDescription {
-        &SL_INDUSTRY_ACCEPTED.load_description
-    }
+    tables!(&SL_INDUSTRY_ACCEPTED_DESC, &INDUSTRY_ACCEPTS_SL_COMPAT);
 }
 
 /// `SlIndustryProduced`: the `produced` struct list of an industry.
-struct SlIndustryProduced {
-    load_description: LoadDescription,
-}
-static SL_INDUSTRY_PRODUCED: SlIndustryProduced = SlIndustryProduced {
-    load_description: LoadDescription::new(),
-};
+struct SlIndustryProduced(LoadDescription);
+static SL_INDUSTRY_PRODUCED: SlIndustryProduced = SlIndustryProduced(LoadDescription::new());
 
 /// `SlIndustryProduced::description`.
 static SL_INDUSTRY_PRODUCED_DESC: [SaveLoad; 4] = [
@@ -418,21 +375,11 @@ impl StructHandler for SlIndustryProduced {
             produced(object),
             INDUSTRY_NUM_OUTPUTS,
             || ProducedCargo::new(CargoType::from_base(0)),
-            self.load_description.get(),
+            self.0.get(),
         )
     }
 
-    fn description(&self) -> &'static [SaveLoad] {
-        &SL_INDUSTRY_PRODUCED_DESC
-    }
-
-    fn compat_description(&self) -> &'static [SaveLoadCompat] {
-        &INDUSTRY_PRODUCED_SL_COMPAT
-    }
-
-    fn load_description(&self) -> &'static LoadDescription {
-        &SL_INDUSTRY_PRODUCED.load_description
-    }
+    tables!(&SL_INDUSTRY_PRODUCED_DESC, &INDUSTRY_PRODUCED_SL_COMPAT);
 }
 
 /// The two rows of a staged array: its first `original` elements from `from`, then all `extended`
@@ -846,13 +793,7 @@ pub(super) struct IndyChunkHandler;
 pub(super) static INDY: IndyChunkHandler = IndyChunkHandler;
 
 impl RustChunkHandler for IndyChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"INDY")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"INDY", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let text = industry_text();
@@ -867,11 +808,6 @@ impl RustChunkHandler for IndyChunkHandler {
         Ok(())
     }
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "IndustryID(index) converts the int to uint16_t"
-    )]
     #[expect(unsafe_code, reason = "fills the loaded industries in place")]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let text = industry_text();
@@ -881,11 +817,7 @@ impl RustChunkHandler for IndyChunkHandler {
         // SAFETY: The module's contract: the codec's serialized thread; the borrow ends here.
         unsafe { (*OLD.get()).reset() };
 
-        loop {
-            let index = iterate_array(services)?;
-            if index == -1 {
-                break;
-            }
+        while let Some(index) = next_row(services)? {
             let i = INDUSTRY_POOL
                 .allocate_at(IndustryID::from_base(index as u16), |index| {
                     Industry::new(index, TileIndex::INVALID_TILE)
@@ -962,13 +894,7 @@ pub(super) struct IBLDChunkHandler;
 pub(super) static IBLD: IBLDChunkHandler = IBLDChunkHandler;
 
 impl RustChunkHandler for IBLDChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"IBLD")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"IBLD", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let description = industry_builder_desc();
@@ -1041,13 +967,7 @@ pub(super) struct ITBLChunkHandler;
 pub(super) static ITBL: ITBLChunkHandler = ITBLChunkHandler;
 
 impl RustChunkHandler for ITBLChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"ITBL")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"ITBL", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         sl_table_header(services, &INDUSTRYTYPE_BUILDER_DESC)?;
@@ -1071,11 +991,7 @@ impl RustChunkHandler for ITBLChunkHandler {
         )?;
 
         reset_industry_type_build_data();
-        loop {
-            let index = iterate_array(services)?;
-            if index == -1 {
-                break;
-            }
+        while let Some(index) = next_row(services)? {
             // Any other negative index is out of range as the original's `uint`.
             let Some(it) = u8::try_from(index)
                 .ok()

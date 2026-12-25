@@ -40,10 +40,6 @@ crate::enum_type::impl_increment!(VehicleType, u8);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehicleID(u32);
 crate::strong_typedef_type::impl_base!(VehicleID, u32);
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (vehicle_type.h)"
-)]
 impl VehicleID {
     /// Native invalid sentinel.
     pub const Invalid: Self = Self(0xFFFFF);
@@ -77,10 +73,6 @@ impl VehicleType {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DepotCommandFlag(u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class DepotCommandFlag` (vehicle_type.h)"
-)]
 impl DepotCommandFlag {
     /// The vehicle will leave the depot right after arrival (service only)
     pub const Service: Self = Self(0);
@@ -96,10 +88,6 @@ impl DepotCommandFlag {
 pub struct VehicleRandomTrigger(u8);
 crate::enum_type::impl_underlying!(VehicleRandomTrigger, u8; #[cfg(test)] to_underlying, from_underlying);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class VehicleRandomTrigger` (vehicle_type.h)"
-)]
 impl VehicleRandomTrigger {
     /// Affected vehicle only: Vehicle is loaded with cargo, after it was empty.
     pub const NewCargo: Self = Self(0);
@@ -119,15 +107,10 @@ impl VehicleRandomTrigger {
 pub struct DepotCommandFlags(u8);
 crate::strong_typedef_type::impl_base!(DepotCommandFlags, u8);
 
-impl DepotCommandFlags {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Set containing the named element (the element is a bit position).
-    #[must_use]
-    pub const fn from_element(element: DepotCommandFlag) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, element.0))
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    DepotCommandFlags, DepotCommandFlag, u8;
+    EMPTY, from_element, test, with
+);
 
 /// Native `VehicleRandomTriggers`, retaining every underlying `u8` value.
 #[repr(transparent)]
@@ -135,61 +118,16 @@ impl DepotCommandFlags {
 pub struct VehicleRandomTriggers(u8);
 crate::strong_typedef_type::impl_base!(VehicleRandomTriggers, u8);
 
-impl VehicleRandomTriggers {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Set containing the named element (the element is a bit position).
-    #[must_use]
-    pub const fn from_element(element: VehicleRandomTrigger) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, element.0))
-    }
-    /// Native `EnumBitSet::Set`: set the named element.
-    #[must_use]
-    pub const fn set(self, element: VehicleRandomTrigger) -> Self {
-        Self(crate::base_bitset_type::set_u8(self.0, element.0))
-    }
-    /// Native `EnumBitSet::Reset` of a set: reset every element of `other`.
-    #[must_use]
-    pub const fn without(self, other: Self) -> Self {
-        Self(self.0 & !other.0)
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    VehicleRandomTriggers, VehicleRandomTrigger, u8;
+    EMPTY, from_element, test, set, with, without
+);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (vehicle_type.h)"
-)]
 impl VehicleID {
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);
     /// Native `PoolID::End()`.
     pub const End: Self = Self(1_044_480);
-}
-
-impl DepotCommandFlags {
-    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: DepotCommandFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-}
-
-impl VehicleRandomTriggers {
-    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: VehicleRandomTrigger) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
 }
 
 crate::base_bitset_type::impl_bitset_ops!(DepotCommandFlags);

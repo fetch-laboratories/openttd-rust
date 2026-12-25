@@ -11,4 +11,4 @@ Apply [review](../../workflow.md#review), [fidelity](../../porting.md#fidelity),
 - For changed fixtures/expectations, state why the original observation still holds and what the new check distinguishes. Move observations from removed candidate C++ fixtures into Rust tests or the harness ([tests in Rust and C++](../../porting.md#tests-in-rust-and-c)).
 - Verify cited witnesses/probes run in default CI and fail when missing. Note what saves or synthetic tests cannot observe.
 
-Report only findings in [review report](../../review-brief.md#report) form. Separate regressions, invalid oracles and missing required evidence (fix or narrow claim) from pre-existing coverage gaps (list on #156). Decide scope under [policy questions](../../review-brief.md#policy-questions).
+Report only findings in [review report](../../review-brief.md#report) form. Separate regressions, invalid oracles and missing required evidence (fix or narrow claim) from pre-existing coverage gaps (list on the sub-issue of #156 that fits). Decide scope under [policy questions](../../review-brief.md#policy-questions).

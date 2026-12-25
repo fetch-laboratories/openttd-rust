@@ -115,8 +115,7 @@ impl Vehicles {
             for index in 0..pool.slots_len() {
                 let record = pool.slot(index).record;
                 if !record.is_null() {
-                    // SAFETY: The fixture's own record, which nothing reaches any more; its
-                    // `_packets` holds `GLOBAL_LOCK`, which serializes the hash.
+                    // SAFETY: The fixture's own record, which nothing reaches any more.
                     unsafe { free_vehicle(record.cast()) };
                 }
             }

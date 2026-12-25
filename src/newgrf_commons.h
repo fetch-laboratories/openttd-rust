@@ -103,8 +103,6 @@ struct TileLayoutRegisters {
 	uint8_t palette_var10;   ///< Value for variable 10 when resolving the palette.
 };
 
-static const uint TLR_MAX_VAR10 = 7; ///< Maximum value for var 10.
-
 /*
  * NewGRFSpriteLayout, the NewGRF supplied spritelayout, is defined in Rust (newgrf_commons.rs): an
  * allocated layout on the heap, which frees its data on destruction. It has no virtual table; a
@@ -200,8 +198,6 @@ struct GRFFilePropsBase {
 	uint32_t grfid = 0; ///< grfid that introduced this entity.
 	const struct GRFFile *grffile = nullptr; ///< grf file that introduced this entity
 
-	void SetGRFFile(const struct GRFFile *grffile);
-
 	/**
 	 * Test if this entity was introduced by NewGRF.
 	 * @returns true iff the grfid property is set.
@@ -224,20 +220,6 @@ struct FixedGRFFileProps : GRFFilePropsBase {
 	 * @returns SpriteGroup at index, or nullptr if not present.
 	 */
 	const struct SpriteGroup *GetSpriteGroup(Tkey index) const { return this->spritegroups[static_cast<size_t>(index)]; }
-
-	/**
-	 * Get the first existing SpriteGroup from a list of options.
-	 * @param indices Valid options.
-	 * @return First existing, or nullptr if none exists.
-	 */
-	const struct SpriteGroup *GetFirstSpriteGroupOf(std::initializer_list<Tkey> indices) const
-	{
-		for (auto key : indices) {
-			auto *result = GetSpriteGroup(key);
-			if (result != nullptr) return result;
-		}
-		return nullptr;
-	}
 
 	/**
 	 * Set the SpriteGroup at the specified index.
@@ -303,20 +285,6 @@ struct VariableGRFFileProps : GRFFilePropsBase {
 	}
 
 	/**
-	 * Get the first existing SpriteGroup from a list of options.
-	 * @param indices Valid options.
-	 * @return First existing, or nullptr if none exists.
-	 */
-	const struct SpriteGroup *GetFirstSpriteGroupOf(std::initializer_list<Tkey> indices) const
-	{
-		for (auto key : indices) {
-			auto *result = GetSpriteGroup(key);
-			if (result != nullptr) return result;
-		}
-		return nullptr;
-	}
-
-	/**
 	 * Set the SpriteGroup at the specified index.
 	 * @param index Index to set.
 	 * @param spritegroup SpriteGroup to set.
@@ -350,13 +318,6 @@ struct SubstituteGRFFileProps : StandardGRFFileProps {
 
 	uint16_t subst_id;
 	uint16_t override_id; ///< id of the entity been replaced by
-};
-
-/** Container for a label for rail or road type conversion. */
-template <typename T>
-struct LabelObject {
-	T label = {}; ///< Label of rail or road type.
-	uint8_t subtype = 0; ///< Subtype of type (road or tram).
 };
 
 #endif /* NEWGRF_COMMONS_H */

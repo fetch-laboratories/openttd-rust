@@ -161,7 +161,7 @@ impl World<'_> {
     fn clear_single_bridge_middle(&self, t: TileIndex, a: Axis) {
         let mut r#type = Self::byte(self.types.r#type(t));
         clr_bit8(&mut r#type, 2 + a.to_underlying());
-        let _ = self.types.set_kind(t, r#type);
+        self.types.set_kind(t, r#type);
     }
 
     /// `ClearBridgeMiddle`: removes bridges from the given, that is bridges along the X and Y
@@ -177,7 +177,7 @@ impl World<'_> {
     pub(crate) fn set_bridge_middle(&self, t: TileIndex, a: Axis) {
         let mut r#type = Self::byte(self.types.r#type(t));
         set_bit8(&mut r#type, 2 + a.to_underlying());
-        let _ = self.types.set_kind(t, r#type);
+        self.types.set_kind(t, r#type);
     }
 
     /// `MakeBridgeRamp`: generic part to make a bridge ramp for both roads and rails.
@@ -197,18 +197,18 @@ impl World<'_> {
         self.set_tile_owner(t, o);
         self.set_docking_tile(t, false);
         let m = &self.types;
-        let _ = (
-            m.set_m2(t, 0),
-            m.set_m3(t, 0),
-            m.set_m4(t, 0),
-            m.set_m5(t, 1 << 7 | tt.to_underlying() << 2 | d.to_underlying()),
-        );
+        m.set_m2(t, 0);
+        m.set_m3(t, 0);
+        m.set_m4(t, 0);
+        m.set_m5(t, 1 << 7 | tt.to_underlying() << 2 | d.to_underlying());
         let mut m6 = u32::from(Self::byte(m.m6(t)));
         sb(&mut m6, 2, 4, bridgetype);
-        let _ = m.set_m6(t, m6 as u8);
+        m.set_m6(t, m6 as u8);
         let mut m6 = Self::byte(m.m6(t));
         sb_u8(&mut m6, 6, 2, 0);
-        let _ = (m.set_m6(t, m6), m.set_m7(t, 0), m.set_m8(t, 0));
+        m.set_m6(t, m6);
+        m.set_m7(t, 0);
+        m.set_m8(t, 0);
     }
 
     /// `MakeRoadBridgeRamp`: make a bridge ramp for roads.
@@ -273,7 +273,7 @@ pub unsafe extern "C" fn openttd_rust_bridge_height(s: *const Services, t: u32) 
 #[cfg(test)]
 mod tests {
     use crate::direction_type::Axis;
-    use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
+    use crate::map_func::{BaseTileLayout, World};
     use crate::tile_type::TileIndex;
 
     /// The number of failed native assertions since the last call.
@@ -300,62 +300,31 @@ mod tests {
     /// The same map over a backing one tile longer than its count of 64, after `edit` has set
     /// the fields of any tile, the padded tile 64 included.
     fn map_with(edit: impl FnOnce(&mut [BaseTileLayout])) -> World<'static> {
-        let mut base: Box<[BaseTileLayout]> = (0..65)
-            .map(|_| BaseTileLayout {
-                r#type: 0x00,
-                height: 0,
-                m2: 0,
-                m1: 0,
-                m3: 0,
-                m4: 0,
-                m5: 0,
-            })
-            .collect();
-        // `MakeRailBridgeRamp`'s type byte (`MP_TUNNELBRIDGE << 4`, 0x90) and m5
-        // (`1 << 7 | TRANSPORT_RAIL << 2 | d`): 0x80 | direction, with NE 0, SE 1, SW 2, NW 3.
-        for (t, m5) in [
-            (xy(1, 2), 0x82),
-            (xy(3, 2), 0x83),
-            (xy(5, 2), 0x80),
-            (xy(6, 1), 0x81),
-            (xy(6, 3), 0x80),
-            (xy(6, 5), 0x83),
-        ] {
-            base[t.base() as usize].r#type = 0x90;
-            base[t.base() as usize].m5 = m5;
-        }
-        // `SetBridgeMiddle` sets bit 2 + axis of the type byte: 0x04 for `AXIS_X`, 0x08 for
-        // `AXIS_Y`.
-        for x in 2..=4 {
-            base[xy(x, 2).base() as usize].r#type |= 0x04;
-        }
-        for y in 2..=4 {
-            base[xy(6, y).base() as usize].r#type |= 0x08;
-        }
-        edit(&mut base);
-        let extended: Box<[ExtendedTileLayout]> = (0..65)
-            .map(|_| ExtendedTileLayout {
-                m6: 0,
-                m7: 0,
-                m8: 0,
-            })
-            .collect();
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: Box::into_raw(base).cast::<BaseTileLayout>(),
-                extended: Box::into_raw(extended).cast::<ExtendedTileLayout>(),
-                count: 64,
-                assertions: true,
-            },
-            3,
-        );
-        World::new(Box::leak(Box::new(crate::services::Services {
-            map: crate::map_func::fixture::statics(),
-            movement: Box::leak(Box::new(crate::movement::MovementServices {
-                ..crate::test_tables::MOVEMENT
-            })),
-            ..crate::test_tables::SHARED
-        })))
+        crate::map_func::fixture::install(3, 64, 65, true, |base, _| {
+            // `MakeRailBridgeRamp`'s type byte (`MP_TUNNELBRIDGE << 4`, 0x90) and m5
+            // (`1 << 7 | TRANSPORT_RAIL << 2 | d`): 0x80 | direction, with NE 0, SE 1, SW 2, NW 3.
+            for (t, m5) in [
+                (xy(1, 2), 0x82),
+                (xy(3, 2), 0x83),
+                (xy(5, 2), 0x80),
+                (xy(6, 1), 0x81),
+                (xy(6, 3), 0x80),
+                (xy(6, 5), 0x83),
+            ] {
+                base[t.base() as usize].r#type = 0x90;
+                base[t.base() as usize].m5 = m5;
+            }
+            // `SetBridgeMiddle` sets bit 2 + axis of the type byte: 0x04 for `AXIS_X`, 0x08 for
+            // `AXIS_Y`.
+            for x in 2..=4 {
+                base[xy(x, 2).base() as usize].r#type |= 0x04;
+            }
+            for y in 2..=4 {
+                base[xy(6, y).base() as usize].r#type |= 0x08;
+            }
+            edit(base);
+        });
+        World::new(crate::map_func::fixture::recording())
     }
 
     /// `GetNorthernBridgeEnd` and `GetSouthernBridgeEnd` walk from a middle tile along the
@@ -385,11 +354,7 @@ mod tests {
     /// under `IsTileType`, then the same one under `IsBridge`'s `assert(IsTileType(..))`.
     #[test]
     fn bridge_tile_reads_under_its_proof_inside_the_map_and_asserts_past_it() {
-        if crate::services_assert::isolate_test_record(
-            "bridge_map::tests::bridge_tile_reads_under_its_proof_inside_the_map_and_asserts_past_it",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let tunnel = xy(0, 0);
         let w = map_with(|base| {
             base[tunnel.base() as usize].r#type = 0x90;

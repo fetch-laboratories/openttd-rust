@@ -8,10 +8,6 @@
 pub struct ZoomLevel(i8);
 crate::enum_type::impl_underlying!(ZoomLevel, i8);
 
-#[expect(
-    non_upper_case_globals,
-    reason = "the enumerator names of the original ZoomLevel (zoom_type.h)"
-)]
 impl ZoomLevel {
     // Our possible zoom-levels
     /// Begin for iteration.

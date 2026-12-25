@@ -141,12 +141,7 @@ mod tests {
     #[expect(unsafe_code, reason = "stores to the process-wide hidden masks")]
     fn a_type_is_available_when_the_company_has_it_and_it_is_not_hidden() {
         // The hidden masks are process-wide, so the test runs in its own process.
-        if crate::services_assert::isolate_test_check(
-            "type_availability::tests::a_type_is_available_when_the_company_has_it_and_it_is_not_hidden",
-            failed,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, failed);
         let companies = crate::test_kit::TestCompanies::new().leak();
         let c = companies.add(CompanyID::from_base(0), |_| {});
         let s: &'static Services = leak(Services {

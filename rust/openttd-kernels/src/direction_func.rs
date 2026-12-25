@@ -198,11 +198,7 @@ mod tests {
 
     #[test]
     fn native_assertion_policy_keeps_asserts_off_arithmetic() {
-        if crate::services_assert::isolate_test_record(
-            "direction_func::tests::native_assertion_policy_keeps_asserts_off_arithmetic",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         assert_eq!(
             diag_dir_to_axis(DiagDirection::from_underlying(4)),
             Axis::from_underlying(0)

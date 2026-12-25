@@ -213,10 +213,8 @@ impl TTDPAircraftMovementStates {
     const AMS_TTDP_TO_TAKEOFF: Self = Self(14);
     const AMS_TTDP_CLIMBING: Self = Self(15);
     const AMS_TTDP_FLIGHT_APPROACH: Self = Self(16);
-    #[expect(non_upper_case_globals, reason = "the original's name")]
     const AMS_TTDP_UNUSED_0x11: Self = Self(17);
     const AMS_TTDP_FLIGHT_TO_TOWER: Self = Self(18);
-    #[expect(non_upper_case_globals, reason = "the original's name")]
     const AMS_TTDP_UNUSED_0x13: Self = Self(19);
     const AMS_TTDP_FLIGHT_FINAL: Self = Self(20);
     const AMS_TTDP_FLIGHT_DESCENT: Self = Self(21);
@@ -2394,36 +2392,11 @@ pub(crate) fn get_engine_property(
     orig_value
 }
 
-/// `GetEngineProperty`, or `GetVehicleProperty` where `v` is given, for the C++ facades.
-///
-/// # Safety
-/// `v` is null or a live record.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_property(
-    s: &Services,
-    engine: u16,
-    property: u8,
-    orig_value: i32,
-    v: *mut VehicleRecord,
-    is_signed: bool,
-) -> i32 {
-    get_engine_property(
-        s,
-        EngineID::from_base(engine),
-        PropertyID::from_underlying(property),
-        orig_value,
-        std::ptr::NonNull::new(v).map(VehicleRef),
-        is_signed,
-    )
-}
-
 /// `BuildProbabilityType`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct BuildProbabilityType(u8);
 
-#[expect(non_upper_case_globals, reason = "the original's name")]
 impl BuildProbabilityType {
     /// `BuildProbabilityType::Reversed`.
     pub(crate) const Reversed: Self = Self(0);
@@ -2810,7 +2783,6 @@ mod property_tests {
     #[test]
     #[expect(unsafe_code, reason = "the test's own records")]
     fn get_vehicle_property_returns_the_fallback_when_the_callback_fails() {
-        let _lock = crate::newgrf_spritegroup::temp_store_lock();
         let e = crate::engine::openttd_rust_engine_new();
         give_test_group(e);
         let capabilities: &'static _ = Box::leak(Box::new(
@@ -2897,11 +2869,7 @@ mod assertion_tests {
     #[test]
     #[expect(unsafe_code, reason = "the test's own records")]
     fn a_wagon_override_of_another_engine_ends_at_the_native_assertion() {
-        if crate::services_assert::isolate_test_exit(
-            "newgrf_vehicle::assertion_tests::a_wagon_override_of_another_engine_ends_at_the_native_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let capabilities: &'static _ = Box::leak(Box::new(
             (crate::engine_capabilities::TEST_TABLE).with_pool(engines()),
         ));
@@ -2933,13 +2901,7 @@ mod assertion_tests {
     /// randomisation.
     #[test]
     fn any_new_cargo_as_the_first_trigger_ends_at_the_native_assertion() {
-        if crate::services_assert::isolate_test_exit_after(
-            "newgrf_vehicle::assertion_tests::any_new_cargo_as_the_first_trigger_ends_at_the_native_assertion",
-            DRAW_MARKER,
-        ) {
-            return;
-        }
-        let _lock = crate::newgrf_spritegroup::temp_store_lock();
+        crate::services_assert::isolate_test!(isolate_test_exit_after, DRAW_MARKER);
         let capabilities: &'static _ = Box::leak(Box::new(
             (crate::engine_capabilities::TEST_TABLE).with_pool(engines()),
         ));

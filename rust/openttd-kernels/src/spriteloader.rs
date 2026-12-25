@@ -17,10 +17,6 @@ use std::ops::{Index, IndexMut};
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SpriteComponent(u8);
-#[expect(
-    non_upper_case_globals,
-    reason = "`SpriteComponent`'s enumerators (spriteloader/spriteloader.hpp)"
-)]
 impl SpriteComponent {
     /// Sprite has RGB.
     pub const RGB: Self = Self(0);

@@ -140,7 +140,6 @@ impl RailTypeInfoRef<'_> {
 pub struct RailTypeFlag(u8);
 crate::enum_type::impl_underlying!(RailTypeFlag, u8; #[cfg(test)] to_underlying);
 
-#[allow(non_upper_case_globals, reason = "rail.h's RailTypeFlag enumerators")]
 impl RailTypeFlag {
     /// Bit number for drawing a catenary.
     pub const Catenary: Self = Self(0);
@@ -156,13 +155,7 @@ impl RailTypeFlag {
 pub struct RailTypeFlags(u8);
 crate::strong_typedef_type::impl_base!(RailTypeFlags, u8; from_base);
 
-impl RailTypeFlags {
-    /// `BaseBitSet::Test`.
-    #[must_use]
-    pub const fn test(self, flag: RailTypeFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, flag.0)
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(RailTypeFlags, RailTypeFlag, u8; test);
 
 /// `RailTypeSpriteGroup`: sprite groups for a rail type.
 #[repr(transparent)]
@@ -602,7 +595,6 @@ mod maintenance_tests {
     /// saturates before the shift.
     #[test]
     fn rail_maintenance_cost_follows_the_original_formula() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let s = crate::services::Services {
             rail_type_info,
             rail_type_maintenance_multiplier: maintenance_multiplier,
@@ -630,7 +622,6 @@ mod maintenance_tests {
     /// `rail_maintenance_cost_follows_the_original_formula` is.
     #[test]
     fn signal_maintenance_cost_follows_the_original_formula() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let saved = price(Price::PR_INFRASTRUCTURE_RAIL);
         let cost = |price: i64, num: u32| {
             set_price(Price::PR_INFRASTRUCTURE_RAIL, price);
@@ -845,7 +836,6 @@ mod tests {
     /// crossing test follows the type's flag.
     #[test]
     fn cost_helpers_follow_rail_h() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let types = [
             (
                 1,

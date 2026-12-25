@@ -1368,7 +1368,6 @@ pub(super) mod fixture {
             shared,
             cost,
             command: leak(tables::COMMANDS),
-            signal: ptr::null(),
             train: leak(tables::TRAIN_LEAVES),
             crossing_with_competitor: unreachable0,
         });

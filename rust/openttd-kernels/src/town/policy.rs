@@ -164,8 +164,7 @@ mod tests {
     /// detail's one parameter; none at all (`INT32_MAX`) shows "not at all" without parameters.
     #[test]
     fn check_town_road_types_shows_the_original_messages() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-        // The registry mask is a process-wide scalar serialized by the lock.
+        // The registry mask is a process-wide scalar.
         let saved_mask = crate::type_registry::exchange_roadtypes_road(RoadTypes::from_element(
             RoadType::ROADTYPE_ROAD,
         ));

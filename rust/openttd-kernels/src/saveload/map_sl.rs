@@ -8,14 +8,14 @@
 //! [`World`] serves a chunk.
 #![deny(unsafe_code)]
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{SaveLoad, SaveLoadCompat, slc_var, sleg_condvar};
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::{
-    ChunkType, OpenTTDRustSaveLoadStatus, OpenTTDSaveLoadServices, SaveLoadVersion, Status,
-    VarType, VarTypes, copy_u8, copy_u16, corrupt, iterate_array, set_array_index, set_length,
-    shared_services, version_before,
+    OpenTTDRustSaveLoadStatus, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarType, VarTypes,
+    copy_u8, copy_u16, corrupt, iterate_array, set_array_index, set_length, shared_services,
+    version_before,
 };
 use crate::bitmath_func::gb_u8;
 use crate::game_state::GameState;
@@ -80,13 +80,7 @@ pub(super) struct MapsChunkHandler;
 pub(super) static MAPS: MapsChunkHandler = MapsChunkHandler;
 
 impl RustChunkHandler for MapsChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"MAPS")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"MAPS", CH_TABLE);
 
     #[expect(unsafe_code, reason = "stores to this module's two statics")]
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
@@ -162,7 +156,7 @@ pub(super) trait TileField: Sync {
     /// The member's value.
     fn get(fields: &TileFields<'_>) -> Self::Value;
     /// Set the member of `tile`.
-    fn set(tiles: &TileTypeAccess, tile: TileIndex, value: Self::Value) -> Option<()>;
+    fn set(tiles: &TileTypeAccess, tile: TileIndex, value: Self::Value);
     /// The conversion a load of the file's version makes.
     fn load_conv() -> VarTypes {
         Self::Value::CONV
@@ -180,7 +174,7 @@ fn load_tiles<F: TileField>(services: &OpenTTDSaveLoadServices) -> Status {
     for first in Map::iterate(w.types.count()).step_by(MAP_SL_BUF_SIZE) {
         F::Value::sl_copy(services, &mut buf, VarType::from(F::load_conv()))?;
         for (i, &value) in (first.base()..).zip(&buf) {
-            let _ = F::set(&w.types, TileIndex::from_base(i), value);
+            F::set(&w.types, TileIndex::from_base(i), value);
         }
     }
     Ok(())
@@ -204,13 +198,7 @@ fn save_tiles<F: TileField>(services: &OpenTTDSaveLoadServices) -> Status {
 }
 
 impl<F: TileField> RustChunkHandler for TileChunkHandler<F> {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(F::ID)
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_RIFF
-    }
+    chunk!(F::ID, CH_RIFF);
 
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         load_tiles::<F>(services)
@@ -234,8 +222,8 @@ macro_rules! tile_field {
                 fields.$field()
             }
             #[inline]
-            fn set(tiles: &TileTypeAccess, tile: TileIndex, value: $value) -> Option<()> {
-                tiles.$set(tile, value)
+            fn set(tiles: &TileTypeAccess, tile: TileIndex, value: $value) {
+                tiles.$set(tile, value);
             }
             $($load_conv)?
         }
@@ -273,13 +261,7 @@ tile_field!(/// `MAP8ChunkHandler`'s `Tile::m8`.
 pub(super) struct MapeChunkHandler;
 
 impl RustChunkHandler for MapeChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(M6::ID)
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_RIFF
-    }
+    chunk!(M6::ID, CH_RIFF);
 
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         if !version_before(SaveLoadVersion::SLV_42) {
@@ -295,7 +277,7 @@ impl RustChunkHandler for MapeChunkHandler {
             for byte in buf {
                 for start in [0, 2, 4, 6] {
                     if let Some(tile) = tiles.next() {
-                        let _ = w.types.set_m6(tile, gb_u8(byte, start, 2));
+                        w.types.set_m6(tile, gb_u8(byte, start, 2));
                     }
                 }
             }

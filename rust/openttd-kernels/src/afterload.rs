@@ -238,24 +238,24 @@ fn move_height_level(s: &Services) {
     let w = World::new(s);
     let m = &w.types;
     for t in Map::iterate(m.count()) {
-        let _ = m.set_height(t, gb_u8(World::byte(m.r#type(t)), 0, 4));
+        m.set_height(t, gb_u8(World::byte(m.r#type(t)), 0, 4));
         let mut kind = World::byte(m.r#type(t));
         sb_u8(&mut kind, 0, 2, gb_u8(World::byte(m.m6(t)), 0, 2));
-        let _ = m.set_kind(t, kind);
+        m.set_kind(t, kind);
         let mut m6 = World::byte(m.m6(t));
         sb_u8(&mut m6, 0, 2, 0);
-        let _ = m.set_m6(t, m6);
+        m.set_m6(t, m6);
         if may_have_bridge_above(&w, t) {
             let mut kind = World::byte(m.r#type(t));
             sb_u8(&mut kind, 2, 2, gb_u8(World::byte(m.m6(t)), 6, 2));
-            let _ = m.set_kind(t, kind);
+            m.set_kind(t, kind);
             let mut m6 = World::byte(m.m6(t));
             sb_u8(&mut m6, 6, 2, 0);
-            let _ = m.set_m6(t, m6);
+            m.set_m6(t, m6);
         } else {
             let mut kind = World::byte(m.r#type(t));
             sb_u8(&mut kind, 2, 2, 0);
-            let _ = m.set_kind(t, kind);
+            m.set_kind(t, kind);
         }
     }
 }
@@ -271,7 +271,7 @@ fn convert_town_owner(s: &Services) {
             && gb_u8(World::byte(m.m5(tile)), 4, 2) == RoadTileType::Crossing.to_underlying()
             && has_bit(World::byte(m.m3(tile)), 7)
         {
-            let _ = m.set_m3(tile, Owner::OWNER_TOWN.base());
+            m.set_m3(tile, Owner::OWNER_TOWN.base());
         }
         // `MP_ROAD` falls through to the `MP_TUNNELBRIDGE` case.
         if (kind == TileType::MP_ROAD || kind == TileType::MP_TUNNELBRIDGE)
@@ -370,7 +370,7 @@ fn station_types(s: &Services) -> bool {
                 if has_bit(World::byte(m.m6(t)), 3) {
                     let mut m6 = World::byte(m.m6(t));
                     set_bit8(&mut m6, 2);
-                    let _ = m.set_m6(t, m6);
+                    m.set_m6(t, m6);
                 }
                 let gfx = i32::from(w.get_station_gfx(t).base());
                 let set = |value: i32| w.set_station_gfx(t, StationGfx::from_base(value as u8));
@@ -420,7 +420,7 @@ fn station_types(s: &Services) -> bool {
                 };
                 let mut m6 = World::byte(m.m6(t));
                 sb_u8(&mut m6, 3, 3, st.to_underlying());
-                let _ = m.set_m6(t, m6);
+                m.set_m6(t, m6);
             }
 
             _ => {}
@@ -437,7 +437,7 @@ fn station_type_field_size(s: &Services) {
         if w.is_tile_type(t, TileType::MP_STATION) {
             let mut m6 = World::byte(m.m6(t));
             clr_bit8(&mut m6, 6);
-            let _ = m.set_m6(t, m6);
+            m.set_m6(t, m6);
         }
     }
 }
@@ -459,18 +459,18 @@ fn rail_ground_bits(s: &Services) {
                     let tmp = gb_u8(World::byte(m.m4(t)), 0, 4);
                     let mut m4 = World::byte(m.m4(t));
                     sb_u8(&mut m4, 0, 4, gb_u16(World::word(m.m2(t)), 0, 4) as u8);
-                    let _ = m.set_m4(t, m4);
+                    m.set_m4(t, m4);
                     let mut m2 = World::word(m.m2(t));
                     sb_u16(&mut m2, 0, 4, u16::from(tmp));
-                    let _ = m.set_m2(t, m2);
+                    m.set_m2(t, m2);
                 } else if has_bit(World::byte(m.m5(t)), 2) {
                     /* Split waypoint and depot rail type and remove the subtype. */
                     let mut m5 = World::byte(m.m5(t));
                     clr_bit8(&mut m5, 2);
-                    let _ = m.set_m5(t, m5);
+                    m.set_m5(t, m5);
                     let mut m5 = World::byte(m.m5(t));
                     clr_bit8(&mut m5, 6);
-                    let _ = m.set_m5(t, m5);
+                    m.set_m5(t, m5);
                 }
             }
 
@@ -479,8 +479,8 @@ fn rail_ground_bits(s: &Services) {
                  * same as for normal rail. */
                 let m3 = World::byte(m.m3(t));
                 let m4 = World::byte(m.m4(t));
-                let _ = m.set_m3(t, m4);
-                let _ = m.set_m4(t, m3);
+                m.set_m3(t, m4);
+                m.set_m4(t, m3);
             }
 
             _ => {}
@@ -511,7 +511,7 @@ fn road_type_bits(s: &Services, old_bridge: bool) -> Result<(), &'static CStr> {
     let set_pre_nrt_road = |t: TileIndex| {
         let mut m7 = World::byte(m.m7(t));
         sb_u8(&mut m7, 6, 2, 1); // Set pre-NRT road type bits for conversion later.
-        let _ = m.set_m7(t, m7);
+        m.set_m7(t, m7);
     };
     for t in Map::iterate(m.count()) {
         match w.kind(t) {
@@ -519,23 +519,23 @@ fn road_type_bits(s: &Services, old_bridge: bool) -> Result<(), &'static CStr> {
                 let mut m5 = World::byte(m.m5(t));
                 let stage = gb_u8(m5, 4, 2);
                 sb_u8(&mut m5, 6, 2, stage);
-                let _ = m.set_m5(t, m5);
+                m.set_m5(t, m5);
                 match w.get_road_tile_type(t) {
                     RoadTileType::Normal => {
                         let mut m4 = World::byte(m.m4(t));
                         sb_u8(&mut m4, 0, 4, gb_u8(World::byte(m.m5(t)), 0, 4));
-                        let _ = m.set_m4(t, m4);
+                        m.set_m4(t, m4);
                         let mut m4 = World::byte(m.m4(t));
                         sb_u8(&mut m4, 4, 4, 0);
-                        let _ = m.set_m4(t, m4);
+                        m.set_m4(t, m4);
                         let mut m6 = World::byte(m.m6(t));
                         sb_u8(&mut m6, 2, 4, 0);
-                        let _ = m.set_m6(t, m6);
+                        m.set_m6(t, m6);
                     }
                     RoadTileType::Crossing => {
                         let mut m4 = World::byte(m.m4(t));
                         sb_u8(&mut m4, 5, 2, gb_u8(World::byte(m.m5(t)), 2, 2));
-                        let _ = m.set_m4(t, m4);
+                        m.set_m4(t, m4);
                     }
                     RoadTileType::Depot => {}
                     _ => return Err(c"Invalid road tile type"),
@@ -627,7 +627,7 @@ fn road_subtypes(s: &Services) {
             w.set_road_types(t, road_rt, tram_rt);
             let mut m7 = World::byte(m.m7(t));
             sb_u8(&mut m7, 6, 2, 0); // Clear pre-NRT road type bits.
-            let _ = m.set_m7(t, m7);
+            m.set_m7(t, m7);
         }
     }
 }
@@ -654,7 +654,7 @@ fn semaphore_bit(s: &Services) {
                             2,
                             u16::from(SignalType::SIGTYPE_COMBO.to_underlying()),
                         );
-                        let _ = m.set_m2(t, m2);
+                        m.set_m2(t, m2);
                     }
 
                     /* move the signal variant back */
@@ -665,21 +665,21 @@ fn semaphore_bit(s: &Services) {
                     };
                     let mut m2 = World::word(m.m2(t));
                     sb_u16(&mut m2, 2, 1, u16::from(variant.to_underlying()));
-                    let _ = m.set_m2(t, m2);
+                    m.set_m2(t, m2);
                     let mut m2 = World::word(m.m2(t));
                     clr_bit16(&mut m2, 3);
-                    let _ = m.set_m2(t, m2);
+                    m.set_m2(t, m2);
                 }
 
                 /* Clear PBS reservation on track */
                 if w.is_rail_depot_tile(t) {
                     let mut m3 = World::byte(m.m3(t));
                     clr_bit8(&mut m3, 6);
-                    let _ = m.set_m3(t, m3);
+                    m.set_m3(t, m3);
                 } else {
                     let mut m4 = World::byte(m.m4(t));
                     sb_u8(&mut m4, 4, 4, 0);
-                    let _ = m.set_m4(t, m4);
+                    m.set_m4(t, m4);
                 }
             }
 
@@ -687,7 +687,7 @@ fn semaphore_bit(s: &Services) {
                 // Clear PBS reservation on station
                 let mut m3 = World::byte(m.m3(t));
                 clr_bit8(&mut m3, 6);
-                let _ = m.set_m3(t, m3);
+                m.set_m3(t, m3);
             }
 
             _ => {}
@@ -710,34 +710,34 @@ fn house_construction_bits(s: &Services) {
              * m5[7] to m7[0]. */
             let mut m7 = World::byte(m.m7(t));
             assign_bit8(&mut m7, 0, has_bit(World::byte(m.m5(t)), 7));
-            let _ = m.set_m7(t, m7);
+            m.set_m7(t, m7);
             let mut m5 = World::byte(m.m5(t));
             clr_bit8(&mut m5, 7);
-            let _ = m.set_m5(t, m5);
+            m.set_m5(t, m5);
 
             /* The "lift is moving" bit has been removed, as it does
              * the same job as the "lift has destination" bit. */
             let mut m1 = World::byte(m.m1(t));
             clr_bit8(&mut m1, 7);
-            let _ = m.set_m1(t, m1);
+            m.set_m1(t, m1);
 
             /* The position of the lift goes from m1[7..0] to m6[7..2],
              * making m1 totally free, now. The lift position does not
              * have to be a full byte since the maximum value is 36. */
             w.set_lift_position(t, gb_u8(World::byte(m.m1(t)), 0, 6));
 
-            let _ = m.set_m1(t, 0);
-            let _ = m.set_m3(t, 0);
+            m.set_m1(t, 0);
+            m.set_m3(t, 0);
             w.set_house_completed(t, true);
         } else {
             /* Move the construction stage from m3[7..6] to m5[4..3].
              * The construction counter does not have to move. */
             let mut m5 = World::byte(m.m5(t));
             sb_u8(&mut m5, 3, 2, gb_u8(World::byte(m.m3(t)), 6, 2));
-            let _ = m.set_m5(t, m5);
+            m.set_m5(t, m5);
             let mut m3 = World::byte(m.m3(t));
             sb_u8(&mut m3, 6, 2, 0);
-            let _ = m.set_m3(t, m3);
+            m.set_m3(t, m3);
 
             /* The "house is completed" bit is now in m6[2]. */
             w.set_house_completed(t, false);
@@ -757,10 +757,10 @@ fn house_type_to_m8(s: &Services) {
                 u16::from(World::byte(m.m4(t)))
                     | (u16::from(gb_u8(World::byte(m.m3(t)), 6, 1)) << 8),
             );
-            let _ = m.set_m4(t, 0);
+            m.set_m4(t, 0);
             let mut m3 = World::byte(m.m3(t));
             clr_bit8(&mut m3, 6);
-            let _ = m.set_m3(t, m3);
+            m.set_m3(t, m3);
         }
     }
 }
@@ -793,19 +793,19 @@ fn industry_animation_state(s: &Services) {
         }
         match w.get_industry_gfx(t) {
             IndustryGfx::GFX_POWERPLANT_SPARKS => {
-                let _ = m.set_m3(t, gb_u8(World::byte(m.m1(t)), 2, 5));
+                m.set_m3(t, gb_u8(World::byte(m.m1(t)), 2, 5));
             }
 
             IndustryGfx::GFX_OILWELL_ANIMATED_1
             | IndustryGfx::GFX_OILWELL_ANIMATED_2
             | IndustryGfx::GFX_OILWELL_ANIMATED_3 => {
-                let _ = m.set_m3(t, gb_u8(World::byte(m.m1(t)), 0, 2));
+                m.set_m3(t, gb_u8(World::byte(m.m1(t)), 0, 2));
             }
 
             IndustryGfx::GFX_COAL_MINE_TOWER_ANIMATED
             | IndustryGfx::GFX_COPPER_MINE_TOWER_ANIMATED
             | IndustryGfx::GFX_GOLD_MINE_TOWER_ANIMATED => {
-                let _ = m.set_m3(t, World::byte(m.m1(t)));
+                m.set_m3(t, World::byte(m.m1(t)));
             }
 
             _ => {} // No animation states to change
@@ -824,12 +824,12 @@ fn signal_states(s: &Services) {
             w.set_signal_states(t, gb(u32::from(World::word(m.m2(t))), 4, 4));
             let mut m2 = World::word(m.m2(t));
             sb_u16(&mut m2, 4, 4, 0);
-            let _ = m.set_m2(t, m2);
+            m.set_m2(t, m2);
             /* clone signal type and variant */
             let mut m2 = World::word(m.m2(t));
             let kind = gb_u16(m2, 0, 3);
             sb_u16(&mut m2, 4, 3, kind);
-            let _ = m.set_m2(t, m2);
+            m.set_m2(t, m2);
         }
     }
 }
@@ -861,7 +861,7 @@ fn ship_depot_owner(s: &Services) {
             } else {
                 Owner::OWNER_NONE
             };
-            let _ = w.types.set_m4(t, owner.base());
+            w.types.set_m4(t, owner.base());
         }
     }
 }
@@ -877,7 +877,7 @@ fn tree_density(s: &Services) {
             if ground_type != u32::from(TreeGround::TREE_GROUND_SNOW_DESERT.to_underlying()) {
                 let mut m2 = World::word(m.m2(t));
                 sb_u16(&mut m2, 6, 2, 3);
-                let _ = m.set_m2(t, m2);
+                m.set_m2(t, m2);
             }
         }
     }
@@ -894,7 +894,7 @@ fn water_class(s: &Services) {
         );
         let mut m3 = World::byte(m.m3(t));
         sb_u8(&mut m3, 0, 2, 0);
-        let _ = m.set_m3(t, m3);
+        m.set_m3(t, m3);
     };
     for t in Map::iterate(m.count()) {
         match w.kind(t) {
@@ -973,10 +973,10 @@ fn house_animation_frame(s: &Services) {
             let mut m6 = World::byte(m.m6(t));
             let frame = gb_u8(m6, 3, 5);
             sb_u8(&mut m6, 2, 6, frame);
-            let _ = m.set_m6(t, m6);
+            m.set_m6(t, m6);
             let mut m3 = World::byte(m.m3(t));
             sb_u8(&mut m3, 5, 1, 0);
-            let _ = m.set_m3(t, m3);
+            m.set_m3(t, m3);
         }
     }
 }
@@ -1003,10 +1003,10 @@ fn pbs_signal_variant(s: &Services) {
                     w.set_signal_variant(t, Track::TRACK_LOWER, variant(6));
                     let mut m2 = World::word(m.m2(t));
                     clr_bit16(&mut m2, 2);
-                    let _ = m.set_m2(t, m2);
+                    m.set_m2(t, m2);
                     let mut m2 = World::word(m.m2(t));
                     clr_bit16(&mut m2, 6);
-                    let _ = m.set_m2(t, m2);
+                    m.set_m2(t, m2);
                 }
 
                 /* Clear PBS reservation on track */
@@ -1058,8 +1058,8 @@ fn hq_bits(s: &Services) {
         if w.is_tile_type(t, TileType::MP_OBJECT) && has_bit(World::byte(m.m5(t)), 7) {
             /* Move size and part identification of HQ out of the m5 attribute,
              * on new locations */
-            let _ = m.set_m3(t, gb_u8(World::byte(m.m5(t)), 0, 5));
-            let _ = m.set_m5(t, ObjectType::OBJECT_HQ.base() as u8);
+            m.set_m3(t, gb_u8(World::byte(m.m5(t)), 0, 5));
+            m.set_m5(t, ObjectType::OBJECT_HQ.base() as u8);
         }
     }
 }
@@ -1087,9 +1087,9 @@ fn object_bits(s: &Services) {
                 0
             },
         );
-        let _ = m.set_m6(t, m6);
+        m.set_m6(t, m6);
         let m3 = World::byte(m.m3(t));
-        let _ = m.set_m3(
+        m.set_m3(
             t,
             if hq {
                 gb_u8(m3, 1, 1) | (gb_u8(m3, 0, 1) << 4)
@@ -1099,8 +1099,8 @@ fn object_bits(s: &Services) {
         );
 
         /* Make sure those bits are clear as well! */
-        let _ = m.set_m4(t, 0);
-        let _ = m.set_m7(t, 0);
+        m.set_m4(t, 0);
+        m.set_m7(t, 0);
     }
 }
 
@@ -1139,13 +1139,13 @@ fn snow_and_tree_bits(s: &Services) {
             } else {
                 clr_bit8(&mut m3, 4);
             }
-            let _ = m.set_m3(t, m3);
+            m.set_m3(t, m3);
         }
         if w.is_tile_type(t, TileType::MP_TREES) {
             let m2 = u32::from(World::word(m.m2(t)));
             let density = gb(m2, 6, 2);
             let ground = gb(m2, 4, 2);
-            let _ = m.set_m2(t, (ground << 6 | density << 4) as u16);
+            m.set_m2(t, (ground << 6 | density << 4) as u16);
         }
     }
 }
@@ -1240,29 +1240,29 @@ fn animation_frame_to_m7(s: &Services) {
             TileType::MP_HOUSE => {
                 if w.get_house_type(t) >= NEW_HOUSE_OFFSET {
                     let per_proc = u32::from(World::byte(m.m7(t)));
-                    let _ = m.set_m7(
+                    m.set_m7(
                         t,
                         gb_u8(World::byte(m.m6(t)), 2, 6)
                             | (gb_u8(World::byte(m.m3(t)), 5, 1) << 6),
                     );
                     let mut m3 = World::byte(m.m3(t));
                     sb_u8(&mut m3, 5, 1, 0);
-                    let _ = m.set_m3(t, m3);
+                    m.set_m3(t, m3);
                     let mut m6 = World::byte(m.m6(t));
                     sb_u8(&mut m6, 2, 6, per_proc.min(63) as u8);
-                    let _ = m.set_m6(t, m6);
+                    m.set_m6(t, m6);
                 }
             }
 
             TileType::MP_INDUSTRY => {
                 let rand = World::byte(m.m7(t));
-                let _ = m.set_m7(t, World::byte(m.m3(t)));
-                let _ = m.set_m3(t, rand);
+                m.set_m7(t, World::byte(m.m3(t)));
+                m.set_m3(t, rand);
             }
 
             TileType::MP_OBJECT => {
-                let _ = m.set_m7(t, World::byte(m.m3(t)));
-                let _ = m.set_m3(t, 0);
+                m.set_m7(t, World::byte(m.m3(t)));
+                m.set_m3(t, 0);
             }
 
             _ => {} /* For stations/airports it's already at m7 */
@@ -1340,9 +1340,9 @@ fn make_objects(s: &Services, pool: &RecordPool<Object>) -> bool {
 
             /* Also move the animation state. */
             let mut m6 = World::byte(m.m6(t));
-            let _ = m.set_m3(t, gb_u8(m6, 2, 4));
+            m.set_m3(t, gb_u8(m6, 2, 4));
             sb_u8(&mut m6, 2, 4, 0);
-            let _ = m.set_m6(t, m6);
+            m.set_m6(t, m6);
 
             if offset == 0 {
                 /* No offset, so make the object. */
@@ -1367,7 +1367,7 @@ fn make_objects(s: &Services, pool: &RecordPool<Object>) -> bool {
                 } else {
                     crate::town::spatial::calc_closest_town_from_tile(s, t, u32::MAX).cast_mut()
                 });
-                let _ = m.set_m2(t, o.index().base() as u16);
+                m.set_m2(t, o.index().base() as u16);
                 crate::objects::inc_type_count(r#type);
             } else {
                 /* We're at an offset, so get the ID from our "root". */
@@ -1376,7 +1376,7 @@ fn make_objects(s: &Services, pool: &RecordPool<Object>) -> bool {
                     u32::from(gb_u8(offset, 4, 4)),
                 );
                 native_assert!(w.is_tile_type(northern_tile, TileType::MP_OBJECT));
-                let _ = m.set_m2(t, World::word(m.m2(northern_tile)));
+                m.set_m2(t, World::word(m.m2(northern_tile)));
             }
         }
     }
@@ -1409,7 +1409,7 @@ fn object_types_to_pool(s: &Services, pool: &RecordPool<Object>) {
         if w.is_tile_type(t, TileType::MP_OBJECT) {
             let o = ObjectRef(pool.get(ObjectID::from_base(u32::from(World::word(m.m2(t))))));
             o.set_type(ObjectType::from_base(u16::from(World::byte(m.m5(t)))));
-            let _ = m.set_m5(t, 0); // zero upper bits of (now bigger) ObjectID
+            m.set_m5(t, 0); // zero upper bits of (now bigger) ObjectID
         }
     }
 }
@@ -1509,10 +1509,10 @@ fn field_fences(s: &Services) {
         }
         let mut m4 = World::byte(m.m4(t));
         sb_u8(&mut m4, 2, 3, 0);
-        let _ = m.set_m4(t, m4);
+        m.set_m4(t, m4);
         let mut m4 = World::byte(m.m4(t));
         sb_u8(&mut m4, 5, 3, 0);
-        let _ = m.set_m4(t, m4);
+        m.set_m4(t, m4);
     }
 }
 
@@ -1637,9 +1637,9 @@ fn depot_indices(orders: &Leaves) {
             d.delete(orders);
             continue;
         }
-        let _ = m.set_m2(tile, d.index().base());
+        m.set_m2(tile, d.index().base());
         if w.is_tile_type(tile, TileType::MP_WATER) {
-            let _ = m.set_m2(w.get_other_ship_depot_tile(tile), d.index().base());
+            m.set_m2(w.get_other_ship_depot_tile(tile), d.index().base());
         }
     }
 }
@@ -1815,7 +1815,7 @@ fn industry_water_class_and_house_age(s: &Services) -> Result<(), &'static CStr>
         if w.is_tile_type(t, TileType::MP_HOUSE) && w.is_house_completed(t) {
             let built = CalendarTime::ORIGINAL_BASE_YEAR.base() + i32::from(World::byte(m.m5(t)));
             let age = crate::timer_game_common::calendar_year().base() - built;
-            let _ = m.set_m5(t, clamp_to_u8(i64::from(age)));
+            m.set_m5(t, clamp_to_u8(i64::from(age)));
         }
     }
     Ok(())
@@ -1928,13 +1928,13 @@ fn town_indices(s: &Services) {
     for t in Map::iterate(m.count()) {
         match w.kind(t) {
             TileType::MP_HOUSE => {
-                let _ = m.set_m4(t, World::word(m.m2(t)) as u8);
+                m.set_m4(t, World::word(m.m2(t)) as u8);
                 w.set_town_index(t, closest(t));
             }
 
             TileType::MP_ROAD => {
                 let m2 = World::word(m.m2(t));
-                let _ = m.set_m4(t, World::byte(m.m4(t)) | (m2 << 4) as u8);
+                m.set_m4(t, World::byte(m.m4(t)) | (m2 << 4) as u8);
                 let stage = gb_u8(World::byte(m.m5(t)), 4, 2);
                 if stage == RoadTileType::Depot.to_underlying() {
                     continue;
@@ -1981,22 +1981,22 @@ fn road_owners(s: &Services, fix_roadtypes: bool, old_bridge: bool) -> Result<()
     let sb_m3 = |t, start, bits, value| {
         let mut m3 = World::byte(m.m3(t));
         sb_u8(&mut m3, start, bits, value);
-        let _ = m.set_m3(t, m3);
+        m.set_m3(t, m3);
     };
     let sb_m5 = |t, start, bits, value| {
         let mut m5 = World::byte(m.m5(t));
         sb_u8(&mut m5, start, bits, value);
-        let _ = m.set_m5(t, m5);
+        m.set_m5(t, m5);
     };
     let sb_m6 = |t, start, bits, value| {
         let mut m6 = World::byte(m.m6(t));
         sb_u8(&mut m6, start, bits, value);
-        let _ = m.set_m6(t, m6);
+        m.set_m6(t, m6);
     };
     let sb_m7 = |t, start, bits, value| {
         let mut m7 = World::byte(m.m7(t));
         sb_u8(&mut m7, start, bits, value);
-        let _ = m.set_m7(t, m7);
+        m.set_m7(t, m7);
     };
     for t in Map::iterate(m.count()) {
         match w.kind(t) {
@@ -2029,7 +2029,7 @@ fn road_owners(s: &Services, fix_roadtypes: bool, old_bridge: bool) -> Result<()
                         w.set_town_index(t, town::index(town));
                     }
                 }
-                let _ = m.set_m4(t, 0);
+                m.set_m4(t, 0);
             }
 
             TileType::MP_STATION => {
@@ -2047,7 +2047,7 @@ fn road_owners(s: &Services, fix_roadtypes: bool, old_bridge: bool) -> Result<()
                 };
                 sb_m7(t, 0, 5, owner.base());
                 sb_m3(t, 4, 4, World::byte(m.m1(t)));
-                let _ = m.set_m4(t, 0);
+                m.set_m4(t, 0);
             }
 
             TileType::MP_TUNNELBRIDGE => {
@@ -2071,8 +2071,8 @@ fn road_owners(s: &Services, fix_roadtypes: bool, old_bridge: bool) -> Result<()
                 sb_m6(t, 2, 4, gb_u8(World::word(m.m2(t)) as u8, 4, 4)); // bridge type
                 sb_m7(t, 5, 1, gb_u8(World::byte(m.m4(t)), 7, 1)); // snow/desert
 
-                let _ = m.set_m2(t, 0);
-                let _ = m.set_m4(t, 0);
+                m.set_m2(t, 0);
+                m.set_m4(t, 0);
             }
 
             _ => {}
@@ -2090,7 +2090,7 @@ fn statue_towns(s: &Services) {
             && ObjectType::from_base(u16::from(World::byte(m.m5(t)))) == ObjectType::OBJECT_STATUE
         {
             let town = calc_closest_town_from_tile(s, t, u32::MAX);
-            let _ = m.set_m2(t, town::index(town).base());
+            m.set_m2(t, town::index(town).base());
         }
     }
 }
@@ -2725,47 +2725,18 @@ fn station_acceptance(s: &Services) {
 #[cfg(test)]
 mod tests {
     use super::{road_type_bits, semaphore_bit};
-    use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
     use crate::services::Services;
     use crate::tile_type::{TileIndex, TileType};
 
     /// A 2 by 2 map of `(kind, m2, m3, m4, m5)` tiles, asserting, and a shared table over it.
     fn map(tiles: [(TileType, u16, u8, u8, u8); 4]) -> &'static Services {
-        let base: Box<[BaseTileLayout]> = tiles
-            .iter()
-            .map(|&(kind, m2, m3, m4, m5)| BaseTileLayout {
-                r#type: kind.to_underlying() << 4,
-                height: 0,
-                m2,
-                m1: 0,
-                m3,
-                m4,
-                m5,
-            })
-            .collect();
-        let extended: Box<[ExtendedTileLayout]> = (0..4)
-            .map(|_| ExtendedTileLayout {
-                m6: 0,
-                m7: 0,
-                m8: 0,
-            })
-            .collect();
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: Box::into_raw(base).cast::<BaseTileLayout>(),
-                extended: Box::into_raw(extended).cast::<ExtendedTileLayout>(),
-                count: 4,
-                assertions: true,
-            },
-            1,
-        );
-        Box::leak(Box::new(Services {
-            map: crate::map_func::fixture::statics(),
-            movement: Box::leak(Box::new(crate::movement::MovementServices {
-                ..crate::test_tables::MOVEMENT
-            })),
-            ..crate::test_tables::SHARED
-        }))
+        crate::map_func::fixture::install(1, 4, 4, true, |base, _| {
+            for (tile, (kind, m2, m3, m4, m5)) in base.iter_mut().zip(tiles) {
+                tile.r#type = kind.to_underlying() << 4;
+                (tile.m2, tile.m3, tile.m4, tile.m5) = (m2, m3, m4, m5);
+            }
+        });
+        crate::map_func::fixture::recording()
     }
 
     /// `(m2, m3, m4, m5, m7)` of a tile of the fixture map.
@@ -2789,11 +2760,7 @@ mod tests {
     /// bit 6. No later conversion runs, so each cleared field is seen as this one leaves it.
     #[test]
     fn semaphore_bit_clears_each_arm_s_fields() {
-        if crate::services_assert::isolate_test_record(
-            "afterload::tests::semaphore_bit_clears_each_arm_s_fields",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let s = map([
             (TileType::MP_RAILWAY, 0, 0x45, 0xF3, 0xC0),
             (TileType::MP_RAILWAY, 0, 0x45, 0xF5, 0x01),
@@ -2813,11 +2780,7 @@ mod tests {
     /// converted (`m4` from `m5`'s road bits, `m7` bits 6..7 set to 1), the one after is not.
     #[test]
     fn road_type_bits_rejects_road_tile_type_3_where_the_original_throws() {
-        if crate::services_assert::isolate_test_record(
-            "afterload::tests::road_type_bits_rejects_road_tile_type_3_where_the_original_throws",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let s = map([
             (TileType::MP_ROAD, 0, 0, 0xF0, 0x05),
             (TileType::MP_ROAD, 0, 0, 0, 0x30),
@@ -2882,7 +2845,6 @@ mod tests {
                 cost: std::ptr::null(),
                 rail_commands: std::ptr::null(),
                 road: std::ptr::null(),
-                signal_context: crate::test_tables::unreachable0,
                 train: std::ptr::null(),
                 vehicles: std::ptr::null(),
                 water_regions,
@@ -2999,9 +2961,6 @@ mod tests {
     /// the one its creation counted.
     #[test]
     fn old_object_tiles_become_objects() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         crate::objects::reset_type_counts();
         let map = old_objects();
         let towns = Towns::new(&map);
@@ -3079,9 +3038,6 @@ mod tests {
     /// it converted; with no town it clears every object tile and makes nothing.
     #[test]
     fn old_object_tiles_without_room_or_town() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         crate::objects::reset_type_counts();
         let map = old_objects();
         let towns = Towns::new(&map);
@@ -3143,7 +3099,7 @@ mod tests {
         let [m1, m2, m3, m4, m5, m6, m7] = fields;
         let byte = |field: u16| u8::try_from(field).unwrap();
         map.set_tile_type(t, kind);
-        let _ = map.with_world(|w| w.types.set_m1(t, byte(m1)));
+        map.with_world(|w| w.types.set_m1(t, byte(m1)));
         map.set_m2(t, m2);
         map.set_m3(t, byte(m3));
         map.set_m4(t, byte(m4));
@@ -3157,9 +3113,6 @@ mod tests {
     /// a tunnel and a bridge. A road without a town owner gets the closest town.
     #[test]
     fn road_owners_moves_each_tile_s_fields() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut map = TestMap::new(6, 6);
         let _towns = Towns::new(&map);
         let cases = [
@@ -3237,11 +3190,7 @@ mod tests {
     /// before it is converted, the one after is not.
     #[test]
     fn road_owners_rejects_road_tile_type_3_where_the_original_throws() {
-        if crate::services_assert::isolate_test_record(
-            "afterload::tests::road_owners_rejects_road_tile_type_3_where_the_original_throws",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let s = map([
             (TileType::MP_ROAD, 0, 0, 0x05, 0),
             (TileType::MP_ROAD, 0, 0x80, 0x03, 0xC0),
@@ -3260,9 +3209,6 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "reads and writes the test's live towns")]
     fn exclusive_rights_are_cleared_and_statues_get_their_closest_town() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut map = old_objects();
         let _towns = Towns::new(&map);
         for t in TOWN_POOL.iter() {
@@ -3290,9 +3236,6 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "reads the test's live towns")]
     fn town_growth_becomes_ticks() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let towns = TestTowns::new();
         let cases = [
             (17, (0x8005, 61), (419, 4356, true)),
@@ -3321,9 +3264,6 @@ mod tests {
     fn town_goals_follow_the_climate_and_its_cargoes() {
         const WINTER: u32 = 0xFFFF_FFFE;
         const DESERT: u32 = 0xFFFF_FFFF;
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         for (landscape, effects, water, food) in [
             (LandscapeType::Temperate, &[4, 5][..], 0, 0),
             (LandscapeType::Arctic, &[4, 5], 0, WINTER),
@@ -3358,9 +3298,6 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "reads the test's live towns")]
     fn town_layouts_follow_the_setting_or_the_old_hash() {
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut map = TestMap::new(8, 8);
         let towns = TestTowns::new();
         // Each town's position and the hash's remainder: 0, 1, 2, 3, 5, and 3 of 0xFFFFFFFF.
@@ -3418,9 +3355,6 @@ mod tests {
         const INDUSTRY: u8 = 0;
         const TOWN: u8 = 1;
         const NOBODY: u8 = 0xFF;
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut registry = TestCargoRegistry::new();
         for effect in [COAL, PASSENGERS, MAIL, GOODS, FOOD] {
             registry = registry.spec(effect, cargo(effect));
@@ -3519,9 +3453,6 @@ mod tests {
     /// depot's tile and both tiles of a ship depot get the depot's index.
     #[test]
     fn depot_indices_removes_invalid_depots_and_stores_the_index() {
-        let _lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let fixture = crate::orders::tests::leaves();
         let depots = crate::depot_base::fixture::TestDepots::new();
         let mut map = TestMap::new(2, 2);
@@ -3584,9 +3515,6 @@ mod tests {
             }
             TABLE.with(|t| std::ptr::from_ref(*t))
         }
-        let _lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _managers = crate::override_manager::fixture::Managers::install();
         let industries = crate::industry::record::fixture::TestIndustries::new();
         let storage = |last: i32| {
@@ -3606,7 +3534,7 @@ mod tests {
             })
         };
         let (first, second) = (add(0, empty), add(4, used));
-        // SAFETY: The manager's own entry, under the fixture's lock.
+        // SAFETY: The manager's own entry, in a process with one test.
         unsafe {
             let mapping =
                 (*crate::override_manager::industry_mngr()).mappings(u16::from(kind.base()));

@@ -12,35 +12,7 @@
 #ifndef STRING_BUILDER_HPP
 #define STRING_BUILDER_HPP
 
-#include <charconv>
 #include "../rust/builder_ffi.h"
-
-/** Match std::to_chars integer overload resolution, including implicit conversions. */
-class StringBuilderIntegerAdapter {
-	template <class T>
-	static OpenTTDRustFormattedInteger FormatValue(T value, int base)
-	{
-		static_assert(sizeof(T) <= sizeof(uint64_t));
-		static_assert(sizeof(int) == sizeof(int32_t));
-		bool negative = false;
-		if constexpr (std::is_signed_v<T>) negative = value < 0;
-		return openttd_rust_format_integer(static_cast<uint64_t>(value), negative, base);
-	}
-
-public:
-	static OpenTTDRustFormattedInteger Format(char value, int base) { return FormatValue(value, base); }
-	static OpenTTDRustFormattedInteger Format(signed char value, int base) { return FormatValue(value, base); }
-	static OpenTTDRustFormattedInteger Format(unsigned char value, int base) { return FormatValue(value, base); }
-	static OpenTTDRustFormattedInteger Format(short value, int base) { return FormatValue(value, base); }
-	static OpenTTDRustFormattedInteger Format(unsigned short value, int base) { return FormatValue(value, base); }
-	static OpenTTDRustFormattedInteger Format(int value, int base) { return FormatValue(value, base); }
-	static OpenTTDRustFormattedInteger Format(unsigned int value, int base) { return FormatValue(value, base); }
-	static OpenTTDRustFormattedInteger Format(long value, int base) { return FormatValue(value, base); }
-	static OpenTTDRustFormattedInteger Format(unsigned long value, int base) { return FormatValue(value, base); }
-	static OpenTTDRustFormattedInteger Format(long long value, int base) { return FormatValue(value, base); }
-	static OpenTTDRustFormattedInteger Format(unsigned long long value, int base) { return FormatValue(value, base); }
-	static OpenTTDRustFormattedInteger Format(bool, int) = delete;
-};
 
 /**
  * Compose data into a string / buffer.
@@ -72,17 +44,6 @@ public:
 
 	void PutChar(char c);
 	void PutUtf8(char32_t c);
-
-	/**
-	 * Append integer 'value' in given number 'base'.
-	 */
-	template <class T>
-	void PutIntegerBase(T value, int base)
-	{
-		auto result = StringBuilderIntegerAdapter::Format(value, base);
-		if (result.length == 0) return;
-		this->PutBuffer({reinterpret_cast<const char *>(result.bytes), result.length});
-	}
 };
 
 /**

@@ -1126,7 +1126,6 @@ pub(crate) fn find_water_region_path(
 mod tests {
     use super::{CYapfShip, CYapfShipNode, Input, ShipPathCache, Vehicle, Yapf, ship_input};
     use crate::direction_type::Direction;
-    use crate::map_func::TileTypeAllocation;
     use crate::services::Services;
     use crate::tile_type::TileIndex;
     use crate::tile_type::TileType;
@@ -1153,37 +1152,11 @@ mod tests {
     /// A 64 by 64 sea, with recorded native assertions and the fixture's water
     /// region owner. The tables live for the test process.
     fn shared(vehicles: &'static crate::vehicle::VehicleServices) -> Services {
-        let base = Box::leak(
-            (0..64 * 64)
-                .map(|_| crate::map_func::BaseTileLayout {
-                    r#type: crate::tile_type::TileType::MP_WATER.to_underlying() << 4,
-                    height: 0,
-                    m2: 0,
-                    m1: 0,
-                    m3: 0,
-                    m4: 0,
-                    m5: 0,
-                })
-                .collect::<Box<[_]>>(),
-        );
-        let extended = Box::leak(
-            (0..64 * 64)
-                .map(|_| crate::map_func::ExtendedTileLayout {
-                    m6: 0,
-                    m7: 0,
-                    m8: 0,
-                })
-                .collect::<Box<[_]>>(),
-        );
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: base.as_ptr(),
-                extended: extended.as_ptr(),
-                count: 64 * 64,
-                assertions: true,
-            },
-            6,
-        );
+        crate::map_func::fixture::install(6, 64 * 64, 64 * 64, true, |base, _| {
+            for tile in base {
+                tile.r#type = crate::tile_type::TileType::MP_WATER.to_underlying() << 4;
+            }
+        });
         crate::services_assert::clear_failures();
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             vehicle: vehicles,
@@ -1308,12 +1281,7 @@ mod tests {
 
     #[test]
     fn lowered_child_estimate_records_pf_calc_estimate_assertion() {
-        if crate::services_assert::isolate_test_record(
-            "ship_yapf::tests::lowered_child_estimate_records_pf_calc_estimate_assertion",
-        ) {
-            return;
-        }
-        let _scratch = scratch_lock();
+        crate::services_assert::isolate_test!(isolate_test_record);
         let s = shared(&crate::test_tables::VEHICLE);
         let v = vehicle(&s);
         let mut pf = CYapfShip::new(&v, 0);
@@ -1340,12 +1308,7 @@ mod tests {
 
     #[test]
     fn invalid_trackdir_records_curve_cost_assertion() {
-        if crate::services_assert::isolate_test_record(
-            "ship_yapf::tests::invalid_trackdir_records_curve_cost_assertion",
-        ) {
-            return;
-        }
-        let _scratch = scratch_lock();
+        crate::services_assert::isolate_test!(isolate_test_record);
         let s = shared(&crate::test_tables::VEHICLE);
         let v = vehicle(&s);
         let pf = CYapfShip::new(&v, 0);
@@ -1360,40 +1323,12 @@ mod tests {
         assert_eq!(crate::services_assert::failure_count(), 2);
     }
 
-    const NOT_REACHED_EXIT: i32 = 87;
-    extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
-        std::process::exit(NOT_REACHED_EXIT);
-    }
-    extern "C" fn no_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {}
-
     #[test]
-    #[allow(
-        unsafe_code,
-        reason = "binds the test assertion policy and builds a native vehicle record"
-    )]
     fn closed_node_bettered_by_a_new_node_takes_the_native_unreachable_path() {
-        // The native unreachable path ends the process, so the search runs in a
-        // child whose `NOT_REACHED` service exits with a code the parent checks.
-        const NAME: &str = "ship_yapf::tests::closed_node_bettered_by_a_new_node_takes_the_native_unreachable_path";
-        const CHILD: &str = "OPENTTD_SHIP_YAPF_NOT_REACHED_CHILD";
-        if std::env::var_os(CHILD).is_none() {
-            let status = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", NAME])
-                .env(CHILD, "1")
-                .env(crate::services_assert::ISOLATED_CHILD, "1")
-                .status()
-                .unwrap();
-            assert_eq!(status.code(), Some(NOT_REACHED_EXIT));
-            return;
-        }
-        let s: &'static Services = Box::leak(Box::new(Services {
-            not_reached,
-            ..shared(&crate::test_tables::VEHICLE)
-        }));
-        // SAFETY: The fixture's map statics belong to this thread, which runs every
-        // assertion in the child.
-        unsafe { crate::services_assert::bind_test_policy(no_assertion, s) };
-        let v = vehicle(s);
+        // The parent is the closed node, so `PfCalcEstimate` asserts the lower estimate first.
+        crate::services_assert::isolate_test!(isolate_test_not_reached, 1);
+        let s = shared(&crate::test_tables::VEHICLE);
+        let v = vehicle(&s);
         let mut pf = CYapfShip::new(&v, 0);
         let destination = TileIndex::from_base(10 + 10 * 64);
         pf.dest_tile = destination;
@@ -1421,15 +1356,6 @@ mod tests {
         );
     }
 
-    /// The node list scratch is process-wide: the tests that build a search
-    /// take it in turn, as serialized production entries do.
-    fn scratch_lock() -> std::sync::MutexGuard<'static, ()> {
-        static SCRATCH: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        SCRATCH
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
     /// Push 64 open nodes, then close the first, as a search does.
     fn fill(nodes: &mut crate::nodelist::NodeList<CYapfShipNode>) {
         for tile in 0..64 {
@@ -1449,7 +1375,6 @@ mod tests {
     /// thread, takes the outer search's storage, emptied.
     #[test]
     fn the_track_search_retains_its_node_list_across_nested_searches_and_threads() {
-        let _scratch = scratch_lock();
         let s = shared(&crate::test_tables::VEHICLE);
         let v = vehicle(&s);
         let mut outer = CYapfShip::new(&v, 7);
@@ -1643,8 +1568,6 @@ mod tests {
         (td, path_found, best_origin_dir)
     }
     /// The `ship_yapf` witnesses one search hits, as the differences around it.
-    /// The caller holds [`scratch_lock`], which every test running a ship search
-    /// takes, so no other search counts meanwhile.
     struct Stats([u64; 7]);
     impl Stats {
         const NAMES: [usize; 7] = [
@@ -1674,7 +1597,6 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "invalidates the probe's own region owner")]
     fn sea_searches_choose_reverse_and_find_the_region_path() {
-        let _scratch = scratch_lock();
         let mut p = Probe::new(5, TileType::MP_WATER);
         let tile = 10 + 32 * 20;
         let mut path = ShipPathCache::default();
@@ -1742,7 +1664,6 @@ mod tests {
         // limit, which `yapf_base`'s test of the shared loop observes against
         // the pinned original.
         const LIMIT_FOLLOWS: u64 = 5121;
-        let _scratch = scratch_lock();
         let mut p = Probe::new(8, TileType::MP_WATER);
         for y in (0..256).step_by(16) {
             for x in (0..256).step_by(16) {
@@ -1790,7 +1711,6 @@ mod tests {
     /// head and the ship at its tail, with eight tiles of river ahead.
     #[test]
     fn a_region_chain_past_the_map_derived_limit_loses_the_ship() {
-        let _scratch = scratch_lock();
         let mut p = Probe::new(7, TileType::MP_CLEAR);
         p.carve_river(127);
         p.install();

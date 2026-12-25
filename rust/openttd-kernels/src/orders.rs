@@ -53,8 +53,8 @@ use crate::order_type::{
     OrderListID, OrderLoadType, OrderNonStopFlag, OrderNonStopFlags, OrderStopLocation, OrderType,
     OrderUnloadType, VehicleOrderID,
 };
-use crate::pool::{PoolCore, PoolDescriptor, PoolId, PoolRecord, RecordPool};
-use crate::raw_field::{read_field, write_field};
+use crate::pool::{PoolCore, PoolDescriptor, PoolId, RecordPool, pool_record};
+use crate::raw_field::{read_field, record_accessors, write_field};
 use crate::script_object::PackCommand;
 use crate::services::{ByteSpan, CommandCost, Cost};
 use crate::services_assert::{native_assert, not_reached};
@@ -88,7 +88,6 @@ use crate::window_func::{
     set_window_classes_dirty, set_window_dirty,
 };
 use crate::window_type::{WindowClass, WindowNumber};
-use std::ffi::c_void;
 use std::ptr;
 
 /// Opaque live native `OrderList` shell; never dereferenced by Rust.
@@ -589,9 +588,6 @@ crate::abi::service_table! {
         /// tested the index against the pool's range and its free slot, so the allocation
         /// cannot fail.
         pub allocate_list_at: extern "C" fn(index: u16) -> *mut OrderList,
-        /// `next_station.push_back(station)` on the output vector of the export of
-        /// `GetNextStoppingStation`.
-        pub append_station: unsafe extern "C" fn(next_station: *mut c_void, station: u16),
         /// The base vehicle table.
         pub base: &'static VehicleServices = &crate::test_tables::VEHICLE,
         /// `delete list`, given the list's shell.
@@ -709,95 +705,19 @@ fn vehicle_orders(v: VehicleRef) -> *mut VehicleOrders {
 pub(crate) struct ConsistRef(*mut Consist);
 
 impl ConsistRef {
-    /// `current_order_time`.
-    #[expect(unsafe_code, reason = "field-sized access to a live consist owner")]
-    pub(crate) fn current_order_time(self) -> i32 {
-        read_field!(self.0, current_order_time)
-    }
-    #[expect(unsafe_code, reason = "field-sized access to a live consist owner")]
-    pub(crate) fn set_current_order_time(self, value: i32) {
-        write_field!(self.0, current_order_time, value);
-    }
-    /// `lateness_counter`.
-    #[expect(unsafe_code, reason = "field-sized access to a live consist owner")]
-    pub(crate) fn lateness_counter(self) -> i32 {
-        read_field!(self.0, lateness_counter)
-    }
-    #[expect(unsafe_code, reason = "field-sized access to a live consist owner")]
-    pub(crate) fn set_lateness_counter(self, value: i32) {
-        write_field!(self.0, lateness_counter, value);
-    }
-    /// `timetable_start`.
-    #[expect(unsafe_code, reason = "field-sized access to a live consist owner")]
-    pub(crate) fn timetable_start(self) -> u64 {
-        read_field!(self.0, timetable_start)
-    }
-    #[expect(unsafe_code, reason = "field-sized access to a live consist owner")]
-    pub(crate) fn set_timetable_start(self, value: u64) {
-        write_field!(self.0, timetable_start, value);
-    }
-    /// `depot_unbunching_last_departure`.
-    #[expect(unsafe_code, reason = "field-sized access to a live consist owner")]
-    pub(crate) fn depot_unbunching_last_departure(self) -> u64 {
-        read_field!(self.0, depot_unbunching_last_departure)
-    }
-    #[expect(unsafe_code, reason = "field-sized access to a live consist owner")]
-    pub(crate) fn set_depot_unbunching_last_departure(self, value: u64) {
-        write_field!(self.0, depot_unbunching_last_departure, value);
-    }
-    /// `depot_unbunching_next_departure`.
-    #[expect(unsafe_code, reason = "field-sized access to a live consist owner")]
-    pub(crate) fn depot_unbunching_next_departure(self) -> u64 {
-        read_field!(self.0, depot_unbunching_next_departure)
-    }
-    #[expect(unsafe_code, reason = "field-sized access to a live consist owner")]
-    pub(crate) fn set_depot_unbunching_next_departure(self, value: u64) {
-        write_field!(self.0, depot_unbunching_next_departure, value);
-    }
-    /// `round_trip_time`.
-    #[expect(unsafe_code, reason = "field-sized access to a live consist owner")]
-    pub(crate) fn round_trip_time(self) -> i32 {
-        read_field!(self.0, round_trip_time)
-    }
-    #[expect(unsafe_code, reason = "field-sized access to a live consist owner")]
-    pub(crate) fn set_round_trip_time(self, value: i32) {
-        write_field!(self.0, round_trip_time, value);
-    }
-    /// `cur_real_order_index`.
-    #[expect(unsafe_code, reason = "field-sized access to a live consist owner")]
-    pub(crate) fn cur_real_order_index(self) -> VehicleOrderID {
-        VehicleOrderID::from_base(read_field!(self.0, cur_real_order_index))
-    }
-    #[expect(unsafe_code, reason = "field-sized access to a live consist owner")]
-    pub(crate) fn set_cur_real_order_index(self, value: VehicleOrderID) {
-        write_field!(self.0, cur_real_order_index, value.base());
-    }
-    /// `cur_implicit_order_index`.
-    #[expect(unsafe_code, reason = "field-sized access to a live consist owner")]
-    pub(crate) fn cur_implicit_order_index(self) -> VehicleOrderID {
-        VehicleOrderID::from_base(read_field!(self.0, cur_implicit_order_index))
-    }
-    #[expect(unsafe_code, reason = "field-sized access to a live consist owner")]
-    pub(crate) fn set_cur_implicit_order_index(self, value: VehicleOrderID) {
-        write_field!(self.0, cur_implicit_order_index, value.base());
-    }
-    /// `vehicle_flags`.
-    #[expect(unsafe_code, reason = "field-sized access to a live consist owner")]
-    pub(crate) fn vehicle_flags(self) -> VehicleFlags {
-        VehicleFlags::from_base(read_field!(self.0, vehicle_flags))
-    }
-    #[expect(unsafe_code, reason = "field-sized access to a live consist owner")]
-    pub(crate) fn set_vehicle_flags(self, value: VehicleFlags) {
-        write_field!(self.0, vehicle_flags, value.base());
-    }
-    /// `service_interval`: the interval for (automatic) servicing; either in days or %.
-    #[expect(unsafe_code, reason = "field-sized access to a live consist owner")]
-    pub(crate) fn service_interval(self) -> u16 {
-        read_field!(self.0, service_interval)
-    }
-    #[expect(unsafe_code, reason = "field-sized access to a live consist owner")]
-    pub(crate) fn set_service_interval(self, value: u16) {
-        write_field!(self.0, service_interval, value);
+    record_accessors! {
+        self => self.0;
+        both current_order_time, set_current_order_time: i32;
+        both lateness_counter, set_lateness_counter: i32;
+        both timetable_start, set_timetable_start: u64;
+        both depot_unbunching_last_departure, set_depot_unbunching_last_departure: u64;
+        both depot_unbunching_next_departure, set_depot_unbunching_next_departure: u64;
+        both round_trip_time, set_round_trip_time: i32;
+        both cur_real_order_index, set_cur_real_order_index: VehicleOrderID as base;
+        both cur_implicit_order_index, set_cur_implicit_order_index: VehicleOrderID as base;
+        both vehicle_flags, set_vehicle_flags: VehicleFlags as base;
+        /// `service_interval`: the interval for (automatic) servicing; either in days or %.
+        both service_interval, set_service_interval: u16;
     }
 
     /// `BaseConsist::ResetDepotUnbunching`: resets all the data used for depot unbunching.
@@ -925,10 +845,21 @@ impl OrderView<'_> {
     pub(crate) fn as_ptr(self) -> *const Order {
         self.0
     }
-    /// `Order::flags`, for the conversion of an old savegame's order.
-    #[expect(unsafe_code, reason = "field-sized read of a live order")]
-    pub(crate) fn flags(self) -> u8 {
-        read_field!(self.0, flags)
+    record_accessors! {
+        self => self.0;
+        /// `Order::flags`, for the conversion of an old savegame's order.
+        get flags: u8;
+        /// `Order::GetRefitCargo`: get the cargo to to refit to.
+        get refit_cargo: CargoType as base;
+        /// `Order::GetWaitTime`: get the time in ticks a vehicle will probably wait at the
+        /// destination (timetabled or not).
+        get wait_time: u16;
+        /// `Order::GetTravelTime`: get the time in ticks a vehicle will probably take to reach the
+        /// destination (timetabled or not).
+        get travel_time: u16;
+        /// `Order::GetMaxSpeed`: get the maxmimum speed in km-ish/h a vehicle is allowed to reach
+        /// on the way to the destination.
+        get max_speed: u16;
     }
     /// `Order::IsType`: check whether this order is of the given type.
     #[inline]
@@ -971,12 +902,6 @@ impl OrderView<'_> {
     #[expect(unsafe_code, reason = "field-sized read of a live order")]
     pub(crate) fn is_auto_refit(self) -> bool {
         CargoType::from_base(read_field!(self.0, refit_cargo)) == CargoType::CARGO_AUTO_REFIT
-    }
-    /// `Order::GetRefitCargo`: get the cargo to to refit to.
-    #[inline]
-    #[expect(unsafe_code, reason = "field-sized read of a live order")]
-    pub(crate) fn refit_cargo(self) -> CargoType {
-        CargoType::from_base(read_field!(self.0, refit_cargo))
     }
     /// `Order::IsFullLoadOrder`: is this order a `OrderLoadType::FullLoad` or
     /// `OrderLoadType::FullLoadAny`?
@@ -1091,27 +1016,6 @@ impl OrderView<'_> {
         } else {
             0
         }
-    }
-    /// `Order::GetWaitTime`: get the time in ticks a vehicle will probably wait at the
-    /// destination (timetabled or not).
-    #[inline]
-    #[expect(unsafe_code, reason = "field-sized read of a live order")]
-    pub(crate) fn wait_time(self) -> u16 {
-        read_field!(self.0, wait_time)
-    }
-    /// `Order::GetTravelTime`: get the time in ticks a vehicle will probably take to reach the
-    /// destination (timetabled or not).
-    #[inline]
-    #[expect(unsafe_code, reason = "field-sized read of a live order")]
-    pub(crate) fn travel_time(self) -> u16 {
-        read_field!(self.0, travel_time)
-    }
-    /// `Order::GetMaxSpeed`: get the maxmimum speed in km-ish/h a vehicle is allowed to reach
-    /// on the way to the destination.
-    #[inline]
-    #[expect(unsafe_code, reason = "field-sized read of a live order")]
-    pub(crate) fn max_speed(self) -> u16 {
-        read_field!(self.0, max_speed)
     }
     /// `Order::IsCompletelyTimetabled`: checks if `travel_time` and `wait_time` apply to this
     /// order and if they are timetabled.
@@ -1269,6 +1173,20 @@ impl OrderView<'_> {
 /// setter writes only the members its `order_base.h` or `order_cmd.cpp` setter writes.
 #[derive(Clone, Copy)]
 pub(crate) struct OrderRef(*mut Order);
+
+impl OrderRef {
+    record_accessors! {
+        self => self.0;
+        /// `Order::SetWaitTime`: set the time in ticks to wait at the destination.
+        set wait_time, set_wait_time: u16;
+        /// `Order::SetTravelTime`: set the time in ticks to take for travelling to the
+        /// destination.
+        set travel_time, set_travel_time: u16;
+        /// `Order::SetMaxSpeed`: set the maxmimum speed in km-ish/h a vehicle is allowed to reach
+        /// on the way to the destination.
+        set max_speed, set_max_speed: u16;
+    }
+}
 
 #[expect(
     unsafe_code,
@@ -1446,19 +1364,6 @@ impl OrderRef {
             write_field!(self.0, flags, flags);
         }
     }
-    /// `Order::SetWaitTime`: set the time in ticks to wait at the destination.
-    pub(crate) fn set_wait_time(self, time: u16) {
-        write_field!(self.0, wait_time, time);
-    }
-    /// `Order::SetTravelTime`: set the time in ticks to take for travelling to the destination.
-    pub(crate) fn set_travel_time(self, time: u16) {
-        write_field!(self.0, travel_time, time);
-    }
-    /// `Order::SetMaxSpeed`: set the maxmimum speed in km-ish/h a vehicle is allowed to reach
-    /// on the way to the destination.
-    pub(crate) fn set_max_speed(self, speed: u16) {
-        write_field!(self.0, max_speed, speed);
-    }
     /// `Order::AssignOrder`: assign data to an order (from another order), member by member
     /// in the original's order.
     pub(crate) fn assign_order(self, other: OrderView<'_>) {
@@ -1556,10 +1461,17 @@ impl OrderListRef {
     pub(crate) fn record(self) -> *mut OrderList {
         self.0
     }
-    /// The native shell, for the C++ services that take a list.
-    #[expect(unsafe_code, reason = "field-sized read of a live order list record")]
-    pub(crate) fn shell(self) -> *mut NativeOrderList {
-        read_field!(self.0, shell)
+    record_accessors! {
+        self => self.0;
+        /// The native shell, for the C++ services that take a list.
+        get shell: *mut NativeOrderList;
+        get old_order_index: u32;
+        @private set num_manual_orders, set_num_manual_orders: VehicleOrderID as base;
+        @private set first_shared, set_first_shared: *mut VehicleRecord;
+        @private set num_vehicles, set_num_vehicles: u32;
+        /// `OrderList::GetTimetableDurationIncomplete`: gets the known duration of the vehicles
+        /// timetable even if the timetable is not complete.
+        @private get timetable_duration: i32;
     }
     /// The list's orders, addressed in place.
     #[expect(unsafe_code, reason = "addresses a field of a live order list record")]
@@ -1583,15 +1495,10 @@ impl OrderListRef {
         // SAFETY: An index below the length names a live stored order of the span.
         unsafe { OrderRef::of(self.data().add(index)) }
     }
-    /// The address of the stored orders, null while the vector has no capacity.
-    #[expect(unsafe_code, reason = "reads a live order vector's storage pointer")]
-    fn data(self) -> *mut Order {
-        read_field!(self.vector(), data)
-    }
-    /// `old_order_index`.
-    #[expect(unsafe_code, reason = "field-sized read of a live order list record")]
-    pub(crate) fn old_order_index(self) -> u32 {
-        read_field!(self.0, old_order_index)
+    record_accessors! {
+        self => self.vector();
+        /// The address of the stored orders, null while the vector has no capacity.
+        @private get data: *mut Order;
     }
     /// `OrderList::GetFirstOrder`: get the first order of the order chain.
     pub(crate) fn get_first_order(self) -> VehicleOrderID {
@@ -1647,10 +1554,6 @@ impl OrderListRef {
     pub(crate) fn get_num_manual_orders(self) -> VehicleOrderID {
         VehicleOrderID::from_base(read_field!(self.0, num_manual_orders))
     }
-    #[expect(unsafe_code, reason = "field-sized access to a live order list owner")]
-    fn set_num_manual_orders(self, value: VehicleOrderID) {
-        write_field!(self.0, num_manual_orders, value.base());
-    }
     /// `OrderList::IsShared`: is this a shared order list?
     #[expect(unsafe_code, reason = "field-sized access to a live order list owner")]
     pub(crate) fn is_shared(self) -> bool {
@@ -1671,18 +1574,10 @@ impl OrderListRef {
         // SAFETY: The list of a live vehicle, which has a first vehicle.
         unsafe { self.get_first_shared_vehicle().unwrap_unchecked() }
     }
-    #[expect(unsafe_code, reason = "field-sized access to a live order list owner")]
-    fn set_first_shared(self, v: *mut VehicleRecord) {
-        write_field!(self.0, first_shared, v);
-    }
     /// `OrderList::GetNumVehicles`: return the number of vehicles that share this orders list.
     #[expect(unsafe_code, reason = "field-sized access to a live order list owner")]
     pub(crate) fn get_num_vehicles(self) -> u32 {
         read_field!(self.0, num_vehicles)
-    }
-    #[expect(unsafe_code, reason = "field-sized access to a live order list owner")]
-    fn set_num_vehicles(self, value: u32) {
-        write_field!(self.0, num_vehicles, value);
     }
     /// `OrderList::AddVehicle`: adds the given vehicle to this shared order list. This is
     /// supposed to be called after the vehicle has been inserted into the shared vehicle chain.
@@ -1706,12 +1601,6 @@ impl OrderListRef {
         } else {
             INVALID_TICKS
         }
-    }
-    /// `OrderList::GetTimetableDurationIncomplete`: gets the known duration of the vehicles
-    /// timetable even if the timetable is not complete.
-    #[expect(unsafe_code, reason = "field-sized access to a live order list record")]
-    fn timetable_duration(self) -> i32 {
-        read_field!(self.0, timetable_duration)
     }
     /// `list->index`: the list's pool index, which its shell holds.
     #[expect(unsafe_code, reason = "calls the native shell index leaf")]
@@ -1747,26 +1636,7 @@ impl OrderListRef {
     }
 }
 
-impl PoolRecord for OrderBackup {
-    type Index = OrderBackupID;
-    const NAME: &'static str = "BackupOrder";
-    const MAX_SIZE: usize = OrderBackupID::End.base() as usize;
-    const GROWTH_STEP: usize = 1;
-
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
-    )]
-    fn id(index: usize) -> OrderBackupID {
-        OrderBackupID::from_base(index as u8)
-    }
-
-    #[expect(unsafe_code, reason = "the address of the pool item's field")]
-    fn index_address(item: *mut Self) -> *mut OrderBackupID {
-        // SAFETY: The pool passes the address of an item; no reference is formed.
-        unsafe { &raw mut (*item).index }
-    }
-}
+pool_record!(OrderBackup, OrderBackupID(u8), "BackupOrder", 1);
 
 /// `_order_backup_pool`: the pool with order backups.
 static ORDER_BACKUP_POOL: RecordPool<OrderBackup> = RecordPool::new();
@@ -1815,12 +1685,20 @@ impl OrderBackupRef {
     }
 }
 
+impl OrderBackupRef {
+    record_accessors! {
+        self => self.ob;
+        /// `index`, which is not always the backup's slot ([`OrderBackup::index`]).
+        get index: OrderBackupID;
+        @private both user, set_user: u32;
+        @private both tile, set_tile: TileIndex;
+        @private both group, set_group: GroupID;
+        get old_order_index: u32;
+    }
+}
+
 #[expect(unsafe_code, reason = "field-sized access to a live order backup")]
 impl OrderBackupRef {
-    /// `index`, which is not always the backup's slot ([`OrderBackup::index`]).
-    pub(crate) fn index(self) -> OrderBackupID {
-        read_field!(self.ob, index)
-    }
     /// The `BaseConsist` members.
     fn consist(self) -> ConsistRef {
         // SAFETY: The live backup; the address takes no reference.
@@ -1837,27 +1715,6 @@ impl OrderBackupRef {
         let name = unsafe { &mut (*self.ob).name };
         name.clear();
         name.extend_from_slice(value);
-    }
-    /// `user`.
-    fn user(self) -> u32 {
-        read_field!(self.ob, user)
-    }
-    fn set_user(self, value: u32) {
-        write_field!(self.ob, user, value);
-    }
-    /// `tile`.
-    fn tile(self) -> TileIndex {
-        read_field!(self.ob, tile)
-    }
-    fn set_tile(self, value: TileIndex) {
-        write_field!(self.ob, tile, value);
-    }
-    /// `group`.
-    fn group(self) -> GroupID {
-        read_field!(self.ob, group)
-    }
-    fn set_group(self, value: GroupID) {
-        write_field!(self.ob, group, value);
     }
     /// `clone`.
     fn clone_vehicle(self) -> Option<VehicleRef> {
@@ -1876,10 +1733,6 @@ impl OrderBackupRef {
     fn order(self, index: usize) -> OrderView<'static> {
         // SAFETY: An index below the length names a live stored order.
         unsafe { OrderView::of(self.orders().order_address(index)) }
-    }
-    /// `old_order_index`.
-    pub(crate) fn old_order_index(self) -> u32 {
-        read_field!(self.ob, old_order_index)
     }
     /// `delete this`: the backup's name and orders, then its slot. The backup is dead
     /// afterwards.
@@ -7022,25 +6875,6 @@ pub extern "C" fn openttd_rust_order_distance(
 pub extern "C" fn openttd_rust_list_init(list: *mut OrderList, v: VehicleRef) {
     OrderListRef::of(list).initialize(v);
 }
-/// `OrderList::GetNextStoppingStation`, appending to the C++ vector `next_station`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_list_stopping(
-    list: *mut OrderList,
-    next_station: *mut c_void,
-    v: VehicleRef,
-    first: u8,
-    hops: u32,
-    s: &'static Leaves,
-) {
-    OrderListRef::of(list).get_next_stopping_station(
-        // SAFETY: The facade's live output vector.
-        &mut |station| unsafe { (s.append_station)(next_station, station.base()) },
-        v,
-        VehicleOrderID::from_base(first),
-        hops,
-    );
-}
 /// `OrderList::InsertOrderAt`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
@@ -7080,18 +6914,6 @@ pub extern "C" fn openttd_rust_leave_unbunching(v: VehicleRef, s: &'static Leave
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_wait_unbunching(v: VehicleRef, s: &'static Leaves) -> u8 {
     u8::from(is_waiting_for_unbunching(v, s))
-}
-/// `Vehicle::IncrementImplicitOrderIndex`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_increment_implicit(v: VehicleRef, s: &'static Leaves) {
-    increment_implicit_order_index(v, s);
-}
-/// `Vehicle::IncrementRealOrderIndex`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_increment_real(v: VehicleRef, s: &'static Leaves) {
-    increment_real_order_index(v, s);
 }
 /// `InsertOrder`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]

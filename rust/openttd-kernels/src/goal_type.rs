@@ -6,10 +6,6 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GoalID(u16);
 crate::strong_typedef_type::impl_base!(GoalID, u16);
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (goal_type.h)"
-)]
 impl GoalID {
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);

@@ -1,6 +1,6 @@
 //! Tests of the `GSDT` chunk against expectations written from `game_sl.cpp`, through the
 //! production codec over hand-built bytes. Each test holds the AI core's fixture, which owns
-//! the process-wide lock and the company table, then the codec's; the scripts are
+//! the company table; the scripts are
 //! `script_config`'s test registry.
 
 use super::super::test_codec::{CH_TABLE, FILE_STRING, FILE_U32, TestCodec, array, field, gamma};
@@ -46,7 +46,7 @@ const DATA: [u8; 6] = [1, 0x03, 0x01, 1, b'k', 0xFF];
 #[expect(unsafe_code, reason = "reads the slot's live record")]
 fn config() -> (*mut Info, i32, bool) {
     let config = crate::game_config::get_config(ScriptSettingSource::SSS_FORCE_GAME);
-    // SAFETY: The slot's live record, under the fixture's lock.
+    // SAFETY: The slot's live record, in a process with one test.
     unsafe {
         (
             (*config).info,

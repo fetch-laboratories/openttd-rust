@@ -9,15 +9,7 @@ crate::enum_type::impl_underlying!(AlterGroupMode, u8);
 
 impl AlterGroupMode {
     /// Change group name.
-    #[allow(
-        non_upper_case_globals,
-        reason = "the original enumerator `AlterGroupMode::Rename`"
-    )]
     pub const Rename: Self = Self(0);
     /// Change group parent.
-    #[allow(
-        non_upper_case_globals,
-        reason = "the original enumerator `AlterGroupMode::SetParent`"
-    )]
     pub const SetParent: Self = Self(1);
 }

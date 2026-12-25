@@ -10,7 +10,7 @@
 //! spans a codec call that can reach either.
 #![deny(unsafe_code)]
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{
     LoadDescription, SaveLoad, SaveLoadCompat, StructHandler, slc_null, slc_var, sle_condref,
     sle_condvar, sle_sstr, sle_var, sleg_condstructlist,
@@ -18,9 +18,9 @@ use super::descriptor::{
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, SavegameType, Status, VarType,
-    VarTypes, copy, corrupt, get_field_length, get_struct_list_length, iterate_array,
-    set_array_index, set_struct_list_length, version_before, version_before_minor,
+    OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, SavegameType, Status, VarType, VarTypes,
+    copy, corrupt, get_field_length, get_struct_list_length, next_row, set_array_index,
+    set_struct_list_length, version_before, version_before_minor,
 };
 use crate::bitmath_func::gb;
 use crate::game_state::GameState;
@@ -325,13 +325,7 @@ pub(crate) struct Ordr;
 pub(crate) static ORDR: Ordr = Ordr;
 
 impl RustChunkHandler for Ordr {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"ORDR")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_READONLY
-    }
+    chunk!(b"ORDR", CH_READONLY);
 
     #[expect(
         clippy::cast_possible_truncation,
@@ -422,11 +416,7 @@ impl RustChunkHandler for Ordr {
         } else {
             let slt = sl_compat_table_header(services, &ORDER_DESC, &ORDER_SL_COMPAT)?;
 
-            loop {
-                let index = iterate_array(services)?;
-                if index == -1 {
-                    break;
-                }
+            while let Some(index) = next_row(services)? {
                 // `SlIterateArray` returns a non-negative index.
                 let item = allocate_old_order(index as usize);
                 sl_object(services, item.cast(), &slt)?;
@@ -681,13 +671,7 @@ pub(crate) struct Bkor;
 pub(crate) static BKOR: Bkor = Bkor;
 
 impl RustChunkHandler for Bkor {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"BKOR")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"BKOR", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         sl_table_header(services, &ORDER_BACKUP_DESC)?;
@@ -708,19 +692,10 @@ impl RustChunkHandler for Bkor {
         Ok(())
     }
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "`OrderBackupID(index)` narrows the int index to its uint8_t"
-    )]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(services, &ORDER_BACKUP_DESC, &ORDER_BACKUP_SL_COMPAT)?;
 
-        loop {
-            let index = iterate_array(services)?;
-            if index == -1 {
-                break;
-            }
+        while let Some(index) = next_row(services)? {
             /* set num_orders to 0 so it's a valid OrderList */
             let id = OrderBackupID::from_base(index as u8);
             let ob = allocate_order_backup_at(id).map_err(corrupt)?;
@@ -775,13 +750,7 @@ pub(crate) struct Ordl;
 pub(crate) static ORDL: Ordl = Ordl;
 
 impl RustChunkHandler for Ordl {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"ORDL")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"ORDL", CH_TABLE);
 
     #[expect(unsafe_code, reason = "iterates the live order list pool")]
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
@@ -797,21 +766,12 @@ impl RustChunkHandler for Ordl {
         Ok(())
     }
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "`OrderListID(index)` narrows the int index to its uint16_t"
-    )]
     #[expect(unsafe_code, reason = "reads the live order list pool")]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(services, &ORDERLIST_DESC, &ORDERLIST_SL_COMPAT)?;
         let orders = orders(services);
 
-        loop {
-            let index = iterate_array(services)?;
-            if index == -1 {
-                break;
-            }
+        while let Some(index) = next_row(services)? {
             let id = OrderListID::from_base(index as u16);
             // The errors of `new (OrderListID(index)) OrderList()`, returned before the
             // allocation so that no Rust frame spans the native throw.

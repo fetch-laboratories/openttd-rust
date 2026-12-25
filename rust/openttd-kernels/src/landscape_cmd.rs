@@ -1366,7 +1366,7 @@ pub unsafe extern "C" fn openttd_rust_landscape_level(
 #[cfg(test)]
 mod tests {
     use super::{LandscapeServices, TerraformerState, World};
-    use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, fixture};
+    use crate::map_func::fixture;
     use crate::services::CommandCost;
     use crate::table::strings::STR_ERROR_ALREADY_AT_SEA_LEVEL;
     use crate::tile_type::TileIndex;
@@ -1401,40 +1401,9 @@ mod tests {
     #[test]
     #[allow(unsafe_code)]
     fn terraform_tile_height_asserts_the_tile_before_its_height_checks() {
-        if crate::services_assert::isolate_test_check(
-            "landscape_cmd::tests::terraform_tile_height_asserts_the_tile_before_its_height_checks",
-            record_failed_check,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, record_failed_check);
         // A 64x64 map; its tiles' fields are never read.
-        let base: Vec<_> = (0..4096)
-            .map(|_| BaseTileLayout {
-                r#type: 0,
-                height: 0,
-                m1: 0,
-                m2: 0,
-                m3: 0,
-                m4: 0,
-                m5: 0,
-            })
-            .collect();
-        let extended: Vec<_> = (0..4096)
-            .map(|_| ExtendedTileLayout {
-                m6: 0,
-                m7: 0,
-                m8: 0,
-            })
-            .collect();
-        fixture::set(
-            TileTypeAllocation {
-                base: base.as_ptr(),
-                extended: extended.as_ptr(),
-                count: 4096,
-                assertions: true,
-            },
-            6,
-        );
+        fixture::install(6, 4096, 4096, true, |_, _| {});
         let mut shared = crate::services::fixture(std::ptr::null_mut(), random);
         shared.map = fixture::statics();
         let costs = crate::services::CommandCostServices {

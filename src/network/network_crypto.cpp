@@ -35,8 +35,6 @@ public:
 	explicit X25519EncryptionHandler(OpenTTDAuthStream *stream) : context(stream) {}
 	OpenTTDAuthStream *GetRustStream() const noexcept override { return this->context.get(); }
 	size_t MACSize() const override { return X25519_MAC_SIZE; }
-	bool Decrypt(std::span<uint8_t> mac, std::span<uint8_t> message) override { return openttd_rust_auth_stream_decrypt(this->context.get(), mac.data(), message.data(), message.size()) != 0; }
-	void Encrypt(std::span<uint8_t> mac, std::span<uint8_t> message) override { openttd_rust_auth_stream_encrypt(this->context.get(), mac.data(), message.data(), message.size()); }
 };
 
 X25519Key::~X25519Key() { openttd_rust_crypto_wipe(this->data(), this->size()); }

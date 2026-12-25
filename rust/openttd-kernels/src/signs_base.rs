@@ -19,8 +19,8 @@
 use crate::company_type::Owner;
 use crate::industrytype::NativeVec;
 use crate::owned_bytes;
-use crate::pool::{PoolCore, PoolId, PoolRecord, RecordPool};
-use crate::raw_field::{read_field, write_field};
+use crate::pool::{PoolCore, RecordPool, pool_record};
+use crate::raw_field::record_accessors;
 use crate::services::ByteSpan;
 use crate::signs_type::SignID;
 use crate::viewport_type::TrackedViewportSign;
@@ -62,32 +62,7 @@ impl Sign {
     }
 }
 
-impl PoolRecord for Sign {
-    type Index = SignID;
-    const NAME: &'static str = "Sign";
-    const MAX_SIZE: usize = SignID::End.base() as usize;
-    const GROWTH_STEP: usize = 16;
-
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
-    )]
-    fn id(index: usize) -> SignID {
-        SignID::from_base(index as u16)
-    }
-
-    #[expect(unsafe_code, reason = "the address of the pool item's field")]
-    fn index_address(item: *mut Self) -> *mut SignID {
-        // SAFETY: The pool passes the address of an item; no reference is formed.
-        unsafe { &raw mut (*item).index }
-    }
-}
-
-impl PoolId for SignID {
-    fn index(self) -> usize {
-        usize::from(self.base())
-    }
-}
+pool_record!(Sign, SignID(u16), "Sign", 16);
 
 /// `_sign_pool`: the pool with all signs.
 pub(crate) static SIGN_POOL: RecordPool<Sign> = RecordPool::new();
@@ -148,12 +123,24 @@ impl SignRef {
     }
 }
 
+impl SignRef {
+    record_accessors! {
+        self => self.0;
+        get index: SignID;
+        both x, set_x: i32;
+        both y, set_y: i32;
+        set z, set_z: i32;
+        both owner, set_owner: Owner;
+    }
+
+    record_accessors! {
+        self => self.0, sign;
+        get kdtree_valid: bool;
+    }
+}
+
 #[expect(unsafe_code, reason = "field-sized access to a live sign")]
 impl SignRef {
-    /// `index`.
-    pub(crate) fn index(self) -> SignID {
-        read_field!(self.0, index)
-    }
     /// `name = value`, whose bytes may be the name's own.
     pub(crate) fn set_name(self, value: ByteSpan) {
         // SAFETY: The live record's name; the command's span is readable for the call.
@@ -164,38 +151,6 @@ impl SignRef {
         // SAFETY: The live record's name, whose old bytes the assignment frees.
         unsafe { (*self.0).name = NativeVec::from_vec(value) };
     }
-    /// `sign.kdtree_valid`.
-    pub(crate) fn kdtree_valid(self) -> bool {
-        read_field!(self.0, sign.kdtree_valid)
-    }
-    /// `x`.
-    pub(crate) fn x(self) -> i32 {
-        read_field!(self.0, x)
-    }
-    /// `x = value`.
-    pub(crate) fn set_x(self, value: i32) {
-        write_field!(self.0, x, value);
-    }
-    /// `y`.
-    pub(crate) fn y(self) -> i32 {
-        read_field!(self.0, y)
-    }
-    /// `y = value`.
-    pub(crate) fn set_y(self, value: i32) {
-        write_field!(self.0, y, value);
-    }
-    /// `z = value`.
-    pub(crate) fn set_z(self, value: i32) {
-        write_field!(self.0, z, value);
-    }
-    /// `owner`.
-    pub(crate) fn owner(self) -> Owner {
-        read_field!(self.0, owner)
-    }
-    /// `owner = value`.
-    pub(crate) fn set_owner(self, value: Owner) {
-        write_field!(self.0, owner, value);
-    }
     /// `PoolItem::operator delete`, after the destructor's body.
     fn free(self) {
         // SAFETY: The module's contract: a live item of the pool, not read after.
@@ -203,7 +158,7 @@ impl SignRef {
     }
 }
 
-/// The production pool in a test, which holds the lock of the process-wide state.
+/// The production pool in a test.
 #[cfg(test)]
 pub(crate) mod fixture {
     use super::{SIGN_POOL, Sign, SignRef};

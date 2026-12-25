@@ -83,10 +83,6 @@ impl LiveryScheme {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LiveryFlag(u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "The `Livery::Flag` enumerators' names."
-)]
 impl LiveryFlag {
     /// Primary colour is set.
     pub const Primary: Self = Self(0);

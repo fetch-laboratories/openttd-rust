@@ -4,11 +4,11 @@
 //! place, one owner's randomizer per row.
 #![deny(unsafe_code)]
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{SaveLoad, sle_var};
 use super::header::sl_table_header;
 use super::object::sl_object;
-use super::{ChunkType, OpenTTDSaveLoadServices, Status, VarTypes, iterate_array, set_array_index};
+use super::{OpenTTDSaveLoadServices, Status, VarTypes, iterate_array, set_array_index};
 use crate::company_type::Owner;
 use crate::random_func::Randomizer;
 use crate::script_object::get_randomizer;
@@ -35,13 +35,7 @@ pub(super) struct SrndChunkHandler;
 pub(super) static SRND: SrndChunkHandler = SrndChunkHandler;
 
 impl RustChunkHandler for SrndChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"SRND")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"SRND", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         sl_table_header(services, &RANDOMIZER_DESC)?;
@@ -91,16 +85,16 @@ mod tests {
     }
 
     /// Each owner's state, read in place.
-    #[expect(unsafe_code, reason = "reads the states the test lock serializes")]
+    #[expect(unsafe_code, reason = "reads the states of one test's process")]
     fn states() -> Vec<[u32; 2]> {
         (0..Owner::OWNER_END.base())
-            // SAFETY: The test holds `town::GLOBAL_LOCK`; each owner is below `OWNER_END`.
+            // SAFETY: The process runs one test; each owner is below `OWNER_END`.
             .map(|owner| unsafe { (*get_randomizer(Owner::from_base(owner))).state })
             .collect()
     }
 
     /// Restore each owner's state.
-    #[expect(unsafe_code, reason = "writes the states the test lock serializes")]
+    #[expect(unsafe_code, reason = "writes the states of one test's process")]
     fn restore(saved: &[[u32; 2]]) {
         for (owner, state) in saved.iter().enumerate() {
             // SAFETY: As `states`.
@@ -113,7 +107,6 @@ mod tests {
     /// changes.
     #[test]
     fn rows_land_in_their_owners_and_index_255_ends_the_load() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let saved = states();
         let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
         let header = [

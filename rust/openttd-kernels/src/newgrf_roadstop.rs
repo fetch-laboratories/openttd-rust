@@ -1618,10 +1618,6 @@ impl RoadStopAvailabilityType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadStopDrawMode(u8);
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of the original enum class RoadStopDrawMode"
-)]
 impl RoadStopDrawMode {
     /// Bay stops: Draw the road itself
     pub const Road: Self = Self(0);
@@ -1635,13 +1631,7 @@ impl RoadStopDrawMode {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadStopDrawModes(u8);
 crate::strong_typedef_type::impl_base!(RoadStopDrawModes, u8);
-impl RoadStopDrawModes {
-    /// `BaseBitSet::Test`: whether the element is set.
-    #[must_use]
-    pub const fn test(self, mode: RoadStopDrawMode) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, mode.0)
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(RoadStopDrawModes, RoadStopDrawMode, u8; test);
 impl crate::base_bitset_type::BaseBitSet for RoadStopDrawModes {
     type Element = RoadStopDrawMode;
     fn test(self, value: RoadStopDrawMode) -> bool {
@@ -1653,10 +1643,6 @@ impl crate::base_bitset_type::BaseBitSet for RoadStopDrawModes {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadStopSpecFlag(u8);
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of the original enum class RoadStopSpecFlag"
-)]
 impl RoadStopSpecFlag {
     /// Callback 141 needs random bits.
     pub const Cb141RandomBits: Self = Self(0);
@@ -1678,13 +1664,7 @@ impl RoadStopSpecFlag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadStopSpecFlags(u8);
 crate::strong_typedef_type::impl_base!(RoadStopSpecFlags, u8);
-impl RoadStopSpecFlags {
-    /// `BaseBitSet::Test`: whether the element is set.
-    #[must_use]
-    pub const fn test(self, flag: RoadStopSpecFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, flag.0)
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(RoadStopSpecFlags, RoadStopSpecFlag, u8; test);
 impl crate::base_bitset_type::BaseBitSet for RoadStopSpecFlags {
     type Element = RoadStopSpecFlag;
     fn test(self, value: RoadStopSpecFlag) -> bool {
@@ -1816,11 +1796,7 @@ mod tests {
     /// `assert(st != nullptr)` is `TriggerRoadStopRandomisation`'s first statement.
     #[test]
     fn trigger_road_stop_randomisation_with_a_null_station_ends_at_the_native_assertion() {
-        if crate::services_assert::isolate_test_exit(
-            "newgrf_roadstop::tests::trigger_road_stop_randomisation_with_a_null_station_ends_at_the_native_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         trigger_road_stop_randomisation(
             ptr::null_mut(),
             TileIndex::from_base(5),
@@ -1832,11 +1808,7 @@ mod tests {
     /// `assert(st != nullptr)` is `TriggerRoadStopAnimation`'s first statement.
     #[test]
     fn trigger_road_stop_animation_with_a_null_station_ends_at_the_native_assertion() {
-        if crate::services_assert::isolate_test_exit(
-            "newgrf_roadstop::tests::trigger_road_stop_animation_with_a_null_station_ends_at_the_native_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         trigger_road_stop_animation(
             ptr::null_mut(),
             TileIndex::from_base(5),

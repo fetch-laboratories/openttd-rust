@@ -18,7 +18,6 @@ pub struct LittleEndian {
 }
 
 /// Fixed-capacity integer text returned by value.
-#[repr(C)]
 #[derive(Default)]
 pub struct FormattedInteger {
     /// ASCII digits and an optional minus sign; only the first `length` bytes are used.
@@ -79,10 +78,6 @@ crate::abi::layouts! {
     "OpenTTDRustLittleEndian" ["probe"] => LittleEndian {
         bytes,
     };
-    "OpenTTDRustFormattedInteger" ["probe"] => FormattedInteger {
-        bytes,
-        length,
-    };
 }
 
 /// `BaseStringBuilder::PutUint16LE`, `PutUint32LE` and `PutUint64LE` for C++: eight
@@ -93,26 +88,10 @@ pub extern "C" fn openttd_rust_encode_uint_le(value: u64) -> LittleEndian {
     little_endian(value)
 }
 
-/// `BaseStringBuilder::PutIntegerBase` for C++, into the original's 32-byte capacity. Base is
-/// 2 to 36; `negative` is 1 only for a signed negative value converted to `uint64_t`. A zero
-/// length suppresses the C++ sink call.
-///
-/// # Panics
-/// An invalid base violates the original `std::to_chars` precondition.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "an export")]
-pub extern "C" fn openttd_rust_format_integer(
-    bits: u64,
-    negative: u8,
-    base: i32,
-) -> FormattedInteger {
-    integer(bits, negative != 0, base)
-}
-
 /// Retired `tools/integer_probe.cpp` builder stream (#736 U), frozen from the pinned
-/// original in `integer/probe-oracle.txt`. The tests mirror the candidate C++ glue: integer
-/// formatting calls `PutBuffer` once unless the Rust length is zero, the binary writers send
-/// the low `width` little-endian bytes, and `PutUtf8` always calls `PutBuffer`, even empty.
+/// original in `integer/probe-oracle.txt`. The tests make the original's
+/// `PutBuffer` calls: one per integer unless its length is zero, the low `width` little-endian
+/// bytes per binary write, and always one per `PutUtf8`, even empty.
 #[cfg(test)]
 mod tests {
     use super::{integer, little_endian};
@@ -129,7 +108,7 @@ mod tests {
             })
     }
 
-    /// `PutIntegerBase<T>` through the adapter: sign-extend to `uint64_t`, negative flag.
+    /// `PutIntegerBase<T>`: sign-extend to `uint64_t`, negative flag.
     fn put_integer(
         events: &mut Vec<(usize, Vec<u8>)>,
         phase: usize,

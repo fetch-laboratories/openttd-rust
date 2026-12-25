@@ -477,11 +477,7 @@ fn internal_execute_validate_test_and_prep_exec(
 
 /// `UpdateSignalsInBuffer()`.
 fn update_signals_in_buffer(s: &CommandServices) {
-    crate::signal::Context {
-        shared: s.shared,
-        native: s.signals,
-    }
-    .update_signals_in_buffer();
+    crate::signal::Signals::new(s.shared).update_signals_in_buffer();
 }
 
 /// `CommandHelperBase::InternalExecuteProcessResult`: process the result of a command test
@@ -1287,7 +1283,6 @@ mod money_tests {
     #[test]
     #[allow(unsafe_code, reason = "the zeroed finance record")]
     fn money_short_circuits_and_cash_error() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let mut costs_table = COMMAND_COSTS;
         costs_table.success = success;
         costs_table.money = money;
@@ -1405,7 +1400,6 @@ mod lifecycle_tests {
     /// message, the arguments as uppercase hexadecimal and the command's name.
     #[test]
     fn log_command_execution_writes_the_original_line() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         crate::debug::tests::take();
         let saved = (
             crate::timer_game_common::economy_date(),
@@ -1447,11 +1441,7 @@ mod lifecycle_tests {
     /// mode: the child ends at that assertion.
     #[test]
     fn allowed_while_paused_asserts_a_valid_command() {
-        if crate::services_assert::isolate_test_exit(
-            "command::lifecycle_tests::allowed_while_paused_asserts_a_valid_command",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         // In the editor the mode test alone would allow the command: the assertion comes first.
         crate::session::set_game_mode(GameMode::GM_EDITOR);
         let s = CommandServices {

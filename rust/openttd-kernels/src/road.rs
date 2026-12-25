@@ -100,10 +100,6 @@ use std::ptr::NonNull;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadTypeFlag(u8);
 crate::enum_type::impl_underlying!(RoadTypeFlag, u8; #[cfg(test)] from_underlying);
-#[allow(
-    non_upper_case_globals,
-    reason = "original road.h RoadTypeFlag enumerators"
-)]
 impl RoadTypeFlag {
     /// Bit number for adding catenary
     pub const Catenary: Self = Self(0);
@@ -146,12 +142,10 @@ impl RoadTypeSpriteGroup {
     /// Required: Bridge surface images
     pub const ROTSG_BRIDGE: Self = Self(6);
     /// Placeholder, if we need specific level crossing sprites.
-    #[allow(non_upper_case_globals, reason = "road.h's ROTSG_reserved2")]
     pub const ROTSG_reserved2: Self = Self(7);
     /// Optional: Depot images
     pub const ROTSG_DEPOT: Self = Self(8);
     /// Placeholder, if we add road fences (for highways).
-    #[allow(non_upper_case_globals, reason = "road.h's ROTSG_reserved3")]
     pub const ROTSG_reserved3: Self = Self(9);
     /// Required: Bay stop surface
     pub const ROTSG_ROADSTOP: Self = Self(10);
@@ -3344,23 +3338,6 @@ pub(crate) fn on_new_economy_day(v: VehicleRef, leaves: &Leaves) {
 /// `RoadVehicle::GetRunningCost` of the live road vehicle `v`.
 pub(crate) fn get_running_cost(v: VehicleRef, leaves: &Leaves) -> i64 {
     entry!(leaves).get_running_cost(Part::of(v))
-}
-/// `RoadVehicle::GetCurrentMaxSpeed`.
-/// # Safety
-/// A live record and road owner pair and the static tables for this synchronous call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_max_speed(
-    v: VehicleRef,
-    state: *mut State,
-    leaves: *const Leaves,
-) -> i32 {
-    let ss = entry!(leaves).ss;
-    let world = std::cell::OnceCell::new();
-    get_current_max_speed(
-        ss,
-        || world.get_or_init(|| World::new(ss)),
-        Part::new(v, state),
-    )
 }
 /// `RoadVehicle::SetDestTile`.
 /// # Safety

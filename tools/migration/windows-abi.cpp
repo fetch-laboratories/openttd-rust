@@ -186,8 +186,6 @@ static void Calls()
 	const std::string maximum = "ffffffffffffffff";
 	auto integer = openttd_rust_parse_integer(reinterpret_cast<const uint8_t *>(maximum.data()), maximum.size(), 16, 64, 0, 0);
 	CHECK(integer.value_bits == UINT64_MAX && integer.length == 16 && integer.error_kind == 0);
-	auto formatted = openttd_rust_format_integer(UINT64_MAX, 0, 16);
-	CHECK(formatted.length == maximum.size() && std::memcmp(formatted.bytes, maximum.data(), maximum.size()) == 0);
 	auto empty_integer = openttd_rust_parse_integer(nullptr, 0, 10, 64, 0, 0);
 	CHECK(empty_integer.length == 0 && empty_integer.error_kind == 1);
 	CHECK(openttd_rust_skip_integer(nullptr, 0, 10) == 0);
@@ -357,14 +355,18 @@ static void PacketState()
 	OpenTTDPacketServices services{
 		.has_quit = [](const NetworkSocketHandler *socket) noexcept { return *reinterpret_cast<const bool *>(socket); },
 		.mark_closed = [](NetworkSocketHandler *socket) noexcept { *reinterpret_cast<bool *>(socket) = true; },
+		.receive_handler = [](const NetworkSocketHandler *) noexcept -> NetworkEncryptionHandler * { return nullptr; },
+		.send_handler = [](const NetworkSocketHandler *) noexcept -> NetworkEncryptionHandler * { return nullptr; },
 	};
 	OpenTTDPacketState state;
-	openttd_rust_packet_init_send(&state, reinterpret_cast<NetworkSocketHandler *>(&quit), 1, SIZE_MAX, 0);
+	openttd_rust_packet_init_outgoing(&state, reinterpret_cast<NetworkSocketHandler *>(&quit), &services, 1, SIZE_MAX);
 	openttd_rust_packet_send_uint16(&state, 0x0201);
 	openttd_rust_packet_send_uint32(&state, 0x06050403);
-	openttd_rust_packet_begin_send(&state);
-	CHECK(state.data[0] == 9 && state.data[1] == 0 && state.limit == SIZE_MAX);
+	openttd_rust_packet_prepare_to_send(&state, &services);
+	CHECK(state.data[0] == 9 && state.data[1] == 0 && state.limit == SIZE_MAX && state.position == 0);
+	CHECK(openttd_rust_packet_get_type(&state, &services) == 1);
 	CHECK(openttd_rust_packet_parse_size(&state) && state.position == 2);
+	CHECK(openttd_rust_packet_prepare_to_read(&state, &services) && state.position == 2);
 	CHECK(openttd_rust_packet_recv_uint8(&state, &services) == 1);
 	CHECK(openttd_rust_packet_recv_uint16(&state, &services) == 0x0201);
 	CHECK(openttd_rust_packet_transfer_amount(&state, 2) == 2);
@@ -372,14 +374,7 @@ static void PacketState()
 	CHECK(state.position == 5);
 	openttd_rust_packet_transfer_commit(&state, 65537);
 	CHECK(state.position == 6);
-	openttd_rust_packet_finish_read(&state, 65537);
-	CHECK(state.position == 7);
-	OpenTTDPacketFrame frame;
-	CHECK(openttd_rust_packet_frame(2, 8, 2, &frame) && frame.message == 4 && frame.payload == 4);
-	CHECK(!openttd_rust_packet_frame(2, 4, 2, &frame));
-	CHECK(!openttd_rust_packet_can_read(&state, &services, 3, true) && quit);
-	openttd_rust_packet_finish_send(&state);
-	CHECK(state.position == 0);
+	CHECK(!openttd_rust_packet_can_read(&state, &services, 4, true) && quit);
 	openttd_rust_packet_destroy(&state);
 	std::printf("packet owned storage, typed binary reads and native cursor transitions passed\n");
 }

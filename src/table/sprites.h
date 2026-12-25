@@ -225,8 +225,6 @@ static const uint16_t TWOCCMAP_SPRITE_COUNT = 256;
 /** shore tiles - action 05-0D */
 static const SpriteID SPR_SHORE_BASE                  = SPR_2CCMAP_BASE + TWOCCMAP_SPRITE_COUNT;
 static const uint16_t SHORE_SPRITE_COUNT = 18;
-static const SpriteID SPR_ORIGINALSHORE_START         = 4062;
-static const SpriteID SPR_ORIGINALSHORE_END           = 4069;
 
 static const SpriteID SPR_AIRPORTX_BASE     = SPR_SHORE_BASE + SHORE_SPRITE_COUNT; // The sprites used for other airport angles
 static const SpriteID SPR_NEWAIRPORT_TARMAC = SPR_AIRPORTX_BASE;
@@ -1004,8 +1002,6 @@ static const SpriteID SPR_VEH_BUS_SIDE_VIEW = 3098;
 
 /* Rotor sprite numbers */
 static const SpriteID SPR_ROTOR_STOPPED   = 3901;
-static const SpriteID SPR_ROTOR_MOVING_1  = 3902;
-static const SpriteID SPR_ROTOR_MOVING_3  = 3904;
 
 /* Town/house sprites */
 static const SpriteID SPR_LIFT = 1443;
@@ -1070,27 +1066,6 @@ static const SpriteID SPR_CNST2_SHOPOFFICE_0F                 = 1465;
 static const SpriteID SPR_BUILD_SHOPOFFICE_0F                 = 1466;
 static const SpriteID SPR_GRND_HOUSE_TOY1                     = 4675;
 static const SpriteID SPR_GRND_HOUSE_TOY2                     = 4676;
-
-/* Easter egg/disaster sprites */
-static const SpriteID SPR_BLIMP                  = 3905; // Zeppelin
-static const SpriteID SPR_BLIMP_CRASHING         = 3906;
-static const SpriteID SPR_BLIMP_CRASHED          = 3907;
-static const SpriteID SPR_UFO_SMALL_SCOUT        = 3908; // XCOM - UFO Defense
-static const SpriteID SPR_UFO_SMALL_SCOUT_DARKER = 3909;
-static const SpriteID SPR_SUB_SMALL_NE           = 3910; // Silent Service
-static const SpriteID SPR_SUB_SMALL_SE           = 3911;
-static const SpriteID SPR_SUB_SMALL_SW           = 3912;
-static const SpriteID SPR_SUB_SMALL_NW           = 3913;
-static const SpriteID SPR_SUB_LARGE_NE           = 3914;
-static const SpriteID SPR_SUB_LARGE_SE           = 3915;
-static const SpriteID SPR_SUB_LARGE_SW           = 3916;
-static const SpriteID SPR_SUB_LARGE_NW           = 3917;
-static const SpriteID SPR_F_15                   = 3918; // F-15 Strike Eagle
-static const SpriteID SPR_F_15_FIRING            = 3919;
-static const SpriteID SPR_UFO_HARVESTER          = 3920; // XCOM - UFO Defense
-static const SpriteID SPR_XCOM_SKYRANGER         = 3921;
-static const SpriteID SPR_AH_64A                 = 3922; // Gunship
-static const SpriteID SPR_AH_64A_FIRING          = 3923;
 
 /* main_gui.cpp */
 static const SpriteID SPR_IMG_TERRAFORM_UP    = 694;
@@ -1171,130 +1146,7 @@ static const SpriteID SPR_IT_TOY_FACTORY_ROBOT        = 4720;
 static const SpriteID SPR_IT_POWER_PLANT_TRANSFORMERS = 2054;
 
 /* small icons of cargo available in station waiting*/
-static const SpriteID SPR_CARGO_PASSENGERS            = 4297;
-static const SpriteID SPR_CARGO_COAL                  = 4298;
-static const SpriteID SPR_CARGO_MAIL                  = 4299;
-static const SpriteID SPR_CARGO_OIL                   = 4300;
-static const SpriteID SPR_CARGO_LIVESTOCK             = 4301;
 static const SpriteID SPR_CARGO_GOODS                 = 4302;
-static const SpriteID SPR_CARGO_GRAIN                 = 4303;  // shared sprite with SPR_CARGO_WHEAT, SPR_CARGO_MAIZE
-static const SpriteID SPR_CARGO_WHEAT                 = 4303;  // shared sprite with SPR_CARGO_GRAIN, SPR_CARGO_MAIZE
-static const SpriteID SPR_CARGO_MAIZE                 = 4303;  // shared sprite with SPR_CARGO_GRAIN, SPR_CARGO_WHEAT
-static const SpriteID SPR_CARGO_WOOD                  = 4304;
-static const SpriteID SPR_CARGO_IRON_ORE              = 4305;
-static const SpriteID SPR_CARGO_STEEL                 = 4306;
-static const SpriteID SPR_CARGO_VALUABLES             = 4307;  // shared between temperate and arctic ( SPR_CARGO_GOLD )
-static const SpriteID SPR_CARGO_GOLD                  = 4307;  // shared between temperate and arctic ( SPR_CARGO_VALUABLES )
-static const SpriteID SPR_CARGO_FRUIT                 = 4308;
-static const SpriteID SPR_CARGO_COPPER_ORE            = 4309;
-static const SpriteID SPR_CARGO_WATER                 = 4310;  // shared between desert and toyland ( SPR_CARGO_COLA )
-static const SpriteID SPR_CARGO_COLA                  = 4310;  // shared between desert and toyland ( SPR_CARGO_WATER )
-static const SpriteID SPR_CARGO_DIAMONDS              = 4311;
-static const SpriteID SPR_CARGO_FOOD                  = 4312;
-static const SpriteID SPR_CARGO_PAPER                 = 4313;
-static const SpriteID SPR_CARGO_RUBBER                = 4314;
-static const SpriteID SPR_CARGO_SWEETS                = 4315;
-static const SpriteID SPR_CARGO_SUGAR                 = 4316;
-static const SpriteID SPR_CARGO_TOYS                  = 4317;
-static const SpriteID SPR_CARGO_CANDYFLOSS            = 4318;
-static const SpriteID SPR_CARGO_FIZZY_DRINKS          = 4319;
-static const SpriteID SPR_CARGO_TOFFEE                = 4320;
-static const SpriteID SPR_CARGO_BUBBLES               = 4321;
-static const SpriteID SPR_CARGO_PLASTIC               = 4322;
-static const SpriteID SPR_CARGO_BATTERIES             = 4323;
-static const SpriteID SPR_CARGO_NOTHING               = SPR_ASCII_SPACE; // Placeholder for void cargo slots.
-
-/* Effect vehicles */
-static const SpriteID SPR_BULLDOZER_NE = 1416;
-static const SpriteID SPR_BULLDOZER_SE = 1417;
-static const SpriteID SPR_BULLDOZER_SW = 1418;
-static const SpriteID SPR_BULLDOZER_NW = 1419;
-
-static const SpriteID SPR_SMOKE_0 = 2040;
-static const SpriteID SPR_SMOKE_1 = 2041;
-static const SpriteID SPR_SMOKE_2 = 2042;
-static const SpriteID SPR_SMOKE_3 = 2043;
-static const SpriteID SPR_SMOKE_4 = 2044;
-
-static const SpriteID SPR_DIESEL_SMOKE_0 = 3073;
-static const SpriteID SPR_DIESEL_SMOKE_1 = 3074;
-static const SpriteID SPR_DIESEL_SMOKE_2 = 3075;
-static const SpriteID SPR_DIESEL_SMOKE_3 = 3076;
-static const SpriteID SPR_DIESEL_SMOKE_4 = 3077;
-static const SpriteID SPR_DIESEL_SMOKE_5 = 3078;
-
-static const SpriteID SPR_STEAM_SMOKE_0 = 3079;
-static const SpriteID SPR_STEAM_SMOKE_1 = 3080;
-static const SpriteID SPR_STEAM_SMOKE_2 = 3081;
-static const SpriteID SPR_STEAM_SMOKE_3 = 3082;
-static const SpriteID SPR_STEAM_SMOKE_4 = 3083;
-
-static const SpriteID SPR_ELECTRIC_SPARK_0 = 3084;
-static const SpriteID SPR_ELECTRIC_SPARK_1 = 3085;
-static const SpriteID SPR_ELECTRIC_SPARK_2 = 3086;
-static const SpriteID SPR_ELECTRIC_SPARK_3 = 3087;
-static const SpriteID SPR_ELECTRIC_SPARK_4 = 3088;
-static const SpriteID SPR_ELECTRIC_SPARK_5 = 3089;
-
-static const SpriteID SPR_CHIMNEY_SMOKE_0 = 3701;
-static const SpriteID SPR_CHIMNEY_SMOKE_1 = 3702;
-static const SpriteID SPR_CHIMNEY_SMOKE_2 = 3703;
-static const SpriteID SPR_CHIMNEY_SMOKE_3 = 3704;
-static const SpriteID SPR_CHIMNEY_SMOKE_4 = 3705;
-static const SpriteID SPR_CHIMNEY_SMOKE_5 = 3706;
-static const SpriteID SPR_CHIMNEY_SMOKE_6 = 3707;
-static const SpriteID SPR_CHIMNEY_SMOKE_7 = 3708;
-
-static const SpriteID SPR_EXPLOSION_LARGE_0 = 3709;
-static const SpriteID SPR_EXPLOSION_LARGE_1 = 3710;
-static const SpriteID SPR_EXPLOSION_LARGE_2 = 3711;
-static const SpriteID SPR_EXPLOSION_LARGE_3 = 3712;
-static const SpriteID SPR_EXPLOSION_LARGE_4 = 3713;
-static const SpriteID SPR_EXPLOSION_LARGE_5 = 3714;
-static const SpriteID SPR_EXPLOSION_LARGE_6 = 3715;
-static const SpriteID SPR_EXPLOSION_LARGE_7 = 3716;
-static const SpriteID SPR_EXPLOSION_LARGE_8 = 3717;
-static const SpriteID SPR_EXPLOSION_LARGE_9 = 3718;
-static const SpriteID SPR_EXPLOSION_LARGE_A = 3719;
-static const SpriteID SPR_EXPLOSION_LARGE_B = 3720;
-static const SpriteID SPR_EXPLOSION_LARGE_C = 3721;
-static const SpriteID SPR_EXPLOSION_LARGE_D = 3722;
-static const SpriteID SPR_EXPLOSION_LARGE_E = 3723;
-static const SpriteID SPR_EXPLOSION_LARGE_F = 3724;
-
-static const SpriteID SPR_EXPLOSION_SMALL_0 = 3725;
-static const SpriteID SPR_EXPLOSION_SMALL_1 = 3726;
-static const SpriteID SPR_EXPLOSION_SMALL_2 = 3727;
-static const SpriteID SPR_EXPLOSION_SMALL_3 = 3728;
-static const SpriteID SPR_EXPLOSION_SMALL_4 = 3729;
-static const SpriteID SPR_EXPLOSION_SMALL_5 = 3730;
-static const SpriteID SPR_EXPLOSION_SMALL_6 = 3731;
-static const SpriteID SPR_EXPLOSION_SMALL_7 = 3732;
-static const SpriteID SPR_EXPLOSION_SMALL_8 = 3733;
-static const SpriteID SPR_EXPLOSION_SMALL_9 = 3734;
-static const SpriteID SPR_EXPLOSION_SMALL_A = 3735;
-static const SpriteID SPR_EXPLOSION_SMALL_B = 3736;
-
-static const SpriteID SPR_BREAKDOWN_SMOKE_0 = 3737;
-static const SpriteID SPR_BREAKDOWN_SMOKE_1 = 3738;
-static const SpriteID SPR_BREAKDOWN_SMOKE_2 = 3739;
-static const SpriteID SPR_BREAKDOWN_SMOKE_3 = 3740;
-
-static const SpriteID SPR_BUBBLE_0 = 4748;
-static const SpriteID SPR_BUBBLE_1 = 4749;
-static const SpriteID SPR_BUBBLE_2 = 4750;
-static const SpriteID SPR_BUBBLE_GENERATE_0 = 4751;
-static const SpriteID SPR_BUBBLE_GENERATE_1 = 4752;
-static const SpriteID SPR_BUBBLE_GENERATE_2 = 4753;
-static const SpriteID SPR_BUBBLE_GENERATE_3 = 4754;
-static const SpriteID SPR_BUBBLE_BURST_0 = 4755;
-static const SpriteID SPR_BUBBLE_BURST_1 = 4756;
-static const SpriteID SPR_BUBBLE_BURST_2 = 4757;
-static const SpriteID SPR_BUBBLE_ABSORB_0 = 4758;
-static const SpriteID SPR_BUBBLE_ABSORB_1 = 4759;
-static const SpriteID SPR_BUBBLE_ABSORB_2 = 4760;
-static const SpriteID SPR_BUBBLE_ABSORB_3 = 4761;
-static const SpriteID SPR_BUBBLE_ABSORB_4 = 4762;
 
 /* Electrified rail build menu */
 static const SpriteID SPR_BUILD_NS_ELRAIL = SPR_ELRAIL_BASE + 36;

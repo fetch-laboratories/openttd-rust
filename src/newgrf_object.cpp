@@ -21,7 +21,7 @@
 #include "tile_cmd.h"
 #include "town.h"
 #include "water.h"
-#include "newgrf_animation_base.h"
+#include "viewport_func.h"
 #include "rust/services_object.h"
 
 #include "table/strings.h"

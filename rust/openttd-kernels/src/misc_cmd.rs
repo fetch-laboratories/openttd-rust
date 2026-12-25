@@ -12,10 +12,6 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LoanCommand(u8);
 crate::enum_type::impl_underlying!(LoanCommand, u8);
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class LoanCommand` (misc_cmd.h)"
-)]
 impl LoanCommand {
     /// One `LOAN_INTERVAL`.
     pub const Interval: Self = Self(0);

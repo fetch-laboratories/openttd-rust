@@ -40,10 +40,6 @@ impl NetworkRecvStatus {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ClientPoolID(u16);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (network/network_type.h)"
-)]
 impl ClientPoolID {
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);
@@ -58,10 +54,6 @@ impl ClientPoolID {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AdminID(u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (network/network_type.h)"
-)]
 impl AdminID {
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);

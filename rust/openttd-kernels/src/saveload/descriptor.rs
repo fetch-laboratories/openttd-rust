@@ -323,6 +323,25 @@ pub(crate) trait StructHandler: Sync {
     fn load_description(&self) -> &LoadDescription;
 }
 
+/// The three methods of a [`StructHandler`] that name its tables: its description, its
+/// pre-header description and the [`LoadDescription`] that is its first member.
+macro_rules! tables {
+    ($description:expr, $compat:expr) => {
+        fn description(&self) -> &'static [$crate::saveload::descriptor::SaveLoad] {
+            $description
+        }
+
+        fn compat_description(&self) -> &'static [$crate::saveload::descriptor::SaveLoadCompat] {
+            $compat
+        }
+
+        fn load_description(&self) -> &$crate::saveload::descriptor::LoadDescription {
+            &self.0
+        }
+    };
+}
+pub(super) use tables;
+
 /// `SaveLoadHandler::load_description`: the description a table header last built for the
 /// handler's struct, replaced by each header read that completes, so that each load uses
 /// its own file's fields and field order. It is process-wide, as the handler is.

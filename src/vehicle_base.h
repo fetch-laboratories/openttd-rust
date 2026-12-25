@@ -30,9 +30,6 @@
 #include "saveload/saveload.h"
 #include "timer/timer_game_calendar.h"
 
-const uint TILE_AXIAL_DISTANCE = 192;  // Logical length of the tile in any DiagDirection used in vehicle movement.
-const uint TILE_CORNER_DISTANCE = 128;  // Logical length of the tile corner crossing in any non-diagonal direction used in vehicle movement.
-
 /** Vehicle state bits in #Vehicle::vehstatus. */
 enum class VehState : uint8_t {
 	Hidden         = 0, ///< Vehicle is not visible.
@@ -45,26 +42,6 @@ enum class VehState : uint8_t {
 	Crashed        = 7, ///< Vehicle is crashed.
 };
 using VehStates = EnumBitSet<VehState, uint8_t>;
-
-/** Bit numbers used to indicate which of the #NewGRFCache values are valid. */
-enum NewGRFCacheValidValues : uint8_t {
-	NCVV_POSITION_CONSIST_LENGTH   = 0, ///< This bit will be set if the NewGRF var 40 currently stored is valid.
-	NCVV_POSITION_SAME_ID_LENGTH   = 1, ///< This bit will be set if the NewGRF var 41 currently stored is valid.
-	NCVV_CONSIST_CARGO_INFORMATION = 2, ///< This bit will be set if the NewGRF var 42 currently stored is valid.
-	NCVV_COMPANY_INFORMATION       = 3, ///< This bit will be set if the NewGRF var 43 currently stored is valid.
-	NCVV_POSITION_IN_VEHICLE       = 4, ///< This bit will be set if the NewGRF var 4D currently stored is valid.
-	NCVV_END,                           ///< End of the bits.
-};
-
-/** Models for spawning visual effects. */
-enum VisualEffectSpawnModel : uint8_t {
-	VESM_NONE              = 0, ///< No visual effect
-	VESM_STEAM,                 ///< Steam model
-	VESM_DIESEL,                ///< Diesel model
-	VESM_ELECTRIC,              ///< Electric model
-
-	VESM_END
-};
 
 /**
  * Enum to handle ground vehicle subtypes.
@@ -118,38 +95,8 @@ extern VehiclePool _vehicle_pool;
 struct GroundVehicleCache;
 struct GRFFile;
 
-/**
- * Simulated cargo type and capacity for prediction of future links.
- */
-struct RefitDesc {
-	CargoType cargo;    ///< Cargo type the vehicle will be carrying.
-	uint16_t capacity;  ///< Capacity the vehicle will have.
-	uint16_t remaining; ///< Capacity remaining from before the previous refit.
-	RefitDesc(CargoType cargo, uint16_t capacity, uint16_t remaining) :
-			cargo(cargo), capacity(capacity), remaining(remaining) {}
-};
-
-/**
- * Structure to return information about the closest depot location,
- * and whether it could be found.
- */
-struct ClosestDepot {
-	TileIndex location = INVALID_TILE;
-	DestinationID destination{}; ///< The DestinationID as used for orders.
-	bool reverse = false;
-	bool found = false;
-
-	ClosestDepot() = default;
-
-	ClosestDepot(TileIndex location, DestinationID destination, bool reverse = false) :
-		location(location), destination(destination), reverse(reverse), found(true) {}
-};
-
 /** %Vehicle data structure. */
 struct Vehicle : VehiclePool::PoolItem<&_vehicle_pool>, BaseVehicle {
-private:
-	typedef std::list<RefitDesc> RefitList;
-
 public:
 	std::string_view GetName() const { return RustBytesView(this->Record().name); } ///< Name of vehicle, a view of the record's until its next store.
 	void SetName(std::string_view text) { RustBytesAssign(this->Record().name, text); }
@@ -172,7 +119,6 @@ public:
 	inline void SetDirection(Direction direction) { this->record->direction = direction; }
 	inline Owner GetOwner() const { return Owner{this->record->owner}; } ///< Which company owns the vehicle?
 	inline EngineID GetEngineType() const { return EngineID{this->record->engine_type}; } ///< The type of engine used for this vehicle.
-	inline void SetEngineType(EngineID engine) { this->record->engine_type = engine.base(); }
 	inline StationID GetLastStationVisited() const { return StationID{this->record->last_station_visited}; } ///< The last station we stopped at.
 	inline void SetLastStationVisited(StationID station) { this->record->last_station_visited = station.base(); }
 	inline VehStates GetVehStatus() const { return VehStates{this->record->vehstatus}; } ///< Status.
@@ -185,21 +131,14 @@ public:
 	 * trip_occupancy, load_unload_ticks, colourmap, cargo_payment, fill_percent_te_id and
 	 * the sprite cache's sprite_seq. */
 	inline Money GetProfitThisYear() const { return this->record->profit_this_year; } ///< Profit this year << 8, low 8 bits are fract.
-	inline void SetProfitThisYear(Money profit) { this->record->profit_this_year = profit.base(); }
 	inline Money GetProfitLastYear() const { return this->record->profit_last_year; } ///< Profit last year << 8, low 8 bits are fract.
-	inline void SetProfitLastYear(Money profit) { this->record->profit_last_year = profit.base(); }
 	inline Money GetValue() const { return this->record->value; } ///< Value of the vehicle.
 	inline TimerGameCalendar::Year GetBuildYear() const { return TimerGameCalendar::Year{this->record->build_year}; } ///< Year the vehicle has been built.
-	inline void SetBuildYear(TimerGameCalendar::Year year) { this->record->build_year = year.base(); }
 	inline TimerGameCalendar::Date GetAge() const { return TimerGameCalendar::Date{this->record->age}; } ///< Age in calendar days.
 	inline TimerGameEconomy::Date GetEconomyAge() const { return TimerGameEconomy::Date{this->record->economy_age}; } ///< Age in economy days.
 	inline TimerGameCalendar::Date GetMaxAge() const { return TimerGameCalendar::Date{this->record->max_age}; } ///< Maximum age.
 	/** Last economy date the vehicle had a service at a depot. */
 	inline TimerGameEconomy::Date GetDateOfLastService() const { return TimerGameEconomy::Date{this->record->date_of_last_service}; }
-	inline void SetDateOfLastService(TimerGameEconomy::Date date) { this->record->date_of_last_service = date.base(); }
-	/** Last calendar date the vehicle had a service at a depot, unchanged by the date cheat to protect against unsafe NewGRF behavior. */
-	inline TimerGameCalendar::Date GetDateOfLastServiceNewGRF() const { return TimerGameCalendar::Date{this->record->date_of_last_service_newgrf}; }
-	inline void SetDateOfLastServiceNewGRF(TimerGameCalendar::Date date) { this->record->date_of_last_service_newgrf = date.base(); }
 	/** Triggers to be yet matched before rerandomizing the random bits. */
 	inline VehicleRandomTriggers GetWaitingRandomTriggers() const { return VehicleRandomTriggers{this->record->waiting_random_triggers}; }
 	inline void SetWaitingRandomTriggers(VehicleRandomTriggers triggers) { this->record->waiting_random_triggers = triggers.base(); }
@@ -207,7 +146,6 @@ public:
 	inline StationID GetLastLoadingStation() const { return StationID{this->record->last_loading_station}; }
 	inline void SetLastLoadingStation(StationID station) { this->record->last_loading_station = station.base(); }
 	inline GroupID GetGroupID() const { return GroupID{this->record->group_id}; } ///< Index of group Pool array.
-	inline void SetGroupID(GroupID group) { this->record->group_id = group.base(); }
 
 	mutable Rect coord{}; ///< NOSAVE: Graphical bounding box of the vehicle, i.e. what to redraw on moves.
 
@@ -227,11 +165,9 @@ public:
 	inline OrderList *GetOrderList() const { return this->record->orders->orders; } ///< Pointer to the order list for this vehicle.
 	inline void SetOrderList(OrderList *list) { this->record->orders->orders = list; }
 	inline VehicleFlags GetVehicleFlags() const { return VehicleFlags{this->record->consist->vehicle_flags}; } ///< Used for gradual loading and other miscellaneous things (@see VehicleFlags enum)
-	inline void SetVehicleFlags(VehicleFlags flags) { this->record->consist->vehicle_flags = flags.base(); }
 
 	/** The interval for (automatic) servicing; either in days or %. */
 	inline uint16_t GetServiceInterval() const { return this->record->consist->service_interval; }
-	inline void SetServiceInterval(uint16_t interval) { this->record->consist->service_interval = interval; }
 
 	mutable MutableSpriteCache sprite_cache{}; ///< Cache of sprites and values related to recalculating them, see #MutableSpriteCache
 
@@ -260,59 +196,6 @@ public:
 	 * for this vehicle.
 	 */
 	virtual void UpdateDeltaXY() {}
-
-	/**
-	 * Determines the effective direction-specific vehicle movement speed.
-	 *
-	 * This method belongs to the old vehicle movement method:
-	 * A vehicle moves a step every 256 progress units.
-	 * The vehicle speed is scaled by 3/4 when moving in X or Y direction due to the longer distance.
-	 *
-	 * However, this method is slightly wrong in corners, as the leftover progress is not scaled correctly
-	 * when changing movement direction. #GetAdvanceSpeed() and #GetAdvanceDistance() are better wrt. this.
-	 *
-	 * @param speed Direction-independent unscaled speed.
-	 * @return speed scaled by movement direction. 256 units are required for each movement step.
-	 */
-	inline uint GetOldAdvanceSpeed(uint speed)
-	{
-		return (this->GetDirection() & 1) ? speed : speed * 3 / 4;
-	}
-
-	/**
-	 * Determines the effective vehicle movement speed.
-	 *
-	 * Together with #GetAdvanceDistance() this function is a replacement for #GetOldAdvanceSpeed().
-	 *
-	 * A vehicle progresses independent of it's movement direction.
-	 * However different amounts of "progress" are needed for moving a step in a specific direction.
-	 * That way the leftover progress does not need any adaption when changing movement direction.
-	 *
-	 * @param speed Direction-independent unscaled speed.
-	 * @return speed, scaled to match #GetAdvanceDistance().
-	 */
-	static inline uint GetAdvanceSpeed(uint speed)
-	{
-		return speed * 3 / 4;
-	}
-
-	/**
-	 * Determines the vehicle "progress" needed for moving a step.
-	 *
-	 * Together with #GetAdvanceSpeed() this function is a replacement for #GetOldAdvanceSpeed().
-	 *
-	 * @return distance to drive for a movement step on the map.
-	 */
-	inline uint GetAdvanceDistance()
-	{
-		return (this->GetDirection() & 1) ? TILE_AXIAL_DISTANCE : TILE_CORNER_DISTANCE * 2;
-	}
-
-	/**
-	 * Sets the expense type associated to this vehicle type
-	 * @param income whether this is income or (running) expenses of the vehicle
-	 */
-	virtual ExpensesType GetExpenseType([[maybe_unused]] bool income) const { return EXPENSES_OTHER; }
 
 	/**
 	 * Play the sound associated with leaving the station
@@ -376,11 +259,6 @@ public:
 	 */
 	virtual int GetDisplayMaxSpeed() const { return 0; }
 
-	/**
-	 * Calculates the maximum speed of the vehicle under its current conditions.
-	 * @return Current maximum speed in native units.
-	 */
-	virtual int GetCurrentMaxSpeed() const { return 0; }
 
 	/**
 	 * Gets the running cost of a vehicle
@@ -527,12 +405,6 @@ public:
 		return v;
 	}
 
-	/**
-	 * Get the first order of the vehicles order list.
-	 * @return first order of order list.
-	 */
-	inline const Order *GetFirstOrder() const { return (this->GetOrderList() == nullptr) ? nullptr : this->GetOrder(this->GetOrderList()->GetFirstOrder()); }
-
 	inline std::span<const Order> Orders() const
 	{
 		if (this->GetOrderList() == nullptr) return {};
@@ -581,21 +453,6 @@ public:
 	 */
 	inline VehicleOrderID GetNumManualOrders() const { return (this->GetOrderList() == nullptr) ? 0 : this->GetOrderList()->GetNumManualOrders(); }
 
-	/**
-	 * Get the next station the vehicle will stop at.
-	 * @return ID of the next station the vehicle will stop at or StationID::Invalid().
-	 */
-	inline void GetNextStoppingStation(std::vector<StationID> &next_station) const
-	{
-		if (this->GetOrderList() == nullptr) return;
-		this->GetOrderList()->GetNextStoppingStation(next_station, this);
-	}
-
-	bool NeedsAutorenewing(const Company *c, bool use_renew_setting = true) const;
-
-	bool NeedsServicing() const;
-	bool NeedsAutomaticServicing() const;
-
 	virtual void SetDestTile(TileIndex tile) { this->StoreDestTile(tile); }
 
 	void UpdatePosition();
@@ -607,32 +464,8 @@ public:
 
 	inline bool ServiceIntervalIsPercent() const { return this->GetVehicleFlags().Test(VehicleFlag::ServiceIntervalIsPercent); }
 
-	inline void SetServiceIntervalIsCustom(bool on) { this->SetVehicleFlags(this->GetVehicleFlags().Set(VehicleFlag::ServiceIntervalIsCustom, on)); }
-
-	inline void SetServiceIntervalIsPercent(bool on) { this->SetVehicleFlags(this->GetVehicleFlags().Set(VehicleFlag::ServiceIntervalIsPercent, on)); }
-
 	bool IsWaitingForUnbunching() const;
 public:
-	/**
-	 * Increments cur_implicit_order_index, keeps care of the wrap-around and invalidates the GUI.
-	 * cur_real_order_index is incremented as well, if needed.
-	 * Note: current_order is not invalidated.
-	 */
-	void IncrementImplicitOrderIndex()
-	{
-	openttd_rust_increment_implicit(this->record, &GetRustOrdersLeaves());
-}
-
-	/**
-	 * Advanced cur_real_order_index to the next real order, keeps care of the wrap-around and invalidates the GUI.
-	 * cur_implicit_order_index is incremented as well, if it was equal to cur_real_order_index, i.e. cur_real_order_index is skipped
-	 * but not any implicit orders.
-	 * Note: current_order is not invalidated.
-	 */
-	void IncrementRealOrderIndex()
-	{
-	openttd_rust_increment_real(this->record, &GetRustOrdersLeaves());
-}
 
 	/**
 	 * Returns order 'index' of a vehicle or nullptr when it doesn't exists
@@ -642,15 +475,6 @@ public:
 	inline Order *GetOrder(int index) const
 	{
 		return (this->GetOrderList() == nullptr) ? nullptr : this->GetOrderList()->GetOrderAt(index);
-	}
-
-	/**
-	 * Returns the last order of a vehicle, or nullptr if it doesn't exists
-	 * @return last order of a vehicle, if available
-	 */
-	inline const Order *GetLastOrder() const
-	{
-		return (this->GetOrderList() == nullptr) ? nullptr : this->GetOrderList()->GetOrderAt(this->GetOrderList()->GetLastOrder());
 	}
 
 	/**
@@ -710,17 +534,6 @@ public:
 	{
 		const Vehicle *v = this;
 		while (v->IsArticulatedPart()) v = v->Previous();
-		return v;
-	}
-
-	/**
-	 * Get the last part of an articulated engine.
-	 * @return Last part of the engine.
-	 */
-	inline Vehicle *GetLastEnginePart()
-	{
-		Vehicle *v = this;
-		while (v->HasArticulatedPart()) v = v->GetNextArticulatedPart();
 		return v;
 	}
 
@@ -818,12 +631,6 @@ struct SpecializedVehicle : public Vehicle {
 	 * @return First part of the engine.
 	 */
 	inline const T *GetFirstEnginePart() const { return (const T *)this->Vehicle::GetFirstEnginePart(); }
-
-	/**
-	 * Get the last part of an articulated engine.
-	 * @return Last part of the engine.
-	 */
-	inline T *GetLastEnginePart() { return (T *)this->Vehicle::GetLastEnginePart(); }
 
 	/**
 	 * Get the next real (non-articulated part) vehicle in the consist.

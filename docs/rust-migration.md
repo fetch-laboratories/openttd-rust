@@ -6,7 +6,7 @@ Local builds, checks, and harness. CI: [ci.md](ci.md).
 
 - Fork/`origin`: `https://github.com/fetch-laboratories/openttd-rust`; `upstream`: `https://github.com/OpenTTD/OpenTTD.git`; branch: `rust-migration`.
 - Original: OpenTTD 15.3 (`14ec60f248547d4d062a1160f0fc26d742319888`, `migration/baseline.json`). Reference: `.local/reference/openttd`, `.local/build-reference` (main checkout). Candidate: `build-rust/openttd-rust`.
-- Crates: `openttd-core`, `openttd-kernels` (staticlib), `openttd-strgen` (string IDs).
+- Crates: `openttd-core`, `openttd-crypto` (network auth/encryption), `openttd-kernels` (staticlib), `openttd-strgen` (string IDs).
 - Read original: `python3 tools/migration.py original show FILE[:A-B] | grep PATTERN [PATH ...] | path`. Direct CMake needs `git fetch --no-tags --depth=1 origin 14ec60f248547d4d062a1160f0fc26d742319888`.
 
 ## Prerequisites and host
@@ -35,7 +35,7 @@ Via `python3 tools/migration.py <cmd>` unless noted:
 | `tools/git_hooks.py install` | Install Git hooks. |
 
 - An ordinary local build compiles the candidate's C and C++ with line tables alone (`-g1`): stacks and sanitizer reports keep file and line, GCC emits the same code, and each compile takes about 20% less CPU. Speed counts (`--instructions`), `tools`, CI and the reference keep CMake's `-g` (#1438).
-- `cargo test` runs each Rust test in a process of its own: `.cargo/config.toml` makes [`tools/test_processes.py`](../tools/test_processes.py) the runner (#1440). Run a test binary by hand with `--exact NAME`; run whole, its tests share one process and can race.
+- `cargo test` runs each Rust test in a process of its own: `.cargo/config.toml` makes [`tools/test_processes.py`](../tools/test_processes.py) the runner (#1440). Run a test binary by hand with `--exact NAME`; run whole, its tests share one process and can race. The runner marks each such process with `OPENTTD_TEST_PROCESS_ISOLATED=1`, where `isolate_test!` (`services_assert.rs`) binds a test's assertion policy in place; without the mark it starts a child for the test.
 - Run candidate with `./build-rust/openttd-rust -X`. `openttd-strgen` generates `table::strings`, checked against C++ `table/strings.h`.
 - Targets ([ADR 0044](adr/0044-supported-targets-no-releases.md)): Linux x86-64, [Windows MSVC](#windows-msvc); no cross-compilation.
 
@@ -60,8 +60,8 @@ Length/nesting/complexity are unmeasured. Use `--write` on failing ratchets or `
 
 - Path: `migration/cleanup-records/<branch with / as ->.json` (enforced by `cleanup_contract.py`/`lint-policy.py`); merged files are inert and retired via `lint-policy.py --retire-records`.
 - Exempt from JSON records (module-level suppressions remain forbidden):
-  - Item-scoped `allow`/`expect` on `non_upper_case_globals`, `cast_possible_truncation`, `cast_possible_wrap`, or `cast_sign_loss` when `reason` names the preserved original.
-  - Item-scoped `#[expect(unsafe_code, reason = "...")]` with a non-empty `reason` below module level.
+  - Item-scoped `allow`/`expect` on `cast_possible_truncation`, `cast_possible_wrap`, or `cast_sign_loss` when `reason` names the preserved original.
+  - Item-scoped `#[expect(unsafe_code, reason = "...")]` with a non-empty `reason` below module level. In a `macro_rules!` body the item is the macro.
 - `#[allow(unsafe_code)]`, other suppressions, carries, and growth exceptions keep JSON records (`expect` is keyed as `allow`). Acceptances for non-exempt records (`#[allow(unsafe_code)]`, other suppressions, growth exceptions; carries need none) use a `cleanup-acceptance` fence with a 40-char `head` SHA; wording-field edits keep validity, and `#[allow(unsafe_code)]` requires the item body (sans comments) unchanged. Unaccepted records print `pending review`, pass PR/requested runs, and block merge queue / `ci.py enqueue`.
 - Exception to the line above: no record admits a new `#[allow(unsafe_code)]`, so its body rule there has no use any more (#1471). Write the exempt `#[expect(unsafe_code, reason = "...")]`; an old `allow` converts to it without a record.
 

@@ -157,7 +157,6 @@ fn context(version: u8) -> Ctx {
 #[expect(unsafe_code, reason = "reads the test's own caches")]
 fn the_attachment_callback_allows_or_names_its_error() {
     crate::newgrf_commons::callback_tests::with_config(GRFID, GRFBugs::EMPTY, || {
-        let _lock = crate::newgrf_spritegroup::temp_store_lock();
         let services = crate::newgrf_text::test_services();
         crate::newgrf_text::clean_up_strings();
         let add = |stringid, text: &[u8]| {
