@@ -27,6 +27,7 @@ const MIN_OPUS_FILE_SIZE: usize = 57;
 /// It is recommended that this be large enough for at least 120 ms of data at 48 kHz per channel (5760 values per channel).
 /// Smaller buffers will simply return less data, possibly consuming more memory to buffer the data internally.
 const DECODE_BUFFER_SAMPLES: usize = 5760 * 2;
+const DECODE_BUFFER_BYTES: usize = DECODE_BUFFER_SAMPLES * size_of::<i16>();
 
 /// `AutoRelease<OggOpusFile, op_free>`: an open stream, which reads the bytes it borrows until it
 /// is freed.
@@ -135,7 +136,11 @@ pub(super) fn load(
     };
 
     let mut buffer = vec![0; DECODE_BUFFER_SAMPLES];
+    let mut datapos = 0;
     loop {
+        // The room stays allocated after a failure, and the framerate window counts it.
+        data.resize(datapos + DECODE_BUFFER_BYTES, 0);
+
         let (read, link_index) = of.read(&mut buffer);
         if read == 0 {
             break;
@@ -157,13 +162,19 @@ pub(super) fn load(
             return false;
         }
 
-        data.extend(buffer[..read].iter().flat_map(|value| value.to_ne_bytes()));
+        for value in &buffer[..read] {
+            data[datapos..][..size_of::<i16>()].copy_from_slice(&value.to_ne_bytes());
+            datapos += size_of::<i16>();
+        }
     }
 
     // OpusFile always decodes at 48kHz.
     sound.channels = 1;
     sound.bits_per_sample = OPUS_SAMPLE_BITS;
     sound.rate = OPUS_SAMPLE_RATE;
+
+    // We resized by DECODE_BUFFER_BYTES just before finally reading zero bytes, undo this.
+    data.truncate(datapos);
 
     true
 }
