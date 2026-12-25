@@ -796,7 +796,7 @@ class PortMetricsTests(unittest.TestCase):
             "\n".join(
                 (
                     "#[unsafe(no_mangle)]",
-                    "#[allow(unsafe_code)]",
+                    '#[expect(\n    unsafe_code,\n    reason = "reads [x]"\n)]',
                     'pub(crate) unsafe extern "C" fn openttd_rust_call() {}',
                     "#[no_mangle]",
                     'extern "C" fn openttd_rust_old() {}',

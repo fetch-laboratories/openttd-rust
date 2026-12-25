@@ -148,6 +148,49 @@ class OrphanTests(unittest.TestCase):
         self.assertTrue(ORPHANS.declares("\nbool Live(int x);", "Live", typed=True))
         self.assertTrue(ORPHANS.declares("\n\tLive(x);", "Live"))
 
+    def test_a_python_word_is_a_use_only_as_a_call(self) -> None:
+        files = {
+            "src/bits.hpp": "inline int AB(int x) { return x; }\n",
+            "tools/protocol.py": 'KEY = "AB" * 32  # AB\n',
+        }
+        self.assertEqual(
+            ORPHANS.uncalled_free_functions(files)[0], {"AB": "src/bits.hpp:1"}
+        )
+        files["tools/protocol.py"] = 'SOURCE = "return AB (1);"\n'
+        self.assertEqual(ORPHANS.uncalled_free_functions(files)[0], {})
+
+    def test_a_brace_that_two_branches_open_hides_nothing_after_it(self) -> None:
+        branches = (
+            "#if FULL == 0\nvoid Draw(int x) {\n#else\nvoid Draw(char x) {\n"
+            "#if DEEP\nint a;\n#else\nint b;\n#endif\n#endif\n}\n"
+            "void Dead() {}\nint main() { Draw(1); }\n"
+        )
+        self.assertEqual(
+            ORPHANS.uncalled_free_functions({"src/a.cpp": branches})[0],
+            {"Dead": "src/a.cpp:12"},
+        )
+        with self.assertRaisesRegex(ValueError, "src/a.cpp: line 2: this brace never"):
+            ORPHANS.uncalled_free_functions({"src/a.cpp": "\nvoid F() { if (x) {\n}\n"})
+
+    def test_a_wrapper_of_an_export_is_no_user_of_it(self) -> None:
+        def scan(caller: str) -> dict[str, set[str]]:
+            files = {
+                "rust/lib.rs": export("due_abi"),
+                "src/rust/ffi.h": "uint8_t openttd_rust_due_abi(int);\n"
+                'extern "C++" inline bool openttd_rust_due(int a) '
+                "{ return openttd_rust_due_abi(a) != 0; }\n",
+                "src/vehicle.cpp": caller,
+            }
+            return ORPHANS.scan(files, broad=True)
+
+        member = "bool Vehicle::Due() const { return openttd_rust_due(1); }\n"
+        self.assertEqual(
+            scan(member),
+            {"no production user | openttd_rust_due_abi": {"Vehicle::Due"}},
+        )
+        self.assertEqual(scan(member + "void Run() { v->Due(); }\n"), {})
+        self.assertEqual(scan("void Run() { openttd_rust_due(1); }\n"), {})
+
     def test_the_uncalled_function_baseline_gates_and_names_owners(self) -> None:
         found = {"openttd_rust_dead": "Dead"}
         self.assertEqual(
@@ -166,7 +209,12 @@ class OrphanTests(unittest.TestCase):
 
     def test_visibility_and_intervening_attributes(self) -> None:
         for visibility in ("", "pub ", "pub(crate) "):
-            for attribute in ("", "#[allow(unsafe_code)]\n"):
+            for attribute in (
+                "",
+                "#[allow(unsafe_code)]\n",
+                '#[expect(\n    unsafe_code,\n    reason = "a [x]"\n)]\n#[inline]\n',
+                "#[cfg(any([a], b))]\n",
+            ):
                 source = (
                     "#[unsafe(no_mangle)]\n"
                     + attribute

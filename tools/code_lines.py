@@ -40,7 +40,8 @@ Comment = importlib.import_module("pygments.token").Comment
 String = importlib.import_module("pygments.token").String
 
 RUST_EXPORT = re.compile(
-    r"#\[(?:unsafe\()?no_mangle\)?\]\s*(?:#\[[^\n]*\]\s*)*"
+    # The attributes between may span lines and nest a pair of brackets.
+    r"#\[(?:unsafe\()?no_mangle\)?\]\s*(?:#\[(?:[^\[\]]|\[[^\[\]]*\])*\]\s*)*"
     r'(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?extern\s+"C"\s+fn\s+'
     r"(openttd_rust_\w+)\s*\("
 )
