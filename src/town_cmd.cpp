@@ -63,7 +63,6 @@
 #include "rust/services_object.h"
 #include "rust/presentation_services.h"
 #include "rust/services_rail.h"
-#include "rust/type_availability_services.h"
 #include "town_kdtree.h"
 #include "townname_func.h"
 #include "core/random_func.hpp"
@@ -260,11 +259,6 @@ static void GetTileDesc_Town(TileIndex tile, TileDesc &td)
 static_assert(MAX_BRIDGES == 13);
 static_assert(OWNER_TOWN.base() == 15 && OWNER_NONE.base() == 16);
 static_assert(CalendarTime::MAX_DATE.base() == 1826212865);
-static OpenTTDTownRoadChoice RustTownRoadInfo(uint8_t id) noexcept
-{
-	const auto *rti = GetRoadTypeInfo(static_cast<RoadType>(id));
-	return {.introduction_date = RustRoadTypeIntroductionDate(rti), .max_speed = rti->max_speed, .town_build = RustRoadTypeTownBuild(rti)};
-}
 static int64_t RustTown_terraform_price() noexcept
 {
 	return _price[PR_TERRAFORM];
@@ -306,18 +300,15 @@ static const OpenTTDHouseServices &GetRustHouseServices() noexcept
 const OpenTTDTownLeaves &GetRustTownServices() noexcept
 {
 	static const OpenTTDTownLeaves services{
-		.shared = &GetRustSharedServices(),
-		.environment = GetRustEnvironmentServices(),
-		.climate = OpenTTDLandscapeValue,
-		.road_info = RustTownRoadInfo,
-
-		.terraform_price = RustTown_terraform_price,
-		.exchange_company = RustTown_exchange_company,
-
-		.update_virt = [](Town *t) noexcept { UpdateTownVirtCoord(t); },
 		.build_bridge = RustTown_build_bridge,
 		.build_tunnel = RustTown_build_tunnel,
+		.climate = OpenTTDLandscapeValue,
+		.environment = GetRustEnvironmentServices(),
+		.exchange_company = RustTown_exchange_company,
 		.houses = &GetRustHouseServices(),
+		.shared = &GetRustSharedServices(),
+		.terraform_price = RustTown_terraform_price,
+		.update_virt = [](Town *t) noexcept { UpdateTownVirtCoord(t); },
 	};
 	return services;
 }

@@ -99,6 +99,7 @@ mod error;
 mod error_func;
 mod fileio_func;
 mod fileio_type;
+mod flatset_type;
 mod fleet;
 mod fmt;
 mod follow_track;

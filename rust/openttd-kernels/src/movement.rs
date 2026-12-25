@@ -170,16 +170,25 @@ impl Context<'_> {
 #[path = "native_test_support/movement.rs"]
 pub(crate) mod native_test_support;
 
-#[repr(C)]
-pub struct MovementServices {
-    pub shared: *const Services,
-    pub orders: *const crate::orders::Leaves,
-    pub train: *const crate::train::Leaves,
-    pub vehicle: *const crate::vehicle::VehicleServices,
-    pub road_type_speed: extern "C" fn(crate::road_type::RoadType) -> u16,
-    pub objects: *const crate::objects::ObjectServices,
-    pub town: *const crate::town::Leaves,
-    pub industry_tiles: *const crate::industry::TileServices,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The movement owner table: the tables of the owners its bodies call.
+    "OpenTTDMovementServices" ["movement"] => pub struct MovementServices {
+        /// The industry tile table.
+        pub industry_tiles: *const crate::industry::TileServices,
+        /// The object table.
+        pub objects: *const crate::objects::ObjectServices,
+        /// The order table.
+        pub orders: *const crate::orders::Leaves,
+        /// The shared table.
+        pub shared: *const Services,
+        /// The town table.
+        pub town: *const crate::town::Leaves,
+        /// The train table.
+        pub train: *const crate::train::Leaves,
+        /// The vehicle table.
+        pub vehicle: *const crate::vehicle::VehicleServices,
+    }
 }
 /// One accessor per nested table pointer, named after its field.
 macro_rules! nested_tables {
@@ -1756,20 +1765,6 @@ pub(crate) fn ticks_to_leave_depot(shared: &Services, v: crate::train::Handle) -
 pub(crate) fn should_stop_at_station(v: VehicleRef, station: StationID) -> bool {
     v.current_order()
         .should_stop_at_station(v.last_station_visited(), station)
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDMovementServices" ["landscape"] => MovementServices {
-        shared,
-        orders,
-        train,
-        vehicle,
-        road_type_speed,
-        objects,
-        town,
-        industry_tiles,
-    };
 }
 
 #[cfg(test)]

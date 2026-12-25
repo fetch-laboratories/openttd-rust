@@ -12,6 +12,5 @@
 #include "../town_map.h"
 #include "../road.h"
 #include "../roadveh.h"
-inline uint16_t RustRoadTypeMaxSpeed(RoadType type) noexcept { return GetRoadTypeInfo(type)->max_speed; }
 
 #endif /* RUST_SERVICES_ROAD_H */

@@ -34,7 +34,6 @@
 #include "landscape_cmd.h"
 
 #include "table/strings.h"
-#include "table/railtypes.h"
 #include "table/track_land.h"
 
 #include "rust/ground_ffi.h"
@@ -48,9 +47,9 @@
 
 #include "safeguards.h"
 
-RailTypeInfo _railtypes[RAILTYPE_END];
+RailTypeInfo (&_railtypes)[RAILTYPE_END] = *reinterpret_cast<RailTypeInfo (*)[RAILTYPE_END]>(openttd_rust_railtypes());
 static_assert(sizeof(RailTypes) == sizeof(uint64_t) && alignof(RailTypes) == alignof(uint64_t));
-std::span<RailType> _sorted_railtypes;
+RustVector<RailType> &_sorted_railtypes = *openttd_rust_sorted_railtypes();
 RailTypes &_railtypes_hidden_mask = *reinterpret_cast<RailTypes *>(openttd_rust_rail_hidden_mask());
 
 /** Enum holding the signal offset in the sprite sheet according to the side it is representing. */
@@ -64,10 +63,6 @@ enum SignalOffsets {
 	SIGNAL_TO_SOUTH,
 	SIGNAL_TO_NORTH,
 };
-
-/**
- * Reset all rail type information to its default values.
- */
 
 void ResolveRailTypeGUISprites(RailTypeInfo *rti)
 {
@@ -109,67 +104,6 @@ void ResolveRailTypeGUISprites(RailTypeInfo *rti)
 		}
 	}
 }
-
-/**
- * Compare railtypes based on their sorting order.
- * @param first  The railtype to compare to.
- * @param second The railtype to compare.
- * @return True iff the first should be sorted before the second.
- */
-static bool CompareRailTypes(const RailType &first, const RailType &second)
-{
-	return GetRailTypeInfo(first)->sorting_order < GetRailTypeInfo(second)->sorting_order;
-}
-
-
-/**
- * Allocate a new rail type label
- */
-
-const OpenTTDRailRegistryServices &GetRustRailRegistryServices() noexcept
-{
-	static const OpenTTDRailRegistryServices table = {
-		.clear = [](RailTypeInfo *rti) noexcept { *rti = RailTypeInfo{}; },
-		.copy_default = [](RailTypeInfo *rti, RailType source) noexcept { *rti = _original_railtypes[source]; },
-		.default_count = std::size(_original_railtypes),
-		.resolve_rail_type_gui_sprites = [](RailTypeInfo *rti) noexcept { ResolveRailTypeGUISprites(rti); },
-		.set_sorted_railtypes = [](RailType *data, size_t count) noexcept { _sorted_railtypes = {data, count}; },
-		.sort = [](RailType *data, size_t count) noexcept { std::sort(data, data + count, CompareRailTypes); },
-		.spec = [](RailType rt) noexcept { return &_railtypes[rt]; },
-		.alternate_labels_clear = [](RailTypeInfo *rti) noexcept { rti->alternate_labels.clear(); },
-		.alternate_labels_contains = [](const RailTypeInfo *rti, uint32_t label) noexcept { return rti->alternate_labels.contains(label); },
-		.alternate_labels_insert = [](RailTypeInfo *rti, uint32_t label) noexcept { rti->alternate_labels.insert(label); },
-		.badges = [](RailTypeInfo *rti) noexcept { return &rti->badges; },
-		.compatible_railtypes_set = [](RailTypeInfo *rti, RailType rt) noexcept { rti->compatible_railtypes.Set(rt); },
-		.introduces_railtypes_set = [](RailTypeInfo *rti, RailType rt) noexcept { rti->introduces_railtypes.Set(rt); },
-		.introduction_required_railtypes_set = [](RailTypeInfo *rti, RailType rt) noexcept { rti->introduction_required_railtypes.Set(rt); },
-		.powered_railtypes_set = [](RailTypeInfo *rti, RailType rt) noexcept { rti->powered_railtypes.Set(rt); },
-		.set_acceleration_type = [](RailTypeInfo *rti, uint8_t value) noexcept { rti->acceleration_type = static_cast<VehicleAccelerationModel>(value); },
-		.set_compatible_railtypes = [](RailTypeInfo *rti, uint64_t value) noexcept { rti->compatible_railtypes = RailTypes{value}; },
-		.set_cost_multiplier = RustSetRailCostMultiplier,
-		.set_curve_speed = [](RailTypeInfo *rti, uint8_t value) noexcept { rti->curve_speed = value; },
-		.set_fallback_railtype = [](RailTypeInfo *rti, uint8_t value) noexcept { rti->fallback_railtype = value; },
-		.set_flags = [](RailTypeInfo *rti, uint8_t value) noexcept { rti->flags = static_cast<RailTypeFlags>(value); },
-		.set_grffile = [](RailTypeInfo *rti, uint8_t rtsg, const GRFFile *grffile) noexcept { rti->grffile[rtsg] = grffile; },
-		.set_group = [](RailTypeInfo *rti, uint8_t rtsg, const SpriteGroup *group) noexcept { rti->group[rtsg] = group; },
-		.set_introduces_railtypes = [](RailTypeInfo *rti, uint64_t value) noexcept { rti->introduces_railtypes = RailTypes{value}; },
-		.set_introduction_date = [](RailTypeInfo *rti, int32_t value) noexcept { rti->introduction_date = TimerGameCalendar::Date(value); },
-		.set_label = [](RailTypeInfo *rti, uint32_t value) noexcept { rti->label = value; },
-		.set_maintenance_multiplier = [](RailTypeInfo *rti, uint16_t value) noexcept { rti->maintenance_multiplier = value; },
-		.set_map_colour = [](RailTypeInfo *rti, uint8_t value) noexcept { rti->map_colour = PixelColour{value}; },
-		.set_max_speed = [](RailTypeInfo *rti, uint16_t value) noexcept { rti->max_speed = value; },
-		.set_powered_railtypes = [](RailTypeInfo *rti, uint64_t value) noexcept { rti->powered_railtypes = RailTypes{value}; },
-		.set_sorting_order = [](RailTypeInfo *rti, uint8_t value) noexcept { rti->sorting_order = value; },
-		.strings_build_caption = [](RailTypeInfo *rti) noexcept { return &rti->strings.build_caption; },
-		.strings_menu_text = [](RailTypeInfo *rti) noexcept { return &rti->strings.menu_text; },
-		.strings_name = [](RailTypeInfo *rti) noexcept { return &rti->strings.name; },
-		.strings_new_loco = [](RailTypeInfo *rti) noexcept { return &rti->strings.new_loco; },
-		.strings_replace_text = [](RailTypeInfo *rti) noexcept { return &rti->strings.replace_text; },
-		.strings_toolbar_caption = [](RailTypeInfo *rti) noexcept { return &rti->strings.toolbar_caption; },
-	};
-	return table;
-}
-
 
 static const uint8_t _track_sloped_sprites[14] = {
 	14, 15, 22, 13,

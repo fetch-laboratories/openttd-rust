@@ -32,17 +32,8 @@ const fn at(x: u32, y: u32) -> TileIndex {
 #[test]
 #[expect(unsafe_code, reason = "writes the fixture's own company")]
 fn a_longer_tunnel_costs_a_smaller_share_more_per_tile() {
-    extern "C" fn rail_type_info(_: RailType) -> *const crate::rail::RailTypeInfo {
-        std::ptr::dangling()
-    }
-    extern "C" fn cost_multiplier(_: *const crate::rail::RailTypeInfo) -> u16 {
-        8
-    }
     let stations = TestStations::new();
-    let c = Commands::new((7, 6), &stations, |s| {
-        s.rail_type_info = rail_type_info;
-        s.rail_type_cost_multiplier = cost_multiplier;
-    });
+    let c = Commands::new((7, 6), &stations, |_| {});
     // SAFETY: The fixture's live record, which nothing borrows.
     unsafe { (*c.company(0)).avail_railtypes = RailTypes::from_base(1) };
     for (price, value) in [

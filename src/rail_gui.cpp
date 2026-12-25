@@ -1969,9 +1969,10 @@ static void SetDefaultRailGui()
 		}
 		case 1: {
 			/* Use last available type */
-			auto it = std::find_if(_sorted_railtypes.rbegin(), _sorted_railtypes.rend(),
+			auto rend = std::make_reverse_iterator(_sorted_railtypes.begin());
+			auto it = std::find_if(std::make_reverse_iterator(_sorted_railtypes.end()), rend,
 					[](RailType r){ return HasRailTypeAvail(_local_company, r); });
-			rt = it != _sorted_railtypes.rend() ? *it : RAILTYPE_BEGIN;
+			rt = it != rend ? *it : RAILTYPE_BEGIN;
 			break;
 		}
 		default:

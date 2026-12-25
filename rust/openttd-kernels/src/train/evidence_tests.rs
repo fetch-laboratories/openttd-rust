@@ -29,11 +29,13 @@ use crate::game_state::GameState;
 use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
 use crate::movement::MovementServices;
 use crate::oracle;
+use crate::rail_type::RailType;
 use crate::services::Services;
 use crate::settings_type::SettingAddresses;
 use crate::test_tables::{MOVEMENT, SHARED, TRAIN_LEAVES, VEHICLE};
 use crate::tile_type::TileIndex;
 use crate::track_type::TrackBits;
+use crate::type_registry::railtypes;
 use crate::vehicle::occupancy::fixture::free_vehicle;
 use crate::vehicle::occupancy::update_vehicle_tile_hash;
 use crate::vehicle::{VehicleRef, VehicleServices};
@@ -116,7 +118,6 @@ struct World {
     indexed: [bool; VEHICLES],
     /// `(kind, vehicle)`: 1 `UpdatePosition`, 2 `UpdateViewport`, 3 `VehicleEnterTile`.
     events: Vec<(u8, usize)>,
-    curve_speed: u8,
     base: *mut BaseTileLayout,
     /// The original's entry tiles for this trial, and the next one the candidate uses.
     entries: Vec<TileIndex>,
@@ -129,7 +130,6 @@ static WORLD: GameState<World> = GameState::new(World {
     records: [null_mut(); VEHICLES],
     indexed: [false; VEHICLES],
     events: Vec::new(),
-    curve_speed: 0,
     base: null_mut(),
     entries: Vec::new(),
     next_entry: 0,
@@ -171,13 +171,6 @@ fn set_kind(tile: TileIndex, kind: u8) {
     });
 }
 
-/// `GetRailTypeInfo`: any rail type resolves to one stand-in record.
-extern "C" fn rail_type_info(_: crate::rail_type::RailType) -> *const crate::rail::RailTypeInfo {
-    std::ptr::NonNull::dangling().as_ptr()
-}
-extern "C" fn curve_speed(_: *const crate::rail::RailTypeInfo) -> u8 {
-    with(|w| w.curve_speed)
-}
 extern "C" fn viewport(v: VehicleRef, force_update: bool, update_delta: bool) {
     assert!(force_update && update_delta, "UpdateViewport(true, true)");
     let i = index(v.0.as_ptr());
@@ -296,8 +289,6 @@ impl Fixture {
             movement,
             map: crate::map_func::fixture::statics(),
             settings,
-            rail_type_curve_speed: curve_speed,
-            rail_type_info,
             ..SHARED
         }));
         // SAFETY: Both tables were just allocated and nothing else refers to them yet.
@@ -476,7 +467,7 @@ fn run() -> (Cases, Cases) {
         let mut t = draws.trial(trial);
         // SAFETY: The process runs one test; nothing reads the setting during the store.
         unsafe { MODEL.get().write(t.model) };
-        with(|w| w.curve_speed = t.curve_speed);
+        railtypes(RailType::RAILTYPE_RAIL).set_curve_speed(t.curve_speed);
         fixture.sync(&t);
         let inputs = format!("trial {trial} count {} model {}", t.count, t.model);
         // SAFETY: The fixture's tables and records are live for the call.

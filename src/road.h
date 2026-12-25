@@ -14,7 +14,6 @@
 
 #include "road_type.h"
 #include "gfx_type.h"
-#include "core/flatset_type.hpp"
 #include "strings_type.h"
 #include "timer/timer_game_calendar.h"
 #include "core/enum_type.hpp"
@@ -51,124 +50,12 @@ enum RoadTypeSpriteGroup : uint8_t {
 	ROTSG_END,
 };
 
-class RoadTypeInfo {
+#include "rust/rust_vector.h"
+#include "abi-record-road_type_info.h"
+
+/** The members are the Rust record's (OpenTTDRoadTypeInfo, road.rs); this adds no data. */
+class RoadTypeInfo : public OpenTTDRoadTypeInfo {
 public:
-	/**
-	 * struct containing the sprites for the road GUI. @note only sprites referred to
-	 * directly in the code are listed
-	 */
-	struct {
-		SpriteID build_x_road;        ///< button for building single rail in X direction
-		SpriteID build_y_road;        ///< button for building single rail in Y direction
-		SpriteID auto_road;           ///< button for the autoroad construction
-		SpriteID build_depot;         ///< button for building depots
-		SpriteID build_tunnel;        ///< button for building a tunnel
-		SpriteID convert_road;        ///< button for converting road types
-	} gui_sprites;
-
-	struct {
-		CursorID road_swne;     ///< Cursor for building rail in X direction
-		CursorID road_nwse;     ///< Cursor for building rail in Y direction
-		CursorID autoroad;      ///< Cursor for autorail tool
-		CursorID depot;         ///< Cursor for building a depot
-		CursorID tunnel;        ///< Cursor for building a tunnel
-		SpriteID convert_road;  ///< Cursor for converting road types
-	} cursor;                       ///< Cursors associated with the road type.
-
-	struct {
-		StringID name;            ///< Name of this rail type.
-		StringID toolbar_caption; ///< Caption in the construction toolbar GUI for this rail type.
-		StringID menu_text;       ///< Name of this rail type in the main toolbar dropdown.
-		StringID build_caption;   ///< Caption of the build vehicle GUI for this rail type.
-		StringID replace_text;    ///< Text used in the autoreplace GUI.
-		StringID new_engine;      ///< Name of an engine for this type of road in the engine preview GUI.
-
-		StringID err_build_road;        ///< Building a normal piece of road
-		StringID err_remove_road;       ///< Removing a normal piece of road
-		StringID err_depot;             ///< Building a depot
-		StringID err_build_station[2];  ///< Building a bus or truck station
-		StringID err_remove_station[2]; ///< Removing of a bus or truck station
-		StringID err_convert_road;      ///< Converting a road type
-
-		StringID picker_title[2];       ///< Title for the station picker for bus or truck stations
-		StringID picker_tooltip[2];     ///< Tooltip for the station picker for bus or truck stations
-	} strings;                        ///< Strings associated with the rail type.
-
-	/** bitmask to the OTHER roadtypes on which a vehicle of THIS roadtype generates power */
-	RoadTypes powered_roadtypes;
-
-	/**
-	 * Bit mask of road type flags
-	 */
-	RoadTypeFlags flags;
-
-	/**
-	 * Cost multiplier for building this road type
-	 */
-	uint16_t cost_multiplier;
-
-	/**
-	 * Cost multiplier for maintenance of this road type
-	 */
-	uint16_t maintenance_multiplier;
-
-	/**
-	 * Maximum speed for vehicles travelling on this road type
-	 */
-	uint16_t max_speed;
-
-	/**
-	 * Unique 32 bit road type identifier
-	 */
-	RoadTypeLabel label;
-
-	/**
-	 * Road type labels this type provides in addition to the main label.
-	 */
-	FlatSet<RoadTypeLabel> alternate_labels;
-
-	/**
-	 * Colour on mini-map
-	 */
-	PixelColour map_colour;
-
-	/**
-	 * Introduction date.
-	 * When #INVALID_DATE or a vehicle using this roadtype gets introduced earlier,
-	 * the vehicle's introduction date will be used instead for this roadtype.
-	 * The introduction at this date is furthermore limited by the
-	 * #introduction_required_types.
-	 */
-	TimerGameCalendar::Date introduction_date;
-
-	/**
-	 * Bitmask of roadtypes that are required for this roadtype to be introduced
-	 * at a given #introduction_date.
-	 */
-	RoadTypes introduction_required_roadtypes;
-
-	/**
-	 * Bitmask of which other roadtypes are introduced when this roadtype is introduced.
-	 */
-	RoadTypes introduces_roadtypes;
-
-	/**
-	 * The sorting order of this roadtype for the toolbar dropdown.
-	 */
-	uint8_t sorting_order;
-
-	/**
-	 * NewGRF providing the Action3 for the roadtype. nullptr if not available.
-	 */
-	const GRFFile *grffile[ROTSG_END];
-
-	/**
-	 * Sprite groups for resolving sprites
-	 */
-	const SpriteGroup *group[ROTSG_END];
-
-	std::vector<BadgeID> badges;
-
 	inline bool UsesOverlay() const
 	{
 		return this->group[ROTSG_GROUND] != nullptr;
@@ -176,6 +63,9 @@ public:
 
 	RoadType Index() const;
 };
+static_assert(sizeof(RoadTypeInfo) == sizeof(OpenTTDRoadTypeInfo) && alignof(RoadTypeInfo) == alignof(OpenTTDRoadTypeInfo));
+
+extern RoadTypeInfo (&_roadtypes)[ROADTYPE_END];
 
 /**
  * Get the mask for road types of the given RoadTramType.
@@ -211,7 +101,6 @@ inline RoadTramType GetRoadTramType(RoadType roadtype)
  */
 inline const RoadTypeInfo *GetRoadTypeInfo(RoadType roadtype)
 {
-	extern RoadTypeInfo _roadtypes[ROADTYPE_END];
 	assert(roadtype < ROADTYPE_END);
 	return &_roadtypes[roadtype];
 }
@@ -236,12 +125,13 @@ inline bool HasPowerOnRoad(RoadType enginetype, RoadType tiletype)
  */
 inline Money RoadBuildCost(RoadType roadtype)
 {
-	return openttd_rust_road_build_cost(&GetRustSharedServices(), roadtype);
+	return openttd_rust_road_build_cost(roadtype);
 }
 
+void ResolveRoadTypeGUISprites(RoadTypeInfo *rti);
 RoadType GetRoadTypeByLabel(RoadTypeLabel label, bool allow_alternate_labels = true);
 
-extern std::span<RoadType> _sorted_roadtypes;
+extern RustVector<RoadType> &_sorted_roadtypes;
 extern RoadTypes &_roadtypes_hidden_mask;
 
 #endif /* ROAD_H */

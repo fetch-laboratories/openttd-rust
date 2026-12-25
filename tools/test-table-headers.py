@@ -362,19 +362,21 @@ class SortTests(unittest.TestCase):
         self.assertEqual(len(self.hits(tile, tile, {LAYOUT: layout})), 2)
 
     def test_main_reports_every_check(self) -> None:
-        for reach, order, growth, code in (
-            ([], [], [], 0),
-            (["x"], [], [], 1),
-            ([], ["y"], [], 1),
-            ([], [], ["z"], 1),
+        for reach, order, growth, late, code in (
+            ([], [], [], [], 0),
+            (["x"], [], [], [], 1),
+            ([], ["y"], [], [], 1),
+            ([], [], ["z"], [], 1),
+            ([], [], [], ["w"], 1),
         ):
             output = io.StringIO()
             with (
-                self.subTest(reach=reach, order=order, growth=growth),
+                self.subTest(reach=reach, order=order, growth=growth, late=late),
                 mock.patch.object(sys, "argv", ["table-headers.py"]),
                 mock.patch.object(checker, "violations", return_value=reach),
                 mock.patch.object(checker, "sort_hits", return_value=order),
                 mock.patch.object(checker, "table_growth_hits", return_value=growth),
+                mock.patch.object(checker, "late_hits", return_value=late),
                 mock.patch.object(checker, "tree", return_value={}),
                 contextlib.redirect_stdout(output),
             ):
@@ -430,6 +432,42 @@ class SortTests(unittest.TestCase):
 
 CORE = PurePosixPath("src/station_base.h")
 TABLE_HEADER = PurePosixPath("src/rust/demo_table.h")
+
+
+class LateIncludeTests(unittest.TestCase):
+    """A system header a source first includes after safeguards.h (#1449)."""
+
+    def hits(self, head: str, base: str) -> list[str]:
+        files = {
+            "src/safeguards.h": "",
+            "src/stdafx.h": "#include <string>\n",
+            "src/rust/rail.h": '#include "../stdafx.h"\n#include <atomic>\n',
+            "src/wide.h": '#include "rust/rail.h"\n',
+            "src/visit.cpp": '#include "safeguards.h"\n#include <abi-visit-X.hpp>\n',
+        }
+        stdafx = '#include "stdafx.h"\n'
+        return checker.late_include_hits(
+            tree({**files, "src/signal.cpp": stdafx + head}),
+            tree({**files, "src/signal.cpp": stdafx + base}),
+        )
+
+    def test_a_header_added_below_or_cut_from_above_is_refused(self) -> None:
+        guard = '#include "safeguards.h"\n'
+        rail, wide = '#include "rust/rail.h"\n', '#include "wide.h"\n'
+        late = ["src/signal.cpp: atomic"]
+        for name, head, base, expected in (
+            ("cut from above", guard + rail, wide + guard + rail, late),
+            ("added below", guard + rail, guard, late),
+            ("directly", guard + "#include <atomic>\n", guard, late),
+            ("already late", guard + wide, guard + rail, []),
+            ("above it", rail + guard + wide, guard, []),
+            ("already in above", guard + "#include <string>\n", guard, []),
+        ):
+            with self.subTest(name):
+                self.assertEqual(self.hits(head, base), expected)
+
+    def test_the_tree_passes_against_its_base(self) -> None:
+        self.assertEqual(checker.late_hits(checker.ROOT, "origin/rust-migration"), [])
 
 
 class GrowthTests(unittest.TestCase):

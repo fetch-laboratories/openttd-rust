@@ -1,0 +1,66 @@
+--- /dev/null
++++ b/capture.in
+@@ -0,0 +1,63 @@
++/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
++/** @file capture.cpp Every member of every original default rail and road type. */
++#include "stdafx.h"
++#include "rail.h"
++#include "road.h"
++#include "palette_func.h"
++#include <cstdio>
++#include "table/sprites.h"
++#include "table/railtypes.h"
++#include "table/roadtypes.h"
++
++/** Print each member as a decimal number. */
++static void Print(auto... members)
++{
++	(printf(" %lld", static_cast<long long>(members)), ...);
++}
++
++/** The number of pointers of a member array that are set. */
++static size_t CountSet(const auto &pointers)
++{
++	return std::ranges::count_if(pointers, [](const auto *p) { return p != nullptr; });
++}
++
++int main()
++{
++	for (size_t i = 0; i < std::size(_original_railtypes); i++) {
++		const RailTypeInfo &rti = _original_railtypes[i];
++		printf("rail %zu", i);
++		const auto &b = rti.base_sprites;
++		Print(b.track_y, b.track_ns, b.ground, b.single_x, b.single_y, b.single_n, b.single_s, b.single_e, b.single_w, b.single_sloped, b.crossing, b.tunnel, b.bridge_deck);
++		const auto &g = rti.gui_sprites;
++		Print(g.build_ns_rail, g.build_x_rail, g.build_ew_rail, g.build_y_rail, g.auto_rail, g.build_depot, g.build_tunnel, g.convert_rail);
++		for (const auto &type : g.signals) {
++			for (const auto &variant : type) Print(variant[0], variant[1]);
++		}
++		const auto &c = rti.cursor;
++		Print(c.rail_ns, c.rail_swne, c.rail_ew, c.rail_nwse, c.autorail, c.depot, c.tunnel, c.convert);
++		const auto &s = rti.strings;
++		Print(s.name, s.toolbar_caption, s.menu_text, s.build_caption, s.replace_text, s.new_loco);
++		Print(rti.snow_offset, rti.powered_railtypes.base(), rti.compatible_railtypes.base(), rti.bridge_offset, rti.fallback_railtype, rti.curve_speed, rti.flags.base());
++		Print(rti.cost_multiplier, rti.maintenance_multiplier, to_underlying(rti.acceleration_type), rti.max_speed, rti.label, rti.alternate_labels.size(), rti.map_colour.p);
++		Print(rti.introduction_date.base(), rti.introduction_required_railtypes.base(), rti.introduces_railtypes.base(), rti.sorting_order);
++		Print(CountSet(rti.grffile), CountSet(rti.group), rti.badges.size());
++		printf("\n");
++	}
++	for (size_t i = 0; i < std::size(_original_roadtypes); i++) {
++		const RoadTypeInfo &rti = _original_roadtypes[i];
++		printf("road %zu", i);
++		const auto &g = rti.gui_sprites;
++		Print(g.build_x_road, g.build_y_road, g.auto_road, g.build_depot, g.build_tunnel, g.convert_road);
++		const auto &c = rti.cursor;
++		Print(c.road_swne, c.road_nwse, c.autoroad, c.depot, c.tunnel, c.convert_road);
++		const auto &s = rti.strings;
++		Print(s.name, s.toolbar_caption, s.menu_text, s.build_caption, s.replace_text, s.new_engine, s.err_build_road, s.err_remove_road, s.err_depot);
++		Print(s.err_build_station[0], s.err_build_station[1], s.err_remove_station[0], s.err_remove_station[1], s.err_convert_road);
++		Print(s.picker_title[0], s.picker_title[1], s.picker_tooltip[0], s.picker_tooltip[1]);
++		Print(rti.powered_roadtypes.base(), rti.flags.base(), rti.cost_multiplier, rti.maintenance_multiplier, rti.max_speed, rti.label, rti.alternate_labels.size(), rti.map_colour.p);
++		Print(rti.introduction_date.base(), rti.introduction_required_roadtypes.base(), rti.introduces_roadtypes.base(), rti.sorting_order);
++		Print(CountSet(rti.grffile), CountSet(rti.group), rti.badges.size());
++		printf("\n");
++	}
++	return 0;
++}

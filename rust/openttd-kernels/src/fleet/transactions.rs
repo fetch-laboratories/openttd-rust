@@ -223,17 +223,11 @@ pub(crate) fn check_autoreplace_validity(
         return false;
     }
 
-    let shared = capabilities.shared;
     match r#type {
         VehicleType::VEH_TRAIN => {
             /* make sure the railtypes are compatible */
-            if !(crate::rail::get_all_compatible_rail_types(
-                shared,
-                e_from.rail_veh_info().railtypes(),
-            ) & crate::rail::get_all_compatible_rail_types(
-                shared,
-                e_to.rail_veh_info().railtypes(),
-            ))
+            if !(crate::rail::get_all_compatible_rail_types(e_from.rail_veh_info().railtypes())
+                & crate::rail::get_all_compatible_rail_types(e_to.rail_veh_info().railtypes()))
             .any()
             {
                 return false;
@@ -249,10 +243,9 @@ pub(crate) fn check_autoreplace_validity(
 
         VehicleType::VEH_ROAD => {
             /* make sure the roadtypes are compatible */
-            let types = crate::type_availability::services(shared);
-            if !get_road_type_info(types, e_from.road_veh_info().roadtype())
+            if !get_road_type_info(e_from.road_veh_info().roadtype())
                 .powered_roadtypes()
-                .any(get_road_type_info(types, e_to.road_veh_info().roadtype()).powered_roadtypes())
+                .any(get_road_type_info(e_to.road_veh_info().roadtype()).powered_roadtypes())
             {
                 return false;
             }

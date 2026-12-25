@@ -14,4 +14,6 @@ pub(crate) mod engines;
 pub(crate) mod landscape_sprite;
 pub(crate) mod object_land;
 pub(crate) mod pricebase;
+pub(crate) mod railtypes;
+pub(crate) mod roadtypes;
 pub mod strings;

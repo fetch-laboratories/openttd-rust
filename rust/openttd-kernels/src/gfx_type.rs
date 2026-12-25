@@ -5,6 +5,9 @@ use crate::zoom_type::ZoomLevel;
 /// The number of a sprite, without mapping bits and colourtables.
 pub type SpriteID = u32;
 
+/// The number of the cursor (sprite).
+pub type CursorID = u32;
+
 /// The number of the palette (`gfx_type.h`).
 pub type PaletteID = u32;
 

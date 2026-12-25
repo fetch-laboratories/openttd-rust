@@ -956,6 +956,110 @@ class TestModuleTests(unittest.TestCase):
         self.assertIn("src/checks.rs", INVENTORY.test_modules(relative))
 
 
+GAME_CODE = """\
+fn live() -> &'static str { "one" }
+
+macro_rules! table {
+    ($($name:ident),*) => {
+        $(
+            struct $name;
+            // Built in tests.
+            #[cfg(test)]
+            const _: u8 = 1;
+        )*
+        pick(all[test], live_index);
+        Record { #[cfg(test)] probe: 1, size: 2 }
+        last(#[cfg(test)] tail)
+    };
+}
+
+table!([
+    #[cfg(test)]
+    base,
+    from_base
+]);
+
+/// A fixture.
+#[cfg(test)]
+pub(crate) mod fixture {
+    pub(crate) fn make() {}
+}
+
+#[cfg(any(test, feature = "probe"))]
+fn shared() {}
+"""
+
+
+class GameCodeTests(unittest.TestCase):
+    """--game-code: which files under rust/ change in more than tests (#1449)."""
+
+    PATH = "rust/demo/src/lib.rs"
+
+    def setUp(self) -> None:
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(INVENTORY, "ROOT", self.root))
+        self.git("init", "--quiet")
+        self.base = self.commit(
+            {
+                self.PATH: GAME_CODE + "#[cfg(test)]\nmod probe;\nmod live;\n",
+                "rust/demo/src/probe.rs": "fn f() {}\n",
+                "rust/demo/src/live.rs": "fn f() {}\n",
+            }
+        )
+
+    def git(self, *arguments: str) -> str:
+        identity = ("-c", "user.name=t", "-c", "user.email=t@t")
+        command = ["git", *identity, *arguments]
+        return subprocess.check_output(command, cwd=self.root, text=True).strip()
+
+    def commit(self, files: dict[str, str]) -> str:
+        for name, text in files.items():
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / name).write_text(text)
+        self.git("add", "-A")
+        self.git("commit", "--quiet", "-m", "x")
+        return self.git("rev-parse", "HEAD")
+
+    def changed(self, files: dict[str, str]) -> list[str]:
+        self.git("checkout", "--quiet", "--detach", self.base)
+        return INVENTORY.game_code(self.base, self.commit(files))
+
+    def test_only_a_change_outside_test_code_counts(self) -> None:
+        original = (self.root / self.PATH).read_text()
+        for old, new, game in (
+            ("fn make() {}", "fn make() { live(); }", False),
+            ("/// A fixture.\n", "/// A\n/// fixture.\n", False),
+            ("const _: u8 = 1;", "const _: u8 = 2;", False),
+            ("            // Built in tests.\n", "", False),
+            ("probe: 1", "probe: 3", False),
+            ("size: 2", "size: 4", True),
+            ("live_index", "other_index", True),
+            (" tail)", " end)", True),
+            ("    base,\n", "", True),
+            (",\n    from_base", "", True),
+            ('"one"', '"two"', True),
+            ("struct $name;", "struct $name(u8);", True),
+            ("fn shared() {}", "fn shared() { live(); }", True),
+            ("#[cfg(test)]\npub", "pub", True),
+        ):
+            with self.subTest(old=old, new=new):
+                self.assertEqual(original.count(old), 1)
+                found = self.changed({self.PATH: original.replace(old, new)})
+                self.assertEqual(found, [self.PATH] if game else [])
+
+    def test_a_test_modules_file_does_not_count_and_others_do(self) -> None:
+        for path, game in (
+            ("rust/demo/src/probe.rs", False),
+            ("rust/demo/src/live.rs", True),
+            ("rust/demo/src/live/tests.rs", False),
+            ("rust/demo/src/new.rs", True),
+            ("rust/demo/Cargo.toml", True),
+        ):
+            with self.subTest(path=path):
+                found = self.changed({path: "fn g() {}\n"})
+                self.assertEqual(found, [path] if game else [])
+
+
 class TestCodeTests(unittest.TestCase):
     def test_test_files_pair_with_no_original_body(self) -> None:
         files = {RUST: PORT, "src/tile_cmd.cpp": ORIGINAL}
