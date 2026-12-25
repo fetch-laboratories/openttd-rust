@@ -57,5 +57,5 @@ void AIScannerLibrary::RegisterAPI(class Squirrel &engine)
 
 AILibrary *AIScannerLibrary::FindLibrary(std::string_view library, int version)
 {
-	return static_cast<AILibrary *>(openttd_rust_script_scanner_find_library(this->registry.get(), ScriptInfoSpan(library), version));
+	return static_cast<AILibrary *>(openttd_rust_script_scanner_find_library(this->registry.get(), RustByteSpan(library), version));
 }
