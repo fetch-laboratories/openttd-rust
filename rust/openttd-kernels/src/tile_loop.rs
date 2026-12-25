@@ -574,6 +574,7 @@ mod comparison_tests {
             }
         }
         TILES.set(ptr::null_mut());
+        EXTENDED.set(ptr::null_mut());
         cases
     }
 
@@ -698,6 +699,7 @@ mod comparison_tests {
             ]
         );
         TILES.set(ptr::null_mut());
+        EXTENDED.set(ptr::null_mut());
         assert_eq!(
             oracle::check(&oracle, "mutation", [(String::new(), output)]),
             1
@@ -769,6 +771,7 @@ mod comparison_tests {
             );
         }
         TILES.set(ptr::null_mut());
+        EXTENDED.set(ptr::null_mut());
     }
 
     /// A loaded cursor past the map, which the original's loader keeps, fails
@@ -800,6 +803,7 @@ mod comparison_tests {
         });
         assert_eq!(before_the_visit, 3);
         TILES.set(ptr::null_mut());
+        EXTENDED.set(ptr::null_mut());
     }
 
     /// `dispatch` passes the batch's `TimerGameTick::counter` to `TileLoop_Trees`: over the

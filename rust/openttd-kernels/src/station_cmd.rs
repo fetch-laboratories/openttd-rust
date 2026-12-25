@@ -5009,11 +5009,11 @@ impl Ctx<'_> {
         /* Clear and maybe re-set docking tile */
         for d in DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END) {
             let docking_tile = tile + self.map().tile_offs_by_diag_dir(d);
-            if !crate::map_func::World::new(self.shared).is_valid_tile(docking_tile) {
+            if !world.is_valid_tile(docking_tile) {
                 continue;
             }
             if self.is_possible_docking_tile(docking_tile) {
-                crate::map_func::World::new(self.shared).set_docking_tile(docking_tile, false);
+                world.set_docking_tile(docking_tile, false);
                 self.check_for_docking_tile(docking_tile);
             }
         }
