@@ -1,7 +1,6 @@
 """towns scenario evidence."""
 
 import copy
-import hashlib
 import json
 import re
 import shutil
@@ -18,7 +17,6 @@ from .core import (
     Reader,
     branch_witnesses,
     decode_element,
-    field_spans,
     read_save,
     run_game,
 )
@@ -118,67 +116,26 @@ def prepare_town_names(
     if run["exit"] != 0 or not run["snapshots"]:
         raise RuntimeError("town-name preparation failed")
     fixture = run["snapshots"][-1]
-    original = read_save(fixture)
-    city = original["CITY"]
-    # Modern CH_TABLE has these fixed-width leading fields; reject another
-    # schema rather than silently modifying a different field's bytes.
-    if (
-        city["kind"] != 3
-        # A kind 3 chunk is a table with a header.
-        or cast(list[core.Field], city["header"])[:4]
-        != [
-            {"type": 6, "key": "xy"},
-            {"type": 6, "key": "townnamegrfid"},
-            {"type": 4, "key": "townnametype"},
-            {"type": 6, "key": "townnameparts"},
-        ]
-        or len(city["elements"]) < len(TOWN_SEEDS)
-    ):
-        raise RuntimeError("unexpected CITY schema or too few towns for seed corpus")
-    source = fixture.read_bytes()
-    data = bytearray(source)
-    reader = Reader(source, city["span"][0] + 5)
-    reader.take(reader.gamma() - 1)  # table header
-    assignments: list[list[int]] = []
-    for index, body in city["elements"]:
-        length = reader.gamma() - 1
-        if reader.take(length) != body:
-            raise RuntimeError("unexpected empty CITY slot")
-        fields = decode_element(city, body)
-        if fields is None or fields["townnamegrfid"] != 0 or fields["name"]:
-            raise RuntimeError("town fixture is not a built-in generated name")
-        seed = TOWN_SEEDS[index % len(TOWN_SEEDS)]
-        struct.pack_into(
-            ">HI", data, reader.pos - length + 8, 0x20C0 + scenario["town_style"], seed
-        )
-        assignments.append([index, seed])
-    if {seed for _, seed in assignments} != set(TOWN_SEEDS):
-        raise RuntimeError("town-name fixture omitted explicit seed corpus members")
-    normalized = fixture.parent / "town-name-input.sav"
-    check = core.strip_glog(data, normalized)
-    normalized_data = normalized.read_bytes()
-    for (index, a), (other_index, b) in zip(
-        city["elements"], check["CITY"]["elements"], strict=True
-    ):
-        left, right = (
-            cast(core.Row, decode_element(city, a)),
-            cast(core.Row, decode_element(check["CITY"], b)),
-        )
-        left.update(
-            townnametype=0x20C0 + scenario["town_style"],
-            townnameparts=TOWN_SEEDS[index % len(TOWN_SEEDS)],
-        )
-        if index != other_index or left != right or a[:8] != b[:8] or a[14:] != b[14:]:
-            raise RuntimeError("town-name input changed unrelated CITY fields")
-    return {**scenario, "kind": "save", "save": str(normalized)}, {
-        "reference": str(fixture),
-        "normalized": str(normalized),
-        "reference_sha256": hashlib.sha256(source).hexdigest(),
-        "normalized_sha256": hashlib.sha256(normalized_data).hexdigest(),
-        "removed_chunk": "GLOG",
-        "town_style": scenario["town_style"],
-        "assignments": assignments,
+    city = read_save(fixture)["CITY"]
+    seeds = {
+        index: TOWN_SEEDS[index % len(TOWN_SEEDS)] for index, _ in city["elements"]
     }
+    if set(seeds.values()) != set(TOWN_SEEDS):
+        raise RuntimeError("too few towns for the explicit seed corpus")
+    normalized = fixture.parent / "town-name-input.sav"
+    style = 0x20C0 + scenario["town_style"]
+    # check_town_observer requires each town's built-in, unnamed style and seed.
+    record = core.patch(
+        fixture,
+        normalized,
+        {
+            "CITY": {
+                index: {"townnametype": style, "townnameparts": seed}
+                for index, seed in seeds.items()
+            }
+        },
+    )
+    return {**scenario, "kind": "save", "save": str(normalized)}, record
 
 
 def check_town_observer(scenario: Scenario, run: core.Run) -> None:
@@ -258,22 +215,12 @@ def prepare_growth(
     if run["exit"] != 0 or not run["snapshots"]:
         raise RuntimeError("town-growth preparation failed")
     fixture = run["snapshots"][-1]
-    chunks = read_save(fixture)
-    city = chunks["CITY"]
-    if city["kind"] != 3 or len(city["elements"]) < len(GROWTH_CASES):
-        raise RuntimeError("town-growth fixture needs six modern CITY records")
-    source = fixture.read_bytes()
-    patches: list[list[Any]] = []
+    towns = town_growth_rows(read_save(fixture))
+    if len(towns) < len(GROWTH_CASES):
+        raise RuntimeError("town-growth fixture needs six CITY records")
+    changes: dict[int, dict[str, int | tuple[int, ...]]] = {}
     assignments: dict[int, str] = {}
-    data = bytearray(source)
-    reader = Reader(source, city["span"][0] + 5)
-    reader.take(reader.gamma() - 1)
-    for ordinal, (index, body) in enumerate(city["elements"]):
-        length = reader.gamma() - 1
-        if reader.take(length) != body:
-            raise RuntimeError("unexpected CITY element framing")
-        fields = cast(core.Row, decode_element(city, body))
-        spans = field_spans(body, cast(list[core.Field], city["header"]))
+    for ordinal, (index, fields) in enumerate(towns.items()):
         case = GROWTH_CASES[ordinal % len(GROWTH_CASES)]
         assignments[index] = case
         values: dict[str, int | tuple[int, ...]] = {
@@ -298,47 +245,16 @@ def prepare_growth(
             for period in ("old", "new"):
                 values[f"received[{cargo}]/{period}_act"] = int(case == "supplied")
                 values[f"received[{cargo}]/{period}_max"] = int(case == "supplied")
-        for key, value in values.items():
-            begin, end, kind = spans[key]
-            width = core.FILE_TYPES[kind & 15][1]
-            numbers = value if isinstance(value, tuple) else (value,)
-            encoded = b"".join(number.to_bytes(width, "big") for number in numbers)
-            # Arrays carry a length prefix; preserve it and their fixed size.
-            start = end - len(encoded)
-            if (
-                start < begin
-                or body[start:end]
-                != source[reader.pos - length + start : reader.pos - length + end]
-            ):
-                raise RuntimeError("town-growth patch does not match field width")
-            absolute = reader.pos - length + start
-            patches.append(
-                [
-                    absolute - city["span"][0],
-                    data[absolute : absolute + len(encoded)].hex(),
-                    encoded.hex(),
-                    f"CITY[{index}]/{key}",
-                ]
-            )
-            data[absolute : absolute + len(encoded)] = encoded
+        changes[index] = values
     normalized = fixture.parent / "town-growth-input.sav"
-    core.strip_glog(data, normalized)
-    normalized_data = normalized.read_bytes()
+    record = core.patch(fixture, normalized, {"CITY": changes})
     prepared: Scenario = {
         **scenario,
         "kind": "save",
         "save": str(normalized),
         "growth_assignments": assignments,
     }
-    return prepared, {
-        "reference": str(fixture),
-        "normalized": str(normalized),
-        "reference_sha256": hashlib.sha256(source).hexdigest(),
-        "normalized_sha256": hashlib.sha256(normalized_data).hexdigest(),
-        "removed_chunk": "GLOG",
-        "patches": patches,
-        "assignments": assignments,
-    }
+    return prepared, {**record, "cases": assignments}
 
 
 def check_growth(scenario: Scenario, run: core.Run) -> dict[str, Any]:

@@ -1,6 +1,5 @@
 """Station service evidence from the existing road/CAPY reference preparation."""
 
-import hashlib
 import struct
 from collections.abc import Sequence
 from pathlib import Path
@@ -8,7 +7,7 @@ from typing import NotRequired, cast
 
 from . import core, economy
 from .console_adapter import prepared_console
-from .core import ROOT, SNAPSHOT_TICKS, decode_element, field_spans, read_save
+from .core import ROOT, SNAPSHOT_TICKS, decode_element, read_save
 from .play_saves import DISTRIBUTIONS
 
 PREPARE_ORDER = 5
@@ -131,24 +130,10 @@ def prepare(
     if "station_service" not in scenario:
         return scenario
     original = read_save(Path(scenario["save"]))
-    source = Path(scenario["save"]).read_bytes()
-    data = bytearray(source)
-    patches: list[tuple[str, int, str, int]] = []
+    changes: dict[str, dict[int, dict[str, int]]] = {}
 
     def patch(cid: str, index: int, field: str, value: int) -> None:
-        chunk = original[cid]
-        body = dict(chunk["elements"])[index]
-        # Every patched chunk is a table with a header.
-        header = cast(list[core.Field], chunk["header"])
-        begin, end, kind = field_spans(body, header)[field]
-        if source.count(body, *chunk["span"]) != 1:
-            raise RuntimeError("ambiguous station input row")
-        encoded = struct.pack(core.FILE_TYPES[kind & 15][0], value)
-        if len(encoded) != end - begin:
-            raise RuntimeError("station patch width mismatch")
-        start = source.index(body, *chunk["span"]) + begin
-        data[start : start + len(encoded)] = encoded
-        patches.append((cid, index, field, value))
+        changes.setdefault(cid, {}).setdefault(index, {})[field] = value
 
     findings = core.findings(result)
     mode = scenario["station_service"]
@@ -257,17 +242,7 @@ def prepare(
             patch("STNN", station, goods + "max_waiting_cargo", 32768)
         findings["station_target"] = (station, 0)
     prepared = Path(scenario["save"]).with_name("station-input.sav")
-    prepared.write_bytes(data)
-    read_save(prepared)
-    findings["station_input"] = {
-        "reference_sha256": hashlib.sha256(source).hexdigest(),
-        "input_sha256": hashlib.sha256(data).hexdigest(),
-        "patches": patches,
-        "loading_queues": {
-            index: row.get(PREFIX + "loading_vehicles", ())
-            for index, row in stations.items()
-        },
-    }
+    findings["station_input"] = core.patch(Path(scenario["save"]), prepared, changes)
     scenario = {**scenario, "save": str(prepared)}
     if mode not in ("manual", "cargodist"):
         del scenario["economy"]
