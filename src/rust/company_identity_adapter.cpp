@@ -8,7 +8,6 @@
 #include "company_services.h"
 #include "engine_services.h"
 #include "object_resolver_ffi.h"
-#include "services_cargo.h"
 #include "town_ffi.h"
 #include "command_services_ffi.h"
 #include "company_identity_ffi.h"

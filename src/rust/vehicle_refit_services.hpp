@@ -7,7 +7,6 @@
 
 /** @file vehicle_refit_services.hpp Native refit observations, scalar stores and UI leaves. */
 #include "services_road.h"
-#include "services_cargo.h"
 
 const OpenTTDVehicleRefitServices &GetRustVehicleRefitServices() noexcept
 {

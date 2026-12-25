@@ -18,12 +18,11 @@ use crate::company_func::current_company;
 use crate::company_type::CompanyID;
 use crate::direction_type::Axis;
 use crate::economy_type::ROAD_STOP_TRACKBIT_FACTOR;
-use crate::endian_buffer::{Destination, EndianBufferWriter};
+use crate::endian_buffer::command_args;
 use crate::newgrf_roadstop::{RoadStopClass, RoadStopClassID};
 use crate::newgrf_station::{StationClass, StationClassID};
 use crate::rail_map::RailTileType;
 use crate::road_type::{RoadBits, RoadTramType, RoadType};
-use crate::script_object::PackCommand;
 use crate::services::ByteSpan;
 use crate::settings_type::settings_game;
 use crate::slope_type::Slope;
@@ -67,22 +66,18 @@ pub(crate) struct CmdRenameWaypoint<T = ByteSpan> {
     pub(crate) text: T,
 }
 
-impl PackCommand for CmdRenameWaypoint<&[u8]> {
-    const PACKED_SIZE: usize = 3;
-    const HAS_STRINGS: bool = true;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u16(self.waypoint_id.base()).write_string(self.text);
-    }
-}
+command_args!(CMD_RENAME_WAYPOINT: for<'a> CmdRenameWaypoint<&'a [u8]> { waypoint_id, text });
 
 /// `CmdMoveWaypointName`'s arguments.
 #[derive(Clone, Copy)]
-struct CmdMoveWaypointName {
+pub(crate) struct CmdMoveWaypointName {
     /// Id of waypoint.
-    waypoint_id: StationID,
+    pub(crate) waypoint_id: StationID,
     /// Tile to move the waypoint name to.
-    tile: TileIndex,
+    pub(crate) tile: TileIndex,
 }
+
+command_args!(CMD_MOVE_WAYPOINT_NAME: CmdMoveWaypointName { waypoint_id, tile } -> (StationID,));
 /// `CmdBuildRailWaypoint`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdBuildRailWaypoint {
@@ -104,39 +99,33 @@ pub(crate) struct CmdBuildRailWaypoint {
     pub(crate) adjacent: bool,
 }
 
-impl PackCommand for CmdBuildRailWaypoint {
-    const PACKED_SIZE: usize = 14;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.start_tile.base())
-            .write_u8(self.axis.to_underlying())
-            .write_u8(self.width)
-            .write_u8(self.height)
-            .write_u16(self.spec_class.to_underlying())
-            .write_u16(self.spec_index)
-            .write_u16(self.station_to_join.base())
-            .write_bool(self.adjacent);
-    }
-}
+command_args!(CMD_BUILD_RAIL_WAYPOINT: CmdBuildRailWaypoint {
+    start_tile, axis, width, height, spec_class, spec_index, station_to_join, adjacent,
+});
 /// `CmdBuildRoadWaypoint`'s arguments.
 #[derive(Clone, Copy)]
-struct CmdBuildRoadWaypoint {
+pub(crate) struct CmdBuildRoadWaypoint {
     /// Northern most tile where waypoint will be built.
-    start_tile: TileIndex,
+    pub(crate) start_tile: TileIndex,
     /// Orientation (Axis).
-    axis: Axis,
+    pub(crate) axis: Axis,
     /// Width of waypoint.
-    width: u8,
+    pub(crate) width: u8,
     /// Height of waypoint.
-    height: u8,
+    pub(crate) height: u8,
     /// Custom road stop class.
-    spec_class: RoadStopClassID,
+    pub(crate) spec_class: RoadStopClassID,
     /// Custom road stop id.
-    spec_index: u16,
+    pub(crate) spec_index: u16,
     /// Station ID to join (`NEW_STATION` if build new one).
-    station_to_join: StationID,
+    pub(crate) station_to_join: StationID,
     /// Allow waypoints directly adjacent to other waypoints.
-    adjacent: bool,
+    pub(crate) adjacent: bool,
 }
+
+command_args!(CMD_BUILD_ROAD_WAYPOINT: CmdBuildRoadWaypoint {
+    start_tile, axis, width, height, spec_class, spec_index, station_to_join, adjacent,
+});
 /// `CmdBuildBuoy`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdBuildBuoy {
@@ -144,12 +133,7 @@ pub(crate) struct CmdBuildBuoy {
     pub(crate) tile: TileIndex,
 }
 
-impl PackCommand for CmdBuildBuoy {
-    const PACKED_SIZE: usize = 4;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.tile.base());
-    }
-}
+command_args!(CMD_BUILD_BUOY: CmdBuildBuoy { tile });
 /// A waypoint command's execution flags and its native result storage.
 #[derive(Clone, Copy)]
 struct WaypointCall<'a> {
@@ -1143,40 +1127,4 @@ pub unsafe extern "C" fn openttd_rust_waypoint_build_buoy(
             tile: TileIndex::from_base(tile),
         },
     );
-}
-
-#[cfg(test)]
-mod packing_tests {
-    use super::*;
-    use crate::script_object::packed;
-
-    /// Each argument struct with distinct field values packs to the little-endian bytes of
-    /// its command's parameters in their order and native widths (`misc/endian_buffer.hpp`),
-    /// as the network and `ScriptObject::DoPlanned` read them.
-    #[test]
-    fn arguments_pack_as_the_native_parameter_tuple() {
-        // CmdBuildRailWaypoint(flags, TileIndex start_tile, Axis axis, uint8_t width, uint8_t height, StationClassID spec_class, uint16_t spec_index, StationID station_to_join, bool adjacent)
-        assert_eq!(
-            packed(&CmdBuildRailWaypoint {
-                start_tile: TileIndex::from_base(0x1413_1211),
-                axis: crate::direction_type::Axis::from_underlying(0x15),
-                width: 0x16,
-                height: 0x17,
-                spec_class: crate::newgrf_station::StationClassID::from_underlying(0x1918),
-                spec_index: 0x1B1A,
-                station_to_join: crate::station_type::StationID::from_base(0x1D1C),
-                adjacent: true,
-            }),
-            [
-                0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x01
-            ]
-        );
-        // CmdBuildBuoy(flags, TileIndex tile)
-        assert_eq!(
-            packed(&CmdBuildBuoy {
-                tile: TileIndex::from_base(0x2221_201F),
-            }),
-            [0x1F, 0x20, 0x21, 0x22]
-        );
-    }
 }

@@ -15,7 +15,6 @@
 use crate::services::ffi_slice;
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::marker::PhantomData;
-use std::mem::offset_of;
 use std::ptr::{self, NonNull};
 
 /// `FC_FAMILY`.
@@ -57,8 +56,8 @@ struct FcFontSet {
 
 // `services_constants.cpp` checks the same numbers against the library's header.
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
-const _: [(); 1] =
-    [(); (offset_of!(FcFontSet, nfont) == 0 && offset_of!(FcFontSet, fonts) == 8) as usize];
+const _: [(); 1] = [(); (std::mem::offset_of!(FcFontSet, nfont) == 0
+    && std::mem::offset_of!(FcFontSet, fonts) == 8) as usize];
 
 /// The library's functions.
 macro_rules! fontconfig_functions {

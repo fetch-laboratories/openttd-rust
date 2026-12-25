@@ -53,10 +53,6 @@ pub(crate) struct FreeTypeFont {
 impl FreeTypeFont {
     /// `SetFontSize(req_size)`: give the face its size, and store its measures, with the size
     /// used as `font_size`. When both ways to do so fail, the other measures stay as they are.
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "the original stores `FT_Pos` measures in an `int`"
-    )]
     pub(super) fn set_font_size(self, fs: FontSize, metrics: &mut FontMetrics) {
         let pixels = if self.req_size == 0 {
             // Try to determine a good height based on the minimal height recommended by the font.
@@ -108,8 +104,8 @@ impl FreeTypeFont {
 
         if selected.is_ok() {
             let (ascender, descender) = self.face.size_metrics();
-            metrics.ascender = (ascender >> 6) as i32;
-            metrics.descender = (descender >> 6) as i32;
+            metrics.ascender = ascender;
+            metrics.descender = descender;
             metrics.height = metrics.ascender - metrics.descender;
         } else {
             // Both `FT_Set_Pixel_Sizes` and `FT_Select_Size` failed.

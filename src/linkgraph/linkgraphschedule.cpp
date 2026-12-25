@@ -9,7 +9,6 @@
 
 #include "../stdafx.h"
 #include "linkgraphschedule.h"
-#include "linkgraphjob.h"
 #include "../command_func.h"
 #include "../network/network.h"
 #include "../misc_cmd.h"
@@ -30,21 +29,28 @@
  */
 /* static */ LinkGraphSchedule LinkGraphSchedule::instance;
 
+/** The link graph job pool's place in PoolBase's registration, for PoolBase::Clean; its storage and policy are Rust's (linkgraph/job.rs), which joins each job's thread first. */
+struct LinkGraphJobPool final : PoolBase {
+	LinkGraphJobPool() : PoolBase(PoolType::Normal) {}
+	void CleanPool() override { openttd_rust_linkgraph_job_pool_clean(); }
+};
+static LinkGraphJobPool _link_graph_job_pool;
+
 static_assert(EconomyTime::SECONDS_PER_DAY == 2);
+static_assert(DT_MANUAL == 0 && DT_ASYMMETRIC == 1 && DT_SYMMETRIC == 2);
+static_assert(StationID::Invalid().base() == UINT16_MAX);
+static_assert(Ticks::DAY_TICKS == 74);
 const OpenTTDScheduleServices LinkGraphSchedule::services = {
-	.destroy_job = +[](OpenTTDLinkGraphJobRecord *j) noexcept { delete j->shell; },
 	.graphs = &GetRustLiveGraphServices(),
-	.job_pool = &_link_graph_job_pool.descriptor,
 	.linkgraph_settings = +[](OpenTTDSaveLoadTable *table) noexcept {
 		/* GetLinkGraphJobDesc's settings rows, built on the first call and kept. */
 		static std::vector<SaveLoad> saveloads;
 		if (saveloads.empty()) GetSaveLoadFromSettingTable(_linkgraph_settings, saveloads);
 		*table = {saveloads.data(), saveloads.size()};
 	},
-	.new_job = +[](const OpenTTDLiveGraph *g) noexcept { return &(new LinkGraphJob(*g->shell))->Record(); },
-	.new_job_at = +[](uint16_t index) noexcept { return &(new (LinkGraphJobID(index)) LinkGraphJob())->Record(); },
+	.links = &GetRustStationLinks(),
 	.shared = &_rust_shared_services,
-	.start_thread = +[](OpenTTDLinkGraphJobRecord *j) noexcept { return j->shell->StartThread(); },
+	.stations = &GetRustStationServices(),
 };
 void LinkGraphSchedule::Clear() { openttd_rust_schedule_clear(); }
 void LinkGraphSchedule::ShiftDates(TimerGameEconomy::Date interval) { openttd_rust_schedule_shift(&services, interval.base()); }

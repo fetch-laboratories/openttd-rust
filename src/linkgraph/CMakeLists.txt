@@ -5,8 +5,6 @@ add_files(
     linkgraph_gui.cpp
     linkgraph_gui.h
     linkgraph_type.h
-    linkgraphjob.cpp
-    linkgraphjob.h
     linkgraphschedule.cpp
     linkgraphschedule.h
 )

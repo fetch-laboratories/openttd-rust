@@ -211,9 +211,7 @@ fn activation(
             F::GSF_INDUSTRYTILES => {
                 industries::industrytiles_change_info(file(), first, last, prop, buf)
             }
-            F::GSF_INDUSTRIES => {
-                industries::industries_change_info(file(), first, last, prop, buf, s)
-            }
+            F::GSF_INDUSTRIES => industries::industries_change_info(file(), first, last, prop, buf),
             F::GSF_SOUNDFX => {
                 crate::newgrf_act0_sounds::sound_effect_change_info(file(), first, last, prop, buf)
             }

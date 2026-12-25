@@ -27,7 +27,7 @@ use crate::company_type::{CompanyID, MAX_COMPANIES, Owner};
 use crate::debug::debug;
 use crate::economy_func::scale_by_cargo_scale;
 use crate::economy_type::Price;
-use crate::endian_buffer::{Destination, EndianBufferWriter};
+use crate::endian_buffer::command_args;
 use crate::game_state::GameState;
 use crate::genworld::GenWorldProgress;
 use crate::livery::LiveryScheme;
@@ -49,7 +49,6 @@ use crate::object_type::{ObjectAnimationTrigger, ObjectID, ObjectType};
 use crate::openttd::GameMode;
 use crate::random_func;
 use crate::raw_field::read_field;
-use crate::script_object::PackCommand;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
 use crate::services_assert::{native_assert, native_check};
 use crate::settings_type::settings_game;
@@ -864,14 +863,10 @@ fn landscape_clear(c: Ctx<'_>, out: Cost<'_>, flags: DoCommandFlags, tile: TileI
     crate::landscape_cmd::clear_command(c.commands(), out.0, tile, flags);
 }
 
-impl PackCommand for CmdBuildObject {
-    const PACKED_SIZE: usize = 7;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.tile.base())
-            .write_u16(self.r#type.base())
-            .write_u8(self.view);
-    }
-}
+command_args!(CMD_BUILD_OBJECT_AREA: CmdBuildObjectArea {
+    tile, start_tile, r#type, view, diagonal,
+});
+command_args!(CMD_BUILD_OBJECT: CmdBuildObject { tile, r#type, view });
 
 /// `CmdBuildObject`: build an object object. `flags` is the type of operation; the result is
 /// the cost of this operation or an error.

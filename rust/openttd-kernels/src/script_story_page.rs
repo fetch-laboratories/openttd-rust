@@ -369,7 +369,7 @@ pub(crate) fn new(
     let text = script_text::encode_optional(title)?;
     plan.write_with_callback(&CmdCreateStoryPage {
         company: c,
-        text: text.as_bytes(),
+        text: text.as_encoded_str(),
     });
     Ok(true)
 }
@@ -480,7 +480,7 @@ pub(crate) fn new_element(
         page_id: args.story_page_id,
         r#type: btype,
         reference: refid,
-        text: encoded_text.as_bytes(),
+        text: encoded_text.as_encoded_str(),
     });
     Ok(true)
 }
@@ -516,7 +516,7 @@ pub(crate) fn update_element(
         tile: reftile,
         page_element_id: story_page_element_id,
         reference: refid,
-        text: encoded_text.as_bytes(),
+        text: encoded_text.as_encoded_str(),
     });
     Ok(true)
 }
@@ -561,7 +561,7 @@ pub(crate) fn set_title(
     let text = script_text::encode_optional(title)?;
     plan.write(&CmdSetStoryPageTitle {
         page_id: story_page_id,
-        text: text.as_bytes(),
+        text: text.as_encoded_str(),
     });
     Ok(true)
 }

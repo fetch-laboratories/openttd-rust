@@ -78,10 +78,10 @@
 const OpenTTDVehicleVisits &GetRustVehicleVisits() noexcept
 {
 	static const OpenTTDVehicleVisits services{
-		.hide_filling_percent = RustVehicleHideFilling,
 		.links = &GetRustStationLinks(),
 		.loading = &GetRustStationLoading(),
 		.refit = &GetRustVehicleRefitServices(),
+		.remove_text_effect = +[](TextEffectID effect_id) noexcept { RemoveTextEffect(effect_id); },
 		.schedule = &LinkGraphSchedule::services,
 		.shared = &GetRustSharedServices(),
 		.station = &GetRustStationServices(),

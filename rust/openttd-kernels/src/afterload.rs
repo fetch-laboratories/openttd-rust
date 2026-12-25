@@ -3061,7 +3061,6 @@ mod tests {
         let map = old_objects();
         let animated = crate::animated_tile::Services {
             industries: std::ptr::null(),
-            industry_tiles: std::ptr::null(),
             shared: map.shared(),
             town: std::ptr::null(),
         };

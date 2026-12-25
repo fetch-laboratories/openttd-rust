@@ -17,7 +17,6 @@
 #include "rust/generic_ffi.h"
 #include "rust/newgrf_global_ffi.h"
 #include "rust/services_newgrf.h"
-#include "rust/services_cargo.h"
 
 #include "safeguards.h"
 

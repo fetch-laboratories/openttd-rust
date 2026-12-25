@@ -1,0 +1,13 @@
+[
+  {
+    "retires": [
+      "source:tools/migration/windows-abi/linkgraph.inc"
+    ],
+    "oracle": "Fork-only native probe, absent from the pinned original 14ec60f248547d4d062a1160f0fc26d742319888. It built a job from a two-node graph through three Rust exports, ran the scheduler's worker entry on it, and read the job's record from C++. #1503 makes the record private to Rust and deletes the exports, so no C++ reads its layout any more. Its two cases and their literals (cargo 0 of class Passengers, distributed asymmetrically; supply 10 at station 12, tile 129; demand 1 at station 24, tile 132; one link of capacity 20; join date 59) are those of the Rust test, which also runs the worker on another thread and changes the live graph and settings after the copy.",
+    "observations": {
+      "the worker plans 10 units over the one link for both nodes, station 24 being the first share of the flow from station 12, and marks the job completed; a job aborted before its start publishes no nodes and does not complete": [
+        "rust:lib:linkgraph::job::tests::worker_uses_private_inputs_and_prestart_abort_publishes_no_result"
+      ]
+    }
+  }
+]

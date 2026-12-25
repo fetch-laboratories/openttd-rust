@@ -18,7 +18,6 @@ use crate::error_func::terminate;
 use crate::game_state::GameState;
 use crate::services::ffi_slice;
 use std::ffi::{CStr, c_char, c_int, c_long, c_uint, c_ulong, c_void};
-use std::mem::offset_of;
 use std::ptr;
 
 /// `FT_Error`, of a call that failed.
@@ -147,29 +146,29 @@ struct TtHeader {
 // `services_constants.cpp` checks the same numbers against the library's headers.
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
 const _: [(); 1] = [(); (size_of::<BitmapSize>() == 32
-    && offset_of!(BitmapSize, height) == 0
-    && offset_of!(CharMapRec, platform_id) == 12
-    && offset_of!(CharMapRec, encoding_id) == 14
-    && offset_of!(Bitmap, rows) == 0
-    && offset_of!(Bitmap, width) == 4
-    && offset_of!(Bitmap, pitch) == 8
-    && offset_of!(Bitmap, buffer) == 16
-    && offset_of!(Bitmap, pixel_mode) == 26
-    && offset_of!(GlyphSlotRec, advance) == 128
-    && offset_of!(GlyphSlotRec, bitmap) == 152
-    && offset_of!(GlyphSlotRec, bitmap_left) == 192
-    && offset_of!(GlyphSlotRec, bitmap_top) == 196
-    && offset_of!(SizeRec, ascender) == 48
-    && offset_of!(SizeRec, descender) == 56
-    && offset_of!(FaceRec, family_name) == 40
-    && offset_of!(FaceRec, style_name) == 48
-    && offset_of!(FaceRec, num_fixed_sizes) == 56
-    && offset_of!(FaceRec, available_sizes) == 64
-    && offset_of!(FaceRec, num_charmaps) == 72
-    && offset_of!(FaceRec, charmaps) == 80
-    && offset_of!(FaceRec, glyph) == 152
-    && offset_of!(FaceRec, size) == 160
-    && offset_of!(TtHeader, lowest_rec_ppem) == 82) as usize];
+    && std::mem::offset_of!(BitmapSize, height) == 0
+    && std::mem::offset_of!(CharMapRec, platform_id) == 12
+    && std::mem::offset_of!(CharMapRec, encoding_id) == 14
+    && std::mem::offset_of!(Bitmap, rows) == 0
+    && std::mem::offset_of!(Bitmap, width) == 4
+    && std::mem::offset_of!(Bitmap, pitch) == 8
+    && std::mem::offset_of!(Bitmap, buffer) == 16
+    && std::mem::offset_of!(Bitmap, pixel_mode) == 26
+    && std::mem::offset_of!(GlyphSlotRec, advance) == 128
+    && std::mem::offset_of!(GlyphSlotRec, bitmap) == 152
+    && std::mem::offset_of!(GlyphSlotRec, bitmap_left) == 192
+    && std::mem::offset_of!(GlyphSlotRec, bitmap_top) == 196
+    && std::mem::offset_of!(SizeRec, ascender) == 48
+    && std::mem::offset_of!(SizeRec, descender) == 56
+    && std::mem::offset_of!(FaceRec, family_name) == 40
+    && std::mem::offset_of!(FaceRec, style_name) == 48
+    && std::mem::offset_of!(FaceRec, num_fixed_sizes) == 56
+    && std::mem::offset_of!(FaceRec, available_sizes) == 64
+    && std::mem::offset_of!(FaceRec, num_charmaps) == 72
+    && std::mem::offset_of!(FaceRec, charmaps) == 80
+    && std::mem::offset_of!(FaceRec, glyph) == 152
+    && std::mem::offset_of!(FaceRec, size) == 160
+    && std::mem::offset_of!(TtHeader, lowest_rec_ppem) == 82) as usize];
 
 /// The library's functions.
 macro_rules! freetype_functions {
@@ -238,6 +237,16 @@ fn text(name: *const c_char) -> Vec<u8> {
 /// A length that a record gives.
 fn length(count: c_int) -> usize {
     usize::try_from(count).unwrap_or(0)
+}
+
+/// `value >> 6` of an `FT_Pos` in 1/64 pixels, which the original stores in an `int`. An `FT_Pos`
+/// is a `long`, of 32 or 64 bits.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the original stores `FT_Pos` measures in an `int`"
+)]
+fn pixels(value: impl Into<i64>) -> i32 {
+    (value.into() >> 6) as i32
 }
 
 /// `FT_Face`: a font face that the library opened.
@@ -364,13 +373,13 @@ impl Face {
         check(unsafe { FT_Select_Size(self.0, strike_index) })
     }
 
-    /// `size->metrics.ascender` and `size->metrics.descender`, in 1/64 pixels.
+    /// `size->metrics.ascender >> 6` and `size->metrics.descender >> 6`, in pixels.
     #[expect(unsafe_code, reason = "reads the record of an open face")]
-    pub(crate) fn size_metrics(self) -> (c_long, c_long) {
+    pub(crate) fn size_metrics(self) -> (i32, i32) {
         // SAFETY: The module's contract; `FT_New_Face` makes the size.
         unsafe {
             let size = (*self.0).size;
-            ((*size).ascender, (*size).descender)
+            (pixels((*size).ascender), pixels((*size).descender))
         }
     }
 

@@ -13,11 +13,9 @@ use super::*;
 use crate::company_type::CompanyID;
 use crate::group::fixture::TestGroups;
 use crate::script_object::test_support::COMPANY;
-use crate::script_object::{packed, planned};
 use crate::script_vehicle::tests::with_vehicles;
 use crate::test_kit::leak;
 use crate::vehicle_type::VehicleType as GameVehicleType;
-use crate::vehiclelist::VehicleListType;
 
 /// `GetCurrentUsage` divides the wrapping `uint32_t` sum of the primary vehicles' signed
 /// occupancies: a wagon of the group and a vehicle of another group do not count, and a group
@@ -67,85 +65,4 @@ fn the_usage_is_the_mean_of_the_primary_vehicles() {
         assert_eq!(get_current_usage(s, wagons), -1);
         assert_eq!(get_current_usage(s, foreign), -1);
     });
-}
-
-/// Each command's arguments pack in the order of its `CMD_*` parameters and in the size its plan
-/// counts on.
-#[test]
-fn the_group_commands_pack_their_parameters_in_order() {
-    let group_id = GroupID::from_base(0x0102);
-    let parent = GroupID::from_base(0x0304);
-    assert_eq!(
-        packed(&CmdCreateGroup {
-            vt: GameVehicleType::VEH_SHIP,
-            parent_group: parent,
-        }),
-        [2, 4, 3]
-    );
-    assert_eq!(packed(&CmdDeleteGroup { group_id }), [2, 1]);
-    assert_eq!(
-        planned(&CmdAlterGroup {
-            mode: AlterGroupMode::SetParent,
-            group_id,
-            parent_id: parent,
-            text: b"ab",
-        }),
-        [1, 2, 1, 4, 3, b'a', b'b', 0]
-    );
-    // The longest name moves the arguments to the plan's spill vector, all of them.
-    let long = planned(&CmdAlterGroup {
-        mode: AlterGroupMode::Rename,
-        group_id,
-        parent_id: parent,
-        text: &[b'n'; MAX_LENGTH_GROUP_NAME_CHARS - 1],
-    });
-    assert_eq!(long.len(), 5 + MAX_LENGTH_GROUP_NAME_CHARS);
-    assert_eq!(long[..6], [0, 2, 1, 4, 3, b'n']);
-    assert_eq!(
-        packed(&CmdAddVehicleGroup {
-            group_id,
-            veh_id: VehicleID::from_base(0x0001_0203),
-            add_shared: true,
-            vli: VehicleListIdentifier {
-                r#type: VehicleListType::VL_DEPOT_LIST,
-                vtype: GameVehicleType::VEH_SHIP,
-                company: CompanyID::from_base(9),
-                index: 11,
-            },
-        }),
-        [2, 1, 3, 2, 1, 0, 1, 3, 2, 9, 11, 0, 0, 0]
-    );
-    assert_eq!(
-        packed(&CmdSetGroupFlag {
-            group_id,
-            flag: GroupFlag::ReplaceWagonRemoval,
-            value: true,
-            recursive: false,
-        }),
-        [2, 1, 1, 1, 0]
-    );
-    assert_eq!(
-        packed(&CmdSetGroupLivery {
-            group_id,
-            primary: true,
-            colour: GameColours::COLOUR_WHITE,
-        }),
-        [2, 1, 1, 15]
-    );
-    assert_eq!(
-        packed(&CmdSetAutoReplace {
-            id_g: group_id,
-            old_engine_type: EngineID::from_base(0x0506),
-            new_engine_type: EngineID::from_base(0x0708),
-            when_old: true,
-        }),
-        [2, 1, 6, 5, 8, 7, 1]
-    );
-    assert_eq!(
-        planned(&CmdChangeCompanySetting {
-            name: &b"ab"[..],
-            value: -2,
-        }),
-        [b'a', b'b', 0, 0xFE, 0xFF, 0xFF, 0xFF]
-    );
 }

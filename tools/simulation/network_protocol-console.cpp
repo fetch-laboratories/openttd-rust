@@ -47,6 +47,7 @@ static void ObservePacket(NetworkTCPSocketHandler *socket, Packet *packet)
 
 #ifdef WITH_RUST
 #include "rust/network_tcp_ffi.h"
+#include "abi-table-network_tcp.h"
 extern "C" const OpenTTDNetworkTcpServices &__real__Z25GetRustNetworkTcpServicesv();
 extern "C" const OpenTTDNetworkTcpServices &__wrap__Z25GetRustNetworkTcpServicesv()
 {

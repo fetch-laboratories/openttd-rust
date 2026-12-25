@@ -19,6 +19,7 @@ use crate::base_media_base::Set;
 use crate::base_media_sounds::SoundsSet;
 use crate::company_type::{CompanyID, MAX_COMPANIES};
 use crate::debug::debug;
+use crate::endian_buffer::command_args;
 use crate::error::{WarningLevel, show_error_message};
 use crate::fileio_type::{AbstractFileType, DetailedFileType, SaveLoadOperation};
 use crate::framerate_type::{
@@ -469,6 +470,8 @@ pub(crate) struct CmdPause {
     /// True pauses, false unpauses this mode.
     pub(crate) pause: bool,
 }
+
+command_args!(CMD_PAUSE: CmdPause { mode, pause });
 
 /// `CmdPause`: pause/unpause the game (server-only). Set or unset a bit in the pause mode. If
 /// pause mode is zero the game is unpaused. A bitset is used instead of a boolean

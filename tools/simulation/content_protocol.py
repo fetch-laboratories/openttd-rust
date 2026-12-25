@@ -3,6 +3,7 @@
 A scripted TCP content server and HTTP mirror on loopback replace the live content
 service. Both record every request; the console adapter records callbacks, state and
 errors. Inputs are synthesized here, so no third-party content is fetched or stored.
+Addresses and listening sockets are observed on the same run.
 """
 
 import gzip
@@ -10,6 +11,7 @@ import hashlib
 import http.server
 import io
 import json
+import re
 import socket
 import struct
 import tarfile
@@ -344,6 +346,10 @@ class ContentServer:
         self.listener.close()
 
 
+# The original's answers to addresses and connection strings, which the Rust test reads too.
+CASES = core.ROOT / "rust/openttd-kernels/src/address/cases.txt"
+
+
 def mirror_handler(log: list[str]) -> type[http.server.BaseHTTPRequestHandler]:
     def line(cid: int, url: str, size: int | str | None = None) -> str:
         return f"{cid},{SCENARIO},{len(FILES[cid]) if size is None else size},{url}\n"
@@ -482,6 +488,7 @@ STEPS = [
     "state",
     "clear",
     "state",
+    "addresses",
 ]
 
 
@@ -521,6 +528,12 @@ def install(scenario: dict[str, Any], run_dir: Path) -> None:
         (folder / name).mkdir(parents=True)
         for file, data in files.items():
             (folder / name / file).write_bytes(data)
+
+
+def game_args(scenario: Scenario) -> list[str]:
+    """The lines on lookups and listening, for the run that has the steps."""
+    probed = "content_protocol" in scenario and "console" in scenario
+    return ["-d", "net=3"] if probed else []
 
 
 def installed_states(trace: list[str]) -> dict[int, str]:
@@ -581,10 +594,26 @@ def observe(run: Run, server: ContentServer, mirror: list[str]) -> list[str]:
             continue
         trace.append(line)
     trace += [f"bytes {cid} {total}" for cid, total in sorted(totals.items())]
+    trace += [
+        line
+        for pattern in LINES
+        for line in run["log"]
+        if re.match(r"dbg: \[net:\d\] " + pattern, line)
+    ]
+    trace += [line for line in run["log"] if line.startswith("ADDRESS ")]
     return trace + server.log + mirror
 
 
+# The kinds of debug lines the trace takes.
+LINES = (
+    r"(getaddrinfo|Could not|Listening|Setting|Failed to get)",
+    r"(Detected broadcast|  \d+\) )",
+)
+
+
 REQUIRED = (
+    "dbg: [net:3] Detected broadcast addresses:",
+    "dbg: [net:3] Listening on 127.0.0.1:0 (IPv4)",
     "CONTENT event connect true",
     "CONTENT event complete 120",
     "get /files/s120.tar.gz",
@@ -607,6 +636,11 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     source, _ = core.normalize(Path(scenario["save"]), folder / "normalized")
     scenario = {**scenario, "save": str(source)}
     executables = job.prepared_console("content_protocol", adapter, folder)
+    cases = [
+        f"ADDRESS {line}"
+        for line in CASES.read_text().splitlines()
+        if not line.startswith("#")
+    ]
     traces: dict[str, list[str]] = {}
     for role in core.ROLES:
         server = ContentServer()
@@ -632,6 +666,7 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
                     **job.env,
                     "OTTD_CONTENT_SERVER_CS": f"127.0.0.1:{server.port}",
                     "OTTD_CONTENT_MIRROR_URI": address + "/mirror",
+                    "CONTENT_PROBE_CASES": str(CASES),
                 },
                 False,
                 # The original HTTP queue requires its native HttpThread worker.
@@ -653,6 +688,10 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
             for cid, state in states.items()
             if state != INSTALLED_STATES[cid]
         ]
+        answers = [line for line in traces[role] if line.startswith("ADDRESS ")]
+        if answers != cases:
+            first = core.first_difference(cases, answers)
+            raise RuntimeError(f"{role}: {CASES.name} differs at {first}")
         if (
             run["exit"]
             or missing
