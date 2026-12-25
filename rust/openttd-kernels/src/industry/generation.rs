@@ -430,7 +430,7 @@ mod tests {
             clear_tile: crate::test_tables::unreachable2,
         });
         let transaction = crate::test_kit::leak(TransactionServices {
-            set_company: crate::test_tables::unreachable1,
+            set_company: crate::test_tables::noop1,
             ignore_restrictions: crate::test_tables::unreachable0,
             local_company: crate::test_tables::unreachable0,
         });
