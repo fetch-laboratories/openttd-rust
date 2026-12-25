@@ -373,12 +373,13 @@ def surviving(changes: Sequence[Hunk], length: int) -> dict[int, int]:
     mapping: dict[int, int] = {}
     kept = 1  # The first old-side line that no hunk so far accounts for.
     shift = 0
-    # Git lists a file's hunks in order, and they do not overlap.
+    # Git lists a file's hunks in order, and they do not overlap. A file that
+    # became a link has two sections, and the second starts at line 0 again.
     for old_start, old_count, _new_start, new_count in changes:
         # A hunk that removes nothing adds its lines after old_start.
         first = old_start if old_count else old_start + 1
         mapping.update((n, n + shift) for n in range(kept, min(first, length + 1)))
-        kept = first + old_count
+        kept = max(kept, first + old_count)
         shift += new_count - old_count
     mapping.update((n, n + shift) for n in range(kept, length + 1))
     return mapping
