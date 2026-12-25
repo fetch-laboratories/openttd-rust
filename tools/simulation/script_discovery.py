@@ -144,7 +144,7 @@ DISCOVERY = Evidence(
         "none = ",
         "[game_scripts]",
         "[locale]",
-        "digit_group_separator = \"'\"",
+        'digit_group_separator = "\'"',
         'digit_group_separator_currency = " "',
         'digit_decimal_separator = ","',
     ),
