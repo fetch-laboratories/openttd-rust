@@ -10,11 +10,9 @@
 //! `LinkGraphJob::EraseFlows`, `linkgraph/linkgraphjob.cpp`). The original's unsigned
 //! arithmetic wraps explicitly.
 //!
-//! A [`FlowStatMap`] owns each of its flows in its own allocation, which no later insertion or
-//! erasure of another origin moves, as `std::map` never moves its nodes: C++ holds a node's
-//! address across later calls on the map. A reference to a node lasts only for the method or
-//! the borrow that made it. Callers serialise access: the game-state mutex for a station's
-//! flows, and the worker that owns a job's maps until the join.
+//! A [`FlowStatMap`] holds its flows by value, so a flow's address, which C++ takes only to
+//! read the flow, lasts until the map next changes. Callers serialise access: the game-state
+//! mutex for a station's flows, and the worker that owns a job's maps until the join.
 use crate::base_station_base::Station;
 use crate::linkgraph_type::{DistributionType, NodeID};
 use crate::services_assert::native_assert;
@@ -385,11 +383,10 @@ impl FlowStat {
     }
 }
 
-/// `FlowStatMap`: flow descriptions by origin stations. Each value is a [`FlowStat`] the map
-/// owns in its own allocation (see the module's contract).
+/// `FlowStatMap`: flow descriptions by origin stations.
 #[derive(Default)]
 pub struct FlowStatMap {
-    entries: BTreeMap<StationID, *mut FlowStat>,
+    entries: BTreeMap<StationID, FlowStat>,
 }
 
 impl std::fmt::Debug for FlowStatMap {
@@ -398,71 +395,49 @@ impl std::fmt::Debug for FlowStatMap {
     }
 }
 
-impl Drop for FlowStatMap {
-    #[expect(unsafe_code, reason = "frees the nodes the map owns")]
-    fn drop(&mut self) {
-        for &node in self.entries.values() {
-            // SAFETY: Each stored pointer is a live allocation the map owns.
-            drop(unsafe { Box::from_raw(node) });
-        }
-    }
-}
-
 impl FlowStatMap {
-    /// `find(origin)`: the entry at `origin` and its node, or `None` at `end()`.
-    fn find_node(&self, origin: StationID) -> Option<(StationID, *mut FlowStat)> {
+    /// `find(origin)`: the entry at `origin`, or `None` at `end()`.
+    fn find_node(&self, origin: StationID) -> Option<(StationID, &FlowStat)> {
         self.entries
             .get_key_value(&origin)
-            .map(|(&origin, &node)| (origin, node))
+            .map(|(&origin, flow)| (origin, flow))
     }
 
-    /// `begin()`: the first entry and its node, or `None` at `end()`.
-    fn begin_node(&self) -> Option<(StationID, *mut FlowStat)> {
+    /// `begin()`: the first entry, or `None` at `end()`.
+    fn begin_node(&self) -> Option<(StationID, &FlowStat)> {
         self.entries
             .first_key_value()
-            .map(|(&origin, &node)| (origin, node))
+            .map(|(&origin, flow)| (origin, flow))
     }
 
-    /// `++it` from the entry at `origin`: the next entry and its node, or `None` at `end()`.
-    fn next_node(&self, origin: StationID) -> Option<(StationID, *mut FlowStat)> {
+    /// `++it` from the entry at `origin`: the next entry, or `None` at `end()`.
+    fn next_node(&self, origin: StationID) -> Option<(StationID, &FlowStat)> {
         self.entries
             .range((Excluded(origin), Unbounded))
             .next()
-            .map(|(&origin, &node)| (origin, node))
+            .map(|(&origin, flow)| (origin, flow))
     }
 
     /// `find(origin)`: the flow from `origin`, or `None` at `end()`.
-    #[expect(unsafe_code, reason = "borrows a node the map owns")]
     pub(crate) fn find(&self, origin: StationID) -> Option<&FlowStat> {
-        // SAFETY: Each stored pointer is a live allocation the map owns; the borrow is the
-        // map's.
-        self.find_node(origin).map(|(_, node)| unsafe { &*node })
+        self.entries.get(&origin)
     }
 
     /// `find(origin)`, for a flow the caller changes.
-    #[expect(unsafe_code, reason = "borrows a node the map owns")]
     pub(crate) fn find_mut(&mut self, origin: StationID) -> Option<&mut FlowStat> {
-        // SAFETY: As for `find`; the borrow is the map's, and unique.
-        self.find_node(origin)
-            .map(|(_, node)| unsafe { &mut *node })
+        self.entries.get_mut(&origin)
     }
 
     /// The flows in origin order, as the map's iterators walk them.
-    #[expect(unsafe_code, reason = "borrows the nodes the map owns")]
     pub(crate) fn iter(&self) -> impl Iterator<Item = (StationID, &FlowStat)> {
-        // SAFETY: As for `find`.
-        self.entries
-            .iter()
-            .map(|(&origin, &node)| (origin, unsafe { &*node }))
+        self.entries.iter().map(|(&origin, flow)| (origin, flow))
     }
 
     /// The flows in origin order, for flows the caller changes.
-    #[expect(unsafe_code, reason = "borrows the nodes the map owns")]
     pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = (StationID, &mut FlowStat)> {
-        // SAFETY: As for `find_mut`; each node is a distinct allocation.
         self.entries
-            .iter()
-            .map(|(&origin, &node)| (origin, unsafe { &mut *node }))
+            .iter_mut()
+            .map(|(&origin, flow)| (origin, flow))
     }
 
     /// `begin()->first`: the first origin, or `None` at `end()`.
@@ -479,7 +454,7 @@ impl FlowStatMap {
     /// whether it did.
     pub(crate) fn emplace(&mut self, origin: StationID, flow: FlowStat) -> bool {
         if let Entry::Vacant(entry) = self.entries.entry(origin) {
-            entry.insert(Box::into_raw(Box::new(flow)));
+            entry.insert(flow);
             true
         } else {
             false
@@ -488,23 +463,17 @@ impl FlowStatMap {
 
     /// `insert(other.begin(), other.end())`: copy each of `other`'s flows whose origin has no
     /// entry here.
-    #[expect(unsafe_code, reason = "reads the nodes the other map owns")]
     pub(crate) fn insert(&mut self, other: &Self) {
-        for (&origin, &node) in &other.entries {
+        for (&origin, flow) in &other.entries {
             if let Entry::Vacant(entry) = self.entries.entry(origin) {
-                // SAFETY: Each stored pointer is a live allocation `other` owns.
-                entry.insert(Box::into_raw(Box::new(unsafe { (*node).clone() })));
+                entry.insert(flow.clone());
             }
         }
     }
 
     /// `erase(origin)`.
-    #[expect(unsafe_code, reason = "frees a node the map owned")]
     pub(crate) fn erase(&mut self, origin: StationID) {
-        if let Some(node) = self.entries.remove(&origin) {
-            // SAFETY: The removed pointer was a live allocation the map owned.
-            drop(unsafe { Box::from_raw(node) });
-        }
+        self.entries.remove(&origin);
     }
 
     /// `FlowStatMap::GetFlow`: get the sum of all flows from this `FlowStatMap`.
@@ -683,7 +652,7 @@ pub struct Origin {
 }
 
 impl Origin {
-    fn of(entry: Option<(StationID, *mut FlowStat)>) -> Self {
+    fn of(entry: Option<(StationID, &FlowStat)>) -> Self {
         entry.map_or(
             Self {
                 flow: std::ptr::null_mut(),
@@ -691,7 +660,7 @@ impl Origin {
                 found: 0,
             },
             |(origin, flow)| Self {
-                flow,
+                flow: std::ptr::from_ref(flow).cast_mut(),
                 origin: origin.base(),
                 found: 1,
             },
@@ -1189,20 +1158,17 @@ mod tests {
     }
 
     #[test]
-    fn scaling_wraps_before_division_and_nodes_keep_identity() {
+    fn scaling_wraps_before_division_and_a_copy_keeps_each_flow() {
         let mut flow = FlowStat::new(StationID::from_base(1), u32::MAX, false);
         flow.scale_to_monthly(30);
         assert_eq!(flow.unrestricted, u32::MAX.wrapping_mul(30) / 30);
         let mut map = FlowStatMap::default();
         map.add_flow(StationID::from_base(10), StationID::from_base(1), 5);
-        let first = map.entries[&StationID::from_base(10)];
         map.add_flow(StationID::from_base(5), StationID::from_base(2), 8);
         map.add_flow(StationID::from_base(20), StationID::from_base(3), 9);
         map.erase(StationID::from_base(5));
-        assert_eq!(map.entries[&StationID::from_base(10)], first);
         let mut copy = FlowStatMap::default();
         copy.insert(&map);
-        assert_ne!(copy.entries[&StationID::from_base(10)], first);
         assert_eq!(
             copy.get_flow_from_via(StationID::from_base(10), StationID::from_base(1)),
             5
