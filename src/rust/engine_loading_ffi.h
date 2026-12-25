@@ -8,6 +8,7 @@
 #include "newgrf_global_ffi.h"
 struct OpenTTDEngineMappingView { const EngineIDMapping *data; size_t size; };
 /** Native leaves do not throw. All IDs returned across the ABI are scalars. */
+struct RustPoolCore;
 #include "abi-table-engine_loading_services.h"
 const OpenTTDEngineLoadingServices &GetRustEngineLoadingServices() noexcept;
 extern "C" {

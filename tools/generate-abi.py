@@ -56,8 +56,9 @@ PRIMITIVES = {
 }
 TRANSPARENT = re.compile(
     r"#\[repr\(transparent\)\][^;{]*?\bstruct\s+(\w+)\s*\("
-    r"\s*(?:pub(?:\s*\([^)]*\))?\s+)?([\w:]+)\s*\)\s*;"
+    r"\s*(?:pub(?:\s*\([^)]*\))?\s+)?([\w:]+|NonNull<[\w:]+>)\s*\)\s*;"
 )
+NON_NULL = re.compile(r"NonNull<([\w:]+)>")
 ALIAS = re.compile(r"\btype\s+(\w+)\s*=\s*([\w:]+)\s*;")
 USE = re.compile(r"^\s*(?:pub(?:\s*\([^)]*\))?\s+)?use\s+([^;]+);", re.M)
 DECLARED_PREFIX = re.compile(
@@ -1198,6 +1199,11 @@ class _TypeLowerer:
             if info.header:
                 self.includes.add(info.header)
             return info.cpp
+        handle = self.scalars.definition(module, rust)
+        if handle is not None:
+            pointee = NON_NULL.fullmatch(self.scalars.types[handle[0]][handle[1]])
+            if pointee is not None:
+                return self.pointer_target(pointee[1], handle[0], False)[0]
         scalar = self.scalars.resolve(module, rust).split("::")[-1]
         if scalar not in PRIMITIVES:
             raise ValueError(f"unsupported service table type: {scalar}")

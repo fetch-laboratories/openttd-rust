@@ -95,7 +95,7 @@ static const OpenTTDOrdersLeaves *VehicleOrders() noexcept { return &GetRustOrde
 static bool OPENTTD_RUST_CALL VehicleSvcPlayVehicleSound(OpenTTDVehicle *v, VehicleSoundEvent event) noexcept { return PlayVehicleSound(VehicleOf(v), event); }
 static void OPENTTD_RUST_CALL VehicleSvcPlaySound(OpenTTDVehicle *v, uint16_t sound) noexcept { SndPlayVehicleFx(static_cast<SoundID>(sound), VehicleOf(v)); }
 /** `new T()` for the class of a vehicle type; `VEH_INVALID` is the temporary of `CountArticulatedParts`. */
-static OpenTTDVehicle *VehicleSvcNew(VehicleType type) noexcept
+static OpenTTDVehicle *VehicleSvcNew(uint8_t type) noexcept
 {
 	switch (type) {
 		case VEH_TRAIN: return (new Train())->record;
@@ -134,7 +134,7 @@ constinit const OpenTTDVehicleServices _rust_vehicle_services{
 	.play_sound = VehicleSvcPlaySound,
 	.play_vehicle_sound = VehicleSvcPlayVehicleSound,
 	.remove_from_viewport_hash = RustVehicleRemoveFromViewportHash,
-	.show_newgrf_vehicle_error = [](uint16_t engine, uint32_t part1, uint32_t part2, GRFBug bug, bool critical) noexcept { RustVehicleShowNewGRFError(EngineID(engine), StringID(part1), StringID(part2), bug, critical); },
+	.show_newgrf_vehicle_error = [](uint16_t engine, uint32_t part1, uint32_t part2, uint8_t bug, bool critical) noexcept { RustVehicleShowNewGRFError(EngineID(engine), StringID(part1), StringID(part2), static_cast<GRFBug>(bug), critical); },
 	.stop_global_follow = [](OpenTTDVehicle *v) noexcept { StopGlobalFollowVehicle(VehicleOf(v)); },
 	.update_delta = RustVehicleUpdateDelta<OpenTTDVehicle *>,
 	.visits = RustVehicleVisits,
