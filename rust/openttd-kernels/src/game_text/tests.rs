@@ -64,7 +64,8 @@ fn the_current_language_is_the_match_or_the_first_or_none() {
     assert_eq!(
         messages,
         [
-            line("english:1: FATAL: missing arg #"),
+            // The version's pass finds it, after the file's last line.
+            line("english:2: FATAL: missing arg #"),
             line("german:1: error: Line has no ':' delimiter"),
         ]
     );
