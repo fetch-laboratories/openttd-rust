@@ -5,25 +5,37 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The animation triggers of rail stations, road stops and airports, and the triggers of a
-//! track reservation, over a sprite group that records each callback. The expected visits and
-//! draws are those of `newgrf_station.cpp`, `newgrf_roadstop.cpp`, `newgrf_airporttiles.cpp`
-//! and `pbs.cpp`.
+//! The animation step of each tile type's own specification, the animation triggers of rail
+//! stations, road stops and airports, and the triggers of a track reservation, over a sprite
+//! group that records each callback. The expected callbacks and draws are those of
+//! `newgrf_house.cpp`, `newgrf_industrytiles.cpp`, `newgrf_object.cpp`, `newgrf_station.cpp`,
+//! `newgrf_roadstop.cpp`, `newgrf_airporttiles.cpp` and `pbs.cpp`.
 use crate::animated_tile_map::AnimatedTileState;
 use crate::base_station_base::{self, BaseStation, RoadStopTileData, SpecMapping};
 use crate::cargo_type::{CargoType, CargoTypes};
 use crate::direction_type::{Axis, DiagDirection};
 use crate::engine::bindings::CargoGrfPropsSpec;
+use crate::house::{HouseExtraFlags, HouseSpec, NEW_HOUSE_OFFSET};
+use crate::industry_type::IndustryGfx;
+use crate::industrytype::{EMPTY_TILE, get_industry_tile_spec};
 use crate::map_func::fixture::TestMap;
 use crate::newgrf::GRFFile;
 use crate::newgrf_airport::{AirportTileSpec, trigger_airport_animation};
-use crate::newgrf_callbacks::CallbackID;
+use crate::newgrf_animation_type::AnimationStatus;
+use crate::newgrf_callbacks::{
+    AirportTileCallbackMasks, CallbackID, HouseCallbackMasks, ObjectCallbackMasks,
+    RoadStopCallbackMasks, StationCallbackMasks,
+};
 use crate::newgrf_commons::{CargoGRFFileProps, StandardSpriteGroup};
-use crate::newgrf_roadstop::{RoadStopSpec, animate_road_stop_tile, trigger_road_stop_animation};
+use crate::newgrf_object::{ObjectFlags, ObjectSpec};
+use crate::newgrf_roadstop::{
+    RoadStopSpec, RoadStopSpecFlags, animate_road_stop_tile, trigger_road_stop_animation,
+};
 use crate::newgrf_spritegroup::{
     ResolverObject, ResolverResult, ResultValue, ScopeClass, SpriteGroup, native_group,
 };
-use crate::newgrf_station::{StationSpec, trigger_station_animation};
+use crate::newgrf_station::{StationSpec, StationSpecFlags, trigger_station_animation};
+use crate::object_type::ObjectType;
 use crate::rail_type::RailType;
 use crate::road_type::RoadType;
 use crate::station_map::{MakeRoadStop, StationGfx};
@@ -34,6 +46,7 @@ use crate::station_type::{
 use crate::test_kit::{TestStations, leak};
 use crate::tile_type::TileIndex;
 use crate::tilearea::TileArea;
+use crate::town_map::MakeHouseTile;
 use crate::water_map::WaterClass;
 use std::cell::{Cell, RefCell};
 
@@ -76,7 +89,12 @@ extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
 extern "C" fn dirty(tile: u32) {
     EVENTS.with_borrow_mut(|e| e.push(Event::Dirty(TileIndex::from_base(tile))));
 }
-/// Record the callback, clear the triggers [`CLEAR`] names, and change nothing (`0xFD`).
+/// The tick of every step: a speed of 2 lets it through, a speed of 3 does not.
+extern "C" fn tick() -> u64 {
+    4
+}
+/// Record the callback and clear the triggers [`CLEAR`] names. A speed callback answers 2, a
+/// next-frame callback 9, and any other changes nothing (`0xFD`).
 #[expect(
     unsafe_code,
     reason = "reads the record being resolved, and writes the test's own spec"
@@ -90,6 +108,9 @@ unsafe extern "C" fn answer(_: *const SpriteGroup, ro: *mut ResolverObject) -> R
             ScopeClass::STATION => (*scope.data.station).tile,
             ScopeClass::ROAD_STOP => (*scope.data.roadstop).tile,
             ScopeClass::AIRPORT_TILE => (*scope.data.airport_tile).tile,
+            ScopeClass::HOUSE => (*scope.data.house).tile(),
+            ScopeClass::INDUSTRY_TILE => TileIndex::from_base((*scope.data.industry).tile),
+            ScopeClass::OBJECT => (*scope.data.object).tile,
             _ => panic!("a scope of another feature"),
         };
         let event = if (*ro).callback == CallbackID::CBID_RANDOM_TRIGGER {
@@ -109,13 +130,56 @@ unsafe extern "C" fn answer(_: *const SpriteGroup, ro: *mut ResolverObject) -> R
                 (*spec).animation.triggers = AirportAnimationTriggers::EMPTY;
             }
         }
+        ResolverResult::CallbackResult(match (*ro).callback {
+            CallbackID::CBID_HOUSE_ANIMATION_SPEED
+            | CallbackID::CBID_INDTILE_ANIMATION_SPEED
+            | CallbackID::CBID_STATION_ANIMATION_SPEED
+            | CallbackID::CBID_AIRPTILE_ANIMATION_SPEED
+            | CallbackID::CBID_OBJECT_ANIMATION_SPEED => 2,
+            CallbackID::CBID_HOUSE_ANIMATION_NEXT_FRAME
+            | CallbackID::CBID_INDTILE_ANIMATION_NEXT_FRAME
+            | CallbackID::CBID_STATION_ANIMATION_NEXT_FRAME
+            | CallbackID::CBID_AIRPTILE_ANIMATION_NEXT_FRAME
+            | CallbackID::CBID_OBJECT_ANIMATION_NEXT_FRAME => 9,
+            _ => 0xFD,
+        })
+        .into()
     }
-    ResolverResult::CallbackResult(0xFD).into()
+}
+
+/// The animation table over `shared`, with the town and industry tables it hands on.
+fn animation_table(shared: &'static crate::services::Services) -> crate::animated_tile::Services {
+    let resolver = leak(crate::industry::resolver::ResolverServices {
+        shared,
+        ..crate::test_tables::INDUSTRY_RESOLVER
+    });
+    crate::animated_tile::Services {
+        industries: leak(crate::industry::Services {
+            shared,
+            resolver,
+            ..crate::industry::Services::TEST_TABLE
+        }),
+        industry_tiles: leak(crate::industry::tile::TileServices {
+            shared,
+            ..crate::test_tables::INDUSTRY_TILES
+        }),
+        shared,
+        town: leak(crate::town::Leaves {
+            shared,
+            houses: leak(crate::town::house::HouseServices {
+                cargogen_mode: crate::test_tables::unreachable0,
+                commands: std::ptr::null(),
+                cost: std::ptr::null(),
+                place_houses: crate::test_tables::unreachable0,
+                scale_cargo: crate::test_tables::unreachable1,
+            }),
+            ..crate::test_tables::TOWN_LEAVES
+        }),
+    }
 }
 
 /// Run `f` over a map and a station pool with every resolver's table installed; the lock
 /// serializes the process-wide registries, which are restored after it.
-#[expect(unsafe_code, reason = "exchanges the station table under the lock")]
 fn run(stations: &TestStations, f: impl FnOnce(&TestMap)) {
     let _guard = crate::town::tests::GLOBAL_LOCK
         .lock()
@@ -139,6 +203,7 @@ fn run(stations: &TestStations, f: impl FnOnce(&TestMap)) {
     let map = TestMap::new(6, 6).with_shared(|s| {
         s.random = random;
         s.mark_dirty = dirty;
+        s.tick_counter = tick;
         s.sprite_groups = sprite_groups;
         s.station_pool = stations.slot();
         s.rail_type_info = rail_type_info;
@@ -147,31 +212,33 @@ fn run(stations: &TestStations, f: impl FnOnce(&TestMap)) {
     let map = map.with_movement();
     let _masks = crate::test_kit::RoadTypeMasks::install();
     let shared = leak(*map.shared());
-    // SAFETY: The leaked tables outlive their installation, and the lock is held.
-    let station = unsafe {
-        crate::newgrf_station::openttd_rust_station_resolver_exchange(leak(
-            crate::newgrf_station::Services::with_shared(shared),
-        ))
-    };
+    let station =
+        crate::newgrf_station::exchange(leak(crate::newgrf_station::Services::with_shared(shared)));
     let road_stop = crate::newgrf_roadstop::exchange(leak(crate::newgrf_roadstop::Services {
         shared,
         ..crate::test_tables::ROAD_STOPS
     }));
     let airport =
         crate::newgrf_airport::exchange(leak(crate::newgrf_airport::Services::with_shared(shared)));
-    let animation = crate::animated_tile::exchange(leak(crate::animated_tile::Services {
+    let house = crate::town::resolver::exchange(leak(crate::town::resolver::town_scope_table(
+        std::ptr::null(),
         shared,
-        ..crate::test_tables::ANIMATION
+    )));
+    let objects = crate::objects::install(leak(crate::objects::ObjectServices {
+        shared,
+        ..crate::test_tables::OBJECTS
     }));
+    let animation = crate::animated_tile::exchange(leak(animation_table(shared)));
     CLEAR.set(Clear::Nothing);
     EVENTS.take();
     f(&map);
     crate::animated_tile::initialize_animated_tiles();
     crate::animated_tile::exchange(animation);
+    crate::objects::install(objects);
+    crate::town::resolver::exchange(house);
     crate::newgrf_airport::exchange(airport);
     crate::newgrf_roadstop::exchange(road_stop);
-    // SAFETY: As above.
-    unsafe { crate::newgrf_station::openttd_rust_station_resolver_exchange(station) };
+    crate::newgrf_station::exchange(station);
 }
 
 /// A file whose local ID for cargo 0 is 37.
@@ -417,26 +484,302 @@ fn build_road_stops(map: &TestMap) {
     });
 }
 
+/// How a tile type's specification names its two animation callbacks, by the numbers of
+/// `newgrf_callbacks.h`, and the bit of its random-bits flag.
+struct Names {
+    speed: u16,
+    next_frame: u16,
+    speed_mask: u8,
+    next_frame_mask: u8,
+    random_flag: u8,
+}
+/// What a case of [`steps`] writes to the specification.
+#[derive(Clone, Copy)]
+struct Step {
+    callback_mask: u8,
+    flags: u16,
+    speed: u8,
+}
+impl Step {
+    /// `flags` of a specification that stores them in one byte.
+    const fn flags_u8(self) -> u8 {
+        self.flags.to_le_bytes()[0]
+    }
+}
+/// The frame a tile starts from, which is its specification's last: a looping animation goes
+/// on to frame 0.
+const LAST_FRAME: u8 = 5;
+
+/// `AnimateTile` on `tile`, whose specification `write` changes, for each set of the two
+/// callbacks, with the random-bits flag alone and with every other flag. The specification's
+/// own speed holds the tile back when the speed callback replaces it.
+fn steps(map: &TestMap, tile: TileIndex, names: &Names, write: impl Fn(Step)) {
+    let of_road_stop = map.with_world(|w| {
+        w.is_any_road_stop_tile(tile)
+            .then(|| BaseStation::get_by_tile(w, tile))
+    });
+    let set_frame = |frame| match of_road_stop {
+        Some(st) => {
+            base_station_base::set_road_stop_animation_frame(st, tile, frame);
+        }
+        None => map.with_world(|w| w.set_animation_frame(tile, frame)),
+    };
+    let frame = || match of_road_stop {
+        Some(st) => base_station_base::get_road_stop_animation_frame(st, tile),
+        None => map.with_world(|w| w.get_animation_frame(tile)),
+    };
+    let step = || {
+        set_frame(LAST_FRAME);
+        let (events, draws) = observe(|| {
+            map.with_world(|w| {
+                crate::animated_tile::animate_tile(crate::animated_tile::services(), w, tile);
+            });
+        });
+        (events, draws, frame())
+    };
+    let random_flag = 1 << names.random_flag;
+    write(Step {
+        callback_mask: 0,
+        flags: random_flag,
+        speed: 3,
+    });
+    assert_eq!(step(), (vec![], 0, LAST_FRAME), "the closed speed gate");
+
+    for (speed, next_frame, random) in (0..8).map(|n| (n & 1 != 0, n & 2 != 0, n & 4 != 0)) {
+        write(Step {
+            callback_mask: u8::from(speed) << names.speed_mask
+                | u8::from(next_frame) << names.next_frame_mask,
+            flags: if random { random_flag } else { !random_flag },
+            speed: if speed { 3 } else { 2 },
+        });
+        let draws = u32::from(next_frame && random);
+        let callback =
+            |id, param1| Event::Callback(CallbackID::from_underlying(id), tile, param1, 0);
+        let mut events = vec![];
+        if speed {
+            events.push(callback(names.speed, 0));
+        }
+        if next_frame {
+            events.push(callback(names.next_frame, draws * 0x1_0001));
+        }
+        events.push(Event::Dirty(tile));
+        assert_eq!(
+            step(),
+            (events, draws, if next_frame { 9 } else { 0 }),
+            "speed {speed} next frame {next_frame} random {random}"
+        );
+    }
+}
+
+/// `AnimateTile` of a custom rail station tile.
+#[test]
+#[expect(unsafe_code, reason = "writes the test's own spec between calls")]
+fn a_station_step_calls_its_own_specification() {
+    let (stations, _, spec) = rail_station();
+    run(&stations, |map| {
+        build_rail_station(map);
+        let names = Names {
+            speed: 0x142,
+            next_frame: 0x141,
+            speed_mask: 3,
+            next_frame_mask: 2,
+            random_flag: 2,
+        };
+        steps(map, at(20, 20), &names, |step| {
+            // SAFETY: The test's own spec, which nothing borrows between calls.
+            let spec = unsafe { &mut *spec };
+            spec.callback_mask = StationCallbackMasks::from_base(step.callback_mask.into());
+            spec.flags = StationSpecFlags::from_base(step.flags_u8());
+            spec.animation.speed = step.speed;
+            spec.animation.frames = LAST_FRAME;
+            spec.animation.status = AnimationStatus::Looping;
+        });
+    });
+}
+
+/// `AnimateTile` of a custom road stop.
+#[test]
+#[expect(unsafe_code, reason = "writes the test's own spec between calls")]
+fn a_road_stop_step_calls_its_own_specification() {
+    let (stations, _, spec) = road_stops();
+    run(&stations, |map| {
+        build_road_stops(map);
+        let names = Names {
+            speed: 0x142,
+            next_frame: 0x141,
+            speed_mask: 2,
+            next_frame_mask: 1,
+            random_flag: 0,
+        };
+        steps(map, at(10, 10), &names, |step| {
+            // SAFETY: The test's own spec, which nothing borrows between calls.
+            let spec = unsafe { &mut *spec };
+            spec.callback_mask = RoadStopCallbackMasks::from_base(step.callback_mask);
+            spec.flags = RoadStopSpecFlags::from_base(step.flags_u8());
+            spec.animation.speed = step.speed;
+            spec.animation.frames = LAST_FRAME;
+            spec.animation.status = AnimationStatus::Looping;
+        });
+    });
+}
+
+/// `AnimateTile` of an airport tile.
+#[test]
+#[expect(unsafe_code, reason = "writes the fixture's own spec slot")]
+fn an_airport_step_calls_its_own_specification() {
+    let mut stations = TestStations::new();
+    stations.add(STATION, |_| {});
+    run(&stations, |map| {
+        let _specs = crate::newgrf_airport::fixture::Specs::install();
+        let tile = at(30, 30);
+        map.with_world(|w| w.make_airport(tile, OWNER, STATION, 0, WaterClass::Invalid));
+        let names = Names {
+            speed: 0x154,
+            next_frame: 0x153,
+            speed_mask: 1,
+            next_frame_mask: 0,
+            random_flag: 0,
+        };
+        steps(map, tile, &names, |step| {
+            // SAFETY: The fixture's slot, which nothing else reaches between calls.
+            let spec = unsafe { &mut *AirportTileSpec::get(StationGfx::from_base(0)) };
+            spec.grf_prop.override_id = crate::airport::INVALID_AIRPORTTILE;
+            spec.grf_prop.props.grffile = std::ptr::from_ref(file()).cast_mut().cast();
+            let default = StandardSpriteGroup::Default;
+            spec.grf_prop
+                .props
+                .set_sprite_group(default, native_group());
+            spec.callback_mask = AirportTileCallbackMasks::from_base(step.callback_mask);
+            spec.animation_special_flags = step.flags_u8();
+            spec.animation.speed = step.speed;
+            spec.animation.frames = LAST_FRAME;
+            spec.animation.status = AnimationStatus::Looping;
+        });
+    });
+}
+
+/// `AnimateTile` of a `NewGRF` house.
+#[test]
+#[expect(unsafe_code, reason = "writes the fixture's own spec")]
+fn a_house_step_calls_its_own_specification() {
+    let specs = (0..=NEW_HOUSE_OFFSET).map(|_| HouseSpec::EMPTY).collect();
+    run(&TestStations::new(), |map| {
+        let _specs = crate::house::fixture::Specs::install(specs);
+        let towns = crate::town::record::fixture::TestTowns::new();
+        towns.add_at(6, |_| {});
+        let tile = at(8, 9);
+        let house = MakeHouseTile {
+            tid: crate::town_type::TownID::from_base(6),
+            counter: 0,
+            stage: crate::house::TOWN_HOUSE_COMPLETED,
+            r#type: NEW_HOUSE_OFFSET,
+            random_bits: 0,
+            house_protected: false,
+        };
+        map.with_world(|w| w.make_house_tile(tile, house));
+        let names = Names {
+            speed: 0x20,
+            next_frame: 0x1A,
+            speed_mask: 6,
+            next_frame_mask: 1,
+            random_flag: 3,
+        };
+        steps(map, tile, &names, |step| {
+            // SAFETY: The fixture's spec, which nothing else reaches between calls.
+            let spec = unsafe { &mut *HouseSpec::get(NEW_HOUSE_OFFSET) };
+            spec.grf_prop.override_id = crate::house::INVALID_HOUSE_ID;
+            spec.grf_prop.props.grffile = std::ptr::from_ref(file()).cast_mut().cast();
+            let default = StandardSpriteGroup::Default;
+            spec.grf_prop
+                .props
+                .set_sprite_group(default, native_group());
+            spec.callback_mask = HouseCallbackMasks::from_base(step.callback_mask.into());
+            spec.extra_flags = HouseExtraFlags::from_base(step.flags_u8());
+            spec.animation.speed = step.speed;
+            spec.animation.frames = LAST_FRAME;
+            spec.animation.status = AnimationStatus::Looping;
+        });
+    });
+}
+
+/// `AnimateTile` of a `NewGRF` industry tile.
+#[test]
+#[expect(unsafe_code, reason = "writes the process-wide tile spec")]
+fn an_industry_step_calls_its_own_specification() {
+    run(&TestStations::new(), |map| {
+        let industries = crate::industry::record::fixture::TestIndustries::new();
+        industries.add_at(2, |_| {});
+        let (tile, gfx) = (at(40, 7), IndustryGfx::from_base(200));
+        let industry = crate::industry_type::IndustryID::from_base(2);
+        map.with_world(|w| w.make_industry(tile, industry, gfx, 0, WaterClass::Invalid));
+        let names = Names {
+            speed: 0x27,
+            next_frame: 0x26,
+            speed_mask: 1,
+            next_frame_mask: 0,
+            random_flag: 0,
+        };
+        steps(map, tile, &names, |step| {
+            // SAFETY: The table's slot, which nothing else reaches between calls.
+            let spec = unsafe { &mut *get_industry_tile_spec(gfx) };
+            spec.grf_prop.override_id = IndustryGfx::INVALID_INDUSTRYTILE.base();
+            spec.grf_prop.props.grffile = std::ptr::from_ref(file()).cast_mut().cast();
+            let default = StandardSpriteGroup::Default;
+            spec.grf_prop
+                .props
+                .set_sprite_group(default, native_group());
+            spec.callback_mask = step.callback_mask;
+            spec.special_flags = step.flags_u8();
+            spec.animation.speed = step.speed;
+            spec.animation.frames = LAST_FRAME;
+            spec.animation.status = AnimationStatus::Looping.to_underlying();
+        });
+        // SAFETY: As above.
+        unsafe { *get_industry_tile_spec(gfx) = EMPTY_TILE };
+    });
+}
+
+/// `AnimateTile` of an object whose specification has the animation flag, bit 6.
+#[test]
+#[expect(unsafe_code, reason = "writes the process-wide object spec")]
+fn an_object_step_calls_its_own_specification() {
+    run(&TestStations::new(), |map| {
+        crate::newgrf_object::reset_objects();
+        let objects = crate::object_base::fixture::TestObjects::new();
+        let kind = ObjectType::OBJECT_TRANSMITTER;
+        let index = objects.add(|o| o.r#type = kind).index();
+        let tile = at(50, 12);
+        map.with_world(|w| w.make_object(tile, OWNER, index, WaterClass::Invalid, 0));
+        let names = Names {
+            speed: 0x15A,
+            next_frame: 0x158,
+            speed_mask: 2,
+            next_frame_mask: 1,
+            random_flag: 12,
+        };
+        steps(map, tile, &names, |step| {
+            // SAFETY: The reset table's spec, which nothing else reaches between calls.
+            let spec = unsafe { &mut *ObjectSpec::get(kind).cast_mut() };
+            spec.grf_prop.grffile = std::ptr::from_ref(file()).cast_mut().cast();
+            let default = StandardSpriteGroup::Default;
+            spec.grf_prop.set_sprite_group(default, native_group());
+            spec.callback_mask = ObjectCallbackMasks::from_base(step.callback_mask.into());
+            spec.flags = ObjectFlags::from_base(step.flags | 1 << 6);
+            spec.animation.speed = step.speed;
+            spec.animation.frames = LAST_FRAME;
+            spec.animation.status = AnimationStatus::Looping;
+        });
+    });
+}
+
 /// A road stop without tile data shows frame 0. Its first step adds an entry with no random
 /// bits, also when the frame stays 0, but only another frame redraws the tile.
 #[test]
 #[expect(unsafe_code, reason = "writes the test's own spec between calls")]
 fn a_road_stop_without_tile_data_gains_an_entry_at_its_first_step() {
-    extern "C" fn tick() -> u64 {
-        0
-    }
     let (stations, st, spec) = road_stops();
     run(&stations, |map| {
         build_road_stops(map);
-        let shared = leak(crate::services::Services {
-            tick_counter: tick,
-            ..*map.shared()
-        });
-        let table = leak(crate::animated_tile::Services {
-            shared,
-            ..crate::test_tables::ANIMATION
-        });
-        let previous = crate::animated_tile::exchange(table);
         let tile = at(10, 10);
         let data = base_station_base::custom_roadstop_tile_data(st);
         for (frames, state) in [
@@ -467,7 +810,6 @@ fn a_road_stop_without_tile_data_gains_an_entry_at_its_first_step() {
                 (tile, 0, frame)
             );
         }
-        crate::animated_tile::exchange(previous);
     });
 }
 
