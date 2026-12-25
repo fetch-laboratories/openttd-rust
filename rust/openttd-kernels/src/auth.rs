@@ -21,6 +21,7 @@ use crate::network_crypto_internal::{
     X25519Nonce, X25519PublicKey, X25519SecretKey, client_to_server, create_random_nonce,
     create_random_secret_key, server_to_client,
 };
+use crate::random_func::random_bytes_with_fallback;
 use crate::{
     crypto::{self, Aead},
     packet,
@@ -28,33 +29,36 @@ use crate::{
 use openttd_crypto::{Zeroize, Zeroizing};
 use std::ptr;
 
-pub(crate) struct NetworkAuthenticationPasswordProvider {
+pub struct NetworkAuthenticationPasswordProvider {
     _private: [u8; 0],
 }
-pub(crate) struct NetworkAuthenticationAuthorizedKeyHandler {
+pub struct NetworkAuthenticationAuthorizedKeyHandler {
     _private: [u8; 0],
 }
-pub(crate) struct RustAuthenticationClientHandler {
+pub struct RustAuthenticationClientHandler {
     _private: [u8; 0],
 }
 
-#[repr(C)]
-pub(crate) struct Services {
-    allowed: unsafe extern "C" fn(
-        *const NetworkAuthenticationAuthorizedKeyHandler,
-        *const u8,
-        usize,
-    ) -> u8,
-    ask_password: unsafe extern "C" fn(*mut RustAuthenticationClientHandler),
-    authorized_available:
-        unsafe extern "C" fn(*const NetworkAuthenticationAuthorizedKeyHandler) -> u8,
-    client_password:
-        unsafe extern "C" fn(*const RustAuthenticationClientHandler, *mut usize) -> *const u8,
-    packet: *const packet::Services,
-    random_bytes: unsafe extern "C" fn(*mut u8, usize),
-    server_password:
-        unsafe extern "C" fn(*const NetworkAuthenticationPasswordProvider, *mut usize) -> *const u8,
+crate::abi::service_table! {
+    fn abi_service_table;
+    "OpenTTDAuthHandlerServices" ["auth"] => pub struct Services {
+        /// `IsAllowed(peer_public_key)` of the key handler.
+        pub allowed: unsafe extern "C" fn(*const NetworkAuthenticationAuthorizedKeyHandler, *const u8, usize) -> u8,
+        /// `AskUserForPassword` of the client shell's request handler.
+        pub ask_password: unsafe extern "C" fn(*mut RustAuthenticationClientHandler),
+        /// `CanBeUsed()` of the key handler.
+        pub authorized_available: unsafe extern "C" fn(*const NetworkAuthenticationAuthorizedKeyHandler) -> u8,
+        /// The password the client shell's request handler holds, with its length.
+        pub client_password: unsafe extern "C" fn(*const RustAuthenticationClientHandler, *mut usize) -> *const u8,
+        /// The packet table.
+        pub packet: *const packet::Services,
+        /// `GetPassword()` of the provider, with its length.
+        pub server_password: unsafe extern "C" fn(*const NetworkAuthenticationPasswordProvider, *mut usize) -> *const u8,
+    }
 }
+
+/// `RandomBytesWithFallback`, or a test's fixed bytes: fills the buffer.
+pub(crate) type RandomBytes = fn(&mut [u8]);
 
 unsafe fn bytes<'a>(data: *const u8, length: usize) -> &'a [u8] {
     if length == 0 {
@@ -165,7 +169,13 @@ enum Kind {
     Single(Single),
     Combined(Combined),
 }
+/// C++'s name for a [`Handler`], which it only passes back.
+pub struct OpenTTDAuthHandler {
+    _private: [u8; 0],
+}
 pub(crate) struct Handler {
+    /// `RandomBytesWithFallback`.
+    random_bytes: RandomBytes,
     services: *const Services,
     kind: Kind,
 }
@@ -243,7 +253,7 @@ unsafe fn single_mut<'a>(owner: *mut Handler) -> &'a mut Single {
     }
 }
 
-unsafe fn session_new(secret: &X25519SecretKey, services: *const Services) -> Session {
+fn session_new(secret: &X25519SecretKey, random_bytes: RandomBytes) -> Session {
     let mut session = Session {
         secret: *secret,
         public: crypto::public_key(secret),
@@ -252,10 +262,8 @@ unsafe fn session_new(secret: &X25519SecretKey, services: *const Services) -> Se
         peer: [0; X25519_KEY_SIZE],
         encryption_nonce: [0; X25519_NONCE_SIZE],
     };
-    unsafe {
-        create_random_nonce(&mut session.exchange_nonce, (*services).random_bytes);
-        create_random_nonce(&mut session.encryption_nonce, (*services).random_bytes);
-    }
+    create_random_nonce(&mut session.exchange_nonce, random_bytes);
+    create_random_nonce(&mut session.encryption_nonce, random_bytes);
     session
 }
 
@@ -270,7 +278,11 @@ struct SingleArgs<'a> {
     authorized: *const NetworkAuthenticationAuthorizedKeyHandler,
 }
 
-unsafe fn new_single(services: *const Services, args: SingleArgs<'_>) -> Handler {
+unsafe fn new_single(
+    services: *const Services,
+    random_bytes: RandomBytes,
+    args: SingleArgs<'_>,
+) -> Handler {
     let SingleArgs {
         class,
         server,
@@ -281,8 +293,9 @@ unsafe fn new_single(services: *const Services, args: SingleArgs<'_>) -> Handler
     } = args;
     Handler {
         services,
+        random_bytes,
         kind: Kind::Single(Single {
-            session: unsafe { session_new(secret, services) },
+            session: session_new(secret, random_bytes),
             class,
             server,
             client_password,
@@ -402,9 +415,7 @@ pub(crate) unsafe fn send_response(owner: *mut Handler, packet: *mut packet::Sta
     }
     let mut message: Zeroizing<X25519KeyExchangeMessage> =
         Zeroizing::new([0; X25519_KEY_EXCHANGE_MESSAGE_SIZE]);
-    unsafe {
-        ((*services).random_bytes)(message.as_mut_ptr(), X25519_KEY_EXCHANGE_MESSAGE_SIZE);
-    }
+    (unsafe { (*owner).random_bytes })(&mut message[..]);
     unsafe {
         let single = single_mut(owner);
         let mut context = Aead::new(
@@ -530,6 +541,7 @@ pub(crate) unsafe fn receive_response(
 /// Owners, providers, packets and synchronous leaves obey this module's lifetime contract.
 pub(crate) unsafe fn client_new(
     services: *const Services,
+    random_bytes: RandomBytes,
     secret: &X25519SecretKey,
     password: *mut RustAuthenticationClientHandler,
 ) -> *mut Handler {
@@ -538,6 +550,7 @@ pub(crate) unsafe fn client_new(
         handlers.push(unsafe {
             new_single(
                 services,
+                random_bytes,
                 SingleArgs {
                     class,
                     server: false,
@@ -551,6 +564,7 @@ pub(crate) unsafe fn client_new(
     }
     Box::into_raw(Box::new(Handler {
         services,
+        random_bytes,
         kind: Kind::Combined(Combined {
             handlers,
             current: None,
@@ -565,26 +579,33 @@ pub(crate) unsafe extern "C" fn openttd_rust_auth_client_new(
     secret: *const u8,
     password: *mut RustAuthenticationClientHandler,
 ) -> *mut Handler {
-    unsafe { client_new(services, &*secret.cast::<X25519SecretKey>(), password) }
+    unsafe {
+        client_new(
+            services,
+            random_bytes_with_fallback,
+            &*secret.cast::<X25519SecretKey>(),
+            password,
+        )
+    }
 }
 /// Create the available server handlers, preserving provider and fallback order.
 /// # Safety
 /// Owners, providers, packets and synchronous leaves obey this module's lifetime contract.
 pub(crate) unsafe fn server_new(
     services: *const Services,
+    random_bytes: RandomBytes,
     password: *const NetworkAuthenticationPasswordProvider,
     authorized: *const NetworkAuthenticationAuthorizedKeyHandler,
     mask: NetworkAuthenticationMethodMask,
 ) -> *mut Handler {
     let mut secret = Zeroizing::new([0; X25519_KEY_SIZE]);
-    unsafe {
-        create_random_secret_key(&mut secret, (*services).random_bytes);
-    }
+    create_random_secret_key(&mut secret, random_bytes);
     let mut handlers = Vec::new();
     if !password.is_null() && mask.test(NetworkAuthenticationMethod::X25519_PAKE) {
         let handler = unsafe {
             new_single(
                 services,
+                random_bytes,
                 SingleArgs {
                     class: Class::Pake,
                     server: true,
@@ -604,6 +625,7 @@ pub(crate) unsafe fn server_new(
         let handler = unsafe {
             new_single(
                 services,
+                random_bytes,
                 SingleArgs {
                     class: Class::AuthorizedKey,
                     server: true,
@@ -625,6 +647,7 @@ pub(crate) unsafe fn server_new(
         handlers.push(unsafe {
             new_single(
                 services,
+                random_bytes,
                 SingleArgs {
                     class: Class::KeyExchangeOnly,
                     server: true,
@@ -638,6 +661,7 @@ pub(crate) unsafe fn server_new(
     }
     Box::into_raw(Box::new(Handler {
         services,
+        random_bytes,
         kind: Kind::Combined(Combined {
             handlers,
             current: None,
@@ -656,6 +680,7 @@ pub(crate) unsafe extern "C" fn openttd_rust_auth_server_new(
     unsafe {
         server_new(
             services,
+            random_bytes_with_fallback,
             password,
             authorized,
             NetworkAuthenticationMethodMask::from_base(mask),
@@ -827,14 +852,6 @@ pub(crate) unsafe extern "C" fn openttd_rust_auth_stream_destroy(owner: *mut Str
     }
 }
 
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDAuthHandlerServices" ["probe"] => Services {
-        allowed, ask_password, authorized_available, client_password, packet, random_bytes,
-        server_password,
-    };
-}
-
 #[cfg(test)]
 mod evidence_tests;
 
@@ -879,8 +896,7 @@ mod tests {
         unsafe { size.write(password.len()) };
         password.as_ptr()
     }
-    extern "C" fn random(data: *mut u8, size: usize) {
-        let bytes = unsafe { std::slice::from_raw_parts_mut(data, size) };
+    fn random(bytes: &mut [u8]) {
         for (i, byte) in bytes.iter_mut().enumerate() {
             *byte = i.to_le_bytes()[0].wrapping_mul(37).wrapping_add(11);
         }
@@ -898,7 +914,6 @@ mod tests {
             authorized_available: unused_available,
             client_password,
             packet: ptr::null(),
-            random_bytes: random,
             server_password,
         };
         let server_password: &[u8] = server;
@@ -907,6 +922,7 @@ mod tests {
             unsafe {
                 new_single(
                     &raw const services,
+                    random,
                     SingleArgs {
                         class: Class::Pake,
                         server: is_server,

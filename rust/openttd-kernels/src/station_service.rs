@@ -56,6 +56,7 @@ use crate::math::{ceil_div, clamp_to_u8, clamp_to_u16};
 use crate::news_func::{AddNewsItemArgs, add_news_item};
 use crate::news_type::{NewsFlag, NewsReference, NewsStyle, NewsType};
 use crate::order_type::{OrderLoadType, OrderType, OrderUnloadType};
+use crate::random_func;
 use crate::services::Services as Shared;
 use crate::services_assert::{native_assert, native_check};
 use crate::station_base::goods_entry::{
@@ -273,11 +274,6 @@ impl World {
         // SAFETY: The station table names the process-lifetime shared table.
         unsafe { &*self.shared }.settings().distribution_type(cargo)
     }
-    fn random(&self) -> u32 {
-        // SAFETY: the immutable shared table outlives this synchronous entry.
-        let shared = unsafe { &*self.shared };
-        (shared.random)(shared.context)
-    }
     /// The shared table.
     #[expect(unsafe_code, reason = "one borrow of the process-lifetime table")]
     pub(crate) fn shared(&self) -> &Shared {
@@ -324,13 +320,7 @@ pub unsafe extern "C" fn openttd_rust_station_acceptance_mask(st: *mut BaseStati
     unsafe { acceptance_mask(st) }.base()
 }
 /// `TruncateCargo`: truncate the cargo by a specific amount.
-unsafe fn truncate_cargo(
-    st: *mut BaseStation,
-    cargo: CargoType,
-    amount: u32,
-    w: &World,
-    l: &Links,
-) {
+unsafe fn truncate_cargo(st: *mut BaseStation, cargo: CargoType, amount: u32, w: &World) {
     /* If truncating also punish the source stations' ratings to
      * decrease the flow of incoming cargo. */
     let list = GoodsEntry::cargo(goods(st, cargo));
@@ -338,11 +328,10 @@ unsafe fn truncate_cargo(
         return;
     }
     let mut waiting_per_source = crate::cargo_storage::StationCargoAmountMap::new();
-    // SAFETY: The goods entry's live list and the immutable storage table.
+    // SAFETY: The goods entry's live list.
     unsafe {
         crate::cargo_storage::StationCargoList::truncate(
             list,
-            l.storage(),
             amount,
             Some(&mut waiting_per_source),
         );
@@ -518,7 +507,7 @@ fn byte_inc_sat(p: *mut u8) {
 }
 /// `UpdateStationRating`: periodic update of a station's rating.
 #[allow(clippy::too_many_lines)]
-unsafe fn update_station_rating(st: *mut BaseStation, w: &World, l: &Links) {
+unsafe fn update_station_rating(st: *mut BaseStation, w: &World) {
     const WAITING_CARGO_THRESHOLD: u32 = 1 << 12;
     const WAITING_CARGO_CUT_FACTOR: u32 = 1 << 6;
     const MAX_WAITING_CARGO: u32 = 1 << 15;
@@ -553,7 +542,7 @@ unsafe fn update_station_rating(st: *mut BaseStation, w: &World, l: &Links) {
             // SAFETY: The module's contract; a field-sized store, then the live station and tables.
             unsafe {
                 (&raw mut (*ge).last_speed).write(0);
-                truncate_cargo(st, cargo, u32::MAX, w, l);
+                truncate_cargo(st, cargo, u32::MAX, w);
             }
             waiting_changed = true;
             continue;
@@ -690,7 +679,7 @@ unsafe fn update_station_rating(st: *mut BaseStation, w: &World, l: &Links) {
             /* if rating is <= 64 and more than 100 items waiting on average per destination,
              * remove some random amount of goods from the station */
             if rating <= 64 && waiting_avg >= 100 {
-                let mut dec = w.random() & 0x1F;
+                let mut dec = random_func::random() & 0x1F;
                 if waiting_avg < 200 {
                     dec &= 7;
                 }
@@ -699,7 +688,7 @@ unsafe fn update_station_rating(st: *mut BaseStation, w: &World, l: &Links) {
             }
             /* if rating is <= 127 and there are any items waiting, maybe remove some goods. */
             if rating <= 127 && waiting != 0 {
-                let r = w.random();
+                let r = random_func::random();
                 if rating <= gb(r, 0, 7) as i32 {
                     /* Need to have int, otherwise it will just overflow etc. */
                     waiting = (waiting as i32)
@@ -731,7 +720,7 @@ unsafe fn update_station_rating(st: *mut BaseStation, w: &World, l: &Links) {
                  * next rating calculation. */
                 unsafe {
                     (&raw mut (*ge).max_waiting_cargo).write(0);
-                    truncate_cargo(st, cargo, available() - waiting, w, l);
+                    truncate_cargo(st, cargo, available() - waiting, w);
                 }
             } else {
                 /* If the average number per next hop is low, be more forgiving. */
@@ -796,9 +785,7 @@ unsafe fn update_station_waiting(
     let flows = GoodsEntry::flows(ge);
     // SAFETY: The goods entry's flows, null or live, which the draw does not change.
     let next = unsafe {
-        crate::station_base::goods_get_via_source(flows, index, |limit| {
-            storage.shared().random_range(limit)
-        })
+        crate::station_base::goods_get_via_source(flows, index, random_func::random_range)
     };
     let list = GoodsEntry::get_or_create_cargo(ge);
     let packet = CargoPacket::create(storage.shared(), index, amount as u16, source);
@@ -1226,7 +1213,7 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
     }
 }
 /// `StationHandleSmallTick`: called for every station each tick.
-unsafe fn station_handle_small_tick(st: *mut BaseStation, w: &World, l: &Links) {
+unsafe fn station_handle_small_tick(st: *mut BaseStation, w: &World) {
     if base_station_base::facilities(st).test(StationFacility::Waypoint) || !is_in_use(st) {
         return;
     }
@@ -1236,7 +1223,7 @@ unsafe fn station_handle_small_tick(st: *mut BaseStation, w: &World, l: &Links) 
     }
     base_station_base::set_delete_ctr(st, b);
     if b == 0 {
-        unsafe { update_station_rating(st, w, l) };
+        unsafe { update_station_rating(st, w) };
     }
 }
 /// `StationHandleBigTick`: called for each station once every 250 ticks. Not all stations
@@ -1271,7 +1258,7 @@ pub(crate) unsafe fn on_tick_station(w: &World, l: &Links, visits: &Visits) {
         return;
     }
     for st in BaseStation::iterate(w.shared()) {
-        unsafe { station_handle_small_tick(st, w, l) };
+        unsafe { station_handle_small_tick(st, w) };
         let index = base_station_base::index(st);
         let counter = (w.shared().tick_counter)().wrapping_add(u64::from(index.base()));
         /* Clean up the link graph about once a week. */
@@ -2938,7 +2925,7 @@ mod tests {
                 (*ge).last_speed = 100;
                 (*ge).max_waiting_cargo = 321;
                 crate::base_station_base::set_delete_ctr(st, 184);
-                super::station_handle_small_tick(st, &w, &crate::test_tables::STATION_LINKS);
+                super::station_handle_small_tick(st, &w);
             }
             assert_eq!(super::fixture::rating(st), rating, "answer {answer:#x}");
             let callback = CallbackID::CBID_CARGO_STATION_RATING_CALC.to_underlying();

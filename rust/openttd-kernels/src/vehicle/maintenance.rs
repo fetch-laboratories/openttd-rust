@@ -30,6 +30,7 @@ use crate::news_func::add_vehicle_advice_news_item;
 use crate::news_type::AdviceType;
 use crate::openttd::GameMode;
 use crate::order_type::{OrderDepotTypeFlag, OrderType};
+use crate::random_func;
 use crate::random_func::chance16_i;
 use crate::services_assert::native_assert;
 use crate::sound_type::SoundFx;
@@ -405,8 +406,7 @@ fn check_vehicle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServ
         return;
     }
 
-    let shared = m.shared();
-    let random = svc!(C, shared.random, shared.context);
+    let random = random_func::random();
 
     // Increase chance of failure.
     let mut chance = i32::from(v.breakdown_chance()) + 1;

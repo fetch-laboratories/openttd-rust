@@ -7,11 +7,9 @@
 #include "industry_ffi.h"
 #include "object_ffi.h"
 #include "engine_ffi.h"
-#include "disaster_ffi.h"
 #include "clock_ffi.h"
 struct OpenTTDWorldFrame;
 struct ScriptUnwind;
-struct Randomizer;
 struct OpenTTDWorldSetupFrame;
 struct OpenTTDSessionServices;
 struct OpenTTDSessionFrame;
@@ -23,7 +21,6 @@ struct OpenTTDWorldObject { OpenTTDCommandCost *out, *tmp, *aux; };
  * call-local frame; Rust returns before a non-abort exception is rethrown. */
 struct OpenTTDWorldServices {
 	/* Tables. */
-	const OpenTTDDisasterServices *disasters;
 	const OpenTTDEngineServices *engines;
 	const OpenTTDIndustryServices *industry;
 	const OpenTTDIndustryGenerationServices *industry_generation;
@@ -38,13 +35,10 @@ struct OpenTTDWorldServices {
 	bool (*dedicated)() noexcept OPENTTD_SERVICE_DEFAULT(dedicated);
 	bool (*exit_game)() noexcept OPENTTD_SERVICE_DEFAULT(exit_game);
 	void (*hide_windows)() noexcept OPENTTD_SERVICE_DEFAULT(hide_windows);
-	uint32_t (*interactive_random)() noexcept OPENTTD_SERVICE_DEFAULT(interactive_random);
 	void (*load_sprites)() noexcept OPENTTD_SERVICE_DEFAULT(load_sprites);
 	bool (*modal)() noexcept OPENTTD_SERVICE_DEFAULT(modal);
 	void (*place_cursor)() noexcept OPENTTD_SERVICE_DEFAULT(place_cursor);
 	void (*prepare_progress)() noexcept OPENTTD_SERVICE_DEFAULT(prepare_progress);
-	const Randomizer *random;
-	void (*random_seed)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(random_seed);
 	void (*reset_object)() noexcept OPENTTD_SERVICE_DEFAULT(reset_object);
 	void (*reset_windows)() noexcept OPENTTD_SERVICE_DEFAULT(reset_windows);
 	void (*scroll)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(scroll);

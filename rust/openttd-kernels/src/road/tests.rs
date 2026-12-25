@@ -367,16 +367,11 @@ mod controller {
         );
         // The child holds the cargo registry to its end: the bus carries `BUS_CARGO`.
         std::mem::forget(tables::passengers_and_mail());
+        tables::draw_max();
         BUS.set(true);
         crate::window_func::testing::take();
         let physics = Box::leak(Box::new(crate::ground_vehicle::Services {
-            vehicle: tables::vehicles(&tables::Parts::new(
-                Box::leak(Box::new(crate::services::Services {
-                    random: tables::random_max,
-                    ..SHARED
-                })),
-                |_, _| {},
-            )),
+            vehicle: tables::vehicles(&tables::Parts::new(&SHARED, |_, _| {})),
             ..GROUND_VEHICLE
         }));
         let _map = crate::map_func::fixture::TestMap::new(6, 6);

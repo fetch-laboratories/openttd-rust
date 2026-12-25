@@ -81,10 +81,6 @@ mod tests {
     use crate::tile_type::TileIndex;
     use std::sync::atomic::{AtomicU8, Ordering};
 
-    extern "C" fn no_random(_: *mut std::ffi::c_void) -> u32 {
-        std::process::abort()
-    }
-
     /// A 64 by 64 map whose tile 65 has its four corners at height 1: its `GetTileMaxZ` is 1.
     #[test]
     fn entrance_edge_needs_the_old_maximum_height_and_a_depot_slope() {
@@ -93,7 +89,7 @@ mod tests {
                 base[corner].height = 1;
             }
         });
-        let shared = crate::services::fixture(std::ptr::null_mut(), no_random);
+        let shared = crate::services::fixture();
         let world = World::new(&shared);
         let tile = TileIndex::from_base(65);
         let ne = DiagDirection::DIAGDIR_NE;
@@ -154,7 +150,7 @@ mod tests {
             autoslope: &raw const autoslope_off,
             ..SettingAddresses::NULL
         };
-        let mut shared = crate::services::fixture(std::ptr::null_mut(), no_random);
+        let mut shared = crate::services::fixture();
         shared.settings = &raw const off_settings;
         shared.current_company = crate::test_tables::unreachable0;
         crate::session::set_game_mode(GameMode::GM_EDITOR);

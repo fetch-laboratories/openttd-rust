@@ -28,8 +28,17 @@ struct Randomizer {
 	/** The state of the randomizer */
 	uint32_t state[2];
 
-	uint32_t Next();
-	void SetSeed(uint32_t seed);
+	inline uint32_t Next();
+
+	/**
+	 * (Re)set the state of the random number generator.
+	 * @param seed the new state
+	 */
+	inline void SetSeed(uint32_t seed)
+	{
+		this->state[0] = seed;
+		this->state[1] = seed;
+	}
 
 	/**
 	 * Generate the next pseudo random number scaled to \a limit, excluding \a limit
@@ -39,8 +48,21 @@ struct Randomizer {
 	 */
 	inline uint32_t Next(uint32_t limit) { return ScaleToLimit(this->Next(), limit); }
 };
+
+extern "C" {
+/* Rust's statics (random_func.rs), read and drawn from in place. */
 extern Randomizer _random; ///< Random used in the game state calculations
 extern Randomizer _interactive_random; ///< Random used everywhere else, where it does not (directly) influence the game state
+uint32_t openttd_rust_randomizer_next(Randomizer *randomizer);
+void openttd_rust_set_random_seed(uint32_t seed);
+void openttd_rust_random_bytes_with_fallback(uint8_t *data, size_t size);
+}
+
+/**
+ * Generate the next pseudo random number
+ * @return the random number
+ */
+inline uint32_t Randomizer::Next() { return openttd_rust_randomizer_next(this); }
 
 /** Stores the state of all random number generators */
 struct SavedRandomSeeds {
@@ -68,15 +90,16 @@ inline void RestoreRandomSeeds(const SavedRandomSeeds &storage)
 	_interactive_random = storage.interactive_random;
 }
 
-void SetRandomSeed(uint32_t seed);
-#ifdef RANDOM_DEBUG
-	uint32_t Random(const std::source_location location = std::source_location::current());
-#else
-	inline uint32_t Random([[maybe_unused]] const std::source_location location = std::source_location::current())
-	{
-		return _random.Next();
-	}
-#endif
+/**
+ * (Re)set the state of the random number generators.
+ * @param seed the new state
+ */
+inline void SetRandomSeed(uint32_t seed) { openttd_rust_set_random_seed(seed); }
+
+inline uint32_t Random()
+{
+	return _random.Next();
+}
 
 inline uint32_t InteractiveRandom()
 {
@@ -119,11 +142,15 @@ inline bool Chance16I(const uint32_t a, const uint32_t b, const uint32_t r)
  * @param b The denominator of the fraction
  * @return True with (a/b) probability
  */
-inline bool Chance16(const uint32_t a, const uint32_t b, const std::source_location location = std::source_location::current())
+inline bool Chance16(const uint32_t a, const uint32_t b)
 {
-	return Chance16I(a, b, Random(location));
+	return Chance16I(a, b, Random());
 }
 
-void RandomBytesWithFallback(std::span<uint8_t> buf);
+/**
+ * Fill the given buffer with random bytes, cryptographically strong ones if the system has them.
+ * @param buf The buffer to fill with random bytes.
+ */
+inline void RandomBytesWithFallback(std::span<uint8_t> buf) { openttd_rust_random_bytes_with_fallback(buf.data(), buf.size()); }
 
 #endif /* RANDOM_FUNC_HPP */

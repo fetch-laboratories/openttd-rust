@@ -39,6 +39,7 @@ pub(super) use observed;
 use crate::error::{WarningLevel, show_error_message};
 use crate::news_func::add_tile_news_item;
 use crate::news_type::NewsType;
+use crate::random_func;
 use crate::script_event_types::ScriptEvent;
 use crate::services_assert::native_assert;
 use crate::station_type::StationID;
@@ -89,8 +90,6 @@ crate::abi::service_table! {
         pub initialize_cost: extern "C" fn(*mut CommandCost, i32),
         /// The missing money of `CmdFoundTown`, for its [`Frame`].
         pub money_deficit: extern "C" fn(*mut c_void, *const CommandCost),
-        /// `_random`.
-        pub random: *mut crate::random_func::Randomizer,
         /// `SetGeneratingWorldProgress(GWP_TOWN, total)`; false when it cancels.
         pub set_progress: extern "C" fn(*mut c_void, u32) -> bool,
         /// The shared table.
@@ -151,9 +150,6 @@ impl<'a> Founding<'a> {
             world: OnceCell::new(),
             owner: town,
         }
-    }
-    fn random(&self) -> u32 {
-        observed!(self.shared.random())
     }
     /// The spiral over `tile`, on the entry's map view `world`.
     fn spiral(
@@ -404,7 +400,7 @@ impl<'a> Founding<'a> {
             .wrapping_mul(16)
             .wrapping_add(3);
         if args.size == TownSize::TSZ_RANDOM {
-            x = (self.random() & 15).wrapping_add(8) as i32;
+            x = (random_func::random() & 15).wrapping_add(8) as i32;
         }
         // Don't create huge cities when founding town in-game.
         if args.city && (!args.manual || observed!((self.leaves.environment.editor)())) {
@@ -490,7 +486,7 @@ impl<'a> Founding<'a> {
         }
         loop {
             // Generate a tile index not too close from the edge
-            let random = self.random();
+            let random = random_func::random();
             let mut tile = self
                 .align_tile_to_grid(self.map().random_tile_seed(world.size_y(), random), layout);
             // If we tried to place the town on water, find a suitable land tile nearby.
@@ -568,7 +564,7 @@ impl<'a> Founding<'a> {
         unsafe {
             names::generate_town_name(
                 self.shared,
-                self.s.random,
+                crate::random_func::random_stream(),
                 result,
                 &raw const parameters,
                 scratch,
@@ -905,7 +901,7 @@ pub(crate) unsafe fn generate_towns(
     } else {
         let towns = f
             .get_default_towns_for_map_size()
-            .wrapping_add(f.random() & 7);
+            .wrapping_add(random_func::random() & 7);
         observed!(crate::map_func::World::new(f.shared).scale_by_land_proportion(towns))
     };
     total = crate::math::clamp(total, 1, u32::from(TownID::End.base()));
@@ -928,7 +924,7 @@ pub(crate) unsafe fn generate_towns(
         w::hit(w::TOWN_NO_CITIES);
         0
     } else {
-        f.random() % u32::from(larger_towns)
+        random_func::random() % u32::from(larger_towns)
     };
     // First attempt will be made at creating the suggested number of towns.
     // Note that this is really a suggested value, not a required one.

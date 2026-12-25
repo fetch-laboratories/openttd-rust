@@ -212,18 +212,13 @@ crate::abi::service_table! {
 /// Immutable call table supplied by the game (or isolated test world).
 ///
 /// No global registration or game symbol imports are needed by standalone Cargo binaries.
-/// The context and function addresses outlive the component invocation; callbacks do not
+/// The function addresses outlive the component invocation; callbacks do not
 /// throw; world operations may reenter after owner accesses end. Output pointers are
 /// borrowed for that call only. Map predicates take a `TileIndex` value and return the
 /// accessor's underlying type.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Services {
-    // The entry's context and random draw.
-    /// Opaque context for test fixtures; production leaves ignore it.
-    pub context: *mut c_void,
-    /// `Random()`, including its debug logging; the context is the fixtures'.
-    pub random: extern "C" fn(*mut c_void) -> u32,
     // Tables of other owners.
     /// `GetRustCommandPostServices`: the command post table.
     pub command_post: extern "C" fn() -> &'static crate::command_post::Services,
@@ -412,16 +407,6 @@ impl Services {
         // no map reset, load or mutex yield runs while the entry uses its dimensions.
         unsafe { crate::map::MapStorage::dimensions(self.map) }
     }
-    /// Draw one shared random word.
-    #[must_use]
-    pub fn random(&self) -> u32 {
-        (self.random)(self.context)
-    }
-    /// Scale one word with the original 64-bit multiply and shift.
-    #[must_use]
-    pub fn random_range(&self, limit: u32) -> u32 {
-        crate::random_func::scale_to_limit(self.random(), limit)
-    }
 }
 crate::abi::layouts! {
     fn abi_layout;
@@ -431,15 +416,6 @@ crate::abi::layouts! {
     "OpenTTDFoundationSlope" ["landscape"] => FoundationSlope {
         z,
         slope,
-    };
-    "OpenTTDRandomSeeds" ["engine"] => RandomSeeds {
-        random,
-        interactive,
-    };
-    "OpenTTDRandomServices" ["engine"] => RandomServices {
-        restore,
-        save,
-        set_seed,
     };
     "OpenTTDCommandServices" ["probe"] => crate::services::CommandServices {
         command_flags,
@@ -477,9 +453,6 @@ crate::abi::layouts! {
         zero,
     };
     "OpenTTDSharedServices" ["probe"] => crate::services::Services {
-        // The entry's context and random draw.
-        context,
-        random,
         // Tables of other owners.
         command_post,
         company_identity,
@@ -571,7 +544,7 @@ const FIXTURE_SETTINGS: crate::settings_type::SettingAddresses =
 #[cfg(test)]
 #[must_use]
 #[allow(clippy::too_many_lines)] // One field per shared service.
-pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) -> Services {
+pub fn fixture() -> Services {
     extern "C" fn tile(_: u32) {}
     extern "C" fn tile_offset(_: u32, _: i32) {}
     extern "C" fn flag0() -> bool {
@@ -591,9 +564,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         u8::MAX
     }
     Services {
-        // The entry's context and random draw.
-        context,
-        random,
         // Tables of other owners.
         command_post: crate::test_tables::unreachable0,
         company_identity: crate::test_kit::no_companies,
@@ -661,26 +631,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         fatal_error: crate::test_tables::unreachable2,
         not_reached: crate::test_tables::unreachable3,
     }
-}
-
-/// Shared complete RNG state; both streams survive scoped engine reseeding.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct RandomSeeds {
-    /// Simulation stream state.
-    pub random: [u32; 2],
-    /// Presentation stream state.
-    pub interactive: [u32; 2],
-}
-#[repr(C)]
-/// Borrowed synchronous shared RNG operations.
-pub struct RandomServices {
-    /// Restore both streams without a draw.
-    pub restore: unsafe extern "C" fn(RandomSeeds),
-    /// Save both streams without a draw.
-    pub save: unsafe extern "C" fn() -> RandomSeeds,
-    /// Original `SetRandomSeed` operation.
-    pub set_seed: unsafe extern "C" fn(u32),
 }
 
 /// A live native `CommandCost` borrowed for the synchronous entry.

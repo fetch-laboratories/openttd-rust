@@ -45,13 +45,14 @@ use crate::rail::{
     get_company_rail_types,
 };
 use crate::rail_type::RailTypes;
+use crate::random_func;
 use crate::raw_field::{read_field, write_field};
 use crate::road::availability::{add_date_introduced_road_types, get_company_road_types};
 use crate::road::get_road_type_info;
 use crate::road_type::RoadType;
 use crate::script_event_types::ScriptEvent;
 use crate::script_object::PackCommand;
-use crate::services::{ByteSpan, CalendarYmd, CommandCost, Cost, RandomServices};
+use crate::services::{ByteSpan, CalendarYmd, CommandCost, Cost};
 use crate::services_assert::{native_assert, not_reached};
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringParameterData::Integer;
@@ -211,25 +212,25 @@ pub unsafe extern "C" fn openttd_rust_engine_destroy(state: *mut Lifecycle) {
     drop(unsafe { Box::from_raw(state) });
 }
 
-/// The tables and the unported GUI callees the engine bodies use.
-#[repr(C)]
-pub struct Services {
-    /// `AddRemoveEngineFromAutoreplaceAndBuildWindows(type)` (`autoreplace_gui.cpp`).
-    pub add_remove_engine_from_autoreplace_and_build_windows: extern "C" fn(VehicleType),
-    /// The engine table: the engine pool's lookups and its walk.
-    pub capabilities: &'static crate::engine_capabilities::Services,
-    /// The company table: the company pool, its members and the command result table.
-    pub company: &'static crate::company::Services,
-    /// `GetEngineCategoryName(engine)` (`engine_gui.cpp`).
-    pub get_engine_category_name: extern "C" fn(EngineID) -> StringID,
-    /// The shared random table: `SaveRandomSeeds`, `SetRandomSeed` and `RestoreRandomSeeds`.
-    pub rng: &'static RandomServices,
-    /// The shared table. Only [`Services::shared`] dereferences it.
-    pub shared: *const crate::services::Services,
-    /// `ShowEnginePreviewWindow(engine)` (`engine_gui.cpp`).
-    pub show_engine_preview_window: extern "C" fn(EngineID),
-    /// The rail and road type availability table.
-    pub types: &'static crate::type_availability::Services,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The tables and the unported GUI callees the engine bodies use.
+    "OpenTTDEngineServices" ["engine"] => pub struct Services {
+        /// `AddRemoveEngineFromAutoreplaceAndBuildWindows(type)` (`autoreplace_gui.cpp`).
+        pub add_remove_engine_from_autoreplace_and_build_windows: extern "C" fn(VehicleType),
+        /// The engine table: the engine pool's lookups and its walk.
+        pub capabilities: &'static crate::engine_capabilities::Services = &crate::engine_capabilities::TEST_TABLE,
+        /// The company table: the company pool, its members and the command result table.
+        pub company: &'static crate::company::Services = &crate::test_tables::COMPANY,
+        /// `GetEngineCategoryName(engine)` (`engine_gui.cpp`).
+        pub get_engine_category_name: extern "C" fn(EngineID) -> StringID,
+        /// The shared table. Only [`Services::shared`] dereferences it.
+        pub shared: *const crate::services::Services,
+        /// `ShowEnginePreviewWindow(engine)` (`engine_gui.cpp`).
+        pub show_engine_preview_window: extern "C" fn(EngineID),
+        /// The rail and road type availability table.
+        pub types: &'static crate::type_availability::Services = &crate::test_tables::TYPE_AVAILABILITY,
+    }
 }
 
 impl Services {
@@ -497,11 +498,6 @@ pub(crate) fn set_year_engine_aging_stops(s: &Services) {
 /// `StartupOneEngine`: start/initialise one engine; `aging_ymd` is the date used for age
 /// calculations.
 #[allow(
-    unsafe_code,
-    reason = "the shared random table's `SaveRandomSeeds`, `SetRandomSeed` and \
-              `RestoreRandomSeeds` leaves"
-)]
-#[allow(
     clippy::cast_sign_loss,
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
@@ -528,19 +524,15 @@ pub(crate) fn startup_one_engine(s: &Services, e: EngineRef, aging_ymd: YearMont
 
     /* Vehicles with the same base_intro date shall be introduced at the same time.
      * Make sure they use the same randomisation of the date. */
-    // SAFETY: The shared random table's leaves; no Rust borrow spans them.
-    let saved_seeds = unsafe { (s.rng.save)() };
-    // SAFETY: As above.
-    unsafe {
-        (s.rng.set_seed)(
-            shared.settings().generation_seed()
-                ^ seed
-                ^ ei.base_intro().base() as u32
-                ^ u32::from(e.r#type().to_underlying())
-                ^ crate::engine_capabilities::get_grfid(s.capabilities, e),
-        );
-    }
-    let mut r = shared.random();
+    let saved_seeds = random_func::save_random_seeds();
+    random_func::set_random_seed(
+        shared.settings().generation_seed()
+            ^ seed
+            ^ ei.base_intro().base() as u32
+            ^ u32::from(e.r#type().to_underlying())
+            ^ crate::engine_capabilities::get_grfid(s.capabilities, e),
+    );
+    let mut r = random_func::random();
 
     /* Don't randomise the start-date in the first two years after gamestart to ensure availability
      * of engines in early starting games.
@@ -584,27 +576,24 @@ pub(crate) fn startup_one_engine(s: &Services, e: EngineRef, aging_ymd: YearMont
         re = get(s.capabilities, re.info().variant_id());
     }
 
-    // SAFETY: As above.
-    unsafe {
-        (s.rng.set_seed)(
-            shared.settings().generation_seed()
-                ^ seed
-                ^ (u32::from(re.index().base()) << 16)
-                ^ ((re.info().base_intro().base() as u32) << 12)
-                ^ (u32::from(re.info().decay_speed()) << 8)
-                ^ ((re.info().lifelength().base() as u32) << 4)
-                ^ i32::from(re.info().retire_early()) as u32
-                ^ u32::from(e.r#type().to_underlying())
-                ^ crate::engine_capabilities::get_grfid(s.capabilities, e),
-        );
-    }
+    random_func::set_random_seed(
+        shared.settings().generation_seed()
+            ^ seed
+            ^ (u32::from(re.index().base()) << 16)
+            ^ ((re.info().base_intro().base() as u32) << 12)
+            ^ (u32::from(re.info().decay_speed()) << 8)
+            ^ ((re.info().lifelength().base() as u32) << 4)
+            ^ i32::from(re.info().retire_early()) as u32
+            ^ u32::from(e.r#type().to_underlying())
+            ^ crate::engine_capabilities::get_grfid(s.capabilities, e),
+    );
 
-    r = shared.random();
+    r = random_func::random();
     /* 14 bits gives a value between 0 and 16383, which is up to an additional 25%p reliability on top of the base reliability. */
     e.set_reliability_start(crate::bitmath_func::gb(r, 16, 14) as u16 + RELIABILITY_START);
     e.set_reliability_max(crate::bitmath_func::gb(r, 0, 14) as u16 + RELIABILITY_MAX);
 
-    r = shared.random();
+    r = random_func::random();
     e.set_reliability_final(crate::bitmath_func::gb(r, 16, 14) as u16 + RELIABILITY_FINAL);
 
     e.set_duration_phase_1(crate::bitmath_func::gb(r, 0, 5) as u16 + 7);
@@ -617,8 +606,7 @@ pub(crate) fn startup_one_engine(s: &Services, e: EngineRef, aging_ymd: YearMont
     );
     e.set_duration_phase_3(crate::bitmath_func::gb(r, 9, 7) as u16 + 120);
 
-    // SAFETY: As above.
-    unsafe { (s.rng.restore)(saved_seeds) };
+    random_func::restore_random_seeds(&saved_seeds);
 
     e.set_reliability_spd_dec(u16::from(ei.decay_speed()) << 2);
 
@@ -635,7 +623,7 @@ pub(crate) fn startup_engines(s: &Services) {
     /* Aging of vehicles stops, so account for that when starting late */
     let aging_date = calendar_date().min(convert_ymd_to_date(year_engine_aging_stops(), 0, 1));
     let aging_ymd = convert_date_to_ymd(aging_date);
-    let seed = s.shared().random();
+    let seed = random_func::random();
 
     for e in iterate(s.capabilities) {
         startup_one_engine(s, e, aging_ymd, seed);
@@ -1559,18 +1547,4 @@ pub extern "C" fn openttd_rust_engine_buildable_abi(
         r#type,
         CompanyID::from_base(company),
     ))
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDEngineServices" ["engine"] => Services {
-        add_remove_engine_from_autoreplace_and_build_windows,
-        capabilities,
-        company,
-        get_engine_category_name,
-        rng,
-        shared,
-        show_engine_preview_window,
-        types,
-    };
 }

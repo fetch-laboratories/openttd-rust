@@ -23,7 +23,7 @@ use crate::landscape::TILE_UPDATE_FREQUENCY;
 use crate::landscape_type::LandscapeType;
 use crate::map_func::{Map, tile_index_diff_c_by_diag_dir};
 use crate::node_hash::NodeSet;
-use crate::random_func::chance16;
+use crate::random_func;
 use crate::services::Services;
 use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::{SettingAddresses, TreePlacer};
@@ -238,7 +238,7 @@ impl World<'_> {
         reason = "the original's `r`, `x`, `y`, `w`, `h` and `p`"
     )]
     fn generate_terrain(&self, r#type: i32, flag: u32) {
-        let r = self.s.random();
+        let r = random_func::random();
 
         /* Choose one of the templates from the graphics file. */
         let templ = (self.a.terrain_template)(
@@ -567,7 +567,7 @@ impl World<'_> {
     fn make_lake(&self, lake_centre: TileIndex, height_lake: u32) {
         w::hit(w::GENERATION_LAKE);
         make_river_and_modify_desert_zone_around(self.water_commands(), lake_centre);
-        let diameter = self.s.random_range(8) + 3;
+        let diameter = random_func::random_range(8) + 3;
 
         let view = self.view();
         /* Run the loop twice, so artefacts from going circular in one direction get (mostly) hidden. */
@@ -602,7 +602,7 @@ impl World<'_> {
         let diameter = river_length.max(16);
 
         /* Some wetlands have trees planted among the water tiles. */
-        let has_trees = chance16(self.s, 1, 2);
+        let has_trees = random_func::chance16(1, 2);
 
         let view = self.view();
         /* Create the main wetland area. */
@@ -614,12 +614,12 @@ impl World<'_> {
             /* Don't make a perfect square, but a circle with a noisy border. */
             let radius = diameter / 2;
             if (view.dimensions.distance_square(tile, centre) > radius * radius)
-                && chance16(self.s, 3, 4)
+                && random_func::chance16(3, 4)
             {
                 continue;
             }
 
-            if chance16(self.s, 1, 3) {
+            if random_func::chance16(1, 3) {
                 /* This tile is water. */
                 make_river_and_modify_desert_zone_around(self.water_commands(), tile);
             } else if view.is_tile_type(tile, TileType::MP_CLEAR) {
@@ -628,7 +628,7 @@ impl World<'_> {
                 /* Maybe place trees? */
                 if has_trees && self.settings().tree_placer() != TreePlacer::TP_NONE {
                     w::hit(w::GENERATION_WETLAND_TREES);
-                    let r = self.s.random();
+                    let r = random_func::random();
                     // SAFETY: The module's entry contract.
                     let trees = unsafe { crate::trees::Trees::new(self.a.trees, self.a.shared) };
                     crate::trees::place_tree(&trees, &view, tile, r, true);
@@ -672,7 +672,7 @@ impl World<'_> {
 
         /* Checks successful, time to build.
          * Chance of water feature is split evenly between a lake, a wetland with trees, and a wetland with grass. */
-        if chance16(self.s, 1, 3) {
+        if random_func::chance16(1, 3) {
             self.make_lake(tile, height_lake.cast_unsigned());
         } else {
             self.make_wetlands(
@@ -1060,7 +1060,7 @@ impl World<'_> {
             (found, main_river) = self.flow_river(spring, end, min_river_length);
         } else if queue.len() > 32 {
             /* Maybe we can make a lake. Find the Nth of the considered tiles. */
-            let lake_centre = queue[self.s.random_range(queue.len() as u32) as usize];
+            let lake_centre = queue[random_func::random_range(queue.len() as u32) as usize];
             if map.distance_manhattan(spring, lake_centre) > min_river_length
                 && self.try_make_river_terminus(lake_centre, begin)
             {
@@ -1111,7 +1111,7 @@ impl World<'_> {
             let (map, size_y) = (view.dimensions, view.size_y());
             let mut done = false;
             for _tries in 0..512 {
-                let random_tile = map.random_tile_seed(size_y, self.s.random());
+                let random_tile = map.random_tile_seed(size_y, random_func::random());
                 for t in crate::spiral::spiral_tile_sequence(&view, random_tile, 8) {
                     if self.find_spring(t) {
                         w::hit(w::GENERATION_SPRING);
@@ -1138,7 +1138,7 @@ impl World<'_> {
             let (map, size_y) = (view.dimensions, view.size_y());
             let mut done = false;
             for _tries in 0..128 {
-                let random_tile = map.random_tile_seed(size_y, self.s.random());
+                let random_tile = map.random_tile_seed(size_y, random_func::random());
                 for t in crate::spiral::spiral_tile_sequence(&view, random_tile, 8) {
                     if self.find_spring(t) {
                         w::hit(w::GENERATION_SPRING);
@@ -1378,7 +1378,7 @@ impl World<'_> {
             let gb = crate::bitmath_func::gb;
             match self.settings().landscape() {
                 LandscapeType::Arctic => {
-                    let r = self.s.random();
+                    let r = random_func::random();
 
                     for _ in 0..map.scale_by_size(size_y, gb(r, 0, 7) + 950) {
                         self.generate_terrain(2, 0);
@@ -1391,7 +1391,7 @@ impl World<'_> {
                 }
 
                 LandscapeType::Tropic => {
-                    let r = self.s.random();
+                    let r = random_func::random();
 
                     for _ in 0..map.scale_by_size(size_y, gb(r, 0, 7) + 170) {
                         self.generate_terrain(0, 0);
@@ -1410,7 +1410,7 @@ impl World<'_> {
                 }
 
                 _ => {
-                    let r = self.s.random();
+                    let r = random_func::random();
 
                     native_assert!(
                         u32::from(self.settings().quantity_sea_lakes())
@@ -1605,7 +1605,7 @@ impl World<'_> {
                 /* Height was changed so now there's a chance, more likely at higher altitude, of the
                  * tile turning into rock. */
                 if is_inner_tile(&view, tile, || self.settings().freeform_edges())
-                    && self.s.random_range(u32::from(max_height)) <= u32::from(current_height)
+                    && random_func::random_range(u32::from(max_height)) <= u32::from(current_height)
                 {
                     view.make_clear(tile, ClearGround::CLEAR_ROCKS, 3);
                 }

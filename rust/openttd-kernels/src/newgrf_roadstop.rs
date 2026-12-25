@@ -44,6 +44,7 @@ use crate::newgrf_spritegroup::{
     ScopeData, ScopeResolver, SpecializedResolverObject, VarSpriteGroupScope,
 };
 use crate::newgrf_station::clamp_build_date;
+use crate::random_func;
 use crate::raw_field::read_field;
 use crate::road_type::{RoadTramType, RoadType};
 use crate::services::Services as Shared;
@@ -1135,7 +1136,7 @@ pub(crate) fn trigger_road_stop_animation(
     }
 
     let shared = s.shared();
-    let random_bits = shared.random() as u16;
+    let random_bits = random_func::random() as u16;
     let process_tile = |cur_tile: TileIndex| {
         let ss = get_road_stop_spec(cur_tile);
         if !ss.is_null() && read_field!(ss, animation.triggers).test(trigger) {
@@ -1150,7 +1151,8 @@ pub(crate) fn trigger_road_stop_animation(
                 ss,
                 st,
                 cur_tile,
-                (u32::from(random_bits) << 16) | crate::bitmath_func::gb(shared.random(), 0, 16),
+                (u32::from(random_bits) << 16)
+                    | crate::bitmath_func::gb(random_func::random(), 0, 16),
                 u32::from(trigger.to_underlying()) | u32::from(var18_extra),
                 0,
             );
@@ -1260,7 +1262,7 @@ pub(crate) fn trigger_road_stop_randomisation(
                 /* Set individual tile random bits */
                 let mut random_bits = base_station_base::get_road_stop_random_bits(st, cur_tile);
                 random_bits &= !reseed as u8;
-                random_bits |= (shared.random() & reseed) as u8;
+                random_bits |= (random_func::random() & reseed) as u8;
                 base_station_base::set_road_stop_random_bits(st, cur_tile, random_bits);
 
                 (shared.mark_dirty)(cur_tile.base());
@@ -1284,7 +1286,7 @@ pub(crate) fn trigger_road_stop_randomisation(
             st,
             base_station_base::random_bits(st) & !whole_reseed as u16,
         );
-        let random = shared.random() & whole_reseed;
+        let random = random_func::random() & whole_reseed;
         base_station_base::set_random_bits(st, base_station_base::random_bits(st) | random as u16);
     }
 }

@@ -26,6 +26,7 @@ use crate::industry_type::IndustryID;
 use crate::landscape_type::LandscapeType;
 use crate::map_func::World;
 use crate::rail_map::RailGroundType;
+use crate::random_func;
 use crate::road_map::Roadside;
 use crate::road_type::RoadBits;
 use crate::road_type::RoadTramType;
@@ -400,7 +401,7 @@ pub(crate) fn tile_loop_clear<const AMBIENT: bool>(c: &TileLoop<'_>, tile: TileI
             }
 
             if c.game_mode_editor() {
-                let random = c.s().random();
+                let random = random_func::random();
                 clear.set_clear_ground_density(
                     if crate::bitmath_func::gb(random, 0, 8) > 21 {
                         ClearGround::CLEAR_GRASS
@@ -826,7 +827,7 @@ pub(crate) fn tile_loop_road(c: &TileLoop<'_>, tile: TileIndex) {
                     ))
                     && crate::movement::get_foundation_slope(s, tile).0 == Slope::SLOPE_FLAT
                     && crate::vehicle::occupancy::ensure_no_vehicle_on_ground(w, tile).is_none()
-                    && crate::random_func::chance16(s, 1, 40)
+                    && random_func::chance16(1, 40)
                 {
                     w.asserted(move |m| crate::road_map::start_road_works(m, tile));
                     hit(Witness::RoadWorkStart);
@@ -865,10 +866,6 @@ mod clear_tests;
 mod tests {
     use super::*;
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
-
-    extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
-        0
-    }
 
     /// A 64x64 map of `kind` tiles, installed as this thread's canonical map.
     struct Map {
@@ -910,10 +907,7 @@ mod tests {
 
     /// Shared services over this thread's map whose native assertion records failures.
     fn shared() -> &'static Services {
-        let shared: &'static mut Services = Box::leak(Box::new(crate::services::fixture(
-            std::ptr::null_mut(),
-            random,
-        )));
+        let shared: &'static mut Services = Box::leak(Box::new(crate::services::fixture()));
         shared.map = crate::map_func::fixture::statics();
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             shared: std::ptr::from_ref(shared),

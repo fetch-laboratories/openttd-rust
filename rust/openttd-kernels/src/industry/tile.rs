@@ -31,6 +31,7 @@ use crate::newgrf_animation_base::AnimationBase;
 use crate::newgrf_animation_type::AnimationStatus;
 use crate::newgrf_callbacks::CALLBACK_FAILED;
 use crate::newgrf_callbacks::{CallbackID, IndustryTileCallbackMask, IndustryTileCallbackMasks};
+use crate::random_func;
 use crate::slope_func::{get_slope_max_z, is_steep_slope};
 use crate::slope_type::Slope;
 use crate::sound_type::{SoundFx, SoundID};
@@ -189,7 +190,7 @@ fn animate_plastic_fountain(tile: TileIndex, gfx: IndustryGfx, s: &Services, wor
 }
 /// `AnimateOilWell`.
 fn animate_oil_well(tile: TileIndex, mut gfx: IndustryGfx, svc: &Services, world: &World<'_>) {
-    let b = crate::random_func::chance16(svc.shared(), 1, 7);
+    let b = random_func::chance16(1, 7);
     let mut m = world.get_animation_frame(tile).wrapping_add(1);
     // `m == 4 && (m = 0, ++gfx) == GFX_OILWELL_ANIMATED_3 + 1 && (gfx = GFX_OILWELL_ANIMATED_1, b)`
     let last = m == 4
@@ -416,7 +417,7 @@ fn tile_loop_industry_bubble_generator(tile: TileIndex, s: &Services, map: crate
     const BUBBLE_SPAWN_LOCATION: [[i8; 4]; 3] =
         [[11, 0, -4, -14], [-4, -10, -4, 1], [49, 59, 60, 65]];
     ambient_sound(tile, SoundFx::SND_2E_BUBBLE_GENERATOR, s);
-    let dir = (s.shared().random() & 3) as usize;
+    let dir = (random_func::random() & 3) as usize;
     let v = crate::effect::create_effect_vehicle_above(
         map.tile_x(tile)
             .wrapping_mul(TILE_SIZE)
@@ -528,8 +529,7 @@ pub(crate) unsafe fn tile_loop(
         IndustryGfx::GFX_COAL_MINE_TOWER_NOT_ANIMATED
         | IndustryGfx::GFX_COPPER_MINE_TOWER_NOT_ANIMATED
         | IndustryGfx::GFX_GOLD_MINE_TOWER_NOT_ANIMATED => {
-            if tick_counter(prod) & 0x400 == 0 && crate::random_func::chance16(prod.shared(), 1, 2)
-            {
+            if tick_counter(prod) & 0x400 == 0 && random_func::chance16(1, 2) {
                 gfx = match gfx {
                     IndustryGfx::GFX_COAL_MINE_TOWER_NOT_ANIMATED => {
                         IndustryGfx::GFX_COAL_MINE_TOWER_ANIMATED
@@ -545,7 +545,7 @@ pub(crate) unsafe fn tile_loop(
             }
         }
         IndustryGfx::GFX_OILWELL_NOT_ANIMATED => {
-            if crate::random_func::chance16(prod.shared(), 1, 6) {
+            if random_func::chance16(1, 6) {
                 world.set_industry_gfx(tile, IndustryGfx::GFX_OILWELL_ANIMATED_1);
                 world.set_animation_frame(tile, 0);
                 add_animated_tile(tile, true);
@@ -572,7 +572,7 @@ pub(crate) unsafe fn tile_loop(
             }
         }
         IndustryGfx::GFX_POWERPLANT_SPARKS => {
-            if crate::random_func::chance16(prod.shared(), 1, 3) {
+            if random_func::chance16(1, 3) {
                 ambient_sound(tile, SoundFx::SND_0C_POWER_STATION, prod);
                 add_animated_tile(tile, true);
             }
@@ -598,7 +598,7 @@ pub(crate) unsafe fn tile_loop(
         }
         IndustryGfx::GFX_BUBBLE_GENERATOR => tile_loop_industry_bubble_generator(tile, prod, map),
         IndustryGfx::GFX_TOFFEE_QUARRY => add_animated_tile(tile, true),
-        IndustryGfx::GFX_SUGAR_MINE_SIEVE if crate::random_func::chance16(prod.shared(), 1, 3) => {
+        IndustryGfx::GFX_SUGAR_MINE_SIEVE if random_func::chance16(1, 3) => {
             add_animated_tile(tile, true);
         }
         _ => {}

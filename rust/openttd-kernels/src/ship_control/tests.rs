@@ -65,9 +65,6 @@ fn install_map() {
         }
     });
 }
-extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
-    unreachable!()
-}
 /// The shared table of the map [`install_map`] installs.
 fn shared() -> Services {
     let movement = Box::leak(Box::new(crate::movement::MovementServices {
@@ -75,7 +72,7 @@ fn shared() -> Services {
     }));
     Services {
         movement: &raw const *movement,
-        ..crate::services::fixture(std::ptr::null_mut(), random)
+        ..crate::services::fixture()
     }
 }
 /// A fresh ship record on `tile`.

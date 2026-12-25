@@ -988,9 +988,6 @@ mod startup_tests {
     extern "C" fn utf8_length(_: *const u8, size: usize) -> usize {
         size
     }
-    extern "C" fn no_draw(_: *mut std::ffi::c_void) -> u32 {
-        0
-    }
     extern "C" fn legend() {
         trace("legend");
     }
@@ -1139,7 +1136,6 @@ mod startup_tests {
     use crate::test_kit::leak;
     fn shared() -> &'static crate::services::Services {
         leak(crate::services::Services {
-            random: no_draw,
             utf8_length,
             screen_dirty,
             company_identity,
@@ -1165,7 +1161,6 @@ mod startup_tests {
                 groups
             },
             pool: pool().slot(),
-            randomizer: Box::into_raw(Box::new(crate::random_func::Randomizer::default())),
             build_owner_legend: legend,
             ..COMPANY_IDENTITY
         });

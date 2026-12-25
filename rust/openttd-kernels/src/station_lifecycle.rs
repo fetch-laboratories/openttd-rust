@@ -41,6 +41,7 @@ use crate::window_func::close_window_by_id;
 use crate::window_type::{WindowClass, WindowNumber};
 
 use crate::industrytype::{self, IndustrySpec};
+use crate::random_func;
 use crate::services_assert::native_assert;
 crate::abi::service_table! {
     fn abi_service_table;
@@ -349,7 +350,7 @@ pub(crate) fn add_facility(
     let c = s.commands();
     if base_station_base::facilities(st) == StationFacilities::EMPTY {
         crate::station::spatial::station_move_sign(s.shared, st, facil_xy);
-        base_station_base::set_random_bits(st, (s.shared.random)(std::ptr::null_mut()) as u16);
+        base_station_base::set_random_bits(st, random_func::random() as u16);
     }
     base_station_base::add_facilities(st, StationFacilities::from_element(new_facility_bit));
     base_station_base::set_owner(st, CompanyID::from_base((s.shared.current_company)()));
@@ -501,7 +502,6 @@ pub(crate) unsafe fn tile_loop_station(
 unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
     let c = s.commands();
     let w = unsafe { &*c.station };
-    let links = unsafe { &*c.links };
     // SAFETY: The process-lifetime descriptor, under the game-state mutex.
     let cleaning = unsafe { s.shared.station_pool().cleaning() };
     if cleaning {
@@ -531,7 +531,6 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
         crate::aircraft::invalidate_target(c.aircraft, id);
     }
     let graphs = w.graphs;
-    let storage = links.storage();
     for cargo in 0..CargoType::NUM_CARGO.base() {
         let graph = graphs.get(crate::station_base::goods_link_graph(
             st,
@@ -626,7 +625,7 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
         if !list.is_null() {
             // SAFETY: The goods entry's live list, which no reference covers.
             unsafe {
-                crate::cargo_storage::StationCargoList::truncate(list, storage, u32::MAX, None);
+                crate::cargo_storage::StationCargoList::truncate(list, u32::MAX, None);
             }
         }
     }

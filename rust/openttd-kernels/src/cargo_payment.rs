@@ -702,7 +702,6 @@ mod income_tests {
     use crate::cargotype::{CargoSpec, INVALID_CARGO_BITNUM, cargo_spec_get};
     use crate::oracle;
     use std::cell::Cell;
-    use std::ptr;
 
     const ORACLE: &str = include_str!("cargo_payment/income-oracle.txt");
     const PAYMENTS: [i64; 7] = [
@@ -857,16 +856,13 @@ mod income_tests {
     /// `PayTransfer` of 65535 of a 65535-piece packet, distance 250 and 45 periods, with the
     /// income loop's last spec: (inputs, "profit `visual_transfer` calls argument").
     fn transfer_cases() -> Vec<(String, String)> {
-        extern "C" fn draw(_: *mut std::ffi::c_void) -> u32 {
-            0
-        }
         // A 256 by 256 map: the packet was loaded on tile (0, 0) and is paid on (250, 0).
         crate::map_func::fixture::without_tiles(8, 256 * 256, true);
         let settings = crate::settings_type::SettingAddresses {
             feeder_payment_share: SHARE.with(Cell::as_ptr),
             ..crate::settings_type::SettingAddresses::NULL
         };
-        let mut shared = crate::services::fixture(ptr::null_mut(), draw);
+        let mut shared = crate::services::fixture();
         shared.settings = &raw const settings;
         let radices = [SHARES.len(), EXTREMES.len(), EXTREMES.len()];
         (0..radices.iter().product())

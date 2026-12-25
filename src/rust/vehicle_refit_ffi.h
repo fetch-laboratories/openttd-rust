@@ -33,14 +33,7 @@ struct OpenTTDRailConstructionServices {
 	void (*depot_changed)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(depot_changed);
 };
 const OpenTTDRailConstructionServices &GetRustRailConstructionServices() noexcept;
-struct OpenTTDVehicleBuildServices {
-	const OpenTTDVehicleRefitServices *refit;
-	const OpenTTDVehicleMassServices *mass;
-	const OpenTTDRandomServices *random;
-	const OpenTTDVehicleConstructServices *construct;
-	const OpenTTDRailConstructionServices *rail;
-	void (*presentation)(OpenTTDVehicle *, VehicleType) noexcept OPENTTD_SERVICE_DEFAULT(presentation);
-};
+#include "abi-table-vehicle_build.h"
 struct OpenTTDVehicleCloneServices {
 	const OpenTTDVehicleBuildServices *build;
 	long (*parse_suffix)(OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(parse_suffix);
