@@ -324,7 +324,10 @@ def command_arguments(lines: Sequence[str]) -> list[str]:
     tuples = [
         section(
             stream,
-            (" ".join([names[int(n)], *rest]) for n, *rest in map(str.split, s[stream])),
+            (
+                " ".join([names[int(n)], *rest])
+                for n, *rest in map(str.split, s[stream])
+            ),
         )
         for stream in ("arguments", "results")
     ]
@@ -336,7 +339,9 @@ def command_arguments(lines: Sequence[str]) -> list[str]:
         *itertools.chain(*tuples),
         *section(
             "callback",
-            re.findall(r"^\t(?:\(CommandCallback \*\)|&)(\w+)", callbacks, re.MULTILINE),
+            re.findall(
+                r"^\t(?:\(CommandCallback \*\)|&)(\w+)", callbacks, re.MULTILINE
+            ),
         ),
         *section("accepted", (row.partition(" ")[2] for row in s["accepted"])),
     ]

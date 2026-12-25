@@ -1944,7 +1944,7 @@ impl<'a> Ctx<'a> {
             sigtype: SignalType::SIGTYPE_BLOCK,
             sigvar: SignalVariant::SIG_ELECTRIC,
             mode: false,
-            remove: true,
+            remove: true, // bit 5 is remove bit
             autofill: args.autofill,
             minimise_gaps: false,
             signal_density: 1,
