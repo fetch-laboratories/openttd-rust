@@ -633,6 +633,7 @@ fn daily_timer_counts_down_then_starts_a_disaster_of_the_year() {
         *ref1,
         crate::news_type::NewsReference::Tile(TileIndex::from_base(65))
     );
+    assert_eq!(FAILED_ASSERTIONS.get(), 0);
 }
 
 /// `DisasterTick_Helicopter_Rotors` steps the rotor's sprite every second tick, wraps it after
@@ -677,4 +678,5 @@ fn helicopter_rotors_step_their_sprite_every_second_tick() {
     assert_eq!(v.v.tick_counter(), 5);
     assert_eq!(SPRITES.take(), [3904, 3902]);
     assert_eq!(DRAWS.get(), 0);
+    assert_eq!(FAILED_ASSERTIONS.get(), 0);
 }
