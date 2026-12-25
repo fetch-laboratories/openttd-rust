@@ -720,7 +720,7 @@ mod tests {
         assert_eq!(
             crate::debug::tests::take(),
             [(
-                "GrfMsgI".to_owned(),
+                "grf".to_owned(),
                 1,
                 b"ReadBadgeList: Badge label 65535 out of range (max 0), skipping.".to_vec()
             )]

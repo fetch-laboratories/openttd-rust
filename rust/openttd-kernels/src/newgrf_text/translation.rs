@@ -26,13 +26,8 @@ use crate::string_func::is_valid_char;
 use crate::string_type::CharSetFilter;
 use crate::table::strings::LANGUAGE_MAX_PLURAL_FORMS;
 use crate::utf8;
+use openttd_core::string_builder::put_utf8;
 use std::collections::BTreeMap;
-
-/// `StringBuilder::PutUtf8`: append UTF-8 char.
-fn put_utf8(builder: &mut Vec<u8>, c: u32) {
-    let encoded = utf8::encode(c);
-    builder.extend_from_slice(&encoded.bytes[..encoded.length]);
-}
 
 /// `StringConsumer` over the string to translate, with the operations the translation uses.
 struct StringConsumer<'a> {

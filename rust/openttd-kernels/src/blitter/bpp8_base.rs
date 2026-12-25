@@ -149,7 +149,7 @@ impl<T: Sprites8bpp> Blitter for Blitter8bppBase<T> {
         scroll_x: i32,
         scroll_y: i32,
     ) {
-        scroll_buffer::<u8>(video, area, scroll_x, scroll_y);
+        scroll_buffer::<u8>(video, area, (scroll_x, scroll_y), screen_pitch());
     }
 
     fn buffer_size(&self, width: u32, height: u32) -> usize {

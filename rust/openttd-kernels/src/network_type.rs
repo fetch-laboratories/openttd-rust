@@ -53,6 +53,7 @@ impl ClientPoolID {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AdminID(u8);
+crate::strong_typedef_type::impl_base!(AdminID, u8; base);
 
 impl AdminID {
     /// Native `PoolID::Begin()`.

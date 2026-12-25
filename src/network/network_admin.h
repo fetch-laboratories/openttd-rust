@@ -14,7 +14,7 @@
 #include "core/tcp_listen.h"
 #include "core/tcp_admin.h"
 
-extern AdminID _redirect_console_to_admin;
+extern "C" AdminID _redirect_console_to_admin; ///< Redirection of the (remote) console to the admin; Rust's (console.rs), used in place.
 
 class ServerNetworkAdminSocketHandler;
 /** Pool with all admin connections. */

@@ -26,8 +26,8 @@ enum class OpenTTDResolverClass : uint8_t {
 	House = 7, Town = 8, Airport = 9, AirportTile = 10, Generic = 11, Object = 12, Cargo = 13, Badge = 14,
 };
 /* The resolver record and its scopes, defined once in Rust (`newgrf_spritegroup.rs`). Calls
- * hold the game-state mutex; no Rust borrow of a record spans a scope, procedure, storage or
- * profiler call. */
+ * hold the game-state mutex; no Rust borrow of a record spans a scope, procedure or storage
+ * call. */
 #include "abi-record-spritegroup.h"
 struct OpenTTDResolverResult { const SpriteGroup *group; uint16_t callback; uint8_t kind; };
 struct OpenTTDSpriteGroupServices;
@@ -40,8 +40,6 @@ void openttd_rust_resolver_init(OpenTTDResolverObject *, ResolverObject *, const
 OpenTTDResolverResult openttd_rust_spritegroup_resolve(const OpenTTDSpriteGroupServices *, const SpriteGroup *, OpenTTDResolverObject *, bool);
 OpenTTDResolverResult openttd_rust_resolver_resolve(const OpenTTDSpriteGroupServices *, OpenTTDResolverObject *);
 uint16_t openttd_rust_resolver_callback(const OpenTTDSpriteGroupServices *, OpenTTDResolverObject *, int32_t *, size_t);
-uint8_t openttd_rust_resolver_feature(const OpenTTDSpriteGroupServices *, const OpenTTDResolverObject *);
-uint32_t openttd_rust_resolver_debug_id(const OpenTTDSpriteGroupServices *, const OpenTTDResolverObject *);
 void openttd_rust_spritegroup_pool_clean();
 }
 #endif

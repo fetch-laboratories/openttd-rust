@@ -177,8 +177,6 @@ pub struct Services {
     pub rail_gui: extern "C" fn(),
     /// `ReinitGuiAfterToggleElrail(disable)`.
     pub reinit_gui_after_toggle_elrail: extern "C" fn(bool),
-    /// `DebugSendRemoteMessages()`.
-    pub remote_messages: extern "C" fn(),
     /// `_file_to_saveload.SetMode(FIOS_TYPE_INVALID, SLO_INVALID)`.
     pub reset_file_mode: extern "C" fn(),
     /// `_game_session_stats.start_time = std::chrono::steady_clock::now()` and
@@ -215,8 +213,6 @@ pub struct Services {
     pub failed: extern "C" fn(*mut Frame) -> bool,
     /// `MakeHeightmapScreenshot(_file_to_saveload.name)` in the frame.
     pub heightmap_screenshot: extern "C" fn(*mut Frame) -> bool,
-    /// `IConsoleCmdExec(command)` in the frame.
-    pub iconsole_cmd_exec: extern "C" fn(*mut Frame, ByteSpan) -> bool,
     /// `SaveOrLoad("opntitle.dat", SLO_LOAD, DFT_GAME_FILE, BASESET_DIR)` in the frame.
     pub intro_load: extern "C" fn(*mut Frame) -> SaveOrLoadResult,
     /// `SafeLoad`'s `SaveOrLoad` or `LoadWithFilter` in the frame.
@@ -761,11 +757,9 @@ impl<'a> Session<'a> {
         crate::network_lifecycle::on_game_start(s.network().lifecycle, s.network(), s);
 
         /* Execute the game-start script */
-        complete(crate::console_func::iconsole_cmd_exec(
-            s,
-            self.frame,
-            b"exec scripts/game_start.scr 0",
-        ))
+        let exception = (s.console_exception)(self.frame);
+        crate::console_func::iconsole_cmd_exec(b"exec scripts/game_start.scr 0", 0, exception)
+            .map_err(|crate::console::Threw| ())
     }
 
     /// `MakeNewGameDone`.
@@ -1505,7 +1499,7 @@ impl<'a> Session<'a> {
             (s.network_background)();
         }
 
-        (s.remote_messages)();
+        crate::debug::debug_send_remote_messages();
 
         if (s.company().finance.networking)() && !(self.world().modal)() {
             /* Multiplayer */
@@ -1678,7 +1672,6 @@ crate::abi::layouts! {
         publish_settings,
         rail_gui,
         reinit_gui_after_toggle_elrail,
-        remote_messages,
         reset_file_mode,
         reset_session_stats,
         road_gui,
@@ -1696,7 +1689,6 @@ crate::abi::layouts! {
         desync_save,
         failed,
         heightmap_screenshot,
-        iconsole_cmd_exec,
         intro_load,
         load,
         network_actions,
