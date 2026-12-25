@@ -470,6 +470,7 @@ mod tests {
                         "rust/openttd-core/src/c.rs",
                         f"{INVENTORY.RUST}/a.rs",
                         f"{INVENTORY.RUST}/deep/b.rs",
+                        "rust/openttd-strgen/src/main.rs",
                     ],
                 )
 
@@ -1156,7 +1157,7 @@ impl B { fn update(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, g: u8, h: u8) {} }
         )
 
     def test_a_named_file_outside_the_game_crates_is_not_measured(self) -> None:
-        tool = "rust/openttd-strgen/src/main.rs"
+        tool = "tools/helper.rs"
         notice = f"{tool}: not measured: outside the game crates"
         trees = {"base": {RUST: self.BASE}, "head": {RUST: self.BASE, tool: self.BASE}}
         self.assertIn(notice, self.compare(trees, files=[tool]))
@@ -1359,7 +1360,7 @@ impl B { fn update(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, g: u8, h: u8) {} }
         crate = INVENTORY.RUST
         same, new, moved = f"{crate}/same.rs", f"{crate}/new.rs", f"{crate}/moved.rs"
         old, changed = f"{crate}/old.rs", f"{crate}/changed.rs"
-        outside = "rust/openttd-strgen/src/main.rs"
+        outside = "tools/helper.rs"
         trees = {
             "base": {same: self.BASE, old: self.BASE, changed: self.BASE},
             "head": {

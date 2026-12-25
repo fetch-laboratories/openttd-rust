@@ -32,7 +32,6 @@
 #include "smallmap_gui.h"
 #include "window_func.h"
 #include "debug.h"
-#include "game/game_text.hpp"
 #include "network/network_content_gui.h"
 #include "newgrf_engine.h"
 #include "core/backup_type.hpp"
@@ -47,6 +46,7 @@
 
 #include "strings_internal.h"
 #include "rust/encoded_adapter.hpp"
+#include "rust/game_text_ffi.h"
 
 #include "rust/owned_bytes.h"
 #include "safeguards.h"
@@ -242,6 +242,18 @@ std::string_view GetListSeparator()
 std::string_view GetEllipsis()
 {
 	return _langpack.ellipsis;
+}
+
+/**
+ * Get the string pointer of a particular game string.
+ * @param id The ID of the game string.
+ * @return The encoded string.
+ */
+static std::string_view GetGameStringPtr(StringIndexInTab id)
+{
+	const OpenTTDByteSpan string = openttd_rust_game_text_string(id.base());
+	if (string.data == nullptr) return GetStringPtr(STR_UNDEFINED);
+	return {reinterpret_cast<const char *>(string.data), string.size};
 }
 
 std::string_view GetStringPtr(StringID string)
@@ -2066,7 +2078,7 @@ bool ReadLanguagePack(const LanguageMetadata *lang)
 	Layouter::Initialize();
 
 	/* Some lists need to be sorted again after a language change. */
-	ReconsiderGameScriptLanguage();
+	openttd_rust_game_text_set_language(RustByteSpan(FS2OTTD(_current_language->file.stem().native())));
 	InitializeSortedCargoSpecs();
 	SortIndustryTypes();
 	BuildIndustriesLegend();

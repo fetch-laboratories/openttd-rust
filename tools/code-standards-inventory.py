@@ -80,7 +80,6 @@ import vcs
 ROOT = Path(__file__).resolve().parents[1]
 RUST = "rust/openttd-kernels/src"
 RUST_ROOT = "rust"
-TOOL_CRATES = frozenset({"openttd-strgen"})
 COMMENTS = ("comment", "line_comment", "block_comment")
 
 
@@ -90,7 +89,6 @@ def is_crate_source(path: str) -> bool:
     return (
         len(parts) >= 4
         and parts[0] == RUST_ROOT
-        and parts[1] not in TOOL_CRATES
         and parts[2] == "src"
         and path.endswith(".rs")
     )

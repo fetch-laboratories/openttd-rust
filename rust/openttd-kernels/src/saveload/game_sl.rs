@@ -1,8 +1,11 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! `game_sl.cpp`'s `GSDT` chunk and its table in `compat/game_sl_compat.h`: handles the
-//! saveload part of the `GameScript`'s configuration and data. `GSTR` stays native.
+//! `game_sl.cpp` and its tables in `compat/game_sl_compat.h`: handles the saveload part of the
+//! `GameScript`s, their strings (`GSTR`) and their configuration and data (`GSDT`).
 //!
-//! The table addresses this module's statics, the original's `_game_saveload_*` globals:
+//! `GSTR` loads and saves the raw strings of `game_text.rs`. Each row loads into a local language
+//! that is added once it is complete, so what a broken file held before the fault stays.
+//!
+//! The `GSDT` table addresses this module's statics, the original's `_game_saveload_*` globals:
 //! the original resets only the version for each load, so the name and the settings carry
 //! from the load before when a header lacks them. The configuration is the record of
 //! `game_config.rs`, reached through the pointer its slot hands out; each borrow of the
@@ -11,18 +14,26 @@
 #![deny(unsafe_code)]
 
 use super::chunks::{RustChunkHandler, chunk};
-use super::descriptor::{SaveLoad, SaveLoadCompat, slc_null, slc_var, sleg_sstr, sleg_var};
+use super::descriptor::{
+    LoadDescription, SaveLoad, SaveLoadCompat, StructHandler, slc_null, slc_var, sle_sstr,
+    sleg_condvar, sleg_sstr, sleg_structlist, sleg_var, tables,
+};
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::{
-    OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, autolength, corrupt, iterate_array,
-    set_array_index,
+    OpenTTDSaveLoadServices, SL_STATUS_EXCEPTION, SaveLoadVersion, Status, VarTypes, autolength,
+    corrupt, get_struct_list_length, iterate_array, next_row, set_array_index,
+    set_struct_list_length, version_before,
 };
 use crate::debug::{Bytes, debug};
 use crate::game_state::GameState;
+use crate::game_text::{self, LanguageStrings};
 use crate::openttd::GameMode;
 use crate::script_config::{ScriptConfig, ScriptSettingSource};
+use openttd_strgen::strgen_base::Fatal;
+use std::ffi::c_void;
 use std::mem::offset_of;
+use std::sync::LazyLock;
 
 /// The original's `_game_saveload_*` globals, which the tables address in place.
 struct Globals {
@@ -32,6 +43,10 @@ struct Globals {
     version: i32,
     /// `_game_saveload_settings`.
     settings: Vec<u8>,
+    /// `_game_saveload_string`.
+    string: Vec<u8>,
+    /// `_game_saveload_strings`.
+    strings: u32,
 }
 
 /// The `_game_saveload_*` globals.
@@ -39,6 +54,8 @@ static GLOBALS: GameState<Globals> = GameState::new(Globals {
     name: Vec::new(),
     version: 0,
     settings: Vec::new(),
+    string: Vec::new(),
+    strings: 0,
 });
 
 /// The address of the global at `offset` of [`GLOBALS`].
@@ -87,6 +104,124 @@ static GAME_SCRIPT_SL_COMPAT: [SaveLoadCompat; 4] = [
         SaveLoadVersion::SLV_AI_LOCAL_CONFIG,
     ),
 ];
+
+/// `SlGameLanguageString`: the lines of a [`LanguageStrings`].
+struct SlGameLanguageString(LoadDescription);
+
+static GAME_LANGUAGE_STRING: SlGameLanguageString = SlGameLanguageString(LoadDescription::new());
+
+/// `SlGameLanguageString::description`.
+static GAME_LANGUAGE_STRING_DESC: LazyLock<[SaveLoad; 1]> = LazyLock::new(|| {
+    [sleg_sstr(
+        b"string",
+        global(offset_of!(Globals, string)),
+        VarTypes::SLE_STR
+            .or(VarTypes::SLF_ALLOW_CONTROL)
+            .or(VarTypes::SLF_REPLACE_TABCRLF),
+    )]
+});
+
+/// Original field order for `SlGameLanguageString`.
+static GAME_LANGUAGE_STRING_SL_COMPAT: [SaveLoadCompat; 1] = [slc_var(b"string")];
+
+impl StructHandler for SlGameLanguageString {
+    #[expect(unsafe_code, reason = "reads the saved language's lines in place")]
+    fn save(&self, services: &OpenTTDSaveLoadServices, ls: *mut c_void) -> Status {
+        let ls = ls.cast::<LanguageStrings>();
+        // SAFETY: The table's object is a live language, which nothing changes while it is saved;
+        // each borrow ends with its statement, before the codec runs.
+        let length = unsafe { (&*ls).lines.len() };
+        set_struct_list_length(services, length);
+
+        for i in 0..length {
+            // SAFETY: As above.
+            with_globals(|g| g.string.clone_from(unsafe { &(&*ls).lines[i] }));
+            sl_object(services, std::ptr::null_mut(), self.description())?;
+        }
+        Ok(())
+    }
+
+    #[expect(unsafe_code, reason = "appends to the loaded language's lines")]
+    fn load(&self, services: &OpenTTDSaveLoadServices, ls: *mut c_void) -> Status {
+        let ls = ls.cast::<LanguageStrings>();
+        let length = if version_before(SaveLoadVersion::SLV_SAVELOAD_LIST_LENGTH) {
+            with_globals(|g| g.strings) as usize
+        } else {
+            get_struct_list_length(services, u32::MAX as usize)?
+        };
+
+        for _ in 0..length {
+            sl_object(services, std::ptr::null_mut(), self.0.get())?;
+            let string = with_globals(|g| g.string.clone());
+            // SAFETY: The table's object is a live language; the borrow ends with the statement.
+            unsafe { &mut (*ls).lines }.push(string);
+        }
+        Ok(())
+    }
+
+    tables!(&*GAME_LANGUAGE_STRING_DESC, &GAME_LANGUAGE_STRING_SL_COMPAT);
+}
+
+/// `_game_language_desc`.
+fn game_language_desc() -> [SaveLoad; 3] {
+    [
+        sle_sstr(
+            b"language",
+            offset_of!(LanguageStrings, language),
+            VarTypes::SLE_STR,
+        ),
+        sleg_condvar(
+            b"count",
+            global::<u32>(offset_of!(Globals, strings)).cast(),
+            VarTypes::SLE_UINT32,
+            SaveLoadVersion::SL_MIN_VERSION,
+            SaveLoadVersion::SLV_SAVELOAD_LIST_LENGTH,
+        ),
+        sleg_structlist(b"strings", &GAME_LANGUAGE_STRING),
+    ]
+}
+
+/// Original field order for `_game_language_desc`.
+static GAME_LANGUAGE_SL_COMPAT: [SaveLoadCompat; 3] =
+    [slc_var(b"language"), slc_var(b"count"), slc_var(b"strings")];
+
+/// The strings of the `GameScript`.
+pub(super) struct GstrChunkHandler;
+
+/// The chunk of the strings of the `GameScript`.
+pub(super) static GSTR: GstrChunkHandler = GstrChunkHandler;
+
+impl RustChunkHandler for GstrChunkHandler {
+    chunk!(b"GSTR", CH_TABLE);
+
+    fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
+        let slt =
+            sl_compat_table_header(services, &game_language_desc(), &GAME_LANGUAGE_SL_COMPAT)?;
+
+        game_text::start_load();
+
+        while next_row(services)?.is_some() {
+            let mut ls = LanguageStrings::default();
+            sl_object(services, (&raw mut ls).cast(), &slt)?;
+            game_text::add_loaded(ls);
+        }
+
+        /* The compiler's exception leaves the load without `SlError`. */
+        game_text::finish_load().map_err(|Fatal| SL_STATUS_EXCEPTION)
+    }
+
+    fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
+        let desc = game_language_desc();
+        sl_table_header(services, &desc)?;
+
+        let (raw_strings, count) = game_text::raw_strings();
+        for (index, i) in (0..count).zip(0..) {
+            set_array_index(i);
+            sl_object(services, raw_strings.wrapping_add(index).cast(), &desc)?;
+        }
+        Ok(())
+    }
+}
 
 /// `_game_saveload_name.empty()`.
 fn name_is_empty() -> bool {

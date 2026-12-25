@@ -7,6 +7,11 @@ exec, async and company modes, event payloads and FIFO order, a constructor
 failure, a fatal mode release, Break's pause, Save/Load data on reload, and a
 print cut at its first newline, and the goal, story page, league and sign
 wrappers with their commands' packed arguments.
+
+Two more scenarios run a GameScript for its strings (#1397): one from a tar in a German game,
+whose language files hold plural lists, reordered and nested parameters and every line the
+compiler reports without stopping, and one with a translation that does not compile, which
+leaves the script without strings.
 The ordinary comparator also compares the full logs, snapshots and exit saves.
 """
 
@@ -14,7 +19,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from . import core
+from . import core, script_tar
 
 AI_FOLDER = "script-host-ai"
 CONSOLE = ["start_ai MigrationHost", "start_ai MigrationHostFail", "unpause"]
@@ -228,6 +233,40 @@ ABSENT = (
 )
 
 
+# The strings script's texts in German, or in English where the translation has none. The compiler
+# writes the command the English string has, and cuts a string at an undefined one.
+STRINGS = (
+    "gs strings plain: Einfach",
+    "gs strings plural 1: 1 Zug ",
+    "gs strings plural 2: 2 Z\u00fcge ",
+    "gs strings plural 5: 5 Z\u00fcge viele",
+    "gs strings english plural 1: 1 item ",
+    "gs strings english plural 2: 2 items",
+    "gs strings english plural 5: 5 items",
+    "gs strings order: 4,000 mit 3",
+    "gs strings nested: 8 aus Drin-7",
+    "gs strings raw: Roh words",
+    "gs strings untranslated: English only",
+    "gs strings differs: Differs 12",
+    "gs strings undefined command: Undefined ",
+    "gs strings empty: ",
+    "gs strings long line: Behind a long line",
+    "gs strings unknown: ",
+    "gs strings idle",
+)
+# What the compiler logs, by the language file it reads.
+STRINGS_LOG = (
+    "english:12: error: Undefined command 'NOSUCH'",
+    "german:9: warning: STR_DIFFERS: Param idx #0",
+    "german:10: warning: String name 'STR_NOT_IN_ENGLISH' does not exist in master file",
+    "french:3: warning: STR_DIFFERS: Param idx #0",
+    "Cannot parse integer",
+)
+STRINGS_ERROR = ("gs strings none", "gs strings unknown: ", "gs strings idle")
+STRINGS_ERROR_LOG = ("german:3: error: Line has no ':' delimiter",)
+STRINGS_SCRIPT = "MigrationStringsGS"
+
+
 class Scenario(core.Scenario):
     script_host: str
 
@@ -253,7 +292,25 @@ def scenarios(soak: bool) -> list[Scenario]:
         "ticks": 5000,
         "console": ["unpause"],
     }
-    return [base, reload]
+    strings: Scenario = {
+        **base,
+        "name": "script-host-strings",
+        "script_host": "strings",
+        "ticks": 300,
+        "console": ["unpause"],
+        "settings": {
+            "game_scripts": {STRINGS_SCRIPT: ""},
+            "gui": {"ai_developer_tools": "true"},
+            # The first entry of a name counts, and this one precedes the harness's own.
+            "misc": {"language": "german.lng"},
+        },
+    }
+    strings_error: Scenario = {
+        **strings,
+        "name": "script-host-strings-error",
+        "script_host": "strings-error",
+    }
+    return [base, reload, strings, strings_error]
 
 
 def uses_ai(scenario: dict[str, Any]) -> bool:
@@ -263,14 +320,34 @@ def uses_ai(scenario: dict[str, Any]) -> bool:
 def install(scenario: dict[str, Any], run_dir: Path) -> None:
     if not uses_ai(scenario):
         return
+    if scenario["script_host"] in ("strings", "strings-error"):
+        install_strings(scenario, run_dir)
+        return
     for kind in ("ai", "game"):
         for folder in (Path(scenario["scenario_ai"]) / kind).iterdir():
             shutil.copytree(folder, run_dir / kind / folder.name)
 
 
+def install_strings(scenario: dict[str, Any], run_dir: Path) -> None:
+    """The strings script, in a tar, or in a folder with one broken translation beside the
+    English file, so that no result depends on the order of a directory."""
+    source = Path(scenario["scenario_ai"]) / "strings"
+    script = run_dir / "game" / STRINGS_SCRIPT
+    shutil.copytree(source / STRINGS_SCRIPT, script)
+    if scenario["script_host"] == "strings":
+        script_tar.pack(script)
+        return
+    for path in (script / "lang").iterdir():
+        if path.name != "english.txt":
+            path.unlink()
+    shutil.copy(source / "broken/german.txt", script / "lang")
+
+
 def game_args(scenario: dict[str, Any]) -> list[str]:
     # Script prints log at level 2; saves already pass it.
-    return ["-d", "script=2"] if scenario.get("script_host") == "run" else []
+    if scenario.get("script_host") in ("run", "strings", "strings-error"):
+        return ["-d", "script=2"]
+    return []
 
 
 def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
@@ -304,7 +381,12 @@ def marker(record: str) -> str:
 
 
 def missing(scenario: dict[str, Any], records: list[str]) -> list[str]:
-    required = RUN if scenario["script_host"] == "run" else RELOAD
+    required = {
+        "run": RUN,
+        "reload": RELOAD,
+        "strings": STRINGS,
+        "strings-error": STRINGS_ERROR,
+    }[scenario["script_host"]]
     markers = [marker(record) for record in records]
     absent = [name for name in required if not any(m.startswith(name) for m in markers)]
     present = [name for name in ABSENT if any(m.startswith(name) for m in markers)]
@@ -322,6 +404,12 @@ def check(
         return
     records = observations(run["log"])
     problems = missing(scenario, records)
+    logged = {"strings": STRINGS_LOG, "strings-error": STRINGS_ERROR_LOG}
+    problems += [
+        f"log: {text}"
+        for text in logged.get(scenario["script_host"], ())
+        if not any(text in line for line in run["log"])
+    ]
     if problems:
         raise ValueError(f"{role} script host evidence incomplete: {problems}")
     result[f"{mode}_{role}_script_host"] = records
