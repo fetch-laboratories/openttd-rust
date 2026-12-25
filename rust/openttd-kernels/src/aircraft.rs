@@ -467,10 +467,6 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     fn service_in_depot(&self, v: Vehicle) {
         maintenance::vehicle_service_in_depot(v.base(), self.vs);
     }
-    /// `PlayVehicleSound(v, event)`.
-    fn vehicle_sound(&self, v: Vehicle, event: crate::newgrf_sound::VehicleSoundEvent) -> bool {
-        play_vehicle_sound(self.vs, v.base(), event, false)
-    }
     /// `AircraftVehInfo(v->engine_type)->sfx`.
     fn engine_sfx(&self, v: Vehicle) -> SoundID {
         SoundID::from_base(
@@ -902,7 +898,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
     /// Original `PlayAircraftSound`.
     fn play_aircraft_sound(&self, v: Vehicle) {
-        if !self.vehicle_sound(v, VehicleSoundEvent::VSE_START) {
+        if !play_vehicle_sound(self.vs, v.base(), VehicleSoundEvent::VSE_START, false) {
             let sfx = self.engine_sfx(v);
             snd_play_vehicle_fx(sfx, v.base());
         }
@@ -1321,7 +1317,9 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             if u.cur_speed() > 32 {
                 b.set_cur_speed(0);
                 u.set_cur_speed(u.cur_speed() - 1);
-                if u.cur_speed() == 32 && !self.vehicle_sound(v, VehicleSoundEvent::VSE_START) {
+                if u.cur_speed() == 32
+                    && !play_vehicle_sound(self.vs, v.base(), VehicleSoundEvent::VSE_START, false)
+                {
                     let mut sfx = self.engine_sfx(v);
                     /* For compatibility with old NewGRF we ignore the sfx property, unless a NewGRF-defined sound is used.
                      * The baseset has only one helicopter sound, so this only limits using plane or cow sounds. */
@@ -2037,7 +2035,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             AirportAnimationTrigger::AirplaneTouchdown,
         );
 
-        if !self.vehicle_sound(v, VehicleSoundEvent::VSE_TOUCHDOWN) {
+        if !play_vehicle_sound(self.vs, v.base(), VehicleSoundEvent::VSE_TOUCHDOWN, false) {
             snd_play_vehicle_fx(SoundFx::SND_17_SKID_PLANE.into(), v.base());
         }
     }

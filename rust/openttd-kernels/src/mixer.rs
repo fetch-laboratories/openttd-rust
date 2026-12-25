@@ -18,6 +18,7 @@
 //! stores to the channel before it, and only the mixing thread clears one, after its last use of
 //! the channel. So a channel is freed where the game takes it again, not on the mixing thread.
 
+use crate::bitmath_func::{SetBitIterator, find_first_bit};
 use crate::framerate_type::{PerformanceElement, PerformanceMeasurer};
 use crate::math::clamp;
 use crate::services_assert::native_assert;
@@ -189,7 +190,7 @@ fn mix_int16<T: Sample>(sc: &mut MixerChannel, buffer: &mut [i16], effect_vol: u
 }
 
 /// `MxCloseChannel`.
-fn mx_close_channel(channel_index: usize) {
+fn mx_close_channel(channel_index: u8) {
     ACTIVE_CHANNELS.fetch_and(!(1 << channel_index), Ordering::Release);
 }
 
@@ -199,11 +200,6 @@ fn mx_close_channel(channel_index: usize) {
 /// remaining samples. This is safe (and designed) to be called from the main thread.
 pub(crate) fn mx_close_all_channels() {
     STOP_CHANNELS.fetch_or(!0, Ordering::Release);
-}
-
-/// `SetBitIterator` of a channel mask.
-fn channels_of(mask: MixerChannelMask) -> impl Iterator<Item = usize> {
-    (0..NUM_CHANNELS).filter(move |index| mask & (1 << index) != 0)
 }
 
 /// `MxMixSamples`: fill `buffer` with `samples` samples of two channels.
@@ -248,7 +244,7 @@ unsafe fn mx_mix_samples(buffer: *mut i16, samples: u32) {
     let buffer = unsafe { crate::services::ffi_slice_mut(buffer, len) };
 
     // Check if any channels should be stopped.
-    for idx in channels_of(STOP_CHANNELS.load(Ordering::Acquire)) {
+    for idx in SetBitIterator::new(STOP_CHANNELS.load(Ordering::Acquire).into()) {
         mx_close_channel(idx);
     }
 
@@ -261,9 +257,9 @@ unsafe fn mx_mix_samples(buffer: *mut i16, samples: u32) {
         (effect_vol_setting * effect_vol_setting * effect_vol_setting / (127 * 127)) as u8;
 
     // Mix each channel
-    for idx in channels_of(ACTIVE_CHANNELS.load(Ordering::Acquire)) {
+    for idx in SetBitIterator::new(ACTIVE_CHANNELS.load(Ordering::Acquire).into()) {
         // SAFETY: The module's contract: the channel's bit is set, so it is this thread's.
-        let mc = unsafe { &mut (*CHANNELS.0.get())[idx] };
+        let mc = unsafe { &mut (*CHANNELS.0.get())[usize::from(idx)] };
         if mc.is16bit {
             mix_int16::<i16>(mc, buffer, effect_vol);
         } else {
@@ -278,7 +274,7 @@ unsafe fn mx_mix_samples(buffer: *mut i16, samples: u32) {
 /// `MixerChannel *`: a channel that [`mx_allocate_channel`] gave to the game's side, until
 /// [`FreeChannel::mx_activate`] takes it.
 pub(crate) struct FreeChannel {
-    channel_index: usize,
+    channel_index: u8,
 }
 
 impl FreeChannel {
@@ -286,14 +282,19 @@ impl FreeChannel {
     fn get(&mut self) -> &mut MixerChannel {
         // SAFETY: The module's contract: the channel's bit is clear while this value lives, and
         // the game's side, which runs one body at a time, reaches the channel only through it.
-        unsafe { &mut (*CHANNELS.0.get())[self.channel_index] }
+        unsafe { &mut (*CHANNELS.0.get())[usize::from(self.channel_index)] }
     }
 }
 
 /// `MxAllocateChannel`: a channel that is not active, or `None` where every one is.
 pub(crate) fn mx_allocate_channel() -> Option<FreeChannel> {
     let currently_active = ACTIVE_CHANNELS.load(Ordering::Acquire);
-    let channel_index = channels_of(!currently_active).next()?;
+    let available = !currently_active;
+    if available == 0 {
+        return None;
+    }
+
+    let channel_index = find_first_bit(available.into());
 
     let mut mc = FreeChannel { channel_index };
     mc.get().memory = None;
@@ -412,7 +413,8 @@ pub extern "C" fn openttd_rust_set_effect_volume(volume: u8) {
 /// What the mixing thread would play, for the tests of every caller.
 #[cfg(test)]
 pub(crate) mod testing {
-    use super::{ACTIVE_CHANNELS, CHANNELS, channels_of, mx_close_channel};
+    use super::{ACTIVE_CHANNELS, CHANNELS, mx_close_channel};
+    use crate::bitmath_func::SetBitIterator;
     use std::sync::Arc;
     use std::sync::atomic::Ordering;
 
@@ -423,10 +425,10 @@ pub(crate) mod testing {
         reason = "takes the samples of the mixing thread's channels"
     )]
     pub(crate) fn take() -> Vec<(Arc<Vec<u8>>, [i32; 2])> {
-        let active = channels_of(ACTIVE_CHANNELS.load(Ordering::Acquire));
+        let active = SetBitIterator::new(ACTIVE_CHANNELS.load(Ordering::Acquire).into());
         let taken = active.map(|idx| {
             // SAFETY: As in `mx_mix_samples`.
-            let mc = unsafe { &mut (*CHANNELS.0.get())[idx] };
+            let mc = unsafe { &mut (*CHANNELS.0.get())[usize::from(idx)] };
             let memory = mc.memory.take().expect("an active channel has samples");
             let volume = [mc.volume_left, mc.volume_right];
             mx_close_channel(idx);

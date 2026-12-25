@@ -14,7 +14,7 @@
 //! frames, sounds and the animated-tile list but not the spec.
 use crate::animated_tile::{add_animated_tile, delete_animated_tile, services};
 use crate::base_bitset_type::BaseBitSet;
-use crate::bitmath_func::gb;
+use crate::bitmath_func::{gb, gb_u16};
 use crate::map_func::World;
 use crate::newgrf::{GRFFile, GRFFileRef};
 use crate::newgrf_animation_type::AnimationStatus;
@@ -111,7 +111,7 @@ pub trait AnimationBase {
         let shared = services().shared();
         // SAFETY: The module's contract: the spec's file is null or live.
         let file = unsafe { GRFFileRef::new(shared, Self::grffile(spec)) };
-        let sound = SoundID::from_base((callback >> 8) & 0x7F);
+        let sound = SoundID::from_base(gb_u16(callback, 8, 7));
         crate::newgrf_sound::play_tile_sound(shared, file, sound, tile);
     }
 
