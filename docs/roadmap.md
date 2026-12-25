@@ -81,9 +81,6 @@ No reviewer has read the last corrections of the plans below: name them to the P
 Planned and reviewed, waiting on a port that is open:
 1. **#1402 PR 2** (text layout; about 5,000, with room for one partner), on PR 1's head once its first review round has reported and its Major findings are fixed. #1403 waits for it.
 
-Planned and reviewed, waiting only for a slot:
-1. **#1520** (network addresses, sockets, HTTP; about 5,400, in two parallel parts). It changes two workflow files, so root requests its bootstrap Full. It reuses #1503's `thread.rs`, so it goes after that merges or takes its reviewed head.
-
 Planned and reviewed, waiting on open ports:
 - **#1321 PR 2** (setting descriptors and tables, `OPTS`, `PATS`; about 7,800, for a lead and two partners), once PR 1b and #1402 PR 1 have merged. #1399 PR 2, #1406 and #1321 PR 3 wait for it.
 
@@ -124,16 +121,16 @@ An agent holds each; the PR's status comment has its state. They fill the seven 
 | Port | Waits on |
 | --- | --- |
 | #1400 PR 1 (timers, cache check, high scores, CPU test; #1524) | Nothing |
-| #1501 PR 1a (command arguments, with the proof of their packing) | #1396 PR 2, which goes first. PR 1b (posting, about 3,700, in two parts) follows on its reviewed head: phase 5's windows wait for it, and #730 PR 1 goes after it. PR 2 (`Do` and the facades) comes right after, since it ends the last double path |
-| #1396 PR 2 (formatter, currencies, collation; #1500) | Its base review, last preflight and `native` |
+| #1501 PR 1a (command arguments, with the proof of their packing) | Nothing. PR 1b (posting, about 3,700, in two parts) follows on its reviewed head: phase 5's windows wait for it, and #730 PR 1 goes after it. PR 2 (`Do` and the facades) comes right after, since it ends the last double path |
+| #1520 (network addresses, sockets, HTTP) | #1503's reviewed head for its HTTP part, which reuses `thread.rs`; then root's bootstrap Full, for its two workflow files. #730 PR 2 waits for it |
 | #1503 (original industry and house definitions, with phase 2's last two slots; #1527) | Nothing. Phase 2's exit waits on its part B |
 | #1321 PR 1b (client settings) | Nothing. It heads the settings chain (#1321 PRs 2 and 3, #1406, #1400 PR 2) and phase 5's windows; #1400 PR 2 also converts the four large service tables, the shared one under #1487 |
 | #1320 (sound, mixer, sound loaders; #1525) | Root's bootstrap Full, for its two workflow files and an action |
-| #1402 PR 1 (font caches), with a partner once its shared commit is pushed | #1500, on whose reviewed head it builds; then root's bootstrap Full, for its two workflow files. It heads the drawing chain (#1402 PR 2, #1403, #1404, #1405) |
+| #1402 PR 1 (font caches), with a partner once its shared commit is pushed | Root's bootstrap Full, for its two workflow files. It heads the drawing chain (#1402 PR 2, #1403, #1404, #1405) |
 
 | Work | State | Next action |
 | --- | --- | --- |
-| Platform cadence | Passed at merge 355 (run 51797587225) | Next at merge 365 ([every 10th](root-workflow.md#cadences)) |
+| Platform cadence | Running at merge 365 | Next at merge 375 ([every 10th](root-workflow.md#cadences)) |
 | Tools batch | [#1528](https://github.com/fetch-laboratories/openttd-rust/issues/1528) collects items | Pick at the stocktake after merge 370 |
 | Speed set & stocktake | Stocktake counts at merge 358, profile at merge 356 (`.local/worktrees/root-stocktake-345`). In a busy session run it in halves | Next stocktake after merge 370 |
 
