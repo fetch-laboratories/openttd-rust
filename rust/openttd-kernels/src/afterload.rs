@@ -73,7 +73,7 @@ use crate::landscape_type::LandscapeType;
 use crate::map_func::{Map, World};
 use crate::math::clamp_to_u8;
 use crate::newgrf_station::commands;
-use crate::newgrf_storage::PersistentStorageRef;
+use crate::newgrf_storage::{PersistentStorageRef, delete_storage};
 use crate::object_base::{Object, ObjectRef};
 use crate::object_type::{ObjectID, ObjectType};
 use crate::order_type::{OrderStopLocation, OrderType};
@@ -1827,13 +1827,13 @@ fn industry_water_class_and_house_age(s: &Services) -> Result<(), &'static CStr>
     unsafe_code,
     reason = "field access of the live industries and their storages"
 )]
-fn industry_storages(s: &Services) {
+fn industry_storages() {
     for ind in INDUSTRY_POOL.iter() {
         // SAFETY: A live item, to which no reference is held; `INDY` gave it a live storage.
         unsafe {
             let psa = (*ind).psa;
             native_assert!(!psa.is_null());
-            let Some(storage) = PersistentStorageRef::of_shell(psa) else {
+            let Some(storage) = PersistentStorageRef::of(psa) else {
                 crate::services_assert::not_reached()
             };
 
@@ -1841,7 +1841,7 @@ fn industry_storages(s: &Services) {
             let is_empty = (0..PersistentStorageRef::SIZE).all(|i| storage.get_value(i) == 0);
 
             if is_empty {
-                (s.sprite_groups().storage().delete_storage)(psa);
+                delete_storage(psa);
                 (*ind).psa = std::ptr::null_mut();
             } else {
                 let r#type = u16::from((*ind).r#type.base());
@@ -2622,7 +2622,7 @@ fn airport_storages(s: &Services) {
         let psa = Airport::psa(st);
         native_assert!(!psa.is_null());
         // SAFETY: `STNN` gave the live airport a live storage.
-        let Some(storage) = (unsafe { PersistentStorageRef::of_shell(psa) }) else {
+        let Some(storage) = (unsafe { PersistentStorageRef::of(psa) }) else {
             crate::services_assert::not_reached()
         };
 
@@ -2630,7 +2630,7 @@ fn airport_storages(s: &Services) {
         let is_empty = (0..PersistentStorageRef::SIZE).all(|i| storage.get_value(i) == 0);
 
         if is_empty {
-            (s.sprite_groups().storage().delete_storage)(psa);
+            delete_storage(psa);
             Airport::set_psa(st, std::ptr::null_mut());
         } else {
             // SAFETY: The process-wide manager, under the module's contract.
@@ -3493,33 +3493,13 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "reads the test's live industries and storages")]
     fn industry_storages_are_deleted_when_empty_and_get_their_grfid_otherwise() {
-        use crate::newgrf_storage::{
-            PersistentStorage, PersistentStorageRef, Services as Storages, test_storage,
-        };
-        thread_local! {
-            static DELETED: std::cell::RefCell<Vec<*mut PersistentStorage>> =
-                const { std::cell::RefCell::new(Vec::new()) };
-        }
-        extern "C" fn delete_storage(psa: *mut PersistentStorage) {
-            DELETED.with_borrow_mut(|d| d.push(psa));
-        }
-        extern "C" fn sprite_groups() -> *const crate::newgrf_spritegroup::Services {
-            thread_local! {
-                static TABLE: &'static crate::newgrf_spritegroup::Services =
-                    crate::test_kit::leak(crate::newgrf_spritegroup::TEST_TABLE.with_storage(
-                        crate::test_kit::leak(Storages {
-                            delete_storage,
-                            ..Storages::TEST_TABLE
-                        }),
-                    ));
-            }
-            TABLE.with(|t| std::ptr::from_ref(*t))
-        }
+        use crate::newgrf_storage::evidence_tests::fixture::TestStorages;
+        use crate::newgrf_storage::{PersistentStorageRef, STORAGE_POOL};
+        let storages = TestStorages::new();
         let _managers = crate::override_manager::fixture::Managers::install();
         let industries = crate::industry::record::fixture::TestIndustries::new();
         let storage = |last: i32| {
-            // SAFETY: The new storage's live array.
-            let psa = unsafe { PersistentStorageRef::of_live(test_storage(0, 0xFF, 0).cast()) };
+            let psa = storages.add(0, crate::newgrf::GrfSpecFeature::GSF_INVALID, 0);
             let mut values = [0; 256];
             values[255] = last;
             psa.set_first_values(values);
@@ -3530,7 +3510,7 @@ mod tests {
         let add = |index, psa: PersistentStorageRef| {
             industries.add_at(index, |i| {
                 i.r#type = kind;
-                i.psa = psa.shell();
+                i.psa = psa.as_ptr();
             })
         };
         let (first, second) = (add(0, empty), add(4, used));
@@ -3540,16 +3520,13 @@ mod tests {
                 (*crate::override_manager::industry_mngr()).mappings(u16::from(kind.base()));
             (*mapping).grfid = 0x1234_5678;
         }
-        super::industry_storages(&Services {
-            sprite_groups,
-            ..crate::test_tables::SHARED
-        });
-        assert_eq!(DELETED.take(), [empty.shell()]);
+        super::industry_storages();
+        assert!(STORAGE_POOL.iter().eq([used.as_ptr()]));
         // SAFETY: The test's live industries.
         unsafe {
             assert!((*first).psa.is_null());
-            assert_eq!((*second).psa, used.shell());
+            assert_eq!((*second).psa, used.as_ptr());
         }
-        assert_eq!((empty.grfid(), used.grfid()), (0, 0x1234_5678));
+        assert_eq!(used.grfid(), 0x1234_5678);
     }
 }

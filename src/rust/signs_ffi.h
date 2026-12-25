@@ -10,7 +10,6 @@ struct Sign;
 const OpenTTDSignServices &GetRustSignServices() noexcept;
 extern "C" {
 void openttd_rust_sign_delete(Sign *, const OpenTTDSignServices *);
-Sign *openttd_rust_sign_new(uint16_t);
 RustPoolCore *openttd_rust_sign_pool();
 uint16_t openttd_rust_sign_place(const OpenTTDSignServices *, OpenTTDCommandCost *, uint16_t, uint32_t, OpenTTDByteSpan);
 void openttd_rust_sign_rename(const OpenTTDSignServices *, OpenTTDCommandCost *, uint16_t, uint16_t, OpenTTDByteSpan);

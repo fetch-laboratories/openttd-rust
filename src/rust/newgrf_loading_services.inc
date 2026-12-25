@@ -32,7 +32,6 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 		.engines = &EngineServices(),
 		.finance = &GetRustCompanyFinanceServices(),
 		.generic = &GetRustGenericServices(),
-		.global = &GetRustGlobalVariableServices(),
 		.houses = &GetHouseDefinitionServices(),
 		.industry = &GetIndustryDefinitionServices(),
 		.objects = &GetRustObjectServices(),

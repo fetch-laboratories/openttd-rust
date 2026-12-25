@@ -152,7 +152,7 @@ crate::abi::shared_records! {
         pub layout: u8,
         /// How this airport is rotated.
         pub rotation: Direction => "Direction",
-        /// Persistent storage for `NewGRF` airports: its C++ pool item, or the reference number
+        /// Persistent storage for `NewGRF` airports: its record, or the reference number
         /// while a save loads.
         pub psa: *mut PersistentStorage => "PersistentStorage *",
     }

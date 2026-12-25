@@ -4713,7 +4713,7 @@ impl Ctx<'_> {
         }
         if flags.test(DoCommandFlag::Execute) {
             /* Clear the persistent storage. */
-            (self.shared.sprite_groups().storage().delete_storage)(Airport::psa(st));
+            crate::newgrf_storage::delete_storage(Airport::psa(st));
             self.after_remove_rect(st, airport);
             Airport::clear(st);
             base_station_base::reset_facilities(

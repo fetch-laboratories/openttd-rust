@@ -2,7 +2,7 @@
   {
     "added": {
       "abi-table-aircraft.h": 12,
-      "abi-table-airport_resolver_services.h": 11,
+      "abi-table-airport_resolver_services.h": 9,
       "abi-table-station_catchment.h": 15,
       "abi-table-station_command.h": 42
     },

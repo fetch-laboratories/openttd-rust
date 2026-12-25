@@ -35,7 +35,6 @@ const OpenTTDAirportResolverServices &GetAirportResolverServices() noexcept
 		.existing_town = [](void *r) noexcept -> void * { auto &town = static_cast<AirportResolverObject *>(static_cast<ResolverObject *>(r))->town_scope; return town.has_value() ? &*town : nullptr; },
 		.make_town = [](void *object, Town *t, bool readonly) noexcept -> void * { auto &r = *static_cast<ResolverObject *>(object); return &static_cast<AirportResolverObject &>(r).town_scope.emplace(r, t, readonly); },
 		.shared = &GetRustSharedServices(),
-		.storage = &GetRustStorageServices(),
 		.vehicles = &GetRustVehicleServices(),
 	};
 	return services;

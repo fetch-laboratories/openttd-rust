@@ -118,10 +118,7 @@ pub(super) unsafe fn industry_destruct(i: *mut Industry, s: &Services, w: &Lifec
         // don't let any disaster vehicle target invalid industry
         crate::disaster::release_disasters_targeting_industry(s.shared(), id);
         // Clear the persistent storage.
-        let psa = (*i).psa;
-        if !psa.is_null() {
-            (s.shared().sprite_groups().storage().delete_storage)(psa);
-        }
+        crate::newgrf_storage::delete_storage((*i).psa);
         super::industry_registry_erase(super::industry_type(i), id);
         crate::news_func::delete_industry_news(id);
         close_window_by_id(

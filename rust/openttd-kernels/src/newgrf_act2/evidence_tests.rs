@@ -52,7 +52,6 @@ extern "C" fn common() -> *const newgrf_spritegroup::Services {
 /// stand-in that only stubs receive.
 struct Fixture {
     shared: crate::services::Services,
-    global: crate::newgrf::Services,
     engine: crate::engine_loading::Services,
     loading: LoadingServices,
     file: Box<crate::newgrf::GRFFile>,
@@ -71,17 +70,14 @@ impl Fixture {
         shared.sprite_groups = common;
         let mut f = Box::new(Self {
             shared,
-            global: crate::newgrf::TEST_TABLE,
             engine: crate::engine_loading::TEST_TABLE,
             loading: LOADING_TEST_TABLE,
             file: Box::new(crate::cargo_registry::test_label_file(&[])),
             config: Box::new(GRFConfig::new(crate::industrytype::NativeVec::new())),
             action: new_sprite_group,
         });
-        f.global.shared = &raw const f.shared;
         f.engine.shared = &raw const f.shared;
         f.loading.engine = &raw const f.engine;
-        f.loading.global = &raw const f.global;
         newgrf_spritegroup::clean_pool();
         // SAFETY: The process runs one test; the borrow ends before any parse.
         unsafe {

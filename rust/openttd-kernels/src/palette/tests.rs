@@ -15,7 +15,7 @@ use std::sync::OnceLock;
 
 /// Bind the original's `_palette`, which the oracle holds.
 #[expect(unsafe_code, reason = "binds a palette that lives for the process")]
-fn bind(oracle: &HashMap<&str, Section<'_>>) {
+pub(crate) fn bind(oracle: &HashMap<&str, Section<'_>>) {
     static ONCE: OnceLock<Palette> = OnceLock::new();
     let palette = ONCE.get_or_init(|| {
         let mut fields = oracle["palette"].case(0).unwrap().split(' ');

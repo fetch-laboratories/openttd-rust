@@ -202,8 +202,6 @@ set(RUST_MASTER_LANG_FILE "${CMAKE_SOURCE_DIR}/src/lang/english.txt")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${RUST_MANIFEST_INPUTS} ${RUST_BUILD_SCRIPT_INPUTS}
     "${RUST_MASTER_LANG_FILE}" "${CMAKE_SOURCE_DIR}/Cargo.toml" "${CMAKE_SOURCE_DIR}/Cargo.lock"
     "${CMAKE_SOURCE_DIR}/rust-toolchain.toml" "${CMAKE_SOURCE_DIR}/cmake/BuildRust.cmake")
-# Each archive command copies the table::strings source it compiled here, for the string-ID check.
-set(RUST_TABLE_STRINGS "${CMAKE_BINARY_DIR}/rust-table-strings.rs")
 set(RUST_NATIVE_LIBS_LOG "${CMAKE_BINARY_DIR}/rust-native-libs.log")
 set(RUST_NATIVE_LIBS_DIGEST_FILE "${CMAKE_BINARY_DIR}/rust-native-libs.digest")
 set(RUST_NATIVE_LIBS_INPUTS
@@ -229,7 +227,7 @@ if(NOT EXISTS "${RUST_NATIVE_LIBS_LOG}" OR NOT RUST_NATIVE_LIBS_DIGEST STREQUAL 
     # Build the real crate once so dependency-added native libraries participate in linkage.
     execute_process(COMMAND "${CMAKE_COMMAND}" -E env ${RUST_BUILD_ENV} "${CMAKE_COMMAND}"
         "-DCARGO=${CARGO_EXECUTABLE}" "-DSOURCE=${CMAKE_SOURCE_DIR}" "-DTARGET=${RUST_TARGET}"
-        "-DLOG=${CMAKE_BINARY_DIR}/rust-build.log" "-DTABLE_STRINGS=${RUST_TABLE_STRINGS}"
+        "-DLOG=${CMAKE_BINARY_DIR}/rust-build.log"
         "-DCONFIGURATION=${CMAKE_BINARY_DIR}/rust-build-configuration.txt" "-DFEATURES=${RUST_FEATURES}"
         -P "${CMAKE_SOURCE_DIR}/cmake/BuildRust.cmake"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" RESULT_VARIABLE RUST_RESULT)
@@ -253,10 +251,10 @@ else()
     separate_arguments(RUST_NATIVE_LIBS UNIX_COMMAND "${CMAKE_MATCH_1}")
 endif()
 set(RUST_NATIVE_LIBS "${RUST_NATIVE_LIBS}" CACHE INTERNAL "Pinned Rust native link flags" FORCE)
-add_custom_command(OUTPUT "${RUST_ARCHIVE}" "${RUST_TABLE_STRINGS}"
+add_custom_command(OUTPUT "${RUST_ARCHIVE}"
     COMMAND ${CMAKE_COMMAND} -E env ${RUST_BUILD_ENV} "${CMAKE_COMMAND}"
         "-DCARGO=${CARGO_EXECUTABLE}" "-DSOURCE=${CMAKE_SOURCE_DIR}" "-DTARGET=${RUST_TARGET}"
-        "-DLOG=${CMAKE_BINARY_DIR}/rust-build.log" "-DTABLE_STRINGS=${RUST_TABLE_STRINGS}"
+        "-DLOG=${CMAKE_BINARY_DIR}/rust-build.log"
         "-DCONFIGURATION=${CMAKE_BINARY_DIR}/rust-build-configuration.txt" "-DFEATURES=${RUST_FEATURES}"
         -P "${CMAKE_SOURCE_DIR}/cmake/BuildRust.cmake"
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
@@ -308,6 +306,8 @@ endif()
 set(RUST_TEST_SUPPORT_KIND STATIC IMPORTED)
 if(RUST_SHARED_TEST_ARCHIVE)
     set(RUST_TEST_SUPPORT_KIND INTERFACE)
+    add_custom_target(openttd_rust_native_test_support_build)
+    add_dependencies(openttd_rust_native_test_support_build openttd_rust_build)
 elseif(NOT OPTION_TOOLS_ONLY)
     set(RUST_TEST_TARGET_DIR "${CMAKE_BINARY_DIR}/cargo-native-test-support")
     set(RUST_TEST_ARCHIVE "${RUST_TEST_TARGET_DIR}/${RUST_TARGET}/release/${RUST_ARCHIVE_NAME}")
@@ -317,12 +317,10 @@ elseif(NOT OPTION_TOOLS_ONLY)
     endif()
     file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/rust-native-test-build-configuration.txt"
         CONTENT "${RUST_CONFIGURATION}features=${RUST_TEST_FEATURES}\n")
-    set(RUST_TEST_TABLE_STRINGS "${CMAKE_BINARY_DIR}/rust-native-test-table-strings.rs")
-    add_custom_command(OUTPUT "${RUST_TEST_ARCHIVE}" "${RUST_TEST_TABLE_STRINGS}"
+    add_custom_command(OUTPUT "${RUST_TEST_ARCHIVE}"
         COMMAND ${CMAKE_COMMAND} -E env ${RUST_BUILD_ENV} "CARGO_TARGET_DIR=${RUST_TEST_TARGET_DIR}" "${CMAKE_COMMAND}"
             "-DCARGO=${CARGO_EXECUTABLE}" "-DSOURCE=${CMAKE_SOURCE_DIR}" "-DTARGET=${RUST_TARGET}"
             "-DFEATURES=${RUST_TEST_FEATURES}" "-DLOG=${CMAKE_BINARY_DIR}/rust-native-test-build.log"
-            "-DTABLE_STRINGS=${RUST_TEST_TABLE_STRINGS}"
             "-DCONFIGURATION=${CMAKE_BINARY_DIR}/rust-native-test-build-configuration.txt"
             -P "${CMAKE_SOURCE_DIR}/cmake/BuildRust.cmake"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
@@ -347,58 +345,6 @@ elseif(NOT OPTION_TOOLS_ONLY)
             set_property(TARGET openttd_rust_native_test_support PROPERTY ${RUST_PROPERTY} "${RUST_VALUE}")
         endif()
     endforeach()
-endif()
-
-# Hold the table::strings each Rust archive compiled, which its build script derives from the
-# master language file, to the table/strings.h strgen writes from it. The check builds on the host
-# in its own target directory. The game waits on openttd_rust_strings_check and native test
-# executables wait on openttd_rust_native_test_strings_check so building one never forces the other
-# archive to compile; strgen and settingsgen, which link the archive but no string ID, wait on
-# neither.
-if(NOT OPTION_TOOLS_ONLY)
-    file(GLOB_RECURSE RUST_STRGEN_INPUTS CONFIGURE_DEPENDS
-        "${CMAKE_SOURCE_DIR}/rust/openttd-strgen/src/*.rs"
-        "${CMAKE_SOURCE_DIR}/rust/openttd-strgen/Cargo.toml"
-        "${CMAKE_SOURCE_DIR}/rust/openttd-core/src/*.rs"
-        "${CMAKE_SOURCE_DIR}/rust/openttd-core/Cargo.toml")
-    set(RUST_STRINGS_CHECK_STAMP "${CMAKE_BINARY_DIR}/rust-strings-check.stamp")
-    add_custom_command(OUTPUT "${RUST_STRINGS_CHECK_STAMP}"
-        COMMAND ${CMAKE_COMMAND} -E env ${RUST_BUILD_ENV} "CARGO_TARGET_DIR=${CMAKE_BINARY_DIR}/cargo-strgen"
-            "${CARGO_EXECUTABLE}" run --quiet --release --locked --package openttd-strgen --target "${RUST_HOST}"
-            --manifest-path "${CMAKE_SOURCE_DIR}/Cargo.toml" --
-            "${CMAKE_BINARY_DIR}/generated/table/strings.h" "${RUST_TABLE_STRINGS}"
-        COMMAND ${CMAKE_COMMAND} -E touch "${RUST_STRINGS_CHECK_STAMP}"
-        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-        DEPENDS table_strings "${CMAKE_BINARY_DIR}/generated/table/strings.h"
-            "${RUST_ARCHIVE}" "${RUST_TABLE_STRINGS}"
-            ${RUST_STRGEN_INPUTS} "${CMAKE_SOURCE_DIR}/Cargo.toml" "${CMAKE_SOURCE_DIR}/Cargo.lock"
-            "${CMAKE_SOURCE_DIR}/rust-toolchain.toml" "${CMAKE_SOURCE_DIR}/cmake/Rust.cmake"
-        COMMENT "Checking Rust string IDs against table/strings.h" VERBATIM)
-    add_custom_target(openttd_rust_strings_check DEPENDS "${RUST_STRINGS_CHECK_STAMP}")
-    # The copy has one producer: its archive target runs first.
-    add_dependencies(openttd_rust_strings_check openttd_rust_build)
-endif()
-
-if(RUST_SHARED_TEST_ARCHIVE)
-    add_custom_target(openttd_rust_native_test_strings_check DEPENDS "${RUST_STRINGS_CHECK_STAMP}")
-    add_dependencies(openttd_rust_native_test_strings_check openttd_rust_strings_check)
-elseif(NOT OPTION_TOOLS_ONLY)
-    set(RUST_TEST_STRINGS_CHECK_STAMP "${CMAKE_BINARY_DIR}/rust-native-test-strings-check.stamp")
-    add_custom_command(OUTPUT "${RUST_TEST_STRINGS_CHECK_STAMP}"
-        COMMAND ${CMAKE_COMMAND} -E env ${RUST_BUILD_ENV} "CARGO_TARGET_DIR=${CMAKE_BINARY_DIR}/cargo-strgen"
-            "${CARGO_EXECUTABLE}" run --quiet --release --locked --package openttd-strgen --target "${RUST_HOST}"
-            --manifest-path "${CMAKE_SOURCE_DIR}/Cargo.toml" --
-            "${CMAKE_BINARY_DIR}/generated/table/strings.h" "${RUST_TEST_TABLE_STRINGS}"
-        COMMAND ${CMAKE_COMMAND} -E touch "${RUST_TEST_STRINGS_CHECK_STAMP}"
-        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-        DEPENDS table_strings "${CMAKE_BINARY_DIR}/generated/table/strings.h"
-            "${RUST_TEST_ARCHIVE}" "${RUST_TEST_TABLE_STRINGS}"
-            ${RUST_STRGEN_INPUTS} "${CMAKE_SOURCE_DIR}/Cargo.toml" "${CMAKE_SOURCE_DIR}/Cargo.lock"
-            "${CMAKE_SOURCE_DIR}/rust-toolchain.toml" "${CMAKE_SOURCE_DIR}/cmake/Rust.cmake"
-        COMMENT "Checking native-test Rust string IDs against table/strings.h" VERBATIM)
-    add_custom_target(openttd_rust_native_test_strings_check DEPENDS "${RUST_TEST_STRINGS_CHECK_STAMP}")
-    # The copy has one producer: its archive target runs first.
-    add_dependencies(openttd_rust_native_test_strings_check openttd_rust_native_test_support_build)
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/RustAbi.cmake")

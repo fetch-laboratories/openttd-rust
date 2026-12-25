@@ -20,10 +20,9 @@ from typing import Any
 
 import migration
 
-# Consumer: compile source suffix and binary. Tools builds hold the first two;
-# macOS (deferred under ADR 0044) game builds hold the first four.
+# Consumer: compile source suffix and binary. Tools builds hold the first;
+# macOS (deferred under ADR 0044) game builds hold the first three.
 CONSUMERS = {
-    "strgen": ("/strgen/strgen.cpp", "src/strgen/strgen"),
     "settingsgen": ("/settingsgen/settingsgen.cpp", "src/settingsgen/settingsgen"),
     "game": ("/openttd.cpp", "openttd"),
     "tests": ("/tests/test_main.cpp", "openttd_test"),
@@ -145,6 +144,16 @@ def check_windows_link(
         raise RuntimeError(f"{consumer} lost the ordered native library argument group")
 
 
+def check_windows_imports(
+    out: Path, build: Path, label: str, name: str, binary: str
+) -> None:
+    log = out / f"{label}-{name}-imports.log"
+    imports = run(["dumpbin", "/dependents", build / f"{binary}.exe"], log)
+    dynamic = rb"\b(?:VCRUNTIME\w*|MSVCP\w*|UCRTBASE)\.dll"
+    if imports.returncode or re.search(dynamic, imports.stdout, re.I):
+        raise RuntimeError(f"{name} imports a dynamic C/C++ runtime")
+
+
 def check_build(
     out: Path, label: str, build: Path, target: str, windows: bool
 ) -> dict[str, Any]:
@@ -170,7 +179,7 @@ def check_build(
             raise RuntimeError(
                 f"{log}: native libraries differ from the configure query"
             )
-    count = 2 if label == "tools" else 5 if windows else 4
+    count = 1 if label == "tools" else 4 if windows else 3
     commands = json.loads((build / "compile_commands.json").read_text())
     for consumer, (suffix, binary) in list(CONSUMERS.items())[:count]:
         matching = [
@@ -184,11 +193,10 @@ def check_build(
             assertion_policy(command, consumer, configuration["build_type"], windows)
         if windows:
             check_windows_link(out, build, label, consumer, binary, configuration)
-            log = out / f"{label}-{consumer}-imports.log"
-            imports = run(["dumpbin", "/dependents", build / f"{binary}.exe"], log)
-            dynamic = rb"\b(?:VCRUNTIME\w*|MSVCP\w*|UCRTBASE)\.dll"
-            if imports.returncode or re.search(dynamic, imports.stdout, re.I):
-                raise RuntimeError(f"{consumer} imports a dynamic C/C++ runtime")
+            check_windows_imports(out, build, label, consumer, binary)
+    if windows:
+        # strgen is a Rust program: it has no C++ compile or link command to check.
+        check_windows_imports(out, build, label, "strgen", "src/strgen/strgen")
     return configuration
 
 

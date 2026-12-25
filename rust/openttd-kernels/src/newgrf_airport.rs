@@ -423,8 +423,6 @@ crate::abi::service_table! {
         pub make_town: unsafe extern "C" fn(*mut c_void, *mut Town, bool) -> *mut c_void,
         /// The shared table.
         pub shared: *const crate::services::Services,
-        /// The persistent storage table.
-        pub storage: *const crate::newgrf_storage::Services,
         /// The vehicle table.
         pub vehicles: *const crate::vehicle::VehicleServices,
     }
@@ -480,7 +478,7 @@ impl Services {
     #[expect(unsafe_code, reason = "the caller's live station storage")]
     unsafe fn airport_psa(st: *const BaseStation) -> Option<PersistentStorageRef> {
         // SAFETY: The caller's contract.
-        unsafe { PersistentStorageRef::of_shell(Airport::psa(st)) }
+        unsafe { PersistentStorageRef::of(Airport::psa(st)) }
     }
     /// The station command table.
     #[expect(unsafe_code, reason = "the process-lifetime station command table")]
@@ -830,16 +828,13 @@ impl AirportScopeResolver {
             // SAFETY: The caller's contract: a non-null file is the resolver's live file.
             let grfid =
                 unsafe { GRFFileRef::new(s.shared(), (*ro).grffile) }.map_or(0, GRFFileRef::grfid);
-            // SAFETY: C++ points it at the process-lifetime storage table.
-            let storage = unsafe { &*s.storage };
-            native_assert!(PersistentStorageRef::can_allocate_item(storage));
             let psa = PersistentStorageRef::new(
-                storage,
+                s.shared(),
                 grfid,
                 crate::newgrf::GrfSpecFeature::GSF_AIRPORTS,
                 Airport::tile(st),
             );
-            Airport::set_psa(st, psa.shell());
+            Airport::set_psa(st, psa.as_ptr());
             psa
         };
         psa.store_value(pos, value);
@@ -1926,9 +1921,8 @@ mod tests {
     use crate::newgrf::GrfSpecFeature;
     use crate::newgrf_callbacks::CallbackID;
     use crate::newgrf_spritegroup::ResolverObject;
-    use crate::newgrf_storage::PersistentStorageArray;
-    use crate::newgrf_storage::evidence_tests::fixture;
-    use crate::newgrf_storage::openttd_rust_storage256_get;
+    use crate::newgrf_storage::PersistentStorageRef;
+    use crate::newgrf_storage::evidence_tests::fixture::TestStorages;
     use crate::station_map::StationGfx;
     use crate::station_type::StationID;
     use crate::tile_type::TileIndex;
@@ -1943,17 +1937,9 @@ mod tests {
         });
         st
     }
-    /// The storage in `st->airport.psa`.
-    fn psa(st: *mut BaseStation) -> *mut PersistentStorageArray<256> {
-        fixture::array_of(Airport::psa(st))
-    }
-    /// The tables the tests use: the shared table a file's GRFID and an empty badge list, and
-    /// the storage table.
+    /// The tables the tests use: the shared table a file's GRFID and an empty badge list.
     fn tables() -> Services {
-        Services {
-            storage: &raw const fixture::STORAGE.0,
-            ..Services::with_shared(&crate::test_tables::SHARED)
-        }
+        Services::with_shared(&crate::test_tables::SHARED)
     }
 
     /// `AirportTileSpec::GetByTile`'s `Get(GetTranslatedAirportTileID(gfx))`
@@ -2001,6 +1987,7 @@ mod tests {
     #[expect(unsafe_code, reason = "live station and file in an isolated child")]
     fn store_psa_creates_the_storage_on_the_first_nonzero_value() {
         crate::services_assert::isolate_test!(isolate_test_record);
+        let storages = TestStorages::new();
         let s = tables();
         let own = 0x3931_2345_u32;
         let record = crate::newgrf::GRFFile {
@@ -2020,24 +2007,19 @@ mod tests {
         store(ptr::null_mut(), file, 0, 7);
         store(st, file, 0, 0);
         assert!(Airport::psa(st).is_null());
-        assert_eq!(fixture::created(), []);
+        assert_eq!(storages.members(), []);
         store(st, ptr::null(), 256, 7);
-        assert_eq!(
-            fixture::created(),
-            [(0, GrfSpecFeature::GSF_AIRPORTS.to_underlying(), 0x0506)]
-        );
+        let without_file = (0, GrfSpecFeature::GSF_AIRPORTS, 0x0506);
+        assert_eq!(storages.members(), [without_file]);
         assert!(!Airport::psa(st).is_null());
         Airport::set_psa(st, ptr::null_mut());
         store(st, file, 255, 393);
-        assert_eq!(
-            fixture::created(),
-            [(own, GrfSpecFeature::GSF_AIRPORTS.to_underlying(), 0x0506)]
-        );
         store(st, file, 254, -1);
-        assert_eq!(fixture::created(), []);
+        let of_file = (own, GrfSpecFeature::GSF_AIRPORTS, 0x0506);
+        assert_eq!(storages.members(), [without_file, of_file]);
         // SAFETY: the storage just created.
-        let get = |pos| unsafe { openttd_rust_storage256_get(psa(st), pos) };
-        assert_eq!((get(255), get(254)), (393, -1));
+        let psa = unsafe { PersistentStorageRef::of(Airport::psa(st)) }.expect("the storage");
+        assert_eq!((psa.get_value(255), psa.get_value(254)), (393, -1));
         assert_eq!(crate::services_assert::failure_count(), 0);
     }
 

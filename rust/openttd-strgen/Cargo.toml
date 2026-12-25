@@ -11,3 +11,7 @@ workspace = true
 
 [dependencies]
 openttd-core = { workspace = true }
+
+[[bin]]
+name = "strgen"
+path = "src/main.rs"

@@ -14,7 +14,7 @@
 #include "timer/timer_game_economy.h"
 #include "timer/timer_game_tick.h"
 #include "saveload/saveload.h"
-#include "newgrf_storage.h"
+#include "storage-fixture.hpp"
 #include "newgrf_config.h"
 #include "misc_cmd.h"
 #include "tile_map.h"
@@ -49,7 +49,7 @@ extern bool _in_modal_progress;
 extern std::string GetOldSaveGameName(std::string_view file);
 static bool session_active = false;
 static int session_failure = 0, session_scans = 0;
-static PersistentStorageArray<int32_t, 16> *session_storage;
+static FixtureFreeStorage *session_storage;
 static void SessionCheck(std::string_view name, bool value)
 {
 	fmt::print(stderr, "SESSION check {} {}\n", name, value);
@@ -111,7 +111,7 @@ static void SessionExceptions()
 	using C = TimerGameCalendar;
 	using E = TimerGameEconomy;
 	for (int phase : {1, 2}) {
-		PersistentStorageArray<int32_t, 16> storage;
+		FixtureFreeStorage storage;
 		session_storage = &storage; session_failure = phase;
 		C::SetDate(C::ConvertYMDToDate(C::Year{2000}, 0, 31), phase == 1 ? 73 : 1);
 		E::date_fract = 5;

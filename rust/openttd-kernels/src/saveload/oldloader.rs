@@ -3,19 +3,18 @@
 //! decoding of the file, the walk over an `OldChunks` table, the header's type and name, and
 //! the load that dispatches to the game's main procedure.
 //!
-//! One [`LoadgameState`] lives on the stack of [`load_old_save_game`] for the whole load. The
-//! native chunk procedures receive its address only to pass it back to Rust, so Rust reaches it
-//! only through that raw pointer, by loads and stores of one member, and holds no reference to
-//! it across a call out. The service table, the `OldChunks` tables and the file the native
-//! facade opened outlive the load.
+//! One [`LoadgameState`] lives on the stack of [`load_old_save_game`] for the whole load, and
+//! each procedure reaches it through a [`State`], by loads and stores of one member, with no
+//! reference held across a call. The service table and the file the native facade opened outlive
+//! the load, and the globals an [`OldChunks`] table addresses live for the process.
 //!
-//! No exception crosses a Rust frame. Every native procedure Rust calls is a `noexcept` frame
-//! that catches an exception and returns [`OLD_CHUNK_THREW`]. Where the original throws,
-//! Rust returns [`Threw`] up to the frame that called it; the native `ReadByte` and
-//! `LoadChunk` facades then throw again, so native scopes between there and the next frame
-//! still unwind. The load itself discards the exception, as the original's `catch (...)` does.
+//! Where the original throws, a procedure returns [`Threw`], which the load itself discards, as
+//! the original's `catch (...)` does. It is not the `false` a procedure may return: only that one
+//! prints `Loading failed`.
 
 use super::SavegameType;
+use super::misc_sl::DateAddresses;
+use super::oldloader_sl::{load_ttd_main, load_tto_main};
 use crate::debug::{Bytes, debug};
 use crate::openttd::{PauseMode, PauseModes};
 use crate::services_assert::not_reached;
@@ -69,8 +68,17 @@ impl OldChunkType {
     pub(crate) const OC_FILE_I32: Self = Self(5 << 16);
     pub(crate) const OC_FILE_U32: Self = Self(6 << 16);
 
-    /// End of the whole chunk, all 32 bits set to zero.
-    pub(crate) const OC_END: Self = Self(0);
+    pub(crate) const OC_UINT8: Self = Self::OC_VAR_U8.or(Self::OC_FILE_U8);
+    pub(crate) const OC_INT16: Self = Self::OC_VAR_I16.or(Self::OC_FILE_I16);
+    pub(crate) const OC_UINT16: Self = Self::OC_VAR_U16.or(Self::OC_FILE_U16);
+    pub(crate) const OC_UINT32: Self = Self::OC_VAR_U32.or(Self::OC_FILE_U32);
+
+    pub(crate) const OC_TILE: Self = Self::OC_VAR_U32.or(Self::OC_FILE_U16);
+
+    /// `type | flag` of the bit set.
+    pub(crate) const fn or(self, flag: Self) -> Self {
+        Self(self.0 | flag.0)
+    }
 
     /// `type & flag` of the bit set, tested for any bit.
     fn any(self, flag: Self) -> bool {
@@ -102,19 +110,8 @@ fn calc_old_var_len(kind: OldChunkType) -> usize {
     }
 }
 
-/// What an `OldChunks` procedure, or the native main procedure, returns.
-pub type OldChunkStatus = u8;
-/// The procedure returned true.
-pub(crate) const OLD_CHUNK_DONE: OldChunkStatus = 0;
-/// The procedure returned false.
-pub(crate) const OLD_CHUNK_FAILED: OldChunkStatus = 1;
-/// The procedure threw; its native frame caught the exception and discarded it.
-pub(crate) const OLD_CHUNK_THREW: OldChunkStatus = 2;
-
-/// An `OCL_CHUNK` procedure: a native one in its frame, or a Rust export.
-pub type OldChunkProc = extern "C" fn(ls: *mut LoadgameState, num: i32) -> OldChunkStatus;
-/// An `OCL_SVAR` entry's member address in its base record.
-pub type OffsetProc = extern "C" fn(base: *mut c_void) -> *mut c_void;
+/// An `OC_CHUNK` procedure: whether it returns true or false, or that it threw.
+pub(crate) type OldChunkProc = fn(ls: State, num: i32) -> Result<bool, Threw>;
 
 /// `_ttdp_version`: version of TTDP savegame (if applicable). It keeps its value between loads.
 static TTDP_VERSION: AtomicU32 = AtomicU32::new(0);
@@ -129,37 +126,30 @@ pub(crate) fn set_ttdp_version(value: u32) {
     TTDP_VERSION.store(value, Ordering::Relaxed);
 }
 
-/// Where the original throws: the native facade throws again, and a native frame catches it.
-#[derive(Debug)]
+/// Where the original throws, which ends the load.
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Threw;
 
-/// The native leaves the reader calls.
-#[repr(C)]
-pub struct OldLoaderServices {
-    /// The clocks' table.
-    pub clock: *const crate::timer_game_common::ClockServices,
-    /// `LoadTTDMain` in its frame.
-    pub load_ttd_main: extern "C" fn(ls: *mut LoadgameState) -> OldChunkStatus,
-    /// `LoadTTOMain` in its frame.
-    pub load_tto_main: extern "C" fn(ls: *mut LoadgameState) -> OldChunkStatus,
-    /// `&_savegame_type`.
-    pub savegame_type: *mut SavegameType,
-    /// The shared services.
-    pub shared: *const crate::services::Services,
-    /// The town command table, for the deletion of a town.
-    pub town_commands: *const crate::town::commands::CommandServices,
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDOldLoaderServices" ["oldloader"] => OldLoaderServices {
-        clock,
-        load_ttd_main,
-        load_tto_main,
-        savegame_type,
-        shared,
-        town_commands,
-    };
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The tables and globals the reader reaches of C++.
+    "OpenTTDOldLoaderServices" ["oldloader"] => pub struct OldLoaderServices {
+        /// The clocks' table.
+        pub clock: *const crate::timer_game_common::ClockServices,
+        /// The random state, the tick counter and the competitor timeout, with the other globals
+        /// of the `DATE` chunk.
+        pub date_addresses: *const DateAddresses,
+        /// The engine table, for `FixTTOEngines`.
+        pub engines: *const crate::engine::Services,
+        /// `&_savegame_type`.
+        pub savegame_type: *mut SavegameType => "SavegameType *",
+        /// The shared services.
+        pub shared: *const crate::services::Services,
+        /// The sign table, for the deletion of a sign.
+        pub signs: *const crate::signs_cmd::Services,
+        /// The town command table, for the deletion of a town.
+        pub town_commands: *const crate::town::commands::CommandServices,
+    }
 }
 
 /// `LoadgameState`: one load of an old savegame. The file statics of the original's
@@ -188,32 +178,98 @@ pub struct LoadgameState {
     pub vehicle_names: Vec<StringID>,
 }
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// `OldChunks`: one entry of a table that describes part of an old savegame.
-    #[derive(Clone, Copy)]
-    "OldChunks" ["oldloader"] => pub struct OldChunks {
-        /// Type of field.
-        pub r#type: OldChunkType => "OldChunkType",
-        /// Amount of fields.
-        pub amount: u32,
-        /// Pointer where to save the data (takes precedence over `offset`).
-        pub ptr: *mut c_void,
-        /// Pointer to function that returns the actual memory address of a member (ignored
-        /// if `ptr` is not null).
-        pub offset: Option<OffsetProc> => "OffsetProc *",
-        /// Pointer to function that is called with `OC_CHUNK`.
-        pub r#proc: Option<OldChunkProc> => "OldChunkProc *",
+impl LoadgameState {
+    /// The state at the start of a load of `file`.
+    pub(crate) fn new(services: *const OldLoaderServices, file: *mut c_void) -> Self {
+        Self {
+            services,
+            file,
+            chunk_size: 0,
+            decoding: false,
+            decode_char: 0,
+            buffer_count: 0,
+            buffer_cur: 0,
+            buffer: [0; BUFFER_SIZE],
+            total_read: 0,
+            vehicle_multiplier: 1,
+            read_ttdpatch_flags: false,
+            old_extra_chunk_nums: 0,
+            bump_assert_value: 0,
+            vehicle_names: Vec::new(),
+        }
     }
 }
 
-/// A load's state, reached through the pointer the native procedures also hold.
+/// `OldChunks`: one entry of a table that describes part of an old savegame.
+#[derive(Clone, Copy)]
+pub(crate) struct OldChunks {
+    /// Type of field.
+    r#type: OldChunkType,
+    /// Amount of fields.
+    amount: u32,
+    /// Pointer where to save the data, or an `OC_ASSERT` entry's size.
+    ptr: *mut c_void,
+    /// Pointer to function that is called with `OC_CHUNK`.
+    r#proc: Option<OldChunkProc>,
+}
+
+/// `OCL_VAR`: load `type` to a global var.
+pub(crate) const fn ocl_var<T>(r#type: OldChunkType, amount: u32, pointer: *mut T) -> OldChunks {
+    OldChunks {
+        r#type,
+        amount,
+        ptr: pointer.cast(),
+        r#proc: None,
+    }
+}
+/// `OCL_CNULL`: `OCL_NULL` for the savegames of `type` alone.
+pub(crate) const fn ocl_cnull(r#type: OldChunkType, amount: u32) -> OldChunks {
+    ocl_var::<c_void>(
+        r#type.or(OldChunkType::OC_NULL),
+        amount,
+        std::ptr::null_mut(),
+    )
+}
+/// `OCL_NULL`: read `amount` of bytes and send them to /dev/null or something.
+pub(crate) const fn ocl_null(amount: u32) -> OldChunks {
+    ocl_cnull(OldChunkType(0), amount)
+}
+/// `OCL_CCHUNK`: `OCL_CHUNK` for the savegames of `type` alone.
+pub(crate) const fn ocl_cchunk(
+    r#type: OldChunkType,
+    amount: u32,
+    r#proc: OldChunkProc,
+) -> OldChunks {
+    OldChunks {
+        r#proc: Some(r#proc),
+        ..ocl_var::<c_void>(
+            r#type.or(OldChunkType::OC_CHUNK),
+            amount,
+            std::ptr::null_mut(),
+        )
+    }
+}
+/// `OCL_CHUNK`: load another proc to load a part of the savegame, `amount` times.
+pub(crate) const fn ocl_chunk(amount: u32, r#proc: OldChunkProc) -> OldChunks {
+    ocl_cchunk(OldChunkType(0), amount, r#proc)
+}
+/// `OCL_ASSERT`: to check if we are really at the place we expect to be.. because old savegames
+/// are too binary to be sure ;)
+pub(crate) const fn ocl_assert(r#type: OldChunkType, size: usize) -> OldChunks {
+    ocl_var::<c_void>(
+        r#type.or(OldChunkType::OC_ASSERT),
+        1,
+        std::ptr::without_provenance_mut(size),
+    )
+}
+
+/// A load's state, which the procedures share.
 #[derive(Clone, Copy)]
 pub(crate) struct State(pub(crate) *mut LoadgameState);
 
 #[expect(
     unsafe_code,
-    reason = "field-sized loads and stores of the state native procedures share"
+    reason = "field-sized loads and stores of the state every procedure shares"
 )]
 impl State {
     /// The reader's native leaves.
@@ -371,6 +427,23 @@ impl State {
     }
 }
 
+#[cfg(test)]
+impl State {
+    /// Give a test's state the bytes `data`, in literal runs of 128, in place of its buffer.
+    #[expect(unsafe_code, reason = "fills the state of a test's load")]
+    pub(crate) fn fill_with_runs(self, data: &[u8]) {
+        let file: Vec<u8> = data
+            .chunks(128)
+            .flat_map(|run| [&[(run.len() - 1) as u8], run].concat())
+            .collect();
+        // SAFETY: The module contract; the borrow ends with the copy.
+        unsafe {
+            (&mut (*self.0).buffer)[..file.len()].copy_from_slice(&file);
+            (*self.0).buffer_count = file.len() as u32;
+        }
+    }
+}
+
 /// `ReadUint16`.
 pub(crate) fn read_uint16(ls: State) -> Result<u16, Threw> {
     let x = ls.read_byte()?;
@@ -431,22 +504,8 @@ fn write_value(ptr: *mut u8, kind: OldChunkType, res: u64) {
     clippy::cast_possible_wrap,
     reason = "LoadChunk passes the uint i as the procedure's int num"
 )]
-#[expect(unsafe_code, reason = "reads of a native OldChunks table")]
-pub(crate) fn load_chunk(
-    ls: State,
-    base: *mut c_void,
-    chunks: *const OldChunks,
-) -> Result<bool, Threw> {
-    let mut entry = chunks;
-    loop {
-        // SAFETY: The table is a static native array that ends with `OC_END`.
-        let chunk = unsafe { &*entry };
-        if chunk.r#type == OldChunkType::OC_END {
-            break;
-        }
-        // SAFETY: As above; the entry before `OC_END` is not the last.
-        entry = unsafe { entry.add(1) };
-
+pub(crate) fn load_chunk(ls: State, chunks: &[OldChunks]) -> Result<bool, Threw> {
+    for chunk in chunks {
         let savegame_type = ls.savegame_type();
         if (chunk.r#type.any(OldChunkType::OC_TTD) && savegame_type == SavegameType::SGT_TTO)
             || (chunk.r#type.any(OldChunkType::OC_TTO) && savegame_type != SavegameType::SGT_TTO)
@@ -462,24 +521,11 @@ pub(crate) fn load_chunk(
                 /* Reading from the file: bits 16 to 23 have the FILE type */
                 let res = read_value(ls, chunk.r#type)?;
 
-                /* When both pointers are nullptr, we are just skipping data */
-                if base.is_null() && chunk.ptr.is_null() {
-                    continue;
-                }
-
-                /* Chunk refers to a struct member, get address in base. */
-                if chunk.ptr.is_null() {
-                    let Some(offset) = chunk.offset else {
-                        not_reached()
-                    };
-                    ptr = offset(base).cast();
-                }
-
                 /* Write the data */
                 write_value(ptr, chunk.r#type, res);
 
                 /* Increase pointer base for arrays when looping */
-                if chunk.amount > 1 && !chunk.ptr.is_null() {
+                if chunk.amount > 1 {
                     ptr = ptr.wrapping_add(calc_old_var_len(chunk.r#type));
                 }
             } else {
@@ -496,16 +542,16 @@ pub(crate) fn load_chunk(
                         let Some(proc) = chunk.r#proc else {
                             not_reached()
                         };
-                        match proc(ls.0, i as i32) {
-                            OLD_CHUNK_DONE => {}
-                            OLD_CHUNK_FAILED => return Ok(false),
-                            _ => return Err(Threw),
+                        if !proc(ls, i as i32)? {
+                            return Ok(false);
                         }
                     }
 
                     OldChunkType::OC_ASSERT => {
-                        let expected =
-                            (chunk.ptr as usize).wrapping_add(ls.bump_assert_value() as usize);
+                        let expected = chunk
+                            .ptr
+                            .addr()
+                            .wrapping_add(ls.bump_assert_value() as usize);
                         debug!(
                             oldloader,
                             4,
@@ -603,22 +649,7 @@ fn determine_old_savegame_type_and_name(f: *mut c_void) -> (SavegameType, Vec<u8
 /// `LoadOldSaveGame`, from the open file on: the error the native facade sets, or
 /// `STR_NULL` when the game loaded. `file` is null where the facade could not open `name`.
 fn load_old_save_game(services: &OldLoaderServices, file: *mut c_void, name: &[u8]) -> StringID {
-    let mut state = LoadgameState {
-        services,
-        file,
-        chunk_size: 0,
-        decoding: false,
-        decode_char: 0,
-        buffer_count: 0,
-        buffer_cur: 0,
-        buffer: [0; BUFFER_SIZE],
-        total_read: 0,
-        vehicle_multiplier: 1,
-        read_ttdpatch_flags: false,
-        old_extra_chunk_nums: 0,
-        bump_assert_value: 0,
-        vehicle_names: Vec::new(),
-    };
+    let mut state = LoadgameState::new(services, file);
     let ls = State(&raw mut state);
     let shared = ls.shared();
 
@@ -635,8 +666,8 @@ fn load_old_save_game(services: &OldLoaderServices, file: *mut c_void, name: &[u
     let (kind, _) = determine_old_savegame_type_and_name(file);
 
     let proc = match kind {
-        SavegameType::SGT_TTO => Some(services.load_tto_main),
-        SavegameType::SGT_TTD => Some(services.load_ttd_main),
+        SavegameType::SGT_TTO => Some(load_tto_main as fn(State) -> Result<bool, Threw>),
+        SavegameType::SGT_TTD => Some(load_ttd_main as _),
         _ => {
             debug!(oldloader, 0, "Unknown savegame type; cannot be loaded");
             None
@@ -645,7 +676,7 @@ fn load_old_save_game(services: &OldLoaderServices, file: *mut c_void, name: &[u
 
     ls.set_savegame_type(kind);
 
-    let game_loaded = proc.is_some_and(|proc| proc(ls.0) == OLD_CHUNK_DONE);
+    let game_loaded = proc.is_some_and(|proc| proc(ls) == Ok(true));
 
     if !game_loaded {
         return STR_GAME_SAVELOAD_ERROR_DATA_INTEGRITY_CHECK_FAILED;
@@ -691,138 +722,47 @@ pub unsafe extern "C" fn openttd_rust_oldloader_save_game_name(
     sink(target, name.as_ptr(), name.len());
 }
 
-/// The native `ReadByte` facade: 1 with the value in `value`, or 0 where the original throws.
-///
-/// # Safety
-/// `ls` is the live state of the running load and `value` is writable.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_oldloader_read_byte(
-    ls: *mut LoadgameState,
-    value: *mut u8,
-) -> u8 {
-    match State(ls).read_byte() {
-        Ok(read) => {
-            // SAFETY: The caller's contract.
-            unsafe { value.write(read) };
-            1
-        }
-        Err(Threw) => 0,
-    }
-}
-
-/// The native `LoadChunk` facade: [`OLD_CHUNK_DONE`], [`OLD_CHUNK_FAILED`], or
-/// [`OLD_CHUNK_THREW`] where the original throws.
-///
-/// # Safety
-/// `ls` is the live state of the running load, `chunks` a table that ends with `OC_END`,
-/// and `base` the record its member offsets address, or null.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_oldloader_load_chunk(
-    ls: *mut LoadgameState,
-    base: *mut c_void,
-    chunks: *const OldChunks,
-) -> OldChunkStatus {
-    match load_chunk(State(ls), base, chunks) {
-        Ok(true) => OLD_CHUNK_DONE,
-        Ok(false) => OLD_CHUNK_FAILED,
-        Err(Threw) => OLD_CHUNK_THREW,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    extern "C" fn unused_main(_: *mut LoadgameState) -> OldChunkStatus {
-        std::process::abort()
-    }
-    extern "C" fn failing_proc(_: *mut LoadgameState, _: i32) -> OldChunkStatus {
-        OLD_CHUNK_FAILED
-    }
 
     /// `LoadChunk` over `chunks` from an in-memory state whose buffer holds every byte.
     fn load(chunks: &[OldChunks]) -> (Result<bool, Threw>, u32) {
         let mut savegame_type = SavegameType::SGT_TTD;
         let services = OldLoaderServices {
-            load_ttd_main: unused_main,
-            load_tto_main: unused_main,
-            clock: std::ptr::null(),
             savegame_type: &raw mut savegame_type,
-            shared: std::ptr::null(),
-            town_commands: std::ptr::null(),
+            ..OldLoaderServices::TEST_TABLE
         };
-        let mut state = LoadgameState {
-            services: &raw const services,
-            file: std::ptr::null_mut(),
-            chunk_size: 0,
-            decoding: false,
-            decode_char: 0,
-            // One literal run of 16 bytes.
-            buffer_count: 17,
-            buffer_cur: 0,
-            buffer: [0; BUFFER_SIZE],
-            total_read: 0,
-            vehicle_multiplier: 1,
-            read_ttdpatch_flags: false,
-            old_extra_chunk_nums: 0,
-            bump_assert_value: 0,
-            vehicle_names: Vec::new(),
-        };
+        let mut state = LoadgameState::new(&raw const services, std::ptr::null_mut());
+        // One literal run of 16 bytes.
+        state.buffer_count = 17;
         state.buffer[0] = 15;
-        let result = load_chunk(State(&raw mut state), std::ptr::null_mut(), chunks.as_ptr());
+        let result = load_chunk(State(&raw mut state), chunks);
         (result, state.total_read)
     }
 
-    fn entry(kind: OldChunkType, ptr: usize, proc: Option<OldChunkProc>) -> OldChunks {
-        OldChunks {
-            r#type: kind,
-            amount: 1,
-            ptr: ptr as *mut c_void,
-            offset: None,
-            r#proc,
-        }
-    }
-
-    const END: OldChunks = OldChunks {
-        r#type: OldChunkType::OC_END,
-        amount: 0,
-        ptr: std::ptr::null_mut(),
-        offset: None,
-        r#proc: None,
-    };
-
-    /// An `OC_ASSERT` entry at the wrong offset throws in the original, which the native
-    /// facade must raise again, so it is not the `false` a procedure returns: after a
-    /// `false` `LoadTTDMain` prints `Loading failed`, after an exception nothing.
+    /// An `OC_ASSERT` entry at the wrong offset throws in the original, so it is not the `false`
+    /// a procedure returns: after a `false` `LoadTTDMain` prints `Loading failed`, after an
+    /// exception nothing.
     #[test]
     fn a_wrong_assert_offset_throws_where_a_failed_procedure_returns_false() {
-        let skip = OldChunks {
-            amount: 2,
-            ..entry(OldChunkType::OC_NULL, 0, None)
-        };
-        let (result, read) = load(&[skip, entry(OldChunkType::OC_ASSERT, 2, None), END]);
+        let skip = ocl_null(2);
+        let (result, read) = load(&[skip, ocl_assert(OldChunkType(0), 2)]);
         assert!(matches!(result, Ok(true)));
         assert_eq!(read, 2);
 
-        let (result, read) = load(&[skip, entry(OldChunkType::OC_ASSERT, 3, None), END]);
+        let (result, read) = load(&[skip, ocl_assert(OldChunkType(0), 3)]);
         assert!(matches!(result, Err(Threw)));
         assert_eq!(read, 2);
 
-        let failed = entry(OldChunkType::OC_CHUNK, 0, Some(failing_proc));
-        let (result, _) = load(&[skip, failed, END]);
+        let (result, _) = load(&[skip, ocl_chunk(1, |_, _| Ok(false))]);
         assert!(matches!(result, Ok(false)));
     }
 
     /// A TTO-only entry is skipped in a TTD save: its byte is not read.
     #[test]
     fn a_tto_only_entry_reads_nothing_from_a_ttd_save() {
-        let tto = OldChunks {
-            r#type: OldChunkType(OldChunkType::OC_NULL.0 | OldChunkType::OC_TTO.0),
-            ..entry(OldChunkType::OC_NULL, 0, None)
-        };
-        let (result, read) = load(&[tto, END]);
+        let (result, read) = load(&[ocl_cnull(OldChunkType::OC_TTO, 1)]);
         assert!(matches!(result, Ok(true)));
         assert_eq!(read, 0);
     }

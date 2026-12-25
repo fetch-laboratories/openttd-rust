@@ -172,6 +172,10 @@ pub const PALETTE_TO_STRUCT_RED: PaletteID = 798;
 pub const PALETTE_TO_STRUCT_CONCRETE: PaletteID = 800;
 /// Sets the bridge colour to yellow (suspension and tubular) (`PALETTE_TO_STRUCT_YELLOW`).
 pub const PALETTE_TO_STRUCT_YELLOW: PaletteID = 801;
+/// This sets the sprite to transparent (`PALETTE_TO_TRANSPARENT`).
+pub const PALETTE_TO_TRANSPARENT: PaletteID = 802;
+/// Recolour sprite for newspaper-greying (`PALETTE_NEWSPAPER`).
+pub const PALETTE_NEWSPAPER: PaletteID = 803;
 /// Number of bits for the sprite number (`SPRITE_WIDTH`).
 pub const SPRITE_WIDTH: u8 = 24;
 

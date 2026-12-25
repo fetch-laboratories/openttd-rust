@@ -9,11 +9,12 @@
 
 #include "stdafx.h"
 #include "newgrf_storage.h"
-#include "debug.h"
+#include "rust/newgrf_storage_ffi.h"
+#include "rust/pool.hpp"
 
 #include "safeguards.h"
 
-PersistentStoragePool _persistent_storage_pool("PersistentStorage");
+static RustRecordPoolBase _persistent_storage_pool_base(PoolType::Normal, openttd_rust_persistent_storage_pool());
 
 void BasePersistentStorageArray::SwitchMode(PersistentStorageMode mode, bool ignore_prev_mode)
 {

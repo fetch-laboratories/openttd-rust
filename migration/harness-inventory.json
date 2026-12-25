@@ -633,7 +633,8 @@
    "Encoded comparison passed: 882 cases, 4 assertion modes"
   ],
   "generator-comparison.py": [
-   "Generator comparison passed: 4 generated outputs, 4 malformed strgen pragmas"
+   "Generator comparison passed: 74 generated outputs, 4 malformed strgen pragmas",
+   "Strgen behaviour passed: 213 written inputs"
   ],
   "history-comparison.py": [
    "History comparison passed: 11133 records at O0 and O2"
@@ -840,6 +841,7 @@
   "tools/simulation/station-spatial-console.hpp",
   "tools/simulation/station-spec-fixture.hpp",
   "tools/simulation/storage-console.inc",
+  "tools/simulation/storage-fixture.hpp",
   "tools/simulation/subsidies-console.inc",
   "tools/simulation/threaded-console.cpp",
   "tools/simulation/town-reference-gaps.cpp",

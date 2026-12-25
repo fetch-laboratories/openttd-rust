@@ -18,10 +18,10 @@
 
 #if defined(CORE_BOUNDARY_INTEGER)
 /*
- * From integer_probe.cpp; build -O0 -DSTRGEN with src/core/{string_consumer,string_builder,utf8}.cpp.
+ * From integer_probe.cpp; build -O0 -DSETTINGSGEN with src/core/{string_consumer,string_builder,utf8}.cpp.
  * 1. Ordered sinks observe synchronous PutBuffer calls, including empty UTF-8 writes; they retire
  *    with the C++ BaseStringBuilder facade.
- * 2. STRGEN fatal timing: the logger never returns, so the fork's ReadClamped/SkipClamped and
+ * 2. SETTINGSGEN fatal timing: the logger never returns, so the fork's ReadClamped/SkipClamped and
  *    ReadIntegerBase must log before committing the cursor (6 parser and 10 consumer cases).
  * 3. Peek/Read borrowed views start at the cursor. 2 and 3 retire with the C++ StringConsumer
  *    glue (src/core/string_consumer.{hpp,cpp}).
@@ -123,7 +123,7 @@ static int OrderedSinks()
 
 } // namespace integer_boundary
 
-#if defined(STRGEN) || defined(SETTINGSGEN)
+#if defined(SETTINGSGEN)
 [[noreturn]] void FatalErrorI(const std::string &message)
 {
 	using namespace integer_boundary;

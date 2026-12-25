@@ -7,10 +7,33 @@
 
 //! Functions related to palettes (`palette_func.h`).
 
-use crate::gfx_type::Colours;
+use crate::gfx_type::{Colour, Colours};
+use crate::palette::really_adjust_brightness;
 
 /// `DEFAULT_BRIGHTNESS`.
-pub const DEFAULT_BRIGHTNESS: i32 = 128;
+pub const DEFAULT_BRIGHTNESS: u8 = 128;
+
+/// `AdjustBrightness`: adjust brightness of colour.
+#[inline]
+pub(crate) fn adjust_brightness(colour: Colour, brightness: u8) -> Colour {
+    // Shortcut for normal brightness
+    if brightness == DEFAULT_BRIGHTNESS {
+        return colour;
+    }
+
+    really_adjust_brightness(colour, brightness.into())
+}
+
+/// `GetColourBrightness`: get the brightness of a colour. This uses the maximum value of R, G or
+/// B channel, instead of perceptual brightness.
+#[inline]
+pub(crate) fn get_colour_brightness(colour: Colour) -> u8 {
+    match colour.r.max(colour.g).max(colour.b) {
+        // Black pixel (8bpp or old 32bpp image), so use default value
+        0 => DEFAULT_BRIGHTNESS,
+        rgb_max => rgb_max,
+    }
+}
 
 /// `IsValidColours`: checks if a `Colours` value is valid.
 pub(crate) fn is_valid_colours(colours: Colours) -> bool {

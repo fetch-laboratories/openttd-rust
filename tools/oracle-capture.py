@@ -278,6 +278,10 @@ RECIPE: dict[str, Recipe] = {
         fixture=None,
         convert=by_stream,
         sources=(
+            "src/blitter/32bpp_base.cpp",
+            "src/blitter/32bpp_optimized.cpp",
+            "src/blitter/32bpp_simple.cpp",
+            "src/blitter/40bpp_anim.cpp",
             "src/blitter/8bpp_base.cpp",
             "src/blitter/8bpp_optimized.cpp",
             "src/blitter/8bpp_simple.cpp",
