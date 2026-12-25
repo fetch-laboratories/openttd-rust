@@ -30,3 +30,8 @@ def console_copy(executable: Path) -> Path:
     copy = executable.with_name(f"{executable.stem}-console{executable.suffix}")
     copy.write_bytes(image)
     return copy
+
+
+def with_console(executable: Path) -> Path:
+    """The game to run for its debug output: on Windows its console copy."""
+    return console_copy(executable) if executable.suffix == ".exe" else executable
