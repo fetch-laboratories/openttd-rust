@@ -138,15 +138,15 @@ struct Fixture {
     configs: Vec<*const GRFConfig>,
 }
 impl Fixture {
-    fn new() -> Box<Self> {
+    fn new() -> Self {
         let shared: &'static crate::services::Services = Box::leak(Box::new(SHARED));
         crate::language::testing::install(2, 2);
         let engine = Box::leak(Box::new(crate::engine_loading::Services::TEST_TABLE));
         engine.shared = shared;
-        let mut f = Box::new(Self {
+        let mut f = Self {
             loading: TEST_TABLE,
             configs: Vec::new(),
-        });
+        };
         f.loading.engine = engine;
         f
     }

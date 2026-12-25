@@ -42,6 +42,7 @@ use crate::script_rail::{self, RailType};
 use crate::script_road::{self, RoadType};
 use crate::script_vehicle::VehicleType;
 use crate::services_assert::not_reached;
+use crate::settings_type::settings_game;
 use crate::vehicle::EngineRef;
 use crate::vehicle_type::VehicleType as GameVehicleType;
 
@@ -57,7 +58,7 @@ pub(crate) fn get_valid_engine(s: &Services, engine_id: EngineID) -> Option<Engi
     }
     let engines = script_host::engines(s);
     let e = engine_capabilities::get_if_valid(engines.capabilities, engine_id)?;
-    if !engine::is_enabled(engines.shared(), e) {
+    if !engine::is_enabled(e) {
         return None;
     }
 
@@ -134,7 +135,7 @@ pub(crate) fn capacity_of(s: &Capabilities, e: EngineRef) -> Option<u32> {
 pub(crate) fn max_speed_of(s: &Capabilities, e: EngineRef) -> u32 {
     let mut max_speed = engine_capabilities::get_display_max_speed(s, e); // km-ish/h
     if e.r#type() == GameVehicleType::VEH_AIRCRAFT {
-        max_speed /= u32::from(s.shared.settings().plane_speed());
+        max_speed /= u32::from(settings_game().vehicle.plane_speed.get());
     }
     max_speed
 }
@@ -231,7 +232,7 @@ pub(crate) fn get_max_age(s: &Services, engine_id: EngineID) -> i64 {
         return -1;
     }
 
-    i64::from(engine_capabilities::get_life_length_in_days(capabilities(s), e).base())
+    i64::from(engine_capabilities::get_life_length_in_days(e).base())
 }
 
 /// `ScriptEngine::GetRunningCost`: get the running cost of an engine.

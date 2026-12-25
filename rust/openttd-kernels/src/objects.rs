@@ -25,6 +25,7 @@ use crate::company_base::{CompanyInfrastructure, get_company_recolour_offset};
 use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, MAX_COMPANIES, Owner};
 use crate::debug::debug;
+use crate::economy_func::scale_by_cargo_scale;
 use crate::economy_type::Price;
 use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::game_state::GameState;
@@ -51,6 +52,7 @@ use crate::raw_field::read_field;
 use crate::script_object::PackCommand;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
 use crate::services_assert::{native_assert, native_check};
+use crate::settings_type::settings_game;
 use crate::slope_type::{Foundation, Slope};
 use crate::strings_type::StringID;
 use crate::table::strings::{
@@ -456,10 +458,9 @@ fn get_spec_price(c: Ctx<'_>, spec: *const ObjectSpec, price: Price, multiplier:
     unsafe_code,
     reason = "field-sized loads and stores of a live spec (the module contract)"
 )]
-pub(crate) fn is_ever_available(s: &ObjectServices, spec: *const ObjectSpec) -> bool {
-    let shared = table(s.shared);
+pub(crate) fn is_ever_available(spec: *const ObjectSpec) -> bool {
     crate::newgrf_object::is_enabled(spec)
-        && read_field!(spec, climate).test(shared.settings().landscape())
+        && read_field!(spec, climate).test(settings_game().game_creation.landscape.get())
         && !read_field!(spec, flags).test(
             if crate::session::game_mode() != GameMode::GM_EDITOR && !crate::genworld::generating()
             {
@@ -476,8 +477,8 @@ pub(crate) fn is_ever_available(s: &ObjectServices, spec: *const ObjectSpec) -> 
     unsafe_code,
     reason = "field-sized loads and stores of a live spec (the module contract)"
 )]
-pub(crate) fn was_ever_available(s: &ObjectServices, spec: *const ObjectSpec) -> bool {
-    is_ever_available(s, spec)
+pub(crate) fn was_ever_available(spec: *const ObjectSpec) -> bool {
+    is_ever_available(spec)
         && crate::timer_game_common::calendar_date() > read_field!(spec, introduction_date)
 }
 
@@ -486,52 +487,31 @@ pub(crate) fn was_ever_available(s: &ObjectServices, spec: *const ObjectSpec) ->
     unsafe_code,
     reason = "field-sized loads and stores of a live spec (the module contract)"
 )]
-pub(crate) fn is_available(s: &ObjectServices, spec: *const ObjectSpec) -> bool {
-    was_ever_available(s, spec)
+pub(crate) fn is_available(spec: *const ObjectSpec) -> bool {
+    was_ever_available(spec)
         && (crate::timer_game_common::calendar_date() < read_field!(spec, end_of_life_date)
             || read_field!(spec, end_of_life_date) < read_field!(spec, introduction_date) + 365)
 }
 
 /// `ObjectSpec::IsEverAvailable`, for the native member.
 #[unsafe(no_mangle)]
-#[allow(
-    unsafe_code,
-    reason = "the exported symbol and the caller's live table"
-)]
-pub unsafe extern "C" fn openttd_rust_object_ever_available_abi(
-    s: *const ObjectServices,
-    spec: *const ObjectSpec,
-) -> u8 {
-    // SAFETY: The caller passes the installed table.
-    u8::from(is_ever_available(unsafe { &*s }, spec))
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
+pub unsafe extern "C" fn openttd_rust_object_ever_available_abi(spec: *const ObjectSpec) -> u8 {
+    u8::from(is_ever_available(spec))
 }
 
 /// `ObjectSpec::WasEverAvailable`, for the native member.
 #[unsafe(no_mangle)]
-#[allow(
-    unsafe_code,
-    reason = "the exported symbol and the caller's live table"
-)]
-pub unsafe extern "C" fn openttd_rust_object_was_available_abi(
-    s: *const ObjectServices,
-    spec: *const ObjectSpec,
-) -> u8 {
-    // SAFETY: The caller passes the installed table.
-    u8::from(was_ever_available(unsafe { &*s }, spec))
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
+pub unsafe extern "C" fn openttd_rust_object_was_available_abi(spec: *const ObjectSpec) -> u8 {
+    u8::from(was_ever_available(spec))
 }
 
 /// `ObjectSpec::IsAvailable`, for the native member.
 #[unsafe(no_mangle)]
-#[allow(
-    unsafe_code,
-    reason = "the exported symbol and the caller's live table"
-)]
-pub unsafe extern "C" fn openttd_rust_object_available_abi(
-    s: *const ObjectServices,
-    spec: *const ObjectSpec,
-) -> u8 {
-    // SAFETY: The caller passes the installed table.
-    u8::from(is_available(unsafe { &*s }, spec))
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
+pub unsafe extern "C" fn openttd_rust_object_available_abi(spec: *const ObjectSpec) -> u8 {
+    u8::from(is_available(spec))
 }
 
 /// `BuildObject`: actually build the object. `type` is the type of object to build, `tile`
@@ -654,10 +634,7 @@ pub(crate) fn build_object(
 
 /// `BuildObject`, for the native facade.
 #[unsafe(no_mangle)]
-#[allow(
-    unsafe_code,
-    reason = "the exported symbol and the caller's live table"
-)]
+#[expect(unsafe_code, reason = "the export and its caller's live object table")]
 pub unsafe extern "C" fn openttd_rust_object_build(
     s: *const ObjectServices,
     r#type: ObjectType,
@@ -719,10 +696,7 @@ pub(crate) fn update_company_hq(s: &ObjectServices, tile: TileIndex, score: u32)
 
 /// `UpdateCompanyHQ`, for the native facade.
 #[unsafe(no_mangle)]
-#[allow(
-    unsafe_code,
-    reason = "the exported symbol and the caller's live table"
-)]
+#[expect(unsafe_code, reason = "the export and its caller's live object table")]
 pub unsafe extern "C" fn openttd_rust_object_update_hq(
     s: *const ObjectServices,
     tile: TileIndex,
@@ -770,10 +744,7 @@ pub(crate) fn update_object_colours(
 
 /// `UpdateObjectColours`, for the native facade.
 #[unsafe(no_mangle)]
-#[allow(
-    unsafe_code,
-    reason = "the exported symbol and the caller's live table"
-)]
+#[expect(unsafe_code, reason = "the export and its caller's live object table")]
 pub unsafe extern "C" fn openttd_rust_object_colours(
     s: *const ObjectServices,
     c: *mut crate::company_base::Company,
@@ -928,13 +899,13 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
     }
     let spec = ObjectSpec::get(r#type);
     if crate::session::game_mode() == GameMode::GM_NORMAL
-        && !is_available(s, spec)
+        && !is_available(spec)
         && !crate::genworld::generating()
     {
         return cost.error(StringID::INVALID_STRING_ID);
     }
     if (crate::session::game_mode() == GameMode::GM_EDITOR || crate::genworld::generating())
-        && !was_ever_available(s, spec)
+        && !was_ever_available(spec)
     {
         return cost.error(StringID::INVALID_STRING_ID);
     }
@@ -996,7 +967,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
                     }
 
                     // If freeform edges are disabled, don't allow building on edge tiles.
-                    if !c.shared.settings().freeform_edges()
+                    if !settings_game().construction.freeform_edges.get()
                         && (!crate::math::is_inside_mm(
                             map.dimensions.tile_x(t) as usize,
                             1,
@@ -1300,7 +1271,7 @@ fn cmd_build_object_area(
 
     let mut money = {
         let commands = c.commands();
-        crate::company::get_available_money_for_command(commands.shared, commands.finance)
+        crate::company::get_available_money_for_command(commands.finance)
     };
     cost.set(0);
     last_error.error(StringID::INVALID_STRING_ID);
@@ -1733,7 +1704,7 @@ pub(crate) fn tile_loop_object(s: &ObjectServices, tile: TileIndex) {
         }
 
         // Scale by cargo scale setting.
-        amt = (table(table(s.towns).houses).scale_cargo)(amt);
+        amt = scale_by_cargo_scale(amt, true);
 
         move_goods_to_station(pass, amt);
         crate::witness::hit(crate::witness::OBJECT_HQ_PASS);
@@ -1754,7 +1725,7 @@ pub(crate) fn tile_loop_object(s: &ObjectServices, tile: TileIndex) {
         }
 
         // Scale by cargo scale setting.
-        amt = (table(table(s.towns).houses).scale_cargo)(amt);
+        amt = scale_by_cargo_scale(amt, true);
 
         move_goods_to_station(mail, amt);
         crate::witness::hit(crate::witness::OBJECT_HQ_MAIL);
@@ -1764,10 +1735,7 @@ pub(crate) fn tile_loop_object(s: &ObjectServices, tile: TileIndex) {
 
 /// `TileLoop_Object`, for the native tile-loop facade.
 #[unsafe(no_mangle)]
-#[allow(
-    unsafe_code,
-    reason = "the exported symbol and the caller's live table"
-)]
+#[expect(unsafe_code, reason = "the export and its caller's live object table")]
 pub unsafe extern "C" fn openttd_rust_object_tile_loop(s: *const ObjectServices, tile: TileIndex) {
     // SAFETY: The caller passes the installed table.
     tile_loop_object(unsafe { &*s }, tile);
@@ -1900,7 +1868,7 @@ fn border_water_tiles(c: Ctx<'_>) -> u32 {
 
     // Determine number of water tiles at map border needed for freeform_edges
     let mut num_water_tiles = 0_u32;
-    if c.shared.settings().freeform_edges() {
+    if settings_game().construction.freeform_edges.get() {
         for x in 0..max_x {
             if map.is_tile_type(map.dimensions.tile_xy(x, 1), TileType::MP_WATER) {
                 num_water_tiles += 1;
@@ -1946,7 +1914,6 @@ pub(crate) unsafe fn generate_objects(
         tmp: c.cost(tmp),
         aux: c.cost(aux),
     };
-    let s = c.s;
     // Set a guestimate on how much we progress
     if world
         .set_generating_world_progress(GenWorldProgress::GWP_OBJECT, ObjectSpec::count() as u32)
@@ -1967,7 +1934,7 @@ pub(crate) unsafe fn generate_objects(
         let spec = ObjectSpec::get(index);
 
         // Continue, if the object was never available till now or shall not be placed
-        if !was_ever_available(s, spec) || read_field!(spec, generate_amount) == 0 {
+        if !was_ever_available(spec) || read_field!(spec, generate_amount) == 0 {
             continue;
         }
 
@@ -1975,7 +1942,8 @@ pub(crate) unsafe fn generate_objects(
 
         // Scale by map size
         let flags = read_field!(spec, flags);
-        if flags.test(ObjectFlag::ScaleByWater) && c.shared.settings().freeform_edges() {
+        if flags.test(ObjectFlag::ScaleByWater) && settings_game().construction.freeform_edges.get()
+        {
             // Scale the amount of lighthouses with the amount of land at the borders.
             // The -6 is because the top borders are MP_VOID (-2) and all corners
             // are counted twice (-4).
@@ -2131,7 +2099,7 @@ fn terraform_tile_object(
         if out.succeeded() {
             return out.zero();
         }
-    } else if crate::autoslope::autoslope_enabled(c.shared)
+    } else if crate::autoslope::autoslope_enabled()
         && r#type != ObjectType::OBJECT_TRANSMITTER
         && r#type != ObjectType::OBJECT_LIGHTHOUSE
     {
@@ -2359,10 +2327,7 @@ pub unsafe extern "C" fn openttd_rust_object_trigger_tile_abi(
 
 /// `TriggerObjectAnimation`, for the native facade.
 #[unsafe(no_mangle)]
-#[allow(
-    unsafe_code,
-    reason = "the exported symbol and the caller's live table"
-)]
+#[expect(unsafe_code, reason = "the export and its caller's live object table")]
 pub unsafe extern "C" fn openttd_rust_object_trigger_abi(
     s: *const ObjectServices,
     o: *mut Object,

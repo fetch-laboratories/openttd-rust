@@ -8,6 +8,7 @@
 /** @file network_chat_gui.cpp GUI for handling chat messages. */
 
 #include "../stdafx.h"
+#include "../core/alloc_type.hpp"
 #include "../strings_func.h"
 #include "../autocompletion.h"
 #include "../blitter/factory.hpp"

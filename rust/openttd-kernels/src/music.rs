@@ -11,37 +11,19 @@
 use crate::base_media_base::{BaseSet, ChecksumResult, Set};
 use crate::base_media_func::{BaseMedia, check_whole_md5, fill_set_details};
 use crate::base_media_music::{MusicSet, MusicSongInfo, MusicTrackType, NUM_SONGS_AVAILABLE};
-use crate::debug::{Bytes, debug, format};
+use crate::debug::{Bytes, debug};
 use crate::fileio_func::{PATHSEPCHAR, fio_check_file_exists};
 use crate::fileio_type::Subdirectory;
 use crate::industrytype::NativeVec;
 use crate::ini_type::{IniGroup, IniItem, IniLoadFile};
 use crate::integer::parse_integer;
 use crate::news_func::Sink;
-use crate::random_access_file_type::{OpenStatus, RandomAccessFile};
+use crate::random_access_file_type::RandomAccessFile;
 use crate::services::ByteSpan;
 use crate::stdio::SEEK_SET;
 use openttd_core::string_consumer::StringConsumer;
 use openttd_core::string_validation::str_make_valid;
 use std::ffi::c_void;
-
-/// `RandomAccessFile file(filename, BASESET_DIR)`, whose constructor ends the game when the file
-/// does not open.
-fn open_cat_file(filename: &[u8]) -> RandomAccessFile {
-    let status = match RandomAccessFile::new(filename, Subdirectory::BASESET_DIR) {
-        Ok(file) => return file,
-        Err(status) => status,
-    };
-    let action = if status == OpenStatus::CANNOT_OPEN {
-        "open"
-    } else {
-        "read"
-    };
-    crate::gfxinit::user_error(&format(format_args!(
-        "Cannot {action} file '{}'",
-        Bytes(filename)
-    )))
-}
 
 /// The CAT file with the reader at the table entry `entrynum`, or `None` where there is no such
 /// file or entry.
@@ -50,7 +32,7 @@ fn open_cat_entry(filename: &[u8], entrynum: usize) -> Option<RandomAccessFile> 
         return None;
     }
 
-    let mut file = open_cat_file(filename);
+    let mut file = RandomAccessFile::open(filename, Subdirectory::BASESET_DIR);
     let ofs = file.read_dword();
     let entry_count = (ofs / 8) as usize;
     if entrynum >= entry_count {

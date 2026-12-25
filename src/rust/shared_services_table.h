@@ -61,11 +61,9 @@ struct OpenTTDMovementServices;
 struct GRFFile;
 struct OpenTTDCommandPostServices;
 struct OpenTTDCompanyIdentityServices;
-struct OpenTTDClockServices;
 struct OpenTTDVehicleServices;
 struct OpenTTDSharedServices {
 	/* Tables of other owners. */
-	const OpenTTDClockServices *(*clock)() noexcept OPENTTD_SERVICE_DEFAULT(clock);
 	const OpenTTDCommandPostServices &(*command_post)() noexcept OPENTTD_SERVICE_DEFAULT(command_post);
 	const OpenTTDCompanyIdentityServices *(*company_identity)() noexcept OPENTTD_SERVICE_DEFAULT(company_identity);
 	OpenTTDMapStorage *map = nullptr;
@@ -83,9 +81,6 @@ struct OpenTTDSharedServices {
 	uint8_t (*local_company)() noexcept OPENTTD_SERVICE_DEFAULT(local_company);
 	void (*set_local_company_id)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_local_company_id);
 	/* Game state and settings, read as values. */
-	OpenTTDByteSpan (*digit_decimal_separator)() noexcept OPENTTD_SERVICE_DEFAULT(digit_decimal_separator);
-	OpenTTDByteSpan (*digit_group_separator)() noexcept OPENTTD_SERVICE_DEFAULT(digit_group_separator);
-	OpenTTDByteSpan (*digit_group_separator_currency)() noexcept OPENTTD_SERVICE_DEFAULT(digit_group_separator_currency);
 	const OpenTTDRevision *(*revision)() noexcept OPENTTD_SERVICE_DEFAULT(revision);
 	/* Map reads and writes. */
 	OpenTTDFoundationSlope (*apply_foundation)(Foundation, Slope) noexcept OPENTTD_SERVICE_DEFAULT(apply_foundation);
@@ -118,15 +113,7 @@ struct OpenTTDSharedServices {
 /* Standalone fixtures without a game map. */
 inline OpenTTDSharedServices OpenTTDFixtureSharedServices() noexcept
 {
-	/* Zero snow-line height, matching the former support table default; other settings stay null unless populated. */
-	static const uint8_t zero_byte = 0;
-	static const OpenTTDSettingAddresses settings = [] {
-		OpenTTDSettingAddresses catalog{};
-		catalog.snow_line_height = &zero_byte;
-		return catalog;
-	}();
 	return {
-		.settings = &settings,
 		.snow_line_support = {},
 	};
 }

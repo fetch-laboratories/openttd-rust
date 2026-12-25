@@ -46,7 +46,6 @@ struct OpenTTDSessionServices {
 	const uint8_t *display_opt;
 	const AbstractFileType *file_to_saveload_abstract;
 	bool *is_network_server;
-	int32_t *newgame_starting_year;
 
 	void (*ask_survey)() noexcept OPENTTD_SERVICE_DEFAULT(ask_survey);
 	void (*autosave_frequency)(bool) noexcept OPENTTD_SERVICE_DEFAULT(autosave_frequency);
@@ -64,12 +63,10 @@ struct OpenTTDSessionServices {
 	bool (*network_available)() noexcept OPENTTD_SERVICE_DEFAULT(network_available);
 	void (*network_background)() noexcept OPENTTD_SERVICE_DEFAULT(network_background);
 	void (*news)() noexcept OPENTTD_SERVICE_DEFAULT(news);
-	void (*palette)() noexcept OPENTTD_SERVICE_DEFAULT(palette);
 	void (*pause_change)(uint8_t, PauseMode) noexcept OPENTTD_SERVICE_DEFAULT(pause_change);
 	void (*pause_query)(OpenTTDByteSpan, OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(pause_query);
 	void (*process_async_save)() noexcept OPENTTD_SERVICE_DEFAULT(process_async_save);
 	void (*publish_old_settings)() noexcept OPENTTD_SERVICE_DEFAULT(publish_old_settings);
-	void (*publish_settings)() noexcept OPENTTD_SERVICE_DEFAULT(publish_settings);
 	void (*rail_gui)() noexcept OPENTTD_SERVICE_DEFAULT(rail_gui);
 	void (*reinit_gui_after_toggle_elrail)(bool) noexcept OPENTTD_SERVICE_DEFAULT(reinit_gui_after_toggle_elrail);
 	void (*reset_file_mode)() noexcept OPENTTD_SERVICE_DEFAULT(reset_file_mode);
@@ -81,7 +78,6 @@ struct OpenTTDSessionServices {
 	void (*sound)() noexcept OPENTTD_SERVICE_DEFAULT(sound);
 	bool (*sound_has_output)() noexcept OPENTTD_SERVICE_DEFAULT(sound_has_output);
 	bool (*sound_ini_set_empty)() noexcept OPENTTD_SERVICE_DEFAULT(sound_ini_set_empty);
-	void (*sprite_lru)() noexcept OPENTTD_SERVICE_DEFAULT(sprite_lru);
 	OpenTTDVehicleSchedulerTables (*vehicle_calendar_tables)() noexcept OPENTTD_SERVICE_DEFAULT(vehicle_calendar_tables);
 	void (*window_tick)() noexcept OPENTTD_SERVICE_DEFAULT(window_tick);
 

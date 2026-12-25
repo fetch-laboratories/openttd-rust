@@ -33,7 +33,9 @@ use crate::raw_field::{read_field, write_field};
 use crate::saveload::SaveOrLoadResult;
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
-use crate::settings_type::ParticipateSurvey;
+use crate::settings_type::{
+    ParticipateSurvey, publish_newgame_settings, settings_game, settings_newgame,
+};
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::EncodedString;
 use crate::table::strings::{
@@ -125,8 +127,6 @@ pub struct Services {
     pub file_to_saveload_abstract: *const AbstractFileType,
     /// `&_is_network_server`.
     pub is_network_server: *mut bool,
-    /// `&_settings_newgame.game_creation.starting_year`.
-    pub newgame_starting_year: *mut i32,
 
     /// `ShowNetworkAskSurvey()`.
     pub ask_survey: extern "C" fn(),
@@ -161,8 +161,6 @@ pub struct Services {
     pub network_background: extern "C" fn(),
     /// `NewsLoop()`.
     pub news: extern "C" fn(),
-    /// `DoPaletteAnimations()`.
-    pub palette: extern "C" fn(),
     /// `NetworkHandlePauseChange(prev_mode, changed_mode)`.
     pub pause_change: extern "C" fn(u8, PauseMode),
     /// `ShowQuery(caption, message, nullptr, AskUnsafeUnpauseCallback)`.
@@ -171,8 +169,6 @@ pub struct Services {
     pub process_async_save: extern "C" fn(),
     /// `_old_vds = _settings_client.company.vehicle`.
     pub publish_old_settings: extern "C" fn(),
-    /// `_settings_game = _settings_newgame`.
-    pub publish_settings: extern "C" fn(),
     /// `InitializeRailGUI()`.
     pub rail_gui: extern "C" fn(),
     /// `ReinitGuiAfterToggleElrail(disable)`.
@@ -197,8 +193,6 @@ pub struct Services {
     pub sound_has_output: extern "C" fn() -> bool,
     /// `BaseSounds::ini_set.empty()`.
     pub sound_ini_set_empty: extern "C" fn() -> bool,
-    /// `IncreaseSpriteLRU()`.
-    pub sprite_lru: extern "C" fn(),
     /// `RustVehicleSchedulerTables()`: the tables of `RunVehicleCalendarDayProc`.
     pub vehicle_calendar_tables: extern "C" fn() -> crate::vehicle::scheduler::Tables,
     /// `CallWindowGameTickEvent()`.
@@ -318,12 +312,6 @@ impl Services {
     fn set_is_network_server(&self, value: bool) {
         // SAFETY: As `set_cursor_fix_at`.
         unsafe { self.is_network_server.write(value) }
-    }
-    /// `_settings_newgame.game_creation.starting_year = value`; one field-sized store.
-    #[expect(unsafe_code, reason = "a store through the address C++ binds")]
-    fn set_newgame_starting_year(&self, value: crate::timer_game_calendar::CalendarYear) {
-        // SAFETY: As `set_cursor_fix_at`.
-        unsafe { self.newgame_starting_year.write(value.base()) }
     }
 }
 
@@ -576,7 +564,7 @@ pub(crate) fn make_newgame_settings_live(s: &Services) {
 
     /* Copy newgame settings to active settings.
      * Also initialise old settings needed for savegame conversion. */
-    (s.publish_settings)();
+    publish_newgame_settings();
     crate::ai_config::publish_newgame();
     crate::game_config::publish_newgame();
     (s.publish_old_settings)();
@@ -789,7 +777,10 @@ impl<'a> Session<'a> {
     pub(crate) fn make_new_game_done(&self) -> Outcome {
         let s = self.s;
         let settings = s.shared().settings();
-        crate::elrail::settings_disable_elrail(s, i32::from(settings.disable_elrails()));
+        crate::elrail::settings_disable_elrail(
+            s,
+            i32::from(settings_game().vehicle.disable_elrails.get()),
+        );
 
         /* In a dedicated server, the server does not play */
         if !(s.has_gui)() {
@@ -871,7 +862,7 @@ impl<'a> Session<'a> {
         crate::genworld::generate_world_set_callback(Some(GWDoneProc::Session(|session| {
             session.make_new_game_done()
         })));
-        let settings = s.shared().settings();
+        let settings = settings_game();
         crate::genworld::generate_world(
             self,
             if from_heightmap {
@@ -879,8 +870,8 @@ impl<'a> Session<'a> {
             } else {
                 GenWorldMode::GWM_NEWGAME
             },
-            1 << settings.map_x(),
-            1 << settings.map_y(),
+            1 << settings.game_creation.map_x.get(),
+            1 << settings.game_creation.map_y.get(),
             reset_settings,
         )
     }
@@ -898,12 +889,12 @@ impl<'a> Session<'a> {
             session.make_new_editor_world_done();
             Ok(())
         })));
-        let settings = s.shared().settings();
+        let settings = settings_game();
         crate::genworld::generate_world(
             self,
             GenWorldMode::GWM_EMPTY,
-            1 << settings.map_x(),
-            1 << settings.map_y(),
+            1 << settings.game_creation.map_x.get(),
+            1 << settings.game_creation.map_y.get(),
             true,
         )
     }
@@ -1178,8 +1169,8 @@ impl<'a> Session<'a> {
                 crate::genworld::generate_world(
                     self,
                     GenWorldMode::GWM_HEIGHTMAP,
-                    1 << settings.map_x(),
-                    1 << settings.map_y(),
+                    1 << settings_game().game_creation.map_x.get(),
+                    1 << settings_game().game_creation.map_y.get(),
                     true,
                 )?;
                 (s.generate_id)();
@@ -1197,7 +1188,10 @@ impl<'a> Session<'a> {
                 if loaded {
                     crate::company::set_local_company(s.company(), CompanyID::OWNER_NONE);
                     (s.generate_id)();
-                    s.set_newgame_starting_year(crate::timer_game_common::calendar_year());
+                    settings_newgame()
+                        .game_creation
+                        .starting_year
+                        .set(crate::timer_game_common::calendar_year());
                     /* Cancel the saveload pausing */
                     crate::command_post::pause(s.shared(), PauseMode::SaveLoad, false);
                 } else {
@@ -1270,8 +1264,8 @@ impl<'a> Session<'a> {
                 crate::genworld::generate_world(
                     self,
                     GenWorldMode::GWM_RANDOM,
-                    1 << settings.map_x(),
-                    1 << settings.map_y(),
+                    1 << settings_game().game_creation.map_x.get(),
+                    1 << settings_game().game_creation.map_y.get(),
                     true,
                 )?;
                 /* XXX: set date */
@@ -1408,7 +1402,7 @@ impl<'a> Session<'a> {
             );
             crate::animated_tile::animate_animated_tiles();
             let exception = (s.console_exception)(self.frame);
-            let elapsed = crate::timer_game_calendar::elapsed(s.clock(), 1, exception);
+            let elapsed = crate::timer_game_calendar::elapsed(1, exception);
             self.checked()?;
             if elapsed {
                 self.run_vehicle_calendar_day_proc();
@@ -1506,7 +1500,7 @@ impl<'a> Session<'a> {
     fn game_loop_network(&self) -> Outcome {
         let s = self.s;
         let work = self.actions();
-        (s.sprite_lru)();
+        crate::spritecache::increase_sprite_lru();
 
         /* Check for UDP stuff */
         if (s.network_available)() {
@@ -1560,7 +1554,7 @@ impl<'a> Session<'a> {
                 DisplayOptions::DO_FULL_ANIMATION.to_underlying(),
             )
         {
-            (s.palette)();
+            crate::palette::do_palette_animations();
         }
 
         (s.sound)();
@@ -1659,7 +1653,6 @@ crate::abi::layouts! {
         display_opt,
         file_to_saveload_abstract,
         is_network_server,
-        newgame_starting_year,
 
         ask_survey,
         autosave_frequency,
@@ -1677,12 +1670,10 @@ crate::abi::layouts! {
         network_available,
         network_background,
         news,
-        palette,
         pause_change,
         pause_query,
         process_async_save,
         publish_old_settings,
-        publish_settings,
         rail_gui,
         reinit_gui_after_toggle_elrail,
         reset_file_mode,
@@ -1694,7 +1685,6 @@ crate::abi::layouts! {
         sound,
         sound_has_output,
         sound_ini_set_empty,
-        sprite_lru,
         vehicle_calendar_tables,
         window_tick,
 

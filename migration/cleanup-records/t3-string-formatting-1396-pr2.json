@@ -3,16 +3,12 @@
     "kind": "growth",
     "counter": "callback_slots",
     "added": {
-      "rust/expanded.rs | services::Services.clock": 1,
-      "rust/expanded.rs | services::Services.digit_decimal_separator": 1,
-      "rust/expanded.rs | services::Services.digit_group_separator": 1,
-      "rust/expanded.rs | services::Services.digit_group_separator_currency": 1,
       "rust/expanded.rs | services::Services.vehicles": 1
     },
-    "existing_alternatives": "A second copy of the calendar and vehicle tables' functions, or of the three separator settings, in Rust.",
-    "reason": "The formatter runs from any caller, so it takes the clock and vehicle tables, which other owners hand Rust only for a call, from the shared table. The three separators are `std::string` settings that C++ still holds. Four slots go: the two that formatted or asserted a text for news, the location callback's error and the cargo sorter.",
-    "retirement_condition": "The separators when the settings are Rust's; the two tables when Rust reads the date and the vehicle names without them.",
-    "retiring_owner": "`#1321` PR 1a (the separators); `#1400` PR 2, which converts the shared table (`clock`, `vehicles`)"
+    "existing_alternatives": "A second copy of the vehicle table's functions in Rust.",
+    "reason": "The formatter runs from any caller, so it takes the vehicle table, which other owners hand Rust only for a call, from the shared table. Four slots of the shared and news tables go: the two that formatted or asserted a text for news, the location callback's error and the cargo sorter.",
+    "retirement_condition": "When Rust reads the vehicles' names without the table.",
+    "retiring_owner": "`#1400` PR 2, which converts the shared table"
   },
   {
     "kind": "growth",
@@ -33,17 +29,6 @@
     "reason": "Rust now formats every string. The C++ functions that windows, the console and the script API still call (`GetStringWithArgs`, `GetStringPtr`, `GetTownName`, the four speed conversions, `BuildCargoAcceptanceString`, `GetGRFStringWithTextStack`) became one call each to these entries.",
     "retirement_condition": "With the C++ callers of each function.",
     "retiring_owner": "phase 5 (windows: `#1448`)"
-  },
-  {
-    "kind": "growth",
-    "counter": "generated_records",
-    "added": {
-      "abi-record-setting_addresses.h": 1
-    },
-    "existing_alternatives": "A second service that reads the currency of the new-game settings.",
-    "reason": "The address of the new-game currency joins the setting addresses that Rust already reads: the original's `GetCurrency` reads the new-game settings while no game runs.",
-    "retirement_condition": "With the record: when the settings are Rust's.",
-    "retiring_owner": "`#1321`"
   },
   {
     "kind": "growth",

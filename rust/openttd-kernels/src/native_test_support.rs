@@ -21,6 +21,7 @@ use crate::clear_map::{
 };
 use crate::direction_type::DiagDirection;
 use crate::genworld::GWAbortProc;
+use crate::gfx_type::SpriteType;
 use crate::heightmap::Input as HeightmapInput;
 use crate::landscape_generation::GenerationServices;
 use crate::map_func::{MapStorage, TileTypeAccess, World};
@@ -40,6 +41,22 @@ pub extern "C" fn openttd_test_command_cost_error(
     message: u32,
 ) {
     crate::services::Cost(out, costs).error(crate::strings_type::StringID::from_base(message));
+}
+
+/// `MockGfxLoadSprites`: every sprite of the base set and its extra sprites, as an empty image.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_load_mock_sprites() {
+    use crate::sprites::{OPENTTD_SPRITE_COUNT, SPR_OPENTTD_BASE};
+    crate::spritecache::gfx_init_sprite_mem();
+    for sprite in 0..=SPR_OPENTTD_BASE + u32::from(OPENTTD_SPRITE_COUNT) {
+        let sprite_type = if crate::spritecache::is_mapgen_sprite_id(sprite) {
+            SpriteType::MapGen
+        } else {
+            SpriteType::Normal
+        };
+        let data = [0; size_of::<crate::spritecache_type::Sprite>()];
+        crate::spritecache::testing::set_sprite(sprite, sprite_type, 0, &data);
+    }
 }
 
 /// Compare the in-place map reads with the typed services and with the native
@@ -172,8 +189,8 @@ pub unsafe extern "C" fn openttd_test_load_heightmap_abi(
 
 /// `HighestSnowLine`.
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_test_snow_line_highest(s: &Services) -> u8 {
-    crate::snow_line::highest_snow_line(s)
+pub extern "C" fn openttd_test_snow_line_highest() -> u8 {
+    crate::snow_line::highest_snow_line()
 }
 
 /// `_station_kdtree.Insert(st->index)`.

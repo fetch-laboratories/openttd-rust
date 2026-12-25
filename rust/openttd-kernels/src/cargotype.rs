@@ -18,7 +18,7 @@ use crate::newgrf_callbacks::CargoCallbackMasks;
 use crate::newgrf_spritegroup::SpriteGroup;
 use crate::raw_field::{read_field, write_field};
 use crate::services_assert::native_assert;
-use crate::settings_type::SettingAddresses;
+use crate::settings_type::settings_game;
 use crate::strings_func::get_string;
 use crate::strings_type::StringID;
 use crate::strings_type::StringParameterData::{Integer, String};
@@ -219,9 +219,9 @@ impl CargoSpecRef {
     }
 
     /// `CargoSpec::WeightOfNUnitsInTrain`.
-    pub(crate) fn weight_of_n_units_in_train(self, settings: &SettingAddresses, n: u32) -> u64 {
+    pub(crate) fn weight_of_n_units_in_train(self, n: u32) -> u64 {
         let n = if self.is_freight() {
-            n.wrapping_mul(u32::from(settings.freight_trains()))
+            n.wrapping_mul(u32::from(settings_game().vehicle.freight_trains.get()))
         } else {
             n
         };

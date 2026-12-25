@@ -33,7 +33,7 @@ public:
 	/**
 	 * @param length The length of the bridge you want to build.
 	 */
-	ScriptBridgeList_Length(SQInteger length) { openttd_rust_script_bridge_list_length(&GetRustScriptHostServices(), this->GetRustListOwner(), length); }
+	ScriptBridgeList_Length(SQInteger length) { openttd_rust_script_bridge_list_length(this->GetRustListOwner(), length); }
 };
 
 #endif /* SCRIPT_BRIDGELIST_HPP */

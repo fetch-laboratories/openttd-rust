@@ -26,6 +26,7 @@ use crate::fleet::GroupServices;
 use crate::group_type::GroupID;
 use crate::network_type::ClientID;
 use crate::newgrf_text_type::GRFStringID;
+use crate::order_func::get_service_interval_clamped;
 use crate::order_type::{OrderDepotActionFlag, OrderType};
 use crate::script_object::PackCommand;
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, CommandServices, Services};
@@ -50,14 +51,15 @@ use crate::window_func::{
 };
 use crate::window_type::{WindowClass, WindowNumber};
 
-#[repr(C)]
-pub struct TransactionServices {
-    pub shared: &'static Services,
-    pub commands: &'static CommandServices,
-    pub cost: &'static CommandCostServices,
-    pub groups: &'static GroupServices,
-    pub interval_clamp: extern "C" fn(i32, bool) -> u16,
-    pub max_name: usize,
+crate::abi::service_table! {
+    fn abi_service_table;
+    "OpenTTDVehicleTransactionServices" ["vehicle_transaction"] => pub struct TransactionServices {
+        pub commands: &'static CommandServices = &crate::test_tables::COMMANDS,
+        pub cost: &'static CommandCostServices = &crate::test_tables::COMMAND_COSTS,
+        pub groups: &'static GroupServices = &crate::test_tables::FLEET_GROUPS,
+        pub max_name: usize,
+        pub shared: &'static Services = &crate::test_tables::SHARED,
+    }
 }
 
 /// `IsUniqueVehicleName`: test if a name is unique among vehicle names.
@@ -203,7 +205,7 @@ pub(crate) unsafe fn cmd_change_service_int(
         is_percent = TransactionServices::interval_is_percent_of(company);
     }
     if is_custom {
-        if serv_int != (s.interval_clamp)(i32::from(serv_int), is_percent) {
+        if serv_int != get_service_interval_clamped(i32::from(serv_int), is_percent) {
             return crate::command_func::cmd_error(crate::services::Cost(cost, s.cost));
         }
     } else {
@@ -838,10 +840,6 @@ crate::abi::layouts! {
     };
     "OpenTTDVehicleSelectionServices" ["probe"] => SelectionServices {
         groups, transactions, vehicles, shared, list_clear, list_push,
-    };
-    "OpenTTDVehicleTransactionServices" ["probe"] => TransactionServices {
-        shared, commands, cost, groups,
-        interval_clamp, max_name,
     };
 }
 

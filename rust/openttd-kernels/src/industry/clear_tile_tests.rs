@@ -13,6 +13,7 @@ use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::industry_type::{IndustryID, IndustryType};
 use crate::news_func::testing::{Effect, take};
 use crate::script_event_types::ScriptEvent;
+use crate::settings_type::settings_game;
 use crate::test_kit::leak;
 use crate::test_tables::{unreachable1, unreachable2};
 use crate::tile_type::{TileIndex, TileType};
@@ -154,10 +155,7 @@ fn clear_tile_industry_closes_before_destroying() {
     let mut map = crate::map_func::fixture::TestMap::new(6, 6).with_shared(|s| {
         s.mark_dirty = mark_dirty;
         // The tile lies on the map's playable north-eastern edge.
-        s.settings = leak(crate::settings_type::SettingAddresses {
-            freeform_edges: leak(false),
-            ..crate::settings_type::SettingAddresses::NULL
-        });
+        settings_game().construction.freeform_edges.set(false);
         s.sprite_groups = crate::saveload::test_codec::test_sprite_groups;
         s.station_catchment = station_catchment;
         s.station_commands = station_commands;

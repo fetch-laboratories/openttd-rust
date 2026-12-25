@@ -6,7 +6,8 @@ use super::*;
 use crate::engine::records::RailVehicleInfo;
 use crate::engine_type::{EngineClass, EngineMiscFlag, EngineMiscFlags};
 use crate::rail_type::RailTypes;
-use std::cell::{Cell, RefCell};
+use crate::settings_type::GameSettings;
+use std::cell::RefCell;
 use std::ptr;
 mod mappings;
 
@@ -91,18 +92,12 @@ extern "C" fn vehicle_resolver() -> *const crate::newgrf_vehicle::Services {
     &crate::newgrf_vehicle::TEST_TABLE
 }
 
-/// The settings `FinaliseEngineArray` reads, each a cell the catalog points at.
-pub(super) struct Settings {
-    climate: Cell<u8>,
-    dynamic_engines: Cell<bool>,
-}
-
 /// The loading table over the pool `engines` in the temperate climate without dynamic
 /// engines, and the original's mappings for `counts` default engines of each vehicle type.
 pub(super) fn fixture(
     engines: Vec<Lifecycle>,
     counts: [u8; 4],
-) -> (&'static Services, &'static Settings) {
+) -> (&'static Services, &'static GameSettings) {
     let engine_pool = ENGINES.with_borrow_mut(|pool| {
         pool.clear();
         for (id, engine) in (0_u16..).zip(engines) {
@@ -110,19 +105,13 @@ pub(super) fn fixture(
         }
         pool.slot()
     });
-    let values: &'static Settings = Box::leak(Box::new(Settings {
-        climate: Cell::new(LandscapeType::Temperate.to_underlying()),
-        dynamic_engines: Cell::new(false),
-    }));
-    let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
-        landscape: values.climate.as_ptr(),
-        dynamic_engines: values.dynamic_engines.as_ptr(),
-        ..crate::settings_type::SettingAddresses::NULL
-    }));
-    let shared: &'static Shared = Box::leak(Box::new(Shared {
-        settings,
-        ..crate::test_tables::SHARED
-    }));
+    let settings = settings_game();
+    settings
+        .game_creation
+        .landscape
+        .set(LandscapeType::Temperate);
+    settings.vehicle.dynamic_engines.set(false);
+    let shared: &'static Shared = Box::leak(Box::new(crate::test_tables::SHARED));
     let vehicles = Box::leak(Box::new(crate::vehicle::VehicleServices {
         newgrf: vehicle_resolver,
         ..crate::test_tables::VEHICLE
@@ -158,7 +147,7 @@ pub(super) fn fixture(
             id.increment();
         }
     }
-    (s, values)
+    (s, settings)
 }
 
 /// A train engine record of `railveh_type` and `engclass` with `misc_flags`, available in

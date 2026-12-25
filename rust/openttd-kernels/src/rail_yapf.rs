@@ -43,7 +43,7 @@ use crate::rail_map::is_pbs_signal;
 use crate::rail_type::{RailType, RailTypes};
 use crate::services::Services;
 use crate::services_assert::native_assert;
-use crate::settings_type::SettingAddresses;
+use crate::settings_type::{YAPFSettings, settings_game};
 use crate::signal_type::{SignalState, SignalType};
 use crate::station_type::StationAnimationTrigger;
 use crate::station_type::StationRandomTrigger;
@@ -66,6 +66,7 @@ use crate::yapf_node::{CYapfNodeKeyTrackDir, DumpNode, TrackNode, YapfNode, dump
 use crate::yapf_type::{
     ESRF_ABORT_PF_MASK, ESRF_CACHED_MASK, ESRF_POSSIBLE_TARGET, EndSegmentReason, EndSegmentReasons,
 };
+use std::cell::Cell;
 
 /// `CYapfRailSegmentKey`: key for cached segment cost for rail YAPF.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -656,17 +657,13 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
     /// `Tpf pf`: the constructors of `CYapfBaseT`, `CYapfCostRailT` and
     /// `CYapfSegmentCostCacheGlobalT`, in that order.
     fn new(s: &'a Services, v: crate::train::Handle) -> Self {
-        let settings = s.settings();
-        // SAFETY: The settings catalog holds canonical process-lifetime addresses.
-        let (max_search_nodes, p0, p1, p2, max_signals) = unsafe {
-            (
-                settings.max_search_nodes(),
-                settings.rail_look_ahead_signal_p0.read(),
-                settings.rail_look_ahead_signal_p1.read(),
-                settings.rail_look_ahead_signal_p2.read(),
-                settings.rail_look_ahead_max_signals.read(),
-            )
-        };
+        let (max_search_nodes, p0, p1, p2, max_signals) = (
+            settings_game().pf.yapf.max_search_nodes.get(),
+            settings_game().pf.yapf.rail_look_ahead_signal_p0.get(),
+            settings_game().pf.yapf.rail_look_ahead_signal_p1.get(),
+            settings_game().pf.yapf.rail_look_ahead_signal_p2.get(),
+            settings_game().pf.yapf.rail_look_ahead_max_signals.get(),
+        );
         /* pre-compute look-ahead penalties into array */
         let mut sig_look_ahead_costs = Vec::with_capacity(max_signals as usize);
         for i in 0..max_signals {
@@ -709,14 +706,13 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
 
     /// `PfGetSettings().<field>`, loaded at its observation point.
     #[inline]
-    fn setting<V: Copy>(&self, field: fn(&SettingAddresses) -> *const V) -> V {
-        // SAFETY: The settings catalog holds canonical process-lifetime addresses.
-        unsafe { field(self.s.settings()).read() }
+    fn setting<V: Copy>(field: fn(&YAPFSettings) -> &Cell<V>) -> V {
+        field(&settings_game().pf.yapf).get()
     }
     /// A `PfGetSettings()` penalty, added into the original's `int` cost.
     #[inline]
-    fn penalty(&self, field: fn(&SettingAddresses) -> *const u32) -> i32 {
-        self.setting(field).cast_signed()
+    fn penalty(field: fn(&YAPFSettings) -> &Cell<u32>) -> i32 {
+        Self::setting(field).cast_signed()
     }
 
     // Segment storage.
@@ -778,7 +774,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
     /// signal should be treated as a dead end.
     #[inline]
     fn treat_first_red_two_way_signal_as_eol(&self) -> bool {
-        self.setting(|s| s.rail_firstred_twoway_eol) && self.treat_first_red_two_way_signal_as_eol
+        Self::setting(|s| &s.rail_firstred_twoway_eol) && self.treat_first_red_two_way_signal_as_eol
     }
     /// `SlopeCost`.
     #[inline]
@@ -786,7 +782,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
         if !st_slope_cost(&self.world, tile, td) {
             return 0;
         }
-        self.penalty(|s| s.rail_slope_penalty)
+        Self::penalty(|s| &s.rail_slope_penalty)
     }
     /// `CurveCost`.
     #[inline]
@@ -796,10 +792,10 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
         let mut cost = 0_i32;
         if T::ALLOW_90DEG_TURNS && has_trackdir(trackdir_crosses_trackdirs(td1), td2) {
             /* 90-deg curve penalty */
-            cost = cost.wrapping_add(self.penalty(|s| s.rail_curve90_penalty));
+            cost = cost.wrapping_add(Self::penalty(|s| &s.rail_curve90_penalty));
         } else if td2 != next_trackdir(td1) {
             /* 45-deg curve penalty */
-            cost = cost.wrapping_add(self.penalty(|s| s.rail_curve45_penalty));
+            cost = cost.wrapping_add(Self::penalty(|s| &s.rail_curve45_penalty));
         }
         cost
     }
@@ -817,7 +813,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
                     .to_underlying(),
             )) != TrackBits::TRACK_BIT_NONE;
             if t1 && t2 {
-                return self.penalty(|s| s.rail_doubleslip_penalty);
+                return Self::penalty(|s| &s.rail_doubleslip_penalty);
             }
         }
         0
@@ -832,7 +828,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             if self.world.kind(tile) == TileType::MP_ROAD {
                 /* Increase the cost for level crossings */
                 if self.world.is_level_crossing(tile) {
-                    cost = cost.wrapping_add(self.penalty(|s| s.rail_crossing_penalty));
+                    cost = cost.wrapping_add(Self::penalty(|s| &s.rail_crossing_penalty));
                 }
             }
         } else {
@@ -881,14 +877,13 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
         if self.world.is_rail_station_tile(tile)
             && self.is_any_station_tile_reserved(tile, trackdir, skipped)
         {
-            return self
-                .penalty(|s| s.rail_pbs_station_penalty)
+            return Self::penalty(|s| &s.rail_pbs_station_penalty)
                 .wrapping_mul(skipped.wrapping_add(1));
         } else if track_overlaps_tracks(
             self.pbs.get_reserved_trackbits(tile),
             trackdir_to_track(trackdir),
         ) {
-            let mut cost = self.penalty(|s| s.rail_pbs_cross_penalty);
+            let mut cost = Self::penalty(|s| &s.rail_pbs_cross_penalty);
             if !is_diagonal_trackdir(trackdir) {
                 cost = cost.wrapping_mul(YAPF_TILE_CORNER_LENGTH) / YAPF_TILE_LENGTH;
             }
@@ -974,13 +969,13 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
                             match sig_type {
                                 SignalType::SIGTYPE_COMBO | SignalType::SIGTYPE_EXIT => {
                                     // first signal is red pre-signal-exit
-                                    cost = cost.wrapping_add(
-                                        self.penalty(|s| s.rail_firstred_exit_penalty),
-                                    );
+                                    cost = cost.wrapping_add(Self::penalty(|s| {
+                                        &s.rail_firstred_exit_penalty
+                                    }));
                                 }
                                 SignalType::SIGTYPE_BLOCK | SignalType::SIGTYPE_ENTRY => {
                                     cost = cost
-                                        .wrapping_add(self.penalty(|s| s.rail_firstred_penalty));
+                                        .wrapping_add(Self::penalty(|s| &s.rail_firstred_penalty));
                                 }
                                 _ => {}
                             }
@@ -1002,9 +997,9 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
                 {
                     cost = cost.wrapping_add(
                         if u32::from(n.num_signals_passed)
-                            < self.setting(|s| s.rail_look_ahead_max_signals)
+                            < Self::setting(|s| &s.rail_look_ahead_max_signals)
                         {
-                            self.penalty(|s| s.rail_pbs_signal_back_penalty)
+                            Self::penalty(|s| &s.rail_pbs_signal_back_penalty)
                         } else {
                             0
                         },
@@ -1030,20 +1025,18 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
         if missing_platform_length < 0 {
             /* apply penalty for longer platform than needed */
             cost = cost.wrapping_add(
-                self.penalty(|s| s.rail_longer_platform_penalty)
-                    .wrapping_add(
-                        self.penalty(|s| s.rail_longer_platform_per_tile_penalty)
-                            .wrapping_mul(missing_platform_length.wrapping_neg()),
-                    ),
+                Self::penalty(|s| &s.rail_longer_platform_penalty).wrapping_add(
+                    Self::penalty(|s| &s.rail_longer_platform_per_tile_penalty)
+                        .wrapping_mul(missing_platform_length.wrapping_neg()),
+                ),
             );
         } else if missing_platform_length > 0 {
             /* apply penalty for shorter platform than needed */
             cost = cost.wrapping_add(
-                self.penalty(|s| s.rail_shorter_platform_penalty)
-                    .wrapping_add(
-                        self.penalty(|s| s.rail_shorter_platform_per_tile_penalty)
-                            .wrapping_mul(missing_platform_length),
-                    ),
+                Self::penalty(|s| &s.rail_shorter_platform_penalty).wrapping_add(
+                    Self::penalty(|s| &s.rail_shorter_platform_per_tile_penalty)
+                        .wrapping_mul(missing_platform_length),
+                ),
             );
         }
         cost
@@ -1651,7 +1644,7 @@ impl<T: Types> Yapf for CYapfRailT<'_, T> {
                 /* Penalty for reversing in a depot. */
                 native_assert!(self.world.assertions() => self.world.is_rail_depot(cur.tile));
                 segment_cost =
-                    segment_cost.wrapping_add(self.penalty(|s| s.rail_depot_reverse_penalty));
+                    segment_cost.wrapping_add(Self::penalty(|s| &s.rail_depot_reverse_penalty));
             } else if self.world.is_rail_depot_tile(cur.tile) {
                 /* We will end in this pass (depot is possible target) */
                 end_segment_reason.set(EndSegmentReason::Depot);
@@ -1705,7 +1698,7 @@ impl<T: Types> Yapf for CYapfRailT<'_, T> {
                             t,
                             td,
                             true,
-                            self.s.settings().forbid_90_deg(),
+                            settings_game().pf.forbid_90_deg.get(),
                         ) {
                             break;
                         }
@@ -1720,17 +1713,17 @@ impl<T: Types> Yapf for CYapfRailT<'_, T> {
                             t,
                             td,
                             true,
-                            self.s.settings().forbid_90_deg(),
+                            settings_game().pf.forbid_90_deg.get(),
                         )
                         || !self.pbs.is_waiting_position_free(
                             self.v,
                             t,
                             td,
-                            self.s.settings().forbid_90_deg(),
+                            settings_game().pf.forbid_90_deg.get(),
                         )
                     {
                         extra_cost =
-                            extra_cost.wrapping_add(self.penalty(|s| s.rail_lastred_penalty));
+                            extra_cost.wrapping_add(Self::penalty(|s| &s.rail_lastred_penalty));
                     }
                 }
                 /* Waypoint is also a good reason to finish. */
@@ -1741,7 +1734,7 @@ impl<T: Types> Yapf for CYapfRailT<'_, T> {
                 /* We don't know yet if the station is our target or not. Act like
                  * if it is pass-through station (not our destination). */
                 segment_cost = segment_cost.wrapping_add(
-                    self.setting(|s| s.rail_station_penalty)
+                    Self::setting(|s| &s.rail_station_penalty)
                         .wrapping_mul(platform_length)
                         .cast_signed(),
                 );
@@ -1874,7 +1867,7 @@ impl<T: Types> Yapf for CYapfRailT<'_, T> {
                         EndSegmentReason::DeadEnd,
                     ]));
                     extra_cost =
-                        extra_cost.wrapping_add(self.penalty(|s| s.rail_lastred_exit_penalty));
+                        extra_cost.wrapping_add(Self::penalty(|s| &s.rail_lastred_exit_penalty));
                 }
             }
 
@@ -1949,10 +1942,11 @@ impl<T: Types> Yapf for CYapfRailT<'_, T> {
                 if n.last_red_signal_type == SignalType::SIGTYPE_EXIT {
                     /* last signal was red pre-signal-exit */
                     extra_cost =
-                        extra_cost.wrapping_add(self.penalty(|s| s.rail_lastred_exit_penalty));
+                        extra_cost.wrapping_add(Self::penalty(|s| &s.rail_lastred_exit_penalty));
                 } else if !is_pbs_signal(n.last_red_signal_type) {
                     /* Last signal was red, but not exit or path signal. */
-                    extra_cost = extra_cost.wrapping_add(self.penalty(|s| s.rail_lastred_penalty));
+                    extra_cost =
+                        extra_cost.wrapping_add(Self::penalty(|s| &s.rail_lastred_penalty));
                 }
             }
 
@@ -1969,7 +1963,7 @@ impl<T: Types> Yapf for CYapfRailT<'_, T> {
                 );
                 /* Reduce the extra cost caused by passing-station penalty (each station receives it in the segment cost). */
                 extra_cost = extra_cost.wrapping_sub(
-                    self.setting(|s| s.rail_station_penalty)
+                    Self::setting(|s| &s.rail_station_penalty)
                         .wrapping_mul(platform_length)
                         .cast_signed(),
                 );
@@ -2494,7 +2488,7 @@ pub(crate) fn yapf_train_choose_track(
         target,
         dest,
     } = args;
-    let td_ret = if s.settings().forbid_90_deg() {
+    let td_ret = if settings_game().pf.forbid_90_deg.get() {
         CYapfRailT::<CYapfRailNo90>::st_choose_rail_track(
             s,
             v,
@@ -2579,7 +2573,7 @@ pub(crate) fn yapf_train_check_reverse(s: &Services, v: crate::train::Handle) ->
         reverse_penalty = 1;
     }
 
-    let reverse = if s.settings().forbid_90_deg() {
+    let reverse = if settings_game().pf.forbid_90_deg.get() {
         CYapfRailT::<CYapfRailNo90>::st_check_reverse_train(
             s,
             v,
@@ -2638,7 +2632,7 @@ pub(crate) fn yapf_train_find_nearest_depot(
         t2: last_tile,
         td2: td_rev,
     };
-    let result = if s.settings().forbid_90_deg() {
+    let result = if settings_game().pf.forbid_90_deg.get() {
         CYapfRailT::<CYapfAnyDepotRailNo90>::st_find_nearest_depot_two_way(
             s,
             v,
@@ -2670,7 +2664,7 @@ pub(crate) fn yapf_train_find_nearest_safe_tile(
     td: Trackdir,
     override_railtype: bool,
 ) -> bool {
-    let found = if s.settings().forbid_90_deg() {
+    let found = if settings_game().pf.forbid_90_deg.get() {
         CYapfRailT::<CYapfAnySafeTileRailNo90>::st_find_nearest_safe_tile(
             s,
             v,
@@ -2718,7 +2712,7 @@ mod tests {
     use crate::pbs::PbsServices;
     use crate::rail_type::RailTypes;
     use crate::services::Services;
-    use crate::settings_type::SettingAddresses;
+    use crate::settings_type::settings_game;
     use crate::signal_type::SignalType;
     use crate::tile_type::{TileIndex, TileType};
     use crate::track_type::{Track, TrackBits, Trackdir, TrackdirBits};
@@ -2792,35 +2786,35 @@ mod tests {
         uphill: 73,
         passing: 79,
     };
-    fn catalog() -> SettingAddresses {
+    fn set_values() {
         let v = &VALUES;
-        SettingAddresses {
-            max_search_nodes: &raw const v.max_search_nodes,
-            rail_crossing_penalty: &raw const v.crossing,
-            rail_curve45_penalty: &raw const v.curve45,
-            rail_curve90_penalty: &raw const v.curve90,
-            rail_depot_reverse_penalty: &raw const v.depot_reverse,
-            rail_doubleslip_penalty: &raw const v.doubleslip,
-            rail_firstred_exit_penalty: &raw const v.firstred_exit,
-            rail_firstred_penalty: &raw const v.firstred,
-            rail_firstred_twoway_eol: &raw const v.twoway_eol,
-            rail_lastred_exit_penalty: &raw const v.lastred_exit,
-            rail_lastred_penalty: &raw const v.lastred,
-            rail_longer_platform_penalty: &raw const v.longer,
-            rail_longer_platform_per_tile_penalty: &raw const v.longer_tile,
-            rail_look_ahead_max_signals: &raw const v.max_signals,
-            rail_look_ahead_signal_p0: &raw const v.p0,
-            rail_look_ahead_signal_p1: &raw const v.p1,
-            rail_look_ahead_signal_p2: &raw const v.p2,
-            rail_pbs_cross_penalty: &raw const v.pbs_cross,
-            rail_pbs_signal_back_penalty: &raw const v.pbs_back,
-            rail_pbs_station_penalty: &raw const v.pbs_station,
-            rail_shorter_platform_penalty: &raw const v.shorter,
-            rail_shorter_platform_per_tile_penalty: &raw const v.shorter_tile,
-            rail_slope_penalty: &raw const v.uphill,
-            rail_station_penalty: &raw const v.passing,
-            ..SettingAddresses::NULL
-        }
+        let yapf = &settings_game().pf.yapf;
+        yapf.max_search_nodes.set(v.max_search_nodes);
+        yapf.rail_crossing_penalty.set(v.crossing);
+        yapf.rail_curve45_penalty.set(v.curve45);
+        yapf.rail_curve90_penalty.set(v.curve90);
+        yapf.rail_depot_reverse_penalty.set(v.depot_reverse);
+        yapf.rail_doubleslip_penalty.set(v.doubleslip);
+        yapf.rail_firstred_exit_penalty.set(v.firstred_exit);
+        yapf.rail_firstred_penalty.set(v.firstred);
+        yapf.rail_firstred_twoway_eol.set(v.twoway_eol);
+        yapf.rail_lastred_exit_penalty.set(v.lastred_exit);
+        yapf.rail_lastred_penalty.set(v.lastred);
+        yapf.rail_longer_platform_penalty.set(v.longer);
+        yapf.rail_longer_platform_per_tile_penalty
+            .set(v.longer_tile);
+        yapf.rail_look_ahead_max_signals.set(v.max_signals);
+        yapf.rail_look_ahead_signal_p0.set(v.p0);
+        yapf.rail_look_ahead_signal_p1.set(v.p1);
+        yapf.rail_look_ahead_signal_p2.set(v.p2);
+        yapf.rail_pbs_cross_penalty.set(v.pbs_cross);
+        yapf.rail_pbs_signal_back_penalty.set(v.pbs_back);
+        yapf.rail_pbs_station_penalty.set(v.pbs_station);
+        yapf.rail_shorter_platform_penalty.set(v.shorter);
+        yapf.rail_shorter_platform_per_tile_penalty
+            .set(v.shorter_tile);
+        yapf.rail_slope_penalty.set(v.uphill);
+        yapf.rail_station_penalty.set(v.passing);
     }
 
     const SIZE: usize = 64 * 64;
@@ -2836,12 +2830,12 @@ mod tests {
     fn fixture() -> Fixture {
         let (base, extended) = crate::map_func::fixture::install(6, 64 * 64, SIZE, true, |_, _| {});
         crate::services_assert::clear_failures();
+        set_values();
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             ..crate::test_tables::MOVEMENT
         }));
         let s: &'static Services = Box::leak(Box::new(Services {
             movement,
-            settings: Box::leak(Box::new(catalog())),
             pbs_services,
             ..crate::services::fixture()
         }));
@@ -3537,53 +3531,20 @@ mod tests {
         }
         map
     }
-    /// The probe's settings catalog and recording service tables, leaked.
+    /// The probe's settings, and its recording service tables, leaked.
     fn probe_services(p: Probe) -> &'static Services {
-        let values: &'static (u32, u32, u32, u32, u32, i32, bool) = Box::leak(Box::new((
-            p.limit,
-            p.curve,
-            50,
-            u32::from(!p.cache),
-            0,
-            0,
-            false,
-        )));
-        let zero = &raw const values.4;
-        let settings = SettingAddresses {
-            forbid_90_deg: &raw const values.6,
-            max_search_nodes: &raw const values.0,
-            rail_crossing_penalty: zero,
-            rail_curve45_penalty: &raw const values.1,
-            rail_curve90_penalty: zero,
-            rail_depot_reverse_penalty: zero,
-            rail_doubleslip_penalty: zero,
-            rail_firstred_exit_penalty: zero,
-            rail_firstred_penalty: zero,
-            rail_firstred_twoway_eol: &raw const values.6,
-            rail_lastred_exit_penalty: zero,
-            rail_lastred_penalty: zero,
-            rail_longer_platform_penalty: zero,
-            rail_longer_platform_per_tile_penalty: zero,
-            rail_look_ahead_max_signals: &raw const values.3,
-            rail_look_ahead_signal_p0: &raw const values.5,
-            rail_look_ahead_signal_p1: &raw const values.5,
-            rail_look_ahead_signal_p2: &raw const values.5,
-            rail_pbs_cross_penalty: zero,
-            rail_pbs_signal_back_penalty: zero,
-            rail_pbs_station_penalty: zero,
-            rail_shorter_platform_penalty: zero,
-            rail_shorter_platform_per_tile_penalty: zero,
-            rail_slope_penalty: &raw const values.2,
-            rail_station_penalty: zero,
-            ..SettingAddresses::NULL
-        };
+        // Every other `pf.yapf` setting is zero, as the process starts.
+        let yapf = &settings_game().pf.yapf;
+        yapf.max_search_nodes.set(p.limit);
+        yapf.rail_curve45_penalty.set(p.curve);
+        yapf.rail_slope_penalty.set(50);
+        yapf.rail_look_ahead_max_signals.set(u32::from(!p.cache));
         crate::type_registry::reset_types();
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             ..crate::test_tables::MOVEMENT
         }));
         let s: &'static Services = Box::leak(Box::new(Services {
             movement,
-            settings: Box::leak(Box::new(settings)),
             pbs_services,
             mark_dirty: probe_mark,
             ..crate::services::fixture()
@@ -3627,8 +3588,9 @@ mod tests {
 
     /// The native `RailYapfProbe::Run`: a 128 by 128 map whose inner tiles are
     /// plain rail with every track, a train on the start tile facing north-east
-    /// on `TRACK_X` bound for `goal` tiles south-west, and the settings
-    /// catalog's four values with every other penalty zero. The witness counts are the differences around the search.
+    /// on `TRACK_X` bound for `goal` tiles south-west, and the probe's four
+    /// settings with every other penalty zero. The witness counts are the
+    /// differences around the search.
     fn probe(p: Probe) -> Search {
         fn statistics<T: Types>(pf: &CYapfRailT<'_, T>, found: bool, td: Trackdir) -> Search {
             Search {

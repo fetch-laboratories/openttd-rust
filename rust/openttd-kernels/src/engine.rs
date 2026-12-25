@@ -55,6 +55,7 @@ use crate::script_event_types::ScriptEvent;
 use crate::script_object::PackCommand;
 use crate::services::{ByteSpan, CalendarYmd, CommandCost, Cost};
 use crate::services_assert::{native_assert, not_reached};
+use crate::settings_type::settings_game;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringParameterData::Integer;
 use crate::strings_type::{EncodedString, StringID};
@@ -296,8 +297,8 @@ fn vehicles(s: &Services) -> impl Iterator<Item = VehicleRef> + '_ {
 }
 
 /// `_settings_game.vehicle.never_expire_vehicles`.
-fn never_expire_vehicles(s: &Services) -> bool {
-    let enabled = s.shared().settings().never_expire_vehicles();
+fn never_expire_vehicles() -> bool {
+    let enabled = settings_game().vehicle.never_expire_vehicles.get();
     if enabled {
         hit(ENGINE_NEVER_EXPIRE);
     }
@@ -305,8 +306,8 @@ fn never_expire_vehicles(s: &Services) -> bool {
 }
 
 /// `_settings_game.game_creation.landscape`.
-fn landscape(s: &Services) -> crate::landscape_type::LandscapeType {
-    s.shared().settings().landscape()
+fn landscape() -> crate::landscape_type::LandscapeType {
+    settings_game().game_creation.landscape.get()
 }
 
 /// The window number of an engine.
@@ -326,9 +327,8 @@ fn is_interactive_company(s: &Services, company: CompanyID) -> bool {
 
 /// `Engine::IsEnabled`: checks whether the engine is a valid (non-articulated part of an)
 /// engine.
-pub(crate) fn is_enabled(shared: &crate::services::Services, e: EngineRef) -> bool {
-    e.info().string_id() != STR_NEWGRF_INVALID_ENGINE
-        && e.info().climates().test(shared.settings().landscape())
+pub(crate) fn is_enabled(e: EngineRef) -> bool {
+    e.info().string_id() != STR_NEWGRF_INVALID_ENGINE && e.info().climates().test(landscape())
 }
 
 /// `Engine::GetDisplayVariant`: get the last display variant for an engine.
@@ -410,7 +410,7 @@ pub(crate) fn calc_engine_reliability(s: &Services, e: EngineRef, new_month: boo
 
     /* Check for early retirement */
     if e.company_avail().any()
-        && !never_expire_vehicles(s)
+        && !never_expire_vehicles()
         && e.info().base_life() != CalendarYear::from_base(0xFF)
     {
         let retire_early = i32::from(e.info().retire_early());
@@ -435,7 +435,7 @@ pub(crate) fn calc_engine_reliability(s: &Services, e: EngineRef, new_month: boo
     } else {
         age = age.wrapping_sub(u32::from(e.duration_phase_1()));
         if age < u32::from(e.duration_phase_2())
-            || never_expire_vehicles(s)
+            || never_expire_vehicles()
             || e.info().base_life() == CalendarYear::from_base(0xFF)
         {
             /* We are at the peak of this engines life. It will have max reliability.
@@ -475,7 +475,7 @@ pub(crate) fn set_year_engine_aging_stops(s: &Services) {
         let ei = e.info();
 
         /* Exclude certain engines */
-        if !ei.climates().test(landscape(s)) {
+        if !ei.climates().test(landscape()) {
             continue;
         }
         if e.r#type() == VehicleType::VEH_TRAIN
@@ -517,7 +517,6 @@ pub(crate) fn startup_one_engine(s: &Services, e: EngineRef, aging_ymd: YearMont
     const _: () = assert!(RELIABILITY_FINAL == 0x3FFF);
 
     let ei = e.info();
-    let shared = s.shared();
 
     e.set_age(0);
     e.set_flags(EngineFlags::EMPTY);
@@ -528,7 +527,7 @@ pub(crate) fn startup_one_engine(s: &Services, e: EngineRef, aging_ymd: YearMont
      * Make sure they use the same randomisation of the date. */
     let saved_seeds = random_func::save_random_seeds();
     random_func::set_random_seed(
-        shared.settings().generation_seed()
+        settings_game().game_creation.generation_seed.get()
             ^ seed
             ^ ei.base_intro().base() as u32
             ^ u32::from(e.r#type().to_underlying())
@@ -540,7 +539,9 @@ pub(crate) fn startup_one_engine(s: &Services, e: EngineRef, aging_ymd: YearMont
      * of engines in early starting games.
      * Note: TTDP uses fixed 1922 */
     e.set_intro_date(
-        if ei.base_intro() <= convert_ymd_to_date(shared.settings().starting_year() + 2, 0, 1) {
+        if ei.base_intro()
+            <= convert_ymd_to_date(settings_game().game_creation.starting_year.get() + 2, 0, 1)
+        {
             ei.base_intro()
         } else {
             ei.base_intro() + crate::bitmath_func::gb(r, 0, 9) as i32
@@ -579,7 +580,7 @@ pub(crate) fn startup_one_engine(s: &Services, e: EngineRef, aging_ymd: YearMont
     }
 
     random_func::set_random_seed(
-        shared.settings().generation_seed()
+        settings_game().game_creation.generation_seed.get()
             ^ seed
             ^ (u32::from(re.index().base()) << 16)
             ^ ((re.info().base_intro().base() as u32) << 12)
@@ -613,7 +614,7 @@ pub(crate) fn startup_one_engine(s: &Services, e: EngineRef, aging_ymd: YearMont
     e.set_reliability_spd_dec(u16::from(ei.decay_speed()) << 2);
 
     /* prevent certain engines from ever appearing. */
-    if !ei.climates().test(landscape(s)) {
+    if !ei.climates().test(landscape()) {
         e.set_flags(e.flags() | EngineFlags::from_element(EngineFlag::Available));
         e.set_company_avail(CompanyMask::default());
     }
@@ -803,20 +804,22 @@ fn get_preview_company(s: &Services, e: EngineRef) -> CompanyID {
 /// `IsVehicleTypeDisabled`: checks if a vehicle type is disabled for all/ai companies. If
 /// `ai`, check if the type is disabled for AI companies, otherwise check if the vehicle type
 /// is disabled for human companies.
-fn is_vehicle_type_disabled(s: &Services, r#type: VehicleType, ai: bool) -> bool {
-    let settings = s.shared().settings();
+fn is_vehicle_type_disabled(r#type: VehicleType, ai: bool) -> bool {
+    let settings = settings_game();
     match r#type {
         VehicleType::VEH_TRAIN => {
-            settings.max_trains() == 0 || (ai && settings.ai_disable_veh_train())
+            settings.vehicle.max_trains.get() == 0 || (ai && settings.ai.ai_disable_veh_train.get())
         }
         VehicleType::VEH_ROAD => {
-            settings.max_roadveh() == 0 || (ai && settings.ai_disable_veh_roadveh())
+            settings.vehicle.max_roadveh.get() == 0
+                || (ai && settings.ai.ai_disable_veh_roadveh.get())
         }
         VehicleType::VEH_SHIP => {
-            settings.max_ships() == 0 || (ai && settings.ai_disable_veh_ship())
+            settings.vehicle.max_ships.get() == 0 || (ai && settings.ai.ai_disable_veh_ship.get())
         }
         VehicleType::VEH_AIRCRAFT => {
-            settings.max_aircraft() == 0 || (ai && settings.ai_disable_veh_aircraft())
+            settings.vehicle.max_aircraft.get() == 0
+                || (ai && settings.ai.ai_disable_veh_aircraft.get())
         }
 
         _ => not_reached(),
@@ -868,7 +871,7 @@ pub(crate) fn calendar_engines_daily(s: &Services) {
                  * boost that they wouldn't have gotten against other human companies. The check on
                  * the line below is just to make AIs not notice that they have a preview if they
                  * cannot build the vehicle. */
-                if !is_vehicle_type_disabled(s, e.r#type(), true) {
+                if !is_vehicle_type_disabled(e.r#type(), true) {
                     crate::ai::new_event(e.preview_company(), &ScriptEvent::engine_preview(i));
                 }
                 if is_interactive_company(s, e.preview_company()) {
@@ -1075,12 +1078,12 @@ fn new_vehicle_available(s: &Services, e: EngineRef) {
     }
 
     /* Only broadcast event if AIs are able to build this vehicle type. */
-    if !is_vehicle_type_disabled(s, e.r#type(), true) {
+    if !is_vehicle_type_disabled(e.r#type(), true) {
         crate::ai::broadcast_new_event(&ScriptEvent::engine_available(index), CompanyID::Invalid);
     }
 
     /* Only provide the "New Vehicle available" news paper entry, if engine can be built. */
-    if !is_vehicle_type_disabled(s, e.r#type(), false)
+    if !is_vehicle_type_disabled(e.r#type(), false)
         && !e.info().extra_flags().test(ExtraEngineFlag::NoNews)
     {
         let headline = get_encoded_string(
@@ -1132,7 +1135,7 @@ pub(crate) fn calendar_engines_monthly_loop(s: &Services) {
             }
 
             /* Do not introduce invalid engines */
-            if !is_enabled(s.shared(), e) {
+            if !is_enabled(e) {
                 continue;
             }
 
@@ -1151,7 +1154,7 @@ pub(crate) fn calendar_engines_monthly_loop(s: &Services) {
                  * Check if it is allowed to build this vehicle type at all
                  * based on the current game settings. If not, it does not
                  * make sense to show the preview dialog to any company. */
-                if is_vehicle_type_disabled(s, e.r#type(), false) {
+                if is_vehicle_type_disabled(e.r#type(), false) {
                     continue;
                 }
 
@@ -1268,7 +1271,7 @@ pub(crate) fn is_engine_buildable(
         }
     }
 
-    if !is_enabled(s.shared(), e) {
+    if !is_enabled(e) {
         return false;
     }
 
@@ -1299,7 +1302,7 @@ pub(crate) fn check_engines(s: &Services) {
     let mut min_date = CalendarDate::from_base(i32::MAX);
 
     for e in iterate(s.capabilities) {
-        if !is_enabled(s.shared(), e) {
+        if !is_enabled(e) {
             continue;
         }
 
@@ -1348,10 +1351,10 @@ pub(crate) fn check_engines(s: &Services) {
 /* Shims for `src/engine.cpp`'s members and functions, over base integers. */
 
 /// `Engine::IsEnabled`.
-#[allow(unsafe_code, reason = "the exported symbol")]
+#[expect(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_enabled_abi(s: &Services, e: *const Lifecycle) -> u8 {
-    u8::from(is_enabled(s.shared(), EngineRef::of(e)))
+pub extern "C" fn openttd_rust_engine_enabled_abi(e: *const Lifecycle) -> u8 {
+    u8::from(is_enabled(EngineRef::of(e)))
 }
 
 /// `Engine::IsVariantHidden`.

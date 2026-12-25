@@ -16,9 +16,8 @@
 #include "timer_game_calendar.h"
 #include "timer_game_economy.h"
 
-#include "../rust/clock_ffi.h"
+#include "../rust/clock_table.h"
 #include "../rust/environment_services.h"
-#include "../rust/settings_services.h"
 #include "../rust/linkgraph_ffi.h"
 #include "../rust/vehicle_ffi.h"
 #include "../rust/vehicle_services.h"
@@ -33,7 +32,6 @@ const OpenTTDClockServices &GetRustClockServices() noexcept
 		.graphs = &GetRustLiveGraphServices(),
 		.scheduler = &GetRustVehicleSchedulerServices(),
 		.shared = &GetRustSharedServices(),
-		.using_wallclock_units = RustUsingWallclockUnits,
 	};
 	return services;
 }

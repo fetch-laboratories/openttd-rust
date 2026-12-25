@@ -14,6 +14,7 @@
 #include "timer/timer_game_economy.h"
 #include "timer/timer_game_tick.h"
 #include "saveload/saveload.h"
+#include "fios.h"
 #include "storage-fixture.hpp"
 #include "newgrf_config.h"
 #include "misc_cmd.h"
@@ -46,7 +47,6 @@ template <class T> static auto &CompanyMembers(T *c) { return *c; }
 extern void MakeNewgameSettingsLive();
 extern bool SafeLoad(const std::string &, SaveLoadOperation, DetailedFileType, GameMode, Subdirectory, std::shared_ptr<LoadFilter>);
 extern bool _in_modal_progress;
-extern std::string GetOldSaveGameName(std::string_view file);
 static bool session_active = false;
 static int session_failure = 0, session_scans = 0;
 static FixtureFreeStorage *session_storage;
@@ -348,7 +348,26 @@ static bool SessionScenario(std::span<std::string_view> args)
 	}
 	SessionCheck("scan-replacement", session_scans == 2);
 	_game_mode = GM_BOOTSTRAP; GameLoop(); SessionObserve("bootstrap"); _game_mode = GM_NORMAL;
-	_settings_newgame = _settings_game;
+	/* A whole copy would share the separators' storage, which each object of the Rust build owns. */
+	_settings_newgame.difficulty = _settings_game.difficulty;
+	_settings_newgame.game_creation = _settings_game.game_creation;
+	_settings_newgame.construction = _settings_game.construction;
+	_settings_newgame.ai = _settings_game.ai;
+	_settings_newgame.script = _settings_game.script;
+	_settings_newgame.pf = _settings_game.pf;
+	_settings_newgame.order = _settings_game.order;
+	_settings_newgame.vehicle = _settings_game.vehicle;
+	_settings_newgame.economy = _settings_game.economy;
+	_settings_newgame.linkgraph = _settings_game.linkgraph;
+	_settings_newgame.station = _settings_game.station;
+	_settings_newgame.locale.currency = _settings_game.locale.currency;
+	_settings_newgame.locale.units_velocity = _settings_game.locale.units_velocity;
+	_settings_newgame.locale.units_velocity_nautical = _settings_game.locale.units_velocity_nautical;
+	_settings_newgame.locale.units_power = _settings_game.locale.units_power;
+	_settings_newgame.locale.units_weight = _settings_game.locale.units_weight;
+	_settings_newgame.locale.units_volume = _settings_game.locale.units_volume;
+	_settings_newgame.locale.units_force = _settings_game.locale.units_force;
+	_settings_newgame.locale.units_height = _settings_game.locale.units_height;
 	_settings_newgame.game_creation.map_x = 6; _settings_newgame.game_creation.map_y = 7;
 	_settings_newgame.game_creation.generation_seed = 12345;
 	_settings_newgame.game_creation.starting_year = TimerGameCalendar::Year{1950};
@@ -399,7 +418,7 @@ static bool SessionScenario(std::span<std::string_view> args)
 	_settings_game.game_creation.generation_seed = 1;
 	const std::string tto = std::string(std::getenv("HOME")) + "/oldloader-tto.sv1";
 	SessionCheck("oldloader-tto", SafeLoad(tto, SLO_LOAD, DFT_OLD_GAME_FILE, GM_NORMAL, NO_DIRECTORY, nullptr));
-	fmt::print(stderr, "SESSION title oldloader-tto {}\n", GetOldSaveGameName(tto));
+	fmt::print(stderr, "SESSION title oldloader-tto {}\n", std::get<1>(FiosGetSavegameListCallback(SLO_LOAD, tto, ".sv1")));
 	SessionSave(folder, "oldloader-tto");
 	/* The loaded TTO world runs once the console unpauses it: no other pause cause holds it, and a day of ticks advances its economy date (the calendar may be frozen by the settings it keeps). */
 	const TimerGameEconomy::Date tto_date = TimerGameEconomy::date;

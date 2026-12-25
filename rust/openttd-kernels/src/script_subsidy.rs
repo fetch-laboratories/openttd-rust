@@ -19,7 +19,7 @@ use crate::source_type::{Source, SourceID, SourceType};
 use crate::subsidy::CmdCreateSubsidy;
 use crate::subsidy_base::{SUBSIDY_POOL, Subsidy};
 use crate::subsidy_type::SubsidyID;
-use crate::timer_game_common::{ClockServices, economy_date};
+use crate::timer_game_common::economy_date;
 use crate::timer_game_economy::{convert_date_to_ymd, convert_ymd_to_date};
 use crate::town_type::TownID;
 
@@ -159,18 +159,18 @@ pub(crate) fn get_awarded_to(subsidy_id: SubsidyID) -> CompanyID {
 /// `ScriptSubsidy::GetExpireDate`: get the date this subsidy expires. In case the subsidy is
 /// already awarded, return the date the subsidy expires, else, return the date the offer
 /// expires.
-pub(crate) fn get_expire_date(clock: &ClockServices, subsidy_id: SubsidyID) -> Date {
+pub(crate) fn get_expire_date(subsidy_id: SubsidyID) -> Date {
     let Some(remaining) = read_subsidy(subsidy_id, |s| s.remaining) else {
         return Date::DATE_INVALID;
     };
 
-    let mut ymd = convert_date_to_ymd(clock, economy_date());
+    let mut ymd = convert_date_to_ymd(economy_date());
     ymd.day = 1;
     let m = u32::from(ymd.month) + u32::from(remaining);
     ymd.month = (m % 12) as u8;
     ymd.year += crate::timer_game_economy::EconomyYear::from_base((m / 12).cast_signed());
 
-    Date::from_underlying(convert_ymd_to_date(clock, ymd.year, ymd.month, ymd.day).base())
+    Date::from_underlying(convert_ymd_to_date(ymd.year, ymd.month, ymd.day).base())
 }
 
 /// `ScriptSubsidy::GetCargoType`: get the cargo type that has to be transported in order to be
@@ -257,11 +257,8 @@ pub extern "C" fn openttd_rust_script_subsidy_get_awarded_to(subsidy_id: Subsidy
 /// `ScriptSubsidy::GetExpireDate`.
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_subsidy_get_expire_date(
-    clock: &ClockServices,
-    subsidy_id: SubsidyID,
-) -> Date {
-    get_expire_date(clock, subsidy_id)
+pub extern "C" fn openttd_rust_script_subsidy_get_expire_date(subsidy_id: SubsidyID) -> Date {
+    get_expire_date(subsidy_id)
 }
 
 /// `ScriptSubsidy::GetCargoType`.

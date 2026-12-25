@@ -36,6 +36,7 @@ use crate::openttd::GameMode;
 use crate::random_func;
 use crate::script_object::PackCommand;
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::slope_func::{complement_slope, is_steep_slope};
 use crate::slope_type::Slope;
 use crate::strings_func::get_encoded_string;
@@ -153,7 +154,7 @@ impl Engine<'_> {
             x,
             y,
             map.size_y,
-            (self.s.environment().freeform_edges)(),
+            settings_game().construction.freeform_edges.get(),
         )
     }
     fn distance_max(&self, a: TileIndex, b: TileIndex) -> u32 {
@@ -181,9 +182,6 @@ impl Engine<'_> {
         self.world
             .asserted(move |m| crate::tile_map::get_tropic_zone(m, tile))
     }
-    fn arctic(&self) -> bool {
-        LandscapeType::from_underlying(self.map().landscape) == LandscapeType::Arctic
-    }
     /// `CheckScaledDistanceFromEdge`: check if a tile is within a distance from map edges,
     /// scaled by map dimensions independently. Each dimension is checked independently, and
     /// dimensions smaller than 256 are not scaled. `maxdist` is the normal distance on a
@@ -205,19 +203,15 @@ impl Engine<'_> {
             || distance(DiagDirection::DIAGDIR_SW) < maxdist_x
             || distance(DiagDirection::DIAGDIR_SE) < maxdist_y
     }
-    fn oil_refinery_limit(&self) -> u32 {
-        u32::from(self.s.oil_refinery_limit())
-    }
     /// `_check_new_industry_procs[indspec->check_proc](tile)`.
     fn check_new_industry_proc(&self, tile: TileIndex, indspec: *const SpecHandle) -> bool {
-        let shared = self.s.shared();
         match CheckProc::from_underlying(unsafe { (*indspec).check_proc }) {
             // `CheckNewIndustry_Forest`: industry should be built above the snow line in
             // the arctic climate.
             CheckProc::CHECK_FOREST => {
-                if self.arctic()
+                if (settings_game().game_creation.landscape.get() == LandscapeType::Arctic)
                     && self.world.tile_z(tile)
-                        < i32::from(crate::snow_line::highest_snow_line(shared)) + 2
+                        < i32::from(crate::snow_line::highest_snow_line()) + 2
                 {
                     return self.fail(STR_ERROR_FOREST_CAN_ONLY_BE_PLANTED);
                 }
@@ -228,7 +222,7 @@ impl Engine<'_> {
                 if crate::session::game_mode() != GameMode::GM_EDITOR
                     && !self.check_scaled_distance_from_edge(
                         self.tile_add_xy(tile, 1, 1),
-                        self.oil_refinery_limit(),
+                        u32::from(settings_game().game_creation.oil_refinery_limit.get()),
                     )
                 {
                     return self.fail(STR_ERROR_CAN_ONLY_BE_POSITIONED);
@@ -236,9 +230,9 @@ impl Engine<'_> {
             }
             // `CheckNewIndustry_Farm`: industry should be below the snow line in the arctic.
             CheckProc::CHECK_FARM => {
-                if self.arctic()
+                if (settings_game().game_creation.landscape.get() == LandscapeType::Arctic)
                     && self.world.tile_z(tile).wrapping_add(2)
-                        >= i32::from(crate::snow_line::highest_snow_line(shared))
+                        >= i32::from(crate::snow_line::highest_snow_line())
                 {
                     return self.fail(STR_ERROR_SITE_UNSUITABLE);
                 }
@@ -274,7 +268,7 @@ impl Engine<'_> {
                 if self.tile_height(tile) != 0
                     || !self.check_scaled_distance_from_edge(
                         self.tile_add_xy(tile, 1, 1),
-                        self.oil_refinery_limit(),
+                        u32::from(settings_game().game_creation.oil_refinery_limit.get()),
                     )
                 {
                     return self.fail(STR_ERROR_CAN_ONLY_BE_POSITIONED);
@@ -318,7 +312,7 @@ impl Engine<'_> {
             tile,
             u32::MAX,
         );
-        if !self.s.multiple_industry_per_town() {
+        if !settings_game().economy.multiple_industry_per_town.get() {
             for n in 0..super::industries_of_type_count(kind) {
                 let i = INDUSTRY_POOL.get(super::industries_of_type_at(kind, n));
                 // SAFETY: A live industry under the game-state mutex; one field-sized load.
@@ -491,7 +485,8 @@ impl Engine<'_> {
         //  do is that we check if we can make the land flat later on. See
         //  CheckIfCanLevelIndustryPlatform().
         if !refused_slope
-            || (self.s.terragenesis()
+            || ((settings_game().game_creation.land_generator.get()
+                == crate::genworld::LandscapeGenerator::LG_TERRAGENESIS)
                 && crate::genworld::generating()
                 && !custom_shape
                 && !ignore_industry_restrictions())
@@ -579,7 +574,7 @@ impl Engine<'_> {
         // Remember level height.
         let h = self.tile_height(tile);
         let coordinates = self.map().coordinates();
-        let industry_platform = u32::from(self.s.industry_platform());
+        let industry_platform = u32::from(settings_game().construction.industry_platform.get());
         if coordinates.tile_x(tile) <= industry_platform.wrapping_add(1)
             || coordinates.tile_y(tile) <= industry_platform.wrapping_add(1)
         {
@@ -829,7 +824,8 @@ impl Engine<'_> {
             return false;
         }
         if !custom_shape_check
-            && self.s.terragenesis()
+            && (settings_game().game_creation.land_generator.get()
+                == crate::genworld::LandscapeGenerator::LG_TERRAGENESIS)
             && crate::genworld::generating()
             && !ignore_industry_restrictions()
             && !self.check_if_can_level_industry_platform(
@@ -993,7 +989,7 @@ pub(crate) unsafe fn cmd_build_industry(
     // least for now).
     if crate::session::game_mode() != GameMode::GM_EDITOR
         && current_company() != Owner::OWNER_DEITY
-        && e.s.raw_industry_construction() == 0
+        && settings_game().construction.raw_industry_construction.get() == 0
         && unsafe { super::is_raw_industry(IndustryLifeTypes::from_base((*indspec).life_type)) }
     {
         e.fail(StringID::INVALID_STRING_ID);
@@ -1027,7 +1023,7 @@ pub(crate) unsafe fn cmd_build_industry(
     if deity_prospect
         || (crate::session::game_mode() != GameMode::GM_EDITOR
             && current_company() != Owner::OWNER_DEITY
-            && e.s.raw_industry_construction() == 2
+            && settings_game().construction.raw_industry_construction.get() == 2
             && unsafe {
                 super::is_raw_industry(IndustryLifeTypes::from_base((*indspec).life_type))
             })
@@ -1148,7 +1144,7 @@ pub(crate) unsafe fn cmd_build_industry(
         super::get_construction_cost(
             (*indspec).cost_multiplier,
             IndustryLifeTypes::from_base((*indspec).life_type),
-            e.s.raw_industry_construction(),
+            settings_game().construction.raw_industry_construction.get(),
         )
     };
     e.cost
@@ -1201,7 +1197,6 @@ pub(super) unsafe fn create_new_industry_with_services(
         map: super::Map {
             size_x: world.dimensions.size_x(),
             size_y: world.size_y(),
-            landscape: shared.settings().landscape().to_underlying(),
         },
         production: s,
         tiles: s.resolver().tile,
@@ -1320,7 +1315,6 @@ mod tests {
             map: super::super::Map {
                 size_x: 64,
                 size_y: 64,
-                landscape: 0,
             },
             production: ptr::null(),
             tiles: ptr::null(),

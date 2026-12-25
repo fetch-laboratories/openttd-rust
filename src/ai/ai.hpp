@@ -109,9 +109,6 @@ public:
 	/** Gets the ScriptScanner instance that is used to find AI Libraries */
 	static AIScannerLibrary *GetScannerLibrary();
 
-	/** Wrapper function for AIScanner::HasAI */
-	static bool HasAI(const ContentInfo &ci, bool md5sum);
-	static bool HasAILibrary(const ContentInfo &ci, bool md5sum);
 };
 
 #endif /* AI_HPP */

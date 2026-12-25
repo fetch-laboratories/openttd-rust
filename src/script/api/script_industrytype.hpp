@@ -97,7 +97,7 @@ public:
 	 * @pre IsValidIndustryType(industry_type).
 	 * @return True if the production of this industry can increase.
 	 */
-	static bool ProductionCanIncrease(IndustryType industry_type) { return openttd_rust_script_industrytype_production_can_increase(&GetRustScriptHostServices(), industry_type) != 0; }
+	static bool ProductionCanIncrease(IndustryType industry_type) { return openttd_rust_script_industrytype_production_can_increase(industry_type) != 0; }
 
 	/**
 	 * Get the cost for building this industry-type.
@@ -105,7 +105,7 @@ public:
 	 * @pre IsValidIndustryType(industry_type).
 	 * @return The cost for building this industry-type.
 	 */
-	static Money GetConstructionCost(IndustryType industry_type) { return openttd_rust_script_industrytype_get_construction_cost(&GetRustScriptHostServices(), industry_type); }
+	static Money GetConstructionCost(IndustryType industry_type) { return openttd_rust_script_industrytype_get_construction_cost(industry_type); }
 
 	/**
 	 * Can you build this type of industry?
@@ -119,7 +119,7 @@ public:
 	 * @game build as long as the industry type can be built. (a NewGRF can for example
 	 * @game reject construction based on current year)
 	 */
-	static bool CanBuildIndustry(IndustryType industry_type) { return openttd_rust_script_industrytype_can_build_industry(&GetRustScriptHostServices(), industry_type) != 0; }
+	static bool CanBuildIndustry(IndustryType industry_type) { return openttd_rust_script_industrytype_can_build_industry(industry_type) != 0; }
 
 	/**
 	 * Can you prospect this type of industry?
@@ -135,7 +135,7 @@ public:
 	 * @game prospect as long as the industry type can be built. (a NewGRF can for
 	 * @game example reject construction based on current year)
 	 */
-	static bool CanProspectIndustry(IndustryType industry_type) { return openttd_rust_script_industrytype_can_prospect_industry(&GetRustScriptHostServices(), industry_type) != 0; }
+	static bool CanProspectIndustry(IndustryType industry_type) { return openttd_rust_script_industrytype_can_prospect_industry(industry_type) != 0; }
 
 	/**
 	 * Build an industry of the specified type.

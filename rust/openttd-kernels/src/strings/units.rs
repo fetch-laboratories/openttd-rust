@@ -15,9 +15,8 @@ use crate::control_codes::{
     SCC_VOLUME_SHORT, SCC_WEIGHT_LONG, SCC_WEIGHT_SHORT,
 };
 use crate::openttd::GameMode;
-use crate::services::shared;
 use crate::services_assert::native_assert;
-use crate::settings_type::SettingAddresses;
+use crate::settings_type::settings_game;
 use crate::strings_type::StringID;
 use crate::strings_type::StringParameterData::Integer;
 use crate::table::strings::{
@@ -254,20 +253,19 @@ fn packed_vehicle_type(arg: u64) -> VehicleType {
 /// `GetVelocityUnits`: get the correct velocity units depending on the vehicle type and whether
 /// we're using real-time units.
 fn get_velocity_units(r#type: VehicleType) -> Units {
-    let shared = shared();
-    let settings = shared.settings();
+    let locale = &settings_game().locale;
     let setting = usize::from(
         if r#type == VehicleType::VEH_SHIP || r#type == VehicleType::VEH_AIRCRAFT {
-            settings.units_velocity_nautical()
+            locale.units_velocity_nautical.get()
         } else {
-            settings.units_velocity()
+            locale.units_velocity.get()
         },
     );
 
     native_assert!(setting < UNITS_VELOCITY_CALENDAR.len());
     native_assert!(setting < UNITS_VELOCITY_REALTIME.len());
 
-    if using_wallclock_units(shared.clock(), false) {
+    if using_wallclock_units(false) {
         return UNITS_VELOCITY_REALTIME[setting];
     }
 
@@ -327,13 +325,13 @@ fn convert_display_speed_to_kmhish_speed(speed: u32, r#type: VehicleType) -> u32
 }
 
 /// `_units_weight[_settings_game.locale.units_weight]`.
-pub(super) fn units_weight(settings: &SettingAddresses) -> UnitsLong {
-    UNITS_WEIGHT[usize::from(settings.units_weight())]
+pub(super) fn units_weight() -> UnitsLong {
+    UNITS_WEIGHT[usize::from(settings_game().locale.units_weight.get())]
 }
 
 /// `_units_volume[_settings_game.locale.units_volume]`.
-pub(super) fn units_volume(settings: &SettingAddresses) -> UnitsLong {
-    UNITS_VOLUME[usize::from(settings.units_volume())]
+pub(super) fn units_volume() -> UnitsLong {
+    UNITS_VOLUME[usize::from(settings_game().locale.units_volume.get())]
 }
 
 impl Units {
@@ -376,26 +374,25 @@ fn format_unit(builder: &mut Vec<u8>, string: StringID, value: i64, decimal_plac
 
 /// The codes of `FormatString` that print `arg` in a unit of the settings.
 pub(super) fn format_units(builder: &mut Vec<u8>, b: u32, arg: i64) {
-    let shared = shared();
-    let settings = shared.settings();
+    let locale = &settings_game().locale;
     match b {
         // {FORCE}
         SCC_FORCE => {
-            let setting = usize::from(settings.units_force());
+            let setting = usize::from(locale.units_force.get());
             native_assert!(setting < UNITS_FORCE.len());
             UNITS_FORCE[setting].format(builder, arg);
         }
 
         // {HEIGHT}
         SCC_HEIGHT => {
-            let setting = usize::from(settings.units_height());
+            let setting = usize::from(locale.units_height.get());
             native_assert!(setting < UNITS_HEIGHT.len());
             UNITS_HEIGHT[setting].format(builder, arg);
         }
 
         // {POWER}
         SCC_POWER => {
-            let setting = usize::from(settings.units_power());
+            let setting = usize::from(locale.units_power.get());
             native_assert!(setting < UNITS_POWER.len());
             UNITS_POWER[setting].format(builder, arg);
         }
@@ -403,7 +400,7 @@ pub(super) fn format_units(builder: &mut Vec<u8>, b: u32, arg: i64) {
         // {POWER_TO_WEIGHT}
         SCC_POWER_TO_WEIGHT => {
             let setting =
-                usize::from(settings.units_power()) * 3 + usize::from(settings.units_weight());
+                usize::from(locale.units_power.get()) * 3 + usize::from(locale.units_weight.get());
             native_assert!(setting < UNITS_POWER_TO_WEIGHT.len());
             UNITS_POWER_TO_WEIGHT[setting].format(builder, arg);
         }
@@ -421,8 +418,8 @@ pub(super) fn format_units(builder: &mut Vec<u8>, b: u32, arg: i64) {
 
         // {VOLUME_SHORT}, {VOLUME_LONG}
         SCC_VOLUME_SHORT | SCC_VOLUME_LONG => {
-            native_assert!(usize::from(settings.units_volume()) < UNITS_VOLUME.len());
-            let x = units_volume(settings);
+            native_assert!(usize::from(locale.units_volume.get()) < UNITS_VOLUME.len());
+            let x = units_volume();
             if b == SCC_VOLUME_SHORT {
                 x.format_short(builder, arg);
             } else {
@@ -432,8 +429,8 @@ pub(super) fn format_units(builder: &mut Vec<u8>, b: u32, arg: i64) {
 
         // {WEIGHT_SHORT}, {WEIGHT_LONG}
         SCC_WEIGHT_SHORT | SCC_WEIGHT_LONG => {
-            native_assert!(usize::from(settings.units_weight()) < UNITS_WEIGHT.len());
-            let x = units_weight(settings);
+            native_assert!(usize::from(locale.units_weight.get()) < UNITS_WEIGHT.len());
+            let x = units_weight();
             if b == SCC_WEIGHT_SHORT {
                 x.format_short(builder, arg);
             } else {
@@ -443,7 +440,7 @@ pub(super) fn format_units(builder: &mut Vec<u8>, b: u32, arg: i64) {
 
         _ => {
             let newgame = crate::session::game_mode() == GameMode::GM_MENU;
-            let realtime = usize::from(using_wallclock_units(shared.clock(), newgame));
+            let realtime = usize::from(using_wallclock_units(newgame));
             let units = match b {
                 // {UNITS_DAYS_OR_SECONDS}
                 SCC_UNITS_DAYS_OR_SECONDS => UNITS_TIME_DAYS_OR_SECONDS,

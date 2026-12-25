@@ -69,13 +69,6 @@ thread_local! {
     static FINANCE_POOL: Cell<*mut crate::test_kit::TestCompanies> = const { Cell::new(std::ptr::null_mut()) };
     /// The shared table's company pool: company 0 while a test makes it valid.
     static VALID_POOL: Cell<*mut crate::test_kit::TestCompanies> = const { Cell::new(std::ptr::null_mut()) };
-    static CLIMATE: Cell<u8> = const { Cell::new(0) };
-    static PLACER: Cell<u8> = const { Cell::new(1) };
-    static EXTRA: Cell<u8> = const { Cell::new(2) };
-    static FREEFORM: Cell<bool> = const { Cell::new(false) };
-    static HEIGHT_LIMIT: Cell<u8> = const { Cell::new(15) };
-    static AUTHORITY: Cell<u8> = const { Cell::new(20) };
-    static SNOW_LINE: Cell<u8> = const { Cell::new(4) };
     static COMMANDS: Cell<*const CommandServices> = const { Cell::new(std::ptr::null()) };
 }
 /// Log the draws since the last event, then `event`.
@@ -104,6 +97,7 @@ impl Drop for TestMap {
     }
 }
 pub(crate) fn install(log_x: u32, kind: TileType, assertions: bool) -> TestMap {
+    set_settings();
     let mut map = crate::map_func::fixture::TestMap::with_assertions(log_x, log_x, assertions);
     map.fill_tile_type(kind);
     BASE.set(map.base_mut_ptr());
@@ -220,22 +214,24 @@ fn window_call(effect: &crate::window_func::testing::Effect) {
     }
 }
 
-fn settings() -> &'static crate::settings_type::SettingAddresses {
-    Box::leak(Box::new(crate::settings_type::SettingAddresses {
-        landscape: CLIMATE.with(Cell::as_ptr).cast_const(),
-        tree_placer: PLACER.with(Cell::as_ptr).cast_const(),
-        extra_tree_placement: EXTRA.with(Cell::as_ptr).cast_const(),
-        freeform_edges: FREEFORM.with(Cell::as_ptr).cast_const(),
-        map_height_limit: HEIGHT_LIMIT.with(Cell::as_ptr).cast_const(),
-        dist_local_authority: AUTHORITY.with(Cell::as_ptr).cast_const(),
-        snow_line_height: SNOW_LINE.with(Cell::as_ptr).cast_const(),
-        ..crate::settings_type::SettingAddresses::NULL
-    }))
+/// The game settings the tree tests start from.
+fn set_settings() {
+    let settings = settings_game();
+    settings
+        .game_creation
+        .tree_placer
+        .set(TreePlacer::TP_ORIGINAL);
+    settings.game_creation.snow_line_height.set(4);
+    settings
+        .construction
+        .extra_tree_placement
+        .set(ExtraTreePlacement::ETP_SPREAD_ALL);
+    settings.construction.map_height_limit.set(15);
+    settings.economy.dist_local_authority.set(20);
 }
 pub(crate) fn shared() -> &'static Services {
     let fixture = crate::services::fixture();
     Box::leak(Box::new(Services {
-        settings: settings(),
         movement: Box::leak(Box::new(crate::movement::MovementServices {
             ..crate::test_tables::MOVEMENT
         })),
@@ -429,7 +425,7 @@ fn counter_full_byte_and_scale_domain() {
 #[test]
 fn tile_add_wrap_reads_freeform_edges() {
     let _map = install(6, TileType::MP_CLEAR, true);
-    FREEFORM.set(true);
+    settings_game().construction.freeform_edges.set(true);
     let w = World::new(shared());
     assert_eq!(
         tile_add_wrap(&w, TileIndex::from_base(65), -1, 0),
@@ -443,7 +439,7 @@ fn tile_add_wrap_reads_freeform_edges() {
         tile_add_wrap(&w, TileIndex::from_base(65), 62, 0),
         TileIndex::INVALID_TILE
     );
-    FREEFORM.set(false);
+    settings_game().construction.freeform_edges.set(false);
     assert_eq!(
         tile_add_wrap(&w, TileIndex::from_base(65), -1, 0),
         TileIndex::from_base(64)
@@ -598,7 +594,7 @@ fn arctic_loop_uses_configured_snow_line() {
     );
     assert_eq!(fields(TileIndex::from_base(65)), before);
     // Below the snow line, snow turns back into grass.
-    SNOW_LINE.set(10);
+    settings_game().game_creation.snow_line_height.set(10);
     tile_loop_trees(&c, &World::new(c.s).types, TileIndex::from_base(65), &s, 0);
     assert_eq!(
         events(),
@@ -613,7 +609,7 @@ fn arctic_loop_uses_configured_snow_line() {
             )
         )]
     );
-    SNOW_LINE.set(4);
+    settings_game().game_creation.snow_line_height.set(4);
 }
 
 // Script APIs cannot request explicit tree types, diagonal rectangles, or editor
@@ -626,7 +622,10 @@ fn explicit_editor_planting_and_diagonal_iterator_request() {
     let _map = install(6, TileType::MP_VOID, true);
     clear(TileIndex::from_base(1), ClearGround::CLEAR_GRASS, 3);
     clear(TileIndex::from_base(2), ClearGround::CLEAR_GRASS, 3);
-    CLIMATE.set(LandscapeType::Tropic.to_underlying());
+    settings_game()
+        .game_creation
+        .landscape
+        .set(LandscapeType::Tropic);
     // The diagonal from corner 2 to corner 1 starts at 2; the orthogonal area would
     // start at 1.
     plant(
@@ -663,7 +662,10 @@ fn explicit_editor_planting_and_diagonal_iterator_request() {
             }
         );
     }
-    CLIMATE.set(0);
+    settings_game()
+        .game_creation
+        .landscape
+        .set(crate::landscape_type::LandscapeType::from_underlying(0));
     set_mode(saved);
 }
 
@@ -690,7 +692,10 @@ fn explicit_tree_type_checks_and_wrong_tropical_zone() {
         TreeType::from_underlying(255),
         false,
     );
-    CLIMATE.set(LandscapeType::Tropic.to_underlying());
+    settings_game()
+        .game_creation
+        .landscape
+        .set(LandscapeType::Tropic);
     plant(
         &trees(),
         DoCommandFlags::from_base(0),
@@ -707,7 +712,10 @@ fn explicit_tree_type_checks_and_wrong_tropical_zone() {
             Event::Error(STR_ERROR_TREE_WRONG_TERRAIN_FOR_TREE_TYPE.base()),
         ]
     );
-    CLIMATE.set(0);
+    settings_game()
+        .game_creation
+        .landscape
+        .set(crate::landscape_type::LandscapeType::from_underlying(0));
     set_mode(saved);
 }
 
@@ -721,7 +729,10 @@ fn non_coast_water_reports_water_before_bridge_and_zone() {
             | 0x04
             | TropicZone::TROPICZONE_DESERT.to_underlying();
     });
-    CLIMATE.set(LandscapeType::Tropic.to_underlying());
+    settings_game()
+        .game_creation
+        .landscape
+        .set(LandscapeType::Tropic);
     plant(
         &trees(),
         DoCommandFlags::from_base(0),
@@ -734,7 +745,10 @@ fn non_coast_water_reports_water_before_bridge_and_zone() {
         events(),
         [Event::Error(STR_ERROR_CAN_T_BUILD_ON_WATER.base())]
     );
-    CLIMATE.set(0);
+    settings_game()
+        .game_creation
+        .landscape
+        .set(crate::landscape_type::LandscapeType::from_underlying(0));
     set_mode(saved);
 }
 
@@ -1103,7 +1117,10 @@ fn planting_a_tile_of_another_type_is_not_reached() {
 fn an_unknown_tree_placer_is_not_reached() {
     crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
     let _map = install(6, TileType::MP_TREES, true);
-    PLACER.set(3);
+    settings_game()
+        .game_creation
+        .tree_placer
+        .set(TreePlacer::testing(3));
     generate_trees(&trees());
 }
 
@@ -1421,13 +1438,13 @@ fn a_tree_group_off_the_map_still_draws() {
     let r#type = TreeType::from_underlying(0);
     let offsets = [(-3, 0), (0, -2), (-1, 0), (0, -1), (1, 1)];
     for (freeform, planted) in [(true, 1), (false, 3)] {
-        FREEFORM.set(freeform);
+        settings_game().construction.freeform_edges.set(freeform);
         assert_eq!(
             group(&c, xy(1, 1), r#type, [0x7929_5869, 0xB7CB_09AE], &offsets).0,
             planted
         );
     }
-    FREEFORM.set(false);
+    settings_game().construction.freeform_edges.set(false);
     // 512 * 2^24 is 0 in 32 bits: the offset is -2^24, not 0.
     INTERACTIVE.set(0x0002_FFFF, 0x0002_FFFF);
     assert_eq!(place_group(&c, xy(10, 10), r#type, 1 << 24, 1, false), 0);

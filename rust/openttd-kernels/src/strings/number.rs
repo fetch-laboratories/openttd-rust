@@ -11,9 +11,11 @@ use super::{format_with, put_utf8};
 use crate::control_codes::{SCC_POP_COLOUR, SCC_PUSH_COLOUR, SCC_RED};
 use crate::currency::{CurrencySpecRef, get_currency};
 use crate::error_func::terminate;
+use crate::industrytype::NativeVec;
 use crate::math::power_of_ten;
-use crate::services::{ByteSpan, shared};
+use crate::services::ByteSpan;
 use crate::services_assert::{native_assert, not_reached};
+use crate::settings_type::settings_game;
 use crate::strings_type::StringID;
 use crate::strings_type::StringParameterData::{self, Integer};
 use crate::table::strings::{
@@ -23,6 +25,7 @@ use crate::table::strings::{
 };
 use crate::timer_game_calendar::{CalendarDate, YearMonthDay, convert_date_to_ymd};
 use openttd_core::string_type::NBSP;
+use std::cell::Cell;
 use std::io::Write;
 
 /// A text of the settings or of a currency.
@@ -34,6 +37,16 @@ fn text<'a>(span: ByteSpan) -> &'a [u8] {
     // SAFETY: The parent module's contract: no setting and no currency changes while a string is
     // formatted, and no caller keeps the borrow past its own use.
     unsafe { span.bytes() }
+}
+
+/// The text of a separator setting, until the setting changes.
+#[expect(
+    unsafe_code,
+    reason = "views a setting's text in place (the settings' contract)"
+)]
+fn setting_text(setting: &Cell<NativeVec<u8>>) -> ByteSpan {
+    // SAFETY: The contract of `settings_type.rs`: the borrow ends with the statement.
+    ByteSpan::of(unsafe { &*setting.as_ptr() }.as_slice())
 }
 
 /// The separator of the settings, or without one that of the language pack.
@@ -64,7 +77,7 @@ fn header() -> &'static crate::language::LanguagePackHeader {
 /// `GetDecimalSeparator`.
 fn get_decimal_separator() -> &'static [u8] {
     separator(
-        (shared().digit_decimal_separator)(),
+        setting_text(&settings_game().locale.digit_decimal_separator),
         &header().digit_decimal_separator,
     )
 }
@@ -113,7 +126,7 @@ fn format_number(builder: &mut Vec<u8>, number: i64, separator: &[u8]) {
 /// `FormatCommaNumber`.
 pub(super) fn format_comma_number(builder: &mut Vec<u8>, number: i64) {
     let separator = separator(
-        (shared().digit_group_separator)(),
+        setting_text(&settings_game().locale.digit_group_separator),
         &header().digit_group_separator,
     );
     format_number(builder, number, separator);
@@ -290,10 +303,9 @@ pub(super) fn format_generic_currency(
         }
     }
 
-    let shared = shared();
-    let mut setting = (shared.digit_group_separator_currency)();
+    let mut setting = setting_text(&settings_game().locale.digit_group_separator_currency);
     if setting.size == 0 {
-        setting = get_currency(shared).separator();
+        setting = get_currency().separator();
     }
     let separator = separator(setting, &header().digit_group_separator_currency);
     format_number(builder, number, separator);

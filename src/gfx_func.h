@@ -66,7 +66,7 @@ extern bool _screen_disable_anim;   ///< Disable palette animation (important fo
 
 extern std::vector<Dimension> _resolutions;
 extern Dimension _cur_resolution;
-extern Palette _cur_palette; ///< Current palette
+extern "C" Palette _cur_palette; ///< Current palette
 
 void HandleToolbarHotkey(int hotkey);
 void HandleKeypress(uint keycode, char32_t key);

@@ -50,7 +50,7 @@ public:
 
 	Sprite *Encode(SpriteType sprite_type, const SpriteLoader::SpriteCollection &sprite, SpriteAllocator &allocator) override
 	{
-		OpenTTDSpriteAllocator rust_allocator{.context = &allocator, .allocate = [](void *context, size_t size) noexcept -> void * { return static_cast<SpriteAllocator *>(context)->Allocate<void>(size); }};
+		OpenTTDSpriteAllocator rust_allocator = RustSpriteAllocator(allocator);
 		return openttd_rust_blitter_encode(this->kind, to_underlying(sprite_type), &sprite, &rust_allocator);
 	}
 

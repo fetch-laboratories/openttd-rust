@@ -481,13 +481,17 @@ static void Numbers()
 	Assign(_currency_specs[locale.currency].separator, "~");
 	currency("own-separator");
 	{
-		AutoRestoreBackup decimal(locale.digit_decimal_separator, std::string{"dec"});
-		AutoRestoreBackup group(locale.digit_group_separator, std::string{"\xC2\xA0"});
-		AutoRestoreBackup group_currency(locale.digit_group_separator_currency, std::string{"a longer separator than a short string"});
+		const std::string decimal{Text(locale.digit_decimal_separator)}, group{Text(locale.digit_group_separator)}, group_currency{Text(locale.digit_group_separator_currency)};
+		Assign(locale.digit_decimal_separator, "dec");
+		Assign(locale.digit_group_separator, "\xC2\xA0");
+		Assign(locale.digit_group_separator_currency, "a longer separator than a short string");
 		currency("separators");
 		Row("separators", SCC_COMMA, VALUES);
 		Row("separators bytes", SCC_BYTES, bytes);
 		Crafted("separators-decimal", Code(SCC_DECIMAL), uint64_t{1234567}, 3);
+		Assign(locale.digit_decimal_separator, decimal);
+		Assign(locale.digit_group_separator, group);
+		Assign(locale.digit_group_separator_currency, group_currency);
 	}
 	Assign(_currency_specs[locale.currency].separator, "");
 }

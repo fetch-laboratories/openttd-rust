@@ -11,7 +11,6 @@
 #include "command_post_ffi.h"
 #include "environment_services.h"
 #include "services_ffi.h"
-#include "environment_table.h"
 #include "shared_services_table.h"
 #include "pbs_ffi.h"
 #include "movement_ffi.h"
@@ -96,12 +95,6 @@
 ScopeResolver *ResolverObject::GetScope(VarSpriteGroupScope scope, uint8_t relative) { return RustResolverBaseScope(this, scope, relative); }
 
 
-const OpenTTDEnvironmentServices &GetRustEnvironmentServices() noexcept
-{
-	static const OpenTTDEnvironmentServices services{.freeform_edges = OpenTTDFreeformEdges};
-	return services;
-}
-
 static SnowLine *CreateSnowLine() noexcept { return new SnowLine(); }
 static void DestroySnowLine(SnowLine *record) noexcept { delete record; }
 
@@ -130,7 +123,6 @@ static void RustBadVariantAccess() noexcept
 
 constinit const OpenTTDSharedServices _rust_shared_services{
 	/* Tables of other owners. */
-	.clock = []() noexcept { return &GetRustClockServices(); },
 	.command_post = GetRustCommandPostServices,
 	.company_identity = []() noexcept { return &GetRustCompanyIdentityServices(); },
 	.map = &_rust_map,
@@ -148,9 +140,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.local_company = RustLocalCompanyID,
 	.set_local_company_id = [](uint8_t company) noexcept { _local_company = CompanyID(company); },
 	/* Game state and settings, read as values. */
-	.digit_decimal_separator = []() noexcept { return RustByteSpan(_settings_game.locale.digit_decimal_separator); },
-	.digit_group_separator = []() noexcept { return RustByteSpan(_settings_game.locale.digit_group_separator); },
-	.digit_group_separator_currency = []() noexcept { return RustByteSpan(_settings_game.locale.digit_group_separator_currency); },
 	.revision = []() noexcept {
 		static const OpenTTDRevision revision{
 			.newgrf_version = _openttd_newgrf_version,
@@ -217,12 +206,10 @@ const OpenTTDSharedServices &GetRustSharedServices() noexcept
 #include "abi-visit-OpenTTDPbsServices.hpp"
 #include "abi-visit-OpenTTDScheduleServices.hpp"
 #include "abi-visit-OpenTTDLiveGraphServices.hpp"
-#include "abi-visit-OpenTTDEnvironmentServices.hpp"
 extern bool CheckAbi_command_services();
 bool CheckAbi_services()
 {
 	return AbiServicesComplete(GetPbsServices()) && AbiServicesComplete(GetRustLiveGraphServices()) &&
-		AbiServicesComplete(GetRustEnvironmentServices()) &&
 		AbiServicesComplete(GetRustSharedServices()) &&
 		AbiServicesComplete(GetRustSharedServices().snow_line_support) &&
 		AbiServicesComplete(LinkGraphSchedule::services) &&

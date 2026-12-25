@@ -198,16 +198,6 @@ impl ByteSpan {
 pub(crate) use crate::game_state::{ffi_slice, ffi_slice_mut};
 pub(crate) use crate::services_assert::shared;
 
-crate::abi::service_table! {
-    fn abi_service_table;
-    /// Canonical immutable world settings shared by owner tables.
-    #[derive(Clone, Copy)]
-    "OpenTTDEnvironmentServices" ["environment"] => pub struct EnvironmentServices {
-        /// Construction freeform edges.
-        pub freeform_edges: extern "C" fn() -> bool,
-    }
-}
-
 /// Immutable call table supplied by the game (or isolated test world).
 ///
 /// No global registration or game symbol imports are needed by standalone Cargo binaries.
@@ -219,9 +209,6 @@ crate::abi::service_table! {
 #[derive(Clone, Copy)]
 pub struct Services {
     // Tables of other owners.
-    /// `GetRustClockServices`: the clock table, resolved lazily to avoid native static-init
-    /// cycles.
-    pub clock: extern "C" fn() -> *const crate::timer_game_common::ClockServices,
     /// `GetRustCommandPostServices`: the command post table.
     pub command_post: extern "C" fn() -> &'static crate::command_post::Services,
     /// `GetRustCompanyIdentityServices`: the company identity table, resolved lazily to avoid
@@ -258,12 +245,6 @@ pub struct Services {
     /// `_local_company = company`.
     pub set_local_company_id: extern "C" fn(u8),
     // Game state, read as values.
-    /// `_settings_game.locale.digit_decimal_separator`, until it is set.
-    pub digit_decimal_separator: extern "C" fn() -> ByteSpan,
-    /// `_settings_game.locale.digit_group_separator`, until it is set.
-    pub digit_group_separator: extern "C" fn() -> ByteSpan,
-    /// `_settings_game.locale.digit_group_separator_currency`, until it is set.
-    pub digit_group_separator_currency: extern "C" fn() -> ByteSpan,
     /// The variables of `rev.h`: a record constant for the process, read through
     /// [`crate::rev::revision`]. It retires with the generated `rev.cpp`.
     pub revision: extern "C" fn() -> *const crate::rev::RevisionVariables,
@@ -354,23 +335,13 @@ impl Services {
         unsafe { &*self.settings }
     }
 
-    /// The clock table.
-    #[expect(
-        unsafe_code,
-        reason = "a reference to the process-lifetime clock table"
-    )]
-    pub(crate) fn clock(&self) -> &'static crate::timer_game_common::ClockServices {
-        // SAFETY: The module's contract: C++ returns the process-lifetime table.
-        unsafe { &*(self.clock)() }
-    }
-
     /// The vehicle table.
     #[expect(
         unsafe_code,
         reason = "a reference to the process-lifetime vehicle table"
     )]
     pub(crate) fn vehicles(&self) -> &'static crate::vehicle::VehicleServices {
-        // SAFETY: As `clock`.
+        // SAFETY: The module's contract: C++ returns the process-lifetime table.
         unsafe { &*(self.vehicles)() }
     }
 
@@ -440,7 +411,6 @@ crate::abi::layouts! {
     };
     "OpenTTDSharedServices" ["probe"] => crate::services::Services {
         // Tables of other owners.
-        clock,
         command_post,
         company_identity,
         map,
@@ -458,9 +428,6 @@ crate::abi::layouts! {
         local_company,
         set_local_company_id,
         // Game state, read as values.
-        digit_decimal_separator,
-        digit_group_separator,
-        digit_group_separator_currency,
         revision,
         // Map reads and writes.
         apply_foundation,
@@ -498,20 +465,11 @@ crate::abi::layouts! {
     };
 }
 
-/// The catalog of a standalone fixture: the snow line's fallback height and the eight
-/// zeroed/`false` settings that `fixture()` previously returned from callbacks.
+/// The client settings of a standalone fixture.
 #[cfg(test)]
 const FIXTURE_SETTINGS: crate::settings_type::SettingAddresses =
     crate::settings_type::SettingAddresses {
-        autoslope: &false,
-        build_on_slopes: &false,
         disaster_sound: &false,
-        forbid_90_deg: &false,
-        plane_crashes: &0,
-        plane_speed: &0,
-        service_at_helipad: &false,
-        snow_line_height: &0,
-        station_serve_neutral: &false,
         ..crate::settings_type::SettingAddresses::NULL
     };
 /// Standalone test table: queries return zero and writes do nothing.
@@ -521,9 +479,6 @@ const FIXTURE_SETTINGS: crate::settings_type::SettingAddresses =
 pub fn fixture() -> Services {
     extern "C" fn tile(_: u32) {}
     extern "C" fn tile_offset(_: u32, _: i32) {}
-    extern "C" fn no_separator() -> ByteSpan {
-        ByteSpan::EMPTY
-    }
     extern "C" fn play_sound(_: u32, _: u16) {}
     extern "C" fn apply_foundation(
         _: crate::slope_type::Foundation,
@@ -536,7 +491,6 @@ pub fn fixture() -> Services {
     }
     Services {
         // Tables of other owners.
-        clock: crate::test_tables::unreachable0,
         command_post: crate::test_tables::unreachable0,
         company_identity: crate::test_kit::no_companies,
         map: crate::map_func::fixture::statics(),
@@ -558,9 +512,6 @@ pub fn fixture() -> Services {
         local_company,
         set_local_company_id: crate::test_tables::unreachable1,
         // Game state, read as values.
-        digit_decimal_separator: no_separator,
-        digit_group_separator: no_separator,
-        digit_group_separator_currency: no_separator,
         revision: crate::test_tables::unreachable0,
         // Map reads and writes.
         apply_foundation,

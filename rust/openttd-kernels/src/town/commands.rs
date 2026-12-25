@@ -22,6 +22,7 @@ use crate::script_event_types::ScriptEvent;
 use crate::script_object::PackCommand;
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, Cost, Services};
 use crate::services_assert::native_check;
+use crate::settings_type::settings_game;
 use crate::slope_func::is_steep_slope;
 use crate::station_type::StationFacility;
 use crate::strings_func::{get_encoded_string, get_string};
@@ -48,18 +49,8 @@ crate::abi::service_table! {
     "OpenTTDTownCommandServices" ["town_command"] => pub struct CommandServices {
         /// Whether the game asserts.
         pub assertions: bool,
-        /// `_settings_game.economy.bribe`.
-        pub bribe: extern "C" fn() -> bool,
-        /// The clock table.
-        pub clock: *const crate::timer_game_common::ClockServices,
-        /// `_settings_game.economy.exclusive_rights`.
-        pub exclusive_rights: extern "C" fn() -> bool,
         /// The founding table.
         pub founding: *const FoundingServices,
-        /// `_settings_game.economy.fund_buildings`.
-        pub fund_buildings: extern "C" fn() -> bool,
-        /// `_settings_game.economy.fund_roads`.
-        pub fund_roads: extern "C" fn() -> bool,
         /// `InvalidateWindowData(WC_TOWN_VIEW, town)`.
         pub invalidate_view: extern "C" fn(u16),
         /// The object table.
@@ -148,11 +139,6 @@ struct Commands<'a> {
     world: OnceCell<crate::map_func::World<'a>>,
 }
 impl<'a> Commands<'a> {
-    /// `TimerGameEconomy::UsingWallclockUnits()`.
-    fn using_wallclock_units(&self) -> bool {
-        // SAFETY: The clock table is immutable for the process lifetime.
-        (unsafe { &*self.s.clock }.using_wallclock_units)(false)
-    }
     unsafe fn new(s: &'a CommandServices) -> Self {
         // SAFETY: Immutable tables live for the complete synchronous call.
         let f = unsafe { &*s.founding };
@@ -241,18 +227,18 @@ impl<'a> Commands<'a> {
         // Spectators and unwanted have no options.
         if cid != CompanyID::COMPANY_SPECTATOR
             // SAFETY: The town record's contract: a live town; one field-sized read.
-            && !((self.s.bribe)() && unsafe { (*t).unwanted[usize::from(cid.base())] } != 0)
+            && !(settings_game().economy.bribe.get() && unsafe { (*t).unwanted[usize::from(cid.base())] } != 0)
         {
             // Actions worth more than this are not able to be performed.
             // SAFETY: Canonical resolver returns a live owner or null as GetAvailableMoney permits.
             let c = unsafe { &*self.f.command };
-            let avail = crate::company::get_available_money(c.shared, c.finance, cid);
+            let avail = crate::company::get_available_money(c.finance, cid);
             // Check the action bits for validity and if they are valid add them.
             for cur in TownAction::range(TownAction::AdvertiseSmall, TownAction::End) {
                 // Is the company prohibited from bribing?
                 if cur == TownAction::Bribe {
                     // Company can't bribe if setting is disabled.
-                    if !(self.s.bribe)() {
+                    if !settings_game().economy.bribe.get() {
                         continue;
                     }
                     // Company can bribe if another company has exclusive transport rights,
@@ -276,16 +262,17 @@ impl<'a> Commands<'a> {
                 // Is the company not able to buy exclusive rights?
                 if cur == TownAction::BuyRights
                     // SAFETY: The town record's contract: a live town; one field-sized read.
-                    && (!(self.s.exclusive_rights)() || unsafe { (*t).exclusive_counter } != 0)
+                    && (!settings_game().economy.exclusive_rights.get() || unsafe { (*t).exclusive_counter } != 0)
                 {
                     continue;
                 }
                 // Is the company not able to fund buildings?
-                if cur == TownAction::FundBuildings && !(self.s.fund_buildings)() {
+                if cur == TownAction::FundBuildings && !settings_game().economy.fund_buildings.get()
+                {
                     continue;
                 }
                 // Is the company not able to fund local road reconstruction?
-                if cur == TownAction::RoadRebuild && !(self.s.fund_roads)() {
+                if cur == TownAction::RoadRebuild && !settings_game().economy.fund_roads.get() {
                     continue;
                 }
                 // Is the company not able to build a statue?
@@ -1150,7 +1137,7 @@ impl Commands<'_> {
             // Perform the "local road reconstruction" town action (`TownActionRoadRebuild`).
             TownAction::RoadRebuild => {
                 // Check if the company is allowed to fund new roads.
-                if !(self.s.fund_roads)() {
+                if !settings_game().economy.fund_roads.get() {
                     self.error(out);
                     return false;
                 }
@@ -1162,7 +1149,7 @@ impl Commands<'_> {
                     }
 
                     town_action_road_rebuild_news(
-                        self.using_wallclock_units(),
+                        crate::timer_game_economy::using_wallclock_units(false),
                         current_company(),
                         super::index(t),
                     );
@@ -1176,7 +1163,7 @@ impl Commands<'_> {
             // Perform the "fund new buildings" town action (`TownActionFundBuildings`).
             TownAction::FundBuildings => {
                 // Check if it's allowed to buy the rights.
-                if !(self.s.fund_buildings)() {
+                if !settings_game().economy.fund_buildings.get() {
                     self.error(out);
                     return false;
                 }
@@ -1191,8 +1178,9 @@ impl Commands<'_> {
             // Perform the "buy exclusive transport rights" town action (`TownActionBuyRights`).
             TownAction::BuyRights => {
                 // Check if it's allowed to buy the rights.
-                // SAFETY: The town record's contract: a live town; one field-sized read.
-                if !(self.s.exclusive_rights)() || unsafe { (*t).exclusivity } != CompanyID::Invalid
+                if !settings_game().economy.exclusive_rights.get()
+                    // SAFETY: The town record's contract: a live town; one field-sized read.
+                    || unsafe { (*t).exclusivity } != CompanyID::Invalid
                 {
                     self.error(out);
                     return false;
@@ -1219,7 +1207,7 @@ impl Commands<'_> {
                     // SAFETY: The process-lifetime command and company tables.
                     let company = unsafe { &*((*self.f.command).company)() };
                     town_action_buy_rights_news(
-                        self.using_wallclock_units(),
+                        crate::timer_game_economy::using_wallclock_units(false),
                         crate::company::CompanyRef::get(company, current),
                         current,
                         super::index(t),
@@ -1333,7 +1321,7 @@ pub(super) unsafe fn town_post_destructor(s: &CommandServices) {
 pub(super) mod fixture {
     use super::{CommandServices, FoundingServices, Services};
     use crate::test_kit::leak;
-    use crate::test_tables::{self as tables, unreachable0};
+    use crate::test_tables as tables;
     use std::cell::Cell;
     use std::ptr;
 
@@ -1365,7 +1353,6 @@ pub(super) mod fixture {
             cost,
             command: leak(tables::COMMANDS),
             train: leak(tables::TRAIN_LEAVES),
-            crossing_with_competitor: unreachable0,
         });
         ROAD.set(leak(crate::road_cmd::RoadCommandServices {
             rail_commands: rail,

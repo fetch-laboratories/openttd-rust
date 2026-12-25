@@ -21,12 +21,9 @@
 static_assert(GLS_FILESCAN == 0 && GLS_SAFETYSCAN == 1 && GLS_LABELSCAN == 2 && GLS_INIT == 3 && GLS_RESERVE == 4 && GLS_ACTIVATION == 5);
 static_assert(BASESET_DIR == 7 && NEWGRF_DIR == 8);
 static_assert(GCS_UNKNOWN == 0 && GCS_DISABLED == 1 && GCS_NOT_FOUND == 2 && GCS_INITIALISED == 3 && GCS_ACTIVATED == 4);
-/** LoadNewGRFFile's local std::optional<SpriteFile> fits the storage Rust keeps for it. */
-static_assert(sizeof(std::optional<SpriteFile>) <= sizeof(TemporarySpriteFile) && alignof(std::optional<SpriteFile>) <= alignof(TemporarySpriteFile));
 const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 {
 	static const OpenTTDGrfLoadingServices services{
-		.clocks = &GetRustClockServices(),
 		.engine = &GetRustEngineLoadingServices(),
 		.engines = &EngineServices(),
 		.finance = &GetRustCompanyFinanceServices(),
@@ -37,18 +34,9 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 		.stations = &GetStationDefinitionServices(),
 		.types = &GetRustTypeRegistryServices(),
 
-		.dup_sprite = [](SpriteID old_spr, SpriteID new_spr) noexcept { DupSprite(old_spr, new_spr); },
-		.get_container_version = [](const SpriteFile *f) noexcept { return f->GetContainerVersion(); },
-		.get_grf_sprite_offset = [](uint32_t id) noexcept { return GetGRFSpriteOffset(id); },
-		.load_next_sprite = [](SpriteID load_index, SpriteFile *file, uint32_t file_sprite_id) noexcept { return LoadNextSprite(load_index, *file, file_sprite_id); },
-		.read_grf_sprite_offsets = [](SpriteFile *f) noexcept { ReadGRFSpriteOffsets(*f); },
 		.set_unicode_glyph = [](FontSize size, char32_t key, SpriteID sprite) noexcept { SetUnicodeGlyph(size, key, sprite); },
-		.skip_sprite_data = [](SpriteFile *f, uint8_t type, uint16_t size) noexcept { return SkipSpriteData(*f, type, size); },
 
-		.close_temporary = [](TemporarySpriteFile *storage) noexcept { std::destroy_at(reinterpret_cast<std::optional<SpriteFile> *>(storage)); },
 		.game_loop_pause = []() noexcept { VideoDriver::GetInstance()->GameLoopPause(); },
-		.open_cached = [](const uint8_t *filename, size_t size, Subdirectory subdir, bool palette_remap) noexcept { return &OpenCachedSpriteFile({reinterpret_cast<const char *>(filename), size}, subdir, palette_remap); },
-		.open_temporary = [](const uint8_t *filename, size_t size, Subdirectory subdir, bool palette_remap, TemporarySpriteFile *storage) noexcept { return &**std::construct_at(reinterpret_cast<std::optional<SpriteFile> *>(storage), std::in_place, std::string_view{reinterpret_cast<const char *>(filename), size}, subdir, palette_remap); },
 		.update_newgrf_scan_status = [](uint32_t num, const uint8_t *name, size_t size) noexcept { UpdateNewGRFScanStatus(num, std::string{reinterpret_cast<const char *>(name), size}); },
 		.user_error = [](const uint8_t *data, size_t size) noexcept { UserError("{}", std::string_view{reinterpret_cast<const char *>(data), size}); },
 

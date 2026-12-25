@@ -4,7 +4,6 @@
 //! the clock table tells.
 
 use crate::math::clamp_to_i32;
-use crate::timer_game_common::ClockServices;
 use crate::timer_game_economy::{
     EconomyDate, EconomyTime, EconomyYear, YearMonthDay, convert_date_to_ymd, convert_ymd_to_date,
 };
@@ -26,30 +25,30 @@ pub(crate) fn is_valid_date(date: Date) -> bool {
 }
 
 /// `TimerGameEconomy::ConvertDateToYMD` of a valid date.
-fn to_ymd(clock: &ClockServices, date: Date) -> Option<YearMonthDay> {
-    is_valid_date(date).then(|| convert_date_to_ymd(clock, EconomyDate::from_base(date.0)))
+fn to_ymd(date: Date) -> Option<YearMonthDay> {
+    is_valid_date(date).then(|| convert_date_to_ymd(EconomyDate::from_base(date.0)))
 }
 
 /// The `DATE_INVALID` a getter returns as `SQInteger`.
 const INVALID: i64 = Date::DATE_INVALID.0 as i64;
 
 /// `ScriptDate::GetYear`: get the year of the given date.
-pub(crate) fn get_year(clock: &ClockServices, date: Date) -> i64 {
-    to_ymd(clock, date).map_or(INVALID, |ymd| i64::from(ymd.year.base()))
+pub(crate) fn get_year(date: Date) -> i64 {
+    to_ymd(date).map_or(INVALID, |ymd| i64::from(ymd.year.base()))
 }
 
 /// `ScriptDate::GetMonth`: get the month of the given date.
-pub(crate) fn get_month(clock: &ClockServices, date: Date) -> i64 {
-    to_ymd(clock, date).map_or(INVALID, |ymd| i64::from(ymd.month) + 1)
+pub(crate) fn get_month(date: Date) -> i64 {
+    to_ymd(date).map_or(INVALID, |ymd| i64::from(ymd.month) + 1)
 }
 
 /// `ScriptDate::GetDayOfMonth`: get the day (of the month) of the given date.
-pub(crate) fn get_day_of_month(clock: &ClockServices, date: Date) -> i64 {
-    to_ymd(clock, date).map_or(INVALID, |ymd| i64::from(ymd.day))
+pub(crate) fn get_day_of_month(date: Date) -> i64 {
+    to_ymd(date).map_or(INVALID, |ymd| i64::from(ymd.day))
 }
 
 /// `ScriptDate::GetDate`: get the date given a year, month and day of month.
-pub(crate) fn get_date(clock: &ClockServices, year: i64, month: i64, day_of_month: i64) -> Date {
+pub(crate) fn get_date(year: i64, month: i64, day_of_month: i64) -> Date {
     let (Ok(month @ 1..=12), Ok(day_of_month @ 1..=31)) =
         (u8::try_from(month), u8::try_from(day_of_month))
     else {
@@ -61,7 +60,7 @@ pub(crate) fn get_date(clock: &ClockServices, year: i64, month: i64, day_of_mont
         return Date::DATE_INVALID;
     }
 
-    Date(convert_ymd_to_date(clock, timer_year, month - 1, day_of_month).base())
+    Date(convert_ymd_to_date(timer_year, month - 1, day_of_month).base())
 }
 
 /// `ScriptDate::GetSystemTime`: get the time of the host system, in seconds since 1970-01-01.
@@ -90,37 +89,33 @@ pub extern "C" fn openttd_rust_script_date_get_current_date() -> Date {
 /// `ScriptDate::GetYear`.
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_date_get_year(clock: &ClockServices, date: Date) -> i64 {
-    get_year(clock, date)
+pub extern "C" fn openttd_rust_script_date_get_year(date: Date) -> i64 {
+    get_year(date)
 }
 
 /// `ScriptDate::GetMonth`.
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_date_get_month(clock: &ClockServices, date: Date) -> i64 {
-    get_month(clock, date)
+pub extern "C" fn openttd_rust_script_date_get_month(date: Date) -> i64 {
+    get_month(date)
 }
 
 /// `ScriptDate::GetDayOfMonth`.
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_date_get_day_of_month(
-    clock: &ClockServices,
-    date: Date,
-) -> i64 {
-    get_day_of_month(clock, date)
+pub extern "C" fn openttd_rust_script_date_get_day_of_month(date: Date) -> i64 {
+    get_day_of_month(date)
 }
 
 /// `ScriptDate::GetDate`.
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_date_get_date(
-    clock: &ClockServices,
     year: i64,
     month: i64,
     day_of_month: i64,
 ) -> Date {
-    get_date(clock, year, month, day_of_month)
+    get_date(year, month, day_of_month)
 }
 
 /// `ScriptDate::GetSystemTime`.

@@ -42,8 +42,11 @@ use crate::rail_type::{RailType, RailTypeLabel, RailTypes};
 use crate::road_type::{RoadTramType, RoadType, RoadTypeLabel};
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
-use crate::sprite_file_type::SpriteFile;
-use crate::sprite_file_type::SpriteFileRef;
+use crate::settings_type::settings_game;
+use crate::sprite_file_type::{SpriteFile, SpriteFileRef};
+use crate::spritecache::{
+    dup_sprite, open_cached_sprite_file, read_grf_sprite_offsets, skip_sprite_data,
+};
 use crate::sprites::{
     SPR_2CCMAP_BASE, SPR_FLAT_GRASS_TILE, SPR_ORIGINALSHORE_START, SPR_ROAD_DEPOT, SPR_SHORE_BASE,
     SPR_SLOPES_BASE, SPR_TRAMWAY_DEPOT_NO_TRACK, SPR_TRAMWAY_DEPOT_WITH_TRACK,
@@ -61,7 +64,6 @@ use crate::timer_game_economy::EconomyYear;
 use crate::timer_game_tick::{set_tick_counter, tick_counter};
 use crate::vehicle_type::VehicleType;
 use std::collections::BTreeMap;
-use std::mem::MaybeUninit;
 use std::ptr::{self, NonNull};
 
 /// `GrfProcessingState`: temporary data during loading of GRFs. The private `spritesets` is
@@ -98,13 +100,11 @@ crate::abi::layouts! {
     "OpenTTDGrfProcessingState" ["grf_loading"] => GrfProcessingState {
         stage, spriteid, file, grffile, grfconfig, nfo_line, skip_sprites, spritegroups
     };
-    "TemporarySpriteFile" ["grf_loading"] => TemporarySpriteFile { storage };
     "OpenTTDGrfLoadingServices" ["grf_loading"] => Services {
-        clocks, engine, engines, finance,
+        engine, engines, finance,
         generic, houses, industry, objects, stations, types,
-        dup_sprite, get_container_version, get_grf_sprite_offset, load_next_sprite,
-        read_grf_sprite_offsets, set_unicode_glyph, skip_sprite_data, close_temporary, game_loop_pause, open_cached,
-        open_temporary, update_newgrf_scan_status, user_error,
+        set_unicode_glyph,
+        game_loop_pause, update_newgrf_scan_status, user_error,
         display_opt, set_display_opt,
         add_badge_classes_to_configuration,
         industry_legend, linkstats_legend, snd_copy_to_pool,
@@ -328,8 +328,6 @@ static GRF_LINE_TO_ACTION6_SPRITE_OVERRIDE: GameState<BTreeMap<GRFLocation, Vec<
 /// C++ record the loader reads or writes, and one for each C++ body it calls.
 #[repr(C)]
 pub struct Services {
-    /// The clock table.
-    clocks: &'static crate::timer_game_common::ClockServices,
     /// The engine loading table.
     pub(crate) engine: *const crate::engine_loading::Services,
     /// The engine table, for `SetYearEngineAgingStops`.
@@ -349,37 +347,11 @@ pub struct Services {
     /// The type registry's table.
     pub(crate) types: *const crate::type_registry::Services,
 
-    /// `DupSprite(old_spr, new_spr)` (`spritecache.cpp`).
-    pub(crate) dup_sprite: extern "C" fn(SpriteID, SpriteID),
-    /// `SpriteFile::GetContainerVersion`.
-    pub(crate) get_container_version: extern "C" fn(*const SpriteFile) -> u8,
-    /// `GetGRFSpriteOffset(id)` (`spritecache.cpp`).
-    pub(crate) get_grf_sprite_offset: extern "C" fn(u32) -> usize,
-    /// `LoadNextSprite(load_index, file, file_sprite_id)` (`spritecache.cpp`).
-    pub(crate) load_next_sprite: extern "C" fn(SpriteID, *mut SpriteFile, u32) -> bool,
-    /// `ReadGRFSpriteOffsets` (`spritecache.cpp`).
-    pub(crate) read_grf_sprite_offsets: extern "C" fn(*mut SpriteFile),
     /// `SetUnicodeGlyph(size, key, sprite)` (`fontcache/spritefontcache.cpp`).
     pub(crate) set_unicode_glyph: extern "C" fn(FontSize, u32, SpriteID),
-    /// `SkipSpriteData` (`spritecache.cpp`).
-    pub(crate) skip_sprite_data: extern "C" fn(*mut SpriteFile, u8, u16) -> bool,
 
-    /// The destructor of the `std::optional<SpriteFile>` in `storage`, which `open_temporary`
-    /// filled.
-    close_temporary: extern "C" fn(*mut TemporarySpriteFile),
     /// `VideoDriver::GetInstance()->GameLoopPause()` (`video/video_driver.cpp`).
     game_loop_pause: extern "C" fn(),
-    /// `OpenCachedSpriteFile(filename, subdir, palette_remap)` (`spritecache.cpp`).
-    pub(crate) open_cached: extern "C" fn(*const u8, usize, Subdirectory, bool) -> *mut SpriteFile,
-    /// Construct a `std::optional<SpriteFile>` holding `SpriteFile(filename, subdir,
-    /// palette_remap)` in the caller's `storage`: the file.
-    open_temporary: extern "C" fn(
-        *const u8,
-        usize,
-        Subdirectory,
-        bool,
-        *mut TemporarySpriteFile,
-    ) -> *mut SpriteFile,
     /// `UpdateNewGRFScanStatus(num, name)` (`newgrf_gui.cpp`).
     update_newgrf_scan_status: extern "C" fn(u32, *const u8, usize),
     /// `UserError("{}", message)`, which does not return.
@@ -401,14 +373,6 @@ pub struct Services {
     pub(crate) snd_copy_to_pool: extern "C" fn(),
     /// `SortIndustryTypes` (`industry_gui.cpp`).
     sort_industries: extern "C" fn(),
-}
-
-/// Storage for the `std::optional<SpriteFile>` local of `LoadNewGRFFile`, which C++ checks
-/// is large and aligned enough. Only `open_temporary` and `close_temporary` touch its bytes.
-#[repr(C, align(16))]
-pub struct TemporarySpriteFile {
-    /// The optional's bytes.
-    storage: [MaybeUninit<u8>; 1024],
 }
 
 impl Services {
@@ -740,7 +704,10 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
 
     // Reset the industries structures
     unsafe {
-        crate::industry::definitions::reset(s.shared().settings().landscape(), &*s.industry);
+        crate::industry::definitions::reset(
+            settings_game().game_creation.landscape.get(),
+            &*s.industry,
+        );
     }
 
     // Reset the objects.
@@ -772,7 +739,10 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
     reset_new_grf_errors();
 
     // Set up the default cargo types
-    crate::cargo_registry::setup_cargo_for_climate(s.shared(), s.shared().settings().landscape());
+    crate::cargo_registry::setup_cargo_for_climate(
+        s.shared(),
+        settings_game().game_creation.landscape.get(),
+    );
 
     // Reset misc GRF features and train list display variables
     crate::newgrf::set_misc_grf_features(GrfMiscBits::from_base(0));
@@ -823,39 +793,34 @@ pub extern "C" fn openttd_rust_grf_reset(s: &Services) {
 }
 
 /// `InitializePatchFlags`: initialize the `TTDPatch` flags.
-#[expect(
-    unsafe_code,
-    reason = "the loader's static and the catalog's settings (the module's contract)"
-)]
+#[expect(unsafe_code, reason = "stores to the loader's static")]
 #[expect(
     clippy::identity_op,
     reason = "the zero flags InitializePatchFlags (newgrf/newgrf_act7_9.cpp) writes as terms with their comments"
 )]
-fn initialize_patch_flags(s: &Services) {
-    let shared = s.shared();
-    let settings = shared.settings();
-    // SAFETY: The module's contract: the catalog addresses process-wide settings. Each word is
-    // computed before its store borrows the flags, so no borrow spans a call into C++.
+fn initialize_patch_flags() {
+    // SAFETY: The module's contract. Each word is computed
+    // before its store borrows the flags, so no borrow spans a call into C++.
     unsafe {
         let flags = TTDPATCH_FLAGS.get();
-        let flag = (u32::from(settings.never_expire_airports.read()) << 0x0C)  // keepsmallairport
+        let flag = (u32::from(settings_game().station.never_expire_airports.get()) << 0x0C)  // keepsmallairport
             | (1 << 0x0D)                                                     // newairports
             | (1 << 0x0E)                                                     // largestations
-            | (u32::from(settings.max_bridge_length.read() > 16) << 0x0F)     // longbridges
+            | (u32::from(settings_game().construction.max_bridge_length.get() > 16) << 0x0F)     // longbridges
             | (0 << 0x10)                                                     // loadtime
             | (1 << 0x12)                                                     // presignals
             | (1 << 0x13)                                                     // extpresignals
-            | (u32::from(settings.never_expire_vehicles.read()) << 0x16)      // enginespersist
+            | (u32::from(settings_game().vehicle.never_expire_vehicles.get()) << 0x16)      // enginespersist
             | (1 << 0x1B)                                                     // multihead
             | (1 << 0x1D)                                                     // lowmemory
             | (1 << 0x1E); // generalfixes
         (*flags)[0] = flag;
 
-        let flag = (u32::from(settings.station_noise_level()) << 0x07) // moreairports - based on units of noise
+        let flag = (u32::from(settings_game().economy.station_noise_level.get()) << 0x07) // moreairports - based on units of noise
             | (1 << 0x08)                                             // mammothtrains
             | (1 << 0x09)                                             // trainrefit
             | (0 << 0x0B)                                             // subsidiaries
-            | (u32::from(settings.gradual_loading()) << 0x0C)    // gradualloading
+            | (u32::from(settings_game().order.gradual_loading.get()) << 0x0C)    // gradualloading
             | (1 << 0x12)                                             // unifiedmaglevmode - set bit 0 mode. Not relevant to OTTD
             | (1 << 0x13)                                             // unifiedmaglevmode - set bit 1 mode
             | (1 << 0x14)                                             // bridgespeedlimits
@@ -864,8 +829,8 @@ fn initialize_patch_flags(s: &Services) {
             | (1 << 0x18)                                             // newrvs
             | (1 << 0x19)                                             // newships
             | (1 << 0x1A)                                             // newplanes
-            | (u32::from(settings.train_signal_side.read() == 1) << 0x1B) // signalsontrafficside
-            | (u32::from(!settings.disable_elrails.read()) << 0x1C); // electrifiedrailway
+            | (u32::from(settings_game().construction.train_signal_side.get() == 1) << 0x1B) // signalsontrafficside
+            | (u32::from(!settings_game().vehicle.disable_elrails.get()) << 0x1C); // electrifiedrailway
         (*flags)[1] = flag;
 
         let flag = (1 << 0x01)                                        // loadallgraphics - obsolete
@@ -873,7 +838,7 @@ fn initialize_patch_flags(s: &Services) {
             | (1 << 0x0A)                                             // newobjects
             | (0 << 0x0B)                                             // enhancedgui
             | (0 << 0x0C)                                             // newagerating
-            | (u32::from(settings.build_on_slopes()) << 0x0D)         // buildonslopes
+            | (u32::from(settings_game().construction.build_on_slopes.get()) << 0x0D)         // buildonslopes
             | (1 << 0x0E)                                             // fullloadany
             | (1 << 0x0F)                                             // planespeed
             | (0 << 0x10)                                             // moreindustriesperclimate - obsolete
@@ -881,28 +846,28 @@ fn initialize_patch_flags(s: &Services) {
             | (1 << 0x12)                                             // newstations
             | (1 << 0x13)                                             // tracktypecostdiff
             | (1 << 0x14)                                             // manualconvert
-            | (u32::from(settings.build_on_slopes()) << 0x15)         // buildoncoasts
+            | (u32::from(settings_game().construction.build_on_slopes.get()) << 0x15)         // buildoncoasts
             | (1 << 0x16)                                             // canals
             | (1 << 0x17)                                             // newstartyear
-            | (u32::from(settings.freight_trains.read() > 1) << 0x18) // freighttrains
+            | (u32::from(settings_game().vehicle.freight_trains.get() > 1) << 0x18) // freighttrains
             | (1 << 0x19)                                             // newhouses
             | (1 << 0x1A)                                             // newbridges
             | (1 << 0x1B)                                             // newtownnames
             | (1 << 0x1C)                                             // moreanimation
-            | (u32::from(settings.wagon_speed_limits.read()) << 0x1D) // wagonspeedlimits
+            | (u32::from(settings_game().vehicle.wagon_speed_limits.get()) << 0x1D) // wagonspeedlimits
             | (1 << 0x1E)                                             // newshistory
             | (0 << 0x1F); // custombridgeheads
         (*flags)[2] = flag;
 
         let flag = (0 << 0x00)                                        // newcargodistribution
             | (1 << 0x01)                                             // windowsnap
-            | (u32::from(!(settings.allow_town_roads.read() || crate::genworld::generating())) << 0x02) // townbuildnoroad
+            | (u32::from(!(settings_game().economy.allow_town_roads.get() || crate::genworld::generating())) << 0x02) // townbuildnoroad
             | (1 << 0x03)                                             // pathbasedsignalling
             | (0 << 0x04)                                             // aichoosechance
             | (1 << 0x05)                                             // resolutionwidth
             | (1 << 0x06)                                             // resolutionheight
             | (1 << 0x07)                                             // newindustries
-            | (u32::from(settings.improved_load()) << 0x08)      // fifoloading
+            | (u32::from(settings_game().order.improved_load.get()) << 0x08)      // fifoloading
             | (0 << 0x09)                                             // townroadbranchprob
             | (0 << 0x0A)                                             // tempsnowline
             | (1 << 0x0B)                                             // newcargo
@@ -918,13 +883,13 @@ fn initialize_patch_flags(s: &Services) {
             | (0 << 0x15)                                             // enhancetunnels
             | (1 << 0x16)                                             // shortrvs
             | (1 << 0x17)                                             // articulatedrvs
-            | (u32::from(settings.dynamic_engines()) << 0x18)         // dynamic engines
+            | (u32::from(settings_game().vehicle.dynamic_engines.get()) << 0x18)         // dynamic engines
             | (1 << 0x1E)                                             // variablerunningcosts
             | (1 << 0x1F); // any switch is on
         (*flags)[3] = flag;
 
         let flag = (1 << 0x00)                                        // larger persistent storage
-            | (u32::from(settings.inflation.read()) << 0x01)          // inflation is on
+            | (u32::from(settings_game().economy.inflation.get()) << 0x01)          // inflation is on
             | (1 << 0x02); // extended string range
         (*flags)[4] = flag;
     }
@@ -1039,7 +1004,7 @@ fn cfg_apply(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSig
     // SAFETY: The module's contract.
     let file = SpriteFileRef::at(unsafe { (*gps).file });
     let pos = file.get_pos();
-    let num = if (s.get_container_version)(file.as_ptr()) >= 2 {
+    let num = if file.get_container_version() >= 2 {
         file.read_dword()
     } else {
         u32::from(file.read_word())
@@ -1580,7 +1545,6 @@ fn safe_param_set(buf: &mut ByteReader) -> Result<(), OTTDByteReaderSignal> {
 }
 
 /// `GetPatchVariable`.
-#[expect(unsafe_code, reason = "the catalog's settings (the module's contract)")]
 #[expect(
     clippy::cast_sign_loss,
     clippy::cast_possible_truncation,
@@ -1588,25 +1552,26 @@ fn safe_param_set(buf: &mut ByteReader) -> Result<(), OTTDByteReaderSignal> {
 )]
 fn get_patch_variable(s: &Services, param: u8) -> u32 {
     let shared = s.shared();
-    let settings = shared.settings();
+    let settings = settings_game();
     match param {
         // start year - 1920
         0x0B => (settings
-            .starting_year()
+            .game_creation
+            .starting_year
+            .get()
             .max(CalendarTime::ORIGINAL_BASE_YEAR)
             - CalendarTime::ORIGINAL_BASE_YEAR)
             .base() as u32,
 
         // freight trains weight factor
-        // SAFETY: The module's contract: the catalog addresses the process-wide setting.
-        0x0E => u32::from(unsafe { settings.freight_trains.read() }),
+        0x0E => u32::from(settings.vehicle.freight_trains.get()),
 
         // empty wagon speed increase
         0x0F => 0,
 
         // plane speed factor; our patch option is reversed from TTDPatch's, the following is
         // good for 1x, 2x and 4x (most common?) and... well not really for 3x.
-        0x10 => match shared.settings().plane_speed() {
+        0x10 => match settings_game().vehicle.plane_speed.get() {
             3 | 2 => 2,
             1 => 4,
             _ => 1,
@@ -1649,7 +1614,7 @@ fn get_patch_variable(s: &Services, param: u8) -> u32 {
         }
 
         // The maximum height of the map.
-        0x14 => u32::from(settings.map_height_limit()),
+        0x14 => u32::from(settings.construction.map_height_limit.get()),
 
         // Extra foundations base sprite
         0x15 => SPR_SLOPES_BASE,
@@ -1658,8 +1623,7 @@ fn get_patch_variable(s: &Services, param: u8) -> u32 {
         0x16 => SPR_SHORE_BASE,
 
         // Game map seed
-        // SAFETY: As above.
-        0x17 => unsafe { settings.generation_seed.read() },
+        0x17 => settings.game_creation.generation_seed.get(),
 
         _ => {
             grf_msg!(2, "ParamSet: Unknown Patch variable 0x{:02X}.", param);
@@ -1972,7 +1936,7 @@ pub(crate) fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
                         | GrfSpecFeature::GSF_ROADVEHICLES
                         | GrfSpecFeature::GSF_SHIPS
                         | GrfSpecFeature::GSF_AIRCRAFT => {
-                            if s.shared().settings().dynamic_engines() {
+                            if settings_game().vehicle.dynamic_engines.get() {
                                 // GRM does not apply for dynamic engine allocation.
                                 match op {
                                     2 | 3 => {
@@ -2139,7 +2103,7 @@ pub(crate) fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
                 crate::type_registry::railtypes(rt).set_cost_multiplier(value as u16);
             };
             set(RailType::RAILTYPE_RAIL, gb(res, 0, 8));
-            if s.shared().settings().disable_elrails() {
+            if settings_game().vehicle.disable_elrails.get() {
                 set(RailType::RAILTYPE_ELECTRIC, gb(res, 0, 8));
                 set(RailType::RAILTYPE_MONO, gb(res, 8, 8));
             } else {
@@ -2368,7 +2332,7 @@ fn invoke_grf_action_handler(
         (0x00, G::GLS_SAFETYSCAN) => crate::newgrf_act0::safe_change_info(buf),
         (0x00, G::GLS_RESERVE) => crate::newgrf_act0::reserve_change_info(s, buf),
         (0x00, G::GLS_ACTIVATION) => crate::newgrf_act0::feature_change_info(s, buf),
-        (0x01, G::GLS_ACTIVATION) => crate::newgrf_act1::new_sprite_set(s, buf),
+        (0x01, G::GLS_ACTIVATION) => crate::newgrf_act1::new_sprite_set(buf),
         (
             0x01,
             G::GLS_FILESCAN | G::GLS_SAFETYSCAN | G::GLS_LABELSCAN | G::GLS_INIT | G::GLS_RESERVE,
@@ -2380,7 +2344,7 @@ fn invoke_grf_action_handler(
         }
         (0x03, G::GLS_ACTIVATION) => crate::newgrf_act3::loading::feature_map_sprite_group(s, buf),
         (0x04, G::GLS_ACTIVATION) => crate::newgrf_text::actions::feature_new_name(s, buf),
-        (0x05, G::GLS_ACTIVATION) => crate::newgrf_act5::graphics_new(s, buf),
+        (0x05, G::GLS_ACTIVATION) => crate::newgrf_act5::graphics_new(buf),
         (
             0x05,
             G::GLS_FILESCAN | G::GLS_SAFETYSCAN | G::GLS_LABELSCAN | G::GLS_INIT | G::GLS_RESERVE,
@@ -2553,7 +2517,7 @@ fn load_new_grf_file_from_file(
     );
 
     let file = SpriteFileRef::at(file);
-    let grf_container_version = (s.get_container_version)(file.as_ptr());
+    let grf_container_version = file.get_container_version();
     if grf_container_version == 0 {
         debug!(grf, 7, "LoadNewGRFFile: Custom .grf has invalid format");
         return;
@@ -2562,7 +2526,7 @@ fn load_new_grf_file_from_file(
     if stage == GrfLoadingStage::GLS_INIT || stage == GrfLoadingStage::GLS_ACTIVATION {
         // We need the sprite offsets in the init stage for NewGRF sounds and in the activation
         // stage for real sprites.
-        (s.read_grf_sprite_offsets)(file.as_ptr());
+        read_grf_sprite_offsets(file);
     } else {
         // Skip sprite section offset if present.
         if grf_container_version >= 2 {
@@ -2639,7 +2603,7 @@ fn load_new_grf_file_from_file(
                 file.skip_bytes(num as usize);
             } else {
                 file.skip_bytes(7);
-                (s.skip_sprite_data)(file.as_ptr(), r#type, num.wrapping_sub(8) as u16);
+                skip_sprite_data(file, r#type, num.wrapping_sub(8) as u16);
             }
         }
 
@@ -2709,24 +2673,14 @@ pub(crate) fn load_new_grf_file(
     // SAFETY: As above.
     let needs_palette_remap =
         unsafe { (*config).palette } & GRFPalette::GRFP_USE_MASK.to_underlying() != 0;
-    // The config's name is live while the leaf builds the file, which copies it.
-    let filename = filename_view(config);
+    // SAFETY: The config's name is live while the file is opened, which copies it.
+    let filename = unsafe { filename_view(config).bytes() };
     if temporary {
-        let mut temporary_file = TemporarySpriteFile {
-            storage: [MaybeUninit::uninit(); 1024],
-        };
-        let file = (s.open_temporary)(
-            filename.data,
-            filename.size,
-            subdir,
-            needs_palette_remap,
-            &raw mut temporary_file,
-        );
-        load_new_grf_file_from_file(s, config, stage, file);
-        (s.close_temporary)(&raw mut temporary_file);
+        let mut temporary_file = SpriteFile::new(filename, subdir, needs_palette_remap);
+        load_new_grf_file_from_file(s, config, stage, &raw mut temporary_file);
     } else {
-        let file = (s.open_cached)(filename.data, filename.size, subdir, needs_palette_remap);
-        load_new_grf_file_from_file(s, config, stage, file);
+        let file = open_cached_sprite_file(filename, subdir, needs_palette_remap);
+        load_new_grf_file_from_file(s, config, stage, file.as_ptr());
     }
 }
 
@@ -2738,7 +2692,7 @@ pub(crate) fn load_new_grf_file(
 ///    are used for corner shores. (`SHORE_REPLACE_ACTION_A`)
 /// 3. If a newgrf replaces shore sprites by `Action5` any shore replacement by `ActionA` has no
 ///    effect. (`SHORE_REPLACE_ACTION_5`)
-fn activate_old_shore(s: &Services) {
+fn activate_old_shore() {
     // Use default graphics, if no shore sprites were loaded.
     // Should not happen, as the base set's extra grf should include some.
     if crate::newgrf::shore() == ShoreReplacement::SHORE_REPLACE_NONE {
@@ -2746,52 +2700,52 @@ fn activate_old_shore(s: &Services) {
     }
 
     if crate::newgrf::shore() != ShoreReplacement::SHORE_REPLACE_ACTION_5 {
-        (s.dup_sprite)(SPR_ORIGINALSHORE_START + 1, SPR_SHORE_BASE + 1); // SLOPE_W
-        (s.dup_sprite)(SPR_ORIGINALSHORE_START + 2, SPR_SHORE_BASE + 2); // SLOPE_S
-        (s.dup_sprite)(SPR_ORIGINALSHORE_START + 6, SPR_SHORE_BASE + 3); // SLOPE_SW
-        (s.dup_sprite)(SPR_ORIGINALSHORE_START, SPR_SHORE_BASE + 4); // SLOPE_E
-        (s.dup_sprite)(SPR_ORIGINALSHORE_START + 4, SPR_SHORE_BASE + 6); // SLOPE_SE
-        (s.dup_sprite)(SPR_ORIGINALSHORE_START + 3, SPR_SHORE_BASE + 8); // SLOPE_N
-        (s.dup_sprite)(SPR_ORIGINALSHORE_START + 7, SPR_SHORE_BASE + 9); // SLOPE_NW
-        (s.dup_sprite)(SPR_ORIGINALSHORE_START + 5, SPR_SHORE_BASE + 12); // SLOPE_NE
+        dup_sprite(SPR_ORIGINALSHORE_START + 1, SPR_SHORE_BASE + 1); // SLOPE_W
+        dup_sprite(SPR_ORIGINALSHORE_START + 2, SPR_SHORE_BASE + 2); // SLOPE_S
+        dup_sprite(SPR_ORIGINALSHORE_START + 6, SPR_SHORE_BASE + 3); // SLOPE_SW
+        dup_sprite(SPR_ORIGINALSHORE_START, SPR_SHORE_BASE + 4); // SLOPE_E
+        dup_sprite(SPR_ORIGINALSHORE_START + 4, SPR_SHORE_BASE + 6); // SLOPE_SE
+        dup_sprite(SPR_ORIGINALSHORE_START + 3, SPR_SHORE_BASE + 8); // SLOPE_N
+        dup_sprite(SPR_ORIGINALSHORE_START + 7, SPR_SHORE_BASE + 9); // SLOPE_NW
+        dup_sprite(SPR_ORIGINALSHORE_START + 5, SPR_SHORE_BASE + 12); // SLOPE_NE
     }
 
     if crate::newgrf::shore() == ShoreReplacement::SHORE_REPLACE_ACTION_A {
-        (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 16, SPR_SHORE_BASE); // SLOPE_STEEP_S
-        (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 17, SPR_SHORE_BASE + 5); // SLOPE_STEEP_W
-        (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 7, SPR_SHORE_BASE + 7); // SLOPE_WSE
-        (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 15, SPR_SHORE_BASE + 10); // SLOPE_STEEP_N
-        (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 11, SPR_SHORE_BASE + 11); // SLOPE_NWS
-        (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 13, SPR_SHORE_BASE + 13); // SLOPE_ENW
-        (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 14, SPR_SHORE_BASE + 14); // SLOPE_SEN
-        (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 18, SPR_SHORE_BASE + 15); // SLOPE_STEEP_E
+        dup_sprite(SPR_FLAT_GRASS_TILE + 16, SPR_SHORE_BASE); // SLOPE_STEEP_S
+        dup_sprite(SPR_FLAT_GRASS_TILE + 17, SPR_SHORE_BASE + 5); // SLOPE_STEEP_W
+        dup_sprite(SPR_FLAT_GRASS_TILE + 7, SPR_SHORE_BASE + 7); // SLOPE_WSE
+        dup_sprite(SPR_FLAT_GRASS_TILE + 15, SPR_SHORE_BASE + 10); // SLOPE_STEEP_N
+        dup_sprite(SPR_FLAT_GRASS_TILE + 11, SPR_SHORE_BASE + 11); // SLOPE_NWS
+        dup_sprite(SPR_FLAT_GRASS_TILE + 13, SPR_SHORE_BASE + 13); // SLOPE_ENW
+        dup_sprite(SPR_FLAT_GRASS_TILE + 14, SPR_SHORE_BASE + 14); // SLOPE_SEN
+        dup_sprite(SPR_FLAT_GRASS_TILE + 18, SPR_SHORE_BASE + 15); // SLOPE_STEEP_E
 
         // XXX - SLOPE_EW, SLOPE_NS are currently not used.
         //       If they would be used somewhen, then these grass tiles will most like not look as needed
-        (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 5, SPR_SHORE_BASE + 16); // SLOPE_EW
-        (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 10, SPR_SHORE_BASE + 17); // SLOPE_NS
+        dup_sprite(SPR_FLAT_GRASS_TILE + 5, SPR_SHORE_BASE + 16); // SLOPE_EW
+        dup_sprite(SPR_FLAT_GRASS_TILE + 10, SPR_SHORE_BASE + 17); // SLOPE_NS
     }
 }
 
 /// `ActivateOldTramDepot`: relocate the old tram depot sprites to the new position, if no new
 /// ones were loaded.
-fn activate_old_tram_depot(s: &Services) {
+fn activate_old_tram_depot() {
     if crate::newgrf::tram() == TramReplacement::TRAMWAY_REPLACE_DEPOT_WITH_TRACK {
-        (s.dup_sprite)(SPR_ROAD_DEPOT, SPR_TRAMWAY_DEPOT_NO_TRACK); // use road depot graphics for "no tracks"
-        (s.dup_sprite)(
+        dup_sprite(SPR_ROAD_DEPOT, SPR_TRAMWAY_DEPOT_NO_TRACK); // use road depot graphics for "no tracks"
+        dup_sprite(
             SPR_TRAMWAY_DEPOT_WITH_TRACK + 1,
             SPR_TRAMWAY_DEPOT_NO_TRACK + 1,
         );
-        (s.dup_sprite)(SPR_ROAD_DEPOT + 2, SPR_TRAMWAY_DEPOT_NO_TRACK + 2); // use road depot graphics for "no tracks"
-        (s.dup_sprite)(
+        dup_sprite(SPR_ROAD_DEPOT + 2, SPR_TRAMWAY_DEPOT_NO_TRACK + 2); // use road depot graphics for "no tracks"
+        dup_sprite(
             SPR_TRAMWAY_DEPOT_WITH_TRACK + 3,
             SPR_TRAMWAY_DEPOT_NO_TRACK + 3,
         );
-        (s.dup_sprite)(
+        dup_sprite(
             SPR_TRAMWAY_DEPOT_WITH_TRACK + 4,
             SPR_TRAMWAY_DEPOT_NO_TRACK + 4,
         );
-        (s.dup_sprite)(
+        dup_sprite(
             SPR_TRAMWAY_DEPOT_WITH_TRACK + 5,
             SPR_TRAMWAY_DEPOT_NO_TRACK + 5,
         );
@@ -2965,10 +2919,10 @@ fn after_load_grfs(s: &Services) {
     crate::engine_loading::commit_vehicle_list_order_changes(engine);
 
     // Load old shore sprites in new position, if they were replaced by ActionA
-    activate_old_shore(s);
+    activate_old_shore();
 
     // Load old tram depot sprites in new position, if no new ones are present
-    activate_old_tram_depot(s);
+    activate_old_tram_depot();
 
     // Set up custom rail types
     crate::type_registry::init_rail_types();
@@ -3089,7 +3043,7 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
     let display_opt = (s.display_opt)();
 
     if (s.finance.networking)() {
-        timer::set_calendar_year(s.shared().settings().starting_year());
+        timer::set_calendar_year(settings_game().game_creation.starting_year.get());
         timer::set_calendar_date(crate::timer_game_calendar::convert_ymd_to_date(
             timer::calendar_year(),
             0,
@@ -3098,10 +3052,9 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
         timer::set_calendar_date_fract(0);
 
         timer::set_economy_year(EconomyYear::from_base(
-            s.shared().settings().starting_year().base(),
+            settings_game().game_creation.starting_year.get().base(),
         ));
         timer::set_economy_date(crate::timer_game_economy::convert_ymd_to_date(
-            s.clocks,
             timer::economy_year(),
             0,
             1,
@@ -3112,7 +3065,7 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
         (s.set_display_opt)(0);
     }
 
-    initialize_patch_flags(s);
+    initialize_patch_flags();
 
     reset_new_grf_data(s);
 
@@ -3301,7 +3254,6 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
 /// Test-only table for `crate::test_tables`; its private fields keep it in this module.
 #[cfg(test)]
 pub(crate) const TEST_TABLE: Services = Services {
-    clocks: &crate::test_tables::CLOCK,
     engine: std::ptr::null(),
     engines: std::ptr::null(),
     finance: &crate::test_tables::FINANCE,
@@ -3312,18 +3264,9 @@ pub(crate) const TEST_TABLE: Services = Services {
     stations: std::ptr::null(),
     types: std::ptr::null(),
 
-    dup_sprite: crate::test_tables::unreachable2,
-    get_container_version: crate::test_tables::unreachable1,
-    get_grf_sprite_offset: crate::test_tables::unreachable1,
-    load_next_sprite: crate::test_tables::unreachable3,
-    read_grf_sprite_offsets: crate::test_tables::unreachable1,
     set_unicode_glyph: crate::test_tables::unreachable3,
-    skip_sprite_data: crate::test_tables::unreachable3,
 
-    close_temporary: crate::test_tables::unreachable1,
     game_loop_pause: crate::test_tables::unreachable0,
-    open_cached: crate::test_tables::unreachable4,
-    open_temporary: crate::test_tables::unreachable5,
     update_newgrf_scan_status: crate::test_tables::unreachable3,
     user_error: crate::test_tables::unreachable2,
 

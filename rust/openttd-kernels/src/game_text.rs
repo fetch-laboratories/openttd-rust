@@ -20,6 +20,7 @@
 use crate::control_codes::{SCC_RAW_STRING_POINTER, SCC_STRING};
 use crate::debug::{Bytes, debug};
 use crate::fileio_func::scan::{FileScanner, Scan};
+use crate::fileio_func::tar::tar_files;
 use crate::fileio_func::{PATHSEPCHAR, fio_check_file_exists, fio_fopen_file};
 use crate::fileio_type::Subdirectory;
 use crate::game_state::GameState;
@@ -28,7 +29,6 @@ use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use crate::stdio;
 use crate::strings_type::StringIndexInTab;
-use crate::tar_type::{with_tar_filelist, with_tar_list};
 use openttd_core::byte_strings::{WHITESPACE_OR_NEWLINE, trim_view};
 use openttd_core::language::LanguagePackHeader;
 use openttd_strgen::strgen_base::{
@@ -295,20 +295,6 @@ impl FileScanner for LanguageScanner<'_> {
     }
 }
 
-/// The files of the tar `tar_filename`, in the order of the list; `None` when the tar is not known.
-fn tar_files(tar_filename: &[u8]) -> Option<Vec<Vec<u8>>> {
-    let game_dir = Subdirectory::GAME_DIR;
-    if !with_tar_list(game_dir, |list| list.contains_key(tar_filename)) {
-        return None;
-    }
-    Some(with_tar_filelist(game_dir, |list| {
-        list.iter()
-            .filter(|(_, entry)| entry.tar_filename == tar_filename)
-            .map(|(name, _)| name.clone())
-            .collect()
-    }))
-}
-
 /// The main script of the running game script, and the tar that holds it, empty for none.
 #[expect(unsafe_code, reason = "reads the live info of the running game script")]
 fn main_script_and_tar() -> (Vec<u8>, Vec<u8>) {
@@ -349,7 +335,7 @@ fn load_translations() -> Option<GameStrings> {
     let files = if tar_filename.is_empty() {
         None
     } else {
-        tar_files(&tar_filename)
+        tar_files(Subdirectory::GAME_DIR, &tar_filename)
     };
     if let Some(files) = files {
         /* The main script is in a tar file, so find all files that

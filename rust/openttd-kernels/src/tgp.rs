@@ -147,12 +147,13 @@ use crate::game_state::GameState;
 use crate::genworld::{
     CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY, CUSTOM_TERRAIN_TYPE_NUMBER_DIFFICULTY, GenWorldProgress,
 };
-use crate::landscape_generation::{Frame, World};
+use crate::landscape_generation::{OpenTTDGenerationFrame, World};
 use crate::landscape_type::{BORDERFLAGS_ALL, BorderFlag, BorderFlags, LandscapeType};
 use crate::map_type::MIN_MAP_SIZE_BITS;
 use crate::random_func;
 use crate::services::Services;
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::tile_type::TileIndex;
 use std::f64::consts::FRAC_PI_2 as M_PI_2;
 
@@ -260,12 +261,15 @@ fn tgp_get_max_height(s: &Services) -> Height {
         [12, 19, 25, 31, 67, 75, 87], // Alpinist
     ];
 
-    let settings = s.settings();
-    if u32::from(settings.terrain_type()) == CUSTOM_TERRAIN_TYPE_NUMBER_DIFFICULTY {
+    let settings = settings_game();
+    if u32::from(settings.difficulty.terrain_type.get()) == CUSTOM_TERRAIN_TYPE_NUMBER_DIFFICULTY {
         // TGP never reaches this height; this means that if a user inputs "2",
         // it would create a flat map without the "+ 1". But that would
         // overflow on "255". So we reduce it by 1 to get back in range.
-        return (i32::from(i2h(i32::from(settings.custom_terrain_type()) + 1)) - 1) as Height;
+        return (i32::from(i2h(i32::from(
+            settings.game_creation.custom_terrain_type.get(),
+        ) + 1))
+            - 1) as Height;
     }
 
     let map_size_bucket = s
@@ -274,12 +278,13 @@ fn tgp_get_max_height(s: &Services) -> Height {
         .min(s.map_log_y())
         .wrapping_sub(MIN_MAP_SIZE_BITS) as i32;
     let mut max_height_from_table =
-        MAX_HEIGHT[usize::from(settings.terrain_type())][map_size_bucket as usize];
+        MAX_HEIGHT[usize::from(settings.difficulty.terrain_type.get())][map_size_bucket as usize];
 
     // If there is a manual map height limit, clamp to it.
-    if settings.map_height_limit() != 0 {
-        max_height_from_table =
-            (max_height_from_table as u32).min(u32::from(settings.map_height_limit())) as i32;
+    if settings.construction.map_height_limit.get() != 0 {
+        max_height_from_table = (max_height_from_table as u32)
+            .min(u32::from(settings.construction.map_height_limit.get()))
+            as i32;
     }
 
     i2h(max_height_from_table)
@@ -322,7 +327,7 @@ fn get_amplitude(s: &Services, frequency: i32) -> Amplitude {
     // slope for every doubling of map height.
     const EXTRAPOLATION_FACTORS: [f64; 4] = [3.3, 2.8, 2.3, 1.8];
 
-    let smoothness = usize::from(s.settings().tgen_smoothness());
+    let smoothness = usize::from(settings_game().game_creation.tgen_smoothness.get());
 
     // Get the table index, and return that value if possible.
     let mut index = frequency - MAX_TGP_FREQUENCIES + AMPLITUDES[smoothness].len() as i32;
@@ -543,10 +548,10 @@ fn height_map_make_histogram(hm: &HeightMap, h_min: Height, h_max: Height, hist_
     clippy::cast_possible_truncation,
     reason = "HeightMapSineTransform's (Height)(double)"
 )]
-fn height_map_sine_transform(hm: &mut HeightMap, s: &Services, h_min: Height, h_max: Height) {
+fn height_map_sine_transform(hm: &mut HeightMap, h_min: Height, h_max: Height) {
     // No write, call or random draw in the loop can change the setting, so one load serves
     // every height.
-    let landscape = s.settings().landscape();
+    let landscape = settings_game().game_creation.landscape.get();
     for h in &mut hm.h {
         if *h < h_min {
             continue;
@@ -853,12 +858,18 @@ fn height_map_adjust_water_level(hm: &mut HeightMap, water_percent: i64, h_max_n
     clippy::cast_sign_loss,
     reason = "HeightMapCoastLines' non-negative int coordinates passed to HeightMap::height as uint"
 )]
-fn height_map_coast_lines(hm: &mut HeightMap, s: &Services, water_borders: BorderFlags) {
-    let settings = s.settings();
-    let smallest_size = i32::from(settings.map_x().min(settings.map_y()));
+fn height_map_coast_lines(hm: &mut HeightMap, water_borders: BorderFlags) {
+    let settings = settings_game();
+    let smallest_size = i32::from(
+        settings
+            .game_creation
+            .map_x
+            .get()
+            .min(settings.game_creation.map_y.get()),
+    );
     let margin = 4;
     // `generation_seed`, which `int_noise` reads and nothing below writes.
-    let seed = settings.generation_seed();
+    let seed = settings.game_creation.generation_seed.get();
     let noise = |x: i32, y: i32, p: f64, prime: i32| {
         perlin_coast_noise_2d(f64::from(x), f64::from(y), p, prime, seed)
     };
@@ -1061,20 +1072,23 @@ fn height_map_smooth_slopes(hm: &mut HeightMap, dh_max: Height) {
     reason = "HeightMapNormalize's Height roughness = 7 + 3 * tgen_smoothness and GB(Random(), 0, 4) stored in the uint8_t BorderFlags"
 )]
 fn height_map_normalize(hm: &mut HeightMap, s: &Services) {
-    let settings = s.settings();
-    let water_percent: i64 =
-        if u32::from(settings.quantity_sea_lakes()) == CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY {
-            i64::from(i32::from(settings.custom_sea_level()) * WATER_PERCENT_FACTOR / 100)
-        } else {
-            WATER_PERCENT[usize::from(settings.quantity_sea_lakes())]
-        };
+    let settings = settings_game();
+    let water_percent: i64 = if u32::from(settings.difficulty.quantity_sea_lakes.get())
+        == CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY
+    {
+        i64::from(
+            i32::from(settings.game_creation.custom_sea_level.get()) * WATER_PERCENT_FACTOR / 100,
+        )
+    } else {
+        WATER_PERCENT[usize::from(settings.difficulty.quantity_sea_lakes.get())]
+    };
     let h_max_new = tgp_get_max_height(s);
-    let roughness = (7 + 3 * i32::from(settings.tgen_smoothness())) as Height;
+    let roughness = (7 + 3 * i32::from(settings.game_creation.tgen_smoothness.get())) as Height;
 
     height_map_adjust_water_level(hm, water_percent, h_max_new);
 
-    let mut water_borders = if settings.freeform_edges() {
-        settings.water_borders()
+    let mut water_borders = if settings.construction.freeform_edges.get() {
+        settings.game_creation.water_borders.get()
     } else {
         BORDERFLAGS_ALL
     };
@@ -1083,16 +1097,16 @@ fn height_map_normalize(hm: &mut HeightMap, s: &Services) {
             BorderFlags::from_base(crate::bitmath_func::gb(random_func::random(), 0, 4) as u8);
     }
 
-    height_map_coast_lines(hm, s, water_borders);
+    height_map_coast_lines(hm, water_borders);
     height_map_smooth_slopes(hm, roughness);
 
     height_map_smooth_coasts(hm, water_borders);
     height_map_smooth_slopes(hm, roughness);
 
-    height_map_sine_transform(hm, s, i2h(1), h_max_new);
+    height_map_sine_transform(hm, i2h(1), h_max_new);
 
-    if settings.variety() > 0 {
-        height_map_curves(hm, s, u32::from(settings.variety()));
+    if settings.game_creation.variety.get() > 0 {
+        height_map_curves(hm, s, u32::from(settings.game_creation.variety.get()));
     }
 }
 
@@ -1172,16 +1186,13 @@ fn perlin_coast_noise_2d(x: f64, y: f64, p: f64, prime: i32, seed: u32) -> f64 {
 }
 
 /// `TgenSetTileHeight`: a small helper function to initialize the terrain.
-fn tgen_set_tile_height(
-    world: &World<'_>,
-    view: &crate::map_func::World<'_>,
-    tile: TileIndex,
-    height: i32,
-) {
+fn tgen_set_tile_height(view: &crate::map_func::World<'_>, tile: TileIndex, height: i32) {
     crate::tile_map::set_tile_height(view, tile, height.cast_unsigned());
 
     // Only clear the tiles within the map area.
-    if crate::tile_map::is_inner_tile(view, tile, || world.s.settings().freeform_edges()) {
+    if crate::tile_map::is_inner_tile(view, tile, || {
+        settings_game().construction.freeform_edges.get()
+    }) {
         view.make_clear(tile, crate::clear_map::ClearGround::CLEAR_GRASS, 3);
     }
 }
@@ -1199,7 +1210,10 @@ fn tgen_set_tile_height(
     reason = "GenerateTerrainPerlin's non-negative int coordinates passed to TileXY and HeightMap::height as uint"
 )]
 #[allow(unsafe_code)]
-pub(crate) fn generate_terrain_perlin(world: &World<'_>, frame: *mut Frame) -> bool {
+pub(crate) fn generate_terrain_perlin(
+    world: &World<'_>,
+    frame: *mut OpenTTDGenerationFrame,
+) -> bool {
     let s = world.s;
     {
         // SAFETY: The module's contract; this borrow ends before the progress call.
@@ -1227,7 +1241,7 @@ pub(crate) fn generate_terrain_perlin(world: &World<'_>, frame: *mut Frame) -> b
     }
 
     // First make sure the tiles at the north border are void tiles if needed.
-    if s.settings().freeform_edges() {
+    if settings_game().construction.freeform_edges.get() {
         world.void_top_edges();
     }
 
@@ -1243,12 +1257,7 @@ pub(crate) fn generate_terrain_perlin(world: &World<'_>, frame: *mut Frame) -> b
     for y in 0..hm.size_y {
         for x in 0..hm.size_x {
             let height = crate::math::clamp(h2i(*hm.height(x as u32, y as u32)), 0, max_height);
-            tgen_set_tile_height(
-                world,
-                &view,
-                view.dimensions.tile_xy(x as u32, y as u32),
-                height,
-            );
+            tgen_set_tile_height(&view, view.dimensions.tile_xy(x as u32, y as u32), height);
         }
     }
 
@@ -1325,26 +1334,30 @@ mod tests {
 
     /// A map of 64 by 64 tiles with the settings of a Terragenesis world.
     fn map_to_generate() -> crate::map_func::fixture::TestMap {
-        use crate::test_kit::leak;
-        let settings = leak(crate::settings_type::SettingAddresses {
-            custom_terrain_type: leak(30),
-            freeform_edges: leak(true),
-            generation_seed: Box::into_raw(Box::new(5)),
-            land_generator: leak(1),
-            landscape: leak(0),
-            map_height_limit: Box::into_raw(Box::new(30)),
-            map_x: leak(6),
-            map_y: leak(6),
-            quantity_sea_lakes: leak(1),
-            terrain_type: leak(2),
-            tgen_smoothness: leak(1),
-            variety: leak(0),
-            water_borders: leak(0xF),
-            ..crate::settings_type::SettingAddresses::NULL
-        });
-        crate::map_func::fixture::TestMap::new(6, 6).with_shared(|s| {
-            s.settings = settings;
-        })
+        use crate::settings_type::settings_game;
+        settings_game().game_creation.custom_terrain_type.set(30);
+        settings_game().construction.freeform_edges.set(true);
+        settings_game().game_creation.generation_seed.set(5);
+        settings_game()
+            .game_creation
+            .land_generator
+            .set(crate::genworld::LandscapeGenerator::LG_TERRAGENESIS);
+        settings_game()
+            .game_creation
+            .landscape
+            .set(crate::landscape_type::LandscapeType::Temperate);
+        settings_game().construction.map_height_limit.set(30);
+        settings_game().game_creation.map_x.set(6);
+        settings_game().game_creation.map_y.set(6);
+        settings_game().difficulty.quantity_sea_lakes.set(1);
+        settings_game().difficulty.terrain_type.set(2);
+        settings_game().game_creation.tgen_smoothness.set(1);
+        settings_game().game_creation.variety.set(0);
+        settings_game()
+            .game_creation
+            .water_borders
+            .set(crate::landscape_type::BorderFlags::from_base(0xF));
+        crate::map_func::fixture::TestMap::new(6, 6)
     }
 
     /// Generation cancelled at each of its first three progress calls, which the native frame
@@ -1357,7 +1370,9 @@ mod tests {
     fn a_cancelled_generation_frees_the_height_map() {
         use crate::genworld::{GenWorldMode, GenWorldProgress, abortp};
         use crate::heightmap::Input;
-        use crate::landscape_generation::{Frame, GenerationServices, generate_landscape};
+        use crate::landscape_generation::{
+            GenerationServices, OpenTTDGenerationFrame, generate_landscape,
+        };
         use crate::test_tables::{unreachable1, unreachable2};
         use std::cell::Cell;
         thread_local! {
@@ -1384,11 +1399,18 @@ mod tests {
             CANCELLED.set(Some((callback.is_some(), before, heights())));
             false
         }
-        extern "C" fn set_progress(_: *mut Frame, stage: GenWorldProgress, total: u32) -> bool {
+        extern "C" fn set_progress(
+            _: *mut OpenTTDGenerationFrame,
+            stage: GenWorldProgress,
+            total: u32,
+        ) -> bool {
             assert!(stage == GenWorldProgress::GWP_LANDSCAPE && total == 4);
             progress()
         }
-        extern "C" fn increase_progress(_: *mut Frame, stage: GenWorldProgress) -> bool {
+        extern "C" fn increase_progress(
+            _: *mut OpenTTDGenerationFrame,
+            stage: GenWorldProgress,
+        ) -> bool {
             assert!(stage == GenWorldProgress::GWP_LANDSCAPE);
             progress()
         }
@@ -1403,7 +1425,6 @@ mod tests {
             increase_progress,
             begin_loop: unreachable1,
             end_loop: unreachable1,
-            terrain_template: unreachable1,
             file_to_saveload_detailed: std::ptr::null(),
         };
         let input = Input {

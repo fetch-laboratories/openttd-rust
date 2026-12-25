@@ -62,6 +62,7 @@ use crate::newgrf_text_type::GRFStringID;
 use crate::raw_field::read_field;
 use crate::services::{ByteSpan, shared};
 use crate::services_assert::{native_assert, not_reached};
+use crate::settings_type::settings_game;
 use crate::signs_base::SignRef;
 use crate::signs_type::SignID;
 use crate::station_type::{StationFacilities, StationFacility, StationID};
@@ -1022,17 +1023,12 @@ fn format_value(
 
         // {CURRENCY_SHORT}
         SCC_CURRENCY_SHORT => {
-            number::format_generic_currency(builder, get_currency(shared()), next_i64(args)?, true);
+            number::format_generic_currency(builder, get_currency(), next_i64(args)?, true);
         }
 
         // {CURRENCY_LONG}
         SCC_CURRENCY_LONG => {
-            number::format_generic_currency(
-                builder,
-                get_currency(shared()),
-                next_i64(args)?,
-                false,
-            );
+            number::format_generic_currency(builder, get_currency(), next_i64(args)?, false);
         }
 
         // {DATE_TINY}
@@ -1088,7 +1084,6 @@ fn format_cargo(
      * param 2: cargo count */
     let cargo = CargoType::from_base(next_u8(args)?);
     let amount = next_i64(args)?;
-    let settings = shared().settings();
 
     // `CargoSpec::GetArraySize()`.
     if cargo >= CargoType::NUM_CARGO {
@@ -1105,8 +1100,8 @@ fn format_cargo(
         SCC_CARGO_TINY => {
             /* Tiny description of cargotypes. */
             let amount = match cs.units_volume() {
-                STR_TONS => units::units_weight(settings).c.to_display(amount, true),
-                STR_LITERS => units::units_volume(settings).c.to_display(amount, true),
+                STR_TONS => units::units_weight().c.to_display(amount, true),
+                STR_LITERS => units::units_volume().c.to_display(amount, true),
                 _ => amount,
             };
 
@@ -1117,8 +1112,8 @@ fn format_cargo(
         SCC_CARGO_SHORT => {
             /* Short description of cargotypes. */
             match cs.units_volume() {
-                STR_TONS => units::units_weight(settings).format_long(builder, amount),
-                STR_LITERS => units::units_volume(settings).format_long(builder, amount),
+                STR_TONS => units::units_weight().format_long(builder, amount),
+                STR_LITERS => units::units_volume().format_long(builder, amount),
                 cargo_str => {
                     append_string(builder, cargo_str, [Integer(amount.cast_unsigned())])?;
                 }
@@ -1470,7 +1465,7 @@ fn format_engine_name(builder: &mut Vec<u8>, arg: i64) -> Result<(), OutOfRange>
     };
 
     let name = e.name();
-    if !name.is_empty() && crate::engine::is_enabled(shared, e) {
+    if !name.is_empty() && crate::engine::is_enabled(e) {
         return append_string(builder, STR_JUST_RAW_STRING, [String(&name)]);
     }
 
@@ -1588,7 +1583,7 @@ const INITIAL_NAME_LETTERS: &[u8; 19] = b"ABCDEFGHIJKLMNPRSTW";
 
 /// `GetSurnameOptions`.
 fn get_surname_options() -> &'static [&'static str] {
-    if shared().settings().landscape() == LandscapeType::Toyland {
+    if settings_game().game_creation.landscape.get() == LandscapeType::Toyland {
         return &SILLY_SURNAME_LIST;
     }
     &SURNAME_LIST

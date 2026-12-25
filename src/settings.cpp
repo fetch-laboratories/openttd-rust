@@ -57,6 +57,7 @@
 
 #include "linkgraph/linkgraphschedule.h"
 #include "vehicle_base.h"
+#include "rust/owned_bytes.h"
 #include "rust/settings_table_ffi.h"
 #include "order_func.h"
 #include "train.h"
@@ -74,8 +75,6 @@
 #include "safeguards.h"
 
 ClientSettings _settings_client;
-GameSettings _settings_game;     ///< Game settings of a running game or the scenario editor.
-GameSettings _settings_newgame;  ///< Game settings for new games (updated from the intro screen).
 VehicleDefaultSettings _old_vds; ///< Used for loading default vehicles settings from old savegames.
 std::string _config_file; ///< Configuration file of OpenTTD.
 std::string _private_file; ///< Private configuration file of OpenTTD.
@@ -1794,24 +1793,20 @@ static std::string_view SettingName(OpenTTDByteSpan name)
 const OpenTTDSettingServices &GetRustSettingServices() noexcept
 {
 	static const OpenTTDSettingServices services{
-		.clock = &GetRustClockServices(),
-		.company = &GetRustCompanyServices(),
-		.engines = &GetRustEngineLoadingServices(),
-		.schedule = &LinkGraphSchedule::services,
-		.shared = &GetRustSharedServices(),
-		.transactions = &GetRustVehicleTransactionServices(),
-
-		.client_vehicle_defaults = &_settings_client.company.vehicle,
-		.newgame_minutes_per_calendar_year = &_settings_newgame.economy.minutes_per_calendar_year,
-		.newgame_timekeeping_units = &_settings_newgame.economy.timekeeping_units,
-
 		.change_company_setting = [](const SettingDesc *sd, CompanySettings *settings, int32_t value) noexcept { sd->AsIntSetting()->ChangeValue(settings, value); },
 		.change_game_setting = [](const SettingDesc *sd, int32_t value) noexcept { sd->AsIntSetting()->ChangeValue(&GetGameSettings(), value); },
+		.client_vehicle_defaults = &_settings_client.company.vehicle,
+		.clock = &GetRustClockServices(),
+		.company = &GetRustCompanyServices(),
 		.company_setting = [](OpenTTDByteSpan name) noexcept { return GetCompanySettingFromName(SettingName(name)); },
+		.engines = &GetRustEngineLoadingServices(),
+		.schedule = &LinkGraphSchedule::services,
 		.setting = [](OpenTTDByteSpan name) noexcept { return GetSettingFromName(SettingName(name)); },
 		.setting_current = [](const SettingDesc *sd) noexcept { return SlIsObjectCurrentlyValid(sd->save.version_from, sd->save.version_to); },
 		.setting_editable = [](const SettingDesc *sd) noexcept { return sd->IsEditable(true); },
 		.setting_int = [](const SettingDesc *sd) noexcept { return sd->IsIntSetting(); },
+		.shared = &GetRustSharedServices(),
+		.transactions = &GetRustVehicleTransactionServices(),
 	};
 	return services;
 }

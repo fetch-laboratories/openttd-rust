@@ -21,7 +21,7 @@ int64_t OPENTTD_RUST_CALL openttd_rust_script_station_cargo_waiting(const OpenTT
 int64_t OPENTTD_RUST_CALL openttd_rust_script_station_cargo_planned(const OpenTTDScriptHostServices *, uint16_t, bool, uint16_t, bool, uint16_t, uint8_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_station_has_cargo_rating(const OpenTTDScriptHostServices *, uint16_t, uint8_t);
 int64_t OPENTTD_RUST_CALL openttd_rust_script_station_cargo_rating(const OpenTTDScriptHostServices *, uint16_t, uint8_t);
-int64_t OPENTTD_RUST_CALL openttd_rust_script_station_coverage_radius(const OpenTTDScriptHostServices *, uint32_t);
+int64_t OPENTTD_RUST_CALL openttd_rust_script_station_coverage_radius(uint32_t);
 int64_t OPENTTD_RUST_CALL openttd_rust_script_station_station_coverage_radius(const OpenTTDScriptHostServices *, uint16_t);
 int64_t OPENTTD_RUST_CALL openttd_rust_script_station_distance_manhattan(const OpenTTDScriptHostServices *, uint16_t, uint32_t);
 int64_t OPENTTD_RUST_CALL openttd_rust_script_station_distance_square(const OpenTTDScriptHostServices *, uint16_t, uint32_t);
@@ -46,7 +46,7 @@ uint8_t OPENTTD_RUST_CALL openttd_rust_script_airport_is_hangar_tile(const OpenT
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_airport_is_airport_tile(const OpenTTDScriptHostServices *, uint32_t);
 int64_t OPENTTD_RUST_CALL openttd_rust_script_airport_width(uint32_t);
 int64_t OPENTTD_RUST_CALL openttd_rust_script_airport_height(uint32_t);
-int64_t OPENTTD_RUST_CALL openttd_rust_script_airport_coverage_radius(const OpenTTDScriptHostServices *, uint32_t);
+int64_t OPENTTD_RUST_CALL openttd_rust_script_airport_coverage_radius(uint32_t);
 int64_t OPENTTD_RUST_CALL openttd_rust_script_airport_num_hangars(const OpenTTDScriptHostServices *, uint32_t);
 uint32_t OPENTTD_RUST_CALL openttd_rust_script_airport_hangar_of_airport(const OpenTTDScriptHostServices *, uint32_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_airport_build(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t, uint32_t, uint16_t);

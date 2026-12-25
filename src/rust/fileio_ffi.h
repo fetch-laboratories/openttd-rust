@@ -38,8 +38,6 @@ OpenTTDByteSpan openttd_rust_fios_get_screenshot_dir();
 uint8_t openttd_rust_read_file_to_mem(OpenTTDByteSpan filename, size_t *length, size_t maxsize, OpenTTDAllocate allocate, void *target);
 void openttd_rust_sanitize_filename(uint8_t *filename, size_t size);
 void openttd_rust_set_searchpath(Searchpath sp, OpenTTDByteSpan path);
-uint8_t openttd_rust_tar_files(Subdirectory subdir, OpenTTDByteSpan tar_filename, OpenTTDPathSink visit, void *target);
-uint8_t openttd_rust_tar_of_file(Subdirectory subdir, OpenTTDByteSpan name, OpenTTDPathSink sink, void *target);
 uint8_t openttd_rust_tar_scanner_add_file(Subdirectory sd, OpenTTDByteSpan filename);
 uint32_t openttd_rust_tar_scanner_do_scan(uint8_t modes, OpenTTDScanFailed failed, void *target);
 }

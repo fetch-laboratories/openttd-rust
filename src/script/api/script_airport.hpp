@@ -115,7 +115,7 @@ public:
 	 * @pre IsAirportInformationAvailable(type).
 	 * @return The radius in tiles.
 	 */
-	static SQInteger GetAirportCoverageRadius(AirportType type) { return openttd_rust_script_airport_coverage_radius(&GetRustScriptHostServices(), type); }
+	static SQInteger GetAirportCoverageRadius(AirportType type) { return openttd_rust_script_airport_coverage_radius(type); }
 
 	/**
 	 * Get the number of hangars of the airport.

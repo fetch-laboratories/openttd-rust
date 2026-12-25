@@ -53,7 +53,7 @@ const ObjectSpec *GetObjectSpecByTile(TileIndex tile)
  */
 bool IsObjectSpecEverAvailable(const ObjectSpec *spec)
 {
-	return openttd_rust_object_ever_available(&GetRustObjectServices(), spec);
+	return openttd_rust_object_ever_available(spec);
 }
 
 /**
@@ -63,7 +63,7 @@ bool IsObjectSpecEverAvailable(const ObjectSpec *spec)
  */
 bool WasObjectSpecEverAvailable(const ObjectSpec *spec)
 {
-	return openttd_rust_object_was_available(&GetRustObjectServices(), spec);
+	return openttd_rust_object_was_available(spec);
 }
 
 /**
@@ -73,7 +73,7 @@ bool WasObjectSpecEverAvailable(const ObjectSpec *spec)
  */
 bool IsObjectSpecAvailable(const ObjectSpec *spec)
 {
-	return openttd_rust_object_available(&GetRustObjectServices(), spec);
+	return openttd_rust_object_available(spec);
 }
 
 /* Instantiate ObjectClass. */

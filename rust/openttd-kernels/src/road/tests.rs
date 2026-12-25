@@ -479,12 +479,10 @@ mod controller {
     fn update_speed_of_an_unknown_acceleration_model_takes_the_native_unreachable_path() {
         static MODEL: u8 = 2;
         crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
-        let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
-            roadveh_acceleration_model: &raw const MODEL,
-            ..crate::settings_type::SettingAddresses::NULL
-        }));
+        settings_game().vehicle.roadveh_acceleration_model.set(
+            crate::vehicle_type::AccelerationModel::from_underlying(MODEL),
+        );
         let shared = crate::services::Services {
-            settings,
             map: crate::map_func::fixture::statics(),
             ..SHARED
         };
@@ -590,7 +588,6 @@ mod controller {
         /// The window calls made before `BeginLoading` marks the vehicle dirty.
         static ARRIVAL_WINDOWS: std::cell::RefCell<Vec<crate::window_func::testing::Effect>> =
             const { std::cell::RefCell::new(Vec::new()) };
-        static ROAD_SIDE: Cell<u8> = const { Cell::new(0) };
     }
     #[allow(unsafe_code, reason = "reads the bay the test set")]
     fn bay() -> &'static Bay {
@@ -747,13 +744,8 @@ mod controller {
         let stop = bay_owners.stop;
         BAY.set(bay_owners);
 
-        let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
-            road_side: ROAD_SIDE.with(Cell::as_ptr).cast_const(),
-            ..crate::settings_type::SettingAddresses::NULL
-        }));
         let shared = Box::leak(Box::new(crate::services::Services {
             map: crate::map_func::fixture::statics(),
-            settings,
             station_pool,
             ..SHARED
         }));
@@ -952,10 +944,6 @@ mod controller {
         let bay_station = BayStation::new();
         let mut world = crate::services::Services {
             map: crate::map_func::fixture::statics(),
-            settings: Box::leak(Box::new(crate::settings_type::SettingAddresses {
-                road_side: ROAD_SIDE.with(Cell::as_ptr).cast_const(),
-                ..crate::settings_type::SettingAddresses::NULL
-            })),
             station_pool: bay_station.station_pool,
             ..SHARED
         };
@@ -1033,7 +1021,6 @@ mod controller {
             });
             companies.identity(&crate::test_tables::COMPANY_IDENTITY)
         };
-        static SERVICE_PENALTY: Cell<u32> = const { Cell::new(0) };
     }
     extern "C" fn service_company() -> *const crate::company::Services {
         thread_local! {
@@ -1054,9 +1041,6 @@ mod controller {
     }
     /// The owner `NeedsServicing` looks up before its interval tests.
     /// Service intervals in days.
-    extern "C" fn service_wallclock(_: bool) -> bool {
-        false
-    }
     /// Each order the handler sends to the depot, observed at the start/stop button's
     /// `SetWindowWidgetDirty(WC_VEHICLE_VIEW, v->index, WID_VV_START_STOP)`: a go-to-depot order
     /// for depot 55, with implicit orders suppressed.
@@ -1092,26 +1076,32 @@ mod controller {
     fn service_fixture() -> Fixture {
         /* The pf.yapf road settings the search reads, at their defaults. */
         let yapf = Box::leak(Box::new([10_000_u32, 200, 300, 800, 800, 1500, 100]));
-        let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
-            maximum_go_to_depot_penalty: SERVICE_PENALTY.with(Cell::as_ptr).cast_const(),
-            max_search_nodes: &raw const yapf[0],
-            road_slope_penalty: &raw const yapf[1],
-            road_crossing_penalty: &raw const yapf[2],
-            road_stop_penalty: &raw const yapf[3],
-            road_stop_occupied_penalty: &raw const yapf[4],
-            road_stop_bay_occupied_penalty: &raw const yapf[5],
-            road_curve_penalty: &raw const yapf[6],
-            no_servicing_if_no_breakdowns: Box::leak(Box::new(false)),
-            vehicle_breakdowns: Box::leak(Box::new(0)),
-            ..crate::settings_type::SettingAddresses::NULL
-        }));
+        settings_game().pf.yapf.max_search_nodes.set(yapf[0]);
+        settings_game().pf.yapf.road_slope_penalty.set(yapf[1]);
+        settings_game().pf.yapf.road_crossing_penalty.set(yapf[2]);
+        settings_game().pf.yapf.road_stop_penalty.set(yapf[3]);
+        settings_game()
+            .pf
+            .yapf
+            .road_stop_occupied_penalty
+            .set(yapf[4]);
+        settings_game()
+            .pf
+            .yapf
+            .road_stop_bay_occupied_penalty
+            .set(yapf[5]);
+        settings_game().pf.yapf.road_curve_penalty.set(yapf[6]);
+        settings_game()
+            .order
+            .no_servicing_if_no_breakdowns
+            .set(false);
+        settings_game().difficulty.vehicle_breakdowns.set(0);
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             ..crate::test_tables::MOVEMENT
         }));
         let shared: &'static crate::services::Services =
             Box::leak(Box::new(crate::services::Services {
                 map: crate::map_func::fixture::statics(),
-                settings,
                 movement,
                 ..SHARED
             }));
@@ -1126,10 +1116,6 @@ mod controller {
             ..crate::test_tables::FLEET_TRANSACTIONS
         }));
         let maintenance = Box::leak(Box::new(crate::vehicle::maintenance::Services {
-            clock: Box::leak(Box::new(crate::timer_game_common::ClockServices {
-                using_wallclock_units: service_wallclock,
-                ..crate::test_tables::CLOCK
-            })),
             company: SERVICE_IDENTITY.with(|i| *i),
             shared,
             transaction: transactions,
@@ -1231,7 +1217,11 @@ mod controller {
 
         /* A stopped vehicle with no order heading north-east, due for service. */
         let day = |f: &mut Fixture, penalty: u32| {
-            SERVICE_PENALTY.set(penalty);
+            settings_game()
+                .pf
+                .yapf
+                .maximum_go_to_depot_penalty
+                .set(penalty);
             DEPOT_ORDERS.set(0);
             // SAFETY: The fixture's live record and owners.
             unsafe {
@@ -1332,7 +1322,7 @@ mod controller {
         crate::timer_game_common::set_calendar_date(
             crate::timer_game_calendar::CalendarDate::from_base(-0x1_2345),
         );
-        SERVICE_PENALTY.set(300);
+        settings_game().pf.yapf.maximum_go_to_depot_penalty.set(300);
         let front = VehicleRef::of(f.record);
         let tail = VehicleRef::of(crate::vehicle_base::VehicleRecord::new(
             std::ptr::null_mut(),
@@ -1652,9 +1642,6 @@ mod controller {
     fn current_max_speed_follows_the_original_loop_over_every_state() {
         const BRIDGE_TYPE: u8 = 9;
         const WORMHOLE: u8 = RoadVehicleStates::RVSB_WORMHOLE.to_underlying();
-        thread_local! {
-            static MODEL: Cell<u8> = const { Cell::new(0) };
-        }
         let bridge = crate::bridge::bridge_spec(u32::from(BRIDGE_TYPE));
         let bridge_speed = bridge.speed();
         bridge.set_speed(37);
@@ -1663,11 +1650,7 @@ mod controller {
         map.set_tile_type(TILE, crate::tile_type::TileType::MP_TUNNELBRIDGE);
         map.set_m5(TILE, 1 << 7);
         map.set_m6(TILE, BRIDGE_TYPE << 2);
-        let settings = crate::settings_type::SettingAddresses {
-            roadveh_acceleration_model: MODEL.with(Cell::as_ptr).cast_const(),
-            ..crate::settings_type::SettingAddresses::NULL
-        };
-        let map = map.with_shared(|shared| shared.settings = &raw const settings);
+        let map = map;
         let mut f = Fixture::new(LOCAL, map.shared());
         let front = f.part();
         let mut g = Fixture::new(LOCAL, map.shared());
@@ -1681,7 +1664,9 @@ mod controller {
             }
         };
         for (model, state) in (0..2).flat_map(|m| (0..=u8::MAX).map(move |s| (m, s))) {
-            MODEL.set(model);
+            settings_game().vehicle.roadveh_acceleration_model.set(
+                crate::vehicle_type::AccelerationModel::from_underlying(model),
+            );
             front.set_state(state);
             // `uint16_t` members, spread over their range by the two states.
             let order = u16::from(state) * 257;

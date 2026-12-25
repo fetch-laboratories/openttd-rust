@@ -19,6 +19,7 @@ use crate::newgrf_spritegroup::{
 use crate::rail_type::RailType;
 use crate::random_func::Randomizer;
 use crate::random_func::testing::GAME;
+use crate::settings_type::settings_game;
 use crate::station_type::{
     StationAnimationTriggers, StationFacilities, StationFacility, StationID,
 };
@@ -556,10 +557,10 @@ fn the_slope_callback_gets_the_slope_and_chooses_the_error() {
     let mut map = TestMap::new(6, 6).with_shared(|s| {
         s.local_company = crate::test_tables::const_default0;
         s.station_commands = station_commands;
-        s.settings = leak(crate::settings_type::SettingAddresses {
-            landscape: leak(0_u8),
-            ..crate::settings_type::SettingAddresses::NULL
-        });
+        settings_game()
+            .game_creation
+            .landscape
+            .set(crate::landscape_type::LandscapeType::from_underlying(0_u8));
     });
     // The file's texts that the results 0 and 1 name.
     let texts = [0, 1].map(|text| {
