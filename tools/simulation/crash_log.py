@@ -40,7 +40,7 @@ WRONG = "1$" + "0" * 128
 
 def signatures(**changes: object) -> str:
     """A signatures file of the right form, but for its signature and the changes."""
-    entry = {"filename": "library.so", "checksum": f"1${HASH}"}
+    entry: dict[str, object] = {"filename": "library.so", "checksum": f"1${HASH}"}
     entry |= {key: changes.pop(key) for key in list(changes) if key in entry}
     return json.dumps({"files": [entry], "signature": WRONG} | changes)
 
