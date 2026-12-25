@@ -59,7 +59,7 @@ crate::abi::service_table! {
     "OpenTTDEngineLoadingServices" ["engine_loading_services"] => pub struct Services {
         /// The after-load table, for `ReloadNewGRFData`, resolved at the call: its initialiser
         /// reaches this table.
-        pub after_load: extern "C" fn() -> *const crate::afterload::sequence::Services,
+        pub(crate) after_load: extern "C" fn() -> *const crate::afterload::sequence::Services,
         /// The engine queries' table, which reaches the engine pool.
         pub capabilities: &'static crate::engine_capabilities::Services = &crate::engine_capabilities::TEST_TABLE,
         /// `new Engine(type, internal_id)`: the new engine's record.

@@ -3154,7 +3154,6 @@ impl Ctx<'_> {
     /// `CmdBuildRoadStop`'s existing road types and owners of a tile, before any
     /// tile clearing: `INVALID_ROADTYPE` and `_current_company` where absent.
     fn existing_road_types_and_owners(
-        &self,
         world: &crate::map_func::World<'_>,
         cur_tile: TileIndex,
     ) -> (RoadType, RoadType, CompanyID, CompanyID) {
@@ -3457,7 +3456,7 @@ impl Ctx<'_> {
         for cur_tile in roadstop_area.tiles(self.map()) {
             /* Get existing road types and owners before any tile clearing */
             let (mut road_rt, mut tram_rt, road_owner, tram_owner) =
-                self.existing_road_types_and_owners(&world, cur_tile);
+                Self::existing_road_types_and_owners(&world, cur_tile);
             if world.is_tile_type(cur_tile, TileType::MP_STATION)
                 && world.asserted(move |m| crate::station_map::is_station_road_stop(m, cur_tile))
             {

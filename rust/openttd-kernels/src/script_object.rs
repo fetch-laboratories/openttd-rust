@@ -323,9 +323,6 @@ pub(crate) mod test_support {
     /// The company the fixture's company mode executes as; only it is valid.
     pub(crate) const COMPANY: CompanyID = CompanyID::from_base(0);
 
-    extern "C" fn no() -> bool {
-        false
-    }
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
         /// The availability table over the fixture's company pool.

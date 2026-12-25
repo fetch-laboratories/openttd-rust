@@ -698,7 +698,7 @@ def _parse_service_field(
     field_text: str, field_code: str, cpp: str
 ) -> tuple[str, str, str | dict[str, str] | None, str | None]:
     pos = _skip_attrs(field_text, field_code, 0)
-    match = re.match(r"pub\s+(?:r#)?(\w+)\s*:", field_code[pos:])
+    match = re.match(r"pub(?:\(crate\))?\s+(?:r#)?(\w+)\s*:", field_code[pos:])
     if not match:
         raise ValueError(f"invalid service table field: {cpp}: {field_text.strip()}")
     name = match[1]
@@ -759,7 +759,9 @@ def _table_fields_with_offsets(
         offset = body_text.find(field_text, field_pos)
         field_pos = offset + len(field_text)
         start = _skip_attrs(field_text, field_code, 0)
-        raw_match = re.match(r"pub\s+((?:r#)?\w+)\s*:", field_code[start:])
+        raw_match = re.match(
+            r"pub(?:\(crate\))?\s+((?:r#)?\w+)\s*:", field_code[start:]
+        )
         if not raw_match:
             continue
         _, rust_type, _, _ = _parse_service_field(field_text, field_code, cpp)

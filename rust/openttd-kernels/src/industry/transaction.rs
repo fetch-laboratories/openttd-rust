@@ -125,6 +125,12 @@ struct Engine<'a> {
     /// The entry's map view, for the height reads of the platform and terraform checks.
     world: crate::map_func::World<'a>,
 }
+/// `Backup<CompanyID> cur_company(_current_company, company)`: the company it saved.
+fn swap_company(company: Owner) -> Owner {
+    let original = current_company();
+    set_current_company(company);
+    original
+}
 impl Engine<'_> {
     fn fail(&self, message: StringID) -> bool {
         self.cost.error(message);
@@ -136,12 +142,6 @@ impl Engine<'_> {
     }
     fn succeeded(&self) -> bool {
         self.cost.succeeded()
-    }
-    /// `Backup<CompanyID> cur_company(_current_company, company)`: the company it saved.
-    fn swap_company(&self, company: Owner) -> Owner {
-        let original = current_company();
-        set_current_company(company);
-        original
     }
     fn map(&self) -> super::Map {
         self.context.map
@@ -409,7 +409,7 @@ impl Engine<'_> {
                     }
                     // Clear the tiles as OWNER_TOWN to not affect town rating, and to not
                     // clear protected buildings.
-                    let cur_company = self.swap_company(Owner::OWNER_TOWN);
+                    let cur_company = swap_company(Owner::OWNER_TOWN);
                     unsafe {
                         crate::landscape_cmd::clear_command(
                             &*self.context.command_checks,
@@ -606,7 +606,7 @@ impl Engine<'_> {
         // _current_company is OWNER_NONE for randomly generated industries and in editor, or
         // the company who funded or prospected the industry. Perform terraforming as
         // OWNER_TOWN to disable autoslope and town ratings.
-        let cur_company = self.swap_company(Owner::OWNER_TOWN);
+        let cur_company = swap_company(Owner::OWNER_TOWN);
         for tile_walk in ta.tiles(coordinates) {
             let curh = self.tile_height(tile_walk);
             if curh != h {
@@ -1044,7 +1044,7 @@ pub(crate) unsafe fn cmd_build_industry(
                 } else {
                     IndustryAvailabilityCallType::IACT_PROSPECTCREATION
                 };
-                let cur_company = e.swap_company(Owner::OWNER_TOWN);
+                let cur_company = swap_company(Owner::OWNER_TOWN);
                 for _ in 0..5000 {
                     // We should not have more than one Random() in a function call because
                     // parameter evaluation order is not guaranteed in the c++ standard.

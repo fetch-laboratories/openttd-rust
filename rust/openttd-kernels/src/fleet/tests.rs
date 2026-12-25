@@ -152,9 +152,9 @@ extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTa
 }
 pub(super) const SHARED_TABLE: crate::services::Services = crate::services::Services {
     company_identity,
+    station_commands,
     utf8_length,
     screen_dirty,
-    station_commands,
     ..SHARED
 };
 

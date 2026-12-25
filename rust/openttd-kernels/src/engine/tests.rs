@@ -180,7 +180,6 @@ fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'sta
         capabilities,
         identity,
         shared,
-        ..crate::test_tables::TYPE_AVAILABILITY
     }));
     let company = Box::leak(Box::new(crate::company::Services {
         identity,

@@ -1151,7 +1151,7 @@ class GeneratedAbiTests(unittest.TestCase):
                     "crate::abi::service_table! {\n    fn abi_service_table;\n"
                     '    "OpenTTDPilotServices" ["pilot"] => pub struct Services {\n'
                     '        pub new_vehicle: extern "C" fn(u8) -> VehicleRef,\n'
-                    '        pub viewport: extern "C" fn(VehicleRef),\n'
+                    '        pub(crate) viewport: extern "C" fn(VehicleRef),\n'
                     "    }\n}\n"
                 ),
             }

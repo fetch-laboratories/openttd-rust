@@ -11,6 +11,7 @@
 #include "blitter/base.hpp"
 #include "cargopacket.h"
 #include "company_base.h"
+#include "company_func.h"
 #include "company_manager_face.h"
 #include "economy_base.h"
 #include "roadstop_base.h"

@@ -141,8 +141,8 @@ extern "C" fn no_error(_: *mut CommandCost, _: u32) {
 fn shared() -> &'static crate::services::Services {
     crate::company_func::set_current_company(CompanyID::from_base(3));
     let shared = Box::into_raw(Box::new(crate::services::Services {
-        utf8_length,
         apply_foundation,
+        utf8_length,
         ..crate::services::fixture()
     }));
     let movement = Box::leak(Box::new(crate::movement::MovementServices {

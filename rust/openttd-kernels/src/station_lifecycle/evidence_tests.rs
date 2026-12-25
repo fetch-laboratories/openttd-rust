@@ -85,7 +85,6 @@ impl Site {
             shared,
             environment: crate::services::EnvironmentServices {
                 freeform_edges: tt::const_false0,
-                ..crate::services::EnvironmentServices::TEST_TABLE
             },
             ..tt::STATION_WORLD
         });

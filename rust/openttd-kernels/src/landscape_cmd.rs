@@ -1223,9 +1223,9 @@ pub(crate) fn landscape_clear(shared: &Services, tile: TileIndex, flags: DoComma
     // SAFETY: The cost lives for the nested command, which keeps no pointer to it.
     unsafe {
         with_cost(commands.cost, |cost| {
-            clear_command(commands, cost.0, tile, flags)
-        })
-    };
+            clear_command(commands, cost.0, tile, flags);
+        });
+    }
 }
 
 /// [`landscape_clear`] under `Backup<CompanyID> cur_company(_current_company, company)`.

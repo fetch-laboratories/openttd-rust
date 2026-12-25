@@ -57,7 +57,6 @@ struct World {
     trace: Vec<Observation>,
     script: Option<Script<Lcg>>,
     mask: u32,
-    tick: u64,
     toffee: Vec<u8>,
     /// Acceptance: the callback results, and whether the amount callback rewrites the industry's
     /// first accepted cargo.

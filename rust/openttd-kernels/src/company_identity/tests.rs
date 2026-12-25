@@ -433,7 +433,9 @@ fn vehicles(owners: &[CompanyID]) {
         .collect();
     VEHICLE_POOL.with_borrow_mut(|pool| {
         pool.clear();
-        records.iter().for_each(|&v| pool.put(v));
+        for &v in &records {
+            pool.put(v);
+        }
     });
     VEHICLES.with(|v| *v.borrow_mut() = records);
 }
