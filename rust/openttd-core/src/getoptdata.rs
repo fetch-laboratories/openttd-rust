@@ -46,6 +46,7 @@ pub enum GetOpt {
 }
 
 /// Data storage for parsing command line options.
+#[derive(Debug)]
 pub struct GetOptData<'a> {
     /// Remaining command line arguments.
     pub arguments: &'a [&'a [u8]],

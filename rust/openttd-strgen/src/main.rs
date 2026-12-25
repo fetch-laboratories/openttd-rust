@@ -87,6 +87,7 @@ fn fatal_lines(at: Location<'_>, msg: &[u8]) -> Vec<u8> {
 }
 
 /// Prints each message to the standard error stream, and ends the run on an unreadable integer.
+#[derive(Debug)]
 struct Console;
 
 impl Reports for Console {

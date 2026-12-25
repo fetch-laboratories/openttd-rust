@@ -27,6 +27,7 @@ use openttd_core::strings_type::TAB_SIZE;
 use openttd_core::utf8;
 use std::collections::HashMap;
 use std::ffi::c_char;
+use std::fmt;
 
 /// `fmt::format` over byte strings: the parts, one after the other.
 macro_rules! message {
@@ -53,7 +54,7 @@ pub struct Location<'a> {
 
 /// What a message does: `StrgenWarningI`, `StrgenErrorI` and `StrgenFatalI`, which the tool and
 /// the game each define, without the counting that both do.
-pub trait Reports {
+pub trait Reports: fmt::Debug {
     /// `StrgenWarningI`.
     fn warning(&mut self, at: Location<'_>, msg: &[u8]);
     /// `StrgenErrorI`.
@@ -68,6 +69,7 @@ pub trait Reports {
 }
 
 /// `StrgenState`: the state the reader and the writers of one run share.
+#[derive(Debug)]
 pub struct StrgenState<'a> {
     /// The filename of the input, so we can refer to it in errors/warnings
     pub file: Vec<u8>,
@@ -144,6 +146,7 @@ impl<'a> StrgenState<'a> {
 }
 
 /// Container for the different cases of a string.
+#[derive(Debug)]
 struct Case {
     /// The index of the case.
     caseidx: u8,
@@ -152,6 +155,7 @@ struct Case {
 }
 
 /// Information about a single string.
+#[derive(Debug)]
 pub struct LangString {
     /// Name of the string.
     pub name: Vec<u8>,
@@ -176,6 +180,7 @@ impl LangString {
 }
 
 /// Information about the currently known strings.
+#[derive(Debug)]
 pub struct StringData {
     /// List of all known strings.
     pub strings: Vec<Option<Box<LangString>>>,
@@ -663,6 +668,7 @@ pub fn handle_pragma(str: &[u8], strgen: &mut StrgenState<'_>) -> Result<(), Fat
 }
 
 /// `StringReader`: helper for reading strings.
+#[derive(Debug)]
 pub struct StringReader<'a, S> {
     /// Where the lines come from.
     pub source: S,

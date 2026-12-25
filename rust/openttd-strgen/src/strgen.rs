@@ -20,6 +20,7 @@ use openttd_core::strings_type::{TEXT_TAB_END, TextDirection};
 use std::fmt;
 
 /// `FileStringReader`: the lines and pragmas of a language file.
+#[derive(Debug)]
 pub struct FileSource {
     contents: Vec<u8>,
     position: usize,
@@ -184,7 +185,7 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 /// Keeps the first error of a run, and no warnings.
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct FirstError(Option<Error>);
 
 impl Reports for FirstError {
@@ -419,7 +420,7 @@ mod tests {
     }
 
     /// Reads zero for an unreadable integer and goes on, as the game does.
-    #[derive(Default)]
+    #[derive(Default, Debug)]
     struct Continue(Vec<String>);
 
     impl Reports for Continue {

@@ -12,7 +12,7 @@ use crate::utf8;
 
 /// `StringConsumer::SeparatorUsage`.
 #[repr(transparent)]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SeparatorUsage(i32);
 crate::impl_underlying!(SeparatorUsage, i32; from_underlying);
 impl SeparatorUsage {
@@ -30,6 +30,7 @@ impl SeparatorUsage {
 
 /// Separator policies distinguish returned bytes from cursor advancement.
 #[repr(C)]
+#[derive(Debug)]
 pub struct SeparatorResult {
     /// Length of the view returned by peek/read.
     pub result_length: usize,
@@ -137,7 +138,7 @@ macro_rules! impl_integer {
 impl_integer!(i32, u32, usize);
 
 /// Parse data from a string / buffer.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct StringConsumer<'a> {
     src: &'a [u8],
 }
