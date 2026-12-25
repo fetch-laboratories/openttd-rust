@@ -39,7 +39,6 @@ pub(crate) mod tables {
         delete_depot_highlight,
         delete_group_highlight,
         destroy,
-        hide_filling_percent,
         mark_all_viewports_dirty,
         remove_from_viewport_hash,
         stop_global_follow
@@ -54,6 +53,8 @@ pub(crate) mod tables {
         pub(crate) groups: &'static crate::fleet::GroupServices,
         pub(crate) identity: &'static crate::company_identity::Services,
         pub(crate) scheduler: crate::vehicle::scheduler::SchedulerServices,
+        /// `RemoveTextEffect`.
+        pub(crate) remove_text_effect: extern "C" fn(crate::texteff::TextEffectID),
         /// Receives the name and the vehicle of each native call.
         pub(crate) slot: fn(&str, VehicleRef),
     }
@@ -66,6 +67,7 @@ pub(crate) mod tables {
                 groups: &tt::FLEET_GROUPS,
                 identity: &tt::COMPANY_IDENTITY,
                 scheduler: crate::vehicle::scheduler::SchedulerServices::TEST_TABLE,
+                remove_text_effect: tt::unreachable1,
                 slot,
             }
         }
@@ -76,7 +78,6 @@ pub(crate) mod tables {
     pub(crate) fn vehicles(parts: &Parts) -> &'static VehicleServices {
         SLOT.set(parts.slot);
         VISITS.set(leak(visits::Services {
-            hide_filling_percent,
             loading: leak(crate::station_service::Loading {
                 cargo: leak(crate::cargo_storage::Services {
                     payment: &tt::CARGO,
@@ -84,6 +85,7 @@ pub(crate) mod tables {
                 }),
                 ..tt::STATION_LOADING
             }),
+            remove_text_effect: parts.remove_text_effect,
             shared: parts.shared,
             ..tt::VISITS
         }));
@@ -360,6 +362,10 @@ fn effects(w: &Watched) -> Vec<(&'static str, bool)> {
                 "dequeued",
                 crate::station_service::loading_vehicles_size(w.station) == 0,
             ),
+            (
+                "indicator hidden",
+                w.front.fill_percent_te_id_address().read() == crate::texteff::INVALID_TE_ID,
+            ),
             ("unpaid", w.front.cargo_payment().is_null()),
             (
                 "engine uncounted",
@@ -412,6 +418,9 @@ fn log_slot(name: &str, v: VehicleRef) {
         // The handle is dead in the game: the test only makes its use visible.
         tables::set_index(v, VehicleID::Invalid);
     }
+}
+extern "C" fn remove_text_effect(effect_id: crate::texteff::TextEffectID) {
+    log(format!("remove_text_effect {effect_id}"));
 }
 fn log_window(effect: &crate::window_func::testing::Effect) {
     use crate::window_func::testing::Effect as W;
@@ -513,6 +522,7 @@ fn load_at_stop(
         );
         crate::road::set_disaster_vehicle(front.road(), DISASTER);
         crate::station_service::loading_vehicles_push_back(station, front.0.as_ptr());
+        front.fill_percent_te_id_address().write(77);
     }
     assert!(crate::cargo_payment::CARGO_PAYMENT_POOL.can_allocate(1));
     front.set_cargo_payment(CargoPayment::create(shared, front));
@@ -535,7 +545,8 @@ fn deletion_steps() -> Vec<String> {
     [
         // PreDestructor of the front.
         "= dequeued".into(),
-        "hide_filling_percent 5".into(),
+        "remove_text_effect 77".into(),
+        "= indicator hidden".into(),
         "= unpaid".into(),
         "= engine uncounted".into(),
         "= vehicle uncounted".into(),
@@ -644,6 +655,7 @@ fn a_deletion_runs_each_step_once_and_frees_the_shell_last() {
             ..tt::FLEET_GROUPS
         }),
         scheduler,
+        remove_text_effect,
         ..tables::Parts::new(shared, log_slot)
     });
 
@@ -798,6 +810,7 @@ fn depot_tables() -> &'static VehicleServices {
             train: &tt::TRAIN_LEAVES,
             ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
         },
+        remove_text_effect,
         ..tables::Parts::new(shared, log_slot)
     })
 }
@@ -993,6 +1006,7 @@ fn a_new_year_reports_the_losses_and_moves_the_profits() {
             shared,
             ..tt::FLEET_GROUPS
         }),
+        remove_text_effect,
         ..tables::Parts::new(shared, log_slot)
     });
     let two_years = VEHICLE_PROFIT_MIN_AGE.base();

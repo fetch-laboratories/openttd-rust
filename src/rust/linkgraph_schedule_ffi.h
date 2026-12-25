@@ -4,15 +4,13 @@
 #define RUST_LINKGRAPH_SCHEDULE_FFI_H
 #include "linkgraph_ffi.h"
 struct OpenTTDLiveGraph;
-class LinkGraphJob;
 
-/* Game-state mutex serializes queue entries; workers never access the queues.
- * The worker entry uses only its private job and immutable services. */
+/* Game-state mutex serializes queue entries; workers never access the queues. */
 struct OpenTTDScheduleServices;
 struct OpenTTDCompanyServices;
 struct OpenTTDStationServices;
 extern "C" {
-void openttd_rust_schedule_run(const OpenTTDScheduleServices *, OpenTTDLinkGraphJobRecord *);
+void openttd_rust_linkgraph_job_pool_clean();
 void openttd_rust_schedule_clear();
 void openttd_rust_schedule_shift(const OpenTTDScheduleServices *, int32_t);
 }

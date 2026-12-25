@@ -272,6 +272,10 @@ pub struct Services {
     /// The sprite-group table, `GetRustSpriteGroupServices()`.
     pub sprite_groups: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
     // Native library operations.
+    /// `SetCurrentThreadName(name)`, then `CrashLog::InitThread()`: `StartNewThread`'s first
+    /// statements on the new thread. Growth record: the platform's thread leaves, which retire
+    /// with #1523.
+    pub init_thread: extern "C" fn(ByteSpan),
     /// `std::nth_element` and `std::partition` of the k-d tree's split keys about their median.
     pub kdtree_partition: extern "C" fn(*mut crate::kdtree::SplitKey<u16>, usize) -> usize,
     /// `NetworkClientInfo::GetByClientID(client_id)`; null when the ID is unknown.
@@ -427,6 +431,7 @@ crate::abi::layouts! {
         sound_entries_relocate,
         sprite_groups,
         // Native library operations.
+        init_thread,
         kdtree_partition,
         network_client_info,
         string_data,
@@ -503,6 +508,7 @@ pub fn fixture() -> Services {
         sound_entries_relocate: crate::test_tables::unreachable3,
         sprite_groups: crate::test_tables::unreachable0,
         // Native library operations.
+        init_thread: crate::test_tables::unreachable1,
         kdtree_partition: crate::test_tables::unreachable2,
         network_client_info: crate::test_tables::unreachable1,
         string_data: crate::test_tables::unreachable2,

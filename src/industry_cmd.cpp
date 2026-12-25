@@ -59,7 +59,6 @@
 #include "rust/ground_ffi.h"
 #include "rust/company_services.h"
 #include "rust/environment_services.h"
-#include "rust/services_cargo.h"
 #include "rust/services_newgrf.h"
 #include "rust/industry_resolver_ffi.h"
 #include "rust/industry_lifecycle_table.h"
@@ -78,8 +77,6 @@ static OpenTTDIndustryTransactionContext GetIndustryTransactionContext();
 #include "rust/services_newgrf.h"
 #include "rust/industry_resolver_ffi.h"
 
-#include "rust/industry_definition_ffi.h"
-#include "table/build_industry.h"
 
 #include "rust/clock_ffi.h"
 
@@ -348,7 +345,7 @@ bool IsTileForestIndustry(TileIndex tile)
  * Build/Fund an industry
  * @param flags of operations to conduct
  * @param tile tile where industry is built
- * @param it industry type see build_industry.h and see industry.h
+ * @param it industry type see table/build_industry.rs and see industry.h
  * @param first_layout first layout to try
  * @param fund false = prospect, true = fund (only valid if current company is DEITY)
  * @param seed seed to use for desyncfree randomisations
@@ -489,16 +486,6 @@ bool UsesOriginalEconomy(const IndustrySpec *spec)
 	return openttd_rust_industry_original_economy(spec);
 }
 
-const OpenTTDIndustryDefinitionServices &GetIndustryDefinitionServices() noexcept
-{
-	static const OpenTTDIndustryDefinitionServices services{
-		.origin = _origin_industry_specs,
-		.origin_tiles = _origin_industry_tile_specs,
-	};
-	return services;
-}
-
-
 extern const TileTypeProcs _tile_type_industry_procs = {
 	DrawTile_Industry,           // draw_tile_proc
 	AddAcceptedCargo_Industry,   // add_accepted_cargo_proc
@@ -546,9 +533,8 @@ const OpenTTDIndustryGenerationServices &GetIndustryGenerationServices()
 const OpenTTDIndustryTileServices &GetIndustryTileServices() noexcept
 {
 	static const OpenTTDIndustryTileServices services = {
-		.shared = &GetRustSharedServices(),
-		.toffee_offset = [](uint8_t frame) noexcept -> uint8_t { return _industry_anim_offs_toffee[frame]; },
 		.resolver = []() noexcept { return &GetIndustryResolverServices(); },
+		.shared = &GetRustSharedServices(),
 	};
 	return services;
 }

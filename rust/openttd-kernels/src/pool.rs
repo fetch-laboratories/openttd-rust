@@ -1359,18 +1359,6 @@ pub(crate) mod fixture {
             descriptor.checked = 0;
         }
 
-        /// Set the descriptor's `cleaning` flag.
-        #[expect(
-            unsafe_code,
-            reason = "writes cleaning on the uniquely borrowed TestPool descriptor"
-        )]
-        pub(crate) fn set_cleaning(&mut self, cleaning: bool) {
-            // SAFETY: `&mut self` grants unique access to the descriptor.
-            unsafe {
-                (*self.descriptor_mut()).cleaning = cleaning;
-            }
-        }
-
         /// Return the slot stored at `index`.
         ///
         /// # Panics

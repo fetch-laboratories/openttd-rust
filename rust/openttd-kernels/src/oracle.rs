@@ -229,3 +229,21 @@ fn check_with(
     );
     count
 }
+
+/// The values as one space-separated row.
+pub(crate) fn row(values: &[i64]) -> String {
+    let values: Vec<_> = values.iter().map(ToString::to_string).collect();
+    values.join(" ")
+}
+
+/// The members of `grf_prop` and the number of badges.
+pub(crate) fn props(props: &crate::industrytype::SubstituteProps, badges: usize) -> [i64; 6] {
+    [
+        props.local_id.into(),
+        props.grfid.into(),
+        (!props.grffile.is_null()).into(),
+        props.subst_id.into(),
+        props.override_id.into(),
+        badges.try_into().expect("a count"),
+    ]
+}
