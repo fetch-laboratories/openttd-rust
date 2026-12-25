@@ -62,8 +62,8 @@ Length/nesting/complexity are unmeasured. Use `--write` on failing ratchets or `
 - Exempt from JSON records (module-level suppressions remain forbidden):
   - Item-scoped `allow`/`expect` on `cast_possible_truncation`, `cast_possible_wrap`, or `cast_sign_loss` when `reason` names the preserved original.
   - Item-scoped `#[expect(unsafe_code, reason = "...")]` with a non-empty `reason` below module level. In a `macro_rules!` body the item is the macro.
-- `#[allow(unsafe_code)]`, other suppressions, carries, and growth exceptions keep JSON records (`expect` is keyed as `allow`). Acceptances for non-exempt records (`#[allow(unsafe_code)]`, other suppressions, growth exceptions; carries need none) use a `cleanup-acceptance` fence with a 40-char `head` SHA; wording-field edits keep validity, and `#[allow(unsafe_code)]` requires the item body (sans comments) unchanged. Unaccepted records print `pending review`, pass PR/requested runs, and block merge queue / `ci.py enqueue`.
-- Exception to the line above: no record admits a new `#[allow(unsafe_code)]`, so its body rule there has no use any more (#1471). Write the exempt `#[expect(unsafe_code, reason = "...")]`; an old `allow` converts to it without a record.
+- Other suppressions, carries, and growth exceptions keep JSON records (`expect` is keyed as `allow`). Acceptances for non-exempt records (suppressions, growth exceptions; carries need none) use a `cleanup-acceptance` fence with a 40-char `head` SHA; wording-field edits keep validity. Unaccepted records print `pending review`, pass PR/requested runs, and block merge queue / `ci.py enqueue`.
+- No record admits a new `#[allow(unsafe_code)]`. Write the exempt `#[expect(unsafe_code, reason = "...")]`; an old `allow` converts to it without a record.
 
 ### Generated ABI probes and fixture defaults
 

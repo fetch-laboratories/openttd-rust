@@ -64,9 +64,6 @@ FIRST_SEEN = {
     "AB",
     "openttd_rust_packet_can_read_abi",
     "openttd_rust_station_rect_before_add_tile_abi",
-    "openttd_rust_vehicle_needs_automatic_service_abi",
-    "openttd_rust_vehicle_needs_renew_abi",
-    "openttd_rust_vehicle_needs_service_abi",
 }
 # These name functions in their own words and tests, not to call them.
 OWN_FILES = ("tools/orphan-exports.py", "tools/test-orphan-exports.py")
