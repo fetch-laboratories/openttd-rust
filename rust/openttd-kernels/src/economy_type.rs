@@ -243,12 +243,6 @@ impl ExpensesType {
 pub struct CargoPaymentID(u32);
 crate::strong_typedef_type::impl_base!(CargoPaymentID, u32);
 
-impl crate::pool::PoolId for CargoPaymentID {
-    fn index(self) -> usize {
-        self.base() as usize
-    }
-}
-
 impl CargoPaymentID {
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);

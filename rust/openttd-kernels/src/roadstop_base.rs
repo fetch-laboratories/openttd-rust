@@ -11,7 +11,7 @@
 //! declaration is C++'s `RoadStop`. `road_stop.rs` holds the stops' bodies and its contract,
 //! which every access here relies on.
 
-use crate::pool::{PoolCore, PoolRecord, RecordPool};
+use crate::pool::{PoolCore, RecordPool, pool_record};
 use crate::services::Services;
 use crate::station_type::RoadStopID;
 use crate::tile_type::TileIndex;
@@ -119,26 +119,7 @@ impl Drop for RoadStop {
     }
 }
 
-impl PoolRecord for RoadStop {
-    type Index = RoadStopID;
-    const NAME: &'static str = "RoadStop";
-    const MAX_SIZE: usize = RoadStopID::End.base() as usize;
-    const GROWTH_STEP: usize = 32;
-
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
-    )]
-    fn id(index: usize) -> RoadStopID {
-        RoadStopID::from_base(index as u16)
-    }
-
-    #[expect(unsafe_code, reason = "the address of the pool item's field")]
-    fn index_address(item: *mut Self) -> *mut RoadStopID {
-        // SAFETY: The pool passes the address of an item; no reference is formed.
-        unsafe { &raw mut (*item).index }
-    }
-}
+pool_record!(RoadStop, RoadStopID(u16), "RoadStop", 32);
 
 /// `_roadstop_pool`: the pool of roadstops.
 pub(crate) static ROADSTOP_POOL: RecordPool<RoadStop> = RecordPool::new();

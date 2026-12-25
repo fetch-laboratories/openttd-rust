@@ -20,7 +20,7 @@ use crate::industrytype::NativeVec;
 use crate::map_func::World;
 use crate::order_type::{DestinationID, OrderType};
 use crate::owned_bytes;
-use crate::pool::{PoolCore, PoolId, PoolRecord, RecordPool};
+use crate::pool::{PoolCore, PoolRecord, RecordPool, pool_record};
 use crate::raw_field::record_accessors;
 use crate::services::{ByteSpan, Services};
 use crate::tile_type::TileIndex;
@@ -67,32 +67,7 @@ impl Depot {
     }
 }
 
-impl PoolRecord for Depot {
-    type Index = DepotID;
-    const NAME: &'static str = "Depot";
-    const MAX_SIZE: usize = DepotID::End.base() as usize;
-    const GROWTH_STEP: usize = 64;
-
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
-    )]
-    fn id(index: usize) -> DepotID {
-        DepotID::from_base(index as u16)
-    }
-
-    #[expect(unsafe_code, reason = "the address of the pool item's field")]
-    fn index_address(item: *mut Self) -> *mut DepotID {
-        // SAFETY: The pool passes the address of an item; no reference is formed.
-        unsafe { &raw mut (*item).index }
-    }
-}
-
-impl PoolId for DepotID {
-    fn index(self) -> usize {
-        usize::from(self.base())
-    }
-}
+pool_record!(Depot, DepotID(u16), "Depot", 64);
 
 /// `_depot_pool`: all our depots tucked away in a pool.
 pub(crate) static DEPOT_POOL: RecordPool<Depot> = RecordPool::new();

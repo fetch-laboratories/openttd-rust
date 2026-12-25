@@ -18,7 +18,7 @@ use crate::engine_type::{EngineID, EngineMiscFlag, NativeEngine, RailVehicleType
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, VehicleCallbackMask};
 use crate::newgrf_properties::PropertyID;
 use crate::newgrf_vehicle::{get_engine_property, get_vehicle_callback};
-use crate::pool::{PoolDescriptor, PoolId, TypedPool};
+use crate::pool::{PoolDescriptor, TypedPool};
 use crate::services_assert::{native_assert, not_reached};
 use crate::timer_game_calendar::CalendarDate;
 use crate::vehicle::{EngineRef, VehicleRef};
@@ -44,11 +44,7 @@ pub struct Services {
     pub(crate) shared: &'static crate::services::Services,
 }
 
-impl PoolId for EngineID {
-    fn index(self) -> usize {
-        usize::from(self.base())
-    }
-}
+crate::pool::pool_id!(EngineID);
 
 /// Typed view of the engine pool: its slots hold each engine's shell and record.
 pub(crate) type Pool = TypedPool<EngineID, Lifecycle, NativeEngine>;

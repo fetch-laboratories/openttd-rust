@@ -53,7 +53,7 @@ use crate::order_type::{
     OrderListID, OrderLoadType, OrderNonStopFlag, OrderNonStopFlags, OrderStopLocation, OrderType,
     OrderUnloadType, VehicleOrderID,
 };
-use crate::pool::{PoolCore, PoolDescriptor, PoolId, PoolRecord, RecordPool};
+use crate::pool::{PoolCore, PoolDescriptor, PoolId, RecordPool, pool_record};
 use crate::raw_field::{read_field, record_accessors, write_field};
 use crate::script_object::PackCommand;
 use crate::services::{ByteSpan, CommandCost, Cost};
@@ -1637,26 +1637,7 @@ impl OrderListRef {
     }
 }
 
-impl PoolRecord for OrderBackup {
-    type Index = OrderBackupID;
-    const NAME: &'static str = "BackupOrder";
-    const MAX_SIZE: usize = OrderBackupID::End.base() as usize;
-    const GROWTH_STEP: usize = 1;
-
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
-    )]
-    fn id(index: usize) -> OrderBackupID {
-        OrderBackupID::from_base(index as u8)
-    }
-
-    #[expect(unsafe_code, reason = "the address of the pool item's field")]
-    fn index_address(item: *mut Self) -> *mut OrderBackupID {
-        // SAFETY: The pool passes the address of an item; no reference is formed.
-        unsafe { &raw mut (*item).index }
-    }
-}
+pool_record!(OrderBackup, OrderBackupID(u8), "BackupOrder", 1);
 
 /// `_order_backup_pool`: the pool with order backups.
 static ORDER_BACKUP_POOL: RecordPool<OrderBackup> = RecordPool::new();
