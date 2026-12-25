@@ -35,7 +35,7 @@
     "counter": "tools_cpp",
     "added": {
       "tools/simulation/newgrf-loading-console.cpp": 14,
-      "tools/simulation/strings-console.cpp": 390
+      "tools/simulation/strings-console.cpp": 394
     },
     "existing_alternatives": "None: no command of the game prints a formatted string with chosen parameters, and `cargo test` cannot run the original's formatter.",
     "reason": "`strings-console.cpp`, linked into both games, formats every string of every language with parameters of the kinds it asks for, crafted encoded texts, numbers and units in every setting, and the names of a saved game. `newgrf-loading-console.cpp` formats the strings of a NewGRF with a text stack.",
