@@ -1,6 +1,6 @@
 --- /dev/null
 +++ b/capture.in
-@@ -0,0 +1,484 @@
+@@ -0,0 +1,619 @@
 +/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 +/** @file capture.cpp Original-only observations of the blitters, their sprite encoders and the colour functions of palette.cpp. */
 +#include "stdafx.h"
@@ -79,13 +79,16 @@
 +	}
 +}
 +
-+/** The part of the video driver that 40bpp-anim uses. */
++/** The areas that the blitter asked the driver to redraw. */
++static std::string _dirty;
++
++/** The part of the video driver that the blitters use. */
 +class AnimDriver : public VideoDriver {
 +public:
 +	std::string_view GetName() const override { return "capture"; }
 +	std::optional<std::string_view> Start(const StringList &) override { return std::nullopt; }
 +	void Stop() override {}
-+	void MakeDirty(int, int, int, int) override {}
++	void MakeDirty(int left, int top, int width, int height) override { _dirty += " " + std::to_string(left) + ":" + std::to_string(top) + ":" + std::to_string(width) + ":" + std::to_string(height); }
 +	void MainLoop() override {}
 +	bool ChangeResolution(int, int) override { return false; }
 +	bool ToggleFullscreen(bool) override { return false; }
@@ -108,13 +111,14 @@
 +	void Number(int64_t n) { for (uint i = 0; i < 8; i++) this->Byte(static_cast<uint64_t>(n) >> (i * 8)); }
 +};
 +
-+enum Shape { OPAQUE, MIXED, REMAP, CLEAR, RUNS };
++enum Shape { OPAQUE, MIXED, REMAP, CLEAR, RUNS, STILL, STILL_MIXED, PLAIN };
 +struct Shaped { const char *name; Shape shape; uint width, height; };
 +static const Shaped SPRITES[] = {
 +	{"opaque", OPAQUE, 64, 31}, {"mixed", MIXED, 64, 33}, {"remap", REMAP, 65, 32}, {"clear", CLEAR, 17, 9},
 +	{"runs", RUNS, 3580, 2}, {"longest", RUNS, 65535, 1},
 +	{"w1", MIXED, 1, 9}, {"w2", REMAP, 2, 9}, {"w3", MIXED, 3, 9}, {"w4", REMAP, 4, 9}, {"w5", MIXED, 5, 9},
 +	{"w6", REMAP, 6, 9}, {"w7", MIXED, 7, 9}, {"w8", REMAP, 8, 9}, {"w9", MIXED, 9, 9}, {"w17", REMAP, 17, 11}, {"w300", MIXED, 300, 7},
++	{"widest", RUNS, 16381, 1}, {"still", STILL, 33, 9}, {"still-mixed", STILL_MIXED, 33, 9}, {"plain", PLAIN, 33, 9},
 +};
 +/** Lengths of the runs of RUNS, coloured and transparent in turn, on both sides of what one count holds. */
 +static const uint RUN_LENGTHS[] = {255, 255, 256, 256, 257, 257, 1, 1, 510, 510, 511, 511};
@@ -145,6 +149,10 @@
 +			if ((kind & 0xC00) == 0) p.a = kind;
 +			break;
 +		case CLEAR: p = {}; break;
++		/* No pixel of these is palette animated, and none of the last one is remapped. */
++		case STILL: if ((kind & 0xC00) == 0) { p = {}; } else { p.m = p.m % 226 + 1; } break;
++		case STILL_MIXED: p.m = p.m % 226 + 1; if ((kind & 0x300) == 0) p.a = kind; if (p.a == 0) p = {}; break;
++		case PLAIN: p.m = 0; if ((kind & 0x300) == 0) p.a = kind; break;
 +		case RUNS: if (RunIsColoured(x)) { p.m |= 1; } else { p = {}; } break;
 +	}
 +	return p;
@@ -192,6 +200,46 @@
 +	_settings_client.gui.zoom_max = max;
 +}
 +
++/** Whether the blitter is an SSE one or has an animation buffer of its own. */
++static bool _is_sse, _has_own_anim;
++/** Whether the output is a giant screenshot. */
++static bool _disable;
++
++/**
++ * Whether the blitter gets a sprite. The SSE encoder counts the bytes of a line in 16 bits, so "widest" is its longest.
++ * The sprites from there on are for the blitters that draw a sprite by its flags, and the anim ones beside them.
++ */
++static bool IsUsed(uint index)
++{
++	const std::string_view name = SPRITES[index].name;
++	const bool has_flags = _is_sse || _has_own_anim;
++	if (name == "longest") return !has_flags;
++	return has_flags || index < 17;
++}
++
++/** Fill the animation buffer that the blitter has for the current screen, which also recolours the screen. */
++static void FillOwnAnim(Blitter *blitter, uint32_t seed)
++{
++	if (!_has_own_anim) return;
++	_screen_disable_anim = false;
++	blitter->PostResize();
++	std::vector<uint8_t> buffer(blitter->BufferSize(_screen.width, _screen.height));
++	Input(seed + 1000).Fill(buffer);
++	blitter->CopyFromBuffer(_screen.dst_ptr, buffer.data(), _screen.width, _screen.height);
++	_screen_disable_anim = _disable;
++}
++
++/** Add the screen's visible pixels and their entries in the blitter's own animation buffer to a digest. */
++static void AddOwnAnim(Blitter *blitter, Digest &digest)
++{
++	if (!_has_own_anim) return;
++	_screen_disable_anim = false;
++	std::vector<uint8_t> buffer(blitter->BufferSize(_screen.width, _screen.height));
++	blitter->CopyToBuffer(_screen.dst_ptr, buffer.data(), _screen.width, _screen.height);
++	digest.Bytes(buffer.data(), buffer.size());
++	_screen_disable_anim = _disable;
++}
++
 +static const char *const MODES[] = {"normal", "colour", "transparent", "transparent-remap", "crash", "black"};
 +
 +static void Encodes(Blitter *blitter, const char *name)
@@ -201,12 +249,15 @@
 +		{SpriteType::Normal, ZoomLevel::In2x, ZoomLevel::Out2x}, {SpriteType::Normal, ZoomLevel::Normal, ZoomLevel::Normal},
 +	};
 +	for (uint index = 0; index < std::size(SPRITES); index++) {
++		if (!IsUsed(index)) continue;
 +		const Collection collection(index);
 +		printf("encode-%s %s", name, SPRITES[index].name);
 +		for (const auto &c : CASES) {
 +			SetZoomRange(c.min, c.max);
 +			VectorAllocator allocator;
-+			const Sprite *sprite = blitter->Encode(c.type, collection.sprites, allocator);
++			Sprite *sprite = blitter->Encode(c.type, collection.sprites, allocator);
++			/* The three bytes between the flags and the table of the SSE encoder have no defined value. */
++			if (_is_sse) std::fill_n(reinterpret_cast<uint8_t *>(sprite->data) + 1, 3, 0);
 +			Digest digest;
 +			for (int field : {sprite->height + 0, sprite->width + 0, sprite->x_offs + 0, sprite->y_offs + 0}) digest.Number(field);
 +			digest.Bytes(sprite->data, allocator.size - sizeof(Sprite));
@@ -223,6 +274,7 @@
 +	for (uint i = 0; i < 256; i++) remap[i] = i * 73 + 41;
 +	SetZoomRange(ZoomLevel::Min, ZoomLevel::Max);
 +	for (uint index = 0; index < sprites; index++) {
++		if (!IsUsed(index)) continue;
 +		const Collection collection(index);
 +		VectorAllocator allocator;
 +		const Sprite *sprite = blitter->Encode(SpriteType::Normal, collection.sprites, allocator);
@@ -242,6 +294,9 @@
 +					Input(mode * 64 + sides + 7).Fill(screen);
 +					NewAnim(pitch * (height + 4), mode * 64 + sides + 7);
 +					_screen.dst_ptr = screen.data();
++					_screen.pitch = _screen.width = pitch;
++					_screen.height = height + 4;
++					FillOwnAnim(blitter, mode * 64 + sides + 7);
 +					Blitter::BlitterParams bp;
 +					bp.sprite = sprite->data;
 +					bp.remap = mode == 0 || mode == 5 ? nullptr : remap;
@@ -251,13 +306,15 @@
 +					bp.height = height - top - bottom;
 +					bp.sprite_width = sprite->width;
 +					bp.sprite_height = sprite->height;
-+					bp.left = 5 + left;
-+					bp.top = 2 + top;
-+					bp.dst = screen.data();
++					/* The destination starts inside the screen. */
++					bp.left = 3 + left;
++					bp.top = 1 + top;
++					bp.dst = screen.data() + (pitch + 2) * bytes;
 +					bp.pitch = pitch;
 +					blitter->Draw(&bp, static_cast<BlitterMode>(mode), zoom);
 +					digest.Bytes(screen.data(), screen.size());
 +					digest.Bytes(_anim.data(), _anim.size());
++					AddOwnAnim(blitter, digest);
 +				}
 +				printf(" %016llx", (unsigned long long)digest.value);
 +			}
@@ -268,8 +325,9 @@
 +
 +/** The screen of the other calls: 48 pixels from row to row, of which 40 are visible, and 30 rows. */
 +struct Screen {
++	Blitter *blitter;
 +	std::vector<uint8_t> pixels;
-+	explicit Screen(Blitter *blitter, uint seed) : pixels(48 * 30 * std::max(1, blitter->GetScreenDepth() / 8))
++	explicit Screen(Blitter *blitter, uint seed) : blitter(blitter), pixels(48 * 30 * std::max(1, blitter->GetScreenDepth() / 8))
 +	{
 +		Input(seed).Fill(this->pixels);
 +		NewAnim(48 * 30, seed);
@@ -277,6 +335,7 @@
 +		_screen.pitch = 48;
 +		_screen.width = 40;
 +		_screen.height = 30;
++		FillOwnAnim(blitter, seed);
 +	}
 +	void *At(int x, int y) { return this->pixels.data() + (x + y * 48) * this->pixels.size() / (48 * 30); }
 +	/** Add the screen and the animation buffer to a digest. */
@@ -284,6 +343,7 @@
 +	{
 +		digest.Bytes(this->pixels.data(), this->pixels.size());
 +		digest.Bytes(_anim.data(), _anim.size());
++		AddOwnAnim(this->blitter, digest);
 +	}
 +};
 +
@@ -305,12 +365,13 @@
 +	void Copies();
 +	void Scrolls();
 +	void PaletteAnimates();
++	void OwnAnimation();
 +};
 +
 +void Calls::Properties()
 +{
 +	printf("call-%s traits %d %d %d %d %u %s\n", name, blitter->GetScreenDepth(), blitter->Is32BppSupported(), to_underlying(blitter->UsePaletteAnimation()), blitter->NeedsAnimationBuffer(), blitter->GetSpriteAlignment(), std::string(blitter->GetName()).c_str());
-+	printf("call-%s sizes %zu %zu %zu\n", name, blitter->BufferSize(0, 9), blitter->BufferSize(13, 7), blitter->BufferSize(40000, 20000));
++	printf("call-%s sizes %zu %zu %zu\n", name, blitter->BufferSize(0, 9), blitter->BufferSize(13, 7), blitter->BufferSize(20000, 20000));
 +
 +	printf("call-%s move-to", name);
 +	for (auto [x, y] : {std::pair{0, 0}, {3, 4}, {-2, 5}, {7, -1}}) {
@@ -412,6 +473,55 @@
 +	}
 +}
 +
++/** The calls that show the palette and the animation buffer of a blitter that has its own. */
++void Calls::OwnAnimation()
++{
++	Palette palette{};
++	Input colours(5151);
++	for (uint i = 1; i < 256; i++) palette.palette[i].data = colours.Next() | 0xFF000000;
++	palette.first_dirty = PALETTE_ANIM_START;
++	palette.count_dirty = PALETTE_ANIM_SIZE;
++	auto animate = [&](const char *call, auto prepare) {
++		Screen screen(blitter, 301);
++		prepare(screen);
++		_dirty.clear();
++		blitter->PaletteAnimate(palette);
++		Digest digest;
++		screen.AddTo(digest);
++		print(call + _dirty, digest);
++	};
++	animate("animate-random", [](Screen &) {});
++	/* Neighbours of one colour and the default brightness, at several distances from the edges. */
++	animate("animate-plain", [&](Screen &screen) {
++		for (int y = 0; y < 30; y++) blitter->DrawRect(screen.At(y % 9, y), 40 - y, 1, PixelColour(y % 5 == 0 ? 226 : 227 + y % 29));
++	});
++	animate("animate-nothing", [&](Screen &screen) { blitter->DrawRect(screen.At(0, 0), 40, 30, PixelColour(5)); });
++
++	/* The new palette stays the blitter's own; a giant screenshot has the current one in some calls. */
++	for (bool disable : {false, true}) {
++		Screen screen(blitter, 302);
++		_screen_disable_anim = disable;
++		blitter->DrawRect(screen.At(1, 1), 5, 4, PixelColour(99));
++		blitter->SetPixel(screen.At(9, 1), 2, 3, PixelColour(99));
++		blitter->DrawLine(screen.At(0, 0), 3, 9, 30, 20, 40, 30, PixelColour(99), 2, 0);
++		Digest digest;
++		screen.AddTo(digest);
++		print(disable ? "palette-disabled" : "palette-own", digest);
++	}
++
++	/* A buffer as wide as the screen's rows survives when the size stays, and is wiped when it changes. */
++	Screen screen(blitter, 303);
++	for (int height : {30, 30, 29}) {
++		_screen.width = 48;
++		_screen.height = height;
++		blitter->PostResize();
++		Digest digest;
++		screen.AddTo(digest);
++		print("resize-" + std::to_string(height), digest);
++		blitter->DrawRect(screen.At(7, 6), 9, 8, PixelColour(230));
++	}
++}
++
 +static void Colours_()
 +{
 +	printf("palette %d %d", _palette.first_dirty, _palette.count_dirty);
@@ -471,16 +581,41 @@
 +	_has_anim = true;
 +	Everything(blitter, "40bpp-anim");
 +	/* A giant screenshot. The copies and the scrolling assert that there is none. */
-+	_screen_disable_anim = true;
++	_disable = _screen_disable_anim = true;
 +	Draws(blitter, "40bpp-anim:disabled");
 +	Calls disabled{blitter, "40bpp-anim:disabled"};
 +	disabled.Lines();
 +	disabled.Rectangles();
-+	_screen_disable_anim = false;
++	_disable = _screen_disable_anim = false;
 +	/* The driver has no buffer. The other calls need one. */
 +	_has_anim = false;
 +	Draws(blitter, "40bpp-anim:bare", 3);
 +	Calls{blitter, "40bpp-anim:bare"}.Copies();
++
++	_is_sse = true;
++	for (const char *name : {"32bpp-sse2", "32bpp-ssse3", "32bpp-sse4"}) {
++		Everything(BlitterFactory::SelectBlitter(name), name);
++	}
++
++	/* The palette when the blitter is made stays its own, whatever the current one becomes. */
++	_has_own_anim = true;
++	const Palette current = _cur_palette;
++	Input own(4343);
++	for (std::string name : {"32bpp-anim", "32bpp-sse2-anim", "32bpp-sse4-anim"}) {
++		_is_sse = name == "32bpp-sse4-anim";
++		for (uint i = 1; i < 256; i++) _cur_palette.palette[i].data = own.Next() | 0xFF000000;
++		blitter = BlitterFactory::SelectBlitter(name);
++		_cur_palette = current;
++		Everything(blitter, name.c_str());
++		Calls{blitter, name.c_str()}.OwnAnimation();
++		const std::string disabled_name = name + ":disabled";
++		_disable = true;
++		Draws(blitter, disabled_name.c_str(), 3);
++		Calls disabled{blitter, disabled_name.c_str()};
++		disabled.Lines();
++		disabled.Rectangles();
++		_disable = _screen_disable_anim = false;
++	}
 +
 +	Colours_();
 +	return 0;
