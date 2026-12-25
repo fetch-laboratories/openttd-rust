@@ -118,5 +118,18 @@
     "reason": "The original computes the scale in float; another type would round differently at some screen sizes.",
     "retiring_owner": "#1403",
     "retirement_condition": "When std has a conversion from i32 to f32 that names the rounding, or the scale is no longer computed in float."
+  },
+  {
+    "kind": "growth",
+    "counter": "tools_cpp",
+    "added": {
+      "tools/simulation/company-control-console.inc": 20,
+      "tools/simulation/drawing-primitives-console.cpp": 1200,
+      "tools/simulation/station-resolver-console.hpp": 6
+    },
+    "reason": "drawing-primitives-console.cpp is the console adapter of the scenario drawing-primitives, compiled into both games: the digest of the pixels after each call of gfx_func.h, and the areas a window repaints. The two other files follow the moved functions: the company control probe asks Rust for the mark of the whole screen, and the station probe wraps the export that draws a sprite.",
+    "existing_alternatives": "The gui and draw scenarios, whose screens hold no odd polygons, long lines, part sprites over an edge or marks made while painting; Rust tests, which have no original to compare with.",
+    "retirement_condition": "With the harness's last C++ console adapters.",
+    "retiring_owner": "#736"
   }
 ]
