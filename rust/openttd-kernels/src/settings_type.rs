@@ -649,22 +649,16 @@ impl GameSettings {
 /// each string into the running game's own storage.
 #[expect(unsafe_code, reason = "copies whole records of integers, and strings")]
 pub(crate) fn publish_newgame_settings() {
-    /// Copy the records without strings, through the statics' own addresses: a pointer from a
-    /// shared reference may write the cells, but not the padding between them.
-    macro_rules! copy {
-        ($($record:ident),*) => {$({
-            let (to, from) = (SETTINGS_GAME.get(), SETTINGS_NEWGAME.get());
-            const fn plain<T>(_: *const T) {
-                const { assert!(!std::mem::needs_drop::<T>()) };
-            }
-            // SAFETY: Two live objects of the module's contract; no reference to either is held.
-            unsafe {
-                plain(&raw const (*from).$record);
-                (&raw mut (*to).$record).copy_from_nonoverlapping(&raw const (*from).$record, 1);
-            }
-        })*};
+    /// Copy a record without strings.
+    ///
+    /// # Safety
+    /// `to` is a live record of another object than `from`, and no reference to it is live.
+    unsafe fn copy<T>(to: *mut T, from: &T) {
+        const { assert!(!std::mem::needs_drop::<T>()) };
+        // SAFETY: The caller's contract.
+        unsafe { to.copy_from_nonoverlapping(from, 1) };
     }
-    copy!(
+    let GameSettings {
         difficulty,
         game_creation,
         construction,
@@ -675,23 +669,25 @@ pub(crate) fn publish_newgame_settings() {
         vehicle,
         economy,
         linkgraph,
-        station
-    );
-    // A new member fails to compile here until its copy is added above or below.
-    let GameSettings {
-        difficulty: _,
-        game_creation: _,
-        construction: _,
-        ai: _,
-        script: _,
-        pf: _,
-        order: _,
-        vehicle: _,
-        economy: _,
-        linkgraph: _,
-        station: _,
-        locale,
-    } = settings_game();
+        station,
+        locale: from,
+    } = settings_newgame();
+    let to = SETTINGS_GAME.get();
+    // SAFETY: The static lives for the process, and is reached through its own address: a pointer
+    // from a shared reference may write the cells, but not the padding between them.
+    unsafe {
+        copy(&raw mut (*to).difficulty, difficulty);
+        copy(&raw mut (*to).game_creation, game_creation);
+        copy(&raw mut (*to).construction, construction);
+        copy(&raw mut (*to).ai, ai);
+        copy(&raw mut (*to).script, script);
+        copy(&raw mut (*to).pf, pf);
+        copy(&raw mut (*to).order, order);
+        copy(&raw mut (*to).vehicle, vehicle);
+        copy(&raw mut (*to).economy, economy);
+        copy(&raw mut (*to).linkgraph, linkgraph);
+        copy(&raw mut (*to).station, station);
+    }
     let LocaleSettings {
         currency,
         units_velocity,
@@ -704,8 +700,7 @@ pub(crate) fn publish_newgame_settings() {
         digit_group_separator,
         digit_group_separator_currency,
         digit_decimal_separator,
-    } = locale;
-    let from = &settings_newgame().locale;
+    } = &settings_game().locale;
     currency.set(from.currency.get());
     units_velocity.set(from.units_velocity.get());
     units_velocity_nautical.set(from.units_velocity_nautical.get());

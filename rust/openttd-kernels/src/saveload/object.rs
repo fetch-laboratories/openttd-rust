@@ -639,12 +639,9 @@ mod tests {
         // The settings' strings start as zeroes, without an address.
         // SAFETY: A vector of no elements and no capacity never uses its address.
         let mut string: NativeVec<u8> = unsafe { std::mem::zeroed() };
-        assert!((&mut *string).is_empty());
-        assert_eq!(
-            read(Some(&mut string), &[gamma(0).as_slice()].concat()),
-            Ok(())
-        );
-        assert!(string.is_empty());
+        assert_eq!(string.iter_mut().count(), 0);
+        assert_eq!(read(Some(&mut string), &gamma(0)), Ok(()));
+        assert_eq!(string.len(), 0);
         assert_eq!(read(Some(&mut string), &row), Ok(()));
         assert_eq!(string.as_slice(), b"\xC2\xA0.");
         let invalid = [gamma(4).as_slice(), b"a\x01b\xFF"].concat();

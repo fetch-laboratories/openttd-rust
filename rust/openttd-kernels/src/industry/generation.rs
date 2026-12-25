@@ -421,7 +421,6 @@ mod tests {
             directory_dirty,
             resolver,
             shared,
-            ..Services::TEST_TABLE
         };
         let generation = GenerationServices {
             set_progress: crate::test_tables::unreachable3,
