@@ -44,23 +44,6 @@ constexpr T Align(const T x, uint n)
 }
 
 /**
- * Return the smallest multiple of n equal or greater than x
- * Applies to pointers only
- *
- * @note n must be a power of 2
- * @param x The min value
- * @param n The base of the number we are searching
- * @return The smallest multiple of n equal or greater than x
- * @see Align()
- */
-template <typename T>
-constexpr T *AlignPtr(T *x, uint n)
-{
-	static_assert(sizeof(uintptr_t) == sizeof(void *));
-	return reinterpret_cast<T *>(Align(reinterpret_cast<uintptr_t>(x), n));
-}
-
-/**
  * Clamp a value between an interval.
  *
  * This function returns a value which is between the given interval of

@@ -12,7 +12,7 @@
 
 #include "32bpp_simple.hpp"
 
-/** The optimised 32 bpp blitter (without palette animation). */
+/** The optimised 32 bpp blitter (without palette animation), which is in Rust, for the C++ classes that extend it. */
 class Blitter_32bppOptimized : public Blitter_32bppSimple {
 public:
 	/** Data stored about a (single) sprite. */
@@ -21,16 +21,7 @@ public:
 		uint8_t data[];                      ///< Data, all zoomlevels.
 	};
 
-	void Draw(Blitter::BlitterParams *bp, BlitterMode mode, ZoomLevel zoom) override;
-	Sprite *Encode(SpriteType sprite_type, const SpriteLoader::SpriteCollection &sprite, SpriteAllocator &allocator) override;
-
-	std::string_view GetName() override { return "32bpp-optimized"; }
-
-	template <BlitterMode mode, bool Tpal_to_rgb = false> void Draw(const Blitter::BlitterParams *bp, ZoomLevel zoom);
-
-protected:
-	template <bool Tpal_to_rgb> void Draw(Blitter::BlitterParams *bp, BlitterMode mode, ZoomLevel zoom);
-	template <bool Tpal_to_rgb> Sprite *EncodeInternal(SpriteType sprite_type, const SpriteLoader::SpriteCollection &sprite, SpriteAllocator &allocator);
+	Blitter_32bppOptimized() : Blitter_32bppSimple(OpenTTDBlitterKind::Bpp32Optimized) {}
 };
 
 #endif /* BLITTER_32BPP_OPTIMIZED_HPP */
