@@ -191,6 +191,11 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 #	error "The Rust archive's icu-i18n feature must match this game's WITH_ICU_I18N"
 #endif
 
+/* Rust calls libcurl (cargo feature curl) where this game has it. */
+#if defined(WITH_CURL) != defined(OPENTTD_RUST_CURL)
+#	error "The Rust archive's curl feature must match this game's WITH_CURL"
+#endif
+
 /* Game entries also bind the canonical fatal slot; tool-only links keep assertion binding. */
 [[maybe_unused]] static const bool _rust_invariants_bound = (openttd_rust_assert_bind(RustAssertFailed, &_rust_shared_services), true);
 

@@ -14,6 +14,8 @@ native-debug = []
 native-assert = []
 # Native `WITH_ICU_I18N` (CMake `ICU_i18n_FOUND`): `icu.rs` calls the installed ICU library.
 icu-i18n = []
+# Native `WITH_CURL` (CMake `CURL_FOUND`): `http_curl.rs` calls the installed libcurl, but on Windows.
+curl = []
 
 [lib]
 crate-type = ["staticlib"]

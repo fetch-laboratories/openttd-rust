@@ -110,6 +110,10 @@ include(AddCustomXXXTimestamp)
 if(NOT OPTION_TOOLS_ONLY AND NOT OPTION_DEDICATED AND NOT WIN32 AND NOT APPLE)
     find_package(ICU OPTIONAL_COMPONENTS i18n uc)
 endif()
+# Likewise libcurl's, for HTTP requests. Windows uses WinHttp.
+if(NOT OPTION_TOOLS_ONLY AND NOT WIN32)
+    find_package(CURL)
+endif()
 
 include(Rust)
 
@@ -135,13 +139,6 @@ find_package(ZLIB)
 find_package(LibLZMA)
 find_package(LZO)
 find_package(PNG)
-
-if(WIN32)
-    # Windows uses WinHttp for HTTP requests.
-else()
-    # All other targets use libcurl.
-    find_package(CURL)
-endif()
 
 find_package(unofficial-breakpad NO_MODULE)
 
@@ -422,7 +419,6 @@ if(WIN32)
         imm32
         usp10
         psapi
-        winhttp
         bcrypt
     )
 endif()
