@@ -68,7 +68,7 @@ Execution order: phase 2, then phases 4, 5, 6 ([goal and phases](planning.md#goa
 | 4 | Phase 6: Squirrel & final retirement | Squirrel with about 7,500 lines of script declarations and VM shims; remaining glue and tests | Zero C++; native candidate targets removed ([ADR 0001](adr/0001-full-rust-rewrite.md)) | Plan when next |
 
 Root's first actions:
-1. Queue the three finished PRs of the [resume checkpoint](#resume-checkpoint), resume the seven unfinished ports of its table, and start planners for the ready-to-plan entries: no reviewed plan waits on nothing.
+1. Carry the open PRs of the [resume checkpoint](#resume-checkpoint) to their merges, #1446 (#1445) first; then, once the hold is lifted, the [ready queue](#ready-queue) in its order.
 2. Finish phase 2: #1351 PR 2, #1436 and #1437, and the open fixture PRs. For the exit, recount, give the simulation lines and tables that pass to phase 5 (about 13,500 and 11,100) named owners, and only then run the all-member deep check ([deep checks](deep-checks.md#policy)). First run `simulate --sanitize` on the 17 scenarios added since merge 210: they have never run sanitized, and `crash-log-survey` aborts its games on purpose.
 3. Dispatch phase 4's owners in the order of [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393) into the slots phase 2 leaves free.
 
@@ -76,21 +76,30 @@ Root's first actions:
 
 Undispatched work orders ([team](team.md#ready-queue-and-pipelining)); open PRs are in the [checkpoint](#resume-checkpoint). Re-read each plan against current base before dispatch.
 
-Planned and reviewed, waiting on open PRs:
-1. **#1347 PR 2** (signatures, social plugins and town data; 3,500 to 4,500 changed lines, deletes 14,478 bundled lines), once #1422 is in review and #1420 has merged.
-2. **#1395 PRs 2 and 3** (the other blitters; 4,000 to 4,500 and 5,000 to 5,800), one after the other behind PR 1 (#1431).
+**Hold, by the user's instruction:** root starts no new port until the user lifts it, so that the open ones clear. The issues' planners named corrections that no reviewer has read: name them to the PR's behaviour reviewer.
 
-Ready to plan now, in this order; unreviewed drafts are comments on the issues:
-1. **#1436** (rail and road type tables) and **#1437** (airport state machines, last pool services): phase 2 cannot exit without them.
-2. **#1351 PR 2** (the old loader's tables with no pool, and `PersistentStorage`; about 2,100 changed lines), dispatched after #1416 and #1418.
-3. **#1321 PR 1** (setting records), dispatched once #1418 merges: it heads the settings chain (#1321, #1406, #1400 PR 2).
-4. **#1397 PR 1** (language compiler), which waits on nothing; #1396 PR 1 imports its first commits and leads to #1402.
-5. **#1394 PRs 2 and 3** (base media, file lists), once #1422 is in review; then **#1400 PR 1** and **#1399 PR 1**, which nothing early waits on.
+Planned and reviewed, waiting on nothing but the hold, in this order:
+1. **#1437 PR 1** (airport state machines; about 4,500 changed lines).
+2. **#1397 PR 1** (language compiler; 3,500 to 4,200). Its first commits go to #1396 PR 1, which leads to #1402. #1433 makes the same move of `control_codes.rs`; the one that queues second resolves it.
+
+Planned and reviewed, waiting on open PRs:
+1. **#1351 PR 2** (the old loader's tables with no pool, and `PersistentStorage`; about 3,900 changed lines), once #1416 has merged. #1432 shares the most files with it and goes first.
+2. **#1436** (rail and road type tables; 4,300 to 5,000), once #1416, #1420 and #1426 have merged.
+3. **#1321 PR 1a** (game settings; about 4,400), once #1420 and #1432 have merged, in a gap between ports: it overlaps most of them. It heads the settings chain (#1321, #1406, #1400 PR 2).
+4. **#1347 PR 2** (signatures, social plugins and town data; 3,500 to 4,500 changed lines, deletes 14,478 bundled lines), once #1422 is in review and #1420 has merged.
+5. **#1395 PRs 2 and 3** (the other blitters; 4,000 to 4,500 and 5,000 to 5,800), one after the other behind PR 1 (#1431).
+
+To plan, in this order; unreviewed drafts are comments on the issues:
+1. **#1437 PR 2** (the last pool services and `_current_company`), once #1416, #1420 and #1426 have merged: with #1436 and PR 1, phase 2 cannot exit without it.
+2. **#1394 PRs 2 and 3** (base media, file lists), once #1422 is in review; then **#1400 PR 1** and **#1399 PR 1**, which nothing early waits on.
+3. **#1321 PR 1b** (client settings, about 2,000), behind PR 1a.
+
+Tools: **#1445** (retry pinned downloads, PR #1446) merges before anything else, because the fault removes finished PRs from the queue.
 
 Behind them, as [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393)'s table says: #1401 (sprites), #1402 (fonts), #1403 (drawing primitives), #1404 (viewport), #1405 (screenshots), #1406 (save codec), #1320 and #1321.
 
 Phase plans & standing maintenance:
-- Full phase plans: [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393) (phase 4) and [#716](https://github.com/fetch-laboratories/openttd-rust/issues/716#issuecomment-7831767431) (phase 2). Phase-5 network plans (#730, #1199, #668) wait for phase 5 ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)). Two small porting points wait on `residue/1000-porting-points` ([#734](https://github.com/fetch-laboratories/openttd-rust/issues/734#issuecomment-6992168925)).
+- Full phase plans: [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393) (phase 4) and [#716](https://github.com/fetch-laboratories/openttd-rust/issues/716#issuecomment-7831767431) (phase 2). Phase-5 network plans (#730, #1199, #668) wait for phase 5 ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)). #1447 holds the simulation drawing that phase 2 leaves for phase 5, and #1448 what only C++ windows still need. Two small porting points wait on `residue/1000-porting-points` ([#734](https://github.com/fetch-laboratories/openttd-rust/issues/734#issuecomment-6992168925)).
 - **#736 test evidence:** a fixture retires when a Rust test or scenario observes the same behaviour. #736 is done when each C++ file left names the boundary that removes it, whatever the line count.
 
 ## Latest steering actions
@@ -109,7 +118,7 @@ For the next steering to judge:
 Active trackers (details live on each issue):
 - **Coverage & verification:** #156 (sub-issues #1038, #1039, #1040, #1126, #1041, #1042, #1043), #503 (deep checks; next at phase-2 exit), #736 (test-evidence retirement).
 - **Speed, CI & host:** #275 (speed), #693 (multiplayer/network scenario flakes; allowance ends when #730 ports `TCPConnecter`), #710 and #724 (host reliability).
-- **Process & maintenance:** #1411 (tools batch; ends with #1424), #1067 (fathom tracker; open: #1438, #1440, #1441, #1442), #939 (rules-to-checks candidates).
+- **Process & maintenance:** #1449 (next tools batch; items picked at the stocktake after merge 335), #1067 (fathom tracker; open: #1438, #1440, #1441, #1442), #939 (rules-to-checks candidates).
 
 Exclusions (return condition not yet met: near-full Rust reproduction):
 - #513 (original-default settings for `deferred-improvement` issues #12, #26, #41, #67, #71, #83) is deferred until near-full reproduction, when the first such improvement is accepted.
@@ -117,15 +126,13 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 ## Resume checkpoint
 
-### Paused at the user's request
+### Open PRs
 
-The merge queue is empty, every branch below is pushed and no agent or job runs here. GitHub wins where it differs; each PR's status comment has the details. The rows are in merge order, which needs the fewest conflicting base updates.
+A session is running and an agent holds each PR below. Their state is as the session found it: each PR's status comment has the current one, and root's status comment on #3 the whole. The rows are in merge order, which needs the fewest conflicting base updates.
 
 | PR | State | Next action |
 | --- | --- | --- |
-| #1430 (race of `crash-log-survey`) | Everything passed | `enqueue` it **first**: until it merges, the race (`"current_company": 18 against 255`) can remove any PR from the queue |
-| #1418 (#1351 PR 1) | Everything passed; three rounds used | `enqueue --override`; what was unread is read, with the command, [on the PR](https://github.com/fetch-laboratories/openttd-rust/pull/1418#issuecomment-8045661051) |
-| #1428 (test fix, #1425) | Everything passed; tests only | `enqueue --override`, command [on the PR](https://github.com/fetch-laboratories/openttd-rust/pull/1428#issuecomment-8045660971) |
+| #1428 (test fix, #1425) | Everything passed; removed twice by a failed download (#1445) | Once #1446 has merged: `enqueue --override` with `--retry` naming both runs, [as the PR says](https://github.com/fetch-laboratories/openttd-rust/pull/1428#issuecomment-8051228380) |
 | #1416 (#635 PR 6) | Build, CTest and 9 of 10 scenarios passed; two rounds used | Town-founding scenarios, last round, preflight, `native`, queue |
 | #1420 (#565 PR 3) | Build passed; two rounds used | Base update after the four above, then the [animation test](https://github.com/fetch-laboratories/openttd-rust/pull/1420#issuecomment-8045660990) and the four failing checks (scenarios `generate-heightmap-and-cancellation` and `engines-types-definitions`, Python complexity, new residue), last round, preflight, `native` |
 | #1426 (#634 PR 5) | Build, CTest and ten scenarios passed; first review's fixes are in | Put the three defects back to prove the new tests, compile the consoles; base update after #1416 and #1420; re-check, preflight, `native` |
@@ -133,9 +140,8 @@ The merge queue is empty, every branch below is pushed and no agent or job runs 
 | #1433 (#1394 PR 1b), on #1422 | Unfinished; its C++ has not been compiled | Compile the C++, write the tests and the scenario; take #1422 again only once it is queued ([taking a PR ahead](workflow.md#integration)) |
 | #1431 (#1395 PR 1) | Written; pixel tests pass; never built | Base update after #1418, then its first native build, scenarios, console adapters, first reviews |
 | #1432 (#1398), on #1418 | Unfinished; the Rust side does not compile yet | `cargo check`, then the C++ side, tests and scenarios |
-| #1424 (tools, #1411 items 8 and 9) | Reviews accepted | Any time: preflight when no port waits for a slot, `native`, queue |
 
-The seven unfinished ports fill the seven [slots](team.md#slots). Start them in this order, as the implementer limit allows: #1416, #1420, #1422, #1431, #1426, #1433, #1432.
+These seven ports fill the seven [slots](team.md#slots).
 
 | Work | State | Next action |
 | --- | --- | --- |
