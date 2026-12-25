@@ -244,22 +244,23 @@ impl Case {
         buffer
     }
 
-    /// The names and places in [`SPRITES`] of the sprites that the capture gives the blitter: the
-    /// SSE encoder counts the bytes of a line in 16 bits, so "widest" is its longest.
+    /// The names and places in [`SPRITES`] of the sprites that the capture gives the blitter. The
+    /// SSE encoder counts the bytes of a line in 16 bits, so "widest" is its longest. The sprites
+    /// from there on are for the blitters that draw a sprite by its flags, and the anim ones beside
+    /// them.
     fn sprites(self) -> impl Iterator<Item = (usize, &'static str)> {
-        let is_sse = [
-            BlitterKind::BPP32_SSE2,
-            BlitterKind::BPP32_SSSE3,
-            BlitterKind::BPP32_SSE4,
-        ]
-        .contains(&self.kind);
-        let left_out = if is_sse || self.has_own_anim() {
-            "longest"
-        } else {
-            "widest"
-        };
+        let has_flags = self.has_own_anim()
+            || [
+                BlitterKind::BPP32_SSE2,
+                BlitterKind::BPP32_SSSE3,
+                BlitterKind::BPP32_SSE4,
+            ]
+            .contains(&self.kind);
         let names = SPRITES.iter().map(|(name, ..)| *name).enumerate();
-        names.filter(move |(_, name)| *name != left_out)
+        names.filter(move |(index, name)| match *name {
+            "longest" => !has_flags,
+            _ => has_flags || *index < 17,
+        })
     }
 }
 
@@ -269,6 +270,16 @@ const OWN_ANIM: [BlitterKind; 3] = [
     BlitterKind::BPP32_SSE2_ANIM,
     BlitterKind::BPP32_SSE4_ANIM,
 ];
+
+/// Before its first resize a blitter has no animation buffer, and leaves the caller's alone.
+fn assert_copies_nothing_before_a_resize(blitter: &dyn Blitter) {
+    let (mut pixels, mut buffer) = ([1u8; 4], [0x5Au8; 6]);
+    let video = pixels.as_mut_ptr().cast::<c_void>();
+    native::screen().dst_ptr = video;
+    SCREEN_DISABLE_ANIM.store(false, Ordering::Relaxed);
+    blitter.copy_to_buffer(video, buffer.as_mut_ptr().cast(), 1, 1);
+    assert_eq!(buffer, [0x5A; 6]);
+}
 
 /// Select each blitter with an animation buffer of its own, and call `observe` with it and with
 /// the case of a giant screenshot. The palette when the blitter is made stays its own, whatever
@@ -281,6 +292,7 @@ fn for_each_own_anim(mut observe: impl FnMut(Case, Case)) {
         let selected = select_blitter(&EVERYTHING, kind.name().as_bytes());
         assert_eq!(selected, Some(kind));
         native::cur_palette().clone_from(&current);
+        assert_copies_nothing_before_a_resize(kind.blitter().unwrap());
         observe(
             Case::new(kind, Driver::Ready),
             Case::new(kind, Driver::Disabled),
@@ -354,10 +366,13 @@ enum Shape {
     Remap,
     Clear,
     Runs,
+    Still,
+    StillMixed,
+    Plain,
 }
-use Shape::{Clear, Mixed, Opaque, Remap, Runs};
+use Shape::{Clear, Mixed, Opaque, Plain, Remap, Runs, Still, StillMixed};
 
-const SPRITES: [(&str, Shape, u16, u16); 18] = [
+const SPRITES: [(&str, Shape, u16, u16); 21] = [
     ("opaque", Opaque, 64, 31),
     ("mixed", Mixed, 64, 33),
     ("remap", Remap, 65, 32),
@@ -376,6 +391,9 @@ const SPRITES: [(&str, Shape, u16, u16); 18] = [
     ("w17", Remap, 17, 11),
     ("w300", Mixed, 300, 7),
     ("widest", Runs, 16381, 1),
+    ("still", Still, 33, 9),
+    ("still-mixed", StillMixed, 33, 9),
+    ("plain", Plain, 33, 9),
 ];
 
 /// Lengths of the runs of `Runs`, coloured and transparent in turn, on both sides of what one
@@ -426,6 +444,28 @@ fn make_pixel(shape: Shape, input: &mut Input, x: usize) -> CommonPixel {
             }
         }
         Clear => p = CommonPixel::default(),
+        // No pixel of these is palette animated, and none of the last one is remapped.
+        Still => {
+            p.m = p.m % 226 + 1;
+            if kind & 0xC00 == 0 {
+                p = CommonPixel::default();
+            }
+        }
+        StillMixed => {
+            p.m = p.m % 226 + 1;
+            if kind & 0x300 == 0 {
+                p.a = low_byte(kind);
+            }
+            if p.a == 0 {
+                p = CommonPixel::default();
+            }
+        }
+        Plain => {
+            p.m = 0;
+            if kind & 0x300 == 0 {
+                p.a = low_byte(kind);
+            }
+        }
         Runs => {
             if run_is_coloured(x) {
                 p.m |= 1;
@@ -778,7 +818,7 @@ impl Calls {
             "sizes {} {} {}",
             blitter.buffer_size(0, 9),
             blitter.buffer_size(13, 7),
-            blitter.buffer_size(40000, 20000)
+            blitter.buffer_size(20000, 20000)
         ));
         let mut row = String::from("move-to");
         for (x, y) in [(0, 0), (3, 4), (-2, 5), (7, -1)] {

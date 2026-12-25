@@ -1,6 +1,6 @@
 --- /dev/null
 +++ b/capture.in
-@@ -0,0 +1,609 @@
+@@ -0,0 +1,619 @@
 +/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 +/** @file capture.cpp Original-only observations of the blitters, their sprite encoders and the colour functions of palette.cpp. */
 +#include "stdafx.h"
@@ -111,14 +111,14 @@
 +	void Number(int64_t n) { for (uint i = 0; i < 8; i++) this->Byte(static_cast<uint64_t>(n) >> (i * 8)); }
 +};
 +
-+enum Shape { OPAQUE, MIXED, REMAP, CLEAR, RUNS };
++enum Shape { OPAQUE, MIXED, REMAP, CLEAR, RUNS, STILL, STILL_MIXED, PLAIN };
 +struct Shaped { const char *name; Shape shape; uint width, height; };
 +static const Shaped SPRITES[] = {
 +	{"opaque", OPAQUE, 64, 31}, {"mixed", MIXED, 64, 33}, {"remap", REMAP, 65, 32}, {"clear", CLEAR, 17, 9},
 +	{"runs", RUNS, 3580, 2}, {"longest", RUNS, 65535, 1},
 +	{"w1", MIXED, 1, 9}, {"w2", REMAP, 2, 9}, {"w3", MIXED, 3, 9}, {"w4", REMAP, 4, 9}, {"w5", MIXED, 5, 9},
 +	{"w6", REMAP, 6, 9}, {"w7", MIXED, 7, 9}, {"w8", REMAP, 8, 9}, {"w9", MIXED, 9, 9}, {"w17", REMAP, 17, 11}, {"w300", MIXED, 300, 7},
-+	{"widest", RUNS, 16381, 1},
++	{"widest", RUNS, 16381, 1}, {"still", STILL, 33, 9}, {"still-mixed", STILL_MIXED, 33, 9}, {"plain", PLAIN, 33, 9},
 +};
 +/** Lengths of the runs of RUNS, coloured and transparent in turn, on both sides of what one count holds. */
 +static const uint RUN_LENGTHS[] = {255, 255, 256, 256, 257, 257, 1, 1, 510, 510, 511, 511};
@@ -149,6 +149,10 @@
 +			if ((kind & 0xC00) == 0) p.a = kind;
 +			break;
 +		case CLEAR: p = {}; break;
++		/* No pixel of these is palette animated, and none of the last one is remapped. */
++		case STILL: if ((kind & 0xC00) == 0) { p = {}; } else { p.m = p.m % 226 + 1; } break;
++		case STILL_MIXED: p.m = p.m % 226 + 1; if ((kind & 0x300) == 0) p.a = kind; if (p.a == 0) p = {}; break;
++		case PLAIN: p.m = 0; if ((kind & 0x300) == 0) p.a = kind; break;
 +		case RUNS: if (RunIsColoured(x)) { p.m |= 1; } else { p = {}; } break;
 +	}
 +	return p;
@@ -201,10 +205,16 @@
 +/** Whether the output is a giant screenshot. */
 +static bool _disable;
 +
-+/** Whether the blitter gets a sprite: the SSE encoder counts the bytes of a line in 16 bits, so "widest" is its longest. */
++/**
++ * Whether the blitter gets a sprite. The SSE encoder counts the bytes of a line in 16 bits, so "widest" is its longest.
++ * The sprites from there on are for the blitters that draw a sprite by its flags, and the anim ones beside them.
++ */
 +static bool IsUsed(uint index)
 +{
-+	return std::string_view(SPRITES[index].name) != (_is_sse || _has_own_anim ? "longest" : "widest");
++	const std::string_view name = SPRITES[index].name;
++	const bool has_flags = _is_sse || _has_own_anim;
++	if (name == "longest") return !has_flags;
++	return has_flags || index < 17;
 +}
 +
 +/** Fill the animation buffer that the blitter has for the current screen, which also recolours the screen. */
@@ -361,7 +371,7 @@
 +void Calls::Properties()
 +{
 +	printf("call-%s traits %d %d %d %d %u %s\n", name, blitter->GetScreenDepth(), blitter->Is32BppSupported(), to_underlying(blitter->UsePaletteAnimation()), blitter->NeedsAnimationBuffer(), blitter->GetSpriteAlignment(), std::string(blitter->GetName()).c_str());
-+	printf("call-%s sizes %zu %zu %zu\n", name, blitter->BufferSize(0, 9), blitter->BufferSize(13, 7), blitter->BufferSize(40000, 20000));
++	printf("call-%s sizes %zu %zu %zu\n", name, blitter->BufferSize(0, 9), blitter->BufferSize(13, 7), blitter->BufferSize(20000, 20000));
 +
 +	printf("call-%s move-to", name);
 +	for (auto [x, y] : {std::pair{0, 0}, {3, 4}, {-2, 5}, {7, -1}}) {

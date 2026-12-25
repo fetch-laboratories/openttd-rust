@@ -289,7 +289,14 @@ RECIPE: dict[str, Recipe] = {
             "src/cpu.cpp",
             "src/palette.cpp",
         ),
-        flags=("-DUNIX", "-DWITH_SSE", "-DFMT_HEADER_ONLY", "-Wno-multichar"),
+        # CMake defines POINTER_IS_64BIT, which chooses between two bodies of the SSE4 blitters.
+        flags=(
+            "-DUNIX",
+            "-DWITH_SSE",
+            "-DPOINTER_IS_64BIT",
+            "-DFMT_HEADER_ONLY",
+            "-Wno-multichar",
+        ),
     ),
     "engine_tables": Recipe(
         oracle="table/engines-oracle.txt",
