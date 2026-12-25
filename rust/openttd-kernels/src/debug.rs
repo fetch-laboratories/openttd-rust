@@ -516,16 +516,27 @@ pub(crate) mod tests {
     use std::sync::Once;
     use std::sync::atomic::Ordering;
 
+    /// Sees each message as it is made.
+    type Observer = fn(&[u8]);
     thread_local! {
         static LINES: RefCell<Vec<(String, c_int, Vec<u8>)>> = const { RefCell::new(Vec::new()) };
+        static OBSERVER: std::cell::Cell<Option<Observer>> = const { std::cell::Cell::new(None) };
     }
     extern "C" fn record(category: ByteSpan, level: c_int, message: ByteSpan) {
         let category = crate::news_func::testing::bytes(category);
         let message = crate::news_func::testing::bytes(message);
+        if let Some(observe) = OBSERVER.get() {
+            observe(&message);
+        }
         LINES.with(|l| {
             l.borrow_mut()
                 .push((String::from_utf8(category).unwrap(), level, message));
         });
+    }
+    /// Call `observe` with each message this thread records as it is made, so a test can order it
+    /// against its other recorders; `None` stops.
+    pub(crate) fn observe(observe: Option<Observer>) {
+        OBSERVER.set(observe);
     }
     /// Record this process's debug lines from the first call on, at the levels desync 2, grf 5,
     /// misc 0, net 9 and others 1; return and clear this thread's recorded lines.

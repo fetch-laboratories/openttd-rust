@@ -39,7 +39,6 @@ use super::townname_data::{
     NAME_SWISS_REAL, NAME_TURKISH_MIDDLE, NAME_TURKISH_PREFIX, NAME_TURKISH_REAL,
     NAME_TURKISH_SUFFIX,
 };
-use crate::services::Services;
 use crate::services_assert::native_assert;
 
 /// Generates a number from given seed.
@@ -102,7 +101,7 @@ fn replace_english_words(builder: &mut String, original: bool) {
 }
 
 /// Generates English (Original) town name from given seed.
-fn english_original(builder: &mut String, seed: u32, _shared: &Services) {
+fn english_original(builder: &mut String, seed: u32) {
     // Optional first segment.
     let mut i = seed_chance_bias(0, NAME_ORIGINAL_ENGLISH_1.len(), seed, 50);
     if i >= 0 {
@@ -125,7 +124,7 @@ fn english_original(builder: &mut String, seed: u32, _shared: &Services) {
 }
 
 /// Generates English (Additional) town name from given seed.
-fn english_additional(builder: &mut String, seed: u32, _shared: &Services) {
+fn english_additional(builder: &mut String, seed: u32) {
     // Optional first segment.
     let mut i = seed_chance_bias(0, NAME_ADDITIONAL_ENGLISH_PREFIX.len(), seed, 50);
     if i >= 0 {
@@ -170,7 +169,7 @@ fn english_additional(builder: &mut String, seed: u32, _shared: &Services) {
 }
 
 /// Generates Austrian town name from given seed.
-fn austrian(builder: &mut String, seed: u32, _shared: &Services) {
+fn austrian(builder: &mut String, seed: u32) {
     // Bad, Maria, Gross, ...
     let mut i = seed_chance_bias(0, NAME_AUSTRIAN_A1.len(), seed, 15);
     if i >= 0 {
@@ -207,7 +206,7 @@ fn austrian(builder: &mut String, seed: u32, _shared: &Services) {
 }
 
 /// Generates German town name from given seed.
-fn german(builder: &mut String, seed: u32, _shared: &Services) {
+fn german(builder: &mut String, seed: u32) {
     let seed_derivative = seed_chance(7, 28, seed);
 
     // Optional prefix.
@@ -241,23 +240,23 @@ fn german(builder: &mut String, seed: u32, _shared: &Services) {
 }
 
 /// Generates Latin-American town name from given seed.
-fn spanish(builder: &mut String, seed: u32, _shared: &Services) {
+fn spanish(builder: &mut String, seed: u32) {
     builder.push_str(NAME_SPANISH_REAL[seed_chance(0, NAME_SPANISH_REAL.len(), seed)]);
 }
 
 /// Generates French town name from given seed.
-fn french(builder: &mut String, seed: u32, _shared: &Services) {
+fn french(builder: &mut String, seed: u32) {
     builder.push_str(NAME_FRENCH_REAL[seed_chance(0, NAME_FRENCH_REAL.len(), seed)]);
 }
 
 /// Generates Silly town name from given seed.
-fn silly(builder: &mut String, seed: u32, _shared: &Services) {
+fn silly(builder: &mut String, seed: u32) {
     builder.push_str(NAME_SILLY_1[seed_chance(0, NAME_SILLY_1.len(), seed)]);
     builder.push_str(NAME_SILLY_2[seed_chance(16, NAME_SILLY_2.len(), seed)]);
 }
 
 /// Generates Swedish town name from given seed.
-fn swedish(builder: &mut String, seed: u32, _shared: &Services) {
+fn swedish(builder: &mut String, seed: u32) {
     // Optional first segment.
     let i = seed_chance_bias(0, NAME_SWEDISH_1.len(), seed, 50);
     if i >= 0 {
@@ -277,7 +276,7 @@ fn swedish(builder: &mut String, seed: u32, _shared: &Services) {
 }
 
 /// Generates Dutch town name from given seed.
-fn dutch(builder: &mut String, seed: u32, _shared: &Services) {
+fn dutch(builder: &mut String, seed: u32) {
     // Optional first segment.
     let i = seed_chance_bias(0, NAME_DUTCH_1.len(), seed, 50);
     if i >= 0 {
@@ -296,7 +295,7 @@ fn dutch(builder: &mut String, seed: u32, _shared: &Services) {
 }
 
 /// Generates Finnish town name from given seed.
-fn finnish(builder: &mut String, seed: u32, _shared: &Services) {
+fn finnish(builder: &mut String, seed: u32) {
     // Select randomly whether the name should consist of one or two parts.
     if seed_chance(0, 15, seed) >= 10 {
         builder.push_str(NAME_FINNISH_REAL[seed_chance(2, NAME_FINNISH_REAL.len(), seed)]);
@@ -335,7 +334,7 @@ fn finnish(builder: &mut String, seed: u32, _shared: &Services) {
 }
 
 /// Generates Polish town name from given seed.
-fn polish(builder: &mut String, seed: u32, _shared: &Services) {
+fn polish(builder: &mut String, seed: u32) {
     // Optional first segment.
     let i = seed_chance(
         0,
@@ -392,17 +391,17 @@ fn polish(builder: &mut String, seed: u32, _shared: &Services) {
 }
 
 /// Generates Romanian town name from given seed.
-fn romanian(builder: &mut String, seed: u32, _shared: &Services) {
+fn romanian(builder: &mut String, seed: u32) {
     builder.push_str(NAME_ROMANIAN_REAL[seed_chance(0, NAME_ROMANIAN_REAL.len(), seed)]);
 }
 
 /// Generates Slovak town name from given seed.
-fn slovak(builder: &mut String, seed: u32, _shared: &Services) {
+fn slovak(builder: &mut String, seed: u32) {
     builder.push_str(NAME_SLOVAK_REAL[seed_chance(0, NAME_SLOVAK_REAL.len(), seed)]);
 }
 
 /// Generates Norwegian town name from given seed.
-fn norwegian(builder: &mut String, seed: u32, _shared: &Services) {
+fn norwegian(builder: &mut String, seed: u32) {
     // First four seed bits decide whether to use a real name: 3/16 chance,
     // bits 0 to 3.
     if seed_chance(0, 15, seed) < 3 {
@@ -419,7 +418,7 @@ fn norwegian(builder: &mut String, seed: u32, _shared: &Services) {
 }
 
 /// Generates Hungarian town name from given seed.
-fn hungarian(builder: &mut String, seed: u32, _shared: &Services) {
+fn hungarian(builder: &mut String, seed: u32) {
     if seed_chance(12, 15, seed) < 3 {
         builder.push_str(NAME_HUNGARIAN_REAL[seed_chance(0, NAME_HUNGARIAN_REAL.len(), seed)]);
         return;
@@ -443,12 +442,12 @@ fn hungarian(builder: &mut String, seed: u32, _shared: &Services) {
 }
 
 /// Generates Swiss town name from given seed.
-fn swiss(builder: &mut String, seed: u32, _shared: &Services) {
+fn swiss(builder: &mut String, seed: u32) {
     builder.push_str(NAME_SWISS_REAL[seed_chance(0, NAME_SWISS_REAL.len(), seed)]);
 }
 
 /// Generates Danish town name from given seed.
-fn danish(builder: &mut String, seed: u32, _shared: &Services) {
+fn danish(builder: &mut String, seed: u32) {
     // Optional first segment.
     let i = seed_chance_bias(0, NAME_DANISH_1.len(), seed, 50);
     if i >= 0 {
@@ -461,7 +460,7 @@ fn danish(builder: &mut String, seed: u32, _shared: &Services) {
 }
 
 /// Generates Turkish town name from given seed.
-fn turkish(builder: &mut String, seed: u32, _shared: &Services) {
+fn turkish(builder: &mut String, seed: u32) {
     let i = seed_mod_chance(0, 5, seed);
 
     match i {
@@ -495,7 +494,7 @@ fn turkish(builder: &mut String, seed: u32, _shared: &Services) {
 }
 
 /// Generates Italian town name from given seed.
-fn italian(builder: &mut String, seed: u32, _shared: &Services) {
+fn italian(builder: &mut String, seed: u32) {
     if seed_mod_chance(0, 6, seed) == 0 {
         // Real city names.
         builder.push_str(NAME_ITALIAN_REAL[seed_mod_chance(4, NAME_ITALIAN_REAL.len(), seed)]);
@@ -541,7 +540,7 @@ fn italian(builder: &mut String, seed: u32, _shared: &Services) {
 }
 
 /// Generates Catalan town name from given seed.
-fn catalan(builder: &mut String, seed: u32, _shared: &Services) {
+fn catalan(builder: &mut String, seed: u32) {
     if seed_mod_chance(0, 3, seed) == 0 {
         // Real city names.
         builder.push_str(NAME_CATALAN_REAL[seed_mod_chance(4, NAME_CATALAN_REAL.len(), seed)]);
@@ -579,7 +578,7 @@ fn catalan(builder: &mut String, seed: u32, _shared: &Services) {
 // Czech generator and tables copyright Petr Baudis 2005 (GPL).
 /// Generates Czech town name from given seed.
 #[allow(clippy::too_many_lines, clippy::if_not_else)]
-fn czech(builder: &mut String, seed: u32, shared: &Services) {
+fn czech(builder: &mut String, seed: u32) {
     // 1:3 chance to use a real name.
     if seed_mod_chance(0, 4, seed) == 0 {
         builder.push_str(NAME_CZECH_REAL[seed_mod_chance(4, NAME_CZECH_REAL.len(), seed)]);
@@ -673,15 +672,14 @@ fn czech(builder: &mut String, seed: u32, shared: &Services) {
                 count += 1;
             }
         }
-        let world = crate::map_func::World::new(shared);
-        native_assert!(world.assertions() => count > 0);
+        native_assert!(count > 0);
 
         // Load the ending
         ending = map[seed_mod_chance(16, count, seed)];
         // Override possible CZG_*FREE; this must be a real gender,
         // otherwise we get overflow when modifying the adjectivum.
         gender = NAME_CZECH_SUBST_ENDING[ending].gender;
-        native_assert!(world.assertions() => gender != CZG_FREE && gender != CZG_NFREE);
+        native_assert!(gender != CZG_FREE && gender != CZG_NFREE);
     }
     if do_prefix && !NAME_CZECH_ADJ[prefix].choose.all(choose) {
         // Throw away a non-matching prefix.
@@ -718,7 +716,7 @@ fn czech(builder: &mut String, seed: u32, shared: &Services) {
 }
 
 /// Type for all town-name generators: the builder and the town-name seed.
-type TownNameGenerator = fn(&mut String, u32, &Services);
+type TownNameGenerator = fn(&mut String, u32);
 
 /// Town name generators.
 const GENERATORS: [TownNameGenerator; 21] = [
@@ -745,47 +743,13 @@ const GENERATORS: [TownNameGenerator; 21] = [
     catalan,
 ];
 
-/// Generates town name from given seed (`GenerateTownNameString`).
-/// Owns the complete immutable output; the C++ builder is accessed only after return.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_townname_generate(
-    shared: *const Services,
-    lang: usize,
-    seed: u32,
-) -> *mut String {
-    // SAFETY: The caller passes the live shared services table.
-    let shared = unsafe { &*shared };
-    let mut output = Box::new(String::new());
-    let world = crate::map_func::World::new(shared);
-    native_assert!(world.assertions() => lang < GENERATORS.len());
-    GENERATORS[lang](&mut output, seed, shared);
-    Box::into_raw(output)
-}
-
-/// # Safety
-/// Owner is live from generate; length points to writable `size_t`. Returned bytes
-/// are an immutable borrow valid until destroy. No pointer/callback is retained.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_townname_data(
-    owner: *const String,
-    length: *mut usize,
-) -> *const u8 {
-    let output = unsafe { &*owner };
-    unsafe {
-        *length = output.len();
-    }
-    output.as_ptr()
-}
-
-/// # Safety
-/// Destroy exactly once an owner returned by generate, after its last byte borrow.
-/// All exports abort on panic/OOM and cannot unwind into C++.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_townname_destroy(owner: *mut String) {
-    drop(unsafe { Box::from_raw(owner) });
+/// `GenerateTownNameString`: generates town name from given seed. `lang` is the town name language.
+/// The generators change what they have written, so each works on a string of its own.
+pub(crate) fn generate_town_name_string(builder: &mut Vec<u8>, lang: usize, seed: u32) {
+    native_assert!(lang < GENERATORS.len());
+    let mut name = String::new();
+    GENERATORS[lang](&mut name, seed);
+    builder.extend_from_slice(name.as_bytes());
 }
 
 /// Every built-in generator at both seed endpoints, with the retired `src/tests/townname.cpp`
@@ -819,9 +783,8 @@ mod generator_tests {
     ];
 
     fn generate(lang: usize, seed: u32) -> String {
-        let shared = crate::services::fixture();
         let mut output = String::new();
-        GENERATORS[lang](&mut output, seed, &shared);
+        GENERATORS[lang](&mut output, seed);
         output
     }
 

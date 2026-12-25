@@ -260,6 +260,11 @@ impl GroupRef {
             children.edit(|children| children.remove(at));
         }
     }
+    /// `name`, until it is assigned or the group deleted.
+    pub(crate) fn name(self) -> ByteSpan {
+        // SAFETY: The live record's name; the borrow ends with the call.
+        ByteSpan::of(unsafe { (*self.0).name.as_slice() })
+    }
     /// `name = value`, an empty `value` for `name.clear()`.
     pub(crate) fn set_name(self, value: &[u8]) {
         // SAFETY: The live record's name; the caller's bytes are readable for the call.

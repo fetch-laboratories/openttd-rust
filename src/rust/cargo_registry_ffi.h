@@ -13,7 +13,6 @@ struct GRFFile;
 struct SpriteGroup;
 struct OpenTTDCargoSpec;
 struct OpenTTDCargoSpecLists;
-void SortCargoSpecs(const CargoSpec **specs, size_t count) noexcept;
 extern "C" {
 uint64_t *openttd_rust_cargo_mask();
 uint64_t *openttd_rust_standard_cargo_mask();
