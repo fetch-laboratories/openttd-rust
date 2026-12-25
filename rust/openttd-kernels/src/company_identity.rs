@@ -16,6 +16,7 @@ use crate::company_type::{
 };
 use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::engine_type::EngineID;
+use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::gfx_type::Colours;
 use crate::group::GroupRef;
 use crate::group_type::GroupID;
@@ -269,7 +270,7 @@ pub(crate) fn generate_company_name(s: &Services, c: CompanyRef) {
     c.set_name_1(str);
     c.set_name_2(strp);
 
-    (s.shared.screen_dirty)();
+    mark_whole_screen_dirty();
     crate::ai::broadcast_new_text_event(
         &ScriptTextEvent::company_renamed(c.index(), &name),
         CompanyID::Invalid,
@@ -415,7 +416,7 @@ pub(crate) fn cmd_set_company_manager_face(
             cmf.bits = tmp_face.bits;
         });
 
-        (s.shared.screen_dirty)();
+        mark_whole_screen_dirty();
     }
     out.zero();
 }
@@ -547,7 +548,7 @@ pub(crate) fn cmd_set_company_colour(
         crate::vehicle_base::reset_vehicle_colour_map(
             &s.groups.vehicles.orders().scheduler().pool(),
         );
-        (s.shared.screen_dirty)();
+        mark_whole_screen_dirty();
 
         // All graph related to companies use the company colour.
         for cls in [
@@ -631,7 +632,7 @@ pub(crate) fn cmd_rename_company(
         let c = CompanyRef::get(s, current_company());
         // An empty text clears the name (`c->name.clear()`), resetting it to the default.
         c.set_name(span(text));
-        (s.shared.screen_dirty)();
+        mark_whole_screen_dirty();
         (s.admin_update)(c.company());
 
         let new_name = get_string(STR_COMPANY_NAME, [Integer(u64::from(c.index().base()))]);
@@ -723,7 +724,7 @@ pub(crate) fn cmd_rename_president(
         }
 
         crate::window_func::invalidate_window_classes_data(WindowClass::WC_COMPANY, 1, false);
-        (s.shared.screen_dirty)();
+        mark_whole_screen_dirty();
         (s.admin_update)(c.company());
 
         let new_name = get_string(STR_PRESIDENT_NAME, [Integer(u64::from(c.index().base()))]);

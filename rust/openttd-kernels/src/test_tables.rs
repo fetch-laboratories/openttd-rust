@@ -225,7 +225,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     mark_dirty_height: unreachable2,
     play_sound: unreachable2,
     play_tile_sound: unreachable3,
-    screen_dirty: unreachable0,
     // Fatal and diagnostic paths.
     bad_variant_access: unreachable0,
     fatal_error: unreachable2,
@@ -273,7 +272,6 @@ pub(crate) const COMMANDS: crate::services::CommandServices = crate::services::C
     company: unreachable0,
     shared: &SHARED,
     cost: &COMMAND_COSTS,
-    shift_pressed: unreachable0,
     error_message: unreachable4,
     estimate: unreachable3,
 };
@@ -617,7 +615,6 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     visits: ptr::null(),
     world: unreachable0,
 
-    cursor_fix_at: ptr::null_mut(),
     display_opt: ptr::null(),
     file_to_saveload_abstract: ptr::null(),
     is_network_server: ptr::null_mut(),
@@ -686,7 +683,6 @@ pub(crate) const WORLD: crate::genworld::WorldServices = crate::genworld::WorldS
     landscape: ptr::null(),
     objects: ptr::null(),
     town: ptr::null(),
-    busy: unreachable1,
     close_windows: unreachable0,
     dedicated: unreachable0,
     exit_game: unreachable0,

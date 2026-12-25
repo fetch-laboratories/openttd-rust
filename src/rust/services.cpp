@@ -174,7 +174,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.mark_dirty_height = RustMarkTileDirtyHeight,
 	.play_sound = RustPlayTileSound,
 	.play_tile_sound = RustGRFPlayTileSound,
-	.screen_dirty = RustScreenDirty,
 	/* Fatal and diagnostic paths. */
 	.bad_variant_access = RustBadVariantAccess,
 	.fatal_error = RustFatalError,

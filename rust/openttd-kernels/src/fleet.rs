@@ -24,6 +24,7 @@ use crate::company_type::{CompanyID, MAX_COMPANIES};
 use crate::debug::debug;
 use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::engine_type::EngineID;
+use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::gfx_type::Colours;
 use crate::group::{
     GroupFlag, GroupRef, GroupStatistics, GroupStatisticsRef, is_all_group_id, is_default_group_id,
@@ -850,7 +851,7 @@ pub(crate) fn cmd_alter_group(
                 }
 
                 propagate_child_livery(w, g, true);
-                (w.shared().screen_dirty)();
+                mark_whole_screen_dirty();
             }
         }
     } else {
@@ -1249,7 +1250,7 @@ pub(crate) fn cmd_set_group_livery(
         }
 
         propagate_child_livery(w, g, true);
-        (w.shared().screen_dirty)();
+        mark_whole_screen_dirty();
     }
 }
 

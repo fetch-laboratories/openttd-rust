@@ -24,6 +24,7 @@ use crate::company_type::CompanyID;
 use crate::economy_type::ExpensesType;
 use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::fleet::GroupServices;
+use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::group_type::GroupID;
 use crate::network_type::ClientID;
 use crate::newgrf_text_type::GRFStringID;
@@ -142,7 +143,7 @@ pub(crate) unsafe fn cmd_rename_vehicle(
     if flags.test(DoCommandFlag::Execute) {
         v.set_name(if reset { ByteSpan::EMPTY } else { text });
         invalidate_window_classes_data(get_window_class_for_vehicle_type(v.r#type()), 1, false);
-        (s.shared.screen_dirty)();
+        mark_whole_screen_dirty();
     }
     (s.cost.zero)(cost);
 }

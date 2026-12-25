@@ -100,6 +100,8 @@ extern void ShowOSErrorBox(std::string_view buf, bool system);
 extern std::string _config_file;
 
 bool _save_config = false;
+std::atomic<bool> _exit_game;
+GameSessionStats _game_session_stats; ///< Statistics about the current session.
 #include "rust/session_native.hpp"
 
 /**

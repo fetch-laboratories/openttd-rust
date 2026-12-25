@@ -7,9 +7,94 @@
 
 //! Functions related to `NewGRF` debugging (`newgrf_debug.h`). The native entry point is in
 //! the window table of `window_func.rs`.
+//!
+//! Contract of the sprite picker: the main thread draws and handles its clicks, under the
+//! game-state mutex. C++ writes its mode and its pixel in place and reads its sprites.
 
+use crate::blitter::{BlitterParams, current_blitter};
+use crate::flatset_type;
+use crate::game_state::GameState;
+use crate::gfx_type::SpriteID;
+use crate::industrytype::NativeVec;
 use crate::newgrf::GrfSpecFeature;
+use crate::raw_field::read_field;
 use crate::vehicle_type::VehicleType;
+use std::ffi::c_void;
+
+/// `NewGrfDebugSpritePickerMode`: current state of spritepicker
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NewGrfDebugSpritePickerMode(u8);
+impl NewGrfDebugSpritePickerMode {
+    /// `SPM_NONE`.
+    pub const SPM_NONE: Self = Self(0);
+    /// `SPM_REDRAW`.
+    pub const SPM_REDRAW: Self = Self(2);
+}
+
+crate::abi::shared_records! {
+    fn abi_record;
+    /// `NewGrfDebugSpritePicker`: spritepicker of `SpriteAligner`
+    #[derive(Debug)]
+    "NewGrfDebugSpritePicker" ["newgrf_debug"] => pub struct NewGrfDebugSpritePicker {
+        /// Current state
+        pub mode: NewGrfDebugSpritePickerMode => "NewGrfDebugSpritePickerMode",
+        /// Clicked pixel (pointer to blitter buffer)
+        pub clicked_pixel: *mut c_void,
+        /// Sprites found, a `FlatSet`: sorted, and each sprite once.
+        pub sprites: NativeVec<SpriteID> => "RustVector<SpriteID>",
+    }
+}
+
+/// `_newgrf_debug_sprite_picker`.
+#[unsafe(export_name = "_newgrf_debug_sprite_picker")]
+#[expect(unsafe_code, reason = "exports the storage under its C++ name")]
+static SPRITE_PICKER: GameState<NewGrfDebugSpritePicker> =
+    GameState::new(NewGrfDebugSpritePicker {
+        mode: NewGrfDebugSpritePickerMode::SPM_NONE,
+        clicked_pixel: std::ptr::null_mut(),
+        sprites: NativeVec::new(),
+    });
+
+/// Whether the picker collects the sprites that are drawn.
+#[expect(unsafe_code, reason = "a field-sized load of the module's static")]
+#[inline]
+pub(crate) fn picks_sprites() -> bool {
+    read_field!(SPRITE_PICKER.get(), mode) == NewGrfDebugSpritePickerMode::SPM_REDRAW
+}
+
+/// Add a sprite to the picker's if the clicked pixel lies in what `bp` draws of it.
+#[expect(unsafe_code, reason = "the one mutable borrow of the picker's set")]
+#[cold]
+pub(crate) fn pick_sprite(sprite_id: SpriteID, bp: &BlitterParams) {
+    let blitter = current_blitter();
+    let topleft = blitter.move_to(bp.dst, bp.left, bp.top);
+    let bottomright = blitter.move_to(topleft, bp.width - 1, bp.height - 1);
+
+    let clicked = read_field!(SPRITE_PICKER.get(), clicked_pixel);
+
+    if topleft <= clicked && clicked <= bottomright {
+        let pixel_size = usize::from(blitter.screen_depth() / 8);
+        #[expect(clippy::cast_sign_loss, reason = "the original computes in `size_t`")]
+        let offset = (clicked.addr() - topleft.addr()) / pixel_size % bp.pitch as usize;
+        if offset < bp.width.cast_unsigned() as usize {
+            // SAFETY: The module's contract; the borrow makes no call that leaves Rust.
+            unsafe { &mut (*SPRITE_PICKER.get()).sprites }
+                .edit(|sprites| flatset_type::insert(sprites, sprite_id));
+        }
+    }
+}
+
+/// `_newgrf_debug_sprite_picker.sprites.clear()`.
+#[expect(
+    unsafe_code,
+    reason = "a C ABI export that changes the module's static"
+)]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_sprite_picker_clear() {
+    // SAFETY: The module's contract; the borrow ends with the statement.
+    unsafe { &mut (*SPRITE_PICKER.get()).sprites }.clear();
+}
 
 /// `GetGrfSpecFeature(VehicleType)`: get the `GrfSpecFeature` associated with a `VehicleType`,
 /// or `GSF_INVALID`.

@@ -1,8 +1,8 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Functions related to zooming, from `zoom_func.h`. The functions that read `_gui_zoom` and
-//! `_gui_scale` are still C++.
+//! Functions related to zooming, from `zoom_func.h`.
 //!
 //! Every shift is by a level from `ZoomLevel::Min` to `ZoomLevel::Max`, as in the original.
+use crate::gfx_func::screen::gui_scale;
 use crate::zoom_type::ZoomLevel;
 
 /// `ScaleByZoom`: scale by zoom level, usually shift left (when zoom > `ZoomLevel::Min`).
@@ -31,11 +31,8 @@ pub const fn un_scale_by_zoom_lower(value: i32, zoom: ZoomLevel) -> i32 {
 /// `ScaleGUITrad`: scale traditional pixel dimensions to GUI zoom level.
 /// `value` is the pixel amount at `ZOOM_BASE` (traditional "normal" interface size); returns the
 /// pixel amount at the current interface size.
-#[expect(unsafe_code, reason = "one load of the native `_gui_scale`")]
 pub(crate) fn scale_gui_trad(value: i32) -> i32 {
-    // SAFETY: The table names the process-wide variable, which changes under the game-state mutex.
-    let gui_scale = unsafe { crate::gfxinit::services().gui_scale.read() };
-    value.wrapping_mul(gui_scale) / 100
+    value.wrapping_mul(gui_scale()) / 100
 }
 
 #[cfg(test)]

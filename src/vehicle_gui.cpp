@@ -3551,7 +3551,7 @@ void SetMouseCursorVehicle(const Vehicle *v, EngineImageType image_type)
 {
 	bool rtl = _current_text_dir == TD_RTL;
 
-	_cursor.sprites.clear();
+	std::vector<CursorSprite> sprites;
 	int total_width = 0;
 	int y_offset = 0;
 	bool rotor_seq = false; // Whether to draw the rotor of the vehicle in this step.
@@ -3576,7 +3576,7 @@ void SetMouseCursorVehicle(const Vehicle *v, EngineImageType image_type)
 
 		for (uint i = 0; i < seq.count; ++i) {
 			PaletteID pal2 = v->GetVehStatus().Test(VehState::Crashed) || !seq.seq[i].pal ? pal : seq.seq[i].pal;
-			_cursor.sprites.emplace_back(seq.seq[i].sprite, pal2, rtl ? (-total_width + x_offs) : (total_width + x_offs), y_offset);
+			sprites.emplace_back(seq.seq[i].sprite, pal2, rtl ? (-total_width + x_offs) : (total_width + x_offs), y_offset);
 		}
 
 		if (v->GetType() == VEH_AIRCRAFT && v->Record().subtype == AIR_HELICOPTER && !rotor_seq) {
@@ -3592,10 +3592,10 @@ void SetMouseCursorVehicle(const Vehicle *v, EngineImageType image_type)
 		/* Center trains and road vehicles on the front vehicle */
 		int offs = (ScaleSpriteTrad(VEHICLEINFO_FULL_VEHICLE_WIDTH) - total_width) / 2;
 		if (rtl) offs = -offs;
-		for (auto &cs : _cursor.sprites) {
+		for (auto &cs : sprites) {
 			cs.pos.x += offs;
 		}
 	}
 
-	UpdateCursorSize();
+	openttd_rust_set_cursor_sprites(sprites.data(), sprites.size());
 }

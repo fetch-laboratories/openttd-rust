@@ -127,7 +127,6 @@ static void FixtureReset(bool networking, bool server)
 	fixture_command.finance = &fixture_finance;
 	fixture_command.shared = &fixture_shared;
 	fixture_command.company = []() noexcept -> const OpenTTDCompanyServices * { return &fixture_services; };
-	fixture_command.shift_pressed = []() noexcept { return false; };
 	fixture_post.command = []() noexcept -> const OpenTTDCommandServices & { return fixture_command; };
 	/* Observe the production send decision using a mock transport sink. */
 	fixture_network_company = fixture_services;

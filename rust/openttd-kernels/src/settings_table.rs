@@ -22,6 +22,7 @@ use crate::company_func::current_company;
 use crate::company_type::CompanyID;
 use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::error::{WarningLevel, show_error_message};
+use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::map_func::{Map, World};
 use crate::openttd::GameMode;
 use crate::order_func::get_service_interval_clamped;
@@ -527,7 +528,7 @@ fn update_freeform_edges(s: &Services, new_value: i32) {
             set_tile_type(&w, map.tile_xy(0, i), TileType::MP_WATER, freeform_edges);
         }
     }
-    (s.shared.screen_dirty)();
+    mark_whole_screen_dirty();
 }
 
 /// `CheckDynamicEngines`: changing the setting "allow multiple `NewGRF` sets" is not allowed if
@@ -587,7 +588,7 @@ fn station_catchment_changed(s: &Services) {
     crate::station::recompute_catchment_for_all(&unsafe {
         crate::station::Ctx::new((s.shared.station_catchment)())
     });
-    (s.shared.screen_dirty)();
+    mark_whole_screen_dirty();
 }
 
 /// `ChangeTimekeepingUnits`: callback for when the player changes the timekeeping units.

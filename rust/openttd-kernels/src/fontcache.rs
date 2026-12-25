@@ -187,6 +187,18 @@ fn publish(fs: FontSize) {
     unsafe { (*CURRENT_FONTS.get())[fs.index()] = font };
 }
 
+/// `FontCache::Get(fs)`: the measures of the current font of a size and which font it is.
+#[expect(unsafe_code, reason = "a load of the module's static")]
+fn current_font(fs: FontSize) -> CurrentFont {
+    // SAFETY: The module's contract.
+    unsafe { (*CURRENT_FONTS.get())[fs.index()] }
+}
+
+/// `FontCache::Get(fs)->GetHeight()`: get the height of the font.
+pub(crate) fn get_height(fs: FontSize) -> i32 {
+    current_font(fs).metrics.height
+}
+
 /// `Layouter::ResetFontCache`.
 fn reset_layout_cache(fs: FontSize) {
     (gfxinit::services().reset_layout_cache)(fs);

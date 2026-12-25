@@ -181,7 +181,6 @@ const OpenTTDAfterLoadServices &GetRustAfterLoadServices() noexcept
 		.savegame_type = &_savegame_type,
 		.session = &GetRustSessionServices(),
 		.show_script_debug_window_if_script_error = []() noexcept { ShowScriptDebugWindowIfScriptError(); },
-		.update_all_virt_coords = []() noexcept { UpdateAllVirtCoords(); },
 		.vehicles = &GetRustVehicleServices(),
 	};
 	return services;

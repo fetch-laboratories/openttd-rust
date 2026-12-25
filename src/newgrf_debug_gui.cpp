@@ -49,9 +49,6 @@
 
 #include "safeguards.h"
 
-/** The sprite picker. */
-NewGrfDebugSpritePicker _newgrf_debug_sprite_picker = { SPM_NONE, nullptr, {} };
-
 /**
  * Get the feature index related to the window number.
  * @param window_number The window to get the feature index from.
@@ -939,7 +936,7 @@ struct SpriteAlignerWindow : Window {
 				const NWidgetBase *nwid = this->GetWidget<NWidgetBase>(widget);
 				int step_size = nwid->resize_y;
 
-				const FlatSet<SpriteID> &list = _newgrf_debug_sprite_picker.sprites;
+				const RustVector<SpriteID> &list = _newgrf_debug_sprite_picker.sprites;
 
 				Rect ir = r.Shrink(WidgetDimensions::scaled.matrix);
 				auto [first, last] = this->vscroll->GetVisibleRangeIterators(list);

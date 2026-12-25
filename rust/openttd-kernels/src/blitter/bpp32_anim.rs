@@ -29,10 +29,11 @@ use super::bpp32_optimized::{Optimized, Run, Target, for_each_run, remap_of};
 use super::common::{copy_rows, count, draw_line_generic, pixel, scroll_buffer};
 use super::{
     Blitter, BlitterMode, BlitterParams, Line, PaletteAnimation, ScrollArea, is_on_screen,
-    screen_disable_anim, screen_dst_ptr, screen_pitch, services,
+    screen_dst_ptr, screen_pitch, services,
 };
 use crate::debug::debug;
 use crate::game_state::GameState;
+use crate::gfx_func::screen::{screen_address, screen_disable_anim};
 use crate::gfx_type::{Colour, PALETTE_ANIM_START, Palette, PaletteID, PixelColour, SpriteType};
 use crate::palette::get_nearest_colour_index;
 use crate::palette_func::{DEFAULT_BRIGHTNESS, adjust_brightness};
@@ -584,7 +585,7 @@ impl<T: AnimSprites> Blitter for Blitter32bppAnim<T> {
 
         if T::palette_animate(Anim::get()) {
             // Make sure the backend redraws the whole screen
-            let screen = services().screen;
+            let screen = screen_address();
             let (width, height) = (read_field!(screen, width), read_field!(screen, height));
             (services().make_dirty)(0, 0, width, height);
         }
@@ -596,7 +597,7 @@ impl<T: AnimSprites> Blitter for Blitter32bppAnim<T> {
 
     #[expect(unsafe_code, reason = "field-sized loads of the native screen")]
     fn post_resize(&self) {
-        let screen = services().screen;
+        let screen = screen_address();
         let (width, height) = (read_field!(screen, width), read_field!(screen, height));
         let pitch = screen_pitch();
         with_state(|state| {

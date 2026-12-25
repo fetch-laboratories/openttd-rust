@@ -37,6 +37,7 @@ use crate::engine_type::{
     MAX_LENGTH_ENGINE_NAME_CHARS, RailVehicleTypes, pack_engine_name_d_param,
 };
 use crate::error::{WarningLevel, show_error_message};
+use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::group_type::GroupID;
 use crate::industrytype::NativeVec;
 use crate::news_func::{AddNewsItemArgs, add_news_item};
@@ -1234,7 +1235,7 @@ fn cmd_rename_engine(s: &Services, out: Cost<'_>, flags: DoCommandFlags, cmd: Cm
             e.set_name(text.to_vec());
         }
 
-        (s.shared().screen_dirty)();
+        mark_whole_screen_dirty();
     }
 }
 

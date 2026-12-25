@@ -25,10 +25,11 @@
 //! a sprite. The count can wrap below zero, and the next [`increase_sprite_lru`] then clears every
 //! sprite.
 
-use crate::blitter::{Blitter, BlitterKind, get_current_blitter};
+use crate::blitter::current_blitter;
 use crate::debug::{debug, format};
 use crate::fileio_type::Subdirectory;
 use crate::game_state::GameState;
+use crate::gfx_func::screen::font_zoom;
 use crate::gfx_type::{SpriteID, SpriteType};
 use crate::gfxinit::user_error;
 use crate::math::align;
@@ -377,7 +378,7 @@ pub(crate) fn get_sprite_count_for_file(
 /// roughly a thousand unused `SpriteID`s below this number.
 ///
 /// It's actually the number of spritecache items.
-fn get_max_sprite_id() -> SpriteID {
+pub(crate) fn get_max_sprite_id() -> SpriteID {
     with_cache(|cache| cache.len())
 }
 
@@ -677,20 +678,6 @@ fn read_recolour_sprite(file: SpriteFileRef, file_pos: usize, num: u32) -> Cache
     }
 
     CacheAllocation { data, size }
-}
-
-/// `BlitterFactory::GetCurrentBlitter()`, which startup selects before any sprite is loaded.
-fn current_blitter() -> &'static dyn Blitter {
-    get_current_blitter()
-        .and_then(BlitterKind::blitter)
-        .expect("startup selects a blitter before it loads sprites")
-}
-
-/// `_font_zoom`: sprite font zoom level (not clamped).
-#[expect(unsafe_code, reason = "one load of the native variable")]
-fn font_zoom() -> ZoomLevel {
-    // SAFETY: The table names the process-wide variable.
-    unsafe { crate::gfxinit::services().font_zoom.read() }
 }
 
 /// `ReadSprite`: read a sprite from disk. `id` is the sprite's number, `sprite_type` its type and
@@ -1368,7 +1355,7 @@ pub(crate) fn gfx_clear_sprite_cache() {
 
 /// `GfxClearFontSpriteCache`: remove all encoded font sprites from the sprite cache without
 /// discarding sprite location information.
-fn gfx_clear_font_sprite_cache() {
+pub(crate) fn gfx_clear_font_sprite_cache() {
     // Clear sprite ptr for all cached font items
     with_cache(|cache| cache.clear_sprites(|sc| sc.r#type == SpriteType::Font));
 }
@@ -1453,13 +1440,6 @@ pub extern "C" fn openttd_rust_get_cached_sprite_files(
 #[expect(unsafe_code, reason = "export")]
 pub extern "C" fn openttd_rust_gfx_clear_sprite_cache() {
     gfx_clear_sprite_cache();
-}
-
-/// [`gfx_clear_font_sprite_cache`] for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_gfx_clear_font_sprite_cache() {
-    gfx_clear_font_sprite_cache();
 }
 
 #[cfg(any(test, feature = "native-test-support"))]

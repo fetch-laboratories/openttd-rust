@@ -8,7 +8,6 @@ use crate::gfx_type::{FontSize, font_size_to_name};
 use crate::services::ByteSpan;
 use crate::settings_type::settings_client;
 use crate::test_kit::leak;
-use crate::zoom_type::ZoomLevel;
 use std::sync::Mutex;
 
 /// The calls so far, each as its name and argument.
@@ -39,11 +38,10 @@ macro_rules! recorded {
         })+
     };
 }
-recorded!(
-    clear_system_sprites,
-    network_after_newgrf_scan,
-    reinit_all_windows
-);
+recorded!(clear_system_sprites, network_after_newgrf_scan);
+extern "C" fn reinit_all_windows(zoom_changed: u8) {
+    record(format!("reinit_all_windows {zoom_changed}"));
+}
 
 extern "C" fn queue_real_change_blitter(name: ByteSpan) {
     record(format!("queue {}", text(name)));
@@ -70,8 +68,6 @@ extern "C" fn grf() -> *const crate::newgrf_loading::Services {
 pub(crate) fn table() -> Services {
     Services {
         clear_system_sprites,
-        font_zoom: &raw const FONT_ZOOM,
-        gui_scale: &raw const GUI_SCALE,
         network_after_newgrf_scan,
         queue_real_change_blitter,
         reinit_all_windows,
@@ -80,11 +76,6 @@ pub(crate) fn table() -> Services {
         ..Services::TEST_TABLE
     }
 }
-
-/// `_font_zoom` at an interface scale of 100.
-static FONT_ZOOM: ZoomLevel = ZoomLevel::Normal;
-/// `_gui_scale`.
-static GUI_SCALE: i32 = 100;
 
 /// Bind `services` for the test's process, over a loader's table that `edit` completes and a
 /// shared table with `shared`'s entries. The default palette is the Windows one.
