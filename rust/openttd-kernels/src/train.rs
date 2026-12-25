@@ -4328,23 +4328,6 @@ pub unsafe extern "C" fn openttd_rust_train_trackdir(
         .get_vehicle_trackdir(v)
         .to_underlying()
 }
-/// `UpdateLevelCrossing`.
-/// # Safety
-/// As [`openttd_rust_train_consist_changed`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_train_update_crossing(
-    tile: u32,
-    sound: u8,
-    force_bar: u8,
-    leaves: *const Leaves,
-    services: *const Services,
-) {
-    entry_game!(leaves, services).update_level_crossing(
-        TileIndex::from_base(tile),
-        sound != 0,
-        force_bar != 0,
-    );
-}
 /// `Train::Crash(flooded)`, for Rust callers.
 pub(crate) fn crash(leaves: &Leaves, services: &Services, v: Handle, flooded: bool) -> u32 {
     Game::new(leaves, services).crash(v, flooded)

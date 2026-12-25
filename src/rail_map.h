@@ -294,18 +294,4 @@ inline bool IsSnowRailGround(Tile t)
 }
 
 
-inline void MakeRailNormal(Tile t, Owner o, TrackBits b, RailType r)
-{
-	SetTileType(t, MP_RAILWAY);
-	SetTileOwner(t, o);
-	SetDockingTile(t, false);
-	t.m2() = 0;
-	t.m3() = 0;
-	t.m4() = 0;
-	t.m5() = to_underlying(RailTileType::Normal) << 6 | b;
-	SB(t.m6(), 2, 6, 0);
-	t.m7() = 0;
-	t.m8() = r;
-}
-
 #endif /* RAIL_MAP_H */

@@ -167,7 +167,6 @@ fn animation_table(shared: &'static crate::services::Services) -> crate::animate
         town: leak(crate::town::Leaves {
             shared,
             houses: leak(crate::town::house::HouseServices {
-                cargogen_mode: crate::test_tables::unreachable0,
                 commands: std::ptr::null(),
                 cost: std::ptr::null(),
                 place_houses: crate::test_tables::unreachable0,
