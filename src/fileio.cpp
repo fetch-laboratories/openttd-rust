@@ -35,12 +35,6 @@ static_assert(to_underlying(TarScanner::Mode::Baseset) == 0 && to_underlying(Tar
 /* stdio.rs defines these. */
 static_assert(SEEK_SET == 0 && SEEK_CUR == 1 && SEEK_END == 2);
 
-/** A borrowed view of bytes from Rust. */
-static std::string_view FileView(OpenTTDByteSpan span)
-{
-	return {reinterpret_cast<const char *>(span.data), span.size};
-}
-
 /** #OpenTTDPathSink that stores a path in a std::string. */
 static void OPENTTD_RUST_CALL AssignPath(void *target, const uint8_t *bytes, size_t length) noexcept
 {
@@ -144,7 +138,7 @@ void AppendPathSeparator(std::string &buf)
 	std::error_code error_code(code, std::system_category());
 	auto &exception = static_cast<ScanException *>(target)->exception;
 	if (step == 0) {
-		exception = std::make_exception_ptr(std::filesystem::filesystem_error("status", OTTD2FS(FileView(path)), error_code));
+		exception = std::make_exception_ptr(std::filesystem::filesystem_error("status", OTTD2FS(RustByteSpanView(path)), error_code));
 	} else {
 		exception = std::make_exception_ptr(std::filesystem::filesystem_error("directory iterator cannot advance", error_code));
 	}
@@ -247,12 +241,12 @@ void DeterminePaths(std::string_view exe, bool only_local_path)
 #endif
 		.config_file = RustByteSpan(config_file),
 #if defined(_WIN32)
-		.determine_base_paths = [](OpenTTDByteSpan path) noexcept { DetermineBasePaths(FileView(path)); },
+		.determine_base_paths = [](OpenTTDByteSpan path) noexcept { DetermineBasePaths(RustByteSpanView(path)); },
 #else
 		.determine_base_paths = [](OpenTTDByteSpan) noexcept {}, // Rust has the body.
 #endif
 		.set_config_dir = [](OpenTTDByteSpan span) noexcept {
-			std::string config_dir{FileView(span)};
+			std::string config_dir{RustByteSpanView(span)};
 			if (_config_file.empty()) _config_file = config_dir + "openttd.cfg";
 			_highscore_file = config_dir + "hs.dat";
 			_hotkeys_file = config_dir + "hotkeys.cfg";
@@ -335,7 +329,7 @@ uint FileScanner::Scan(std::string_view extension, Subdirectory sd, bool tars, b
 	ScanFrame frame;
 	frame.add_file = [this](Subdirectory subdir, OpenTTDByteSpan filename, size_t basepath_length, OpenTTDByteSpan tar_filename) {
 		this->subdir = subdir;
-		return this->AddFile(std::string{FileView(filename)}, basepath_length, std::string{FileView(tar_filename)});
+		return this->AddFile(std::string{RustByteSpanView(filename)}, basepath_length, std::string{RustByteSpanView(tar_filename)});
 	};
 	uint num = openttd_rust_file_scanner_scan(frame.Scanner(), RustByteSpan(extension), sd, tars, recursive);
 	frame.Rethrow();
@@ -354,7 +348,7 @@ uint FileScanner::Scan(std::string_view extension, const std::string &directory,
 {
 	ScanFrame frame;
 	frame.add_file = [this](Subdirectory, OpenTTDByteSpan filename, size_t basepath_length, OpenTTDByteSpan tar_filename) {
-		return this->AddFile(std::string{FileView(filename)}, basepath_length, std::string{FileView(tar_filename)});
+		return this->AddFile(std::string{RustByteSpanView(filename)}, basepath_length, std::string{RustByteSpanView(tar_filename)});
 	};
 	uint num = openttd_rust_file_scanner_scan_directory(frame.Scanner(), RustByteSpan(extension), RustByteSpan(directory), recursive);
 	frame.Rethrow();

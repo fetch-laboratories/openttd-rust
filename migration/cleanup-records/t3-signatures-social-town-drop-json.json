@@ -10,7 +10,7 @@
     },
     "existing_alternatives": "The plugin list, its loading and its events in C++ over Rust's signature check, with the four session and network client slots that this change deletes. This change also deletes openttd_rust_crypto_check, openttd_rust_crypto_hash_file and openttd_rust_bytes_lower.",
     "reason": "SocialIntegration::Initialize and Shutdown for openttd_main and ShutdownGame, SocialIntegration::GetPlugins for the settings window, and SurveyPlugins for the crash log and the network survey: each is one facade that C++ still calls.",
-    "retiring_owner": "Phase 4 (openttd.cpp startup) and phase 5 (the settings window, the crash log and the network survey)",
+    "retiring_owner": "#1400 (openttd.cpp startup) and phase 5 (the settings window, the crash log and the network survey)",
     "retirement_condition": "Each goes with its last C++ caller."
   },
   {
@@ -40,7 +40,7 @@
     "operation": "town::import::get_f32",
     "source_contract": "`feature.at(\"x\").get_to(x_proportion)` (src/genworld.cpp, LoadTownData), which is the library's static_cast<float> of the 64-bit integer it holds",
     "reason": "A coordinate written as an integer converts to float in one rounding, as the original's cast does; the cast is that conversion.",
-    "retiring_owner": "#734",
-    "retirement_condition": "Retires with the lint's item at #734's closure sweep."
+    "retiring_owner": "Permanent: the original's float conversion (docs/porting.md#fidelity)",
+    "retirement_condition": "When the workspace no longer enables clippy::cast_precision_loss, or allows it for conversions of the original."
   }
 ]

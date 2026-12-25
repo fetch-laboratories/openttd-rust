@@ -259,7 +259,8 @@ fn find_function(
     symbol_name: &str,
     message_name: &str,
 ) -> Option<NonNull<c_void>> {
-    // SAFETY: The module's contract; the borrow ends with the statement.
+    // SAFETY: The module's contract; the borrow ends with the statement, whose call of the
+    // loader reaches no plugin's record.
     let function = unsafe { (*plugin).library.as_ref() }?.get_function(symbol_name);
     match function {
         Ok(function) => Some(function),
@@ -459,7 +460,8 @@ fn plugin_call(plugin: *mut InternalPlugin, func: fn(&PluginApi) -> Option<Event
 /// plugin.
 #[expect(unsafe_code, reason = "calls the plugins' functions")]
 fn event_enter_map(shared: &Shared, func: fn(&PluginApi) -> Option<MapEvent>) {
-    let (map_width, map_height) = (shared.map().size_x(), World::new(shared).size_y());
+    let world = World::new(shared);
+    let (map_width, map_height) = (world.dimensions.size_x(), world.size_y());
     for plugin in plugins() {
         if read_field!(plugin, external.state) != State::RUNNING {
             continue;
@@ -504,7 +506,7 @@ pub(crate) fn run_callbacks() {
         if let Some(run_callbacks) = read_field!(plugin, plugin_api.run_callbacks) {
             // SAFETY: The module's contract: the running plugin's library is loaded.
             if unsafe { run_callbacks() } == 0 {
-                // SAFETY: The module's contract; the borrow ends with the statement.
+                // SAFETY: The module's contract; the borrow ends with the message.
                 let basepath = unsafe { &(*plugin).external.basepath };
                 debug!(
                     misc,
@@ -583,10 +585,8 @@ pub extern "C" fn openttd_rust_social_integration_initialize(
 #[expect(unsafe_code, reason = "an export")]
 pub extern "C" fn openttd_rust_social_integration_plugin(
     index: usize,
-) -> *const SocialIntegrationPlugin {
-    get_plugins()
-        .nth(index)
-        .map_or(std::ptr::null(), <*mut SocialIntegrationPlugin>::cast_const)
+) -> *mut SocialIntegrationPlugin {
+    get_plugins().nth(index).unwrap_or(std::ptr::null_mut())
 }
 
 /// `SocialIntegration::Shutdown`.

@@ -3,6 +3,8 @@
 //! coordinates, founding attempts, failure signs and bounded expansion. Each town is checked when
 //! the import reaches it, so a malformed later one leaves the earlier towns founded and
 //! unexpanded.
+#![deny(unsafe_code)]
+
 use super::commands::{CmdExpandTown, ExpandTownContext};
 use super::founding::{
     CmdFoundTown, FoundTownContext, FoundingServices, Frame, TownSize, cmd_found_town,
@@ -285,6 +287,7 @@ impl Import<'_> {
     }
 
     /// `Command<CMD_EXPAND_TOWN>::Post(town_id, grow_amount, modes)`.
+    #[expect(unsafe_code, reason = "the process-lifetime table's getter")]
     fn expand_town(&self, cmd: CmdExpandTown) {
         // SAFETY: The founding table is live for the process.
         let s = unsafe { ((*self.founding.s).commands)() };
@@ -297,6 +300,7 @@ impl Import<'_> {
 
     /// `LoadTownData`: found the towns of the file `filename`, then expand them to their target
     /// populations.
+    #[expect(unsafe_code, reason = "reads the founded town's live record")]
     fn load_town_data(&self, filename: &[u8], rotation: HeightmapRotation) {
         let Some(town_data) = read_town_data(filename) else {
             format_error();
