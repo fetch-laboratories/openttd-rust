@@ -143,3 +143,27 @@ impl<'a> GetOptData<'a> {
         GetOpt::Option(option.id)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{GetOpt, GetOptData, OptionData, OptionDataType};
+
+    /// An optional value is the rest of the argument or the next argument, unless that looks
+    /// like another option. strgen has no such option, so no comparison reaches it.
+    #[test]
+    fn optional_value_is_not_the_next_option() {
+        let options = [OptionData {
+            r#type: OptionDataType::ODF_OPTIONAL_VALUE,
+            id: b'd',
+            shortname: b'd',
+            longname: b"",
+        }];
+        let arguments: [&[u8]; 5] = [b"-d1", b"-d", b"2", b"-d", b"-d"];
+        let mut mgo = GetOptData::new(&arguments, &options);
+        for value in [&b"1"[..], b"2", b"", b""] {
+            assert_eq!(mgo.get_opt(), GetOpt::Option(b'd'));
+            assert_eq!(mgo.opt, value);
+        }
+        assert_eq!(mgo.get_opt(), GetOpt::End);
+    }
+}

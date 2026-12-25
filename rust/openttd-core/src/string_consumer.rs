@@ -121,7 +121,7 @@ pub trait Integer: Copy + Default {
 macro_rules! impl_integer {
     ($($integer:ty),+) => {
         $(impl Integer for $integer {
-            #[expect(clippy::cast_possible_truncation, reason = "BITS is at most 64")]
+            #[expect(clippy::cast_possible_truncation, reason = "the width the original passes as uint8_t is at most 64")]
             const WIDTH: u8 = <$integer>::BITS as u8;
             const SIGNED: bool = <$integer>::MIN != 0;
             #[expect(

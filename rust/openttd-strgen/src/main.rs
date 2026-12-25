@@ -77,6 +77,15 @@ fn message_line(kind: &str, at: Location<'_>, msg: &[u8]) -> Vec<u8> {
     }
 }
 
+/// What `StrgenFatalI` prints: the message, and for MSVC a line that ends the compilation.
+fn fatal_lines(at: Location<'_>, msg: &[u8]) -> Vec<u8> {
+    let mut lines = message_line("FATAL", at, msg);
+    if cfg!(target_env = "msvc") {
+        lines.extend(message_line("warning", at, b"language is not compiled"));
+    }
+    lines
+}
+
 /// Prints each message to the standard error stream, and ends the run on an unreadable integer.
 struct Console;
 
@@ -91,10 +100,7 @@ impl Reports for Console {
     }
 
     fn fatal(&mut self, at: Location<'_>, msg: &[u8]) {
-        print_error(&message_line("FATAL", at, msg));
-        if cfg!(target_env = "msvc") {
-            print_error(&message_line("warning", at, b"language is not compiled"));
-        }
+        print_error(&fatal_lines(at, msg));
     }
 
     fn log_error(&mut self, at: Location<'_>, msg: &[u8]) -> Result<(), Fatal> {
@@ -535,6 +541,14 @@ mod tests {
         } else {
             assert_eq!(line, b"lang/x.txt:7: info: text\xFF\n");
         }
+
+        let fatal: &[u8] = if cfg!(target_env = "msvc") {
+            b"lang/x.txt (7): warning: bad (FATAL)\n\
+              lang/x.txt (7): warning: language is not compiled (warning)\n"
+        } else {
+            b"lang/x.txt:7: FATAL: bad\n"
+        };
+        assert_eq!(fatal_lines(at, b"bad"), fatal);
 
         let text = text_mode(b"a\n\nb\n");
         if cfg!(windows) {
