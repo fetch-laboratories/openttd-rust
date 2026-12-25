@@ -16,11 +16,11 @@
     "added": {
       "tools/simulation/clock-fixture.hpp": 1,
       "tools/simulation/house-resolver-console.inc": 1,
-      "tools/simulation/session-fixture.hpp": 4
+      "tools/simulation/session-fixture.hpp": 7
     },
     "counter": "tools_cpp",
-    "existing_alternatives": "The check_caches and tick_timer slots, which the fixtures used as hooks and which no longer exist; for the console, keeping Station::RecomputeCatchmentForAll in src/ for its one fixture caller.",
-    "reason": "The fixtures start their empty animation queue before the state loop, and offset and restore the tick counter that the Rust tick clock now advances. The console calls the catchment export directly in the candidate.",
+    "existing_alternatives": "The check_caches and tick_timer slots, which the fixtures used as hooks and to leave the cache checks out, and which no longer exist; for the console, keeping Station::RecomputeCatchmentForAll in src/ for its one fixture caller.",
+    "reason": "The fixtures start their empty animation queue before the state loop, and offset and restore the tick counter that the Rust tick clock now advances. They hold _debug_desync_level at 0 up to the clocks, so that the Rust cache checks do not rebuild the live game's caches over the fixture's empty tables. The console calls the catchment export directly in the candidate.",
     "retirement_condition": "When the C++ consoles and ABI probes that enter the session loop retire, and house-resolver-console.inc with them.",
     "retiring_owner": "#736"
   }
