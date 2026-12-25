@@ -175,20 +175,20 @@ pub(crate) fn close_window_by_class(cls: WindowClass, data: i32) {
     (services().close_window_by_class)(cls.to_underlying(), data);
 }
 
-/// The viewports of `Window::IterateFromBack()`, without the windows that have none. A window or
-/// its viewport does not change while the caller holds one.
+/// The viewports of `Window::IterateFromBack()`, without the windows that have none, each
+/// copied as it is reached.
 #[expect(
     unsafe_code,
-    reason = "a borrow of the viewport of a window in the native list"
+    reason = "a copy of the viewport of a window in the native list"
 )]
-pub(crate) fn viewports_from_back<'a>() -> impl Iterator<Item = &'a Viewport> {
+pub(crate) fn viewports_from_back() -> impl Iterator<Item = Viewport> {
     let next = |previous| {
         let window = (services().window_from_back)(previous);
         (!window.is_null()).then_some(window)
     };
     std::iter::successors(next(std::ptr::null()), move |&window| next(window))
-        // SAFETY: The window owns its viewport, and this function's contract keeps both.
-        .filter_map(|window| unsafe { (services().window_viewport)(window).as_ref() })
+        // SAFETY: The window owns its viewport, null or live, and nothing changes it here.
+        .filter_map(|window| unsafe { (services().window_viewport)(window).as_ref() }.copied())
 }
 
 /// A recording window table shared by the tests of every caller.

@@ -12,6 +12,7 @@
 
 use crate::base_media_base::Set;
 use crate::base_media_sounds::SoundsSet;
+use crate::bitmath_func::{clr_bit, gb, has_bit};
 use crate::debug::{Bytes, debug};
 use crate::fileio_type::Subdirectory;
 use crate::game_state::GameState;
@@ -72,12 +73,12 @@ fn open_bank_file(filename: &[u8]) {
     let mut count = file.read_dword();
 
     // The new format has the highest bit always set
-    let source = if count & (1 << 31) != 0 {
+    let source = if has_bit(count, 31) {
         SoundSource::BasesetNewFormat
     } else {
         SoundSource::BasesetOldFormat
     };
-    count &= !(1 << 31);
+    clr_bit(&mut count, 31);
     count /= 8;
 
     // Simple check for the correct number of original sounds.
@@ -98,11 +99,15 @@ fn open_bank_file(filename: &[u8]) {
 
     // Read sound file positions.
     with_original_sounds(|sounds| {
-        for sound in sounds {
-            sound.file_offset = ((file.read_dword() & 0x7FFF_FFFF) as usize).wrapping_add(pos);
+        for sound in sounds.iter_mut() {
+            sound.file_offset = (gb(file.read_dword(), 0, 31) as usize).wrapping_add(pos);
             sound.file_size = file.read_dword() as usize;
             sound.source = source;
-            sound.file = &raw mut *file;
+        }
+        // The last use of the borrow, so that the entries' pointers stay good.
+        let file = std::ptr::from_mut(file);
+        for sound in sounds {
+            sound.file = file;
         }
     });
 }
@@ -144,10 +149,11 @@ fn start_sound(sound_id: SoundID, pan: f32, volume: u32) {
         return;
     }
 
-    let Some(sound) = get_sound(sound_id).get() else {
-        return;
-    };
+    get_sound(sound_id).with(|sound| start_sound_entry(sound, sound_id, pan, volume));
+}
 
+/// The rest of `StartSound`, for the entry `sound` of `sound_id`.
+fn start_sound_entry(sound: &mut SoundEntry, sound_id: SoundID, pan: f32, volume: u32) {
     if sound.rate == 0 {
         // If the sound's sample rate is not set then the sound needs to be loaded, but if the sound's file pointer
         // is empty then an attempt was already made to load the sound but it failed. We don't want to try again.
@@ -244,11 +250,11 @@ fn change_sound_set(set_ini_set: extern "C" fn(ByteSpan), index: i32) {
      * any sound still playing holds its own shared_ptr to the sample data. */
     for (i, original) in (0..).zip(original_sounds()) {
         // GRF Container 0 means the sound comes from the baseset, and isn't overridden by NewGRF.
-        if let Some(sound) = get_sound(SoundID::from_base(i)).get()
-            && sound.grf_container_ver == 0
-        {
-            *sound = original;
-        }
+        get_sound(SoundID::from_base(i)).with(|sound| {
+            if sound.grf_container_ver == 0 {
+                *sound = original;
+            }
+        });
     }
 
     invalidate_window_data(

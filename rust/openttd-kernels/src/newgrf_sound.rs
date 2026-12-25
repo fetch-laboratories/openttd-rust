@@ -20,12 +20,13 @@ use crate::newgrf::GRFFileRef;
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, VehicleCallbackMask};
 use crate::newgrf_spritegroup::RegisterSpan;
 use crate::newgrf_vehicle::get_vehicle_callback;
+use crate::random_access_file_type::RandomAccessFile;
 use crate::raw_field::write_field;
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
 use crate::sound::{snd_copy_to_pool, snd_play_tile_fx, snd_play_vehicle_fx};
 use crate::sound_type::{ORIGINAL_SAMPLE_COUNT, SoundEntry, SoundID, SoundSource};
-use crate::soundloader::{file_at, load_sound_data};
+use crate::soundloader::load_sound_data;
 use crate::sprite_file_type::SpriteFile;
 use crate::stdio::SEEK_SET;
 use crate::tile_type::TileIndex;
@@ -109,10 +110,10 @@ impl SoundEntryRef {
         unsafe { *self.entry(index) = sound };
     }
 
-    /// `*sound`, or `None` for a null `sound`.
-    pub(crate) fn get<'a>(self) -> Option<&'a mut SoundEntry> {
-        // SAFETY: The module's contract; the caller ends the borrow before another access.
-        unsafe { self.base.as_mut() }
+    /// Work on `*sound`, which `work` reaches by no other way, or `None` for a null `sound`.
+    pub(crate) fn with<R>(self, work: impl FnOnce(&mut SoundEntry) -> R) -> Option<R> {
+        // SAFETY: The module's contract; the borrow ends with `work`.
+        unsafe { self.base.as_mut() }.map(work)
     }
 
     /// Store `(base + index)->volume`.
@@ -198,13 +199,16 @@ fn get_sound_pool_allocated_memory() -> usize {
 }
 
 /// `LoadNewGRFSound`: extract meta data from a `NewGRF` sound. `sound` is the sound to load.
-/// Returns true if a valid sound was loaded.
-pub(crate) fn load_new_grf_sound(sound: &mut SoundEntry, sound_id: SoundID) -> bool {
-    if sound.file_offset == usize::MAX || sound.file.is_null() {
+/// `file` is `*sound.file`, or `None` for a null one. Returns true if a valid sound was loaded.
+pub(crate) fn load_new_grf_sound(
+    sound: &mut SoundEntry,
+    file: Option<&mut RandomAccessFile>,
+    sound_id: SoundID,
+) -> bool {
+    let Some(file) = file.filter(|_| sound.file_offset != usize::MAX) else {
         return false;
-    }
+    };
 
-    let file = file_at(sound.file);
     file.seek_to(sound.file_offset, SEEK_SET);
 
     // Skip ID for container version >= 2 as we only look at the first
@@ -242,7 +246,7 @@ pub(crate) fn load_new_grf_sound(sound: &mut SoundEntry, sound_id: SoundID) -> b
         return false;
     }
 
-    if load_sound_data(sound, true, sound_id, &str_make_valid(&name)) {
+    if load_sound_data(sound, file, true, sound_id, &str_make_valid(&name)) {
         return true;
     }
 
@@ -427,23 +431,23 @@ mod tests {
         first.set_volume(0, 11);
         first.set_priority(1, 12);
         let sample = Arc::new(vec![0x12, 0x34, 0]);
-        at(1).get().expect("an entry").data = Some(Arc::clone(&sample));
+        at(1).with(|sound| sound.data = Some(Arc::clone(&sample)));
 
         let num = 1000;
         let added = allocate_sound(num);
         assert_eq!(get_num_sounds(), num + 2);
         assert_eq!(added.base, at(2).base);
-        assert!(at(2).get().expect("a new entry").data.is_none());
-        assert!(at(1002).get().is_none());
-        assert_eq!(at(0).get().expect("an entry").volume, 11);
-        let grown = at(1).get().expect("an entry");
-        assert_eq!(grown.priority, 12);
-        let moved = grown.data.as_ref().expect("the sample");
-        assert!(Arc::ptr_eq(moved, &sample));
+        assert_eq!(at(2).with(|sound| sound.data.is_none()), Some(true));
+        assert_eq!(at(1002).with(|_| ()), None);
+        assert_eq!(at(0).with(|sound| sound.volume), Some(11));
+        assert_eq!(at(1).with(|sound| sound.priority), Some(12));
+        let is_sample = |data: &Arc<Vec<u8>>| Arc::ptr_eq(data, &sample);
+        let kept = at(1).with(|sound| sound.data.as_ref().is_some_and(is_sample));
+        assert_eq!(kept, Some(true));
         assert_eq!(Arc::strong_count(&sample), 2);
 
         added.assign(5, at(1));
-        assert_eq!(at(7).get().expect("an import").priority, 12);
+        assert_eq!(at(7).with(|sound| sound.priority), Some(12));
         assert_eq!(Arc::strong_count(&sample), 3);
         let mut mc = crate::mixer::mx_allocate_channel().expect("a free channel");
         crate::mixer::mx_set_channel_raw_src(&mut mc, &sample, 11025, false);
@@ -451,7 +455,7 @@ mod tests {
 
         with_sounds(NativeVec::clear);
         assert_eq!(get_num_sounds(), 0);
-        assert!(at(0).get().is_none());
+        assert_eq!(at(0).with(|_| ()), None);
         assert_eq!(Arc::strong_count(&sample), 2);
     }
 
@@ -462,7 +466,11 @@ mod tests {
             volume: 7,
             ..SoundEntry::new()
         };
-        assert!(!load_new_grf_sound(&mut sound, SoundID::from_base(80)));
+        assert!(!load_new_grf_sound(
+            &mut sound,
+            None,
+            SoundID::from_base(80)
+        ));
         assert_eq!(sound.volume, 7);
     }
 

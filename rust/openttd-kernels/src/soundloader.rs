@@ -44,19 +44,10 @@ const PROVIDERS: &[Load] = &[
     raw::load,
 ];
 
-/// `*sound.file`, which is no part of the entry.
-#[expect(
-    unsafe_code,
-    reason = "a borrow of the file an entry names (the module's contract)"
-)]
-pub(crate) fn file_at<'a>(file: *mut RandomAccessFile) -> &'a mut RandomAccessFile {
-    // SAFETY: The module's contract.
-    unsafe { &mut *file }
-}
-
-/// `LoadSoundData`: `name` is the name of the sound in the file.
+/// `LoadSoundData`: `file` is `*sound.file`, and `name` the name of the sound in the file.
 pub(crate) fn load_sound_data(
     sound: &mut SoundEntry,
+    file: &mut RandomAccessFile,
     new_format: bool,
     sound_id: SoundID,
     name: &[u8],
@@ -66,7 +57,6 @@ pub(crate) fn load_sound_data(
         return false;
     }
 
-    let file = file_at(sound.file);
     let pos = file.get_pos();
     let mut data = Vec::new();
     for load in PROVIDERS {
@@ -113,24 +103,34 @@ pub(crate) fn load_sound_data(
     true
 }
 
-/// `LoadBasesetSound`.
-fn load_baseset_sound(sound: &mut SoundEntry, new_format: bool, sound_id: SoundID) -> bool {
-    let file = file_at(sound.file);
+/// `LoadBasesetSound`: `file` is `*sound.file`.
+fn load_baseset_sound(
+    sound: &mut SoundEntry,
+    file: &mut RandomAccessFile,
+    new_format: bool,
+    sound_id: SoundID,
+) -> bool {
     file.seek_to(sound.file_offset, SEEK_SET);
 
     // Read name of sound for diagnostics.
     let mut name = vec![0; usize::from(file.read_byte())];
     file.read_block(&mut name);
 
-    load_sound_data(sound, new_format, sound_id, &str_make_valid(&name))
+    load_sound_data(sound, file, new_format, sound_id, &str_make_valid(&name))
 }
 
-/// `LoadSound`: load the data of the sound `sound_id` from its file.
+/// `LoadSound`: load the data of the sound `sound_id` from its file, which its caller found.
+#[expect(
+    unsafe_code,
+    reason = "the one borrow of the file an entry names (the module's contract)"
+)]
 pub(crate) fn load_sound(sound: &mut SoundEntry, sound_id: SoundID) -> bool {
+    // SAFETY: The module's contract; the file is no part of the entry.
+    let file = unsafe { sound.file.as_mut() }.expect("a sound with a file");
     match sound.source {
-        SoundSource::BasesetOldFormat => load_baseset_sound(sound, false, sound_id),
-        SoundSource::BasesetNewFormat => load_baseset_sound(sound, true, sound_id),
-        SoundSource::NewGRF => load_new_grf_sound(sound, sound_id),
+        SoundSource::BasesetOldFormat => load_baseset_sound(sound, file, false, sound_id),
+        SoundSource::BasesetNewFormat => load_baseset_sound(sound, file, true, sound_id),
+        SoundSource::NewGRF => load_new_grf_sound(sound, Some(file), sound_id),
         _ => not_reached(),
     }
 }

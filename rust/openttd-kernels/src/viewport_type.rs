@@ -26,6 +26,7 @@ impl ViewportScrollTarget {
 /// `Viewport`: data structure for viewport, display of a part of the world. C++ owns every record
 /// (`window_gui.h`) until #1404.
 #[repr(C)]
+#[derive(Clone, Copy, Debug)]
 pub struct Viewport {
     /// Screen coordinate left edge of the viewport
     pub left: i32,
