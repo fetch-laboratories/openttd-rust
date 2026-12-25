@@ -20,7 +20,6 @@
 #include "core/random_func.hpp"
 #include "train.h"
 #include "station_base.h"
-#include "newgrf_airport.h"
 #include "engine_func.h"
 #include "group_cmd.h"
 #include "settings_type.h"
