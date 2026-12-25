@@ -381,6 +381,15 @@ fn filename(language: &LanguageMetadata) -> Vec<u8> {
     Path::new(&path).file_name().map_or_else(Vec::new, fs2ottd)
 }
 
+/// `_current_language->file.stem()`: the name of the current language, empty before a pack is
+/// loaded.
+pub(crate) fn current_language_stem() -> Vec<u8> {
+    current_language().map_or_else(Vec::new, |language| {
+        let path = ottd2fs(&language.file);
+        Path::new(&path).file_stem().map_or_else(Vec::new, fs2ottd)
+    })
+}
+
 /// `InitializeLanguagePacks` up to `ReadLanguagePack`: make a list of the available language
 /// packs in `_languages`, and choose one. `config_language_file` is the file (name) stored in the
 /// configuration and `locale` the locale of the current system. `None` without any pack.
@@ -506,16 +515,31 @@ pub(crate) mod testing {
     use super::{CURRENT_LANGUAGE, LanguageMetadata, NO_HEADER, NativeVec};
 
     /// Make a language with these numbers of cases and genders the current one.
-    #[expect(
-        unsafe_code,
-        reason = "a store to the static of the test's own process"
-    )]
     pub(crate) fn install(num_cases: u8, num_genders: u8) {
         let mut header = NO_HEADER;
         header.num_cases = num_cases;
         header.num_genders = num_genders;
-        let file = NativeVec::new();
-        let language = Box::leak(Box::new(LanguageMetadata { header, file }));
+        install_language(LanguageMetadata {
+            header,
+            file: NativeVec::new(),
+        });
+    }
+
+    /// Make the language read from `file` the current one.
+    pub(crate) fn install_file(file: &[u8]) {
+        install_language(LanguageMetadata {
+            header: NO_HEADER,
+            file: NativeVec::from_vec(file.to_vec()),
+        });
+    }
+
+    /// Make `language` the current one.
+    #[expect(
+        unsafe_code,
+        reason = "a store to the static of the test's own process"
+    )]
+    fn install_language(language: LanguageMetadata) {
+        let language = Box::leak(Box::new(language));
         // SAFETY: Each test has its own process, and the language lives as long as it.
         unsafe { *CURRENT_LANGUAGE.get() = language };
     }

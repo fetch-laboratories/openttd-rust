@@ -1963,7 +1963,7 @@ bool ReadLanguagePack(const LanguageMetadata *lang)
 	Layouter::Initialize();
 
 	/* Some lists need to be sorted again after a language change. */
-	openttd_rust_game_text_set_language(RustByteSpan(FS2OTTD(GetLanguageFile(*_current_language).stem().native())));
+	openttd_rust_game_text_reconsider_language();
 	InitializeSortedCargoSpecs();
 	SortIndustryTypes();
 	BuildIndustriesLegend();
