@@ -21,8 +21,9 @@ use crate::newgrf_config::{
 use crate::services_assert::native_assert;
 
 /// `GraphicsFileType`: types of graphics in the base graphics set, as positions in its files.
+#[repr(transparent)]
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct GraphicsFileType(usize);
+pub(crate) struct GraphicsFileType(u8);
 impl GraphicsFileType {
     /// Base sprites for all climates
     pub(crate) const GFT_BASE: Self = Self(0);
@@ -34,8 +35,8 @@ impl GraphicsFileType {
     pub(crate) const GFT_EXTRA: Self = Self(5);
 
     /// The position in `files`.
-    pub(crate) const fn index(self) -> usize {
-        self.0
+    pub(crate) fn index(self) -> usize {
+        usize::from(self.0)
     }
 }
 

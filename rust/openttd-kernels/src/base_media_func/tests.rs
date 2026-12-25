@@ -352,7 +352,8 @@ fn a_set_is_configurable_by_its_extra_grf() {
     use crate::base_media_graphics::openttd_rust_graphics_set_is_configurable as configurable;
     install_default();
     let mut set = graphics(PLAIN);
-    set.base.files[5].filename = NativeVec::from_vec(b"none".to_vec());
+    set.base.files[crate::base_media_graphics::GraphicsFileType::GFT_EXTRA.index()].filename =
+        NativeVec::from_vec(b"none".to_vec());
     let set = GraphicsSet::media().add_new_set(set);
     // SAFETY: The set lives for the process, and nothing else reaches it.
     unsafe {

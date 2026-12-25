@@ -26,6 +26,8 @@
 
 #include "safeguards.h"
 
+static_assert(S8BPP_NONE == 0 && sizeof(_support8bpp) == sizeof(Support8bpp));
+
 static const OpenTTDGfxInitServices _rust_gfxinit_services{
 	.after_blitter_change = []() noexcept -> uint8_t { return VideoDriver::GetInstance()->AfterBlitterChange(); },
 	.blitter_autodetected = &_blitter_autodetected,

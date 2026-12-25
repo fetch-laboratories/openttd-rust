@@ -22,7 +22,7 @@ use crate::blitter::{BlitterKind, get_blitter_factory, get_current_blitter};
 use crate::debug::{Bytes, debug, format};
 use crate::fileio_type::Subdirectory;
 use crate::game_state::{GameState, ServiceSlot};
-use crate::gfx_type::{PaletteType, SpriteID};
+use crate::gfx_type::{PaletteType, SpriteID, Support8bpp};
 use crate::industrytype::NativeVec;
 use crate::landscape_type::LandscapeType;
 use crate::newgrf_config::{
@@ -78,7 +78,7 @@ crate::abi::service_table! {
         /// `StrNaturalCompare(s1, s2)`.
         pub str_natural_compare: extern "C" fn(ByteSpan, ByteSpan) -> i32,
         /// `_support8bpp`.
-        pub support8bpp: *const u8,
+        pub support8bpp: *const Support8bpp,
         /// `UpdateCursorSize`.
         pub update_cursor_size: extern "C" fn(),
     }
@@ -489,12 +489,13 @@ const REPLACEMENT_BLITTERS: [ReplacementBlitter; 9] = [
     reason = "the current configs and the native 8bpp support"
 )]
 fn get_depth_wanted_by_grf() -> u8 {
-    /// `S8BPP_NONE`: no support for 8bpp by OS or hardware, force 32bpp blitters.
-    const S8BPP_NONE: u8 = 0;
-
     // SAFETY: The table names the process-wide variable; one load.
     let support8bpp = unsafe { services().support8bpp.read() };
-    let mut depth_wanted_by_grf = if support8bpp == S8BPP_NONE { 32 } else { 8 };
+    let mut depth_wanted_by_grf = if support8bpp == Support8bpp::S8BPP_NONE {
+        32
+    } else {
+        8
+    };
     for index in 0..list_len(grfconfig()) {
         // SAFETY: The list holds live configs; the borrow makes no call.
         let c = unsafe { &*list_at(grfconfig(), index) };

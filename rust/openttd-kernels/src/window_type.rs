@@ -35,16 +35,12 @@ impl WindowNumberEnum {
 /// `NewGRF` windows.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct GameOptionsInvalidationData(i32);
+pub(crate) struct GameOptionsInvalidationData(u8);
+crate::enum_type::impl_underlying!(GameOptionsInvalidationData, u8; to_underlying);
 
 impl GameOptionsInvalidationData {
     /// `NewGRFs` were just rescanned.
     pub(crate) const GOID_NEWGRF_RESCANNED: Self = Self(1);
-
-    /// The value as the windows' `data`.
-    pub(crate) const fn to_underlying(self) -> i32 {
-        self.0
-    }
 }
 
 /// Native `WindowClass`, retaining every underlying `u16` value.

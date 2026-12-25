@@ -15,6 +15,7 @@
 #include "byte_span_ffi.h"
 #include "encoded_ffi.h"
 #include "service_defaults.hpp"
+#include "string_services.h"
 
 struct Company;
 class ScriptEvent;
@@ -23,8 +24,6 @@ class ScriptEvent;
 struct OpenTTDStringParameterSlot {
 	alignas(8) uint8_t bytes[64];
 };
-/** Receives the bytes of a native string during the call that produced it. */
-using OpenTTDRustStringSink = void (*)(void *target, const uint8_t *bytes, size_t length) noexcept;
 
 struct OpenTTDNewsServices {
 	void (*add_news_item)(const OpenTTDAddNewsItemArgs *args) noexcept OPENTTD_SERVICE_DEFAULT(add_news_item);

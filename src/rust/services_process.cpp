@@ -237,6 +237,7 @@ static const OpenTTDScriptObjectServices _rust_script_object_services{
 [[maybe_unused]] static const bool _rust_script_object_bound = (openttd_rust_script_object_bind(&_rust_script_object_services), true);
 #include "abi-visit-OpenTTDScriptObjectServices.hpp"
 
+static_assert(GOID_NEWGRF_RESCANNED == 1);
 static_assert(WC_GOAL_QUESTION == 13 && WC_TOWN_AUTHORITY == 22 && WC_VEHICLE_DETAILS == 23 && WC_VEHICLE_REFIT == 24 && WC_VEHICLE_ORDERS == 25 && WC_VEHICLE_TIMETABLE == 27);
 static_assert(WC_COMPANY_COLOUR == 28 && WC_SELECT_STATION == 30 && WC_TOWN_DIRECTORY == 32 && WC_SIGN_LIST == 36 && WC_GOALS_LIST == 38 && WC_STORY_BOOK == 39);
 static_assert(WC_STATION_LIST == 40 && WC_TRAINS_LIST == 41 && WC_ROADVEH_LIST == 42 && WC_SHIPS_LIST == 43 && WC_AIRCRAFT_LIST == 44 && WC_TOWN_VIEW == 45);

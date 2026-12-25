@@ -139,7 +139,7 @@ void openttd_rust_grf_config_list_free(GRFConfigList *list);
 void openttd_rust_grf_config_list_copy(GRFConfigList *dst, const GRFConfigList *src, bool init_only);
 void openttd_rust_grf_config_list_append_static(GRFConfigList *dst);
 void openttd_rust_reset_grf_config(bool defaults);
-void openttd_rust_grf_build_param_list(const GRFConfig &c, void (*sink)(void *target, const uint8_t *bytes, size_t length) noexcept, void *target);
+void openttd_rust_grf_build_param_list(const GRFConfig &c, OpenTTDRustStringSink sink, void *target);
 GRFListCompatibility openttd_rust_is_good_grf_config_list(GRFConfigList *grfconfig);
 const GRFConfig *openttd_rust_find_grf_config(uint32_t grfid, FindGRFConfigMode mode, const MD5Hash *md5sum, uint32_t desired_version);
 GRFConfig *openttd_rust_get_grf_config(uint32_t grfid, uint32_t mask);

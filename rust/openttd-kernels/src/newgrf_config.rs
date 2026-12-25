@@ -1648,7 +1648,7 @@ pub(crate) fn scan_newgrf_files(
     crate::window_func::invalidate_window_data(
         WindowClass::WC_GAME_OPTIONS,
         WindowNumber::from(WindowNumberEnum::WN_GAME_OPTIONS_NEWGRF_STATE),
-        GameOptionsInvalidationData::GOID_NEWGRF_RESCANNED.to_underlying(),
+        i32::from(GameOptionsInvalidationData::GOID_NEWGRF_RESCANNED.to_underlying()),
         true,
     );
     if !(world.exit_game)()
