@@ -458,8 +458,10 @@ def commit_pulls(repository: str, sha: str) -> list[dict[str, Any]]:
         return json.loads(
             gh("api", f"repos/{repository}/commits/{sha}/pulls", capture_stderr=True)
         )
-    except subprocess.CalledProcessError:
-        return []
+    except subprocess.CalledProcessError as error:
+        if re.search(r"\bHTTP (?:404|422)\b", error.stderr or ""):
+            return []
+        raise
 
 
 def context(

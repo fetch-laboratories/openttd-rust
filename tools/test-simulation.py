@@ -3483,6 +3483,63 @@ class DrawingWorkloadTests(unittest.TestCase):
                 )
 
 
+class LoadErrorTests(unittest.TestCase):
+    def test_a_stream_only_one_game_accepts_is_a_recorded_departure(self) -> None:
+        """Neither game's save or recovery is read: there is no pair to compare."""
+        from simulation import load_errors
+
+        stream = load_errors.Stream("odd", Path("odd.sav"), lambda data: data)
+        for loads in (("rejected: x", "loaded"), ("loaded", "rejected: x")):
+            by_role = dict(zip(simulate.ROLES, loads, strict=True))
+            with (
+                self.subTest(loads=loads),
+                tempfile.TemporaryDirectory() as directory,
+                patch.object(load_errors, "uncompressed", return_value=b"save"),
+                patch.object(load_errors, "load_check", return_value=("ok", "")),
+                patch.object(
+                    load_errors,
+                    "load",
+                    side_effect=lambda game, *_: {"role": game, "log": []},
+                ),
+                patch.object(
+                    load_errors,
+                    "load_outcome",
+                    side_effect=lambda run, by_role=by_role: by_role[run["role"]],
+                ),
+                patch.object(load_errors, "accepted", side_effect=AssertionError),
+                patch.object(load_errors, "recovered", side_effect=AssertionError),
+            ):
+                games = cast(Any, {role: role for role in simulate.ROLES})
+                original, problems = load_errors.run_stream(
+                    stream, games, Path(directory)
+                )
+            self.assertEqual(original.load, loads[0])
+            self.assertIn(loads[1], problems[0])
+
+
+class ValgrindTests(unittest.TestCase):
+    def test_a_missing_valgrind_or_tool_is_named(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            host = root / "bin/valgrind"
+            with patch.object(migration, "COMMON_LOCAL", root / "local"):
+                for found, reason in (
+                    (None, "valgrind is not installed"),
+                    (str(host), "has no Callgrind tool"),
+                ):
+                    with (
+                        patch.object(ir.shutil, "which", return_value=found),
+                        self.assertRaisesRegex(RuntimeError, reason),
+                    ):
+                        ir.select_valgrind({})
+                (root / "lib/valgrind").mkdir(parents=True)
+                (root / "lib/valgrind/callgrind-amd64-linux").touch()
+                env: dict[str, str] = {}
+                with patch.object(ir.shutil, "which", return_value=str(host)):
+                    self.assertEqual(ir.select_valgrind(env), host)
+                self.assertEqual(env["VALGRIND_LIB"], str(root / "lib/valgrind"))
+
+
 class PlatformSubsetTests(unittest.TestCase):
     def test_generation_requires_no_jobs_before_and_after_initialization(self) -> None:
         for recalc_time, jobs in (

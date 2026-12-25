@@ -3007,6 +3007,8 @@ class CompileCheckTests(unittest.TestCase):
                 self.assertEqual(check.check("base"), 0)
             lines = [call.args[0] for call in printed.call_args_list]
             self.assertTrue(any(line.startswith("SKIP seeded") for line in lines))
+            self.assertTrue(any(line.startswith("0/1 built in ") for line in lines))
+            self.assertTrue(any(", 1 skipped" in line for line in lines), lines)
 
     def test_a_comparison_runs_under_the_shared_candidate_lock(self) -> None:
         """#1221: a concurrent build waits for a comparison that links its archive."""

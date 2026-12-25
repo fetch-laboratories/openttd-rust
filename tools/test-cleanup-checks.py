@@ -962,7 +962,8 @@ class GrowthTests(unittest.TestCase):
             if route.startswith("commits/"):
                 sha = route.split("/")[1]
                 if sha in unknown:
-                    raise subprocess.CalledProcessError(1, ["gh", *args])
+                    reason = "gh: No commit found for SHA (HTTP 422)"
+                    raise subprocess.CalledProcessError(1, ["gh"], "", reason)
                 return json.dumps(pulls.get(sha, []))
             number = int(route.removeprefix("pulls/"))
             head = next(
@@ -1075,6 +1076,25 @@ class GrowthTests(unittest.TestCase):
         self.assertEqual(
             self.pr_context({}, unknown=frozenset({"merge"})), "None at second"
         )
+
+    def test_a_failed_read_is_not_an_unknown_commit(self) -> None:
+        """The gate then says GitHub could not be read, not that no PR exists."""
+        for reason, unknown in (
+            ("gh: No commit found for SHA: abc (HTTP 422)", True),
+            ("gh: Not Found (HTTP 404)", True),
+            ("gh: Bad Gateway (HTTP 502)", False),
+            ("error connecting to api.github.com", False),
+        ):
+            failed = subprocess.CalledProcessError(1, ["gh"], "", reason)
+            with (
+                self.subTest(reason=reason),
+                patch.object(cleanup_contract, "gh", side_effect=failed),
+            ):
+                if unknown:
+                    self.assertEqual(cleanup_contract.commit_pulls("fork", "abc"), [])
+                else:
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        cleanup_contract.commit_pulls("fork", "abc")
 
     def test_unpushed_local_merge_reads_first_parent_pr(self) -> None:
         # The first parent is the open PR's pushed head and the second is the base,
