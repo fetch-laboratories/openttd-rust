@@ -53,7 +53,7 @@
   },
   {
     "added": {
-      "tools/simulation/strings-console.cpp": 182
+      "tools/simulation/strings-console.cpp": 199
     },
     "counter": "tools_cpp",
     "existing_alternatives": "None: neither a Rust test nor the harness reaches these functions in the original.",
