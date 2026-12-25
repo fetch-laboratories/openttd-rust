@@ -62,6 +62,7 @@ ABI_CHECK = re.compile(r"CheckAbi_\w+")
 # base's lists lack them; once merged, the lists hold them and this holds nothing.
 FIRST_SEEN = {
     "AB",
+    "openttd_rust_packet_can_read_abi",
     "openttd_rust_station_rect_before_add_tile_abi",
     "openttd_rust_vehicle_needs_automatic_service_abi",
     "openttd_rust_vehicle_needs_renew_abi",
@@ -109,7 +110,8 @@ INSTANTIATED = re.compile(r"(?<![\w<])template\s+(?!<)[^;{}]*?\b(\w+)\s*<[^;{}]*
 # A C++ function that only gives an export's integer its C++ type: a use of
 # openttd_rust_X is a use of openttd_rust_X_abi.
 WRAPPER = re.compile(
-    rf"\binline\s+[\w:<>]+[\s*&]+({NAME})\s*\([^;{{}}]*\)\s*(?:noexcept\s*)?"
+    rf"\binline\s+[\w:<>]+[\s*&]+(?:OPENTTD_RUST_CALL\s+)?({NAME})"
+    r"\s*\([^;{}]*\)\s*(?:noexcept\s*)?"
     r"\{[^{}]*\b\1_abi\s*\([^{}]*\}"
 )
 CONDITIONAL = re.compile(r"(?m)^[ \t]*#[ \t]*(if|ifdef|ifndef|elif|else|endif)\b")

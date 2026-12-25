@@ -174,21 +174,23 @@ class OrphanTests(unittest.TestCase):
             ORPHANS.uncalled_free_functions({"src/a.cpp": "\nvoid F() { if (x) {\n}\n"})
 
     def test_a_wrapper_of_an_export_is_no_user_of_it(self) -> None:
-        def scan(caller: str) -> dict[str, set[str]]:
+        def scan(caller: str, convention: str = "") -> dict[str, set[str]]:
             files = {
                 "rust/lib.rs": export("due_abi"),
                 "src/rust/ffi.h": "uint8_t openttd_rust_due_abi(int);\n"
-                'extern "C++" inline bool openttd_rust_due(int a) '
+                f'extern "C++" inline bool {convention}openttd_rust_due(int a) '
                 "{ return openttd_rust_due_abi(a) != 0; }\n",
                 "src/vehicle.cpp": caller,
             }
             return ORPHANS.scan(files, broad=True)
 
         member = "bool Vehicle::Due() const { return openttd_rust_due(1); }\n"
-        self.assertEqual(
-            scan(member),
-            {"no production user | openttd_rust_due_abi": {"Vehicle::Due"}},
-        )
+        for convention in ("", "OPENTTD_RUST_CALL "):
+            with self.subTest(convention=convention):
+                self.assertEqual(
+                    scan(member, convention),
+                    {"no production user | openttd_rust_due_abi": {"Vehicle::Due"}},
+                )
         self.assertEqual(scan(member + "void Run() { v->Due(); }\n"), {})
         self.assertEqual(scan("void Run() { openttd_rust_due(1); }\n"), {})
 
