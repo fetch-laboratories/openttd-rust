@@ -16,6 +16,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, TypedDict, cast
 from unittest.mock import Mock, patch
+from urllib.parse import unquote
 
 import ci
 import ci_log
@@ -571,6 +572,50 @@ class RequestPathTests(unittest.TestCase):
                 self.output = "\n".join(str(c.args[0]) for c in printed.call_args_list)
                 self.calls, self.sleeps = calls, sleep.call_count
         return path, calls, self.output, sleep.call_count
+
+    def test_a_request_older_than_the_newest_page_still_finds_its_run(self) -> None:
+        """Its run left the newest 100 before anyone waited on it."""
+        name = f"{'c' * 32}-{HEAD}"
+        record = {
+            "schema_version": 1,
+            "repository": "example/fork",
+            "pr": 170,
+            "head": HEAD,
+            "profile": "native",
+            "request": name,
+            "bootstrap": False,
+            "created_at": "2026-11-12T00:00:00Z",
+        }
+        own = {
+            "id": 7,
+            "html_url": "own",
+            "display_title": f"CI native PR 170 {name}",
+            "event": "workflow_dispatch",
+            "head_branch": "rust-migration",
+            "created_at": "2026-11-12T00:00:01Z",
+        }
+        for oldest, searched, found in (
+            ("2026-11-13T00:00:00Z", 1, 7),
+            ("2026-11-11T00:00:00Z", 0, None),  # Its run is not listed yet.
+        ):
+            newest = {"workflow_runs": [dict(own, display_title="", created_at=oldest)]}
+            path = self.directory / "request.json"
+            path.write_text(json.dumps(record))
+            with (
+                self.subTest(oldest=oldest),
+                patch.object(ci, "api", return_value=newest),
+                patch.object(
+                    ci, "gh", return_value=json.dumps([{"workflow_runs": [own]}])
+                ) as gh,
+            ):
+                run = ci.recorded_run(path, dict(record))
+                self.assertEqual(gh.call_count, searched)
+                self.assertEqual(run and run["id"], found)
+                self.assertEqual(json.loads(path.read_text()).get("run_id"), found)
+                for call in gh.call_args_list:  # An hour's allowance for clocks.
+                    self.assertIn(
+                        "created=2026-11-11T23:00:00Z", unquote(call.args[-1])
+                    )
 
     def test_pending_then_mergeable_dispatches_the_pinned_head(self) -> None:
         path, calls, output, sleeps = self.request(self.PENDING, self.PENDING, PULL)
@@ -1571,8 +1616,16 @@ class QueueWaitTests(unittest.TestCase):
 
         def answer(*args: str) -> str:
             if args[1].endswith("pulls/170"):
-                return json.dumps({"node_id": "PR_170", "head": {"sha": HEAD}})
+                return json.dumps(
+                    {
+                        "node_id": "PR_170",
+                        "head": {"sha": HEAD},
+                        "created_at": "2026-11-11T00:00:00Z",
+                    }
+                )
             calls.append(args)
+            if args[:2] == ("run", "cancel") and self.cancel_fails:
+                raise subprocess.CalledProcessError(1, args, "", "HTTP 409")
             if f"query={ci.DEQUEUE}" in args or args[:2] == ("run", "cancel"):
                 return ""
             if args[:2] == ("api", "graphql"):
@@ -1583,8 +1636,8 @@ class QueueWaitTests(unittest.TestCase):
                 if self.disarm_fails:
                     raise subprocess.CalledProcessError(1, args, "", "HTTP 500")
                 return ""
-            if "runs?event=merge_group" in args[1]:
-                return json.dumps(self.RUNS)
+            if "runs?event=merge_group" in args[-1]:
+                return json.dumps([self.RUNS])
             if "/runs/7/jobs" in args[-1]:
                 return json.dumps(self.JOBS)
             raise AssertionError(args)
@@ -1635,14 +1688,20 @@ class QueueWaitTests(unittest.TestCase):
     def test_a_pr_leaves_the_queue_once_the_one_below_it_has(self) -> None:
         run = {**self.RUNS["workflow_runs"][0], "status": "in_progress"}
         running = {"workflow_runs": [run]}
-        with patch.object(self, "RUNS", running):
-            code, output, calls = self.run_main(
-                [self.QUEUED, self.REMOVED, self.QUEUED, self.REMOVED], below=[169]
-            )
-        self.assertEqual(code, 3)
-        self.assertIn("#169, which it stacks on, left without merging", output)
-        self.assertEqual(sum(f"query={ci.DEQUEUE}" in call for call in calls), 1)
-        self.assertEqual(calls[-1][:3], ("run", "cancel", "7"))
+        # A run that ends just before it is cancelled refuses, and changes nothing.
+        for refused in (False, True):
+            with (
+                self.subTest(refused=refused),
+                patch.object(self, "RUNS", running),
+                patch.object(self, "cancel_fails", refused),
+            ):
+                code, output, calls = self.run_main(
+                    [self.QUEUED, self.REMOVED, self.QUEUED, self.REMOVED], below=[169]
+                )
+                self.assertEqual(code, 3)
+                self.assertIn("#169, which it stacks on, left without merging", output)
+                self.assertEqual(sum(f"query={ci.DEQUEUE}" in c for c in calls), 1)
+                self.assertEqual(calls[-1][:3], ("run", "cancel", "7"))
 
     def test_a_lower_pr_read_once_as_out_of_the_queue_may_be_merging(self) -> None:
         code, _, calls = self.run_main(
@@ -1709,6 +1768,7 @@ class QueueWaitTests(unittest.TestCase):
         self.assertEqual(output.splitlines()[0], "queued at position 2")
 
     disarm_fails = False
+    cancel_fails = False
 
     def test_pending_auto_merge_keeps_waiting(self) -> None:
         pending = dict(self.REMOVED, autoMergeRequest={"enabledAt": "date"})
@@ -2543,7 +2603,7 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
             patch.object(ci.preflight_stamp, "stamp_for", return_value=None),
             self.assertRaisesRegex(ValueError, "no preflight stamp"),
         ):
-            ci.requeue_gate("example/fork", 170, HEAD, None)
+            ci.requeue_gate("example/fork", 170, "opened", HEAD, None)
 
     def test_enqueue_refuses_a_body_without_its_attribution_line(self) -> None:
         for body in (

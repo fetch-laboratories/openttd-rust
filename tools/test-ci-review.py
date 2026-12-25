@@ -828,7 +828,7 @@ class ReviewReportTests(unittest.TestCase):
 
 
 class RunSearchTests(unittest.TestCase):
-    """workflow_runs reads a PR's runs back to its opening past GitHub's
+    """listed_runs reads a PR's runs back to its opening past GitHub's
     1,000-run search limit."""
 
     def test_a_saturated_search_is_split_until_each_part_is_whole(self) -> None:
@@ -855,9 +855,8 @@ class RunSearchTests(unittest.TestCase):
             return json.dumps([{"total_count": total, "workflow_runs": runs}])
 
         with patch.object(ci, "gh", side_effect=gh):
-            runs = ci.workflow_runs(
-                "example/fork", "workflow_dispatch", "2026-11-01T00:00:00Z", until
-            )
+            # `failures --since` gives a bare date.
+            runs = ci.listed_runs("example/fork", "runs?event=x", "2026-11-01", until)
         self.assertEqual(sorted(run["id"] for run in runs), [1, 2, 3])
         self.assertEqual(spans[0], (opened, until))
         self.assertEqual(min(start for start, _ in spans), opened)
