@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from . import core, script_tar
+from .game import command_lines
 
 AI_FOLDER = "script-host-ai"
 CONSOLE = ["start_ai MigrationHost", "start_ai MigrationHostFail", "unpause"]
@@ -421,7 +422,11 @@ def check(
     log = Path(run["dir"]) / "save/autosave/commands-out.log"
     if not log.exists():
         raise ValueError(f"{role} script host command log missing: {log}")
-    commands = command_rows(log)
+    commands = [
+        row
+        for row in command_lines(Path(run["dir"]))
+        if any(row.endswith(f"({name})") for name in COMMANDS)
+    ]
     counts = {
         name: sum(row.endswith(f"({name})") for row in commands) for name in COMMANDS
     }
@@ -433,13 +438,3 @@ def check(
         and commands != result[f"{mode}_reference_script_host_commands"]
     ):
         result["problems"].append(f"{mode}: script host command arguments differ")
-
-
-def command_rows(log: Path) -> list[str]:
-    """The logged script commands with their packed arguments, without timestamps."""
-    rows = []
-    for line in log.read_text().splitlines():
-        row = line.split("] ", 1)[-1]
-        if any(row.endswith(f"({name})") for name in COMMANDS):
-            rows.append(row)
-    return rows

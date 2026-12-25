@@ -41,6 +41,9 @@ def main() -> None:
         os.environ["GCOV_PREFIX"] = os.path.join(prefix, uuid.uuid4().hex)
         os.environ["GCOV_PREFIX_STRIP"] = "0"
         os.environ["GCOV_EXIT_AT_ERROR"] = "1"
+    # Set only here: this program must not itself run with the game's libraries.
+    if preload := os.environ.pop("OPENTTD_HARNESS_PRELOAD", None):
+        os.environ["LD_PRELOAD"] = preload
     os.execvpe(sys.argv[1], sys.argv[1:], os.environ)
 
 
