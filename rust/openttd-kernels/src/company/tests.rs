@@ -781,22 +781,20 @@ mod control_tests {
 mod competitor_tests {
     use crate::company::*;
     use crate::test_tables::{COMPANY, COMPANY_IDENTITY, FINANCE, SHARED};
-    use std::cell::{Cell, RefCell};
+    use std::cell::Cell;
 
     thread_local! {
-        static TRACE: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+        static POSTS: Cell<u32> = const { Cell::new(0) };
         static MAX_COMPETITORS: Cell<u8> = const { Cell::new(0) };
         static COMPANY_LIMIT: Cell<u8> = const { Cell::new(15) };
         static INTERVAL: Cell<u16> = const { Cell::new(0) };
     }
-    extern "C" fn yes() -> bool {
-        true
-    }
     extern "C" fn no() -> bool {
         false
     }
-    extern "C" fn reset_timeout(ticks: u32) {
-        TRACE.with(|t| t.borrow_mut().push(format!("timeout {ticks}")));
+    extern "C" fn post_ai(_: *mut crate::session::Frame) -> bool {
+        POSTS.set(POSTS.get() + 1);
+        POSTS.get() != 1
     }
     use crate::test_kit::leak;
     fn services() -> Services {
@@ -819,8 +817,6 @@ mod competitor_tests {
                 pool: crate::test_kit::no_company_pool(),
                 ..COMPANY_IDENTITY
             }),
-            new_competitor_timeout_has_fired: yes,
-            new_competitor_timeout_reset: reset_timeout,
             ..COMPANY
         }
     }
@@ -831,7 +827,7 @@ mod competitor_tests {
         let saved_mode = crate::session::game_mode();
         crate::session::set_game_mode(GameMode::GM_NORMAL);
         for change_limit in [false, true] {
-            TRACE.with(|t| t.borrow_mut().clear());
+            NEW_COMPETITOR_TIMEOUT.abort();
             // SAFETY: The process-wide tick cursor, which the process's one test reaches.
             let cursor = unsafe { *openttd_rust_company_tick() };
             MAX_COMPETITORS.set(2);
@@ -848,7 +844,7 @@ mod competitor_tests {
             let mut posts = 0;
             while on_tick_companies(&s, &mut tick) {
                 assert!(
-                    TRACE.with(|t| t.borrow().is_empty()),
+                    NEW_COMPETITOR_TIMEOUT.has_fired(),
                     "the caller posts before the timeout"
                 );
                 posts += 1;
@@ -860,13 +856,18 @@ mod competitor_tests {
             // The competitor timeout reads the same settings and game mode in place.
             INTERVAL.set(1);
             MAX_COMPETITORS.set(1);
-            assert_eq!(openttd_rust_company_competitor_timeout_abi(&s), 1);
+            assert!(new_competitor_timeout(&s));
             MAX_COMPETITORS.set(0);
-            assert_eq!(openttd_rust_company_competitor_timeout_abi(&s), 0);
+            assert!(!new_competitor_timeout(&s));
             MAX_COMPETITORS.set(1);
             INTERVAL.set(0);
-            assert_eq!(openttd_rust_company_competitor_timeout_abi(&s), 0);
-            assert_eq!(TRACE.with(|t| t.borrow().clone()), ["timeout 24284"]);
+            assert!(!new_competitor_timeout(&s));
+            assert!(!NEW_COMPETITOR_TIMEOUT.has_fired());
+            // SAFETY: As above.
+            assert_eq!(
+                unsafe { NEW_COMPETITOR_TIMEOUT.period_value().read() },
+                24_284
+            );
             // SAFETY: As above.
             assert_eq!(unsafe { (*state).state }, [0x225A_849F, 0xE024_68AB]);
             // SAFETY: As above.
@@ -878,6 +879,35 @@ mod competitor_tests {
             );
         }
         crate::session::set_game_mode(saved_mode);
+    }
+
+    /// The tick clock posts for the timeout in its session, once: a post that throws leaves the
+    /// timeout due, and one that returns fires it.
+    #[test]
+    fn the_timeout_posts_through_the_session() {
+        crate::session::set_game_mode(GameMode::GM_NORMAL);
+        MAX_COMPETITORS.set(1);
+        INTERVAL.set(1);
+        let services = crate::session::Services {
+            company: leak(services()),
+            post_ai,
+            ..crate::test_tables::SESSION
+        };
+        let session = crate::session::Session::new(&services, std::ptr::null_mut());
+        NEW_COMPETITOR_TIMEOUT.reset(TPeriod::new(Priority::COMPETITOR_TIMEOUT, 2));
+        let steps = [1, 2, 3, 4].map(|_| {
+            let result = crate::timer_game_tick::elapsed(&session, 1, std::ptr::null_mut());
+            (result, POSTS.get(), NEW_COMPETITOR_TIMEOUT.has_fired())
+        });
+        assert_eq!(
+            steps,
+            [
+                (Ok(()), 0, false),
+                (Err(()), 1, false),
+                (Ok(()), 2, true),
+                (Ok(()), 2, true)
+            ]
+        );
     }
 }
 

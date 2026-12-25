@@ -53,13 +53,3 @@ bool TimerGameEconomy::UsingWallclockUnits(bool newgame)
 {
 	return GetRustClockServices().using_wallclock_units(newgame);
 }
-template <>
-void IntervalTimer<TimerGameEconomy>::Elapsed([[maybe_unused]] TimerGameEconomy::TElapsed trigger)
-{
-	this->callback(1);
-}
-template <>
-void TimeoutTimer<TimerGameEconomy>::Elapsed([[maybe_unused]] TimerGameEconomy::TElapsed trigger)
-{
-	this->callback();
-}

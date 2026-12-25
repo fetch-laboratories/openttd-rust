@@ -194,10 +194,7 @@ pub(crate) fn elapsed(
 
     // Make a temporary copy of the timers, as a timer's callback might add/remove other timers.
     // SAFETY: The serialised timer set, borrowed for the copy only.
-    let timers: Vec<_> = unsafe { &*common::CALENDAR.get() }
-        .values()
-        .copied()
-        .collect();
+    let timers: Vec<_> = unsafe { &*common::CALENDAR.get() }.iter().collect();
 
     if !common::dispatch(&timers, Trigger::DAY, console_exception) {
         return false;

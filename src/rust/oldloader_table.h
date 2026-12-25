@@ -4,6 +4,5 @@
 #define RUST_OLDLOADER_TABLE_H
 #include "oldloader_ffi.h"
 #include "../saveload/saveload.h"
-struct OpenTTDDateAddresses;
 #include "abi-table-oldloader.h"
 #endif /* RUST_OLDLOADER_TABLE_H */

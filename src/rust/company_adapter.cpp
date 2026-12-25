@@ -45,7 +45,6 @@
 #include "../safeguards.h"
 
 extern void CompanyAdminRemove(CompanyID, CompanyRemoveReason);
-extern TimeoutTimer<TimerGameTick> _new_competitor_timeout;
 
 /* Constants Rust names as its own definitions. */
 static_assert(Ticks::DAY_TICKS == 74 && Ticks::TICKS_PER_SECOND == 37);
@@ -107,8 +106,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.network_admin_company_new = [](Company *c) noexcept { NetworkAdminCompanyNew(c); },
 		.network_clients_to_spectators = [](uint8_t company) noexcept { NetworkClientsToSpectators(CompanyID(company)); },
 		.network_server = RustNetworkServer,
-		.new_competitor_timeout_has_fired = []() noexcept { return _new_competitor_timeout.HasFired(); },
-		.new_competitor_timeout_reset = [](uint32_t ticks) noexcept { _new_competitor_timeout.Reset({TimerGameTick::Priority::COMPETITOR_TIMEOUT, ticks}); },
 		.set_default_company_settings = [](uint8_t company, CompanySettings *settings) noexcept { SetDefaultCompanySettings(CompanyID(company), settings); },
 		.show_buy_company_dialog = [](uint8_t company, bool hostile_takeover) noexcept { ShowBuyCompanyDialog(CompanyID(company), hostile_takeover); },
 		.show_company_finances = [](uint8_t company) noexcept { ShowCompanyFinances(CompanyID(company)); },

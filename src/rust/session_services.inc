@@ -7,16 +7,6 @@
 #include "network_frame_ffi.h"
 #include "engine_loading_ffi.h"
 #include "abi-visit-OpenTTDSessionServices.hpp"
-static void RustSessionRealtime()
-{
-	static auto last_time = std::chrono::steady_clock::now();
-	auto now = std::chrono::steady_clock::now();
-	auto delta = std::chrono::duration_cast<std::chrono::milliseconds>(now - last_time);
-	if (delta.count() != 0) {
-		TimerManager<TimerGameRealtime>::Elapsed(delta);
-		last_time = now;
-	}
-}
 void RustSaveDesyncGame()
 {
 	std::string name = fmt::format("dmp_cmds_{:08x}_{:08x}.sav", _settings_game.game_creation.generation_seed, TimerGameEconomy::date);
@@ -51,7 +41,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 
 		.ask_survey = []() noexcept { ShowNetworkAskSurvey(); },
 		.autosave_frequency = [](bool reset) noexcept { ChangeAutosaveFrequency(reset); },
-		.check_caches = []() noexcept { CheckCaches(); },
 		.check_glyphs = []() noexcept { CheckForMissingGlyphs(); },
 		.fallback_sound_warning = []() noexcept { return BaseSounds::ini_set.empty() && BaseSounds::GetUsedSet()->fallback && SoundDriver::GetInstance()->HasOutput(); },
 		.fix_title_zoom = []() noexcept { FixTitleGameZoom(); },
@@ -99,7 +88,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.load = [](OpenTTDSessionFrame *f, OpenTTDSessionLoad *load) noexcept { SaveOrLoadResult result = SL_ERROR; SessionException(f, [&] { result = load == nullptr ? SaveOrLoad(_file_to_saveload.name, _file_to_saveload.file_op, _file_to_saveload.ftype.detailed, NO_DIRECTORY) : load->filter == nullptr ? SaveOrLoad(load->filename, load->operation, load->type, load->subdir) : LoadWithFilter(std::move(load->filter)); }); return result; },
 		.network_actions = [](OpenTTDSessionFrame *f) noexcept { return &f->network_actions; },
 		.post_ai = [](OpenTTDSessionFrame *f) noexcept { return SessionException(f, [] { Command<CMD_COMPANY_CTRL>::Post(CCA_NEW_AI, CompanyID::Invalid(), CRR_NONE, INVALID_CLIENT_ID); }); },
-		.real_time = [](OpenTTDSessionFrame *f) noexcept { return SessionException(f, [=] { RustSessionRealtime(); }); },
 		.road_begin = [](OpenTTDSessionFrame *f) noexcept -> const OpenTTDRoadCommandContext * { return &f->road.emplace().view; },
 		.road_end = [](OpenTTDSessionFrame *f) noexcept { f->road.reset(); },
 		.save = [](OpenTTDSessionFrame *f) noexcept { SaveOrLoadResult result = SL_ERROR; SessionException(f, [&] { result = SaveOrLoad(_file_to_saveload.name, SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY); }); return result; },
@@ -107,7 +95,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.script_unwind = [](OpenTTDSessionFrame *f) noexcept { return reinterpret_cast<ScriptUnwind *>(&f->exception); },
 		.state_frame_begin = [](OpenTTDSessionFrameStorage *storage) noexcept { return new (storage) OpenTTDSessionFrame; },
 		.state_frame_end = [](OpenTTDSessionFrame *parent, OpenTTDSessionFrame *f) noexcept { parent->exception = f->exception; std::destroy_at(f); return !parent->exception; },
-		.tick_timer = [](OpenTTDSessionFrame *f) noexcept { return SessionException(f, [] { TimerManager<TimerGameTick>::Elapsed(1); }); },
 		.vehicle_end = [](OpenTTDSessionFrame *f) noexcept { f->vehicle.reset(); },
 		.vehicle_tick_begin = [](OpenTTDSessionFrame *f) noexcept { auto &costs = f->vehicle.emplace(); return RustVehicleSchedulerTables(RustCommandCost(&costs.refit), RustCommandCost(&costs.temporary), &costs.road); },
 		.world_frame_begin = RustWorldFrameBegin,

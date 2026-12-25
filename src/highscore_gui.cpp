@@ -28,6 +28,8 @@
 
 #include "table/strings.h"
 
+#include "rust/services_ffi.h"
+
 #include "safeguards.h"
 
 struct EndGameHighScoreBaseWindow : Window {
@@ -123,12 +125,12 @@ struct EndGameWindow : EndGameHighScoreBaseWindow {
 		 * a TOP5 of that game, and not an all-time TOP5. */
 		if (_networking) {
 			this->window_number = SP_MULTIPLAYER;
-			this->rank = SaveHighScoreValueNetwork();
+			this->rank = openttd_rust_highscore_save_value_network(&GetRustSharedServices());
 		} else {
 			/* in singleplayer mode _local company is always valid */
 			const Company *c = Company::Get(_local_company);
 			this->window_number = SP_CUSTOM;
-			this->rank = SaveHighScoreValue(c);
+			this->rank = openttd_rust_highscore_save_value(&c->Record());
 		}
 
 		MarkWholeScreenDirty();
@@ -192,8 +194,6 @@ struct HighScoreWindow : EndGameHighScoreBaseWindow {
 
 	void OnPaint() override
 	{
-		const auto &hs = _highscore_table[this->window_number];
-
 		this->SetupHighScoreEndWindow();
 		Point pt = this->GetTopLeft(ScaleSpriteTrad(640), ScaleSpriteTrad(480));
 
@@ -201,17 +201,19 @@ struct HighScoreWindow : EndGameHighScoreBaseWindow {
 		DrawStringMultiLine(pt.x + ScaleSpriteTrad(70), pt.x + ScaleSpriteTrad(570), pt.y, pt.y + ScaleSpriteTrad(140), STR_HIGHSCORE_TOP_COMPANIES, TC_FROMSTRING, SA_CENTER);
 
 		/* Draw Highscore peepz */
-		for (uint8_t i = 0; i < ClampTo<uint8_t>(hs.size()); i++) {
+		for (uint8_t i = 0; i < 5; i++) {
+			const OpenTTDHighScore hs = openttd_rust_highscore_get(this->window_number, i);
+
 			DrawString(pt.x + ScaleSpriteTrad(40), pt.x + ScaleSpriteTrad(600), pt.y + ScaleSpriteTrad(140 + i * 55),
 					GetString(STR_HIGHSCORE_POSITION, i + 1));
 
-			if (!hs[i].name.empty()) {
+			if (hs.name.size != 0) {
 				TextColour colour = (this->rank == i) ? TC_RED : TC_BLACK; // draw new highscore in red
 
 				DrawString(pt.x + ScaleSpriteTrad(71), pt.x + ScaleSpriteTrad(569), pt.y + ScaleSpriteTrad(140 + i * 55),
-						GetString(STR_JUST_BIG_RAW_STRING, hs[i].name), colour);
+						GetString(STR_JUST_BIG_RAW_STRING, RustByteSpanView(hs.name)), colour);
 				DrawString(pt.x + ScaleSpriteTrad(71), pt.x + ScaleSpriteTrad(569), pt.y + ScaleSpriteTrad(140) + GetCharacterHeight(FS_LARGE) + ScaleSpriteTrad(i * 55),
-						GetString(STR_HIGHSCORE_STATS, hs[i].title, hs[i].score), colour);
+						GetString(STR_HIGHSCORE_STATS, StringID{hs.title}, hs.score), colour);
 			}
 		}
 	}

@@ -56,28 +56,10 @@ uint8_t FreightWagonMult(CargoType cargo);
 
 void GetTrainSpriteSize(EngineID engine, uint &width, uint &height, int &xoffs, int &yoffs, EngineImageType image_type);
 
-/** Variables that are cached to improve performance and such */
-struct TrainCache {
-	/* Cached wagon override spritegroup */
-	const struct SpriteGroup *cached_override = nullptr;
-
-	/* cached values, recalculated on load and each time a vehicle is added to/removed from the consist. */
-	bool cached_tilt = false; ///< train can tilt; feature provides a bonus in curves
-	uint8_t user_def_data = 0; ///< Cached property 0x25. Can be set by Callback 0x36.
-
-	int16_t cached_curve_speed_mod = 0; ///< curve speed modifier of the entire train
-	uint16_t cached_max_curve_speed = 0; ///< max consist speed limited by curves
-
-	auto operator<=>(const TrainCache &) const = default;
-};
-
 /**
  * 'Train' is either a loco or a wagon.
  */
 struct Train final : public GroundVehicle<Train, VEH_TRAIN> {
-	/** Cached wagon override spritegroup. */
-	const SpriteGroup *GetCachedOverride() const { return this->record->train->cached_override; }
-
 	/** We don't want GCC to zero our struct! It already is zeroed and has an index! */
 	Train() : GroundVehicleBase() {}
 protected:
@@ -115,33 +97,6 @@ public:
 	{
 		return static_cast<TrainForceProceeding>(this->record->train->force_proceed);
 	}
-
-	bool GetCachedTilt() const
-	{
-		return this->record->train->cached_tilt;
-	}
-
-	uint8_t GetUserDefData() const
-	{
-		return this->record->train->user_def_data;
-	}
-
-	int16_t GetCachedCurveSpeedMod() const
-	{
-		return this->record->train->cached_curve_speed_mod;
-	}
-
-	uint16_t GetCachedMaxCurveSpeed() const
-	{
-		return this->record->train->cached_max_curve_speed;
-	}
-
-	/** Copied diagnostic view of the private cache state. */
-	TrainCache CopyTrainCache() const
-	{
-		return {this->GetCachedOverride(), this->GetCachedTilt(), this->GetUserDefData(), this->GetCachedCurveSpeedMod(), this->GetCachedMaxCurveSpeed()};
-	}
-
 
 	friend struct GroundVehicle<Train, VEH_TRAIN>; // GroundVehicle needs to use the acceleration functions defined at Train.
 

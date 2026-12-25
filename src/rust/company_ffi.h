@@ -53,8 +53,6 @@ void openttd_rust_company_set_local(const OpenTTDCompanyServices *, uint8_t);
 int64_t OPENTTD_RUST_CALL openttd_rust_company_available_money(const OpenTTDCompanyServices *, uint8_t);
 void openttd_rust_company_check_ownership(const OpenTTDCompanyServices *, OpenTTDCommandCost *, uint8_t, uint32_t);
 Company *OPENTTD_RUST_CALL openttd_rust_company_startup(const OpenTTDCompanyServices *, ScriptUnwind *, bool, uint8_t);
-uint8_t OPENTTD_RUST_CALL openttd_rust_company_competitor_timeout_abi(const OpenTTDCompanyServices *);
-extern "C++" inline bool OPENTTD_RUST_CALL openttd_rust_company_competitor_timeout(const OpenTTDCompanyServices *a0) { return openttd_rust_company_competitor_timeout_abi(a0) != 0; }
 void OPENTTD_RUST_CALL openttd_rust_company_control(const OpenTTDCompanyServices *, const OpenTTDTileOwnerContext *, OpenTTDCommandCost *, ScriptUnwind *, uint16_t, const OpenTTDCmdCompanyCtrl *);
 void openttd_rust_company_allow_list(const OpenTTDCompanyServices *, OpenTTDCommandCost *, uint16_t, uint8_t, OpenTTDByteSpan);
 void OPENTTD_RUST_CALL openttd_rust_company_give_money(const OpenTTDCompanyServices *, OpenTTDCommandCost *, uint16_t, int64_t, uint8_t);

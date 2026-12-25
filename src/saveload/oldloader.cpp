@@ -29,13 +29,10 @@
 static_assert(SGT_TTD == 0 && SGT_TTDP1 == 1 && SGT_TTDP2 == 2 && SGT_TTO == 4 && SGT_INVALID == 0xFF);
 static_assert(std::is_same_v<StringID, uint32_t> && STR_NULL == 0);
 
-extern const OpenTTDDateAddresses _sl_date_addresses;
-
 static const OpenTTDOldLoaderServices &GetRustOldLoaderServices() noexcept
 {
 	static const OpenTTDOldLoaderServices services{
 		.clock = &GetRustClockServices(),
-		.date_addresses = &_sl_date_addresses,
 		.engines = &EngineServices(),
 		.savegame_type = &_savegame_type,
 		.shared = &GetRustSharedServices(),

@@ -192,14 +192,9 @@ static const SaveLoad &SlDescriptor(const OpenTTDSaveLoadDescriptor *sld)
 	return *static_cast<const SaveLoad *>(sld);
 }
 
-extern TimeoutTimer<TimerGameTick> _new_competitor_timeout;
-
-/** The DATE chunk's globals that C++ still stores. */
+/** The DATE chunk's global that C++ still stores. */
 extern const OpenTTDDateAddresses _sl_date_addresses;
 const OpenTTDDateAddresses _sl_date_addresses = {
-	.competitor_elapsed = &_new_competitor_timeout.storage.elapsed,
-	.competitor_fired = &_new_competitor_timeout.fired,
-	.competitor_period = &_new_competitor_timeout.period.value,
 	.load_check_current_date = reinterpret_cast<int32_t *>(&_load_check_data.current_date),
 };
 

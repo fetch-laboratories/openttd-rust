@@ -40,6 +40,7 @@ use crate::table::strings::{
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;
 use std::mem::MaybeUninit;
+use std::time::Instant;
 
 /// The native exception and resource frame of one session entry. It lives on its native
 /// caller's stack; Rust only passes its address back to the services.
@@ -130,8 +131,6 @@ pub struct Services {
     pub ask_survey: extern "C" fn(),
     /// `ChangeAutosaveFrequency(reset)`.
     pub autosave_frequency: extern "C" fn(bool),
-    /// `CheckCaches()`.
-    pub check_caches: extern "C" fn(),
     /// `CheckForMissingGlyphs()`.
     pub check_glyphs: extern "C" fn(),
     /// `BaseSounds::ini_set.empty() && BaseSounds::GetUsedSet()->fallback &&
@@ -201,7 +200,7 @@ pub struct Services {
     /// `CallWindowGameTickEvent()`.
     pub window_tick: extern "C" fn(),
 
-    /// The frame's exception slot, which the clocks' scheduled console commands fill.
+    /// The frame's exception slot, which the clocks' callbacks fill.
     pub console_exception:
         extern "C" fn(*mut Frame) -> *mut crate::timer_game_common::ConsoleException,
     /// The desync savegame's `SaveOrLoad` in the frame.
@@ -218,8 +217,6 @@ pub struct Services {
     pub network_actions: extern "C" fn(*mut Frame) -> *mut crate::network_action::Storage,
     /// `Command<CMD_COMPANY_CTRL>::Post(CCA_NEW_AI, ...)` of `OnTick_Companies` in the frame.
     pub post_ai: extern "C" fn(*mut Frame) -> bool,
-    /// The game loop's real-time clock step in the frame.
-    pub real_time: extern "C" fn(*mut Frame) -> bool,
     /// The road command context of `OnTick_Town`, built in the frame.
     pub road_begin: extern "C" fn(*mut Frame) -> *const crate::road_cmd::CommandContext,
     /// Release the frame's road command context.
@@ -234,8 +231,6 @@ pub struct Services {
     pub state_frame_begin: extern "C" fn(*mut FrameStorage) -> *mut Frame,
     /// Move the nested frame's exception to its parent and destroy it.
     pub state_frame_end: extern "C" fn(*mut Frame, *mut Frame) -> bool,
-    /// `TimerManager<TimerGameTick>::Elapsed(1)` in the frame.
-    pub tick_timer: extern "C" fn(*mut Frame) -> bool,
     /// Release the frame's vehicle tick costs.
     pub vehicle_end: extern "C" fn(*mut Frame),
     /// The tables of `CallVehicleTicks`, over costs built in the frame.
@@ -351,6 +346,8 @@ static REQUEST_NEWGRF_SCAN_CALLBACK: GameState<*mut ScanCallback> =
     GameState::new(std::ptr::null_mut());
 /// `asked_once` of `SwitchToMode`'s `SM_MENU`.
 static ASKED_ONCE: GameState<bool> = GameState::new(false);
+/// `last_time` of `GameLoop`: when the real-time clock last elapsed, from its first step on.
+static LAST_TIME: GameState<Option<Instant>> = GameState::new(None);
 /// The members of `GameSessionStats` that Rust stores.
 struct GameSessionStats {
     /// Unique ID of the savegame.
@@ -1381,7 +1378,7 @@ impl<'a> Session<'a> {
                 complete((s.desync_save)(self.frame))?;
             }
 
-            (s.check_caches)();
+            crate::cachecheck::check_caches(self);
 
             /* All these actions has to be done from OWNER_NONE
              *  for multiplayer compatibility */
@@ -1400,7 +1397,7 @@ impl<'a> Session<'a> {
             }
             crate::timer_game_economy::elapsed(s.clock(), 1, exception);
             self.checked()?;
-            complete((s.tick_timer)(self.frame))?;
+            crate::timer_game_tick::elapsed(self, 1, exception)?;
             crate::landscape_generation::run_tile_loop(self.world().landscape());
             self.call_vehicle_ticks();
             crate::landscape::call_landscape_tick(self)?;
@@ -1426,6 +1423,26 @@ impl<'a> Session<'a> {
         }
 
         native_assert!(crate::company::is_local_company(s.shared()));
+        Ok(())
+    }
+
+    /// The real-time clock step of `GameLoop`.
+    #[expect(unsafe_code, reason = "the serialized time of the last step")]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "`duration_cast<milliseconds>`'s int64_t count (openttd.cpp GameLoop)"
+    )]
+    fn real_time_elapsed(&self) -> Outcome {
+        let now = Instant::now();
+        // SAFETY: The module's contract; the borrow ends with the copy.
+        let last_time = *unsafe { &mut *LAST_TIME.get() }.get_or_insert(now);
+        let delta = now.duration_since(last_time).as_millis() as i64;
+        if delta != 0 {
+            let exception = (self.s.console_exception)(self.frame);
+            complete(crate::timer_game_realtime::elapsed(delta, exception))?;
+            // SAFETY: The module's contract; one store.
+            unsafe { *LAST_TIME.get() = Some(now) };
+        }
         Ok(())
     }
 
@@ -1460,7 +1477,7 @@ impl<'a> Session<'a> {
         (s.process_async_save)();
 
         if game_mode() == GameMode::GM_NORMAL {
-            complete((s.real_time)(self.frame))?;
+            self.real_time_elapsed()?;
         }
 
         /* switch game mode? */
@@ -1644,7 +1661,6 @@ crate::abi::layouts! {
 
         ask_survey,
         autosave_frequency,
-        check_caches,
         check_glyphs,
         fallback_sound_warning,
         fix_title_zoom,
@@ -1686,7 +1702,6 @@ crate::abi::layouts! {
         load,
         network_actions,
         post_ai,
-        real_time,
         road_begin,
         road_end,
         save,
@@ -1694,7 +1709,6 @@ crate::abi::layouts! {
         script_unwind,
         state_frame_begin,
         state_frame_end,
-        tick_timer,
         vehicle_end,
         vehicle_tick_begin,
         world_frame_begin,

@@ -13,7 +13,6 @@
 //! prints `Loading failed`.
 
 use super::SavegameType;
-use super::misc_sl::DateAddresses;
 use super::oldloader_sl::{load_ttd_main, load_tto_main};
 use crate::debug::{Bytes, debug};
 use crate::openttd::{PauseMode, PauseModes};
@@ -136,9 +135,6 @@ crate::abi::service_table! {
     "OpenTTDOldLoaderServices" ["oldloader"] => pub struct OldLoaderServices {
         /// The clocks' table.
         pub clock: *const crate::timer_game_common::ClockServices,
-        /// The random state, the tick counter and the competitor timeout, with the other globals
-        /// of the `DATE` chunk.
-        pub date_addresses: *const DateAddresses,
         /// The engine table, for `FixTTOEngines`.
         pub engines: *const crate::engine::Services,
         /// `&_savegame_type`.

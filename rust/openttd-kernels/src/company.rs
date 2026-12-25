@@ -68,7 +68,7 @@ use crate::table::strings::{
 };
 use crate::tile_type::{TILE_HEIGHT, TILE_SIZE, TileIndex, TileType};
 use crate::timer_game_calendar::CalendarTime;
-use crate::timer_game_tick::{DAY_TICKS, TICKS_PER_SECOND};
+use crate::timer_game_tick::{DAY_TICKS, Priority, TICKS_PER_SECOND, TPeriod, TimeoutTimer};
 use crate::town_type::RATING_INITIAL;
 use crate::track_type::TrackBits;
 use crate::vehicle::VehicleRef;
@@ -275,10 +275,6 @@ pub struct Services {
     pub network_clients_to_spectators: extern "C" fn(CompanyID),
     /// `_network_server`.
     pub network_server: extern "C" fn() -> bool,
-    /// `_new_competitor_timeout.HasFired()`.
-    pub new_competitor_timeout_has_fired: extern "C" fn() -> bool,
-    /// `_new_competitor_timeout.Reset({TimerGameTick::Priority::COMPETITOR_TIMEOUT, ticks})`.
-    pub new_competitor_timeout_reset: extern "C" fn(u32),
     /// `SetDefaultCompanySettings(company)`, writing the defaults into `settings`, the
     /// company's record's settings Rust resolved.
     pub set_default_company_settings:
@@ -1394,14 +1390,19 @@ pub(crate) fn new_competitor_timeout(s: &Services) -> bool {
     true
 }
 
-/// `_new_competitor_timeout`'s callback; `true` asks the caller to `Post` `CCA_NEW_AI`.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_competitor_timeout_abi(s: &Services) -> u8 {
-    u8::from(new_competitor_timeout(s))
+/// `_new_competitor_timeout`: start a new competitor company if possible.
+pub(crate) static NEW_COMPETITOR_TIMEOUT: TimeoutTimer =
+    TimeoutTimer::new(TPeriod::new(Priority::COMPETITOR_TIMEOUT, 0), |session| {
+        if new_competitor_timeout(session.services().company()) {
+            session.post_ai()?;
+        }
+        Ok(())
+    });
+
+/// `StartupCompanies`: start of a new game.
+pub(crate) fn startup_companies() {
+    // Ensure the timeout is aborted, so it doesn't fire based on information of the last game.
+    NEW_COMPETITOR_TIMEOUT.abort();
 }
 
 /// `c->group_all[type].num_vehicle`.
@@ -1580,7 +1581,7 @@ pub(crate) fn on_tick_companies(s: &Services, t: &mut Tick) -> bool {
         }
 
         t.stage = TICK_END;
-        if (s.new_competitor_timeout_has_fired)()
+        if NEW_COMPETITOR_TIMEOUT.has_fired()
             && crate::session::game_mode() != GameMode::GM_MENU
             && crate::ai::can_start_new(s)
         {
@@ -1645,7 +1646,10 @@ pub(crate) fn on_tick_companies(s: &Services, t: &mut Tick) -> bool {
             )
             .wrapping_sub(timeout / 8);
 
-        (s.new_competitor_timeout_reset)(t.timeout.max(1).cast_unsigned());
+        NEW_COMPETITOR_TIMEOUT.reset(TPeriod::new(
+            Priority::COMPETITOR_TIMEOUT,
+            t.timeout.max(1).cast_unsigned(),
+        ));
     }
 
     t.stage = TICK_END;
@@ -4199,8 +4203,6 @@ crate::abi::layouts! {
         network_admin_company_new,
         network_clients_to_spectators,
         network_server,
-        new_competitor_timeout_has_fired,
-        new_competitor_timeout_reset,
         set_default_company_settings,
         show_buy_company_dialog,
         show_company_finances,

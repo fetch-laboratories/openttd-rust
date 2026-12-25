@@ -731,10 +731,6 @@ impl Services {
         subsidised
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_subsidy_rebuild() {
-    Services::rebuild_subsidised_source_and_destination_cache();
-}
 /// `CmdCreateSubsidy`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdCreateSubsidy {

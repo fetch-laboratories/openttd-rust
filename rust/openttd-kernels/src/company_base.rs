@@ -414,6 +414,7 @@ pub(crate) fn get_company_recolour_offset(
 
 /// Counts of company-owned infrastructure, a member of the company record.
 #[repr(C)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct CompanyInfrastructure {
     /// Count of company owned track bits for each rail type.
     pub rail: [u32; RailType::RAILTYPE_END.to_underlying() as usize],

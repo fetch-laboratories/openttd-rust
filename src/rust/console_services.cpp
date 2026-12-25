@@ -11,8 +11,6 @@
 #include "../network/network_admin.h"
 #include "../network/network_func.h"
 #include "../spritecache.h"
-#include "../timer/timer.h"
-#include "../timer/timer_game_tick.h"
 #include <exception>
 #include "../safeguards.h"
 
@@ -73,12 +71,6 @@ static uint8_t RunConsoleCommand(const void *proc, const OpenTTDByteSpan *argv, 
 	}
 }
 
-/** Check whether profiling is active and should be finished. */
-static TimeoutTimer<TimerGameTick> _profiling_finish_timeout({ TimerGameTick::Priority::NONE, 0 }, []()
-{
-	openttd_rust_newgrf_profilers_finish_all();
-});
-
 static const OpenTTDConsoleServices _rust_console_services{
 	.admin_console = [](OpenTTDByteSpan origin, OpenTTDByteSpan string) noexcept { NetworkAdminConsole(ConsoleView(origin), ConsoleView(string)); },
 	.admin_console_updates = []() noexcept {
@@ -93,8 +85,6 @@ static const OpenTTDConsoleServices _rust_console_services{
 	.is_valid_console_colour = [](uint16_t colour_code) noexcept { return IsValidConsoleColour(static_cast<TextColour>(colour_code)); },
 	.network_dedicated = &_network_dedicated,
 	.newgrf_developer_tool_hook = [](bool echo) noexcept -> uint8_t { return ConHookNewGRFDeveloperTool(echo); },
-	.profiling_timeout_abort = []() noexcept { _profiling_finish_timeout.Abort(); },
-	.profiling_timeout_reset = [](uint32_t ticks) noexcept { _profiling_finish_timeout.Reset({ TimerGameTick::Priority::NONE, ticks }); },
 	.run_command = RunConsoleCommand,
 	.server_send_admin_rcon = [](uint8_t admin_index, uint16_t colour_code, OpenTTDByteSpan string) noexcept { NetworkServerSendAdminRcon(AdminID{admin_index}, static_cast<TextColour>(colour_code), ConsoleView(string)); },
 	.server_send_rcon = [](uint32_t client_id, uint16_t colour_code, OpenTTDByteSpan string) noexcept { NetworkServerSendRcon(static_cast<ClientID>(client_id), static_cast<TextColour>(colour_code), ConsoleView(string)); },

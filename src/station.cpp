@@ -93,11 +93,6 @@ void BaseStation::PostDestructor(size_t)
 }
 
 
-/* static */ void Station::RecomputeCatchmentForAll()
-{
-	openttd_rust_station_recompute_catchment_for_all(&GetRustStationCatchmentServices());
-}
-
 bool StationRect::PtInExtendedRect(int x, int y, int distance) const
 {
 	return openttd_rust_station_rect_pt_in_extended_rect(reinterpret_cast<const OpenTTDStationRect *>(this), x, y, distance);

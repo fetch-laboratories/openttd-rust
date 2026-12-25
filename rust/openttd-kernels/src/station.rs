@@ -356,6 +356,12 @@ pub struct Catchment {
     tiles: BitmapTileArea,
     industries_near: IndustryList,
 }
+impl Catchment {
+    /// `Station::industries_near`.
+    pub(crate) fn industries_near(&self) -> &IndustryList {
+        &self.industries_near
+    }
+}
 /// The canonical catchment of a live station owner.
 /// # Safety
 /// `st` is live; the pointer is used only for immediate borrows.

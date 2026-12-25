@@ -46,7 +46,6 @@
 
 #include "../safeguards.h"
 
-extern const OpenTTDDateAddresses _sl_date_addresses;
 extern VehicleDefaultSettings _old_vds;
 
 /**
@@ -172,7 +171,6 @@ const OpenTTDAfterLoadServices &GetRustAfterLoadServices() noexcept
 {
 	static const OpenTTDAfterLoadServices services{
 		.client_company_settings = &_settings_client.company,
-		.date_addresses = &_sl_date_addresses,
 		.delete_invalid_engine_news = []() noexcept { DeleteInvalidEngineNews(); },
 		.invalidate_all_picker_windows = []() noexcept { InvalidateAllPickerWindows(); },
 		.newgame_competitors_interval = &_settings_newgame.difficulty.competitors_interval,

@@ -149,10 +149,9 @@ fn load_main_chunk(ls: State) -> Result<bool, Threw> {
     let clock = clock_storage();
     let economy = economy();
     let scrollpos = saved_scrollpos();
-    // SAFETY: The address record and every global live for the process. The places are only
-    // addressed: no reference is formed and nothing is read but the record.
+    // SAFETY: Every global lives for the process. The places are only addressed: no reference is
+    // formed and nothing is read.
     let main_chunk = unsafe {
-        let date = &*ls.services().date_addresses;
         [
             ocl_assert(OldChunkType::OC_TTD, 0),
             ocl_assert(OldChunkType::OC_TTO, 0),
@@ -242,7 +241,7 @@ fn load_main_chunk(ls: State) -> Result<bool, Threw> {
             ocl_var(
                 OldChunkType::OC_FILE_U16.or(OldChunkType::OC_VAR_U32),
                 1,
-                date.competitor_period,
+                crate::company::NEW_COMPETITOR_TIMEOUT.period_value(),
             ),
             ocl_cnull(OldChunkType::OC_TTO, 2), // available monorail bitmask
             ocl_var(

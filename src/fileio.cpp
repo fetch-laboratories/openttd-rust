@@ -18,7 +18,6 @@
 #include "safeguards.h"
 
 extern std::string _config_file;
-extern std::string _highscore_file;
 extern std::string _hotkeys_file;
 extern std::string _windows_file;
 extern std::string _private_file;
@@ -248,7 +247,6 @@ void DeterminePaths(std::string_view exe, bool only_local_path)
 		.set_config_dir = [](OpenTTDByteSpan span) noexcept {
 			std::string config_dir{RustByteSpanView(span)};
 			if (_config_file.empty()) _config_file = config_dir + "openttd.cfg";
-			_highscore_file = config_dir + "hs.dat";
 			_hotkeys_file = config_dir + "hotkeys.cfg";
 			_windows_file = config_dir + "windows.cfg";
 			_private_file = config_dir + "private.cfg";

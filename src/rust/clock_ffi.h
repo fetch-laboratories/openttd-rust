@@ -53,13 +53,9 @@ OpenTTDCalendarYMD openttd_rust_economy_date_to_ymd(const OpenTTDClockServices *
 int32_t openttd_rust_economy_ymd_to_date(const OpenTTDClockServices *, int32_t, uint8_t, uint8_t) noexcept;
 void openttd_rust_calendar_set_date(int32_t, uint16_t) noexcept;
 void openttd_rust_economy_set_date(const OpenTTDClockServices *, int32_t, uint16_t) noexcept;
-uint8_t openttd_rust_calendar_validate(OpenTTDClockPeriod) noexcept;
-uint8_t openttd_rust_economy_validate(OpenTTDEconomyClockPeriod) noexcept;
 void openttd_rust_calendar_register(const OpenTTDNativeClockTimer *, const OpenTTDClockPeriod *, const RustClockBinding *) noexcept;
 void openttd_rust_economy_register(const OpenTTDNativeClockTimer *, const OpenTTDEconomyClockPeriod *, const RustClockBinding *) noexcept;
 void openttd_rust_calendar_unregister(const OpenTTDNativeClockTimer *, OpenTTDClockPeriod) noexcept;
 void openttd_rust_economy_unregister(const OpenTTDNativeClockTimer *, OpenTTDEconomyClockPeriod) noexcept;
-void openttd_rust_calendar_change(const OpenTTDNativeClockTimer *, OpenTTDClockPeriod *, const RustClockBinding *, OpenTTDClockPeriod) noexcept;
-void openttd_rust_economy_change(const OpenTTDNativeClockTimer *, OpenTTDEconomyClockPeriod *, const RustClockBinding *, OpenTTDEconomyClockPeriod) noexcept;
 }
 #endif
