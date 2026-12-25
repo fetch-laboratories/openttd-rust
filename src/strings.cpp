@@ -49,6 +49,7 @@
 #include "rust/game_text_ffi.h"
 
 #include "rust/owned_bytes.h"
+#include "rust/string_services.h"
 #include "safeguards.h"
 
 std::string _config_language_file;                ///< The file (name) stored in the configuration.

@@ -8,7 +8,7 @@
 //! The game script's strings (`game/game_text.cpp`, `game/game_text.hpp`): the raw lines of its
 //! language files, which a save holds, and what the compiler of `openttd-strgen` makes of them.
 //!
-//! [`CURRENT`] is `_current_gamestrings_data`. Only a game script that registers its translation
+//! [`CURRENT`] holds `_current_gamestrings_data`. Only a game script that registers its translation
 //! and the load of the `GSTR` chunk (`saveload/game_sl.rs`) replace it: a new game without a script
 //! and a save without the chunk leave the old strings, and the next save writes them.
 //!
@@ -87,12 +87,21 @@ pub(crate) struct GameStrings {
     string_params: Vec<Vec<StringParam>>,
 }
 
-/// `_current_gamestrings_data`: the currently loaded game strings.
-static CURRENT: GameState<Option<GameStrings>> = GameState::new(None);
+/// The module's state.
+struct State {
+    /// `_current_gamestrings_data`: the currently loaded game strings.
+    strings: Option<GameStrings>,
+    /// The name of the game's current language: the stem of `_current_language->file`, which C++
+    /// still owns. `ReadLanguagePack`, the only writer of `_current_language`, stores each one here
+    /// (#1396).
+    language: Vec<u8>,
+}
 
-/// The name of the game's current language: the stem of `_current_language->file`, which C++ still
-/// owns. `ReadLanguagePack`, the only writer of `_current_language`, stores each one here (#1396).
-static CURRENT_LANGUAGE: GameState<Vec<u8>> = GameState::new(Vec::new());
+/// The process's one state.
+static CURRENT: GameState<State> = GameState::new(State {
+    strings: None,
+    language: Vec::new(),
+});
 
 /// What [`with_current`] reads when no strings are loaded.
 static NO_STRINGS: GameStrings = GameStrings::new();
@@ -108,7 +117,7 @@ pub(crate) fn with_current<R>(read: impl FnOnce(&GameStrings) -> R) -> R {
     // SAFETY: The module's contract: accesses are serialized, and nothing `read` calls replaces the
     // strings.
     let current = unsafe { &*CURRENT.get() };
-    read(current.as_ref().unwrap_or(&NO_STRINGS))
+    read(current.strings.as_ref().unwrap_or(&NO_STRINGS))
 }
 
 /// Change the static. `edit` calls nothing that reads it.
@@ -116,7 +125,7 @@ pub(crate) fn with_current<R>(read: impl FnOnce(&GameStrings) -> R) -> R {
     unsafe_code,
     reason = "the only borrow of the static while `edit` runs"
 )]
-fn edit_current<R>(edit: impl FnOnce(&mut Option<GameStrings>) -> R) -> R {
+fn edit_current<R>(edit: impl FnOnce(&mut State) -> R) -> R {
     // SAFETY: The module's contract: accesses are serialized, and no view of the strings is live
     // when they change.
     edit(unsafe { &mut *CURRENT.get() })
@@ -511,27 +520,23 @@ impl GameStrings {
 }
 
 /// `ReconsiderGameScriptLanguage`: reconsider the game script language, so we use the right one.
-#[expect(unsafe_code, reason = "a borrow of the current language's name")]
 fn reconsider_game_script_language() {
-    // SAFETY: The module's contract: accesses are serialized, and the choice writes only the
-    // strings.
-    let language = unsafe { &*CURRENT_LANGUAGE.get() };
     edit_current(|current| {
-        if let Some(gs) = current {
-            gs.reconsider_language(language);
+        if let Some(gs) = &mut current.strings {
+            gs.reconsider_language(&current.language);
         }
     });
 }
 
 /// The start of the `GSTR` load: the new, empty strings replace the current ones.
 pub(crate) fn start_load() {
-    edit_current(|current| *current = Some(GameStrings::new()));
+    edit_current(|current| current.strings = Some(GameStrings::new()));
 }
 
 /// Add a loaded language to the strings of [`start_load`].
 pub(crate) fn add_loaded(ls: LanguageStrings) {
     edit_current(|current| {
-        if let Some(gs) = current {
+        if let Some(gs) = &mut current.strings {
             gs.raw_strings.push(ls);
         }
     });
@@ -541,13 +546,18 @@ pub(crate) fn add_loaded(ls: LanguageStrings) {
 /// failure they stay without one.
 pub(crate) fn finish_load() -> Result<(), Fatal> {
     /* If there were no strings in the savegame, there are no strings */
-    let loaded = edit_current(|current| current.take().filter(|gs| !gs.raw_strings.is_empty()));
+    let loaded = edit_current(|current| {
+        current
+            .strings
+            .take()
+            .filter(|gs| !gs.raw_strings.is_empty())
+    });
     let Some(mut gs) = loaded else {
         return Ok(());
     };
 
     let compiled = gs.compile();
-    edit_current(|current| *current = Some(gs));
+    edit_current(|current| current.strings = Some(gs));
     compiled?;
     reconsider_game_script_language();
     Ok(())
@@ -556,9 +566,12 @@ pub(crate) fn finish_load() -> Result<(), Fatal> {
 /// The raw strings of each language, for the save: their first record and their count.
 pub(crate) fn raw_strings() -> (*mut LanguageStrings, usize) {
     edit_current(|current| {
-        current.as_mut().map_or((std::ptr::null_mut(), 0), |gs| {
-            (gs.raw_strings.as_mut_ptr(), gs.raw_strings.len())
-        })
+        current
+            .strings
+            .as_mut()
+            .map_or((std::ptr::null_mut(), 0), |gs| {
+                (gs.raw_strings.as_mut_ptr(), gs.raw_strings.len())
+            })
     })
 }
 
@@ -570,7 +583,7 @@ pub(crate) fn raw_strings() -> (*mut LanguageStrings, usize) {
 pub extern "C" fn openttd_rust_game_text_load_translations() -> usize {
     let loaded = load_translations();
     let names = loaded.as_ref().map_or(0, |gs| gs.string_names.len());
-    edit_current(|current| *current = loaded);
+    edit_current(|current| current.strings = loaded);
     names
 }
 
@@ -607,8 +620,9 @@ pub extern "C" fn openttd_rust_game_text_reconsider_language() {
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_game_text_set_language(language: ByteSpan) {
-    // SAFETY: This function's contract, and the module's: accesses are serialized.
-    unsafe { *CURRENT_LANGUAGE.get() = language.bytes().to_vec() };
+    // SAFETY: This function's contract.
+    let language = unsafe { language.bytes() }.to_vec();
+    edit_current(|current| current.language = language);
     reconsider_game_script_language();
 }
 
@@ -634,7 +648,7 @@ pub(crate) mod test_support {
 
     /// The raw strings of the current game strings, which are gone then.
     pub(crate) fn take_raw_strings() -> Vec<LanguageStrings> {
-        edit_current(Option::take).map_or_else(Vec::new, |gs| gs.raw_strings)
+        edit_current(|current| current.strings.take()).map_or_else(Vec::new, |gs| gs.raw_strings)
     }
 
     /// Make `strings` the current game strings, by index.
@@ -644,7 +658,7 @@ pub(crate) mod test_support {
             .map(|string| (string.name.to_vec(), string.params))
             .unzip();
         edit_current(|current| {
-            *current = Some(GameStrings {
+            current.strings = Some(GameStrings {
                 string_names,
                 string_params,
                 ..GameStrings::new()
