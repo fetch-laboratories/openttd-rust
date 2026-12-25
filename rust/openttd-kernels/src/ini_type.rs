@@ -14,7 +14,7 @@
 
 use crate::industrytype::NativeVec;
 use crate::services::{ByteSpan, ffi_slice};
-use crate::stdio::{read_line, tell_file};
+use crate::stdio::{position_to_size, read_line, tell_file};
 pub use openttd_core::ini_load::IniGroupType;
 use openttd_core::ini_load::{IniReader, IniRecords};
 use openttd_core::string_validation::str_make_valid;
@@ -234,11 +234,6 @@ impl IniRecords for Loading {
 /// `ini` is a live record that holds no group yet, `file` is open and positioned at the start of
 /// `size` bytes, and `report` accepts `target`.
 #[expect(unsafe_code, reason = "fills the record of the C++ file")]
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "IniLoadFile::LoadFromDisk compares ftell's long as a size_t"
-)]
 unsafe fn load_from_disk(
     ini: *mut IniLoadFile,
     file: *mut c_void,
@@ -255,10 +250,10 @@ unsafe fn load_from_disk(
         target,
     };
 
-    let end = size.wrapping_add(tell_file(file) as usize);
+    let end = size.wrapping_add(position_to_size(tell_file(file)));
 
     // for each line in the file
-    while (tell_file(file) as usize) < end {
+    while position_to_size(tell_file(file)) < end {
         let Some(line) = read_line(file, &mut buffer) else {
             break;
         };
