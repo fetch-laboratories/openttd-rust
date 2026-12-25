@@ -254,8 +254,7 @@ public:
 	 * @param member The member to check with.
 	 * @return The plugin that has the widest value (in pixels) for the given member.
 	 */
-	template <typename T>
-	std::string_view GetWidestPlugin(T SocialIntegrationPlugin::*member) const
+	std::string_view GetWidestPlugin(RustVector<uint8_t> OpenTTDSocialIntegrationPlugin::*member) const
 	{
 		std::string_view longest = RustBytesView(this->plugins[0]->*member);
 		int longest_length = 0;

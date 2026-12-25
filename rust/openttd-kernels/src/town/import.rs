@@ -372,15 +372,15 @@ impl Import<'_> {
                     grow_amount: HOUSES_TO_GROW,
                     modes: TownExpandMode::Buildings | TownExpandMode::Roads,
                 });
+                // SAFETY: As above.
                 if unsafe { super::num_houses(state) } <= before {
                     fail_limit -= 1;
                 }
                 let tries = try_limit;
                 try_limit -= 1;
-                if !(fail_limit > 0
-                    && tries > 0
-                    && unsafe { super::population(state) } < population)
-                {
+                // SAFETY: As above.
+                let grown = || unsafe { super::population(state) } >= population;
+                if fail_limit <= 0 || tries <= 0 || grown() {
                     break;
                 }
             }

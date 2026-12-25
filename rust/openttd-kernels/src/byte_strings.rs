@@ -648,7 +648,7 @@ mod comparison_tests {
                 }
                 "lower" => {
                     let offset = fields[2].parse().unwrap();
-                    let changed = u8::from(super::super::strtolower(&mut left, offset));
+                    let changed = u8::from(super::strtolower(&mut left, offset));
                     format!("{changed} {}", to_hex(&left))
                 }
                 "encode" => {
