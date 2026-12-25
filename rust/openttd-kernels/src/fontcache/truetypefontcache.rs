@@ -398,8 +398,8 @@ pub extern "C" fn openttd_rust_get_draw_glyph_shadow(fs: FontSize) -> u8 {
     get_draw_glyph_shadow(fs).into()
 }
 
-/// `FontCache::GetOSHandle`: get the native OS font handle, if there is one. It stays valid until
-/// the font is unloaded.
+/// `FontCache::GetOSHandle`: get the native OS font handle, if there is one. The
+/// caller reads it before its next call into the fonts.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_get_font_os_handle(fs: FontSize) -> *const c_void {

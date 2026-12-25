@@ -1,6 +1,27 @@
 [
   {
     "kind": "growth",
+    "counter": "callback_slots",
+    "added": {
+      "rust/expanded.rs | fontcache::truetypefontcache::Services.clear_font": 1,
+      "rust/expanded.rs | fontcache::truetypefontcache::Services.delete_font": 1,
+      "rust/expanded.rs | fontcache::truetypefontcache::Services.find_fallback_font": 1,
+      "rust/expanded.rs | fontcache::truetypefontcache::Services.free_glyph": 1,
+      "rust/expanded.rs | fontcache::truetypefontcache::Services.get_font_name": 1,
+      "rust/expanded.rs | fontcache::truetypefontcache::Services.get_os_handle": 1,
+      "rust/expanded.rs | fontcache::truetypefontcache::Services.load_font": 1,
+      "rust/expanded.rs | fontcache::truetypefontcache::Services.map_char_to_glyph": 1,
+      "rust/expanded.rs | fontcache::truetypefontcache::Services.render_glyph": 1,
+      "rust/expanded.rs | gfxinit::Services.reset_layout_cache": 1,
+      "rust/expanded.rs | strings::glyphs::TextLines.line": 1
+    },
+    "reason": "Six slots go for direct calls: ClearFontCaches, GetFontAAState, InitializeUnicodeGlyphMap, SetUnicodeGlyph, CheckForMissingGlyphs and LoadStringWidthTable. Eleven come. reset_layout_cache is Layouter::ResetFontCache, whose cache is still C++. The nine of OpenTTDFontServices are the virtual functions of the platforms' own fonts (ClearFontCache, InternalGetGlyph, MapCharToGlyph, GetFontName, GetOSHandle, the destructor), the FontProviderManager's LoadFont and FindFallbackFont, and the freeing of a glyph's memory by the side that made it; only Windows and macOS bind them. TextLines.line gives the glyph search a line of a text file window, as TextfileWindow::NextString did. The address gui_scale, of _gui_scale, comes beside font_zoom.",
+    "existing_alternatives": "A second glyph cache in C++ for the platform fonts; a copy of a text file's lines for each search.",
+    "retirement_condition": "reset_layout_cache when Rust owns the line cache, gui_scale with gfx.cpp, the font table with the C++ platform fonts, and the line callback with the C++ text file window.",
+    "retiring_owner": "#1402 PR 2 (reset_layout_cache); #1403 (gui_scale); #1448 (the platform fonts and the text file window)"
+  },
+  {
+    "kind": "growth",
     "counter": "exports",
     "added": {
       "rust/expanded.rs | _current_fonts": 1,
@@ -29,7 +50,7 @@
       "rust/expanded.rs | openttd_rust_survey_font": 1,
       "rust/expanded.rs | openttd_rust_uninitialize_font_caches": 1
     },
-    "reason": "The faces of the fonts, the character widths and the glyph search for the C++ that still draws, lays out and measures text, and the two statics C++ reads in place. Six callback slots go with this change, and one comes.",
+    "reason": "The faces of the fonts, the character widths and the glyph search for the C++ that still draws, lays out and measures text, and the two statics C++ reads in place. The slots that go and come are in the record of callback_slots.",
     "existing_alternatives": "The virtual C++ font classes left in place, which Rust would then call through a slot for each operation.",
     "retirement_condition": "Each export with its last C++ caller.",
     "retiring_owner": "#1402 PR 2 (the layouts' calls: anti-aliasing, OS handle, glyph lookup); #1403 (gfx.cpp); #1448 (the windows, the font command and the platform fonts)"

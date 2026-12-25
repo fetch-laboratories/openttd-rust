@@ -15,6 +15,7 @@ use super::{
     FontMetrics, GlyphID, get_default_font_height, get_font_cache_font_name,
     get_font_cache_font_size, get_font_cache_sub_setting, spritefontcache,
 };
+use crate::bitmath_func::has_bit;
 use crate::control_codes::{SCC_SPRITE_END, SCC_SPRITE_START};
 use crate::debug::{Bytes, debug, format};
 use crate::fileio_func::fio_find_full_path;
@@ -168,14 +169,14 @@ impl FreeTypeFont {
         let width = width as usize;
         let data = sprite.pixels_mut();
         // Whether the bit of a pixel is set in a row of a one-bit bitmap.
-        let has_bit = |row: &[u8], x: usize| row[x / 8] >> (7 - x % 8) & 1 != 0;
+        let is_set = |row: &[u8], x: usize| has_bit(row[x / 8], (7 - x % 8) as u8);
 
         // Draw shadow for medium size
         if fs == FontSize::FS_NORMAL && !aa {
             let shadow = shadow as usize;
             for (y, row) in glyph.bitmap_rows().enumerate() {
                 for x in 0..glyph.width as usize {
-                    if has_bit(row, x) {
+                    if is_set(row, x) {
                         let pixel = &mut data[shadow + x + (shadow + y) * width];
                         pixel.m = SHADOW_COLOUR;
                         pixel.a = 0xFF;
@@ -186,7 +187,7 @@ impl FreeTypeFont {
 
         for (y, row) in glyph.bitmap_rows().enumerate() {
             for x in 0..glyph.width as usize {
-                if if aa { row[x] > 0 } else { has_bit(row, x) } {
+                if if aa { row[x] > 0 } else { is_set(row, x) } {
                     let pixel = &mut data[x + y * width];
                     pixel.m = FACE_COLOUR;
                     pixel.a = if aa { row[x] } else { 0xFF };

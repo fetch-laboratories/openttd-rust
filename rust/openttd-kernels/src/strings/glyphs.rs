@@ -402,7 +402,7 @@ mod tests {
         assert_eq!(messages(), Vec::from_iter(warned.then_some(warning)));
 
         // A glyph that no font has gives the other message, and that one alone.
-        install_strings(&[(StringID::from_base(1), b"b".to_vec())]);
+        install_strings(&[(StringID::from_base(1), "\u{10FFFD}".into())]);
         check_for_missing_glyphs(None);
         assert_eq!(
             messages(),
