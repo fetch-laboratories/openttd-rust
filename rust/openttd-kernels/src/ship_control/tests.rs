@@ -114,7 +114,8 @@ fn ship(tile: TileIndex) -> Ship {
 /// Free a ship of [`ship`].
 #[allow(unsafe_code, reason = "frees the test's record")]
 fn free(v: Ship) {
-    // SAFETY: The test's record, freed once.
+    // SAFETY: The test's record, freed once. A test that puts its ship in the hash runs in its
+    // own process.
     unsafe { crate::vehicle::occupancy::fixture::free_vehicle(v.v.0.as_ptr()) };
 }
 
