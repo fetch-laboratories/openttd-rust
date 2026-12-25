@@ -5502,47 +5502,7 @@ class RuntimeStagingTests(unittest.TestCase):
             self.assertEqual(fallback_dst.read_bytes(), b"adapter")
             self.assertFalse(os.path.samefile(adapter_src, fallback_dst))
 
-    def test_required_adapters_covers_all_prepared_console_calls(self) -> None:
-        sim_dir = Path(simulation_cli.__file__).resolve().parent
-        ast_calls = _simulation_transitive_adapters(sim_dir)
-        adapter_names = {
-            module.__name__.rsplit(".", 1)[1] for module in registry.adapter_modules()
-        }
-        for module_name, kinds in ast_calls.items():
-            expected = ({module_name} & adapter_names) | set(
-                simulation_cli.CROSS_MODULE_ADAPTERS.get(module_name, ())
-            )
-            self.assertEqual(
-                kinds,
-                expected,
-                f"CROSS_MODULE_ADAPTERS mismatch for {module_name}",
-            )
-
-        # Direct and transitive cross-module scenarios must resolve all needed adapters.
-        by_name = {s["name"]: s for s in registry.scenario_list(False)}
-        company_scenarios = [s for s in by_name.values() if "companies" in s]
-        self.assertTrue(company_scenarios)
-        self.assertIn("fleet", simulation_cli.required_adapters(company_scenarios))
-        stockpile = [s for s in by_name.values() if s.get("economy") == "stockpile"]
-        self.assertTrue(stockpile)
-        self.assertIn("engines", simulation_cli.required_adapters(stockpile))
-        gen_owners = [s for s in by_name.values() if s.get("generation_owner")]
-        self.assertTrue(gen_owners)
-        self.assertIn("objects", simulation_cli.required_adapters(gen_owners))
-        self.assertIn(
-            "signals", simulation_cli.required_adapters([by_name["roads-commands"]])
-        )
-        self.assertEqual(
-            simulation_cli.required_adapters([by_name["movement-train-bridge"]]),
-            {"signals"},
-        )
-        self.assertEqual(
-            simulation_cli.required_adapters([by_name["generate-tgp-256-1"]]), set()
-        )
-
-    def test_runtime_copies_scopes_adapters_and_hardlinks_frozen_bundles(
-        self,
-    ) -> None:
+    def test_a_frozen_bundle_is_staged_whole_by_hard_links(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             bundle = root / "bundle"
@@ -5564,112 +5524,22 @@ class RuntimeStagingTests(unittest.TestCase):
 
             parser = simulation_cli.argument_parser()
             args = parser.parse_args(["--frozen-runtimes", str(bundle)])
-            all_scenarios = registry.scenario_list(False)
-            gen_only = [s for s in all_scenarios if s["name"] == "generate-tgp-256-1"]
-            stockpile = [s for s in all_scenarios if s.get("economy") == "stockpile"][
-                :1
-            ]
-            needed_stockpile = simulation_cli.required_adapters(stockpile)
-
-            for label, selected, expected in (
-                ("none", gen_only, set()),
-                ("scoped", stockpile, needed_stockpile),
-                ("empty", [], set(adapters)),
-                ("all", None, set(adapters)),
+            out = root / "out"
+            out.mkdir()
+            builds, binaries, _ = simulation_cli.runtime_copies(
+                args, migration, parser, out
+            )
+            for role, exe_name in (
+                ("reference", "openttd"),
+                ("candidate", "openttd-rust"),
             ):
-                with self.subTest(case=label):
-                    out = root / f"out-{label}"
-                    out.mkdir()
-                    builds, binaries, _ = simulation_cli.runtime_copies(
-                        args, migration, parser, out, selected
+                src_dir = bundle / f"{role}-runtime"
+                self.assertTrue(os.path.samefile(src_dir / exe_name, binaries[role]))
+                for name in adapters:
+                    adapter = f"{name}/openttd-{name}"
+                    self.assertTrue(
+                        os.path.samefile(src_dir / adapter, builds[role] / adapter)
                     )
-                    for role, exe_name in (
-                        ("reference", "openttd"),
-                        ("candidate", "openttd-rust"),
-                    ):
-                        src_dir = bundle / f"{role}-runtime"
-                        self.assertTrue(
-                            os.path.samefile(src_dir / exe_name, binaries[role])
-                        )
-                        present = {
-                            name for name in adapters if (builds[role] / name).is_dir()
-                        }
-                        self.assertEqual(present, expected)
-                        for name in expected:
-                            self.assertTrue(
-                                os.path.samefile(
-                                    src_dir / name / f"openttd-{name}",
-                                    builds[role] / name / f"openttd-{name}",
-                                )
-                            )
-
-
-def _simulation_transitive_adapters(sim_dir: Path) -> dict[str, set[str]]:
-    """Collect direct prepared_console() and transitive sibling .prepare() adapters."""
-    import ast
-
-    sibling_names = {path.stem for path in sim_dir.glob("*.py")}
-    direct: dict[str, set[str]] = {}
-    delegates: dict[str, set[str]] = {}
-    for path in sorted(sim_dir.glob("*.py")):
-        tree = ast.parse(path.read_text(), str(path))
-        aliases = _sibling_import_aliases(tree, sibling_names)
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
-                continue
-            if _is_prepared_console_call(node):
-                arg = node.args[0] if node.args else None
-                assert isinstance(arg, ast.Constant) and isinstance(arg.value, str), (
-                    f"dynamic prepared_console call in {path.name}"
-                )
-                direct.setdefault(path.stem, set()).add(arg.value)
-            elif (
-                isinstance(node.func, ast.Attribute)
-                and node.func.attr == "prepare"
-                and isinstance(node.func.value, ast.Name)
-                and node.func.value.id in aliases
-            ):
-                delegates.setdefault(path.stem, set()).add(aliases[node.func.value.id])
-    return _close_adapter_graph(direct, delegates)
-
-
-def _sibling_import_aliases(tree: object, sibling_names: set[str]) -> dict[str, str]:
-    import ast
-
-    assert isinstance(tree, ast.Module)
-    aliases: dict[str, str] = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.level >= 1 and node.module is None:
-            for item in node.names:
-                if item.name in sibling_names:
-                    aliases[item.asname or item.name] = item.name
-    return aliases
-
-
-def _is_prepared_console_call(node: object) -> bool:
-    import ast
-
-    assert isinstance(node, ast.Call)
-    if isinstance(node.func, ast.Name):
-        return node.func.id == "prepared_console"
-    return isinstance(node.func, ast.Attribute) and node.func.attr == "prepared_console"
-
-
-def _close_adapter_graph(
-    direct: dict[str, set[str]], delegates: dict[str, set[str]]
-) -> dict[str, set[str]]:
-    resolved = {name: set(kinds) for name, kinds in direct.items()}
-    for caller in delegates:
-        resolved.setdefault(caller, set())
-    changed = True
-    while changed:
-        changed = False
-        for caller, callees in delegates.items():
-            for callee in callees:
-                before = len(resolved[caller])
-                resolved[caller].update(resolved.get(callee, ()))
-                changed = changed or len(resolved[caller]) > before
-    return {name: kinds for name, kinds in resolved.items() if kinds}
 
 
 def _rewrite_unlinked(path: Path, data: bytes) -> None:
