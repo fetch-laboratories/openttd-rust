@@ -48,13 +48,15 @@ class Input:
 
     name: str
     purpose: str
-    inventory: dict[str, int]
     tag: str = ""
     path: str = ""
     version: int = 0
     sha256: str = ""
     save: str = ""
     writes: list[Write] = field(default_factory=list)
+    # The tile counts `materialize` checks, where listed. The pinned bytes and the
+    # writes fix them, so they only say which conversions' tiles the input holds.
+    inventory: dict[str, int] | None = None
     rejected: bool = False
 
     @property
@@ -223,15 +225,14 @@ def inventory(data: bytes) -> dict[str, int]:
 
 
 def materialize(entry: Input, folder: Path) -> Path:
-    """The input's uncompressed data with its writes, checked against its inventory."""
+    """The input's uncompressed data with its writes, checked against any inventory."""
     table = by_name()
     source = table[entry.save] if entry.save else entry
     data = unpack(fetch()[source.name].read_bytes())
     if data is None or int.from_bytes(data[4:6], "big") != source.version:
         raise RuntimeError(f"{source.name} is not a version {source.version} save")
     data = edit(data, entry.writes)
-    observed = inventory(data)
-    if observed != entry.inventory:
+    if entry.inventory is not None and (observed := inventory(data)) != entry.inventory:
         raise RuntimeError(
             f"{entry.name} inventory differs from the manifest: {observed}"
         )

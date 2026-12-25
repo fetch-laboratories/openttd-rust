@@ -147,7 +147,7 @@ class DownloadTests(unittest.TestCase):
         self.assertFalse(self.path.exists())
 
     def test_both_downloaders_retry(self) -> None:
-        save = legacy_saves.Input("title", "test", {}, sha256=DIGEST)
+        save = legacy_saves.Input("title", "test", sha256=DIGEST)
         package = community_ai.Package(
             name="Test",
             version="1",
