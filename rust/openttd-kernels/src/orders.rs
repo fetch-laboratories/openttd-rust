@@ -673,8 +673,11 @@ impl Leaves {
         unsafe { &*self.vehicle_transactions }
     }
     /// The company table, for the network flags.
+    #[expect(unsafe_code, reason = "reads the process-lifetime service tables")]
     fn company(&self) -> &'static crate::company::Services {
-        crate::command_post::company()
+        // SAFETY: The station command table names the process-lifetime command table, whose
+        // getter returns the process-lifetime company table.
+        unsafe { &*((*self.station_commands().command).company)() }
     }
     /// `_networking`.
     pub(crate) fn networking(&self) -> bool {

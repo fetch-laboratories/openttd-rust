@@ -1009,7 +1009,7 @@ fn internal_post_local(
 
 /// `PostFromNet`: execute the queued command `cp` coming from the network. The packet is the
 /// caller's copy, as the original unpacks one, so no borrow of the queue spans the command.
-pub(crate) fn post_from_net(cp: crate::network_command::CommandPacket) {
+pub(crate) fn post_from_net(cp: &crate::network_command::CommandPacket) {
     crate::command_table::entry(cp.cmd).unpack(cp.data.as_slice(), |posting| {
         let post = Post {
             err_message: cp.err_msg,

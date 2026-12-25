@@ -574,7 +574,7 @@ pub(crate) fn execute_local_command_queue(session: &crate::session::Services, s:
             /* We can execute this command */
             set_current_company((*cp).company);
             native_assert!((*cp).callback.matches((*cp).cmd));
-            crate::command::post_from_net((*cp).clone());
+            crate::command::post_from_net(&(*cp).clone());
             executed += 1;
         }
         CommandQueue::edit(queue, |queue| drop(queue.drain(..executed)));
