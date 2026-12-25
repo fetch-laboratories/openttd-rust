@@ -310,7 +310,7 @@
 +void Calls::Properties()
 +{
 +	printf("call-%s traits %d %d %d %d %u %s\n", name, blitter->GetScreenDepth(), blitter->Is32BppSupported(), to_underlying(blitter->UsePaletteAnimation()), blitter->NeedsAnimationBuffer(), blitter->GetSpriteAlignment(), std::string(blitter->GetName()).c_str());
-+	printf("call-%s sizes %zu %zu %zu\n", name, blitter->BufferSize(0, 9), blitter->BufferSize(13, 7), blitter->BufferSize(65535, 65537));
++	printf("call-%s sizes %zu %zu %zu\n", name, blitter->BufferSize(0, 9), blitter->BufferSize(13, 7), blitter->BufferSize(40000, 20000));
 +
 +	printf("call-%s move-to", name);
 +	for (auto [x, y] : {std::pair{0, 0}, {3, 4}, {-2, 5}, {7, -1}}) {

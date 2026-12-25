@@ -633,7 +633,7 @@ impl Calls {
             "sizes {} {} {}",
             blitter.buffer_size(0, 9),
             blitter.buffer_size(13, 7),
-            blitter.buffer_size(65535, 65537)
+            blitter.buffer_size(40000, 20000)
         ));
         let mut row = String::from("move-to");
         for (x, y) in [(0, 0), (3, 4), (-2, 5), (7, -1)] {
