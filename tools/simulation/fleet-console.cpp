@@ -85,9 +85,6 @@ static void ResolverVariables(Vehicle *v)
 	v->InvalidateNewGRFCacheOfChain();
 }
 
-/* The positions of each original airport's state machine, which the candidate keeps in Rust. */
-static constexpr std::array<uint8_t, NEW_AIRPORT_OFFSET> AIRPORT_POSITIONS = {22, 30, 9, 28, 53, 38, 18, 77, 33, 9};
-
 /* Actual airport movement flags at every position, all byte states and both
  * loading/depot order branches, through the original vehicle variable API. */
 static void ResolverAircraft(Aircraft *v)
@@ -99,19 +96,12 @@ static void ResolverAircraft(Aircraft *v)
 	const Station *st = GetTargetAirportIfValid(v);
 	if (st == nullptr) FixtureAbort(__LINE__);
 #endif
-#ifdef WITH_RUST
-	const uint8_t type = st->Record().airport.type;
-#else
-	const uint8_t type = st->airport.type;
-#endif
-	if (type >= AIRPORT_POSITIONS.size()) FixtureAbort(__LINE__);
-	const uint8_t positions = AIRPORT_POSITIONS[type];
-#ifndef WITH_RUST
-	if (st->airport.GetFTA()->nofelements != positions) FixtureAbort(__LINE__);
-#endif
+	/* The positions of each original airport's state machine, which the candidate keeps in Rust. */
+	const uint8_t positions = std::to_array<uint8_t>({22, 30, 9, 28, 53, 38, 18, 77, 33, 9}).at(FIXTURE_FIELD(st, airport).type);
 #ifdef WITH_RUST
 	Backup<uint8_t> state(v->Record().aircraft->state), pos(v->Record().aircraft->pos);
 #else
+	if (st->airport.GetFTA()->nofelements != positions) FixtureAbort(__LINE__);
 	Backup<uint8_t> state(v->state), pos(v->pos);
 #endif
 	Backup<Order> order(FIXTURE_GET(v, CurrentOrder, current_order));
