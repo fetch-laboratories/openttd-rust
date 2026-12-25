@@ -109,9 +109,9 @@ static ENDGAME_PERF_TITLES: [StringID; 16] = [
 
 /// `EndGameGetPerformanceTitleFromValue`.
 fn end_game_get_performance_title_from_value(value: u32) -> StringID {
-    let value = (value / 64).min(ENDGAME_PERF_TITLES.len() as u32 - 1);
+    let value = ((value / 64) as usize).min(ENDGAME_PERF_TITLES.len() - 1);
 
-    ENDGAME_PERF_TITLES[value as usize]
+    ENDGAME_PERF_TITLES[value]
 }
 
 /// `c->old_economy[0].performance_history`.
@@ -146,7 +146,6 @@ fn high_score_of(c: CompanyRef) -> HighScore {
 /// got in the high score table, or -1 when it did not end up in the table.
 #[expect(
     clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap,
     reason = "the original returns std::distance as int8_t (highscore.cpp SaveHighScoreValue)"
 )]
 fn save_high_score_value(c: CompanyRef) -> i8 {
@@ -175,7 +174,6 @@ fn save_high_score_value(c: CompanyRef) -> i8 {
 /// returns the position of the local company in the highscore list.
 #[expect(
     clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap,
     reason = "static_cast<int8_t>(i) (highscore.cpp SaveHighScoreValueNetwork)"
 )]
 fn save_high_score_value_network(shared: &Services) -> i8 {

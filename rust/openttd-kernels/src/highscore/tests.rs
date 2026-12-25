@@ -168,7 +168,7 @@ fn a_cut_file_keeps_what_it_held() {
         (6, (b"two".to_vec(), 0x0506)),
         (7, (b"two".to_vec(), 0x0506)),
     ] {
-        let contents = [&first[..], &last[..cut]].concat();
+        let contents = [&*first, &last[..cut]].concat();
         set_highscore_file(dir.write("hs.dat", &contents));
         load_from_high_score();
         assert_eq!(rows()[0], (b"one".to_vec(), 0x0304), "{cut}");
