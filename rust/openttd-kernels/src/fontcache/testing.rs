@@ -5,15 +5,9 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Test-only: the sprite fonts, and a setting.
+//! Test-only: a font setting.
 
-use super::{fcsettings, load_font_caches};
-use crate::gfx_type::FontSizes;
-
-/// Load the sprite fonts, at the interface scale of the bound `gfxinit` table.
-pub(crate) fn install() {
-    load_font_caches(FontSizes::EMPTY);
-}
+use super::fcsettings;
 
 /// `_fcsettings.global_aa = true`.
 #[expect(
