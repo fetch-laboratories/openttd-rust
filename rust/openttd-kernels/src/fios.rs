@@ -458,14 +458,11 @@ fn last_write_time(metadata: &Metadata) -> Option<i64> {
 
 /// As above; the epoch of Microsoft's library is that of the file system, 1601-01-01 UTC.
 #[cfg(windows)]
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "the C++ library of Linux cannot hold every time"
-)]
 fn last_write_time(metadata: &Metadata) -> Option<i64> {
     use std::os::windows::fs::MetadataExt;
     // The time is in units of 100 ns.
-    Some(metadata.last_write_time().cast_signed() / 10_000)
+    let time = i64::try_from(metadata.last_write_time()).ok()?;
+    Some(time / 10_000)
 }
 
 /// `FiosGetFileList`: fill the list of the files in a directory, according to some arbitrary rule.
