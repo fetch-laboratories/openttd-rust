@@ -16,8 +16,10 @@ use crate::gfx_type::SpriteID;
 use crate::newgrf::{ShoreReplacement, TramReplacement};
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_config::GRFConfigFlag;
-use crate::newgrf_loading::{Services, cur_gps};
+use crate::newgrf_loading::cur_gps;
 use crate::services::ByteSpan;
+use crate::sprite_file_type::SpriteFileRef;
+use crate::spritecache::{dup_sprite, load_next_sprite};
 use crate::sprites::{
     AIRPORT_PREVIEW_SPRITE_COUNT, AIRPORTX_SPRITE_COUNT, AQUEDUCT_SPRITE_COUNT,
     AUTORAIL_SPRITE_COUNT, BRIDGE_DECKS_SPRITE_COUNT, CANALS_SPRITE_COUNT, ELRAIL_SPRITE_COUNT,
@@ -350,7 +352,7 @@ const MISSING_SHORE_SPRITES: [SpriteID; 10] = [
     unsafe_code,
     reason = "the fields of `_cur_gps` (the module's contract)"
 )]
-pub(crate) fn graphics_new(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSignal> {
+pub(crate) fn graphics_new(buf: &mut ByteReader) -> Result<(), OTTDByteReaderSignal> {
     // <05> <graphics-type> <num-sprites> <other data...>
     //
     // B graphics-type What set of graphics the sprites define.
@@ -386,7 +388,7 @@ pub(crate) fn graphics_new(s: &Services, buf: &mut ByteReader) -> Result<(), OTT
                 (*gps).nfo_line = nfo_line.wrapping_add(1);
                 ((*gps).file, nfo_line)
             };
-            (s.load_next_sprite)(SPR_SHORE_BASE + sprite, file, nfo_line);
+            load_next_sprite(SPR_SHORE_BASE + sprite, SpriteFileRef::at(file), nfo_line);
         }
         if crate::newgrf::shore() == ShoreReplacement::SHORE_REPLACE_NONE {
             crate::newgrf::set_shore(ShoreReplacement::SHORE_REPLACE_ONLY_NEW);
@@ -497,13 +499,13 @@ pub(crate) fn graphics_new(s: &Services, buf: &mut ByteReader) -> Result<(), OTT
             };
             (load_index, (*gps).file, (*gps).nfo_line)
         };
-        (s.load_next_sprite)(load_index, file, nfo_line);
+        load_next_sprite(load_index, SpriteFileRef::at(file), nfo_line);
         if dup_oneway_sprites {
-            (s.dup_sprite)(
+            dup_sprite(
                 load_index,
                 load_index.wrapping_add(SpriteID::from(ONEWAY_SLOPE_N_OFFSET)),
             );
-            (s.dup_sprite)(
+            dup_sprite(
                 load_index,
                 load_index.wrapping_add(SpriteID::from(ONEWAY_SLOPE_S_OFFSET)),
             );

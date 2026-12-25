@@ -10,11 +10,11 @@
 #ifndef SPRITELOADER_HPP
 #define SPRITELOADER_HPP
 
-#include "../core/alloc_type.hpp"
 #include "../core/enum_type.hpp"
 #include "../gfx_type.h"
 #include "../spritecache_type.h"
 #include "sprite_file_type.hpp"
+#include "../rust/spritecache_ffi.h"
 
 struct Sprite;
 
@@ -41,7 +41,7 @@ public:
 	const T &Root() const { return this->data[to_underlying(ZoomLevel::Min)]; }
 };
 
-/** Interface for the loader of our sprites. */
+/** What the loader of our sprites, which is in Rust, hands to an encoder. */
 class SpriteLoader {
 public:
 	/** Definition of a common pixel in OpenTTD's realm. */
@@ -72,32 +72,13 @@ public:
 		 * @param zoom Zoom level to allocate the data for.
 		 * @param size the minimum size of the data field.
 		 */
-		void AllocateData(ZoomLevel zoom, size_t size) { this->data = Sprite::buffer[zoom].ZeroAllocate(size); }
-	private:
-		/** Allocated memory to pass sprite data around */
-		static SpriteCollMap<ReusableBuffer<SpriteLoader::CommonPixel>> buffer;
+		void AllocateData(ZoomLevel zoom, size_t size) { this->data = static_cast<SpriteLoader::CommonPixel *>(openttd_rust_sprite_allocate_data(to_underlying(zoom), size)); }
 	};
 
 	/**
 	 * Type defining a collection of sprites, one for each zoom level.
 	 */
 	using SpriteCollection = SpriteCollMap<Sprite>;
-
-	/**
-	 * Load a sprite from the disk and return a sprite struct which is the same for all loaders.
-	 * @param[out] sprite The sprites to fill with data.
-	 * @param file The file "descriptor" of the file we read from.
-	 * @param file_pos    The position within the file the image begins.
-	 * @param sprite_type The type of sprite we're trying to load.
-	 * @param load_32bpp  True if 32bpp sprites should be loaded, false for a 8bpp sprite.
-	 * @param control_flags Control flags, see SpriteCacheCtrlFlags.
-	 * @param[out] avail_8bpp Available 8bpp sprites.
-	 * @param[out] avail_32bpp Available 32bpp sprites.
-	 * @return Available sprites matching \a load_32bpp.
-	 */
-	virtual ZoomLevels LoadSprite(SpriteLoader::SpriteCollection &sprite, SpriteFile &file, size_t file_pos, SpriteType sprite_type, bool load_32bpp, SpriteCacheCtrlFlags control_flags, ZoomLevels &avail_8bpp, ZoomLevels &avail_32bpp) = 0;
-
-	virtual ~SpriteLoader() = default;
 };
 
 /** Interface for something that can allocate memory for a sprite. */
@@ -125,6 +106,12 @@ protected:
 	 */
 	virtual void *AllocatePtr(size_t size) = 0;
 };
+
+/** The allocator as the record with which Rust calls it, for one call. */
+inline OpenTTDSpriteAllocator RustSpriteAllocator(SpriteAllocator &allocator)
+{
+	return {.context = &allocator, .allocate = [](void *context, size_t size) noexcept -> void * { return static_cast<SpriteAllocator *>(context)->Allocate<void>(size); }};
+}
 
 /** Interface for something that can encode a sprite. */
 class SpriteEncoder {

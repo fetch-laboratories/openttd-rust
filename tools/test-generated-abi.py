@@ -247,7 +247,7 @@ class GeneratedAbiTests(unittest.TestCase):
         ]
         finish = native[
             native.index("\tfor (auto name : _unchecked_layouts)") : native.index(
-                "\n\n\t/* Opaque owner"
+                "\n\n\tCalls();"
             )
         ]
         with tempfile.TemporaryDirectory() as directory:

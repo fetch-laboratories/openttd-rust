@@ -249,3 +249,21 @@ pub extern "C" fn openttd_rust_is_valid_char(
 ) -> u8 {
     u8::from(is_valid_char(key, afilter))
 }
+/// Test-only: the operating system's functions, which answer as Linux does.
+#[cfg(test)]
+pub(crate) mod testing {
+    use super::{ByteSpan, SERVICES, Services};
+
+    extern "C" fn not_supported(_: ByteSpan, _: ByteSpan) -> i32 {
+        0
+    }
+
+    /// Bind a table without a comparison or a search of the operating system's.
+    pub(crate) fn bind() {
+        static TABLE: Services = Services {
+            os_string_compare: not_supported,
+            ..Services::TEST_TABLE
+        };
+        SERVICES.exchange(&raw const TABLE);
+    }
+}

@@ -134,7 +134,7 @@ pub(crate) unsafe fn end_resolve(profiler: usize, result: ResolverResult) {
     let result = match result {
         ResolverResult::CallbackResult(cb_result) => u32::from(cb_result),
         ResolverResult::ResultSpriteGroup(group) if !group.is_null() => {
-            (crate::console::services().sprite_local_id)(result_sprite(group))
+            crate::spritecache::get_sprite_local_id(result_sprite(group))
         }
         ResolverResult::TileLayoutSpriteGroup(group)
         | ResolverResult::IndustryProductionSpriteGroup(group)

@@ -10,7 +10,6 @@
 #include "../network/network.h"
 #include "../network/network_admin.h"
 #include "../network/network_func.h"
-#include "../spritecache.h"
 #include <exception>
 #include "../safeguards.h"
 
@@ -89,7 +88,6 @@ static const OpenTTDConsoleServices _rust_console_services{
 	.server_send_admin_rcon = [](uint8_t admin_index, uint16_t colour_code, OpenTTDByteSpan string) noexcept { NetworkServerSendAdminRcon(AdminID{admin_index}, static_cast<TextColour>(colour_code), ConsoleView(string)); },
 	.server_send_rcon = [](uint32_t client_id, uint16_t colour_code, OpenTTDByteSpan string) noexcept { NetworkServerSendRcon(static_cast<ClientID>(client_id), static_cast<TextColour>(colour_code), ConsoleView(string)); },
 	.shared = &_rust_shared_services,
-	.sprite_local_id = [](uint32_t sprite) noexcept { return GetSpriteLocalID(sprite); },
 	.std_lib_register = []() noexcept { IConsoleStdLibRegister(); },
 };
 /* Bound before main, so the first message of the start reads the settings. */

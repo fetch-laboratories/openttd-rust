@@ -14,31 +14,19 @@
 #include "gfx_type.h"
 #include "strings_type.h"
 #include "string_type.h"
+#include "rust/palette_ffi.h"
 
-extern Palette _cur_palette; ///< Current palette
-
-bool CopyPalette(Palette &local_palette, bool force_copy = false);
-void GfxInitPalettes();
-
-uint8_t GetNearestColourIndex(uint8_t r, uint8_t g, uint8_t b);
-uint8_t GetNearestColourReshadeIndex(uint8_t b);
-
-inline uint8_t GetNearestColourIndex(const Colour colour)
-{
-	return GetNearestColourIndex(colour.r, colour.g, colour.b);
-}
-
-static constexpr int DEFAULT_BRIGHTNESS = 128;
-
-Colour ReallyAdjustBrightness(Colour colour, int brightness);
-
-static inline Colour AdjustBrightness(Colour colour, uint8_t brightness)
-{
-	/* Shortcut for normal brightness */
-	if (brightness == DEFAULT_BRIGHTNESS) return colour;
-
-	return ReallyAdjustBrightness(colour, brightness);
-}
+/**
+ * Copy the current palette if the palette was updated.
+ * Used by video-driver to get a current up-to-date version of the palette,
+ * to avoid two threads accessing the same piece of memory (with a good chance
+ * one is already updating the palette while the other is drawing based on it).
+ * @param local_palette The location to copy the palette to.
+ * @param force_copy Whether to ignore if there is an update for the palette.
+ * @return True iff a copy was done.
+ */
+inline bool CopyPalette(Palette &local_palette, bool force_copy = false) { return openttd_rust_copy_palette(&local_palette, force_copy) != 0; }
+inline void GfxInitPalettes() { openttd_rust_gfx_init_palettes(); }
 
 /**
  * Checks if a Colours value is valid.
@@ -51,7 +39,16 @@ inline bool IsValidColours(Colours colours)
 	return colours < COLOUR_END;
 }
 
-TextColour GetContrastColour(PixelColour background, uint8_t threshold = 128);
+/**
+ * Determine a contrasty text colour for a coloured background.
+ * @param background Background colour.
+ * @param threshold Background colour brightness threshold below which the background is considered dark and TC_WHITE is returned, range: 0 - 255, default 128.
+ * @return TC_BLACK or TC_WHITE depending on what gives a better contrast.
+ */
+inline TextColour GetContrastColour(PixelColour background, uint8_t threshold = 128)
+{
+	return static_cast<TextColour>(openttd_rust_get_contrast_colour(background.p, threshold));
+}
 
 enum ColourShade : uint8_t {
 	SHADE_BEGIN = 0,
@@ -67,8 +64,21 @@ enum ColourShade : uint8_t {
 };
 DECLARE_INCREMENT_DECREMENT_OPERATORS(ColourShade)
 
-PixelColour GetColourGradient(Colours colour, ColourShade shade);
-void SetColourGradient(Colours colour, ColourShade shade, PixelColour palette_colour);
+/**
+ * Get colour gradient palette index.
+ * @param colour Colour.
+ * @param shade Shade level from 1 to 7.
+ * @returns palette index of colour.
+ */
+inline PixelColour GetColourGradient(Colours colour, ColourShade shade) { return PixelColour{openttd_rust_get_colour_gradient(colour, shade)}; }
+
+/**
+ * Set colour gradient palette index.
+ * @param colour Colour.
+ * @param shade Shade level from 1 to 7.
+ * @param palette_index Palette index to set.
+ */
+inline void SetColourGradient(Colours colour, ColourShade shade, PixelColour palette_index) { openttd_rust_set_colour_gradient(colour, shade, palette_index.p); }
 
 /**
  * Return the colour for a particular greyscale level.

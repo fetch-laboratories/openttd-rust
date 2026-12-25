@@ -135,6 +135,11 @@ pub(crate) extern "C" fn const_true1<A>(_: A) -> bool {
     true
 }
 
+/// Default-value stub for 0-argument callbacks.
+pub(crate) extern "C" fn const_default0<R: Default>() -> R {
+    R::default()
+}
+
 /// Default-value stub for 1-argument callbacks.
 pub(crate) extern "C" fn const_default1<A, R: Default>(_: A) -> R {
     R::default()
@@ -192,6 +197,7 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     station_catchment: unreachable0,
     station_commands: unreachable0,
     type_availability: unreachable0,
+    vehicles: unreachable0,
     water_services: unreachable0,
     // Companies.
     local_company: unreachable0,
@@ -204,8 +210,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     station_pool: NO_STATIONS,
     vehicle_pool: NO_VEHICLES,
     // NewGRF files and callbacks.
-    get_error_message_from_location_callback_result: unreachable6,
-    sort_cargo_specs: unreachable2,
     sound_data_assign: unreachable2,
     sound_entries_construct: unreachable2,
     sound_entries_destroy: unreachable2,
@@ -648,7 +652,6 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     network_available: unreachable0,
     network_background: unreachable0,
     news: unreachable0,
-    palette: unreachable0,
     pause_change: unreachable2,
     pause_query: unreachable2,
     process_async_save: unreachable0,
@@ -664,7 +667,6 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     sound: unreachable0,
     sound_has_output: unreachable0,
     sound_ini_set_empty: unreachable0,
-    sprite_lru: unreachable0,
     vehicle_calendar_tables: unreachable0,
     window_tick: unreachable0,
 

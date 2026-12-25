@@ -10,7 +10,7 @@
 
 use super::common::{copy_rows, count, draw_line_generic, pixel, scroll_buffer};
 use super::{
-    Blitter, BlitterMode, BlitterParams, Line, PaletteAnimation, ScrollArea, screen_pitch, services,
+    Blitter, BlitterMode, BlitterParams, Line, PaletteAnimation, ScrollArea, screen_pitch,
 };
 use crate::gfx_type::{Palette, PaletteID, PixelColour, SpriteType};
 use crate::spritecache_type::Sprite;
@@ -64,7 +64,7 @@ impl<T: Sprites8bpp> Blitter for Blitter8bppBase<T> {
         mut height: i32,
         pal: PaletteID,
     ) {
-        let ctab = (services().get_non_sprite)(pal, SpriteType::Recolour).wrapping_add(1);
+        let ctab = crate::spritecache::get_non_sprite(pal, SpriteType::Recolour).wrapping_add(1);
         let pitch = screen_pitch() as isize;
 
         let mut dst = dst.cast::<u8>();

@@ -539,6 +539,7 @@ crate::abi::shared_records! {
         pub sg_new_nonstop: *const bool,
         pub show_date_in_logs: *const bool,
         pub show_finances: *const bool,
+        pub sprite_zoom_min: *const i8,
         pub starting_colour: *const u8,
         pub starting_colour_secondary: *const u8,
         pub sync_freq: *const u16,
@@ -745,6 +746,13 @@ pub extern "C" fn openttd_rust_game_settings_free_strings(settings: &GameSetting
     reason = "Field-sized loads and stores through the process-lifetime setting addresses"
 )]
 impl SettingAddresses {
+    /// `_settings_client.gui.sprite_zoom_min`: maximum zoom level at which higher-resolution
+    /// alternative sprites will be used (if available) instead of scaling a lower resolution sprite.
+    /// One field-sized load.
+    pub(crate) fn sprite_zoom_min(&self) -> ZoomLevel {
+        // SAFETY: The catalog names the canonical setting for the process.
+        ZoomLevel::from_underlying(unsafe { self.sprite_zoom_min.read() })
+    }
     /// `_settings_client.gui.zoom_max`; one field-sized load.
     pub(crate) fn zoom_max(&self) -> ZoomLevel {
         // SAFETY: The catalog names the canonical setting for the process.
@@ -1002,6 +1010,7 @@ impl SettingAddresses {
         sg_new_nonstop: std::ptr::null(),
         show_date_in_logs: std::ptr::null(),
         show_finances: std::ptr::null(),
+        sprite_zoom_min: std::ptr::null(),
         starting_colour: std::ptr::null(),
         starting_colour_secondary: std::ptr::null(),
         sync_freq: std::ptr::null(),

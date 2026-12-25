@@ -622,7 +622,7 @@ impl<T: AnimSprites> Blitter for Blitter32bppAnim<T> {
 fn current_palette() -> Palette {
     // SAFETY: The contract of `blitter`: the palette lives for the process, and nothing changes it
     // while a blitter is made.
-    unsafe { (*services().cur_palette).clone() }
+    unsafe { (*crate::palette::cur_palette()).clone() }
 }
 
 /// The bytes from row to row of the screen, of the animation buffer, and of a buffer that holds

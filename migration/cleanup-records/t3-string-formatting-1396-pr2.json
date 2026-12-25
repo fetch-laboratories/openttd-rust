@@ -1,0 +1,58 @@
+[
+  {
+    "kind": "growth",
+    "counter": "callback_slots",
+    "added": {
+      "rust/expanded.rs | services::Services.vehicles": 1
+    },
+    "existing_alternatives": "A second copy of the vehicle table's functions in Rust.",
+    "reason": "The formatter runs from any caller, so it takes the vehicle table, which other owners hand Rust only for a call, from the shared table. Four slots of the shared and news tables go: the two that formatted or asserted a text for news, the location callback's error and the cargo sorter.",
+    "retirement_condition": "When Rust reads the vehicles' names without the table.",
+    "retiring_owner": "`#1400` PR 2, which converts the shared table"
+  },
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | openttd_rust_build_cargo_acceptance_string": 1,
+      "rust/expanded.rs | openttd_rust_convert_display_speed_to_kmhish_speed": 1,
+      "rust/expanded.rs | openttd_rust_convert_display_speed_to_speed": 1,
+      "rust/expanded.rs | openttd_rust_convert_kmhish_speed_to_display_speed": 1,
+      "rust/expanded.rs | openttd_rust_convert_speed_to_display_speed": 1,
+      "rust/expanded.rs | openttd_rust_get_grf_string_with_text_stack": 1,
+      "rust/expanded.rs | openttd_rust_get_string_ptr": 1,
+      "rust/expanded.rs | openttd_rust_get_string_with_args": 1,
+      "rust/expanded.rs | openttd_rust_get_town_name": 1,
+      "rust/expanded.rs | openttd_rust_get_town_name_with_params": 1
+    },
+    "existing_alternatives": "Keeping the C++ formatter with its services, which this change deletes: four slots of the shared and news tables go with it.",
+    "reason": "Rust now formats every string. The C++ functions that windows, the console and the script API still call (`GetStringWithArgs`, `GetStringPtr`, `GetTownName`, the four speed conversions, `BuildCargoAcceptanceString`, `GetGRFStringWithTextStack`) became one call each to these entries.",
+    "retirement_condition": "With the C++ callers of each function.",
+    "retiring_owner": "phase 5 (windows: `#1448`)"
+  },
+  {
+    "kind": "growth",
+    "counter": "tools_cpp",
+    "added": {
+      "tools/simulation/newgrf-loading-console.cpp": 14,
+      "tools/simulation/strings-console.cpp": 394
+    },
+    "existing_alternatives": "None: no command of the game prints a formatted string with chosen parameters, and `cargo test` cannot run the original's formatter.",
+    "reason": "`strings-console.cpp`, linked into both games, formats every string of every language with parameters of the kinds it asks for, crafted encoded texts, numbers and units in every setting, and the names of a saved game. `newgrf-loading-console.cpp` formats the strings of a NewGRF with a text stack.",
+    "retirement_condition": "When the windows are Rust, and their own scenarios observe the texts.",
+    "retiring_owner": "phase 5 (`#736`)"
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/strings/units.rs | impl UnitConversion | allow clippy::cast_precision_loss",
+    "before": 0,
+    "after": 1,
+    "operation": "strings::units::UnitConversion::to_display and internal_from_display",
+    "source_contract": "`UnitConversion::ToDisplay` and `FromDisplay` (src/strings.cpp) multiply and divide an int64_t by a double, which converts it to the nearest double.",
+    "existing_alternatives": "Rust has no conversion of an i64 to f64 but `as`; the standard library offers `From` only up to 32 bits.",
+    "reason": "The rounding of the conversion is the original's and shows in large amounts.",
+    "retirement_condition": "When the display units change from the original's floating-point factors.",
+    "retiring_owner": "none: the original's arithmetic"
+  }
+]

@@ -53,7 +53,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.network_available = RustNetworkAvailable,
 		.network_background = []() noexcept { NetworkBackgroundLoop(); },
 		.news = []() noexcept { NewsLoop(); },
-		.palette = []() noexcept { DoPaletteAnimations(); },
 		.pause_change = [](uint8_t prev, PauseMode mode) noexcept { NetworkHandlePauseChange(PauseModes{prev}, mode); },
 		.pause_query = RustAskUnsafeUnpause,
 		.process_async_save = []() noexcept { ProcessAsyncSaveFinish(); },
@@ -75,7 +74,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.sound = []() noexcept { SoundDriver::GetInstance()->MainLoop(); },
 		.sound_has_output = []() noexcept { return SoundDriver::GetInstance()->HasOutput(); },
 		.sound_ini_set_empty = []() noexcept { return BaseSounds::ini_set.empty(); },
-		.sprite_lru = []() noexcept { IncreaseSpriteLRU(); },
 		.vehicle_calendar_tables = []() noexcept { return RustVehicleSchedulerTables(); },
 		.window_tick = []() noexcept { CallWindowGameTickEvent(); },
 
