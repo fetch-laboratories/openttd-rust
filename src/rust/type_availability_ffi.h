@@ -5,11 +5,8 @@
 #include "engine_ffi.h"
 #include "../rail_type.h"
 #include "../road_type.h"
-#include "../newgrf_badge_type.h"
 #include "abi-record-probe.h"
 struct Company;
-struct OpenTTDCompanyIdentityServices;
-struct OpenTTDEngineCapabilitiesServices;
 /* These leaves neither reset pools nor yield. Engine lifecycle scalar reads end before every callback.
  * Panics and environmental exceptions abort; ordinary play has no throwing leaf. */
 #include "abi-table-type_availability.h"

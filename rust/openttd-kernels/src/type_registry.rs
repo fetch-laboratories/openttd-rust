@@ -770,7 +770,7 @@ pub(crate) fn allocate_road_type(label: RoadTypeLabel, rtt: RoadTramType) -> Roa
     });
     rti.set_label(label);
     rti.alternate_labels_clear();
-    rti.set_flags(RoadTypeFlags::from_base(0));
+    rti.set_flags(RoadTypeFlags::EMPTY);
     rti.set_introduction_date(CalendarTime::INVALID_DATE);
 
     /* Make us compatible with ourself. */
@@ -1157,7 +1157,7 @@ mod tests {
         let [_, tram] = ORIGINAL_ROADTYPES;
         let expected = RoadTypeInfo {
             label,
-            flags: RoadTypeFlags::from_base(0),
+            flags: RoadTypeFlags::EMPTY,
             introduction_date: CalendarTime::INVALID_DATE,
             powered_roadtypes: itself,
             introduces_roadtypes: itself,
@@ -1170,7 +1170,7 @@ mod tests {
         assert_eq!(roadtypes(LAST_ROAD).load(), expected);
     }
 
-    /// `GetRailTypeByLabel` and `GetRoadTypeByLabel` read each type's label where C++ keeps it,
+    /// `GetRailTypeByLabel` and `GetRoadTypeByLabel` read each type's label in place,
     /// at every lookup: a label written between lookups is seen at the first and last type,
     /// an exact label wins over another type's alternate, an alternate is found only when
     /// allowed, and a missing label or label 0 is invalid. These are the observations of the

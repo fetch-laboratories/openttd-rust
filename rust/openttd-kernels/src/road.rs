@@ -126,7 +126,7 @@ impl RoadTypeFlag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadTypeFlags(u8);
 crate::strong_typedef_type::impl_base!(RoadTypeFlags, u8; #[cfg(test)] base, from_base);
-crate::base_bitset_type::impl_enum_bitset!(RoadTypeFlags, RoadTypeFlag, u8; from_element, set, test);
+crate::base_bitset_type::impl_enum_bitset!(RoadTypeFlags, RoadTypeFlag, u8; EMPTY, from_element, set, test);
 
 /// `RoadTypeSpriteGroup`: sprite groups for a road type.
 #[repr(transparent)]
@@ -672,7 +672,7 @@ impl RoadTypeInfo {
             picker_tooltip: [StringID::from_base(0); 2],
         },
         powered_roadtypes: RoadTypes::EMPTY,
-        flags: RoadTypeFlags::from_base(0),
+        flags: RoadTypeFlags::EMPTY,
         cost_multiplier: 0,
         maintenance_multiplier: 0,
         max_speed: 0,

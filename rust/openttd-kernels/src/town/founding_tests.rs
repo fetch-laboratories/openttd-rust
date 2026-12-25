@@ -331,7 +331,7 @@ fn a_town_extends_the_other_road_types_it_may_build() {
         types[1].set_flags(if town_build {
             RoadTypeFlags::from_element(RoadTypeFlag::TownBuild)
         } else {
-            RoadTypeFlags::from_base(0)
+            RoadTypeFlags::EMPTY
         });
         types[1].set_max_speed(speed);
         let mut engine = engine(leaves, shared);
