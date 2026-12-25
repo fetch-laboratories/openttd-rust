@@ -54,7 +54,6 @@
 #include "../rust/company_adapter.h"
 #include "../rust/command_services.h"
 #include "../console_func.h"
-#include "../rust/settings_services.h"
 
 #include "../safeguards.h"
 

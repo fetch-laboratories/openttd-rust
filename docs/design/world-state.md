@@ -84,7 +84,7 @@ Pool records sit **beside** their shells (measurements on [#634](https://github.
 - `afterload/sequence.rs` runs `AfterLoadGame` and `ReloadNewGRFData` in the original's order and tests every version gate. C++ keeps a facade for each, which raises the returned failure once Rust has returned: `SlError` enters Rust again to null the pointers.
 - `OpenTTDAfterLoadServices` points at the session's and the vehicles' tables and holds the leaves into phases 4 and 5 (gamelog, viewport, news, pickers, signal handlers). The engine loader reaches it through a function, because its own table is part of the session's.
 - `saveload/oldloader_sl/main_chunk.rs` builds the old loader's table on the stack of each load, from the addresses of the process-wide globals, and runs `LoadTTDMain` and `LoadTTOMain`. C++ keeps `LoadOldSaveGame` and `GetOldSaveGameName`, which open the file (#1406).
-- The game settings (`_settings_game`, `_settings_newgame`) are Rust statics (`settings_type.rs`) that C++ reads and writes in place, so each member that is written is a `Cell`; `_settings_client` stays C++ storage behind `SettingAddresses` until #1321's PR 1b.
+- The settings (`_settings_game`, `_settings_newgame`, `_settings_client`) are Rust statics (`settings_type.rs`) that C++ reads and writes in place, so each member that is written is a `Cell`.
 
 ## Shared pool policy (#716)
 

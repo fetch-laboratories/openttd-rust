@@ -29,6 +29,7 @@ use crate::newgrf_text::get_grf_string_from_grf_text_wrapper;
 use crate::newgrf_text_type::{GRFTextList, GRFTextWrapper};
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_client;
 use crate::stdio::{FileHandle, SEEK_SET, position_to_size};
 use crate::strings_type::StringID;
 use crate::window_type::{
@@ -512,12 +513,12 @@ impl GRFConfig {
 
     /// `SetSuitablePalette`: set the palette of this `GRFConfig` to something suitable. That is
     /// either the setting coming from the `NewGRF` or the globally used palette.
-    pub(crate) fn set_suitable_palette(&mut self, s: &crate::services::Services) {
+    pub(crate) fn set_suitable_palette(&mut self) {
         let pal = match GRFPalette(self.palette & GRFPalette::GRFP_GRF_MASK.0) {
             GRFPalette::GRFP_GRF_DOS => crate::gfx_type::PaletteType::PAL_DOS,
             GRFPalette::GRFP_GRF_WINDOWS => crate::gfx_type::PaletteType::PAL_WINDOWS,
             _ => {
-                if s.settings().newgrf_default_palette() == 1 {
+                if settings_client().gui.newgrf_default_palette.get() == 1 {
                     crate::gfx_type::PaletteType::PAL_WINDOWS
                 } else {
                     crate::gfx_type::PaletteType::PAL_DOS
@@ -705,7 +706,7 @@ fn edit_list<R>(list: *mut GRFConfigList, edit: impl FnOnce(&mut Vec<*mut GRFCon
     unsafe_code,
     reason = "the configs of the three lists (the module's contract)"
 )]
-pub(crate) fn update_newgrf_config_palette(s: &crate::services::Services) {
+pub(crate) fn update_newgrf_config_palette() {
     for list in [
         GRFCONFIG_NEWGAME.get(),
         GRFCONFIG_STATIC.get(),
@@ -713,7 +714,7 @@ pub(crate) fn update_newgrf_config_palette(s: &crate::services::Services) {
     ] {
         for index in 0..list_len(list) {
             // SAFETY: The module's contract; the borrow makes no call into C++.
-            unsafe { &mut *list_at(list, index) }.set_suitable_palette(s);
+            unsafe { &mut *list_at(list, index) }.set_suitable_palette();
         }
     }
 }
@@ -1059,7 +1060,7 @@ pub(crate) fn fill_grf_details(
     {
         // SAFETY: As above; the borrow makes no call into C++.
         let config = unsafe { &mut *config };
-        config.set_suitable_palette(s.shared());
+        config.set_suitable_palette();
         config.finalize_parameter_info();
 
         // Skip if the grfid is 0 (not read) or if it is an internal GRF
@@ -1527,8 +1528,8 @@ pub extern "C" fn openttd_rust_grf_build_param_list(
 /// `UpdateNewGRFConfigPalette`.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_update_newgrf_config_palette(s: &crate::services::Services) {
-    update_newgrf_config_palette(s);
+pub extern "C" fn openttd_rust_update_newgrf_config_palette() {
+    update_newgrf_config_palette();
 }
 
 /// `_skip_all_newgrf_scanning`: set this flag to prevent any `NewGRF` scanning from being done, 1
@@ -1597,8 +1598,8 @@ impl GRFFileScanner<'_> {
         };
         // The number scanned and the number returned may not be the same;
         // duplicate NewGRFs and base sets are ignored in the return value.
-        let settings = services.shared().settings();
-        settings.set_last_newgrf_count(fs.num_scanned);
+        let settings = settings_client();
+        settings.gui.last_newgrf_count.set(fs.num_scanned);
         ret
     }
 }

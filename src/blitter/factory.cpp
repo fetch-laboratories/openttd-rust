@@ -28,7 +28,6 @@ static const OpenTTDBlitterServices _rust_blitter_services{
 	.make_dirty = [](int32_t left, int32_t top, int32_t width, int32_t height) noexcept { VideoDriver::GetInstance()->MakeDirty(left, top, width, height); },
 	.screen = &_screen,
 	.screen_disable_anim = &_screen_disable_anim,
-	.settings = &_rust_setting_addresses,
 #ifdef WITH_COCOA
 	.with_cocoa = true,
 #else

@@ -6,7 +6,6 @@ use super::testing::{install, record, table, take, text};
 use super::*;
 use crate::blitter::openttd_rust_blitter_bind;
 use crate::gfx_type::{Colour, Palette};
-use crate::settings_type::SettingAddresses;
 use crate::test_kit::leak;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
@@ -89,7 +88,6 @@ fn install_tables() {
             ..table()
         },
         &crate::test_tables::SHARED,
-        &SettingAddresses::NULL,
         |grf| {
             grf.display_opt = display_opt;
             grf.user_error = user_error;

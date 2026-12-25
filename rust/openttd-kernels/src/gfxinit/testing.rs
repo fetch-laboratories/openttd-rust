@@ -4,7 +4,7 @@
 
 use super::{ServiceSlot, Services};
 use crate::services::ByteSpan;
-use crate::settings_type::SettingAddresses;
+use crate::settings_type::settings_client;
 use crate::test_kit::leak;
 use std::sync::Mutex;
 
@@ -80,26 +80,16 @@ pub(crate) fn table() -> Services {
     }
 }
 
-/// `DEFAULT_PALETTE`: `_settings_client.gui.newgrf_default_palette`.
-static DEFAULT_PALETTE: u8 = 1;
-
 /// Bind `services` for the test's process, over a loader's table that `edit` completes and a
-/// shared table with `shared`'s entries and `settings`.
+/// shared table with `shared`'s entries. The default palette is the Windows one.
 #[expect(unsafe_code, reason = "binds a leaked table")]
 pub(crate) fn install(
     services: &Services,
     shared: &crate::services::Services,
-    settings: &SettingAddresses,
     edit: impl FnOnce(&mut crate::newgrf_loading::Services),
 ) {
-    let settings = leak(SettingAddresses {
-        newgrf_default_palette: &raw const DEFAULT_PALETTE,
-        ..*settings
-    });
-    let shared = leak(crate::services::Services {
-        settings,
-        ..*shared
-    });
+    settings_client().gui.newgrf_default_palette.set(1);
+    let shared = leak(*shared);
     let mut engine = crate::engine_loading::Services::TEST_TABLE;
     engine.shared = shared;
     let mut table = crate::newgrf_loading::table_with_engine(leak(engine));
@@ -117,10 +107,5 @@ pub(crate) fn install(
 
 /// [`install`] of the recording table alone.
 pub(crate) fn install_default() {
-    install(
-        &table(),
-        &crate::test_tables::SHARED,
-        &SettingAddresses::NULL,
-        |_| {},
-    );
+    install(&table(), &crate::test_tables::SHARED, |_| {});
 }

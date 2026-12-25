@@ -23,7 +23,6 @@
 #include "../pbs.h"
 
 /* Rail command, depot and crossing leaves (rail_cmd.rs). */
-inline bool RustShowTrackReservation() noexcept { return _settings_client.gui.show_track_reservation; }
 
 static_assert(TRACK_END == 6);
 #endif /* RUST_SERVICES_RAIL_H */

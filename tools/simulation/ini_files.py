@@ -85,7 +85,19 @@ SECTIONS = (
     b"[ai_players]\nnone =\nAbsentAI = a=1\n"
     b"[game_scripts]\nAbsentGS = b=2\n"
 )
-CURRENT = LINES + SECTIONS + b"[version]\nini_version = 7\n; the last comment"
+# Client settings: both custom playlists of the music window and a company default.
+PLAYLISTS = tuple(
+    b"custom_%d = " % number + b",".join(b"%d" % song for song in songs) + b"\n"
+    for number, songs in ((1, range(1, 34)), (2, range(33, 0, -1)))
+)
+CLIENT = (
+    b"[music]\n" + b"".join(PLAYLISTS) + b"[company]\nengine_renew_money = 250000\n"
+)
+# A name of one byte more than its limit, which cuts its last character in two.
+LONG_NAME = b"n" * 78 + b"\xc3\xa9"
+# Made-up keys: a list keeps a key that differs from another in case only.
+KEYS = (b"[server_authorized_keys]\nAB12\nab12\nCD34\n", b"[rcon_authorized_keys]\n")
+CURRENT = LINES + SECTIONS + CLIENT + b"[version]\nini_version = 7\n; the last comment"
 # A file from before the versions: the game takes settings over from old places, and removes
 # old groups and, from the groups it keeps, old items.
 OLD = (
@@ -134,8 +146,13 @@ CASES = (
         {
             "openttd.cfg": CURRENT,
             "private.cfg": b"[private]\n[network]\nclient_name = Somebody\n"
-            b"[bans]\n192.0.2.3\n",
-            "secrets.cfg": b"[secrets]\n",
+            b"server_name = " + LONG_NAME + b"\n"
+            b"connect_to_ip = example.invalid:3979\n"
+            b"last_joined = example.invalid:3980#1\n"
+            b"[bans]\n192.0.2.3\n" + b"".join(KEYS) + b"[admin_authorized_keys]\nEF56\n",
+            "secrets.cfg": b"[secrets]\n[network]\nserver_password = made-up server\n"
+            b"rcon_password = made-up rcon\nadmin_password = made-up admin\n"
+            b"server_invite_code = +madeup\n",
             "favs.cfg": b"[fav_stations]\n01020304|5\nFFFFFFFF|0 = 1\nnone\n"
             b"[badges_trains]\npower = ?!2\nlivery\n",
             "hotkeys.cfg": b"[global]\nconsole = F5,CTRL+G\nmenu =\n",
@@ -147,6 +164,21 @@ CASES = (
             ("openttd.cfg", b"\n; the last comment\n"),
             ("private.cfg", b"; This file possibly contains private information"),
             ("private.cfg", b"client_name = Somebody\n"),
+            ("private.cfg", b"\nserver_name = " + b"n" * 78 + b"\n"),
+            ("private.cfg", b"\nconnect_to_ip = example.invalid:3979\n"),
+            ("private.cfg", b"\nlast_joined = example.invalid:3980#1\n"),
+            (
+                "private.cfg",
+                b"[server_authorized_keys]\nAB12 = \nab12 = \nCD34 = \n",
+            ),
+            ("private.cfg", b"[rcon_authorized_keys]\n\n"),
+            ("private.cfg", b"[admin_authorized_keys]\nEF56 = \n"),
+            ("secrets.cfg", b"\nserver_password = made-up server\n"),
+            ("secrets.cfg", b"\nrcon_password = made-up rcon\n"),
+            ("secrets.cfg", b"\nadmin_password = made-up admin\n"),
+            ("secrets.cfg", b"\nserver_invite_code = +madeup\n"),
+            *(("openttd.cfg", playlist) for playlist in PLAYLISTS),
+            ("openttd.cfg", b"\nengine_renew_money = 250000\n"),
             ("secrets.cfg", b"; Do not share this file with others"),
             ("favs.cfg", b"01020304|5 = \n"),
             ("hotkeys.cfg", b"console = F5,CTRL+G\nmenu = \n"),

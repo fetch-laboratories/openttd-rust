@@ -68,7 +68,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.pause_change = [](uint8_t prev, PauseMode mode) noexcept { NetworkHandlePauseChange(PauseModes{prev}, mode); },
 		.pause_query = RustAskUnsafeUnpause,
 		.process_async_save = []() noexcept { ProcessAsyncSaveFinish(); },
-		.publish_old_settings = []() noexcept { _old_vds = _settings_client.company.vehicle; },
 		.rail_gui = []() noexcept { InitializeRailGUI(); },
 		.reinit_gui_after_toggle_elrail = [](bool disable) noexcept { ReinitGuiAfterToggleElrail(disable); },
 		.reset_file_mode = []() noexcept { _file_to_saveload.SetMode(FIOS_TYPE_INVALID, SLO_INVALID); },
@@ -81,7 +80,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 			return true;
 #endif
 		},
-		.set_company_settings = [](CompanySettings *settings) noexcept { *settings = _settings_client.company; },
 		.set_sound_ini_set = [](OpenTTDByteSpan name) noexcept { BaseSounds::ini_set = RustByteSpanView(name); },
 		.sound = []() noexcept { SoundDriver::GetInstance()->MainLoop(); },
 		.sound_has_output = []() noexcept { return SoundDriver::GetInstance()->HasOutput(); },

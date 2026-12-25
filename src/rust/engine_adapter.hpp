@@ -10,7 +10,6 @@
 #include "vehicle_services.h"
 #include "company_services.h"
 #include "company_adapter.h"
-#include "settings_services.h"
 #include "engine_services.h"
 #include "presentation_services.h"
 #include "environment_services.h"

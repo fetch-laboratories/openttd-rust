@@ -72,7 +72,6 @@ const OpenTTDIndustryCostServices &GetIndustryCostServices() noexcept;
 const OpenTTDIndustryTilePolicyServices &GetIndustryTilePolicyServices() noexcept;
 static OpenTTDIndustryTransactionContext GetIndustryTransactionContext();
 
-#include "rust/settings_services.h"
 #include "rust/services_landscape.h"
 #include "rust/command_services.h"
 

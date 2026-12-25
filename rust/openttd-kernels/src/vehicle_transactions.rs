@@ -889,11 +889,7 @@ impl TransactionServices {
         company: crate::company::CompanyRef,
         kind: VehicleType,
     ) -> i32 {
-        crate::company::company_service_interval(
-            (self.company_table().settings)(),
-            Some(company),
-            kind,
-        )
+        crate::company::company_service_interval(Some(company), kind)
     }
     /// `Company::Get(owner)->settings.vehicle.servint_ispercent`.
     pub(crate) fn interval_is_percent(&self, owner: CompanyID) -> bool {

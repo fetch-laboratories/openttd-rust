@@ -139,7 +139,7 @@ fn settings(base: u16) -> CompanySettings {
         engine_renew_months: base.cast_signed(),
         engine_renew_money: u32::from(base) + 1,
         renew_keep_length: true,
-        vehicle: VehicleDefaults {
+        vehicle: VehicleDefaultSettings {
             servint_ispercent: true,
             servint_trains: base + 2,
             servint_roadveh: base + 3,

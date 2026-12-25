@@ -681,21 +681,14 @@ pub(crate) mod testing {
     }
     /// The console table of a game that is no dedicated server, at the settings' defaults.
     fn console() -> &'static crate::console::Services {
-        use crate::settings_type::SettingAddresses;
         use crate::test_kit::leak;
+        crate::settings_type::settings_client().gui.developer.set(1);
         leak(crate::console::Services {
             admin_console,
             gui_print,
             is_valid_console_colour: crate::test_tables::const_true1,
             network_dedicated: leak(false),
-            shared: leak(crate::services::Services {
-                settings: leak(SettingAddresses {
-                    developer: leak(1_u8),
-                    show_date_in_logs: leak(false),
-                    ..SettingAddresses::NULL
-                }),
-                ..crate::test_tables::SHARED
-            }),
+            shared: &crate::test_tables::SHARED,
             ..crate::console::Services::TEST_TABLE
         })
     }

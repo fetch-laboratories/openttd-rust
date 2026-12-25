@@ -29,13 +29,6 @@ static SCREEN: GameState<DrawPixelInfo> = GameState::new(DrawPixelInfo {
     pitch: PITCH,
     zoom: ZoomLevel::Min,
 });
-/// `gui.zoom_min` and `gui.zoom_max`.
-static ZOOM: [AtomicI8; 2] = [AtomicI8::new(0), AtomicI8::new(0)];
-static SETTINGS: GameState<SettingAddresses> = GameState::new(SettingAddresses {
-    zoom_min: ZOOM[0].as_ptr(),
-    zoom_max: ZOOM[1].as_ptr(),
-    ..SettingAddresses::NULL
-});
 /// `_cur_palette`.
 static CUR_PALETTE: GameState<Palette> = GameState::new(Palette {
     palette: [Colour::new(0, 0, 0, 0); 256],
@@ -53,7 +46,6 @@ static TABLE: GameState<Services> = GameState::new(Services {
     make_dirty,
     screen: SCREEN.get(),
     screen_disable_anim: SCREEN_DISABLE_ANIM.as_ptr(),
-    settings: SETTINGS.get(),
     ..Services::TEST_TABLE
 });
 /// The areas that the blitter asked the driver to redraw.
@@ -313,8 +305,9 @@ fn without_animation() -> [Case; 2] {
 }
 
 fn set_zoom_range(min: ZoomLevel, max: ZoomLevel) {
-    ZOOM[0].store(min.to_underlying(), Ordering::Relaxed);
-    ZOOM[1].store(max.to_underlying(), Ordering::Relaxed);
+    let gui = &crate::settings_type::settings_client().gui;
+    gui.zoom_min.set(min);
+    gui.zoom_max.set(max);
 }
 
 fn low_byte(value: u32) -> u8 {

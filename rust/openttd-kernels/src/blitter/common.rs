@@ -10,9 +10,10 @@
 //! Coordinates and fractions wrap where the original's signed arithmetic could overflow:
 //! `GfxDoDrawLine` bounds neither the line nor its width.
 
-use super::{Line, ScrollArea, settings};
+use super::{Line, ScrollArea};
 use crate::gfx_type::SpriteType;
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_client;
 use crate::zoom_type::ZoomLevel;
 use std::ffi::c_void;
 
@@ -128,7 +129,10 @@ pub(super) fn encoded_zoom_levels(sprite_type: SpriteType) -> (ZoomLevel, ZoomLe
     if sprite_type == SpriteType::Font {
         return (ZoomLevel::Min, ZoomLevel::Min);
     }
-    let (zoom_min, zoom_max) = (settings().zoom_min(), settings().zoom_max());
+    let (zoom_min, zoom_max) = (
+        settings_client().gui.zoom_min.get(),
+        settings_client().gui.zoom_max.get(),
+    );
     if zoom_max == zoom_min {
         (zoom_min, ZoomLevel::Max)
     } else {

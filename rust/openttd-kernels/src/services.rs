@@ -221,9 +221,6 @@ pub struct Services {
     pub pbs_services: extern "C" fn(*const Services) -> *const crate::pbs::PbsServices,
     /// `GetRustRoadCommandServices`: the road command table.
     pub road_commands: extern "C" fn() -> *const crate::road_cmd::RoadCommandServices,
-    /// `_rust_setting_addresses`: the settings' addresses; values are loaded at their
-    /// observation points.
-    pub settings: *const crate::settings_type::SettingAddresses,
     /// The snow line table: `DestroySnowLine`.
     pub snow_line_support: crate::snow_line::Support,
     /// `GetRustStationCatchmentServices`: the station catchment table.
@@ -335,16 +332,6 @@ impl Services {
         // SAFETY: The module's contract: `map` names the process-lifetime map record.
         unsafe { (*self.map).size }
     }
-    /// The settings' address catalog; its targets are read with field-sized raw loads.
-    #[allow(
-        unsafe_code,
-        reason = "a reference to the process-lifetime settings catalog"
-    )]
-    pub(crate) fn settings(&self) -> &crate::settings_type::SettingAddresses {
-        // SAFETY: The module's contract: `settings` points at the process-lifetime catalog.
-        unsafe { &*self.settings }
-    }
-
     /// The sprite-group table.
     #[allow(
         unsafe_code,
@@ -417,7 +404,6 @@ crate::abi::layouts! {
         movement,
         pbs_services,
         road_commands,
-        settings,
         snow_line_support,
         station_catchment,
         station_commands,
@@ -466,13 +452,6 @@ crate::abi::layouts! {
     };
 }
 
-/// The client settings of a standalone fixture.
-#[cfg(test)]
-const FIXTURE_SETTINGS: crate::settings_type::SettingAddresses =
-    crate::settings_type::SettingAddresses {
-        disaster_sound: &false,
-        ..crate::settings_type::SettingAddresses::NULL
-    };
 /// Standalone test table: queries return zero and writes do nothing.
 #[cfg(test)]
 #[must_use]
@@ -499,7 +478,6 @@ pub fn fixture() -> Services {
         pbs_services: crate::test_tables::unreachable1,
         road_commands: crate::test_tables::unreachable0,
         // Zeroed/false defaults for the standalone fixture.
-        settings: &FIXTURE_SETTINGS,
         snow_line_support: crate::snow_line::Support {
             create: crate::test_tables::unreachable0,
             destroy: crate::test_tables::unreachable1,
