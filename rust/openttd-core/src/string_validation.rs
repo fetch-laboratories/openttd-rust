@@ -16,6 +16,7 @@ use crate::string_type::{StringValidationSetting, StringValidationSettings};
 use crate::utf8;
 
 /// One scan decision. C++ commits consumption before any output/allocation.
+#[derive(Debug)]
 #[repr(C)]
 pub struct Step {
     /// Input bytes the decision covers.
