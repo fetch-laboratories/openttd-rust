@@ -1178,6 +1178,20 @@ impl OrderView<'_> {
 #[derive(Clone, Copy)]
 pub(crate) struct OrderRef(*mut Order);
 
+impl OrderRef {
+    record_accessors! {
+        self => self.0;
+        /// `Order::SetWaitTime`: set the time in ticks to wait at the destination.
+        set wait_time, set_wait_time: u16;
+        /// `Order::SetTravelTime`: set the time in ticks to take for travelling to the
+        /// destination.
+        set travel_time, set_travel_time: u16;
+        /// `Order::SetMaxSpeed`: set the maxmimum speed in km-ish/h a vehicle is allowed to reach
+        /// on the way to the destination.
+        set max_speed, set_max_speed: u16;
+    }
+}
+
 #[expect(
     unsafe_code,
     reason = "in-place order writes and caller-checked constructor"
@@ -1353,17 +1367,6 @@ impl OrderRef {
             crate::bitmath_func::assign_bit8(&mut flags, 7, timetabled);
             write_field!(self.0, flags, flags);
         }
-    }
-    record_accessors! {
-        self => self.0;
-        /// `Order::SetWaitTime`: set the time in ticks to wait at the destination.
-        set wait_time, set_wait_time: u16;
-        /// `Order::SetTravelTime`: set the time in ticks to take for travelling to the
-        /// destination.
-        set travel_time, set_travel_time: u16;
-        /// `Order::SetMaxSpeed`: set the maxmimum speed in km-ish/h a vehicle is allowed to reach
-        /// on the way to the destination.
-        set max_speed, set_max_speed: u16;
     }
     /// `Order::AssignOrder`: assign data to an order (from another order), member by member
     /// in the original's order.
@@ -1686,7 +1689,6 @@ impl OrderBackupRef {
     }
 }
 
-#[expect(unsafe_code, reason = "field-sized access to a live order backup")]
 impl OrderBackupRef {
     record_accessors! {
         self => self.ob;
@@ -1697,6 +1699,10 @@ impl OrderBackupRef {
         @private both group, set_group: GroupID;
         get old_order_index: u32;
     }
+}
+
+#[expect(unsafe_code, reason = "field-sized access to a live order backup")]
+impl OrderBackupRef {
     /// The `BaseConsist` members.
     fn consist(self) -> ConsistRef {
         // SAFETY: The live backup; the address takes no reference.

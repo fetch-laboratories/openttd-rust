@@ -32,15 +32,7 @@ use crate::vehicle::EngineRef;
 use crate::vehicle_type::VehicleType;
 use std::ptr::NonNull;
 
-#[allow(unsafe_code)] // Field-sized loads and field addresses of the live record.
 impl EngineRef {
-    /// The handle of a record the original dereferences without a test (`Engine::Get`,
-    /// `v->GetEngine()`, a member function's `this`).
-    pub(crate) fn of(record: *const Lifecycle) -> Self {
-        // SAFETY: The record is live, as the type's contract states, so it is not null.
-        Self(unsafe { NonNull::new_unchecked(record.cast_mut()) })
-    }
-
     record_accessors! {
         self => self.0.as_ptr();
         /// `Engine::index`: the engine's pool index, or a staged record's position.
@@ -56,6 +48,16 @@ impl EngineRef {
         get reliability: u16;
         /// `Engine::reliability_spd_dec`: speed of reliability decay between services (per day).
         get reliability_spd_dec: u16;
+    }
+}
+
+#[allow(unsafe_code)] // Field-sized loads and field addresses of the live record.
+impl EngineRef {
+    /// The handle of a record the original dereferences without a test (`Engine::Get`,
+    /// `v->GetEngine()`, a member function's `this`).
+    pub(crate) fn of(record: *const Lifecycle) -> Self {
+        // SAFETY: The record is live, as the type's contract states, so it is not null.
+        Self(unsafe { NonNull::new_unchecked(record.cast_mut()) })
     }
 
     /// `Engine::info`.
@@ -134,10 +136,6 @@ impl EngineRef {
 
 /// The members `engine.cpp`'s bodies read and store, each a field-sized load or store at
 /// its call through the record's pointer.
-#[allow(
-    unsafe_code,
-    reason = "field-sized loads, stores and the name's address of the live record"
-)]
 impl EngineRef {
     record_accessors! {
         self => self.0.as_ptr();
@@ -181,6 +179,13 @@ impl EngineRef {
         both display_flags, set_display_flags: EngineDisplayFlags as base;
         set list_position, set_list_position: u16;
     }
+}
+
+#[allow(
+    unsafe_code,
+    reason = "field-sized loads, stores and the name's address of the live record"
+)]
+impl EngineRef {
     /// `e->name == name`: whether the custom name of engine is `name`. The name is borrowed
     /// only for the comparison, so no view of it outlives this call.
     pub(crate) fn has_name(self, name: &[u8]) -> bool {

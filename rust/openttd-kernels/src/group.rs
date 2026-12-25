@@ -215,7 +215,6 @@ impl GroupRef {
     }
 }
 
-#[expect(unsafe_code, reason = "field-sized access to a live group")]
 impl GroupRef {
     record_accessors! {
         self => self.0;
@@ -226,6 +225,10 @@ impl GroupRef {
         both parent, set_parent: GroupID;
         both number, set_number: u16;
     }
+}
+
+#[expect(unsafe_code, reason = "field-sized access to a live group")]
+impl GroupRef {
     /// `&livery`.
     pub(crate) fn livery(self) -> *mut Livery {
         // SAFETY: A place of the live record; no reference is made.
@@ -273,7 +276,6 @@ impl GroupRef {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct GroupStatisticsRef(pub(crate) *mut GroupStatistics);
 
-#[expect(unsafe_code, reason = "field-sized access to live statistics")]
 impl GroupStatisticsRef {
     record_accessors! {
         self => self.0;
@@ -284,6 +286,10 @@ impl GroupStatisticsRef {
         both autoreplace_defined, set_autoreplace_defined: bool;
         set autoreplace_finished, set_autoreplace_finished: bool;
     }
+}
+
+#[expect(unsafe_code, reason = "field-sized access to live statistics")]
+impl GroupStatisticsRef {
     /// `num_engines[engine] += delta`, which inserts a zero entry first and wraps at the
     /// `uint16_t` width.
     #[expect(

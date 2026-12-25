@@ -94,7 +94,6 @@ impl ObjectRef {
     }
 }
 
-#[expect(unsafe_code, reason = "field-sized access to a live object")]
 impl ObjectRef {
     record_accessors! {
         self => self.0;
@@ -106,6 +105,10 @@ impl ObjectRef {
         both colour, set_colour: u8;
         get view: u8;
     }
+}
+
+#[expect(unsafe_code, reason = "field-sized access to a live object")]
+impl ObjectRef {
     /// `location.tile`.
     pub(crate) fn location_tile(self) -> TileIndex {
         read_field!(self.0, location.tile)

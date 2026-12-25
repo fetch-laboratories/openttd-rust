@@ -743,6 +743,27 @@ impl<'a> GRFFileRef<'a> {
     }
 }
 
+impl GRFFileRef<'_> {
+    crate::raw_field::record_accessors! {
+        self => self.record();
+        both grfid, set_grfid: u32;
+        both grf_version, set_grf_version: u8;
+        /// `GRFFile::grf_features`: the bitset of `GrfSpecFeature` the file uses.
+        get grf_features: GrfSpecFeatures;
+        /// `GRFFile::cargo_list_is_fallback`: set if cargo types have been created but a cargo
+        /// list has not been installed.
+        both cargo_list_is_fallback, set_cargo_list_is_fallback: bool;
+        both sound_offset, set_sound_offset: u32;
+        both num_sounds, set_num_sounds: u16;
+        /// `GRFFile::traininfo_vehicle_pitch`: vertical offset for drawing train images in depot
+        /// GUI and vehicle details.
+        both traininfo_vehicle_pitch, set_traininfo_vehicle_pitch: i32;
+        /// `GRFFile::traininfo_vehicle_width`: width (in pixels) of a 8/8 train vehicle in depot
+        /// GUI and vehicle details.
+        both traininfo_vehicle_width, set_traininfo_vehicle_width: u32;
+    }
+}
+
 #[expect(
     unsafe_code,
     reason = "the members of the live record the handle names, loaded, stored or borrowed in place"
@@ -767,25 +788,6 @@ impl<'a> GRFFileRef<'a> {
     /// A non-null `grffile` is a live record, as the type states.
     pub(crate) unsafe fn new(shared: &'a Shared, grffile: *const GRFFile) -> Option<Self> {
         NonNull::new(grffile.cast_mut()).map(|grffile| Self { shared, grffile })
-    }
-
-    crate::raw_field::record_accessors! {
-        self => self.record();
-        both grfid, set_grfid: u32;
-        both grf_version, set_grf_version: u8;
-        /// `GRFFile::grf_features`: the bitset of `GrfSpecFeature` the file uses.
-        get grf_features: GrfSpecFeatures;
-        /// `GRFFile::cargo_list_is_fallback`: set if cargo types have been created but a cargo
-        /// list has not been installed.
-        both cargo_list_is_fallback, set_cargo_list_is_fallback: bool;
-        both sound_offset, set_sound_offset: u32;
-        both num_sounds, set_num_sounds: u16;
-        /// `GRFFile::traininfo_vehicle_pitch`: vertical offset for drawing train images in depot
-        /// GUI and vehicle details.
-        both traininfo_vehicle_pitch, set_traininfo_vehicle_pitch: i32;
-        /// `GRFFile::traininfo_vehicle_width`: width (in pixels) of a 8/8 train vehicle in depot
-        /// GUI and vehicle details.
-        both traininfo_vehicle_width, set_traininfo_vehicle_width: u32;
     }
 
     /// `GRFFile::filename`, borrowed from this handle.

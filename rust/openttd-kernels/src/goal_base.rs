@@ -91,7 +91,6 @@ impl GoalRef {
     }
 }
 
-#[expect(unsafe_code, reason = "field-sized access to a live goal")]
 impl GoalRef {
     record_accessors! {
         self => self.0;
@@ -101,6 +100,10 @@ impl GoalRef {
         set dst, set_dst: GoalTypeID;
         both completed, set_completed: bool;
     }
+}
+
+#[expect(unsafe_code, reason = "field-sized access to a live goal")]
+impl GoalRef {
     /// `text = value`, whose bytes may be the text's own.
     pub(crate) fn set_text(self, value: ByteSpan) {
         // SAFETY: The live record's text; the command's span is readable for the call.

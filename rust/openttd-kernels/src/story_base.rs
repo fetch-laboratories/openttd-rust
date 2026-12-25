@@ -334,10 +334,6 @@ impl StoryPageElementRef {
     }
 }
 
-#[expect(
-    unsafe_code,
-    reason = "field-sized access to a live story page element"
-)]
 impl StoryPageElementRef {
     record_accessors! {
         self => self.0;
@@ -347,6 +343,13 @@ impl StoryPageElementRef {
         get r#type: StoryPageElementType;
         set referenced_id, set_referenced_id: u32;
     }
+}
+
+#[expect(
+    unsafe_code,
+    reason = "field-sized access to a live story page element"
+)]
+impl StoryPageElementRef {
     /// `text = value`, whose bytes may be the text's own.
     pub(crate) fn set_text(self, value: ByteSpan) {
         // SAFETY: The live record's text; the command's span is readable for the call.
@@ -392,7 +395,6 @@ impl StoryPageRef {
     }
 }
 
-#[expect(unsafe_code, reason = "field-sized access to a live story page")]
 impl StoryPageRef {
     record_accessors! {
         self => self.0;
@@ -401,6 +403,10 @@ impl StoryPageRef {
         both date, set_date: CalendarDate;
         get company: CompanyID;
     }
+}
+
+#[expect(unsafe_code, reason = "field-sized access to a live story page")]
+impl StoryPageRef {
     /// `title = value`, whose bytes may be the text's own.
     pub(crate) fn set_title(self, value: ByteSpan) {
         // SAFETY: The live record's text; the command's span is readable for the call.

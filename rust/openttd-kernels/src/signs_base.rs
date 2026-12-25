@@ -123,7 +123,6 @@ impl SignRef {
     }
 }
 
-#[expect(unsafe_code, reason = "field-sized access to a live sign")]
 impl SignRef {
     record_accessors! {
         self => self.0;
@@ -133,6 +132,15 @@ impl SignRef {
         set z, set_z: i32;
         both owner, set_owner: Owner;
     }
+
+    record_accessors! {
+        self => self.0, sign;
+        get kdtree_valid: bool;
+    }
+}
+
+#[expect(unsafe_code, reason = "field-sized access to a live sign")]
+impl SignRef {
     /// `name = value`, whose bytes may be the name's own.
     pub(crate) fn set_name(self, value: ByteSpan) {
         // SAFETY: The live record's name; the command's span is readable for the call.
@@ -142,10 +150,6 @@ impl SignRef {
     pub(crate) fn take_name(self, value: Vec<u8>) {
         // SAFETY: The live record's name, whose old bytes the assignment frees.
         unsafe { (*self.0).name = NativeVec::from_vec(value) };
-    }
-    record_accessors! {
-        self => self.0, sign;
-        get kdtree_valid: bool;
     }
     /// `PoolItem::operator delete`, after the destructor's body.
     fn free(self) {
