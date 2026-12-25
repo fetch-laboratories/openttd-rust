@@ -64,9 +64,11 @@
   {
     "retires": [
       "source:tools/migration/math-comparison.cpp",
-      "comparison:math-comparison.py"
+      "comparison:math-comparison.py",
+      "source:tools/migration/math-extension-comparison.cpp",
+      "comparison:math-extension-comparison.py"
     ],
-    "oracle": "Original-only capture: the probe and its driver at 305ac20c28 built against the unchanged pinned 14ec60f248547d4d062a1160f0fc26d742319888 tree (GCC 13.3.0, GNU/Linux x86_64); the recipe and the conversion rule are in the oracle header. No candidate output supplies expectations. Oracles rust/openttd-kernels/src/math/comparison-oracle.txt and rust/openttd-kernels/src/landscape/partial-pixel-z-oracle.txt. C++ calling-boundary observations stay in tools/migration/core-boundary-comparison.cpp (tools/core-boundary-comparison.py, batch A), each naming its retiring boundary. Math section: the four SoftClamp constant-evaluation static_asserts and the -O2 Rust routing count. ClampTo runtime cases, its eight static_asserts and the three rejected templates exercised the unchanged ClampTo template and were deleted. The wide-template comparison of the separate math-extension-comparison.cpp continues as tools/math-extension-comparison.py.",
+    "oracle": "Original-only capture: the probe and its driver at 305ac20c28 built against the unchanged pinned 14ec60f248547d4d062a1160f0fc26d742319888 tree (GCC 13.3.0, GNU/Linux x86_64); the recipe and the conversion rule are in the oracle header. No candidate output supplies expectations. Oracles rust/openttd-kernels/src/math/comparison-oracle.txt and rust/openttd-kernels/src/landscape/partial-pixel-z-oracle.txt. C++ calling-boundary observations stay in tools/migration/core-boundary-comparison.cpp (tools/core-boundary-comparison.py, batch A), each naming its retiring boundary. Math section: the four SoftClamp constant-evaluation static_asserts and the -O2 Rust routing count. ClampTo runtime cases, its eight static_asserts and the three rejected templates exercised the unchanged ClampTo template and were deleted. The separate wide-template comparison, math-extension-comparison.cpp, is retired too (#1471): with the supported compilers it called only that ClampTo template, whose text equals the original's, and its SoftClamp calls needed libc++, which no supported build uses.",
     "observations": {
       "IntSqrt over every k*k neighbourhood to 65535 and UINT32_MAX, and runtime SoftClamp for all 8 integer widths plus the int8 narrow-promotion corner": [
         "rust:lib:math::comparison_tests::int_sqrt_and_soft_clamp_match_original"
