@@ -86,8 +86,7 @@ Planned and reviewed, waiting on a port that is open:
 3. **#1394 PR 2** (base media, music, the rest of the NewGRF scan; about 5,200, with room for one partner), once #1347 PR 2 has merged. It frees #1320. No reviewer has read its last corrections.
 4. **#1321 PR 1a** (game settings; about 4,400), in a gap between ports, since it overlaps most of them. It heads the settings chain (#1321, #1406, #1400 PR 2). No reviewer has read its last corrections: name them to the PR's behaviour reviewer.
 5. **#1400 PR 1** (timers, cache check, high scores, CPU test; about 3,300; two implementers can write it), once #1351 PR 2 and #1437 PR 2 have merged. No reviewer has read its last corrections.
-
-Being planned: **#1396 PR 1** (string formatting, on #1397 PR 1's first commits).
+6. **#1396 PR 1** (string formatting; 3,400 to 4,100), once #1397 PR 1 has merged. It changes two workflow files, so root reviews and requests its [bootstrap Full](root-workflow.md#ci-administration) before it queues. It leads to #1402. No reviewer has read its last corrections.
 
 To plan next: **#1394 PR 3** (file lists, script checksum, `3rdparty/md5`; about 3,300) once PR 2 is in review, and **#1321 PR 1b** (client settings, about 2,000) behind PR 1a.
 
