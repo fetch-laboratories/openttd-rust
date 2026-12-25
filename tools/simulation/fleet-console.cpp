@@ -105,7 +105,6 @@ static void ResolverAircraft(Aircraft *v)
 	Backup<Order> order(FIXTURE_GET(v, CurrentOrder, current_order));
 	VehicleResolverObject ro(FIXTURE_GET(v, EngineType, engine_type), v, VehicleResolverObject::WO_NONE);
 	uint64_t digest = 0;
-	uint count = 0;
 	for (bool loading : {false, true}) {
 		if (loading) FIXTURE_GET(v, CurrentOrder, current_order).MakeLoading(false); else FIXTURE_GET(v, CurrentOrder, current_order).MakeGoToDepot(DepotID(0), OrderDepotTypeFlags{});
 		for (uint p = 0; p < positions; ++p) for (uint s = 0; s < 256; ++s) {
@@ -114,11 +113,10 @@ static void ResolverAircraft(Aircraft *v)
 			digest = digest * 31337 + ro.self_scope.GetVariable(0xE2, 0, available);
 			digest = digest * 31337 + ro.self_scope.GetVariable(0xE6, 0, available);
 			if (!available) FixtureAbort(__LINE__);
-			++count;
 		}
 	}
 	order.Restore(); pos.Restore(); state.Restore();
-	fmt::print(stderr, "FLEET resolver-aircraft {} {}\n", count, digest);
+	fmt::print(stderr, "FLEET resolver-aircraft {} {}\n", 2 * 256 * positions, digest);
 }
 
 /* The relative scopes of every selector at the bounds of the register that counts, which the native object keeps. */
