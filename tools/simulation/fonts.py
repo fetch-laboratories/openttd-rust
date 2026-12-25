@@ -7,20 +7,27 @@ name. Some of those are bitmap fonts and damaged files that this module writes. 
 of the run lists one folder of fonts, so no result depends on what the machine has installed; its
 rules give copies of one font other spacings, slants and weights, which the search for a fallback
 font reads. The command's lines, the `fontcache` debug lines and the console's log must match.
+
+The scenario `text-layout` prints the lines, runs and glyphs that the same texts are laid out as in
+four languages: with ICU and HarfBuzz in the games' own fonts and in a bitmap font of this module
+that has Arabic and Thai, and with the fallback in the sprite fonts.
 """
 
+import re
 import shutil
 import struct
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import NotRequired
+from typing import NamedTuple, NotRequired
 from xml.sax.saxutils import escape
 
 from . import core
 from .console_adapter import console_adapter
 
 NAME = "fonts"
-ADAPTER = core.ROOT / "tools/simulation/fonts-console.cpp"
+LAYOUT_NAME = "text-layout"
+# It includes `fonts-console.cpp`, so one adapter serves both scenarios.
+ADAPTER = core.ROOT / "tools/simulation/text-layout-console.cpp"
 CONSOLE_LOG = "fonts-console.txt"
 # Personal folders of the two builds, below the run's home.
 PERSONAL = (".openttd", ".openttd-rust")
@@ -28,7 +35,9 @@ OWN_FONTS = tuple(f"OpenTTD-{name}.ttf" for name in ("Sans", "Small", "Serif", "
 
 
 class Scenario(core.Scenario):
-    fonts: bool
+    # Which of the two scenarios of this module.
+    fonts: NotRequired[bool]
+    text_layout: NotRequired[bool]
     # The folder that `write_fonts` made, for a preparation game.
     font_files: NotRequired[str]
 
@@ -37,6 +46,7 @@ class Result(core.Result, total=False):
     """The number of lines the original printed."""
 
     fonts: int
+    text_layout: int
 
 
 # The copies of OpenTTD-Sans.ttf that the Fontconfig file lists beside the games' own fonts, with
@@ -55,6 +65,21 @@ COPIES: Mapping[str, Mapping[str, int | None]] = {
     "No Weight": {"spacing": MONO, "weight": None},
     "Dual": {"spacing": DUAL, "weight": 210},
 }
+
+
+# What the font of `text-layout` has beside ASCII: Hebrew, the Arabic letters and marks with their
+# joined forms and ligatures, and Thai. HarfBuzz joins letters by those forms when a font has no
+# shaping tables.
+LAYOUT_CODES = (
+    *range(0x20, 0x7F),
+    0xE9,
+    0xFC,
+    *range(0x5D0, 0x5EB),
+    *range(0x621, 0x653),
+    *range(0xE01, 0xE3B),
+    *range(0xE3F, 0xE5C),
+    *range(0xFE70, 0xFEFD),
+)
 
 
 def bdf(registry: str, encoding: str, codes: Sequence[int]) -> str:
@@ -208,6 +233,7 @@ def write_fonts(folder: Path, own_fonts: Path) -> None:
     (files / "unicode.bdf").write_text(bdf("ISO10646", "1", codes))
     (files / "own-encoding.bdf").write_text(bdf("TEST", "0", codes))
     (files / "strikes.ttf").write_bytes(strikes((10, 16, 24, 40)))
+    (files / "layout.bdf").write_text(bdf("ISO10646", "1", LAYOUT_CODES))
 
 
 def font(size: str, *arguments: object) -> list[str]:
@@ -298,18 +324,56 @@ def console(folder: Path, log: Path) -> list[str]:
     ]
 
 
-def scenarios(_soak: bool) -> list[Scenario]:
+def layout_console(folder: Path) -> list[str]:
+    """Lay out all texts in the default font, and in the mono font, which is the bitmap font."""
+    bitmap = f'font mono "{folder / "files/layout.bdf"}" 12'
+
+    def texts(part: str, languages: Sequence[str]) -> list[str]:
+        return [
+            line
+            for language in languages
+            for line in (
+                f"text_layout_scenario language {language}",
+                f"text_layout_scenario texts {part}",
+            )
+        ]
+
     return [
-        {
-            "name": NAME,
+        "text_layout_scenario begin",
+        "text_layout_scenario sprites off",
+        bitmap,
+        *texts("icu", ("he_IL", "ar_EG", "th_TH", "en_GB")),
+        "text_layout_scenario cache",
+        "text_layout_scenario long",
+        "text_layout_scenario no-width",
+        # The paragraphs with both a sprite font and the bitmap font go to the fallback too.
+        "text_layout_scenario sprites on",
+        *texts("mixed", ("en_GB",)),
+        'font mono "" 0',
+        *texts("sprite", ("he_IL", "en_GB")),
+        "text_layout_scenario cache",
+        "text_layout_scenario long",
+        "text_layout_scenario no-width",
+        "text_layout_scenario sprites off",
+        "text_layout_scenario end",
+    ]
+
+
+def scenarios(_soak: bool) -> list[Scenario]:
+    def game(name: str) -> Scenario:
+        return {
+            "name": name,
             "kind": "generate",
             "seed": 1402,
             "map_log2": 6,
             "ticks": 5,
             "land_generator": 0,
             "short_checkpoint": True,
-            "fonts": True,
         }
+
+    return [
+        {**game(NAME), "fonts": True},
+        {**game(LAYOUT_NAME), "text_layout": True},
     ]
 
 
@@ -408,6 +472,88 @@ def ends(
     compare(f"ends of {name}", lines, [message])
 
 
+# A run that `text-layout` printed: its characters, each with its glyph.
+RUN = re.compile(r" (\d+):(\d+)@")
+# `SPRITE_GLYPH`, of a glyph of a sprite font.
+SPRITE_GLYPH = 1 << 30
+
+
+class Layout(NamedTuple):
+    """A text that the original laid out, with the characters and glyphs of its runs by line."""
+
+    part: str
+    language: str
+    text: str
+    font: str
+    width: int
+    lines: list[list[list[tuple[int, int]]]]
+
+
+def layouts(lines: Sequence[str]) -> list[Layout]:
+    result: list[Layout] = []
+    part = language = ""
+    for line in lines:
+        words = line.split(" ")
+        if line.startswith("LAYOUT part language "):
+            language = words[3]
+        elif line.startswith("LAYOUT part "):
+            part = " ".join(words[2:]).strip()
+        elif line.startswith("LAYOUT text "):
+            width = int(words[6].rstrip(":"))
+            result.append(Layout(part, language, words[2], words[4], width, []))
+        elif line.startswith("LAYOUT line "):
+            result[-1].lines.append([])
+        elif line.startswith("LAYOUT run "):
+            run = [(int(char), int(glyph)) for char, glyph in RUN.findall(line)]
+            result[-1].lines[-1].append(run)
+    return result
+
+
+def check_layouts(lines: Sequence[str]) -> None:
+    """What the original must have laid out, so that no part of the scenario goes blind."""
+    every = layouts(lines)
+
+    def lines_of(
+        part: str, language: str, text: str, width: int = 2**31 - 1
+    ) -> list[list[list[tuple[int, int]]]]:
+        """The lines of a text that starts in the mono font."""
+        for layout in every:
+            if layout[:5] == (f"texts {part}", language, text, "mono", width):
+                return layout.lines
+        raise RuntimeError(f"the original did not lay out {part} {language} {text}")
+
+    def first_characters(line: list[list[tuple[int, int]]]) -> list[int]:
+        return [run[0][0] for run in line]
+
+    joined = lines_of("icu", "ar_EG", "arabic-joined")[0][0]
+    ligature = lines_of("icu", "ar_EG", "arabic-ligature")[0][0]
+    broken = lines_of("icu", "en_GB", "one-word", 47)
+    left_to_right = first_characters(lines_of("icu", "en_GB", "hebrew-mixed")[0])
+    right_to_left = first_characters(lines_of("icu", "he_IL", "hebrew-mixed")[0])
+    fallback = [
+        glyph for run in lines_of("sprite", "he_IL", "hebrew-mixed")[0] for glyph in run
+    ]
+    checks = {
+        "two letters in four forms": len({glyph for _, glyph in joined}) == 4,
+        "a ligature": len(ligature)
+        == len("\u0633\u0644\u0627\u0645 \u0645\u062d\u0637\u0629") - 1,
+        "a run from right to left": joined[0][0] > joined[-1][0],
+        "a line break inside a run": len(broken) > 1
+        and all(len(line) == 1 for line in broken),
+        "runs in visual order": left_to_right != sorted(left_to_right),
+        "a paragraph from right to left": left_to_right != right_to_left,
+        "the fallback": all(glyph & SPRITE_GLYPH for _, glyph in fallback)
+        and fallback == sorted(fallback),
+        "no lines without a width": [
+            layout.lines for layout in every if layout.text == "no-width"
+        ]
+        == [[], []],
+        "all parts": "LAYOUT complete" in lines,
+    }
+    if missing := [name for name, holds in checks.items() if not holds]:
+        raise RuntimeError(f"text layout: the original did not show {missing}")
+
+
 def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     folder = job.out / scenario["name"] / "input"
     own_fonts = {role: job.builds[role] / "baseset" for role in core.ROLES}
@@ -423,7 +569,12 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     def capture(name: str, extra: Sequence[str] | None = None) -> dict[str, core.Run]:
         def game(role: str) -> Scenario:
             log = folder / role / name / CONSOLE_LOG
-            lines = console(folder, log) if extra is None else list(extra)
+            if extra is not None:
+                lines = list(extra)
+            elif "text_layout" in scenario:
+                lines = layout_console(folder)
+            else:
+                lines = console(folder, log)
             return {**scenario, "font_files": str(folder), "console": lines}
 
         return job.capture_pair(game, executables, folder, name)
@@ -432,6 +583,14 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     exits = [runs[role]["exit"] for role in core.ROLES]
     if any(exits):
         raise RuntimeError(f"exits {exits}")
+    if "text_layout" in scenario:
+        printed = {
+            role: [line for line in runs[role]["log"] if line.startswith("LAYOUT ")]
+            for role in core.ROLES
+        }
+        check_layouts(printed["reference"])
+        result["text_layout"] = compare("text layouts", printed, ())
+        return scenario
     folders = {
         role: (runs[role]["dir"], folder / role, job.builds[role])
         for role in core.ROLES

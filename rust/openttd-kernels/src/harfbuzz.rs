@@ -107,13 +107,13 @@ unsafe extern "C" {
 pub(crate) struct Font(*mut c_void);
 
 impl Font {
-    /// `hb_ft_font_create_referenced`, whose glyphs are loaded with these `FT_LOAD_*` flags.
+    /// `hb_ft_font_create_referenced`, whose glyphs are loaded with these `FT_LOAD_TARGET_*` flags.
     #[expect(unsafe_code, reason = "HarfBuzz calls on an open face and a new font")]
-    pub(crate) fn new(face: Face, load_flags: i32) -> Self {
+    pub(crate) fn new(face: Face, load_target: i32) -> Self {
         // SAFETY: The module's contract; the face is open, as `freetype.rs` requires.
         unsafe {
             let font = hb_ft_font_create_referenced(face.as_ptr());
-            hb_ft_font_set_load_flags(font, load_flags);
+            hb_ft_font_set_load_flags(font, load_target);
             Self(font)
         }
     }
