@@ -24,7 +24,6 @@ static_assert(GCS_UNKNOWN == 0 && GCS_DISABLED == 1 && GCS_NOT_FOUND == 2 && GCS
 const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 {
 	static const OpenTTDGrfLoadingServices services{
-		.clocks = &GetRustClockServices(),
 		.engine = &GetRustEngineLoadingServices(),
 		.engines = &EngineServices(),
 		.finance = &GetRustCompanyFinanceServices(),

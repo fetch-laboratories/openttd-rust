@@ -574,7 +574,7 @@ bool IsSnowLineSet()
  */
 uint8_t GetSnowLine()
 {
-	return openttd_rust_snow_line_get(&GetRustSharedServices());
+	return openttd_rust_snow_line_get();
 }
 
 
@@ -585,7 +585,7 @@ uint8_t GetSnowLine()
  */
 uint8_t LowestSnowLine()
 {
-	return openttd_rust_snow_line_lowest(&GetRustSharedServices());
+	return openttd_rust_snow_line_lowest();
 }
 
 /**
@@ -653,7 +653,7 @@ OpenTTDLandscapeLoopServices RustLandscapeLoopServices(const OpenTTDRoadCommandC
 		.shared = &GetRustSharedServices(),
 		.trees = &GetRustTreeServices(),
 		.industry = GetRustIndustryLoopServices(),
-		.ground = { .climate = OpenTTDLandscape(), .rebuild = _settings_game.economy.mod_road_rebuild, .road_command = road, .water = &GetRustWaterGroundServices() },
+		.ground = { .road_command = road, .water = &GetRustWaterGroundServices() },
 		.town = &GetRustTownServices(),
 		.station = &GetRustStationLifecycleServices(),
 		.objects = &GetRustObjectServices(),

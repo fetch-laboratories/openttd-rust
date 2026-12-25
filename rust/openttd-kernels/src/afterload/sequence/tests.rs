@@ -10,61 +10,48 @@ use crate::random_func::testing::GAME;
 use crate::saveload::test_codec::TestCodec;
 use crate::town::record::fixture::TestTowns;
 
-/// The settings the conversions read and write, in place of `_settings_game`'s.
-#[derive(Default)]
-struct Settings {
-    allow_town_roads: Cell<bool>,
-    industry_density: Cell<u8>,
-    reverse_at_signals: Cell<bool>,
-    snow_line_height: Cell<u8>,
-    town_layout: Cell<u8>,
-    /// `units_velocity`, `_velocity_nautical`, `_power`, `_weight`, `_volume`, `_force` and
-    /// `_height`.
-    units: [Cell<u8>; 7],
-    /// `wait_oneway_signal`, `wait_twoway_signal` and `wait_for_pbs_path`.
-    waits: [Cell<u8>; 3],
-}
-impl Settings {
-    fn addresses(&self) -> SettingAddresses {
-        let [velocity, nautical, power, weight, volume, force, height] = &self.units;
-        let [oneway, twoway, pbs] = &self.waits;
-        SettingAddresses {
-            allow_town_roads: self.allow_town_roads.as_ptr(),
-            industry_density: self.industry_density.as_ptr(),
-            reverse_at_signals: self.reverse_at_signals.as_ptr(),
-            snow_line_height: self.snow_line_height.as_ptr(),
-            town_layout: self.town_layout.as_ptr(),
-            units_force: force.as_ptr(),
-            units_height: height.as_ptr(),
-            units_power: power.as_ptr(),
-            units_velocity: velocity.as_ptr(),
-            units_velocity_nautical: nautical.as_ptr(),
-            units_volume: volume.as_ptr(),
-            units_weight: weight.as_ptr(),
-            wait_for_pbs_path: pbs.as_ptr(),
-            wait_oneway_signal: oneway.as_ptr(),
-            wait_twoway_signal: twoway.as_ptr(),
-            ..SettingAddresses::NULL
-        }
-    }
+/// `units_velocity`, `_velocity_nautical`, `_power`, `_weight`, `_volume`, `_force` and `_height`.
+fn units(settings: &GameSettings) -> [&Cell<u8>; 7] {
+    let l = &settings.locale;
+    [
+        &l.units_velocity,
+        &l.units_velocity_nautical,
+        &l.units_power,
+        &l.units_weight,
+        &l.units_volume,
+        &l.units_force,
+        &l.units_height,
+    ]
 }
 
 /// `SLV_58` and `SLV_160` leave a density of zero, and `SLV_113` turns `TL_NO_ROADS`, which was
 /// 0, into better roads without town roads and moves every later layout down.
 #[test]
 fn industry_density_and_town_layout_keep_their_zeros_apart() {
-    let settings = Settings::default();
+    let settings = settings_game();
     for (before, after) in [(0, 0), (1, 2), (3, 4)] {
-        settings.industry_density.set(before);
-        bump_industry_density(&settings.addresses());
-        assert_eq!(settings.industry_density.get(), after);
+        settings
+            .difficulty
+            .industry_density
+            .set(IndustryDensity::from_underlying(before));
+        bump_industry_density(settings);
+        assert_eq!(
+            settings.difficulty.industry_density.get().to_underlying(),
+            after
+        );
     }
     for (before, layout, roads) in [(0, 1, false), (1, 0, true), (4, 3, true)] {
-        settings.town_layout.set(before);
-        settings.allow_town_roads.set(!roads);
-        split_town_layout(&settings.addresses());
+        settings
+            .economy
+            .town_layout
+            .set(TownLayout::from_underlying(before));
+        settings.economy.allow_town_roads.set(!roads);
+        split_town_layout(settings);
         assert_eq!(
-            (settings.town_layout.get(), settings.allow_town_roads.get()),
+            (
+                settings.economy.town_layout.get().to_underlying(),
+                settings.economy.allow_town_roads.get()
+            ),
             (layout, roads)
         );
     }
@@ -73,24 +60,35 @@ fn industry_density_and_town_layout_keep_their_zeros_apart() {
 /// From `SLV_100` on, one wait of 255 disables all reversing; before it, 255 had no meaning.
 #[test]
 fn one_disabled_wait_disables_reversing_from_version_100_on() {
-    let settings = Settings::default();
+    let settings = settings_game();
+    let waits = [
+        &settings.pf.wait_oneway_signal,
+        &settings.pf.wait_twoway_signal,
+        &settings.pf.wait_for_pbs_path,
+    ];
     for (version, disabled) in [
         (SaveLoadVersion::SLV_99, true),
         (SaveLoadVersion::SLV_100, false),
     ] {
         let _codec = TestCodec::new(version);
         for wait in 0..3 {
-            for (index, cell) in settings.waits.iter().enumerate() {
+            for (index, cell) in waits.iter().enumerate() {
                 cell.set(if index == wait { 255 } else { 254 });
             }
-            settings.reverse_at_signals.set(!disabled);
-            convert_reverse_at_signals(&settings.addresses());
-            assert_eq!(settings.reverse_at_signals.get(), disabled, "wait {wait}");
+            settings.pf.reverse_at_signals.set(!disabled);
+            convert_reverse_at_signals(settings);
+            assert_eq!(
+                settings.pf.reverse_at_signals.get(),
+                disabled,
+                "wait {wait}"
+            );
         }
-        settings.waits.iter().for_each(|cell| cell.set(254));
-        settings.reverse_at_signals.set(false);
-        convert_reverse_at_signals(&settings.addresses());
-        assert!(settings.reverse_at_signals.get());
+        for cell in waits {
+            cell.set(254);
+        }
+        settings.pf.reverse_at_signals.set(false);
+        convert_reverse_at_signals(settings);
+        assert!(settings.pf.reverse_at_signals.get());
     }
 }
 
@@ -98,7 +96,7 @@ fn one_disabled_wait_disables_reversing_from_version_100_on() {
 /// `SLV_164`.
 #[test]
 fn a_snow_line_in_pixels_becomes_one_in_levels() {
-    let settings = Settings::default();
+    let settings = settings_game();
     for (version, before, after) in [
         (SaveLoadVersion::SLV_161, 15, 15),
         (SaveLoadVersion::SLV_161, 16, 2),
@@ -106,9 +104,9 @@ fn a_snow_line_in_pixels_becomes_one_in_levels() {
         (SaveLoadVersion::SLV_164, 119, 119),
     ] {
         let _codec = TestCodec::new(version);
-        settings.snow_line_height.set(before);
-        convert_snow_line_height(&settings.addresses());
-        assert_eq!(settings.snow_line_height.get(), after);
+        settings.game_creation.snow_line_height.set(before);
+        convert_snow_line_height(settings);
+        assert_eq!(settings.game_creation.snow_line_height.get(), after);
     }
 }
 
@@ -116,21 +114,23 @@ fn a_snow_line_in_pixels_becomes_one_in_levels() {
 /// is always SI. The nautical velocity follows the one of the land.
 #[test]
 fn the_old_unit_setting_is_split_within_each_new_range() {
-    let settings = Settings::default();
+    let settings = settings_game();
     for (old, low, high) in [(0, 0, 1), (1, 1, 1), (2, 2, 2), (3, 2, 2)] {
         let _codec = TestCodec::new(SaveLoadVersion::SLV_182);
-        convert_units(&settings.addresses(), old);
+        convert_units(settings, old);
         assert_eq!(
-            settings.units.each_ref().map(Cell::get),
+            units(settings).map(Cell::get),
             [low, low, low, high, high, 2, low],
             "_old_units {old}"
         );
     }
     let _codec = TestCodec::new(SaveLoadVersion::SLV_184);
-    settings.units.iter().for_each(|cell| cell.set(9));
-    settings.units[1].set(7);
-    convert_units(&settings.addresses(), 0);
-    assert_eq!(settings.units.each_ref().map(Cell::get), [9; 7]);
+    for cell in units(settings) {
+        cell.set(9);
+    }
+    units(settings)[1].set(7);
+    convert_units(settings, 0);
+    assert_eq!(units(settings).map(Cell::get), [9; 7]);
 }
 
 /// The raw bytes of a tile: type, `m1` to `m8`.
@@ -163,14 +163,8 @@ fn an_old_bridge_leaves_what_was_under_it() {
     const TOWN: u8 = Owner::OWNER_TOWN.base();
     const WATER: u8 = Owner::OWNER_WATER.base();
 
-    let freeform_edges: &'static bool = crate::test_kit::leak(true);
-    let settings = crate::test_kit::leak(SettingAddresses {
-        freeform_edges,
-        ..SettingAddresses::NULL
-    });
-    let mut map = TestMap::new(6, 6).with_shared(|s| {
-        s.settings = settings;
-    });
+    settings_game().construction.freeform_edges.set(true);
+    let mut map = TestMap::new(6, 6);
     let tile = |index: u32| TileIndex::from_base(64 * 10 + 10 + 3 * index);
     let towns = TestTowns::new();
     towns.add_at(5, |t| t.xy = tile(1));
@@ -233,14 +227,9 @@ fn an_old_bridge_leaves_what_was_under_it() {
 /// fired.
 #[test]
 fn an_older_save_deduces_the_competitor_timeout() {
-    let (interval, newgame) = (Cell::new(1_u16), 7_u16);
-    let shared = crate::services::Services {
-        settings: &SettingAddresses {
-            competitors_interval: interval.as_ptr(),
-            ..SettingAddresses::NULL
-        },
-        ..crate::test_tables::SHARED
-    };
+    let interval = &settings_game().difficulty.competitors_interval;
+    settings_newgame().difficulty.competitors_interval.set(7);
+    let shared = crate::test_tables::SHARED;
     let session = session::Services {
         shared: &raw const shared,
         ..crate::test_tables::SESSION
@@ -255,7 +244,6 @@ fn an_older_save_deduces_the_competitor_timeout() {
                 competitor_period: period.as_ptr(),
                 load_check_current_date: std::ptr::null_mut(),
             },
-            newgame_competitors_interval: &raw const newgame,
             session: &raw const session,
             ..Services::TEST_TABLE
         });

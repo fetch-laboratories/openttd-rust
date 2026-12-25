@@ -49,14 +49,13 @@ static void Trees()
 	map.base[2].type = MP_TREES << 4;
 	map.base[2].m5 = 3 << 6;
 	shared.map = &map.statics;
-	static const uint8_t climate = 1, placer = 1, height_limit = 15;
-	static const bool freeform_edges = true;
-	OpenTTDSettingAddresses settings{};
-	settings.landscape = &climate;
-	settings.freeform_edges = &freeform_edges;
-	settings.map_height_limit = &height_limit;
-	settings.tree_placer = &placer;
-	shared.settings = &settings;
+	/* The settings the probe found, which it restores at its end. */
+	const GameCreationSettings saved_game_creation = _settings_game.game_creation;
+	const ConstructionSettings saved_construction = _settings_game.construction;
+	_settings_game.game_creation.landscape = LandscapeType::Arctic;
+	_settings_game.game_creation.tree_placer = 1;
+	_settings_game.construction.freeform_edges = true;
+	_settings_game.construction.map_height_limit = 15;
 
 	uint8_t *counter = openttd_rust_tree_counter();
 	openttd_rust_trees_initialize();
@@ -67,7 +66,7 @@ static void Trees()
 		auto tick_shared = shared;
 		OpenTTDFixtureMap tick_map{6};
 		tick_map.size = size;
-		fixture.extra_tree_placement = extra;
+		_settings_game.construction.extra_tree_placement = extra;
 		tick_shared.map = &tick_map.statics;
 		tick_shared.settings = &fixture.settings;
 		TimerGameTick::counter = 0;
@@ -110,6 +109,8 @@ static void Trees()
 	tree_probe.abort = true;
 	CHECK(openttd_test_trees_generate(&tree_probe_services, &shared));
 	CHECK(openttd_rust_trees_place_randomly(&tree_probe_services, &shared) && map.base[1].type == MP_CLEAR << 4);
+	_settings_game.game_creation = saved_game_creation;
+	_settings_game.construction = saved_construction;
 	std::printf("tree_direct_services_counter_command_and_abort passed\n");
 }
 ABI_PROBE(Trees);

@@ -199,7 +199,7 @@ public:
 	 * @return The radius in tiles.
 	 * @note Coverage radius of airports needs to be requested via ScriptAirport::GetAirportCoverageRadius(), as it requires AirportType.
 	 */
-	static SQInteger GetCoverageRadius(ScriptStation::StationType station_type) { return openttd_rust_script_station_coverage_radius(&GetRustScriptHostServices(), station_type); }
+	static SQInteger GetCoverageRadius(ScriptStation::StationType station_type) { return openttd_rust_script_station_coverage_radius(station_type); }
 
 	/**
 	 * Get the coverage radius of this station.

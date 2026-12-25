@@ -30,6 +30,7 @@ use crate::rail_type::RailTypes;
 use crate::random_func;
 use crate::services::Services;
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::ship_control::{Ship, get_effective_water_class, is_ship_destination_tile};
 use crate::station_type::{StationID, StationType};
 use crate::tile_type::{TILE_HEIGHT, TileIndex, TileType};
@@ -109,10 +110,6 @@ pub(crate) struct Input {
 /// What `ShipInput` reads, in the order the original first reads it: the ship's
 /// tile and destination, its direction, its engine's speed and speed fractions,
 /// the two curve penalties and its unit number.
-#[allow(
-    unsafe_code,
-    reason = "reads the settings catalog's process-lifetime addresses"
-)]
 fn ship_input(s: &Services, v: VehicleRef) -> Input {
     let tile = v.tile().base();
     let dest_tile = v.dest_tile().base();
@@ -120,14 +117,10 @@ fn ship_input(s: &Services, v: VehicleRef) -> Input {
     let svi = v
         .get_engine(crate::movement::table(s).vehicle())
         .ship_veh_info();
-    let settings = s.settings();
-    // SAFETY: The settings catalog holds canonical process-lifetime addresses.
-    let (ship_curve45_penalty, ship_curve90_penalty) = unsafe {
-        (
-            settings.ship_curve45_penalty.read(),
-            settings.ship_curve90_penalty.read(),
-        )
-    };
+    let (ship_curve45_penalty, ship_curve90_penalty) = (
+        settings_game().pf.yapf.ship_curve45_penalty.get(),
+        settings_game().pf.yapf.ship_curve90_penalty.get(),
+    );
     Input {
         tile,
         dest_tile,
@@ -1129,6 +1122,7 @@ mod tests {
     use crate::direction_type::Direction;
     use crate::random_func::testing::GAME;
     use crate::services::Services;
+    use crate::settings_type::settings_game;
     use crate::tile_type::TileIndex;
     use crate::tile_type::TileType;
     use crate::track_type::TrackdirBits;
@@ -1206,11 +1200,16 @@ mod tests {
         // Two distinct penalties, so a swapped pair fails, which the play
         // scenarios cannot show at default settings.
         let penalties = [201_u32, 202];
-        let settings = crate::settings_type::SettingAddresses {
-            ship_curve45_penalty: &raw const penalties[0],
-            ship_curve90_penalty: &raw const penalties[1],
-            ..crate::settings_type::SettingAddresses::NULL
-        };
+        settings_game()
+            .pf
+            .yapf
+            .ship_curve45_penalty
+            .set(penalties[0]);
+        settings_game()
+            .pf
+            .yapf
+            .ship_curve90_penalty
+            .set(penalties[1]);
         let newgrf: *const crate::newgrf_vehicle::Services =
             Box::leak(Box::new(crate::newgrf_vehicle::TEST_TABLE));
         thread_local! {
@@ -1235,10 +1234,7 @@ mod tests {
             newgrf: newgrf_services,
             ..crate::test_tables::VEHICLE
         }));
-        let s = Services {
-            settings: &raw const settings,
-            ..shared(vehicles)
-        };
+        let s = Services { ..shared(vehicles) };
         let record = crate::vehicle_base::VehicleRecord::new(
             ptr::null_mut(),
             crate::vehicle_type::VehicleType::VEH_SHIP,

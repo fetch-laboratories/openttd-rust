@@ -33,6 +33,7 @@ use crate::openttd::DisplayOptions;
 use crate::palette::gfx_init_palettes;
 use crate::services::ByteSpan;
 use crate::services_assert::{native_assert, not_reached};
+use crate::settings_type::settings_game;
 use crate::sprite_file_type::SpriteFileRef;
 use crate::spritecache::{
     get_sprite_count_for_file, gfx_clear_sprite_cache, gfx_init_sprite_mem, load_next_sprite,
@@ -329,7 +330,7 @@ fn load_sprite_tables() {
     // Load additional sprites for climates other than temperate.
     // This overwrites some of the temperate sprites, such as foundations
     // and the ground sprites.
-    let landscape = grf_services().shared().settings().landscape();
+    let landscape = settings_game().game_creation.landscape.get();
     if landscape != LandscapeType::Temperate {
         let climate = usize::from(landscape.to_underlying()) - 1;
         load_grf_file_indexed(
@@ -595,10 +596,10 @@ pub(crate) fn gfx_load_sprites() {
         sprite,
         2,
         "Loading sprite set {}",
-        grf_services()
-            .shared()
-            .settings()
-            .landscape()
+        settings_game()
+            .game_creation
+            .landscape
+            .get()
             .to_underlying()
     );
 

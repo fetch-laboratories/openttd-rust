@@ -22,6 +22,7 @@ use crate::gfx_type::{
 use crate::landscape_type::LandscapeType;
 use crate::palette_func::{ColourShade, DEFAULT_BRIGHTNESS};
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::table::palettes::{
     EPV_CYCLES_DARK_WATER, EPV_CYCLES_FIZZY_DRINK, EPV_CYCLES_GLITTER_WATER, EPV_CYCLES_LIGHTHOUSE,
     EPV_CYCLES_OIL_REFINERY, EXTRA_PALETTE_VALUES, PALETTE,
@@ -329,7 +330,7 @@ fn animate(palette_animation_counter: &mut i32, current: &mut Palette) {
 
     let ev = &EXTRA_PALETTE_VALUES;
     let (dark_water, glitter_water) =
-        if crate::blitter::settings().landscape() == LandscapeType::Toyland {
+        if settings_game().game_creation.landscape.get() == LandscapeType::Toyland {
             (&ev.dark_water_toyland, &ev.glitter_water_toyland)
         } else {
             (&ev.dark_water, &ev.glitter_water)

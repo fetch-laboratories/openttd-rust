@@ -56,6 +56,7 @@ use crate::road_type::{DisallowedRoadDirections, ROADTRAMTYPES, RoadBits, RoadTr
 use crate::script_object::PackCommand;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::slope_func::{
     get_highest_slope_corner, get_slope_max_z, is_slope_with_one_corner_raised, is_steep_slope,
     slope_with_one_corner_raised,
@@ -153,8 +154,6 @@ crate::abi::service_table! {
     /// Immutable native service table: the native callees of the road commands that have no
     /// Rust port.
     "OpenTTDRoadCommandServices" ["road_command"] => pub struct RoadCommandServices {
-        /// `_settings_game.construction.extra_dynamite`.
-        pub extra_dynamite: extern "C" fn() -> bool,
         /// The ground vehicle table, for `CargoChanged` and `delete v`.
         pub physics: &'static crate::ground_vehicle::Services = &crate::test_tables::GROUND_VEHICLE,
         /// The rail command table, shared with the road commands.
@@ -759,7 +758,7 @@ impl<'a> Ctx<'a> {
             && (n & remove) != RoadBits::ROAD_NONE
         {
             /* you can remove all kind of roads with extra dynamite */
-            if !(self.s.extra_dynamite)() {
+            if !settings_game().construction.extra_dynamite.get() {
                 return (self.cost.error_param)(
                     out.0,
                     STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS.base(),
@@ -953,7 +952,8 @@ impl<'a> Ctx<'a> {
                         & INVALID_TILEH_SLOPES_ROAD[0]
                             [usize::from((tileh & Slope::SLOPE_ELEVATED).to_underlying())])
                         != RoadBits::ROAD_NONE)
-                    || (tileh != Slope::SLOPE_FLAT && !self.shared.settings().build_on_slopes())
+                    || (tileh != Slope::SLOPE_FLAT
+                        && !settings_game().construction.build_on_slopes.get())
                 {
                     pieces |= mirror_road_bits(pieces);
                 }
@@ -1146,7 +1146,6 @@ impl<'a> Ctx<'a> {
     ///
     /// The `RoadBits` in `pieces` are modified too!
     fn check_road_slope(
-        &self,
         out: Cost<'_>,
         mut tileh: Slope,
         pieces: &mut RoadBits,
@@ -1178,7 +1177,7 @@ impl<'a> Ctx<'a> {
         let mut type_bits = existing | *pieces;
 
         /* Roads on slopes */
-        if self.shared.settings().build_on_slopes()
+        if settings_game().construction.build_on_slopes.get()
             && (INVALID_TILEH_SLOPES_ROAD[0][usize::from(tileh.to_underlying())]
                 & (other | type_bits))
                 == RoadBits::ROAD_NONE
@@ -1205,7 +1204,7 @@ impl<'a> Ctx<'a> {
             /* Slopes with foundation ? */
             if is_slope_with_one_corner_raised(tileh) {
                 /* Prevent build on slopes if it isn't allowed */
-                if self.shared.settings().build_on_slopes() {
+                if settings_game().construction.build_on_slopes.get() {
                     /* If we add foundation we've got to pay for it */
                     if (other | existing) == RoadBits::ROAD_NONE {
                         return out.set(crate::company::price(Price::PR_BUILD_FOUNDATION));
@@ -1405,7 +1404,7 @@ impl<'a> Ctx<'a> {
                         return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
                     }
 
-                    if !(self.r.crossing_with_competitor)()
+                    if !settings_game().construction.crossing_with_competitor.get()
                         && company != Owner::OWNER_TOWN
                         && company != Owner::OWNER_DEITY
                     {
@@ -1588,10 +1587,12 @@ impl<'a> Ctx<'a> {
 
         if other_bits != pieces {
             /* Check the foundation/slopes when adding road/tram bits */
-            self.check_road_slope(ret, tileh, &mut pieces, existing, other_bits);
+            Self::check_road_slope(ret, tileh, &mut pieces, existing, other_bits);
             /* Return an error if we need to build a foundation (ret != 0) but the
              * current setting is turned off */
-            if ret.failed() || (ret.get_cost() != 0 && !self.shared.settings().build_on_slopes()) {
+            if ret.failed()
+                || (ret.get_cost() != 0 && !settings_game().construction.build_on_slopes.get())
+            {
                 return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
             }
             cost.add_cost(ret.get_cost());
@@ -1985,10 +1986,7 @@ impl<'a> Ctx<'a> {
             std::mem::swap(&mut start_half, &mut end_half);
         }
 
-        let money_available = crate::company::get_available_money_for_command(
-            self.command.shared,
-            self.command.finance,
-        );
+        let money_available = crate::company::get_available_money_for_command(self.command.finance);
         let mut money_spent = 0_i64;
         let mut tile = start_tile;
         cmd_error(last_error);
@@ -2095,7 +2093,9 @@ impl<'a> Ctx<'a> {
 
         let tileh = self.world.tile_slope(tile);
         if tileh != Slope::SLOPE_FLAT {
-            if !self.shared.settings().build_on_slopes() || !can_build_depot_by_tileh(dir, tileh) {
+            if !settings_game().construction.build_on_slopes.get()
+                || !can_build_depot_by_tileh(dir, tileh)
+            {
                 return cost.error(STR_ERROR_FLAT_LAND_REQUIRED);
             }
             cost.add_cost(crate::company::price(Price::PR_BUILD_FOUNDATION));
@@ -2431,8 +2431,8 @@ impl<'a> Ctx<'a> {
         mut tileh_new: Slope,
     ) {
         w::hit(w::ROAD_COMMANDS_TERRAFORM);
-        if self.shared.settings().build_on_slopes()
-            && crate::autoslope::autoslope_enabled(self.shared)
+        if settings_game().construction.build_on_slopes.get()
+            && crate::autoslope::autoslope_enabled()
         {
             match self.world.get_road_tile_type(tile) {
                 RoadTileType::Crossing => {
@@ -2463,7 +2463,7 @@ impl<'a> Ctx<'a> {
                     let bits = self.world.get_all_road_bits(tile);
                     let mut bits_copy = bits;
                     /* Check if the slope-road_bits combination is valid at all, i.e. it is safe to call GetRoadFoundation(). */
-                    self.check_road_slope(
+                    Self::check_road_slope(
                         scratch,
                         tileh_new,
                         &mut bits_copy,
@@ -2662,7 +2662,7 @@ impl<'a> Ctx<'a> {
                     let t = crate::town::spatial::closest_town_from_tile(
                         self.shared,
                         tile,
-                        u32::from(crate::town::authority_distance(self.shared)),
+                        u32::from(crate::town::authority_distance()),
                     );
                     self.check_for_town_rating(
                         ret,

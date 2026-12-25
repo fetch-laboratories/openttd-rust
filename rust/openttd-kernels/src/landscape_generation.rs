@@ -28,7 +28,8 @@ use crate::random_func;
 use crate::raw_field::read_field;
 use crate::services::Services;
 use crate::services_assert::{native_assert, not_reached};
-use crate::settings_type::{SettingAddresses, TreePlacer};
+use crate::settings_type::TreePlacer;
+use crate::settings_type::settings_game;
 use crate::slope_func::{
     complement_slope, get_inclined_slope_direction, is_inclined_slope,
     is_slope_with_one_corner_raised, is_slope_with_three_corners_raised, is_steep_slope,
@@ -50,7 +51,7 @@ pub struct OpenTTDGenerationFrame {
 #[repr(C)]
 pub struct Loop {
     /// The tree loop's settings.
-    pub settings: crate::trees::LoopSettings,
+    pub settings: crate::trees::LoopInputs,
     /// The tile loop's tables.
     pub services: *const crate::tile_loop::Services,
 }
@@ -109,10 +110,6 @@ impl<'a> World<'a> {
     fn view(&self) -> crate::map_func::World<'a> {
         crate::map_func::World::new(self.s)
     }
-    /// The settings catalog.
-    fn settings(&self) -> &'a SettingAddresses {
-        self.s.settings()
-    }
     /// The `CMD_TERRAFORM_LAND` tables.
     #[allow(
         unsafe_code,
@@ -146,12 +143,12 @@ impl<'a> World<'a> {
         let map = view.dimensions;
         for x in 0..map.size_x() {
             crate::void_map::make_void(&view, map.tile_xy(x, 0), || {
-                self.settings().freeform_edges()
+                settings_game().construction.freeform_edges.get()
             });
         }
         for y in 0..view.size_y() {
             crate::void_map::make_void(&view, map.tile_xy(0, y), || {
-                self.settings().freeform_edges()
+                settings_game().construction.freeform_edges.get()
             });
         }
     }
@@ -194,7 +191,7 @@ impl World<'_> {
         let view = self.view();
         let map = view.dimensions;
         let max_y = Map::max_y(view.size_y());
-        let freeform = || self.settings().freeform_edges();
+        let freeform = || settings_game().construction.freeform_edges.get();
         let mut y = u32::from(freeform());
         while y < max_y {
             let mut x = u32::from(freeform());
@@ -259,7 +256,7 @@ impl World<'_> {
         let y = (r >> map.log_x) & Map::max_y(size_y);
 
         /* Make sure the template is not too close to the upper edges; bottom edges are checked later. */
-        let edge_distance = 1 + u32::from(self.settings().freeform_edges());
+        let edge_distance = 1 + u32::from(settings_game().construction.freeform_edges.get());
         if x <= edge_distance || y <= edge_distance {
             return;
         }
@@ -508,7 +505,7 @@ impl World<'_> {
         };
 
         /* In the tropics rivers start in the rainforest. */
-        if self.settings().landscape() == LandscapeType::Tropic
+        if settings_game().game_creation.landscape.get() == LandscapeType::Tropic
             && view.asserted(move |m| crate::tile_map::get_tropic_zone(m, tile))
                 != TropicZone::TROPICZONE_RAINFOREST
         {
@@ -518,7 +515,13 @@ impl World<'_> {
         let map = view.dimensions;
         let size_y = view.size_y();
         let tile_add_wrap = |dx: i32, dy: i32| {
-            map.tile_add_wrap(tile, dx, dy, size_y, self.settings().freeform_edges())
+            map.tile_add_wrap(
+                tile,
+                dx,
+                dy,
+                size_y,
+                settings_game().construction.freeform_edges.get(),
+            )
         };
 
         /* Are there enough higher tiles to warrant a 'spring'? */
@@ -560,7 +563,7 @@ impl World<'_> {
         {
             return false;
         }
-        if self.settings().landscape() == LandscapeType::Tropic
+        if settings_game().game_creation.landscape.get() == LandscapeType::Tropic
             && view.asserted(move |m| crate::tile_map::get_tropic_zone(m, tile))
                 == TropicZone::TROPICZONE_DESERT
         {
@@ -634,7 +637,9 @@ impl World<'_> {
                 /* This tile is ground, which we always make rough. */
                 ClearTile::new(&view, tile).set_clear_ground_density(ClearGround::CLEAR_ROUGH, 3);
                 /* Maybe place trees? */
-                if has_trees && self.settings().tree_placer() != TreePlacer::TP_NONE {
+                if has_trees
+                    && settings_game().game_creation.tree_placer.get() != TreePlacer::TP_NONE
+                {
                     w::hit(w::GENERATION_WETLAND_TREES);
                     let r = random_func::random();
                     // SAFETY: The module's entry contract.
@@ -660,7 +665,7 @@ impl World<'_> {
         }
 
         /* We don't want the river to end in the desert. */
-        if self.settings().landscape() == LandscapeType::Tropic
+        if settings_game().game_creation.landscape.get() == LandscapeType::Tropic
             && view.asserted(move |m| crate::tile_map::get_tropic_zone(m, tile))
                 == TropicZone::TROPICZONE_DESERT
         {
@@ -1087,7 +1092,7 @@ impl World<'_> {
     /// `CreateRivers`: actually (try to) create some rivers. False when a progress call
     /// aborted generation.
     fn create_rivers(&self, frame: *mut OpenTTDGenerationFrame) -> bool {
-        let amount = i32::from(self.settings().amount_of_rivers());
+        let amount = i32::from(settings_game().game_creation.amount_of_rivers.get());
         if amount == 0 {
             return true;
         }
@@ -1097,7 +1102,9 @@ impl World<'_> {
         let size_y = view.size_y();
         let mut wells = map.scale_by_size(
             size_y,
-            4_u32.wrapping_shl(u32::from(self.settings().amount_of_rivers())),
+            4_u32.wrapping_shl(u32::from(
+                settings_game().game_creation.amount_of_rivers.get(),
+            )),
         );
         let num_short_rivers = wells.wrapping_sub(1_u32.max(wells / 10));
         // Include the tile loop calls below.
@@ -1124,7 +1131,11 @@ impl World<'_> {
                     if self.find_spring(t) {
                         w::hit(w::GENERATION_SPRING);
                         done = self
-                            .flow_river(t, t, u32::from(self.settings().min_river_length()) * 4)
+                            .flow_river(
+                                t,
+                                t,
+                                u32::from(settings_game().game_creation.min_river_length.get()) * 4,
+                            )
                             .0;
                         break;
                     }
@@ -1151,7 +1162,11 @@ impl World<'_> {
                     if self.find_spring(t) {
                         w::hit(w::GENERATION_SPRING);
                         done = self
-                            .flow_river(t, t, u32::from(self.settings().min_river_length()))
+                            .flow_river(
+                                t,
+                                t,
+                                u32::from(settings_game().game_creation.min_river_length.get()),
+                            )
                             .0;
                         break;
                     }
@@ -1295,9 +1310,12 @@ impl World<'_> {
     )]
     fn calculate_snow_line(&self) {
         /* We do not have snow sprites on coastal tiles, so never allow "1" as height. */
-        self.settings().set_snow_line_height(
-            self.calculate_coverage_line(u32::from(self.settings().snow_coverage()), 0)
-                .max(2) as u8,
+        settings_game().game_creation.snow_line_height.set(
+            self.calculate_coverage_line(
+                u32::from(settings_game().game_creation.snow_coverage.get()),
+                0,
+            )
+            .max(2) as u8,
         );
     }
 
@@ -1310,7 +1328,7 @@ impl World<'_> {
     fn calculate_desert_line(&self) -> u8 {
         /* CalculateCoverageLine() runs from top to bottom, so we need to invert the coverage. */
         self.calculate_coverage_line(
-            (100 - i32::from(self.settings().desert_coverage())).cast_unsigned(),
+            (100 - i32::from(settings_game().game_creation.desert_coverage.get())).cast_unsigned(),
             4,
         ) as u8
     }
@@ -1342,7 +1360,7 @@ impl World<'_> {
         const GLS_TROPIC: u32 = 12;
         /// Extra steps for other landscapes
         const GLS_OTHER: u32 = 0;
-        let steps = if self.settings().landscape() == LandscapeType::Tropic {
+        let steps = if settings_game().game_creation.landscape.get() == LandscapeType::Tropic {
             GLS_TROPIC
         } else {
             GLS_OTHER
@@ -1365,7 +1383,9 @@ impl World<'_> {
             if !self.increase_progress(frame, GenWorldProgress::GWP_LANDSCAPE) {
                 return false;
             }
-        } else if self.settings().land_generator() == LandscapeGenerator::LG_TERRAGENESIS {
+        } else if settings_game().game_creation.land_generator.get()
+            == LandscapeGenerator::LG_TERRAGENESIS
+        {
             w::hit(w::GENERATION_TGP);
             if !self.set_progress(
                 frame,
@@ -1382,14 +1402,14 @@ impl World<'_> {
             if !self.set_progress(frame, GenWorldProgress::GWP_LANDSCAPE, steps + GLS_ORIGINAL) {
                 return false;
             }
-            if self.settings().freeform_edges() {
+            if settings_game().construction.freeform_edges.get() {
                 self.void_top_edges();
             }
             let view = self.view();
             let map = view.dimensions;
             let size_y = view.size_y();
             let gb = crate::bitmath_func::gb;
-            match self.settings().landscape() {
+            match settings_game().game_creation.landscape.get() {
                 LandscapeType::Arctic => {
                     let r = random_func::random();
 
@@ -1426,7 +1446,7 @@ impl World<'_> {
                     let r = random_func::random();
 
                     native_assert!(
-                        u32::from(self.settings().quantity_sea_lakes())
+                        u32::from(settings_game().difficulty.quantity_sea_lakes.get())
                             != CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY
                     );
                     // `(3 - quantity_sea_lakes) * 256` is int arithmetic, added to the uint.
@@ -1434,7 +1454,9 @@ impl World<'_> {
                         size_y,
                         gb(r, 0, 7)
                             .wrapping_add(
-                                ((3 - i32::from(self.settings().quantity_sea_lakes())) * 256)
+                                ((3 - i32::from(
+                                    settings_game().difficulty.quantity_sea_lakes.get(),
+                                )) * 256)
                                     .cast_unsigned(),
                             )
                             .wrapping_add(100),
@@ -1442,7 +1464,11 @@ impl World<'_> {
                     for _ in 0..i {
                         /* Make sure we do not overflow. */
                         self.generate_terrain(
-                            crate::math::clamp(i32::from(self.settings().terrain_type()), 0, 3),
+                            crate::math::clamp(
+                                i32::from(settings_game().difficulty.terrain_type.get()),
+                                0,
+                                3,
+                            ),
                             0,
                         );
                     }
@@ -1464,7 +1490,7 @@ impl World<'_> {
             return false;
         }
 
-        match self.settings().landscape() {
+        match settings_game().game_creation.landscape.get() {
             LandscapeType::Arctic => {
                 w::hit(w::GENERATION_SNOW);
                 self.calculate_snow_line();
@@ -1508,11 +1534,11 @@ impl World<'_> {
         let view = self.view();
         let dimensions = view.dimensions;
         let size_y = view.size_y();
-        let settings = self.settings();
-        let freeform = || settings.freeform_edges();
+        let settings = settings_game();
+        let freeform = || settings.construction.freeform_edges.get();
 
         /* Get map size and calculate scale and padding values */
-        let (width, height) = match settings.heightmap_rotation() {
+        let (width, height) = match settings.game_creation.heightmap_rotation.get() {
             HeightmapRotation::HM_COUNTER_CLOCKWISE => (dimensions.size_x(), size_y),
             HeightmapRotation::HM_CLOCKWISE => (size_y, dimensions.size_x()),
             _ => not_reached(),
@@ -1535,7 +1561,7 @@ impl World<'_> {
         /* Form the landscape */
         for row in 0..height {
             for col in 0..width {
-                let tile = match settings.heightmap_rotation() {
+                let tile = match settings.game_creation.heightmap_rotation.get() {
                     HeightmapRotation::HM_COUNTER_CLOCKWISE => dimensions.tile_xy(col, row),
                     HeightmapRotation::HM_CLOCKWISE => dimensions.tile_xy(row, col),
                     _ => not_reached(),
@@ -1559,7 +1585,7 @@ impl World<'_> {
                     /* Use nearest neighbour resizing to scale map data.
                      *  We rotate the map 45 degrees (counter)clockwise */
                     let img_row = ((row - row_pad) * NUM_DIV) / img_scale;
-                    let img_col = match settings.heightmap_rotation() {
+                    let img_col = match settings.game_creation.heightmap_rotation.get() {
                         HeightmapRotation::HM_COUNTER_CLOCKWISE => {
                             ((width - 1 - col - col_pad) * NUM_DIV) / img_scale
                         }
@@ -1578,7 +1604,9 @@ impl World<'_> {
                          * Other grey scales are scaled evenly to the available height levels > 0.
                          * (The coastline is independent from the number of height levels) */
                         heightmap_height = 1
-                            + (heightmap_height - 1) * u32::from(settings.heightmap_height()) / 255;
+                            + (heightmap_height - 1)
+                                * u32::from(settings.game_creation.heightmap_height.get())
+                                / 255;
                     }
 
                     set_tile_height(&view, tile, heightmap_height);
@@ -1601,7 +1629,7 @@ impl World<'_> {
         w::hit(w::GENERATION_FIX_SLOPES);
         let view = self.view();
         let map = view.dimensions;
-        let max_height = self.settings().map_height_limit();
+        let max_height = settings_game().construction.map_height_limit.get();
 
         /* Adjust height difference to maximum one horizontal/vertical change. */
         let width = map.size_x();
@@ -1617,8 +1645,10 @@ impl World<'_> {
                 set_tile_height(&view, tile, u32::from(current_height) + 1);
                 /* Height was changed so now there's a chance, more likely at higher altitude, of the
                  * tile turning into rock. */
-                if is_inner_tile(&view, tile, || self.settings().freeform_edges())
-                    && random_func::random_range(u32::from(max_height)) <= u32::from(current_height)
+                if is_inner_tile(&view, tile, || {
+                    settings_game().construction.freeform_edges.get()
+                }) && random_func::random_range(u32::from(max_height))
+                    <= u32::from(current_height)
                 {
                     view.make_clear(tile, ClearGround::CLEAR_ROCKS, 3);
                 }
@@ -1682,7 +1712,9 @@ impl World<'_> {
         };
         w::hit(w::GENERATION_HEIGHTMAP);
         w::hit(
-            if self.settings().heightmap_rotation() == HeightmapRotation::HM_COUNTER_CLOCKWISE {
+            if settings_game().game_creation.heightmap_rotation.get()
+                == HeightmapRotation::HM_COUNTER_CLOCKWISE
+            {
                 w::GENERATION_HEIGHTMAP_CCW
             } else {
                 w::GENERATION_HEIGHTMAP_CW
@@ -1694,8 +1726,10 @@ impl World<'_> {
         self.fix_slopes();
 
         /* If all map borders are water, we will draw infinite water. */
-        self.settings()
-            .set_freeform_edges(!crate::landscape::is_map_surrounded_by_water(&self.view()));
+        settings_game()
+            .construction
+            .freeform_edges
+            .set(!crate::landscape::is_map_surrounded_by_water(&self.view()));
 
         self.mark_whole_screen_dirty();
 
@@ -1705,7 +1739,7 @@ impl World<'_> {
     /// `FlatEmptyWorld`: make an empty world where all tiles are of height `tile_height`.
     fn flat_empty_world(&self, tile_height: u8) {
         w::hit(w::GENERATION_FLAT);
-        let edge_distance: u32 = if self.settings().freeform_edges() {
+        let edge_distance: u32 = if settings_game().construction.freeform_edges.get() {
             0
         } else {
             2
@@ -1741,7 +1775,7 @@ impl World<'_> {
                  * during the generation. */
                 match slope {
                     Slope::SLOPE_FLAT => {
-                        view.make_sea(tile, || self.settings().freeform_edges());
+                        view.make_sea(tile, || settings_game().construction.freeform_edges.get());
                     }
 
                     Slope::SLOPE_N | Slope::SLOPE_E | Slope::SLOPE_S | Slope::SLOPE_W => {

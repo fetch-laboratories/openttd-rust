@@ -8,7 +8,7 @@ use crate::engine::Lifecycle;
 use crate::engine::records::{
     AircraftVehicleInfo, RailVehicleInfo, RoadVehicleInfo, ShipVehicleInfo, VehicleInfo,
 };
-use crate::engine_loading::tests::{Settings, engine, file, fixture};
+use crate::engine_loading::tests::{engine, file, fixture};
 use crate::engine_loading::{GTED, LIST_ORDER_CHANGES, clear_mapping, resize_gted};
 use crate::newgrf::GRFFile;
 use std::sync::Mutex;
@@ -26,7 +26,10 @@ fn original(r#type: VehicleType, vehicle_info: VehicleInfo) -> Lifecycle {
 
 /// The loading table over one original engine of each vehicle type, engines 0 to 3 being
 /// local ID 0 of the train, road vehicle, ship and aircraft, with `_gted` sized to the pool.
-fn pool() -> (&'static Services, &'static Settings) {
+fn pool() -> (
+    &'static Services,
+    &'static crate::settings_type::GameSettings,
+) {
     let fixture = fixture(
         vec![
             original(

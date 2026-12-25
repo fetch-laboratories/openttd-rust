@@ -253,6 +253,7 @@ add_files(
     rust/clock_native.hpp
     rust/clock_registration.hpp
     rust/clock_state.h
+    rust/clock_table.h
     rust/clock_timer.h
     rust/services_ffi.h
     rust/command_cost_ffi.h

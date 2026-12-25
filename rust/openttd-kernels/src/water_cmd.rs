@@ -32,6 +32,7 @@ use crate::rail_cmd::RailCommandServices;
 use crate::random_func;
 use crate::script_object::PackCommand;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
+use crate::settings_type::settings_game;
 use crate::slope_func::{
     get_inclined_slope_direction, is_inclined_slope, is_slope_with_one_corner_raised,
 };
@@ -248,10 +249,6 @@ impl<'a> Ctx<'a> {
     /// `_game_mode == GM_EDITOR`.
     fn game_mode_editor() -> bool {
         crate::session::game_mode() == GameMode::GM_EDITOR
-    }
-    /// `_settings_game.construction.freeform_edges`.
-    fn freeform_edges(&self) -> bool {
-        self.shared.settings().freeform_edges()
     }
     /// `MarkTileDirtyByTile`.
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
@@ -700,7 +697,7 @@ impl<'a> Ctx<'a> {
         let lower_tile = self.map().tile_add_by_diag_dir(tile, reverse_diag_dir(dir));
 
         /* If freeform edges are disabled, don't allow building on edge tiles. */
-        if !self.freeform_edges() && self.is_edge_tile(lower_tile) {
+        if !settings_game().construction.freeform_edges.get() && self.is_edge_tile(lower_tile) {
             return cost.error(STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP);
         }
 
@@ -810,7 +807,7 @@ impl<'a> Ctx<'a> {
 
                         WaterClass::Sea if tile_height_in(world, current_tile) == 0 => {
                             self.world
-                                .make_sea(current_tile, || self.freeform_edges());
+                                .make_sea(current_tile, || settings_game().construction.freeform_edges.get());
                         }
 
                         _ => {
@@ -818,7 +815,7 @@ impl<'a> Ctx<'a> {
                                 current_tile,
                                 current_company(),
                                 random_func::random() as u8,
-                                || self.freeform_edges(),
+                                || settings_game().construction.freeform_edges.get(),
                             );
                             if self.company_is_valid_id(current_company()) {
                                 self.add_water_infrastructure(current_company(), 1);
@@ -861,7 +858,7 @@ impl<'a> Ctx<'a> {
                     crate::company::price(Price::PR_CLEAR_WATER)
                 };
                 /* Make sure freeform edges are allowed or it's not an edge tile. */
-                if !self.freeform_edges() && self.is_edge_tile(tile) {
+                if !settings_game().construction.freeform_edges.get() && self.is_edge_tile(tile) {
                     return cost.error(STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP);
                 }
 

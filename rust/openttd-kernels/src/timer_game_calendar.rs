@@ -21,8 +21,9 @@
 
 use crate::openttd::GameMode;
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::timer_game_common::{
-    self as common, ClockServices, ConsoleException, DateFract, Day, Month, TElapsed, Trigger,
+    self as common, ConsoleException, DateFract, Day, Month, TElapsed, Trigger,
 };
 use crate::timer_game_tick::DAY_TICKS;
 
@@ -127,11 +128,7 @@ pub extern "C" fn openttd_rust_calendar_set_date(date: i32, fract: u16) {
     clippy::cast_sign_loss,
     reason = "the uint16_t sub_date_fract and threshold take int arithmetic as the original does"
 )]
-pub(crate) fn elapsed(
-    services: &ClockServices,
-    delta: TElapsed,
-    console_exception: *mut ConsoleException,
-) -> bool {
+pub(crate) fn elapsed(delta: TElapsed, console_exception: *mut ConsoleException) -> bool {
     native_assert!(delta == 1);
 
     if crate::session::game_mode() == GameMode::GM_MENU {
@@ -140,7 +137,7 @@ pub(crate) fn elapsed(
 
     // The original's three reads of the setting have no write to it or call between them.
     let minutes_per_calendar_year =
-        i32::from(services.shared().settings().minutes_per_calendar_year());
+        i32::from(settings_game().economy.minutes_per_calendar_year.get());
 
     // If calendar day progress is frozen, don't try to advance time.
     if minutes_per_calendar_year == CalendarTime::FROZEN_MINUTES_PER_YEAR {

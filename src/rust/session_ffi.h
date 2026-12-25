@@ -46,7 +46,6 @@ struct OpenTTDSessionServices {
 	const uint8_t *display_opt;
 	const AbstractFileType *file_to_saveload_abstract;
 	bool *is_network_server;
-	int32_t *newgame_starting_year;
 
 	void (*ask_survey)() noexcept OPENTTD_SERVICE_DEFAULT(ask_survey);
 	void (*autosave_frequency)(bool) noexcept OPENTTD_SERVICE_DEFAULT(autosave_frequency);
@@ -68,7 +67,6 @@ struct OpenTTDSessionServices {
 	void (*pause_query)(OpenTTDByteSpan, OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(pause_query);
 	void (*process_async_save)() noexcept OPENTTD_SERVICE_DEFAULT(process_async_save);
 	void (*publish_old_settings)() noexcept OPENTTD_SERVICE_DEFAULT(publish_old_settings);
-	void (*publish_settings)() noexcept OPENTTD_SERVICE_DEFAULT(publish_settings);
 	void (*rail_gui)() noexcept OPENTTD_SERVICE_DEFAULT(rail_gui);
 	void (*reinit_gui_after_toggle_elrail)(bool) noexcept OPENTTD_SERVICE_DEFAULT(reinit_gui_after_toggle_elrail);
 	void (*reset_file_mode)() noexcept OPENTTD_SERVICE_DEFAULT(reset_file_mode);

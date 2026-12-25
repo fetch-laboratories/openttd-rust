@@ -1,15 +1,34 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Shared settings records from `settings_type.h`.
-//! Canonical native allocations survive settings assignment. Raw field accesses are serialized by
-//! the game-state mutex and end before callbacks; values are reloaded at each source observation.
-//! Each `SettingAddresses` address names that canonical setting for the process.
+//! `settings_type.h`: the settings records and the game settings' storage.
+//!
+//! [`settings_game`] and [`settings_newgame`] are the process-wide objects `_settings_game` and
+//! `_settings_newgame`. C++ declares both and reads and writes their members in place, so every
+//! member either language can write is a [`Cell`], which has the layout of its content; only the
+//! nested records are plain. One read is one field-sized load at the point where the original
+//! reads the setting.
+//!
+//! **Contract.** The game-state mutex serializes every access. No reference to a cell's content
+//! outlives the statement that takes it. A link graph worker reads its job's copy.
+//!
+//! `_settings_client` is C++ storage until #1321's PR 1b: [`SettingAddresses`] holds the
+//! process-lifetime addresses of the client settings that Rust reads.
 use crate::cargo_type::CargoType;
 use crate::cargotype::{CargoClass, CargoClasses, cargo_spec_get};
-use crate::landscape_type::LandscapeType;
+use crate::command_type::CommandPauseLevel;
+use crate::economy_type::EconomyType;
+use crate::game_state::GameState;
+use crate::genworld::LandscapeGenerator;
+use crate::heightmap::HeightmapRotation;
+use crate::industrytype::NativeVec;
+use crate::landscape_type::{BorderFlags, LandscapeType};
 use crate::linkgraph_type::DistributionType;
 use crate::timer_game_calendar::CalendarYear;
 use crate::town_type::{TownCargoGenMode, TownFounding, TownLayout};
+use crate::trees::ExtraTreePlacement;
+use crate::vehicle_type::AccelerationModel;
 use crate::zoom_type::ZoomLevel;
+use std::cell::Cell;
+
 /// Native `SettingsProfile : uint8_t`: settings profiles and highscore tables. Every underlying
 /// byte remains valid.
 #[repr(transparent)]
@@ -25,87 +44,469 @@ crate::abi::shared_records! {
     fn abi_record;
     /// Canonical construction-rate settings, embedded in `ConstructionSettings`.
     "OpenTTDConstructionLimits" ["settings"] => pub struct ConstructionLimits {
-        pub terraform_per_64k_frames: u32,
-        pub terraform_frame_burst: u16,
-        pub clear_per_64k_frames: u32,
-        pub clear_frame_burst: u16,
-        pub tree_per_64k_frames: u32,
-        pub tree_frame_burst: u16,
-        pub build_object_per_64k_frames: u32,
-        pub build_object_frame_burst: u16,
+        /// How many tile heights may, over a long period, be terraformed per 65536 frames?
+        pub terraform_per_64k_frames: Cell<u32>,
+        /// How many tile heights may, over a short period, be terraformed?
+        pub terraform_frame_burst: Cell<u16>,
+        /// How many tiles may, over a long period, be cleared per 65536 frames?
+        pub clear_per_64k_frames: Cell<u32>,
+        /// How many tiles may, over a short period, be cleared?
+        pub clear_frame_burst: Cell<u16>,
+        /// How many trees may, over a long period, be planted per 65536 frames?
+        pub tree_per_64k_frames: Cell<u32>,
+        /// How many trees may, over a short period, be planted?
+        pub tree_frame_burst: Cell<u16>,
+        /// How many tiles may, over a long period, be purchased or have objects built on them
+        /// per 65536 frames?
+        pub build_object_per_64k_frames: Cell<u32>,
+        /// How many tiles may, over a short period, be purchased or have objects built on them?
+        pub build_object_frame_burst: Cell<u16>,
+    }
+    /// Settings related to the difficulty of the game.
+    "DifficultySettings" ["settings"] => pub struct DifficultySettings {
+        /// Unused value, used to load old savegames.
+        pub competitor_start_time: Cell<u8>,
+        /// Unused value, used to load old savegames.
+        pub competitor_intelligence: Cell<u8>,
+        /// The number of competitors (AIs).
+        pub max_no_competitors: Cell<u8>,
+        /// The interval (in minutes) between adding competitors.
+        pub competitors_interval: Cell<u16>,
+        /// The amount of towns.
+        pub number_towns: Cell<u8>,
+        /// The industry density. @see [`IndustryDensity`].
+        pub industry_density: Cell<IndustryDensity>,
+        /// The maximum initial loan.
+        pub max_loan: Cell<u32>,
+        /// Amount of interest (to pay over the loan).
+        pub initial_interest: Cell<u8>,
+        /// Amount of money spent on vehicle running cost.
+        pub vehicle_costs: Cell<u8>,
+        /// The speed at which the AI builds.
+        pub competitor_speed: Cell<u8>,
+        /// Likelihood of vehicles breaking down.
+        pub vehicle_breakdowns: Cell<u8>,
+        /// Payment multiplier for subsidized deliveries.
+        pub subsidy_multiplier: Cell<u8>,
+        /// Duration of subsidies.
+        pub subsidy_duration: Cell<u16>,
+        /// How expensive is building.
+        pub construction_cost: Cell<u8>,
+        /// The mountainousness of the landscape.
+        pub terrain_type: Cell<u8>,
+        /// The amount of seas/lakes.
+        pub quantity_sea_lakes: Cell<u8>,
+        /// How volatile is the economy.
+        pub economy: Cell<bool>,
+        /// Reversing at stations or not.
+        pub line_reverse_mode: Cell<bool>,
+        /// Are disasters enabled.
+        pub disasters: Cell<bool>,
+        /// Minimum required town ratings to be allowed to demolish stuff.
+        pub town_council_tolerance: Cell<u8>,
+        /// Whether spending money despite negative balance is allowed.
+        pub infinite_money: Cell<bool>,
+    }
+    /// Settings related to the creation of games.
+    "GameCreationSettings" ["settings"] => pub struct GameCreationSettings {
+        /// Noise seed for world generation.
+        pub generation_seed: Cell<u32>,
+        /// Starting date.
+        pub starting_year: Cell<CalendarYear> => "TimerGameCalendar::Year",
+        /// Scoring end date.
+        pub ending_year: Cell<CalendarYear> => "TimerGameCalendar::Year",
+        /// X size of map.
+        pub map_x: Cell<u8>,
+        /// Y size of map.
+        pub map_y: Cell<u8>,
+        /// The landscape generator.
+        pub land_generator: Cell<LandscapeGenerator>,
+        /// Distance oil refineries allowed from map edge.
+        pub oil_refinery_limit: Cell<u8>,
+        /// The configured snow line height (deduced from `snow_coverage`).
+        pub snow_line_height: Cell<u8>,
+        /// The amount of snow coverage on the map.
+        pub snow_coverage: Cell<u8>,
+        /// The amount of desert coverage on the map.
+        pub desert_coverage: Cell<u8>,
+        /// Highest mountain for heightmap (towards what it scales).
+        pub heightmap_height: Cell<u8>,
+        /// How rough is the terrain from 0-3.
+        pub tgen_smoothness: Cell<u8>,
+        /// The tree placer algorithm.
+        pub tree_placer: Cell<TreePlacer>,
+        /// Rotation director for the heightmap.
+        pub heightmap_rotation: Cell<HeightmapRotation>,
+        /// Land height a flat world gets in SE.
+        pub se_flat_world_height: Cell<u8>,
+        /// The town name generator used for town names.
+        pub town_name: Cell<u8>,
+        /// The landscape we're currently in.
+        pub landscape: Cell<LandscapeType> => "LandscapeType",
+        /// Bitset of the borders that are water.
+        pub water_borders: Cell<BorderFlags> => "BorderFlags",
+        /// Presets for map border options.
+        pub water_border_presets: Cell<u8> => "BorderFlagPresets",
+        /// Manually entered number of towns.
+        pub custom_town_number: Cell<u16>,
+        /// Manually entered number of industries.
+        pub custom_industry_number: Cell<u16>,
+        /// Variety level applied to TGP.
+        pub variety: Cell<u8>,
+        /// Manually entered height for TGP to aim for.
+        pub custom_terrain_type: Cell<u8>,
+        /// Manually entered percentage of water in the map.
+        pub custom_sea_level: Cell<u8>,
+        /// The minimum river length.
+        pub min_river_length: Cell<u8>,
+        /// The amount of randomicity for the route finding.
+        pub river_route_random: Cell<u8>,
+        /// The amount of rivers.
+        pub amount_of_rivers: Cell<u8>,
+    }
+    /// Settings related to construction in-game.
+    "ConstructionSettings" ["settings"] => pub struct ConstructionSettings {
+        /// The maximum allowed heightlevel.
+        pub map_height_limit: Cell<u8>,
+        /// Allow building on slopes.
+        pub build_on_slopes: Cell<bool>,
+        /// Allow terraforming under things.
+        pub autoslope: Cell<bool>,
+        /// Maximum length of bridges.
+        pub max_bridge_length: Cell<u16>,
+        /// Maximum height of bridges.
+        pub max_bridge_height: Cell<u8>,
+        /// Maximum length of tunnels.
+        pub max_tunnel_length: Cell<u16>,
+        /// Show signals on left / driving / right side.
+        pub train_signal_side: Cell<u8>,
+        /// Extra dynamite.
+        pub extra_dynamite: Cell<bool>,
+        /// Allow building of drive-through road stops on town owned roads.
+        pub road_stop_on_town_road: Cell<bool>,
+        /// Allow building of drive-through road stops on roads owned by competitors.
+        pub road_stop_on_competitor_road: Cell<bool>,
+        /// Allow building of level crossings with competitor roads or rails.
+        pub crossing_with_competitor: Cell<bool>,
+        /// Type of (raw) industry construction (none, "normal", prospecting).
+        pub raw_industry_construction: Cell<u8>,
+        /// The amount of flat land around an industry.
+        pub industry_platform: Cell<u8>,
+        /// Allow terraforming the tiles at the map edges.
+        pub freeform_edges: Cell<bool>,
+        /// (dis)allow building extra trees in-game.
+        pub extra_tree_placement: Cell<ExtraTreePlacement>,
+        /// Level/amount of commands that can't be executed while paused.
+        pub command_pause_level: Cell<CommandPauseLevel> => "CommandPauseLevel",
+        /// The limits on construction by companies.
+        pub limits: ConstructionLimits,
+    }
+    /// Settings related to the AI.
+    #[expect(
+        clippy::struct_field_names,
+        reason = "the original's member names, which the C++ declaration and the setting tables use"
+    )]
+    "AISettings" ["settings"] => pub struct AISettings {
+        /// So we allow AIs in multiplayer.
+        pub ai_in_multiplayer: Cell<bool>,
+        /// Disable types for AI.
+        pub ai_disable_veh_train: Cell<bool>,
+        /// Disable types for AI.
+        pub ai_disable_veh_roadveh: Cell<bool>,
+        /// Disable types for AI.
+        pub ai_disable_veh_aircraft: Cell<bool>,
+        /// Disable types for AI.
+        pub ai_disable_veh_ship: Cell<bool>,
+    }
+    /// Settings related to scripts.
+    "ScriptSettings" ["settings"] => pub struct ScriptSettings {
+        /// Max opcode calls till scripts will suspend.
+        pub script_max_opcode_till_suspend: Cell<u32>,
+        /// Limit on memory a single script instance may have allocated.
+        pub script_max_memory_megabytes: Cell<u32>,
+    }
+    /// Settings related to the yet another pathfinder.
+    "YAPFSettings" ["settings"] => pub struct YAPFSettings {
+        /// Stop path-finding when this number of nodes visited.
+        pub max_search_nodes: Cell<u32>,
+        /// What is the maximum penalty that may be endured for going to a depot.
+        pub maximum_go_to_depot_penalty: Cell<u32>,
+        /// Penalty for up-hill slope.
+        pub road_slope_penalty: Cell<u32>,
+        /// Penalty for curves.
+        pub road_curve_penalty: Cell<u32>,
+        /// Penalty for level crossing.
+        pub road_crossing_penalty: Cell<u32>,
+        /// Penalty for going through a drive-through road stop.
+        pub road_stop_penalty: Cell<u32>,
+        /// Penalty multiplied by the fill percentage of a drive-through road stop.
+        pub road_stop_occupied_penalty: Cell<u32>,
+        /// Penalty multiplied by the fill percentage of a road bay.
+        pub road_stop_bay_occupied_penalty: Cell<u32>,
+        /// Treat first red two-way signal as dead end.
+        pub rail_firstred_twoway_eol: Cell<bool>,
+        /// Penalty for first red signal.
+        pub rail_firstred_penalty: Cell<u32>,
+        /// Penalty for first red exit signal.
+        pub rail_firstred_exit_penalty: Cell<u32>,
+        /// Penalty for last red signal.
+        pub rail_lastred_penalty: Cell<u32>,
+        /// Penalty for last red exit signal.
+        pub rail_lastred_exit_penalty: Cell<u32>,
+        /// Penalty for non-target station tile.
+        pub rail_station_penalty: Cell<u32>,
+        /// Penalty for up-hill slope.
+        pub rail_slope_penalty: Cell<u32>,
+        /// Penalty for curve.
+        pub rail_curve45_penalty: Cell<u32>,
+        /// Penalty for 90-deg curve.
+        pub rail_curve90_penalty: Cell<u32>,
+        /// Penalty for reversing in the depot.
+        pub rail_depot_reverse_penalty: Cell<u32>,
+        /// Penalty for level crossing.
+        pub rail_crossing_penalty: Cell<u32>,
+        /// Max. number of signals taken into consideration in look-ahead load balancer.
+        pub rail_look_ahead_max_signals: Cell<u32>,
+        /// Constant in polynomial penalty function.
+        pub rail_look_ahead_signal_p0: Cell<i32>,
+        /// Constant in polynomial penalty function.
+        pub rail_look_ahead_signal_p1: Cell<i32>,
+        /// Constant in polynomial penalty function.
+        pub rail_look_ahead_signal_p2: Cell<i32>,
+        /// Penalty for crossing a reserved tile.
+        pub rail_pbs_cross_penalty: Cell<u32>,
+        /// Penalty for crossing a reserved station tile.
+        pub rail_pbs_station_penalty: Cell<u32>,
+        /// Penalty for passing a pbs signal from the backside.
+        pub rail_pbs_signal_back_penalty: Cell<u32>,
+        /// Penalty for passing a double slip switch.
+        pub rail_doubleslip_penalty: Cell<u32>,
+        /// Penalty for longer station platform than train.
+        pub rail_longer_platform_penalty: Cell<u32>,
+        /// Penalty for longer station platform than train (per tile).
+        pub rail_longer_platform_per_tile_penalty: Cell<u32>,
+        /// Penalty for shorter station platform than train.
+        pub rail_shorter_platform_penalty: Cell<u32>,
+        /// Penalty for shorter station platform than train (per tile).
+        pub rail_shorter_platform_per_tile_penalty: Cell<u32>,
+        /// Penalty for 45-deg curve for ships.
+        pub ship_curve45_penalty: Cell<u32>,
+        /// Penalty for 90-deg curve for ships.
+        pub ship_curve90_penalty: Cell<u32>,
+    }
+    /// Settings related to all pathfinders.
+    "PathfinderSettings" ["settings"] => pub struct PathfinderSettings {
+        /// Buggy road vehicle queueing.
+        pub roadveh_queue: Cell<bool>,
+        /// Forbid trains to make 90 deg turns.
+        pub forbid_90_deg: Cell<bool>,
+        /// Whether to reverse at signals at all.
+        pub reverse_at_signals: Cell<bool>,
+        /// Waitingtime in days before a oneway signal.
+        pub wait_oneway_signal: Cell<u8>,
+        /// Waitingtime in days before a twoway signal.
+        pub wait_twoway_signal: Cell<u8>,
+        /// Always reserve paths regardless of signal type.
+        pub reserve_paths: Cell<bool>,
+        /// How long to wait for a path reservation.
+        pub wait_for_pbs_path: Cell<u8>,
+        /// Ticks between checks for a free path.
+        pub path_backoff_interval: Cell<u8>,
+        /// Pathfinder settings for the yet another pathfinder.
+        pub yapf: YAPFSettings,
+    }
+    /// Settings related to orders.
+    "OrderSettings" ["settings"] => pub struct OrderSettings {
+        /// Improved loading algorithm.
+        pub improved_load: Cell<bool>,
+        /// Load vehicles gradually.
+        pub gradual_loading: Cell<bool>,
+        /// Only send the goods to station if a train has been there.
+        pub selectgoods: Cell<bool>,
+        /// Don't send vehicles to depot when breakdowns are disabled.
+        pub no_servicing_if_no_breakdowns: Cell<bool>,
+        /// Service helicopters at helipads automatically (no need to send to depot).
+        pub serviceathelipad: Cell<bool>,
+        /// Make trains longer than the station load more slowly.
+        pub station_length_loading_penalty: Cell<bool>,
+    }
+    /// Settings related to vehicles.
+    "VehicleSettings" ["settings"] => pub struct VehicleSettings {
+        /// Maximum length for trains.
+        pub max_train_length: Cell<u8>,
+        /// Amount of smoke/sparks locomotives produce.
+        pub smoke_amount: Cell<u8>,
+        /// Realistic acceleration for trains.
+        pub train_acceleration_model: Cell<AccelerationModel>,
+        /// Realistic acceleration for road vehicles.
+        pub roadveh_acceleration_model: Cell<AccelerationModel>,
+        /// Steepness of hills for trains when using realistic acceleration.
+        pub train_slope_steepness: Cell<u8>,
+        /// Steepness of hills for road vehicles when using realistic acceleration.
+        pub roadveh_slope_steepness: Cell<u8>,
+        /// Enable wagon speed limits.
+        pub wagon_speed_limits: Cell<bool>,
+        /// When true, the elrails are disabled.
+        pub disable_elrails: Cell<bool>,
+        /// Max trains in game per company.
+        pub max_trains: Cell<u16> => "UnitID",
+        /// Max trucks in game per company.
+        pub max_roadveh: Cell<u16> => "UnitID",
+        /// Max planes in game per company.
+        pub max_aircraft: Cell<u16> => "UnitID",
+        /// Max ships in game per company.
+        pub max_ships: Cell<u16> => "UnitID",
+        /// Divisor for speed of aircraft.
+        pub plane_speed: Cell<u8>,
+        /// Value to multiply the weight of cargo by.
+        pub freight_trains: Cell<u8>,
+        /// Enable dynamic allocation of engine data.
+        pub dynamic_engines: Cell<bool>,
+        /// Never expire vehicles.
+        pub never_expire_vehicles: Cell<bool>,
+        /// Extend vehicle life by this many years.
+        pub extend_vehicle_life: Cell<u8>,
+        /// The side of the road vehicles drive on.
+        pub road_side: Cell<u8>,
+        /// Number of plane crashes, 0 = none, 1 = reduced, 2 = normal.
+        pub plane_crashes: Cell<u8>,
+    }
+    /// Settings related to the economy.
+    "EconomySettings" ["settings"] => pub struct EconomySettings {
+        /// Disable inflation.
+        pub inflation: Cell<bool>,
+        /// Enable bribing the local authority.
+        pub bribe: Cell<bool>,
+        /// Economy type (original/smooth/frozen).
+        pub r#type: Cell<EconomyType> => "EconomyType",
+        /// Percentage of leg payment to virtually pay in feeder systems.
+        pub feeder_payment_share: Cell<u8>,
+        /// Distance for town local authority, default 20.
+        pub dist_local_authority: Cell<u8>,
+        /// Allow buying exclusive rights.
+        pub exclusive_rights: Cell<bool>,
+        /// Allow funding new buildings.
+        pub fund_buildings: Cell<bool>,
+        /// Allow funding local road reconstruction.
+        pub fund_roads: Cell<bool>,
+        /// Allow giving other companies money.
+        pub give_money: Cell<bool>,
+        /// Roadworks remove unnecessary `RoadBits`.
+        pub mod_road_rebuild: Cell<bool>,
+        /// Allow many industries of the same type per town.
+        pub multiple_industry_per_town: Cell<bool>,
+        /// Town growth rate.
+        pub town_growth_rate: Cell<u8>,
+        /// The number of cities to build. These start off larger and grow twice as fast.
+        pub larger_towns: Cell<u8>,
+        /// Multiplier for the initial size of the cities compared to towns.
+        pub initial_city_size: Cell<u8>,
+        /// Select town layout, @see [`TownLayout`].
+        pub town_layout: Cell<TownLayout> => "TownLayout",
+        /// Algorithm for generating cargo from houses, @see [`TownCargoGenMode`].
+        pub town_cargogen_mode: Cell<TownCargoGenMode> => "TownCargoGenMode",
+        /// Towns are allowed to build roads (always allowed when generating world / in SE).
+        pub allow_town_roads: Cell<bool>,
+        /// Town founding.
+        pub found_town: Cell<TownFounding> => "TownFounding",
+        /// Players are allowed to place town houses.
+        pub place_houses: Cell<PlaceHouses> => "PlaceHouses",
+        /// Build new airports when the town noise level is still within accepted limits.
+        pub station_noise_level: Cell<bool>,
+        /// Population to base decision on noise evaluation (@see `town_council_tolerance`).
+        pub town_noise_population: [Cell<u16>; 4],
+        /// Towns are allowed to build level crossings.
+        pub allow_town_level_crossings: Cell<bool>,
+        /// Enable monthly maintenance fee for owner infrastructure.
+        pub infrastructure_maintenance: Cell<bool>,
+        /// Time units to use for the game economy, either calendar or wallclock.
+        pub timekeeping_units: Cell<TimekeepingUnits> => "TimekeepingUnits",
+        /// Minutes per calendar year. Special value 0 means that calendar time is frozen.
+        pub minutes_per_calendar_year: Cell<u16>,
+        /// Scale cargo production of towns by this percentage.
+        pub town_cargo_scale: Cell<u16>,
+        /// Scale cargo production of industries by this percentage.
+        pub industry_cargo_scale: Cell<u16>,
+    }
+    /// Settings related to stations.
+    "StationSettings" ["settings"] => pub struct StationSettings {
+        /// Different-size catchment areas.
+        pub modified_catchment: Cell<bool>,
+        /// Company stations can serve industries with attached neutral stations.
+        pub serve_neutral_industries: Cell<bool>,
+        /// Allow to join non-adjacent stations.
+        pub distant_join_stations: Cell<bool>,
+        /// Never expire airports.
+        pub never_expire_airports: Cell<bool>,
+        /// Amount a station may spread.
+        pub station_spread: Cell<u8>,
+    }
+    /// Settings related to currency/unit systems.
+    "LocaleSettings" ["settings"] => pub struct LocaleSettings {
+        /// Currency we currently use.
+        pub currency: Cell<u8>,
+        /// Unit system for velocity of trains and road vehicles.
+        pub units_velocity: Cell<u8>,
+        /// Unit system for velocity of ships and aircraft.
+        pub units_velocity_nautical: Cell<u8>,
+        /// Unit system for power.
+        pub units_power: Cell<u8>,
+        /// Unit system for weight.
+        pub units_weight: Cell<u8>,
+        /// Unit system for volume.
+        pub units_volume: Cell<u8>,
+        /// Unit system for force.
+        pub units_force: Cell<u8>,
+        /// Unit system for height.
+        pub units_height: Cell<u8>,
+        /// Thousand separator for non-currencies.
+        pub digit_group_separator: Cell<NativeVec<u8>> => "RustVector<uint8_t>",
+        /// Thousand separator for currencies.
+        pub digit_group_separator_currency: Cell<NativeVec<u8>> => "RustVector<uint8_t>",
+        /// Decimal separator.
+        pub digit_decimal_separator: Cell<NativeVec<u8>> => "RustVector<uint8_t>",
+    }
+    /// All settings together for the game.
+    "GameSettings" ["settings"] => pub struct GameSettings {
+        /// Settings related to the difficulty.
+        pub difficulty: DifficultySettings,
+        /// Settings used during the creation of a game (map).
+        pub game_creation: GameCreationSettings,
+        /// Construction of things in-game.
+        pub construction: ConstructionSettings,
+        /// What may the AI do?
+        pub ai: AISettings,
+        /// Settings for scripts.
+        pub script: ScriptSettings,
+        /// Settings for all pathfinders.
+        pub pf: PathfinderSettings,
+        /// Settings related to orders.
+        pub order: OrderSettings,
+        /// Options for vehicles.
+        pub vehicle: VehicleSettings,
+        /// Settings to change the economy.
+        pub economy: EconomySettings,
+        /// Settings for link graph calculations.
+        pub linkgraph: Cell<LinkGraphSettings>,
+        /// Settings related to station management.
+        pub station: StationSettings,
+        /// Settings related to used currency/unit system in the current game.
+        pub locale: LocaleSettings,
     }
     /// Process-lifetime addresses of canonical settings, shared by simulation owners.
     "OpenTTDSettingAddresses" ["setting_addresses"] => pub struct SettingAddresses {
         pub ai_developer_tools: *const bool,
-        pub ai_disable_veh_aircraft: *const bool,
-        pub ai_disable_veh_roadveh: *const bool,
-        pub ai_disable_veh_ship: *const bool,
-        pub ai_disable_veh_train: *const bool,
-        pub ai_in_multiplayer: *const bool,
-        pub allow_town_level_crossings: *const bool,
-        pub allow_town_roads: *const bool,
         pub ambient: *const bool,
-        pub amount_of_rivers: *const u8,
-        pub autoslope: *const bool,
-        pub build_on_slopes: *const bool,
         pub bytes_per_frame: *const u16,
         pub bytes_per_frame_burst: *const u16,
-        pub command_pause_level: *const u8,
         pub commands_per_frame: *const u16,
         pub commands_per_frame_server: *const u16,
-        pub competitor_speed: *const u8,
-        pub competitors_interval: *const u16,
-        pub construction_cost: *const u8,
-        pub currency: *const u8,
-        pub custom_industry_number: *const u16,
-        pub custom_sea_level: *const u8,
-        pub custom_terrain_type: *const u8,
-        pub desert_coverage: *const u8,
         pub developer: *const u8,
-        pub disable_elrails: *const bool,
         pub disaster_sound: *const bool,
-        pub disasters: *const bool,
-        pub dist_local_authority: *const u8,
-        pub dynamic_engines: *const bool,
-        pub economy: *const bool,
-        pub economy_type: *const u8,
-        pub ending_year: *const i32,
-        pub extend_vehicle_life: *const u8,
-        pub extra_tree_placement: *const u8,
-        pub feeder_payment_share: *const u8,
-        pub forbid_90_deg: *const bool,
-        pub found_town: *const u8,
         pub frame_freq: *const u8,
-        pub freeform_edges: *const bool,
-        pub freight_trains: *const u8,
-        pub generation_seed: *const u32,
-        pub give_money: *const bool,
-        pub gradual_loading: *const bool,
-        pub heightmap_height: *const u8,
-        pub heightmap_rotation: *const u8,
-        pub improved_load: *const bool,
-        pub industry_cargo_scale: *const u16,
-        pub industry_density: *const u8,
-        pub industry_platform: *const u8,
-        pub infinite_money: *const bool,
-        pub inflation: *const bool,
-        pub infrastructure_maintenance: *const bool,
-        pub initial_interest: *const u8,
-        pub land_generator: *const u8,
-        pub landscape: *const u8,
         pub last_newgrf_count: *const u32,
-        pub larger_towns: *const u8,
-        pub limits: *const ConstructionLimits,
-        pub line_reverse_mode: *const bool,
-        pub linkgraph: *const LinkGraphSettings,
         pub loading_indicators: *const u8,
         pub lost_vehicle_warn: *const bool,
-        pub map_height_limit: *const u8,
-        pub map_x: *const u8,
-        pub map_y: *const u8,
-        pub max_aircraft: *const u16,
-        pub max_bridge_height: *const u8,
-        pub max_bridge_length: *const u16,
         pub max_clients: *const u8,
         pub max_commands_in_queue: *const u16,
         pub max_companies: *const u8,
@@ -113,143 +514,36 @@ crate::abi::shared_records! {
         pub max_init_time: *const u16,
         pub max_join_time: *const u16,
         pub max_lag_time: *const u16,
-        pub max_loan: *const u32,
-        pub max_no_competitors: *const u8,
         pub max_password_time: *const u16,
-        pub max_roadveh: *const u16,
-        pub max_search_nodes: *const u32,
-        pub max_ships: *const u16,
-        pub max_train_length: *const u8,
-        pub max_trains: *const u16,
-        pub max_tunnel_length: *const u16,
-        pub maximum_go_to_depot_penalty: *const u32,
         pub min_active_clients: *const u8,
-        pub min_river_length: *const u8,
-        pub minutes_per_calendar_year: *const u16,
-        pub modified_catchment: *const bool,
-        pub multiple_industry_per_town: *const bool,
-        pub never_expire_airports: *const bool,
-        pub never_expire_vehicles: *const bool,
         pub new_nonstop: *const bool,
         pub new_year: *const bool,
         pub newgrf_default_palette: *const u8,
-        pub no_servicing_if_no_breakdowns: *const bool,
-        pub number_towns: *const u8,
-        pub oil_refinery_limit: *const u8,
-        /// `_old_diff_level`: old difficulty level from old savegames.
-        pub old_diff_level: *const u8,
-        /// `_old_units`: old units from old savegames.
-        pub old_units: *const u8,
         pub old_vehicle_warn: *const bool,
         pub order_review_system: *const u8,
         pub participate_survey: *const u8,
-        pub path_backoff_interval: *const u8,
         pub pause_on_join: *const bool,
         pub pause_on_newgame: *const bool,
-        pub plane_crashes: *const u8,
-        pub plane_speed: *const u8,
         pub population_in_label: *const bool,
-        pub quantity_sea_lakes: *const u8,
-        pub rail_crossing_penalty: *const u32,
-        pub rail_curve45_penalty: *const u32,
-        pub rail_curve90_penalty: *const u32,
-        pub rail_depot_reverse_penalty: *const u32,
-        pub rail_doubleslip_penalty: *const u32,
-        pub rail_firstred_exit_penalty: *const u32,
-        pub rail_firstred_penalty: *const u32,
-        pub rail_firstred_twoway_eol: *const bool,
-        pub rail_lastred_exit_penalty: *const u32,
-        pub rail_lastred_penalty: *const u32,
-        pub rail_longer_platform_penalty: *const u32,
-        pub rail_longer_platform_per_tile_penalty: *const u32,
-        pub rail_look_ahead_max_signals: *const u32,
-        pub rail_look_ahead_signal_p0: *const i32,
-        pub rail_look_ahead_signal_p1: *const i32,
-        pub rail_look_ahead_signal_p2: *const i32,
-        pub rail_pbs_cross_penalty: *const u32,
-        pub rail_pbs_signal_back_penalty: *const u32,
-        pub rail_pbs_station_penalty: *const u32,
-        pub rail_shorter_platform_penalty: *const u32,
-        pub rail_shorter_platform_per_tile_penalty: *const u32,
-        pub rail_slope_penalty: *const u32,
-        pub rail_station_penalty: *const u32,
-        pub raw_industry_construction: *const u8,
-        pub recalc_interval: *const u16,
         pub reload_cfg: *const bool,
-        pub reserve_paths: *const bool,
-        pub reverse_at_signals: *const bool,
-        pub river_route_random: *const u8,
-        pub road_crossing_penalty: *const u32,
-        pub road_curve_penalty: *const u32,
-        pub road_side: *const u8,
-        pub road_slope_penalty: *const u32,
-        pub road_stop_bay_occupied_penalty: *const u32,
-        pub road_stop_occupied_penalty: *const u32,
-        pub road_stop_penalty: *const u32,
-        pub roadveh_acceleration_model: *const u8,
-        pub roadveh_queue: *const bool,
-        pub roadveh_slope_steepness: *const u8,
-        pub script_max_opcode_till_suspend: *const u32,
-        pub se_flat_world_height: *const u8,
-        pub selectgoods: *const bool,
         pub server_admin_port: *const u16,
         pub server_game_type: *const u8,
         pub server_port: *const u16,
-        pub service_at_helipad: *const bool,
         pub sg_full_load_any: *const bool,
         pub sg_new_nonstop: *const bool,
-        pub ship_curve45_penalty: *const u32,
-        pub ship_curve90_penalty: *const u32,
         pub show_date_in_logs: *const bool,
         pub show_finances: *const bool,
-        pub smoke_amount: *const u8,
-        pub snow_coverage: *const u8,
-        pub snow_line_height: *const u8,
         pub sprite_zoom_min: *const i8,
         pub starting_colour: *const u8,
         pub starting_colour_secondary: *const u8,
-        pub starting_year: *const i32,
-        pub station_noise_level: *const bool,
-        pub station_serve_neutral: *const bool,
-        pub subsidy_multiplier: *const u8,
         pub sync_freq: *const u16,
-        pub terrain_type: *const u8,
-        pub tgen_smoothness: *const u8,
-        pub timekeeping_units: *const u8,
-        pub town_cargo_scale: *const u16,
-        pub town_cargogen_mode: *const u8,
-        pub town_council_tolerance: *const u8,
-        pub town_growth_rate: *const u8,
-        pub town_layout: *const u8,
-        pub town_name: *const u8,
-        /// The four elements, indexed by `town_council_tolerance`.
-        pub town_noise_population: *const u16,
-        pub train_acceleration_model: *const u8,
-        pub train_signal_side: *const u8,
-        pub train_slope_steepness: *const u8,
-        pub tree_placer: *const u8,
-        pub units_force: *const u8,
-        pub units_height: *const u8,
-        pub units_power: *const u8,
-        pub units_velocity: *const u8,
-        pub units_velocity_nautical: *const u8,
-        pub units_volume: *const u8,
-        pub units_weight: *const u8,
-        pub variety: *const u8,
-        pub vehicle_breakdowns: *const u8,
-        pub vehicle_costs: *const u8,
         pub vehicle_income_warn: *const bool,
-        pub wagon_speed_limits: *const bool,
-        pub wait_for_pbs_path: *const u8,
-        pub wait_oneway_signal: *const u8,
-        pub wait_twoway_signal: *const u8,
-        pub water_borders: *const u8,
         pub zoom_max: *const i8,
         pub zoom_min: *const i8,
     }
     /// `LinkGraphSettings`: settings related to link graph calculations, copied into each job.
     #[derive(Clone, Copy)]
-    "OpenTTDLinkGraphJobSettings" ["station_service"] => pub struct LinkGraphSettings {
+    "OpenTTDLinkGraphJobSettings" ["linkgraph_settings"] => pub struct LinkGraphSettings {
         /// Time (in days) for recalculating each link graph component.
         pub recalc_time: u16,
         /// Time (in days) between subsequent checks for link graphs to be calculated.
@@ -274,46 +568,171 @@ crate::abi::shared_records! {
     }
 }
 
-#[expect(
-    unsafe_code,
-    reason = "field-sized loads of the settings, which C++ also reaches"
-)]
 impl LinkGraphSettings {
     /// `LinkGraphSettings::GetDistributionType`, over the classes of the cargo as the caller
     /// observed them: `IsCargoInClass` tests the cargo's classes.
-    pub(crate) fn get_distribution_type(&self, classes: CargoClasses) -> DistributionType {
-        // SAFETY: The reference is a live record.
-        unsafe { Self::distribution_type_at(self, classes) }
+    pub(crate) fn get_distribution_type(self, classes: CargoClasses) -> DistributionType {
+        if classes.any(CargoClasses::from_element(CargoClass::Passengers)) {
+            return self.distribution_pax;
+        }
+        if classes.any(CargoClasses::from_element(CargoClass::Mail)) {
+            return self.distribution_mail;
+        }
+        if classes.any(CargoClasses::from_element(CargoClass::Armoured)) {
+            return self.distribution_armoured;
+        }
+        self.distribution_default
+    }
+}
+
+/// The current settings for this game: `_settings_game`, which C++ also reads and writes.
+#[expect(unsafe_code, reason = "exports the storage under its C++ name")]
+#[unsafe(export_name = "_settings_game")]
+static SETTINGS_GAME: GameState<GameSettings> = GameState::new(GameSettings::zeroed());
+/// The settings values that are used for new games and/or modified in config file:
+/// `_settings_newgame`.
+#[expect(unsafe_code, reason = "exports the storage under its C++ name")]
+#[unsafe(export_name = "_settings_newgame")]
+static SETTINGS_NEWGAME: GameState<GameSettings> = GameState::new(GameSettings::zeroed());
+/// Old units from old savegames.
+#[expect(unsafe_code, reason = "exports the storage under its C++ name")]
+#[unsafe(export_name = "_old_units")]
+static OLD_UNITS: GameState<Cell<u8>> = GameState::new(Cell::new(0));
+/// Old difficulty level from old savegames.
+#[expect(unsafe_code, reason = "exports the storage under its C++ name")]
+#[unsafe(export_name = "_old_diff_level")]
+static OLD_DIFF_LEVEL: GameState<Cell<u8>> = GameState::new(Cell::new(0));
+
+/// `_settings_game`.
+#[expect(unsafe_code, reason = "borrows the process-wide settings")]
+pub(crate) fn settings_game() -> &'static GameSettings {
+    // SAFETY: The module's contract: every member is in a `Cell`, so a shared reference permits
+    // the writes of both languages.
+    unsafe { &*SETTINGS_GAME.get() }
+}
+/// `_settings_newgame`.
+#[expect(unsafe_code, reason = "borrows the process-wide settings")]
+pub(crate) fn settings_newgame() -> &'static GameSettings {
+    // SAFETY: As `settings_game`.
+    unsafe { &*SETTINGS_NEWGAME.get() }
+}
+/// `_old_diff_level`.
+#[expect(unsafe_code, reason = "borrows the process-wide value")]
+pub(crate) fn old_diff_level() -> &'static Cell<u8> {
+    // SAFETY: As `settings_game`.
+    unsafe { &*OLD_DIFF_LEVEL.get() }
+}
+/// `_old_units`.
+#[expect(unsafe_code, reason = "borrows the process-wide value")]
+pub(crate) fn old_units() -> &'static Cell<u8> {
+    // SAFETY: As `settings_game`.
+    unsafe { &*OLD_UNITS.get() }
+}
+
+impl GameSettings {
+    /// The value-initialized settings: zeroes, and strings without storage.
+    #[expect(unsafe_code, reason = "a zeroed record of integers and empty strings")]
+    const fn zeroed() -> Self {
+        // SAFETY: Zero is a value of every scalar member, and a vector of no elements and no
+        // capacity never uses its address.
+        unsafe { std::mem::MaybeUninit::zeroed().assume_init() }
     }
 
-    /// [`Self::get_distribution_type`] of the settings at `this`, by one field-sized load.
+    /// `linkgraph.GetDistributionType(cargo)`.
+    pub(crate) fn distribution_type(&self, cargo: CargoType) -> DistributionType {
+        self.linkgraph
+            .get()
+            .get_distribution_type(cargo_spec_get(cargo).classes())
+    }
+}
+
+/// `_settings_game = _settings_newgame`: copy the settings of the new game to the running game,
+/// each string into the running game's own storage.
+#[expect(unsafe_code, reason = "copies whole records of integers, and strings")]
+pub(crate) fn publish_newgame_settings() {
+    /// Copy a record without strings.
     ///
     /// # Safety
-    /// `this` is a live record.
-    unsafe fn distribution_type_at(this: *const Self, classes: CargoClasses) -> DistributionType {
+    /// `to` is a live record of another object than `from`, and no reference to it is live.
+    unsafe fn copy<T>(to: *mut T, from: &T) {
+        const { assert!(!std::mem::needs_drop::<T>()) };
         // SAFETY: The caller's contract.
+        unsafe { to.copy_from_nonoverlapping(from, 1) };
+    }
+    let GameSettings {
+        difficulty,
+        game_creation,
+        construction,
+        ai,
+        script,
+        pf,
+        order,
+        vehicle,
+        economy,
+        linkgraph,
+        station,
+        locale: from,
+    } = settings_newgame();
+    let to = SETTINGS_GAME.get();
+    // SAFETY: The static lives for the process, and is reached through its own address: a pointer
+    // from a shared reference may write the cells, but not the padding between them.
+    unsafe {
+        copy(&raw mut (*to).difficulty, difficulty);
+        copy(&raw mut (*to).game_creation, game_creation);
+        copy(&raw mut (*to).construction, construction);
+        copy(&raw mut (*to).ai, ai);
+        copy(&raw mut (*to).script, script);
+        copy(&raw mut (*to).pf, pf);
+        copy(&raw mut (*to).order, order);
+        copy(&raw mut (*to).vehicle, vehicle);
+        copy(&raw mut (*to).economy, economy);
+        copy(&raw mut (*to).linkgraph, linkgraph);
+        copy(&raw mut (*to).station, station);
+    }
+    let LocaleSettings {
+        currency,
+        units_velocity,
+        units_velocity_nautical,
+        units_power,
+        units_weight,
+        units_volume,
+        units_force,
+        units_height,
+        digit_group_separator,
+        digit_group_separator_currency,
+        digit_decimal_separator,
+    } = &settings_game().locale;
+    currency.set(from.currency.get());
+    units_velocity.set(from.units_velocity.get());
+    units_velocity_nautical.set(from.units_velocity_nautical.get());
+    units_power.set(from.units_power.get());
+    units_weight.set(from.units_weight.get());
+    units_volume.set(from.units_volume.get());
+    units_force.set(from.units_force.get());
+    units_height.set(from.units_height.get());
+    for (to, from) in [
+        (digit_group_separator, &from.digit_group_separator),
+        (
+            digit_group_separator_currency,
+            &from.digit_group_separator_currency,
+        ),
+        (digit_decimal_separator, &from.digit_decimal_separator),
+    ] {
+        // SAFETY: Two live strings of different objects, each owning its storage.
         unsafe {
-            if classes.any(CargoClasses::from_element(CargoClass::Passengers)) {
-                return (*this).distribution_pax;
-            }
-            if classes.any(CargoClasses::from_element(CargoClass::Mail)) {
-                return (*this).distribution_mail;
-            }
-            if classes.any(CargoClasses::from_element(CargoClass::Armoured)) {
-                return (*this).distribution_armoured;
-            }
-            (*this).distribution_default
+            let (text, size) = NativeVec::raw_parts(from.as_ptr());
+            NativeVec::assign(to.as_ptr(), text, size);
         }
     }
 }
 
-crate::abi::layouts! {
-    fn abi_layout;
-    "LinkGraphSettings" ["station_service"] => LinkGraphSettings {
-        recalc_time, recalc_interval, distribution_pax, distribution_mail,
-        distribution_armoured, distribution_default, accuracy, demand_size,
-        demand_distance, short_path_saturation,
-    };
+/// Free the strings of a `GameSettings` that C++ holds in a local variable.
+#[expect(unsafe_code, reason = "an export for the C++ facade")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_game_settings_free_strings(settings: &GameSettings) {
+    settings.locale.digit_group_separator.take();
+    settings.locale.digit_group_separator_currency.take();
+    settings.locale.digit_decimal_separator.take();
 }
 
 #[allow(
@@ -321,26 +740,6 @@ crate::abi::layouts! {
     reason = "Field-sized loads and stores through the process-lifetime setting addresses"
 )]
 impl SettingAddresses {
-    /// `_settings_game.vehicle.roadveh_acceleration_model`; one field-sized load.
-    pub(crate) fn roadveh_acceleration_model(&self) -> crate::vehicle_type::AccelerationModel {
-        // SAFETY: The catalog addresses the process-wide setting, serialized by the
-        // game-state mutex.
-        crate::vehicle_type::AccelerationModel::from_underlying(unsafe {
-            self.roadveh_acceleration_model.read()
-        })
-    }
-    /// `_settings_game.economy.minutes_per_calendar_year`; one field-sized load.
-    pub(crate) fn minutes_per_calendar_year(&self) -> u16 {
-        // SAFETY: The catalog names the canonical setting for the process.
-        unsafe { self.minutes_per_calendar_year.read() }
-    }
-    /// `_settings_game.economy.minutes_per_calendar_year = minutes`; one field-sized store, as
-    /// `set_snow_line_height`.
-    pub(crate) fn set_minutes_per_calendar_year(&self, minutes: u16) {
-        // SAFETY: The catalog addresses the process-wide setting, serialized by the
-        // game-state mutex; no reference to the setting is live.
-        unsafe { self.minutes_per_calendar_year.cast_mut().write(minutes) }
-    }
     /// `_settings_client.gui.sprite_zoom_min`: maximum zoom level at which higher-resolution
     /// alternative sprites will be used (if available) instead of scaling a lower resolution sprite.
     /// One field-sized load.
@@ -358,520 +757,199 @@ impl SettingAddresses {
         // SAFETY: The catalog names the canonical setting for the process.
         ZoomLevel::from_underlying(unsafe { self.zoom_min.read() })
     }
-    /// `_settings_game.economy.station_noise_level`; one field-sized load.
-    pub(crate) fn station_noise_level(&self) -> bool {
-        // SAFETY: The catalog names the canonical setting for the process.
-        unsafe { self.station_noise_level.read() }
-    }
 
+    /// `_settings_client.gui.developer`; one field-sized load.
+    pub(crate) fn developer(&self) -> u8 {
+        // SAFETY: As `ambient`.
+        unsafe { self.developer.read() }
+    }
+    /// `_settings_client.gui.show_date_in_logs`; one field-sized load.
+    pub(crate) fn show_date_in_logs(&self) -> bool {
+        // SAFETY: As `ambient`.
+        unsafe { self.show_date_in_logs.read() }
+    }
+    /// `_settings_client.gui.last_newgrf_count = value`; one field-sized store.
+    pub(crate) fn set_last_newgrf_count(&self, value: u32) {
+        // SAFETY: As `ambient`; the setting is a mutable C++ object.
+        unsafe { self.last_newgrf_count.cast_mut().write(value) };
+    }
     /// `_settings_client.sound.ambient`; one field-sized load.
     pub(crate) fn ambient(&self) -> bool {
         // SAFETY: The catalog addresses the process-wide setting, serialized by the
         // game-state mutex.
         unsafe { self.ambient.read() }
     }
-    /// `_settings_game.vehicle.road_side`; one field-sized load.
-    pub(crate) fn road_side(&self) -> u8 {
-        // SAFETY: The catalog addresses the process-wide setting, serialized by the
-        // game-state mutex.
-        unsafe { self.road_side.read() }
-    }
-    /// `_settings_game.game_creation.landscape`; one field-sized load.
-    pub(crate) fn landscape(&self) -> LandscapeType {
-        // SAFETY: As `road_side`.
-        LandscapeType::from_underlying(unsafe { self.landscape.read() })
-    }
-    /// `_settings_game.difficulty.disasters`; one field-sized load.
-    pub(crate) fn disasters(&self) -> bool {
-        // SAFETY: As `road_side`.
-        unsafe { self.disasters.read() }
-    }
-    /// `_settings_game.order.no_servicing_if_no_breakdowns`; one field-sized load.
-    pub(crate) fn no_servicing_if_no_breakdowns(&self) -> bool {
-        // SAFETY: As `road_side`.
-        unsafe { self.no_servicing_if_no_breakdowns.read() }
-    }
-    /// `_settings_game.order.gradual_loading`; one field-sized load.
-    #[expect(
-        unsafe_code,
-        reason = "a field-sized load through the setting's address"
-    )]
-    pub(crate) fn gradual_loading(&self) -> bool {
-        // SAFETY: As `road_side`.
-        unsafe { self.gradual_loading.read() }
-    }
-    /// `_settings_game.order.improved_load`; one field-sized load.
-    #[expect(
-        unsafe_code,
-        reason = "a field-sized load through the setting's address"
-    )]
-    pub(crate) fn improved_load(&self) -> bool {
-        // SAFETY: As `road_side`.
-        unsafe { self.improved_load.read() }
-    }
-    /// `_settings_game.vehicle.freight_trains`; one field-sized load.
-    pub(crate) fn freight_trains(&self) -> u8 {
-        // SAFETY: As `road_side`.
-        unsafe { self.freight_trains.read() }
-    }
-    /// `_settings_game.linkgraph.GetDistributionType(cargo)`; one field-sized load of the
-    /// cargo's classes and one of the setting they select.
-    pub(crate) fn distribution_type(&self, cargo: CargoType) -> DistributionType {
-        // SAFETY: As `road_side`.
-        unsafe {
-            LinkGraphSettings::distribution_type_at(self.linkgraph, cargo_spec_get(cargo).classes())
-        }
-    }
     /// `_settings_client.gui.loading_indicators`; one field-sized load.
     pub(crate) fn loading_indicators(&self) -> u8 {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         unsafe { self.loading_indicators.read() }
     }
     /// `_settings_client.gui.lost_vehicle_warn`; one field-sized load.
     pub(crate) fn lost_vehicle_warn(&self) -> bool {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         unsafe { self.lost_vehicle_warn.read() }
     }
     /// `_settings_client.gui.vehicle_income_warn`; one field-sized load.
     pub(crate) fn vehicle_income_warn(&self) -> bool {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         unsafe { self.vehicle_income_warn.read() }
     }
     /// `_settings_client.gui.newgrf_default_palette`; one field-sized load.
     pub(crate) fn newgrf_default_palette(&self) -> u8 {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         unsafe { self.newgrf_default_palette.read() }
     }
     /// `_settings_client.gui.new_nonstop`: ttdpatch compatible nonstop handling. One field-sized load.
     pub(crate) fn new_nonstop(&self) -> bool {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         unsafe { self.new_nonstop.read() }
     }
     /// `_settings_client.gui.sg_full_load_any`: new full load calculation, any cargo must be full read from pre v93 savegames. One field-sized load.
     pub(crate) fn sg_full_load_any(&self) -> bool {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         unsafe { self.sg_full_load_any.read() }
     }
     /// `_settings_client.gui.sg_new_nonstop`: ttdpatch compatible nonstop handling read from pre v93 savegames. One field-sized load.
     pub(crate) fn sg_new_nonstop(&self) -> bool {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         unsafe { self.sg_new_nonstop.read() }
     }
     /// `_settings_client.gui.old_vehicle_warn`; one field-sized load.
     pub(crate) fn old_vehicle_warn(&self) -> bool {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         unsafe { self.old_vehicle_warn.read() }
-    }
-    /// `_settings_game.vehicle.smoke_amount`; one field-sized load.
-    pub(crate) fn smoke_amount(&self) -> u8 {
-        // SAFETY: As `road_side`.
-        unsafe { self.smoke_amount.read() }
-    }
-    /// `_settings_game.difficulty.vehicle_breakdowns`; one field-sized load.
-    pub(crate) fn vehicle_breakdowns(&self) -> u8 {
-        // SAFETY: As `road_side`.
-        unsafe { self.vehicle_breakdowns.read() }
-    }
-    /// `_settings_game.economy.feeder_payment_share`; one field-sized load.
-    pub(crate) fn feeder_payment_share(&self) -> u8 {
-        // SAFETY: As `road_side`.
-        unsafe { self.feeder_payment_share.read() }
-    }
-    /// `_settings_game.vehicle.dynamic_engines`; one field-sized load.
-    pub(crate) fn dynamic_engines(&self) -> bool {
-        // SAFETY: As `road_side`.
-        unsafe { self.dynamic_engines.read() }
-    }
-    /// `_settings_game.vehicle.disable_elrails`; one field-sized load.
-    pub(crate) fn disable_elrails(&self) -> bool {
-        // SAFETY: As `road_side`.
-        unsafe { self.disable_elrails.read() }
-    }
-    /// `_settings_game.construction.map_height_limit`; one field-sized load.
-    pub(crate) fn map_height_limit(&self) -> u8 {
-        // SAFETY: As `road_side`.
-        unsafe { self.map_height_limit.read() }
-    }
-    /// `_settings_game.construction.map_height_limit = height`; one field-sized store, as
-    /// `set_snow_line_height`.
-    pub(crate) fn set_map_height_limit(&self, height: u8) {
-        // SAFETY: The catalog addresses the process-wide setting, serialized by the
-        // game-state mutex; no reference to the setting is live.
-        unsafe { self.map_height_limit.cast_mut().write(height) }
-    }
-    /// `_settings_game.game_creation.custom_sea_level`; one field-sized load.
-    pub(crate) fn custom_sea_level(&self) -> u8 {
-        // SAFETY: As `road_side`.
-        unsafe { self.custom_sea_level.read() }
-    }
-    /// `_settings_game.game_creation.custom_terrain_type`; one field-sized load.
-    pub(crate) fn custom_terrain_type(&self) -> u8 {
-        // SAFETY: As `road_side`.
-        unsafe { self.custom_terrain_type.read() }
-    }
-    /// `_settings_game.construction.max_bridge_height`; one field-sized load.
-    pub(crate) fn max_bridge_height(&self) -> u8 {
-        // SAFETY: As `road_side`.
-        unsafe { self.max_bridge_height.read() }
-    }
-    /// `_settings_game.construction.max_bridge_length`; one field-sized load.
-    pub(crate) fn max_bridge_length(&self) -> u16 {
-        // SAFETY: As `road_side`.
-        unsafe { self.max_bridge_length.read() }
-    }
-    /// `_settings_game.construction.max_tunnel_length`; one field-sized load.
-    pub(crate) fn max_tunnel_length(&self) -> u16 {
-        // SAFETY: As `road_side`.
-        unsafe { self.max_tunnel_length.read() }
-    }
-    /// `_settings_game.construction.freeform_edges`; one field-sized load.
-    pub(crate) fn freeform_edges(&self) -> bool {
-        // SAFETY: As `road_side`.
-        unsafe { self.freeform_edges.read() }
-    }
-    /// `_settings_game.ai.ai_disable_veh_train`; one field-sized load.
-    pub(crate) fn ai_disable_veh_train(&self) -> bool {
-        // SAFETY: As `road_side`.
-        unsafe { self.ai_disable_veh_train.read() }
-    }
-    /// `_settings_game.ai.ai_disable_veh_roadveh`; one field-sized load.
-    pub(crate) fn ai_disable_veh_roadveh(&self) -> bool {
-        // SAFETY: As `road_side`.
-        unsafe { self.ai_disable_veh_roadveh.read() }
-    }
-    /// `_settings_game.ai.ai_disable_veh_ship`; one field-sized load.
-    pub(crate) fn ai_disable_veh_ship(&self) -> bool {
-        // SAFETY: As `road_side`.
-        unsafe { self.ai_disable_veh_ship.read() }
     }
     /// `_settings_client.gui.ai_developer_tools`; one field-sized load.
     pub(crate) fn ai_developer_tools(&self) -> bool {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         unsafe { self.ai_developer_tools.read() }
-    }
-    /// `_settings_game.ai.ai_disable_veh_aircraft`; one field-sized load.
-    pub(crate) fn ai_disable_veh_aircraft(&self) -> bool {
-        // SAFETY: As `road_side`.
-        unsafe { self.ai_disable_veh_aircraft.read() }
-    }
-    /// `_settings_game.vehicle.max_trains`; one field-sized load.
-    pub(crate) fn max_trains(&self) -> u16 {
-        // SAFETY: As `road_side`.
-        unsafe { self.max_trains.read() }
-    }
-    /// `_settings_game.vehicle.max_roadveh`; one field-sized load.
-    pub(crate) fn max_roadveh(&self) -> u16 {
-        // SAFETY: As `road_side`.
-        unsafe { self.max_roadveh.read() }
-    }
-    /// `_settings_game.vehicle.max_ships`; one field-sized load.
-    pub(crate) fn max_ships(&self) -> u16 {
-        // SAFETY: As `road_side`.
-        unsafe { self.max_ships.read() }
-    }
-    /// `_settings_game.vehicle.max_aircraft`; one field-sized load.
-    pub(crate) fn max_aircraft(&self) -> u16 {
-        // SAFETY: As `road_side`.
-        unsafe { self.max_aircraft.read() }
-    }
-    /// `_settings_game.vehicle.never_expire_vehicles`; one field-sized load.
-    pub(crate) fn never_expire_vehicles(&self) -> bool {
-        // SAFETY: As `road_side`.
-        unsafe { self.never_expire_vehicles.read() }
-    }
-    /// `_settings_game.game_creation.starting_year`; one field-sized load.
-    pub(crate) fn starting_year(&self) -> crate::timer_game_calendar::CalendarYear {
-        // SAFETY: As `road_side`.
-        crate::timer_game_calendar::CalendarYear::from_base(unsafe { self.starting_year.read() })
-    }
-    /// `_settings_game.game_creation.generation_seed`; one field-sized load.
-    pub(crate) fn generation_seed(&self) -> u32 {
-        // SAFETY: As `road_side`.
-        unsafe { self.generation_seed.read() }
-    }
-    /// `_settings_game.game_creation.generation_seed = seed`; one field-sized store, as
-    /// `set_snow_line_height`.
-    pub(crate) fn set_generation_seed(&self, seed: u32) {
-        // SAFETY: The catalog addresses the process-wide setting, serialized by the
-        // game-state mutex; no reference to the setting is live.
-        unsafe { self.generation_seed.cast_mut().write(seed) }
-    }
-    /// `_settings_game.game_creation.map_x`; one field-sized load.
-    pub(crate) fn map_x(&self) -> u8 {
-        // SAFETY: As `road_side`.
-        unsafe { self.map_x.read() }
-    }
-    /// `_settings_game.game_creation.map_y`; one field-sized load.
-    pub(crate) fn map_y(&self) -> u8 {
-        // SAFETY: As `road_side`.
-        unsafe { self.map_y.read() }
     }
     /// `_settings_client.gui.pause_on_newgame`; one field-sized load.
     pub(crate) fn pause_on_newgame(&self) -> bool {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         unsafe { self.pause_on_newgame.read() }
     }
     /// `_settings_client.gui.starting_colour`; one field-sized load.
     pub(crate) fn starting_colour(&self) -> crate::gfx_type::Colours {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         crate::gfx_type::Colours::from_underlying(unsafe { self.starting_colour.read() })
     }
     /// `_settings_client.gui.starting_colour_secondary`; one field-sized load.
     pub(crate) fn starting_colour_secondary(&self) -> crate::gfx_type::Colours {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         crate::gfx_type::Colours::from_underlying(unsafe { self.starting_colour_secondary.read() })
     }
     /// `_settings_client.network.reload_cfg`; one field-sized load.
     pub(crate) fn reload_cfg(&self) -> bool {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         unsafe { self.reload_cfg.read() }
     }
     /// `_settings_client.network.participate_survey`; one field-sized load.
     pub(crate) fn participate_survey(&self) -> ParticipateSurvey {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         ParticipateSurvey(unsafe { self.participate_survey.read() })
     }
     /// `_settings_client.network.bytes_per_frame`: how many bytes may, over a long period, be received per frame? One field-sized load.
     pub(crate) fn bytes_per_frame(&self) -> u16 {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         unsafe { self.bytes_per_frame.read() }
     }
     /// `_settings_client.network.bytes_per_frame_burst`: how many bytes may, over a short period, be received? One field-sized load.
     pub(crate) fn bytes_per_frame_burst(&self) -> u16 {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         unsafe { self.bytes_per_frame_burst.read() }
     }
     /// `_settings_client.network.commands_per_frame`: how many commands may be sent each `frame_freq` frames? One field-sized load.
     pub(crate) fn commands_per_frame(&self) -> u16 {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         unsafe { self.commands_per_frame.read() }
     }
     /// `_settings_client.network.commands_per_frame_server`: how many commands may be sent each `frame_freq` frames? (server-originating commands) One field-sized load.
     pub(crate) fn commands_per_frame_server(&self) -> u16 {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         unsafe { self.commands_per_frame_server.read() }
     }
     /// `_settings_client.network.frame_freq`: how often do we send commands to the clients One field-sized load.
     pub(crate) fn frame_freq(&self) -> u8 {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         unsafe { self.frame_freq.read() }
     }
     /// `_settings_client.network.max_clients`: maximum amount of clients One field-sized load.
     pub(crate) fn max_clients(&self) -> u8 {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         unsafe { self.max_clients.read() }
     }
     /// `_settings_client.network.max_commands_in_queue`: how many commands may there be in the incoming queue before dropping the connection? One field-sized load.
     pub(crate) fn max_commands_in_queue(&self) -> u16 {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         unsafe { self.max_commands_in_queue.read() }
     }
     /// `_settings_client.network.max_download_time`: maximum amount of time, in game ticks, a client may take to download the map One field-sized load.
     pub(crate) fn max_download_time(&self) -> u16 {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         unsafe { self.max_download_time.read() }
     }
     /// `_settings_client.network.max_init_time`: maximum amount of time, in game ticks, a client may take to initiate joining One field-sized load.
     pub(crate) fn max_init_time(&self) -> u16 {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         unsafe { self.max_init_time.read() }
     }
     /// `_settings_client.network.max_join_time`: maximum amount of time, in game ticks, a client may take to sync up during joining One field-sized load.
     pub(crate) fn max_join_time(&self) -> u16 {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         unsafe { self.max_join_time.read() }
     }
     /// `_settings_client.network.max_lag_time`: maximum amount of time, in game ticks, a client may be lagging behind the server One field-sized load.
     pub(crate) fn max_lag_time(&self) -> u16 {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         unsafe { self.max_lag_time.read() }
     }
     /// `_settings_client.network.max_password_time`: maximum amount of time, in game ticks, a client may take to enter the password One field-sized load.
     pub(crate) fn max_password_time(&self) -> u16 {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         unsafe { self.max_password_time.read() }
     }
     /// `_settings_client.network.min_active_clients`: minimum amount of active clients to unpause the game One field-sized load.
     pub(crate) fn min_active_clients(&self) -> u8 {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         unsafe { self.min_active_clients.read() }
     }
     /// `_settings_client.network.pause_on_join`: pause the game when people join One field-sized load.
     pub(crate) fn pause_on_join(&self) -> bool {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         unsafe { self.pause_on_join.read() }
     }
     /// `_settings_client.network.server_admin_port`: port the server listens on for the admin network One field-sized load.
     pub(crate) fn server_admin_port(&self) -> u16 {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         unsafe { self.server_admin_port.read() }
     }
     /// `_settings_client.network.server_game_type`: Server type: local / public / invite-only. One field-sized load.
     pub(crate) fn server_game_type(&self) -> crate::network_type::ServerGameType {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         crate::network_type::ServerGameType::from_underlying(unsafe {
             self.server_game_type.read()
         })
     }
     /// `_settings_client.network.server_port`: port the server listens on One field-sized load.
     pub(crate) fn server_port(&self) -> u16 {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         unsafe { self.server_port.read() }
     }
     /// `_settings_client.network.sync_freq`: how often do we check whether we are still in-sync One field-sized load.
     pub(crate) fn sync_freq(&self) -> u16 {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         unsafe { self.sync_freq.read() }
-    }
-    /// `_settings_game.ai.ai_in_multiplayer`: so we allow AIs in multiplayer. One field-sized
-    /// load.
-    pub(crate) fn ai_in_multiplayer(&self) -> bool {
-        // SAFETY: As `road_side`.
-        unsafe { self.ai_in_multiplayer.read() }
-    }
-    /// `_settings_game.script.script_max_opcode_till_suspend`: max opcode calls till scripts
-    /// will suspend. One field-sized load.
-    pub(crate) fn script_max_opcode_till_suspend(&self) -> u32 {
-        // SAFETY: As `road_side`.
-        unsafe { self.script_max_opcode_till_suspend.read() }
-    }
-    /// `_settings_game.difficulty.competitor_speed`: the speed at which the AI builds. One
-    /// field-sized load.
-    pub(crate) fn competitor_speed(&self) -> u8 {
-        // SAFETY: As `road_side`.
-        unsafe { self.competitor_speed.read() }
     }
     /// `_settings_client.network.max_companies`: maximum amount of companies. One field-sized
     /// load.
     pub(crate) fn max_companies(&self) -> u8 {
-        // SAFETY: As `road_side`.
+        // SAFETY: As `ambient`.
         unsafe { self.max_companies.read() }
-    }
-    /// `_settings_game.difficulty.quantity_sea_lakes`; one field-sized load.
-    pub(crate) fn quantity_sea_lakes(&self) -> u8 {
-        // SAFETY: As `road_side`.
-        unsafe { self.quantity_sea_lakes.read() }
-    }
-    /// `_settings_game.game_creation.snow_line_height`; one field-sized load.
-    pub(crate) fn snow_line_height(&self) -> u8 {
-        // SAFETY: As `road_side`.
-        unsafe { self.snow_line_height.read() }
-    }
-    /// `_settings_game.difficulty.terrain_type`; one field-sized load.
-    pub(crate) fn terrain_type(&self) -> u8 {
-        // SAFETY: As `road_side`.
-        unsafe { self.terrain_type.read() }
-    }
-    /// `_settings_game.game_creation.tgen_smoothness`; one field-sized load.
-    pub(crate) fn tgen_smoothness(&self) -> u8 {
-        // SAFETY: As `road_side`.
-        unsafe { self.tgen_smoothness.read() }
-    }
-    /// `_settings_game.game_creation.variety`; one field-sized load.
-    pub(crate) fn variety(&self) -> u8 {
-        // SAFETY: As `road_side`.
-        unsafe { self.variety.read() }
-    }
-    /// `_settings_game.game_creation.amount_of_rivers`; one field-sized load.
-    pub(crate) fn amount_of_rivers(&self) -> u8 {
-        // SAFETY: As `road_side`.
-        unsafe { self.amount_of_rivers.read() }
-    }
-    /// `_settings_game.game_creation.desert_coverage`; one field-sized load.
-    pub(crate) fn desert_coverage(&self) -> u8 {
-        // SAFETY: As `road_side`.
-        unsafe { self.desert_coverage.read() }
-    }
-    /// `_settings_game.game_creation.se_flat_world_height`; one field-sized load.
-    pub(crate) fn se_flat_world_height(&self) -> u8 {
-        // SAFETY: As `road_side`.
-        unsafe { self.se_flat_world_height.read() }
-    }
-    /// `_settings_game.game_creation.heightmap_height`; one field-sized load.
-    pub(crate) fn heightmap_height(&self) -> u8 {
-        // SAFETY: As `road_side`.
-        unsafe { self.heightmap_height.read() }
-    }
-    /// `_settings_game.game_creation.heightmap_rotation`; one field-sized load.
-    pub(crate) fn heightmap_rotation(&self) -> crate::heightmap::HeightmapRotation {
-        // SAFETY: As `road_side`.
-        crate::heightmap::HeightmapRotation::from_underlying(unsafe {
-            self.heightmap_rotation.read()
-        })
-    }
-    /// `_settings_game.game_creation.land_generator`; one field-sized load.
-    pub(crate) fn land_generator(&self) -> crate::genworld::LandscapeGenerator {
-        // SAFETY: As `road_side`.
-        crate::genworld::LandscapeGenerator::from_underlying(unsafe { self.land_generator.read() })
-    }
-    /// `_settings_game.pf.yapf.max_search_nodes`; one field-sized load.
-    pub(crate) fn max_search_nodes(&self) -> u32 {
-        // SAFETY: As `road_side`.
-        unsafe { self.max_search_nodes.read() }
-    }
-    /// `_settings_game.game_creation.min_river_length`; one field-sized load.
-    pub(crate) fn min_river_length(&self) -> u8 {
-        // SAFETY: As `road_side`.
-        unsafe { self.min_river_length.read() }
-    }
-    /// `_settings_game.game_creation.river_route_random`; one field-sized load.
-    pub(crate) fn river_route_random(&self) -> u8 {
-        // SAFETY: As `road_side`.
-        unsafe { self.river_route_random.read() }
-    }
-    /// `_settings_game.game_creation.snow_coverage`; one field-sized load.
-    pub(crate) fn snow_coverage(&self) -> u8 {
-        // SAFETY: As `road_side`.
-        unsafe { self.snow_coverage.read() }
-    }
-    /// `_settings_game.game_creation.tree_placer`; one field-sized load.
-    pub(crate) fn tree_placer(&self) -> TreePlacer {
-        // SAFETY: As `road_side`.
-        TreePlacer(unsafe { self.tree_placer.read() })
-    }
-    /// `_settings_game.game_creation.snow_line_height = height`; one field-sized store.
-    /// `_settings_game` is a mutable C++ object: the catalog holds its fields' addresses
-    /// as `const` for the readers, and this writer stores through the same address.
-    pub(crate) fn set_snow_line_height(&self, height: u8) {
-        // SAFETY: The catalog addresses the process-wide setting, serialized by the
-        // game-state mutex; no reference to the setting is live.
-        unsafe { self.snow_line_height.cast_mut().write(height) }
-    }
-    /// `_settings_game.construction.freeform_edges = value`; one field-sized store, as
-    /// `set_snow_line_height`.
-    pub(crate) fn set_freeform_edges(&self, value: bool) {
-        // SAFETY: The catalog addresses the process-wide setting, serialized by the
-        // game-state mutex; no reference to the setting is live.
-        unsafe { self.freeform_edges.cast_mut().write(value) }
-    }
-    /// `_settings_game.game_creation.water_borders`; one field-sized load.
-    pub(crate) fn water_borders(&self) -> crate::landscape_type::BorderFlags {
-        // SAFETY: As `road_side`.
-        crate::landscape_type::BorderFlags::from_base(unsafe { self.water_borders.read() })
     }
 }
 
 impl SettingAddresses {
-    /// `_settings_game.construction.autoslope`; one field-sized load.
-    #[expect(
-        unsafe_code,
-        reason = "reads the process-wide C++ setting address while serialized by the game-state mutex"
-    )]
-    pub(crate) fn autoslope(&self) -> bool {
-        // SAFETY: The catalog addresses the process-wide setting, serialized by the
-        // game-state mutex.
-        unsafe { self.autoslope.read() }
-    }
-    /// `_settings_game.construction.build_on_slopes`; one field-sized load.
-    #[expect(
-        unsafe_code,
-        reason = "reads the process-wide C++ setting address while serialized by the game-state mutex"
-    )]
-    pub(crate) fn build_on_slopes(&self) -> bool {
-        // SAFETY: The catalog addresses the process-wide setting, serialized by the
-        // game-state mutex.
-        unsafe { self.build_on_slopes.read() }
-    }
     /// `_settings_client.sound.disaster`; one field-sized load.
     #[expect(
         unsafe_code,
@@ -882,101 +960,6 @@ impl SettingAddresses {
         // game-state mutex.
         unsafe { self.disaster_sound.read() }
     }
-    /// `_settings_game.pf.forbid_90_deg`; one field-sized load.
-    #[expect(
-        unsafe_code,
-        reason = "reads the process-wide C++ setting address while serialized by the game-state mutex"
-    )]
-    pub(crate) fn forbid_90_deg(&self) -> bool {
-        // SAFETY: The catalog addresses the process-wide setting, serialized by the
-        // game-state mutex.
-        unsafe { self.forbid_90_deg.read() }
-    }
-    /// `_settings_game.vehicle.plane_crashes`; one field-sized load.
-    #[expect(
-        unsafe_code,
-        reason = "reads the process-wide C++ setting address while serialized by the game-state mutex"
-    )]
-    pub(crate) fn plane_crashes(&self) -> u8 {
-        // SAFETY: The catalog addresses the process-wide setting, serialized by the
-        // game-state mutex.
-        unsafe { self.plane_crashes.read() }
-    }
-    /// `_settings_game.vehicle.plane_speed`; one field-sized load.
-    #[expect(
-        unsafe_code,
-        reason = "reads the process-wide C++ setting address while serialized by the game-state mutex"
-    )]
-    pub(crate) fn plane_speed(&self) -> u8 {
-        // SAFETY: The catalog addresses the process-wide setting, serialized by the
-        // game-state mutex.
-        unsafe { self.plane_speed.read() }
-    }
-    /// `_settings_game.order.serviceathelipad`; one field-sized load.
-    #[expect(
-        unsafe_code,
-        reason = "reads the process-wide C++ setting address while serialized by the game-state mutex"
-    )]
-    pub(crate) fn service_at_helipad(&self) -> bool {
-        // SAFETY: The catalog addresses the process-wide setting, serialized by the
-        // game-state mutex.
-        unsafe { self.service_at_helipad.read() }
-    }
-    /// `_settings_game.economy.found_town`; one field-sized load.
-    #[expect(
-        unsafe_code,
-        reason = "a field-sized load through the setting's address"
-    )]
-    pub(crate) fn found_town(&self) -> TownFounding {
-        // SAFETY: As `autoslope`.
-        TownFounding::from_underlying(unsafe { self.found_town.read() })
-    }
-    /// `_settings_game.economy.larger_towns`; one field-sized load.
-    #[expect(
-        unsafe_code,
-        reason = "a field-sized load through the setting's address"
-    )]
-    pub(crate) fn larger_towns(&self) -> u8 {
-        // SAFETY: As `autoslope`.
-        unsafe { self.larger_towns.read() }
-    }
-    /// `_settings_game.economy.town_layout`; one field-sized load.
-    #[expect(
-        unsafe_code,
-        reason = "a field-sized load through the setting's address"
-    )]
-    pub(crate) fn town_layout(&self) -> TownLayout {
-        // SAFETY: As `autoslope`.
-        TownLayout::from_underlying(unsafe { self.town_layout.read() })
-    }
-    /// `_settings_game.game_creation.town_name`; one field-sized load.
-    #[expect(
-        unsafe_code,
-        reason = "a field-sized load through the setting's address"
-    )]
-    pub(crate) fn town_name(&self) -> u8 {
-        // SAFETY: As `autoslope`.
-        unsafe { self.town_name.read() }
-    }
-    /// `_settings_game.construction.raw_industry_construction`; one field-sized load.
-    #[expect(
-        unsafe_code,
-        reason = "a field-sized load through the setting's address"
-    )]
-    pub(crate) fn raw_industry_construction(&self) -> u8 {
-        // SAFETY: As `autoslope`.
-        unsafe { self.raw_industry_construction.read() }
-    }
-    /// `_settings_game.station.serve_neutral_industries`; one field-sized load.
-    #[expect(
-        unsafe_code,
-        reason = "reads the process-wide C++ setting address while serialized by the game-state mutex"
-    )]
-    pub(crate) fn station_serve_neutral(&self) -> bool {
-        // SAFETY: The catalog addresses the process-wide setting, serialized by the
-        // game-state mutex.
-        unsafe { self.station_serve_neutral.read() }
-    }
 }
 
 #[cfg(test)]
@@ -984,75 +967,17 @@ impl SettingAddresses {
     /// A catalog with every address null; tests fill the fields their entry reads.
     pub(crate) const NULL: Self = Self {
         ai_developer_tools: std::ptr::null(),
-        ai_disable_veh_aircraft: std::ptr::null(),
-        ai_disable_veh_roadveh: std::ptr::null(),
-        ai_disable_veh_ship: std::ptr::null(),
-        ai_disable_veh_train: std::ptr::null(),
-        ai_in_multiplayer: std::ptr::null(),
-        allow_town_level_crossings: std::ptr::null(),
-        allow_town_roads: std::ptr::null(),
         ambient: std::ptr::null(),
-        amount_of_rivers: std::ptr::null(),
-        autoslope: std::ptr::null(),
-        build_on_slopes: std::ptr::null(),
         bytes_per_frame: std::ptr::null(),
         bytes_per_frame_burst: std::ptr::null(),
-        command_pause_level: std::ptr::null(),
         commands_per_frame: std::ptr::null(),
         commands_per_frame_server: std::ptr::null(),
-        competitor_speed: std::ptr::null(),
-        competitors_interval: std::ptr::null(),
-        construction_cost: std::ptr::null(),
-        currency: std::ptr::null(),
-        custom_industry_number: std::ptr::null(),
-        custom_sea_level: std::ptr::null(),
-        custom_terrain_type: std::ptr::null(),
-        desert_coverage: std::ptr::null(),
         developer: std::ptr::null(),
-        disable_elrails: std::ptr::null(),
         disaster_sound: std::ptr::null(),
-        disasters: std::ptr::null(),
-        dist_local_authority: std::ptr::null(),
-        dynamic_engines: std::ptr::null(),
-        economy: std::ptr::null(),
-        economy_type: std::ptr::null(),
-        ending_year: std::ptr::null(),
-        extend_vehicle_life: std::ptr::null(),
-        extra_tree_placement: std::ptr::null(),
-        feeder_payment_share: std::ptr::null(),
-        forbid_90_deg: std::ptr::null(),
-        found_town: std::ptr::null(),
         frame_freq: std::ptr::null(),
-        freeform_edges: std::ptr::null(),
-        freight_trains: std::ptr::null(),
-        generation_seed: std::ptr::null(),
-        give_money: std::ptr::null(),
-        gradual_loading: std::ptr::null(),
-        heightmap_height: std::ptr::null(),
-        heightmap_rotation: std::ptr::null(),
-        improved_load: std::ptr::null(),
-        industry_cargo_scale: std::ptr::null(),
-        industry_density: std::ptr::null(),
-        industry_platform: std::ptr::null(),
-        infinite_money: std::ptr::null(),
-        inflation: std::ptr::null(),
-        infrastructure_maintenance: std::ptr::null(),
-        initial_interest: std::ptr::null(),
-        land_generator: std::ptr::null(),
-        landscape: std::ptr::null(),
         last_newgrf_count: std::ptr::null(),
-        larger_towns: std::ptr::null(),
-        limits: std::ptr::null(),
-        line_reverse_mode: std::ptr::null(),
-        linkgraph: std::ptr::null(),
         loading_indicators: std::ptr::null(),
         lost_vehicle_warn: std::ptr::null(),
-        map_height_limit: std::ptr::null(),
-        map_x: std::ptr::null(),
-        map_y: std::ptr::null(),
-        max_aircraft: std::ptr::null(),
-        max_bridge_height: std::ptr::null(),
-        max_bridge_length: std::ptr::null(),
         max_clients: std::ptr::null(),
         max_commands_in_queue: std::ptr::null(),
         max_companies: std::ptr::null(),
@@ -1060,303 +985,33 @@ impl SettingAddresses {
         max_init_time: std::ptr::null(),
         max_join_time: std::ptr::null(),
         max_lag_time: std::ptr::null(),
-        max_loan: std::ptr::null(),
-        max_no_competitors: std::ptr::null(),
         max_password_time: std::ptr::null(),
-        max_roadveh: std::ptr::null(),
-        max_search_nodes: std::ptr::null(),
-        max_ships: std::ptr::null(),
-        max_train_length: std::ptr::null(),
-        max_trains: std::ptr::null(),
-        max_tunnel_length: std::ptr::null(),
-        maximum_go_to_depot_penalty: std::ptr::null(),
         min_active_clients: std::ptr::null(),
-        min_river_length: std::ptr::null(),
-        minutes_per_calendar_year: std::ptr::null(),
-        modified_catchment: std::ptr::null(),
-        multiple_industry_per_town: std::ptr::null(),
-        never_expire_airports: std::ptr::null(),
-        never_expire_vehicles: std::ptr::null(),
         new_nonstop: std::ptr::null(),
         new_year: std::ptr::null(),
         newgrf_default_palette: std::ptr::null(),
-        no_servicing_if_no_breakdowns: std::ptr::null(),
-        number_towns: std::ptr::null(),
-        oil_refinery_limit: std::ptr::null(),
-        old_diff_level: std::ptr::null(),
-        old_units: std::ptr::null(),
         old_vehicle_warn: std::ptr::null(),
         order_review_system: std::ptr::null(),
         participate_survey: std::ptr::null(),
-        path_backoff_interval: std::ptr::null(),
         pause_on_join: std::ptr::null(),
         pause_on_newgame: std::ptr::null(),
-        plane_crashes: std::ptr::null(),
-        plane_speed: std::ptr::null(),
         population_in_label: std::ptr::null(),
-        quantity_sea_lakes: std::ptr::null(),
-        rail_crossing_penalty: std::ptr::null(),
-        rail_curve45_penalty: std::ptr::null(),
-        rail_curve90_penalty: std::ptr::null(),
-        rail_depot_reverse_penalty: std::ptr::null(),
-        rail_doubleslip_penalty: std::ptr::null(),
-        rail_firstred_exit_penalty: std::ptr::null(),
-        rail_firstred_penalty: std::ptr::null(),
-        rail_firstred_twoway_eol: std::ptr::null(),
-        rail_lastred_exit_penalty: std::ptr::null(),
-        rail_lastred_penalty: std::ptr::null(),
-        rail_longer_platform_penalty: std::ptr::null(),
-        rail_longer_platform_per_tile_penalty: std::ptr::null(),
-        rail_look_ahead_max_signals: std::ptr::null(),
-        rail_look_ahead_signal_p0: std::ptr::null(),
-        rail_look_ahead_signal_p1: std::ptr::null(),
-        rail_look_ahead_signal_p2: std::ptr::null(),
-        rail_pbs_cross_penalty: std::ptr::null(),
-        rail_pbs_signal_back_penalty: std::ptr::null(),
-        rail_pbs_station_penalty: std::ptr::null(),
-        rail_shorter_platform_penalty: std::ptr::null(),
-        rail_shorter_platform_per_tile_penalty: std::ptr::null(),
-        rail_slope_penalty: std::ptr::null(),
-        rail_station_penalty: std::ptr::null(),
-        raw_industry_construction: std::ptr::null(),
-        recalc_interval: std::ptr::null(),
         reload_cfg: std::ptr::null(),
-        reserve_paths: std::ptr::null(),
-        reverse_at_signals: std::ptr::null(),
-        river_route_random: std::ptr::null(),
-        road_crossing_penalty: std::ptr::null(),
-        road_curve_penalty: std::ptr::null(),
-        road_side: std::ptr::null(),
-        road_slope_penalty: std::ptr::null(),
-        road_stop_bay_occupied_penalty: std::ptr::null(),
-        road_stop_occupied_penalty: std::ptr::null(),
-        road_stop_penalty: std::ptr::null(),
-        roadveh_acceleration_model: std::ptr::null(),
-        roadveh_queue: std::ptr::null(),
-        roadveh_slope_steepness: std::ptr::null(),
-        script_max_opcode_till_suspend: std::ptr::null(),
-        se_flat_world_height: std::ptr::null(),
-        selectgoods: std::ptr::null(),
         server_admin_port: std::ptr::null(),
         server_game_type: std::ptr::null(),
         server_port: std::ptr::null(),
-        service_at_helipad: std::ptr::null(),
         sg_full_load_any: std::ptr::null(),
         sg_new_nonstop: std::ptr::null(),
-        ship_curve45_penalty: std::ptr::null(),
-        ship_curve90_penalty: std::ptr::null(),
         show_date_in_logs: std::ptr::null(),
         show_finances: std::ptr::null(),
-        smoke_amount: std::ptr::null(),
-        snow_coverage: std::ptr::null(),
-        snow_line_height: std::ptr::null(),
         sprite_zoom_min: std::ptr::null(),
         starting_colour: std::ptr::null(),
         starting_colour_secondary: std::ptr::null(),
-        starting_year: std::ptr::null(),
-        station_noise_level: std::ptr::null(),
-        station_serve_neutral: std::ptr::null(),
-        subsidy_multiplier: std::ptr::null(),
         sync_freq: std::ptr::null(),
-        terrain_type: std::ptr::null(),
-        tgen_smoothness: std::ptr::null(),
-        timekeeping_units: std::ptr::null(),
-        town_cargo_scale: std::ptr::null(),
-        town_cargogen_mode: std::ptr::null(),
-        town_council_tolerance: std::ptr::null(),
-        town_growth_rate: std::ptr::null(),
-        town_layout: std::ptr::null(),
-        town_name: std::ptr::null(),
-        town_noise_population: std::ptr::null(),
-        train_acceleration_model: std::ptr::null(),
-        train_signal_side: std::ptr::null(),
-        train_slope_steepness: std::ptr::null(),
-        tree_placer: std::ptr::null(),
-        units_force: std::ptr::null(),
-        units_height: std::ptr::null(),
-        units_power: std::ptr::null(),
-        units_velocity: std::ptr::null(),
-        units_velocity_nautical: std::ptr::null(),
-        units_volume: std::ptr::null(),
-        units_weight: std::ptr::null(),
-        variety: std::ptr::null(),
-        vehicle_breakdowns: std::ptr::null(),
-        vehicle_costs: std::ptr::null(),
         vehicle_income_warn: std::ptr::null(),
-        wagon_speed_limits: std::ptr::null(),
-        wait_for_pbs_path: std::ptr::null(),
-        wait_oneway_signal: std::ptr::null(),
-        wait_twoway_signal: std::ptr::null(),
-        water_borders: std::ptr::null(),
         zoom_max: std::ptr::null(),
         zoom_min: std::ptr::null(),
     };
-}
-
-/// One field-sized load of the setting at `address`, one of [`SettingAddresses`]', as `T`.
-#[expect(
-    unsafe_code,
-    reason = "a field-sized load through a process-lifetime setting address"
-)]
-fn load<S, T: Copy>(address: *const S) -> T {
-    const { assert!(size_of::<S>() == size_of::<T>()) };
-    // SAFETY: The catalog addresses the process-wide setting, serialized by the game-state
-    // mutex; `T` has the setting's representation.
-    unsafe { address.cast::<T>().read() }
-}
-/// One field-sized store, as [`load`]: `_settings_game` is a mutable C++ object, whose addresses
-/// the catalog holds as `const` for the readers.
-#[expect(
-    unsafe_code,
-    reason = "a field-sized store through a process-lifetime setting address"
-)]
-fn store<S, T: Copy>(address: *const S, value: T) {
-    const { assert!(size_of::<S>() == size_of::<T>()) };
-    // SAFETY: As `load`; no reference to the setting is live.
-    unsafe { address.cast_mut().cast::<T>().write(value) }
-}
-
-/// The typed loads and stores of settings, by their members of [`SettingAddresses`].
-macro_rules! setting_accessors {
-    ($( $(#[$meta:meta])* $kind:ident $function:ident($field:ident: $type:ty) )*) => {
-        impl SettingAddresses {
-            $( setting_accessors!(@$kind $(#[$meta])* $function, $field, $type); )*
-        }
-    };
-    (@load $(#[$meta:meta])* $function:ident, $field:ident, $type:ty) => {
-        $(#[$meta])*
-        pub(crate) fn $function(&self) -> $type {
-            load(self.$field)
-        }
-    };
-    (@store $(#[$meta:meta])* $function:ident, $field:ident, $type:ty) => {
-        $(#[$meta])*
-        pub(crate) fn $function(&self, value: $type) {
-            store(self.$field, value);
-        }
-    };
-}
-
-setting_accessors! {
-    /// `_settings_game.locale.currency`.
-    load currency(currency: u8)
-    /// `_settings_client.gui.developer`.
-    load developer(developer: u8)
-    /// `_settings_game.difficulty.industry_density`.
-    load industry_density(industry_density: u8)
-    /// `_settings_game.difficulty.max_loan`.
-    load max_loan(max_loan: u32)
-    /// `_settings_game.vehicle.max_train_length`.
-    load max_train_length(max_train_length: u8)
-    /// `_settings_game.station.modified_catchment`.
-    load modified_catchment(modified_catchment: bool)
-    /// `_settings_game.difficulty.number_towns`.
-    load number_towns(number_towns: u8)
-    /// `_old_diff_level`.
-    load old_diff_level(old_diff_level: u8)
-    /// `_old_units`.
-    load old_units(old_units: u8)
-    /// `_settings_game.vehicle.roadveh_slope_steepness`.
-    load roadveh_slope_steepness(roadveh_slope_steepness: u8)
-    /// `_settings_client.gui.show_date_in_logs`.
-    load show_date_in_logs(show_date_in_logs: bool)
-    /// `_settings_game.difficulty.subsidy_multiplier`.
-    load subsidy_multiplier(subsidy_multiplier: u8)
-    /// `_settings_game.economy.town_cargogen_mode`.
-    load town_cargogen_mode(town_cargogen_mode: TownCargoGenMode)
-    /// `_settings_game.vehicle.train_slope_steepness`.
-    load train_slope_steepness(train_slope_steepness: u8)
-    /// `_settings_game.locale.units_velocity`.
-    load units_velocity(units_velocity: u8)
-    /// `_settings_game.pf.wait_for_pbs_path`.
-    load wait_for_pbs_path(wait_for_pbs_path: u8)
-    /// `_settings_game.pf.wait_oneway_signal`.
-    load wait_oneway_signal(wait_oneway_signal: u8)
-    /// `_settings_game.pf.wait_twoway_signal`.
-    load wait_twoway_signal(wait_twoway_signal: u8)
-
-    /// `_settings_game.economy.allow_town_level_crossings = value`.
-    store set_allow_town_level_crossings(allow_town_level_crossings: bool)
-    /// `_settings_game.economy.allow_town_roads = value`.
-    store set_allow_town_roads(allow_town_roads: bool)
-    /// `_settings_game.difficulty.competitors_interval = value`.
-    store set_competitors_interval(competitors_interval: u16)
-    /// `_settings_game.locale.currency = value`.
-    store set_currency(currency: u8)
-    /// `_settings_game.vehicle.disable_elrails = value`.
-    store set_disable_elrails(disable_elrails: bool)
-    /// `_settings_game.vehicle.dynamic_engines = value`.
-    store set_dynamic_engines(dynamic_engines: bool)
-    /// `_settings_game.game_creation.ending_year = value`.
-    store set_ending_year(ending_year: CalendarYear)
-    /// `_settings_game.economy.feeder_payment_share = value`.
-    store set_feeder_payment_share(feeder_payment_share: u8)
-    /// `_settings_game.pf.forbid_90_deg = value`.
-    store set_forbid_90_deg(forbid_90_deg: bool)
-    /// `_settings_game.difficulty.industry_density = value`.
-    store set_industry_density(industry_density: u8)
-    /// `_settings_game.economy.infrastructure_maintenance = value`.
-    store set_infrastructure_maintenance(infrastructure_maintenance: bool)
-    /// `_settings_game.game_creation.landscape = value`.
-    store set_landscape(landscape: LandscapeType)
-    /// `_settings_client.gui.last_newgrf_count = value`.
-    store set_last_newgrf_count(last_newgrf_count: u32)
-    /// `_settings_game.construction.max_bridge_length = value`.
-    store set_max_bridge_length(max_bridge_length: u16)
-    /// `_settings_game.difficulty.max_loan = value`.
-    store set_max_loan(max_loan: u32)
-    /// `_settings_game.vehicle.max_train_length = value`.
-    store set_max_train_length(max_train_length: u8)
-    /// `_settings_game.construction.max_tunnel_length = value`.
-    store set_max_tunnel_length(max_tunnel_length: u16)
-    /// `_settings_game.station.modified_catchment = value`.
-    store set_modified_catchment(modified_catchment: bool)
-    /// `_settings_game.difficulty.number_towns = value`.
-    store set_number_towns(number_towns: u8)
-    /// `_settings_game.vehicle.plane_crashes = value`.
-    store set_plane_crashes(plane_crashes: u8)
-    /// `_settings_game.vehicle.plane_speed = value`.
-    store set_plane_speed(plane_speed: u8)
-    /// `_settings_game.pf.reverse_at_signals = value`.
-    store set_reverse_at_signals(reverse_at_signals: bool)
-    /// `_settings_game.vehicle.road_side = value`.
-    store set_road_side(road_side: u8)
-    /// `_settings_game.vehicle.roadveh_acceleration_model = value`.
-    store set_roadveh_acceleration_model(roadveh_acceleration_model: u8)
-    /// `_settings_game.vehicle.roadveh_slope_steepness = value`.
-    store set_roadveh_slope_steepness(roadveh_slope_steepness: u8)
-    /// `_settings_game.economy.station_noise_level = value`.
-    store set_station_noise_level(station_noise_level: bool)
-    /// `_settings_game.station.serve_neutral_industries = value`.
-    store set_station_serve_neutral(station_serve_neutral: bool)
-    /// `_settings_game.economy.timekeeping_units = value`.
-    store set_timekeeping_units(timekeeping_units: TimekeepingUnits)
-    /// `_settings_game.economy.town_cargogen_mode = value`.
-    store set_town_cargogen_mode(town_cargogen_mode: TownCargoGenMode)
-    /// `_settings_game.difficulty.town_council_tolerance = value`.
-    store set_town_council_tolerance(town_council_tolerance: u8)
-    /// `_settings_game.economy.town_layout = value`.
-    store set_town_layout(town_layout: TownLayout)
-    /// `_settings_game.game_creation.town_name = value`.
-    store set_town_name(town_name: u8)
-    /// `_settings_game.vehicle.train_acceleration_model = value`.
-    store set_train_acceleration_model(train_acceleration_model: u8)
-    /// `_settings_game.vehicle.train_slope_steepness = value`.
-    store set_train_slope_steepness(train_slope_steepness: u8)
-    /// `_settings_game.locale.units_force = value`.
-    store set_units_force(units_force: u8)
-    /// `_settings_game.locale.units_height = value`.
-    store set_units_height(units_height: u8)
-    /// `_settings_game.locale.units_power = value`.
-    store set_units_power(units_power: u8)
-    /// `_settings_game.locale.units_velocity = value`.
-    store set_units_velocity(units_velocity: u8)
-    /// `_settings_game.locale.units_velocity_nautical = value`.
-    store set_units_velocity_nautical(units_velocity_nautical: u8)
-    /// `_settings_game.locale.units_volume = value`.
-    store set_units_volume(units_volume: u8)
-    /// `_settings_game.locale.units_weight = value`.
-    store set_units_weight(units_weight: u8)
 }
 
 /// Possible values for the `place_houses` setting (`settings_type.h`), retaining every underlying byte.
@@ -1399,6 +1054,11 @@ impl TreePlacer {
     pub const TP_ORIGINAL: Self = Self(1);
     /// A 'improved' algorithm
     pub const TP_IMPROVED: Self = Self(2);
+    /// The unnamed value `value`, which a damaged setting can hold.
+    #[cfg(test)]
+    pub(crate) const fn testing(value: u8) -> Self {
+        Self(value)
+    }
 }
 
 /// Native `settings_type.h::IndustryDensity`, retaining the full underlying integer domain.
@@ -1444,4 +1104,33 @@ impl ParticipateSurvey {
         reason = "Retain the canonical PS_YES setting value while ParticipateSurvey is reproduced."
     )]
     pub const PS_YES: Self = Self(2);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `_settings_game = _settings_newgame` copies scalars, arrays and strings, and each object
+    /// keeps strings of its own: a later change of the new game's leaves the running game's.
+    #[test]
+    fn publishing_copies_the_new_games_settings_and_strings() {
+        let (game, newgame) = (settings_game(), settings_newgame());
+        let separator = |settings: &GameSettings, text: &[u8]| {
+            settings
+                .locale
+                .digit_group_separator
+                .set(NativeVec::from_vec(text.to_vec()));
+        };
+        let take = |settings: &GameSettings| settings.locale.digit_group_separator.take();
+        newgame.economy.town_noise_population[3].set(4000);
+        newgame.locale.units_height.set(2);
+        separator(newgame, b"'");
+        separator(game, b"old");
+        publish_newgame_settings();
+        assert_eq!(game.economy.town_noise_population[3].get(), 4000);
+        assert_eq!(game.locale.units_height.get(), 2);
+        separator(newgame, b"_");
+        assert_eq!(take(game).as_slice(), b"'");
+        assert_eq!(take(newgame).as_slice(), b"_");
+    }
 }

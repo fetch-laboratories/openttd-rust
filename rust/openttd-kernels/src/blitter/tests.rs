@@ -14,6 +14,7 @@ use crate::game_state::GameState;
 use crate::gfx_type::{PALETTE_ANIM_SIZE, PALETTE_ANIM_START};
 use crate::landscape_type::LandscapeType;
 use crate::oracle;
+use crate::settings_type::settings_game;
 use crate::spriteloader::{self, CommonPixel, SpriteCollMap, SpriteComponent, SpriteComponents};
 use crate::zoom_func::un_scale_by_zoom;
 use std::collections::HashMap;
@@ -112,14 +113,10 @@ fn bind_table() {
 /// The palettes that the capture draws a colour mapping with.
 const MAPPINGS: [PaletteID; 3] = [802, 803, 775];
 
-/// Bind the table with the settings of `landscape`, and select a blitter whose palette the video
+/// Bind the table, set the game's `landscape`, and select a blitter whose palette the video
 /// backend animates.
-#[expect(unsafe_code, reason = "sets the test's settings")]
 pub(crate) fn select_animated(landscape: LandscapeType) {
-    static LANDSCAPE: AtomicU8 = AtomicU8::new(0);
-    LANDSCAPE.store(landscape.to_underlying(), Ordering::Relaxed);
-    // SAFETY: Each test has a process of its own; nothing holds the settings yet.
-    unsafe { (*SETTINGS.get()).landscape = LANDSCAPE.as_ptr() };
+    settings_game().game_creation.landscape.set(landscape);
     SERVICES.exchange(TABLE.get());
     assert_eq!(
         select_blitter(&EVERYTHING, b"8bpp-optimized"),

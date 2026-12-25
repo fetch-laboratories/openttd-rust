@@ -42,6 +42,7 @@ use crate::pool::PoolCore;
 use crate::rail_type::RailTypeLabel;
 use crate::services::Services as Shared;
 use crate::services_assert::{native_assert, not_reached};
+use crate::settings_type::settings_game;
 use crate::std_sort::sort;
 use crate::table::strings::STR_NEWGRF_INVALID_ENGINE;
 use crate::timer_game_calendar::{CalendarTime, CalendarYear};
@@ -409,11 +410,10 @@ pub(crate) fn get_new_engine(
     internal_id: u16,
     static_access: bool,
 ) -> Option<EngineRef> {
-    let shared = s.shared();
     // Hack for add-on GRFs that need to modify another GRF's engines. This lets them use
     // the same engine slots.
     let mut scope_grfid = INVALID_GRFID; // If not using dynamic_engines, all newgrfs share their ID range
-    if shared.settings().dynamic_engines() {
+    if settings_game().vehicle.dynamic_engines.get() {
         // If dynamic_engies is enabled, there can be multiple independent ID ranges.
         scope_grfid = file.grfid();
         if let Some(target) = find_grf_id_override(file.grfid()) {
@@ -546,7 +546,7 @@ pub(crate) fn get_new_engine_id(
     internal_id: u16,
 ) -> EngineID {
     let mut scope_grfid = INVALID_GRFID; // If not using dynamic_engines, all newgrfs share their ID range
-    if s.shared().settings().dynamic_engines() {
+    if settings_game().vehicle.dynamic_engines.get() {
         // The original dereferences `file` untested here.
         // SAFETY: The module's contract: under `dynamic_engines` every caller passes a live
         // file (an engine with a variant or an articulated callback was defined by one).
@@ -983,7 +983,9 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
                         },
                         _ => {
                             // Cargo ships
-                            if s.shared().settings().landscape() == LandscapeType::Toyland {
+                            if settings_game().game_creation.landscape.get()
+                                == LandscapeType::Toyland
+                            {
                                 // No tanker in toyland :(
                                 unsafe {
                                     (*g).cargo_allowed = classes(&[
@@ -1034,7 +1036,10 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
                     // Train wagons and road vehicles are classified by their default cargo type
                     let label = get_active_cargo_label(ei.cargo_label());
                     for drm in &DEFAULT_REFIT_MASKS {
-                        if !drm.climate.test(s.shared().settings().landscape()) {
+                        if !drm
+                            .climate
+                            .test(settings_game().game_creation.landscape.get())
+                        {
                             continue;
                         }
                         if drm.cargo_label != label {
@@ -1245,7 +1250,11 @@ pub(crate) fn finalise_engine_array(s: &Services) {
             ));
         }
 
-        if !e.info().climates().test(s.shared().settings().landscape()) {
+        if !e
+            .info()
+            .climates()
+            .test(settings_game().game_creation.landscape.get())
+        {
             continue;
         }
 

@@ -37,6 +37,7 @@ use crate::saveload::{
 };
 use crate::script_host::{Host, ScriptInstance};
 use crate::script_info::{Info, ScriptInfo};
+use crate::settings_type::settings_game;
 
 /// Opaque native `std::exception_ptr`: the exception slot of the frame that called Rust.
 #[derive(Debug)]
@@ -448,10 +449,7 @@ pub(crate) fn pause(l: &Services, host: *mut Host) {
     /* Suspend script. */
     (l.decrease_ops)(
         shell(host),
-        l.companies()
-            .shared
-            .settings()
-            .script_max_opcode_till_suspend(),
+        settings_game().script.script_max_opcode_till_suspend.get(),
     );
 
     // SAFETY: `host` is a running instance's live host; a field-sized write.

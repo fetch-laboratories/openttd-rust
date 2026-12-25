@@ -20,6 +20,7 @@ use crate::script_company::{self, CompanyID};
 use crate::script_host::Services;
 use crate::script_rail::{self, RailType};
 use crate::script_road::{self, RoadType};
+use crate::settings_type::settings_game;
 
 /// `ScriptInfrastructure::Infrastructure`: infrastructure categories.
 #[repr(transparent)]
@@ -71,13 +72,8 @@ fn road_count(infrastructure: *const CompanyInfrastructure, roadtype: GameRoadTy
 }
 
 /// `_settings_game.economy.infrastructure_maintenance`.
-#[expect(
-    unsafe_code,
-    reason = "the settings catalog's address of a live setting"
-)]
-fn infrastructure_maintenance(shared: &crate::services::Services) -> bool {
-    // SAFETY: The catalog's address of a live setting.
-    unsafe { shared.settings().infrastructure_maintenance.read() }
+fn infrastructure_maintenance() -> bool {
+    settings_game().economy.infrastructure_maintenance.get()
 }
 
 /// `ScriptInfrastructure::GetRailPieceCount`: return the number of rail pieces of a specific
@@ -170,7 +166,7 @@ pub(crate) fn get_monthly_rail_costs(
     let company = script_company::resolve_company_id(shared, company);
     if company == CompanyID::COMPANY_INVALID
         || script_rail::game_rail_type(railtype) >= GameRailType::RAILTYPE_END
-        || !infrastructure_maintenance(shared)
+        || !infrastructure_maintenance()
     {
         return 0;
     }
@@ -195,7 +191,7 @@ pub(crate) fn get_monthly_road_costs(
     let company = script_company::resolve_company_id(shared, company);
     if company == CompanyID::COMPANY_INVALID
         || script_road::game_road_type(roadtype) >= GameRoadType::ROADTYPE_END
-        || !infrastructure_maintenance(shared)
+        || !infrastructure_maintenance()
     {
         return 0;
     }
@@ -229,7 +225,7 @@ pub(crate) fn get_monthly_infrastructure_costs(
     infra_type: Infrastructure,
 ) -> i64 {
     let company = script_company::resolve_company_id(shared, company);
-    if company == CompanyID::COMPANY_INVALID || !infrastructure_maintenance(shared) {
+    if company == CompanyID::COMPANY_INVALID || !infrastructure_maintenance() {
         return 0;
     }
 

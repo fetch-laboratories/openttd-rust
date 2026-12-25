@@ -135,11 +135,6 @@ pub(crate) extern "C" fn const_true1<A>(_: A) -> bool {
     true
 }
 
-/// Default-value stub for 0-argument callbacks.
-pub(crate) extern "C" fn const_default0<R: Default>() -> R {
-    R::default()
-}
-
 /// Default-value stub for 1-argument callbacks.
 pub(crate) extern "C" fn const_default1<A, R: Default>(_: A) -> R {
     R::default()
@@ -416,13 +411,7 @@ pub(crate) const FLEET_GROUPS: crate::fleet::GroupServices = crate::fleet::Group
 
 /// `crate::vehicle::maintenance::Services` with every callback unreachable.
 pub(crate) const MAINTENANCE: crate::vehicle::maintenance::Services =
-    crate::vehicle::maintenance::Services {
-        clock: ptr::null(),
-        company: ptr::null(),
-        group: ptr::null(),
-        shared: ptr::null(),
-        transaction: ptr::null(),
-    };
+    crate::vehicle::maintenance::Services::TEST_TABLE;
 
 /// `crate::company_identity::Services` with every callback unreachable.
 pub(crate) const COMPANY_IDENTITY: crate::company_identity::Services =
@@ -503,35 +492,12 @@ pub(crate) const NETWORK_CONNECTION: crate::network_connection::Services =
     };
 
 /// `crate::settings_table::Services` with every callback unreachable.
-pub(crate) const SETTINGS: crate::settings_table::Services = crate::settings_table::Services {
-    clock: &CLOCK,
-    company: &COMPANY,
-    engines: &crate::engine_loading::Services::TEST_TABLE,
-    schedule: &crate::linkgraph_schedule::TEST_TABLE,
-    shared: &SHARED,
-    transactions: &VEHICLE_TRANSACTION,
-
-    client_vehicle_defaults: ptr::null_mut(),
-    newgame_minutes_per_calendar_year: ptr::null_mut(),
-    newgame_timekeeping_units: ptr::null_mut(),
-
-    change_company_setting: unreachable3,
-    change_game_setting: unreachable2,
-    company_setting: unreachable1,
-    setting: unreachable1,
-    setting_current: unreachable1,
-    setting_editable: unreachable1,
-    setting_int: unreachable1,
-};
+pub(crate) const SETTINGS: crate::settings_table::Services =
+    crate::settings_table::Services::TEST_TABLE;
 
 /// `crate::timer_game_common::ClockServices` with every callback unreachable.
 pub(crate) const CLOCK: crate::timer_game_common::ClockServices =
-    crate::timer_game_common::ClockServices {
-        graphs: ptr::null(),
-        scheduler: ptr::null(),
-        shared: ptr::null(),
-        using_wallclock_units: unreachable1,
-    };
+    crate::timer_game_common::ClockServices::TEST_TABLE;
 
 /// `crate::network_dispatch::Services` with every callback unreachable.
 pub(crate) const NETWORK_DISPATCH: crate::network_dispatch::Services =
@@ -693,7 +659,6 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     display_opt: ptr::null(),
     file_to_saveload_abstract: ptr::null(),
     is_network_server: ptr::null_mut(),
-    newgame_starting_year: ptr::null_mut(),
 
     ask_survey: unreachable0,
     autosave_frequency: unreachable1,
@@ -715,7 +680,6 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     pause_query: unreachable2,
     process_async_save: unreachable0,
     publish_old_settings: unreachable0,
-    publish_settings: unreachable0,
     rail_gui: unreachable0,
     reinit_gui_after_toggle_elrail: unreachable1,
     reset_file_mode: unreachable0,
@@ -809,15 +773,7 @@ pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
     crate::station_cmd::CommandServicesTable::TEST_TABLE;
 
 /// `crate::disaster::Services` with every callback unreachable.
-pub(crate) const DISASTER: crate::disaster::Services = crate::disaster::Services {
-    aircraft: ptr::null(),
-    environment: ptr::null(),
-    identity: ptr::null(),
-    road: ptr::null(),
-    scheduler: ptr::null(),
-    shared: ptr::null(),
-    vehicles: ptr::null(),
-};
+pub(crate) const DISASTER: crate::disaster::Services = crate::disaster::Services::TEST_TABLE;
 
 /// `crate::industry::resolver::ResolverServices` with every callback unreachable.
 pub(crate) const INDUSTRY_RESOLVER: crate::industry::resolver::ResolverServices =
@@ -849,22 +805,12 @@ pub(crate) const LINK_GRAPHS: crate::linkgraph::live::Services = crate::linkgrap
 };
 
 /// `crate::station_service::World` with every callback unreachable.
-pub(crate) const STATION_WORLD: crate::station_service::World = crate::station_service::World {
-    graphs: &LINK_GRAPHS,
-    environment: crate::services::EnvironmentServices::TEST_TABLE,
-    delete_station: unreachable1,
-    shared: ptr::null(),
-};
+pub(crate) const STATION_WORLD: crate::station_service::World =
+    crate::station_service::World::TEST_TABLE;
 
 /// `crate::station_service::Loading` with every callback unreachable.
 pub(crate) const STATION_LOADING: crate::station_service::Loading =
-    crate::station_service::Loading {
-        station_length_penalty: unreachable0,
-        vehicle: ptr::null(),
-        cargo: ptr::null(),
-        show_filling_percent: unreachable5,
-        update_filling_percent: unreachable3,
-    };
+    crate::station_service::Loading::TEST_TABLE;
 
 /// `crate::station_service::Links` with every callback unreachable.
 pub(crate) const STATION_LINKS: crate::station_service::Links = crate::station_service::Links {
@@ -875,14 +821,7 @@ pub(crate) const STATION_LINKS: crate::station_service::Links = crate::station_s
 
 /// `crate::vehicle_transactions::TransactionServices` with every callback unreachable.
 pub(crate) const VEHICLE_TRANSACTION: crate::vehicle_transactions::TransactionServices =
-    crate::vehicle_transactions::TransactionServices {
-        shared: &SHARED,
-        commands: &COMMANDS,
-        cost: &COMMAND_COSTS,
-        groups: &FLEET_GROUPS,
-        interval_clamp: unreachable2,
-        max_name: 0,
-    };
+    crate::vehicle_transactions::TransactionServices::TEST_TABLE;
 
 /// `crate::vehicle_transactions::CommonServices` with every callback unreachable.
 pub(crate) const VEHICLE_COMMON: crate::vehicle_transactions::CommonServices =

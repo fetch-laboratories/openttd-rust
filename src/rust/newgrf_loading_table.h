@@ -12,10 +12,8 @@ struct OpenTTDIndustryDefinitionServices;
 struct OpenTTDTypeRegistryServices;
 struct OpenTTDGenericServices;
 struct OpenTTDEngineServices;
-struct OpenTTDClockServices;
 struct OpenTTDCompanyFinanceServices;
 struct OpenTTDGrfLoadingServices {
-	const OpenTTDClockServices *clocks;
 	const OpenTTDEngineLoadingServices *engine;
 	const OpenTTDEngineServices *engines;
 	const OpenTTDCompanyFinanceServices *finance;

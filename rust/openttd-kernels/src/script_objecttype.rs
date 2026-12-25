@@ -12,7 +12,7 @@
 use crate::math::is_inside_bs;
 use crate::newgrf_object::ObjectSpec;
 use crate::object_type::ObjectType;
-use crate::objects::{self, CmdBuildObject, is_ever_available, object_mngr_get_id};
+use crate::objects::{CmdBuildObject, is_ever_available, object_mngr_get_id};
 use crate::raw_field::read_field;
 use crate::script_error::{enforce_deity_or_company_mode_valid, enforce_precondition};
 use crate::script_host::{self, Services};
@@ -26,7 +26,7 @@ fn get_valid_object_type(object_type: ObjectType) -> Option<*const ObjectSpec> {
         return None;
     }
     let spec = ObjectSpec::get(object_type);
-    is_ever_available(objects::services(), spec).then_some(spec)
+    is_ever_available(spec).then_some(spec)
 }
 
 /// `ScriptObjectType::IsValidObjectType`: checks whether the given object-type is valid.

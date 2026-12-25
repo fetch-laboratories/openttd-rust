@@ -29,11 +29,11 @@ uint32_t openttd_rust_object_random_bits(const OpenTTDObjectScope *);
 uint32_t openttd_rust_object_variable(const OpenTTDResolverObject *, const OpenTTDObjectScope *, uint8_t, uint32_t, bool *);
 ScopeResolver *openttd_rust_object_scope(const OpenTTDObjectScope *, ResolverObject *, ScopeResolver *, ScopeResolver *, uint8_t);
 uint16_t openttd_rust_object_callback(const OpenTTDObjectResolverArgs *, int32_t *, size_t);
-uint8_t openttd_rust_object_ever_available_abi(const OpenTTDObjectServices *, const ObjectSpec *);
-extern "C++" inline bool openttd_rust_object_ever_available(const OpenTTDObjectServices *a0, const ObjectSpec *a1) { return openttd_rust_object_ever_available_abi(a0, a1) != 0; }
-uint8_t openttd_rust_object_was_available_abi(const OpenTTDObjectServices *, const ObjectSpec *);
-extern "C++" inline bool openttd_rust_object_was_available(const OpenTTDObjectServices *a0, const ObjectSpec *a1) { return openttd_rust_object_was_available_abi(a0, a1) != 0; }
-uint8_t openttd_rust_object_available_abi(const OpenTTDObjectServices *, const ObjectSpec *);
-extern "C++" inline bool openttd_rust_object_available(const OpenTTDObjectServices *a0, const ObjectSpec *a1) { return openttd_rust_object_available_abi(a0, a1) != 0; }
+uint8_t openttd_rust_object_ever_available_abi(const ObjectSpec *);
+extern "C++" inline bool openttd_rust_object_ever_available(const ObjectSpec *a1) { return openttd_rust_object_ever_available_abi(a1) != 0; }
+uint8_t openttd_rust_object_was_available_abi(const ObjectSpec *);
+extern "C++" inline bool openttd_rust_object_was_available(const ObjectSpec *a1) { return openttd_rust_object_was_available_abi(a1) != 0; }
+uint8_t openttd_rust_object_available_abi(const ObjectSpec *);
+extern "C++" inline bool openttd_rust_object_available(const ObjectSpec *a1) { return openttd_rust_object_available_abi(a1) != 0; }
 }
 #endif

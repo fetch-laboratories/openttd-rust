@@ -54,6 +54,7 @@ use crate::script_types::ScriptErrorType;
 use crate::services::{ByteSpan, Services};
 use crate::services_assert::{native_assert, native_check};
 use crate::settings_table::CmdChangeCompanySetting;
+use crate::settings_type::settings_game;
 use crate::signs_cmd::utf8_string_length;
 use crate::tile_type::TileIndex;
 
@@ -410,7 +411,6 @@ pub(crate) fn get_quarterly_company_value(
 
 /// `ScriptCompany::GetBankBalance`: gets the bank balance: the amount of money available to the
 /// given company.
-#[expect(unsafe_code, reason = "a field-sized load of a live setting")]
 pub(crate) fn get_bank_balance(s: &script_host::Services, company: CompanyID) -> i64 {
     let shared = s.command.shared;
     let company = resolve_company_id(shared, company);
@@ -418,13 +418,11 @@ pub(crate) fn get_bank_balance(s: &script_host::Services, company: CompanyID) ->
         return -1;
     }
     /* If we return INT64_MAX as usual, overflows may occur in the script. So return a smaller value. */
-    // SAFETY: The catalog's address of a live setting.
-    if unsafe { shared.settings().infinite_money.read() } {
+    if settings_game().difficulty.infinite_money.get() {
         return i64::from(i32::MAX);
     }
 
     company::get_available_money(
-        shared,
         script_host::company_services(s).finance,
         from_script_company_id(company),
     )

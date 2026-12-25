@@ -18,6 +18,7 @@
 //! Rust, so the core is read and written through raw places that no borrow spans across a
 //! leaf; a body re-reads a slot after a leaf where the original re-reads its member.
 
+use crate::settings_type::settings_game;
 use std::mem::MaybeUninit;
 
 use crate::backup_type::CompanyBackup;
@@ -128,7 +129,8 @@ pub(crate) fn is_client(s: &crate::company::Services) -> bool {
 /// `AI::CanStartNew`: is it possible to start a new AI company?
 pub(crate) fn can_start_new(s: &crate::company::Services) -> bool {
     /* Only allow new AIs on the server and only when that is allowed in multiplayer */
-    !(s.finance.networking)() || ((s.network_server)() && s.shared.settings().ai_in_multiplayer())
+    !(s.finance.networking)()
+        || ((s.network_server)() && settings_game().ai.ai_in_multiplayer.get())
 }
 
 /// `AI::CanStartNew` for its native callers.
@@ -212,9 +214,9 @@ pub extern "C" fn openttd_rust_ai_start_new(unwind: *mut ScriptUnwind, company: 
 pub(crate) fn game_loop(unwind: *mut ScriptUnwind) -> Unwound {
     let l = services();
     let s = l.companies();
-    let settings = s.shared.settings();
+    let settings = settings_game();
     /* If we are in networking, only servers run this function, and that only if it is allowed */
-    if (s.finance.networking)() && (!(s.network_server)() || !settings.ai_in_multiplayer()) {
+    if (s.finance.networking)() && (!(s.network_server)() || !settings.ai.ai_in_multiplayer.get()) {
         return Ok(());
     }
 
@@ -225,7 +227,7 @@ pub(crate) fn game_loop(unwind: *mut ScriptUnwind) -> Unwound {
         (*core).frame_counter = (*core).frame_counter.wrapping_add(1);
         (*core).frame_counter
     };
-    let competitor_speed = settings.competitor_speed();
+    let competitor_speed = settings.difficulty.competitor_speed.get();
     native_assert!(competitor_speed <= 4);
     if (frame_counter & ((1_u32 << (4 - competitor_speed)) - 1)) != 0 {
         return Ok(());

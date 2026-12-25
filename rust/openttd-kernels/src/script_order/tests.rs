@@ -10,7 +10,6 @@ use crate::script_host::test_support::{callback_values, last_error};
 use crate::script_object::packed;
 use crate::script_types::ScriptErrorType;
 use crate::script_vehicle::tests::with_vehicles;
-use crate::settings_type::SettingAddresses;
 use crate::station_type::StationType;
 
 /// The tiles of the fixture's 8x8 map, at (x, 1).
@@ -163,7 +162,7 @@ fn ship_with_implicit_orders() -> VehicleRef {
 /// less the implicit orders before it, also past the end.
 #[test]
 fn positions_skip_the_implicit_orders() {
-    with_vehicles(&SettingAddresses::NULL, |s| {
+    with_vehicles(|s| {
         let v = ship_with_implicit_orders();
         assert_eq!(get_order_count(s, VEHICLE), 3);
         let real =
@@ -190,7 +189,7 @@ fn positions_skip_the_implicit_orders() {
 /// order itself, but its position is still that of the list.
 #[test]
 fn the_current_order_is_found_past_implicit_orders() {
-    with_vehicles(&SettingAddresses::NULL, |s| {
+    with_vehicles(|s| {
         let v = ship_with_implicit_orders();
         crate::orders::consist(v).set_cur_real_order_index(VehicleOrderID::from_base(4));
         let current = OrderPosition::ORDER_CURRENT;
@@ -231,7 +230,7 @@ fn the_current_order_is_found_past_implicit_orders() {
 /// it prints the message, sets no error, plans nothing and leaves the count at zero.
 #[test]
 fn set_order_flags_stops_when_its_retries_run_out() {
-    with_vehicles(&SettingAddresses::NULL, |s| {
+    with_vehicles(|s| {
         crate::debug::tests::take();
         set_order_flags(VEHICLE, OrderPosition(2), ScriptOrderFlags(0x105));
         assert_eq!(callback_values(), [3, 2, 0x105, 8]);

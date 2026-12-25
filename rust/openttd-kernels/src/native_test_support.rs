@@ -189,8 +189,8 @@ pub unsafe extern "C" fn openttd_test_load_heightmap_abi(
 
 /// `HighestSnowLine`.
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_test_snow_line_highest(s: &Services) -> u8 {
-    crate::snow_line::highest_snow_line(s)
+pub extern "C" fn openttd_test_snow_line_highest() -> u8 {
+    crate::snow_line::highest_snow_line()
 }
 
 /// `_station_kdtree.Insert(st->index)`.

@@ -418,7 +418,6 @@ extern "C" fn no() -> bool {
 }
 /// `_settings_game.construction.command_pause_level`: the strictest level, which still
 /// admits a server setting command such as `CMD_PAUSE`.
-static PAUSE_LEVEL: u8 = crate::command_type::CommandPauseLevel::NoActions.to_underlying();
 /// `CMD_PAUSE`'s traits (`misc_cmd.h`): `{Server, NoEst}`, `ServerSetting`.
 extern "C" fn pause_flags(cmd: u8) -> u16 {
     use crate::command_type::{CommandFlag, CommandFlags};
@@ -597,13 +596,15 @@ fn install() -> InstallGuard {
 )]
 fn install_with(not_reached: crate::services_assert::NotReached) -> InstallGuard {
     // `_settings_game.linkgraph.recalc_interval`: two days.
-    let settings: &'static _ = Box::leak(Box::new(crate::settings_type::SettingAddresses {
-        recalc_interval: &4,
-        command_pause_level: &raw const PAUSE_LEVEL,
-        ..crate::settings_type::SettingAddresses::NULL
-    }));
+    settings_game().linkgraph.set(LinkGraphSettings {
+        recalc_interval: 4,
+        ..settings_game().linkgraph.get()
+    });
+    settings_game()
+        .construction
+        .command_pause_level
+        .set(crate::command_type::CommandPauseLevel::NoActions);
     let shared: &'static _ = Box::leak(Box::new(crate::services::Services {
-        settings,
         command_post,
         map: crate::map_func::fixture::statics(),
         not_reached,

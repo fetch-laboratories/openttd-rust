@@ -26,6 +26,7 @@ use crate::map_func::fixture::TestMap;
 use crate::news_func::testing as news;
 use crate::random_func::{Randomizer, testing::GAME};
 use crate::settings_type::LinkGraphSettings;
+use crate::settings_type::settings_game;
 use crate::source_type::{Source, SourceID, SourceType};
 use crate::station_type::StationID;
 use crate::subsidy_base::fixture::TestSubsidies;
@@ -47,10 +48,6 @@ const RIVAL: CompanyID = CompanyID::from_base(4);
 
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
-    static DURATION: Cell<u16> = const { Cell::new(1) };
-    static MULTIPLIER: Cell<u8> = const { Cell::new(0) };
-    static MANUAL: Cell<bool> = const { Cell::new(true) };
-    static MANUAL_PAX: Cell<bool> = const { Cell::new(true) };
     static DIRTY: Cell<u32> = const { Cell::new(0) };
     static SUBSIDIES: Cell<*const Services> = const { Cell::new(ptr::null()) };
     static CATCHMENT: Cell<*const crate::station::CatchmentServices> =
@@ -60,15 +57,6 @@ thread_local! {
 }
 extern "C" fn local_company() -> u8 {
     COMPANY.base()
-}
-extern "C" fn duration() -> u16 {
-    DURATION.get()
-}
-extern "C" fn any_manual() -> bool {
-    MANUAL.get()
-}
-extern "C" fn manual_pax() -> bool {
-    MANUAL_PAX.get()
 }
 extern "C" fn dirty() {
     DIRTY.set(DIRTY.get() + 1);
@@ -105,6 +93,14 @@ const MANUAL_LINKS: LinkGraphSettings = LinkGraphSettings {
     demand_size: 0,
     demand_distance: 0,
     short_path_saturation: 0,
+};
+/// Link graph settings that distribute no cargo by hand.
+const AUTOMATIC_LINKS: LinkGraphSettings = LinkGraphSettings {
+    distribution_pax: DistributionType::DT_ASYMMETRIC,
+    distribution_mail: DistributionType::DT_ASYMMETRIC,
+    distribution_armoured: DistributionType::DT_ASYMMETRIC,
+    distribution_default: DistributionType::DT_ASYMMETRIC,
+    ..MANUAL_LINKS
 };
 /// Passengers, coal and mail, and a house that makes and takes mail beside its passengers.
 fn cargoes_and_houses() -> (TestCargoRegistry, crate::house::fixture::Specs) {
@@ -147,10 +143,9 @@ impl World {
     #[expect(unsafe_code, reason = "sets the test station's catchment")]
     fn new() -> Self {
         crate::company_func::set_current_company(CompanyID::OWNER_DEITY);
-        DURATION.set(1);
-        MULTIPLIER.set(0);
-        MANUAL.set(true);
-        MANUAL_PAX.set(true);
+        settings_game().difficulty.subsidy_duration.set(1);
+        settings_game().difficulty.subsidy_multiplier.set(0);
+        settings_game().linkgraph.set(MANUAL_LINKS);
         let (cargoes, houses) = cargoes_and_houses();
         let mut pool = TestStations::new();
         let station = pool.add(StationID::from_base(5), |_| ());
@@ -165,11 +160,6 @@ impl World {
             s.station_pool = pool.slot();
             s.station_catchment = catchment;
             s.sort_cargo_specs = noop2;
-            s.settings = leak(crate::settings_type::SettingAddresses {
-                linkgraph: leak(MANUAL_LINKS),
-                subsidy_multiplier: MULTIPLIER.with(Cell::as_ptr),
-                ..crate::settings_type::SettingAddresses::NULL
-            });
         });
         for (x, id) in [(10, 0), (30, 1)] {
             map.set_tile_type(at(x, 10), TileType::MP_HOUSE);
@@ -221,9 +211,6 @@ impl World {
                 shared,
                 ..crate::industry::Services::TEST_TABLE
             }),
-            duration,
-            manual_pax,
-            any_manual,
             dirty,
         });
         SUBSIDIES.set(s);
@@ -372,7 +359,7 @@ fn the_command_checks_its_company_cargo_and_ends() {
 #[test]
 fn a_delivery_wins_every_offer_the_station_reaches() {
     let world = World::new();
-    DURATION.set(u16::MAX);
+    settings_game().difficulty.subsidy_duration.set(u16::MAX);
     for src in [town(0), industry(0)] {
         let offer = |slot, dst| (slot, COAL, src, dst, 12, CompanyID::Invalid);
         world.offers(&[
@@ -468,7 +455,10 @@ fn a_final_delivery_pays_the_subsidy_multiplier() {
     // 10 items over 10 tiles at 83886: 10 * 10 * 255 * 83886 >> 21.
     assert_eq!(deliver(), (1019, 1019));
     for (multiplier, income) in [(0, 1528), (1, 2038), (2, 3057), (3, 4076)] {
-        MULTIPLIER.set(multiplier);
+        settings_game()
+            .difficulty
+            .subsidy_multiplier
+            .set(multiplier);
         world.offers(&[(0, PASSENGERS, town(0), town(0), 12, CompanyID::Invalid)]);
         assert_eq!(deliver(), (income, income));
         assert_eq!(World::live()[0].5, COMPANY);
@@ -495,8 +485,12 @@ fn a_month_expires_subsidies_before_it_draws() {
     let nobody = CompanyID::Invalid;
     let unused = || GAME.set(chance(4), 0);
     for (duration, manual) in [(0, true), (1, false)] {
-        DURATION.set(duration);
-        MANUAL.set(manual);
+        settings_game().difficulty.subsidy_duration.set(duration);
+        settings_game().linkgraph.set(if manual {
+            MANUAL_LINKS
+        } else {
+            AUTOMATIC_LINKS
+        });
         world.offers(&[route(0, 0, nobody), route(2, 2, COMPANY)]);
         unused();
         assert_eq!(world.month(), 0);
@@ -571,10 +565,13 @@ fn a_month_searches_the_route_of_its_chance() {
         assert_eq!((World::live(), DIRTY.get()), (vec![], 0));
     }
     // Passengers distributed automatically: no search for them.
-    MANUAL_PAX.set(false);
+    settings_game().linkgraph.set(LinkGraphSettings {
+        distribution_pax: DistributionType::DT_ASYMMETRIC,
+        ..MANUAL_LINKS
+    });
     GAME.set(chance(1), 0);
     assert_eq!(world.month(), 1);
-    MANUAL_PAX.set(true);
+    settings_game().linkgraph.set(MANUAL_LINKS);
 
     // Without inhabitants a passenger attempt takes two draws, a town's cargo one.
     for t in world.towns {

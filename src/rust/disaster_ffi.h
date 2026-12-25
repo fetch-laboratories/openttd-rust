@@ -14,15 +14,7 @@
 #include "call_ffi.h"
 #include "abi-record-disaster_state.h"
 struct OpenTTDCompanyIdentityServices;
-struct OpenTTDDisasterServices {
-	const OpenTTDAircraftLeaves * aircraft;
-	const OpenTTDEnvironmentServices * environment;
-	const OpenTTDCompanyIdentityServices * identity;
-	const OpenTTDRoadLeaves * road;
-	const OpenTTDVehicleSchedulerServices * scheduler;
-	const OpenTTDSharedServices * shared;
-	const OpenTTDVehicleServices * vehicles;
-};
+struct OpenTTDDisasterServices;
 /* The table is immutable and lives for the process. An entry's record and owner are live
  * and serialized for the call; no exception crosses this boundary. */
 const OpenTTDDisasterServices &DisasterServices() noexcept;
