@@ -58,7 +58,6 @@ static_assert(std::is_trivially_destructible_v<TileIndex>);
 static const OpenTTDOrdersLeaves _rust_orders_leaves{
 	.allocate_list = []() noexcept { return (new OrderList())->record.get(); },
 	.allocate_list_at = [](uint16_t index) noexcept { return (new (OrderListID(index)) OrderList())->record.get(); },
-	.append_station = [](void *next_station, uint16_t station) noexcept { static_cast<std::vector<StationID> *>(next_station)->push_back(StationID(station)); },
 	.base = &GetRustVehicleServices(),
 	.delete_list = [](NativeOrderList *list) noexcept { delete reinterpret_cast<OrderList *>(list); },
 	.invalidate_vehicle_order = [](OpenTTDVehicle *v, int32_t data) noexcept { InvalidateVehicleOrder(VehicleOf(v), data); },
@@ -179,20 +178,6 @@ void InvalidateVehicleOrder(const Vehicle *v, int data)
 void OrderList::Initialize(Vehicle *v)
 {
 	openttd_rust_list_init(this->record.get(), RustVehicle(v));
-}
-
-/**
- * Recursively determine the next deterministic station to stop at.
- * @param v The vehicle we're looking at.
- * @param first Order to start searching at or INVALID_VEH_ORDER_ID to start at cur_implicit_order_index + 1.
- * @param hops Number of orders we have already looked at.
- * @return Next stopping station or StationID::Invalid().
- * @pre The vehicle is currently loading and v->last_station_visited is meaningful.
- * @note This function may draw a random number. Don't use it from the GUI.
- */
-void OrderList::GetNextStoppingStation(std::vector<StationID> &next_station, const Vehicle *v, VehicleOrderID first, uint hops) const
-{
-	openttd_rust_list_stopping(this->record.get(), &next_station, RustVehicle(v), first, hops, &_rust_orders_leaves);
 }
 
 /**

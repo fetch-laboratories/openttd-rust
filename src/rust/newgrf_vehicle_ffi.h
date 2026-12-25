@@ -20,7 +20,6 @@ uint8_t openttd_rust_vehicle_resolver_scope(const OpenTTDVehicleScopeResolver *,
 uint32_t openttd_rust_vehicle_scope_variable(const OpenTTDVehicleResolverServices *, const OpenTTDVehicleScopeResolver *, OpenTTDResolverObject *, uint8_t, uint32_t, bool *);
 const SpriteGroup *openttd_rust_vehicle_wagon_override(const OpenTTDVehicleResolverServices *, uint16_t, uint8_t, uint16_t);
 uint16_t openttd_rust_vehicle_callback(const OpenTTDVehicleResolverServices *, uint16_t, uint32_t, uint32_t, uint16_t, const OpenTTDVehicle *, int32_t *, size_t);
-int32_t openttd_rust_vehicle_property(const OpenTTDVehicleResolverServices *, uint16_t, uint8_t, int32_t, const OpenTTDVehicle *, bool);
 void openttd_rust_vehicle_randomise(const OpenTTDVehicleResolverServices *, const OpenTTDVehicle *, uint8_t);
 }
 #endif /* RUST_NEWGRF_VEHICLE_FFI_H */

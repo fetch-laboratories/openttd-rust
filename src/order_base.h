@@ -106,16 +106,6 @@ struct Order : OpenTTDOrder {
 	 */
 	inline CargoType GetRefitCargo() const { return this->refit_cargo; }
 
-	/**
-	 * Is this order a OrderLoadType::FullLoad or OrderLoadType::FullLoadAny?
-	 * @return true iff the order is a full load or full load any order.
-	 */
-	inline bool IsFullLoadOrder() const
-	{
-		OrderLoadType type = GetLoadType();
-		return type == OrderLoadType::FullLoad || type == OrderLoadType::FullLoadAny;
-	}
-
 	/** How must the consist be loaded? */
 	inline OrderLoadType GetLoadType() const { return static_cast<OrderLoadType>(GB(this->flags, 4, 3)); }
 	/** How must the consist be unloaded? */
@@ -145,18 +135,10 @@ struct Order : OpenTTDOrder {
 	inline void SetNonStopType(OrderNonStopFlags non_stop_type) { SB(this->type, 6, 2, non_stop_type.base()); }
 	/** Set where we must stop at the platform. */
 	inline void SetStopLocation(OrderStopLocation stop_location) { SB(this->type, 4, 2, to_underlying(stop_location)); }
-	/** Set the cause to go to the depot. */
-	inline void SetDepotOrderType(OrderDepotTypeFlags depot_order_type) { SB(this->flags, 0, 3, depot_order_type.base()); }
 	/** Set what we are going to do in the depot. */
 	inline void SetDepotActionType(OrderDepotActionFlags depot_service_type) { SB(this->flags, 3, 4, depot_service_type.base()); }
 	/** Set variable we have to compare. */
 	inline void SetConditionVariable(OrderConditionVariable condition_variable) { SB(this->dest, 11, 5, to_underlying(condition_variable)); }
-	/** Set the comparator to use. */
-	inline void SetConditionComparator(OrderConditionComparator condition_comparator) { SB(this->type, 5, 3, to_underlying(condition_comparator)); }
-	/** Get the order to skip to. */
-	inline void SetConditionSkipToOrder(VehicleOrderID order_id) { this->flags = order_id; }
-	/** Set the value to base the skip on. */
-	inline void SetConditionValue(uint16_t value) { SB(this->dest, 0, 11, value); }
 
 	/* As conditional orders write their "skip to" order all over the flags, we cannot check the
 	 * flags to find out if timetabling is enabled. However, as conditional orders are never
@@ -184,42 +166,7 @@ struct Order : OpenTTDOrder {
 	 */
 	inline uint16_t GetMaxSpeed() const { return this->max_speed; }
 
-	/** Set if the wait time is explicitly timetabled (unless the order is conditional). */
-	inline void SetWaitTimetabled(bool timetabled) { if (!this->IsType(OT_CONDITIONAL)) AssignBit(this->flags, 3, timetabled); }
-	/** Set if the travel time is explicitly timetabled (unless the order is conditional). */
-	inline void SetTravelTimetabled(bool timetabled) { if (!this->IsType(OT_CONDITIONAL)) AssignBit(this->flags, 7, timetabled); }
-
-	/**
-	 * Set the time in ticks to wait at the destination.
-	 * @param time Time to set as wait time.
-	 */
-	inline void SetWaitTime(uint16_t time) { this->wait_time = time;  }
-
-	/**
-	 * Set the time in ticks to take for travelling to the destination.
-	 * @param time Time to set as travel time.
-	 */
-	inline void SetTravelTime(uint16_t time) { this->travel_time = time; }
-
-	/**
-	 * Set the maxmimum speed in km-ish/h a vehicle is allowed to reach on the way to the
-	 * destination.
-	 * @param speed Speed to be set.
-	 */
-	inline void SetMaxSpeed(uint16_t speed) { this->max_speed = speed; }
-
 	TileIndex GetLocation(const Vehicle *v, bool airport = false) const;
-
-	/** Checks if travel_time and wait_time apply to this order and if they are timetabled. */
-	inline bool IsCompletelyTimetabled() const
-	{
-		if (!this->IsTravelTimetabled() && !this->IsType(OT_CONDITIONAL)) return false;
-		if (!this->IsWaitTimetabled() && this->IsType(OT_GOTO_STATION) &&
-				!this->GetNonStopType().Test(OrderNonStopFlag::NoDestination)) {
-			return false;
-		}
-		return true;
-	}
 
 	bool Equals(const Order &other) const;
 };
@@ -271,12 +218,6 @@ struct OrderList : OrderListPool::PoolItem<&_orderlist_pool> {
 	OpenTTDOrderListRecord &Record() const { return *this->record; }
 	void Initialize(Vehicle *v);
 
-	/**
-	 * Get the first order of the order chain.
-	 * @return the first order of the chain.
-	 */
-	inline VehicleOrderID GetFirstOrder() const { return this->record->orders.length == 0 ? INVALID_VEH_ORDER_ID : 0; }
-
 	inline std::span<const Order> GetOrders() const { return {static_cast<const Order *>(this->record->orders.data), this->record->orders.length}; }
 	inline std::span<Order> GetOrders() { return {static_cast<Order *>(this->record->orders.data), this->record->orders.length}; }
 
@@ -296,12 +237,6 @@ struct OrderList : OrderListPool::PoolItem<&_orderlist_pool> {
 		if (index >= this->GetNumOrders()) return nullptr;
 		return &this->GetOrders()[index];
 	}
-
-	/**
-	 * Get the last order of the order chain.
-	 * @return the last order of the chain.
-	 */
-	inline VehicleOrderID GetLastOrder() const { return this->record->orders.length == 0 ? INVALID_VEH_ORDER_ID : (this->GetNumOrders() - 1); }
 
 	/**
 	 * Get the order after the given one or the first one, if the given one is the
@@ -327,8 +262,6 @@ struct OrderList : OrderListPool::PoolItem<&_orderlist_pool> {
 	 */
 	inline VehicleOrderID GetNumManualOrders() const { return this->record->num_manual_orders; }
 
-	void GetNextStoppingStation(std::vector<StationID> &next_station, const Vehicle *v, VehicleOrderID first = INVALID_VEH_ORDER_ID, uint hops = 0) const;
-
 	void InsertOrderAt(Order &&order, VehicleOrderID index);
 
 	/**
@@ -349,21 +282,7 @@ struct OrderList : OrderListPool::PoolItem<&_orderlist_pool> {
 	 */
 	inline uint GetNumVehicles() const { return this->record->num_vehicles; }
 
-	/**
-	 * Adds the given vehicle to this shared order list.
-	 * @note This is supposed to be called after the vehicle has been inserted
-	 *       into the shared vehicle chain.
-	 * @param v vehicle to add to the list
-	 */
-	inline void AddVehicle([[maybe_unused]] Vehicle *v) { ++this->record->num_vehicles; }
-
 	bool IsCompleteTimetable() const;
-
-	/**
-	 * Gets the total duration of the vehicles timetable or Ticks::INVALID_TICKS is the timetable is not complete.
-	 * @return total timetable duration or Ticks::INVALID_TICKS for incomplete timetables
-	 */
-	inline TimerGameTick::Ticks GetTimetableTotalDuration() const { return this->IsCompleteTimetable() ? this->record->timetable_duration : Ticks::INVALID_TICKS; }
 
 	/**
 	 * Gets the known duration of the vehicles timetable even if the timetable is not complete.
@@ -377,17 +296,6 @@ struct OrderList : OrderListPool::PoolItem<&_orderlist_pool> {
 	 */
 	inline TimerGameTick::Ticks GetTotalDuration() const { return this->record->total_duration; }
 
-	/**
-	 * Must be called if an order's timetable is changed to update internal book keeping.
-	 * @param delta By how many ticks has the timetable duration changed
-	 */
-	void UpdateTimetableDuration(TimerGameTick::Ticks delta) { this->record->timetable_duration += delta; }
-
-	/**
-	 * Must be called if an order's timetable is changed to update internal book keeping.
-	 * @param delta By how many ticks has the total duration changed
-	 */
-	void UpdateTotalDuration(TimerGameTick::Ticks delta) { this->record->total_duration += delta; }
 };
 
 inline OrderListLink::operator OrderList *() const noexcept { return this->record == nullptr ? nullptr : this->record->shell; }

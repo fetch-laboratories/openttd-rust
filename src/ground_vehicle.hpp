@@ -94,16 +94,6 @@ struct GroundVehicle : public SpecializedVehicle<T, Type> {
 	 */
 
 	/**
-	 * Set front engine state.
-	 */
-	inline void SetFrontEngine() { SetBit(this->Record().subtype, GVSF_FRONT); }
-
-	/**
-	 * Remove the front engine state.
-	 */
-	inline void ClearFrontEngine() { ClrBit(this->Record().subtype, GVSF_FRONT); }
-
-	/**
 	 * Set a vehicle to be an articulated part.
 	 */
 	inline void SetArticulatedPart() { SetBit(this->Record().subtype, GVSF_ARTICULATED_PART); }
@@ -114,44 +104,9 @@ struct GroundVehicle : public SpecializedVehicle<T, Type> {
 	inline void ClearArticulatedPart() { ClrBit(this->Record().subtype, GVSF_ARTICULATED_PART); }
 
 	/**
-	 * Set a vehicle to be a wagon.
-	 */
-	inline void SetWagon() { SetBit(this->Record().subtype, GVSF_WAGON); }
-
-	/**
 	 * Clear wagon property.
 	 */
 	inline void ClearWagon() { ClrBit(this->Record().subtype, GVSF_WAGON); }
-
-	/**
-	 * Set engine status.
-	 */
-	inline void SetEngine() { SetBit(this->Record().subtype, GVSF_ENGINE); }
-
-	/**
-	 * Clear engine status.
-	 */
-	inline void ClearEngine() { ClrBit(this->Record().subtype, GVSF_ENGINE); }
-
-	/**
-	 * Set a vehicle as a free wagon.
-	 */
-	inline void SetFreeWagon() { SetBit(this->Record().subtype, GVSF_FREE_WAGON); }
-
-	/**
-	 * Clear a vehicle from being a free wagon.
-	 */
-	inline void ClearFreeWagon() { ClrBit(this->Record().subtype, GVSF_FREE_WAGON); }
-
-	/**
-	 * Set a vehicle as a multiheaded engine.
-	 */
-	inline void SetMultiheaded() { SetBit(this->Record().subtype, GVSF_MULTIHEADED); }
-
-	/**
-	 * Clear multiheaded engine property.
-	 */
-	inline void ClearMultiheaded() { ClrBit(this->Record().subtype, GVSF_MULTIHEADED); }
 
 	/**
 	 * Check if the vehicle is a free wagon (got no engine in front of it).

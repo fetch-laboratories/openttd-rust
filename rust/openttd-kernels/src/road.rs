@@ -3345,23 +3345,6 @@ pub(crate) fn on_new_economy_day(v: VehicleRef, leaves: &Leaves) {
 pub(crate) fn get_running_cost(v: VehicleRef, leaves: &Leaves) -> i64 {
     entry!(leaves).get_running_cost(Part::of(v))
 }
-/// `RoadVehicle::GetCurrentMaxSpeed`.
-/// # Safety
-/// A live record and road owner pair and the static tables for this synchronous call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_max_speed(
-    v: VehicleRef,
-    state: *mut State,
-    leaves: *const Leaves,
-) -> i32 {
-    let ss = entry!(leaves).ss;
-    let world = std::cell::OnceCell::new();
-    get_current_max_speed(
-        ss,
-        || world.get_or_init(|| World::new(ss)),
-        Part::new(v, state),
-    )
-}
 /// `RoadVehicle::SetDestTile`.
 /// # Safety
 /// A live record and road owner pair.

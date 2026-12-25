@@ -101,10 +101,6 @@ public:
 	RoadTypes GetCompatibleRoadTypes() const { return RoadTypes{this->record->road->compatible_roadtypes}; }
 	void SetCompatibleRoadTypes(RoadTypes roadtypes) { this->record->road->compatible_roadtypes = roadtypes.base(); }
 
-	/** NOSAVE: Disaster vehicle targetting this vehicle. */
-	VehicleID GetDisasterVehicle() const { return VehicleID{this->record->road->disaster_vehicle}; }
-	void SetDisasterVehicle(VehicleID value) { this->record->road->disaster_vehicle = value.base(); }
-
 	uint8_t GetState() const
 	{
 		return this->record->road->state;
@@ -114,10 +110,6 @@ public:
 		this->record->road->state = value;
 	}
 
-	uint8_t GetFrame() const
-	{
-		return this->record->road->frame;
-	}
 	void SetFrame(uint8_t value)
 	{
 		this->record->road->frame = value;
@@ -135,7 +127,6 @@ public:
 	friend struct GroundVehicle<RoadVehicle, VEH_ROAD>; // GroundVehicle needs to use the acceleration functions defined at RoadVehicle.
 
 	void UpdateDeltaXY() override;
-	ExpensesType GetExpenseType(bool income) const override { return income ? EXPENSES_ROADVEH_REVENUE : EXPENSES_ROADVEH_RUN; }
 	bool IsPrimaryVehicle() const override { return this->IsFrontEngine(); }
 	void GetImage(Direction direction, EngineImageType image_type, VehicleSpriteSeq *result) const override;
 	int GetDisplayMaxSpeed() const override { return this->Record().cached_max_speed / 2; }
@@ -145,7 +136,6 @@ public:
 
 	bool IsBus() const;
 
-	int GetCurrentMaxSpeed() const override;
 	void SetDestTile(TileIndex tile) override;
 
 protected: // These functions should not be called outside acceleration code.

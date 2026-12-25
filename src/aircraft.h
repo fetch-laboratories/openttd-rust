@@ -55,9 +55,6 @@ void UpdateAircraftCache(Aircraft *v, bool update_range = false);
  * Aircraft, helicopters, rotors and their shadows belong to this class.
  */
 struct Aircraft final : public SpecializedVehicle<Aircraft, VEH_AIRCRAFT> {
-	/** Airport to go to next. */
-	StationID GetTargetAirport() const { return StationID{this->record->aircraft->targetairport}; }
-	void SetTargetAirport(StationID station) { this->record->aircraft->targetairport = station.base(); }
 
 	/** We don't want GCC to zero our struct! It already is zeroed and has an index! */
 	Aircraft() : SpecializedVehicleBase() {}
@@ -67,12 +64,9 @@ protected:
 public:
 
 	void UpdateDeltaXY() override;
-	ExpensesType GetExpenseType(bool income) const override { return income ? EXPENSES_AIRCRAFT_REVENUE : EXPENSES_AIRCRAFT_RUN; }
 	bool IsPrimaryVehicle() const override                  { return this->IsNormalAircraft(); }
 	void GetImage(Direction direction, EngineImageType image_type, VehicleSpriteSeq *result) const override;
 	int GetDisplayMaxSpeed() const override { return this->Record().cached_max_speed; }
-	int GetSpeedOldUnits() const            { return this->Record().cached_max_speed * 10 / 128; }
-	int GetCurrentMaxSpeed() const override { return this->GetSpeedOldUnits(); }
 
 	bool IsInDepot() const override
 	{
