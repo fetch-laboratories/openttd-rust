@@ -71,6 +71,7 @@ impl RandomAccessFile {
     /// `RandomAccessFile::RandomAccessFile(filename, subdir)`: open the file with the name
     /// `filename` at the disk, searched for in the sub directory `subdir`.
     #[expect(
+        clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
         reason = "the constructor stores ftell's long in a size_t once it is not negative"
     )]

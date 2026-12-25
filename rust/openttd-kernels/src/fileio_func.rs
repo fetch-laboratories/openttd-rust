@@ -59,10 +59,6 @@ crate::base_bitset_type::impl_enum_bitset!(
 );
 
 /// `PATHSEPCHAR`: `\` on Windows, else `/`.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "PATHSEPCHAR is an ASCII char in the original"
-)]
 pub(crate) const PATHSEPCHAR: u8 = std::path::MAIN_SEPARATOR as u8;
 
 /// `_subdirs` with `/` where the original has `PATHSEP`.
@@ -219,6 +215,7 @@ fn fio_find_directory(subdir: Subdirectory) -> Vec<u8> {
 
 /// `FioFOpenFileSp`: open the file in `subdir` of one search path.
 #[expect(
+    clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "FioFOpenFileSp stores ftell's long in a size_t"
 )]
@@ -416,6 +413,7 @@ fn sanitize_filename(filename: &mut [u8]) {
 /// `allocate` returns as many writable bytes as it is asked for.
 #[expect(unsafe_code, reason = "a read into the caller's raw memory")]
 #[expect(
+    clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "ReadFileToMem stores ftell's long in a size_t"
 )]

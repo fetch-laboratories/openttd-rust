@@ -2,6 +2,7 @@
 //! Tests of the search paths' order and of the folder of a configuration file.
 
 use super::*;
+use crate::fileio_func::DO_SCAN_WORKING_DIRECTORY;
 use crate::fileio_func::fixture::TestSearchPaths;
 
 /// `_valid_searchpaths` for the given paths, by their text.

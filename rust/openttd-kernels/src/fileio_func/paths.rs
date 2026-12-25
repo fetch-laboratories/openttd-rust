@@ -3,9 +3,9 @@
 //! makes. It runs at startup, alone.
 
 use super::{
-    DO_SCAN_WORKING_DIRECTORY, PATHSEPCHAR, PERSONAL_DIR, VALID_SEARCHPATHS,
-    do_scan_working_directory, fio_create_directory, fio_find_full_path, fio_get_directory,
-    searchpath, set_searchpath, valid_searchpaths, with_pathsep,
+    PATHSEPCHAR, PERSONAL_DIR, VALID_SEARCHPATHS, do_scan_working_directory, fio_create_directory,
+    fio_find_full_path, fio_get_directory, searchpath, set_searchpath, valid_searchpaths,
+    with_pathsep,
 };
 use crate::debug::{Bytes, debug};
 use crate::fileio_type::{Searchpath, Subdirectory};
@@ -108,7 +108,8 @@ fn fill_valid_search_paths(only_local_path: bool) {
 /// The original's `DetermineBasePaths` for Unix, and what only it uses.
 #[cfg(unix)]
 mod unix {
-    use super::*;
+    use super::super::{DO_SCAN_WORKING_DIRECTORY, PATHSEPCHAR, searchpath, set_searchpath};
+    use super::{Bytes, Searchpath, Setup, debug};
     use crate::error_func::terminate;
     use crate::fileio_func::{append_path_separator, error_message};
     use crate::stdio::{fs2ottd, ottd2fs};

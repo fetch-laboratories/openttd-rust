@@ -119,6 +119,85 @@ impl TarHeader {
     }
 }
 
+/// The entry of `TarScanner::AddFile`: store the file or the folder `name`, whose header is `th`,
+/// in the lists. `filename_base` is the simplified name of the tar without its path, and
+/// `position` is where the `size` bytes of a file start. Returns whether the file list grew.
+fn add_entry(
+    subdir: Subdirectory,
+    filename: &[u8],
+    filename_base: &[u8],
+    th: &TarHeader,
+    mut name: Vec<u8>,
+    size: usize,
+    position: usize,
+) -> bool {
+    match th.0[TarHeader::TYPEFLAG] {
+        // regular file
+        0 | b'0' => {
+            if name.is_empty() {
+                return false;
+            }
+
+            // Convert to lowercase and our PATHSEPCHAR
+            simplify_file_name(&mut name);
+
+            debug!(
+                misc,
+                6,
+                "Found file in tar: {} ({} bytes, {} offset)",
+                Bytes(&name),
+                size,
+                position
+            );
+            // Store this entry in the list
+            let key = [filename_base, &[PATHSEPCHAR], &name].concat();
+            return edit_tar_lists(subdir, |_, filelist| {
+                let Entry::Vacant(vacant) = filelist.entry(key) else {
+                    return false;
+                };
+                vacant.insert(TarFileListEntry {
+                    tar_filename: filename.to_vec(),
+                    size,
+                    position,
+                });
+                true
+            });
+        }
+
+        // hard links and symbolic links
+        b'1' | b'2' => {
+            let link = th.extract_string(TarHeader::LINKNAME);
+
+            debug!(
+                misc,
+                5,
+                "Ignoring link in tar: {} -> {}",
+                Bytes(&name),
+                Bytes(&link)
+            );
+        }
+
+        // directory
+        b'5' => {
+            // Convert to lowercase and our PATHSEPCHAR
+            simplify_file_name(&mut name);
+
+            // Store the first directory name we detect
+            debug!(misc, 6, "Found dir in tar: {}", Bytes(&name));
+            edit_tar_lists(subdir, |list, _| {
+                let dirname = list.entry(filename.to_vec()).or_default();
+                if dirname.is_empty() {
+                    *dirname = name;
+                }
+            });
+        }
+
+        // Ignore other types
+        _ => {}
+    }
+    false
+}
+
 /// `TarScanner::AddFile`: read the headers of the tar `filename`, found in the scan of
 /// `subdir`, into the lists.
 #[expect(
@@ -204,66 +283,8 @@ fn add_file(subdir: Subdirectory, filename: &[u8]) -> bool {
             skip = value as usize;
         }
 
-        match th.0[TarHeader::TYPEFLAG] {
-            // regular file
-            0 | b'0' => {
-                if !name.is_empty() {
-                    // Convert to lowercase and our PATHSEPCHAR
-                    simplify_file_name(&mut name);
-
-                    debug!(
-                        misc,
-                        6,
-                        "Found file in tar: {} ({} bytes, {} offset)",
-                        Bytes(&name),
-                        skip,
-                        pos
-                    );
-                    // Store this entry in the list
-                    let key = [&filename_base[..], &[PATHSEPCHAR], &name].concat();
-                    edit_tar_lists(subdir, |_, filelist| {
-                        if let Entry::Vacant(vacant) = filelist.entry(key) {
-                            vacant.insert(TarFileListEntry {
-                                tar_filename: filename.to_vec(),
-                                size: skip,
-                                position: pos,
-                            });
-                            num += 1;
-                        }
-                    });
-                }
-            }
-
-            // hard links and symbolic links
-            b'1' | b'2' => {
-                let link = th.extract_string(TarHeader::LINKNAME);
-
-                debug!(
-                    misc,
-                    5,
-                    "Ignoring link in tar: {} -> {}",
-                    Bytes(&name),
-                    Bytes(&link)
-                );
-            }
-
-            // directory
-            b'5' => {
-                // Convert to lowercase and our PATHSEPCHAR
-                simplify_file_name(&mut name);
-
-                // Store the first directory name we detect
-                debug!(misc, 6, "Found dir in tar: {}", Bytes(&name));
-                edit_tar_lists(subdir, |list, _| {
-                    let dirname = list.entry(filename.to_vec()).or_default();
-                    if dirname.is_empty() {
-                        *dirname = name;
-                    }
-                });
-            }
-
-            // Ignore other types
-            _ => {}
+        if add_entry(subdir, filename, &filename_base, &th, name, skip, pos) {
+            num += 1;
         }
 
         // Skip to the next block..

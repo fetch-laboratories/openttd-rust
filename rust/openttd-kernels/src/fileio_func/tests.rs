@@ -123,7 +123,7 @@ fn a_failed_name_is_tried_in_lower_case() {
         Some("x")
     );
     let found = fio_find_full_path(Subdirectory::SAVE_DIR, b"NAME");
-    assert_eq!(found, [&path[..], b"save/name"].concat());
+    assert_eq!(found, [path.as_slice(), b"save/name"].concat());
     assert_eq!(fio_find_full_path(Subdirectory::SAVE_DIR, b"other"), b"");
 }
 

@@ -87,7 +87,7 @@ fn a_tar_with_a_folder_extracts_beside_itself() {
     assert!(add_file(SUBDIR, &name));
     assert!(extract_tar(&name, SUBDIR));
     let read = |name: &str| std::fs::read(dir.path().join("music").join(name)).expect("the file");
-    assert!(read("long.gm") == long);
+    assert_eq!(read("long.gm"), long);
     assert_eq!(read("empty.gm"), b"");
 }
 
