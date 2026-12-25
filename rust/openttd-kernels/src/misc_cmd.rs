@@ -20,3 +20,13 @@ impl LoanCommand {
     /// The amount the command gives.
     pub const Amount: Self = Self(2);
 }
+
+/// Arguments of `CmdMoneyCheat`, in command order. The command's body is still C++.
+#[cfg(test)]
+pub(crate) struct CmdMoneyCheat {
+    /// The amount of money to receive (if positive), or spend (if negative).
+    pub(crate) amount: i64,
+}
+
+#[cfg(test)]
+crate::endian_buffer::command_args!(CMD_MONEY_CHEAT: CmdMoneyCheat { amount });

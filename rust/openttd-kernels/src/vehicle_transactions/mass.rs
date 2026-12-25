@@ -5,9 +5,8 @@ use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_func::current_company;
 use crate::company_type::CompanyID;
 use crate::economy_type::ExpensesType;
-use crate::endian_buffer::{Destination, EndianBufferWriter};
+use crate::endian_buffer::command_args;
 use crate::network_type::ClientID;
-use crate::script_object::PackCommand;
 use crate::services::{CommandCost, Cost};
 use crate::tile_type::TileIndex;
 use crate::vehicle_type::{DepotCommandFlag, DepotCommandFlags, VehicleID, VehicleType};
@@ -106,6 +105,10 @@ pub(crate) struct CmdMassStartStopVehicle {
     /// `VehicleListIdentifier`.
     pub(crate) vli: VehicleListIdentifier,
 }
+
+command_args!(CMD_MASS_START_STOP: CmdMassStartStopVehicle {
+    tile, do_start, vehicle_list_window, vli,
+});
 /// `CmdMassStartStopVehicle`: starts or stops a lot of vehicles.
 ///
 /// # Safety
@@ -196,14 +199,15 @@ pub unsafe extern "C" fn openttd_rust_vehicle_mass_start(
         );
     }
 }
-/// `CmdDepotSellAllVehicles` and `CmdDepotMassAutoReplace`'s arguments.
+/// `CmdDepotSellAllVehicles`'s arguments.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdDepotVehicles {
+pub(crate) struct CmdDepotSellAllVehicles {
     /// Tile of the depot where the vehicles are.
     pub(crate) tile: TileIndex,
     /// Type of vehicle.
     pub(crate) vehicle_type: VehicleType,
 }
+command_args!(CMD_DEPOT_SELL_ALL_VEHICLES: CmdDepotSellAllVehicles { tile, vehicle_type });
 /// `CmdDepotSellAllVehicles`: sells all vehicles in a depot.
 ///
 /// # Safety
@@ -214,7 +218,7 @@ pub(crate) unsafe fn cmd_depot_sell_all_vehicles(
     item: *mut CommandCost,
     last_error: *mut CommandCost,
     flags: DoCommandFlags,
-    cmd: CmdDepotVehicles,
+    cmd: CmdDepotSellAllVehicles,
 ) {
     let b = s.common.base;
     let mut list = List(Vec::new());
@@ -275,13 +279,22 @@ pub unsafe extern "C" fn openttd_rust_vehicle_depot_sell(
             item,
             last_error,
             DoCommandFlags::from_base(flags),
-            CmdDepotVehicles {
+            CmdDepotSellAllVehicles {
                 tile: TileIndex::from_base(tile),
                 vehicle_type: VehicleType::from_underlying(kind),
             },
         );
     }
 }
+/// `CmdDepotMassAutoReplace`'s arguments.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdDepotMassAutoReplace {
+    /// Tile of the depot where the vehicles are.
+    pub(crate) tile: TileIndex,
+    /// Type of vehicle.
+    pub(crate) vehicle_type: VehicleType,
+}
+command_args!(CMD_DEPOT_MASS_AUTOREPLACE: CmdDepotMassAutoReplace { tile, vehicle_type });
 /// `CmdDepotMassAutoReplace`: autoreplace all vehicles in the depot.
 ///
 /// # Safety
@@ -290,7 +303,7 @@ pub(crate) unsafe fn cmd_depot_mass_auto_replace(
     s: &Services,
     cost: *mut CommandCost,
     flags: DoCommandFlags,
-    cmd: CmdDepotVehicles,
+    cmd: CmdDepotMassAutoReplace,
 ) {
     let b = s.common.base;
     let mut list = List(Vec::new());
@@ -363,7 +376,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_depot_replace(
             s,
             cost,
             DoCommandFlags::from_base(flags),
-            CmdDepotVehicles {
+            CmdDepotMassAutoReplace {
                 tile: TileIndex::from_base(tile),
                 vehicle_type: VehicleType::from_underlying(kind),
             },
@@ -460,14 +473,7 @@ pub(crate) struct CmdSendVehicleToDepot {
     pub(crate) vli: VehicleListIdentifier,
 }
 
-impl PackCommand for CmdSendVehicleToDepot {
-    const PACKED_SIZE: usize = 5 + VehicleListIdentifier::PACKED_SIZE;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.veh_id.base())
-            .write_u8(self.depot_cmd.base());
-        self.vli.pack(w);
-    }
-}
+command_args!(CMD_SEND_VEHICLE_TO_DEPOT: CmdSendVehicleToDepot { veh_id, depot_cmd, vli });
 
 /// `CmdSendVehicleToDepot`: send a vehicle to the depot.
 ///

@@ -53,6 +53,7 @@ use crate::table::strings::{
     STR_NEWS_ORDER_REFIT_FAILED, STR_NEWS_TRAIN_IS_WAITING, STR_PERCENT_DOWN, STR_PERCENT_NONE,
     STR_PERCENT_UP, STR_PERCENT_UP_DOWN,
 };
+use crate::texteff::{TextEffectID, hide_filling_percent};
 use crate::tile_type::TileType;
 use crate::timer_game_tick::tick_counter;
 use crate::track_type::TrackBits;
@@ -69,16 +70,25 @@ use crate::window_type::{WindowClass, WindowNumber};
 use crate::witness;
 use std::collections::BTreeSet;
 
-#[repr(C)]
-pub struct Services {
-    /// `HideFillingPercent(&v->fill_percent_te_id)`.
-    pub hide_filling_percent: extern "C" fn(VehicleRef),
-    pub links: &'static Links,
-    pub loading: &'static Loading,
-    pub refit: &'static refit::Services,
-    pub(crate) schedule: &'static ScheduleServices,
-    pub shared: &'static SharedServices,
-    pub station: &'static World,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The station and depot visit table.
+    "OpenTTDVehicleVisits" ["vehicle_visits"] => pub struct Services {
+        /// The station link table.
+        pub links: &'static Links = &crate::test_tables::STATION_LINKS,
+        /// The loading table.
+        pub loading: &'static Loading = &crate::test_tables::STATION_LOADING,
+        /// The refit table.
+        pub refit: &'static refit::Services = &refit::Services::TEST_TABLE,
+        /// `RemoveTextEffect(effect_id)`. Growth record: retires with the text effects (#1404).
+        pub remove_text_effect: extern "C" fn(TextEffectID),
+        /// The link graph schedule table.
+        pub schedule: &'static ScheduleServices = &ScheduleServices::TEST_TABLE,
+        /// The shared table.
+        pub shared: &'static SharedServices = &crate::test_tables::SHARED,
+        /// The station table.
+        pub station: &'static World = &crate::test_tables::STATION_WORLD,
+    }
 }
 impl Services {
     pub(crate) fn vehicles(&self) -> &VehicleServices {
@@ -989,7 +999,7 @@ pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
     // SAFETY: The live station's queue owner; the vehicle's record is its key.
     unsafe { crate::station_service::loading_vehicles_remove(st, v.0.as_ptr()) };
 
-    (s.hide_filling_percent)(v);
+    hide_filling_percent(s.remove_text_effect, v);
     v.set_trip_occupancy(percent_filled(v, None, s) as i8);
 
     let world = crate::map_func::World::new(s.shared);
@@ -1359,19 +1369,6 @@ fn depot_refit_result(
 pub unsafe extern "C" fn openttd_rust_visit_enter_depot(v: VehicleRef, s: *const Services) {
     // SAFETY: The caller's contract.
     enter_depot(v, unsafe { &*s });
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDVehicleVisits" ["probe"] => Services {
-        hide_filling_percent,
-        links,
-        loading,
-        refit,
-        schedule,
-        shared,
-        station,
-    };
 }
 
 #[allow(unsafe_code)]

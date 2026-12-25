@@ -5,14 +5,13 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file linkgraph_ffi.h Owned computation of a copied link graph job. */
+/** @file linkgraph_ffi.h Rust-owned contents of the live link graphs. */
 #ifndef OPENTTD_RUST_LINKGRAPH_FFI_H
 #define OPENTTD_RUST_LINKGRAPH_FFI_H
 
 /** Opaque live native entity, distinct from Rust-owned boundary state. */
 #ifdef __cplusplus
 class LinkGraph;
-class LinkGraphJob;
 struct OpenTTDBaseStation;
 #endif
 #include <stdint.h>
@@ -28,8 +27,6 @@ struct RustPoolDescriptor;
 #ifdef __cplusplus
 extern "C" {
 #endif
-OpenTTDLinkGraphJobRecord *openttd_rust_linkgraph_job_new(const OpenTTDLiveGraph *, const OpenTTDLinkGraphJobSettings *);
-void openttd_rust_linkgraph_job_delete(OpenTTDLinkGraphJobRecord *);
 /* Contents owner. Canonical edge scalars have the BaseEdge layout; a borrowed
  * pointer expires on edge/vector mutation. Node handles never copy records.
  * Save addresses expire on graph resize/destruction. SlObject and all error
@@ -46,7 +43,6 @@ uint32_t openttd_rust_live_graph_scale(uint32_t, int32_t, int32_t);
 uint32_t openttd_rust_live_graph_monthly(const OpenTTDLiveGraph *, uint32_t);
 void openttd_rust_live_node_update_supply(OpenTTDLiveGraph *, uint16_t, uint32_t);
 void openttd_rust_live_node_update_edge(OpenTTDLiveGraph *, uint16_t, uint16_t, uint32_t, uint32_t, uint32_t, uint8_t);
-OpenTTDLiveEdge *openttd_rust_live_node_append_edge(OpenTTDLiveGraph *, uint16_t);
 void openttd_rust_live_node_add_edge(OpenTTDLiveGraph *, uint16_t, uint16_t, uint32_t, uint32_t, uint32_t, uint8_t);
 void openttd_rust_live_edge_init(OpenTTDLiveEdge *, uint16_t);
 /** The link graph table, defined in linkgraph_table.h. */

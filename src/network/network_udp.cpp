@@ -91,7 +91,9 @@ void ClientNetworkUDPSocketHandler::Receive_SERVER_RESPONSE(Packet &, NetworkAdd
 /** Broadcast to all ips */
 static void NetworkUDPBroadCast(NetworkUDPSocketHandler &socket)
 {
-	for (NetworkAddress &addr : _broadcast_list) {
+	size_t count;
+	auto *first = static_cast<NetworkAddress *>(openttd_rust_network_broadcast_list(&count));
+	for (NetworkAddress &addr : std::span(first, count)) {
 		Debug(net, 5, "Broadcasting to {}", addr.GetHostname());
 
 		Packet p(&socket, PACKET_UDP_CLIENT_FIND_SERVER);

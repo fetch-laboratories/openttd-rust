@@ -24,6 +24,7 @@ use crate::newgrf_commons::StandardSpriteGroup;
 use crate::newgrf_spritegroup::{ResolverObject, ResolverResult, ResultValue, SpriteGroup};
 use crate::oracle;
 use crate::random_func::testing::Script;
+use crate::table::industry_land::INDUSTRY_ANIM_OFFS_TOFFEE;
 use crate::test_tables::{ANIMATION, CATCHMENT, INDUSTRY_RESOLVER, INDUSTRY_TILES, SHARED};
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicPtr, Ordering};
@@ -57,7 +58,6 @@ struct World {
     trace: Vec<Observation>,
     script: Option<Script<Lcg>>,
     mask: u32,
-    toffee: Vec<u8>,
     /// Acceptance: the callback results, and whether the amount callback rewrites the industry's
     /// first accepted cargo.
     accept_result: u16,
@@ -157,9 +157,6 @@ fn name_sounds() {
         }
     });
     assert_eq!(heard.next(), None, "a sound without a call");
-}
-extern "C" fn toffee_offset(frame: u8) -> u8 {
-    with(|w| w.toffee[usize::from(frame)])
 }
 /// What the resolver flips in the tile's random bits.
 const RESOLVER_BITS: u8 = 0x35;
@@ -315,13 +312,11 @@ fn tables() -> Tables {
     let industries = leak(industries);
     let mut tiles = INDUSTRY_TILES;
     tiles.shared = shared;
-    tiles.toffee_offset = toffee_offset;
     tiles.resolver = resolver;
     let tiles = leak(tiles);
     let mut animation = ANIMATION;
     animation.shared = shared;
     animation.industries = industries;
-    animation.industry_tiles = tiles;
     Tables {
         industries,
         tiles,
@@ -722,7 +717,7 @@ fn builtin_animation_matches_original() {
     let toffee: Vec<u8> = (0..toffee_section.len())
         .map(|n| toffee_section.case(n).unwrap().parse().unwrap())
         .collect();
-    with(|w| w.toffee.clone_from(&toffee));
+    assert_eq!(toffee, INDUSTRY_ANIM_OFFS_TOFFEE);
     let builtin = &sections["builtin"];
     let mut cases = 0;
     // Stored custom, gfx, tick, frame, loop, ambient, seed outermost-first.

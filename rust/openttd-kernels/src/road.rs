@@ -36,7 +36,7 @@ use crate::direction_func::{
 };
 use crate::direction_type::{Axis, DiagDirection, DirDiff, Direction};
 use crate::economy_type::Price;
-use crate::endian_buffer::{Destination, EndianBufferWriter};
+use crate::endian_buffer::command_args;
 use crate::engine_type::EngineID;
 use crate::flatset_type;
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
@@ -70,7 +70,6 @@ use crate::roadveh::{
     RVC_TURN_AROUND_START_FRAME_SHORT_TRAM, RoadVehicleStates,
 };
 use crate::script_event_types::{CrashReason, ScriptEvent};
-use crate::script_object::PackCommand;
 use crate::services::{Cost, Services};
 use crate::services_assert::native_assert;
 use crate::settings_type::{settings_client, settings_game};
@@ -3589,12 +3588,7 @@ pub(crate) struct CmdTurnRoadVeh {
     pub(crate) veh_id: VehicleID,
 }
 
-impl PackCommand for CmdTurnRoadVeh {
-    const PACKED_SIZE: usize = 4;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.veh_id.base());
-    }
-}
+command_args!(CMD_TURN_ROADVEH: CmdTurnRoadVeh { veh_id }, location);
 
 /// `CmdTurnRoadVeh`, over the positional base integers of the command.
 /// # Safety

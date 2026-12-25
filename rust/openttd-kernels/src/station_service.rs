@@ -21,11 +21,11 @@
 //! `acceptance_mask`, `update_station_acceptance`, `station_monthly_loop`,
 //! `move_goods_to_station`, `reroute_cargo`, `on_tick_station`, `prepare_unload`,
 //! `load_unload_station`, `load_station`, `modify_rating`, `clear_ratings`, `record_delivery`,
-//! `always_accepts`, and `activity`. `LinkGraph` and `LinkGraphJob` storage is Rust-owned
-//! (`RustPool`-backed `OpenTTDLiveGraph` in `crate::linkgraph::live` and
-//! `OpenTTDLinkGraphJobRecord` behind C++ shells in `src/linkgraph/{linkgraph,linkgraphjob}.h`);
-//! native C++ retains the `Station` and `Waypoint` shells, text effects and
-//! `LinkGraph`/`LinkGraphJob` C++ shells. The station record owns each `GoodsEntry`'s data.
+//! `always_accepts`, and `activity`. `LinkGraph` storage is Rust-owned (`RustPool`-backed
+//! `OpenTTDLiveGraph` in `crate::linkgraph::live` behind the C++ shell in
+//! `src/linkgraph/linkgraph.h`), and link graph jobs are Rust's alone; native C++ retains the
+//! `Station` and `Waypoint` shells, text effects and the `LinkGraph` C++ shell. The station
+//! record owns each `GoodsEntry`'s data.
 //!
 //! A record's address remains stable for the shell lifetime, including indexed loading and
 //! retired-station reuse. Each `QueueEntry` stays raw-owned without `&mut` or `Box` reborrows

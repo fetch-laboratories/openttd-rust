@@ -2391,11 +2391,6 @@ crate::abi::layouts! {
         accepts_callback,
         amount_callback,
     };
-    "OpenTTDIndustryTileServices" ["industry"] => crate::industry::TileServices {
-        shared,
-        toffee_offset,
-        resolver,
-    };
     "OpenTTDIndustryCargoLists" ["industry"] => crate::industry::CargoLists {
         produced,
         accepted,

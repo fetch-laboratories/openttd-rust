@@ -40,6 +40,7 @@ use crate::slope_type::Slope;
 use crate::sound::snd_play_tile_fx;
 use crate::sound_type::SoundFx;
 use crate::strings_type::StringID;
+use crate::table::industry_land::INDUSTRY_ANIM_OFFS_TOFFEE;
 use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
 use crate::timer_game_tick::tick_counter;
 
@@ -51,12 +52,15 @@ pub struct TileAcceptance {
     pub accepts_callback: bool,
     pub amount_callback: bool,
 }
-#[repr(C)]
-pub struct TileServices {
-    pub shared: *const crate::services::Services,
-    pub toffee_offset: unsafe extern "C" fn(u8) -> u8,
-    /// The industry resolver table, which points at this table.
-    pub resolver: unsafe extern "C" fn() -> *const super::resolver::ResolverServices,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The industry tile tables.
+    "OpenTTDIndustryTileServices" ["industry_tile"] => pub struct TileServices {
+        /// The industry resolver table, which points at this table.
+        pub resolver: unsafe extern "C" fn() -> *const super::resolver::ResolverServices,
+        /// The shared table.
+        pub shared: *const crate::services::Services,
+    }
 }
 impl TileServices {
     fn shared(&self) -> &crate::services::Services {
@@ -117,9 +121,11 @@ fn animate_sugar_sieve(tile: TileIndex, s: &Services, world: &World<'_>) {
     mark_tile_dirty_by_tile(tile, s);
 }
 /// `AnimateToffeeQuarry`.
-fn animate_toffee_quarry(tile: TileIndex, s: &Services, world: &World<'_>, t: &TileServices) {
+fn animate_toffee_quarry(tile: TileIndex, s: &Services, world: &World<'_>) {
     let mut m = world.get_animation_frame(tile);
-    if unsafe { (t.toffee_offset)(m) } == 0xff {
+    // The original reads past its table for a frame outside it, which a map can hold after its
+    // NewGRF tile is gone; no sound plays for one here, and the test below resets it.
+    if INDUSTRY_ANIM_OFFS_TOFFEE.get(usize::from(m)) == Some(&0xff) {
         ambient_sound(tile, SoundFx::SND_30_TOFFEE_QUARRY, s);
     }
     m = m.wrapping_add(1);
@@ -272,7 +278,7 @@ fn animate_new_industry_tile(tile: TileIndex, world: &World<'_>) {
     );
 }
 /// `AnimateTile_Industry`.
-pub(crate) fn animate_tile_industry(tile: TileIndex, s: &Services, t: &TileServices) {
+pub(crate) fn animate_tile_industry(tile: TileIndex, s: &Services) {
     let world = World::new(s.shared());
     let gfx = world.get_industry_gfx(tile);
     // SAFETY: A tile spec is a live record of the process-lifetime table.
@@ -287,7 +293,7 @@ pub(crate) fn animate_tile_industry(tile: TileIndex, s: &Services, t: &TileServi
             animate_sugar_sieve(tile, s, &world);
         }
         IndustryGfx::GFX_TOFFEE_QUARRY if tick_counter() & 3 == 0 => {
-            animate_toffee_quarry(tile, s, &world, t);
+            animate_toffee_quarry(tile, s, &world);
         }
         IndustryGfx::GFX_BUBBLE_CATCHER if tick_counter() & 1 == 0 => {
             animate_bubble_catcher(tile, s, &world);

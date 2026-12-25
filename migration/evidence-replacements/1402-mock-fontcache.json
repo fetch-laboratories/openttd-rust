@@ -1,0 +1,13 @@
+[
+  {
+    "retires": [
+      "source:src/tests/mock_fontcache.h"
+    ],
+    "oracle": "No expectation of its own: MockFontCache derived from the virtual C++ class FontCache, which is gone, and gave the C++ window tests a font of the default height. mock_environment.h now loads the production sprite fonts, whose measures and glyphs the scenario fonts compares with the original.",
+    "observations": {
+      "The sprite fonts that the C++ window tests lay their widgets out with": [
+        "scenario:fonts"
+      ]
+    }
+  }
+]

@@ -5,7 +5,6 @@ add_files(
     animcursors.h
     autorail.h
     bridge_land.h
-    build_industry.h
     clear_land.h
     control_codes.h
     elrail_data.h
@@ -23,7 +22,6 @@ add_files(
     track_land.h
     train_sprites.h
     tree_land.h
-    unicode.h
     water_land.h
 )
 

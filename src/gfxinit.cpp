@@ -10,7 +10,7 @@
 #include "stdafx.h"
 #include "debug.h"
 #include "newgrf.h"
-#include "fontcache.h"
+#include "gfx_layout.h"
 #include "gfx_func.h"
 #include "blitter/factory.hpp"
 #include "network/network_func.h"
@@ -29,15 +29,14 @@ static_assert(S8BPP_NONE == 0 && sizeof(_support8bpp) == sizeof(Support8bpp));
 static const OpenTTDGfxInitServices _rust_gfxinit_services{
 	.after_blitter_change = []() noexcept -> uint8_t { return VideoDriver::GetInstance()->AfterBlitterChange(); },
 	.blitter_autodetected = &_blitter_autodetected,
-	.clear_font_caches = []() noexcept { FontCache::ClearFontCaches(FONTSIZES_ALL); },
 	.clear_system_sprites = []() noexcept { VideoDriver::GetInstance()->ClearSystemSprites(); },
-	.font_aa_state = []() noexcept -> uint8_t { return GetFontAAState(); },
 	.font_zoom = reinterpret_cast<const int8_t *>(&_font_zoom),
 	.grf = []() noexcept { return &GetRustGrfLoadingServices(); },
-	.init_unicode_glyph_map = []() noexcept { InitializeUnicodeGlyphMap(); },
+	.gui_scale = &_gui_scale,
 	.network_after_newgrf_scan = []() noexcept { NetworkAfterNewGRFScan(); },
 	.queue_real_change_blitter = [](OpenTTDByteSpan repl_blitter) noexcept { VideoDriver::GetInstance()->QueueOnMainThread([repl_blitter]() { openttd_rust_real_change_blitter(repl_blitter); }); },
 	.reinit_all_windows = []() noexcept { ReInitAllWindows(false); },
+	.reset_layout_cache = [](uint8_t size) noexcept { Layouter::ResetFontCache(static_cast<FontSize>(size)); },
 	.select_blitter = [](OpenTTDByteSpan name) noexcept -> uint8_t { return BlitterFactory::SelectBlitter(RustByteSpanView(name)) != nullptr; },
 	.show_info = [](OpenTTDByteSpan message) noexcept { ShowInfoI(RustByteSpanView(message)); },
 	.support8bpp = &_support8bpp,

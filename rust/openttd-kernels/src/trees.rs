@@ -25,7 +25,7 @@ use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_func::current_company;
 use crate::economy_type::ExpensesType;
-use crate::endian_buffer::{Destination, EndianBufferWriter};
+use crate::endian_buffer::command_args;
 use crate::geometry_type::Point;
 use crate::landscape_type::LandscapeType;
 use crate::map_func::{Map, TileTypeAccess, World};
@@ -33,7 +33,6 @@ use crate::math::{delta, is_inside_bs, is_inside_mm};
 use crate::openttd::GameMode;
 use crate::random_func;
 use crate::random_func::chance16_i;
-use crate::script_object::PackCommand;
 use crate::services::{CommandCost, CommandServices, Cost, Services};
 use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::{TreePlacer, settings_client, settings_game};
@@ -143,13 +142,12 @@ pub struct TreeServices {
 
 crate::abi::shared_records! {
     fn abi_record;
-    /// The parameters of `CmdPlantTree`, in the original's order; tiles are base `TileIndex`
-    /// values.
-    "OpenTTDPlantTreeArgs" ["probe"] => pub struct PlantTreeArgs {
+    /// The parameters of `CmdPlantTree`, in the original's order.
+    "OpenTTDPlantTreeArgs" ["probe"] => pub struct CmdPlantTree {
         /// End tile of area-drag.
-        pub tile: u32,
+        pub tile: TileIndex,
         /// Start tile of area-drag of tree plantation.
-        pub start_tile: u32,
+        pub start_tile: TileIndex,
         /// Tree type, `TREE_INVALID` means random.
         pub tree_to_plant: u8,
         /// Whether to use the Orthogonal (false) or Diagonal (true) iterator.
@@ -157,15 +155,7 @@ crate::abi::shared_records! {
     }
 }
 
-impl PackCommand for PlantTreeArgs {
-    const PACKED_SIZE: usize = 10;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.tile)
-            .write_u32(self.start_tile)
-            .write_u8(self.tree_to_plant)
-            .write_bool(self.diagonal);
-    }
-}
+command_args!(CMD_PLANT_TREE: CmdPlantTree { tile, start_tile, tree_to_plant, diagonal });
 
 /// The immutable service tables of one entry. They are C++ statics, never world storage, so
 /// holding them across reentrant services is sound.
@@ -820,7 +810,7 @@ fn cmd_plant_tree(
     c: &Trees,
     commands: &CommandServices,
     flags: DoCommandFlags,
-    args: &PlantTreeArgs,
+    args: &CmdPlantTree,
     out: Cost<'_>,
 ) {
     let s = c.s;
@@ -829,7 +819,7 @@ fn cmd_plant_tree(
     let mut cost: i64 = 0;
     let w = World::new(s);
 
-    if args.start_tile >= w.types.count() {
+    if args.start_tile.base() >= w.types.count() {
         cmd_error(out);
         return;
     }
@@ -882,8 +872,8 @@ fn cmd_plant_tree(
     let mut iter = crate::tilearea::TileIterator::create(
         w.dimensions,
         w.types.count(),
-        TileIndex::from_base(args.tile),
-        TileIndex::from_base(args.start_tile),
+        args.tile,
+        args.start_tile,
         args.diagonal,
     );
     'tiles: while iter.tile() != TileIndex::INVALID_TILE {
@@ -1548,7 +1538,7 @@ pub unsafe extern "C" fn openttd_rust_trees_place_group(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_trees_cmd_plant(
     flags: u16,
-    args: *const PlantTreeArgs,
+    args: *const CmdPlantTree,
     out: *mut CommandCost,
     services: *const TreeServices,
     shared: *const Services,
@@ -1583,6 +1573,3 @@ crate::abi::layouts! {
 
 #[cfg(test)]
 pub(crate) mod tests;
-
-#[cfg(test)]
-mod packing_tests;

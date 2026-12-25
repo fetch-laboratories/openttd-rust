@@ -1,6 +1,18 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Endian-aware buffer writer and reader (`misc/endian_buffer.hpp`), for the arguments of the
 //! commands Rust posts and reads.
+//!
+//! A command's argument struct holds the parameters of its procedure (`CommandTraits<cmd>::Args`)
+//! in the original's order, and [`command_args!`](crate::endian_buffer::command_args) gives it
+//! [`PackCommand`]. What the original's templates do for each argument is stated once for its
+//! type, by [`CommandArg`].
+
+#[cfg(test)]
+use crate::cargo_type::CargoArray;
+use crate::command_type::Commands;
+use crate::network_type::ClientID;
+use crate::strings_type::EncodedStr;
+use crate::tile_type::TileIndex;
 
 /// The destination an [`EndianBufferWriter`] appends to: the original's `Tcont`, written
 /// through its back-insert iterator.
@@ -37,54 +49,11 @@ impl<D: Destination> EndianBufferWriter<D> {
         Self { buffer }
     }
 
-    /// `operator <<(bool data)`.
-    pub(crate) fn write_bool(&mut self, data: bool) -> &mut Self {
-        self.write_u8(u8::from(data))
-    }
-
-    /// `operator <<(const T data)` with the fundamental `Write` of a one-byte value, or of an
-    /// enum or a `ConvertibleThroughBase` over one, through its base.
-    pub(crate) fn write_u8(&mut self, value: u8) -> &mut Self {
-        self.buffer.append(&[value]);
-        self
-    }
-
-    /// `operator <<(const T data)` with the fundamental `Write` of a two-byte value, or of an
-    /// enum or a `ConvertibleThroughBase` over one, through its base.
-    pub(crate) fn write_u16(&mut self, value: u16) -> &mut Self {
-        self.buffer.append(&value.to_le_bytes());
-        self
-    }
-
-    /// `operator <<(const T data)` with the fundamental `Write` of a four-byte value, or of an
-    /// enum or a `ConvertibleThroughBase` over one, through its base.
-    pub(crate) fn write_u32(&mut self, value: u32) -> &mut Self {
-        self.buffer.append(&value.to_le_bytes());
-        self
-    }
-
-    /// `operator <<(const T data)` with the fundamental `Write` of an eight-byte value, or of
-    /// an enum or a `ConvertibleThroughBase` over one, through its base.
-    pub(crate) fn write_u64(&mut self, value: u64) -> &mut Self {
-        self.buffer.append(&value.to_le_bytes());
-        self
-    }
-
     /// `operator <<(std::string_view data)` with its `Write`: write overload for string
     /// values. Each byte, then a `'\0'`.
-    pub(crate) fn write_string(&mut self, value: &[u8]) -> &mut Self {
+    pub(crate) fn write_string(&mut self, value: &[u8]) {
         self.buffer.append(value);
         self.buffer.append(&[0]);
-        self
-    }
-
-    /// `operator <<(const std::variant<Targs...> &variant)` with `WriteVariant`: the
-    /// alternative's index as one byte, then the alternative, which `write` writes
-    /// (`std::monostate` writes nothing).
-    pub(crate) fn write_variant(&mut self, index: u8, write: impl FnOnce(&mut Self)) -> &mut Self {
-        self.write_u8(index);
-        write(self);
-        self
     }
 }
 
@@ -105,15 +74,22 @@ impl<'a> EndianBufferReader<'a> {
         }
     }
 
+    /// The fundamental `Read` of a value of `N` bytes: a value that would pass the end of the
+    /// buffer reads as zero, and the position stays.
+    fn read_bytes<const N: usize>(&mut self) -> [u8; N] {
+        let mut value = [0; N];
+        if self.read_pos + N > self.buffer.len() {
+            return value;
+        }
+        value.copy_from_slice(&self.buffer[self.read_pos..self.read_pos + N]);
+        self.read_pos += N;
+        value
+    }
+
     /// `operator >>(T &data)` with the fundamental `Read` of a one-byte value, or of an enum
     /// or a `ConvertibleThroughBase` over one, through its base.
     pub(crate) fn read_u8(&mut self) -> u8 {
-        if self.read_pos + 1 > self.buffer.len() {
-            return 0;
-        }
-        let value = self.buffer[self.read_pos];
-        self.read_pos += 1;
-        value
+        u8::from_le_bytes(self.read_bytes())
     }
 
     /// `operator >>(std::string &data)` with `ReadStr`: read overload for string data. The
@@ -132,16 +108,450 @@ impl<'a> EndianBufferReader<'a> {
     }
 }
 
+/// The type of a command's parameter, or of a value its result tuple holds.
+pub(crate) trait CommandArg {
+    /// The most bytes a value packs to; `None` for a string, whose size has no limit.
+    const MAX_SIZE: Option<usize>;
+
+    /// `EndianBufferWriter::operator <<` of the type.
+    fn write<D: Destination>(&self, w: &mut EndianBufferWriter<D>);
+
+    /// Where `InternalPost` shows the message of a command whose first argument this is: at
+    /// the argument itself if it is a `TileIndex`, and otherwise at tile 0.
+    fn tile(&self) -> TileIndex {
+        TileIndex::from_base(0)
+    }
+
+    /// `SetClientIdHelper`: helper to process a single `ClientID` argument.
+    fn set_client_id(&mut self) {}
+
+    /// `ClientIdIsSet`: check if a `ClientID` argument is set to a valid value.
+    fn client_id_is_set(&self) -> bool {
+        true
+    }
+}
+
+/// The reading half of a [`CommandArg`], for the tests: C++ still reads the arguments of a
+/// command from the network.
+#[cfg(test)]
+pub(crate) trait ReadArg<'a>: CommandArg {
+    /// The original type's name. An integer has one name for all its aliases, which are one
+    /// type to the compiler, and `Money`, an `i64` here, has the name of `int64_t`.
+    const TYPE: &'static str;
+
+    /// `EndianBufferReader::operator >>` of the type.
+    fn read(r: &mut EndianBufferReader<'a>) -> Self;
+}
+
+/// [`CommandArg`] of integers: the fundamental `Write` and `Read`.
+macro_rules! integer_args {
+    ($($int:ty => $name:literal;)+) => {$(
+        impl CommandArg for $int {
+            const MAX_SIZE: Option<usize> = Some(size_of::<Self>());
+            fn write<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+                w.buffer.append(&self.to_le_bytes());
+            }
+        }
+        #[cfg(test)]
+        impl ReadArg<'_> for $int {
+            const TYPE: &'static str = $name;
+            fn read(r: &mut EndianBufferReader<'_>) -> Self {
+                Self::from_le_bytes(r.read_bytes())
+            }
+        }
+    )+};
+}
+integer_args! {
+    i16 => "int16_t";
+    i32 => "int32_t";
+    i64 => "int64_t";
+    u8 => "uint8_t";
+    u16 => "uint16_t";
+    u32 => "uint32_t";
+    u64 => "uint64_t";
+}
+
+/// [`CommandArg`] of enums and of `ConvertibleThroughBase` types, which pack through their
+/// base. A type has its original's name, unless `=>` gives another.
+macro_rules! wrapped_args {
+    ($to:ident, $from:ident: $($module:ident::$name:ident $(=> $original:literal)?;)+) => {$(
+        impl CommandArg for crate::$module::$name {
+            const MAX_SIZE: Option<usize> = Some(size_of::<Self>());
+            fn write<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+                self.$to().write(w);
+            }
+        }
+        #[cfg(test)]
+        impl ReadArg<'_> for crate::$module::$name {
+            const TYPE: &'static str = wrapped_args!(@name $name $($original)?);
+            fn read(r: &mut EndianBufferReader<'_>) -> Self {
+                Self::$from(ReadArg::read(r))
+            }
+        }
+    )+};
+    (@name $name:ident) => { stringify!($name) };
+    (@name $name:ident $original:literal) => { $original };
+}
+wrapped_args! { to_underlying, from_underlying:
+    cargotype::TownAcceptanceEffect;
+    company_type::CompanyAllowListCtrlAction;
+    company_type::CompanyCtrlAction;
+    company_type::CompanyRemoveReason;
+    direction_type::Axis;
+    direction_type::DiagDirection;
+    economy_type::ExpensesType;
+    gfx_type::Colours;
+    goal_type::GoalQuestionType;
+    goal_type::GoalType;
+    group::GroupFlag;
+    group_cmd::AlterGroupMode;
+    league_type::LinkType;
+    livery::LiveryScheme;
+    map_type::LevelMode;
+    misc_cmd::LoanCommand;
+    newgrf_roadstop::RoadStopClassID;
+    newgrf_station::StationClassID;
+    news_type::NewsType;
+    openttd::PauseMode;
+    order_type::CloneOptions;
+    order_type::ModifyOrderFlags;
+    order_type::ModifyTimetableFlags;
+    rail_type::RailType;
+    road_type::DisallowedRoadDirections;
+    road_type::RoadBits;
+    road_type::RoadType;
+    signal_type::SignalType;
+    signal_type::SignalVariant;
+    slope_type::Slope;
+    source_type::SourceType;
+    station_type::RoadStopType;
+    story_base::StoryPageElementType;
+    town::TownAction;
+    town_type::TownLayout;
+    town_type::TownSize;
+    track_type::Track;
+    transport_type::TransportType;
+    vehicle_type::VehicleType;
+    vehiclelist::VehicleListType;
+    viewport_type::ViewportScrollTarget;
+    water_map::WaterClass;
+}
+wrapped_args! { base, from_base:
+    cargo_type::CargoType => "uint8_t";
+    company_type::CompanyID;
+    depot_type::DepotID;
+    engine_type::EngineID;
+    goal_type::GoalID;
+    group_type::GroupID;
+    industry::IndustryControlFlags;
+    industry_type::IndustryID;
+    industry_type::IndustryType => "uint8_t";
+    league_type::LeagueTableElementID;
+    league_type::LeagueTableID;
+    object_type::ObjectType => "uint16_t";
+    order_type::VehicleOrderID => "uint8_t";
+    signs_type::SignID;
+    source_type::SourceID => "uint16_t";
+    station_type::StationID;
+    story_type::StoryPageElementID;
+    story_type::StoryPageID;
+    timer_game_calendar::CalendarDate => "TimerGameCalendar::Date";
+    town_type::TownExpandModes;
+    town_type::TownID;
+    vehicle_type::DepotCommandFlags;
+    vehicle_type::VehicleID;
+}
+
+impl CommandArg for bool {
+    const MAX_SIZE: Option<usize> = Some(1);
+    fn write<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        u8::from(*self).write(w);
+    }
+}
+#[cfg(test)]
+impl ReadArg<'_> for bool {
+    const TYPE: &'static str = "bool";
+    fn read(r: &mut EndianBufferReader<'_>) -> Self {
+        u8::read(r) != 0
+    }
+}
+
+impl CommandArg for TileIndex {
+    const MAX_SIZE: Option<usize> = Some(size_of::<Self>());
+    fn write<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        self.base().write(w);
+    }
+    fn tile(&self) -> TileIndex {
+        *self
+    }
+}
+#[cfg(test)]
+impl ReadArg<'_> for TileIndex {
+    const TYPE: &'static str = "TileIndex";
+    fn read(r: &mut EndianBufferReader<'_>) -> Self {
+        Self::from_base(ReadArg::read(r))
+    }
+}
+
+impl CommandArg for ClientID {
+    const MAX_SIZE: Option<usize> = Some(size_of::<Self>());
+    fn write<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        self.to_underlying().write(w);
+    }
+    fn set_client_id(&mut self) {
+        if *self == Self::INVALID_CLIENT_ID {
+            *self = Self::CLIENT_ID_SERVER;
+        }
+    }
+    fn client_id_is_set(&self) -> bool {
+        *self != Self::INVALID_CLIENT_ID
+    }
+}
+#[cfg(test)]
+impl ReadArg<'_> for ClientID {
+    const TYPE: &'static str = "ClientID";
+    fn read(r: &mut EndianBufferReader<'_>) -> Self {
+        Self::from_underlying(ReadArg::read(r))
+    }
+}
+
+/// A `std::string`. An `EncodedString` is an [`EncodedStr`]: the network cleans the control
+/// codes out of the first alone.
+impl CommandArg for &[u8] {
+    const MAX_SIZE: Option<usize> = None;
+    fn write<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_string(self);
+    }
+}
+#[cfg(test)]
+impl<'a> ReadArg<'a> for &'a [u8] {
+    const TYPE: &'static str = "std::string";
+    fn read(r: &mut EndianBufferReader<'a>) -> Self {
+        r.read_str()
+    }
+}
+
+impl CommandArg for EncodedStr<'_> {
+    const MAX_SIZE: Option<usize> = None;
+    fn write<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_string(self.0);
+    }
+}
+#[cfg(test)]
+impl<'a> ReadArg<'a> for EncodedStr<'a> {
+    const TYPE: &'static str = "EncodedString";
+    fn read(r: &mut EndianBufferReader<'a>) -> Self {
+        Self(r.read_str())
+    }
+}
+
+/// The operators `vehicle_cmd.h` gives a `CargoArray`: each amount in turn.
+#[cfg(test)]
+impl CommandArg for CargoArray {
+    const MAX_SIZE: Option<usize> = Some(size_of::<Self>());
+    fn write<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        for amt in self {
+            amt.write(w);
+        }
+    }
+}
+#[cfg(test)]
+impl ReadArg<'_> for CargoArray {
+    const TYPE: &'static str = "CargoArray";
+    fn read(r: &mut EndianBufferReader<'_>) -> Self {
+        std::array::from_fn(|_| ReadArg::read(r))
+    }
+}
+
+/// A command's argument struct, packed as the command's argument tuple. Written by
+/// [`command_args!`].
+pub(crate) trait PackCommand {
+    /// The command.
+    const CMD: Commands;
+
+    /// The most bytes the arguments pack to; `None` if one of them is a string.
+    const MAX_SIZE: Option<usize>;
+
+    /// `EndianBufferWriter::operator <<(const std::tuple<Targs...> &data)`: each parameter in
+    /// the command's order.
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>);
+
+    /// The first argument, where it is a `TileIndex`, and otherwise tile 0.
+    fn tile(&self) -> TileIndex;
+
+    /// `SetClientIds`: set all invalid `ClientID`s to the proper value.
+    fn set_client_ids(&mut self);
+
+    /// `AllClientIdsSet`: check if all `ClientID` arguments are set to valid values.
+    fn all_client_ids_set(&self) -> bool;
+}
+
+/// `EndianBufferWriter::FromValue(args)`: the packed arguments of a command.
+pub(crate) fn packed<A: PackCommand>(args: &A) -> Vec<u8> {
+    EndianBufferWriter::from_value(|w| args.pack(w))
+}
+
+/// What the tests compare of a [`PackCommand`] with the original's traits of its command.
+#[cfg(test)]
+pub(crate) trait UnpackCommand<'a>: PackCommand + Sized {
+    /// `CommandFlag::Location`: the command has implicit location argument.
+    const LOCATION: bool;
+
+    /// The struct's name, which is the original procedure's.
+    const NAME: &'static str;
+
+    /// The names of the parameters.
+    const FIELDS: &'static [&'static str];
+
+    /// `CommandTraits<cmd>::RetTypes`: what the procedure returns after its `CommandCost`.
+    type Results: UnpackTuple<'a>;
+
+    /// The original types of the parameters.
+    fn types(&self) -> Vec<&'static str>;
+
+    /// `EndianBufferReader::ToValue<CommandTraits<cmd>::Args>`.
+    fn unpack(r: &mut EndianBufferReader<'a>) -> Self;
+}
+
+/// A command's result tuple, without the `CommandCost`.
+#[cfg(test)]
+pub(crate) trait UnpackTuple<'a> {
+    /// The original types of the values.
+    const TYPES: &'static [&'static str];
+
+    /// Read the values and write them again.
+    fn repack(r: &mut EndianBufferReader<'a>, w: &mut EndianBufferWriter);
+}
+
+/// [`UnpackTuple`] of the tuples of `$value` types.
+#[cfg(test)]
+macro_rules! unpack_tuples {
+    ($(($($value:ident),*);)+) => {$(
+        impl<'a, $($value: ReadArg<'a>),*> UnpackTuple<'a> for ($($value,)*) {
+            const TYPES: &'static [&'static str] = &[$($value::TYPE),*];
+            fn repack(_r: &mut EndianBufferReader<'a>, _w: &mut EndianBufferWriter) {
+                $($value::read(_r).write(_w);)*
+            }
+        }
+    )+};
+}
+#[cfg(test)]
+unpack_tuples! {
+    ();
+    (A);
+    (A, B);
+    (A, B, C);
+    (A, B, C, D);
+}
+
+/// [`PackCommand`] for the argument struct of a command:
+///
+/// ```text
+/// command_args!(CMD_X: CmdX { field, ... });
+/// command_args!(CMD_X: for<'a> CmdX<&'a [u8]> { field, ... }, location -> (ResultType,));
+/// ```
+///
+/// The fields are the struct's, in the order of the command's parameters. `location` stands
+/// for `CommandFlag::Location`, and the tuple for the results after the `CommandCost`.
+macro_rules! command_args {
+    ($cmd:ident: for<$a:lifetime> $args:ty { $($field:ident),+ $(,)? }
+        $(, $location:ident)? $(-> $results:ty)?) => {
+        $crate::endian_buffer::command_args!(@impl [<$a>] $a $cmd: $args { $($field),+ }
+            [$($location)?] [$($results)?]);
+    };
+    ($cmd:ident: $args:ty { $($field:ident),+ $(,)? }
+        $(, $location:ident)? $(-> $results:ty)?) => {
+        $crate::endian_buffer::command_args!(@impl [] '_ $cmd: $args { $($field),+ }
+            [$($location)?] [$($results)?]);
+    };
+    (@impl [$($generics:tt)*] $a:lifetime $cmd:ident: $args:ty { $first:ident $(, $field:ident)* }
+        [$($location:ident)?] [$($results:ty)?]) => {
+        impl $($generics)* $crate::endian_buffer::PackCommand for $args {
+            const CMD: $crate::command_type::Commands = $crate::command_type::Commands::$cmd;
+            const MAX_SIZE: Option<usize> = {
+                let size = $crate::endian_buffer::max_size(|args: &$args| &args.$first, Some(0));
+                $(let size = $crate::endian_buffer::max_size(|args: &$args| &args.$field, size);)*
+                size
+            };
+            fn pack<D: $crate::endian_buffer::Destination>(
+                &self,
+                w: &mut $crate::endian_buffer::EndianBufferWriter<D>,
+            ) {
+                $crate::endian_buffer::CommandArg::write(&self.$first, w);
+                $($crate::endian_buffer::CommandArg::write(&self.$field, w);)*
+            }
+            fn tile(&self) -> $crate::tile_type::TileIndex {
+                $crate::endian_buffer::CommandArg::tile(&self.$first)
+            }
+            fn set_client_ids(&mut self) {
+                $crate::endian_buffer::CommandArg::set_client_id(&mut self.$first);
+                $($crate::endian_buffer::CommandArg::set_client_id(&mut self.$field);)*
+            }
+            fn all_client_ids_set(&self) -> bool {
+                $crate::endian_buffer::CommandArg::client_id_is_set(&self.$first)
+                    $(&& $crate::endian_buffer::CommandArg::client_id_is_set(&self.$field))*
+            }
+        }
+        #[cfg(test)]
+        impl $($generics)* $crate::endian_buffer::UnpackCommand<$a> for $args {
+            const LOCATION: bool = $crate::endian_buffer::command_args!(@location $($location)?);
+            const NAME: &'static str = stringify!($args);
+            const FIELDS: &'static [&'static str] =
+                &[stringify!($first) $(, stringify!($field))*];
+            type Results = $crate::endian_buffer::command_args!(@results $($results)?);
+            fn types(&self) -> Vec<&'static str> {
+                vec![
+                    $crate::endian_buffer::type_of(&self.$first)
+                    $(, $crate::endian_buffer::type_of(&self.$field))*
+                ]
+            }
+            fn unpack(r: &mut $crate::endian_buffer::EndianBufferReader<$a>) -> Self {
+                let $first = $crate::endian_buffer::ReadArg::read(r);
+                $(let $field = $crate::endian_buffer::ReadArg::read(r);)*
+                Self { $first $(, $field)* }
+            }
+        }
+    };
+    (@location) => { false };
+    (@location location) => { true };
+    (@results) => { () };
+    (@results $results:ty) => { $results };
+}
+pub(crate) use command_args;
+
+/// `size` with the most bytes of the argument `field` returns added; `None` stands for no
+/// limit. The function serves its type alone and is not called.
+pub(crate) const fn max_size<C, T: CommandArg>(
+    _field: fn(&C) -> &T,
+    size: Option<usize>,
+) -> Option<usize> {
+    match (size, T::MAX_SIZE) {
+        (Some(size), Some(argument)) => Some(size + argument),
+        _ => None,
+    }
+}
+
+/// The original type of `value`.
+#[cfg(test)]
+pub(crate) fn type_of<'a, T: ReadArg<'a>>(_value: &T) -> &'static str {
+    T::TYPE
+}
+
+#[cfg(test)]
+mod command_tests;
+
 #[cfg(test)]
 mod tests {
-    use super::{EndianBufferReader, EndianBufferWriter};
+    use super::{CommandArg, EndianBufferReader, EndianBufferWriter};
 
     /// The reader returns what the writer wrote, then zero and the empty string past the end;
     /// a string stops at a NUL or at the end of the buffer.
     #[test]
     fn reader_returns_what_the_writer_wrote_and_empty_values_past_the_end() {
         let written = EndianBufferWriter::from_value(|w| {
-            w.write_u8(0xA5).write_string(b"key\xFF").write_string(b"");
+            0xA5_u8.write(w);
+            w.write_string(b"key\xFF");
+            w.write_string(b"");
         });
         let mut reader = EndianBufferReader::new(&written);
         assert_eq!(reader.read_u8(), 0xA5);
@@ -175,40 +585,11 @@ mod tests {
         );
         assert_eq!(
             EndianBufferWriter::from_value(|w| {
-                w.write_u8(0).write_string(b"key").write_string(b"");
+                0_u8.write(w);
+                w.write_string(b"key");
+                w.write_string(b"");
             }),
             [0, b'k', b'e', b'y', 0, 0]
-        );
-    }
-
-    /// A variant writes its alternative's index as one byte, then the alternative's own
-    /// bytes, as `WriteVariant`; `std::monostate` writes the index alone. Inside a tuple it
-    /// sits between the parameters before and after it.
-    #[test]
-    fn variants_write_the_index_then_the_alternative() {
-        assert_eq!(
-            EndianBufferWriter::from_value(|w| {
-                w.write_variant(0, |_| {});
-            }),
-            [0]
-        );
-        assert_eq!(
-            EndianBufferWriter::from_value(|w| {
-                w.write_variant(1, |w| {
-                    w.write_u32(0x0403_0201);
-                });
-            }),
-            [1, 0x01, 0x02, 0x03, 0x04]
-        );
-        assert_eq!(
-            EndianBufferWriter::from_value(|w| {
-                w.write_u8(0xA0)
-                    .write_variant(5, |w| {
-                        w.write_u16(0xB2B1);
-                    })
-                    .write_string(b"z");
-            }),
-            [0xA0, 5, 0xB1, 0xB2, b'z', 0]
         );
     }
 }

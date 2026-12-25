@@ -18,7 +18,6 @@
 #include "3rdparty/fmt/ranges.h"
 
 #include "currency.h"
-#include "fontcache.h"
 #include "language.h"
 
 #include "music/music_driver.hpp"
@@ -265,10 +264,7 @@ void SurveyConfiguration(JsonRef survey)
  */
 void SurveyFont(JsonRef survey)
 {
-	survey["small"] = FontCache::Get(FS_SMALL)->GetFontName();
-	survey["medium"] = FontCache::Get(FS_NORMAL)->GetFontName();
-	survey["large"] = FontCache::Get(FS_LARGE)->GetFontName();
-	survey["mono"] = FontCache::Get(FS_MONO)->GetFontName();
+	openttd_rust_survey_font(survey.Get());
 }
 
 /**

@@ -38,7 +38,7 @@ use crate::economy_type::{
     ExpensesType, INITIAL_LOAN, LOAN_INTERVAL, MAX_INFLATION, MAX_LOAN_LIMIT, MAX_PRICE_MODIFIER,
     MIN_PRICE_MODIFIER, Price, PriceCategory, SCORE_MAX, ScoreID, ScoreInfo,
 };
-use crate::endian_buffer::{Destination, EndianBufferWriter};
+use crate::endian_buffer::command_args;
 use crate::group::GroupRef;
 use crate::misc_cmd::LoanCommand;
 use crate::network_type::{self, ClientID, DestType, NetworkAction, NetworkAuthorizedKeys};
@@ -49,7 +49,6 @@ use crate::random_func;
 use crate::raw_field::{read_field, record_accessors, write_field};
 use crate::script_event_types::ScriptEvent;
 use crate::script_instance::{ScriptUnwind, Unwound};
-use crate::script_object::PackCommand;
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, Cost};
 use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::{settings_client, settings_game};
@@ -1687,6 +1686,8 @@ crate::abi::shared_records! {
     }
 }
 
+command_args!(CMD_COMPANY_CTRL: CmdCompanyCtrl { cca, company_id, reason, client_id });
+
 /// `CmdCompanyCtrl`: control the companies: add, delete, etc. The command's result is in
 /// `out`; `Err` when `CCA_NEW_AI`'s `AI::StartNew` raised into `unwind`.
 #[expect(
@@ -1953,12 +1954,16 @@ fn execute_allow_list_ctrl_action(
 
 /// Arguments of `CmdCompanyAllowListCtrl`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdCompanyAllowListCtrlArgs {
+pub(crate) struct CmdCompanyAllowListCtrl<T = ByteSpan> {
     /// The action to perform.
     pub action: CompanyAllowListCtrlAction,
     /// The public key of the client to add or remove, borrowed for the command.
-    pub public_key: ByteSpan,
+    pub public_key: T,
 }
+
+command_args!(CMD_COMPANY_ALLOW_LIST_CTRL: for<'a> CmdCompanyAllowListCtrl<&'a [u8]> {
+    action, public_key,
+});
 
 /// `CmdCompanyAllowListCtrl`: add or remove the given public key to the allow list of this
 /// company.
@@ -1967,9 +1972,9 @@ pub(crate) fn cmd_company_allow_list_ctrl(
     s: &Services,
     out: Cost<'_>,
     flags: DoCommandFlags,
-    args: CmdCompanyAllowListCtrlArgs,
+    args: CmdCompanyAllowListCtrl,
 ) {
-    let CmdCompanyAllowListCtrlArgs { action, public_key } = args;
+    let CmdCompanyAllowListCtrl { action, public_key } = args;
     let current = current_company();
     let Some(c) = CompanyRef::get_if_valid(s, current) else {
         crate::command_func::cmd_error(out);
@@ -2023,7 +2028,7 @@ pub extern "C" fn openttd_rust_company_allow_list(
         s,
         Cost(out, s.cost),
         DoCommandFlags::from_base(flags),
-        CmdCompanyAllowListCtrlArgs {
+        CmdCompanyAllowListCtrl {
             action: CompanyAllowListCtrlAction::from_underlying(action),
             public_key,
         },
@@ -2058,6 +2063,8 @@ pub(crate) struct CmdGiveMoney {
     /// The company to transfer the money to.
     pub dest_company: CompanyID,
 }
+
+command_args!(CMD_GIVE_MONEY: CmdGiveMoney { money, dest_company });
 
 /// `CmdGiveMoney`: transfer funds (money) from one company to another. To prevent abuse in
 /// multiplayer games you can only send money to other companies if you have paid off your
@@ -3590,13 +3597,7 @@ pub(crate) struct CmdBuyCompany {
     pub hostile_takeover: bool,
 }
 
-impl PackCommand for CmdBuyCompany {
-    const PACKED_SIZE: usize = 2;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u8(self.target_company.base())
-            .write_bool(self.hostile_takeover);
-    }
-}
+command_args!(CMD_BUY_COMPANY: CmdBuyCompany { target_company, hostile_takeover });
 
 /// `CmdBuyCompany`: buy up another company. When a competing company is gone bankrupt you get
 /// the chance to purchase that company.
@@ -3705,9 +3706,9 @@ pub extern "C" fn openttd_rust_company_buy(
     );
 }
 
-/// Arguments of `CmdIncreaseLoan` and `CmdDecreaseLoan`, in command order.
+/// Arguments of `CmdIncreaseLoan`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdLoan {
+pub(crate) struct CmdIncreaseLoan {
     /// How the amount is chosen: one `LOAN_INTERVAL`, the maximum permitting money (press
     /// CTRL), or `amount`.
     pub cmd: LoanCommand,
@@ -3716,21 +3717,33 @@ pub(crate) struct CmdLoan {
     pub amount: i64,
 }
 
-impl PackCommand for CmdLoan {
-    const PACKED_SIZE: usize = 9;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u8(self.cmd.to_underlying())
-            .write_u64(self.amount.cast_unsigned());
-    }
+command_args!(CMD_INCREASE_LOAN: CmdIncreaseLoan { cmd, amount });
+
+/// Arguments of `CmdDecreaseLoan`, in command order.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdDecreaseLoan {
+    /// How the amount is chosen: one `LOAN_INTERVAL`, the maximum permitting money (press
+    /// CTRL), or `amount`.
+    pub cmd: LoanCommand,
+    /// Amount to change the loan with, multitude of `LOAN_INTERVAL`. Only used when `cmd` is
+    /// `LoanCommand::Amount`.
+    pub amount: i64,
 }
+
+command_args!(CMD_DECREASE_LOAN: CmdDecreaseLoan { cmd, amount });
 
 /// `CmdIncreaseLoan`: increase the loan of your company.
 #[expect(
     unsafe_code,
     reason = "field-sized access to live native records, under the module contract"
 )]
-pub(crate) fn cmd_increase_loan(s: &Services, out: Cost<'_>, flags: DoCommandFlags, args: CmdLoan) {
-    let CmdLoan { cmd, amount } = args;
+pub(crate) fn cmd_increase_loan(
+    s: &Services,
+    out: Cost<'_>,
+    flags: DoCommandFlags,
+    args: CmdIncreaseLoan,
+) {
+    let CmdIncreaseLoan { cmd, amount } = args;
     let current = current_company();
     let c = CompanyRef::get(s.identity, current).finances();
     let max_loan = get_max_loan(c);
@@ -3793,8 +3806,13 @@ pub(crate) fn cmd_increase_loan(s: &Services, out: Cost<'_>, flags: DoCommandFla
     unsafe_code,
     reason = "field-sized access to live native records, under the module contract"
 )]
-pub(crate) fn cmd_decrease_loan(s: &Services, out: Cost<'_>, flags: DoCommandFlags, args: CmdLoan) {
-    let CmdLoan { cmd, amount } = args;
+pub(crate) fn cmd_decrease_loan(
+    s: &Services,
+    out: Cost<'_>,
+    flags: DoCommandFlags,
+    args: CmdDecreaseLoan,
+) {
+    let CmdDecreaseLoan { cmd, amount } = args;
     let current = current_company();
     let c = CompanyRef::get(s.identity, current).finances();
 
@@ -3870,7 +3888,7 @@ pub extern "C" fn openttd_rust_company_increase_loan(
         s,
         Cost(out, s.cost),
         DoCommandFlags::from_base(flags),
-        CmdLoan {
+        CmdIncreaseLoan {
             cmd: LoanCommand::from_underlying(cmd),
             amount,
         },
@@ -3894,7 +3912,7 @@ pub extern "C" fn openttd_rust_company_decrease_loan(
         s,
         Cost(out, s.cost),
         DoCommandFlags::from_base(flags),
-        CmdLoan {
+        CmdDecreaseLoan {
             cmd: LoanCommand::from_underlying(cmd),
             amount,
         },
@@ -3911,13 +3929,7 @@ pub(crate) struct CmdSetCompanyMaxLoan {
     pub amount: i64,
 }
 
-impl PackCommand for CmdSetCompanyMaxLoan {
-    const PACKED_SIZE: usize = 9;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u8(self.company.base())
-            .write_u64(self.amount.cast_unsigned());
-    }
-}
+command_args!(CMD_SET_COMPANY_MAX_LOAN: CmdSetCompanyMaxLoan { company, amount });
 
 /// `CmdSetCompanyMaxLoan`: sets the max loan amount of your company. Does not respect the
 /// global loan setting.
@@ -3999,15 +4011,9 @@ pub(crate) struct CmdChangeBankBalance {
     pub expenses_type: ExpensesType,
 }
 
-impl PackCommand for CmdChangeBankBalance {
-    const PACKED_SIZE: usize = 14;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.tile.base())
-            .write_u64(self.delta.cast_unsigned())
-            .write_u8(self.company.base())
-            .write_u8(self.expenses_type.to_underlying());
-    }
-}
+command_args!(CMD_CHANGE_BANK_BALANCE: CmdChangeBankBalance {
+    tile, delta, company, expenses_type,
+});
 
 /// `CmdChangeBankBalance`: change the bank bank balance of a company by inserting or removing
 /// money without affecting the loan.

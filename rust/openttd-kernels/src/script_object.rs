@@ -32,7 +32,7 @@
 //! destructor frees is live across it.
 
 use crate::company_type::Owner;
-use crate::endian_buffer::{Destination, EndianBufferWriter};
+use crate::endian_buffer::{Destination, EndianBufferWriter, PackCommand};
 use crate::game_state::{GameState, ServiceSlot};
 use crate::industrytype::NativeVec;
 use crate::random_func::Randomizer;
@@ -146,27 +146,6 @@ impl PlanStatus {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct FatalError(pub(crate) Vec<u8>);
 
-/// A command's argument struct, packed as the command's argument tuple.
-pub(crate) trait PackCommand {
-    /// The packed size: the sum of the widths of the command's parameters; for a struct
-    /// with strings, the size with each string empty.
-    const PACKED_SIZE: usize;
-
-    /// Whether a parameter is a string, so the packed size depends on the values and the
-    /// arguments may spill.
-    const HAS_STRINGS: bool = false;
-
-    /// The packed size of these values.
-    #[cfg(test)]
-    fn packed_size(&self) -> usize {
-        Self::PACKED_SIZE
-    }
-
-    /// `EndianBufferWriter::operator <<(const std::tuple<Targs...> &data)`: each parameter in
-    /// the command's order.
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>);
-}
-
 impl Destination for &mut CommandPlan {
     #[expect(
         clippy::cast_possible_truncation,
@@ -217,7 +196,12 @@ impl CommandPlan {
     }
 
     fn write_planned<A: PackCommand>(&mut self, args: &A, use_callback: bool) {
-        const { assert!(A::HAS_STRINGS || A::PACKED_SIZE <= COMMAND_PLAN_CAPACITY) };
+        const {
+            assert!(match A::MAX_SIZE {
+                Some(size) => size <= COMMAND_PLAN_CAPACITY,
+                None => true,
+            });
+        };
         self.size = 0;
         args.pack(&mut EndianBufferWriter::new(&mut *self));
         self.use_callback = use_callback;
@@ -246,23 +230,6 @@ impl CommandPlan {
             self.spill.as_slice()
         }
     }
-}
-
-/// The bytes `args` packs to, for the packing tests of the command modules: as many as its
-/// values' packed size.
-#[cfg(test)]
-pub(crate) fn packed<A: PackCommand>(args: &A) -> Vec<u8> {
-    let bytes = EndianBufferWriter::from_value(|w| args.pack(w));
-    assert_eq!(bytes.len(), args.packed_size());
-    bytes
-}
-
-/// The bytes a wrapper's plan of `args` holds, for the commands whose text varies their size.
-#[cfg(test)]
-pub(crate) fn planned<A: PackCommand>(args: &A) -> Vec<u8> {
-    let mut plan = CommandPlan::new();
-    plan.write(args);
-    plan.packed().to_vec()
 }
 
 /// `OWNER_END` as the array's length.

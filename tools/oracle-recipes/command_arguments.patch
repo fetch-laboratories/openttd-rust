@@ -1,0 +1,174 @@
+--- /dev/null
++++ b/capture.in
+@@ -0,0 +1,171 @@
++/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
++/** @file capture.cpp The arguments, results and accepted callbacks of every original command. */
++#include "stdafx.h"
++#include "command_type.h"
++#include "command_func.h"
++#include "aircraft_cmd.h"
++#include "airport_cmd.h"
++#include "autoreplace_cmd.h"
++#include "company_cmd.h"
++#include "depot_cmd.h"
++#include "dock_cmd.h"
++#include "economy_cmd.h"
++#include "engine_cmd.h"
++#include "goal_cmd.h"
++#include "group_cmd.h"
++#include "industry_cmd.h"
++#include "landscape_cmd.h"
++#include "league_cmd.h"
++#include "misc_cmd.h"
++#include "news_cmd.h"
++#include "object_cmd.h"
++#include "order_cmd.h"
++#include "rail_cmd.h"
++#include "road_cmd.h"
++#include "roadveh_cmd.h"
++#include "settings_cmd.h"
++#include "signs_cmd.h"
++#include "station_cmd.h"
++#include "story_cmd.h"
++#include "subsidy_cmd.h"
++#include "terraform_cmd.h"
++#include "timetable_cmd.h"
++#include "town_cmd.h"
++#include "train_cmd.h"
++#include "tree_cmd.h"
++#include "tunnelbridge_cmd.h"
++#include "vehicle_cmd.h"
++#include "viewport_cmd.h"
++#include "water_cmd.h"
++#include "waypoint_cmd.h"
++#include "script/script_cmd.h"
++#include "misc/endian_buffer.hpp"
++#include <cstdio>
++struct CommandPacket;
++#include "command-callbacks-original.inc"
++#include "command-unpack-original.inc"
++
++template <typename T> inline constexpr bool is_variant = false;
++template <typename... Targs> inline constexpr bool is_variant<std::variant<Targs...>> = true;
++template <typename T> inline constexpr bool is_string = std::is_same_v<T, std::string> || std::is_same_v<T, EncodedString>;
++
++/** The type: an integer by its width, as one name for its aliases; any other as the compiler names it. */
++template <typename T>
++static std::string TypeName()
++{
++	if constexpr (std::is_same_v<T, bool>) {
++		return "bool";
++	} else if constexpr (std::is_same_v<T, Money>) {
++		return "int64_t";
++	} else if constexpr (std::is_integral_v<T>) {
++		return (std::is_signed_v<T> ? "int" : "uint") + std::to_string(sizeof(T) * 8) + "_t";
++	} else {
++		std::string name = __PRETTY_FUNCTION__;
++		name = name.substr(name.find("T = ") + 4);
++		name = name.substr(0, name.find("; std::string = "));
++		std::erase(name, ' ');
++		return "?" + name;
++	}
++}
++
++/** The bytes to read a value from: no two alike until all 255 values but zero are used. */
++struct Source255 {
++	uint8_t last = 0;
++	uint8_t Next() { if (++this->last == 0) this->last = 1; return this->last; }
++};
++
++/** A value read from fresh bytes; a variant holds alternative `alternative`. */
++template <typename T>
++static void Fill(T &value, Source255 &source, uint8_t alternative)
++{
++	std::vector<uint8_t> bytes;
++	if constexpr (is_variant<T>) bytes.push_back(alternative);
++	Source255 next = source;
++	size_t fresh = is_string<T> ? 3 : 256;
++	for (size_t i = 0; i < fresh; i++) bytes.push_back(next.Next());
++	bytes.push_back(0);
++	EndianBufferReader reader{bytes};
++	reader >> value;
++	size_t used = EndianBufferWriter<>::FromValue(value).size();
++	if constexpr (is_string<T> || is_variant<T>) used--;
++	for (size_t i = 0; i < used; i++) source.Next();
++}
++
++static void PrintBytes(const std::vector<uint8_t> &bytes)
++{
++	putchar(' ');
++	if (bytes.empty()) putchar('-');
++	for (uint8_t byte : bytes) printf("%02x", byte);
++}
++
++/** Print the bytes read and the bytes the values read from them write. */
++template <typename Ttuple>
++static void PrintRead(const char *stream, int cmd, const std::vector<uint8_t> &bytes)
++{
++	printf("%s %d", stream, cmd);
++	PrintBytes(bytes);
++	PrintBytes(EndianBufferWriter<>::FromValue(EndianBufferReader::ToValue<Ttuple>(bytes)));
++	putchar('\n');
++}
++
++template <typename Ttuple>
++static void PrintTuple(const char *stream, int cmd)
++{
++	static constexpr size_t variants = []<typename... Targs>(std::type_identity<std::tuple<Targs...>>) {
++		return (size_t{0} + ... + is_variant<Targs>);
++	}(std::type_identity<Ttuple>{});
++	static_assert(variants <= 1);
++	/* Each alternative of a variant and, last, an index that names none. */
++	size_t alternatives = variants == 0 ? 1 : std::variant_size_v<NewsReference> + 1;
++	for (size_t alternative = 0; alternative < alternatives; alternative++) {
++		Ttuple values{};
++		Source255 source;
++		std::apply([&](auto &...value) { (Fill(value, source, static_cast<uint8_t>(alternative)), ...); }, values);
++		std::vector<uint8_t> bytes = EndianBufferWriter<>::FromValue(values);
++		if (alternative == std::variant_size_v<NewsReference>) {
++			/* The type and the company come before the reference. */
++			static_assert(variants == 0 || std::is_same_v<Ttuple, CommandTraits<CMD_CUSTOM_NEWS_ITEM>::Args>);
++			bytes[2] = static_cast<uint8_t>(alternative);
++		}
++		PrintRead<Ttuple>(stream, cmd, bytes);
++		bytes.pop_back();
++		PrintRead<Ttuple>(stream, cmd, bytes);
++	}
++}
++
++template <typename Ttuple>
++static void PrintTypes()
++{
++	[]<typename... Targs>(std::type_identity<std::tuple<Targs...>>) {
++		((putchar(' '), fputs(TypeName<Targs>().c_str(), stdout)), ...);
++	}(std::type_identity<Ttuple>{});
++}
++
++template <Commands Tcmd, size_t Tcb>
++static void PrintAccepted()
++{
++	static constexpr bool accepted = MakeUnpackNetworkCommandCallback<Tcmd, Tcb>() != nullptr;
++	if (accepted) printf(" %zu", Tcb);
++}
++
++template <Commands Tcmd>
++static void PrintCommand()
++{
++	using Traits = CommandTraits<Tcmd>;
++	printf("command %d %.*s %d", Tcmd, static_cast<int>(Traits::name.size()), Traits::name.data(), Traits::flags.Test(CommandFlag::Location));
++	PrintTypes<typename Traits::Args>();
++	printf(" ->");
++	if constexpr (!std::is_void_v<typename Traits::RetTypes>) PrintTypes<typename Traits::RetTypes>();
++	putchar('\n');
++	PrintTuple<typename Traits::Args>("arguments", Tcmd);
++	if constexpr (!std::is_void_v<typename Traits::RetTypes>) PrintTuple<typename Traits::RetTypes>("results", Tcmd);
++	printf("accepted %d", Tcmd);
++	[]<size_t... i>(std::index_sequence<i...>) { (PrintAccepted<Tcmd, i>(), ...); }(std::make_index_sequence<_callback_tuple_size>{});
++	putchar('\n');
++}
++
++int main()
++{
++	[]<size_t... i>(std::index_sequence<i...>) { (PrintCommand<static_cast<Commands>(i)>(), ...); }(std::make_index_sequence<CMD_END>{});
++	return 0;
++}

@@ -14,6 +14,12 @@ native-debug = []
 native-assert = []
 # Native `WITH_ICU_I18N` (CMake `ICU_i18n_FOUND`): `icu.rs` calls the installed ICU library.
 icu-i18n = []
+# Native `WITH_FREETYPE` (CMake `Freetype_FOUND`): `freetype.rs` calls the installed FreeType library.
+freetype = []
+# Native `WITH_FONTCONFIG` (CMake `Fontconfig_FOUND`): `fontconfig.rs` calls the installed Fontconfig library.
+fontconfig = ["freetype"]
+# Native `WITH_HARFBUZZ` with the two libraries it lays text out with (CMake `Harfbuzz_FOUND`).
+harfbuzz = ["freetype", "icu-i18n"]
 # CMake `OpusFile_FOUND`: `soundloader/opus.rs` calls the installed opusfile library.
 opusfile = []
 
@@ -30,6 +36,14 @@ openttd-strgen = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Networking_WinSock",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_IO",
+] }
 
 [build-dependencies]
 openttd-strgen = { workspace = true }

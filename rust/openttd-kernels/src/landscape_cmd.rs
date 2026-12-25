@@ -24,11 +24,10 @@ use crate::company_type::CompanyID;
 use crate::direction_type::DiagDirection;
 use crate::economy_type::Price;
 use crate::effectvehicle_func::EffectVehicleType;
-use crate::endian_buffer::{Destination, EndianBufferWriter};
+use crate::endian_buffer::command_args;
 use crate::map_func::{self, Map};
 use crate::map_type::LevelMode;
 use crate::openttd::GameMode;
-use crate::script_object::PackCommand;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
@@ -81,14 +80,16 @@ crate::abi::service_table! {
 
 /// The arguments of `CmdClearArea`.
 #[derive(Clone, Copy)]
-struct CmdClearArea {
+pub(crate) struct CmdClearArea {
     /// End tile of area dragging.
-    tile: TileIndex,
+    pub(crate) tile: TileIndex,
     /// Start tile of area dragging.
-    start_tile: TileIndex,
+    pub(crate) start_tile: TileIndex,
     /// Whether to use the Orthogonal (false) or Diagonal (true) iterator.
-    diagonal: bool,
+    pub(crate) diagonal: bool,
 }
+
+command_args!(CMD_CLEAR_AREA: CmdClearArea { tile, start_tile, diagonal } -> (i64,));
 /// The arguments of `CmdTerraformLand`.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdTerraformLand {
@@ -100,14 +101,7 @@ pub(crate) struct CmdTerraformLand {
     pub(crate) dir_up: bool,
 }
 
-impl PackCommand for CmdTerraformLand {
-    const PACKED_SIZE: usize = 6;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.tile.base())
-            .write_u8(self.slope.to_underlying())
-            .write_bool(self.dir_up);
-    }
-}
+command_args!(CMD_TERRAFORM_LAND: CmdTerraformLand { tile, slope, dir_up } -> (i64, TileIndex));
 /// The arguments of `CmdLevelLand`.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdLevelLand {
@@ -121,15 +115,7 @@ pub(crate) struct CmdLevelLand {
     pub(crate) lm: LevelMode,
 }
 
-impl PackCommand for CmdLevelLand {
-    const PACKED_SIZE: usize = 10;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.tile.base())
-            .write_u32(self.start_tile.base())
-            .write_bool(self.diagonal)
-            .write_u8(self.lm.to_underlying());
-    }
-}
+command_args!(CMD_LEVEL_LAND: CmdLevelLand { tile, start_tile, diagonal, lm } -> (i64, TileIndex));
 
 /// `CmdLandscapeClear`'s parameters.
 #[derive(Clone, Copy)]
@@ -138,12 +124,7 @@ pub(crate) struct CmdLandscapeClear {
     pub(crate) tile: TileIndex,
 }
 
-impl PackCommand for CmdLandscapeClear {
-    const PACKED_SIZE: usize = 4;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.tile.base());
-    }
-}
+command_args!(CMD_LANDSCAPE_CLEAR: CmdLandscapeClear { tile });
 
 /// Set of tiles.
 type TileIndexSet = BTreeSet<TileIndex>;
@@ -1463,43 +1444,4 @@ crate::abi::layouts! {
         shared,
         tile_procs,
     };
-}
-
-#[cfg(test)]
-mod packing_tests {
-    use super::*;
-    use crate::script_object::packed;
-
-    /// Each argument struct with distinct field values packs to the little-endian bytes of
-    /// its command's parameters in their order and native widths (`misc/endian_buffer.hpp`),
-    /// as the network and `ScriptObject::DoPlanned` read them.
-    #[test]
-    fn arguments_pack_as_the_native_parameter_tuple() {
-        // CmdTerraformLand(flags, TileIndex tile, Slope slope, bool dir_up)
-        assert_eq!(
-            packed(&CmdTerraformLand {
-                tile: TileIndex::from_base(0x1413_1211),
-                slope: crate::slope_type::Slope::from_underlying(0x15),
-                dir_up: true,
-            }),
-            [0x11, 0x12, 0x13, 0x14, 0x15, 0x01]
-        );
-        // CmdLevelLand(flags, TileIndex tile, TileIndex start_tile, bool diagonal, LevelMode lm)
-        assert_eq!(
-            packed(&CmdLevelLand {
-                tile: TileIndex::from_base(0x1A19_1817),
-                start_tile: TileIndex::from_base(0x1E1D_1C1B),
-                diagonal: false,
-                lm: crate::map_type::LevelMode::from_underlying(0x20),
-            }),
-            [0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x00, 0x20]
-        );
-        // CmdLandscapeClear(flags, TileIndex tile)
-        assert_eq!(
-            packed(&CmdLandscapeClear {
-                tile: TileIndex::from_base(0x2423_2221),
-            }),
-            [0x21, 0x22, 0x23, 0x24]
-        );
-    }
 }

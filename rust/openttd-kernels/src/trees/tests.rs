@@ -321,9 +321,9 @@ fn plant(
     diagonal: bool,
 ) {
     let commands = commands(c.s);
-    let args = PlantTreeArgs {
-        tile: tile.base(),
-        start_tile: start_tile.base(),
+    let args = CmdPlantTree {
+        tile,
+        start_tile,
         tree_to_plant: tree_to_plant.to_underlying(),
         diagonal,
     };
@@ -917,9 +917,9 @@ fn failed_nested_clear_is_the_result_and_debits_nothing() {
         ..*commands(c.s)
     }));
     COMMANDS.set(commands);
-    let args = PlantTreeArgs {
-        tile: 1,
-        start_tile: 1,
+    let args = CmdPlantTree {
+        tile: TileIndex::from_base(1),
+        start_tile: TileIndex::from_base(1),
         tree_to_plant: 255,
         diagonal: false,
     };

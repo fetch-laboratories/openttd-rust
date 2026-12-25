@@ -862,18 +862,11 @@ pub(crate) const AIRPORT_FTA_HELISTATION: &[&[AirportFTA]] = airport_fta! {
 #[cfg(test)]
 mod tests {
     use crate::airport::{AirportFTAClass, AirportTypes, get_airport};
-    use crate::industrytype::SubstituteProps;
     use crate::newgrf_airport::{AirportSpec, AirportTileSpec};
     use crate::newgrf_callbacks::AirportTileCallbackMasks;
-    use crate::oracle;
+    use crate::oracle::{self, props, row};
     use crate::station_map::StationGfx;
     use crate::station_type::AirportAnimationTriggers;
-
-    /// The values as one space-separated row.
-    fn row(values: &[i64]) -> String {
-        let values: Vec<_> = values.iter().map(ToString::to_string).collect();
-        values.join(" ")
-    }
 
     /// Every member of a machine but its positions.
     fn machine(id: i64, fta: &AirportFTAClass) -> String {
@@ -911,18 +904,6 @@ mod tests {
             next = node.next();
         }
         row(&values)
-    }
-
-    /// The members of `grf_prop` and the number of badges.
-    fn props(props: &SubstituteProps, badges: usize) -> [i64; 6] {
-        [
-            props.local_id.into(),
-            props.grfid.into(),
-            (!props.grffile.is_null()).into(),
-            props.subst_id.into(),
-            props.override_id.into(),
-            badges.try_into().expect("a count"),
-        ]
     }
 
     /// Every member of an airport but its machine, with its depots and layouts.

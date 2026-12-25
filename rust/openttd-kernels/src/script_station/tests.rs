@@ -14,9 +14,6 @@ use crate::cargo_storage::tests::{append_to, packets, station_cargo};
 use crate::cargotype::CargoSpec;
 use crate::script_host::test_support::with_active_host;
 use crate::script_object::test_support::{COMPANY, Fixture};
-use crate::script_object::{packed, planned};
-use crate::station_cmd::waypoint::CmdRenameWaypoint;
-use crate::station_cmd::{CmdBuildAirport, CmdRenameStation};
 use crate::test_kit::{TestStations, leak};
 
 /// The cargo of the waiting packets.
@@ -136,42 +133,4 @@ fn planned_cargo_is_the_flow_of_its_origin_and_next_hop() {
         }
         assert_eq!(count_cargo_planned(shared, id(1), None, None, CARGO), 0);
     });
-}
-
-/// Each command's arguments pack in the order of its `CMD_*` parameters and in the size its plan
-/// counts on; a station name of 31 characters does not fit in place and is planned whole.
-#[test]
-fn the_station_commands_pack_their_parameters_in_order() {
-    assert_eq!(
-        packed(&CmdOpenCloseAirport {
-            station_id: id(0x0102)
-        }),
-        [2, 1]
-    );
-    assert_eq!(
-        packed(&CmdBuildAirport {
-            tile: TileIndex::from_base(0x0001_0203),
-            airport_type: 4,
-            layout: 5,
-            station_to_join: id(0x0607),
-            allow_adjacent: true,
-        }),
-        [3, 2, 1, 0, 4, 5, 7, 6, 1]
-    );
-    let text = [b's'; 31].as_slice();
-    let expected = [&[2, 1], text, &[0]].concat();
-    assert_eq!(
-        planned(&CmdRenameStation {
-            station_id: id(0x0102),
-            text,
-        }),
-        expected
-    );
-    assert_eq!(
-        planned(&CmdRenameWaypoint {
-            waypoint_id: id(0x0102),
-            text,
-        }),
-        expected
-    );
 }

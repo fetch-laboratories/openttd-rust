@@ -13,8 +13,11 @@
 //! string is formatted, and no name of a company, town, station or other object does. Formatting
 //! can fill the cached name of a town, a station or an industry, so no borrow of those records is
 //! held over a call that formats.
+pub(crate) mod glyphs;
 mod number;
 mod units;
+
+pub(crate) use glyphs::{MissingGlyphSearcher, check_for_missing_glyphs};
 
 use crate::base_station_base::{self, Station, Waypoint};
 use crate::bitmath_func::gb;

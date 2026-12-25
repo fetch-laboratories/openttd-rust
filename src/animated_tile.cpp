@@ -17,7 +17,7 @@
 #include "safeguards.h"
 
 #include "industry.h"
-#include "rust/animation_ffi.h"
+#include "rust/animation_table.h"
 #include "rust/station_resolver_ffi.h"
 #include "rust/roadstop_resolver_table.h"
 #include "rust/airport_resolver_ffi.h"
@@ -26,7 +26,6 @@ static const OpenTTDAnimationServices &GetRustAnimationServices() noexcept
 {
 	static const OpenTTDAnimationServices services{
 		.industries = &GetIndustryRustServices(),
-		.industry_tiles = &GetIndustryTileServices(),
 		.shared = &GetRustSharedServices(),
 		.town = &GetRustTownServices(),
 	};

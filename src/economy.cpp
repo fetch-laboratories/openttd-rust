@@ -57,7 +57,6 @@
 
 #include "rust/station_loading_table.h"
 #include "rust/cargo_payment_table.h"
-#include "rust/services_cargo.h"
 #include "rust/company_adapter.h"
 #include "rust/presentation_services.h"
 #include "rust/tile_owner_services.h"

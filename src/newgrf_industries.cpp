@@ -26,7 +26,6 @@
 
 #include "rust/industry_resolver_ffi.h"
 #include "rust/services_newgrf.h"
-#include "rust/services_cargo.h"
 #include "rust/industry_generation_adapter.hpp"
 #include "rust/environment_services.h"
 #include "newgrf_industrytiles.h"

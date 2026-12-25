@@ -108,7 +108,7 @@ crate::abi::service_table! {
         /// The server's daily `sync:` desync log line.
         pub sync_log: extern "C" fn(),
         /// The TCP table.
-        pub tcp: &'static crate::network_tcp::Services = &crate::test_tables::NETWORK_TCP,
+        pub tcp: &'static crate::network_tcp::Services = &crate::network_tcp::Services::TEST_TABLE,
         /// Empty a native `std::string`.
         pub text_reset: extern "C" fn(*mut c_void),
     }

@@ -26,7 +26,6 @@
 #include "rust/station_resolver_ffi.h"
 #include "rust/station_resolver_table.h"
 #include "rust/services_rail.h"
-#include "rust/services_cargo.h"
 #include "rust/station_definition_table.h"
 #include "timer/timer_game_calendar.h"
 
