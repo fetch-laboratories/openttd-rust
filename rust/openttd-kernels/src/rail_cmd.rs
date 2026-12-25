@@ -90,16 +90,18 @@ use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::witness as w;
 
-/// Immutable native service table: the native callees of the rail commands that have no
-/// Rust port, and those of the road, tunnel, water, depot and station commands that share
-/// the table.
-#[repr(C)]
-pub struct RailCommandServices {
-    pub shared: *const Services,
-    pub cost: *const CommandCostServices,
-    pub command: *const CommandServices,
-    /// The train table, for the reservation and level crossing owners.
-    pub train: *const crate::train::Leaves,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// Immutable native service table: the native callees of the rail commands that have no
+    /// Rust port, and those of the road, tunnel, water, depot and station commands that share
+    /// the table.
+    "OpenTTDRailCommandServices" ["rail_command"] => pub struct RailCommandServices {
+        pub command: *const CommandServices,
+        pub cost: *const CommandCostServices,
+        pub shared: *const Services,
+        /// The train table, for the reservation and level crossing owners.
+        pub train: *const crate::train::Leaves,
+    }
 }
 
 impl RailCommandServices {
@@ -3472,16 +3474,6 @@ pub unsafe extern "C" fn openttd_rust_rail_convert(
             diagonal,
         },
     );
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDRailCommandServices" ["probe"] => RailCommandServices {
-        shared,
-        cost,
-        command,
-        train,
-    };
 }
 
 #[cfg(test)]

@@ -13,7 +13,6 @@ struct OpenTTDIndustryDefinitionServices;
 struct OpenTTDTypeRegistryServices;
 struct OpenTTDGenericServices;
 struct OpenTTDEngineServices;
-struct OpenTTDClockServices;
 struct OpenTTDCompanyFinanceServices;
 /** Storage for LoadNewGRFFile's local std::optional<SpriteFile>, which only the leaves open_temporary and close_temporary touch. */
 struct alignas(16) TemporarySpriteFile {

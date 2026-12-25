@@ -51,13 +51,15 @@ use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::{fleet, services};
 
-/// The maintenance services: the tables the bodies reach.
-#[repr(C)]
-pub struct Services {
-    pub company: *const crate::company_identity::Services,
-    pub group: *const fleet::GroupServices,
-    pub shared: *const services::Services,
-    pub transaction: *const fleet::transactions::Services,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The maintenance services: the tables the bodies reach.
+    "OpenTTDVehicleMaintenanceServices" ["vehicle_maintenance"] => pub struct Services {
+        pub company: *const crate::company_identity::Services,
+        pub group: *const fleet::GroupServices,
+        pub shared: *const services::Services,
+        pub transaction: *const fleet::transactions::Services,
+    }
 }
 
 /// One C call of this file: a `crossings` hit and its result's size in `bytes`.
@@ -733,16 +735,6 @@ pub(crate) fn needs_autorenewing_counted(
     } else {
         needs_autorenewing_entry::<false>(v, base, company, use_renew_setting)
     }
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDVehicleMaintenanceServices" ["maintenance"] => Services {
-        company,
-        group,
-        shared,
-        transaction,
-    };
 }
 
 /// The maintenance bodies over recording services: the fixture's record holds the `Native` members,

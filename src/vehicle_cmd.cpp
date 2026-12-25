@@ -65,11 +65,11 @@
 const OpenTTDVehicleTransactionServices &GetRustVehicleTransactionServices() noexcept
 {
 	static const OpenTTDVehicleTransactionServices services{
-		.shared = &GetRustSharedServices(),
 		.commands = &GetRustCommandServices(),
 		.cost = &GetRustCommandCostServices(),
 		.groups = &FleetGroupServices(),
 		.max_name = MAX_LENGTH_VEHICLE_NAME_CHARS,
+		.shared = &GetRustSharedServices(),
 	};
 	return services;
 }

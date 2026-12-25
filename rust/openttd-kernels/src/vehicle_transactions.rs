@@ -51,13 +51,15 @@ use crate::window_func::{
 };
 use crate::window_type::{WindowClass, WindowNumber};
 
-#[repr(C)]
-pub struct TransactionServices {
-    pub shared: &'static Services,
-    pub commands: &'static CommandServices,
-    pub cost: &'static CommandCostServices,
-    pub groups: &'static GroupServices,
-    pub max_name: usize,
+crate::abi::service_table! {
+    fn abi_service_table;
+    "OpenTTDVehicleTransactionServices" ["vehicle_transaction"] => pub struct TransactionServices {
+        pub commands: &'static CommandServices = &crate::test_tables::COMMANDS,
+        pub cost: &'static CommandCostServices = &crate::test_tables::COMMAND_COSTS,
+        pub groups: &'static GroupServices = &crate::test_tables::FLEET_GROUPS,
+        pub max_name: usize,
+        pub shared: &'static Services = &crate::test_tables::SHARED,
+    }
 }
 
 /// `IsUniqueVehicleName`: test if a name is unique among vehicle names.
@@ -840,10 +842,6 @@ crate::abi::layouts! {
     };
     "OpenTTDVehicleSelectionServices" ["probe"] => SelectionServices {
         groups, transactions, vehicles, shared, list_clear, list_push,
-    };
-    "OpenTTDVehicleTransactionServices" ["probe"] => TransactionServices {
-        shared, commands, cost, groups,
-        max_name,
     };
 }
 

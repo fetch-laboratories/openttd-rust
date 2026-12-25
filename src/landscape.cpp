@@ -654,7 +654,7 @@ OpenTTDLandscapeLoopServices RustLandscapeLoopServices(const OpenTTDRoadCommandC
 		.shared = &GetRustSharedServices(),
 		.trees = &GetRustTreeServices(),
 		.industry = GetRustIndustryLoopServices(),
-		.ground = { .road_command = road, .water = &GetRustWaterGroundServices(), .editor = OpenTTDEditor()},
+		.ground = { .editor = OpenTTDEditor(), .road_command = road, .water = &GetRustWaterGroundServices() },
 		.town = &GetRustTownServices(),
 		.station = &GetRustStationLifecycleServices(),
 		.objects = &GetRustObjectServices(),

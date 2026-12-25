@@ -26,7 +26,7 @@ use std::{collections::VecDeque, mem::MaybeUninit};
 
 /// `LinkGraphSchedule::services`: what the scheduler reaches of C++.
 #[repr(C)]
-pub(crate) struct Services {
+pub struct Services {
     /// `delete next`, which implicitly joins the job's thread.
     destroy_job: extern "C" fn(*mut Job),
     /// The live link graphs' table.

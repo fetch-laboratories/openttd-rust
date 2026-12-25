@@ -1286,16 +1286,18 @@ pub(crate) unsafe fn on_tick_station(w: &World, l: &Links, visits: &Visits) {
     }
 }
 
-#[repr(C)]
-pub struct Loading {
-    /// The canonical cargo-list services for in-place vehicle list operations.
-    pub(crate) cargo: *const crate::cargo_storage::Services,
-    /// `ShowFillingPercent(x, y, z, percent, colour)`.
-    pub(crate) show_filling_percent:
-        extern "C" fn(i32, i32, i32, u8, u32) -> crate::texteff::TextEffectID,
-    /// `UpdateFillingPercent(te_id, percent, colour)`.
-    pub(crate) update_filling_percent: extern "C" fn(crate::texteff::TextEffectID, u8, u32),
-    pub(crate) vehicle: *const crate::vehicle::VehicleServices,
+crate::abi::service_table! {
+    fn abi_service_table;
+    "OpenTTDStationLoading" ["station_loading"] => pub struct Loading {
+        /// The canonical cargo-list services for in-place vehicle list operations.
+        pub cargo: *const crate::cargo_storage::Services,
+        /// `ShowFillingPercent(x, y, z, percent, colour)`.
+        pub show_filling_percent:
+            extern "C" fn(i32, i32, i32, u8, u32) -> crate::texteff::TextEffectID,
+        /// `UpdateFillingPercent(te_id, percent, colour)`.
+        pub update_filling_percent: extern "C" fn(crate::texteff::TextEffectID, u8, u32),
+        pub vehicle: *const crate::vehicle::VehicleServices,
+    }
 }
 
 /// `v->cargo`: the vehicle's Rust-owned cargo list, resolved once per vehicle entry. Its
@@ -2589,11 +2591,6 @@ crate::abi::layouts! {
     "OpenTTDStationLinks" ["probe"] => Links {
         graphs,
         station_resolver, vehicle_resolver,
-    };
-    "OpenTTDStationLoading" ["probe"] => Loading {
-        show_filling_percent,
-        update_filling_percent,
-        vehicle,
     };
 }
 

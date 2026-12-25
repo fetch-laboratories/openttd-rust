@@ -437,17 +437,17 @@ const CargoSpec *FindFirstCargoWithTownAcceptanceEffect(TownAcceptanceEffect eff
 const OpenTTDTownCommandServices &GetRustTownCommandServices() noexcept
 {
 	static const OpenTTDTownCommandServices services{
-		.founding = &GetRustTownFoundingServices(),
-		.objects = &GetRustObjectServices(),
-		.subsidies = &GetRustSubsidyServices(),
-		.invalidate_view = OpenTTDInvalidateTownView,
-		.local_company = RustIsLocalCompany,
-		.remove_town_sign = [](Town *t) noexcept { if (t->cache.sign.kdtree_valid) _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeTown(t->index)); },
 #ifdef WITH_ASSERT
 		.assertions = true,
 #else
 		.assertions = false,
 #endif
+		.founding = &GetRustTownFoundingServices(),
+		.invalidate_view = OpenTTDInvalidateTownView,
+		.local_company = RustIsLocalCompany,
+		.objects = &GetRustObjectServices(),
+		.remove_town_sign = [](Town *t) noexcept { if (t->cache.sign.kdtree_valid) _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeTown(t->index)); },
+		.subsidies = &GetRustSubsidyServices(),
 	};
 	return services;
 }

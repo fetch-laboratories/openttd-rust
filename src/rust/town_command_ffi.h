@@ -11,15 +11,7 @@ struct OpenTTDBaseStation;
 /** All entries are synchronous/noexcept. Towns are borrowed only until deletion;
  * no borrow crosses commands, storage destruction, news or event enqueue.
  * Save/load decoding stays native and commits partially decoded encoded text. */
-struct OpenTTDTownCommandServices {
-	const OpenTTDTownFoundingServices *founding;
-	const OpenTTDObjectServices *objects;
-	const OpenTTDSubsidyServices *subsidies;
-	void (*invalidate_view)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(invalidate_view);
-	bool (*local_company)() noexcept OPENTTD_SERVICE_DEFAULT(local_company);
-	void (*remove_town_sign)(Town *) noexcept OPENTTD_SERVICE_DEFAULT(remove_town_sign);
-	bool assertions;
-};
+#include "abi-table-town_command.h"
 const OpenTTDTownCommandServices &GetRustTownCommandServices() noexcept;
 extern "C" {
 void openttd_rust_town_cargo_goal(const OpenTTDTownCommandServices *, OpenTTDCommandCost *, uint16_t, uint16_t, TownAcceptanceEffect, uint32_t);

@@ -838,17 +838,19 @@ pub(crate) fn dispatch(
     true
 }
 
-/// What both clocks' `Elapsed` and the economy conversions reach: the shared table, the vehicle
-/// scheduler's table for `Vehicle::Iterate()`, the live link graphs' table for
-/// `LinkGraph::Iterate()`, and the leaves C++ keeps.
-#[repr(C)]
-pub struct ClockServices {
-    /// The live link graphs' table.
-    pub graphs: *const crate::linkgraph::live::Services,
-    /// The vehicle scheduler's table.
-    pub scheduler: *const crate::vehicle::scheduler::SchedulerServices,
-    /// The shared table.
-    pub shared: *const crate::services::Services,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// What both clocks' `Elapsed` and the economy conversions reach: the shared table, the vehicle
+    /// scheduler's table for `Vehicle::Iterate()`, the live link graphs' table for
+    /// `LinkGraph::Iterate()`, and the leaves C++ keeps.
+    "OpenTTDClockServices" ["clock_services"] => pub struct ClockServices {
+        /// The live link graphs' table.
+        pub graphs: *const crate::linkgraph::live::Services,
+        /// The vehicle scheduler's table.
+        pub scheduler: *const crate::vehicle::scheduler::SchedulerServices,
+        /// The shared table.
+        pub shared: *const crate::services::Services,
+    }
 }
 #[allow(
     unsafe_code,
@@ -1085,7 +1087,6 @@ crate::abi::layouts! {
     "OpenTTDEconomyClockPeriod" ["clocks"] => TPeriod { trigger, priority };
     "RustClockCallback" ["clocks"] => Callback { invoke, context };
     "RustClockBinding" ["clocks"] => Binding { callback, fired };
-    "OpenTTDClockServices" ["clocks"] => ClockServices { graphs, scheduler, shared };
 }
 
 #[cfg(test)]

@@ -134,41 +134,41 @@ pub struct Range {
     pub max: u32,
 }
 
-/// What the setting callbacks and commands reach: the owners' tables, the addresses of the
-/// globals they read and write in place, and the setting-descriptor leaves C++ keeps.
-#[repr(C)]
-pub struct Services {
-    /// The clocks' table.
-    pub clock: &'static crate::timer_game_common::ClockServices,
-    /// The company table.
-    pub company: &'static crate::company::Services,
-    /// The engine-loading table.
-    pub engines: &'static crate::engine_loading::Services,
-    /// The link graph schedule's table.
-    pub(crate) schedule: &'static crate::linkgraph_schedule::Services,
-    /// The shared table.
-    pub shared: &'static crate::services::Services,
-    /// The vehicle transaction table.
-    pub transactions: &'static crate::vehicle_transactions::TransactionServices,
-
-    /// `&_settings_client.company.vehicle`.
-    pub client_vehicle_defaults: *mut VehicleDefaults,
-
-    /// `sd->AsIntSetting()->ChangeValue(settings, value)`, `settings` being the company's
-    /// `&Company::Get(company)->settings`.
-    pub change_company_setting: extern "C" fn(*const SettingDesc, *mut CompanySettings, i32),
-    /// `sd->AsIntSetting()->ChangeValue(&GetGameSettings(), value)`.
-    pub change_game_setting: extern "C" fn(*const SettingDesc, i32),
-    /// `GetCompanySettingFromName(name)`.
-    pub company_setting: extern "C" fn(ByteSpan) -> *const SettingDesc,
-    /// `GetSettingFromName(name)`.
-    pub setting: extern "C" fn(ByteSpan) -> *const SettingDesc,
-    /// `SlIsObjectCurrentlyValid(sd->save.version_from, sd->save.version_to)`.
-    pub setting_current: extern "C" fn(*const SettingDesc) -> bool,
-    /// `sd->IsEditable(true)`.
-    pub setting_editable: extern "C" fn(*const SettingDesc) -> bool,
-    /// `sd->IsIntSetting()`.
-    pub setting_int: extern "C" fn(*const SettingDesc) -> bool,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// What the setting callbacks and commands reach: the owners' tables, the addresses of the
+    /// globals they read and write in place, and the setting-descriptor leaves C++ keeps.
+    "OpenTTDSettingServices" ["settings_services"] => pub struct Services {
+        /// `sd->AsIntSetting()->ChangeValue(settings, value)`, `settings` being the company's
+        /// `&Company::Get(company)->settings`.
+        pub change_company_setting: extern "C" fn(*const SettingDesc, *mut CompanySettings, i32),
+        /// `sd->AsIntSetting()->ChangeValue(&GetGameSettings(), value)`.
+        pub change_game_setting: extern "C" fn(*const SettingDesc, i32),
+        /// `&_settings_client.company.vehicle`.
+        pub client_vehicle_defaults: *mut VehicleDefaults,
+        /// The clocks' table.
+        pub clock: &'static crate::timer_game_common::ClockServices = &crate::test_tables::CLOCK,
+        /// The company table.
+        pub company: &'static crate::company::Services = &crate::test_tables::COMPANY,
+        /// `GetCompanySettingFromName(name)`.
+        pub company_setting: extern "C" fn(ByteSpan) -> *const SettingDesc,
+        /// The engine-loading table.
+        pub engines: &'static crate::engine_loading::Services = &crate::engine_loading::TEST_TABLE,
+        /// The link graph schedule's table.
+        pub schedule: &'static crate::linkgraph_schedule::Services = &crate::linkgraph_schedule::TEST_TABLE,
+        /// `GetSettingFromName(name)`.
+        pub setting: extern "C" fn(ByteSpan) -> *const SettingDesc,
+        /// `SlIsObjectCurrentlyValid(sd->save.version_from, sd->save.version_to)`.
+        pub setting_current: extern "C" fn(*const SettingDesc) -> bool,
+        /// `sd->IsEditable(true)`.
+        pub setting_editable: extern "C" fn(*const SettingDesc) -> bool,
+        /// `sd->IsIntSetting()`.
+        pub setting_int: extern "C" fn(*const SettingDesc) -> bool,
+        /// The shared table.
+        pub shared: &'static crate::services::Services = &crate::test_tables::SHARED,
+        /// The vehicle transaction table.
+        pub transactions: &'static crate::vehicle_transactions::TransactionServices = &crate::test_tables::VEHICLE_TRANSACTION,
+    }
 }
 
 /// `Vehicle::Iterate()`: each live vehicle in pool order. Each step ends before the loop body
@@ -1106,22 +1106,4 @@ crate::abi::layouts! {
         engine_renew, engine_renew_months, engine_renew_money, renew_keep_length, vehicle,
     };
     "OpenTTDSettingRange" ["settings"] => Range { min, max, };
-    "OpenTTDSettingServices" ["settings"] => Services {
-        clock,
-        company,
-        engines,
-        schedule,
-        shared,
-        transactions,
-
-        client_vehicle_defaults,
-
-        change_company_setting,
-        change_game_setting,
-        company_setting,
-        setting,
-        setting_current,
-        setting_editable,
-        setting_int,
-    };
 }

@@ -33,6 +33,7 @@ GameSettings _settings_game{}, _settings_newgame{};
 #endif
 #ifdef WITH_RUST
 #include "rust/clock_native.hpp"
+#include "rust/clock_table.h"
 #include "rust/linkgraph_table.h"
 #include "rust/pool_ffi.h"
 #include "rust/services_assert.h"

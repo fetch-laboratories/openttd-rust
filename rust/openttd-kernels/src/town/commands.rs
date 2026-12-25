@@ -41,15 +41,17 @@ use crate::window_func::{close_window_by_id, invalidate_window_data, set_window_
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::witness as w;
 use std::cell::OnceCell;
-#[repr(C)]
-pub struct CommandServices {
-    pub founding: *const FoundingServices,
-    pub objects: *const ObjectServices,
-    pub subsidies: *const crate::subsidy::Services,
-    pub invalidate_view: extern "C" fn(u16),
-    pub local_company: extern "C" fn() -> bool,
-    pub remove_town_sign: extern "C" fn(*mut Town),
-    pub assertions: bool,
+crate::abi::service_table! {
+    fn abi_service_table;
+    "OpenTTDTownCommandServices" ["town_command"] => pub struct CommandServices {
+        pub assertions: bool,
+        pub founding: *const FoundingServices,
+        pub invalidate_view: extern "C" fn(u16),
+        pub local_company: extern "C" fn() -> bool,
+        pub objects: *const ObjectServices,
+        pub remove_town_sign: extern "C" fn(*mut Town),
+        pub subsidies: *const crate::subsidy::Services,
+    }
 }
 /// `TownActionRoadRebuild`'s news and script events for `current`'s road works in `town`;
 /// `minutes` is `TimerGameEconomy::UsingWallclockUnits()`.
@@ -1310,19 +1312,6 @@ pub(super) unsafe fn town_post_destructor(s: &CommandServices) {
             w::hit(w::TOWN_COMMAND_OBJECT_REHOME);
         }
     }
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDTownCommandServices" ["probe"] => crate::town::commands::CommandServices {
-        founding,
-        objects,
-        subsidies,
-        invalidate_view,
-        local_company,
-        remove_town_sign,
-        assertions,
-    };
 }
 
 /// The tables a town's deletion reads.

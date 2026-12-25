@@ -18,13 +18,7 @@ struct Vehicle;
 struct Order;
 struct OpenTTDVehicle;
 struct OpenTTDVehicleServices;
-struct OpenTTDVehicleTransactionServices {
-	const OpenTTDSharedServices *shared;
-	const OpenTTDCommandServices *commands;
-	const OpenTTDCommandCostServices *cost;
-	const OpenTTDFleetGroupServices *groups;
-	size_t max_name;
-};
+#include "abi-table-vehicle_transaction.h"
 struct OpenTTDVehicleSelectionServices {
 	const OpenTTDFleetGroupServices *groups;
 	const OpenTTDFleetTransactionServices *transactions;

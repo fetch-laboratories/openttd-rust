@@ -9,10 +9,5 @@
 #ifndef RUST_STATION_LOADING_TABLE_H
 #define RUST_STATION_LOADING_TABLE_H
 #include "station_service_ffi.h"
-struct OpenTTDStationLoading {
-	const OpenTTDCargoStorageServices *cargo;
-	uint16_t (*show_filling_percent)(int32_t, int32_t, int32_t, uint8_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(show_filling_percent);
-	void (*update_filling_percent)(uint16_t, uint8_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(update_filling_percent);
-	const OpenTTDVehicleServices *vehicle;
-};
+#include "abi-table-station_loading.h"
 #endif /* RUST_STATION_LOADING_TABLE_H */

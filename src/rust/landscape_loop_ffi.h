@@ -22,11 +22,7 @@ struct OpenTTDIndustryLoopServices {
 };
 /* Configuration is invariant under the same serialized callback proof as the
  * existing tree settings. */
-struct OpenTTDGroundLoopServices {
-	const OpenTTDRoadCommandContext *road_command;
-	const OpenTTDWaterGroundServices *water;
-	bool editor;
-};
+#include "abi-table-ground_loop.h"
 /* Native handlers retain their complete original bodies; houses dispatch to the
  * Rust owner with the town table. No generic dispatch slot.
  * World callbacks may mutate/reenter; no cursor borrow spans a callback. Tables are

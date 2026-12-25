@@ -996,7 +996,7 @@ static void GetTileDesc_Track(TileIndex tile, TileDesc &td)
 /* Rust owns the rail track, depot and signal commands and the rail clear,
  * owner, terraform and build-above tile procs (rail_cmd.rs). Map, pools, company
  * counters and command results use typed native services. */
-#include "rust/rail_command_ffi.h"
+#include "rust/rail_command_table.h"
 #include "rust/train_ffi.h"
 #include "rust/services_newgrf.h"
 #include "rust/command_cost_services.h"
@@ -1016,9 +1016,9 @@ static_assert(FOUNDATION_RAIL_W == 10 && FOUNDATION_RAIL_N == 13 && FOUNDATION_I
 const OpenTTDRailCommandServices &GetRustRailCommandServices() noexcept
 {
 	static const OpenTTDRailCommandServices services{
-		.shared = &GetRustSharedServices(),
-		.cost = &GetRustCommandCostServices(),
 		.command = &GetRustCommandServices(),
+		.cost = &GetRustCommandCostServices(),
+		.shared = &GetRustSharedServices(),
 		.train = &GetTrainServices(),
 	};
 	return services;

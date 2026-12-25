@@ -16,11 +16,7 @@ using OpenTTDClockPeriod = TimerGameCalendar::TPeriod;
 using OpenTTDEconomyClockPeriod = TimerGameEconomy::TPeriod;
 struct OpenTTDLiveGraphServices;
 struct OpenTTDVehicleSchedulerServices;
-struct OpenTTDClockServices {
-	const OpenTTDLiveGraphServices *graphs;
-	const OpenTTDVehicleSchedulerServices *scheduler;
-	const OpenTTDSharedServices *shared;
-};
+struct OpenTTDClockServices;
 struct OpenTTDIndustryServices;
 struct OpenTTDTownLeaves;
 struct OpenTTDCompanyServices;

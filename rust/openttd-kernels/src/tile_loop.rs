@@ -66,13 +66,15 @@ pub struct IndustryServices {
     pub generation: *const industry::GenerationServices,
 }
 
-/// Direct ground owners and the batch's settings.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct GroundServices {
-    pub road_command: *const crate::road_cmd::CommandContext,
-    pub water: *const water::WaterServices,
-    pub editor: bool,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// Direct ground owners and the batch's settings.
+    #[derive(Clone, Copy)]
+    "OpenTTDGroundLoopServices" ["ground_loop"] => pub struct GroundServices {
+        pub editor: bool,
+        pub road_command: *const crate::road_cmd::CommandContext,
+        pub water: *const water::WaterServices,
+    }
 }
 
 /// Each native handler remains separately typed; map reads use the shared table.
@@ -268,11 +270,6 @@ unsafe fn run_batch<const AMBIENT: bool>(
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDGroundLoopServices" ["landscape"] => GroundServices {
-        road_command,
-        water,
-        editor,
-    };
     "OpenTTDIndustryLoopServices" ["landscape"] => IndustryServices {
         production,
         generation,

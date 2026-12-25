@@ -1793,22 +1793,20 @@ static std::string_view SettingName(OpenTTDByteSpan name)
 const OpenTTDSettingServices &GetRustSettingServices() noexcept
 {
 	static const OpenTTDSettingServices services{
-		.clock = &GetRustClockServices(),
-		.company = &GetRustCompanyServices(),
-		.engines = &GetRustEngineLoadingServices(),
-		.schedule = &LinkGraphSchedule::services,
-		.shared = &GetRustSharedServices(),
-		.transactions = &GetRustVehicleTransactionServices(),
-
-		.client_vehicle_defaults = &_settings_client.company.vehicle,
-
 		.change_company_setting = [](const SettingDesc *sd, CompanySettings *settings, int32_t value) noexcept { sd->AsIntSetting()->ChangeValue(settings, value); },
 		.change_game_setting = [](const SettingDesc *sd, int32_t value) noexcept { sd->AsIntSetting()->ChangeValue(&GetGameSettings(), value); },
+		.client_vehicle_defaults = &_settings_client.company.vehicle,
+		.clock = &GetRustClockServices(),
+		.company = &GetRustCompanyServices(),
 		.company_setting = [](OpenTTDByteSpan name) noexcept { return GetCompanySettingFromName(SettingName(name)); },
+		.engines = &GetRustEngineLoadingServices(),
+		.schedule = &LinkGraphSchedule::services,
 		.setting = [](OpenTTDByteSpan name) noexcept { return GetSettingFromName(SettingName(name)); },
 		.setting_current = [](const SettingDesc *sd) noexcept { return SlIsObjectCurrentlyValid(sd->save.version_from, sd->save.version_to); },
 		.setting_editable = [](const SettingDesc *sd) noexcept { return sd->IsEditable(true); },
 		.setting_int = [](const SettingDesc *sd) noexcept { return sd->IsIntSetting(); },
+		.shared = &GetRustSharedServices(),
+		.transactions = &GetRustVehicleTransactionServices(),
 	};
 	return services;
 }
