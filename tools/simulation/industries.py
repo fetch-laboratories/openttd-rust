@@ -732,46 +732,6 @@ def industry_fields(chunks: core.Chunks, industry: int) -> set[int]:
     }
 
 
-def production_gap() -> None:
-    """Require all unchanged-original version/repetition/arithmetic observations."""
-    import evidence_replacements
-
-    evidence_replacements.run_rust(
-        "rust:lib:industry::production_policy_tests::"
-        "production_callback_matches_complete_original_corpus"
-    )
-    print(
-        "industry NewGRF gap: 4480 unchanged-body version/repeat/arithmetic cases passed"
-    )
-
-
-def lifecycle_oracle() -> None:
-    """Require the frozen original trigger, builtin animation and acceptance observations."""
-    import evidence_replacements
-
-    for test, line in (
-        (
-            "lifecycle_triggers_match_original",
-            "Industry lifecycle absent-NewGRF reference cases: 3136",
-        ),
-        (
-            "builtin_animation_matches_original",
-            "Industry builtin animation reference cases: 400224",
-        ),
-        (
-            "tile_acceptance_matches_original",
-            "Industry acceptance absent-NewGRF reference cases: 9216",
-        ),
-    ):
-        evidence_replacements.run_rust("rust:lib:industry::evidence_tests::" + test)
-        print(line)
-
-
-if __name__ == "__main__":
-    production_gap()
-    lifecycle_oracle()
-
-
 def definition_grfs(folder: Path) -> None:
     """Write real GRF containers with independent property and layout expectations."""
     folder.mkdir(parents=True, exist_ok=True)

@@ -4,6 +4,7 @@
 import contextlib
 import io
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -44,6 +45,7 @@ class StubPeers:
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
+            start_new_session=True,
         )
         peer = Peer(process, folder, self.timeout)
         self.peers.append(peer)
@@ -51,8 +53,9 @@ class StubPeers:
 
     def close(self) -> None:
         for peer in self.peers:
-            if peer.process.poll() is None:
-                peer.process.kill()
+            # The whole session: a child that holds the log open ends with it.
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(peer.process.pid, signal.SIGKILL)
             peer.process.wait()
             if peer.process.stdin is not None:
                 peer.process.stdin.close()

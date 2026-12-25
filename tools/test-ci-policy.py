@@ -345,7 +345,7 @@ class PolicyTests(unittest.TestCase):
             if "name" in step and "if" in step
         }
         tools = "Build native Rust generators without the game"
-        verify = "Check Rust and compare original and migration builds"
+        verify = "Compare original and migration builds"
         refresh = "Refresh compiler caches for an already validated merged tree"
         save = "Save bounded protected-branch compiler caches"
         for label, event, ref, checkout, covered, variable, hit, expected in (
@@ -770,56 +770,8 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
                 )
             return [line.split("|", 3) for line in log.read_text().splitlines()]
 
-    def test_windows_builds_the_rust_tests_before_ctest_limits_them(self) -> None:
-        """CTest's 120 s limit covers no Cargo build: a bounded step before it builds
-        them, in the directory the workspace tests already built in (#1333)."""
-        target = "x86_64-pc-windows-msvc"
-        ran = self.recorded_commands(
-            "windows",
-            (
-                "Rust checks for actual selected target",
-                "Build the Rust tests CTest runs",
-                "Test",
-            ),
-            ("cl.exe", "cargo", "python", "ctest"),
-            {"RUST_TARGET": target},
-        )
-        commands = [command for *_, command in ran]
-        workspace = commands.index(f"cargo test --workspace --locked --target {target}")
-        build = commands.index("python tools/evidence_replacements.py --build-rust")
-        limited = commands.index("ctest --timeout 120 --output-junit ctest.xml")
-        self.assertLess(workspace, build)
-        self.assertLess(build, limited)
-        # The workspace tests build in Cargo's default directory, the checkout's target.
-        self.assertEqual(ran[workspace][1], "")
-        self.assertEqual(ran[build][:3], ["10", "W:\\target", target])
-        self.assertEqual(ran[limited][:3], ["", "W:\\target", target])
-
-    def test_linux_builds_the_rust_tests_before_ctest_limits_them(self) -> None:
-        """The bounded step builds them in the directory that CTest's evidence-rust
-        tests name, the CMake build directory's cargo (#1333)."""
-        ran = self.recorded_commands(
-            "linux",
-            ("Build the Rust tests CTest runs", "Test"),
-            ("python3", "ctest", "git", "nproc"),
-            {"GITHUB_WORKSPACE": "/w"},
-        )
-        calls = [(limit, command.split()) for limit, _, _, command in ran]
-        build = next(n for n, (_, command) in enumerate(calls) if "python3" in command)
-        limited = next(n for n, (_, command) in enumerate(calls) if "ctest" in command)
-        self.assertLess(build, limited)
-        self.assertEqual(
-            calls[build],
-            (
-                "10",
-                "python3 tools/evidence_replacements.py --build-rust"
-                " --target-dir /w/build/cargo".split(),
-            ),
-        )
-
     def test_cache_refresh_skips_exactly_the_test_and_evidence_steps(self) -> None:
         windows = {
-            "Build the Rust tests CTest runs",
             "Rust checks for actual selected target",
             "Test",
             "Fresh Rust native generators",
@@ -827,7 +779,7 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
             "Retain native Windows Rust and test evidence",
         }
         for filename, name, skipped in (
-            ("ci-linux.yml", "linux", {"Build the Rust tests CTest runs", "Test"}),
+            ("ci-linux.yml", "linux", {"Test"}),
             ("ci-windows.yml", "windows", windows),
         ):
             steps = job(filename, name)["steps"]

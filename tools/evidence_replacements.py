@@ -6,27 +6,25 @@ Each migration/evidence-replacements/*.json is a list of per-file records:
  "observations": {"named behavior": ["rust:lib:module::tests::case",
                                        "scenario:default-scenario-name"]}}
 
-An optional "platform" registers the record's Rust checks only where the
-original evidence was captured: "linux" for observations the original probe could
-make only there (for example glibc locale behaviour), "64-bit" for oracles whose
-size_t-dependent outputs were captured on a 64-bit original.
+An optional "platform" says where the original evidence was captured: "linux" for
+observations the original probe could make only there (for example glibc locale
+behaviour), "64-bit" for oracles whose size_t-dependent outputs were captured on a
+64-bit original. The Rust tests carry their own `cfg`.
 
 Use rust:<lib or auto-discovered integration target>:<exact test name>.
 A case:DRIVER: LINE identity retires part of a comparison that keeps running: LINE
 is the summary line harness-inventory.json recorded before the transfer.
 Every observation needs a destination. Review establishes that these names carry
-all original observations; registration establishes that they actually execute.
+all original observations; `errors` establishes that each is a test that is not
+ignored, and `cargo test --workspace` runs every such test once.
 No manifest is needed until a component transfers evidence.
 """
 
 import argparse
 import itertools
 import json
-import os
 import re
-import subprocess
 import sys
-import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import NotRequired, TypedDict
@@ -43,10 +41,7 @@ class Replacement(TypedDict):
     platform: NotRequired[str]
 
 
-PLATFORMS = {
-    "linux": 'CMAKE_SYSTEM_NAME STREQUAL "Linux"',
-    "64-bit": "CMAKE_SIZEOF_VOID_P EQUAL 8",
-}
+PLATFORMS = frozenset({"linux", "64-bit"})
 
 
 def load(root: Path = ROOT) -> list[Replacement]:
@@ -90,7 +85,8 @@ def destinations(records: Sequence[Replacement]) -> set[str]:
     }
 
 
-def rust_selector(check: str, root: Path = ROOT) -> list[str]:
+def check_rust_name(check: str, root: Path = ROOT) -> None:
+    """Raise unless the check names one test of the library or of a Cargo test target."""
     parts = check.split(":", 2)
     if (
         len(parts) != 3
@@ -98,9 +94,9 @@ def rust_selector(check: str, root: Path = ROOT) -> list[str]:
         or not re.fullmatch(r"[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*", parts[2])
     ):
         raise ValueError(f"invalid Rust replacement: {check}")
-    target, name = parts[1:]
+    target = parts[1]
     if target == "lib":
-        return ["--lib", name]
+        return
     if not re.fullmatch(r"[\w-]+", target) or not any(
         path.is_file()
         for path in (
@@ -109,7 +105,6 @@ def rust_selector(check: str, root: Path = ROOT) -> list[str]:
         )
     ):
         raise ValueError(f"missing auto-discovered Rust test target: {target}")
-    return ["--test", target, name]
 
 
 PUBLIC = r"(?:pub(?:\([^)]*\))? )?"
@@ -145,8 +140,8 @@ def runs_as_test(lines: list[str], indent: str, name: str) -> bool:
 def has_test(check: str, root: Path) -> bool:
     """Whether the sources hold the test a check names, and not as an ignored one.
 
-    Reads text alone, by the indents that `cargo fmt` gives: CTest runs Cargo for each
-    check, so it finds a name that matches nothing only after the native build (#1411)."""
+    Reads text alone, by the indents that `cargo fmt` gives, so a name that matches
+    nothing fails before anything is built (#1411)."""
     _, target, name = check.split(":", 2)
     *modules, function = name.split("::")
     crate = root / "rust/openttd-kernels"
@@ -193,7 +188,7 @@ def destination_errors(
             return [f"replacement is not a default harness scenario: {check}"]
     else:
         try:
-            rust_selector(check, root)
+            check_rust_name(check, root)
         except ValueError as error:
             return [str(error)]
         if not has_test(check, root):
@@ -228,14 +223,14 @@ def errors(
                 found.append(f"retired source still exists: {retired}")
     for check in sorted(destinations(records)):
         found.extend(destination_errors(check, default, root))
-    # Reference CTest verification runs before simulation: its replacement must
-    # be a registered Rust CTest, not a promise to run a scenario later.
+    # A reference CTest case is replaced by a Rust test, not by a scenario that a
+    # later job runs.
     for record in records:
         if any(item.startswith("ctest:") for item in record["retires"]) and any(
             not any(check.startswith("rust:") for check in checks)
             for checks in record["observations"].values()
         ):
-            found.append("reference CTest observations require Rust CTest replacements")
+            found.append("reference CTest observations require Rust test replacements")
     return found
 
 
@@ -248,103 +243,23 @@ def missing(retired: Sequence[str], records: Sequence[Replacement]) -> list[str]
     ]
 
 
-def ctest_name(check: str) -> str:
-    return f"evidence-{check}"
-
-
 def ctest_errors(
     reference: set[str], candidate: set[str], records: Sequence[Replacement]
 ) -> list[str]:
-    """Accept a missing reference name only when all its Rust checks ran in CTest."""
+    """Accept a missing reference name only when each observation has a Rust test;
+    `errors` has checked that those tests exist."""
     found = []
     for name in sorted(reference - candidate):
         matches = [record for record in records if f"ctest:{name}" in record["retires"]]
-        if (
-            not matches
-            or any(
-                not any(check.startswith("rust:") for check in checks)
-                for record in matches
-                for checks in record["observations"].values()
-            )
-            or any(
-                ctest_name(check) not in candidate
-                for record in matches
-                for check in destinations([record])
-                if check.startswith("rust:")
-            )
+        if not matches or any(
+            not any(check.startswith("rust:") for check in checks)
+            for record in matches
+            for checks in record["observations"].values()
         ):
             found.append(
                 f"Candidate removed reference test without executable replacement: {name}"
             )
     return found
-
-
-def cargo_test(
-    root: Path, cargo: str, target_dir: Path | None
-) -> tuple[list[str], dict[str, str]]:
-    """The Cargo command and environment that build and run the Rust checks. A
-    CARGO_TARGET_DIR already set wins over target_dir.
-
-    Cargo reads the dependencies' sources from CARGO_HOME, and compiles all of
-    them again when that has changed. A `ctest` started outside the driver's
-    environment shares the target folder with the driver's Cargo runs, so without
-    the driver's homes each rebuilt what the other had, under doc tests that hold
-    no lock (#1411)."""
-    import migration
-
-    env = os.environ.copy()
-    driver = migration.environment()
-    env |= {k: driver[k] for k in ("CARGO_HOME", "RUSTUP_HOME") if k in driver}
-    env.setdefault("CARGO_TARGET_DIR", str(target_dir or root / "build-rust/cargo"))
-    sanitized: list[str] = []
-    if "RUSTFLAGS" in env:
-        # A sanitized run's flags: build as its Cargo tests do, reusing them.
-        if env["RUSTFLAGS"] == migration.RUST_SANITIZER_FLAGS:
-            sanitized = migration.sanitized_cargo_options()
-            env |= migration.SANITIZED_TEST_ENVIRONMENT
-    command = [
-        cargo,
-        "test",
-        "--manifest-path",
-        str(root / "Cargo.toml"),
-        "--locked",
-        "-p",
-        "openttd-kernels",
-        *sanitized,
-    ]
-    return command, env
-
-
-def build_rust(
-    root: Path = ROOT, cargo: str = "cargo", target_dir: Path | None = None
-) -> None:
-    """Build every test executable run_rust runs, so no CTest limit covers the build."""
-    command, env = cargo_test(root, cargo, target_dir)
-    start = time.monotonic()
-    result = subprocess.run([*command, "--no-run"], cwd=root, env=env)
-    print(f"Rust test build took {time.monotonic() - start:.1f} s", flush=True)
-    if result.returncode:
-        sys.exit(result.returncode)
-
-
-def run_rust(
-    check: str, root: Path = ROOT, cargo: str = "cargo", target_dir: Path | None = None
-) -> None:
-    """Cargo succeeds with zero matches; require an exact, nonempty test run."""
-    command, env = cargo_test(root, cargo, target_dir)
-    result = subprocess.run(
-        [*command, *rust_selector(check, root), "--", "--exact"],
-        cwd=root,
-        env=env,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-    )
-    print(result.stdout, end="", flush=True)
-    if result.returncode or not re.search(
-        r"test result: ok\. [1-9]\d* passed; 0 failed; 0 ignored;", result.stdout
-    ):
-        raise RuntimeError(f"Rust replacement failed or ran no tests: {check}")
 
 
 def cmake(records: Sequence[Replacement]) -> str:
@@ -365,59 +280,20 @@ def cmake(records: Sequence[Replacement]) -> str:
         }
     )
     lines.append("set(EVIDENCE_RETIRED_SOURCES " + " ".join(map(quote, sources)) + ")")
-    for check in sorted(destinations(records)):
-        if not check.startswith("rust:"):
-            continue
-        # A check is platform-limited only when every record naming it shares
-        # one platform.
-        platforms = {
-            record.get("platform")
-            for record in records
-            if check in destinations([record])
-        }
-        only = next(iter(platforms)) if len(platforms) == 1 else None
-        condition = PLATFORMS[only] if only else None
-        if condition:
-            lines.append(f"if({condition})")
-        lines.append(
-            f"add_test(NAME {quote(ctest_name(check))} COMMAND "
-            '"${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/evidence_replacements.py" '
-            '--cargo "${CARGO_EXECUTABLE}" --target-dir "${CMAKE_BINARY_DIR}/cargo" '
-            f"--run-rust {quote(check)})"
-        )
-        lines.append(
-            f"set_tests_properties({quote(ctest_name(check))} PROPERTIES RUN_SERIAL TRUE)"
-        )
-        if condition:
-            lines.append("endif()")
     return "\n".join(lines) + "\n"
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    choice = parser.add_mutually_exclusive_group(required=True)
-    choice.add_argument("--cmake", type=Path)
-    choice.add_argument("--run-rust")
-    choice.add_argument(
-        "--build-rust",
-        action="store_true",
-        help="build the Rust checks' test executables without running them",
-    )
-    parser.add_argument("--cargo", default="cargo")
-    parser.add_argument("--target-dir", type=Path)
+    parser.add_argument("--cmake", type=Path, required=True)
     args = parser.parse_args()
-    if args.run_rust:
-        run_rust(args.run_rust, cargo=args.cargo, target_dir=args.target_dir)
-    elif args.build_rust:
-        build_rust(cargo=args.cargo, target_dir=args.target_dir)
-    else:
-        records = load()
-        # Configuring does not import the simulation runtime: Quick CI validates
-        # default scenario membership against the live harness.
-        found = errors(records, None)
-        if found:
-            sys.exit("\n".join(found))
-        args.cmake.write_text(cmake(records))
+    records = load()
+    # Configuring does not import the simulation runtime: Quick CI validates
+    # default scenario membership against the live harness.
+    found = errors(records, None)
+    if found:
+        sys.exit("\n".join(found))
+    args.cmake.write_text(cmake(records))
 
 
 if __name__ == "__main__":

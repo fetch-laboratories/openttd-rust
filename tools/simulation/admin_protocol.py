@@ -18,8 +18,10 @@ import signal
 import socket
 import struct
 import subprocess
+import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TypedDict, cast
@@ -43,6 +45,7 @@ CLIENT_CHAT, SELF_NAME = "client574", "Self574"
 STEP_LIMIT = 60
 # The game runs at its own speed for about 33 days of 74 ticks of 30 ms.
 PUSH_LIMIT = 240
+_PORTS = threading.Lock()
 
 # PacketAdminType (network/core/tcp_admin.h).
 JOIN, QUIT, UPDATE_FREQUENCY, POLL, CHAT, RCON, GAMESCRIPT, PING = range(8)
@@ -865,12 +868,15 @@ def session(
     """Every step against one build's server; its observations."""
     peers: list[Peer] = []
     admins: list[Admin] = []
-    ports = free_ports()
     try:
         with core.game_slot():
-            server = start_server(binary, folder / "server", ports, timeout, env)
-            peers.append(server)
-            server.wait("Game paused")
+            # Held until the server listens, so that the other build's session cannot
+            # choose the same free ports.
+            with _PORTS:
+                ports = free_ports()
+                server = start_server(binary, folder / "server", ports, timeout, env)
+                peers.append(server)
+                server.wait("Game paused")
             run = Session(server, *ports, peers, admins)
             session_steps(run, binary, folder, timeout, env)
     except Exception as error:
@@ -1133,9 +1139,15 @@ def prepare(
     if not scenario.get("admin_protocol"):
         return scenario
     folder = out / NAME / "input"
+    # Each session waits out a game month at the game's own speed, nearly idle, so the
+    # two builds' sessions run side by side.
+    with ThreadPoolExecutor(len(core.ROLES)) as pool:
+        running = {
+            role: pool.submit(session, binaries[role], folder / role, timeout, env)
+            for role in core.ROLES
+        }
     observations: dict[str, Observation] = {
-        role: session(binaries[role], folder / role, timeout, env)
-        for role in core.ROLES
+        role: future.result() for role, future in running.items()
     }
     # Successful scenario directories are removed by the shared runner.
     (out / f"{NAME}-observations.json").write_text(

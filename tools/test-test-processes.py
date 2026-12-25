@@ -5,7 +5,6 @@ import contextlib
 import io
 import json
 import os
-import re
 import signal
 import subprocess
 import sys
@@ -17,7 +16,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 import crash_stacks
-import evidence_replacements
 import test_processes
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -138,13 +136,6 @@ class TestProcessesTests(unittest.TestCase):
             "0 filtered out;",
             shown,
         )
-
-    def test_the_summary_satisfies_the_ctest_replacement_check(self) -> None:
-        """evidence_replacements.run_rust reads libtest's summary line."""
-        _, shown, _ = self.run_runner({"a::one": "ok", "a::two": "ok"})
-        source = Path(evidence_replacements.__file__).read_text()
-        (pattern,) = re.findall(r'r"(test result: ok[^"]*)"', source)
-        self.assertRegex(shown, pattern)
 
     def test_a_failure_and_a_crash_fail_the_run_and_the_rest_still_run(self) -> None:
         tests = {"a::bad": "fail", "a::crash": "segv", "a::good": "ok"}

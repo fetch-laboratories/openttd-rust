@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 from collections.abc import Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -206,14 +207,20 @@ def refuse(
 
 
 def refusals(out: Path, configuration: dict[str, Any]) -> None:
-    for index, (flags, changes, diagnostic) in enumerate(REFUSALS):
-        refuse(out, index, flags, changes, diagnostic)
     clang = shutil.which("clang-cl") or r"C:\Program Files\LLVM\bin\clang-cl.exe"
     # clang-cl defaults to the host architecture; use the job's actual target so
     # its smoke test passes before the unsupported-compiler guard.
     flags = [f"-DCMAKE_CXX_COMPILER={clang}"]
     flags += [f"-DCMAKE_CXX_COMPILER_TARGET={configuration['target']}"]
-    refuse(out, "clang-cl", flags, {}, "VS 2022 MSVC")
+    # Each configures a build folder of its own, so they run side by side.
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        running = [
+            pool.submit(refuse, out, index, *refusal)
+            for index, refusal in enumerate(REFUSALS)
+        ]
+        running.append(pool.submit(refuse, out, "clang-cl", flags, {}, "VS 2022 MSVC"))
+    for refused in running:
+        refused.result()
     libdir = subprocess.check_output(
         ["rustc", "--print", "target-libdir", "--target", configuration["target"]],
         text=True,

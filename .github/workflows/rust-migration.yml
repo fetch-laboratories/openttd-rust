@@ -90,16 +90,17 @@ jobs:
     - name: Build native Rust generators without the game
       if: ${{ !(needs.policy.outputs.covered == 'true' && vars.CI_QUEUE_SAVES_CACHES == 'true' && steps.cache.outputs.hit == 'true') }}
       run: python3 tools/migration.py tools --jobs "$(nproc)" --ccache
-    - name: Check Rust and compare original and migration builds
+    # Quick runs the Rust checks beside this job, and the shards wait for this one.
+    - name: Compare original and migration builds
       if: needs.policy.outputs.covered != 'true'
-      run: python3 tools/migration.py verify --jobs "$(nproc)" --ccache
+      run: python3 tools/migration.py verify --no-rust-checks --jobs "$(nproc)" --ccache
     - name: Refresh compiler caches for an already validated merged tree
       if: ${{ needs.policy.outputs.covered == 'true' && !(vars.CI_QUEUE_SAVES_CACHES == 'true' && steps.cache.outputs.hit == 'true') }}
       run: python3 tools/migration.py build --jobs "$(nproc)" --ccache
     - name: Freeze runtime and scenario adapters, then partition the complete inventory
       id: pack
       if: needs.policy.outputs.covered != 'true'
-      run: python3 tools/ci_native.py pack --shards 3
+      run: python3 tools/ci_native.py pack --shards 5
     - name: Export frozen runtime and probe build inputs
       if: needs.policy.outputs.covered != 'true'
       uses: actions/upload-artifact@v4

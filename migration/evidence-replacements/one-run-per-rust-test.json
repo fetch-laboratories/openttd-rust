@@ -1,0 +1,44 @@
+[
+  {
+    "retires": [
+      "comparison:cargo-storage-comparison.py"
+    ],
+    "oracle": "DUPLICATE RUN. The driver ran one Rust test of the workspace again through `cargo test --exact` and printed a fixed count. The test and its 48 cases stay; every `cargo test --workspace` runs it.",
+    "observations": {
+      "A Split refused at the pool limit keeps the packet, over 48 cases": [
+        "rust:lib:cargo_storage::tests::split_denied_preserves_packet_before_share_arithmetic"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "comparison:company-command-comparison.py"
+    ],
+    "oracle": "DUPLICATE RUN. The driver ran one Rust test of the workspace again through `cargo test --exact` and printed a fixed count. The test, with its 40320 frozen original observations, stays; every `cargo test --workspace` runs it.",
+    "observations": {
+      "Every financial command matches the frozen original over the complete input matrix": [
+        "rust:lib:company::tests::financial_command_tests::all_financial_commands_match_original"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "comparison:industry-production-comparison.py"
+    ],
+    "oracle": "DUPLICATE RUN. The driver ran four Rust tests of the workspace again through `cargo test --exact` and printed fixed counts. The tests and their frozen original observations stay; every `cargo test --workspace` runs them.",
+    "observations": {
+      "The production callback matches the original over 4480 version, repeat and arithmetic cases": [
+        "rust:lib:industry::production_policy_tests::production_callback_matches_complete_original_corpus"
+      ],
+      "Lifecycle triggers match the original over 3136 cases": [
+        "rust:lib:industry::evidence_tests::lifecycle_triggers_match_original"
+      ],
+      "Builtin animation matches the original over 400224 cases": [
+        "rust:lib:industry::evidence_tests::builtin_animation_matches_original"
+      ],
+      "Tile acceptance matches the original over 9216 cases": [
+        "rust:lib:industry::evidence_tests::tile_acceptance_matches_original"
+      ]
+    }
+  }
+]
