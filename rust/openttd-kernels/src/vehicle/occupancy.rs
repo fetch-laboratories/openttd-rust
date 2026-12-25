@@ -612,7 +612,6 @@ pub(crate) mod fixture {
 #[allow(unsafe_code)]
 mod index_tests {
     use super::*;
-    use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
     use crate::services::Services;
     use std::cell::Cell;
 
@@ -632,45 +631,11 @@ mod index_tests {
         /// The fixture's map, installed for this thread.
         fn new() -> Self {
             const SIZE: u32 = 64 * 64;
-            let base: &'static mut [BaseTileLayout] = Box::leak(
-                (0..SIZE)
-                    .map(|tile| BaseTileLayout {
-                        r#type: 0,
-                        height: u8::from(
-                            [
-                                TILE.base(),
-                                TILE.base() + 1,
-                                TILE.base() + 64,
-                                TILE.base() + 65,
-                            ]
-                            .contains(&tile),
-                        ),
-                        m2: 0,
-                        m1: 0,
-                        m3: 0,
-                        m4: 0,
-                        m5: 0,
-                    })
-                    .collect(),
-            );
-            let extended: &'static mut [ExtendedTileLayout] = Box::leak(
-                (0..SIZE)
-                    .map(|_| ExtendedTileLayout {
-                        m6: 0,
-                        m7: 0,
-                        m8: 0,
-                    })
-                    .collect(),
-            );
-            crate::map_func::fixture::set(
-                TileTypeAllocation {
-                    base: base.as_ptr(),
-                    extended: extended.as_ptr(),
-                    count: SIZE,
-                    assertions: true,
-                },
-                6,
-            );
+            crate::map_func::fixture::install(6, SIZE, SIZE as usize, true, |base, _| {
+                for corner in [0, 1, 64, 65] {
+                    base[TILE.base() as usize + corner].height = 1;
+                }
+            });
             let mut shared = crate::test_tables::SHARED;
             shared.map = crate::map_func::fixture::statics();
             Self {

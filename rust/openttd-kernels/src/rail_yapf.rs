@@ -2715,7 +2715,7 @@ mod tests {
         PfDestination, S_RAIL_CHANGE_COUNTER, Types, yapf_notify_track_layout_change,
     };
     use crate::follow_track::CFollowTrackT;
-    use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
+    use crate::map_func::{BaseTileLayout, ExtendedTileLayout};
     use crate::pbs::PbsServices;
     use crate::rail_type::RailTypes;
     use crate::services::Services;
@@ -2838,37 +2838,7 @@ mod tests {
         v: crate::train::Handle,
     }
     fn fixture() -> Fixture {
-        let base: &'static mut [BaseTileLayout] = Box::leak(
-            (0..SIZE)
-                .map(|_| BaseTileLayout {
-                    r#type: 0,
-                    height: 0,
-                    m2: 0,
-                    m1: 0,
-                    m3: 0,
-                    m4: 0,
-                    m5: 0,
-                })
-                .collect(),
-        );
-        let extended: &'static mut [ExtendedTileLayout] = Box::leak(
-            (0..SIZE)
-                .map(|_| ExtendedTileLayout {
-                    m6: 0,
-                    m7: 0,
-                    m8: 0,
-                })
-                .collect(),
-        );
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: base.as_ptr(),
-                extended: extended.as_ptr(),
-                count: 64 * 64,
-                assertions: true,
-            },
-            6,
-        );
+        let (base, extended) = crate::map_func::fixture::install(6, 64 * 64, SIZE, true, |_, _| {});
         crate::services_assert::clear_failures();
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             ..crate::test_tables::MOVEMENT
@@ -2893,8 +2863,8 @@ mod tests {
         unsafe { (*(*record).ground).cache.cached_total_length = 40 };
         Fixture {
             s,
-            base: base.as_mut_ptr(),
-            extended: extended.as_mut_ptr(),
+            base,
+            extended,
             v: crate::train::Handle::from_record(record),
         }
     }

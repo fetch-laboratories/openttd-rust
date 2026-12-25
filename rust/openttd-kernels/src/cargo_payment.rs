@@ -880,15 +880,7 @@ mod income_tests {
             0
         }
         // A 256 by 256 map: the packet was loaded on tile (0, 0) and is paid on (250, 0).
-        crate::map_func::fixture::set(
-            crate::map_func::TileTypeAllocation {
-                base: ptr::null(),
-                extended: ptr::null(),
-                count: 256 * 256,
-                assertions: true,
-            },
-            8,
-        );
+        crate::map_func::fixture::without_tiles(8, 256 * 256, true);
         let settings = crate::settings_type::SettingAddresses {
             feeder_payment_share: SHARE.with(Cell::as_ptr),
             ..crate::settings_type::SettingAddresses::NULL

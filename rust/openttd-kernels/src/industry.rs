@@ -2766,15 +2766,7 @@ mod production_policy_tests {
     /// The tables the news of an industry reach.
     fn news_services() -> Services {
         use crate::test_tables::{unreachable1, unreachable3, unreachable4};
-        crate::map_func::fixture::set(
-            crate::map_func::TileTypeAllocation {
-                base: ptr::null(),
-                extended: ptr::null(),
-                count: 0,
-                assertions: true,
-            },
-            6,
-        );
+        crate::map_func::fixture::without_tiles(6, 0, true);
         let shared = Box::leak(Box::new(crate::services::Services {
             station_catchment: catchment,
             map: crate::map_func::fixture::statics(),

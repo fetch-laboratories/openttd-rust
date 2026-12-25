@@ -1037,7 +1037,7 @@ impl World<'_> {
 
 #[cfg(test)]
 mod crossing_tests {
-    use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
+    use crate::map_func::World;
     use crate::tile_type::TileIndex;
 
     /// The failed native assertions since the last call, each as the `false` it failed on.
@@ -1048,40 +1048,12 @@ mod crossing_tests {
     /// A shared table over a four-tile map whose native assertion records, with the given
     /// m5 bytes and tile types, and native assertions on or off.
     fn map(m5: [u8; 4], kinds: [u8; 4], assertions: bool) -> &'static crate::services::Services {
-        let base: Box<[BaseTileLayout]> = (0..4)
-            .map(|i| BaseTileLayout {
-                r#type: kinds[i] << 4,
-                height: 0,
-                m2: 0,
-                m1: 0,
-                m3: 0,
-                m4: 0,
-                m5: m5[i],
-            })
-            .collect();
-        let extended: Box<[ExtendedTileLayout]> = (0..4)
-            .map(|_| ExtendedTileLayout {
-                m6: 0,
-                m7: 0,
-                m8: 0,
-            })
-            .collect();
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: Box::into_raw(base).cast::<BaseTileLayout>(),
-                extended: Box::into_raw(extended).cast::<ExtendedTileLayout>(),
-                count: 4,
-                assertions,
-            },
-            1,
-        );
-        Box::leak(Box::new(crate::services::Services {
-            map: crate::map_func::fixture::statics(),
-            movement: Box::leak(Box::new(crate::movement::MovementServices {
-                ..crate::test_tables::MOVEMENT
-            })),
-            ..crate::test_tables::SHARED
-        }))
+        crate::map_func::fixture::install(1, 4, 4, assertions, |base, _| {
+            for ((tile, kind), m5) in base.iter_mut().zip(kinds).zip(m5) {
+                (tile.r#type, tile.m5) = (kind << 4, m5);
+            }
+        });
+        crate::map_func::fixture::recording()
     }
 
     /// `SetCrossingBarred` stores the bar bit (m5 bit 5) in place, leaves the tile's other
@@ -1194,47 +1166,27 @@ mod crossing_tests {
         let invalid = crate::road_type::RoadType::INVALID_ROADTYPE.to_underlying();
         // `GetRoadTileType`'s bits 6 and 7 of `m5`.
         let crossing = super::RoadTileType::Crossing.to_underlying() << 6;
-        let tile = |m1: u8, m4: u8, m5: u8| BaseTileLayout {
-            r#type: road,
-            height: 0,
-            m2: 0,
-            m1,
-            m3: 0,
-            m4,
-            m5,
-        };
-        let base: Box<[BaseTileLayout]> = Box::new([
-            tile(Owner::OWNER_TOWN.base(), 0, 0),
-            tile(1, 0, 0),
-            tile(Owner::OWNER_TOWN.base(), invalid, 0),
-            tile(1, 0, crossing),
-            tile(Owner::OWNER_TOWN.base(), 0, 0),
-        ]);
-        // A crossing keeps its road owner in `m7`: tile 3's is the town's, under a company
-        // owner in `m1`.
-        let extended: Box<[ExtendedTileLayout]> = (0..5)
-            .map(|t| ExtendedTileLayout {
-                m6: 0,
-                m7: if t == 3 { Owner::OWNER_TOWN.base() } else { 1 },
-                m8: 0,
-            })
-            .collect();
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: Box::into_raw(base).cast::<BaseTileLayout>(),
-                extended: Box::into_raw(extended).cast::<ExtendedTileLayout>(),
-                count: 4,
-                assertions: true,
-            },
-            1,
-        );
-        let world = World::new(Box::leak(Box::new(crate::services::Services {
-            map: crate::map_func::fixture::statics(),
-            movement: Box::leak(Box::new(crate::movement::MovementServices {
-                ..crate::test_tables::MOVEMENT
-            })),
-            ..crate::test_tables::SHARED
-        })));
+        let town = Owner::OWNER_TOWN.base();
+        // The `m1`, `m4` and `m5` of each tile, one past the map included.
+        let tiles = [
+            (town, 0, 0),
+            (1, 0, 0),
+            (town, invalid, 0),
+            (1, 0, crossing),
+            (town, 0, 0),
+        ];
+        crate::map_func::fixture::install(1, 4, 5, true, |base, extended| {
+            for (tile, (m1, m4, m5)) in base.iter_mut().zip(tiles) {
+                tile.r#type = road;
+                (tile.m1, tile.m4, tile.m5) = (m1, m4, m5);
+            }
+            // A crossing keeps its road owner in `m7`: tile 3's is the town's, under a company
+            // owner in `m1`.
+            for (t, tile) in extended.iter_mut().enumerate() {
+                tile.m7 = if t == 3 { town } else { 1 };
+            }
+        });
+        let world = World::new(crate::map_func::fixture::recording());
         take_checks();
         assert!(world.has_town_owned_road(TileIndex::from_base(0)));
         assert!(!world.has_town_owned_road(TileIndex::from_base(1)));

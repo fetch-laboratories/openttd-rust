@@ -15,15 +15,7 @@ fn take_checks() -> Vec<bool> {
 
 /// A shared table whose native assertion records, over this thread's empty map.
 fn shared() -> &'static Services {
-    crate::map_func::fixture::set(
-        crate::map_func::TileTypeAllocation {
-            base: std::ptr::null(),
-            extended: std::ptr::null(),
-            count: 0,
-            assertions: true,
-        },
-        6,
-    );
+    crate::map_func::fixture::without_tiles(6, 0, true);
     let mut shared = crate::test_tables::SHARED;
     shared.map = crate::map_func::fixture::statics();
     shared.movement = Box::leak(Box::new(crate::movement::MovementServices {

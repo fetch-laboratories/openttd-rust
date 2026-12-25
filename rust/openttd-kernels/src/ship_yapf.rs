@@ -1126,7 +1126,6 @@ pub(crate) fn find_water_region_path(
 mod tests {
     use super::{CYapfShip, CYapfShipNode, Input, ShipPathCache, Vehicle, Yapf, ship_input};
     use crate::direction_type::Direction;
-    use crate::map_func::TileTypeAllocation;
     use crate::services::Services;
     use crate::tile_type::TileIndex;
     use crate::tile_type::TileType;
@@ -1153,37 +1152,11 @@ mod tests {
     /// A 64 by 64 sea, with recorded native assertions and the fixture's water
     /// region owner. The tables live for the test process.
     fn shared(vehicles: &'static crate::vehicle::VehicleServices) -> Services {
-        let base = Box::leak(
-            (0..64 * 64)
-                .map(|_| crate::map_func::BaseTileLayout {
-                    r#type: crate::tile_type::TileType::MP_WATER.to_underlying() << 4,
-                    height: 0,
-                    m2: 0,
-                    m1: 0,
-                    m3: 0,
-                    m4: 0,
-                    m5: 0,
-                })
-                .collect::<Box<[_]>>(),
-        );
-        let extended = Box::leak(
-            (0..64 * 64)
-                .map(|_| crate::map_func::ExtendedTileLayout {
-                    m6: 0,
-                    m7: 0,
-                    m8: 0,
-                })
-                .collect::<Box<[_]>>(),
-        );
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: base.as_ptr(),
-                extended: extended.as_ptr(),
-                count: 64 * 64,
-                assertions: true,
-            },
-            6,
-        );
+        crate::map_func::fixture::install(6, 64 * 64, 64 * 64, true, |base, _| {
+            for tile in base {
+                tile.r#type = crate::tile_type::TileType::MP_WATER.to_underlying() << 4;
+            }
+        });
         crate::services_assert::clear_failures();
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             vehicle: vehicles,

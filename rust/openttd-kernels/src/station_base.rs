@@ -877,7 +877,7 @@ pub unsafe extern "C" fn openttd_rust_station_airport_get_num_hangars(
 #[cfg(test)]
 mod tests {
     use super::{StationID, TileIndex, airport_tile_of, tile_belongs_to_airport};
-    use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
+    use crate::map_func::World;
     use crate::services::Services;
     use crate::station_map::StationGfx;
     use crate::station_type::StationType;
@@ -910,33 +910,15 @@ mod tests {
     fn a_tile_outside_the_map_takes_every_assertion() {
         const COUNT: u32 = 16;
         crate::services_assert::isolate_test!(isolate_test_record);
-        let mut tiles: Vec<_> = (0..COUNT + 4)
-            .map(|_| BaseTileLayout {
-                r#type: TileType::MP_STATION.to_underlying() << 4,
-                height: 0,
-                m1: 0,
-                m2: 9,
-                m3: 0,
-                m4: 0,
-                m5: 23,
-            })
-            .collect();
-        let extended: Vec<_> = (0..COUNT + 4)
-            .map(|_| ExtendedTileLayout {
-                m6: StationType::Airport.to_underlying() << 3,
-                m7: 0,
-                m8: 0,
-            })
-            .collect();
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: tiles.as_mut_ptr(),
-                extended: extended.as_ptr(),
-                count: COUNT,
-                assertions: true,
-            },
-            2,
-        );
+        crate::map_func::fixture::install(2, COUNT, COUNT as usize + 4, true, |base, extended| {
+            for tile in base {
+                tile.r#type = TileType::MP_STATION.to_underlying() << 4;
+                (tile.m2, tile.m5) = (9, 23);
+            }
+            for tile in extended {
+                tile.m6 = StationType::Airport.to_underlying() << 3;
+            }
+        });
         let world = World::new(shared());
 
         let inside = TileIndex::from_base(5);
@@ -970,7 +952,6 @@ mod tests {
         assert_eq!(crate::services_assert::failure_count(), 3);
         assert_eq!(airport_tile.station_gfx(), StationGfx::from_base(23));
         assert_eq!(crate::services_assert::failure_count(), 5);
-        drop((tiles, extended));
     }
 
     /// `Airport::GetRotatedTileFromOffset`, `GetHangarTile`, `GetHangarNum`,

@@ -8,7 +8,6 @@ use super::{
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
 use crate::industrytype::NativeVec;
-use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
 use crate::openttd::GameMode;
 use crate::pool::PoolCore;
 use crate::services::{ByteSpan, CommandCost, Cost};
@@ -170,43 +169,19 @@ fn shared() -> &'static crate::services::Services {
 /// The corner east of `TILE`'s own is at height 3, so `GetSlopePixelZ` at `TILE`'s own corner
 /// is 16 on owned land, whose height is its slope's, and 24 on another object. [`RAIL`] is
 /// plain rail with the corner east of it at height 3 too.
-fn install_map() -> (Vec<BaseTileLayout>, Vec<ExtendedTileLayout>) {
+fn install_map() {
     use crate::tile_type::TileType;
-    let base: Vec<_> = (0..16_u32)
-        .map(|index| BaseTileLayout {
-            r#type: match index {
-                5 => TileType::MP_OBJECT,
-                10 => TileType::MP_RAILWAY,
-                _ => TileType::MP_CLEAR,
-            }
-            .to_underlying()
-                << 4,
-            height: if matches!(index, 6 | 11) { 3 } else { 2 },
-            m2: 0,
-            m1: 0,
-            m3: 0,
-            m4: 0,
-            // `TRACK_BIT_X` of plain rail.
-            m5: u8::from(index == RAIL.base()),
-        })
-        .collect();
-    let extended: Vec<_> = (0..16)
-        .map(|_| ExtendedTileLayout {
-            m6: 0,
-            m7: 0,
-            m8: 0,
-        })
-        .collect();
-    crate::map_func::fixture::set(
-        TileTypeAllocation {
-            base: base.as_ptr(),
-            extended: extended.as_ptr(),
-            count: 16,
-            assertions: true,
-        },
-        2,
-    );
-    (base, extended)
+    crate::map_func::fixture::install(2, 16, 16, true, |base, _| {
+        for tile in base.iter_mut() {
+            tile.height = 2;
+        }
+        base[6].height = 3;
+        base[11].height = 3;
+        base[TILE.base() as usize].r#type = TileType::MP_OBJECT.to_underlying() << 4;
+        let rail = &mut base[RAIL.base() as usize];
+        rail.r#type = TileType::MP_RAILWAY.to_underlying() << 4;
+        rail.m5 = 1; // `TRACK_BIT_X` of plain rail.
+    });
 }
 
 fn take() -> Vec<Call> {
@@ -399,7 +374,7 @@ fn sign_commands_make_the_original_calls_in_order() {
     // Sequences written out from `signs_cmd.cpp`: `CmdPlaceSign`, `CmdRenameSign` with a
     // name and with an empty one, and `CmdMoveSign`, in a game and in the editor.
     let saved_mode = crate::session::game_mode();
-    let _map = install_map();
+    install_map();
     let objects = crate::object_base::fixture::TestObjects::new();
     objects.add(|o| o.r#type = crate::object_type::ObjectType::OBJECT_OWNED_LAND);
     crate::window_func::testing::take();

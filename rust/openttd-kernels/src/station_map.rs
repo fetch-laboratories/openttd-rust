@@ -905,7 +905,7 @@ impl World<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
+    use crate::map_func::World;
     use crate::station_type::StationType;
     use crate::tile_type::{TileIndex, TileType};
     use crate::track_type::TrackBits;
@@ -926,40 +926,15 @@ mod tests {
             StationType::RailWaypoint,
             StationType::Bus,
         ];
-        let base: Box<[BaseTileLayout]> = (0..4)
-            .map(|i| BaseTileLayout {
-                r#type: TileType::MP_STATION.to_underlying() << 4,
-                height: 0,
-                m2: 0,
-                m1: 0,
-                m3: 0,
-                m4: 0,
-                m5: gfx[i],
-            })
-            .collect();
-        let extended: Box<[ExtendedTileLayout]> = (0..4)
-            .map(|i| ExtendedTileLayout {
-                m6: (types[i].to_underlying() << 3) | if i == 2 { 0x83 } else { 0 },
-                m7: 0,
-                m8: 0,
-            })
-            .collect();
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: Box::into_raw(base).cast::<BaseTileLayout>(),
-                extended: Box::into_raw(extended).cast::<ExtendedTileLayout>(),
-                count: 4,
-                assertions: true,
-            },
-            1,
-        );
-        Box::leak(Box::new(crate::services::Services {
-            map: crate::map_func::fixture::statics(),
-            movement: Box::leak(Box::new(crate::movement::MovementServices {
-                ..crate::test_tables::MOVEMENT
-            })),
-            ..crate::test_tables::SHARED
-        }))
+        crate::map_func::fixture::install(1, 4, 4, true, |base, extended| {
+            for i in 0..4 {
+                base[i].r#type = TileType::MP_STATION.to_underlying() << 4;
+                base[i].m5 = gfx[i];
+                extended[i].m6 = types[i].to_underlying() << 3;
+            }
+            extended[2].m6 |= 0x83;
+        });
+        crate::map_func::fixture::recording()
     }
 
     /// `SetRailStationReservation` stores m6 bit 2 in place and leaves the other bits;

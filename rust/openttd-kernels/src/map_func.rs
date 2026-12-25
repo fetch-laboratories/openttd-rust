@@ -874,6 +874,69 @@ pub(crate) mod fixture {
         };
         set_dimensions(log_x, log_y);
     }
+    /// Install a map of `count` tiles over zeroed arrays of `backing` tiles, at least `count`,
+    /// whose tiles `fill` sets first. The arrays live for the test process and are returned.
+    pub(crate) fn install(
+        log_x: u32,
+        count: u32,
+        backing: usize,
+        assertions: bool,
+        fill: impl FnOnce(&mut [BaseTileLayout], &mut [ExtendedTileLayout]),
+    ) -> (*mut BaseTileLayout, *mut ExtendedTileLayout) {
+        assert!(usize::try_from(count).is_ok_and(|count| count <= backing));
+        let base = Box::leak(
+            (0..backing)
+                .map(|_| BaseTileLayout {
+                    r#type: 0,
+                    height: 0,
+                    m2: 0,
+                    m1: 0,
+                    m3: 0,
+                    m4: 0,
+                    m5: 0,
+                })
+                .collect::<Box<[_]>>(),
+        );
+        let extended = Box::leak(
+            (0..backing)
+                .map(|_| ExtendedTileLayout {
+                    m6: 0,
+                    m7: 0,
+                    m8: 0,
+                })
+                .collect::<Box<[_]>>(),
+        );
+        fill(base, extended);
+        // Write-capable: production stores through the descriptor.
+        let (base, extended) = (base.as_mut_ptr(), extended.as_mut_ptr());
+        let allocation = TileTypeAllocation {
+            base,
+            extended,
+            count,
+            assertions,
+        };
+        set(allocation, log_x);
+        (base, extended)
+    }
+    /// Install a map of `count` tiles that no entry reads: it has no tile arrays.
+    pub(crate) fn without_tiles(log_x: u32, count: u32, assertions: bool) {
+        let allocation = TileTypeAllocation {
+            base: std::ptr::null(),
+            extended: std::ptr::null(),
+            count,
+            assertions,
+        };
+        set(allocation, log_x);
+    }
+    /// The shared test table over this thread's map, whose readers report failed assertions:
+    /// it has a movement table.
+    pub(crate) fn recording() -> &'static crate::services::Services {
+        crate::test_kit::leak(crate::services::Services {
+            map: statics(),
+            movement: &crate::test_tables::MOVEMENT,
+            ..crate::test_tables::SHARED
+        })
+    }
     /// Replace the dimensions, keeping the installed allocation.
     pub(crate) fn set_dimensions(log_x: u32, log_y: u32) {
         STATICS.set(MapStorage {
@@ -927,40 +990,18 @@ pub(crate) mod fixture {
                 log_x.checked_add(log_y).is_some_and(|bits| bits < 32),
                 "test map size overflows u32"
             );
-            let count = 1_usize << (log_x + log_y);
-            let count_u32 = u32::try_from(count).expect("test map fits in u32");
-            let base: Box<[BaseTileLayout]> = (0..count)
-                .map(|_| BaseTileLayout {
-                    r#type: 0,
-                    height: 0,
-                    m2: 0,
-                    m1: 0,
-                    m3: 0,
-                    m4: 0,
-                    m5: 0,
-                })
-                .collect();
-            let extended: Box<[ExtendedTileLayout]> = (0..count)
-                .map(|_| ExtendedTileLayout {
-                    m6: 0,
-                    m7: 0,
-                    m8: 0,
-                })
-                .collect();
-            let base_mut = Box::into_raw(base).cast::<BaseTileLayout>();
-            let extended_ptr = Box::into_raw(extended)
-                .cast::<ExtendedTileLayout>()
-                .cast_const();
+            let count = 1_u32 << (log_x + log_y);
+            let backing = usize::try_from(count).expect("test map fits in usize");
+            let (base, extended) = install(log_x, count, backing, assertions, |_, _| {});
             let allocation = TileTypeAllocation {
-                base: base_mut.cast_const(),
-                extended: extended_ptr,
-                count: count_u32,
+                base,
+                extended,
+                count,
                 assertions,
             };
-            set(allocation, log_x);
             set_dimensions(log_x, log_y);
             Self {
-                base: base_mut,
+                base,
                 allocation,
                 log_x,
                 log_y,
@@ -1297,45 +1338,15 @@ mod offset_tests {
 /// tile, with the requirer's predicate, once; and not at all where it has no reporting reader.
 #[cfg(test)]
 mod reporting_tests {
-    use super::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
+    use super::World;
     use crate::tile_type::{TileIndex, TileType};
 
     /// A four-tile map of clear tiles but water tile 1, over backing one tile longer than its
     /// count, and a shared table with `movement` as its movement table.
     fn world(movement: *const crate::movement::MovementServices) -> World<'static> {
-        let base: Box<[BaseTileLayout]> = (0..5)
-            .map(|tile| BaseTileLayout {
-                r#type: if tile == 1 {
-                    TileType::MP_WATER
-                } else {
-                    TileType::MP_CLEAR
-                }
-                .to_underlying()
-                    << 4,
-                height: 0,
-                m2: 0,
-                m1: 0,
-                m3: 0,
-                m4: 0,
-                m5: 0,
-            })
-            .collect();
-        let extended: Box<[ExtendedTileLayout]> = (0..5)
-            .map(|_| ExtendedTileLayout {
-                m6: 0,
-                m7: 0,
-                m8: 0,
-            })
-            .collect();
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: Box::into_raw(base).cast::<BaseTileLayout>(),
-                extended: Box::into_raw(extended).cast::<ExtendedTileLayout>(),
-                count: 4,
-                assertions: true,
-            },
-            1,
-        );
+        super::fixture::install(1, 4, 5, true, |base, _| {
+            base[1].r#type = TileType::MP_WATER.to_underlying() << 4;
+        });
         World::new(Box::leak(Box::new(crate::services::Services {
             map: crate::map_func::fixture::statics(),
             movement,

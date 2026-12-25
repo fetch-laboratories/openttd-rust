@@ -1238,7 +1238,7 @@ mod terrain_tests {
 mod tests {
     use super::get_nearby_tile;
     use crate::direction_type::Axis;
-    use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
+    use crate::map_func::World;
     use crate::tile_type::{TileIndex, TileType};
 
     extern "C" fn no_random(_: *mut std::ffi::c_void) -> u32 {
@@ -1290,46 +1290,17 @@ mod tests {
     /// axis overrides the tile's, the signed form subtracts 16 from a nibble of 8 or more, and
     /// an offset past the map's edge wraps.
     #[test]
-    #[allow(unsafe_code)] // The raw reader over this test's arrays only.
     fn get_nearby_tile_matches_the_original() {
-        let mut base: Vec<BaseTileLayout> = (0..4096)
-            .map(|_| BaseTileLayout {
-                r#type: TileType::MP_CLEAR.to_underlying() << 4,
-                height: 0,
-                m2: 0,
-                m1: 0,
-                m3: 0,
-                m4: 0,
-                m5: 0,
-            })
-            .collect();
-        let mut extended: Vec<ExtendedTileLayout> = (0..4096)
-            .map(|_| ExtendedTileLayout {
-                m6: 0,
-                m7: 0,
-                m8: 0,
-            })
-            .collect();
-        // A rail station (type 0) with graphics 0, axis X.
-        base[1300].r#type = TileType::MP_STATION.to_underlying() << 4;
-        // A rail waypoint (type 7) with graphics 1, axis Y.
-        base[1950].r#type = TileType::MP_STATION.to_underlying() << 4;
-        base[1950].m5 = 1;
-        extended[1950].m6 = 7 << 3;
-        let allocation = TileTypeAllocation {
-            base: base.as_ptr(),
-            extended: extended.as_ptr(),
-            count: 4096,
-            assertions: false,
-        };
+        crate::map_func::fixture::install(6, 4096, 4096, false, |base, extended| {
+            // A rail station (type 0) with graphics 0, axis X.
+            base[1300].r#type = TileType::MP_STATION.to_underlying() << 4;
+            // A rail waypoint (type 7) with graphics 1, axis Y.
+            base[1950].r#type = TileType::MP_STATION.to_underlying() << 4;
+            base[1950].m5 = 1;
+            extended[1950].m6 = 7 << 3;
+        });
         let shared = crate::services::fixture(std::ptr::null_mut(), no_random);
-        // SAFETY: Both arrays hold 4096 initialized tiles that outlive the reader.
-        let types = unsafe { crate::map_func::TileTypeAccess::raw(allocation) };
-        let world = World {
-            types,
-            shared: &shared,
-            dimensions: crate::map_func::Map::from_log_x(6),
-        };
+        let world = World::new(&shared);
         let axes = [Axis::INVALID_AXIS, Axis::AXIS_X, Axis::AXIS_Y];
         for (&(name, tile), expected) in TILES.iter().zip(EXPECTED) {
             for (&axis, expected) in axes.iter().zip(expected) {

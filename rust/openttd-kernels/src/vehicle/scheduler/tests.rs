@@ -1242,15 +1242,7 @@ mod pool {
         #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
         thread_local! {
             static SHARED: &'static crate::services::Services = {
-                crate::map_func::fixture::set(
-                    crate::map_func::TileTypeAllocation {
-                        base: null(),
-                        extended: null(),
-                        count: 0,
-                        assertions: true,
-                    },
-                    6,
-                );
+                crate::map_func::fixture::without_tiles(6, 0, true);
                 let mut shared =
                     crate::services::fixture(null_mut(), crate::test_tables::const_default1);
                 shared.map = crate::map_func::fixture::statics();

@@ -744,7 +744,7 @@ mod tests {
 #[cfg(test)]
 mod plain_water_tests {
     use super::LockPart;
-    use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
+    use crate::map_func::World;
     use crate::tile_type::TileIndex;
 
     /// A 4x4 map whose tiles 0 to 9 hold the type, m1 and m5 bytes the pinned
@@ -768,43 +768,12 @@ mod plain_water_tests {
             (0x60, 0x00, 0x20), // MakeLockTile(.., LockPart::Middle, DIAGDIR_NE, WaterClass::Sea)
             (0x60, 0x00, 0x28), // MakeLockTile(.., LockPart::Upper, DIAGDIR_NE, WaterClass::Sea)
         ];
-        let base: Box<[BaseTileLayout]> = (0..16)
-            .map(|t| {
-                let (kind, m1, m5) = tiles.get(t).copied().unwrap_or((0, 0, 0));
-                BaseTileLayout {
-                    r#type: kind,
-                    height: 0,
-                    m2: 0,
-                    m1,
-                    m3: 0,
-                    m4: 0,
-                    m5,
-                }
-            })
-            .collect();
-        let extended: Box<[ExtendedTileLayout]> = (0..16)
-            .map(|_| ExtendedTileLayout {
-                m6: 0,
-                m7: 0,
-                m8: 0,
-            })
-            .collect();
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: Box::into_raw(base).cast::<BaseTileLayout>(),
-                extended: Box::into_raw(extended).cast::<ExtendedTileLayout>(),
-                count: 16,
-                assertions: true,
-            },
-            2,
-        );
-        World::new(Box::leak(Box::new(crate::services::Services {
-            map: crate::map_func::fixture::statics(),
-            movement: Box::leak(Box::new(crate::movement::MovementServices {
-                ..crate::test_tables::MOVEMENT
-            })),
-            ..crate::test_tables::SHARED
-        })))
+        crate::map_func::fixture::install(2, 16, 16, true, |base, _| {
+            for (tile, (kind, m1, m5)) in base.iter_mut().zip(tiles) {
+                (tile.r#type, tile.m1, tile.m5) = (kind, m1, m5);
+            }
+        });
+        World::new(crate::map_func::fixture::recording())
     }
 
     /// `IsWaterTile` is true for sea, canal and river, and false for clear land, shore, both

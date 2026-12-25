@@ -641,50 +641,21 @@ mod controller {
     }
     /// The map of a bus bay of [`STATION`] at [`TILE`] and the station's rail tile; the arrays
     /// it reads.
-    fn bay_map() -> (
-        Vec<crate::map_func::BaseTileLayout>,
-        Vec<crate::map_func::ExtendedTileLayout>,
-    ) {
-        let mut base: Vec<_> = (0..4096)
-            .map(|_| crate::map_func::BaseTileLayout {
-                r#type: 0,
-                height: 0,
-                m2: 0,
-                m1: 0,
-                m3: 0,
-                m4: 0,
-                m5: 0,
-            })
-            .collect();
-        let mut extended: Vec<_> = (0..4096)
-            .map(|_| crate::map_func::ExtendedTileLayout {
-                m6: 0,
-                m7: 0,
-                m8: 0,
-            })
-            .collect();
-        /* The bus bay of station 55: GFX 0 is a bay, not a drive-through stop. */
-        let bay_tile = &mut base[TILE.base() as usize];
-        bay_tile.r#type = crate::tile_type::TileType::MP_STATION.to_underlying() << 4;
-        bay_tile.m2 = STATION.base();
-        extended[TILE.base() as usize].m6 =
-            crate::station_type::StationType::Bus.to_underlying() << 3;
-        /* The station's one rail tile, for `Station::MarkTilesDirty(true)`. */
-        let rail_tile = &mut base[RAIL_TILE.base() as usize];
-        rail_tile.r#type = crate::tile_type::TileType::MP_STATION.to_underlying() << 4;
-        rail_tile.m2 = STATION.base();
-        extended[RAIL_TILE.base() as usize].m6 =
-            crate::station_type::StationType::Rail.to_underlying() << 3;
-        crate::map_func::fixture::set(
-            crate::map_func::TileTypeAllocation {
-                base: base.as_ptr(),
-                extended: extended.as_ptr(),
-                count: 4096,
-                assertions: false,
-            },
-            6,
-        );
-        (base, extended)
+    fn bay_map() {
+        crate::map_func::fixture::install(6, 4096, 4096, false, |base, extended| {
+            /* The bus bay of station 55: GFX 0 is a bay, not a drive-through stop. */
+            let bay_tile = &mut base[TILE.base() as usize];
+            bay_tile.r#type = crate::tile_type::TileType::MP_STATION.to_underlying() << 4;
+            bay_tile.m2 = STATION.base();
+            extended[TILE.base() as usize].m6 =
+                crate::station_type::StationType::Bus.to_underlying() << 3;
+            /* The station's one rail tile, for `Station::MarkTilesDirty(true)`. */
+            let rail_tile = &mut base[RAIL_TILE.base() as usize];
+            rail_tile.r#type = crate::tile_type::TileType::MP_STATION.to_underlying() << 4;
+            rail_tile.m2 = STATION.base();
+            extended[RAIL_TILE.base() as usize].m6 =
+                crate::station_type::StationType::Rail.to_underlying() << 3;
+        });
     }
     /// A station with an entered bay, bound to the process-wide tables that find it until it
     /// drops. The map must be [`bay_map`]'s.
@@ -777,7 +748,7 @@ mod controller {
          * process-wide native policy, bound in a child process. */
         crate::services_assert::isolate_test!(isolate_test_record);
         let _types = DefaultRoadTypes::new();
-        let _map = bay_map();
+        bay_map();
         let bay_station = BayStation::new();
         let BayStation {
             station_pool,
@@ -989,7 +960,7 @@ mod controller {
         }
         extern "C" fn viewport(_: VehicleRef, _: bool, _: bool) {}
         let _types = DefaultRoadTypes::new();
-        let _map = bay_map();
+        bay_map();
         let bay_station = BayStation::new();
         let mut world = crate::services::Services {
             map: crate::map_func::fixture::statics(),

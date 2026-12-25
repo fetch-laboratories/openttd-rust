@@ -8,14 +8,13 @@
 //! Unit tests of the ship bodies against expectations read from `ship_cmd.cpp`.
 
 use super::*;
-use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
 use crate::vehicle_base::VehicleRecord;
 use std::cell::Cell;
 
 /// `(type, m1, m4, m5)` of each tile of an 8 by 1 map: canal water, an aqueduct head, a
 /// rail bridge head, a half-tile water rail tile, a barren rail tile, the south part of a
 /// ship depot along the Y axis and two clear tiles.
-fn install_map() -> (Vec<BaseTileLayout>, Vec<ExtendedTileLayout>) {
+fn install_map() {
     let tiles = [
         (
             TileType::MP_WATER,
@@ -59,35 +58,12 @@ fn install_map() -> (Vec<BaseTileLayout>, Vec<ExtendedTileLayout>) {
         (TileType::MP_CLEAR, 0, 0, 0),
         (TileType::MP_CLEAR, 0, 0, 0),
     ];
-    let base: Vec<BaseTileLayout> = tiles
-        .iter()
-        .map(|&(kind, m1, m4, m5)| BaseTileLayout {
-            r#type: kind.to_underlying() << 4,
-            height: 0,
-            m2: 0,
-            m1,
-            m3: 0,
-            m4,
-            m5,
-        })
-        .collect();
-    let extended: Vec<ExtendedTileLayout> = (0..8)
-        .map(|_| ExtendedTileLayout {
-            m6: 0,
-            m7: 0,
-            m8: 0,
-        })
-        .collect();
-    crate::map_func::fixture::set(
-        TileTypeAllocation {
-            base: base.as_ptr(),
-            extended: extended.as_ptr(),
-            count: 8,
-            assertions: true,
-        },
-        3,
-    );
-    (base, extended)
+    crate::map_func::fixture::install(3, 8, 8, true, |base, _| {
+        for (tile, (kind, m1, m4, m5)) in base.iter_mut().zip(tiles) {
+            tile.r#type = kind.to_underlying() << 4;
+            (tile.m1, tile.m4, tile.m5) = (m1, m4, m5);
+        }
+    });
 }
 extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
     unreachable!()
@@ -122,7 +98,7 @@ fn free(v: Ship) {
 fn get_effective_water_class_takes_each_arm_and_records_each_assertion() {
     crate::services_assert::isolate_test!(isolate_test_record);
     #[cfg(test)]
-    let _map = install_map();
+    install_map();
     let s = shared();
     let world = World::new(&s);
     let class = |tile| get_effective_water_class(&world, TileIndex::from_base(tile));
@@ -152,7 +128,7 @@ fn get_effective_water_class_takes_each_arm_and_records_each_assertion() {
 /// distinguishes for a crashed ship or one on an aqueduct.
 #[test]
 fn get_vehicle_trackdir_takes_each_arm() {
-    let _map = install_map();
+    install_map();
     let s = shared();
     let world = World::new(&s);
     let v = ship(TileIndex::from_base(5));
@@ -227,7 +203,7 @@ fn reverse_ship_into_trackdir_turns_onto_the_trackdir_and_stops() {
         );
         VIEWPORTS.set(VIEWPORTS.get() + 1);
     }
-    let _map = install_map();
+    install_map();
     let s = shared();
     let leaves = Leaves {
         update_viewport,
@@ -344,7 +320,7 @@ fn reverse_ship_turns_about_and_remembers_its_narrowed_position() {
         );
         VIEWPORTS.set(VIEWPORTS.get() + 1);
     }
-    let _map = install_map();
+    install_map();
     let s = shared();
     let leaves = Leaves {
         update_viewport,
@@ -366,7 +342,7 @@ fn reverse_ship_turns_about_and_remembers_its_narrowed_position() {
 /// any order or position update: the cached path stays.
 #[test]
 fn a_broken_down_ship_keeps_its_path() {
-    let _map = install_map();
+    install_map();
     let s = shared();
     let leaves = crate::test_tables::SHIP_LEAVES;
     let v = ship(TileIndex::from_base(0));
