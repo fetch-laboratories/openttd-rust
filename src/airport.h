@@ -108,6 +108,8 @@ enum class AirportBlock : uint8_t {
 	Zeppeliner       = 62, ///< Block for the zeppeliner disaster vehicle.
 	AirportClosed    = 63, ///< Dummy block for indicating a closed airport.
 };
+using AirportBlocks = EnumBitSet<AirportBlock, uint64_t>;
+
 struct AirportFTAClass; ///< The state machine of an airport, a constant of Rust (airport.rs) that C++ only names.
 
 #endif /* AIRPORT_H */
