@@ -653,7 +653,7 @@ OpenTTDLandscapeLoopServices RustLandscapeLoopServices(const OpenTTDRoadCommandC
 		.shared = &GetRustSharedServices(),
 		.trees = &GetRustTreeServices(),
 		.industry = GetRustIndustryLoopServices(),
-		.ground = { .road_command = road, .water = &GetRustWaterGroundServices(), .climate = OpenTTDLandscape(), .rebuild = _settings_game.economy.mod_road_rebuild},
+		.ground = { .climate = OpenTTDLandscape(), .rebuild = _settings_game.economy.mod_road_rebuild, .road_command = road, .water = &GetRustWaterGroundServices() },
 		.town = &GetRustTownServices(),
 		.station = &GetRustStationLifecycleServices(),
 		.objects = &GetRustObjectServices(),

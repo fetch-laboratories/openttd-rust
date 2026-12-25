@@ -59,7 +59,6 @@
 #include "rust/ground_ffi.h"
 #include "rust/company_services.h"
 #include "rust/environment_services.h"
-#include "rust/environment_table.h"
 #include "rust/services_cargo.h"
 #include "rust/services_newgrf.h"
 #include "rust/industry_resolver_ffi.h"
@@ -537,11 +536,11 @@ const OpenTTDIndustryGenerationServices &GetIndustryGenerationServices()
 	static const OpenTTDIndustryGenerationServices services = {
 		/* Only AbortGenerateWorldSignal is ordinary here. Retain the native
 		 * exception on this stack frame and rethrow after the Rust entry returns. */
-		.set_progress = [](OpenTTDIndustryGenerationContext *context, bool water, uint32_t total) noexcept -> bool {
-			return RunGenerationProgress(context, [&] { RustSetGeneratingWorldProgress(water ? GWP_WATER_INDUSTRY : GWP_LAND_INDUSTRY, total); });
-		},
 		.increase_progress = [](OpenTTDIndustryGenerationContext *context, bool water) noexcept -> bool {
 			return RunGenerationProgress(context, [&] { RustIncreaseGeneratingWorldProgress(water ? GWP_WATER_INDUSTRY : GWP_LAND_INDUSTRY); });
+		},
+		.set_progress = [](OpenTTDIndustryGenerationContext *context, bool water, uint32_t total) noexcept -> bool {
+			return RunGenerationProgress(context, [&] { RustSetGeneratingWorldProgress(water ? GWP_WATER_INDUSTRY : GWP_LAND_INDUSTRY, total); });
 		},
 	};
 	return services;
@@ -581,7 +580,6 @@ static OpenTTDIndustryTransactionContext GetIndustryTransactionContext()
 	return {
 		.map = {Map::SizeX(), Map::SizeY(), to_underlying(_settings_game.game_creation.landscape)},
 		.production = &GetIndustryRustServices(),
-		.generation = &GetIndustryGenerationServices(),
 		.tiles = &GetIndustryTileServices(),
 		.command_checks = &GetRustCommandServices(),
 		.costs = &GetIndustryCostServices(),

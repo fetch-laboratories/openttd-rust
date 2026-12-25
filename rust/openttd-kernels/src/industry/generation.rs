@@ -28,13 +28,18 @@ use crate::table::strings::{
 
 pub use crate::industrytype::IndustrySpec as SpecHandle;
 #[repr(C)]
-pub struct GenerationContext {
+pub struct OpenTTDIndustryGenerationContext {
     _private: [u8; 0],
 }
-#[repr(C)]
-pub struct GenerationServices {
-    pub set_progress: unsafe extern "C" fn(*mut GenerationContext, bool, u32) -> bool,
-    pub increase_progress: unsafe extern "C" fn(*mut GenerationContext, bool) -> bool,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The progress calls of industry generation, false when the generation is aborted.
+    "OpenTTDIndustryGenerationServices" ["industry"] => pub struct GenerationServices {
+        /// `IncreaseGeneratingWorldProgress` of the land or water industries.
+        pub increase_progress: unsafe extern "C" fn(*mut OpenTTDIndustryGenerationContext, bool) -> bool,
+        /// `SetGeneratingWorldProgress` of the land or water industries.
+        pub set_progress: unsafe extern "C" fn(*mut OpenTTDIndustryGenerationContext, bool, u32) -> bool,
+    }
 }
 /// Original `GetScaledIndustryGenerationProbability`: compute the appearance probability for
 /// an industry during map creation. `water` selects land-based or water-based industry
@@ -161,7 +166,7 @@ fn place_initial_industry(
     r#type: IndustryType,
     water: bool,
     try_hard: bool,
-    context: *mut GenerationContext,
+    context: *mut OpenTTDIndustryGenerationContext,
     s: &Services,
     g: &GenerationServices,
 ) -> bool {
@@ -185,7 +190,7 @@ fn place_initial_industry(
 /// As `generate_industries`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_generate_abi(
-    context: *mut GenerationContext,
+    context: *mut OpenTTDIndustryGenerationContext,
     s: *const Services,
     g: *const GenerationServices,
 ) -> u8 {
@@ -204,7 +209,7 @@ pub unsafe extern "C" fn openttd_rust_industry_generate_abi(
     reason = "GenerateIndustries keeps the original's implicit C++ integer conversions"
 )]
 pub(crate) unsafe fn generate_industries(
-    context: *mut GenerationContext,
+    context: *mut OpenTTDIndustryGenerationContext,
     s: &Services,
     g: &GenerationServices,
 ) -> bool {
@@ -339,7 +344,10 @@ mod tests {
     extern "C" fn catchment() -> *const crate::station::CatchmentServices {
         CATCHMENT.get()
     }
-    unsafe extern "C" fn increase_progress(_: *mut GenerationContext, _: bool) -> bool {
+    unsafe extern "C" fn increase_progress(
+        _: *mut OpenTTDIndustryGenerationContext,
+        _: bool,
+    ) -> bool {
         true
     }
     unsafe extern "C" fn directory_dirty(_: u8) {}
@@ -489,14 +497,18 @@ mod tests {
         /// The call of each kind that cancels, counted from 1.
         static CANCEL: Cell<(usize, u32)> = const { Cell::new((0, 0)) };
     }
-    unsafe extern "C" fn set_total(_: *mut GenerationContext, water: bool, total: u32) -> bool {
+    unsafe extern "C" fn set_total(
+        _: *mut OpenTTDIndustryGenerationContext,
+        water: bool,
+        total: u32,
+    ) -> bool {
         assert_eq!(current_company(), CompanyID::from_base(9));
         SETS.with_borrow_mut(|s| {
             s.push((water, total));
             s.len() != CANCEL.get().0
         })
     }
-    unsafe extern "C" fn increase(_: *mut GenerationContext, _: bool) -> bool {
+    unsafe extern "C" fn increase(_: *mut OpenTTDIndustryGenerationContext, _: bool) -> bool {
         assert_eq!(current_company(), CompanyID::OWNER_NONE);
         INCREASES.set(INCREASES.get() + 1);
         INCREASES.get() != CANCEL.get().1

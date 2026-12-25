@@ -59,21 +59,26 @@ pub extern "C" fn openttd_rust_tile_loop_cursor() -> *mut u32 {
     cur_tileloop_tile_storage()
 }
 
-/// Existing industry tables consumed by this entry, borrowed for the batch.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct IndustryServices {
-    pub production: *const industry::Services,
-}
-
-/// Direct ground owners and the batch's settings.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct GroundServices {
-    pub road_command: *const crate::road_cmd::CommandContext,
-    pub water: *const water::WaterServices,
-    pub climate: crate::landscape_type::LandscapeType,
-    pub rebuild: bool,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// Direct ground owners and the batch's settings.
+    #[derive(Clone, Copy)]
+    "OpenTTDGroundLoopServices" ["landscape_loop"] => pub struct GroundServices {
+        /// `_settings_game.game_creation.landscape`.
+        pub climate: crate::landscape_type::LandscapeType => "LandscapeType" = crate::landscape_type::LandscapeType::Temperate,
+        /// `_settings_game.economy.mod_road_rebuild`.
+        pub rebuild: bool,
+        /// The road commands' tables.
+        pub road_command: *const crate::road_cmd::CommandContext,
+        /// The water tables.
+        pub water: *const water::WaterServices,
+    }
+    /// Existing industry tables consumed by this entry, borrowed for the batch.
+    #[derive(Clone, Copy)]
+    "OpenTTDIndustryLoopServices" ["landscape_loop"] => pub struct IndustryServices {
+        /// The industry table.
+        pub production: *const industry::Services,
+    }
 }
 
 /// Each native handler remains separately typed; map reads use the shared table.
@@ -268,15 +273,6 @@ unsafe fn run_batch<const AMBIENT: bool>(
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDGroundLoopServices" ["landscape"] => GroundServices {
-        road_command,
-        water,
-        climate,
-        rebuild,
-    };
-    "OpenTTDIndustryLoopServices" ["landscape"] => IndustryServices {
-        production,
-    };
     "OpenTTDLandscapeLoopServices" ["landscape"] => Services {
         shared,
         trees,

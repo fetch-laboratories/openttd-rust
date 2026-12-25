@@ -63,17 +63,19 @@ pub struct LandscapeServices {
 }
 #[cfg(test)]
 pub(crate) mod fixture;
-/// The tables of the Rust tile owners whose clear and terraform procs the dispatches call.
-#[repr(C)]
-pub struct TileServices {
-    /// The industry tiles' cost services.
-    pub industry_costs: *const crate::industry::IndustryCostServices,
-    /// The industry tiles' policy services.
-    pub industry_policy: *const crate::industry::TilePolicyServices,
-    /// The tile owners' tables.
-    pub owners: *const crate::tile_owner::Services,
-    /// The trees' tables.
-    pub trees: *const crate::trees::TreeServices,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The tables of the Rust tile owners whose clear and terraform procs the dispatches call.
+    "OpenTTDLandscapeTileServices" ["landscape_tile"] => pub struct TileServices {
+        /// The industry tiles' cost services.
+        pub industry_costs: *const crate::industry::IndustryCostServices,
+        /// The industry tiles' policy services.
+        pub industry_policy: *const crate::industry::TilePolicyServices,
+        /// The tile owners' tables.
+        pub owners: *const crate::tile_owner::Services,
+        /// The trees' tables.
+        pub trees: *const crate::trees::TreeServices,
+    }
 }
 
 /// The arguments of `CmdClearArea`.
@@ -1458,12 +1460,6 @@ crate::abi::layouts! {
         mark_dirty_height,
         shared,
         tile_procs,
-    };
-    "OpenTTDLandscapeTileServices" ["landscape"] => crate::landscape_cmd::TileServices {
-        industry_costs,
-        industry_policy,
-        owners,
-        trees,
     };
 }
 

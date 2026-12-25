@@ -283,7 +283,8 @@ pub struct WorldServices {
     /// `IncreaseGeneratingWorldProgress(cls)`, in the frame; false when it threw.
     pub increase_progress: extern "C" fn(*mut Frame, GenWorldProgress) -> bool,
     /// Build `GenerateIndustries`' context in the frame.
-    pub industry_begin: extern "C" fn(*mut Frame) -> *mut crate::industry::GenerationContext,
+    pub industry_begin:
+        extern "C" fn(*mut Frame) -> *mut crate::industry::OpenTTDIndustryGenerationContext,
     /// Release the industry generation context, moving its exception to the frame.
     pub industry_end: extern "C" fn(*mut Frame),
     /// `InitializeGame(size_x, size_y, true, reset_settings)`, in the setup frame.

@@ -8,8 +8,8 @@
 //! Industry construction, funding and prospecting transaction. The result is a native stack
 //! `CommandCost`; specs and layouts are immutable.
 use super::{
-    ConstructionRequest, GenerationServices, INDUSTRY_POOL, Industry, IndustryCost,
-    IndustryCostServices, LayoutHandle, Services, SpecHandle, TileServices,
+    ConstructionRequest, INDUSTRY_POOL, Industry, IndustryCost, IndustryCostServices, LayoutHandle,
+    Services, SpecHandle, TileServices,
 };
 use crate::bitmath_func::{gb, has_bit};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
@@ -63,7 +63,6 @@ pub struct ConflictKinds {
 pub struct TransactionContext {
     pub map: super::Map,
     pub production: *const Services,
-    pub generation: *const GenerationServices,
     pub tiles: *const TileServices,
     pub command_checks: *const crate::services::CommandServices,
     pub costs: *const IndustryCostServices,
@@ -75,6 +74,7 @@ pub struct TransactionContext {
 static IGNORE_INDUSTRY_RESTRICTIONS: GameState<bool> = GameState::new(false);
 
 /// `_ignore_industry_restrictions`, read at the original's observation point.
+#[expect(unsafe_code, reason = "a field-sized load of the process-wide static")]
 fn ignore_industry_restrictions() -> bool {
     // SAFETY: The static's contract; a field-sized load.
     unsafe { IGNORE_INDUSTRY_RESTRICTIONS.get().read() }
@@ -1202,7 +1202,6 @@ pub(super) unsafe fn create_new_industry_with_services(
             landscape: shared.settings().landscape().to_underlying(),
         },
         production: s,
-        generation: ptr::null(),
         tiles: s.resolver().tile,
         command_checks: cmd,
         costs: ptr::null(),
@@ -1322,7 +1321,6 @@ mod tests {
                 landscape: 0,
             },
             production: ptr::null(),
-            generation: ptr::null(),
             tiles: ptr::null(),
             command_checks: &raw const command_checks,
             costs: ptr::null(),

@@ -81,8 +81,8 @@ pub use tile::{TileAcceptance, TilePolicyServices, TileServices};
 mod construction;
 pub use construction::{CargoLists, ConstructionRequest, LayoutHandle, LayoutTile};
 pub(crate) use construction::{do_create_new_industry, layout_tile};
-mod generation;
-pub use generation::{GenerationContext, GenerationServices, SpecHandle};
+pub(crate) mod generation;
+pub use generation::{GenerationServices, OpenTTDIndustryGenerationContext, SpecHandle};
 pub(crate) use generation::{check_industries, generate_industries};
 pub(crate) mod policy;
 pub use policy::Servicing;
@@ -2415,7 +2415,6 @@ crate::abi::layouts! {
     "OpenTTDIndustryTransactionContext" ["industry"] => crate::industry::TransactionContext {
         map,
         production,
-        generation,
         tiles,
         command_checks,
         costs,
@@ -2461,10 +2460,6 @@ crate::abi::layouts! {
         random_bits,
         kind => type,
         founder,
-    };
-    "OpenTTDIndustryGenerationServices" ["industry"] => crate::industry::GenerationServices {
-        set_progress,
-        increase_progress,
     };
     "OpenTTDIndustryLifecycleServices" ["industry"] => crate::industry::LifecycleServices {
         subsidies,

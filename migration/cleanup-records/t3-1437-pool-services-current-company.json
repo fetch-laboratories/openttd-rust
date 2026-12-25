@@ -9,7 +9,7 @@
     "counter": "exports",
     "existing_alternatives": "C++ keeping the three globals behind the service slots this PR deletes; or an exported function that returns each address, bound to a C++ reference, which needs dynamic initialisation while static tables take the counter's address, and an extra load for each access.",
     "reason": "_current_company, TimerGameTick::counter and _ignore_industry_restrictions are Rust statics that C++ reads and writes in place. The table slots that passed them across the boundary go.",
-    "retirement_condition": "Each when its last C++ reader or writer is gone: the windows, the command facades, the network and the script classes for the company; the save code, the windows and the consoles for the counter; the industry window for the restrictions flag.",
+    "retirement_condition": "Each when its last C++ reader or writer is gone: the windows, the command facades, the network and the consoles for the company; the windows and the consoles for the counter; the industry window for the restrictions flag.",
     "retiring_owner": "#1448 (C++ windows); #730 (network and command facades); #736 (the consoles)"
   },
   {
@@ -26,7 +26,7 @@
     "existing_alternatives": "The hand-written C++ declarations of the same five tables, which these replace; for the order list, the shell's index slot, which the member replaces.",
     "reason": "The generated declarations of five service tables this PR takes members from, which service_table! writes as the code standards ask, and the index member of the order list record.",
     "retirement_condition": "Each table when the last C++ callback it holds is Rust; the record member when the C++ OrderList shell goes.",
-    "retiring_owner": "#1448 (the callbacks into windows and viewports, and the vehicle and order list shells); #1321 (the town settings slots)"
+    "retiring_owner": "#1448 (the callbacks into windows and viewports, and the vehicle and order list shells); #1321 (the town settings slots); #730 (company_finance's networking); #1404 (town_command's remove_town_sign)"
   },
   {
     "kind": "growth",

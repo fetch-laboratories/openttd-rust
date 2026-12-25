@@ -229,7 +229,6 @@ fn context(production: &'static Services) -> &'static TransactionContext {
             landscape: 0,
         },
         production,
-        generation: ptr::null(),
         tiles: ptr::null(),
         command_checks: ptr::null(),
         costs: ptr::null(),

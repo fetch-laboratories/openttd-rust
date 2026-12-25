@@ -109,7 +109,6 @@ typedef struct OpenTTDIndustryConflictKinds { uint8_t kinds[3]; } OpenTTDIndustr
 typedef struct OpenTTDIndustryTransactionContext {
 	OpenTTDIndustryMap map;
 	const OpenTTDIndustryServices *production;
-	const OpenTTDIndustryGenerationServices *generation;
 	const OpenTTDIndustryTileServices *tiles;
 	const OpenTTDCommandServices *command_checks;
 	const OpenTTDIndustryCostServices *costs;
