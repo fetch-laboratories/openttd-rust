@@ -1156,14 +1156,12 @@ mod terrain_tests {
             terrain(&at_line, TileContext::TCX_ON_BRIDGE),
             snow(&[BRIDGE_SNOW, BRIDGE_BARE])
         );
-        drop(at_line);
 
         // Below the snow line, a bridge is not above it either.
         let below = map(1, &ARCTIC, &SNOW_LINE);
         let all = terrain(&below, TileContext::TCX_ON_BRIDGE);
         assert!(all.iter().all(|&(_, terrain)| terrain == 0), "{all:?}");
         crate::genworld::set_generating(false);
-        drop(below);
 
         crate::genworld::set_generating(generating);
     }
@@ -1203,7 +1201,6 @@ mod terrain_tests {
                 .all(|&(_, terrain)| terrain == 4)
         );
         crate::genworld::set_generating(false);
-        drop(above);
 
         crate::genworld::set_generating(generating);
     }
@@ -1226,14 +1223,12 @@ mod terrain_tests {
             .filter(|&(_, terrain)| terrain != 0)
             .collect();
         assert_eq!(zones, [(HOUSE, 2), (1, 1)]);
-        drop(tropic);
         let temperate = map(3, &TEMPERATE, &SNOW_LINE);
         assert!(
             terrain(&temperate, TileContext::TCX_NORMAL)
                 .iter()
                 .all(|&(_, terrain)| terrain == 0)
         );
-        drop(temperate);
         crate::genworld::set_generating(generating);
         crate::genworld::set_generating(generating);
     }

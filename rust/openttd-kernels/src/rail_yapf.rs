@@ -3743,7 +3743,7 @@ mod tests {
         ];
         PROBE_SPEED_READS.set(0);
         PROBE_MARKS.with_borrow_mut(Vec::clear);
-        let map = probe_map(p);
+        let _map = probe_map(p);
         let s = probe_services(p);
         let v = probe_train(p);
 
@@ -3769,7 +3769,6 @@ mod tests {
         let after = COUNTED.map(|i| witness::openttd_rust_witness_count(i));
         [search.flushes, search.limits, search.red, search.restored] =
             std::array::from_fn(|i| after[i] - before[i]);
-        drop(map);
         search
     }
 

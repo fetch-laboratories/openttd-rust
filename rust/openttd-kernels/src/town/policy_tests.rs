@@ -450,7 +450,6 @@ fn authority_matches_original_policy_corpus() {
     for case in 0..4992 {
         authority_case(&mut map, town, &mut rows, case);
     }
-    drop(map);
     drop(towns);
     // The probe's last column, `closest`, counts its calls of `GetTownIndex`, a field read
     // here; the other columns are compared.
