@@ -47,7 +47,7 @@ Read only fixing commits (not the PR again) against the named reports ([review](
 
 Covers a conflicting base update (`base` in your task): its conflict resolutions, and the commits named with it, as a behaviour reviewer would ([integration](workflow.md#integration)). `ci.py enqueue` counts only what the report states:
 
-- **Commits.** Name on the closing line the SHA of each merge whose resolutions you read and of each commit you read that moves the branch onto what a named merge brought (an adoption commit). It must sit after that merge, not after your reviewed commit, and change a file the merge's base side also changed, or only cleanup records. Leave out a review fix, even one that shares such a file: it needs a re-check.
+- **Commits.** Name on the closing line the SHA of each merge whose resolutions you read and of each commit you read that moves the branch onto what a named merge brought (an adoption commit). It must sit after that merge and not after your reviewed commit. Leave out a review fix, which needs a re-check: `enqueue` does not count a commit marked `Found-by: review`.
 - **`unsafe_code` items.** Run `python3 tools/ci.py acceptances <PR> --head <reviewed SHA>` and judge the listed items the named commits changed as [a records review](#a-records-review) does. List each that holds in the report's `cleanup-acceptance` block, beside any JSON record, as `{"kind": "unsafe_item", "site": "<site as printed>"}`, with `head` the full reviewed SHA. An item you do not list stays pending, and so does one no named commit changed.
 
 ## A records review

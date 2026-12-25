@@ -428,7 +428,7 @@ class BaseCoverageTests(BaseReviewRepo):
             rows.append(
                 {
                     "sha": sha,
-                    "commit": {"message": "x"},
+                    "commit": {"message": self.git("log", "-1", "--format=%B", sha)},
                     "parents": [{"sha": parent} for parent in parents],
                 }
             )
@@ -508,19 +508,24 @@ class BaseCoverageTests(BaseReviewRepo):
             records, [merged, adopted, records], disposition="findings to remediate"
         )
 
-    def test_a_later_commit_and_one_foreign_to_the_merge_are_not(self) -> None:
+    def test_a_later_commit_and_a_review_fix_are_not(self) -> None:
         merged = self.base_merge({"tools/x.py": "base\n"})
         later = self.add({"tools/x.py": "later\n"})
         self.refused(merged, [merged, later])
         self.gate(later, [merged, later])
-        foreign = self.add({"tools/mine.py": "a review fix\n"})
-        self.refused(foreign, [merged, later, foreign])
+        # The merge changed no file of this one, which the reviewer read all the same.
+        apart = self.add({"tools/mine.py": "moved onto the base's name\n"})
+        self.refused(apart, [merged, later])
+        self.gate(apart, [merged, later, apart])
+        fix = self.add(
+            {"tools/x.py": "fixed\n"}, "Fix: Bound\n\nFound-by: review\nX-By: y"
+        )
+        self.refused(fix, [merged, later, apart, fix])
 
-    def test_only_a_commit_of_cleanup_records_alone_needs_no_shared_file(self) -> None:
+    def test_a_commit_before_every_named_merge_is_not(self) -> None:
+        early = self.add({"tools/mine.py": "early\n"})
         merged = self.base_merge({"tools/x.py": "base\n"})
-        records = {"migration/cleanup-records/b.json": "[]\n"}
-        mixed = self.add({**records, "docs/design/x.md": "words\n"})
-        self.refused(mixed, [merged, mixed])
+        self.refused(merged, [early, merged])
 
     def pending(self, reviewed: str, named: list[str], *items: str) -> list[str]:
         ctx, _ = self.facts(reviewed, named, items)
