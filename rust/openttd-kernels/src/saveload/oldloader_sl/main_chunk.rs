@@ -421,7 +421,7 @@ pub(in crate::saveload) fn load_tto_main(ls: State) -> Result<bool, Threw> {
 mod tests {
     use super::super::tests::read;
     use super::{State, Threw, load_old_anim_tile_list, load_old_sign};
-    use crate::animated_tile::{openttd_rust_animation_at, openttd_rust_animation_count};
+    use crate::animated_tile::animated_tile_indices;
     use crate::company_type::Owner;
     use crate::saveload::test_codec::TestCodec;
     use crate::saveload::{SaveLoadVersion, SavegameType, strings_sl};
@@ -511,14 +511,11 @@ mod tests {
         entries[..4].copy_from_slice(&[5, 0xFFFF, 0, 7]);
         let bytes: Vec<u8> = entries.into_iter().flat_map(u16::to_le_bytes).collect();
         read_cut(&bytes[..511], |ls| load_old_anim_tile_list(ls, 0));
-        assert_eq!(openttd_rust_animation_count(), 0);
+        assert_eq!(animated_tile_indices(), []);
         let loaded = read(SavegameType::SGT_TTD, &bytes, |ls| {
             load_old_anim_tile_list(ls, 0)
         });
         assert_eq!(loaded, (Ok(true), 512));
-        let tiles: Vec<_> = (0..openttd_rust_animation_count())
-            .map(|index| openttd_rust_animation_at(index))
-            .collect();
-        assert_eq!(tiles, [5, 0xFFFF]);
+        assert_eq!(animated_tile_indices(), [5, 0xFFFF]);
     }
 }
