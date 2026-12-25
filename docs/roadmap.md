@@ -78,12 +78,13 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)); open PRs 
 
 No reviewer has read the last corrections of the plans below: name them to the PR's behaviour reviewer.
 
+Planned and reviewed, waiting on nothing but a slot:
+1. **#1397 PR 2** (game script strings, `GSTR`; about 2,900). It may run beside #1396 PR 1.
+
 Planned and reviewed, waiting on a port that is open:
 1. **#1437 PR 2** (the last pool services and `_current_company`; about 4,200 lines over 115 Rust files), once PR 1 and #1400's random streams have merged, in a gap between simulation ports. Phase 2 cannot exit without it. No reviewer has read its last corrections.
 2. **#1321 PR 1a** (game settings; about 4,400), in a gap between ports, since it overlaps most of them. It heads the settings chain (#1321, #1406, #1400 PR 2); PR 2 also converts the four large service tables, the shared one under #1487. No reviewer has read its last corrections: name them to the PR's behaviour reviewer.
 3. **#1400 PR 1** (timers, cache check, high scores, CPU test; about 3,300; two implementers can write it), once #1437 PR 2 has merged. No reviewer has read its last corrections.
-
-Being planned: **#1397 PR 2** (game script strings, `GSTR`).
 
 To plan next: **#1394 PR 3** (file lists, script checksum, `3rdparty/md5`; about 3,300) once PR 2 is in review, and **#1321 PR 1b** (client settings, about 2,000) behind PR 1a.
 
