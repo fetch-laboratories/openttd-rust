@@ -148,7 +148,7 @@ fn iconsole_alias_exec(
 
             // Some or all parameters
             Ok(b'%') => {
-                let c = consumer.read_utf8();
+                let c = consumer.read_utf8(|error| debug!(misc, 0, "{}", error));
                 match u8::try_from(c) {
                     // All parameters separated: "[param 1]" "[param 2]"
                     Ok(b'+') => {

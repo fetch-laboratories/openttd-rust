@@ -195,9 +195,13 @@ impl<'a> StringConsumer<'a> {
     }
 
     /// `ReadUtf8`: read a UTF-8 character, and advance the reader, even if no valid data was
-    /// present; then the character is the default `?`.
-    pub fn read_utf8(&mut self) -> u32 {
+    /// present; then the character is the default `?`. `log_error` takes the text of
+    /// `StringConsumer::LogError`, at the end of the data.
+    pub fn read_utf8(&mut self, log_error: impl FnOnce(&str)) -> u32 {
         self.try_read_utf8().unwrap_or_else(|| {
+            if self.src.is_empty() {
+                log_error("Source buffer too short: 1 > 0");
+            }
             self.read(1); // advance at least one byte
             u32::from(b'?')
         })
