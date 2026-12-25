@@ -286,7 +286,7 @@ static bool OrdersScenario(std::span<std::string_view> args)
 		FIXTURE_SET(v, VehStatus, vehstatus, FIXTURE_GET(v, VehStatus, vehstatus).Reset(VehState::Stopped));
 #ifdef WITH_RUST
 		/* Vehicle::LeaveUnbunchingDepot, whose body is Rust's. */
-		openttd_rust_leave_unbunching(v->record, &GetRustOrdersLeaves());
+		openttd_rust_leave_unbunching(v->record);
 #else
 		v->LeaveUnbunchingDepot();
 #endif

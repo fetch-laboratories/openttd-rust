@@ -183,13 +183,13 @@ pub(crate) use service_table_default;
 /// initializing each field from its explicit `= expr` default or `service_table_default!($type)`.
 macro_rules! service_table {
     (fn $function:ident; $( $(#[$meta:meta])* $cpp:literal [$group:literal] => pub struct $name:ident {
-        $($(#[$field_meta:meta])* pub $field:ident : $type:ty $(=> $pointee_tag:tt)? $(= $default:expr)?),* $(,)?
+        $($(#[$field_meta:meta])* $field_vis:vis $field:ident : $type:ty $(=> $pointee_tag:tt)? $(= $default:expr)?),* $(,)?
     } )*) => {
         $(
             $(#[$meta])*
             #[repr(C)]
             pub struct $name {
-                $($(#[$field_meta])* pub $field: $type,)*
+                $($(#[$field_meta])* $field_vis $field: $type,)*
             }
             impl std::fmt::Debug for $name {
                 fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

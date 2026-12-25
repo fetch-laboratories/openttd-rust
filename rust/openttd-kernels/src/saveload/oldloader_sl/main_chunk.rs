@@ -37,6 +37,7 @@ use crate::strings_type::StringID;
 use crate::tile_loop::cur_tileloop_tile_storage;
 use crate::tile_type::TileIndex;
 use crate::timer_game_common::clock_storage;
+use crate::timer_game_tick::tick_counter_address;
 use crate::trees::trees_tick_ctr_storage;
 
 /// `LoadOldAnimTileList`: the whole list is read before the first tile is added.
@@ -199,7 +200,7 @@ fn load_main_chunk(ls: State) -> Result<bool, Threw> {
             ocl_var(
                 OldChunkType::OC_FILE_U16.or(OldChunkType::OC_VAR_U64),
                 1,
-                date.tick_counter,
+                tick_counter_address(),
             ),
             ocl_var(OldChunkType::OC_TILE, 1, cur_tileloop_tile_storage()),
             ocl_assert(OldChunkType::OC_TTO, 0x3A2E),

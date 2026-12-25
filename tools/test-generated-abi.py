@@ -1133,6 +1133,34 @@ class GeneratedAbiTests(unittest.TestCase):
             [out, root / "src/rust", ROOT / "src/rust"],
         )
 
+    def test_service_table_lowers_a_non_null_handle_to_a_pointer(self) -> None:
+        root = self._write_tree(
+            {
+                "rust/openttd-kernels/src/vehicle_base.rs": (
+                    "shared_records! { fn abi_record;\n"
+                    '    "OpenTTDVehicle" ["vehicle"] => pub struct VehicleRecord {\n'
+                    "        pub index: u32,\n    }\n}\n"
+                ),
+                "rust/openttd-kernels/src/vehicle.rs": (
+                    "use crate::vehicle_base::VehicleRecord;\n"
+                    "#[repr(transparent)]\n"
+                    "pub struct VehicleRef(pub NonNull<VehicleRecord>);\n"
+                ),
+                "rust/openttd-kernels/src/pilot.rs": (
+                    "use crate::vehicle::VehicleRef;\n"
+                    "crate::abi::service_table! {\n    fn abi_service_table;\n"
+                    '    "OpenTTDPilotServices" ["pilot"] => pub struct Services {\n'
+                    '        pub new_vehicle: extern "C" fn(u8) -> VehicleRef,\n'
+                    '        pub(crate) viewport: extern "C" fn(VehicleRef),\n'
+                    "    }\n}\n"
+                ),
+            }
+        )
+        header = GENERATOR["generate"](root)["abi-table-pilot.h"]
+        self.assertIn("struct OpenTTDVehicle;\n", header)
+        self.assertIn("\tOpenTTDVehicle *(*new_vehicle)(uint8_t) noexcept ", header)
+        self.assertIn("\tvoid (*viewport)(OpenTTDVehicle *) noexcept ", header)
+
     def test_service_table_resolves_qualified_imports_and_aliases(self) -> None:
         root = self._write_tree(
             {

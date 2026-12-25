@@ -18,6 +18,7 @@ mod tests;
 use crate::base_station_base;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
+use crate::company_func::current_company;
 use crate::company_type::CompanyID;
 use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::error::{WarningLevel, show_error_message};
@@ -202,7 +203,7 @@ fn train_leaves(s: &Services) -> &crate::train::Leaves {
 /// The `vds` choice the original writes out in four bodies: the client defaults in the menu or
 /// without a valid current company, otherwise the current company's defaults and the company.
 fn vehicle_default_settings(s: &Services) -> (*mut VehicleDefaults, Option<CompanyRef>) {
-    let current_company = CompanyID::from_base((s.shared.current_company)());
+    let current_company = current_company();
     if game_mode() == GameMode::GM_MENU
         || !crate::company_base::is_valid_id(s.company, current_company)
     {
@@ -281,7 +282,7 @@ fn update_all_service_interval(s: &Services, new_value: i32) {
 
     if let Some(c) = company {
         hit(witness::SETTINGS_SERVICE_DEFAULTS);
-        let current_company = CompanyID::from_base((s.shared.current_company)());
+        let current_company = current_company();
         for v in vehicles(s) {
             if v.owner() == current_company
                 && v.is_primary_vehicle()
@@ -321,14 +322,10 @@ fn can_update_service_interval(s: &Services, new_value: i32) -> bool {
     reason = "`Vehicle::SetServiceInterval(uint16_t)` takes the `int32_t` setting value"
 )]
 fn update_service_interval(s: &Services, kind: VehicleType, new_value: i32) {
-    let current_company = (s.shared.current_company)();
+    let current_company = current_company();
     if game_mode() != GameMode::GM_MENU
-        && crate::company_base::is_valid_id(
-            s.shared,
-            crate::company_type::CompanyID::from_base(current_company),
-        )
+        && crate::company_base::is_valid_id(s.shared, current_company)
     {
-        let current_company = CompanyID::from_base(current_company);
         for v in vehicles(s) {
             if v.owner() == current_company
                 && v.r#type() == kind
@@ -889,7 +886,7 @@ pub(crate) fn cmd_change_company_setting(
 
     if flags.test(DoCommandFlag::Execute) {
         hit(witness::SETTINGS_COMPANY_COMMAND);
-        let current_company = CompanyID::from_base((s.shared.current_company)());
+        let current_company = current_company();
         (s.change_company_setting)(
             sd,
             CompanyRef::get(s.company, current_company).settings(),

@@ -26,6 +26,7 @@ use crate::base_station_base::{
 };
 use crate::bridge_type::BridgeableTileInfo;
 use crate::cargo_type::{CargoType, CargoTypes, is_valid_cargo_type};
+use crate::company_func::current_company;
 use crate::engine::bindings::GrfProps;
 use crate::game_state::GameState;
 use crate::house::HouseZone;
@@ -415,7 +416,7 @@ pub(crate) unsafe fn get_variable(
             return crate::newgrf_commons::get_company_info(
                 shared,
                 if st.is_null() {
-                    crate::company_type::CompanyID::from_base((shared.current_company)())
+                    current_company()
                 } else {
                     base_station_base::owner(st)
                 },

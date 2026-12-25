@@ -9,8 +9,10 @@
 //! catches into the frame and returns false. `GenWorldInfo` and `_generating_world` are
 //! process-wide cells: each access is one load or store and ends before a progress call or
 //! callback, and C++ reaches `_generating_world` through its address.
+use crate::backup_type::CompanyBackup;
 use crate::bitmath_func::gb;
 use crate::clear_map::{ClearGround, ClearTile};
+use crate::company_func::set_current_company;
 use crate::company_type::CompanyID;
 use crate::debug::debug;
 use crate::direction_type::DiagDirection;
@@ -19,6 +21,7 @@ use crate::landscape_generation;
 use crate::openttd::{GameMode, SwitchMode};
 use crate::random_func;
 use crate::tile_type::{DEF_SNOWLINE_HEIGHT, MAX_MAP_HEIGHT_LIMIT, TileIndex, TileType};
+use crate::timer_game_tick::{set_tick_counter, tick_counter};
 use std::cell::Cell;
 
 /// Constants related to world generation (`LandscapeGenerator : uint8_t`). Order of these
@@ -228,8 +231,6 @@ pub struct WorldServices {
     /// `GenerateTowns`' table.
     pub town: *const crate::town::founding::FoundingServices,
 
-    /// `TimerGameTick::counter++`.
-    pub advance_tick: extern "C" fn(),
     /// `SetMouseCursorBusy(busy)`.
     pub busy: extern "C" fn(bool),
     /// `CloseAllNonVitalWindows`.
@@ -277,14 +278,13 @@ pub struct WorldServices {
 
     /// The native `GWDoneProc` or `GWAbortProc` `proc()`, in the frame.
     pub callback: extern "C" fn(*mut Frame, extern "C" fn()) -> bool,
-    /// `_cur_company.IsValid()`.
-    pub company_valid: extern "C" fn(*mut Frame) -> bool,
     /// The frame's exception: 0 for none, 1 for `AbortGenerateWorldSignal`, 2 for any other.
     pub exception_kind: extern "C" fn(*mut Frame) -> u8,
     /// `IncreaseGeneratingWorldProgress(cls)`, in the frame; false when it threw.
     pub increase_progress: extern "C" fn(*mut Frame, GenWorldProgress) -> bool,
     /// Build `GenerateIndustries`' context in the frame.
-    pub industry_begin: extern "C" fn(*mut Frame) -> *mut crate::industry::GenerationContext,
+    pub industry_begin:
+        extern "C" fn(*mut Frame) -> *mut crate::industry::OpenTTDIndustryGenerationContext,
     /// Release the industry generation context, moving its exception to the frame.
     pub industry_end: extern "C" fn(*mut Frame),
     /// `InitializeGame(size_x, size_y, true, reset_settings)`, in the setup frame.
@@ -297,8 +297,6 @@ pub struct WorldServices {
     pub object_begin: extern "C" fn(*mut Frame) -> ObjectCall,
     /// Release `GenerateObjects`' results.
     pub object_end: extern "C" fn(*mut Frame),
-    /// `_cur_company.Restore()`.
-    pub restore_company: extern "C" fn(*mut Frame),
     /// `SaveOrLoad` of the desync dump, in the frame.
     pub save: extern "C" fn(*mut Frame) -> bool,
     /// The frame's exception slot, for the Game Script core's frames.
@@ -313,8 +311,6 @@ pub struct WorldServices {
     pub town_begin: extern "C" fn(*mut Frame) -> TownCall,
     /// Release `GenerateTowns`' storage, moving its exception to the frame.
     pub town_end: extern "C" fn(*mut Frame) -> bool,
-    /// `_cur_company.Trash()`.
-    pub trash_company: extern "C" fn(*mut Frame),
     /// Move `GenerateTrees`' exception to the frame.
     pub tree_end: extern "C" fn(*mut Frame),
 }
@@ -418,8 +414,9 @@ fn cleanup_generation(s: &WorldServices) {
 pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::session::Outcome {
     let parent = session.services();
     let s = session.world();
-    let mut storage = std::mem::MaybeUninit::<crate::session::WorldFrameStorage>::uninit();
     /* Make sure everything is done via OWNER_NONE. */
+    let mut cur_company = CompanyBackup::with(CompanyID::OWNER_NONE);
+    let mut storage = std::mem::MaybeUninit::<crate::session::WorldFrameStorage>::uninit();
     let frame = (parent.world_frame_begin)(storage.as_mut_ptr());
     let world = GenWorld { s, frame };
     let info = GenWorldInfo::get();
@@ -578,7 +575,7 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
             world.set_generating_world_progress(GenWorldProgress::GWP_RUNTILELOOP, 0x500)?;
             for _ in 0..0x500 {
                 landscape_generation::run_tile_loop(s.landscape());
-                (s.advance_tick)();
+                set_tick_counter(tick_counter().wrapping_add(1));
                 world.increase_generating_world_progress(GenWorldProgress::GWP_RUNTILELOOP)?;
             }
 
@@ -604,11 +601,11 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
         );
 
         (s.reset_object)();
-        (s.trash_company)(frame);
+        cur_company.trash();
         // `_current_company = _local_company = GenWorldInfo::lc`.
         let company = parent.company();
         (company.shared.set_local_company_id)(info.lc.get().base());
-        (company.finance.set_current_company)(info.lc.get().base());
+        set_current_company(info.lc.get());
         /* Show all vital windows again, because we have hidden them. */
         if crate::session::game_mode() != GameMode::GM_MENU {
             (s.show_windows)();
@@ -656,8 +653,8 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
                 crate::newgrf_storage::PersistentStorageMode::PSM_LEAVE_GAMELOOP,
                 true,
             );
-            if (s.company_valid)(frame) {
-                (s.restore_company)(frame);
+            if cur_company.is_valid() {
+                cur_company.restore();
             }
 
             if (s.dedicated)() {
@@ -994,7 +991,6 @@ crate::abi::layouts! {
         objects,
         town,
 
-        advance_tick,
         busy,
         close_windows,
         dedicated,
@@ -1019,7 +1015,6 @@ crate::abi::layouts! {
         unshow_error,
 
         callback,
-        company_valid,
         exception_kind,
         increase_progress,
         industry_begin,
@@ -1029,7 +1024,6 @@ crate::abi::layouts! {
         landscape_end,
         object_begin,
         object_end,
-        restore_company,
         save,
         script_unwind,
         session_end,
@@ -1037,7 +1031,6 @@ crate::abi::layouts! {
         set_progress,
         town_begin,
         town_end,
-        trash_company,
         tree_end,
     };
 }
@@ -1050,6 +1043,7 @@ mod tests {
         generate_world_set_abort_callback, handle_generating_world_abortion,
         is_generating_world_aborted, store_automatic_settings,
     };
+    use crate::company_func::set_current_company;
     use crate::company_type::CompanyID;
     use crate::openttd::{GameMode, SwitchMode};
     use crate::random_func::testing::INTERACTIVE;
@@ -1057,7 +1051,6 @@ mod tests {
 
     thread_local! {
         static LOCAL: Cell<u8> = const { Cell::new(3) };
-        static CURRENT: Cell<u8> = const { Cell::new(3) };
         static INITIALIZED: Cell<Option<(GenWorldMode, u32, u32)>> = const { Cell::new(None) };
     }
     extern "C" fn no() -> bool {
@@ -1068,14 +1061,8 @@ mod tests {
     extern "C" fn local_company() -> u8 {
         LOCAL.get()
     }
-    extern "C" fn current_company() -> u8 {
-        CURRENT.get()
-    }
     extern "C" fn set_local_company_id(id: u8) {
         LOCAL.set(id);
-    }
-    extern "C" fn set_current_company(id: u8) {
-        CURRENT.set(id);
     }
     /// `InitializeGame`: records the `GenWorldInfo` it observes, and ends the setup there.
     extern "C" fn initialize(_: *mut SetupFrame, size_x: u32, size_y: u32, _: bool) -> bool {
@@ -1110,7 +1097,7 @@ mod tests {
         crate::window_func::testing::take();
         for (estimate, limit) in [(7_u8, 30_u8), (100, 115), (250, 255)] {
             LOCAL.set(3);
-            CURRENT.set(3);
+            set_current_company(CompanyID::from_base(3));
             INTERACTIVE.set(0x8765_4321, 0);
             INITIALIZED.set(None);
             let height_limit: &'static Cell<u8> = Box::leak(Box::new(Cell::new(0)));
@@ -1124,7 +1111,6 @@ mod tests {
             }));
             let shared: &'static _ = Box::leak(Box::new(crate::services::Services {
                 company_identity: crate::test_kit::no_companies,
-                current_company,
                 local_company,
                 screen_dirty: nothing,
                 set_local_company_id,
@@ -1132,7 +1118,6 @@ mod tests {
                 ..crate::test_tables::SHARED
             }));
             let finance: &'static _ = Box::leak(Box::new(crate::company::FinanceServices {
-                set_current_company,
                 ..crate::test_tables::FINANCE
             }));
             let identity: &'static _ = Box::leak(Box::new(crate::company_identity::Services {

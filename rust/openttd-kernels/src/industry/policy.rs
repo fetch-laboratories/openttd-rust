@@ -76,9 +76,7 @@ pub(super) fn servicing(ind: *mut Industry, s: &Services) -> Servicing {
     let airports = unsafe { &*commands.airport_runtime };
     let local_company = || CompanyID::from_base((shared.local_company)());
     let mut result = Servicing::Nobody;
-    let mut from = 0;
-    while let Some(v) = (shared.vehicle_next)(from) {
-        from = v.index().base().wrapping_add(1);
+    for v in crate::vehicle_base::vehicles(shared) {
         // Is it worthwhile to try this vehicle?
         if v.owner() != local_company() && !matches!(result, Servicing::Nobody) {
             continue;

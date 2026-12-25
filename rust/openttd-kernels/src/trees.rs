@@ -24,7 +24,7 @@ use crate::bitmath_func::gb;
 use crate::clear_map::{ClearGround, get_clear_density, get_clear_ground, is_clear_ground};
 use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
-use crate::company_type::CompanyID;
+use crate::company_func::current_company;
 use crate::economy_type::ExpensesType;
 use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::geometry_type::Point;
@@ -45,6 +45,7 @@ use crate::table::strings::{
     STR_ERROR_TREE_PLANT_LIMIT_REACHED, STR_ERROR_TREE_WRONG_TERRAIN_FOR_TREE_TYPE,
 };
 use crate::tile_type::{TileIndex, TileType, TropicZone};
+use crate::timer_game_tick::tick_counter;
 use crate::town::Town;
 use crate::tree_land::{TREE_BASE_BY_LANDSCAPE, TREE_COUNT_BY_LANDSCAPE};
 use crate::tree_map::{
@@ -175,7 +176,7 @@ impl Trees<'_> {
                 self.s,
                 t.cast_mut(),
                 crate::town::RatingChange {
-                    company: CompanyID::from_base((self.s.current_company)()),
+                    company: current_company(),
                     add,
                     maximum: max,
                     flags,
@@ -827,10 +828,7 @@ fn cmd_plant_tree(
     let company = if editor() {
         std::ptr::null_mut()
     } else {
-        crate::company::finances_if_valid(
-            commands.finance,
-            CompanyID::from_base((commands.shared.current_company)()),
-        )
+        crate::company::finances_if_valid(commands.finance, current_company())
     };
     let mut limit = if company.is_null() {
         i32::MAX
@@ -960,12 +958,7 @@ fn cmd_plant_tree(
                             }
                         }
 
-                        if !editor()
-                            && crate::company_base::is_valid_id(
-                                s,
-                                crate::company_type::CompanyID::from_base((s.current_company)()),
-                            )
-                        {
+                        if !editor() && crate::company_base::is_valid_id(s, current_company()) {
                             let t = crate::town::spatial::closest_town_from_tile(
                                 s,
                                 current_tile,
@@ -1048,10 +1041,7 @@ fn cmd_plant_tree(
 pub(crate) fn clear_tile_trees(c: &Trees, tile: TileIndex, flags: DoCommandFlags) -> i64 {
     let s = c.s;
 
-    if crate::company_base::is_valid_id(
-        s,
-        crate::company_type::CompanyID::from_base((s.current_company)()),
-    ) {
+    if crate::company_base::is_valid_id(s, current_company()) {
         let t = crate::town::spatial::closest_town_from_tile(
             s,
             tile,
@@ -1436,7 +1426,7 @@ pub(crate) fn on_tick_trees(c: &Trees) {
     // this is the maximum number of ticks that are skipped. Number of ticks to skip is
     // inversely proportional to map size, so that is handled to create a mask.
     let skip = w.dimensions.scale_by_size(w.size_y(), 16).cast_signed();
-    if skip < 16 && ((s.tick_counter)() & i64::from(16 / skip - 1).cast_unsigned()) != 0 {
+    if skip < 16 && (tick_counter() & i64::from(16 / skip - 1).cast_unsigned()) != 0 {
         return;
     }
 

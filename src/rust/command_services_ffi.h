@@ -42,7 +42,7 @@ uint8_t openttd_rust_command_do_tested(const OpenTTDCommandServices *, OpenTTDCo
 void openttd_rust_command_do_executed(const OpenTTDCommandServices *, OpenTTDCommandCost *, uint16_t, bool);
 uint8_t openttd_rust_command_prepare(const OpenTTDCommandServices *, OpenTTDCommandExecution *);
 OpenTTDCommandValidation openttd_rust_command_tested(const OpenTTDCommandServices *, const OpenTTDCommandExecution *, OpenTTDCommandCost *, bool, bool);
-void openttd_rust_command_restore(const OpenTTDCommandServices *, OpenTTDCommandExecution *);
+void openttd_rust_command_restore(OpenTTDCommandExecution *);
 void openttd_rust_command_finish(const OpenTTDCommandServices *, OpenTTDCommandExecution *, const OpenTTDCommandCost *, OpenTTDCommandCost *, int64_t);
 OpenTTDCommandAdmission openttd_rust_command_admit(const OpenTTDCommandServices *, uint8_t, uint16_t, uint32_t, uint32_t, bool);
 void openttd_rust_command_posted(const OpenTTDCommandServices *, const OpenTTDCommandCost *, uint32_t, bool, bool, uint32_t, bool);

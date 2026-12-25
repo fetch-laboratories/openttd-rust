@@ -3,7 +3,8 @@
 //! the reset of the instance. The fixture is the AI core's.
 
 use super::*;
-use crate::ai::tests::{CURRENT, Fixture, NETWORKING, SERVER};
+use crate::ai::tests::{Fixture, NETWORKING, SERVER};
+use crate::company_func::current_company;
 use crate::script_instance::tests::{raise, take};
 
 /// Give the core a running instance's host.
@@ -39,7 +40,7 @@ fn game_loop_runs_as_deity_and_collects_every_256_ticks() {
             0x10
         };
         assert_eq!(
-            CURRENT.get(),
+            current_company().base(),
             expected,
             "the tick as the deity, the collection after"
         );
@@ -51,14 +52,18 @@ fn game_loop_runs_as_deity_and_collects_every_256_ticks() {
     let calls = take();
     assert_eq!(calls.iter().filter(|&&c| c == "game_loop").count(), 256);
     assert_eq!(calls.last(), Some(&"collect_garbage"));
-    assert_eq!(CURRENT.get(), 0x10);
+    assert_eq!(current_company().base(), 0x10);
 
     // SAFETY: Serialized by the fixture.
     unsafe { (*CORE.get()).frame_counter = 255 };
     raise("game_loop");
     assert_eq!(game_loop(std::ptr::null_mut()), Err(Raised));
     assert_eq!(take(), ["game_loop"]);
-    assert_eq!(CURRENT.get(), 0x10, "the backup restores on the raise");
+    assert_eq!(
+        current_company().base(),
+        0x10,
+        "the backup restores on the raise"
+    );
     reset_instance();
     assert_eq!(take(), ["instance_delete"]);
     assert!(instance().is_null());

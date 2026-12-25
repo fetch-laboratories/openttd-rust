@@ -156,29 +156,8 @@ pub(crate) const GROUND_VEHICLE: crate::ground_vehicle::Services =
     };
 
 /// `crate::vehicle::VehicleServices` with every callback unreachable.
-pub(crate) const VEHICLE: crate::vehicle::VehicleServices = crate::vehicle::VehicleServices {
-    base_viewport: unreachable1,
-    can_allocate: unreachable1,
-    delete_depot_highlight: unreachable1,
-    delete_group_highlight: unreachable1,
-    destroy: unreachable1,
-    engine_pool: std::ptr::null(),
-    get_image: unreachable1,
-    load_viewport: unreachable1,
-    maintenance: ptr::null(),
-    mark_all_viewports_dirty: unreachable1,
-    new_vehicle: unreachable1,
-    newgrf: unreachable0,
-    orders: unreachable0,
-    play_leave_station_sound: unreachable1,
-    play_sound: unreachable2,
-    play_vehicle_sound: unreachable2,
-    remove_from_viewport_hash: unreachable1,
-    show_newgrf_vehicle_error: unreachable5,
-    stop_global_follow: unreachable1,
-    update_delta: unreachable1,
-    visits: unreachable0,
-};
+pub(crate) const VEHICLE: crate::vehicle::VehicleServices =
+    crate::vehicle::VehicleServices::TEST_TABLE;
 
 /// `crate::road::Leaves` with every callback unreachable.
 pub(crate) const ROAD_LEAVES: crate::road::Leaves = crate::road::Leaves {
@@ -220,20 +199,15 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     type_availability: unreachable0,
     water_services: unreachable0,
     // Companies.
-    current_company: unreachable0,
     local_company: unreachable0,
     set_local_company_id: unreachable1,
     // Game state, read as values.
-    recession: unreachable0,
     revision: unreachable0,
-    tick_counter: unreachable0,
     // Map reads and writes.
     apply_foundation: unreachable2,
-    // Stations and waypoints.
+    // Pools.
     station_pool: NO_STATIONS,
-    // Towns.
-    // Vehicles.
-    vehicle_next: unreachable1,
+    vehicle_pool: NO_VEHICLES,
     // NewGRF files and callbacks.
     get_error_message_from_location_callback_result: unreachable6,
     sort_cargo_specs: unreachable2,
@@ -341,17 +315,16 @@ static EMPTY_POOL_BINDING: EmptyPoolBinding = EmptyPoolBinding(&raw const EMPTY_
 /// The tables' default company pool: no companies.
 pub(crate) const NO_COMPANIES: *const *const crate::pool::PoolDescriptor =
     &raw const EMPTY_POOL_BINDING.0;
+/// The tables' default vehicle pool: no vehicles, and room for some.
+pub(crate) const NO_VEHICLES: *const *const crate::pool::PoolDescriptor =
+    &raw const EMPTY_POOL_BINDING.0;
 /// The tables' default station pool: no stations.
 pub(crate) const NO_STATIONS: *const *const crate::pool::PoolDescriptor =
     &raw const EMPTY_POOL_BINDING.0;
 
 /// `crate::company::FinanceServices` with every callback unreachable.
-pub(crate) const FINANCE: crate::company::FinanceServices = crate::company::FinanceServices {
-    set_current_company: unreachable1,
-    networking: unreachable0,
-    pool: NO_COMPANIES,
-    invalidate_company_windows: unreachable1,
-};
+pub(crate) const FINANCE: crate::company::FinanceServices =
+    crate::company::FinanceServices::TEST_TABLE;
 
 /// `crate::landscape_cmd::LandscapeServices` with every callback unreachable.
 pub(crate) const LANDSCAPE: crate::landscape_cmd::LandscapeServices =
@@ -367,7 +340,6 @@ pub(crate) const LANDSCAPE: crate::landscape_cmd::LandscapeServices =
 pub(crate) const LANDSCAPE_TILES: crate::landscape_cmd::TileServices =
     crate::landscape_cmd::TileServices {
         industry_costs: ptr::null(),
-        industry_generation: ptr::null(),
         industry_policy: ptr::null(),
         owners: ptr::null(),
         trees: ptr::null(),
@@ -534,7 +506,7 @@ pub(crate) const NETWORK_CONNECTION: crate::network_connection::Services =
 pub(crate) const SETTINGS: crate::settings_table::Services = crate::settings_table::Services {
     clock: &CLOCK,
     company: &COMPANY,
-    engines: &crate::engine_loading::TEST_TABLE,
+    engines: &crate::engine_loading::Services::TEST_TABLE,
     schedule: &crate::linkgraph_schedule::TEST_TABLE,
     shared: &SHARED,
     transactions: &VEHICLE_TRANSACTION,
@@ -759,8 +731,6 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     vehicle_calendar_tables: unreachable0,
     window_tick: unreachable0,
 
-    company_begin: unreachable1,
-    company_restore: unreachable1,
     console_exception: unreachable1,
     desync_save: unreachable1,
     failed: unreachable1,
@@ -788,13 +758,12 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
 
 /// `crate::genworld::WorldServices` with every callback unreachable.
 pub(crate) const WORLD: crate::genworld::WorldServices = crate::genworld::WorldServices {
+    industry_generation: ptr::null(),
     engines: ptr::null(),
     industry: ptr::null(),
-    industry_generation: ptr::null(),
     landscape: ptr::null(),
     objects: ptr::null(),
     town: ptr::null(),
-    advance_tick: unreachable0,
     busy: unreachable1,
     close_windows: unreachable0,
     dedicated: unreachable0,
@@ -818,7 +787,6 @@ pub(crate) const WORLD: crate::genworld::WorldServices = crate::genworld::WorldS
     string_widths: unreachable0,
     unshow_error: unreachable0,
     callback: unreachable2,
-    company_valid: unreachable1,
     exception_kind: unreachable1,
     increase_progress: unreachable2,
     industry_begin: unreachable1,
@@ -828,7 +796,6 @@ pub(crate) const WORLD: crate::genworld::WorldServices = crate::genworld::WorldS
     landscape_end: unreachable1,
     object_begin: unreachable1,
     object_end: unreachable1,
-    restore_company: unreachable1,
     save: unreachable1,
     script_unwind: unreachable1,
     session_end: unreachable1,
@@ -836,7 +803,6 @@ pub(crate) const WORLD: crate::genworld::WorldServices = crate::genworld::WorldS
     set_progress: unreachable3,
     town_begin: unreachable1,
     town_end: unreachable1,
-    trash_company: unreachable1,
     tree_end: unreachable1,
 };
 
@@ -958,10 +924,7 @@ pub(crate) const VISITS: crate::vehicle::visits::Services = crate::vehicle::visi
 
 /// `crate::vehicle_transactions::rail::Services` with every callback unreachable.
 pub(crate) const RAIL_CONSTRUCTION: crate::vehicle_transactions::rail::Services =
-    crate::vehicle_transactions::rail::Services {
-        company_dirty: unreachable0,
-        depot_changed: unreachable1,
-    };
+    crate::vehicle_transactions::rail::Services::TEST_TABLE;
 
 /// `crate::vehicle_transactions::construct::Services` naming the refit table.
 pub(crate) const VEHICLE_CONSTRUCT: crate::vehicle_transactions::construct::Services =

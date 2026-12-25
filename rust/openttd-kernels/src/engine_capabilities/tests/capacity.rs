@@ -98,12 +98,6 @@ extern "C" fn groups() -> *const crate::newgrf_spritegroup::Services {
 extern "C" fn loading() -> *const crate::engine_loading::Services {
     LOADING.get()
 }
-extern "C" fn owner() -> u8 {
-    OWNER.base()
-}
-extern "C" fn can_allocate(_: usize) -> bool {
-    true
-}
 extern "C" fn new_vehicle(kind: VehicleType) -> VehicleRef {
     VEHICLES.with_borrow_mut(|calls| calls.push("new"));
     VehicleRef::of(crate::vehicle_base::VehicleRecord::new(
@@ -169,7 +163,6 @@ impl Fixture {
         crate::engine_loading::set_id(kind, LOCAL_PART, crate::newgrf::INVALID_GRFID, 0, PART);
         let pool = leak(engines).slot();
         let shared = leak(crate::services::Services {
-            current_company: owner,
             settings: leak(crate::settings_type::SettingAddresses {
                 dynamic_engines: leak(false),
                 ..crate::settings_type::SettingAddresses::NULL
@@ -177,7 +170,6 @@ impl Fixture {
             ..crate::test_tables::SHARED
         });
         let vehicles = leak(crate::vehicle::VehicleServices {
-            can_allocate,
             engine_pool: pool,
             new_vehicle,
             newgrf: resolver,
@@ -189,7 +181,10 @@ impl Fixture {
             pool,
             shared,
         });
-        LOADING.set(leak(crate::engine_loading::TEST_TABLE.with_shared(shared)));
+        crate::company_func::set_current_company(OWNER);
+        LOADING.set(leak(
+            crate::engine_loading::Services::TEST_TABLE.with_shared(shared),
+        ));
         RESOLVER.set(leak(
             crate::newgrf_vehicle::TEST_TABLE
                 .with_capabilities(s)

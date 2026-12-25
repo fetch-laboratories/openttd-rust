@@ -62,10 +62,9 @@ pub(in super::super) fn vehicle(index: usize) -> Option<VehicleRef> {
     })
 }
 
-/// `Vehicle::Iterate(from)` of the fixture pool.
-pub(in super::super) extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
-    let length = POOL.with_borrow(|pool| pool.as_ref().expect("fixture pool").slots_len());
-    (from as usize..length).find_map(vehicle)
+/// The descriptor slot of the fixture pool, as the shared table's pool member holds it.
+pub(in super::super) fn vehicle_pool() -> *const *const crate::pool::PoolDescriptor {
+    POOL.with_borrow(|pool| pool.as_ref().expect("fixture pool").descriptor_slot())
 }
 
 /// The vehicle and packet pools of one test; dropping it deletes the vehicles with the packets
@@ -100,7 +99,7 @@ impl Vehicles {
             }),
             shared: leak(Services {
                 sprite_groups: super::super::test_codec::test_sprite_groups,
-                vehicle_next,
+                vehicle_pool: vehicle_pool(),
                 ..crate::test_tables::SHARED
             }),
             ..codec.services()

@@ -13,7 +13,6 @@ struct OpenTTDDateAddresses {
 	bool *competitor_fired; ///< &_new_competitor_timeout.fired.
 	uint32_t *competitor_period; ///< &_new_competitor_timeout.period.value.
 	int32_t *load_check_current_date; ///< &_load_check_data.current_date.
-	uint64_t *tick_counter; ///< &TimerGameTick::counter.
 };
 
 #endif /* RUST_MISC_SL_TABLE_H */

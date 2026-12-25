@@ -11,6 +11,7 @@
 #include "blitter/base.hpp"
 #include "cargopacket.h"
 #include "company_base.h"
+#include "company_func.h"
 #include "company_manager_face.h"
 #include "economy_base.h"
 #include "roadstop_base.h"
@@ -150,10 +151,8 @@ static void Calls()
 		OpenTTDSharedServices shared{}; OpenTTDTownLeaves leaves{}; OpenTTDCommandCostServices costs{}; OpenTTDTownFoundingServices founding{};
 		leaves.shared = &shared; founding.shared = &shared; founding.growth = &leaves; founding.cost = &costs;
 		costs.error = [](OpenTTDCommandCost *cost, uint32_t error) noexcept { *reinterpret_cast<uint32_t *>(cost) = error; };
-		leaves.environment.editor = []() noexcept { return false; };
-		leaves.environment.freeform_edges = []() noexcept { return false; };
 		shared.utf8_length = [](const uint8_t *data, size_t size) noexcept -> size_t { CHECK(size == 1 && *data == 'x'); return size; };
-		shared.current_company = []() noexcept -> uint8_t { return UINT8_MAX; };
+		_current_company = CompanyID::Invalid();
 		const uint8_t style = 0, found_town = TF_CUSTOM_LAYOUT;
 		OpenTTDSettingAddresses settings{}; settings.town_name = &style; settings.found_town = &found_town; shared.settings = &settings;
 		/* TileXY(32, 32) on a 64x64 map is 32 tiles from every edge. */
