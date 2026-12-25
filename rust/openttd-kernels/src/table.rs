@@ -23,3 +23,4 @@ pub(crate) mod pricebase;
 pub(crate) mod railtypes;
 pub(crate) mod roadtypes;
 pub mod strings;
+pub(crate) mod unicode;

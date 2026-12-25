@@ -34,6 +34,8 @@ use crate::error::{WarningLevel, show_error_message};
 use crate::fileio_type::AbstractFileType;
 use crate::gamelog;
 use crate::genworld::WorldServices;
+use crate::gfx_func::load_string_width_table;
+use crate::gfx_type::FontSizes;
 use crate::industry::INDUSTRY_POOL;
 use crate::linkgraph_type::DistributionType;
 use crate::map_func::{Map, World};
@@ -1055,7 +1057,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
     /* Load the sprites */
     let world = a.world();
     crate::gfxinit::gfx_load_sprites();
-    (world.string_widths)();
+    load_string_width_table(FontSizes::REQUIRED);
 
     /* Copy temporary data to Engine pool */
     crate::saveload::engine_sl::copy_temp_engine_data(a.capabilities());
@@ -1997,7 +1999,7 @@ pub(crate) fn reload_newgrf_data(a: &Services) -> Result<(), &'static CStr> {
     let vs = a.vehicles();
     /* reload grf data */
     crate::gfxinit::gfx_load_sprites();
-    (a.world().string_widths)();
+    load_string_width_table(FontSizes::REQUIRED);
     recompute_prices();
     /* reload vehicles */
     a.reset_vehicle_hash();

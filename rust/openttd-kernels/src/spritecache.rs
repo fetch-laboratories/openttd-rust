@@ -25,7 +25,7 @@
 //! a sprite. The count can wrap below zero, and the next [`increase_sprite_lru`] then clears every
 //! sprite.
 
-use crate::blitter::{Blitter, BlitterKind, get_current_blitter};
+use crate::blitter::{Blitter, BlitterKind, blitter_of, get_current_blitter};
 use crate::debug::{debug, format};
 use crate::fileio_type::Subdirectory;
 use crate::game_state::GameState;
@@ -64,7 +64,8 @@ static SPRITE_CACHE_SIZE: GameState<u32> = GameState::new(4);
 /// `Box` may own the memory. The size of the allocation stands in front of the data, because an
 /// entry's `length` can be another one.
 #[repr(transparent)]
-struct SpriteData(*mut u8);
+#[derive(Debug)]
+pub(crate) struct SpriteData(*mut u8);
 
 impl SpriteData {
     /// The bytes in front of the data, which also are its alignment.
@@ -96,6 +97,11 @@ impl SpriteData {
 
     const fn is_null(&self) -> bool {
         self.0.is_null()
+    }
+
+    /// The sprite in the data, which lives as long as this does.
+    pub(crate) const fn sprite(&self) -> *const Sprite {
+        self.0.cast_const().cast()
     }
 }
 
@@ -1205,13 +1211,27 @@ fn handle_invalid_sprite_request(
     }
 }
 
-/// `UniquePtrSpriteAllocator` for the sprite cache.
+/// `UniquePtrSpriteAllocator`.
 struct CacheAllocation {
     data: SpriteData,
     size: usize,
 }
 
 impl CacheAllocation {
+    /// Nothing allocated.
+    const NONE: Self = Self {
+        data: SpriteData::NULL,
+        size: 0,
+    };
+
+    /// The allocator that fills this allocation, which may not move while an encoder has it.
+    fn allocator(&mut self) -> SpriteAllocator {
+        SpriteAllocator {
+            context: (&raw mut *self).cast(),
+            allocate: Self::allocate,
+        }
+    }
+
     /// `AllocatePtr` of the allocation at `context`; the sprite it had before is freed.
     #[expect(unsafe_code, reason = "a callback that fills its caller's allocation")]
     extern "C" fn allocate(context: *mut c_void, size: usize) -> *mut c_void {
@@ -1220,10 +1240,19 @@ impl CacheAllocation {
             size,
         };
         let data = allocation.data.0;
-        // SAFETY: `load_sprite` passes its live allocation, which it only uses afterwards.
+        // SAFETY: `allocator` names a live allocation, which its owner only uses afterwards.
         unsafe { *context.cast::<Self>() = allocation };
         data.cast()
     }
+}
+
+/// `BlitterFactory::GetCurrentBlitter()->Encode(sprite_type, sprite, allocator)` with a
+/// `UniquePtrSpriteAllocator`, whose data this returns.
+pub(crate) fn encode_sprite(sprite_type: SpriteType, sprite: &SpriteCollection) -> SpriteData {
+    let mut allocation = CacheAllocation::NONE;
+    let kind = get_current_blitter().expect("a blitter is selected before a glyph is made");
+    blitter_of(kind).encode(sprite_type, sprite, &mut allocation.allocator());
+    allocation.data
 }
 
 /// Load a sprite into its entry.
@@ -1236,15 +1265,8 @@ fn load_sprite(sprite: SpriteID, r#type: SpriteType) {
         let (file, file_pos, num) = with_entry(sprite, |sc| (sc.file, sc.file_pos, sc.length));
         read_recolour_sprite(SpriteFileRef::at(file), file_pos, num)
     } else {
-        let mut allocation = CacheAllocation {
-            data: SpriteData::NULL,
-            size: 0,
-        };
-        let mut allocator = SpriteAllocator {
-            context: (&raw mut allocation).cast(),
-            allocate: CacheAllocation::allocate,
-        };
-        read_sprite(sprite, r#type, &mut allocator, None);
+        let mut allocation = CacheAllocation::NONE;
+        read_sprite(sprite, r#type, &mut allocation.allocator(), None);
         allocation
     };
     with_cache(|cache| {

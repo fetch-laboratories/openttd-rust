@@ -157,6 +157,23 @@ pub(crate) fn current_language() -> Option<&'static LanguageMetadata> {
     unsafe { (*CURRENT_LANGUAGE.get()).as_ref() }
 }
 
+/// `_langpack`.
+///
+/// # Safety
+/// During `'a` no pack is read ([`read_language_pack`]).
+#[expect(unsafe_code, reason = "a borrow of the static")]
+pub(crate) unsafe fn langpack<'a>() -> &'a LoadedLanguagePack {
+    // SAFETY: The caller's contract, and the module's: accesses are serialized.
+    unsafe { &*LANGPACK.get() }
+}
+
+/// `_current_text_dir`.
+#[expect(unsafe_code, reason = "a load of the static")]
+pub(crate) fn current_text_dir() -> TextDirection {
+    // SAFETY: The module's contract.
+    unsafe { *CURRENT_TEXT_DIR.get() }
+}
+
 /// The ISO code of a valid header.
 pub(crate) fn isocode(header: &LanguagePackHeader) -> &CStr {
     CStr::from_bytes_until_nul(&header.isocode).expect("IsValid checks the ISO code's end")

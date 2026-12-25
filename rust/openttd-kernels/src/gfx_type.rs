@@ -1,5 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Shared graphics types and constants from `gfx_type.h`.
+use crate::services_assert::native_assert;
 use crate::zoom_type::ZoomLevel;
 
 /// The number of a sprite, without mapping bits and colourtables.
@@ -40,8 +41,50 @@ impl Support8bpp {
 pub struct FontSize(u8);
 crate::enum_type::impl_underlying!(FontSize, u8);
 impl FontSize {
+    /// Index of the normal font in the font tables.
+    pub const FS_NORMAL: Self = Self(0);
+    /// Index of the small font in the font tables.
+    pub const FS_SMALL: Self = Self(1);
+    /// Index of the large font in the font tables.
+    pub const FS_LARGE: Self = Self(2);
+    /// Index of the monospaced font in the font tables.
+    pub const FS_MONO: Self = Self(3);
     /// `FS_END`: one past the last font size.
     pub const FS_END: Self = Self(4);
+
+    /// The font size as an index into a table with an entry for each.
+    pub(crate) const fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+/// `FontSizes`.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FontSizes(u8);
+openttd_core::impl_enum_bitset!(FontSizes, FontSize, u8; EMPTY, from_element, set, test);
+impl FontSizes {
+    /// `FONTSIZES_REQUIRED`: mask of font sizes required to be present.
+    pub const REQUIRED: Self = Self::EMPTY
+        .set(FontSize::FS_NORMAL)
+        .set(FontSize::FS_SMALL)
+        .set(FontSize::FS_LARGE);
+    /// `FONTSIZES_ALL`: mask of all font sizes.
+    pub const ALL: Self = Self::REQUIRED.set(FontSize::FS_MONO);
+
+    /// The sizes in the set, in order.
+    pub(crate) fn iter(self) -> impl Iterator<Item = FontSize> {
+        (0..FontSize::FS_END.0)
+            .map(FontSize)
+            .filter(move |&fs| self.test(fs))
+    }
+}
+
+/// `FontSizeToName`.
+pub(crate) fn font_size_to_name(fs: FontSize) -> &'static str {
+    const SIZE_TO_NAME: [&str; FontSize::FS_END.index()] = ["medium", "small", "large", "mono"];
+    native_assert!(fs < FontSize::FS_END);
+    SIZE_TO_NAME[fs.index()]
 }
 
 /// Native `gfx_type.h::Colours`, retaining every underlying `u8` value.

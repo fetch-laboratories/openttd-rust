@@ -106,8 +106,13 @@ endif()
 
 include(AddCustomXXXTimestamp)
 
-# The Rust archive calls ICU's functions where the game does, so it is found first.
+# The Rust archive calls these libraries' functions where the game does, so they are found first.
 if(NOT OPTION_TOOLS_ONLY AND NOT OPTION_DEDICATED AND NOT WIN32 AND NOT APPLE)
+    find_package(Freetype)
+    if(Freetype_FOUND)
+        find_package(Fontconfig)
+    endif()
+    find_package(Harfbuzz)
     find_package(ICU OPTIONAL_COMPONENTS i18n uc)
 endif()
 
@@ -151,13 +156,8 @@ if(NOT OPTION_DEDICATED)
     else()
         find_package(Allegro)
         if(NOT APPLE)
-            find_package(Freetype)
             find_package(SDL2)
             find_package(Fluidsynth)
-            if(Freetype_FOUND)
-                find_package(Fontconfig)
-            endif()
-            find_package(Harfbuzz)
         endif()
     endif()
     find_package(OpusFile)

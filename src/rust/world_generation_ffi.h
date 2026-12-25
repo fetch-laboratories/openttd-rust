@@ -48,7 +48,6 @@ struct OpenTTDWorldServices {
 	void (*show_progress)() noexcept OPENTTD_SERVICE_DEFAULT(show_progress);
 	void (*show_windows)() noexcept OPENTTD_SERVICE_DEFAULT(show_windows);
 	void (*startup_companies)() noexcept OPENTTD_SERVICE_DEFAULT(startup_companies);
-	void (*string_widths)() noexcept OPENTTD_SERVICE_DEFAULT(string_widths);
 	void (*unshow_error)() noexcept OPENTTD_SERVICE_DEFAULT(unshow_error);
 
 	/* The frame's services, which catch into the frame or hold native storage for one phase. */
