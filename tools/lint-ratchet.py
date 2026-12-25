@@ -60,6 +60,13 @@ def compact(text: str) -> str:
     return " ".join(re.findall(r"\w+|[^\w\s]", text))
 
 
+# An item's keyword, not a longer word that starts with one (`mode`) nor the raw
+# identifier `r#mod`, and the header up to its body.
+RUST_ITEM = re.compile(
+    r"(?<!r#)\b((?:fn|mod|impl|trait|struct|enum)\b|macro_rules!)\s*([^;{}]*?)(?=[{;])"
+)
+
+
 @lru_cache(maxsize=512)
 def rust_items(path: str, text: str) -> tuple[str, list[tuple[int, int, str]]]:
     """Lexical named-item scopes, with balanced bodies and qualified impl names.
@@ -76,8 +83,7 @@ def rust_items(path: str, text: str) -> tuple[str, list[tuple[int, int, str]]]:
         elif stack:
             pairs[stack.pop()] = match.end()
     items = []
-    pattern = r"\b(fn|mod|impl|trait|struct|enum|macro_rules!)\s*([^;{}]*?)(?=[{;])"
-    for match in re.finditer(pattern, clean):
+    for match in RUST_ITEM.finditer(clean):
         opening = match.end()
         if opening not in pairs:
             continue
@@ -473,6 +479,31 @@ def reviewed_debt(
     return allowed
 
 
+def rekeyed(sites: dict[str, list[int]], base: str) -> dict[str, list[int]]:
+    """The merge base's rows under RUST_ITEM's keys. Before #1471 a longer word
+    was read as a keyword and a name (`mode` as `mod e`, `r#mod =` as `mod =`),
+    so a row keyed by such a word belongs to the item around it."""
+    invented = {}
+    for key in sites:
+        item = key.split(" | ")[1]
+        if found := re.fullmatch(
+            r"(.+)::(mod|enum|trait|struct|impl|fn) (\w+|=)", item
+        ):
+            invented[key] = found
+    texts = _git_blobs(base, {key.split(" | ")[0] for key in invented})
+    rows: dict[str, list[int]] = defaultdict(list)
+    for key, values in sites.items():
+        path = key.split(" | ")[0]
+        if (found := invented.get(key)) and path in texts:
+            _, keyword, rest = found.groups()
+            word = "r#mod" if rest == "=" else keyword + rest
+            names = item_names("clippy", path, base)
+            if found[0] not in names and re.search(rf"\b{word}\b", texts[path]):
+                key = key.replace(found[0], found[1], 1)
+        rows[key] = sorted(rows[key] + values)
+    return dict(rows)
+
+
 def debt_lints(revision: str) -> frozenset[str] | None:
     """The Clippy families the ratchet counted at a revision, or None."""
     try:
@@ -563,11 +594,14 @@ def main() -> int:
     kind = args.kind
     if ROOT == migration.ROOT:
         persist_masks(migration.COMMON_LOCAL / "growth-inputs")
+    path = f"migration/{kind}-debt.json"
     raw, version = (
-        (args.input.read_text(), VERSIONS[kind]) if args.input else collect(kind, ROOT)
+        # A replay does not say which version wrote it.
+        (args.input.read_text(), json.loads((ROOT / path).read_text())["version"])
+        if args.input
+        else collect(kind, ROOT)
     )
     rows = clippy_rows(raw, ROOT) if kind == "clippy" else ruff_rows(raw, ROOT)
-    path = f"migration/{kind}-debt.json"
     if args.initialize:
         (ROOT / path).write_text(
             dump_debt(
@@ -611,17 +645,21 @@ def main() -> int:
         kind,
         rows,
         collected(recorded["sites"]),
-        collected(previous["sites"]),
+        rekeyed(collected(previous["sites"]), base)
+        if kind == "clippy"
+        else collected(previous["sites"]),
         base,
     )
     if args.write and not measured:
-        recorded["sites"] = rows
+        recorded |= {"sites": rows, "version": version}
         (ROOT / path).write_text(dump_debt(recorded))
         print(f"recorded the measured debt in {path}")
         stored = []
     errors = measured + stored
-    if recorded["version"] != version or previous["version"] != version:
-        errors.append("compiler/linter version differs from the recorded inventory")
+    if recorded["version"] != version:
+        errors.append(
+            f"{path} records {recorded['version']}, not {version}; run with --write"
+        )
     for error in errors:
         print(error)
     print(f"{kind}: {sum(map(len, rows.values()))} diagnostics; {len(errors)} errors")

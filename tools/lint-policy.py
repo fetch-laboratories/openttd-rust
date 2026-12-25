@@ -120,6 +120,17 @@ def lint_level(value: object) -> str | None:
     return None
 
 
+def newer_release(before: object, after: object) -> bool:
+    """Whether a pinned toolchain moves to a newer release, whose debt the lint
+    ratchet then compares."""
+    versions = [
+        tuple(map(int, value.split(".")))
+        for value in (before, after)
+        if isinstance(value, str) and re.fullmatch(r"\d+\.\d+\.\d+", value)
+    ]
+    return len(versions) == 2 and versions[0] < versions[1]
+
+
 def permitted_change(key: str, before: object, after: object) -> bool:
     if (
         (key in RETIRED_THRESHOLDS and after is None)
@@ -158,7 +169,7 @@ def permitted_change(key: str, before: object, after: object) -> bool:
         "max-args",
         "max-statements",
     )
-    return (
+    return (key == "channel" and newer_release(before, after)) or (
         key in thresholds
         and isinstance(before, int)
         and isinstance(after, int)
