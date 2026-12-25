@@ -57,7 +57,8 @@ struct FcFontSet {
 
 // `services_constants.cpp` checks the same numbers against the library's header.
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
-const _: () = assert!(offset_of!(FcFontSet, nfont) == 0 && offset_of!(FcFontSet, fonts) == 8);
+const _: [(); 1] =
+    [(); (offset_of!(FcFontSet, nfont) == 0 && offset_of!(FcFontSet, fonts) == 8) as usize];
 
 #[expect(unsafe_code, reason = "the Fontconfig library's C functions")]
 unsafe extern "C" {

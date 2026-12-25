@@ -146,23 +146,30 @@ struct TtHeader {
 
 // `services_constants.cpp` checks the same numbers against the library's headers.
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
-const _: () = {
-    assert!(size_of::<BitmapSize>() == 32 && offset_of!(BitmapSize, height) == 0);
-    assert!(offset_of!(CharMapRec, platform_id) == 12 && offset_of!(CharMapRec, encoding_id) == 14);
-    assert!(offset_of!(Bitmap, rows) == 0 && offset_of!(Bitmap, width) == 4);
-    assert!(offset_of!(Bitmap, pitch) == 8 && offset_of!(Bitmap, buffer) == 16);
-    assert!(offset_of!(Bitmap, pixel_mode) == 26);
-    assert!(offset_of!(GlyphSlotRec, advance) == 128 && offset_of!(GlyphSlotRec, bitmap) == 152);
-    assert!(offset_of!(GlyphSlotRec, bitmap_left) == 192);
-    assert!(offset_of!(GlyphSlotRec, bitmap_top) == 196);
-    assert!(offset_of!(SizeRec, ascender) == 48 && offset_of!(SizeRec, descender) == 56);
-    assert!(offset_of!(FaceRec, family_name) == 40 && offset_of!(FaceRec, style_name) == 48);
-    assert!(offset_of!(FaceRec, num_fixed_sizes) == 56);
-    assert!(offset_of!(FaceRec, available_sizes) == 64);
-    assert!(offset_of!(FaceRec, num_charmaps) == 72 && offset_of!(FaceRec, charmaps) == 80);
-    assert!(offset_of!(FaceRec, glyph) == 152 && offset_of!(FaceRec, size) == 160);
-    assert!(offset_of!(TtHeader, lowest_rec_ppem) == 82);
-};
+const _: [(); 1] = [(); (size_of::<BitmapSize>() == 32
+    && offset_of!(BitmapSize, height) == 0
+    && offset_of!(CharMapRec, platform_id) == 12
+    && offset_of!(CharMapRec, encoding_id) == 14
+    && offset_of!(Bitmap, rows) == 0
+    && offset_of!(Bitmap, width) == 4
+    && offset_of!(Bitmap, pitch) == 8
+    && offset_of!(Bitmap, buffer) == 16
+    && offset_of!(Bitmap, pixel_mode) == 26
+    && offset_of!(GlyphSlotRec, advance) == 128
+    && offset_of!(GlyphSlotRec, bitmap) == 152
+    && offset_of!(GlyphSlotRec, bitmap_left) == 192
+    && offset_of!(GlyphSlotRec, bitmap_top) == 196
+    && offset_of!(SizeRec, ascender) == 48
+    && offset_of!(SizeRec, descender) == 56
+    && offset_of!(FaceRec, family_name) == 40
+    && offset_of!(FaceRec, style_name) == 48
+    && offset_of!(FaceRec, num_fixed_sizes) == 56
+    && offset_of!(FaceRec, available_sizes) == 64
+    && offset_of!(FaceRec, num_charmaps) == 72
+    && offset_of!(FaceRec, charmaps) == 80
+    && offset_of!(FaceRec, glyph) == 152
+    && offset_of!(FaceRec, size) == 160
+    && offset_of!(TtHeader, lowest_rec_ppem) == 82) as usize];
 
 #[expect(unsafe_code, reason = "the FreeType library's C functions")]
 unsafe extern "C" {
