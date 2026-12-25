@@ -72,11 +72,36 @@
     "kind": "growth",
     "counter": "tools_cpp",
     "added": {
-      "tools/simulation/fonts-console.cpp": 226
+      "tools/simulation/fonts-console.cpp": 219
     },
     "reason": "The console adapter of the scenario fonts, compiled into both games: measures, glyph IDs, widths and digests of glyph sprites for four fonts at five interface scales, and the search for a fallback font. No scenario printed a measure, a glyph or a font's name.",
     "existing_alternatives": "Drawing scenarios, which run with sprite fonts and show only what a screen holds; Rust tests, which link no FreeType and have no original to compare with.",
     "retirement_condition": "With the harness's last C++ console adapters.",
     "retiring_owner": "#736"
+  },
+  {
+    "kind": "growth",
+    "counter": "outside_cpp",
+    "added": {
+      "generated/abi-layout-fontcache.inc": 5,
+      "generated/abi-layout-strings.inc": 1,
+      "generated/abi-visit-OpenTTDFontServices.hpp": 13
+    },
+    "reason": "The generated layout checks of the font records and of the text lines, and the visitor that checks that the platform's font table is complete.",
+    "existing_alternatives": "None: generate-abi.py writes them for each shared record and service table.",
+    "retirement_condition": "With the records and the table they check.",
+    "retiring_owner": "#1448 (the windows and the platform fonts)"
+  },
+  {
+    "kind": "growth",
+    "counter": "tests_cpp",
+    "added": {
+      "src/tests/mock_environment.h": 1,
+      "src/tests/service_tables.cpp": 2
+    },
+    "reason": "The C++ window tests load the production sprite fonts in place of the deleted mock_fontcache.h, and the table check covers the font table on Windows, the one tested platform that binds it.",
+    "existing_alternatives": "A mock over the virtual font class, which is gone.",
+    "retirement_condition": "With the C++ tests that lay windows out, and with the C++ platform fonts.",
+    "retiring_owner": "#736 (the C++ tests); #1448 (the platform fonts)"
   }
 ]
