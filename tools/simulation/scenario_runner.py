@@ -144,19 +144,22 @@ def run_scenario(
             findings(result)[f"{mode}_end_moments"] = moments
             same_end = clean and moments[0] == moments[1]
             for role, run in runs.items():
+                if run["exit"] != 0:
+                    result["problems"].append(
+                        f"{mode}: {role} exited with {run['exit']}"
+                    )
+            for role, run in runs.items():
                 if run.get("sanitizer") is not None:
                     from .sanitizers import Findings
 
                     found = sanitizer_reports.setdefault(role, Findings())
                     for key, text in run["sanitizer"].reports.items():
                         found.add(key, text)
-                for module in hook_modules(scenario, "check"):
-                    cast(Check, module.check)(scenario, run, mode, role, result)
+                # A failed game lacks what its checks read; its exit is recorded.
+                if run["exit"] == 0:
+                    for module in hook_modules(scenario, "check"):
+                        cast(Check, module.check)(scenario, run, mode, role, result)
                 findings(result)[f"{mode}_{role}_seconds"] = run["seconds"]
-                if run["exit"] != 0:
-                    result["problems"].append(
-                        f"{mode}: {role} exited with {run['exit']}"
-                    )
                 # Cache-check mismatches are repaired before the next tick, so they
                 # never reach a save; any desync warning fails the scenario.
                 warning = next(
@@ -187,13 +190,12 @@ def run_scenario(
                         "fewer than the required periodic snapshots were written"
                     )
                 # Console output is invisible without a GUI, so confirm each
-                # setting line took effect in the first snapshot of both runs.
+                # setting line took effect in the first snapshot of both runs,
+                # which is the exit save where no periodic save is written.
                 # Values must be written as PATS stores them (numbers, not
                 # true/false or names), and only saved game settings qualify.
                 for role, run in runs.items():
-                    first = next(
-                        (p for p in run["snapshots"] if p.name != "exit.sav"), None
-                    )
+                    first = next(iter(run["snapshots"]), None)
                     if first is None:
                         continue
                     for line in scenario.get("console", []):
@@ -214,7 +216,7 @@ def run_scenario(
             findings(result)[f"{mode}_exit_compared"] = bool(all(exits))
             if all(exits):
                 compare(mode, "exit.sav")
-            if not same_end and all(exits):
+            if all(exits) and moments[0] != moments[1]:
                 result["problems"].append(
                     f"{mode}: runs ended at different moments: "
                     f"{moments[0]} vs {moments[1]}"

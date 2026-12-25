@@ -17,8 +17,8 @@ import statistics
 import sys
 import threading
 import time
-from collections.abc import Callable
-from contextlib import AbstractContextManager
+from collections.abc import Callable, Generator
+from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from types import ModuleType
 from typing import Any, NamedTuple, NoReturn, cast
@@ -36,6 +36,8 @@ HEAVY = set(
     "as cargo cc1 cc1plus ccache clang clang++ cmake collect2 g++ gcc gmake ld "
     "ld.bfd ld.gold ld.lld lld lto1 make mold ninja rustc rustfmt valgrind".split()
 )
+# Signals that end a process at once by default, with no `finally`.
+STOPS = (signal.SIGTERM, signal.SIGHUP)
 
 
 def speed_scenarios() -> list[core.Scenario]:
@@ -329,11 +331,11 @@ class Hold:
         }
         for pid, row in other.items():
             if row["uid"] == os.getuid():  # Other users' processes stay recorded.
+                self.stopped.add(pid)  # First: a signal may end this scan.
                 try:
                     os.kill(pid, signal.SIGSTOP)
-                    self.stopped.add(pid)
                 except ProcessLookupError:
-                    pass
+                    self.stopped.discard(pid)
         busy = {
             pid: [row["comm"], round(cpu, 3), ours(pid)]
             for pid, row in table.items()
@@ -386,6 +388,31 @@ class Hold:
         print(f"Released {len(self.stopped)} held processes", flush=True)
         if self.error is not None:
             raise RuntimeError("speed-pass process observation failed") from self.error
+
+
+@contextmanager
+def stops_raise() -> Generator[None, None, None]:
+    """Turn a stop from outside into SystemExit, so that a `finally` still
+    releases the held processes. Later stops are ignored while it does; one
+    this process was started to ignore (`nohup`) stays ignored."""
+
+    def stop(number: int, _frame: object) -> NoReturn:
+        for each in previous:
+            signal.signal(each, signal.SIG_IGN)
+        raise SystemExit(128 + number)
+
+    previous = {
+        number: handler
+        for number in STOPS
+        if (handler := signal.getsignal(number)) != signal.SIG_IGN
+    }
+    for number in previous:
+        signal.signal(number, stop)
+    try:
+        yield
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
 
 
 def collection_lock(migration: ModuleType) -> AbstractContextManager[None]:
@@ -460,16 +487,18 @@ def collect_games(
                     )
     hold = Hold(out / "observations.jsonl")
     runs: dict[tuple[int, str, int, str], core.Executed] = {}
-    try:
-        hold.start()
-        for group in range(GROUPS):
-            for scenario in scenarios:
-                for pair in range(PAIRS):
-                    for role in ROLES[:: 1 - 2 * ((group + pair) % 2)]:
-                        key = group, scenario["name"], pair, role
-                        runs[key] = core.execute_game(plans[key])
-    finally:
-        hold.release()  # The final timed game exits before any output is decoded.
+    with stops_raise():
+        try:
+            hold.start()
+            for group in range(GROUPS):
+                for scenario in scenarios:
+                    for pair in range(PAIRS):
+                        for role in ROLES[:: 1 - 2 * ((group + pair) % 2)]:
+                            key = group, scenario["name"], pair, role
+                            runs[key] = core.execute_game(plans[key])
+        finally:
+            # The final timed game exits before any output is decoded.
+            hold.release()
     for group in range(GROUPS):
         results = []
         for scenario in scenarios:

@@ -151,5 +151,6 @@ def check(
             }
         )
         return  # Failing runs keep both images.
+    # Coverage hands the reference run to both roles, so they share one image.
     reference.unlink()
-    path.unlink()
+    path.unlink(missing_ok=True)

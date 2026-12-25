@@ -50,7 +50,7 @@ def scenarios(soak: bool) -> list[Scenario]:
             "ticks": 148,
             "console": [
                 f"setting difficulty.vehicle_breakdowns {breakdowns}",
-                "setting order.no_servicing_if_no_breakdowns false",
+                "setting order.no_servicing_if_no_breakdowns 0",
                 "unpause",
             ],
         }

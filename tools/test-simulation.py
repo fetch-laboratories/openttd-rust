@@ -10,6 +10,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
@@ -394,6 +395,82 @@ class SimulationDeterminismTests(unittest.TestCase):
             [d["snapshot"] for d in result["differences"]],
             ["snapshots/log", "plain/log"],
         )
+
+    def test_a_failed_game_is_reported_by_its_exit_and_its_checks_are_skipped(
+        self,
+    ) -> None:
+        checked: list[str] = []
+
+        def check(
+            scenario: simulate.Scenario,
+            run: dict[str, Any],
+            mode: str,
+            role: str,
+            _: object,
+        ) -> None:
+            checked.append(role)
+            run["snapshots"][-1]
+
+        for saves, problems in (
+            # The game saved, then failed as it shut down: both ended together.
+            (["exit.sav"], ["snapshots: candidate exited with 139"]),
+            (
+                [],
+                [
+                    "snapshots: candidate exited with 139",
+                    "snapshots: an exit save is missing",
+                ],
+            ),
+        ):
+
+            def run(
+                scenario: object,
+                binary: object,
+                build: object,
+                folder: Path,
+                *args: object,
+                saves: list[str] = saves,
+                **kwargs: object,
+            ) -> dict[str, Any]:
+                failed = folder.name == "candidate"
+                return {
+                    "exit": 139 if failed else 0,
+                    "seconds": 0,
+                    "snapshots": [
+                        folder / name for name in (saves if failed else ["exit.sav"])
+                    ],
+                    "log": [],
+                    "stdout": b"",
+                }
+
+            checked.clear()
+            with (
+                self.subTest(saves=saves),
+                patch.object(registry, "scenario_modules", return_value=[]),
+                patch.object(
+                    scenario_runner,
+                    "hook_modules",
+                    lambda _, hook: [SimpleNamespace(check=check)] * (hook == "check"),
+                ),
+                patch.object(scenario_runner, "run_game", side_effect=run),
+                patch.object(scenario_runner, "save_moment", return_value=(1, 0, 74)),
+                patch.object(scenario_runner, "compare_saves", return_value=[]),
+            ):
+                nothing = cast(dict[str, Path], dict.fromkeys(simulate.ROLES))
+                scenario = {"name": "fails", "short_checkpoint": True, "ticks": 1}
+                result = simulate.run_scenario(
+                    cast(simulate.Scenario, scenario),
+                    nothing,
+                    nothing,
+                    Path("unused"),
+                    20,
+                    10,
+                    {},
+                )
+            self.assertFalse(result["passed"])
+            found = [p for p in result["problems"] if p.startswith("snapshots: ")]
+            self.assertEqual(found, problems)
+            self.assertEqual(checked, ["reference"] * 2)
 
     @unittest.skipUnless(sys.platform == "linux", "Linux child resource policy")
     def test_launcher_denies_threads_without_changing_parent_limit(self) -> None:
@@ -1062,13 +1139,29 @@ class ContinuedRunTests(unittest.TestCase):
             lines.append(line)
             stopped.set()
 
+        watched: list[tuple[continuation.RunDirectory, float]] = []
+        watch = continuation.RunDirectory.watch
+
         def wait() -> None:
+            """The deadline passes while b runs and a's result is saved."""
             if len(self.ran) == 2:
-                self.assertTrue(stopped.wait(5))
+                [(run, deadline)] = watched
+                limit = time.monotonic() + 60
+                while len(run.done()) < 1 and time.monotonic() < limit:
+                    time.sleep(0.01)
+                watch(run, deadline)
+                self.assertTrue(stopped.wait(60))
 
         self.during = wait
-        with patch.object(continuation, "stop", stop):
-            self.main(f"--deadline={time.time() + 0.5:.3f}")
+        with (
+            patch.object(continuation, "stop", stop),
+            patch.object(
+                continuation.RunDirectory,
+                "watch",
+                lambda run, deadline: watched.append((run, deadline)),
+            ),
+        ):
+            self.main(f"--deadline={time.time():.3f}")
         self.assertEqual(lines, ["Unfinished: 4 scenarios"])
 
     def test_run_dir_refuses_profiles_benchmarks_and_fixtures(self) -> None:
@@ -2777,6 +2870,64 @@ class SpeedPassTests(unittest.TestCase):
                     hold.release()
             kill.assert_called_once_with(123, speed.signal.SIGCONT)
 
+    @unittest.skipUnless(sys.platform == "linux", "Linux process states")
+    def test_a_stop_from_outside_releases_the_held_processes(self) -> None:
+        """The real collector, whose first timed game never ends, holds one
+        harmless process; the stop must leave that process running."""
+        code = (
+            "import signal, sys, time\n"
+            "signal.signal(signal.SIGHUP, signal.SIG_DFL)  # nohup's is kept\n"
+            "from pathlib import Path\n"
+            "from simulation import core, speed\n"
+            "held = int(sys.argv[2])\n"
+            "real = speed.processes\n"
+            "speed.processes = lambda: {\n"
+            "    pid: dict(row, comm='cc1' if pid == held else 'other')\n"
+            "    for pid, row in real().items()\n"
+            "}\n"
+            "core.prepare_game = lambda *args, **kwargs: None\n"
+            "def play(plan):\n"
+            "    print('playing', flush=True)\n"
+            "    time.sleep(600)\n"
+            "core.execute_game = play\n"
+            "roles = {role: Path(role) for role in speed.ROLES}\n"
+            "speed.collect_games(Path(sys.argv[1]), [{'name': 'a'}], roles, roles, {})\n"
+        )
+
+        def stopped(pid: int, expected: bool) -> bool:
+            """Whether the process gets there; a signal takes a moment to act."""
+            limit = time.monotonic() + 60
+            while time.monotonic() < limit:
+                stat = Path(f"/proc/{pid}/stat").read_text()
+                if (stat[stat.rindex(")") + 2] == "T") == expected:
+                    return True
+                time.sleep(0.01)
+            return False
+
+        for number in (signal.SIGTERM, signal.SIGHUP):
+            with (
+                self.subTest(signal=number),
+                tempfile.TemporaryDirectory() as directory,
+                subprocess.Popen(["sleep", "600"]) as held,
+                subprocess.Popen(
+                    [sys.executable, "-c", code, directory, str(held.pid)],
+                    env=dict(os.environ, PYTHONPATH=str(Path(__file__).parent)),
+                    stdout=subprocess.PIPE,
+                    text=True,
+                ) as collector,
+            ):
+                try:
+                    assert collector.stdout is not None
+                    self.assertEqual(collector.stdout.readline(), "playing\n")
+                    self.assertTrue(stopped(held.pid, True))
+                    collector.send_signal(number)
+                    self.assertEqual(collector.wait(60), 128 + number)
+                    self.assertIn("Released 1 held", collector.stdout.read())
+                    self.assertTrue(stopped(held.pid, False))
+                finally:
+                    collector.kill()
+                    held.kill()
+
     def test_anchor_is_median_of_group_medians(self) -> None:
         from simulation import speed
 
@@ -3318,6 +3469,13 @@ class DrawingWorkloadTests(unittest.TestCase):
                 self.assertEqual(not result["differences"], equal)
                 self.assertEqual(image.exists(), not equal)
             self.assertEqual(result["differences"][0]["element"], "26")
+            # `coverage` hands the one reference run to both roles.
+            result = dict(differences=[])
+            for role in ("reference", "candidate"):
+                run = dict(dir=root / "reference")
+                drawing.check(scenario, run, "plain", role, result)
+            self.assertEqual(result["differences"], [])
+            self.assertFalse((root / "reference/screenshot/drawing.bmp").exists())
             image.unlink()
             with self.assertRaisesRegex(RuntimeError, "candidate wrote screenshots"):
                 drawing.check(
@@ -4538,6 +4696,33 @@ class ConsoleSettingTests(unittest.TestCase):
             result["problems"],
         )
         self.assertEqual(len(self.launched), 4)
+
+    def test_a_setting_is_checked_in_the_exit_save_without_a_periodic_one(
+        self,
+    ) -> None:
+        self.periodic = False
+        for saved, problems in (
+            (1, []),
+            (
+                0,
+                [
+                    f"{role}: difficulty.disasters is 0, not 1, in exit.sav"
+                    for role in simulate.ROLES
+                ],
+            ),
+        ):
+            with (
+                self.subTest(saved=saved),
+                patch.object(
+                    scenario_runner,
+                    "decode_element",
+                    lambda chunk, element, saved=saved: {"difficulty.disasters": saved},
+                ),
+            ):
+                result = self.run_lines(
+                    ["setting difficulty.disasters 1"], preparation=False
+                )
+                self.assertEqual(result["problems"], problems)
 
     def test_the_tables_give_each_entry_its_full_name_and_flag(self) -> None:
         self.assertEqual(
