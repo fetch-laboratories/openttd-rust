@@ -502,6 +502,7 @@ fn install_with(not_reached: crate::services_assert::NotReached) -> InstallGuard
         .set(crate::command_type::CommandPauseLevel::NoActions);
     let shared: &'static _ = Box::leak(Box::new(crate::services::Services {
         command_post,
+        init_thread,
         map: crate::map_func::fixture::statics(),
         not_reached,
         station_pool: leak(TestStations::new()).slot(),
@@ -519,7 +520,6 @@ fn install_with(not_reached: crate::services_assert::NotReached) -> InstallGuard
     });
     let schedule: &'static Services = leak(Services {
         graphs,
-        init_thread,
         links: leak(crate::station_service::Links {
             graphs,
             ..crate::test_tables::STATION_LINKS

@@ -212,6 +212,7 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     sound_entries_relocate: unreachable3,
     sprite_groups: unreachable0,
     // Native library operations.
+    init_thread: unreachable1,
     kdtree_partition: unreachable2,
     network_client_info: unreachable1,
     string_data: unreachable2,

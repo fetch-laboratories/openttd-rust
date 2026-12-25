@@ -30,10 +30,6 @@ crate::abi::service_table! {
     "OpenTTDScheduleServices" ["linkgraph_schedule"] => pub struct Services {
         /// The live link graphs' table.
         pub(crate) graphs: *const live::Services = &crate::test_tables::LINK_GRAPHS,
-        /// `SetCurrentThreadName(name)`, then `CrashLog::InitThread()`: `StartNewThread`'s first
-        /// statements on the new thread. Growth record: the platform's thread leaves, which
-        /// retire with #1523.
-        pub(crate) init_thread: extern "C" fn(crate::services::ByteSpan),
         /// `GetSaveLoadFromSettingTable(_linkgraph_settings, saveloads)` into a vector the leaf
         /// builds on its first call and keeps: the span of the settings rows of
         /// `GetLinkGraphJobDesc`. Growth record: retires with the settings tables' owner (#1321).
@@ -130,7 +126,7 @@ fn spawn_thread(s: &Services, job: *mut Job) {
         job,
         shared: s.shared,
     };
-    if let Some(thread) = start_new_thread(s.init_thread, "ottd:linkgraph", move || worker.run()) {
+    if let Some(thread) = start_new_thread(s.shared, "ottd:linkgraph", move || worker.run()) {
         Job::set_thread(job, thread);
     } else {
         /* Of course this will hang a bit.

@@ -8,7 +8,7 @@
 //! `thread.h`: base of all threads.
 
 use crate::debug::debug;
-use crate::services::ByteSpan;
+use crate::services::{ByteSpan, Services};
 use std::thread::{Builder, JoinHandle};
 
 /// The stack of a new thread: what Linux gives a `std::thread` by default. Rust's own default
@@ -16,26 +16,26 @@ use std::thread::{Builder, JoinHandle};
 const STACK_SIZE: usize = 8 * 1024 * 1024;
 
 /// `StartNewThread`: start a new thread, named `name`, that runs `body`. Returns its handle, or
-/// `None` if the system starts no thread. `init_thread` is `SetCurrentThreadName(name)`, then
-/// `CrashLog::InitThread()`, for the new thread to call.
+/// `None` if the system starts no thread.
 ///
 /// The original's thread first waits until its creator has stored the `std::thread`. `body`
 /// cannot reach the handle returned here, so nothing waits.
 pub(crate) fn start_new_thread(
-    init_thread: extern "C" fn(ByteSpan),
+    shared: &Services,
     name: &'static str,
     body: impl FnOnce() + Send + 'static,
 ) -> Option<JoinHandle<()>> {
-    start_with_stack(STACK_SIZE, init_thread, name, body)
+    start_with_stack(STACK_SIZE, shared, name, body)
 }
 
 /// [`start_new_thread`] with a stack of `stack_size` bytes.
 fn start_with_stack(
     stack_size: usize,
-    init_thread: extern "C" fn(ByteSpan),
+    shared: &Services,
     name: &'static str,
     body: impl FnOnce() + Send + 'static,
 ) -> Option<JoinHandle<()>> {
+    let init_thread = shared.init_thread;
     let started = Builder::new().stack_size(stack_size).spawn(move || {
         init_thread(ByteSpan::of(name.as_bytes()));
         /* Call user function with the given arguments. */
@@ -57,6 +57,11 @@ mod tests {
     use std::sync::Mutex;
     use std::thread::{ThreadId, current};
 
+    const SHARED: Services = Services {
+        init_thread,
+        ..crate::test_tables::SHARED
+    };
+
     /// What ran, on which thread; the threads share it.
     static RAN: Mutex<Vec<(String, ThreadId)>> = Mutex::new(Vec::new());
 
@@ -75,7 +80,7 @@ mod tests {
     #[test]
     fn a_thread_is_initialised_with_its_name_before_its_body_runs() {
         let thread =
-            start_new_thread(init_thread, "ottd:test", || ran("body")).expect("a thread starts");
+            start_new_thread(&SHARED, "ottd:test", || ran("body")).expect("a thread starts");
         let id = thread.thread().id();
         assert_ne!(id, current().id());
         thread.join().expect("the body returns");
@@ -88,8 +93,7 @@ mod tests {
     /// No system has half the address space for a stack.
     #[test]
     fn a_thread_the_system_refuses_runs_nothing() {
-        let refused =
-            start_with_stack(usize::MAX / 2 + 1, init_thread, "ottd:test", || ran("body"));
+        let refused = start_with_stack(usize::MAX / 2 + 1, &SHARED, "ottd:test", || ran("body"));
         assert!(refused.is_none());
         assert!(RAN.lock().expect("no recorder panics").is_empty());
     }

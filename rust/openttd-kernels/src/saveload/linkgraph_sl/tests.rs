@@ -137,9 +137,11 @@ impl Pools {
         ALLOCATIONS.set(0);
         let schedule = leak(Services {
             graphs,
-            init_thread,
             linkgraph_settings: no_settings,
-            shared: leak(*shared),
+            shared: leak(crate::services::Services {
+                init_thread,
+                ..*shared
+            }),
             ..Services::TEST_TABLE
         });
         Self { schedule }

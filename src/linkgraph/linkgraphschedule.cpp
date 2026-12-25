@@ -19,7 +19,6 @@
 #include "../saveload/saveload.h"
 #include "../settings_internal.h"
 #include "../settings_table.h"
-#include "../thread.h"
 
 #include "../safeguards.h"
 
@@ -43,10 +42,6 @@ static_assert(StationID::Invalid().base() == UINT16_MAX);
 static_assert(Ticks::DAY_TICKS == 74);
 const OpenTTDScheduleServices LinkGraphSchedule::services = {
 	.graphs = &GetRustLiveGraphServices(),
-	.init_thread = +[](OpenTTDByteSpan name) noexcept {
-		SetCurrentThreadName(std::string{RustByteSpanView(name)});
-		CrashLog::InitThread();
-	},
 	.linkgraph_settings = +[](OpenTTDSaveLoadTable *table) noexcept {
 		/* GetLinkGraphJobDesc's settings rows, built on the first call and kept. */
 		static std::vector<SaveLoad> saveloads;
