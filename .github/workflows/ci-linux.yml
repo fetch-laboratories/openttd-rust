@@ -34,6 +34,8 @@ jobs:
     # CI_LINUX_PLATFORM is unset (falls back to free ubuntu-24.04). All Linux
     # flavours now use ccache with PCH disabled.
     runs-on: ${{ inputs.compiler == 'clang' && vars.CI_LINUX_PLATFORM || 'ubuntu-24.04' }}
+    # The longest passing run took 18 minutes; GitHub's own limit is six hours.
+    timeout-minutes: 40
     env:
       CC: ${{ inputs.compiler }}
       CXX: ${{ inputs.cxxcompiler }}
