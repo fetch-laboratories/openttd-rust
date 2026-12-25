@@ -241,6 +241,66 @@ class DebtTests(unittest.TestCase):
         b = LINT.rust_site("x.rs", text, text.rindex("fn run"), "too_many_arguments")
         self.assertNotEqual(a, b)
 
+    def test_a_longer_word_or_raw_identifier_starts_no_rust_item(self) -> None:
+        text = (
+            "fn switch(mode: u8) {\n"
+            "    let r#mod = 1;\n"
+            "    for x in y.iter().enumerate() { a(); }\n"
+            "    match mode { 0 => { b(); } _ => structure { fnord: c() } }\n"
+            "}\n"
+            "impl<T> A<T> { fn run() { d(); } }\n"
+            "macro_rules! names { () => { e(); } }\n"
+            "mod inner { enum E { F } }\n"
+        )
+        _, found = LINT.rust_items("words.rs", text)
+        self.assertEqual(
+            [name for _, _, name in found],
+            [
+                "fn switch",
+                "impl < T > A < T >",
+                "impl < T > A < T >::fn run",
+                "macro_rules! names",
+                "mod inner",
+                "mod inner::enum E",
+            ],
+        )
+
+    def test_a_base_row_keyed_by_a_longer_word_joins_the_item_around_it(self) -> None:
+        def key(item: str) -> str:
+            return f"rust/a.rs | {item} | undocumented_unsafe_blocks | {LINT.ITEM}"
+
+        text = "fn run(mode: u8) { match mode { _ => {} } let r#mod = 1; }\nmod m {}\n"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            initialize(root, {"rust/a.rs": text})
+            LINT.item_names.cache_clear()
+            with (
+                patch.object(LINT, "ROOT", root),
+                patch.object(LINT, "git", partial(git, cwd=root)),
+            ):
+                rows = LINT.rekeyed(
+                    {
+                        key("fn run"): [1],
+                        key("fn run::mod e"): [1, 1],
+                        key("fn run::mod ="): [1],
+                        # Rows of items the base lacks stay stale rows.
+                        key("fn run::mod gone"): [1],
+                        key("fn run::enum erate"): [1],
+                        key("mod m"): [1],
+                    },
+                    "HEAD",
+                )
+            LINT.item_names.cache_clear()
+        self.assertEqual(
+            rows,
+            {
+                key("fn run"): [1] * 4,
+                key("fn run::mod gone"): [1],
+                key("fn run::enum erate"): [1],
+                key("mod m"): [1],
+            },
+        )
+
     def test_clippy_deduplicates_targets_but_preserves_two_sites(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1758,6 +1818,39 @@ class CarryTests(unittest.TestCase):
             recorded = json.loads((root / "migration/clippy-debt.json").read_text())
             self.assertEqual(recorded["sites"], {site: [8]})
 
+    def test_a_newer_linter_passes_once_its_version_is_recorded(self) -> None:
+        debt = {"schema": 1, "inventory_head": "x", "sites": {}}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            ledger = root / "migration/ruff-debt.json"
+            initialize(
+                root,
+                {"migration/ruff-debt.json": json.dumps(debt | {"version": "ruff 1"})},
+            )
+            base = git("rev-parse", "HEAD", cwd=root).strip()
+            replay = root / "ruff.json"
+            replay.write_text("[]")
+
+            def check(*extra: str) -> tuple[int, str]:
+                output = io.StringIO()
+                with (
+                    patch.object(LINT, "ROOT", root),
+                    patch.object(LINT, "git", partial(git, cwd=root)),
+                    patch.object(LINT, "collect", return_value=("[]", "ruff 2")),
+                    patch("sys.argv", ["", "ruff", "--base-ref", base, *extra]),
+                    contextlib.redirect_stdout(output),
+                ):
+                    return LINT.main(), output.getvalue()
+
+            code, output = check()
+            self.assertEqual(code, 1)
+            self.assertIn("records ruff 1, not ruff 2; run with --write", output)
+            # A replay carries no version to compare.
+            self.assertEqual(check("--input", str(replay))[0], 0)
+            self.assertEqual(check("--write")[0], 0)
+            self.assertEqual(json.loads(ledger.read_text())["version"], "ruff 2")
+            self.assertEqual(check()[0], 0)
+
     def test_only_a_newly_counted_family_starts_from_its_recorded_rows(self) -> None:
         """#891: the family a change adds to CLIPPY_DEBT_LINTS is admitted from
         its recorded first inventory; existing families keep the base allowance."""
@@ -2660,6 +2753,18 @@ class RetiredThresholdTests(unittest.TestCase):
         self.assertTrue(POLICY.permitted_change(key, macros[:1], macros))
         self.assertFalse(POLICY.permitted_change(key, macros, macros[:1]))
         self.assertFalse(POLICY.permitted_change(key, macros, None))
+
+    def test_the_toolchain_may_only_move_to_a_newer_release(self) -> None:
+        for before, after, allowed in (
+            ("1.99.0", "1.100.0", True),
+            ("1.99.0", "1.98.0", False),
+            ("1.99.0", "nightly", False),
+            ("1.99.0", None, False),
+        ):
+            with self.subTest(after=after):
+                self.assertEqual(
+                    POLICY.permitted_change("channel", before, after), allowed
+                )
 
     def test_a_new_crate_may_adopt_the_workspace_lints(self) -> None:
         self.assertFalse(
