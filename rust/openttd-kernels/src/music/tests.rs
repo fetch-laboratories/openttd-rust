@@ -22,6 +22,11 @@ fn cat(songs: &[(&[u8], &[u8])]) -> Vec<u8> {
     [table, entries].concat()
 }
 
+/// The text with the path separators of the system, as in the files of a set made for it.
+fn native(text: &str) -> String {
+    text.replace('/', std::path::MAIN_SEPARATOR_STR)
+}
+
 /// The set of a `.obm` file in the folder `sub`, with `songs` as entries of `[files]`, whose
 /// other files are left out, and `rest` as its further groups.
 fn music_set(dir: &TestDir, songs: &[(&str, &str)], rest: &str) -> Option<Box<MusicSet>> {
@@ -38,10 +43,10 @@ fn music_set(dir: &TestDir, songs: &[(&str, &str)], rest: &str) -> Option<Box<Mu
     for (_, song) in songs {
         text.extend([*song, " = 00000000000000000000000000000000\n"]);
     }
-    dir.write("gm/sub/set.obm", (text + rest).as_bytes());
-    let ini = IniLoadFile::from_disk(b"sub/set.obm", Subdirectory::OLD_GM_DIR);
+    dir.write("gm/sub/set.obm", native(&(text + rest)).as_bytes());
+    let ini = IniLoadFile::from_disk(native("sub/set.obm").as_bytes(), Subdirectory::OLD_GM_DIR);
     let mut set = Box::new(MusicSet::new());
-    let filled = set.fill_set_details(&ini, b"sub/", b"set.obm");
+    let filled = set.fill_set_details(&ini, native("sub/").as_bytes(), b"set.obm");
     filled.then_some(set)
 }
 
@@ -77,7 +82,10 @@ fn songs_are_numbered_named_and_trimmed() {
     assert_eq!(song(&set, 5), (String::new(), 0, 0, 0));
     assert_eq!(song(&set, 12), ("Third".into(), 3, 7, -1));
     assert_eq!(song(&set, 30), ("Fourth".into(), 4, 0, 0));
-    assert_eq!(set.songinfo[4].filename.as_slice(), b"sub/deep/b.mid");
+    assert_eq!(
+        set.songinfo[4].filename.as_slice(),
+        native("sub/deep/b.mid").as_bytes()
+    );
 
     // The theme is track 0 and takes no number.
     let with_theme = [&[("theme", "theme.mid")], &songs[..]].concat();
