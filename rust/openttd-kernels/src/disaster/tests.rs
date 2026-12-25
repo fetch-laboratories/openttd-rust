@@ -518,11 +518,8 @@ fn daily_timer_counts_down_then_starts_a_disaster_of_the_year() {
         assert_eq!(daily(services, 1).1, 2, "year {year}");
         // The refused request withdraws the credit.
         // SAFETY: As above.
-        assert_eq!(
-            unsafe { (*vehicles.descriptor()).checked },
-            0,
-            "year {year}"
-        );
+        let checked = unsafe { (*vehicles.descriptor()).checked };
+        assert_eq!(checked, 0, "year {year}");
     }
 
     // Industry 7, of type 0 at tile 0, is town 3's.
