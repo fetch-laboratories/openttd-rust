@@ -10,6 +10,4 @@ add_files(
     game_instance.hpp
     game_scanner.cpp
     game_scanner.hpp
-    game_text.cpp
-    game_text.hpp
 )

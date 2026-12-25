@@ -340,6 +340,8 @@
   "script-discovery-reload",
   "script-host-generated",
   "script-host-reload",
+  "script-host-strings",
+  "script-host-strings-error",
   "script-infrastructure-tile",
   "script-infrastructure-tile-arctic",
   "script-infrastructure-tile-tropic",

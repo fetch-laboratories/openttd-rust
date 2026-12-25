@@ -25,6 +25,7 @@ enum {
 	OPENTTD_RUST_SL_OK = 0,
 	OPENTTD_RUST_SL_CORRUPT = 1, ///< Corrupt savegame; see openttd_rust_saveload_error_message.
 	OPENTTD_RUST_SL_NATIVE = 2, ///< A native frame caught an exception and keeps it.
+	OPENTTD_RUST_SL_EXCEPTION = 3, ///< Raise a plain std::exception, without SlError.
 };
 
 /** Codec state shared in place; native code reads and writes it under the codec's serialization. */
@@ -82,8 +83,6 @@ OpenTTDRustSaveLoadStatus openttd_rust_saveload_iterate_array(const OpenTTDSaveL
 int64_t openttd_rust_saveload_read_value(const OpenTTDSaveLoadServices *services, const void *ptr, uint32_t conv);
 OpenTTDRustSaveLoadStatus openttd_rust_saveload_write_value(const OpenTTDSaveLoadServices *services, void *ptr, uint32_t conv, int64_t val);
 OpenTTDRustSaveLoadStatus openttd_rust_saveload_copy(const OpenTTDSaveLoadServices *services, void *object, size_t length, uint32_t conv);
-void openttd_rust_saveload_set_struct_list_length(const OpenTTDSaveLoadServices *services, size_t length);
-OpenTTDRustSaveLoadStatus openttd_rust_saveload_get_struct_list_length(const OpenTTDSaveLoadServices *services, size_t limit, size_t *length);
 void openttd_rust_saveload_set_array_index(uint32_t index);
 
 OpenTTDRustSaveLoadStatus openttd_rust_saveload_object(const OpenTTDSaveLoadServices *services, void *object, const struct OpenTTDSaveLoadDescriptor *data, size_t count);

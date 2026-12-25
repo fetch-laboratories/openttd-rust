@@ -7,8 +7,6 @@
 
 //! Base for all 32 bpp blitters (`blitter/32bpp_base.cpp`): everything but drawing and encoding
 //! a sprite, and the colour functions of `blitter/32bpp_base.hpp`.
-//!
-//! `32bpp_base.hpp` keeps those colour functions too, for the blitters that are still C++.
 
 use super::bpp32_simple;
 use super::common::{copy_rows, count, draw_line_generic, for_each_pixel, pixel, scroll_buffer};
@@ -24,24 +22,29 @@ use std::ffi::c_void;
 /// Bytes of a pixel.
 pub(super) const PIXEL_SIZE: isize = size_of::<Colour>().cast_signed();
 
-/// `_cur_palette`, resolved once per call. Each lookup loads the entry anew, as the original's
-/// does.
+/// The colours of a palette, resolved once per call: those of `_cur_palette`, or of the own palette
+/// of a blitter with an animation buffer. Each lookup loads the entry anew, as the original's does.
 #[derive(Clone, Copy)]
-pub(super) struct CurrentPalette(*const Colour);
+pub(super) struct PaletteColours(*const Colour);
 
-impl CurrentPalette {
-    /// The address of the current palette's colours.
-    pub(super) fn get() -> Self {
-        // `palette` is the record's first field.
-        Self(services().cur_palette.cast())
+impl PaletteColours {
+    /// The colours of `_cur_palette`.
+    pub(super) fn current() -> Self {
+        Self::of(services().cur_palette)
     }
 
-    /// `LookupColourInPalette`: look up the colour in the current palette.
-    #[expect(unsafe_code, reason = "loads a colour of the native palette")]
+    /// The colours of `palette`, which lives for the process.
+    pub(super) const fn of(palette: *const Palette) -> Self {
+        // `palette` is the record's first field.
+        Self(palette.cast())
+    }
+
+    /// `LookupColourInPalette`: look up the colour in the palette.
+    #[expect(unsafe_code, reason = "loads a colour of the palette")]
     #[inline]
     pub(super) fn lookup(self, index: u8) -> Colour {
-        // SAFETY: The contract of `blitter`: the native palette lives for the process, and it
-        // has 256 colours.
+        // SAFETY: The contract of `blitter`: the palette lives for the process, and it has
+        // 256 colours.
         unsafe { self.0.add(usize::from(index)).read() }
     }
 }
@@ -170,14 +173,14 @@ impl<T: Sprites32bpp> Blitter for Blitter32bppBase<T> {
 
     #[expect(unsafe_code, reason = "writes the screen in place")]
     fn set_pixel(&self, video: *mut c_void, x: i32, y: i32, colour: PixelColour) {
-        let colour = CurrentPalette::get().lookup(colour.p);
+        let colour = PaletteColours::current().lookup(colour.p);
         // SAFETY: The contract of `blitter`.
         unsafe { *pixel(video, x, y, screen_pitch()) = colour };
     }
 
     #[expect(unsafe_code, reason = "writes the screen in place")]
     fn draw_line(&self, line: &Line) {
-        let c = CurrentPalette::get().lookup(line.colour);
+        let c = PaletteColours::current().lookup(line.colour);
         let pitch = screen_pitch();
         draw_line_generic(line, |x, y| {
             // SAFETY: The contract of `blitter`: the line names the size of the screen, which
@@ -188,7 +191,7 @@ impl<T: Sprites32bpp> Blitter for Blitter32bppBase<T> {
 
     #[expect(unsafe_code, reason = "writes the screen in place")]
     fn draw_rect(&self, video: *mut c_void, width: i32, height: i32, colour: PixelColour) {
-        let colour32 = CurrentPalette::get().lookup(colour.p);
+        let colour32 = PaletteColours::current().lookup(colour.p);
         let dst = video.cast::<Colour>();
         for_each_pixel(width, height, screen_pitch(), |at| {
             // SAFETY: The contract of `blitter`.
@@ -226,7 +229,7 @@ impl<T: Sprites32bpp> Blitter for Blitter32bppBase<T> {
         scroll_x: i32,
         scroll_y: i32,
     ) {
-        scroll_buffer::<Colour>(video, area, scroll_x, scroll_y);
+        scroll_buffer::<Colour>(video, area, (scroll_x, scroll_y), screen_pitch());
     }
 
     fn buffer_size(&self, width: u32, height: u32) -> usize {

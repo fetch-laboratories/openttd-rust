@@ -13,9 +13,9 @@ use crate::oracle::{self, Section};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-/// Bind the original's `_palette`, which the oracle holds.
+/// Bind the original's `_palette`, which the oracle holds, and return it.
 #[expect(unsafe_code, reason = "binds a palette that lives for the process")]
-pub(crate) fn bind(oracle: &HashMap<&str, Section<'_>>) {
+pub(crate) fn bind(oracle: &HashMap<&str, Section<'_>>) -> &'static Palette {
     static ONCE: OnceLock<Palette> = OnceLock::new();
     let palette = ONCE.get_or_init(|| {
         let mut fields = oracle["palette"].case(0).unwrap().split(' ');
@@ -32,6 +32,7 @@ pub(crate) fn bind(oracle: &HashMap<&str, Section<'_>>) {
     });
     // SAFETY: The palette is in a static and never changes.
     unsafe { openttd_rust_palette_bind(palette) };
+    palette
 }
 
 /// Every key of both lookup tables.

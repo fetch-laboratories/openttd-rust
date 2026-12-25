@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file factory.cpp The registry of all blitters, and the construction of those that are C++ classes. */
+/** @file factory.cpp The registry of all blitters, which is in Rust. */
 
 #include "../stdafx.h"
 #include "../gfx_func.h"
@@ -14,14 +14,6 @@
 #include "../spritecache.h"
 #include "../video/video_driver.hpp"
 #include "factory.hpp"
-#ifndef DEDICATED
-#	ifdef WITH_SSE
-/* The SSE headers take their instruction level from the first one included, which 32bpp_anim_sse4.cpp makes this one. */
-#		include "32bpp_anim_sse4.hpp"
-#	endif /* WITH_SSE */
-#	include "32bpp_anim.hpp"
-#endif /* DEDICATED */
-#include "../rust/blitter_adapter.hpp"
 #include "../rust/blitter_table.h"
 #include "../rust/service_table_check.hpp"
 
@@ -33,6 +25,7 @@ static const OpenTTDBlitterServices _rust_blitter_services{
 	.get_anim_buffer = []() noexcept { return VideoDriver::GetInstance()->GetAnimBuffer(); },
 	.get_non_sprite = [](uint32_t sprite, uint8_t type) noexcept { return GetNonSprite(sprite, static_cast<SpriteType>(type)); },
 	.has_anim_buffer = []() noexcept -> uint8_t { return VideoDriver::GetInstance() == nullptr || VideoDriver::GetInstance()->HasAnimBuffer(); },
+	.make_dirty = [](int32_t left, int32_t top, int32_t width, int32_t height) noexcept { VideoDriver::GetInstance()->MakeDirty(left, top, width, height); },
 	.screen = &_screen,
 	.screen_disable_anim = &_screen_disable_anim,
 	.settings = &_rust_setting_addresses,
@@ -66,28 +59,6 @@ bool CheckAbi_blitter() { return AbiServicesComplete(_rust_blitter_services); }
 static OpenTTDByteSpan BlitterName(std::string_view name) { return {reinterpret_cast<const uint8_t *>(name.data()), name.size()}; }
 
 /**
- * Create an instance of a blitter.
- * @param kind The blitter, which the registry found in this build.
- * @return The blitter.
- */
-static std::unique_ptr<Blitter> CreateBlitter(OpenTTDBlitterKind kind)
-{
-	switch (kind) {
-#ifndef DEDICATED
-		case OpenTTDBlitterKind::Bpp32Anim: return std::make_unique<Blitter_32bppAnim>();
-#	ifdef WITH_SSE
-		case OpenTTDBlitterKind::Bpp32Sse2: return std::make_unique<Blitter_32bppSSE2>();
-		case OpenTTDBlitterKind::Bpp32Sse2Anim: return std::make_unique<Blitter_32bppSSE2_Anim>();
-		case OpenTTDBlitterKind::Bpp32Sse4: return std::make_unique<Blitter_32bppSSE4>();
-		case OpenTTDBlitterKind::Bpp32Sse4Anim: return std::unique_ptr<Blitter>(static_cast<Blitter_32bppSSE2_Anim *>(new Blitter_32bppSSE4_Anim()));
-		case OpenTTDBlitterKind::Bpp32Ssse3: return std::make_unique<Blitter_32bppSSSE3>();
-#	endif /* WITH_SSE */
-#endif /* DEDICATED */
-		default: return std::make_unique<RustBlitter>(kind);
-	}
-}
-
-/**
  * Find the requested blitter and return its class.
  * @param name the blitter to select.
  * @post Sets the blitter so GetCurrentBlitter() returns it too.
@@ -97,7 +68,7 @@ static std::unique_ptr<Blitter> CreateBlitter(OpenTTDBlitterKind kind)
 	OpenTTDBlitterKind kind = openttd_rust_blitter_select(BlitterName(name));
 	if (kind == OpenTTDBlitterKind::Invalid) return nullptr;
 
-	GetActiveBlitter() = CreateBlitter(kind);
+	GetActiveBlitter() = std::make_unique<Blitter>(kind);
 
 	Debug(driver, 1, "Successfully {} blitter '{}'", name.empty() ? "probed" : "loaded", GetCurrentBlitter()->GetName());
 	return GetCurrentBlitter();

@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file blitter_ffi.h The Rust registry of the blitters, and the calls of those that are in Rust. */
+/** @file blitter_ffi.h The Rust registry of the blitters, and their calls. */
 #ifndef RUST_BLITTER_FFI_H
 #define RUST_BLITTER_FFI_H
 #include <cstddef>
@@ -46,6 +46,7 @@ void OPENTTD_RUST_CALL openttd_rust_blitter_draw_rect(OpenTTDBlitterKind kind, v
 Sprite *OPENTTD_RUST_CALL openttd_rust_blitter_encode(OpenTTDBlitterKind kind, uint8_t sprite_type, const void *sprite, OpenTTDSpriteAllocator *allocator);
 void *OPENTTD_RUST_CALL openttd_rust_blitter_move_to(OpenTTDBlitterKind kind, void *video, int32_t x, int32_t y);
 void OPENTTD_RUST_CALL openttd_rust_blitter_palette_animate(OpenTTDBlitterKind kind, const Palette *palette);
+void OPENTTD_RUST_CALL openttd_rust_blitter_post_resize(OpenTTDBlitterKind kind);
 void OPENTTD_RUST_CALL openttd_rust_blitter_scroll_buffer(OpenTTDBlitterKind kind, void *video, OpenTTDBlitterScroll *area, int32_t scroll_x, int32_t scroll_y);
 void OPENTTD_RUST_CALL openttd_rust_blitter_set_pixel(OpenTTDBlitterKind kind, void *video, int32_t x, int32_t y, uint8_t colour);
 }

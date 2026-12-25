@@ -2,7 +2,6 @@ add_subdirectory(compat)
 
 add_files(
     afterload.cpp
-    game_sl.cpp
     misc_sl.cpp
     oldloader.cpp
     saveload.cpp
