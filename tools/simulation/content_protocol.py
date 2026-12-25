@@ -14,10 +14,11 @@ import socket
 import struct
 import tarfile
 import threading
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-from . import core, network_protocol
+from . import core, network_protocol, newgrf_loading
 from .console_adapter import console_adapter
 
 NAME = "content-protocol"
@@ -29,7 +30,8 @@ class Scenario(core.Scenario, total=False):
 
 Run = core.Run
 
-AI, AI_LIBRARY, SCENARIO, SOUNDS = 3, 4, 5, 7
+NEWGRF, AI, AI_LIBRARY, SCENARIO, HEIGHTMAP, SOUNDS = 2, 3, 4, 5, 6, 7
+GAME, GAME_LIBRARY = 9, 10
 SERVER_INFO, SERVER_CONTENT = 4, 6
 NULL_SOUNDS = int.from_bytes(b"NULL", "little")
 MD5 = bytes(range(16))
@@ -77,10 +79,10 @@ def archive(cid: int) -> bytes:
 FILES = {cid: archive(cid) for cid in (120, 121, 122, 123, 125, 126, 128)}
 
 
-def library(name: str, short: str) -> dict[str, bytes]:
-    """An installed AI library's files, which the scanner registers (#1194)."""
+def library(name: str, short: str, api: str = "AI") -> dict[str, bytes]:
+    """An installed library's files, which the scanner registers (#1194)."""
     info = (
-        f"class {name}Info extends AILibrary {{\n"
+        f"class {name}Info extends {api}Library {{\n"
         '\tfunction GetAuthor() { return "OpenTTD-Rust"; }\n'
         f'\tfunction GetName() {{ return "{name}"; }}\n'
         f'\tfunction GetShortName() {{ return "{short}"; }}\n'
@@ -112,6 +114,75 @@ def nut_checksum(files: dict[str, bytes]) -> bytes:
 # `IsSameScript`'s file scan.
 INSTALLED = {"ContentFolder": "CFLD", "ContentTar": "CTAR"}
 LIBRARIES = {name: library(name, short) for name, short in INSTALLED.items()}
+
+
+def script(api: str, name: str, short: str) -> dict[str, bytes]:
+    """An installed AI or game script's files, which the scanner registers."""
+    info = (
+        f"class {name}Info extends {api}Info {{\n"
+        '\tfunction GetAuthor() { return "OpenTTD-Rust"; }\n'
+        f'\tfunction GetName() {{ return "{name}"; }}\n'
+        f'\tfunction GetShortName() {{ return "{short}"; }}\n'
+        '\tfunction GetDescription() { return "Installed content."; }\n'
+        "\tfunction GetVersion() { return 1; }\n"
+        '\tfunction GetAPIVersion() { return "15"; }\n'
+        '\tfunction GetDate() { return "2026-12-25"; }\n'
+        f'\tfunction CreateInstance() {{ return "{name}"; }}\n'
+        f"}}\nRegister{api}({name}Info());\n"
+    )
+    main = f"class {name} extends {api}Controller {{\n\tfunction Start() {{}}\n}}\n"
+    return {"info.nut": info.encode(), "main.nut": main.encode()}
+
+
+@dataclass(frozen=True)
+class Content:
+    """An installed item: its type, folder and files, and the ID and checksum it goes by."""
+
+    kind: int
+    folder: str
+    files: dict[str, bytes]
+    uid: int
+    md5: bytes
+
+
+def installed_script(
+    kind: int, folder: str, short: str, files: dict[str, bytes]
+) -> Content:
+    uid = int.from_bytes(short.encode(), "little")
+    return Content(kind, folder, files, uid, nut_checksum(files))
+
+
+def installed_map(kind: int, folder: str, name: str, uid: int) -> Content:
+    """A scenario or heightmap, whose ID the content service keeps in a file beside it."""
+    data = f"content {name}".encode()
+    files = {name: data, f"{name}.id": f"{uid}\n".encode()}
+    return Content(kind, folder, files, uid, hashlib.md5(data).digest())
+
+
+GRF_ID = b"OR\x13\x94"
+GRF = newgrf_loading.grf([b"\x08\x08" + GRF_ID + b"Installed\0Installed content.\0"], 1)
+# One item of each type that is no base set, offered as the libraries are: each check has an
+# item only it finds.
+CONTENT = (
+    Content(
+        NEWGRF,
+        "newgrf",
+        {"offered.grf": GRF},
+        int.from_bytes(GRF_ID, "big"),
+        hashlib.md5(GRF).digest(),
+    ),
+    installed_script(AI, "ai/OfferedAI", "OFAI", script("AI", "OfferedAI", "OFAI")),
+    installed_script(GAME, "game/OfferedGS", "OFGS", script("GS", "OfferedGS", "OFGS")),
+    installed_script(
+        GAME_LIBRARY,
+        "game/library/OfferedLib",
+        "OFGL",
+        library("OfferedLib", "OFGL", "GS"),
+    ),
+    installed_map(SCENARIO, "scenario", "offered.scn", 139401),
+    installed_map(HEIGHTMAP, "scenario/heightmap", "offered.png", 139402),
+)
+FIRST_CONTENT = 200
 
 LISTS = {
     AI: [
@@ -152,6 +223,19 @@ LISTS = {
         for cid, data in FILES.items()
     ]
     + [info(SCENARIO, 124, 10, b"s124", uid=124)],
+    # The installed items, each with its checksum and with another.
+    NEWGRF: [
+        info(
+            item.kind,
+            FIRST_CONTENT + index * 2 + other,
+            10,
+            item.folder.encode(),
+            uid=item.uid,
+            md5=bytes(16) if other else item.md5,
+        )
+        for index, item in enumerate(CONTENT)
+        for other in (0, 1)
+    ],
     # Invalid content type: the client closes.
     1: [info(0, 160, 10, b"invalid")],
     # Unknown and client-only packet types, then a valid info in a later batch.
@@ -349,6 +433,10 @@ STEPS = [
     f"update {AI_LIBRARY}",
     "wait info 4",
     "state",
+    # The other installed content.
+    f"update {NEWGRF}",
+    f"wait info {2 * len(CONTENT)}",
+    "state",
     # Downloads: HTTP, mirror failure, fallback URL, bad lines and cancellation.
     "unselectall",
     f"update {SCENARIO}",
@@ -413,6 +501,11 @@ def scenarios(soak: bool) -> list[Scenario]:
 def install(scenario: dict[str, Any], run_dir: Path) -> None:
     if "content_protocol" not in scenario:
         return
+    for item in CONTENT:
+        target = run_dir / item.folder
+        target.mkdir(parents=True, exist_ok=True)
+        for file, data in item.files.items():
+            (target / file).write_bytes(data)
     folder = run_dir / "ai" / "library"
     for name, files in LIBRARIES.items():
         if name == "ContentTar":
@@ -430,31 +523,26 @@ def install(scenario: dict[str, Any], run_dir: Path) -> None:
             (folder / name / file).write_bytes(data)
 
 
-def library_states(trace: list[str]) -> list[str]:
-    """The last state and upgrade flag of each offered library."""
-    states: dict[str, str] = {}
+def installed_states(trace: list[str]) -> dict[int, str]:
+    """The last state and upgrade flag of each offer of an installed item."""
+    states: dict[int, str] = dict.fromkeys(INSTALLED_STATES, "absent")
     for line in trace:
         fields = line.split()
-        if line.startswith("CONTENT state ") and fields[2] in (
-            "190",
-            "191",
-            "192",
-            "193",
-        ):
-            states[fields[2]] = " ".join(
-                fields[2:3]
-                + [f for f in fields if f.startswith(("state=", "upgrade="))]
+        if line.startswith("CONTENT state ") and int(fields[2]) in states:
+            states[int(fields[2])] = " ".join(
+                field for field in fields if field.startswith(("state=", "upgrade="))
             )
-    return [states.get(cid, f"{cid} absent") for cid in ("190", "191", "192", "193")]
+    return states
 
 
 # Already here (state 3) for the matching checksum; an upgrade for the other.
-LIBRARY_STATES = [
-    "190 state=3 upgrade=false",
-    "191 state=0 upgrade=true",
-    "192 state=3 upgrade=false",
-    "193 state=0 upgrade=true",
-]
+INSTALLED_STATES = {
+    cid: "state=0 upgrade=true" if cid % 2 else "state=3 upgrade=false"
+    for cid in (
+        *range(190, 190 + 2 * len(INSTALLED)),
+        *range(FIRST_CONTENT, FIRST_CONTENT + 2 * len(CONTENT)),
+    )
+}
 
 
 def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
@@ -559,8 +647,12 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
             json.dumps(traces[role], indent=2) + "\n"
         )
         missing = [marker for marker in REQUIRED if marker not in traces[role]]
-        if library_states(traces[role]) != LIBRARY_STATES:
-            missing.append(f"libraries {library_states(traces[role])}")
+        states = installed_states(traces[role])
+        missing += [
+            f"{cid}: {state}"
+            for cid, state in states.items()
+            if state != INSTALLED_STATES[cid]
+        ]
         if (
             run["exit"]
             or missing

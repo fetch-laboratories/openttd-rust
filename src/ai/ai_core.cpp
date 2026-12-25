@@ -100,22 +100,6 @@
 	RustScriptFrame([](ScriptUnwind *unwind) { openttd_rust_ai_rescan(unwind); });
 }
 
-/**
- * Check whether we have an AI (library) with the exact characteristics as ci.
- * @param ci the characteristics to search on (shortname and md5sum)
- * @param md5sum whether to check the MD5 checksum
- * @return true iff we have an AI (library) matching.
- */
-/* static */ bool AI::HasAI(const ContentInfo &ci, bool md5sum)
-{
-	return AI::GetScannerInfo()->HasScript(ci, md5sum);
-}
-
-/* static */ bool AI::HasAILibrary(const ContentInfo &ci, bool md5sum)
-{
-	return AI::GetScannerLibrary()->HasScript(ci, md5sum);
-}
-
 /* static */ AIScannerInfo *AI::GetScannerInfo()
 {
 	return static_cast<AIScannerInfo *>(RustAICore().scanner_info);

@@ -80,7 +80,4 @@ public:
 	static uint DoScan(TarScanner::Modes modes);
 };
 
-std::optional<std::vector<std::string>> GetTarFiles(Subdirectory subdir, std::string_view tar_filename);
-std::optional<std::string> GetTarOfFile(Subdirectory subdir, std::string_view name);
-
 #endif /* FILEIO_FUNC_H */

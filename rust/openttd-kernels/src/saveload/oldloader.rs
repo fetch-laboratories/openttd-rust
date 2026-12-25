@@ -16,6 +16,8 @@ use super::SavegameType;
 use super::misc_sl::DateAddresses;
 use super::oldloader_sl::{load_ttd_main, load_tto_main};
 use crate::debug::{Bytes, debug};
+use crate::fileio_func::fio_fopen_file;
+use crate::fileio_type::Subdirectory;
 use crate::openttd::{PauseMode, PauseModes};
 use crate::services_assert::not_reached;
 use crate::stdio::{SEEK_SET, read_file, seek_file, tell_file};
@@ -616,7 +618,7 @@ fn title_name(prefix: &[u8], title: &[c_char]) -> Vec<u8> {
 fn determine_old_savegame_type_and_name(f: *mut c_void) -> (SavegameType, Vec<u8>) {
     let pos = tell_file(f);
     let mut buffer: [c_char; TTD_HEADER_SIZE] = [0; TTD_HEADER_SIZE];
-    // SAFETY: `f` is the open file of the native facade, and `buffer` is writable.
+    // SAFETY: `f` is an open file, and `buffer` is writable.
     if pos < 0 || unsafe { read_file(f, buffer.as_mut_ptr().cast(), buffer.len()) } != buffer.len()
     {
         return (
@@ -644,6 +646,16 @@ fn determine_old_savegame_type_and_name(f: *mut c_void) -> (SavegameType, Vec<u8
     }
 
     (SavegameType::SGT_INVALID, b"(broken) Unknown".to_vec())
+}
+
+/// `GetOldSaveGameName`: the title in the header of an old savegame, or what is wrong with the
+/// file; empty when it cannot be opened.
+pub(crate) fn get_old_save_game_name(file: &[u8]) -> Vec<u8> {
+    let Some(f) = fio_fopen_file(file, b"rb", Subdirectory::NO_DIRECTORY, None) else {
+        return Vec::new();
+    };
+
+    determine_old_savegame_type_and_name(f.as_ptr()).1
 }
 
 /// `LoadOldSaveGame`, from the open file on: the error the native facade sets, or
@@ -705,21 +717,6 @@ pub unsafe extern "C" fn openttd_rust_oldloader_load(
     // SAFETY: The caller's contract.
     let name = unsafe { crate::services::ffi_slice(name, name_length) };
     load_old_save_game(services, file, name).base()
-}
-
-/// `GetOldSaveGameName` on the file the native facade opened: the name goes to `sink`.
-///
-/// # Safety
-/// `file` is an open `FILE *`; `sink` takes `target` and the bytes during the call.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_oldloader_save_game_name(
-    file: *mut c_void,
-    sink: extern "C" fn(target: *mut c_void, bytes: *const u8, length: usize),
-    target: *mut c_void,
-) {
-    let (_, name) = determine_old_savegame_type_and_name(file);
-    sink(target, name.as_ptr(), name.len());
 }
 
 #[cfg(test)]
