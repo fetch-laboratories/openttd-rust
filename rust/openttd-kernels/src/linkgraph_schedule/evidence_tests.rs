@@ -488,10 +488,6 @@ fn install() -> InstallGuard {
     install_with(crate::test_tables::SHARED.not_reached)
 }
 /// [`install`], with `not_reached` as the shared table's `NOT_REACHED()`.
-#[allow(
-    unsafe_code,
-    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
-)]
 fn install_with(not_reached: crate::services_assert::NotReached) -> InstallGuard {
     // The workers read the map's dimensions.
     crate::map_func::fixture::without_tiles(6, 1 << 12, true);

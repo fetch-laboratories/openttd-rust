@@ -977,8 +977,8 @@ pub struct OpenTTDSaveLoadServices {
     /// The orders table, whose pool resolves `REF_ORDERLIST` and whose leaf saves it, and whose
     /// scheduler's vehicle pool resolves `REF_VEHICLE`.
     pub orders: *const crate::orders::Leaves,
-    /// The link graph schedule table, whose pools resolve `REF_LINK_GRAPH` and
-    /// `REF_LINK_GRAPH_JOB` and whose leaves the link graph chunks call.
+    /// The link graph schedule table, whose graph pool resolves `REF_LINK_GRAPH` and whose leaves
+    /// the link graph chunks call.
     pub schedule: *const crate::linkgraph_schedule::Services,
     /// `std::string` at `ptr`: `resize(length)`, then `data()`.
     pub string_resize: extern "C" fn(ptr: *mut c_void, length: usize, data: *mut *mut u8) -> bool,
