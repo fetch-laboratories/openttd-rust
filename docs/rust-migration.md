@@ -41,7 +41,7 @@ Via `python3 tools/migration.py <cmd>` unless noted:
 
 ### Quick cleanup checks
 
-[Quick](ci.md#jobs-and-profiles) runs Cargo checks and these gates via `python3 tools/preflight.py` (`--help`: `--fast`, `--step`, `--list`, `--stale-build`, early stop on Rust failure, two build slots). Preserve original casts/control flow (no checked conversions for faithful truncations).
+[Quick](ci.md#jobs-and-profiles) runs Cargo checks and these gates via `python3 tools/preflight.py` (`--help`: `--fast`, `--step`, `--list`, `--stale-build`, early stop on a failure of the Rust checks or, before a slot is asked for, of the gates of a few seconds, two build slots). Preserve original casts/control flow (no checked conversions for faithful truncations).
 
 | Tool (`tools/...`) | Fails on (`--base-ref origin/rust-migration` where taken) |
 | --- | --- |
