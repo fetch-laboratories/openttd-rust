@@ -19,10 +19,6 @@
 
 #include "../safeguards.h"
 
-
-/** Instantiation of the 40bpp with animation blitter factory. */
-static FBlitter_40bppAnim iFBlitter_40bppAnim;
-
 /** Cached black value. */
 static const Colour _black_colour(0, 0, 0);
 

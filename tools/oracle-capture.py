@@ -190,8 +190,9 @@ def train_edge(lines: Sequence[str]) -> list[str]:
     return section("curve", curve) + section("swap", s["swap"])
 
 
-def auth_endpoints(lines: Sequence[str]) -> list[str]:
-    """One section per case: each endpoint result in call order, both roles interleaved."""
+def by_stream(lines: Sequence[str]) -> list[str]:
+    """One section per stream, in print order: for `auth_endpoints` each endpoint result in
+    call order, both roles interleaved; for `blitters` each observation of one blitter."""
     s = streams(lines)
     return [line for case, results in s.items() for line in section(case, results)]
 
@@ -266,6 +267,19 @@ class Recipe:
 
 
 RECIPE: dict[str, Recipe] = {
+    "blitters": Recipe(
+        oracle="blitter/oracle.txt",
+        fixture=None,
+        convert=by_stream,
+        sources=(
+            "src/blitter/8bpp_base.cpp",
+            "src/blitter/8bpp_optimized.cpp",
+            "src/blitter/8bpp_simple.cpp",
+            "src/blitter/null.cpp",
+            "src/palette.cpp",
+        ),
+        flags=("-DUNIX", "-DFMT_HEADER_ONLY", "-Wno-multichar"),
+    ),
     "engine_tables": Recipe(
         oracle="table/engines-oracle.txt",
         fixture=None,
@@ -541,7 +555,7 @@ RECIPE: dict[str, Recipe] = {
     "auth_endpoints": Recipe(
         oracle="auth/endpoints-oracle.txt",
         fixture="24c0fc242b:tools/migration/auth-comparison.cpp",
-        convert=auth_endpoints,
+        convert=by_stream,
         sources=(
             "src/network/core/packet.cpp",
             "src/string.cpp",

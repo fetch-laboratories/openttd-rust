@@ -17,7 +17,4 @@
 
 #include "../safeguards.h"
 
-/** Instantiation of the SSE4 32bpp blitter factory. */
-static FBlitter_32bppSSE4 iFBlitter_32bppSSE4;
-
 #endif /* WITH_SSE */

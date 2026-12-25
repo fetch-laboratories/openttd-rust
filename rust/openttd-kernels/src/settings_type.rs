@@ -8,6 +8,7 @@ use crate::cargotype::{CargoClass, CargoClasses, cargo_spec_get};
 use crate::linkgraph_type::DistributionType;
 use crate::timer_game_calendar::CalendarYear;
 use crate::town_type::{TownCargoGenMode, TownFounding, TownLayout};
+use crate::zoom_type::ZoomLevel;
 /// Native `SettingsProfile : uint8_t`: settings profiles and highscore tables. Every underlying
 /// byte remains valid.
 #[repr(transparent)]
@@ -233,6 +234,8 @@ crate::abi::shared_records! {
         pub wait_oneway_signal: *const u8,
         pub wait_twoway_signal: *const u8,
         pub water_borders: *const u8,
+        pub zoom_max: *const i8,
+        pub zoom_min: *const i8,
     }
     /// `LinkGraphSettings`: settings related to link graph calculations, copied into each job.
     #[derive(Clone, Copy)]
@@ -327,6 +330,16 @@ impl SettingAddresses {
         // SAFETY: The catalog addresses the process-wide setting, serialized by the
         // game-state mutex; no reference to the setting is live.
         unsafe { self.minutes_per_calendar_year.cast_mut().write(minutes) }
+    }
+    /// `_settings_client.gui.zoom_max`; one field-sized load.
+    pub(crate) fn zoom_max(&self) -> ZoomLevel {
+        // SAFETY: The catalog names the canonical setting for the process.
+        ZoomLevel::from_underlying(unsafe { self.zoom_max.read() })
+    }
+    /// `_settings_client.gui.zoom_min`; one field-sized load.
+    pub(crate) fn zoom_min(&self) -> ZoomLevel {
+        // SAFETY: The catalog names the canonical setting for the process.
+        ZoomLevel::from_underlying(unsafe { self.zoom_min.read() })
     }
     /// `_settings_game.economy.station_noise_level`; one field-sized load.
     pub(crate) fn station_noise_level(&self) -> bool {
@@ -1151,6 +1164,8 @@ impl SettingAddresses {
         wait_oneway_signal: std::ptr::null(),
         wait_twoway_signal: std::ptr::null(),
         water_borders: std::ptr::null(),
+        zoom_max: std::ptr::null(),
+        zoom_min: std::ptr::null(),
     };
 }
 

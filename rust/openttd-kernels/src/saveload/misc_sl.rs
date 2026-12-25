@@ -80,7 +80,7 @@ crate::abi::layouts! {
 static SAVED_SCROLLPOS: GameState<SavedScrollPosition> = GameState::new(SavedScrollPosition {
     x: 0,
     y: 0,
-    zoom: ZoomLevel::BEGIN,
+    zoom: ZoomLevel::Begin,
 });
 
 /// `_age_cargo_skip_counter`: skip aging of cargo? Used before savegame version 162.

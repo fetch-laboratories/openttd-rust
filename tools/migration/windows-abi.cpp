@@ -8,6 +8,7 @@
 /** @file windows-abi.cpp Bounded first-32-bit layout and real C ABI call checks. */
 #include "stdafx.h"
 #include "autoreplace_base.h"
+#include "blitter/base.hpp"
 #include "cargopacket.h"
 #include "company_base.h"
 #include "company_manager_face.h"

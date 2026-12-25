@@ -95,12 +95,5 @@ public:
 	std::string_view GetName() override { return "32bpp-sse2"; }
 };
 
-/** Factory for the SSE2 32 bpp blitter (without palette animation). */
-class FBlitter_32bppSSE2 : public BlitterFactory {
-public:
-	FBlitter_32bppSSE2() : BlitterFactory("32bpp-sse2", "32bpp SSE2 Blitter (no palette animation)", HasCPUIDFlag(1, 3, 26)) {}
-	std::unique_ptr<Blitter> CreateInstance() override { return std::make_unique<Blitter_32bppSSE2>(); }
-};
-
 #endif /* WITH_SSE */
 #endif /* BLITTER_32BPP_SSE2_HPP */
