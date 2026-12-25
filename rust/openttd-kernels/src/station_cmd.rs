@@ -6158,7 +6158,7 @@ pub(crate) fn closest_deleted_station_fixture(
     tile: TileIndex,
 ) -> *mut BaseStation {
     let table = crate::test_kit::leak(CommandServicesTable {
-        shared: crate::test_kit::leak(Services { ..*shared }),
+        shared,
         cost: &crate::test_tables::COMMAND_COSTS,
         command: &crate::test_tables::COMMANDS,
         ..crate::test_tables::STATION_COMMANDS

@@ -129,6 +129,7 @@ fn grf_update_logs_what_the_original_loop_does() {
 #[test]
 fn an_action_is_allocated_at_its_first_change() {
     clear();
+    crate::timer_game_tick::set_tick_counter(TICK);
     // Without an action a change is dropped.
     change(LoggedChange::EmergencySave);
     start_action(GamelogActionType::GLAT_SETTING);

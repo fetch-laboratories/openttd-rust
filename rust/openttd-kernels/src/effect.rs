@@ -1114,10 +1114,11 @@ mod tests {
     #[test]
     fn create_effect_vehicle_without_room_returns_none() {
         crate::services_assert::isolate_test!(isolate_test_check, unused_check);
+        let full = crate::test_kit::TestVehicles::new();
+        full.leave_room(0);
         let creation: &'static CreationServices = Box::leak(Box::new(CreationServices {
             shared: Box::leak(Box::new(crate::services::Services {
-                vehicle_pool: Box::leak(Box::new(crate::test_kit::TestVehicles::with_max_size(0)))
-                    .slot(),
+                vehicle_pool: full.slot(),
                 ..crate::test_tables::SHARED
             })),
             vehicles: &crate::test_tables::VEHICLE,

@@ -19,7 +19,7 @@ use crate::base_station_base::{self, Station};
 use crate::company::CompanyRef;
 use crate::company_base::CompanyInfrastructure;
 use crate::company_func::{current_company, set_current_company};
-use crate::company_type::{CompanyID, Owner};
+use crate::company_type::Owner;
 use crate::direction_func::reverse_dir;
 use crate::direction_type::{DiagDirection, Direction, Directions};
 use crate::effect::create_effect_vehicle_rel;

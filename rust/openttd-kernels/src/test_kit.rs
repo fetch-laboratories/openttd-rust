@@ -746,14 +746,14 @@ pub(crate) struct TestVehicles {
 impl TestVehicles {
     /// An empty vehicle pool, with the original's maximum.
     pub(crate) fn new() -> Self {
-        Self::with_max_size(crate::vehicle_type::VehicleID::End.base() as usize)
+        Self {
+            pool: TestPool::new(crate::vehicle_type::VehicleID::End.base() as usize),
+        }
     }
 
-    /// An empty vehicle pool with room for `max_size` vehicles.
-    pub(crate) fn with_max_size(max_size: usize) -> Self {
-        Self {
-            pool: TestPool::new(max_size),
-        }
+    /// Count the pool's items as if `room` more vehicles fit; its slots stay as they are.
+    pub(crate) fn leave_room(&self, room: usize) {
+        self.pool.leave_room(room);
     }
 
     /// Place `v` at its index.

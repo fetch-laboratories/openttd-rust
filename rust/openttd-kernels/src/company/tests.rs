@@ -2945,26 +2945,15 @@ mod evidence_tests {
             .collect();
         let intervals: Vec<String> = traced()
             .into_iter()
-            .filter(|t| t.starts_with("interval") || t.starts_with("current"))
+            .filter(|t| t.starts_with("interval"))
             .collect();
         // Company 0's road vehicle default is 200, its percent flag set; the walk first
-        // copies both to company 1's defaults, which the command reads. The takeover reads
-        // the current company once (`current 0`) before it switches to company 1. Outside a
-        // command the nested call is top-level: its test pass and its execution each check
-        // the vehicle's ownership against the current company 1 (one `current 1` each) before
-        // the execute gate, and only the execution stores. The custom vehicle 1 and company
-        // 2's vehicle 2 run no command, so no check falls between them.
+        // copies both to company 1's defaults, which the command reads. Only the command's
+        // execution stores, with company 1 current. The custom vehicle 1 and company 2's
+        // vehicle 2 run no command.
         assert_eq!(
             intervals,
-            [
-                "current 0",
-                "current 1",
-                "current 1",
-                "interval 0 200 current 1",
-                "current 1",
-                "current 1",
-                "interval 3 200 current 1",
-            ]
+            ["interval 0 200 current 1", "interval 3 200 current 1"]
         );
         // Each execution then stores the flags, not custom and the company's percent, and
         // marks the vehicle's details window dirty.

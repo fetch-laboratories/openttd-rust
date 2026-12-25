@@ -253,6 +253,8 @@ fn a_cancelled_town_generation_leaves_the_draws_it_took() {
             }
             let s = founding(&fixture);
             PROGRESS.set(calls);
+            // World generation founds the towns, which `CreateRandomTown` asserts.
+            crate::genworld::set_generating(true);
             // The seed's third to 22nd draws are tiles at the map's edge.
             GAME.seed(4892);
             let mut result = true;

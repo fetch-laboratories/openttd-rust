@@ -195,6 +195,11 @@ impl Drop for ScopedPool {
     }
 }
 
+/// The descriptor slot of the installed fixture pool, for a table of the test's own.
+pub(crate) fn vehicle_pool() -> *const *const PoolDescriptor {
+    POOL_OWNER.with_borrow(|pool| pool.as_ref().expect("fixture pool").descriptor_slot())
+}
+
 /// Active orders fixture; keeps `POOL` and `POOL_VIEW` cleared before `TestPool` drops.
 #[must_use]
 pub(crate) struct Fixture {
@@ -340,7 +345,7 @@ fn view(o: &Order) -> OrderView<'_> {
 #[test]
 #[expect(unsafe_code, reason = "reads and writes the fixture's live records")]
 fn is_waiting_for_unbunching_follows_the_shared_list_and_departure_time() {
-    let fixture = leaves();
+    let _fixture = leaves();
     let v = vehicle(0, VehicleType::VEH_ROAD);
     let other = vehicle(1, VehicleType::VEH_ROAD);
     share(&[v, other]);

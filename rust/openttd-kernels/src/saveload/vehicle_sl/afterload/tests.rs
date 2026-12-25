@@ -530,9 +530,17 @@ fn list_tables(vehicles: &Vehicles) -> &'static VehicleServices {
         orders: orders_table,
         ..*base
     });
+    let lists = leak(crate::pool::fixture::TestPool::<
+        crate::order_type::OrderListID,
+        OrderList,
+        crate::orders::NativeOrderList,
+    >::new(
+        crate::order_type::OrderListID::End.base() as usize
+    ));
     ORDERS.set(leak(Orders {
         allocate_list,
         base: vs,
+        pool: lists.descriptor_slot(),
         scheduler: base.scheduler(),
         ..tt::ORDERS
     }));

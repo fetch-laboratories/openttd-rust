@@ -1,7 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `timer/timer_game_tick.h`: the types of `TimerGameTick` and the constants of the class
-//! `Ticks`, which this module stands for, and `TimerGameTick::counter`. `TimerGameTick`'s timer manager is
-//! C++.
+//! `Ticks`, which this module stands for, and `TimerGameTick::counter`. `TimerGameTick`'s
+//! timer manager is C++.
 //!
 //! C++ reads and writes the counter in place. The game-state mutex serializes every access, and
 //! no reference to the static is formed: each access is field-sized loads and stores.

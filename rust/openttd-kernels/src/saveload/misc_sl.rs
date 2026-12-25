@@ -778,6 +778,7 @@ mod tests {
             load_check_current_date: 13,
         };
         GAME.store(Randomizer { state: [14, 15] });
+        crate::timer_game_tick::set_tick_counter(16);
         let addresses = native.addresses();
         let mut codec = TestCodec::new(SaveLoadVersion(30));
         // The compat order's nulls at version 30, after the date.

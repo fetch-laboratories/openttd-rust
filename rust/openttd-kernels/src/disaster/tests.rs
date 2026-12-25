@@ -513,8 +513,8 @@ fn daily_timer_counts_down_then_starts_a_disaster_of_the_year() {
         unsafe {
             (*vehicles.descriptor()).assertions = true;
             (*vehicles.descriptor()).checked = 7;
-            (*vehicles.descriptor()).max_size = wanted - 1;
         }
+        vehicles.leave_room(wanted - 1);
         assert_eq!(daily(services, 1).1, 2, "year {year}");
         // The refused request withdraws the credit.
         // SAFETY: As above.

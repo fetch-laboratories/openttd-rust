@@ -2796,10 +2796,7 @@ impl<'a> Ctx<'a> {
                  * Same holds for non-companies clearing the tile, e.g. disasters. */
                 if water_ground
                     && !flags.test(DoCommandFlag::Bankrupt)
-                    && crate::company_base::is_valid_id(
-                        self.shared,
-                        crate::company_type::CompanyID::from_base(current_company().base()),
-                    )
+                    && crate::company_base::is_valid_id(self.shared, current_company())
                 {
                     self.command.no_vehicle(ret.0, tile);
                     if ret.failed() {
