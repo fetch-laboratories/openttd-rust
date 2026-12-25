@@ -24,6 +24,13 @@ header reaches, unless that header is a table header (#1183): a table new to its
 renamed member included. For this check tables are read in every header under `src/`,
 so a table declared in a core header is reached by that header itself. Removing members
 passes, and so does a table header's growth.
+
+Last, it refuses a system header that a source under `src/` first includes after
+`safeguards.h`, directly or through project headers, and did not at the merge base:
+`safeguards.h` poisons names the standard headers use, which MSVC refuses where GCC and
+Clang do not, so only the queue's Windows build saw it (#1420, #1449). An include cut
+from above `safeguards.h` moves a header below it as much as one added there. Conditions
+around includes are not read.
 """
 
 import argparse
@@ -47,6 +54,7 @@ SEARCH_PATH = (PurePosixPath("src"), PurePosixPath("src/rust"), GENERATED)
 TABLE_RECORDS = frozenset({"abi-record-setting_addresses.h"})
 INCLUDE = re.compile(r'^[ \t]*#[ \t]*include[ \t]*([<"])([^>"\n]+)[>"]', re.M)
 HEADER_SUFFIXES = (".h", ".hpp")
+SAFEGUARDS = PurePosixPath("src/safeguards.h")
 SERVICE_TABLE = re.compile(
     r"^(?:typedef )?(?:template <[^>\n]*> )?struct (OpenTTD\w*(?:Services|Leaves)) \{\n"
     r"(.*?)^\}[^;\n]*;",
@@ -133,12 +141,18 @@ def resolve(
     return None
 
 
+@functools.cache  # The late-include check reads two trees that share most files.
+def include_lines(text: str) -> list[tuple[str, str]]:
+    """The form, `<` or `"`, and name of each `#include`, in order."""
+    return [(form, name.strip()) for form, name in INCLUDE.findall(directives(text))]
+
+
 def includes(
     files: Mapping[PurePosixPath, str], path: PurePosixPath
 ) -> list[PurePosixPath]:
     found = []
-    for form, name in INCLUDE.findall(directives(files.get(path, ""))):
-        target = resolve(files, path, form, name.strip())
+    for form, name in include_lines(files.get(path, "")):
+        target = resolve(files, path, form, name)
         if target is not None:
             found.append(target)
     return found
@@ -170,6 +184,64 @@ def violations(
                     chain[target] = current
                     queue.append(target)
     return hits
+
+
+def late_includes(files: Mapping[PurePosixPath, str]) -> dict[PurePosixPath, set[str]]:
+    """The system headers each source first reaches after `safeguards.h`. An angled
+    name that no project file has is a system header, save a generated `abi-` one."""
+    # What each file includes, in order: a project file, or a system header's name.
+    edges: dict[PurePosixPath, list[PurePosixPath | str]] = {}
+
+    def included(path: PurePosixPath) -> list[PurePosixPath | str]:
+        if path not in edges:
+            edges[path] = [
+                target or name
+                for form, name in include_lines(files.get(path, ""))
+                if (target := resolve(files, path, form, name))
+                or (form == "<" and not name.startswith("abi-"))
+            ]
+        return edges[path]
+
+    def visit(
+        item: PurePosixPath | str, visited: set[PurePosixPath], system: set[str]
+    ) -> None:
+        if isinstance(item, str):
+            system.add(item)
+        elif item not in visited:
+            visited.add(item)
+            for inner in included(item):
+                visit(inner, visited, system)
+
+    found: dict[PurePosixPath, set[str]] = {}
+    for source, text in files.items():
+        if source.suffix != ".cpp" or SAFEGUARDS.name not in text:
+            continue
+        items = included(source)
+        if SAFEGUARDS not in items[:-1]:
+            continue
+        cut = items.index(SAFEGUARDS)
+        visited, system = {source}, set[str]()
+        for item in items[:cut]:
+            visit(item, visited, system)
+        early = set(system)
+        for item in items[cut:]:
+            visit(item, visited, system)
+        if late := system - early:
+            found[source] = late
+    return found
+
+
+def late_include_hits(
+    head: Mapping[PurePosixPath, str], base: Mapping[PurePosixPath, str]
+) -> list[str]:
+    """One line per source that lets a system header in after `safeguards.h` that it
+    did not at the base."""
+    before = late_includes(base)
+    return [
+        f"{source}: {', '.join(sorted(new))}"
+        for source, late in sorted(late_includes(head).items())
+        if (new := late - before.get(source, set()))
+    ]
 
 
 def declarators(statement: str) -> list[str]:
@@ -362,13 +434,15 @@ def unsorted(
     return hits
 
 
-def tree(root: Path) -> dict[PurePosixPath, str]:
+def tree(
+    root: Path, suffixes: tuple[str, ...] = (*HEADER_SUFFIXES, ".inc")
+) -> dict[PurePosixPath, str]:
     return {
         PurePosixPath(path.relative_to(root).as_posix()): path.read_text(
             errors="replace"
         )
         for path in (root / "src").rglob("*")
-        if path.suffix in (*HEADER_SUFFIXES, ".inc") and path.is_file()
+        if path.suffix in suffixes and path.is_file()
     }
 
 
@@ -377,30 +451,22 @@ def git(root: Path, *arguments: str) -> str:
 
 
 def revision_headers(
-    root: Path, revision: str, directory: str = "src/rust"
+    root: Path,
+    revision: str,
+    directory: str = "src/rust",
+    suffixes: tuple[str, ...] = HEADER_SUFFIXES,
 ) -> dict[PurePosixPath, str]:
-    """The headers under a directory at a revision, read in one Git call."""
+    """The files under a directory with one of the suffixes, by default headers, at a
+    revision, read in one Git call."""
     names = [
         name
         for name in git(
             root, "ls-tree", "-r", "--name-only", revision, directory
         ).splitlines()
-        if name.endswith(HEADER_SUFFIXES)
+        if name.endswith(suffixes)
     ]
-    output = subprocess.run(
-        ["git", "cat-file", "--batch"],
-        cwd=root,
-        input="".join(f"{revision}:{name}\n" for name in names).encode(),
-        capture_output=True,
-        check=True,
-    ).stdout
-    files: dict[PurePosixPath, str] = {}
-    for name in names:
-        header, output = output.split(b"\n", 1)
-        size = int(header.split()[2])
-        files[PurePosixPath(name)] = output[:size].decode(errors="replace")
-        output = output[size + 1 :]
-    return files
+    texts = vcs.blobs(revision, names, cwd=root, errors="replace")
+    return {PurePosixPath(name): text for name, text in texts.items()}
 
 
 def merge_base(root: Path, base_ref: str, announce: bool = True) -> str:
@@ -413,6 +479,16 @@ def table_growth_hits(root: Path, base_ref: str) -> list[str]:
     sort_hits announces."""
     base = merge_base(root, base_ref, announce=False)
     return growth_hits(tree(root), revision_headers(root, base, "src"))
+
+
+def late_hits(root: Path, base_ref: str) -> list[str]:
+    """The late-include check against the merge base of base_ref and HEAD, which
+    sort_hits announces."""
+    base = merge_base(root, base_ref, announce=False)
+    suffixes = (*HEADER_SUFFIXES, ".inc", ".cpp")
+    return late_include_hits(
+        tree(root, suffixes), revision_headers(root, base, "src", suffixes)
+    )
 
 
 def sort_hits(root: Path, base_ref: str) -> list[str]:
@@ -465,7 +541,13 @@ def main() -> int:
             "wide header (docs/porting.md#code-standards)."
         )
     print(f"Service tables grown where core headers reach: {len(growth)}")
-    return int(bool(hits or order or growth))
+    late = late_hits(args.root, args.base_ref)
+    for hit in late:
+        print(f"system header first included after safeguards.h: {hit}")
+    if late:
+        print("Include each header that brings one in before safeguards.h.")
+    print(f"Sources with a new system header after safeguards.h: {len(late)}")
+    return int(bool(hits or order or growth or late))
 
 
 if __name__ == "__main__":
