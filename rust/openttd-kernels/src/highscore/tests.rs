@@ -3,7 +3,18 @@
 //! a game or writes the file.
 
 use super::*;
+use crate::language::testing::{formatted, install_strings, numbers};
 use crate::test_kit::{TestCompanies, TestDir};
+
+/// Have `STR_HIGHSCORE_NAME` print its two parameters.
+fn install_names() {
+    install_strings(&[numbers(STR_HIGHSCORE_NAME, 2)]);
+}
+
+/// The name of company `id`, both of whose parameters are its index.
+fn name(id: u64) -> Vec<u8> {
+    formatted(STR_HIGHSCORE_NAME.base(), &[id, id])
+}
 
 /// The names and scores of `profile`'s table.
 fn entries(profile: SettingsProfile) -> Vec<(Vec<u8>, u16)> {
@@ -24,8 +35,7 @@ fn scores() -> Vec<u16> {
 #[test]
 #[expect(unsafe_code, reason = "sets the live company's performance")]
 fn a_score_takes_its_place() {
-    // Binds the recording `GetString`.
-    crate::news_func::testing::take();
+    install_names();
     let mut companies = TestCompanies::new();
     let c = companies.add(CompanyID::from_base(4), |_| {});
     let save = |score: i32| {
@@ -69,7 +79,7 @@ fn a_network_game_ranks_its_companies() {
     extern "C" fn local_company() -> u8 {
         6
     }
-    crate::news_func::testing::take();
+    install_names();
     let companies = TestCompanies::new().leak();
     for (id, score) in [(1, 300), (2, 800), (6, 500)] {
         companies.add(CompanyID::from_base(id), |c| {
@@ -89,8 +99,17 @@ fn a_network_game_ranks_its_companies() {
 
     assert_eq!(save_high_score_value_network(&shared), 1);
     let ranked = entries(SettingsProfile::SP_MULTIPLAYER);
-    let ranked: Vec<_> = ranked.into_iter().map(|(_, score)| score).collect();
-    assert_eq!(ranked, [800, 500, 300, 0, 0]);
+    let none = (Vec::new(), 0);
+    assert_eq!(
+        ranked,
+        [
+            (name(2), 800),
+            (name(6), 500),
+            (name(1), 300),
+            none.clone(),
+            none
+        ]
+    );
     assert_eq!(scores(), [0; 5]);
 }
 
