@@ -899,7 +899,7 @@ def retained_runs(local: Path) -> dict[Path, str]:
 
 
 def plan_growth_inputs(entry: Path, now: float) -> list[Item]:
-    """Prune stale expanded Rust dumps under .local/growth-inputs; keep JSON/locks."""
+    """Prune stale expanded Rust dumps under .local/growth-inputs; keep the rest."""
     dumps: list[tuple[float, Path]] = []
     for child in entry.iterdir():
         if not child.name.endswith(".rs") or child.is_symlink():

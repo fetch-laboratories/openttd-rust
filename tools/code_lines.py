@@ -1,15 +1,16 @@
 """Pinned standard lexers for code-line metrics and boundary token scans."""
 
 import atexit
-import contextlib
 import hashlib
 import importlib
-import json
 import os
 import re
 import sys
 from functools import lru_cache
 from pathlib import Path
+from typing import TypeGuard
+
+import result_store
 
 try:
     pygments = importlib.import_module("pygments")
@@ -74,7 +75,7 @@ def tokens(text: str, path: str) -> list[tuple[object, str]]:
 # revisions that share nearly every file. Each text is now lexed once in a run,
 # and `persist` keeps code-line results across runs: the pinned original's files
 # never change, and a commit changes few of the fork's.
-class Store:
+class Store(result_store.Store[list[int]]):
     """Code-line results on disk, keyed by lexer and text.
 
     The file name carries this module's own hash and the Pygments version, so a
@@ -85,45 +86,11 @@ class Store:
         version = hashlib.sha256(
             Path(__file__).read_bytes() + pygments.__version__.encode()
         ).hexdigest()[:20]
-        self.path = directory / f"{prefix}-{version}.json"
-        self._entries: dict[str, list[int]] | None = None
-        self.added: dict[str, list[int]] = {}
+        super().__init__(directory / f"{prefix}-{version}.sqlite", line_list)
 
-    @property
-    def entries(self) -> dict[str, list[int]]:
-        """Lazily load stored results on first access."""
-        if self._entries is None:
-            self._entries = self.read()
-        return self._entries
 
-    def read(self) -> dict[str, list[int]]:
-        """The stored results, or none when the file is missing or not a
-        mapping of keys to line lists. Entries of that shape are trusted."""
-        try:
-            entries = json.loads(self.path.read_text())
-        except (OSError, ValueError):
-            return {}
-        well_formed = isinstance(entries, dict) and all(
-            isinstance(lines, list) and all(type(line) is int for line in lines)
-            for lines in entries.values()
-        )
-        return entries if well_formed else {}
-
-    def save(self) -> None:
-        """Add this run's results to what is on disk. Two saves that overlap
-        can drop one run's additions, which a later run lexes again. A store
-        that cannot be written costs time, never a result."""
-        if not self.added:
-            return
-        temporary = self.path.with_name(f"{self.path.name}.{os.getpid()}")
-        try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            temporary.write_text(json.dumps(self.read() | self.added))
-            os.replace(temporary, self.path)
-        except OSError:
-            with contextlib.suppress(OSError):
-                temporary.unlink()
-        self.added = {}
+def line_list(value: object) -> TypeGuard[list[int]]:
+    return isinstance(value, list) and all(type(line) is int for line in value)
 
 
 STORE: Store | None = None
@@ -135,7 +102,7 @@ def persist_lines(directory: Path) -> None:
     global STORE
     if STORE is None:
         STORE = Store(directory)
-        atexit.register(STORE.save)
+        atexit.register(STORE.close)
 
 
 def persist_masks(directory: Path) -> None:
@@ -143,7 +110,7 @@ def persist_masks(directory: Path) -> None:
     global MASK_STORE
     if MASK_STORE is None:
         MASK_STORE = Store(directory, prefix="mask-spans")
-        atexit.register(MASK_STORE.save)
+        atexit.register(MASK_STORE.close)
 
 
 def persist_repo_masks(root: Path) -> None:
@@ -213,9 +180,11 @@ def _code_lines(text: str, lexer: str) -> frozenset[int]:
     if STORE is None:
         return frozenset(counted(text, lexer))
     key = hashlib.sha256(f"{lexer}\0{text}".encode(errors="surrogatepass")).hexdigest()
-    if key not in STORE.entries:
-        STORE.added[key] = STORE.entries[key] = sorted(counted(text, lexer))
-    return frozenset(STORE.entries[key])
+    lines = STORE.get(key)
+    if lines is None:
+        lines = sorted(counted(text, lexer))
+        STORE.put(key, lines)
+    return frozenset(lines)
 
 
 def counted(text: str, lexer: str) -> set[int]:
@@ -240,12 +209,13 @@ def _without_comments(text: str, lexer: str, strings: bool) -> str:
     key = hashlib.sha256(
         f"{lexer}\0{int(strings)}\0{text}".encode(errors="surrogatepass")
     ).hexdigest()
-    if key in MASK_STORE.entries:
-        return _apply_spans(text, MASK_STORE.entries[key])
+    spans = MASK_STORE.get(key)
+    if spans is not None:
+        return _apply_spans(text, spans)
     spans = _mask_spans(text, lexer, strings)
     if spans is None:
         return _ordinary_mask(text, lexer, strings)
-    MASK_STORE.added[key] = MASK_STORE.entries[key] = spans
+    MASK_STORE.put(key, spans)
     return _apply_spans(text, spans)
 
 

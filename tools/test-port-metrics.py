@@ -6,6 +6,7 @@ import importlib.util
 import io
 import json
 import random
+import sqlite3
 import tempfile
 import threading
 import time
@@ -955,6 +956,8 @@ class CodeLineStoreTests(unittest.TestCase):
         """Drop this process's results and its store."""
         self.lines._code_lines.cache_clear()
         self.lines._without_comments.cache_clear()
+        if self.lines.STORE is not None:
+            self.lines.STORE.close()
         self.lines.STORE = None
 
     def fresh(self) -> code_lines.Store:
@@ -969,9 +972,11 @@ class CodeLineStoreTests(unittest.TestCase):
         self.assertEqual(lexed, {3, 5})
         store = self.fresh()
         self.assertEqual(self.lines.code_lines(self.SOURCE, "a.cpp"), lexed)
-        store.save()
+        store.close()
         (stored,) = self.directory.iterdir()
-        self.assertEqual(list(json.loads(stored.read_text()).values()), [[3, 5]])
+        with contextlib.closing(sqlite3.connect(stored)) as opened:
+            rows = opened.execute("SELECT value FROM results").fetchall()
+        self.assertEqual(rows, [("[3, 5]",)])
         # A later run reads the result and lexes nothing.
         store = self.fresh()
         with mock.patch.object(self.lines, "lexed", side_effect=AssertionError):
@@ -990,28 +995,65 @@ class CodeLineStoreTests(unittest.TestCase):
         )
         self.assertEqual(len(store.added), 2)
 
-    def test_runs_merge_and_a_damaged_store_is_recomputed(self) -> None:
-        first, second = (self.lines.Store(self.directory) for _ in range(2))
-        first.added, second.added = {"one": [1]}, {"two": [2]}
+    def store(self) -> code_lines.Store:
+        """A run's store of its own, closed after the test."""
+        store = self.lines.Store(self.directory)
+        self.addCleanup(store.close)
+        return store
+
+    def test_runs_merge_and_a_damaged_store_is_replaced(self) -> None:
+        first, second = self.store(), self.store()
+        # Both runs are open before either saves, and each keeps its own.
+        self.assertIsNone(first.get("two"))
+        self.assertIsNone(second.get("one"))
+        first.put("one", [1])
+        second.put("two", [2])
         first.save()
         second.save()
-        self.assertEqual(
-            self.lines.Store(self.directory).entries, {"one": [1], "two": [2]}
-        )
-        first.path.write_text("{ damaged")
+        third = self.store()
+        self.assertEqual((third.get("one"), third.get("two")), ([1], [2]))
+        for store in (first, second, third):
+            store.close()
+        first.path.write_text("damaged " * 1000)
         self.fresh()
         self.assertEqual(self.lines.code_lines(self.SOURCE, "a.cpp"), {3, 5})
-
-    def test_a_store_of_another_shape_is_ignored(self) -> None:
+        self.assertFalse(first.path.exists())
+        self.fresh()
+        self.assertEqual(self.lines.code_lines(self.SOURCE, "a.cpp"), {3, 5})
         store = self.fresh()
-        for other in (
-            '["list"]',
-            '{"key": "text"}',
-            '{"key": [1, "2"]}',
-            '{"key": [true]}',
-        ):
-            store.path.write_text(other)
-            self.assertEqual(self.lines.Store(self.directory).entries, {}, other)
+        with mock.patch.object(self.lines, "lexed", side_effect=AssertionError):
+            self.assertEqual(self.lines.code_lines(self.SOURCE, "a.cpp"), {3, 5})
+        self.assertEqual(store.added, {})
+
+    def test_a_killed_run_keeps_what_it_lexed(self) -> None:
+        # A time limit ends a run by a signal, which runs no exit handler.
+        store = self.store()
+        store.INTERVAL = 0
+        store.put("one", [1])
+        self.assertEqual(self.store().get("one"), [1])
+
+    def test_a_busy_store_keeps_the_results_for_the_next_save(self) -> None:
+        store = self.store()
+        store.WAIT = 0
+        self.assertIsNone(store.get("one"))
+        with contextlib.closing(sqlite3.connect(store.path)) as other:
+            other.execute("BEGIN IMMEDIATE")
+            store.put("one", [1])
+            store.save()
+            self.assertEqual((store.added, store.get("one")), ({"one": [1]}, [1]))
+            other.rollback()
+        store.save()
+        self.assertEqual((store.added, self.store().get("one")), ({}, [1]))
+
+    def test_a_result_of_another_shape_is_ignored(self) -> None:
+        store = self.store()
+        self.assertIsNone(store.get("key"))
+        for other in ("text", '"text"', '[1, "2"]', "[true]", '{"1": 1}'):
+            with contextlib.closing(sqlite3.connect(store.path)) as opened, opened:
+                opened.execute(
+                    "INSERT OR REPLACE INTO results VALUES ('key', ?)", (other,)
+                )
+            self.assertIsNone(store.get("key"), other)
 
     def test_an_unwritable_store_costs_no_result(self) -> None:
         occupied = self.directory / "file"

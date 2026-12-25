@@ -1497,8 +1497,8 @@ class HousekeepingTests(unittest.TestCase):
             os.utime(path, (stamp, stamp))
             dumps.append(path)
         keep_files = [
-            write(folder / "code-lines-abc.json", "{}"),
-            write(folder / "mask-spans-abc.json", "{}"),
+            write(folder / "code-lines-abc.sqlite", ""),
+            write(folder / "mask-spans-abc.sqlite-wal", ""),
             write(folder / "cache-123.json", "{}"),
             write(folder / "cache-123.lock", ""),
         ]
