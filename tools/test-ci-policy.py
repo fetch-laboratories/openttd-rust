@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 from typing import Any, cast
 
+import quick_workflow
 import stacked_base
 import yaml
 from ci_test_support import (
@@ -80,6 +81,44 @@ class PolicyTests(unittest.TestCase):
                     )
                     self.assertEqual(selected, expected)
                 self.assertEqual(evaluate(jobs["rust-32bit"]["if"], **contexts), rust32)
+
+    def test_quick_names_the_tests_a_passing_file_skipped(self) -> None:
+        """A test file that skips for want of a tool passes, so its line says how
+        many tests did not run (#1471), and Quick installs those tools."""
+        steps = job("ci-quick.yml", "python")["steps"]
+        (packages,) = (
+            step["with"]["packages"]
+            for step in steps
+            if step.get("uses") == "./.github/actions/apt-install"
+        )
+        self.assertEqual(set(packages.split()), {"valgrind", "ccache"})
+        (run,) = (
+            step["run"]
+            for step in steps
+            if step.get("run", "").strip() == quick_workflow.TOOL_TESTS.strip()
+        )
+        suite = """import unittest
+class Tests(unittest.TestCase):
+    def test_run(self): pass
+    @unittest.skipIf({skip}, "no tool")
+    def test_one(self): pass
+    @unittest.skipIf({skip}, "no tool")
+    def test_two(self): pass
+unittest.main()
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            tools = Path(directory) / "tools"
+            tools.mkdir()
+            for name, skip in (("all", False), ("some", True)):
+                (tools / f"test-{name}.py").write_text(suite.format(skip=skip))
+            result = subprocess.run(
+                ["bash", "-c", run], cwd=directory, capture_output=True, text=True
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertRegex(result.stdout, r"(?m)^PASS +[\d.]+s tools/test-all\.py$")
+        self.assertRegex(
+            result.stdout, r"(?m)^PASS +[\d.]+s tools/test-some\.py \(2 skipped\)$"
+        )
 
     def test_quick_validation_needs_every_other_quick_job(self) -> None:
         """The required check reports the split jobs, so a job added later
