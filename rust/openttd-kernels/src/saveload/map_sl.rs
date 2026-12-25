@@ -156,7 +156,7 @@ pub(super) trait TileField: Sync {
     /// The member's value.
     fn get(fields: &TileFields<'_>) -> Self::Value;
     /// Set the member of `tile`.
-    fn set(tiles: &TileTypeAccess, tile: TileIndex, value: Self::Value) -> Option<()>;
+    fn set(tiles: &TileTypeAccess, tile: TileIndex, value: Self::Value);
     /// The conversion a load of the file's version makes.
     fn load_conv() -> VarTypes {
         Self::Value::CONV
@@ -174,7 +174,7 @@ fn load_tiles<F: TileField>(services: &OpenTTDSaveLoadServices) -> Status {
     for first in Map::iterate(w.types.count()).step_by(MAP_SL_BUF_SIZE) {
         F::Value::sl_copy(services, &mut buf, VarType::from(F::load_conv()))?;
         for (i, &value) in (first.base()..).zip(&buf) {
-            let _ = F::set(&w.types, TileIndex::from_base(i), value);
+            F::set(&w.types, TileIndex::from_base(i), value);
         }
     }
     Ok(())
@@ -222,8 +222,8 @@ macro_rules! tile_field {
                 fields.$field()
             }
             #[inline]
-            fn set(tiles: &TileTypeAccess, tile: TileIndex, value: $value) -> Option<()> {
-                tiles.$set(tile, value)
+            fn set(tiles: &TileTypeAccess, tile: TileIndex, value: $value) {
+                tiles.$set(tile, value);
             }
             $($load_conv)?
         }
@@ -277,7 +277,7 @@ impl RustChunkHandler for MapeChunkHandler {
             for byte in buf {
                 for start in [0, 2, 4, 6] {
                     if let Some(tile) = tiles.next() {
-                        let _ = w.types.set_m6(tile, gb_u8(byte, start, 2));
+                        w.types.set_m6(tile, gb_u8(byte, start, 2));
                     }
                 }
             }

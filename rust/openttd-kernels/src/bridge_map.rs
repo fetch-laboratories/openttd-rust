@@ -161,7 +161,7 @@ impl World<'_> {
     fn clear_single_bridge_middle(&self, t: TileIndex, a: Axis) {
         let mut r#type = Self::byte(self.types.r#type(t));
         clr_bit8(&mut r#type, 2 + a.to_underlying());
-        let _ = self.types.set_kind(t, r#type);
+        self.types.set_kind(t, r#type);
     }
 
     /// `ClearBridgeMiddle`: removes bridges from the given, that is bridges along the X and Y
@@ -177,7 +177,7 @@ impl World<'_> {
     pub(crate) fn set_bridge_middle(&self, t: TileIndex, a: Axis) {
         let mut r#type = Self::byte(self.types.r#type(t));
         set_bit8(&mut r#type, 2 + a.to_underlying());
-        let _ = self.types.set_kind(t, r#type);
+        self.types.set_kind(t, r#type);
     }
 
     /// `MakeBridgeRamp`: generic part to make a bridge ramp for both roads and rails.
@@ -197,18 +197,18 @@ impl World<'_> {
         self.set_tile_owner(t, o);
         self.set_docking_tile(t, false);
         let m = &self.types;
-        let _ = (
-            m.set_m2(t, 0),
-            m.set_m3(t, 0),
-            m.set_m4(t, 0),
-            m.set_m5(t, 1 << 7 | tt.to_underlying() << 2 | d.to_underlying()),
-        );
+        m.set_m2(t, 0);
+        m.set_m3(t, 0);
+        m.set_m4(t, 0);
+        m.set_m5(t, 1 << 7 | tt.to_underlying() << 2 | d.to_underlying());
         let mut m6 = u32::from(Self::byte(m.m6(t)));
         sb(&mut m6, 2, 4, bridgetype);
-        let _ = m.set_m6(t, m6 as u8);
+        m.set_m6(t, m6 as u8);
         let mut m6 = Self::byte(m.m6(t));
         sb_u8(&mut m6, 6, 2, 0);
-        let _ = (m.set_m6(t, m6), m.set_m7(t, 0), m.set_m8(t, 0));
+        m.set_m6(t, m6);
+        m.set_m7(t, 0);
+        m.set_m8(t, 0);
     }
 
     /// `MakeRoadBridgeRamp`: make a bridge ramp for roads.

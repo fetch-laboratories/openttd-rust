@@ -42,7 +42,7 @@ impl World<'_> {
         native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_HOUSE));
         let mut m8 = Self::word(self.types.m8(t));
         sb_u16(&mut m8, 0, 12, house_id);
-        let _ = self.types.set_m8(t, m8);
+        self.types.set_m8(t, m8);
     }
 
     /// `SetHouseProtected`: set a house as protected from removal by towns.
@@ -51,7 +51,7 @@ impl World<'_> {
         native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_HOUSE));
         let mut m3 = Self::byte(self.types.m3(t));
         sb_u8(&mut m3, 5, 1, u8::from(house_protected));
-        let _ = self.types.set_m3(t, m3);
+        self.types.set_m3(t, m3);
     }
 
     /// `SetLiftPosition`: set the position of the lift on this animated house.
@@ -59,7 +59,7 @@ impl World<'_> {
     pub(crate) fn set_lift_position(&self, t: TileIndex, pos: u8) {
         let mut m6 = Self::byte(self.types.m6(t));
         sb_u8(&mut m6, 2, 6, pos);
-        let _ = self.types.set_m6(t, m6);
+        self.types.set_m6(t, m6);
     }
 
     /// `IsHouseCompleted`: get the completion status of this house.
@@ -75,7 +75,7 @@ impl World<'_> {
         native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_HOUSE));
         let mut m3 = Self::byte(self.types.m3(t));
         sb_u8(&mut m3, 7, 1, u8::from(status));
-        let _ = self.types.set_m3(t, m3);
+        self.types.set_m3(t, m3);
     }
 
     /// The precondition `GetTownIndex` and `SetTownIndex` assert.
@@ -97,7 +97,7 @@ impl World<'_> {
     #[inline]
     pub(crate) fn set_town_index(&self, t: TileIndex, index: TownID) {
         native_assert!(self.assertions() => self.has_town_index(t));
-        let _ = self.types.set_m2(t, index.base());
+        self.types.set_m2(t, index.base());
     }
 
     /// `IsHouseProtected`: check if the house is protected from removal by towns.
@@ -119,10 +119,10 @@ impl World<'_> {
     pub(crate) fn set_lift_destination(&self, t: TileIndex, dest: u8) {
         let mut m7 = Self::byte(self.types.m7(t));
         set_bit8(&mut m7, 0);
-        let _ = self.types.set_m7(t, m7);
+        self.types.set_m7(t, m7);
         let mut m7 = Self::byte(self.types.m7(t));
         sb_u8(&mut m7, 1, 3, dest);
-        let _ = self.types.set_m7(t, m7);
+        self.types.set_m7(t, m7);
     }
 
     /// `GetLiftDestination`: get the current destination for this lift.
@@ -137,7 +137,7 @@ impl World<'_> {
     pub(crate) fn halt_lift(&self, t: TileIndex) {
         let mut m7 = Self::byte(self.types.m7(t));
         sb_u8(&mut m7, 0, 4, 0);
-        let _ = self.types.set_m7(t, m7);
+        self.types.set_m7(t, m7);
     }
 
     /// `GetLiftPosition`: get the position of the lift on this animated house, from 0 to 36.
@@ -187,7 +187,7 @@ impl World<'_> {
         native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_HOUSE));
         let mut m5 = u32::from(Self::byte(self.types.m5(t)));
         ab(&mut m5, 0, 5, 1);
-        let _ = self.types.set_m5(t, m5 as u8);
+        self.types.set_m5(t, m5 as u8);
 
         if gb_u8(Self::byte(self.types.m5(t)), 3, 2) == TOWN_HOUSE_COMPLETED {
             /* House is now completed.
@@ -202,7 +202,7 @@ impl World<'_> {
     pub(crate) fn reset_house_age(&self, t: TileIndex) {
         native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_HOUSE)
             && self.is_house_completed(t));
-        let _ = self.types.set_m5(t, 0);
+        self.types.set_m5(t, 0);
     }
 
     /// `IncrementHouseAge`: increments the age of the house.
@@ -211,7 +211,7 @@ impl World<'_> {
         if self.is_house_completed(t) {
             let m5 = Self::byte(self.types.m5(t));
             if m5 < 0xFF {
-                let _ = self.types.set_m5(t, m5 + 1);
+                self.types.set_m5(t, m5 + 1);
             }
         }
     }
@@ -232,7 +232,7 @@ impl World<'_> {
     #[inline]
     pub(crate) fn set_house_random_bits(&self, t: TileIndex, random: u8) {
         native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_HOUSE));
-        let _ = self.types.set_m1(t, random);
+        self.types.set_m1(t, random);
     }
 
     /// `GetHouseRandomBits`: get the random bits for this house. This is required for newgrf
@@ -250,7 +250,7 @@ impl World<'_> {
         native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_HOUSE));
         let mut m3 = Self::byte(self.types.m3(t));
         sb_u8(&mut m3, 0, 5, triggers.base());
-        let _ = self.types.set_m3(t, m3);
+        self.types.set_m3(t, m3);
     }
 
     /// `GetHouseRandomTriggers`: get the already activated triggers bits for this house. This
@@ -276,7 +276,7 @@ impl World<'_> {
         native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_HOUSE));
         let mut m6 = Self::byte(self.types.m6(t));
         sb_u8(&mut m6, 2, 6, time);
-        let _ = self.types.set_m6(t, m6);
+        self.types.set_m6(t, m6);
     }
 
     /// `DecHouseProcessingTime`: decrease the amount of time remaining before the tile loop
@@ -285,7 +285,7 @@ impl World<'_> {
     pub(crate) fn dec_house_processing_time(&self, t: TileIndex) {
         native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_HOUSE));
         let m6 = Self::byte(self.types.m6(t));
-        let _ = self.types.set_m6(t, m6.wrapping_sub(1 << 2));
+        self.types.set_m6(t, m6.wrapping_sub(1 << 2));
     }
 
     /// `MakeHouseTile`: make the tile a house. Requires `IsTileType(t, MP_CLEAR)`.
@@ -303,14 +303,12 @@ impl World<'_> {
 
         self.set_tile_type(t, TileType::MP_HOUSE);
         let m = &self.types;
-        let _ = (
-            m.set_m1(t, random_bits),
-            m.set_m2(t, tid.base()),
-            m.set_m3(t, 0),
-        );
+        m.set_m1(t, random_bits);
+        m.set_m2(t, tid.base());
+        m.set_m3(t, 0);
         self.set_house_type(t, r#type);
         self.set_house_completed(t, stage == TOWN_HOUSE_COMPLETED);
-        let _ = m.set_m5(
+        m.set_m5(
             t,
             if self.is_house_completed(t) {
                 0
@@ -325,7 +323,7 @@ impl World<'_> {
         self.set_house_processing_time(t, processing_time);
         let mut m8 = Self::word(m.m8(t));
         sb_u16(&mut m8, 12, 4, 0);
-        let _ = m.set_m8(t, m8);
+        m.set_m8(t, m8);
     }
 }
 

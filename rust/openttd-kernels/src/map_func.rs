@@ -536,11 +536,10 @@ impl TileFields<'_> {
 macro_rules! map_stores {
     ($array:ident: $layout:ty => $($setter:ident . $field:ident: $scalar:ty),*) => {$ (
         #[inline]
-        pub(crate) fn $setter(&self, tile: TileIndex, value: $scalar) -> Option<()> {
-            self.available(tile)?;
+        pub(crate) fn $setter(&self, tile: TileIndex, value: $scalar) {
+            self.available(tile).expect("live map scalar");
             // SAFETY: Live allocation under the entry contract, one scalar only.
             unsafe { std::ptr::addr_of_mut!((*self.allocation.$array.cast_mut().add(tile.base() as usize)).$field).write(value) };
-            Some(())
         }
     )*};
 }
@@ -712,24 +711,23 @@ impl TileTypeAccess {
         }
         Some(self.field_addresses(tile))
     }
-    /// Field-sized stores under the same serialized allocation contract as reads.
-    pub(crate) fn set_m3(&self, tile: TileIndex, value: u8) -> Option<()> {
-        self.available(tile)?;
+    /// Field-sized stores under the same serialized allocation contract as reads; without
+    /// storage they panic as `World::byte` does.
+    pub(crate) fn set_m3(&self, tile: TileIndex, value: u8) {
+        self.available(tile).expect("live map scalar");
         unsafe {
             std::ptr::addr_of!((*self.allocation.base.add(tile.base() as usize)).m3)
                 .cast_mut()
                 .write(value);
         }
-        Some(())
     }
-    pub(crate) fn set_m8(&self, tile: TileIndex, value: u16) -> Option<()> {
-        self.available(tile)?;
+    pub(crate) fn set_m8(&self, tile: TileIndex, value: u16) {
+        self.available(tile).expect("live map scalar");
         unsafe {
             std::ptr::addr_of!((*self.allocation.extended.add(tile.base() as usize)).m8)
                 .cast_mut()
                 .write(value);
         }
-        Some(())
     }
     // Named, field-sized loads. No Rust reference or record value is formed.
     map_fields! { base: BaseTileLayout => r#type: u8, m1: u8, m2: u16, m3: u8, m4: u8, m5: u8 }
@@ -1050,8 +1048,7 @@ pub(crate) mod fixture {
                 tile.base() < self.allocation.count,
                 "tile index out of bounds"
             );
-            self.with_world(|w| w.types.set_kind(tile, value))
-                .expect("in-bounds test map tile");
+            self.with_world(|w| w.types.set_kind(tile, value));
         }
 
         /// Set a tile's northern corner height (`BaseTileLayout::height`).
@@ -1060,8 +1057,7 @@ pub(crate) mod fixture {
                 tile.base() < self.allocation.count,
                 "tile index out of bounds"
             );
-            self.with_world(|w| w.types.set_height(tile, value))
-                .expect("in-bounds test map tile");
+            self.with_world(|w| w.types.set_height(tile, value));
         }
 
         /// Set a tile's `m2` field (`BaseTileLayout::m2`).
@@ -1070,8 +1066,7 @@ pub(crate) mod fixture {
                 tile.base() < self.allocation.count,
                 "tile index out of bounds"
             );
-            self.with_world(|w| w.types.set_m2(tile, value))
-                .expect("in-bounds test map tile");
+            self.with_world(|w| w.types.set_m2(tile, value));
         }
 
         /// Set a tile's `m3` field (`BaseTileLayout::m3`).
@@ -1080,8 +1075,7 @@ pub(crate) mod fixture {
                 tile.base() < self.allocation.count,
                 "tile index out of bounds"
             );
-            self.with_world(|w| w.types.set_m3(tile, value))
-                .expect("in-bounds test map tile");
+            self.with_world(|w| w.types.set_m3(tile, value));
         }
 
         /// Set a tile's `m4` field (`BaseTileLayout::m4`).
@@ -1090,8 +1084,7 @@ pub(crate) mod fixture {
                 tile.base() < self.allocation.count,
                 "tile index out of bounds"
             );
-            self.with_world(|w| w.types.set_m4(tile, value))
-                .expect("in-bounds test map tile");
+            self.with_world(|w| w.types.set_m4(tile, value));
         }
 
         /// Set a tile's `m5` field (`BaseTileLayout::m5`).
@@ -1100,8 +1093,7 @@ pub(crate) mod fixture {
                 tile.base() < self.allocation.count,
                 "tile index out of bounds"
             );
-            self.with_world(|w| w.types.set_m5(tile, value))
-                .expect("in-bounds test map tile");
+            self.with_world(|w| w.types.set_m5(tile, value));
         }
 
         /// Set a tile's `m6` field (`ExtendedTileLayout::m6`).
@@ -1110,8 +1102,7 @@ pub(crate) mod fixture {
                 tile.base() < self.allocation.count,
                 "tile index out of bounds"
             );
-            self.with_world(|w| w.types.set_m6(tile, value))
-                .expect("in-bounds test map tile");
+            self.with_world(|w| w.types.set_m6(tile, value));
         }
 
         /// Set a tile's `m7` field (`ExtendedTileLayout::m7`).
@@ -1120,8 +1111,7 @@ pub(crate) mod fixture {
                 tile.base() < self.allocation.count,
                 "tile index out of bounds"
             );
-            self.with_world(|w| w.types.set_m7(tile, value))
-                .expect("in-bounds test map tile");
+            self.with_world(|w| w.types.set_m7(tile, value));
         }
 
         /// Set a tile's `m8` field (`ExtendedTileLayout::m8`).
@@ -1130,8 +1120,7 @@ pub(crate) mod fixture {
                 tile.base() < self.allocation.count,
                 "tile index out of bounds"
             );
-            self.with_world(|w| w.types.set_m8(tile, value))
-                .expect("in-bounds test map tile");
+            self.with_world(|w| w.types.set_m8(tile, value));
         }
 
         /// Set a tile's `TileType` (bits 4..7 of `BaseTileLayout::type`), clearing lower bits.
@@ -1150,8 +1139,7 @@ pub(crate) mod fixture {
             self.with_world(|w| {
                 for tile in 0..count {
                     w.types
-                        .set_kind(crate::tile_type::TileIndex::from_base(tile), packed)
-                        .expect("in-bounds test map tile");
+                        .set_kind(crate::tile_type::TileIndex::from_base(tile), packed);
                 }
             });
         }

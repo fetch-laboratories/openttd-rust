@@ -141,19 +141,15 @@ fn reset_map() {
     with_map(|map| {
         let m = &map.types;
         for tile in crate::map_func::Map::iterate(m.count()) {
-            let _ = (
-                m.set_kind(tile, TileType::MP_CLEAR.to_underlying() << 4),
-                m.set_m1(tile, 0),
-                m.set_m2(tile, 0),
-                m.set_m3(tile, 0),
-                m.set_m4(tile, 0),
-            );
-            let _ = (
-                m.set_m5(tile, 0),
-                m.set_m6(tile, 0),
-                m.set_m7(tile, 0),
-                m.set_m8(tile, 0),
-            );
+            m.set_kind(tile, TileType::MP_CLEAR.to_underlying() << 4);
+            m.set_m1(tile, 0);
+            m.set_m2(tile, 0);
+            m.set_m3(tile, 0);
+            m.set_m4(tile, 0);
+            m.set_m5(tile, 0);
+            m.set_m6(tile, 0);
+            m.set_m7(tile, 0);
+            m.set_m8(tile, 0);
         }
     });
 }
@@ -165,7 +161,7 @@ fn make_old_house() {
         map.set_town_index(tile, TownID::from_base(0));
         map.set_house_type(tile, 2);
         map.set_house_completed(tile, true);
-        let _ = map.types.set_m5(tile, 255);
+        map.types.set_m5(tile, 255);
     });
 }
 /// `MarkTileDirtyByTile`. The two writers whose tile it redraws at once, with no other call in
@@ -967,12 +963,12 @@ fn check_bound_growth(services: *mut Services, expand: impl Fn(u8)) {
     // `RoadTileType::Normal` and the bit in m5, and road type 0 in m4.
     // SAFETY: As above.
     let world = crate::map_func::World::new(unsafe { &*services });
-    let _ = world.types.set_kind(
+    world.types.set_kind(
         TileIndex::from_base(2080),
         crate::tile_type::TileType::MP_ROAD.to_underlying() << 4,
     );
-    let _ = world.types.set_m4(TileIndex::from_base(2080), 0);
-    let _ = world.types.set_m5(
+    world.types.set_m4(TileIndex::from_base(2080), 0);
+    world.types.set_m5(
         TileIndex::from_base(2080),
         RoadBits::ROAD_NW.to_underlying(),
     );

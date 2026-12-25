@@ -159,7 +159,7 @@ impl World<'_> {
     pub(crate) fn set_rail_type(&self, t: TileIndex, r: RailType) {
         let mut m8 = Self::word(self.types.m8(t));
         sb_u16(&mut m8, 0, 6, u16::from(r.to_underlying()));
-        let _ = self.types.set_m8(t, m8);
+        self.types.set_m8(t, m8);
     }
 
     /// `SetTrackReservation`: sets the reserved track bits of the tile.
@@ -179,10 +179,10 @@ impl World<'_> {
                 u16::from(track.to_underlying()) + 1
             },
         );
-        let _ = self.types.set_m2(t, m2);
+        self.types.set_m2(t, m2);
         let mut m2 = Self::word(self.types.m2(t));
         assign_bit16(&mut m2, 11, b != TrackBits::TRACK_BIT_NONE);
-        let _ = self.types.set_m2(t, m2);
+        self.types.set_m2(t, m2);
     }
 
     /// `SetDepotReservation`: set the reservation state of the depot.
@@ -191,7 +191,7 @@ impl World<'_> {
         native_assert!(self.assertions() => self.is_rail_depot(t));
         let mut m5 = Self::byte(self.types.m5(t));
         assign_bit8(&mut m5, 4, b);
-        let _ = self.types.set_m5(t, m5);
+        self.types.set_m5(t, m5);
     }
 
     /// `SetSignalVariant`: set the signal variant of a track on a tile; `INVALID_TRACK` sets
@@ -205,11 +205,11 @@ impl World<'_> {
         };
         let mut m2 = Self::word(self.types.m2(t));
         sb_u16(&mut m2, pos, 1, u16::from(v.to_underlying()));
-        let _ = self.types.set_m2(t, m2);
+        self.types.set_m2(t, m2);
         if track == Track::INVALID_TRACK {
             let mut m2 = Self::word(self.types.m2(t));
             sb_u16(&mut m2, 7, 1, u16::from(v.to_underlying()));
-            let _ = self.types.set_m2(t, m2);
+            self.types.set_m2(t, m2);
         }
     }
 
@@ -222,7 +222,7 @@ impl World<'_> {
     pub(crate) fn set_signal_states(&self, tile: TileIndex, state: u32) {
         let mut m4 = u32::from(Self::byte(self.types.m4(tile)));
         sb(&mut m4, 4, 4, state);
-        let _ = self.types.set_m4(tile, m4 as u8);
+        self.types.set_m4(tile, m4 as u8);
     }
 
     /// `GetTrackBits`: gets the track bits of the given tile.
@@ -346,7 +346,7 @@ impl World<'_> {
         native_assert!(self.assertions() => self.is_plain_rail_tile(t));
         let mut m5 = Self::byte(self.types.m5(t));
         sb_u8(&mut m5, 0, 6, b.to_underlying());
-        let _ = self.types.set_m5(t, m5);
+        self.types.set_m5(t, m5);
     }
 
     /// `GetRailReservationTrackBits`: returns the reserved track bits of the tile. Requires
@@ -423,11 +423,11 @@ impl World<'_> {
         };
         let mut m2 = Self::word(self.types.m2(t));
         sb_u16(&mut m2, pos, 3, u16::from(s.to_underlying()));
-        let _ = self.types.set_m2(t, m2);
+        self.types.set_m2(t, m2);
         if track == Track::INVALID_TRACK {
             let mut m2 = Self::word(self.types.m2(t));
             sb_u16(&mut m2, 4, 3, u16::from(s.to_underlying()));
-            let _ = self.types.set_m2(t, m2);
+            self.types.set_m2(t, m2);
         }
     }
 
@@ -449,7 +449,7 @@ impl World<'_> {
         }
         let mut m3 = u32::from(Self::byte(self.types.m3(t)));
         sb(&mut m3, pos, 2, u32::from(sig));
-        let _ = self.types.set_m3(t, m3 as u8);
+        self.types.set_m3(t, m3 as u8);
     }
 
     /// `GetSignalVariant`: get the signal variant of a track on a tile.
@@ -469,7 +469,7 @@ impl World<'_> {
     pub(crate) fn set_present_signals(&self, tile: TileIndex, signals: u32) {
         let mut m3 = u32::from(Self::byte(self.types.m3(tile)));
         sb(&mut m3, 4, 4, signals);
-        let _ = self.types.set_m3(tile, m3 as u8);
+        self.types.set_m3(tile, m3 as u8);
     }
 
     /// `SetHasSignals`: add/remove the 'has signal' bit from the `RailTileType`.
@@ -487,7 +487,7 @@ impl World<'_> {
                 RailTileType::Normal.0
             },
         );
-        let _ = self.types.set_m5(tile, m5);
+        self.types.set_m5(tile, m5);
     }
 
     /// `SetSignalStateByTrackdir`: sets the state of the signal along the given trackdir.
@@ -539,7 +539,7 @@ impl World<'_> {
     pub(crate) fn set_rail_ground_type(&self, t: TileIndex, rgt: RailGroundType) {
         let mut m4 = Self::byte(self.types.m4(t));
         sb_u8(&mut m4, 0, 4, rgt.0);
-        let _ = self.types.set_m4(t, m4);
+        self.types.set_m4(t, m4);
     }
 
     /// `MakeRailNormal`: make a normal rail tile.
@@ -548,19 +548,15 @@ impl World<'_> {
         self.set_tile_owner(t, o);
         self.set_docking_tile(t, false);
         let types = &self.types;
-        let _ = (
-            types.set_m2(t, 0),
-            types.set_m3(t, 0),
-            types.set_m4(t, 0),
-            types.set_m5(t, RailTileType::Normal.0 << 6 | b.to_underlying()),
-        );
+        types.set_m2(t, 0);
+        types.set_m3(t, 0);
+        types.set_m4(t, 0);
+        types.set_m5(t, RailTileType::Normal.0 << 6 | b.to_underlying());
         let mut m6 = Self::byte(types.m6(t));
         sb_u8(&mut m6, 2, 6, 0);
-        let _ = (
-            types.set_m6(t, m6),
-            types.set_m7(t, 0),
-            types.set_m8(t, u16::from(r.to_underlying())),
-        );
+        types.set_m6(t, m6);
+        types.set_m7(t, 0);
+        types.set_m8(t, u16::from(r.to_underlying()));
     }
 
     /// `SetRailDepotExitDirection`: sets the exit direction of a rail depot.
@@ -569,7 +565,7 @@ impl World<'_> {
         native_assert!(self.assertions() => self.is_rail_depot_tile(tile));
         let mut m5 = Self::byte(self.types.m5(tile));
         sb_u8(&mut m5, 0, 2, dir.to_underlying());
-        let _ = self.types.set_m5(tile, m5);
+        self.types.set_m5(tile, m5);
     }
 
     /// `MakeRailDepot`: make a rail depot of the given owner, depot ID, exit direction and
@@ -586,19 +582,15 @@ impl World<'_> {
         self.set_tile_owner(tile, owner);
         self.set_docking_tile(tile, false);
         let m = &self.types;
-        let _ = (
-            m.set_m2(tile, depot_id.base()),
-            m.set_m3(tile, 0),
-            m.set_m4(tile, 0),
-            m.set_m5(tile, RailTileType::Depot.0 << 6 | dir.to_underlying()),
-        );
+        m.set_m2(tile, depot_id.base());
+        m.set_m3(tile, 0);
+        m.set_m4(tile, 0);
+        m.set_m5(tile, RailTileType::Depot.0 << 6 | dir.to_underlying());
         let mut m6 = Self::byte(m.m6(tile));
         sb_u8(&mut m6, 2, 6, 0);
-        let _ = (
-            m.set_m6(tile, m6),
-            m.set_m7(tile, 0),
-            m.set_m8(tile, u16::from(rail_type.to_underlying())),
-        );
+        m.set_m6(tile, m6);
+        m.set_m7(tile, 0);
+        m.set_m8(tile, u16::from(rail_type.to_underlying()));
     }
 
     /// `GetRailGroundType`: get the ground type for rail tiles.

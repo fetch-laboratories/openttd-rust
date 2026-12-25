@@ -70,14 +70,14 @@ impl World<'_> {
         self.set_tile_owner(t, o);
         self.set_water_class(t, wc);
         let m = &self.types;
-        let _ = (
-            m.set_m2(t, index.base() as u16),
-            m.set_m3(t, random),
-            m.set_m4(t, 0),
-            m.set_m5(t, (index.base() >> 16) as u8),
-        );
+        m.set_m2(t, index.base() as u16);
+        m.set_m3(t, random);
+        m.set_m4(t, 0);
+        m.set_m5(t, (index.base() >> 16) as u8);
         let mut m6 = Self::byte(m.m6(t));
         sb_u8(&mut m6, 2, 6, 0);
-        let _ = (m.set_m6(t, m6), m.set_m7(t, 0), m.set_m8(t, 0));
+        m.set_m6(t, m6);
+        m.set_m7(t, 0);
+        m.set_m8(t, 0);
     }
 }

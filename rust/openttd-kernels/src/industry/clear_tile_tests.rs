@@ -183,8 +183,7 @@ fn clear_tile_industry_closes_before_destroying() {
     map.set_tile_type(TILE, TileType::MP_INDUSTRY);
     map.set_m2(TILE, 12);
     // `WaterClass::Invalid`, above the owner's bits.
-    map.with_world(|w| w.types.set_m1(TILE, 3 << 5))
-        .expect("in-bounds test map tile");
+    map.with_world(|w| w.types.set_m1(TILE, 3 << 5));
     let previous = crate::animated_tile::exchange(industries(map.shared()));
     let pool = record::fixture::TestIndustries::new();
     pool.add_at(12, |i| {

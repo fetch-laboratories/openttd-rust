@@ -39,6 +39,6 @@ impl World<'_> {
     pub(crate) fn set_animated_tile_state(&self, t: TileIndex, state: AnimatedTileState) {
         let mut m6 = Self::byte(self.types.m6(t));
         sb_u8(&mut m6, 0, 2, state.0);
-        let _ = self.types.set_m6(t, m6);
+        self.types.set_m6(t, m6);
     }
 }

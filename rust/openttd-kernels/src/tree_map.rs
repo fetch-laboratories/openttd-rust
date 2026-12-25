@@ -157,10 +157,10 @@ impl World<'_> {
         native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_TREES)); // XXX incomplete
         let mut m2 = u32::from(Self::word(self.types.m2(t)));
         sb(&mut m2, 4, 2, d);
-        let _ = self.types.set_m2(t, m2 as u16);
+        self.types.set_m2(t, m2 as u16);
         let mut m2 = u32::from(Self::word(self.types.m2(t)));
         sb(&mut m2, 6, 3, u32::from(g.0));
-        let _ = self.types.set_m2(t, m2 as u16);
+        self.types.set_m2(t, m2 as u16);
         self.set_water_class(t, tree_water_class(g));
     }
 
@@ -172,7 +172,7 @@ impl World<'_> {
     pub(crate) fn add_tree_count(&self, t: TileIndex, c: i32) {
         native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_TREES)); // XXX incomplete
         let m5 = i32::from(Self::byte(self.types.m5(t)));
-        let _ = self.types.set_m5(t, m5.wrapping_add(c << 6) as u8);
+        self.types.set_m5(t, m5.wrapping_add(c << 6) as u8);
     }
 
     /// `AddTreeGrowth`: add a value to the tree growth stage.
@@ -180,7 +180,7 @@ impl World<'_> {
     pub(crate) fn add_tree_growth(&self, t: TileIndex, a: i32) {
         native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_TREES)); // XXX incomplete
         let m5 = i32::from(Self::byte(self.types.m5(t)));
-        let _ = self.types.set_m5(t, m5.wrapping_add(a) as u8);
+        self.types.set_m5(t, m5.wrapping_add(a) as u8);
     }
 
     /// `SetTreeGrowth`: sets the tree growth stage of a tile directly with the given value.
@@ -189,7 +189,7 @@ impl World<'_> {
         native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_TREES)); // XXX incomplete
         let mut m5 = Self::byte(self.types.m5(t));
         sb_u8(&mut m5, 0, 3, g.0);
-        let _ = self.types.set_m5(t, m5);
+        self.types.set_m5(t, m5);
     }
 
     /// `MakeTree`: make a tree-tile of the given tree type, number of trees, growth stage,
@@ -207,15 +207,15 @@ impl World<'_> {
         self.set_tile_owner(t, Owner::OWNER_NONE);
         self.set_water_class(t, tree_water_class(ground));
         let m = &self.types;
-        let _ = (
-            m.set_m2(t, (u32::from(ground.0) << 6 | density << 4) as u16),
-            m.set_m3(t, r#type.0),
-            m.set_m4(t, 0),
-            m.set_m5(t, (count << 6 | u32::from(growth.0)) as u8),
-        );
+        m.set_m2(t, (u32::from(ground.0) << 6 | density << 4) as u16);
+        m.set_m3(t, r#type.0);
+        m.set_m4(t, 0);
+        m.set_m5(t, (count << 6 | u32::from(growth.0)) as u8);
         let mut m6 = Self::byte(m.m6(t));
         sb_u8(&mut m6, 2, 6, 0);
-        let _ = (m.set_m6(t, m6), m.set_m7(t, 0), m.set_m8(t, 0));
+        m.set_m6(t, m6);
+        m.set_m7(t, 0);
+        m.set_m8(t, 0);
     }
 }
 

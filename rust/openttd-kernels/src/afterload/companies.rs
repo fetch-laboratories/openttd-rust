@@ -290,14 +290,14 @@ fn fix_owner_of_rail_track(s: &Services, w: &World<'_>, t: TileIndex) {
         /* MakeRoadNormal */
         set_tile_type(w, t, TileType::MP_ROAD, || s.settings().freeform_edges());
         w.set_tile_owner(t, road);
-        let _ = m.set_m3(t, if hasroad { bits } else { 0 });
-        let _ = m.set_m5(
+        m.set_m3(t, if hasroad { bits } else { 0 });
+        m.set_m5(
             t,
             if hastram { bits } else { 0 } | (RoadTileType::Normal.to_underlying() << 6),
         );
         let mut m6 = World::byte(m.m6(t));
         sb_u8(&mut m6, 2, 4, 0);
-        let _ = m.set_m6(t, m6);
+        m.set_m6(t, m6);
         w.set_road_owner(t, RoadTramType::RTT_TRAM, tram);
         return;
     }

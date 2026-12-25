@@ -360,7 +360,7 @@ fn disaster_clear_square_clears_house_and_human_rail_as_its_owner() {
     for (tile, owner, m5) in [(rail, 1, 0x01), (depot, 1, 0xC0), (ai_rail, 2, 0x01)] {
         map.set_tile_type(tile, TileType::MP_RAILWAY);
         map.with_world(|w| {
-            let _ = w.types.set_m1(tile, owner);
+            w.types.set_m1(tile, owner);
         });
         map.set_m5(tile, m5);
     }

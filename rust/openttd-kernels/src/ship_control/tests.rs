@@ -529,8 +529,8 @@ fn find_closest_depot_takes_only_a_ship_depot_of_the_owner() {
     for (owner, found) in [(2, false), (3, true)] {
         // `MakeShipDepot`'s south part along the Y axis.
         let world = World::new(map.shared());
-        let _ = world.types.set_m1(tile, owner);
-        let _ = world.types.set_m5(
+        world.types.set_m1(tile, owner);
+        world.types.set_m5(
             tile,
             crate::water_map::WaterTileType::Depot.to_underlying() << 4
                 | crate::direction_type::Axis::AXIS_Y.to_underlying() << 1

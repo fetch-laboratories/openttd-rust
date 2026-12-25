@@ -6304,13 +6304,13 @@ mod docking_tests {
             // A docking tile is a water tile.
             world.make_sea(tile, || false);
             for &neighbour in read {
-                let _ = world.types.set_m2(TileIndex::from_base(neighbour), 1);
+                world.types.set_m2(TileIndex::from_base(neighbour), 1);
                 world.set_docking_tile(tile, false);
                 super::Ctx::area_clear(crate::base_station_base::docking_station(station));
                 crate::map_func::with_native_debug(true, || ctx.check_for_docking_tile(tile));
                 assert_eq!(docking_area(station), (tile, 1, 1), "neighbour {neighbour}");
                 assert!(world.is_docking_tile(tile));
-                let _ = world.types.set_m2(TileIndex::from_base(neighbour), 0);
+                world.types.set_m2(TileIndex::from_base(neighbour), 0);
             }
             assert_eq!(crate::services_assert::failure_count(), 0, "buoy {buoy}");
         }

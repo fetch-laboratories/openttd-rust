@@ -77,7 +77,7 @@ impl World<'_> {
         native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_TUNNELBRIDGE));
         let mut m7 = Self::byte(self.types.m7(t));
         crate::bitmath_func::sb_u8(&mut m7, 5, 1, u8::from(snow_or_desert));
-        let _ = self.types.set_m7(t, m7);
+        self.types.set_m7(t, m7);
     }
 
     /// `HasTunnelBridgeReservation`: get the reservation state of the rail tunnel/bridge.
@@ -95,7 +95,7 @@ impl World<'_> {
         native_assert!(self.assertions() => self.get_tunnel_bridge_transport_type(t) == TransportType::TRANSPORT_RAIL);
         let mut m5 = Self::byte(self.types.m5(t));
         crate::bitmath_func::assign_bit8(&mut m5, 4, b);
-        let _ = self.types.set_m5(t, m5);
+        self.types.set_m5(t, m5);
     }
 
     /// `GetTunnelBridgeReservationTrackBits`: get the reserved track bits for a rail

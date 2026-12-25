@@ -151,7 +151,7 @@ mod tests {
                 .types
                 .r#type(TileIndex::from_base(3))
                 .expect("fixture tile");
-            let _ = w.types.set_kind(
+            w.types.set_kind(
                 TileIndex::from_base(3),
                 (TileType::MP_STATION.to_underlying() << 4) | (kind & 0xF),
             );

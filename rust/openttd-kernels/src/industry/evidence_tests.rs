@@ -110,7 +110,7 @@ fn map_fields() -> Fields {
 }
 /// Store the random bits of a tile of the installed map.
 fn set_bits(tile: u32, bits: u8) {
-    with_map(|map| map.types.set_m3(TileIndex::from_base(tile), bits)).expect("a tile of the map");
+    with_map(|map| map.types.set_m3(TileIndex::from_base(tile), bits));
 }
 
 /// The fixture's one industry, index 0 of the pool.
@@ -439,11 +439,9 @@ fn lifecycle_case(
     with_map(|map| {
         for number in 0..7_u32 {
             let (tile, m) = (TileIndex::from_base(number), &map.types);
-            let _ = (
-                m.set_m5(tile, number as u8),
-                m.set_m6(tile, (((number * 7 + variant) & 7) << 3) as u8),
-                m.set_m3(tile, (number * 23 + variant) as u8),
-            );
+            m.set_m5(tile, number as u8);
+            m.set_m6(tile, (((number * 7 + variant) & 7) << 3) as u8);
+            m.set_m3(tile, (number * 23 + variant) as u8);
         }
     });
     let before = map_fields();
