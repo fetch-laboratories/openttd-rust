@@ -3637,11 +3637,12 @@ class Fathom1170RegressionTests(unittest.TestCase):
                     self.assertEqual(preflight.report_runs("2026-12-01"), 0)
                 self.assertIn("1 with --keep-going", output.getvalue())
 
-    def test_force_warn_always_runs_after_rust_checks(self) -> None:
+    def test_steps_on_one_cargo_directory_run_one_by_one(self) -> None:
         for keep_going, rust_rc, expect_fw in (
             (False, 0, True),
             (False, 1, False),
             (True, 1, True),
+            (False, None, True),
         ):
             with (
                 self.subTest(keep_going=keep_going, rust_rc=rust_rc),
@@ -3656,16 +3657,23 @@ class Fathom1170RegressionTests(unittest.TestCase):
                     f"echo rust-start >> {order_log}; sleep 0.05; "
                     f"echo rust-end >> {order_log}; exit {rust_rc}",
                 ]
-                fw_cmd = [*preflight.SHELL, f"echo fw-start >> {order_log}"]
+                fw_cmd = [
+                    *preflight.SHELL,
+                    f"echo fw-start >> {order_log}; sleep 0.05; echo fw-end >> {order_log}",
+                ]
+                platforms = [*preflight.SHELL, f"echo platforms >> {order_log}"]
                 steps = [
+                    preflight.Step(preflight.PLATFORMS, platforms),
                     preflight.Step(preflight.RUST_CHECKS, rust_cmd),
                     preflight.Step(preflight.FORCE_WARN, fw_cmd),
                 ]
+                if rust_rc is None:  # They ran before, in the early lane.
+                    del steps[1]
                 preflight.run_steps(steps, {}, root, 2, keep_going=keep_going)
                 events = order_log.read_text().splitlines()
-                expected = ["rust-start", "rust-end"]
+                expected = ["rust-start", "rust-end"] if rust_rc is not None else []
                 if expect_fw:
-                    expected.append("fw-start")
+                    expected += ["fw-start", "fw-end", "platforms"]
                 self.assertEqual(events, expected)
 
     def test_stopped_message_does_not_suggest_keep_going(self) -> None:

@@ -35,6 +35,7 @@ import time
 from collections.abc import Callable, Collection, Generator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple, NotRequired, TypedDict, cast
 
@@ -689,12 +690,12 @@ def halt(pool: ThreadPoolExecutor) -> None:
     end_orphans()
 
 
-def _chain_indices(steps: list[Step], order: list[int]) -> tuple[int, int] | None:
-    rust_index = next((i for i in order if steps[i].name == RUST_CHECKS), None)
-    force_warn_index = next((i for i in order if steps[i].name == FORCE_WARN), None)
-    if rust_index is None or force_warn_index is None:
-        return None
-    return rust_index, force_warn_index
+def _chain_indices(steps: list[Step], order: list[int]) -> list[int]:
+    """The steps that share one Cargo target directory, which run one by one,
+    RUST_CHECKS first; empty for fewer than two."""
+    named = {steps[i].name: i for i in order}
+    chain = [named[n] for n in (RUST_CHECKS, FORCE_WARN, PLATFORMS) if n in named]
+    return chain if len(chain) > 1 else []
 
 
 # How long a wait on the main thread can hide a stop signal.
@@ -758,25 +759,24 @@ def _run_pool(
         log = logs / f"{numbers[index] + 1:02}.log"
         return timed(steps[index], env, log, gate and index == order[0])
 
-    def rust_then_force_warn(r_index: int, f_index: int) -> Outcome:
+    def one_by_one(first: int, *followers: int) -> Outcome:
         try:
-            outcome = job(r_index)
+            outcome = job(first)
             rust_outcome.append(outcome)
         finally:
             rust_done.set()
         if not (gate and not outcome.passed):
-            extra[f_index] = job(f_index)
+            for index in followers:
+                extra[index] = job(index)
         return outcome
 
     def submit(pool: ThreadPoolExecutor) -> dict[int, Future[Outcome]]:
         futures: dict[int, Future[Outcome]] = {}
         for index in order:
-            if chain and index == chain[1]:
+            if index in chain[1:]:
                 continue
-            if chain and index == chain[0]:
-                futures[index] = pool.submit(rust_then_force_warn, *chain)
-            else:
-                futures[index] = pool.submit(job, index)
+            alone, chained = partial(job, index), partial(one_by_one, *chain)
+            futures[index] = pool.submit(chained if index in chain else alone)
         return futures
 
     STOPPING.clear()
@@ -829,8 +829,8 @@ def run_steps(
     """Run every step, jobs at a time, the Rust checks and then the longest
     first; the failed and stopped names in step order.
 
-    FORCE_WARN always runs strictly after RUST_CHECKS when both are present,
-    never in parallel on Cargo's target directory (#1170). A verdict belongs to
+    RUST_CHECKS, FORCE_WARN and PLATFORMS run in that order, never in parallel on
+    Cargo's target directory (#1170). A verdict belongs to
     the step's position, not its name, which need not be unique. Each step
     keeps its workflow number for its log. A step with no recorded time starts
     first, since it may be the longest. On an interrupt, queued steps are
