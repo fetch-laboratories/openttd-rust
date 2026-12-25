@@ -643,7 +643,6 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     network_available: unreachable0,
     network_background: unreachable0,
     news: unreachable0,
-    palette: unreachable0,
     pause_change: unreachable2,
     pause_query: unreachable2,
     process_async_save: unreachable0,
@@ -659,7 +658,6 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     sound: unreachable0,
     sound_has_output: unreachable0,
     sound_ini_set_empty: unreachable0,
-    sprite_lru: unreachable0,
     vehicle_calendar_tables: unreachable0,
     window_tick: unreachable0,
 

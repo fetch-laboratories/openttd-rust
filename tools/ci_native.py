@@ -318,6 +318,7 @@ def collect_evidence(destination: Path) -> None:
                 ".log",
                 ".txt",
                 ".patch",
+                ".png",
                 ".sav",
                 ".inc",
                 ".hpp",

@@ -60,6 +60,7 @@ const OpenTTDSettingAddresses _rust_setting_addresses{
 	.sg_new_nonstop = &_settings_client.gui.sg_new_nonstop,
 	.show_date_in_logs = &_settings_client.gui.show_date_in_logs,
 	.show_finances = &_settings_client.gui.show_finances,
+	.sprite_zoom_min = reinterpret_cast<const int8_t *>(&_settings_client.gui.sprite_zoom_min),
 	.starting_colour = reinterpret_cast<const uint8_t *>(&_settings_client.gui.starting_colour),
 	.starting_colour_secondary = reinterpret_cast<const uint8_t *>(&_settings_client.gui.starting_colour_secondary),
 	.sync_freq = &_settings_client.network.sync_freq,

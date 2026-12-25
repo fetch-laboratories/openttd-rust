@@ -35,6 +35,7 @@ class Scenario(TypedDict):
     save: NotRequired[str]
     test: NotRequired[str]
     video: NotRequired[str]
+    save_config: NotRequired[bool]
     short_checkpoint: NotRequired[bool]
     snapshot_minimum: NotRequired[int]
     witnesses: NotRequired[bool]

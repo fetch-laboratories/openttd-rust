@@ -106,8 +106,8 @@ impl RandomAccessFile {
         Ok(file)
     }
 
-    /// `RandomAccessFile file(filename, subdir)`, whose constructor ends the game when the file
-    /// does not open.
+    /// [`RandomAccessFile::new`] of a file that has to open: the game ends with the constructor's
+    /// `UserError` when it does not.
     pub(crate) fn open(filename: &[u8], subdir: Subdirectory) -> Self {
         let status = match Self::new(filename, subdir) {
             Ok(file) => return file,

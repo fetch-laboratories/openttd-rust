@@ -9,7 +9,9 @@
 use crate::debug::grf_msg;
 use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
-use crate::newgrf_loading::{GrfProcessingState, Services, cur_gps};
+use crate::newgrf_loading::{GrfProcessingState, cur_gps};
+use crate::sprite_file_type::SpriteFileRef;
+use crate::spritecache::load_next_sprite;
 
 /// The basic or extended set count and the entry count: `num_sets` and `first_set` are
 /// `uint16_t`, read as the original reads them.
@@ -38,10 +40,7 @@ fn total(num_sets: u16, num_ents: u16) -> i32 {
     unsafe_code,
     reason = "the fields of `_cur_gps` (the module's contract)"
 )]
-pub(crate) fn new_sprite_set(
-    s: &Services,
-    buf: &mut ByteReader,
-) -> Result<(), OTTDByteReaderSignal> {
+pub(crate) fn new_sprite_set(buf: &mut ByteReader) -> Result<(), OTTDByteReaderSignal> {
     // Basic format:    <01> <feature> <num-sets> <num-ent>
     // Extended format: <01> <feature> 00 <first-set> <num-sets> <num-ent>
     //
@@ -100,7 +99,7 @@ pub(crate) fn new_sprite_set(
             (*gps).spriteid = load_index.wrapping_add(1);
             (load_index, (*gps).file, (*gps).nfo_line)
         };
-        (s.load_next_sprite)(load_index, file, nfo_line);
+        load_next_sprite(load_index, SpriteFileRef::at(file), nfo_line);
     }
     Ok(())
 }

@@ -43,8 +43,10 @@ use crate::road_type::{RoadTramType, RoadType, RoadTypeLabel};
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
-use crate::sprite_file_type::SpriteFile;
-use crate::sprite_file_type::SpriteFileRef;
+use crate::sprite_file_type::{SpriteFile, SpriteFileRef};
+use crate::spritecache::{
+    dup_sprite, open_cached_sprite_file, read_grf_sprite_offsets, skip_sprite_data,
+};
 use crate::sprites::{
     SPR_2CCMAP_BASE, SPR_FLAT_GRASS_TILE, SPR_ORIGINALSHORE_START, SPR_ROAD_DEPOT, SPR_SHORE_BASE,
     SPR_SLOPES_BASE, SPR_TRAMWAY_DEPOT_NO_TRACK, SPR_TRAMWAY_DEPOT_WITH_TRACK,
@@ -62,7 +64,6 @@ use crate::timer_game_economy::EconomyYear;
 use crate::timer_game_tick::{set_tick_counter, tick_counter};
 use crate::vehicle_type::VehicleType;
 use std::collections::BTreeMap;
-use std::mem::MaybeUninit;
 use std::ptr::{self, NonNull};
 
 /// `GrfProcessingState`: temporary data during loading of GRFs. The private `spritesets` is
@@ -99,13 +100,11 @@ crate::abi::layouts! {
     "OpenTTDGrfProcessingState" ["grf_loading"] => GrfProcessingState {
         stage, spriteid, file, grffile, grfconfig, nfo_line, skip_sprites, spritegroups
     };
-    "TemporarySpriteFile" ["grf_loading"] => TemporarySpriteFile { storage };
     "OpenTTDGrfLoadingServices" ["grf_loading"] => Services {
         engine, engines, finance,
         generic, houses, industry, objects, stations, types,
-        dup_sprite, get_container_version, get_grf_sprite_offset, load_next_sprite,
-        read_grf_sprite_offsets, set_unicode_glyph, skip_sprite_data, close_temporary, game_loop_pause, open_cached,
-        open_temporary, update_newgrf_scan_status, user_error,
+        set_unicode_glyph,
+        game_loop_pause, update_newgrf_scan_status, user_error,
         display_opt, set_display_opt,
         add_badge_classes_to_configuration,
         industry_legend, linkstats_legend,
@@ -348,37 +347,11 @@ pub struct Services {
     /// The type registry's table.
     pub(crate) types: *const crate::type_registry::Services,
 
-    /// `DupSprite(old_spr, new_spr)` (`spritecache.cpp`).
-    pub(crate) dup_sprite: extern "C" fn(SpriteID, SpriteID),
-    /// `SpriteFile::GetContainerVersion`.
-    pub(crate) get_container_version: extern "C" fn(*const SpriteFile) -> u8,
-    /// `GetGRFSpriteOffset(id)` (`spritecache.cpp`).
-    pub(crate) get_grf_sprite_offset: extern "C" fn(u32) -> usize,
-    /// `LoadNextSprite(load_index, file, file_sprite_id)` (`spritecache.cpp`).
-    pub(crate) load_next_sprite: extern "C" fn(SpriteID, *mut SpriteFile, u32) -> bool,
-    /// `ReadGRFSpriteOffsets` (`spritecache.cpp`).
-    pub(crate) read_grf_sprite_offsets: extern "C" fn(*mut SpriteFile),
     /// `SetUnicodeGlyph(size, key, sprite)` (`fontcache/spritefontcache.cpp`).
     pub(crate) set_unicode_glyph: extern "C" fn(FontSize, u32, SpriteID),
-    /// `SkipSpriteData` (`spritecache.cpp`).
-    pub(crate) skip_sprite_data: extern "C" fn(*mut SpriteFile, u8, u16) -> bool,
 
-    /// The destructor of the `std::optional<SpriteFile>` in `storage`, which `open_temporary`
-    /// filled.
-    close_temporary: extern "C" fn(*mut TemporarySpriteFile),
     /// `VideoDriver::GetInstance()->GameLoopPause()` (`video/video_driver.cpp`).
     game_loop_pause: extern "C" fn(),
-    /// `OpenCachedSpriteFile(filename, subdir, palette_remap)` (`spritecache.cpp`).
-    pub(crate) open_cached: extern "C" fn(*const u8, usize, Subdirectory, bool) -> *mut SpriteFile,
-    /// Construct a `std::optional<SpriteFile>` holding `SpriteFile(filename, subdir,
-    /// palette_remap)` in the caller's `storage`: the file.
-    open_temporary: extern "C" fn(
-        *const u8,
-        usize,
-        Subdirectory,
-        bool,
-        *mut TemporarySpriteFile,
-    ) -> *mut SpriteFile,
     /// `UpdateNewGRFScanStatus(num, name)` (`newgrf_gui.cpp`).
     update_newgrf_scan_status: extern "C" fn(u32, *const u8, usize),
     /// `UserError("{}", message)`, which does not return.
@@ -398,14 +371,6 @@ pub struct Services {
     linkstats_legend: extern "C" fn(),
     /// `SortIndustryTypes` (`industry_gui.cpp`).
     sort_industries: extern "C" fn(),
-}
-
-/// Storage for the `std::optional<SpriteFile>` local of `LoadNewGRFFile`, which C++ checks
-/// is large and aligned enough. Only `open_temporary` and `close_temporary` touch its bytes.
-#[repr(C, align(16))]
-pub struct TemporarySpriteFile {
-    /// The optional's bytes.
-    storage: [MaybeUninit<u8>; 1024],
 }
 
 impl Services {
@@ -1037,7 +1002,7 @@ fn cfg_apply(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSig
     // SAFETY: The module's contract.
     let file = SpriteFileRef::at(unsafe { (*gps).file });
     let pos = file.get_pos();
-    let num = if (s.get_container_version)(file.as_ptr()) >= 2 {
+    let num = if file.get_container_version() >= 2 {
         file.read_dword()
     } else {
         u32::from(file.read_word())
@@ -2365,7 +2330,7 @@ fn invoke_grf_action_handler(
         (0x00, G::GLS_SAFETYSCAN) => crate::newgrf_act0::safe_change_info(buf),
         (0x00, G::GLS_RESERVE) => crate::newgrf_act0::reserve_change_info(s, buf),
         (0x00, G::GLS_ACTIVATION) => crate::newgrf_act0::feature_change_info(s, buf),
-        (0x01, G::GLS_ACTIVATION) => crate::newgrf_act1::new_sprite_set(s, buf),
+        (0x01, G::GLS_ACTIVATION) => crate::newgrf_act1::new_sprite_set(buf),
         (
             0x01,
             G::GLS_FILESCAN | G::GLS_SAFETYSCAN | G::GLS_LABELSCAN | G::GLS_INIT | G::GLS_RESERVE,
@@ -2377,7 +2342,7 @@ fn invoke_grf_action_handler(
         }
         (0x03, G::GLS_ACTIVATION) => crate::newgrf_act3::loading::feature_map_sprite_group(s, buf),
         (0x04, G::GLS_ACTIVATION) => crate::newgrf_text::actions::feature_new_name(s, buf),
-        (0x05, G::GLS_ACTIVATION) => crate::newgrf_act5::graphics_new(s, buf),
+        (0x05, G::GLS_ACTIVATION) => crate::newgrf_act5::graphics_new(buf),
         (
             0x05,
             G::GLS_FILESCAN | G::GLS_SAFETYSCAN | G::GLS_LABELSCAN | G::GLS_INIT | G::GLS_RESERVE,
@@ -2550,7 +2515,7 @@ fn load_new_grf_file_from_file(
     );
 
     let file = SpriteFileRef::at(file);
-    let grf_container_version = (s.get_container_version)(file.as_ptr());
+    let grf_container_version = file.get_container_version();
     if grf_container_version == 0 {
         debug!(grf, 7, "LoadNewGRFFile: Custom .grf has invalid format");
         return;
@@ -2559,7 +2524,7 @@ fn load_new_grf_file_from_file(
     if stage == GrfLoadingStage::GLS_INIT || stage == GrfLoadingStage::GLS_ACTIVATION {
         // We need the sprite offsets in the init stage for NewGRF sounds and in the activation
         // stage for real sprites.
-        (s.read_grf_sprite_offsets)(file.as_ptr());
+        read_grf_sprite_offsets(file);
     } else {
         // Skip sprite section offset if present.
         if grf_container_version >= 2 {
@@ -2636,7 +2601,7 @@ fn load_new_grf_file_from_file(
                 file.skip_bytes(num as usize);
             } else {
                 file.skip_bytes(7);
-                (s.skip_sprite_data)(file.as_ptr(), r#type, num.wrapping_sub(8) as u16);
+                skip_sprite_data(file, r#type, num.wrapping_sub(8) as u16);
             }
         }
 
@@ -2706,24 +2671,14 @@ pub(crate) fn load_new_grf_file(
     // SAFETY: As above.
     let needs_palette_remap =
         unsafe { (*config).palette } & GRFPalette::GRFP_USE_MASK.to_underlying() != 0;
-    // The config's name is live while the leaf builds the file, which copies it.
-    let filename = filename_view(config);
+    // SAFETY: The config's name is live while the file is opened, which copies it.
+    let filename = unsafe { filename_view(config).bytes() };
     if temporary {
-        let mut temporary_file = TemporarySpriteFile {
-            storage: [MaybeUninit::uninit(); 1024],
-        };
-        let file = (s.open_temporary)(
-            filename.data,
-            filename.size,
-            subdir,
-            needs_palette_remap,
-            &raw mut temporary_file,
-        );
-        load_new_grf_file_from_file(s, config, stage, file);
-        (s.close_temporary)(&raw mut temporary_file);
+        let mut temporary_file = SpriteFile::new(filename, subdir, needs_palette_remap);
+        load_new_grf_file_from_file(s, config, stage, &raw mut temporary_file);
     } else {
-        let file = (s.open_cached)(filename.data, filename.size, subdir, needs_palette_remap);
-        load_new_grf_file_from_file(s, config, stage, file);
+        let file = open_cached_sprite_file(filename, subdir, needs_palette_remap);
+        load_new_grf_file_from_file(s, config, stage, file.as_ptr());
     }
 }
 
@@ -2735,7 +2690,7 @@ pub(crate) fn load_new_grf_file(
 ///    are used for corner shores. (`SHORE_REPLACE_ACTION_A`)
 /// 3. If a newgrf replaces shore sprites by `Action5` any shore replacement by `ActionA` has no
 ///    effect. (`SHORE_REPLACE_ACTION_5`)
-fn activate_old_shore(s: &Services) {
+fn activate_old_shore() {
     // Use default graphics, if no shore sprites were loaded.
     // Should not happen, as the base set's extra grf should include some.
     if crate::newgrf::shore() == ShoreReplacement::SHORE_REPLACE_NONE {
@@ -2743,52 +2698,52 @@ fn activate_old_shore(s: &Services) {
     }
 
     if crate::newgrf::shore() != ShoreReplacement::SHORE_REPLACE_ACTION_5 {
-        (s.dup_sprite)(SPR_ORIGINALSHORE_START + 1, SPR_SHORE_BASE + 1); // SLOPE_W
-        (s.dup_sprite)(SPR_ORIGINALSHORE_START + 2, SPR_SHORE_BASE + 2); // SLOPE_S
-        (s.dup_sprite)(SPR_ORIGINALSHORE_START + 6, SPR_SHORE_BASE + 3); // SLOPE_SW
-        (s.dup_sprite)(SPR_ORIGINALSHORE_START, SPR_SHORE_BASE + 4); // SLOPE_E
-        (s.dup_sprite)(SPR_ORIGINALSHORE_START + 4, SPR_SHORE_BASE + 6); // SLOPE_SE
-        (s.dup_sprite)(SPR_ORIGINALSHORE_START + 3, SPR_SHORE_BASE + 8); // SLOPE_N
-        (s.dup_sprite)(SPR_ORIGINALSHORE_START + 7, SPR_SHORE_BASE + 9); // SLOPE_NW
-        (s.dup_sprite)(SPR_ORIGINALSHORE_START + 5, SPR_SHORE_BASE + 12); // SLOPE_NE
+        dup_sprite(SPR_ORIGINALSHORE_START + 1, SPR_SHORE_BASE + 1); // SLOPE_W
+        dup_sprite(SPR_ORIGINALSHORE_START + 2, SPR_SHORE_BASE + 2); // SLOPE_S
+        dup_sprite(SPR_ORIGINALSHORE_START + 6, SPR_SHORE_BASE + 3); // SLOPE_SW
+        dup_sprite(SPR_ORIGINALSHORE_START, SPR_SHORE_BASE + 4); // SLOPE_E
+        dup_sprite(SPR_ORIGINALSHORE_START + 4, SPR_SHORE_BASE + 6); // SLOPE_SE
+        dup_sprite(SPR_ORIGINALSHORE_START + 3, SPR_SHORE_BASE + 8); // SLOPE_N
+        dup_sprite(SPR_ORIGINALSHORE_START + 7, SPR_SHORE_BASE + 9); // SLOPE_NW
+        dup_sprite(SPR_ORIGINALSHORE_START + 5, SPR_SHORE_BASE + 12); // SLOPE_NE
     }
 
     if crate::newgrf::shore() == ShoreReplacement::SHORE_REPLACE_ACTION_A {
-        (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 16, SPR_SHORE_BASE); // SLOPE_STEEP_S
-        (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 17, SPR_SHORE_BASE + 5); // SLOPE_STEEP_W
-        (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 7, SPR_SHORE_BASE + 7); // SLOPE_WSE
-        (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 15, SPR_SHORE_BASE + 10); // SLOPE_STEEP_N
-        (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 11, SPR_SHORE_BASE + 11); // SLOPE_NWS
-        (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 13, SPR_SHORE_BASE + 13); // SLOPE_ENW
-        (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 14, SPR_SHORE_BASE + 14); // SLOPE_SEN
-        (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 18, SPR_SHORE_BASE + 15); // SLOPE_STEEP_E
+        dup_sprite(SPR_FLAT_GRASS_TILE + 16, SPR_SHORE_BASE); // SLOPE_STEEP_S
+        dup_sprite(SPR_FLAT_GRASS_TILE + 17, SPR_SHORE_BASE + 5); // SLOPE_STEEP_W
+        dup_sprite(SPR_FLAT_GRASS_TILE + 7, SPR_SHORE_BASE + 7); // SLOPE_WSE
+        dup_sprite(SPR_FLAT_GRASS_TILE + 15, SPR_SHORE_BASE + 10); // SLOPE_STEEP_N
+        dup_sprite(SPR_FLAT_GRASS_TILE + 11, SPR_SHORE_BASE + 11); // SLOPE_NWS
+        dup_sprite(SPR_FLAT_GRASS_TILE + 13, SPR_SHORE_BASE + 13); // SLOPE_ENW
+        dup_sprite(SPR_FLAT_GRASS_TILE + 14, SPR_SHORE_BASE + 14); // SLOPE_SEN
+        dup_sprite(SPR_FLAT_GRASS_TILE + 18, SPR_SHORE_BASE + 15); // SLOPE_STEEP_E
 
         // XXX - SLOPE_EW, SLOPE_NS are currently not used.
         //       If they would be used somewhen, then these grass tiles will most like not look as needed
-        (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 5, SPR_SHORE_BASE + 16); // SLOPE_EW
-        (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 10, SPR_SHORE_BASE + 17); // SLOPE_NS
+        dup_sprite(SPR_FLAT_GRASS_TILE + 5, SPR_SHORE_BASE + 16); // SLOPE_EW
+        dup_sprite(SPR_FLAT_GRASS_TILE + 10, SPR_SHORE_BASE + 17); // SLOPE_NS
     }
 }
 
 /// `ActivateOldTramDepot`: relocate the old tram depot sprites to the new position, if no new
 /// ones were loaded.
-fn activate_old_tram_depot(s: &Services) {
+fn activate_old_tram_depot() {
     if crate::newgrf::tram() == TramReplacement::TRAMWAY_REPLACE_DEPOT_WITH_TRACK {
-        (s.dup_sprite)(SPR_ROAD_DEPOT, SPR_TRAMWAY_DEPOT_NO_TRACK); // use road depot graphics for "no tracks"
-        (s.dup_sprite)(
+        dup_sprite(SPR_ROAD_DEPOT, SPR_TRAMWAY_DEPOT_NO_TRACK); // use road depot graphics for "no tracks"
+        dup_sprite(
             SPR_TRAMWAY_DEPOT_WITH_TRACK + 1,
             SPR_TRAMWAY_DEPOT_NO_TRACK + 1,
         );
-        (s.dup_sprite)(SPR_ROAD_DEPOT + 2, SPR_TRAMWAY_DEPOT_NO_TRACK + 2); // use road depot graphics for "no tracks"
-        (s.dup_sprite)(
+        dup_sprite(SPR_ROAD_DEPOT + 2, SPR_TRAMWAY_DEPOT_NO_TRACK + 2); // use road depot graphics for "no tracks"
+        dup_sprite(
             SPR_TRAMWAY_DEPOT_WITH_TRACK + 3,
             SPR_TRAMWAY_DEPOT_NO_TRACK + 3,
         );
-        (s.dup_sprite)(
+        dup_sprite(
             SPR_TRAMWAY_DEPOT_WITH_TRACK + 4,
             SPR_TRAMWAY_DEPOT_NO_TRACK + 4,
         );
-        (s.dup_sprite)(
+        dup_sprite(
             SPR_TRAMWAY_DEPOT_WITH_TRACK + 5,
             SPR_TRAMWAY_DEPOT_NO_TRACK + 5,
         );
@@ -2962,10 +2917,10 @@ fn after_load_grfs(s: &Services) {
     crate::engine_loading::commit_vehicle_list_order_changes(engine);
 
     // Load old shore sprites in new position, if they were replaced by ActionA
-    activate_old_shore(s);
+    activate_old_shore();
 
     // Load old tram depot sprites in new position, if no new ones are present
-    activate_old_tram_depot(s);
+    activate_old_tram_depot();
 
     // Set up custom rail types
     crate::type_registry::init_rail_types();
@@ -3307,18 +3262,9 @@ pub(crate) const TEST_TABLE: Services = Services {
     stations: std::ptr::null(),
     types: std::ptr::null(),
 
-    dup_sprite: crate::test_tables::unreachable2,
-    get_container_version: crate::test_tables::unreachable1,
-    get_grf_sprite_offset: crate::test_tables::unreachable1,
-    load_next_sprite: crate::test_tables::unreachable3,
-    read_grf_sprite_offsets: crate::test_tables::unreachable1,
     set_unicode_glyph: crate::test_tables::unreachable3,
-    skip_sprite_data: crate::test_tables::unreachable3,
 
-    close_temporary: crate::test_tables::unreachable1,
     game_loop_pause: crate::test_tables::unreachable0,
-    open_cached: crate::test_tables::unreachable4,
-    open_temporary: crate::test_tables::unreachable5,
     update_newgrf_scan_status: crate::test_tables::unreachable3,
     user_error: crate::test_tables::unreachable2,
 
