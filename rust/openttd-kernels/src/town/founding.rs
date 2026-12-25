@@ -27,6 +27,7 @@ use crate::town_type::{MAX_LENGTH_TOWN_NAME_CHARS, RATING_INITIAL, TownExpandMod
 use crate::tree_map::TreeGround;
 use crate::witness as w;
 use std::cell::OnceCell;
+use std::ffi::c_void;
 
 macro_rules! observed {
     ($call:expr) => {
@@ -59,26 +60,44 @@ use crate::window_type::{WindowClass, WindowNumber};
 pub struct Frame {
     _private: [u8; 0],
 }
-#[repr(C)]
-pub struct FoundingServices {
-    pub shared: *const Services,
-    pub growth: *const Leaves,
-    pub cost: *const CommandCostServices,
-    pub initial_city_size: extern "C" fn() -> u8,
-    pub custom_number: extern "C" fn() -> u16,
-    pub directory_rebuild: extern "C" fn(),
-    pub assert_random_context: extern "C" fn(),
-    pub initialize_cost: extern "C" fn(*mut CommandCost, i32),
-    pub command: *const crate::services::CommandServices,
-    /// The town command table, which names this one: a getter, for the deletion of a town
-    /// that does not grow.
-    pub commands: extern "C" fn() -> *const super::commands::CommandServices,
-    pub money_deficit: extern "C" fn(*mut Frame, *const CommandCost),
-    pub exchange_generating: extern "C" fn(bool) -> bool,
-    pub update_station_coords: extern "C" fn(),
-    pub set_progress: extern "C" fn(*mut Frame, u32) -> bool,
-    pub increase_progress: extern "C" fn(*mut Frame) -> bool,
-    pub random: *mut crate::random_func::Randomizer,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The tables and native operations that founding a town uses.
+    "OpenTTDTownFoundingServices" ["town_founding"] => pub struct FoundingServices {
+        /// `assert(_game_mode == GM_EDITOR || _generating_world)`.
+        pub assert_random_context: extern "C" fn(),
+        /// The command table.
+        pub command: *const crate::services::CommandServices,
+        /// The town command table, which names this one: a getter, for the deletion of a town
+        /// that does not grow.
+        pub commands: extern "C" fn() -> *const super::commands::CommandServices,
+        /// The command cost table.
+        pub cost: *const CommandCostServices,
+        /// `_settings_newgame.game_creation.custom_town_number`.
+        pub custom_number: extern "C" fn() -> u16,
+        /// `InvalidateWindowData(WC_TOWN_DIRECTORY, 0, TDIWD_FORCE_REBUILD)`.
+        pub directory_rebuild: extern "C" fn(),
+        /// Set `_generating_world` and return its predecessor.
+        pub exchange_generating: extern "C" fn(bool) -> bool,
+        /// The town table.
+        pub growth: *const Leaves,
+        /// `IncreaseGeneratingWorldProgress(GWP_TOWN)`; false when it cancels.
+        pub increase_progress: extern "C" fn(*mut c_void) -> bool,
+        /// `_settings_game.economy.initial_city_size`.
+        pub initial_city_size: extern "C" fn() -> u8,
+        /// `CommandCost(EXPENSES_OTHER, _price[PR_BUILD_TOWN])` with `MultiplyCost(multiplier)`.
+        pub initialize_cost: extern "C" fn(*mut CommandCost, i32),
+        /// The missing money of `CmdFoundTown`, for its [`Frame`].
+        pub money_deficit: extern "C" fn(*mut c_void, *const CommandCost),
+        /// `_random`.
+        pub random: *mut crate::random_func::Randomizer,
+        /// `SetGeneratingWorldProgress(GWP_TOWN, total)`; false when it cancels.
+        pub set_progress: extern "C" fn(*mut c_void, u32) -> bool,
+        /// The shared table.
+        pub shared: *const Services,
+        /// `UpdateAllStationVirtCoords()`.
+        pub update_station_coords: extern "C" fn(),
+    }
 }
 /// Arguments of `town_cmd.cpp::DoCreateTown` after the town itself.
 #[derive(Clone, Copy)]
@@ -751,7 +770,7 @@ pub(crate) unsafe fn cmd_found_town(
             crate::company::get_available_money_for_command(command.shared, command.finance)
         } {
             w::hit(w::TOWN_MONEY);
-            observed!((f.s.money_deficit)(frame, result));
+            observed!((f.s.money_deficit)(frame.cast(), result));
             observed!((f.cost.expense_money)(
                 result,
                 ExpensesType::EXPENSES_OTHER.to_underlying(),
@@ -893,7 +912,7 @@ pub(crate) unsafe fn generate_towns(
     let mut townnameparts = 0;
     let mut town_names = crate::townname_type::TownNames::new();
     w::hit(w::TOWN_ENTRIES);
-    if !observed!((f.s.set_progress)(frame, total)) {
+    if !observed!((f.s.set_progress)(frame.cast(), total)) {
         w::hit(w::TOWN_CANCELLED);
         return false;
     }
@@ -918,7 +937,7 @@ pub(crate) unsafe fn generate_towns(
         let larger_towns = f.shared.settings().larger_towns();
         let city = larger_towns != 0
             && city_random_offset.wrapping_add(current_number) % u32::from(larger_towns) == 0;
-        if !observed!((f.s.increase_progress)(frame)) {
+        if !observed!((f.s.increase_progress)(frame.cast())) {
             w::hit(w::TOWN_CANCELLED);
             return false;
         }
@@ -1060,28 +1079,6 @@ pub(crate) unsafe fn cmd_rename_town(
         observed!((f.s.update_station_coords)());
     }
     observed!((f.cost.zero)(result));
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDTownFoundingServices" ["probe"] => FoundingServices {
-        shared,
-        growth,
-        cost,
-        initial_city_size,
-        custom_number,
-        directory_rebuild,
-        assert_random_context,
-        initialize_cost,
-        command,
-        commands,
-        money_deficit,
-        exchange_generating,
-        update_station_coords,
-        set_progress,
-        increase_progress,
-        random,
-    };
 }
 
 #[cfg(test)]

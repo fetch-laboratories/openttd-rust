@@ -591,34 +591,6 @@ pub(crate) const PACKET: crate::packet::Services = crate::packet::Services {
     stream: unreachable1,
 };
 
-/// `crate::network_client::Services` with every callback unreachable.
-pub(crate) const NETWORK_CLIENT: crate::network_client::Services =
-    crate::network_client::Services {
-        auth: unreachable1,
-        auth_create: unreachable1,
-        check_grf: unreachable2,
-        client_name: unreachable0,
-        delete_info: unreachable1,
-        emergency_save: unreachable0,
-        enable_encryption: unreachable3,
-        join_bytes: ptr::null_mut(),
-        join_bytes_total: ptr::null_mut(),
-        join_company: ptr::null(),
-        join_status: ptr::null_mut(),
-        join_waiting: ptr::null_mut(),
-        map_append_data: unreachable2,
-        map_create: unreachable1,
-        map_exists: unreachable1,
-        map_load_prepare: unreachable2,
-        map_release: unreachable1,
-        own_client_id: ptr::null_mut(),
-        reconnect: ptr::null_mut(),
-        revision: unreachable0,
-        show_client_list: unreachable0,
-        show_join_window: unreachable0,
-        wait_for_quit_packets: unreachable0,
-    };
-
 /// `crate::network_connection::Services` with every callback unreachable.
 pub(crate) const NETWORK_CONNECTION: crate::network_connection::Services =
     crate::network_connection::Services {
@@ -801,7 +773,7 @@ pub(crate) const NETWORK_FRAME: crate::network_frame::Services = crate::network_
     admins_receive: unreachable1,
     admins_send: unreachable1,
     auth_owner: unreachable1,
-    client: &NETWORK_CLIENT,
+    client: &crate::network_client::Services::TEST_TABLE,
     client_game: unreachable0,
     command: &NETWORK_COMMAND,
     connection: &NETWORK_CONNECTION,

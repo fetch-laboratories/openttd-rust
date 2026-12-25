@@ -69,6 +69,7 @@
 #include "saveload/oldloader.h"
 #include "rust/string_validation_ffi.h"
 #include "rust/town_founding_ffi.h"
+#include "abi-table-town_founding.h"
 #include "rust/town_ffi.h"
 #include "town.h"
 #include "rust/townname_ffi.h"

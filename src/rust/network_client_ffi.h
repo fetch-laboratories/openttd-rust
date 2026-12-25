@@ -7,31 +7,8 @@
 class NetworkAuthenticationHandler;
 struct OpenTTDSessionServices;
 struct OpenTTDSessionLoad;
-struct OpenTTDNetworkClientServices {
-	const NetworkAuthenticationHandler *(*auth)(void *) noexcept OPENTTD_SERVICE_DEFAULT(auth);
-	void (*auth_create)(void *) noexcept OPENTTD_SERVICE_DEFAULT(auth_create);
-	bool (*check_grf)(uint32_t, const uint8_t *) noexcept OPENTTD_SERVICE_DEFAULT(check_grf);
-	OpenTTDByteSpan (*client_name)() noexcept OPENTTD_SERVICE_DEFAULT(client_name);
-	void (*delete_info)(void *) noexcept OPENTTD_SERVICE_DEFAULT(delete_info);
-	void (*emergency_save)() noexcept OPENTTD_SERVICE_DEFAULT(emergency_save);
-	void (*enable_encryption)(void *, OpenTTDAuthStream *, OpenTTDAuthStream *) noexcept OPENTTD_SERVICE_DEFAULT(enable_encryption);
-	uint32_t *join_bytes;
-	uint32_t *join_bytes_total;
-	const uint8_t *join_company;
-	uint8_t *join_status;
-	uint8_t *join_waiting;
-	uint32_t (*map_append_data)(void *, OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(map_append_data);
-	void (*map_create)(void *) noexcept OPENTTD_SERVICE_DEFAULT(map_create);
-	bool (*map_exists)(void *) noexcept OPENTTD_SERVICE_DEFAULT(map_exists);
-	void (*map_load_prepare)(void *, OpenTTDSessionLoad *) noexcept OPENTTD_SERVICE_DEFAULT(map_load_prepare);
-	void (*map_release)(void *) noexcept OPENTTD_SERVICE_DEFAULT(map_release);
-	uint32_t *own_client_id;
-	uint8_t *reconnect;
-	OpenTTDByteSpan (*revision)() noexcept OPENTTD_SERVICE_DEFAULT(revision);
-	void (*show_client_list)() noexcept OPENTTD_SERVICE_DEFAULT(show_client_list);
-	void (*show_join_window)() noexcept OPENTTD_SERVICE_DEFAULT(show_join_window);
-	void (*wait_for_quit_packets)() noexcept OPENTTD_SERVICE_DEFAULT(wait_for_quit_packets);
-};
+/** Defined in the generated table header, which only the C++ that fills it includes. */
+struct OpenTTDNetworkClientServices;
 const OpenTTDNetworkClientServices &GetRustNetworkClientServices() noexcept;
 extern "C" {
 void openttd_rust_network_client_connected(const OpenTTDNetworkClientServices *, const OpenTTDNetworkFrameServices *);

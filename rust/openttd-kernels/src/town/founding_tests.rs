@@ -13,8 +13,8 @@ use super::command_tests::{
     CENTRE, CLEAR_FAILS, COMPANY, CURRENT, DRAW, DRAWS, EDITOR, Fixture, TOWN, cmd_error,
 };
 use super::founding::{
-    CmdFoundTown, FoundTownContext, FoundingServices, Frame, TownSize, cmd_found_town,
-    generate_towns, openttd_rust_town_default_number,
+    CmdFoundTown, FoundTownContext, FoundingServices, TownSize, cmd_found_town, generate_towns,
+    openttd_rust_town_default_number,
 };
 use super::names::generate_town_name;
 use super::*;
@@ -50,7 +50,7 @@ extern "C" fn initialize_cost(cost: *mut CommandCost, multiplier: i32) {
     let other = crate::economy_type::ExpensesType::EXPENSES_OTHER.to_underlying();
     (FAKE_COMMAND_COSTS.expense_money)(cost, other, i64::from(multiplier) * 100);
 }
-extern "C" fn money_deficit(_: *mut Frame, cost: *const CommandCost) {
+extern "C" fn money_deficit(_: *mut std::ffi::c_void, cost: *const CommandCost) {
     DEFICIT.set(Some((FAKE_COMMAND_COSTS.money)(cost)));
 }
 fn go_on() -> bool {
@@ -58,11 +58,11 @@ fn go_on() -> bool {
     PROGRESS.set(left.saturating_sub(1));
     left != 0
 }
-extern "C" fn set_progress(_: *mut Frame, total: u32) -> bool {
+extern "C" fn set_progress(_: *mut std::ffi::c_void, total: u32) -> bool {
     TOTALS.with_borrow_mut(|t| t.push(total));
     go_on()
 }
-extern "C" fn increase_progress(_: *mut Frame) -> bool {
+extern "C" fn increase_progress(_: *mut std::ffi::c_void) -> bool {
     go_on()
 }
 extern "C" fn custom_number() -> u16 {
