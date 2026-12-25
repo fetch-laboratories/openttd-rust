@@ -294,6 +294,7 @@ fn read_language_pack(lang: &'static LanguageMetadata) -> bool {
     // SAFETY: As above.
     unsafe { (*loaded).ellipsis = ellipsis };
 
+    /* Create a collator instance for our current locale. */
     #[cfg(feature = "icu-i18n")]
     crate::icu::open_collator(isocode(&lang.header));
 
@@ -331,6 +332,7 @@ fn get_language_file_header(file: &[u8]) -> Option<LanguagePackHeader> {
         return None;
     }
 
+    /* Convert endianness for the windows language ID, and for every other field. */
     LanguagePackHeader::from_bytes(&hdr).filter(is_valid)
 }
 

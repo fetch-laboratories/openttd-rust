@@ -168,6 +168,7 @@ impl Collator {
         let collator = Self(NonNull::new(unsafe {
             ucol_open(isocode.as_ptr(), &raw mut status)
         })?);
+        /* Sort number substrings by their numerical value. */
         // SAFETY: The module's contract.
         unsafe {
             ucol_setAttribute(
@@ -177,6 +178,7 @@ impl Collator {
                 &raw mut status,
             );
         }
+        /* Avoid using the collator if it is not correctly set. */
         (status <= U_ZERO_ERROR).then_some(collator)
     }
 
