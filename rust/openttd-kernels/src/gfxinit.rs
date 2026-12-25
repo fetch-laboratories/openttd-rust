@@ -63,6 +63,8 @@ crate::abi::service_table! {
         pub grf: extern "C" fn() -> *const crate::newgrf_loading::Services,
         /// `_gui_scale`: GUI scale, 100 is 100%.
         pub gui_scale: *const i32,
+        /// `_gui_zoom`: GUI zoom level.
+        pub gui_zoom: *const ZoomLevel,
         /// `NetworkAfterNewGRFScan`.
         pub network_after_newgrf_scan: extern "C" fn(),
         /// `VideoDriver::GetInstance()->QueueOnMainThread` of

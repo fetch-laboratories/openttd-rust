@@ -37,7 +37,7 @@ impl Support8bpp {
 
 /// `FontSize`: available font sizes.
 #[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct FontSize(u8);
 crate::enum_type::impl_underlying!(FontSize, u8);
 impl FontSize {
@@ -137,11 +137,13 @@ impl Colours {
 /// Colour of the strings, see `_string_colourmap` in `table/string_colours.h` or
 /// `docs/ottd-colourtext-palette.png`.
 #[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TextColour(u16);
-crate::enum_type::impl_underlying!(TextColour, u16; to_underlying, #[cfg(test)] from_underlying);
+crate::enum_type::impl_underlying!(TextColour, u16);
 
 impl TextColour {
+    /// `TC_BLUE`.
+    pub const TC_BLUE: Self = Self(0x00);
     /// `TC_SILVER`.
     pub const TC_SILVER: Self = Self(0x01);
     /// `TC_RED`.
@@ -158,6 +160,16 @@ impl TextColour {
     pub const TC_LIGHT_BLUE: Self = Self(0x0D);
     /// `TC_BLACK`.
     pub const TC_BLACK: Self = Self(0x10);
+    /// `TC_INVALID`.
+    pub const TC_INVALID: Self = Self(0xFF);
+
+    /// Ignore colour changes from strings.
+    pub const TC_FORCED: Self = Self(0x400);
+
+    /// Mask to test if `TextColour` (without flags) is within limits.
+    pub const TC_COLOUR_MASK: Self = Self(0xFF);
+    /// Mask to test if `TextColour` (with flags) is within limits.
+    pub const TC_FLAGS_MASK: Self = Self(0x700);
 }
 
 /// Declare `Colour` with its channels in the order they have in memory.

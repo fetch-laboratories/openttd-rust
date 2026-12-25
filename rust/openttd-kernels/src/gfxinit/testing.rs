@@ -72,6 +72,7 @@ pub(crate) fn table() -> Services {
         clear_system_sprites,
         font_zoom: &raw const FONT_ZOOM,
         gui_scale: &raw const GUI_SCALE,
+        gui_zoom: &raw const GUI_ZOOM,
         network_after_newgrf_scan,
         queue_real_change_blitter,
         reinit_all_windows,
@@ -85,6 +86,8 @@ pub(crate) fn table() -> Services {
 static FONT_ZOOM: ZoomLevel = ZoomLevel::Normal;
 /// `_gui_scale`.
 static GUI_SCALE: i32 = 100;
+/// `_gui_zoom` at that scale.
+static GUI_ZOOM: ZoomLevel = ZoomLevel::Normal;
 
 /// `DEFAULT_PALETTE`: `_settings_client.gui.newgrf_default_palette`.
 static DEFAULT_PALETTE: u8 = 1;

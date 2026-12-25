@@ -225,6 +225,12 @@ impl FreeTypeFont {
         (&raw const self.face).cast()
     }
 
+    /// The font face associated with this font.
+    #[cfg(feature = "harfbuzz")]
+    pub(super) const fn face(self) -> Face {
+        self.face
+    }
+
     /// `FT_Done_Face`.
     pub(super) fn done(self) {
         self.face.done();

@@ -33,6 +33,7 @@ static const OpenTTDGfxInitServices _rust_gfxinit_services{
 	.font_zoom = reinterpret_cast<const int8_t *>(&_font_zoom),
 	.grf = []() noexcept { return &GetRustGrfLoadingServices(); },
 	.gui_scale = &_gui_scale,
+	.gui_zoom = reinterpret_cast<const int8_t *>(&_gui_zoom),
 	.network_after_newgrf_scan = []() noexcept { NetworkAfterNewGRFScan(); },
 	.queue_real_change_blitter = [](OpenTTDByteSpan repl_blitter) noexcept { VideoDriver::GetInstance()->QueueOnMainThread([repl_blitter]() { openttd_rust_real_change_blitter(repl_blitter); }); },
 	.reinit_all_windows = []() noexcept { ReInitAllWindows(false); },

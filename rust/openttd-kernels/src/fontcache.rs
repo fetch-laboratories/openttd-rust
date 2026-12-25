@@ -192,6 +192,28 @@ fn reset_layout_cache(fs: FontSize) {
     (gfxinit::services().reset_layout_cache)(fs);
 }
 
+/// `FontCache::Get(fs)`: the measures of the current font of a size and which font it is.
+#[expect(unsafe_code, reason = "a load of the module's static")]
+fn current_font(fs: FontSize) -> CurrentFont {
+    // SAFETY: The module's contract.
+    unsafe { (*CURRENT_FONTS.get())[fs.index()] }
+}
+
+/// `FontCache::Get(fs)->GetHeight()`: get the height of the font.
+pub(crate) fn get_height(fs: FontSize) -> i32 {
+    current_font(fs).metrics.height
+}
+
+/// `FontCache::Get(fs)->GetAscender()`: get the ascender value of the font.
+pub(crate) fn get_ascender(fs: FontSize) -> i32 {
+    current_font(fs).metrics.ascender
+}
+
+/// `FontCache::Get(fs)->IsBuiltInFont()`: is this a built-in sprite font?
+pub(crate) fn is_built_in_font(fs: FontSize) -> bool {
+    !current_font(fs).has_parent
+}
+
 /// `FontCache::GetDefaultFontHeight`: default unscaled heights for the different sizes of fonts.
 pub(crate) const fn get_default_font_height(fs: FontSize) -> i32 {
     const DEFAULT_FONT_HEIGHT: [i32; FontSize::FS_END.index()] = [10, 6, 18, 10];

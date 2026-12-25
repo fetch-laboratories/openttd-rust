@@ -347,6 +347,15 @@ pub(crate) fn map_char_to_glyph(fs: FontSize, key: u32, allow_fallback: bool) ->
     }
 }
 
+/// `FontCache::Get(fs)->GetOSHandle()` of a font that `FreeType` renders: its face.
+#[cfg(feature = "harfbuzz")]
+pub(crate) fn get_face(fs: FontSize) -> Option<crate::freetype::Face> {
+    with_upper(fs, |cache| match cache.font {
+        UpperFont::FreeType(font) => Some(font.face()),
+        UpperFont::Native(_) => None,
+    })?
+}
+
 /// `FontCache::Get(fs)->GetDrawGlyphShadow()`: do we need to draw a glyph shadow?
 fn get_draw_glyph_shadow(fs: FontSize) -> bool {
     with_upper(fs, |_| ()).is_some() && fs == FontSize::FS_NORMAL && get_font_aa_state()
