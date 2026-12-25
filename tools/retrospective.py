@@ -8,8 +8,10 @@ import json
 import subprocess
 import sys
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
 from typing import Any, cast
 
@@ -18,6 +20,8 @@ import ci
 from review_report import Comment, Review, ReviewReport, review_reports
 
 ROOT = Path(__file__).resolve().parents[1]
+# Each makes up to five GitHub calls at once; GitHub allows 100 for one account.
+PULLS_AT_ONCE = 6
 
 
 @dataclass
@@ -56,9 +60,21 @@ def collect_pull(repository: str, number: int) -> PullFacts:
     # The PR's base sha is its last sync point, not the base branch's current tip.
     branch = f"branches/{pull['base']['ref']}"
     base_tip = ci.api(repository, branch)["commit"]["sha"]
-    comments = pages(repository, f"issues/{number}/comments?per_page=100")
-    reviews = pages(repository, f"pulls/{number}/reviews?per_page=100")
-    statuses = pages(repository, f"commits/{head}/statuses?per_page=100")
+    # Each read is a GitHub call of about a second and none needs another's answer.
+    # The head and tip are read before all of them and again after.
+    with ThreadPoolExecutor() as reads:
+        listed = [
+            reads.submit(pages, repository, f"{path}?per_page=100")
+            for path in (
+                f"issues/{number}/comments",
+                f"pulls/{number}/reviews",
+                f"commits/{head}/statuses",
+                f"pulls/{number}/files",
+            )
+        ]
+        passed = reads.submit(ci.passed_run, repository, head)
+    comments, reviews, statuses, changed = (read.result() for read in listed)
+    passing_full_url = passed.result()
     full = next((s for s in statuses if s["context"] == ci.CONTEXT), None)
     full_fact = (
         {
@@ -80,10 +96,7 @@ def collect_pull(repository: str, number: int) -> PullFacts:
         for key in ("created_at", "closed_at", "merged_at")
         if pull.get(key)
     ]
-    passing_full_url = ci.passed_run(repository, head)
-    files = [
-        f["filename"] for f in pages(repository, f"pulls/{number}/files?per_page=100")
-    ]
+    files = [f["filename"] for f in changed]
     current = ci.api(repository, f"pulls/{number}")
     current_tip = ci.api(repository, branch)["commit"]["sha"]
     return PullFacts(
@@ -280,7 +293,10 @@ def main() -> None:
         result = stocktake(args.start, args.end)
     else:
         repository = repository_of(args.repo)
-        pulls = [collect_pull(repository, n) for n in dict.fromkeys(args.prs)]
+        with ThreadPoolExecutor(PULLS_AT_ONCE) as reads:
+            pulls = list(
+                reads.map(partial(collect_pull, repository), dict.fromkeys(args.prs))
+            )
         result = {
             "repository": repository,
             "pulls": [asdict(p) for p in pulls],
