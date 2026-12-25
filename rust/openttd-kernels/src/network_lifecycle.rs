@@ -324,8 +324,8 @@ fn connect_game(
         join_server_password,
         resolved,
     } = args;
-    // SAFETY: The caller's connection string is readable until this returns; `resolved` is another
-    // string.
+    // SAFETY: The caller's connection string is readable, and nothing changes it before its last
+    // use here, in `ServerAddress::parse`; joining the game may.
     let connection_string = unsafe { connection_string.bytes() };
     debug!(
         net,
