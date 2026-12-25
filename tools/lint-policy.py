@@ -121,13 +121,13 @@ def lint_level(value: object) -> str | None:
 
 
 def permitted_change(key: str, before: object, after: object) -> bool:
-    if key in RETIRED_THRESHOLDS and after is None:
-        return True
-    if key == "workspace" and before is None and after is True:
-        # A new crate's `[lints] workspace = true` adopts the workspace policy.
-        return True
-    if key == "non_upper_case_globals" and before is None and after == "allow":
-        # Constants keep the original enumerators' names (docs/porting.md).
+    if (
+        (key in RETIRED_THRESHOLDS and after is None)
+        or (key == "workspace" and before is None and after is True)
+        or (key == "non_upper_case_globals" and before is None and after == "allow")
+    ):
+        # Retired threshold, new crate's `[lints] workspace = true`, or
+        # original enumerator casing (`docs/porting.md`).
         return True
     if key in ("select", "extend-select", "disallowed-macros") and isinstance(
         after, list
