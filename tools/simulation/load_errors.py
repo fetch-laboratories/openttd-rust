@@ -132,6 +132,10 @@ OUTCOMES: dict[str, Outcome] = {
         "ok",
         "loaded",
     ),
+    "string-vector": Outcome(
+        "ok",
+        "loaded",
+    ),
     "trailing-bytes": Outcome(
         "ok",
         "loaded",
@@ -334,6 +338,45 @@ def duplicate_chunk(data: bytes, cid: str) -> bytes:
     return data[: chunk.end] + data[chunk.start : chunk.end] + data[chunk.end :]
 
 
+def string_vector_keys(data: bytes) -> bytes:
+    """A save of `SLV_COMPANY_ALLOW_LIST`, whose company has two client keys in a vector of
+    strings: a last field of `PLYR`'s header and element, in place of the struct list."""
+    # These fields had another type at that version; no table knows the new names.
+    for cid, key, renamed in (
+        ("VEHS", b"path", b"patx"),
+        ("BKOR", b"orders", b"ordexs"),
+    ):
+        header = layout(data, cid).header
+        assert header is not None
+        size = encode_gamma(len(key))
+        fields = data[slice(*header)].replace(size + key, size + renamed)
+        data = replace(data, header, fields)
+    data = rename(data, "PLYR", "allow_list", "allow_lisx")
+    chunk = layout(data, "PLYR")
+    assert chunk.header is not None
+    begin, end = chunk.header
+    reader = Reader(data, begin, end)
+    while data[reader.pos] != 0:
+        reader.byte()
+        reader.take(reader.gamma())
+    key = b"allow_list"
+    field = bytes([FILE_STRING | HAS_LENGTH]) + encode_gamma(len(key)) + key
+    header = data[begin : reader.pos] + field + data[reader.pos : end]
+    _, body, last = chunk.elements[0]
+    keys = b"".join(encode_gamma(len(text)) + text for text in (b"beta", b"alpha"))
+    element = data[body:last] + encode_gamma(2) + keys
+    return (
+        data[:4]
+        + struct.pack(">H", 335)
+        + data[6 : chunk.start + 5]
+        + encode_gamma(len(header) + 1)
+        + header
+        + encode_gamma(len(element) + 1)
+        + element
+        + data[last:]
+    )
+
+
 @dataclass(frozen=True)
 class Stream:
     """One listed mutation of one input."""
@@ -392,6 +435,8 @@ STREAMS = (
         lost=("PLYR", 0, "cur_economy[0]/income"),
     ),
     bundled("duplicate-chunk", lambda data: duplicate_chunk(data, "ANIT")),
+    # `SlVector` reserves a vector of strings (#1473).
+    bundled("string-vector", string_vector_keys),
     bundled("trailing-bytes", lambda data: data + b"trailing"),
 )
 

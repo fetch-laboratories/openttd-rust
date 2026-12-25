@@ -100,7 +100,7 @@ crate::abi::layouts! {
     "TemporarySpriteFile" ["grf_loading"] => TemporarySpriteFile { storage };
     "OpenTTDGrfLoadingServices" ["grf_loading"] => Services {
         airports, clocks, engine, engines, finance,
-        generic, global, houses, industry, objects, stations, text, types,
+        generic, houses, industry, objects, stations, text, types,
         dup_sprite, get_container_version, get_grf_sprite_offset, load_next_sprite,
         read_grf_sprite_offsets, set_unicode_glyph, skip_sprite_data,
         calc_grf_md5sum, close_temporary, game_loop_pause, open_cached,
@@ -340,8 +340,6 @@ pub struct Services {
     finance: &'static crate::company::FinanceServices,
     /// The generic callbacks' table.
     generic: *const crate::newgrf_generic::Services,
-    /// The global-variable table.
-    pub(crate) global: *const crate::newgrf::Services,
     /// The house definitions' table.
     pub(crate) houses: *const crate::house_definition::Services,
     /// The industry definitions' table.
@@ -483,16 +481,6 @@ impl Services {
     pub(crate) fn engine(&self) -> &crate::engine_loading::Services {
         // SAFETY: The module's contract: the table is process-lifetime.
         unsafe { &*self.engine }
-    }
-
-    /// The global-variable table.
-    #[expect(
-        unsafe_code,
-        reason = "the process-lifetime table the loader table names"
-    )]
-    pub(crate) fn global(&self) -> &crate::newgrf::Services {
-        // SAFETY: The module's contract: the table is process-lifetime.
-        unsafe { &*self.global }
     }
 
     /// The text table's leaves.
@@ -814,7 +802,7 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
     crate::newgrf_canal::reset_water_features();
 
     // Reset the snowline table.
-    crate::snow_line::clear_snow_line(s.global().shared());
+    crate::snow_line::clear_snow_line(s.shared());
 
     // Reset NewGRF files
     reset_new_grf(s);
@@ -990,11 +978,11 @@ fn initialize_patch_flags(s: &Services) {
 pub(crate) fn get_param_val(s: &Services, param: u8, cond_val: Option<&mut u32>) -> u32 {
     let gps = cur_gps();
     // First handle variable common with VarAction2
-    let global = s.global();
+    let shared = s.shared();
     // SAFETY: The module's contract; the current file is null or live.
-    let grffile = unsafe { GRFFileRef::new(global.shared(), (*gps).grffile) };
+    let grffile = unsafe { GRFFileRef::new(shared, (*gps).grffile) };
     if let Some(value) =
-        crate::newgrf::get_global_variable(global, param.wrapping_sub(0x80), grffile)
+        crate::newgrf::get_global_variable(shared, param.wrapping_sub(0x80), grffile)
     {
         return value;
     }
@@ -3368,7 +3356,6 @@ pub(crate) const TEST_TABLE: Services = Services {
     engines: std::ptr::null(),
     finance: &crate::test_tables::FINANCE,
     generic: std::ptr::null(),
-    global: std::ptr::null(),
     houses: std::ptr::null(),
     industry: std::ptr::null(),
     objects: std::ptr::null(),

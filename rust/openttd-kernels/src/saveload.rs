@@ -970,8 +970,6 @@ pub struct OpenTTDSaveLoadServices {
     /// The orders table, whose pool resolves `REF_ORDERLIST` and whose leaf saves it, and whose
     /// scheduler's vehicle pool resolves `REF_VEHICLE`.
     pub orders: *const crate::orders::Leaves,
-    pub persistent_storage_get: extern "C" fn(index: usize) -> *mut c_void,
-    pub persistent_storage_index: extern "C" fn(obj: *const c_void) -> u32,
     /// The link graph schedule table, whose pools resolve `REF_LINK_GRAPH` and
     /// `REF_LINK_GRAPH_JOB` and whose leaves the link graph chunks call.
     pub schedule: *const crate::linkgraph_schedule::Services,
@@ -989,7 +987,8 @@ pub struct OpenTTDSaveLoadServices {
     /// false when it threw.
     pub string_length_check: extern "C" fn(length: usize) -> bool,
     /// `std::vector<T>::reserve(length)`'s `std::length_error` when `length` exceeds
-    /// `max_size()`, for the integer `T` of `element_size` bytes; false when it threw.
+    /// `max_size()`, for the integer `T` of `element_size` bytes, or `std::string` where that is
+    /// the size of a `Vec<u8>`; false when it threw.
     pub vector_length_check: extern "C" fn(element_size: usize, length: usize) -> bool,
 
     /* Chunk frames: each calls the `ChunkHandler` virtual; false when it threw. */
@@ -1987,53 +1986,50 @@ fn reference_to_int(
         return 0;
     }
 
-    let index = match rt {
+    match rt {
         // Old vehicles we save as new ones.
         SLRefType::REF_VEHICLE_OLD | SLRefType::REF_VEHICLE => {
             let v = crate::vehicle::VehicleRef::of(obj.cast_mut().cast());
-            return v.index().base() as usize + 1;
+            v.index().base() as usize + 1
         }
         SLRefType::REF_ORDERLIST => {
-            return usize::from(
+            usize::from(
                 crate::orders::OrderListRef::of(obj.cast_mut().cast())
                     .index(order_sl::orders(services))
                     .base(),
-            ) + 1;
+            ) + 1
         }
-        SLRefType::REF_STATION => {
-            return usize::from(base_station_base::index(obj.cast()).base()) + 1;
-        }
-        SLRefType::REF_TOWN => {
-            return usize::from(crate::town::index(obj.cast()).base()) + 1;
-        }
+        SLRefType::REF_STATION => usize::from(base_station_base::index(obj.cast()).base()) + 1,
+        SLRefType::REF_TOWN => usize::from(crate::town::index(obj.cast()).base()) + 1,
         SLRefType::REF_ROADSTOPS => {
             // SAFETY: A non-null road stop reference is a live record.
             let index = unsafe { (*obj.cast::<crate::roadstop_base::RoadStop>()).index };
-            return usize::from(index.base()) + 1;
+            usize::from(index.base()) + 1
         }
-        SLRefType::REF_ENGINE_RENEWS => {
-            return crate::fleet::EngineRenewRef::of(obj.cast_mut().cast())
-                .map_or(0, |er| usize::from(er.index().base()) + 1);
-        }
+        SLRefType::REF_ENGINE_RENEWS => crate::fleet::EngineRenewRef::of(obj.cast_mut().cast())
+            .map_or(0, |er| usize::from(er.index().base()) + 1),
         SLRefType::REF_CARGO_PACKET => {
             // SAFETY: A non-null packet reference is a live record.
             let index = unsafe { (*obj.cast::<crate::cargopacket::CargoPacket>()).index };
-            return index.base() as usize + 1;
+            index.base() as usize + 1
         }
-        SLRefType::REF_STORAGE => services.persistent_storage_index,
+        SLRefType::REF_STORAGE => {
+            // SAFETY: A non-null storage reference is a live record.
+            let index = unsafe { (*obj.cast::<crate::newgrf_storage::PersistentStorage>()).index };
+            index.base() as usize + 1
+        }
         SLRefType::REF_LINK_GRAPH => {
             // SAFETY: A non-null graph reference is a live record.
             let index = unsafe { (*obj.cast::<crate::linkgraph::live::LinkGraph>()).index };
-            return usize::from(index.base()) + 1;
+            usize::from(index.base()) + 1
         }
         SLRefType::REF_LINK_GRAPH_JOB => {
             // SAFETY: A non-null job reference is a live record.
             let index = unsafe { (*obj.cast::<crate::linkgraph::job::LinkGraphJob>()).index };
-            return usize::from(index.base()) + 1;
+            usize::from(index.base()) + 1
         }
         _ => not_reached(services),
-    };
-    index(obj) as usize + 1
+    }
 }
 
 /// `T::IsValidID(index) ? T::Get(index) : nullptr` on the full-width `index`, for a pool whose
@@ -2170,15 +2166,10 @@ fn int_to_reference(
     if rt == SLRefType::REF_TOWN {
         return record_reference(&TOWN_POOL, index);
     }
-    let (get, kind) = match rt {
-        SLRefType::REF_STORAGE => (services.persistent_storage_get, "PersistentStorage"),
-        _ => not_reached(services),
-    };
-    let obj = get(index);
-    if obj.is_null() {
-        return Err(corrupt(format!("Referencing invalid {kind}")));
+    if rt == SLRefType::REF_STORAGE {
+        return record_reference(&crate::newgrf_storage::STORAGE_POOL, index);
     }
-    Ok(obj)
+    not_reached(services)
 }
 
 /// `SlSaveLoadRef`: handle conversion for references.
@@ -2987,8 +2978,6 @@ crate::abi::layouts! {
         write,
         finish,
         orders,
-        persistent_storage_get,
-        persistent_storage_index,
         schedule,
         string_resize,
         replay_encoded,
@@ -3042,12 +3031,6 @@ mod tests {
         true
     }
     extern "C" fn unused_load_description(_: *const Descriptor, _: *mut Table) {
-        unreachable!("unused service")
-    }
-    extern "C" fn unused_get(_: usize) -> *mut c_void {
-        unreachable!("unused service")
-    }
-    extern "C" fn unused_index(_: *const c_void) -> u32 {
         unreachable!("unused service")
     }
     extern "C" fn unused_resize(_: *mut c_void, _: usize, _: *mut *mut u8) -> bool {
@@ -3114,8 +3097,6 @@ mod tests {
         write: unused_write,
         finish: unused_filter,
         orders: std::ptr::null(),
-        persistent_storage_get: unused_get,
-        persistent_storage_index: unused_index,
         schedule: std::ptr::null(),
         string_resize: unused_resize,
         replay_encoded: unused_replay,

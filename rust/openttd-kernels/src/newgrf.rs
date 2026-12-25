@@ -1538,25 +1538,6 @@ fn decide_price_scope(file: GRFFileRef<'_>) {
     }
 }
 
-/// The global-variable table: what `GetGlobalVariable` reads.
-#[repr(C)]
-pub struct Services {
-    /// The shared table.
-    pub(crate) shared: *const Shared,
-}
-impl Services {
-    /// The shared table.
-    #[allow(unsafe_code, reason = "one borrow of the process-lifetime table")]
-    pub(crate) fn shared(&self) -> &Shared {
-        // SAFETY: Both tables are process-lifetime.
-        unsafe { &*self.shared }
-    }
-}
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDGlobalVariableServices" ["storage"] => Services { shared };
-}
-
 /// `HasGrfMiscBit`: check for grf miscellaneous bits.
 pub(crate) fn has_grf_misc_bit(bit: GrfMiscBit) -> bool {
     misc_grf_features().test(bit)
@@ -1577,11 +1558,10 @@ pub(crate) fn has_grf_misc_bit(bit: GrfMiscBit) -> bool {
     reason = "Clamp's int overload over a uint product, the uint32_t stores and GB(TimerGameTick::counter, 0, 16) of GetGlobalVariable (newgrf/newgrf_act0_globalvar.cpp)"
 )]
 pub(crate) fn get_global_variable(
-    s: &Services,
+    shared: &Shared,
     param: u8,
     grffile: Option<GRFFileRef<'_>>,
 ) -> Option<u32> {
-    let shared = s.shared();
     // The cases that dereference the file take it as the original does.
     let file = || grffile.expect("global variable requires active GRFFile");
     let value = match param {
@@ -1725,7 +1705,7 @@ pub(crate) fn get_global_variable(
         }
 
         // OpenTTD version
-        0x21 => crate::rev::revision(s.shared()).newgrf_version,
+        0x21 => crate::rev::revision(shared).newgrf_version,
 
         // difficulty level
         0x22 => u32::from(SettingsProfile::SP_CUSTOM.to_underlying()),
@@ -1745,18 +1725,18 @@ pub(crate) fn get_global_variable(
 /// callers pass uninitialised storage and an unknown variable leaves it as it was.
 ///
 /// # Safety
-/// `s` is the process-lifetime table, `value` is writable and a non-null `grffile` is live.
+/// `value` is writable and a non-null `grffile` is live.
 #[allow(unsafe_code, reason = "export and the caller's output pointer")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_global_variable_abi(
-    s: &Services,
+    shared: &Shared,
     variable: u8,
     value: *mut u32,
     grffile: *const GRFFile,
 ) -> u8 {
     // SAFETY: The caller's file is live for this call.
-    let grffile = unsafe { GRFFileRef::new(s.shared(), grffile) };
-    match get_global_variable(s, variable, grffile) {
+    let grffile = unsafe { GRFFileRef::new(shared, grffile) };
+    match get_global_variable(shared, variable, grffile) {
         Some(result) => {
             // SAFETY: The caller passes writable storage, possibly uninitialised.
             unsafe { value.write(result) };
@@ -1817,12 +1797,6 @@ pub(crate) fn get_active_cargo_label(label: CargoLabelChoice) -> CargoLabel {
     }
 }
 
-/// Test-only global-variable table without a shared table.
-#[cfg(test)]
-pub(crate) const TEST_TABLE: Services = Services {
-    shared: std::ptr::null(),
-};
-
 /// Test access to `_grf_files` and `_loaded_newgrf_features`.
 #[cfg(test)]
 pub(crate) mod testing {
@@ -1868,8 +1842,7 @@ pub(crate) mod testing {
 #[cfg(test)]
 mod tests {
     use super::{
-        GRFFile, GRFFileRef, GrfMiscBit, GrfMiscBits, TEST_TABLE, get_global_variable,
-        set_misc_grf_features,
+        GRFFile, GRFFileRef, GrfMiscBit, GrfMiscBits, get_global_variable, set_misc_grf_features,
     };
 
     /// `newgrf/newgrf_act0_globalvar.cpp`'s variable `0x1E` asserts that the stored bits lack
@@ -1879,8 +1852,6 @@ mod tests {
     fn misc_grf_features_assert_the_local_bit_and_add_the_file_width() {
         crate::services_assert::isolate_test!(isolate_test_record);
         let shared = crate::test_tables::SHARED;
-        let mut global = TEST_TABLE;
-        global.shared = &raw const shared;
         let record = GRFFile::new();
         // SAFETY: `record` is live for the test, and only the handle reaches it.
         let file = unsafe { GRFFileRef::of(&shared, &raw const record) };
@@ -1890,18 +1861,18 @@ mod tests {
         // A stored local bit fails the assertion, and the body goes on as the original's does.
         set_misc_grf_features(GrfMiscBits(ambient | local));
         file.set_traininfo_vehicle_width(29);
-        let value = get_global_variable(&global, 0x1E, Some(file));
+        let value = get_global_variable(&shared, 0x1E, Some(file));
         assert_eq!(crate::services_assert::failure_count(), 1);
         assert_eq!(value, Some(u32::from(ambient | local)));
 
         set_misc_grf_features(GrfMiscBits(ambient));
         assert_eq!(
-            get_global_variable(&global, 0x1E, Some(file)),
+            get_global_variable(&shared, 0x1E, Some(file)),
             Some(u32::from(ambient))
         );
         file.set_traininfo_vehicle_width(32);
         assert_eq!(
-            get_global_variable(&global, 0x1E, Some(file)),
+            get_global_variable(&shared, 0x1E, Some(file)),
             Some(u32::from(ambient | local))
         );
         assert_eq!(crate::services_assert::failure_count(), 1);
@@ -1917,8 +1888,6 @@ mod tests {
             new_config,
         };
         let shared = crate::test_tables::SHARED;
-        let mut global = TEST_TABLE;
-        global.shared = &raw const shared;
         let mut record = GRFFile::new();
         record.grfid = 0x0D0D_0D0D;
         // SAFETY: `record` is live for the test, and only the handle reaches it.
@@ -1935,14 +1904,14 @@ mod tests {
         // bits but uses Windows, then the reverse.
         append_to_grf_config_list(grfconfig(), config(0x0E0E_0E0E, windows));
         append_to_grf_config_list(grfconfig(), config(record.grfid, dos_grf | windows));
-        assert_eq!(get_global_variable(&global, 0x0D, Some(file)), Some(1));
+        assert_eq!(get_global_variable(&shared, 0x0D, Some(file)), Some(1));
         clear_grf_config_list(grfconfig());
         append_to_grf_config_list(grfconfig(), config(0x0E0E_0E0E, windows));
         append_to_grf_config_list(
             grfconfig(),
             config(record.grfid, GRFPalette::GRFP_GRF_WINDOWS.to_underlying()),
         );
-        assert_eq!(get_global_variable(&global, 0x0D, Some(file)), Some(0));
+        assert_eq!(get_global_variable(&shared, 0x0D, Some(file)), Some(0));
         clear_grf_config_list(grfconfig());
     }
 }

@@ -16,8 +16,6 @@
 
 #include "string_type.h"
 
-void strecpy(std::span<char> dst, std::string_view src);
-
 std::string FormatArrayAsHex(std::span<const uint8_t> data);
 
 void StrMakeValidInPlace(char *str, StringValidationSettings settings = StringValidationSetting::ReplaceWithQuestionMark);

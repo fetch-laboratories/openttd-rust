@@ -5,11 +5,7 @@
 //! A metadata record `GetLanguage` returns is an element of `_languages`, which the language
 //! list fills once at start-up and does not change while a `NewGRF` loads.
 use crate::services::Services as Shared;
-
-/// Maximum number of supported genders.
-pub const MAX_NUM_GENDERS: u8 = 8;
-/// Maximum number of supported cases.
-pub const MAX_NUM_CASES: u8 = 16;
+pub use openttd_core::language::{MAX_NUM_CASES, MAX_NUM_GENDERS};
 
 /// `LanguageMetadata`, stored in C++. Opaque to Rust.
 #[repr(C)]

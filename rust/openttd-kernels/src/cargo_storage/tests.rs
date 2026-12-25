@@ -692,7 +692,7 @@ mod payment {
         })));
         SUBSIDIES.set(Box::leak(Box::new(crate::subsidy::Services {
             shared,
-            ..crate::test_tables::SUBSIDY
+            ..crate::subsidy::Services::TEST_TABLE
         })));
         // Company 0, whose finances the delivery counts.
         let companies = crate::test_kit::TestCompanies::new().leak();

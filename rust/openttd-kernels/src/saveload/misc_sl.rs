@@ -102,10 +102,8 @@ pub(super) fn age_cargo_skip_counter() -> u8 {
     unsafe { AGE_CARGO_SKIP_COUNTER.get().read() }
 }
 
-/// `_age_cargo_skip_counter`, which C++ aliases in place.
-#[expect(unsafe_code, reason = "exports the storage under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_age_cargo_skip_counter() -> *mut u8 {
+/// The address of `_age_cargo_skip_counter`.
+pub(super) fn age_cargo_skip_counter_storage() -> *mut u8 {
     AGE_CARGO_SKIP_COUNTER.get()
 }
 

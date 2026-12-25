@@ -5,20 +5,12 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! `table/strings.h`: every string ID of the master language file and `STR_LAST_STRINGID`.
+//! `table/strings.h`: every string ID of the master language file, `STR_LAST_STRINGID` and the
+//! `LANGUAGE_*` constants.
 //!
-//! The build script derives them from `src/lang/english.txt` with `openttd-strgen`, as strgen
-//! assigns them, and every `CMake` build checks them against the `table/strings.h` its strgen wrote.
-//! Import each constant by name.
+//! The build script derives them from `src/lang/english.txt` with `openttd-strgen`, the compiler
+//! that also writes `table/strings.h`. Import each constant by name.
 
 use crate::strings_type::StringID;
 
 include!(concat!(env!("OUT_DIR"), "/strings.rs"));
-
-/// `LANGUAGE_MAX_PLURAL`: the number of plural forms, which strgen writes into
-/// `table/strings.h`. `src/newgrf_text.cpp` holds the value to the build's.
-pub const LANGUAGE_MAX_PLURAL: u32 = 15;
-
-/// `LANGUAGE_MAX_PLURAL_FORMS`: the most forms of any plural form, which strgen writes into
-/// `table/strings.h`. `src/newgrf_text.cpp` holds the value to the build's.
-pub const LANGUAGE_MAX_PLURAL_FORMS: u32 = 5;

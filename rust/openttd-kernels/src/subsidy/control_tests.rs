@@ -68,9 +68,6 @@ extern "C" fn local_company() -> u8 {
 extern "C" fn duration() -> u16 {
     DURATION.get()
 }
-extern "C" fn multiplier() -> u8 {
-    MULTIPLIER.get()
-}
 extern "C" fn any_manual() -> bool {
     MANUAL.get()
 }
@@ -175,6 +172,7 @@ impl World {
             s.sort_cargo_specs = noop2;
             s.settings = leak(crate::settings_type::SettingAddresses {
                 linkgraph: leak(MANUAL_LINKS),
+                subsidy_multiplier: MULTIPLIER.with(Cell::as_ptr),
                 ..crate::settings_type::SettingAddresses::NULL
             });
         });
@@ -229,7 +227,6 @@ impl World {
                 ..crate::industry::Services::TEST_TABLE
             }),
             duration,
-            multiplier,
             manual_pax,
             any_manual,
             dirty,

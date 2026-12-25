@@ -27,6 +27,10 @@
 //! calls it on the drawing thread after it released the mutex. So a blitter's own palette and
 //! animation buffer belong to the drawing thread, and its encoder may not touch them.
 
+mod bpp32_base;
+mod bpp32_optimized;
+mod bpp32_simple;
+mod bpp40_anim;
 mod bpp8_base;
 mod bpp8_optimized;
 mod bpp8_simple;
@@ -167,12 +171,18 @@ crate::abi::service_table! {
     /// The state outside the blitters that they read, and what the registry needs to know of
     /// the build. The library is the same for every build, so C++ says what is in this one.
     "OpenTTDBlitterServices" ["blitter"] => pub struct Services {
+        /// `_cur_palette`.
+        pub cur_palette: *const Palette,
+        /// `VideoDriver::GetInstance()->GetAnimBuffer()`: the driver's animation buffer, or null.
+        pub get_anim_buffer: extern "C" fn() -> *mut u8,
         /// `GetNonSprite(sprite, type)`: the recolour sprite.
         pub get_non_sprite: extern "C" fn(PaletteID, SpriteType) -> *const u8,
         /// `VideoDriver::GetInstance()->HasAnimBuffer()`, and true when there is no driver.
         pub has_anim_buffer: extern "C" fn() -> u8,
         /// `_screen`.
         pub screen: *const DrawPixelInfo,
+        /// `_screen_disable_anim`.
+        pub screen_disable_anim: *const bool,
         /// The canonical settings.
         pub settings: *const SettingAddresses,
         /// `WITH_COCOA`.
@@ -385,6 +395,9 @@ impl BlitterKind {
     #[must_use]
     pub fn blitter(self) -> Option<&'static dyn Blitter> {
         match self {
+            Self::BPP32_OPTIMIZED => Some(&bpp32_optimized::BLITTER),
+            Self::BPP32_SIMPLE => Some(&bpp32_simple::BLITTER),
+            Self::BPP40_ANIM => Some(&bpp40_anim::Bpp40Anim),
             Self::BPP8_OPTIMIZED => Some(&bpp8_optimized::BLITTER),
             Self::BPP8_SIMPLE => Some(&bpp8_simple::BLITTER),
             Self::NULL => Some(&null::Null),

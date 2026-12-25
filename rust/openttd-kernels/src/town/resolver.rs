@@ -16,12 +16,12 @@
 //! `house_get_variable`, `house_get_debug_id`, `house_get_scope`, `town_get_scope`, and
 //! `get_simple_house_callback`.
 //!
-//! `ResolverServices` references `Leaves`, `Services` and `newgrf_storage::Services`, backing the
+//! `ResolverServices` references `Leaves` and `Services`, backing the
 //! `extern "C"` exports
 //! (`openttd_rust_house_*`, `openttd_rust_town_variable`, `openttd_rust_town_scope*`).
 //! `HouseSpec` (`crate::house` / `crate::house_definition`) and `GRFFile` (`crate::newgrf`)
-//! records live in Rust and are viewed in place by C++; the storages of a town's `psa_list` and C++-built resolver objects hosting optional town scopes
-//! (bridged via `NativeTownHolder`) stay native.
+//! records live in Rust and are viewed in place by C++; C++-built resolver objects hosting
+//! optional town scopes (bridged via `NativeTownHolder`) stay native.
 //!
 //! Access is serialized by the game-state mutex. `REGISTRY` must be installed on house reset
 //! before any callback and must reference an immutable process-lifetime table. `CLASSES` borrows
@@ -45,7 +45,7 @@ use crate::newgrf_spritegroup::{
     ResolverScopes, ScopeClass, ScopeData, ScopeResolver, SpecializedResolverObject,
     VarSpriteGroupScope, get_register,
 };
-use crate::newgrf_storage::{self, PersistentStorageRef};
+use crate::newgrf_storage::PersistentStorageRef;
 use crate::services::Services;
 use crate::tile_type::{TileIndex, TileType};
 use std::{cell::OnceCell, ffi::c_void};
@@ -86,19 +86,16 @@ pub struct HouseScope {
     /// True for construction check.
     not_yet_constructed: bool,
 }
-#[repr(C)]
-pub struct ResolverServices {
-    pub(crate) towns: *const Leaves,
-    pub(crate) shared: *const Services,
-    storage: *const newgrf_storage::Services,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The tables the house and town resolvers reach.
+    "OpenTTDHouseResolverServices" ["house_resolver"] => pub struct ResolverServices {
+        /// The shared table.
+        pub shared: *const Services,
+        /// The town table.
+        pub towns: *const Leaves,
+    }
 }
-/// Test-only table for `crate::test_tables`; its private fields keep it in this module.
-#[cfg(test)]
-pub(crate) const TEST_TABLE: ResolverServices = ResolverServices {
-    towns: std::ptr::null(),
-    shared: std::ptr::null(),
-    storage: std::ptr::null(),
-};
 impl ResolverServices {
     pub(crate) fn shared(&self) -> &Services {
         // SAFETY: `GetHouseResolverServices` points at the process-lifetime shared table.
@@ -138,7 +135,7 @@ impl ResolverServices {
         unsafe {
             let (list, count) = NativeVec::raw_parts(&raw const (*t).psa_list);
             (0..count)
-                .map(|index| PersistentStorageRef::of_shell(*list.add(index)).unwrap_unchecked())
+                .map(|index| PersistentStorageRef::of_live(*list.add(index)))
                 .find(|it| it.grfid() == grfid)
         }
     }
@@ -455,15 +452,12 @@ pub(crate) unsafe fn town_store_psa(
     }
 
     /* Create a new storage. */
-    // SAFETY: the storage table lives for the process.
-    let storage = unsafe { &*s.storage };
-    native_assert!(PersistentStorageRef::can_allocate_item(storage));
     // SAFETY: a town scope with a town has its live owner.
     let xy = unsafe { super::position(scope.town) };
-    let psa = PersistentStorageRef::new(storage, grfid, GrfSpecFeature::GSF_FAKE_TOWNS, xy);
+    let psa = PersistentStorageRef::new(s.shared(), grfid, GrfSpecFeature::GSF_FAKE_TOWNS, xy);
     psa.store_value(pos, value);
     // SAFETY: The scope's live town, to whose list no reference is held.
-    unsafe { (*scope.town).psa_list.push(psa.shell()) };
+    unsafe { (*scope.town).psa_list.push(psa.as_ptr()) };
 }
 /// `HouseScopeResolver::GetRandomBits`.
 ///
@@ -904,8 +898,6 @@ crate::abi::layouts! {
     "OpenTTDHouseCallbackArgs" ["probe"] => CallbackArgs { town, watched_cargo_triggers, param1, param2, tile, view, house_id, callback, initial_random_bits, not_yet_constructed };
     "OpenTTDTownScope" ["probe"] => TownScope { town, readonly };
     "OpenTTDHouseScope" ["probe"] => HouseScope { town, watched_cargo_triggers, tile, view, house_id, initial_random_bits, not_yet_constructed };
-    "OpenTTDHouseResolverServices" ["probe"] => ResolverServices {
-        towns, shared, storage, };
 }
 
 /// Immutable process-lifetime native leaves, installed on house-class reset
@@ -995,17 +987,13 @@ impl TownScope {
         Self { town: t, readonly }
     }
 }
-/// [`TEST_TABLE`] over the town tables `towns` and the shared table `shared`.
+/// The table over the town tables `towns` and the shared table `shared`.
 #[cfg(test)]
 pub(crate) const fn town_scope_table(
     towns: *const Leaves,
     shared: *const Services,
 ) -> ResolverServices {
-    ResolverServices {
-        towns,
-        shared,
-        ..TEST_TABLE
-    }
+    ResolverServices { shared, towns }
 }
 #[cfg(test)]
 impl HouseScope {
@@ -1534,13 +1522,12 @@ impl crate::newgrf_animation_base::AnimationBase for HouseAnimationBase {
 #[cfg(test)]
 mod tests {
     use super::{
-        NativeVec, PersistentStorageRef, ResolverObject, ResolverServices, TEST_TABLE, TileIndex,
-        Town, TownScope, town_get_variable, town_store_psa,
+        NativeVec, PersistentStorageRef, ResolverObject, ResolverServices, TileIndex, Town,
+        TownScope, town_get_variable, town_store_psa,
     };
     use crate::newgrf::GrfSpecFeature;
     use crate::newgrf_spritegroup::set_register;
-    use crate::newgrf_storage::evidence_tests::fixture;
-    use crate::newgrf_storage::{PersistentStorageArray, openttd_rust_storage256_get};
+    use crate::newgrf_storage::evidence_tests::fixture::TestStorages;
     use crate::town_type::TownID;
     use std::ffi::c_void;
     use std::ptr;
@@ -1577,11 +1564,11 @@ mod tests {
     )]
     fn store_psa_and_read_go_to_the_storage_of_the_grfid() {
         crate::services_assert::isolate_test!(isolate_test_record);
+        let storages = TestStorages::new();
         let shared = Box::leak(Box::new(crate::test_tables::SHARED));
         let s = ResolverServices {
             shared,
-            storage: &raw const fixture::STORAGE.0,
-            ..TEST_TABLE
+            ..ResolverServices::TEST_TABLE
         };
         let mut town = Town::new(TownID::from_base(0), TileIndex::from_base(0x0304));
         let t = &raw mut town;
@@ -1638,34 +1625,24 @@ mod tests {
         assert_eq!(count(), 0);
 
         // An existing storage of another file stays untouched.
-        let foreign = fixture::storage(
-            other,
-            GrfSpecFeature::GSF_FAKE_TOWNS.to_underlying(),
-            crate::tile_type::TileIndex::from_base(0),
-        );
-        let shell = |array: *mut PersistentStorageArray<256>| {
-            // SAFETY: a live storage's array.
-            unsafe { PersistentStorageRef::of_live(array) }.shell()
-        };
-        set_list(vec![shell(foreign)]);
+        let towns = GrfSpecFeature::GSF_FAKE_TOWNS;
+        let foreign = storages.add(other, towns, 0);
+        set_list(vec![foreign.as_ptr()]);
         set_register(0x100, -1);
         store(&own_file, false, 256, 0);
-        assert_eq!(
-            fixture::created(),
-            [(own, GrfSpecFeature::GSF_FAKE_TOWNS.to_underlying(), 0x0304)]
-        );
+        let members = [(other, towns, 0), (own, towns, 0x0304)];
+        assert_eq!(storages.members(), members);
         assert_eq!(count(), 2);
         set_register(0x100, own.cast_signed());
         store(&own_file, false, 0, 77);
         set_register(0x100, -1);
         store(&own_file, false, 1, 78);
-        assert_eq!(fixture::created(), []);
-        let mine = fixture::array_of(list()[1]);
-        // SAFETY: both storages live for the process.
-        let get = |array, pos| unsafe { openttd_rust_storage256_get(array, pos) };
-        assert_eq!((get(mine, 0), get(mine, 1), get(foreign, 0)), (77, 78, 0));
-        // SAFETY: the foreign storage is live.
-        unsafe { crate::newgrf_storage::openttd_rust_storage256_store(foreign, 0, 99) };
+        assert_eq!(storages.members(), members);
+        // SAFETY: the storage the first write created.
+        let mine = unsafe { PersistentStorageRef::of_live(list()[1]) };
+        let values = (mine.get_value(0), mine.get_value(1), foreign.get_value(0));
+        assert_eq!(values, (77, 78, 0));
+        foreign.store_value(0, 99);
         assert_eq!(read(&own_file), (77, true));
         assert_eq!(read(&no_file), (0, true));
         set_register(0x100, other.cast_signed());

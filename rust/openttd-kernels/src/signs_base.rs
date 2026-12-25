@@ -74,20 +74,7 @@ pub extern "C" fn openttd_rust_sign_pool() -> *mut PoolCore {
     SIGN_POOL.core()
 }
 
-/// `new (index) Sign()`, for the old savegame loader.
-///
-/// # Panics
-/// Where `index` is past the pool's limit or used. The loader's indices are below the limit,
-/// and each is used once in a cleaned pool.
-#[expect(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_sign_new(index: SignID) -> *mut Sign {
-    SIGN_POOL
-        .allocate_at(index, Sign::new)
-        .expect("the old loader's index is a free slot below the pool's limit")
-}
-
-/// `delete si`, for the old savegame loader and the intro game.
+/// `delete si`, for the intro game.
 #[expect(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_sign_delete(si: *mut Sign, s: &crate::signs_cmd::Services) {

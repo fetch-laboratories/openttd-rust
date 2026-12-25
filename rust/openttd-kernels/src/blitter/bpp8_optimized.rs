@@ -12,7 +12,8 @@
 //! coloured ones and those pixels' colours. Two zero bytes end it.
 
 use super::bpp8_base::{Blitter8bppBase, Sprites8bpp};
-use super::{BlitterMode, BlitterParams, settings};
+use super::common::encoded_zoom_levels;
+use super::{BlitterMode, BlitterParams};
 use crate::game_state::GameState;
 use crate::gfx_type::SpriteType;
 use crate::raw_field::read_field;
@@ -233,16 +234,7 @@ impl Sprites8bpp for Optimized {
         allocator: &mut SpriteAllocator,
     ) -> *mut Sprite {
         // Make memory for all zoom-levels
-        let (zoom_min, zoom_max) = if sprite_type == SpriteType::Font {
-            (ZoomLevel::Min, ZoomLevel::Min)
-        } else {
-            let (zoom_min, zoom_max) = (settings().zoom_min(), settings().zoom_max());
-            if zoom_max == zoom_min {
-                (zoom_min, ZoomLevel::Max)
-            } else {
-                (zoom_min, zoom_max)
-            }
-        };
+        let (zoom_min, zoom_max) = encoded_zoom_levels(sprite_type);
 
         // We have no idea how much memory we really need, so just guess something
         let memory = ZoomLevel::range_inclusive(zoom_min, zoom_max)

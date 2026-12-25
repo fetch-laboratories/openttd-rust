@@ -11,7 +11,7 @@ use crate::industry::{
     INDUSTRY_POOL, Industry, industry_type_build_data, reset_industry_type_build_data, wanted_inds,
 };
 use crate::industry_type::IndustryType;
-use crate::newgrf_storage::{PersistentStorageRef, Services, test_storage};
+use crate::newgrf_storage::PersistentStorageRef;
 use crate::saveload::test_codec::{
     CH_ARRAY, CH_SPARSE_TABLE, CH_TABLE, FILE_STRUCT, FILE_U8, FILE_U16, FILE_U32, TestCodec,
     array, field, gamma,
@@ -63,31 +63,11 @@ fn indy_rejects_out_of_range_and_repeated_indices() {
     }
 }
 
-extern "C" fn can_allocate_item() -> u8 {
-    1
-}
-/// The codec's sprite group table with a storage table that makes [`test_storage`]s.
-extern "C" fn sprite_groups() -> *const crate::newgrf_spritegroup::Services {
-    static TABLE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    std::ptr::with_exposed_provenance(*TABLE.get_or_init(|| {
-        let storage = crate::test_kit::leak(Services {
-            can_allocate_item,
-            new_storage: test_storage,
-            ..Services::TEST_TABLE
-        });
-        let table = crate::newgrf_spritegroup::TEST_TABLE.with_storage(storage);
-        Box::into_raw(Box::new(table)).expose_provenance()
-    }))
-}
-
 /// `INDY` of `chunk` in a file of `version`, into an empty pool.
 fn load(version: u16, chunk: &[u8]) -> TestIndustries {
     let pool = TestIndustries::new();
     let codec = TestCodec::new(SaveLoadVersion(version));
-    let shared = crate::services::Services {
-        sprite_groups,
-        ..crate::services::fixture()
-    };
+    let shared = crate::services::fixture();
     let services = OpenTTDSaveLoadServices {
         shared: &raw const shared,
         ..codec.services()
@@ -129,8 +109,8 @@ fn accepted(i: &Industry) -> Vec<(u8, u16, i32)> {
 /// The first and last staged values of the industry's storage, or none without one.
 #[expect(unsafe_code, reason = "reads the storage the load made")]
 fn storage(i: &Industry) -> Option<(i32, i32)> {
-    // SAFETY: Null, or the storage `test_storage` made, which lives for the process.
-    let psa = unsafe { PersistentStorageRef::of_shell(i.psa) }?;
+    // SAFETY: Null, or the live storage the load made.
+    let psa = unsafe { PersistentStorageRef::of(i.psa) }?;
     Some((psa.get_value(0), psa.get_value(15)))
 }
 

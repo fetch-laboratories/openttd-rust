@@ -18,7 +18,7 @@ use crate::newgrf_spritegroup::fixture::sprite_groups;
 use crate::newgrf_spritegroup::test_groups::{callback, read, resolved, store};
 use crate::newgrf_spritegroup::{VarSpriteGroupScope, get_register, set_register};
 use crate::test_kit::{TestStations, leak};
-use crate::test_tables::{CARGO, CATCHMENT, FINANCE, INDUSTRY_RESOLVER, SHARED, SUBSIDY};
+use crate::test_tables::{CARGO, CATCHMENT, FINANCE, INDUSTRY_RESOLVER, SHARED};
 use crate::town::record::fixture::TestTowns;
 use crate::town_type::TownID;
 use std::ptr;
@@ -40,7 +40,7 @@ const DESTINATION: TileIndex = TileIndex::from_base(20 * 256 + 47);
 extern "C" fn subsidies() -> *const crate::subsidy::Services {
     leak(crate::subsidy::Services {
         shared: &SHARED,
-        ..SUBSIDY
+        ..crate::subsidy::Services::TEST_TABLE
     })
 }
 

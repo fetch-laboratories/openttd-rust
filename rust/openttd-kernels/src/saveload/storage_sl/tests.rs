@@ -1,52 +1,12 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! `PSAC` over a stand-in storage pool: the rows' indices and the pool's two refusals.
+//! `PSAC` over the production storage pool: the rows' indices and the pool's two refusals.
 use super::PSAC;
-use crate::newgrf_storage::{
-    PersistentStorage, PersistentStorageArray, PersistentStorageID, PersistentStorageRecord,
-    PersistentStorageRef, Services, test_storage,
-};
-use crate::pool::fixture::TestPool;
+use crate::newgrf_storage::evidence_tests::fixture::TestStorages;
+use crate::newgrf_storage::{PersistentStorageRef, STORAGE_POOL};
 use crate::saveload::test_codec::{
     CH_ARRAY, CH_SPARSE_TABLE, CH_TABLE, FILE_I32, FILE_U32, TestCodec, array, field, gamma,
 };
-use crate::saveload::{OpenTTDSaveLoadServices, SL_STATUS_CORRUPT, SaveLoadVersion};
-use std::sync::atomic::{AtomicPtr, Ordering};
-
-type Pool = TestPool<PersistentStorageID, PersistentStorageArray<256>, PersistentStorage>;
-
-/// The pool of the running test.
-static POOL: AtomicPtr<Pool> = AtomicPtr::new(std::ptr::null_mut());
-
-extern "C" fn can_allocate_item() -> u8 {
-    1
-}
-
-/// `new (PersistentStorageID(index)) PersistentStorage(0, GSF_INVALID, TileIndex{})` over the
-/// test's pool, with a leaked shell.
-#[expect(unsafe_code, reason = "the running test's pool")]
-extern "C" fn new_storage_at(index: u32) -> *mut PersistentStorageRecord {
-    let record = test_storage(0, 0xFF, 0);
-    // SAFETY: the new storage; the test owns the pool for the call.
-    unsafe {
-        let shell = PersistentStorageRef::of_live(record.cast()).shell();
-        (*POOL.load(Ordering::SeqCst)).insert(index as usize, shell, record.cast());
-    }
-    record
-}
-
-/// `GetRustSpriteGroupServices()` with the storage table of `table`.
-fn sprite_groups(table: *const Services) -> *const crate::newgrf_spritegroup::Services {
-    Box::into_raw(Box::new(
-        crate::newgrf_spritegroup::TEST_TABLE.with_storage(table),
-    ))
-}
-
-/// The sprite group table of the running test.
-static SPRITE_GROUPS: AtomicPtr<crate::newgrf_spritegroup::Services> =
-    AtomicPtr::new(std::ptr::null_mut());
-extern "C" fn test_sprite_groups() -> *const crate::newgrf_spritegroup::Services {
-    SPRITE_GROUPS.load(Ordering::SeqCst)
-}
+use crate::saveload::{SL_STATUS_CORRUPT, SaveLoadVersion};
 
 /// What a load left in the pool: each storage's index, `grfid` and values.
 type Rows = Vec<(usize, u32, Vec<i32>)>;
@@ -56,32 +16,13 @@ type Rows = Vec<(usize, u32, Vec<i32>)>;
 #[expect(unsafe_code, reason = "loads of the test pool's live records")]
 fn load(version: SaveLoadVersion, chunk: &[u8]) -> (crate::saveload::test_codec::Loaded, Rows) {
     let codec = TestCodec::new(version);
-    let mut pool = Box::new(Pool::new(0xFF000));
-    POOL.store(&raw mut *pool, Ordering::SeqCst);
-    let table = Box::new(Services {
-        can_allocate_item,
-        new_storage_at,
-        pool: pool.descriptor_slot(),
-        ..Services::TEST_TABLE
-    });
-    SPRITE_GROUPS.store(
-        sprite_groups(&raw const *table).cast_mut(),
-        Ordering::SeqCst,
-    );
-    let shared = Box::new(crate::services::Services {
-        sprite_groups: test_sprite_groups,
-        ..crate::services::fixture()
-    });
-    let services = OpenTTDSaveLoadServices {
-        shared: &raw const *shared,
-        ..codec.services()
-    };
-    let loaded = TestCodec::load_with(&services, &PSAC, chunk);
-    let rows = (0..pool.slots_len())
-        .filter(|&index| !pool.slot(index).shell.is_null())
-        .map(|index| {
+    let _storages = TestStorages::new();
+    let loaded = codec.load(&PSAC, chunk);
+    let rows = STORAGE_POOL
+        .iter_slots()
+        .map(|(index, record)| {
             // SAFETY: a live slot's record is a live storage.
-            let ps = unsafe { PersistentStorageRef::of_live(pool.slot(index).record.cast()) };
+            let ps = unsafe { PersistentStorageRef::of_live(record) };
             (
                 index,
                 ps.grfid(),
@@ -89,7 +30,6 @@ fn load(version: SaveLoadVersion, chunk: &[u8]) -> (crate::saveload::test_codec:
             )
         })
         .collect();
-    POOL.store(std::ptr::null_mut(), Ordering::SeqCst);
     (loaded, rows)
 }
 
