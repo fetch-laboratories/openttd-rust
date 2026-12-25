@@ -16,53 +16,81 @@ use crate::network_type::{ClientID, NetworkRecvStatus, ServerGameType};
 use crate::openttd::{GameMode, SwitchMode};
 use crate::services::ByteSpan;
 use crate::session::Services as SessionServices;
+use crate::settings_type::settings_client;
 use crate::string_services::append;
 use crate::table::strings::STR_SV_UNNAMED;
 use std::ffi::c_void;
 crate::abi::service_table! {
     fn abi_service_table;
-    /// The operations of native pools, listeners, protocols and texts. An `info` is a live
-    /// `NetworkClientInfo *`, and `resolved` and `password` are live `std::string *`.
+    /// Native leaves of the session's connection and server lifecycle. An info is a
+    /// `NetworkClientInfo *`, a native string a `std::string *`.
     "OpenTTDNetworkLifecycleServices" ["network_lifecycle"] => pub struct Services {
-        pub admin_auth_configured: extern "C" fn() -> bool,
-        /// Close every admin connection.
+        /// `as->CloseConnection(true)` of every admin socket.
         pub admins_close: extern "C" fn(),
+        /// `SendNewGame()` and `SendPackets()` of every active admin.
         pub admins_newgame: extern "C" fn(),
+        /// `SendShutdown()` and `SendPackets()` of every active admin.
         pub admins_shutdown: extern "C" fn(),
+        /// `ServerNetworkAdminSocketHandler::WelcomeAll()`.
         pub admins_welcome: extern "C" fn(),
+        /// A new `NetworkClientInfo` for the server's own client: a spectator with the name of
+        /// the settings.
         pub allocate_server_info: extern "C" fn() -> *mut c_void,
+        /// `NetworkAuthenticationClientHandler::EnsureValidSecretKeyAndUpdatePublicKey` of the
+        /// settings' key pair.
         pub auth_client_key: extern "C" fn(),
+        /// `CheckClientAndServerName()`.
         pub check_names: extern "C" fn(),
+        /// `ServerNetworkAdminSocketHandler::CloseListeners()`.
         pub close_admin_listeners: extern "C" fn(),
+        /// `ServerNetworkGameSocketHandler::CloseListeners()`.
         pub close_client_listeners: extern "C" fn(),
-        /// The frame's password or resolved connection string for a reconnect, a `std::string *`.
+        /// The frame's native string for the password of a reconnect, or for its resolved
+        /// connection string.
         pub connect_text_begin: extern "C" fn(*mut crate::session::OpenTTDSessionFrame, bool) -> *mut c_void,
-        /// Drop the texts of `connect_text_begin`.
+        /// Destroy both strings of `connect_text_begin`.
         pub connect_text_end: extern "C" fn(*mut crate::session::OpenTTDSessionFrame),
+        /// `_network_coordinator_client.CloseAllConnections()`.
         pub coordinator_close_client: extern "C" fn(),
+        /// `_network_coordinator_client.CloseConnection()`.
         pub coordinator_close_server: extern "C" fn(),
+        /// `_network_coordinator_client.Register()`.
         pub coordinator_register: extern "C" fn(),
+        /// `TCPConnecter::Create<TCPClientConnecter>(_network_join.connection_string)`.
         pub create_client_connecter: extern "C" fn(),
+        /// `FillStaticNetworkServerGameInfo()`.
         pub fill_game_info: extern "C" fn(),
+        /// `InitializeNetworkPools(close_admins)`.
         pub initialize_pools: extern "C" fn(bool),
-        /// The connection string to join; the span lasts until it changes.
+        /// `_network_join.connection_string`.
         pub join_connection: extern "C" fn() -> ByteSpan,
+        /// `TCPConnecter::KillAll()`.
         pub kill_connecters: extern "C" fn(),
-        /// The last joined server; the span lasts until it changes.
-        pub last_joined: extern "C" fn() -> ByteSpan,
+        /// `ServerNetworkAdminSocketHandler::Listen(port)`.
         pub listen_admins: extern "C" fn(u16) -> bool,
+        /// `ServerNetworkGameSocketHandler::Listen(port)`.
         pub listen_clients: extern "C" fn(u16) -> bool,
-        pub remember_joined_server: extern "C" fn(ByteSpan),
+        /// `ChangeNetworkRestartTime(true)`.
         pub reset_restart_time: extern "C" fn(),
+        /// `ci->client_playas = company`.
         pub set_info_company: extern "C" fn(*mut c_void, u8),
+        /// Fill `_network_join` from the resolved connection string, the company and the password.
         pub set_join_info: extern "C" fn(*mut c_void, u8, *const c_void),
+        /// `_network_server = value`.
         pub set_network_server: extern "C" fn(bool),
+        /// `_networking = value`.
         pub set_networking: extern "C" fn(bool),
+        /// `ci->public_key = _settings_client.network.client_public_key`.
         pub set_server_info_key: extern "C" fn(*mut c_void),
+        /// `NetworkUDPInitialize()`.
         pub udp_initialize: extern "C" fn(),
+        /// `NetworkUDPServerListen()`.
         pub udp_listen: extern "C" fn(),
+        /// `NetworkUpdateClientInfo(client_id)`.
         pub update_client_info: extern "C" fn(u32),
+        /// `NetworkServerUpdateGameInfo()`.
         pub update_game_info: extern "C" fn(),
+        /// `NetworkValidateOurClientName()`.
         pub validate_client_name: extern "C" fn() -> bool,
     }
 }
@@ -245,7 +273,14 @@ pub(crate) fn join_game(s: &Services, f: &FrameServices, work: Actions) {
 /// `NetworkClientJoinGame` after its disconnect.
 pub(crate) fn join_end(s: &Services, f: &FrameServices) {
     initialize(s, f, true);
-    (s.remember_joined_server)((s.join_connection)());
+    // SAFETY: The setting is live Rust storage without a view, and the connection string is
+    // another object's.
+    unsafe {
+        crate::owned_bytes::assign(
+            settings_client().network.last_joined.as_ptr(),
+            (s.join_connection)(),
+        );
+    }
     debug!(net, 9, "status = CONNECTING");
     crate::network_client::set_join_status(
         f.client,
@@ -392,13 +427,13 @@ pub(crate) fn server_start_after_close(
     initialize(s, f, false);
     (s.udp_initialize)();
     debug!(net, 5, "Starting listeners for clients");
-    if !(s.listen_clients)(f.command.company.shared.settings().server_port()) {
+    if !(s.listen_clients)(settings_client().network.server_port.get()) {
         return Ok(false);
     }
     /* Only listen for admins when the authentication is configured. */
-    if (s.admin_auth_configured)() {
+    if settings_client().network.admin_authentication_configured() {
         debug!(net, 5, "Starting listeners for admins");
-        if !(s.listen_admins)(f.command.company.shared.settings().server_admin_port()) {
+        if !(s.listen_admins)(settings_client().network.server_admin_port.get()) {
             return Ok(false);
         }
     }
@@ -411,9 +446,7 @@ pub(crate) fn server_start_after_close(
     crate::network_client::set_own_client_id(f.client, ClientID::CLIENT_ID_SERVER);
     unsafe { f.connection.clients_connected.write(0) };
     init_game_info(s, f, session);
-    if f.command.company.shared.settings().server_game_type()
-        != ServerGameType::SERVER_GAME_TYPE_LOCAL
-    {
+    if settings_client().network.server_game_type.get() != ServerGameType::SERVER_GAME_TYPE_LOCAL {
         (s.coordinator_register)();
     }
     /* execute server initialization script */
@@ -494,7 +527,7 @@ pub(crate) fn reconnect(
         f,
         session,
         ConnectGame {
-            connection_string: (s.last_joined)(),
+            connection_string: crate::owned_bytes::span(&settings_client().network.last_joined),
             default_company: CompanyID::COMPANY_SPECTATOR,
             join_server_password: password,
             resolved,
@@ -562,7 +595,9 @@ mod tests {
     use super::{Services, server_start};
     use crate::console::{IConsoleCmdProc, Threw};
     use crate::network_action::Actions;
+    use crate::network_type::ServerGameType;
     use crate::session::Frame;
+    use crate::settings_type::settings_client;
     use crate::timer_game_common::ConsoleException;
     use std::cell::{Cell, RefCell};
 
@@ -637,15 +672,12 @@ mod tests {
         crate::network_frame::Services,
         crate::session::Services,
     ) {
-        let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
-            server_port: Box::leak(Box::new(3979_u16)),
-            server_game_type: Box::leak(Box::new(0_u8)),
-            ..crate::settings_type::SettingAddresses::NULL
-        }));
-        let shared = Box::leak(Box::new(crate::services::Services {
-            settings,
-            ..crate::test_tables::SHARED
-        }));
+        let network = &settings_client().network;
+        network.server_port.set(3979);
+        network
+            .server_game_type
+            .set(ServerGameType::SERVER_GAME_TYPE_LOCAL);
+        let shared = &crate::test_tables::SHARED;
         let company = Box::leak(Box::new(crate::company::Services {
             network_server: no,
             shared,
@@ -666,7 +698,6 @@ mod tests {
             ..crate::test_tables::NETWORK_CONNECTION
         }));
         let s = Services {
-            admin_auth_configured: no,
             allocate_server_info: null,
             auth_client_key: nothing,
             check_names,

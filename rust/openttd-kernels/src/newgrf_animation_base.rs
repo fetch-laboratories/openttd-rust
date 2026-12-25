@@ -21,6 +21,7 @@ use crate::newgrf_animation_type::AnimationStatus;
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
 use crate::random_func;
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_client;
 use crate::tile_type::TileIndex;
 use crate::timer_game_tick::tick_counter;
 
@@ -188,7 +189,7 @@ pub trait AnimationBase {
 
                 /* If the lower 7 bits of the upper byte of the callback
                  * result are not empty, it is a sound effect. */
-                if gb(u32::from(callback), 8, 7) != 0 && shared.settings().ambient() {
+                if gb(u32::from(callback), 8, 7) != 0 && settings_client().sound.ambient.get() {
                     (shared.play_tile_sound)(
                         Self::grffile(spec),
                         gb(u32::from(callback), 8, 7) as u16,
@@ -256,7 +257,7 @@ pub trait AnimationBase {
         /* If the lower 7 bits of the upper byte of the callback
          * result are not empty, it is a sound effect. */
         let shared = services().shared();
-        if gb(u32::from(callback), 8, 7) != 0 && shared.settings().ambient() {
+        if gb(u32::from(callback), 8, 7) != 0 && settings_client().sound.ambient.get() {
             (shared.play_tile_sound)(
                 Self::grffile(spec),
                 gb(u32::from(callback), 8, 7) as u16,
@@ -390,8 +391,9 @@ mod step_tests {
     };
     use crate::newgrf_config::GRFBugs;
     use crate::random_func::testing::GAME;
+    use crate::settings_type::settings_client;
     use crate::tile_type::{TileIndex, TileType};
-    use std::cell::{Cell, RefCell};
+    use std::cell::RefCell;
 
     const TILE: TileIndex = TileIndex::from_base(70);
     const ANIMATED: AnimatedTileState = AnimatedTileState::Animated;
@@ -495,7 +497,6 @@ mod step_tests {
     type State = (u8, AnimatedTileState);
     thread_local! {
         static EVENTS: RefCell<Vec<Event>> = const { RefCell::new(Vec::new()) };
-        static AMBIENT: Cell<bool> = const { Cell::new(true) };
     }
     fn state() -> State {
         let map = World::new(crate::animated_tile::services().shared());
@@ -532,17 +533,9 @@ mod step_tests {
         });
         map.set_tile_type(TILE, TileType::MP_OBJECT);
         crate::newgrf_commons::callback_tests::with_config(GRFID, GRFBugs::EMPTY, || {
-            AMBIENT.set(true);
-            let settings = crate::settings_type::SettingAddresses {
-                ambient: AMBIENT.with(Cell::as_ptr).cast_const(),
-                ..crate::settings_type::SettingAddresses::NULL
-            };
-            let shared = crate::services::Services {
-                settings: &raw const settings,
-                ..*map.shared()
-            };
+            settings_client().sound.ambient.set(true);
             let table = crate::animated_tile::Services {
-                shared: &raw const shared,
+                shared: map.shared(),
                 ..crate::test_tables::ANIMATION
             };
             let previous = crate::animated_tile::exchange(&raw const table);
@@ -709,7 +702,7 @@ mod step_tests {
                 (0x8003, false, (3, ANIMATED)),
             ] {
                 for ambient in [false, true] {
-                    AMBIENT.set(ambient);
+                    settings_client().sound.ambient.set(ambient);
                     spec.result = result;
                     start(7);
                     let mut wanted = vec![Event::Callback(NEXT, 0, 0, (7, ANIMATED))];

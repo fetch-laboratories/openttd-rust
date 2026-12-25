@@ -459,7 +459,7 @@ mod road_price_tests {
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 mod control_tests {
     use crate::company::*;
-    use crate::settings_table::VehicleDefaults;
+    use crate::settings_type::VehicleDefaultSettings;
     use crate::test_tables::{COMMAND_COSTS, COMPANY, COMPANY_IDENTITY, FINANCE, SHARED};
     use std::cell::{Cell, RefCell};
 
@@ -667,14 +667,14 @@ mod control_tests {
     #[test]
     fn service_intervals_read_the_type_field() {
         for percent in [false, true] {
-            let company = VehicleDefaults {
+            let company = VehicleDefaultSettings {
                 servint_ispercent: percent,
                 servint_trains: 0,
                 servint_roadveh: 121,
                 servint_aircraft: 65535,
                 servint_ships: 423,
             };
-            let mut client = VehicleDefaults {
+            let client = VehicleDefaultSettings {
                 servint_ispercent: !percent,
                 servint_trains: 224,
                 servint_roadveh: 0,
@@ -685,10 +685,12 @@ mod control_tests {
             let company_two = crate::test_kit::TestCompanies::new()
                 .leak()
                 .add(CompanyID::from_base(2), |c| c.settings.vehicle = company);
-            let settings = crate::settings_table::Services {
-                client_vehicle_defaults: &raw mut client,
-                ..crate::test_tables::SETTINGS
-            };
+            crate::settings_type::settings_client().company.set(
+                crate::settings_type::CompanySettings {
+                    vehicle: client,
+                    ..Default::default()
+                },
+            );
             for (kind, company_interval, client_interval) in [
                 (crate::vehicle_type::VehicleType::VEH_TRAIN, 0, 224),
                 (crate::vehicle_type::VehicleType::VEH_ROAD, 121, 0),
@@ -696,13 +698,10 @@ mod control_tests {
                 (crate::vehicle_type::VehicleType::VEH_SHIP, 423, 65535),
             ] {
                 assert_eq!(
-                    company_service_interval(&settings, Some(company_two), kind),
+                    company_service_interval(Some(company_two), kind),
                     company_interval
                 );
-                assert_eq!(
-                    company_service_interval(&settings, None, kind),
-                    client_interval
-                );
+                assert_eq!(company_service_interval(None, kind), client_interval);
             }
         }
     }
@@ -780,11 +779,10 @@ mod control_tests {
 mod competitor_tests {
     use crate::company::*;
     use crate::test_tables::{COMPANY, COMPANY_IDENTITY, FINANCE, SHARED};
-    use std::cell::{Cell, RefCell};
+    use std::cell::RefCell;
 
     thread_local! {
         static TRACE: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-        static COMPANY_LIMIT: Cell<u8> = const { Cell::new(15) };
     }
     extern "C" fn yes() -> bool {
         true
@@ -797,13 +795,11 @@ mod competitor_tests {
     }
     use crate::test_kit::leak;
     fn services() -> Services {
-        let shared = leak(crate::services::Services {
-            settings: leak(crate::settings_type::SettingAddresses {
-                max_companies: COMPANY_LIMIT.with(Cell::as_ptr),
-                ..crate::settings_type::SettingAddresses::NULL
-            }),
-            ..SHARED
-        });
+        crate::settings_type::settings_client()
+            .network
+            .max_companies
+            .set(15);
+        let shared = leak(SHARED);
         Services {
             shared,
             finance: leak(FinanceServices {
@@ -1032,12 +1028,12 @@ mod startup_tests {
         ByteSpan::of(b"default/face2:1048608")
     }
     /// The settings of company `id`'s record, as Rust resolved them.
-    fn record_settings(id: u8) -> *mut crate::settings_table::CompanySettings {
+    fn record_settings(id: u8) -> *mut crate::settings_type::CompanySettings {
         CompanyRef(pool().record(CompanyID::from_base(id))).settings()
     }
     extern "C" fn default_settings(
         id: CompanyID,
-        settings: *mut crate::settings_table::CompanySettings,
+        settings: *mut crate::settings_type::CompanySettings,
     ) {
         assert_eq!(id, CompanyID::from_base(ID));
         assert_eq!(settings, record_settings(ID));
@@ -1099,7 +1095,7 @@ mod startup_tests {
             tcp: std::ptr::null_mut(),
         }))
     }
-    extern "C" fn sync(settings: *const crate::settings_table::CompanySettings) {
+    extern "C" fn sync(settings: *const crate::settings_type::CompanySettings) {
         assert_eq!(
             settings,
             record_settings(current_company().base()).cast_const()
@@ -1863,7 +1859,7 @@ mod evidence_tests {
                 pool().remove(CompanyID::from_base(id as u8));
                 pool().add(CompanyID::from_base(id as u8), |c| {
                     c.infrastructure.airport = 4 + id as u32;
-                    c.settings.vehicle = crate::settings_table::VehicleDefaults {
+                    c.settings.vehicle = crate::settings_type::VehicleDefaultSettings {
                         servint_ispercent: id == 0,
                         servint_trains: 100 + id as u16,
                         servint_roadveh: 200 + id as u16,

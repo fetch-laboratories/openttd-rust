@@ -224,7 +224,7 @@ pub(super) fn drive_through_state(s: &Services) {
 /// `SLV_93`: rework of orders.
 pub(super) fn convert_orders(s: &Leaves, savegame_type: SavegameType) {
     let shared = s.shared();
-    for_each_order(s, |o| convert_from_old_savegame(o, shared, savegame_type));
+    for_each_order(s, |o| convert_from_old_savegame(o, savegame_type));
 
     for v in vehicles(shared) {
         if let Some(list) = order_list(v)
@@ -235,7 +235,7 @@ pub(super) fn convert_orders(s: &Leaves, savegame_type: SavegameType) {
             set_order_list(v, None);
         }
 
-        convert_from_old_savegame(current_order(v), shared, savegame_type);
+        convert_from_old_savegame(current_order(v), savegame_type);
         if v.r#type() == VehicleType::VEH_ROAD
             && v.is_primary_vehicle()
             && crate::orders::first_shared(v) == Some(v)

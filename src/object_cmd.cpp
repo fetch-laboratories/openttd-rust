@@ -55,7 +55,6 @@
 #include "abi-record-object.h"
 #include "rust/services_cargo.h"
 #include "rust/services_newgrf.h"
-#include "rust/settings_services.h"
 
 #include "rust/movement_ffi.h"
 

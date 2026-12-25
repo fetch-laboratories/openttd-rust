@@ -18,7 +18,7 @@
 #include "../command_func.h"
 #include "../misc/endian_buffer.hpp"
 #include "../strings_type.h"
-#include "../rust/network_lifecycle_ffi.h"
+#include "../rust/network_frame_ffi.h"
 
 #ifdef RANDOM_DEBUG
 /**

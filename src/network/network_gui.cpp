@@ -49,6 +49,7 @@
 
 #include "table/strings.h"
 #include "../table/sprites.h"
+#include "../rust/owned_bytes.h"
 
 #include "../safeguards.h"
 
@@ -436,13 +437,13 @@ public:
 		this->FinishInitNested(WN_NETWORK_WINDOW_GAME);
 
 		this->querystrings[WID_NG_CLIENT] = &this->name_editbox;
-		this->name_editbox.text.Assign(_settings_client.network.client_name);
+		this->name_editbox.text.Assign(RustBytesView(_settings_client.network.client_name));
 
 		this->querystrings[WID_NG_FILTER] = &this->filter_editbox;
 		this->filter_editbox.cancel_button = QueryString::ACTION_CLEAR;
 		this->SetFocusedWidget(WID_NG_FILTER);
 
-		this->last_joined = NetworkAddServer(_settings_client.network.last_joined, false);
+		this->last_joined = NetworkAddServer(RustBytesView(_settings_client.network.last_joined), false);
 		this->server = this->last_joined;
 
 		this->servers.SetListing(this->last_sorting);
@@ -706,7 +707,7 @@ public:
 
 			case WID_NG_ADD: // Add a server
 				ShowQueryString(
-					_settings_client.network.connect_to_ip,
+					RustBytesView(_settings_client.network.connect_to_ip),
 					STR_NETWORK_SERVER_LIST_ENTER_SERVER_ADDRESS,
 					NETWORK_HOSTNAME_PORT_LENGTH,  // maximum number of characters including '\0'
 					this, CS_ALPHANUMERAL, QueryStringFlag::AcceptUnchanged);
@@ -791,7 +792,7 @@ public:
 			case WID_NG_CLIENT:
 				/* Validation of the name will happen once the user tries to join or start a game, as getting
 				 * error messages while typing (e.g. when you clear the name) defeats the purpose of the check. */
-				_settings_client.network.client_name = this->name_editbox.text.GetText();
+				RustBytesAssign(_settings_client.network.client_name, this->name_editbox.text.GetText());
 				break;
 		}
 	}
@@ -800,8 +801,8 @@ public:
 	{
 		if (!str.has_value() || str->empty()) return;
 
-		_settings_client.network.connect_to_ip = std::move(*str);
-		NetworkAddServer(_settings_client.network.connect_to_ip);
+		RustBytesAssign(_settings_client.network.connect_to_ip, *str);
+		NetworkAddServer(RustBytesView(_settings_client.network.connect_to_ip));
 		NetworkRebuildHostList();
 	}
 
@@ -947,7 +948,7 @@ struct NetworkStartServerWindow : public Window {
 		this->InitNested(WN_NETWORK_WINDOW_START);
 
 		this->querystrings[WID_NSS_GAMENAME] = &this->name_editbox;
-		this->name_editbox.text.Assign(_settings_client.network.server_name);
+		this->name_editbox.text.Assign(RustBytesView(_settings_client.network.server_name));
 
 		this->SetFocusedWidget(WID_NSS_GAMENAME);
 	}
@@ -998,7 +999,7 @@ struct NetworkStartServerWindow : public Window {
 
 			case WID_NSS_SETPWD: // Set password button
 				this->widget_id = WID_NSS_SETPWD;
-				ShowQueryString(_settings_client.network.server_password, STR_NETWORK_START_SERVER_SET_PASSWORD, NETWORK_PASSWORD_LENGTH, this, CS_ALPHANUMERAL, {});
+				ShowQueryString(RustBytesView(_settings_client.network.server_password), STR_NETWORK_START_SERVER_SET_PASSWORD, NETWORK_PASSWORD_LENGTH, this, CS_ALPHANUMERAL, {});
 				break;
 
 			case WID_NSS_CONNTYPE_BTN: // Connection type
@@ -1096,7 +1097,7 @@ struct NetworkStartServerWindow : public Window {
 		if (!str.has_value()) return;
 
 		if (this->widget_id == WID_NSS_SETPWD) {
-			_settings_client.network.server_password = std::move(*str);
+			RustBytesAssign(_settings_client.network.server_password, *str);
 		} else {
 			auto value = ParseInteger<int32_t>(*str, 10, true);
 			if (!value.has_value()) return;
@@ -1720,10 +1721,10 @@ public:
 			case WID_CL_CLIENT_NAME: {
 				std::string str;
 				if (widget == WID_CL_SERVER_NAME) {
-					str = GetString(STR_JUST_RAW_STRING, _network_server ? _settings_client.network.server_name : _network_server_name);
+					str = GetString(STR_JUST_RAW_STRING, _network_server ? RustBytesView(_settings_client.network.server_name) : _network_server_name);
 				} else {
 					const NetworkClientInfo *own_ci = NetworkClientInfo::GetByClientID(_network_own_client_id);
-					str = GetString(STR_JUST_RAW_STRING, own_ci != nullptr ? own_ci->client_name : _settings_client.network.client_name);
+					str = GetString(STR_JUST_RAW_STRING, own_ci != nullptr ? own_ci->client_name : RustBytesView(_settings_client.network.client_name));
 				}
 				size = GetStringBoundingBox(str);
 				size.width = std::min(size.width, static_cast<uint>(ScaleGUITrad(200))); // By default, don't open the window too wide.
@@ -1758,7 +1759,7 @@ public:
 	{
 		switch (widget) {
 			case WID_CL_SERVER_NAME:
-				return _network_server ? _settings_client.network.server_name : _network_server_name;
+				return _network_server ? std::string{RustBytesView(_settings_client.network.server_name)} : _network_server_name;
 
 			case WID_CL_SERVER_VISIBILITY:
 				return GetString(STR_NETWORK_SERVER_VISIBILITY_LOCAL + _settings_client.network.server_game_type);
@@ -1771,7 +1772,7 @@ public:
 
 			case WID_CL_CLIENT_NAME: {
 				const NetworkClientInfo *own_ci = NetworkClientInfo::GetByClientID(_network_own_client_id);
-				return own_ci != nullptr ? own_ci->client_name : _settings_client.network.client_name;
+				return own_ci != nullptr ? own_ci->client_name : std::string{RustBytesView(_settings_client.network.client_name)};
 			}
 
 			case WID_CL_CLIENT_COMPANY_COUNT:
@@ -1789,13 +1790,13 @@ public:
 				if (!_network_server) break;
 
 				this->query_widget = WID_CL_SERVER_NAME_EDIT;
-				ShowQueryString(_settings_client.network.server_name, STR_NETWORK_CLIENT_LIST_SERVER_NAME_QUERY_CAPTION, NETWORK_NAME_LENGTH, this, CS_ALPHANUMERAL, QueryStringFlag::LengthIsInChars);
+				ShowQueryString(RustBytesView(_settings_client.network.server_name), STR_NETWORK_CLIENT_LIST_SERVER_NAME_QUERY_CAPTION, NETWORK_NAME_LENGTH, this, CS_ALPHANUMERAL, QueryStringFlag::LengthIsInChars);
 				break;
 
 			case WID_CL_CLIENT_NAME_EDIT: {
 				const NetworkClientInfo *own_ci = NetworkClientInfo::GetByClientID(_network_own_client_id);
 				this->query_widget = WID_CL_CLIENT_NAME_EDIT;
-				ShowQueryString(own_ci != nullptr ? own_ci->client_name : _settings_client.network.client_name, STR_NETWORK_CLIENT_LIST_PLAYER_NAME_QUERY_CAPTION, NETWORK_CLIENT_NAME_LENGTH, this, CS_ALPHANUMERAL, QueryStringFlag::LengthIsInChars);
+				ShowQueryString(own_ci != nullptr ? own_ci->client_name : RustBytesView(_settings_client.network.client_name), STR_NETWORK_CLIENT_LIST_PLAYER_NAME_QUERY_CAPTION, NETWORK_CLIENT_NAME_LENGTH, this, CS_ALPHANUMERAL, QueryStringFlag::LengthIsInChars);
 				break;
 			}
 			case WID_CL_SERVER_VISIBILITY:

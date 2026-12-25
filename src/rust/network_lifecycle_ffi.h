@@ -4,7 +4,6 @@
 #define RUST_NETWORK_LIFECYCLE_FFI_H
 #include "network_frame_ffi.h"
 struct OpenTTDSessionServices;
-struct Company;
 /** Defined in the generated table header, which only the C++ that fills or calls it includes. */
 struct OpenTTDNetworkLifecycleServices;
 const OpenTTDNetworkLifecycleServices &GetRustNetworkLifecycleServices() noexcept;

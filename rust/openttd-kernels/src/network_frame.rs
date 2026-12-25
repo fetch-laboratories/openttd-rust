@@ -24,6 +24,7 @@ use crate::packet::{self, State as PacketState};
 use crate::random_func;
 use crate::raw_field::{read_field, write_field};
 use crate::session::Frame;
+use crate::settings_type::settings_client;
 use crate::table::strings::STR_NETWORK_ERROR_DESYNC;
 use crate::tcp_game::PacketGameType;
 use crate::timer_game_tick::DAY_TICKS;
@@ -214,7 +215,7 @@ fn random_state(index: usize) -> u32 {
 ///
 /// # Safety
 /// `sync` is the live record of a server-side client socket.
-pub unsafe fn calculate_lag(s: &Services, sync: *const SocketSync) -> u32 {
+pub unsafe fn calculate_lag(sync: *const SocketSync) -> u32 {
     let last_frame_server = read_field!(sync, last_frame_server);
     // The original stores the unsigned difference in an int, then returns it as uint.
     let mut lag = last_frame_server.wrapping_sub(read_field!(sync, last_frame));
@@ -223,7 +224,7 @@ pub unsafe fn calculate_lag(s: &Services, sync: *const SocketSync) -> u32 {
      * The packet can be out by a max of _net_frame_freq */
     let limit = last_frame_server
         .wrapping_add(DAY_TICKS as u32)
-        .wrapping_add(u32::from(s.command.company.shared.settings().frame_freq()));
+        .wrapping_add(u32::from(settings_client().network.frame_freq.get()));
     if limit < frame_counter() {
         lag = lag.wrapping_add(frame_counter().wrapping_sub(limit));
     }
@@ -231,11 +232,8 @@ pub unsafe fn calculate_lag(s: &Services, sync: *const SocketSync) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_network_calculate_lag(
-    s: &Services,
-    sync: *const SocketSync,
-) -> u32 {
-    unsafe { calculate_lag(s, sync) }
+pub unsafe extern "C" fn openttd_rust_network_calculate_lag(sync: *const SocketSync) -> u32 {
+    unsafe { calculate_lag(sync) }
 }
 
 /// `ServerNetworkGameSocketHandler::SendFrame`: tell the client that they may run to a
@@ -553,7 +551,7 @@ fn server_tick(s: &Services, send_frame: bool, work: Actions) {
 
     if frame_counter()
         >= state!(last_sync_frame)
-            .wrapping_add(u32::from(s.command.company.shared.settings().sync_freq()))
+            .wrapping_add(u32::from(settings_client().network.sync_freq.get()))
     {
         state!(last_sync_frame = frame_counter());
         send_sync = true;
@@ -582,22 +580,20 @@ pub(crate) fn server_tick_clients(
         /* We allow a number of bytes per frame, but only to the burst amount
          * to be available for packet receiving at any particular time. */
         let limit = read_field!(sync, receive_limit)
-            .wrapping_add(usize::from(
-                s.command.company.shared.settings().bytes_per_frame(),
-            ))
+            .wrapping_add(usize::from(settings_client().network.bytes_per_frame.get()))
             .min(usize::from(
-                s.command.company.shared.settings().bytes_per_frame_burst(),
+                settings_client().network.bytes_per_frame_burst.get(),
             ));
         write_field!(sync, receive_limit, limit);
 
         /* Check if the speed of the client is what we can expect from a client */
-        let lag = unsafe { calculate_lag(s, sync) };
+        let lag = unsafe { calculate_lag(sync) };
         let within = |milliseconds: u32| {
             last_packet + i64::from(milliseconds) * NANOSECONDS_PER_MILLISECOND > (s.tcp.now)()
         };
         match status {
             ClientStatus::STATUS_ACTIVE => {
-                if lag > u32::from(s.command.company.shared.settings().max_lag_time()) {
+                if lag > u32::from(settings_client().network.max_lag_time.get()) {
                     /* Client did still not report in within the specified limit. */
 
                     if within(lag.wrapping_mul(MILLISECONDS_PER_TICK)) {
@@ -649,7 +645,7 @@ pub(crate) fn server_tick_clients(
 
                 let token_age = read_field!(sync, last_frame_server)
                     .wrapping_sub(read_field!(sync, last_token_frame));
-                if token_age >= u32::from(s.command.company.shared.settings().max_lag_time()) {
+                if token_age >= u32::from(settings_client().network.max_lag_time.get()) {
                     /* This is a bad client! It didn't send the right token back within time. */
                     iconsole_print!(
                         CC_WARNING,
@@ -677,13 +673,13 @@ pub(crate) fn server_tick_clients(
             | ClientStatus::STATUS_AUTHORIZED => {
                 /* NewGRF check and authorized states should be handled almost instantly.
                  * So give them some lee-way, likewise for the query with inactive. */
-                if lag > u32::from(s.command.company.shared.settings().max_init_time()) {
+                if lag > u32::from(settings_client().network.max_init_time.get()) {
                     iconsole_print!(
                         CC_WARNING,
                         "Client #{} (IP: {}) is dropped because it took longer than {} ticks to start the joining process.",
                         (s.dispatch.client_id)(socket),
                         Bytes(unsafe { crate::network_connection::get_client_ip(s, socket) }),
-                        s.command.company.shared.settings().max_init_time()
+                        settings_client().network.max_init_time.get()
                     );
                     send_error(
                         s,
@@ -716,13 +712,13 @@ pub(crate) fn server_tick_clients(
 
             ClientStatus::STATUS_MAP => {
                 /* Downloading the map... this is the amount of time since starting the saving. */
-                if lag > u32::from(s.command.company.shared.settings().max_download_time()) {
+                if lag > u32::from(settings_client().network.max_download_time.get()) {
                     iconsole_print!(
                         CC_WARNING,
                         "Client #{} (IP: {}) is dropped because it took longer than {} ticks to download the map.",
                         (s.dispatch.client_id)(socket),
                         Bytes(unsafe { crate::network_connection::get_client_ip(s, socket) }),
-                        s.command.company.shared.settings().max_download_time()
+                        settings_client().network.max_download_time.get()
                     );
                     send_error(s, socket, NetworkErrorCode::NETWORK_ERROR_TIMEOUT_MAP, work);
                     if work.pending() {
@@ -735,13 +731,13 @@ pub(crate) fn server_tick_clients(
 
             ClientStatus::STATUS_DONE_MAP | ClientStatus::STATUS_PRE_ACTIVE => {
                 /* The map has been sent, so this is for loading the map and syncing up. */
-                if lag > u32::from(s.command.company.shared.settings().max_join_time()) {
+                if lag > u32::from(settings_client().network.max_join_time.get()) {
                     iconsole_print!(
                         CC_WARNING,
                         "Client #{} (IP: {}) is dropped because it took longer than {} ticks to join.",
                         (s.dispatch.client_id)(socket),
                         Bytes(unsafe { crate::network_connection::get_client_ip(s, socket) }),
-                        s.command.company.shared.settings().max_join_time()
+                        settings_client().network.max_join_time.get()
                     );
                     send_error(
                         s,
@@ -759,13 +755,13 @@ pub(crate) fn server_tick_clients(
 
             ClientStatus::STATUS_AUTH_GAME => {
                 /* These don't block? */
-                if lag > u32::from(s.command.company.shared.settings().max_password_time()) {
+                if lag > u32::from(settings_client().network.max_password_time.get()) {
                     iconsole_print!(
                         CC_WARNING,
                         "Client #{} (IP: {}) is dropped because it took longer than {} ticks to enter the password.",
                         (s.dispatch.client_id)(socket),
                         Bytes(unsafe { crate::network_connection::get_client_ip(s, socket) }),
-                        s.command.company.shared.settings().max_password_time()
+                        settings_client().network.max_password_time.get()
                     );
                     send_error(
                         s,
@@ -865,7 +861,7 @@ pub(crate) fn game_loop_received(
         if frame_counter() > frame_counter_max() {
             state!(
                 frame_counter_max = frame_counter()
-                    .wrapping_add(u32::from(s.command.company.shared.settings().frame_freq()))
+                    .wrapping_add(u32::from(settings_client().network.frame_freq.get()))
             );
             send_frame = true;
         }

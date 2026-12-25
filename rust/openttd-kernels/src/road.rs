@@ -72,7 +72,7 @@ use crate::script_event_types::{CrashReason, ScriptEvent};
 use crate::script_object::PackCommand;
 use crate::services::{Cost, Services};
 use crate::services_assert::native_assert;
-use crate::settings_type::settings_game;
+use crate::settings_type::{settings_client, settings_game};
 use crate::slope_type::Slope;
 use crate::sound_type::{SoundFx, SoundID};
 use crate::station_type::RoadStopType;
@@ -1528,7 +1528,7 @@ impl<'a> Game<'a> {
             -160,
             22,
         );
-        if self.ss.settings().disaster_sound() {
+        if settings_client().sound.disaster.get() {
             service!(self.vs.play_sound)(v.v, SoundID::from(SoundFx::SND_12_EXPLOSION).base());
         }
     }

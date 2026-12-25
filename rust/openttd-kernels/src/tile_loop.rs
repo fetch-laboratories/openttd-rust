@@ -471,7 +471,6 @@ mod comparison_tests {
         };
         let settings = trees::LoopInputs {
             size_x: 1 << log_x,
-            ambient: false,
             ambient_callback: false,
         };
         ENTRY.set(Some((settings, &raw const services)));

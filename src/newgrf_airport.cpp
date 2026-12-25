@@ -23,7 +23,6 @@
 #include "newgrf_class_func.h"
 
 #include "rust/services_station.h"
-#include "rust/settings_services.h"
 #include "rust/engine_services.h"
 #include "rust/airport_resolver_table.h"
 

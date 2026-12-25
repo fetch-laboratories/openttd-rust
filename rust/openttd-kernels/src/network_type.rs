@@ -1,7 +1,111 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Constants of `network_type.h`.
+//! `network_type.h`: the network's types, and the authorized keys of `network.cpp`.
+use crate::byte_strings::native_str_equals_ignore_case;
+use crate::industrytype::NativeVec;
+use crate::services::ByteSpan;
+
 /// Encoded network public-key capacity, including the terminating NUL.
 pub const NETWORK_PUBLIC_KEY_LENGTH: usize = 65;
+
+/// Simple helper to (more easily) manage authorized keys.
+///
+/// The authorized keys are hexadecimal representations of their binary form.
+/// The authorized keys are case insensitive.
+pub type NetworkAuthorizedKeys = NativeVec<NativeVec<u8>>;
+
+/// `FindKey`: find the location of `authorized_key` in `authorized_keys`.
+fn find_key(authorized_keys: &NetworkAuthorizedKeys, authorized_key: &[u8]) -> Option<usize> {
+    authorized_keys
+        .iter()
+        .position(|value| native_str_equals_ignore_case(value, authorized_key))
+}
+
+/// `NetworkAuthorizedKeys::Contains`: check whether the given key is contained in these
+/// authorized keys.
+pub(crate) fn authorized_keys_contain(keys: &NetworkAuthorizedKeys, key: &[u8]) -> bool {
+    find_key(keys, key).is_some()
+}
+
+/// `NetworkAuthorizedKeys::Add`: add the given key to the authorized keys, when it is not
+/// already contained. Returns `true` when the key was added, `false` when the key already
+/// existed or the key was empty.
+pub(crate) fn add_authorized_key(keys: &mut NetworkAuthorizedKeys, key: &[u8]) -> bool {
+    if key.is_empty() {
+        return false;
+    }
+
+    if find_key(keys, key).is_some() {
+        return false;
+    }
+
+    keys.push(NativeVec::from_vec(key.to_vec()));
+    true
+}
+
+/// `NetworkAuthorizedKeys::Remove`: remove the given key from the authorized keys, when it
+/// exists. Returns `true` when the key was removed, `false` when the key did not exist.
+pub(crate) fn remove_authorized_key(keys: &mut NetworkAuthorizedKeys, key: &[u8]) -> bool {
+    let Some(index) = find_key(keys, key) else {
+        return false;
+    };
+
+    keys.edit(|keys| keys.remove(index));
+    true
+}
+
+/// [`add_authorized_key`] for `NetworkAuthorizedKeys::Add`.
+///
+/// # Safety
+/// `keys` is a live list that the game-state mutex serializes, and `key`, readable for its
+/// length, is not one of its keys' bytes.
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_authorized_keys_add(
+    keys: &mut NetworkAuthorizedKeys,
+    key: ByteSpan,
+) -> u8 {
+    // SAFETY: The caller's contract.
+    u8::from(add_authorized_key(keys, unsafe { key.bytes() }))
+}
+
+/// [`remove_authorized_key`] for `NetworkAuthorizedKeys::Remove`.
+///
+/// # Safety
+/// As [`openttd_rust_authorized_keys_add`].
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_authorized_keys_remove(
+    keys: &mut NetworkAuthorizedKeys,
+    key: ByteSpan,
+) -> u8 {
+    // SAFETY: The caller's contract.
+    u8::from(remove_authorized_key(keys, unsafe { key.bytes() }))
+}
+
+/// Replace the list with copies of `items`, duplicates included, as `IniLoadSettingList` does.
+///
+/// # Safety
+/// `keys` is as in [`openttd_rust_authorized_keys_add`]; `items` is readable for `count` spans,
+/// each readable for its length and none a key of the list.
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_authorized_keys_assign(
+    keys: &mut NetworkAuthorizedKeys,
+    items: *const ByteSpan,
+    count: usize,
+) {
+    // SAFETY: The caller's contract.
+    let items = unsafe { crate::services::ffi_slice(items, count) };
+    keys.edit(|keys| {
+        keys.clear();
+        keys.extend(
+            items
+                .iter()
+                // SAFETY: The caller's contract.
+                .map(|item| unsafe { crate::owned_bytes::copy(*item) }),
+        );
+    });
+}
 
 /// `NetworkRecvStatus` from `network/core/core.h`: status of a network client; reasons why a
 /// client has quit. Every underlying byte is retained.
