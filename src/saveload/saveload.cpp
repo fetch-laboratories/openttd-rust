@@ -234,6 +234,7 @@ static const OpenTTDSaveLoadServices _sl_services = {
 				case 2: SlCheckVectorLength<uint16_t>(length); break;
 				case 4: SlCheckVectorLength<uint32_t>(length); break;
 				case 8: SlCheckVectorLength<uint64_t>(length); break;
+				case sizeof(RustVector<uint8_t>): SlCheckVectorLength<std::string>(length); break;
 				default: NOT_REACHED();
 			}
 		});

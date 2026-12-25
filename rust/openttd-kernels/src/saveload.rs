@@ -987,7 +987,8 @@ pub struct OpenTTDSaveLoadServices {
     /// false when it threw.
     pub string_length_check: extern "C" fn(length: usize) -> bool,
     /// `std::vector<T>::reserve(length)`'s `std::length_error` when `length` exceeds
-    /// `max_size()`, for the integer `T` of `element_size` bytes; false when it threw.
+    /// `max_size()`, for the integer `T` of `element_size` bytes, or `std::string` where that is
+    /// the size of a `Vec<u8>`; false when it threw.
     pub vector_length_check: extern "C" fn(element_size: usize, length: usize) -> bool,
 
     /* Chunk frames: each calls the `ChunkHandler` virtual; false when it threw. */

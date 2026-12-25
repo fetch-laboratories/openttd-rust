@@ -28,7 +28,7 @@ struct OpenTTDSaveLoadServices {
 	bool (*string_resize)(void *ptr, size_t length, uint8_t **data);
 	bool (*replay_encoded)(const uint8_t *input, size_t length, const OpenTTDRustEncodedView *view, const OpenTTDRustEncodedDiagnostic *diagnostics); ///< The native diagnostic logs and assertions of an encoded fix of input.
 	bool (*string_length_check)(size_t length); ///< std::string::resize(length)'s length_error when length exceeds max_size().
-	bool (*vector_length_check)(size_t element_size, size_t length); ///< std::vector<T>::reserve(length)'s length_error, for the integer T of element_size bytes.
+	bool (*vector_length_check)(size_t element_size, size_t length); ///< std::vector<T>::reserve(length)'s length_error, for the integer T of element_size bytes, or std::string for a Rust string's size.
 
 	/* Chunk frames: each calls the ChunkHandler virtual. */
 	bool (*chunk_fix_pointers)(const struct ChunkHandler *ch);
