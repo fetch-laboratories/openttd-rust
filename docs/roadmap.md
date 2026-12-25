@@ -64,7 +64,7 @@ Execution order: phase 2, then phases 4, 5, 6 ([goal and phases](planning.md#goa
 | ---: | --- | --- | --- | --- |
 | 1 | Phase 2: storage (#716) | Rust owns every simulation pool and the map. The recount is done and every line left has an owner. Left: two slots that still reach a record or a shell member through C++ (`hide_filling_percent`, #1404; `LinkGraphJob::thread`, #1502), and the memory check, whose form waits for the user ([action 2](#phases)) (`COMMAND_SOURCE` stays in `stations.py` until phase 5) | Rust owns every simulation pool and the map (the three network pools are phase 5's); no field of a pool or the map that Rust uses is behind a native service. State with a phase 4 owner (settings, `_random`, timers, signs) does not count, nor do the sprites and viewport bounds that phase 5's drawing writes (#1447) | **Current** |
 | 2 | Phase 4: support | ~24,000 lines (support, graphics/viewport, the settings chunks with the save codec's last C++, `openttd.cpp` startup) | Per [planning](planning.md#goal-and-phases) | Begun beside phase 2; plan: [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393), 36,335 lines with the bundled JSON's users and the leaves of phase 2 |
-| 3 | Phase 5: GUI, drawing, networking, platform | 99,459 lines in 25 owners and 75 PRs, the leaves of phases 2 and 4 included | Per [planning](planning.md#goal-and-phases) | Planned: [#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505). #1506 has merged, #1501 PR 1a runs and #1520 is ready; phase 4's ready items keep precedence |
+| 3 | Phase 5: GUI, drawing, networking, platform | 99,459 lines in 25 owners and 75 PRs, the leaves of phases 2 and 4 included | Per [planning](planning.md#goal-and-phases) | Planned: [#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505). #1506 and #1501 PR 1a have merged, #1501 PR 1b and #1520 run; phase 4's ready items keep precedence |
 | 4 | Phase 6: Squirrel & final retirement | Squirrel with about 7,500 lines of script declarations and VM shims; remaining glue and tests | Zero C++; native candidate targets removed ([ADR 0001](adr/0001-full-rust-rewrite.md)) | Plan when next |
 
 Root's first actions:
@@ -78,8 +78,7 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)); open PRs 
 
 No reviewer has read the last corrections of the plans below: name them to the PR's behaviour reviewer.
 
-Planned and reviewed, waiting only for a slot:
-1. **#1501 PR 1b** (command posting; about 3,700, in two parts, so with a partner), on PR 1a's reviewed head 12e6eefbae. Phase 5's windows wait for it, and #730 PR 1 goes after it. PR 1a leaves it the reading half (`#[cfg(test)]` until then), `sanitize`, and the oracle's `callback` and `accepted` sections. PR 2 (`Do` and the facades) comes right after, since it ends the last double path.
+Being planned: **#1403** (drawing primitives, screen, cursor; after #1402 PR 2, and next on the longest chain), **#1447 PR 1** (NewGRF drawing resolvers) and **#1523 PR 1** (crash handling, OS layer); the last two wait on nothing.
 
 Planned and reviewed, waiting on open ports:
 - **#1321 PR 2** (setting descriptors and tables, `OPTS`, `PATS`; about 7,800, for a lead and two partners), once #1402 PR 1 has merged. It heads the settings chain (#1321 PR 3, #1399 PR 2, #1406, #1400 PR 2); #1400 PR 2 also converts the four large service tables, the shared one under #1487. #1399 PR 2, #1406 and #1321 PR 3 wait for it.
@@ -121,7 +120,7 @@ An agent holds each; the PR's status comment has its state. They fill the seven 
 | Port | Waits on |
 | --- | --- |
 | #1400 PR 1 (timers, cache check, high scores, CPU test; #1524) | Nothing |
-| #1501 PR 1a (command arguments, with the proof of their packing; #1531) | Nothing; its first review round has accepted it |
+| #1501 PR 1b (command posting), with a partner if its two parts hold | Nothing. Phase 5's windows wait for it, and #730 PR 1 goes after it. PR 2 (`Do` and the facades) comes right after, since it ends the last double path |
 | #1520 in two PRs: A (network addresses, sockets), then B (HTTP) on top | A: nothing; #730 PR 2 waits for A. B: #1503, whose `thread.rs` it reuses, #1402 PR 1 and #1320 (the same CI files), then root's bootstrap Full |
 | #1503 (original industry and house definitions, with phase 2's last two slots; #1527) | Nothing. Phase 2's exit waits on its part B |
 | #1402 PR 2 (text layout), with a partner once its shared commit is pushed | PR 1, on whose reviewed head it starts. #1403 waits for it, and #1507 for that |
