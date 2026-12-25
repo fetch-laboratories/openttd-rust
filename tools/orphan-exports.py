@@ -31,10 +31,6 @@ is not an orphan; it leaves with that fixture (docs/porting.md, callees and shar
 accessors). tools/kept-fixture-exports.txt lists each such export with its fixture
 and the issue that retires the fixture. A listed export counts as used only while
 its fixture still names it.
-
-Permanent ABI layout check exports in PERMANENT_ABI_EXPORTS are exempt from
-`no production user` only while declared in their required boundary header and
-referenced outside declarations in at least one listed ABI probe source.
 """
 
 import argparse
@@ -74,14 +70,6 @@ FIRST_SEEN = {
 # These name functions in their own words and tests, not to call them.
 OWN_FILES = ("tools/orphan-exports.py", "tools/test-orphan-exports.py")
 KEPT_FIXTURES = "tools/kept-fixture-exports.txt"
-# Permanent ABI layout check infrastructure: exempt from "no production user"
-# only while declared in its boundary header and used by an ABI probe source.
-PERMANENT_ABI_EXPORTS: dict[str, tuple[str, tuple[str, ...]]] = {
-    "openttd_rust_abi_layout_named": (
-        "src/rust/abi_ffi.h",
-        ("src/tests/abi_layout.hpp", "tools/migration/windows-abi.cpp"),
-    ),
-}
 # Neither defines functions this fork calls by name: vendored code, and the
 # script API, whose Squirrel bindings are generated.
 NO_FREE_DEFINITIONS = ("src/3rdparty/", "src/script/api/", "src/tests/")
@@ -524,32 +512,14 @@ def apply_kept_fixtures(
             result.pop(f"no production user | {row.export}", None)
 
 
-def apply_permanent_abi_exports(
-    result: dict[str, set[str]], prepared: "PreparedScan", files: dict[str, str]
-) -> None:
-    """Exempt permanent ABI exports only while declared in their header and probed."""
-    for name, (header, probes) in PERMANENT_ABI_EXPORTS.items():
-        key = f"no production user | {name}"
-        if key not in result:
-            continue
-        declared_in_header = name in DECLARATION.findall(
-            prepared.sources.get(header, "")
-        )
-        probed = any(name in _fixture_references(files, probe) for probe in probes)
-        if declared_in_header and probed:
-            result.pop(key, None)
-
-
 def _extra_fixture_files(
     files: dict[str, str], kept: tuple[KeptFixture, ...]
 ) -> dict[str, str]:
-    """Load kept fixtures and ABI probes absent from the narrow src/ and rust/ set."""
-    paths = [row.fixture for row in kept]
-    paths += [probe for _, probes in PERMANENT_ABI_EXPORTS.values() for probe in probes]
+    """The kept fixtures outside the scanned files, such as those in tools/."""
     return {
-        path: (ROOT / path).read_text(errors="replace")
-        for path in paths
-        if path not in files and (ROOT / path).is_file()
+        row.fixture: (ROOT / row.fixture).read_text(errors="replace")
+        for row in kept
+        if row.fixture not in files and (ROOT / row.fixture).is_file()
     }
 
 
@@ -557,15 +527,6 @@ def violations(
     files: dict[str, str], broad: bool = False, kept: tuple[KeptFixture, ...] = ()
 ) -> set[str]:
     return set(scan(files, broad, kept))
-
-
-def gate_violations(files: dict[str, str], kept: tuple[KeptFixture, ...]) -> set[str]:
-    """The gate's violations over its src/ and rust/ input, with fixtures and ABI probes.
-
-    The ratchet reads src/ and rust/ only; a kept fixture or ABI probe outside them,
-    such as tools/migration/windows-abi.cpp, is read from the tree so its uses count.
-    """
-    return violations({**files, **_extra_fixture_files(files, kept)}, kept=kept)
 
 
 class PreparedScan(NamedTuple):
@@ -609,7 +570,6 @@ def _scan_prepared(
         if name not in references:
             result[f"no production user | {name}"] = owners.get(name, set())
     apply_kept_fixtures(result, files, kept)
-    apply_permanent_abi_exports(result, prepared, files)
     return result
 
 
@@ -803,50 +763,13 @@ def check_uncalled_free(
     return errors
 
 
-_SHARED_GATE: tuple[dict[str, str], tuple[KeptFixture, ...], set[str]] | None = None
-
-
-def _stash_shared_gate(prepared: PreparedScan, files: dict[str, str]) -> None:
-    global _SHARED_GATE
-    if _SHARED_GATE is None:
-        return
-    _, kept, _ = _SHARED_GATE
-    gate_suffixes = {".cpp", ".h", ".hpp", ".inc", ".rs"}
-    gate_files = {
-        path: text for path, text in files.items() if Path(path).suffix in gate_suffixes
-    }
-    fixtures = _extra_fixture_files(gate_files, kept)
-    # Prepare member sets from the exact files the narrow gate scans: membership
-    # in gate_files, plus any kept fixture loaded under src/ outside src/tests/.
-    extra_src = any(
-        path.startswith("src/") and not path.startswith("src/tests/")
-        for path in fixtures
-    )
-    if extra_src:
-        gate_prepared = _prepare({**gate_files, **fixtures})
-    elif any(path not in gate_files for path in prepared.sources):
-        narrow = {
-            path: source
-            for path, source in prepared.sources.items()
-            if path in gate_files
-        }
-        gate_prepared = _prepare_sources(prepared.exports, narrow)
-    else:
-        gate_prepared = prepared
-    hits = set(_scan_prepared(gate_prepared, {**gate_files, **fixtures}, kept=kept))
-    _SHARED_GATE = (gate_files, kept, hits)
-
-
-def check_uncalled(base_ref: str) -> int:
-    files = tracked_sources()
-    prepared = _prepare(files)
+def check_uncalled(base_ref: str, files: dict[str, str], prepared: PreparedScan) -> int:
     enforced = set(_scan_prepared(prepared, files))
     rows = {
         row.split(" | ")[1]: ", ".join(sorted(members))
         for row, members in _scan_prepared(prepared, files, broad=True).items()
         if row not in enforced
     }
-    _stash_shared_gate(prepared, files)
     base_blobs = _git_blobs(base_ref, (UNCALLED, UNCALLED_FUNCTIONS, UNCALLED_FREE))
     baseline, previous = baselines(base_ref, UNCALLED, base_blobs)
     errors = uncalled_errors(rows, baseline, previous)
@@ -896,37 +819,26 @@ def main() -> int:
     args = parser.parse_args()
     if args.report_uncalled:
         return report_uncalled()
-    global _SHARED_GATE
     import migration
 
     if ROOT == migration.ROOT:
         persist_masks(migration.COMMON_LOCAL / "growth-inputs")
     base = stacked_base.gate_base(args.base_ref, run=partial(vcs.git, cwd=ROOT))
+    files = tracked_sources()
+    prepared = _prepare(files)
     kept = kept_fixture_file()
-    # baseline_ratchet.main reads src/ and rust/ for gate_violations; share that
-    # exact prepared scan with check_uncalled when the file set and contents match.
-    _SHARED_GATE = ({}, kept, set())
-    try:
-        uncalled_status = check_uncalled(base)
-        shared = _SHARED_GATE
-
-        def once(files: dict[str, str]) -> set[str]:
-            if shared[0] and files == shared[0]:
-                return shared[2]
-            return gate_violations(files, kept=kept)
-
-        return uncalled_status | baseline_ratchet.main(
-            __doc__,
-            ROOT,
-            BASELINE,
-            ("src", "rust"),
-            {".cpp", ".h", ".hpp", ".inc", ".rs"},
-            once,
-            new_label="new orphan",
-            summary="Orphan exports: {count} baselined violations",
-        )
-    finally:
-        _SHARED_GATE = None
+    fixtures = _extra_fixture_files(files, kept)
+    hits = set(_scan_prepared(prepared, {**files, **fixtures}, kept=kept))
+    return check_uncalled(base, files, prepared) | baseline_ratchet.main(
+        __doc__,
+        ROOT,
+        BASELINE,
+        (),  # The scan above read the sources.
+        set(),
+        lambda _: hits,
+        new_label="new orphan",
+        summary="Orphan exports: {count} baselined violations",
+    )
 
 
 if __name__ == "__main__":
