@@ -2885,7 +2885,8 @@ class OrdinaryRustTests(unittest.TestCase):
             (root / "src").mkdir()
             (root / "Cargo.toml").write_text(
                 '[package]\nname="openttd-kernels"\nversion="0.1.0"\nedition="2024"\n'
-                "[features]\nnative-test-support = []\nicu-i18n = []\ncurl = []\n"
+                "[features]\nnative-test-support = []\nicu-i18n = []\n"
+                "freetype = []\nfontconfig = []\nharfbuzz = []\ncurl = []\n"
             )
             (root / "src/lib.rs").write_text("")
             lock = subprocess.run(

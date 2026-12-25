@@ -129,10 +129,11 @@ def clippy_command(*options: str, targets: str = "--all-targets") -> list[str]:
         "--workspace",
         targets,
         "--locked",
-        # Native-test callers (#807, #891) and the ICU and libcurl calls compile only with
-        # these features. Clippy links nothing, so it needs neither library.
+        # Native-test callers (#807, #891) and the calls of the system's libraries compile
+        # only with these features. Clippy links nothing, so it needs no library.
         "--features",
-        "openttd-kernels/native-test-support,openttd-kernels/icu-i18n,openttd-kernels/curl",
+        "openttd-kernels/native-test-support,openttd-kernels/icu-i18n,"
+        "openttd-kernels/freetype,openttd-kernels/fontconfig,openttd-kernels/harfbuzz,openttd-kernels/curl",
         *options,
         "--",
         "-D",

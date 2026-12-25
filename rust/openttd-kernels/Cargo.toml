@@ -14,6 +14,12 @@ native-debug = []
 native-assert = []
 # Native `WITH_ICU_I18N` (CMake `ICU_i18n_FOUND`): `icu.rs` calls the installed ICU library.
 icu-i18n = []
+# Native `WITH_FREETYPE` (CMake `Freetype_FOUND`): `freetype.rs` calls the installed FreeType library.
+freetype = []
+# Native `WITH_FONTCONFIG` (CMake `Fontconfig_FOUND`): `fontconfig.rs` calls the installed Fontconfig library.
+fontconfig = ["freetype"]
+# Native `WITH_HARFBUZZ` with the two libraries it lays text out with (CMake `Harfbuzz_FOUND`).
+harfbuzz = ["freetype", "icu-i18n"]
 # Native `WITH_CURL` (CMake `CURL_FOUND`): `http_curl.rs` calls the installed libcurl, but on Windows.
 curl = []
 

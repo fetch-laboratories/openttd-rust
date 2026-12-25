@@ -172,7 +172,7 @@ pub(crate) fn file_exists(filename: &[u8]) -> bool {
 
 /// `FioFindFullPath`: find a path to the filename in one of the search directories, an empty
 /// one when there is none.
-fn fio_find_full_path(subdir: Subdirectory, filename: &[u8]) -> Vec<u8> {
+pub(crate) fn fio_find_full_path(subdir: Subdirectory, filename: &[u8]) -> Vec<u8> {
     native_assert!(subdir < Subdirectory::NUM_SUBDIRS);
 
     for sp in valid_searchpaths() {

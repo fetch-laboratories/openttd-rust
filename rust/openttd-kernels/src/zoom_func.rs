@@ -28,6 +28,16 @@ pub const fn un_scale_by_zoom_lower(value: i32, zoom: ZoomLevel) -> i32 {
     value >> zoom.to_underlying()
 }
 
+/// `ScaleGUITrad`: scale traditional pixel dimensions to GUI zoom level.
+/// `value` is the pixel amount at `ZOOM_BASE` (traditional "normal" interface size); returns the
+/// pixel amount at the current interface size.
+#[expect(unsafe_code, reason = "one load of the native `_gui_scale`")]
+pub(crate) fn scale_gui_trad(value: i32) -> i32 {
+    // SAFETY: The table names the process-wide variable, which changes under the game-state mutex.
+    let gui_scale = unsafe { crate::gfxinit::services().gui_scale.read() };
+    value.wrapping_mul(gui_scale) / 100
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

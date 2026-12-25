@@ -85,6 +85,15 @@ fn main() -> io::Result<()> {
     if env::var_os("CARGO_FEATURE_ICU_I18N").is_some() {
         link_icu();
     }
+    // The functions that `freetype.rs` and `fontconfig.rs` bind.
+    for (feature, library) in [
+        ("CARGO_FEATURE_FREETYPE", "freetype"),
+        ("CARGO_FEATURE_FONTCONFIG", "fontconfig"),
+    ] {
+        if env::var_os(feature).is_some() {
+            println!("cargo:rustc-link-lib={library}");
+        }
+    }
     // Windows has a client of its own, whatever features its checks set.
     if env::var_os("CARGO_FEATURE_CURL").is_some() && env::var_os("CARGO_CFG_WINDOWS").is_none() {
         println!("cargo:rustc-link-lib=curl");
