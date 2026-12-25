@@ -9,6 +9,4 @@ add_files(
     linkgraphjob.h
     linkgraphschedule.cpp
     linkgraphschedule.h
-    refresh.cpp
-    refresh.h
 )

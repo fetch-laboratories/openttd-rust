@@ -30,7 +30,6 @@
 #include "company_base.h"
 #include "core/random_func.hpp"
 #include "vehicle_cmd.h"
-#include "aircraft_cmd.h"
 #include "autoreplace_cmd.h"
 #include "group_cmd.h"
 #include "order_cmd.h"

@@ -23,7 +23,6 @@
 #include "newgrf_town.h"
 #include "company_func.h"
 #include "tunnelbridge_map.h"
-#include "newgrf_animation_base.h"
 #include "rust/services_station.h"
 #include "rust/station_resolver_ffi.h"
 #include "rust/station_resolver_table.h"

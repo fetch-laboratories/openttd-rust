@@ -18,7 +18,6 @@
 #include "command_func.h"
 #include "landscape.h"
 #include "void_map.h"
-#include "tgp.h"
 #include "genworld.h"
 #include "fios.h"
 #include "error_func.h"

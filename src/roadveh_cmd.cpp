@@ -16,7 +16,6 @@
 #include "company_func.h"
 #include "articulated_vehicles.h"
 #include "newgrf_sound.h"
-#include "pathfinder/yapf/yapf.h"
 #include "strings_func.h"
 #include "tunnelbridge_map.h"
 #include "timer/timer_game_calendar.h"
