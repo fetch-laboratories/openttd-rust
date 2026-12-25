@@ -248,16 +248,6 @@ pub(crate) unsafe fn reset_generic_callbacks(native: *const Services) {
     }
 }
 
-/// `ResetGenericCallbacks` for the native landscape fixture.
-///
-/// # Safety
-/// As [`reset_generic_callbacks`].
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_generic_reset(native: *const Services) {
-    unsafe { reset_generic_callbacks(native) };
-}
-
 /// `AddGenericCallback`: add a generic feature callback sprite group to the appropriate feature
 /// list.
 #[allow(unsafe_code, reason = "the loader's exclusive registry write")]
@@ -283,17 +273,6 @@ pub(crate) fn add_generic_callback(
         (&mut *GCL.get())[usize::from(feature.to_underlying())]
             .push(GenericCallback { file, group });
     }
-}
-
-/// `AddGenericCallback` for the native landscape fixture's facade.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_generic_add(
-    feature: u8,
-    file: *const GRFFile,
-    group: *const crate::newgrf_spritegroup::SpriteGroup,
-) {
-    add_generic_callback(GrfSpecFeature::from_underlying(feature), file, group);
 }
 
 /// `GetGenericCallbackResult`: follow a generic feature callback list and return the first
@@ -569,3 +548,6 @@ crate::abi::layouts! {
         shared,
     };
 }
+
+#[cfg(test)]
+mod tests;

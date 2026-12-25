@@ -171,14 +171,6 @@ def asan_stop(text: str, kind: str, function: str) -> bool:
     )
 
 
-TREE_GROUP = ReferenceStop(
-    site="PlaceTreeGroupAroundTile (src/tree_cmd.cpp)",
-    reason="a range for over an area returned by reference from an ended temporary",
-    kind="stack-use-after-scope",
-    function="PlaceTreeGroupAroundTile",
-    # ASan's own exit after a report: `exitcode` defaults to 1, unset here.
-    exit=1,
-)
 TOWN_DATA = ReferenceStop(
     site="LoadTownData (src/genworld.cpp)",
     reason="reads an uninitialized town ID when a spiral lies outside the map",
@@ -190,8 +182,6 @@ TOWN_DATA = ReferenceStop(
 )
 # The original's own stops, by scenario; each sanitized run proves them again.
 REFERENCE_STOPS = {
-    "landscape-commands-control": TREE_GROUP,
-    "landscape-commands-reload": TREE_GROUP,
     "town-data-import": TOWN_DATA,
     "town-data-import-reload": TOWN_DATA,
 }

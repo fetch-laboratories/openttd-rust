@@ -179,7 +179,7 @@ pub(crate) fn send_join(s: &Services, f: &FrameServices) -> NetworkRecvStatus {
 
     let mut p = packet_new(f, my_client, PacketGameType::PACKET_CLIENT_JOIN);
     packet_send_string(&mut p, (s.revision)());
-    p.send_uint32((f.connection.newgrf_version)());
+    p.send_uint32(crate::rev::revision(f.command.company.shared).newgrf_version);
     packet_send(f, my_client, &mut p);
 
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY

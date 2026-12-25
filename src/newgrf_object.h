@@ -73,8 +73,6 @@ bool IsObjectSpecAvailable(const ObjectSpec *spec);
 
 /** All the object specifications (ObjectSpec::Specs). */
 inline std::span<const ObjectSpec> GetObjectSpecs() { return openttd_rust_object_specs()->specs; }
-/** The number of object specifications (ObjectSpec::Count). */
-inline size_t GetObjectSpecCount() { return openttd_rust_object_specs()->specs.size(); }
 
 /**
  * Get the specification associated with a specific ObjectType (ObjectSpec::Get).

@@ -16,7 +16,6 @@
 #include "slope_func.h"
 
 using SetTrackBitIterator = SetBitIterator<Track, TrackBits>;
-using SetTrackdirBitIterator = SetBitIterator<Trackdir, TrackdirBits>;
 
 /**
  * Checks if a Track is valid.
@@ -28,30 +27,6 @@ using SetTrackdirBitIterator = SetBitIterator<Trackdir, TrackdirBits>;
 inline bool IsValidTrack(Track track)
 {
 	return track < TRACK_END;
-}
-
-/**
- * Checks if a Trackdir is valid for road vehicles.
- *
- * @param trackdir The value to check
- * @return true if the given value is a valid Trackdir
- * @note Use this in an assert()
- */
-inline bool IsValidTrackdirForRoadVehicle(Trackdir trackdir)
-{
-	return trackdir < TRACKDIR_END;
-}
-
-/**
- * Checks if a Trackdir is valid for non-road vehicles.
- *
- * @param trackdir The value to check
- * @return true if the given value is a valid Trackdir
- * @note Use this in an assert()
- */
-inline bool IsValidTrackdir(Trackdir trackdir)
-{
-	return trackdir != INVALID_TRACKDIR && ((1 << trackdir & TRACKDIR_BIT_MASK) != TRACKDIR_BIT_NONE);
 }
 
 /**
@@ -104,17 +79,6 @@ inline TrackBits CornerToTrackBits(Corner corner)
 }
 
 /**
- * Maps a Trackdir to the corresponding TrackdirBits value
- * @param trackdir the track direction to convert
- * @return the converted TrackdirBits value
- */
-inline TrackdirBits TrackdirToTrackdirBits(Trackdir trackdir)
-{
-	assert(IsValidTrackdir(trackdir));
-	return (TrackdirBits)(1 << trackdir);
-}
-
-/**
  * Removes first Track from TrackBits and returns it
  *
  * This function searches for the first bit in the TrackBits,
@@ -154,24 +118,6 @@ inline Track FindFirstTrack(TrackBits tracks)
 	return (tracks != TRACK_BIT_NONE) ? (Track)FindFirstBit(tracks) : INVALID_TRACK;
 }
 
-/**
- * Returns first Trackdir from TrackdirBits or INVALID_TRACKDIR
- *
- * This function returns the first Trackdir in the given TrackdirBits value or
- * INVALID_TRACKDIR if the value is TRACKDIR_BIT_NONE. The TrackdirBits must
- * not be INVALID_TRACKDIR_BIT.
- *
- * @param trackdirs The TrackdirBits value
- * @return The first Trackdir from the TrackdirBits or INVALID_TRACKDIR on TRACKDIR_BIT_NONE.
- * @pre trackdirs must not be INVALID_TRACKDIR_BIT
- * @see RemoveFirstTrackdir
- */
-inline Trackdir FindFirstTrackdir(TrackdirBits trackdirs)
-{
-	assert((trackdirs & ~TRACKDIR_BIT_MASK) == TRACKDIR_BIT_NONE);
-	return (trackdirs != TRACKDIR_BIT_NONE) ? (Trackdir)FindFirstBit(trackdirs) : INVALID_TRACKDIR;
-}
-
 /*
  * Functions describing logical relations between Tracks, TrackBits, Trackdirs
  * TrackdirBits, Direction and DiagDirections.
@@ -193,69 +139,6 @@ inline Track TrackToOppositeTrack(Track t)
 }
 
 /**
- * Maps a trackdir to the reverse trackdir.
- *
- * Returns the reverse trackdir of a Trackdir value. The reverse trackdir
- * is the same track with the other direction on it.
- *
- * @param trackdir The Trackdir value
- * @return The reverse trackdir
- * @pre trackdir must not be INVALID_TRACKDIR
- */
-inline Trackdir ReverseTrackdir(Trackdir trackdir)
-{
-	assert(IsValidTrackdirForRoadVehicle(trackdir));
-	return (Trackdir)(trackdir ^ 8);
-}
-
-/**
- * Returns the Track that a given Trackdir represents
- *
- * This function filters the Track which is used in the Trackdir value and
- * returns it as a Track value.
- *
- * @param trackdir The trackdir value
- * @return The Track which is used in the value
- */
-inline Track TrackdirToTrack(Trackdir trackdir)
-{
-	assert(IsValidTrackdir(trackdir));
-	return (Track)(trackdir & 0x7);
-}
-
-/**
- * Returns a Trackdir for the given Track
- *
- * Since every Track corresponds to two Trackdirs, we choose the
- * one which points between NE and S. Note that the actual
- * implementation is quite futile, but this might change
- * in the future.
- *
- * @param track The given Track
- * @return The Trackdir from the given Track
- */
-inline Trackdir TrackToTrackdir(Track track)
-{
-	assert(IsValidTrack(track));
-	return (Trackdir)track;
-}
-
-/**
- * Returns a TrackdirBit mask from a given Track
- *
- * The TrackdirBit mask contains the two TrackdirBits that
- * correspond with the given Track (one for each direction).
- *
- * @param track The track to get the TrackdirBits from
- * @return The TrackdirBits which the selected tracks
- */
-inline TrackdirBits TrackToTrackdirBits(Track track)
-{
-	Trackdir td = TrackToTrackdir(track);
-	return (TrackdirBits)(TrackdirToTrackdirBits(td) | TrackdirToTrackdirBits(ReverseTrackdir(td)));
-}
-
-/**
  * Discards all directional information from a TrackdirBits value
  *
  * Any Track which is present in either direction will be present in the result.
@@ -266,17 +149,6 @@ inline TrackdirBits TrackToTrackdirBits(Track track)
 inline TrackBits TrackdirBitsToTrackBits(TrackdirBits bits)
 {
 	return (TrackBits)((bits | (bits >> 8)) & TRACK_BIT_MASK);
-}
-
-/**
- * Converts TrackBits to TrackdirBits while allowing both directions.
- *
- * @param bits The TrackBits
- * @return The TrackdirBits containing of bits in both directions.
- */
-inline TrackdirBits TrackBitsToTrackdirBits(TrackBits bits)
-{
-	return (TrackdirBits)(bits * 0x101);
 }
 
 /**
@@ -313,25 +185,6 @@ inline TrackBits TrackStatusToTrackBits(TrackStatus ts)
 }
 
 /**
- * Maps a trackdir to the (4-way) direction the tile is exited when following
- * that trackdir.
- *
- * For the diagonal directions these are the same directions. For
- * the straight directions these are the directions from the imagined
- * base-tile to the bordering tile which will be joined if the given
- * straight direction is leaved from the base-tile.
- *
- * @param trackdir The given track direction
- * @return The direction which points to the resulting tile if following the Trackdir
- */
-inline DiagDirection TrackdirToExitdir(Trackdir trackdir)
-{
-	assert(IsValidTrackdirForRoadVehicle(trackdir));
-	extern const DiagDirection _trackdir_to_exitdir[TRACKDIR_END];
-	return _trackdir_to_exitdir[trackdir];
-}
-
-/**
  * Maps a (4-way) direction to the diagonal track incidating with that diagdir
  *
  * @param diagdir The direction
@@ -353,20 +206,6 @@ inline TrackBits DiagDirToDiagTrackBits(DiagDirection diagdir)
 {
 	assert(IsValidDiagDirection(diagdir));
 	return TrackToTrackBits(DiagDirToDiagTrack(diagdir));
-}
-
-/**
- * Maps a (4-way) direction to the diagonal trackdir that runs in that
- * direction.
- *
- * @param diagdir The direction
- * @return The resulting Trackdir direction
- */
-inline Trackdir DiagDirToDiagTrackdir(DiagDirection diagdir)
-{
-	assert(IsValidDiagDirection(diagdir));
-	extern const Trackdir _dir_to_diag_trackdir[DIAGDIR_END];
-	return _dir_to_diag_trackdir[diagdir];
 }
 
 /**
@@ -401,27 +240,6 @@ inline TrackdirBits DiagdirReachesTrackdirs(DiagDirection diagdir)
 inline TrackBits DiagdirReachesTracks(DiagDirection diagdir) { return TrackdirBitsToTrackBits(DiagdirReachesTrackdirs(diagdir)); }
 
 /**
- * Maps a trackdir to all trackdirs that make 90 deg turns with it.
- *
- * For the diagonal tracks this returns the track direction bits
- * of the other axis in both directions, which cannot be joined by
- * the given track direction.
- * For the straight tracks this returns all possible 90 deg turns
- * either on the current tile (which no train can joined) or on the
- * bordering tiles.
- *
- * @param trackdir The track direction
- * @return The TrackdirBits which are (more or less) 90 deg turns.
- */
-inline TrackdirBits TrackdirCrossesTrackdirs(Trackdir trackdir)
-{
-	assert(IsValidTrackdir(trackdir));
-	extern const TrackdirBits _track_crosses_trackdirs[TRACK_END];
-	return _track_crosses_trackdirs[TrackdirToTrack(trackdir)];
-}
-
-
-/**
  * Checks if the given tracks overlap, ie form a crossing. Basically this
  * means when there is more than one track on the tile, except when there are
  * two parallel tracks.
@@ -436,19 +254,6 @@ inline bool TracksOverlap(TrackBits bits)
 	 * than 2 tracks, they will surely overlap. When there are two, they will
 	 * always overlap unless they are lower & upper or right & left. */
 	return bits != TRACK_BIT_HORZ && bits != TRACK_BIT_VERT;
-}
-
-/**
- * Check if a given track is contained within or overlaps some other tracks.
- *
- * @param tracks Tracks to be tested against
- * @param track The track to test
- * @return true if the track is already in the tracks or overlaps the tracks.
- */
-inline bool TrackOverlapsTracks(TrackBits tracks, Track track)
-{
-	if (HasBit(tracks, track)) return true;
-	return TracksOverlap(tracks | TrackToTrackBits(track));
 }
 
 #endif /* TRACK_FUNC_H */

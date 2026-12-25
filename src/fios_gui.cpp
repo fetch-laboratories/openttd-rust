@@ -29,10 +29,8 @@
 #include "genworld.h"
 #include "timer/timer_game_calendar.h"
 #include "core/geometry_func.hpp"
-#include "gamelog.h"
 #include "stringfilter_type.h"
 #include "misc_cmd.h"
-#include "gamelog_internal.h"
 
 #include "widgets/fios_widget.h"
 
@@ -62,8 +60,6 @@ void LoadCheckData::Clear()
 	this->starting_year = {};
 
 	openttd_rust_load_check_companies_clear();
-
-	this->gamelog.Reset();
 
 	ClearGRFConfigList(this->grfconfig);
 }
@@ -467,7 +463,7 @@ public:
 				break;
 
 			default:
-				o_dir.name = _personal_dir;
+				o_dir.name = RustBytesView(_personal_dir);
 		}
 
 		switch (this->fop) {

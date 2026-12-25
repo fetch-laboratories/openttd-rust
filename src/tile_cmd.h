@@ -72,7 +72,6 @@ typedef void DrawTileProc(TileInfo *ti);
  * @see GetSlopePixelZ
  */
 typedef int GetSlopeZProc(TileIndex tile, uint x, uint y, bool ground_vehicle);
-typedef CommandCost ClearTileProc(TileIndex tile, DoCommandFlags flags);
 
 /**
  * Tile callback function signature for obtaining cargo acceptance of a tile
@@ -120,40 +119,12 @@ typedef VehicleEnterTileStates VehicleEnterTileProc(Vehicle *v, TileIndex tile, 
 typedef Foundation GetFoundationProc(TileIndex tile, Slope tileh);
 
 /**
- * Tile callback function signature of the terraforming callback.
- *
- * The function is called when a tile is affected by a terraforming operation.
- * It has to check if terraforming of the tile is allowed and return extra terraform-cost that depend on the tiletype.
- * With DoCommandFlag::Execute in \a flags it has to perform tiletype-specific actions (like clearing land etc., but not the terraforming itself).
- *
- * @note The terraforming has not yet taken place. So GetTileZ() and GetTileSlope() refer to the landscape before the terraforming operation.
- *
- * @param tile      The involved tile.
- * @param flags     Command flags passed to the terraform command (DoCommandFlag::Execute, DoCommandFlag::QueryCost, etc.).
- * @param z_new     TileZ after terraforming.
- * @param tileh_new Slope after terraforming.
- * @return Error code or extra cost for terraforming (like clearing land, building foundations, etc., but not the terraforming itself.)
- */
-typedef CommandCost TerraformTileProc(TileIndex tile, DoCommandFlags flags, int z_new, Slope tileh_new);
-
-/**
- * Tile callback function signature to test if a bridge can be built above a tile.
- * @param tile The involved tile.
- * @param flags Command flags passed to the build command.
- * @param axis Axis of bridge being built.
- * @param height Absolute height of bridge platform.
- * @return Error code or extra cost for building bridge above the tile.
- */
-using CheckBuildAboveProc = CommandCost(TileIndex tile, DoCommandFlags flags, Axis axis, int height);
-
-/**
  * Set of callback functions for performing tile operations of a given tile type.
  * @see TileType
  */
 struct TileTypeProcs {
 	DrawTileProc *draw_tile_proc;                  ///< Called to render the tile and its contents to the screen
 	GetSlopeZProc *get_slope_z_proc;
-	ClearTileProc *clear_tile_proc;
 	AddAcceptedCargoProc *add_accepted_cargo_proc; ///< Adds accepted cargo of the tile to cargo array supplied as parameter
 	GetTileDescProc *get_tile_desc_proc;           ///< Get a description of a tile (for the 'land area information' tool)
 	GetTileTrackStatusProc *get_tile_track_status_proc; ///< Get available tracks and status of a tile
@@ -163,8 +134,6 @@ struct TileTypeProcs {
 	AddProducedCargoProc *add_produced_cargo_proc; ///< Adds produced cargo of the tile to cargo array supplied as parameter
 	VehicleEnterTileProc *vehicle_enter_tile_proc; ///< Called when a vehicle enters a tile
 	GetFoundationProc *get_foundation_proc;
-	TerraformTileProc *terraform_tile_proc;        ///< Called when a terraforming operation is about to take place
-	CheckBuildAboveProc *check_build_above_proc;
 };
 
 extern const TileTypeProcs * const _tile_type_procs[16];

@@ -12,6 +12,7 @@
 
 #include "core/enum_type.hpp"
 #include "fileio_type.h"
+#include "rust/owned_bytes.h"
 
 std::optional<FileHandle> FioFOpenFile(std::string_view filename, std::string_view mode, Subdirectory subdir, size_t *filesize = nullptr);
 bool FioCheckFileExists(std::string_view filename, Subdirectory subdir);
@@ -30,8 +31,11 @@ std::unique_ptr<char[]> ReadFileToMem(const std::string &filename, size_t &lenp,
 bool FileExists(std::string_view filename);
 bool ExtractTar(const std::string &tar_filename, Subdirectory subdir);
 
-extern std::string _personal_dir; ///< custom directory for personal settings, saves, newgrf, etc.
-extern std::vector<Searchpath> _valid_searchpaths;
+/* Rust owns both; they are read in place. */
+extern "C" {
+extern const RustVector<uint8_t> _personal_dir; ///< custom directory for personal settings, saves, newgrf, etc.
+extern const RustVector<Searchpath> _valid_searchpaths;
+}
 
 /** Helper for scanning for files with a given name */
 class FileScanner {
@@ -55,9 +59,8 @@ public:
 	virtual bool AddFile(const std::string &filename, size_t basepath_length, const std::string &tar_filename) = 0;
 };
 
-/** Helper for scanning for files with tar as extension */
-class TarScanner : FileScanner {
-	uint DoScan(Subdirectory sd);
+/** The scan for files with tar as extension, whose lists Rust owns. */
+class TarScanner {
 public:
 	/** The mode of tar scanning. */
 	enum class Mode : uint8_t {
@@ -71,12 +74,13 @@ public:
 
 	static constexpr Modes MODES_ALL = {Mode::Baseset, Mode::NewGRF, Mode::AI, Mode::Scenario, Mode::Game}; ///< Scan for everything.
 
-	bool AddFile(const std::string &filename, size_t basepath_length, const std::string &tar_filename = {}) override;
-
-	bool AddFile(Subdirectory sd, const std::string &filename);
+	static bool AddFile(Subdirectory sd, const std::string &filename);
 
 	/** Do the scan for Tars. */
 	static uint DoScan(TarScanner::Modes modes);
 };
+
+std::optional<std::vector<std::string>> GetTarFiles(Subdirectory subdir, std::string_view tar_filename);
+std::optional<std::string> GetTarOfFile(Subdirectory subdir, std::string_view name);
 
 #endif /* FILEIO_FUNC_H */

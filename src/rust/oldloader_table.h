@@ -17,6 +17,5 @@ struct OpenTTDOldLoaderServices {
 	SavegameType *savegame_type; ///< &_savegame_type.
 	const OpenTTDSharedServices *shared;
 	const OpenTTDTownCommandServices *town_commands;
-	uint32_t *ttdp_version; ///< &_ttdp_version.
 };
 #endif /* RUST_OLDLOADER_TABLE_H */

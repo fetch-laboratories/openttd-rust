@@ -1,0 +1,163 @@
+[
+  {
+    "retires": [
+      "ctest:Station service - goods state conversion reads canonical status"
+    ],
+    "oracle": "Expected values come from the pinned original OpenTTD 15.3: the retired fixtures' own assertions, or the log of the reference game over the fixtures at 530737bfb3, captured before their removal. No value comes from the candidate. The case asserted GoodsEntry::ConvertState over all 256 status bytes: the acceptance bits.",
+    "observations": {
+      "the 256 goods states": [
+        "rust:lib:station_service::tests::a_goods_state_converts_its_four_acceptance_bits"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "ctest:Station service - stable aliases, ordered queue and replacement",
+      "ctest:Station service - loading facade keeps list node identity"
+    ],
+    "oracle": "Expected values come from the pinned original OpenTTD 15.3: the retired fixtures' own assertions, or the log of the reference game over the fixtures at 530737bfb3, captured before their removal. No value comes from the candidate. The cases asserted the order, duplicates and removal of the loading queue, a std::list in the original. Node identity of the C++ facade retired with the facade.",
+    "observations": {
+      "order, 128 duplicates and removal of queue entries": [
+        "rust:lib:station_service::tests::the_loading_queue_keeps_repeated_vehicles_in_order"
+      ],
+      "the member defaults of a new station and goods entry": [
+        "rust:lib:station_service::tests::a_new_station_has_the_original_defaults"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "source:tools/simulation/station-lifecycle-console.hpp",
+      "scenario:stations-commands-owner562-names",
+      "scenario:stations-commands-owner562-names-reload",
+      "scenario:stations-commands-owner562-arctic",
+      "scenario:stations-commands-owner562-arctic-reload",
+      "scenario:stations-commands-owner562-tropic",
+      "scenario:stations-commands-owner562-tropic-reload",
+      "scenario:stations-commands-owner562-delete",
+      "scenario:stations-commands-owner562-delete-reload"
+    ],
+    "oracle": "Expected values come from the pinned original OpenTTD 15.3: the retired fixtures' own assertions, or the log of the reference game over the fixtures at 530737bfb3, captured before their removal. No value comes from the candidate. The save and reload of the synthetic states is lost on purpose; station_sl tests and the play saves cover the fields.",
+    "observations": {
+      "station names from surroundings, the industry's own name and the fallback": [
+        "rust:lib:station_lifecycle::evidence_tests::names_follow_the_surroundings_the_industry_and_the_names_in_use"
+      ],
+      "road waypoint ground in snow and desert": [
+        "rust:lib:station_lifecycle::evidence_tests::a_road_waypoint_takes_the_ground_of_its_climate_and_town"
+      ],
+      "deleting a station with links, flows, packets and a loading vehicle": [
+        "rust:lib:station_lifecycle::evidence_tests::a_destroyed_station_leaves_no_vehicle_link_or_cargo_behind"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "source:tools/simulation/station-spatial-console.hpp",
+      "scenario:stations-commands-spatial602",
+      "scenario:stations-commands-spatial602-reload"
+    ],
+    "oracle": "Expected values come from the pinned original OpenTTD 15.3: the retired fixtures' own assertions, or the log of the reference game over the fixtures at 530737bfb3, captured before their removal. No value comes from the candidate. The visit orders were also taken from a program over the original's core/kdtree.hpp. The trigger test takes one platform axis per trigger kind, not the console's full product. The save and reload of the synthetic state is lost on purpose. PARTIAL TRANSFER also of station-resolver-console.hpp, airport-resolver-console.hpp and COMMAND_SOURCE of stations.py, which stay with fewer cases. The random trigger of the waypoint in the resolver case is lost on purpose: it runs the same body as a station's.",
+    "observations": {
+      "visits by radius after moves, removal and reuse": [
+        "rust:lib:station::spatial::tests::visits_follow_the_tree_through_moves_removal_and_reuse"
+      ],
+      "ratings around a tile": [
+        "rust:lib:station::spatial::tests::ratings_change_within_the_distance_and_stop_at_their_limits"
+      ],
+      "the closest deleted station": [
+        "rust:lib:station::spatial::tests::the_closest_deleted_station_is_reused_and_a_tie_takes_the_lower_id"
+      ],
+      "active stations and the town rating": [
+        "rust:lib:town::activity_tests::active_stations_raise_the_rating_and_idle_ones_lower_it"
+      ],
+      "first and next road stop for a vehicle": [
+        "rust:lib:road_stop::tests::a_vehicle_finds_the_stops_it_can_use"
+      ],
+      "rail areas": [
+        "rust:lib:newgrf_station::evidence_tests::rail_areas_cover_the_tile_its_platform_or_the_station"
+      ],
+      "animation triggers over the areas": [
+        "rust:lib:newgrf_station::evidence_tests::an_animation_trigger_draws_once_for_each_covered_tile"
+      ],
+      "random triggers over the areas": [
+        "rust:lib:newgrf_station::evidence_tests::a_random_trigger_reseeds_the_covered_tiles_then_the_station",
+        "rust:lib:newgrf_station::evidence_tests::a_random_trigger_waits_for_the_others_and_for_the_last_cargo"
+      ],
+      "the crash at a level crossing": [
+        "rust:lib:road::tests::controller::road_veh_crash_reports_events_then_news_before_the_ratings"
+      ],
+      "refused sign moves": [
+        "scenario:stations-commands-commands"
+      ],
+      "slope callback": [
+        "rust:lib:newgrf_station::evidence_tests::the_slope_callback_gets_the_slope_and_chooses_the_error"
+      ],
+      "partial Action 0 reads": [
+        "rust:lib:newgrf_act0::evidence_tests::station_and_road_stop_properties_keep_what_was_read",
+        "rust:lib:newgrf_act0::evidence_tests::airport_properties_keep_what_was_read"
+      ],
+      "what the Built trigger's object stores": [
+        "rust:lib:newgrf_airport::evidence_tests::the_built_trigger_reaches_the_airport_through_the_parent_scope"
+      ],
+      "road stop random triggers": [
+        "rust:lib:newgrf_roadstop::evidence_tests::a_random_trigger_waits_without_a_reseed"
+      ],
+      "road stop spec slots": [
+        "rust:lib:newgrf_roadstop::evidence_tests::spec_slots_are_reused_and_shrink_as_the_original"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "source:tools/simulation/cargomonitor-console.inc",
+      "scenario:engines-monitors"
+    ],
+    "oracle": "Expected values come from the pinned original OpenTTD 15.3: the retired fixtures' own assertions, or the log of the reference game over the fixtures at 530737bfb3, captured before their removal. No value comes from the candidate. ",
+    "observations": {
+      "pickup and delivery by town and industry, other sources and saturation": [
+        "rust:lib:cargo_payment::delivery_tests::monitors_count_final_deliveries"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "scenario:engines-cargo-profit",
+      "scenario:economy-cargo-profit"
+    ],
+    "oracle": "Expected values come from the pinned original OpenTTD 15.3: the retired fixtures' own assertions, or the log of the reference game over the fixtures at 530737bfb3, captured before their removal. No value comes from the candidate. ",
+    "observations": {
+      "profit callback parameters, draws and payment on delivery": [
+        "rust:lib:cargo_payment::delivery_tests::the_profit_callback_pays_the_delivery"
+      ],
+      "cargo sprites": [
+        "scenario:engines-cargo-registry"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "scenario:stations-cargo-rating"
+    ],
+    "oracle": "Expected values come from the pinned original OpenTTD 15.3: the retired fixtures' own assertions, or the log of the reference game over the fixtures at 530737bfb3, captured before their removal. No value comes from the candidate. ",
+    "observations": {
+      "station rating callback parameters and results": [
+        "rust:lib:station_service::tests::the_rating_callback_replaces_the_original_parts"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "scenario:stations-commands-linkgraph"
+    ],
+    "oracle": "Expected values come from the pinned original OpenTTD 15.3: the retired fixtures' own assertions, or the log of the reference game over the fixtures at 530737bfb3, captured before their removal. No value comes from the candidate. ",
+    "observations": {
+      "merge, removal of a middle and the last node": [
+        "rust:lib:linkgraph::live::evidence_tests::merge_and_removal_keep_nodes_edges_and_stations_together"
+      ],
+      "compression and scaling at the integer limits": [
+        "rust:lib:linkgraph::live::evidence_tests::compression_and_scaling_wrap_as_the_original",
+        "rust:lib:linkgraph::live::evidence_tests::edge_updates_wrap_as_the_original"
+      ]
+    }
+  }
+]

@@ -231,23 +231,6 @@ pub(crate) fn make_water_keeping_class(
     w::hit(w::WATER_CMD_RESTORE);
 }
 
-/// `MakeWaterKeepingClass(tile, owner)` for the native facade.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_water_restore(
-    tile: u32,
-    owner: u8,
-    s: &Services,
-    water: &WaterServices,
-) {
-    make_water_keeping_class(
-        s,
-        water,
-        TileIndex::from_base(tile),
-        CompanyID::from_base(owner),
-    );
-}
-
 /// The directions of `_flood_from_dirs`' initializer lists.
 const fn directions(elements: &[Direction]) -> Directions {
     let mut set = Directions::EMPTY;

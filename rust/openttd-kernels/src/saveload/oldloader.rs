@@ -19,12 +19,14 @@ use super::SavegameType;
 use crate::debug::{Bytes, debug};
 use crate::openttd::{PauseMode, PauseModes};
 use crate::services_assert::not_reached;
+use crate::stdio::{SEEK_SET, read_file, seek_file, tell_file};
 use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_GAME_SAVELOAD_ERROR_DATA_INTEGRITY_CHECK_FAILED, STR_GAME_SAVELOAD_ERROR_FILE_NOT_READABLE,
     STR_NULL,
 };
-use std::ffi::{c_char, c_int, c_long, c_void};
+use std::ffi::{c_char, c_int, c_void};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 /// `BUFFER_SIZE` in `oldloader.h`.
 pub const BUFFER_SIZE: usize = 4096;
@@ -114,6 +116,19 @@ pub type OldChunkProc = extern "C" fn(ls: *mut LoadgameState, num: i32) -> OldCh
 /// An `OCL_SVAR` entry's member address in its base record.
 pub type OffsetProc = extern "C" fn(base: *mut c_void) -> *mut c_void;
 
+/// `_ttdp_version`: version of TTDP savegame (if applicable). It keeps its value between loads.
+static TTDP_VERSION: AtomicU32 = AtomicU32::new(0);
+
+/// `_ttdp_version`.
+pub(crate) fn ttdp_version() -> u32 {
+    TTDP_VERSION.load(Ordering::Relaxed)
+}
+
+/// `_ttdp_version = value`.
+pub(crate) fn set_ttdp_version(value: u32) {
+    TTDP_VERSION.store(value, Ordering::Relaxed);
+}
+
 /// Where the original throws: the native facade throws again, and a native frame catches it.
 #[derive(Debug)]
 pub(crate) struct Threw;
@@ -133,8 +148,6 @@ pub struct OldLoaderServices {
     pub shared: *const crate::services::Services,
     /// The town command table, for the deletion of a town.
     pub town_commands: *const crate::town::commands::CommandServices,
-    /// `&_ttdp_version`.
-    pub ttdp_version: *mut u32,
 }
 
 crate::abi::layouts! {
@@ -146,7 +159,6 @@ crate::abi::layouts! {
         savegame_type,
         shared,
         town_commands,
-        ttdp_version,
     };
 }
 
@@ -197,55 +209,6 @@ crate::abi::shared_records! {
     }
 }
 
-unsafe extern "C" {
-    fn fread(buffer: *mut c_void, size: usize, count: usize, file: *mut c_void) -> usize;
-    fn ftell(file: *mut c_void) -> c_long;
-    #[cfg(not(all(windows, target_pointer_width = "64")))]
-    fn fseek(file: *mut c_void, offset: c_long, origin: c_int) -> c_int;
-    /// `stdafx.h` defines `fseek` as `_fseeki64` on 64-bit Windows.
-    #[cfg(all(windows, target_pointer_width = "64"))]
-    fn _fseeki64(file: *mut c_void, offset: i64, origin: c_int) -> c_int;
-}
-
-/// `SEEK_SET`, which is 0 in every C runtime the game supports.
-const SEEK_SET: c_int = 0;
-
-/// `fread(buffer, 1, length, file)`.
-#[expect(
-    unsafe_code,
-    reason = "a C runtime call on the native facade's open file"
-)]
-fn read_file(file: *mut c_void, buffer: *mut u8, length: usize) -> usize {
-    // SAFETY: `file` is the open `FILE *` of the native facade, and `buffer` holds `length`
-    // writable bytes that no reference covers.
-    unsafe { fread(buffer.cast(), 1, length, file) }
-}
-
-/// `ftell(file)`.
-#[expect(
-    unsafe_code,
-    reason = "a C runtime call on the native facade's open file"
-)]
-fn tell_file(file: *mut c_void) -> c_long {
-    // SAFETY: `file` is the open `FILE *` of the native facade.
-    unsafe { ftell(file) }
-}
-
-/// `fseek(file, offset, SEEK_SET)`, through `_fseeki64` where `stdafx.h` redefines it.
-#[expect(
-    unsafe_code,
-    reason = "a C runtime call on the native facade's open file"
-)]
-fn seek_file(file: *mut c_void, offset: c_long) -> c_int {
-    // SAFETY: `file` is the open `FILE *` of the native facade.
-    #[cfg(not(all(windows, target_pointer_width = "64")))]
-    let result = unsafe { fseek(file, offset, SEEK_SET) };
-    // SAFETY: As above.
-    #[cfg(all(windows, target_pointer_width = "64"))]
-    let result = unsafe { _fseeki64(file, i64::from(offset), SEEK_SET) };
-    result
-}
-
 /// A load's state, reached through the pointer the native procedures also hold.
 #[derive(Clone, Copy)]
 pub(crate) struct State(pub(crate) *mut LoadgameState);
@@ -274,11 +237,6 @@ impl State {
     pub(crate) fn set_savegame_type(self, value: SavegameType) {
         // SAFETY: As `savegame_type`.
         unsafe { *self.services().savegame_type = value }
-    }
-    /// `_ttdp_version = value`.
-    pub(crate) fn set_ttdp_version(self, value: u32) {
-        // SAFETY: As `savegame_type`.
-        unsafe { *self.services().ttdp_version = value }
     }
     pub(crate) fn total_read(self) -> u32 {
         // SAFETY: The module contract.
@@ -631,13 +589,16 @@ fn title_name(prefix: &[u8], title: &[c_char]) -> Vec<u8> {
 
 /// `DetermineOldSavegameTypeAndName`.
 #[expect(
-    clippy::cast_possible_wrap,
-    reason = "pos plus the int header sizes in DetermineOldSavegameTypeAndName"
+    clippy::cast_sign_loss,
+    reason = "pos is not negative where DetermineOldSavegameTypeAndName adds the header sizes"
 )]
+#[expect(unsafe_code, reason = "a read into a local buffer")]
 fn determine_old_savegame_type_and_name(f: *mut c_void) -> (SavegameType, Vec<u8>) {
     let pos = tell_file(f);
     let mut buffer: [c_char; TTD_HEADER_SIZE] = [0; TTD_HEADER_SIZE];
-    if pos < 0 || read_file(f, buffer.as_mut_ptr().cast(), buffer.len()) != buffer.len() {
+    // SAFETY: `f` is the open file of the native facade, and `buffer` is writable.
+    if pos < 0 || unsafe { read_file(f, buffer.as_mut_ptr().cast(), buffer.len()) } != buffer.len()
+    {
         return (
             SavegameType::SGT_INVALID,
             b"(broken) Unable to read file".to_vec(),
@@ -645,7 +606,7 @@ fn determine_old_savegame_type_and_name(f: *mut c_void) -> (SavegameType, Vec<u8
     }
 
     if verify_old_name_checksum(&buffer, TTO_HEADER_SIZE)
-        && seek_file(f, pos + TTO_HEADER_SIZE as c_long) == 0
+        && seek_file(f, pos as usize + TTO_HEADER_SIZE, SEEK_SET) == 0
     {
         return (
             SavegameType::SGT_TTO,
@@ -654,7 +615,7 @@ fn determine_old_savegame_type_and_name(f: *mut c_void) -> (SavegameType, Vec<u8
     }
 
     if verify_old_name_checksum(&buffer, TTD_HEADER_SIZE)
-        && seek_file(f, pos + TTD_HEADER_SIZE as c_long) == 0
+        && seek_file(f, pos as usize + TTD_HEADER_SIZE, SEEK_SET) == 0
     {
         return (
             SavegameType::SGT_TTD,
@@ -812,7 +773,6 @@ mod tests {
     /// `LoadChunk` over `chunks` from an in-memory state whose buffer holds every byte.
     fn load(chunks: &[OldChunks]) -> (Result<bool, Threw>, u32) {
         let mut savegame_type = SavegameType::SGT_TTD;
-        let mut ttdp_version = 0;
         let services = OldLoaderServices {
             load_ttd_main: unused_main,
             load_tto_main: unused_main,
@@ -820,7 +780,6 @@ mod tests {
             savegame_type: &raw mut savegame_type,
             shared: std::ptr::null(),
             town_commands: std::ptr::null(),
-            ttdp_version: &raw mut ttdp_version,
         };
         let mut state = LoadgameState {
             services: &raw const services,

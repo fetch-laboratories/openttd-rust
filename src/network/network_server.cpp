@@ -1176,7 +1176,6 @@ const OpenTTDNetworkConnectionServices &GetRustNetworkConnectionServices() noexc
 		.map_end = [](PacketWriter *writer) noexcept { writer->mutex.unlock(); },
 		.map_enqueue = [](PacketWriter *writer) noexcept { writer->cs->EnqueuePreparedPacket(std::move(writer->packets.front())); writer->packets.pop_front(); },
 		.map_front = [](PacketWriter *writer) noexcept -> Packet * { return writer->packets.empty() ? nullptr : writer->packets.front().get(); },
-		.newgrf_version = []() noexcept -> uint32_t { return _openttd_newgrf_version; },
 		.peer_public_key = [](void *socket) noexcept {
 			std::string_view key = static_cast<NetworkClientSocket *>(socket)->GetPeerPublicKey();
 			return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(key.data()), key.size()};

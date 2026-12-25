@@ -93,8 +93,6 @@ add_files(
     build_vehicle_gui.cpp
     cachecheck.cpp
     cargo_type.h
-    cargomonitor.cpp
-    cargomonitor.h
     cargopacket.cpp
     cargopacket.h
     cargotype.cpp
@@ -188,9 +186,7 @@ add_files(
     fontcache.h
     framerate_gui.cpp
     framerate_type.h
-    gamelog.cpp
     gamelog.h
-    gamelog_internal.h
     genworld.cpp
     genworld.h
     genworld_gui.cpp
@@ -411,7 +407,6 @@ add_files(
     rail_gui.h
     rail_map.h
     rail_type.h
-    random_access_file.cpp
     random_access_file_type.h
     rev.h
     road.cpp
@@ -526,7 +521,6 @@ add_files(
     subsidy_type.h
     survey.cpp
     survey.h
-    tar_type.h
     terraform_cmd.cpp
     terraform_cmd.h
     terraform_gui.cpp

@@ -17,7 +17,6 @@
 //! `RefitContext` and `VehicleCargo` operate directly on `crate::cargo_storage` cargo lists.
 //!
 //! Entry points include the `extern "C"` exports (`openttd_rust_goods_convert_state`,
-//! `openttd_rust_station_queue_{size,push,remove,clear,first,next,value,erase_node}`,
 //! `openttd_rust_station_acceptance`, and `openttd_rust_station_acceptance_mask`) plus internal
 //! `acceptance_mask`, `update_station_acceptance`, `station_monthly_loop`,
 //! `move_goods_to_station`, `reroute_cargo`, `on_tick_station`, `prepare_unload`,
@@ -167,6 +166,7 @@ unsafe fn queue_relink(st: *mut BaseStation) {
 ///
 /// # Safety
 /// `st` is a live owner.
+#[cfg(test)]
 pub(crate) unsafe fn loading_vehicles_size(st: *const BaseStation) -> usize {
     unsafe { (*st).queue.len() }
 }
@@ -257,54 +257,6 @@ pub(crate) unsafe fn loading_vehicles_erase(
         queue_relink(st);
     }
     successor
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_queue_size(st: *const BaseStation) -> usize {
-    unsafe { loading_vehicles_size(st) }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_queue_push(
-    st: *mut BaseStation,
-    vehicle: *mut VehicleRecord,
-) {
-    unsafe { loading_vehicles_push_back(st, vehicle) };
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_queue_remove(
-    st: *mut BaseStation,
-    vehicle: *mut VehicleRecord,
-) {
-    unsafe { loading_vehicles_remove(st, vehicle) };
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_queue_clear(st: *mut BaseStation) {
-    unsafe { loading_vehicles_clear(st) };
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_queue_first(
-    st: *const BaseStation,
-) -> *mut QueueEntry {
-    unsafe { loading_vehicles_begin(st) }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_queue_next(
-    _st: *const BaseStation,
-    entry: *const QueueEntry,
-) -> *mut QueueEntry {
-    unsafe { loading_vehicles_next(entry) }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_queue_value(
-    entry: *const QueueEntry,
-) -> *mut VehicleRecord {
-    unsafe { loading_vehicles_value(entry) }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_queue_erase_node(
-    st: *mut BaseStation,
-    entry: *mut QueueEntry,
-) -> *mut QueueEntry {
-    unsafe { loading_vehicles_erase(st, entry) }
 }
 
 #[repr(C)]
@@ -2555,8 +2507,15 @@ pub(crate) unsafe fn modify_rating(st: *mut BaseStation, amount: i32) {
 /// Test access to the goods and the queue of a live station record.
 #[cfg(test)]
 pub(crate) mod fixture {
-    use super::{BaseStation, VehicleRecord};
+    use super::{BaseStation, VehicleRecord, goods};
+    use crate::base_station_base;
+    use crate::cargo_storage::StationCargoList;
+    use crate::cargo_type::CargoType;
+    use crate::cargopacket::{CARGOPACKET_POOL, CargoPacket};
+    use crate::station_base::GoodsEntry;
     use crate::station_base::goods_entry::{State, States};
+    use crate::station_type::StationID;
+    use crate::tile_type::TileIndex;
 
     /// Give cargo 0 the rating `rating`.
     #[expect(unsafe_code, reason = "field-sized stores to the test's station")]
@@ -2577,6 +2536,70 @@ pub(crate) mod fixture {
         unsafe { (*st).members.goods[0].rating }
     }
 
+    /// `SetBit(st->always_accepted, cargo)`.
+    #[expect(unsafe_code, reason = "a field-sized store to the test's station")]
+    pub(crate) fn always_accept(st: *mut BaseStation, cargo: CargoType) {
+        // SAFETY: The test's live station; field-sized accesses.
+        unsafe {
+            let always = &raw mut (*st).members.always_accepted;
+            let mut set = always.read();
+            set.set_bit(cargo);
+            always.write(set);
+        }
+    }
+
+    /// Set or reset `GoodsEntry::State::Acceptance` of `cargo` at `st`.
+    #[expect(unsafe_code, reason = "a field-sized store to the test's station")]
+    pub(crate) fn accept(st: *mut BaseStation, cargo: CargoType, accepted: bool) {
+        // SAFETY: The test's live station; field-sized accesses.
+        unsafe {
+            let status = &raw mut (*goods(st, cargo)).status;
+            let mut changed = status.read();
+            if accepted {
+                changed.set(State::Acceptance);
+            } else {
+                changed.reset(State::Acceptance);
+            }
+            status.write(changed);
+        }
+    }
+
+    /// Append a packet of `count` pieces, first loaded at `st`, to the cargo that waits there for
+    /// `next`; returns it.
+    #[expect(unsafe_code, reason = "appends to the test's station")]
+    pub(crate) fn store_cargo(
+        st: *mut BaseStation,
+        cargo: CargoType,
+        count: u16,
+        next: StationID,
+    ) -> *mut CargoPacket {
+        assert!(CARGOPACKET_POOL.can_allocate(1));
+        let packet = CargoPacket::create_loaded(
+            &crate::test_tables::SHARED,
+            count,
+            0,
+            base_station_base::index(st),
+            TileIndex::INVALID_TILE,
+            0,
+        );
+        // SAFETY: The test's live station takes the packet just made, which no list holds.
+        unsafe {
+            StationCargoList::append(
+                GoodsEntry::get_or_create_cargo(goods(st, cargo)),
+                packet,
+                next,
+            );
+        }
+        packet
+    }
+
+    /// Delete the packets and flows of `cargo` at `st`.
+    #[expect(unsafe_code, reason = "frees the entry's data")]
+    pub(crate) fn clear_cargo(st: *mut BaseStation, cargo: CargoType) {
+        // SAFETY: The test's live entry, whose lists nothing uses any more.
+        unsafe { GoodsEntry::clear_data(goods(st, cargo)) };
+    }
+
     /// `st->loading_vehicles.push_back(vehicle)`.
     #[expect(unsafe_code, reason = "appends to the test's station")]
     pub(crate) fn queue(st: *mut BaseStation, vehicle: *mut VehicleRecord) {
@@ -2591,7 +2614,6 @@ crate::abi::layouts! {
         graphs,
         environment,
         delete_station,
-
 
         shared,
     };
@@ -2770,5 +2792,168 @@ mod tests {
             super::loading_vehicles_clear(st);
             VehicleRecord::delete(record);
         }
+    }
+
+    /// `GoodsEntry::ConvertState` of every status byte: `EverAccepted`, `LastMonth`,
+    /// `CurrentMonth` and `AcceptedBigtick` become bits 0 to 3, and no other bit counts.
+    #[test]
+    fn a_goods_state_converts_its_four_acceptance_bits() {
+        use crate::station_base::goods_entry::{States, convert_state};
+        for status in 0..=u8::MAX {
+            let expected = (0..4)
+                .filter(|bit| status & (4 << bit) != 0)
+                .map(|bit| 1 << bit)
+                .sum::<u8>();
+            assert_eq!(convert_state(States::from_base(status)), expected);
+        }
+    }
+
+    /// A new station and its goods entries start with the original's member defaults.
+    #[test]
+    fn a_new_station_has_the_original_defaults() {
+        let station = BaseStation::default();
+        let members = &station.members;
+        assert_eq!(
+            [
+                members.time_since_load,
+                members.time_since_unload,
+                members.last_vehicle_type
+            ],
+            [255; 3]
+        );
+        assert_eq!(members.always_accepted.base(), 0);
+        assert_eq!(members.delete_ctr, 0);
+        let goods = &members.goods[63];
+        assert_eq!(
+            (goods.rating, goods.time_since_pickup, goods.last_age),
+            (175, 255, 255)
+        );
+    }
+
+    /// `Station::loading_vehicles` is a `std::list`: it keeps the order and the repeats of its
+    /// vehicles, erasing one entry returns the next, and removing a vehicle takes every entry of
+    /// it and leaves the others' nodes where they are.
+    #[test]
+    fn the_loading_queue_keeps_repeated_vehicles_in_order() {
+        use super::{
+            loading_vehicles_begin, loading_vehicles_erase, loading_vehicles_next,
+            loading_vehicles_remove, loading_vehicles_value,
+        };
+        let st = &raw mut *Box::leak(Box::<BaseStation>::default());
+        let [first, second]: [*mut VehicleRecord; 2] =
+            [8, 16].map(std::ptr::without_provenance_mut);
+        for vehicle in std::iter::repeat_n(first, 128).chain([second, first]) {
+            super::fixture::queue(st, vehicle);
+        }
+        // SAFETY: The live station's queue, whose entries only carry the vehicles' addresses.
+        unsafe {
+            assert_eq!(loading_vehicles_size(st), 130);
+            let begin = loading_vehicles_begin(st);
+            let after = loading_vehicles_next(begin);
+            let mut entry = loading_vehicles_erase(st, begin);
+            assert_eq!((entry, loading_vehicles_begin(st)), (after, after));
+            for _ in 0..127 {
+                assert_eq!(loading_vehicles_value(entry), first);
+                entry = loading_vehicles_next(entry);
+            }
+            assert_eq!(loading_vehicles_value(entry), second);
+            assert_eq!(loading_vehicles_value(loading_vehicles_next(entry)), first);
+
+            loading_vehicles_remove(st, first);
+            assert_eq!(loading_vehicles_begin(st), entry);
+            assert_eq!(
+                (loading_vehicles_size(st), loading_vehicles_value(entry)),
+                (1, second)
+            );
+            assert!(loading_vehicles_next(entry).is_null());
+            assert!(loading_vehicles_erase(st, entry).is_null());
+            assert_eq!(loading_vehicles_size(st), 0);
+        }
+    }
+
+    /// `UpdateStationRating` with a rating callback: variable 0x18 packs the time since the last
+    /// pickup, the largest waiting amount and the last speed, and 0x10 names the last vehicle
+    /// type. A result replaces the speed, time and waiting parts, as a signed 15 bit number; a
+    /// failed one leaves them. The rating moves two steps towards it. No random number is drawn:
+    /// the table's draw ends the test. The values are the reference game's, from the retired
+    /// `cargo-rating` case of `tools/simulation/engines-console.cpp`.
+    #[test]
+    #[expect(unsafe_code, reason = "edits the test's station and runs its tick")]
+    fn the_rating_callback_replaces_the_original_parts() {
+        use crate::cargotype::CargoSpec;
+        use crate::newgrf_callbacks::{CallbackID, CargoCallbackMask, CargoCallbackMasks};
+        use crate::newgrf_spritegroup::fixture::sprite_groups;
+        use crate::newgrf_spritegroup::test_groups::{callback, read, resolved, store};
+        use crate::newgrf_spritegroup::{VarSpriteGroupScope, get_register};
+        use crate::station_type::{StationFacilities, StationFacility};
+
+        let _lock = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
+        // Binds the recording window table.
+        crate::window_func::testing::take();
+        let (station_pool, st) =
+            crate::test_kit::TestStations::one(StationID::from_base(0), |st| {
+                crate::base_station_base::add_facilities(
+                    st,
+                    StationFacilities::from_element(StationFacility::Train),
+                );
+            });
+        let shared = crate::services::Services {
+            company_identity: crate::test_kit::no_companies,
+            station_pool,
+            sprite_groups,
+            ..crate::test_tables::SHARED
+        };
+        let w = super::World {
+            shared: &raw const shared,
+            ..crate::test_tables::STATION_WORLD
+        };
+        let mut registry =
+            crate::cargo_registry::TestCargoRegistry::new().shared(&raw const shared);
+        for (answer, rating) in [
+            (255, 130),
+            (0x4001, 126),
+            (crate::newgrf_callbacks::CALLBACK_FAILED, 126),
+        ] {
+            let mut adjusts = [read(0x18, 0), store(0x100)].to_vec();
+            adjusts.extend([read(0x10, 0), store(0x101)]);
+            adjusts.extend([read(0x0C, 0), store(0x102)]);
+            registry = registry.spec(
+                0,
+                CargoSpec {
+                    bitnum: 0,
+                    group: resolved(
+                        VarSpriteGroupScope::VSG_SCOPE_SELF,
+                        adjusts,
+                        callback(answer),
+                    ),
+                    callback_mask: CargoCallbackMasks::from_element(
+                        CargoCallbackMask::StationRatingCalc,
+                    ),
+                    ..CargoSpec::DEFAULT
+                },
+            );
+            super::fixture::rate(st, 128);
+            // SAFETY: The test's live station and tables; field-sized stores before the tick.
+            unsafe {
+                let members = &raw mut (*st).members;
+                (*members).last_vehicle_type = VehicleType::VEH_ROAD.to_underlying();
+                let ge = super::goods(st, CargoType::from_base(0));
+                (*ge).time_since_pickup = 4;
+                (*ge).last_speed = 100;
+                (*ge).max_waiting_cargo = 321;
+                crate::base_station_base::set_delete_ctr(st, 184);
+                super::station_handle_small_tick(st, &w, &crate::test_tables::STATION_LINKS);
+            }
+            assert_eq!(super::fixture::rating(st), rating, "answer {answer:#x}");
+            let callback = CallbackID::CBID_CARGO_STATION_RATING_CALC.to_underlying();
+            assert_eq!(
+                [0x100, 0x101, 0x102].map(get_register),
+                [5 | 321 << 8 | 100 << 24, 0x11, i32::from(callback)]
+            );
+        }
+        drop(registry);
     }
 }

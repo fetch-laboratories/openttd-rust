@@ -33,12 +33,6 @@ public:
 
 	static const OpenTTDScheduleServices services;
 	void ShiftDates(TimerGameEconomy::Date interval);
-
-	/**
-	 * Queue a link graph for execution.
-	 * @param lg Link graph to be queued.
-	 */
-	void Queue(LinkGraph *lg);
 };
 
 #endif /* LINKGRAPHSCHEDULE_H */

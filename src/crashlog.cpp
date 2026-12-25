@@ -36,19 +36,6 @@
 constexpr uint8_t CRASHLOG_SURVEY_VERSION = 1;
 
 /**
- * Writes the gamelog data to the buffer.
- * @param output_iterator Iterator to write the output to.
- */
-static void SurveyGamelog(JsonRef json)
-{
-	json.SetArray();
-
-	_gamelog.Print([json](const std::string &s) {
-		json.Append() = s;
-	});
-}
-
-/**
  * Writes up to 32 recent news messages to the buffer, with the most recent first.
  * @param output_iterator Iterator to write the output to.
  */
@@ -80,7 +67,7 @@ std::string CrashLog::CreateFileName(std::string_view ext, bool with_dir) const
 	if (crashname.empty()) {
 		crashname = fmt::format("crash{:%Y%m%d%H%M%S}", fmt::gmtime(time(nullptr)));
 	}
-	return fmt::format("{}{}{}", with_dir ? _personal_dir : std::string{}, crashname, ext);
+	return fmt::format("{}{}{}", with_dir ? RustBytesView(_personal_dir) : std::string_view{}, crashname, ext);
 }
 
 /**

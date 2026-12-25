@@ -81,17 +81,4 @@ inline bool HasTunnelBridgeReservation(Tile t)
 	return HasBit(t.m5(), 4);
 }
 
-/**
- * Set the reservation state of the rail tunnel/bridge
- * @pre IsTileType(t, MP_TUNNELBRIDGE) && GetTunnelBridgeTransportType(t) == TRANSPORT_RAIL
- * @param t the tile
- * @param b the reservation state
- */
-inline void SetTunnelBridgeReservation(Tile t, bool b)
-{
-	assert(IsTileType(t, MP_TUNNELBRIDGE));
-	assert(GetTunnelBridgeTransportType(t) == TRANSPORT_RAIL);
-	AssignBit(t.m5(), 4, b);
-}
-
 #endif /* TUNNELBRIDGE_MAP_H */

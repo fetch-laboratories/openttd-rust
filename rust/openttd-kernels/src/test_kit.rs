@@ -204,6 +204,46 @@ fn with_slot_mut<R>(ptr: *mut CommandCost, body: impl FnOnce(&mut RecordedCost) 
     })
 }
 
+/// An empty directory of one test, deleted with its contents when dropped.
+pub(crate) struct TestDir(std::path::PathBuf);
+
+impl TestDir {
+    /// Create the directory, with a name no other test or process has.
+    pub(crate) fn new() -> Self {
+        static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let count = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let name = format!("openttd-rust-test-{}-{count}", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        std::fs::create_dir(&path).expect("a new directory");
+        Self(path)
+    }
+
+    /// The directory.
+    pub(crate) fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
+    /// `name` in the directory, as the game's encoding writes it.
+    pub(crate) fn name(&self, name: &str) -> Vec<u8> {
+        crate::stdio::fs2ottd(self.0.join(name).as_os_str())
+    }
+
+    /// Write `contents` to the file `name`, creating its directories, and return its name.
+    pub(crate) fn write(&self, name: &str, contents: &[u8]) -> Vec<u8> {
+        let path = self.0.join(name);
+        std::fs::create_dir_all(path.parent().expect("a directory")).expect("the directories");
+        std::fs::write(path, contents).expect("the file");
+        self.name(name)
+    }
+}
+
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        // A directory that stays behind fails no test.
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// Leak `value` into `'static` storage for test fixtures that install borrowed service tables.
 #[must_use]
 pub(crate) fn leak<T>(value: T) -> &'static T {
@@ -988,4 +1028,25 @@ pub(crate) fn valid_companies(ids: &[u8]) -> &'static mut TestCompanies {
     }
     set_company_identity(companies.identity(&crate::test_tables::COMPANY_IDENTITY));
     companies
+}
+
+/// The classification masks that name `ROADTYPE_ROAD` the only road and `ROADTYPE_TRAM` the
+/// only tram, until this drops. The masks are process-wide: the caller holds
+/// `town::tests::GLOBAL_LOCK` for as long.
+pub(crate) struct RoadTypeMasks(crate::road_type::RoadTypes, crate::road_type::RoadTypes);
+impl RoadTypeMasks {
+    pub(crate) fn install() -> Self {
+        use crate::road_type::{RoadType, RoadTypes};
+        use crate::type_registry::{exchange_roadtypes_road, exchange_roadtypes_tram};
+        Self(
+            exchange_roadtypes_road(RoadTypes::from_element(RoadType::ROADTYPE_ROAD)),
+            exchange_roadtypes_tram(RoadTypes::from_element(RoadType::ROADTYPE_TRAM)),
+        )
+    }
+}
+impl Drop for RoadTypeMasks {
+    fn drop(&mut self) {
+        crate::type_registry::exchange_roadtypes_road(self.0);
+        crate::type_registry::exchange_roadtypes_tram(self.1);
+    }
 }

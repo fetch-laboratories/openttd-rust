@@ -39,10 +39,10 @@
 #include "../industry.h"
 #include "../bridge_map.h"
 #include "services_rail.h"
-#include "rail_yapf_ffi.h"
 #include "services_newgrf.h"
 #include "../newgrf_canal.h"
 #include "../rail.h"
+#include "../rev.h"
 #include "../road.h"
 #include "services_road.h"
 #include "../road_map.h"
@@ -168,6 +168,15 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.set_local_company_id = [](uint8_t company) noexcept { _local_company = CompanyID(company); },
 	/* Game state and settings, read as values. */
 	.recession = SharedRecession,
+	.revision = []() noexcept {
+		static const OpenTTDRevision revision{
+			.newgrf_version = _openttd_newgrf_version,
+			.revision = {reinterpret_cast<const uint8_t *>(_openttd_revision.data()), _openttd_revision.size()},
+			.revision_hash = {reinterpret_cast<const uint8_t *>(_openttd_revision_hash.data()), _openttd_revision_hash.size()},
+			.revision_modified = _openttd_revision_modified,
+		};
+		return &revision;
+	},
 	.tick_counter = openttd_orders_tick_counter,
 	/* Map reads and writes. */
 	.apply_foundation = RustApplyFoundation,
@@ -231,7 +240,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.bad_variant_access = RustBadVariantAccess,
 	.fatal_error = RustFatalError,
 	.not_reached = RustNotReached,
-	.yapf_rail_dump_state = YapfRailDumpState,
 };
 
 /* Rust's native_assert! follows this game's assert policy at build time (cargo feature native-assert). */

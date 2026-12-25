@@ -539,7 +539,7 @@ pub(crate) fn finalise_cargo_array() {
     }
 }
 
-/// Kept for the cargo registry console fixture (#634).
+/// Kept for the cargo registry console fixture (#736).
 #[allow(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_cargo_finalise() {
@@ -615,7 +615,7 @@ pub(crate) fn build_cargo_translation_map(grffile: GRFFileRef<'_>) {
     }
 }
 
-/// Kept for the cargo registry console fixture (#634).
+/// Kept for the cargo registry console fixture (#736).
 #[allow(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_cargo_build_inverse(file: Handle) {
@@ -700,29 +700,6 @@ pub(crate) fn get_cargo_callback(
     // SAFETY: The record is this frame's, the spec's file and groups are live, and the span
     // is the caller's.
     unsafe { ResolverObject::resolve_callback(services().sprite_groups(), ro, regs100) }
-}
-
-/// # Safety
-/// `regs` holds `count` writable values, or is null with `count` zero.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_cargo_callback(
-    callback: u16,
-    param1: u32,
-    param2: u32,
-    spec: *const CargoSpec,
-    regs: *mut i32,
-    count: usize,
-) -> u16 {
-    // SAFETY: The caller's contract: `regs` addresses `count` writable registers for the call.
-    let regs100 = unsafe { RegisterSpan::from_raw(regs, count) };
-    get_cargo_callback(
-        CallbackID::from_underlying(callback),
-        param1,
-        param2,
-        CargoSpecRef::of(spec),
-        regs100,
-    )
 }
 
 /// `FindFirstCargoWithTownAcceptanceEffect`: determines the first cargo with a certain town

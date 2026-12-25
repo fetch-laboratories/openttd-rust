@@ -571,16 +571,6 @@ bool IsSnowLineSet()
 }
 
 /**
- * Set a variable snow line, as loaded from a newgrf file.
- * @param snow_line The new snow line configuration.
- * @ingroup SnowLineGroup
- */
-void SetSnowLine(std::unique_ptr<SnowLine> &&snow_line)
-{
-	openttd_rust_snow_line_set(&GetRustSharedServices().snow_line_support, snow_line.release());
-}
-
-/**
  * Get the current snow line, either variable or static.
  * @return the snow line height.
  * @ingroup SnowLineGroup

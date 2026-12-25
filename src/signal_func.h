@@ -16,16 +16,6 @@
 #include "company_type.h"
 
 /**
- * Maps a trackdir to the bit that stores its status in the map arrays, in the
- * direction along with the trackdir.
- */
-inline uint8_t SignalAlongTrackdir(Trackdir trackdir)
-{
-	extern const uint8_t _signal_along_trackdir[TRACKDIR_END];
-	return _signal_along_trackdir[trackdir];
-}
-
-/**
  * Maps a Track to the bits that store the status of the two signals that can
  * be present on the given track.
  */
@@ -35,17 +25,6 @@ inline uint8_t SignalOnTrack(Track track)
 	return _signal_on_track[track];
 }
 
-/** State of the signal segment */
-enum SigSegState : uint8_t {
-	SIGSEG_FREE,    ///< Free and has no pre-signal exits or at least one green exit
-	SIGSEG_FULL,    ///< Occupied by a train
-	SIGSEG_PBS,     ///< Segment is a PBS segment
-};
-
-SigSegState UpdateSignalsOnSegment(TileIndex tile, DiagDirection side, Owner owner);
-void SetSignalsOnBothDir(TileIndex tile, Track track, Owner owner);
-void AddTrackToSignalBuffer(TileIndex tile, Track track, Owner owner);
-void AddSideToSignalBuffer(TileIndex tile, DiagDirection side, Owner owner);
 void UpdateSignalsInBuffer();
 
 #endif /* SIGNAL_FUNC_H */

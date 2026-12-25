@@ -19,7 +19,6 @@ import time
 import unittest
 import unittest.mock
 from collections.abc import Callable, Sequence
-from functools import partial
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any, cast
@@ -48,7 +47,6 @@ from simulation import (
     sanitizers,
     savegame,
     scenario_runner,
-    stations,
 )
 from simulation import core as simulate
 from simulation import (
@@ -129,110 +127,6 @@ class SimulationDeterminismTests(unittest.TestCase):
                         self.assertEqual(
                             [(r["reference"], r["candidate"]) for r in order],
                             [(repr("AAAA BBBB"), repr(candidate))],
-                        )
-
-    def test_station_spatial_requires_complete_unique_rows(self) -> None:
-        for reload in (False, True):
-            phases = (
-                ("reload",)
-                if reload
-                else (
-                    "build",
-                    "move-unchanged",
-                    "move-away",
-                    "move-back",
-                    "remove",
-                    "reuse",
-                )
-            )
-            lines = [
-                f"STCMD spatial602-visit {phase} 1000 8 1:true:32767"
-                for phase in phases
-            ]
-            lines += [
-                "STCMD spatial602-visit zero 1000 0",
-                "STCMD spatial602-visit edge 0 1",
-            ]
-            lines += [
-                f"STCMD owner562-rng {phase} 1 2 3 4"
-                for phase in ("spatial602-before", "spatial602")
-            ]
-            lines += [
-                f"STCMD spatial602-town {initial} 10 1000"
-                for initial in (-32768, -1000, 999, 32767)
-            ]
-            ratings = " ".join(f"{i}:0" for i in range(19 if reload else 20))
-            lines += [
-                f"STCMD spatial602-rating {radius} {amount} {ratings}"
-                for radius in (0, 1, 2, 8)
-                for amount in (-160, -1, 0, 1, 255)
-            ]
-            tiles = " ".join(f"{i}:0" for i in range(6))
-            for axis in (0, 1):
-                for blocked in ("false", "true"):
-                    for mode in (0, 1, 2):
-                        lines.append(
-                            f"STCMD spatial602-animation {axis} {blocked} {mode} {tiles} rng 1 2 3 4"
-                        )
-                        if mode != 0:
-                            lines.append(
-                                f"STCMD spatial602-random {axis} {blocked} {mode} {tiles} rng 1 2 3 4"
-                            )
-                        if not reload:
-                            lines.append(
-                                f"STCMD spatial602-rail {axis} {blocked} {mode} 1000 3 2"
-                            )
-            if reload:
-                lines.append("STCMD spatial602-crash-reload 40")
-            else:
-                lines += ["STCMD spatial602-crash-input 20 3 1 2 3 4"]
-                lines += [
-                    f"STCMD spatial602-crash-event {event} type 0 id 21 site 10005 reason 1 victims 3 expected 3 rng 1 2"
-                    for event in ("ai-event", "game-event")
-                ]
-                lines += [
-                    f"STCMD spatial602-crash {i} {operation} {40 if i == 3 else 200}"
-                    for i, operation in enumerate(
-                        ("ai-event", "game-event", "news", "sound")
-                    )
-                ]
-                lines += [
-                    "STCMD owner562-rng spatial602-crash 1 2 3 4",
-                    "STCMD spatial602-stop occupied-articulated 0 1",
-                    "STCMD spatial602-collisions true true",
-                    "STCMD spatial602-deleted-tie 0 0",
-                    "STCMD spatial602-waypoint 1000 1 1",
-                ]
-                lines += [
-                    f"STCMD spatial602-stop {bus} {incompatible} 0 1"
-                    for bus in ("true", "false")
-                    for incompatible in ("false", "true")
-                ]
-            lines.append("STCMD complete")
-            stations.check_spatial602(lines, reload)
-            for index, line in enumerate(lines):
-                with (
-                    self.subTest(reload=reload, missing=line),
-                    self.assertRaises(RuntimeError),
-                ):
-                    stations.check_spatial602(
-                        lines[:index] + lines[index + 1 :], reload
-                    )
-                with (
-                    self.subTest(reload=reload, duplicate=line),
-                    self.assertRaises(RuntimeError),
-                ):
-                    stations.check_spatial602(lines + [line], reload)
-                if line.endswith(" rng 1 2 3 4"):
-                    with (
-                        self.subTest(reload=reload, incomplete=line),
-                        self.assertRaises(RuntimeError),
-                    ):
-                        stations.check_spatial602(
-                            lines[:index]
-                            + [line.split(" rng ")[0]]
-                            + lines[index + 1 :],
-                            reload,
                         )
 
     def test_engine_runtime_requires_complete_price_matrix_and_rng(self) -> None:
@@ -528,31 +422,6 @@ class SimulationDeterminismTests(unittest.TestCase):
 
 
 class SimulationRuntimeTests(unittest.TestCase):
-    @unittest.skipUnless(sys.platform == "linux", "ELF archive interposition")
-    def test_interposition_reaches_callers_in_the_same_object(self) -> None:
-        from simulation.console_adapter import interposed_archive
-
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "owner.c").write_text(
-                "int callee(void) { return 1; }\n"
-                "int caller(void) { return callee(); }\n"
-            )
-            (root / "console.c").write_text(
-                "int __real_callee(void);\n"
-                "int caller(void);\n"
-                "int callee(void) { return 10 + __real_callee(); }\n"
-                "int main(void) { return caller() == 11 ? 0 : 1; }\n"
-            )
-            run = partial(subprocess.run, cwd=root, check=True)
-            run(["cc", "-c", "-O2", "-fPIC", "-ffunction-sections", "owner.c"])
-            run(["ar", "rc", "libowner.a", "owner.o"])
-            archive = interposed_archive(
-                root / "libowner.a", root, ("callee",), dict(os.environ)
-            )
-            run(["cc", "console.c", str(archive), "-o", "console"])
-            self.assertEqual(subprocess.run([root / "console"]).returncode, 0)
-
     def exercise(
         self,
         *,
@@ -4839,11 +4708,21 @@ READ of size 2 at 0x73ec7f538984 thread T0
     #0 0x5848240ea3b2 in OrthogonalTileIterator::OrthogonalTileIterator(OrthogonalTileArea const&) ../reference/openttd/src/tilearea_type.h:179
     #1 0x584828c574e2 in OrthogonalTileArea::begin() const ../reference/openttd/src/tilearea.cpp:155
     #2 0x584828fd65f2 in PlaceTreeGroupAroundTile(StrongType::Typedef<unsigned int, TileIndexTag, StrongType::Compare, StrongType::Integer, StrongType::Compatible<int>, StrongType::Compatible<long> >, TreeType, unsigned int, unsigned int, bool) ../reference/openttd/src/tree_cmd.cpp:455
-    #3 0x5848295edffe in GroundTreeProbe tools/simulation/landscape-console.hpp:105
+    #3 0x5848295edffe in PlaceTreeProc(StrongType::Typedef<unsigned int, TileIndexTag>) ../reference/openttd/src/tree_gui.cpp:137
 """
 ASSERTION_STOP = (
     "  Crash:\n    Reason: Assertion failed at line 164 of"
     " ../reference/openttd/src/core/pool_type.hpp: index < this->first_unused\n"
+)
+
+
+# No scenario's recorded stop is an ASan report now, so the tests record this one.
+ASAN_RECORD = sanitizers.ReferenceStop(
+    site="PlaceTreeGroupAroundTile (src/tree_cmd.cpp)",
+    reason="a range for over an area returned by reference from an ended temporary",
+    kind="stack-use-after-scope",
+    function="PlaceTreeGroupAroundTile",
+    exit=1,
 )
 
 
@@ -4859,6 +4738,12 @@ class ReferenceStopTests(unittest.TestCase):
     def setUp(self) -> None:
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
+        records = patch.dict(
+            sanitizers.REFERENCE_STOPS,
+            {"asan-stop": ASAN_RECORD, "asan-stop-reload": ASAN_RECORD},
+        )
+        records.start()
+        self.addCleanup(records.stop)
         self.out = Path(scratch.name)
         self.binaries: dict[str, Path] = {
             role: self.out / "bin" / role for role in simulate.ROLES
@@ -5016,7 +4901,7 @@ class ReferenceStopTests(unittest.TestCase):
             sanitizer=None,
         )
 
-    def run_stop(self, name: str = "landscape-commands-control") -> simulate.Result:
+    def run_stop(self, name: str = "asan-stop") -> simulate.Result:
         self.name = name
         scenario = {
             "name": name,
@@ -5039,8 +4924,8 @@ class ReferenceStopTests(unittest.TestCase):
 
     def test_a_proven_stop_runs_the_candidate_in_both_roles(self) -> None:
         for name, proof, preparation in (
-            ("landscape-commands-control", "asan", False),
-            ("landscape-commands-reload", "asan", True),
+            ("asan-stop", "asan", False),
+            ("asan-stop-reload", "asan", True),
             ("town-data-import", "assertion", False),
             ("town-data-import-reload", "assertion", True),
         ):
@@ -5306,7 +5191,7 @@ class RuntimeStagingTests(unittest.TestCase):
         )
         self.assertEqual(
             simulation_cli.required_adapters([by_name["movement-train-bridge"]]),
-            {"rails", "signals"},
+            {"signals"},
         )
         self.assertEqual(
             simulation_cli.required_adapters([by_name["generate-tgp-256-1"]]), set()

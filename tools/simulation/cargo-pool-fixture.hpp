@@ -1,15 +1,13 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 /**
- * The cargo packets, cargo payments and road stops a fixture makes, reads and deletes, in both
- * roles. The original's are C++ pool items with constructors, destructors and member functions;
- * the candidate's are Rust records (cargo_storage.rs, cargo_payment.rs, roadstop_base.rs) of
- * Rust's pools. Both roles get one name for each operation the consoles use: FixtureNewPacket
- * and FixtureNewPayment are `new`, FixtureDeletePacket and FixtureDeletePayment `delete`,
- * FixtureCanAllocatePackets and FixtureCanAllocatePayment CanAllocateItem, FixtureLoadPacket
- * CargoPacket::UpdateLoadingTile, FixturePacketSource and FixturePacketPeriods its getters,
- * FixtureRoadStops RoadStop::Iterate, FixtureStopEntry RoadStop::GetEntry, FixtureLeaveStop
- * RoadStop::Leave, and FixtureTruncateCargo empties a station's cargo list. The candidate's
- * production functions serve wherever C++ has one. The header retires with its last user (#634).
+ * The cargo packets and road stops a fixture makes, reads and deletes, in both roles. The
+ * original's are C++ pool items with constructors, destructors and member functions; the
+ * candidate's are Rust records (cargo_storage.rs, roadstop_base.rs) of Rust's pools. Both roles
+ * get one name for each operation the consoles use: FixtureNewPacket is `new`,
+ * FixtureDeletePacket `delete`, FixtureCanAllocatePackets CanAllocateItem, FixturePacketSource
+ * CargoPacket::GetSource, FixtureRoadStops RoadStop::Iterate, FixtureStopEntry
+ * RoadStop::GetEntry, FixtureLeaveStop RoadStop::Leave, and FixtureTruncateCargo empties a station's cargo list. The candidate's
+ * production functions serve wherever C++ has one. The header retires with its last user (#736).
  */
 #ifndef CARGO_POOL_FIXTURE_HPP
 #define CARGO_POOL_FIXTURE_HPP
@@ -30,7 +28,6 @@ struct FixtureEntry {
 #include "roadveh.h"
 extern "C" {
 void openttd_test_cargo_packet_delete(CargoPacket *);
-CargoPayment *openttd_test_cargo_payment_new(const OpenTTDSharedServices *, OpenTTDVehicle *);
 }
 inline bool FixtureCanAllocatePackets(size_t count = 1) { return CanAllocateCargoPacket(count); }
 inline CargoPacket *FixtureNewPacket(uint16_t count, uint16_t periods, StationID first, TileIndex source_xy, Money feeder_share) { return NewCargoPacket(count, periods, first, source_xy, feeder_share); }
@@ -43,12 +40,7 @@ inline CargoPacket *FixtureNewPacket(StationID first, uint16_t count, Source sou
 	return cp;
 }
 inline void FixtureDeletePacket(CargoPacket *cp) { openttd_test_cargo_packet_delete(cp); }
-inline void FixtureLoadPacket(CargoPacket *cp, TileIndex tile) { openttd_rust_cargo_packet_update_loading_tile(cp, CargoStorageServices(), tile.base()); }
 inline Source FixturePacketSource(const CargoPacket *cp) { return {cp->source_id, static_cast<SourceType>(cp->source_type)}; }
-inline uint16_t FixturePacketPeriods(const CargoPacket *cp) { return cp->periods_in_transit; }
-inline bool FixtureCanAllocatePayment() { return openttd_rust_pool_can_allocate(openttd_rust_cargo_payment_pool(), 1) != 0; }
-inline CargoPayment *FixtureNewPayment(Vehicle *front) { return openttd_test_cargo_payment_new(&GetRustSharedServices(), RustVehicle(front)); }
-inline void FixtureDeletePayment(CargoPayment *payment) { DeleteCargoPayment(payment); }
 inline auto FixtureRoadStops()
 {
 	static const RustPoolView<RoadStop, RoadStopID> pool{openttd_rust_road_stop_pool()};
@@ -67,12 +59,7 @@ inline bool FixtureCanAllocatePackets(size_t count = 1) { return CargoPacket::Ca
 inline CargoPacket *FixtureNewPacket(uint16_t count, uint16_t periods, StationID first, TileIndex source_xy, Money feeder_share) { return new CargoPacket(count, periods, first, source_xy, feeder_share); }
 inline CargoPacket *FixtureNewPacket(StationID first, uint16_t count, Source source) { return new CargoPacket(first, count, source); }
 inline void FixtureDeletePacket(CargoPacket *cp) { delete cp; }
-inline void FixtureLoadPacket(CargoPacket *cp, TileIndex tile) { cp->UpdateLoadingTile(tile); }
 inline Source FixturePacketSource(const CargoPacket *cp) { return cp->GetSource(); }
-inline uint16_t FixturePacketPeriods(const CargoPacket *cp) { return cp->GetPeriodsInTransit(); }
-inline bool FixtureCanAllocatePayment() { return CargoPayment::CanAllocateItem(); }
-inline CargoPayment *FixtureNewPayment(Vehicle *front) { return new CargoPayment(front); }
-inline void FixtureDeletePayment(CargoPayment *payment) { delete payment; }
 inline auto FixtureRoadStops() { return RoadStop::Iterate(); }
 inline FixtureEntry FixtureStopEntry(const RoadStop *rs, DiagDirection dir) { return {rs->GetEntry(dir).GetLength(), rs->GetEntry(dir).GetOccupied()}; }
 inline void FixtureLeaveStop(RoadStop *rs, RoadVehicle *v) { rs->Leave(v); }

@@ -241,8 +241,6 @@ inline Money RoadBuildCost(RoadType roadtype)
 
 RoadType GetRoadTypeByLabel(RoadTypeLabel label, bool allow_alternate_labels = true);
 
-bool HasAnyRoadTypesAvail(CompanyID company, RoadTramType rtt);
-
 extern std::span<RoadType> _sorted_roadtypes;
 extern RoadTypes &_roadtypes_hidden_mask;
 

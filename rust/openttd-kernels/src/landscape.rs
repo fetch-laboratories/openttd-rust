@@ -359,6 +359,39 @@ mod water_edges_tests {
             }
         }
     }
+
+    /// `IsMapSurroundedByWater` over a real map: one raised height on any corner or side of
+    /// the map answers false, as does one on the row inside it, whose slope the edge tiles
+    /// have; heights further in do not matter, and neither do flat edges above the sea. The
+    /// freeform edges setting is not read.
+    #[test]
+    fn a_raised_height_on_the_edge_is_no_water_border() {
+        use crate::tile_type::TileIndex;
+        let map = crate::map_func::fixture::TestMap::new(6, 7);
+        let at = |x: u32, y: u32| TileIndex::from_base(y * 64 + x);
+        map.with_world(|w| {
+            let raised = |tile| {
+                crate::tile_map::set_tile_height(w, tile, 1);
+                let water = super::is_map_surrounded_by_water(w);
+                crate::tile_map::set_tile_height(w, tile, 0);
+                water
+            };
+            assert!(super::is_map_surrounded_by_water(w));
+            for (x, y) in [(0, 0), (0, 127), (63, 0), (63, 127)] {
+                assert!(!raised(at(x, y)), "corner {x} {y}");
+            }
+            for (x, y) in [(32, 0), (32, 127), (0, 64), (63, 64), (32, 1), (1, 64)] {
+                assert!(!raised(at(x, y)), "side {x} {y}");
+            }
+            for (x, y) in [(2, 2), (32, 64), (32, 126), (62, 64)] {
+                assert!(raised(at(x, y)), "inside {x} {y}");
+            }
+            for tile in 0..64 * 128 {
+                crate::tile_map::set_tile_height(w, TileIndex::from_base(tile), 1);
+            }
+            assert!(!super::is_map_surrounded_by_water(w));
+        });
+    }
 }
 
 #[cfg(test)]

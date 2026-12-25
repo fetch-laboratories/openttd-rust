@@ -4,14 +4,12 @@ add_test_files(
     abi_layout.hpp
     bitmath_func.cpp
     company_economy.cpp
-    follower_probe.hpp
     newgrf_loading.cpp
     enum_over_optimisation.cpp
     flatset_type.cpp
     industry.cpp
     landscape_partial_pixel_z.cpp
     landscape_tile_loop.cpp
-    landscape_protocol.hpp
     math_func.cpp
     mock_environment.h
     mock_fontcache.h

@@ -15,8 +15,6 @@ struct OpenTTDGenericServices {
 };
 const OpenTTDGenericServices &GetRustGenericServices() noexcept;
 extern "C" {
-void openttd_rust_generic_reset(const OpenTTDGenericServices *);
-void openttd_rust_generic_add(uint8_t, const GRFFile *, const SpriteGroup *);
 OpenTTDGenericResult openttd_rust_generic_ai(uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t);
 }
 #endif

@@ -244,6 +244,13 @@ def check(
         raise RuntimeError("missing early map/RNG snapshot")
     if scenario["generation_owner"] == "lifecycle":
         lifecycle_check(lines)
+        core.branch_witnesses(
+            scenario,
+            run,
+            role,
+            "generation",
+            ["flat", "load_failure", "watering", "snow", "coverage_edge", "rainforest"],
+        )
         return
     required = ["initialize", "fix_slopes", "watering"]
     required += ["tgp" if scenario["land_generator"] else "original"]
@@ -276,6 +283,27 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         shutil.copytree(
             core.ROOT / "tools/simulation/generation-game", run_dir / "game"
         )
+        from .landscape import write_heightmaps
+
+        write_heightmaps(run_dir)
+
+
+def heightmap_worlds_check(lines: list[str]) -> None:
+    """Check the climate, landscape steps and river steps of the four worlds."""
+    worlds = [
+        list(map(int, line.split()[2:]))
+        for line in lines
+        if line.startswith("GENERATION heightmap-world ")
+    ]
+    if (
+        [world[0] for world in worlds] != [0, 1, 2, 3]
+        or any(steps != (15 if climate == 2 else 3) for climate, steps, _ in worlds)
+        or any(rivers < 5 for _, _, rivers in worlds)
+        or lines.count("GENERATION progress set 1 3") != 3
+        or lines.count("GENERATION progress set 1 15") != 1
+        or sum(line.startswith("GENERATION progress set 2 ") for line in lines) != 4
+    ):
+        raise RuntimeError(f"heightmap landscape/climate/river steps differ: {worlds}")
 
 
 def lifecycle_check(lines: list[str]) -> None:
@@ -291,7 +319,7 @@ def lifecycle_check(lines: list[str]) -> None:
     rows = [
         line.split()[2:] for line in lines if line.startswith("GENERATION lifecycle ")
     ]
-    if len(rows) != 16 or [int(row[0]) for row in rows] != list(range(16)):
+    if [int(row[0]) for row in rows] != list(range(20)):
         raise RuntimeError("missing complete default world lifecycle evidence")
     for row in rows:
         kind, mode, height, done, cleanup, aborted, company, local = map(int, row[:8])
@@ -317,15 +345,15 @@ def lifecycle_check(lines: list[str]) -> None:
                 raise RuntimeError(
                     f"empty editor automatic height/reset changed: {row}"
                 )
-            if kind == 8 and (mode, height) != (3, 78):
-                raise RuntimeError(f"failed heightmap fallback height changed: {row}")
+            if (kind == 8 or kind >= 16) and (mode, height) != (3, 78):
+                raise RuntimeError(f"heightmap world or fallback height changed: {row}")
             if kind == 10 and height != 30:
                 raise RuntimeError(f"original automatic height changed: {row}")
         if kind == 14 and (active_mode != "0" or company != local):
             raise RuntimeError(
                 "nondedicated abortion did not enter the intro company context"
             )
-        if kind in (8, 9, 10, 12, 13) and int(warmup) != 1280:
+        if (kind in (8, 9, 10, 12, 13) or kind >= 16) and int(warmup) != 1280:
             raise RuntimeError("nonempty generation skipped tile warm-up")
         if kind == 12 and not 0 < int(script) < 2500:
             raise RuntimeError("GameScript did not reach explicit sleep")
@@ -335,3 +363,4 @@ def lifecycle_check(lines: list[str]) -> None:
         raise RuntimeError(
             "nondedicated abortion did not return through mode switching"
         )
+    heightmap_worlds_check(lines)

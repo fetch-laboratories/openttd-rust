@@ -27,15 +27,6 @@ class Scenario(core.Scenario):
 
 def scenarios(soak: bool) -> list[Scenario]:
     return [
-        Scenario(
-            name="economy-cargo-profit",
-            kind="save",
-            save=str(ROOT / "migration/saves/padhattan-ridge-2000.sav"),
-            engines="cargo-profit-reload",
-            short_checkpoint=True,
-            ticks=1,
-        )
-    ] + [
         {
             "name": f"economy-{mode}",
             "kind": "save",
@@ -260,11 +251,6 @@ def check(
     role: core.Role,
     result: core.Result,
 ) -> None:
-    if scenario.get("engines") == "monitors":
-        if not run["snapshots"] or any(
-            read_save(run["snapshots"][-1])[cid]["elements"] for cid in ("CMDL", "CMPU")
-        ):
-            raise RuntimeError("InitializeEconomy did not clear both monitor maps")
     if "economy" not in scenario or not run["snapshots"]:
         return
     saved = [read_save(p) for p in run["snapshots"]]

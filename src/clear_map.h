@@ -75,19 +75,6 @@ inline uint GetClearDensity(Tile t)
 }
 
 /**
- * Set the density of a non-field clear tile.
- * @param t the tile to set the density of
- * @param d the new density
- * @pre IsTileType(t, MP_CLEAR)
- */
-inline void SetClearDensity(Tile t, uint d)
-{
-	assert(IsTileType(t, MP_CLEAR));
-	SB(t.m5(), 0, 2, d);
-}
-
-
-/**
  * Get the counter used to advance to the next clear density/field type.
  * @param t the tile to get the counter of
  * @pre IsTileType(t, MP_CLEAR)
@@ -179,22 +166,5 @@ inline void MakeClear(Tile t, ClearGround g, uint density)
 	t.m8() = 0;
 }
 
-
-/**
- * Make a snow tile.
- * @param t the tile to make snowy
- * @param density The density of snowiness.
- * @pre !IsSnowTile(t)
- */
-inline void MakeSnow(Tile t, uint density = 0)
-{
-	assert(!IsSnowTile(t));
-	SetBit(t.m3(), 4);
-	if (GetClearGround(t) == CLEAR_FIELDS) {
-		SetClearGroundDensity(t, CLEAR_GRASS, density);
-	} else {
-		SetClearDensity(t, density);
-	}
-}
 
 #endif /* CLEAR_MAP_H */

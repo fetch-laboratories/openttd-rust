@@ -1283,7 +1283,6 @@ size_t SlGetStructListLength(size_t limit);
 
 void SlScriptSaveEmpty();
 
-uint8_t SlReadByte();
 
 void SlCopy(void *object, size_t length, VarType conv);
 std::vector<SaveLoad> SlTableHeader(const SaveLoadTable &slt);

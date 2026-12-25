@@ -994,20 +994,7 @@ class KeptFixtureCall:
 # a duplicate, the call stays on it and is residue for the pass that owns the fixture. Each
 # entry is keyed by file and callee, never by line. The gate fails on an entry that matches
 # no call or whose fixture is gone, so the fixture's owner deletes it with the fixture.
-KEPT_FIXTURE_CALLS = (
-    KeptFixtureCall(
-        f"{RUST}/pbs.rs",
-        "openttd_rust_station_randomisation",
-        "tools/simulation/pbs-console.cpp",
-        "#565",
-    ),
-    KeptFixtureCall(
-        f"{RUST}/pbs.rs",
-        "openttd_rust_trigger_station",
-        "tools/simulation/pbs-console.cpp",
-        "#565",
-    ),
-)
+KEPT_FIXTURE_CALLS: tuple[KeptFixtureCall, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -221,12 +221,9 @@ def stale_build(base: str) -> str:
 
 # Comparisons that compile no fixture: they run built tools or Rust tests only.
 NO_FIXTURE = {"generator-comparison"}
-# The only programs a child may start: compilers and linkers, reads of the
-# repository and build (git show, nm of built objects, ninja -t commands), and
-# the binutils an adapter's interposed archive copy needs (ar, objcopy, readelf).
-ALLOWED = re.compile(
-    r"^((c|g|clang)\+\+|gcc|cc|clang|git|nm|ninja|ar|objcopy|readelf)(-[0-9.]+)?$"
-)
+# The only programs a child may start: compilers and linkers, and reads of the
+# repository and build (git show, nm of built objects, ninja -t commands).
+ALLOWED = re.compile(r"^((c|g|clang)\+\+|gcc|cc|clang|git|nm|ninja)(-[0-9.]+)?$")
 COMPILERS = re.compile(r"^((c|g|clang)\+\+|gcc|cc|clang)(-[0-9.]+)?$")
 RAN = 4
 # A comparison stopped at a generated input no compile-only step writes (#933).

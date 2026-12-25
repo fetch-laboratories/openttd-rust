@@ -264,6 +264,9 @@ pub struct Services {
     // Game state, read as values.
     /// `EconomyIsInRecession()`.
     pub recession: extern "C" fn() -> bool,
+    /// The variables of `rev.h`: a record constant for the process, read through
+    /// [`crate::rev::revision`]. It retires with the generated `rev.cpp`.
+    pub revision: extern "C" fn() -> *const crate::rev::RevisionVariables,
     /// `TimerGameTick::counter`.
     pub tick_counter: extern "C" fn() -> u64,
     // Map reads and writes.
@@ -397,10 +400,6 @@ pub struct Services {
     pub fatal_error: extern "C" fn(*const u8, usize),
     /// Native `NOT_REACHED`.
     pub not_reached: crate::services_assert::NotReached,
-    /// The rail search's `DumpState` after its two `DumpBase` calls: writes
-    /// the two texts into `yapf1.txt` and `yapf2.txt`. File access is C++'s
-    /// until the port of `fileio.cpp` retires it.
-    pub yapf_rail_dump_state: unsafe extern "C" fn(ByteSpan, ByteSpan),
 }
 /// `GetFoundationSlope` result: height and slope after the tile's foundation.
 #[repr(C)]
@@ -540,6 +539,7 @@ crate::abi::layouts! {
         set_local_company_id,
         // Game state, read as values.
         recession,
+        revision,
         tick_counter,
         // Map reads and writes.
         apply_foundation,
@@ -600,7 +600,6 @@ crate::abi::layouts! {
         bad_variant_access,
         fatal_error,
         not_reached,
-        yapf_rail_dump_state,
     };
     "OpenTTDByteSpan" ["industry"] => ByteSpan {
         data,
@@ -679,6 +678,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         set_local_company_id: crate::test_tables::unreachable1,
         // Game state, read as values.
         recession: flag0,
+        revision: crate::test_tables::unreachable0,
         tick_counter: tick0,
         // Map reads and writes.
         apply_foundation,
@@ -739,7 +739,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         bad_variant_access: crate::test_tables::unreachable0,
         fatal_error: crate::test_tables::unreachable2,
         not_reached: crate::test_tables::unreachable3,
-        yapf_rail_dump_state: crate::test_tables::unreachable2,
     }
 }
 

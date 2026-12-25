@@ -1690,21 +1690,6 @@ pub(crate) fn trigger_airport_animation(
     ret
 }
 
-/// [`trigger_airport_animation`], for the C++ facade.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_trigger_airport_abi(
-    st: *mut BaseStation,
-    trigger: u8,
-    cargo_type: u8,
-) -> u8 {
-    u8::from(trigger_airport_animation(
-        st,
-        AirportAnimationTrigger::from_underlying(trigger),
-        CargoType::from_base(cargo_type),
-    ))
-}
-
 /// Helper class for animation control.
 pub(crate) struct AirportTileAnimationBase;
 
@@ -1962,6 +1947,8 @@ pub(crate) mod fixture {
     }
 }
 
+#[cfg(test)]
+mod evidence_tests;
 #[cfg(test)]
 mod tests {
     use super::{

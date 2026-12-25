@@ -519,7 +519,8 @@ impl CommandServices {
 #[cfg(test)]
 pub(crate) mod fixture {
     use super::{
-        TOTAL_TILE_HASH_SIZE, VehicleRecord, VehicleRef, ptr, tile_hash_bucket, tile_hash_head,
+        TOTAL_TILE_HASH_SIZE, TileIndex, VehicleRecord, VehicleRef, ptr, tile_hash_bucket,
+        tile_hash_head,
     };
 
     /// Take `record` out of the hash, as `delete_vehicle` does, and free it.
@@ -544,6 +545,66 @@ pub(crate) mod fixture {
         unsafe { ptr::write_bytes(tile_hash_bucket(0), 0, TOTAL_TILE_HASH_SIZE) };
         if !std::thread::panicking() {
             assert_eq!(left, None, "a freed fixture left a vehicle in this bucket");
+        }
+    }
+
+    /// Trains for a test, each a front engine of its own in the vehicle tile hash, which they
+    /// leave on drop. The hash is process-wide: the test holds `town::tests::GLOBAL_LOCK`.
+    pub(crate) struct TestTrains {
+        map: crate::map_func::Map,
+        records: Vec<*mut crate::vehicle_base::VehicleRecord>,
+    }
+
+    impl TestTrains {
+        /// No trains, on a map of `map`'s dimensions.
+        pub(crate) const fn new(map: crate::map_func::Map) -> Self {
+            Self {
+                map,
+                records: Vec::new(),
+            }
+        }
+
+        /// Put a train with `index` on `track` of `tile`: of company 0, on plain rail type 0,
+        /// facing north-east.
+        #[expect(unsafe_code, reason = "writes the test's own fresh record")]
+        pub(crate) fn add(
+            &mut self,
+            index: u32,
+            tile: TileIndex,
+            track: crate::track_type::TrackBits,
+        ) -> crate::train::Handle {
+            let record = crate::vehicle_base::VehicleRecord::new(
+                std::ptr::null_mut(),
+                crate::vehicle_type::VehicleType::VEH_TRAIN,
+            );
+            // SAFETY: The fresh record and its train state are exclusive to this test.
+            unsafe {
+                (*record).index = crate::vehicle_type::VehicleID::from_base(index);
+                (*record).tile = tile;
+                (*record).owner = crate::company_type::CompanyID::from_base(0);
+                (*record).direction = crate::direction_type::Direction::DIR_NE;
+                (*(*record).train).track = track;
+                (*(*record).train).railtypes = crate::rail_type::RailTypes::from_base(1);
+            }
+            self.records.push(record);
+            let train = crate::train::Handle::from_record(record);
+            super::update_position(train.vehicle(), self.map);
+            train
+        }
+
+        /// Take every train off the map and release it.
+        #[expect(unsafe_code, reason = "releases the test's own records")]
+        pub(crate) fn clear(&mut self) {
+            for record in self.records.drain(..) {
+                // SAFETY: The test's own record, made by `add`, under the hash's lock.
+                unsafe { free_vehicle(record) };
+            }
+        }
+    }
+
+    impl Drop for TestTrains {
+        fn drop(&mut self) {
+            self.clear();
         }
     }
 }

@@ -280,17 +280,6 @@ static inline Roadside GetRoadWaypointRoadside(Tile tile)
 }
 
 /**
- * Set the decorations of a road waypoint.
- * @param tile The tile to change.
- * @param s    The new road decoration of the tile.
- */
-static inline void SetRoadWaypointRoadside(Tile tile, Roadside s)
-{
-	assert(IsRoadWaypointTile(tile));
-	SB(tile.m3(), 2, 2, to_underlying(s));
-}
-
-/**
  * Check if a road waypoint tile has snow/desert.
  * @param t The tile to query.
  * @return True if the tile has snow/desert.
@@ -299,16 +288,6 @@ static inline bool IsRoadWaypointOnSnowOrDesert(Tile t)
 {
 	assert(IsRoadWaypointTile(t));
 	return HasBit(t.m8(), 15);
-}
-
-/**
- * Toggle the snow/desert state of a road waypoint tile.
- * @param t The tile to change.
- */
-static inline void ToggleRoadWaypointOnSnowOrDesert(Tile t)
-{
-	assert(IsRoadWaypointTile(t));
-	ToggleBit(t.m8(), 15);
 }
 
 /**
@@ -411,30 +390,6 @@ inline bool IsHangarTile(Tile t)
 }
 
 /**
- * Is tile \a t a blocked tile?
- * @pre HasStationRail(t)
- * @param t Tile to check
- * @return \c true if the tile is blocked
- */
-inline bool IsStationTileBlocked(Tile t)
-{
-	assert(HasStationRail(t));
-	return HasBit(t.m3(), 0);
-}
-
-/**
- * Set the blocked state of the rail station
- * @pre HasStationRail(t)
- * @param t the station tile
- * @param b the blocked state
- */
-inline void SetStationTileBlocked(Tile t, bool b)
-{
-	assert(HasStationRail(t));
-	AssignBit(t.m3(), 0, b);
-}
-
-/**
  * Can tile \a t have catenary wires?
  * @pre HasStationRail(t)
  * @param t Tile to check
@@ -482,39 +437,6 @@ inline Track GetRailStationTrack(Tile t)
 }
 
 /**
- * Get the trackbits of a rail station tile.
- * @param t Tile to query
- * @pre HasStationRail(t)
- * @return The trackbits of the rails on tile \a t.
- */
-inline TrackBits GetRailStationTrackBits(Tile t)
-{
-	return AxisToTrackBits(GetRailStationAxis(t));
-}
-
-/**
- * Check if a tile is a valid continuation to a railstation tile.
- * The tile \a test_tile is a valid continuation to \a station_tile, if all of the following are true:
- * \li \a test_tile is a rail station tile
- * \li the railtype of \a test_tile is compatible with the railtype of \a station_tile
- * \li the tracks on \a test_tile and \a station_tile are in the same direction
- * \li both tiles belong to the same station
- * \li \a test_tile is not blocked (@see IsStationTileBlocked)
- * @param test_tile Tile to test
- * @param station_tile Station tile to compare with
- * @pre IsRailStationTile(station_tile)
- * @return true if the two tiles are compatible
- */
-inline bool IsCompatibleTrainStationTile(Tile test_tile, Tile station_tile)
-{
-	assert(IsRailStationTile(station_tile));
-	return IsRailStationTile(test_tile) && !IsStationTileBlocked(test_tile) &&
-			IsCompatibleRail(GetRailType(test_tile), GetRailType(station_tile)) &&
-			GetRailStationAxis(test_tile) == GetRailStationAxis(station_tile) &&
-			GetStationIndex(test_tile) == GetStationIndex(station_tile);
-}
-
-/**
  * Get the reservation state of the rail station
  * @pre HasStationRail(t)
  * @param t the station tile
@@ -536,17 +458,6 @@ inline void SetRailStationReservation(Tile t, bool b)
 {
 	assert(HasStationRail(t));
 	AssignBit(t.m6(), 2, b);
-}
-
-/**
- * Get the reserved track bits for a waypoint
- * @pre HasStationRail(t)
- * @param t the tile
- * @return reserved track bits
- */
-inline TrackBits GetStationReservationTrackBits(Tile t)
-{
-	return HasStationReservation(t) ? GetRailStationTrackBits(t) : TRACK_BIT_NONE;
 }
 
 /**
@@ -624,30 +535,6 @@ inline uint GetCustomRoadStopSpecIndex(Tile t)
 }
 
 /**
- * Set the random bits for a station tile.
- * @param t Tile to set random bits for.
- * @param random_bits The random bits.
- * @pre IsTileType(t, MP_STATION)
- */
-inline void SetStationTileRandomBits(Tile t, uint8_t random_bits)
-{
-	assert(IsTileType(t, MP_STATION));
-	SB(t.m3(), 4, 4, random_bits);
-}
-
-/**
- * Get the random bits of a station tile.
- * @param t Tile to query
- * @pre IsTileType(t, MP_STATION)
- * @return The random bits for this station tile.
- */
-inline uint8_t GetStationTileRandomBits(Tile t)
-{
-	assert(IsTileType(t, MP_STATION));
-	return GB(t.m3(), 4, 4);
-}
-
-/**
  * Make the given tile a station tile.
  * @param t the tile to make a station tile
  * @param o the owner of the station
@@ -687,44 +574,6 @@ inline void MakeRailStation(Tile t, Owner o, StationID sid, Axis a, uint8_t sect
 	MakeStation(t, o, sid, StationType::Rail, section + a);
 	SetRailType(t, rt);
 	SetRailStationReservation(t, false);
-}
-
-/**
- * Make the given tile a roadstop tile.
- * @param t the tile to make a roadstop
- * @param o the owner of the roadstop
- * @param sid the station to which this tile belongs
- * @param rst the type of roadstop to make this tile
- * @param road_rt the road roadtype on this tile
- * @param tram_rt the tram roadtype on this tile
- * @param d the direction of the roadstop
- */
-inline void MakeRoadStop(Tile t, Owner o, StationID sid, RoadStopType rst, RoadType road_rt, RoadType tram_rt, DiagDirection d)
-{
-	MakeStation(t, o, sid, (rst == RoadStopType::Bus ? StationType::Bus : StationType::Truck), d);
-	SetRoadTypes(t, road_rt, tram_rt);
-	SetRoadOwner(t, RTT_ROAD, o);
-	SetRoadOwner(t, RTT_TRAM, o);
-}
-
-/**
- * Make the given tile a drivethrough roadstop tile.
- * @param t the tile to make a roadstop
- * @param station the owner of the roadstop
- * @param road the owner of the road
- * @param tram the owner of the tram
- * @param sid the station to which this tile belongs
- * @param rst the type of roadstop to make this tile
- * @param road_rt the road roadtype on this tile
- * @param tram_rt the tram roadtype on this tile
- * @param a the direction of the roadstop
- */
-inline void MakeDriveThroughRoadStop(Tile t, Owner station, Owner road, Owner tram, StationID sid, StationType rst, RoadType road_rt, RoadType tram_rt, Axis a)
-{
-	MakeStation(t, station, sid, rst, GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET + a);
-	SetRoadTypes(t, road_rt, tram_rt);
-	SetRoadOwner(t, RTT_ROAD, road);
-	SetRoadOwner(t, RTT_TRAM, tram);
 }
 
 #endif /* STATION_MAP_H */

@@ -1008,6 +1008,13 @@ pub(crate) const fn town_scope_table(
     }
 }
 #[cfg(test)]
+impl HouseScope {
+    /// The scope's tile.
+    pub(crate) const fn tile(&self) -> TileIndex {
+        TileIndex::from_base(self.tile)
+    }
+}
+#[cfg(test)]
 impl TownScope {
     /// The scope's town.
     pub(crate) const fn town(&self) -> *mut Town {

@@ -7,6 +7,7 @@
 #include "abi-record-setting_addresses.h"
 #include "../newgrf_badge_type.h"
 #include "abi-record-probe.h"
+#include "abi-record-rev.h"
 #include "../strings_type.h"
 #include "../direction_type.h"
 #include "../gfx_type.h"
@@ -86,6 +87,7 @@ struct OpenTTDSharedServices {
 	void (*set_local_company_id)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_local_company_id);
 	/* Game state and settings, read as values. */
 	bool (*recession)() noexcept OPENTTD_SERVICE_DEFAULT(recession);
+	const OpenTTDRevision *(*revision)() noexcept OPENTTD_SERVICE_DEFAULT(revision);
 	uint64_t (*tick_counter)() noexcept OPENTTD_SERVICE_DEFAULT(tick_counter);
 	/* Map reads and writes. */
 	OpenTTDFoundationSlope (*apply_foundation)(Foundation, Slope) noexcept OPENTTD_SERVICE_DEFAULT(apply_foundation);
@@ -146,7 +148,6 @@ struct OpenTTDSharedServices {
 	void (*bad_variant_access)() noexcept OPENTTD_SERVICE_DEFAULT(bad_variant_access);
 	void (*fatal_error)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(fatal_error);
 	void (*not_reached)(const char *, size_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(not_reached);
-	void (*yapf_rail_dump_state)(OpenTTDByteSpan, OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(yapf_rail_dump_state);
 };
 /** Shared save/reseed/restore of BOTH original RNG streams. */
 struct OpenTTDRandomSeeds { uint32_t random[2], interactive[2]; };

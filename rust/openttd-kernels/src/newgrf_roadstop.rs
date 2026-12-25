@@ -1110,13 +1110,6 @@ pub(crate) fn animate_road_stop_tile(tile: TileIndex) {
     );
 }
 
-/// [`animate_road_stop_tile`], for the C++ facade.
-#[allow(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_animate_roadstop(tile: u32) {
-    animate_road_stop_tile(TileIndex::from_base(tile));
-}
-
 /// `TriggerRoadStopAnimation`: trigger the animation of the road stops of `st` that `trigger`
 /// with `cargo_type` reaches: every custom road stop tile of the station for the cargo and
 /// acceptance triggers, else `trigger_tile`.
@@ -1174,23 +1167,6 @@ pub(crate) fn trigger_road_stop_animation(
     } else {
         process_tile(trigger_tile);
     }
-}
-
-/// [`trigger_road_stop_animation`], for the C++ facade.
-#[allow(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_trigger_roadstop(
-    st: *mut BaseStation,
-    trigger_tile: u32,
-    trigger: u8,
-    cargo_type: u8,
-) {
-    trigger_road_stop_animation(
-        st,
-        TileIndex::from_base(trigger_tile),
-        StationAnimationTrigger::from_underlying(trigger),
-        CargoType::from_base(cargo_type),
-    );
 }
 
 /// `TriggerRoadStopRandomisation`: trigger road stop randomisation. `st` is the station being
@@ -1404,16 +1380,6 @@ pub(crate) fn allocate_spec_to_road_stop(
     Some(i as u8)
 }
 
-/// [`allocate_spec_to_road_stop`], for the C++ facade: the index, or `-1` for none.
-#[allow(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_roadstop_allocate(
-    spec: *const RoadStopSpec,
-    st: *mut BaseStation,
-) -> i16 {
-    allocate_spec_to_road_stop(spec, st).map_or(-1, i16::from)
-}
-
 /// `AssignSpecToRoadStop`: assign a previously allocated `RoadStopSpec` specindex to a
 /// station. `spec` is the spec to assign, `st` the station to allocate it to and `specindex`
 /// the spec index of the allocation.
@@ -1504,13 +1470,6 @@ pub(crate) fn deallocate_spec_from_road_stop(st: *mut BaseStation, specindex: u8
     }
 
     road_stop_update_cached_triggers(st);
-}
-
-/// [`deallocate_spec_from_road_stop`], for the C++ facade.
-#[allow(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_roadstop_deallocate(st: *mut BaseStation, specindex: u8) {
-    deallocate_spec_from_road_stop(st, specindex);
 }
 
 /// `RoadStopUpdateCachedTriggers`: update the cached animation trigger bitmask for the station
@@ -1816,6 +1775,8 @@ pub(crate) fn get_clear_cost(
     )
 }
 
+#[cfg(test)]
+mod evidence_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -598,7 +598,6 @@ static const IntervalTimer<TimerGameEconomy> _economy_towns_yearly({TimerGameEco
 extern const TileTypeProcs _tile_type_town_procs = {
 	DrawTile_Town,           // draw_tile_proc
 	nullptr, // Rust movement owner dispatches directly.
-	nullptr,                 // Rust landscape commands call the owner directly.
 	AddAcceptedCargo_Town,   // add_accepted_cargo_proc
 	GetTileDesc_Town,        // get_tile_desc_proc
 	nullptr, // Rust movement owner dispatches directly.
@@ -608,8 +607,6 @@ extern const TileTypeProcs _tile_type_town_procs = {
 	AddProducedCargo_Town,   // add_produced_cargo_proc
 	nullptr,                    // vehicle_enter_tile_proc
 	nullptr, // Rust movement owner dispatches directly.
-	nullptr,                 // Rust landscape commands call the owner directly.
-	nullptr, // check_build_above_proc
 };
 
 std::span<const DrawBuildingsTileStruct> GetTownDrawTileData()

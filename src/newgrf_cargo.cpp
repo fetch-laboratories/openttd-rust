@@ -26,12 +26,6 @@ SpriteID GetCustomCargoSprite(const CargoSpec *cs)
 	return openttd_rust_cargo_custom_sprite(cs);
 }
 
-
-uint16_t GetCargoCallback(CallbackID callback, uint32_t param1, uint32_t param2, const CargoSpec *cs, std::span<int32_t> regs100)
-{
-	return openttd_rust_cargo_callback(callback, param1, param2, cs, regs100.data(), regs100.size());
-}
-
 /**
  * Translate a GRF-local cargo slot/bitnum into a CargoType.
  * @param cargo   GRF-local cargo slot/bitnum.

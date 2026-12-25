@@ -513,12 +513,19 @@ impl Services {
     /// A table whose cargo storage is `cargo`; its
     /// other entries terminate.
     pub(crate) fn cargo_fixture(cargo: *const crate::cargo_storage::Services) -> Self {
-        use crate::test_tables::{unreachable1, unreachable3};
         Self {
             cargo,
+            ..Self::with_shared(ptr::null())
+        }
+    }
+    /// A table whose only reachable entry is `shared`, the shared table.
+    pub(crate) fn with_shared(shared: *const Shared) -> Self {
+        use crate::test_tables::{unreachable1, unreachable3};
+        Self {
+            cargo: ptr::null(),
             existing_town: unreachable1,
             make_town: unreachable3,
-            shared: ptr::null(),
+            shared,
         }
     }
 }
@@ -534,6 +541,13 @@ static REGISTRY: GameState<*const Services> = GameState::new(ptr::null());
 pub unsafe extern "C" fn openttd_rust_station_resolver_exchange(
     native: *const Services,
 ) -> *const Services {
+    exchange(native)
+}
+
+/// Install `native`, returning the previous table; [`openttd_rust_station_resolver_exchange`]'s
+/// body. The previous table is never dereferenced, and `services` reads the installed one under
+/// the module's contract.
+pub(crate) fn exchange(native: *const Services) -> *const Services {
     REGISTRY.exchange(native)
 }
 
@@ -1887,29 +1901,6 @@ pub(crate) fn perform_station_tile_slope_check(
     );
 }
 
-/// `PerformStationTileSlopeCheck`, for the C++ facade.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_station_slope_check(
-    out: *mut CommandCost,
-    north_tile: u32,
-    cur_tile: u32,
-    statspec: *const StationSpec,
-    axis: u8,
-    plat_len: u8,
-    numtracks: u8,
-) {
-    perform_station_tile_slope_check(
-        out,
-        TileIndex::from_base(north_tile),
-        TileIndex::from_base(cur_tile),
-        statspec,
-        Axis::from_underlying(axis),
-        plat_len,
-        numtracks,
-    );
-}
-
 /// `GetStationSpec`: the station spec of a custom station tile, or null.
 pub(crate) fn get_station_spec(shared: &Shared, t: TileIndex) -> *const StationSpec {
     let world = World::new(shared);
@@ -1954,13 +1945,6 @@ pub(crate) fn animate_station_tile(tile: TileIndex) {
         read_field!(ss, flags).test(StationSpecFlag::Cb141RandomBits),
         0,
     );
-}
-
-/// [`animate_station_tile`], for the C++ facade.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_animate_station(tile: u32) {
-    animate_station_tile(TileIndex::from_base(tile));
 }
 
 /// `TriggerStationAnimation`: trigger the station animation of `st` that `trigger` with
@@ -2033,26 +2017,6 @@ pub(crate) fn trigger_station_animation(
             }
         }
     }
-}
-
-/// `TriggerStationAnimation`, kept out of line under its name: the PBS comparison probe
-/// interposes this symbol (`tools/simulation/rails.py`'s `pbs_interpose`), so `pbs.rs`'s
-/// `TryReserveRailTrack` must call it, not an inlined copy of its shim.
-#[inline(never)]
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_trigger_station(
-    st: *mut BaseStation,
-    trigger_tile: u32,
-    trigger: u8,
-    cargo_type: u8,
-) {
-    trigger_station_animation(
-        st,
-        TileIndex::from_base(trigger_tile),
-        StationAnimationTrigger::from_underlying(trigger),
-        CargoType::from_base(cargo_type),
-    );
 }
 
 /// `TriggerStationRandomisation`: trigger station randomisation. `st` is the station being
@@ -2179,10 +2143,7 @@ pub(crate) fn trigger_station_randomisation(
     }
 }
 
-/// `TriggerStationRandomisation`, kept out of line under its name: the PBS comparison probe
-/// interposes this symbol (`tools/simulation/rails.py`'s `pbs_interpose`), so `pbs.rs`'s
-/// `TryReserveRailTrack` must call it, not an inlined copy of its shim.
-#[inline(never)]
+/// [`trigger_station_randomisation`], for the C++ facade.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_station_randomisation(
@@ -2455,6 +2416,8 @@ impl Clone for StationLayout {
     }
 }
 
+#[cfg(test)]
+pub(crate) mod evidence_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

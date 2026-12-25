@@ -10,38 +10,15 @@
 #define OPENTTD_RUST_PBS_FFI_H
 #include "services_ffi.h"
 #include "train_ffi.h"
-struct OpenTTDBaseStation;
-enum TrackBits : uint8_t;
-struct OpenTTDPbsTrainOutput;
-/** `PBSTileInfo` as the PBS entries return it, with a train beside it. */
-struct OpenTTDPbsTileInfo {
-	uint32_t tile;
-	OpenTTDTrainHandle other;
-	uint8_t td, okay;
-};
 struct OpenTTDPbsServices {
 	const OpenTTDSharedServices *shared;
 	const OpenTTDTrainServices *train;
 	bool (*show_reservation)() noexcept OPENTTD_SERVICE_DEFAULT(show_reservation);
-
-	OpenTTDTrainHandle (*read_train_on_res)(const OpenTTDPbsTrainOutput *) noexcept OPENTTD_SERVICE_DEFAULT(read_train_on_res);
-	void (*write_train_on_res)(OpenTTDPbsTrainOutput *, OpenTTDTrainHandle) noexcept OPENTTD_SERVICE_DEFAULT(write_train_on_res);
 	bool assertions;
 	bool (*rail90)(uint8_t, uint8_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(rail90);
 };
 const OpenTTDPbsServices &GetPbsServices() noexcept;
 extern "C" {
 uint8_t openttd_rust_pbs_reserved(const OpenTTDPbsServices *, uint32_t);
-void openttd_rust_pbs_platform(const OpenTTDPbsServices *, uint32_t, uint8_t, bool);
-uint8_t openttd_rust_pbs_try_reserve_abi(const OpenTTDPbsServices *, uint32_t, uint8_t, bool);
-extern "C++" inline bool openttd_rust_pbs_try_reserve(const OpenTTDPbsServices *a0, uint32_t a1, uint8_t a2, bool a3) { return openttd_rust_pbs_try_reserve_abi(a0, a1, a2, a3) != 0; }
-void openttd_rust_pbs_unreserve(const OpenTTDPbsServices *, uint32_t, uint8_t);
-OpenTTDPbsTileInfo openttd_rust_pbs_follow(const OpenTTDPbsServices *, uint8_t, uint64_t, uint32_t, uint8_t);
-OpenTTDPbsTileInfo openttd_rust_pbs_follow_train(const OpenTTDPbsServices *, OpenTTDTrainHandle, OpenTTDPbsTrainOutput *);
-OpenTTDTrainHandle openttd_rust_pbs_train_for(const OpenTTDPbsServices *, uint32_t, uint8_t);
-uint8_t openttd_rust_pbs_safe_abi(const OpenTTDPbsServices *, OpenTTDTrainHandle, uint32_t, uint8_t, bool, bool);
-extern "C++" inline bool openttd_rust_pbs_safe(const OpenTTDPbsServices *a0, OpenTTDTrainHandle a1, uint32_t a2, uint8_t a3, bool a4, bool a5) { return openttd_rust_pbs_safe_abi(a0, a1, a2, a3, a4, a5) != 0; }
-uint8_t openttd_rust_pbs_free_abi(const OpenTTDPbsServices *, OpenTTDTrainHandle, uint32_t, uint8_t, bool);
-extern "C++" inline bool openttd_rust_pbs_free(const OpenTTDPbsServices *a0, OpenTTDTrainHandle a1, uint32_t a2, uint8_t a3, bool a4) { return openttd_rust_pbs_free_abi(a0, a1, a2, a3, a4) != 0; }
 }
 #endif

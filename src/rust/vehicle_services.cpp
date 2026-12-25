@@ -92,7 +92,6 @@ static void OPENTTD_RUST_CALL VehicleSvcBaseViewport(OpenTTDVehicle *v) noexcept
 static const OpenTTDOrdersLeaves *VehicleOrders() noexcept { return &GetRustOrdersLeaves(); }
 
 
-static void OPENTTD_RUST_CALL VehicleSvcLengthChanged(OpenTTDVehicle *v) noexcept { VehicleLengthChanged(VehicleOf(v)); }
 static bool OPENTTD_RUST_CALL VehicleSvcPlayVehicleSound(OpenTTDVehicle *v, VehicleSoundEvent event) noexcept { return PlayVehicleSound(VehicleOf(v), event); }
 static void OPENTTD_RUST_CALL VehicleSvcPlaySound(OpenTTDVehicle *v, uint16_t sound) noexcept { SndPlayVehicleFx(static_cast<SoundID>(sound), VehicleOf(v)); }
 /** `new T()` for the class of a vehicle type; `VEH_INVALID` is the temporary of `CountArticulatedParts`. */
@@ -126,7 +125,6 @@ constinit const OpenTTDVehicleServices _rust_vehicle_services{
 	.destroy = RustVehicleDestroy,
 	.engine_pool = &_engine_pool.descriptor,
 	.get_image = [](OpenTTDVehicle *v) noexcept { VehicleOf(v)->GetImage(VehicleOf(v)->GetDirection(), EIT_ON_MAP, &v->sprite_seq); },
-	.length_changed = VehicleSvcLengthChanged,
 	.load_viewport = [](OpenTTDVehicle *v) noexcept { Vehicle *u = VehicleOf(v); u->coord.left = INVALID_COORD; u->sprite_cache.old_coord.left = INVALID_COORD; u->UpdateViewport(false); },
 	.maintenance = &_rust_vehicle_maintenance_services,
 	.mark_all_viewports_dirty = [](OpenTTDVehicle *v) noexcept { VehicleOf(v)->MarkAllViewportsDirty(); },

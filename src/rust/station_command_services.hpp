@@ -37,8 +37,6 @@ const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept
 		.close_stop_inspect = RustRoadStopCloseInspect,
 		.aircraft = &GetRustAircraftLeaves(),
 		.airport_runtime = &GetAirportResolverServices(),
-		.iterator_tile = [](TileIterator *it) noexcept { return (**it).base(); },
-		.iterator_next = [](TileIterator *it) noexcept { ++(*it); },
 		.airport_airplanes = [](const AirportFTAClass *fta) noexcept { return fta->flags.Test(AirportFTAClass::Flag::Airplanes); },
 		.town_view_dirty = [](const Town *town) noexcept { SetWindowDirty(WC_TOWN_VIEW, town->index); },
 			.station_list_classes_invalidate = RustStationListClassesInvalidate,

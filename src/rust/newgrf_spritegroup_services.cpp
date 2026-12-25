@@ -190,7 +190,6 @@ const OpenTTDSpriteGroupServices &GetRustSpriteGroupServices() noexcept
 const OpenTTDGlobalVariableServices &GetRustGlobalVariableServices() noexcept
 {
 	static const OpenTTDGlobalVariableServices services{
-		.openttd_newgrf_version = RustNewGRFVersion,
 		.shared = &GetRustSharedServices(),
 	};
 	return services;
@@ -212,5 +211,4 @@ uint32_t ScopeResolver::GetVariable(uint8_t variable, uint32_t, bool &available)
 void ScopeResolver::StorePSA(uint, int32_t) {}
 #include "service_table_check.hpp"
 #include "abi-visit-OpenTTDSpriteGroupServices.hpp"
-#include "abi-visit-OpenTTDGlobalVariableServices.hpp"
-bool CheckAbi_spritegroup() { return AbiServicesComplete(GetRustSpriteGroupServices()) && AbiServicesComplete(GetRustGlobalVariableServices()); }
+bool CheckAbi_spritegroup() { return AbiServicesComplete(GetRustSpriteGroupServices()); }

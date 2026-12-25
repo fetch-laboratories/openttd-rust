@@ -16,6 +16,7 @@ use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_loading::{Services, cur_gps, cur_grffile};
 use crate::newgrf_sound::{SoundEntryRef, allocate_sound, get_num_sounds, get_sound};
 use crate::sound_type::{SOUND_EFFECT_MAX_VOLUME, SoundID, SoundSource};
+use crate::sprite_file_type::SpriteFileRef;
 
 /// `ImportGRFSound`: process a sound import from another GRF file. `sound` and `index` name
 /// the destination for sound.
@@ -29,9 +30,9 @@ use crate::sound_type::{SOUND_EFFECT_MAX_VOLUME, SoundID, SoundSource};
 )]
 fn import_grf_sound(s: &Services, sound: SoundEntryRef, index: usize) {
     // SAFETY: The module's contract.
-    let cur_file = unsafe { (*cur_gps()).file };
-    let grfid = (s.read_dword)(cur_file);
-    let sound_id = SoundID::from_base((s.read_word)(cur_file));
+    let cur_file = SpriteFileRef::at(unsafe { (*cur_gps()).file });
+    let grfid = cur_file.read_dword();
+    let sound_id = SoundID::from_base(cur_file.read_word());
 
     // SAFETY: As above.
     let file = unsafe { GRFFileRef::new(s.shared(), crate::newgrf::get_file_by_grfid(grfid)) };
@@ -119,8 +120,8 @@ pub(crate) fn grf_sound(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
 
     let gps = cur_gps();
     // SAFETY: The module's contract; each access ends with its statement.
-    let file = unsafe { (*gps).file };
-    let grf_container_version = (s.get_container_version)(file);
+    let file = SpriteFileRef::at(unsafe { (*gps).file });
+    let grf_container_version = (s.get_container_version)(file.as_ptr());
     for i in 0..i32::from(num) {
         // SAFETY: As above.
         unsafe { (*gps).nfo_line = (*gps).nfo_line.wrapping_add(1) };
@@ -130,14 +131,14 @@ pub(crate) fn grf_sound(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
         // from causing bigger trouble
         let invalid = i >= i32::from(grffile.num_sounds());
 
-        let offs = (s.get_pos)(file);
+        let offs = file.get_pos();
 
         let len = if grf_container_version >= 2 {
-            (s.read_dword)(file)
+            file.read_dword()
         } else {
-            u32::from((s.read_word)(file))
+            u32::from(file.read_word())
         };
-        let r#type = (s.read_byte)(file);
+        let r#type = file.read_byte();
 
         if grf_container_version >= 2 && r#type == 0xFD {
             // Reference to sprite section.
@@ -146,12 +147,12 @@ pub(crate) fn grf_sound(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
                     1,
                     "GRFSound: Sound index out of range (multiple Action 11?)"
                 );
-                (s.skip_bytes)(file, len as usize);
+                file.skip_bytes(len as usize);
             } else if len != 4 {
                 grf_msg!(1, "GRFSound: Invalid sprite section import");
-                (s.skip_bytes)(file, len as usize);
+                file.skip_bytes(len as usize);
             } else {
-                let id = (s.read_dword)(file);
+                let id = file.read_dword();
                 // SAFETY: As above.
                 if unsafe { (*gps).stage } == GrfLoadingStage::GLS_INIT {
                     load_grf_sound(s, (s.get_grf_sprite_offset)(id), sound, i as usize);
@@ -162,8 +163,8 @@ pub(crate) fn grf_sound(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
 
         if r#type != 0xFF {
             grf_msg!(1, "GRFSound: Unexpected RealSprite found, skipping");
-            (s.skip_bytes)(file, 7);
-            (s.skip_sprite_data)(file, r#type, len.wrapping_sub(8) as u16);
+            file.skip_bytes(7);
+            (s.skip_sprite_data)(file.as_ptr(), r#type, len.wrapping_sub(8) as u16);
             continue;
         }
 
@@ -172,10 +173,10 @@ pub(crate) fn grf_sound(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
                 1,
                 "GRFSound: Sound index out of range (multiple Action 11?)"
             );
-            (s.skip_bytes)(file, len as usize);
+            file.skip_bytes(len as usize);
         }
 
-        let action = (s.read_byte)(file);
+        let action = file.read_byte();
         // SAFETY: As above.
         let stage = unsafe { (*gps).stage };
         match action {
@@ -191,19 +192,19 @@ pub(crate) fn grf_sound(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
                         load_grf_sound(s, offs, sound, i as usize);
                     }
                 }
-                (s.skip_bytes)(file, len.wrapping_sub(1) as usize); // already read <action>
+                file.skip_bytes(len.wrapping_sub(1) as usize); // already read <action>
             }
 
             0xFE => {
                 if stage == GrfLoadingStage::GLS_ACTIVATION {
                     // XXX 'Action 0xFE' isn't really specified. It is only mentioned for
                     // importing sounds, so this is probably all wrong...
-                    if (s.read_byte)(file) != 0 {
+                    if file.read_byte() != 0 {
                         grf_msg!(1, "GRFSound: Import type mismatch");
                     }
                     import_grf_sound(s, sound, i as usize);
                 } else {
-                    (s.skip_bytes)(file, len.wrapping_sub(1) as usize); // already read <action>
+                    file.skip_bytes(len.wrapping_sub(1) as usize); // already read <action>
                 }
             }
 
@@ -213,7 +214,7 @@ pub(crate) fn grf_sound(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
                     "GRFSound: Unexpected Action {:x} found, skipping",
                     action
                 );
-                (s.skip_bytes)(file, len.wrapping_sub(1) as usize); // already read <action>
+                file.skip_bytes(len.wrapping_sub(1) as usize); // already read <action>
             }
         }
     }
