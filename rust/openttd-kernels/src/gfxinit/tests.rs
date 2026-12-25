@@ -132,6 +132,16 @@ const BASE8: Case = Case {
     sse: false,
 };
 
+/// Whether the computer runs every SSE blitter.
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+fn has_sse4_1() -> bool {
+    std::arch::is_x86_feature_detected!("sse4.1")
+}
+#[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+fn has_sse4_1() -> bool {
+    false
+}
+
 #[test]
 fn the_blitter_follows_the_depth_the_animation_and_the_build() {
     install_tables();
@@ -167,8 +177,7 @@ fn the_blitter_follows_the_depth_the_animation_and_the_build() {
         (animated(base32), "32bpp-anim"),
         (opengl(base32), "40bpp-anim"),
     ];
-    #[cfg(target_arch = "x86_64")]
-    if std::arch::is_x86_feature_detected!("sse4.1") {
+    if has_sse4_1() {
         cases.extend([
             (sse(BASE8), "8bpp-optimized"),
             (sse(no8bpp(BASE8)), "32bpp-optimized"),
@@ -177,7 +186,6 @@ fn the_blitter_follows_the_depth_the_animation_and_the_build() {
             (animated(sse(base32)), "32bpp-sse4-anim"),
         ]);
     }
-    let _ = sse;
     for (index, (case, expected)) in cases.into_iter().enumerate() {
         let (switched, calls) = switch(case, "32bpp-simple");
         assert_eq!(
