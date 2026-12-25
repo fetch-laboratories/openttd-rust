@@ -241,3 +241,40 @@ fn int32_min_by_minus_one_divides_natively() {
         assert_eq!(eval::<(u32, i32)>(&a, MIN, 1), (in_rust, vec![]));
     }
 }
+
+/// `RandomizedSpriteGroup::Resolve` shifts by `lowest_randbit`, an unchecked byte of the file,
+/// where the pinned x86-64 build wraps the count: by 64 in the 64-bit reseed and by 32 in the
+/// 32-bit mask and index. A bit of 32 reseeds nothing and chooses as bit 0 does; 64 is bit 0 in
+/// both.
+#[test]
+#[expect(unsafe_code, reason = "resolves a live stack record")]
+fn a_random_bit_past_the_operand_wraps() {
+    use super::test_groups::{callback, randomized};
+    extern "C" fn random_bits(_: *const super::NativeScopeResolver) -> u32 {
+        0b0110
+    }
+    let _temp_store = super::temp_store_lock();
+    let table = Services {
+        random_bits,
+        ..TABLE
+    };
+    let outcomes = [10, 11, 12, 13].map(callback);
+    for (lowest_randbit, outcome, reseed) in [
+        (0, 12, 0b0011),
+        (1, 13, 0b0110),
+        (32, 12, 0),
+        (64, 12, 0b0011),
+    ] {
+        let mut ro = ResolverObject::new(ptr::null(), CallbackID::CBID_RANDOM_TRIGGER, 0, 0);
+        ro.root_spritegroup = randomized(1, lowest_randbit, &outcomes);
+        ro.waiting_random_triggers = 1;
+        ro.scopes.default_scope.scope_class = super::ScopeClass::UNPORTED;
+        // SAFETY: The record, its scopes and its leaked groups are live for the call.
+        let result = unsafe { ResolverObject::do_resolve(&table, &raw mut ro) };
+        assert_eq!(
+            (result, ro.reseed),
+            (ResolverResult::CallbackResult(outcome), [reseed, 0, 0]),
+            "bit {lowest_randbit}"
+        );
+    }
+}
