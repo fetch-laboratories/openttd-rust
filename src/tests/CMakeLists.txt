@@ -11,7 +11,6 @@ add_test_files(
     landscape_tile_loop.cpp
     math_func.cpp
     mock_environment.h
-    mock_fontcache.h
     mock_spritecache.cpp
     mock_spritecache.h
     network_connection.cpp

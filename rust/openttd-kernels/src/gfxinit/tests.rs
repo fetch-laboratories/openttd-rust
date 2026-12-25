@@ -2,30 +2,21 @@
 //! The choice and the change of the blitter, which needs a video driver no scenario has. The
 //! expected blitters are those of the original's table in `SwitchNewGRFBlitter`.
 
-use super::testing::{install, record, table, take, text};
+use super::testing::{bind_blitters, install, record, select, table, take, text};
 use super::*;
-use crate::blitter::openttd_rust_blitter_bind;
 use crate::gfx_type::SpriteType;
 use crate::settings_type::SettingAddresses;
 use crate::spritecache::testing::{is_loaded, set_sprite};
-use crate::test_kit::leak;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
 static AUTODETECTED: AtomicBool = AtomicBool::new(true);
 static SUPPORT8BPP: AtomicU8 = AtomicU8::new(0);
-static FONT_AA: AtomicU8 = AtomicU8::new(0);
 static DISPLAY_OPT: AtomicU8 = AtomicU8::new(0);
 /// How many of the next calls of `AfterBlitterChange` fail.
 static REFUSALS: AtomicU32 = AtomicU32::new(0);
 
 extern "C" fn display_opt() -> u8 {
     DISPLAY_OPT.load(Ordering::Relaxed)
-}
-extern "C" fn font_aa_state() -> u8 {
-    FONT_AA.load(Ordering::Relaxed)
-}
-extern "C" fn has_anim_buffer() -> u8 {
-    1
 }
 /// `BlitterFactory::SelectBlitter`, whose choice the registry keeps.
 extern "C" fn select_blitter(name: ByteSpan) -> u8 {
@@ -50,34 +41,11 @@ extern "C" fn user_error(message: *const u8, size: usize) {
     std::process::exit(3);
 }
 
-/// Make the blitter the current one.
-#[expect(unsafe_code, reason = "the registry's export over a live name")]
-fn select(name: &str) {
-    // SAFETY: The name lives for the call.
-    let kind =
-        unsafe { crate::blitter::openttd_rust_blitter_select(ByteSpan::of(name.as_bytes())) };
-    assert_ne!(kind, BlitterKind::INVALID, "{name}");
-}
-
-/// Bind a build of the blitters with or without the optional ones.
-#[expect(unsafe_code, reason = "binds a leaked table")]
-fn bind_blitters(with_opengl: bool, with_sse: bool) {
-    let services = leak(crate::blitter::Services {
-        has_anim_buffer,
-        with_opengl,
-        with_sse,
-        ..crate::blitter::Services::TEST_TABLE
-    });
-    // SAFETY: The table is leaked.
-    unsafe { openttd_rust_blitter_bind(services) };
-}
-
 fn install_tables() {
     install(
         &Services {
             after_blitter_change,
             blitter_autodetected: AUTODETECTED.as_ptr(),
-            font_aa_state,
             select_blitter,
             support8bpp: SUPPORT8BPP.as_ptr().cast(),
             ..table()
@@ -217,7 +185,7 @@ fn grfs_and_fonts_raise_the_depth() {
         assert_eq!(queued(edit), ["queue 8bpp-optimized"]);
     }
 
-    FONT_AA.store(1, Ordering::Relaxed);
+    crate::fontcache::testing::set_global_aa();
     assert_eq!(switch(BASE8, "32bpp-simple").1, ["queue 32bpp-optimized"]);
 }
 
@@ -231,9 +199,12 @@ fn a_chosen_or_null_blitter_stays() {
 
 /// The caches a change of the blitter clears, in the original's order. `GfxClearSpriteCache` clears
 /// the system sprites too.
-const CLEARED: [&str; 4] = [
+const CLEARED: [&str; 7] = [
     "clear_system_sprites",
-    "clear_font_caches",
+    "reset layout medium",
+    "reset layout small",
+    "reset layout large",
+    "reset layout mono",
     "clear_system_sprites",
     "reinit_all_windows",
 ];

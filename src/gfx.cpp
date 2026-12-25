@@ -48,7 +48,6 @@ bool _screen_disable_anim = false;   ///< Disable palette animation (important f
 std::atomic<bool> _exit_game;
 GameSessionStats _game_session_stats; ///< Statistics about the current session.
 
-static uint8_t _stringwidth_table[FS_END][224]; ///< Cache containing width of often used characters. @see GetCharacterWidth()
 DrawPixelInfo *_cur_dpi;
 
 static void GfxMainBlitterViewport(const Sprite *sprite, int x, int y, BlitterMode mode, const SubSprite *sub = nullptr, SpriteID sprite_id = SPR_CURSOR_MOUSE);
@@ -1245,72 +1244,6 @@ static void GfxMainBlitterViewport(const Sprite *sprite, int x, int y, BlitterMo
 static void GfxMainBlitter(const Sprite *sprite, int x, int y, BlitterMode mode, const SubSprite *sub, SpriteID sprite_id, ZoomLevel zoom)
 {
 	GfxBlitter<1, true>(sprite, x, y, mode, sub, sprite_id, zoom);
-}
-
-/**
- * Initialize _stringwidth_table cache for the specified font sizes.
- * @param fontsizes Font sizes to initialise.
- */
-void LoadStringWidthTable(FontSizes fontsizes)
-{
-	FontCache::ClearFontCaches(fontsizes);
-
-	for (FontSize fs : fontsizes) {
-		for (uint i = 0; i != 224; i++) {
-			_stringwidth_table[fs][i] = GetGlyphWidth(fs, i + 32);
-		}
-	}
-}
-
-/**
- * Return width of character glyph.
- * @param size  Font of the character
- * @param key   Character code glyph
- * @return Width of the character glyph
- */
-uint8_t GetCharacterWidth(FontSize size, char32_t key)
-{
-	/* Use _stringwidth_table cache if possible */
-	if (key >= 32 && key < 256) return _stringwidth_table[size][key - 32];
-
-	return GetGlyphWidth(size, key);
-}
-
-/**
- * Return the maximum width of single digit.
- * @param size  Font of the digit
- * @return Width of the digit.
- */
-uint8_t GetDigitWidth(FontSize size)
-{
-	uint8_t width = 0;
-	for (char c = '0'; c <= '9'; c++) {
-		width = std::max(GetCharacterWidth(size, c), width);
-	}
-	return width;
-}
-
-/**
- * Determine the broadest digits for guessing the maximum width of a n-digit number.
- * @param size Font of the digit
- * @returns Broadest digits, first which is not 0 (use this digit as first digit for numbers with more than one
- *          digit.), second including 0 (use this digit for all digits, except the first one; or for numbers with
- *          only one digit.)
- */
-std::pair<uint8_t, uint8_t> GetBroadestDigit(FontSize size)
-{
-	uint8_t front = 0;
-	uint8_t next = 0;
-	int width = -1;
-	for (char c = '9'; c >= '0'; c--) {
-		int w = GetCharacterWidth(size, c);
-		if (w <= width) continue;
-
-		width = w;
-		next = c - '0';
-		if (c != '0') front = c - '0';
-	}
-	return {front, next};
 }
 
 void ScreenSizeChanged()

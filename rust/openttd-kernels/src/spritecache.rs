@@ -100,6 +100,7 @@ impl SpriteData {
     }
 
     /// The sprite in the data, which lives as long as this does.
+    #[cfg(feature = "freetype")]
     pub(crate) const fn sprite(&self) -> *const Sprite {
         self.0.cast_const().cast()
     }
@@ -1248,6 +1249,7 @@ impl CacheAllocation {
 
 /// `BlitterFactory::GetCurrentBlitter()->Encode(sprite_type, sprite, allocator)` with a
 /// `UniquePtrSpriteAllocator`, whose data this returns.
+#[cfg(feature = "freetype")]
 pub(crate) fn encode_sprite(sprite_type: SpriteType, sprite: &SpriteCollection) -> SpriteData {
     let mut allocation = CacheAllocation::NONE;
     let kind = get_current_blitter().expect("a blitter is selected before a glyph is made");
