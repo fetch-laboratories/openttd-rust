@@ -101,6 +101,14 @@ crate::enum_type::impl_underlying!(TextColour, u16; to_underlying, #[cfg(test)] 
 impl TextColour {
     /// `TC_SILVER`.
     pub const TC_SILVER: Self = Self(0x01);
+    /// `TC_RED`.
+    pub const TC_RED: Self = Self(0x03);
+    /// `TC_LIGHT_BROWN`.
+    pub const TC_LIGHT_BROWN: Self = Self(0x05);
+    /// `TC_GREEN`.
+    pub const TC_GREEN: Self = Self(0x07);
+    /// `TC_YELLOW`.
+    pub const TC_YELLOW: Self = Self(0x08);
     /// `TC_WHITE`.
     pub const TC_WHITE: Self = Self(0x0C);
     /// `TC_LIGHT_BLUE`.

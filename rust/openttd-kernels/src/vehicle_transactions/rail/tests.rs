@@ -156,21 +156,17 @@ fn context(version: u8) -> Ctx {
 #[expect(unsafe_code, reason = "reads the test's own caches")]
 fn the_attachment_callback_allows_or_names_its_error() {
     crate::newgrf_commons::callback_tests::with_config(GRFID, GRFBugs::EMPTY, || {
-        let services = crate::newgrf_text::test_services();
         crate::newgrf_text::clean_up_strings();
         let add = |stringid, text: &[u8]| {
-            add_grf_string(
-                &services,
-                &AddGRFString {
-                    grfid: GRFID,
-                    stringid,
-                    langid_to_add: 0x7F,
-                    new_scheme: true,
-                    allow_newlines: false,
-                    text_to_add: text,
-                    def_string: STR_UNDEFINED,
-                },
-            )
+            add_grf_string(&AddGRFString {
+                grfid: GRFID,
+                stringid,
+                langid_to_add: 0x7F,
+                new_scheme: true,
+                allow_newlines: false,
+                text_to_add: text,
+                def_string: STR_UNDEFINED,
+            })
         };
         let text = add(GRFStringID::GRFSTR_MISC_GRF_TEXT, b"attachment text");
         let register = add(GRFStringID::from_base(REGISTER_TEXT), b"register text");

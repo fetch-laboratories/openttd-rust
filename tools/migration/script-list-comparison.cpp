@@ -27,17 +27,20 @@ void Squirrel::DecreaseOps(HSQUIRRELVM vm, int amount) { charges.push_back(amoun
 [[noreturn]] void AssertFailedError(std::string_view, const std::source_location) { throw std::runtime_error("assertion"); }
 [[noreturn]] void FatalErrorI(const std::string &) { throw std::runtime_error("fatal"); }
 static std::vector<std::string> diagnostics;
-int _debug_script_level = 9;
 void DebugPrint(std::string_view category, int level, std::string &&message) { diagnostics.push_back(fmt::format("{}:{}:{}", category, level, message)); }
 #ifdef WITH_RUST
-/* The Rust ScriptList::Next and IsEnd print their level-0 script diagnostics through this
- * binding; a level-0 message reads no level, and nothing here calls GrfMsg. */
-static const OpenTTDDebugServices rust_debug_services{
-	.grf_msg = [](int, const char *, size_t) noexcept { std::abort(); },
-	.print = [](const char *category, size_t category_size, int level, const char *message, size_t size) noexcept { DebugPrint({category, category_size}, level, std::string(message, size)); },
-	.script = &_debug_script_level,
-};
-[[maybe_unused]] static const bool rust_debug_bound = (openttd_rust_debug_bind(&rust_debug_services), true);
+/* The Rust ScriptList::Next and IsEnd print their level-0 script diagnostics through Rust's own
+ * print function, which this replaces. */
+extern "C" OpenTTDDebugPrint *openttd_test_debug_print_exchange(OpenTTDDebugPrint *print);
+extern "C" int _debug_script_level;
+static void RustDebugPrint(OpenTTDByteSpan category, int level, OpenTTDByteSpan message) noexcept
+{
+	auto text = [](OpenTTDByteSpan span) { return std::string(reinterpret_cast<const char *>(span.data), span.size); };
+	DebugPrint(text(category), level, text(message));
+}
+[[maybe_unused]] static const bool rust_debug_bound = (_debug_script_level = 9, openttd_test_debug_print_exchange(RustDebugPrint), true);
+#else
+int _debug_script_level = 9;
 #endif
 static void Require(bool valid) { if (!valid) throw std::runtime_error("fixture requirement"); }
 class TestList : public ScriptList {

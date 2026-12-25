@@ -14,6 +14,7 @@
 #include "textfile_type.h"
 #include "textfile_gui.h"
 #include "rust/base_media_ffi.h"
+#include "rust/string_services.h"
 
 /**
  * Information about a single base set. Rust makes and owns it, and never frees it.

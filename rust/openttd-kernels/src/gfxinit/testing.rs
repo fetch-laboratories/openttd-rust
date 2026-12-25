@@ -52,9 +52,9 @@ extern "C" fn show_info(message: ByteSpan) {
 extern "C" fn no_font_aa() -> u8 {
     0
 }
-/// `StrNaturalCompare` of names without numbers.
-extern "C" fn str_natural_compare(s1: ByteSpan, s2: ByteSpan) -> i32 {
-    text(s1).cmp(&text(s2)) as i32
+/// The answer of an operating system without a comparison of its own.
+extern "C" fn os_string_compare(_: ByteSpan, _: ByteSpan) -> i32 {
+    0
 }
 
 static GRF: ServiceSlot<crate::newgrf_loading::Services> = ServiceSlot::null();
@@ -74,7 +74,6 @@ pub(crate) fn table() -> Services {
         queue_real_change_blitter,
         reinit_all_windows,
         show_info,
-        str_natural_compare,
         ..Services::TEST_TABLE
     }
 }
@@ -84,6 +83,7 @@ static DEFAULT_PALETTE: u8 = 1;
 
 /// Bind `services` for the test's process, over a loader's table that `edit` completes and a
 /// shared table with `shared`'s entries and `settings`.
+#[expect(unsafe_code, reason = "binds a leaked table")]
 pub(crate) fn install(
     services: &Services,
     shared: &crate::services::Services,
@@ -103,6 +103,13 @@ pub(crate) fn install(
     let mut table = crate::newgrf_loading::table_with_engine(leak(engine));
     edit(&mut table);
     GRF.exchange(leak(table));
+    // SAFETY: The table is leaked.
+    unsafe {
+        crate::string_func::openttd_rust_string_bind(leak(crate::string_func::Services {
+            os_string_compare,
+            ..crate::string_func::Services::TEST_TABLE
+        }));
+    }
     super::SERVICES.exchange(leak(Services { grf, ..*services }));
 }
 

@@ -76,8 +76,6 @@ crate::abi::service_table! {
         pub select_blitter: extern "C" fn(ByteSpan) -> u8,
         /// `ShowInfoI(message)`.
         pub show_info: extern "C" fn(ByteSpan),
-        /// `StrNaturalCompare(s1, s2)`.
-        pub str_natural_compare: extern "C" fn(ByteSpan, ByteSpan) -> i32,
         /// `_support8bpp`.
         pub support8bpp: *const Support8bpp,
         /// `UpdateCursorSize`.

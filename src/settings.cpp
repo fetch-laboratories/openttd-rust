@@ -611,7 +611,12 @@ void StringSettingDesc::MakeValueValid(std::string &str) const
  */
 void StringSettingDesc::Write(const void *object, std::string_view str) const
 {
-	reinterpret_cast<std::string *>(GetVariableAddress(object, this->save))->assign(str);
+	void *address = GetVariableAddress(object, this->save);
+	if (this->save.cmd == SL_RUSTSTR) {
+		RustBytesAssign(*static_cast<RustVector<uint8_t> *>(address), str);
+	} else {
+		static_cast<std::string *>(address)->assign(str);
+	}
 }
 
 /**
@@ -619,9 +624,11 @@ void StringSettingDesc::Write(const void *object, std::string_view str) const
  * @param object The object the setting is to be saved in.
  * @return The value of the saved string.
  */
-const std::string &StringSettingDesc::Read(const void *object) const
+std::string_view StringSettingDesc::Read(const void *object) const
 {
-	return *reinterpret_cast<std::string *>(GetVariableAddress(object, this->save));
+	const void *address = GetVariableAddress(object, this->save);
+	if (this->save.cmd == SL_RUSTSTR) return RustBytesView(*static_cast<const RustVector<uint8_t> *>(address));
+	return *static_cast<const std::string *>(address);
 }
 
 /**
@@ -786,13 +793,13 @@ void IntSettingDesc::ResetToDefault(void *object) const
 
 std::string StringSettingDesc::FormatValue(const void *object) const
 {
-	const std::string &str = this->Read(object);
+	std::string_view str = this->Read(object);
 	switch (GetVarMemType(this->save.conv)) {
-		case SLE_VAR_STR: return str;
+		case SLE_VAR_STR: return std::string{str};
 
 		case SLE_VAR_STRQ:
 			if (str.empty()) {
-				return str;
+				return {};
 			}
 			return fmt::format("\"{}\"", str);
 
@@ -806,13 +813,13 @@ bool StringSettingDesc::IsSameValue(const IniItem *item, void *object) const
 	 * so those values are always different in the parsed ini item than they should be. */
 	if (GetVarMemType(this->save.conv) == SLE_VAR_STRQ) return false;
 
-	const std::string &str = this->Read(object);
+	std::string_view str = this->Read(object);
 	return item->Value()->compare(str) == 0;
 }
 
 bool StringSettingDesc::IsDefaultValue(void *object) const
 {
-	const std::string &str = this->Read(object);
+	std::string_view str = this->Read(object);
 	return this->def == str;
 }
 

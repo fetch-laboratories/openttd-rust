@@ -336,6 +336,14 @@ pub(crate) fn sprite_exists(id: SpriteID) -> bool {
     })
 }
 
+/// `GetSpriteLocalID`: get the GRF-local sprite id of a given sprite.
+pub(crate) fn get_sprite_local_id(sprite: SpriteID) -> u32 {
+    if !sprite_exists(sprite) {
+        return 0;
+    }
+    with_entry(sprite, |sc| sc.id)
+}
+
 /// `GetSpriteCountForFile`: count the sprites which originate from a specific file, by its name, in
 /// a range of `SpriteID`s.
 pub(crate) fn get_sprite_count_for_file(
@@ -1388,14 +1396,11 @@ pub extern "C" fn openttd_rust_get_origin_file(sprite: SpriteID) -> *mut SpriteF
     with_entry(sprite, |sc| sc.file)
 }
 
-/// `GetSpriteLocalID`: get the GRF-local sprite id of a given sprite.
+/// [`get_sprite_local_id`] for C++.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export")]
 pub extern "C" fn openttd_rust_get_sprite_local_id(sprite: SpriteID) -> u32 {
-    if !sprite_exists(sprite) {
-        return 0;
-    }
-    with_entry(sprite, |sc| sc.id)
+    get_sprite_local_id(sprite)
 }
 
 /// [`get_max_sprite_id`] for C++.

@@ -31,7 +31,7 @@
 #include "station_kdtree.h"
 #include "town_kdtree.h"
 #include "viewport_kdtree.h"
-#include "newgrf_profiling.h"
+#include "rust/console_ffi.h"
 #include "rust/crypto_ffi.h"
 #include "saveload/saveload_internal.h"
 
@@ -102,7 +102,7 @@ void InitializeGame(uint size_x, uint size_y, bool reset_date, bool reset_settin
 	_thd.redsq = INVALID_TILE;
 	if (reset_settings) MakeNewgameSettingsLive();
 
-	_newgrf_profilers.clear();
+	openttd_rust_newgrf_profilers_clear();
 
 	if (reset_date) {
 		TimerGameCalendar::Date new_date = TimerGameCalendar::ConvertYMDToDate(_settings_game.game_creation.starting_year, 0, 1);

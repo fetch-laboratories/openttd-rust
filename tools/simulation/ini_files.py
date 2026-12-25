@@ -8,7 +8,8 @@ the first wrote. A last case ends a file inside a tar without a newline.
 
 import re
 import subprocess
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import core, files
@@ -106,6 +107,25 @@ class Case:
     expects: tuple[tuple[str, bytes], ...]
     # What it must report in that start.
     reports: tuple[str, ...] = ()
+    env: Mapping[str, str] = field(default_factory=dict)
+
+
+# Where the game looks for the locale; a start has only the case's own.
+LOCALE = ("LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG")
+# The custom currency's texts keep their spaces, inner quotes and characters.
+CURRENCY = (
+    b'[currency]\nrate = 5\nseparator = " "\nto_euro = 2005\n'
+    b'prefix = "\xe2\x82\xac "inner" "\nsuffix = " cr\xc3\xa9dits"\n'
+)
+
+
+def language(
+    name: str, expected: str, files: dict[str, bytes] | None = None, **env: str
+) -> Case:
+    """A start in the locale `env` that must choose the pack `expected`. Each locale is one
+    that a single pack matches: among several the last in the directory's order wins."""
+    chosen = ("openttd.cfg", f"\nlanguage = {expected}.lng\n".encode())
+    return Case(f"language-{name}", files or {}, (chosen,), env=env)
 
 
 CASES = (
@@ -146,6 +166,26 @@ CASES = (
         ),
     ),
     Case("empty", {}, (("openttd.cfg", b"\n[misc]\n"),)),
+    Case(
+        "currency",
+        {"openttd.cfg": CURRENCY},
+        (("openttd.cfg", CURRENCY),),
+    ),
+    language(
+        "configured",
+        "german",
+        {"openttd.cfg": b"[misc]\nlanguage = german.lng\n"},
+        LANGUAGE="fr_FR",
+    ),
+    language("first", "french", LANGUAGE="fr_FR", LC_ALL="de_DE", LANG="nl_NL"),
+    language("lc-all", "dutch", LC_ALL="nl_NL", LC_MESSAGES="de_DE", LANG="fr_FR"),
+    language("lc-messages", "czech", LC_MESSAGES="cs_CZ.UTF-8", LANG="de_DE"),
+    language("lang", "polish", LANGUAGE="", LC_ALL="", LC_MESSAGES="", LANG="pl_PL"),
+    language("two-letters", "swedish", LANG="sv_FI"),
+    language("no-match", "english", LANG="xx_YY"),
+    language("short", "english", LANG="C"),
+    # More than a quarter of the Chuvash pack is missing.
+    language("unfinished", "english", LANG="cv_RU"),
 )
 
 
@@ -231,12 +271,14 @@ class Games:
     env: dict[str, str]
 
 
-def start(games: Games, role: str, run: Path) -> Observation:
+def start(games: Games, role: str, run: Path, locale: Mapping[str, str]) -> Observation:
     """Reach the title screen, with every folder of the user's below `run`."""
-    environment = games.env | {
+    environment = {key: value for key, value in games.env.items() if key not in LOCALE}
+    environment |= {
         "HOME": str(run),
         "XDG_DATA_HOME": str(run / "data"),
         "XDG_CONFIG_HOME": str(run / "config"),
+        **locale,
     }
     options = ("-snull", "-mnull", "-vnull:ticks=1")
     completed = subprocess.run(
@@ -291,7 +333,8 @@ def run_case(games: Games, case: Case, folder: Path) -> tuple[int, list[str]]:
     size = 0
     for number in ("first", "second"):
         seen = {
-            role: start(games, role, folder / case.name / role) for role in core.ROLES
+            role: start(games, role, folder / case.name / role, case.env)
+            for role in core.ROLES
         }
         written = seen["reference"].files
         where = f"{case.name}, {number} start"

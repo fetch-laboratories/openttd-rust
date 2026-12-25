@@ -65,6 +65,8 @@ impl Subdirectory {
     pub const BASESET_DIR: Self = Self(7);
     /// Subdirectory for all `NewGRFs`
     pub const NEWGRF_DIR: Self = Self(8);
+    /// Subdirectory for all translation files
+    pub const LANG_DIR: Self = Self(9);
     /// Subdirectory for all AI files
     pub const AI_DIR: Self = Self(10);
     /// Subdirectory for all AI libraries

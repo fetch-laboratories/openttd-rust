@@ -341,7 +341,7 @@ struct StringSettingDesc : SettingDesc {
 	bool IsSameValue(const IniItem *item, void *object) const override;
 	bool IsDefaultValue(void *object) const override;
 	void ResetToDefault(void *object) const override;
-	const std::string &Read(const void *object) const;
+	std::string_view Read(const void *object) const;
 
 private:
 	void MakeValueValid(std::string &str) const;

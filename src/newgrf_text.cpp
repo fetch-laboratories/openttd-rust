@@ -18,7 +18,7 @@
 #include "stdafx.h"
 
 #include "debug.h"
-#include "rust/newgrf_text_table.h"
+#include "rust/newgrf_text_ffi.h"
 #include "rust/services_ffi.h"
 #include "newgrf.h"
 #include "strings_internal.h"
@@ -28,7 +28,6 @@
 #include "string_func.h"
 #include "timer/timer_game_calendar.h"
 #include "debug.h"
-#include "language.h"
 #include <ranges>
 
 #include "table/strings.h"
@@ -49,15 +48,6 @@ static_assert(SCC_SET_CASE == 0xE040 && SCC_SHIP == 0xE2B8 && SCC_SILVER == 0xE0
 static_assert(SCC_SUPERSCRIPT_M1 == 0xE2B9 && SCC_SWITCH_CASE == 0xE041 && SCC_TINYFONT == 0xE005 && SCC_TOWN == 0xE29B && SCC_TRAIN == 0xE2B4);
 static_assert(SCC_UP_ARROW == 0xE2A0 && SCC_WHITE == 0xE04E && SCC_YELLOW == 0xE04A);
 
-const OpenTTDGrfTextServices &GetRustGrfTextServices() noexcept
-{
-	static const OpenTTDGrfTextServices services{
-		.num_cases = []() noexcept { return _current_language->num_cases; },
-		.num_genders = []() noexcept { return _current_language->num_genders; },
-	};
-	return services;
-}
-
 /**
  * Used when setting an object's property to map to the GRF's strings
  * while taking in consideration the "drift" between TTDPatch string system and OpenTTD's one
@@ -75,7 +65,7 @@ static_assert(TEXT_TAB_NEWGRF_START == 64 && TAB_SIZE_BITS == 11 && TAB_SIZE_NEW
 std::string TranslateTTDPatchCodes(uint32_t grfid, uint8_t language_id, bool allow_newlines, std::string_view str, StringControlCode byte80)
 {
 	std::string result;
-	openttd_rust_grf_text_translate(&GetRustGrfTextServices(), grfid, language_id, allow_newlines, reinterpret_cast<const uint8_t *>(str.data()), str.size(), byte80, &result, [](void *output, const uint8_t *data, size_t size) noexcept { static_cast<std::string *>(output)->assign(reinterpret_cast<const char *>(data), size); });
+	openttd_rust_grf_text_translate(grfid, language_id, allow_newlines, reinterpret_cast<const uint8_t *>(str.data()), str.size(), byte80, &result, [](void *output, const uint8_t *data, size_t size) noexcept { static_cast<std::string *>(output)->assign(reinterpret_cast<const char *>(data), size); });
 	return result;
 }
 

@@ -18,7 +18,7 @@ pub const TEXT_TAB_END: u8 = 32;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TextDirection(u8);
-crate::impl_underlying!(TextDirection, u8; to_underlying);
+crate::impl_underlying!(TextDirection, u8; from_underlying, to_underlying);
 
 impl TextDirection {
     /// Text is written left-to-right by default

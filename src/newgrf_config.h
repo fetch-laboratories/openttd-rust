@@ -107,6 +107,7 @@ static constexpr uint8_t GRF_CONFIG_MAX_NUM_PARAMS = 0x80;
 #include "rust/rust_vector.h"
 #include "rust/owned_bytes.h"
 #include "rust/string_services.h"
+#include "rust/string_sink_ffi.h"
 #include "abi-record-newgrf_config.h"
 
 /** A list of owned configs, a std::vector<std::unique_ptr<GRFConfig>> in the original. */
