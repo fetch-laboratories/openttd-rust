@@ -387,7 +387,7 @@ pub(crate) fn add_badge_to_airport_tile_specs(file: GRFFileRef<'_>, badge: Badge
 /// `AirportSpec::specs`: the specs of the airports.
 static SPECS: GameState<[AirportSpec; AirportTypes::NUM_AIRPORTS.to_underlying() as usize]> =
     GameState::new([AirportSpec::DEFAULT; AirportTypes::NUM_AIRPORTS.to_underlying() as usize]);
-/// `_dummy_airport_spec`: the dummy airport.
+/// `AirportSpec::dummy`: the dummy airport.
 static DUMMY: GameState<AirportSpec> = GameState::new(DUMMY_AIRPORT_SPEC);
 /// `AirportTileSpec::tiles`: the specs of the airport tiles.
 static TILES: GameState<[AirportTileSpec; NUM_AIRPORTTILES as usize]> =
@@ -413,32 +413,30 @@ pub extern "C" fn openttd_rust_airport_tile_specs() -> *mut AirportTileSpec {
     TILES.get().cast()
 }
 
-/// The airport table, which C++ fills.
-#[repr(C)]
-pub struct Services {
-    /// `AirportResolverObject::town_scope` of a C++ object: its scope, or null.
-    existing_town: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
-    /// `AirportResolverObject::town_scope.emplace(*this, t, readonly)` of a C++ object.
-    make_town: unsafe extern "C" fn(*mut c_void, *mut Town, bool) -> *mut c_void,
-    /// The shared table.
-    shared: *const crate::services::Services,
-    /// The persistent storage table.
-    storage: *const crate::newgrf_storage::Services,
-    /// The vehicle table.
-    pub(crate) vehicles: *const crate::vehicle::VehicleServices,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The airport table, which C++ fills.
+    "OpenTTDAirportResolverServices" ["airport_resolver_services"] => pub struct Services {
+        /// `AirportResolverObject::town_scope` of a C++ object: its scope, or null.
+        pub existing_town: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
+        /// `AirportResolverObject::town_scope.emplace(*this, t, readonly)` of a C++ object.
+        pub make_town: unsafe extern "C" fn(*mut c_void, *mut Town, bool) -> *mut c_void,
+        /// The shared table.
+        pub shared: *const crate::services::Services,
+        /// The persistent storage table.
+        pub storage: *const crate::newgrf_storage::Services,
+        /// The vehicle table.
+        pub vehicles: *const crate::vehicle::VehicleServices,
+    }
 }
 static REGISTRY: GameState<*const Services> = GameState::new(ptr::null());
 #[cfg(test)]
 impl Services {
     /// A table whose only reachable entry is `shared`, the shared table.
     pub(crate) const fn with_shared(shared: *const crate::services::Services) -> Self {
-        use crate::test_tables::{unreachable1, unreachable3};
         Self {
-            existing_town: unreachable1,
-            make_town: unreachable3,
             shared,
-            storage: ptr::null(),
-            vehicles: ptr::null(),
+            ..Self::TEST_TABLE
         }
     }
 }
@@ -1756,13 +1754,6 @@ crate::abi::layouts! {
     fn abi_layout;
     "AirportTileTable" ["airport_spec"] => AirportTileTable { ti, gfx };
     "HangarTileTable" ["airport_spec"] => HangarTileTable { ti, dir, hangar_num };
-    "OpenTTDAirportResolverServices" ["probe"] => Services {
-        existing_town,
-        make_town,
-        shared,
-        storage,
-        vehicles,
-    };
 }
 
 /// `CanVehicleUseStation`, for the C++ facade, by engine.

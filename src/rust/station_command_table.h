@@ -2,44 +2,7 @@
 /** @file station_command_table.h The station command service table C++ fills for Rust; only the C++ that fills or calls it includes this header. */
 #ifndef RUST_STATION_COMMAND_TABLE_H
 #define RUST_STATION_COMMAND_TABLE_H
-#include "service_defaults.hpp"
 #include "station_command_ffi.h"
-/* Each pointer is borrowed synchronously under the game-state mutex. Specs and
- * bridge tables remain native and immutable during the entry. No reference to
- * station/map storage survives a callback. All leaves are direct noexcept calls;
- * nested commands may reenter Rust. Ordinary play cannot unwind these services. */
-struct OpenTTDStationCommandServices {
-	const OpenTTDSharedServices *shared;
-	const OpenTTDStationServices *station;
-	const OpenTTDRailCommandServices *rail;
-	const OpenTTDCommandCostServices *cost;
-	const OpenTTDCommandServices *command;
-	uint8_t (*spread)() noexcept OPENTTD_SERVICE_DEFAULT(spread);
-	OpenTTDStationBridgeInfo (*default_bridge_info)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(default_bridge_info);
-	const OpenTTDStationLinks *links;
-	void (*virtual_coord)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(virtual_coord);
-	void (*catchment_dirty)() noexcept OPENTTD_SERVICE_DEFAULT(catchment_dirty);
-	OpenTTDBaseStation *(*new_station)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(new_station);
-	const OpenTTDStationLifecycleServices *lifecycle;
-	bool (*distant_join)() noexcept OPENTTD_SERVICE_DEFAULT(distant_join);
-	const OpenTTDTrainServices *train;
-	void (*close_station_inspect)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(close_station_inspect);
-
-	void (*orders_dirty)() noexcept OPENTTD_SERVICE_DEFAULT(orders_dirty);
-	const OpenTTDVehicleServices *vehicle;
-	bool (*stop_on_town_road)() noexcept OPENTTD_SERVICE_DEFAULT(stop_on_town_road);
-	bool (*stop_on_competitor_road)() noexcept OPENTTD_SERVICE_DEFAULT(stop_on_competitor_road);
-
-	void (*close_stop_inspect)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(close_stop_inspect);
-	const OpenTTDAircraftLeaves *aircraft;
-	const OpenTTDAirportResolverServices *airport_runtime;
-
-	void (*town_view_dirty)(const Town *) noexcept OPENTTD_SERVICE_DEFAULT(town_view_dirty);
-	void (*station_list_classes_invalidate)() noexcept OPENTTD_SERVICE_DEFAULT(station_list_classes_invalidate);
-	OpenTTDBaseStation *(*new_waypoint)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(new_waypoint);
-	/* The same allocations at a free index, for loading saves. */
-	OpenTTDBaseStation *(*new_station_at)(uint16_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(new_station_at);
-	OpenTTDBaseStation *(*new_waypoint_at)(uint16_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(new_waypoint_at);
-
-};
+#include "service_defaults.hpp"
+#include "abi-table-station_command.h"
 #endif /* RUST_STATION_COMMAND_TABLE_H */

@@ -333,21 +333,24 @@ fn set_rotor_state(u: VehicleRef, state: HelicopterRotorStates) {
     crate::raw_field::write_field!(u.aircraft_state(), state, state.0);
 }
 
-/// The C++ leaves of the aircraft controller: shared operations.
-#[repr(C)]
-pub struct Leaves {
-    /// The depot command's services, for `CMD_SEND_VEHICLE_TO_DEPOT`.
-    pub mass: *const crate::vehicle_transactions::mass::Services,
-    /// `GetRotorImage` into the rotor's sprite.
-    pub rotor_image: unsafe extern "C" fn(Vehicle),
-    /// `GetRotorImage`; true when the rotor's sprite is unchanged.
-    pub rotor_image_if_changed: unsafe extern "C" fn(Vehicle) -> bool,
-    pub shared: *const Services,
-    /// `GetRotorImage` into a new rotor sprite.
-    pub update_rotor_image: unsafe extern "C" fn(Vehicle),
-    pub vehicle: *const VehicleServices,
-    /// `v->UpdateViewport(true, false)`.
-    pub viewport: unsafe extern "C" fn(Vehicle),
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The C++ leaves of the aircraft controller: shared operations. The table is immutable and
+    /// lives for the process.
+    "OpenTTDAircraftLeaves" ["aircraft"] => pub struct Leaves {
+        /// The depot command's services, for `CMD_SEND_VEHICLE_TO_DEPOT`.
+        pub mass: *const crate::vehicle_transactions::mass::Services,
+        /// `GetRotorImage` into the rotor's sprite.
+        pub rotor_image: unsafe extern "C" fn(Vehicle),
+        /// `GetRotorImage`; true when the rotor's sprite is unchanged.
+        pub rotor_image_if_changed: unsafe extern "C" fn(Vehicle) -> bool,
+        pub shared: *const Services,
+        /// `GetRotorImage` into a new rotor sprite.
+        pub update_rotor_image: unsafe extern "C" fn(Vehicle),
+        pub vehicle: *const VehicleServices,
+        /// `v->UpdateViewport(true, false)`.
+        pub viewport: unsafe extern "C" fn(Vehicle),
+    }
 }
 
 /// The tables and entry-local map descriptor the helpers share.
@@ -3298,15 +3301,6 @@ pub(crate) fn release_aircraft_airport_blocks(leaves: &Leaves, id: Vehicle) {
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDAircraftLeaves" ["probe"] => Leaves {
-        mass,
-        rotor_image,
-        rotor_image_if_changed,
-        shared,
-        update_rotor_image,
-        vehicle,
-        viewport,
-    };
     "OpenTTDAircraftVehicle" ["probe"] => Vehicle {
         handle,
         state,

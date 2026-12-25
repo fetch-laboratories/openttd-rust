@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 /** @file aircraft_adapter.hpp Canonical pool observations and direct shared leaves. */
-#include "aircraft_ffi.h"
+#include "aircraft_table.h"
 #include "vehicle_services.h"
 #include "engine_services.h"
 #include "services_station.h"

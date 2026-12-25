@@ -259,38 +259,42 @@ pub struct AirportTile {
     pub tile: TileIndex,
     pub gfx: crate::station_map::StationGfx,
 }
-#[repr(C)]
-pub struct CommandServicesTable {
-    pub shared: *const Services,
-    pub station: *const World,
-    pub rail: *const RailCommandServices,
-    pub cost: *const CommandCostServices,
-    pub command: *const CommandServices,
-    pub spread: extern "C" fn() -> u8,
-    pub default_bridge_info: extern "C" fn(u8) -> BridgeSpan,
-    pub links: *const crate::station_service::Links,
-    pub virtual_coord: extern "C" fn(*mut BaseStation),
-    pub catchment_dirty: extern "C" fn(),
-    pub new_station: extern "C" fn(u32) -> *mut BaseStation,
-    pub lifecycle: *const crate::station_lifecycle::Services,
-    pub distant_join: extern "C" fn() -> bool,
-    pub train: *const crate::train::Leaves,
-    pub close_station_inspect: extern "C" fn(u32),
-    pub orders_dirty: extern "C" fn(),
-    pub vehicle: *const crate::vehicle::VehicleServices,
-    pub stop_on_town_road: extern "C" fn() -> bool,
-    pub stop_on_competitor_road: extern "C" fn() -> bool,
-
-    pub close_stop_inspect: extern "C" fn(u32),
-    pub aircraft: *const crate::aircraft::Leaves,
-    pub airport_runtime: *const crate::newgrf_airport::Services,
-
-    pub town_view_dirty: extern "C" fn(*const crate::town::Town),
-    pub station_list_classes_invalidate: extern "C" fn(),
-    pub new_waypoint: extern "C" fn(u32) -> *mut BaseStation,
-    // The same allocations at a free index, for loading saves.
-    pub new_station_at: extern "C" fn(StationID, TileIndex) -> *mut BaseStation,
-    pub new_waypoint_at: extern "C" fn(StationID, TileIndex) -> *mut BaseStation,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The station command table. Each pointer is borrowed synchronously under the game-state
+    /// mutex. Specs and bridge tables stay native and immutable during the entry, and no reference
+    /// to station or map storage survives a callback: a nested command may reenter Rust.
+    "OpenTTDStationCommandServices" ["station_command"] => pub struct CommandServicesTable {
+        pub aircraft: *const crate::aircraft::Leaves,
+        pub airport_runtime: *const crate::newgrf_airport::Services,
+        pub catchment_dirty: extern "C" fn(),
+        pub close_station_inspect: extern "C" fn(u32),
+        pub close_stop_inspect: extern "C" fn(u32),
+        pub command: *const CommandServices,
+        pub cost: *const CommandCostServices,
+        pub default_bridge_info: extern "C" fn(u8) -> BridgeSpan,
+        pub distant_join: extern "C" fn() -> bool,
+        pub lifecycle: *const crate::station_lifecycle::Services,
+        pub links: *const crate::station_service::Links,
+        pub new_station: extern "C" fn(u32) -> *mut BaseStation,
+        /// `new_station` at a free index, for loading saves.
+        pub new_station_at: extern "C" fn(StationID, TileIndex) -> *mut BaseStation,
+        pub new_waypoint: extern "C" fn(u32) -> *mut BaseStation,
+        /// `new_waypoint` at a free index, for loading saves.
+        pub new_waypoint_at: extern "C" fn(StationID, TileIndex) -> *mut BaseStation,
+        pub orders_dirty: extern "C" fn(),
+        pub rail: *const RailCommandServices,
+        pub shared: *const Services,
+        pub spread: extern "C" fn() -> u8,
+        pub station: *const World,
+        pub station_list_classes_invalidate: extern "C" fn(),
+        pub stop_on_competitor_road: extern "C" fn() -> bool,
+        pub stop_on_town_road: extern "C" fn() -> bool,
+        pub town_view_dirty: extern "C" fn(*const crate::town::Town),
+        pub train: *const crate::train::Leaves,
+        pub vehicle: *const crate::vehicle::VehicleServices,
+        pub virtual_coord: extern "C" fn(*mut BaseStation),
+    }
 }
 // Call-local helper contexts contain the original inputs and live native result
 // slots. Mutable terrain/station scratch is reborrowed for one helper invocation;
@@ -6152,35 +6156,6 @@ impl Ctx<'_> {
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDStationCommandServices" ["probe"] => CommandServicesTable {
-        shared,
-        station,
-        rail,
-        cost,
-        command,
-        spread,
-        default_bridge_info,
-        links,
-        virtual_coord,
-        catchment_dirty,
-        new_station,
-        lifecycle,
-        distant_join,
-        train,
-        close_station_inspect,
-        orders_dirty,
-        vehicle,
-        stop_on_town_road,
-        stop_on_competitor_road,
-        close_stop_inspect,
-        aircraft,
-        airport_runtime,
-        town_view_dirty,
-        station_list_classes_invalidate,
-        new_waypoint,
-        new_station_at,
-        new_waypoint_at,
-    };
     "OpenTTDStationArea" ["probe"] => TileArea {
         tile,
         w,

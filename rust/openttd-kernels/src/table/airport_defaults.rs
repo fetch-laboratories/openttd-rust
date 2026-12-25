@@ -466,7 +466,7 @@ pub(crate) fn origin_airport_specs()
     }
 }
 
-/// `_dummy_airport_spec`.
+/// `AirportSpec::dummy`.
 pub(crate) const DUMMY_AIRPORT_SPEC: AirportSpec = as_generic!(
     AIRPORTFTA_DUMMY,
     NativeVec::new(),

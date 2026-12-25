@@ -394,19 +394,21 @@ pub(crate) unsafe fn tile_is_in_catchment(
 pub(crate) unsafe fn rect_is_empty(st: *mut BaseStation) -> bool {
     unsafe { (*rect(st)).is_empty() }
 }
-/// Typed native services for station catchment. All leaves are direct,
-/// synchronous and noexcept; none unwinds during ordinary play.
-#[repr(C)]
-pub struct CatchmentServices {
-    pub shared: *const Services,
-    pub industry_tile: *const crate::industry::tile::TileServices,
-    pub object: *const crate::objects::ObjectServices,
-    pub town: *const crate::town::Leaves,
-    /// `MoveGoodsToStation`'s station services.
-    pub station: *const crate::station_service::World,
-    /// `MoveGoodsToStation`'s vehicle visit services.
-    pub visits: *const crate::vehicle::visits::Services,
-    pub spread: extern "C" fn() -> u8,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// Typed native services for station catchment. All leaves are direct,
+    /// synchronous and noexcept; none unwinds during ordinary play.
+    "OpenTTDStationCatchmentServices" ["station_catchment"] => pub struct CatchmentServices {
+        pub industry_tile: *const crate::industry::tile::TileServices,
+        pub object: *const crate::objects::ObjectServices,
+        pub shared: *const Services,
+        pub spread: extern "C" fn() -> u8,
+        /// `MoveGoodsToStation`'s station services.
+        pub station: *const crate::station_service::World,
+        pub town: *const crate::town::Leaves,
+        /// `MoveGoodsToStation`'s vehicle visit services.
+        pub visits: *const crate::vehicle::visits::Services,
+    }
 }
 
 /// Immutable tables and map dimensions captured once per synchronous entry.
@@ -1208,15 +1210,6 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDStationRect" ["station_service"] => StationRect { left, top, right, bottom };
     "OpenTTDIndustryListEntry" ["station_service"] => IndustryListEntry { distance, industry, id };
-    "OpenTTDStationCatchmentServices" ["station_service"] => CatchmentServices {
-        shared,
-        industry_tile,
-        object,
-        town,
-        station,
-        visits,
-        spread,
-    };
 }
 
 /// Virtual `BaseStation::GetPlatformLength(TileIndex, DiagDirection)` on
