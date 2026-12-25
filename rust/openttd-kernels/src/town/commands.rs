@@ -1344,7 +1344,6 @@ pub(super) mod fixture {
     ) -> &'static CommandServices {
         let shared = leak(Services {
             road_commands,
-            screen_dirty: tables::noop0,
             ..*shared
         });
         let growth = leak(tables::TOWN_LEAVES);

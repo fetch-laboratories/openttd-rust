@@ -11,18 +11,19 @@
 
 use super::*;
 use crate::game_state::GameState;
-use crate::gfx_type::{PALETTE_ANIM_SIZE, PALETTE_ANIM_START};
+use crate::gfx_func::screen::replace_screen_disable_anim;
+use crate::gfx_type::{DrawPixelInfo, PALETTE_ANIM_SIZE, PALETTE_ANIM_START};
 use crate::landscape_type::LandscapeType;
 use crate::oracle;
 use crate::settings_type::settings_game;
 use crate::spriteloader::{self, CommonPixel, SpriteCollMap, SpriteComponent, SpriteComponents};
 use crate::zoom_func::un_scale_by_zoom;
 use std::collections::HashMap;
-use std::sync::atomic::AtomicBool;
 
 pub(crate) const ORACLE: &str = include_str!("oracle.txt");
 
-static SCREEN: GameState<DrawPixelInfo> = GameState::new(DrawPixelInfo {
+/// The screen of the capture.
+const SCREEN: DrawPixelInfo = DrawPixelInfo {
     dst_ptr: std::ptr::null_mut(),
     left: 0,
     top: 0,
@@ -30,16 +31,12 @@ static SCREEN: GameState<DrawPixelInfo> = GameState::new(DrawPixelInfo {
     height: 30,
     pitch: PITCH,
     zoom: ZoomLevel::Min,
-});
-/// `_screen_disable_anim`.
-static SCREEN_DISABLE_ANIM: AtomicBool = AtomicBool::new(false);
+};
 /// The animation buffer of the video driver, which has none while this is empty.
 static ANIM: GameState<Vec<u8>> = GameState::new(Vec::new());
 static TABLE: GameState<Services> = GameState::new(Services {
     get_anim_buffer: driver_anim_buffer,
     make_dirty,
-    screen: SCREEN.get(),
-    screen_disable_anim: SCREEN_DISABLE_ANIM.as_ptr(),
     ..Services::TEST_TABLE
 });
 /// The areas that the blitter asked the driver to redraw.
@@ -57,7 +54,7 @@ fn load_recolour_sprite(sprite: PaletteID) {
 /// The stand-ins of the state outside the blitters. Each test has a process of its own, and no
 /// reference to one outlives the statement that asks for it.
 mod native {
-    use super::{ANIM, DIRTY, DrawPixelInfo, Palette, SCREEN};
+    use super::{ANIM, DIRTY, DrawPixelInfo, Palette, screen_address};
 
     #[expect(unsafe_code, reason = "one test at a time uses the static")]
     pub(super) fn anim() -> &'static mut Vec<u8> {
@@ -77,7 +74,7 @@ mod native {
     #[expect(unsafe_code, reason = "one test at a time uses the static")]
     pub(super) fn screen() -> &'static mut DrawPixelInfo {
         // SAFETY: The module's contract.
-        unsafe { &mut *SCREEN.get() }
+        unsafe { &mut *screen_address() }
     }
 }
 
@@ -98,6 +95,7 @@ extern "C" fn make_dirty(left: i32, top: i32, width: i32, height: i32) {
 /// palette, in which a colour is looked up by its nearest index.
 fn bind_table() {
     SERVICES.exchange(TABLE.get());
+    *native::screen() = SCREEN;
     MAPPINGS.into_iter().for_each(load_recolour_sprite);
     set_colours(native::cur_palette(), &mut Input::new(4242));
 }
@@ -191,7 +189,7 @@ impl Case {
         let count = pixels.len() / size_of::<Colour>();
         let mut input = Input::new(seed + 1000);
         if self.has_own_anim() {
-            SCREEN_DISABLE_ANIM.store(false, Ordering::Relaxed);
+            replace_screen_disable_anim(false);
             self.blitter.post_resize();
             // This also recolours the screen.
             let buffer = input.bytes(self.screen_size());
@@ -206,7 +204,7 @@ impl Case {
             .take(if has_anim { count } else { 0 })
             .collect();
         }
-        SCREEN_DISABLE_ANIM.store(self.driver == Driver::Disabled, Ordering::Relaxed);
+        replace_screen_disable_anim(self.driver == Driver::Disabled);
     }
 
     /// The bytes of a buffer for the whole screen.
@@ -229,10 +227,10 @@ impl Case {
             ..
         } = *native::screen();
         let mut buffer = vec![0; self.screen_size()];
-        SCREEN_DISABLE_ANIM.store(false, Ordering::Relaxed);
+        replace_screen_disable_anim(false);
         self.blitter
             .copy_to_buffer(dst_ptr, buffer.as_mut_ptr().cast(), width, height);
-        SCREEN_DISABLE_ANIM.store(self.driver == Driver::Disabled, Ordering::Relaxed);
+        replace_screen_disable_anim(self.driver == Driver::Disabled);
         buffer
     }
 
@@ -268,7 +266,7 @@ fn assert_copies_nothing_before_a_resize(blitter: &dyn Blitter) {
     let (mut pixels, mut buffer) = ([1u8; 4], [0x5Au8; 6]);
     let video = pixels.as_mut_ptr().cast::<c_void>();
     native::screen().dst_ptr = video;
-    SCREEN_DISABLE_ANIM.store(false, Ordering::Relaxed);
+    replace_screen_disable_anim(false);
     blitter.copy_to_buffer(video, buffer.as_mut_ptr().cast(), 1, 1);
     assert_eq!(buffer, [0x5A; 6]);
 }
@@ -938,7 +936,7 @@ impl Calls {
         // calls.
         for (name, disable) in [("palette-own", false), ("palette-disabled", true)] {
             let mut screen = Screen::new(self.case, 302);
-            SCREEN_DISABLE_ANIM.store(disable, Ordering::Relaxed);
+            replace_screen_disable_anim(disable);
             let colour = PixelColour { p: 99 };
             blitter.draw_rect(screen.at(1, 1), 5, 4, colour);
             blitter.set_pixel(screen.at(9, 1), 2, 3, colour);

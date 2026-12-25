@@ -138,9 +138,17 @@ pub(super) fn draw_to_screen() {
     unsafe { CUR_DPI.get().write(SCREEN.get()) };
 }
 
+/// Set `_support8bpp`, as the settings do.
+#[cfg(test)]
+#[expect(unsafe_code, reason = "a store to this module's variable")]
+pub(crate) fn set_support8bpp(value: Support8bpp) {
+    // SAFETY: The contract of `gfx_func`.
+    unsafe { SUPPORT8BPP.get().write(value) };
+}
+
 /// Set `_screen_disable_anim` and return its old value.
 #[expect(unsafe_code, reason = "a store to this module's variable")]
-pub(super) fn replace_screen_disable_anim(value: bool) -> bool {
+pub(crate) fn replace_screen_disable_anim(value: bool) -> bool {
     // SAFETY: The contract of `gfx_func`.
     unsafe { SCREEN_DISABLE_ANIM.get().replace(value) }
 }
@@ -261,11 +269,20 @@ impl DirtyBlocks {
     }
 }
 
-/// Take `_invalid_rect` and leave it as [`draw_dirty_blocks`] does, for what observes the marks.
+/// Whether the whole screen was marked since the last call. The rectangle for repaint is left as
+/// [`draw_dirty_blocks`] does, and the blocks stay marked.
 #[cfg(any(test, feature = "native-test-support"))]
-pub(crate) fn replace_invalid_rect() -> Rect {
+pub(crate) fn take_whole_screen_dirty() -> bool {
     let empty = empty_invalid_rect();
-    with_dirty_blocks(|dirty| std::mem::replace(&mut dirty.invalid_rect, empty))
+    let marked = with_dirty_blocks(|dirty| std::mem::replace(&mut dirty.invalid_rect, empty));
+    let (right, bottom) = screen_size();
+    let whole = Rect {
+        left: 0,
+        top: 0,
+        right,
+        bottom,
+    };
+    right > 0 && bottom > 0 && marked == whole
 }
 
 /// `_invalid_rect` when nothing is marked.
@@ -302,8 +319,8 @@ pub(crate) fn gfx_scroll(left: i32, top: i32, width: i32, height: i32, xo: i32, 
     (crate::blitter::services().make_dirty)(area.left, area.top, area.width, area.height);
 }
 
-/// `ScreenSizeChanged`.
-pub(crate) fn screen_size_changed() {
+/// Give the dirty blocks the size of the screen.
+pub(super) fn resize_dirty_blocks() {
     let (width, height) = screen_size();
     with_dirty_blocks(|dirty| {
         dirty.per_row = blocks_in(width, DIRTY_BLOCK_WIDTH);
@@ -319,6 +336,11 @@ pub(crate) fn screen_size_changed() {
             dirty.invalid_rect.bottom = height;
         }
     });
+}
+
+/// `ScreenSizeChanged`.
+pub(crate) fn screen_size_changed() {
+    resize_dirty_blocks();
 
     // screen size changed and the old bitmap is invalid now, so we don't want to undraw it
     cursor().visible.set(false);
@@ -552,6 +574,8 @@ fn adjust_gui_zoom(automatic: bool) -> bool {
     (s.setup_widget_dimensions)();
     (s.update_all_virt_coords)();
 
+    // Adjust all window sizes to match the new zoom level, so that they don't appear
+    // to move around when the application is moved to a screen with different DPI.
     (s.rescale_windows)(u8::from(automatic), old_scale, old_gui_zoom);
 
     true

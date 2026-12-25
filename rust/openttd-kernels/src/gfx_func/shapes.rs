@@ -235,7 +235,8 @@ pub(crate) fn gfx_fill_polygon(shape: &[Point], fill: Fill) {
                 }
                 Fill::Checker(colour) => {
                     // Fill every other pixel, offset such that the sum of filled pixels' X and Y
-                    // coordinates is odd. This creates a checkerboard effect.
+                    // coordinates is odd.
+                    // This creates a checkerboard effect.
                     set_every_other_pixel(blitter, dst, (x1 + y) & 1, x2 - x1, colour);
                 }
             }

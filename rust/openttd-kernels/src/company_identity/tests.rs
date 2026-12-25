@@ -77,6 +77,7 @@ fn bytes(span: ByteSpan) -> Vec<u8> {
 fn text(bytes: &[u8]) -> std::string::String {
     std::string::String::from_utf8_lossy(bytes).into_owned()
 }
+use crate::gfx_func::testing::{take_whole_screen_dirty, watch_screen};
 use crate::test_kit::leak;
 
 extern "C" fn admin_update(c: *mut OpenTTDCompany) {
@@ -87,18 +88,12 @@ extern "C" fn build_owner_legend() {
 }
 /// The colour map the fixture's vehicle holds until `ResetVehicleColourMap`.
 const COLOURED_MAP: crate::gfx_type::PaletteID = 0x305;
+/// Whether `ResetVehicleColourMap` ran on the fixture's vehicle.
 #[expect(unsafe_code, reason = "reads the fixture's live vehicle record")]
-extern "C" fn screen_dirty() {
-    // A reset since the last screen redraw is traced before it, and the colour map seeded
-    // again: `ResetVehicleColourMap` directly precedes `MarkWholeScreenDirty`.
-    if let Some(vehicle) = COLOURED.get() {
-        // SAFETY: The fixture's vehicle lives for the test process.
-        if unsafe { (*vehicle.0.as_ptr()).colourmap } == crate::sprites::PAL_NONE {
-            trace("ResetVehicleColourMap");
-            vehicle.set_colourmap(COLOURED_MAP);
-        }
-    }
-    trace("MarkWholeScreenDirty");
+fn colour_map_was_reset() -> bool {
+    let vehicle = COLOURED.get().expect("the fixture's vehicle");
+    // SAFETY: The fixture's vehicle lives for the test process.
+    unsafe { (*vehicle.0.as_ptr()).colourmap == crate::sprites::PAL_NONE }
 }
 extern "C" fn utf8_length(_: *const u8, size: usize) -> usize {
     size
@@ -218,7 +213,7 @@ fn services(companies: Vec<Record>, current: u8) -> &'static Services {
     TRACE.with(|t| t.borrow_mut().clear());
     set_current_company(CompanyID::from_base(current));
     let mut shared = SHARED;
-    shared.screen_dirty = screen_dirty;
+    watch_screen();
     shared.utf8_length = utf8_length;
     shared.vehicle_pool = VEHICLE_POOL.with_borrow(crate::test_kit::TestVehicles::slot);
     shared.map = crate::map_func::fixture::statics();
@@ -323,10 +318,10 @@ fn rename_president_renames_an_unnamed_company() {
     assert!(result.ok);
     let company = STR_COMPANY_NAME.base();
     let president = STR_PRESIDENT_NAME.base();
+    assert!(take_whole_screen_dirty());
     assert_eq!(
         take_trace(),
         [
-            "MarkWholeScreenDirty".to_owned(),
             "admin 0".to_owned(),
             format!("Event 33 0 S{company}:0"),
             format!("Event 33 0 S{company}:0"),
@@ -334,7 +329,6 @@ fn rename_president_renames_an_unnamed_company() {
                 "InvalidateWindowClassesData {} 1 false",
                 WindowClass::WC_COMPANY.to_underlying()
             ),
-            "MarkWholeScreenDirty".to_owned(),
             "admin 0".to_owned(),
             format!("Event 34 0 S{president}:0"),
             format!("Event 34 0 S{president}:0"),
@@ -357,6 +351,7 @@ fn rename_president_resets_and_refuses_a_taken_name() {
     });
     assert!(result.ok);
     let president = STR_PRESIDENT_NAME.base();
+    assert!(take_whole_screen_dirty());
     assert_eq!(
         take_trace(),
         [
@@ -364,7 +359,6 @@ fn rename_president_resets_and_refuses_a_taken_name() {
                 "InvalidateWindowClassesData {} 1 false",
                 WindowClass::WC_COMPANY.to_underlying()
             ),
-            "MarkWholeScreenDirty".to_owned(),
             "admin 0".to_owned(),
             format!("Event 34 0 S{president}:0"),
             format!("Event 34 0 S{president}:0"),
@@ -375,6 +369,7 @@ fn rename_president_resets_and_refuses_a_taken_name() {
     });
     assert!(!result.ok);
     assert_eq!(result.message, STR_ERROR_NAME_MUST_BE_UNIQUE.base());
+    assert!(!take_whole_screen_dirty());
     assert_eq!(take_trace(), Vec::<std::string::String>::new());
     finish();
 }
@@ -505,12 +500,12 @@ fn set_company_colour_invalidates_in_order() {
     unsafe { saved.write(earlier) };
     let graph =
         |cls: WindowClass| format!("InvalidateWindowData {} 0 0 false", cls.to_underlying());
+    assert!(colour_map_was_reset());
+    assert!(take_whole_screen_dirty());
     assert_eq!(
         take_trace(),
         [
             "admin 1".to_owned(),
-            "ResetVehicleColourMap".to_owned(),
-            "MarkWholeScreenDirty".to_owned(),
             graph(WindowClass::WC_INCOME_GRAPH),
             graph(WindowClass::WC_OPERATING_PROFIT),
             graph(WindowClass::WC_DELIVERED_CARGO),
@@ -561,6 +556,7 @@ fn set_company_colour_invalidates_in_order() {
         );
     });
     assert!(!result.ok);
+    assert!(!take_whole_screen_dirty());
     assert_eq!(take_trace(), Vec::<std::string::String>::new());
     finish();
 }
@@ -594,7 +590,6 @@ fn generate_company_name_launches_an_ai_company() {
         generate_company_name(s, record(0));
         let str = SPECSTR_COMPANY_NAME_START.base() + 7;
         let mut expected = vec![
-            "MarkWholeScreenDirty".to_owned(),
             // The Dutch generator's name for the town's parts.
             "Event 33 0 Drogestad Transport".to_owned(),
             "Event 33 0 Drogestad Transport".to_owned(),
@@ -609,6 +604,7 @@ fn generate_company_name_launches_an_ai_company() {
                 "AddNewsItem".to_owned(),
             ]);
         }
+        assert!(take_whole_screen_dirty());
         assert_eq!(take_trace(), expected, "ai {ai}");
         assert_eq!(
             (record(0).name_1().base(), record(0).name_2()),

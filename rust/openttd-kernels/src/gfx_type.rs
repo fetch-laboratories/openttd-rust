@@ -36,6 +36,9 @@ pub struct Support8bpp(u8);
 impl Support8bpp {
     /// No support for 8bpp by OS or hardware, force 32bpp blitters.
     pub const S8BPP_NONE: Self = Self(0);
+    /// Full 8bpp support by OS and hardware.
+    #[cfg(test)]
+    pub const S8BPP_HARDWARE: Self = Self(2);
 }
 
 /// `FontSize`: available font sizes.
