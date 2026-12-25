@@ -196,6 +196,10 @@ mod financial_command_tests {
     }
     impl Run {
         fn start() -> Self {
+            crate::language::testing::install_strings(&[crate::language::testing::numbers(
+                crate::table::strings::STR_COMPANY_NAME,
+                1,
+            )]);
             assert!(OWNERS.get().iter().all(|p| p.is_null()));
             OWNERS.set(std::array::from_fn(|id| {
                 pool()
@@ -1208,7 +1212,11 @@ mod startup_tests {
         s
     }
     fn reset() {
-        // `GeneratePresidentName` formats through the recording `GetString`.
+        // `GeneratePresidentName` and the renamed events print these two names.
+        crate::language::testing::install_strings(&[
+            crate::language::testing::numbers(crate::table::strings::STR_COMPANY_NAME, 1),
+            crate::language::testing::numbers(crate::table::strings::STR_PRESIDENT_NAME, 1),
+        ]);
         crate::news_func::testing::take();
         crate::news_func::testing::observe(Some(news_call));
         crate::window_func::testing::take();
@@ -1748,9 +1756,7 @@ mod evidence_tests {
     }
     /// The news and event effects in the trace, by their recorded form.
     fn news_call(effect: &Effect) {
-        if !matches!(effect, Effect::GetString(..)) {
-            trace(format!("{effect:?}"));
-        }
+        trace(format!("{effect:?}"));
     }
     fn window_call(effect: &crate::window_func::testing::Effect) {
         trace(format!("{effect:?}"));

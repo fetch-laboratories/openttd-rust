@@ -17,7 +17,6 @@ use super::founding::{
 use super::names::generate_town_name;
 use super::*;
 use crate::map_func::fixture::TestMap;
-use crate::news_func::testing::formatted;
 use crate::random_func::Randomizer;
 use crate::random_func::testing::GAME;
 use crate::road::RoadTypeFlags;
@@ -188,9 +187,14 @@ fn a_thousand_taken_names_exhaust_the_retries() {
     let draws: Vec<u32> = (0..1000).map(|_| after.next()).collect();
     let taken = |parts: &[u32]| -> TownNames {
         let kind = u32::from(parameters.r#type);
+        let lang = kind - crate::strings_type::SPECSTR_TOWNNAME_START.base();
         parts
             .iter()
-            .map(|p| formatted(kind, &[u64::from(*p)]))
+            .map(|&p| {
+                let mut name = Vec::new();
+                crate::townname::generate_town_name_string(&mut name, lang as usize, p);
+                name
+            })
             .collect()
     };
     for (used, found, result) in [(999, true, draws[999]), (1000, false, 0x8765_4321)] {
@@ -209,7 +213,8 @@ fn a_thousand_taken_names_exhaust_the_retries() {
         };
         assert_eq!((named, parts), (found, result));
         assert_eq!(random.state, after.state);
-        assert_eq!(names.len(), 1000);
+        // Some of the names are the same.
+        assert_eq!(names.len(), taken(&draws).len());
     }
 }
 
@@ -242,6 +247,7 @@ fn the_default_number_of_towns_scales_with_the_map() {
 #[test]
 #[expect(unsafe_code, reason = "generates over the fixture's live tables")]
 fn a_cancelled_town_generation_leaves_the_draws_it_took() {
+    crate::language::testing::install_strings(&[]);
     let stations = TestStations::new();
     let fixture = Fixture::new(&stations);
     for (number, total) in [(0, 1), (2, 2), (u32::MAX, 64000)] {

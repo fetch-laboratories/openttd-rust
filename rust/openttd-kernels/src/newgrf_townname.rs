@@ -15,11 +15,9 @@ use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_loading::{self, Services};
 use crate::newgrf_text::{AddGRFString, add_grf_string, translate_ttdpatch_codes};
 use crate::newgrf_text_type::GRFStringID;
-use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use crate::strings_type::{SPECSTR_TOWNNAME_START, StringID};
 use crate::table::strings::{STR_NEWGRF_ERROR_INVALID_ID, STR_UNDEFINED};
-use std::ffi::c_void;
 use std::ptr;
 
 #[cfg(test)]
@@ -175,38 +173,6 @@ pub(crate) unsafe fn grf_town_name_generate(
         // C++ operator[] is unchecked when its native assertion is disabled.
         let id = unsafe { (*t.styles.as_ptr().add(usize::from(gen_))).id };
         random_part(builder, t, seed, id);
-    }
-}
-
-/// `GRFTownNameGenerate` for C++: appends each selected part to the native builder through
-/// `append`.
-///
-/// # Safety
-/// As [`grf_town_name_generate`]; `append` appends to `builder`.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_grf_townname_generate(
-    builder: *mut c_void,
-    append: unsafe extern "C" fn(*mut c_void, ByteSpan),
-    grfid: u32,
-    gen_: u16,
-    seed: u32,
-) {
-    unsafe {
-        grf_town_name_generate(
-            &mut |text| {
-                append(
-                    builder,
-                    ByteSpan {
-                        data: text.as_ptr(),
-                        size: text.len(),
-                    },
-                );
-            },
-            grfid,
-            gen_,
-            seed,
-        );
     }
 }
 

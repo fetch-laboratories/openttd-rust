@@ -196,6 +196,7 @@ impl ByteSpan {
 }
 
 pub(crate) use crate::game_state::{ffi_slice, ffi_slice_mut};
+pub(crate) use crate::services_assert::shared;
 
 /// Immutable call table supplied by the game (or isolated test world).
 ///
@@ -229,6 +230,9 @@ pub struct Services {
     pub station_commands: extern "C" fn() -> *const crate::station_cmd::CommandServicesTable,
     /// `GetRustTypeAvailabilityServices`: the type availability table.
     pub type_availability: extern "C" fn() -> *const crate::type_availability::Services,
+    /// `GetRustVehicleServices`: the vehicle table, resolved lazily to avoid native static-init
+    /// cycles.
+    pub vehicles: extern "C" fn() -> *const crate::vehicle::VehicleServices,
     /// `GetRustWaterGroundServices`: the water table, resolved lazily to avoid native
     /// static-init cycles.
     pub water_services: extern "C" fn() -> *const crate::water::WaterServices,
@@ -251,20 +255,6 @@ pub struct Services {
     /// `&_vehicle_pool.descriptor`: the vehicle pool's descriptor, Rust's own record.
     pub vehicle_pool: *const *const crate::pool::PoolDescriptor,
     // NewGRF files and callbacks.
-    /// `GetErrorMessageFromLocationCallbackResult(cb_res, textstack, grffile,
-    /// default_error)`: the error message of a shape, location or slope check callback
-    /// result, written to `out`, with the text parameter stack as an address and length.
-    pub get_error_message_from_location_callback_result: extern "C" fn(
-        *mut CommandCost,
-        u16,
-        *const i32,
-        usize,
-        *const crate::newgrf::GRFFile,
-        crate::strings_type::StringID,
-    ),
-    /// `std::sort(specs, specs + count, &CargoSpecClassSorter)`, which compares names by
-    /// `GetString` and can so read `_sorted_cargo_specs`.
-    pub sort_cargo_specs: extern "C" fn(*mut *const crate::cargotype::CargoSpec, usize),
     /// `target->data = source->data`: the native assignment, which counts the owners.
     pub sound_data_assign:
         extern "C" fn(*mut crate::sound_type::SoundEntry, *const crate::sound_type::SoundEntry),
@@ -332,6 +322,16 @@ impl Services {
         // SAFETY: The module's contract: `map` names the process-lifetime map record.
         unsafe { (*self.map).size }
     }
+    /// The vehicle table.
+    #[expect(
+        unsafe_code,
+        reason = "a reference to the process-lifetime vehicle table"
+    )]
+    pub(crate) fn vehicles(&self) -> &'static crate::vehicle::VehicleServices {
+        // SAFETY: The module's contract: C++ returns the process-lifetime table.
+        unsafe { &*(self.vehicles)() }
+    }
+
     /// The sprite-group table.
     #[allow(
         unsafe_code,
@@ -408,6 +408,7 @@ crate::abi::layouts! {
         station_catchment,
         station_commands,
         type_availability,
+        vehicles,
         water_services,
         // Companies.
         local_company,
@@ -420,8 +421,6 @@ crate::abi::layouts! {
         station_pool,
         vehicle_pool,
         // NewGRF files and callbacks.
-        get_error_message_from_location_callback_result,
-        sort_cargo_specs,
         sound_data_assign,
         sound_entries_construct,
         sound_entries_destroy,
@@ -485,6 +484,7 @@ pub fn fixture() -> Services {
         station_catchment: crate::test_tables::unreachable0,
         station_commands: crate::test_tables::unreachable0,
         type_availability: crate::test_tables::unreachable0,
+        vehicles: crate::test_tables::unreachable0,
         water_services: crate::test_tables::unreachable0,
         // Companies.
         local_company,
@@ -497,8 +497,6 @@ pub fn fixture() -> Services {
         station_pool: crate::test_tables::NO_STATIONS,
         vehicle_pool: crate::test_tables::NO_VEHICLES,
         // NewGRF files and callbacks.
-        get_error_message_from_location_callback_result: crate::test_tables::unreachable6,
-        sort_cargo_specs: crate::test_tables::unreachable2,
         sound_data_assign: crate::test_tables::unreachable2,
         sound_entries_construct: crate::test_tables::unreachable2,
         sound_entries_destroy: crate::test_tables::unreachable2,
@@ -541,6 +539,10 @@ impl Cost<'_> {
     /// `CommandCost(msg, extra_msg)`: an error with an extra message.
     pub(crate) fn error_extra(self, msg: StringID, extra_msg: StringID) {
         (self.1.error_extra)(self.0, msg.base(), extra_msg.base());
+    }
+    /// `SetEncodedMessage(message)`.
+    pub(crate) fn set_encoded_message(self, message: &crate::strings_type::EncodedString) {
+        (self.1.set_encoded_message)(self.0, message.span());
     }
     /// `CommandCost(EXPENSES_CONSTRUCTION, cost)`.
     pub(crate) fn set(self, money: i64) {

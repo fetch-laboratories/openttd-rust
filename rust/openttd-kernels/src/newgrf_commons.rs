@@ -3,19 +3,31 @@
 //! fixed-property helpers.
 use crate::bitmath_func::gb;
 use crate::cargo_type::CargoType;
+use crate::company::is_local_company;
 use crate::debug::{Bytes, debug};
 use crate::direction_type::Axis;
 use crate::gfx_type::PalSpriteID;
 use crate::industrytype::NativeVec;
 use crate::landscape_type::LandscapeType;
 use crate::map_func::World;
+use crate::newgrf::GRFFileRef;
 use crate::newgrf_callbacks::CallbackID;
+use crate::newgrf_text::get_grf_string_id;
+use crate::newgrf_text::text_stack::get_grf_string_text_stack_parameters;
+use crate::newgrf_text_type::GRFStringID;
 use crate::rail_map::RailGroundType;
+use crate::services::Cost;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
 use crate::sprite::DrawTileSeqStruct;
-use crate::strings_type::StringParameterData;
-use crate::table::strings::{STR_NEWGRF_BUGGY, STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT};
+use crate::strings_func::get_encoded_string_with_args;
+use crate::strings_type::{StringID, StringParameterData};
+use crate::table::strings::{
+    STR_ERROR_CAN_ONLY_BE_BUILT_ABOVE_SNOW_LINE, STR_ERROR_CAN_ONLY_BE_BUILT_BELOW_SNOW_LINE,
+    STR_ERROR_CAN_ONLY_BE_BUILT_IN_DESERT, STR_ERROR_CAN_ONLY_BE_BUILT_IN_RAINFOREST,
+    STR_ERROR_CAN_T_BUILD_ON_CANAL, STR_ERROR_CAN_T_BUILD_ON_RIVER, STR_ERROR_CAN_T_BUILD_ON_SEA,
+    STR_NEWGRF_BUGGY, STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT,
+};
 use crate::tile_type::{TILE_HEIGHT, TileIndex, TileType};
 use crate::tree_map::TreeGround;
 
@@ -391,6 +403,58 @@ pub(crate) fn get_nearby_tile_information(
         | u32::from(crate::math::clamp_to_u8(i64::from(z))) << 16
         | u32::from(terrain_type) << 8
         | u32::from(tileh.to_underlying())
+}
+
+/// `GetErrorMessageFromLocationCallbackResult`: get the error message from a shape/location/slope
+/// check callback result, written to `res`: success or the error message.
+/// @param `cb_res` Callback result to translate. If bit 10 is set this is a standard error
+/// message, otherwise a `NewGRF` provided string.
+/// @param textstack Text parameter stack.
+/// @param grffile `NewGRF` to use to resolve a custom error message.
+/// @param `default_error` Error message to use for the generic error.
+pub(crate) fn get_error_message_from_location_callback_result(
+    res: Cost<'_>,
+    cb_res: u16,
+    textstack: &[i32],
+    grffile: GRFFileRef<'_>,
+    default_error: StringID,
+) {
+    let get_newgrf_text = |text_id: GRFStringID, textstack: &[i32]| {
+        let stringid = get_grf_string_id(grffile.grfid(), text_id);
+        res.error(stringid);
+
+        /* If this error isn't for the local player then it won't be seen, so don't bother encoding anything. */
+        if is_local_company(grffile.shared()) {
+            let params = get_grf_string_text_stack_parameters(grffile, stringid, textstack);
+            res.set_encoded_message(&get_encoded_string_with_args(stringid, &params));
+        }
+    };
+
+    if cb_res < 0x400 {
+        get_newgrf_text(
+            GRFStringID::GRFSTR_MISC_GRF_TEXT + u32::from(cb_res),
+            textstack,
+        );
+        return;
+    }
+    match cb_res {
+        0x400 => res.zero(), // No error.
+
+        0x402 => res.error(STR_ERROR_CAN_ONLY_BE_BUILT_IN_RAINFOREST),
+        0x403 => res.error(STR_ERROR_CAN_ONLY_BE_BUILT_IN_DESERT),
+        0x404 => res.error(STR_ERROR_CAN_ONLY_BE_BUILT_ABOVE_SNOW_LINE),
+        0x405 => res.error(STR_ERROR_CAN_ONLY_BE_BUILT_BELOW_SNOW_LINE),
+        0x406 => res.error(STR_ERROR_CAN_T_BUILD_ON_SEA),
+        0x407 => res.error(STR_ERROR_CAN_T_BUILD_ON_CANAL),
+        0x408 => res.error(STR_ERROR_CAN_T_BUILD_ON_RIVER),
+        0x40F => get_newgrf_text(
+            GRFStringID::from_base(textstack[0].cast_unsigned()),
+            &textstack[1..],
+        ),
+
+        // 0x401, or unknown reason -> default error
+        _ => res.error(default_error),
+    }
 }
 
 /// `ErrorUnknownCallbackResult`: record that a `NewGRF` returned an unknown/invalid callback
@@ -808,7 +872,7 @@ pub(crate) mod callback_tests {
     use crate::newgrf::{GRFFile, GRFFileRef};
     use crate::newgrf_callbacks::CallbackID;
     use crate::newgrf_config::{GRFBug, GRFBugs, GRFConfig};
-    use crate::news_func::testing::{Effect, Param, Parameter, encoded, take};
+    use crate::news_func::testing::{Effect, Param, encoded, take};
     use crate::table::strings::{STR_NEWGRF_BUGGY, STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT};
 
     /// Run `f` with the current config list holding one config of `grfid`, named by its
@@ -822,6 +886,7 @@ pub(crate) mod callback_tests {
         config.grf_bugs = bugs;
         let config = crate::newgrf_config::new_config(config);
         crate::newgrf_config::append_to_grf_config_list(list, config);
+        install_report_strings();
         take();
         crate::debug::tests::take();
         f();
@@ -831,27 +896,156 @@ pub(crate) mod callback_tests {
         bugs
     }
 
+    /// Give the two strings of `ErrorUnknownCallbackResult`'s report texts that print their
+    /// parameters.
+    pub(crate) fn install_report_strings() {
+        use crate::control_codes::{SCC_ARG_INDEX, SCC_NUM, SCC_RAW_STRING_POINTER};
+        use crate::language::testing::{code, formatted, install_strings};
+        let buggy = [
+            formatted(STR_NEWGRF_BUGGY.base(), &[]),
+            code(SCC_RAW_STRING_POINTER),
+        ];
+        let result = [
+            formatted(STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT.base(), &[]),
+            code(SCC_ARG_INDEX),
+            vec![1],
+            code(SCC_NUM),
+            b",".to_vec(),
+            code(SCC_NUM),
+        ];
+        install_strings(&[
+            (STR_NEWGRF_BUGGY, buggy.concat()),
+            (STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT, result.concat()),
+        ]);
+    }
+
+    /// The callback and result that the second debug line of an `ErrorUnknownCallbackResult`
+    /// report names; `None` for another message.
+    pub(crate) fn report(message: &[u8]) -> Option<(u64, u64)> {
+        let string = STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT.base();
+        let prefix = crate::language::testing::formatted(string, &[]);
+        let numbers = std::str::from_utf8(message.strip_prefix(prefix.as_slice())?).unwrap();
+        let (cbid, res) = numbers.split_once(',').unwrap();
+        Some((cbid.parse().unwrap(), res.parse().unwrap()))
+    }
+
     /// The callback and result of each `ErrorUnknownCallbackResult` report, read from its
-    /// second debug line's `GetString` of `STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT`.
+    /// second debug line.
     pub(crate) fn reports() -> Vec<(u64, u64)> {
-        take()
-            .into_iter()
-            .filter_map(|effect| match effect {
-                Effect::GetStringParameters(string, params)
-                    if string == STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT.base() =>
-                {
-                    match params.as_slice() {
-                        [
-                            Parameter::Empty,
-                            Parameter::Integer(cbid),
-                            Parameter::Integer(res),
-                        ] => Some((*cbid, *res)),
-                        _ => panic!("unexpected parameters {params:?}"),
-                    }
-                }
-                _ => None,
-            })
+        take();
+        crate::debug::tests::take()
+            .iter()
+            .filter_map(|(_, _, message)| report(message))
             .collect()
+    }
+
+    /// `GetErrorMessageFromLocationCallbackResult`: each standard result has its error; `0x401`
+    /// and an unknown one take the caller's. A result below `0x400` names a text of the file, and
+    /// `0x40F` takes the text's number from the first register and its parameters from the next.
+    /// Only the local company's error is encoded.
+    #[test]
+    #[expect(unsafe_code, reason = "a handle over the test's own file record")]
+    fn location_callback_results_choose_the_original_error() {
+        use crate::newgrf_text::{AddGRFString, add_grf_string};
+        use crate::newgrf_text_type::GRFStringID;
+        use crate::services::{ByteSpan, CommandCost, CommandCostServices, Cost};
+        use crate::strings_func::get_encoded_string_with_args;
+        use crate::strings_type::StringID;
+        use crate::strings_type::StringParameterData::Integer;
+        use crate::table::strings as text;
+        use std::cell::RefCell;
+
+        thread_local! {
+            static ENCODED: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
+        }
+        extern "C" fn set_encoded_message(_cost: *mut CommandCost, message: ByteSpan) {
+            // SAFETY: The caller's message lives for the call.
+            ENCODED.set(Some(unsafe { message.bytes() }.to_vec()));
+        }
+        extern "C" fn other_company() -> u8 {
+            1
+        }
+
+        const GRFID: u32 = 0x603;
+        let costs = CommandCostServices {
+            set_encoded_message,
+            ..crate::test_kit::FAKE_COMMAND_COSTS
+        };
+        // Each text prints one signed 32-bit number of the stack.
+        let add = |stringid| {
+            add_grf_string(&AddGRFString {
+                grfid: GRFID,
+                stringid,
+                langid_to_add: 1,
+                new_scheme: true,
+                allow_newlines: false,
+                text_to_add: b"\x7B",
+                def_string: text::STR_UNDEFINED,
+            })
+        };
+        let misc = add(GRFStringID::GRFSTR_MISC_GRF_TEXT + 5);
+        let named = add(GRFStringID::from_base(0xD123));
+        let default = text::STR_ERROR_SITE_UNSUITABLE;
+        crate::company_func::set_current_company(crate::company_type::CompanyID::from_base(0));
+
+        for local in [true, false] {
+            let shared = crate::services::Services {
+                local_company: if local {
+                    crate::test_tables::const_default0
+                } else {
+                    other_company
+                },
+                ..crate::test_tables::SHARED
+            };
+            let mut record = GRFFile::new();
+            record.grfid = GRFID;
+            record.grf_version = 8;
+            // SAFETY: `record` is live for the loop's body, and only the handle reaches it.
+            let file = unsafe { GRFFileRef::of(&shared, &raw const record) };
+            let check = |cb_res: u16, error: Option<StringID>, numbers: Option<&[i32]>| {
+                ENCODED.set(None);
+                let cost = crate::test_kit::FakeCost::new();
+                super::get_error_message_from_location_callback_result(
+                    Cost(cost.as_ptr(), &costs),
+                    cb_res,
+                    &[0xD123, -7, 9],
+                    file,
+                    default,
+                );
+                let state = cost.state();
+                assert_eq!(state.failed.then_some(state.error), error, "{cb_res:#x}");
+                let message = numbers.filter(|_| local).map(|numbers| {
+                    let params: Vec<_> = numbers
+                        .iter()
+                        .map(|&n| Integer(i64::from(n).cast_unsigned()).into())
+                        .collect();
+                    get_encoded_string_with_args(error.unwrap(), &params)
+                        .as_bytes()
+                        .to_vec()
+                });
+                assert_eq!(ENCODED.take(), message, "{cb_res:#x}, local {local}");
+            };
+            check(0x005, Some(misc), Some(&[0xD123]));
+            check(0x3FF, Some(text::STR_UNDEFINED), Some(&[]));
+            check(0x400, None, None);
+            for (cb_res, error) in [
+                (0x401, default),
+                (0x402, text::STR_ERROR_CAN_ONLY_BE_BUILT_IN_RAINFOREST),
+                (0x403, text::STR_ERROR_CAN_ONLY_BE_BUILT_IN_DESERT),
+                (0x404, text::STR_ERROR_CAN_ONLY_BE_BUILT_ABOVE_SNOW_LINE),
+                (0x405, text::STR_ERROR_CAN_ONLY_BE_BUILT_BELOW_SNOW_LINE),
+                (0x406, text::STR_ERROR_CAN_T_BUILD_ON_SEA),
+                (0x407, text::STR_ERROR_CAN_T_BUILD_ON_CANAL),
+                (0x408, text::STR_ERROR_CAN_T_BUILD_ON_RIVER),
+                (0x409, default),
+                (0x40E, default),
+                (0x410, default),
+                (0xFFFF, default),
+            ] {
+                check(cb_res, Some(error), None);
+            }
+            check(0x40F, Some(named), Some(&[-7]));
+        }
     }
 
     /// `Convert8bitBooleanCallback`: a version-7 file reads only the result's low byte and
@@ -917,7 +1111,7 @@ pub(crate) mod callback_tests {
         let expected_lines = [
             format!("S{}:grf-a1b2c3d4", STR_NEWGRF_BUGGY.base()).into_bytes(),
             format!(
-                "S{}:_,{cbid},{}",
+                "S{}:{cbid},{}",
                 STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT.base(),
                 0x1FF
             )

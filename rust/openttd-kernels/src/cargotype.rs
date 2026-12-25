@@ -8,7 +8,8 @@
 //! `classes` while its job runs, as the original's does. [`CargoSpecRef`] therefore reaches each
 //! member by one field-sized raw load or store, and no reference to a spec or a list is live
 //! across a call that can reach either.
-use crate::cargo_type::{CargoLabel, CargoType};
+use crate::cargo_registry::iterate_sorted_cargo_specs;
+use crate::cargo_type::{CargoArray, CargoLabel, CargoType};
 use crate::game_state::GameState;
 use crate::gfx_type::SpriteID;
 use crate::industrytype::{NativeSpan, NativeVec};
@@ -18,7 +19,10 @@ use crate::newgrf_spritegroup::SpriteGroup;
 use crate::raw_field::{read_field, write_field};
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
+use crate::strings_func::get_string;
 use crate::strings_type::StringID;
+use crate::strings_type::StringParameterData::{Integer, String};
+use crate::table::strings::STR_LAND_AREA_INFORMATION_CARGO_EIGHTS;
 
 /// Constant representing invalid cargo.
 pub const INVALID_CARGO_BITNUM: u8 = 0xFF;
@@ -311,6 +315,16 @@ impl CargoSpecRef {
         read_field!(self.0, name)
     }
 
+    /// `CargoSpec::units_volume`: name of a single unit of cargo of this type.
+    pub(crate) fn units_volume(self) -> StringID {
+        read_field!(self.0, units_volume)
+    }
+
+    /// `CargoSpec::quantifier`: text for multiple units of cargo of this type.
+    pub(crate) fn quantifier(self) -> StringID {
+        read_field!(self.0, quantifier)
+    }
+
     /// `CargoSpec::grffile`: `NewGRF` where `group` belongs to.
     pub(crate) fn grffile(self) -> *const GRFFile {
         read_field!(self.0, grffile)
@@ -450,6 +464,69 @@ impl CargoSpecRef {
 #[must_use]
 pub(crate) fn is_cargo_in_class(cargo: CargoType, cc: CargoClasses) -> bool {
     cargo_spec_get(cargo).classes().any(cc)
+}
+
+/// `BuildCargoAcceptanceString`: build comma-separated cargo acceptance string.
+/// @param acceptance `CargoArray` filled with accepted cargo.
+/// @param label Label to prefix cargo acceptance list.
+/// @return String of accepted cargo, or `None` if no cargo is accepted.
+#[expect(unsafe_code, reason = "borrows the loaded language pack")]
+fn build_cargo_acceptance_string(acceptance: &CargoArray, label: StringID) -> Option<Vec<u8>> {
+    // SAFETY: No language is loaded while the string is built.
+    let list_separator = &unsafe { crate::language::langpack() }.list_separator;
+
+    let mut line = Vec::new();
+
+    let mut found = false;
+    for cs in iterate_sorted_cargo_specs() {
+        let accepted = acceptance[usize::from(cs.index().base())];
+        if accepted > 0 {
+            /* Add a comma between each item. */
+            if found {
+                line.extend_from_slice(list_separator);
+            }
+            found = true;
+
+            /* If the accepted value is less than 8, show it in 1/8:ths */
+            if accepted < 8 {
+                line.extend_from_slice(&get_string(
+                    STR_LAND_AREA_INFORMATION_CARGO_EIGHTS,
+                    [
+                        Integer(u64::from(accepted)),
+                        Integer(u64::from(cs.name().base())),
+                    ],
+                ));
+            } else {
+                line.extend_from_slice(&get_string(cs.name(), []));
+            }
+        }
+    }
+
+    found.then(|| get_string(label, [String(&line)]))
+}
+
+/// `BuildCargoAcceptanceString` for C++: append the string to `result`, a `std::string`. Zero if no
+/// cargo is accepted.
+///
+/// # Safety
+/// `acceptance` is a readable `CargoArray`, and `result` a live `std::string`.
+#[expect(unsafe_code, reason = "an export over the caller's array and result")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_build_cargo_acceptance_string(
+    acceptance: *const CargoArray,
+    label: u32,
+    result: *mut std::ffi::c_void,
+) -> u8 {
+    // SAFETY: This function's contract.
+    let acceptance = unsafe { &*acceptance };
+    match build_cargo_acceptance_string(acceptance, StringID::from_base(label)) {
+        Some(text) => {
+            // SAFETY: This function's contract.
+            unsafe { crate::string_services::append(result, &text) };
+            1
+        }
+        None => 0,
+    }
 }
 
 /// Native `TownAcceptanceEffect`, retaining every underlying `u8` value.

@@ -128,6 +128,11 @@ impl SignRef {
 
 #[expect(unsafe_code, reason = "field-sized access to a live sign")]
 impl SignRef {
+    /// `name`, until it is assigned or the sign deleted.
+    pub(crate) fn name(self) -> ByteSpan {
+        // SAFETY: The live record's name; the borrow ends with the call.
+        ByteSpan::of(unsafe { (*self.0).name.as_slice() })
+    }
     /// `name = value`, whose bytes may be the name's own.
     pub(crate) fn set_name(self, value: ByteSpan) {
         // SAFETY: The live record's name; the command's span is readable for the call.
