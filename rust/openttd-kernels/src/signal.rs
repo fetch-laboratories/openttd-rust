@@ -12,15 +12,12 @@
 //! `tbdset` (`_tbdset`, `SIG_TBD_SIZE = 256`, `DiagDirection`), and `globset` (`_globset`,
 //! `SIG_GLOB_SIZE = 128`, `DiagDirection`, flushed at `SIG_GLOB_UPDATE = 64`) — plus
 //! `last_owner: Owner` (`_last_owner`). Core types include `SetDir`, `SSdata`, `SigFlag` and
-//! `SigFlags`, `SignalServices` and `Context`, backing
+//! `SigFlags`, and `Signals`, one entry's shared table and lazily created map view, backing
 //! `update_signals_in_buffer`, `add_track_to_signal_buffer`, `add_side_to_signal_buffer`,
 //! `update_signals_on_segment`, and `set_signals_on_both_dir`.
 //!
-//! `SignalServices` supplies the native assertion policy (`assertions`), and `Signals<'_>` pairs
-//! `Services`, `SignalServices`, and an entry-local
-//! `OnceCell<crate::map_func::World<'_>>`. The one `extern "C"` export is
-//! `openttd_rust_signal_flush`. The rail map is read and written in place through `World`;
-//! train occupancy, command callbacks and tile dirtying stay native.
+//! The one `extern "C"` export is `openttd_rust_signal_flush`. The rail map is read and written
+//! in place through `World`; train occupancy, command callbacks and tile dirtying stay native.
 //!
 //! `STATE` is accessed only through `access(...)` under the game-state mutex. Occupancy queries
 //! and tile dirtying callbacks can reenter signal updates, so every work-set borrow ends before
@@ -318,17 +315,54 @@ impl SigFlags {
 }
 crate::base_bitset_type::impl_bitset_ops!(SigFlags);
 
-/// Spatial occupancy and the original assertion policy.
-#[repr(C)]
-pub struct SignalServices {
-    /// Native assertion build policy, independent of Cargo optimization.
-    pub assertions: bool,
+/// Perform some operations before adding data into Todo set.
+/// The new and reverse direction is removed from _globset, because we are sure
+/// it doesn't need to be checked again.
+/// Also, remove reverse direction from _tbdset.
+/// This is the 'core' part so the graph searching won't enter any tile twice.
+///
+/// `t1` and `d1` are the tile and side we are entering, `t2` and `d2` the tile and side
+/// we are leaving. Returns false iff reverse direction was in Todo set.
+fn check_add_to_todo_set(
+    t1: TileIndex,
+    d1: DiagDirection,
+    t2: TileIndex,
+    d2: DiagDirection,
+) -> bool {
+    access(|s| {
+        s.globset.remove(t1, d1); // it can be in Global but not in Todo
+        s.globset.remove(t2, d2); // remove in all cases
+    });
+
+    native_assert!(access(|s| !s.tbdset.is_in(t1, d1))); // it really shouldn't be there already
+
+    access(|s| !s.tbdset.remove(t2, d2))
 }
 
-/// One entry's service tables and its map view.
-struct Signals<'a> {
+/// Perform some operations before adding data into Todo set.
+/// The new and reverse direction is removed from Global set, because we are sure
+/// it doesn't need to be checked again.
+/// Also, remove reverse direction from Todo set.
+/// This is the 'core' part so the graph searching won't enter any tile twice.
+///
+/// `t1` and `d1` are the tile and side we are entering, `t2` and `d2` the tile and side
+/// we are leaving. Returns false iff the Todo buffer would be overrun.
+fn maybe_add_to_todo_set(
+    t1: TileIndex,
+    d1: DiagDirection,
+    t2: TileIndex,
+    d2: DiagDirection,
+) -> bool {
+    if !check_add_to_todo_set(t1, d1, t2, d2) {
+        return true;
+    }
+
+    add_to_set(|s| &mut s.tbdset, t1, d1)
+}
+
+/// The signal update entries over a shared table. The caller holds the game-state mutex.
+pub(crate) struct Signals<'a> {
     shared: &'a Services,
-    native: &'a SignalServices,
     /// The entry's map view, created at its first map read.
     map: OnceCell<crate::map_func::World<'a>>,
 }
@@ -338,6 +372,13 @@ macro_rules! read {
     };
 }
 impl<'a> Signals<'a> {
+    /// The entries over `shared`.
+    pub(crate) fn new(shared: &'a Services) -> Self {
+        Self {
+            shared,
+            map: OnceCell::new(),
+        }
+    }
     /// The entry's map view. Queue-only entries read no map and never create it.
     fn map(&self) -> &crate::map_func::World<'a> {
         self.map
@@ -359,53 +400,6 @@ impl<'a> Signals<'a> {
             flags.set(SigFlag::Train);
             crate::witness::hit(crate::witness::SIGNAL_TRAIN);
         }
-    }
-
-    /// Perform some operations before adding data into Todo set.
-    /// The new and reverse direction is removed from _globset, because we are sure
-    /// it doesn't need to be checked again.
-    /// Also, remove reverse direction from _tbdset.
-    /// This is the 'core' part so the graph searching won't enter any tile twice.
-    ///
-    /// `t1` and `d1` are the tile and side we are entering, `t2` and `d2` the tile and side
-    /// we are leaving. Returns false iff reverse direction was in Todo set.
-    fn check_add_to_todo_set(
-        &self,
-        t1: TileIndex,
-        d1: DiagDirection,
-        t2: TileIndex,
-        d2: DiagDirection,
-    ) -> bool {
-        access(|s| {
-            s.globset.remove(t1, d1); // it can be in Global but not in Todo
-            s.globset.remove(t2, d2); // remove in all cases
-        });
-
-        native_assert!(self.native.assertions => access(|s| !s.tbdset.is_in(t1, d1))); // it really shouldn't be there already
-
-        access(|s| !s.tbdset.remove(t2, d2))
-    }
-
-    /// Perform some operations before adding data into Todo set.
-    /// The new and reverse direction is removed from Global set, because we are sure
-    /// it doesn't need to be checked again.
-    /// Also, remove reverse direction from Todo set.
-    /// This is the 'core' part so the graph searching won't enter any tile twice.
-    ///
-    /// `t1` and `d1` are the tile and side we are entering, `t2` and `d2` the tile and side
-    /// we are leaving. Returns false iff the Todo buffer would be overrun.
-    fn maybe_add_to_todo_set(
-        &self,
-        t1: TileIndex,
-        d1: DiagDirection,
-        t2: TileIndex,
-        d2: DiagDirection,
-    ) -> bool {
-        if !self.check_add_to_todo_set(t1, d1, t2, d2) {
-            return true;
-        }
-
-        add_to_set(|s| &mut s.tbdset, t1, d1)
     }
 
     /// Search signal block of the `owner` whose signals we are updating.
@@ -450,7 +444,7 @@ impl<'a> Signals<'a> {
                             continue;
                         }
                     } else {
-                        native_assert!(self.native.assertions => is_valid_diag_direction(enterdir));
+                        native_assert!(is_valid_diag_direction(enterdir));
                         let mut tracks = map.get_track_bits(tile); // trackbits of tile
                         let tracks_masked =
                             tracks & ENTERDIR_TO_TRACKBITS[usize::from(enterdir.to_underlying())]; // only incidating trackbits
@@ -567,7 +561,7 @@ impl<'a> Signals<'a> {
                                 // any track incidating?
                                 let newtile = tile + self.tile_offs_by_diag_dir(dir); // new tile to check
                                 let newdir = reverse_diag_dir(dir); // direction we are entering from
-                                if !self.maybe_add_to_todo_set(newtile, newdir, tile, dir) {
+                                if !maybe_add_to_todo_set(newtile, newdir, tile, dir) {
                                     return flags | SigFlags::FULL;
                                 }
                             }
@@ -643,7 +637,7 @@ impl<'a> Signals<'a> {
                 _ => continue, // continue the while() loop
             }
 
-            if !self.maybe_add_to_todo_set(tile, enterdir, oldtile, exitdir) {
+            if !maybe_add_to_todo_set(tile, enterdir, oldtile, exitdir) {
                 return flags | SigFlags::FULL;
             }
         }
@@ -659,7 +653,7 @@ impl<'a> Signals<'a> {
         }) = access(|s| s.tbuset.get())
         {
             let map = self.map();
-            native_assert!(self.native.assertions => map.has_signal_on_trackdir(tile, trackdir));
+            native_assert!(map.has_signal_on_trackdir(tile, trackdir));
 
             let track = trackdir_to_track(trackdir);
             let sig = map.get_signal_type(tile, track);
@@ -738,15 +732,15 @@ impl<'a> Signals<'a> {
     /// (`UpdateSignalsInBuffer(Owner)`). Returns the state of the first block from _globset.
     /// Precondition: `Company::IsValidID(owner)`.
     fn update_signals_in_buffer_owner(&self, owner: Owner) -> SigSegState {
-        native_assert!(self.native.assertions => crate::company_base::is_valid_id(self.shared, owner));
+        native_assert!(crate::company_base::is_valid_id(self.shared, owner));
         crate::witness::hit(crate::witness::SIGNAL_UPDATES);
 
         let mut first = true; // first block?
         let mut state = SigSegState::SIGSEG_FREE; // value to return
 
         while let Some(SSdata { mut tile, mut dir }) = access(|s| s.globset.get()) {
-            native_assert!(self.native.assertions => access(|s| s.tbuset.is_empty()));
-            native_assert!(self.native.assertions => access(|s| s.tbdset.is_empty()));
+            native_assert!(access(|s| s.tbuset.is_empty()));
+            native_assert!(access(|s| s.tbdset.is_empty()));
 
             // After updating signal, data stored are always MP_RAILWAY with signals.
             // Other situations happen when data are from outside functions -
@@ -756,16 +750,22 @@ impl<'a> Signals<'a> {
             let kind = map.kind(tile);
             if kind == TileType::MP_TUNNELBRIDGE {
                 // 'optimization assert' - do not try to update signals when it is not needed
-                native_assert!(self.native.assertions => map.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_RAIL);
-                native_assert!(self.native.assertions => dir == DiagDirection::INVALID_DIAGDIR
-                        || dir == reverse_diag_dir(map.get_tunnel_bridge_direction(tile)));
+                native_assert!(
+                    map.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_RAIL
+                );
+                native_assert!(
+                    dir == DiagDirection::INVALID_DIAGDIR
+                        || dir == reverse_diag_dir(map.get_tunnel_bridge_direction(tile))
+                );
                 add_to_set(|s| &mut s.tbdset, tile, DiagDirection::INVALID_DIAGDIR); // we can safely start from wormhole centre
                 let other = self.map().get_other_tunnel_bridge_end(tile);
                 add_to_set(|s| &mut s.tbdset, other, DiagDirection::INVALID_DIAGDIR);
             } else if kind == TileType::MP_RAILWAY && map.is_rail_depot(tile) {
                 // 'optimization assert' do not try to update signals in other cases
-                native_assert!(self.native.assertions => dir == DiagDirection::INVALID_DIAGDIR
-                        || dir == map.get_rail_depot_direction(tile));
+                native_assert!(
+                    dir == DiagDirection::INVALID_DIAGDIR
+                        || dir == map.get_rail_depot_direction(tile)
+                );
                 add_to_set(|s| &mut s.tbdset, tile, DiagDirection::INVALID_DIAGDIR); // start from depot inside
             } else if (kind == TileType::MP_RAILWAY
                 || kind == TileType::MP_STATION
@@ -788,8 +788,8 @@ impl<'a> Signals<'a> {
                 add_to_set(|s| &mut s.tbdset, tile, dir);
             }
 
-            native_assert!(self.native.assertions => access(|s| !s.tbdset.overflowed())); // it really shouldn't overflow by these one or two items
-            native_assert!(self.native.assertions => access(|s| !s.tbdset.is_empty())); // it wouldn't hurt anyone, but shouldn't happen too
+            native_assert!(access(|s| !s.tbdset.overflowed())); // it really shouldn't overflow by these one or two items
+            native_assert!(access(|s| !s.tbdset.is_empty())); // it wouldn't hurt anyone, but shouldn't happen too
 
             let flags = self.explore_segment(owner);
 
@@ -820,7 +820,7 @@ impl<'a> Signals<'a> {
     }
 
     /// Update signals in buffer. Called from 'outside' (`UpdateSignalsInBuffer()`).
-    fn update_signals_in_buffer(&self) {
+    pub(crate) fn update_signals_in_buffer(&self) {
         if access(|s| !s.globset.is_empty()) {
             self.update_signals_in_buffer_owner(access(|s| s.last_owner));
             access(|s| s.last_owner = Owner::INVALID_OWNER); // invalidate
@@ -828,7 +828,7 @@ impl<'a> Signals<'a> {
     }
 
     /// Add `track` of `tile` to signal update buffer, to update signals at its ends for `owner`.
-    fn add_track_to_signal_buffer(&self, tile: TileIndex, track: Track, owner: Owner) {
+    pub(crate) fn add_track_to_signal_buffer(&self, tile: TileIndex, track: Track, owner: Owner) {
         const SEARCH_DIR_1: [DiagDirection; 6] = [
             DiagDirection::DIAGDIR_NE,
             DiagDirection::DIAGDIR_SE,
@@ -847,7 +847,7 @@ impl<'a> Signals<'a> {
         ];
 
         // do not allow signal updates for two companies in one run
-        native_assert!(self.native.assertions => access(|s| s.globset.is_empty() || owner == s.last_owner));
+        native_assert!(access(|s| s.globset.is_empty() || owner == s.last_owner));
 
         access(|s| s.last_owner = owner);
 
@@ -871,9 +871,14 @@ impl<'a> Signals<'a> {
     }
 
     /// Add `side` of `tile` to signal update buffer, to update signals of `owner`.
-    fn add_side_to_signal_buffer(&self, tile: TileIndex, side: DiagDirection, owner: Owner) {
+    pub(crate) fn add_side_to_signal_buffer(
+        &self,
+        tile: TileIndex,
+        side: DiagDirection,
+        owner: Owner,
+    ) {
         // do not allow signal updates for two companies in one run
-        native_assert!(self.native.assertions => access(|s| s.globset.is_empty() || owner == s.last_owner));
+        native_assert!(access(|s| s.globset.is_empty() || owner == s.last_owner));
 
         access(|s| s.last_owner = owner);
 
@@ -890,13 +895,13 @@ impl<'a> Signals<'a> {
     /// Update signals of `owner`, starting at `side` of `tile`.
     /// Will check tile next to this at opposite side too.
     /// Returns the state of the signal segment.
-    fn update_signals_on_segment(
+    pub(crate) fn update_signals_on_segment(
         &self,
         tile: TileIndex,
         side: DiagDirection,
         owner: Owner,
     ) -> SigSegState {
-        native_assert!(self.native.assertions => access(|s| s.globset.is_empty()));
+        native_assert!(access(|s| s.globset.is_empty()));
         add_to_set(|s| &mut s.globset, tile, side);
 
         self.update_signals_in_buffer_owner(owner)
@@ -904,8 +909,8 @@ impl<'a> Signals<'a> {
 
     /// Update signals of `owner` at segments that are at both ends of
     /// given (existent or non-existent) `track` of `tile`.
-    fn set_signals_on_both_dir(&self, tile: TileIndex, track: Track, owner: Owner) {
-        native_assert!(self.native.assertions => access(|s| s.globset.is_empty()));
+    pub(crate) fn set_signals_on_both_dir(&self, tile: TileIndex, track: Track, owner: Owner) {
+        native_assert!(access(|s| s.globset.is_empty()));
 
         self.add_track_to_signal_buffer(tile, track, owner);
         self.update_signals_in_buffer_owner(owner);
@@ -937,96 +942,11 @@ fn reset_sets() {
 /// # Safety
 /// Immutable tables are valid for the call; caller holds the game-state mutex.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_signal_flush(
-    shared: *const Services,
-    native: *const SignalServices,
-) {
+pub unsafe extern "C" fn openttd_rust_signal_flush(shared: *const Services) {
     crate::witness::hit(crate::witness::SIGNAL_ENTRIES);
-    Context { shared, native }.update_signals_in_buffer();
-}
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDSignalServices" ["probe"] => SignalServices {
-        assertions,
-    };
-    "OpenTTDSignalContext" ["probe"] => Context {
-        shared,
-        native,
-    };
-}
-
-/// Call-scoped bridge to the signal entries. All pointers address
-/// immutable process-lifetime native service tables.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Context {
-    /// Existing canonical shared map operations.
-    pub shared: *const Services,
-    /// Occupancy and source assertions.
-    pub native: *const SignalServices,
-}
-impl Context {
-    fn signals(&self) -> Signals<'_> {
-        // SAFETY: native acquisition supplied immutable process-lifetime tables;
-        // the caller holds the game-state mutex throughout this synchronous call.
-        unsafe {
-            Signals {
-                shared: &*self.shared,
-                native: &*self.native,
-                map: OnceCell::new(),
-            }
-        }
-    }
-    /// `UpdateSignalsInBuffer()`.
-    pub(crate) fn update_signals_in_buffer(self) {
-        self.signals().update_signals_in_buffer();
-    }
-    /// `AddTrackToSignalBuffer`.
-    pub(crate) fn add_track_to_signal_buffer(self, tile: TileIndex, track: Track, owner: Owner) {
-        self.signals()
-            .add_track_to_signal_buffer(tile, track, owner);
-    }
-    /// `AddSideToSignalBuffer`.
-    pub(crate) fn add_side_to_signal_buffer(
-        self,
-        tile: TileIndex,
-        side: DiagDirection,
-        owner: Owner,
-    ) {
-        self.signals().add_side_to_signal_buffer(tile, side, owner);
-    }
-    /// `UpdateSignalsOnSegment`.
-    pub(crate) fn update_signals_on_segment(
-        self,
-        tile: TileIndex,
-        side: DiagDirection,
-        owner: Owner,
-    ) -> SigSegState {
-        self.signals().update_signals_on_segment(tile, side, owner)
-    }
-    /// `SetSignalsOnBothDir`.
-    pub(crate) fn set_signals_on_both_dir(self, tile: TileIndex, track: Track, owner: Owner) {
-        self.signals().set_signals_on_both_dir(tile, track, owner);
-    }
-}
-/// The signal update context of the shared table: the signal table the
-/// command services name, as `GetRustSignalContext` assembles them.
-pub(crate) fn context(shared: &Services) -> Context {
-    let command = ((shared.command_post)().command)();
-    Context {
-        shared,
-        native: command.signals,
-    }
-}
-/// Acquire call-scoped context while counting its real Rust-to-native crossing.
-pub(crate) fn acquire_context(get: extern "C" fn() -> Context) -> Context {
-    let context = get();
-    crate::witness::hit(crate::witness::SIGNAL_CONTEXT_ACQUISITIONS);
-    crate::witness::add(
-        crate::witness::SIGNAL_CONTEXT_BYTES,
-        std::mem::size_of::<Context>() as u64,
-    );
-    context
+    // SAFETY: The caller's immutable process-lifetime shared table.
+    let shared = unsafe { &*shared };
+    Signals::new(shared).update_signals_in_buffer();
 }
 /// The number of blocks waiting in the buffer, for the tests of its callers.
 #[cfg(test)]
@@ -1040,40 +960,6 @@ mod tests {
     use crate::company_type::CompanyID;
     use std::cell::Cell;
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-    /// `GetRustSignalContext` is `{&GetRustSharedServices(), &GetRustSignalServices()}`; the
-    /// Rust context takes the caller's shared table and the signal table the command services
-    /// name.
-    #[test]
-    fn context_takes_each_table_from_its_source() {
-        thread_local! {
-            static SIGNALS: &'static SignalServices =
-                Box::leak(Box::new(crate::test_tables::SIGNALS));
-            static POST: &'static crate::command_post::Services =
-                Box::leak(Box::new(crate::command_post::Services {
-                    command,
-                    ..crate::test_tables::COMMAND_POST
-                }));
-            static COMMANDS: &'static crate::services::CommandServices =
-                Box::leak(Box::new(crate::services::CommandServices {
-                    signals: SIGNALS.with(|t| *t),
-                    ..crate::test_tables::COMMANDS
-                }));
-        }
-        extern "C" fn command() -> &'static crate::services::CommandServices {
-            COMMANDS.with(|t| *t)
-        }
-        extern "C" fn command_post() -> &'static crate::command_post::Services {
-            POST.with(|t| *t)
-        }
-        let shared = Services {
-            command_post,
-            ..crate::test_tables::SHARED
-        };
-        let context = context(&shared);
-        assert_eq!(context.shared, &raw const shared);
-        assert_eq!(context.native, std::ptr::from_ref(SIGNALS.with(|t| *t)));
-    }
 
     thread_local! {
         static COMPANY_READS: Cell<u32> = const { Cell::new(0) };
@@ -1092,12 +978,7 @@ mod tests {
         let _lock = LOCK.lock().unwrap();
         let mut shared = crate::test_tables::SHARED;
         shared.map = std::ptr::null_mut();
-        let mut native = crate::test_tables::SIGNALS;
-        native.assertions = true;
-        let context = Context {
-            shared: &raw const shared,
-            native: &raw const native,
-        };
+        let context = Signals::new(&shared);
         access(|s| {
             s.globset.reset();
             s.last_owner = Owner::INVALID_OWNER;
@@ -1242,18 +1123,13 @@ mod tests {
         let mut shared = crate::test_tables::SHARED;
         shared.map = std::ptr::null_mut();
         shared.company_identity = invalid_company;
-        let mut native = crate::test_tables::SIGNALS;
         reset_sets();
         for assertions in [true, false] {
-            native.assertions = assertions;
+            crate::services_assert::bind_test_table(shared.not_reached, assertions);
             crate::services_assert::clear_failures();
             COMPANY_READS.set(0);
-            let signals = Context {
-                shared: &raw const shared,
-                native: &raw const native,
-            }
-            .signals()
-            .update_signals_in_buffer_owner(CompanyID::from_base(3));
+            let signals =
+                Signals::new(&shared).update_signals_in_buffer_owner(CompanyID::from_base(3));
             assert_eq!(signals, SigSegState::SIGSEG_FREE);
             assert_eq!(
                 crate::services_assert::failure_count(),
@@ -1313,7 +1189,6 @@ mod tests {
     /// A map of clear land, companies 0 and 1, and trains, with the native assertions on.
     struct Rails {
         map: crate::map_func::fixture::TestMap,
-        native: SignalServices,
         trains: crate::vehicle::occupancy::fixture::TestTrains,
     }
     impl Rails {
@@ -1326,17 +1201,10 @@ mod tests {
                 s.company_identity = crate::test_kit::company_identity;
             });
             let trains = crate::vehicle::occupancy::fixture::TestTrains::new(map.shared().map());
-            Self {
-                map,
-                native: SignalServices { assertions: true },
-                trains,
-            }
+            Self { map, trains }
         }
-        fn context(&self) -> Context {
-            Context {
-                shared: self.map.shared(),
-                native: &raw const self.native,
-            }
+        fn context(&self) -> Signals<'_> {
+            Signals::new(self.map.shared())
         }
         /// `UpdateSignalsOnSegment(tile, side, OWNER)`; every set is empty after it.
         fn segment(&self, tile: TileIndex, side: DiagDirection) -> SigSegState {

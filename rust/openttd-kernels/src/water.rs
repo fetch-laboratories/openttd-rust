@@ -67,8 +67,6 @@ pub struct WaterServices {
     pub rail_commands: *const crate::rail_cmd::RailCommandServices,
     /// The road vehicle table, for `RoadVehicle::Crash`.
     pub road: *const crate::road::Leaves,
-    /// The signal update context, for `UpdateSignalsInBuffer`.
-    pub signal_context: extern "C" fn() -> crate::signal::Context,
     /// The train table, for `Train::Crash`.
     pub train: *const crate::train::Leaves,
     /// The vehicle table, for `SndPlayVehicleFx` and `Vehicle::index`.
@@ -578,7 +576,7 @@ impl<'a> Flood<'a> {
             self.mark_canals_and_rivers_around_dirty(target);
 
             /* update signals if needed */
-            crate::signal::acquire_context(self.water.signal_context).update_signals_in_buffer();
+            crate::signal::Signals::new(self.shared()).update_signals_in_buffer();
 
             WaterServices::check_possible_docking(self.shared(), target);
             self.water.invalidate_water_region(self.shared(), target);
@@ -755,7 +753,6 @@ crate::abi::layouts! {
         cost,
         rail_commands,
         road,
-        signal_context,
         train,
         vehicles,
         water_regions,
@@ -812,9 +809,6 @@ mod maintenance_tests {
 
 #[cfg(test)]
 pub(crate) fn fixture() -> WaterServices {
-    extern "C" fn unused0<R>() -> R {
-        panic!("unexpected water fixture service");
-    }
     WaterServices {
         vehicles: std::ptr::null(),
         commands: std::ptr::null(),
@@ -824,7 +818,6 @@ pub(crate) fn fixture() -> WaterServices {
         train: std::ptr::null(),
         road: std::ptr::null(),
         aircraft: std::ptr::null(),
-        signal_context: unused0,
         water_regions: fixture_water_regions,
     }
 }

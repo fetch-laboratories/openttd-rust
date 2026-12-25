@@ -1085,7 +1085,6 @@ const OpenTTDRailCommandServices &GetRustRailCommandServices() noexcept
 		.shared = &GetRustSharedServices(),
 		.cost = &GetRustCommandCostServices(),
 		.command = &GetRustCommandServices(),
-		.signal = &GetRustSignalServices(),
 		.train = &GetTrainServices(),
 		.crossing_with_competitor = RustCrossingWithCompetitor,
 	};

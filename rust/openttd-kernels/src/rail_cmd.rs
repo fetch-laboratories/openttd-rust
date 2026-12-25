@@ -97,8 +97,6 @@ pub struct RailCommandServices {
     pub shared: *const Services,
     pub cost: *const CommandCostServices,
     pub command: *const CommandServices,
-    /// Signal-buffer occupancy and assertion services (`_signal_services`).
-    pub signal: *const crate::signal::SignalServices,
     /// The train table, for the reservation and level crossing owners.
     pub train: *const crate::train::Leaves,
     /// `construction.crossing_with_competitor`.
@@ -465,11 +463,8 @@ impl<'a> Ctx<'a> {
         CompanyID::from_base((self.shared.current_company)())
     }
     /// The signal buffer over this entry's tables.
-    fn signals(&self) -> crate::signal::Context {
-        crate::signal::Context {
-            shared: self.s.shared,
-            native: self.s.signal,
-        }
+    fn signals(&self) -> crate::signal::Signals<'_> {
+        crate::signal::Signals::new(self.shared)
     }
     /// The path reservation context of the train table.
     fn reservation(&self) -> crate::train_reservation::Game<'_> {
@@ -3493,7 +3488,6 @@ crate::abi::layouts! {
         shared,
         cost,
         command,
-        signal,
         train,
         crossing_with_competitor,
     };

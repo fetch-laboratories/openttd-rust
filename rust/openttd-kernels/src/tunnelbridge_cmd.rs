@@ -423,11 +423,7 @@ impl<'a> Ctx<'a> {
     }
     /// `AddSideToSignalBuffer`.
     fn add_side_to_signal_buffer(&self, tile: TileIndex, side: DiagDirection, owner: Owner) {
-        crate::signal::Context {
-            shared: self.rail.shared,
-            native: self.rail.signal,
-        }
-        .add_side_to_signal_buffer(tile, side, owner);
+        crate::signal::Signals::new(self.shared).add_side_to_signal_buffer(tile, side, owner);
     }
     /// The path reservation context of the train table.
     fn reservation(&self) -> crate::train_reservation::Game<'_> {

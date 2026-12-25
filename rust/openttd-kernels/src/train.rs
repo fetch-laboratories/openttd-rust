@@ -557,7 +557,7 @@ impl<'a> Game<'a> {
         &self.reservation
     }
     /// The signal update context.
-    fn signals(&self) -> crate::signal::Context {
+    fn signals(&self) -> crate::signal::Signals<'_> {
         self.reservation.signals()
     }
     /// `v->GetEngine()`.

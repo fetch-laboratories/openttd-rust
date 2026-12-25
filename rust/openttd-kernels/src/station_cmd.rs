@@ -1498,9 +1498,6 @@ impl PackCommand for CmdBuildRailStation {
 }
 
 impl Ctx<'_> {
-    fn rail(&self) -> &RailCommandServices {
-        unsafe { &*self.s.rail }
-    }
     /// `CheckIfAuthorityAllowsNewStation`.
     fn check_if_authority_allows_new_station(
         &self,
@@ -2396,11 +2393,8 @@ struct CmdRemoveFromRailBaseStation {
 }
 
 impl Ctx<'_> {
-    fn signals(&self) -> crate::signal::Context {
-        crate::signal::Context {
-            shared: self.s.shared,
-            native: self.rail().signal,
-        }
+    fn signals(&self) -> crate::signal::Signals<'_> {
+        crate::signal::Signals::new(self.shared)
     }
     /// A nested `Command<...>::Do(flags, tile, ...)` running `body` with the
     /// nested command's flags.

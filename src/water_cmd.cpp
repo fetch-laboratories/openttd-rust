@@ -489,7 +489,6 @@ const OpenTTDWaterGroundServices &GetRustWaterGroundServices() noexcept
 		.cost = &GetRustCommandCostServices(),
 		.rail_commands = &GetRustRailCommandServices(),
 		.road = &GetRustRoadLeaves(),
-		.signal_context = GetRustSignalContext,
 		.train = &GetTrainServices(),
 		.vehicles = &GetRustVehicleServices(),
 		.water_regions = openttd_rust_water_regions,

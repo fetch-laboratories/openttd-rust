@@ -2898,10 +2898,7 @@ pub(crate) fn change_ownership_of_company_items(
         }
 
         let commands = s.identity.commands;
-        let signals = crate::signal::Context {
-            shared: commands.shared,
-            native: commands.signals,
-        };
+        let signals = crate::signal::Signals::new(commands.shared);
         if new_owner != Owner::INVALID_OWNER {
             // Update all signals because there can be new segment that was owned by two
             // companies and signals were not propagated

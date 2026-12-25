@@ -1127,7 +1127,7 @@ pub(crate) fn enter_depot(v: VehicleRef, s: &Services) {
                 (s.shared.mark_dirty)(t.vehicle().tile().base());
             }
 
-            crate::signal::context(s.shared).update_signals_on_segment(
+            crate::signal::Signals::new(s.shared).update_signals_on_segment(
                 t.vehicle().tile(),
                 crate::direction_type::DiagDirection::INVALID_DIAGDIR,
                 t.vehicle().owner(),
