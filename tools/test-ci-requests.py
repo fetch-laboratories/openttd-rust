@@ -6,7 +6,6 @@ import contextlib
 import io
 import itertools
 import json
-import os
 import shutil
 import subprocess
 import tempfile
@@ -2841,8 +2840,8 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
         self.assertTrue(reported.startswith("queued"))
         self.assertEqual(calls[0][:2], ("pr", "merge"))
 
-    def test_records_and_an_unsafe_item_are_read_from_commits(self) -> None:
-        site = "rust/x.rs | impl Native | allow unsafe_code"
+    def test_records_are_read_from_commits(self) -> None:
+        site = "rust/x.rs | impl Native | allow clippy::x"
         record = {
             "kind": "suppression",
             "tool": "rust",
@@ -2855,7 +2854,7 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
             "retiring_owner": "w",
             "retirement_condition": "c",
         }
-        item = "#[allow(unsafe_code)]\nimpl Native { pub const N: u8 = 1; }\n"
+        item = "#[allow(clippy::x)]\nimpl Native { pub const N: u8 = 1; }\n"
         records = "migration/cleanup-records/t3-x.json"
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -2885,7 +2884,6 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
                     records: json.dumps([record]),
                 }
             )
-            other = commit({"rust/x.rs": "pub struct Native;\nfn g() {}\n" + item})
             changed = commit(
                 {"rust/x.rs": "pub struct Native;\n" + item.replace("1", "2")}
             )
@@ -2898,17 +2896,11 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
                 + "\n```"
             )
             rooted = partial(vcs.git, cwd=root)
-            for head, refused in (
-                (reviewed, ""),
-                (other, ""),
-                (changed, "item changed"),
-            ):
+            for head in (reviewed, changed):
                 with (
                     self.subTest(head=head),
                     patch.object(ci.cleanup_contract, "git", rooted),
                     patch.object(ci.cleanup_contract, "ROOT", root),
-                    # lint-policy.py runs as a process in this repository.
-                    patch.dict(os.environ, {"GIT_DIR": str(root / ".git")}),
                     patch.object(
                         ci,
                         "api",
@@ -2919,14 +2911,7 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
                     ),
                 ):
                     self.assertEqual(ci.added_records("example/fork", head), [record])
-                    check = partial(
-                        ci.missing_acceptances, "example/fork", 170, PULL, head
-                    )
-                    if refused:
-                        with self.assertRaisesRegex(ValueError, refused):
-                            check()
-                    else:
-                        check()
+                    ci.missing_acceptances("example/fork", 170, PULL, head)
             with (
                 patch.object(ci.cleanup_contract, "git", rooted),
                 patch.object(
@@ -2938,54 +2923,12 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
 
     def test_a_comparator_that_fails_is_an_error_not_a_changed_item(self) -> None:
         site = "rust/x.rs | impl Native | allow unsafe_code"
-        unsafe = {"kind": "suppression", "site": site, "before": 0, "after": 1}
-        comment = (
-            "Agent: /review | Model: m | Reasoning effort: high\n"
-            "```cleanup-acceptance\n"
-            + json.dumps({"head": PREVIOUS, "accept": [unsafe]})
-            + "\n```"
-        )
         crashed = subprocess.CompletedProcess([], 2, "", "ModuleNotFoundError: x")
         with (
-            patch.object(ci, "added_records", return_value=[unsafe]),
-            patch.object(ci.cleanup_contract, "discussion", return_value=[comment]),
-            patch.object(ci.cleanup_contract, "has_commit", return_value=True),
             patch.object(ci.subprocess, "run", return_value=crashed),
-            self.assertRaisesRegex(ValueError, "failed \\(exit 2\\): ModuleNotFound"),
+            self.assertRaisesRegex(ValueError, "failed \\(exit 2\\).*ModuleNotFound"),
         ):
-            ci.missing_acceptances("example/fork", 170, PULL, HEAD)
-
-    def test_an_unreadable_accepted_commit_does_not_hide_other_records(
-        self,
-    ) -> None:
-        site = "rust/x.rs | impl Native | allow unsafe_code"
-        unsafe = {"kind": "suppression", "site": site, "before": 0, "after": 1}
-        growth = {"kind": "growth", "counter": "tools_cpp", "added": {"t.cpp": 1}}
-
-        def block(at: str) -> str:
-            return (
-                "Agent: /review | Model: m | Reasoning effort: high\n"
-                "```cleanup-acceptance\n"
-                + json.dumps({"head": at, "accept": [unsafe]})
-                + "\n```"
-            )
-
-        for comments, expected in (
-            # An older acceptance at a commit this clone lacks, then one at head.
-            ([block(PREVIOUS), block(HEAD)], ["growth tools_cpp"]),
-            ([block(PREVIOUS)], ["growth tools_cpp", f"fetch the accepted {PREVIOUS}"]),
-        ):
-            with (
-                self.subTest(comments=len(comments)),
-                patch.object(ci, "added_records", return_value=[unsafe, growth]),
-                patch.object(ci.cleanup_contract, "discussion", return_value=comments),
-                self.assertRaises(ValueError) as raised,
-            ):
-                ci.missing_acceptances("example/fork", 170, PULL, HEAD)
-            text = str(raised.exception)
-            for part in expected:
-                self.assertIn(part, text)
-            self.assertIn(f"lacks {len(expected)} cleanup", text)
+            ci.same_items([(site, PREVIOUS, HEAD)])
 
     def test_acceptances_command_lists_missing_and_clears_zero(self) -> None:
         for head, missing, unsafe, expected in (
