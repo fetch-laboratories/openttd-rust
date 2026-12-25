@@ -208,7 +208,6 @@ mod tests {
     use crate::engine_type::EngineID;
     use crate::road_type::RoadTypeLabel;
     use crate::test_kit::{TestEngines, leak};
-    use std::cell::Cell;
 
     /// One fixture road type's members.
     #[derive(Clone, Copy, Default)]
@@ -218,13 +217,6 @@ mod tests {
         required: u64,
         introduces: u64,
         flags: u8,
-    }
-    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
-    thread_local! {
-        static EDITOR: Cell<bool> = const { Cell::new(false) };
-    }
-    extern "C" fn editor() -> bool {
-        EDITOR.get()
     }
 
     /// The availability table over the fixture types, `engines` and `companies`, in the
@@ -250,10 +242,6 @@ mod tests {
             capabilities: leak(crate::engine_capabilities::Services {
                 pool: engines.slot(),
                 ..crate::engine_capabilities::TEST_TABLE
-            }),
-            environment: leak(crate::services::EnvironmentServices {
-                editor,
-                freeform_edges: editor,
             }),
             identity: companies.identity(&crate::test_tables::COMPANY_IDENTITY),
             shared: leak(Shared {
@@ -414,9 +402,9 @@ mod tests {
         let for_towns = [50, 51, 59];
         assert_eq!(has(Owner::OWNER_TOWN), for_towns);
         assert_eq!(has(Owner::OWNER_DEITY), for_towns);
-        EDITOR.set(true);
+        crate::session::set_game_mode(GameMode::GM_EDITOR);
         assert_eq!(has(company), for_towns);
-        EDITOR.set(false);
+        crate::session::set_game_mode(GameMode::GM_NORMAL);
         crate::genworld::set_generating(true);
         assert_eq!(has(company), for_towns);
         crate::genworld::set_generating(false);

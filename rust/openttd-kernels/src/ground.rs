@@ -921,7 +921,6 @@ mod tests {
         road_command: std::ptr::null(),
         water: std::ptr::null(),
         climate: LandscapeType::Temperate,
-        editor: false,
         rebuild: false,
     };
 

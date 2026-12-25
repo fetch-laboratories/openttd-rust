@@ -2764,11 +2764,6 @@ mod production_policy_tests {
             existing_town: unreachable1,
             make_town: unreachable3,
         }));
-        s.transaction = Box::leak(Box::new(TransactionServices {
-            set_company: unreachable1,
-            ignore_restrictions: crate::test_tables::unreachable0,
-            local_company: crate::test_tables::unreachable0,
-        }));
         s
     }
     /// The station catchment table `services`' shared table returns to this thread.

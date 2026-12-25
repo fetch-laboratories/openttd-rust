@@ -1042,6 +1042,7 @@ mod tests {
         generate_world_set_abort_callback, handle_generating_world_abortion,
         is_generating_world_aborted, store_automatic_settings,
     };
+    use crate::company_func::set_current_company;
     use crate::company_type::CompanyID;
     use crate::openttd::{GameMode, SwitchMode};
     use crate::random_func::testing::INTERACTIVE;
@@ -1049,7 +1050,6 @@ mod tests {
 
     thread_local! {
         static LOCAL: Cell<u8> = const { Cell::new(3) };
-        static CURRENT: Cell<u8> = const { Cell::new(3) };
         static INITIALIZED: Cell<Option<(GenWorldMode, u32, u32)>> = const { Cell::new(None) };
     }
     extern "C" fn no() -> bool {
@@ -1060,14 +1060,8 @@ mod tests {
     extern "C" fn local_company() -> u8 {
         LOCAL.get()
     }
-    extern "C" fn current_company() -> u8 {
-        CURRENT.get()
-    }
     extern "C" fn set_local_company_id(id: u8) {
         LOCAL.set(id);
-    }
-    extern "C" fn set_current_company(id: u8) {
-        CURRENT.set(id);
     }
     /// `InitializeGame`: records the `GenWorldInfo` it observes, and ends the setup there.
     extern "C" fn initialize(_: *mut SetupFrame, size_x: u32, size_y: u32, _: bool) -> bool {
@@ -1102,7 +1096,7 @@ mod tests {
         crate::window_func::testing::take();
         for (estimate, limit) in [(7_u8, 30_u8), (100, 115), (250, 255)] {
             LOCAL.set(3);
-            CURRENT.set(3);
+            set_current_company(CompanyID::from_base(3));
             INTERACTIVE.set(0x8765_4321, 0);
             INITIALIZED.set(None);
             let height_limit: &'static Cell<u8> = Box::leak(Box::new(Cell::new(0)));
@@ -1116,7 +1110,6 @@ mod tests {
             }));
             let shared: &'static _ = Box::leak(Box::new(crate::services::Services {
                 company_identity: crate::test_kit::no_companies,
-                current_company,
                 local_company,
                 screen_dirty: nothing,
                 set_local_company_id,
@@ -1124,7 +1117,6 @@ mod tests {
                 ..crate::test_tables::SHARED
             }));
             let finance: &'static _ = Box::leak(Box::new(crate::company::FinanceServices {
-                set_current_company,
                 ..crate::test_tables::FINANCE
             }));
             let identity: &'static _ = Box::leak(Box::new(crate::company_identity::Services {

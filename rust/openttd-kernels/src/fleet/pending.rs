@@ -109,7 +109,7 @@ struct Tables {
 
 /// The autoreplace loop at the end of `CallVehicleTicks`, over the vehicles that entered a
 /// depot this tick in ascending `VehicleID`; `w` is the transaction table and `g` the group
-/// table, which reads `_current_company`.
+/// table.
 /// # Safety
 /// Serial game thread; no pool, record or map borrow survives into the fleet commands.
 #[allow(

@@ -1323,11 +1323,9 @@ mod tests {
             },
             production: ptr::null(),
             generation: ptr::null(),
-            construction: ptr::null(),
             tiles: ptr::null(),
             command_checks: &raw const command_checks,
             costs: ptr::null(),
-            transaction: ptr::null(),
         };
         let out = crate::test_kit::FakeCost::new();
         // Original CmdBuildIndustry rejects the type before any world observation.

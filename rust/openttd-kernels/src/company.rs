@@ -966,7 +966,7 @@ pub(crate) unsafe fn subtract_money_from_any_company(
 }
 
 /// `SubtractMoneyFromCompany`: subtract money from the `_current_company`, if the company is
-/// valid. `shared` reads `_current_company`.
+/// valid.
 #[expect(
     unsafe_code,
     reason = "calls subtract_money_from_any_company with the live Finances record returned by the pool"

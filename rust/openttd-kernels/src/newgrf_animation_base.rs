@@ -331,16 +331,13 @@ mod tests {
             unreachable!("AnimateTile read the GRF ID")
         }
     }
-    extern "C" fn tick_one() -> u64 {
-        1
-    }
 
     /// A live spec passes the assertion, and at an odd tick a speed of 1 returns at the speed
     /// gate, before the frame read.
     #[test]
     fn animate_tile_with_a_spec_returns_at_the_closed_speed_gate() {
+        crate::timer_game_tick::set_tick_counter(1);
         let shared = Box::leak(Box::new(crate::services::Services {
-            tick_counter: tick_one,
             ..crate::test_tables::SHARED
         }));
         let table = Box::leak(Box::new(crate::animated_tile::Services {
@@ -498,7 +495,6 @@ mod step_tests {
     type State = (u8, AnimatedTileState);
     thread_local! {
         static EVENTS: RefCell<Vec<Event>> = const { RefCell::new(Vec::new()) };
-        static TICK: Cell<u64> = const { Cell::new(0) };
         static AMBIENT: Cell<bool> = const { Cell::new(true) };
     }
     fn state() -> State {
@@ -507,9 +503,6 @@ mod step_tests {
             map.get_animation_frame(TILE),
             map.get_animated_tile_state(TILE),
         )
-    }
-    extern "C" fn tick() -> u64 {
-        TICK.get()
     }
     /// Record the draws since the last event, then `event`.
     fn record(event: Event) {
@@ -534,7 +527,6 @@ mod step_tests {
     /// Run `f` with an object tile on the map, the services above and one config of [`GRFID`].
     fn run(f: impl FnOnce()) {
         let mut map = TestMap::new(6, 6).with_shared(|s| {
-            s.tick_counter = tick;
             s.mark_dirty = dirty;
             s.play_tile_sound = sound;
         });
@@ -642,7 +634,7 @@ mod step_tests {
         run(|| {
             let steps = |spec: &Spec| {
                 [0, 1, 2, 65_536, 1 << 63].map(|tick| {
-                    TICK.set(tick);
+                    crate::timer_game_tick::set_tick_counter(tick);
                     start(0);
                     animate(spec, false).0.0 == 1
                 })
@@ -674,7 +666,7 @@ mod step_tests {
                 spec.speed = speed;
                 assert_eq!(steps(&spec), expected, "property {speed}");
             }
-            TICK.set(0);
+            crate::timer_game_tick::set_tick_counter(0);
         });
     }
 

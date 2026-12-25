@@ -27,7 +27,6 @@ use crate::vehiclelist::VehicleListType;
 fn the_usage_is_the_mean_of_the_primary_vehicles() {
     with_vehicles(&SettingAddresses::NULL, |s| {
         let shared = leak(crate::services::Services {
-            vehicle_next: crate::orders::tests::vehicle_next,
             ..*s.command.shared
         });
         let s = &Services {

@@ -1180,19 +1180,14 @@ mod money_tests {
                 },
                 ..crate::settings_type::SettingAddresses::NULL
             }),
-            current_company,
             local_company,
             ..crate::test_tables::SHARED
         })
     }
 
     thread_local! {
-        static CURRENT: Cell<u8> = const { Cell::new(0) };
         static OWNER: Cell<*mut Finances> = const { Cell::new(std::ptr::null_mut()) };
         static CASH_ERROR: Cell<Option<u32>> = const { Cell::new(None) };
-    }
-    extern "C" fn current_company() -> u8 {
-        CURRENT.get()
     }
     extern "C" fn local_company() -> u8 {
         1
@@ -1308,7 +1303,7 @@ mod money_tests {
         finance.invalidate_company_windows = invalidate;
         command.finance = leak(finance);
         OWNER.set(company.finances());
-        CURRENT.set(0);
+        set_current_company(CompanyID::from_base(0));
         CASH_ERROR.set(None);
         let mut short = Result {
             ok: true,
@@ -1337,11 +1332,7 @@ mod money_tests {
             money: 0,
             expense: ExpensesType::EXPENSES_CONSTRUCTION,
         };
-        subtract_money_from_company_cost(
-            command.shared,
-            command.finance,
-            Cost(cost(&mut zero), &no_expense),
-        );
+        subtract_money_from_company_cost(command.finance, Cost(cost(&mut zero), &no_expense));
         // Executed top-level commands subtract construction, revenue and running costs.
         for (amount, kind) in [
             (5, ExpensesType::EXPENSES_CONSTRUCTION),
@@ -1368,12 +1359,8 @@ mod money_tests {
             (3, -2)
         );
         // An invalid current company subtracts nothing.
-        CURRENT.set(18);
-        subtract_money_from_company_cost(
-            command.shared,
-            command.finance,
-            Cost(cost(&mut huge), &no_expense),
-        );
+        set_current_company(CompanyID::from_base(18));
+        subtract_money_from_company_cost(command.finance, Cost(cost(&mut huge), &no_expense));
         // SAFETY: As above.
         let owner = unsafe { &*OWNER.get() };
         assert_eq!(owner.money, 16);
@@ -1386,9 +1373,6 @@ mod money_tests {
 mod lifecycle_tests {
     use super::*;
 
-    extern "C" fn company_three() -> u8 {
-        3
-    }
     extern "C" fn invalid(_: u8) -> bool {
         false
     }
@@ -1408,14 +1392,8 @@ mod lifecycle_tests {
             crate::timer_game_economy::EconomyDate::from_base(0x1234),
         );
         crate::timer_game_common::set_economy_date_fract(0x1A);
-        let shared: &'static _ = Box::leak(Box::new(crate::services::Services {
-            current_company: company_three,
-            ..crate::test_tables::SHARED
-        }));
-        let s = CommandServices {
-            shared,
-            ..crate::test_tables::COMMANDS
-        };
+        set_current_company(CompanyID::from_base(3));
+        let s = crate::test_tables::COMMANDS;
         log_command_execution(
             &s,
             Commands::CMD_PAUSE,

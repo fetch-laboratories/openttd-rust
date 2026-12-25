@@ -57,7 +57,6 @@ thread_local! {
         const { RefCell::new(None) };
     static LIST: Cell<*mut OrderList> = const { Cell::new(null_mut()) };
     static INVALIDATED: RefCell<Vec<(u32, i32)>> = const { RefCell::new(Vec::new()) };
-    static TICK: Cell<u64> = const { Cell::new(0) };
     /// `_networking` and `_network_server`.
     static NETWORK: Cell<(bool, bool)> = const { Cell::new((false, false)) };
 }
@@ -77,16 +76,6 @@ extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
 )]
 unsafe extern "C" fn invalidate_vehicle_order(v: *mut VehicleRecord, data: i32) {
     INVALIDATED.with_borrow_mut(|i| i.push((VehicleRef::of(v).index().base(), data)));
-}
-/// `Vehicle::Iterate(from)` over the fixture pool.
-pub(crate) extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
-    POOL_OWNER.with_borrow(|pool| {
-        let pool = pool.as_ref().expect("fixture pool");
-        (from as usize..pool.slots_len())
-            .map(|index| pool.slot(index).record)
-            .find(|record| !record.is_null())
-            .map(|record| VehicleRef::of(record.cast()))
-    })
 }
 extern "C" fn networking() -> bool {
     NETWORK.get().0
@@ -181,9 +170,6 @@ impl Drop for TestBackups {
     }
 }
 
-extern "C" fn tick_counter() -> u64 {
-    TICK.get()
-}
 extern "C" fn local_company() -> u8 {
     0
 }
@@ -234,15 +220,14 @@ pub(crate) fn leaves() -> Fixture {
         train: &crate::test_tables::TRAIN_LEAVES,
         ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
     });
-    LIST.set(openttd_rust_order_list_new());
+    LIST.set(openttd_rust_order_list_new(0));
     INVALIDATED.with_borrow_mut(Vec::clear);
     NETWORK.set((false, false));
     let shared = leak(crate::services::Services {
         local_company,
-        tick_counter,
         command_post,
         station_commands,
-        vehicle_next,
+        vehicle_pool: pool_slot,
         settings: leak(crate::settings_type::SettingAddresses {
             order_review_system: &raw const ORDER_REVIEW_SYSTEM,
             ..crate::settings_type::SettingAddresses::NULL
@@ -356,7 +341,6 @@ fn view(o: &Order) -> OrderView<'_> {
 #[expect(unsafe_code, reason = "reads and writes the fixture's live records")]
 fn is_waiting_for_unbunching_follows_the_shared_list_and_departure_time() {
     let fixture = leaves();
-    let s = fixture.leaves;
     let v = vehicle(0, VehicleType::VEH_ROAD);
     let other = vehicle(1, VehicleType::VEH_ROAD);
     share(&[v, other]);
@@ -372,7 +356,7 @@ fn is_waiting_for_unbunching_follows_the_shared_list_and_departure_time() {
     push(order_with(|o| {
         o.make_go_to_station(StationID::from_base(1));
     }));
-    TICK.set(100);
+    crate::timer_game_tick::set_tick_counter(100);
     let c = consist(v);
     // SAFETY: Each write is to the fixture's leaked owners, with no other access live.
     unsafe {
@@ -380,19 +364,19 @@ fn is_waiting_for_unbunching_follows_the_shared_list_and_departure_time() {
         (*c).cur_implicit_order_index = 1;
         (*c).depot_unbunching_next_departure = 101;
     }
-    assert!(is_waiting_for_unbunching(v, s));
+    assert!(is_waiting_for_unbunching(v));
     // SAFETY: As above.
     unsafe { (*c).depot_unbunching_next_departure = 100 };
-    assert!(!is_waiting_for_unbunching(v, s));
+    assert!(!is_waiting_for_unbunching(v));
     // SAFETY: As above.
     unsafe {
         (*c).depot_unbunching_next_departure = 101;
         (*LIST.get()).num_vehicles = 1;
     };
-    assert!(!is_waiting_for_unbunching(v, s));
+    assert!(!is_waiting_for_unbunching(v));
     // SAFETY: As above.
     unsafe { (*LIST.get()).num_vehicles = 2 };
-    assert!(is_waiting_for_unbunching(v, s));
+    assert!(is_waiting_for_unbunching(v));
 }
 
 /// `Order::AssignOrder` copies each of the seven members of the source order.
@@ -693,16 +677,9 @@ static COSTS: CommandCostServices = CommandCostServices {
     success: cost_success,
     ..crate::test_tables::COMMAND_COSTS
 };
-extern "C" fn current_company() -> u8 {
-    0
-}
 extern "C" fn company() -> *const crate::company::Services {
-    const SHARED: crate::services::Services = crate::services::Services {
-        current_company,
-        ..crate::test_tables::SHARED
-    };
     const COMPANY: crate::company::Services = crate::company::Services {
-        shared: &SHARED,
+        shared: &crate::test_tables::SHARED,
         ..crate::test_tables::COMPANY
     };
     &COMPANY

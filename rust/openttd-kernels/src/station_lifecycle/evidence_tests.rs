@@ -28,7 +28,8 @@ thread_local! {
     static SNOW_LINE: Cell<u8> = const { Cell::new(0) };
     /// The link graph deleted, and the one vehicle.
     static DELETED: Cell<*mut crate::linkgraph::live::LinkGraph> = const { Cell::new(ptr::null_mut()) };
-    static VEHICLE: Cell<Option<VehicleRef>> = const { Cell::new(None) };
+    static VEHICLES: std::cell::RefCell<crate::test_kit::TestVehicles> =
+        std::cell::RefCell::new(crate::test_kit::TestVehicles::new());
     static REMOVED_SIGN: Cell<Option<StationID>> = const { Cell::new(None) };
 }
 
@@ -349,9 +350,6 @@ fn a_road_waypoint_takes_the_ground_of_its_climate_and_town() {
 extern "C" fn delete_graph(graph: *mut crate::linkgraph::live::LinkGraph) {
     assert!(DELETED.replace(graph).is_null(), "one graph is deleted");
 }
-extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
-    VEHICLE.get().filter(|v| from <= v.index().base())
-}
 extern "C" fn no_viewport(_: VehicleRef, _: bool, _: bool) {}
 extern "C" fn sign_valid(_: *mut BaseStation) -> bool {
     true
@@ -390,8 +388,7 @@ fn a_destroyed_station_leaves_no_vehicle_link_or_cargo_behind() {
     let mut map = TestMap::new(6, 6).with_shared(|s| {
         s.station_pool = stations.slot();
         s.kdtree_partition = crate::kdtree::test_partition;
-        s.vehicle_next = vehicle_next;
-        s.tick_counter = tt::const_default0;
+        s.vehicle_pool = VEHICLES.with_borrow(crate::test_kit::TestVehicles::slot);
     });
     // The rerouted packet draws its next hop.
     tables::draw_max();
@@ -401,7 +398,7 @@ fn a_destroyed_station_leaves_no_vehicle_link_or_cargo_behind() {
 
     let record = VehicleRecord::new(ptr::null_mut(), crate::vehicle_type::VehicleType::VEH_ROAD);
     let v = VehicleRef::of(record);
-    VEHICLE.set(Some(v));
+    VEHICLES.with_borrow_mut(|vehicles| vehicles.put(v));
     v.set_tile(TileIndex::from_base(650));
     v.set_engine_type(tables::PLAIN_ENGINE);
     let vehicles = tables::vehicles(&tables::Parts {
@@ -554,7 +551,7 @@ fn a_destroyed_station_leaves_no_vehicle_link_or_cargo_behind() {
     crate::station_service::fixture::clear_cargo(survivor, shared_cargo);
     crate::station_service::fixture::clear_cargo(victim, shared_cargo);
     crate::station::spatial::remove(shared, survivor_id);
-    VEHICLE.set(None);
+    VEHICLES.with_borrow_mut(crate::test_kit::TestVehicles::clear);
     // SAFETY: The fixture's record, freed once.
     unsafe { VehicleRecord::delete(record) };
 }

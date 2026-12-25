@@ -140,7 +140,7 @@ impl Fixture {
         let shared: &'static crate::services::Services = Box::leak(Box::new(SHARED));
         let text: &'static crate::newgrf_text::Services =
             Box::leak(Box::new(crate::newgrf_text::test_services()));
-        let engine = Box::leak(Box::new(crate::engine_loading::TEST_TABLE));
+        let engine = Box::leak(Box::new(crate::engine_loading::Services::TEST_TABLE));
         engine.shared = shared;
         let mut f = Box::new(Self {
             loading: TEST_TABLE,

@@ -139,7 +139,6 @@ fn context(version: u8) -> Ctx {
             articulated: leak(super::super::articulated::Services { refit }),
         }),
         rail: leak(Services {
-            company_dirty: crate::test_tables::unreachable0,
             depot_changed: crate::test_tables::unreachable1,
         }),
         presentation,

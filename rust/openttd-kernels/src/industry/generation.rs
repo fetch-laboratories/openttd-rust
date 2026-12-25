@@ -314,7 +314,7 @@ pub(crate) fn check_industries(s: &Services) {
 mod tests {
     use super::*;
     use crate::cargo_type::CargoType;
-    use crate::industry::{ConstructionServices, INDUSTRY_POOL, TransactionServices, resolver};
+    use crate::industry::{INDUSTRY_POOL, resolver};
     use crate::industrytype::NativeVec;
     use crate::newgrf_callbacks::{CallbackID, IndustryCallbackMask, IndustryCallbackMasks};
     use crate::newgrf_commons::StandardSpriteGroup;
@@ -334,25 +334,15 @@ mod tests {
     thread_local! {
         static CATCHMENT: Cell<*const crate::station::CatchmentServices> = const { Cell::new(ptr::null()) };
         static OBSERVED_CREATION_TYPES: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
-        static RESTORED_COMPANIES: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     }
 
     extern "C" fn catchment() -> *const crate::station::CatchmentServices {
         CATCHMENT.get()
     }
-    unsafe extern "C" fn company_none() -> u8 {
-        9
-    }
-    unsafe extern "C" fn restore_company(previous: u8) {
-        RESTORED_COMPANIES.with_borrow_mut(|r| r.push(previous));
-    }
     unsafe extern "C" fn increase_progress(_: *mut GenerationContext, _: bool) -> bool {
         true
     }
     unsafe extern "C" fn directory_dirty(_: u8) {}
-    extern "C" fn no() -> bool {
-        false
-    }
     extern "C" fn yes() -> bool {
         true
     }
@@ -415,34 +405,20 @@ mod tests {
         shared: &'static crate::services::Services,
     ) -> (Services, GenerationServices) {
         let environment = crate::test_kit::leak(crate::services::EnvironmentServices {
-            editor: no,
             freeform_edges: yes,
         });
         let resolver = crate::test_kit::leak(resolver::ResolverServices {
             shared,
             ..crate::test_tables::INDUSTRY_RESOLVER
         });
-        let construction = crate::test_kit::leak(ConstructionServices {
-            clear_tile: crate::test_tables::unreachable2,
-        });
-        let transaction = crate::test_kit::leak(TransactionServices {
-            set_company: crate::test_tables::noop1,
-            ignore_restrictions: crate::test_tables::unreachable0,
-            local_company: crate::test_tables::unreachable0,
-        });
         let services = Services {
-            company_none,
-            construction,
             directory_dirty,
             environment,
             resolver,
-            restore_company,
             shared,
-            transaction,
             ..Services::TEST_TABLE
         };
         let generation = GenerationServices {
-            environment: *environment,
             set_progress: crate::test_tables::unreachable3,
             increase_progress,
         };
@@ -481,7 +457,7 @@ mod tests {
         install_location_test_spec();
 
         OBSERVED_CREATION_TYPES.with_borrow_mut(Vec::clear);
-        RESTORED_COMPANIES.with_borrow_mut(Vec::clear);
+        set_current_company(CompanyID::from_base(9));
         let towns = crate::town::record::fixture::TestTowns::new();
         towns.add_at(0, |_| ());
         crate::town::spatial::insert(shared, TownID::from_base(0));
@@ -502,33 +478,26 @@ mod tests {
 
         let expected = u32::from(IndustryAvailabilityCallType::IACT_MAPGENERATION.to_underlying());
         OBSERVED_CREATION_TYPES.with_borrow(|v| assert_eq!(v.as_slice(), &[expected, expected]));
-        RESTORED_COMPANIES.with_borrow(|v| assert_eq!(v.as_slice(), &[9, 9]));
+        assert_eq!(current_company(), CompanyID::from_base(9));
         assert_eq!(INDUSTRY_POOL.num_items(), 2);
     }
 
     thread_local! {
-        static COMPANY: Cell<u8> = const { Cell::new(0) };
         /// The progress calls so far: the totals of one kind, and the number of the other.
         static SETS: RefCell<Vec<(bool, u32)>> = const { RefCell::new(Vec::new()) };
         static INCREASES: Cell<u32> = const { Cell::new(0) };
         /// The call of each kind that cancels, counted from 1.
         static CANCEL: Cell<(usize, u32)> = const { Cell::new((0, 0)) };
     }
-    unsafe extern "C" fn become_none() -> u8 {
-        COMPANY.replace(255)
-    }
-    unsafe extern "C" fn become_again(previous: u8) {
-        assert_eq!(COMPANY.replace(previous), 255);
-    }
     unsafe extern "C" fn set_total(_: *mut GenerationContext, water: bool, total: u32) -> bool {
-        assert_eq!(COMPANY.get(), 9);
+        assert_eq!(current_company(), CompanyID::from_base(9));
         SETS.with_borrow_mut(|s| {
             s.push((water, total));
             s.len() != CANCEL.get().0
         })
     }
     unsafe extern "C" fn increase(_: *mut GenerationContext, _: bool) -> bool {
-        assert_eq!(COMPANY.get(), 255);
+        assert_eq!(current_company(), CompanyID::OWNER_NONE);
         INCREASES.set(INCREASES.get() + 1);
         INCREASES.get() != CANCEL.get().1
     }
@@ -587,8 +556,7 @@ mod tests {
         }));
         crate::window_func::testing::take();
         crate::news_func::testing::take();
-        let (mut services, mut generation) = make_placement_services(shared);
-        (services.company_none, services.restore_company) = (become_none, become_again);
+        let (services, mut generation) = make_placement_services(shared);
         (generation.set_progress, generation.increase_progress) = (set_total, increase);
         install_two_types();
         let towns = crate::town::record::fixture::TestTowns::new();
@@ -604,7 +572,7 @@ mod tests {
             ((0, 0), 54, 52, (2, 54)),
         ] {
             let _industries = crate::industry::record::fixture::TestIndustries::new();
-            COMPANY.set(9);
+            set_current_company(CompanyID::from_base(9));
             CANCEL.set(cancel);
             GAME.seed(1);
             INCREASES.set(0);
@@ -613,7 +581,7 @@ mod tests {
             // SAFETY: The test's live tables; the callbacks take no context.
             let complete = unsafe { generate_industries(ptr::null_mut(), &services, &generation) };
             let sets = SETS.take();
-            assert_eq!((complete, COMPANY.get()), (cancel == (0, 0), 9));
+            assert_eq!((complete, current_company().base()), (cancel == (0, 0), 9));
             assert_eq!((sets.len(), INCREASES.get()), calls);
             assert_eq!(sets, [(false, 27), (true, 27)][..sets.len()]);
             assert_eq!(INDUSTRY_POOL.num_items(), created);

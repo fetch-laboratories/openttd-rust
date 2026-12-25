@@ -520,8 +520,8 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         // SAFETY: The table names the static depot command services.
         let mass = unsafe { &*self.leaves.mass };
         let base = mass.common.base;
-        let old = Self::call(current_company);
-        Self::call(|| set_current_company(v.base().owner()));
+        let old = current_company();
+        set_current_company(v.base().owner());
         // SAFETY: Both native results live on this stack for the synchronous command.
         let failed = unsafe {
             crate::command::with_cost(base.cost, |out| {
@@ -551,7 +551,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 })
             })
         };
-        Self::call(|| set_current_company(old));
+        set_current_company(old);
         failed
     }
 

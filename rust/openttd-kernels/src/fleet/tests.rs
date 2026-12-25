@@ -23,8 +23,6 @@ use std::ptr;
 thread_local! {
     /// The recorded calls, in order.
     static CALLS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-    /// `_current_company`.
-    pub(super) static CURRENT: Cell<u8> = const { Cell::new(0) };
     /// The company pool, which holds company 0 only, and its identity table.
     static COMPANIES: &'static crate::company_identity::Services = {
         let companies = crate::test_kit::TestCompanies::new().leak();
@@ -112,9 +110,6 @@ extern "C" fn company_table() -> *const crate::company::Services {
 pub(super) static COSTS: crate::services::CommandCostServices = crate::test_kit::FAKE_COMMAND_COSTS;
 
 // The shared and command tables.
-extern "C" fn current_company() -> u8 {
-    CURRENT.get()
-}
 /// The finance table over an empty company pool: no company's finances are read.
 pub(super) fn finances() -> &'static FinanceServices {
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
@@ -134,9 +129,6 @@ extern "C" fn company_identity() -> *const crate::company_identity::Services {
 }
 extern "C" fn screen_dirty() {
     call("screen");
-}
-extern "C" fn no_vehicle(_: u32) -> Option<VehicleRef> {
-    None
 }
 extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
@@ -160,11 +152,9 @@ extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTa
 }
 pub(super) const SHARED_TABLE: crate::services::Services = crate::services::Services {
     company_identity,
-    current_company,
     utf8_length,
     screen_dirty,
     station_commands,
-    vehicle_next: no_vehicle,
     ..SHARED
 };
 
@@ -309,7 +299,7 @@ impl World {
     pub(super) fn new() -> Self {
         let groups = TestGroups::new();
         reset_company();
-        CURRENT.set(0);
+        crate::company_func::set_current_company(CompanyID::from_base(0));
         set_renewals(ptr::null_mut());
         let pool = crate::test_kit::TestPool::<
             crate::vehicle_type::VehicleID,
@@ -524,7 +514,7 @@ fn group_command_windows() {
             value: true,
             recursive: false,
         };
-        assert_eq!(run(|cost| cmd_set_group_flag(w, cost, flags, flag)), None);
+        assert_eq!(run(|cost| cmd_set_group_flag(cost, flags, flag)), None);
         assert_eq!(
             take(),
             expect(&[
@@ -629,7 +619,6 @@ fn dispatch(w: &GroupServices, cost: Cost<'_>, command: Command) {
             },
         ),
         Command::Flag(group_id, flag) => cmd_set_group_flag(
-            w,
             cost,
             none,
             CmdSetGroupFlag {

@@ -1333,7 +1333,7 @@ pub(super) unsafe fn town_post_destructor(s: &CommandServices) {
 pub(super) mod fixture {
     use super::{CommandServices, FoundingServices, Services};
     use crate::test_kit::leak;
-    use crate::test_tables::{self as tables, unreachable0, unreachable1};
+    use crate::test_tables::{self as tables, unreachable0};
     use std::cell::Cell;
     use std::ptr;
 
@@ -1379,18 +1379,10 @@ pub(super) mod fixture {
             ..FoundingServices::TEST_TABLE
         });
         leak(CommandServices {
-            founding,
-            objects: ptr::null(),
-            subsidies: leak(crate::subsidy::Services::TEST_TABLE),
-            fund_roads: unreachable0,
-            fund_buildings: unreachable0,
-            exclusive_rights: unreachable0,
-            bribe: unreachable0,
-            invalidate_view: unreachable1,
-            clock: ptr::null(),
-            local_company: unreachable0,
-            remove_town_sign: unreachable1,
             assertions: true,
+            founding,
+            subsidies: leak(crate::subsidy::Services::TEST_TABLE),
+            ..CommandServices::TEST_TABLE
         })
     }
 }

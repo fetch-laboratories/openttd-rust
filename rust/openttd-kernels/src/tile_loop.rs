@@ -324,7 +324,6 @@ mod comparison_tests {
         static EXTENDED: Cell<*mut ExtendedTileLayout> = const { Cell::new(ptr::null_mut()) };
         static ENTRY: Cell<Option<(trees::LoopSettings, *const Services)>> =
             const { Cell::new(None) };
-        static TICK: Cell<u64> = const { Cell::new(0) };
         /// The next tile of the running entry's LFSR walk, the one buoy or
         /// object on a canal.
         static NEXT: Cell<u32> = const { Cell::new(0) };
@@ -334,11 +333,6 @@ mod comparison_tests {
         static SIZE: Cell<u32> = const { Cell::new(0) };
         /// Map log sizes withheld from the statics until the accumulator begins.
         static DEFERRED: Cell<Option<(c_uint, c_uint)>> = const { Cell::new(None) };
-    }
-    /// `TimerGameTick::counter` of the batch under test.
-    extern "C" fn tick_counter() -> u64 {
-        STEPS.with(|steps| steps.borrow_mut().push(Step::Tick));
-        TICK.get()
     }
 
     /// The fixture's `NativeVisit`: hash, count, optional mutation, then one nested entry.
@@ -391,7 +385,8 @@ mod comparison_tests {
     }
     /// An entry's walk begins at tile 0 where its tick visits that tile, else at `start`.
     fn begin_walk(start: u32) {
-        let visits_zero = TICK.get().is_multiple_of(u64::from(TILE_UPDATE_FREQUENCY));
+        let visits_zero =
+            crate::timer_game_tick::tick_counter().is_multiple_of(u64::from(TILE_UPDATE_FREQUENCY));
         expect(if visits_zero { 0 } else { start });
     }
     /// The walk's next tile is `tile`: it alone, if an object, stands on a canal, and it alone,
@@ -442,9 +437,8 @@ mod comparison_tests {
             },
             log_x,
         );
-        TICK.set(tick);
+        crate::timer_game_tick::set_tick_counter(tick);
         let mut shared = SHARED;
-        shared.tick_counter = tick_counter;
         shared.water_services = next_water;
         // The tiles' station indices, which [`expect`] sets.
         let mut stations = crate::test_kit::TestStations::new();
@@ -473,13 +467,11 @@ mod comparison_tests {
             trees: ptr::null(),
             industry: IndustryServices {
                 production: ptr::null(),
-                generation: ptr::null(),
             },
             ground: GroundServices {
                 road_command: ptr::null(),
                 water: ptr::null(),
                 climate: crate::landscape_type::LandscapeType::from_underlying(0),
-                editor: false,
                 rebuild: false,
             },
             town: ptr::null(),
@@ -678,16 +670,14 @@ mod comparison_tests {
         framerate::observe(None);
         RUN.with(|run| *run.borrow_mut() = Run::default());
         // `RunTileLoop`'s accumulator is its first statement, before its reads of the map's
-        // log sizes and `TimerGameTick::counter`, and ends with its body, in the nested entry that the
-        // first visit makes as in the outer one.
+        // log sizes, and ends with its body, in the nested entry that the first visit makes as
+        // in the outer one.
         assert_eq!(
             STEPS.with(|steps| std::mem::take(&mut *steps.borrow_mut())),
             [
                 Step::Begin,
-                Step::Tick,
                 Step::Visits,
                 Step::Begin,
-                Step::Tick,
                 Step::Visits,
                 Step::End,
                 Step::Visits,
@@ -713,7 +703,6 @@ mod comparison_tests {
     #[derive(Debug, PartialEq, Eq)]
     enum Step {
         Begin,
-        Tick,
         Visits,
         End,
     }
@@ -814,13 +803,11 @@ mod comparison_tests {
                 trees: t::services(),
                 industry: IndustryServices {
                     production: ptr::null(),
-                    generation: ptr::null(),
                 },
                 ground: GroundServices {
                     road_command: ptr::null(),
                     water: ptr::null(),
                     climate: crate::landscape_type::LandscapeType::from_underlying(0),
-                    editor: false,
                     rebuild: false,
                 },
                 town: ptr::null(),

@@ -9,6 +9,7 @@
 #ifndef RUST_ORDERS_FFI_H
 #define RUST_ORDERS_FFI_H
 #include "byte_span_ffi.h"
+#include "../order_type.h"
 
 /** Opaque live native entity, distinct from Rust-owned boundary state. */
 struct OrderList;

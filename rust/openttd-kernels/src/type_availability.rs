@@ -71,12 +71,6 @@ mod tests {
     extern "C" fn failed(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         panic!("a native assertion failed");
     }
-    extern "C" fn not_in_editor() -> bool {
-        false
-    }
-    extern "C" fn company_zero() -> u8 {
-        0
-    }
     extern "C" fn table() -> *const Services {
         TABLE.get()
     }
@@ -97,16 +91,11 @@ mod tests {
         let companies = crate::test_kit::TestCompanies::new().leak();
         let c = companies.add(CompanyID::from_base(0), |_| {});
         let s: &'static Services = leak(Services {
-            environment: leak(crate::services::EnvironmentServices {
-                editor: not_in_editor,
-                freeform_edges: not_in_editor,
-            }),
             identity: companies.identity(&crate::test_tables::COMPANY_IDENTITY),
             ..crate::test_tables::TYPE_AVAILABILITY
         });
         TABLE.set(s);
         let shared = leak(Shared {
-            current_company: company_zero,
             type_availability: table,
             ..crate::test_tables::SHARED
         });

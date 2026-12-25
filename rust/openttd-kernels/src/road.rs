@@ -1137,20 +1137,10 @@ impl<'a> Game<'a> {
             DiagDirection::INVALID_DIAGDIR,
         )
     }
-    /// The company table, which `Backup<crate::company_type::CompanyID>` writes `_current_company` through.
+    /// The company table, for the finances a tick charges.
     fn company(&self) -> &crate::company::Services {
         // SAFETY: Base maintenance names the shared static command and company tables.
         unsafe { &*((*(*(*self.vs.maintenance).transaction).commands).company)() }
-    }
-    /// `Backup<crate::company_type::CompanyID> cur_company(_current_company, company)`: the company it saved.
-    fn backup_current_company(&self, company: Owner) -> crate::company_type::CompanyID {
-        let saved = current_company();
-        set_current_company(company);
-        saved
-    }
-    /// `cur_company.Restore()`.
-    fn restore_current_company(&self, saved: crate::company_type::CompanyID) {
-        set_current_company(saved);
     }
     /// The `RoadDriveEntry` row `_road_drive_data[GetRoadTramType(v->roadtype)][index]`,
     /// at `frame`. The arguments are evaluated in the subscripts' order: callers read and
@@ -2390,7 +2380,8 @@ impl<'a> Game<'a> {
         unsafe {
             let context = &*road;
             /* The 'current' company is not necessarily the owner of the vehicle. */
-            let cur_company = self.backup_current_company(c);
+            let cur_company = current_company();
+            set_current_company(c);
 
             context.do_build(
                 crate::command_type::DoCommandFlags::from_element(
@@ -2403,7 +2394,7 @@ impl<'a> Game<'a> {
                 crate::town_type::TownID::Invalid,
             );
 
-            self.restore_current_company(cur_company);
+            set_current_company(cur_company);
             let succeeded = context.succeeded();
             crate::witness::hit(if succeeded {
                 crate::witness::ROAD_TRAM_BUILD

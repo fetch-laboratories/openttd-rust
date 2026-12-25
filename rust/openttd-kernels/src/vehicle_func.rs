@@ -416,9 +416,7 @@ mod tests {
     /// free; neither reserves a number.
     #[test]
     fn free_unit_number_stops_at_the_types_limit() {
-        extern "C" fn current_company() -> u8 {
-            1
-        }
+        crate::company_func::set_current_company(CompanyID::from_base(1));
         let mut companies = TestCompanies::new();
         let c = companies.add(CompanyID::from_base(1), |_| {});
         let _identity =
@@ -426,7 +424,6 @@ mod tests {
         let limits = [2_u16, 3, 4, 5];
         let shared = crate::services::Services {
             company_identity,
-            current_company,
             settings: leak(SettingAddresses {
                 max_trains: &raw const limits[0],
                 max_roadveh: &raw const limits[1],
@@ -456,8 +453,8 @@ mod tests {
     thread_local! {
         static AVAILABILITY: std::cell::Cell<*const crate::type_availability::Services> =
             const { std::cell::Cell::new(std::ptr::null()) };
-        static ALL: std::cell::RefCell<Vec<VehicleRef>> =
-            const { std::cell::RefCell::new(Vec::new()) };
+        static ALL: std::cell::RefCell<crate::test_kit::TestVehicles> =
+            std::cell::RefCell::new(crate::test_kit::TestVehicles::new());
         static NEWGRF: std::cell::Cell<*const crate::newgrf_vehicle::Services> =
             const { std::cell::Cell::new(std::ptr::null()) };
         static LIMITS: [std::cell::Cell<u16>; 4] =
@@ -471,9 +468,6 @@ mod tests {
     }
     extern "C" fn company_one() -> u8 {
         1
-    }
-    extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
-        ALL.with_borrow(|all| all.iter().copied().find(|v| v.index().base() >= from))
     }
     extern "C" fn failed(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         panic!("a native assertion failed");
@@ -721,7 +715,7 @@ mod tests {
                 ..SettingAddresses::NULL
             }),
             type_availability: availability,
-            vehicle_next,
+            vehicle_pool: ALL.with_borrow(crate::test_kit::TestVehicles::slot),
             ..crate::test_tables::SHARED
         });
         AVAILABILITY.set(leak(crate::type_availability::Services {
@@ -771,7 +765,7 @@ mod tests {
         let truck = road_vehicle(ROAD, 0);
         tables::set_index(owned, crate::vehicle_type::VehicleID::from_base(1));
         tables::set_index(truck, crate::vehicle_type::VehicleID::from_base(2));
-        ALL.set(vec![owned, truck]);
+        ALL.with_borrow_mut(|all| [owned, truck].map(|v| all.put(v)));
         owned.set_owner(CompanyID::from_base(2));
         truck.set_owner(company);
         assert!(!ships());

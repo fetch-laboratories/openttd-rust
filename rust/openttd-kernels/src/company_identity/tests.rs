@@ -4,6 +4,7 @@
 //! observed call pushes one line to the thread's trace, so an order across services is one
 //! trace. Expectations follow `company_cmd.cpp`.
 use super::*;
+use crate::company_func::set_current_company;
 use crate::news_func::testing::Effect as News;
 use crate::news_func::testing::{Param, encoded};
 use crate::test_tables::{COMMANDS, COMPANY_IDENTITY, FINANCE, SHARED};
@@ -46,10 +47,11 @@ thread_local! {
     /// The fixture's companies.
     static COMPANIES: Cell<*mut crate::test_kit::TestCompanies> = const { Cell::new(std::ptr::null_mut()) };
     static TRACE: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-    static CURRENT: Cell<u8> = const { Cell::new(0) };
     /// The vehicle whose colour map the fixture's pool walk resets.
     static COLOURED: Cell<Option<crate::vehicle::VehicleRef>> = const { Cell::new(None) };
     static VEHICLES: RefCell<Vec<VehicleRef>> = const { RefCell::new(Vec::new()) };
+    static VEHICLE_POOL: RefCell<crate::test_kit::TestVehicles> =
+        RefCell::new(crate::test_kit::TestVehicles::new());
 }
 
 fn trace(line: impl Into<String>) {
@@ -97,9 +99,6 @@ extern "C" fn screen_dirty() {
         }
     }
     trace("MarkWholeScreenDirty");
-}
-extern "C" fn current_company() -> u8 {
-    CURRENT.get()
 }
 extern "C" fn utf8_length(_: *const u8, size: usize) -> usize {
     size
@@ -214,12 +213,11 @@ fn services(companies: Vec<Record>, current: u8) -> &'static Services {
     }
     COMPANIES.set(pool);
     TRACE.with(|t| t.borrow_mut().clear());
-    CURRENT.set(current);
+    set_current_company(CompanyID::from_base(current));
     let mut shared = SHARED;
-    shared.current_company = current_company;
     shared.screen_dirty = screen_dirty;
     shared.utf8_length = utf8_length;
-    shared.vehicle_next = vehicle_next;
+    shared.vehicle_pool = VEHICLE_POOL.with_borrow(crate::test_kit::TestVehicles::slot);
     shared.map = crate::map_func::fixture::statics();
     shared.station_commands = station_commands;
     let shared = leak(shared);
@@ -381,11 +379,6 @@ fn rename_president_resets_and_refuses_a_taken_name() {
     finish();
 }
 
-#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
-thread_local! {
-    /// Whether each step of the vehicle iteration traces the caches' bits.
-    static TRACE_ITERATION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
 /// The vehicles' cache bits, in index order.
 fn cache_bits() -> String {
     VEHICLES.with(|v| {
@@ -396,18 +389,6 @@ fn cache_bits() -> String {
             .collect::<Vec<_>>()
             .join(" ")
     })
-}
-extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
-    if TRACE_ITERATION.get() {
-        let colours: Vec<u8> = crate::object_base::iterate_objects()
-            .map(crate::object_base::ObjectRef::colour)
-            .collect();
-        trace(format!(
-            "Vehicle {from} caches {} objects {colours:?}",
-            cache_bits()
-        ));
-    }
-    VEHICLES.with(|v| v.borrow().get(from as usize).copied())
 }
 extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
     leak(crate::newgrf_vehicle::TEST_TABLE)
@@ -450,6 +431,10 @@ fn vehicles(owners: &[CompanyID]) {
             VehicleRef(std::ptr::NonNull::new(record.cast()).unwrap())
         })
         .collect();
+    VEHICLE_POOL.with_borrow_mut(|pool| {
+        pool.clear();
+        records.iter().for_each(|&v| pool.put(v));
+    });
     VEHICLES.with(|v| *v.borrow_mut() = records);
 }
 
@@ -477,7 +462,7 @@ fn owned_land() -> (
 /// `CmdSetCompanyColour` of the default scheme's primary colour: the company colour and its
 /// cache, the admin update, `ResetVehicleColourMap`, the screen, the six graph windows with
 /// number and data 0, `BuildOwnerLegend` and `WC_SMALLMAP` with data 1, in the original's
-/// order; then only the current company's vehicles lose their cache, before the objects.
+/// order; and only the current company's vehicles lose their cache.
 #[test]
 fn set_company_colour_invalidates_in_order() {
     let s = services(
@@ -496,7 +481,6 @@ fn set_company_colour_invalidates_in_order() {
     let saved = crate::company_identity::openttd_rust_company_colours().wrapping_add(1);
     // SAFETY: The process-wide colour cache, which the process's one test reaches; restored below.
     let earlier = unsafe { saved.read() };
-    TRACE_ITERATION.set(true);
     let result = run(s, |out, flags| {
         cmd_set_company_colour(
             s,
@@ -509,7 +493,6 @@ fn set_company_colour_invalidates_in_order() {
             },
         );
     });
-    TRACE_ITERATION.set(false);
     assert!(result.ok);
     // SAFETY: As above.
     assert_eq!(
@@ -537,15 +520,10 @@ fn set_company_colour_invalidates_in_order() {
                 "InvalidateWindowData {} 0 1 false",
                 WindowClass::WC_SMALLMAP.to_underlying()
             ),
-            // The iteration visits the vehicles in index order, each cache still valid until
-            // its own vehicle of the current company is visited.
-            format!("Vehicle 0 caches {ALL_VALID} {ALL_VALID} {ALL_VALID} objects [238, 238]"),
-            format!("Vehicle 1 caches {ALL_VALID} {ALL_VALID} {ALL_VALID} objects [238, 238]"),
-            format!("Vehicle 2 caches {ALL_VALID} 0 {ALL_VALID} objects [238, 238]"),
-            format!("Vehicle 3 caches {ALL_VALID} 0 0 objects [238, 238]"),
         ]
     );
-    // Only then do the company's own objects take its colour.
+    // Only the current company's vehicles lose their caches, and its objects take its colour.
+    assert_eq!(cache_bits(), format!("{ALL_VALID} 0 0"));
     assert_eq!(
         crate::object_base::iterate_objects()
             .map(crate::object_base::ObjectRef::colour)

@@ -1002,7 +1002,6 @@ mod tests {
         Tables {
             vehicles: Box::leak(Box::new(VehicleServices {
                 base_viewport: viewport,
-                can_allocate: crate::test_tables::unreachable1,
                 newgrf: resolver,
                 play_sound,
                 update_delta,
@@ -1108,14 +1107,6 @@ mod tests {
         assert_eq!(kind, VehicleType::VEH_EFFECT);
         VehicleRef::of(ALLOCATED.load(std::sync::atomic::Ordering::Relaxed))
     }
-    extern "C" fn cannot_allocate(count: usize) -> bool {
-        assert_eq!(count, 1);
-        false
-    }
-    extern "C" fn can_allocate(count: usize) -> bool {
-        assert_eq!(count, 1);
-        true
-    }
 
     /// Without room in the pool, creation returns `None` and calls nothing else: every
     /// other service of its tables aborts. Binds the process-wide creation table, so it
@@ -1124,11 +1115,12 @@ mod tests {
     fn create_effect_vehicle_without_room_returns_none() {
         crate::services_assert::isolate_test!(isolate_test_check, unused_check);
         let creation: &'static CreationServices = Box::leak(Box::new(CreationServices {
-            shared: &crate::test_tables::SHARED,
-            vehicles: Box::leak(Box::new(VehicleServices {
-                can_allocate: cannot_allocate,
-                ..crate::test_tables::VEHICLE
+            shared: Box::leak(Box::new(crate::services::Services {
+                vehicle_pool: Box::leak(Box::new(crate::test_kit::TestVehicles::with_max_size(0)))
+                    .slot(),
+                ..crate::test_tables::SHARED
             })),
+            vehicles: &crate::test_tables::VEHICLE,
         }));
         openttd_rust_effect_bind(creation);
         assert!(create_effect_vehicle(1, 2, 3, EffectVehicleType::EV_ELECTRIC_SPARK).is_none());
@@ -1139,7 +1131,6 @@ mod tests {
         openttd_rust_effect_bind(Box::leak(Box::new(CreationServices {
             shared: t.shared,
             vehicles: Box::leak(Box::new(VehicleServices {
-                can_allocate,
                 new_vehicle,
                 ..*t.vehicles
             })),

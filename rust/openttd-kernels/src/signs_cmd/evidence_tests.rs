@@ -104,12 +104,6 @@ extern "C" fn delete_rename_sign_window(index: SignID) {
     let si = SignRef::get_if_valid(index).expect("the sign is live until its window closed");
     record(Call::DeleteRenameSignWindow(index, state(si)));
 }
-/// `_current_company`, which every command here reads while the pool holds its one sign: a
-/// placement has taken the slot by then.
-extern "C" fn company_three() -> u8 {
-    assert_eq!(SIGN_POOL.num_items(), 1);
-    3
-}
 extern "C" fn utf8_length(data: *const u8, size: usize) -> usize {
     text_bytes(ByteSpan { data, size }).len()
 }
@@ -145,8 +139,8 @@ extern "C" fn no_error(_: *mut CommandCost, _: u32) {
     reason = "the test closes the cycle between its leaked shared and movement tables"
 )]
 fn shared() -> &'static crate::services::Services {
+    crate::company_func::set_current_company(CompanyID::from_base(3));
     let shared = Box::into_raw(Box::new(crate::services::Services {
-        current_company: company_three,
         utf8_length,
         apply_foundation,
         ..crate::services::fixture()
@@ -405,8 +399,8 @@ fn ordinary_company_sign_is_editable_without_actor_or_mode_reads() {
     // The native scenario retains this branch with real sign records and commands.
     let signs = TestSigns::new();
     let si = signs.add_at(0, |si| si.owner = CompanyID::from_base(0));
-    // All services abort on use, including the current-company callback.
-    assert!(company_can_edit_sign(&Services::TEST_TABLE, si));
+    crate::company_func::set_current_company(CompanyID::from_base(1));
+    assert!(company_can_edit_sign(si));
 }
 
 static ERROR: Mutex<Option<u32>> = Mutex::new(None);

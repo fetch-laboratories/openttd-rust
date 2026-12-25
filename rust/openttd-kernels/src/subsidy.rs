@@ -1048,7 +1048,7 @@ mod tests {
             "the Game Script's own event"
         );
         assert!(pop(game).is_null());
-        assert_eq!(crate::ai::tests::CURRENT.get(), 0x10);
+        assert_eq!(crate::company_func::current_company().base(), 0x10);
         crate::game::reset_instance();
     }
 }

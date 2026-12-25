@@ -543,7 +543,6 @@ mod tests {
         competitor_fired: bool,
         competitor_period: u32,
         load_check_current_date: i32,
-        tick_counter: u64,
     }
 
     impl NativeGlobals {
@@ -553,7 +552,6 @@ mod tests {
                 competitor_fired: &raw mut self.competitor_fired,
                 competitor_period: &raw mut self.competitor_period,
                 load_check_current_date: &raw mut self.load_check_current_date,
-                tick_counter: &raw mut self.tick_counter,
             }
         }
     }
@@ -714,7 +712,7 @@ mod tests {
         assert_eq!(loaded.unread, 1);
         assert_eq!(crate::timer_game_common::calendar_date().base(), 0x1234);
         assert_eq!(crate::timer_game_common::calendar_date_fract(), 0x56);
-        assert_eq!(native.tick_counter, 0x78);
+        assert_eq!(crate::timer_game_tick::tick_counter(), 0x78);
         // SAFETY: The process's one test reaches the globals; each read copies one.
         let loaded = unsafe {
             (
@@ -778,7 +776,6 @@ mod tests {
             competitor_fired: true,
             competitor_period: 12,
             load_check_current_date: 13,
-            tick_counter: 16,
         };
         GAME.store(Randomizer { state: [14, 15] });
         let addresses = native.addresses();
@@ -827,7 +824,7 @@ mod tests {
                     native.competitor_fired,
                     native.competitor_period,
                     GAME.copy().state,
-                    native.tick_counter,
+                    crate::timer_game_tick::tick_counter(),
                 ),
                 (11, true, 12, [14, 15], 16),
                 "version {version}"
