@@ -95,8 +95,7 @@ static void ResolverAircraft(Aircraft *v)
 	const Station *st = GetTargetAirportIfValid(v);
 	if (st == nullptr) FixtureAbort(__LINE__);
 #endif
-	/* The positions of each original airport's state machine, which the candidate keeps in Rust. */
-	const uint8_t positions = std::to_array<uint8_t>({22, 30, 9, 28, 53, 38, 18, 77, 33, 9}).at(FIXTURE_FIELD(st, airport).type);
+	const uint8_t positions = std::to_array<uint8_t>({22, 30, 9, 28, 53, 38, 18, 77, 33, 9}).at(FIXTURE_FIELD(st, airport).type); // The positions of each original airport's state machine, which the candidate keeps in Rust.
 #ifdef WITH_RUST
 	Backup<uint8_t> state(v->Record().aircraft->state), pos(v->Record().aircraft->pos);
 #else
