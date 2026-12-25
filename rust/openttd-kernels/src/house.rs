@@ -427,45 +427,11 @@ pub(crate) mod fixture {
 mod tests {
     use super::{HouseZone, HouseZones};
 
-    const NOT_REACHED_EXIT: i32 = 86;
-    extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
-        std::process::exit(NOT_REACHED_EXIT);
-    }
-    extern "C" fn no_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {}
-    extern "C" fn no_random(_: *mut std::ffi::c_void) -> u32 {
-        unreachable!("no draw")
-    }
-
     /// `GetClimateMaskForLandscape`'s default case is `NOT_REACHED()`: a landscape past
     /// `LT_TOYLAND` reaches the shared table's native unreachable binding.
-    #[allow(
-        unsafe_code,
-        reason = "binds the process-wide assertion policy in the isolated child"
-    )]
     #[test]
     fn climate_mask_of_an_unknown_landscape_takes_the_native_unreachable_path() {
-        // The native unreachable path ends the process, so the lookup runs in a child
-        // whose `NOT_REACHED` service exits with a code the parent checks.
-        const NAME: &str =
-            "house::tests::climate_mask_of_an_unknown_landscape_takes_the_native_unreachable_path";
-        const CHILD: &str = "OPENTTD_HOUSE_NOT_REACHED_CHILD";
-        if std::env::var_os(CHILD).is_none() {
-            let status = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", NAME])
-                .env(CHILD, "1")
-                .env(crate::services_assert::ISOLATED_CHILD, "1")
-                .status()
-                .unwrap();
-            assert_eq!(status.code(), Some(NOT_REACHED_EXIT));
-            return;
-        }
-        let s: &'static crate::services::Services =
-            Box::leak(Box::new(crate::services::Services {
-                not_reached,
-                ..crate::services::fixture(std::ptr::null_mut(), no_random)
-            }));
-        // SAFETY: The fixture's map statics belong to this thread, which runs the lookup.
-        unsafe { crate::services_assert::bind_test_policy(no_assertion, s) };
+        crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
         let _ = super::get_climate_mask_for_landscape(
             crate::landscape_type::LandscapeType::from_underlying(4),
         );

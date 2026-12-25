@@ -97,34 +97,17 @@ fn rotate_airport_moving_data_follows_the_original_rotations() {
     }
 }
 
-/// `default: NOT_REACHED()` for an odd rotation: the native unreachable path aborts the
-/// process, so the test runs it in a child and observes the abnormal exit.
+/// `default: NOT_REACHED()` for an odd rotation: the native unreachable path.
 #[test]
 fn rotate_airport_moving_data_odd_rotation_is_not_reached() {
-    const CHILD: &str = "OPENTTD_AIRCRAFT_ROTATION_CHILD";
-    if std::env::var_os(CHILD).is_some() {
-        let orig = AirportMovingData {
-            x: 0,
-            y: 0,
-            flags: AirportMovingDataFlags::from_base(0),
-            direction: Direction::DIR_N,
-        };
-        let _ = crate::airport::rotate_airport_moving_data(orig, Direction::DIR_NE, 1, 1);
-        // Reaching this line would mean the unreachable path returned.
-        std::process::exit(0);
-    }
-    let status = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "aircraft::tests::rotate_airport_moving_data_odd_rotation_is_not_reached",
-        ])
-        .env(CHILD, "1")
-        .status()
-        .unwrap();
-    assert!(
-        !status.success(),
-        "the odd rotation must take the native unreachable path"
-    );
+    crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
+    let orig = AirportMovingData {
+        x: 0,
+        y: 0,
+        flags: AirportMovingDataFlags::from_base(0),
+        direction: Direction::DIR_N,
+    };
+    let _ = crate::airport::rotate_airport_moving_data(orig, Direction::DIR_NE, 1, 1);
 }
 
 /// `AircraftGetEntryPoint`'s `assert(apc != nullptr)`, before the target station is read.

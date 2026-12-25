@@ -66,39 +66,12 @@ fn word_group_narrows_its_operands_and_result() {
 }
 
 /// `DeterministicSpriteGroup::Resolve`'s `default: NOT_REACHED()` over a size outside the
-/// three: a size of 3 ends at the native unreachable path, in a child whose bound
-/// `NOT_REACHED` writes a marker and exits.
+/// three: a size of 3 ends at the native unreachable path.
 #[test]
-#[allow(unsafe_code, reason = "binds the child's policy")]
 fn invalid_size_is_not_reached() {
-    const EXIT: i32 = 88;
-    const MARKER: &str = "newgrf_spritegroup test: DeterministicSpriteGroup reached NOT_REACHED";
-    extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
-        eprintln!("{MARKER}");
-        std::process::exit(EXIT);
-    }
-    extern "C" fn abort_on_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        std::process::abort();
-    }
-    crate::services_assert::isolate_test!(isolate_test_ends, EXIT, MARKER);
-    // `assert_with` reads only `assertions` of the bound map record.
-    let map = Box::leak(Box::new(crate::map::MapStorage {
-        assertions: true,
-        ..crate::map::MapStorage::EMPTY
-    }));
-    let shared = Box::leak(Box::new(crate::services::Services {
-        map,
-        not_reached,
-        ..crate::test_tables::SHARED
-    }));
-    // SAFETY: The leaked map record lives through the child's last assertion.
-    unsafe {
-        crate::services_assert::bind_test_policy(abort_on_failure, shared);
-    }
+    crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
     let group = halving_group(DeterministicSpriteGroupSize::from_underlying(3));
     let _ = resolve(&group, 0x0001_8005);
-    // Reaching this line would mean the unreachable path returned.
-    std::process::exit(0);
 }
 
 /// What the table's division slots return in place of the native trap.

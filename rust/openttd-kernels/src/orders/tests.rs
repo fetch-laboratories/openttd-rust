@@ -349,42 +349,6 @@ fn view(o: &Order) -> OrderView<'_> {
     unsafe { OrderView::of(o) }
 }
 
-/// Exit code of [`ends_unreachable`]'s child at the bound native `NOT_REACHED`.
-const NOT_REACHED_EXIT: i32 = 87;
-/// What the bound native `NOT_REACHED` writes before it ends the child.
-const NOT_REACHED_MARKER: &str = "openttd-rust test: orders reached the native NOT_REACHED";
-
-/// Run `body` in a child of this test binary whose native `NOT_REACHED` callback is bound
-/// to write a marker and exit, and require the child to end through that callback.
-#[expect(unsafe_code, reason = "binds the leaked fixture table in the child")]
-fn ends_unreachable(name: &str, body: impl FnOnce()) {
-    extern "C" fn record_not_reached(_: *const u8, _: usize, _: u32) {
-        eprintln!("{NOT_REACHED_MARKER}");
-        std::process::exit(NOT_REACHED_EXIT);
-    }
-    extern "C" fn abort_on_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        std::process::abort();
-    }
-    if crate::services_assert::isolate_test_ends(name, NOT_REACHED_EXIT, NOT_REACHED_MARKER) {
-        return;
-    }
-    // `assert_with` reads only `assertions` of the bound map record.
-    let map = Box::leak(Box::new(crate::map::MapStorage {
-        assertions: true,
-        ..crate::map::MapStorage::EMPTY
-    }));
-    let shared = leak(crate::services::Services {
-        not_reached: record_not_reached,
-        map,
-        ..crate::test_tables::SHARED
-    });
-    // SAFETY: The leaked map record lives through the child's last assertion.
-    unsafe { crate::services_assert::bind_test_policy(abort_on_failure, shared) };
-    body();
-    // Reaching this line would mean the unreachable path returned.
-    std::process::exit(0);
-}
-
 /// `Vehicle::IsWaitingForUnbunching` past its depot assertion: a vehicle sharing a
 /// two-order list whose previous order is its unbunching depot order waits while its next
 /// departure is still ahead, and does not wait once that tick comes or without a shared list.
@@ -866,12 +830,8 @@ fn order_condition_compare_follows_each_comparator() {
 /// `default: NOT_REACHED()` for a comparator past `OCC_IS_FALSE`.
 #[test]
 fn order_condition_compare_past_is_false_is_not_reached() {
-    ends_unreachable(
-        "orders::tests::order_condition_compare_past_is_false_is_not_reached",
-        || {
-            order_condition_compare(OrderConditionComparator::End, 0, 0);
-        },
-    );
+    crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
+    order_condition_compare(OrderConditionComparator::End, 0, 0);
 }
 
 fn conditional(variable: OrderConditionVariable, skip_to: u8) -> Order {
@@ -911,16 +871,12 @@ fn process_conditional_order_returns_the_skip_to_order_or_none() {
 /// `default: NOT_REACHED()` for `OCV_END`, the first variable with no arm.
 #[test]
 fn process_conditional_order_past_the_last_variable_is_not_reached() {
-    ends_unreachable(
-        "orders::tests::process_conditional_order_past_the_last_variable_is_not_reached",
-        || {
-            let fixture = leaves();
-            let s = fixture.leaves;
-            let v = vehicle(0, VehicleType::VEH_TRAIN);
-            let order = conditional(OrderConditionVariable::End, 1);
-            process_conditional_order(view(&order), v, s);
-        },
-    );
+    crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
+    let fixture = leaves();
+    let s = fixture.leaves;
+    let v = vehicle(0, VehicleType::VEH_TRAIN);
+    let order = conditional(OrderConditionVariable::End, 1);
+    process_conditional_order(view(&order), v, s);
 }
 
 /// `ChangeTimetable` with `MTF_WAIT_TIME` writes the list's order and its durations, then,
@@ -995,23 +951,19 @@ fn change_timetable_updates_only_matching_current_orders() {
 /// `default: NOT_REACHED()` for a flag past `MTF_TRAVEL_SPEED`.
 #[test]
 fn change_timetable_past_the_last_flag_is_not_reached() {
-    ends_unreachable(
-        "orders::tests::change_timetable_past_the_last_flag_is_not_reached",
-        || {
-            let _fixture = leaves();
-            let v = vehicle(0, VehicleType::VEH_TRAIN);
-            share(&[v]);
-            push(order_with(|o| {
-                o.make_go_to_station(StationID::from_base(4));
-            }));
-            change_timetable(
-                v,
-                VehicleOrderID::from_base(0),
-                1,
-                ModifyTimetableFlags::MTF_END,
-                true,
-            );
-        },
+    crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
+    let _fixture = leaves();
+    let v = vehicle(0, VehicleType::VEH_TRAIN);
+    share(&[v]);
+    push(order_with(|o| {
+        o.make_go_to_station(StationID::from_base(4));
+    }));
+    change_timetable(
+        v,
+        VehicleOrderID::from_base(0),
+        1,
+        ModifyTimetableFlags::MTF_END,
+        true,
     );
 }
 
