@@ -803,7 +803,7 @@ void Vehicle::DeleteUnreachedImplicitOrders()
  */
 bool Vehicle::IsWaitingForUnbunching() const
 {
-	assert(this->IsInDepot()); return openttd_rust_wait_unbunching(this->record, &GetRustOrdersLeaves()) != 0;
+	assert(this->IsInDepot()); return openttd_rust_wait_unbunching(this->record) != 0;
 };
 
 static const IntervalTimer<TimerGameEconomy> _economy_vehicles_yearly({TimerGameEconomy::YEAR, TimerGameEconomy::Priority::VEHICLE}, RustClockCallback{openttd_rust_clock_vehicles_yearly, &GetRustVehicleServices()});

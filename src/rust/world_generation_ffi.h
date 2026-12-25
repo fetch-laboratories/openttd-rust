@@ -29,7 +29,6 @@ struct OpenTTDWorldServices {
 	const OpenTTDTownFoundingServices *town;
 
 	/* Leaves: one call to a native body or one member operation on a C++ global. */
-	void (*advance_tick)() noexcept OPENTTD_SERVICE_DEFAULT(advance_tick);
 	void (*busy)(bool) noexcept OPENTTD_SERVICE_DEFAULT(busy);
 	void (*close_windows)() noexcept OPENTTD_SERVICE_DEFAULT(close_windows);
 	bool (*dedicated)() noexcept OPENTTD_SERVICE_DEFAULT(dedicated);
@@ -54,7 +53,6 @@ struct OpenTTDWorldServices {
 
 	/* The frame's services, which catch into the frame or hold native storage for one phase. */
 	bool (*callback)(OpenTTDWorldFrame *, GWDoneProc *) noexcept OPENTTD_SERVICE_DEFAULT(callback);
-	bool (*company_valid)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(company_valid);
 	uint8_t (*exception_kind)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(exception_kind);
 	bool (*increase_progress)(OpenTTDWorldFrame *, GenWorldProgress) noexcept OPENTTD_SERVICE_DEFAULT(increase_progress);
 	OpenTTDIndustryGenerationContext * (*industry_begin)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(industry_begin);
@@ -64,7 +62,6 @@ struct OpenTTDWorldServices {
 	bool (*landscape_end)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(landscape_end);
 	OpenTTDWorldObject (*object_begin)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(object_begin);
 	void (*object_end)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(object_end);
-	void (*restore_company)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(restore_company);
 	bool (*save)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(save);
 	ScriptUnwind *(*script_unwind)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(script_unwind);
 	bool (*session_end)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(session_end);
@@ -72,7 +69,6 @@ struct OpenTTDWorldServices {
 	bool (*set_progress)(OpenTTDWorldFrame *, GenWorldProgress, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_progress);
 	OpenTTDWorldTown (*town_begin)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(town_begin);
 	bool (*town_end)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(town_end);
-	void (*trash_company)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(trash_company);
 	void (*tree_end)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(tree_end);
 };
 const OpenTTDWorldServices &GetRustWorldServices() noexcept;

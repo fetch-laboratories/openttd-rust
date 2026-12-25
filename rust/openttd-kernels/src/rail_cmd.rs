@@ -22,6 +22,7 @@ use crate::autoslope::autoslope_check_for_entrance_edge;
 use crate::bitmath_func::{has_bit, has_exactly_one_bit, kill_first_bit, set_bit8, toggle_bit8};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
+use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, Owner};
 use crate::container_func::include;
 use crate::depot_base::{DEPOT_POOL, DepotRef};
@@ -447,20 +448,11 @@ impl<'a> Ctx<'a> {
         // SAFETY: the result lives only for the synchronous body.
         unsafe { crate::command::with_cost(self.cost, body) }
     }
-    /// The company table.
-    fn company(&self) -> &crate::company::Services {
-        // SAFETY: the command table lends the immutable process-lifetime company table.
-        unsafe { &*(self.command.company)() }
-    }
     fn map(&self) -> Map {
         self.world.dimensions
     }
     fn c(&self, cost: *mut CommandCost) -> Cost<'a> {
         Cost(cost, self.cost)
-    }
-    /// `_current_company`.
-    fn current_company(&self) -> CompanyID {
-        CompanyID::from_base((self.shared.current_company)())
     }
     /// The signal buffer over this entry's tables.
     fn signals(&self) -> crate::signal::Signals<'_> {
@@ -803,7 +795,7 @@ impl<'a> Ctx<'a> {
                     }
 
                     if !(self.s.crossing_with_competitor)()
-                        && self.current_company() != Owner::OWNER_DEITY
+                        && current_company() != Owner::OWNER_DEITY
                     {
                         ret.tile_ownership(self.command, tile);
                         if ret.failed() {
@@ -898,7 +890,7 @@ impl<'a> Ctx<'a> {
                                     MakeRoadCrossing {
                                         road: road_owner,
                                         tram: tram_owner,
-                                        rail: self.current_company(),
+                                        rail: current_company(),
                                         roaddir: if track == Track::TRACK_X {
                                             Axis::AXIS_Y
                                         } else {
@@ -927,15 +919,12 @@ impl<'a> Ctx<'a> {
                                 // index its infrastructure arrays.
                                 unsafe {
                                     CompanyInfrastructure::add_rail(
-                                        CompanyInfrastructure::get(
-                                            self.shared,
-                                            self.current_company(),
-                                        ),
+                                        CompanyInfrastructure::get(self.shared, current_company()),
                                         railtype,
                                         LEVELCROSSING_TRACKBIT_FACTOR,
                                     );
                                 }
-                                self.dirty_company_infrastructure_windows(self.current_company());
+                                self.dirty_company_infrastructure_windows(current_company());
                                 if num_new_road_pieces > 0
                                     && crate::company_base::is_valid_id(self.shared, road_owner)
                                 {
@@ -1002,7 +991,7 @@ impl<'a> Ctx<'a> {
             if flags.test(DoCommandFlag::Execute) {
                 w::hit(w::RAIL_CMD_BUILD_CLEAR);
                 self.world
-                    .make_rail_normal(tile, self.current_company(), trackbit, railtype);
+                    .make_rail_normal(tile, current_company(), trackbit, railtype);
                 if water_ground {
                     w::hit(w::RAIL_CMD_BUILD_HALF_WATER);
                     self.world
@@ -1019,19 +1008,19 @@ impl<'a> Ctx<'a> {
                 // infrastructure array.
                 unsafe {
                     CompanyInfrastructure::add_rail(
-                        CompanyInfrastructure::get(self.shared, self.current_company()),
+                        CompanyInfrastructure::get(self.shared, current_company()),
                         railtype,
                         1,
                     );
                 }
-                self.dirty_company_infrastructure_windows(self.current_company());
+                self.dirty_company_infrastructure_windows(current_company());
             }
         }
 
         if flags.test(DoCommandFlag::Execute) {
             self.mark_tile_dirty_by_tile(tile);
             self.signals()
-                .add_track_to_signal_buffer(tile, track, self.current_company());
+                .add_track_to_signal_buffer(tile, track, current_company());
             yapf_notify_track_layout_change(tile, track);
         }
 
@@ -1071,7 +1060,7 @@ impl<'a> Ctx<'a> {
                     return cost.error(STR_ERROR_THERE_IS_NO_RAILROAD_TRACK);
                 }
 
-                if self.current_company() != Owner::OWNER_WATER {
+                if current_company() != Owner::OWNER_WATER {
                     ret.tile_ownership(self.command, tile);
                     if ret.failed() {
                         return cost.take(ret);
@@ -1135,7 +1124,7 @@ impl<'a> Ctx<'a> {
                     return cost.error(STR_ERROR_THERE_IS_NO_RAILROAD_TRACK);
                 }
 
-                if self.current_company() != Owner::OWNER_WATER {
+                if current_company() != Owner::OWNER_WATER {
                     ret.tile_ownership(self.command, tile);
                     if ret.failed() {
                         return cost.take(ret);
@@ -1511,26 +1500,26 @@ impl<'a> Ctx<'a> {
                 let d = DepotRef::allocate(self.shared, tile);
 
                 self.world
-                    .make_rail_depot(tile, self.current_company(), d.index(), dir, railtype);
+                    .make_rail_depot(tile, current_company(), d.index(), dir, railtype);
                 make_default_name(&self.world, d);
 
                 // SAFETY: the company is live and serialized; the rail type indexes its
                 // infrastructure array.
                 unsafe {
                     CompanyInfrastructure::add_rail(
-                        CompanyInfrastructure::get(self.shared, self.current_company()),
+                        CompanyInfrastructure::get(self.shared, current_company()),
                         railtype,
                         1,
                     );
                 }
-                self.dirty_company_infrastructure_windows(self.current_company());
+                self.dirty_company_infrastructure_windows(current_company());
             }
 
             self.mark_tile_dirty_by_tile(tile);
             self.signals().add_side_to_signal_buffer(
                 tile,
                 DiagDirection::INVALID_DIAGDIR,
-                self.current_company(),
+                current_company(),
             );
             yapf_notify_track_layout_change(tile, diag_dir_to_diag_track(dir));
         }
@@ -1804,7 +1793,7 @@ impl<'a> Ctx<'a> {
         }
         self.mark_tile_dirty_by_tile(tile);
         self.signals()
-            .add_track_to_signal_buffer(tile, track, self.current_company());
+            .add_track_to_signal_buffer(tile, track, current_company());
         yapf_notify_track_layout_change(tile, track);
         if v != Handle::NONE && v.track() != TrackBits::TRACK_BIT_DEPOT {
             /* Extend the train's path if it's not stopped or loading, or not at a safe position. */
@@ -2252,7 +2241,7 @@ impl<'a> Ctx<'a> {
         }
 
         /* Only water can remove signals from anyone */
-        if self.current_company() != Owner::OWNER_WATER {
+        if current_company() != Owner::OWNER_WATER {
             cost.tile_ownership(self.command, tile);
             if cost.failed() {
                 return;
@@ -2708,7 +2697,7 @@ impl<'a> Ctx<'a> {
 
     /// `RemoveTrainDepot`.
     fn remove_train_depot(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
-        if self.current_company() != Owner::OWNER_WATER {
+        if current_company() != Owner::OWNER_WATER {
             cost.tile_ownership(self.command, tile);
             if cost.failed() {
                 return;
@@ -2770,7 +2759,7 @@ impl<'a> Ctx<'a> {
         cost.set(0);
 
         if flags.test(DoCommandFlag::Auto) {
-            if !self.world.is_tile_owner(tile, self.current_company()) {
+            if !self.world.is_tile_owner(tile, current_company()) {
                 return cost.error(STR_ERROR_AREA_IS_OWNED_BY_ANOTHER);
             }
 
@@ -2807,10 +2796,7 @@ impl<'a> Ctx<'a> {
                  * Same holds for non-companies clearing the tile, e.g. disasters. */
                 if water_ground
                     && !flags.test(DoCommandFlag::Bankrupt)
-                    && crate::company_base::is_valid_id(
-                        self.shared,
-                        crate::company_type::CompanyID::from_base(self.current_company().base()),
-                    )
+                    && crate::company_base::is_valid_id(self.shared, current_company())
                 {
                     self.command.no_vehicle(ret.0, tile);
                     if ret.failed() {
@@ -3084,9 +3070,8 @@ impl<'a> Ctx<'a> {
 
             let to_remove = lower_track & rail_bits;
             if to_remove != TrackBits::TRACK_BIT_NONE {
-                let company = self.company();
-                let cur_company = self.current_company();
-                (company.finance.set_current_company)(Owner::OWNER_WATER.base());
+                let cur_company = current_company();
+                set_current_company(Owner::OWNER_WATER);
                 flooded = self.with_cost(|ret| {
                     self.remove_single_rail_command(
                         ret,
@@ -3098,7 +3083,7 @@ impl<'a> Ctx<'a> {
                     );
                     ret.succeeded()
                 });
-                (company.finance.set_current_company)(cur_company.base());
+                set_current_company(cur_company);
                 if !flooded {
                     return flooded; // not yet floodable
                 }

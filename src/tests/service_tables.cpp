@@ -98,9 +98,9 @@ TEST_CASE("Rust ABI - omitted and explicit null callbacks fail completeness")
 	static_assert(std::is_trivially_copyable_v<OpenTTDEnvironmentServices>);
 	OpenTTDEnvironmentServices table{};
 	CHECK_FALSE(AbiServicesComplete(table));
-	table = {.editor = []() noexcept { return false; }, .freeform_edges = []() noexcept { return false; }};
+	table = {.freeform_edges = []() noexcept { return false; }};
 	CHECK(AbiServicesComplete(table));
-	table.editor = nullptr;
+	table.freeform_edges = nullptr;
 	CHECK_FALSE(AbiServicesComplete(table));
 }
 TEST_CASE("Rust ABI - setting callback records")

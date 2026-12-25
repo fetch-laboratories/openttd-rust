@@ -762,10 +762,6 @@ mod pool {
         reason = "calls the unsafe ticks entry with synchronous test tables"
     )]
     fn run_ticks_with(vehicle: &VehicleServices, road: *const road::Leaves) {
-        const FINANCE: crate::company::FinanceServices = crate::company::FinanceServices {
-            set_current_company: crate::test_tables::noop1,
-            ..crate::test_tables::FINANCE
-        };
         let mut shared = crate::services::fixture();
         shared.station_pool = STATION_POOL.get();
         let station = crate::station_service::World {
@@ -783,7 +779,7 @@ mod pool {
         scheduler.vehicle = vehicle;
         scheduler.shared = &raw const shared;
         let mut commands = crate::test_tables::COMMANDS;
-        commands.finance = &FINANCE;
+        commands.finance = &crate::test_tables::FINANCE;
         let mut transaction = FLEET_TRANSACTIONS;
         transaction.commands = &raw const commands;
         let mut group = FLEET_GROUPS;
@@ -1181,7 +1177,7 @@ mod pool {
         TABLE.with(|t| std::ptr::from_ref(*t))
     }
     extern "C" fn engine_loading() -> *const crate::engine_loading::Services {
-        &crate::engine_loading::TEST_TABLE
+        &crate::engine_loading::Services::TEST_TABLE
     }
     /// `ErrorUnknownCallbackResult`'s report as a day, recorded when its debug output's
     /// `GetString` of `STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT` runs: the callback and

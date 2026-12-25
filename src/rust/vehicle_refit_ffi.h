@@ -28,10 +28,7 @@ struct OpenTTDVehicleBuildResult { uint32_t id; OpenTTDVehicleRefitCapacity capa
 struct OpenTTDVehicleConstructServices {
 	const OpenTTDVehicleArticulatedServices *articulated;
 };
-struct OpenTTDRailConstructionServices {
-	void (*company_dirty)() noexcept OPENTTD_SERVICE_DEFAULT(company_dirty);
-	void (*depot_changed)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(depot_changed);
-};
+#include "abi-table-rail_construction.h"
 const OpenTTDRailConstructionServices &GetRustRailConstructionServices() noexcept;
 #include "abi-table-vehicle_build.h"
 struct OpenTTDVehicleCloneServices {

@@ -1266,6 +1266,14 @@ pub(crate) mod fixture {
             unsafe { &raw const (*self.inner.as_ptr()).descriptor_ptr }
         }
 
+        /// Count the items as if `room` more fit; the slots stay as they are.
+        #[expect(unsafe_code, reason = "writes the live TestPool descriptor")]
+        pub(crate) fn leave_room(&self, room: usize) {
+            let descriptor = self.descriptor_mut();
+            // SAFETY: `self.inner` is live, and no other access to it lasts across this one.
+            unsafe { (*descriptor).items = (*descriptor).max_size - room };
+        }
+
         /// Insert `(shell, record)` at `index`, growing `slots` with empty entries as needed, and
         /// update `first_unused`, `items`, and `first_free`.
         #[expect(

@@ -27,11 +27,6 @@
 //! Rust borrow of a core, a configuration or a registry is live across a leaf, since the
 //! VM and the shells' destructors reenter Rust.
 
-use std::panic::Location;
-
-use crate::company::FinanceServices;
-use crate::company_type::CompanyID;
-use crate::debug::debug;
 use crate::game_state::ServiceSlot;
 use crate::industrytype::NativeVec;
 use crate::saveload::descriptor::{SaveLoad, sleg_var};
@@ -42,7 +37,6 @@ use crate::saveload::{
 };
 use crate::script_host::{Host, ScriptInstance};
 use crate::script_info::{Info, ScriptInfo};
-use crate::services_assert::native_assert;
 
 /// Opaque native `std::exception_ptr`: the exception slot of the frame that called Rust.
 #[derive(Debug)]
@@ -483,89 +477,6 @@ pub(crate) fn is_paused(host: *mut Host) -> bool {
 pub(crate) fn is_sleeping(host: *mut Host) -> bool {
     // SAFETY: `host` is a running instance's live host; a field-sized read.
     unsafe { (*host).suspend != 0 }
-}
-
-/// `Backup<CompanyID> cur_company(_current_company, ...)` (`core/backup_type.hpp`) at the
-/// cores' sites. Dropped while still valid, as on a raise, it prints the original's line at
-/// `Debug(misc, 0)` with its own site, then restores.
-pub(crate) struct CompanyBackup {
-    /// The table that writes `_current_company`.
-    finance: &'static FinanceServices,
-    /// The backed-up value.
-    original_value: CompanyID,
-    /// The construction's source location.
-    location: &'static Location<'static>,
-    /// Whether the backup still restores.
-    valid: bool,
-}
-
-impl CompanyBackup {
-    /// `Backup(original)`: backup variable.
-    #[track_caller]
-    pub(crate) fn new(s: &'static crate::company::Services) -> Self {
-        Self {
-            finance: s.finance,
-            original_value: CompanyID::from_base((s.shared.current_company)()),
-            location: Location::caller(),
-            valid: true,
-        }
-    }
-
-    /// `Backup(original, new_value)`: backup variable and switch to new value.
-    #[track_caller]
-    pub(crate) fn with(s: &'static crate::company::Services, new_value: CompanyID) -> Self {
-        let backup = Self::new(s);
-        (backup.finance.set_current_company)(new_value.base());
-        backup
-    }
-
-    /// `Change`: change the value of the variable while it is backed up.
-    pub(crate) fn change(&self, new_value: CompanyID) {
-        native_assert!(self.valid);
-        (self.finance.set_current_company)(new_value.base());
-    }
-
-    /// `Revert`: revert the variable to its original value, but do not mark it restored.
-    fn revert(&self) {
-        native_assert!(self.valid);
-        (self.finance.set_current_company)(self.original_value.base());
-    }
-
-    /// `Trash`: trash the backup; the variable is no longer restored.
-    fn trash(&mut self) {
-        native_assert!(self.valid);
-        self.valid = false;
-    }
-
-    /// `Restore`: restore the variable.
-    pub(crate) fn restore(mut self) {
-        self.restore_in_place();
-    }
-
-    /// `Restore` on a borrowed backup, for [`Drop`].
-    fn restore_in_place(&mut self) {
-        self.revert();
-        self.trash();
-    }
-}
-
-impl Drop for CompanyBackup {
-    /// `~Backup`: check whether the variable was restored on object destruction.
-    fn drop(&mut self) {
-        /* Check whether restoration was done */
-        if self.valid {
-            /* We cannot assert here, as missing restoration is 'normal' when exceptions are
-             * thrown. Exceptions are especially used to abort world generation. */
-            debug!(
-                misc,
-                0,
-                "{}:{}: Backed-up value was not restored!",
-                self.location.file(),
-                self.location.line()
-            );
-            self.restore_in_place();
-        }
-    }
 }
 
 #[cfg(test)]

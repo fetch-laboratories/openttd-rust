@@ -37,6 +37,7 @@ use crate::timer_game_calendar::{
     CalendarDate, CalendarTime, convert_date_to_ymd, convert_ymd_to_date, is_leap_year,
 };
 use crate::timer_game_common::{calendar_date, calendar_date_fract, calendar_year};
+use crate::timer_game_tick::tick_counter;
 use crate::type_registry::{RailTypeLabels, RailTypeMap, RoadTypeLabels, RoadTypeMap};
 use std::ptr::NonNull;
 
@@ -1601,7 +1602,7 @@ pub(crate) fn get_global_variable(
         0x09 => u32::from(calendar_date_fract()) * 885,
 
         // animation counter
-        0x0A => gb((shared.tick_counter)() as u32, 0, 16),
+        0x0A => gb(tick_counter() as u32, 0, 16),
 
         // TTDPatch version
         0x0B => {

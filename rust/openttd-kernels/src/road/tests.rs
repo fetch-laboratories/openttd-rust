@@ -597,9 +597,6 @@ mod controller {
         // SAFETY: Set for the test's duration, before any entry.
         unsafe { &*BAY.get() }
     }
-    extern "C" fn tick_counter() -> u64 {
-        0
-    }
     /// `GetNextStoppingStation` reads the record's order list, which the fixture leaves unset.
     extern "C" fn order_leaves() -> *const crate::orders::Leaves {
         thread_local! {
@@ -758,7 +755,6 @@ mod controller {
             map: crate::map_func::fixture::statics(),
             settings,
             station_pool,
-            tick_counter,
             ..SHARED
         }));
         let mut f = Fixture::new(LOCAL, shared);
@@ -1565,7 +1561,6 @@ mod controller {
                                 .with_pool(engines.slot()),
                         )))
                         .with_shared(&crate::services::Services {
-                            tick_counter: crate::test_tables::const_default0,
                             ..crate::test_tables::SHARED
                         })
                         .with_sprite_groups(property_groups),

@@ -14,8 +14,8 @@ use super::{IndustryCandidate, TransactionContext, engine};
 use crate::cargo_type::CargoType;
 use crate::company_type::Owner;
 use crate::economy_type::ExpensesType;
+use crate::industry::Services;
 use crate::industry::resolver::ResolverServices;
-use crate::industry::{Services, TransactionServices};
 use crate::industry_type::{IndustryGfx, IndustryType};
 use crate::industrytype::{
     IndustrySpec, IndustryTileSpec, NativeVec, get_industry_spec, get_industry_tile_spec,
@@ -222,11 +222,6 @@ fn groups() -> (*const SpriteGroup, *const SpriteGroup) {
 }
 /// The transaction context over `production` and a map of 64 by 64 tiles.
 fn context(production: &'static Services) -> &'static TransactionContext {
-    let transaction = leak(TransactionServices {
-        set_company: tables::unreachable1,
-        ignore_restrictions: tables::unreachable0,
-        local_company: tables::unreachable0,
-    });
     leak(TransactionContext {
         map: crate::industry::Map {
             size_x: 64,
@@ -234,12 +229,9 @@ fn context(production: &'static Services) -> &'static TransactionContext {
             landscape: 0,
         },
         production,
-        generation: ptr::null(),
-        construction: ptr::null(),
         tiles: ptr::null(),
         command_checks: ptr::null(),
         costs: ptr::null(),
-        transaction,
     })
 }
 /// The layout index, of which the location check reads the low 8 bits.

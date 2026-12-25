@@ -14,6 +14,7 @@ use super::{
 use crate::base_station_base::{self, StationRectMode, Waypoint, is_in_use};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
+use crate::company_func::current_company;
 use crate::company_type::CompanyID;
 use crate::direction_type::Axis;
 use crate::economy_type::ROAD_STOP_TRACKBIT_FACTOR;
@@ -582,13 +583,13 @@ impl Ctx<'_> {
             wp = self.find_deleted_waypoint_close_to(
                 center_tile,
                 STR_SV_STNAME_WAYPOINT,
-                CompanyID::from_base((self.shared.current_company)()),
+                current_company(),
                 false,
             );
         }
         if !wp.is_null() {
             /* Reuse an existing waypoint. */
-            if base_station_base::owner(wp) != (self.shared.current_company)() {
+            if base_station_base::owner(wp) != current_company() {
                 return cost.error(STR_ERROR_TOO_CLOSE_TO_ANOTHER_WAYPOINT);
             }
             /* Check if we want to expand an already existing waypoint. */
@@ -775,7 +776,7 @@ impl Ctx<'_> {
             wp = self.find_deleted_waypoint_close_to(
                 center_tile,
                 STR_SV_STNAME_WAYPOINT,
-                CompanyID::from_base((self.shared.current_company)()),
+                current_company(),
                 true,
             );
         }
@@ -784,7 +785,7 @@ impl Ctx<'_> {
             if !crate::waypoint_base::is_road(wp) {
                 return crate::command_func::cmd_error(cost);
             }
-            if base_station_base::owner(wp) != (self.shared.current_company)() {
+            if base_station_base::owner(wp) != current_company() {
                 return cost.error(STR_ERROR_TOO_CLOSE_TO_ANOTHER_WAYPOINT);
             }
             self.before_add_rect(ret, wp, roadstop_area, StationRectMode::ADD_TEST);
@@ -810,7 +811,7 @@ impl Ctx<'_> {
             /* Move existing (recently deleted) waypoint to the new location */
             base_station_base::set_xy(wp, start_tile);
         }
-        let owner = CompanyID::from_base((self.shared.current_company)());
+        let owner = current_company();
         base_station_base::set_owner(wp, owner);
         self.before_add_rect(ret, wp, roadstop_area, StationRectMode::ADD_TRY);
         crate::newgrf_roadstop::assign_spec_to_road_stop(roadstopspec, wp, specindex);
@@ -1007,20 +1008,14 @@ impl Ctx<'_> {
     pub(super) fn remove_buoy(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
         w::hit(w::WAYPOINT_REMOVE_BUOY);
         /* XXX: strange stuff, allow clearing as invalid company when clearing landscape */
-        if !crate::company_base::is_valid_id(
-            self.shared,
-            crate::company_type::CompanyID::from_base((self.shared.current_company)()),
-        ) && !flags.test(DoCommandFlag::Bankrupt)
+        if !crate::company_base::is_valid_id(self.shared, current_company())
+            && !flags.test(DoCommandFlag::Bankrupt)
         {
             return cost.error(StringID::INVALID_STRING_ID);
         }
         let world = crate::map_func::World::new(self.shared);
         let wp = Waypoint::get_by_tile(&world, tile);
-        if self.has_station_in_use(
-            base_station_base::index(wp),
-            false,
-            CompanyID::from_base((self.shared.current_company)()),
-        ) {
+        if self.has_station_in_use(base_station_base::index(wp), false, current_company()) {
             return cost.error(STR_ERROR_BUOY_IS_IN_USE);
         }
         if flags.test(DoCommandFlag::Bankrupt) {

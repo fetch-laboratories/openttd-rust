@@ -8,16 +8,18 @@
 //! Industry construction, funding and prospecting transaction. The result is a native stack
 //! `CommandCost`; specs and layouts are immutable.
 use super::{
-    ConstructionRequest, ConstructionServices, GenerationServices, INDUSTRY_POOL, Industry,
-    IndustryCost, IndustryCostServices, LayoutHandle, Services, SpecHandle, TileServices,
+    ConstructionRequest, INDUSTRY_POOL, Industry, IndustryCost, IndustryCostServices, LayoutHandle,
+    Services, SpecHandle, TileServices,
 };
 use crate::bitmath_func::{gb, has_bit};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, Owner};
 use crate::direction_type::DiagDirection;
 use crate::economy_type::ExpensesType;
 use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::error::{WarningLevel, show_error_message};
+use crate::game_state::GameState;
 use crate::industry_type::{IndustryGfx, IndustryID, IndustryType};
 use crate::industrytype::{
     CheckProc, IndustryBehaviour, IndustryBehaviours, IndustryLifeTypes, IndustryTileSpec,
@@ -30,6 +32,7 @@ use crate::newgrf_callbacks::{
 };
 use crate::newgrf_industries::IndustryAvailabilityCallType;
 use crate::newgrf_spritegroup::{RegisterSpan, ResolverObjectMethods};
+use crate::openttd::GameMode;
 use crate::random_func;
 use crate::script_object::PackCommand;
 use crate::services_assert::native_assert;
@@ -57,22 +60,26 @@ pub struct ConflictKinds {
     pub kinds: [u8; 3],
 }
 #[repr(C)]
-pub struct TransactionServices {
-    pub set_company: unsafe extern "C" fn(u8),
-    pub ignore_restrictions: unsafe extern "C" fn() -> bool,
-    pub local_company: unsafe extern "C" fn() -> bool,
-}
-#[repr(C)]
 pub struct TransactionContext {
     pub map: super::Map,
     pub production: *const Services,
-    pub generation: *const GenerationServices,
-    pub construction: *const ConstructionServices,
     pub tiles: *const TileServices,
     pub command_checks: *const crate::services::CommandServices,
     pub costs: *const IndustryCostServices,
-    pub transaction: *const TransactionServices,
 }
+/// `_ignore_industry_restrictions`, which the scenario editor's fund window sets around a
+/// build. The game-state mutex serializes every access, and C++ stores it in place.
+#[expect(unsafe_code, reason = "the exported symbol")]
+#[unsafe(export_name = "_ignore_industry_restrictions")]
+static IGNORE_INDUSTRY_RESTRICTIONS: GameState<bool> = GameState::new(false);
+
+/// `_ignore_industry_restrictions`, read at the original's observation point.
+#[expect(unsafe_code, reason = "a field-sized load of the process-wide static")]
+fn ignore_industry_restrictions() -> bool {
+    // SAFETY: The static's contract; a field-sized load.
+    unsafe { IGNORE_INDUSTRY_RESTRICTIONS.get().read() }
+}
+
 /// The industry to be built, as `CreateNewIndustryHelper` and `CheckIfIndustryTileSlopes`
 /// pass it to the `NewGRF` checks: its north tile, type, layout index, the random bits it is
 /// going to have after construction, founder and the circumstances of its creation.
@@ -115,9 +122,14 @@ struct Engine<'a> {
     coordinates: OnceCell<crate::map_func::Map>,
     s: &'a Services,
     cost: crate::services::Cost<'a>,
-    x: &'a TransactionServices,
     /// The entry's map view, for the height reads of the platform and terraform checks.
     world: crate::map_func::World<'a>,
+}
+/// `Backup<CompanyID> cur_company(_current_company, company)`: the company it saved.
+fn swap_company(company: Owner) -> Owner {
+    let original = current_company();
+    set_current_company(company);
+    original
 }
 impl Engine<'_> {
     fn fail(&self, message: StringID) -> bool {
@@ -130,14 +142,6 @@ impl Engine<'_> {
     }
     fn succeeded(&self) -> bool {
         self.cost.succeeded()
-    }
-    fn company(&self) -> Owner {
-        CompanyID::from_base((self.s.shared().current_company)())
-    }
-    fn swap_company(&self, company: Owner) -> Owner {
-        let original = self.company();
-        unsafe { (self.x.set_company)(company.base()) };
-        original
     }
     fn map(&self) -> super::Map {
         self.context.map
@@ -176,9 +180,6 @@ impl Engine<'_> {
     fn tropic_zone(&self, tile: TileIndex) -> TropicZone {
         self.world
             .asserted(move |m| crate::tile_map::get_tropic_zone(m, tile))
-    }
-    fn editor(&self) -> bool {
-        (self.s.environment().editor)()
     }
     fn arctic(&self) -> bool {
         LandscapeType::from_underlying(self.map().landscape) == LandscapeType::Arctic
@@ -224,7 +225,7 @@ impl Engine<'_> {
             // `CheckNewIndustry_OilRefinery`: industry should be positioned near the edge
             // of the map.
             CheckProc::CHECK_REFINERY => {
-                if !self.editor()
+                if crate::session::game_mode() != GameMode::GM_EDITOR
                     && !self.check_scaled_distance_from_edge(
                         self.tile_add_xy(tile, 1, 1),
                         self.oil_refinery_limit(),
@@ -265,7 +266,9 @@ impl Engine<'_> {
             // `CheckNewIndustry_OilRig`: industries at sea should be positioned near the
             // edge of the map.
             CheckProc::CHECK_OIL_RIG => {
-                if self.editor() && unsafe { (self.x.ignore_restrictions)() } {
+                if crate::session::game_mode() == GameMode::GM_EDITOR
+                    && ignore_industry_restrictions()
+                {
                     return self.success();
                 }
                 if self.tile_height(tile) != 0
@@ -406,7 +409,7 @@ impl Engine<'_> {
                     }
                     // Clear the tiles as OWNER_TOWN to not affect town rating, and to not
                     // clear protected buildings.
-                    let cur_company = self.swap_company(Owner::OWNER_TOWN);
+                    let cur_company = swap_company(Owner::OWNER_TOWN);
                     unsafe {
                         crate::landscape_cmd::clear_command(
                             &*self.context.command_checks,
@@ -414,8 +417,8 @@ impl Engine<'_> {
                             cur_tile,
                             DoCommandFlags::EMPTY,
                         );
-                        (self.x.set_company)(cur_company.base());
                     };
+                    set_current_company(cur_company);
                     if !self.succeeded() {
                         return false;
                     }
@@ -491,7 +494,7 @@ impl Engine<'_> {
             || (self.s.terragenesis()
                 && crate::genworld::generating()
                 && !custom_shape
-                && !unsafe { (self.x.ignore_restrictions)() })
+                && !ignore_industry_restrictions())
         {
             return self.success();
         }
@@ -603,14 +606,14 @@ impl Engine<'_> {
         // _current_company is OWNER_NONE for randomly generated industries and in editor, or
         // the company who funded or prospected the industry. Perform terraforming as
         // OWNER_TOWN to disable autoslope and town ratings.
-        let cur_company = self.swap_company(Owner::OWNER_TOWN);
+        let cur_company = swap_company(Owner::OWNER_TOWN);
         for tile_walk in ta.tiles(coordinates) {
             let curh = self.tile_height(tile_walk);
             if curh != h {
                 // This tile needs terraforming. Check if we can do that without damaging the
                 // surroundings too much.
                 if !self.check_can_terraform_surrounding_tiles(tile_walk, h, 0) {
-                    unsafe { (self.x.set_company)(cur_company.base()) };
+                    set_current_company(cur_company);
                     return false;
                 }
                 // This is not 100% correct check, but the best we can do without modifying
@@ -626,7 +629,7 @@ impl Engine<'_> {
                     )
                 };
                 if !self.succeeded() {
-                    unsafe { (self.x.set_company)(cur_company.base()) };
+                    set_current_company(cur_company);
                     return false;
                 }
             }
@@ -657,7 +660,7 @@ impl Engine<'_> {
                 }
             }
         }
-        unsafe { (self.x.set_company)(cur_company.base()) };
+        set_current_company(cur_company);
         true
     }
     /// `CheckIfCallBackAllowsCreation` (`newgrf_industries.cpp`): check that the industry
@@ -826,7 +829,7 @@ impl Engine<'_> {
         if !custom_shape_check
             && self.s.terragenesis()
             && crate::genworld::generating()
-            && !unsafe { (self.x.ignore_restrictions)() }
+            && !ignore_industry_restrictions()
             && !self.check_if_can_level_industry_platform(
                 tile,
                 DoCommandFlags::from_element(DoCommandFlag::NoWater),
@@ -914,7 +917,6 @@ unsafe fn engine<'a>(context: *const TransactionContext, out: *mut IndustryCost)
             coordinates: OnceCell::new(),
             s,
             cost,
-            x: &*context.transaction,
             world: crate::map_func::World::new(s.shared()),
         }
     }
@@ -987,19 +989,19 @@ pub(crate) unsafe fn cmd_build_industry(
     // If the setting for raw-material industries is not on, you cannot build raw-material
     // industries. Raw material industries are industries that do not accept cargo (at
     // least for now).
-    if !e.editor()
-        && e.company() != Owner::OWNER_DEITY
+    if crate::session::game_mode() != GameMode::GM_EDITOR
+        && current_company() != Owner::OWNER_DEITY
         && e.s.raw_industry_construction() == 0
         && unsafe { super::is_raw_industry(IndustryLifeTypes::from_base((*indspec).life_type)) }
     {
         e.fail(StringID::INVALID_STRING_ID);
         return;
     }
-    if !e.editor()
+    if crate::session::game_mode() != GameMode::GM_EDITOR
         && unsafe {
             super::resolver::get_industry_probability_callback(
                 it,
-                if e.company() == Owner::OWNER_DEITY {
+                if current_company() == Owner::OWNER_DEITY {
                     IndustryAvailabilityCallType::IACT_RANDOMCREATION
                 } else {
                     IndustryAvailabilityCallType::IACT_USERCREATION
@@ -1018,11 +1020,11 @@ pub(crate) unsafe fn cmd_build_industry(
     let random_var8f = randomizer.next();
     let num_layouts = unsafe { (*indspec).layouts.len() };
     e.fail(STR_ERROR_SITE_UNSUITABLE);
-    let deity_prospect = e.company() == Owner::OWNER_DEITY && !fund;
+    let deity_prospect = current_company() == Owner::OWNER_DEITY && !fund;
     let mut ind = ptr::null_mut();
     if deity_prospect
-        || (!e.editor()
-            && e.company() != Owner::OWNER_DEITY
+        || (crate::session::game_mode() != GameMode::GM_EDITOR
+            && current_company() != Owner::OWNER_DEITY
             && e.s.raw_industry_construction() == 2
             && unsafe {
                 super::is_raw_industry(IndustryLifeTypes::from_base((*indspec).life_type))
@@ -1037,12 +1039,12 @@ pub(crate) unsafe fn cmd_build_industry(
             if prospect_success {
                 // Prospected industries are build as OWNER_TOWN to not e.g. be build on owned
                 // land of the founder.
-                let calltype = if e.company() == Owner::OWNER_DEITY {
+                let calltype = if current_company() == Owner::OWNER_DEITY {
                     IndustryAvailabilityCallType::IACT_RANDOMCREATION
                 } else {
                     IndustryAvailabilityCallType::IACT_PROSPECTCREATION
                 };
-                let cur_company = e.swap_company(Owner::OWNER_TOWN);
+                let cur_company = swap_company(Owner::OWNER_TOWN);
                 for _ in 0..5000 {
                     // We should not have more than one Random() in a function call because
                     // parameter evaluation order is not guaranteed in the c++ standard.
@@ -1077,9 +1079,9 @@ pub(crate) unsafe fn cmd_build_industry(
                         break;
                     }
                 }
-                unsafe { (e.x.set_company)(cur_company.base()) };
+                set_current_company(cur_company);
             }
-            if !e.succeeded() && unsafe { (e.x.local_company)() } {
+            if !e.succeeded() && crate::company::is_local_company(e.s.shared()) {
                 if prospect_success {
                     show_error_message(
                         &get_encoded_string(STR_ERROR_CAN_T_PROSPECT_INDUSTRY, &[]),
@@ -1117,8 +1119,8 @@ pub(crate) unsafe fn cmd_build_industry(
                 kind: it,
                 layout_index: layout,
                 initial_random_bits: random_initial_bits,
-                founder: e.company(),
-                creation_type: if e.company() == Owner::OWNER_DEITY {
+                founder: current_company(),
+                creation_type: if current_company() == Owner::OWNER_DEITY {
                     IndustryAvailabilityCallType::IACT_RANDOMCREATION
                 } else {
                     IndustryAvailabilityCallType::IACT_USERCREATION
@@ -1134,7 +1136,10 @@ pub(crate) unsafe fn cmd_build_industry(
             return;
         }
     }
-    if flags.test(DoCommandFlag::Execute) && !ind.is_null() && !e.editor() {
+    if flags.test(DoCommandFlag::Execute)
+        && !ind.is_null()
+        && crate::session::game_mode() != GameMode::GM_EDITOR
+    {
         super::advertise(ind);
     }
     let construction = unsafe {
@@ -1197,12 +1202,9 @@ pub(super) unsafe fn create_new_industry_with_services(
             landscape: shared.settings().landscape().to_underlying(),
         },
         production: s,
-        generation: ptr::null(),
-        construction: s.construction,
         tiles: s.resolver().tile,
         command_checks: cmd,
         costs: ptr::null(),
-        transaction: s.transaction,
     };
     // SAFETY: `cmd.cost` is the process-lifetime command-cost table; `with_cost` keeps the
     // native stack `CommandCost` alive for the closure.
@@ -1215,8 +1217,6 @@ pub(super) unsafe fn create_new_industry_with_services(
                 s,
                 // SAFETY: Process-lifetime tables supplied through `Services`.
                 cost,
-                // SAFETY: Process-lifetime tables supplied through `Services`.
-                x: &*s.transaction,
                 world: crate::map_func::World::new(shared),
             };
             // SAFETY: `industry` is live stack output and `e` borrows live stack/process state.
@@ -1321,12 +1321,9 @@ mod tests {
                 landscape: 0,
             },
             production: ptr::null(),
-            generation: ptr::null(),
-            construction: ptr::null(),
             tiles: ptr::null(),
             command_checks: &raw const command_checks,
             costs: ptr::null(),
-            transaction: ptr::null(),
         };
         let out = crate::test_kit::FakeCost::new();
         // Original CmdBuildIndustry rejects the type before any world observation.
