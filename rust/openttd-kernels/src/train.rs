@@ -83,10 +83,6 @@ use std::mem::MaybeUninit;
 pub struct VehicleRailFlag(u8);
 crate::enum_type::impl_underlying!(VehicleRailFlag, u8; from_underlying);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerator names of the original VehicleRailFlag (train.h)"
-)]
 impl VehicleRailFlag {
     /// Train is slowing down to reverse.
     pub const Reversing: Self = Self(0);
@@ -136,10 +132,6 @@ impl TrainForceProceeding {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConsistChangeFlag(u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerator names of the original ConsistChangeFlag (train.h)"
-)]
 impl ConsistChangeFlag {
     /// Allow vehicles to change length.
     pub const Length: Self = Self(0);

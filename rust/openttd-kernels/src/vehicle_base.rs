@@ -53,7 +53,6 @@ pub const TILE_CORNER_DISTANCE: u32 = 128;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehState(u8);
 
-#[allow(non_upper_case_globals)]
 impl VehState {
     /// Vehicle is not visible.
     pub const Hidden: Self = Self(0);

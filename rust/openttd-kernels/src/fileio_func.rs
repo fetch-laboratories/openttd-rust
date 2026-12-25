@@ -34,7 +34,6 @@ use std::ffi::c_void;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TarScannerMode(u8);
 crate::enum_type::impl_underlying!(TarScannerMode, u8; to_underlying);
-#[expect(non_upper_case_globals, reason = "the original's enumerator names")]
 impl TarScannerMode {
     /// Scan for base sets.
     pub const Baseset: Self = Self(0);

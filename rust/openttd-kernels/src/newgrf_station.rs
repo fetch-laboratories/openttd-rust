@@ -2277,10 +2277,6 @@ impl ClassSpec for StationSpec {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StationSpecFlag(u8);
-#[expect(
-    non_upper_case_globals,
-    reason = "the original's enum class StationSpecFlag names its values in CamelCase"
-)]
 impl StationSpecFlag {
     /// Use different sprite set for ground sprites.
     pub const SeparateGround: Self = Self(0);
@@ -2312,10 +2308,6 @@ impl StationSpecFlags {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TileFlag(u8);
-#[expect(
-    non_upper_case_globals,
-    reason = "the original's enum class StationSpec::TileFlag names its values in CamelCase"
-)]
 impl TileFlag {
     /// Tile should contain catenary pylons.
     pub const Pylons: Self = Self(0);

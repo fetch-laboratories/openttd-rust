@@ -16,10 +16,6 @@ pub(crate) struct NetworkAuthenticationHandler {
 pub(crate) struct NetworkAuthenticationMethod(u8);
 crate::enum_type::impl_underlying!(NetworkAuthenticationMethod, u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "original NetworkAuthenticationMethod enumerator vocabulary"
-)]
 impl NetworkAuthenticationMethod {
     /// No authentication, only X25519 key exchange; unsupported for admin connections.
     pub(crate) const X25519_KeyExchangeOnly: Self = Self(0);
@@ -50,10 +46,6 @@ impl NetworkAuthenticationMethodMask {
 pub(crate) struct RequestResult(u8);
 crate::enum_type::impl_underlying!(RequestResult, u8; to_underlying);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "original NetworkAuthenticationClientHandler::RequestResult enumerator vocabulary"
-)]
 impl RequestResult {
     /// We requested user input and must wait for it.
     pub(crate) const AwaitUserInput: Self = Self(0);
@@ -69,10 +61,6 @@ impl RequestResult {
 pub(crate) struct ResponseResult(u8);
 crate::enum_type::impl_underlying!(ResponseResult, u8; to_underlying);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "original NetworkAuthenticationServerHandler::ResponseResult enumerator vocabulary"
-)]
 impl ResponseResult {
     /// The client authenticated successfully.
     pub(crate) const Authenticated: Self = Self(0);

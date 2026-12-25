@@ -34,7 +34,6 @@ use crate::track_type::{Track, TrackBits, Trackdir};
 pub struct RailTileType(u8);
 crate::enum_type::impl_underlying!(RailTileType, u8; #[cfg(test)] to_underlying, from_underlying);
 
-#[allow(non_upper_case_globals)]
 impl RailTileType {
     /// Normal rail tile without signals
     pub const Normal: Self = Self(0);
@@ -50,7 +49,6 @@ impl RailTileType {
 pub struct RailGroundType(u8);
 crate::enum_type::impl_underlying!(RailGroundType, u8; #[cfg(test)] to_underlying, #[cfg(feature = "native-test-support")] from_underlying);
 
-#[allow(non_upper_case_globals)]
 impl RailGroundType {
     /// Nothing (dirt)
     pub const Barren: Self = Self(0);

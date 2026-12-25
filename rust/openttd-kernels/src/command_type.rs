@@ -13,10 +13,6 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DoCommandFlag(u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class DoCommandFlag` (command_type.h)"
-)]
 impl DoCommandFlag {
     /// execute the given command
     pub const Execute: Self = Self(0);
@@ -47,10 +43,6 @@ impl DoCommandFlag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CommandFlag(u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class CommandFlag` (command_type.h)"
-)]
 impl CommandFlag {
     /// the command can only be initiated by the server
     pub const Server: Self = Self(0);
@@ -84,10 +76,6 @@ impl CommandFlag {
 pub struct CommandType(u8);
 crate::enum_type::impl_underlying!(CommandType, u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class CommandType` (command_type.h)"
-)]
 impl CommandType {
     /// Construction and destruction of objects on the map.
     pub const LandscapeConstruction: Self = Self(0);
@@ -496,10 +484,6 @@ impl Commands {
 pub struct CommandPauseLevel(u8);
 crate::enum_type::impl_underlying!(CommandPauseLevel, u8; #[cfg(test)] to_underlying, from_underlying);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class CommandPauseLevel` (command_type.h)"
-)]
 impl CommandPauseLevel {
     /// No user actions may be executed.
     pub const NoActions: Self = Self(0);

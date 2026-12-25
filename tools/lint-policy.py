@@ -70,9 +70,8 @@ LINT_GROUPS = {
     "unused",
     "warnings",
 }
-# Original enumerator spellings and faithful native casts; see #806.
+# Faithful native casts; see #806.
 FIDELITY = {
-    "non_upper_case_globals",
     "clippy::cast_possible_truncation",
     "clippy::cast_possible_wrap",
     "clippy::cast_sign_loss",
@@ -126,6 +125,9 @@ def permitted_change(key: str, before: object, after: object) -> bool:
         return True
     if key == "workspace" and before is None and after is True:
         # A new crate's `[lints] workspace = true` adopts the workspace policy.
+        return True
+    if key == "non_upper_case_globals" and before is None and after == "allow":
+        # Constants keep the original enumerators' names (docs/porting.md).
         return True
     if key in ("select", "extend-select", "disallowed-macros") and isinstance(
         after, list

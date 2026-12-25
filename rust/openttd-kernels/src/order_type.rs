@@ -44,10 +44,6 @@ impl OrderType {
 pub struct OrderLoadType(u8);
 crate::enum_type::impl_underlying!(OrderLoadType, u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class OrderLoadType` (order_type.h)"
-)]
 impl OrderLoadType {
     /// Load as long as there is cargo that fits in the train.
     pub const LoadIfPossible: Self = Self(0);
@@ -65,10 +61,6 @@ impl OrderLoadType {
 pub struct OrderUnloadType(u8);
 crate::enum_type::impl_underlying!(OrderUnloadType, u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class OrderUnloadType` (order_type.h)"
-)]
 impl OrderUnloadType {
     /// Unload all cargo that the station accepts.
     pub const UnloadIfPossible: Self = Self(0);
@@ -85,10 +77,6 @@ impl OrderUnloadType {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderNonStopFlag(u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class OrderNonStopFlag` (order_type.h)"
-)]
 impl OrderNonStopFlag {
     /// The vehicle will not stop at any stations it passes except the destination, aka non-stop.
     pub const NoIntermediate: Self = Self(0);
@@ -117,10 +105,6 @@ impl CloneOptions {
 pub struct OrderStopLocation(u8);
 crate::enum_type::impl_underlying!(OrderStopLocation, u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class OrderStopLocation` (order_type.h)"
-)]
 impl OrderStopLocation {
     /// Stop at the near end of the platform
     pub const NearEnd: Self = Self(0);
@@ -137,10 +121,6 @@ impl OrderStopLocation {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderDepotTypeFlag(u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class OrderDepotTypeFlag` (order_type.h)"
-)]
 impl OrderDepotTypeFlag {
     /// This depot order is because of the servicing limit.
     pub const Service: Self = Self(0);
@@ -153,10 +133,6 @@ impl OrderDepotTypeFlag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderDepotActionFlag(u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class OrderDepotActionFlag` (order_type.h)"
-)]
 impl OrderDepotActionFlag {
     /// Service the vehicle and then halt it.
     pub const Halt: Self = Self(0);
@@ -230,10 +206,6 @@ impl crate::pool::PoolId for OrderListID {
     }
 }
 
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (order_type.h)"
-)]
 impl OrderListID {
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);
@@ -399,10 +371,6 @@ pub const IMPLICIT_ORDER_ONLY_CAP: u32 = 32;
 pub struct OrderConditionVariable(u8);
 crate::enum_type::impl_underlying!(OrderConditionVariable, u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the original's `enum class` member names"
-)]
 impl OrderConditionVariable {
     /// Skip based on the amount of load.
     pub const LoadPercentage: Self = Self(0);
@@ -430,10 +398,6 @@ impl OrderConditionVariable {
 pub struct OrderConditionComparator(u8);
 crate::enum_type::impl_underlying!(OrderConditionComparator, u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the original's `enum class` member names"
-)]
 impl OrderConditionComparator {
     /// Skip if both values are equal.
     pub const Equal: Self = Self(0);
@@ -490,10 +454,6 @@ impl ModifyOrderFlags {
 pub struct OrderDepotAction(u8);
 crate::enum_type::impl_underlying!(OrderDepotAction, u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the original's `enum class` member names"
-)]
 impl OrderDepotAction {
     /// Always go to the depot.
     pub const AlwaysGo: Self = Self(0);

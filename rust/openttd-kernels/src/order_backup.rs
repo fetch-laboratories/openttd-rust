@@ -19,10 +19,6 @@ impl crate::pool::PoolId for OrderBackupID {
     }
 }
 
-#[expect(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin` and `End` (order_backup.h)"
-)]
 impl OrderBackupID {
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);

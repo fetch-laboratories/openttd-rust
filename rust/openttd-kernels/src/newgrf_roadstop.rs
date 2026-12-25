@@ -1618,10 +1618,6 @@ impl RoadStopAvailabilityType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadStopDrawMode(u8);
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of the original enum class RoadStopDrawMode"
-)]
 impl RoadStopDrawMode {
     /// Bay stops: Draw the road itself
     pub const Road: Self = Self(0);
@@ -1653,10 +1649,6 @@ impl crate::base_bitset_type::BaseBitSet for RoadStopDrawModes {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadStopSpecFlag(u8);
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of the original enum class RoadStopSpecFlag"
-)]
 impl RoadStopSpecFlag {
     /// Callback 141 needs random bits.
     pub const Cb141RandomBits: Self = Self(0);

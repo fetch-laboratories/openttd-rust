@@ -2597,7 +2597,6 @@ mod delivery_tests {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryControlFlag(u8);
 
-#[allow(non_upper_case_globals)]
 impl IndustryControlFlag {
     /// Ignore rolls to decrease when evaluating industry production changes.
     pub const NoProductionDecrease: Self = Self(0);

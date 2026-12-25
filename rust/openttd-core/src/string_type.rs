@@ -13,10 +13,6 @@
 pub struct StringValidationSetting(u8);
 crate::impl_underlying!(StringValidationSetting, u8; to_underlying);
 
-#[expect(
-    non_upper_case_globals,
-    reason = "Preserves StringValidationSetting enumerator spelling from string_type.h"
-)]
 impl StringValidationSetting {
     /// Replace the unknown/bad bits with question marks.
     pub const ReplaceWithQuestionMark: Self = Self(0);

@@ -47,10 +47,6 @@ impl EdgeUpdateModes {
     }
 }
 
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (linkgraph/linkgraph_type.h)"
-)]
 impl LinkGraphID {
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);
@@ -60,10 +56,6 @@ impl LinkGraphID {
     pub const Invalid: Self = Self(65535);
 }
 
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (linkgraph/linkgraph_type.h)"
-)]
 impl LinkGraphJobID {
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);
@@ -85,10 +77,6 @@ impl LinkGraphJobID {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EdgeUpdateMode(u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class EdgeUpdateMode` (linkgraph_type.h)"
-)]
 impl EdgeUpdateMode {
     /// Increase capacity.
     pub const Increase: Self = Self(0);

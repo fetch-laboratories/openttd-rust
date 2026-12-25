@@ -51,7 +51,6 @@ impl TreeType {
 pub struct TreeGrowthStage(u8);
 crate::enum_type::impl_underlying!(TreeGrowthStage, u8);
 
-#[allow(non_upper_case_globals, reason = "TreeGrowthStage enumerator spelling")]
 impl TreeGrowthStage {
     /// First stage of growth
     pub const Growing1: Self = Self(0);

@@ -27,7 +27,6 @@ use crate::timer_game_calendar::CalendarDate;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObjectFlag(u8);
 
-#[allow(non_upper_case_globals, reason = "ObjectFlag enumerator spelling")]
 impl ObjectFlag {
     /// Object can only be constructed in the scenario editor.
     pub const OnlyInScenedit: Self = Self(0);

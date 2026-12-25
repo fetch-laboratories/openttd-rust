@@ -31,16 +31,8 @@ crate::enum_type::impl_underlying!(GroupFlag, u8);
 
 impl GroupFlag {
     /// If set, the global autoreplace has no effect on the group
-    #[allow(
-        non_upper_case_globals,
-        reason = "the original enumerator `GroupFlag::ReplaceProtection`"
-    )]
     pub const ReplaceProtection: Self = Self(0);
     /// If set, autoreplace will perform wagon removal on vehicles in this group.
-    #[allow(
-        non_upper_case_globals,
-        reason = "the original enumerator `GroupFlag::ReplaceWagonRemoval`"
-    )]
     pub const ReplaceWagonRemoval: Self = Self(1);
 }
 

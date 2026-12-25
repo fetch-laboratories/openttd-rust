@@ -37,7 +37,6 @@ pub mod goods_entry {
     #[repr(transparent)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct State(u8);
-    #[allow(non_upper_case_globals)]
     impl State {
         /// Currently accepts final deliveries; refreshed from surrounding-tile
         /// acceptance >= 8/8 every `STATION_ACCEPTANCE_TICKS`.

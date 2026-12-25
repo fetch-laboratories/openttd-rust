@@ -249,10 +249,6 @@ impl crate::pool::PoolId for CargoPaymentID {
     }
 }
 
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (economy_type.h)"
-)]
 impl CargoPaymentID {
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);

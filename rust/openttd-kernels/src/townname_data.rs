@@ -2676,7 +2676,6 @@ pub(super) const CZP_PRIVL: CzechPattern = CzechPattern(2);
 #[derive(Clone, Copy)]
 pub(super) struct CzechAllowFlag(u8);
 
-#[allow(non_upper_case_globals)]
 impl CzechAllowFlag {
     pub const Short: Self = Self(0);
     pub const Middle: Self = Self(1);
@@ -2702,7 +2701,6 @@ pub(super) const CZA_ALL: CzechAllowFlags = CzechAllowFlags::from_element(CzechA
 #[derive(Clone, Copy)]
 pub(super) struct CzechChooseFlag(u8);
 
-#[allow(non_upper_case_globals)]
 impl CzechChooseFlag {
     pub const Colour: Self = Self(0);
     /// Matched if a postfix was inserted.

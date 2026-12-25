@@ -130,10 +130,6 @@ pub struct NewGRFProfiler {
 pub struct SpriteGroupID(u32);
 crate::strong_typedef_type::impl_base!(SpriteGroupID, u32);
 
-#[expect(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (newgrf_spritegroup.h)"
-)]
 impl SpriteGroupID {
     /// `PoolID::Begin()`.
     pub const Begin: Self = Self(0);

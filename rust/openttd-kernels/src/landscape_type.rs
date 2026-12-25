@@ -11,10 +11,6 @@ pub const NUM_LANDSCAPE: u8 = 4;
 pub struct LandscapeType(u8);
 crate::enum_type::impl_underlying!(LandscapeType, u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class LandscapeType` (landscape_type.h)"
-)]
 impl LandscapeType {
     /// Native `Temperate`.
     pub const Temperate: Self = Self(0);
@@ -62,10 +58,6 @@ crate::base_bitset_type::impl_bitset_ops!(LandscapeTypes);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BorderFlag(u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "BorderFlag's enumerators (landscape_type.h)"
-)]
 impl BorderFlag {
     /// Border on North East.
     pub const NorthEast: Self = Self(0);

@@ -699,10 +699,6 @@ pub(crate) extern "C" fn test_storage(
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PersistentStorageID(u32);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (newgrf_storage.h)"
-)]
 impl PersistentStorageID {
     /// The ID of a pool index.
     pub(crate) const fn from_base(index: u32) -> Self {

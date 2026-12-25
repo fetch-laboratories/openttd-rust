@@ -20,10 +20,6 @@ pub struct BaseStationShell {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StationID(u16);
 crate::strong_typedef_type::impl_base!(StationID, u16);
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (station_type.h)"
-)]
 impl StationID {
     /// Native invalid sentinel.
     pub const Invalid: Self = Self(u16::MAX);
@@ -64,10 +60,6 @@ crate::enum_type::impl_underlying!(StationType, u8);
 pub struct RoadStopType(u8);
 crate::enum_type::impl_underlying!(RoadStopType, u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class StationType` (station_type.h)"
-)]
 impl StationType {
     /// Native `Rail`.
     pub const Rail: Self = Self(0);
@@ -97,10 +89,6 @@ impl StationType {
 pub struct StationFacility(u8);
 crate::enum_type::impl_underlying!(StationFacility, u8; #[cfg(test)] to_underlying);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class StationFacility` (station_type.h)"
-)]
 impl StationFacility {
     /// Station with train station
     pub const Train: Self = Self(0);
@@ -145,10 +133,6 @@ impl StationHadVehicleOfType {
 pub struct StationRandomTrigger(u8);
 crate::enum_type::impl_underlying!(StationRandomTrigger, u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class StationRandomTrigger` (station_type.h)"
-)]
 impl StationRandomTrigger {
     /// Trigger station on new cargo arrival.
     pub const NewCargo: Self = Self(0);
@@ -170,10 +154,6 @@ impl StationRandomTrigger {
 pub struct StationAnimationTrigger(u8);
 crate::enum_type::impl_underlying!(StationAnimationTrigger, u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class StationAnimationTrigger` (station_type.h)"
-)]
 impl StationAnimationTrigger {
     /// Trigger tile when built.
     pub const Built: Self = Self(0);
@@ -203,10 +183,6 @@ impl StationAnimationTrigger {
 pub struct AirportAnimationTrigger(u8);
 crate::enum_type::impl_underlying!(AirportAnimationTrigger, u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class AirportAnimationTrigger` (station_type.h)"
-)]
 impl AirportAnimationTrigger {
     /// Triggered when the airport is built (for all tiles at the same time).
     pub const Built: Self = Self(0);
@@ -303,10 +279,6 @@ impl crate::pool::PoolId for RoadStopID {
     }
 }
 
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (station_type.h)"
-)]
 impl RoadStopID {
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);
@@ -397,10 +369,6 @@ crate::base_bitset_type::impl_bitset_ops!(StationAnimationTriggers);
 crate::base_bitset_type::impl_bitset_ops!(AirportAnimationTriggers);
 crate::base_bitset_type::impl_bitset_ops!(StationHadVehicleOfType);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class RoadStopType` (station_type.h)"
-)]
 impl RoadStopType {
     /// A standard stop for buses.
     pub const Bus: Self = Self(0);
@@ -410,10 +378,6 @@ impl RoadStopType {
     pub const End: Self = Self(2);
 }
 
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (station_type.h)"
-)]
 impl StationID {
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);

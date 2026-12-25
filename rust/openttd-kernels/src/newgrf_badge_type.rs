@@ -12,10 +12,6 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BadgeFlag(u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "Preserves BadgeFlag enumerator spelling from newgrf_badge_type.h"
-)]
 impl BadgeFlag {
     /// Copy badge to related things.
     pub const Copy: Self = Self(0);

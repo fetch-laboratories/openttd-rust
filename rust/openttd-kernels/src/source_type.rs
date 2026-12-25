@@ -22,7 +22,6 @@ pub struct Source {
 }
 impl Source {
     /// Invalid/unknown index of source.
-    #[allow(non_upper_case_globals, reason = "the original's `Source::Invalid`")]
     pub const Invalid: SourceID = SourceID(0xFFFF);
     /// `Source(TownID, SourceType::Town)`: a town source.
     #[must_use]
@@ -91,10 +90,6 @@ impl Source {
 pub struct SourceType(u8);
 crate::enum_type::impl_underlying!(SourceType, u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class SourceType` (source_type.h)"
-)]
 impl SourceType {
     /// Source/destination is an industry
     pub const Industry: Self = Self(0);

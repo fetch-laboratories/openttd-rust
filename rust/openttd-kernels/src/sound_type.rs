@@ -13,10 +13,6 @@ use crate::random_access_file_type::RandomAccessFile;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SoundSource(u8);
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerator names of the original enum class SoundSource (sound_type.h)"
-)]
 impl SoundSource {
     /// `SoundSource::BasesetOldFormat`.
     pub const BasesetOldFormat: Self = Self(0);

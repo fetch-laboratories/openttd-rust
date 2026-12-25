@@ -19,10 +19,6 @@ use crate::pool::{PoolId, TypedPool};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EngineRenewID(u16);
 crate::strong_typedef_type::impl_base!(EngineRenewID, u16);
-#[expect(
-    non_upper_case_globals,
-    reason = "`PoolID::End` and `Invalid` (autoreplace_base.h)"
-)]
 impl EngineRenewID {
     /// `PoolID::End()`.
     pub const End: Self = Self(64000);
