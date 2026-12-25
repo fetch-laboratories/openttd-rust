@@ -119,22 +119,10 @@ impl ScriptConfigItemKey {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ScriptConfigItemKeys(u8);
-impl ScriptConfigItemKeys {
-    /// `BaseBitSet::Test`.
-    #[must_use]
-    pub const fn test(self, key: ScriptConfigItemKey) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, key.0)
-    }
-    /// `BaseBitSet::Set`.
-    pub const fn set(&mut self, key: ScriptConfigItemKey) {
-        self.0 = crate::base_bitset_type::set_u8(self.0, key.0);
-    }
-    /// `BaseBitSet::All(other)`: every element of `other` is in the set.
-    #[must_use]
-    pub const fn all(self, other: Self) -> bool {
-        self.0 & other.0 == other.0
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    ScriptConfigItemKeys, ScriptConfigItemKey, u8;
+    test, set_mut, all
+);
 
 impl Info {
     /// `GetConfigItem`: get the description of a certain Script config option: the first

@@ -148,14 +148,11 @@ impl OrderDepotActionFlag {
 pub struct OrderNonStopFlags(u8);
 crate::strong_typedef_type::impl_base!(OrderNonStopFlags, u8);
 
+crate::base_bitset_type::impl_enum_bitset!(
+    OrderNonStopFlags, OrderNonStopFlag, u8;
+    EMPTY, from_element, test, with
+);
 impl OrderNonStopFlags {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Set containing the named element (the element is a bit position).
-    #[must_use]
-    pub const fn from_element(element: OrderNonStopFlag) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, element.0))
-    }
     /// Native `BaseBitSet::Reset` of a set, as a new set.
     #[must_use]
     pub const fn reset_all(self, other: Self) -> Self {
@@ -169,15 +166,10 @@ impl OrderNonStopFlags {
 pub struct OrderDepotTypeFlags(u8);
 crate::strong_typedef_type::impl_base!(OrderDepotTypeFlags, u8);
 
-impl OrderDepotTypeFlags {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Set containing the named element (the element is a bit position).
-    #[must_use]
-    pub const fn from_element(element: OrderDepotTypeFlag) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, element.0))
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    OrderDepotTypeFlags, OrderDepotTypeFlag, u8;
+    EMPTY, from_element, test, set, reset, with
+);
 
 /// Native `OrderDepotActionFlags`, retaining every underlying `u8` value.
 #[repr(transparent)]
@@ -185,15 +177,10 @@ impl OrderDepotTypeFlags {
 pub struct OrderDepotActionFlags(u8);
 crate::strong_typedef_type::impl_base!(OrderDepotActionFlags, u8);
 
-impl OrderDepotActionFlags {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Set containing the named element (the element is a bit position).
-    #[must_use]
-    pub const fn from_element(element: OrderDepotActionFlag) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, element.0))
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    OrderDepotActionFlags, OrderDepotActionFlag, u8;
+    EMPTY, from_element, test, set, reset, with
+);
 
 /// Native `OrderListID`, retaining every underlying `u16` value.
 #[repr(transparent)]
@@ -273,42 +260,6 @@ impl OrderNonStopFlags {
     pub const fn any(self) -> bool {
         self.0 != 0
     }
-    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: OrderNonStopFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-}
-
-impl OrderDepotTypeFlags {
-    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: OrderDepotTypeFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-}
-
-impl OrderDepotActionFlags {
-    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: OrderDepotActionFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
 }
 
 impl OrderDepotTypeFlags {
@@ -316,16 +267,6 @@ impl OrderDepotTypeFlags {
     #[must_use]
     pub const fn any(self) -> bool {
         self.0 != 0
-    }
-    /// Native `BaseBitSet::Set` of one element, as a new set.
-    #[must_use]
-    pub const fn set(self, element: OrderDepotTypeFlag) -> Self {
-        Self(crate::base_bitset_type::set_u8(self.0, element.0))
-    }
-    /// Native `BaseBitSet::Reset` of one element, as a new set.
-    #[must_use]
-    pub const fn reset(self, element: OrderDepotTypeFlag) -> Self {
-        Self(crate::base_bitset_type::reset_u8(self.0, element.0))
     }
 }
 
@@ -339,16 +280,6 @@ impl OrderDepotActionFlags {
     #[must_use]
     pub const fn any_of(self, other: Self) -> bool {
         self.0 & other.0 != 0
-    }
-    /// Native `BaseBitSet::Set` of one element, as a new set.
-    #[must_use]
-    pub const fn set(self, element: OrderDepotActionFlag) -> Self {
-        Self(crate::base_bitset_type::set_u8(self.0, element.0))
-    }
-    /// Native `BaseBitSet::Reset` of one element, as a new set.
-    #[must_use]
-    pub const fn reset(self, element: OrderDepotActionFlag) -> Self {
-        Self(crate::base_bitset_type::reset_u8(self.0, element.0))
     }
     /// Native `BaseBitSet::Reset` of a set, as a new set.
     #[must_use]

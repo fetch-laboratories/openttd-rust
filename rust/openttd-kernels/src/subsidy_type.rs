@@ -23,25 +23,10 @@ impl PartOfSubsidy {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PartsOfSubsidy(u8);
 
-impl PartsOfSubsidy {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Set containing the named element (the element is a bit position).
-    #[must_use]
-    pub const fn from_element(element: PartOfSubsidy) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, element.0))
-    }
-    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: PartOfSubsidy) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    PartsOfSubsidy, PartOfSubsidy, u8;
+    EMPTY, from_element, test, with
+);
 
 crate::base_bitset_type::impl_bitset_ops!(PartsOfSubsidy);
 

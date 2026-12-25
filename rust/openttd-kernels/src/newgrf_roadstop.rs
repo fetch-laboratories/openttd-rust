@@ -1631,13 +1631,7 @@ impl RoadStopDrawMode {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadStopDrawModes(u8);
 crate::strong_typedef_type::impl_base!(RoadStopDrawModes, u8);
-impl RoadStopDrawModes {
-    /// `BaseBitSet::Test`: whether the element is set.
-    #[must_use]
-    pub const fn test(self, mode: RoadStopDrawMode) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, mode.0)
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(RoadStopDrawModes, RoadStopDrawMode, u8; test);
 impl crate::base_bitset_type::BaseBitSet for RoadStopDrawModes {
     type Element = RoadStopDrawMode;
     fn test(self, value: RoadStopDrawMode) -> bool {
@@ -1670,13 +1664,7 @@ impl RoadStopSpecFlag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadStopSpecFlags(u8);
 crate::strong_typedef_type::impl_base!(RoadStopSpecFlags, u8);
-impl RoadStopSpecFlags {
-    /// `BaseBitSet::Test`: whether the element is set.
-    #[must_use]
-    pub const fn test(self, flag: RoadStopSpecFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, flag.0)
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(RoadStopSpecFlags, RoadStopSpecFlag, u8; test);
 impl crate::base_bitset_type::BaseBitSet for RoadStopSpecFlags {
     type Element = RoadStopSpecFlag;
     fn test(self, value: RoadStopSpecFlag) -> bool {

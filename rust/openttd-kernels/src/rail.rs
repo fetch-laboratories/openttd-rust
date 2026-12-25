@@ -155,13 +155,7 @@ impl RailTypeFlag {
 pub struct RailTypeFlags(u8);
 crate::strong_typedef_type::impl_base!(RailTypeFlags, u8; from_base);
 
-impl RailTypeFlags {
-    /// `BaseBitSet::Test`.
-    #[must_use]
-    pub const fn test(self, flag: RailTypeFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, flag.0)
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(RailTypeFlags, RailTypeFlag, u8; test);
 
 /// `RailTypeSpriteGroup`: sprite groups for a rail type.
 #[repr(transparent)]

@@ -86,25 +86,10 @@ impl IndustryRandomTrigger {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryRandomTriggers(u8);
 crate::strong_typedef_type::impl_base!(IndustryRandomTriggers, u8);
-impl IndustryRandomTriggers {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Native `BaseBitSet::Test`.
-    #[must_use]
-    pub const fn test(self, element: IndustryRandomTrigger) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-    /// Native bit set containing one element.
-    #[must_use]
-    pub const fn from_element(element: IndustryRandomTrigger) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, element.0))
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    IndustryRandomTriggers, IndustryRandomTrigger, u8;
+    EMPTY, from_element, test, with
+);
 
 crate::base_bitset_type::impl_bitset_ops!(IndustryRandomTriggers);
 
@@ -132,12 +117,7 @@ impl IndustryAnimationTrigger {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryAnimationTriggers(u8);
 crate::strong_typedef_type::impl_base!(IndustryAnimationTriggers, u8; from_base);
-impl IndustryAnimationTriggers {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Native `BaseBitSet::Test`.
-    #[must_use]
-    pub const fn test(self, element: IndustryAnimationTrigger) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    IndustryAnimationTriggers, IndustryAnimationTrigger, u8;
+    EMPTY, test
+);

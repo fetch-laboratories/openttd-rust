@@ -185,15 +185,10 @@ impl EngineFlag {
 pub struct ExtraEngineFlags(u8);
 crate::strong_typedef_type::impl_base!(ExtraEngineFlags, u8);
 
-impl ExtraEngineFlags {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Set containing the named element (the element is a bit position).
-    #[must_use]
-    pub const fn from_element(element: ExtraEngineFlag) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, element.0))
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    ExtraEngineFlags, ExtraEngineFlag, u8;
+    EMPTY, from_element, test, with
+);
 
 /// Native `EngineMiscFlags`, retaining every underlying `u8` value.
 #[repr(transparent)]
@@ -201,15 +196,10 @@ impl ExtraEngineFlags {
 pub struct EngineMiscFlags(u8);
 crate::strong_typedef_type::impl_base!(EngineMiscFlags, u8);
 
-impl EngineMiscFlags {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Set containing the named element (the element is a bit position).
-    #[must_use]
-    pub const fn from_element(element: EngineMiscFlag) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, element.0))
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    EngineMiscFlags, EngineMiscFlag, u8;
+    EMPTY, from_element, test, with
+);
 
 /// Native `EngineFlags`, retaining every underlying `u8` value.
 #[repr(transparent)]
@@ -217,65 +207,16 @@ impl EngineMiscFlags {
 pub struct EngineFlags(u8);
 crate::strong_typedef_type::impl_base!(EngineFlags, u8);
 
-impl EngineFlags {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Set containing the named element (the element is a bit position).
-    #[must_use]
-    pub const fn from_element(element: EngineFlag) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, element.0))
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    EngineFlags, EngineFlag, u8;
+    EMPTY, from_element, test, reset, with
+);
 
 impl EngineID {
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);
     /// Native `PoolID::End()`.
     pub const End: Self = Self(64000);
-}
-
-impl ExtraEngineFlags {
-    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: ExtraEngineFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-}
-
-impl EngineMiscFlags {
-    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: EngineMiscFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-}
-
-impl EngineFlags {
-    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: EngineFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-    /// Native `BaseBitSet::Reset`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn reset(self, element: EngineFlag) -> Self {
-        Self(crate::base_bitset_type::reset_u8(self.0, element.0))
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
 }
 
 crate::base_bitset_type::impl_bitset_ops!(ExtraEngineFlags);
@@ -307,15 +248,10 @@ impl EngineDisplayFlag {
 pub struct EngineDisplayFlags(u8);
 crate::strong_typedef_type::impl_base!(EngineDisplayFlags, u8);
 
-impl EngineDisplayFlags {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Set containing the named element (the element is a bit position).
-    #[must_use]
-    pub const fn from_element(element: EngineDisplayFlag) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, element.0))
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    EngineDisplayFlags, EngineDisplayFlag, u8;
+    EMPTY, from_element
+);
 
 crate::base_bitset_type::impl_bitset_ops!(EngineDisplayFlags);
 

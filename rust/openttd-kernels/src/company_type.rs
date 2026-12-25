@@ -80,16 +80,10 @@ pub type Owner = CompanyID;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CompanyMask(u16);
 crate::strong_typedef_type::impl_base!(CompanyMask, u16);
+crate::base_bitset_type::impl_enum_bitset!(CompanyMask, CompanyID, u16; EMPTY, test);
 impl CompanyMask {
-    /// No company.
-    pub const EMPTY: Self = Self(0);
     /// `BaseBitSet::MASK` of `CompanyMask`: every bit of its `uint16_t` storage.
     pub const MASK: u16 = u16::MAX;
-    /// `BaseBitSet::Test`.
-    #[must_use]
-    pub const fn test(self, company: CompanyID) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, company.0)
-    }
     /// `BaseBitSet::All`: whether every company is in the set.
     #[must_use]
     pub const fn all(self) -> bool {

@@ -299,19 +299,8 @@ impl SigFlags {
     const fn from_flag(flag: SigFlag) -> Self {
         Self(crate::base_bitset_type::set_u16(0, flag.0))
     }
-    /// `EnumBitSet::Test`.
-    const fn test(self, flag: SigFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, flag.0)
-    }
-    /// `EnumBitSet::Set`.
-    fn set(&mut self, flag: SigFlag) {
-        self.0 = crate::base_bitset_type::set_u16(self.0, flag.0);
-    }
-    /// `EnumBitSet::Any`.
-    const fn any(self, other: Self) -> bool {
-        self.0 & other.0 != 0
-    }
 }
+crate::base_bitset_type::impl_enum_bitset!(SigFlags, SigFlag, u16; test, set_mut, any);
 crate::base_bitset_type::impl_bitset_ops!(SigFlags);
 
 /// Spatial occupancy and the original assertion policy.

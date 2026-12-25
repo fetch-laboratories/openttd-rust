@@ -105,15 +105,10 @@ impl CommandType {
 pub struct DoCommandFlags(u16);
 crate::strong_typedef_type::impl_base!(DoCommandFlags, u16);
 
-impl DoCommandFlags {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Set containing the named element (the element is a bit position).
-    #[must_use]
-    pub const fn from_element(element: DoCommandFlag) -> Self {
-        Self(crate::base_bitset_type::set_u16(0, element.0))
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    DoCommandFlags, DoCommandFlag, u16;
+    EMPTY, from_element, test, set, reset, with, any
+);
 
 /// Native `CommandFlags`, retaining every underlying `u16` value.
 #[repr(transparent)]
@@ -121,61 +116,10 @@ impl DoCommandFlags {
 pub struct CommandFlags(u16);
 crate::strong_typedef_type::impl_base!(CommandFlags, u16; #[cfg(test)] base, from_base);
 
-impl CommandFlags {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Set containing the named element (the element is a bit position).
-    #[must_use]
-    pub const fn from_element(element: CommandFlag) -> Self {
-        Self(crate::base_bitset_type::set_u16(0, element.0))
-    }
-}
-
-impl DoCommandFlags {
-    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: DoCommandFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-    /// Native `BaseBitSet::Reset`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn reset(self, element: DoCommandFlag) -> Self {
-        Self(crate::base_bitset_type::reset_u16(self.0, element.0))
-    }
-    /// Native `BaseBitSet::Set`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn set(self, element: DoCommandFlag) -> Self {
-        Self(crate::base_bitset_type::set_u16(self.0, element.0))
-    }
-    /// Native `BaseBitSet::Any(other)`: whether any element of `other` is set.
-    #[must_use]
-    pub const fn any(self, other: Self) -> bool {
-        self.0 & other.0 != 0
-    }
-}
-
-impl CommandFlags {
-    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: CommandFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-    /// Native `BaseBitSet::Any(other)`: whether any element of `other` is set.
-    #[must_use]
-    pub const fn any(self, other: Self) -> bool {
-        self.0 & other.0 != 0
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    CommandFlags, CommandFlag, u16;
+    EMPTY, from_element, test, with, any
+);
 
 /// Native `Commands`, retaining every underlying `u8` value.
 #[repr(transparent)]
