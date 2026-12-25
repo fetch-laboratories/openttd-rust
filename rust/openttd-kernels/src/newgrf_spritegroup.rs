@@ -2643,7 +2643,10 @@ unsafe fn resolve_randomized(
                 let reseed = (&raw mut (*ro).reseed)
                     .cast::<u32>()
                     .add(usize::from(var_scope.0));
-                *reseed |= groups.len.wrapping_sub(1).wrapping_shl(lowest_randbit) as u32;
+                // `size_t` has 64 bits in the pinned build, so the count wraps at 64 on every target.
+                *reseed |= (groups.len as u64)
+                    .wrapping_sub(1)
+                    .wrapping_shl(lowest_randbit) as u32;
             }
         }
 
