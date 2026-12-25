@@ -25,7 +25,7 @@ use crate::industrytype::NativeVec;
 use crate::news_func::Sink;
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
-use crate::stdio::{FileHandle, SEEK_END, SEEK_SET, ottd2fs};
+use crate::stdio::{FileHandle, SEEK_END, SEEK_SET, ottd2fs, position_to_size};
 use crate::tar_type::{TarFileListEntry, with_tar_filelist};
 use std::ffi::c_void;
 
@@ -222,11 +222,6 @@ fn fio_find_directory(subdir: Subdirectory) -> Vec<u8> {
 }
 
 /// `FioFOpenFileSp`: open the file in `subdir` of one search path.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "FioFOpenFileSp stores ftell's long in a size_t"
-)]
 fn fio_fopen_file_sp(
     filename: &[u8],
     mode: &[u8],
@@ -256,7 +251,7 @@ fn fio_fopen_file_sp(
     if let (Some(f), Some(filesize)) = (&mut f, filesize) {
         // Find the size of the file
         f.seek(0, SEEK_END);
-        *filesize = f.tell() as usize;
+        *filesize = position_to_size(f.tell());
         f.seek(0, SEEK_SET);
     }
     f
@@ -425,11 +420,6 @@ fn sanitize_filename(filename: &mut [u8]) {
 /// # Safety
 /// `allocate` returns as many writable bytes as it is asked for.
 #[expect(unsafe_code, reason = "a read into the caller's raw memory")]
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "ReadFileToMem stores ftell's long in a size_t"
-)]
 unsafe fn read_file_to_mem(
     filename: &[u8],
     maxsize: usize,
@@ -438,7 +428,7 @@ unsafe fn read_file_to_mem(
     let mut input = FileHandle::open(filename, b"rb")?;
 
     input.seek(0, SEEK_END);
-    let len = input.tell() as usize;
+    let len = position_to_size(input.tell());
     input.seek(0, SEEK_SET);
     if len > maxsize {
         return None;

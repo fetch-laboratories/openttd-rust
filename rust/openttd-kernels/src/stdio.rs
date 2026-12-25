@@ -54,9 +54,32 @@ pub(crate) fn tell_file(file: *mut c_void) -> c_long {
     unsafe { ftell(file) }
 }
 
+/// A position of `ftell`, a `long`, stored in a `size_t`.
+#[cfg_attr(
+    target_pointer_width = "64",
+    expect(
+        clippy::cast_possible_truncation,
+        reason = "the original stores ftell's long in a size_t"
+    )
+)]
+#[expect(
+    clippy::cast_sign_loss,
+    reason = "the original stores ftell's long in a size_t"
+)]
+pub(crate) const fn position_to_size(position: c_long) -> usize {
+    position as usize
+}
+
 /// `fseek(file, offset, origin)`, through `_fseeki64` where `stdafx.h` redefines it. The
 /// offset has the width the runtime takes, to which the original's `size_t` converts.
 #[expect(unsafe_code, reason = "a C runtime call on an open file")]
+#[cfg_attr(
+    target_pointer_width = "32",
+    expect(
+        clippy::cast_possible_truncation,
+        reason = "the original passes size_t offsets, which convert to the runtime's signed type"
+    )
+)]
 #[expect(
     clippy::cast_possible_wrap,
     reason = "the original passes size_t offsets, which convert to the runtime's signed type"
