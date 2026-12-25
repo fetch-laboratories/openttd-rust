@@ -639,6 +639,32 @@ class PolicyTests(unittest.TestCase):
             ],
         )
 
+    def test_suppression_names_the_macro_whose_body_holds_it(self) -> None:
+        source = (
+            "mod raw {\n    macro_rules! reader {\n        ($f:ident) => {\n"
+            '            #[expect(unsafe_code, reason = "one load")]\n'
+            "            pub(crate) fn $f(p: *const u8) -> u8 { unsafe { *p } }\n"
+            "            #[allow(clippy::x)]\n            pub(crate) mod inner {}\n"
+            "            #![allow(clippy::y)]\n        };\n    }\n}\n"
+        )
+        self.assertEqual(
+            list(POLICY.rust_suppressions("rust/x.rs", source)),
+            [
+                "rust/x.rs | mod raw > macro reader | allow unsafe_code",
+                "rust/x.rs | module | allow clippy::x",
+                "rust/x.rs | module | allow clippy::y",
+            ],
+        )
+        scope = "mod raw > macro reader"
+        self.assertEqual(
+            POLICY.fidelity_sites({"rust/x.rs": source}),
+            {f"rust/x.rs | {scope} | allow unsafe_code"},
+        )
+        # A review of the macro's body covers that body alone.
+        changed = source.replace("{ *p }", "{ *p.add(1) }")
+        self.assertTrue(POLICY.same_code("rust/x.rs", source, source, scope))
+        self.assertFalse(POLICY.same_code("rust/x.rs", source, changed, scope))
+
     def test_suppression_cannot_move_between_named_rust_targets(self) -> None:
         import migration
 
