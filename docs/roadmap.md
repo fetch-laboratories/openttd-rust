@@ -83,8 +83,9 @@ Planned and reviewed, waiting on a port that is open:
 2. **#1396 PR 2** (the formatter itself, currencies, collation; 5,000 to 5,800, with room for one partner), once #1396 PR 1 has merged.
 3. **#1320** (sound, mixer, sound loaders; about 4,650, with room for one partner), once #1394 PR 2 and #1396 PR 1 have merged. It changes two workflow files and an action, so root reviews and requests its [bootstrap Full](root-workflow.md#ci-administration) before it queues.
 4. **#1394 PR 3** (file lists, script checksum, `3rdparty/md5`; about 3,550), once #1394 PR 2 and #1396 PR 1 have merged. #1399 PR 2 waits for it.
+5. **#1321 PR 1b** (client settings; about 2,400), once PR 1a has merged.
 
-Being planned: **#1321 PR 1b** (client settings, about 2,000), behind PR 1a. To plan next: **#1402** (font caches, text layout) once #1401 or #1396 PR 1 has merged.
+To plan next: **#1402** (font caches, text layout) once #1401 or #1396 PR 1 has merged.
 
 Behind them, as [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393)'s table says: #1401 (sprites), #1402 (fonts), #1403 (drawing primitives), #1404 (viewport), #1405 (screenshots), #1406 (save codec), #1320 and #1321.
 
