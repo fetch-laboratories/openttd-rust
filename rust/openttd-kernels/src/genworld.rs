@@ -243,6 +243,8 @@ pub struct WorldServices {
     pub hide_windows: extern "C" fn(),
     /// `InteractiveRandom`.
     pub interactive_random: extern "C" fn() -> u32,
+    /// `GfxLoadSprites`.
+    pub load_sprites: extern "C" fn(),
     /// `HasModalProgress`.
     pub modal: extern "C" fn() -> bool,
     /// `SetObjectToPlace(SPR_CURSOR_ZZZ, PAL_NONE, HT_NONE, WC_MAIN_WINDOW, 0)`.
@@ -298,8 +300,6 @@ pub struct WorldServices {
     pub landscape_begin: extern "C" fn(*mut Frame) -> LandscapeCall,
     /// Release `GenerateLandscape`'s storage, moving its exception to the frame.
     pub landscape_end: extern "C" fn(*mut Frame) -> bool,
-    /// `GfxLoadSprites`, in the setup frame.
-    pub load_sprites: extern "C" fn(*mut SetupFrame) -> bool,
     /// Build `GenerateObjects`' results in the frame.
     pub object_begin: extern "C" fn(*mut Frame) -> ObjectCall,
     /// Release `GenerateObjects`' results.
@@ -698,8 +698,8 @@ pub(crate) fn generate_world_set_abort_callback(proc: Option<GWAbortProc>) {
     GenWorldInfo::get().abortp.set(proc);
 }
 
-/// The registered `GenWorldInfo::abortp`, for the fixtures that replace it.
-#[cfg(feature = "native-test-support")]
+/// The registered `GenWorldInfo::abortp`, for a test's progress call that aborts.
+#[cfg(test)]
 pub(crate) fn abortp() -> Option<GWAbortProc> {
     GenWorldInfo::get().abortp.get()
 }
@@ -756,6 +756,42 @@ pub extern "C" fn openttd_rust_world_handle_abort_abi(s: &WorldServices, frame: 
     ))
 }
 
+/// `GenerateWorld`'s automatic height limit and new seed.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "the uint result of std::max(.., std::min(..)) stored to the uint8_t map_height_limit"
+)]
+fn store_automatic_settings(session: &crate::session::Session<'_>) {
+    let parent = session.services();
+    let s = session.world();
+    let settings = parent.shared().settings();
+    let info = GenWorldInfo::get();
+    if settings.map_height_limit() == 0 {
+        let estimated_height = if info.mode.get() == GenWorldMode::GWM_EMPTY
+            && crate::session::game_mode() != GameMode::GM_MENU
+        {
+            u32::from(settings.se_flat_world_height())
+        } else if info.mode.get() == GenWorldMode::GWM_HEIGHTMAP {
+            u32::from(settings.heightmap_height())
+        } else if settings.land_generator() == LandscapeGenerator::LG_TERRAGENESIS {
+            crate::tgp::get_estimation_tgp_map_height(parent.shared())
+        } else {
+            0
+        };
+
+        settings.set_map_height_limit(
+            MAP_HEIGHT_LIMIT_AUTO_MINIMUM.max(
+                MAX_MAP_HEIGHT_LIMIT
+                    .min(estimated_height.wrapping_add(MAP_HEIGHT_LIMIT_AUTO_CEILING_ROOM)),
+            ) as u8,
+        );
+    }
+
+    if settings.generation_seed() == GENERATE_NEW_SEED {
+        settings.set_generation_seed((s.interactive_random)());
+    }
+}
+
 /// Generate a world of `mode` (see [`GenWorldMode`]) at `size_x` by `size_y`, resetting the
 /// game configuration if `reset_settings` (used for restart).
 #[allow(
@@ -763,10 +799,6 @@ pub extern "C" fn openttd_rust_world_handle_abort_abi(s: &WorldServices, frame: 
     reason = "the module's contract: the town tables of InitializeBuildingCounts"
 )]
 #[allow(clippy::too_many_lines, reason = "the original's one body")]
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "the uint result of std::max(.., std::min(..)) stored to the uint8_t map_height_limit"
-)]
 #[allow(
     clippy::used_underscore_items,
     reason = "the original's `_GenerateWorld`, the profiling entry"
@@ -780,7 +812,6 @@ pub(crate) fn generate_world(
 ) -> crate::session::Outcome {
     let parent = session.services();
     let s = session.world();
-    let settings = parent.shared().settings();
     let info = GenWorldInfo::get();
     let setup = (parent.world_setup_begin)(session.frame());
     let ready = 'setup: {
@@ -804,35 +835,10 @@ pub(crate) fn generate_world(
         }
         (s.prepare_progress)();
 
-        if settings.map_height_limit() == 0 {
-            let estimated_height = if info.mode.get() == GenWorldMode::GWM_EMPTY
-                && crate::session::game_mode() != GameMode::GM_MENU
-            {
-                u32::from(settings.se_flat_world_height())
-            } else if info.mode.get() == GenWorldMode::GWM_HEIGHTMAP {
-                u32::from(settings.heightmap_height())
-            } else if settings.land_generator() == LandscapeGenerator::LG_TERRAGENESIS {
-                crate::tgp::get_estimation_tgp_map_height(parent.shared())
-            } else {
-                0
-            };
-
-            settings.set_map_height_limit(
-                MAP_HEIGHT_LIMIT_AUTO_MINIMUM.max(
-                    MAX_MAP_HEIGHT_LIMIT
-                        .min(estimated_height.wrapping_add(MAP_HEIGHT_LIMIT_AUTO_CEILING_ROOM)),
-                ) as u8,
-            );
-        }
-
-        if settings.generation_seed() == GENERATE_NEW_SEED {
-            settings.set_generation_seed((s.interactive_random)());
-        }
+        store_automatic_settings(session);
 
         /* Load the right landscape stuff, and the NewGRFs! */
-        if !(s.load_sprites)(setup) {
-            break 'setup false;
-        }
+        (s.load_sprites)();
         crate::type_registry::set_current_rail_type_label_list();
         crate::type_registry::set_current_road_type_label_list();
         // SAFETY: The module's contract; the counts are the process-wide ones.
@@ -1005,6 +1011,7 @@ crate::abi::layouts! {
         exit_game,
         hide_windows,
         interactive_random,
+        load_sprites,
         modal,
         place_cursor,
         prepare_progress,
@@ -1033,7 +1040,6 @@ crate::abi::layouts! {
         initialize,
         landscape_begin,
         landscape_end,
-        load_sprites,
         object_begin,
         object_end,
         restore_company,
@@ -1052,9 +1058,13 @@ crate::abi::layouts! {
 #[cfg(test)]
 mod tests {
     use super::{
-        GENERATE_NEW_SEED, GenWorldInfo, GenWorldMode, SetupFrame, WorldServices, generate_world,
+        Failure, Frame, GENERATE_NEW_SEED, GWAbortProc, GenWorld, GenWorldInfo, GenWorldMode,
+        SetupFrame, WorldServices, abort_generating_world, generate_world,
+        generate_world_set_abort_callback, handle_generating_world_abortion,
+        is_generating_world_aborted, store_automatic_settings,
     };
     use crate::company_type::CompanyID;
+    use crate::openttd::{GameMode, SwitchMode};
     use std::cell::Cell;
 
     thread_local! {
@@ -1080,20 +1090,16 @@ mod tests {
     extern "C" fn set_current_company(id: u8) {
         CURRENT.set(id);
     }
-    /// `InitializeGame`: records the `GenWorldInfo` it observes.
+    /// `InitializeGame`: records the `GenWorldInfo` it observes, and ends the setup there.
     extern "C" fn initialize(_: *mut SetupFrame, size_x: u32, size_y: u32, _: bool) -> bool {
         let info = GenWorldInfo::get();
         assert_eq!((size_x, size_y), (info.size_x.get(), info.size_y.get()));
         INITIALIZED.set(Some((info.mode.get(), size_x, size_y)));
-        true
+        false
     }
     extern "C" fn interactive_random() -> u32 {
         DRAWS.set(DRAWS.get() + 1);
         0x8765_4321
-    }
-    /// `GfxLoadSprites`, which threw: the front stops after both setting stores.
-    extern "C" fn load_sprites(_: *mut SetupFrame) -> bool {
-        false
     }
     extern "C" fn setup_begin(_: *mut crate::session::Frame) -> *mut SetupFrame {
         std::ptr::null_mut()
@@ -1104,10 +1110,8 @@ mod tests {
     const WORLD: WorldServices = WorldServices {
         interactive_random,
         modal: no,
-        prepare_progress: nothing,
         set_modal,
         initialize,
-        load_sprites,
         ..crate::test_tables::WORLD
     };
     extern "C" fn world() -> *const WorldServices {
@@ -1169,13 +1173,10 @@ mod tests {
                 ..crate::test_tables::SESSION
             };
 
-            let outcome = generate_world(
-                &crate::session::Session::new(&session, std::ptr::null_mut()),
-                GenWorldMode::GWM_HEIGHTMAP,
-                64,
-                32,
-                true,
-            );
+            let session = crate::session::Session::new(&session, std::ptr::null_mut());
+            let outcome = generate_world(&session, GenWorldMode::GWM_HEIGHTMAP, 64, 32, true);
+
+            store_automatic_settings(&session);
 
             assert_eq!(outcome, Ok(()));
             assert!(INITIALIZED.get() == Some((GenWorldMode::GWM_HEIGHTMAP, 64, 32)));
@@ -1189,5 +1190,75 @@ mod tests {
             );
         }
         crate::window_func::testing::take();
+    }
+
+    /// `AbortGeneratingWorld` on one thread is what `IsGeneratingWorldAborted` answers on
+    /// another. The abort callback set last runs, once, when the abortion is handled, and none
+    /// runs after it is set to null; the game goes to the menu, or from the editor to an empty
+    /// map.
+    #[test]
+    fn an_abort_requested_on_another_thread_runs_the_last_callback() {
+        if crate::services_assert::isolate_test_record(
+            "genworld::tests::an_abort_requested_on_another_thread_runs_the_last_callback",
+        ) {
+            return;
+        }
+        thread_local! {
+            static RAN: Cell<[u32; 2]> = const { Cell::new([0; 2]) };
+        }
+        extern "C" fn first() {
+            RAN.set([RAN.get()[0] + 1, RAN.get()[1]]);
+        }
+        extern "C" fn second() {
+            RAN.set([RAN.get()[0], RAN.get()[1] + 1]);
+        }
+        extern "C" fn callback(_: *mut Frame, proc: GWAbortProc) -> bool {
+            proc();
+            true
+        }
+        const ABORTED: WorldServices = WorldServices {
+            callback,
+            exit_game: no,
+            ..crate::test_tables::WORLD
+        };
+        assert!(!is_generating_world_aborted(&ABORTED));
+        std::thread::spawn(abort_generating_world).join().unwrap();
+        assert!(is_generating_world_aborted(&ABORTED));
+        assert!(
+            std::thread::spawn(|| is_generating_world_aborted(&ABORTED))
+                .join()
+                .unwrap()
+        );
+
+        let world = GenWorld {
+            s: &ABORTED,
+            frame: std::ptr::null_mut(),
+        };
+        for (mode, switch, proc, ran) in [
+            (
+                GameMode::GM_MENU,
+                SwitchMode::SM_MENU,
+                Some(second as GWAbortProc),
+                [0, 1],
+            ),
+            (
+                GameMode::GM_EDITOR,
+                SwitchMode::SM_EDITOR,
+                Some(second),
+                [0, 1],
+            ),
+            (GameMode::GM_NORMAL, SwitchMode::SM_MENU, None, [0, 0]),
+        ] {
+            crate::session::set_game_mode(mode);
+            RAN.set([0; 2]);
+            generate_world_set_abort_callback(Some(first));
+            generate_world_set_abort_callback(proc);
+            assert!(matches!(
+                handle_generating_world_abortion(&world),
+                Failure::Abort
+            ));
+            assert_eq!(RAN.get(), ran);
+            assert_eq!(crate::session::switch_mode(), switch);
+        }
     }
 }

@@ -23,6 +23,8 @@ static_assert(std::is_same_v<std::underlying_type_t<LandscapeType>, uint8_t>);
 static_assert(std::is_same_v<std::underlying_type_t<EconomyType>, uint8_t>);
 static_assert(std::is_same_v<std::underlying_type_t<ParticipateSurvey>, uint8_t>);
 static_assert(std::is_same_v<std::underlying_type_t<ServerGameType>, uint8_t>);
+static_assert(sizeof(TimekeepingUnits) == sizeof(uint8_t));
+static_assert(sizeof(TownCargoGenMode) == sizeof(uint8_t));
 static_assert(LS_DEFAULT == 0);
 static_assert(sizeof(BorderFlags) == sizeof(uint8_t));
 static_assert(sizeof(TimerGameCalendar::Year) == sizeof(int32_t));
@@ -56,6 +58,7 @@ const OpenTTDSettingAddresses _rust_setting_addresses{
 	.competitor_speed = &_settings_game.difficulty.competitor_speed,
 	.competitors_interval = &_settings_game.difficulty.competitors_interval,
 	.construction_cost = &_settings_game.difficulty.construction_cost,
+	.currency = &_settings_game.locale.currency,
 	.custom_industry_number = &_settings_game.game_creation.custom_industry_number,
 	.custom_sea_level = &_settings_game.game_creation.custom_sea_level,
 	.custom_terrain_type = &_settings_game.game_creation.custom_terrain_type,
@@ -67,6 +70,7 @@ const OpenTTDSettingAddresses _rust_setting_addresses{
 	.dynamic_engines = &_settings_game.vehicle.dynamic_engines,
 	.economy = &_settings_game.difficulty.economy,
 	.economy_type = reinterpret_cast<const uint8_t *>(&_settings_game.economy.type),
+	.ending_year = reinterpret_cast<const int32_t *>(&_settings_game.game_creation.ending_year),
 	.extend_vehicle_life = &_settings_game.vehicle.extend_vehicle_life,
 	.extra_tree_placement = &_settings_game.construction.extra_tree_placement,
 	.feeder_payment_share = &_settings_game.economy.feeder_payment_share,
@@ -122,6 +126,7 @@ const OpenTTDSettingAddresses _rust_setting_addresses{
 	.min_active_clients = &_settings_client.network.min_active_clients,
 	.min_river_length = &_settings_game.game_creation.min_river_length,
 	.minutes_per_calendar_year = &_settings_game.economy.minutes_per_calendar_year,
+	.modified_catchment = &_settings_game.station.modified_catchment,
 	.multiple_industry_per_town = &_settings_game.economy.multiple_industry_per_town,
 	.never_expire_airports = &_settings_game.station.never_expire_airports,
 	.never_expire_vehicles = &_settings_game.vehicle.never_expire_vehicles,
@@ -129,6 +134,7 @@ const OpenTTDSettingAddresses _rust_setting_addresses{
 	.new_year = &_settings_client.sound.new_year,
 	.newgrf_default_palette = &_settings_client.gui.newgrf_default_palette,
 	.no_servicing_if_no_breakdowns = &_settings_game.order.no_servicing_if_no_breakdowns,
+	.number_towns = &_settings_game.difficulty.number_towns,
 	.oil_refinery_limit = &_settings_game.game_creation.oil_refinery_limit,
 	.old_vehicle_warn = &_settings_client.gui.old_vehicle_warn,
 	.order_review_system = &_settings_client.gui.order_review_system,
@@ -178,6 +184,7 @@ const OpenTTDSettingAddresses _rust_setting_addresses{
 	.road_stop_penalty = &_settings_game.pf.yapf.road_stop_penalty,
 	.roadveh_acceleration_model = &_settings_game.vehicle.roadveh_acceleration_model,
 	.roadveh_queue = &_settings_game.pf.roadveh_queue,
+	.roadveh_slope_steepness = &_settings_game.vehicle.roadveh_slope_steepness,
 	.script_max_opcode_till_suspend = &_settings_game.script.script_max_opcode_till_suspend,
 	.se_flat_world_height = &_settings_game.game_creation.se_flat_world_height,
 	.selectgoods = &_settings_game.order.selectgoods,
@@ -201,7 +208,9 @@ const OpenTTDSettingAddresses _rust_setting_addresses{
 	.sync_freq = &_settings_client.network.sync_freq,
 	.terrain_type = &_settings_game.difficulty.terrain_type,
 	.tgen_smoothness = &_settings_game.game_creation.tgen_smoothness,
+	.timekeeping_units = reinterpret_cast<const uint8_t *>(&_settings_game.economy.timekeeping_units),
 	.town_cargo_scale = &_settings_game.economy.town_cargo_scale,
+	.town_cargogen_mode = reinterpret_cast<const uint8_t *>(&_settings_game.economy.town_cargogen_mode),
 	.town_council_tolerance = &_settings_game.difficulty.town_council_tolerance,
 	.town_growth_rate = &_settings_game.economy.town_growth_rate,
 	.town_layout = reinterpret_cast<const uint8_t *>(&_settings_game.economy.town_layout),
@@ -209,7 +218,15 @@ const OpenTTDSettingAddresses _rust_setting_addresses{
 	.town_noise_population = _settings_game.economy.town_noise_population,
 	.train_acceleration_model = &_settings_game.vehicle.train_acceleration_model,
 	.train_signal_side = &_settings_game.construction.train_signal_side,
+	.train_slope_steepness = &_settings_game.vehicle.train_slope_steepness,
 	.tree_placer = &_settings_game.game_creation.tree_placer,
+	.units_force = &_settings_game.locale.units_force,
+	.units_height = &_settings_game.locale.units_height,
+	.units_power = &_settings_game.locale.units_power,
+	.units_velocity = &_settings_game.locale.units_velocity,
+	.units_velocity_nautical = &_settings_game.locale.units_velocity_nautical,
+	.units_volume = &_settings_game.locale.units_volume,
+	.units_weight = &_settings_game.locale.units_weight,
 	.variety = &_settings_game.game_creation.variety,
 	.vehicle_breakdowns = &_settings_game.difficulty.vehicle_breakdowns,
 	.vehicle_costs = &_settings_game.difficulty.vehicle_costs,

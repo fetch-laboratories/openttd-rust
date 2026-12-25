@@ -166,7 +166,7 @@ impl TownCouncilAttitudes {
 }
 
 /// Action types that a company must ask permission for to a town authority (`town.h`).
-/// Native callers pass the element; Rust indexes the needed-rating table by it.
+/// It indexes the needed-rating table.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TownRatingCheckType(u8);
@@ -474,13 +474,6 @@ unsafe fn update_town_radius(state: *mut Town) {
         (*state).cache.squared_town_zone_radius = radius;
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_update_radius(state: *mut Town) {
-    // SAFETY: C++ passes a live town, to which it holds no reference.
-    unsafe {
-        update_town_radius(state);
-    }
-}
 /// Special values for town list window for the data parameter of `InvalidateWindowData`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -763,34 +756,6 @@ pub(crate) unsafe fn check_if_authority_allows_new_station(
         );
     }
 }
-/// The command flags of a positional export's `NoTestTownRating` boolean.
-fn no_test_flags(no_test: bool) -> DoCommandFlags {
-    if no_test {
-        DoCommandFlags::from_element(DoCommandFlag::NoTestTownRating)
-    } else {
-        DoCommandFlags::from_base(0)
-    }
-}
-/// Native stack result and immutable tables remain live through this invocation.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_authority_station(
-    services: *const Services,
-    costs: *const crate::services::CommandCostServices,
-    result: *mut crate::services::CommandCost,
-    tile: u32,
-    no_test: bool,
-) {
-    // SAFETY: Native immutable tables live for this synchronous invocation.
-    unsafe {
-        check_if_authority_allows_new_station(
-            &*services,
-            &*costs,
-            result,
-            TileIndex::from_base(tile),
-            no_test_flags(no_test),
-        );
-    }
-}
 
 /// `CheckforTownRating`: does the town authority allow the (destructive) action of the
 /// current company? A null town always allows it.
@@ -852,28 +817,6 @@ pub(crate) unsafe fn check_for_town_rating(
         );
     } else {
         (c.zero)(result);
-    }
-}
-/// Original destructive-action rating check, including scratch-rating precedence.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_authority_remove(
-    services: *const Services,
-    costs: *const crate::services::CommandCostServices,
-    result: *mut crate::services::CommandCost,
-    town: *const Town,
-    no_test: bool,
-    kind: u8,
-) {
-    // SAFETY: Native immutable tables and stack-owned result outlive this call.
-    unsafe {
-        check_for_town_rating(
-            &*services,
-            &*costs,
-            result,
-            no_test_flags(no_test),
-            town,
-            TownRatingCheckType(kind),
-        );
     }
 }
 
@@ -2965,13 +2908,6 @@ pub(crate) unsafe fn tick_all(
     engine.road = road;
     engine.on_tick_town();
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_road_type(
-    leaves: *const Leaves,
-    services: *const Services,
-) -> u32 {
-    u32::from(unsafe { get_town_road_type(leaves, services) }.to_underlying())
-}
 /// `GetTownRoadType`: the direct Rust entry.
 /// # Safety
 /// Both tables are the live process-lifetime town tables.
@@ -3146,12 +3082,6 @@ pub(crate) fn set_town_rating_test_mode(shared: &Services, mode: bool) {
         test.depth = test.depth.wrapping_sub(1);
     }
 }
-/// # Safety
-/// `shared` is the live shared services table.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_rating_test(shared: *const Services, mode: bool) {
-    set_town_rating_test_mode(unsafe { &*shared }, mode);
-}
 /// `GetRating`: the rating of a town for the current company. The town's address keys the
 /// test-mode ratings, as the original's `Town *` does.
 /// # Safety
@@ -3230,32 +3160,6 @@ pub(crate) unsafe fn change_town_rating(services: &Services, t: *mut Town, chang
         );
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_change_rating(
-    services: *const Services,
-    t: *mut Town,
-    company: u8,
-    add: i32,
-    maximum: i32,
-    flags: u16,
-) {
-    let flags = DoCommandFlags::from_base(flags);
-    // SAFETY: The caller's live tables and town, which may be null as `ChangeTownRating`
-    // allows.
-    unsafe {
-        change_town_rating(
-            &*services,
-            t,
-            RatingChange {
-                company: CompanyID::from_base(company),
-                add,
-                maximum,
-                flags,
-                bulldozer: crate::cheat::magic_bulldozer(),
-            },
-        );
-    }
-}
 
 /// `Town::GetPercentTransported`: the last-month transported percentage of a cargo.
 ///
@@ -3311,6 +3215,13 @@ pub(crate) mod tests;
 
 #[cfg(test)]
 mod activity_tests;
+
+#[cfg(test)]
+mod command_tests;
+
+#[cfg(test)]
+mod founding_tests;
+
 #[cfg(test)]
 mod policy_tests;
 

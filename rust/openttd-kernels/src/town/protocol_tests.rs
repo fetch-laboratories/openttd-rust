@@ -44,6 +44,8 @@ struct World {
     animations: u32,
     landscape_clears: u32,
     house_count: u32,
+    /// The owner's houses and zone radii at the last clear.
+    seen: (u32, [u32; 5]),
     /// The houses made, as (tile, house), each seen at the redraw that follows it.
     writes: Vec<(u32, u32)>,
     presentation: Vec<Presentation>,
@@ -52,6 +54,8 @@ struct World {
 thread_local! {
     static WORLD: RefCell<World> = RefCell::new(World::default());
     static OWNER: Cell<*mut Town> = const { Cell::new(ptr::null_mut()) };
+    static GROUPS: Cell<*const crate::newgrf_spritegroup::Services> =
+        const { Cell::new(ptr::null()) };
     /// `_settings_client.gui.population_in_label`.
     static LABEL: Cell<bool> = const { Cell::new(true) };
 }
@@ -321,7 +325,13 @@ extern "C" fn landscape_mark_dirty(tile: u32) {
 }
 /// The landscape command's one `cost.AddCost(clear_tile_proc(...))` per clear: count each
 /// clear (a placement's tests apart, which clear no square) and apply its result.
+#[expect(unsafe_code, reason = "reads the fixture's live owner")]
 extern "C" fn landscape_add(cost: *mut CommandCost, other: *mut CommandCost) {
+    // SAFETY: The fixture's live owner; two field-sized reads.
+    let seen = unsafe {
+        let cache = &raw const (*owner()).cache;
+        ((*cache).num_houses, (*cache).squared_town_zone_radius)
+    };
     with(|w| {
         let cleared_square = CLEARED_SQUARE.take();
         if w.placing && !cleared_square {
@@ -329,6 +339,7 @@ extern "C" fn landscape_add(cost: *mut CommandCost, other: *mut CommandCost) {
         } else {
             w.clears += 1;
         }
+        w.seen = seen;
     });
     add(cost, other);
 }
@@ -365,17 +376,9 @@ extern "C" fn evaluate(
     }
     crate::newgrf_spritegroup::ResolverResult::Monostate.into()
 }
-/// The sprite-group table of the fixture's house groups.
+/// The sprite-group table of the last [`install_callbacks`].
 extern "C" fn common() -> *const crate::newgrf_spritegroup::Services {
-    static COMMON: std::sync::atomic::AtomicPtr<crate::newgrf_spritegroup::Services> =
-        std::sync::atomic::AtomicPtr::new(ptr::null_mut());
-    let table = COMMON.load(std::sync::atomic::Ordering::Acquire);
-    if !table.is_null() {
-        return table;
-    }
-    let table = ptr::from_ref(leak(crate::newgrf_spritegroup::native_table(evaluate))).cast_mut();
-    COMMON.store(table, std::sync::atomic::Ordering::Release);
-    table
+    GROUPS.get()
 }
 
 extern "C" fn first_tick() -> u64 {
@@ -457,6 +460,7 @@ fn fixture_services() -> *mut Services {
         town_growth_rate: leak(2),
         allow_town_level_crossings: leak(false),
         population_in_label: LABEL.with(Cell::as_ptr),
+        town_cargogen_mode: leak(0),
         ..crate::settings_type::SettingAddresses::NULL
     });
 
@@ -543,7 +547,6 @@ fn fixture_leaves(services: *const Services) -> &'static Leaves {
     let mut houses = crate::town::house::HouseServices::TEST_TABLE;
     houses.cost = costs;
     houses.commands = commands;
-    houses.cargogen_mode = const_default0;
     houses.place_houses = place_houses;
     let mut leaves = TOWN_LEAVES;
     leaves.shared = services;
@@ -588,9 +591,13 @@ fn install_callbacks(
     }
     let mut animation = ANIMATION;
     animation.shared = services;
-    // Both tables are leaked, so they outlive their installation.
+    // The tables are leaked, so they outlive their installation.
+    let callbacks = leak(callbacks);
+    GROUPS.set(leak(
+        crate::newgrf_spritegroup::native_table(evaluate).with_house(callbacks),
+    ));
     (
-        resolver::exchange(leak(callbacks)),
+        resolver::exchange(callbacks),
         crate::animated_tile::exchange(leak(animation)),
     )
 }
@@ -689,6 +696,46 @@ fn check_expansions(owner: *mut Town, expand: impl Fn(u8)) {
         "failing clears: clears, company, draws"
     );
     with(|w| w.clear_fails = false);
+}
+
+/// `CmdExpandTown` with an amount of 0, as the scenario editor's buttons send it: one draw below
+/// a tenth of the houses, plus 3, counts as houses while the town takes ten times as many
+/// growth steps. Each step clears 13 tiles in vain, as above. The draw 0xABCDEF01 is 2 below 4.
+#[expect(unsafe_code, reason = "sets and restores the owner's cache")]
+fn check_random_expansion(owner: *mut Town, expand: impl FnOnce()) {
+    // SAFETY: The fixture's live owner; no borrow spans these accesses, nor those below.
+    let saved = unsafe {
+        let saved = (
+            (*owner).cache.num_houses,
+            (*owner).cache.squared_town_zone_radius,
+        );
+        (*owner).cache.num_houses = 40;
+        saved
+    };
+    let draws = with(|w| {
+        w.clears = 0;
+        w.clear_fails = true;
+        std::mem::take(&mut w.draws)
+    });
+    expand();
+    assert_eq!(
+        with(|w| (w.draws, w.clears, w.seen, w.company)),
+        (1, (2 + 3) * 10 * 13, (45, [81, 0, 25, 0, 9]), 7),
+        "random amount: draws, clears, houses and radii meanwhile, company"
+    );
+    with(|w| {
+        w.clear_fails = false;
+        w.draws = draws;
+    });
+    // SAFETY: As above.
+    unsafe {
+        let cache = &raw mut (*owner).cache;
+        assert_eq!(
+            ((*cache).num_houses, (*cache).squared_town_zone_radius),
+            (40, [81, 0, 16, 0, 4])
+        );
+        ((*cache).num_houses, (*cache).squared_town_zone_radius) = saved;
+    }
 }
 
 /// A growing town rebuilds the expired house: one draw, clear, then `TryBuildTownHouse`
@@ -1018,16 +1065,18 @@ fn protocol_checks(assertions: bool) {
     let leaves = fixture_leaves(services);
     let (resolver, animation) = install_callbacks(services, leaves);
     let restore = RestoreCallbacks(resolver, animation);
-    let expand = |modes: u8| {
+    let expand_by = |amount: u32, modes: u8| {
         let mut engine = engine(leaves, services);
         engine.build_road = build_road;
         let t = TownID::from_base(0);
         engine
             .bind(owner)
-            .expand_town(t, 1, TownExpandModes::from_base(modes));
+            .expand_town(t, amount, TownExpandModes::from_base(modes));
     };
+    let expand = |modes: u8| expand_by(1, modes);
 
     check_expansions(owner, expand);
+    check_random_expansion(owner, || expand_by(0, 2));
     reset_map();
     check_rebuilds(owner, leaves, services);
     reset_map();
@@ -1052,5 +1101,141 @@ fn protocol_checks(assertions: bool) {
     crate::timer_game_common::set_calendar_year(saved_year);
     crate::timer_game_common::set_calendar_date(saved_date);
     crate::command::openttd_rust_command_leave();
+    OWNER.set(ptr::null_mut());
+}
+
+/// A house of a file, the first past the original ones: only those run `NewHouseTileLoop`.
+const GRF_HOUSE: HouseID = crate::house::NEW_HOUSE_OFFSET;
+
+/// The spec of [`GRF_HOUSE`] with `group` as its one group, a file of version 8, a
+/// processing time of 5 and `mask` as its callbacks.
+#[expect(unsafe_code, reason = "changes the installed spec of the house")]
+fn install_house_group(
+    group: *const crate::newgrf_spritegroup::SpriteGroup,
+    mask: crate::newgrf_callbacks::HouseCallbackMasks,
+) {
+    let mut file = crate::newgrf::GRFFile::new();
+    file.grf_version = 8;
+    let hs = HouseSpec::get(GRF_HOUSE);
+    // SAFETY: The spec the test installed, which no reference reaches.
+    unsafe {
+        (*hs)
+            .grf_prop
+            .set_sprite_group(crate::newgrf_commons::StandardSpriteGroup::Default, group);
+        (*hs).grf_prop.props.grffile = Box::into_raw(Box::new(file)).cast();
+        (*hs).callback_mask = mask;
+        (*hs).processing_time = 5;
+    }
+}
+
+/// `NewHouseTileLoop` of a single-tile house. A random group for the `TileLoop` trigger takes
+/// bit 0 of the draw and leaves the other bits and the `TileLoopNorth` trigger, which waits
+/// for a group that asks for it. Callback 0x21 leaves the house standing for a false answer,
+/// and the loop then sets its processing time; a true answer clears it. A house with
+/// processing time left counts it down and asks nothing.
+#[test]
+#[expect(
+    unsafe_code,
+    reason = "runs the tile loop over the fixture's tables and restores the building counts"
+)]
+fn the_house_tile_loop_reseeds_and_destroys_as_the_original() {
+    use crate::newgrf_callbacks::{HouseCallbackMask, HouseCallbackMasks};
+    use crate::newgrf_spritegroup::{
+        CallbackResultSpriteGroup, RandomizedSpriteGroup, RandomizedSpriteGroupCompareMode,
+        SpriteGroup, SpriteGroupID, VarSpriteGroupScope, native_group,
+    };
+    let _guard = super::tests::GLOBAL_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
+    // SAFETY: Serialized by the lock; no view of the counters is live.
+    let saved_counts = unsafe {
+        let counts = &mut *BUILDING_COUNTS.get();
+        let saved = (counts.ids.clone(), counts.classes.clone());
+        counts
+            .ids
+            .resize(saved.0.len().max(usize::from(GRF_HOUSE) + 1), 0);
+        counts.classes.resize(saved.1.len().max(2), 0);
+        saved
+    };
+    let map = crate::map_func::fixture::TestMap::new(6, 6);
+    let towns = TestTowns::new();
+    let owner = fixture_owner(&towns);
+    // The single-tile house 2 of the fixture, as a file's.
+    let mut specs = fixture_specs();
+    specs.resize(usize::from(GRF_HOUSE), HouseSpec::EMPTY);
+    specs.push(specs[2].clone());
+    let specs = crate::house::fixture::Specs::install(specs);
+    let regions = Box::into_raw(Box::new(crate::water_regions::Regions::new(64, 64)));
+    install_water(regions);
+    let services = fixture_services();
+    let leaves = fixture_leaves(services);
+    let (resolver, animation) = install_callbacks(services, leaves);
+    let restore = RestoreCallbacks(resolver, animation);
+    let tile = TileIndex::from_base(2080);
+    // SAFETY: The fixture's live owner; no borrow spans this write.
+    unsafe {
+        (*owner).time_until_rebuild = u16::MAX;
+        (*owner).cache.num_houses = 1;
+        let ids = &mut (*owner).cache.building_counts.id_count;
+        ids.resize(usize::from(GRF_HOUSE) + 1, 0);
+    }
+    let run = |time, bits| {
+        make_old_house();
+        with_map(|m| {
+            m.set_house_type(tile, GRF_HOUSE);
+            m.set_house_processing_time(tile, time);
+            m.set_house_random_bits(tile, bits);
+            m.set_house_random_triggers(tile, crate::house_type::HouseRandomTriggers::from_base(0));
+        });
+        // SAFETY: Live fixture tables and owner.
+        unsafe { house::tile_loop(leaves, services, tile) };
+        with_map(|m| {
+            m.is_tile_type(tile, TileType::MP_HOUSE).then(|| {
+                (
+                    m.get_house_processing_time(tile),
+                    m.get_house_random_bits(tile),
+                    m.get_house_random_triggers(tile).base(),
+                )
+            })
+        })
+    };
+
+    let random = leak(RandomizedSpriteGroup {
+        base: SpriteGroup::of::<RandomizedSpriteGroup>(SpriteGroupID::Invalid),
+        var_scope: VarSpriteGroupScope::VSG_SCOPE_SELF,
+        cmp_mode: RandomizedSpriteGroupCompareMode::RSG_CMP_ANY,
+        triggers: 1,
+        count: 0,
+        lowest_randbit: 0,
+        groups: crate::industrytype::NativeVec::from_vec(vec![native_group(); 2]),
+    });
+    install_house_group(&raw const random.base, HouseCallbackMasks::from_base(0));
+    // The draw is 0xABCDEF01.
+    assert_eq!(run(0, 0xFE), Some((5, 0xFF, 2)));
+    assert_eq!(run(0, 0x54), Some((5, 0x55, 2)));
+    assert_eq!(run(3, 0xFE), Some((2, 0xFE, 0)));
+
+    let destruction = HouseCallbackMasks::from_element(HouseCallbackMask::Destruction);
+    for (answer, left) in [(0, Some((5, 0xFE, 3))), (1, None)] {
+        let group = leak(CallbackResultSpriteGroup {
+            base: SpriteGroup::of::<CallbackResultSpriteGroup>(SpriteGroupID::Invalid),
+            result: answer,
+        });
+        install_house_group(&raw const group.base, destruction);
+        assert_eq!(run(0, 0xFE), left);
+        assert_eq!(run(1, 0xFE), Some((0, 0xFE, 0)));
+    }
+
+    drop(restore);
+    drop(specs);
+    drop(map);
+    // SAFETY: Serialized by the lock; the fixture's tables are restored or unused hereafter.
+    unsafe {
+        let counts = &mut *BUILDING_COUNTS.get();
+        (counts.ids, counts.classes) = saved_counts;
+        drop(towns);
+        drop(Box::from_raw(regions));
+    }
     OWNER.set(ptr::null_mut());
 }

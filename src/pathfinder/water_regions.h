@@ -12,8 +12,6 @@
 
 #include "../tile_type.h"
 
-void InvalidateWaterRegion(TileIndex tile);
-
 void PrintWaterRegionDebugInfo(TileIndex tile);
 
 #endif /* WATER_REGIONS_H */

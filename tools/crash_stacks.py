@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Run a test binary as Cargo's runner; on a fatal signal, print every thread's stack.
+"""Run a test binary; on a fatal signal, print every thread's stack.
 
-`tools/migration.py rust-checks` passes this script to Cargo as the runner of
-Linux test binaries (#1012). The binary runs unchanged with the core-size
-limit raised, and its output and exit status pass through. When it dies by a
+`tools/test_processes.py`, Cargo's runner, uses this script for each test's
+process when CRASH_STACKS_DIR is set, as `tools/migration.py rust-checks` sets
+it on Linux (#1012); it also runs on its own as `crash_stacks.py BINARY ARGS`.
+The binary runs unchanged with the core-size limit raised, and its output and
+exit status pass through. When it dies by a
 signal that writes a core, the script reads that core with
 `gdb -batch -ex 'thread apply all bt'`, prints the stacks and writes them in
 full to CRASH_STACKS_DIR, so a rare crash is diagnosable from its own log. The

@@ -15,7 +15,5 @@ extern "C" {
 void openttd_rust_schedule_run(const OpenTTDScheduleServices *, OpenTTDLinkGraphJobRecord *);
 void openttd_rust_schedule_clear();
 void openttd_rust_schedule_shift(const OpenTTDScheduleServices *, int32_t);
-/* AfterLoadLinkGraphs, with the company table's network state and the station table. */
-void openttd_rust_linkgraph_after_load(const OpenTTDScheduleServices *, const OpenTTDCompanyServices *, const OpenTTDStationServices *);
 }
 #endif /* RUST_LINKGRAPH_SCHEDULE_FFI_H */

@@ -5,7 +5,7 @@
 //! uses and empties them again before it returns.
 use super::*;
 use crate::newgrf_text_type::GRFText;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use crate::window_func::testing::{Effect, take};
 
 /// A config of `grfid` whose checksum is `md5` repeated, at `version`.
 fn config(grfid: u32, md5: u8, version: u32) -> GRFConfig {
@@ -313,30 +313,10 @@ fn list_functions_copy_append_and_reset() {
     clear_lists();
 }
 
-static DIRTY: AtomicUsize = AtomicUsize::new(0);
-extern "C" fn record_dirty(cls: u16, number: i32) {
-    assert_eq!(cls, WindowClass::WC_GAME_OPTIONS.to_underlying());
-    assert_eq!(
-        number,
-        WindowNumber::from(WindowNumberEnum::WN_GAME_OPTIONS_NEWGRF_STATE).base()
-    );
-    DIRTY.fetch_add(1, Ordering::SeqCst);
-}
-static WINDOWS: crate::window_func::Services = crate::window_func::Services {
-    set_window_dirty: record_dirty,
-    ..crate::window_func::Services::TEST_TABLE
-};
-
 #[test]
-#[expect(
-    unsafe_code,
-    reason = "binds the recording window table for the process"
-)]
+#[expect(unsafe_code, reason = "the test's live config")]
 fn parameter_values_and_defaults() {
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-    // SAFETY: The table is a static; a binding before this one stays, and any table aborts
-    // where the unbound one would.
-    unsafe { crate::window_func::openttd_rust_window_bind(&raw const WINDOWS) };
     let c = new_config(config(1, 1, 0));
     let mut full = GRFParameterInfo::new(0);
     full.min_value = 5;
@@ -356,7 +336,7 @@ fn parameter_values_and_defaults() {
         unsafe { (*c).param.to_vec() }
     };
     assert_eq!(value(&full), 0);
-    let before = DIRTY.load(Ordering::SeqCst);
+    take();
     set_value(c, &raw const full, 1);
     assert_eq!(param(), [5]);
     set_value(c, &raw const full, 1000);
@@ -365,10 +345,12 @@ fn parameter_values_and_defaults() {
     // 0xFF clamps to nothing above max_value (u32::MAX); SB writes it over three bits at 4.
     assert_eq!(param(), [100, 0, 0xFF0]);
     assert_eq!(value(&bits), 7);
-    // Another test may have bound its table first; each call dirties the window through ours.
-    if std::ptr::eq(crate::window_func::services(), &raw const WINDOWS) {
-        assert_eq!(DIRTY.load(Ordering::SeqCst), before + 3);
-    }
+    // Each write dirties the options window's NewGRF state, and nothing else.
+    let dirty = Effect::SetWindowDirty(
+        WindowClass::WC_GAME_OPTIONS,
+        WindowNumber::from(WindowNumberEnum::WN_GAME_OPTIONS_NEWGRF_STATE),
+    );
+    assert_eq!(take(), [dirty; 3]);
 
     // Defaults clear the parameters first, then apply only with has_param_defaults.
     let infos = [

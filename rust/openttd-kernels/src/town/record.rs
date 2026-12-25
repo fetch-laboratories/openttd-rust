@@ -355,12 +355,18 @@ unsafe fn fill_cached_name(t: *mut Town) {
 
 /// `ClearAllTownCachedNames`: clear the `cached_name` of all towns.
 #[expect(unsafe_code, reason = "writes the live records")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_town_clear_cached_names() {
+pub(crate) fn clear_all_town_cached_names() {
     for t in TOWN_POOL.iter() {
         // SAFETY: A live item, to which no reference is held.
         unsafe { (*t).cached_name.clear() };
     }
+}
+
+/// [`clear_all_town_cached_names`] for `ClearAllCachedNames`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_town_clear_cached_names() {
+    clear_all_town_cached_names();
 }
 
 /// Towns for tests: an unpooled one, and those of the production pool, whose user holds the lock
@@ -483,7 +489,7 @@ mod tests {
         assert_eq!(name(t), generated);
         assert_eq!(news::take(), formatting);
         assert_eq!((name(t), news::take()), (generated.clone(), vec![]));
-        openttd_rust_town_clear_cached_names();
+        clear_all_town_cached_names();
         assert_eq!(name(t), generated);
         assert_eq!(news::take(), formatting);
     }

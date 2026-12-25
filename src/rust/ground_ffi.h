@@ -31,7 +31,6 @@ enum class LandscapeType : uint8_t;
 enum VehicleType : uint8_t;
 #include "command_services_ffi.h"
 #include "command_cost_ffi.h"
-extern "C" void openttd_rust_clear_tile(OpenTTDCommandCost *, uint32_t, uint16_t, const OpenTTDCommandCostServices *, const OpenTTDSharedServices *);
 struct OpenTTDTownLeaves;
 struct OpenTTDRoadCommandContext;
 struct OpenTTDRoadGroundServices {
@@ -61,13 +60,5 @@ const OpenTTDWaterGroundServices &GetRustWaterGroundServices() noexcept;
 extern "C" {
 void openttd_rust_water_tile_loop(uint32_t, const OpenTTDWaterGroundServices *, const OpenTTDSharedServices *);
 }
-/* Default native and Windows ABI call fixture: actual record returns and enum
- * parameters, including all-byte values, not just size/offset metadata. */
-struct OpenTTDGroundABICalls {
-	OpenTTDFoundationSlope (*foundation)() noexcept OPENTTD_SERVICE_DEFAULT(foundation);
-	bool (*enums)(ClearGround, RailGroundType, Slope, TrackBits, Track, Foundation, Roadside, RoadBits, RoadType, TreeGround, WaterClass, FloodingBehaviour, DiagDirection, LandscapeType, VehicleType) noexcept OPENTTD_SERVICE_DEFAULT(enums);
-};
-extern "C" uint8_t openttd_test_ground_abi_calls(const OpenTTDGroundABICalls *);
-extern "C" void openttd_rust_water_restore(uint32_t, uint8_t, const OpenTTDSharedServices *, const OpenTTDWaterGroundServices *);
 extern "C" void openttd_rust_clear_square(uint32_t, const OpenTTDSharedServices *);
 #endif /* RUST_GROUND_FFI_H */

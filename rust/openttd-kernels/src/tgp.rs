@@ -1342,4 +1342,142 @@ mod tests {
         super::height_map_make_histogram(&hm, 2, 3, &mut hist);
         unreachable!("the height 1 is below the minimum 2");
     }
+
+    /// A map of 64 by 64 tiles with the settings and draws of a Terragenesis world.
+    fn map_to_generate() -> crate::map_func::fixture::TestMap {
+        use crate::test_kit::leak;
+        thread_local! {
+            static STATE: std::cell::Cell<u32> = const { std::cell::Cell::new(1) };
+        }
+        extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
+            STATE.set(
+                STATE
+                    .get()
+                    .wrapping_mul(0x0019_660D)
+                    .wrapping_add(0x3C6E_F35F),
+            );
+            STATE.get()
+        }
+        let settings = leak(crate::settings_type::SettingAddresses {
+            custom_terrain_type: leak(30),
+            freeform_edges: leak(true),
+            generation_seed: Box::into_raw(Box::new(5)),
+            land_generator: leak(1),
+            landscape: leak(0),
+            map_height_limit: Box::into_raw(Box::new(30)),
+            map_x: leak(6),
+            map_y: leak(6),
+            quantity_sea_lakes: leak(1),
+            terrain_type: leak(2),
+            tgen_smoothness: leak(1),
+            variety: leak(0),
+            water_borders: leak(0xF),
+            ..crate::settings_type::SettingAddresses::NULL
+        });
+        crate::map_func::fixture::TestMap::new(6, 6).with_shared(|s| {
+            s.settings = settings;
+            s.random = random;
+        })
+    }
+
+    /// Generation cancelled at each of its first three progress calls, which the native frame
+    /// answers by running the registered abort callback and unwinding. Terragenesis has
+    /// registered nothing at the first, `GenerateLandscape`'s own; at the two after it, which
+    /// follow the noise and the normalised heights, `FreeHeightMap` runs and leaves the height
+    /// map empty, so the next generation can allocate it. No tile is written.
+    #[test]
+    #[expect(unsafe_code, reason = "drives generation over the test's own tables")]
+    fn a_cancelled_generation_frees_the_height_map() {
+        use crate::genworld::{GenWorldMode, GenWorldProgress, abortp};
+        use crate::heightmap::Input;
+        use crate::landscape_generation::{Frame, GenerationServices, generate_landscape};
+        use crate::test_tables::{unreachable1, unreachable2};
+        use std::cell::Cell;
+        thread_local! {
+            /// The progress calls left before the cancellation.
+            static LEFT: Cell<u32> = const { Cell::new(0) };
+            /// Whether an abort callback was registered at the cancellation, and the lengths
+            /// of the height map before and after it ran.
+            static CANCELLED: Cell<Option<(bool, usize, usize)>> = const { Cell::new(None) };
+        }
+        fn heights() -> usize {
+            // SAFETY: No generation borrows the height map across a progress call.
+            unsafe { &*super::HEIGHT_MAP.get() }.h.len()
+        }
+        fn progress() -> bool {
+            if LEFT.get() > 0 {
+                LEFT.set(LEFT.get() - 1);
+                return true;
+            }
+            let before = heights();
+            let callback = abortp();
+            if let Some(callback) = callback {
+                callback();
+            }
+            CANCELLED.set(Some((callback.is_some(), before, heights())));
+            false
+        }
+        extern "C" fn set_progress(_: *mut Frame, stage: GenWorldProgress, total: u32) -> bool {
+            assert!(stage == GenWorldProgress::GWP_LANDSCAPE && total == 4);
+            progress()
+        }
+        extern "C" fn increase_progress(_: *mut Frame, stage: GenWorldProgress) -> bool {
+            assert!(stage == GenWorldProgress::GWP_LANDSCAPE);
+            progress()
+        }
+        if crate::services_assert::isolate_test_check(
+            "tgp::tests::a_cancelled_generation_frees_the_height_map",
+            count_failed_check,
+        ) {
+            return;
+        }
+        let map = map_to_generate();
+        let table = GenerationServices {
+            shared: map.shared(),
+            trees: std::ptr::null(),
+            landscape_commands: std::ptr::null(),
+            water_commands: std::ptr::null(),
+            set_progress,
+            increase_progress,
+            begin_loop: unreachable1,
+            end_loop: unreachable1,
+            terrain_template: unreachable1,
+            file_to_saveload_detailed: std::ptr::null(),
+        };
+        let input = Input {
+            context: std::ptr::null_mut(),
+            png: unreachable2,
+            bmp_header: unreachable2,
+            bmp_bitmap: unreachable2,
+            finish: unreachable1,
+        };
+        for (call, cancelled) in [
+            (0, (false, 0, 0)),
+            (1, (true, 65 * 65, 0)),
+            (2, (true, 65 * 65, 0)),
+        ] {
+            crate::genworld::generate_world_set_abort_callback(None);
+            LEFT.set(call);
+            // SAFETY: The test's own live tables; no native frame is dereferenced.
+            let generated = unsafe {
+                let mode = GenWorldMode::GWM_NEWGAME;
+                generate_landscape(
+                    &raw const table,
+                    std::ptr::null_mut(),
+                    &raw const input,
+                    mode,
+                )
+            };
+            assert!(!generated);
+            assert_eq!(CANCELLED.take(), Some(cancelled));
+            map.with_world(|w| {
+                for tile in 0..64 * 64 {
+                    let tile = crate::tile_type::TileIndex::from_base(tile);
+                    assert_eq!(w.kind(tile), crate::tile_type::TileType::MP_CLEAR);
+                    assert_eq!(crate::tile_map::tile_height_in(w, tile), 0);
+                }
+            });
+        }
+        assert_eq!(FAILED_CHECKS.load(Ordering::Relaxed), 0);
+    }
 }

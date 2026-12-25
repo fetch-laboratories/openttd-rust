@@ -73,7 +73,7 @@ pub(crate) use tile::{
     TerraformServices, clear_tile_industry, get_foundation_industry, terraform_tile_industry,
     tile_loop,
 };
-pub use tile::{TileAcceptance, TilePolicyServices, TileServices, TileSpec};
+pub use tile::{TileAcceptance, TilePolicyServices, TileServices};
 mod construction;
 pub use construction::{
     CargoLists, ConstructionRequest, ConstructionServices, LayoutHandle, LayoutTile,
@@ -282,7 +282,9 @@ impl Services {
     }
     /// `_settings_game.difficulty.industry_density`.
     pub(crate) fn industry_density(&self) -> crate::settings_type::IndustryDensity {
-        crate::settings_type::IndustryDensity::from_underlying(self.setting(|s| s.industry_density))
+        crate::settings_type::IndustryDensity::from_underlying(
+            self.shared().settings().industry_density(),
+        )
     }
     /// `_settings_game.game_creation.custom_industry_number`.
     pub(crate) fn custom_industry_number(&self) -> u16 {

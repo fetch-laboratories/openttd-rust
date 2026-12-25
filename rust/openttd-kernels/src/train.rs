@@ -742,21 +742,6 @@ impl<'a> Game<'a> {
         // SAFETY: As above.
         unsafe { self.services.settings().reverse_at_signals.read() }
     }
-    /// `_settings_game.pf.wait_oneway_signal`.
-    fn wait_oneway_signal(&self) -> u8 {
-        // SAFETY: As above.
-        unsafe { self.services.settings().wait_oneway_signal.read() }
-    }
-    /// `_settings_game.pf.wait_twoway_signal`.
-    fn wait_twoway_signal(&self) -> u8 {
-        // SAFETY: As above.
-        unsafe { self.services.settings().wait_twoway_signal.read() }
-    }
-    /// `_settings_game.pf.wait_for_pbs_path`.
-    fn wait_for_pbs_path(&self) -> u8 {
-        // SAFETY: As above.
-        unsafe { self.services.settings().wait_for_pbs_path.read() }
-    }
     /// `_settings_game.pf.reserve_paths`.
     fn reserve_paths(&self) -> bool {
         // SAFETY: As above.
@@ -2852,8 +2837,9 @@ impl Game<'_> {
                                         if !self.reverse_at_signals() || {
                                             v.set_wait_counter(v.wait_counter().wrapping_add(1));
                                             i32::from(v.wait_counter())
-                                                < i32::from(self.wait_oneway_signal())
-                                                    * crate::timer_game_tick::DAY_TICKS
+                                                < i32::from(
+                                                    self.services.settings().wait_oneway_signal(),
+                                                ) * crate::timer_game_tick::DAY_TICKS
                                                     * 2
                                         } {
                                             return false;
@@ -2866,8 +2852,9 @@ impl Game<'_> {
                                         if !self.reverse_at_signals() || {
                                             v.set_wait_counter(v.wait_counter().wrapping_add(1));
                                             i32::from(v.wait_counter())
-                                                < i32::from(self.wait_twoway_signal())
-                                                    * crate::timer_game_tick::DAY_TICKS
+                                                < i32::from(
+                                                    self.services.settings().wait_twoway_signal(),
+                                                ) * crate::timer_game_tick::DAY_TICKS
                                                     * 2
                                         } {
                                             let mut exitdir =
@@ -3740,7 +3727,8 @@ impl Game<'_> {
 
             /* Should we try reversing this tick if still stuck? */
             let turn_around = i32::from(v.wait_counter())
-                % (i32::from(self.wait_for_pbs_path()) * crate::timer_game_tick::DAY_TICKS)
+                % (i32::from(self.services.settings().wait_for_pbs_path())
+                    * crate::timer_game_tick::DAY_TICKS)
                 == 0
                 && self.reverse_at_signals();
 
@@ -3759,7 +3747,7 @@ impl Game<'_> {
 
                 if v.flags().test(VehicleRailFlag::Stuck)
                     && i32::from(v.wait_counter())
-                        > 2 * i32::from(self.wait_for_pbs_path())
+                        > 2 * i32::from(self.services.settings().wait_for_pbs_path())
                             * crate::timer_game_tick::DAY_TICKS
                 {
                     /* Show message to player. */
@@ -4287,11 +4275,6 @@ pub(crate) fn check_trains_lengths(vs: &VehicleServices) {
         }
     }
 }
-/// [`check_trains_lengths`]'s export, for `InitializeWindowsAndCaches` and `ReloadNewGRFData`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_check_trains_lengths(vs: &VehicleServices) {
-    check_trains_lengths(vs);
-}
 
 /// `Train::ConsistChanged`.
 /// # Safety
@@ -4344,23 +4327,6 @@ pub unsafe extern "C" fn openttd_rust_train_trackdir(
     entry_game!(leaves, services)
         .get_vehicle_trackdir(v)
         .to_underlying()
-}
-/// `UpdateLevelCrossing`.
-/// # Safety
-/// As [`openttd_rust_train_consist_changed`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_train_update_crossing(
-    tile: u32,
-    sound: u8,
-    force_bar: u8,
-    leaves: *const Leaves,
-    services: *const Services,
-) {
-    entry_game!(leaves, services).update_level_crossing(
-        TileIndex::from_base(tile),
-        sound != 0,
-        force_bar != 0,
-    );
 }
 /// `Train::Crash(flooded)`, for Rust callers.
 pub(crate) fn crash(leaves: &Leaves, services: &Services, v: Handle, flooded: bool) -> u32 {

@@ -8,14 +8,10 @@
 /** @file pbs.cpp PBS support routines */
 
 #include "stdafx.h"
-#include "viewport_func.h"
-#include "vehicle_func.h"
-#include "newgrf_station.h"
-#include "pathfinder/follow_track.hpp"
+#include "pbs.h"
 
 #include "rust/pbs_ffi.h"
 #include "rust/services_rail.h"
-#include "rust/services_station.h"
 
 #include "safeguards.h"
 
@@ -25,9 +21,6 @@ const OpenTTDPbsServices &GetPbsServices() noexcept
 		.shared = &GetRustSharedServices(),
 		.train = &GetTrainServices(),
 		.show_reservation = RustShowTrackReservation,
-
-		.read_train_on_res = [](const OpenTTDPbsTrainOutput *slot) noexcept -> OpenTTDTrainHandle { return {RustVehicle(*reinterpret_cast<Vehicle *const *>(slot)), nullptr}; },
-		.write_train_on_res = [](OpenTTDPbsTrainOutput *slot, OpenTTDTrainHandle v) noexcept { *reinterpret_cast<Vehicle **>(slot) = static_cast<Train *>(VehicleFromRecord(v.record)); },
 #if !defined(NDEBUG) || defined(WITH_ASSERT)
 		.assertions = true,
 #else
@@ -38,15 +31,3 @@ const OpenTTDPbsServices &GetPbsServices() noexcept
 	return s;
 }
 TrackBits GetReservedTrackbits(TileIndex t) { return static_cast<TrackBits>(openttd_rust_pbs_reserved(&GetPbsServices(), t.base())); }
-void SetRailStationPlatformReservation(TileIndex t, DiagDirection dir, bool b) { openttd_rust_pbs_platform(&GetPbsServices(), t.base(), dir, b); }
-bool TryReserveRailTrack(TileIndex tile, Track t, bool trigger) { return openttd_rust_pbs_try_reserve(&GetPbsServices(), tile.base(), t, trigger); }
-void UnreserveRailTrack(TileIndex tile, Track t) { openttd_rust_pbs_unreserve(&GetPbsServices(), tile.base(), t); }
-
-PBSTileInfo FollowTrainReservation(const Train *v, Vehicle **other)
-{
-	auto result = openttd_rust_pbs_follow_train(&GetPbsServices(), TrainHandle(v), reinterpret_cast<OpenTTDPbsTrainOutput *>(other));
-	return {TileIndex{result.tile}, static_cast<Trackdir>(result.td), result.okay != 0};
-}
-Train *GetTrainForReservation(TileIndex tile, Track track) { return static_cast<Train *>(VehicleFromRecord(openttd_rust_pbs_train_for(&GetPbsServices(), tile.base(), track).record)); }
-bool IsSafeWaitingPosition(const Train *v, TileIndex tile, Trackdir td, bool end, bool no90) { return openttd_rust_pbs_safe(&GetPbsServices(), TrainHandle(v), tile.base(), td, end, no90); }
-bool IsWaitingPositionFree(const Train *v, TileIndex tile, Trackdir td, bool no90) { return openttd_rust_pbs_free(&GetPbsServices(), TrainHandle(v), tile.base(), td, no90); }

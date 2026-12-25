@@ -294,7 +294,6 @@ static_assert(RATING_MAXIMUM == 1000 && RATING_HOUSE_MINIMUM == -1000 && PH_ALLO
 static const OpenTTDHouseServices &GetRustHouseServices() noexcept
 {
 	static const OpenTTDHouseServices services{
-		.cargogen_mode = OpenTTDTownCargoGenMode,
 		.commands = &GetRustCommandServices(),
 		.cost = &GetRustCommandCostServices(),
 		.place_houses = OpenTTDPlaceHouses,
@@ -322,18 +321,6 @@ const OpenTTDTownLeaves &GetRustTownServices() noexcept
 }
 
 
-/**
- * Get the road type that towns should build at this current moment.
- * They may have built a different type in the past.
- */
-RoadType GetTownRoadType() { return static_cast<RoadType>(openttd_rust_town_road_type(&GetRustTownServices(), &GetRustSharedServices())); }
-
-
-/**
- * Update the cached town zone radii of a town, based on the number of houses.
- * @param t The town to update.
- */
-void UpdateTownRadius(Town *t) { openttd_rust_town_update_radius(t); }
 
 /**
  * Actually create a town.
@@ -356,7 +343,6 @@ const OpenTTDTownFoundingServices &GetRustTownFoundingServices() noexcept
 		.growth = &GetRustTownServices(),
 		.cost = &GetRustCommandCostServices(),
 		.initial_city_size = OpenTTDInitialCitySize,
-		.town_density = OpenTTDTownDensity,
 		.custom_number = OpenTTDCustomTownNumber,
 		.directory_rebuild = []() noexcept { InvalidateWindowData(WC_TOWN_DIRECTORY, 0, TDIWD_FORCE_REBUILD); },
 		.assert_random_context = OpenTTDAssertTownGenerationContext,
@@ -592,62 +578,14 @@ CommandCost CmdDoTownAction(DoCommandFlags flags, TownID town_id, TownAction act
 
 
 /**
- * Checks whether the local authority allows construction of a new station (rail, road, airport, dock) on the given tile
- * @param tile The tile where the station shall be constructed.
- * @param flags Command flags. DoCommandFlag::NoTestTownRating is tested.
- * @return Succeeded or failed command.
- */
-CommandCost CheckIfAuthorityAllowsNewStation(TileIndex tile, DoCommandFlags flags)
-{
-	CommandCost result;
-	openttd_rust_town_authority_station(&GetRustSharedServices(), &GetRustCommandCostServices(), RustCommandCost(&result), tile.base(), flags.Test(DoCommandFlag::NoTestTownRating));
-	return result;
-}
-
-/**
- * Return the town closest to the given tile within \a threshold.
- * @param tile      Starting point of the search.
- * @param threshold Biggest allowed distance to the town.
- * @return Closest town to \a tile within \a threshold, or \c nullptr if there is no such town.
- *
- * @note This function only uses distance, the #ClosestTownFromTile function also takes town ownership into account.
- */
-Town *CalcClosestTownFromTile(TileIndex tile, uint threshold)
-{
-	return openttd_rust_town_calc_closest(&GetRustSharedServices(), tile.base(), threshold);
-}
-
-/**
  * Return the town closest (in distance or ownership) to a given tile, within a given threshold.
  * @param tile      Starting point of the search.
  * @param threshold Biggest allowed distance to the town.
  * @return Closest town to \a tile within \a threshold, or \c nullptr if there is no such town.
- *
- * @note If you only care about distance, you can use the #CalcClosestTownFromTile function.
  */
 Town *ClosestTownFromTile(TileIndex tile, uint threshold)
 {
 	return openttd_rust_town_closest(&GetRustSharedServices(), tile.base(), threshold);
-}
-
-void SetTownRatingTestMode(bool mode) { openttd_rust_town_rating_test(&GetRustSharedServices(), mode); }
-void ChangeTownRating(Town *t, int add, int max, DoCommandFlags flags)
-{
-	openttd_rust_town_change_rating(&GetRustSharedServices(), t, _current_company.base(), add, max, flags.base());
-}
-
-/**
- * Does the town authority allow the (destructive) action of the current company?
- * @param flags Checking flags of the command.
- * @param t     Town that must allow the company action.
- * @param type  Type of action that is wanted.
- * @return A succeeded command if the action is allowed, a failed command if it is not allowed.
- */
-CommandCost CheckforTownRating(DoCommandFlags flags, Town *t, TownRatingCheckType type)
-{
-	CommandCost result;
-	openttd_rust_town_authority_remove(&GetRustSharedServices(), &GetRustCommandCostServices(), RustCommandCost(&result), t, flags.Test(DoCommandFlag::NoTestTownRating), to_underlying(type));
-	return result;
 }
 
 static const OpenTTDClockTown clock_town{&GetRustTownServices(), &GetRustSharedServices()};
@@ -660,7 +598,6 @@ static const IntervalTimer<TimerGameEconomy> _economy_towns_yearly({TimerGameEco
 extern const TileTypeProcs _tile_type_town_procs = {
 	DrawTile_Town,           // draw_tile_proc
 	nullptr, // Rust movement owner dispatches directly.
-	nullptr,                 // Rust landscape commands call the owner directly.
 	AddAcceptedCargo_Town,   // add_accepted_cargo_proc
 	GetTileDesc_Town,        // get_tile_desc_proc
 	nullptr, // Rust movement owner dispatches directly.
@@ -670,8 +607,6 @@ extern const TileTypeProcs _tile_type_town_procs = {
 	AddProducedCargo_Town,   // add_produced_cargo_proc
 	nullptr,                    // vehicle_enter_tile_proc
 	nullptr, // Rust movement owner dispatches directly.
-	nullptr,                 // Rust landscape commands call the owner directly.
-	nullptr, // check_build_above_proc
 };
 
 std::span<const DrawBuildingsTileStruct> GetTownDrawTileData()

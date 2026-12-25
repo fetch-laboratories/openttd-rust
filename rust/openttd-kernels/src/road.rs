@@ -3439,6 +3439,8 @@ crate::abi::layouts! {
 }
 
 #[cfg(test)]
+mod connection_tests;
+#[cfg(test)]
 mod tests;
 
 /// `RoadVehicle::SetDestTile`: the current destination leaves the path cache; another tile

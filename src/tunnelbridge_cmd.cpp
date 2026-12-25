@@ -18,7 +18,6 @@
 #include "train.h"
 #include "ship.h"
 #include "roadveh.h"
-#include "pathfinder/yapf/yapf_cache.h"
 #include "newgrf_sound.h"
 #include "tunnelbridge_map.h"
 #include "strings_func.h"
@@ -224,20 +223,6 @@ CommandCost CmdBuildTunnel(DoCommandFlags flags, TileIndex start_tile, Transport
 {
 	CommandCost cost;
 	openttd_rust_build_tunnel(&GetRustTunnelBridgeServices(), RustCommandCost(&cost), flags.base(), start_tile.base(), transport_type, road_rail_type);
-	return cost;
-}
-
-
-/**
- * Remove a tunnel or a bridge from the game.
- * @param tile Tile containing one of the endpoints.
- * @param flags Command flags.
- * @return Succeeded or failed command.
- */
-static CommandCost ClearTile_TunnelBridge(TileIndex tile, DoCommandFlags flags)
-{
-	CommandCost cost;
-	openttd_rust_tunnelbridge_clear(&GetRustTunnelBridgeServices(), RustCommandCost(&cost), tile.base(), flags.base());
 	return cost;
 }
 
@@ -1013,25 +998,9 @@ static void GetTileDesc_TunnelBridge(TileIndex tile, TileDesc &td)
  * to the 'outside', i.e. at (TILE_SIZE-1) - (frame) + 1
  */
 
-
-static CommandCost TerraformTile_TunnelBridge(TileIndex tile, DoCommandFlags flags, int z_new, Slope tileh_new)
-{
-	CommandCost cost;
-	openttd_rust_tunnelbridge_terraform(&GetRustTunnelBridgeServices(), RustCommandCost(&cost), tile.base(), flags.base(), z_new, tileh_new);
-	return cost;
-}
-
-static CommandCost CheckBuildAbove_TunnelBridge(TileIndex tile, DoCommandFlags flags, Axis axis, int height)
-{
-	CommandCost cost;
-	openttd_rust_tunnelbridge_build_above(&GetRustTunnelBridgeServices(), RustCommandCost(&cost), tile.base(), flags.base(), axis, height);
-	return cost;
-}
-
 extern const TileTypeProcs _tile_type_tunnelbridge_procs = {
 	DrawTile_TunnelBridge,           // draw_tile_proc
 	nullptr, // Rust movement owner dispatches directly.
-	ClearTile_TunnelBridge,          // clear_tile_proc
 	nullptr,                            // add_accepted_cargo_proc
 	GetTileDesc_TunnelBridge,        // get_tile_desc_proc
 	nullptr, // Rust movement owner dispatches directly.
@@ -1041,8 +1010,6 @@ extern const TileTypeProcs _tile_type_tunnelbridge_procs = {
 	nullptr,                            // add_produced_cargo_proc
 	nullptr, // Rust movement owner dispatches directly.
 	nullptr, // Rust movement owner dispatches directly.
-	TerraformTile_TunnelBridge,      // terraform_tile_proc
-	CheckBuildAbove_TunnelBridge, // check_build_above_proc
 };
 
 static_assert(std::is_same_v<BridgeType, uint32_t>);

@@ -111,15 +111,3 @@ pub(crate) fn get_trackdir_bits_for_road_in_world(
 
     bits
 }
-/// # Safety
-/// The immutable shared table and map remain live and serialized for this call.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_trackdirs(
-    movement: *const MovementServices,
-    tile: u32,
-    rtt: RoadTramType,
-) -> u16 {
-    get_trackdir_bits_for_road(unsafe { &*movement }, TileIndex::from_base(tile), rtt)
-        .to_underlying()
-}

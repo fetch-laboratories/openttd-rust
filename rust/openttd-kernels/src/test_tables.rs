@@ -157,7 +157,6 @@ pub(crate) const GROUND_VEHICLE: crate::ground_vehicle::Services =
         road: &ROAD_LEAVES,
         assertions: false,
         capabilities: &crate::engine_capabilities::TEST_TABLE,
-        steepness: unreachable1,
         viewport: unreachable3,
     };
 
@@ -341,8 +340,6 @@ pub(crate) const PBS: crate::pbs::PbsServices = crate::pbs::PbsServices {
     shared: ptr::null(),
     train: ptr::null(),
     show_reservation: unreachable0,
-    read_train_on_res: unreachable1,
-    write_train_on_res: unreachable2,
     assertions: false,
     rail90: unreachable3,
 };
@@ -444,7 +441,6 @@ pub(crate) const CATCHMENT: crate::station::CatchmentServices = crate::station::
     town: ptr::null(),
     station: ptr::null(),
     visits: ptr::null(),
-    modified_catchment: unreachable0,
     spread: unreachable0,
 };
 
@@ -911,6 +907,7 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     publish_old_settings: unreachable0,
     publish_settings: unreachable0,
     rail_gui: unreachable0,
+    reinit_gui_after_toggle_elrail: unreachable1,
     remote_messages: unreachable0,
     reset_file_mode: unreachable0,
     reset_session_stats: unreachable0,
@@ -918,7 +915,6 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     scripts_enabled: unreachable0,
     set_company_settings: unreachable1,
     set_sound_ini_set: unreachable0,
-    settings_elrail: unreachable1,
     social_callbacks: unreachable0,
     social_mode: unreachable1,
     sound: unreachable0,
@@ -970,6 +966,7 @@ pub(crate) const WORLD: crate::genworld::WorldServices = crate::genworld::WorldS
     exit_game: unreachable0,
     hide_windows: unreachable0,
     interactive_random: unreachable0,
+    load_sprites: unreachable0,
     modal: unreachable0,
     place_cursor: unreachable0,
     prepare_progress: unreachable0,
@@ -997,7 +994,6 @@ pub(crate) const WORLD: crate::genworld::WorldServices = crate::genworld::WorldS
     initialize: unreachable4,
     landscape_begin: unreachable1,
     landscape_end: unreachable1,
-    load_sprites: unreachable1,
     object_begin: unreachable1,
     object_end: unreachable1,
     restore_company: unreachable1,

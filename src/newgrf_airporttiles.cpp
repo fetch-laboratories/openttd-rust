@@ -151,7 +151,3 @@ bool TriggerAirportTileAnimation(Station *st, TileIndex tile, AirportAnimationTr
 	return openttd_rust_trigger_airport_tile(st->record, tile.base(), to_underlying(trigger));
 }
 
-bool TriggerAirportAnimation(Station *st, AirportAnimationTrigger trigger, CargoType cargo_type)
-{
-	return openttd_rust_trigger_airport(st->record, to_underlying(trigger), cargo_type);
-}

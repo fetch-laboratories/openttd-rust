@@ -46,8 +46,6 @@ extern "C++" inline bool openttd_rust_airport_in_bounds(const AirportSpec *a0, u
 void openttd_rust_animate_airport(uint32_t);
 uint8_t openttd_rust_trigger_airport_tile_abi(OpenTTDBaseStation *, uint32_t, uint8_t);
 extern "C++" inline bool openttd_rust_trigger_airport_tile(OpenTTDBaseStation *a0, uint32_t a1, uint8_t a2) { return openttd_rust_trigger_airport_tile_abi(a0, a1, a2) != 0; }
-uint8_t openttd_rust_trigger_airport_abi(OpenTTDBaseStation *, uint8_t, uint8_t);
-extern "C++" inline bool openttd_rust_trigger_airport(OpenTTDBaseStation *a0, uint8_t a1, uint8_t a2) { return openttd_rust_trigger_airport_abi(a0, a1, a2) != 0; }
 void openttd_rust_airport_scope_new(OpenTTDAirportScopeResolver *, uint32_t, OpenTTDBaseStation *, const AirportSpec *, uint8_t);
 void openttd_rust_airport_resolver_object(OpenTTDResolverObject *, const OpenTTDAirportScopeResolver *);
 TownScopeResolver *openttd_rust_airport_town(const OpenTTDAirportScopeResolver *, ResolverObject *);

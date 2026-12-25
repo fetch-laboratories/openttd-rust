@@ -27,7 +27,6 @@ struct SnowLine {
 };
 
 bool IsSnowLineSet();
-void SetSnowLine(std::unique_ptr<SnowLine> &&snow_line);
 uint8_t GetSnowLine();
 uint8_t LowestSnowLine();
 void ClearSnowLine();

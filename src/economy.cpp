@@ -175,24 +175,6 @@ void ChangeOwnershipOfCompanyItems(Owner old_owner, Owner new_owner)
 }
 
 
-/**
- * Add monthly inflation
- * @param check_year Shall the inflation get stopped after 170 years?
- * @return true if inflation is maxed and nothing was changed
- */
-bool AddInflation(bool check_year)
-{
-	return openttd_rust_economy_add_inflation(check_year);
-}
-
-/**
- * Computes all prices, payments and maximum loan.
- */
-void RecomputePrices()
-{
-	openttd_rust_economy_recompute_prices(&GetRustCompanyServices());
-}
-
 
 
 /**

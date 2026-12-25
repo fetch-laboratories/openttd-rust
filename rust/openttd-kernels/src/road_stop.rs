@@ -715,16 +715,9 @@ pub extern "C" fn openttd_rust_road_stop_check_caches(s: &Services) {
         check_integrity(s, rs, DiagDirection::DIAGDIR_NW);
     }
 }
-/// # Safety
-/// Live serialized shared table after the ROAD chunk pointers are fixed.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_stop_after_load(s: *const Services) {
-    // SAFETY: Caller's contract.
-    after_load_road_stops(unsafe { &*s });
-}
 /// `AfterLoadRoadStops`: construct the drive-through entries, then rebuild
 /// the data in those entries, each in pool order.
-fn after_load_road_stops(s: &Services) {
+pub(crate) fn after_load_road_stops(s: &Services) {
     // Construct the drive-through entries before rebuilding their data.
     for rs in ROADSTOP_POOL.iter() {
         if World::new(s).is_drive_through_stop_tile(xy(rs)) {

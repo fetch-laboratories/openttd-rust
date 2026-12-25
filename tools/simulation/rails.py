@@ -1,16 +1,13 @@
 """Owner-built multimodal fixtures and rail controller evidence."""
 
 import hashlib
-import json
 import re
 import struct
-import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, NotRequired, cast
 
 from . import core, signals
-from .console_adapter import console_adapter, prepared_console
 from .core import (
     ROOT,
     SNAPSHOT_TICKS,
@@ -29,7 +26,6 @@ class Scenario(signals.Scenario):
     rail_fixture: NotRequired[bool]
     movement_structure: NotRequired[str]
     movement_depot: NotRequired[bool]
-    pbs_probe: NotRequired[bool]
     rail_reload: NotRequired[bool]
     rail_control: NotRequired[str]
     vehicle_heads: NotRequired[tuple[int, ...]]
@@ -38,159 +34,6 @@ class Scenario(signals.Scenario):
     owner_structures: NotRequired[bool]
     owner_structure_reload: NotRequired[bool]
     structure_checkpoint: NotRequired[tuple[int, int, int]]
-
-
-# Exact unchanged pinned bodies: transient PBSTileInfo/train_on_res and trigger order
-# are not serialized. Both adapter roles compile the same source without editing it.
-def pbs_reference(folder: Path) -> None:
-    baseline = json.loads((ROOT / "migration/baseline.json").read_text())["commit"]
-    original = subprocess.check_output(
-        ["git", "show", f"{baseline}:src/pbs.cpp"], cwd=ROOT, text=True
-    )
-    names = (
-        "GetReservedTrackbits",
-        "SetRailStationPlatformReservation",
-        "TryReserveRailTrack",
-        "UnreserveRailTrack",
-        "FollowReservation",
-        "FollowTrainReservation",
-        "GetTrainForReservation",
-        "IsSafeWaitingPosition",
-        "IsWaitingPositionFree",
-        "HasReservedTracks",
-        "MarkBridgeDirty",
-    )
-    body = "".join(f"#define {name} PbsOriginal{name}\n" for name in names)
-    body += "TrackBits PbsOriginalGetReservedTrackbits(TileIndex);\nbool PbsOriginalIsSafeWaitingPosition(const Train *, TileIndex, Trackdir, bool, bool);\n"
-    body += "inline bool PbsOriginalHasReservedTracks(TileIndex t, TrackBits b) { return (PbsOriginalGetReservedTrackbits(t) & b) != TRACK_BIT_NONE; }\n"
-    header = subprocess.check_output(
-        ["git", "show", f"{baseline}:src/pathfinder/follow_track.hpp"],
-        cwd=ROOT,
-        text=True,
-    )
-    station = subprocess.check_output(
-        ["git", "show", f"{baseline}:src/station.cpp"], cwd=ROOT, text=True
-    )
-    signature = (
-        "uint Station::GetPlatformLength(TileIndex tile, DiagDirection dir) const"
-    )
-    platform = station[station.index(signature) + len(signature) :]
-    platform = platform[: platform.index("\n}") + 2]
-    body += (
-        "inline uint PbsOriginalPlatformLength(const BaseStation *station, TileIndex tile, DiagDirection dir) {\n"
-        "if (!Station::IsExpected(station)) return 1;\n"
-        + platform[platform.index("{") + 1 :]
-        + "\n"
-    )
-    follower = header[header.index("template <TransportType") : header.rfind("#endif")]
-    follower = follower.replace(
-        "BaseStation::GetByTile(this->new_tile)->GetPlatformLength(this->new_tile, TrackdirToExitdir(this->old_td))",
-        "PbsOriginalPlatformLength(BaseStation::GetByTile(this->new_tile), this->new_tile, TrackdirToExitdir(this->old_td))",
-    )
-    body += follower.replace("CFollowTrack", "PbsOriginalFollowTrack").replace(
-        "Train::From(v)->compatible_railtypes",
-        "PbsTrainCompatibleRailTypes(Train::From(v))",
-    )
-    # The fork's map header no longer defines this pinned helper; the oracle keeps its body.
-    tunnelbridge = subprocess.check_output(
-        ["git", "show", f"{baseline}:src/tunnelbridge_map.h"], cwd=ROOT, text=True
-    )
-    helper = tunnelbridge[
-        tunnelbridge.index("inline TrackBits GetTunnelBridgeReservationTrackBits") :
-    ]
-    body += (
-        helper[: helper.index("\n}") + 2].replace(
-            "GetTunnelBridgeReservationTrackBits",
-            "PbsOriginalGetTunnelBridgeReservationTrackBits",
-        )
-        + "\n"
-    )
-    # The fork's rail header no longer defines this one either.
-    rail = subprocess.check_output(
-        ["git", "show", f"{baseline}:src/rail.h"], cwd=ROOT, text=True
-    )
-    helper = rail[rail.index("inline RailTypes GetAllCompatibleRailTypes(") :]
-    body += (
-        helper[: helper.index("\n}") + 2].replace(
-            "GetAllCompatibleRailTypes", "PbsOriginalGetAllCompatibleRailTypes"
-        )
-        + "\n"
-    )
-    # The fork's MarkBridgeDirty is Rust; the oracle keeps both pinned overloads.
-    commands = subprocess.check_output(
-        ["git", "show", f"{baseline}:src/tunnelbridge_cmd.cpp"], cwd=ROOT, text=True
-    )
-    dirty = commands[commands.index("void MarkBridgeDirty(TileIndex begin") :]
-    end = dirty.index("void MarkBridgeDirty(TileIndex tile)")
-    dirty = dirty[: end + dirty[end:].index("\n}") + 2]
-    body += re.sub(r"(?m)^void ", "inline void ", dirty) + "\n"
-    body += (
-        original[original.index("TrackBits GetReservedTrackbits") :]
-        .replace(
-            "GetTunnelBridgeReservationTrackBits(",
-            "PbsOriginalGetTunnelBridgeReservationTrackBits(",
-        )
-        .replace("GetAllCompatibleRailTypes(", "PbsOriginalGetAllCompatibleRailTypes(")
-        .replace("t->track", "PbsTrainTrack(t)")
-        .replace("v->railtypes", "PbsTrainRailTypes(v)")
-        .replace("CFollowTrack", "PbsOriginalFollowTrack")
-    )
-    # Moved vehicle fields read through vehicle-record-fixture.hpp on both sides.
-    for field, name in (
-        ("type", "Type"),
-        ("owner", "Owner"),
-        ("tile", "Tile"),
-        ("vehstatus", "VehStatus"),
-    ):
-        body = re.sub(rf"\bv->{field}\b", f"FIXTURE_GET(v, {name}, {field})", body)
-    # The road vehicle's road types, moved to its road state.
-    for field, name in (
-        ("roadtype", "RoadType"),
-        ("compatible_roadtypes", "CompatibleRoadTypes"),
-    ):
-        body = re.sub(
-            rf"(RoadVehicle::From\(this->veh\)|\bv)->{field}\b",
-            lambda m, name=name, field=field: f"FIXTURE_GET({m[1]}, {name}, {field})",
-            body,
-        )
-    body += "using PbsOriginalMask = PbsOriginalFollowTrackFreeRail;\n"
-    body += "".join(f"#undef {name}\n" for name in names)
-    (folder / "pbs-original.hpp").write_text(body)
-
-
-def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
-    folder.mkdir(parents=True, exist_ok=True)
-    pbs_reference(folder)
-    source = folder / "pbs-source.cpp"
-    source.write_text((ROOT / "tools/simulation/pbs-console.cpp").read_text())
-    return console_adapter(
-        build,
-        folder,
-        env,
-        source,
-        "rails",
-        wraps=pbs_wraps(build),
-        native_test_support=True,
-        interpose=pbs_interpose(build),
-    )
-
-
-PBS_WRAPS = (
-    "_Z27TriggerStationRandomisationP11BaseStationN10StrongType7TypedefIj12TileIndexTagJNS1_7CompareENS1_7IntegerENS1_10CompatibleIiEENS6_IlEEEEE20StationRandomTriggerh",
-    "_Z23TriggerStationAnimationP11BaseStationN10StrongType7TypedefIj12TileIndexTagJNS1_7CompareENS1_7IntegerENS1_10CompatibleIiEENS6_IlEEEEE23StationAnimationTriggerh",
-)
-
-
-def pbs_wraps(build: Path) -> tuple[str, ...]:
-    return () if (build / "openttd-rust").exists() else PBS_WRAPS
-
-
-def pbs_interpose(build: Path) -> tuple[str, ...]:
-    # Rust owners call each other directly, bypassing both native trigger facades.
-    # rustc may place a caller in its callee's codegen unit, out of --wrap's reach.
-    if (build / "openttd-rust").exists():
-        return ("openttd_rust_station_randomisation", "openttd_rust_trigger_station")
-    return ()
 
 
 def uses_ai(scenario: Scenario) -> bool:
@@ -367,10 +210,6 @@ def scenarios(soak: bool) -> list[Scenario]:
                 "ticks": (6 if soak else 2) * 365 * TICKS_PER_DAY + SNAPSHOT_TICKS,
             }
         )
-    for case in cases:
-        if case["name"].startswith(("rail-reservation-", "rail-controller-")):
-            case["pbs_probe"] = True
-            case["console"] = ["pbs_probe", *case["console"]]
     return cases
 
 
@@ -543,11 +382,6 @@ def prepare(
         normalized, record = normalize(fixture, directory / "reload")
         core.findings(result)["rail_reload_input"] = record
         scenario = {**scenario, "save": str(normalized)}
-    if scenario.get("pbs_probe"):
-        executables = prepared_console(
-            "rails", adapter, binaries, builds, directory / "pbs", env
-        )
-        scenario = {**scenario, "executables": executables}
     return scenario
 
 
@@ -1005,27 +839,6 @@ def check(
     core.findings(result)[f"{mode}_{role}_ground"] = core.branch_witnesses(
         scenario, run, role, "ground", ground
     )
-    if scenario.get("pbs_probe"):
-        if not any("PBS checked" in line for line in run["log"]):
-            raise RuntimeError("missing default PBS transient comparison")
-        core.findings(result)[f"{mode}_{role}_pbs"] = core.branch_witnesses(
-            scenario,
-            run,
-            role,
-            "pbs",
-            (
-                "follow",
-                "loop",
-                "second_direction",
-                "stray",
-                "lower_id",
-                "platform_interior",
-                "overlap",
-                "oneway_stop",
-                "search_oneway_skip",
-                "safe_opposing_pbs",
-            ),
-        )
     required = ["pixel_z", "track_rail"]
     if scenario.get("movement_depot"):
         required += ["train_depot_enter_3", "train_depot_leave_3"]

@@ -14,8 +14,6 @@
 extern "C" {
 #endif
 typedef struct OpenTTDWaterRegions OpenTTDWaterRegions;
-/* Each call holds its owner only until it returns. */
-void OPENTTD_RUST_CALL openttd_rust_water_invalidate(OpenTTDWaterRegions *, const struct OpenTTDSharedServices *, uint32_t);
 void OPENTTD_RUST_CALL openttd_rust_water_print_debug_info(OpenTTDWaterRegions *, const struct OpenTTDSharedServices *, uint32_t);
 #ifdef __cplusplus
 /* The current map's owner, which Map::Allocate replaces; null before the first. */

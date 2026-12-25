@@ -19,14 +19,6 @@ struct OpenTTDSignalServices {
 	bool assertions;
 };
 
-struct OpenTTDSignalItem { uint32_t tile; uint8_t dir; };
-struct OpenTTDSignalSnapshot {
-	unsigned int tbu_count, tbd_count, global_count;
-	bool overflow[3];
-	uint8_t last_owner;
-	OpenTTDSignalItem tbu[64], tbd[256], global[128];
-};
-
 struct OpenTTDSignalContext {
 	const OpenTTDSharedServices *shared;
 	const OpenTTDSignalServices *native;
@@ -34,24 +26,7 @@ struct OpenTTDSignalContext {
 OpenTTDSignalContext GetRustSignalContext() noexcept;
 const OpenTTDSignalServices &GetRustSignalServices() noexcept;
 
-struct OpenTTDSignalSetTrace {
-	unsigned int duplicate_count;
-	OpenTTDSignalItem duplicate_pop[3];
-	bool full_failed, overflow_full;
-	OpenTTDSignalItem first_after_remove;
-	bool refill_succeeded;
-	OpenTTDSignalItem refill_pop;
-	unsigned int drained_count;
-	bool overflow_drained, overflow_reset;
-};
-
 extern "C" {
-void openttd_rust_signal_workset_probe(OpenTTDSignalSetTrace *);
-void openttd_rust_signal_inspect(OpenTTDSignalSnapshot *);
 void openttd_rust_signal_flush(const OpenTTDSharedServices *, const OpenTTDSignalServices *);
-void openttd_rust_signal_add_track(const OpenTTDSharedServices *, const OpenTTDSignalServices *, uint32_t, uint8_t, uint8_t);
-void openttd_rust_signal_add_side(const OpenTTDSharedServices *, const OpenTTDSignalServices *, uint32_t, uint8_t, uint8_t);
-uint8_t openttd_rust_signal_segment(const OpenTTDSharedServices *, const OpenTTDSignalServices *, uint32_t, uint8_t, uint8_t);
-void openttd_rust_signal_both(const OpenTTDSharedServices *, const OpenTTDSignalServices *, uint32_t, uint8_t, uint8_t);
 }
 #endif /* RUST_SIGNAL_FFI_H */

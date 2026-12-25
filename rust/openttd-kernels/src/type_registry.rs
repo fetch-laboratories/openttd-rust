@@ -1297,20 +1297,6 @@ pub(crate) fn after_load_label_maps(shared: &Shared, count: u32) {
     set_current_road_type_label_list();
 }
 
-/// [`after_load_label_maps`], for the native callers in `afterload.cpp`.
-///
-/// # Safety
-/// The shared table is the caller's process-lifetime table, and the map is in place.
-#[allow(
-    unsafe_code,
-    reason = "export and the caller's process-lifetime tables"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_after_load_label_maps(shared: *const Shared, count: u32) {
-    // SAFETY: The caller passes the process-lifetime table.
-    after_load_label_maps(unsafe { &*shared }, count);
-}
-
 /// `_railtype_list.reserve(RAILTYPE_END)`, of the `RAIL` chunk's `Load`.
 pub(crate) fn reserve_rail_type_label_list() {
     with_registry(|r| {
@@ -1461,6 +1447,9 @@ mod tests {
     extern "C" fn rail_spec(rt: RailType) -> *mut RailTypeInfo {
         element(rt.to_underlying())
     }
+    extern "C" fn rail_type_info(rt: RailType) -> *const RailTypeInfo {
+        rail_spec(rt)
+    }
     extern "C" fn rail_label(rti: *const RailTypeInfo) -> u32 {
         LABELS.with(|l| l.borrow()[index(rti)])
     }
@@ -1492,6 +1481,9 @@ mod tests {
 
     extern "C" fn road_spec(rt: RoadType) -> *mut RoadTypeInfo {
         element(rt.to_underlying())
+    }
+    extern "C" fn road_info(rt: RoadType) -> *const RoadTypeInfo {
+        road_spec(rt)
     }
     extern "C" fn road_label(rti: *const RoadTypeInfo) -> RoadTypeLabel {
         RoadTypeLabel::from_base(LABELS.with(|l| l.borrow()[index(rti)]))
@@ -1560,12 +1552,14 @@ mod tests {
     ) -> (R, Vec<(&'static str, usize, u64)>) {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let shared: &'static Shared = Box::leak(Box::new(Shared {
+            rail_type_info,
             rail_type_label: rail_label,
             type_availability,
             ..crate::test_tables::SHARED
         }));
         TYPES.with(|t| {
             t.set(Box::leak(Box::new(type_availability::Services {
+                road_info,
                 road_label,
                 shared,
                 ..crate::test_tables::TYPE_AVAILABILITY
@@ -1726,6 +1720,58 @@ mod tests {
         assert_eq!(
             found,
             [0, 63, 255, 255, 0, 63, 255, 0, 0, 63, 255, 0, 255, 0]
+        );
+    }
+
+    /// `GetReverseRailTypeTranslation` and `GetReverseRoadTypeTranslation` return the first
+    /// index of the type's label cut to eight bits, so entry 256 answers 0, and 255 where the
+    /// label is missing. Without a file or with an empty table they return the type, as
+    /// `GetRailTypeTranslation` does; `GetRoadTypeTranslation` then has no type.
+    #[test]
+    fn a_reverse_translation_keeps_the_low_byte_of_its_index() {
+        #[expect(unsafe_code, reason = "a handle over the test's own file")]
+        fn file(len: usize, last: u32) -> GRFFileRef<'static> {
+            let mut file = crate::newgrf::GRFFile::new();
+            for index in 0..len {
+                let label = if index + 1 == len { last } else { 0x4D49_5353 };
+                file.railtype_list.push(RailTypeLabel::from_base(label));
+                file.roadtype_list.push(RoadTypeLabel::from_base(label));
+            }
+            // SAFETY: The file is leaked.
+            unsafe { GRFFileRef::of(&crate::test_tables::SHARED, crate::test_kit::leak(file)) }
+        }
+        let (first, last) = (0x5150_0001, 0x5150_0002);
+        let mut labels = [0; 64];
+        labels[0] = first;
+        labels[63] = last;
+        let (rail, road) = (RailType::RAILTYPE_RAIL, RoadType::ROADTYPE_ROAD);
+        let (found, _) = with_recording_registry(labels, || {
+            exchange_roadtypes_road(RoadTypes::from_element(road));
+            [
+                None,
+                Some(file(0, 0)),
+                Some(file(257, first)),
+                Some(file(3, first)),
+                Some(file(3, last)),
+            ]
+            .map(|file| {
+                (
+                    get_reverse_rail_type_translation(rail, file),
+                    get_reverse_road_type_translation(road, file),
+                    get_rail_type_translation(0, file).to_underlying(),
+                    get_road_type_translation(RoadTramType::RTT_ROAD, 0, file).to_underlying(),
+                )
+            })
+        });
+        assert_eq!(
+            found,
+            [
+                (0, 0, 0, 63),
+                (0, 0, 0, 63),
+                (0, 0, 255, 63),
+                (2, 2, 255, 63),
+                (255, 255, 255, 63)
+            ]
         );
     }
 }

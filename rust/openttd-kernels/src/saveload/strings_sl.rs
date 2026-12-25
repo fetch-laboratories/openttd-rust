@@ -208,13 +208,6 @@ pub extern "C" fn openttd_rust_old_names_initialize() {
     initialize_old_names();
 }
 
-/// `ResetOldNames`.
-#[allow(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_old_names_reset() {
-    reset_old_names();
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::test_codec::{CH_ARRAY, TestCodec, array};

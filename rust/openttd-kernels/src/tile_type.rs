@@ -109,6 +109,8 @@ impl TileType {
 
 /// `MAX_MAP_HEIGHT_LIMIT`.
 pub const MAX_MAP_HEIGHT_LIMIT: u32 = MAX_TILE_HEIGHT;
+/// `MIN_SNOWLINE_HEIGHT`: minimum snowline height.
+pub const MIN_SNOWLINE_HEIGHT: u32 = 2;
 /// `DEF_SNOWLINE_HEIGHT`: default snowline height. The pin's `uint`, held as `u8` since every
 /// user stores it to a `uint8_t` field.
 pub const DEF_SNOWLINE_HEIGHT: u8 = 10;

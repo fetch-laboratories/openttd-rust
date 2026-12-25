@@ -136,8 +136,7 @@ mod tests {
 
     /// `HasRailTypeAvail`, `HasRoadTypeAvail` and their `ValParam` forms: a type is available
     /// when the company's mask holds it and it is not hidden, and a type at or past the end is
-    /// refused before any table is read. The masks and the hidden bit are those the retired
-    /// native case used.
+    /// refused before any table is read; a company whose only rail type is hidden has none.
     #[test]
     #[expect(unsafe_code, reason = "stores to the process-wide hidden masks")]
     fn a_type_is_available_when_the_company_has_it_and_it_is_not_hidden() {
@@ -170,11 +169,13 @@ mod tests {
                 crate::type_registry::openttd_rust_road_hidden_mask().write(hidden);
                 crate::type_registry::openttd_rust_rail_hidden_mask().write(hidden);
             }
-            for mask in [0_u64, 1, 1 << 60 | 1 << 61, u64::MAX] {
+            for mask in [0_u64, 1, 1 << 61, 1 << 60 | 1 << 61, u64::MAX] {
                 c.set_avail_railtypes(RailTypes::from_base(mask));
                 c.set_avail_roadtypes(RoadTypes::from_base(mask));
                 let company = CompanyID::from_base(0);
                 let expected = |bit: u8| mask & !hidden & 1 << bit != 0;
+                let any = crate::rail::has_any_rail_types_avail(s, company);
+                assert_eq!(any, mask & !hidden != 0, "{mask:x} {hidden:x}");
                 for bit in 0..RailType::RAILTYPE_END.to_underlying() {
                     let rail = RailType::from_underlying(bit);
                     let result = (

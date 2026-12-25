@@ -37,7 +37,6 @@ use crate::sound_type::{SoundFx, SoundID};
 use crate::strings_type::StringID;
 use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
 
-pub use crate::industrytype::IndustryTileSpec as TileSpec;
 #[repr(C)]
 pub struct TileAcceptance {
     pub cargo: [u8; INDUSTRY_NUM_INPUTS],
@@ -271,13 +270,6 @@ fn animate_new_industry_tile(tile: TileIndex, world: &World<'_>) {
             .test(IndustryTileSpecialFlag::NextFrameRandomBits),
         0,
     );
-}
-/// `AnimateNewIndustryTile`, for the native facade.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_animate_industry(tile: u32) {
-    // SAFETY: The installed animated-tile table points at the process-lifetime tile table.
-    let tiles = unsafe { &*crate::animated_tile::services().industry_tiles };
-    animate_new_industry_tile(TileIndex::from_base(tile), &World::new(tiles.shared()));
 }
 /// `AnimateTile_Industry`.
 pub(crate) fn animate_tile_industry(tile: TileIndex, s: &Services, t: &TileServices) {

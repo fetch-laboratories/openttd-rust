@@ -674,6 +674,37 @@ mod tests {
     extern "C" fn rail_compatible(_: *mut RailTypeInfo, rt: RailType) {
         record("compatible_railtypes.Set", u64::from(rt.to_underlying()));
     }
+    extern "C" fn rail_powered(_: *mut RailTypeInfo, rt: RailType) {
+        record("powered_railtypes.Set", u64::from(rt.to_underlying()));
+    }
+    extern "C" fn rail_alternate(rti: *mut RailTypeInfo, label: RailTypeLabel) {
+        assert_eq!(rti.addr(), 1);
+        record("alternate_labels.insert", u64::from(label.base()));
+    }
+    /// The list that `badge_list_assign`, which no test binds, would fill.
+    extern "C" fn rail_badges(_: *mut RailTypeInfo) -> *mut crate::newgrf_specs::BadgeList {
+        ptr::null_mut()
+    }
+    extern "C" fn road_powered(_: *mut RoadTypeInfo, rt: RoadType) {
+        record("powered_roadtypes.Set", u64::from(rt.to_underlying()));
+    }
+    extern "C" fn road_alternate(rti: *mut RoadTypeInfo, label: RoadTypeLabel) {
+        assert_eq!(rti.addr(), 1);
+        record("alternate_labels.insert", u64::from(label.base()));
+    }
+    extern "C" fn road_badges(_: *mut RoadTypeInfo) -> *mut crate::newgrf_specs::BadgeList {
+        ptr::null_mut()
+    }
+    extern "C" fn road_type_label(rti: *const RoadTypeInfo) -> RoadTypeLabel {
+        RoadTypeLabel::from_base(rail_type_label(rti.cast()))
+    }
+    extern "C" fn type_availability() -> *const crate::type_availability::Services {
+        const TABLE: crate::type_availability::Services = crate::type_availability::Services {
+            road_label: road_type_label,
+            ..crate::test_tables::TYPE_AVAILABILITY
+        };
+        &TABLE
+    }
     extern "C" fn rail_fallback(_: *mut RailTypeInfo, value: u8) {
         record("fallback_railtype", u64::from(value));
     }
@@ -705,7 +736,6 @@ mod tests {
 
     /// Install the recording registry, then run `body` over `bytes` for one property of type
     /// 1 at file ID 0, returning the result, the stores and whether every byte was read.
-    #[expect(unsafe_code, reason = "the test's reader and file")]
     fn run(
         version: u8,
         bytes: &[u8],
@@ -714,8 +744,30 @@ mod tests {
             &mut ByteReader,
         ) -> Result<ChangeInfoResult, OTTDByteReaderSignal>,
     ) -> (ChangeInfoResult, Vec<Store>, bool) {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+        let (result, stores, left, _) = run_file(version, bytes, body);
+        let result = result.expect("every row reads its whole property");
+        (result, stores, left == 0)
+    }
+
+    /// As `run`, for a property that may be cut short: the result, or `None` where a read
+    /// failed, the stores, the bytes left and the file.
+    #[expect(unsafe_code, reason = "the test's reader and file")]
+    fn run_file(
+        version: u8,
+        bytes: &[u8],
+        body: impl FnOnce(
+            GRFFileRef<'_>,
+            &mut ByteReader,
+        ) -> Result<ChangeInfoResult, OTTDByteReaderSignal>,
+    ) -> (Option<ChangeInfoResult>, Vec<Store>, usize, GRFFile) {
+        let _guard = crate::newgrf_badge::testing::lock();
+        let _masks = crate::test_kit::RoadTypeMasks::install();
+        crate::type_registry::exchange_roadtypes_road(crate::road_type::RoadTypes::from_element(
+            RoadType::from_underlying(5),
+        ));
+        crate::newgrf_badge::testing::fill(2);
         let shared: &'static Shared = Box::leak(Box::new(Shared {
+            type_availability,
             rail_type_label,
             ..crate::test_tables::SHARED
         }));
@@ -728,6 +780,9 @@ mod tests {
             strings_name: rail_name,
             strings_new_loco: rail_new_loco,
             compatible_railtypes_set: rail_compatible,
+            powered_railtypes_set: rail_powered,
+            alternate_labels_insert: rail_alternate,
+            badges: rail_badges,
             set_fallback_railtype: rail_fallback,
             set_acceleration_type: rail_acceleration,
             ..TEST_RAIL
@@ -740,6 +795,9 @@ mod tests {
             strings_replace_text: road_replace,
             strings_name: road_name,
             strings_new_engine: road_new_engine,
+            powered_roadtypes_set: road_powered,
+            alternate_labels_insert: road_alternate,
+            badges: road_badges,
             ..TEST_ROAD
         }));
         let s: *const Services = Box::leak(Box::new(crate::type_registry::test_services(
@@ -754,12 +812,21 @@ mod tests {
         record.grf_version = version;
         record.railtype_map.fill(RailType::from_underlying(1));
         record.roadtype_map.fill(RoadType::from_underlying(1));
+        // Its badge 0 is the registry's badge 1.
+        record
+            .badge_list
+            .push(crate::newgrf_badge_type::BadgeID::from_base(1));
         // SAFETY: `record` is live for the run, and only the handle reaches it.
         let file = unsafe { GRFFileRef::of(shared, &raw const record) };
-        let result = body(file, &mut reader).expect("every row reads its whole property");
+        let result = body(file, &mut reader).ok();
         record_mappings();
         exchange_services(saved);
-        (result, STORES.with(RefCell::take), reader.remaining() == 0)
+        (
+            result,
+            STORES.with(RefCell::take),
+            reader.remaining(),
+            record,
+        )
     }
 
     /// The rail properties the scenario's files do not set, or set to one value: each string
@@ -820,6 +887,93 @@ mod tests {
             assert_eq!(result, ChangeInfoResult::CIR_SUCCESS, "property {prop:#x}");
             assert_eq!(stores, expected, "property {prop:#x} at version {version}");
             assert!(consumed, "property {prop:#x}");
+        }
+    }
+
+    /// A rail or road type property whose bytes end inside its second item keeps what the
+    /// first one stored, and leaves the bytes of the second: a label reserved for the first of
+    /// two types, an alternate label, a compatible or powered type. A badge list cut short
+    /// marks the badge it read as seen by the feature but assigns no list.
+    #[test]
+    fn a_property_cut_short_keeps_what_it_read() {
+        type Change = fn(
+            GRFFileRef<'_>,
+            u32,
+            u32,
+            i32,
+            &mut ByteReader,
+        ) -> Result<ChangeInfoResult, OTTDByteReaderSignal>;
+        let road_change: Change = |file, a, b, prop, buf| {
+            road_type_change_info(file, a, b, prop, buf, RoadTramType::RTT_ROAD)
+        };
+        let road_reserve: Change = |file, a, b, prop, buf| {
+            road_type_reserve_info(file, a, b, prop, buf, RoadTramType::RTT_ROAD)
+        };
+        let label = u64::from(u32::from_be_bytes(*b"ABCD"));
+        let rows: [(&str, Change, i32, &[Store]); 5] = [
+            (
+                "rail",
+                rail_type_reserve_info,
+                0x1D,
+                &[("alternate_labels.insert", label)],
+            ),
+            (
+                "rail",
+                rail_type_change_info,
+                0x0E,
+                &[("compatible_railtypes.Set", 5)],
+            ),
+            (
+                "rail",
+                rail_type_change_info,
+                0x0F,
+                &[
+                    ("powered_railtypes.Set", 5),
+                    ("compatible_railtypes.Set", 5),
+                ],
+            ),
+            (
+                "road",
+                road_reserve,
+                0x1D,
+                &[("alternate_labels.insert", label)],
+            ),
+            ("road", road_change, 0x0F, &[("powered_roadtypes.Set", 5)]),
+        ];
+        for (kind, body, prop, expected) in rows {
+            let (result, stores, left, _) =
+                run_file(8, b"\x02ABCD\0", |file, buf| body(file, 0, 1, prop, buf));
+            assert_eq!((result, left), (None, 1), "{kind} {prop:#x}");
+            assert_eq!(stores, expected, "{kind} {prop:#x}");
+        }
+
+        let reserve = |body: Change| run_file(8, b"ABCD\0", |file, buf| body(file, 60, 62, 8, buf));
+        let (result, stores, left, file) = reserve(rail_type_reserve_info);
+        assert_eq!((result, stores, left), (None, vec![], 1));
+        let types = [60, 61].map(|id| file.railtype_map[id].to_underlying());
+        assert_eq!(types, [5, 1]);
+        let (result, stores, left, file) = reserve(road_reserve);
+        assert_eq!((result, stores, left), (None, vec![], 1));
+        let types = [60, 61].map(|id| file.roadtype_map[id].to_underlying());
+        assert_eq!(types, [5, 1]);
+
+        for (body, feature) in [
+            (
+                rail_type_change_info as Change,
+                GrfSpecFeature::GSF_RAILTYPES,
+            ),
+            (road_change, GrfSpecFeature::GSF_ROADTYPES),
+        ] {
+            let mut seen = Vec::new();
+            let (result, _, left, _) = run_file(8, &[2, 0, 0, 0, 0], |file, buf| {
+                let result = body(file, 0, 1, 0x1E, buf);
+                seen = crate::newgrf_badge::testing::seen();
+                result
+            });
+            assert_eq!((result, left), (None, 1));
+            let mut features = crate::newgrf::GrfSpecFeatures::EMPTY;
+            features.set(feature);
+            assert_eq!(seen, [(1, features)]);
         }
     }
 }

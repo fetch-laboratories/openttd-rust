@@ -270,9 +270,7 @@ pub(crate) fn animate_tile(a: &Services, map: &World<'_>, tile: TileIndex) {
 }
 
 /// `AfterLoadGame`'s repair of saves before `SLV_122`.
-#[allow(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_animation_afterload_remove_invalid() {
+pub(crate) fn afterload_remove_invalid() {
     /* Animated tiles would sometimes not be actually animated or
      * in case of old savegames duplicate. */
     let map = World::new(services().shared());
@@ -298,10 +296,15 @@ pub extern "C" fn openttd_rust_animation_afterload_remove_invalid() {
     });
 }
 
-/// `AfterLoadGame`'s repair of saves before `SLV_ANIMATED_TILE_STATE_IN_MAP`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+/// [`afterload_remove_invalid`], for the native fixture that runs it alone.
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_animation_afterload_set_state() {
+pub extern "C" fn openttd_rust_animation_afterload_remove_invalid() {
+    afterload_remove_invalid();
+}
+
+/// `AfterLoadGame`'s repair of saves before `SLV_ANIMATED_TILE_STATE_IN_MAP`.
+pub(crate) fn afterload_set_state() {
     /* Animated tile state is stored in the map array, allowing
      * quicker addition and deletion of animated tiles. */
     let map = World::new(services().shared());
@@ -321,6 +324,13 @@ pub extern "C" fn openttd_rust_animation_afterload_set_state() {
             }
         }
     });
+}
+
+/// [`afterload_set_state`], for the native fixture that runs it alone.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_animation_afterload_set_state() {
+    afterload_set_state();
 }
 
 crate::abi::layouts! {

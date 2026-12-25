@@ -971,19 +971,6 @@ pub extern "C" fn openttd_rust_water_regions() -> *mut Regions {
     unsafe { *WATER_REGIONS.get() }
 }
 
-/// `InvalidateWaterRegion`.
-/// # Safety
-/// As the module contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_water_invalidate(
-    owner: *mut Regions,
-    shared: *const Services,
-    tile: u32,
-) {
-    let (regions, s) = unsafe { (&mut *owner, &*shared) };
-    invalidate_water_region(regions, s, TileIndex::from_base(tile));
-}
-
 /// `PrintWaterRegionDebugInfo`.
 /// # Safety
 /// As the module contract.

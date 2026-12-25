@@ -396,41 +396,6 @@ inline void MakeCanal(Tile t, Owner o, uint8_t random_bits)
 }
 
 /**
- * Make a lock section.
- * @param t Tile to place the water lock section.
- * @param o Owner of the lock.
- * @param part Part to place.
- * @param dir Lock orientation
- * @param original_water_class Original water class.
- * @see MakeLock
- */
-inline void MakeLockTile(Tile t, Owner o, LockPart part, DiagDirection dir, WaterClass original_water_class)
-{
-	SetTileType(t, MP_WATER);
-	SetTileOwner(t, o);
-	SetWaterClass(t, original_water_class);
-	SetDockingTile(t, false);
-	t.m2() = 0;
-	t.m3() = 0;
-	t.m4() = 0;
-	t.m5() = to_underlying(part) << WBL_LOCK_PART_BEGIN | dir << WBL_LOCK_ORIENT_BEGIN;
-	SetWaterTileType(t, WaterTileType::Lock);
-	SB(t.m6(), 2, 6, 0);
-	t.m7() = 0;
-	t.m8() = 0;
-}
-
-/**
- * Set the non-flooding water tile state of a tile.
- * @param t the tile
- * @param b the non-flooding water tile state
- */
-inline void SetNonFloodingWaterTile(Tile t, bool b)
-{
-	assert(IsTileType(t, MP_WATER));
-	AssignBit(t.m3(), 0, b);
-}
-/**
  * Checks whether the tile is marked as a non-flooding water tile.
  * @return true iff the tile is marked as a non-flooding water tile.
  */

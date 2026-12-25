@@ -12,7 +12,6 @@
 #include "command_func.h"
 #include "depot_func.h"
 #include "depot_base.h"
-#include "pathfinder/yapf/yapf_cache.h"
 #include "newgrf_debug.h"
 #include "newgrf_railtype.h"
 #include "train.h"
@@ -1175,18 +1174,9 @@ CommandCost CmdConvertRail(DoCommandFlags flags, TileIndex tile, TileIndex area_
 	return cost;
 }
 
-
-static CommandCost CheckBuildAbove_Track(TileIndex tile, DoCommandFlags flags, Axis, int)
-{
-	CommandCost cost;
-	openttd_rust_rail_build_above(RailServices(), RustCommandCost(&cost), flags.base(), tile.base());
-	return cost;
-}
-
 extern const TileTypeProcs _tile_type_rail_procs = {
 	DrawTile_Track,           // draw_tile_proc
 	nullptr, // Rust movement owner dispatches directly.
-	nullptr,                 // Rust landscape commands call the owner directly.
 	nullptr,                     // add_accepted_cargo_proc
 	GetTileDesc_Track,        // get_tile_desc_proc
 	nullptr, // Rust movement owner dispatches directly.
@@ -1196,8 +1186,6 @@ extern const TileTypeProcs _tile_type_rail_procs = {
 	nullptr,                     // add_produced_cargo_proc
 	nullptr, // Rust movement owner dispatches directly.
 	nullptr, // Rust movement owner dispatches directly.
-	nullptr,                 // Rust landscape commands call the owner directly.
-	CheckBuildAbove_Track, // check_build_above_proc
 };
 
 #include "rust/service_table_check.hpp"

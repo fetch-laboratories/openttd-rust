@@ -15,13 +15,13 @@
 //! `add_accepted_cargo_town`), `clear_tile_town`, `get_foundation_town`, `terraform_tile_town`,
 //! rebuilding and placement (`CmdPlaceHouse` / `openttd_rust_house_place`),
 //! `trigger_house_animation_watched_cargo_accepted`, `economy_towns_yearly`, cache rebuild
-//! (`openttd_rust_house_rebuild_caches`), and full update (`openttd_rust_house_update_all`).
+//! (`openttd_rust_house_rebuild_caches`), and full update ([`update_houses_and_towns`]).
 //! Sprite callbacks and animation control delegate to `town::resolver::HouseAnimationBase` and
 //! `crate::newgrf_animation_base::AnimationBase` in Rust; branch coverage reports through
 //! `crate::witness::HOUSE*`.
 //!
 //! House tile fields are read and written in place through `map_func::World`. `HouseServices`
-//! supplies settings (`cargogen_mode`, `place_houses`) and the shared cost/command tables.
+//! supplies a setting (`place_houses`) and the shared cost/command tables.
 //! Call-local `StationFinder<'a>` lazily caches `crate::station::StationFinder` and
 //! `crate::station::Ctx<'a>` in `RefCell`/`OnceCell` for a single tile-loop call. `HouseSpec`
 //! records live in Rust (`crate::house` and `crate::house_definition`, viewed in place by C++).
@@ -97,7 +97,6 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// Typed native house services; shared tables are referenced, not copied.
     "OpenTTDHouseServices" ["house"] => pub struct HouseServices {
-        pub cargogen_mode: extern "C" fn() -> u8,
         pub commands: *const CommandServices,
         pub cost: *const CommandCostServices,
         pub place_houses: extern "C" fn() -> u8,
@@ -774,7 +773,7 @@ impl<'a> House<'a> {
         } else {
             let pax = TownProductionEffect::TPE_PASSENGERS;
             let mail = TownProductionEffect::TPE_MAIL;
-            match TownCargoGenMode::from_underlying((self.h.cargogen_mode)()) {
+            match self.s.settings().town_cargogen_mode() {
                 TownCargoGenMode::TCGM_ORIGINAL => {
                     // Original (quadratic) cargo generation algorithm.
                     self.town_generate_cargo_original(
@@ -1579,12 +1578,6 @@ pub(super) fn trigger_house_animation_construction_stage_changed(
 pub(crate) unsafe fn tile_loop(leaves: *const Leaves, services: *const Services, tile: TileIndex) {
     house(leaves, services).tile_loop_town(tile);
 }
-/// `AnimateNewHouseTile`, for the native facade.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_animate_house(tile: u32) {
-    let a = crate::animated_tile::services();
-    house(a.town, a.shared).animate_new_house_tile(TileIndex::from_base(tile));
-}
 /// `AnimateTile_Town`, for the animated-tile dispatch.
 pub(crate) unsafe fn animate(leaves: *const Leaves, services: *const Services, tile: TileIndex) {
     house(leaves, services).animate_tile_town(tile);
@@ -1739,11 +1732,8 @@ pub unsafe extern "C" fn openttd_rust_house_rebuild_caches(
 ) {
     house(leaves, services).rebuild_town_caches();
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_house_update_all(
-    leaves: *const Leaves,
-    services: *const Services,
-) {
+/// `UpdateHousesAndTowns`, for a load and a `NewGRF` reload.
+pub(crate) fn update_houses_and_towns(leaves: &Leaves, services: &Services) {
     house(leaves, services).update_houses_and_towns();
 }
 /// `_economy_towns_yearly`: increment house ages.

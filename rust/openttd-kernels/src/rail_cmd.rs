@@ -3486,25 +3486,6 @@ pub unsafe extern "C" fn openttd_rust_rail_convert(
         },
     );
 }
-/// `CheckBuildAbove_Track`.
-/// # Safety
-/// See the module entry contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_rail_build_above(
-    s: *const RailCommandServices,
-    out: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-) {
-    unsafe {
-        check_build_above_track(
-            s,
-            out,
-            TileIndex::from_base(tile),
-            DoCommandFlags::from_base(flags),
-        );
-    }
-}
 
 crate::abi::layouts! {
     fn abi_layout;

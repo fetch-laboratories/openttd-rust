@@ -191,7 +191,7 @@ impl Ratings {
     #[cfg(test)]
     #[expect(
         unsafe_code,
-        reason = "calls openttd_rust_town_change_rating and get_rating with fixture raw pointers"
+        reason = "calls change_town_rating and get_rating with fixture raw pointers"
     )]
     fn change(&mut self, add: i32, maximum: i32, company: u8, flags: [bool; 3]) {
         let [no_modify, bulldozer, null_town] = flags;
@@ -207,16 +207,19 @@ impl Ratings {
         let _cheats = crate::cheat::TestCheats::magic_bulldozer(bulldozer);
         // SAFETY: The local town and tables live throughout.
         unsafe {
-            openttd_rust_town_change_rating(
-                &raw const self.shared,
+            change_town_rating(
+                &self.shared,
                 state,
-                company,
-                add,
-                maximum,
-                if no_modify {
-                    DoCommandFlags::from_element(DoCommandFlag::NoModifyTownRating).base()
-                } else {
-                    0
+                RatingChange {
+                    company: CompanyID::from_base(company),
+                    add,
+                    maximum,
+                    flags: if no_modify {
+                        DoCommandFlags::from_element(DoCommandFlag::NoModifyTownRating)
+                    } else {
+                        DoCommandFlags::EMPTY
+                    },
+                    bulldozer,
                 },
             );
         }
@@ -306,7 +309,7 @@ fn costs() -> crate::services::CommandCostServices {
 #[cfg(test)]
 #[expect(
     unsafe_code,
-    reason = "dispatches authority station and removal exports with fixture raw pointers"
+    reason = "calls the authority station and removal checks with fixture raw pointers"
 )]
 fn authority_result(
     services: &Services,
@@ -316,13 +319,31 @@ fn authority_result(
     let (kind, shell, no_test) = args;
     let cost = crate::test_kit::FakeCost::new();
     let out = cost.as_ptr();
+    let flags = if no_test {
+        DoCommandFlags::from_element(DoCommandFlag::NoTestTownRating)
+    } else {
+        DoCommandFlags::EMPTY
+    };
     // SAFETY: Real production dispatch; fake cost slot and immutable tables
     // outlive this call. No reference to the owner crosses a callback.
     unsafe {
         if kind == 2 {
-            openttd_rust_town_authority_station(services, costs, out, AUTHORITY_TILE, no_test);
+            check_if_authority_allows_new_station(
+                services,
+                costs,
+                out,
+                TileIndex::from_base(AUTHORITY_TILE),
+                flags,
+            );
         } else {
-            openttd_rust_town_authority_remove(services, costs, out, shell, no_test, kind);
+            check_for_town_rating(
+                services,
+                costs,
+                out,
+                flags,
+                shell,
+                TownRatingCheckType(kind),
+            );
         }
     }
     cost.state()
@@ -330,7 +351,7 @@ fn authority_result(
 #[cfg(test)]
 #[expect(
     unsafe_code,
-    reason = "updates fixture town ratings and calls openttd_rust_town_change_rating"
+    reason = "updates fixture town ratings and calls change_town_rating"
 )]
 fn authority_case(
     map: &mut crate::map_func::fixture::TestMap,
@@ -375,7 +396,17 @@ fn authority_case(
         set_town_rating_test_mode(&services, true);
         // SAFETY: Local owner/tables remain live, shell key is the owner address.
         unsafe {
-            openttd_rust_town_change_rating(&raw const services, town, company, -40000, -1000, 0);
+            change_town_rating(
+                &services,
+                town,
+                RatingChange {
+                    company: CompanyID::from_base(company),
+                    add: -40000,
+                    maximum: -1000,
+                    flags: DoCommandFlags::EMPTY,
+                    bulldozer: cheat,
+                },
+            );
         }
     }
     for kind in 0..3 {

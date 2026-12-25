@@ -75,18 +75,6 @@ inline bool HasSignals(Tile t)
 }
 
 /**
- * Add/remove the 'has signal' bit from the RailTileType
- * @param tile the tile to add/remove the signals to/from
- * @param signals whether the rail tile should have signals or not
- * @pre IsPlainRailTile(tile)
- */
-inline void SetHasSignals(Tile tile, bool signals)
-{
-	assert(IsPlainRailTile(tile));
-	SB(tile.m5(), 6, 2, to_underlying(signals ? RailTileType::Signals : RailTileType::Normal));
-}
-
-/**
  * Is this rail tile a rail depot?
  * @param t the tile to get the information from
  * @pre IsTileType(t, MP_RAILWAY)
@@ -163,18 +151,6 @@ inline DiagDirection GetRailDepotDirection(Tile t)
 }
 
 /**
- * Returns the track of a depot, ignoring direction
- * @pre IsRailDepotTile(t)
- * @param t the tile to get the depot track from
- * @return the track of the depot
- */
-inline Track GetRailDepotTrack(Tile t)
-{
-	return DiagDirToDiagTrack(GetRailDepotDirection(t));
-}
-
-
-/**
  * Returns the reserved track bits of the tile
  * @pre IsPlainRailTile(t)
  * @param t the tile to query
@@ -205,39 +181,6 @@ inline void SetTrackReservation(Tile t, TrackBits b)
 }
 
 /**
- * Try to reserve a specific track on a tile
- * @pre IsPlainRailTile(tile) && HasTrack(tile, t)
- * @param tile the tile
- * @param t the track to reserve
- * @return true if successful
- */
-inline bool TryReserveTrack(Tile tile, Track t)
-{
-	assert(HasTrack(tile, t));
-	TrackBits bits = TrackToTrackBits(t);
-	TrackBits res = GetRailReservationTrackBits(tile);
-	if ((res & bits) != TRACK_BIT_NONE) return false;  // already reserved
-	res |= bits;
-	if (TracksOverlap(res)) return false;  // crossing reservation present
-	SetTrackReservation(tile, res);
-	return true;
-}
-
-/**
- * Lift the reservation of a specific track on a tile
- * @pre IsPlainRailTile(tile) && HasTrack(tile, t)
- * @param tile the tile
- * @param t the track to free
- */
-inline void UnreserveTrack(Tile tile, Track t)
-{
-	assert(HasTrack(tile, t));
-	TrackBits res = GetRailReservationTrackBits(tile);
-	res &= ~TrackToTrackBits(t);
-	SetTrackReservation(tile, res);
-}
-
-/**
  * Get the reservation state of the depot
  * @pre IsRailDepot(t)
  * @param t the depot tile
@@ -248,30 +191,6 @@ inline bool HasDepotReservation(Tile t)
 	assert(IsRailDepot(t));
 	return HasBit(t.m5(), 4);
 }
-
-/**
- * Set the reservation state of the depot
- * @pre IsRailDepot(t)
- * @param t the depot tile
- * @param b the reservation state
- */
-inline void SetDepotReservation(Tile t, bool b)
-{
-	assert(IsRailDepot(t));
-	AssignBit(t.m5(), 4, b);
-}
-
-/**
- * Get the reserved track bits for a depot
- * @pre IsRailDepot(t)
- * @param t the tile
- * @return reserved track bits
- */
-inline TrackBits GetDepotReservationTrackBits(Tile t)
-{
-	return HasDepotReservation(t) ? TrackToTrackBits(GetRailDepotTrack(t)) : TRACK_BIT_NONE;
-}
-
 
 inline bool IsPbsSignal(SignalType s)
 {
@@ -285,34 +204,10 @@ inline SignalType GetSignalType(Tile t, Track track)
 	return (SignalType)GB(t.m2(), pos, 3);
 }
 
-inline void SetSignalType(Tile t, Track track, SignalType s)
-{
-	assert(GetRailTileType(t) == RailTileType::Signals);
-	uint8_t pos = (track == TRACK_LOWER || track == TRACK_RIGHT) ? 4 : 0;
-	SB(t.m2(), pos, 3, s);
-	if (track == INVALID_TRACK) SB(t.m2(), 4, 3, s);
-}
-
-/** One-way signals can't be passed the 'wrong' way. */
-inline bool IsOnewaySignal(Tile t, Track track)
-{
-	return GetSignalType(t, track) != SIGTYPE_PBS;
-}
-
 inline SignalVariant GetSignalVariant(Tile t, Track track)
 {
 	uint8_t pos = (track == TRACK_LOWER || track == TRACK_RIGHT) ? 7 : 3;
 	return (SignalVariant)GB(t.m2(), pos, 1);
-}
-
-/**
- * Set the states of the signals (Along/AgainstTrackDir)
- * @param tile  the tile to set the states for
- * @param state the new state
- */
-inline void SetSignalStates(Tile tile, uint state)
-{
-	SB(tile.m4(), 4, 4, state);
 }
 
 /**
@@ -334,16 +229,6 @@ inline uint GetSignalStates(Tile tile)
 inline SignalState GetSingleSignalState(Tile t, uint8_t signalbit)
 {
 	return (SignalState)HasBit(GetSignalStates(t), signalbit);
-}
-
-/**
- * Set whether the given signals are present (Along/AgainstTrackDir)
- * @param tile    the tile to set the present signals for
- * @param signals the signals that have to be present
- */
-inline void SetPresentSignals(Tile tile, uint signals)
-{
-	SB(tile.m3(), 4, 4, signals);
 }
 
 /**
@@ -377,55 +262,6 @@ inline bool HasSignalOnTrack(Tile tile, Track track)
 	return GetRailTileType(tile) == RailTileType::Signals && (GetPresentSignals(tile) & SignalOnTrack(track)) != 0;
 }
 
-/**
- * Checks for the presence of signals along the given trackdir on the given
- * rail tile.
- *
- * Along meaning if you are currently driving on the given trackdir, this is
- * the signal that is facing us (for which we stop when it's red).
- */
-inline bool HasSignalOnTrackdir(Tile tile, Trackdir trackdir)
-{
-	assert (IsValidTrackdir(trackdir));
-	return GetRailTileType(tile) == RailTileType::Signals && GetPresentSignals(tile) & SignalAlongTrackdir(trackdir);
-}
-
-/**
- * Sets the state of the signal along the given trackdir.
- */
-inline void SetSignalStateByTrackdir(Tile tile, Trackdir trackdir, SignalState state)
-{
-	if (state == SIGNAL_STATE_GREEN) { // set 1
-		SetSignalStates(tile, GetSignalStates(tile) | SignalAlongTrackdir(trackdir));
-	} else {
-		SetSignalStates(tile, GetSignalStates(tile) & ~SignalAlongTrackdir(trackdir));
-	}
-}
-
-/**
- * Is a pbs signal present along the trackdir?
- * @param tile the tile to check
- * @param td the trackdir to check
- */
-inline bool HasPbsSignalOnTrackdir(Tile tile, Trackdir td)
-{
-	return IsTileType(tile, MP_RAILWAY) && HasSignalOnTrackdir(tile, td) &&
-			IsPbsSignal(GetSignalType(tile, TrackdirToTrack(td)));
-}
-
-/**
- * Is a one-way signal blocking the trackdir? A one-way signal on the
- * trackdir against will block, but signals on both trackdirs won't.
- * @param tile the tile to check
- * @param td the trackdir to check
- */
-inline bool HasOnewaySignalBlockingTrackdir(Tile tile, Trackdir td)
-{
-	return IsTileType(tile, MP_RAILWAY) && HasSignalOnTrackdir(tile, ReverseTrackdir(td)) &&
-			!HasSignalOnTrackdir(tile, td) && IsOnewaySignal(tile, TrackdirToTrack(td));
-}
-
-
 RailType GetTileRailType(Tile tile);
 
 /** The ground 'under' the rail */
@@ -457,41 +293,5 @@ inline bool IsSnowRailGround(Tile t)
 	return GetRailGroundType(t) == RailGroundType::SnowOrDesert;
 }
 
-
-inline void MakeRailNormal(Tile t, Owner o, TrackBits b, RailType r)
-{
-	SetTileType(t, MP_RAILWAY);
-	SetTileOwner(t, o);
-	SetDockingTile(t, false);
-	t.m2() = 0;
-	t.m3() = 0;
-	t.m4() = 0;
-	t.m5() = to_underlying(RailTileType::Normal) << 6 | b;
-	SB(t.m6(), 2, 6, 0);
-	t.m7() = 0;
-	t.m8() = r;
-}
-
-/**
- * Make a rail depot.
- * @param tile      Tile to make a depot on.
- * @param owner     New owner of the depot.
- * @param depot_id  New depot ID.
- * @param dir       Direction of the depot exit.
- * @param rail_type Rail type of the depot.
- */
-inline void MakeRailDepot(Tile tile, Owner owner, DepotID depot_id, DiagDirection dir, RailType rail_type)
-{
-	SetTileType(tile, MP_RAILWAY);
-	SetTileOwner(tile, owner);
-	SetDockingTile(tile, false);
-	tile.m2() = depot_id.base();
-	tile.m3() = 0;
-	tile.m4() = 0;
-	tile.m5() = to_underlying(RailTileType::Depot) << 6 | dir;
-	SB(tile.m6(), 2, 6, 0);
-	tile.m7() = 0;
-	tile.m8() = rail_type;
-}
 
 #endif /* RAIL_MAP_H */

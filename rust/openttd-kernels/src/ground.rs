@@ -29,8 +29,7 @@ use crate::rail_map::RailGroundType;
 use crate::road_map::Roadside;
 use crate::road_type::RoadBits;
 use crate::road_type::RoadTramType;
-use crate::road_type::RoadType;
-use crate::services::{FoundationSlope, Services};
+use crate::services::Services;
 use crate::services_assert::native_assert;
 use crate::slope_func::{is_slope_with_three_corners_raised, is_steep_slope};
 use crate::slope_type::Foundation;
@@ -88,24 +87,6 @@ pub(crate) fn clear_tile_clear(
     if flags.test(DoCommandFlag::Execute) {
         do_clear_square(tile, s);
     }
-}
-
-/// # Safety
-/// Result storage and immutable services remain live under the game-state mutex.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_clear_tile(
-    out: *mut crate::services::CommandCost,
-    tile: u32,
-    flags: u16,
-    costs: &crate::services::CommandCostServices,
-    s: &Services,
-) {
-    clear_tile_clear(
-        crate::services::Cost(out, costs),
-        TileIndex::from_base(tile),
-        DoCommandFlags::from_base(flags),
-        s,
-    );
 }
 
 /// `DoClearSquare`.
@@ -886,69 +867,15 @@ pub(crate) fn tile_loop_road(c: &TileLoop<'_>, tile: TileIndex) {
     }
 }
 
-/// Actual record-return and enum-argument calls for every default native ABI.
-#[repr(C)]
-pub struct ABICalls {
-    pub foundation: extern "C" fn() -> FoundationSlope,
-    pub enums: extern "C" fn(
-        ClearGround,
-        RailGroundType,
-        Slope,
-        TrackBits,
-        crate::track_type::Track,
-        Foundation,
-        Roadside,
-        RoadBits,
-        RoadType,
-        crate::tree_map::TreeGround,
-        WaterClass,
-        crate::water::FloodingBehaviour,
-        DiagDirection,
-        LandscapeType,
-        crate::vehicle_type::VehicleType,
-    ) -> bool,
-}
-/// # Safety
-/// A complete immutable fixture table. Returned opaque handles are marker values
-/// for this ABI-only call; they are compared, never dereferenced or used by game services.
-#[cfg(feature = "native-test-support")]
-pub(crate) unsafe fn abi_calls(calls: *const ABICalls) -> u8 {
-    // SAFETY: Caller provides actual typed native functions for this fixture.
-    let c = unsafe { &*calls };
-    let foundation = (c.foundation)();
-    u8::from(
-        foundation.z == 123_456
-            && foundation.slope.to_underlying() == 234
-            && (c.enums)(
-                ClearGround::from_underlying(240),
-                RailGroundType::from_underlying(239),
-                Slope::from_underlying(238),
-                TrackBits::from_underlying(237),
-                crate::track_type::Track::from_underlying(227),
-                Foundation::from_underlying(228),
-                Roadside::from_underlying(229),
-                RoadBits::from_underlying(230),
-                RoadType::from_underlying(231),
-                crate::tree_map::TreeGround::from_underlying(232),
-                WaterClass::from_underlying(233),
-                crate::water::FloodingBehaviour::from_underlying(234),
-                DiagDirection::from_underlying(235),
-                LandscapeType::from_underlying(236),
-                crate::vehicle_type::VehicleType::from_underlying(226),
-            ),
-    )
-}
-
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDRoadGroundServices" ["landscape"] => RoadServices {
         town,
     };
-    "OpenTTDGroundABICalls" ["landscape"] => ABICalls {
-        foundation,
-        enums,
-    };
 }
+
+#[cfg(test)]
+mod clear_tests;
 
 #[cfg(test)]
 mod tests {

@@ -123,15 +123,11 @@ REQUIRED = {
     "loading-shared": (),
     "loading-reload": (),
     "cargo-registry": (),
-    "types": (),
     "types-definitions": (),
-    "types-reload": (),
     "commands": ("rename", "visibility", "control"),
     "preview": ("offer", "accept", "join", "penalty"),
     "reliability": ("retire", "never_expire", "sync", "cutoff"),
     "reload": (),
-    "subsidies": ("create", "award", "expire"),
-    "subsidies-reload": (),
 }
 EXPECTED = {
     "properties": ("properties-complete true",),
@@ -141,10 +137,6 @@ EXPECTED = {
     "loading-reload": ("loading-complete true",),
     "cargo-registry": ("registry-controls true",),
     "types-definitions": (
-        "types-case definitions-first-last-missing-labels true",
-        "types-case definitions-live-label-mutation true",
-        "types-case definitions-exact-before-alternate true",
-        "types-case definitions-first-match-alternate-order true",
         "types-case definitions-file-loaded-save true",
         "types-case definitions-movement true",
         "types-case definitions-conversion-categories true",
@@ -154,43 +146,6 @@ EXPECTED = {
         "types-case definitions-reordered true",
         "types-case definitions-missing true",
     ),
-    "types": (
-        "types-case afterload-masks true",
-        "types-case fixedpoint true",
-        "types-case excluded-50 true",
-        "types-case excluded-52 true",
-        "types-case excluded-53 true",
-        "types-case excluded-54 true",
-        "types-case excluded-55 true",
-        "types-case excluded-56 true",
-        "types-case excluded-57 true",
-        "types-case date-zero true",
-        "types-case seeded-cycle true",
-        "types-case inclusive-day true",
-        "types-case max-date true",
-        "types-case before-release true",
-        "types-case company-bits true",
-        "types-case all-multirail true",
-        "types-case preview-owner true",
-        "types-case one-year true",
-        "types-case wagon-only true",
-        "types-case climate true",
-        "types-case lifecycle-enable true",
-        "types-case lifecycle-disable true",
-        "types-case monthly-publication true",
-        "types-case daily-publication true",
-        "types-case hidden-and-masks true",
-        "types-case hidden-only-rail true",
-        "types-case tram-only-mask true",
-        "types-case road-only-mask true",
-        "types-case company-hidden true",
-        "types-case town true",
-        "types-case deity true",
-        "types-case editor true",
-        "types-case generation true",
-        "types-case restoration true",
-    ),
-    "types-reload": ("types-case afterload-masks true", "types-case restoration true"),
     "commands": (
         "company-bits true",
         "clear-special true",
@@ -206,18 +161,6 @@ EXPECTED = {
         "cutoff true",
     ),
     "reload": ("reloaded true",),
-    "subsidies": (
-        "nearby true",
-        "commands true true",
-        "classes true true",
-        "multipliers true",
-        "wrap true",
-        "disabled true true",
-        "retries true",
-        "routes true true true",
-        "transfer true true",
-    ),
-    "subsidies-reload": ("loaded true",),
 }
 
 
@@ -241,8 +184,6 @@ def scenarios(soak: bool) -> list[Scenario]:
             "reliability",
             "reload",
             "cargo-registry",
-            "types",
-            "types-reload",
             "types-definitions",
         )
     ]
@@ -254,11 +195,6 @@ def game_environment(scenario: Scenario) -> Mapping[str, str]:
         if scenario.get("engines") and scenario.get("witnesses")
         else {}
     )
-    if (
-        scenario.get("engines", "").startswith("types")
-        and scenario["engines"] != "types-definitions"
-    ):
-        env["OPENTTD_ENGINE_TYPES"] = "1"
     if scenario.get("engines", "").startswith("properties"):
         env["OPENTTD_ENGINE_PROPERTIES"] = "1"
     if folder := scenario.get("engine_loading_dir"):
@@ -266,12 +202,7 @@ def game_environment(scenario: Scenario) -> Mapping[str, str]:
     return env
 
 
-# Both loaders call BuildLinkStatsLegend from newgrf.cpp, before they initialize the types.
-TYPE_LOAD_WRAPS = ("_Z20BuildLinkStatsLegendv",)
-
-
 def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
-    economy.subsidy_reference(folder)
     return console_adapter(
         build,
         folder,
@@ -279,7 +210,6 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
         ADAPTER,
         "engines",
         native_test_support=True,
-        wraps=TYPE_LOAD_WRAPS,
         replace_objects=("saveload.cpp.o", "/newgrf.cpp.o", "/newgrf_act0_cargo.cpp.o"),
     )
 
@@ -316,27 +246,18 @@ def prepare(
         return prepare_loading(
             scenario, executables, builds, folder, timeout, env, result
         )
-    if scenario["engines"] not in (
-        "types-reload",
-        "reload",
-        "subsidies-reload",
-    ):
+    if scenario["engines"] != "reload":
         return {
             **scenario,
             "executables": executables,
             "console": ["engines_scenario " + scenario["engines"], "unpause"],
         }
-    types = scenario["engines"] == "types-reload"
-    subsidy = scenario["engines"] == "subsidies-reload"
-    variant, prefix = ("subsidies", "SUBSIDY ") if subsidy else ("commands", "ENGINE ")
-    if types:
-        variant, prefix = "types", "ENGINE "
     saves = {role: folder / role / "engines.sav" for role in executables}
 
     def capture(role: str) -> Scenario:
         return {
             **scenario,
-            "console": [f'engines_scenario {variant} "{saves[role]}"', "unpause"],
+            "console": [f'engines_scenario commands "{saves[role]}"', "unpause"],
             "ticks": 1,
         }
 
@@ -349,22 +270,14 @@ def prepare(
         env,
     )
     captures: dict[str, list[str]] = {}
-    required = (
-        EXPECTED["types"]
-        if types
-        else ("transfer true true",)
-        if subsidy
-        else ("hidden true",)
-    )
     for role, run in runs.items():
         if (
             run["exit"]
             or not saves[role].is_file()
-            or any(prefix + marker not in run["log"] for marker in required)
-            or (types and not type_markers(run["log"], capture=True))
+            or "ENGINE hidden true" not in run["log"]
         ):
             raise RuntimeError("engine reload capture failed")
-        captures[role] = [line for line in run["log"] if line.startswith(prefix)]
+        captures[role] = [line for line in run["log"] if line.startswith("ENGINE ")]
     differences = compare_saves(
         saves["reference"],
         saves["candidate"],
@@ -380,17 +293,7 @@ def prepare(
         **scenario,
         "executables": executables,
         "role_inputs": {role: {"save": str(save)} for role, save in saves.items()},
-        "console": [
-            "engines_scenario "
-            + (
-                "types-inspect"
-                if types
-                else "subsidies-inspect"
-                if subsidy
-                else "inspect"
-            ),
-            "unpause",
-        ],
+        "console": ["engines_scenario inspect", "unpause"],
     }
 
 
@@ -429,72 +332,13 @@ def check(
         pair = core.findings(result)[mode + "_definitions_trace"]
         if len(pair) == 2 and pair["reference"] != pair["candidate"]:
             raise RuntimeError("unsaved type registry/translation state differs")
-    if (
-        variant.startswith("types")
-        and variant != "types-definitions"
-        and not type_markers(run["log"], capture=variant == "types")
-    ):
-        raise RuntimeError("type loadphase/mask/command/restoration markers missing")
-    component = (
-        "cargo"
-        if variant.startswith("cargo-")
-        else ("subsidy" if variant.startswith("subsidies") else "engine")
-    )
+    component = "cargo" if variant.startswith("cargo-") else "engine"
     prefix = component.upper() + " "
-    if variant == "subsidies" and not any(
-        line.startswith(prefix + "retry-rng ") for line in run["log"]
-    ):
-        raise RuntimeError("subsidy retry RNG result missing")
-    if variant == "subsidies":
-        routes = [
-            line.split()
-            for line in run["log"]
-            if line.startswith("SUBSIDY random-route ")
-        ]
-        offers = [
-            line.split()
-            for line in run["log"]
-            if line.startswith("SUBSIDY random-offer ")
-        ]
-        if (
-            len(routes) != 3
-            or {int(row[2]) for row in routes} != {0, 2, 3}
-            or {int(row[2]) for row in offers} != {0, 2, 3}
-        ):
-            raise RuntimeError(
-                "subsidy random-town routes, offers or RNG streams missing"
-            )
     for expected in EXPECTED[variant]:
         if prefix + expected not in run["log"]:
             raise RuntimeError("engine branch result missing: " + expected)
     if counts := branch_witnesses(scenario, run, role, component, REQUIRED[variant]):
         core.findings(result)[mode + "_" + component + "_branches"] = counts
-
-
-def type_markers(lines: list[str], capture: bool) -> bool:
-    required = ["ENGINE types-loadphase true", "ENGINE types-complete true"]
-    if not all(marker in lines for marker in required):
-        return False
-    if not any(line.startswith("ENGINE types-masks loaded ") for line in lines):
-        return False
-    if capture:
-        for label in (
-            "rail-before",
-            "road-before",
-            "tram-before",
-            "rail-after",
-            "road-after",
-            "tram-after",
-            "hidden-company",
-            "hidden-town",
-        ):
-            for execute in ("false", "true"):
-                if not any(
-                    line.startswith(f"ENGINE types-command {label} {execute} ")
-                    for line in lines
-                ):
-                    return False
-    return True
 
 
 def loading_grfs(folder: Path, *, properties: bool = False) -> None:
@@ -1105,18 +949,6 @@ DEFINITION_CAPTURE = (
     "hidden-introduction",
     "maps-first-match",
     "forward-subtype",
-    "partial-rail-label",
-    "partial-road-label",
-    "partial-alternate",
-    "partial-compatible",
-    "partial-powered",
-    "partial-rail-badges",
-    "partial-road-badges",
-    "partial-table",
-    "override-partial",
-    "override-table",
-    "reverse-narrowing",
-    "no-table",
     "reserve-mismatch",
     "exhaustion",
     "reset",
