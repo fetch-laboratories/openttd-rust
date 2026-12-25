@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict, cast
 
-from .models import Difference, Stats
+from .models import Difference, Stats, empty_stats
 
 MASKS = {
     ("DATE", "id"): "random savegame id generated for every new game",
@@ -28,11 +28,6 @@ MASKS = {
     # measured round trip; the reference differs from itself here (#83).
     ("VEHS", "*/common/round_trip_time"): "uninitialized in the original",
 }
-
-# Known reference-vs-candidate divergences caused by existing ports, recorded by
-# their exact first divergence. Each names its bug issue; fix the port to remove
-# an entry, never widen it. Format: (scenario, chunk, field path) -> "#issue".
-KNOWN_FAILURES = {}
 
 
 class Corrupt(Exception):
@@ -300,26 +295,23 @@ def compare_chunk(
                 )
 
 
-def failure_key(
-    scenario: str, cid: str, element: str, field: str
-) -> tuple[str, str, str]:
-    """KNOWN_FAILURES key: the field path without indices, or the element for byte-level differences."""
-    return (
-        scenario,
-        cid,
-        re.sub(r"\[\d+\]", "", field) if field not in ("", "bytes") else element,
-    )
+def compare_pair(
+    saves: Mapping[str, Path], limit: int = 10, stats: Stats | None = None
+) -> list[Difference]:
+    """compare_saves() of the two roles' saves."""
+    return compare_saves(saves["reference"], saves["candidate"], limit, stats)
 
 
 def compare_saves(
-    ref_path: Path, cand_path: Path, scenario: str, limit: int, stats: Stats
+    ref_path: Path, cand_path: Path, limit: int = 10, stats: Stats | None = None
 ) -> list[Difference]:
-    """Return difference records; stops after `limit` differences not in KNOWN_FAILURES."""
+    """Return the first `limit` difference records, counting into any `stats`."""
+    if stats is None:
+        stats = empty_stats()
     ref_items = list(iter_chunks(ref_path.read_bytes(), ref_path.name))
     cand_items = list(iter_chunks(cand_path.read_bytes(), cand_path.name))
     ref, cand = Chunks(ref_items), Chunks(cand_items)
     records: list[Difference] = []
-    unknown = 0
     # The chunks keyed by ID compare equal whatever order the codec wrote them in, or
     # however often: the save's ordered list of IDs, duplicates included, does not.
     ref_order = [cid for cid, _ in ref_items]
@@ -338,21 +330,17 @@ def compare_saves(
             stats["chunks"] += 1
             diffs = compare_chunk(cid, ref[cid], cand[cid], stats)
         for element, field, ref_value, cand_value in diffs:
-            record: Difference = {
-                "snapshot": ref_path.name,
-                "chunk": cid,
-                "element": element,
-                "field": field,
-                "reference": repr(ref_value),
-                "candidate": repr(cand_value),
-            }
-            issue = KNOWN_FAILURES.get(failure_key(scenario, cid, element, field))
-            if issue:
-                record["issue"] = issue
-            else:
-                unknown += 1
-            records.append(record)
-            if unknown >= limit:
+            records.append(
+                {
+                    "snapshot": ref_path.name,
+                    "chunk": cid,
+                    "element": element,
+                    "field": field,
+                    "reference": repr(ref_value),
+                    "candidate": repr(cand_value),
+                }
+            )
+            if len(records) >= limit:
                 return records
     return records
 

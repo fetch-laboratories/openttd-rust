@@ -925,13 +925,7 @@ def prepare_definitions(
             or "INDUSTRY-DEFINITIONS complete true" not in run["log"]
         ):
             raise RuntimeError("industry capture failed: " + role)
-    differences = core.compare_saves(
-        saves["reference"],
-        saves["candidate"],
-        scenario["name"],
-        10,
-        core.empty_stats(),
-    )
+    differences = core.compare_pair(saves)
     if differences or captures["reference"]["log"] != captures["candidate"]["log"]:
         result["differences"].extend(differences)
         raise RuntimeError("industry captures differ")

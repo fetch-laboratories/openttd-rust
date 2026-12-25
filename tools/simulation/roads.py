@@ -1038,9 +1038,7 @@ def prepare_commands(
         if run["exit"] or not run["snapshots"]:
             raise RuntimeError("road command reload capture failed")
         saves[role] = run["snapshots"][-1]
-    if core.compare_saves(
-        saves["reference"], saves["candidate"], scenario["name"], 20, result["stats"]
-    ):
+    if core.compare_pair(saves, limit=20, stats=result["stats"]):
         raise RuntimeError("road command reload input differs")
     return {
         **prepared,

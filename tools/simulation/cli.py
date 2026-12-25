@@ -23,7 +23,7 @@ from .registry import (
     scenario_list,
     scenario_modules,
 )
-from .savegame import KNOWN_FAILURES, MASKS
+from .savegame import MASKS
 from .scenario_runner import run_scenario
 
 
@@ -532,9 +532,6 @@ def run_simulation(
         "candidate_commit": candidate_commit,
         "candidate_status": candidate_status,
         "masks": {":".join(key): reason for key, reason in MASKS.items()},
-        "known_failures": {
-            ":".join(key): issue for key, issue in KNOWN_FAILURES.items()
-        },
         "sanitizers": sanitizer_summary(results) if migration.SANITIZE else None,
         "masked_differences": {
             key: sum(r["stats"]["masked"].get(key, 0) for r in results)
@@ -568,13 +565,10 @@ def run_options(
 
 def print_result(result: Mapping[str, Any], args: argparse.Namespace) -> None:
     status = "ok  " if result["passed"] else "FAIL"
-    known = (
-        f", {len(result['known_failures'])} known" if result["known_failures"] else ""
-    )
     speed = speed_summary(result, args.pass_count)
     print(
         f"{status} {result['scenario']}: {result['snapshots']} snapshots, "
-        f"{result['stats']['chunks']} chunks, {result['stats']['elements']} elements{known}{speed}",
+        f"{result['stats']['chunks']} chunks, {result['stats']['elements']} elements{speed}",
         flush=True,
     )
     if stop := result.get("reference_stop"):

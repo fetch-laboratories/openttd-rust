@@ -97,19 +97,12 @@ def negative_probes(source: Path, folder: Path, main: int) -> list[str]:
         changed = folder / f"negative-{field}.sav"
         key = f"disaster[0]/{field}"
         patch(source, changed, {"VEHS": {main: {key: observed[field] ^ 1}}})
-        differences = core.compare_saves(
-            baseline,
-            changed,
-            "disaster-negative",
-            2,
-            core.empty_stats(),
-        )
+        differences = core.compare_saves(baseline, changed, limit=2)
         if (
             len(differences) != 1
             or differences[0]["chunk"] != "VEHS"
             or differences[0]["element"] != str(main)
             or differences[0]["field"] != key
-            or "issue" in differences[0]
         ):
             raise RuntimeError(f"semantic decoder hid private disaster field {field}")
         checked.append(field)

@@ -1040,9 +1040,7 @@ def check(
         result["problems"].append(f"{mode}: oldloader lines differ")
     if title_rows(reference) != title_rows(run_dir):
         result["problems"].append(f"{mode}: list_saves rows differ")
-    for difference in core.compare_saves(
-        other, upgraded, scenario["name"], 10, core.empty_stats()
-    ):
+    for difference in core.compare_saves(other, upgraded):
         result["differences"].append(
             {**difference, "snapshot": f"{mode}/{UPGRADED}.sav"}
         )

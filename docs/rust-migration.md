@@ -84,8 +84,8 @@ Real `.local/` dirs live on the SSD: write no `/mnt/storage` paths and do not re
 
 `python3 tools/migration.py simulate` runs `tools/simulate.py` (`--list`, `--instructions`, `--threaded`, `--multiplayer`, `--pass-count`).
 
-- Put scenarios/hooks in `tools/simulation/` (`registry.py`). Log known divergences in `KNOWN_FAILURES`, not new `MASKS`.
-- Run `python3 tools/harness_inventory.py --write` after changing scenarios, cases, `MASKS`, or `KNOWN_FAILURES`; also `python3 tools/run-comparisons.py --record` for comparison cases.
+- Put scenarios/hooks in `tools/simulation/` (`registry.py`). A known divergence fails until fixed: give it an [issue](porting.md), never a new `MASKS` entry.
+- Run `python3 tools/harness_inventory.py --write` after changing scenarios, cases, or `MASKS`; also `python3 tools/run-comparisons.py --record` for comparison cases.
 - Inputs/saves: [community-ai](../migration/community-ai/README.md), [evidence](porting.md#evidence), [saves](../migration/saves/README.md). See [speed](speed.md), [deep checks](deep-checks.md).
 
 ## Platform linkage

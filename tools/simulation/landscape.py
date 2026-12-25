@@ -189,13 +189,7 @@ def prepare(
                 or not any(line.startswith("LANDSCAPE final ") for line in run["log"])
             ):
                 raise RuntimeError("landscape reload setup failed")
-        if core.compare_saves(
-            saves["reference"],
-            saves["candidate"],
-            scenario["name"],
-            10,
-            core.empty_stats(),
-        ):
+        if core.compare_pair(saves):
             raise RuntimeError("landscape reload setup differs")
         return {
             **scenario,

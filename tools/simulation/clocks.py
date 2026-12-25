@@ -224,13 +224,7 @@ def prepare(
             or "CLOCK saved-fractions true" not in traces[role]
         ):
             raise RuntimeError(f"{role}: clock capture failed")
-    differences = core.compare_saves(
-        saves["reference"],
-        saves["candidate"],
-        scenario["name"],
-        10,
-        core.empty_stats(),
-    )
+    differences = core.compare_pair(saves)
     if differences or traces["reference"] != traces["candidate"]:
         raise RuntimeError("clock capture state or trace differs")
     result["clocks_capture"] = traces

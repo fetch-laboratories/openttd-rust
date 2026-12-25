@@ -464,7 +464,7 @@ def compare(result: Result) -> None:
         saves = [Path(s.directory) / side / "save/stop.sav" for s in result.sessions]
         stats: Stats = empty_stats()
         # Network clients omit AI configuration; equivalent roles compare AIPL too.
-        result.differences.extend(core.compare_saves(*saves, NAME, 20, stats))
+        result.differences.extend(core.compare_saves(*saves, limit=20, stats=stats))
         result.comparisons[side] = stats
     result.passed = not result.problems and not result.differences
 

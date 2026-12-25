@@ -677,7 +677,6 @@
   "GLOG:action/revision/revision.text",
   "VEHS:*/common/round_trip_time"
  ],
- "known_failures": {},
  "native_sources": [
   "src/tests/abi_layout.hpp",
   "src/tests/alternating_iterator.cpp",

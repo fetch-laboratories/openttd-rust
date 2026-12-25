@@ -723,9 +723,7 @@ def prepare(
         ]
         if not all(saved[role][1:]):
             raise RuntimeError("resolver save has empty random/trigger state")
-    differences = core.compare_saves(
-        saves["reference"], saves["candidate"], scenario["name"], 20, result["stats"]
-    )
+    differences = core.compare_pair(saves, limit=20, stats=result["stats"])
     if differences or resolver_lines(runs["reference"]) != resolver_lines(
         runs["candidate"]
     ):

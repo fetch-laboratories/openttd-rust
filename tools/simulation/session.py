@@ -181,7 +181,7 @@ def compare_state(folder: Path, mode: str, state: str, name: str) -> None:
     ]
     if not all(path.is_file() for path in paths):
         raise RuntimeError(f"{mode}: missing {state} session save")
-    differences = core.compare_saves(*paths, name, 10**6, core.empty_stats())
+    differences = core.compare_saves(*paths, limit=10**6)
     if state == old_saves.SESSION_LOAD:
         differences = old_saves.without_unset_engine_index(differences)
     if differences:

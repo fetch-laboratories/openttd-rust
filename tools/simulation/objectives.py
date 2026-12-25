@@ -102,13 +102,7 @@ def prepare(
         env,
     )
     traces = {role: observations(run) for role, run in captures.items()}
-    differences = core.compare_saves(
-        saves["reference"],
-        saves["candidate"],
-        scenario["name"],
-        10,
-        core.empty_stats(),
-    )
+    differences = core.compare_pair(saves)
     if traces["reference"] != traces["candidate"] or differences:
         raise RuntimeError("objectives production results, events or save state differ")
     # Keep the independently executed original trace for #736's capture-before-retirement.

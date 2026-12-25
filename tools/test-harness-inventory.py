@@ -20,10 +20,6 @@ RECORDED = hi.load((ROOT / hi.INVENTORY).read_text())
 TREE, UNREAD = hi.tree_inventory()
 
 
-def open_issues(number: int) -> str:
-    return "open" if number == 1 else "closed"
-
-
 def retired_files_absent() -> "contextlib.AbstractContextManager[object]":
     """Check retirements against an empty root, as after the files are deleted."""
     stack = contextlib.ExitStack()
@@ -49,7 +45,7 @@ class InventoryTests(unittest.TestCase):
 
     def errors(self, base: hi.Inventory | None = None) -> list[str]:
         expected = hi.registered_inventory(self.recorded, self.tree)
-        return hi.errors(self.tree, expected, base or RECORDED, open_issues)
+        return hi.errors(self.tree, expected, base or RECORDED)
 
     def test_unchanged_tree_matches_its_inventory(self) -> None:
         self.assertEqual(self.errors(), [])
@@ -162,15 +158,6 @@ class InventoryTests(unittest.TestCase):
                             hi.load(inventory.read_text())["comparisons"],
                             {driver: [line]},
                         )
-
-    def test_new_known_failure_names_an_open_issue(self) -> None:
-        for issue, message in (("#1", None), ("#2", "open issue"), ("x", "open")):
-            failures = {"play:VEHS:x": issue}
-            self.tree["known_failures"] = self.recorded["known_failures"] = failures
-            found = " ".join(self.errors())
-            self.assertRegex(found, message) if message else self.assertEqual(found, "")
-        self.recorded["known_failures"] = {}
-        self.assertIn("KNOWN_FAILURES differs", " ".join(self.errors()))
 
     def test_scenario_key_no_tool_reads_fails(self) -> None:
         scenario = {"name": "a", "check_signs": True, "chekc_signs": True}

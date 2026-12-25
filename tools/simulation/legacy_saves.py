@@ -309,9 +309,7 @@ def check(
     reference = upgraded({**run, "dir": run["dir"].parent / "reference"})
     if reference is None:
         return
-    for difference in core.compare_saves(
-        reference, path, scenario["name"], 10, core.empty_stats()
-    ):
+    for difference in core.compare_saves(reference, path):
         result["differences"].append(
             {**difference, "snapshot": f"{mode}/{UPGRADED}.sav"}
         )
