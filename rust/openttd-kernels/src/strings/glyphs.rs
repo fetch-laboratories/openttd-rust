@@ -363,7 +363,7 @@ pub unsafe extern "C" fn openttd_rust_missing_glyphs_find(
     unsafe { *searcher }.find_missing_glyphs().into()
 }
 
-#[cfg(all(test, not(feature = "harfbuzz")))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::fontcache::spritefontcache::set_unicode_glyph;
@@ -397,7 +397,9 @@ mod tests {
 
         set_right_to_left();
         check_for_missing_glyphs(None);
-        assert_eq!(messages(), [(WarningLevel::WL_ERROR.to_underlying(), true)]);
+        let warned = !cfg!(feature = "harfbuzz");
+        let warning = (WarningLevel::WL_ERROR.to_underlying(), true);
+        assert_eq!(messages(), Vec::from_iter(warned.then_some(warning)));
 
         // A glyph that no font has gives the other message, and that one alone.
         install_strings(&[(StringID::from_base(1), b"b".to_vec())]);
