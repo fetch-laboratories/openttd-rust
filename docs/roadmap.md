@@ -64,7 +64,7 @@ Execution order: phase 2, then phases 4, 5, 6 ([goal and phases](planning.md#goa
 | ---: | --- | --- | --- | --- |
 | 1 | Phase 2: storage (#716) | Rust owns every simulation pool and the map. The recount is done and every line left has an owner. Left: two slots that still reach a record or a shell member through C++ (`hide_filling_percent`, #1404; `LinkGraphJob::thread`, #1502), and the memory check, whose form waits for the user ([action 2](#phases)) (`COMMAND_SOURCE` stays in `stations.py` until phase 5) | Rust owns every simulation pool and the map (the three network pools are phase 5's); no field of a pool or the map that Rust uses is behind a native service. State with a phase 4 owner (settings, `_random`, timers, signs) does not count, nor do the sprites and viewport bounds that phase 5's drawing writes (#1447) | **Current** |
 | 2 | Phase 4: support | ~24,000 lines (support, graphics/viewport, the settings chunks with the save codec's last C++, `openttd.cpp` startup) | Per [planning](planning.md#goal-and-phases) | Begun beside phase 2; plan: [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393), 36,335 lines with the bundled JSON's users and the leaves of phase 2 |
-| 3 | Phase 5: GUI, drawing, networking, platform | 99,459 lines in 25 owners and 75 PRs, the leaves of phases 2 and 4 included | Per [planning](planning.md#goal-and-phases) | Planned: [#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505). #1506 and #1520 wait on nothing; phase 4's ready items keep precedence |
+| 3 | Phase 5: GUI, drawing, networking, platform | 99,459 lines in 25 owners and 75 PRs, the leaves of phases 2 and 4 included | Per [planning](planning.md#goal-and-phases) | Planned: [#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505). #1506 has merged, #1501 PR 1a runs and #1520 is ready; phase 4's ready items keep precedence |
 | 4 | Phase 6: Squirrel & final retirement | Squirrel with about 7,500 lines of script declarations and VM shims; remaining glue and tests | Zero C++; native candidate targets removed ([ADR 0001](adr/0001-full-rust-rewrite.md)) | Plan when next |
 
 Root's first actions:
@@ -87,7 +87,7 @@ Planned and reviewed, waiting only for a slot:
 Planned and reviewed, waiting on open ports:
 - **#1321 PR 2** (setting descriptors and tables, `OPTS`, `PATS`; about 7,800, for a lead and two partners), once PR 1b and #1402 PR 1 have merged. #1399 PR 2, #1406 and #1321 PR 3 wait for it.
 
-Running beside the ports, without a slot: **#1506** (phase 5's input-driven comparison of windows, a tools PR of about 1,950 lines). It also observes text, sprites and the cursor for #1402 to #1404, so it is wanted before #1403. The window descriptor table moved to #1507.
+**Windows are observed** since merge 364 (#1506): the `gui-*` scenarios drive both games with the same input and compare every frame, command and configuration file. A PR of the drawing chain (#1402 PR 2, #1403, #1404) runs them and adds steps for what it changes.
 
 Behind them, as [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393)'s table says: #1403 (drawing primitives), #1404 (viewport), #1405 (screenshots), #1406 (save codec), #1320 and #1321.
 
