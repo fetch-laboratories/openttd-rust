@@ -68,7 +68,7 @@ Execution order: phase 2, then phases 4, 5, 6 ([goal and phases](planning.md#goa
 | 4 | Phase 6: Squirrel & final retirement | Squirrel with about 7,500 lines of script declarations and VM shims; remaining glue and tests | Zero C++; native candidate targets removed ([ADR 0001](adr/0001-full-rust-rewrite.md)) | Plan when next |
 
 Root's first actions:
-1. Carry the open PRs of the [resume checkpoint](#resume-checkpoint) to their merges, #1446 (#1445) first; then, once the hold is lifted, the [ready queue](#ready-queue) in its order.
+1. Carry the open PRs of the [resume checkpoint](#resume-checkpoint) to their merges; then, once the hold is lifted, the [ready queue](#ready-queue) in its order.
 2. Finish phase 2: #1351 PR 2, #1436 and #1437, and the open fixture PRs. For the exit, recount, give the simulation lines and tables that pass to phase 5 (about 13,500 and 11,100) named owners, and only then run the all-member deep check ([deep checks](deep-checks.md#policy)). First run `simulate --sanitize` on the 17 scenarios added since merge 210: they have never run sanitized, and `crash-log-survey` aborts its games on purpose.
 3. Dispatch phase 4's owners in the order of [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393) into the slots phase 2 leaves free.
 
@@ -81,20 +81,18 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)); open PRs 
 Planned and reviewed, waiting on nothing but the hold, in this order:
 1. **#1437 PR 1** (airport state machines; about 4,500 changed lines).
 2. **#1397 PR 1** (language compiler; 3,500 to 4,200). Its first commits go to #1396 PR 1, which leads to #1402. #1433 makes the same move of `control_codes.rs`; the one that queues second resolves it.
+3. **#1395 PR 2**, then **PR 3** behind it (the other blitters; 4,000 to 4,500 and 5,000 to 5,800).
 
 Planned and reviewed, waiting on open PRs:
-1. **#1351 PR 2** (the old loader's tables with no pool, and `PersistentStorage`; about 3,900 changed lines), once #1416 has merged. #1432 shares the most files with it and goes first.
-2. **#1436** (rail and road type tables; 4,300 to 5,000), once #1416, #1420 and #1426 have merged.
+1. **#1351 PR 2** (the old loader's tables with no pool, and `PersistentStorage`; about 3,900 changed lines), once #1432, which shares the most files with it, has merged.
+2. **#1436** (rail and road type tables; 4,300 to 5,000), once #1420 and #1426 have merged.
 3. **#1321 PR 1a** (game settings; about 4,400), once #1420 and #1432 have merged, in a gap between ports: it overlaps most of them. It heads the settings chain (#1321, #1406, #1400 PR 2).
 4. **#1347 PR 2** (signatures, social plugins and town data; 3,500 to 4,500 changed lines, deletes 14,478 bundled lines), once #1422 is in review and #1420 has merged.
-5. **#1395 PRs 2 and 3** (the other blitters; 4,000 to 4,500 and 5,000 to 5,800), one after the other behind PR 1 (#1431).
 
 To plan, in this order; unreviewed drafts are comments on the issues:
-1. **#1437 PR 2** (the last pool services and `_current_company`), once #1416, #1420 and #1426 have merged: with #1436 and PR 1, phase 2 cannot exit without it.
+1. **#1437 PR 2** (the last pool services and `_current_company`), once #1420 and #1426 have merged: with #1436 and PR 1, phase 2 cannot exit without it.
 2. **#1394 PRs 2 and 3** (base media, file lists), once #1422 is in review; then **#1400 PR 1** and **#1399 PR 1**, which nothing early waits on.
 3. **#1321 PR 1b** (client settings, about 2,000), behind PR 1a.
-
-Tools: **#1445** (retry pinned downloads, PR #1446) merges before anything else, because the fault removes finished PRs from the queue.
 
 Behind them, as [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393)'s table says: #1401 (sprites), #1402 (fonts), #1403 (drawing primitives), #1404 (viewport), #1405 (screenshots), #1406 (save codec), #1320 and #1321.
 
@@ -132,16 +130,13 @@ A session is running and an agent holds each PR below. Their state is as the ses
 
 | PR | State | Next action |
 | --- | --- | --- |
-| #1428 (test fix, #1425) | Everything passed; removed twice by a failed download (#1445) | Once #1446 has merged: `enqueue --override` with `--retry` naming both runs, [as the PR says](https://github.com/fetch-laboratories/openttd-rust/pull/1428#issuecomment-8051228380) |
-| #1416 (#635 PR 6) | Build, CTest and 9 of 10 scenarios passed; two rounds used | Town-founding scenarios, last round, preflight, `native`, queue |
 | #1420 (#565 PR 3) | Build passed; two rounds used | Base update after the four above, then the [animation test](https://github.com/fetch-laboratories/openttd-rust/pull/1420#issuecomment-8045660990) and the four failing checks (scenarios `generate-heightmap-and-cancellation` and `engines-types-definitions`, Python complexity, new residue), last round, preflight, `native` |
 | #1426 (#634 PR 5) | Build, CTest and ten scenarios passed; first review's fixes are in | Put the three defects back to prove the new tests, compile the consoles; base update after #1416 and #1420; re-check, preflight, `native` |
 | #1422 (#1394 PR 1a) | Build passed; the 17 direct cases match | Base update after #1418 and #1428; console adapters, the scenario, rewrite the PR body, first reviews |
 | #1433 (#1394 PR 1b), on #1422 | Unfinished; its C++ has not been compiled | Compile the C++, write the tests and the scenario; take #1422 again only once it is queued ([taking a PR ahead](workflow.md#integration)) |
-| #1431 (#1395 PR 1) | Written; pixel tests pass; never built | Base update after #1418, then its first native build, scenarios, console adapters, first reviews |
 | #1432 (#1398), on #1418 | Unfinished; the Rust side does not compile yet | `cargo check`, then the C++ side, tests and scenarios |
 
-These seven ports fill the seven [slots](team.md#slots).
+These five ports hold five of the seven [slots](team.md#slots); the hold keeps the others empty.
 
 | Work | State | Next action |
 | --- | --- | --- |
@@ -151,4 +146,4 @@ These seven ports fill the seven [slots](team.md#slots).
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes):
 - Speed & stocktake: `.local/stocktake-311/`, `.local/stocktake-299/`, `.local/stocktake-287/`, `.local/stocktake-275/`, `.local/stocktake-263/`, `.local/worktrees/root-stocktake-255`, `.local/stocktake-255/`, `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`, `.local/integration-records/`.
 - Phase & steering evidence: `.local/phase2-plan/`, `.local/phase3-plan/`, `.local/steering-44/`, `.local/steering-46/`, `.local/steering-47/`, `.local/retained-network-693`.
-- Finished builds of open PRs, which housekeeping would reclaim after two idle hours: `t3-fef9a0c7-5cc89aa70defcf4a` (#1416), `t3-c40c82e8-cfcd966bb57e5afd` (#1420), `t3-d6f248d9-c18702163847da4a` (#1426), `t3-b0e097e8-87dbaabfa379f232` (#1422), `t3-c7d84c6d-dd510acb0b02dff0` (#1431).
+- Finished builds of open PRs, which housekeeping would reclaim after two idle hours: `t3-c40c82e8-cfcd966bb57e5afd` (#1420), `t3-d6f248d9-c18702163847da4a` (#1426), `t3-b0e097e8-87dbaabfa379f232` (#1422).
