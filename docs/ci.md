@@ -54,7 +54,7 @@ A group whose PR contains commits of another unmerged PR waits, in the growth st
 ## Protected pushes
 
 - [Docs-only](workflow.md#change-types) pushes skip builds; Quick runs.
-- Pushes whose non-docs tree passed Full only refresh caches. With `CI_QUEUE_SAVES_CACHES`, the queue saves native/Windows caches under the group commit and confirms each save with a named step that `ci-policy.yml` reads, so a push of that commit starts no paid runner. A save it did not confirm is looked up on the paid runner and rebuilt if absent. Free runners always refresh.
+- Pushes whose non-docs tree passed Full only refresh caches. With `CI_QUEUE_SAVES_CACHES`, the queue saves native/Windows caches under the group commit and confirms each save with a named step that `ci-policy.yml` reads, so a push of that commit starts no paid runner. After a save it did not confirm, the paid job runs: native refreshes its caches unless it finds the entry, and Windows runs its cache-only build. Free runners always refresh.
 
 ## Runners and variables
 
