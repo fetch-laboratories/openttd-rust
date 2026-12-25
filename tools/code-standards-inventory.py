@@ -19,12 +19,7 @@ At a revision (default HEAD) it counts, over rust/openttd-kernels/src:
 - literal sites that stand for a named value;
 - Rust functions with more than seven parameters, as FFI exports, commands
   (taking the command's `flags`, as `u16` or `DoCommandFlags`) and helpers (#874), outside test code
-  and `#[cfg(test)]` modules;
-- over every Rust file under rust/, #892's assertion macros (`debug_assert*!`,
-  `assert*!`, `unreachable!`) outside test code, comments and literals, as
-  runtime sites (`assertion macro`) and sites in a `const` item's initialiser
-  or an inline `const` block (`const assertion`), on a line of their own
-  before the comment pairing.
+  and `#[cfg(test)]` modules.
 
 With file paths it prints those files' residue instead of the totals, including
 the residue classes (#901): calls to `*_raw` adapters and
@@ -750,7 +745,7 @@ def type_sites(path: str, source: str) -> list[Site]:
         return []
     data = source.encode()
     root = PARSERS["rust"].parse(data).root_node
-    code = assertion_code(data, root)
+    code = production_code(data, root)
     shims = [
         range(parameters.start_byte, parameters.end_byte)
         for node in walk(root)
@@ -900,17 +895,10 @@ def long_functions(path: str, source: str) -> list[Site]:
     return found
 
 
-# #892's assertion macros, by class; a macro name must be followed by `!` and a
-# delimiter, so `assert != x`, `prefix_assert!` and `assert_matches!` are not sites.
-ASSERTION = re.compile(
-    r"(?<!\w)(debug_assert(?:_eq|_ne)?|assert(?:_eq|_ne)?|unreachable)\s*!\s*[(\[{]"
-)
-ASSERTION_CLASSES = ("debug_assert", "assert", "unreachable")
 LITERAL_NODES = ("string_literal", "raw_string_literal", "char_literal")
-CONST_ITEM = re.compile(r"\bconst\s+\$?\w+\s*:")
 
 
-def assertion_code(data: bytes, root: Node) -> str:
+def production_code(data: bytes, root: Node) -> str:
     """The file's text with comments, literals and test items blanked, decoded
     byte for byte so that string offsets are the parser's byte offsets."""
     code = bytearray(data)
@@ -926,122 +914,6 @@ def assertion_code(data: bytes, root: Node) -> str:
 
     visit(root)
     return code.decode("latin-1")
-
-
-def contexts(root: Node, code: str) -> list[tuple[int, int, bool]]:
-    """The spans that decide a site's class, as (start, end, compile time): each
-    parsed `const` item's value, inline `const` block and function, and in a
-    `macro_rules!` body, where the parser gives only tokens, the `const`
-    initialisers of the token scan."""
-    spans = []
-    for node in walk(root):
-        value = node.child_by_field_name("value")
-        if node.type == "const_item" and value is not None:
-            spans.append((value.start_byte, value.end_byte, True))
-        elif node.type == "const_block":
-            spans.append((node.start_byte, node.end_byte, True))
-        elif node.type == "function_item":
-            spans.append((node.start_byte, node.end_byte, False))
-        elif node.type == "macro_definition":
-            start = node.start_byte
-            body = code[start : node.end_byte]
-            spans += [(start + a, start + b, True) for a, b in const_spans(body)]
-    return spans
-
-
-def compile_time(spans: list[tuple[int, int, bool]], offset: int) -> bool:
-    """Whether the innermost span around offset is a `const` initialiser."""
-    around = [span for span in spans if span[0] <= offset < span[1]]
-    return min(around, key=lambda s: s[1] - s[0], default=(0, 0, False))[2]
-
-
-def assignment(code: str, index: int) -> bool:
-    """A lone `=`, not part of `==`, `=>`, `<=`, `>=` or `!=`."""
-    return code[index - 1] not in "=!<>" and code[index + 1 : index + 2] not in "=>"
-
-
-def initialiser_start(code: str, start: int) -> int | None:
-    """The `=` of a `const NAME: TYPE = ...;` whose type starts at start, or None
-    for a declaration without one (a trait's `const X: u8;`)."""
-    depth = 0
-    for index in range(start, len(code)):
-        char = code[index]
-        if char == "=" and depth == 0 and assignment(code, index):
-            return index
-        if (char == ";" and depth == 0) or (char == "{" and depth == 0):
-            return None
-        depth += (char in "([{") - (char in ")]}")
-        if depth < 0:
-            return None
-    return None
-
-
-def initialiser(code: str, start: int) -> tuple[int, int] | None:
-    """The span of the initialiser of a `const` item whose type starts at start,
-    up to its `;` or the bracket that closes around it."""
-    begin = initialiser_start(code, start)
-    if begin is None:
-        return None
-    depth = 0
-    for index in range(begin, len(code)):
-        depth += (code[index] in "([{") - (code[index] in ")]}")
-        if depth < 0 or (code[index] == ";" and depth == 0):
-            return begin, index
-    return begin, len(code)
-
-
-def const_spans(code: str) -> list[tuple[int, int]]:
-    """Initialisers of `const` items in a macro body's tokens; a generic
-    `<const N: usize>` parameter and a `const fn` are not items with one."""
-    spans = []
-    for match in CONST_ITEM.finditer(code):
-        if code[: match.start()].rstrip()[-1:] in ("<", ","):
-            continue
-        if (span := initialiser(code, match.end())) is not None:
-            spans.append(span)
-    return spans
-
-
-def assertion_sites(path: str, source: str) -> list[Site]:
-    """#892's sites of one non-test file: `assertion macro` at run time, or
-    `const assertion` inside a `const` item's initialiser or an inline `const`
-    block, the original's `static_assert`."""
-    if test_path(path):
-        return []
-    data = source.encode()
-    root = PARSERS["rust"].parse(data).root_node
-    blanked = assertion_code(data, root)
-    spans = contexts(root, blanked)
-    # Names match in decoded text, where a UTF-8 identifier stays one word; the
-    # class reads the span at the match's byte offset.
-    code = blanked.encode("latin-1").decode()
-    sites = []
-    for match in ASSERTION.finditer(code):
-        offset = len(code[: match.start()].encode())
-        kind = "const assertion" if compile_time(spans, offset) else "assertion macro"
-        line = code.count("\n", 0, match.start()) + 1
-        sites.append(Site(path, line, kind, f"{match[1]}!"))
-    return sites
-
-
-def assertion_class(site: Site) -> str:
-    name = site.detail.removesuffix("!")
-    return next(c for c in ASSERTION_CLASSES if name.startswith(c))
-
-
-def assertion_line(revision: str, sites: list[Site]) -> str:
-    runtime = [s for s in sites if s.kind == "assertion macro"]
-    compile_time = [s for s in sites if s.kind == "const assertion"]
-    classes = ", ".join(
-        f"{sum(assertion_class(s) == c for s in runtime)} {c}"
-        for c in ASSERTION_CLASSES
-    )
-    return (
-        f"Assertion macros at {revision} (#892): {len(runtime)} runtime sites in "
-        f"{len({s.path for s in runtime})} files ({classes}), "
-        f"{len(compile_time)} const assertions, {len(sites)} in "
-        f"{len({s.path for s in sites})} files together"
-    )
 
 
 # Residue classes the gate checks in every Rust file of the crate (#901, #1221), keyed by identifier, never by line.
@@ -1745,7 +1617,6 @@ class Measure:
     sites: list[Site]
     long: list[Site]
     listed: list[Site]
-    assertions: list[Site]
     missing: list[Site]
 
     def rows(self) -> list[Site]:
@@ -1754,7 +1625,7 @@ class Measure:
             Site(s.path, s.line, f"long {s.kind}", s.detail, s.key, s.amount)
             for s in self.long
         ]
-        return [*self.missing, *self.sites, *long, *self.listed, *self.assertions]
+        return [*self.missing, *self.sites, *long, *self.listed]
 
 
 def rust_sources(revision: str) -> dict[str, str]:
@@ -1872,8 +1743,8 @@ def measure(
 ) -> Measure:
     """The inventory of selected files (None for the whole tree) at revision.
 
-    Shown, it prints each named file's rows as they are found and the
-    assertion line before the slow comment pairing.
+    Shown, it prints each named file's rows as they are found, before the slow
+    comment pairing.
     """
     rust = {path: source for path, source in tree.items() if is_crate_source(path)}
     measured = [path for path in sorted(rust) if selected is None or path in selected]
@@ -1896,21 +1767,11 @@ def measure(
             listed.append(site)
             if rows:
                 show_row(site)
-    assertions = [
-        site
-        for path in sorted(tree)
-        if (selected is None or path in selected) and path not in tests
-        for site in assertion_sites(path, tree[path])
-    ]
-    if shown:
-        for site in assertions if rows else []:
-            show_row(site)
-        print(assertion_line(revision, assertions), flush=True)
     pairs, missing = missing_rows(revision, selected, tests)
     if rows:
         for site in missing:
             show_row(site)
-    return Measure(revision, pairs, sites, long, listed, assertions, missing)
+    return Measure(revision, pairs, sites, long, listed, missing)
 
 
 def totals_line(found: Measure) -> str:
@@ -1951,8 +1812,6 @@ COMPARED = (
     "unsuffixed adapter",
     "hand-built flag bit",
     "integer flag set",
-    "assertion macro",
-    "const assertion",
     "unsafe_code allow over safe items",
     "unsafe_code allow on a safe item",
 )
