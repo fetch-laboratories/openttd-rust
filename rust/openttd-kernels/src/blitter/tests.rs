@@ -5,13 +5,13 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The registry's rules, and every ported blitter against the original's pixels and encoded
+//! The registry's rules, and every blitter against the original's pixels and encoded
 //! sprites (`oracle.txt`). The inputs are those of `tools/oracle-recipes/blitters.patch`, in the
 //! same order.
 
 use super::*;
 use crate::game_state::GameState;
-use crate::gfx_type::Colour;
+use crate::gfx_type::{PALETTE_ANIM_SIZE, PALETTE_ANIM_START};
 use crate::oracle;
 use crate::spriteloader::{self, CommonPixel, SpriteCollMap, SpriteComponent, SpriteComponents};
 use crate::zoom_func::un_scale_by_zoom;
@@ -50,11 +50,14 @@ static TABLE: GameState<Services> = GameState::new(Services {
     cur_palette: CUR_PALETTE.get(),
     get_anim_buffer: driver_anim_buffer,
     get_non_sprite: recolour_sprite,
+    make_dirty,
     screen: SCREEN.get(),
     screen_disable_anim: SCREEN_DISABLE_ANIM.as_ptr(),
     settings: SETTINGS.get(),
     ..Services::TEST_TABLE
 });
+/// The areas that the blitter asked the driver to redraw.
+static DIRTY: GameState<String> = GameState::new(String::new());
 static RECOLOUR: GameState<[u8; 257]> = GameState::new([0; 257]);
 
 /// The recolour sprite of a palette: 256 colours after the first byte.
@@ -75,7 +78,7 @@ extern "C" fn recolour_sprite(sprite: PaletteID, sprite_type: SpriteType) -> *co
 /// The stand-ins of the state outside the blitters. Each test has a process of its own, and no
 /// reference to one outlives the statement that asks for it.
 mod native {
-    use super::{ANIM, CUR_PALETTE, Palette, SCREEN};
+    use super::{ANIM, CUR_PALETTE, DIRTY, DrawPixelInfo, Palette, SCREEN};
 
     #[expect(unsafe_code, reason = "one test at a time uses the static")]
     pub(super) fn anim() -> &'static mut Vec<u8> {
@@ -88,9 +91,14 @@ mod native {
         unsafe { &mut *CUR_PALETTE.get() }
     }
     #[expect(unsafe_code, reason = "one test at a time uses the static")]
-    pub(super) fn set_screen(pixels: &mut [u8]) {
+    pub(super) fn dirty() -> &'static mut String {
         // SAFETY: The module's contract.
-        unsafe { (*SCREEN.get()).dst_ptr = pixels.as_mut_ptr().cast() };
+        unsafe { &mut *DIRTY.get() }
+    }
+    #[expect(unsafe_code, reason = "one test at a time uses the static")]
+    pub(super) fn screen() -> &'static mut DrawPixelInfo {
+        // SAFETY: The module's contract.
+        unsafe { &mut *SCREEN.get() }
     }
 }
 
@@ -102,19 +110,40 @@ extern "C" fn driver_anim_buffer() -> *mut u8 {
     }
 }
 
-/// Bind the table and both palettes. The current one is not the fixed palette, in which a colour
+/// `VideoDriver::MakeDirty`: note the area.
+extern "C" fn make_dirty(left: i32, top: i32, width: i32, height: i32) {
+    let _ = write!(native::dirty(), " {left}:{top}:{width}:{height}");
+}
+
+/// Bind the table and both palettes, and return the fixed one. The current one is not the fixed palette, in which a colour
 /// is looked up by its nearest index.
-fn bind_table() {
+fn bind_table() -> &'static Palette {
     SERVICES.exchange(TABLE.get());
-    crate::palette::tests::bind(&oracle::parse(ORACLE));
-    let mut colours = Input::new(4242);
-    for colour in &mut native::cur_palette().palette[1..] {
+    let fixed = crate::palette::tests::bind(&oracle::parse(ORACLE));
+    set_colours(native::cur_palette(), &mut Input::new(4242));
+    fixed
+}
+
+/// Give a palette new colours.
+fn set_colours(palette: &mut Palette, colours: &mut Input) {
+    for colour in &mut palette.palette[1..] {
         *colour = Colour::from_data(colours.next() | 0xFF00_0000);
     }
 }
 
-/// The state of the video driver that the capture observes `40bpp-anim` in; the others do not
-/// read it.
+/// A palette that a blitter with an animation buffer gets.
+fn new_palette() -> Palette {
+    let mut palette = Palette {
+        palette: [Colour::default(); 256],
+        first_dirty: PALETTE_ANIM_START.into(),
+        count_dirty: PALETTE_ANIM_SIZE.into(),
+    };
+    set_colours(&mut palette, &mut Input::new(5151));
+    palette
+}
+
+/// The state of the output that the capture observes a blitter with an animation buffer in; the
+/// others do not read it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Driver {
     /// It has an animation buffer, if the blitter needs one.
@@ -141,6 +170,13 @@ impl Case {
             driver,
             name: match driver {
                 Driver::Ready => kind.name(),
+                Driver::Disabled if kind == BlitterKind::BPP32_ANIM => "32bpp-anim:disabled",
+                Driver::Disabled if kind == BlitterKind::BPP32_SSE2_ANIM => {
+                    "32bpp-sse2-anim:disabled"
+                }
+                Driver::Disabled if kind == BlitterKind::BPP32_SSE4_ANIM => {
+                    "32bpp-sse4-anim:disabled"
+                }
                 Driver::Disabled => "40bpp-anim:disabled",
                 Driver::Bare => "40bpp-anim:bare",
             },
@@ -148,24 +184,113 @@ impl Case {
         }
     }
 
-    /// Start a new screen: its animation buffer, in which about half of the pixels have no index.
-    fn start_screen(self, pixels: &mut [u8], count: usize, seed: u32) {
-        native::set_screen(pixels);
-        SCREEN_DISABLE_ANIM.store(self.driver == Driver::Disabled, Ordering::Relaxed);
+    /// Whether the blitter has an animation buffer of its own.
+    fn has_own_anim(self) -> bool {
+        OWN_ANIM.contains(&self.kind)
+    }
+
+    /// Start a new screen: its animation buffer, in which about half of the pixels have no index,
+    /// or that of the blitter.
+    fn start_screen(self, pixels: &mut [u8], (width, height, pitch): (i32, i32, i32), seed: u32) {
+        let screen = native::screen();
+        screen.dst_ptr = pixels.as_mut_ptr().cast();
+        (screen.width, screen.height, screen.pitch) = (width, height, pitch);
         let has_anim = self.blitter.needs_animation_buffer() && self.driver != Driver::Bare;
+        let count = pixels.len() / size_of::<Colour>();
         let mut input = Input::new(seed + 1000);
-        *native::anim() = std::iter::repeat_with(|| match input.next() {
-            value if value & 0x0010_0000 == 0 => 0,
-            value => low_byte(value >> 11),
-        })
-        .take(if has_anim { count } else { 0 })
-        .collect();
+        if self.has_own_anim() {
+            SCREEN_DISABLE_ANIM.store(false, Ordering::Relaxed);
+            self.blitter.post_resize();
+            // This also recolours the screen.
+            let buffer = input.bytes(self.screen_size());
+            let video = pixels.as_mut_ptr().cast();
+            self.blitter
+                .copy_from_buffer(video, buffer.as_ptr().cast(), width, height);
+        } else {
+            *native::anim() = std::iter::repeat_with(|| match input.next() {
+                value if value & 0x0010_0000 == 0 => 0,
+                value => low_byte(value >> 11),
+            })
+            .take(if has_anim { count } else { 0 })
+            .collect();
+        }
+        SCREEN_DISABLE_ANIM.store(self.driver == Driver::Disabled, Ordering::Relaxed);
+    }
+
+    /// The bytes of a buffer for the whole screen.
+    fn screen_size(self) -> usize {
+        let screen = native::screen();
+        self.blitter
+            .buffer_size(screen.width.unsigned_abs(), screen.height.unsigned_abs())
+    }
+
+    /// The driver's animation buffer, or the visible pixels and what the blitter's own has for
+    /// them.
+    fn anim(self) -> Vec<u8> {
+        if !self.has_own_anim() {
+            return native::anim().clone();
+        }
+        let DrawPixelInfo {
+            dst_ptr,
+            width,
+            height,
+            ..
+        } = *native::screen();
+        let mut buffer = vec![0; self.screen_size()];
+        SCREEN_DISABLE_ANIM.store(false, Ordering::Relaxed);
+        self.blitter
+            .copy_to_buffer(dst_ptr, buffer.as_mut_ptr().cast(), width, height);
+        SCREEN_DISABLE_ANIM.store(self.driver == Driver::Disabled, Ordering::Relaxed);
+        buffer
+    }
+
+    /// The names and places in [`SPRITES`] of the sprites that the capture gives the blitter: the
+    /// SSE encoder counts the bytes of a line in 16 bits, so "widest" is its longest.
+    fn sprites(self) -> impl Iterator<Item = (usize, &'static str)> {
+        let is_sse = [
+            BlitterKind::BPP32_SSE2,
+            BlitterKind::BPP32_SSSE3,
+            BlitterKind::BPP32_SSE4,
+        ]
+        .contains(&self.kind);
+        let left_out = if is_sse || self.has_own_anim() {
+            "longest"
+        } else {
+            "widest"
+        };
+        let names = SPRITES.iter().map(|(name, ..)| *name).enumerate();
+        names.filter(move |(_, name)| *name != left_out)
     }
 }
 
-/// Every ported blitter, in the order of the capture.
-fn ported_cases() -> impl Iterator<Item = Case> {
-    PORTED
+/// The blitters with an animation buffer of their own.
+const OWN_ANIM: [BlitterKind; 3] = [
+    BlitterKind::BPP32_ANIM,
+    BlitterKind::BPP32_SSE2_ANIM,
+    BlitterKind::BPP32_SSE4_ANIM,
+];
+
+/// Select each blitter with an animation buffer of its own, and call `observe` with it and with
+/// the case of a giant screenshot. The palette when the blitter is made stays its own, whatever
+/// the current one becomes.
+fn for_each_own_anim(mut observe: impl FnMut(Case, Case)) {
+    let current = native::cur_palette().clone();
+    let mut own = Input::new(4343);
+    for kind in OWN_ANIM {
+        set_colours(native::cur_palette(), &mut own);
+        let selected = select_blitter(&EVERYTHING, kind.name().as_bytes());
+        assert_eq!(selected, Some(kind));
+        native::cur_palette().clone_from(&current);
+        observe(
+            Case::new(kind, Driver::Ready),
+            Case::new(kind, Driver::Disabled),
+        );
+    }
+}
+
+/// Every blitter without an animation buffer of its own, in the order of the capture.
+fn cases_without_own_anim() -> impl Iterator<Item = Case> {
+    WITHOUT_OWN_ANIM
         .map(|kind| Case::new(kind, Driver::Ready))
         .into_iter()
 }
@@ -232,7 +357,7 @@ enum Shape {
 }
 use Shape::{Clear, Mixed, Opaque, Remap, Runs};
 
-const SPRITES: [(&str, Shape, u16, u16); 17] = [
+const SPRITES: [(&str, Shape, u16, u16); 18] = [
     ("opaque", Opaque, 64, 31),
     ("mixed", Mixed, 64, 33),
     ("remap", Remap, 65, 32),
@@ -250,6 +375,7 @@ const SPRITES: [(&str, Shape, u16, u16); 17] = [
     ("w9", Mixed, 9, 9),
     ("w17", Remap, 17, 11),
     ("w300", Mixed, 300, 7),
+    ("widest", Runs, 16381, 1),
 ];
 
 /// Lengths of the runs of `Runs`, coloured and transparent in turn, on both sides of what one
@@ -400,14 +526,17 @@ impl Encoded {
     }
 }
 
-/// The ported blitters, in the order of the capture.
-const PORTED: [BlitterKind; 6] = [
+/// The blitters without an animation buffer of their own, in the order of the capture.
+const WITHOUT_OWN_ANIM: [BlitterKind; 9] = [
     BlitterKind::NULL,
     BlitterKind::BPP8_SIMPLE,
     BlitterKind::BPP8_OPTIMIZED,
     BlitterKind::BPP32_SIMPLE,
     BlitterKind::BPP32_OPTIMIZED,
     BlitterKind::BPP40_ANIM,
+    BlitterKind::BPP32_SSE2,
+    BlitterKind::BPP32_SSSE3,
+    BlitterKind::BPP32_SSE4,
 ];
 
 #[test]
@@ -420,11 +549,11 @@ fn encoded_sprites_are_the_originals() {
         (SpriteType::Normal, ZoomLevel::In2x, ZoomLevel::Out2x),
         (SpriteType::Normal, ZoomLevel::Normal, ZoomLevel::Normal),
     ];
-    for kind in PORTED {
-        let blitter = kind.blitter().unwrap();
-        let rows = SPRITES.iter().enumerate().map(|(index, (name, ..))| {
+    let check = |case: Case| {
+        let (kind, blitter) = (case.kind, case.blitter);
+        let rows = case.sprites().map(|(index, name)| {
             let collection = Collection::new(index);
-            let mut row = String::from(*name);
+            let mut row = String::from(name);
             for (sprite_type, min, max) in cases {
                 set_zoom_range(min, max);
                 let encoded = Encoded::new(blitter, sprite_type, &collection);
@@ -440,7 +569,9 @@ fn encoded_sprites_are_the_originals() {
             (format!("{} {name}", kind.name()), row)
         });
         oracle::check(&oracle, &format!("encode-{}", kind.name()), rows);
-    }
+    };
+    cases_without_own_anim().for_each(check);
+    for_each_own_anim(|case, _| check(case));
 }
 
 const MODES: [(&str, BlitterMode); 6] = [
@@ -479,7 +610,9 @@ fn draw(
         let seed = u32::from(mode.to_underlying()) * 64 + u32::from(sides) + 7;
         let pixels = usize::try_from(pitch * (height + 4)).unwrap();
         let mut screen = Input::new(seed).bytes(pixels * bytes);
-        case.start_screen(&mut screen, pixels, seed);
+        case.start_screen(&mut screen, (pitch, height + 4, pitch), seed);
+        // The destination starts inside the screen.
+        let origin = usize::try_from(pitch + 2).unwrap() * bytes;
         let bp = BlitterParams {
             sprite: encoded.data().as_ptr().cast(),
             remap: match mode {
@@ -492,14 +625,14 @@ fn draw(
             height: height - top - bottom,
             sprite_width: encoded.header().width.into(),
             sprite_height: encoded.header().height.into(),
-            left: 5 + left,
-            top: 2 + top,
-            dst: screen.as_mut_ptr().cast(),
+            left: 3 + left,
+            top: 1 + top,
+            dst: screen.as_mut_ptr().wrapping_add(origin).cast(),
             pitch,
         };
         case.blitter.draw(&bp, mode, zoom);
         digest.bytes(&screen);
-        digest.bytes(native::anim());
+        digest.bytes(&case.anim());
     }
     digest
 }
@@ -509,16 +642,14 @@ fn drawn_sprites_are_the_originals() {
     bind_table();
     set_zoom_range(ZoomLevel::Min, ZoomLevel::Max);
     let oracle = oracle::parse(ORACLE);
-    let cases = ported_cases().filter(|case| case.kind != BlitterKind::NULL);
-    for case in cases.chain(without_animation()) {
-        // Without a buffer the parent class draws, as it does for a giant screenshot.
-        let sprites = if case.driver == Driver::Bare {
-            3
-        } else {
-            SPRITES.len()
+    let check = |case: Case| {
+        // A driver without a buffer and a giant screenshot leave the drawing to the parent class.
+        let sprites = match case.driver {
+            Driver::Bare => 3,
+            Driver::Disabled if case.has_own_anim() => 3,
+            _ => SPRITES.len(),
         };
-        let sprites = SPRITES[..sprites].iter().enumerate();
-        let rows = sprites.flat_map(|(index, (name, ..))| {
+        let rows = case.sprites().take(sprites).flat_map(|(index, name)| {
             let collection = Collection::new(index);
             let encoded = Encoded::new(case.blitter, SpriteType::Normal, &collection);
             MODES.map(|(mode_name, mode)| {
@@ -532,7 +663,16 @@ fn drawn_sprites_are_the_originals() {
             })
         });
         oracle::check(&oracle, &format!("draw-{}", case.name), rows);
-    }
+    };
+    let cases = cases_without_own_anim().filter(|case| case.kind != BlitterKind::NULL);
+    cases.chain(without_animation()).for_each(check);
+    for_each_own_anim(|case, disabled| {
+        check(case);
+        // The capture made its other calls before.
+        let _screen = Screen::new(case, 0);
+        case.blitter.palette_animate(&new_palette());
+        check(disabled);
+    });
 }
 
 /// Pixels from row to row of the screen of the other calls, of which 40 are visible.
@@ -540,6 +680,7 @@ const PITCH: i32 = 48;
 
 /// The screen of the other calls, 30 rows of random pixels.
 struct Screen {
+    case: Case,
     pixels: Vec<u8>,
     bytes: i32,
 }
@@ -549,12 +690,16 @@ impl Screen {
         let count = usize::try_from(PITCH * 30).unwrap();
         let seed = u32::try_from(seed).unwrap();
         let mut pixels = Input::new(seed).bytes(count * usize::try_from(bytes).unwrap());
-        case.start_screen(&mut pixels, count, seed);
-        Self { pixels, bytes }
+        case.start_screen(&mut pixels, (40, 30, PITCH), seed);
+        Self {
+            case,
+            pixels,
+            bytes,
+        }
     }
     /// What a call left: the screen, and the animation buffer if there is one.
     fn left(&self) -> Vec<u8> {
-        [self.pixels.as_slice(), native::anim()].concat()
+        [self.pixels.as_slice(), &self.case.anim()].concat()
     }
     fn at(&mut self, x: i32, y: i32) -> *mut c_void {
         let offset = usize::try_from((x + y * PITCH) * self.bytes).unwrap();
@@ -720,6 +865,78 @@ impl Calls {
         }
     }
 
+    /// Every call that needs no special state.
+    fn all(&mut self, fixed: &Palette) {
+        self.properties();
+        self.lines();
+        self.rectangles();
+        self.copies();
+        self.scrolls();
+        let screen = Screen::new(self.case, 300);
+        self.blitter.palette_animate(fixed);
+        self.blitter.post_resize();
+        self.push("palette-animate", &screen.left());
+    }
+
+    /// The calls that show the palette and the animation buffer of a blitter that has its own.
+    fn own_animation(&mut self) {
+        let blitter = self.blitter;
+        let palette = new_palette();
+        let mut animate = |name: &str, prepare: &dyn Fn(&mut Screen)| {
+            let mut screen = Screen::new(self.case, 301);
+            prepare(&mut screen);
+            native::dirty().clear();
+            blitter.palette_animate(&palette);
+            self.push(&format!("{name}{}", native::dirty()), &screen.left());
+        };
+        animate("animate-random", &|_| {});
+        // Neighbours of one colour and the default brightness, at several distances from the
+        // edges.
+        animate("animate-plain", &|screen| {
+            for (y, step) in (0..30).zip(0u8..) {
+                let p = if y % 5 == 0 { 226 } else { 227 + step % 29 };
+                blitter.draw_rect(screen.at(y % 9, y), 40 - y, 1, PixelColour { p });
+            }
+        });
+        animate("animate-nothing", &|screen| {
+            blitter.draw_rect(screen.at(0, 0), 40, 30, PixelColour { p: 5 });
+        });
+
+        // The new palette stays the blitter's own; a giant screenshot has the current one in some
+        // calls.
+        for (name, disable) in [("palette-own", false), ("palette-disabled", true)] {
+            let mut screen = Screen::new(self.case, 302);
+            SCREEN_DISABLE_ANIM.store(disable, Ordering::Relaxed);
+            let colour = PixelColour { p: 99 };
+            blitter.draw_rect(screen.at(1, 1), 5, 4, colour);
+            blitter.set_pixel(screen.at(9, 1), 2, 3, colour);
+            blitter.draw_line(&Line {
+                video: screen.at(0, 0),
+                x: 3,
+                y: 9,
+                x2: 30,
+                y2: 20,
+                screen_width: 40,
+                screen_height: 30,
+                width: 2,
+                dash: 0,
+                colour: colour.p,
+            });
+            self.push(name, &screen.left());
+        }
+
+        // A buffer as wide as the screen's rows survives when the size stays, and is wiped when
+        // it changes.
+        let mut screen = Screen::new(self.case, 303);
+        for height in [30, 30, 29] {
+            native::screen().width = 48;
+            native::screen().height = height;
+            blitter.post_resize();
+            self.push(&format!("resize-{height}"), &screen.left());
+            blitter.draw_rect(screen.at(7, 6), 9, 8, PixelColour { p: 230 });
+        }
+    }
+
     fn scrolls(&mut self) {
         for scroll_y in [-4, 0, 5] {
             for scroll_x in [-7, 0, 6] {
@@ -747,24 +964,12 @@ impl Calls {
 
 #[test]
 fn the_other_calls_leave_the_originals_pixels() {
-    bind_table();
+    let fixed = bind_table();
     crate::debug::tests::take();
     let oracle = oracle::parse(ORACLE);
-    let palette = Palette {
-        palette: [Colour::default(); 256],
-        first_dirty: 0,
-        count_dirty: 0,
-    };
-    for case in ported_cases() {
+    for case in cases_without_own_anim() {
         let mut calls = Calls::new(case);
-        calls.properties();
-        calls.lines();
-        calls.rectangles();
-        calls.copies();
-        calls.scrolls();
-        let screen = Screen::new(case, 300);
-        case.blitter.palette_animate(&palette);
-        calls.push("palette-animate", &screen.left());
+        calls.all(fixed);
         calls.check(&oracle);
     }
 
@@ -773,14 +978,27 @@ fn the_other_calls_leave_the_originals_pixels() {
     calls.lines();
     calls.rectangles();
     calls.check(&oracle);
-    // Both parent classes say that they do not know palette 775, for each of four rectangles.
+    // The six other 32bpp classes say that they do not know palette 775, for each of four
+    // rectangles.
     let message = "32bpp blitter doesn't know how to draw this colour table ('775')";
     let line = ("misc".to_owned(), 0, message.as_bytes().to_vec());
-    assert_eq!(crate::debug::tests::take(), vec![line; 12]);
+    assert_eq!(crate::debug::tests::take(), vec![line.clone(); 24]);
     // The other calls need the driver's buffer.
     let mut calls = Calls::new(bare);
     calls.copies();
     calls.check(&oracle);
+
+    for_each_own_anim(|case, disabled| {
+        let mut calls = Calls::new(case);
+        calls.all(fixed);
+        calls.own_animation();
+        calls.check(&oracle);
+        let mut calls = Calls::new(disabled);
+        calls.lines();
+        calls.rectangles();
+        calls.check(&oracle);
+        assert_eq!(crate::debug::tests::take(), vec![line.clone(); 8]);
+    });
 }
 
 extern "C" fn anim_buffer() -> u8 {

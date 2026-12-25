@@ -9,7 +9,7 @@
 //! root sprite.
 
 use super::bpp32_base::{
-    Blitter32bppBase, CurrentPalette, Sprites32bpp, compose_colour, make_dark, make_grey,
+    Blitter32bppBase, PaletteColours, Sprites32bpp, compose_colour, make_dark, make_grey,
     make_transparent,
 };
 use super::common::for_each_pixel;
@@ -145,7 +145,7 @@ pub(super) fn draw_colour_mapping_rect(dst: *mut c_void, width: i32, height: i32
 impl Sprites32bpp for Simple {
     #[expect(unsafe_code, reason = "reads the remap")]
     fn draw(bp: &BlitterParams, mode: BlitterMode, zoom: ZoomLevel) {
-        let palette = CurrentPalette::get();
+        let palette = PaletteColours::current();
         let remap = bp.remap;
         let remap = |index: u8| {
             // SAFETY: The contract of `blitter`: the modes that call this have a remap of 256
@@ -210,7 +210,7 @@ impl Sprites32bpp for Simple {
         sprite: &SpriteCollection,
         allocator: &mut SpriteAllocator,
     ) -> *mut Sprite {
-        let palette = CurrentPalette::get();
+        let palette = PaletteColours::current();
         let root_sprite = sprite.root();
         let pixels = root_sprite.pixels();
         let dest_sprite = allocator.allocate_sprite(root_sprite, pixels.len() * size_of::<Pixel>());

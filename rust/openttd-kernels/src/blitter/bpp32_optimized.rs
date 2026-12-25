@@ -17,7 +17,7 @@
 //!   remap channel `m` in the low byte and, if that is not 0, the brightness in the high byte.
 
 use super::bpp32_base::{
-    Blitter32bppBase, CurrentPalette, Sprites32bpp, compose_colour, compose_colour_no_check,
+    Blitter32bppBase, PaletteColours, Sprites32bpp, compose_colour, compose_colour_no_check,
     make_dark, make_transparent,
 };
 use super::common::encoded_zoom_levels;
@@ -49,7 +49,9 @@ struct SpriteData {
 /// The visible pixels of one run of a sprite that is not transparent.
 pub(super) struct Run {
     /// Where the first one goes, in pixels from [`BlitterParams::dst`].
-    at: isize,
+    pub(super) at: isize,
+    /// The row and the pixel of the drawn rectangle that the first one is.
+    pub(super) place: (i32, i32),
     /// Their colours.
     src_px: *const Colour,
     /// Their remap and brightness channels.
@@ -97,6 +99,54 @@ impl Run {
     }
 }
 
+/// What to store for a pixel in the video buffer and in the animation buffer, if anything.
+pub(super) type Change<I> = (Option<Colour>, Option<I>);
+
+/// A place in the video buffer, and in an animation buffer whose items are `I`.
+#[derive(Clone, Copy)]
+pub(super) struct Target<I> {
+    pub(super) dst: *mut Colour,
+    pub(super) anim: *mut I,
+}
+
+impl<I: Copy> Target<I> {
+    /// Replace the pixel at `at` by what `change` makes of it.
+    #[expect(unsafe_code, reason = "writes the screen and the animation buffer")]
+    #[inline]
+    pub(super) fn change(self, at: isize, change: impl FnOnce(Colour, I) -> Change<I>) {
+        let (dst, anim) = (self.dst.wrapping_offset(at), self.anim.wrapping_offset(at));
+        // SAFETY: The contract of `blitter`, and of the blitter whose animation buffer it is: the
+        // pixel is in both buffers.
+        unsafe {
+            let (colour, index) = change(*dst, *anim);
+            if let Some(colour) = colour {
+                *dst = colour;
+            }
+            if let Some(index) = index {
+                *anim = index;
+            }
+        }
+    }
+
+    /// Replace each pixel of `run` by what `change` makes of the sprite's colour, its remap
+    /// channel and its brightness, and of the pixel's present colour and animation index.
+    #[inline]
+    pub(super) fn draw(self, run: &Run, change: impl Fn(Colour, u8, u8, Colour, I) -> Change<I>) {
+        for (at, src, m, v) in run.pixels() {
+            self.change(at, |current, anim| change(src, m, v, current, anim));
+        }
+    }
+}
+
+/// The remap of `bp`, for the modes that have one.
+#[expect(unsafe_code, reason = "reads the remap")]
+pub(super) fn remap_of(bp: &BlitterParams) -> impl Fn(u8) -> u8 + Copy + use<> {
+    // store so we don't have to access it via bp every time (compiler assumes pointer aliasing)
+    let remap = bp.remap;
+    // SAFETY: The contract of `blitter`: the modes that call this have a remap of 256 bytes.
+    move |index| unsafe { *remap.add(usize::from(index)) }
+}
+
 /// Call `draw` for the visible part of each run of the sprite that is not transparent.
 #[expect(unsafe_code, reason = "reads the encoded sprite")]
 #[inline]
@@ -121,7 +171,7 @@ pub(super) fn for_each_run(bp: &BlitterParams, zoom: ZoomLevel, mut draw: impl F
 
     let mut line = (bp.top.wrapping_mul(bp.pitch) as isize).wrapping_add(bp.left as isize);
     let width = bp.width;
-    for _ in 0..bp.height {
+    for y in 0..bp.height {
         let mut src_px = px_line.wrapping_add(1).cast::<Colour>();
         let mut src_n = n_line.wrapping_add(1).cast::<u16>();
 
@@ -146,6 +196,7 @@ pub(super) fn for_each_run(bp: &BlitterParams, zoom: ZoomLevel, mut draw: impl F
                 let skipped = first.wrapping_sub(x) as isize;
                 draw(&Run {
                     at: line.wrapping_add(first as isize),
+                    place: (y, first),
                     src_px: src_px.wrapping_offset(skipped),
                     src_n: src_n.wrapping_offset(skipped),
                     n: last.wrapping_sub(first).unsigned_abs() as usize,
@@ -166,16 +217,10 @@ pub(super) fn for_each_run(bp: &BlitterParams, zoom: ZoomLevel, mut draw: impl F
 ///
 /// `PAL_TO_RGB` is the original's `Tpal_to_rgb`: whether `Normal` looks up the colour of a pixel
 /// with a remap channel, which [`encode`] did not do for the sprite.
-#[expect(unsafe_code, reason = "reads the remap")]
 pub(super) fn draw<const PAL_TO_RGB: bool>(bp: &BlitterParams, mode: BlitterMode, zoom: ZoomLevel) {
     let dst = bp.dst.cast::<Colour>();
-    let palette = CurrentPalette::get();
-    // store so we don't have to access it via bp every time (compiler assumes pointer aliasing)
-    let remap = bp.remap;
-    let remap = |index: u8| {
-        // SAFETY: The contract of `blitter`: the modes that call this have a remap of 256 bytes.
-        unsafe { *remap.add(usize::from(index)) }
-    };
+    let palette = PaletteColours::current();
+    let remap = remap_of(bp);
     let remapped = |m: u8, v: u8| {
         let r = remap(m);
         (r != 0).then(|| adjust_brightness(palette.lookup(r), v))
@@ -267,7 +312,7 @@ struct Streams {
 impl Streams {
     /// The streams of `sprite`. With a `palette`, a pixel with a remap channel gets the colour
     /// that has there; without one it keeps the loaded colour.
-    fn new(sprite: &spriteloader::Sprite, palette: Option<CurrentPalette>) -> Self {
+    fn new(sprite: &spriteloader::Sprite, palette: Option<PaletteColours>) -> Self {
         let (width, height) = (usize::from(sprite.width), usize::from(sprite.height));
         let size = height * width;
         let mut streams = Self {
@@ -286,7 +331,7 @@ impl Streams {
         clippy::cast_possible_truncation,
         reason = "`*dst_px_ln` and `*dst_n_ln` are the `uint32_t` sizes of a row"
     )]
-    fn push_row(&mut self, row: &[spriteloader::CommonPixel], palette: Option<CurrentPalette>) {
+    fn push_row(&mut self, row: &[spriteloader::CommonPixel], palette: Option<PaletteColours>) {
         // Leave space to save the length of the row to be filled later.
         let px_line = self.px.len();
         self.px.push(0);
@@ -367,7 +412,7 @@ pub(super) fn encode(
     sprite_type: SpriteType,
     sprite: &SpriteCollection,
     allocator: &mut SpriteAllocator,
-    palette: Option<CurrentPalette>,
+    palette: Option<PaletteColours>,
 ) -> *mut Sprite {
     let (zoom_min, zoom_max) = encoded_zoom_levels(sprite_type);
     let zoom_levels = || ZoomLevel::range_inclusive(zoom_min, zoom_max);
@@ -424,6 +469,11 @@ impl Sprites32bpp for Optimized {
         sprite: &SpriteCollection,
         allocator: &mut SpriteAllocator,
     ) -> *mut Sprite {
-        encode(sprite_type, sprite, allocator, Some(CurrentPalette::get()))
+        encode(
+            sprite_type,
+            sprite,
+            allocator,
+            Some(PaletteColours::current()),
+        )
     }
 }
