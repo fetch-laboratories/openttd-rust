@@ -76,8 +76,6 @@ crate::abi::service_table! {
         pub show_info: extern "C" fn(ByteSpan),
         /// `GetSpriteCountForFile(filename, begin, end)`.
         pub sprite_count_for_file: extern "C" fn(ByteSpan, SpriteID, SpriteID) -> u32,
-        /// `StrNaturalCompare(s1, s2)`.
-        pub str_natural_compare: extern "C" fn(ByteSpan, ByteSpan) -> i32,
         /// `_support8bpp`.
         pub support8bpp: *const Support8bpp,
         /// `UpdateCursorSize`.

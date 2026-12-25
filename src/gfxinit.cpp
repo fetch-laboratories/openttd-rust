@@ -18,7 +18,6 @@
 #include "window_func.h"
 #include "palette_func.h"
 #include "spritecache.h"
-#include "string_func.h"
 #include "rust/gfxinit_table.h"
 #include "rust/newgrf_loading_ffi.h"
 #include "rust/service_table_check.hpp"
@@ -45,7 +44,6 @@ static const OpenTTDGfxInitServices _rust_gfxinit_services{
 	.select_blitter = [](OpenTTDByteSpan name) noexcept -> uint8_t { return BlitterFactory::SelectBlitter(RustByteSpanView(name)) != nullptr; },
 	.show_info = [](OpenTTDByteSpan message) noexcept { ShowInfoI(RustByteSpanView(message)); },
 	.sprite_count_for_file = [](OpenTTDByteSpan filename, SpriteID begin, SpriteID end) noexcept -> uint32_t { return GetSpriteCountForFile(std::string{RustByteSpanView(filename)}, begin, end); },
-	.str_natural_compare = [](OpenTTDByteSpan s1, OpenTTDByteSpan s2) noexcept { return StrNaturalCompare(RustByteSpanView(s1), RustByteSpanView(s2)); },
 	.support8bpp = &_support8bpp,
 	.update_cursor_size = []() noexcept { UpdateCursorSize(); },
 };

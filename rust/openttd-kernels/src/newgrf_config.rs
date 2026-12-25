@@ -1608,8 +1608,8 @@ impl GRFFileScanner<'_> {
 #[expect(unsafe_code, reason = "two live configs (the module's contract)")]
 fn grf_sorter(c1: *const GRFConfig, c2: *const GRFConfig) -> bool {
     // SAFETY: The module's contract; the names live during the comparison, which reads them only.
-    let (name1, name2) = unsafe { ((*c1).get_name(), (*c2).get_name()) };
-    (crate::gfxinit::services().str_natural_compare)(name1, name2) < 0
+    let (name1, name2) = unsafe { ((*c1).get_name().bytes(), (*c2).get_name().bytes()) };
+    crate::string_func::str_natural_compare(name1, name2, false) < 0
 }
 
 /// `ScanNewGRFFiles` and `DoScanNewGRFFiles`: scan for all `NewGRFs`. `on_scanned` is the call of
