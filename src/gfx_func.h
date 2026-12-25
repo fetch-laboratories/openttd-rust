@@ -47,6 +47,7 @@
 void GameLoop();
 
 void CreateConsole();
+void CreateDebugConsole();
 
 extern uint8_t _dirkeys;        ///< 1 = left, 2 = up, 4 = right, 8 = down
 extern bool _fullscreen;
