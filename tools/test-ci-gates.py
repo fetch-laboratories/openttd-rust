@@ -70,7 +70,11 @@ class GateTests(unittest.TestCase):
                 self.assertEqual(states, pending)
 
     def test_superseded_request_ends_cancelled_not_failed(self) -> None:
-        superseded = job("ci-request.yml", "superseded")
+        jobs = workflow("ci-request.yml")["jobs"]
+        superseded = jobs["superseded"]
+        self.assertEqual(set(superseded["needs"]), set(jobs) - {"superseded"})
+        # Quick runs the Rust checks for every profile, `rust` included.
+        self.assertEqual(jobs["quick"]["if"], "needs.plan.outputs.carried == ''")
         self.assertIn("github.event_name != 'merge_group'", superseded["if"])
         self.assertEqual(superseded["permissions"]["actions"], "write")
         env = {"PR": "170", "HEAD": HEAD}
