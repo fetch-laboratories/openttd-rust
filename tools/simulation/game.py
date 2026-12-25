@@ -349,7 +349,8 @@ def prepare_game(
         raise RuntimeError(f"{scenario.get('name', 'scenario')} sets a resolution")
     command = [
         str(binary),
-        "-x",
+        # `-x` keeps the game from writing its configuration files.
+        *([] if scenario.get("save_config") else ["-x"]),
         "-c",
         str(run_dir / "openttd.cfg"),
         *game,
@@ -509,6 +510,15 @@ def log_lines(run_dir: Path) -> list[str]:
         .read_text(errors="surrogateescape")
         .splitlines()
     ]
+
+
+def command_lines(run_dir: Path) -> list[str]:
+    """The commands a game with `desync` sent, as its log packs their arguments,
+    without timestamps. The log's other lines name files of the run."""
+    path = run_dir / "save/autosave/commands-out.log"
+    lines = path.read_text().splitlines() if path.is_file() else []
+    rows = [line.split("] ", 1)[-1] for line in lines]
+    return [row for row in rows if row.startswith(("cmd: ", "cmdf: "))]
 
 
 def link_or_copy(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> str:
