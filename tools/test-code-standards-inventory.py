@@ -11,10 +11,13 @@ import unittest
 from collections.abc import Iterable
 from functools import partial
 from pathlib import Path
+from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 import result_store
-from rust_syntax import Node
+
+if TYPE_CHECKING:
+    from rust_syntax import Node
 
 SPEC = importlib.util.spec_from_file_location(
     "inventory", Path(__file__).with_name("code-standards-inventory.py")
@@ -1125,6 +1128,39 @@ void Moved(int a)
         literal = 'const A: &str = "First the tiles that touch the coast";\n'
         self.assertEqual(self.missing(self.BODY + table + literal), [2])
 
+    def test_stored_comments_and_functions_give_the_same_rows(self) -> None:
+        shell = "void Shell()\n{\n\t/* One tile */\n\topenttd_rust_shell();\n}\n"
+        files = {RUST: self.BODY.encode(), self.CPP: shell.encode()}
+        original = INVENTORY.functions(self.CPP, self.ORIGINAL, "cpp")
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(INVENTORY, "archive", return_value=files),
+            patch.object(INVENTORY, "baseline_commit", return_value="original"),
+            patch.object(INVENTORY, "original_functions", return_value=original),
+        ):
+
+            def rows() -> tuple[object, dict[str, list[object]]]:
+                pairs = INVENTORY.comment_pairs("head", set())
+                return pairs, INVENTORY.tree_comments("head", set())
+
+            def store() -> contextlib.closing[result_store.Store[object]]:
+                path = Path(folder, "files")
+                return contextlib.closing(result_store.Store(path, INVENTORY.anything))
+
+            plain = rows()
+            self.assertEqual(len(plain[1]["missing"]), 1)
+            unread = AssertionError("parsed an unchanged file again")
+            with store() as first, patch.object(INVENTORY, "FILES", first):
+                self.assertEqual(rows(), plain)
+                with (
+                    patch.object(INVENTORY, "functions", side_effect=unread),
+                    patch.object(INVENTORY, "remarks", side_effect=unread),
+                ):
+                    self.assertEqual(rows(), plain)  # Before the results are saved.
+                    first.save()
+                    with store() as second, patch.object(INVENTORY, "FILES", second):
+                        self.assertEqual(rows(), plain)
+
     def test_a_long_comment_in_another_rust_file_is_not_missing(self) -> None:
         """#1340: `AfterLoadGame`'s comments moved to `animated_tile.rs`."""
         long = "fn moved() {\n    // First the tiles that touch the coast.\n}\n"
@@ -1192,7 +1228,7 @@ impl B { fn update(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, g: u8, h: u8) {} }
             [call.args[0].kind for call in shown.call_args_list], ["export integer"]
         )
 
-    def test_only_compare_stores_results_under_every_source(self) -> None:
+    def test_every_mode_but_the_gate_stores_results_under_every_source(self) -> None:
         events: list[str] = []
         cache = INVENTORY.commit_cache
         with (
@@ -1204,11 +1240,20 @@ impl B { fn update(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, g: u8, h: u8) {} }
             patch.object(
                 INVENTORY, "gate", side_effect=lambda *_: events.append("gate")
             ),
+            patch.object(INVENTORY, "rust_sources", return_value={RUST: ""}),
+            patch.object(
+                INVENTORY, "measure", side_effect=lambda *_: events.append("measure")
+            ),
+            patch.object(INVENTORY, "totals_line", return_value=""),
+            contextlib.redirect_stdout(io.StringIO()),
         ):
             INVENTORY.main()
-            with patch("sys.argv", ["inventory", "--gate", "origin"]):
-                INVENTORY.main()
-        self.assertEqual(events, ["on", "compare", "gate"])
+            for arguments in (["--gate", "origin"], [], [RUST]):
+                with patch("sys.argv", ["inventory", *arguments]):
+                    INVENTORY.main()
+        self.assertEqual(
+            events, ["on", "compare", "gate", "on", "measure", "on", "measure"]
+        )
         with patch.object(cache, "result") as result:
             INVENTORY.kept("head", "name", str)
         _, scripts, parsers, *_ = result.call_args.args
@@ -1216,6 +1261,23 @@ impl B { fn update(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, g: u8, h: u8) {} }
             set(scripts), {"code-standards-inventory.py", "generate-abi.py"}
         )
         self.assertEqual(len(parsers), 3)
+
+    def test_file_results_outlive_the_run_under_the_tools_key(self) -> None:
+        cache = INVENTORY.commit_cache
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(cache, "FOLDER", Path(folder)),
+            patch.object(cache, "tool_key", return_value="key") as tool_key,
+            patch.object(INVENTORY.atexit, "register") as at_exit,
+        ):
+            for computed in ([1], [2]):  # The second run reads the first one's.
+                with patch.object(INVENTORY, "FILES", None):
+                    INVENTORY.keep_file_results()
+                    found = INVENTORY.per_file("kind", RUST, b"", lambda c=computed: c)
+                    self.assertEqual(found, [1])
+                    at_exit.call_args.args[0]()
+            self.assertTrue(Path(folder, "files-key.sqlite").is_file())
+        tool_key.assert_called_with(INVENTORY.SCRIPTS, INVENTORY.PARSER_PACKAGES)
 
     def test_a_stored_tree_gives_the_same_rows_for_any_files(self) -> None:
         """#1371: whole-tree results are read once, then serve any selection."""
@@ -1250,11 +1312,12 @@ impl B { fn update(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, g: u8, h: u8) {} }
         """Per-file results give a new commit's rows as a run without them does."""
         other = RUST.replace(".rs", "_other.rs")
         table = 'struct S { one: extern "C" fn(u8) }\nfn g(s: &S) { (s.one)(1); }\n'
+        allowed = "#[allow(unsafe_code)]\n"
         kept = "macro_rules! m { () => { unsafe { f() } }; }\n"
         trees = {"base": {RUST: self.BASE}}
         for commit, added in (
             ("one", ""),
-            ("two", "#[allow(unsafe_code)]\nfn h() {}\n"),
+            ("two", allowed + "fn h() { m!(); }\n" + allowed + "fn safe() {}\n"),
         ):
             trees[commit] = {RUST: self.BASE + table + added, other: kept}
         plain = {
@@ -1284,7 +1347,7 @@ impl B { fn update(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, g: u8, h: u8) {} }
         self.assertEqual(read, [RUST, RUST, other, RUST])
 
     def test_a_walk_yields_each_node_before_its_children_in_order(self) -> None:
-        def nested(node: Node) -> list[Node]:
+        def nested(node: "Node") -> list["Node"]:
             return [node, *(n for child in node.children for n in nested(child))]
 
         root = INVENTORY.PARSERS["rust"].parse(self.BASE.encode()).root_node
