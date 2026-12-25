@@ -4,10 +4,10 @@
 //! the load that dispatches to the game's main procedure.
 //!
 //! One [`LoadgameState`] lives on the stack of [`load_old_save_game`] for the whole load. The
-//! native chunk procedures receive its address and read and write four of its members in
-//! place, so Rust reaches it only through that raw pointer, by field-sized loads and stores,
-//! and holds no reference to it across a call out. The service table, the `OldChunks` tables
-//! and the file the native facade opened outlive the load.
+//! native chunk procedures receive its address only to pass it back to Rust, so Rust reaches it
+//! only through that raw pointer, by loads and stores of one member, and holds no reference to
+//! it across a call out. The service table, the `OldChunks` tables and the file the native
+//! facade opened outlive the load.
 //!
 //! No exception crosses a Rust frame. Every native procedure Rust calls is a `noexcept` frame
 //! that catches an exception and returns [`OLD_CHUNK_THREW`]. Where the original throws,
@@ -162,36 +162,34 @@ crate::abi::layouts! {
     };
 }
 
+/// `LoadgameState`: one load of an old savegame. The file statics of the original's
+/// reader and its `TTDPatch` flags are members, so every load starts from a fresh state.
+pub struct LoadgameState {
+    /// The reader's native leaves.
+    pub services: *const OldLoaderServices,
+    /// The `FILE *` of the native facade's `FileHandle`.
+    pub file: *mut c_void,
+    pub chunk_size: u32,
+    pub decoding: bool,
+    pub decode_char: u8,
+    pub buffer_count: u32,
+    pub buffer_cur: u32,
+    pub buffer: [u8; BUFFER_SIZE],
+    pub total_read: u32,
+    /// `TTDPatch` vehicle multiplier.
+    pub vehicle_multiplier: u8,
+    /// `_read_ttdpatch_flags`: have we (tried to) read `TTDPatch` extra flags?
+    pub read_ttdpatch_flags: bool,
+    /// `_old_extra_chunk_nums`: number of extra `TTDPatch` chunks.
+    pub old_extra_chunk_nums: u16,
+    /// `_bump_assert_value`.
+    pub bump_assert_value: u32,
+    /// Names of the loaded vehicles, by vehicle index.
+    pub vehicle_names: Vec<StringID>,
+}
+
 crate::abi::shared_records! {
     fn abi_record;
-    /// `LoadgameState`: one load of an old savegame. The file statics of the original's
-    /// reader and its `TTDPatch` flags are members, so every load starts from a fresh state.
-    "LoadgameState" ["oldloader"] => pub struct LoadgameState {
-        /// The reader's native leaves.
-        pub services: *const OldLoaderServices,
-        /// The `FILE *` of the native facade's `FileHandle`.
-        pub file: *mut c_void,
-        pub chunk_size: u32,
-        pub decoding: bool,
-        pub decode_char: u8,
-        pub buffer_count: u32,
-        pub buffer_cur: u32,
-        pub buffer: [u8; BUFFER_SIZE],
-        pub total_read: u32,
-        /// `TTDPatch` vehicle multiplier.
-        pub vehicle_multiplier: u8,
-        /// `_read_ttdpatch_flags`: have we (tried to) read `TTDPatch` extra flags?
-        pub read_ttdpatch_flags: bool,
-        /// `_old_extra_chunk_nums`: number of extra `TTDPatch` chunks.
-        pub old_extra_chunk_nums: u16,
-        /// `_bump_assert_value`.
-        pub bump_assert_value: u32,
-        /// `vehicle_names.data()`: storage Rust allocates, zeroed, where the original resizes
-        /// the vector, and frees when the load returns.
-        pub vehicle_names: *mut StringID,
-        /// `vehicle_names.size()`.
-        pub vehicle_names_count: usize,
-    }
     /// `OldChunks`: one entry of a table that describes part of an old savegame.
     #[derive(Clone, Copy)]
     "OldChunks" ["oldloader"] => pub struct OldChunks {
@@ -275,48 +273,24 @@ impl State {
         unsafe { (*self.0).bump_assert_value = value }
     }
 
-    /// The address of `vehicle_names[index]`, for a vehicle's index below the size that
-    /// `ReadTTDPatchFlags` gave the names.
-    fn vehicle_name_address(self, index: usize) -> *mut StringID {
-        // SAFETY: The module contract; one read of the storage's address.
-        unsafe { (*self.0).vehicle_names }.wrapping_add(index)
-    }
-    /// `vehicle_names[index]`.
+    /// `vehicle_names[index]`, for an index below the size that `ReadTTDPatchFlags` gave the
+    /// names.
     pub(crate) fn vehicle_name(self, index: usize) -> StringID {
-        // SAFETY: An element of the state's own storage.
-        unsafe { self.vehicle_name_address(index).read() }
+        // SAFETY: The module contract; the borrow ends with the read.
+        unsafe { (&(*self.0).vehicle_names)[index] }
     }
-    /// `vehicle_names[index] = name`.
+    /// `vehicle_names[index] = name`, for an index as `vehicle_name`'s.
     pub(crate) fn set_vehicle_name(self, index: usize, name: StringID) {
-        // SAFETY: As `vehicle_name`.
-        unsafe { self.vehicle_name_address(index).write(name) }
+        // SAFETY: The module contract; the borrow ends with the store.
+        unsafe { (&mut (*self.0).vehicle_names)[index] = name }
     }
-
     /// `vehicle_names.resize(count)`: the names kept, then zeroes.
     pub(crate) fn resize_vehicle_names(self, count: usize) {
-        let mut names = self.take_vehicle_names();
-        names.resize(count, StringID::from_base(0));
-        let names = Box::into_raw(names.into_boxed_slice());
-        // SAFETY: The module contract; the state owns the storage until the load frees it.
+        // SAFETY: The module contract; the borrow ends with the resize.
         unsafe {
-            (*self.0).vehicle_names = names.cast();
-            (*self.0).vehicle_names_count = count;
-        }
-    }
-
-    /// The vehicle names' storage, which the state no longer holds.
-    fn take_vehicle_names(self) -> Vec<StringID> {
-        // SAFETY: The module contract; a non-null pointer is the boxed slice of
-        // `resize_vehicle_names`, of the recorded length, which no native procedure holds
-        // once the main procedure returned or before the next resize.
-        unsafe {
-            let names = std::mem::replace(&mut (*self.0).vehicle_names, std::ptr::null_mut());
-            let count = std::mem::replace(&mut (*self.0).vehicle_names_count, 0);
-            if names.is_null() {
-                Vec::new()
-            } else {
-                Box::from_raw(std::ptr::slice_from_raw_parts_mut(names, count)).into_vec()
-            }
+            (*self.0)
+                .vehicle_names
+                .resize(count, StringID::from_base(0));
         }
     }
 
@@ -643,8 +617,7 @@ fn load_old_save_game(services: &OldLoaderServices, file: *mut c_void, name: &[u
         read_ttdpatch_flags: false,
         old_extra_chunk_nums: 0,
         bump_assert_value: 0,
-        vehicle_names: std::ptr::null_mut(),
-        vehicle_names_count: 0,
+        vehicle_names: Vec::new(),
     };
     let ls = State(&raw mut state);
     let shared = ls.shared();
@@ -673,7 +646,6 @@ fn load_old_save_game(services: &OldLoaderServices, file: *mut c_void, name: &[u
     ls.set_savegame_type(kind);
 
     let game_loaded = proc.is_some_and(|proc| proc(ls.0) == OLD_CHUNK_DONE);
-    drop(ls.take_vehicle_names());
 
     if !game_loaded {
         return STR_GAME_SAVELOAD_ERROR_DATA_INTEGRITY_CHECK_FAILED;
@@ -796,8 +768,7 @@ mod tests {
             read_ttdpatch_flags: false,
             old_extra_chunk_nums: 0,
             bump_assert_value: 0,
-            vehicle_names: std::ptr::null_mut(),
-            vehicle_names_count: 0,
+            vehicle_names: Vec::new(),
         };
         state.buffer[0] = 15;
         let result = load_chunk(State(&raw mut state), std::ptr::null_mut(), chunks.as_ptr());
