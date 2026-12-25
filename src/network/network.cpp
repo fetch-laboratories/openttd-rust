@@ -25,7 +25,6 @@
 #include "network_coordinator.h"
 #include "network_crypto.h"
 #include "core/udp.h"
-#include "core/host.h"
 #include "network_gui.h"
 #include "../console_func.h"
 #include "../core/random_func.hpp"
@@ -40,6 +39,7 @@
 #include "../misc_cmd.h"
 #include "../core/string_builder.hpp"
 #include "../rust/network_tcp_ffi.h"
+#include "abi-table-network_lifecycle.h"
 #include "../rust/network_dispatch_ffi.h"
 #include "../rust/network_frame_table.h"
 #include "../rust/session_native.hpp"
@@ -81,7 +81,6 @@ uint8_t _network_reconnect;             ///< Reconnect timeout
 StringList _network_bind_list;        ///< The addresses to bind on.
 StringList _network_host_list;        ///< The servers we know.
 StringList _network_ban_list;         ///< The banned clients.
-NetworkAddressList _broadcast_list;   ///< List of broadcast addresses.
 
 /** The amount of clients connected */
 uint8_t _network_clients_connected = 0;
@@ -377,67 +376,19 @@ void NetworkHandlePauseChange(PauseModes prev_mode, PauseMode changed_mode)
 
 
 /**
- * Parse the company part ("#company" postfix) of a connecting string.
- * @param connection_string The string with the connection data.
- * @param company_id        The company ID to set, if available.
- * @return A std::string_view into the connection string without the company part.
- */
-std::string_view ParseCompanyFromConnectionString(std::string_view connection_string, CompanyID *company_id)
-{
-	std::string_view ip = connection_string;
-	if (company_id == nullptr) return ip;
-
-	size_t offset = ip.find_last_of('#');
-	if (offset != std::string::npos) {
-		std::string_view company_string = ip.substr(offset + 1);
-		ip = ip.substr(0, offset);
-
-		uint8_t company_value;
-		auto [_, err] = std::from_chars(company_string.data(), company_string.data() + company_string.size(), company_value);
-		if (err == std::errc()) {
-			if (company_value != COMPANY_NEW_COMPANY && company_value != COMPANY_SPECTATOR) {
-				if (company_value > MAX_COMPANIES || company_value == 0) {
-					*company_id = COMPANY_SPECTATOR;
-				} else {
-					/* "#1" means the first company, which has index 0. */
-					*company_id = (CompanyID)(company_value - 1);
-				}
-			} else {
-				*company_id = (CompanyID)company_value;
-			}
-		}
-	}
-
-	return ip;
-}
-
-/**
- * Converts a string to ip/port/company
- *  Format: IP:port#company
+ * Converts a string to ip/port.
  *
  * Returns the IP part as a string view into the passed string. This view is
  * valid as long the passed connection string is valid. If there is no port
  * present in the connection string, the port reference will not be touched.
- * When there is no company ID present in the connection string or company_id
- * is nullptr, then company ID will not be touched.
  *
  * @param connection_string The string with the connection data.
  * @param port              The port reference to set.
- * @param company_id        The company ID to set, if available.
  * @return A std::string_view into the connection string with the (IP) address part.
  */
-std::string_view ParseFullConnectionString(std::string_view connection_string, uint16_t &port, CompanyID *company_id)
+std::string_view ParseFullConnectionString(std::string_view connection_string, uint16_t &port)
 {
-	std::string_view ip = ParseCompanyFromConnectionString(connection_string, company_id);
-
-	size_t port_offset = ip.find_last_of(':');
-	size_t ipv6_close = ip.find_last_of(']');
-	if (port_offset != std::string::npos && (ipv6_close == std::string::npos || ipv6_close < port_offset)) {
-		std::string_view port_string = ip.substr(port_offset + 1);
-		ip = ip.substr(0, port_offset);
-		std::from_chars(port_string.data(), port_string.data() + port_string.size(), port);
-	}
-	return ip;
+	return connection_string.substr(0, openttd_rust_parse_full_connection_string({reinterpret_cast<const uint8_t *>(connection_string.data()), connection_string.size()}, &port));
 }
 
 /**
@@ -974,7 +925,7 @@ void NetworkStartUp()
 	NetworkInitialize();
 	NetworkUDPInitialize();
 	Debug(net, 3, "Network online, multiplayer available");
-	NetworkFindBroadcastIPs(&_broadcast_list);
+	openttd_rust_network_find_broadcast_ips();
 	NetworkHTTPInitialize();
 }
 
@@ -1043,11 +994,6 @@ const OpenTTDNetworkLifecycleServices &GetRustNetworkLifecycleServices() noexcep
 		.last_joined = RustNetworkLastJoined,
 		.listen_admins = [](uint16_t port) noexcept -> bool { return ServerNetworkAdminSocketHandler::Listen(port); },
 		.listen_clients = [](uint16_t port) noexcept -> bool { return ServerNetworkGameSocketHandler::Listen(port); },
-		.parse_connection = [](OpenTTDByteSpan connection, uint8_t *company, void *resolved) noexcept {
-			CompanyID join_as(*company);
-			*static_cast<std::string *>(resolved) = ServerAddress::Parse(std::string_view(reinterpret_cast<const char *>(connection.data), connection.size), NETWORK_DEFAULT_PORT, &join_as).connection_string;
-			*company = join_as.base();
-		},
 		.remember_joined_server = RustNetworkSetLastJoined,
 		.reset_restart_time = []() noexcept { ChangeNetworkRestartTime(true); },
 		.set_info_company = [](void *info, uint8_t company) noexcept { static_cast<NetworkClientInfo *>(info)->client_playas = CompanyID(company); },

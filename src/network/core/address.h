@@ -18,28 +18,25 @@
 
 class NetworkAddress;
 typedef std::vector<NetworkAddress> NetworkAddressList; ///< Type for a list of addresses.
-using SocketList = std::map<SOCKET, NetworkAddress>;    ///< Type for a mapping between address and socket.
+
+/** View of the hostname of a NetworkAddress, valid until that address changes. */
+struct NetworkHostname : std::string_view {
+	NetworkHostname(const char *text) : std::string_view(text) {}
+	explicit NetworkHostname(const RustVector<uint8_t> &hostname) :
+		std::string_view(hostname.empty() ? "" : reinterpret_cast<const char *>(hostname.items), hostname.empty() ? 0 : hostname.size() - 1) {}
+
+	/** The hostname with its NUL, which Rust keeps behind it. */
+	const char *c_str() const { return this->data(); }
+};
+template <> struct fmt::formatter<NetworkHostname> : fmt::formatter<std::string_view> {};
 
 /**
  * Wrapper for (un)resolved network addresses; there's no reason to transform
  * a numeric IP to a string and then back again to pass it to functions. It
  * furthermore allows easier delaying of the hostname lookup.
+ * Rust (address.rs) defines the record and its operations; this class adds no member.
  */
-class NetworkAddress {
-private:
-	std::string hostname{}; ///< The hostname
-	int address_length{}; ///< The length of the resolved address
-	sockaddr_storage address{}; ///< The resolved address
-	bool resolved = false; ///< Whether the address has been (tried to be) resolved
-
-	/**
-	 * Helper function to resolve something to a socket.
-	 * @param runp information about the socket to try not
-	 * @return the opened socket or INVALID_SOCKET
-	 */
-	typedef SOCKET (*LoopProc)(addrinfo *runp);
-
-	SOCKET Resolve(int family, int socktype, int flags, SocketList *sockets, LoopProc func);
+class NetworkAddress : public OpenTTDNetworkAddress {
 public:
 	/**
 	 * Create a network address based on a resolved IP and port.
@@ -47,9 +44,7 @@ public:
 	 * @param address_length The length of the address.
 	 */
 	NetworkAddress(struct sockaddr_storage &address, int address_length) :
-		address_length(address_length),
-		address(address),
-		resolved(address_length != 0)
+		NetworkAddress(reinterpret_cast<const sockaddr *>(&address), address_length)
 	{
 	}
 
@@ -58,10 +53,10 @@ public:
 	 * @param address The IP address with port.
 	 * @param address_length The length of the address.
 	 */
-	NetworkAddress(const sockaddr *address, int address_length) :
-		address_length(address_length),
-		resolved(address_length != 0)
+	NetworkAddress(const sockaddr *address, int address_length) : OpenTTDNetworkAddress{}
 	{
+		this->address_length = address_length;
+		this->resolved = address_length != 0;
 		std::copy_n(reinterpret_cast<const std::byte *>(address), address_length, reinterpret_cast<std::byte *>(&this->address));
 	}
 
@@ -71,22 +66,34 @@ public:
 	 * @param port the port
 	 * @param family the address family
 	 */
-	NetworkAddress(std::string_view hostname = "", uint16_t port = 0, int family = AF_UNSPEC) :
-		address_length(0),
-		resolved(false)
+	NetworkAddress(std::string_view hostname = "", uint16_t port = 0, int family = AF_UNSPEC) : OpenTTDNetworkAddress{}
 	{
-		if (!hostname.empty() && hostname.front() == '[' && hostname.back() == ']') {
-			hostname.remove_prefix(1);
-			hostname.remove_suffix(1);
-		}
-		this->hostname = hostname;
-		this->address.ss_family = family;
-		this->SetPort(port);
+		openttd_rust_network_address_new(this, {reinterpret_cast<const uint8_t *>(hostname.data()), hostname.size()}, port, family);
 	}
 
-	const std::string &GetHostname();
-	std::string GetAddressAsString(bool with_family = true);
-	const sockaddr_storage *GetAddress();
+	NetworkAddress(const NetworkAddress &other) : OpenTTDNetworkAddress{} { openttd_rust_network_address_copy(this, &other); }
+	NetworkAddress(NetworkAddress &&other) noexcept : OpenTTDNetworkAddress(other) { other.hostname = {}; }
+	NetworkAddress &operator=(NetworkAddress other) noexcept { std::swap(static_cast<OpenTTDNetworkAddress &>(*this), static_cast<OpenTTDNetworkAddress &>(other)); return *this; }
+	~NetworkAddress() { openttd_rust_network_address_free(this); }
+
+	NetworkHostname GetHostname()
+	{
+		openttd_rust_network_address_get_hostname(this);
+		return NetworkHostname(this->hostname);
+	}
+
+	std::string GetAddressAsString(bool with_family = true)
+	{
+		std::string text;
+		openttd_rust_network_address_as_string(this, with_family, &text);
+		return text;
+	}
+
+	const sockaddr_storage *GetAddress()
+	{
+		openttd_rust_network_address_get_address(this);
+		return &this->address;
+	}
 
 	/**
 	 * Get the (valid) length of the address.
@@ -95,75 +102,57 @@ public:
 	int GetAddressLength()
 	{
 		/* Resolve it if we didn't do it already */
-		if (!this->IsResolved()) this->GetAddress();
+		this->GetAddress();
 		return this->address_length;
 	}
 
-	uint16_t GetPort() const;
-	void SetPort(uint16_t port);
+	uint16_t GetPort() const { return openttd_rust_network_address_get_port(this); }
+	void SetPort(uint16_t port) { openttd_rust_network_address_set_port(this, port); }
+	bool IsFamily(int family) { return openttd_rust_network_address_is_family(this, family) != 0; }
+	bool IsInNetmask(std::string_view netmask) { return openttd_rust_network_address_is_in_netmask(this, {reinterpret_cast<const uint8_t *>(netmask.data()), netmask.size()}) != 0; }
 
-	/**
-	 * Check whether the IP address has been resolved already
-	 * @return true iff the port has been resolved
-	 */
-	bool IsResolved() const
+	void Listen(int socktype, RustVector<OpenTTDSocketListEntry> *sockets) { openttd_rust_network_address_listen(this, socktype, sockets); }
+
+	static std::string_view SocketTypeAsString(int socktype)
 	{
-		return this->resolved;
+		OpenTTDByteSpan text = openttd_rust_socket_type_as_string(socktype);
+		return {reinterpret_cast<const char *>(text.data), text.size};
 	}
 
-	bool IsFamily(int family);
-	bool IsInNetmask(std::string_view netmask);
-
-	/**
-	 * Compare the address of this class with the address of another.
-	 * @param address the other address.
-	 * @return < 0 if address is less, 0 if equal and > 0 if address is more
-	 */
-	int CompareTo(NetworkAddress &address)
+	static std::string_view AddressFamilyAsString(int family)
 	{
-		int r = this->GetAddressLength() - address.GetAddressLength();
-		if (r == 0) r = this->address.ss_family - address.address.ss_family;
-		if (r == 0) r = memcmp(&this->address, &address.address, this->address_length);
-		if (r == 0) r = this->GetPort() - address.GetPort();
-		return r;
+		OpenTTDByteSpan text = openttd_rust_address_family_as_string(family);
+		return {reinterpret_cast<const char *>(text.data), text.size};
 	}
 
-	/**
-	 * Compare the address of this class with the address of another.
-	 * @param address the other address.
-	 * @return true if both match.
-	 */
-	bool operator == (NetworkAddress &address)
+	static NetworkAddress GetPeerAddress(SOCKET sock)
 	{
-		return this->CompareTo(address) == 0;
+		NetworkAddress address;
+		openttd_rust_get_peer_address(sock, &address);
+		return address;
 	}
 
-	/**
-	 * Compare the address of this class with the address of another.
-	 * @param address the other address.
-	 * @return true if both match.
-	 */
-	bool operator == (NetworkAddress &address) const
+	static NetworkAddress GetSockAddress(SOCKET sock)
 	{
-		return const_cast<NetworkAddress*>(this)->CompareTo(address) == 0;
+		NetworkAddress address;
+		openttd_rust_get_sock_address(sock, &address);
+		return address;
 	}
 
-	/**
-	 * Compare the address of this class with the address of another.
-	 * @param address the other address.
-	 */
-	auto operator <=>(NetworkAddress &address)
-	{
-		return this->CompareTo(address) <=> 0;
-	}
+	static const std::string GetPeerName(SOCKET sock) { return NetworkAddress::GetPeerAddress(sock).GetAddressAsString(); }
+};
+static_assert(sizeof(NetworkAddress) == sizeof(OpenTTDNetworkAddress));
 
-	void Listen(int socktype, SocketList *sockets);
+#include "abi-record-socket_list.h"
 
-	static std::string_view SocketTypeAsString(int socktype);
-	static std::string_view AddressFamilyAsString(int family);
-	static NetworkAddress GetPeerAddress(SOCKET sock);
-	static NetworkAddress GetSockAddress(SOCKET sock);
-	static const std::string GetPeerName(SOCKET sock);
+/** Type for a mapping between address and socket: Rust's list, in ascending order of the sockets. */
+class SocketList : public RustVector<OpenTTDSocketListEntry> {
+public:
+	SocketList() : RustVector{} {}
+	SocketList(const SocketList &) = delete;
+	~SocketList() { this->clear(); }
+
+	void clear() { openttd_rust_socket_list_clear(this); }
 };
 
 /**
@@ -183,21 +172,25 @@ enum ServerAddressType : uint8_t {
  */
 class ServerAddress {
 private:
-	/**
-	 * Create a new ServerAddress object.
-	 *
-	 * Please use ServerAddress::Parse() instead of calling this directly.
-	 *
-	 * @param type The type of the ServerAdress.
-	 * @param connection_string The connection_string that belongs to this ServerAddress type.
-	 */
-	ServerAddress(ServerAddressType type, std::string &&connection_string) : type(type), connection_string(std::move(connection_string)) {}
+	ServerAddress() = default;
 
 public:
 	ServerAddressType type;        ///< The type of this ServerAddress.
 	std::string connection_string; ///< The connection string for this ServerAddress.
 
-	static ServerAddress Parse(std::string_view connection_string, uint16_t default_port, CompanyID *company_id = nullptr);
+	/**
+	 * Convert a string containing either "hostname", "hostname:port" or invite code to a ServerAddress.
+	 * @param connection_string The string to parse.
+	 * @param default_port The default port to set port to if not in connection_string.
+	 * @param company_id Pointer to the company variable to set iff indicated.
+	 * @return A valid ServerAddress of the parsed information.
+	 */
+	static ServerAddress Parse(std::string_view connection_string, uint16_t default_port, CompanyID *company_id = nullptr)
+	{
+		ServerAddress address;
+		address.type = static_cast<ServerAddressType>(openttd_rust_server_address_parse({reinterpret_cast<const uint8_t *>(connection_string.data()), connection_string.size()}, default_port, reinterpret_cast<uint8_t *>(company_id), &address.connection_string));
+		return address;
+	}
 };
 
 #endif /* NETWORK_CORE_ADDRESS_H */

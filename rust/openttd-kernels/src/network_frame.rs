@@ -85,7 +85,7 @@ crate::abi::service_table! {
         /// The packet dispatch table.
         pub dispatch: &'static crate::network_dispatch::Services = &crate::test_tables::NETWORK_DISPATCH,
         /// The network start and stop table.
-        pub lifecycle: &'static crate::network_lifecycle::Services = &crate::test_tables::NETWORK_LIFECYCLE,
+        pub lifecycle: &'static crate::network_lifecycle::Services = &crate::network_lifecycle::Services::TEST_TABLE,
         /// The packet table.
         pub packet: &'static packet::Services = &crate::test_tables::PACKET,
         /// `CloseConnection(status)`, returning the receive status.
@@ -107,7 +107,7 @@ crate::abi::service_table! {
         /// The server's daily `sync:` desync log line.
         pub sync_log: extern "C" fn(),
         /// The TCP table.
-        pub tcp: &'static crate::network_tcp::Services = &crate::test_tables::NETWORK_TCP,
+        pub tcp: &'static crate::network_tcp::Services = &crate::network_tcp::Services::TEST_TABLE,
         /// Empty a native `std::string`.
         pub text_reset: extern "C" fn(*mut c_void),
     }

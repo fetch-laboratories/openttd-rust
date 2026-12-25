@@ -12,6 +12,7 @@
 //! module holds its own exports and layout declarations.
 
 mod abi;
+mod address;
 mod admin_conversion;
 mod afterload;
 mod ai;
@@ -133,6 +134,7 @@ pub mod group_type;
 mod heightmap;
 mod history;
 mod history_type;
+mod host;
 pub mod house;
 mod house_definition;
 pub mod house_type;
@@ -176,6 +178,7 @@ mod network_command;
 mod network_config;
 mod network_connection;
 mod network_content;
+mod network_core;
 mod network_crypto;
 mod network_crypto_internal;
 mod network_dispatch;
@@ -255,6 +258,7 @@ mod order_backup;
 mod order_func;
 pub mod order_type;
 mod orders;
+mod os_abstraction;
 mod overflowsafe_type;
 mod override_manager;
 mod owned_bytes;

@@ -13,6 +13,7 @@
 #include "../../debug.h"
 
 #include "tcp.h"
+#include "abi-table-network_tcp.h"
 
 #include "../../safeguards.h"
 
@@ -128,18 +129,11 @@ bool NetworkTCPSocketHandler::CanSendReceive()
 	return FD_ISSET(this->sock, &read_fd) != 0;
 }
 
-static_assert(sizeof(NetworkError) <= sizeof(OpenTTDTcpErrorStorage));
-static_assert(alignof(NetworkError) <= alignof(OpenTTDTcpErrorStorage));
 const OpenTTDNetworkTcpServices &GetRustNetworkTcpServices() noexcept
 {
 	static const OpenTTDNetworkTcpServices services{
 		.base_socket = [](NetworkTCPSocketHandler *s) noexcept -> NetworkSocketHandler * { return s; },
 		.can_send_receive = [](NetworkTCPSocketHandler *s) noexcept { return s->CanSendReceive(); },
-		.error_begin = [](OpenTTDTcpErrorStorage *p) noexcept { return new (p) NetworkError(NetworkError::GetLast()); },
-		.error_end = [](NetworkError *error) noexcept { error->~NetworkError(); },
-		.error_reset = [](const NetworkError *error) noexcept { return error->IsConnectionReset(); },
-		.error_text = [](const NetworkError *error) noexcept { auto text = error->AsString(); return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(text.data()), text.size()}; },
-		.error_would_block = [](const NetworkError *error) noexcept { return error->WouldBlock(); },
 		.now = []() noexcept -> int64_t { return std::chrono::steady_clock::now().time_since_epoch().count(); },
 		.packet = &Packet::Services(),
 		.packet_delete_shell = Packet::DeleteShell,

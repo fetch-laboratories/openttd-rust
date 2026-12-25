@@ -1,100 +1,70 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Session connect, start, reboot and disconnect orchestration. Native pools, address parsing,
+//! Session connect, start, reboot and disconnect orchestration. Native pools,
 //! admin/coordinator protocols, authentication and presentation remain named native operations.
 //! All scalar pointers address canonical native fields. Reconnect constructs native strings in
 //! call-local u64 arrays whose size/alignment is checked natively; no state borrow spans a leaf.
 #![allow(unsafe_code, missing_docs)]
+use crate::address::ServerAddress;
 use crate::company_type::CompanyID;
 use crate::debug::{Bytes, debug};
 use crate::network_action::{Actions, Resume};
 use crate::network_command::next_client;
+use crate::network_config::NETWORK_DEFAULT_PORT;
 use crate::network_frame::Services as FrameServices;
 use crate::network_socket as socket;
 use crate::network_type::{ClientID, NetworkRecvStatus, ServerGameType};
 use crate::openttd::{GameMode, SwitchMode};
 use crate::services::ByteSpan;
 use crate::session::Services as SessionServices;
+use crate::string_services::append;
 use crate::table::strings::STR_SV_UNNAMED;
 use std::ffi::c_void;
-#[repr(C)]
-pub struct Services {
-    pub admin_auth_configured: extern "C" fn() -> bool,
-    pub admins_close: extern "C" fn(),
-    pub admins_newgame: extern "C" fn(),
-    pub admins_shutdown: extern "C" fn(),
-    pub admins_welcome: extern "C" fn(),
-    pub allocate_server_info: extern "C" fn() -> *mut c_void,
-    pub auth_client_key: extern "C" fn(),
-    pub check_names: extern "C" fn(),
-    pub close_admin_listeners: extern "C" fn(),
-    pub close_client_listeners: extern "C" fn(),
-    pub connect_text_begin: extern "C" fn(*mut crate::session::Frame, bool) -> *mut c_void,
-    pub connect_text_end: extern "C" fn(*mut crate::session::Frame),
-    pub coordinator_close_client: extern "C" fn(),
-    pub coordinator_close_server: extern "C" fn(),
-    pub coordinator_register: extern "C" fn(),
-    pub create_client_connecter: extern "C" fn(),
-    pub fill_game_info: extern "C" fn(),
-    pub initialize_pools: extern "C" fn(bool),
-    pub join_connection: extern "C" fn() -> crate::services::ByteSpan,
-    pub kill_connecters: extern "C" fn(),
-    pub last_joined: extern "C" fn() -> crate::services::ByteSpan,
-    pub listen_admins: extern "C" fn(u16) -> bool,
-    pub listen_clients: extern "C" fn(u16) -> bool,
-    pub parse_connection: extern "C" fn(crate::services::ByteSpan, *mut u8, *mut c_void),
-    pub remember_joined_server: extern "C" fn(ByteSpan),
-    pub reset_restart_time: extern "C" fn(),
-    pub set_info_company: extern "C" fn(*mut c_void, u8),
-    pub set_join_info: extern "C" fn(*mut c_void, u8, *const c_void),
-    pub set_network_server: extern "C" fn(bool),
-    pub set_networking: extern "C" fn(bool),
-    pub set_server_info_key: extern "C" fn(*mut c_void),
-    pub udp_initialize: extern "C" fn(),
-    pub udp_listen: extern "C" fn(),
-    pub update_client_info: extern "C" fn(u32),
-    pub update_game_info: extern "C" fn(),
-    pub validate_client_name: extern "C" fn() -> bool,
-}
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDNetworkLifecycleServices" ["probe"] => Services {
-        admin_auth_configured,
-        admins_close,
-        admins_newgame,
-        admins_shutdown,
-        admins_welcome,
-        allocate_server_info,
-        auth_client_key,
-        check_names,
-        close_admin_listeners,
-        close_client_listeners,
-        connect_text_begin,
-        connect_text_end,
-        coordinator_close_client,
-        coordinator_close_server,
-        coordinator_register,
-        create_client_connecter,
-        fill_game_info,
-        initialize_pools,
-        join_connection,
-        kill_connecters,
-        last_joined,
-        listen_admins,
-        listen_clients,
-        parse_connection,
-        remember_joined_server,
-        reset_restart_time,
-        set_info_company,
-        set_join_info,
-        set_network_server,
-        set_networking,
-        set_server_info_key,
-        udp_initialize,
-        udp_listen,
-        update_client_info,
-        update_game_info,
-        validate_client_name,
-    };
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The operations of native pools, listeners, protocols and texts. An `info` is a live
+    /// `NetworkClientInfo *`, and `resolved` and `password` are live `std::string *`.
+    "OpenTTDNetworkLifecycleServices" ["network_lifecycle"] => pub struct Services {
+        pub admin_auth_configured: extern "C" fn() -> bool,
+        /// Close every admin connection.
+        pub admins_close: extern "C" fn(),
+        pub admins_newgame: extern "C" fn(),
+        pub admins_shutdown: extern "C" fn(),
+        pub admins_welcome: extern "C" fn(),
+        pub allocate_server_info: extern "C" fn() -> *mut c_void,
+        pub auth_client_key: extern "C" fn(),
+        pub check_names: extern "C" fn(),
+        pub close_admin_listeners: extern "C" fn(),
+        pub close_client_listeners: extern "C" fn(),
+        /// The frame's password or resolved connection string for a reconnect, a `std::string *`.
+        pub connect_text_begin: extern "C" fn(*mut crate::session::OpenTTDSessionFrame, bool) -> *mut c_void,
+        /// Drop the texts of `connect_text_begin`.
+        pub connect_text_end: extern "C" fn(*mut crate::session::OpenTTDSessionFrame),
+        pub coordinator_close_client: extern "C" fn(),
+        pub coordinator_close_server: extern "C" fn(),
+        pub coordinator_register: extern "C" fn(),
+        pub create_client_connecter: extern "C" fn(),
+        pub fill_game_info: extern "C" fn(),
+        pub initialize_pools: extern "C" fn(bool),
+        /// The connection string to join; the span lasts until it changes.
+        pub join_connection: extern "C" fn() -> ByteSpan,
+        pub kill_connecters: extern "C" fn(),
+        /// The last joined server; the span lasts until it changes.
+        pub last_joined: extern "C" fn() -> ByteSpan,
+        pub listen_admins: extern "C" fn(u16) -> bool,
+        pub listen_clients: extern "C" fn(u16) -> bool,
+        pub remember_joined_server: extern "C" fn(ByteSpan),
+        pub reset_restart_time: extern "C" fn(),
+        pub set_info_company: extern "C" fn(*mut c_void, u8),
+        pub set_join_info: extern "C" fn(*mut c_void, u8, *const c_void),
+        pub set_network_server: extern "C" fn(bool),
+        pub set_networking: extern "C" fn(bool),
+        pub set_server_info_key: extern "C" fn(*mut c_void),
+        pub udp_initialize: extern "C" fn(),
+        pub udp_listen: extern "C" fn(),
+        pub update_client_info: extern "C" fn(u32),
+        pub update_game_info: extern "C" fn(),
+        pub validate_client_name: extern "C" fn() -> bool,
+    }
 }
 
 /// `NetworkClose`: close current connections. `close_admins` says whether the admin
@@ -294,7 +264,7 @@ pub(crate) struct ConnectGame {
     pub default_company: CompanyID,
     /// The password for the server: a native `const std::string *`.
     pub join_server_password: *const c_void,
-    /// Native `std::string` storage for the resolved connection string.
+    /// Empty native `std::string` storage for the resolved connection string.
     pub resolved: *mut c_void,
 }
 
@@ -325,16 +295,21 @@ fn connect_game(
         "NetworkClientConnectGame(): connection_string={}",
         Bytes(unsafe { connection_string.bytes() })
     );
-    // The native parser writes the company through a pointer to its base integer.
-    let mut join_as = default_company.base();
-    (s.parse_connection)(connection_string, &raw mut join_as, resolved);
+    let mut join_as = default_company;
+    let address = ServerAddress::parse(
+        unsafe { connection_string.bytes() },
+        NETWORK_DEFAULT_PORT,
+        Some(&mut join_as),
+    );
+    // SAFETY: `resolved` is the caller's live, empty string.
+    unsafe { append(resolved, &address.connection_string) };
     if !(session.network_available)() {
         return false;
     }
     if !(s.validate_client_name)() {
         return false;
     }
-    (s.set_join_info)(resolved, join_as, join_server_password);
+    (s.set_join_info)(resolved, join_as.base(), join_server_password);
     if crate::session::game_mode() == GameMode::GM_MENU {
         /* From the menu we can immediately continue with the actual join. */
         join_game(s, f, work);
@@ -705,7 +680,7 @@ mod tests {
             set_server_info_key: nothing1,
             udp_initialize,
             udp_listen,
-            ..crate::test_tables::NETWORK_LIFECYCLE
+            ..Services::TEST_TABLE
         };
         let f = crate::network_frame::Services {
             client,

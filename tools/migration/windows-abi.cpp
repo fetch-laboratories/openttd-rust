@@ -23,6 +23,7 @@
 #include "ground_vehicle.hpp"
 #include "industry.h"
 #include "misc/history_type.hpp"
+#include "network/core/address.h"
 #include "table/strings.h"
 #include "cargotype.h"
 #include "currency.h"

@@ -60,9 +60,6 @@ inline uint32_t &_frame_counter = GetRustNetworkFrameState().frame_counter; ///<
 
 inline uint32_t &_last_sync_frame = GetRustNetworkFrameState().last_sync_frame; ///< Used in the server to store the last time a sync packet was sent to clients.
 
-/* networking settings */
-extern NetworkAddressList _broadcast_list;
-
 inline uint32_t &_sync_seed_1 = GetRustNetworkFrameState().sync_seed_1; ///< Seed to compare during sync checks.
 inline uint32_t &_sync_seed_2 = GetRustNetworkFrameState().sync_seed_2; ///< Second part of the seed.
 inline uint32_t &_sync_frame = GetRustNetworkFrameState().sync_frame; ///< The frame to perform the sync check.
@@ -95,7 +92,6 @@ uint NetworkCalculateLag(const NetworkClientSocket *cs);
 StringID GetNetworkErrorMsg(NetworkErrorCode err);
 bool NetworkMakeClientNameUnique(std::string &new_name);
 
-std::string_view ParseCompanyFromConnectionString(std::string_view connection_string, CompanyID *company_id);
 NetworkAddress ParseConnectionString(std::string_view connection_string, uint16_t default_port);
 std::string NormalizeConnectionString(std::string_view connection_string, uint16_t default_port);
 
