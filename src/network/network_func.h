@@ -26,7 +26,7 @@
 #include "../string_type.h"
 
 extern ClientID _network_own_client_id;
-extern ClientID _redirect_console_to_client;
+extern "C" ClientID _redirect_console_to_client; ///< If not invalid, redirect the console output to a client; Rust's (console.rs), used in place.
 extern uint8_t _network_reconnect;
 extern StringList _network_bind_list;
 extern StringList _network_host_list;

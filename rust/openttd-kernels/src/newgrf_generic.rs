@@ -43,6 +43,7 @@ impl AIConstructionEvent {
 }
 
 /// `GenericScopeResolver`: scope resolver for generic objects and properties.
+#[derive(Debug)]
 pub struct GenericScopeResolver {
     cargo_type: CargoType,
     default_selection: u8,

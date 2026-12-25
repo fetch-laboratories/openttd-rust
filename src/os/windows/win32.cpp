@@ -37,7 +37,6 @@
 #include "../../safeguards.h"
 
 static bool _has_console;
-static bool _redirected_debug_output; ///< `-d` found stderr redirected and left it as the output of #ShowInfoI.
 static bool _cursor_disable = true;
 static bool _cursor_visible = true;
 
@@ -164,23 +163,6 @@ void CreateConsole()
 }
 
 /**
- * Open the console for the debug output of `-d`.
- * The original always calls #CreateConsole here. This keeps a stderr that the caller redirected
- * to a file or pipe instead: AllocConsole replaces the standard handles, so the caller would lose
- * the diagnostics. Only `-d` has this exception (#1399); a dedicated server always opens its console.
- */
-void CreateDebugConsole()
-{
-	DWORD error_type = GetFileType(GetStdHandle(STD_ERROR_HANDLE));
-	if (error_type == FILE_TYPE_DISK || error_type == FILE_TYPE_PIPE) {
-		_redirected_debug_output = true;
-		return;
-	}
-
-	CreateConsole();
-}
-
-/**
  * Replace linefeeds with carriage-return and linefeed.
  * @param msg string with LF linefeeds.
  * @return String with Lf linefeeds converted to CrLf linefeeds.
@@ -223,7 +205,7 @@ static INT_PTR CALLBACK HelpDialogFunc(HWND wnd, UINT msg, WPARAM wParam, LPARAM
 
 void ShowInfoI(std::string_view str)
 {
-	if (_has_console || _redirected_debug_output) {
+	if (_has_console) {
 		fmt::print(stderr, "{}\n", str);
 	} else {
 		bool old;

@@ -22,6 +22,7 @@ pub mod getoptdata;
 pub mod ini_load;
 pub mod integer;
 pub mod language;
+pub mod string_builder;
 pub mod string_consumer;
 pub mod string_func;
 pub mod string_type;

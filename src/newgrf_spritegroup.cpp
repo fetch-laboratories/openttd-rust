@@ -10,7 +10,6 @@
 #include "stdafx.h"
 #include "debug.h"
 #include "newgrf_spritegroup.h"
-#include "newgrf_profiling.h"
 #include "core/pool_type.hpp"
 #include "rust/newgrf_spritegroup_ffi.h"
 #include "rust/newgrf_storage_ffi.h"

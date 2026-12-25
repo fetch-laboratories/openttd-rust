@@ -30,9 +30,6 @@
 
 /* This file handles all the admin network commands. */
 
-/** Redirection of the (remote) console to the admin. */
-AdminID _redirect_console_to_admin = AdminID::Invalid();
-
 /** The pool with sockets/clients. */
 NetworkAdminSocketPool _networkadminsocket_pool("NetworkAdminSocket");
 INSTANTIATE_POOL_METHODS(NetworkAdminSocket)

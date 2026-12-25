@@ -1,0 +1,18 @@
+[
+  {
+    "retires": [
+      "ctest:Rust ABI - debug levels and print leaves"
+    ],
+    "oracle": "RETIRED WITH ITS TABLE (#1399). Fork-only native test, absent from the pinned original: it checked the layout of OpenTTDDebugServices, through which Rust read the C++ debug levels and called the C++ print functions. The table is deleted: the levels and the print functions are Rust's, and C++ calls them through functions declared in src/rust/debug_ffi.h. What it carried, that a line passes the gate of its level and reaches the console, stderr or a remote player unchanged, is checked where the lines now start.",
+    "observations": {
+      "A level gates Debug and GrfMsg as the original macros do": [
+        "rust:lib:debug::tests::level_gate_matches_debug_and_grf_msg_macros"
+      ],
+      "The levels set from the console and the lines printed from both languages equal the original's": [
+        "rust:lib:debug::tests::a_line_of_another_thread_is_drained_here",
+        "rust:lib:console_func::tests::prints_formatted_bytes_in_the_given_colour",
+        "scenario:console-parser"
+      ]
+    }
+  }
+]
