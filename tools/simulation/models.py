@@ -82,7 +82,6 @@ class Difference(TypedDict):
     field: str
     reference: str
     candidate: str
-    issue: NotRequired[str]
 
 
 class Stats(TypedDict):
@@ -136,7 +135,6 @@ class Result(TypedDict):
     scenario: str
     plain_speed: PlainSpeed
     differences: list[Difference]
-    known_failures: list[Difference]
     problems: list[str]
     notes: list[str]
     snapshots: int

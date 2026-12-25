@@ -456,7 +456,7 @@ def stocktake_record(launch: "Plan | Executed") -> StocktakeRecord:
 
 
 def finish(runs: Mapping["Role", "Run"], result: "Result") -> dict[str, Any]:
-    if result["differences"] or result["known_failures"] or result["problems"]:
+    if result["differences"] or result["problems"]:
         raise ValueError(
             "semantically unequal/unsuccessful profiles are not speed evidence"
         )

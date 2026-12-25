@@ -120,7 +120,7 @@ class SimulationDeterminismTests(unittest.TestCase):
                 cand_path = Path(folder) / f"{name}.sav"
                 cand_path.write_bytes(save(*chunks))
                 stats = cast(simulate.Stats, {"chunks": 0, "elements": 0, "masked": {}})
-                records = savegame.compare_saves(ref_path, cand_path, "test", 10, stats)
+                records = savegame.compare_saves(ref_path, cand_path, stats=stats)
                 with self.subTest(name):
                     order = [r for r in records if r["field"] == "chunk order"]
                     if candidate is None:
@@ -615,7 +615,6 @@ class SimulationRuntimeTests(unittest.TestCase):
                     "snapshots": 1,
                     "stats": {"chunks": 1, "elements": 1, "masked": {}},
                     "differences": [],
-                    "known_failures": [],
                     "problems": [],
                 }
 
@@ -832,7 +831,6 @@ class ContinuedRunTests(unittest.TestCase):
             "snapshots": 1,
             "stats": {"chunks": 1, "elements": 1, "masked": {}},
             "differences": [],
-            "known_failures": [],
             "problems": [] if passed else ["end moments differ"],
             "seconds": 1.0,
         }
@@ -1247,7 +1245,7 @@ class ReferenceCountTests(unittest.TestCase):
         def count(path: Path) -> int:
             return measured if path.parent.name == "reference" else 2000
 
-        clean = dict(scenario="speed", differences=[], known_failures=[], problems=[])
+        clean = dict(scenario="speed", differences=[], problems=[])
         with patch.object(ir, "count", side_effect=count):
             return ir.finish(
                 cast(dict[simulate.Role, simulate.Run], runs),
@@ -2042,8 +2040,8 @@ class InstructionSpeedTests(unittest.TestCase):
             profile.unlink()
             with self.assertRaises(FileNotFoundError):
                 ir.count(profile)
-            for key in ("differences", "known_failures", "problems"):
-                failure = dict(differences=[], known_failures=[], problems=[])
+            for key in ("differences", "problems"):
+                failure = dict(differences=[], problems=[])
                 failure[key] = ["failure"]
                 with self.assertRaises(ValueError):
                     # Reject before extraction/cache writes.
@@ -2072,7 +2070,7 @@ class InstructionSpeedTests(unittest.TestCase):
                 }
                 for role in ("reference", "candidate")
             }
-            clean = dict(differences=[], known_failures=[], problems=[])
+            clean = dict(differences=[], problems=[])
             with (
                 patch.object(Path, "replace", autospec=True, side_effect=same_disk),
                 patch.object(ir, "count", return_value=40),
@@ -4843,7 +4841,7 @@ class ConsoleSettingTests(unittest.TestCase):
 
         with (
             patch.object(engines.core, "capture_pair", side_effect=capture),
-            patch.object(engines, "compare_saves", return_value=[]),
+            patch.object(engines, "compare_pair", return_value=[]),
         ):
             reload = engines.definition_reload(
                 cast(engines.Scenario, scenario),

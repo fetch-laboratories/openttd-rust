@@ -122,13 +122,7 @@ def prepare(
         ):
             raise RuntimeError("nonempty animation reload capture differs/missing")
         core.findings(result)["saved_animation"] = state
-    differences = core.compare_saves(
-        saves["reference"],
-        saves["candidate"],
-        scenario["name"],
-        10,
-        core.empty_stats(),
-    )
+    differences = core.compare_pair(saves)
     if differences:
         raise RuntimeError(f"object reload capture differs: {differences}")
     return {

@@ -1607,13 +1607,7 @@ def prepare_commands(
                 raise RuntimeError("station reload capture failed")
             require_road_stop_clear_cost(capture, run["log"])
             logs[role] = [line for line in run["log"] if line.startswith("STCMD ")]
-        differences = core.compare_saves(
-            saves["reference"],
-            saves["candidate"],
-            scenario["name"],
-            10,
-            result["stats"],
-        )
+        differences = core.compare_pair(saves, stats=result["stats"])
         if differences or logs["reference"] != logs["candidate"]:
             raise RuntimeError("station reload input differs")
         if scenario["station_commands"] == "definitions-reordered":

@@ -11,7 +11,7 @@ from .core import (
     ROOT,
     WITNESS_ENVIRONMENT,
     branch_witnesses,
-    compare_saves,
+    compare_pair,
     witness_counts,
 )
 
@@ -278,13 +278,7 @@ def prepare(
         ):
             raise RuntimeError("engine reload capture failed")
         captures[role] = [line for line in run["log"] if line.startswith("ENGINE ")]
-    differences = compare_saves(
-        saves["reference"],
-        saves["candidate"],
-        scenario["name"],
-        10,
-        core.empty_stats(),
-    )
+    differences = compare_pair(saves)
     if differences or captures["reference"] != captures["candidate"]:
         result["differences"].extend(differences)
         raise RuntimeError("engine reload capture differs")
@@ -703,13 +697,7 @@ def prepare_loading(
         if any(not run["snapshots"] for run in runs.values()):
             raise RuntimeError("file-loaded property movement save missing")
         saves = {role: run["snapshots"][-1] for role, run in runs.items()}
-    differences = compare_saves(
-        saves["reference"],
-        saves["candidate"],
-        scenario["name"],
-        10,
-        core.empty_stats(),
-    )
+    differences = compare_pair(saves)
     if differences or captures["reference"] != captures["candidate"]:
         result["differences"].extend(differences)
         raise RuntimeError("file-loaded engine capture differs")
@@ -1005,13 +993,7 @@ def definition_reload(
     if traces["reference"] != traces["candidate"]:
         raise RuntimeError("loaded unsaved type registry state differs")
     saves = {role: run["snapshots"][-1] for role, run in runs.items()}
-    differences = compare_saves(
-        saves["reference"],
-        saves["candidate"],
-        scenario["name"],
-        10,
-        core.empty_stats(),
-    )
+    differences = compare_pair(saves)
     if differences:
         result["differences"].extend(differences)
         raise RuntimeError("real-file type construction differs")

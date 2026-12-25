@@ -13,7 +13,7 @@ from .core import (
     WITNESS_ENVIRONMENT,
     branch_witnesses,
     capture_pair,
-    compare_saves,
+    compare_pair,
     decode_element,
     read_save,
 )
@@ -176,9 +176,7 @@ def prepare(
     if captures["reference"]["witnesses"] != captures["candidate"]["witnesses"]:
         raise RuntimeError("native command/departure witnesses differ")
     core.findings(result)["orders_capture"] = captures
-    records = compare_saves(
-        saves["reference"], saves["candidate"], scenario["name"], 20, result["stats"]
-    )
+    records = compare_pair(saves, limit=20, stats=result["stats"])
     if records:
         result["differences"].extend(records)
         raise RuntimeError("serialized backup preparation states differ")
@@ -221,13 +219,7 @@ def prepare(
                 ],
             }
         core.findings(result)["orders_active"] = active_inputs
-        records = compare_saves(
-            saves["reference"],
-            saves["candidate"],
-            scenario["name"],
-            20,
-            result["stats"],
-        )
+        records = compare_pair(saves, limit=20, stats=result["stats"])
         if records:
             result["differences"].extend(records)
             raise RuntimeError("active preparation states differ")

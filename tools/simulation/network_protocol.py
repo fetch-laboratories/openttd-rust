@@ -483,7 +483,7 @@ def observe(peers: list[Peer], rejected: bytes, source: Path) -> Summary:
     saves = [peer.folder / "save/stop.sav" for peer in peers]
     stats: core.Stats = core.empty_stats()
     for save in saves[1:]:
-        if core.compare_saves(saves[0], save, NAME, 10, stats):
+        if core.compare_saves(saves[0], save, stats=stats):
             raise RuntimeError("controlled-tick client/server semantic worlds differ")
     initial, final = core.rows(source, "DATE")[0], core.rows(saves[0], "DATE")[0]
     if final["tick_counter"] != initial["tick_counter"] + 20 or any(
@@ -771,13 +771,7 @@ def prepare(
     for key in ("command_payloads", "callbacks", "rejected", "rng"):
         if summaries["reference"][key] != summaries["candidate"][key]:
             raise RuntimeError(f"mixed server-role {key} differs")
-    if core.compare_saves(
-        saves["reference"],
-        saves["candidate"],
-        NAME,
-        10,
-        core.empty_stats(),
-    ):
+    if core.compare_pair(saves):
         raise RuntimeError("mixed server-role semantic worlds differ")
     result["network_protocol"] = summaries
     (folder / "observations.json").write_text(json.dumps(summaries, indent=2) + "\n")

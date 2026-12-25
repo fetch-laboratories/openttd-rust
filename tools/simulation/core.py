@@ -58,7 +58,6 @@ from .registry import scenario_list as scenario_list
 from .registry import scenario_modules as scenario_modules
 from .savegame import EMPTY_AI as EMPTY_AI
 from .savegame import FILE_TYPES as FILE_TYPES
-from .savegame import KNOWN_FAILURES as KNOWN_FAILURES
 from .savegame import MASKS as MASKS
 from .savegame import Buffer as Buffer
 from .savegame import Chunk as Chunk
@@ -69,9 +68,9 @@ from .savegame import Reader as Reader
 from .savegame import Row as Row
 from .savegame import ai_config as ai_config
 from .savegame import compare_chunk as compare_chunk
+from .savegame import compare_pair as compare_pair
 from .savegame import compare_saves as compare_saves
 from .savegame import decode_element as decode_element
-from .savegame import failure_key as failure_key
 from .savegame import field_spans as field_spans
 from .savegame import first_difference as first_difference
 from .savegame import gamma as gamma

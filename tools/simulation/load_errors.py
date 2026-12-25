@@ -541,9 +541,7 @@ def recovered_world(
     if not all(save.is_file() for save in saves.values()):
         return [f"{stream.name}: no exit save after the recovery"]
     problems = []
-    differences = core.compare_saves(
-        saves["reference"], saves["candidate"], NAME, 10, core.empty_stats()
-    )
+    differences = core.compare_pair(saves)
     if differences:
         problems.append(f"{stream.name}: recovered worlds differ: {differences}")
     recovered, pristine = (
@@ -643,9 +641,7 @@ def accepted(stream: Stream, source: bytes, runs: dict[str, core.Run]) -> list[s
     without what the mutation removed."""
     saves = {role: run["dir"] / "save/loaded.sav" for role, run in runs.items()}
     problems = []
-    differences = core.compare_saves(
-        saves["reference"], saves["candidate"], NAME, 10, core.empty_stats()
-    )
+    differences = core.compare_pair(saves)
     if differences:
         problems.append(f"{stream.name}: loaded saves differ: {differences}")
     pristine = parse_save(source)

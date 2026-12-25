@@ -280,13 +280,7 @@ def prepare(
                 raise RuntimeError(f"{role}: command lifecycle checkpoint missing")
         if observations["reference"] != observations["candidate"]:
             raise RuntimeError("command lifecycle observations differ before reload")
-        differences = core.compare_saves(
-            saves["reference"],
-            saves["candidate"],
-            scenario["name"],
-            10,
-            core.empty_stats(),
-        )
+        differences = core.compare_pair(saves)
         if differences:
             raise RuntimeError(f"command lifecycle checkpoint differs: {differences}")
         return {

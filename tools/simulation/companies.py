@@ -14,6 +14,7 @@ from .core import (
     SNAPSHOT_TICKS,
     Reader,
     ai_config,
+    compare_pair,
     patch,
     read_save,
     rows,
@@ -302,7 +303,7 @@ def prepare(
     if operation.startswith("identity"):
         from . import fleet
         from .console_adapter import prepared_console
-        from .core import capture_pair, compare_saves
+        from .core import capture_pair
 
         executables = prepared_console(
             "fleet", fleet.adapter, binaries, builds, folder, env
@@ -322,13 +323,7 @@ def prepare(
                 if run["exit"] or not run["snapshots"]:
                     raise RuntimeError("company identity capture failed")
                 saves[role] = run["snapshots"][-1]
-            differences = compare_saves(
-                saves["reference"],
-                saves["candidate"],
-                scenario["name"],
-                20,
-                result["stats"],
-            )
+            differences = compare_pair(saves, limit=20, stats=result["stats"])
             traces = [
                 [
                     line

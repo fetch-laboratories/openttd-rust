@@ -734,13 +734,7 @@ def prepare_house_definitions(
             or "TOWN definition-complete true" not in run["log"]
         ):
             raise RuntimeError("house definition file-loaded capture failed: " + role)
-    differences = core.compare_saves(
-        saves["reference"],
-        saves["candidate"],
-        scenario["name"],
-        10,
-        core.empty_stats(),
-    )
+    differences = core.compare_pair(saves)
     traces = {
         role: [line for line in run["log"] if line.startswith("TOWN definition")]
         for role, run in runs.items()
@@ -880,13 +874,7 @@ def prepare_founding(
         if (
             action2["reference"] != action2["candidate"]
             or captures["reference"] != captures["candidate"]
-            or core.compare_saves(
-                saves["reference"],
-                saves["candidate"],
-                scenario["name"],
-                10,
-                core.empty_stats(),
-            )
+            or core.compare_pair(saves)
         ):
             raise RuntimeError(
                 "captured storage payloads or native associations differ"
