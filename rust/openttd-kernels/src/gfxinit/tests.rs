@@ -5,6 +5,7 @@
 use super::testing::{install, record, table, take, text};
 use super::*;
 use crate::blitter::openttd_rust_blitter_bind;
+use crate::gfx_type::{Colour, Palette};
 use crate::settings_type::SettingAddresses;
 use crate::test_kit::leak;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
@@ -60,7 +61,14 @@ fn select(name: &str) {
 /// Bind a build of the blitters with or without the optional ones.
 #[expect(unsafe_code, reason = "binds a leaked table")]
 fn bind_blitters(with_opengl: bool, with_sse: bool) {
+    // The animated blitters copy the current palette when they are made.
+    let cur_palette = leak(Palette {
+        palette: [Colour::default(); 256],
+        first_dirty: 0,
+        count_dirty: 0,
+    });
     let services = leak(crate::blitter::Services {
+        cur_palette,
         has_anim_buffer,
         with_opengl,
         with_sse,
