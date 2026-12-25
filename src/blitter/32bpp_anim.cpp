@@ -8,6 +8,7 @@
 /** @file 32bpp_anim.cpp Implementation of the optimized 32 bpp blitter with animation support. */
 
 #include "../stdafx.h"
+#include "../debug.h"
 #include "../video/video_driver.hpp"
 #include "../palette_func.h"
 #include "32bpp_anim.hpp"

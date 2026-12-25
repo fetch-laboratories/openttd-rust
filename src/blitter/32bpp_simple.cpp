@@ -8,6 +8,7 @@
 /** @file 32bpp_simple.cpp Implementation of the simple 32 bpp blitter. */
 
 #include "../stdafx.h"
+#include "../debug.h"
 #include "../zoom_func.h"
 #include "../palette_func.h"
 #include "32bpp_simple.hpp"
