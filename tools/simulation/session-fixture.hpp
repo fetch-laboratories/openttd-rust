@@ -10,6 +10,7 @@
 #include "../../src/rust/newgrf_storage_ffi.h"
 #include "../../src/rust/engine_capabilities_ffi.h"
 #include "../../src/rust/newgrf_vehicle_table.h"
+#include "../../src/rust/landscape_generation_table.h"
 #include "../../src/rust/linkgraph_schedule_table.h"
 #include "../../src/rust/shared_services_table.h"
 #include "../../src/rust/vehicle_services_table.h"
