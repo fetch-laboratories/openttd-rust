@@ -5,7 +5,7 @@
 use super::{DumpError, Value, parse};
 
 fn compact(text: &[u8]) -> Option<Vec<u8>> {
-    parse(text).map(|value| value.dump(-1).expect("no text here holds a float"))
+    parse(text).map(|value| value.dump(-1).expect("a parsed text is UTF-8"))
 }
 
 fn accepts(cases: &[(&[u8], &[u8])]) {
@@ -90,20 +90,13 @@ fn parse_picks_the_number_type() {
         parse(b"9223372036854775808"),
         Some(Value::NumberUnsigned(9_223_372_036_854_775_808))
     ));
-    for text in [
-        &b"-0.0"[..],
-        b"1e5",
-        b"1e-400",
-        b"18446744073709551616",
-        b"-9223372036854775809",
-    ] {
-        let value = parse(text);
-        assert!(
-            matches!(value, Some(Value::NumberFloat)),
-            "{}",
-            text.escape_ascii()
-        );
-    }
+    accepts(&[
+        (b"-0.0", b"-0.0"),
+        (b"1e5", b"100000.0"),
+        (b"1e-400", b"0.0"),
+        (b"18446744073709551616", b"1.8446744073709552e+19"),
+        (b"-9223372036854775809", b"-9.223372036854776e+18"),
+    ]);
 }
 
 #[test]
@@ -199,10 +192,106 @@ fn dump_refuses_invalid_utf8_in_values_and_keys() {
     );
 }
 
+/// The library's text of a number.
+fn float(value: f64) -> String {
+    let mut out = Vec::new();
+    super::dtoa::dump_float(&mut out, value);
+    String::from_utf8(out).expect("ASCII")
+}
+
+/// The last eight have more digits than they need, or not the nearest ones: a shortest
+/// conversion writes them another way.
 #[test]
-fn dump_refuses_a_float() {
-    let value = parse(b"[1.5]").expect("a valid text");
-    assert_eq!(value.dump(-1), Err(DumpError::Float));
+fn a_float_has_the_digits_and_the_layout_of_the_library() {
+    for (value, expected) in [
+        (0.0, "0.0"),
+        (-0.0, "-0.0"),
+        (f64::NAN, "null"),
+        (f64::NEG_INFINITY, "null"),
+        (5e-324, "5e-324"),
+        (2.225_073_858_507_201e-308, "2.225073858507201e-308"),
+        (f64::MIN_POSITIVE, "2.2250738585072014e-308"),
+        (f64::MAX, "1.7976931348623157e+308"),
+        (f64::MIN, "-1.7976931348623157e+308"),
+        (9_007_199_254_740_991.0, "9.007199254740991e+15"),
+        (9_007_199_254_740_992.0, "9.007199254740992e+15"),
+        (9_007_199_254_740_994.0, "9.007199254740994e+15"),
+        (1.0, "1.0"),
+        (-1.5, "-1.5"),
+        (100.0, "100.0"),
+        (123.456, "123.456"),
+        (0.1, "0.1"),
+        (0.300_000_000_000_000_04, "0.30000000000000004"),
+        (1e14, "100000000000000.0"),
+        (123_456_789_012_345.6, "123456789012345.6"),
+        (999_999_999_999_999.0, "999999999999999.0"),
+        (1e15, "1e+15"),
+        (1_234_567_890_123_456.0, "1.234567890123456e+15"),
+        (0.0001, "0.0001"),
+        (0.000_123_45, "0.00012345"),
+        (0.000_012_34, "1.234e-05"),
+        (1e-5, "1e-05"),
+        (1e-9, "1e-09"),
+        (1e-10, "1e-10"),
+        (1e99, "1e+99"),
+        (1e100, "1e+100"),
+        (1.5e-99, "1.5e-99"),
+        (1.5e-100, "1.5e-100"),
+        (1e23, "9.999999999999999e+22"),
+        (4.175_205_059_483_5e78, "4.1752050594835004e+78"),
+        (-3.424_041_382_877_281_5e49, "-3.4240413828772816e+49"),
+        (1_464_133_269_587_403.8, "1.4641332695874037e+15"),
+        (-2.417_726_253_523_333_5e-299, "-2.4177262535233334e-299"),
+        (-1.178_984_812_141_626e-200, "-1.1789848121416259e-200"),
+        (-7.119_565_029_986_926e16, "-7.1195650299869264e+16"),
+        (-1.205_818_704_780_784e-18, "-1.2058187047807841e-18"),
+    ] {
+        assert_eq!(float(value), expected);
+    }
+}
+
+/// The SHA-512 digest of the library's texts, a line each, of 200,000 numbers: each binary
+/// exponent with the significands 0, 1 and all ones, random bit patterns, and short decimals.
+#[test]
+fn many_floats_have_the_text_of_the_library() {
+    /// `10^n`, each exact.
+    const POWERS: [f64; 23] = [
+        1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16,
+        1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
+    ];
+    let mut state = 0_u64;
+    // SplitMix64.
+    let mut random = || {
+        state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    };
+    let mut texts = String::new();
+    let mut add = |value: f64| {
+        texts.push_str(&float(value));
+        texts.push('\n');
+    };
+    for exponent in 0..2047_u64 {
+        for significand in [0, 1, (1 << 52) - 1] {
+            add(f64::from_bits(exponent << 52 | significand));
+        }
+    }
+    for _ in 0..150_000 {
+        add(f64::from_bits(random()));
+    }
+    for _ in 0..43_859 {
+        let bits = random();
+        let digits = u32::try_from(bits % 1_000_000_000).expect("nine digits");
+        let power = usize::try_from((bits >> 32) % 23).expect("an index");
+        add(f64::from(digits) / POWERS[power]);
+    }
+    assert_eq!(
+        crate::byte_strings::array_as_hex(&openttd_crypto::sha512(texts.as_bytes())),
+        b"BBE11AC2916D284D6ED8CCD42CDCE4EC65E481CD60A158417C9315EC70DBEC67\
+          375E592E126B610877736C87B8FA7F1A2ECD173F519B87E7C65DAA0994D920DF"
+    );
 }
 
 #[test]
