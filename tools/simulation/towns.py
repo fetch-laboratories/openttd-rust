@@ -1171,7 +1171,7 @@ def check(
 ) -> None:
     if scenario.get("town_founding") == "data":
         if scenario["town_data_reload"]:
-            if "TOWN data-reloaded 6 2" not in run["log"]:
+            if "TOWN data-reloaded 8 2" not in run["log"]:
                 raise RuntimeError("reloaded imported towns or signs missing")
         else:
             check_town_data(run)
