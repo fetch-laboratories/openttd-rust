@@ -1295,20 +1295,6 @@ pub extern "C" fn openttd_rust_company_check_ownership(
     check_ownership(s, Cost(out, s.cost), owner, tile);
 }
 
-/// `CheckTileOwnership`, for the native function.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_check_tile_ownership(
-    s: &Services,
-    out: *mut CommandCost,
-    tile: TileIndex,
-) {
-    check_tile_ownership(s, Cost(out, s.cost), tile);
-}
-
 /// `ParseCompanyManagerFaceCode(_company_manager_face)`: the favourite company manager face,
 /// when one is set and its code is valid.
 #[expect(unsafe_code, reason = "reads the setting's native bytes")]
@@ -2188,25 +2174,6 @@ pub(crate) fn company_service_interval(
     })
 }
 
-/// `CompanyServiceInterval`, for the native function; `c` is the company's record, or null
-/// for the client defaults.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_service_interval(
-    s: &Services,
-    c: *mut crate::company_base::Company,
-    kind: VehicleType,
-) -> i32 {
-    company_service_interval(
-        (s.settings)(),
-        (!c.is_null()).then_some(CompanyRef(c)),
-        kind,
-    )
-}
-
 /// Arguments of `CmdGiveMoney`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdGiveMoney {
@@ -2333,16 +2300,6 @@ pub(crate) fn get_first_playable_company_id(s: &Services) -> CompanyID {
     }
 
     CompanyID::Begin
-}
-
-/// `GetFirstPlayableCompanyID`, for the native function.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_first_playable(s: &Services) -> CompanyID {
-    get_first_playable_company_id(s)
 }
 
 /// `for (const Vehicle *v : Vehicle::Iterate())`. The next vehicle is looked up after `body`

@@ -1,0 +1,16 @@
+[
+  {
+    "retires": [
+      "ctest:Company control - company or client service-interval defaults"
+    ],
+    "oracle": "RETIRED WITH ITS FACADES (#1471). The case called CompanyServiceInterval and GetFirstPlayableCompanyID, C++ facades that nothing else calls: every caller is Rust and enters company_service_interval and get_first_playable_company_id directly. Fork-only native test, absent from the pinned original; its literals are the ones the Rust tests check, 736-f-vehicle-company.json records their transfer. What that record kept here was the choice between the company's record and the client defaults and the allocation credit. The choice is made in the Rust function, whose client settings binding tools/simulation/session-console.cpp also reads as settings-menu-client; the credit that GetFirstPlayableCompanyID grants is counted by the Rust test and is consumed by every company start.",
+    "observations": {
+      "The first playable company prefers humans, then the first free slot with its allocation credit, then the first company": [
+        "rust:lib:company::tests::control_tests::first_playable_prefers_humans_then_free_slots"
+      ],
+      "Each vehicle type's service interval, from the company's record or from the client defaults": [
+        "rust:lib:company::tests::control_tests::service_intervals_read_the_type_field"
+      ]
+    }
+  }
+]

@@ -252,20 +252,6 @@ CommandCost CheckOwnership(Owner owner, TileIndex tile)
 	return result;
 }
 
-/**
- * Check whether the current owner owns the stuff on
- * the given tile.  If that isn't the case an
- * appropriate error will be given.
- * @param tile the tile to check.
- * @return A succeeded command iff it's owned by the current company, else a failed command.
- */
-CommandCost CheckTileOwnership(TileIndex tile)
-{
-	CommandCost result;
-	openttd_rust_company_check_tile_ownership(&GetRustCompanyServices(), RustCommandCost(&result), tile.base());
-	return result;
-}
-
 
 /**
  * Reset the livery schemes to the company's primary colour.
@@ -451,17 +437,6 @@ CommandCost CmdRenamePresident(DoCommandFlags flags, const std::string &text)
 }
 
 /**
- * Get the service interval for the given company and vehicle type.
- * @param c The company, or nullptr for client-default settings.
- * @param type The vehicle type to get the interval for.
- * @return The service interval.
- */
-int CompanyServiceInterval(const Company *c, VehicleType type)
-{
-	return openttd_rust_company_service_interval(&GetRustCompanyServices(), c == nullptr ? nullptr : c->record, type);
-}
-
-/**
  * Get total sum of all owned road bits.
  * @param rtt RoadTramType to get total for.
  * @return Combined total road road bits.
@@ -490,20 +465,6 @@ CommandCost CmdGiveMoney(DoCommandFlags flags, Money money, CompanyID dest_compa
 	CommandCost result;
 	openttd_rust_company_give_money(&GetRustCompanyServices(), RustCommandCost(&result), flags.base(), money.base(), dest_company.base());
 	return result;
-}
-
-/**
- * Get the index of the first available company. It attempts,
- *  from first to last, and as soon as the attempt succeeds,
- *  to get the index of the company:
- *  1st - get the first existing human company.
- *  2nd - get the first non-existing company.
- *  3rd - get CompanyID::Begin().
- * @return the index of the first available company.
- */
-CompanyID GetFirstPlayableCompanyID()
-{
-	return CompanyID(openttd_rust_company_first_playable(&GetRustCompanyServices()));
 }
 
 /**
