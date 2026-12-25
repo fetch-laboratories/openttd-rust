@@ -417,9 +417,7 @@ def review_gate_reasons(
 def required_stages(ctx: ReviewContext) -> tuple[str, ...]:
     """The first stage the PR's changed files need."""
     names = [item.get("filename") for item in (ctx.files or ())]
-    return review_start.first_stage(
-        [n for n in names if isinstance(n, str)], ctx.head
-    )
+    return review_start.first_stage([n for n in names if isinstance(n, str)], ctx.head)
 
 
 def review_gate(
