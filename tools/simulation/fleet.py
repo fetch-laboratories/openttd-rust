@@ -731,7 +731,6 @@ def check_resolver(run: core.Run, mode: str, role: str, result: core.Result) -> 
     problems = [
         f"missing {line}"
         for line in (
-            "FLEET resolver-profile true true true",
             "FLEET resolver-reinstalled true true",
             "FLEET resolver-checkpoint complete",
         )

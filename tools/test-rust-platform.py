@@ -16,6 +16,8 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock, patch
 
+from windows_console import console_copy
+
 import migration
 
 platform = runpy.run_path(str(Path(__file__).with_name("check-rust-platform.py")))
@@ -66,6 +68,26 @@ class CrossTargetTests(unittest.TestCase):
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("requires a supported native target", result.stderr)
+
+
+class WindowsConsoleTests(unittest.TestCase):
+    def test_the_copy_differs_from_the_game_in_its_subsystem_alone(self) -> None:
+        image = bytearray(range(256)) * 2
+        image[:2], image[0x3C:0x40] = b"MZ", (0x80).to_bytes(4, "little")
+        image[0x80:0x84] = b"PE\0\0"
+        subsystem = slice(0x80 + 92, 0x80 + 94)
+        image[subsystem] = b"\2\0"
+        with tempfile.TemporaryDirectory() as directory:
+            game = Path(directory) / "openttd.exe"
+            game.write_bytes(image)
+            copy = console_copy(game)
+            self.assertEqual(copy.parent, game.parent)
+            self.assertEqual(game.read_bytes(), image)
+            image[subsystem] = b"\3\0"
+            self.assertEqual(copy.read_bytes(), image)
+            # A game that has a console already would prove nothing about the copy.
+            with self.assertRaisesRegex(ValueError, "subsystem 3"):
+                console_copy(copy)
 
 
 class WindowsLinkTests(unittest.TestCase):

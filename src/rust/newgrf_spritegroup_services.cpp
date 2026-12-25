@@ -2,7 +2,6 @@
 /** @file newgrf_spritegroup_services.cpp Immutable parsed nodes and shared native resolver frames. */
 #include "../stdafx.h"
 #include "../newgrf_spritegroup.h"
-#include "../newgrf_profiling.h"
 #include "../newgrf.h"
 #include "../debug.h"
 #include "newgrf_global_ffi.h"
@@ -70,11 +69,9 @@ static OpenTTDResolverResult RustResult(const ResolverResult &result)
 	return out;
 }
 
-/** The C++ view of a record a Rust caller built, for the unported bodies that take a C++ object: a fixture group's Resolve and the profiler's BeginResolve. */
+/** The C++ view of a record a Rust caller built, for a fixture group's Resolve, which takes a C++ object. */
 struct RustResolverView final : ResolverObject {
 	explicit RustResolverView(OpenTTDResolverObject *record) : ResolverObject(*record) {}
-	GrfSpecFeature GetFeature() const override { return static_cast<GrfSpecFeature>(openttd_rust_resolver_feature(&GetRustSpriteGroupServices(), this->CommonState())); }
-	uint32_t GetDebugID() const override { return openttd_rust_resolver_debug_id(&GetRustSpriteGroupServices(), this->CommonState()); }
 };
 /** Call `f` with the C++ object of `record`: the object that embeds it, or a view of a Rust-built record. */
 template <typename F>
@@ -84,12 +81,11 @@ static auto WithResolver(OpenTTDResolverObject *record, F f)
 	RustResolverView view(record);
 	return f(view);
 }
-static NewGRFProfiler *ActiveProfiler(const GRFFile *grf) noexcept
-{
-	auto profiler = std::ranges::find(_newgrf_profilers, grf, &NewGRFProfiler::grffile);
-	if (profiler == _newgrf_profilers.end() || !profiler->active) return nullptr;
-	return &*profiler;
-}
+/* The C++ objects behind the names Rust has for them. */
+static ResolverObject *Native(NativeResolverObject *ro) { return reinterpret_cast<ResolverObject *>(ro); }
+static const ResolverObject *Native(const NativeResolverObject *ro) { return reinterpret_cast<const ResolverObject *>(ro); }
+static ScopeResolver *Native(NativeScopeResolver *s) { return reinterpret_cast<ScopeResolver *>(s); }
+static const ScopeResolver *Native(const NativeScopeResolver *s) { return reinterpret_cast<const ScopeResolver *>(s); }
 static OpenTTDScopeResolver ScopeValue(OpenTTDScopeClass class_, const void *data, ScopeResolver *native) { return {class_, data, native}; }
 static void ScopeBinding(ScopeResolver *scope, OpenTTDScopeResolver *out) noexcept
 {
@@ -163,26 +159,24 @@ static int32_t IntRemainder(int32_t a, int32_t b) noexcept
 const OpenTTDSpriteGroupServices &GetRustSpriteGroupServices() noexcept
 {
 	static const OpenTTDSpriteGroupServices services{
-		.active_profiler = ActiveProfiler,
 		.airport = &GetAirportResolverServices(),
-		.begin_resolve = [](NewGRFProfiler *p, OpenTTDResolverObject *ro) noexcept { WithResolver(ro, [&](ResolverObject &object) { p->BeginResolve(object); }); },
+		.debug_id = [](const NativeResolverObject *ro) noexcept { return Native(ro)->GetDebugID(); },
 		.divide = IntDivide,
-		.end_resolve = [](NewGRFProfiler *p, const OpenTTDResolverResult *result) noexcept { p->EndResolve(NativeResult(*result)); },
+		.feature = [](const NativeResolverObject *ro) noexcept -> uint8_t { return Native(ro)->GetFeature(); },
 		.global = &GetRustGlobalVariableServices(),
 		.house = &GetHouseResolverServices(),
 		.industry = &GetIndustryResolverServices(),
 		.native = [](const SpriteGroup *g, OpenTTDResolverObject *ro) noexcept { return WithResolver(ro, [&](ResolverObject &object) { return RustResult(static_cast<const NativeSpriteGroup *>(g)->Resolve(object)); }); },
 		.object = &GetRustObjectServices(),
-		.random_bits = [](const ScopeResolver *s) noexcept { return s->GetRandomBits(); },
-		.random_triggers = [](const ScopeResolver *s) noexcept { return s->GetRandomTriggers(); },
-		.recursive_resolve = [](NewGRFProfiler *p) noexcept { p->RecursiveResolve(); },
+		.random_bits = [](const NativeScopeResolver *s) noexcept { return Native(s)->GetRandomBits(); },
+		.random_triggers = [](const NativeScopeResolver *s) noexcept { return Native(s)->GetRandomTriggers(); },
 		.remainder = IntRemainder,
-		.resolver_binding = ResolverBinding,
-		.scope = [](ResolverObject *ro, uint8_t scope, uint8_t relative) noexcept { return ro->GetScope(static_cast<VarSpriteGroupScope>(scope), relative); },
-		.scope_binding = ScopeBinding,
+		.resolver_binding = [](NativeResolverObject *ro, OpenTTDResolverScopes *out) noexcept { ResolverBinding(Native(ro), out); },
+		.scope = [](NativeResolverObject *ro, uint8_t scope, uint8_t relative) noexcept { return reinterpret_cast<NativeScopeResolver *>(Native(ro)->GetScope(static_cast<VarSpriteGroupScope>(scope), relative)); },
+		.scope_binding = [](NativeScopeResolver *s, OpenTTDScopeResolver *out) noexcept { ScopeBinding(Native(s), out); },
 		.storage = &GetRustStorageServices(),
-		.store_psa = [](ScopeResolver *s, uint32_t reg, int32_t value) noexcept { s->StorePSA(reg, value); },
-		.variable = [](const ScopeResolver *s, uint8_t var, uint32_t param, bool *available) noexcept { return s->GetVariable(var, param, *available); },
+		.store_psa = [](NativeScopeResolver *s, uint32_t reg, int32_t value) noexcept { Native(s)->StorePSA(reg, value); },
+		.variable = [](const NativeScopeResolver *s, uint8_t var, uint32_t param, bool *available) noexcept { return Native(s)->GetVariable(var, param, *available); },
 		.vehicle = &GetRustVehicleResolverServices(),
 	};
 	return services;

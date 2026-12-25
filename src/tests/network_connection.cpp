@@ -7,6 +7,7 @@
 #include "../network/core/tcp_game.h"
 #include "../network/network_crypto_internal.h"
 #include "../string_func.h"
+#include "../console_internal.h"
 #include "../rust/network_client_ffi.h"
 #include "../rust/network_dispatch_ffi.h"
 #include "../rust/network_tcp_ffi.h"
@@ -78,17 +79,18 @@ TEST_CASE("Network map load - recorded exception stops cleanup and reaches nativ
 	CHECK_THROWS_AS(frame.Rethrow(), int);
 }
 
+/** The console command `exec`, which throws: no game registers its own in this program. */
+static bool ThrowingExec(std::span<std::string_view>) { throw 574; }
+
 TEST_CASE("Network ack - console exception stops before token consumption")
 {
+	IConsole::CmdRegister("exec", ThrowingExec);
 	OpenTTDNetworkFrameServices network{};
 	network.packet = &Packet::Services();
 	class Socket : public NetworkSocketHandler {} socket;
 	Packet packet(&socket, PACKET_CLIENT_ACK);
 	packet.Send_uint32(GetRustNetworkFrameState().frame_counter);
 	OpenTTDSessionServices session = GetRustSessionServices();
-	session.iconsole_cmd_exec = [](OpenTTDSessionFrame *frame, OpenTTDByteSpan) noexcept {
-		return SessionException(frame, [] { throw 574; });
-	};
 	OpenTTDNetworkGameSocket game{};
 	game.status = 8; // Server STATUS_PRE_ACTIVE.
 	game.role = 1;

@@ -31,14 +31,14 @@
 //!   one in its `std::optional<TownScopeResolver>`, through `existing_town` and `make_town`.
 //!   Only C++ builds an airport resolver, so its town scope is always the C++ object's.
 //! - **Unported** (canals, rail and road types, badges and the fixtures' own classes): the
-//!   `scope`, `variable`, `random_bits`, `random_triggers` and `store_psa` slots call the C++
-//!   virtuals. They leave with those classes (#669's `NewGRF` line).
+//!   `scope`, `variable`, `random_bits`, `random_triggers`, `store_psa`, `feature` and
+//!   `debug_id` slots call the C++ virtuals. They leave with those classes (#669's `NewGRF` line).
 //!
 //! The `native` slot, the nested export `openttd_rust_spritegroup_resolve` and the C++ view
 //! of a Rust-built record serve the fixtures' own C++ groups (`NativeSpriteGroup`, of kind
-//! `NATIVE`, unpooled, which retire with the last fixture that derives from it, #736) and the
-//! profiler, which take a C++ `ResolverObject`; `resolver_binding` and `scope_binding` serve
-//! the C++-built objects.
+//! `NATIVE`, unpooled, which retire with the last fixture that derives from it, #736), which
+//! take a C++ `ResolverObject`; `resolver_binding` and `scope_binding` serve the C++-built
+//! objects.
 //!
 //! # Contract
 //!
@@ -58,6 +58,7 @@ use crate::industrytype::NativeVec;
 use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
 use crate::newgrf_commons::NewGRFSpriteLayout;
+use crate::newgrf_profiling;
 use crate::newgrf_storage::TemporaryStorageArray;
 use crate::pool::{NativeOps, PoolConfig, PoolCore, TypedPool};
 use crate::services_assert;
@@ -115,12 +116,6 @@ pub struct NativeResolverObject {
 /// A C++ `ScopeResolver`.
 #[repr(C)]
 pub struct NativeScopeResolver {
-    _private: [u8; 0],
-}
-
-/// The C++ `NewGRFProfiler`.
-#[repr(C)]
-pub struct NewGRFProfiler {
     _private: [u8; 0],
 }
 
@@ -1491,6 +1486,9 @@ impl ResolverObject {
                 ResolverClass::AIRPORT => GrfSpecFeature::GSF_AIRPORTS,
                 ResolverClass::AIRPORT_TILE => GrfSpecFeature::GSF_AIRPORTTILES,
                 ResolverClass::BADGE => GrfSpecFeature::GSF_BADGES,
+                ResolverClass::UNPORTED => {
+                    GrfSpecFeature::from_underlying((s.feature)((*ro).native))
+                }
                 _ => GrfSpecFeature::GSF_INVALID,
             }
         }
@@ -1537,6 +1535,7 @@ impl ResolverObject {
                 ResolverClass::BADGE => {
                     crate::newgrf_badge::get_debug_id((*scopes).self_scope.data.badge)
                 }
+                ResolverClass::UNPORTED => (s.debug_id)((*ro).native),
                 _ => 0,
             }
         }
@@ -2148,17 +2147,17 @@ impl SpriteGroup {
         // SAFETY: The module's contract.
         unsafe {
             let grf = (*ro).grffile;
-            let profiler = (s.active_profiler)(grf);
+            let Some(profiler) = newgrf_profiling::active_profiler(grf) else {
+                return Self::resolve_virtual(s, group, ro);
+            };
 
-            if profiler.is_null() {
-                Self::resolve_virtual(s, group, ro)
-            } else if top_level {
-                (s.begin_resolve)(profiler, ro);
+            if top_level {
+                newgrf_profiling::begin_resolve(profiler, s, ro);
                 let result = Self::resolve_virtual(s, group, ro);
-                (s.end_resolve)(profiler, &ResultValue::from(result));
+                newgrf_profiling::end_resolve(profiler, result);
                 result
             } else {
-                (s.recursive_resolve)(profiler);
+                newgrf_profiling::recursive_resolve(profiler);
                 Self::resolve_virtual(s, group, ro)
             }
         }
@@ -2668,53 +2667,50 @@ unsafe fn resolve_real_sprite_group(
     unsafe { SpriteGroup::resolve(s, ResolverObject::resolve_real(ro, group), ro, false) }
 }
 
-/// The sprite-group table: the profiler, the bindings of a C++-built object, the unported
-/// classes' virtuals, the native groups' `Resolve`, the native divisions, and the features'
-/// tables.
-#[repr(C)]
-pub struct Services {
-    /// The file's active profiler, or null (`std::ranges::find` with the `active` test).
-    active_profiler: unsafe extern "C" fn(*const GRFFile) -> *mut NewGRFProfiler,
-    /// The airport resolver table.
-    airport: *const crate::newgrf_airport::Services,
-    /// `NewGRFProfiler::BeginResolve`, with the record's C++ object or its view.
-    begin_resolve: unsafe extern "C" fn(*mut NewGRFProfiler, *mut ResolverObject),
-    /// `a / b` on `int` operands, performed by the native processor's division.
-    divide: extern "C" fn(i32, i32) -> i32,
-    /// `NewGRFProfiler::EndResolve`.
-    end_resolve: unsafe extern "C" fn(*mut NewGRFProfiler, *const ResultValue),
-    /// The global-variable table.
-    global: *const crate::newgrf::Services,
-    /// The house resolver table.
-    house: *const crate::town::resolver::ResolverServices,
-    /// The industry resolver table.
-    industry: *const crate::industry::resolver::ResolverServices,
-    /// The virtual `Resolve` of a native group, with the record's C++ object or its view.
-    native: unsafe extern "C" fn(*const SpriteGroup, *mut ResolverObject) -> ResultValue,
-    /// The object table.
-    object: *const crate::objects::ObjectServices,
-    /// The virtual `ScopeResolver::GetRandomBits` of an unported class.
-    random_bits: unsafe extern "C" fn(*const NativeScopeResolver) -> u32,
-    /// The virtual `ScopeResolver::GetRandomTriggers` of an unported class.
-    random_triggers: unsafe extern "C" fn(*const NativeScopeResolver) -> u32,
-    /// `NewGRFProfiler::RecursiveResolve`.
-    recursive_resolve: unsafe extern "C" fn(*mut NewGRFProfiler),
-    /// `a % b` on `int` operands, performed by the native processor's division.
-    remainder: extern "C" fn(i32, i32) -> i32,
-    /// The class and scopes of a C++-built object.
-    resolver_binding: unsafe extern "C" fn(*mut NativeResolverObject, *mut ResolverScopes),
-    /// The virtual `ResolverObject::GetScope` of an unported class.
-    scope: unsafe extern "C" fn(*mut NativeResolverObject, u8, u8) -> *mut NativeScopeResolver,
-    /// The class and state of a C++ scope that a C++ `GetScope` returned.
-    scope_binding: unsafe extern "C" fn(*mut NativeScopeResolver, *mut ScopeResolver),
-    /// The persistent storage table.
-    storage: *const crate::newgrf_storage::Services,
-    /// The virtual `ScopeResolver::StorePSA` of an unported class.
-    store_psa: unsafe extern "C" fn(*mut NativeScopeResolver, u32, i32),
-    /// The virtual `ScopeResolver::GetVariable` of an unported class.
-    variable: unsafe extern "C" fn(*const NativeScopeResolver, u8, u32, *mut bool) -> u32,
-    /// The vehicle resolver table.
-    vehicle: *const crate::newgrf_vehicle::Services,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The sprite-group table: the bindings of a C++-built object, the unported classes' virtuals,
+    /// the native groups' `Resolve`, the native divisions, and the features' tables.
+    "OpenTTDSpriteGroupServices" ["sprite_group_services"] => pub struct Services {
+        /// The airport resolver table.
+        pub airport: *const crate::newgrf_airport::Services,
+        /// The virtual `ResolverObject::GetDebugID` of an unported class.
+        pub debug_id: unsafe extern "C" fn(*const NativeResolverObject) -> u32,
+        /// `a / b` on `int` operands, performed by the native processor's division.
+        pub divide: extern "C" fn(i32, i32) -> i32,
+        /// The virtual `ResolverObject::GetFeature` of an unported class.
+        pub feature: unsafe extern "C" fn(*const NativeResolverObject) -> u8,
+        /// The global-variable table.
+        pub global: *const crate::newgrf::Services,
+        /// The house resolver table.
+        pub house: *const crate::town::resolver::ResolverServices,
+        /// The industry resolver table.
+        pub industry: *const crate::industry::resolver::ResolverServices,
+        /// The virtual `Resolve` of a native group, with the record's C++ object or its view.
+        pub native: unsafe extern "C" fn(*const SpriteGroup, *mut ResolverObject) -> ResultValue,
+        /// The object table.
+        pub object: *const crate::objects::ObjectServices,
+        /// The virtual `ScopeResolver::GetRandomBits` of an unported class.
+        pub random_bits: unsafe extern "C" fn(*const NativeScopeResolver) -> u32,
+        /// The virtual `ScopeResolver::GetRandomTriggers` of an unported class.
+        pub random_triggers: unsafe extern "C" fn(*const NativeScopeResolver) -> u32,
+        /// `a % b` on `int` operands, performed by the native processor's division.
+        pub remainder: extern "C" fn(i32, i32) -> i32,
+        /// The class and scopes of a C++-built object.
+        pub resolver_binding: unsafe extern "C" fn(*mut NativeResolverObject, *mut ResolverScopes),
+        /// The virtual `ResolverObject::GetScope` of an unported class.
+        pub scope: unsafe extern "C" fn(*mut NativeResolverObject, u8, u8) -> *mut NativeScopeResolver,
+        /// The class and state of a C++ scope that a C++ `GetScope` returned.
+        pub scope_binding: unsafe extern "C" fn(*mut NativeScopeResolver, *mut ScopeResolver),
+        /// The persistent storage table.
+        pub storage: *const crate::newgrf_storage::Services,
+        /// The virtual `ScopeResolver::StorePSA` of an unported class.
+        pub store_psa: unsafe extern "C" fn(*mut NativeScopeResolver, u32, i32),
+        /// The virtual `ScopeResolver::GetVariable` of an unported class.
+        pub variable: unsafe extern "C" fn(*const NativeScopeResolver, u8, u32, *mut bool) -> u32,
+        /// The vehicle resolver table.
+        pub vehicle: *const crate::newgrf_vehicle::Services,
+    }
 }
 
 /// `ResultSpriteGroup::num_sprites` of the result group `group`.
@@ -2997,94 +2993,14 @@ pub unsafe extern "C" fn openttd_rust_resolver_callback(
     unsafe { ResolverObject::resolve_callback(s, ro, RegisterSpan::from_raw(registers, count)) }
 }
 
-/// `GetFeature` of the C++ view of a Rust-built record.
-///
-/// # Safety
-/// `ro` is a live record whose scopes are bound.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_resolver_feature(
-    s: &Services,
-    ro: *const ResolverObject,
-) -> u8 {
-    // SAFETY: The caller's contract.
-    unsafe { ResolverObject::get_feature(s, ro).to_underlying() }
-}
-
-/// `GetDebugID` of the C++ view of a Rust-built record.
-///
-/// # Safety
-/// As [`openttd_rust_resolver_feature`].
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_resolver_debug_id(
-    s: &Services,
-    ro: *const ResolverObject,
-) -> u32 {
-    // SAFETY: The caller's contract.
-    unsafe { ResolverObject::get_debug_id(s, ro) }
-}
-
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDResolverResult" ["storage"] => ResultValue { group, callback, kind };
-    "OpenTTDSpriteGroupServices" ["storage"] => Services {
-        active_profiler,
-        airport,
-        begin_resolve,
-        divide,
-        end_resolve,
-        global,
-        house,
-        industry,
-        native,
-        object,
-        random_bits,
-        random_triggers,
-        recursive_resolve,
-        remainder,
-        resolver_binding,
-        scope,
-        scope_binding,
-        storage,
-        store_psa,
-        variable,
-        vehicle,
-    };
 }
 
-/// Test-only table with no profiler and every other slot unreachable, for
-/// `newgrf_spritegroup`'s tests and [`native_table`].
+/// The table's test defaults, whose slots are unreachable, for tests and [`native_table`].
 #[cfg(test)]
-pub(crate) const TEST_TABLE: Services = {
-    use crate::test_tables::{unreachable1, unreachable2, unreachable3, unreachable4};
-    extern "C" fn active_profiler(_: *const GRFFile) -> *mut NewGRFProfiler {
-        ptr::null_mut()
-    }
-    Services {
-        active_profiler,
-        airport: ptr::null(),
-        begin_resolve: unreachable2,
-        divide: unreachable2,
-        end_resolve: unreachable2,
-        global: ptr::null(),
-        house: ptr::null(),
-        industry: ptr::null(),
-        native: unreachable2,
-        object: ptr::null(),
-        random_bits: unreachable1,
-        random_triggers: unreachable1,
-        recursive_resolve: unreachable1,
-        remainder: unreachable2,
-        resolver_binding: unreachable2,
-        scope: unreachable3,
-        scope_binding: unreachable2,
-        storage: ptr::null(),
-        store_psa: unreachable3,
-        variable: unreachable4,
-        vehicle: ptr::null(),
-    }
-};
+pub(crate) const TEST_TABLE: Services = Services::TEST_TABLE;
 
 impl Services {
     /// The persistent storage table.

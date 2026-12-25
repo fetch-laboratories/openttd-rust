@@ -44,6 +44,139 @@ pub(crate) unsafe fn read_file(file: *mut c_void, buffer: *mut u8, length: usize
     unsafe { fread(buffer.cast(), 1, length, file) }
 }
 
+/// `fwrite(buffer, 1, buffer.len(), file)`: the number of bytes written.
+#[expect(unsafe_code, reason = "a C runtime call on an open file")]
+fn write_file(file: *mut c_void, buffer: &[u8]) -> usize {
+    unsafe extern "C" {
+        fn fwrite(buffer: *const c_void, size: usize, count: usize, file: *mut c_void) -> usize;
+    }
+    // SAFETY: The module's contract: `file` is open; `buffer` is readable for its length.
+    unsafe { fwrite(buffer.as_ptr().cast(), 1, buffer.len(), file) }
+}
+
+/// `fflush(file)`.
+#[expect(unsafe_code, reason = "a C runtime call on an open file")]
+pub(crate) fn flush_file(file: *mut c_void) {
+    unsafe extern "C" {
+        fn fflush(file: *mut c_void) -> c_int;
+    }
+    // SAFETY: The module's contract: `file` is open.
+    unsafe { fflush(file) };
+}
+
+/// `stdout` and `stderr` of the C runtime, whose streams `CreateConsole` reopens; the
+/// standard library's own would keep the handles from before that.
+#[cfg(not(any(windows, target_os = "macos")))]
+macro_rules! standard_stream {
+    ($(#[$meta:meta])* $function:ident, $name:ident, $index:literal) => {
+        $(#[$meta])*
+        #[expect(unsafe_code, reason = "a load of the C runtime's stream")]
+        pub(crate) fn $function() -> *mut c_void {
+            unsafe extern "C" {
+                static $name: *mut c_void;
+            }
+            // SAFETY: The runtime sets the stream before the game starts and never moves it.
+            unsafe { $name }
+        }
+    };
+}
+/// As above, where the runtime's header names the stream `__stdoutp` or `__stderrp`.
+#[cfg(target_os = "macos")]
+macro_rules! standard_stream {
+    ($(#[$meta:meta])* $function:ident, $name:ident, $index:literal) => {
+        $(#[$meta])*
+        #[expect(unsafe_code, reason = "a load of the C runtime's stream")]
+        pub(crate) fn $function() -> *mut c_void {
+            unsafe extern "C" {
+                #[link_name = concat!("__", stringify!($name), "p")]
+                static STREAM: *mut c_void;
+            }
+            // SAFETY: The runtime sets the stream before the game starts and never moves it.
+            unsafe { STREAM }
+        }
+    };
+}
+/// As above, where the runtime's header reaches the streams by their index.
+#[cfg(windows)]
+macro_rules! standard_stream {
+    ($(#[$meta:meta])* $function:ident, $name:ident, $index:literal) => {
+        $(#[$meta])*
+        #[expect(unsafe_code, reason = "a C runtime call without a precondition")]
+        pub(crate) fn $function() -> *mut c_void {
+            unsafe extern "C" {
+                fn __acrt_iob_func(index: u32) -> *mut c_void;
+            }
+            // SAFETY: The runtime has a stream of this index.
+            unsafe { __acrt_iob_func($index) }
+        }
+    };
+}
+standard_stream!(
+    /// `stdout`.
+    stdout,
+    stdout,
+    1
+);
+standard_stream!(
+    /// `stderr`.
+    stderr,
+    stderr,
+    2
+);
+
+/// `WriteConsoleW` of `text` where `file` is a Windows console, after a flush of what the
+/// stream holds; false where it is not one or the console does not take the text.
+#[cfg(windows)]
+#[expect(unsafe_code, reason = "C runtime and system calls on an open file")]
+fn write_console(file: *mut c_void, text: &[u8]) -> bool {
+    unsafe extern "C" {
+        fn _fileno(file: *mut c_void) -> c_int;
+        fn _isatty(fd: c_int) -> c_int;
+        fn _get_osfhandle(fd: c_int) -> isize;
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn WriteConsoleW(
+            console: isize,
+            buffer: *const u16,
+            length: u32,
+            written: *mut u32,
+            reserved: *mut c_void,
+        ) -> c_int;
+    }
+    // SAFETY: The module's contract: `file` is open.
+    let fd = unsafe { _fileno(file) };
+    // SAFETY: Any descriptor is an argument of the call.
+    if unsafe { _isatty(fd) } == 0 {
+        return false;
+    }
+    flush_file(file);
+    let wide: Vec<u16> = String::from_utf8_lossy(text).encode_utf16().collect();
+    let length = u32::try_from(wide.len()).unwrap_or(u32::MAX);
+    // SAFETY: `fd` is the open console's descriptor, `wide` is readable for `length` units, and
+    // the call takes null for the count it would report.
+    unsafe {
+        WriteConsoleW(
+            _get_osfhandle(fd),
+            wide.as_ptr(),
+            length,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        ) != 0
+    }
+}
+
+/// `fmt::print(file, "{}", text)`: write the text by one `fwrite`, or to a Windows console as
+/// wide characters; whether the stream took all of it, where `fmt` throws a
+/// `std::system_error`.
+pub(crate) fn print(file: *mut c_void, text: &[u8]) -> bool {
+    #[cfg(windows)]
+    if write_console(file, text) {
+        return true;
+    }
+    write_file(file, text) == text.len()
+}
+
 /// `fgets(buffer, sizeof(buffer), file)`: the next line, or as much of it as fits with a NUL
 /// behind it, up to the first NUL of either; `None` at the end of the file or on an error.
 #[expect(unsafe_code, reason = "a C runtime call on an open file")]
@@ -122,6 +255,10 @@ pub(crate) fn seek_file(file: *mut c_void, offset: usize, origin: c_int) -> c_in
 #[derive(Debug)]
 pub(crate) struct FileHandle(NonNull<c_void>);
 
+// SAFETY: The handle alone owns its `FILE`, which the C runtime lets any thread use.
+#[expect(unsafe_code, reason = "the C runtime's streams belong to no thread")]
+unsafe impl Send for FileHandle {}
+
 impl FileHandle {
     /// `FileHandle::Open(filename, mode)`: open the file with the UTF-8 name `filename`, which
     /// ends at a NUL as a C string does; `None` when the runtime cannot.
@@ -181,14 +318,8 @@ impl FileHandle {
     }
 
     /// `fwrite(buffer, 1, buffer.len(), file)`: the number of bytes written.
-    #[expect(unsafe_code, reason = "a C runtime call on the open file")]
     pub(crate) fn write(&mut self, buffer: &[u8]) -> usize {
-        unsafe extern "C" {
-            fn fwrite(buffer: *const c_void, size: usize, count: usize, file: *mut c_void)
-            -> usize;
-        }
-        // SAFETY: The handle owns its open file, and `buffer` is readable for its length.
-        unsafe { fwrite(buffer.as_ptr().cast(), 1, buffer.len(), self.as_ptr()) }
+        write_file(self.as_ptr(), buffer)
     }
 
     /// `ftell(file)`.

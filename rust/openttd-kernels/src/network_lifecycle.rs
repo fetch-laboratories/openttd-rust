@@ -364,6 +364,16 @@ fn init_game_info(s: &Services, f: &FrameServices, session: &SessionServices) {
     (s.set_server_info_key)(info);
 }
 
+/// `IConsoleCmdExec(command_string)`, which leaves what a command throws in the frame.
+fn exec(
+    session: &SessionServices,
+    frame: *mut crate::session::Frame,
+    command_string: &[u8],
+) -> Result<(), crate::console::Threw> {
+    let exception = (session.console_exception)(frame);
+    crate::console_func::iconsole_cmd_exec(command_string, 0, exception)
+}
+
 /// `NetworkServerStart` up to its disconnect; `Err` is a recorded script exception or a
 /// pending resumable close.
 pub(crate) fn server_start(
@@ -377,15 +387,11 @@ pub(crate) fn server_start(
         return Ok(false);
     }
     /* Call the pre-scripts */
-    if !crate::console_func::iconsole_cmd_exec(session, frame, b"exec scripts/pre_server.scr 0") {
+    if exec(session, frame, b"exec scripts/pre_server.scr 0").is_err() {
         return Err(());
     }
     if (unsafe { &*(session.world)() }.dedicated)()
-        && !crate::console_func::iconsole_cmd_exec(
-            session,
-            frame,
-            b"exec scripts/pre_dedicated.scr 0",
-        )
+        && exec(session, frame, b"exec scripts/pre_dedicated.scr 0").is_err()
     {
         return Err(());
     }
@@ -436,16 +442,12 @@ pub(crate) fn server_start_after_close(
         (s.coordinator_register)();
     }
     /* execute server initialization script */
-    if !crate::console_func::iconsole_cmd_exec(session, frame, b"exec scripts/on_server.scr 0") {
+    if exec(session, frame, b"exec scripts/on_server.scr 0").is_err() {
         return Err(());
     }
     /* if the server is dedicated ... add some other script */
     if (unsafe { &*(session.world)() }.dedicated)()
-        && !crate::console_func::iconsole_cmd_exec(
-            session,
-            frame,
-            b"exec scripts/on_dedicated.scr 0",
-        )
+        && exec(session, frame, b"exec scripts/on_dedicated.scr 0").is_err()
     {
         return Err(());
     }
@@ -583,9 +585,10 @@ pub extern "C" fn openttd_rust_network_connect_game(
 #[cfg(test)]
 mod tests {
     use super::{Services, server_start};
+    use crate::console::{IConsoleCmdProc, Threw};
     use crate::network_action::Actions;
-    use crate::services::ByteSpan;
     use crate::session::Frame;
+    use crate::timer_game_common::ConsoleException;
     use std::cell::{Cell, RefCell};
 
     thread_local! {
@@ -596,10 +599,18 @@ mod tests {
     fn event(text: String) {
         EVENTS.with(|events| events.borrow_mut().push(text));
     }
-    extern "C" fn iconsole_cmd_exec(_: *mut Frame, command: ByteSpan) -> bool {
-        let command = crate::news_func::testing::bytes(command);
+    /// The console command `exec`, which records its line.
+    fn exec(argv: &[&[u8]], _: *mut ConsoleException) -> Result<bool, Threw> {
+        let command = argv.join(&b' ');
         event(String::from_utf8_lossy(&command).into_owned());
-        command != THROWING.with(Cell::get)
+        if command == THROWING.with(Cell::get) {
+            Err(Threw)
+        } else {
+            Ok(true)
+        }
+    }
+    extern "C" fn console_exception(_: *mut Frame) -> *mut ConsoleException {
+        std::ptr::null_mut()
     }
     extern "C" fn yes() -> bool {
         true
@@ -704,7 +715,7 @@ mod tests {
             ..crate::test_tables::NETWORK_FRAME
         };
         let session = crate::session::Services {
-            iconsole_cmd_exec,
+            console_exception,
             network_available: yes,
             world,
             ..crate::test_tables::SESSION
@@ -720,6 +731,7 @@ mod tests {
     #[allow(unsafe_code, reason = "initializes a test-local network action owner")]
     fn server_start_runs_the_four_scripts_in_order_and_stops_at_a_throw() {
         let (s, f, session) = fixture();
+        crate::console::cmd_register(b"exec", IConsoleCmdProc::RustCaller(exec), None);
         let frame = std::ptr::null_mut();
         crate::window_func::testing::take();
         crate::window_func::testing::observe(Some(window));

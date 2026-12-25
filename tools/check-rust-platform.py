@@ -18,6 +18,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from windows_console import console_copy
+
 import migration
 
 # Consumer: compile source suffix and binary. Tools builds hold the first two;
@@ -308,8 +310,15 @@ def fresh_generators(out: Path, tools: Path, exe: str) -> None:
 
 
 def redirected_console(out: Path, build: Path) -> None:
-    """The GUI executable must retain stderr supplied by its caller."""
-    command = [str(build / "openttd.exe"), "-X", "-d", "invaliddebug=1", "-h"]
+    """A game that has a console keeps the stderr its caller redirected, though `-d` asks
+    for a console: what every harness run on Windows reads (windows_console.py)."""
+    command = [
+        str(console_copy(build / "openttd.exe")),
+        "-X",
+        "-d",
+        "invaliddebug=1",
+        "-h",
+    ]
     for name in ("pipe", "file"):
         log = out / f"redirected-console-{name}.log"
         with log.open("wb") as output:

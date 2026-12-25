@@ -60,6 +60,7 @@ crate::abi::shared_records! {
         pub custom_sea_level: *const u8,
         pub custom_terrain_type: *const u8,
         pub desert_coverage: *const u8,
+        pub developer: *const u8,
         pub disable_elrails: *const bool,
         pub disaster_sound: *const bool,
         pub disasters: *const bool,
@@ -193,6 +194,7 @@ crate::abi::shared_records! {
         pub sg_new_nonstop: *const bool,
         pub ship_curve45_penalty: *const u32,
         pub ship_curve90_penalty: *const u32,
+        pub show_date_in_logs: *const bool,
         pub show_finances: *const bool,
         pub smoke_amount: *const u8,
         pub snow_coverage: *const u8,
@@ -991,6 +993,7 @@ impl SettingAddresses {
         custom_sea_level: std::ptr::null(),
         custom_terrain_type: std::ptr::null(),
         desert_coverage: std::ptr::null(),
+        developer: std::ptr::null(),
         disable_elrails: std::ptr::null(),
         disaster_sound: std::ptr::null(),
         disasters: std::ptr::null(),
@@ -1124,6 +1127,7 @@ impl SettingAddresses {
         sg_new_nonstop: std::ptr::null(),
         ship_curve45_penalty: std::ptr::null(),
         ship_curve90_penalty: std::ptr::null(),
+        show_date_in_logs: std::ptr::null(),
         show_finances: std::ptr::null(),
         smoke_amount: std::ptr::null(),
         snow_coverage: std::ptr::null(),
@@ -1216,6 +1220,8 @@ macro_rules! setting_accessors {
 setting_accessors! {
     /// `_settings_game.locale.currency`.
     load currency(currency: u8)
+    /// `_settings_client.gui.developer`.
+    load developer(developer: u8)
     /// `_settings_game.difficulty.industry_density`.
     load industry_density(industry_density: u8)
     /// `_settings_game.difficulty.max_loan`.
@@ -1228,6 +1234,8 @@ setting_accessors! {
     load number_towns(number_towns: u8)
     /// `_settings_game.vehicle.roadveh_slope_steepness`.
     load roadveh_slope_steepness(roadveh_slope_steepness: u8)
+    /// `_settings_client.gui.show_date_in_logs`.
+    load show_date_in_logs(show_date_in_logs: bool)
     /// `_settings_game.economy.town_cargogen_mode`.
     load town_cargogen_mode(town_cargogen_mode: TownCargoGenMode)
     /// `_settings_game.vehicle.train_slope_steepness`.

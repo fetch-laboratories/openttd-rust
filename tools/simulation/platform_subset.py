@@ -10,6 +10,8 @@ import sys
 from pathlib import Path
 from typing import NotRequired, TypedDict, cast
 
+from windows_console import console_copy
+
 import migration
 
 from . import core
@@ -164,6 +166,8 @@ def main(arguments: list[str]) -> int:
         frozen = core.copy_runtime(
             binary.parent, binary, runtime, candidate=not original
         )
+        if frozen.suffix == ".exe":
+            frozen = console_copy(frozen)
     if original:
         shutil.copytree(runtime / "baseset/opengfx", bundle / "opengfx")
     else:

@@ -246,3 +246,38 @@ fn a_random_bit_past_the_operand_wraps() {
         );
     }
 }
+
+/// The profiler's feature and item come from the C++ object of an unported class alone: every
+/// converted class answers in Rust, and the base class has neither.
+#[test]
+#[expect(unsafe_code, reason = "asks a live stack record")]
+fn only_an_unported_class_asks_its_cpp_object_for_the_profiler() {
+    extern "C" fn feature(_: *const super::NativeResolverObject) -> u8 {
+        5
+    }
+    extern "C" fn debug_id(_: *const super::NativeResolverObject) -> u32 {
+        0x1399
+    }
+    let asking = Services {
+        debug_id,
+        feature,
+        ..super::TEST_TABLE
+    };
+    let ask = |s: &Services, class| {
+        let mut ro = ResolverObject::new(ptr::null(), CallbackID::from_underlying(0), 0, 0);
+        ro.scopes.resolver_class = class;
+        // SAFETY: The record is live, and neither class asked here reaches a scope's state.
+        let answers = unsafe {
+            (
+                ResolverObject::get_feature(s, &raw const ro),
+                ResolverObject::get_debug_id(s, &raw const ro),
+            )
+        };
+        (answers.0.to_underlying(), answers.1)
+    };
+    assert_eq!(ask(&asking, super::ResolverClass::UNPORTED), (5, 0x1399));
+    // These slots of the test table are unreachable.
+    for class in [super::ResolverClass::BASE, super::ResolverClass::ROAD_STOP] {
+        assert_eq!(ask(&super::TEST_TABLE, class), (0xFF, 0));
+    }
+}

@@ -68,25 +68,6 @@ GrfProcessingState _cur_gps;
 
 
 /**
- * Debug() function dedicated to newGRF debugging messages
- * Function is essentially the same as Debug(grf, severity, ...) with the
- * addition of file:line information when parsing grf files.
- * NOTE: for the above reason(s) GrfMsg() should ONLY be used for
- * loading/parsing grf files, not for runtime debug messages as there
- * is no file information available during that time.
- * @param severity debugging severity level, see debug.h
- * @param msg the message
- */
-void GrfMsgI(int severity, const std::string &msg)
-{
-	if (_cur_gps.grfconfig == nullptr) {
-		Debug(grf, severity, "{}", msg);
-	} else {
-		Debug(grf, severity, "[{}:{}] {}", RustBytesView(_cur_gps.grfconfig->filename), _cur_gps.nfo_line, msg);
-	}
-}
-
-/**
  * Returns the engine associated to a certain internal_id, resp. allocates it.
  * @param file NewGRF that wants to change the engine.
  * @param type Vehicle type.

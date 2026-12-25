@@ -969,6 +969,11 @@ ORIGINAL_STATICS = (
         "OLD_WAYPOINTS",
         "src/saveload/waypoint_sl.cpp: _old_waypoints",
     ),
+    OriginalStatic(
+        f"{RUST}/newgrf_profiling.rs",
+        "NEWGRF_PROFILERS",
+        "src/newgrf_profiling.cpp: _newgrf_profilers",
+    ),
 )
 # A file's own name for a `Vec` type.
 VEC_ALIAS = re.compile(r"^\s*(?:pub(?:\([^)]*\))? )?type (\w+) = Vec<", re.M)

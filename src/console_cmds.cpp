@@ -37,7 +37,6 @@
 #include "ai/ai.hpp"
 #include "ai/ai_config.hpp"
 #include "newgrf.h"
-#include "newgrf_profiling.h"
 #include "console_func.h"
 #include "engine_base.h"
 #include "road.h"
@@ -238,7 +237,7 @@ static ConsoleHookResult ConHookServerOrNoNetwork(bool echo)
 	return CHR_ALLOW;
 }
 
-static ConsoleHookResult ConHookNewGRFDeveloperTool(bool echo)
+ConsoleHookResult ConHookNewGRFDeveloperTool(bool echo)
 {
 	if (_settings_client.gui.newgrf_developer_tools) {
 		if (_game_mode == GM_MENU) {
@@ -1267,33 +1266,8 @@ static bool ConReturn(std::span<std::string_view> argv)
 /*****************************
  *  default console commands
  ******************************/
-extern bool CloseConsoleLogIfActive();
 extern void ConPrintFramerate(); // framerate_gui.cpp
 extern void ShowFramerateWindow();
-
-static bool ConScript(std::span<std::string_view> argv)
-{
-	extern std::optional<FileHandle> _iconsole_output_file;
-
-	if (argv.empty()) {
-		IConsolePrint(CC_HELP, "Start or stop logging console output to a file. Usage: 'script <filename>'.");
-		IConsolePrint(CC_HELP, "If filename is omitted, a running log is stopped if it is active.");
-		return true;
-	}
-
-	if (!CloseConsoleLogIfActive()) {
-		if (argv.size() < 2) return false;
-
-		_iconsole_output_file = FileHandle::Open(argv[1], "ab");
-		if (!_iconsole_output_file.has_value()) {
-			IConsolePrint(CC_ERROR, "Could not open console log file '{}'.", argv[1]);
-		} else {
-			IConsolePrint(CC_INFO, "Console log output started to '{}'.", argv[1]);
-		}
-	}
-
-	return true;
-}
 
 static bool ConEcho(std::span<std::string_view> argv)
 {
@@ -1694,26 +1668,6 @@ static bool ConGetSysDate(std::span<std::string_view> argv)
 	return true;
 }
 
-static bool ConAlias(std::span<std::string_view> argv)
-{
-	IConsoleAlias *alias;
-
-	if (argv.empty()) {
-		IConsolePrint(CC_HELP, "Add a new alias, or redefine the behaviour of an existing alias . Usage: 'alias <name> <command>'.");
-		return true;
-	}
-
-	if (argv.size() < 3) return false;
-
-	alias = IConsole::AliasGet(std::string(argv[1]));
-	if (alias == nullptr) {
-		IConsole::AliasRegister(std::string(argv[1]), argv[2]);
-	} else {
-		alias->cmdline = argv[2];
-	}
-	return true;
-}
-
 static bool ConScreenShot(std::span<std::string_view> argv)
 {
 	if (argv.empty()) {
@@ -1806,47 +1760,6 @@ static bool ConScreenShot(std::span<std::string_view> argv)
 	return true;
 }
 
-static bool ConInfoCmd(std::span<std::string_view> argv)
-{
-	if (argv.empty()) {
-		IConsolePrint(CC_HELP, "Print out debugging information about a command. Usage: 'info_cmd <cmd>'.");
-		return true;
-	}
-
-	if (argv.size() < 2) return false;
-
-	const IConsoleCmd *cmd = IConsole::CmdGet(std::string(argv[1]));
-	if (cmd == nullptr) {
-		IConsolePrint(CC_ERROR, "The given command was not found.");
-		return true;
-	}
-
-	IConsolePrint(CC_DEFAULT, "Command name: '{}'", cmd->name);
-
-	if (cmd->hook != nullptr) IConsolePrint(CC_DEFAULT, "Command is hooked.");
-
-	return true;
-}
-
-static bool ConDebugLevel(std::span<std::string_view> argv)
-{
-	if (argv.empty()) {
-		IConsolePrint(CC_HELP, "Get/set the default debugging level for the game. Usage: 'debug_level [<level>]'.");
-		IConsolePrint(CC_HELP, "Level can be any combination of names, levels. Eg 'net=5 ms=4'. Remember to enclose it in \"'\"s.");
-		return true;
-	}
-
-	if (argv.size() > 2) return false;
-
-	if (argv.size() == 1) {
-		IConsolePrint(CC_DEFAULT, "Current debug-level: '{}'", GetDebugString());
-	} else {
-		SetDebugString(argv[1], [](std::string_view err) { IConsolePrint(CC_ERROR, "{}", err); });
-	}
-
-	return true;
-}
-
 static bool ConExit(std::span<std::string_view> argv)
 {
 	if (argv.empty()) {
@@ -1875,79 +1788,6 @@ static bool ConPart(std::span<std::string_view> argv)
 	}
 
 	_switch_mode = SM_MENU;
-	return true;
-}
-
-static bool ConHelp(std::span<std::string_view> argv)
-{
-	if (argv.size() == 2) {
-		const IConsoleCmd *cmd;
-		const IConsoleAlias *alias;
-
-		cmd = IConsole::CmdGet(std::string(argv[1]));
-		if (cmd != nullptr) {
-			cmd->proc({});
-			return true;
-		}
-
-		alias = IConsole::AliasGet(std::string(argv[1]));
-		if (alias != nullptr) {
-			cmd = IConsole::CmdGet(alias->cmdline);
-			if (cmd != nullptr) {
-				cmd->proc({});
-				return true;
-			}
-			IConsolePrint(CC_ERROR, "Alias is of special type, please see its execution-line: '{}'.", alias->cmdline);
-			return true;
-		}
-
-		IConsolePrint(CC_ERROR, "Command not found.");
-		return true;
-	}
-
-	IConsolePrint(TC_LIGHT_BLUE, " ---- OpenTTD Console Help ---- ");
-	IConsolePrint(CC_DEFAULT, " - commands: the command to list all commands is 'list_cmds'.");
-	IConsolePrint(CC_DEFAULT, " call commands with '<command> <arg2> <arg3>...'");
-	IConsolePrint(CC_DEFAULT, " - to assign strings, or use them as arguments, enclose it within quotes.");
-	IConsolePrint(CC_DEFAULT, " like this: '<command> \"string argument with spaces\"'.");
-	IConsolePrint(CC_DEFAULT, " - use 'help <command>' to get specific information.");
-	IConsolePrint(CC_DEFAULT, " - scroll console output with shift + (up | down | pageup | pagedown).");
-	IConsolePrint(CC_DEFAULT, " - scroll console input history with the up or down arrows.");
-	IConsolePrint(CC_DEFAULT, "");
-	return true;
-}
-
-static bool ConListCommands(std::span<std::string_view> argv)
-{
-	if (argv.empty()) {
-		IConsolePrint(CC_HELP, "List all registered commands. Usage: 'list_cmds [<pre-filter>]'.");
-		return true;
-	}
-
-	for (auto &it : IConsole::Commands()) {
-		const IConsoleCmd *cmd = &it.second;
-		if (argv.size() <= 1|| cmd->name.find(argv[1]) != std::string::npos) {
-			if (cmd->hook == nullptr || cmd->hook(false) != CHR_HIDE) IConsolePrint(CC_DEFAULT, cmd->name);
-		}
-	}
-
-	return true;
-}
-
-static bool ConListAliases(std::span<std::string_view> argv)
-{
-	if (argv.empty()) {
-		IConsolePrint(CC_HELP, "List all registered aliases. Usage: 'list_aliases [<pre-filter>]'.");
-		return true;
-	}
-
-	for (auto &it : IConsole::Aliases()) {
-		const IConsoleAlias *alias = &it.second;
-		if (argv.size() <= 1 || alias->name.find(argv[1]) != std::string::npos) {
-			IConsolePrint(CC_DEFAULT, "{} => {}", alias->name, alias->cmdline);
-		}
-	}
-
 	return true;
 }
 
@@ -2541,130 +2381,6 @@ static bool ConListDirs(std::span<std::string_view> argv)
 	return false;
 }
 
-static bool ConNewGRFProfile(std::span<std::string_view> argv)
-{
-	if (argv.empty()) {
-		IConsolePrint(CC_HELP, "Collect performance data about NewGRF sprite requests and callbacks. Sub-commands can be abbreviated.");
-		IConsolePrint(CC_HELP, "Usage: 'newgrf_profile [list]':");
-		IConsolePrint(CC_HELP, "  List all NewGRFs that can be profiled, and their status.");
-		IConsolePrint(CC_HELP, "Usage: 'newgrf_profile select <grf-num>...':");
-		IConsolePrint(CC_HELP, "  Select one or more GRFs for profiling.");
-		IConsolePrint(CC_HELP, "Usage: 'newgrf_profile unselect <grf-num>...':");
-		IConsolePrint(CC_HELP, "  Unselect one or more GRFs from profiling. Use the keyword \"all\" instead of a GRF number to unselect all. Removing an active profiler aborts data collection.");
-		IConsolePrint(CC_HELP, "Usage: 'newgrf_profile start [<num-ticks>]':");
-		IConsolePrint(CC_HELP, "  Begin profiling all selected GRFs. If a number of ticks is provided, profiling stops after that many game ticks. There are 74 ticks in a calendar day.");
-		IConsolePrint(CC_HELP, "Usage: 'newgrf_profile stop':");
-		IConsolePrint(CC_HELP, "  End profiling and write the collected data to CSV files.");
-		IConsolePrint(CC_HELP, "Usage: 'newgrf_profile abort':");
-		IConsolePrint(CC_HELP, "  End profiling and discard all collected data.");
-		return true;
-	}
-
-	std::span<const GRFFile> files = GetAllGRFFiles();
-
-	/* "list" sub-command */
-	if (argv.size() == 1 || StrStartsWithIgnoreCase(argv[1], "lis")) {
-		IConsolePrint(CC_INFO, "Loaded GRF files:");
-		int i = 1;
-		for (const auto &grf : files) {
-			auto profiler = std::ranges::find(_newgrf_profilers, &grf, &NewGRFProfiler::grffile);
-			bool selected = profiler != _newgrf_profilers.end();
-			bool active = selected && profiler->active;
-			TextColour tc = active ? TC_LIGHT_BLUE : selected ? TC_GREEN : CC_INFO;
-			std::string_view statustext = active ? " (active)" : selected ? " (selected)" : "";
-			IConsolePrint(tc, "{}: [{:08X}] {}{}", i, std::byteswap(grf.grfid), RustBytesView(grf.filename), statustext);
-			i++;
-		}
-		return true;
-	}
-
-	/* "select" sub-command */
-	if (StrStartsWithIgnoreCase(argv[1], "sel") && argv.size() >= 3) {
-		for (size_t argnum = 2; argnum < argv.size(); ++argnum) {
-			auto grfnum = ParseInteger(argv[argnum]);
-			if (!grfnum.has_value() || *grfnum < 1 || static_cast<size_t>(*grfnum) > files.size()) {
-				IConsolePrint(CC_WARNING, "GRF number {} out of range, not added.", *grfnum);
-				continue;
-			}
-			const GRFFile *grf = &files[*grfnum - 1];
-			if (std::any_of(_newgrf_profilers.begin(), _newgrf_profilers.end(), [&](NewGRFProfiler &pr) { return pr.grffile == grf; })) {
-				IConsolePrint(CC_WARNING, "GRF number {} [{:08X}] is already selected for profiling.", *grfnum, std::byteswap(grf->grfid));
-				continue;
-			}
-			_newgrf_profilers.emplace_back(grf);
-		}
-		return true;
-	}
-
-	/* "unselect" sub-command */
-	if (StrStartsWithIgnoreCase(argv[1], "uns") && argv.size() >= 3) {
-		for (size_t argnum = 2; argnum < argv.size(); ++argnum) {
-			if (StrEqualsIgnoreCase(argv[argnum], "all")) {
-				_newgrf_profilers.clear();
-				break;
-			}
-			auto grfnum = ParseInteger(argv[argnum]);
-			if (!grfnum.has_value() || *grfnum < 1 || static_cast<size_t>(*grfnum) > files.size()) {
-				IConsolePrint(CC_WARNING, "GRF number {} out of range, not removing.", *grfnum);
-				continue;
-			}
-			const GRFFile *grf = &files[*grfnum - 1];
-			_newgrf_profilers.erase(std::ranges::find(_newgrf_profilers, grf, &NewGRFProfiler::grffile));
-		}
-		return true;
-	}
-
-	/* "start" sub-command */
-	if (StrStartsWithIgnoreCase(argv[1], "sta")) {
-		std::string grfids;
-		size_t started = 0;
-		for (NewGRFProfiler &pr : _newgrf_profilers) {
-			if (!pr.active) {
-				pr.Start();
-				started++;
-
-				if (!grfids.empty()) grfids += ", ";
-				format_append(grfids, "[{:08X}]", std::byteswap(pr.grffile->grfid));
-			}
-		}
-		if (started > 0) {
-			IConsolePrint(CC_DEBUG, "Started profiling for GRFID{} {}.", (started > 1) ? "s" : "", grfids);
-
-			if (argv.size() >= 3) {
-				auto ticks = StringConsumer{argv[2]}.TryReadIntegerBase<uint64_t>(0);
-				if (!ticks.has_value()) {
-					IConsolePrint(CC_ERROR, "No valid amount of ticks was given, profiling will not stop automatically.");
-				} else {
-					NewGRFProfiler::StartTimer(*ticks);
-					IConsolePrint(CC_DEBUG, "Profiling will automatically stop after {} ticks.", *ticks);
-				}
-			}
-		} else if (_newgrf_profilers.empty()) {
-			IConsolePrint(CC_ERROR, "No GRFs selected for profiling, did not start.");
-		} else {
-			IConsolePrint(CC_ERROR, "Did not start profiling for any GRFs, all selected GRFs are already profiling.");
-		}
-		return true;
-	}
-
-	/* "stop" sub-command */
-	if (StrStartsWithIgnoreCase(argv[1], "sto")) {
-		NewGRFProfiler::FinishAll();
-		return true;
-	}
-
-	/* "abort" sub-command */
-	if (StrStartsWithIgnoreCase(argv[1], "abo")) {
-		for (NewGRFProfiler &pr : _newgrf_profilers) {
-			pr.Abort();
-		}
-		NewGRFProfiler::AbortTimer();
-		return true;
-	}
-
-	return false;
-}
-
 #ifdef _DEBUG
 /******************
  *  debug commands
@@ -2887,17 +2603,12 @@ static bool ConDumpInfo(std::span<std::string_view> argv)
 
 void IConsoleStdLibRegister()
 {
-	IConsole::CmdRegister("debug_level",             ConDebugLevel);
 	IConsole::CmdRegister("echo",                    ConEcho);
 	IConsole::CmdRegister("echoc",                   ConEchoC);
 	IConsole::CmdRegister("exec",                    ConExec);
 	IConsole::CmdRegister("schedule",                ConSchedule);
 	IConsole::CmdRegister("exit",                    ConExit);
 	IConsole::CmdRegister("part",                    ConPart);
-	IConsole::CmdRegister("help",                    ConHelp);
-	IConsole::CmdRegister("info_cmd",                ConInfoCmd);
-	IConsole::CmdRegister("list_cmds",               ConListCommands);
-	IConsole::CmdRegister("list_aliases",            ConListAliases);
 	IConsole::CmdRegister("newgame",                 ConNewGame);
 	IConsole::CmdRegister("restart",                 ConRestart);
 	IConsole::CmdRegister("reload",                  ConReload);
@@ -2909,10 +2620,8 @@ void IConsoleStdLibRegister()
 	IConsole::CmdRegister("reset_enginepool",        ConResetEnginePool,  ConHookNoNetwork);
 	IConsole::CmdRegister("return",                  ConReturn);
 	IConsole::CmdRegister("screenshot",              ConScreenShot);
-	IConsole::CmdRegister("script",                  ConScript);
 	IConsole::CmdRegister("zoomto",                  ConZoomToLevel);
 	IConsole::CmdRegister("scrollto",                ConScrollToTile);
-	IConsole::CmdRegister("alias",                   ConAlias);
 	IConsole::CmdRegister("load",                    ConLoad);
 	IConsole::CmdRegister("load_save",               ConLoad);
 	IConsole::CmdRegister("load_scenario",           ConLoadScenario);
@@ -3024,7 +2733,6 @@ void IConsoleStdLibRegister()
 
 	/* NewGRF development stuff */
 	IConsole::CmdRegister("reload_newgrfs",          ConNewGRFReload,     ConHookNewGRFDeveloperTool);
-	IConsole::CmdRegister("newgrf_profile",          ConNewGRFProfile,    ConHookNewGRFDeveloperTool);
 
 	IConsole::CmdRegister("dump_info",               ConDumpInfo);
 }

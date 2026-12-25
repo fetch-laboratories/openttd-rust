@@ -2,7 +2,8 @@
 //! `newgrf_text.cpp`'s `TranslateTTDPatchCodes` and its helper `UnmappedChoiceList`. Text is
 //! bytes, including surrogate UTF-8 and embedded NULs.
 use super::{LanguageMapRef, Services, get_language_map};
-use crate::consumer;
+use crate::builder::put_utf8;
+use crate::consumer::StringConsumer;
 use crate::control_codes::{
     SCC_BIGFONT, SCC_BLACK, SCC_BLUE, SCC_BROWN, SCC_BUS, SCC_CHECKMARK, SCC_CITY, SCC_CREAM,
     SCC_CROSS, SCC_DKBLUE, SCC_DKGREEN, SCC_DOWN_ARROW, SCC_GENDER_INDEX, SCC_GOLD, SCC_GRAY,
@@ -17,7 +18,7 @@ use crate::control_codes::{
     SCC_SUPERSCRIPT_M1, SCC_TINYFONT, SCC_TOWN, SCC_TRAIN, SCC_UP_ARROW, SCC_WHITE, SCC_YELLOW,
     StringControlCode,
 };
-use crate::debug::{debug, grf_msg};
+use crate::debug::grf_msg;
 use crate::math::{clamp_to_u8, clamp_to_u16};
 use crate::newgrf_stringmapping::map_grf_string_id;
 use crate::newgrf_text_type::{GRFStringID, NFO_UTF8_IDENTIFIER};
@@ -25,83 +26,7 @@ use crate::services_assert::native_assert;
 use crate::string_func::is_valid_char;
 use crate::string_type::CharSetFilter;
 use crate::table::strings::LANGUAGE_MAX_PLURAL_FORMS;
-use crate::utf8;
 use std::collections::BTreeMap;
-
-/// `StringBuilder::PutUtf8`: append UTF-8 char.
-fn put_utf8(builder: &mut Vec<u8>, c: u32) {
-    let encoded = utf8::encode(c);
-    builder.extend_from_slice(&encoded.bytes[..encoded.length]);
-}
-
-/// `StringConsumer` over the string to translate, with the operations the translation uses.
-struct StringConsumer<'a> {
-    src: &'a [u8],
-}
-impl StringConsumer<'_> {
-    /// `AnyBytesLeft`: check whether any bytes left to read.
-    fn any_bytes_left(&self) -> bool {
-        !self.src.is_empty()
-    }
-
-    /// `Skip`: discard some bytes. If there are not enough bytes, the error is logged and the
-    /// consumer moves to the end.
-    fn skip(&mut self, len: usize) {
-        let bounds = consumer::bound(self.src.len(), 0, len);
-        if bounds.shortfall != 0 {
-            debug!(
-                misc,
-                0, "Source buffer too short: {} > {}", len, bounds.length
-            );
-        }
-        self.src = &self.src[bounds.position..];
-    }
-
-    /// `ReadUint8`: read binary uint8, and advance reader; zero if not enough data.
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "PeekUint8's one little-endian byte"
-    )]
-    fn read_uint8(&mut self) -> u8 {
-        let value = consumer::little_endian(self.src, 1);
-        self.skip_uint8(); // always advance
-        value.value_bits as u8
-    }
-
-    /// `ReadUint16LE`: read binary uint16 using little endian, and advance reader; zero if not
-    /// enough data.
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "PeekUint16LE's two little-endian bytes"
-    )]
-    fn read_uint16_le(&mut self) -> u16 {
-        let value = consumer::little_endian(self.src, 2);
-        self.skip(2); // always advance
-        value.value_bits as u16
-    }
-
-    /// `SkipUint8`: skip binary uint8.
-    fn skip_uint8(&mut self) {
-        self.skip(1);
-    }
-
-    /// `ReadUtf8If`: check whether the next UTF-8 char matches `c`, and skip it.
-    fn read_utf8_if(&mut self, c: u32) -> bool {
-        let len = consumer::read_utf8_if(self.src, c);
-        self.src = &self.src[len..];
-        len != 0
-    }
-
-    /// `TryReadUtf8`: try to read a UTF-8 character, and then advance reader.
-    fn try_read_utf8(&mut self) -> Option<u32> {
-        let decoded = utf8::decode(self.src);
-        if decoded.length == 0 {
-            return None;
-        }
-        self.skip(decoded.length);
-        Some(decoded.codepoint)
-    }
-}
 
 /// Helper structure for mapping choice lists.
 struct UnmappedChoiceList {
@@ -329,7 +254,7 @@ pub(crate) fn translate_ttdpatch_codes(
         return Vec::new();
     }
 
-    let mut consumer = StringConsumer { src: str };
+    let mut consumer = StringConsumer::new(str);
 
     // Is this an unicode string?
     let unicode = consumer.read_utf8_if(NFO_UTF8_IDENTIFIER);

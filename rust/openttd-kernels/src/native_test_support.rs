@@ -688,3 +688,11 @@ pub unsafe extern "C" fn openttd_test_station_tick(
     // SAFETY: The module's contract: live tables.
     unsafe { crate::station_service::on_tick_station(&*services, &*links, &*visits) };
 }
+/// Replace the function that prints every debug line, and return the one it replaces, through
+/// which a fixture prints a line without passing its own function again.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_debug_print_exchange(
+    print: crate::debug::DebugPrint,
+) -> crate::debug::DebugPrint {
+    crate::debug::exchange_debug_print(print)
+}

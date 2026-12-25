@@ -25,6 +25,7 @@
 #include "video/video_driver.hpp"
 #include "timer/timer.h"
 #include "timer/timer_window.h"
+#include "rust/console_ffi.h"
 
 #include "widgets/console_widget.h"
 
@@ -86,16 +87,9 @@ private:
 			return suggestions;
 		}
 
-		for (const auto &[_, command] : IConsole::Commands()) {
-			if (command.name.starts_with(query)) {
-				suggestions.push_back(command.name);
-			}
-		}
-		for (const auto &[_, alias] : IConsole::Aliases()) {
-			if (alias.name.starts_with(query)) {
-				suggestions.push_back(alias.name);
-			}
-		}
+		openttd_rust_console_suggestions(ConsoleSpan(query), [](void *target, const uint8_t *bytes, size_t length) noexcept {
+			static_cast<std::vector<std::string> *>(target)->emplace_back(reinterpret_cast<const char *>(bytes), length);
+		}, &suggestions);
 
 		return suggestions;
 	}

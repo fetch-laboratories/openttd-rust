@@ -276,12 +276,16 @@ def target_flags(build: Path = BUILD) -> list[str]:
     return flags
 
 
-def rust(build: Path = BUILD, *, define: bool = True) -> list[str]:
-    """WITH_RUST (unless define is false), the validated archive and its libraries."""
+def rust(
+    build: Path = BUILD, *, define: bool = True, test_support: bool = False
+) -> list[str]:
+    """WITH_RUST (unless define is false), the validated archive, or with test_support
+    the one that has the fixtures' exports, and its libraries."""
     if GENERATED:
         return ["-DWITH_RUST"] * define
     configuration = migration.rust_configuration(build)
-    archive = str(migration.rust_archive(build))
+    find = migration.rust_test_archive if test_support else migration.rust_archive
+    archive = str(find(build))
     return ["-DWITH_RUST"] * define + [archive, *configuration["native_libraries"]]
 
 

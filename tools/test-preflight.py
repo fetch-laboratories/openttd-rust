@@ -2637,7 +2637,7 @@ class CompileCheckTests(unittest.TestCase):
         (build / "src").mkdir(parents=True)
         body = "void Removed() {}\n" if defined else ""
         (build / "src/game.cpp").write_text(body + "int main() { return 0; }\n")
-        (build / "src/console.cpp").write_text("")
+        (build / "src/console_gui.cpp").write_text("")
         (build / "build.ninja").write_text(
             "rule cxx\n  command = c++ -c $in -o $out\n"
             "rule link\n  command = c++ $in -o $out\n"
@@ -2646,9 +2646,9 @@ class CompileCheckTests(unittest.TestCase):
         )
         subprocess.run(["ninja", "-C", str(build)], check=True, capture_output=True)
         entry = {
-            "file": str(build / "src/console.cpp"),
+            "file": str(build / "src/console_gui.cpp"),
             "directory": str(build),
-            "command": f"c++ -std=c++20 -I{root} -o console.o -c {build / 'src/console.cpp'}",
+            "command": f"c++ -std=c++20 -I{root} -o console.o -c {build / 'src/console_gui.cpp'}",
         }
         (build / "compile_commands.json").write_text(json.dumps([entry]))
         (root / "abi.h").write_text("void Removed();\n")

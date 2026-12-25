@@ -6,7 +6,8 @@
  */
 
 //! `StringConsumer`'s byte algorithms (`core/string_consumer.hpp`/`.cpp`); C++
-//! retains the borrowed views, the diagnostics and the cursor commit.
+//! retains the borrowed views, the diagnostics and the cursor commit of its own callers, and
+//! [`StringConsumer`] is the class for Rust's.
 
 use crate::services_assert::{native_assert, native_check};
 /// `StringConsumer::SeparatorUsage`.
@@ -417,6 +418,97 @@ pub unsafe extern "C" fn openttd_rust_consumer_separator(
 /// The integer reads of the C++ `StringConsumer` glue over the production Rust parsers, for
 /// `integer`'s tests against the pinned original. [`tests::Consumer`] mirrors the glue's cursor
 /// commits and the diagnostics it formats from the Rust results.
+/// `StringConsumer` over a string of Rust's, with the operations Rust callers use.
+pub(crate) struct StringConsumer<'a> {
+    /// The bytes not yet read.
+    src: &'a [u8],
+}
+impl<'a> StringConsumer<'a> {
+    /// `StringConsumer(src)`.
+    pub(crate) const fn new(src: &'a [u8]) -> Self {
+        Self { src }
+    }
+
+    /// `AnyBytesLeft`: check whether any bytes left to read.
+    pub(crate) fn any_bytes_left(&self) -> bool {
+        !self.src.is_empty()
+    }
+
+    /// `Skip`: discard some bytes. If there are not enough bytes, the error is logged and the
+    /// consumer moves to the end.
+    pub(crate) fn skip(&mut self, len: usize) {
+        let bounds = bound(self.src.len(), 0, len);
+        if bounds.shortfall != 0 {
+            crate::debug::debug!(
+                misc,
+                0,
+                "Source buffer too short: {} > {}",
+                len,
+                bounds.length
+            );
+        }
+        self.src = &self.src[bounds.position..];
+    }
+
+    /// `ReadUint8`: read binary uint8, and advance reader; zero if not enough data.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "PeekUint8's one little-endian byte"
+    )]
+    pub(crate) fn read_uint8(&mut self) -> u8 {
+        let value = little_endian(self.src, 1);
+        self.skip_uint8(); // always advance
+        value.value_bits as u8
+    }
+
+    /// `ReadUint16LE`: read binary uint16 using little endian, and advance reader; zero if not
+    /// enough data.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "PeekUint16LE's two little-endian bytes"
+    )]
+    pub(crate) fn read_uint16_le(&mut self) -> u16 {
+        let value = little_endian(self.src, 2);
+        self.skip(2); // always advance
+        value.value_bits as u16
+    }
+
+    /// `SkipUint8`: skip binary uint8.
+    pub(crate) fn skip_uint8(&mut self) {
+        self.skip(1);
+    }
+
+    /// `ReadUtf8If`: check whether the next UTF-8 char matches `c`, and skip it.
+    pub(crate) fn read_utf8_if(&mut self, c: u32) -> bool {
+        let len = read_utf8_if(self.src, c);
+        self.src = &self.src[len..];
+        len != 0
+    }
+
+    /// `TryReadUtf8`: try to read a UTF-8 character, and then advance reader.
+    pub(crate) fn try_read_utf8(&mut self) -> Option<u32> {
+        let decoded = crate::utf8::decode(self.src);
+        if decoded.length == 0 {
+            return None;
+        }
+        self.skip(decoded.length);
+        Some(decoded.codepoint)
+    }
+
+    /// `ReadUtf8`: read a UTF-8 character, and advance the reader, by one byte where there is no
+    /// valid data; then the default `?`.
+    pub(crate) fn read_utf8(&mut self) -> u32 {
+        let decoded = crate::utf8::decode(self.src);
+        if decoded.length > 0 {
+            self.skip(decoded.length);
+            decoded.codepoint
+        } else {
+            self.skip(1); // advance at least one byte
+            u32::from(b'?')
+        }
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::{bound, find_char_not_in};

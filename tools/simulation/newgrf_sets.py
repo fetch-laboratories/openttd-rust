@@ -2,11 +2,15 @@
 
 The pinned BaNaNaS sets load through the original `[newgrf]` new-game
 configuration, so loading, Action2/3 and callbacks run on real programs; the
-scenario AI builds a train and buses from them."""
+scenario AI builds a train and buses from them. `newgrf-profile` runs the same sets under the
+console's NewGRF profiler (#1399)."""
 
+import csv
 import gzip
+import re
 import shutil
 from pathlib import Path
+from typing import NotRequired
 
 from . import community_ai, core
 from .core import (
@@ -39,8 +43,58 @@ REQUIRED = {
 }
 
 
+# `newgrf-profile`: every sub-command of `newgrf_profile`, in three scripts a month apart. The
+# first profile ends by its tick limit; `stop` ends the second.
+PROFILE_LOG = "profile.txt"
+PROFILE_SCRIPTS = {
+    "profile-1.scr": f"""script <run>/{PROFILE_LOG}
+newgrf_profile what
+newgrf_profile
+newgrf_profile start
+newgrf_profile select
+newgrf_profile select 1 2 99
+newgrf_profile SELECT 2 3
+newgrf_profile LIST
+newgrf_profile start 1500
+newgrf_profile start 20
+newgrf_profile list
+schedule on-next-calendar-month profile-2.scr
+""",
+    "profile-2.scr": """newgrf_profile list
+newgrf_profile unselect 2 99
+newgrf_profile list
+newgrf_profile start never
+newgrf_profile select 2
+newgrf_profile start 0x7FFFFFFF
+newgrf_profile list
+schedule on-next-calendar-month profile-3.scr
+""",
+    "profile-3.scr": """newgrf_profile stop
+newgrf_profile stop
+newgrf_profile list
+newgrf_profile start
+newgrf_profile abort
+newgrf_profile stop
+newgrf_profile unselect all
+newgrf_profile list
+script
+""",
+}
+PROFILE_MARKERS = (
+    "is already selected for profiling.",
+    " (active)",
+    " (selected)",
+    "No GRFs selected for profiling, did not start.",
+    "all selected GRFs are already profiling.",
+    "Profiling will automatically stop after 1500 ticks.",
+    "No valid amount of ticks was given",
+    "microseconds over 1500 ticks.",
+)
+
+
 class Scenario(core.Scenario):
     newgrf_sets: bool
+    newgrf_profile: NotRequired[bool]
 
 
 Run = core.Run
@@ -54,7 +108,7 @@ def scenarios(soak: bool) -> list[Scenario]:
     cases = [("newgrf-sets-arctic", 7, 2)]
     if soak:
         cases.append(("newgrf-sets-arctic-long", 8, 8))
-    return [
+    sets: list[Scenario] = [
         {
             "name": name,
             "kind": "generate",
@@ -72,6 +126,18 @@ def scenarios(soak: bool) -> list[Scenario]:
         }
         for name, size, years in cases
     ]
+    profile: Scenario = {
+        **sets[0],
+        "name": "newgrf-profile",
+        "newgrf_profile": True,
+        "ticks": 365 * TICKS_PER_DAY,
+        "console": ["start_ai MigrationNewGRFSets", "exec profile-1.scr"],
+        "settings": {
+            **sets[0]["settings"],
+            "gui": {"newgrf_developer_tools": "true", "show_date_in_logs": "false"},
+        },
+    }
+    return [*sets, profile]
 
 
 def uses_ai(scenario: Scenario) -> bool:
@@ -83,6 +149,9 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         return
     shutil.copytree(scenario["scenario_ai"], run_dir / "ai/newgrf-sets")
     install_sets(run_dir)
+    if scenario.get("newgrf_profile"):
+        for name, text in PROFILE_SCRIPTS.items():
+            (run_dir / name).write_text(text.replace("<run>", str(run_dir)))
 
 
 def install_sets(run_dir: Path) -> None:
@@ -108,6 +177,68 @@ def game_args(scenario: Scenario) -> list[str]:
     return ["-d", "script=2", "-d", "grf=1"] if uses_ai(scenario) else []
 
 
+def profile_lines(run_dir: Path) -> list[str]:
+    """The console log of the profiles, without the times they took and the names of their
+    files, which hold the minute they were written in."""
+    text = (run_dir / PROFILE_LOG).read_text().replace(str(run_dir), "<run>")
+    text = re.sub(r"'[^'\n]*grfprofile-\d{8}-\d{4}-", "'grfprofile-", text)
+    text = re.sub(r"processing: \d+ microseconds", "processing: N microseconds", text)
+    return text.splitlines()
+
+
+def profile_calls(run_dir: Path) -> dict[str, list[dict[str, str]]]:
+    """The calls of each file's last profile, by its GRF ID, without their times. A profile
+    written in the minute of the one before replaces its file, so the last name has the last."""
+    calls = {}
+    for path in sorted(run_dir.rglob("grfprofile-*.csv")):
+        with path.open(newline="") as file:
+            rows = list(csv.DictReader(file))
+        for row in rows:
+            del row["Microseconds"]
+        calls[path.stem.rsplit("-", 1)[1]] = rows
+    return calls
+
+
+def check_profile(
+    run: Run, mode: core.Mode, role: core.Role, result: core.Result
+) -> None:
+    """Both games print the same of each sub-command and record the same calls."""
+    folder = Path(run["dir"])
+    lines, calls = profile_lines(folder), profile_calls(folder)
+    rows = [row for file in calls.values() for row in file]
+    if role == "reference":
+        problems = [m for m in PROFILE_MARKERS if not any(m in line for line in lines)]
+        if not any(int(row["Depth"]) > 0 for row in rows):
+            problems.append("a call of a group within a group")
+        if not any(int(row["CallbackID"], 16) for row in rows):
+            problems.append("a callback")
+        if problems:
+            raise ValueError(f"reference profile evidence incomplete: {problems}")
+    findings = core.findings(result)
+    findings[f"{mode}_{role}_profile"] = lines
+    findings[f"{mode}_{role}_profile_calls"] = {k: len(v) for k, v in calls.items()}
+    if role == "reference":
+        _reference_calls[mode] = calls
+        return
+    reference = findings[f"{mode}_reference_profile"]
+    if lines != reference:
+        result["problems"].append(
+            f"{mode}: profile output differs: {core.first_difference(reference, lines)}"
+        )
+    expected = _reference_calls.pop(mode)
+    if expected.keys() != calls.keys():
+        result["problems"].append(f"{mode}: profiles of {[*expected]} and {[*calls]}")
+        return
+    for grfid, reference_rows in expected.items():
+        if reference_rows != calls[grfid]:
+            difference = core.first_difference(reference_rows, calls[grfid])
+            result["problems"].append(f"{mode}: calls of {grfid} differ: {difference}")
+
+
+# The original's calls of a mode, kept from its check to the candidate's.
+_reference_calls: dict[str, dict[str, list[dict[str, str]]]] = {}
+
+
 def check(
     scenario: Scenario,
     run: Run,
@@ -126,6 +257,8 @@ def check(
             for line in run["log"]
         ):
             raise RuntimeError(f"the NewGRF API does not list {path}")
+    if scenario.get("newgrf_profile"):
+        check_profile(run, mode, role, result)
     if run["snapshots"]:
         loaded = len(read_save(run["snapshots"][-1])["NGRF"]["elements"])
         if loaded != len(GRFS):

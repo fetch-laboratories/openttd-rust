@@ -37,6 +37,8 @@
 #define Debug(category, level, format_string, ...) do { if ((level) == 0 || _debug_ ## category ## _level >= (level)) DebugPrint(#category, level, fmt::format(FMT_STRING(format_string) __VA_OPT__(,) __VA_ARGS__)); } while (false)
 void DebugPrint(std::string_view category, int level, std::string &&message);
 
+/* The levels are Rust's (debug.rs), read in place. */
+extern "C" {
 extern int _debug_driver_level;
 extern int _debug_grf_level;
 extern int _debug_map_level;
@@ -51,6 +53,7 @@ extern int _debug_sl_level;
 extern int _debug_gamelog_level;
 extern int _debug_desync_level;
 extern int _debug_console_level;
+}
 #ifdef RANDOM_DEBUG
 extern int _debug_random_level;
 #endif
@@ -58,7 +61,6 @@ extern int _debug_random_level;
 void DumpDebugFacilityNames(std::back_insert_iterator<std::string> &output_iterator);
 using SetDebugStringErrorFunc = void(std::string_view);
 void SetDebugString(std::string_view s, SetDebugStringErrorFunc error_func);
-std::string GetDebugString();
 
 /** TicToc profiling.
  * Usage for max_count based output:
@@ -132,9 +134,6 @@ struct TicToc {
 void ShowInfoI(std::string_view str);
 #define ShowInfo(format_string, ...) ShowInfoI(fmt::format(FMT_STRING(format_string) __VA_OPT__(,) __VA_ARGS__))
 
-std::string GetLogPrefix(bool force = false);
-
-void DebugSendRemoteMessages();
 void DebugReconsiderSendRemoteMessages();
 
 #endif /* DEBUG_H */
