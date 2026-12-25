@@ -271,7 +271,7 @@ impl RailTypeInfo {
 /// A `RailTypeInfo *`: an element of `_railtypes`, which lives for the process, so that a handle
 /// may be kept across any call. What a member holds is read again at each call.
 #[derive(Clone, Copy)]
-pub(crate) struct RailTypeInfoRef(*mut RailTypeInfo);
+pub(crate) struct RailTypeInfoRef(pub(crate) *mut RailTypeInfo);
 
 /// `GetRailTypeInfo`: returns a pointer to the Railtype information for a given railtype.
 #[inline]
@@ -281,16 +281,6 @@ pub(crate) fn get_rail_type_info(railtype: RailType) -> RailTypeInfoRef {
 }
 
 impl RailTypeInfoRef {
-    /// The handle of an element of `_railtypes`.
-    pub(crate) fn of(rti: *mut RailTypeInfo) -> Self {
-        Self(rti)
-    }
-
-    /// The element itself, for the services that take it.
-    pub(crate) fn as_ptr(self) -> *mut RailTypeInfo {
-        self.0
-    }
-
     record_accessors! {
         self => self.0;
         /// `RailTypeInfo::powered_railtypes`: bitmask to the OTHER railtypes on which an engine of

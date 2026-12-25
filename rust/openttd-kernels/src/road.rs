@@ -176,7 +176,7 @@ pub(crate) const ROTSG_END: usize = RoadTypeSpriteGroup::ROTSG_END.to_underlying
 /// addresses of its `strings` until `FinaliseStringMapping`. `NewGRF` loading alone changes the
 /// types, outside the game loop and command execution.
 #[derive(Clone, Copy)]
-pub(crate) struct RoadTypeInfoRef(*mut RoadTypeInfo);
+pub(crate) struct RoadTypeInfoRef(pub(crate) *mut RoadTypeInfo);
 
 /// `GetRoadTypeInfo`: returns a pointer to the Roadtype information for a given roadtype.
 #[inline]
@@ -186,16 +186,6 @@ pub(crate) fn get_road_type_info(roadtype: RoadType) -> RoadTypeInfoRef {
 }
 
 impl RoadTypeInfoRef {
-    /// The handle of an element of `_roadtypes`.
-    pub(crate) fn of(rti: *mut RoadTypeInfo) -> Self {
-        Self(rti)
-    }
-
-    /// The element itself, for the services that take it.
-    pub(crate) fn as_ptr(self) -> *mut RoadTypeInfo {
-        self.0
-    }
-
     record_accessors! {
         self => self.0;
         /// `RoadTypeInfo::powered_roadtypes`: bitmask to the OTHER roadtypes on which a vehicle of

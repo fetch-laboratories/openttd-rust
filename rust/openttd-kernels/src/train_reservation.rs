@@ -162,10 +162,6 @@ impl<'a> Game<'a> {
             true,
         )
     }
-    /// `GetAllCompatibleRailTypes(railtypes)`.
-    fn get_all_compatible_rail_types(&self, railtypes: RailTypes) -> RailTypes {
-        crate::rail::get_all_compatible_rail_types(railtypes)
-    }
     /// `IsTileType(tile, type)`.
     fn is_tile_type(&self, tile: TileIndex, kind: TileType) -> bool {
         self.world.is_tile_type(tile, kind)
@@ -535,7 +531,8 @@ pub(crate) fn free_train_track_reservation(g: &Game, v: Handle) {
         return;
     }
 
-    let mut ft = Game::follower_override(v, g.get_all_compatible_rail_types(v.railtypes()));
+    let mut ft =
+        Game::follower_override(v, crate::rail::get_all_compatible_rail_types(v.railtypes()));
     while ft.follow(g.services, tile, td) {
         tile = ft.new_tile;
         let mut bits = ft.new_td_bits & track_bits_to_trackdir_bits(g.get_reserved_trackbits(tile));

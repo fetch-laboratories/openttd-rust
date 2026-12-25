@@ -1436,8 +1436,9 @@ mod tests {
     }
 
     /// The road type limit is charged once per accepted continuation, after the
-    /// transient rejection, destination, junction and cost-limit checks: each cost leaves
-    /// room for no second charge, and none in the other modes. The order's speed limit beside it is read in place from the vehicle record.
+    /// transient rejection, destination, junction and cost-limit checks: a second charge
+    /// would add 200 to the accepted cost, a destination and the start pay none, and the
+    /// other exits leave no node. The order's speed limit beside it is read in place from the vehicle record.
     #[test]
     fn accepted_traversal_is_observed_once_after_transient_exits() {
         #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1517,12 +1518,10 @@ mod tests {
                 assert!(found, "{at}");
                 assert_eq!(cost, 417, "{at}");
             } else {
-                eprintln!("{at} {found} {cost}");
                 match mode {
                     Destination => assert_eq!((found, cost), (true, 100), "{at}"),
                     Startup => assert_eq!((found, cost), (true, 0), "{at}"),
-                    Rejected | MaxCost => assert!(!found, "{at}"),
-                    _ => {}
+                    _ => assert_eq!((found, cost), (false, 0), "{at}"),
                 }
             }
         }

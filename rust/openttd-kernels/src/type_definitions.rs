@@ -677,8 +677,8 @@ mod tests {
     }
 
     /// Each string property maps its word into its own `StringID`, and 0x09 of a rail type also
-    /// into `name` below version 8; the type itself keeps its strings until the mappings are
-    /// finalised.
+    /// into `name` below version 8. Each member mapped holds `STR_UNDEFINED` until the mappings are
+    /// finalised, and nothing else of either type changes.
     #[test]
     fn a_string_property_maps_its_word_into_its_own_member() {
         let (rail, road) = (rail_type(), road_type());
@@ -705,14 +705,24 @@ mod tests {
             (8, 0x0D, &[road.strings_new_engine()]),
             (8, 0x1B, &[road.strings_name()]),
         ];
-        let before = (rail_before(), road_before());
+        /// Both types before a run, but for `targets`.
+        #[expect(unsafe_code, reason = "stores to members of the test's own types")]
+        fn with_undefined(targets: &[*mut StringID]) -> (RailTypeInfo, RoadTypeInfo) {
+            run(8, &[], |_, _| Ok(ChangeInfoResult::CIR_SUCCESS));
+            for &target in targets {
+                // SAFETY: A member of a live element, to which no reference is live.
+                unsafe { target.write(crate::table::strings::STR_UNDEFINED) };
+            }
+            (rail_type().load(), road_type().load())
+        }
         let check = |run: Run, targets: &[*mut StringID], at: String| {
             assert_eq!(run.result, Some(ChangeInfoResult::CIR_SUCCESS), "{at}");
             assert_eq!(run.left, 0, "{at}");
             let word = GRFStringID::from_base(0x1234);
             let expected: Vec<_> = targets.iter().map(|&target| (word, target)).collect();
             assert_eq!(run.mappings, expected, "{at}");
-            assert_eq!((rail.load(), road.load()), before, "{at}");
+            let after = (rail.load(), road.load());
+            assert_eq!(after, with_undefined(targets), "{at}");
         };
         for (version, prop, targets) in rail_rows {
             let run = run(version, &WORD, |file, buf| {

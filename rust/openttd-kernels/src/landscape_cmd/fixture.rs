@@ -225,6 +225,7 @@ impl Commands {
         stations: &TestStations,
         configure: impl FnOnce(&mut Services),
     ) -> Self {
+        crate::type_registry::reset_types();
         let companies = crate::test_kit::valid_companies(&[0, 1]);
         for id in [0, 1] {
             // SAFETY: The fixture's own fresh record.

@@ -251,14 +251,14 @@ static SORTED_ROADTYPES: GameState<NativeVec<RoadType>> = GameState::new(NativeV
 #[inline]
 pub(crate) fn railtypes(rt: RailType) -> RailTypeInfoRef {
     let first = RAILTYPES.get().cast::<RailTypeInfo>();
-    RailTypeInfoRef::of(first.wrapping_add(usize::from(rt.to_underlying())))
+    RailTypeInfoRef(first.wrapping_add(usize::from(rt.to_underlying())))
 }
 
 /// `&_roadtypes[rt]`, which the original takes without a check.
 #[inline]
 pub(crate) fn roadtypes(rt: RoadType) -> RoadTypeInfoRef {
     let first = ROADTYPES.get().cast::<RoadTypeInfo>();
-    RoadTypeInfoRef::of(first.wrapping_add(usize::from(rt.to_underlying())))
+    RoadTypeInfoRef(first.wrapping_add(usize::from(rt.to_underlying())))
 }
 
 /// `_railtypes`, to which C++ binds a reference; stable for the process.
@@ -479,7 +479,7 @@ pub(crate) fn init_rail_types() {
     for rt in RailType::range(RailType::RAILTYPE_BEGIN, RailType::RAILTYPE_END) {
         let rti = railtypes(rt);
 
-        (s.resolve_rail_type_gui_sprites)(rti.as_ptr());
+        (s.resolve_rail_type_gui_sprites)(rti.0);
         let hidden = rti.flags().test(RailTypeFlag::Hidden);
         store(
             &RAILTYPES_HIDDEN_MASK,
@@ -735,7 +735,7 @@ pub(crate) fn init_road_types() {
     for rt in RoadType::range(RoadType::ROADTYPE_BEGIN, RoadType::ROADTYPE_END) {
         let rti = roadtypes(rt);
 
-        (s.resolve_road_type_gui_sprites)(rti.as_ptr());
+        (s.resolve_road_type_gui_sprites)(rti.0);
         let hidden = rti.flags().test(RoadTypeFlag::Hidden);
         store(
             &ROADTYPES_HIDDEN_MASK,
