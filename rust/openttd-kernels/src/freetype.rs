@@ -177,7 +177,7 @@ unsafe extern "C" {
     fn FT_Get_Char_Index(face: *mut FaceRec, charcode: c_ulong) -> c_uint;
     fn FT_Get_Sfnt_Table(face: *mut FaceRec, tag: c_uint) -> *const c_void;
     fn FT_Init_FreeType(library: *mut *mut c_void) -> c_int;
-    fn FT_Load_Glyph(face: *mut FaceRec, glyph_index: c_uint, load_flags: i32) -> c_int;
+    fn FT_Load_Glyph(face: *mut FaceRec, glyph_index: c_uint, flags: i32) -> c_int;
     fn FT_New_Face(
         library: *mut c_void,
         filepathname: *const c_char,
