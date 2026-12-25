@@ -1,0 +1,595 @@
+"""Windows driven by one script of input in both games, frame by frame (#1506).
+
+A preloaded Rust library (`rust/openttd-gui-input`) answers the games' calls for input
+from the scenario's script, runs them on a clock that moves only when they sleep, and
+records the pixels of every update of the window. `check` compares those records, the
+commands the games sent and their configuration files; the runner compares the saves.
+
+To write a scenario, read positions from the images of the original that this makes, one
+for each step:
+
+    python3 -m tools.simulation.gui gui-toolbar
+"""
+
+import array
+import contextlib
+import json
+import os
+import subprocess
+import sys
+import threading
+from collections.abc import Generator, Iterator
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import NamedTuple, NotRequired, cast
+
+if __name__ == "__main__":
+    sys.path[:0] = [str(Path(__file__).resolve().parents[1])]
+    from simulation import gui
+
+    sys.exit(gui.main())
+
+from . import core
+from .core import ROOT
+from .drawing import check_blitter, comparable_save
+from .game import EXIT_STATUS, command_lines
+from .landscape import png_file
+from .models import Mode, Result, Role, Run
+from .registry import sanitized
+
+LIBRARY_SOURCE = ROOT / "rust/openttd-gui-input/src/lib.rs"
+SCRIPT, RECORD = "gui-script.txt", "gui-record.bin"
+SAVE = ROOT / "migration/saves/padhattan-ridge-1996.sav"
+
+LEFT, RIGHT = 1, 3  # SDL's button numbers.
+SHIFT, CTRL = 0x0001, 0x0040  # KMOD_LSHIFT, KMOD_LCTRL.
+MODIFIER_KEYS = {
+    "shift": (225, 0x400000E1, SHIFT),
+    "ctrl": (224, 0x400000E0, CTRL),
+}
+# SDL's scancode and key code by name; the key code of a key without a character is its
+# scancode with bit 30 set.
+KEYS = {
+    **{chr(97 + i): (4 + i, 97 + i) for i in range(26)},
+    **{str((i + 1) % 10): (30 + i, ord(str((i + 1) % 10))) for i in range(10)},
+    **{f"f{i + 1}": (58 + i, 0x4000003A + i) for i in range(12)},
+    **{"return": (40, 13), "escape": (41, 27), "backspace": (42, 8), "space": (44, 32)},
+    **{"home": (74, 0x4000004A), "delete": (76, 127), "end": (77, 0x4000004D)},
+    **{"right": (79, 0x4000004F), "left": (80, 0x40000050)},
+    **{"down": (81, 0x40000051), "up": (82, 0x40000052)},
+}
+
+# Rounds from the start until the save is loaded and drawn, and until a mouse that moved
+# has settled. A round is one draw tick, 60 a second.
+LOADING, SETTLING = 30, 2
+
+
+@dataclass(frozen=True)
+class Step:
+    """One input of a script. `label` says in words what it does, for the report."""
+
+    label: str
+    what: str
+    # Script lines that bring the mouse there, then those of the input itself.
+    approach: tuple[str, ...]
+    act: tuple[str, ...]
+    wait: int
+    # Whether the original must show another frame after the input.
+    visible: bool = True
+
+
+def motions(points: list[tuple[int, int]]) -> tuple[str, ...]:
+    return tuple(line for x, y in points for line in (f"motion {x} {y}", "round 1"))
+
+
+def move(label: str, x: int, y: int, wait: int = 10) -> Step:
+    return Step(label, f"move {x},{y}", (), (f"motion {x} {y}",), wait)
+
+
+def click(label: str, x: int, y: int, wait: int = 10, button: int = LEFT) -> Step:
+    return Step(
+        label,
+        f"{'right ' if button == RIGHT else ''}click {x},{y}",
+        (f"motion {x} {y}", f"round {SETTLING}"),
+        (f"button down {button} {x} {y}", "round 2", f"button up {button} {x} {y}"),
+        wait,
+    )
+
+
+def drag(
+    label: str,
+    start: tuple[int, int],
+    end: tuple[int, int],
+    wait: int = 10,
+    button: int = LEFT,
+    rounds: int = 8,
+) -> Step:
+    """Hold a button from one position to another. The harness's default scroll mode
+    lets the mouse move while the right button scrolls a view."""
+    (x, y), (to_x, to_y) = start, end
+    path = [
+        (x + (to_x - x) * i // rounds, y + (to_y - y) * i // rounds)
+        for i in range(1, rounds + 1)
+    ]
+    return Step(
+        label,
+        f"{'right ' if button == RIGHT else ''}drag {x},{y} to {to_x},{to_y}",
+        (f"motion {x} {y}", f"round {SETTLING}"),
+        (
+            f"button down {button} {x} {y}",
+            "round 2",
+            *motions(path),
+            f"button up {button} {to_x} {to_y}",
+        ),
+        wait,
+    )
+
+
+def wheel(label: str, x: int, y: int, notches: int, wait: int = 10) -> Step:
+    """Turn the wheel over a position; positive is away from the user."""
+    turn = f"wheel 0 {1 if notches > 0 else -1}"
+    return Step(
+        label,
+        f"wheel {notches:+} at {x},{y}",
+        (f"motion {x} {y}", f"round {SETTLING}"),
+        (turn, "round 1") * abs(notches),
+        wait,
+    )
+
+
+def key(label: str, name: str, wait: int = 10, held: int = 1) -> Step:
+    """Press a key, such as `f2` or `ctrl+d`, for a number of rounds."""
+    *modifiers, last = name.split("+")
+    down, up, state = [], [], 0
+    for modifier in modifiers:
+        scancode, keycode, mask = MODIFIER_KEYS[modifier]
+        up.insert(0, f"key up {scancode} {keycode} {state}")
+        state |= mask
+        down.append(f"key down {scancode} {keycode} {state}")
+    scancode, keycode = KEYS[last]
+    act = (
+        *down,
+        f"key down {scancode} {keycode} {state}",
+        f"round {held}",
+        f"key up {scancode} {keycode} {state}",
+        *up,
+    )
+    return Step(label, f"key {name}", (), act, wait)
+
+
+def text(label: str, typed: str, wait: int = 10) -> Step:
+    """Type into the edit box that has the focus, a character a round."""
+    act = tuple(line for c in typed for line in (f"text {c}", "round 1"))
+    return Step(label, f"type {typed!r}", (), act, wait)
+
+
+def pause(label: str, rounds: int) -> Step:
+    """Only wait."""
+    return Step(label, f"wait {rounds}", (), (), rounds)
+
+
+def unseen(step: Step) -> Step:
+    """A step that need not change the original's frame."""
+    return replace(step, visible=False)
+
+
+class Scenario(core.Scenario):
+    gui: NotRequired[str]
+    save_config: NotRequired[bool]
+    preload: NotRequired[str]
+
+
+@dataclass(frozen=True)
+class Script:
+    blitter: str
+    steps: tuple[Step, ...]
+    # Commands that the original must send.
+    commands: tuple[str, ...] = ()
+
+
+SCRIPTS = {
+    "gui-toolbar": Script(
+        "32bpp-anim",
+        (click("main toolbar: open the settings menu", 56, 11),),
+    ),
+}
+
+
+def steps(name: str) -> list[Step]:
+    """The scenario's steps between the two that every script has."""
+    return [
+        Step("the save is loaded", "enter", (), ("enter", "motion 320 240"), LOADING),
+        *SCRIPTS[name].steps,
+        Step("the window is closed", "quit", (), ("quit",), 1, visible=False),
+    ]
+
+
+def script_text(name: str) -> str:
+    """The library's script. Mark `2 * i` begins the approach of step `i` and
+    `2 * i + 1` its input, so that a frame which the moving mouse changes is not
+    taken for the input's effect."""
+    lines = []
+    for index, step in enumerate(steps(name)):
+        if step.approach:
+            lines += [f"step {2 * index}", *step.approach]
+        lines += [f"step {2 * index + 1}", *step.act, f"round {step.wait}"]
+    return "".join(f"{line}\n" for line in lines)
+
+
+def described(name: str, mark: int) -> str:
+    step = steps(name)[mark // 2]
+    moving = "" if mark % 2 else ", as the mouse moves there"
+    return f'step {mark // 2} "{step.label}" ({step.what}){moving}'
+
+
+def scenarios(soak: bool) -> list[Scenario]:
+    return [
+        {
+            "name": name,
+            "kind": "save",
+            "gui": name,
+            "save": str(SAVE),
+            "save_config": True,
+            "video": "-vsdl:no_threads",
+            "ticks": 1,
+            "short_checkpoint": True,
+        }
+        for name in SCRIPTS
+    ]
+
+
+_BUILDING = threading.Lock()
+
+
+def library(folder: Path, env: dict[str, str]) -> Path:
+    """Compile the library once in a run. Not with Cargo, which would resolve the whole
+    workspace's crates, from the network on a machine that has none of them."""
+    finished = folder / "gui-input/libopenttd_gui_input.so"
+    with _BUILDING:
+        if finished.is_file():
+            return finished
+        finished.parent.mkdir(parents=True, exist_ok=True)
+        partial = finished.with_suffix(".partial")
+        command = [
+            *("rustc", "--edition", "2024", "--crate-name", "openttd_gui_input"),
+            *("--crate-type", "cdylib", "-O", "-C", "panic=abort"),
+            *(str(LIBRARY_SOURCE), "-o", str(partial)),
+        ]
+        built = subprocess.run(
+            command, cwd=ROOT, env=env, capture_output=True, text=True
+        )
+        if built.returncode:
+            raise RuntimeError(f"the gui input library does not build:\n{built.stderr}")
+        partial.rename(finished)
+    return finished
+
+
+def address_sanitizer(env: dict[str, str]) -> str:
+    """The full path of ASan's library, which must load before any other; the dynamic
+    linker does not find it by its bare name."""
+    found = subprocess.run(
+        ["gcc", "-print-file-name=libasan.so"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    if not Path(found).is_absolute():
+        raise RuntimeError("gcc has no libasan.so")
+    return found
+
+
+def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
+    libraries = [str(library(job.out, job.env))]
+    if sanitized():
+        libraries.insert(0, address_sanitizer(job.env))
+    return {
+        **scenario,
+        "save": str(comparable_save(scenario, job)),
+        "preload": ":".join(libraries),
+    }
+
+
+def install(scenario: Scenario, run_dir: Path) -> None:
+    (run_dir / SCRIPT).write_text(script_text(scenario["gui"]))
+
+
+def game_args(scenario: Scenario) -> list[str]:
+    return ["-b", SCRIPTS[scenario["gui"]].blitter, "-d", "driver=1"]
+
+
+def game_environment(scenario: Scenario) -> dict[str, str]:
+    return {
+        "SDL_VIDEODRIVER": "dummy",
+        "OPENTTD_HARNESS_PRELOAD": scenario["preload"],
+    }
+
+
+FRAME, STEP = (int.from_bytes(word, "little") for word in (b"FRAM", b"STEP"))
+
+
+class Entry(NamedTuple):
+    """One entry of a record (`screen.rs`): the start of a mark, or a changed frame with
+    its size and the place of its runs."""
+
+    round: int
+    mark: int
+    size: tuple[int, int] | None = None
+    start: int = 0
+    end: int = 0
+
+
+class Record:
+    """What one game showed. The last entry of a game that crashed may be cut short;
+    it is left out."""
+
+    def __init__(self, run_dir: Path) -> None:
+        path = run_dir / RECORD
+        if not path.is_file():
+            raise RuntimeError(
+                f"{run_dir}: no {RECORD}; the input library was not loaded"
+            )
+        data = path.read_bytes()
+        self.words = array.array("I", data[: len(data) // 4 * 4])
+        self.entries = list(self._entries())
+
+    def _entries(self) -> Iterator[Entry]:
+        words, at = self.words, 0
+        while at + 3 <= len(words):
+            if words[at] == STEP:
+                yield Entry(words[at + 1], words[at + 2])
+                at += 3
+                continue
+            if words[at] != FRAME:
+                raise RuntimeError(f"{RECORD}: no entry at word {at}")
+            if at + 6 > len(words) or at + 6 + words[at + 5] > len(words):
+                return
+            _, turn, mark, width, height, count = words[at : at + 6]
+            yield Entry(turn, mark, (width, height), at + 6, at + 6 + count)
+            at += 6 + count
+
+    def content(self, entry: Entry) -> tuple[object, ...]:
+        """An entry without its place in the record."""
+        return (*entry[:3], self.words[entry.start : entry.end])
+
+    def screens(self) -> Generator[tuple[Entry, "Screen"]]:
+        """The screen after each entry; it changes with the next one."""
+        screen = Screen((0, 0), array.array("I"))
+        for entry in self.entries:
+            if entry.size is not None:
+                if entry.size != screen.size:
+                    width, height = entry.size
+                    screen = Screen(
+                        entry.size, array.array("I", bytes(4 * width * height))
+                    )
+                at = entry.start
+                while at < entry.end:
+                    first, length = self.words[at : at + 2]
+                    at += 2
+                    screen.pixels[first : first + length] = self.words[at : at + length]
+                    at += length
+            yield entry, screen
+
+    def screen_after(self, turn: int) -> "Screen":
+        """The screen at the end of a round."""
+        shown = Screen((0, 0), array.array("I"))
+        for entry, screen in self.screens():
+            if entry.round > turn:
+                break
+            shown = Screen(screen.size, screen.pixels[:])
+        return shown
+
+
+@dataclass
+class Screen:
+    size: tuple[int, int]
+    pixels: "array.array[int]"
+
+    def rows(self) -> list[bytes]:
+        """Each row's red, green and blue bytes."""
+        raw = self.pixels.tobytes()
+        colours = bytearray(3 * len(self.pixels))
+        for place in range(3):
+            colours[place::3] = raw[2 - place :: 4]
+        width = 3 * self.size[0]
+        return [bytes(colours[i : i + width]) for i in range(0, len(colours), width)]
+
+    def write(self, path: Path) -> None:
+        path.write_bytes(png_file(*self.size, 8, 2, self.rows()))
+
+
+@dataclass(frozen=True)
+class Changed:
+    """The pixels in which two screens of one size differ."""
+
+    places: list[int]
+    width: int
+
+    def __str__(self) -> str:
+        columns = [place % self.width for place in self.places]
+        rows = [place // self.width for place in self.places]
+        return (
+            f"{len(self.places):,} pixels differ in x {min(columns)}-{max(columns)}, "
+            f"y {min(rows)}-{max(rows)}"
+        )
+
+
+def changed(a: Screen, b: Screen) -> Changed:
+    pairs = zip(a.pixels, b.pixels, strict=True)
+    return Changed([i for i, (x, y) in enumerate(pairs) if x != y], a.size[0])
+
+
+def write_comparison(path: Path, a: Screen, b: Screen, difference: Changed) -> None:
+    """The original, the candidate, and the differing pixels in red on a dimmed
+    original, side by side."""
+    marked = Screen(a.size, array.array("I", ((p >> 2) & 0x3F3F3F for p in a.pixels)))
+    for place in difference.places:
+        marked.pixels[place] = 0xFF0000
+    gap = b"\xff" * 12
+    rows = [
+        gap.join(parts) for parts in zip(a.rows(), b.rows(), marked.rows(), strict=True)
+    ]
+    path.write_bytes(png_file(len(rows[0]) // 3, len(rows), 8, 2, rows))
+
+
+def shown_path(path: Path) -> str:
+    return str(path.relative_to(ROOT) if path.is_relative_to(ROOT) else path)
+
+
+def frame_problem(name: str, reference: Path, candidate: Path) -> str | None:
+    """Where the frames part, in words and in an image beside the two runs."""
+    records = [Record(reference), Record(candidate)]
+    contents = [map(record.content, record.entries) for record in records]
+    equal = 0
+    for a, b in zip(*contents, strict=False):
+        if a != b:
+            break
+        equal += 1
+    if all(equal == len(record.entries) for record in records):
+        return None
+    here = [r.entries[equal] for r in records if equal < len(r.entries)]
+    first = min(here, key=lambda entry: entry.round)
+    # Marks begin in the same round of both games.
+    began = max(
+        (e.round for e in records[0].entries if e.mark == first.mark and not e.size),
+        default=0,
+    )
+    a, b = (record.screen_after(first.round) for record in records)
+    where = (
+        f"{described(name, first.mark)}, {first.round - began} rounds after it began "
+        f"(round {first.round})"
+    )
+    if a.size != b.size:
+        return f"{where}: the window is {a.size} in the original, {b.size} here"
+    difference = changed(a, b)
+    if not difference.places:
+        return f"{where}: the games drew the same pixels in different rounds"
+    path = candidate.parent / f"step-{first.mark // 2}.png"
+    write_comparison(path, a, b, difference)
+    return f"{where}: {difference} -> {shown_path(path)}"
+
+
+def first_change(reference: list[str], candidate: list[str]) -> str | None:
+    if reference == candidate:
+        return None
+    index, a, b = core.first_difference(reference, candidate)
+    return f"line {index + 1}: {a!r} -> {b!r}"
+
+
+def configuration_lines(run_dir: Path) -> list[str]:
+    """Every line of the configuration files the game wrote, but for the two that name
+    the build."""
+    return [
+        f"{path.name}: {line}"
+        for path in sorted(run_dir.glob("*.cfg"))
+        for line in path.read_text().splitlines()
+        if not line.startswith(("version_string = ", "version_number = "))
+    ]
+
+
+def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
+    """Inputs that reached nothing, which equal games would not show."""
+    record = Record(run_dir)
+    shown = {entry.mark for entry in record.entries if entry.size}
+    problems = [
+        f"{described(name, 2 * index + 1)} changed nothing on the original's screen"
+        for index, step in enumerate(steps(name))
+        if step.visible and 2 * index + 1 not in shown
+    ]
+    if record.entries[-1].mark != 2 * len(steps(name)) - 1:
+        problems.append(f"it ended in {described(name, record.entries[-1].mark)}")
+    if mode == "snapshots":
+        sent = command_lines(run_dir)
+        problems += [
+            f"the original sent no {command}"
+            for command in SCRIPTS[name].commands
+            if not any(line.endswith(f"({command})") for line in sent)
+        ]
+    return problems
+
+
+def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) -> None:
+    name = scenario["gui"]
+    check_blitter(run["dir"], SCRIPTS[name].blitter)
+    if role == "reference":
+        result["problems"] += [
+            f"{mode}: {problem}"
+            for problem in original_problems(name, run["dir"], mode)
+        ]
+        return
+    # Coverage hands the reference run to both roles.
+    reference, candidate = run["dir"].parent / "reference", run["dir"]
+    if json.loads((reference / EXIT_STATUS).read_text())["exit"] != 0:
+        return  # There is nothing complete to compare with.
+    parts = {
+        "frames": frame_problem(name, reference, candidate),
+        "commands": first_change(command_lines(reference), command_lines(candidate)),
+        "configuration": first_change(
+            configuration_lines(reference), configuration_lines(candidate)
+        ),
+    }
+    if differing := {part: found for part, found in parts.items() if found}:
+        equal = [part for part in parts if part not in differing]
+        result["problems"] += [
+            *(f"{mode}/{part}: {found}" for part, found in differing.items()),
+            f"{mode}: equal in both games: {', '.join(equal) or 'none of these'}",
+        ]
+
+
+def failed(
+    scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result
+) -> None:
+    """Where a game was that did not end by itself."""
+    record = Record(run["dir"])
+    if not record.entries:
+        result["problems"].append(f"{mode}: {role} ended before the first step")
+        return
+    last = record.entries[-1]
+    path = run["dir"].parent / f"{role}-last.png"
+    record.screen_after(last.round).write(path)
+    said = f"; its log ends {run['log'][-1]!r}" if run["log"] else ""
+    result["problems"].append(
+        f"{mode}: {role} ended in {described(scenario['gui'], last.mark)}, after it last "
+        f"drew in round {last.round} -> {shown_path(path)}{said}"
+    )
+
+
+@contextlib.contextmanager
+def _original() -> Generator[tuple[Path, Path, dict[str, str]]]:
+    import migration
+
+    with migration.reference_lock(shared=True):
+        build = migration.REFERENCE_BUILD.resolve()
+        yield build / "openttd", build, migration.environment()
+
+
+def main() -> int:
+    """Run the original on one scenario and write its screen after each step."""
+    if len(sys.argv) != 2 or sys.argv[1] not in SCRIPTS:
+        print(f"usage: python3 -m tools.simulation.gui {{{','.join(SCRIPTS)}}}")
+        return 2
+    name = sys.argv[1]
+    out = ROOT / ".local/gui" / name
+    with _original() as (binary, build, env):
+        job = core.Job({"reference": binary}, {"reference": build}, out, 300, env)
+        found = next(s for s in scenarios(False) if s["name"] == name)
+        scenario = prepare(found, job, cast(Result, {}))
+        run = job.reference(scenario, out / "run")
+    for old in out.glob("*.png"):
+        old.unlink()
+    print(f"exit {run['exit']} after {run['seconds']} s")
+    if run["exit"] != 0:
+        print("\n".join(run["log"][-5:]))
+    record = Record(run["dir"])
+    shown: dict[int, Screen] = {}
+    for entry, screen in record.screens():
+        shown[entry.mark // 2] = Screen(screen.size, screen.pixels[:])
+    for index, screen in shown.items():
+        path = out / f"step-{index:02}.png"
+        screen.write(path)
+        print(f"{shown_path(path)}: {described(name, 2 * index + 1)}")
+    for line in command_lines(run["dir"]):
+        print(line)
+    for problem in original_problems(name, run["dir"], "snapshots"):
+        print(f"PROBLEM {problem}")
+    return os.EX_OK

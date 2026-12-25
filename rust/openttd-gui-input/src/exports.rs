@@ -1,0 +1,328 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+//! The functions the library answers in place of the C library and SDL 2.
+//!
+//! # Safety
+//!
+//! Each has the signature and contract of the function it replaces: the game passes the
+//! pointers that function takes, live and writable where it writes. The games draw and poll
+//! on one thread, and the launcher lets them start no other.
+
+use std::ffi::{CStr, c_char, c_int, c_long, c_uint, c_void};
+use std::fs::File;
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed};
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
+
+use crate::clock::{Clock, SECOND};
+use crate::screen::{Pixels, Rect, STEP, Screen};
+use crate::script::{Event, EventBytes, Player};
+
+/// The byte that every random byte is.
+const RANDOM: u8 = 0x5A;
+/// The largest record; a scenario this restless needs another view or fewer rounds.
+const RECORD_LIMIT: usize = 512 << 20;
+
+static CLOCK: Clock = Clock::new();
+static MODIFIERS: AtomicU32 = AtomicU32::new(0);
+static KEYS: [AtomicU8; Player::KEYS] = [const { AtomicU8::new(0) }; Player::KEYS];
+static SESSION: LazyLock<Mutex<Session>> = LazyLock::new(|| Mutex::new(Session::open()));
+
+/// End the game with a message that the scenario's report quotes from its log.
+fn stop(message: &str) -> ! {
+    eprintln!("gui-input: {message}");
+    std::process::abort();
+}
+
+/// The script being played and the record being written.
+struct Session {
+    player: Player,
+    screen: Screen,
+    record: File,
+    written: usize,
+}
+
+impl Session {
+    /// The harness gives each game a folder of its own as `HOME`.
+    fn open() -> Self {
+        let folder = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+        let script = std::fs::read_to_string(folder.join("gui-script.txt"))
+            .unwrap_or_else(|error| stop(&format!("no script: {error}")));
+        let player =
+            Player::new(&script).unwrap_or_else(|line| stop(&format!("script line {line:?}")));
+        let record = File::create(folder.join("gui-record.bin"))
+            .unwrap_or_else(|error| stop(&format!("no record: {error}")));
+        Self {
+            player,
+            screen: Screen::default(),
+            record,
+            written: 0,
+        }
+    }
+
+    fn lock() -> MutexGuard<'static, Self> {
+        SESSION.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Write at once, so that a game that crashes leaves its record up to there.
+    fn write(&mut self, words: &[u32]) {
+        let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
+        self.written += bytes.len();
+        if self.written > RECORD_LIMIT {
+            stop("the record is over its limit of 512 MiB");
+        }
+        if let Err(error) = self.record.write_all(&bytes) {
+            stop(&format!("the record cannot be written: {error}"));
+        }
+    }
+
+    fn poll(&mut self) -> Option<Event> {
+        let before = self.player.step;
+        let event = self.player.poll().unwrap_or_else(|message| stop(message));
+        if let Some(step) = self.player.step.filter(|_| self.player.step != before) {
+            self.write(&[STEP, self.player.round, step]);
+        }
+        if let Some(Event::Key {
+            down,
+            scancode,
+            modifiers,
+            ..
+        }) = &event
+        {
+            KEYS[usize::from(*scancode)].store(u8::from(*down), Relaxed);
+            MODIFIERS.store(u32::from(*modifiers), Relaxed);
+        }
+        event
+    }
+}
+
+/// A `struct timespec`.
+#[repr(C)]
+struct TimeSpec {
+    seconds: i64,
+    nanoseconds: c_long,
+}
+
+impl TimeSpec {
+    fn total(&self) -> i64 {
+        self.seconds
+            .saturating_mul(SECOND)
+            .saturating_add(self.nanoseconds)
+    }
+}
+
+/// The start of an `SDL_Surface`.
+#[repr(C)]
+struct Surface {
+    flags: u32,
+    format: *const c_void,
+    width: c_int,
+    height: c_int,
+    pitch: c_int,
+    pixels: *const u32,
+}
+
+#[expect(
+    unsafe_code,
+    reason = "the C library's search for the function that this library stands before"
+)]
+unsafe extern "C" {
+    fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
+}
+
+/// The function that this library's own `name` hides, or one that it only calls.
+#[expect(unsafe_code, reason = "a search by name in the loaded libraries")]
+fn next(name: &CStr) -> *mut c_void {
+    let rtld_next = std::ptr::without_provenance_mut(usize::MAX);
+    // SAFETY: The name ends with a zero byte, and RTLD_NEXT is a handle that dlsym defines.
+    let found = unsafe { dlsym(rtld_next, name.as_ptr()) };
+    if found.is_null() {
+        stop(&format!("no function {name:?}"));
+    }
+    found
+}
+
+fn now() -> i64 {
+    CLOCK.read().unwrap_or_else(|| {
+        // The game may read the clock below a call that holds the session.
+        let step = SESSION
+            .try_lock()
+            .ok()
+            .and_then(|session| session.player.step);
+        stop(&format!(
+            "the game reads the clock without sleeping, in step {step:?}"
+        ))
+    })
+}
+
+#[expect(unsafe_code, reason = "replaces the C library's function")]
+#[unsafe(no_mangle)]
+extern "C" fn clock_gettime(_clock: c_int, time: *mut TimeSpec) -> c_int {
+    let now = now();
+    // SAFETY: The module's contract; the caller passes a place for the time.
+    unsafe {
+        time.write(TimeSpec {
+            seconds: now / SECOND,
+            nanoseconds: now % SECOND,
+        });
+    };
+    0
+}
+
+#[expect(unsafe_code, reason = "replaces the C library's function")]
+#[unsafe(no_mangle)]
+extern "C" fn time(place: *mut i64) -> i64 {
+    let seconds = now() / SECOND;
+    if !place.is_null() {
+        // SAFETY: The module's contract; the caller passes null or a place for the time.
+        unsafe { place.write(seconds) };
+    }
+    seconds
+}
+
+#[expect(unsafe_code, reason = "replaces the C library's function")]
+#[unsafe(no_mangle)]
+extern "C" fn nanosleep(request: *const TimeSpec, _rest: *mut TimeSpec) -> c_int {
+    // SAFETY: The module's contract; the caller passes the time to sleep.
+    CLOCK.sleep(unsafe { &*request }.total());
+    0
+}
+
+#[expect(unsafe_code, reason = "replaces the C library's function")]
+#[unsafe(no_mangle)]
+extern "C" fn clock_nanosleep(
+    _clock: c_int,
+    flags: c_int,
+    request: *const TimeSpec,
+    _rest: *mut TimeSpec,
+) -> c_int {
+    const TIMER_ABSTIME: c_int = 1;
+    // SAFETY: The module's contract; the caller passes the time to sleep or to wake at.
+    let request = unsafe { &*request }.total();
+    if flags & TIMER_ABSTIME == 0 {
+        CLOCK.sleep(request);
+    } else {
+        CLOCK.sleep_until(request);
+    }
+    0
+}
+
+#[expect(unsafe_code, reason = "replaces the C library's function")]
+#[unsafe(no_mangle)]
+extern "C" fn getrandom(buffer: *mut u8, length: usize, _flags: c_uint) -> isize {
+    // SAFETY: The module's contract; the caller passes a buffer of this length.
+    unsafe { buffer.write_bytes(RANDOM, length) };
+    length.cast_signed()
+}
+
+/// It asks SDL for nothing, so no event of the system arrives.
+#[expect(unsafe_code, reason = "replaces SDL's function")]
+#[unsafe(no_mangle)]
+extern "C" fn SDL_PollEvent(place: *mut EventBytes) -> c_int {
+    let Some(event) = Session::lock().poll() else {
+        return 0;
+    };
+    // SAFETY: The module's contract; the games pass a place for the event.
+    unsafe { place.write(event.bytes()) };
+    1
+}
+
+/// The games ask only for the motions that wait behind the one they handle.
+#[expect(unsafe_code, reason = "replaces SDL's function")]
+#[unsafe(no_mangle)]
+extern "C" fn SDL_PeepEvents(
+    place: *mut EventBytes,
+    count: c_int,
+    _action: c_int,
+    first: u32,
+    last: u32,
+) -> c_int {
+    const SDL_MOUSEMOTION: u32 = 0x400;
+    if (count, first, last) != (1, SDL_MOUSEMOTION, SDL_MOUSEMOTION) {
+        stop("SDL_PeepEvents is answered for one mouse motion only");
+    }
+    let Some(event) = Session::lock().player.poll_motion() else {
+        return 0;
+    };
+    // SAFETY: The module's contract; the games pass a place for one event.
+    unsafe { place.write(event.bytes()) };
+    1
+}
+
+#[expect(unsafe_code, reason = "replaces SDL's function")]
+#[unsafe(no_mangle)]
+extern "C" fn SDL_GetModState() -> c_uint {
+    MODIFIERS.load(Relaxed)
+}
+
+#[expect(unsafe_code, reason = "replaces SDL's function")]
+#[unsafe(no_mangle)]
+extern "C" fn SDL_GetKeyboardState(count: *mut c_int) -> *const u8 {
+    if !count.is_null() {
+        // SAFETY: The module's contract; the caller passes null or a place for the count.
+        unsafe { count.write(512) };
+    }
+    KEYS.as_ptr().cast()
+}
+
+/// Record the update, then let SDL make it.
+#[expect(
+    unsafe_code,
+    reason = "replaces SDL's function and reads the window's surface"
+)]
+#[unsafe(no_mangle)]
+extern "C" fn SDL_UpdateWindowSurfaceRects(
+    window: *mut c_void,
+    rects: *const Rect,
+    count: c_int,
+) -> c_int {
+    type GetSurface = extern "C" fn(*mut c_void) -> *const Surface;
+    type Update = extern "C" fn(*mut c_void, *const Rect, c_int) -> c_int;
+    // SAFETY: SDL 2 declares the two functions with these types.
+    let (get_surface, update) = unsafe {
+        (
+            std::mem::transmute::<*mut c_void, GetSurface>(next(c"SDL_GetWindowSurface")),
+            std::mem::transmute::<*mut c_void, Update>(next(c"SDL_UpdateWindowSurfaceRects")),
+        )
+    };
+    // SAFETY: SDL returns the surface it updates from, or null, and keeps it until the window
+    // changes its size, which the game does itself.
+    let surface = unsafe { get_surface(window).as_ref() }
+        .unwrap_or_else(|| stop("the window has no surface"));
+    let size = |value: c_int| usize::try_from(value).unwrap_or_else(|_| stop("a negative size"));
+    let (width, height, pitch) = (
+        size(surface.width),
+        size(surface.height),
+        size(surface.pitch) / 4,
+    );
+    // SAFETY: A window's surface under SDL's dummy driver has 4 bytes a pixel, rows of `pitch`
+    // bytes and no lock; the caller passes `count` rectangles. Nothing writes either meanwhile.
+    let (words, rects) = unsafe {
+        (
+            std::slice::from_raw_parts(surface.pixels, pitch * height),
+            std::slice::from_raw_parts(rects, size(count)),
+        )
+    };
+    let mut session = Session::lock();
+    let (round, step) = (session.player.round, session.player.step.unwrap_or(0));
+    let record = session.screen.update(
+        round,
+        step,
+        &Pixels {
+            width,
+            height,
+            pitch,
+            words,
+        },
+        rects,
+    );
+    session.write(&record);
+    drop(session);
+    update(window, rects.as_ptr(), count)
+}

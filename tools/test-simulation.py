@@ -3387,11 +3387,11 @@ class DrawingWorkloadTests(unittest.TestCase):
                 )
                 message = "dbg: [driver:1] Successfully loaded blitter '{}'\n"
                 (root / "stderr.log").write_text(message.format(blitter))
-                drawing.check_blitter(scenario, dict(dir=root))
+                drawing.check_blitter(root, blitter)
                 for other in ("", message.format("null")):
                     (root / "stderr.log").write_text(other)
                     with self.assertRaisesRegex(RuntimeError, "no message"):
-                        drawing.check_blitter(scenario, dict(dir=root))
+                        drawing.check_blitter(root, blitter)
 
     def test_images_compare_byte_for_byte_and_require_equal_graphics(self) -> None:
         from simulation import drawing

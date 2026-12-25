@@ -1,0 +1,324 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+//! The script: one instruction a line, which `gui.py` writes from a scenario's steps.
+//!
+//! | Line | Meaning |
+//! | --- | --- |
+//! | `step N` | Step `N` of the scenario begins |
+//! | `round N` | End this round and the next `N - 1` without an event |
+//! | `enter` | The mouse enters the window |
+//! | `motion X Y` | The mouse moves to a position |
+//! | `button down\|up BUTTON X Y` | A mouse button, by SDL's number |
+//! | `wheel X Y` | The mouse wheel, positive to the right and away from the user |
+//! | `key down\|up SCANCODE KEYCODE MODIFIERS` | A key, with the modifiers held after it |
+//! | `text TEXT` | Typed text of at most 31 bytes |
+//! | `quit` | The window is closed |
+//!
+//! A round is one draw tick of the game: its calls for events up to the one that gets none.
+
+use std::collections::VecDeque;
+
+/// Rounds a game may run on after the last instruction, which should have ended it.
+const ROUNDS_AFTER_END: u32 = 600;
+
+/// The bytes of an `SDL_Event`.
+pub type EventBytes = [u8; 56];
+
+/// An input event.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    Enter,
+    Motion {
+        x: i32,
+        y: i32,
+    },
+    Button {
+        down: bool,
+        button: u8,
+        x: i32,
+        y: i32,
+    },
+    Wheel {
+        x: i32,
+        y: i32,
+    },
+    Key {
+        down: bool,
+        scancode: u16,
+        keycode: i32,
+        modifiers: u16,
+    },
+    Text(String),
+    Quit,
+}
+
+impl Event {
+    /// The event as SDL 2 lays it out. Members the games do not read stay 0.
+    pub fn bytes(&self) -> EventBytes {
+        let mut bytes = [0; 56];
+        let mut put = |offset: usize, value: &[u8]| {
+            bytes[offset..offset + value.len()].copy_from_slice(value);
+        };
+        match self {
+            Self::Enter => {
+                put(0, &0x200_u32.to_le_bytes()); // SDL_WINDOWEVENT
+                put(12, &[10]); // SDL_WINDOWEVENT_ENTER
+            }
+            Self::Motion { x, y } => {
+                put(0, &0x400_u32.to_le_bytes()); // SDL_MOUSEMOTION
+                put(20, &x.to_le_bytes());
+                put(24, &y.to_le_bytes());
+            }
+            Self::Button { down, button, x, y } => {
+                let kind: u32 = if *down { 0x401 } else { 0x402 }; // SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP
+                put(0, &kind.to_le_bytes());
+                put(16, &[*button, u8::from(*down), 1]);
+                put(20, &x.to_le_bytes());
+                put(24, &y.to_le_bytes());
+            }
+            Self::Wheel { x, y } => {
+                put(0, &0x403_u32.to_le_bytes()); // SDL_MOUSEWHEEL
+                put(16, &x.to_le_bytes());
+                put(20, &y.to_le_bytes());
+                #[expect(
+                    clippy::cast_precision_loss,
+                    reason = "a script turns the wheel by a few notches"
+                )]
+                let precise = [*x as f32, *y as f32];
+                put(28, &precise[0].to_le_bytes());
+                put(32, &precise[1].to_le_bytes());
+            }
+            Self::Key {
+                down,
+                scancode,
+                keycode,
+                modifiers,
+            } => {
+                let kind: u32 = if *down { 0x300 } else { 0x301 }; // SDL_KEYDOWN, SDL_KEYUP
+                put(0, &kind.to_le_bytes());
+                put(12, &[u8::from(*down)]);
+                put(16, &u32::from(*scancode).to_le_bytes());
+                put(20, &keycode.to_le_bytes());
+                put(24, &modifiers.to_le_bytes());
+            }
+            Self::Text(text) => {
+                put(0, &0x303_u32.to_le_bytes()); // SDL_TEXTINPUT
+                put(12, text.as_bytes());
+            }
+            Self::Quit => put(0, &0x100_u32.to_le_bytes()), // SDL_QUIT
+        }
+        bytes
+    }
+}
+
+/// One line of the script.
+#[derive(Clone, Debug, PartialEq)]
+enum Instruction {
+    Step(u32),
+    Round(u32),
+    Event(Event),
+}
+
+/// Read one line.
+fn instruction(line: &str) -> Option<Instruction> {
+    if let Some(text) = line.strip_prefix("text ") {
+        return (text.len() < 32).then(|| Instruction::Event(Event::Text(text.to_owned())));
+    }
+    let words: Vec<&str> = line.split(' ').collect();
+    let down = |word: &str| match word {
+        "down" => Some(true),
+        "up" => Some(false),
+        _ => None,
+    };
+    Some(match words[..] {
+        ["step", number] => Instruction::Step(number.parse().ok()?),
+        ["round", count] => Instruction::Round(count.parse().ok().filter(|&count| count > 0)?),
+        ["enter"] => Instruction::Event(Event::Enter),
+        ["motion", x, y] => Instruction::Event(Event::Motion {
+            x: x.parse().ok()?,
+            y: y.parse().ok()?,
+        }),
+        ["button", state, button, x, y] => Instruction::Event(Event::Button {
+            down: down(state)?,
+            button: button.parse().ok()?,
+            x: x.parse().ok()?,
+            y: y.parse().ok()?,
+        }),
+        ["wheel", x, y] => Instruction::Event(Event::Wheel {
+            x: x.parse().ok()?,
+            y: y.parse().ok()?,
+        }),
+        ["key", state, scancode, keycode, modifiers] => Instruction::Event(Event::Key {
+            down: down(state)?,
+            scancode: scancode
+                .parse()
+                .ok()
+                .filter(|&code| usize::from(code) < Player::KEYS)?,
+            keycode: keycode.parse().ok()?,
+            modifiers: modifiers.parse().ok()?,
+        }),
+        ["quit"] => Instruction::Event(Event::Quit),
+        _ => return None,
+    })
+}
+
+/// Plays a script to a game, round by round.
+pub struct Player {
+    script: VecDeque<Instruction>,
+    /// The round in progress, from 0.
+    pub round: u32,
+    /// The step in progress, once the first has begun.
+    pub step: Option<u32>,
+    after_end: u32,
+}
+
+impl Player {
+    /// The keys of `SDL_GetKeyboardState`.
+    pub const KEYS: usize = 512;
+
+    /// Read a script; the error is the line that is not understood.
+    pub fn new(script: &str) -> Result<Self, String> {
+        let script = script
+            .lines()
+            .map(|line| instruction(line).ok_or_else(|| line.to_owned()))
+            .collect::<Result<_, _>>()?;
+        Ok(Self {
+            script,
+            round: 0,
+            step: None,
+            after_end: 0,
+        })
+    }
+
+    /// The next event of this round, or `None`, which ends the round. The error says that the
+    /// game runs on although the script has ended.
+    pub fn poll(&mut self) -> Result<Option<Event>, &'static str> {
+        loop {
+            match self.script.pop_front() {
+                Some(Instruction::Step(step)) => self.step = Some(step),
+                Some(Instruction::Event(event)) => return Ok(Some(event)),
+                Some(Instruction::Round(count)) => {
+                    if count > 1 {
+                        self.script.push_front(Instruction::Round(count - 1));
+                    }
+                    break;
+                }
+                None => {
+                    self.after_end += 1;
+                    if self.after_end > ROUNDS_AFTER_END {
+                        return Err("the game runs on after the script's last step");
+                    }
+                    break;
+                }
+            }
+        }
+        self.round += 1;
+        Ok(None)
+    }
+
+    /// The next event if it is a motion of this round.
+    pub fn poll_motion(&mut self) -> Option<Event> {
+        match self.script.pop_front()? {
+            Instruction::Event(event @ Event::Motion { .. }) => Some(event),
+            other => {
+                self.script.push_front(other);
+                None
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_script_plays_its_events_in_their_rounds() {
+        let mut player = Player::new("step 0\nenter\nround 2\nstep 1\nmotion 3 4\nround 1\nquit")
+            .expect("a script");
+        assert_eq!(player.poll(), Ok(Some(Event::Enter)));
+        assert_eq!((player.step, player.round), (Some(0), 0));
+        assert_eq!(player.poll(), Ok(None));
+        assert_eq!(player.poll(), Ok(None));
+        assert_eq!((player.step, player.round), (Some(0), 2));
+        assert_eq!(player.poll(), Ok(Some(Event::Motion { x: 3, y: 4 })));
+        assert_eq!((player.step, player.round), (Some(1), 2));
+        assert_eq!(player.poll(), Ok(None));
+        assert_eq!(player.poll(), Ok(Some(Event::Quit)));
+        for _ in 0..ROUNDS_AFTER_END {
+            assert_eq!(player.poll(), Ok(None));
+        }
+        assert!(player.poll().is_err());
+    }
+
+    #[test]
+    fn a_drag_takes_the_motions_of_its_round_alone() {
+        let mut player =
+            Player::new("motion 1 1\nmotion 2 2\nround 1\nmotion 3 3").expect("a script");
+        assert_eq!(player.poll(), Ok(Some(Event::Motion { x: 1, y: 1 })));
+        assert_eq!(player.poll_motion(), Some(Event::Motion { x: 2, y: 2 }));
+        assert_eq!(player.poll_motion(), None);
+        assert_eq!(player.poll(), Ok(None));
+    }
+
+    #[test]
+    fn a_line_that_is_not_understood_is_named() {
+        for line in [
+            "",
+            "click 1 2",
+            "motion 1",
+            "button held 1 2 3",
+            "round 0",
+            "key down 512 0 0",
+        ] {
+            assert_eq!(
+                Player::new(&format!("enter\n{line}\nquit"))
+                    .err()
+                    .as_deref(),
+                Some(line)
+            );
+        }
+        assert!(Player::new(&format!("text {}", "a".repeat(32))).is_err());
+    }
+
+    #[test]
+    fn an_event_has_the_bytes_sdl_gives_it() {
+        let word = |bytes: &EventBytes, at: usize| {
+            i32::from_le_bytes(bytes[at..at + 4].try_into().expect("4 bytes"))
+        };
+        let key = Event::Key {
+            down: true,
+            scancode: 80,
+            keycode: 0x4000_0050,
+            modifiers: 0x40,
+        }
+        .bytes();
+        assert_eq!(
+            (word(&key, 0), word(&key, 16), word(&key, 20), key[24]),
+            (0x300, 80, 0x4000_0050, 0x40)
+        );
+        let click = Event::Button {
+            down: false,
+            button: 3,
+            x: 7,
+            y: -1,
+        }
+        .bytes();
+        assert_eq!(
+            (
+                word(&click, 0),
+                click[16],
+                word(&click, 20),
+                word(&click, 24)
+            ),
+            (0x402, 3, 7, -1)
+        );
+        let text = Event::Text("é b".to_owned()).bytes();
+        assert_eq!(&text[12..17], "é b\0".as_bytes());
+    }
+}
