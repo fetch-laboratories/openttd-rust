@@ -14,26 +14,68 @@
 #include "spritecache_type.h"
 #include "spriteloader/spriteloader.hpp"
 
-extern uint _sprite_cache_size;
-
 /** SpriteAllocator that allocates memory via a unique_ptr array. */
 class UniquePtrSpriteAllocator : public SpriteAllocator {
 public:
 	std::unique_ptr<std::byte[]> data;
 	size_t size;
 protected:
-	void *AllocatePtr(size_t size) override;
+	void *AllocatePtr(size_t size) override
+	{
+		this->data = std::make_unique<std::byte[]>(size);
+		this->size = size;
+		return this->data.get();
+	}
 };
 
-void *GetRawSprite(SpriteID sprite, SpriteType type, SpriteAllocator *allocator = nullptr, SpriteEncoder *encoder = nullptr);
-bool SpriteExists(SpriteID sprite);
+/**
+ * Reads a sprite (from disk or sprite cache).
+ * If the sprite is not available or of wrong type, a fallback sprite is returned.
+ * @param sprite Sprite to read.
+ * @param type Expected sprite type.
+ * @param allocator Allocator function to use. Set to nullptr to use the usual sprite cache.
+ * @param encoder Sprite encoder to use. Set to nullptr to use the currently active blitter.
+ * @return Sprite raw data
+ */
+inline void *GetRawSprite(SpriteID sprite, SpriteType type, SpriteAllocator *allocator = nullptr, SpriteEncoder *encoder = nullptr)
+{
+	if (allocator == nullptr) return openttd_rust_get_raw_sprite(sprite, to_underlying(type), nullptr, nullptr);
 
-SpriteType GetSpriteType(SpriteID sprite);
-SpriteFile *GetOriginFile(SpriteID sprite);
-uint32_t GetSpriteLocalID(SpriteID sprite);
-uint GetSpriteCountForFile(const std::string &filename, SpriteID begin, SpriteID end);
-SpriteID GetMaxSpriteID();
+	OpenTTDSpriteAllocator rust_allocator = RustSpriteAllocator(*allocator);
+	if (encoder == nullptr) return openttd_rust_get_raw_sprite(sprite, to_underlying(type), &rust_allocator, nullptr);
 
+	const OpenTTDSpriteEncoder rust_encoder{
+		.context = encoder,
+		.encode = [](void *context, uint8_t type, const void *sprite, OpenTTDSpriteAllocator *allocator) noexcept -> void * {
+			return static_cast<SpriteEncoder *>(context)->Encode(static_cast<SpriteType>(type), *static_cast<const SpriteLoader::SpriteCollection *>(sprite), *static_cast<SpriteAllocator *>(allocator->context));
+		},
+		.sprite_alignment = encoder->GetSpriteAlignment(),
+		.is_32bpp_supported = encoder->Is32BppSupported(),
+	};
+	return openttd_rust_get_raw_sprite(sprite, to_underlying(type), &rust_allocator, &rust_encoder);
+}
+
+/** Check if the given Sprite ID exists. */
+inline bool SpriteExists(SpriteID sprite) { return openttd_rust_sprite_exists(sprite) != 0; }
+
+/** Get the sprite type of a given sprite. */
+inline SpriteType GetSpriteType(SpriteID sprite) { return static_cast<SpriteType>(openttd_rust_get_sprite_type(sprite)); }
+
+/** Get the SpriteFile of a given sprite. */
+inline SpriteFile *GetOriginFile(SpriteID sprite) { return openttd_rust_get_origin_file(sprite); }
+
+/** Get the GRF-local sprite id of a given sprite. */
+inline uint32_t GetSpriteLocalID(SpriteID sprite) { return openttd_rust_get_sprite_local_id(sprite); }
+
+/**
+ * Get a reasonable (upper bound) estimate of the maximum
+ * SpriteID used in OpenTTD; there will be no sprites with
+ * a higher SpriteID, although there might be up to roughly
+ * a thousand unused SpriteIDs below this number.
+ * @note It's actually the number of spritecache items.
+ * @return maximum SpriteID
+ */
+inline SpriteID GetMaxSpriteID() { return openttd_rust_get_max_sprite_id(); }
 
 inline const Sprite *GetSprite(SpriteID sprite, SpriteType type)
 {
@@ -47,18 +89,21 @@ inline const uint8_t *GetNonSprite(SpriteID sprite, SpriteType type)
 	return (uint8_t*)GetRawSprite(sprite, type);
 }
 
-void GfxInitSpriteMem();
-void GfxClearSpriteCache();
-void GfxClearFontSpriteCache();
-void IncreaseSpriteLRU();
+/** Remove all encoded sprites from the sprite cache without discarding sprite location information. */
+inline void GfxClearSpriteCache() { openttd_rust_gfx_clear_sprite_cache(); }
 
-SpriteFile &OpenCachedSpriteFile(std::string_view filename, Subdirectory subdir, bool palette_remap);
-std::span<const std::unique_ptr<SpriteFile>> GetCachedSpriteFiles();
+/** Remove all encoded font sprites from the sprite cache without discarding sprite location information. */
+inline void GfxClearFontSpriteCache() { openttd_rust_gfx_clear_font_sprite_cache(); }
 
-void ReadGRFSpriteOffsets(SpriteFile &file);
-size_t GetGRFSpriteOffset(uint32_t id);
-bool LoadNextSprite(SpriteID load_index, SpriteFile &file, uint file_sprite_id);
-bool SkipSpriteData(SpriteFile &file, uint8_t type, uint16_t num);
-void DupSprite(SpriteID old_spr, SpriteID new_spr);
+/**
+ * Get the list of cached SpriteFiles.
+ * @return Read-only list of cache SpriteFiles.
+ */
+inline std::span<SpriteFile *const> GetCachedSpriteFiles()
+{
+	size_t count;
+	SpriteFile *const *files = openttd_rust_get_cached_sprite_files(&count);
+	return {files, count};
+}
 
 #endif /* SPRITECACHE_H */

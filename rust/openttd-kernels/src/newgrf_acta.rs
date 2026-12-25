@@ -13,6 +13,8 @@ use crate::math::is_inside_mm;
 use crate::newgrf::ShoreReplacement;
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_loading::{Services, cur_gps, is_grm_reserved_sprite};
+use crate::sprite_file_type::SpriteFileRef;
+use crate::spritecache::load_next_sprite;
 use crate::sprites::{SPR_OPENTTD_BASE, SPR_ORIGINALSHORE_END, SPR_ORIGINALSHORE_START};
 
 /// `SpriteReplace`: Action 0x0A.
@@ -80,7 +82,7 @@ pub(crate) fn sprite_replace(
                 (*gps).nfo_line = (*gps).nfo_line.wrapping_add(1);
                 ((*gps).file, (*gps).nfo_line)
             };
-            (s.load_next_sprite)(load_index, file, nfo_line); // XXX
+            load_next_sprite(load_index, SpriteFileRef::at(file), nfo_line); // XXX
 
             // Shore sprites now located at different addresses.
             // So detect when the old ones get replaced.

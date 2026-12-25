@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file newgrf_loading_table.h The loader's table: the sprite files' and loader leaves Rust's loader calls; only the C++ that fills or calls it includes this header. */
+/** @file newgrf_loading_table.h The loader's table: the loader leaves Rust's loader calls; only the C++ that fills or calls it includes this header. */
 #ifndef RUST_NEWGRF_LOADING_TABLE_H
 #define RUST_NEWGRF_LOADING_TABLE_H
 #include "newgrf_loading_ffi.h"
@@ -13,10 +13,6 @@ struct OpenTTDTypeRegistryServices;
 struct OpenTTDGenericServices;
 struct OpenTTDEngineServices;
 struct OpenTTDCompanyFinanceServices;
-/** Storage for LoadNewGRFFile's local std::optional<SpriteFile>, which only the leaves open_temporary and close_temporary touch. */
-struct alignas(16) TemporarySpriteFile {
-	std::byte storage[1024];
-};
 struct OpenTTDGrfLoadingServices {
 	const OpenTTDEngineLoadingServices *engine;
 	const OpenTTDEngineServices *engines;
@@ -28,18 +24,9 @@ struct OpenTTDGrfLoadingServices {
 	const OpenTTDStationDefinitionServices *stations;
 	const OpenTTDTypeRegistryServices *types;
 
-	void (*dup_sprite)(SpriteID, SpriteID) noexcept OPENTTD_SERVICE_DEFAULT(dup_sprite);
-	uint8_t (*get_container_version)(const SpriteFile *) noexcept OPENTTD_SERVICE_DEFAULT(get_container_version);
-	size_t (*get_grf_sprite_offset)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(get_grf_sprite_offset);
-	bool (*load_next_sprite)(SpriteID, SpriteFile *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(load_next_sprite);
-	void (*read_grf_sprite_offsets)(SpriteFile *) noexcept OPENTTD_SERVICE_DEFAULT(read_grf_sprite_offsets);
 	void (*set_unicode_glyph)(FontSize, char32_t, SpriteID) noexcept OPENTTD_SERVICE_DEFAULT(set_unicode_glyph);
-	bool (*skip_sprite_data)(SpriteFile *, uint8_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(skip_sprite_data);
 
-	void (*close_temporary)(TemporarySpriteFile *) noexcept OPENTTD_SERVICE_DEFAULT(close_temporary);
 	void (*game_loop_pause)() noexcept OPENTTD_SERVICE_DEFAULT(game_loop_pause);
-	SpriteFile *(*open_cached)(const uint8_t *, size_t, Subdirectory, bool) noexcept OPENTTD_SERVICE_DEFAULT(open_cached);
-	SpriteFile *(*open_temporary)(const uint8_t *, size_t, Subdirectory, bool, TemporarySpriteFile *) noexcept OPENTTD_SERVICE_DEFAULT(open_temporary);
 	void (*update_newgrf_scan_status)(uint32_t, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(update_newgrf_scan_status);
 	void (*user_error)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(user_error);
 

@@ -173,12 +173,8 @@ crate::abi::service_table! {
     /// The state outside the blitters that they read, and what the registry needs to know of
     /// the build. The library is the same for every build, so C++ says what is in this one.
     "OpenTTDBlitterServices" ["blitter"] => pub struct Services {
-        /// `_cur_palette`.
-        pub cur_palette: *const Palette,
         /// `VideoDriver::GetInstance()->GetAnimBuffer()`: the driver's animation buffer, or null.
         pub get_anim_buffer: extern "C" fn() -> *mut u8,
-        /// `GetNonSprite(sprite, type)`: the recolour sprite.
-        pub get_non_sprite: extern "C" fn(PaletteID, SpriteType) -> *const u8,
         /// `VideoDriver::GetInstance()->HasAnimBuffer()`, and true when there is no driver.
         pub has_anim_buffer: extern "C" fn() -> u8,
         /// `VideoDriver::GetInstance()->MakeDirty(left, top, width, height)`.
@@ -240,7 +236,7 @@ fn is_on_screen(video: *const c_void) -> bool {
 
 /// The canonical settings.
 #[expect(unsafe_code, reason = "borrows the process-lifetime setting addresses")]
-fn settings() -> &'static SettingAddresses {
+pub(crate) fn settings() -> &'static SettingAddresses {
     // SAFETY: The module's contract: the immutable address table lives for the process.
     unsafe { &*services().settings }
 }

@@ -661,7 +661,7 @@ OpenTTDLandscapeLoopServices RustLandscapeLoopServices(const OpenTTDRoadCommandC
 }
 
 
-#include "rust/landscape_generation_ffi.h"
+#include "rust/landscape_generation_table.h"
 #include "void_map.h"
 #include "rust/presentation_services.h"
 
@@ -673,20 +673,15 @@ OpenTTDLandscapeLoopServices RustLandscapeLoopServices(const OpenTTDRoadCommandC
 const OpenTTDLandscapeGenerationServices &GetRustLandscapeGenerationServices() noexcept
 {
 	static const OpenTTDLandscapeGenerationServices services{
-		.shared = &GetRustSharedServices(),
-		.trees = &GetRustTreeServices(),
-		.landscape_commands = &GetRustLandscapeCommandServices(),
-		.water_commands = &GetRustWaterCommandServices(),
-		.set_progress = [](OpenTTDGenerationFrame *f, GenWorldProgress stage, uint32_t total) noexcept { return RunGenerationProgress(f, [=] { RustSetGeneratingWorldProgress(stage, total); }); },
-		.increase_progress = [](OpenTTDGenerationFrame *f, GenWorldProgress stage) noexcept { return RunGenerationProgress(f, [=] { RustIncreaseGeneratingWorldProgress(stage); }); },
 		.begin_loop = [](OpenTTDGenerationLoopStorage *storage) noexcept -> const OpenTTDGenerationLoop * { return &(new (storage) RustGenerationLoop)->view; },
 		.end_loop = [](OpenTTDGenerationLoopStorage *storage) noexcept { reinterpret_cast<RustGenerationLoop *>(storage)->~RustGenerationLoop(); },
-		.terrain_template = [](uint32_t index) noexcept {
-			const Sprite *templ = GetSprite(index, SpriteType::MapGen);
-			if (templ == nullptr) UserError("Map generator sprites could not be loaded");
-			return OpenTTDTerrainTemplate{.width = templ->width, .height = templ->height, .data = reinterpret_cast<const uint8_t *>(templ->data)};
-		},
-		.file_to_saveload_detailed = &_file_to_saveload.ftype.detailed,
+		.file_to_saveload_detailed = reinterpret_cast<const uint8_t *>(&_file_to_saveload.ftype.detailed),
+		.increase_progress = [](OpenTTDGenerationFrame *f, uint8_t stage) noexcept { return RunGenerationProgress(f, [=] { RustIncreaseGeneratingWorldProgress(static_cast<GenWorldProgress>(stage)); }); },
+		.landscape_commands = &GetRustLandscapeCommandServices(),
+		.set_progress = [](OpenTTDGenerationFrame *f, uint8_t stage, uint32_t total) noexcept { return RunGenerationProgress(f, [=] { RustSetGeneratingWorldProgress(static_cast<GenWorldProgress>(stage), total); }); },
+		.shared = &GetRustSharedServices(),
+		.trees = &GetRustTreeServices(),
+		.water_commands = &GetRustWaterCommandServices(),
 	};
 	return services;
 }

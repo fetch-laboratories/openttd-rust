@@ -1,5 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Types related to zooming in and out, from `zoom_type.h`.
+use openttd_core::base_bitset_type;
 
 /// `ZoomLevel`: all zoom levels we know. The underlying type is signed so subtract-and-Clamp
 /// works without need for casting.
@@ -69,6 +70,34 @@ impl ZoomLevel {
 pub struct ZoomLevels(u8);
 crate::enum_type::impl_underlying!(ZoomLevels, u8);
 
+/// The `BaseBitSet` methods the callers use. `impl_enum_bitset!` takes an unsigned element;
+/// `ZoomLevel` is signed, and the levels in a set are not negative.
+impl ZoomLevels {
+    /// `Test`: whether `zoom` is set.
+    #[must_use]
+    pub const fn test(self, zoom: ZoomLevel) -> bool {
+        base_bitset_type::test(self.0 as u64, zoom.0.cast_unsigned())
+    }
+
+    /// `Set`: this set with `zoom` added.
+    #[must_use]
+    pub const fn set(self, zoom: ZoomLevel) -> Self {
+        Self(base_bitset_type::set_u8(self.0, zoom.0.cast_unsigned()))
+    }
+
+    /// `None`: whether no level is set.
+    #[must_use]
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    /// The levels that are set, from the most detailed one.
+    pub fn iter(self) -> impl Iterator<Item = ZoomLevel> {
+        ZoomLevel::range_inclusive(ZoomLevel::Min, ZoomLevel::Max)
+            .filter(move |&zoom| self.test(zoom))
+    }
+}
+
 /// `operator +` of `DECLARE_ENUM_AS_SEQUENTIAL(ZoomLevel)`, which casts the promoted `int` sum
 /// back to the underlying type.
 #[expect(
@@ -79,6 +108,18 @@ impl std::ops::Add<i32> for ZoomLevel {
     type Output = Self;
     fn add(self, rhs: i32) -> Self {
         Self(i32::from(self.0).wrapping_add(rhs) as i8)
+    }
+}
+
+/// `operator -`, as `operator +`.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the operator's static_cast of the int difference to the int8_t enumeration"
+)]
+impl std::ops::Sub<i32> for ZoomLevel {
+    type Output = Self;
+    fn sub(self, rhs: i32) -> Self {
+        Self(i32::from(self.0).wrapping_sub(rhs) as i8)
     }
 }
 
