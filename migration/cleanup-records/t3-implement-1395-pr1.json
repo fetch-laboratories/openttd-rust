@@ -9,8 +9,8 @@
     "existing_alternatives": "Passing the recolour sprite and the driver's answer into each call, which would read them for blitters and lookups that do not use them; or a fixed buffer for the encoders, which the sprite cache would copy.",
     "kind": "growth",
     "reason": "Two slots read C++ state outside the blitters: `GetNonSprite(pal, SpriteType::Recolour)` for DrawColourMappingRect, once per rectangle, and `VideoDriver::GetInstance() == nullptr || HasAnimBuffer()` for the 40bpp blitter's IsUsable. The third is the virtual SpriteAllocator::AllocatePtr, which every encoder calls once.",
-    "retirement_condition": "get_non_sprite and SpriteAllocator.allocate when the sprite cache is Rust; has_anim_buffer when the video driver is.",
-    "retiring_owner": "#1401 (the sprite cache); phase 5 (the video driver)"
+    "retirement_condition": "get_non_sprite when the sprite cache is Rust; SpriteAllocator.allocate when the sprite cache and the font caches are; has_anim_buffer when the video driver is.",
+    "retiring_owner": "#1401 (the sprite cache); #1402 (the font caches); phase 5 (the video driver)"
   },
   {
     "added": {
@@ -56,7 +56,7 @@
     "kind": "growth",
     "reason": "The generated C++ declarations of the native blitter table, BlitterParams, the line, the scrolled area, the traits and the allocator, which Rust defines once, and the addresses of gui.zoom_min and gui.zoom_max, which an encoder reads.",
     "retirement_condition": "When no C++ calls a blitter or allocates a sprite, and when the settings are Rust.",
-    "retiring_owner": "#1401 (the allocator); #1403 and phase 5 (the other blitter records); phase 4 (the settings)"
+    "retiring_owner": "#1401 and #1402 (the allocator); #1403 and phase 5 (the other blitter records); #1321 (the settings)"
   },
   {
     "added": {

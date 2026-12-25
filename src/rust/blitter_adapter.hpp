@@ -17,7 +17,7 @@ public:
 	void DrawColourMappingRect(void *dst, int width, int height, PaletteID pal) override { openttd_rust_blitter_draw_colour_mapping_rect(this->kind, dst, width, height, pal); }
 	Sprite *Encode(SpriteType sprite_type, const SpriteLoader::SpriteCollection &sprite, SpriteAllocator &allocator) override
 	{
-		OpenTTDSpriteAllocator rust_allocator{&allocator, [](void *context, size_t size) noexcept -> void * { return static_cast<SpriteAllocator *>(context)->Allocate<void>(size); }};
+		OpenTTDSpriteAllocator rust_allocator{.context = &allocator, .allocate = [](void *context, size_t size) noexcept -> void * { return static_cast<SpriteAllocator *>(context)->Allocate<void>(size); }};
 		return openttd_rust_blitter_encode(this->kind, to_underlying(sprite_type), &sprite, &rust_allocator);
 	}
 	void *MoveTo(void *video, int x, int y) override { return openttd_rust_blitter_move_to(this->kind, video, x, y); }

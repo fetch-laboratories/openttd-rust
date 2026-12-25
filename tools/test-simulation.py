@@ -3391,6 +3391,27 @@ class DrawingWorkloadTests(unittest.TestCase):
         self.assertEqual(command[command.index("-b") + 1], drawing.BLITTER)
         self.assertEqual(plan["env"]["SDL_VIDEODRIVER"], "dummy")
 
+    def test_each_scenario_names_and_requires_its_own_blitter(self) -> None:
+        from simulation import drawing
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for scenario in drawing.scenarios(False):
+                name = scenario["name"]
+                blitter = name.removeprefix("draw-")
+                if name == drawing.NAME:
+                    blitter = drawing.BLITTER
+                self.assertEqual(
+                    drawing.game_args(scenario), ["-b", blitter, "-d", "driver=1"]
+                )
+                message = "dbg: [driver:1] Successfully loaded blitter '{}'\n"
+                (root / "stderr.log").write_text(message.format(blitter))
+                drawing.check_blitter(scenario, dict(dir=root))
+                for other in ("", message.format("null")):
+                    (root / "stderr.log").write_text(other)
+                    with self.assertRaisesRegex(RuntimeError, "no message"):
+                        drawing.check_blitter(scenario, dict(dir=root))
+
     def test_images_compare_byte_for_byte_and_require_equal_graphics(self) -> None:
         from simulation import drawing
 
