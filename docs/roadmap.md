@@ -80,7 +80,13 @@ No reviewer has read the last corrections of the plans below: name them to the P
 
 Running beside the ports, without a slot: **#1533** (memory check: the tool change and the planted-fault trial; its final run takes a slot).
 
-Being planned: **#1403** (drawing primitives, screen, cursor; after #1402 PR 2, and next on the longest chain), **#1447 PR 1** (NewGRF drawing resolvers) and **#1523 PR 1** (crash handling, OS layer); the last two wait on nothing.
+Planned and reviewed, waiting only for a slot:
+1. **#1523 PR 1a** (delete the macOS and BeOS files, which no longer compile; about 5,900 lines, nearly all deletions; [ADR 0044](adr/0044-supported-targets-no-releases.md)).
+2. **#1447 PR 1** (which sprites NewGRFs give canals, rail, roads and vehicles; 4,000 to 4,800), once #1503 has merged. It goes before #1448 PR 1 and adds the first scenarios that compare drawn NewGRF sprites.
+
+Planned and reviewed, waiting on an open port:
+- **#1523 PR 1b** (crash handling and the OS layer; about 4,700), after PR 1a, #1503, #1520 PR A and #1402 PR 1.
+- **#1403 PR 2** (drawing text; about 1,400), on #1402 PR 2's reviewed head with PR 1 merged or queued. #1507 PR 1 needs it, but can be written against the interface that the plan fixes.
 
 Planned and reviewed, waiting on open ports:
 - **#1321 PR 2** (setting descriptors and tables, `OPTS`, `PATS`; about 7,800, for a lead and two partners), once #1402 PR 1 has merged. It heads the settings chain (#1321 PR 3, #1399 PR 2, #1406, #1400 PR 2); #1400 PR 2 also converts the four large service tables, the shared one under #1487. #1399 PR 2, #1406 and #1321 PR 3 wait for it.
@@ -125,7 +131,8 @@ An agent holds each; the PR's status comment has its state. They fill the seven 
 | #1501 PR 1b (command posting), with a partner if its two parts hold | Nothing. Phase 5's windows wait for it, and #730 PR 1 goes after it. PR 2 (`Do` and the facades) comes right after, since it ends the last double path |
 | #1520 in two PRs: A (network addresses, sockets), then B (HTTP) on top | A: nothing; #730 PR 2 waits for A. B: #1503, whose `thread.rs` it reuses, #1402 PR 1 and #1320 (the same CI files), then root's bootstrap Full |
 | #1503 (original industry and house definitions, with phase 2's last two slots; #1527) | Nothing. Phase 2's exit waits on its part B |
-| #1402 PR 2 (text layout), with a partner once its shared commit is pushed | PR 1, on whose reviewed head it starts. #1403 waits for it, and #1507 for that |
+| #1402 PR 2 (text layout), with a partner | PR 1, on whose reviewed head it starts. #1403 PR 2 waits for it |
+| #1403 PR 1 (screen, cursor, shapes, sprites), with a partner once its shared commit is pushed | #1402 PR 1, on whose reviewed head it starts. #1404 PR 1 waits for it |
 | #1320 (sound, mixer, sound loaders; #1525) | #1402 PR 1 (the same CI files); then a second bootstrap Full |
 | #1402 PR 1 (font caches; #1529) | Its re-check and last preflight; then root's bootstrap Full, for its two workflow files. It heads the drawing chain (#1402 PR 2, #1403, #1404, #1405) |
 
