@@ -186,8 +186,6 @@ static void Calls()
 	const std::string maximum = "ffffffffffffffff";
 	auto integer = openttd_rust_parse_integer(reinterpret_cast<const uint8_t *>(maximum.data()), maximum.size(), 16, 64, 0, 0);
 	CHECK(integer.value_bits == UINT64_MAX && integer.length == 16 && integer.error_kind == 0);
-	auto formatted = openttd_rust_format_integer(UINT64_MAX, 0, 16);
-	CHECK(formatted.length == maximum.size() && std::memcmp(formatted.bytes, maximum.data(), maximum.size()) == 0);
 	auto empty_integer = openttd_rust_parse_integer(nullptr, 0, 10, 64, 0, 0);
 	CHECK(empty_integer.length == 0 && empty_integer.error_kind == 1);
 	CHECK(openttd_rust_skip_integer(nullptr, 0, 10) == 0);

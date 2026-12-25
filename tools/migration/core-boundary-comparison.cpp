@@ -19,12 +19,8 @@
 #if defined(CORE_BOUNDARY_INTEGER)
 /*
  * From integer_probe.cpp; build -O0 -DSTRGEN with src/core/{string_consumer,string_builder,utf8}.cpp.
- * 1. PutIntegerBase overload resolution for char/char16/char32, unsigned short, long long,
- *    unscoped enums, implicit conversions and an overloaded unary plus (fork-modified
- *    StringBuilderIntegerAdapter, src/core/string_builder.hpp). Retires with the last C++
- *    PutIntegerBase caller. Ordered sinks also observe synchronous PutBuffer calls,
- *    including empty UTF-8 writes and suppressed integer formatting; these retire with
- *    the C++ BaseStringBuilder facade.
+ * 1. Ordered sinks observe synchronous PutBuffer calls, including empty UTF-8 writes; they retire
+ *    with the C++ BaseStringBuilder facade.
  * 2. STRGEN fatal timing: the logger never returns, so the fork's ReadClamped/SkipClamped and
  *    ReadIntegerBase must log before committing the cursor (6 parser and 10 consumer cases).
  * 3. Peek/Read borrowed views start at the cursor. 2 and 3 retire with the C++ StringConsumer
@@ -57,34 +53,6 @@ static std::string Unhex(std::string_view hex)
 	if (hex == "-") return result;
 	for (size_t i = 0; i < hex.size(); i += 2) result += static_cast<char>(std::stoi(std::string(hex.substr(i, 2)), nullptr, 16));
 	return result;
-}
-
-class RecordingBuilder final : public BaseStringBuilder {
-public:
-	std::vector<std::string> events;
-	void PutBuffer(std::span<const char> bytes) override { this->events.emplace_back(bytes.data(), bytes.size()); }
-};
-
-/* The original's DumpBuilder for calls made inside one PutIntegerBase (phase 0). */
-template <typename T>
-static std::string Format(T value)
-{
-	RecordingBuilder builder;
-	builder.PutIntegerBase(value, 36);
-	std::string text = std::to_string(builder.events.size());
-	for (const auto &event : builder.events) text += " 1 0 " + std::to_string(event.size()) + ' ' + (event.empty() ? "-" : Hex(event));
-	return text;
-}
-
-template <typename T>
-static std::string FormatBits(uint64_t bits, int base)
-{
-	using Unsigned = std::make_unsigned_t<T>;
-	RecordingBuilder builder;
-	builder.PutIntegerBase<T>(std::bit_cast<T>(static_cast<Unsigned>(bits)), base);
-	std::string text = std::to_string(builder.events.size());
-	for (const auto &event : builder.events) text += " 1 0 " + std::to_string(event.size()) + ' ' + (event.empty() ? "-" : Hex(event));
-	return text;
 }
 
 static int Check(std::string_view name, const std::string &got, std::string_view want)
@@ -148,13 +116,9 @@ static int OrderedSinks()
 	call([&] { sequence.PutUtf8(0); });
 	call([&] { sequence.PutUtf8(0xD800); });
 	call([&] { sequence.PutUtf8(0x10FFFF); });
-	call([&] { sequence.PutUtf8(0x110000); }); // One zero-length call, distinct from formatting failure.
+	call([&] { sequence.PutUtf8(0x110000); }); // One zero-length call.
 	call([&] { sequence.PutUtf8(UINT32_MAX); });
-	call([&] { sequence.PutIntegerBase<uint64_t>(uint64_t{1} << 32, 2); }); // 33 bytes: no call.
-	call([&] { sequence.PutIntegerBase<uint32_t>(UINT32_MAX, 2); }); // Exactly 32 bytes: one call.
-	call([&] { sequence.PutIntegerBase<int32_t>(INT32_MIN, 2); }); // Minus sign makes 33: no call.
-	call([&] { sequence.PutIntegerBase<int32_t>(INT32_MIN + 1, 2); }); // Minus sign makes 32: one call.
-	return Check("ordered-sinks", DumpBuilder(sequence), "20 1 1 1 00 1 2 1 80 1 3 1 ff 1 4 2 0000 1 5 2 0080 1 6 2 ffff 1 7 4 00000000 1 8 4 00000080 1 9 4 ffffffff 1 10 8 0000000000000000 1 11 8 0000000000000080 1 12 8 ffffffffffffffff 1 13 1 ff 1 14 1 00 1 15 3 eda080 1 16 4 f48fbfbf 1 17 0 - 1 18 0 - 1 20 32 3131313131313131313131313131313131313131313131313131313131313131 1 22 32 2d31313131313131313131313131313131313131313131313131313131313131");
+	return Check("ordered-sinks", DumpBuilder(sequence), "18 1 1 1 00 1 2 1 80 1 3 1 ff 1 4 2 0000 1 5 2 0080 1 6 2 ffff 1 7 4 00000000 1 8 4 00000080 1 9 4 ffffffff 1 10 8 0000000000000000 1 11 8 0000000000000080 1 12 8 ffffffffffffffff 1 13 1 ff 1 14 1 00 1 15 3 eda080 1 16 4 f48fbfbf 1 17 0 - 1 18 0 -");
 }
 
 } // namespace integer_boundary
@@ -171,28 +135,6 @@ int IntegerBoundary()
 {
 	using namespace integer_boundary;
 	int failures = OrderedSinks();
-	enum SignedEnum : int64_t { NegativeEnum = INT64_MIN };
-	enum UnsignedEnum : uint64_t { MaximumEnum = UINT64_MAX };
-	enum BoolEnum : bool { TrueEnum = true };
-	struct ImplicitSigned { operator int() const { return -42; } };
-	struct ImplicitUnsigned { operator uint64_t() const { return UINT64_MAX; } };
-	struct OverloadedPlus {
-		operator int() const { return 42; }
-		int operator+() const { return 999; }
-	};
-	failures += Check("char", FormatBits<char>(0x80, 10), "1 1 0 4 2d313238");
-	failures += Check("unsigned-short", FormatBits<unsigned short>(UINT16_MAX, 36), "1 1 0 4 31656b66");
-	failures += Check("long-long", FormatBits<long long>(uint64_t{1} << 63, 36), "1 1 0 14 2d3179327030696a333265386538");
-	failures += Check("unsigned-long-long", FormatBits<unsigned long long>(UINT64_MAX, 36), "1 1 0 13 33773565313132363473677366");
-	failures += Check("char16", FormatBits<char16_t>(UINT16_MAX, 16), "1 1 0 4 66666666");
-	failures += Check("char32", FormatBits<char32_t>(UINT32_MAX, 16), "1 1 0 8 6666666666666666");
-	failures += Check("signed-enum", Format(NegativeEnum), "1 1 0 14 2d3179327030696a333265386538");
-	failures += Check("unsigned-enum", Format(MaximumEnum), "1 1 0 13 33773565313132363473677366");
-	failures += Check("bool-enum", Format(TrueEnum), "1 1 0 1 31");
-	failures += Check("implicit-signed", Format(ImplicitSigned{}), "1 1 0 3 2d3136");
-	failures += Check("implicit-unsigned", Format(ImplicitUnsigned{}), "1 1 0 13 33773565313132363473677366");
-	failures += Check("overloaded-plus", Format(OverloadedPlus{}), "1 1 0 2 3136");
-
 	/* Fatal timing: {record, original stdout line}. */
 	static const std::pair<std::string_view, std::string_view> api_fatal[] = {
 		{"8 1 0 0 2d307866665441494c", "fatal 0 496e7465676572206f7574206f662072616e67653a20272d3078666627"},
