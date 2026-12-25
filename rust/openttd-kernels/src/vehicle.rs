@@ -25,7 +25,6 @@ use crate::engine::Lifecycle;
 use crate::map_func::Map;
 use crate::newgrf_callbacks::CallbackID;
 use crate::newgrf_config::GRFBug;
-use crate::newgrf_sound::VehicleSoundEvent;
 use crate::services_assert::native_assert;
 use crate::table::strings::{STR_NEWGRF_BROKEN, STR_NEWGRF_BROKEN_VEHICLE_LENGTH};
 use crate::vehicle_base::VehicleRecord;
@@ -83,8 +82,8 @@ pub struct VehicleServices {
     pub engine_pool: *const *const crate::pool::PoolDescriptor,
     /// Virtual `v->GetImage(v->GetDirection(), EIT_ON_MAP, &v->sprite_cache.sprite_seq)`.
     pub get_image: extern "C" fn(VehicleRef),
-    /// `AfterLoadVehiclesPhase2`'s last statements: `v->coord.left` and
-    /// `v->sprite_cache.old_coord.left` become `INVALID_COORD`, then `v->UpdateViewport(false)`.
+    /// `AfterLoadVehiclesPhase2`'s last statements: `v->sprite_cache.old_coord.left` becomes
+    /// `INVALID_COORD`, then `v->UpdateViewport(false)`.
     pub load_viewport: extern "C" fn(VehicleRef),
     pub maintenance: *const maintenance::Services,
     /// `Vehicle::MarkAllViewportsDirty()`, whose result the callers discard.
@@ -95,11 +94,6 @@ pub struct VehicleServices {
     pub newgrf: extern "C" fn() -> *const crate::newgrf_vehicle::Services,
     /// The same canonical orders table used by visits/refit.
     pub orders: extern "C" fn() -> *const crate::orders::Leaves,
-    /// Virtual `Vehicle::PlayLeaveStationSound()`.
-    pub play_leave_station_sound: extern "C" fn(VehicleRef),
-    pub play_sound: extern "C" fn(VehicleRef, u16),
-    /// `PlayVehicleSound(v, event)`.
-    pub play_vehicle_sound: extern "C" fn(VehicleRef, VehicleSoundEvent) -> bool,
     /// `~Vehicle`'s `UpdateVehicleViewportHash(v, INVALID_COORD, 0, old_left, old_top)`.
     pub remove_from_viewport_hash: extern "C" fn(VehicleRef),
     /// `ShowNewGrfVehicleError(engine, part1, part2, bug, critical)`.
@@ -119,11 +113,6 @@ fn table<T>(getter: extern "C" fn() -> *const T) -> &'static T {
 }
 
 impl VehicleServices {
-    /// `SndPlayVehicleFx(sound, v)`: play a sound at a vehicle's position.
-    pub(crate) fn snd_play_vehicle_fx(&self, sound: crate::sound_type::SoundID, v: VehicleRef) {
-        (self.play_sound)(v, sound.base());
-    }
-
     /// The immutable process-wide vehicle resolver services.
     pub(crate) fn newgrf(&self) -> &'static crate::newgrf_vehicle::Services {
         table(self.newgrf)
@@ -317,9 +306,6 @@ crate::abi::layouts! {
         new_vehicle,
         newgrf,
         orders,
-        play_leave_station_sound,
-        play_sound,
-        play_vehicle_sound,
         remove_from_viewport_hash,
         show_newgrf_vehicle_error,
         stop_global_follow,

@@ -46,11 +46,6 @@ add_files(
 )
 
 add_files(
-    soundloader_opus.cpp
-    CONDITION OpusFile_FOUND
-)
-
-add_files(
     aircraft.h
     aircraft_cmd.cpp
     aircraft_gui.cpp
@@ -285,7 +280,6 @@ add_files(
     misc_cmd.cpp
     misc_cmd.h
     misc_gui.cpp
-    mixer.cpp
     mixer.h
     music_gui.cpp
     newgrf.cpp
@@ -336,7 +330,6 @@ add_files(
     newgrf_roadstop.h
     newgrf_roadtype.cpp
     newgrf_roadtype.h
-    newgrf_sound.cpp
     newgrf_sound.h
     newgrf_spritegroup.cpp
     newgrf_spritegroup.h
@@ -463,11 +456,6 @@ add_files(
     sound.cpp
     sound_func.h
     sound_type.h
-    soundloader.cpp
-    soundloader_func.h
-    soundloader_type.h
-    soundloader_raw.cpp
-    soundloader_wav.cpp
     source_type.h
     sprite.cpp
     sprite.h

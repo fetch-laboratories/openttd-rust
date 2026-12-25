@@ -110,6 +110,10 @@ include(AddCustomXXXTimestamp)
 if(NOT OPTION_TOOLS_ONLY AND NOT OPTION_DEDICATED AND NOT WIN32 AND NOT APPLE)
     find_package(ICU OPTIONAL_COMPONENTS i18n uc)
 endif()
+# So does opusfile, which only the archive calls.
+if(NOT OPTION_TOOLS_ONLY AND NOT OPTION_DEDICATED)
+    find_package(OpusFile)
+endif()
 
 include(Rust)
 
@@ -160,7 +164,6 @@ if(NOT OPTION_DEDICATED)
             find_package(Harfbuzz)
         endif()
     endif()
-    find_package(OpusFile)
 endif()
 if(APPLE)
     enable_language(OBJCXX)
@@ -340,7 +343,6 @@ if(NOT OPTION_DEDICATED)
     link_package(Harfbuzz TARGET harfbuzz::harfbuzz)
     link_package(ICU_i18n)
     link_package(ICU_uc)
-    link_package(OpusFile TARGET OpusFile::opusfile)
 
     if(SDL2_FOUND AND OPENGL_FOUND AND UNIX)
         # SDL2 dynamically loads OpenGL if needed, so do not link to OpenGL when

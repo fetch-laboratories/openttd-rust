@@ -30,6 +30,7 @@ use crate::industry_type::IndustryGfx;
 use crate::random_func;
 use crate::random_func::chance16_i;
 use crate::services::Services;
+use crate::sound::snd_play_vehicle_fx;
 use crate::sound_type::{SoundFx, SoundID};
 use crate::sprites::{
     SPR_BREAKDOWN_SMOKE_0, SPR_BREAKDOWN_SMOKE_3, SPR_BUBBLE_0, SPR_BUBBLE_GENERATE_0,
@@ -695,7 +696,7 @@ fn bubble_tick(v: EffectVehicle, t: &Tables) -> bool {
             spritenum = 5;
             v.set_spritenum(spritenum);
             if t.shared.settings().ambient() {
-                t.vehicles.snd_play_vehicle_fx(
+                snd_play_vehicle_fx(
                     SoundID::from(SoundFx::SND_2F_BUBBLE_GENERATOR_FAIL),
                     v.record,
                 );
@@ -707,7 +708,7 @@ fn bubble_tick(v: EffectVehicle, t: &Tables) -> bool {
     if b.y == 4 && b.x == 2 {
         anim_state += 1;
         if t.shared.settings().ambient() {
-            t.vehicles.snd_play_vehicle_fx(
+            snd_play_vehicle_fx(
                 SoundID::from(SoundFx::SND_31_BUBBLE_GENERATOR_SUCCESS),
                 v.record,
             );

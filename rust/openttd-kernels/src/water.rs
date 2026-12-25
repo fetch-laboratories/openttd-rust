@@ -34,7 +34,7 @@ use crate::services::{CommandCostServices, CommandServices, Services};
 use crate::services_assert::native_assert;
 use crate::slope_func::{get_inclined_slope_direction, is_slope_with_one_corner_raised};
 use crate::slope_type::Slope;
-use crate::sound_type::{SoundFx, SoundID};
+use crate::sound_type::SoundFx;
 use crate::station_type::StationID;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringParameterData::Integer;
@@ -421,7 +421,7 @@ impl<'a> Flood<'a> {
         );
         let _ = create_effect_vehicle_rel(v, 4, 4, 8, EffectVehicleType::EV_EXPLOSION_LARGE);
         if self.shared().settings().disaster_sound() {
-            (self.water.vehicles().play_sound)(v, SoundID::from(SoundFx::SND_12_EXPLOSION).base());
+            crate::sound::snd_play_vehicle_fx(SoundFx::SND_12_EXPLOSION.into(), v);
         }
         hit(Witness::VehicleCrash);
     }

@@ -529,7 +529,6 @@ static const OpenTTDIndustryServices _industry_services = {
 	.directory_dirty = [](uint8_t reason) noexcept { InvalidateWindowData(WC_INDUSTRY_DIRECTORY, 0, reason); },
 	.environment = &GetRustEnvironmentServices(),
 	.harvest = [](uint32_t tile) noexcept {
-		if (_settings_client.sound.ambient) RustPlayTileSound(tile, SND_38_LUMBER_MILL_1);
 		AutoRestoreBackup<CompanyID> current(_current_company, OWNER_NONE);
 		Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, TileIndex(tile));
 	},

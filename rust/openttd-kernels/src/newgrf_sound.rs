@@ -5,25 +5,32 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! `newgrf_sound.cpp`: the sound pool `_sounds`, the sound IDs of `NewGRF`s and the sound
-//! events of `newgrf_sound.h`. The bodies that load and play samples stay C++.
+//! `newgrf_sound.cpp`: the sound pool `_sounds`, the sounds and sound IDs of `NewGRF`s, and the
+//! sound events of `newgrf_sound.h`.
 //!
 //! # Contract
 //!
-//! `_sounds` is a process-wide static that C++ reads in place (`newgrf_sound.h`). Rust owns
-//! its allocation, count, growth and clear, under the game-state mutex. An entry's `data` is a
-//! `std::shared_ptr`, so Rust begins, moves and ends its lifetime only through the shared table's
-//! `sound_entries_*` leaves and copies it only through `sound_data_assign`; Rust accesses every
-//! other member as a field. The C++ sound bodies assign whole entries themselves. No pointer into the pool is held across [`allocate_sound`] or
-//! [`initialize_sound_pool`].
+//! `_sounds` is a process-wide static, used under the game-state mutex. No pointer into the pool
+//! is held across [`allocate_sound`] or [`initialize_sound_pool`].
 
+use crate::debug::{Bytes, debug};
 use crate::game_state::GameState;
+use crate::industrytype::NativeVec;
 use crate::newgrf::GRFFileRef;
-use crate::raw_field::{read_field, write_field};
+use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, VehicleCallbackMask};
+use crate::newgrf_spritegroup::RegisterSpan;
+use crate::newgrf_vehicle::get_vehicle_callback;
+use crate::raw_field::write_field;
 use crate::services::Services as Shared;
+use crate::services_assert::native_assert;
+use crate::sound::{snd_copy_to_pool, snd_play_tile_fx, snd_play_vehicle_fx};
 use crate::sound_type::{ORIGINAL_SAMPLE_COUNT, SoundEntry, SoundID, SoundSource};
+use crate::soundloader::{file_at, load_sound_data};
 use crate::sprite_file_type::SpriteFile;
-use std::mem::MaybeUninit;
+use crate::stdio::SEEK_SET;
+use crate::tile_type::TileIndex;
+use crate::vehicle::{VehicleRef, VehicleServices};
+use openttd_core::string_validation::str_make_valid;
 
 /// `VehicleSoundEvent`: events at which a sound might be played.
 #[repr(transparent)]
@@ -56,24 +63,17 @@ crate::abi::layouts! {
     fn abi_layout;
     "VehicleSoundEvent" ["maintenance"] => VehicleSoundEvent {
     };
-    "RustVector<SoundEntry>" ["sound_entry"] => Sounds { items, count, capacity };
-}
-
-/// `_sounds`'s vector, declared to C++ as `RustVector<SoundEntry>`. It is not a `NativeVec`,
-/// whose edits and drop would move and end entries as Rust values.
-#[repr(C)]
-struct Sounds {
-    items: *mut SoundEntry,
-    count: usize,
-    capacity: usize,
 }
 
 /// `_sounds`.
-static SOUNDS: GameState<Sounds> = GameState::new(Sounds {
-    items: std::ptr::NonNull::dangling().as_ptr(),
-    count: 0,
-    capacity: 0,
-});
+static SOUNDS: GameState<NativeVec<SoundEntry>> = GameState::new(NativeVec::new());
+
+/// Work on `_sounds`, which `work` reaches by no other way.
+#[expect(unsafe_code, reason = "a borrow of the static (the module's contract)")]
+fn with_sounds<R>(work: impl FnOnce(&mut NativeVec<SoundEntry>) -> R) -> R {
+    // SAFETY: The module's contract; the borrow ends with `work`.
+    work(unsafe { &mut *SOUNDS.get() })
+}
 
 /// A block of `SoundEntry` records in `_sounds`, addressed from its first entry as the
 /// original addresses `sound + i`: each member access takes the index and is a field-sized
@@ -99,28 +99,26 @@ impl SoundEntryRef {
     reason = "field-sized accesses of pool entries (the module's contract)"
 )]
 impl SoundEntryRef {
-    /// `*(base + index) = *source`, which shares the data as the original's assignment does.
-    pub(crate) fn assign(self, shared: &Shared, index: usize, source: Self) {
-        let (target, source) = (self.entry(index), source.base);
-        (shared.sound_data_assign)(target, source);
-        write_field!(target, file, read_field!(source, file));
-        write_field!(target, file_offset, read_field!(source, file_offset));
-        write_field!(target, file_size, read_field!(source, file_size));
-        write_field!(target, rate, read_field!(source, rate));
-        write_field!(
-            target,
-            bits_per_sample,
-            read_field!(source, bits_per_sample)
-        );
-        write_field!(target, channels, read_field!(source, channels));
-        write_field!(target, volume, read_field!(source, volume));
-        write_field!(target, priority, read_field!(source, priority));
-        write_field!(target, source, read_field!(source, source));
-        write_field!(
-            target,
-            grf_container_ver,
-            read_field!(source, grf_container_ver)
-        );
+    /// `*(base + index) = *source`, which shares the data.
+    pub(crate) fn assign(self, index: usize, source: Self) {
+        // SAFETY: The module's contract: both are live entries, and each borrow ends with its
+        // statement, since `source` may be the entry itself.
+        unsafe {
+            let source = (*source.base).clone();
+            *self.entry(index) = source;
+        }
+    }
+
+    /// `*(base + index) = sound`.
+    pub(crate) fn set(self, index: usize, sound: SoundEntry) {
+        // SAFETY: The module's contract; the borrow ends with the statement.
+        unsafe { *self.entry(index) = sound };
+    }
+
+    /// `*sound`, or `None` for a null `sound`.
+    pub(crate) fn get<'a>(self) -> Option<&'a mut SoundEntry> {
+        // SAFETY: The module's contract; the caller ends the borrow before another access.
+        unsafe { self.base.as_mut() }
     }
 
     /// Store `(base + index)->volume`.
@@ -157,81 +155,113 @@ impl SoundEntryRef {
 
 /// `AllocateSound`: allocate sound slots. `num` is the number of slots to allocate. Returns
 /// the first allocated slot.
-#[expect(
-    unsafe_code,
-    reason = "field-sized accesses of the pool's words, and its old block, whose entries the leaf has moved out"
-)]
-pub(crate) fn allocate_sound(shared: &Shared, num: u32) -> SoundEntryRef {
-    let sounds = SOUNDS.get();
-    let pos = read_field!(sounds, count);
-    let capacity = read_field!(sounds, capacity);
-    let count = pos + num as usize;
-    if count > capacity {
-        let grown = count.max(capacity * 2);
-        let mut block =
-            std::mem::ManuallyDrop::new(Vec::<MaybeUninit<SoundEntry>>::with_capacity(grown));
-        let items: *mut SoundEntry = block.as_mut_ptr().cast();
-        let old = read_field!(sounds, items);
-        (shared.sound_entries_relocate)(items, old, pos);
-        // SAFETY: The module's contract: `old` is empty or a block of `capacity` slots this
-        // function allocated, and no entry in it is live any more.
-        drop(unsafe { Vec::from_raw_parts(old.cast::<MaybeUninit<SoundEntry>>(), 0, capacity) });
-        write_field!(sounds, items, items);
-        write_field!(sounds, capacity, block.capacity());
-    }
-    let base = read_field!(sounds, items).wrapping_add(pos);
-    (shared.sound_entries_construct)(base, num as usize);
-    write_field!(sounds, count, count);
-    SoundEntryRef { base }
+pub(crate) fn allocate_sound(num: u32) -> SoundEntryRef {
+    with_sounds(|sounds| {
+        let pos = sounds.len();
+        sounds.resize(pos + num as usize, SoundEntry::new());
+        SoundEntryRef {
+            base: sounds.as_mut_ptr().wrapping_add(pos),
+        }
+    })
 }
 
 /// `InitializeSoundPool`.
-pub(crate) fn initialize_sound_pool(s: &crate::newgrf_loading::Services) {
-    clear(s.shared());
+pub(crate) fn initialize_sound_pool() {
+    with_sounds(NativeVec::clear);
 
     /* Copy original sound data to the pool */
-    (s.snd_copy_to_pool)();
-}
-
-/// `_sounds.clear()`, which keeps the allocation.
-#[expect(
-    unsafe_code,
-    reason = "field-sized accesses of the pool's words (the module's contract)"
-)]
-fn clear(shared: &Shared) {
-    let sounds = SOUNDS.get();
-    (shared.sound_entries_destroy)(read_field!(sounds, items), read_field!(sounds, count));
-    write_field!(sounds, count, 0);
+    snd_copy_to_pool();
 }
 
 /// `GetSound`: the entry of `index`, null past the end, as a block.
-#[expect(
-    unsafe_code,
-    reason = "field-sized accesses of the pool's words (the module's contract)"
-)]
 pub(crate) fn get_sound(index: SoundID) -> SoundEntryRef {
-    let sounds = SOUNDS.get();
     let index = usize::from(index.base());
-    SoundEntryRef {
-        base: if index >= read_field!(sounds, count) {
+    with_sounds(|sounds| SoundEntryRef {
+        base: if index >= sounds.len() {
             std::ptr::null_mut()
         } else {
-            read_field!(sounds, items).wrapping_add(index)
+            sounds.as_mut_ptr().wrapping_add(index)
         },
-    }
+    })
 }
 
 /// `GetNumSounds`.
-#[expect(
-    unsafe_code,
-    reason = "field-sized accesses of the pool's words (the module's contract)"
-)]
 #[expect(
     clippy::cast_possible_truncation,
     reason = "(uint)_sounds.size() (newgrf_sound.cpp)"
 )]
 pub(crate) fn get_num_sounds() -> u32 {
-    read_field!(SOUNDS.get(), count) as u32
+    with_sounds(|sounds| sounds.len() as u32)
+}
+
+/// `GetSoundPoolAllocatedMemory`: get size of memory allocated to sound effects. Returns the
+/// approximate memory allocated by loaded sound effects.
+fn get_sound_pool_allocated_memory() -> usize {
+    with_sounds(|sounds| {
+        let data = sounds.iter().filter_map(|sound| sound.data.as_ref());
+        data.map(|data| data.capacity()).sum()
+    })
+}
+
+/// `LoadNewGRFSound`: extract meta data from a `NewGRF` sound. `sound` is the sound to load.
+/// Returns true if a valid sound was loaded.
+pub(crate) fn load_new_grf_sound(sound: &mut SoundEntry, sound_id: SoundID) -> bool {
+    if sound.file_offset == usize::MAX || sound.file.is_null() {
+        return false;
+    }
+
+    let file = file_at(sound.file);
+    file.seek_to(sound.file_offset, SEEK_SET);
+
+    // Skip ID for container version >= 2 as we only look at the first
+    // entry and ignore any further entries with the same ID.
+    if sound.grf_container_ver >= 2 {
+        file.read_dword();
+    }
+
+    // Format: <num> <FF> <FF> <name_len> <name> '\0' <data>
+
+    sound.file_size = if sound.grf_container_ver >= 2 {
+        file.read_dword() as usize
+    } else {
+        usize::from(file.read_word())
+    };
+    if file.read_byte() != 0xFF {
+        return false;
+    }
+    if file.read_byte() != 0xFF {
+        return false;
+    }
+
+    let name_len = usize::from(file.read_byte());
+    let mut name = vec![0; name_len + 1];
+    file.read_block(&mut name);
+
+    // Test string termination
+    if name[name_len] != 0 {
+        debug!(
+            grf,
+            2,
+            "LoadNewGRFSound [{}]: Name not properly terminated",
+            Bytes(&file.simplified_filename)
+        );
+        return false;
+    }
+
+    if load_sound_data(sound, true, sound_id, &str_make_valid(&name)) {
+        return true;
+    }
+
+    debug!(
+        grf,
+        1,
+        "LoadNewGRFSound [{}]: does not contain any sound data",
+        Bytes(&file.simplified_filename)
+    );
+
+    // Clear everything that was read
+    *sound = SoundEntry::new();
+    false
 }
 
 /// `GetNewGRFSoundID`: resolve `NewGRF` sound ID. `file` is the `NewGRF` to get sound from,
@@ -255,18 +285,89 @@ pub(crate) fn get_new_grf_sound_id(file: Option<GRFFileRef<'_>>, sound_id: Sound
     }
 }
 
-/// `_sounds`, for C++'s reference (`newgrf_sound.h`).
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-extern "C" fn openttd_rust_sounds() -> *mut Sounds {
-    SOUNDS.get()
+/// `PlayVehicleSound`: checks whether a `NewGRF` wants to play a different vehicle sound effect.
+/// `v` is the vehicle to play sound effect for, `event` the trigger for the sound effect and
+/// `force` whether we should play the sound effect even if vehicle sound effects are muted.
+/// Returns false if the default sound effect shall be played instead.
+pub(crate) fn play_vehicle_sound(
+    vs: &VehicleServices,
+    v: VehicleRef,
+    event: VehicleSoundEvent,
+    force: bool,
+) -> bool {
+    let s = vs.newgrf();
+    if !s.shared.settings().vehicle_sound() && !force {
+        return true;
+    }
+
+    let engine = v.get_engine(vs);
+    // If the engine has no GRF ID associated it can't ever play any new sounds
+    let Some(file) = engine.get_grf(s.shared) else {
+        return false;
+    };
+
+    // Check that the vehicle type uses the sound effect callback
+    let callback_mask = engine.info().callback_mask();
+    if !callback_mask.test(VehicleCallbackMask::SoundEffect) {
+        return false;
+    }
+
+    let callback = get_vehicle_callback(
+        s,
+        CallbackID::CBID_VEHICLE_SOUND_EFFECT,
+        u32::from(event.0),
+        0,
+        v.engine_type(),
+        Some(v),
+        RegisterSpan::EMPTY,
+    );
+    // Play default sound if callback fails
+    if callback == CALLBACK_FAILED {
+        return false;
+    }
+
+    let sound = get_new_grf_sound_id(Some(file), SoundID::from_base(callback));
+
+    // Play no sound, if result is invalid
+    if sound == SoundID::INVALID_SOUND {
+        return true;
+    }
+
+    native_assert!(u32::from(sound.base()) < get_num_sounds());
+    snd_play_vehicle_fx(sound, v);
+    true
 }
 
-/// [`allocate_sound`] for C++'s `AllocateSound` facade.
+/// `PlayTileSound`: play a `NewGRF` sound effect at the location of a specific tile. `file` is
+/// the `NewGRF` triggering the sound effect, `sound_id` the sound effect the `NewGRF` wants to
+/// play and `tile` the location of the effect.
+pub(crate) fn play_tile_sound(
+    shared: &Shared,
+    file: Option<GRFFileRef<'_>>,
+    sound_id: SoundID,
+    tile: TileIndex,
+) {
+    let sound_id = get_new_grf_sound_id(file, sound_id);
+    if sound_id == SoundID::INVALID_SOUND {
+        return;
+    }
+
+    native_assert!(u32::from(sound_id.base()) < get_num_sounds());
+    snd_play_tile_fx(shared, sound_id, tile);
+}
+
+/// `GetSoundPoolAllocatedMemory`, for the framerate window.
 #[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_allocate_sound(shared: &Shared, num: u32) -> *mut SoundEntry {
-    allocate_sound(shared, num).base
+extern "C" fn openttd_rust_sound_pool_allocated_memory() -> usize {
+    get_sound_pool_allocated_memory()
+}
+
+/// `_sounds`, for the consoles that print the pool.
+#[expect(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+extern "C" fn openttd_rust_sounds() -> *mut NativeVec<SoundEntry> {
+    SOUNDS.get()
 }
 
 #[cfg(test)]

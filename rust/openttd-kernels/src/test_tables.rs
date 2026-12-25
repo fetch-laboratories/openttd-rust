@@ -170,9 +170,6 @@ pub(crate) const VEHICLE: crate::vehicle::VehicleServices = crate::vehicle::Vehi
     new_vehicle: unreachable1,
     newgrf: unreachable0,
     orders: unreachable0,
-    play_leave_station_sound: unreachable1,
-    play_sound: unreachable2,
-    play_vehicle_sound: unreachable2,
     remove_from_viewport_hash: unreachable1,
     show_newgrf_vehicle_error: unreachable5,
     stop_global_follow: unreachable1,
@@ -237,10 +234,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     // NewGRF files and callbacks.
     get_error_message_from_location_callback_result: unreachable6,
     sort_cargo_specs: unreachable2,
-    sound_data_assign: unreachable2,
-    sound_entries_construct: unreachable2,
-    sound_entries_destroy: unreachable2,
-    sound_entries_relocate: unreachable3,
     sprite_groups: unreachable0,
     // Native library operations.
     kdtree_partition: unreachable2,
@@ -251,8 +244,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     cost_animation: unreachable4,
     mark_dirty: unreachable1,
     mark_dirty_height: unreachable2,
-    play_sound: unreachable2,
-    play_tile_sound: unreachable3,
     screen_dirty: unreachable0,
     // Fatal and diagnostic paths.
     bad_variant_access: unreachable0,
@@ -457,34 +448,7 @@ pub(crate) const COMPANY_IDENTITY: crate::company_identity::Services =
     crate::company_identity::Services::TEST_TABLE;
 
 /// `crate::company::Services` with every callback unreachable.
-pub(crate) const COMPANY: crate::company::Services = crate::company::Services {
-    cost: &COMMAND_COSTS,
-    finance: &FINANCE,
-    identity: &COMPANY_IDENTITY,
-    shared: &SHARED,
-    engines: unreachable0,
-    objectives: unreachable0,
-    settings: unreachable0,
-    station_lifecycle: unreachable0,
-    allocate_company: unreachable2,
-    change_window_owner: unreachable2,
-    close_company_windows: unreachable1,
-    close_construction_windows: unreachable0,
-    company_admin_remove: unreachable2,
-    company_manager_face: unreachable0,
-    delete_company: unreachable1,
-    draw_string_company_colour: unreachable1,
-    network_admin_company_new: unreachable1,
-    network_clients_to_spectators: unreachable1,
-    network_server: unreachable0,
-    new_competitor_timeout_has_fired: unreachable0,
-    new_competitor_timeout_reset: unreachable1,
-    set_default_company_settings: unreachable2,
-    show_buy_company_dialog: unreachable2,
-    show_company_finances: unreachable1,
-    snd_play_fx: unreachable1,
-    sync_company_settings: unreachable1,
-};
+pub(crate) const COMPANY: crate::company::Services = crate::company::Services::TEST_TABLE;
 
 /// `crate::packet::Services` with every callback unreachable.
 pub(crate) const PACKET: crate::packet::Services = crate::packet::Services {

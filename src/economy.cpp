@@ -23,7 +23,6 @@
 #include "engine_base.h"
 #include "ground_vehicle.hpp"
 #include "newgrf_cargo.h"
-#include "newgrf_sound.h"
 #include "newgrf_industrytiles.h"
 #include "newgrf_station.h"
 #include "newgrf_airporttiles.h"

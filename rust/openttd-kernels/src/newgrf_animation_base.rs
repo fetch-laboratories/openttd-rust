@@ -21,6 +21,7 @@ use crate::newgrf_animation_type::AnimationStatus;
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
 use crate::random_func;
 use crate::services_assert::native_assert;
+use crate::sound_type::SoundID;
 use crate::tile_type::TileIndex;
 
 /// The animation frame get/set helper of an `AnimationBase` (`Tframehelper`).
@@ -101,6 +102,17 @@ pub trait AnimationBase {
     fn grffile(spec: *const Self::Tspec) -> *const GRFFile;
     /// `spec->grf_prop.grfid`.
     fn grfid(spec: *const Self::Tspec) -> u32;
+
+    /// `PlayTileSound` of the sound effect in the lower 7 bits of the upper byte of the callback
+    /// result `callback`.
+    #[expect(unsafe_code, reason = "the spec's file, under the module's contract")]
+    fn play_tile_sound(spec: *const Self::Tspec, callback: u16, tile: TileIndex) {
+        let shared = services().shared();
+        // SAFETY: The module's contract: the spec's file is null or live.
+        let file = unsafe { GRFFileRef::new(shared, Self::grffile(spec)) };
+        let sound = SoundID::from_base((callback >> 8) & 0x7F);
+        crate::newgrf_sound::play_tile_sound(shared, file, sound, tile);
+    }
 
     /// `AnimateTile`: animate a single tile. `spec` is the specification related to the tile,
     /// `obj` the object related to it, `tile` the tile to animate changes for,
@@ -188,11 +200,7 @@ pub trait AnimationBase {
                 /* If the lower 7 bits of the upper byte of the callback
                  * result are not empty, it is a sound effect. */
                 if gb(u32::from(callback), 8, 7) != 0 && shared.settings().ambient() {
-                    (shared.play_tile_sound)(
-                        Self::grffile(spec),
-                        gb(u32::from(callback), 8, 7) as u16,
-                        tile.base(),
-                    );
+                    Self::play_tile_sound(spec, callback, tile);
                 }
             }
         }
@@ -256,11 +264,7 @@ pub trait AnimationBase {
          * result are not empty, it is a sound effect. */
         let shared = services().shared();
         if gb(u32::from(callback), 8, 7) != 0 && shared.settings().ambient() {
-            (shared.play_tile_sound)(
-                Self::grffile(spec),
-                gb(u32::from(callback), 8, 7) as u16,
-                tile.base(),
-            );
+            Self::play_tile_sound(spec, callback, tile);
         }
     }
 }

@@ -178,10 +178,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	/* NewGRF files and callbacks. */
 	.get_error_message_from_location_callback_result = [](OpenTTDCommandCost *out, uint16_t cb_res, const int32_t *textstack, size_t textstack_len, const GRFFile *grffile, StringID default_error) noexcept { *reinterpret_cast<CommandCost *>(out) = GetErrorMessageFromLocationCallbackResult(cb_res, {textstack, textstack_len}, grffile, default_error); },
 	.sort_cargo_specs = SortCargoSpecs,
-	.sound_data_assign = [](SoundEntry *target, const SoundEntry *source) noexcept { target->data = source->data; },
-	.sound_entries_construct = [](SoundEntry *first, size_t count) noexcept { std::uninitialized_value_construct_n(first, count); },
-	.sound_entries_destroy = [](SoundEntry *first, size_t count) noexcept { std::destroy_n(first, count); },
-	.sound_entries_relocate = [](SoundEntry *target, SoundEntry *source, size_t count) noexcept { std::uninitialized_move_n(source, count, target); std::destroy_n(source, count); },
 	.sprite_groups = []() noexcept { return &GetRustSpriteGroupServices(); },
 	/* Native library operations. */
 	.kdtree_partition = RustKdtreePartition,
@@ -192,12 +188,10 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 		return reinterpret_cast<const uint8_t *>(str.data());
 	},
 	.utf8_length = RustUtf8Length,
-	/* Presentation: sound, dirty marks and cost animation. */
+	/* Presentation: dirty marks and cost animation. */
 	.cost_animation = RustCostOrIncomeAnimation,
 	.mark_dirty = RustMarkTileDirty,
 	.mark_dirty_height = RustMarkTileDirtyHeight,
-	.play_sound = RustPlayTileSound,
-	.play_tile_sound = RustGRFPlayTileSound,
 	.screen_dirty = RustScreenDirty,
 	/* Fatal and diagnostic paths. */
 	.bad_variant_access = RustBadVariantAccess,

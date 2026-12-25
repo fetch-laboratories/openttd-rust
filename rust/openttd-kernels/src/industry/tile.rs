@@ -34,7 +34,8 @@ use crate::newgrf_callbacks::{CallbackID, IndustryTileCallbackMask, IndustryTile
 use crate::random_func;
 use crate::slope_func::{get_slope_max_z, is_steep_slope};
 use crate::slope_type::Slope;
-use crate::sound_type::{SoundFx, SoundID};
+use crate::sound::snd_play_tile_fx;
+use crate::sound_type::SoundFx;
 use crate::strings_type::StringID;
 use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
 
@@ -82,13 +83,10 @@ impl TileServices {
 fn ambient(s: &Services) -> bool {
     s.shared().settings().ambient()
 }
-fn snd_play_tile_fx(sound: SoundID, tile: TileIndex, s: &Services) {
-    (s.shared().play_sound)(tile.base(), sound.base());
-}
 /// `if (_settings_client.sound.ambient) SndPlayTileFx(sound, tile)`.
 fn ambient_sound(tile: TileIndex, sound: SoundFx, s: &Services) {
     if ambient(s) {
-        snd_play_tile_fx(sound.into(), tile, s);
+        snd_play_tile_fx(s.shared(), sound.into(), tile);
     }
 }
 fn mark_tile_dirty_by_tile(tile: TileIndex, s: &Services) {
@@ -105,8 +103,8 @@ fn animate_sugar_sieve(tile: TileIndex, s: &Services, world: &World<'_>) {
     let mut m = world.get_animation_frame(tile).wrapping_add(1);
     if ambient(s) {
         match m & 7 {
-            2 => snd_play_tile_fx(SoundFx::SND_2D_SUGAR_MINE_1.into(), tile, s),
-            6 => snd_play_tile_fx(SoundFx::SND_29_SUGAR_MINE_2.into(), tile, s),
+            2 => snd_play_tile_fx(s.shared(), SoundFx::SND_2D_SUGAR_MINE_1.into(), tile),
+            6 => snd_play_tile_fx(s.shared(), SoundFx::SND_29_SUGAR_MINE_2.into(), tile),
             _ => {}
         }
     }

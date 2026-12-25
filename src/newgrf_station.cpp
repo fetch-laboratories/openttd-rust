@@ -17,7 +17,6 @@
 #include "newgrf_station.h"
 #include "newgrf_airport.h"
 #include "newgrf_spritegroup.h"
-#include "newgrf_sound.h"
 #include "newgrf_railtype.h"
 #include "town.h"
 #include "newgrf_town.h"

@@ -11,7 +11,6 @@
 #include "type_registry_ffi.h"
 #include "newgrf_global_ffi.h"
 #include "generic_ffi.h"
-#include "../sound_func.h"
 #include "../string_func.h"
 #include "services_newgrf.h"
 #include "environment_services.h"
@@ -59,7 +58,6 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 		.add_badge_classes_to_configuration = []() noexcept { AddBadgeClassesToConfiguration(); },
 		.industry_legend = []() noexcept { BuildIndustriesLegend(); },
 		.linkstats_legend = []() noexcept { BuildLinkStatsLegend(); },
-		.snd_copy_to_pool = []() noexcept { SndCopyToPool(); },
 		.sort_industries = []() noexcept { SortIndustryTypes(); },
 	};
 	return services;

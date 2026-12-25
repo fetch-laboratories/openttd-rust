@@ -638,7 +638,7 @@ fn check_ship_stay_in_depot(t: &Tables<'_>, v: Ship) -> bool {
 
     maintenance::vehicle_service_in_depot(v.v, t.vs);
     crate::orders::leave_unbunching_depot(v.v, t.vs.orders());
-    (t.vs.play_leave_station_sound)(v.v);
+    crate::sound::play_leave_station_sound(t.vs, v.v, false);
     invalidate_window_data(
         WindowClass::WC_VEHICLE_DEPOT,
         WindowNumber::from(v.v.tile()),

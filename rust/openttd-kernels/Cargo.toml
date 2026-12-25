@@ -14,6 +14,8 @@ native-debug = []
 native-assert = []
 # Native `WITH_ICU_I18N` (CMake `ICU_i18n_FOUND`): `icu.rs` calls the installed ICU library.
 icu-i18n = []
+# CMake `OpusFile_FOUND`: `soundloader/opus.rs` calls the installed opusfile library.
+opusfile = []
 
 [lib]
 crate-type = ["staticlib"]

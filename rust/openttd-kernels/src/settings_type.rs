@@ -238,6 +238,7 @@ crate::abi::shared_records! {
         pub vehicle_breakdowns: *const u8,
         pub vehicle_costs: *const u8,
         pub vehicle_income_warn: *const bool,
+        pub vehicle_sound: *const bool,
         pub wagon_speed_limits: *const bool,
         pub wait_for_pbs_path: *const u8,
         pub wait_oneway_signal: *const u8,
@@ -356,6 +357,12 @@ impl SettingAddresses {
         unsafe { self.station_noise_level.read() }
     }
 
+    /// `_settings_client.sound.vehicle`; one field-sized load.
+    pub(crate) fn vehicle_sound(&self) -> bool {
+        // SAFETY: The catalog addresses the process-wide setting, serialized by the
+        // game-state mutex.
+        unsafe { self.vehicle_sound.read() }
+    }
     /// `_settings_client.sound.ambient`; one field-sized load.
     pub(crate) fn ambient(&self) -> bool {
         // SAFETY: The catalog addresses the process-wide setting, serialized by the
@@ -1174,6 +1181,7 @@ impl SettingAddresses {
         vehicle_breakdowns: std::ptr::null(),
         vehicle_costs: std::ptr::null(),
         vehicle_income_warn: std::ptr::null(),
+        vehicle_sound: std::ptr::null(),
         wagon_speed_limits: std::ptr::null(),
         wait_for_pbs_path: std::ptr::null(),
         wait_oneway_signal: std::ptr::null(),

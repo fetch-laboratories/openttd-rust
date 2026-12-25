@@ -11,7 +11,7 @@
 //! this module and which `SpriteFile` derives from. An export's `file` names a live record that
 //! only the calling thread uses, under the game-state mutex or at startup.
 
-use crate::debug::{Bytes, debug};
+use crate::debug::{Bytes, debug, format};
 use crate::fileio_func::{PATHSEPCHAR, fio_fopen_file};
 use crate::fileio_type::Subdirectory;
 use crate::industrytype::NativeVec;
@@ -104,6 +104,24 @@ impl RandomAccessFile {
         };
         file.seek_to(pos, SEEK_SET);
         Ok(file)
+    }
+
+    /// `RandomAccessFile file(filename, subdir)`, whose constructor ends the game when the file
+    /// does not open.
+    pub(crate) fn open(filename: &[u8], subdir: Subdirectory) -> Self {
+        let status = match Self::new(filename, subdir) {
+            Ok(file) => return file,
+            Err(status) => status,
+        };
+        let action = if status == OpenStatus::CANNOT_OPEN {
+            "open"
+        } else {
+            "read"
+        };
+        crate::gfxinit::user_error(&format(format_args!(
+            "Cannot {action} file '{}'",
+            Bytes(filename)
+        )))
     }
 
     /// `GetPos`: get position in the file.

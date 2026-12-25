@@ -29,6 +29,7 @@ use crate::company_type::{CompanyID, Owner};
 use crate::direction_type::Direction;
 use crate::economy_type::ExpensesType;
 use crate::engine_type::EngineID;
+use crate::geometry_type::Rect;
 use crate::gfx_type::{PalSpriteID, SpriteID};
 use crate::group_type::GroupID;
 use crate::industrytype::NativeVec;
@@ -717,12 +718,18 @@ crate::abi::shared_records! {
         pub trip_occupancy: i8,
         /// `VehicleCache::cached_vis_effect`: visual effect to show (see `VisualEffect`).
         pub cached_vis_effect: u8,
+        /// NOSAVE `Vehicle::coord`: graphical bounding box of the vehicle, i.e. what to redraw on
+        /// moves. The shell's constructor stores `INVALID_COORD` to `left`.
+        pub coord: Rect => "Rect",
         /// `Vehicle::name`: name of vehicle.
         pub name: NativeVec<u8> => "RustVector<uint8_t>",
         /// NOSAVE `Vehicle::sprite_cache.sprite_seq`: vehicle appearance.
         pub sprite_seq: VehicleSpriteSeq => "VehicleSpriteSeq",
     }
 }
+
+/// `INVALID_COORD`: sentinel for an invalid coordinate.
+pub(crate) const INVALID_COORD: i32 = 0x7fff_ffff;
 
 /// A new state for a record to own, or null when its vehicle type has none.
 fn state<T>(present: bool, new: impl FnOnce() -> T) -> *mut T {
@@ -843,6 +850,7 @@ impl VehicleRecord {
             cargo_subtype: 0,
             trip_occupancy: 0,
             cached_vis_effect: 0,
+            coord: Rect::default(),
             name: NativeVec::from_vec(Vec::new()),
             sprite_seq: new_sprite_seq(kind),
         }));
@@ -1498,6 +1506,8 @@ impl crate::vehicle::VehicleRef {
         both dest_tile, set_dest_tile: TileIndex;
         /// `Vehicle::motion_counter`: counter to occasionally play a vehicle sound.
         both motion_counter, set_motion_counter: u32;
+        /// `Vehicle::coord`: graphical bounding box of the vehicle.
+        both coord, set_coord: Rect;
         both x_pos, set_x_pos: i32;
         both y_pos, set_y_pos: i32;
         both z_pos, set_z_pos: i32;

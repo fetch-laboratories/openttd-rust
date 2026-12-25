@@ -60,7 +60,7 @@ fn import_grf_sound(s: &Services, sound: SoundEntryRef, index: usize) {
 
     let source =
         SoundID::from_base(file.sound_offset().wrapping_add(u32::from(sound_id.base())) as u16);
-    sound.assign(s.shared(), index, get_sound(source));
+    sound.assign(index, get_sound(source));
 
     // Reset volume and priority, which TTDPatch doesn't copy
     sound.set_volume(index, SOUND_EFFECT_MAX_VOLUME);
@@ -113,7 +113,7 @@ pub(crate) fn grf_sound(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
     let sound = if grffile.sound_offset() == 0 {
         grffile.set_sound_offset(get_num_sounds());
         grffile.set_num_sounds(num);
-        allocate_sound(s.shared(), u32::from(num))
+        allocate_sound(u32::from(num))
     } else {
         get_sound(SoundID::from_base(grffile.sound_offset() as u16))
     };

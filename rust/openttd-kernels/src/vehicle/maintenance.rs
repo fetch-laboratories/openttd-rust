@@ -26,6 +26,7 @@ use crate::engine_type::{EngineID, EngineMiscFlag};
 use crate::landscape_type::LandscapeType;
 use crate::math::{clamp_to_u8, clamp_to_u16};
 use crate::newgrf_sound::VehicleSoundEvent as SoundEvent;
+use crate::newgrf_sound::play_vehicle_sound;
 use crate::news_func::add_vehicle_advice_news_item;
 use crate::news_type::AdviceType;
 use crate::openttd::GameMode;
@@ -33,6 +34,7 @@ use crate::order_type::{OrderDepotTypeFlag, OrderType};
 use crate::random_func;
 use crate::random_func::chance16_i;
 use crate::services_assert::native_assert;
+use crate::sound::snd_play_vehicle_fx;
 use crate::sound_type::SoundFx;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringParameterData::Integer;
@@ -466,7 +468,7 @@ fn handle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -
             } else {
                 v.set_cur_speed(0);
 
-                if !svc!(C, base.play_vehicle_sound, v, SoundEvent::VSE_BREAKDOWN) {
+                if !play_vehicle_sound(base, v, SoundEvent::VSE_BREAKDOWN, false) {
                     let train_or_ship =
                         v.r#type() == VehicleType::VEH_TRAIN || v.r#type() == VehicleType::VEH_SHIP;
                     let landscape = Services::of(base).shared().settings().landscape();
@@ -481,7 +483,7 @@ fn handle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -
                     } else {
                         SoundFx::SND_35_BREAKDOWN_ROADVEHICLE_TOYLAND
                     };
-                    svc!(C, base.play_sound, v, u16::from(sound.to_underlying()));
+                    snd_play_vehicle_fx(sound.into(), v);
                 }
 
                 if !v.vehstatus().test(VehState::Hidden)

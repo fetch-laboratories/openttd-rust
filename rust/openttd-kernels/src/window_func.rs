@@ -13,8 +13,14 @@
 //! `newgrf_debug.rs`. Every service is a synchronous `noexcept` call that holds no Rust
 //! borrow. Call sites write the original's default arguments out.
 
+use crate::viewport_type::Viewport;
 use crate::window_type::{WidgetID, WindowClass, WindowNumber};
 use std::sync::OnceLock;
+
+/// Opaque native `Window`.
+pub struct Window {
+    _private: [u8; 0],
+}
 
 crate::abi::service_table! {
     fn abi_service_table;
@@ -38,6 +44,11 @@ crate::abi::service_table! {
         pub set_window_dirty: extern "C" fn(u16, i32),
         /// `SetWindowWidgetDirty(cls, number, widget_index)`.
         pub set_window_widget_dirty: extern "C" fn(u16, i32, i32),
+        /// The window after `previous` in `Window::IterateFromBack()`, the first one for null, or
+        /// null at the end.
+        pub window_from_back: extern "C" fn(*const Window) -> *const Window,
+        /// `window->viewport.get()`.
+        pub window_viewport: extern "C" fn(*const Window) -> *const Viewport,
     }
 }
 
@@ -68,6 +79,12 @@ extern "C" fn unbound_set_window_dirty(_: u16, _: i32) {
 extern "C" fn unbound_set_window_widget_dirty(_: u16, _: i32, _: i32) {
     std::process::abort()
 }
+extern "C" fn unbound_window_from_back(_: *const Window) -> *const Window {
+    std::process::abort()
+}
+extern "C" fn unbound_window_viewport(_: *const Window) -> *const Viewport {
+    std::process::abort()
+}
 /// Services before the native table binds; each call aborts.
 static UNBOUND: Services = Services {
     close_window_by_class: unbound_close_window_by_class,
@@ -79,6 +96,8 @@ static UNBOUND: Services = Services {
     set_window_classes_dirty: unbound_set_window_classes_dirty,
     set_window_dirty: unbound_set_window_dirty,
     set_window_widget_dirty: unbound_set_window_widget_dirty,
+    window_from_back: unbound_window_from_back,
+    window_viewport: unbound_window_viewport,
 };
 static SERVICES: OnceLock<&'static Services> = OnceLock::new();
 
@@ -156,13 +175,30 @@ pub(crate) fn close_window_by_class(cls: WindowClass, data: i32) {
     (services().close_window_by_class)(cls.to_underlying(), data);
 }
 
+/// The viewports of `Window::IterateFromBack()`, without the windows that have none. A window or
+/// its viewport does not change while the caller holds one.
+#[expect(
+    unsafe_code,
+    reason = "a borrow of the viewport of a window in the native list"
+)]
+pub(crate) fn viewports_from_back<'a>() -> impl Iterator<Item = &'a Viewport> {
+    let next = |previous| {
+        let window = (services().window_from_back)(previous);
+        (!window.is_null()).then_some(window)
+    };
+    std::iter::successors(next(std::ptr::null()), move |&window| next(window))
+        // SAFETY: The window owns its viewport, and this function's contract keeps both.
+        .filter_map(|window| unsafe { (services().window_viewport)(window).as_ref() })
+}
+
 /// A recording window table shared by the tests of every caller.
 #[cfg(test)]
 pub(crate) mod testing {
-    use super::Services;
+    use super::{Services, Window};
     use crate::newgrf::GrfSpecFeature;
+    use crate::viewport_type::Viewport;
     use crate::window_type::{WidgetID, WindowClass, WindowNumber};
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
 
     /// One native window call, in the order the code under test made it.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -180,7 +216,7 @@ pub(crate) mod testing {
 
     thread_local! {
         static EFFECTS: RefCell<Vec<Effect>> = const { RefCell::new(Vec::new()) };
-        static OBSERVER: std::cell::Cell<Option<fn(&Effect)>> = const { std::cell::Cell::new(None) };
+        static OBSERVER: Cell<Option<fn(&Effect)>> = const { Cell::new(None) };
     }
     fn push(effect: Effect) {
         if let Some(observe) = OBSERVER.get() {
@@ -253,6 +289,42 @@ pub(crate) mod testing {
             widget_index,
         ));
     }
+    thread_local! {
+        /// The viewports of the windows from back to front, null for a window without one, and
+        /// what is called where the walk begins.
+        static VIEWPORTS: Cell<(&'static [Option<Viewport>], Option<fn()>)> =
+            const { Cell::new((&[], None)) };
+    }
+    /// Give this thread's windows, from back to front, these viewports. `observe` is called as
+    /// each walk over them begins, which is where a sound with a place is played. Neither adds
+    /// to the recorded calls; without a call of this there are no windows.
+    pub(crate) fn set_viewports(viewports: &'static [Option<Viewport>], observe: Option<fn()>) {
+        VIEWPORTS.set((viewports, observe));
+    }
+    /// A window is named by the address of its entry in the list.
+    extern "C" fn window_from_back(previous: *const Window) -> *const Window {
+        let (viewports, observe) = VIEWPORTS.get();
+        let windows = viewports.as_ptr_range();
+        let next = if previous.is_null() {
+            if let Some(observe) = observe {
+                observe();
+            }
+            windows.start
+        } else {
+            previous.cast::<Option<Viewport>>().wrapping_add(1)
+        };
+        if next == windows.end {
+            std::ptr::null()
+        } else {
+            next.cast()
+        }
+    }
+    extern "C" fn window_viewport(window: *const Window) -> *const Viewport {
+        let mut windows = VIEWPORTS.get().0.iter();
+        let window = windows.find(|entry| std::ptr::eq(std::ptr::from_ref(*entry).cast(), window));
+        let viewport = window.expect("a window of the list").as_ref();
+        viewport.map_or(std::ptr::null(), std::ptr::from_ref)
+    }
     static WINDOWS: Services = Services {
         close_window_by_class,
         close_window_by_id,
@@ -263,6 +335,8 @@ pub(crate) mod testing {
         set_window_classes_dirty,
         set_window_dirty,
         set_window_widget_dirty,
+        window_from_back,
+        window_viewport,
     };
 
     /// Bind the recording table once for the process; return and clear this thread's

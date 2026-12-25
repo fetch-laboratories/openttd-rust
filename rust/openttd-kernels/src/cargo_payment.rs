@@ -509,14 +509,16 @@ unsafe fn settle(p: *mut CargoPayment, s: &Services) {
 
     if unsafe { (*p).route_profit } != 0
         && crate::company::is_local_company(shared)
-        && !(vehicles.play_vehicle_sound)(
+        && !crate::newgrf_sound::play_vehicle_sound(
+            vehicles,
             front,
             crate::newgrf_sound::VehicleSoundEvent::VSE_LOAD_UNLOAD,
+            false,
         )
     {
-        (vehicles.play_sound)(
+        crate::sound::snd_play_vehicle_fx(
+            crate::sound_type::SoundFx::SND_14_CASHTILL.into(),
             front,
-            u16::from(crate::sound_type::SoundFx::SND_14_CASHTILL.to_underlying()),
         );
     }
 

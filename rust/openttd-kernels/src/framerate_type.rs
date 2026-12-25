@@ -15,7 +15,9 @@
 //! `_pf_data` is unsynchronised, as in the original, so each entry point is `unsafe`: its
 //! caller runs on the thread that runs the original's statement (the game loop's, or world
 //! generation's for the tile loop), serialized with every other framerate call by the
-//! game-state mutex. A guard ends on the thread that
+//! game-state mutex. `PFE_SOUND` alone is measured on the mixing thread, once at a time: its
+//! measurements are queued under a lock of `framerate_gui.cpp`, and only that thread stores its
+//! expected rate. A guard ends on the thread that
 //! began it, so neither guard is `Send` or `Sync`; its contract covers its drop. A guard's native object is constructed
 //! in, and destroyed from, storage that the caller keeps at one address until the guard drops;
 //! the guard itself holds only references and may move.
@@ -47,6 +49,8 @@ impl PerformanceElement {
     pub const PFE_GL_LANDSCAPE: Self = Self(6);
     /// Time spent waiting for link graph background jobs
     pub const PFE_GL_LINKGRAPH: Self = Self(7);
+    /// Speed of mixing audio samples
+    pub const PFE_SOUND: Self = Self(11);
     /// Sum of all GS/AI scripts
     pub const PFE_ALLSCRIPTS: Self = Self(12);
     /// Game script execution
@@ -87,6 +91,8 @@ crate::abi::service_table! {
         pub measurer_end: extern "C" fn(*mut PerformanceMeasurerStorage),
         /// `PerformanceMeasurer::Paused(elem)`.
         pub measurer_paused: extern "C" fn(u8),
+        /// `SetExpectedRate(rate)` of the object in `storage`.
+        pub measurer_set_expected_rate: extern "C" fn(*mut PerformanceMeasurerStorage, f64),
         /// `PerformanceMeasurer::SetInactive(elem)`.
         pub measurer_set_inactive: extern "C" fn(u8),
     }
@@ -101,6 +107,7 @@ crate::abi::layouts! {
 extern "C" fn discard_storage<T>(_: *mut T) {}
 extern "C" fn discard_begin<T>(_: *mut T, _: u8) {}
 extern "C" fn discard_element(_: u8) {}
+extern "C" fn discard_rate(_: *mut PerformanceMeasurerStorage, _: f64) {}
 /// Services before the native table binds: each measurement is discarded.
 static DISCARD: Services = Services {
     accumulator_begin: discard_begin,
@@ -109,6 +116,7 @@ static DISCARD: Services = Services {
     measurer_begin: discard_begin,
     measurer_end: discard_storage,
     measurer_paused: discard_element,
+    measurer_set_expected_rate: discard_rate,
     measurer_set_inactive: discard_element,
 };
 static SERVICES: AtomicPtr<Services> = AtomicPtr::new((&raw const DISCARD).cast_mut());
@@ -177,6 +185,10 @@ impl<'a> PerformanceMeasurer<'a> {
             services,
             thread: PhantomData,
         }
+    }
+    /// Set the rate of expected cycles per second of a performance element.
+    pub(crate) fn set_expected_rate(&mut self, rate: f64) {
+        (self.services.measurer_set_expected_rate)(self.storage.as_mut_ptr(), rate);
     }
     /// Mark a performance element as not currently in use.
     ///
@@ -270,7 +282,7 @@ pub(crate) mod testing {
     /// One native framerate call, in the order the code under test made it. An end carries
     /// the element its begin wrote into the storage, and must end the innermost live scope at
     /// the address that scope began at.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, PartialEq)]
     pub(crate) enum Effect {
         AccumulatorBegin(PerformanceElement),
         AccumulatorEnd(PerformanceElement),
@@ -278,6 +290,7 @@ pub(crate) mod testing {
         MeasurerBegin(PerformanceElement),
         MeasurerEnd(PerformanceElement),
         MeasurerPaused(PerformanceElement),
+        MeasurerSetExpectedRate(PerformanceElement, f64),
         MeasurerSetInactive(PerformanceElement),
     }
 
@@ -343,6 +356,9 @@ pub(crate) mod testing {
     extern "C" fn measurer_paused(elem: u8) {
         push(Effect::MeasurerPaused(PerformanceElement(elem)));
     }
+    extern "C" fn measurer_set_expected_rate(storage: *mut PerformanceMeasurerStorage, rate: f64) {
+        push(Effect::MeasurerSetExpectedRate(read(storage.cast()), rate));
+    }
     extern "C" fn measurer_set_inactive(elem: u8) {
         push(Effect::MeasurerSetInactive(PerformanceElement(elem)));
     }
@@ -353,6 +369,7 @@ pub(crate) mod testing {
         measurer_begin,
         measurer_end,
         measurer_paused,
+        measurer_set_expected_rate,
         measurer_set_inactive,
     };
 

@@ -44,7 +44,6 @@ template <typename Handle> inline void RustVehicleUpdateDelta(Handle handle) noe
 /** The deletion's last operations over the shell, beside the viewport hash in vehicle.cpp. */
 void RustVehicleDestroy(OpenTTDVehicle *v) noexcept;
 void RustVehicleRemoveFromViewportHash(OpenTTDVehicle *record) noexcept;
-inline void RustVehiclePlayLeaveSound(OpenTTDVehicle *v) noexcept { VehicleOf(v)->PlayLeaveStationSound(); }
 inline void RustVehicleHideFilling(OpenTTDVehicle *v) noexcept { HideFillingPercent(&v->fill_percent_te_id); }
 inline bool RustVehicleCanAllocate(size_t count) noexcept { return Vehicle::CanAllocateItem(count); }
 inline void RustVehicleShowNewGRFError(EngineID engine, StringID first, StringID second, GRFBug bug, bool critical) noexcept { ShowNewGrfVehicleError(engine, first, second, bug, critical); }

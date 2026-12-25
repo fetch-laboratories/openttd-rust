@@ -18,7 +18,6 @@
 #include "train.h"
 #include "ship.h"
 #include "roadveh.h"
-#include "newgrf_sound.h"
 #include "tunnelbridge_map.h"
 #include "strings_func.h"
 #include "timer/timer_game_calendar.h"

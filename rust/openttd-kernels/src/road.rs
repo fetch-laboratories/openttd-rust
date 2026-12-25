@@ -50,6 +50,7 @@ use crate::newgrf_badge_type::BadgeID;
 use crate::newgrf_callbacks::CallbackID;
 use crate::newgrf_properties::PropertyID;
 use crate::newgrf_sound::VehicleSoundEvent;
+use crate::newgrf_sound::play_vehicle_sound;
 use crate::newgrf_specs::BadgeSpan;
 use crate::newgrf_spritegroup::SpriteGroup;
 use crate::news_func::{add_tile_news_item, add_vehicle_news_item};
@@ -72,6 +73,7 @@ use crate::script_object::PackCommand;
 use crate::services::{Cost, Services};
 use crate::services_assert::native_assert;
 use crate::slope_type::Slope;
+use crate::sound::snd_play_vehicle_fx;
 use crate::sound_type::{SoundFx, SoundID};
 use crate::station_type::RoadStopType;
 use crate::station_type::{
@@ -1547,7 +1549,7 @@ impl<'a> Game<'a> {
             22,
         );
         if self.ss.settings().disaster_sound() {
-            service!(self.vs.play_sound)(v.v, SoundID::from(SoundFx::SND_12_EXPLOSION).base());
+            snd_play_vehicle_fx(SoundFx::SND_12_EXPLOSION.into(), v.v);
         }
     }
 
@@ -1588,13 +1590,13 @@ impl<'a> Game<'a> {
     /// `StartRoadVehSound`.
     #[inline]
     fn start_road_veh_sound(&self, v: VehicleRef) {
-        if !service!(self.vs.play_vehicle_sound)(v, VehicleSoundEvent::VSE_START) {
+        if !play_vehicle_sound(self.vs, v, VehicleSoundEvent::VSE_START, false) {
             let mut s = v.get_engine(self.vs).road_veh_info().sfx();
             if s == SoundID::from(SoundFx::SND_19_DEPARTURE_OLD_RV_1) && (v.tick_counter() & 3) == 0
             {
                 s = SoundID::from(SoundFx::SND_1A_DEPARTURE_OLD_RV_2);
             }
-            service!(self.vs.play_sound)(v, s.base());
+            snd_play_vehicle_fx(s, v);
         }
     }
 

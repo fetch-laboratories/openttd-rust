@@ -833,12 +833,8 @@ pub(crate) fn tile_loop_road(c: &TileLoop<'_>, tile: TileIndex) {
                     hit(Witness::RoadWorkStart);
 
                     if c.sound_ambient() {
-                        (s.play_sound)(
-                            tile.base(),
-                            u16::from(
-                                crate::sound_type::SoundFx::SND_21_ROAD_WORKS.to_underlying(),
-                            ),
-                        );
+                        let sound = crate::sound_type::SoundFx::SND_21_ROAD_WORKS.into();
+                        crate::sound::snd_play_tile_fx(s, sound, tile);
                     }
                     let _ = crate::effect::create_effect_vehicle_above(
                         (w.dimensions.tile_x(tile) * crate::tile_type::TILE_SIZE + 7) as i32,
