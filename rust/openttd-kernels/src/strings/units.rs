@@ -242,6 +242,15 @@ const UNITS_TIME_YEARS_OR_MINUTES: [Units; 2] = [
     unit(12.0, STR_UNITS_MINUTES, 0),
 ];
 
+/// The vehicle type `PackVelocity` keeps above the speed.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the original's GB of 8 bits, cast to VehicleType"
+)]
+fn packed_vehicle_type(arg: u64) -> VehicleType {
+    VehicleType::from_underlying(gb_u64(arg, 56, 8) as u8)
+}
+
 /// `GetVelocityUnits`: get the correct velocity units depending on the vehicle type and whether
 /// we're using real-time units.
 fn get_velocity_units(r#type: VehicleType) -> Units {
@@ -403,8 +412,7 @@ pub(super) fn format_units(builder: &mut Vec<u8>, b: u32, arg: i64) {
         SCC_VELOCITY => {
             let arg = arg.cast_unsigned();
             /* Unpack vehicle type from packed argument to get desired units. */
-            #[expect(clippy::cast_possible_truncation, reason = "GB of 8 bits")]
-            let vt = VehicleType::from_underlying(gb_u64(arg, 56, 8) as u8);
+            let vt = packed_vehicle_type(arg);
             let x = get_velocity_units(vt);
             // `GB` gives a `uint`, which cuts the 56 bits.
             let speed = convert_kmhish_speed_to_display_speed(gb_u64(arg, 0, 56), vt);

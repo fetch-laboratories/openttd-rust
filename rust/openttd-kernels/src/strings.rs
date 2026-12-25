@@ -468,16 +468,14 @@ fn decode_encoded_string(
         match parameter_type {
             SCC_ENCODED => {
                 let param: u64 = read_hex(&mut record);
-                if param >= u64::from(TAB_SIZE_GAMESCRIPT) {
-                    builder.extend_from_slice(b"(invalid sub-StringID)");
-                    return Ok(());
-                }
+                let index = match u32::try_from(param) {
+                    Ok(index) if index < TAB_SIZE_GAMESCRIPT => StringIndexInTab::from_base(index),
+                    _ => {
+                        builder.extend_from_slice(b"(invalid sub-StringID)");
+                        return Ok(());
+                    }
+                };
                 native_assert!(!record.any_bytes_left());
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    reason = "an index below TAB_SIZE_GAMESCRIPT"
-                )]
-                let index = StringIndexInTab::from_base(param as u32);
                 let param = make_string_id(StringTab::TEXT_TAB_GAMESCRIPT_START, index);
                 sub_args.push(Integer(u64::from(param.base())).into());
             }
@@ -626,10 +624,6 @@ fn format_string(
     }
 }
 
-#[expect(
-    unsafe_code,
-    reason = "reads the strings while it formats (the module's contract)"
-)]
 impl FormatState<'_, '_> {
     /// One character or control code of the string on top of the stack, which has bytes left.
     fn format_next(&mut self, args: &mut StringParameters<'_, '_>) -> Result<(), OutOfRange> {
@@ -865,6 +859,10 @@ impl FormatState<'_, '_> {
     }
 
     /// `{CARGO_LIST}`.
+    #[expect(
+        unsafe_code,
+        reason = "reads the strings while it formats (the module's contract)"
+    )]
     fn format_cargo_list(&mut self, args: &mut StringParameters<'_, '_>) -> Result<(), OutOfRange> {
         let cmask = CargoTypes::from_base(args.get_next_parameter()?);
         let mut first = true;
@@ -908,6 +906,10 @@ impl FormatState<'_, '_> {
     }
 
     /// `{INDUSTRY}`.
+    #[expect(
+        unsafe_code,
+        reason = "reads the strings while it formats (the module's contract)"
+    )]
     fn format_industry_name(
         &mut self,
         args: &mut StringParameters<'_, '_>,
@@ -949,6 +951,10 @@ impl FormatState<'_, '_> {
     }
 
     /// Go on with the text of `substr`, whose first parameter is at `offset`.
+    #[expect(
+        unsafe_code,
+        reason = "reads the strings while it formats (the module's contract)"
+    )]
     fn push_string(&mut self, substr: StringID, offset: usize) {
         self.str_stack.push(StrStackItem {
             // SAFETY: The module's contract.

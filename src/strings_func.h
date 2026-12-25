@@ -15,19 +15,6 @@
 #include "vehicle_type.h"
 
 /**
- * Extract the StringTab from a StringID.
- * @param str String identifier
- * @return StringTab from \a str
- */
-inline StringTab GetStringTab(StringID str)
-{
-	StringTab result = (StringTab)(str >> TAB_SIZE_BITS);
-	if (result >= TEXT_TAB_NEWGRF_START) return TEXT_TAB_NEWGRF_START;
-	if (result >= TEXT_TAB_GAMESCRIPT_START) return TEXT_TAB_GAMESCRIPT_START;
-	return result;
-}
-
-/**
  * Create a StringID
  * @param tab StringTab
  * @param index Index of the string within the given tab.

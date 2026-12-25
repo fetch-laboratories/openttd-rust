@@ -76,6 +76,10 @@ macro_rules! put {
 }
 
 /// `FormatNumber`: format a number into a string. `separator` is the thousands-separator to use.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the original's narrowing of a single digit to char"
+)]
 fn format_number(builder: &mut Vec<u8>, number: i64, separator: &[u8]) {
     const MAX_DIGITS: u32 = 20;
     const THOUSANDS_OFFSET: u32 = (MAX_DIGITS - 1) % 3;
@@ -95,10 +99,6 @@ fn format_number(builder: &mut Vec<u8>, number: i64, separator: &[u8]) {
         }
         tot |= quot;
         if tot != 0 || i == MAX_DIGITS - 1 {
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "the original's narrowing of a single digit to char"
-            )]
             builder.push(b'0' + quot as u8); // quot is a single digit
             if (i % 3) == THOUSANDS_OFFSET && i < MAX_DIGITS - 1 {
                 builder.extend_from_slice(separator);
