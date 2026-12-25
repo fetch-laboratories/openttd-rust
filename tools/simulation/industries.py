@@ -1,7 +1,6 @@
 """Industry production/history and builder evidence on existing reference inputs."""
 
 import struct
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, NotRequired, cast
 
@@ -11,7 +10,6 @@ from .core import (
     ROOT,
     SNAPSHOT_TICKS,
     TICKS_PER_DAY,
-    WITNESS_ENVIRONMENT,
     branch_witnesses,
     read_save,
     run_game,
@@ -256,14 +254,6 @@ def scenarios(soak: bool) -> list[Scenario]:
     )
 
     return result
-
-
-def game_environment(scenario: Scenario) -> Mapping[str, str]:
-    return (
-        WITNESS_ENVIRONMENT
-        if scenario.get("industry") == "resolver" and scenario.get("witnesses")
-        else {}
-    )
 
 
 def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:

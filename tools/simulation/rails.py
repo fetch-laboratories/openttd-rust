@@ -3,7 +3,6 @@
 import hashlib
 import re
 import struct
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, NotRequired, cast
 
@@ -215,13 +214,6 @@ def scenarios(soak: bool) -> list[Scenario]:
 
 def game_args(scenario: Scenario) -> list[str]:
     return ["-d", "yapf=3"] if scenario.get("rail_fixture") else []
-
-
-def game_environment(scenario: Scenario) -> Mapping[str, str]:
-    witnessed = (
-        scenario.get("rail_fixture") or scenario.get("movement_structure")
-    ) and scenario.get("witnesses")
-    return core.WITNESS_ENVIRONMENT if witnessed else {}
 
 
 # train.* witness branches each candidate run must reach, by longest name prefix.

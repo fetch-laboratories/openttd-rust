@@ -1,6 +1,5 @@
 """Base scheduler and maintenance evidence over actual transport saves."""
 
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, NotRequired
 
@@ -118,14 +117,6 @@ def prepare(
 
 def selected(scenario: Scenario) -> bool:
     return scenario.get("name", "").startswith(PREFIXES)
-
-
-def game_environment(scenario: Scenario) -> Mapping[str, str]:
-    return (
-        core.WITNESS_ENVIRONMENT
-        if selected(scenario) and scenario.get("witnesses")
-        else {}
-    )
 
 
 def check(

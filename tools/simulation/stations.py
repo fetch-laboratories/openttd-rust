@@ -2,7 +2,7 @@
 
 import hashlib
 import struct
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 from typing import NotRequired, cast
 
@@ -30,13 +30,6 @@ class Scenario(economy.Scenario):
     station_service: NotRequired[str]
     station_commands: NotRequired[str]
     station_definition_dir: NotRequired[str]
-
-
-def game_environment(scenario: Scenario) -> Mapping[str, str]:
-    witnessed = (
-        scenario.get("station_service") or scenario.get("station_commands")
-    ) and scenario.get("witnesses")
-    return core.WITNESS_ENVIRONMENT if witnessed else {}
 
 
 def scenarios(soak: bool) -> list[Scenario]:

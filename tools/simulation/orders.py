@@ -10,7 +10,6 @@ from .console_adapter import prepared_console
 from .core import (
     ROOT,
     SNAPSHOT_TICKS,
-    WITNESS_ENVIRONMENT,
     branch_witnesses,
     capture_pair,
     compare_pair,
@@ -87,8 +86,6 @@ def scenarios(soak: bool) -> list[Scenario]:
 
 
 def game_environment(scenario: Scenario) -> Mapping[str, str]:
-    if scenario.get("orders", "").startswith("visits") and scenario.get("witnesses"):
-        return WITNESS_ENVIRONMENT
     return {"OPENTTD_ORDERS_CLIENT": "1"} if scenario.get("orders_client") else {}
 
 

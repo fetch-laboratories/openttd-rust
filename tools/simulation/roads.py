@@ -4,7 +4,6 @@ import hashlib
 import json
 import lzma
 import shutil
-from collections.abc import Mapping
 from pathlib import Path
 from types import ModuleType
 from typing import Any, NotRequired, cast
@@ -995,15 +994,6 @@ COMMAND_BRANCHES = (
     "build_stop",
     "remove_stop",
 )
-
-
-def game_environment(scenario: Scenario) -> Mapping[str, str]:
-    return (
-        core.WITNESS_ENVIRONMENT
-        if (scenario.get("road_commands") or scenario.get("roads"))
-        and scenario.get("witnesses")
-        else {}
-    )
 
 
 def prepare_commands(

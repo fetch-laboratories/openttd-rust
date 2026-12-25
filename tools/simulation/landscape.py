@@ -2,13 +2,12 @@
 
 import struct
 import zlib
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, NotRequired
 
 from . import core, objects
 from .console_adapter import prepared_console
-from .core import ROOT, WITNESS_ENVIRONMENT, branch_witnesses, patch, read_save, rows
+from .core import ROOT, branch_witnesses, patch, read_save, rows
 from .effects import effect_rows
 
 # name, climate, MAPT, M3LO, M3HI, MAP5, MAP2, base height, N/W/E/S slope,
@@ -61,7 +60,7 @@ class Scenario(core.Scenario):
     ground_tile: NotRequired[int]
     landscape_commands: NotRequired[str]
     generation_probe: NotRequired[bool]
-    roads: NotRequired[str]  # roads.Scenario's key, read by game_environment and check.
+    roads: NotRequired[str]  # roads.Scenario's key, read by check.
 
 
 def scenarios(soak: bool) -> list[Scenario]:
@@ -108,16 +107,6 @@ def scenarios(soak: bool) -> list[Scenario]:
             }
         ]
     )
-
-
-def game_environment(scenario: Scenario) -> Mapping[str, str]:
-    selected = (
-        scenario.get("generation_probe")
-        or "ground" in scenario
-        or "landscape_commands" in scenario
-        or scenario.get("roads") == "flooding"
-    )
-    return WITNESS_ENVIRONMENT if selected and scenario.get("witnesses") else {}
 
 
 def prepare(

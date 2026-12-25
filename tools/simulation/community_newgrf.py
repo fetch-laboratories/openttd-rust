@@ -115,14 +115,6 @@ def game_args(scenario: Scenario) -> list[str]:
     return [*community_ai.game_args(scenario), "-d", "grf=1"]
 
 
-def game_environment(scenario: Scenario) -> dict[str, str]:
-    return (
-        core.WITNESS_ENVIRONMENT
-        if scenario.get("community_newgrf") and scenario.get("witnesses")
-        else {}
-    )
-
-
 def saved_newgrfs(path: Path) -> list[NewGRF]:
     return [
         NewGRF(

@@ -9,7 +9,6 @@ from .core import (
     ROOT,
     SNAPSHOT_TICKS,
     TICKS_PER_DAY,
-    WITNESS_ENVIRONMENT,
     branch_witnesses,
     decode_element,
     read_save,
@@ -206,14 +205,6 @@ def counted_road_save(scenario: Scenario) -> bool:
     return any(
         scenario.get("name", "").startswith(f"play-{save}-")
         for save in (*PLAY_SAVES, "padhattan-ridge-2000")
-    )
-
-
-def game_environment(scenario: Scenario) -> dict[str, str]:
-    return (
-        WITNESS_ENVIRONMENT
-        if counted_road_save(scenario) and scenario.get("witnesses")
-        else {}
     )
 
 

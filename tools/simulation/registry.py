@@ -126,15 +126,15 @@ Hook = Literal["install", "prepare", "game_args", "game_environment", "check"]
 # the scenarios its module defines.
 SHARED_HOOKS: dict[str, tuple[Hook, ...]] = {
     # objects-generation-* owners
-    "generated": ("prepare", "game_environment", "check"),
+    "generated": ("prepare", "check"),
     # roads-flooding witnesses
-    "landscape": ("game_environment", "check"),
+    "landscape": ("check",),
     # play-padhattan-ridge-2000-* road witnesses from rails
-    "play_saves": ("game_environment", "check"),
+    "play_saves": ("check",),
     # engine inputs of economy, fleet and stations; candidate engine crossings
     "engines": ("game_environment", "prepare", "check"),
     # unnamed controller setup inputs; disaster and play-save witnesses
-    "aircraft": ("install", "game_args", "game_environment", "check"),
+    "aircraft": ("install", "game_args", "check"),
     # cargo storage, industry and station economies; engine monitors
     "economy": ("prepare", "check"),
     # industry-company-* companies
@@ -142,7 +142,7 @@ SHARED_HOOKS: dict[str, tuple[Hook, ...]] = {
     # unnamed reference road-construction inputs
     "roads": ("install",),
     # vehicle witnesses of aircraft, effects, fleet, play saves, rails, roads, ships
-    "vehicles": ("game_environment", "check"),
+    "vehicles": ("check",),
 }
 
 

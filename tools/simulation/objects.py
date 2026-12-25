@@ -7,7 +7,7 @@ from typing import Literal, NotRequired
 
 from . import core, generated
 from .console_adapter import console_adapter, prepared_console
-from .core import ROOT, WITNESS_ENVIRONMENT, branch_witnesses
+from .core import ROOT, branch_witnesses
 
 
 class Scenario(core.Scenario):
@@ -32,11 +32,6 @@ def scenarios(soak: bool) -> list[Scenario]:
         )
         for mode in ("commands", "gaps", "reload")
     ]
-
-
-def game_environment(scenario: Scenario) -> dict[str, str]:
-    selected = "objects" in scenario or "objects_generation" in scenario
-    return WITNESS_ENVIRONMENT if selected and scenario.get("witnesses") else {}
 
 
 def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:

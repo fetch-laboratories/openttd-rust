@@ -307,6 +307,8 @@ def prepare_game(
         XDG_CONFIG_HOME=str(run_dir / "xdg-config"),
         XDG_CACHE_HOME=str(run_dir / "xdg-cache"),
     )
+    if scenario.get("witnesses"):
+        env.update(WITNESS_ENVIRONMENT)
     for module in hook_modules(scenario, "game_environment"):
         env.update(cast(GameEnvironment, module.game_environment)(scenario))
     if sanitized():
@@ -455,8 +457,8 @@ def branch_witnesses(
 ) -> dict[str, int] | None:
     """Return a candidate's `prefix.*` counts; a missing file or zero count fails.
 
-    Scenario modules enable counters through game_environment when
-    scenario["witnesses"] is set; the reference and --self have none."""
+    A game counts when scenario["witnesses"] is set; the reference and --self
+    have none."""
     if not (scenario.get("witnesses") and role == "candidate"):
         return None
     counts = witness_counts(run, prefix)

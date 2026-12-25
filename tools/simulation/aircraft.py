@@ -4,7 +4,6 @@ import hashlib
 import json
 import shutil
 import threading
-from collections.abc import Mapping
 from pathlib import Path
 from types import ModuleType
 from typing import Any, NotRequired, cast
@@ -252,14 +251,6 @@ def counted_scenario(scenario: Scenario) -> str | bool:
         or scenario.get("aircraft_fixture")
         or scenario.get("name", "").startswith("play-")
         or "disasters" in scenario
-    )
-
-
-def game_environment(scenario: Scenario) -> Mapping[str, str]:
-    return (
-        {"OPENTTD_WITNESS": "1"}
-        if counted_scenario(scenario) and scenario.get("witnesses")
-        else {}
     )
 
 

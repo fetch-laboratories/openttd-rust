@@ -4,7 +4,6 @@ import hashlib
 import json
 import shutil
 import struct
-from collections.abc import Mapping
 from pathlib import Path
 from types import ModuleType
 from typing import Any, NotRequired, cast
@@ -15,7 +14,6 @@ from .core import (
     FILE_TYPES,
     ROOT,
     SNAPSHOT_TICKS,
-    WITNESS_ENVIRONMENT,
     Reader,
     branch_witnesses,
     copy_runtime,
@@ -46,13 +44,6 @@ def uses_ai(scenario: Scenario) -> bool:
 
 def game_args(scenario: Scenario) -> list[str]:
     return ["-d", "yapf=3"] if scenario.get("water") else []
-
-
-def game_environment(scenario: Scenario) -> Mapping[str, str]:
-    witnessed = (
-        scenario.get("water") or scenario.get("water_commands")
-    ) and scenario.get("witnesses")
-    return WITNESS_ENVIRONMENT if witnessed else {}
 
 
 def install(scenario: Scenario, run_dir: Path) -> None:

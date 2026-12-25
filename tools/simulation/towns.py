@@ -6,7 +6,6 @@ import json
 import re
 import shutil
 import struct
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal, NotRequired, TypedDict, cast
 
@@ -1231,14 +1230,6 @@ def command_scenarios(soak: bool) -> list[Scenario]:
         scenario["ticks"] = (390 if reload else 14) * TICKS_PER_DAY + SNAPSHOT_TICKS
         cases.append(scenario)
     return cases
-
-
-def game_environment(scenario: Scenario) -> Mapping[str, str]:
-    return (
-        core.WITNESS_ENVIRONMENT
-        if scenario.get("town_founding") and scenario.get("witnesses")
-        else {}
-    )
 
 
 def scenarios(soak: bool) -> list[Scenario]:
