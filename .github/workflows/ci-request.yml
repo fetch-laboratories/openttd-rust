@@ -272,23 +272,6 @@ jobs:
       checkout-ref: ${{ needs.plan.outputs.merge }}
       base-ref: ${{ needs.plan.outputs.base }}
 
-  rust:
-    needs: plan
-    if: needs.plan.outputs.profile == 'rust'
-    runs-on: ubuntu-24.04
-    steps:
-    - uses: actions/checkout@v6
-      with:
-        ref: ${{ needs.plan.outputs.merge }}
-        persist-credentials: false
-    - name: Install pinned Rust compiler
-      run: |
-        channel=$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')
-        rustup toolchain install "$channel" --profile minimal --component rustfmt,clippy
-    - name: Rust workspace checks
-      run: |
-        python3 tools/migration.py rust-checks --jobs 2
-
   native:
     needs: plan
     if: >-
@@ -392,7 +375,7 @@ jobs:
   # failed runs leaves it out (#922). A merge group's refusal stays a failure.
   superseded:
     name: Cancel a superseded request
-    needs: [plan, quick, rust, native, platform, publish]
+    needs: [plan, quick, native, platform, publish]
     if: always() && github.event_name != 'merge_group' && contains(needs.*.result, 'failure')
     runs-on: ubuntu-latest
     permissions:

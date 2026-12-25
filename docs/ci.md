@@ -9,7 +9,6 @@ Full is the merge gate (`ci-build.yml` and `ci-request.yml` are authoritative).
 | Job | `rust` | `native` | `platform` | `full`/queue | Cadence |
 | --- | --- | --- | --- | --- | --- |
 | Quick (`ci-quick.yml`) | yes | yes | yes | yes | no |
-| Cargo checks | yes | no | no | no | no |
 | Native comparisons & sim | no | yes | no | yes | no |
 | Linux GCC SDL2 | no | yes | yes | yes | no |
 | Linux Clang | no | yes | yes | yes | no |
@@ -19,7 +18,7 @@ Full is the merge gate (`ci-build.yml` and `ci-request.yml` are authoritative).
 | Platform comparison | no | no | no | no | yes |
 | Annotation checks | no | yes | yes | yes | yes |
 
-- Quick runs `Rust checks`, `Python checks`, `Cleanup gates`, then `Quick validation`. `rust-migration.yml` builds once, then runs comparisons and 7 sim shards; it leaves the Rust checks to Quick, which every profile with `native` runs beside it.
+- Quick runs `Rust checks`, `Python checks`, `Cleanup gates`, then `Quick validation`. `rust-migration.yml` builds once, then runs comparisons and 7 sim shards; it leaves the Rust checks to Quick, which every profile runs. The `rust` profile is Quick alone.
 - Cadence (`gh workflow run ci-build.yml --ref rust-migration`) also runs `tools/simulate.py platform` (Windows x64 Release vs Linux).
 - Windows x64 builds the generators alone and tests CMake's refusals only when the merge changes the build rules, and on every cadence run (`Decide whether the build rules changed`, #1452). It checks the game's own link and console output every time.
 - No 32-bit Windows; `Rust tests (32-bit)` runs `i686-unknown-linux-gnu` only; macOS is deferred ([ADR 0044](adr/0044-supported-targets-no-releases.md)).
