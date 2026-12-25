@@ -5,6 +5,7 @@
 //! Each `SettingAddresses` address names that canonical setting for the process.
 use crate::cargo_type::CargoType;
 use crate::cargotype::{CargoClass, CargoClasses, cargo_spec_get};
+use crate::landscape_type::LandscapeType;
 use crate::linkgraph_type::DistributionType;
 use crate::timer_game_calendar::CalendarYear;
 use crate::town_type::{TownCargoGenMode, TownFounding, TownLayout};
@@ -365,9 +366,9 @@ impl SettingAddresses {
         unsafe { self.road_side.read() }
     }
     /// `_settings_game.game_creation.landscape`; one field-sized load.
-    pub(crate) fn landscape(&self) -> crate::landscape_type::LandscapeType {
+    pub(crate) fn landscape(&self) -> LandscapeType {
         // SAFETY: As `road_side`.
-        crate::landscape_type::LandscapeType::from_underlying(unsafe { self.landscape.read() })
+        LandscapeType::from_underlying(unsafe { self.landscape.read() })
     }
     /// `_settings_game.difficulty.disasters`; one field-sized load.
     pub(crate) fn disasters(&self) -> bool {
@@ -1277,8 +1278,12 @@ setting_accessors! {
     store set_industry_density(industry_density: u8)
     /// `_settings_game.economy.infrastructure_maintenance = value`.
     store set_infrastructure_maintenance(infrastructure_maintenance: bool)
+    /// `_settings_game.game_creation.landscape = value`.
+    store set_landscape(landscape: LandscapeType)
     /// `_settings_game.construction.max_bridge_length = value`.
     store set_max_bridge_length(max_bridge_length: u16)
+    /// `_settings_game.difficulty.max_loan = value`.
+    store set_max_loan(max_loan: u32)
     /// `_settings_game.vehicle.max_train_length = value`.
     store set_max_train_length(max_train_length: u8)
     /// `_settings_game.construction.max_tunnel_length = value`.
@@ -1307,8 +1312,12 @@ setting_accessors! {
     store set_timekeeping_units(timekeeping_units: TimekeepingUnits)
     /// `_settings_game.economy.town_cargogen_mode = value`.
     store set_town_cargogen_mode(town_cargogen_mode: TownCargoGenMode)
+    /// `_settings_game.difficulty.town_council_tolerance = value`.
+    store set_town_council_tolerance(town_council_tolerance: u8)
     /// `_settings_game.economy.town_layout = value`.
     store set_town_layout(town_layout: TownLayout)
+    /// `_settings_game.game_creation.town_name = value`.
+    store set_town_name(town_name: u8)
     /// `_settings_game.vehicle.train_acceleration_model = value`.
     store set_train_acceleration_model(train_acceleration_model: u8)
     /// `_settings_game.vehicle.train_slope_steepness = value`.

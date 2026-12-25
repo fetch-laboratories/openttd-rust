@@ -25,10 +25,7 @@
 use super::SavegameType;
 use super::company_sl::new_company_at;
 use super::engine_sl::get_temp_data_engine;
-use super::oldloader::{
-    LoadgameState, OLD_CHUNK_DONE, OLD_CHUNK_FAILED, OLD_CHUNK_THREW, OLD_MAP_SIZE, OldChunkStatus,
-    State, Threw, read_uint16, read_uint32, set_ttdp_version,
-};
+use super::oldloader::{OLD_MAP_SIZE, State, Threw, read_uint16, read_uint32, set_ttdp_version};
 use super::order_sl::{allocate_old_order, get_old_order, unpack_old_order};
 use super::station_sl::new_station_at;
 use super::strings_sl::{copy_from_old_name, remap_old_string_id};
@@ -101,6 +98,9 @@ use crate::vehicle::{EngineRef, VehicleRef};
 use crate::vehicle_base::{VehStates, get_if_valid, pool_id, vehicles};
 use crate::vehicle_func::is_company_buildable_vehicle_type;
 use crate::vehicle_type::{VehicleID, VehicleType};
+
+mod main_chunk;
+pub(super) use main_chunk::{load_ttd_main, load_tto_main};
 
 /// `FixOldMapArray`.
 fn fix_old_map_array(ls: State, w: &World<'_>) {
@@ -475,7 +475,7 @@ fn read_ttdpatch_flags(ls: State) {
 }
 
 /// `LoadOldMapPart1`.
-fn load_old_map_part1(ls: State) -> Result<(), Threw> {
+fn load_old_map_part1(ls: State, _: i32) -> Result<bool, Threw> {
     if ls.savegame_type() == SavegameType::SGT_TTO {
         crate::map::allocate(ls.shared(), OLD_MAP_SIZE, OLD_MAP_SIZE);
     }
@@ -506,11 +506,11 @@ fn load_old_map_part1(ls: State) -> Result<(), Threw> {
         }
     }
 
-    Ok(())
+    Ok(true)
 }
 
 /// `LoadOldMapPart2`.
-fn load_old_map_part2(ls: State) -> Result<(), Threw> {
+fn load_old_map_part2(ls: State, _: i32) -> Result<bool, Threw> {
     let w = World::new(ls.shared());
     let m = &w.types;
     for t in Map::iterate(m.count()) {
@@ -520,12 +520,17 @@ fn load_old_map_part2(ls: State) -> Result<(), Threw> {
         m.set_m5(t, ls.read_byte()?);
     }
 
-    Ok(())
+    Ok(true)
 }
 
 /// `LoadOldOrder`: read the packed order `num` into the old order pool.
 #[expect(unsafe_code, reason = "writes the staged old orders")]
-fn load_old_order(ls: State, num: u32) -> Result<(), Threw> {
+#[expect(
+    clippy::cast_sign_loss,
+    reason = "LoadChunk passes the uint index as an int"
+)]
+fn load_old_order(ls: State, num: i32) -> Result<bool, Threw> {
+    let num = num as u32;
     let packed = read_uint16(ls)?;
 
     let o = allocate_old_order(num as usize);
@@ -546,13 +551,18 @@ fn load_old_order(ls: State, num: u32) -> Result<(), Threw> {
         }
     }
 
-    Ok(())
+    Ok(true)
 }
 
 /// `LoadOldCustomString`: read a single string from the savegame, the custom string `index`.
 /// The cell is resized before the read and each byte stored as it is read, so a read that
 /// fails leaves the cell resized with the bytes read before it.
-fn load_old_custom_string(ls: State, index: usize) -> Result<(), Threw> {
+#[expect(
+    clippy::cast_sign_loss,
+    reason = "LoadChunk passes the uint index as an int"
+)]
+fn load_old_custom_string(ls: State, index: i32) -> Result<bool, Threw> {
+    let index = index as usize;
     /*
      * Data is stored in fixed size "cells"; read these completely.
      * Validation and conversion to UTF-8 are happening at a later stage.
@@ -568,11 +578,11 @@ fn load_old_custom_string(ls: State, index: usize) -> Result<(), Threw> {
         super::strings_sl::with_old_names(|names| names[index][i] = c);
     }
 
-    Ok(())
+    Ok(true)
 }
 
 /// `LoadTTDPatchExtraChunks`.
-fn load_ttdpatch_extra_chunks(ls: State) -> Result<(), Threw> {
+fn load_ttdpatch_extra_chunks(ls: State, _: i32) -> Result<bool, Threw> {
     read_ttdpatch_flags(ls);
 
     debug!(
@@ -658,7 +668,7 @@ fn load_ttdpatch_extra_chunks(ls: State) -> Result<(), Threw> {
         i += 1;
     }
 
-    Ok(())
+    Ok(true)
 }
 
 /// The number of engines in a TTO savegame.
@@ -831,7 +841,7 @@ fn fix_tto_engines(s: &crate::engine::Services) -> bool {
     clippy::cast_possible_wrap,
     reason = "`OC_FILE_U16 | OC_VAR_U32` stores the widened value in an `int32_t` member"
 )]
-fn load_old_engine(ls: State, num: i32) -> Result<(), Threw> {
+fn load_old_engine(ls: State, num: i32) -> Result<bool, Threw> {
     let e = if ls.savegame_type() == SavegameType::SGT_TTO {
         old_engine(num as usize)
     } else {
@@ -857,7 +867,7 @@ fn load_old_engine(ls: State, num: i32) -> Result<(), Threw> {
     if ls.savegame_type() != SavegameType::SGT_TTO {
         read_uint16(ls)?; // railtype + junk
     }
-    Ok(())
+    Ok(true)
 }
 
 /// `FixTTDDepots`.
@@ -1033,7 +1043,7 @@ fn load_old_town_row(ls: State, t: *mut Town) -> Result<[[SuppliedHistory; 2]; 2
     clippy::cast_sign_loss,
     reason = "TownID(num) converts the int to uint16_t"
 )]
-fn load_old_town(ls: State, num: i32) -> Result<(), Threw> {
+fn load_old_town(ls: State, num: i32) -> Result<bool, Threw> {
     let Ok(t) = TOWN_POOL.allocate_at(TownID::from_base(num as u16), |index| {
         Town::new(index, TileIndex::INVALID_TILE)
     }) else {
@@ -1047,7 +1057,7 @@ fn load_old_town(ls: State, num: i32) -> Result<(), Threw> {
     unsafe {
         if (*t).xy == TileIndex::from_base(0) {
             delete_town(t, &*ls.services().town_commands);
-            return Ok(());
+            return Ok(true);
         }
 
         if ls.savegame_type() == SavegameType::SGT_TTO {
@@ -1062,7 +1072,7 @@ fn load_old_town(ls: State, num: i32) -> Result<(), Threw> {
         append_supplied(&raw mut (*t).supplied, CargoType::from_base(0), pass);
         append_supplied(&raw mut (*t).supplied, CargoType::from_base(2), mail);
     }
-    Ok(())
+    Ok(true)
 }
 
 /// `LoadOldDepot`: the `depot_chunk` fields of the depot `num`, which goes again without a tile.
@@ -1072,7 +1082,7 @@ fn load_old_town(ls: State, num: i32) -> Result<(), Threw> {
     clippy::cast_sign_loss,
     reason = "DepotID(num) converts the int to uint16_t"
 )]
-fn load_old_depot(ls: State, num: i32) -> Result<(), Threw> {
+fn load_old_depot(ls: State, num: i32) -> Result<bool, Threw> {
     let Ok(depot) = DEPOT_POOL.allocate_at(DepotID::from_base(num as u16), Depot::new) else {
         return Err(Threw);
     };
@@ -1086,7 +1096,7 @@ fn load_old_depot(ls: State, num: i32) -> Result<(), Threw> {
     } else {
         d.set_town(remap_town(ls, town_index, d.xy()));
     }
-    Ok(())
+    Ok(true)
 }
 
 /// `GetRustOrdersLeaves()`, which a depot's deletion takes.
@@ -1229,7 +1239,7 @@ fn load_old_station_row(ls: State, st: *mut BaseStation) -> Result<OldStation, T
     clippy::cast_sign_loss,
     reason = "StationID(num) converts the int to uint16_t"
 )]
-fn load_old_station(ls: State, num: i32) -> Result<(), Threw> {
+fn load_old_station(ls: State, num: i32) -> Result<bool, Threw> {
     let shared = ls.shared();
     let Ok(st) = new_station_at(shared, StationID::from_base(num as u16)) else {
         return Err(Threw);
@@ -1242,7 +1252,7 @@ fn load_old_station(ls: State, num: i32) -> Result<(), Threw> {
         // SAFETY: The command table names the process-lifetime station table.
         let stations = unsafe { &*commands(shared).station };
         (stations.delete_station)(st);
-        return Ok(());
+        return Ok(true);
     }
 
     base_station_base::set_town(st, remap_town(ls, row.town_index, xy));
@@ -1272,7 +1282,7 @@ fn load_old_station(ls: State, num: i32) -> Result<(), Threw> {
     } else {
         base_station_base::set_string_id(st, remap_old_string_id(StringID::from_base(string_id)));
     }
-    Ok(())
+    Ok(true)
 }
 
 /// `_company_yearly_chunk` and `LoadOldCompanyYearly`: the expenses of the year `num`, whose
@@ -1465,7 +1475,7 @@ fn convert_ttd_company(c: CompanyRef, num: i32, string_id: u16, string_id_2: u16
 }
 
 /// `LoadOldCompany`: the company `num`, which goes again without a name.
-fn load_old_company(ls: State, num: i32) -> Result<(), Threw> {
+fn load_old_company(ls: State, num: i32) -> Result<bool, Threw> {
     let s = crate::command_post::company(ls.shared());
     let Ok(c) = new_company_at(s, num) else {
         return Err(Threw);
@@ -1475,7 +1485,7 @@ fn load_old_company(ls: State, num: i32) -> Result<(), Threw> {
 
     if string_id == 0 {
         (s.delete_company)(c.company());
-        return Ok(());
+        return Ok(true);
     }
 
     if ls.savegame_type() == SavegameType::SGT_TTO {
@@ -1487,7 +1497,7 @@ fn load_old_company(ls: State, num: i32) -> Result<(), Threw> {
     set_company_colour(c.index(), c.colour());
     c.set_inaugurated_year(c.inaugurated_year() - EconomyTime::ORIGINAL_BASE_YEAR);
 
-    Ok(())
+    Ok(true)
 }
 
 /// `FixTTOCompanies`.
@@ -1545,7 +1555,7 @@ fn remap_tto_colour(tto: Colours) -> Colours {
     clippy::cast_sign_loss,
     reason = "IndustryID(num) converts the int to uint16_t"
 )]
-fn load_old_industry(ls: State, num: i32) -> Result<(), Threw> {
+fn load_old_industry(ls: State, num: i32) -> Result<bool, Threw> {
     let tto = ls.savegame_type() == SavegameType::SGT_TTO;
     let Ok(i) = INDUSTRY_POOL.allocate_at(IndustryID::from_base(num as u16), |index| {
         Industry::new(index, TileIndex::INVALID_TILE)
@@ -1620,7 +1630,7 @@ fn load_old_industry(ls: State, num: i32) -> Result<(), Threw> {
         let tile = (*i).location.tile;
         if tile == TileIndex::from_base(0) {
             delete_industry(i, industry_services());
-            return Ok(());
+            return Ok(true);
         }
 
         /* Copy data from old fixed arrays to industry. */
@@ -1655,7 +1665,7 @@ fn load_old_industry(ls: State, num: i32) -> Result<(), Threw> {
 
         industry_registry_insert((*i).r#type, (*i).index);
     }
-    Ok(())
+    Ok(true)
 }
 
 /// `LoadOldSubsidy`: the `subsidy_chunk` fields in their order. The source and destination are
@@ -1667,7 +1677,7 @@ fn load_old_industry(ls: State, num: i32) -> Result<(), Threw> {
     clippy::cast_sign_loss,
     reason = "SubsidyID(num) converts the int to uint16_t"
 )]
-fn load_old_subsidy(ls: State, num: i32) -> Result<(), Threw> {
+fn load_old_subsidy(ls: State, num: i32) -> Result<bool, Threw> {
     let Ok(s) = SUBSIDY_POOL.allocate_at(SubsidyID::from_base(num as u16), Subsidy::new) else {
         return Err(Threw);
     };
@@ -1681,15 +1691,15 @@ fn load_old_subsidy(ls: State, num: i32) -> Result<(), Threw> {
             SUBSIDY_POOL.delete(s);
         }
     }
-    Ok(())
+    Ok(true)
 }
 
 /// `LoadOldEngineName`.
-fn load_old_engine_name(ls: State, num: i32) -> Result<(), Threw> {
+fn load_old_engine_name(ls: State, num: i32) -> Result<bool, Threw> {
     let e = get_temp_data_engine(EngineID::from_base(num as u16));
     let id = StringID::from_base(u32::from(read_uint16(ls)?));
     e.set_name(copy_from_old_name(remap_old_string_id(id)));
-    Ok(())
+    Ok(true)
 }
 
 /// The bytes of a row of `vehicle_chunk` after the type, in a TTO and in a TTD savegame.
@@ -2192,245 +2202,18 @@ fn fix_old_vehicles(ls: State) {
     }
 }
 
-/// `FixTTDMapArray`, which `LoadTTDMain` calls.
-///
-/// # Safety
-/// `ls` is the live state of the running load.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_oldloader_fix_ttd_map_array(ls: *mut LoadgameState) {
-    fix_ttd_map_array(State(ls));
-}
-
-/// `FixTTOMapArray`, which `LoadTTOMain` calls: 1 when converted, 0 when it returns false.
-///
-/// # Safety
-/// `ls` is the live state of the running load.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_oldloader_fix_tto_map_array(ls: *mut LoadgameState) -> u8 {
-    u8::from(fix_tto_map_array(State(ls)))
-}
-
-/// `LoadOldMapPart1`, the `main_chunk` procedure.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_oldloader_load_old_map_part1(
-    ls: *mut LoadgameState,
-    _num: i32,
-) -> OldChunkStatus {
-    load_old_map_part1(State(ls)).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
-}
-
-/// `LoadOldMapPart2`, the `main_chunk` procedure.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_oldloader_load_old_map_part2(
-    ls: *mut LoadgameState,
-    _num: i32,
-) -> OldChunkStatus {
-    load_old_map_part2(State(ls)).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
-}
-
-/// `LoadOldOrder`, the `main_chunk` procedure; `num` is the order's zero-based index.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[expect(
-    clippy::cast_sign_loss,
-    reason = "LoadChunk passes the uint index as an int"
-)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_oldloader_load_old_order(
-    ls: *mut LoadgameState,
-    num: i32,
-) -> OldChunkStatus {
-    load_old_order(State(ls), num as u32).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
-}
-
-/// `LoadOldCustomString`, the `main_chunk` procedure; `index` is the custom string's.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[expect(
-    clippy::cast_sign_loss,
-    reason = "LoadChunk passes the uint index as an int"
-)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_oldloader_load_old_custom_string(
-    ls: *mut LoadgameState,
-    index: i32,
-) -> OldChunkStatus {
-    load_old_custom_string(State(ls), index as usize).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
-}
-
-/// `LoadTTDPatchExtraChunks`, the `main_chunk` procedure.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_oldloader_load_ttdpatch_extra_chunks(
-    ls: *mut LoadgameState,
-    _num: i32,
-) -> OldChunkStatus {
-    load_ttdpatch_extra_chunks(State(ls)).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
-}
-
-/// `FixTTOEngines`, which `LoadTTOMain` calls: 1 when converted, 0 when it returns false.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_oldloader_fix_tto_engines(s: &crate::engine::Services) -> u8 {
-    u8::from(fix_tto_engines(s))
-}
-
-/// `LoadOldEngine`, the `main_chunk` procedure; `num` is the engine's index.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_oldloader_load_old_engine(
-    ls: *mut LoadgameState,
-    num: i32,
-) -> OldChunkStatus {
-    load_old_engine(State(ls), num).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
-}
-
-/// `LoadOldTown`, the `main_chunk` procedure; `num` is the town's index.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_oldloader_load_old_town(
-    ls: *mut LoadgameState,
-    num: i32,
-) -> OldChunkStatus {
-    load_old_town(State(ls), num).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
-}
-
-/// `LoadOldDepot`, the `main_chunk` procedure; `num` is the depot's index.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_oldloader_load_old_depot(
-    ls: *mut LoadgameState,
-    num: i32,
-) -> OldChunkStatus {
-    load_old_depot(State(ls), num).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
-}
-
-/// `FixTTDDepots`, which `LoadTTDMain` calls.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_oldloader_fix_ttd_depots(ls: *mut LoadgameState) {
-    fix_ttd_depots(State(ls));
-}
-
-/// `FixOldTowns`, which `LoadTTDMain` and `LoadTTOMain` call.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_oldloader_fix_old_towns(ls: *mut LoadgameState) {
-    fix_old_towns(State(ls));
-}
-
-/// `LoadOldCompany`, the `main_chunk` procedure; `num` is the company's index.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_oldloader_load_old_company(
-    ls: *mut LoadgameState,
-    num: i32,
-) -> OldChunkStatus {
-    load_old_company(State(ls), num).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
-}
-
-/// `FixTTOCompanies`, which `LoadTTOMain` calls.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_oldloader_fix_tto_companies(ls: *mut LoadgameState) {
-    fix_tto_companies(State(ls));
-}
-
-/// `LoadOldIndustry`, the `main_chunk` procedure; `num` is the industry's index.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_oldloader_load_old_industry(
-    ls: *mut LoadgameState,
-    num: i32,
-) -> OldChunkStatus {
-    load_old_industry(State(ls), num).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
-}
-
-/// `LoadOldStation`, the `main_chunk` procedure; `num` is the station's index.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_oldloader_load_old_station(
-    ls: *mut LoadgameState,
-    num: i32,
-) -> OldChunkStatus {
-    load_old_station(State(ls), num).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
-}
-
-/// `LoadOldSubsidy`, the `main_chunk` procedure; `num` is the subsidy's index.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_oldloader_load_old_subsidy(
-    ls: *mut LoadgameState,
-    num: i32,
-) -> OldChunkStatus {
-    load_old_subsidy(State(ls), num).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
-}
-
-/// `LoadOldVehicle`, the `main_chunk` procedure; `num` is the table's row.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_oldloader_load_old_vehicle(
-    ls: *mut LoadgameState,
-    num: i32,
-) -> OldChunkStatus {
-    match load_old_vehicle(State(ls), num) {
-        Ok(true) => OLD_CHUNK_DONE,
-        Ok(false) => OLD_CHUNK_FAILED,
-        Err(Threw) => OLD_CHUNK_THREW,
-    }
-}
-
-/// `FixOldVehicles`, which `LoadTTDMain` and `LoadTTOMain` call.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_oldloader_fix_old_vehicles(ls: *mut LoadgameState) {
-    fix_old_vehicles(State(ls));
-}
-
-/// `LoadOldEngineName`, the `main_chunk` procedure; `num` is the engine's index.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_oldloader_load_old_engine_name(
-    ls: *mut LoadgameState,
-    num: i32,
-) -> OldChunkStatus {
-    load_old_engine_name(State(ls), num).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::super::oldloader::{BUFFER_SIZE, OldLoaderServices};
+    use super::super::oldloader::{LoadgameState, OldLoaderServices};
     use super::super::vehicle_sl::tests::{Vehicles, vehicle, vehicle_next};
     use super::*;
     use crate::map_func::fixture::TestMap;
 
-    extern "C" fn unused_main(_: *mut LoadgameState) -> OldChunkStatus {
-        std::process::abort()
-    }
-
-    /// The state of a load that reads `data`, one literal run, with `services`.
-    fn reading(services: &OldLoaderServices, data: &[u8]) -> LoadgameState {
-        let mut buffer = [0; BUFFER_SIZE];
-        buffer[0] = u8::try_from(data.len() - 1).unwrap();
-        buffer[1..=data.len()].copy_from_slice(data);
-        LoadgameState {
-            services: std::ptr::from_ref(services),
-            file: std::ptr::null_mut(),
-            chunk_size: 0,
-            decoding: false,
-            decode_char: 0,
-            buffer_count: u32::try_from(data.len() + 1).unwrap(),
-            buffer_cur: 0,
-            buffer,
-            total_read: 0,
-            vehicle_multiplier: 1,
-            read_ttdpatch_flags: false,
-            old_extra_chunk_nums: 0,
-            bump_assert_value: 0,
-            vehicle_names: Vec::new(),
-        }
+    /// The state of a load that reads `data` with `services`.
+    pub(super) fn reading(services: &OldLoaderServices, data: &[u8]) -> LoadgameState {
+        let mut state = LoadgameState::new(services, std::ptr::null_mut());
+        State(&raw mut state).fill_with_runs(data);
+        state
     }
 
     /// `LoadOldOrder` stages each packed order and, where it is not `OT_NOTHING`, links the
@@ -2445,22 +2228,16 @@ mod tests {
         let map = TestMap::new(1, 1);
         let mut savegame_type = SavegameType::SGT_TTD;
         let services = OldLoaderServices {
-            load_ttd_main: unused_main,
-            load_tto_main: unused_main,
-            clock: std::ptr::null(),
             savegame_type: &raw mut savegame_type,
             shared: std::ptr::from_ref(map.shared()),
-            town_commands: std::ptr::null(),
+            ..OldLoaderServices::TEST_TABLE
         };
         // A station order to 3, nothing, a depot order to 5 with flag 1, a waypoint-less type 1
         // order to 7: destination in the high byte, flags and type in the low byte's nibbles.
         let packed: [u16; 4] = [0x0301, 0x0000, 0x0512, 0x0701];
         let mut state = reading(&services, &packed.map(u16::to_le_bytes).concat());
         for num in 0..4 {
-            assert_eq!(
-                openttd_rust_oldloader_load_old_order(&raw mut state, num),
-                OLD_CHUNK_DONE
-            );
+            assert_eq!(load_old_order(State(&raw mut state), num), Ok(true));
         }
         let staged: Vec<_> = (1..=4)
             .map(|reference| {
@@ -2486,13 +2263,10 @@ mod tests {
         let map = TestMap::new(1, 1);
         let mut savegame_type = SavegameType::SGT_TTD;
         let services = OldLoaderServices {
-            load_ttd_main: unused_main,
-            load_tto_main: unused_main,
-            clock: std::ptr::null(),
             savegame_type: &raw mut savegame_type,
             // The map outlives the load.
             shared: std::ptr::from_ref(map.shared()),
-            town_commands: std::ptr::null(),
+            ..OldLoaderServices::TEST_TABLE
         };
         // Part 1: m1, m2, m3 and m4 pairs, and one byte of four packed m6 values;
         // part 2: the type byte, with the height in its low nibble, and m5.
@@ -2524,8 +2298,8 @@ mod tests {
             24,
         ];
         let mut state = reading(&services, &data);
-        load_old_map_part1(State(&raw mut state)).expect("part 1 reads its bytes");
-        load_old_map_part2(State(&raw mut state)).expect("part 2 reads its bytes");
+        load_old_map_part1(State(&raw mut state), 0).expect("part 1 reads its bytes");
+        load_old_map_part2(State(&raw mut state), 0).expect("part 2 reads its bytes");
 
         let fields: Vec<_> = map.with_world(|world| {
             (0..4)
@@ -2560,39 +2334,16 @@ mod tests {
             (SavegameType::SGT_TTD, 32, 499),
         ] {
             let services = OldLoaderServices {
-                load_ttd_main: unused_main,
-                load_tto_main: unused_main,
-                clock: std::ptr::null(),
                 savegame_type: &raw mut savegame_type,
-                shared: std::ptr::null(),
-                town_commands: std::ptr::null(),
+                ..OldLoaderServices::TEST_TABLE
             };
             let data: Vec<u8> = (1..=length).collect();
             super::super::strings_sl::with_old_names(|names| names[index] = vec![b'x'; 40]);
-            let mut buffer = [0; BUFFER_SIZE];
             // One literal run of the cell and one byte past it.
-            buffer[0] = length;
-            buffer[1..=usize::from(length)].copy_from_slice(&data);
-            buffer[usize::from(length) + 1] = 0xEE;
-            let mut state = LoadgameState {
-                services: &raw const services,
-                file: std::ptr::null_mut(),
-                chunk_size: 0,
-                decoding: false,
-                decode_char: 0,
-                buffer_count: u32::from(length) + 2,
-                buffer_cur: 0,
-                buffer,
-                total_read: 0,
-                vehicle_multiplier: 1,
-                read_ttdpatch_flags: false,
-                old_extra_chunk_nums: 0,
-                bump_assert_value: 0,
-                vehicle_names: Vec::new(),
-            };
+            let mut state = reading(&services, &[&data[..], &[0xEE]].concat());
             assert_eq!(
-                openttd_rust_oldloader_load_old_custom_string(&raw mut state, index as i32),
-                OLD_CHUNK_DONE
+                load_old_custom_string(State(&raw mut state), index as i32),
+                Ok(true)
             );
             assert_eq!(state.total_read, u32::from(length));
             let name = super::super::strings_sl::with_old_names(|names| names[index].clone());
@@ -2601,39 +2352,22 @@ mod tests {
         super::super::strings_sl::reset_old_names();
     }
 
-    /// A load of a `savegame_type` savegame reading `data`, one literal run.
-    fn read<R>(
+    /// A load of a `savegame_type` savegame reading `data`.
+    pub(super) fn read<R>(
         mut savegame_type: SavegameType,
         data: &[u8],
         f: impl FnOnce(State) -> R,
     ) -> (R, u32) {
+        let signs = crate::signs_cmd::Services {
+            delete_rename_sign_window: crate::test_tables::noop1,
+            ..crate::signs_cmd::Services::TEST_TABLE
+        };
         let services = OldLoaderServices {
-            load_ttd_main: unused_main,
-            load_tto_main: unused_main,
-            clock: std::ptr::null(),
             savegame_type: &raw mut savegame_type,
-            shared: std::ptr::null(),
-            town_commands: std::ptr::null(),
+            signs: &raw const signs,
+            ..OldLoaderServices::TEST_TABLE
         };
-        let mut buffer = [0; BUFFER_SIZE];
-        buffer[0] = u8::try_from(data.len() - 1).expect("one literal run");
-        buffer[1..=data.len()].copy_from_slice(data);
-        let mut state = LoadgameState {
-            services: &raw const services,
-            file: std::ptr::null_mut(),
-            chunk_size: 0,
-            decoding: false,
-            decode_char: 0,
-            buffer_count: u32::try_from(data.len() + 1).expect("a short run"),
-            buffer_cur: 0,
-            buffer,
-            total_read: 0,
-            vehicle_multiplier: 1,
-            read_ttdpatch_flags: false,
-            old_extra_chunk_nums: 0,
-            bump_assert_value: 0,
-            vehicle_names: Vec::new(),
-        };
+        let mut state = reading(&services, data);
         let result = f(State(&raw mut state));
         (result, state.total_read)
     }
@@ -2660,10 +2394,8 @@ mod tests {
         for (savegame_type, length) in [(SavegameType::SGT_TTD, 28), (SavegameType::SGT_TTO, 26)] {
             let mut data = old_engine_bytes(0x0105);
             data.extend([0xEE; 3]);
-            let (status, read) = read(savegame_type, &data, |ls| {
-                openttd_rust_oldloader_load_old_engine(ls.0, 0)
-            });
-            assert_eq!((status, read), (OLD_CHUNK_DONE, length));
+            let (status, read) = read(savegame_type, &data, |ls| load_old_engine(ls, 0));
+            assert_eq!((status, read), (Ok(true), length));
             let e = if savegame_type == SavegameType::SGT_TTO {
                 old_engine(0)
             } else {
@@ -2696,14 +2428,11 @@ mod tests {
     #[expect(unsafe_code, reason = "reads the loaded subsidy")]
     fn old_subsidies_keep_their_index_and_go_without_a_valid_cargo() {
         let _subsidies = crate::subsidy_base::fixture::TestSubsidies::new();
-        let load = |num, data: &[u8]| {
-            read(SavegameType::SGT_TTD, data, |ls| {
-                openttd_rust_oldloader_load_old_subsidy(ls.0, num)
-            })
-        };
-        assert_eq!(load(0, &[0xFF, 1, 2, 3, 0xEE]), (OLD_CHUNK_DONE, 4));
+        let load =
+            |num, data: &[u8]| read(SavegameType::SGT_TTD, data, |ls| load_old_subsidy(ls, num));
+        assert_eq!(load(0, &[0xFF, 1, 2, 3, 0xEE]), (Ok(true), 4));
         assert_eq!(SUBSIDY_POOL.num_items(), 0);
-        assert_eq!(load(5, &[7, 200, 250, 251, 0xEE]), (OLD_CHUNK_DONE, 4));
+        assert_eq!(load(5, &[7, 200, 250, 251, 0xEE]), (Ok(true), 4));
         assert_eq!(SUBSIDY_POOL.num_items(), 1);
         // SAFETY: The loaded subsidy, which nothing changes for the comparison.
         let s = unsafe { &*SUBSIDY_POOL.get(SubsidyID::from_base(5)) };
@@ -2823,9 +2552,9 @@ mod tests {
         }
 
         v.set_engine_type(EngineID::from_base(103));
-        assert_eq!(openttd_rust_oldloader_fix_tto_engines(s), 0);
+        assert!(!fix_tto_engines(s));
         v.set_engine_type(EngineID::from_base(102));
-        assert_eq!(openttd_rust_oldloader_fix_tto_engines(s), 1);
+        assert!(fix_tto_engines(s));
         assert_eq!(v.engine_type(), EngineID::from_base(253));
 
         for (id, avail, flags) in [(8, 0xFFFF, 0b11), (9, 0, 0b10)] {
@@ -2934,10 +2663,8 @@ mod tests {
             let _towns = crate::town::record::fixture::TestTowns::new();
             let tto = savegame_type == SavegameType::SGT_TTO;
             let data = old_town(tto, 77, name);
-            let (status, length) = read(savegame_type, &data, |ls| {
-                openttd_rust_oldloader_load_old_town(ls.0, 5)
-            });
-            assert_eq!((status, length), (OLD_CHUNK_DONE, size));
+            let (status, length) = read(savegame_type, &data, |ls| load_old_town(ls, 5));
+            assert_eq!((status, length), (Ok(true), size));
             // SAFETY: The loaded town, which nothing changes for the borrow.
             let t = unsafe { &*TOWN_POOL.get(TownID::from_base(5)) };
             assert_eq!((t.xy.base(), t.townnametype), (77, loaded_name));
@@ -2984,12 +2711,9 @@ mod tests {
         for (mut savegame_type, size) in [(SavegameType::SGT_TTO, 78), (SavegameType::SGT_TTD, 94)]
         {
             let services = OldLoaderServices {
-                load_ttd_main: unused_main,
-                load_tto_main: unused_main,
-                clock: std::ptr::null(),
                 savegame_type: &raw mut savegame_type,
                 shared: std::ptr::from_ref(map.shared()),
-                town_commands: std::ptr::null(),
+                ..OldLoaderServices::TEST_TABLE
             };
             let mut state = reading(&services, &[0]);
             let ls = State(&raw mut state);
@@ -3031,15 +2755,12 @@ mod tests {
         };
         let mut savegame_type = SavegameType::SGT_TTD;
         let services = OldLoaderServices {
-            load_ttd_main: unused_main,
-            load_tto_main: unused_main,
-            clock: std::ptr::null(),
             savegame_type: &raw mut savegame_type,
             shared: &raw const shared,
-            town_commands: std::ptr::null(),
+            ..OldLoaderServices::TEST_TABLE
         };
         let mut state = reading(&services, &[0]);
-        openttd_rust_oldloader_fix_old_towns(&raw mut state);
+        fix_old_towns(State(&raw mut state));
         // SAFETY: The test's live towns.
         let fixed = added.map(|t| unsafe { ((*t).townnametype, (*t).townnameparts) });
         assert_eq!(
@@ -3112,15 +2833,12 @@ mod tests {
         }
         let mut savegame_type = SavegameType::SGT_TTD;
         let services = OldLoaderServices {
-            load_ttd_main: unused_main,
-            load_tto_main: unused_main,
-            clock: std::ptr::null(),
             savegame_type: &raw mut savegame_type,
             shared: &raw const shared,
-            town_commands: std::ptr::null(),
+            ..OldLoaderServices::TEST_TABLE
         };
         let mut state = reading(&services, &[0]);
-        openttd_rust_oldloader_fix_ttd_depots(&raw mut state);
+        fix_ttd_depots(State(&raw mut state));
         crate::newgrf_airport::exchange(saved);
         assert!(iterate_depots().map(|d| d.index().base()).eq([251, 253]));
     }
@@ -3191,12 +2909,10 @@ mod tests {
         };
         let mut savegame_type = SavegameType::SGT_TTO;
         let services = OldLoaderServices {
-            load_ttd_main: unused_main,
-            load_tto_main: unused_main,
             clock: &raw const clock,
             savegame_type: &raw mut savegame_type,
             shared,
-            town_commands: std::ptr::null(),
+            ..OldLoaderServices::TEST_TABLE
         };
         let year = crate::timer_game_economy::convert_date_to_ymd(
             &clock,
@@ -3219,8 +2935,8 @@ mod tests {
             data.push(0xEE);
             let mut state = reading(&services, &data);
             assert_eq!(
-                openttd_rust_oldloader_load_old_industry(&raw mut state, num as i32),
-                OLD_CHUNK_DONE
+                load_old_industry(State(&raw mut state), num as i32),
+                Ok(true)
             );
             assert_eq!(state.total_read, length);
         }
@@ -3387,23 +3103,14 @@ mod tests {
                 ..crate::test_tables::CLOCK
             };
             let services = OldLoaderServices {
-                load_ttd_main: unused_main,
-                load_tto_main: unused_main,
                 clock: &raw const clock,
                 savegame_type: &raw mut savegame_type,
                 shared: self.shared,
-                town_commands: std::ptr::null(),
+                ..OldLoaderServices::TEST_TABLE
             };
-            let mut state = reading(&services, &[0]);
-            let mut length = 0;
-            for row in rows {
-                // One literal run of a row's 128 bytes.
-                state.buffer[length] = 127;
-                let bytes = row.bytes(savegame_type == SavegameType::SGT_TTO);
-                state.buffer[length + 1..length + 129].copy_from_slice(&bytes);
-                length += 129;
-            }
-            state.buffer_count = length as u32;
+            let tto = savegame_type == SavegameType::SGT_TTO;
+            let data: Vec<u8> = rows.iter().flat_map(|row| row.bytes(tto)).collect();
+            let mut state = reading(&services, &data);
             state.read_ttdpatch_flags = true;
             let ls = State(&raw mut state);
             ls.resize_vehicle_names(rows.len());
@@ -3422,11 +3129,7 @@ mod tests {
         let fixture = OldVehicles::new();
         fixture.load(savegame_type, rows, |ls| {
             for num in 0..rows.len() {
-                assert_eq!(
-                    openttd_rust_oldloader_load_old_vehicle(ls.0, num as i32),
-                    OLD_CHUNK_DONE,
-                    "row {num}"
-                );
+                assert_eq!(load_old_vehicle(ls, num as i32), Ok(true), "row {num}");
             }
             assert_eq!(ls.total_read() as usize, rows.len() * 128);
             for (index, row) in rows.iter().enumerate() {
@@ -3434,7 +3137,7 @@ mod tests {
                 let parked = (row.kind != 0).then_some(usize::from(row.next));
                 assert_eq!(next, parked, "the parked index of row {index}");
             }
-            openttd_rust_oldloader_fix_old_vehicles(ls.0);
+            fix_old_vehicles(ls);
         });
         fixture
     }
@@ -3872,10 +3575,7 @@ mod tests {
         let fixture = OldVehicles::new();
         fixture.load(SavegameType::SGT_TTO, &cases.map(|case| case.0), |ls| {
             for (index, (_, spritenum, name)) in cases.into_iter().enumerate() {
-                assert_eq!(
-                    openttd_rust_oldloader_load_old_vehicle(ls.0, index as i32),
-                    OLD_CHUNK_DONE
-                );
+                assert_eq!(load_old_vehicle(ls, index as i32), Ok(true));
                 assert_eq!(old_vehicle(index).spritenum(), spritenum, "row {index}");
                 assert_eq!(ls.vehicle_name(index), name, "row {index}");
             }
@@ -3892,14 +3592,12 @@ mod tests {
             ..VehicleRow::default()
         };
         for (savegame_type, row, expected) in [
-            (SavegameType::SGT_TTO, row(0x10, 0), OLD_CHUNK_FAILED),
-            (SavegameType::SGT_TTD, row(0x20, 0), OLD_CHUNK_THREW),
-            (SavegameType::SGT_TTO, row(0x20, 82), OLD_CHUNK_FAILED),
+            (SavegameType::SGT_TTO, row(0x10, 0), Ok(false)),
+            (SavegameType::SGT_TTD, row(0x20, 0), Err(Threw)),
+            (SavegameType::SGT_TTO, row(0x20, 82), Ok(false)),
         ] {
             let fixture = OldVehicles::new();
-            let status = fixture.load(savegame_type, &[row], |ls| {
-                openttd_rust_oldloader_load_old_vehicle(ls.0, 0)
-            });
+            let status = fixture.load(savegame_type, &[row], |ls| load_old_vehicle(ls, 0));
             assert_eq!(status, expected);
         }
     }

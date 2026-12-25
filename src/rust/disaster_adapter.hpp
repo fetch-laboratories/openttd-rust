@@ -8,7 +8,6 @@
 #include "disaster_ffi.h"
 #include "clock_ffi.h"
 #include "vehicle_services.h"
-#include "disaster_counter.h"
 #include "services_ffi.h"
 #include "company_services.h"
 #include "company_identity_ffi.h"

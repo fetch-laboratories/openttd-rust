@@ -103,8 +103,6 @@ uint32_t openttd_rust_saveload_chunk_entry(size_t index, uint8_t *native);
 OpenTTDRustSaveLoadStatus openttd_rust_script_instance_save_empty(const OpenTTDSaveLoadServices *services);
 
 void openttd_rust_old_names_initialize(void);
-uint32_t openttd_rust_old_string_remap(uint32_t s);
-void openttd_rust_old_name_assign(uint32_t id, RustVector<uint8_t> *name);
 
 #ifdef __cplusplus
 }
