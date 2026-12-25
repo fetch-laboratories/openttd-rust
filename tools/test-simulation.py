@@ -5051,12 +5051,7 @@ class ReferenceStopTests(unittest.TestCase):
         ) -> None:
             game_module.branch_witnesses(scenario, run, role, "stop", ["branch"])
 
-        def environment(scenario: simulate.Scenario) -> dict[str, str]:
-            return game_module.WITNESS_ENVIRONMENT if scenario.get("witnesses") else {}
-
-        module = SimpleNamespace(
-            prepare=prepare, check=check, game_environment=environment
-        )
+        module = SimpleNamespace(prepare=prepare, check=check)
         return [module] if hasattr(module, hook) else []
 
     def game(

@@ -200,14 +200,6 @@ def scenarios(soak: bool) -> list[Scenario]:
     return scenarios
 
 
-def game_environment(scenario: Scenario) -> dict[str, str]:
-    return (
-        core.WITNESS_ENVIRONMENT
-        if scenario.get("generation_owner") and scenario.get("witnesses")
-        else {}
-    )
-
-
 def prepare(
     scenario: Scenario,
     binaries: dict[str, Path],

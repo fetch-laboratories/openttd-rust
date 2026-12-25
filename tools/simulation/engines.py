@@ -9,7 +9,6 @@ from . import core, economy
 from .console_adapter import console_adapter, prepared_console
 from .core import (
     ROOT,
-    WITNESS_ENVIRONMENT,
     branch_witnesses,
     compare_pair,
     witness_counts,
@@ -190,11 +189,7 @@ def scenarios(soak: bool) -> list[Scenario]:
 
 
 def game_environment(scenario: Scenario) -> Mapping[str, str]:
-    env = (
-        dict(WITNESS_ENVIRONMENT)
-        if scenario.get("engines") and scenario.get("witnesses")
-        else {}
-    )
+    env = {}
     if scenario.get("engines", "").startswith("properties"):
         env["OPENTTD_ENGINE_PROPERTIES"] = "1"
     if folder := scenario.get("engine_loading_dir"):

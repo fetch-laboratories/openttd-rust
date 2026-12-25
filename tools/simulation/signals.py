@@ -1,6 +1,5 @@
 """Signal traversal and rail command evidence on real maps."""
 
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, NotRequired
 
@@ -89,14 +88,6 @@ RAIL_COMMAND_BRANCHES = (
 def install(scenario: Scenario, run_dir: Path) -> None:
     if "signals" in scenario:
         (run_dir / "rail-live.scr").write_text("signals_scenario rail-live\n")
-
-
-def game_environment(scenario: Scenario) -> Mapping[str, str]:
-    return (
-        core.WITNESS_ENVIRONMENT
-        if scenario.get("signals") and scenario.get("witnesses")
-        else {}
-    )
 
 
 def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:

@@ -26,7 +26,7 @@ from .commands import (
     news,
 )
 from .console_adapter import console_adapter, prepared_console
-from .core import ROOT, WITNESS_ENVIRONMENT, branch_witnesses, capture_pair
+from .core import ROOT, branch_witnesses, capture_pair
 
 ADAPTER = ROOT / "tools/simulation/fleet-console.cpp"
 # Rust construction and clone branches each transaction scenario must reach.
@@ -631,11 +631,6 @@ def scenarios(soak: bool) -> list[Scenario]:
         }
     )
     return listing
-
-
-def game_environment(scenario: Scenario) -> Mapping[str, str]:
-    witnessed = scenario.get("fleet") in BRANCHES and scenario.get("witnesses")
-    return WITNESS_ENVIRONMENT if witnessed else {}
 
 
 def install(scenario: Scenario, run_dir: Path) -> None:
