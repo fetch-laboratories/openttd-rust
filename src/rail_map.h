@@ -140,17 +140,6 @@ inline TrackBits GetTrackBits(Tile tile)
 }
 
 /**
- * Sets the track bits of the given tile
- * @param t the tile to set the track bits of
- * @param b the new track bits for the tile
- */
-inline void SetTrackBits(Tile t, TrackBits b)
-{
-	assert(IsPlainRailTile(t));
-	SB(t.m5(), 0, 6, b);
-}
-
-/**
  * Returns whether the given track is present on the given tile.
  * @param tile  the tile to check the track presence of
  * @param track the track to search for on the tile
@@ -310,16 +299,6 @@ inline bool IsOnewaySignal(Tile t, Track track)
 	return GetSignalType(t, track) != SIGTYPE_PBS;
 }
 
-inline void CycleSignalSide(Tile t, Track track)
-{
-	uint8_t sig;
-	uint8_t pos = (track == TRACK_LOWER || track == TRACK_RIGHT) ? 4 : 6;
-
-	sig = GB(t.m3(), pos, 2);
-	if (--sig == 0) sig = IsPbsSignal(GetSignalType(t, track)) ? 2 : 3;
-	SB(t.m3(), pos, 2, sig);
-}
-
 inline SignalVariant GetSignalVariant(Tile t, Track track)
 {
 	uint8_t pos = (track == TRACK_LOWER || track == TRACK_RIGHT) ? 7 : 3;
@@ -468,11 +447,6 @@ enum class RailGroundType : uint8_t {
 	HalfTileSnow = 14, ///< Snow only on higher part of slope (steep or one corner raised)
 };
 
-inline void SetRailGroundType(Tile t, RailGroundType rgt)
-{
-	SB(t.m4(), 0, 4, to_underlying(rgt));
-}
-
 inline RailGroundType GetRailGroundType(Tile t)
 {
 	return static_cast<RailGroundType>(GB(t.m4(), 0, 4));
@@ -496,17 +470,6 @@ inline void MakeRailNormal(Tile t, Owner o, TrackBits b, RailType r)
 	SB(t.m6(), 2, 6, 0);
 	t.m7() = 0;
 	t.m8() = r;
-}
-
-/**
- * Sets the exit direction of a rail depot.
- * @param tile Tile of the depot.
- * @param dir  Direction of the depot exit.
- */
-inline void SetRailDepotExitDirection(Tile tile, DiagDirection dir)
-{
-	assert(IsRailDepotTile(tile));
-	SB(tile.m5(), 0, 2, dir);
 }
 
 /**

@@ -9,7 +9,6 @@
 
 // ABI probe, not simulation evidence. The full game harness compares map/DATE.
 struct TreeProbe {
-	uint32_t writes = 0;
 	uint8_t expense = 0;
 	int64_t cost = 0;
 	uint32_t error = 0;
@@ -23,15 +22,9 @@ static Result TreeUnused(Args...) noexcept
 }
 static uint32_t TreeRandom(void *) noexcept { return UINT32_MAX; }
 static const OpenTTDTreeServices tree_probe_services{
-	.add_count = TreeUnused<void, uint32_t, int32_t>,
-	.add_growth = TreeUnused<void, uint32_t, int32_t>,
 	.cos = [](float value) noexcept { return value; },
-	.make_clear = TreeUnused<void, uint32_t, uint8_t, uint32_t>,
-	.make_tree = [](uint32_t, uint8_t, uint32_t, uint8_t, uint8_t, uint32_t) noexcept { ++tree_probe.writes; },
 	.progress = []() noexcept { return tree_probe.abort; },
 	.progress_total = TreeUnused<bool, uint32_t>,
-	.set_ground_density = TreeUnused<void, uint32_t, uint8_t, uint32_t>,
-	.set_growth = TreeUnused<void, uint32_t, uint8_t>,
 	.sin = [](float value) noexcept { return value; },
 };
 static void Trees()
@@ -86,7 +79,7 @@ static void Trees()
 	Tick(4096, 2);
 	CHECK(*counter == 36 && counter == openttd_rust_tree_counter());
 	Tick(4096 * 4096, 1);
-	CHECK(*counter == 36 && tree_probe.writes == 0);
+	CHECK(*counter == 36);
 
 	OpenTTDCommandCostServices costs{};
 	costs.error = [](OpenTTDCommandCost *, uint32_t error) noexcept { tree_probe.error = error; };
@@ -115,7 +108,7 @@ static void Trees()
 	CHECK(*counter == 0 && counter == openttd_rust_tree_counter());
 	tree_probe.abort = true;
 	CHECK(openttd_test_trees_generate(&tree_probe_services, &shared));
-	CHECK(openttd_rust_trees_place_randomly(&tree_probe_services, &shared) && tree_probe.writes == 0);
+	CHECK(openttd_rust_trees_place_randomly(&tree_probe_services, &shared) && map.base[1].type == MP_CLEAR << 4);
 	std::printf("tree_direct_services_counter_command_and_abort passed\n");
 }
 ABI_PROBE(Trees);

@@ -31,7 +31,7 @@ Verify each changed body reaches what it uses per [porting](porting.md).
   - For each C++ service call, inspect its body and call-site count: flag single-site services (unless [design faults](porting.md#design-faults) allows calling unported original code in an ownership port), reads of Rust-owned fields, callbacks into Rust, or duplicates.
   - Compare record-lookup counts (station, vehicle, town, map view) against the original: once per entry, not per field or call.
   - Comments state what the code does and carry the original body's explanatory comments.
-- **Every line in scope.** Flag any porting departure in lines scoped by [code standards](porting.md#code-standards). Run `python3 tools/code-standards-inventory.py FILE...` through its totals line and judge each row; the list is not the whole check.
+- **Every line in scope.** Flag any porting departure in lines scoped by [code standards](porting.md#code-standards). Run `python3 tools/code-standards-inventory.py FILE...` through its totals line and judge each row; the list is not the whole check. The porting reviewer's report judges in writing every missing comment line that the PR body declares: accepted with its reason, or a finding.
 - **Cleanup records.** Checks enforce form, not truth ([cleanup records](rust-migration.md#cleanup-records)). Judge each non-exempt JSON record (growth exception, non-exempt suppression such as `#[allow(unsafe_code)]`, carry pair) and any exempt `#[expect(unsafe_code)]` item directly. If allowed by [porting](porting.md) with a non-placeholder owner and condition, tightening wording (`reason`, `retiring_owner`, `retirement_condition`, `existing_alternatives`, `source_contract`) or the retiring owner/phase is one non-blocking `Minor` (`Record wording:`) line above the closing disposition (keeps acceptance). Disallowed exceptions, wrong carry pairs, placeholder/omitted owners, or misstated operations/safety obligations are Major findings.
 
 ## A re-check
@@ -79,7 +79,6 @@ Classify every candidate issue by its **realistic trigger** and **material impac
 - **Already-settled design decisions** from a reviewed plan, unless live code disproves a stated factual premise (a missed existing owner, unsearched duplicate or missed contract-coupled sibling counts as a false factual premise).
 - Choosing safe `fn` vs `unsafe fn` for a function relying only on the module's game-precondition contract ([where `unsafe` sits](porting.md#where-unsafe-sits)), or reordering reads with no write, call or RNG draw between them ([fidelity](porting.md#fidelity)).
 - Asking for new tests on non-behavioral fixes (prose, comments, renames) or repeating a rule's full matrix at higher layers when a cheaper canonical test or scenario already covers it.
-- **Contrived inputs, synthetic syscall faults, speculative micro-races and scope inflation:** drop completely per [severity calibration](#severity-calibration); prefer the simplest fix that satisfies the work order's invariants.
 - Findings that conflict with a recorded rule.
 
 ## Policy questions

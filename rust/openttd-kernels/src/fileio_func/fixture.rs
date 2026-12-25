@@ -6,20 +6,14 @@ use crate::fileio_type::{Searchpath, Subdirectory};
 use crate::industrytype::NativeVec;
 use crate::stdio::fs2ottd;
 use crate::tar_type::edit_tar_lists;
-use crate::test_kit::{FixtureGuard, FixtureLock, TestDir};
-
-/// The statics of file access, which one test at a time changes.
-static LOCK: FixtureLock = FixtureLock::new();
+use crate::test_kit::TestDir;
 
 /// The search paths of one test; dropping it empties every static again.
-pub(crate) struct TestSearchPaths {
-    _guard: FixtureGuard,
-}
+pub(crate) struct TestSearchPaths;
 
 impl TestSearchPaths {
     /// Search the directories, in the order given, as the first paths of the enumeration.
     pub(crate) fn new(directories: &[&TestDir]) -> Self {
-        let guard = LOCK.lock();
         reset();
         let mut valid = Vec::new();
         for (sp, directory) in Searchpath::all().zip(directories) {
@@ -29,7 +23,7 @@ impl TestSearchPaths {
             valid.push(sp);
         }
         set_valid(valid);
-        Self { _guard: guard }
+        Self
     }
 }
 
@@ -39,13 +33,13 @@ impl Drop for TestSearchPaths {
     }
 }
 
-#[expect(unsafe_code, reason = "a store to the static under the fixture's lock")]
+#[expect(unsafe_code, reason = "a store to the static of one test's process")]
 fn set_valid(valid: Vec<Searchpath>) {
-    // SAFETY: The fixture's lock serializes the tests that use the statics.
+    // SAFETY: Each test has a process of its own, and one thread of it uses the statics.
     unsafe { *VALID_SEARCHPATHS.get() = NativeVec::from_vec(valid) };
 }
 
-#[expect(unsafe_code, reason = "stores to the statics under the fixture's lock")]
+#[expect(unsafe_code, reason = "stores to the statics of one test's process")]
 fn reset() {
     set_valid(Vec::new());
     // SAFETY: As `set_valid`.

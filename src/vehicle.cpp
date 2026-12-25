@@ -274,8 +274,6 @@ Vehicle::Vehicle(VehicleType type) : BaseVehicle(type, this, this->index)
 
 VehiclesOnTile::Iterator::Iterator(TileIndex tile) : cursor(openttd_rust_occupancy_on_tile(&GetRustSharedServices(), tile.base())) {}
 void VehiclesOnTile::Iterator::Increment() { openttd_rust_occupancy_on_advance(&this->cursor); }
-VehiclesNearTileXY::Iterator::Iterator(int32_t x, int32_t y, uint max_dist) : cursor(openttd_rust_occupancy_near(x, y, max_dist)) {}
-void VehiclesNearTileXY::Iterator::Increment() { openttd_rust_occupancy_near_advance(&this->cursor); }
 
 /**
  * Ensure there is no vehicle at the ground at the given position.
@@ -288,21 +286,6 @@ CommandCost EnsureNoVehicleOnGround(TileIndex tile)
 	openttd_rust_occupancy_ground(&GetRustCommandServices(), RustCommandCost(&out), tile.base());
 	return out;
 }
-
-/**
- * Finds vehicle in tunnel / bridge
- * @param tile first end
- * @param endtile second end
- * @param ignore Ignore this vehicle when searching
- * @return Succeeded command (if tunnel/bridge is free) or failed command (if a vehicle is using the tunnel/bridge).
- */
-CommandCost TunnelBridgeIsFree(TileIndex tile, TileIndex endtile, const Vehicle *ignore)
-{
-	CommandCost out;
-	openttd_rust_occupancy_wormhole(&GetRustCommandServices(), RustCommandCost(&out), tile.base(), endtile.base(), RustVehicle(ignore));
-	return out;
-}
-
 
 static std::array<Vehicle *, 1 << (GEN_HASHX_BITS + GEN_HASHY_BITS)> _vehicle_viewport_hash{};
 
@@ -330,10 +313,16 @@ static void UpdateVehicleViewportHash(Vehicle *v, int x, int y, int old_x, int o
 	}
 }
 
+/** The viewport part of ResetVehicleHash, for ReloadNewGRFData. */
+void ResetVehicleViewportHash()
+{
+	_vehicle_viewport_hash.fill(nullptr);
+}
+
 void ResetVehicleHash()
 {
 	openttd_rust_occupancy_reset(&GetRustVehicleSchedulerServices());
-	_vehicle_viewport_hash.fill(nullptr);
+	ResetVehicleViewportHash();
 }
 
 int Vehicle::GetDisplaySpeed() const

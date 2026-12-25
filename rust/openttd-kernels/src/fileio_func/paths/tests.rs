@@ -6,10 +6,10 @@ use crate::fileio_func::DO_SCAN_WORKING_DIRECTORY;
 use crate::fileio_func::fixture::TestSearchPaths;
 
 /// `_valid_searchpaths` for the given paths, by their text.
-#[expect(unsafe_code, reason = "a store to the static under the fixture's lock")]
+#[expect(unsafe_code, reason = "a store to the static of one test's process")]
 fn valid(paths: &[(Searchpath, &str)], scan: bool, only_local_path: bool) -> Vec<Searchpath> {
     let _paths = TestSearchPaths::new(&[]);
-    // SAFETY: The fixture's lock serializes the tests that use the statics.
+    // SAFETY: Each test has a process of its own, and one thread of it uses the statics.
     unsafe { *DO_SCAN_WORKING_DIRECTORY.get() = scan };
     for &(sp, path) in paths {
         set_searchpath(sp, path.as_bytes().to_vec());

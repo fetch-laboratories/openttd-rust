@@ -41,7 +41,6 @@ use std::cell::OnceCell;
 #[repr(C)]
 pub struct CommandServices {
     pub founding: *const FoundingServices,
-    pub rail: *const crate::services::RailMapServices,
     pub objects: *const ObjectServices,
     pub subsidies: *const crate::subsidy::Services,
     pub fund_roads: extern "C" fn() -> bool,
@@ -508,7 +507,7 @@ impl<'a> Commands<'a> {
                     at,
                     crate::company_type::Owner::OWNER_TOWN,
                 )
-                && TownID::from_base((self.shared.town_index)(at.base())) == super::index(t)
+                && self.world().get_town_index(at) == super::index(t)
         };
         if owns(adjacent) {
             return true;
@@ -577,13 +576,9 @@ impl<'a> Commands<'a> {
             let try_clear = match self.tile_type(current_tile) {
                 TileType::MP_ROAD => {
                     self.town_owned_road(current_tile)
-                        && TownID::from_base((self.shared.town_index)(current_tile.base()))
-                            == super::index(t)
+                        && self.world().get_town_index(current_tile) == super::index(t)
                 }
-                TileType::MP_HOUSE => {
-                    TownID::from_base((self.shared.town_index)(current_tile.base()))
-                        == super::index(t)
-                }
+                TileType::MP_HOUSE => self.world().get_town_index(current_tile) == super::index(t),
                 TileType::MP_INDUSTRY => {
                     crate::industry::town(crate::industry::get_by_tile(
                         &self.world().types,
@@ -1243,13 +1238,10 @@ pub(super) unsafe fn town_destruct(s: &CommandServices, t: *mut Town) {
         for tile in crate::map_func::Map::iterate(c.map_size()) {
             match c.tile_type(tile) {
                 TileType::MP_HOUSE => {
-                    native_check!(
-                        TownID::from_base((c.shared.town_index)(tile.base())) != super::index(t)
-                    );
+                    native_check!(c.world().get_town_index(tile) != super::index(t));
                 }
                 TileType::MP_ROAD => native_check!(
-                    !c.town_owned_road(tile)
-                        || TownID::from_base((c.shared.town_index)(tile.base())) != super::index(t)
+                    !c.town_owned_road(tile) || c.world().get_town_index(tile) != super::index(t)
                 ),
                 TileType::MP_TUNNELBRIDGE => {
                     native_check!(!c.test_town_owns_bridge(tile, t));
@@ -1310,7 +1302,6 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDTownCommandServices" ["probe"] => crate::town::commands::CommandServices {
         founding,
-        rail,
         objects,
         subsidies,
         fund_roads,
@@ -1330,9 +1321,7 @@ crate::abi::layouts! {
 pub(super) mod fixture {
     use super::{CommandServices, FoundingServices, Services};
     use crate::test_kit::leak;
-    use crate::test_tables::{
-        self as tables, unreachable0, unreachable1, unreachable2, unreachable9,
-    };
+    use crate::test_tables::{self as tables, unreachable0, unreachable1, unreachable2};
     use std::cell::Cell;
     use std::ptr;
 
@@ -1373,14 +1362,11 @@ pub(super) mod fixture {
         let cost = leak(tables::COMMAND_COSTS);
         let rail = leak(crate::rail_cmd::RailCommandServices {
             shared,
-            rail: leak(tables::RAIL_MAP),
             cost,
             command: leak(tables::COMMANDS),
             signal: ptr::null(),
             train: leak(tables::TRAIN_LEAVES),
             crossing_with_competitor: unreachable0,
-            make_crossing: unreachable9,
-            make_road: unreachable2,
         });
         ROAD.set(leak(crate::road_cmd::RoadCommandServices {
             rail_commands: rail,
@@ -1391,7 +1377,6 @@ pub(super) mod fixture {
             growth,
             cost,
             initial_city_size: unreachable0,
-            town_density: unreachable0,
             custom_number: unreachable0,
             directory_rebuild,
             assert_random_context: unreachable0,
@@ -1408,7 +1393,6 @@ pub(super) mod fixture {
         });
         leak(CommandServices {
             founding,
-            rail: ptr::null(),
             objects: ptr::null(),
             subsidies: leak(tables::SUBSIDY),
             fund_roads: unreachable0,

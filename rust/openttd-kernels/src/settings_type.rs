@@ -6,7 +6,8 @@
 use crate::cargo_type::CargoType;
 use crate::cargotype::{CargoClass, CargoClasses, cargo_spec_get};
 use crate::linkgraph_type::DistributionType;
-use crate::town_type::{TownFounding, TownLayout};
+use crate::timer_game_calendar::CalendarYear;
+use crate::town_type::{TownCargoGenMode, TownFounding, TownLayout};
 /// Native `SettingsProfile : uint8_t`: settings profiles and highscore tables. Every underlying
 /// byte remains valid.
 #[repr(transparent)]
@@ -53,6 +54,7 @@ crate::abi::shared_records! {
         pub competitor_speed: *const u8,
         pub competitors_interval: *const u16,
         pub construction_cost: *const u8,
+        pub currency: *const u8,
         pub custom_industry_number: *const u16,
         pub custom_sea_level: *const u8,
         pub custom_terrain_type: *const u8,
@@ -64,6 +66,7 @@ crate::abi::shared_records! {
         pub dynamic_engines: *const bool,
         pub economy: *const bool,
         pub economy_type: *const u8,
+        pub ending_year: *const i32,
         pub extend_vehicle_life: *const u8,
         pub extra_tree_placement: *const u8,
         pub feeder_payment_share: *const u8,
@@ -119,6 +122,7 @@ crate::abi::shared_records! {
         pub min_active_clients: *const u8,
         pub min_river_length: *const u8,
         pub minutes_per_calendar_year: *const u16,
+        pub modified_catchment: *const bool,
         pub multiple_industry_per_town: *const bool,
         pub never_expire_airports: *const bool,
         pub never_expire_vehicles: *const bool,
@@ -126,6 +130,7 @@ crate::abi::shared_records! {
         pub new_year: *const bool,
         pub newgrf_default_palette: *const u8,
         pub no_servicing_if_no_breakdowns: *const bool,
+        pub number_towns: *const u8,
         pub oil_refinery_limit: *const u8,
         pub old_vehicle_warn: *const bool,
         pub order_review_system: *const u8,
@@ -175,6 +180,7 @@ crate::abi::shared_records! {
         pub road_stop_penalty: *const u32,
         pub roadveh_acceleration_model: *const u8,
         pub roadveh_queue: *const bool,
+        pub roadveh_slope_steepness: *const u8,
         pub script_max_opcode_till_suspend: *const u32,
         pub se_flat_world_height: *const u8,
         pub selectgoods: *const bool,
@@ -198,7 +204,9 @@ crate::abi::shared_records! {
         pub sync_freq: *const u16,
         pub terrain_type: *const u8,
         pub tgen_smoothness: *const u8,
+        pub timekeeping_units: *const u8,
         pub town_cargo_scale: *const u16,
+        pub town_cargogen_mode: *const u8,
         pub town_council_tolerance: *const u8,
         pub town_growth_rate: *const u8,
         pub town_layout: *const u8,
@@ -207,7 +215,15 @@ crate::abi::shared_records! {
         pub town_noise_population: *const u16,
         pub train_acceleration_model: *const u8,
         pub train_signal_side: *const u8,
+        pub train_slope_steepness: *const u8,
         pub tree_placer: *const u8,
+        pub units_force: *const u8,
+        pub units_height: *const u8,
+        pub units_power: *const u8,
+        pub units_velocity: *const u8,
+        pub units_velocity_nautical: *const u8,
+        pub units_volume: *const u8,
+        pub units_weight: *const u8,
         pub variety: *const u8,
         pub vehicle_breakdowns: *const u8,
         pub vehicle_costs: *const u8,
@@ -957,6 +973,7 @@ impl SettingAddresses {
         competitor_speed: std::ptr::null(),
         competitors_interval: std::ptr::null(),
         construction_cost: std::ptr::null(),
+        currency: std::ptr::null(),
         custom_industry_number: std::ptr::null(),
         custom_sea_level: std::ptr::null(),
         custom_terrain_type: std::ptr::null(),
@@ -968,6 +985,7 @@ impl SettingAddresses {
         dynamic_engines: std::ptr::null(),
         economy: std::ptr::null(),
         economy_type: std::ptr::null(),
+        ending_year: std::ptr::null(),
         extend_vehicle_life: std::ptr::null(),
         extra_tree_placement: std::ptr::null(),
         feeder_payment_share: std::ptr::null(),
@@ -1023,6 +1041,7 @@ impl SettingAddresses {
         min_active_clients: std::ptr::null(),
         min_river_length: std::ptr::null(),
         minutes_per_calendar_year: std::ptr::null(),
+        modified_catchment: std::ptr::null(),
         multiple_industry_per_town: std::ptr::null(),
         never_expire_airports: std::ptr::null(),
         never_expire_vehicles: std::ptr::null(),
@@ -1030,6 +1049,7 @@ impl SettingAddresses {
         new_year: std::ptr::null(),
         newgrf_default_palette: std::ptr::null(),
         no_servicing_if_no_breakdowns: std::ptr::null(),
+        number_towns: std::ptr::null(),
         oil_refinery_limit: std::ptr::null(),
         old_vehicle_warn: std::ptr::null(),
         order_review_system: std::ptr::null(),
@@ -1079,6 +1099,7 @@ impl SettingAddresses {
         road_stop_penalty: std::ptr::null(),
         roadveh_acceleration_model: std::ptr::null(),
         roadveh_queue: std::ptr::null(),
+        roadveh_slope_steepness: std::ptr::null(),
         script_max_opcode_till_suspend: std::ptr::null(),
         se_flat_world_height: std::ptr::null(),
         selectgoods: std::ptr::null(),
@@ -1102,7 +1123,9 @@ impl SettingAddresses {
         sync_freq: std::ptr::null(),
         terrain_type: std::ptr::null(),
         tgen_smoothness: std::ptr::null(),
+        timekeeping_units: std::ptr::null(),
         town_cargo_scale: std::ptr::null(),
+        town_cargogen_mode: std::ptr::null(),
         town_council_tolerance: std::ptr::null(),
         town_growth_rate: std::ptr::null(),
         town_layout: std::ptr::null(),
@@ -1110,7 +1133,15 @@ impl SettingAddresses {
         town_noise_population: std::ptr::null(),
         train_acceleration_model: std::ptr::null(),
         train_signal_side: std::ptr::null(),
+        train_slope_steepness: std::ptr::null(),
         tree_placer: std::ptr::null(),
+        units_force: std::ptr::null(),
+        units_height: std::ptr::null(),
+        units_power: std::ptr::null(),
+        units_velocity: std::ptr::null(),
+        units_velocity_nautical: std::ptr::null(),
+        units_volume: std::ptr::null(),
+        units_weight: std::ptr::null(),
         variety: std::ptr::null(),
         vehicle_breakdowns: std::ptr::null(),
         vehicle_costs: std::ptr::null(),
@@ -1121,6 +1152,152 @@ impl SettingAddresses {
         wait_twoway_signal: std::ptr::null(),
         water_borders: std::ptr::null(),
     };
+}
+
+/// One field-sized load of the setting at `address`, one of [`SettingAddresses`]', as `T`.
+#[expect(
+    unsafe_code,
+    reason = "a field-sized load through a process-lifetime setting address"
+)]
+fn load<S, T: Copy>(address: *const S) -> T {
+    const { assert!(size_of::<S>() == size_of::<T>()) };
+    // SAFETY: The catalog addresses the process-wide setting, serialized by the game-state
+    // mutex; `T` has the setting's representation.
+    unsafe { address.cast::<T>().read() }
+}
+/// One field-sized store, as [`load`]: `_settings_game` is a mutable C++ object, whose addresses
+/// the catalog holds as `const` for the readers.
+#[expect(
+    unsafe_code,
+    reason = "a field-sized store through a process-lifetime setting address"
+)]
+fn store<S, T: Copy>(address: *const S, value: T) {
+    const { assert!(size_of::<S>() == size_of::<T>()) };
+    // SAFETY: As `load`; no reference to the setting is live.
+    unsafe { address.cast_mut().cast::<T>().write(value) }
+}
+
+/// The typed loads and stores of settings, by their members of [`SettingAddresses`].
+macro_rules! setting_accessors {
+    ($( $(#[$meta:meta])* $kind:ident $function:ident($field:ident: $type:ty) )*) => {
+        impl SettingAddresses {
+            $( setting_accessors!(@$kind $(#[$meta])* $function, $field, $type); )*
+        }
+    };
+    (@load $(#[$meta:meta])* $function:ident, $field:ident, $type:ty) => {
+        $(#[$meta])*
+        pub(crate) fn $function(&self) -> $type {
+            load(self.$field)
+        }
+    };
+    (@store $(#[$meta:meta])* $function:ident, $field:ident, $type:ty) => {
+        $(#[$meta])*
+        pub(crate) fn $function(&self, value: $type) {
+            store(self.$field, value);
+        }
+    };
+}
+
+setting_accessors! {
+    /// `_settings_game.locale.currency`.
+    load currency(currency: u8)
+    /// `_settings_game.difficulty.industry_density`.
+    load industry_density(industry_density: u8)
+    /// `_settings_game.difficulty.max_loan`.
+    load max_loan(max_loan: u32)
+    /// `_settings_game.vehicle.max_train_length`.
+    load max_train_length(max_train_length: u8)
+    /// `_settings_game.station.modified_catchment`.
+    load modified_catchment(modified_catchment: bool)
+    /// `_settings_game.difficulty.number_towns`.
+    load number_towns(number_towns: u8)
+    /// `_settings_game.vehicle.roadveh_slope_steepness`.
+    load roadveh_slope_steepness(roadveh_slope_steepness: u8)
+    /// `_settings_game.economy.town_cargogen_mode`.
+    load town_cargogen_mode(town_cargogen_mode: TownCargoGenMode)
+    /// `_settings_game.vehicle.train_slope_steepness`.
+    load train_slope_steepness(train_slope_steepness: u8)
+    /// `_settings_game.locale.units_velocity`.
+    load units_velocity(units_velocity: u8)
+    /// `_settings_game.pf.wait_for_pbs_path`.
+    load wait_for_pbs_path(wait_for_pbs_path: u8)
+    /// `_settings_game.pf.wait_oneway_signal`.
+    load wait_oneway_signal(wait_oneway_signal: u8)
+    /// `_settings_game.pf.wait_twoway_signal`.
+    load wait_twoway_signal(wait_twoway_signal: u8)
+
+    /// `_settings_game.economy.allow_town_level_crossings = value`.
+    store set_allow_town_level_crossings(allow_town_level_crossings: bool)
+    /// `_settings_game.economy.allow_town_roads = value`.
+    store set_allow_town_roads(allow_town_roads: bool)
+    /// `_settings_game.difficulty.competitors_interval = value`.
+    store set_competitors_interval(competitors_interval: u16)
+    /// `_settings_game.locale.currency = value`.
+    store set_currency(currency: u8)
+    /// `_settings_game.vehicle.disable_elrails = value`.
+    store set_disable_elrails(disable_elrails: bool)
+    /// `_settings_game.vehicle.dynamic_engines = value`.
+    store set_dynamic_engines(dynamic_engines: bool)
+    /// `_settings_game.game_creation.ending_year = value`.
+    store set_ending_year(ending_year: CalendarYear)
+    /// `_settings_game.economy.feeder_payment_share = value`.
+    store set_feeder_payment_share(feeder_payment_share: u8)
+    /// `_settings_game.pf.forbid_90_deg = value`.
+    store set_forbid_90_deg(forbid_90_deg: bool)
+    /// `_settings_game.difficulty.industry_density = value`.
+    store set_industry_density(industry_density: u8)
+    /// `_settings_game.economy.infrastructure_maintenance = value`.
+    store set_infrastructure_maintenance(infrastructure_maintenance: bool)
+    /// `_settings_game.construction.max_bridge_length = value`.
+    store set_max_bridge_length(max_bridge_length: u16)
+    /// `_settings_game.vehicle.max_train_length = value`.
+    store set_max_train_length(max_train_length: u8)
+    /// `_settings_game.construction.max_tunnel_length = value`.
+    store set_max_tunnel_length(max_tunnel_length: u16)
+    /// `_settings_game.station.modified_catchment = value`.
+    store set_modified_catchment(modified_catchment: bool)
+    /// `_settings_game.difficulty.number_towns = value`.
+    store set_number_towns(number_towns: u8)
+    /// `_settings_game.vehicle.plane_crashes = value`.
+    store set_plane_crashes(plane_crashes: u8)
+    /// `_settings_game.vehicle.plane_speed = value`.
+    store set_plane_speed(plane_speed: u8)
+    /// `_settings_game.pf.reverse_at_signals = value`.
+    store set_reverse_at_signals(reverse_at_signals: bool)
+    /// `_settings_game.vehicle.road_side = value`.
+    store set_road_side(road_side: u8)
+    /// `_settings_game.vehicle.roadveh_acceleration_model = value`.
+    store set_roadveh_acceleration_model(roadveh_acceleration_model: u8)
+    /// `_settings_game.vehicle.roadveh_slope_steepness = value`.
+    store set_roadveh_slope_steepness(roadveh_slope_steepness: u8)
+    /// `_settings_game.economy.station_noise_level = value`.
+    store set_station_noise_level(station_noise_level: bool)
+    /// `_settings_game.station.serve_neutral_industries = value`.
+    store set_station_serve_neutral(station_serve_neutral: bool)
+    /// `_settings_game.economy.timekeeping_units = value`.
+    store set_timekeeping_units(timekeeping_units: TimekeepingUnits)
+    /// `_settings_game.economy.town_cargogen_mode = value`.
+    store set_town_cargogen_mode(town_cargogen_mode: TownCargoGenMode)
+    /// `_settings_game.economy.town_layout = value`.
+    store set_town_layout(town_layout: TownLayout)
+    /// `_settings_game.vehicle.train_acceleration_model = value`.
+    store set_train_acceleration_model(train_acceleration_model: u8)
+    /// `_settings_game.vehicle.train_slope_steepness = value`.
+    store set_train_slope_steepness(train_slope_steepness: u8)
+    /// `_settings_game.locale.units_force = value`.
+    store set_units_force(units_force: u8)
+    /// `_settings_game.locale.units_height = value`.
+    store set_units_height(units_height: u8)
+    /// `_settings_game.locale.units_power = value`.
+    store set_units_power(units_power: u8)
+    /// `_settings_game.locale.units_velocity = value`.
+    store set_units_velocity(units_velocity: u8)
+    /// `_settings_game.locale.units_velocity_nautical = value`.
+    store set_units_velocity_nautical(units_velocity_nautical: u8)
+    /// `_settings_game.locale.units_volume = value`.
+    store set_units_volume(units_volume: u8)
+    /// `_settings_game.locale.units_weight = value`.
+    store set_units_weight(units_weight: u8)
 }
 
 /// Possible values for the `place_houses` setting (`settings_type.h`), retaining every underlying byte.

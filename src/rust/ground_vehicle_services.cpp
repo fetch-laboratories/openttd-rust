@@ -13,12 +13,10 @@
 #include "services_cargo.h"
 #include "engine_services.h"
 #include "services_rail.h"
-#include "services_map.h"
 #include "road_ffi.h"
 #include "ground_vehicle_ffi.h"
 #include "../safeguards.h"
 
-static uint32_t GroundSteepness(VehicleType type) noexcept { return type == VEH_TRAIN ? _settings_game.vehicle.train_slope_steepness : _settings_game.vehicle.roadveh_slope_steepness; }
 static void GroundViewport(OpenTTDVehicle *shell, bool force, bool delta) noexcept { Vehicle *v = VehicleOf(shell); if (v->GetType() == VEH_TRAIN) RustVehicleUpdateViewport(Train::From(v), force, delta); else RustVehicleUpdateViewport(RoadVehicle::From(v), force, delta); }
 
 const OpenTTDGroundPhysicsServices &GetRustGroundPhysicsServices() noexcept
@@ -32,8 +30,6 @@ const OpenTTDGroundPhysicsServices &GetRustGroundPhysicsServices() noexcept
 		.assertions = false,
 #endif
 		.capabilities = &GetRustEngineCapabilitiesServices(),
-		.rail_type = RustRailType,
-		.steepness = GroundSteepness,
 		.viewport = GroundViewport,
 	};
 	return services;

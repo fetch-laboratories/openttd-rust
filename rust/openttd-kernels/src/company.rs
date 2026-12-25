@@ -877,7 +877,7 @@ pub(crate) fn neg(a: i64) -> i64 {
     unsafe_code,
     reason = "field-sized access to live native records, under the module contract"
 )]
-fn get_max_loan(c: *const Finances) -> i64 {
+pub(crate) fn get_max_loan(c: *const Finances) -> i64 {
     if read_field!(c, max_loan) == COMPANY_MAX_LOAN_DEFAULT {
         return read_field!(economy(), max_loan);
     }
@@ -2943,7 +2943,6 @@ pub(crate) fn change_ownership_of_company_items(
         let commands = s.identity.commands;
         let signals = crate::signal::Context {
             shared: commands.shared,
-            rail: commands.rail_map,
             native: commands.signals,
         };
         if new_owner != Owner::INVALID_OWNER {
@@ -3373,16 +3372,6 @@ pub(crate) fn add_inflation(check_year: bool) -> bool {
     false
 }
 
-/// `AddInflation`, for the native function.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_economy_add_inflation_abi(check_year: bool) -> u8 {
-    u8::from(add_inflation(check_year))
-}
-
 /// `RecomputePrices`: computes all prices, payments and maximum loan.
 #[expect(
     unsafe_code,
@@ -3392,13 +3381,10 @@ pub(crate) fn recompute_prices(s: &Services) {
     let settings = s.shared.settings();
     let e = economy();
     // Setup maximum loan as a rounded down multiple of LOAN_INTERVAL.
-    // SAFETY: The catalog's addresses of live settings, here and below.
     write_field!(
         e,
         max_loan,
-        ((u64::from(unsafe { settings.max_loan.read() })
-            .wrapping_mul(read_field!(e, inflation_prices))
-            >> 16)
+        ((u64::from(settings.max_loan()).wrapping_mul(read_field!(e, inflation_prices)) >> 16)
             / u64::from(LOAN_INTERVAL.cast_unsigned())
             * u64::from(LOAN_INTERVAL.cast_unsigned()))
         .cast_signed()
@@ -3413,6 +3399,7 @@ pub(crate) fn recompute_prices(s: &Services) {
         let mut r#mod = 1_u32;
         match spec.category {
             PriceCategory::PCAT_RUNNING => {
+                // SAFETY: The catalog's addresses of live settings, here and below.
                 r#mod = u32::from(unsafe { settings.vehicle_costs.read() });
             }
 
@@ -3483,16 +3470,6 @@ pub(crate) fn recompute_prices(s: &Services) {
         0,
         false,
     );
-}
-
-/// `RecomputePrices`, for the native function.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_economy_recompute_prices(s: &Services) {
-    recompute_prices(s);
 }
 
 /// `CompaniesPayInterest`: let all companies pay the monthly interest on their loan.
@@ -3930,6 +3907,14 @@ pub(crate) struct CmdLoan {
     pub amount: i64,
 }
 
+impl PackCommand for CmdLoan {
+    const PACKED_SIZE: usize = 9;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u8(self.cmd.to_underlying())
+            .write_u64(self.amount.cast_unsigned());
+    }
+}
+
 /// `CmdIncreaseLoan`: increase the loan of your company.
 #[expect(
     unsafe_code,
@@ -4117,6 +4102,14 @@ pub(crate) struct CmdSetCompanyMaxLoan {
     pub amount: i64,
 }
 
+impl PackCommand for CmdSetCompanyMaxLoan {
+    const PACKED_SIZE: usize = 9;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u8(self.company.base())
+            .write_u64(self.amount.cast_unsigned());
+    }
+}
+
 /// `CmdSetCompanyMaxLoan`: sets the max loan amount of your company. Does not respect the
 /// global loan setting.
 #[expect(
@@ -4195,6 +4188,16 @@ pub(crate) struct CmdChangeBankBalance {
     pub company: CompanyID,
     /// The expenses type which should register the cost/income.
     pub expenses_type: ExpensesType,
+}
+
+impl PackCommand for CmdChangeBankBalance {
+    const PACKED_SIZE: usize = 14;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.tile.base())
+            .write_u64(self.delta.cast_unsigned())
+            .write_u8(self.company.base())
+            .write_u8(self.expenses_type.to_underlying());
+    }
 }
 
 /// `CmdChangeBankBalance`: change the bank bank balance of a company by inserting or removing

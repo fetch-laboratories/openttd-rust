@@ -13,6 +13,7 @@
 #include "script_road.hpp"
 #include "script_basestation.hpp"
 #include "../../station_type.h"
+#include "../../rust/script_station_ffi.h"
 
 /**
  * Class that handles all station related functions.
@@ -57,7 +58,7 @@ public:
 	 * @param station_id The station to check.
 	 * @return True if and only if the station is valid.
 	 */
-	static bool IsValidStation(StationID station_id);
+	static bool IsValidStation(StationID station_id) { return openttd_rust_script_station_is_valid_station(&GetRustScriptHostServices(), station_id.base()) != 0; }
 
 	/**
 	 * Get the StationID of a tile, if there is a station.
@@ -65,7 +66,7 @@ public:
 	 * @return StationID of the station.
 	 * @post Use IsValidStation() to see if the station is valid.
 	 */
-	static StationID GetStationID(TileIndex tile);
+	static StationID GetStationID(TileIndex tile) { return StationID(openttd_rust_script_station_id(&GetRustScriptHostServices(), tile.base())); }
 
 	/**
 	 * See how much cargo there is waiting on a station.
@@ -75,7 +76,7 @@ public:
 	 * @pre IsValidCargo(cargo_type).
 	 * @return The amount of units waiting at the station.
 	 */
-	static SQInteger GetCargoWaiting(StationID station_id, CargoType cargo_type);
+	static SQInteger GetCargoWaiting(StationID station_id, CargoType cargo_type) { return openttd_rust_script_station_cargo_waiting(&GetRustScriptHostServices(), station_id.base(), false, 0, false, 0, cargo_type); }
 
 	/**
 	 * See how much cargo with a specific source station there is waiting on a station.
@@ -88,7 +89,7 @@ public:
 	 * @return The amount of units waiting at the station originating from from_station_id.
 	 * @note source station means, the station where cargo was first loaded.
 	 */
-	static SQInteger GetCargoWaitingFrom(StationID station_id, StationID from_station_id, CargoType cargo_type);
+	static SQInteger GetCargoWaitingFrom(StationID station_id, StationID from_station_id, CargoType cargo_type) { return openttd_rust_script_station_cargo_waiting(&GetRustScriptHostServices(), station_id.base(), true, from_station_id.base(), false, 0, cargo_type); }
 
 	/**
 	 * See how much cargo with a specific via-station there is waiting on a station.
@@ -101,7 +102,7 @@ public:
 	 * @return The amount of units waiting at the station with via_station_id as next hop.
 	 * @note if ScriptCargo.GetCargoDistributionType(cargo_type) == ScriptCargo.DT_MANUAL, then all waiting cargo will have STATION_INVALID as next hop.
 	 */
-	static SQInteger GetCargoWaitingVia(StationID station_id, StationID via_station_id, CargoType cargo_type);
+	static SQInteger GetCargoWaitingVia(StationID station_id, StationID via_station_id, CargoType cargo_type) { return openttd_rust_script_station_cargo_waiting(&GetRustScriptHostServices(), station_id.base(), false, 0, true, via_station_id.base(), cargo_type); }
 
 	/**
 	 * See how much cargo with a specific via-station and source station there is waiting on a station.
@@ -116,7 +117,7 @@ public:
 	 * @return The amount of units waiting at the station with from_station_id as source and via_station_id as next hop.
 	 * @note if ScriptCargo.GetCargoDistributionType(cargo_type) == ScriptCargo.DT_MANUAL, then all waiting cargo will have STATION_INVALID as next hop.
 	 */
-	static SQInteger GetCargoWaitingFromVia(StationID station_id, StationID from_station_id, StationID via_station_id, CargoType cargo_type);
+	static SQInteger GetCargoWaitingFromVia(StationID station_id, StationID from_station_id, StationID via_station_id, CargoType cargo_type) { return openttd_rust_script_station_cargo_waiting(&GetRustScriptHostServices(), station_id.base(), true, from_station_id.base(), true, via_station_id.base(), cargo_type); }
 
 	/**
 	 * See how much cargo was planned to pass (including production and consumption) this station per month.
@@ -126,7 +127,7 @@ public:
 	 * @pre IsValidCargo(cargo_type).
 	 * @return The amount of cargo units planned to pass the station per month.
 	 */
-	static SQInteger GetCargoPlanned(StationID station_id, CargoType cargo_type);
+	static SQInteger GetCargoPlanned(StationID station_id, CargoType cargo_type) { return openttd_rust_script_station_cargo_planned(&GetRustScriptHostServices(), station_id.base(), false, 0, false, 0, cargo_type); }
 
 	/**
 	 * See how much cargo from the specified origin was planned to pass (including production and consumption) this station per month.
@@ -138,7 +139,7 @@ public:
 	 * @pre IsValidCargo(cargo_type).
 	 * @return The amount of cargo units from the specified origin planned to pass the station per month.
 	 */
-	static SQInteger GetCargoPlannedFrom(StationID station_id, StationID from_station_id, CargoType cargo_type);
+	static SQInteger GetCargoPlannedFrom(StationID station_id, StationID from_station_id, CargoType cargo_type) { return openttd_rust_script_station_cargo_planned(&GetRustScriptHostServices(), station_id.base(), true, from_station_id.base(), false, 0, cargo_type); }
 
 	/**
 	 * See how much cargo was planned to pass (including production and consumption) this station per month, heading for the specified next hop.
@@ -151,7 +152,7 @@ public:
 	 * @return The amount of cargo units planned to pass the station per month, going via the specified next hop.
 	 * @note Cargo planned to go "via" the same station that's being queried is actually planned to be consumed there.
 	 */
-	static SQInteger GetCargoPlannedVia(StationID station_id, StationID via_station_id, CargoType cargo_type);
+	static SQInteger GetCargoPlannedVia(StationID station_id, StationID via_station_id, CargoType cargo_type) { return openttd_rust_script_station_cargo_planned(&GetRustScriptHostServices(), station_id.base(), false, 0, true, via_station_id.base(), cargo_type); }
 
 	/**
 	 * See how much cargo from the specified origin was planned to pass this station per month,
@@ -168,7 +169,7 @@ public:
 	 * @note Cargo planned to go "via" the same station that's being queried is actually planned to be consumed there.
 	 * @note Cargo planned to pass "from" the same station that's being queried is actually produced there.
 	 */
-	static SQInteger GetCargoPlannedFromVia(StationID station_id, StationID from_station_id, StationID via_station_id, CargoType cargo_type);
+	static SQInteger GetCargoPlannedFromVia(StationID station_id, StationID from_station_id, StationID via_station_id, CargoType cargo_type) { return openttd_rust_script_station_cargo_planned(&GetRustScriptHostServices(), station_id.base(), true, from_station_id.base(), true, via_station_id.base(), cargo_type); }
 
 	/**
 	 * Check whether the given cargo at the given station a rating.
@@ -178,7 +179,7 @@ public:
 	 * @pre IsValidCargo(cargo_type).
 	 * @return True if the cargo has a rating, otherwise false.
 	 */
-	static bool HasCargoRating(StationID station_id, CargoType cargo_type);
+	static bool HasCargoRating(StationID station_id, CargoType cargo_type) { return openttd_rust_script_station_has_cargo_rating(&GetRustScriptHostServices(), station_id.base(), cargo_type) != 0; }
 
 	/**
 	 * See how high the rating is of a cargo on a station.
@@ -189,7 +190,7 @@ public:
 	 * @pre HasCargoRating(station_id, cargo_type).
 	 * @return The rating in percent of the cargo on the station.
 	 */
-	static SQInteger GetCargoRating(StationID station_id, CargoType cargo_type);
+	static SQInteger GetCargoRating(StationID station_id, CargoType cargo_type) { return openttd_rust_script_station_cargo_rating(&GetRustScriptHostServices(), station_id.base(), cargo_type); }
 
 	/**
 	 * Get the coverage radius of this type of station.
@@ -198,7 +199,7 @@ public:
 	 * @return The radius in tiles.
 	 * @note Coverage radius of airports needs to be requested via ScriptAirport::GetAirportCoverageRadius(), as it requires AirportType.
 	 */
-	static SQInteger GetCoverageRadius(ScriptStation::StationType station_type);
+	static SQInteger GetCoverageRadius(ScriptStation::StationType station_type) { return openttd_rust_script_station_coverage_radius(&GetRustScriptHostServices(), station_type); }
 
 	/**
 	 * Get the coverage radius of this station.
@@ -206,7 +207,7 @@ public:
 	 * @pre IsValidStation(station_id).
 	 * @return The radius in tiles.
 	 */
-	static SQInteger GetStationCoverageRadius(StationID station_id);
+	static SQInteger GetStationCoverageRadius(StationID station_id) { return openttd_rust_script_station_station_coverage_radius(&GetRustScriptHostServices(), station_id.base()); }
 
 	/**
 	 * Get the manhattan distance from the tile to the ScriptStation::GetLocation()
@@ -216,7 +217,7 @@ public:
 	 * @pre IsValidStation(station_id).
 	 * @return The distance between station and tile.
 	 */
-	static SQInteger GetDistanceManhattanToTile(StationID station_id, TileIndex tile);
+	static SQInteger GetDistanceManhattanToTile(StationID station_id, TileIndex tile) { return openttd_rust_script_station_distance_manhattan(&GetRustScriptHostServices(), station_id.base(), tile.base()); }
 
 	/**
 	 * Get the square distance from the tile to the ScriptStation::GetLocation()
@@ -226,7 +227,7 @@ public:
 	 * @pre IsValidStation(station_id).
 	 * @return The distance between station and tile.
 	 */
-	static SQInteger GetDistanceSquareToTile(StationID station_id, TileIndex tile);
+	static SQInteger GetDistanceSquareToTile(StationID station_id, TileIndex tile) { return openttd_rust_script_station_distance_square(&GetRustScriptHostServices(), station_id.base(), tile.base()); }
 
 	/**
 	 * Find out if this station is within the rating influence of a town.
@@ -236,7 +237,7 @@ public:
 	 * @param town_id The town to check.
 	 * @return True if the tile is within the rating influence of the town.
 	 */
-	static bool IsWithinTownInfluence(StationID station_id, TownID town_id);
+	static bool IsWithinTownInfluence(StationID station_id, TownID town_id) { return openttd_rust_script_station_is_within_town_influence(&GetRustScriptHostServices(), station_id.base(), town_id.base()) != 0; }
 
 	/**
 	 * Check if any part of the station contains a station of the type
@@ -245,7 +246,7 @@ public:
 	 * @param station_type The StationType to look for.
 	 * @return True if the station has a station part of the type StationType.
 	 */
-	static bool HasStationType(StationID station_id, StationType station_type);
+	static bool HasStationType(StationID station_id, StationType station_type) { return openttd_rust_script_station_has_station_type(&GetRustScriptHostServices(), station_id.base(), station_type) != 0; }
 
 	/**
 	 * Check if any part of the station contains a station of the type
@@ -254,7 +255,7 @@ public:
 	 * @param road_type The RoadType to look for.
 	 * @return True if the station has a station part of the type RoadType.
 	 */
-	static bool HasRoadType(StationID station_id, ScriptRoad::RoadType road_type);
+	static bool HasRoadType(StationID station_id, ScriptRoad::RoadType road_type) { return openttd_rust_script_station_has_road_type(&GetRustScriptHostServices(), station_id.base(), static_cast<int32_t>(road_type)) != 0; }
 
 	/**
 	 * Get the town that was nearest to the given station when the station was built.
@@ -266,7 +267,7 @@ public:
 	 *  'walked' to the other end of the map will still return the same town. Also,
 	 *  towns grow, towns change. So don't depend on this value too much.
 	 */
-	static TownID GetNearestTown(StationID station_id);
+	static TownID GetNearestTown(StationID station_id) { return TownID(openttd_rust_script_station_nearest_town(&GetRustScriptHostServices(), station_id.base())); }
 
 	/**
 	 * Get the open/closed state of an airport.
@@ -275,7 +276,7 @@ public:
 	 * @pre HasStationType(station_id, STATION_AIRPORT).
 	 * @return True if the airport is currently closed to incoming traffic.
 	 */
-	static bool IsAirportClosed(StationID station_id);
+	static bool IsAirportClosed(StationID station_id) { return openttd_rust_script_station_is_airport_closed(&GetRustScriptHostServices(), station_id.base()) != 0; }
 
 	/**
 	 * Toggle the open/closed state of an airport.
@@ -286,20 +287,6 @@ public:
 	 * @return True if the state was toggled successfully.
 	 */
 	static bool OpenCloseAirport(StationID station_id);
-
-private:
-	template <bool Tfrom, bool Tvia>
-	static bool IsCargoRequestValid(StationID station_id, StationID from_station_id,
-			StationID via_station_id, CargoType cargo_type);
-
-	template <bool Tfrom, bool Tvia>
-	static SQInteger CountCargoWaiting(StationID station_id, StationID from_station_id,
-			StationID via_station_id, CargoType cargo_type);
-
-	template <bool Tfrom, bool Tvia>
-	static SQInteger CountCargoPlanned(StationID station_id, StationID from_station_id,
-			StationID via_station_id, CargoType cargo_type);
-
 };
 
 DECLARE_ENUM_AS_BIT_SET(ScriptStation::StationType)

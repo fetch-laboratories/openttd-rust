@@ -689,3 +689,6 @@ pub(crate) fn get_speed_limit_with_road(
     /* if min speed was requested, return it: no caller requests it */
     max_speed
 }
+
+#[cfg(test)]
+mod tests;

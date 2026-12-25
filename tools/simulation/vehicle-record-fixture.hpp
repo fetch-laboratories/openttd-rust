@@ -17,7 +17,6 @@
 #ifdef WITH_RUST
 #include "rust/owned_bytes.h"
 #define FIXTURE_FIELD(v, field) ((v)->Record().field)
-#define FIXTURE_CACHE(v, field) ((v)->Record().field)
 #define FIXTURE_CONSIST(v, field) ((v)->Record().consist->field)
 #define FIXTURE_GET(v, Name, field) ((v)->Get##Name())
 #define FIXTURE_SET(v, Name, field, value) ((v)->Set##Name(value))
@@ -28,7 +27,7 @@ inline void FixtureSetNext(Vehicle *v, Vehicle *next) { openttd_rust_vehicle_set
 #define FIXTURE_AIRPORT_AREA(st) GetStationAirportArea(st)
 #define FIXTURE_AIRPORT_SPEC(st) GetStationAirportSpec(st)
 #define FIXTURE_HANGAR_TILE(st, num) GetStationHangarTile(st, num)
-#define FIXTURE_NUM_HANGARS(st) GetStationNumHangars(st)
+#define FIXTURE_NUM_HANGARS(st) openttd_rust_station_airport_get_num_hangars(&(st)->Record())
 #define FIXTURE_CONVERT_STATE(st, cargo) openttd_rust_goods_convert_state(FIXTURE_FIELD(st, goods)[cargo].status.base())
 /* A station's name, packets, flows, loading queue, catchment and nearby industries, which the candidate has as views. */
 #define FIXTURE_NAME(st) RustBytesView(FIXTURE_FIELD(st, name))
@@ -41,6 +40,7 @@ inline void FixtureSetNext(Vehicle *v, Vehicle *next) { openttd_rust_vehicle_set
 #define FIXTURE_LOADING_VEHICLES(st) GetStationLoadingVehicles(st)
 #define FIXTURE_PUSH_LOADING_VEHICLE(st, v) openttd_rust_station_queue_push((st)->record, (v)->record)
 #define FIXTURE_CATCHMENT_TILES(st) GetStationCatchmentTiles(st)
+#define FIXTURE_CATCHMENT_RADIUS(st) openttd_rust_station_catchment_radius((st)->record, &GetRustStationCatchmentServices())
 #define FIXTURE_INDUSTRIES_NEAR(st) GetStationIndustriesNear(st)
 /** A typed value as the candidate record stores it. */
 template <typename T>
@@ -54,7 +54,6 @@ constexpr auto FixtureRaw(T value)
 }
 #else
 #define FIXTURE_FIELD(v, field) ((v)->field)
-#define FIXTURE_CACHE(v, field) ((v)->vcache.field)
 #define FIXTURE_CONSIST(v, field) ((v)->field)
 #define FIXTURE_GET(v, Name, field) ((v)->field)
 #define FIXTURE_SET(v, Name, field, value) ((v)->field = (value))
@@ -75,6 +74,7 @@ constexpr auto FixtureRaw(T value)
 #define FIXTURE_LOADING_VEHICLES(st) ((st)->loading_vehicles)
 #define FIXTURE_PUSH_LOADING_VEHICLE(st, v) ((st)->loading_vehicles.push_back(v))
 #define FIXTURE_CATCHMENT_TILES(st) ((st)->catchment_tiles)
+#define FIXTURE_CATCHMENT_RADIUS(st) ((st)->GetCatchmentRadius())
 #define FIXTURE_INDUSTRIES_NEAR(st) ((st)->industries_near)
 template <typename T>
 constexpr T FixtureRaw(T value)

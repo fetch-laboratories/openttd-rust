@@ -54,6 +54,9 @@ KEPT = {
 }
 # A run without report.json touched this recently may still be running.
 RUNNING_SECONDS = 12 * 3600
+# An unfinished T3 task's checkout touched this recently is kept: its agent may be
+# between commands, holding no cwd.
+TASK_ACTIVE_SECONDS = 4 * 3600
 # A kept worktree's build-rust is reclaimed once its activity is this old (#824).
 IDLE_HOURS = 2.0
 BUILD = "build-rust"
@@ -613,7 +616,7 @@ def activity(tree: Path) -> float | None:
 
 def recently_active(tree: Path) -> bool:
     newest = activity(tree)
-    return newest is not None and time.time() - newest < RUNNING_SECONDS
+    return newest is not None and time.time() - newest < TASK_ACTIVE_SECONDS
 
 
 def worktree_refusal(
@@ -622,7 +625,7 @@ def worktree_refusal(
     if refusal := retained_refusal(main, path, references) or cwd_refusal(path):
         return refusal
     if not completed and ".t3/worktrees/" in path.as_posix() and recently_active(path):
-        return f"T3 task active within {RUNNING_SECONDS // 3600} hours"
+        return f"T3 task active within {TASK_ACTIVE_SECONDS // 3600} hours"
     return None
 
 

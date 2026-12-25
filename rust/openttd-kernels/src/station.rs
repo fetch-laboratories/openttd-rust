@@ -407,7 +407,6 @@ pub struct CatchmentServices {
     pub station: *const crate::station_service::World,
     /// `MoveGoodsToStation`'s vehicle visit services.
     pub visits: *const crate::vehicle::visits::Services,
-    pub modified_catchment: extern "C" fn() -> bool,
     pub spread: extern "C" fn() -> u8,
 }
 
@@ -460,10 +459,6 @@ impl<'a> Ctx<'a> {
         // SAFETY: The shared table returns the live immutable catchment table.
         unsafe { Self::new((s.station_catchment)()) }
     }
-    /// `GetTownIndex`.
-    fn town_index(&self, tile: TileIndex) -> TownID {
-        TownID::from_base((self.s.town_index)(tile.base()))
-    }
 }
 
 /// `GetTileCatchmentRadius`: get the catchment size of an individual station
@@ -476,7 +471,7 @@ fn tile_catchment_radius(
 ) -> u32 {
     native_assert!(world.is_tile_type(tile, TileType::MP_STATION));
     let kind = world.get_station_type(tile);
-    if (c.c.modified_catchment)() {
+    if c.s.settings().modified_catchment() {
         match kind {
             StationType::Rail => CA_TRAIN,
             StationType::Oilrig => CA_UNMODIFIED,
@@ -512,7 +507,7 @@ pub(crate) fn catchment_radius(st: *mut BaseStation, c: &Ctx<'_>) -> u32 {
     };
     let has_airport = || Airport::tile(st) != TileIndex::INVALID_TILE;
     let mut ret = CA_NONE;
-    if (c.c.modified_catchment)() {
+    if c.s.settings().modified_catchment() {
         if has_stops(RoadStopType::Bus) {
             ret = ret.max(CA_BUS);
         }
@@ -637,7 +632,7 @@ pub(crate) fn remove_from_all_nearby_lists(st: *mut BaseStation, c: &Ctx<'_>) {
     for tile in area.tiles(c.map) {
         let kind = world.kind(tile);
         if kind == TileType::MP_HOUSE {
-            flat_insert(&mut towns, c.town_index(tile));
+            flat_insert(&mut towns, world.get_town_index(tile));
         } else if kind == TileType::MP_INDUSTRY {
             flat_insert(&mut industries, world.get_industry_index(tile));
         }
@@ -662,7 +657,7 @@ pub(crate) unsafe fn catchment_covers_town(st: *mut BaseStation, t: TownID, c: &
     let world = crate::map_func::World::new(c.s);
     while it.tile() != TileIndex::INVALID_TILE {
         let tile = it.tile();
-        if world.is_tile_type(tile, TileType::MP_HOUSE) && c.town_index(tile) == t {
+        if world.is_tile_type(tile, TileType::MP_HOUSE) && world.get_town_index(tile) == t {
             return true;
         }
         unsafe { it.advance(bitmap, c.map) };
@@ -815,7 +810,7 @@ pub(crate) fn for_all_stations_around_tiles(
     let mut seen = Vec::new();
     /* Scan an area around the building covering the maximum possible station
      * to find the possible nearby stations. */
-    let max_c = if (c.c.modified_catchment)() {
+    let max_c = if c.s.settings().modified_catchment() {
         u32::from(MAX_CATCHMENT)
     } else {
         CA_UNMODIFIED
@@ -1009,6 +1004,14 @@ pub(crate) unsafe fn get_acceptance_around_station(
         unsafe { it.advance(bitmap, c.map) };
     }
     acceptance
+}
+/// `st->catchment_tiles.tile == INVALID_TILE`: whether the station has no catchment.
+/// # Safety
+/// `st` is a live station.
+#[expect(unsafe_code, reason = "a field-sized load of the live catchment")]
+pub(crate) unsafe fn catchment_is_empty(st: *mut BaseStation) -> bool {
+    // SAFETY: The caller's contract.
+    unsafe { (*catchment(st)).tiles.area.tile == TileIndex::INVALID_TILE }
 }
 /// Visit each tile of a live catchment by explicit bitmap iteration.
 /// # Safety
@@ -1216,7 +1219,6 @@ crate::abi::layouts! {
         town,
         station,
         visits,
-        modified_catchment,
         spread,
     };
 }

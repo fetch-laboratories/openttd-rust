@@ -1,0 +1,262 @@
+/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
+//! `survey.cpp`: functions to survey the current game, for the crash log and the network
+//! survey. Here are the bodies whose state is in Rust; `survey.cpp` keeps the others.
+//!
+//! Contract: every entry runs under the game-state mutex or in the crash handler, on a live
+//! null value that nothing else accesses.
+//!
+//! In the crash handler the state may be damaged, and reading it can crash again. On Unix a
+//! `longjmp` then leaves the entry. So an entry takes no lock, and what it holds while it
+//! reads the state is memory alone, which the jump loses. On Windows the native handler catches the second crash,
+//! but not a panic, which would lose the whole log: arithmetic on the state wraps, as in the
+//! original, and nothing indexes by it with a check of its own.
+
+use crate::company::CompanyRef;
+use crate::company_base::CompanyInfrastructure;
+use crate::json::Value;
+use crate::math::{ceil, ceil_div};
+use crate::newgrf_config::{GRFConfig, GRFConfigFlag, GRFPalette, GRFStatus};
+use crate::raw_field::read_field;
+use crate::script_info::Info;
+use crate::timer_game_common::{self as clock, ClockServices};
+use crate::vehicle_type::VehicleType;
+use crate::{timer_game_calendar, timer_game_economy};
+
+/// `_vehicle_type_to_string`: lookup table to convert a `VehicleType` to a string.
+const VEHICLE_TYPE_TO_STRING: [(VehicleType, &str); 4] = [
+    (VehicleType::VEH_TRAIN, "train"),
+    (VehicleType::VEH_ROAD, "roadveh"),
+    (VehicleType::VEH_SHIP, "ship"),
+    (VehicleType::VEH_AIRCRAFT, "aircraft"),
+];
+
+/// The JSON text of a `GRFStatus`; a value outside the enumeration has the first one's.
+const fn grf_status_to_string(status: GRFStatus) -> &'static str {
+    match status {
+        GRFStatus::GCS_DISABLED => "disabled",
+        GRFStatus::GCS_NOT_FOUND => "not found",
+        GRFStatus::GCS_INITIALISED => "initialised",
+        GRFStatus::GCS_ACTIVATED => "activated",
+        _ => "unknown",
+    }
+}
+
+/// `fmt::format("{}.{}", info->GetName(), info->GetVersion())` of a live info.
+#[expect(unsafe_code, reason = "reads the live info in place")]
+fn script_name(info: *const Info) -> Value {
+    let version = read_field!(info, version);
+    // SAFETY: The module's contract; the borrow ends with the statement.
+    let mut name = unsafe { &(*info).name }.to_vec();
+    name.extend_from_slice(format!(".{version}").as_bytes());
+    Value::String(name)
+}
+
+/// `SurveyCompanies`: convert company information to JSON.
+fn survey_companies(survey: &mut Value, services: &ClockServices) {
+    for c in crate::company_base::iterate(services.shared(), 0) {
+        let c = CompanyRef(c);
+        let index = c.index();
+        let info = crate::ai::get_info(index);
+        if let Some(company) = survey.member(index.base().to_string().as_bytes()) {
+            survey_company(company, c, info);
+        }
+    }
+}
+
+/// The body of `SurveyCompanies`' loop: one company, whose AI has `info` if it has an AI.
+#[expect(unsafe_code, reason = "reads the live company in place")]
+fn survey_company(company: &mut Value, c: CompanyRef, info: *const Info) {
+    if info.is_null() {
+        company.set("type", "human".into());
+    } else {
+        company.set("type", "ai".into());
+        company.set("script", script_name(info));
+    }
+
+    if let Some(vehicles) = company.member(b"vehicles") {
+        for (r#type, name) in VEHICLE_TYPE_TO_STRING {
+            let amount = crate::company::num_vehicle(c, r#type);
+            vehicles.set(name, u32::from(amount).into());
+        }
+    }
+
+    if let Some(infrastructure) = company.member(b"infrastructure") {
+        let counts: *const CompanyInfrastructure = c.infrastructure();
+        // SAFETY: The module's contract: the company is live and serialized.
+        let (road, tram, rail) = unsafe {
+            (
+                CompanyInfrastructure::get_road_total(counts),
+                CompanyInfrastructure::get_tram_total(counts),
+                CompanyInfrastructure::get_rail_total(counts),
+            )
+        };
+        infrastructure.set("road", road.into());
+        infrastructure.set("tram", tram.into());
+        infrastructure.set("rail", rail.into());
+        infrastructure.set("signal", read_field!(counts, signal).into());
+        infrastructure.set("water", read_field!(counts, water).into());
+        infrastructure.set("station", read_field!(counts, station).into());
+        infrastructure.set("airport", read_field!(counts, airport).into());
+    }
+}
+
+/// `SurveyTimers`: convert timer information to JSON.
+fn survey_timers(survey: &mut Value, services: &ClockServices) {
+    let ticks = (services.shared().tick_counter)();
+    survey.set("ticks", Value::NumberUnsigned(ticks));
+
+    let ymd = timer_game_economy::convert_date_to_ymd(services, clock::economy_date());
+    let fract = clock::economy_date_fract();
+    let economy = format_date(ymd.year.base(), ymd.month, ymd.day, fract);
+    survey.set("economy", economy.into());
+
+    let ymd = timer_game_calendar::convert_date_to_ymd(clock::calendar_date());
+    let fract = clock::calendar_date_fract();
+    let calendar = format_date(ymd.year.base(), ymd.month, ymd.day, fract);
+    survey.set("calendar", calendar.into());
+}
+
+/// The format of both dates of `SurveyTimers`.
+fn format_date(year: i32, month: clock::Month, day: clock::Day, fract: clock::DateFract) -> String {
+    let month = i32::from(month) + 1;
+    format!("{year:04}-{month:02}-{day:02} ({fract})")
+}
+
+/// `SurveyGrfs`: convert GRF information to JSON.
+#[expect(unsafe_code, reason = "reads the live configs in place")]
+fn survey_grfs(survey: &mut Value) {
+    // SAFETY: The module's contract: the list and its configs are live and nothing here
+    // changes them.
+    for &c in unsafe { &*crate::newgrf_config::grfconfig() } {
+        // SAFETY: As above.
+        survey_grf(survey, unsafe { &*c });
+    }
+}
+
+/// The body of `SurveyGrfs`' loop: one config.
+fn survey_grf(survey: &mut Value, c: &GRFConfig) {
+    let grfid = c.ident.grfid.swap_bytes();
+    let Some(grf) = survey.member(format!("{grfid:08x}").as_bytes()) else {
+        return;
+    };
+
+    let md5sum = crate::byte_strings::array_as_hex(&c.ident.md5sum);
+    grf.set("md5sum", Value::String(md5sum));
+    grf.set("status", grf_status_to_string(c.status).into());
+
+    let palette = |mask: GRFPalette| GRFPalette::from_underlying(c.palette & mask.to_underlying());
+    match palette(GRFPalette::GRFP_GRF_MASK) {
+        GRFPalette::GRFP_GRF_UNSET => grf.set("palette", "unset".into()),
+        GRFPalette::GRFP_GRF_DOS => grf.set("palette", "dos".into()),
+        GRFPalette::GRFP_GRF_WINDOWS => grf.set("palette", "windows".into()),
+        GRFPalette::GRFP_GRF_ANY => grf.set("palette", "any".into()),
+        _ => {}
+    }
+    match palette(GRFPalette::GRFP_BLT_MASK) {
+        GRFPalette::GRFP_BLT_UNSET => grf.set("blitter", "unset".into()),
+        GRFPalette::GRFP_BLT_32BPP => grf.set("blitter", "32bpp".into()),
+        _ => {}
+    }
+
+    let is_static = c.flags.test(GRFConfigFlag::Static);
+    grf.set("is_static", Value::Boolean(is_static));
+    let parameters = c.param.iter().map(|&value| value.into()).collect();
+    grf.set("parameters", Value::Array(parameters));
+}
+
+/// `SurveyGameScript`: convert game-script information to JSON.
+fn survey_game_script(survey: &mut Value) {
+    let info = crate::game::get_info();
+    if info.is_null() {
+        return;
+    }
+
+    *survey = script_name(info);
+}
+
+/// `SurveyMemoryToText`: change the bytes of memory into a textual version rounded up to the
+/// biggest unit.
+///
+/// For example, 16751108096 would become 16 GiB.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "CeilDiv takes a uint, and so the original loses the high bits of the KiB too"
+)]
+fn survey_memory_to_text(memory: u64) -> String {
+    let memory = memory / 1024; // KiB
+    let memory = ceil_div(memory as u32, 1024); // MiB
+
+    // Anything above 512 MiB we represent in GiB.
+    if memory > 512 {
+        return format!("{} GiB", ceil_div(memory, 1024));
+    }
+
+    // Anything above 64 MiB we represent in a multiplier of 128 MiB.
+    if memory > 64 {
+        return format!("{} MiB", ceil(memory, 128));
+    }
+
+    // Anything else in a multiplier of 4 MiB.
+    format!("{} MiB", ceil(memory, 4))
+}
+
+/// `SurveyCompanies`.
+///
+/// # Safety
+/// The module's contract.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export over a live value")]
+pub unsafe extern "C" fn openttd_rust_survey_companies(
+    survey: *mut Value,
+    services: &ClockServices,
+) {
+    // SAFETY: The module's contract.
+    survey_companies(unsafe { &mut *survey }, services);
+}
+
+/// `SurveyGameScript`.
+///
+/// # Safety
+/// The module's contract.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export over a live value")]
+pub unsafe extern "C" fn openttd_rust_survey_game_script(survey: *mut Value) {
+    // SAFETY: The module's contract.
+    survey_game_script(unsafe { &mut *survey });
+}
+
+/// `SurveyGrfs`.
+///
+/// # Safety
+/// The module's contract.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export over a live value")]
+pub unsafe extern "C" fn openttd_rust_survey_grfs(survey: *mut Value) {
+    // SAFETY: The module's contract.
+    survey_grfs(unsafe { &mut *survey });
+}
+
+/// Assign `SurveyMemoryToText(memory)`.
+///
+/// # Safety
+/// The module's contract.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export over a live value")]
+pub unsafe extern "C" fn openttd_rust_survey_memory_to_text(survey: *mut Value, memory: u64) {
+    // SAFETY: The module's contract.
+    unsafe { *survey = survey_memory_to_text(memory).into() };
+}
+
+/// `SurveyTimers`.
+///
+/// # Safety
+/// The module's contract.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export over a live value")]
+pub unsafe extern "C" fn openttd_rust_survey_timers(survey: *mut Value, services: &ClockServices) {
+    // SAFETY: The module's contract.
+    survey_timers(unsafe { &mut *survey }, services);
+}
+
+#[cfg(test)]
+mod tests;

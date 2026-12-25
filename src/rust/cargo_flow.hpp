@@ -66,10 +66,9 @@ public:
 	const SharesView *GetShares() const { return &this->view; }
 };
 
-/** A view of the flows a goods entry's data holds. The owned form is for script-list-comparison.cpp alone and goes with it (#1345). */
+/** A view of the flows a goods entry's data holds. */
 class FlowStatMap {
 	OpenTTDCargoFlowMap *state;
-	bool owned;
 public:
 	class iterator {
 		friend class FlowStatMap;
@@ -100,11 +99,9 @@ public:
 		}
 	};
 	using const_iterator = iterator;
-	explicit FlowStatMap(OpenTTDCargoFlowMap *state) : state(state), owned(false) {}
-	FlowStatMap() : state(openttd_rust_flow_map_new()), owned(true) {}
+	explicit FlowStatMap(OpenTTDCargoFlowMap *state) : state(state) {}
 	FlowStatMap(const FlowStatMap &other) = delete;
 	FlowStatMap &operator=(const FlowStatMap &other) = delete;
-	~FlowStatMap() { if (this->owned) openttd_rust_flow_map_destroy(this->state); }
 	OpenTTDCargoFlowMap *RustState() const { return this->state; }
 	iterator begin() const { return {this->state, openttd_rust_flow_map_begin(this->state)}; }
 	iterator end() const { return {this->state, {nullptr, 0, 0}}; }
@@ -117,7 +114,5 @@ public:
 	}
 	uint GetFlow() const { return openttd_rust_flow_map_get_flow(this->state); }
 	uint GetFlowVia(StationID via) const { return openttd_rust_flow_map_get_flow_via(this->state, via.base()); }
-	uint GetFlowFrom(StationID from) const { return openttd_rust_flow_map_get_flow_from(this->state, from.base()); }
-	uint GetFlowFromVia(StationID from, StationID via) const { return openttd_rust_flow_map_get_flow_from_via(this->state, from.base(), via.base()); }
 };
 #endif /* RUST_CARGO_FLOW_HPP */

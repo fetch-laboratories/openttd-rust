@@ -3,7 +3,6 @@
 #include "service_table_check.hpp"
 #include "command_services.h"
 #include "services_station.h"
-#include "services_industry.h"
 #include "environment_services.h"
 #include "network_frame_ffi.h"
 #include "engine_loading_ffi.h"
@@ -75,6 +74,7 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.publish_old_settings = []() noexcept { _old_vds = _settings_client.company.vehicle; },
 		.publish_settings = []() noexcept { _settings_game = _settings_newgame; },
 		.rail_gui = []() noexcept { InitializeRailGUI(); },
+		.reinit_gui_after_toggle_elrail = [](bool disable) noexcept { ReinitGuiAfterToggleElrail(disable); },
 		.remote_messages = []() noexcept { DebugSendRemoteMessages(); },
 		.reset_file_mode = []() noexcept { _file_to_saveload.SetMode(FIOS_TYPE_INVALID, SLO_INVALID); },
 		.reset_session_stats = []() noexcept { _game_session_stats.start_time = std::chrono::steady_clock::now(); _game_session_stats.savegame_size = std::nullopt; },
@@ -88,7 +88,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		},
 		.set_company_settings = [](CompanySettings *settings) noexcept { *settings = _settings_client.company; },
 		.set_sound_ini_set = []() noexcept { BaseSounds::ini_set = BaseSounds::GetUsedSet()->name; },
-		.settings_elrail = [](bool value) noexcept { SettingsDisableElrail(value); },
 		.social_callbacks = []() noexcept { SocialIntegration::RunCallbacks(); },
 		.social_mode = [](GameMode mode) noexcept { UpdateSocialIntegration(mode); },
 		.sound = []() noexcept { SoundDriver::GetInstance()->MainLoop(); },

@@ -28,14 +28,6 @@
 static RustRecordPoolBase _group_pool_base(PoolType::Normal, openttd_rust_group_pool());
 
 /**
- * Update children list for each group.
- */
-void UpdateGroupChildren()
-{
-	openttd_rust_fleet_update_children();
-}
-
-/**
  * Create a new vehicle group.
  * @param flags type of operation
  * @param vt vehicle type
@@ -205,18 +197,6 @@ uint GetGroupNumVehicleMinAge(CompanyID company, GroupID id_g, VehicleType type)
 Money GetGroupProfitLastYearMinAge(CompanyID company, GroupID id_g, VehicleType type)
 {
 	return openttd_rust_fleet_sum_profit(&FleetGroupServices(), company.base(), id_g.base(), type);
-}
-
-
-/**
- * Test if GroupID group is a descendant of (or is) GroupID search
- * @param search The GroupID to search in
- * @param group The GroupID to search for
- * @return True iff group is search or a descendant of search
- */
-bool GroupIsInGroup(GroupID search, GroupID group)
-{
-	return openttd_rust_fleet_contains(search.base(), group.base());
 }
 
 #include "rust/service_table_check.hpp"

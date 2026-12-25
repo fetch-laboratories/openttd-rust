@@ -62,7 +62,6 @@
 #include "rust/environment_services.h"
 #include "rust/presentation_services.h"
 #include "rust/newgrf_storage_ffi.h"
-#include "rust/services_map.h"
 #include "rust/service_table_check.hpp"
 #include "rust/town_data_table.h"
 #include "abi-visit-OpenTTDTownDataServices.hpp"
@@ -89,7 +88,7 @@ struct OpenTTDWorldFrame {
 	std::optional<RustWorldObjectScratch> objects;
 	std::optional<OpenTTDSessionFrame> session;
 };
-/* The Game Script core's frames, completion callbacks, sprite loading, InitializeGame,
+/* The Game Script core's frames, completion callbacks, InitializeGame,
 	* mode switching and SaveOrLoad may throw. Their native frames outlive Rust. */
 template <typename F>
 static bool WorldException(OpenTTDWorldFrame *frame, F &&operation) noexcept
@@ -123,6 +122,7 @@ const OpenTTDWorldServices &GetRustWorldServices() noexcept
 		.exit_game = RustExitGame,
 		.hide_windows = []() noexcept { HideVitalWindows(); },
 		.interactive_random = []() noexcept { return InteractiveRandom(); },
+		.load_sprites = []() noexcept { GfxLoadSprites(); },
 		.modal = RustHasModalProgress,
 		.place_cursor = []() noexcept { SetObjectToPlace(SPR_CURSOR_ZZZ, PAL_NONE, HT_NONE, WC_MAIN_WINDOW, 0); },
 		.prepare_progress = []() noexcept { PrepareGenerateWorldProgress(); },
@@ -151,7 +151,6 @@ const OpenTTDWorldServices &GetRustWorldServices() noexcept
 		.initialize = [](OpenTTDWorldSetupFrame *f, uint32_t x, uint32_t y, bool reset) noexcept { try { InitializeGame(x, y, true, reset); } catch (...) { f->cancellation = std::current_exception(); return false; } return true; },
 		.landscape_begin = [](OpenTTDWorldFrame *f) noexcept { auto &c = f->landscape.emplace(); return OpenTTDWorldLandscape{&c.frame, &c.heightmap.view}; },
 		.landscape_end = [](OpenTTDWorldFrame *f) noexcept { f->cancellation = f->landscape->frame.cancellation; f->landscape.reset(); return !f->cancellation; },
-		.load_sprites = [](OpenTTDWorldSetupFrame *f) noexcept { try { GfxLoadSprites(); } catch (...) { f->cancellation = std::current_exception(); return false; } return true; },
 		.object_begin = [](OpenTTDWorldFrame *f) noexcept { auto &o = f->objects.emplace(); return OpenTTDWorldObject{RustCommandCost(&o.out), RustCommandCost(&o.tmp), RustCommandCost(&o.aux)}; },
 		.object_end = [](OpenTTDWorldFrame *f) noexcept { f->objects.reset(); },
 		.restore_company = [](OpenTTDWorldFrame *f) noexcept { f->company->Restore(); },

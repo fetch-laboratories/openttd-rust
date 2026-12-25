@@ -15,6 +15,7 @@
 #include "viewport_func.h"
 #include "viewport_kdtree.h"
 #include "command_func.h"
+#include "depot_func.h"
 #include "town.h"
 #include "news_func.h"
 #include "train.h"
@@ -25,9 +26,7 @@
 #include "newgrf_debug.h"
 #include "newgrf_station.h"
 #include "newgrf_canal.h" /* For the buoy */
-#include "pathfinder/yapf/yapf_cache.h"
 #include "road_internal.h" /* For drawing catenary/checking road removal */
-#include "autoslope.h"
 #include "water.h"
 #include "tilehighlight_func.h"
 #include "strings_func.h"
@@ -78,7 +77,6 @@
 #include <bitset>
 
 #include "rust/vehicle_services.h"
-#include "rust/services_map.h"
 #include "rust/services_station.h"
 #include "rust/services_cargo.h"
 #include "rust/settings_services.h"
@@ -88,11 +86,9 @@
 #include "rust/tile_owner_services.h"
 #include "rust/command_services.h"
 #include "rust/presentation_services.h"
-#include "rust/tile_animation_services.h"
 #include "rust/settings_services.h"
 #include "rust/environment_services.h"
 #include "rust/environment_table.h"
-#include "rust/services_water.h"
 #include "rust/company_services.h"
 #include "rust/services_road.h"
 #include "rust/vehicle_visits_ffi.h"
@@ -390,19 +386,6 @@ CommandCost CmdRemoveFromRoadWaypoint(DoCommandFlags flags, TileIndex start, Til
 	CommandCost cost, ret, error;
 	openttd_rust_station_remove_from_road_waypoint(&GetRustStationCommandServices(), RustCommandCost(&cost), RustCommandCost(&ret), RustCommandCost(&error), flags.base(), start.base(), end.base());
 	return cost;
-}
-
-/**
- * Get a possible noise reduction factor based on distance from town center.
- * The further you get, the less noise you generate.
- * So all those folks at city council can now happily slee...  work in their offices
- * @param as airport information
- * @param distance minimum distance between town and airport
- * @return the noise that will be generated, according to distance
- */
-uint8_t GetAirportNoiseLevelForDistance(const AirportSpec *as, uint distance)
-{
-	return openttd_rust_station_airport_noise(&GetRustStationCommandServices(), as, distance);
 }
 
 /**

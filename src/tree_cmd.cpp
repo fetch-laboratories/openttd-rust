@@ -77,17 +77,9 @@ static bool TreeProgress(Update update) noexcept
 static const OpenTTDTreeServices &TreeServices() noexcept
 {
 	static const OpenTTDTreeServices services{
-		.add_count = [](uint32_t tile, int32_t count) noexcept { AddTreeCount(TileIndex{tile}, count); },
-		.add_growth = [](uint32_t tile, int32_t growth) noexcept { AddTreeGrowth(TileIndex{tile}, growth); },
 		.cos = [](float v) noexcept { return cosf(v); },
-		.make_clear = RustMakeClearValue,
-		.make_tree = [](uint32_t tile, uint8_t type, uint32_t count, uint8_t growth, uint8_t ground, uint32_t density) noexcept {
-			MakeTree(TileIndex{tile}, static_cast<TreeType>(type), count, static_cast<TreeGrowthStage>(growth), static_cast<TreeGround>(ground), density);
-		},
 		.progress = []() noexcept { return TreeProgress([] { RustIncreaseGeneratingWorldProgress(GWP_TREE); }); },
 		.progress_total = [](uint32_t total) noexcept { return TreeProgress([total] { RustSetGeneratingWorldProgress(GWP_TREE, total); }); },
-		.set_ground_density = RustSetTreeGroundDensityValue,
-		.set_growth = [](uint32_t tile, uint8_t growth) noexcept { SetTreeGrowth(TileIndex{tile}, static_cast<TreeGrowthStage>(growth)); },
 		.sin = [](float v) noexcept { return sinf(v); },
 	};
 	return services;

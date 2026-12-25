@@ -85,7 +85,7 @@ class CrashLogWindows : public CrashLog {
 	/** Information about the encountered exception */
 	EXCEPTION_POINTERS *ep;
 
-	void SurveyCrash(nlohmann::json &survey) const override
+	void SurveyCrash(JsonRef survey) const override
 	{
 		survey["id"] = ep->ExceptionRecord->ExceptionCode;
 		if (exception_code_to_name.count(ep->ExceptionRecord->ExceptionCode) > 0) {
@@ -95,7 +95,7 @@ class CrashLogWindows : public CrashLog {
 		}
 	}
 
-	void SurveyStacktrace(nlohmann::json &survey) const override;
+	void SurveyStacktrace(JsonRef survey) const override;
 public:
 
 #ifdef WITH_UNOFFICIAL_BREAKPAD
@@ -176,7 +176,7 @@ public:
 static const uint MAX_SYMBOL_LEN = 512;
 static const uint MAX_FRAMES     = 64;
 
-/* virtual */ void CrashLogWindows::SurveyStacktrace(nlohmann::json &survey) const
+/* virtual */ void CrashLogWindows::SurveyStacktrace(JsonRef survey) const
 {
 	LibraryLoader dbghelp("dbghelp.dll");
 	struct ProcPtrs {
@@ -201,7 +201,7 @@ static const uint MAX_FRAMES     = 64;
 		dbghelp.GetFunction("SymGetLineFromAddr64"),
 	};
 
-	survey = nlohmann::json::array();
+	survey.SetArray();
 
 	/* Try to load the functions from the DLL, if that fails because of a too old dbghelp.dll, just skip it. */
 	if (!dbghelp.HasError()) {
@@ -253,7 +253,7 @@ static const uint MAX_FRAMES     = 64;
 				hCur, GetCurrentThread(), &frame, &ctx, nullptr, proc.pSymFunctionTableAccess64, proc.pSymGetModuleBase64, nullptr)) break;
 
 			if (frame.AddrPC.Offset == frame.AddrReturn.Offset) {
-				survey.push_back("<infinite loop>");
+				survey.Append() = "<infinite loop>";
 				break;
 			}
 
@@ -282,14 +282,14 @@ static const uint MAX_FRAMES     = 64;
 				}
 			}
 
-			survey.push_back(message);
+			survey.Append() = message;
 		}
 
 		proc.pSymCleanup(hCur);
 	}
 }
 #else
-/* virtual */ void CrashLogWindows::SurveyStacktrace(nlohmann::json &) const
+/* virtual */ void CrashLogWindows::SurveyStacktrace(JsonRef) const
 {
 	/* Not supported. */
 }
@@ -467,7 +467,7 @@ static INT_PTR CALLBACK CrashDialogFunc(HWND wnd, UINT msg, WPARAM wParam, LPARA
 {
 	switch (msg) {
 		case WM_INITDIALOG: {
-			std::string crashlog = CrashLogWindows::current->survey.dump(4);
+			std::string crashlog = CrashLogWindows::current->survey.Dump(4);
 			size_t crashlog_length = crashlog.size() + 1;
 			/* Reserve extra space for LF to CRLF conversion. */
 			crashlog_length += std::ranges::count(crashlog, '\n');

@@ -12,7 +12,6 @@ use crate::map_func::fixture::{TestMap, statics};
 use crate::order_type::{DestinationID, OrderListID};
 use crate::orders::{NativeOrderList, Order, OrderList, OrderListRef, openttd_rust_order_list_new};
 use crate::raw_field::write_field;
-use crate::station_type::StationType;
 use crate::test_kit::{TestPool, TestStations, leak};
 use crate::town::record::fixture::TestTowns;
 use crate::vehicle::VehicleRef;
@@ -46,34 +45,8 @@ extern "C" fn new_waypoint(tile: u32) -> *mut BaseStation {
     })
 }
 
-/// `MakeRailWaypoint` over the fixture map; the tile keeps its owner and rail type.
-extern "C" fn make_rail_waypoint(
-    tile: u32,
-    owner: u8,
-    index: u16,
-    axis: u8,
-    section: u8,
-    _: crate::rail_type::RailType,
-) {
-    let shared = Services {
-        map: statics(),
-        ..crate::test_tables::SHARED
-    };
-    let (w, t) = (World::new(&shared), TileIndex::from_base(tile));
-    assert_eq!(w.owner(t).base(), owner);
-    let _ = w
-        .types
-        .set_kind(t, TileType::MP_STATION.to_underlying() << 4);
-    let _ = w.types.set_m2(t, index);
-    let _ = w.types.set_m5(t, section + axis);
-    let _ = w
-        .types
-        .set_m6(t, StationType::RailWaypoint.to_underlying() << 3);
-}
-
 extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
     leak(crate::station_cmd::CommandServicesTable {
-        make_rail_waypoint,
         new_waypoint,
         ..crate::test_tables::STATION_COMMANDS
     })
@@ -114,6 +87,11 @@ impl Fixture {
         stations.add(StationID::from_base(0), |_| ());
         let shared = leak(Services {
             map: statics(),
+            // The waypoints lie on the map's playable northern edge.
+            settings: leak(crate::settings_type::SettingAddresses {
+                freeform_edges: leak(false),
+                ..crate::settings_type::SettingAddresses::NULL
+            }),
             sprite_groups: test_sprite_groups,
             station_catchment,
             station_commands,
@@ -217,8 +195,8 @@ fn old_rail_waypoints_become_waypoints() {
 
     assert_eq!(fixture.load(&[(10, 3), (11, 3)]).status, Ok(()));
     assert_eq!(
-        openttd_rust_move_waypoints_to_base_stations(fixture.shared, &orders),
-        0
+        move_waypoints_to_base_stations(fixture.shared, &orders),
+        Ok(())
     );
 
     let w = World::new(fixture.shared);
@@ -265,8 +243,8 @@ fn a_missing_tile_keeps_the_old_waypoints_and_a_missing_town_clears_them() {
     };
     assert_eq!(fixture.load(&[(10, 3), (11, 3)]).status, Ok(()));
     assert_eq!(
-        openttd_rust_move_waypoints_to_base_stations(fixture.shared, &orders),
-        2
+        move_waypoints_to_base_stations(fixture.shared, &orders),
+        Err(Failure::Corrupt(c"Waypoint with invalid tile"))
     );
     assert_eq!(with_old_waypoints(|list| list.len()), 2);
     openttd_rust_reset_old_waypoints();

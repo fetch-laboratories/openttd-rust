@@ -14,13 +14,13 @@
       "107 radius cases: every squared zone radius through table, arithmetic and unsigned extremes": [
         "rust:lib:town::policy_tests::radii_match_original_policy_corpus"
       ],
-      "14976 authority cases: both removal kinds and real spatial station entry, command status/error/parameter and validity/closest counts, nested test-mode precedence": [
+      "14976 authority cases: both removal kinds and real spatial station entry, command status/error/parameter and validity counts (not the oracle's closest count, which counted calls of GetTownIndex, a field read since #565 PR 2), nested test-mode precedence": [
         "rust:lib:town::policy_tests::authority_matches_original_policy_corpus"
       ],
       "36 transported-percent wrapping/clamping cases": [
         "rust:lib:town::policy_tests::percent_transported_matches_original_policy_corpus"
       ],
-      "1508 tunnel cases: four directions over obstruction and mountain lengths and populations, entrance and mountain slopes, disconnected start, continuation tile types, stops, depots and rail tunnels at both ends, invalid tiles, the crossing setting and road/tunnel test/execute failures, with the result, execute effects, RNG draws and the ordered road-type, road-build and tunnel-build calls": [
+      "1484 of the oracle's 1508 tunnel cases (the other 24 have slopes no corner heights can form, and are asserted to be those): four directions over obstruction and mountain lengths and populations, entrance and mountain slopes, disconnected start, continuation tile types, stops, depots and rail tunnels at both ends, invalid tiles, the crossing setting and road/tunnel test/execute failures, with the result, execute effects, RNG draws and the ordered road-type, road-build and tunnel-build calls": [
         "rust:lib:town::tunnel_tests::tunnel_growth_matches_original_fixture_matrix"
       ]
     }

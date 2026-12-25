@@ -58,7 +58,6 @@
 
 #include "table/strings.h"
 
-#include "rust/services_industry.h"
 #include "rust/station_loading_table.h"
 #include "rust/cargo_payment_table.h"
 #include "rust/services_cargo.h"
@@ -176,24 +175,6 @@ void ChangeOwnershipOfCompanyItems(Owner old_owner, Owner new_owner)
 	openttd_rust_company_change_ownership(&GetRustCompanyServices(), &ownership.view, old_owner.base(), new_owner.base());
 }
 
-
-/**
- * Add monthly inflation
- * @param check_year Shall the inflation get stopped after 170 years?
- * @return true if inflation is maxed and nothing was changed
- */
-bool AddInflation(bool check_year)
-{
-	return openttd_rust_economy_add_inflation(check_year);
-}
-
-/**
- * Computes all prices, payments and maximum loan.
- */
-void RecomputePrices()
-{
-	openttd_rust_economy_recompute_prices(&GetRustCompanyServices());
-}
 
 
 

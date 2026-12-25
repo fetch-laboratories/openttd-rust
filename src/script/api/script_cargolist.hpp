@@ -13,6 +13,7 @@
 #include "script_list.hpp"
 #include "../../industry_type.h"
 #include "../../station_type.h"
+#include "../../rust/script_company_ffi.h"
 
 /**
  * Creates a list of cargoes that can be produced in the current game.
@@ -21,7 +22,7 @@
  */
 class ScriptCargoList : public ScriptList {
 public:
-	ScriptCargoList();
+	ScriptCargoList() { openttd_rust_script_cargo_list(this->GetRustListOwner()); }
 };
 
 /**
@@ -36,7 +37,7 @@ public:
 	/**
 	 * @param industry_id The industry to get the list of cargoes it accepts from.
 	 */
-	ScriptCargoList_IndustryAccepting(IndustryID industry_id);
+	ScriptCargoList_IndustryAccepting(IndustryID industry_id) { openttd_rust_script_cargo_list_industry_accepting(this->GetRustListOwner(), industry_id.base()); }
 };
 
 /**
@@ -49,7 +50,7 @@ public:
 	/**
 	 * @param industry_id The industry to get the list of cargoes it produces from.
 	 */
-	ScriptCargoList_IndustryProducing(IndustryID industry_id);
+	ScriptCargoList_IndustryProducing(IndustryID industry_id) { openttd_rust_script_cargo_list_industry_producing(this->GetRustListOwner(), industry_id.base()); }
 };
 
 /**
@@ -62,7 +63,7 @@ public:
 	/**
 	 * @param station_id The station to get the list of cargoes it accepts from.
 	 */
-	ScriptCargoList_StationAccepting(StationID station_id);
+	ScriptCargoList_StationAccepting(StationID station_id) { openttd_rust_script_cargo_list_station_accepting(&GetRustScriptHostServices(), this->GetRustListOwner(), station_id.base()); }
 };
 
 #endif /* SCRIPT_CARGOLIST_HPP */

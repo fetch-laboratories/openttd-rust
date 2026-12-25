@@ -275,7 +275,6 @@ const OpenTTDRoadStopResolverServices &GetRoadStopResolverServices() noexcept
 	static_assert(CargoGRFFileProps::SG_DEFAULT_NA == NUM_CARGO + 2);
 	static const OpenTTDRoadStopResolverServices services{
 		.existing_town = [](ResolverObject *r) noexcept -> TownScopeResolver * { auto &town = static_cast<RoadStopResolverObject *>(r)->town_scope; return town.has_value() ? &*town : nullptr; },
-		.is_custom_road_stop_spec_index = RustCustomRoadStopSpecIndex,
 		.make_town = [](ResolverObject *r, Town *t, bool readonly) noexcept -> TownScopeResolver * { return &static_cast<RoadStopResolverObject *>(r)->town_scope.emplace(*r, t, readonly); },
 		.shared = &GetRustSharedServices(),
 	};

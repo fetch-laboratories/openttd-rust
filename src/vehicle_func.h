@@ -99,61 +99,10 @@ private:
 	Iterator start;
 };
 
-/**
- * Iterate over all vehicles near a given world coordinate.
- * @warning This only works for vehicles with proper Vehicle::Tile, so only ground vehicles outside wormholes.
- * @warning The order is non-deterministic. You have to make sure, that your processing is not order dependant.
- */
-class VehiclesNearTileXY {
-public:
-	/**
-	 * Forward iterator
-	 */
-	class Iterator {
-	public:
-		using value_type = Vehicle *;
-		using difference_type = std::ptrdiff_t;
-		using iterator_category = std::forward_iterator_tag;
-		using pointer = void;
-		using reference = void;
-
-		explicit Iterator(int32_t x, int32_t y, uint max_dist);
-
-		bool operator==(const Iterator &rhs) const { return this->Current() == rhs.Current(); }
-		bool operator==(const std::default_sentinel_t &) const { return this->Current() == nullptr; }
-
-		Vehicle *operator*() const { return this->Current(); }
-
-		Iterator &operator++()
-		{
-			this->Increment();
-			this->SkipFalseMatches();
-			return *this;
-		}
-
-		Iterator operator++(int)
-		{
-			Iterator result = *this;
-			++*this;
-			return result;
-		}
-	private:
-		OpenTTDVehicleNear cursor;
-		Vehicle *Current() const { return VehicleFromRecord(this->cursor.current_veh); }
-		void Increment();
-		void SkipFalseMatches() {}
-	};
-
-	explicit VehiclesNearTileXY(int32_t x, int32_t y, uint max_dist) : start(x, y, max_dist) {}
-	Iterator begin() const { return this->start; }
-	std::default_sentinel_t end() const { return std::default_sentinel_t(); }
-private:
-	Iterator start;
-};
-
 void VehicleLengthChanged(const Vehicle *u);
 
 void ResetVehicleHash();
+void ResetVehicleViewportHash();
 void ResetVehicleColourMap();
 
 uint8_t GetBestFittingSubType(Vehicle *v_from, Vehicle *v_for, CargoType dest_cargo_type);
@@ -161,7 +110,6 @@ uint8_t GetBestFittingSubType(Vehicle *v_from, Vehicle *v_for, CargoType dest_ca
 void ViewportAddVehicles(DrawPixelInfo *dpi);
 
 void ShowNewGrfVehicleError(EngineID engine, StringID part1, StringID part2, GRFBug bug_type, bool critical);
-CommandCost TunnelBridgeIsFree(TileIndex tile, TileIndex endtile, const Vehicle *ignore = nullptr);
 
 
 void VehicleEnterDepot(Vehicle *v);
