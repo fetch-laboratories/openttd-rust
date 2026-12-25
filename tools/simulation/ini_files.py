@@ -32,6 +32,9 @@ MASKED = re.compile(
     rb"|version_string) = .*$",
     re.MULTILINE,
 )
+VERSION_NUMBER = re.compile(rb"^(version_number) = ([0-9A-F]{8})$", re.MULTILINE)
+# The bit of `_openttd_newgrf_version` that only a build of a release tag sets.
+RELEASE_BIT = 1 << 19
 # A line of 2,500 bytes, which the reader takes in three parts: the later ones are items too.
 LONG = b"long = " + b"".join(b"%04d," % i for i in range(500)) + b"\n"
 # Lines in every form the reader knows, in groups the game does not use and so keeps.
@@ -199,6 +202,15 @@ def scenarios(_soak: bool) -> list[Scenario]:
     ]
 
 
+def shared(contents: bytes) -> bytes:
+    """A written file without what the two builds or two runs do not share."""
+
+    def without_release(line: re.Match[bytes]) -> bytes:
+        return b"%s = %08X" % (line[1], int(line[2], 16) & ~RELEASE_BIT)
+
+    return VERSION_NUMBER.sub(without_release, MASKED.sub(rb"\1 = <MASKED>", contents))
+
+
 @dataclass(frozen=True)
 class Observation:
     """What one start did: its exit, the reader's reports, and the files it leaves."""
@@ -236,8 +248,7 @@ def start(games: Games, role: str, run: Path) -> Observation:
     )
     output = completed.stderr.decode(errors="surrogateescape").splitlines()
     written = {
-        path.name: MASKED.sub(rb"\1 = <MASKED>", path.read_bytes())
-        for path in sorted(run.glob("*.cfg*"))
+        path.name: shared(path.read_bytes()) for path in sorted(run.glob("*.cfg*"))
     }
     reports = [line for line in output if "ini [" in line]
     return Observation(completed.returncode, reports, written)
