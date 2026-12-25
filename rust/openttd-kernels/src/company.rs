@@ -24,6 +24,7 @@ use crate::cargo_type::CargoType;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::COMPANY_MAX_LOAN_DEFAULT;
 use crate::company_base::CompanyPoolSource;
+use crate::company_func::{current_company, set_current_company};
 use crate::company_manager_face::{
     parse_company_manager_face_code, randomise_company_manager_face,
 };
@@ -218,21 +219,18 @@ pub(crate) unsafe fn record_delivery(owner: *mut Finances, cargo: CargoType, amo
     );
 }
 
-/// The finance services the money paths of other owners share.
-#[repr(C)]
-pub struct FinanceServices {
-    /// `_current_company = company`.
-    pub set_current_company: extern "C" fn(u8),
-    /// `_networking`.
-    pub networking: extern "C" fn() -> bool,
-    /// `InvalidateCompanyWindows(Company::Get(id))`, which reads only the company's index.
-    pub invalidate_company_windows: extern "C" fn(u8),
-    /// `&_company_pool.descriptor`: the company pool's descriptor, Rust's own record.
-    pub pool: *const *const crate::pool::PoolDescriptor,
-}
-
 crate::abi::service_table! {
     fn abi_service_table;
+    /// The finance services the money paths of other owners share.
+    "OpenTTDCompanyFinanceServices" ["company_finance"] => pub struct FinanceServices {
+        /// `InvalidateCompanyWindows(Company::Get(id))`, which reads only the company's index.
+        pub invalidate_company_windows: extern "C" fn(u8),
+        /// `_networking`.
+        pub networking: extern "C" fn() -> bool,
+        /// `&_company_pool.descriptor`: the company pool's descriptor, Rust's own record.
+        pub pool: *const *const crate::pool::PoolDescriptor = crate::test_tables::NO_COMPANIES,
+    }
+
     /// The tables and the native callees of the company bodies. Every service is a typed
     /// noexcept C++ call; environmental failures terminate inside it. Services that reenter or
     /// delete (`delete_*`, `allocate_company`) run after Rust has ended every raw field access
@@ -848,7 +846,7 @@ pub(crate) fn set_local_company(s: &Services, new_company: CompanyID) {
 
     // `_current_company = _local_company = new_company`.
     (s.shared.set_local_company_id)(new_company.base());
-    (s.finance.set_current_company)(new_company.base());
+    set_current_company(new_company);
 
     if switching_company {
         invalidate_window_classes_data(WindowClass::WC_COMPANY, 0, false);
@@ -967,18 +965,17 @@ pub(crate) unsafe fn subtract_money_from_any_company(
 }
 
 /// `SubtractMoneyFromCompany`: subtract money from the `_current_company`, if the company is
-/// valid. `shared` reads `_current_company`.
+/// valid.
 #[expect(
     unsafe_code,
     reason = "calls subtract_money_from_any_company with the live Finances record returned by the pool"
 )]
 pub(crate) fn subtract_money_from_company(
-    shared: &crate::services::Services,
     f: &FinanceServices,
     cost: i64,
     expenses_type: ExpensesType,
 ) {
-    let company = CompanyID::from_base((shared.current_company)());
+    let company = current_company();
     if let Some(c) = CompanyRef::get_if_valid(f, company) {
         // SAFETY: The pool returned the live record of `company`.
         unsafe { subtract_money_from_any_company(f, c.finances(), company, cost, expenses_type) };
@@ -991,12 +988,8 @@ pub(crate) fn subtract_money_from_company(
     unsafe_code,
     reason = "calls subtract_money_from_any_company with the live Finances record returned by the pool"
 )]
-pub(crate) fn subtract_money_from_company_cost(
-    shared: &crate::services::Services,
-    f: &FinanceServices,
-    cost: Cost<'_>,
-) {
-    let company = CompanyID::from_base((shared.current_company)());
+pub(crate) fn subtract_money_from_company_cost(f: &FinanceServices, cost: Cost<'_>) {
+    let company = current_company();
     if let Some(c) = CompanyRef::get_if_valid(f, company) {
         // `SubtractMoneyFromAnyCompany(Company *, const CommandCost &)`.
         let money = cost.get_cost();
@@ -1024,7 +1017,7 @@ pub(crate) fn get_available_money_for_command(
     shared: &crate::services::Services,
     f: &FinanceServices,
 ) -> i64 {
-    get_available_money(shared, f, CompanyID::from_base((shared.current_company)()))
+    get_available_money(shared, f, current_company())
 }
 
 /// `CheckCompanyHasMoney`: verify whether the company can pay the bill. `cost` is the money to
@@ -1051,7 +1044,7 @@ pub(crate) fn check_company_has_money(
         return true;
     }
 
-    let c = CompanyRef::get_if_valid(f, CompanyID::from_base((shared.current_company)()));
+    let c = CompanyRef::get_if_valid(f, current_company());
     if let Some(c) = c
         && cost.get_cost() > read_field!(c.finances(), money)
     {
@@ -1077,8 +1070,7 @@ pub(crate) fn check_company_has_money(
 
 /// `IsLocalCompany`: is the current company the local company?
 pub(crate) fn is_local_company(shared: &crate::services::Services) -> bool {
-    CompanyID::from_base((shared.local_company)())
-        == CompanyID::from_base((shared.current_company)())
+    CompanyID::from_base((shared.local_company)()) == current_company()
 }
 
 /// `SubtractMoneyFromCompanyFract`: subtract money from a company, including the money
@@ -1179,7 +1171,7 @@ pub(crate) fn check_ownership(s: &Services, out: Cost<'_>, owner: Owner, tile: T
     native_assert!(owner < Owner::OWNER_END);
     native_assert!(owner != Owner::OWNER_TOWN || tile != 0);
 
-    if owner == CompanyID::from_base((s.shared.current_company)()) {
+    if owner == current_company() {
         out.zero();
         return;
     }
@@ -1832,10 +1824,7 @@ pub(crate) fn cmd_company_ctrl(
 
                         // Now that we have a new company, broadcast our company settings to
                         // all clients so everything is in sync
-                        (s.sync_company_settings)(
-                            CompanyRef::get(s, CompanyID::from_base((s.shared.current_company)()))
-                                .settings(),
-                        );
+                        (s.sync_company_settings)(CompanyRef::get(s, current_company()).settings());
 
                         (s.shared.screen_dirty)();
                     }
@@ -2015,7 +2004,7 @@ pub(crate) fn cmd_company_allow_list_ctrl(
     args: CmdCompanyAllowListCtrlArgs,
 ) {
     let CmdCompanyAllowListCtrlArgs { action, public_key } = args;
-    let current = CompanyID::from_base((s.shared.current_company)());
+    let current = current_company();
     let Some(c) = CompanyRef::get_if_valid(s, current) else {
         crate::command_func::cmd_error(out);
         return;
@@ -2131,7 +2120,7 @@ pub(crate) fn cmd_give_money(
         return;
     }
 
-    let current = CompanyID::from_base((s.shared.current_company)());
+    let current = current_company();
     let c = CompanyRef::get(s.identity, current).finances();
     let amount = money.min(20_000_000);
 
@@ -2147,14 +2136,9 @@ pub(crate) fn cmd_give_money(
 
     if flags.test(DoCommandFlag::Execute) {
         // Add money to company
-        (s.finance.set_current_company)(dest_company.base());
-        subtract_money_from_company(
-            s.shared,
-            s.finance,
-            neg(amount),
-            ExpensesType::EXPENSES_OTHER,
-        );
-        (s.finance.set_current_company)(current.base());
+        set_current_company(dest_company);
+        subtract_money_from_company(s.finance, neg(amount), ExpensesType::EXPENSES_OTHER);
+        set_current_company(current);
 
         if (s.finance.networking)() {
             let dest_company_name =
@@ -2578,8 +2562,8 @@ pub(crate) fn change_ownership_of_company_items(
 ) {
     // We need to set _current_company to old_owner before we try to move the client. This is
     // needed as it needs to know whether "you" really are the current local company.
-    let cur_company = (s.shared.current_company)();
-    (s.finance.set_current_company)(old_owner.base());
+    let cur_company = current_company();
+    set_current_company(old_owner);
     // In all cases, make spectators of clients connected to that company
     if (s.finance.networking)() {
         (s.network_clients_to_spectators)(old_owner);
@@ -2588,7 +2572,7 @@ pub(crate) fn change_ownership_of_company_items(
         // Single player cheated to AI company.
         // There are no spectators in singleplayer mode, so we must pick some other company.
         native_assert!(!(s.finance.networking)());
-        let cur_company2 = (s.shared.current_company)();
+        let cur_company2 = current_company();
         for c in crate::company_base::iterate(s, 0) {
             let index = CompanyRef(c).index();
             if index != old_owner {
@@ -2596,7 +2580,7 @@ pub(crate) fn change_ownership_of_company_items(
                 break;
             }
         }
-        (s.finance.set_current_company)(cur_company2);
+        set_current_company(cur_company2);
         native_assert!(old_owner != CompanyID::from_base((s.shared.local_company)()));
     }
 
@@ -2927,7 +2911,7 @@ pub(crate) fn change_ownership_of_company_items(
         (s.change_window_owner)(old_owner, new_owner);
     }
 
-    (s.finance.set_current_company)(cur_company);
+    set_current_company(cur_company);
 
     (s.shared.screen_dirty)();
 }
@@ -3060,14 +3044,14 @@ fn companies_gen_statistics(s: &Services) {
     // Check for bankruptcy each month
     companies(s, |c| company_check_bankrupt(s, c));
 
-    let cur_company = (s.shared.current_company)();
+    let cur_company = current_company();
 
     // Pay Infrastructure Maintenance, if enabled
     // SAFETY: The catalog's address of a live setting.
     if unsafe { s.shared.settings().infrastructure_maintenance.read() } {
         // Improved monthly infrastructure costs.
         companies(s, |c| {
-            (s.finance.set_current_company)(c.index().base());
+            set_current_company(c.index());
 
             let infrastructure =
                 crate::company_base::CompanyInfrastructure::get(s.shared, c.index());
@@ -3128,10 +3112,10 @@ fn companies_gen_statistics(s: &Services) {
                 c.index(),
             ));
 
-            subtract_money_from_company(s.shared, s.finance, cost, ExpensesType::EXPENSES_PROPERTY);
+            subtract_money_from_company(s.finance, cost, ExpensesType::EXPENSES_PROPERTY);
         });
     }
-    (s.finance.set_current_company)(cur_company);
+    set_current_company(cur_company);
 
     // Only run the economic statistics and update company stats every 3rd economy month (1st
     // of quarter).
@@ -3355,10 +3339,10 @@ pub(crate) fn recompute_prices(s: &Services) {
     reason = "reads Rust-owned static mut ECONOMY and accesses live Finances fields under the module contract"
 )]
 fn companies_pay_interest(s: &Services) {
-    let cur_company = (s.shared.current_company)();
+    let cur_company = current_company();
     let e = economy();
     companies(s, |c| {
-        (s.finance.set_current_company)(c.index().base());
+        set_current_company(c.index());
 
         // Over a year the paid interest should be "loan * interest percentage",
         // but... as that number is likely not dividable by 12 (pay each month),
@@ -3386,20 +3370,18 @@ fn companies_pay_interest(s: &Services) {
         let up_to_this_month = yearly_fee.saturating_mul(month + 1) / 12;
 
         subtract_money_from_company(
-            s.shared,
             s.finance,
             up_to_this_month.saturating_sub(up_to_previous_month),
             ExpensesType::EXPENSES_LOAN_INTEREST,
         );
 
         subtract_money_from_company(
-            s.shared,
             s.finance,
             price(Price::PR_STATION_VALUE) >> 2,
             ExpensesType::EXPENSES_OTHER,
         );
     });
-    (s.finance.set_current_company)(cur_company);
+    set_current_company(cur_company);
 }
 
 /// `HandleEconomyFluctuations`.
@@ -3594,7 +3576,7 @@ fn do_acquire_company(
     hostile_takeover: bool,
 ) {
     let ci = c.index();
-    let current = CompanyID::from_base((s.shared.current_company)());
+    let current = current_company();
 
     let cni = CompanyNewsInformation::new(
         STR_NEWS_COMPANY_MERGER_TITLE,
@@ -3687,7 +3669,7 @@ pub(crate) fn cmd_buy_company(
         crate::command_func::cmd_error(out);
         return;
     };
-    let current = CompanyID::from_base((s.shared.current_company)());
+    let current = current_company();
 
     // If you do a hostile takeover but the company went bankrupt, buy it via bankruptcy rules.
     if hostile_takeover && read_field!(c.finances(), bankrupt_asked).test(current) {
@@ -3799,7 +3781,7 @@ impl PackCommand for CmdLoan {
 )]
 pub(crate) fn cmd_increase_loan(s: &Services, out: Cost<'_>, flags: DoCommandFlags, args: CmdLoan) {
     let CmdLoan { cmd, amount } = args;
-    let current = CompanyID::from_base((s.shared.current_company)());
+    let current = current_company();
     let c = CompanyRef::get(s.identity, current).finances();
     let max_loan = get_max_loan(c);
     if read_field!(c, current_loan) >= max_loan {
@@ -3863,7 +3845,7 @@ pub(crate) fn cmd_increase_loan(s: &Services, out: Cost<'_>, flags: DoCommandFla
 )]
 pub(crate) fn cmd_decrease_loan(s: &Services, out: Cost<'_>, flags: DoCommandFlags, args: CmdLoan) {
     let CmdLoan { cmd, amount } = args;
-    let current = CompanyID::from_base((s.shared.current_company)());
+    let current = current_company();
     let c = CompanyRef::get(s.identity, current).finances();
 
     if read_field!(c, current_loan) == 0 {
@@ -4003,7 +3985,7 @@ pub(crate) fn cmd_set_company_max_loan(
         company,
         mut amount,
     } = args;
-    if CompanyID::from_base((s.shared.current_company)()) != Owner::OWNER_DEITY {
+    if current_company() != Owner::OWNER_DEITY {
         crate::command_func::cmd_error(out);
         return;
     }
@@ -4099,17 +4081,17 @@ pub(crate) fn cmd_change_bank_balance(
         crate::command_func::cmd_error(out);
         return;
     }
-    let current = (s.shared.current_company)();
-    if CompanyID::from_base(current) != Owner::OWNER_DEITY {
+    let current = current_company();
+    if current != Owner::OWNER_DEITY {
         crate::command_func::cmd_error(out);
         return;
     }
 
     if flags.test(DoCommandFlag::Execute) {
         // Change company bank balance of company.
-        (s.finance.set_current_company)(company.base());
-        subtract_money_from_company(s.shared, s.finance, neg(delta), expenses_type);
-        (s.finance.set_current_company)(current);
+        set_current_company(company);
+        subtract_money_from_company(s.finance, neg(delta), expenses_type);
+        set_current_company(current);
 
         if tile != 0 {
             let world = crate::map_func::World::new(s.shared);
@@ -4195,12 +4177,6 @@ crate::abi::layouts! {
         inflation_payment,
         old_max_loan_unround,
         old_max_loan_unround_fract,
-    };
-    "OpenTTDCompanyFinanceServices" ["company_economy"] => FinanceServices {
-        set_current_company,
-        networking,
-        invalidate_company_windows,
-        pool,
     };
 }
 

@@ -5,8 +5,8 @@
 //! industry.
 
 use super::{
-    GenerationServices, INDUSTRY_POOL, IndustryCost, IndustryCostServices, LifecycleServices,
-    Services, record, resolver, tile,
+    INDUSTRY_POOL, IndustryCost, IndustryCostServices, LifecycleServices, Services, record,
+    resolver, tile,
 };
 use crate::clear_map::ClearGround;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
@@ -14,7 +14,7 @@ use crate::industry_type::{IndustryID, IndustryType};
 use crate::news_func::testing::{Effect, take};
 use crate::script_event_types::ScriptEvent;
 use crate::test_kit::leak;
-use crate::test_tables::{const_default0, unreachable0, unreachable1, unreachable2, unreachable3};
+use crate::test_tables::{unreachable1, unreachable2};
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::TileArea;
 use crate::window_func::testing as windows;
@@ -97,13 +97,7 @@ extern "C" fn subsidies() -> *const crate::subsidy::Services {
 extern "C" fn vehicle_resolver() -> *const crate::newgrf_vehicle::Services {
     &crate::newgrf_vehicle::TEST_TABLE
 }
-extern "C" fn no_vehicle(_: u32) -> Option<crate::vehicle::VehicleRef> {
-    None
-}
 extern "C" fn expense(_: *mut IndustryCost, _: u8, _: i64) {}
-extern "C" fn yes() -> bool {
-    true
-}
 
 /// The industry tables, over `shared`, that a deletion reads.
 fn industries(shared: &crate::services::Services) -> &'static crate::animated_tile::Services {
@@ -138,14 +132,7 @@ fn clear_tile(shared: &crate::services::Services) {
         expense_money: expense,
         success: unreachable1,
     };
-    let generation = GenerationServices {
-        environment: crate::services::EnvironmentServices {
-            editor: yes,
-            freeform_edges: unreachable0,
-        },
-        set_progress: unreachable3,
-        increase_progress: unreachable2,
-    };
+    crate::session::set_game_mode(crate::openttd::GameMode::GM_EDITOR);
     // SAFETY: The tables above outlive the call, and `expense` ignores the null result it is given.
     unsafe {
         tile::clear_tile_industry(
@@ -155,7 +142,6 @@ fn clear_tile(shared: &crate::services::Services) {
             &raw const tiles,
             &raw const policy,
             &raw const costs,
-            &raw const generation,
         );
     }
 }
@@ -165,7 +151,6 @@ fn clear_tile(shared: &crate::services::Services) {
 #[test]
 fn clear_tile_industry_closes_before_destroying() {
     let mut map = crate::map_func::fixture::TestMap::new(6, 6).with_shared(|s| {
-        s.current_company = const_default0;
         s.mark_dirty = mark_dirty;
         // The tile lies on the map's playable north-eastern edge.
         s.settings = leak(crate::settings_type::SettingAddresses {
@@ -175,7 +160,6 @@ fn clear_tile_industry_closes_before_destroying() {
         s.sprite_groups = crate::saveload::test_codec::test_sprite_groups;
         s.station_catchment = station_catchment;
         s.station_commands = station_commands;
-        s.vehicle_next = no_vehicle;
         s.water_services = water_services;
     });
     map.set_tile_type(TILE, TileType::MP_INDUSTRY);

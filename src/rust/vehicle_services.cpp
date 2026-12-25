@@ -90,7 +90,7 @@ static const OpenTTDOrdersLeaves *VehicleOrders() noexcept { return &GetRustOrde
 
 
 /** `new T()` for the class of a vehicle type; `VEH_INVALID` is the temporary of `CountArticulatedParts`. */
-static OpenTTDVehicle *VehicleSvcNew(VehicleType type) noexcept
+static OpenTTDVehicle *VehicleSvcNew(uint8_t type) noexcept
 {
 	switch (type) {
 		case VEH_TRAIN: return (new Train())->record;
@@ -114,7 +114,6 @@ static_assert(AIR_SHADOW == 4);
 
 constinit const OpenTTDVehicleServices _rust_vehicle_services{
 	.base_viewport = VehicleSvcBaseViewport,
-	.can_allocate = RustVehicleCanAllocate,
 	.delete_depot_highlight = [](OpenTTDVehicle *v) noexcept { DeleteDepotHighlightOfVehicle(VehicleOf(v)); },
 	.delete_group_highlight = [](OpenTTDVehicle *v) noexcept { DeleteGroupHighlightOfVehicle(VehicleOf(v)); },
 	.destroy = RustVehicleDestroy,
@@ -127,7 +126,7 @@ constinit const OpenTTDVehicleServices _rust_vehicle_services{
 	.newgrf = []() noexcept { return &GetRustVehicleResolverServices(); },
 	.orders = VehicleOrders,
 	.remove_from_viewport_hash = RustVehicleRemoveFromViewportHash,
-	.show_newgrf_vehicle_error = [](uint16_t engine, uint32_t part1, uint32_t part2, GRFBug bug, bool critical) noexcept { RustVehicleShowNewGRFError(EngineID(engine), StringID(part1), StringID(part2), bug, critical); },
+	.show_newgrf_vehicle_error = [](uint16_t engine, uint32_t part1, uint32_t part2, uint8_t bug, bool critical) noexcept { RustVehicleShowNewGRFError(EngineID(engine), StringID(part1), StringID(part2), static_cast<GRFBug>(bug), critical); },
 	.stop_global_follow = [](OpenTTDVehicle *v) noexcept { StopGlobalFollowVehicle(VehicleOf(v)); },
 	.update_delta = RustVehicleUpdateDelta<OpenTTDVehicle *>,
 	.visits = RustVehicleVisits,

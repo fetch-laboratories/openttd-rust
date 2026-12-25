@@ -64,46 +64,46 @@ impl VehicleRef {
 #[derive(Clone, Copy)]
 pub struct EngineRef(pub NonNull<Lifecycle>);
 
-/// Base `Vehicle` operations and writes shared by every vehicle type.
-#[repr(C)]
-pub struct VehicleServices {
-    /// `Vehicle::UpdateViewport(true)`.
-    pub base_viewport: extern "C" fn(VehicleRef),
-    /// `Vehicle::CanAllocateItem(count)`.
-    pub can_allocate: extern "C" fn(usize) -> bool,
-    /// `DeleteDepotHighlightOfVehicle(v)` (`depot_gui.cpp`).
-    pub delete_depot_highlight: extern "C" fn(VehicleRef),
-    /// `DeleteGroupHighlightOfVehicle(v)` (`group_gui.cpp`).
-    pub delete_group_highlight: extern "C" fn(VehicleRef),
-    /// Frees the shell and its record, the end of a deletion: only
-    /// [`lifecycle::delete_vehicle`] calls it. The handle is dead afterwards.
-    pub destroy: extern "C" fn(VehicleRef),
-    /// `&_engine_pool.descriptor`: the engine pool's descriptor, Rust's own record.
-    pub engine_pool: *const *const crate::pool::PoolDescriptor,
-    /// Virtual `v->GetImage(v->GetDirection(), EIT_ON_MAP, &v->sprite_cache.sprite_seq)`.
-    pub get_image: extern "C" fn(VehicleRef),
-    /// `AfterLoadVehiclesPhase2`'s last statements: `v->sprite_cache.old_coord.left` becomes
-    /// `INVALID_COORD`, then `v->UpdateViewport(false)`.
-    pub load_viewport: extern "C" fn(VehicleRef),
-    pub maintenance: *const maintenance::Services,
-    /// `Vehicle::MarkAllViewportsDirty()`, whose result the callers discard.
-    pub mark_all_viewports_dirty: extern "C" fn(VehicleRef),
-    /// `new Train()` and so on for the type's class, or `new Vehicle()` for `VEH_INVALID`.
-    pub new_vehicle: extern "C" fn(VehicleType) -> VehicleRef,
-    /// Immutable process-wide vehicle resolver services.
-    pub newgrf: extern "C" fn() -> *const crate::newgrf_vehicle::Services,
-    /// The same canonical orders table used by visits/refit.
-    pub orders: extern "C" fn() -> *const crate::orders::Leaves,
-    /// `~Vehicle`'s `UpdateVehicleViewportHash(v, INVALID_COORD, 0, old_left, old_top)`.
-    pub remove_from_viewport_hash: extern "C" fn(VehicleRef),
-    /// `ShowNewGrfVehicleError(engine, part1, part2, bug, critical)`.
-    pub show_newgrf_vehicle_error: extern "C" fn(u16, u32, u32, crate::newgrf_config::GRFBug, bool),
-    /// `StopGlobalFollowVehicle(v)` (`vehicle_gui.cpp`).
-    pub stop_global_follow: extern "C" fn(VehicleRef),
-    /// Virtual `UpdateDeltaXY()`.
-    pub update_delta: extern "C" fn(VehicleRef),
-    /// The static station and depot visit table (`vehicle/visits.rs`), resolved on use.
-    pub visits: extern "C" fn() -> *const visits::Services,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// Base `Vehicle` operations and writes shared by every vehicle type.
+    "OpenTTDVehicleServices" ["vehicle_services"] => pub struct VehicleServices {
+        /// `Vehicle::UpdateViewport(true)`.
+        pub base_viewport: extern "C" fn(VehicleRef),
+        /// `DeleteDepotHighlightOfVehicle(v)` (`depot_gui.cpp`).
+        pub delete_depot_highlight: extern "C" fn(VehicleRef),
+        /// `DeleteGroupHighlightOfVehicle(v)` (`group_gui.cpp`).
+        pub delete_group_highlight: extern "C" fn(VehicleRef),
+        /// Frees the shell and its record, the end of a deletion: only
+        /// [`lifecycle::delete_vehicle`] calls it. The handle is dead afterwards.
+        pub destroy: extern "C" fn(VehicleRef),
+        /// `&_engine_pool.descriptor`: the engine pool's descriptor, Rust's own record.
+        pub engine_pool: *const *const crate::pool::PoolDescriptor,
+        /// Virtual `v->GetImage(v->GetDirection(), EIT_ON_MAP, &v->sprite_cache.sprite_seq)`.
+        pub get_image: extern "C" fn(VehicleRef),
+        /// `AfterLoadVehiclesPhase2`'s last statements: `v->sprite_cache.old_coord.left` becomes
+        /// `INVALID_COORD`, then `v->UpdateViewport(false)`.
+        pub load_viewport: extern "C" fn(VehicleRef),
+        pub maintenance: *const maintenance::Services,
+        /// `Vehicle::MarkAllViewportsDirty()`, whose result the callers discard.
+        pub mark_all_viewports_dirty: extern "C" fn(VehicleRef),
+        /// `new Train()` and so on for the type's class, or `new Vehicle()` for `VEH_INVALID`.
+        pub new_vehicle: extern "C" fn(VehicleType) -> VehicleRef,
+        /// Immutable process-wide vehicle resolver services.
+        pub newgrf: extern "C" fn() -> *const crate::newgrf_vehicle::Services,
+        /// The same canonical orders table used by visits/refit.
+        pub orders: extern "C" fn() -> *const crate::orders::Leaves,
+        /// `~Vehicle`'s `UpdateVehicleViewportHash(v, INVALID_COORD, 0, old_left, old_top)`.
+        pub remove_from_viewport_hash: extern "C" fn(VehicleRef),
+        /// `ShowNewGrfVehicleError(engine, part1, part2, bug, critical)`.
+        pub show_newgrf_vehicle_error: extern "C" fn(u16, u32, u32, crate::newgrf_config::GRFBug, bool),
+        /// `StopGlobalFollowVehicle(v)` (`vehicle_gui.cpp`).
+        pub stop_global_follow: extern "C" fn(VehicleRef),
+        /// Virtual `UpdateDeltaXY()`.
+        pub update_delta: extern "C" fn(VehicleRef),
+        /// The static station and depot visit table (`vehicle/visits.rs`), resolved on use.
+        pub visits: extern "C" fn() -> *const visits::Services,
+    }
 }
 /// The immutable process-wide table a getter field returns.
 #[allow(unsafe_code)]
@@ -186,7 +186,7 @@ pub(crate) fn vehicle_length_changed(vs: &VehicleServices, u: VehicleRef) {
     let grf_prop = u.get_engine(vs.newgrf().capabilities).grf_prop();
     let grfid = grf_prop.grfid();
     let grfconfig = crate::newgrf_config::get_grf_config(grfid, u32::MAX);
-    if crate::gamelog::grf_bug_reverse(vs.newgrf().shared, grfid, grf_prop.local_id())
+    if crate::gamelog::grf_bug_reverse(grfid, grf_prop.local_id())
         // SAFETY: As in the original, the engine's file has a live config in the current list.
         || !unsafe { (*grfconfig).grf_bugs }.test(GRFBug::VehLength)
     {
@@ -275,13 +275,9 @@ pub(crate) fn get_direction_towards(v: VehicleRef, x: i32, y: i32) -> Direction 
 /// `Vehicle::IsWaitingForUnbunching`: check whether a vehicle inside a depot is waiting
 /// for unbunching. True if the vehicle must continue waiting, or false if it may try to
 /// leave the depot. `is_in_depot` is the vehicle type's `IsInDepot()`.
-pub(crate) fn is_waiting_for_unbunching(
-    v: VehicleRef,
-    orders: &'static crate::orders::Leaves,
-    is_in_depot: impl FnOnce() -> bool,
-) -> bool {
+pub(crate) fn is_waiting_for_unbunching(v: VehicleRef, is_in_depot: impl FnOnce() -> bool) -> bool {
     native_assert!(is_in_depot());
-    crate::orders::is_waiting_for_unbunching(v, orders)
+    crate::orders::is_waiting_for_unbunching(v)
 }
 
 /// `GroundVehicle<T>` members, one C++ template instance per vehicle type.
@@ -292,26 +288,6 @@ pub struct GroundServices {
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDVehicleServices" ["probe"] => VehicleServices {
-        base_viewport,
-        can_allocate,
-        delete_depot_highlight,
-        delete_group_highlight,
-        destroy,
-        engine_pool,
-        get_image,
-        load_viewport,
-        maintenance,
-        mark_all_viewports_dirty,
-        new_vehicle,
-        newgrf,
-        orders,
-        remove_from_viewport_hash,
-        show_newgrf_vehicle_error,
-        stop_global_follow,
-        update_delta,
-        visits,
-    };
     "OpenTTDGroundServices" ["probe"] => GroundServices {
         physics,
     };

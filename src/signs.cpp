@@ -55,5 +55,5 @@ void UpdateAllSignVirtCoords()
  */
 bool CompanyCanEditSign(const Sign *si)
 {
-	return openttd_rust_company_can_edit_sign(&GetRustSignServices(), si);
+	return openttd_rust_company_can_edit_sign(si);
 }

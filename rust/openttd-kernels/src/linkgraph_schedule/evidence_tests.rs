@@ -17,7 +17,6 @@
 //! command, cost, finance and session leaves; its trace entry is recorded where the executed
 //! command reports the pause change, as the session pause state it leaves.
 use super::*;
-use crate::company_type::CompanyID;
 use crate::framerate_type::testing::{self as framerate, Effect};
 use crate::industrytype::NativeVec;
 use crate::linkgraph::{
@@ -62,12 +61,11 @@ struct Fixture {
     /// The fixture's static `replacement` graph, emplaced by each recycle.
     replacement: *mut GraphShell,
     services: *const Services,
-    /// The session's and the command chain's tables, `_current_company` and `_networking`.
+    /// The session's and the command chain's tables, and `_networking`.
     post: *const crate::command_post::Services,
     command: *const CommandServices,
     session: *const crate::session::Services,
     world: *const crate::genworld::WorldServices,
-    current_company: CompanyID,
     networking: bool,
 }
 /// Process-wide, as the probe's globals are.
@@ -83,7 +81,6 @@ static FIXTURE: GameState<Fixture> = GameState::new(Fixture {
     command: std::ptr::null(),
     session: std::ptr::null(),
     world: std::ptr::null(),
-    current_company: CompanyID::Begin,
     networking: false,
 });
 /// No production entry is called while the fixture is borrowed.
@@ -399,12 +396,6 @@ extern "C" fn start_thread(job: *mut Job) -> bool {
     true
 }
 
-extern "C" fn current_company() -> u8 {
-    with(|f| f.current_company).base()
-}
-extern "C" fn set_current_company(company: u8) {
-    with(|f| f.current_company = CompanyID::from_base(company));
-}
 extern "C" fn networking() -> bool {
     with(|f| f.networking)
 }
@@ -614,7 +605,6 @@ fn install_with(not_reached: crate::services_assert::NotReached) -> InstallGuard
     let shared: &'static _ = Box::leak(Box::new(crate::services::Services {
         settings,
         command_post,
-        current_company,
         map: crate::map_func::fixture::statics(),
         not_reached,
         ..crate::test_tables::SHARED
@@ -659,7 +649,6 @@ fn install_with(not_reached: crate::services_assert::NotReached) -> InstallGuard
 /// desync log, a success cost, and a pause change that is observed.
 fn install_session(shared: &'static crate::services::Services, schedule: &'static Services) {
     let finance: &'static _ = Box::leak(Box::new(crate::company::FinanceServices {
-        set_current_company,
         networking,
         pool: crate::test_kit::no_company_pool(),
         ..crate::test_tables::FINANCE

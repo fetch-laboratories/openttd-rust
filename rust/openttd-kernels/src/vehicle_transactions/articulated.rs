@@ -50,7 +50,7 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
         }
         /* In the (very rare) case the GRF reported wrong number of articulated parts
          * and we run out of available vehicles, bail out. */
-        if !(c.vehicles.can_allocate)(1) {
+        if !crate::vehicle_base::can_allocate_item(c.base.shared, 1) {
             return;
         }
         crate::witness::hit(crate::witness::VT_ARTICULATED);

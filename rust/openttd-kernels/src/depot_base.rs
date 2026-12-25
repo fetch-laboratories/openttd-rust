@@ -253,7 +253,6 @@ pub(crate) mod fixture {
     use crate::map_func::fixture::TestMap;
     use crate::pool::RecordPool;
     use crate::test_kit::leak;
-    use crate::vehicle::VehicleRef;
 
     /// The tested pool's depots, which are deleted when this is dropped.
     pub(crate) struct TestDepots(&'static RecordPool<Depot>);
@@ -285,17 +284,14 @@ pub(crate) mod fixture {
         }
     }
 
-    /// The orders table of `fixture` over the tiles of `map`, whose vehicle walk is
-    /// `vehicle_next`.
+    /// The orders table of `fixture` over the tiles of `map`.
     pub(crate) fn orders_over(
         map: &TestMap,
         fixture: &crate::orders::tests::Fixture,
-        vehicle_next: extern "C" fn(u32) -> Option<VehicleRef>,
     ) -> &'static crate::orders::Leaves {
         let shared = leak(crate::services::Services {
             map: map.shared().map,
             movement: leak(crate::test_tables::MOVEMENT),
-            vehicle_next,
             ..*fixture.leaves.shared()
         });
         leak(crate::orders::Leaves {
@@ -319,7 +315,7 @@ mod tests {
     use crate::map_func::fixture::TestMap;
     use crate::orders::iterate_order_backups;
     use crate::tile_type::{TileIndex, TileType};
-    use crate::vehicle::VehicleRef;
+
     use crate::vehicle_type::VehicleType;
     use crate::window_func::testing::{Effect, observe, take};
     use crate::window_type::{WindowClass, WindowNumber};
@@ -328,10 +324,8 @@ mod tests {
     /// What the deletion of a depot did, in order.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     enum Call {
-        /// `RemoveOrderFromAllVehicles`' walk, with the number of order backups left.
-        Vehicles(usize),
-        /// A window call, with whether the depot was live.
-        Window(Effect, bool),
+        /// A window call, with whether the depot was live and the number of order backups left.
+        Window(Effect, bool, usize),
     }
 
     /// The depot's slot and tile, and a second backup's tile.
@@ -345,10 +339,6 @@ mod tests {
     }
     fn call(call: Call) {
         CALLS.with_borrow_mut(|calls| calls.push(call));
-    }
-    extern "C" fn vehicle_next(_: u32) -> Option<VehicleRef> {
-        call(Call::Vehicles(iterate_order_backups().count()));
-        None
     }
 
     /// `~Depot` on the depot's own tile resets the order backups of the tile, removes the
@@ -368,20 +358,30 @@ mod tests {
         map.with_world(|w| w.types.set_m1(TILE, 7));
         let airport = crate::newgrf_airport::Services::with_shared(map.shared());
         let saved = crate::newgrf_airport::exchange(&raw const airport);
-        let orders = orders_over(&map, &fixture, vehicle_next);
+        let orders = orders_over(&map, &fixture);
         take();
         observe(Some(|effect| {
-            call(Call::Window(*effect, DepotRef::get_if_valid(ID).is_some()));
+            call(Call::Window(
+                *effect,
+                DepotRef::get_if_valid(ID).is_some(),
+                iterate_order_backups().count(),
+            ));
         }));
 
         let close = |cls, number| {
             Call::Window(
                 Effect::CloseWindowById(cls, WindowNumber::from_base(number), true, 0),
                 true,
+                1,
             )
         };
         let all = vec![
-            Call::Vehicles(1),
+            // `RemoveOrderFromAllVehicles` finds the first vehicle on its way to the depot.
+            Call::Window(
+                Effect::SetWindowDirty(WindowClass::WC_VEHICLE_VIEW, WindowNumber::from_base(1)),
+                true,
+                1,
+            ),
             close(WindowClass::WC_VEHICLE_DEPOT, 1),
             close(
                 WindowClass::WC_ROADVEH_LIST,
@@ -392,6 +392,15 @@ mod tests {
             for (id, tile) in [(1, TILE), (2, OTHER_TILE)] {
                 let v = crate::orders::tests::vehicle(id, VehicleType::VEH_ROAD);
                 v.set_tile(tile);
+                if id == 1 {
+                    crate::orders::current_order(v).make_go_to_depot(
+                        ID.into(),
+                        crate::order_type::OrderDepotTypeFlags::EMPTY,
+                        crate::order_type::OrderNonStopFlags::EMPTY,
+                        crate::order_type::OrderDepotActionFlags::EMPTY,
+                        crate::cargo_type::CargoType::INVALID_CARGO,
+                    );
+                }
                 crate::orders::order_backup_backup(v, 9, fixture.leaves);
             }
             map.set_m2(TILE, m2);

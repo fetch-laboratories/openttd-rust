@@ -101,7 +101,7 @@ pub(crate) fn load_translation_table<'a, T: Label>(
 #[cfg(test)]
 mod tests {
     use super::{Label, load_translation_table};
-    use crate::engine_loading::{TEST_TABLE, set_new_grf_override};
+    use crate::engine_loading::{Services as EngineLoadingServices, set_new_grf_override};
     use crate::industrytype::NativeVec;
     use crate::newgrf::{GRFFile, GRFFileRef, get_file_by_grfid};
     use crate::newgrf_bytereader::ByteReader;
@@ -130,7 +130,15 @@ mod tests {
         let load = |last, bytes: &'static [u8]| {
             // SAFETY: The bytes are static.
             let mut buf = unsafe { ByteReader::new(bytes.as_ptr(), bytes.len()) };
-            let read = load_translation_table(&TEST_TABLE, &mut buf, source, table, 0, last, b"T");
+            let read = load_translation_table(
+                &EngineLoadingServices::TEST_TABLE,
+                &mut buf,
+                source,
+                table,
+                0,
+                last,
+                b"T",
+            );
             (read.ok(), buf.remaining())
         };
         // SAFETY: As above.

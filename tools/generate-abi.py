@@ -57,8 +57,9 @@ PRIMITIVES = {
 }
 TRANSPARENT = re.compile(
     r"#\[repr\(transparent\)\][^;{]*?\bstruct\s+(\w+)\s*\("
-    r"\s*(?:pub(?:\s*\([^)]*\))?\s+)?([\w:]+)\s*\)\s*;"
+    r"\s*(?:pub(?:\s*\([^)]*\))?\s+)?([\w:]+|NonNull<[\w:]+>)\s*\)\s*;"
 )
+NON_NULL = re.compile(r"NonNull<([\w:]+)>")
 ALIAS = re.compile(r"\btype\s+(\w+)\s*=\s*([\w:]+)\s*;")
 USE = re.compile(r"^\s*(?:pub(?:\s*\([^)]*\))?\s+)?use\s+([^;]+);", re.M)
 DECLARED_PREFIX = re.compile(
@@ -698,7 +699,7 @@ def _parse_service_field(
     field_text: str, field_code: str, cpp: str
 ) -> tuple[str, str, str | dict[str, str] | None, str | None]:
     pos = _skip_attrs(field_text, field_code, 0)
-    match = re.match(r"pub\s+(?:r#)?(\w+)\s*:", field_code[pos:])
+    match = re.match(r"pub(?:\(crate\))?\s+(?:r#)?(\w+)\s*:", field_code[pos:])
     if not match:
         raise ValueError(f"invalid service table field: {cpp}: {field_text.strip()}")
     name = match[1]
@@ -759,7 +760,9 @@ def _table_fields_with_offsets(
         offset = body_text.find(field_text, field_pos)
         field_pos = offset + len(field_text)
         start = _skip_attrs(field_text, field_code, 0)
-        raw_match = re.match(r"pub\s+((?:r#)?\w+)\s*:", field_code[start:])
+        raw_match = re.match(
+            r"pub(?:\(crate\))?\s+((?:r#)?\w+)\s*:", field_code[start:]
+        )
         if not raw_match:
             continue
         _, rust_type, _, _ = _parse_service_field(field_text, field_code, cpp)
@@ -1199,6 +1202,11 @@ class _TypeLowerer:
             if info.header:
                 self.includes.add(info.header)
             return info.cpp
+        handle = self.scalars.definition(module, rust)
+        if handle is not None:
+            pointee = NON_NULL.fullmatch(self.scalars.types[handle[0]][handle[1]])
+            if pointee is not None:
+                return self.pointer_target(pointee[1], handle[0], False)[0]
         scalar = self.scalars.resolve(module, rust).split("::")[-1]
         if scalar not in PRIMITIVES:
             raise ValueError(f"unsupported service table type: {scalar}")

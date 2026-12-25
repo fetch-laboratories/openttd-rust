@@ -86,7 +86,7 @@ CommandCost CmdUpdateLeagueTableElementData(DoCommandFlags flags, LeagueTableEle
  */
 CommandCost CmdUpdateLeagueTableElementScore(DoCommandFlags flags, LeagueTableElementID element, int64_t rating, const EncodedString &score)
 {
-	return openttd_rust_update_league_table_element_score(&GetRustObjectivesServices(), flags.base(), element.base(), rating, RustEncodedSpan(score)) ? CommandCost() : CMD_ERROR;
+	return openttd_rust_update_league_table_element_score(flags.base(), element.base(), rating, RustEncodedSpan(score)) ? CommandCost() : CMD_ERROR;
 }
 
 /**
@@ -97,5 +97,5 @@ CommandCost CmdUpdateLeagueTableElementScore(DoCommandFlags flags, LeagueTableEl
  */
 CommandCost CmdRemoveLeagueTableElement(DoCommandFlags flags, LeagueTableElementID element)
 {
-	return openttd_rust_remove_league_table_element(&GetRustObjectivesServices(), flags.base(), element.base()) ? CommandCost() : CMD_ERROR;
+	return openttd_rust_remove_league_table_element(flags.base(), element.base()) ? CommandCost() : CMD_ERROR;
 }

@@ -10,7 +10,7 @@ use crate::base_consist::VehicleFlag;
 use crate::base_station_base::Station;
 use crate::cargo_type::is_valid_cargo_type;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
-use crate::company_type::CompanyID;
+use crate::company_func::current_company;
 use crate::engine::Lifecycle;
 use crate::engine_type::{AircraftSubTypeBits, EngineFlag, EngineID};
 use crate::random_func;
@@ -66,7 +66,7 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
         return None;
     }
     crate::witness::hit(crate::witness::VT_ROAD);
-    let company = CompanyID::from_base((b.shared.current_company)());
+    let company = current_company();
     let v = (r.common.vehicles.new_vehicle)(VehicleType::VEH_ROAD);
     let world = crate::map_func::World::new(b.shared);
     v.set_direction(crate::direction_func::diag_dir_to_dir(
@@ -201,7 +201,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
         return None;
     }
     crate::witness::hit(crate::witness::VT_AIRCRAFT);
-    let company = CompanyID::from_base((b.shared.current_company)());
+    let company = current_company();
     let v = (c.vehicles.new_vehicle)(VehicleType::VEH_AIRCRAFT); // aircraft
     let u = (c.vehicles.new_vehicle)(VehicleType::VEH_AIRCRAFT); // shadow
 

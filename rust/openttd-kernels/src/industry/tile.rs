@@ -15,6 +15,7 @@ use crate::animated_tile::add_animated_tile;
 use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_type::{CargoArray, CargoType, CargoTypes, is_valid_cargo_type};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::company_func::current_company;
 use crate::company_type::{CompanyID, Owner};
 use crate::economy_type::{ExpensesType, Price};
 use crate::effectvehicle_func::EffectVehicleType;
@@ -31,6 +32,7 @@ use crate::newgrf_animation_base::AnimationBase;
 use crate::newgrf_animation_type::AnimationStatus;
 use crate::newgrf_callbacks::CALLBACK_FAILED;
 use crate::newgrf_callbacks::{CallbackID, IndustryTileCallbackMask, IndustryTileCallbackMasks};
+use crate::openttd::GameMode;
 use crate::random_func;
 use crate::slope_func::{get_slope_max_z, is_steep_slope};
 use crate::slope_type::Slope;
@@ -38,6 +40,7 @@ use crate::sound::snd_play_tile_fx;
 use crate::sound_type::SoundFx;
 use crate::strings_type::StringID;
 use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
+use crate::timer_game_tick::tick_counter;
 
 #[repr(C)]
 pub struct TileAcceptance {
@@ -84,7 +87,7 @@ fn ambient(s: &Services) -> bool {
     s.shared().settings().ambient()
 }
 /// `if (_settings_client.sound.ambient) SndPlayTileFx(sound, tile)`.
-fn ambient_sound(tile: TileIndex, sound: SoundFx, s: &Services) {
+pub(super) fn ambient_sound(tile: TileIndex, sound: SoundFx, s: &Services) {
     if ambient(s) {
         snd_play_tile_fx(s.shared(), sound.into(), tile);
     }
@@ -94,9 +97,6 @@ fn mark_tile_dirty_by_tile(tile: TileIndex, s: &Services) {
 }
 fn delete_animated_tile(tile: TileIndex) {
     crate::animated_tile::delete_animated_tile(tile, false);
-}
-fn tick_counter(s: &Services) -> u64 {
-    (s.shared().tick_counter)()
 }
 /// `AnimateSugarSieve`.
 fn animate_sugar_sieve(tile: TileIndex, s: &Services, world: &World<'_>) {
@@ -213,7 +213,7 @@ fn animate_oil_well(tile: TileIndex, mut gfx: IndustryGfx, svc: &Services, world
 }
 /// `AnimateMineTower`.
 fn animate_mine_tower(tile: TileIndex, s: &Services, world: &World<'_>) {
-    let state = (tick_counter(s) & 0x7ff) as i32 - 0x400;
+    let state = (tick_counter() & 0x7ff) as i32 - 0x400;
     if state < 0 {
         return;
     }
@@ -282,33 +282,33 @@ pub(crate) fn animate_tile_industry(tile: TileIndex, s: &Services, t: &TileServi
         return;
     }
     match gfx {
-        IndustryGfx::GFX_SUGAR_MINE_SIEVE if tick_counter(s) & 1 == 0 => {
+        IndustryGfx::GFX_SUGAR_MINE_SIEVE if tick_counter() & 1 == 0 => {
             animate_sugar_sieve(tile, s, &world);
         }
-        IndustryGfx::GFX_TOFFEE_QUARRY if tick_counter(s) & 3 == 0 => {
+        IndustryGfx::GFX_TOFFEE_QUARRY if tick_counter() & 3 == 0 => {
             animate_toffee_quarry(tile, s, &world, t);
         }
-        IndustryGfx::GFX_BUBBLE_CATCHER if tick_counter(s) & 1 == 0 => {
+        IndustryGfx::GFX_BUBBLE_CATCHER if tick_counter() & 1 == 0 => {
             animate_bubble_catcher(tile, s, &world);
         }
-        IndustryGfx::GFX_POWERPLANT_SPARKS if tick_counter(s) & 3 == 0 => {
+        IndustryGfx::GFX_POWERPLANT_SPARKS if tick_counter() & 3 == 0 => {
             animate_power_plant_sparks(tile, s, &world);
         }
-        IndustryGfx::GFX_TOY_FACTORY if tick_counter(s) & 1 == 0 => {
+        IndustryGfx::GFX_TOY_FACTORY if tick_counter() & 1 == 0 => {
             animate_toy_factory(tile, s, &world);
         }
         _ if (IndustryGfx::GFX_PLASTIC_FOUNTAIN_ANIMATED_1
             ..=IndustryGfx::GFX_PLASTIC_FOUNTAIN_ANIMATED_8)
             .contains(&gfx) =>
         {
-            if tick_counter(s) & 3 == 0 {
+            if tick_counter() & 3 == 0 {
                 animate_plastic_fountain(tile, gfx, s, &world);
             }
         }
         _ if (IndustryGfx::GFX_OILWELL_ANIMATED_1..=IndustryGfx::GFX_OILWELL_ANIMATED_3)
             .contains(&gfx) =>
         {
-            if tick_counter(s) & 7 == 0 {
+            if tick_counter() & 7 == 0 {
                 animate_oil_well(tile, gfx, s, &world);
             }
         }
@@ -449,8 +449,8 @@ pub(crate) unsafe fn tile_loop(
     map: crate::map_func::Map,
     services: &crate::tile_loop::IndustryServices,
 ) {
-    // SAFETY: The batch's tables live for the process.
-    let (prod, generation) = unsafe { (&*services.production, &*services.generation) };
+    // SAFETY: The batch's table lives for the process.
+    let prod = unsafe { &*services.production };
     let world = World::new(prod.shared());
     if world.is_tile_on_water(tile) {
         let water = unsafe { &*(prod.shared().water_services)() };
@@ -476,7 +476,7 @@ pub(crate) unsafe fn tile_loop(
         make_industry_tile_bigger(tile, map, &world, prod);
         return;
     }
-    if (generation.environment.editor)() {
+    if crate::session::game_mode() == GameMode::GM_EDITOR {
         return;
     }
     // SAFETY: The live industry of the tile.
@@ -527,7 +527,7 @@ pub(crate) unsafe fn tile_loop(
         IndustryGfx::GFX_COAL_MINE_TOWER_NOT_ANIMATED
         | IndustryGfx::GFX_COPPER_MINE_TOWER_NOT_ANIMATED
         | IndustryGfx::GFX_GOLD_MINE_TOWER_NOT_ANIMATED => {
-            if tick_counter(prod) & 0x400 == 0 && random_func::chance16(1, 2) {
+            if tick_counter() & 0x400 == 0 && random_func::chance16(1, 2) {
                 gfx = match gfx {
                     IndustryGfx::GFX_COAL_MINE_TOWER_NOT_ANIMATED => {
                         IndustryGfx::GFX_COAL_MINE_TOWER_ANIMATED
@@ -552,7 +552,7 @@ pub(crate) unsafe fn tile_loop(
         IndustryGfx::GFX_COAL_MINE_TOWER_ANIMATED
         | IndustryGfx::GFX_COPPER_MINE_TOWER_ANIMATED
         | IndustryGfx::GFX_GOLD_MINE_TOWER_ANIMATED => {
-            if tick_counter(prod) & 0x400 == 0 {
+            if tick_counter() & 0x400 == 0 {
                 gfx = match gfx {
                     IndustryGfx::GFX_COAL_MINE_TOWER_ANIMATED => {
                         IndustryGfx::GFX_COAL_MINE_TOWER_NOT_ANIMATED
@@ -752,20 +752,18 @@ pub(crate) unsafe fn clear_tile_industry(
     tiles: *const TileServices,
     policy: *const TilePolicyServices,
     costs: *const IndustryCostServices,
-    generation: *const super::GenerationServices,
 ) {
-    let (tiles, policy, costs, generation) = unsafe { (&*tiles, &*policy, &*costs, &*generation) };
+    let (tiles, policy, costs) = unsafe { (&*tiles, &*policy, &*costs) };
     let world = World::new(tiles.shared());
     let i = super::get_by_tile(&world.types, tile);
     // SAFETY: A live industry under the game-state mutex; one field-sized load.
     let indspec = get_industry_spec(unsafe { (*i).r#type });
-    let current_company = || CompanyID::from_base((tiles.shared().current_company)());
     // water can destroy industries
     // in editor you can bulldoze industries
     // with magic_bulldozer cheat you can destroy industries
     // (area around OILRIG is water, so water shouldn't flood it
     if (current_company() != Owner::OWNER_WATER
-        && !(generation.environment.editor)()
+        && crate::session::game_mode() != GameMode::GM_EDITOR
         && !crate::cheat::magic_bulldozer())
         || flags.test(DoCommandFlag::Auto)
         || (current_company() == Owner::OWNER_WATER

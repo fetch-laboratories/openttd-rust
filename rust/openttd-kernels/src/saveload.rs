@@ -1999,7 +1999,7 @@ fn reference_to_int(
         SLRefType::REF_ORDERLIST => {
             usize::from(
                 crate::orders::OrderListRef::of(obj.cast_mut().cast())
-                    .index(order_sl::orders(services))
+                    .index()
                     .base(),
             ) + 1
         }

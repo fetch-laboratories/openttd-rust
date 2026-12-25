@@ -7,6 +7,7 @@
 #![allow(unsafe_code, missing_docs)]
 
 use crate::command_type::{CommandFlag, CommandFlags, Commands};
+use crate::company_func::set_current_company;
 use crate::company_type::CompanyID;
 use crate::console_func::iconsole_print;
 use crate::console_type::CC_WARNING;
@@ -326,7 +327,7 @@ pub(crate) fn execute_local_command_queue(session: &crate::session::Services, s:
             }
 
             /* We can execute this command */
-            (company.finance.set_current_company)((*cp).company.base());
+            set_current_company((*cp).company);
             (s.execute)(cp, find_callback_index(s, (*cp).callback));
             executed += 1;
         }
@@ -334,7 +335,7 @@ pub(crate) fn execute_local_command_queue(session: &crate::session::Services, s:
     }
 
     /* Local company may have changed, so we should not restore the old value */
-    (company.finance.set_current_company)((company.shared.local_company)());
+    set_current_company(CompanyID::from_base((company.shared.local_company)()));
 }
 
 /// `NetworkFreeLocalCommandQueue`: free the local command queues.

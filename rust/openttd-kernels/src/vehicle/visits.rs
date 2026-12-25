@@ -22,6 +22,7 @@ use crate::base_station_base::{self, BaseStation, Station};
 use crate::cargo_payment::CargoPayment;
 use crate::cargo_type::CargoType;
 use crate::cargopacket::MoveToAction;
+use crate::company_func::{current_company, set_current_company};
 use crate::debug::debug;
 use crate::linkgraph::live::{self, LinkGraph};
 use crate::linkgraph::refresh::{RefreshFlag, RefreshFlags};
@@ -52,6 +53,7 @@ use crate::table::strings::{
     STR_PERCENT_UP, STR_PERCENT_UP_DOWN,
 };
 use crate::tile_type::TileType;
+use crate::timer_game_tick::tick_counter;
 use crate::track_type::TrackBits;
 use crate::vehicle_base::VehState;
 use crate::vehicle_gui::get_window_class_for_vehicle_type;
@@ -893,7 +895,7 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Services) {
     );
     witness::hit(witness::VISITS_BEGIN_LOADING);
 
-    let travel_time = (s.shared.tick_counter)().wrapping_sub(v.last_loading_tick());
+    let travel_time = tick_counter().wrapping_sub(v.last_loading_tick());
     let o = s.orders();
     crate::orders::begin_loading(v, o);
 
@@ -951,10 +953,9 @@ pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
     unsafe { CargoPayment::delete(v.cargo_payment(), s.loading.storage().payment()) };
     native_assert!(v.cargo_payment().is_null()); // cleared by ~CargoPayment
 
-    let o = s.orders();
     /* Only update the timetable if the vehicle was supposed to stop here. */
     if v.current_order().get_non_stop_type().any() {
-        crate::orders::update_vehicle_timetable(v, false, o);
+        crate::orders::update_vehicle_timetable(v, false);
     }
 
     if v.current_order().load_type() != OrderLoadType::NoLoad
@@ -972,7 +973,7 @@ pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
 
             /* if the vehicle could load here or could stop with cargo loaded set the last loading station */
             v.set_last_loading_station(v.last_station_visited());
-            v.set_last_loading_tick((s.shared.tick_counter)());
+            v.set_last_loading_tick(tick_counter());
         } else {
             /* if the vehicle couldn't load and had to unload or transfer everything
              * set the last loading station to invalid as it will leave empty. */
@@ -1223,7 +1224,7 @@ pub(crate) fn enter_depot(v: VehicleRef, s: &Services) {
         {
             /* Part of orders */
             crate::orders::delete_unreached_implicit_orders(v, o);
-            crate::orders::update_vehicle_timetable(v, true, o);
+            crate::orders::update_vehicle_timetable(v, true);
             crate::orders::increment_implicit_order_index(v, o);
         }
         if v.current_order()
@@ -1234,7 +1235,7 @@ pub(crate) fn enter_depot(v: VehicleRef, s: &Services) {
         }
 
         /* If we've entered our unbunching depot, record the round trip duration. */
-        crate::orders::measure_unbunching(v, o);
+        crate::orders::measure_unbunching(v);
 
         crate::orders::make_dummy(v);
     }
@@ -1275,8 +1276,8 @@ fn depot_halt(v: VehicleRef, index: VehicleID, s: &Services) {
 fn depot_refit(v: VehicleRef, index: VehicleID, s: &Services) {
     let r = s.refit;
     let base = r.common.base;
-    let cur_company = (s.shared.current_company)();
-    (base.commands.finance.set_current_company)(v.owner().base());
+    let cur_company = current_company();
+    set_current_company(v.owner());
     // SAFETY: Both native results live on this stack for the synchronous command.
     unsafe {
         crate::command::with_cost(base.cost, |cost| {
@@ -1309,7 +1310,7 @@ fn depot_refit(v: VehicleRef, index: VehicleID, s: &Services) {
                     },
                 );
             });
-            (base.commands.finance.set_current_company)(cur_company);
+            set_current_company(cur_company);
 
             depot_refit_result(v, index, cost, s);
         });

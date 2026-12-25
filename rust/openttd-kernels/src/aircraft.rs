@@ -20,6 +20,7 @@ use crate::airport::{
 use crate::base_station_base::{self, BaseStation, Station};
 use crate::bitmath_func::{clr_bit8, gb, has_bit, set_bit8};
 use crate::cargo_storage::VehicleCargoList;
+use crate::company_func::{current_company, set_current_company};
 use crate::company_type::Owner;
 use crate::direction_func::{
     change_diag_dir, change_dir, diag_dir_difference, dir_difference, dir_to_diag_dir,
@@ -521,9 +522,8 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         // SAFETY: The table names the static depot command services.
         let mass = unsafe { &*self.leaves.mass };
         let base = mass.common.base;
-        let finance = base.commands.finance;
-        let old = Self::call(|| (base.commands.shared.current_company)());
-        Self::call(|| (finance.set_current_company)(v.base().owner().base()));
+        let old = current_company();
+        set_current_company(v.base().owner());
         // SAFETY: Both native results live on this stack for the synchronous command.
         let failed = unsafe {
             crate::command::with_cost(base.cost, |out| {
@@ -553,7 +553,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 })
             })
         };
-        Self::call(|| (finance.set_current_company)(old));
+        set_current_company(old);
         failed
     }
 
@@ -2089,7 +2089,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         }
 
         self.service_in_depot(v);
-        crate::orders::leave_unbunching_depot(b, self.vs.orders());
+        crate::orders::leave_unbunching_depot(b);
         self.set_aircraft_position(v, b.x_pos(), b.y_pos(), b.z_pos());
         Self::call(|| {
             invalidate_window_data(
@@ -2134,9 +2134,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         }
 
         /* Check if we should wait here for unbunching. */
-        if crate::vehicle::is_waiting_for_unbunching(v.base(), self.vs.orders(), || {
-            is_in_depot(v.base())
-        }) {
+        if crate::vehicle::is_waiting_for_unbunching(v.base(), || is_in_depot(v.base())) {
             return;
         }
 

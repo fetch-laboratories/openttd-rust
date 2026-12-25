@@ -57,7 +57,6 @@ struct World {
     trace: Vec<Observation>,
     script: Option<Script<Lcg>>,
     mask: u32,
-    tick: u64,
     toffee: Vec<u8>,
     /// Acceptance: the callback results, and whether the amount callback rewrites the industry's
     /// first accepted cargo.
@@ -141,9 +140,6 @@ fn industry() -> *mut Industry {
 
 extern "C" fn mark_dirty(tile: u32) {
     record([3, tile, 0, 0]);
-}
-extern "C" fn tick_counter() -> u64 {
-    with(|w| w.tick)
 }
 /// The fixture's shared table, which `tables` leaks; the sound stub reads the map through it.
 static SHARED_TABLE: AtomicPtr<crate::services::Services> = AtomicPtr::new(ptr::null_mut());
@@ -292,7 +288,6 @@ fn tables() -> Tables {
     settings.ambient = AMBIENT.as_ptr();
     let mut shared = SHARED;
     shared.mark_dirty = mark_dirty;
-    shared.tick_counter = tick_counter;
     shared.sprite_groups = resolver_table;
     shared.settings = leak(settings);
     shared.map = crate::map_func::fixture::statics();
@@ -625,7 +620,7 @@ fn builtin_case(
     with(|w| {
         w.script = Some(Script::new(Lcg(seed)));
         w.trace.clear();
-        w.tick = if custom { 1 } else { tick };
+        crate::timer_game_tick::set_tick_counter(if custom { 1 } else { tick });
     });
     AMBIENT.store(ambient, Ordering::SeqCst);
     crate::animated_tile::animate_tile(animation, &map, tile);

@@ -100,7 +100,7 @@ pub(crate) fn install(
         settings,
         ..*shared
     });
-    let mut engine = crate::engine_loading::TEST_TABLE;
+    let mut engine = crate::engine_loading::Services::TEST_TABLE;
     engine.shared = shared;
     let mut table = crate::newgrf_loading::table_with_engine(leak(engine));
     edit(&mut table);

@@ -38,15 +38,6 @@ Money GetPrice(Price index, uint cost_factor, const struct GRFFile *grf_file, in
 void InitializeEconomy();
 
 /**
- * Is the economy in recession?
- * @return \c True if economy is in recession, \c false otherwise.
- */
-inline bool EconomyIsInRecession()
-{
-	return _economy.fluct <= 0;
-}
-
-/**
  * Scale a number by the inverse of the cargo scale setting, e.g. a scale of 25% multiplies the number by 4.
  * @param num The number to scale.
  * @param town Are we scaling town production, or industry production?

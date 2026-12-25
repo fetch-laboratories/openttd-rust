@@ -41,7 +41,7 @@ use crate::base_station_base::{self, BaseStation, Station};
 use crate::bitmath_func::{gb, has_bit};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::is_human_id;
-use crate::company_type::{CompanyID, Owner};
+use crate::company_type::Owner;
 use crate::direction_func::{change_dir, dir_to_diag_dir};
 use crate::direction_type::{DiagDirection, DirDiff, Direction};
 use crate::disaster_vehicle::DisasterSubType;
@@ -335,7 +335,12 @@ fn disaster_clear_square(t: &Tables<'_>, tile: TileIndex) {
     match world.kind(tile) {
         TileType::MP_RAILWAY => {
             if is_human_id(t.identity(), world.owner(tile)) && !world.is_rail_depot(tile) {
-                landscape_clear_as(t, tile, Owner::OWNER_WATER);
+                crate::landscape_cmd::landscape_clear_as(
+                    t.shared,
+                    tile,
+                    Owner::OWNER_WATER,
+                    DoCommandFlags::from_element(DoCommandFlag::Execute),
+                );
 
                 /* update signals in buffer */
                 crate::signal::Signals::new(t.shared).update_signals_in_buffer();
@@ -343,7 +348,12 @@ fn disaster_clear_square(t: &Tables<'_>, tile: TileIndex) {
         }
 
         TileType::MP_HOUSE => {
-            landscape_clear_as(t, tile, Owner::OWNER_NONE);
+            crate::landscape_cmd::landscape_clear_as(
+                t.shared,
+                tile,
+                Owner::OWNER_NONE,
+                DoCommandFlags::from_element(DoCommandFlag::Execute),
+            );
         }
 
         TileType::MP_TREES | TileType::MP_CLEAR => {
@@ -352,28 +362,6 @@ fn disaster_clear_square(t: &Tables<'_>, tile: TileIndex) {
 
         _ => {}
     }
-}
-
-/// `Backup<CompanyID> cur_company(_current_company, company)`,
-/// `Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, tile)` and
-/// `cur_company.Restore()`.
-#[allow(unsafe_code)]
-fn landscape_clear_as(t: &Tables<'_>, tile: TileIndex, company: CompanyID) {
-    let commands = ((t.shared.command_post)().command)();
-    let cur_company = (t.shared.current_company)();
-    (commands.finance.set_current_company)(company.base());
-    // SAFETY: The cost lives for the nested command, which keeps no pointer to it.
-    unsafe {
-        crate::command::with_cost(commands.cost, |cost| {
-            crate::landscape_cmd::clear_command(
-                commands,
-                cost.0,
-                tile,
-                DoCommandFlags::from_element(DoCommandFlag::Execute),
-            );
-        });
-    }
-    (commands.finance.set_current_company)(cur_company);
 }
 
 static _disaster_images_1: [SpriteID; 8] = [SPR_BLIMP; 8];
@@ -1096,7 +1084,7 @@ fn disaster_tick_big_ufo(t: &Tables<'_>, v: DisasterVehicle) -> bool {
             StationID::Invalid,
         );
 
-        if !(t.vehicles.can_allocate)(2) {
+        if !crate::vehicle_base::can_allocate_item(t.shared, 2) {
             t.delete(v.v);
             return false;
         }
@@ -1322,7 +1310,7 @@ type DisasterInitProc = fn(&Tables<'_>);
 
 /// `Disaster_Zeppeliner_Init`: zeppeliner which crashes on an airport if one found, otherwise crashes on a random tile
 fn disaster_zeppeliner_init(t: &Tables<'_>) {
-    if !(t.vehicles.can_allocate)(2) {
+    if !crate::vehicle_base::can_allocate_item(t.shared, 2) {
         return;
     }
     let world = t.world();
@@ -1364,7 +1352,7 @@ fn disaster_zeppeliner_init(t: &Tables<'_>) {
 /// `Disaster_Small_Ufo_Init`: ufo which flies around aimlessly from the middle of the map a bit until it locates a road
 /// vehicle which it targets and then destroys
 fn disaster_small_ufo_init(t: &Tables<'_>) {
-    if !(t.vehicles.can_allocate)(2) {
+    if !crate::vehicle_base::can_allocate_item(t.shared, 2) {
         return;
     }
     let world = t.world();
@@ -1400,7 +1388,7 @@ fn disaster_small_ufo_init(t: &Tables<'_>) {
 )]
 #[allow(unsafe_code)]
 fn disaster_airplane_init(t: &Tables<'_>) {
-    if !(t.vehicles.can_allocate)(2) {
+    if !crate::vehicle_base::can_allocate_item(t.shared, 2) {
         return;
     }
 
@@ -1451,7 +1439,7 @@ fn disaster_airplane_init(t: &Tables<'_>) {
 )]
 #[allow(unsafe_code)]
 fn disaster_helicopter_init(t: &Tables<'_>) {
-    if !(t.vehicles.can_allocate)(3) {
+    if !crate::vehicle_base::can_allocate_item(t.shared, 3) {
         return;
     }
 
@@ -1511,7 +1499,7 @@ fn disaster_helicopter_init(t: &Tables<'_>) {
     reason = "Disaster_Big_Ufo_Init's x, y, v and u"
 )]
 fn disaster_big_ufo_init(t: &Tables<'_>) {
-    if !(t.vehicles.can_allocate)(2) {
+    if !crate::vehicle_base::can_allocate_item(t.shared, 2) {
         return;
     }
     let world = t.world();
@@ -1544,7 +1532,7 @@ fn disaster_big_ufo_init(t: &Tables<'_>) {
 
 /// `Disaster_Submarine_Init`.
 fn disaster_submarine_init(t: &Tables<'_>, subtype: DisasterSubType) {
-    if !(t.vehicles.can_allocate)(1) {
+    if !crate::vehicle_base::can_allocate_item(t.shared, 1) {
         return;
     }
     let world = t.world();

@@ -20,6 +20,7 @@ use crate::base_station_base::BaseStation;
 use crate::cargo_type::{CargoArray, CargoType, CargoTypes, is_valid_cargo_type};
 use crate::cargotype::{TownProductionEffect, cargo_spec_get};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::company_func::current_company;
 use crate::company_type::{CompanyID, Owner};
 use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::industry::INDUSTRY_POOL;
@@ -765,7 +766,7 @@ impl Services {
         if !SUBSIDY_POOL.can_allocate(1) {
             return false;
         }
-        if CompanyID::from_base((self.shared().current_company)()) != Owner::OWNER_DEITY {
+        if current_company() != Owner::OWNER_DEITY {
             return false;
         }
         if cargo_type >= CargoType::NUM_CARGO || !cargo_spec_get(cargo_type).is_valid() {
@@ -1047,7 +1048,7 @@ mod tests {
             "the Game Script's own event"
         );
         assert!(pop(game).is_null());
-        assert_eq!(crate::ai::tests::CURRENT.get(), 0x10);
+        assert_eq!(crate::company_func::current_company().base(), 0x10);
         crate::game::reset_instance();
     }
 }

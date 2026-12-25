@@ -6,6 +6,7 @@
 use crate::base_station_base::{self, BaseStation, Station, StationPoolSource};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::cargotype::{CargoClass, CargoClasses};
+use crate::company_func::current_company;
 use crate::company_type::CompanyID;
 use crate::house::HouseZone;
 use crate::industry_map::get_industry_type;
@@ -36,7 +37,6 @@ use crate::table::strings::{
 };
 use crate::tile_type::{TileIndex, TileType};
 use crate::vehicle::VehicleRef;
-use crate::vehicle_type::VehicleID;
 use crate::window_func::close_window_by_id;
 use crate::window_type::{WindowClass, WindowNumber};
 
@@ -353,7 +353,7 @@ pub(crate) fn add_facility(
         base_station_base::set_random_bits(st, random_func::random() as u16);
     }
     base_station_base::add_facilities(st, StationFacilities::from_element(new_facility_bit));
-    base_station_base::set_owner(st, CompanyID::from_base((s.shared.current_company)()));
+    base_station_base::set_owner(st, current_company());
     base_station_base::set_build_date(st, crate::timer_game_common::calendar_date());
     (c.orders_dirty)();
 }
@@ -582,9 +582,7 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
         }
     }
     let vehicles = unsafe { &*c.vehicle };
-    let mut from = VehicleID::from_base(0);
-    while let Some(v) = (s.shared.vehicle_next)(from.base()) {
-        from = VehicleID::from_base(v.index().base().wrapping_add(1));
+    for v in crate::vehicle_base::vehicles(s.shared) {
         /* Forget about this station if this station is removed */
         if v.last_station_visited() == id {
             v.set_last_station_visited(StationID::Invalid);

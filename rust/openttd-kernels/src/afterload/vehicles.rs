@@ -48,6 +48,7 @@ use crate::table::strings::STR_WARNING_LOADGAME_REMOVED_TRAMS;
 use crate::tile_type::{TILE_HEIGHT, TILE_SIZE, TILE_UNIT_MASK, TileIndex, TileType};
 use crate::timer_game_calendar::{CalendarDate, CalendarTime};
 use crate::timer_game_economy::EconomyTime;
+use crate::timer_game_tick::tick_counter;
 use crate::track_func::{
     diag_dir_to_diag_track_bits, diag_dir_to_diag_trackdir, track_status_to_track_bits,
 };
@@ -896,7 +897,7 @@ pub(super) fn ships_in_locks(s: &Services) {
     reason = "the original converts current_order_time to uint64_t"
 )]
 pub(super) fn last_loading_tick(s: &Services) {
-    let counter = (s.tick_counter)();
+    let counter = tick_counter();
     for v in vehicles(s) {
         let current_order_time = v.current_order_time() as u64;
         v.set_last_loading_tick(

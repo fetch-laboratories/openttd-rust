@@ -18,6 +18,7 @@ use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
 use crate::gfx_type::Colours;
 use crate::newgrf_commons::error_unknown_callback_result;
+use crate::openttd::GameMode;
 use crate::water_map::WaterClass;
 use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
@@ -73,11 +74,6 @@ pub struct ConstructionRequest {
     pub random_bits: u16,
     pub kind: u8,
     pub founder: u8,
-}
-#[repr(C)]
-#[derive(Debug)]
-pub struct ConstructionServices {
-    pub clear_tile: unsafe extern "C" fn(u32, u16),
 }
 /// `PopulateStationsNearby`: populate an industry's list of nearby stations, and the
 /// stations' lists of nearby industries.
@@ -269,7 +265,6 @@ pub(crate) unsafe fn do_create_new_industry(
 ) {
     let req = *request;
     let prod = unsafe { &*context.production };
-    let cons = unsafe { &*context.construction };
     let (tile, kind, id) = (
         TileIndex::from_base(req.tile),
         IndustryType::from_base(req.kind),
@@ -359,7 +354,7 @@ pub(crate) unsafe fn do_create_new_industry(
     let date = crate::timer_game_common::calendar_date();
     // SAFETY: A live industry under the game-state mutex; one field-sized store.
     unsafe { (*i).construction_date = date };
-    let construction_type = if (prod.environment().editor)() {
+    let construction_type = if crate::session::game_mode() == GameMode::GM_EDITOR {
         IndustryConstructionType::ICT_SCENARIO_EDITOR
     } else if crate::genworld::generating() {
         IndustryConstructionType::ICT_MAP_GENERATION
@@ -501,19 +496,17 @@ pub(crate) unsafe fn do_create_new_industry(
             } else {
                 WaterClass::Invalid
             };
-            unsafe {
-                (cons.clear_tile)(
-                    cur_tile.base(),
-                    DoCommandFlags::from_element(DoCommandFlag::Execute)
-                        .with(DoCommandFlags::from_element(
-                            DoCommandFlag::NoTestTownRating,
-                        ))
-                        .with(DoCommandFlags::from_element(
-                            DoCommandFlag::NoModifyTownRating,
-                        ))
-                        .base(),
-                );
-            }
+            crate::landscape_cmd::landscape_clear(
+                prod.shared(),
+                cur_tile,
+                DoCommandFlags::from_element(DoCommandFlag::Execute)
+                    .with(DoCommandFlags::from_element(
+                        DoCommandFlag::NoTestTownRating,
+                    ))
+                    .with(DoCommandFlags::from_element(
+                        DoCommandFlag::NoModifyTownRating,
+                    )),
+            );
             let random = random_func::random();
             world.make_industry(
                 cur_tile,

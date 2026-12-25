@@ -2,7 +2,9 @@
 //! `road.h` classification and the `road.cpp` road type introduction and construction
 //! availability.
 #![allow(unsafe_code)]
+use crate::company_func::current_company;
 use crate::company_type::{CompanyID, Owner};
+use crate::openttd::GameMode;
 use crate::road::{RoadTypeFlag, get_road_type_info};
 use crate::road_type::{RoadTramType, RoadType, RoadTypes};
 use crate::services::Services as Shared;
@@ -27,7 +29,7 @@ pub fn get_mask_for_road_tram_type(rtt: RoadTramType) -> RoadTypes {
 pub fn has_road_type_avail(s: &Services, company: CompanyID, roadtype: RoadType) -> bool {
     if company == Owner::OWNER_DEITY
         || company == Owner::OWNER_TOWN
-        || (s.environment().editor)()
+        || crate::session::game_mode() == GameMode::GM_EDITOR
         || crate::genworld::generating()
     {
         let rti = get_road_type_info(roadtype);
@@ -69,11 +71,7 @@ pub fn has_any_road_types_avail(s: &Services, company: CompanyID, rtt: RoadTramT
 /// build the road.
 pub fn val_param_road_type(shared: &Shared, roadtype: RoadType) -> bool {
     roadtype < RoadType::ROADTYPE_END
-        && has_road_type_avail(
-            services(shared),
-            CompanyID::from_base((shared.current_company)()),
-            roadtype,
-        )
+        && has_road_type_avail(services(shared), current_company(), roadtype)
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_val_road_type(shared: &Shared, rt: u8) -> u8 {
@@ -210,7 +208,6 @@ mod tests {
     use crate::engine_type::EngineID;
     use crate::road_type::RoadTypeLabel;
     use crate::test_kit::{TestEngines, leak};
-    use std::cell::Cell;
 
     /// One fixture road type's members.
     #[derive(Clone, Copy, Default)]
@@ -220,13 +217,6 @@ mod tests {
         required: u64,
         introduces: u64,
         flags: u8,
-    }
-    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
-    thread_local! {
-        static EDITOR: Cell<bool> = const { Cell::new(false) };
-    }
-    extern "C" fn editor() -> bool {
-        EDITOR.get()
     }
 
     /// The availability table over the fixture types, `engines` and `companies`, in the
@@ -252,10 +242,6 @@ mod tests {
             capabilities: leak(crate::engine_capabilities::Services {
                 pool: engines.slot(),
                 ..crate::engine_capabilities::TEST_TABLE
-            }),
-            environment: leak(crate::services::EnvironmentServices {
-                editor,
-                freeform_edges: editor,
             }),
             identity: companies.identity(&crate::test_tables::COMPANY_IDENTITY),
             shared: leak(Shared {
@@ -416,9 +402,9 @@ mod tests {
         let for_towns = [50, 51, 59];
         assert_eq!(has(Owner::OWNER_TOWN), for_towns);
         assert_eq!(has(Owner::OWNER_DEITY), for_towns);
-        EDITOR.set(true);
+        crate::session::set_game_mode(GameMode::GM_EDITOR);
         assert_eq!(has(company), for_towns);
-        EDITOR.set(false);
+        crate::session::set_game_mode(GameMode::GM_NORMAL);
         crate::genworld::set_generating(true);
         assert_eq!(has(company), for_towns);
         crate::genworld::set_generating(false);

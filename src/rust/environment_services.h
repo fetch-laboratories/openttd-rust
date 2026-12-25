@@ -12,7 +12,6 @@
 #include "../debug.h"
 #include "../network/network.h"
 #include "../town.h"
-#include <utility>
 #include "../map_func.h"
 #include "../openttd.h"
 #include "../progress.h"
@@ -27,13 +26,9 @@ inline bool RustNetworkDedicated() noexcept { return _network_dedicated; }
 inline bool RustNetworkAvailable() noexcept { return _network_available; }
 inline bool RustExitGame() noexcept { return _exit_game; }
 inline void RustSetExitGame() noexcept { _exit_game = true; }
-inline void RustSetTickCounter(uint64_t counter) noexcept { TimerGameTick::counter = counter; }
 inline bool RustHasModalProgress() noexcept { return HasModalProgress(); }
 inline bool OpenTTDFreeformEdges() noexcept { return _settings_game.construction.freeform_edges; }
-inline bool OpenTTDEditor() noexcept { return _game_mode == GM_EDITOR; }
 inline LandscapeType OpenTTDLandscape() noexcept { return _settings_game.game_creation.landscape; }
 /* One byte conversion at the FFI boundary; the native service keeps its enum. */
 inline uint8_t OpenTTDLandscapeValue() noexcept { return to_underlying(OpenTTDLandscape()); }
-inline bool OpenTTDExchangeGeneratingWorld(bool value) noexcept { return std::exchange(_generating_world, value); }
-void OpenTTDAssertTownGenerationContext() noexcept;
 #endif /* RUST_ENVIRONMENT_SERVICES_H */
