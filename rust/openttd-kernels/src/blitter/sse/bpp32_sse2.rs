@@ -197,7 +197,7 @@ fn encode(
             let mut dst_visible_mv = dst_mv.wrapping_add(left * size_of::<MapValue>());
             for src in visible {
                 if src.a != 0 {
-                    let (colour, mapping) = seen.encode_pixel(src, palette);
+                    let (colour, mapping) = seen.encode_pixel(*src, palette);
                     // SAFETY: As above.
                     unsafe {
                         dst_rgba.cast::<Colour>().write_unaligned(colour);
@@ -237,7 +237,7 @@ impl Seen {
     #[inline]
     fn encode_pixel(
         &mut self,
-        src: &spriteloader::CommonPixel,
+        src: spriteloader::CommonPixel,
         palette: PaletteColours,
     ) -> (Colour, MapValue) {
         if src.a != 255 {
