@@ -3,8 +3,9 @@
 One is a committed save: a human company with vehicles of every type, without
 NewGRFs, AIs or a Game Script. The original makes the other when the scenario runs:
 a small generated map with two AI companies, one of which built a station, a NewGRF
-with parameters and a Game Script. A dedicated server of each build loads a save,
-pauses, and is aborted while it idles. Both `crash*.json.log` files must then hold
+with parameters and a Game Script, whose games also find social plugins. No build
+loads one: the checks of their signature files refuse all. A dedicated server of each
+build loads a save, pauses, and is aborted while it idles. Both `crash*.json.log` files must then hold
 the same bytes, but for the values that name the build or the moment. The parts of
 the log about this host are only compared between the two builds. The emergency saves
 hold the same game log, and a game that loaded one leaves no log when it crashes.
@@ -31,6 +32,42 @@ INPUT_TICKS = 10 * core.TICKS_PER_DAY
 # The x86-64 number of the call a server sleeps in, as /proc shows it.
 CLOCK_NANOSLEEP = "230"
 OPENTTD = ("info", "openttd")
+PLUGIN_END = "-social.so"
+HASH = "0" * 64
+# A signature that no key made.
+WRONG = "1$" + "0" * 128
+
+
+def signatures(**changes: object) -> str:
+    """A signatures file of the right form, but for its signature and the changes."""
+    entry = {"filename": "library.so", "checksum": f"1${HASH}"}
+    entry |= {key: changes.pop(key) for key in list(changes) if key in entry}
+    return json.dumps({"files": [entry], "signature": WRONG} | changes)
+
+
+# Social plugins, by the name of their file: the text of its signatures file, and why it is
+# refused. No file lacks a key: what the original does then depends on its assertions.
+PLUGINS: dict[str, tuple[str | None, str]] = {
+    "absent": (None, "file not found"),
+    "empty": ("", "failed to read file"),
+    "malformed": ("[1", "not a valid JSON file"),
+    "files": (signatures(files=None), "no files found"),
+    "signature": (signatures(signature=None), "no signature found"),
+    "null-name": (signatures(filename=None), "invalid entry in files"),
+    "empty-name": (signatures(filename=""), "invalid entry in files"),
+    "checksum": (signatures(checksum=HASH), "invalid checksum format"),
+    "format": (signatures(signature="0" * 128), "invalid signature format"),
+    "version": (signatures(signature="2$" + "0" * 128), "unknown signature version"),
+    "digits": (signatures(signature="1$" + "0" * 126 + "0g"), "invalid signature"),
+    "wrong": (signatures(), "signature validation failed"),
+    # The files are an object, and the text is not the one that is signed.
+    "object": (
+        '{"signature": "%s", "files": {"b": {"filename": "\\u0061", "size": 1e-7, '
+        '"checksum": "1$"}}}' % WRONG,
+        "signature validation failed",
+    ),
+}
+SIGNATURE_LINE = "Failed to validate signature: "
 # The values that name the build or the moment; of a container, all it holds.
 MASKED = {
     ("date",),
@@ -122,6 +159,11 @@ def problems(name: str, log: dict[str, Any]) -> list[str]:
         "infrastructure": sorted(
             {kind for c in records for kind, n in c["infrastructure"].items() if n}
         ),
+        "plugins": sorted(
+            plugin["basepath"]
+            for plugin in (log["info"]["plugins"] or {}).get("unknown", [])
+            if plugin["state"] == "invalid_signature"
+        ),
         "NewGRFs": {
             grfid: record["parameters"]
             for grfid, record in (log["game"]["grfs"] or {}).items()
@@ -132,6 +174,7 @@ def problems(name: str, log: dict[str, Any]) -> list[str]:
         "reason": signal.strsignal(signal.SIGABRT),
         "stack trace": True,
         "crashed sections": False,
+        "plugins": sorted(f"{plugin}{PLUGIN_END}" for plugin in PLUGINS),
         **EXPECTED[name],
     }
     return [
@@ -179,10 +222,17 @@ def game(name: str, console: list[str], settings: Settings) -> core.Scenario:
 
 # Not `install`, which the scenario runner calls as a hook.
 def add_inputs(run_dir: Path) -> None:
-    """The Game Script and the NewGRF, which a run folder does not have by itself."""
+    """The Game Script, the NewGRF and the social plugins, which a run folder does not
+    have by itself."""
     shutil.copytree(admin_protocol.GAME, run_dir / "game/admin-protocol-game")
     (run_dir / "newgrf").mkdir()
     (run_dir / "newgrf" / GRF_NAME).write_bytes(grf([info(GRF_ID)], 2))
+    plugins = run_dir / "social_integration"
+    plugins.mkdir()
+    for plugin, (text, _) in PLUGINS.items():
+        (plugins / f"{plugin}{PLUGIN_END}").touch()
+        if text is not None:
+            (plugins / f"{plugin}{PLUGIN_END}.sig").write_text(text)
 
 
 def make_input(
@@ -282,6 +332,22 @@ def abort_loaded(binary: Path, save: Path, folder: Path, host: Host) -> int:
     return code
 
 
+def refusals(folder: Path) -> list[str]:
+    """Why the server refused each plugin's signatures, in its order, without the folder."""
+    found = [
+        line.partition(SIGNATURE_LINE)[2].replace(f"{folder}/", "")
+        for line in (folder / "stderr.log").read_text().splitlines()
+        if SIGNATURE_LINE in line
+    ]
+    expected = {
+        f"{reason}: social_integration/{plugin}{PLUGIN_END}.sig"
+        for plugin, (_, reason) in PLUGINS.items()
+    }
+    if len(found) != len(expected) or set(found) != expected:
+        raise RuntimeError(f"{folder.name} refused {found}, not {sorted(expected)}")
+    return found
+
+
 def crash(binary: Path, save: Path, folder: Path, host: Host) -> tuple[str, Path]:
     """The crash log and the emergency save of the server."""
     code = abort_loaded(binary, save, folder, host)
@@ -335,6 +401,10 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
         }
         logs: dict[str, str] = {role: log for role, (log, _) in crashed.items()}
         compare(name, logs)
+        refused = [refusals(folder / name / role) for role in core.ROLES]
+        if refused[0] != refused[1]:
+            first = core.first_difference(*refused)
+            raise RuntimeError(f"the refused plugins of {name} differ: {first}")
         emergencies: dict[str, Path] = {
             role: emergency for role, (_, emergency) in crashed.items()
         }
