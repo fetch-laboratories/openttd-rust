@@ -45,6 +45,14 @@
 #include "../vehicle_base.h"
 #include "../vehiclelist.h"
 #include "../viewport_func.h"
+#ifdef WITH_FREETYPE
+#include <ft2build.h>
+#include FT_FREETYPE_H
+#include FT_TRUETYPE_TABLES_H
+#endif /* WITH_FREETYPE */
+#ifdef WITH_FONTCONFIG
+#include <fontconfig/fontconfig.h>
+#endif /* WITH_FONTCONFIG */
 #include "../safeguards.h"
 
 static_assert(CBID_VEHICLE_VISUAL_EFFECT == 16);
@@ -111,3 +119,31 @@ static_assert(GSF_AIRPORTS == 0x0D && GSF_TRAMTYPES == 0x13);
 static_assert(MAX_CATCHMENT == 10 && CalendarTime::MAX_YEAR.base() == 5000000);
 
 static_assert(PR_BUILD_INDUSTRY == 48 && PR_CLEAR_INDUSTRY == 49 && PR_BUILD_INDUSTRY_RAW == 58);
+
+#ifdef WITH_FREETYPE
+/* The library's values and records of freetype.rs. */
+static_assert(FT_Err_Ok == 0 && FT_Err_Cannot_Open_Resource == 0x01 && FT_Err_Invalid_CharMap_Handle == 0x26);
+static_assert(FT_ENCODING_UNICODE == 0x756E6963 && ft_sfnt_head == 0 && FT_PIXEL_MODE_GRAY == 2);
+static_assert(FT_RENDER_MODE_NORMAL == 0 && FT_RENDER_MODE_MONO == 2 && FT_LOAD_TARGET_NORMAL == 0 && FT_LOAD_TARGET_MONO == 0x20000);
+#	if defined(__linux__) && defined(__LP64__)
+static_assert(sizeof(FT_Bitmap_Size) == 32 && offsetof(FT_Bitmap_Size, height) == 0);
+static_assert(offsetof(FT_CharMapRec, platform_id) == 12 && offsetof(FT_CharMapRec, encoding_id) == 14);
+static_assert(offsetof(FT_Bitmap, rows) == 0 && offsetof(FT_Bitmap, width) == 4 && offsetof(FT_Bitmap, pitch) == 8 && offsetof(FT_Bitmap, buffer) == 16 && offsetof(FT_Bitmap, pixel_mode) == 26);
+static_assert(offsetof(FT_GlyphSlotRec, advance) == 128 && offsetof(FT_GlyphSlotRec, bitmap) == 152 && offsetof(FT_GlyphSlotRec, bitmap_left) == 192 && offsetof(FT_GlyphSlotRec, bitmap_top) == 196);
+static_assert(offsetof(FT_SizeRec, metrics) + offsetof(FT_Size_Metrics, ascender) == 48 && offsetof(FT_SizeRec, metrics) + offsetof(FT_Size_Metrics, descender) == 56);
+static_assert(offsetof(FT_FaceRec, family_name) == 40 && offsetof(FT_FaceRec, style_name) == 48 && offsetof(FT_FaceRec, num_fixed_sizes) == 56 && offsetof(FT_FaceRec, available_sizes) == 64);
+static_assert(offsetof(FT_FaceRec, num_charmaps) == 72 && offsetof(FT_FaceRec, charmaps) == 80 && offsetof(FT_FaceRec, glyph) == 152 && offsetof(FT_FaceRec, size) == 160);
+static_assert(offsetof(TT_Header, Lowest_Rec_PPEM) == 82);
+#	endif
+#endif /* WITH_FREETYPE */
+
+#ifdef WITH_FONTCONFIG
+/* The library's values and records of fontconfig.rs. */
+static_assert(std::string_view(FC_FAMILY) == "family" && std::string_view(FC_STYLE) == "style" && std::string_view(FC_SLANT) == "slant" && std::string_view(FC_WEIGHT) == "weight");
+static_assert(std::string_view(FC_SPACING) == "spacing" && std::string_view(FC_FILE) == "file" && std::string_view(FC_INDEX) == "index");
+static_assert(FC_WEIGHT_NORMAL == 80 && FC_WEIGHT_MEDIUM == 100 && FC_DUAL == 90 && FC_MONO == 100);
+static_assert(FcResultMatch == 0 && FcMatchPattern == 0 && std::is_same_v<FcBool, int>);
+#	if defined(__linux__) && defined(__LP64__)
+static_assert(offsetof(FcFontSet, nfont) == 0 && offsetof(FcFontSet, fonts) == 8);
+#	endif
+#endif /* WITH_FONTCONFIG */

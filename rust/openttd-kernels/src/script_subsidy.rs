@@ -299,24 +299,3 @@ pub extern "C" fn openttd_rust_script_subsidy_get_destination_type(
 pub extern "C" fn openttd_rust_script_subsidy_get_destination_index(subsidy_id: SubsidyID) -> i64 {
     get_destination_index(subsidy_id)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::script_object::packed;
-
-    /// `CmdCreateSubsidy(flags, CargoType cargo_type, Source src, Source dst)`: the cargo, then
-    /// each source as its ID and type.
-    #[test]
-    fn create_subsidy_packs_each_source_as_id_and_type() {
-        let side = |r#type, id| Participant { r#type, id }.source();
-        assert_eq!(
-            packed(&CmdCreateSubsidy {
-                cargo_type: CargoType::from_base(9),
-                src: side(SubsidyParticipantType::SPT_INDUSTRY, 0x1_0203),
-                dst: side(SubsidyParticipantType::SPT_TOWN, 0x0405),
-            }),
-            [9, 0x03, 0x02, 0, 0x05, 0x04, 1]
-        );
-    }
-}

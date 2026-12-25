@@ -5,10 +5,9 @@
 #include "newgrf_loading_ffi.h"
 #include "../gfx_type.h"
 struct OpenTTDObjectServices;
-struct OpenTTDHouseDefinitionServices;
+struct OpenTTDHouseResolverServices;
 struct OpenTTDStationDefinitionServices;
 struct OpenTTDEngineLoadingServices;
-struct OpenTTDIndustryDefinitionServices;
 struct OpenTTDTypeRegistryServices;
 struct OpenTTDGenericServices;
 struct OpenTTDEngineServices;
@@ -18,13 +17,10 @@ struct OpenTTDGrfLoadingServices {
 	const OpenTTDEngineServices *engines;
 	const OpenTTDCompanyFinanceServices *finance;
 	const OpenTTDGenericServices *generic;
-	const OpenTTDHouseDefinitionServices *houses;
-	const OpenTTDIndustryDefinitionServices *industry;
+	const OpenTTDHouseResolverServices *houses;
 	const OpenTTDObjectServices *objects;
 	const OpenTTDStationDefinitionServices *stations;
 	const OpenTTDTypeRegistryServices *types;
-
-	void (*set_unicode_glyph)(FontSize, char32_t, SpriteID) noexcept OPENTTD_SERVICE_DEFAULT(set_unicode_glyph);
 
 	void (*game_loop_pause)() noexcept OPENTTD_SERVICE_DEFAULT(game_loop_pause);
 	void (*update_newgrf_scan_status)(uint32_t, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(update_newgrf_scan_status);

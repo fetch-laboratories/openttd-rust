@@ -539,6 +539,10 @@ pub const SPR_BUBBLE_GENERATE_3: SpriteID = 4754;
 
 /// `SPR_ASCII_SPACE`.
 pub const SPR_ASCII_SPACE: SpriteID = 2;
+/// `SPR_ASCII_SPACE_SMALL`.
+pub const SPR_ASCII_SPACE_SMALL: SpriteID = 226;
+/// `SPR_ASCII_SPACE_BIG`.
+pub const SPR_ASCII_SPACE_BIG: SpriteID = 450;
 
 /// `SPR_CARGO_PASSENGERS`.
 pub const SPR_CARGO_PASSENGERS: SpriteID = 4297;

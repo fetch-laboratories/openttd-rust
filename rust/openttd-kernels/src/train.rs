@@ -25,7 +25,7 @@ use crate::direction_func::{
     dir_to_diag_dir, is_valid_diag_direction, reverse_diag_dir, reverse_dir,
 };
 use crate::direction_type::{Axis, DiagDirection, DirDiff, Direction};
-use crate::endian_buffer::{Destination, EndianBufferWriter};
+use crate::endian_buffer::command_args;
 use crate::engine_type::RailVehicleTypes;
 use crate::engine_type::{EngineID, EngineMiscFlag, VisualEffect};
 use crate::error::WarningLevel;
@@ -47,7 +47,6 @@ use crate::rail_type::{RailType, RailTypes};
 use crate::random_func;
 use crate::raw_field::{read_field, write_field};
 use crate::script_event_types::{CrashReason, ScriptEvent};
-use crate::script_object::PackCommand;
 use crate::services::Services;
 use crate::services_assert::native_assert;
 use crate::settings_type::{settings_client, settings_game};
@@ -1869,13 +1868,9 @@ pub(crate) struct CmdReverseTrainDirection {
     pub(crate) reverse_single_veh: bool,
 }
 
-impl PackCommand for CmdReverseTrainDirection {
-    const PACKED_SIZE: usize = 5;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.veh_id.base())
-            .write_bool(self.reverse_single_veh);
-    }
-}
+command_args!(CMD_REVERSE_TRAIN_DIRECTION: CmdReverseTrainDirection {
+    veh_id, reverse_single_veh,
+}, location);
 
 /// `CmdForceTrainProceed`'s arguments.
 #[derive(Clone, Copy)]
@@ -1883,6 +1878,8 @@ pub(crate) struct CmdForceTrainProceed {
     /// Train to ignore the red signal.
     pub(crate) veh_id: VehicleID,
 }
+
+command_args!(CMD_FORCE_TRAIN_PROCEED: CmdForceTrainProceed { veh_id }, location);
 
 /// The call context of a train command: the vehicle build services' rail and common
 /// tables (`Train::GetIfValid`, the record lookup, `CheckOwnership` and the cost results),
@@ -2012,7 +2009,10 @@ impl Game<'_> {
                 } else {
                     v.vehicle().set_cur_speed(0);
                     Self::set_last_speed(v);
-                    (self.vs.visits().hide_filling_percent)(v.vehicle());
+                    crate::texteff::hide_filling_percent(
+                        self.vs.visits().remove_text_effect,
+                        v.vehicle(),
+                    );
                     self.reverse_train_direction(v);
                 }
 
@@ -2444,7 +2444,10 @@ impl Game<'_> {
             }
 
             /* Remove the loading indicators (if any) */
-            (self.vs.visits().hide_filling_percent)(this.vehicle());
+            crate::texteff::hide_filling_percent(
+                self.vs.visits().remove_text_effect,
+                this.vehicle(),
+            );
         }
 
         victims = victims.wrapping_add(crate::ground_vehicle::crash(

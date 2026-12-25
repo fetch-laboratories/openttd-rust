@@ -1056,6 +1056,11 @@ ORIGINAL_STATICS = (
         "src/highscore.cpp: _highscore_file",
     ),
     OriginalStatic(
+        f"{RUST}/host.rs",
+        "BROADCAST_LIST",
+        "src/network/network.cpp: _broadcast_list",
+    ),
+    OriginalStatic(
         f"{RUST}/social_integration.rs",
         "PLUGINS",
         "src/social_integration.cpp: _plugins",

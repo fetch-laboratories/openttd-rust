@@ -19,6 +19,7 @@ use crate::base_media_base::Set;
 use crate::base_media_sounds::SoundsSet;
 use crate::company_type::{CompanyID, MAX_COMPANIES};
 use crate::debug::debug;
+use crate::endian_buffer::command_args;
 use crate::error::{WarningLevel, show_error_message};
 use crate::fileio_type::{AbstractFileType, DetailedFileType, SaveLoadOperation};
 use crate::framerate_type::{
@@ -37,6 +38,7 @@ use crate::settings_type::{
     ParticipateSurvey, old_vds, publish_newgame_settings, settings_client, settings_game,
     settings_newgame,
 };
+use crate::strings::check_for_missing_glyphs;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::EncodedString;
 use crate::table::strings::{
@@ -134,8 +136,6 @@ pub struct Services {
     pub ask_survey: extern "C" fn(),
     /// `ChangeAutosaveFrequency(reset)`.
     pub autosave_frequency: extern "C" fn(bool),
-    /// `CheckForMissingGlyphs()`.
-    pub check_glyphs: extern "C" fn(),
     /// `FixTitleGameZoom()`.
     pub fix_title_zoom: extern "C" fn(),
     /// `GenerateSavegameId()`.
@@ -468,6 +468,8 @@ pub(crate) struct CmdPause {
     pub(crate) pause: bool,
 }
 
+command_args!(CMD_PAUSE: CmdPause { mode, pause });
+
 /// `CmdPause`: pause/unpause the game (server-only). Set or unset a bit in the pause mode. If
 /// pause mode is zero the game is unpaused. A bitset is used instead of a boolean
 /// value/counter to have more control over the game when saving/loading, etc. Returns true
@@ -725,7 +727,7 @@ impl<'a> Session<'a> {
         set_pause_mode(PauseModes::default());
         s.set_cursor_fix_at(false);
 
-        (s.check_glyphs)();
+        check_for_missing_glyphs(None);
 
         (s.music)(); // ensure music is correct
         Ok(())
@@ -1672,7 +1674,6 @@ crate::abi::layouts! {
 
         ask_survey,
         autosave_frequency,
-        check_glyphs,
         fix_title_zoom,
         generate_id,
         get_save_load_error_message,

@@ -48,7 +48,6 @@ struct OpenTTDSessionServices {
 
 	void (*ask_survey)() noexcept OPENTTD_SERVICE_DEFAULT(ask_survey);
 	void (*autosave_frequency)(bool) noexcept OPENTTD_SERVICE_DEFAULT(autosave_frequency);
-	void (*check_glyphs)() noexcept OPENTTD_SERVICE_DEFAULT(check_glyphs);
 	void (*fix_title_zoom)() noexcept OPENTTD_SERVICE_DEFAULT(fix_title_zoom);
 	void (*generate_id)() noexcept OPENTTD_SERVICE_DEFAULT(generate_id);
 	void (*get_save_load_error_message)(OpenTTDRustStringSink, void *) noexcept OPENTTD_SERVICE_DEFAULT(get_save_load_error_message);

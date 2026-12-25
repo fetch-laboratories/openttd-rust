@@ -8,6 +8,7 @@
 #include "../../src/rust/company_identity_ffi.h"
 #include "../../src/rust/station_lifecycle_ffi.h"
 #include "../../src/rust/animation_save.hpp"
+#include "../../src/rust/animation_table.h"
 #include "../../src/rust/newgrf_storage_ffi.h"
 #include "../../src/rust/engine_capabilities_ffi.h"
 #include "../../src/rust/newgrf_vehicle_table.h"

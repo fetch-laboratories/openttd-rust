@@ -12,12 +12,6 @@ use crate::industry_type::{
 use crate::newgrf::{CargoLabelChoice, GRFFile};
 use crate::override_manager::{self, OverrideManagerBase};
 use crate::table::strings::STR_NEWGRF_INVALID_INDUSTRYTYPE;
-/// Native inputs: the original tables.
-#[repr(C)]
-pub struct Services {
-    pub origin: *const IndustrySpec,
-    pub origin_tiles: *const IndustryTileSpec,
-}
 /// `IndustryOverrideManager::AddEntityID`: method to find an entity ID and to mark it as
 /// reserved for the Industry to be included. Returns a free entity id (slotid) if ever one
 /// has been found, or the invalid marker otherwise.
@@ -231,17 +225,12 @@ pub unsafe fn finalise() {
 }
 
 /// `ResetIndustries` with the override managers.
-pub(crate) unsafe fn reset(climate: crate::landscape_type::LandscapeType, s: &Services) {
+pub(crate) fn reset(climate: crate::landscape_type::LandscapeType) {
+    industrytype::reset(climate);
+    /* Reset any overrides that have been set. */
+    // SAFETY: The process-wide managers; no reference to either is live.
     unsafe {
-        industrytype::reset(climate, s.origin, s.origin_tiles);
-        /* Reset any overrides that have been set. */
         (*override_manager::industile_mngr()).reset_override();
         (*override_manager::industry_mngr()).reset_override();
     }
-}
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDIndustryDefinitionServices" ["industry"] => Services {
-        origin, origin_tiles
-    };
 }

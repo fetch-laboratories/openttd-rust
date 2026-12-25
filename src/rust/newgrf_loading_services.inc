@@ -5,9 +5,8 @@
 #include "clock_ffi.h"
 #include "engine_ffi.h"
 #include "company_adapter.h"
-#include "house_definition_table.h"
+#include "house_resolver_table.h"
 #include "station_definition_table.h"
-#include "industry_definition_ffi.h"
 #include "type_registry_ffi.h"
 #include "newgrf_global_ffi.h"
 #include "generic_ffi.h"
@@ -28,13 +27,10 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 		.engines = &EngineServices(),
 		.finance = &GetRustCompanyFinanceServices(),
 		.generic = &GetRustGenericServices(),
-		.houses = &GetHouseDefinitionServices(),
-		.industry = &GetIndustryDefinitionServices(),
+		.houses = &GetHouseResolverServices(),
 		.objects = &GetRustObjectServices(),
 		.stations = &GetStationDefinitionServices(),
 		.types = &GetRustTypeRegistryServices(),
-
-		.set_unicode_glyph = [](FontSize size, char32_t key, SpriteID sprite) noexcept { SetUnicodeGlyph(size, key, sprite); },
 
 		.game_loop_pause = []() noexcept { VideoDriver::GetInstance()->GameLoopPause(); },
 		.update_newgrf_scan_status = [](uint32_t num, const uint8_t *name, size_t size) noexcept { UpdateNewGRFScanStatus(num, std::string{reinterpret_cast<const char *>(name), size}); },

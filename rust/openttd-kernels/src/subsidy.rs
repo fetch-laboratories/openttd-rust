@@ -22,7 +22,7 @@ use crate::cargotype::{TownProductionEffect, cargo_spec_get};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_func::current_company;
 use crate::company_type::{CompanyID, Owner};
-use crate::endian_buffer::{Destination, EndianBufferWriter};
+use crate::endian_buffer::command_args;
 use crate::industry::INDUSTRY_POOL;
 use crate::industry_type::IndustryID;
 use crate::linkgraph_type::DistributionType;
@@ -30,7 +30,6 @@ use crate::news_func::{AddNewsItemArgs, add_news_item};
 use crate::news_type::{NewsFlags, NewsStyle, NewsType};
 use crate::random_func;
 use crate::script_event_types::ScriptEvent;
-use crate::script_object::PackCommand;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
 use crate::source_type::{Source, SourceType};
@@ -751,16 +750,7 @@ pub(crate) struct CmdCreateSubsidy {
     /// Destination.
     pub(crate) dst: Source,
 }
-impl PackCommand for CmdCreateSubsidy {
-    const PACKED_SIZE: usize = 7;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u8(self.cargo_type.base());
-        for source in [self.src, self.dst] {
-            w.write_u16(source.id.base())
-                .write_u8(source.r#type.to_underlying());
-        }
-    }
-}
+command_args!(CMD_CREATE_SUBSIDY: CmdCreateSubsidy { cargo_type, src, dst });
 impl Services {
     /// `CmdCreateSubsidy`: create a new subsidy. Returns false for `CMD_ERROR`.
     pub(crate) fn cmd_create_subsidy(&self, flags: DoCommandFlags, args: CmdCreateSubsidy) -> bool {

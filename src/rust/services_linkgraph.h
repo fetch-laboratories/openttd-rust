@@ -12,7 +12,6 @@
 #include "../linkgraph/linkgraphschedule.h"
 #include "../station_base.h"
 #include "../debug.h"
-#include "../linkgraph/linkgraphjob.h"
 #include "station_service_ffi.h"
 #include "linkgraph_table.h"
 

@@ -45,6 +45,7 @@ use crate::direction_type::DiagDirection;
 use crate::economy_func::economy_is_in_recession;
 use crate::economy_func::scale_by_cargo_scale;
 use crate::economy_type::ExpensesType;
+use crate::endian_buffer::command_args;
 use crate::history_type::THIS_MONTH;
 use crate::house::{BuildingFlag, BuildingFlags, HouseExtraFlag, HouseSpec, NEW_HOUSE_OFFSET};
 use crate::house_type::{HouseID, HouseRandomTrigger};
@@ -136,12 +137,14 @@ fn add_one(cargoes: &mut CargoArray, cargo: CargoType) {
 
 /// Gameplay arguments of `town_cmd.cpp::CmdPlaceHouse`, in command order.
 #[derive(Clone, Copy)]
-struct CmdPlaceHouse {
-    tile: TileIndex,
-    house: HouseID,
-    is_protected: bool,
-    replace: bool,
+pub(crate) struct CmdPlaceHouse {
+    pub(crate) tile: TileIndex,
+    pub(crate) house: HouseID,
+    pub(crate) is_protected: bool,
+    pub(crate) replace: bool,
 }
+
+command_args!(CMD_PLACE_HOUSE: CmdPlaceHouse { tile, house, is_protected, replace });
 
 /// Execution flags and result storage for the house command.
 #[derive(Clone, Copy)]

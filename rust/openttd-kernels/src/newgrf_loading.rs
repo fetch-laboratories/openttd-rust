@@ -25,7 +25,7 @@ use crate::engine_type::EngineMiscFlag;
 use crate::fileio_func::fio_check_file_exists;
 use crate::fileio_type::Subdirectory;
 use crate::game_state::GameState;
-use crate::gfx_type::{FontSize, SpriteID};
+use crate::gfx_type::SpriteID;
 use crate::industrytype::NativeVec;
 use crate::landscape_type::LandscapeTypes;
 use crate::livery::LiveryScheme;
@@ -102,8 +102,7 @@ crate::abi::layouts! {
     };
     "OpenTTDGrfLoadingServices" ["grf_loading"] => Services {
         engine, engines, finance,
-        generic, houses, industry, objects, stations, types,
-        set_unicode_glyph,
+        generic, houses, objects, stations, types,
         game_loop_pause, update_newgrf_scan_status, user_error,
         display_opt, set_display_opt,
         add_badge_classes_to_configuration,
@@ -336,19 +335,14 @@ pub struct Services {
     finance: &'static crate::company::FinanceServices,
     /// The generic callbacks' table.
     generic: *const crate::newgrf_generic::Services,
-    /// The house definitions' table.
-    pub(crate) houses: *const crate::house_definition::Services,
-    /// The industry definitions' table.
-    pub(crate) industry: *const crate::industry::definitions::Services,
+    /// The house resolver table.
+    pub(crate) houses: *const crate::town::resolver::ResolverServices,
     /// The object table.
     objects: *const crate::objects::ObjectServices,
     /// The station definitions' table.
     pub(crate) stations: *const crate::station_definitions::Services,
     /// The type registry's table.
     pub(crate) types: *const crate::type_registry::Services,
-
-    /// `SetUnicodeGlyph(size, key, sprite)` (`fontcache/spritefontcache.cpp`).
-    pub(crate) set_unicode_glyph: extern "C" fn(FontSize, u32, SpriteID),
 
     /// `VideoDriver::GetInstance()->GameLoopPause()` (`video/video_driver.cpp`).
     game_loop_pause: extern "C" fn(),
@@ -700,15 +694,10 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
     crate::currency::reset_currencies(true);
 
     // Reset the house array
-    crate::house_definition::reset(unsafe { &*s.houses });
+    crate::house_definition::reset(s.houses);
 
     // Reset the industries structures
-    unsafe {
-        crate::industry::definitions::reset(
-            settings_game().game_creation.landscape.get(),
-            &*s.industry,
-        );
-    }
+    crate::industry::definitions::reset(settings_game().game_creation.landscape.get());
 
     // Reset the objects.
     crate::newgrf_object::ObjectClass::reset();
@@ -2377,7 +2366,7 @@ fn invoke_grf_action_handler(
             crate::newgrf_act11::skip_act11(buf)
         }
         (0x11, G::GLS_INIT | G::GLS_ACTIVATION) => crate::newgrf_act11::grf_sound(s, buf),
-        (0x12, G::GLS_ACTIVATION) => crate::newgrf_act12::load_font_glyph(s, buf),
+        (0x12, G::GLS_ACTIVATION) => crate::newgrf_act12::load_font_glyph(buf),
         (
             0x12,
             G::GLS_FILESCAN | G::GLS_SAFETYSCAN | G::GLS_LABELSCAN | G::GLS_INIT | G::GLS_RESERVE,
@@ -3259,12 +3248,9 @@ pub(crate) const TEST_TABLE: Services = Services {
     finance: &crate::test_tables::FINANCE,
     generic: std::ptr::null(),
     houses: std::ptr::null(),
-    industry: std::ptr::null(),
     objects: std::ptr::null(),
     stations: std::ptr::null(),
     types: std::ptr::null(),
-
-    set_unicode_glyph: crate::test_tables::unreachable3,
 
     game_loop_pause: crate::test_tables::unreachable0,
     update_newgrf_scan_status: crate::test_tables::unreachable3,

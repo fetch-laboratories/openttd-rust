@@ -15,7 +15,6 @@ use crate::engine::records::{ShipVehicleInfo, VehicleInfo};
 use crate::raw_field::write_field;
 use crate::script_engine::tests::{ENGINE, host_with, record};
 use crate::script_host::test_support::{last_error, with_active_host};
-use crate::script_object::packed;
 use crate::script_object::test_support::{COMPANY, Fixture};
 use crate::settings_type::settings_game;
 use crate::test_kit::ScopedTls;
@@ -185,78 +184,4 @@ fn a_disabled_vehicle_type_is_not_built() {
             }
         });
     }
-}
-
-/// Each command's arguments pack in the order of its `CMD_*` parameters (`vehicle_cmd.h`,
-/// `train_cmd.h`, `roadveh_cmd.h`) and in the size its plan counts on.
-#[test]
-fn the_vehicle_commands_pack_their_parameters_in_order() {
-    let veh_id = VehicleID::from_base(0x0001_0203);
-    let id = [3, 2, 1, 0];
-    let bytes = |rest: &[u8]| [&id, rest].concat();
-    let client_id = ClientID::from_underlying(9);
-    assert_eq!(
-        packed(&CmdCloneVehicle {
-            tile: TileIndex::from_base(0x0001_0203),
-            veh_id: VehicleID::from_base(7),
-            share_orders: true,
-        }),
-        bytes(&[7, 0, 0, 0, 1])
-    );
-    assert_eq!(
-        packed(&CmdMoveRailVehicle {
-            src_veh: veh_id,
-            dest_veh: VehicleID::from_base(7),
-            move_chain: true,
-        }),
-        bytes(&[7, 0, 0, 0, 1])
-    );
-    assert_eq!(
-        packed(&CmdRefitVehicle {
-            veh_id,
-            new_cargo_type: CargoType::from_base(5),
-            new_subtype: 6,
-            auto_refit: true,
-            only_this: false,
-            num_vehicles: 8,
-        }),
-        bytes(&[5, 6, 1, 0, 8])
-    );
-    assert_eq!(
-        packed(&CmdSellVehicle {
-            v_id: veh_id,
-            sell_chain: true,
-            backup_order: false,
-            client_id,
-        }),
-        bytes(&[1, 0, 9, 0, 0, 0])
-    );
-    assert_eq!(
-        packed(&CmdSendVehicleToDepot {
-            veh_id,
-            depot_cmd: DepotCommandFlags::from_element(DepotCommandFlag::Service),
-            vli: VehicleListIdentifier {
-                r#type: crate::vehiclelist::VehicleListType::VL_DEPOT_LIST,
-                vtype: GameVehicleType::VEH_SHIP,
-                company: COMPANY,
-                index: 11,
-            },
-        }),
-        bytes(&[1, 3, 2, 0, 11, 0, 0, 0])
-    );
-    assert_eq!(
-        packed(&CmdStartStopVehicle {
-            veh_id,
-            evaluate_startstop_cb: true,
-        }),
-        bytes(&[1])
-    );
-    assert_eq!(packed(&CmdTurnRoadVeh { veh_id }), id);
-    assert_eq!(
-        packed(&CmdReverseTrainDirection {
-            veh_id,
-            reverse_single_veh: true,
-        }),
-        bytes(&[1])
-    );
 }

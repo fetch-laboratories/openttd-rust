@@ -1,11 +1,9 @@
 add_files(
-    freetypefontcache.cpp
-    CONDITION Freetype_FOUND
+    native_fontcache.cpp
+    truetypefontcache.h
+    CONDITION WIN32 OR APPLE
 )
 
 add_files(
-    spritefontcache.cpp
     spritefontcache.h
-    truetypefontcache.cpp
-    truetypefontcache.h
 )

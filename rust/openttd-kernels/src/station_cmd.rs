@@ -59,7 +59,7 @@ use crate::direction_type::Direction;
 use crate::direction_type::{Axis, DiagDirection, DiagDirections};
 use crate::economy_type::Price;
 use crate::economy_type::ROAD_STOP_TRACKBIT_FACTOR;
-use crate::endian_buffer::{Destination, EndianBufferWriter};
+use crate::endian_buffer::command_args;
 use crate::math::clamp_u;
 use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_airport::AirportSpec;
@@ -72,7 +72,6 @@ use crate::order_type::OrderType;
 use crate::rail_type::RailType;
 use crate::road::{road_type_is_road, road_type_is_tram};
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadType};
-use crate::script_object::PackCommand;
 use crate::settings_type::settings_game;
 use crate::slope_type::Slope;
 use crate::station_base::{Airport, get_primary_road_stop};
@@ -1142,22 +1141,18 @@ pub(crate) struct CmdRenameStation<T = ByteSpan> {
     pub(crate) text: T,
 }
 
-impl PackCommand for CmdRenameStation<&[u8]> {
-    const PACKED_SIZE: usize = 3;
-    const HAS_STRINGS: bool = true;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u16(self.station_id.base()).write_string(self.text);
-    }
-}
+command_args!(CMD_RENAME_STATION: for<'a> CmdRenameStation<&'a [u8]> { station_id, text });
 
 /// `CmdMoveStationName`'s arguments.
 #[derive(Clone, Copy)]
-struct CmdMoveStationName {
+pub(crate) struct CmdMoveStationName {
     /// Id of the station.
-    station_id: StationID,
+    pub(crate) station_id: StationID,
     /// Tile to move the station name to.
-    tile: TileIndex,
+    pub(crate) tile: TileIndex,
 }
+
+command_args!(CMD_MOVE_STATION_NAME: CmdMoveStationName { station_id, tile } -> (StationID,));
 /// `CmdOpenCloseAirport`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdOpenCloseAirport {
@@ -1165,12 +1160,7 @@ pub(crate) struct CmdOpenCloseAirport {
     pub(crate) station_id: StationID,
 }
 
-impl PackCommand for CmdOpenCloseAirport {
-    const PACKED_SIZE: usize = 2;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u16(self.station_id.base());
-    }
-}
+command_args!(CMD_OPEN_CLOSE_AIRPORT: CmdOpenCloseAirport { station_id });
 
 impl Ctx<'_> {
     /// `CmdRenameStation`: rename a station.
@@ -1480,20 +1470,9 @@ pub(crate) struct CmdBuildRailStation {
     pub(crate) adjacent: bool,
 }
 
-impl PackCommand for CmdBuildRailStation {
-    const PACKED_SIZE: usize = 15;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.tile_org.base())
-            .write_u8(self.rt.to_underlying())
-            .write_u8(self.axis.to_underlying())
-            .write_u8(self.numtracks)
-            .write_u8(self.plat_len)
-            .write_u16(self.spec_class.to_underlying())
-            .write_u16(self.spec_index)
-            .write_u16(self.station_to_join.base())
-            .write_bool(self.adjacent);
-    }
-}
+command_args!(CMD_BUILD_RAIL_STATION: CmdBuildRailStation {
+    tile_org, rt, axis, numtracks, plat_len, spec_class, spec_index, station_to_join, adjacent,
+});
 
 impl Ctx<'_> {
     /// `CheckIfAuthorityAllowsNewStation`.
@@ -2792,22 +2771,10 @@ pub(crate) struct CmdBuildRoadStop {
     pub(crate) adjacent: bool,
 }
 
-impl PackCommand for CmdBuildRoadStop {
-    const PACKED_SIZE: usize = 17;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.tile.base())
-            .write_u8(self.width)
-            .write_u8(self.length)
-            .write_u8(self.stop_type.to_underlying())
-            .write_bool(self.is_drive_through)
-            .write_u8(self.ddir.to_underlying())
-            .write_u8(self.rt.to_underlying())
-            .write_u16(self.spec_class.to_underlying())
-            .write_u16(self.spec_index)
-            .write_u16(self.station_to_join.base())
-            .write_bool(self.adjacent);
-    }
-}
+command_args!(CMD_BUILD_ROAD_STOP: CmdBuildRoadStop {
+    tile, width, length, stop_type, is_drive_through, ddir, rt, spec_class, spec_index,
+    station_to_join, adjacent,
+});
 
 impl Ctx<'_> {
     fn vehicle(&self) -> &crate::vehicle::VehicleServices {
@@ -4026,24 +3993,19 @@ pub(crate) struct CmdRemoveRoadStop {
     pub(crate) remove_road: bool,
 }
 
-impl PackCommand for CmdRemoveRoadStop {
-    const PACKED_SIZE: usize = 8;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.tile.base())
-            .write_u8(self.width)
-            .write_u8(self.height)
-            .write_u8(self.stop_type.to_underlying())
-            .write_bool(self.remove_road);
-    }
-}
+command_args!(CMD_REMOVE_ROAD_STOP: CmdRemoveRoadStop {
+    tile, width, height, stop_type, remove_road,
+});
 /// `CmdRemoveFromRoadWaypoint`'s arguments.
 #[derive(Clone, Copy)]
-struct CmdRemoveFromRoadWaypoint {
+pub(crate) struct CmdRemoveFromRoadWaypoint {
     /// Tile of road waypoint piece to remove.
-    start: TileIndex,
+    pub(crate) start: TileIndex,
     /// Other edge of the rect to remove.
-    end: TileIndex,
+    pub(crate) end: TileIndex,
 }
+
+command_args!(CMD_REMOVE_FROM_ROAD_WAYPOINT: CmdRemoveFromRoadWaypoint { start, end });
 
 /// # Safety
 /// Tables, native cost slots and serialized map/pools remain live for this call.
@@ -4159,16 +4121,9 @@ pub(crate) struct CmdBuildAirport {
     pub(crate) allow_adjacent: bool,
 }
 
-impl PackCommand for CmdBuildAirport {
-    const PACKED_SIZE: usize = 9;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.tile.base())
-            .write_u8(self.airport_type)
-            .write_u8(self.layout)
-            .write_u16(self.station_to_join.base())
-            .write_bool(self.allow_adjacent);
-    }
-}
+command_args!(CMD_BUILD_AIRPORT: CmdBuildAirport {
+    tile, airport_type, layout, station_to_join, allow_adjacent,
+});
 
 impl Ctx<'_> {
     /// `AirportTileTableIterator` over `spec->layouts[layout].tiles` from `tile`: each entry's
@@ -4807,14 +4762,7 @@ pub(crate) struct CmdBuildDock {
     pub(crate) adjacent: bool,
 }
 
-impl PackCommand for CmdBuildDock {
-    const PACKED_SIZE: usize = 7;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.tile.base())
-            .write_u16(self.station_to_join.base())
-            .write_bool(self.adjacent);
-    }
-}
+command_args!(CMD_BUILD_DOCK: CmdBuildDock { tile, station_to_join, adjacent });
 
 /// `CmdRemoveFromRailWaypoint`'s parameters.
 #[derive(Clone, Copy)]
@@ -4827,14 +4775,7 @@ pub(crate) struct CmdRemoveFromRailWaypoint {
     pub(crate) keep_rail: bool,
 }
 
-impl PackCommand for CmdRemoveFromRailWaypoint {
-    const PACKED_SIZE: usize = 9;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.start.base())
-            .write_u32(self.end.base())
-            .write_bool(self.keep_rail);
-    }
-}
+command_args!(CMD_REMOVE_FROM_RAIL_WAYPOINT: CmdRemoveFromRailWaypoint { start, end, keep_rail });
 
 /// `CmdRemoveFromRailStation`'s parameters.
 #[derive(Clone, Copy)]
@@ -4847,14 +4788,7 @@ pub(crate) struct CmdRemoveFromRailStation {
     pub(crate) keep_rail: bool,
 }
 
-impl PackCommand for CmdRemoveFromRailStation {
-    const PACKED_SIZE: usize = 9;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.start.base())
-            .write_u32(self.end.base())
-            .write_bool(self.keep_rail);
-    }
-}
+command_args!(CMD_REMOVE_FROM_RAIL_STATION: CmdRemoveFromRailStation { start, end, keep_rail });
 
 impl Ctx<'_> {
     /// `IsPossibleDockingTile`.
@@ -6348,94 +6282,5 @@ mod docking_tests {
                 "policy {assertions}"
             );
         }
-    }
-}
-
-#[cfg(test)]
-mod packing_tests {
-    use super::*;
-    use crate::script_object::packed;
-
-    /// Each argument struct with distinct field values packs to the little-endian bytes of
-    /// its command's parameters in their order and native widths (`misc/endian_buffer.hpp`),
-    /// as the network and `ScriptObject::DoPlanned` read them.
-    #[test]
-    fn arguments_pack_as_the_native_parameter_tuple() {
-        // CmdBuildRailStation(flags, TileIndex tile_org, RailType rt, Axis axis, uint8_t numtracks, uint8_t plat_len, StationClassID spec_class, uint16_t spec_index, StationID station_to_join, bool adjacent)
-        assert_eq!(
-            packed(&CmdBuildRailStation {
-                tile_org: TileIndex::from_base(0x1413_1211),
-                rt: crate::rail_type::RailType::from_underlying(0x15),
-                axis: crate::direction_type::Axis::from_underlying(0x16),
-                numtracks: 0x17,
-                plat_len: 0x18,
-                spec_class: crate::newgrf_station::StationClassID::from_underlying(0x1A19),
-                spec_index: 0x1C1B,
-                station_to_join: crate::station_type::StationID::from_base(0x1E1D),
-                adjacent: false,
-            }),
-            [
-                0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E,
-                0x00
-            ]
-        );
-        // CmdBuildRoadStop(flags, TileIndex tile, uint8_t width, uint8_t length, RoadStopType stop_type, bool is_drive_through, DiagDirection ddir, RoadType rt, RoadStopClassID spec_class, uint16_t spec_index, StationID station_to_join, bool adjacent)
-        assert_eq!(
-            packed(&CmdBuildRoadStop {
-                tile: TileIndex::from_base(0x2322_2120),
-                width: 0x24,
-                length: 0x25,
-                stop_type: crate::station_type::RoadStopType::from_underlying(0x26),
-                is_drive_through: false,
-                ddir: crate::direction_type::DiagDirection::from_underlying(0x28),
-                rt: crate::road_type::RoadType::from_underlying(0x29),
-                spec_class: crate::newgrf_roadstop::RoadStopClassID::from_underlying(0x2B2A),
-                spec_index: 0x2D2C,
-                station_to_join: crate::station_type::StationID::from_base(0x2F2E),
-                adjacent: true,
-            }),
-            [
-                0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x00, 0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D,
-                0x2E, 0x2F, 0x01
-            ]
-        );
-        // CmdRemoveRoadStop(flags, TileIndex tile, uint8_t width, uint8_t height, RoadStopType stop_type, bool remove_road)
-        assert_eq!(
-            packed(&CmdRemoveRoadStop {
-                tile: TileIndex::from_base(0x3433_3231),
-                width: 0x35,
-                height: 0x36,
-                stop_type: crate::station_type::RoadStopType::from_underlying(0x37),
-                remove_road: true,
-            }),
-            [0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x01]
-        );
-        // CmdBuildDock(flags, TileIndex tile, StationID station_to_join, bool adjacent)
-        assert_eq!(
-            packed(&CmdBuildDock {
-                tile: TileIndex::from_base(0x3C3B_3A39),
-                station_to_join: crate::station_type::StationID::from_base(0x3E3D),
-                adjacent: false,
-            }),
-            [0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x00]
-        );
-        // CmdRemoveFromRailStation(flags, TileIndex start, TileIndex end, bool keep_rail)
-        assert_eq!(
-            packed(&CmdRemoveFromRailStation {
-                start: TileIndex::from_base(0x4342_4140),
-                end: TileIndex::from_base(0x4746_4544),
-                keep_rail: true,
-            }),
-            [0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x01]
-        );
-        // CmdRemoveFromRailWaypoint(flags, TileIndex start, TileIndex end, bool keep_rail)
-        assert_eq!(
-            packed(&CmdRemoveFromRailWaypoint {
-                start: TileIndex::from_base(0x4C4B_4A49),
-                end: TileIndex::from_base(0x504F_4E4D),
-                keep_rail: false,
-            }),
-            [0x49, 0x4A, 0x4B, 0x4C, 0x4D, 0x4E, 0x4F, 0x50, 0x00]
-        );
     }
 }

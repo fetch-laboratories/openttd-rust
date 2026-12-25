@@ -579,18 +579,6 @@ void UpdateFillingPercent(TextEffectID te_id, uint8_t percent, StringID string)
 	UpdateTextEffect(te_id, GetEncodedString(string, percent));
 }
 
-/**
- * Hide vehicle loading indicators.
- * @param *te_id TextEffectID which is supposed to be hidden.
- */
-void HideFillingPercent(TextEffectID *te_id)
-{
-	if (*te_id == INVALID_TE_ID) return;
-
-	RemoveTextEffect(*te_id);
-	*te_id = INVALID_TE_ID;
-}
-
 static constexpr std::initializer_list<NWidgetPart> _nested_tooltips_widgets = {
 	NWidget(WWT_EMPTY, INVALID_COLOUR, WID_TT_BACKGROUND),
 };

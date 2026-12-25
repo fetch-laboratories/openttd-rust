@@ -280,8 +280,8 @@ pub extern "C" fn openttd_rust_script_tunnel_remove_tunnel(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::endian_buffer::packed;
     use crate::script_host::test_support::{callback_values, with_active_host};
-    use crate::script_object::packed;
     use crate::script_object::test_support::{COMPANY, Fixture};
 
     /// `BuildTunnel` for road sets the one callback variable to the start and plans the tunnel

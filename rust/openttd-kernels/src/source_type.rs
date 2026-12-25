@@ -7,6 +7,9 @@
 
 //! Inline cargo-source representation from `source_type.h`.
 
+use crate::endian_buffer::{CommandArg, Destination, EndianBufferWriter};
+#[cfg(test)]
+use crate::endian_buffer::{EndianBufferReader, ReadArg};
 use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
 use crate::table::strings::{STR_INDUSTRY_NAME, STR_TOWN_NAME};
@@ -19,6 +22,25 @@ pub struct Source {
     pub id: SourceID,
     /// Type of `id`.
     pub r#type: SourceType,
+}
+
+/// The operators `subsidy_cmd.h` gives a `Source`.
+impl CommandArg for Source {
+    const MAX_SIZE: Option<usize> = Some(3);
+    fn write<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        self.id.write(w);
+        self.r#type.write(w);
+    }
+}
+#[cfg(test)]
+impl ReadArg<'_> for Source {
+    const TYPE: &'static str = "Source";
+    fn read(r: &mut EndianBufferReader<'_>) -> Self {
+        Self {
+            id: ReadArg::read(r),
+            r#type: ReadArg::read(r),
+        }
+    }
 }
 impl Source {
     /// Invalid/unknown index of source.

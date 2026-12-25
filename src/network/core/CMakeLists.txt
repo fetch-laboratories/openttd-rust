@@ -1,16 +1,11 @@
 add_files(
-    address.cpp
     address.h
     config.cpp
     config.h
-    core.cpp
     core.h
     network_game_info.cpp
     network_game_info.h
-    host.cpp
-    host.h
     http.h
-    os_abstraction.cpp
     os_abstraction.h
     packet.cpp
     packet.h

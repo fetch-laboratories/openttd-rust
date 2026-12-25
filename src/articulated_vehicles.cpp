@@ -22,7 +22,6 @@
 #include "rust/vehicle_refit_ffi.h"
 #include "rust/engine_services.h"
 #include "rust/engine_capabilities_ffi.h"
-#include "rust/services_cargo.h"
 #include "safeguards.h"
 
 

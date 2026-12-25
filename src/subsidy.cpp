@@ -35,7 +35,6 @@
 #include "rust/industry_ffi.h"
 #include "rust/company_services.h"
 #include "rust/house_ffi.h"
-#include "rust/services_cargo.h"
 #include "rust/services_station.h"
 #include "rust/clock_ffi.h"
 

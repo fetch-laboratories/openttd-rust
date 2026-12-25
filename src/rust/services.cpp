@@ -56,9 +56,9 @@
 #include "../road_internal.h"
 #include "../spriteloader/sprite_file_type.hpp"
 #include "../pbs.h"
+#include "../thread.h"
 #include "../train.h"
 #include "../linkgraph/linkgraph_type.h"
-#include "../linkgraph/linkgraphjob.h"
 #include "services_linkgraph.h"
 #include "linkgraph_schedule_table.h"
 #include "../company_base.h"
@@ -73,7 +73,6 @@
 #include "../slope_func.h"
 #include "clock_ffi.h"
 #include "newgrf_storage_ffi.h"
-#include "services_cargo.h"
 #include "engine_services.h"
 #include "../newgrf.h"
 #include "../newgrf_airport.h"
@@ -160,6 +159,10 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.sound_entries_relocate = [](SoundEntry *target, SoundEntry *source, size_t count) noexcept { std::uninitialized_move_n(source, count, target); std::destroy_n(source, count); },
 	.sprite_groups = []() noexcept { return &GetRustSpriteGroupServices(); },
 	/* Native library operations. */
+	.init_thread = [](OpenTTDByteSpan name) noexcept {
+		SetCurrentThreadName(std::string{RustByteSpanView(name)});
+		CrashLog::InitThread();
+	},
 	.kdtree_partition = RustKdtreePartition,
 	.network_client_info = [](uint32_t id) noexcept { return NetworkClientInfo::GetByClientID(ClientID(id)); },
 	.string_data = [](const void *ptr, size_t *length) noexcept {
@@ -189,6 +192,17 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 /* Rust calls ICU (cargo feature icu-i18n) where this game does. */
 #if defined(WITH_ICU_I18N) != defined(OPENTTD_RUST_ICU_I18N)
 #	error "The Rust archive's icu-i18n feature must match this game's WITH_ICU_I18N"
+#endif
+
+/* And the font libraries (cargo features freetype, fontconfig and harfbuzz). */
+#if defined(WITH_FREETYPE) != defined(OPENTTD_RUST_FREETYPE)
+#	error "The Rust archive's freetype feature must match this game's WITH_FREETYPE"
+#endif
+#if defined(WITH_FONTCONFIG) != defined(OPENTTD_RUST_FONTCONFIG)
+#	error "The Rust archive's fontconfig feature must match this game's WITH_FONTCONFIG"
+#endif
+#if (defined(WITH_HARFBUZZ) && defined(WITH_FREETYPE) && defined(WITH_ICU_I18N)) != defined(OPENTTD_RUST_HARFBUZZ)
+#	error "The Rust archive's harfbuzz feature must match this game's WITH_HARFBUZZ"
 #endif
 
 /* Game entries also bind the canonical fatal slot; tool-only links keep assertion binding. */

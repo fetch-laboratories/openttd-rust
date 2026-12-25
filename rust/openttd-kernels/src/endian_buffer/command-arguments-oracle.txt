@@ -1,0 +1,570 @@
+# Pinned original 14ec60f248547d4d062a1160f0fc26d742319888: src/command_type.h's CommandTraits over every src/*_cmd.h,
+# src/misc/endian_buffer.hpp, and _callback_tuple with MakeUnpackNetworkCommandCallback of
+# src/network/network_command.cpp. tools/oracle-recipes/command_arguments.patch prints them; no candidate header,
+# archive, body or output is compiled or read. -O0 and -O2 -DNDEBUG streams agree.
+# Reproduce: python3 tools/oracle-capture.py command_arguments (GNU/Linux x86_64, g++, a built reference).
+# command: in CMD_* order, the procedure, whether CommandFlag::Location is set, each parameter's name and type, and
+# after the arrow the types of the result tuple after CommandCost. An alias of an integer is that integer, and Money
+# is int64_t. The names are the prototypes', but the body's for CmdIndustrySetProduction and CmdPlaceHouse.
+# arguments, results: the procedure, a buffer, and what EndianBufferWriter writes of the tuple EndianBufferReader
+# reads from it: values whose bytes all differ (a bool is 01), then the same without the last byte; for a variant,
+# each alternative and one index past them.
+# callback: the entries of _callback_tuple. accepted: in CMD_* order, the entries a packet of the command may name.
+@@ command
+CmdBuildRailroadTrack 0 end_tile:TileIndex start_tile:TileIndex railtype:RailType track:Track auto_remove_signals:bool fail_on_obstacle:bool ->
+CmdRemoveRailroadTrack 0 end_tile:TileIndex start_tile:TileIndex track:Track ->
+CmdBuildSingleRail 0 tile:TileIndex railtype:RailType track:Track auto_remove_signals:bool ->
+CmdRemoveSingleRail 0 tile:TileIndex track:Track ->
+CmdLandscapeClear 0 tile:TileIndex ->
+CmdBuildBridge 0 tile_end:TileIndex tile_start:TileIndex transport_type:TransportType bridge_type:uint32_t road_rail_type:uint8_t ->
+CmdBuildRailStation 0 tile_org:TileIndex rt:RailType axis:Axis numtracks:uint8_t plat_len:uint8_t spec_class:StationClassID spec_index:uint16_t station_to_join:StationID adjacent:bool ->
+CmdBuildTrainDepot 0 tile:TileIndex railtype:RailType dir:DiagDirection ->
+CmdBuildSingleSignal 0 tile:TileIndex track:Track sigtype:SignalType sigvar:SignalVariant convert_signal:bool skip_existing_signals:bool ctrl_pressed:bool cycle_start:SignalType cycle_stop:SignalType num_dir_cycle:uint8_t signals_copy:uint8_t ->
+CmdRemoveSingleSignal 0 tile:TileIndex track:Track ->
+CmdTerraformLand 0 tile:TileIndex slope:Slope dir_up:bool -> int64_t TileIndex
+CmdBuildObject 0 tile:TileIndex type:uint16_t view:uint8_t ->
+CmdBuildObjectArea 0 tile:TileIndex start_tile:TileIndex type:uint16_t view:uint8_t diagonal:bool ->
+CmdBuildTunnel 0 start_tile:TileIndex transport_type:TransportType road_rail_type:uint8_t ->
+CmdRemoveFromRailStation 0 start:TileIndex end:TileIndex keep_rail:bool ->
+CmdConvertRail 0 tile:TileIndex area_start:TileIndex totype:RailType diagonal:bool ->
+CmdBuildRailWaypoint 0 start_tile:TileIndex axis:Axis width:uint8_t height:uint8_t spec_class:StationClassID spec_index:uint16_t station_to_join:StationID adjacent:bool ->
+CmdRenameWaypoint 0 waypoint_id:StationID text:std::string ->
+CmdMoveWaypointName 0 waypoint_id:StationID tile:TileIndex -> StationID
+CmdRemoveFromRailWaypoint 0 start:TileIndex end:TileIndex keep_rail:bool ->
+CmdBuildRoadWaypoint 0 start_tile:TileIndex axis:Axis width:uint8_t height:uint8_t spec_class:RoadStopClassID spec_index:uint16_t station_to_join:StationID adjacent:bool ->
+CmdRemoveFromRoadWaypoint 0 start:TileIndex end:TileIndex ->
+CmdBuildRoadStop 0 tile:TileIndex width:uint8_t length:uint8_t stop_type:RoadStopType is_drive_through:bool ddir:DiagDirection rt:RoadType spec_class:RoadStopClassID spec_index:uint16_t station_to_join:StationID adjacent:bool ->
+CmdRemoveRoadStop 0 tile:TileIndex width:uint8_t height:uint8_t stop_type:RoadStopType remove_road:bool ->
+CmdBuildLongRoad 0 end_tile:TileIndex start_tile:TileIndex rt:RoadType axis:Axis drd:DisallowedRoadDirections start_half:bool end_half:bool is_ai:bool ->
+CmdRemoveLongRoad 0 end_tile:TileIndex start_tile:TileIndex rt:RoadType axis:Axis start_half:bool end_half:bool -> int64_t
+CmdBuildRoad 0 tile:TileIndex pieces:RoadBits rt:RoadType toggle_drd:DisallowedRoadDirections town_id:TownID ->
+CmdBuildRoadDepot 0 tile:TileIndex rt:RoadType dir:DiagDirection ->
+CmdConvertRoad 0 tile:TileIndex area_start:TileIndex to_type:RoadType diagonal:bool ->
+CmdBuildAirport 0 tile:TileIndex airport_type:uint8_t layout:uint8_t station_to_join:StationID allow_adjacent:bool ->
+CmdBuildDock 0 tile:TileIndex station_to_join:StationID adjacent:bool ->
+CmdBuildShipDepot 0 tile:TileIndex axis:Axis ->
+CmdBuildBuoy 0 tile:TileIndex ->
+CmdPlantTree 0 tile:TileIndex start_tile:TileIndex tree_to_plant:uint8_t diagonal:bool ->
+CmdBuildVehicle 0 tile:TileIndex eid:EngineID use_free_vehicles:bool cargo:uint8_t client_id:ClientID -> VehicleID uint32_t uint16_t CargoArray
+CmdSellVehicle 1 v_id:VehicleID sell_chain:bool backup_order:bool client_id:ClientID ->
+CmdRefitVehicle 1 veh_id:VehicleID new_cargo_type:uint8_t new_subtype:uint8_t auto_refit:bool only_this:bool num_vehicles:uint8_t -> uint32_t uint16_t CargoArray
+CmdSendVehicleToDepot 0 veh_id:VehicleID depot_cmd:DepotCommandFlags vli:VehicleListIdentifier ->
+CmdSetVehicleVisibility 0 engine_id:EngineID hide:bool ->
+CmdMoveRailVehicle 1 src_veh:VehicleID dest_veh:VehicleID move_chain:bool ->
+CmdForceTrainProceed 1 veh_id:VehicleID ->
+CmdReverseTrainDirection 1 veh_id:VehicleID reverse_single_veh:bool ->
+CmdClearOrderBackup 0 tile:TileIndex user_id:ClientID ->
+CmdModifyOrder 1 veh:VehicleID sel_ord:uint8_t mof:ModifyOrderFlags data:uint16_t ->
+CmdSkipToOrder 1 veh_id:VehicleID sel_ord:uint8_t ->
+CmdDeleteOrder 1 veh_id:VehicleID sel_ord:uint8_t ->
+CmdInsertOrder 1 veh:VehicleID sel_ord:uint8_t new_order:Order ->
+CmdChangeServiceInt 0 veh_id:VehicleID serv_int:uint16_t is_custom:bool is_percent:bool ->
+CmdBuildIndustry 0 tile:TileIndex it:uint8_t first_layout:uint32_t fund:bool seed:uint32_t ->
+CmdIndustrySetFlags 0 ind_id:IndustryID ctlflags:IndustryControlFlags ->
+CmdIndustrySetExclusivity 0 ind_id:IndustryID company_id:CompanyID consumer:bool ->
+CmdIndustrySetText 0 ind_id:IndustryID text:EncodedString ->
+CmdIndustrySetProduction 0 ind_id:IndustryID prod_level:uint8_t show_news:bool custom_news:EncodedString ->
+CmdSetCompanyManagerFace 0 style:uint32_t bits:uint32_t ->
+CmdSetCompanyColour 0 scheme:LiveryScheme primary:bool colour:Colours ->
+CmdIncreaseLoan 0 cmd:LoanCommand amount:int64_t ->
+CmdDecreaseLoan 0 cmd:LoanCommand amount:int64_t ->
+CmdSetCompanyMaxLoan 0 company:CompanyID amount:int64_t ->
+CmdWantEnginePreview 0 engine_id:EngineID ->
+CmdEngineCtrl 0 engine_id:EngineID company_id:CompanyID allow:bool ->
+CmdRenameVehicle 0 veh_id:VehicleID text:std::string ->
+CmdRenameEngine 0 engine_id:EngineID text:std::string ->
+CmdRenameCompany 0 text:std::string ->
+CmdRenamePresident 0 text:std::string ->
+CmdRenameStation 0 station_id:StationID text:std::string ->
+CmdMoveStationName 0 station_id:StationID tile:TileIndex -> StationID
+CmdRenameDepot 0 depot_id:DepotID text:std::string ->
+CmdPlaceSign 0 tile:TileIndex text:std::string -> SignID
+CmdRenameSign 0 sign_id:SignID text:std::string ->
+CmdMoveSign 0 sign_id:SignID tile:TileIndex ->
+CmdTurnRoadVeh 1 veh_id:VehicleID ->
+CmdPause 0 mode:PauseMode pause:bool ->
+CmdBuyCompany 0 target_company:CompanyID hostile_takeover:bool ->
+CmdFoundTown 0 tile:TileIndex size:TownSize city:bool layout:TownLayout random_location:bool townnameparts:uint32_t text:std::string -> int64_t TownID
+CmdRenameTown 0 town_id:TownID text:std::string ->
+CmdDoTownAction 1 town_id:TownID action:TownAction ->
+CmdTownCargoGoal 0 town_id:TownID tae:TownAcceptanceEffect goal:uint32_t ->
+CmdTownGrowthRate 0 town_id:TownID growth_rate:uint16_t ->
+CmdTownRating 0 town_id:TownID company_id:CompanyID rating:int16_t ->
+CmdTownSetText 0 town_id:TownID text:EncodedString ->
+CmdExpandTown 0 town_id:TownID grow_amount:uint32_t modes:TownExpandModes ->
+CmdDeleteTown 0 town_id:TownID ->
+CmdPlaceHouse 0 tile:TileIndex house:uint16_t is_protected:bool replace:bool ->
+CmdOrderRefit 1 veh:VehicleID order_number:uint8_t cargo:uint8_t ->
+CmdCloneOrder 1 action:CloneOptions veh_dst:VehicleID veh_src:VehicleID ->
+CmdClearArea 0 tile:TileIndex start_tile:TileIndex diagonal:bool -> int64_t
+CmdMoneyCheat 0 amount:int64_t ->
+CmdChangeBankBalance 0 tile:TileIndex delta:int64_t company:CompanyID expenses_type:ExpensesType ->
+CmdBuildCanal 0 tile:TileIndex start_tile:TileIndex wc:WaterClass diagonal:bool ->
+CmdCreateSubsidy 0 cargo_type:uint8_t src:Source dst:Source ->
+CmdCompanyCtrl 0 cca:CompanyCtrlAction company_id:CompanyID reason:CompanyRemoveReason client_id:ClientID ->
+CmdCompanyAllowListCtrl 0 action:CompanyAllowListCtrlAction public_key:std::string ->
+CmdCustomNewsItem 0 type:NewsType company:CompanyID reference:NewsReference text:EncodedString ->
+CmdCreateGoal 0 company:CompanyID type:GoalType dest:uint32_t text:EncodedString -> GoalID
+CmdRemoveGoal 0 goal:GoalID ->
+CmdSetGoalDestination 0 goal:GoalID type:GoalType dest:uint32_t ->
+CmdSetGoalText 0 goal:GoalID text:EncodedString ->
+CmdSetGoalProgress 0 goal:GoalID text:EncodedString ->
+CmdSetGoalCompleted 0 goal:GoalID completed:bool ->
+CmdGoalQuestion 0 uniqueid:uint16_t target:uint32_t is_client:bool button_mask:uint32_t type:GoalQuestionType text:EncodedString ->
+CmdGoalQuestionAnswer 0 uniqueid:uint16_t button:uint8_t ->
+CmdCreateStoryPage 0 company:CompanyID text:EncodedString -> StoryPageID
+CmdCreateStoryPageElement 0 tile:TileIndex page_id:StoryPageID type:StoryPageElementType reference:uint32_t text:EncodedString -> StoryPageElementID
+CmdUpdateStoryPageElement 0 tile:TileIndex page_element_id:StoryPageElementID reference:uint32_t text:EncodedString ->
+CmdSetStoryPageTitle 0 page_id:StoryPageID text:EncodedString ->
+CmdSetStoryPageDate 0 page_id:StoryPageID date:TimerGameCalendar::Date ->
+CmdShowStoryPage 0 page_id:StoryPageID ->
+CmdRemoveStoryPage 0 page_id:StoryPageID ->
+CmdRemoveStoryPageElement 0 page_element_id:StoryPageElementID ->
+CmdScrollViewport 0 tile:TileIndex target:ViewportScrollTarget ref:uint32_t ->
+CmdStoryPageButton 0 tile:TileIndex page_element_id:StoryPageElementID reference:VehicleID ->
+CmdLevelLand 0 tile:TileIndex start_tile:TileIndex diagonal:bool lm:LevelMode -> int64_t TileIndex
+CmdBuildLock 0 tile:TileIndex ->
+CmdBuildSignalTrack 0 tile:TileIndex end_tile:TileIndex track:Track sigtype:SignalType sigvar:SignalVariant mode:bool autofill:bool minimise_gaps:bool signal_density:uint8_t ->
+CmdRemoveSignalTrack 0 tile:TileIndex end_tile:TileIndex track:Track autofill:bool ->
+CmdGiveMoney 0 money:int64_t dest_company:CompanyID ->
+CmdChangeSetting 0 name:std::string value:int32_t ->
+CmdChangeCompanySetting 0 name:std::string value:int32_t ->
+CmdSetAutoReplace 0 id_g:GroupID old_engine_type:EngineID new_engine_type:EngineID when_old:bool ->
+CmdCloneVehicle 0 tile:TileIndex veh_id:VehicleID share_orders:bool -> VehicleID
+CmdStartStopVehicle 1 veh_id:VehicleID evaluate_startstop_cb:bool ->
+CmdMassStartStopVehicle 0 tile:TileIndex do_start:bool vehicle_list_window:bool vli:VehicleListIdentifier ->
+CmdAutoreplaceVehicle 0 veh_id:VehicleID ->
+CmdDepotSellAllVehicles 0 tile:TileIndex vehicle_type:VehicleType ->
+CmdDepotMassAutoReplace 0 tile:TileIndex vehicle_type:VehicleType ->
+CmdCreateGroup 0 vt:VehicleType parent_group:GroupID -> GroupID
+CmdDeleteGroup 0 group_id:GroupID ->
+CmdAlterGroup 0 mode:AlterGroupMode group_id:GroupID parent_id:GroupID text:std::string ->
+CmdAddVehicleGroup 0 group_id:GroupID veh_id:VehicleID add_shared:bool vli:VehicleListIdentifier -> GroupID
+CmdAddSharedVehicleGroup 0 id_g:GroupID type:VehicleType ->
+CmdRemoveAllVehiclesGroup 0 group_id:GroupID ->
+CmdSetGroupFlag 0 group_id:GroupID flag:GroupFlag value:bool recursive:bool ->
+CmdSetGroupLivery 0 group_id:GroupID primary:bool colour:Colours ->
+CmdMoveOrder 1 veh:VehicleID moving_order:uint8_t target_order:uint8_t ->
+CmdChangeTimetable 0 veh:VehicleID order_number:uint8_t mtf:ModifyTimetableFlags data:uint16_t ->
+CmdBulkChangeTimetable 0 veh:VehicleID mtf:ModifyTimetableFlags data:uint16_t ->
+CmdSetVehicleOnTime 0 veh:VehicleID apply_to_group:bool ->
+CmdAutofillTimetable 0 veh:VehicleID autofill:bool preserve_wait_time:bool ->
+CmdSetTimetableStart 0 veh_id:VehicleID timetable_all:bool start_tick:uint64_t ->
+CmdOpenCloseAirport 0 station_id:StationID ->
+CmdCreateLeagueTable 0 title:EncodedString header:EncodedString footer:EncodedString -> LeagueTableID
+CmdCreateLeagueTableElement 0 table:LeagueTableID rating:int64_t company:CompanyID text:EncodedString score:EncodedString link_type:LinkType link_target:uint32_t -> LeagueTableElementID
+CmdUpdateLeagueTableElementData 0 element:LeagueTableElementID company:CompanyID text:EncodedString link_type:LinkType link_target:uint32_t ->
+CmdUpdateLeagueTableElementScore 0 element:LeagueTableElementID rating:int64_t score:EncodedString ->
+CmdRemoveLeagueTableElement 0 element:LeagueTableElementID ->
+%%
+0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36
+37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69
+70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95 96 97 98 99 100 101
+102 103 104 105 106 107 108 109 110 111 112 113 114 115 116 117 118 119 120 121 122 123 124 125 126
+127 128 129 130 131 132 133 134 135 136 137 138 139 140 141 142 143 144
+@@ arguments
+CmdBuildRailroadTrack 0102030405060708090a0101 0102030405060708090a0101
+CmdBuildRailroadTrack 0102030405060708090a01 0102030405060708090a0100
+CmdRemoveRailroadTrack 010203040506070809 010203040506070809
+CmdRemoveRailroadTrack 0102030405060708 010203040506070800
+CmdBuildSingleRail 01020304050601 01020304050601
+CmdBuildSingleRail 010203040506 01020304050600
+CmdRemoveSingleRail 0102030405 0102030405
+CmdRemoveSingleRail 01020304 0102030400
+CmdLandscapeClear 01020304 01020304
+CmdLandscapeClear 010203 00000000
+CmdBuildBridge 0102030405060708090a0b0c0d0e 0102030405060708090a0b0c0d0e
+CmdBuildBridge 0102030405060708090a0b0c0d 0102030405060708090a0b0c0d00
+CmdBuildRailStation 0102030405060708090a0b0c0d0e01 0102030405060708090a0b0c0d0e01
+CmdBuildRailStation 0102030405060708090a0b0c0d0e 0102030405060708090a0b0c0d0e00
+CmdBuildTrainDepot 010203040506 010203040506
+CmdBuildTrainDepot 0102030405 010203040500
+CmdBuildSingleSignal 010203040506070101010b0c0d0e 010203040506070101010b0c0d0e
+CmdBuildSingleSignal 010203040506070101010b0c0d 010203040506070101010b0c0d00
+CmdRemoveSingleSignal 0102030405 0102030405
+CmdRemoveSingleSignal 01020304 0102030400
+CmdTerraformLand 010203040501 010203040501
+CmdTerraformLand 0102030405 010203040500
+CmdBuildObject 01020304050607 01020304050607
+CmdBuildObject 010203040506 01020304050600
+CmdBuildObjectArea 0102030405060708090a0b01 0102030405060708090a0b01
+CmdBuildObjectArea 0102030405060708090a0b 0102030405060708090a0b00
+CmdBuildTunnel 010203040506 010203040506
+CmdBuildTunnel 0102030405 010203040500
+CmdRemoveFromRailStation 010203040506070801 010203040506070801
+CmdRemoveFromRailStation 0102030405060708 010203040506070800
+CmdConvertRail 01020304050607080901 01020304050607080901
+CmdConvertRail 010203040506070809 01020304050607080900
+CmdBuildRailWaypoint 0102030405060708090a0b0c0d01 0102030405060708090a0b0c0d01
+CmdBuildRailWaypoint 0102030405060708090a0b0c0d 0102030405060708090a0b0c0d00
+CmdRenameWaypoint 010203040500 010203040500
+CmdRenameWaypoint 0102030405 010203040500
+CmdMoveWaypointName 010203040506 010203040506
+CmdMoveWaypointName 0102030405 010200000000
+CmdRemoveFromRailWaypoint 010203040506070801 010203040506070801
+CmdRemoveFromRailWaypoint 0102030405060708 010203040506070800
+CmdBuildRoadWaypoint 0102030405060708090a0b0c0d01 0102030405060708090a0b0c0d01
+CmdBuildRoadWaypoint 0102030405060708090a0b0c0d 0102030405060708090a0b0c0d00
+CmdRemoveFromRoadWaypoint 0102030405060708 0102030405060708
+CmdRemoveFromRoadWaypoint 01020304050607 0102030400000000
+CmdBuildRoadStop 0102030405060701090a0b0c0d0e0f1001 0102030405060701090a0b0c0d0e0f1001
+CmdBuildRoadStop 0102030405060701090a0b0c0d0e0f10 0102030405060701090a0b0c0d0e0f1000
+CmdRemoveRoadStop 0102030405060701 0102030405060701
+CmdRemoveRoadStop 01020304050607 0102030405060700
+CmdBuildLongRoad 0102030405060708090a0b010101 0102030405060708090a0b010101
+CmdBuildLongRoad 0102030405060708090a0b0101 0102030405060708090a0b010100
+CmdRemoveLongRoad 0102030405060708090a0101 0102030405060708090a0101
+CmdRemoveLongRoad 0102030405060708090a01 0102030405060708090a0100
+CmdBuildRoad 010203040506070809 010203040506070809
+CmdBuildRoad 0102030405060708 010203040506070000
+CmdBuildRoadDepot 010203040506 010203040506
+CmdBuildRoadDepot 0102030405 010203040500
+CmdConvertRoad 01020304050607080901 01020304050607080901
+CmdConvertRoad 010203040506070809 01020304050607080900
+CmdBuildAirport 010203040506070801 010203040506070801
+CmdBuildAirport 0102030405060708 010203040506070800
+CmdBuildDock 01020304050601 01020304050601
+CmdBuildDock 010203040506 01020304050600
+CmdBuildShipDepot 0102030405 0102030405
+CmdBuildShipDepot 01020304 0102030400
+CmdBuildBuoy 01020304 01020304
+CmdBuildBuoy 010203 00000000
+CmdPlantTree 01020304050607080901 01020304050607080901
+CmdPlantTree 010203040506070809 01020304050607080900
+CmdBuildVehicle 0102030405060108090a0b0c 0102030405060108090a0b0c
+CmdBuildVehicle 0102030405060108090a0b 010203040506010800000000
+CmdSellVehicle 0102030401010708090a 0102030401010708090a
+CmdSellVehicle 010203040101070809 01020304010100000000
+CmdRefitVehicle 010203040506010109 010203040506010109
+CmdRefitVehicle 0102030405060101 010203040506010100
+CmdSendVehicleToDepot 0102030405060708090a0b0c 0102030405060708090a0b0c
+CmdSendVehicleToDepot 0102030405060708090a0b 010203040506070800000000
+CmdSetVehicleVisibility 010201 010201
+CmdSetVehicleVisibility 0102 010200
+CmdMoveRailVehicle 010203040506070801 010203040506070801
+CmdMoveRailVehicle 0102030405060708 010203040506070800
+CmdForceTrainProceed 01020304 01020304
+CmdForceTrainProceed 010203 00000000
+CmdReverseTrainDirection 0102030401 0102030401
+CmdReverseTrainDirection 01020304 0102030400
+CmdClearOrderBackup 0102030405060708 0102030405060708
+CmdClearOrderBackup 01020304050607 0102030400000000
+CmdModifyOrder 0102030405060708 0102030405060708
+CmdModifyOrder 01020304050607 0102030405060000
+CmdSkipToOrder 0102030405 0102030405
+CmdSkipToOrder 01020304 0102030400
+CmdDeleteOrder 0102030405 0102030405
+CmdDeleteOrder 01020304 0102030400
+CmdInsertOrder 0102030405060708090a0b0c0d0e0f10 0102030405060708090a0b0c0d0e0f10
+CmdInsertOrder 0102030405060708090a0b0c0d0e0f 0102030405060708090a0b0c0d0e0000
+CmdChangeServiceInt 0102030405060101 0102030405060101
+CmdChangeServiceInt 01020304050601 0102030405060100
+CmdBuildIndustry 010203040506070809010b0c0d0e 010203040506070809010b0c0d0e
+CmdBuildIndustry 010203040506070809010b0c0d 0102030405060708090100000000
+CmdIndustrySetFlags 010203 010203
+CmdIndustrySetFlags 0102 010200
+CmdIndustrySetExclusivity 01020301 01020301
+CmdIndustrySetExclusivity 010203 01020300
+CmdIndustrySetText 010203040500 010203040500
+CmdIndustrySetText 0102030405 010203040500
+CmdIndustrySetProduction 0102030105060700 0102030105060700
+CmdIndustrySetProduction 01020301050607 0102030105060700
+CmdSetCompanyManagerFace 0102030405060708 0102030405060708
+CmdSetCompanyManagerFace 01020304050607 0102030400000000
+CmdSetCompanyColour 010103 010103
+CmdSetCompanyColour 0101 010100
+CmdIncreaseLoan 010203040506070809 010203040506070809
+CmdIncreaseLoan 0102030405060708 010000000000000000
+CmdDecreaseLoan 010203040506070809 010203040506070809
+CmdDecreaseLoan 0102030405060708 010000000000000000
+CmdSetCompanyMaxLoan 010203040506070809 010203040506070809
+CmdSetCompanyMaxLoan 0102030405060708 010000000000000000
+CmdWantEnginePreview 0102 0102
+CmdWantEnginePreview 01 0000
+CmdEngineCtrl 01020301 01020301
+CmdEngineCtrl 010203 01020300
+CmdRenameVehicle 0102030405060700 0102030405060700
+CmdRenameVehicle 01020304050607 0102030405060700
+CmdRenameEngine 010203040500 010203040500
+CmdRenameEngine 0102030405 010203040500
+CmdRenameCompany 01020300 01020300
+CmdRenameCompany 010203 01020300
+CmdRenamePresident 01020300 01020300
+CmdRenamePresident 010203 01020300
+CmdRenameStation 010203040500 010203040500
+CmdRenameStation 0102030405 010203040500
+CmdMoveStationName 010203040506 010203040506
+CmdMoveStationName 0102030405 010200000000
+CmdRenameDepot 010203040500 010203040500
+CmdRenameDepot 0102030405 010203040500
+CmdPlaceSign 0102030405060700 0102030405060700
+CmdPlaceSign 01020304050607 0102030405060700
+CmdRenameSign 010203040500 010203040500
+CmdRenameSign 0102030405 010203040500
+CmdMoveSign 010203040506 010203040506
+CmdMoveSign 0102030405 010200000000
+CmdTurnRoadVeh 01020304 01020304
+CmdTurnRoadVeh 010203 00000000
+CmdPause 0101 0101
+CmdPause 01 0100
+CmdBuyCompany 0101 0101
+CmdBuyCompany 01 0100
+CmdFoundTown 0102030405010701090a0b0c0d0e0f00 0102030405010701090a0b0c0d0e0f00
+CmdFoundTown 0102030405010701090a0b0c0d0e0f 0102030405010701090a0b0c0d0e0f00
+CmdRenameTown 010203040500 010203040500
+CmdRenameTown 0102030405 010203040500
+CmdDoTownAction 010203 010203
+CmdDoTownAction 0102 010200
+CmdTownCargoGoal 01020304050607 01020304050607
+CmdTownCargoGoal 010203040506 01020300000000
+CmdTownGrowthRate 01020304 01020304
+CmdTownGrowthRate 010203 01020000
+CmdTownRating 0102030405 0102030405
+CmdTownRating 01020304 0102030000
+CmdTownSetText 010203040500 010203040500
+CmdTownSetText 0102030405 010203040500
+CmdExpandTown 01020304050607 01020304050607
+CmdExpandTown 010203040506 01020304050600
+CmdDeleteTown 0102 0102
+CmdDeleteTown 01 0000
+CmdPlaceHouse 0102030405060101 0102030405060101
+CmdPlaceHouse 01020304050601 0102030405060100
+CmdOrderRefit 010203040506 010203040506
+CmdOrderRefit 0102030405 010203040500
+CmdCloneOrder 010203040506070809 010203040506070809
+CmdCloneOrder 0102030405060708 010203040500000000
+CmdClearArea 010203040506070801 010203040506070801
+CmdClearArea 0102030405060708 010203040506070800
+CmdMoneyCheat 0102030405060708 0102030405060708
+CmdMoneyCheat 01020304050607 0000000000000000
+CmdChangeBankBalance 0102030405060708090a0b0c0d0e 0102030405060708090a0b0c0d0e
+CmdChangeBankBalance 0102030405060708090a0b0c0d 0102030405060708090a0b0c0d00
+CmdBuildCanal 01020304050607080901 01020304050607080901
+CmdBuildCanal 010203040506070809 01020304050607080900
+CmdCreateSubsidy 01020304050607 01020304050607
+CmdCreateSubsidy 010203040506 01020304050600
+CmdCompanyCtrl 01020304050607 01020304050607
+CmdCompanyCtrl 010203040506 01020300000000
+CmdCompanyAllowListCtrl 0102030400 0102030400
+CmdCompanyAllowListCtrl 01020304 0102030400
+CmdCustomNewsItem 01020003040500 01020003040500
+CmdCustomNewsItem 010200030405 01020003040500
+CmdCustomNewsItem 0102010304050607080900 0102010304050607080900
+CmdCustomNewsItem 01020103040506070809 0102010304050607080900
+CmdCustomNewsItem 0102020304050607080900 0102020304050607080900
+CmdCustomNewsItem 01020203040506070809 0102020304050607080900
+CmdCustomNewsItem 010203030405060700 010203030405060700
+CmdCustomNewsItem 0102030304050607 010203030405060700
+CmdCustomNewsItem 010204030405060700 010204030405060700
+CmdCustomNewsItem 0102040304050607 010204030405060700
+CmdCustomNewsItem 010205030405060700 010205030405060700
+CmdCustomNewsItem 0102050304050607 010205030405060700
+CmdCustomNewsItem 010206030405060700 010206030405060700
+CmdCustomNewsItem 0102060304050607 010206030405060700
+CmdCustomNewsItem 01020703040500 01020003040500
+CmdCustomNewsItem 010207030405 01020003040500
+CmdCreateGoal 01020304050607080900 01020304050607080900
+CmdCreateGoal 010203040506070809 01020304050607080900
+CmdRemoveGoal 0102 0102
+CmdRemoveGoal 01 0000
+CmdSetGoalDestination 01020304050607 01020304050607
+CmdSetGoalDestination 010203040506 01020300000000
+CmdSetGoalText 010203040500 010203040500
+CmdSetGoalText 0102030405 010203040500
+CmdSetGoalProgress 010203040500 010203040500
+CmdSetGoalProgress 0102030405 010203040500
+CmdSetGoalCompleted 010201 010201
+CmdSetGoalCompleted 0102 010200
+CmdGoalQuestion 0102030405060108090a0b0c0d0e0f00 0102030405060108090a0b0c0d0e0f00
+CmdGoalQuestion 0102030405060108090a0b0c0d0e0f 0102030405060108090a0b0c0d0e0f00
+CmdGoalQuestionAnswer 010203 010203
+CmdGoalQuestionAnswer 0102 010200
+CmdCreateStoryPage 0102030400 0102030400
+CmdCreateStoryPage 01020304 0102030400
+CmdCreateStoryPageElement 0102030405060708090a0b0c0d0e00 0102030405060708090a0b0c0d0e00
+CmdCreateStoryPageElement 0102030405060708090a0b0c0d0e 0102030405060708090a0b0c0d0e00
+CmdUpdateStoryPageElement 0102030405060708090a0b0c0d00 0102030405060708090a0b0c0d00
+CmdUpdateStoryPageElement 0102030405060708090a0b0c0d 0102030405060708090a0b0c0d00
+CmdSetStoryPageTitle 010203040500 010203040500
+CmdSetStoryPageTitle 0102030405 010203040500
+CmdSetStoryPageDate 010203040506 010203040506
+CmdSetStoryPageDate 0102030405 010200000000
+CmdShowStoryPage 0102 0102
+CmdShowStoryPage 01 0000
+CmdRemoveStoryPage 0102 0102
+CmdRemoveStoryPage 01 0000
+CmdRemoveStoryPageElement 0102 0102
+CmdRemoveStoryPageElement 01 0000
+CmdScrollViewport 010203040506070809 010203040506070809
+CmdScrollViewport 0102030405060708 010203040500000000
+CmdStoryPageButton 0102030405060708090a 0102030405060708090a
+CmdStoryPageButton 010203040506070809 01020304050600000000
+CmdLevelLand 0102030405060708010a 0102030405060708010a
+CmdLevelLand 010203040506070801 01020304050607080100
+CmdBuildLock 01020304 01020304
+CmdBuildLock 010203 00000000
+CmdBuildSignalTrack 0102030405060708090a0b0101010f 0102030405060708090a0b0101010f
+CmdBuildSignalTrack 0102030405060708090a0b010101 0102030405060708090a0b01010100
+CmdRemoveSignalTrack 01020304050607080901 01020304050607080901
+CmdRemoveSignalTrack 010203040506070809 01020304050607080900
+CmdGiveMoney 010203040506070809 010203040506070809
+CmdGiveMoney 0102030405060708 010203040506070800
+CmdChangeSetting 0102030004050607 0102030004050607
+CmdChangeSetting 01020300040506 0102030000000000
+CmdChangeCompanySetting 0102030004050607 0102030004050607
+CmdChangeCompanySetting 01020300040506 0102030000000000
+CmdSetAutoReplace 01020304050601 01020304050601
+CmdSetAutoReplace 010203040506 01020304050600
+CmdCloneVehicle 010203040506070801 010203040506070801
+CmdCloneVehicle 0102030405060708 010203040506070800
+CmdStartStopVehicle 0102030401 0102030401
+CmdStartStopVehicle 01020304 0102030400
+CmdMassStartStopVehicle 0102030401010708090a0b0c0d 0102030401010708090a0b0c0d
+CmdMassStartStopVehicle 0102030401010708090a0b0c 01020304010107080900000000
+CmdAutoreplaceVehicle 01020304 01020304
+CmdAutoreplaceVehicle 010203 00000000
+CmdDepotSellAllVehicles 0102030405 0102030405
+CmdDepotSellAllVehicles 01020304 0102030400
+CmdDepotMassAutoReplace 0102030405 0102030405
+CmdDepotMassAutoReplace 01020304 0102030400
+CmdCreateGroup 010203 010203
+CmdCreateGroup 0102 010000
+CmdDeleteGroup 0102 0102
+CmdDeleteGroup 01 0000
+CmdAlterGroup 010203040506070800 010203040506070800
+CmdAlterGroup 0102030405060708 010203040506070800
+CmdAddVehicleGroup 0102030405060108090a0b0c0d0e 0102030405060108090a0b0c0d0e
+CmdAddVehicleGroup 0102030405060108090a0b0c0d 0102030405060108090a00000000
+CmdAddSharedVehicleGroup 010203 010203
+CmdAddSharedVehicleGroup 0102 010200
+CmdRemoveAllVehiclesGroup 0102 0102
+CmdRemoveAllVehiclesGroup 01 0000
+CmdSetGroupFlag 0102030101 0102030101
+CmdSetGroupFlag 01020301 0102030100
+CmdSetGroupLivery 01020104 01020104
+CmdSetGroupLivery 010201 01020100
+CmdMoveOrder 010203040506 010203040506
+CmdMoveOrder 0102030405 010203040500
+CmdChangeTimetable 0102030405060708 0102030405060708
+CmdChangeTimetable 01020304050607 0102030405060000
+CmdBulkChangeTimetable 01020304050607 01020304050607
+CmdBulkChangeTimetable 010203040506 01020304050000
+CmdSetVehicleOnTime 0102030401 0102030401
+CmdSetVehicleOnTime 01020304 0102030400
+CmdAutofillTimetable 010203040101 010203040101
+CmdAutofillTimetable 0102030401 010203040100
+CmdSetTimetableStart 0102030401060708090a0b0c0d 0102030401060708090a0b0c0d
+CmdSetTimetableStart 0102030401060708090a0b0c 01020304010000000000000000
+CmdOpenCloseAirport 0102 0102
+CmdOpenCloseAirport 01 0000
+CmdCreateLeagueTable 010203000405060007080900 010203000405060007080900
+CmdCreateLeagueTable 0102030004050600070809 010203000405060007080900
+CmdCreateLeagueTableElement 0102030405060708090a0b0c0d000e0f10001112131415 0102030405060708090a0b0c0d000e0f10001112131415
+CmdCreateLeagueTableElement 0102030405060708090a0b0c0d000e0f100011121314 0102030405060708090a0b0c0d000e0f10001100000000
+CmdUpdateLeagueTableElementData 010203040506000708090a0b 010203040506000708090a0b
+CmdUpdateLeagueTableElementData 010203040506000708090a 010203040506000700000000
+CmdUpdateLeagueTableElementScore 0102030405060708090a0b0c0d00 0102030405060708090a0b0c0d00
+CmdUpdateLeagueTableElementScore 0102030405060708090a0b0c0d 0102030405060708090a0b0c0d00
+CmdRemoveLeagueTableElement 0102 0102
+CmdRemoveLeagueTableElement 01 0000
+%%
+0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36
+37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69
+70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95 96 97 98 99 100 101
+102 103 104 105 106 107 108 109 110 111 112 113 114 115 116 117 118 119 120 121 122 123 124 125 126
+127 128 129 130 131 132 133 134 135 136 137 138 139 140 141 142 143 144 145 146 147 148 149 150 151
+152 153 154 155 156 157 158 159 160 161 162 163 164 165 166 167 168 169 170 171 172 173 174 175 176
+177 178 179 180 181 182 183 184 185 186 187 188 189 190 191 192 193 194 195 196 197 198 199 200 201
+202 203 204 205 206 207 208 209 210 211 212 213 214 215 216 217 218 219 220 221 222 223 224 225 226
+227 228 229 230 231 232 233 234 235 236 237 238 239 240 241 242 243 244 245 246 247 248 249 250 251
+252 253 254 255 256 257 258 259 260 261 262 263 264 265 266 267 268 269 270 271 272 273 274 275 276
+277 278 279 280 281 282 283 284 285 286 287 288 289 290 291 292 293 294 295 296 297 298 299 300 301
+302 303
+@@ results
+CmdTerraformLand 0102030405060708090a0b0c 0102030405060708090a0b0c
+CmdTerraformLand 0102030405060708090a0b 010203040506070800000000
+CmdMoveWaypointName 0102 0102
+CmdMoveWaypointName 01 0000
+CmdRemoveLongRoad 0102030405060708 0102030405060708
+CmdRemoveLongRoad 01020304050607 0000000000000000
+CmdBuildVehicle 0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff0102030405060708090a0b 0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff0102030405060708090a0b
+CmdBuildVehicle 0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff0102030405060708090a 0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff0102030405060700000000
+CmdRefitVehicle 0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff01020304050607 0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff01020304050607
+CmdRefitVehicle 0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff010203040506 0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff01020300000000
+CmdMoveStationName 0102 0102
+CmdMoveStationName 01 0000
+CmdPlaceSign 0102 0102
+CmdPlaceSign 01 0000
+CmdFoundTown 0102030405060708090a 0102030405060708090a
+CmdFoundTown 010203040506070809 01020304050607080000
+CmdClearArea 0102030405060708 0102030405060708
+CmdClearArea 01020304050607 0000000000000000
+CmdCreateGoal 0102 0102
+CmdCreateGoal 01 0000
+CmdCreateStoryPage 0102 0102
+CmdCreateStoryPage 01 0000
+CmdCreateStoryPageElement 0102 0102
+CmdCreateStoryPageElement 01 0000
+CmdLevelLand 0102030405060708090a0b0c 0102030405060708090a0b0c
+CmdLevelLand 0102030405060708090a0b 010203040506070800000000
+CmdCloneVehicle 01020304 01020304
+CmdCloneVehicle 010203 00000000
+CmdCreateGroup 0102 0102
+CmdCreateGroup 01 0000
+CmdAddVehicleGroup 0102 0102
+CmdAddVehicleGroup 01 0000
+CmdCreateLeagueTable 01 01
+CmdCreateLeagueTable - 00
+CmdCreateLeagueTableElement 0102 0102
+CmdCreateLeagueTableElement 01 0000
+%%
+0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35
+@@ callback
+nullptr
+CcBuildPrimaryVehicle
+CcBuildAirport
+CcBuildBridge
+CcPlaySound_CONSTRUCTION_WATER
+CcBuildDocks
+CcFoundTown
+CcBuildRoadTunnel
+CcBuildRailTunnel
+CcBuildWagon
+CcRoadDepot
+CcRailDepot
+CcPlaceSign
+CcPlaySound_EXPLOSION
+CcPlaySound_CONSTRUCTION_OTHER
+CcPlaySound_CONSTRUCTION_RAIL
+CcStation
+CcTerraform
+CcAI
+CcCloneVehicle
+CcCreateGroup
+CcFoundRandomTown
+CcRoadStop
+CcStartStopVehicle
+CcGame
+CcAddVehicleNewGroup
+CcMoveStationName
+CcMoveWaypointName
+%%
+0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27
+@@ accepted
+0 2 4 5 6 7 8 13 14 15 16 18 24
+0 2 3 4 5 6 7 8 13 14 15 16 18 24
+0 2 4 5 6 7 8 11 13 14 15 16 18 24
+0 2 4 5 6 7 8 13 14 15 16 17 18 24
+0 2 4 5 6 7 8 13 14 15 16 18 24 26 27
+0 2 4 5 6 7 8 13 14 15 16 18 22 24
+0 2 4 5 6 7 8 10 13 14 15 16 18 24
+0 1 2 4 5 6 7 8 9 13 14 15 16 18 24
+0 2 4 5 6 7 8 13 14 15 16 18 19 24
+0 2 4 5 6 7 8 13 14 15 16 18 23 24
+0 2 4 5 6 7 8 12 13 14 15 16 18 24
+0 2 4 5 6 7 8 13 14 15 16 18 21 24
+0 2 4 5 6 7 8 13 14 15 16 18 20 24
+0 2 4 5 6 7 8 13 14 15 16 18 24 25
+%%
+0*5 1 0 2 0*2 3 0*7 4 0*3 5 0*4 6 0*6 7 0*5 8 9 0*23 4 0 10 0*2 8 0*2 11 0*37 3 0*7 8 9 0 8 0*2 12
+0*2 13 0*7 9 0*2 4 0*5
