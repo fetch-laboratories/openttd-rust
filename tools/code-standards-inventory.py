@@ -830,6 +830,7 @@ def declared_modules(path: str, source: str) -> tuple[bool, set[str], set[str]]:
     return whole, tests, others
 
 
+@cache  # The gate reads two trees that share most files.
 def module_lists(path: str, source: str) -> tuple[bool, list[str], list[str]]:
     """declared_modules() in a form that JSON keeps."""
     whole, tests, others = declared_modules(path, source)
@@ -1277,7 +1278,9 @@ def gate(base_ref: str, head: str) -> int:
 
     A file's existing occurrences, read at the merge base, are its baseline; per
     class only growth fails, so renaming or moving an occurrence passes, and a
-    file new since the base is compared with empty text (#1221).
+    file new since the base is compared with empty text (#1221). A test file, by its
+    parent's declaration too, has no residue; one that becomes production code is
+    compared with empty text (#1449).
     """
     base = stacked_base.gate_base(base_ref, head, run=partial(vcs.git, cwd=ROOT))
     files = crate_files(head)
@@ -1286,15 +1289,24 @@ def gate(base_ref: str, head: str) -> int:
         path for call in KEPT_FIXTURE_CALLS for path in (call.fixture, call.path)
     }
     head_blobs = show_many(head, head_paths)
-    base_blobs = show_many(base, {renames.get(path, path) for path in files})
+    base_blobs = show_many(
+        base, {renames.get(path, path) for path in files} | set(crate_files(base))
+    )
+    tests, base_tests = set[str](), set[str]()
+    if base_blobs != {path: head_blobs.get(path) for path in base_blobs}:
+        tests, base_tests = (
+            test_modules({p: s for p, s in blobs.items() if is_crate_source(p)})
+            for blobs in (head_blobs, base_blobs)
+        )
     # Each entry keeps one call: a second call of the same callee is new residue.
     kept = Counter((call.path, call.callee) for call in KEPT_FIXTURE_CALLS)
     originals = {(e.path, "scratch pool", e.static) for e in ORIGINAL_STATICS}
     failures = []
     for path in files:
-        if (after := head_blobs.get(path)) is None:
+        if (after := head_blobs.get(path)) is None or path in tests:
             continue
-        before = base_blobs.get(renames.get(path, path), "")
+        was = renames.get(path, path)
+        before = "" if was in base_tests else base_blobs.get(was, "")
         if before == after:
             continue
         for site in growth(path, before, after):
@@ -2152,6 +2164,14 @@ def compared_files(
     )
 
 
+def show_unmeasured(files: list[str]) -> None:
+    """Name each file asked for that measure() leaves out, so that its zeros do
+    not read as a clean result."""
+    for path in files:
+        if not is_crate_source(path):
+            print(f"{path}: not measured: outside the game crates")
+
+
 def compare(base_ref: str, head: str, files: list[str]) -> int:
     """Print the inventory of a pass's files at the merge base and at head, and
     the rows new or grown at head. It reports and gates nothing."""
@@ -2160,6 +2180,7 @@ def compare(base_ref: str, head: str, files: list[str]) -> int:
         ["git", "merge-base", base_ref, commit], cwd=ROOT, text=True
     ).strip()
     renames = renamed_from(base, commit, "rust")
+    show_unmeasured(files)
     after_tree = rust_sources(commit)
     before_tree = rust_sources(base)
     selected = files or compared_files(before_tree, after_tree, renames)
@@ -2243,6 +2264,7 @@ def main() -> int:
     tree = rust_sources(args.head)
     if unknown := set(files) - set(tree):
         sys.exit(f"not a Rust source at {args.head}: {', '.join(sorted(unknown))}")
+    show_unmeasured(files)
     found = measure(args.head, tree, set(files) or None, True)
     print(totals_line(found))
     return 0
