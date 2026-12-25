@@ -9,6 +9,7 @@ use super::{
 use crate::byte_strings::lower;
 use crate::debug::{Bytes, debug};
 use crate::fileio_type::Subdirectory;
+use crate::math::align;
 use crate::services::ByteSpan;
 use crate::stdio::{FileHandle, SEEK_CUR, fs2ottd, ottd2fs};
 use crate::string_validation::str_make_valid;
@@ -288,7 +289,7 @@ fn add_file(subdir: Subdirectory, filename: &[u8]) -> bool {
         }
 
         // Skip to the next block..
-        skip = skip.wrapping_add(511) & !511;
+        skip = align(skip, 512);
         if f.seek(skip, SEEK_CUR) < 0 {
             debug!(
                 misc,
