@@ -432,6 +432,16 @@ impl PersistentStorageRef {
         unsafe { (*self.0.as_ptr()).base.grfid = value };
     }
 
+    /// `feature = value` and `tile = value`: the owner of the storage.
+    #[expect(unsafe_code, reason = "stores to a live storage")]
+    pub(crate) fn set_owner(self, feature: GrfSpecFeature, tile: TileIndex) {
+        // SAFETY: the handle's contract.
+        unsafe {
+            (*self.0.as_ptr()).base.feature = feature;
+            (*self.0.as_ptr()).base.tile = tile;
+        }
+    }
+
     /// `StoreValue(pos, value)`.
     #[expect(unsafe_code, reason = "a field load or leaf call of a live storage")]
     pub(crate) fn store_value(self, pos: u32, value: i32) {

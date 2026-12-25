@@ -6,9 +6,7 @@
 
 use super::super::strings_sl::{initialize_old_names, reset_old_names, with_old_names};
 use super::GRPS;
-use crate::afterload::{
-    openttd_rust_afterload_group_numbers, openttd_rust_afterload_group_replace_flags,
-};
+use crate::afterload::{group_numbers, group_replace_flags};
 use crate::company_type::CompanyID;
 use crate::group::fixture::TestGroups;
 use crate::group::{GroupFlag, GroupFlags, GroupRef};
@@ -62,7 +60,7 @@ fn old_groups_are_converted() {
         ..crate::test_tables::SHARED
     };
 
-    openttd_rust_afterload_group_replace_flags(&shared);
+    group_replace_flags(&shared);
     let protection = GroupFlags::from_element(GroupFlag::ReplaceProtection);
     let removal = GroupFlags::from_element(GroupFlag::ReplaceWagonRemoval);
     let flags: Vec<_> = GroupRef::iterate().map(GroupRef::flags).collect();
@@ -76,7 +74,7 @@ fn old_groups_are_converted() {
             .map(GroupRef::number)
             .collect::<Vec<_>>()
     };
-    openttd_rust_afterload_group_numbers(&shared);
+    group_numbers(&shared);
     assert_eq!(numbers(), [0, 1, 2, 3]);
     // Company 0 uses 1, and company 1 uses 2 and 3.
     assert_eq!(keeps.freegroups().next_id(), 2);
@@ -86,7 +84,7 @@ fn old_groups_are_converted() {
 
     codec.set_version(SaveLoadVersion::SLV_GROUP_NUMBERS);
     GroupRef::get(GroupID::from_base(0)).set_number(2);
-    openttd_rust_afterload_group_numbers(&shared);
+    group_numbers(&shared);
     assert_eq!(numbers(), [2, 1, 2, 3]);
     assert_eq!(keeps.freegroups().next_id(), 3);
 }

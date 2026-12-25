@@ -546,24 +546,6 @@ pub(crate) fn after_load_link_graphs(
     }
 }
 
-/// `AfterLoadLinkGraphs`, for `AfterLoadGame`.
-///
-/// # Safety
-/// The three tables are the process-lifetime native tables.
-#[expect(
-    unsafe_code,
-    reason = "exports an unmangled C ABI symbol over the caller's tables"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_linkgraph_after_load(
-    s: *const Services,
-    company: *const crate::company::Services,
-    stations: *const crate::station_service::World,
-) {
-    // SAFETY: This function's contract.
-    unsafe { after_load_link_graphs(&*s, &*company, &*stations) }
-}
-
 /// `LGRPChunkHandler`: all link graphs.
 pub(crate) struct Lgrp;
 pub(crate) static LGRP: Lgrp = Lgrp;

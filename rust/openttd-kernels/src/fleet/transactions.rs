@@ -122,19 +122,14 @@ impl Services {
         self.vehicles.newgrf()
     }
     /// `_settings_game.vehicle.max_train_length`, from the settings catalog.
-    #[allow(unsafe_code, reason = "the catalog addresses the process-wide setting")]
     pub(crate) fn max_train_length(&self) -> u8 {
-        // SAFETY: The catalog addresses the process-wide setting; one field-sized load.
-        unsafe {
-            self.build()
-                .refit
-                .common
-                .base
-                .shared
-                .settings()
-                .max_train_length
-                .read()
-        }
+        self.build()
+            .refit
+            .common
+            .base
+            .shared
+            .settings()
+            .max_train_length()
     }
     /// `IsLocalCompany`, through the command layer's company and finance owners.
     pub(crate) fn is_local_company(&self) -> bool {

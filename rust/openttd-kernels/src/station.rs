@@ -407,7 +407,6 @@ pub struct CatchmentServices {
     pub station: *const crate::station_service::World,
     /// `MoveGoodsToStation`'s vehicle visit services.
     pub visits: *const crate::vehicle::visits::Services,
-    pub modified_catchment: extern "C" fn() -> bool,
     pub spread: extern "C" fn() -> u8,
 }
 
@@ -472,7 +471,7 @@ fn tile_catchment_radius(
 ) -> u32 {
     native_assert!(world.is_tile_type(tile, TileType::MP_STATION));
     let kind = world.get_station_type(tile);
-    if (c.c.modified_catchment)() {
+    if c.s.settings().modified_catchment() {
         match kind {
             StationType::Rail => CA_TRAIN,
             StationType::Oilrig => CA_UNMODIFIED,
@@ -508,7 +507,7 @@ pub(crate) fn catchment_radius(st: *mut BaseStation, c: &Ctx<'_>) -> u32 {
     };
     let has_airport = || Airport::tile(st) != TileIndex::INVALID_TILE;
     let mut ret = CA_NONE;
-    if (c.c.modified_catchment)() {
+    if c.s.settings().modified_catchment() {
         if has_stops(RoadStopType::Bus) {
             ret = ret.max(CA_BUS);
         }
@@ -811,7 +810,7 @@ pub(crate) fn for_all_stations_around_tiles(
     let mut seen = Vec::new();
     /* Scan an area around the building covering the maximum possible station
      * to find the possible nearby stations. */
-    let max_c = if (c.c.modified_catchment)() {
+    let max_c = if c.s.settings().modified_catchment() {
         u32::from(MAX_CATCHMENT)
     } else {
         CA_UNMODIFIED
@@ -1220,7 +1219,6 @@ crate::abi::layouts! {
         town,
         station,
         visits,
-        modified_catchment,
         spread,
     };
 }

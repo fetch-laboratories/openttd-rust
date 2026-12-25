@@ -86,12 +86,16 @@ static SAVED_SCROLLPOS: GameState<SavedScrollPosition> = GameState::new(SavedScr
 /// `_age_cargo_skip_counter`: skip aging of cargo? Used before savegame version 162.
 static AGE_CARGO_SKIP_COUNTER: GameState<u8> = GameState::new(0);
 
-/// `_saved_scrollpos_x`, `_saved_scrollpos_y` and `_saved_scrollpos_zoom`, which C++ aliases
-/// in place.
+/// The address of `_saved_scrollpos_x`, `_saved_scrollpos_y` and `_saved_scrollpos_zoom`.
+pub(crate) fn saved_scrollpos() -> *mut SavedScrollPosition {
+    SAVED_SCROLLPOS.get()
+}
+
+/// [`saved_scrollpos`], which C++ aliases in place.
 #[expect(unsafe_code, reason = "exports the storage under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_saved_scrollpos() -> *mut SavedScrollPosition {
-    SAVED_SCROLLPOS.get()
+    saved_scrollpos()
 }
 
 /// `_age_cargo_skip_counter`, for the Rust conversions.

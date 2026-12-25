@@ -3372,16 +3372,6 @@ pub(crate) fn add_inflation(check_year: bool) -> bool {
     false
 }
 
-/// `AddInflation`, for the native function.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_economy_add_inflation_abi(check_year: bool) -> u8 {
-    u8::from(add_inflation(check_year))
-}
-
 /// `RecomputePrices`: computes all prices, payments and maximum loan.
 #[expect(
     unsafe_code,
@@ -3391,13 +3381,10 @@ pub(crate) fn recompute_prices(s: &Services) {
     let settings = s.shared.settings();
     let e = economy();
     // Setup maximum loan as a rounded down multiple of LOAN_INTERVAL.
-    // SAFETY: The catalog's addresses of live settings, here and below.
     write_field!(
         e,
         max_loan,
-        ((u64::from(unsafe { settings.max_loan.read() })
-            .wrapping_mul(read_field!(e, inflation_prices))
-            >> 16)
+        ((u64::from(settings.max_loan()).wrapping_mul(read_field!(e, inflation_prices)) >> 16)
             / u64::from(LOAN_INTERVAL.cast_unsigned())
             * u64::from(LOAN_INTERVAL.cast_unsigned()))
         .cast_signed()
@@ -3412,6 +3399,7 @@ pub(crate) fn recompute_prices(s: &Services) {
         let mut r#mod = 1_u32;
         match spec.category {
             PriceCategory::PCAT_RUNNING => {
+                // SAFETY: The catalog's addresses of live settings, here and below.
                 r#mod = u32::from(unsafe { settings.vehicle_costs.read() });
             }
 
@@ -3482,16 +3470,6 @@ pub(crate) fn recompute_prices(s: &Services) {
         0,
         false,
     );
-}
-
-/// `RecomputePrices`, for the native function.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_economy_recompute_prices(s: &Services) {
-    recompute_prices(s);
 }
 
 /// `CompaniesPayInterest`: let all companies pay the monthly interest on their loan.

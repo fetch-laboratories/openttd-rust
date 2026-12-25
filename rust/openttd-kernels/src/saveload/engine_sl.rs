@@ -505,13 +505,6 @@ impl RustChunkHandler for EidsChunkHandler {
 
 /* Facades for the native callers. */
 
-/// `CopyTempEngineData`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_copy_temp_data(s: &Capabilities) {
-    copy_temp_engine_data(s);
-}
-
 /// `ResetTempEngineData`.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
