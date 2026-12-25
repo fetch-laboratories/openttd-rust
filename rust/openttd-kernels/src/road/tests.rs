@@ -1730,10 +1730,9 @@ mod controller {
                 let config = crate::newgrf_config::get_grf_config(PART_FILE, u32::MAX);
                 // SAFETY: The live config that `with_config` made.
                 unsafe {
-                    (*config)
-                        .grf_bugs
-                        .set(crate::newgrf_config::GRFBug::VehLength)
-                };
+                    let bugs = &mut (*config).grf_bugs;
+                    *bugs = bugs.set(crate::newgrf_config::GRFBug::VehLength);
+                }
                 assert_eq!(update([0, 3, 20], true), ((8, 5, 13), 80, vec![]));
                 let bug = |grfid| {
                     (
