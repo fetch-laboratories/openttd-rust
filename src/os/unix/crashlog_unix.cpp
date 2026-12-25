@@ -75,7 +75,7 @@ class CrashLogUnix : public CrashLog {
 
 	bool WriteCrashDump() override
 	{
-		return google_breakpad::ExceptionHandler::WriteMinidump(_personal_dir, MinidumpCallback, this);
+		return google_breakpad::ExceptionHandler::WriteMinidump(std::string{RustBytesView(_personal_dir)}, MinidumpCallback, this);
 	}
 #endif
 

@@ -8,109 +8,43 @@
 /** @file fileio.cpp Standard In/Out file operations */
 
 #include "stdafx.h"
-#include "core/math_func.hpp"
-#include "core/string_consumer.hpp"
+#include "error_func.h"
 #include "fileio_func.h"
-#include "spriteloader/spriteloader.hpp"
-#include "debug.h"
-#include "fios.h"
-#include "string_func.h"
-#include "tar_type.h"
-#ifdef _WIN32
-#include <windows.h>
-#elif defined(__HAIKU__)
-#include <Path.h>
-#include <storage/FindDirectory.h>
-#else
-#include <unistd.h>
-#include <pwd.h>
-#endif
-#include <sys/stat.h>
+#include "random_access_file_type.h"
+#include "rust/fileio_ffi.h"
 #include <filesystem>
+#include <system_error>
 
 #include "safeguards.h"
 
-/** Whether the working directory should be scanned. */
-static bool _do_scan_working_directory = true;
-
 extern std::string _config_file;
 extern std::string _highscore_file;
+extern std::string _hotkeys_file;
+extern std::string _windows_file;
+extern std::string _private_file;
+extern std::string _secrets_file;
+extern std::string _favs_file;
+extern std::string _log_file;
 
-static const std::string_view _subdirs[] = {
-	"",
-	"save" PATHSEP,
-	"save" PATHSEP "autosave" PATHSEP,
-	"scenario" PATHSEP,
-	"scenario" PATHSEP "heightmap" PATHSEP,
-	"gm" PATHSEP,
-	"data" PATHSEP,
-	"baseset" PATHSEP,
-	"newgrf" PATHSEP,
-	"lang" PATHSEP,
-	"ai" PATHSEP,
-	"ai" PATHSEP "library" PATHSEP,
-	"game" PATHSEP,
-	"game" PATHSEP "library" PATHSEP,
-	"screenshot" PATHSEP,
-	"social_integration" PATHSEP,
-	"docs" PATHSEP,
-};
-static_assert(lengthof(_subdirs) == NUM_SUBDIRS);
+/* fileio_type.rs and fileio_func.rs number these. */
+static_assert(BASE_DIR == 0 && SAVE_DIR == 1 && AUTOSAVE_DIR == 2 && SCENARIO_DIR == 3 && HEIGHTMAP_DIR == 4 && OLD_GM_DIR == 5 && OLD_DATA_DIR == 6 && BASESET_DIR == 7 && NEWGRF_DIR == 8);
+static_assert(LANG_DIR == 9 && AI_DIR == 10 && AI_LIBRARY_DIR == 11 && GAME_DIR == 12 && GAME_LIBRARY_DIR == 13 && SCREENSHOT_DIR == 14 && SOCIAL_INTEGRATION_DIR == 15 && DOCS_DIR == 16 && NUM_SUBDIRS == 17 && NO_DIRECTORY == 18);
+static_assert(SP_WORKING_DIR == 0 && SP_PERSONAL_DIR_XDG == 1 && SP_PERSONAL_DIR == 2 && SP_SHARED_DIR == 3 && SP_BINARY_DIR == 4 && SP_INSTALLATION_DIR == 5);
+static_assert(SP_APPLICATION_BUNDLE_DIR == 6 && SP_AUTODOWNLOAD_DIR == 7 && SP_AUTODOWNLOAD_PERSONAL_DIR == 8 && SP_AUTODOWNLOAD_PERSONAL_DIR_XDG == 9 && NUM_SEARCHPATHS == 10);
+static_assert(to_underlying(TarScanner::Mode::Baseset) == 0 && to_underlying(TarScanner::Mode::NewGRF) == 1 && to_underlying(TarScanner::Mode::AI) == 2 && to_underlying(TarScanner::Mode::Scenario) == 3 && to_underlying(TarScanner::Mode::Game) == 4);
+/* stdio.rs defines these. */
+static_assert(SEEK_SET == 0 && SEEK_CUR == 1 && SEEK_END == 2);
 
-/**
- * The search paths OpenTTD could search through.
- * At least one of the slots has to be filled with a path.
- * An empty string tells that there is no such path for the
- * current operating system.
- */
-std::array<std::string, NUM_SEARCHPATHS> _searchpaths;
-std::vector<Searchpath> _valid_searchpaths;
-std::array<TarList, NUM_SUBDIRS> _tar_list;
-TarFileList _tar_filelist[NUM_SUBDIRS];
-
-/**
- * Checks whether the given search path is a valid search path
- * @param sp the search path to check
- * @return true if the search path is valid
- */
-static bool IsValidSearchPath(Searchpath sp)
+/** A borrowed view of bytes from Rust. */
+static std::string_view FileView(OpenTTDByteSpan span)
 {
-	return sp < _searchpaths.size() && !_searchpaths[sp].empty();
+	return {reinterpret_cast<const char *>(span.data), span.size};
 }
 
-static void FillValidSearchPaths(bool only_local_path)
+/** #OpenTTDPathSink that stores a path in a std::string. */
+static void OPENTTD_RUST_CALL AssignPath(void *target, const uint8_t *bytes, size_t length) noexcept
 {
-	_valid_searchpaths.clear();
-
-	std::set<std::string> seen{};
-	for (Searchpath sp = SP_FIRST_DIR; sp < NUM_SEARCHPATHS; sp++) {
-		if (sp == SP_WORKING_DIR && !_do_scan_working_directory) continue;
-
-		if (only_local_path) {
-			switch (sp) {
-				case SP_WORKING_DIR:      // Can be influence by "-c" option.
-				case SP_BINARY_DIR:       // Most likely contains all the language files.
-				case SP_AUTODOWNLOAD_DIR: // Otherwise we cannot download in-game content.
-					break;
-
-				default:
-					continue;
-			}
-		}
-
-		if (IsValidSearchPath(sp)) {
-			if (seen.count(_searchpaths[sp]) != 0) continue;
-			seen.insert(_searchpaths[sp]);
-			_valid_searchpaths.emplace_back(sp);
-		}
-	}
-
-	/* The working-directory is special, as it is controlled by _do_scan_working_directory.
-	 * Only add the search path if it isn't already in the set. To preserve the same order
-	 * as the enum, insert it in the front. */
-	if (IsValidSearchPath(SP_WORKING_DIR) && seen.count(_searchpaths[SP_WORKING_DIR]) == 0) {
-		_valid_searchpaths.insert(_valid_searchpaths.begin(), SP_WORKING_DIR);
-	}
+	static_cast<std::string *>(target)->assign(reinterpret_cast<const char *>(bytes), length);
 }
 
 /**
@@ -121,8 +55,7 @@ static void FillValidSearchPaths(bool only_local_path)
  */
 bool FioCheckFileExists(std::string_view filename, Subdirectory subdir)
 {
-	auto f = FioFOpenFile(filename, "rb", subdir);
-	return f.has_value();
+	return openttd_rust_fio_check_file_exists(FileSpan(filename), subdir) != 0;
 }
 
 /**
@@ -132,8 +65,7 @@ bool FioCheckFileExists(std::string_view filename, Subdirectory subdir)
  */
 bool FileExists(std::string_view filename)
 {
-	std::error_code ec;
-	return std::filesystem::exists(OTTD2FS(filename), ec);
+	return openttd_rust_file_exists(FileSpan(filename)) != 0;
 }
 
 /**
@@ -144,94 +76,23 @@ bool FileExists(std::string_view filename)
  */
 std::string FioFindFullPath(Subdirectory subdir, std::string_view filename)
 {
-	assert(subdir < NUM_SUBDIRS);
-
-	for (Searchpath sp : _valid_searchpaths) {
-		std::string buf = FioGetDirectory(sp, subdir);
-		buf += filename;
-		if (FileExists(buf)) return buf;
-#if !defined(_WIN32)
-		/* Be, as opening files, aware that sometimes the filename
-		 * might be in uppercase when it is in lowercase on the
-		 * disk. Of course Windows doesn't care about casing. */
-		if (strtolower(buf, _searchpaths[sp].size() - 1) && FileExists(buf)) return buf;
-#endif
-	}
-
-	return {};
+	std::string path;
+	openttd_rust_fio_find_full_path(subdir, FileSpan(filename), AssignPath, &path);
+	return path;
 }
 
 std::string FioGetDirectory(Searchpath sp, Subdirectory subdir)
 {
-	assert(subdir < NUM_SUBDIRS);
-	assert(sp < NUM_SEARCHPATHS);
-
-	return fmt::format("{}{}", _searchpaths[sp], _subdirs[subdir]);
+	std::string path;
+	openttd_rust_fio_get_directory(sp, subdir, AssignPath, &path);
+	return path;
 }
 
 std::string FioFindDirectory(Subdirectory subdir)
 {
-	/* Find and return the first valid directory */
-	for (Searchpath sp : _valid_searchpaths) {
-		std::string ret = FioGetDirectory(sp, subdir);
-		if (FileExists(ret)) return ret;
-	}
-
-	/* Could not find the directory, fall back to a base path */
-	return _personal_dir;
-}
-
-static std::optional<FileHandle> FioFOpenFileSp(std::string_view filename, std::string_view mode, Searchpath sp, Subdirectory subdir, size_t *filesize)
-{
-#if defined(_WIN32)
-	/* fopen is implemented as a define with ellipses for
-	 * Unicode support (prepend an L). As we are not sending
-	 * a string, but a variable, it 'renames' the variable,
-	 * so make that variable to makes it compile happily */
-	wchar_t Lmode[5];
-	MultiByteToWideChar(CP_ACP, 0, mode.data(), static_cast<int>(std::size(mode)), Lmode, static_cast<int>(std::size(Lmode)));
-#endif
-	std::string buf;
-
-	if (subdir == NO_DIRECTORY) {
-		buf = filename;
-	} else {
-		buf = fmt::format("{}{}{}", _searchpaths[sp], _subdirs[subdir], filename);
-	}
-
-	auto f = FileHandle::Open(buf, mode);
-#if !defined(_WIN32)
-	if (!f.has_value() && strtolower(buf, subdir == NO_DIRECTORY ? 0 : _searchpaths[sp].size() - 1) ) {
-		f = FileHandle::Open(buf, mode);
-	}
-#endif
-	if (f.has_value() && filesize != nullptr) {
-		/* Find the size of the file */
-		fseek(*f, 0, SEEK_END);
-		*filesize = ftell(*f);
-		fseek(*f, 0, SEEK_SET);
-	}
-	return f;
-}
-
-/**
- * Opens a file from inside a tar archive.
- * @param entry The entry to open.
- * @param[out] filesize If not \c nullptr, size of the opened file.
- * @return File handle of the opened file, or \c nullptr if the file is not available.
- * @note The file is read from within the tar file, and may not return \c EOF after reading the whole file.
- */
-static std::optional<FileHandle> FioFOpenFileTar(const TarFileListEntry &entry, size_t *filesize)
-{
-	auto f = FileHandle::Open(entry.tar_filename, "rb");
-	if (!f.has_value()) return std::nullopt;
-
-	if (fseek(*f, entry.position, SEEK_SET) < 0) {
-		return std::nullopt;
-	}
-
-	if (filesize != nullptr) *filesize = entry.size;
-	return f;
+	std::string path;
+	openttd_rust_fio_find_directory(subdir, AssignPath, &path);
+	return path;
 }
 
 /**
@@ -242,70 +103,7 @@ static std::optional<FileHandle> FioFOpenFileTar(const TarFileListEntry &entry, 
  */
 std::optional<FileHandle> FioFOpenFile(std::string_view filename, std::string_view mode, Subdirectory subdir, size_t *filesize)
 {
-	std::optional<FileHandle> f = std::nullopt;
-	assert(subdir < NUM_SUBDIRS || subdir == NO_DIRECTORY);
-
-	for (Searchpath sp : _valid_searchpaths) {
-		f = FioFOpenFileSp(filename, mode, sp, subdir, filesize);
-		if (f.has_value() || subdir == NO_DIRECTORY) break;
-	}
-
-	/* We can only use .tar in case of data-dir, and read-mode */
-	if (!f.has_value() && mode[0] == 'r' && subdir != NO_DIRECTORY) {
-		/* Filenames in tars are always forced to be lowercase */
-		std::string resolved_name{filename};
-		strtolower(resolved_name);
-
-		/* Resolve ".." */
-		std::istringstream ss(resolved_name);
-		std::vector<std::string> tokens;
-		for (std::string token; std::getline(ss, token, PATHSEPCHAR); /* nothing */) {
-			if (token == "..") {
-				if (tokens.size() < 2) return std::nullopt;
-				tokens.pop_back();
-			} else if (token == ".") {
-				/* Do nothing. "." means current folder, but you can create tar files with "." in the path.
-				 * This confuses our file resolver. So, act like this folder doesn't exist. */
-			} else {
-				tokens.push_back(token);
-			}
-		}
-
-		resolved_name.clear();
-		bool first = true;
-		for (const std::string &token : tokens) {
-			if (!first) {
-				resolved_name += PATHSEP;
-			}
-			resolved_name += token;
-			first = false;
-		}
-
-		TarFileList::iterator it = _tar_filelist[subdir].find(resolved_name);
-		if (it != _tar_filelist[subdir].end()) {
-			f = FioFOpenFileTar(it->second, filesize);
-		}
-	}
-
-	/* Sometimes a full path is given. To support
-	 * the 'subdirectory' must be 'removed'. */
-	if (!f.has_value() && subdir != NO_DIRECTORY) {
-		switch (subdir) {
-			case BASESET_DIR:
-				f = FioFOpenFile(filename, mode, OLD_GM_DIR, filesize);
-				if (f.has_value()) break;
-				[[fallthrough]];
-			case NEWGRF_DIR:
-				f = FioFOpenFile(filename, mode, OLD_DATA_DIR, filesize);
-				break;
-
-			default:
-				f = FioFOpenFile(filename, mode, NO_DIRECTORY, filesize);
-				break;
-		}
-	}
-
-	return f;
+	return FileHandle::Adopt(openttd_rust_fio_fopen_file(FileSpan(filename), FileSpan(mode), subdir, filesize));
 }
 
 /**
@@ -315,9 +113,7 @@ std::optional<FileHandle> FioFOpenFile(std::string_view filename, std::string_vi
  */
 void FioCreateDirectory(const std::string &name)
 {
-	/* Ignore directory creation errors; they'll surface later on. */
-	std::error_code error_code;
-	std::filesystem::create_directories(OTTD2FS(name), error_code);
+	openttd_rust_fio_create_directory(FileSpan(name));
 }
 
 /**
@@ -327,17 +123,7 @@ void FioCreateDirectory(const std::string &name)
  */
 bool FioRemove(const std::string &filename)
 {
-	std::filesystem::path path = OTTD2FS(filename);
-	std::error_code error_code;
-	if (!std::filesystem::remove(path, error_code)) {
-		if (error_code) {
-			Debug(misc, 0, "Removing {} failed: {}", filename, error_code.message());
-		} else {
-			Debug(misc, 0, "Removing {} failed: file does not exist", filename);
-		}
-		return false;
-	}
-	return true;
+	return openttd_rust_fio_remove(FileSpan(filename)) != 0;
 }
 
 /**
@@ -353,61 +139,22 @@ void AppendPathSeparator(std::string &buf)
 	if (buf.back() != PATHSEPCHAR) buf.push_back(PATHSEPCHAR);
 }
 
-/**
- * Simplify filenames from tars.
- * Replace '/' by #PATHSEPCHAR, and force 'name' to lowercase.
- * @param name Filename to process.
- */
-static void SimplifyFileName(std::string &name)
+/* static */ void OPENTTD_RUST_CALL ScanException::Failed(void *target, uint8_t step, int32_t code, OpenTTDByteSpan path) noexcept
 {
-	for (char &c : name) {
-		/* Force lowercase */
-		c = std::tolower(c);
-#if (PATHSEPCHAR != '/')
-		/* Tar-files always have '/' path-separator, but we want our PATHSEPCHAR */
-		if (c == '/') c = PATHSEPCHAR;
-#endif
+	std::error_code error_code(code, std::system_category());
+	auto &exception = static_cast<ScanException *>(target)->exception;
+	if (step == 0) {
+		exception = std::make_exception_ptr(std::filesystem::filesystem_error("status", OTTD2FS(FileView(path)), error_code));
+	} else {
+		exception = std::make_exception_ptr(std::filesystem::filesystem_error("directory iterator cannot advance", error_code));
 	}
-}
-
-/**
- * Perform the scanning of a particular subdirectory.
- * @param sd The subdirectory to scan.
- * @return The number of found tar files.
- */
-uint TarScanner::DoScan(Subdirectory sd)
-{
-	_tar_filelist[sd].clear();
-	_tar_list[sd].clear();
-	uint num = this->Scan(".tar", sd, false);
-	if (sd == BASESET_DIR || sd == NEWGRF_DIR) num += this->Scan(".tar", OLD_DATA_DIR, false);
-	return num;
 }
 
 /* static */ uint TarScanner::DoScan(TarScanner::Modes modes)
 {
-	Debug(misc, 2, "Scanning for tars");
-	TarScanner fs;
-	uint num = 0;
-	if (modes.Test(TarScanner::Mode::Baseset)) {
-		num += fs.DoScan(BASESET_DIR);
-	}
-	if (modes.Test(TarScanner::Mode::NewGRF)) {
-		num += fs.DoScan(NEWGRF_DIR);
-	}
-	if (modes.Test(TarScanner::Mode::AI)) {
-		num += fs.DoScan(AI_DIR);
-		num += fs.DoScan(AI_LIBRARY_DIR);
-	}
-	if (modes.Test(TarScanner::Mode::Game)) {
-		num += fs.DoScan(GAME_DIR);
-		num += fs.DoScan(GAME_LIBRARY_DIR);
-	}
-	if (modes.Test(TarScanner::Mode::Scenario)) {
-		num += fs.DoScan(SCENARIO_DIR);
-		num += fs.DoScan(HEIGHTMAP_DIR);
-	}
-	Debug(misc, 2, "Scan complete, found {} files", num);
+	ScanException raised;
+	uint num = openttd_rust_tar_scanner_do_scan(modes.base(), ScanException::Failed, &raised);
+	raised.Rethrow();
 	return num;
 }
 
@@ -417,168 +164,38 @@ uint TarScanner::DoScan(Subdirectory sd)
  * @param filename The name of the file to add.
  * @return True if the additions went correctly.
  */
-bool TarScanner::AddFile(Subdirectory sd, const std::string &filename)
+/* static */ bool TarScanner::AddFile(Subdirectory sd, const std::string &filename)
 {
-	this->subdir = sd;
-	return this->AddFile(filename, 0);
+	return openttd_rust_tar_scanner_add_file(sd, FileSpan(filename)) != 0;
 }
 
 /**
- * Helper to extract a string for the tar header. We must assume that the tar
- * header contains garbage and is malicious. So, we cannot rely on the string
- * being properly terminated.
- * As such, do not use strlen to determine the actual length (explicitly or
- * implicitly via the std::string constructor), but pass the buffer bounds
- * explicitly.
- * @param buffer The buffer to read from.
- * @return The string data.
+ * Get the files in a tar.
+ * @param subdir The sub directory the tar was scanned for.
+ * @param tar_filename The name of the tar.
+ * @return The names of the files in the order of the list, or std::nullopt when the tar is not known.
  */
-static std::string ExtractString(std::span<char> buffer)
+std::optional<std::vector<std::string>> GetTarFiles(Subdirectory subdir, std::string_view tar_filename)
 {
-	return StrMakeValid(std::string_view(buffer.begin(), buffer.end()));
+	std::vector<std::string> files;
+	auto visit = [](void *target, const uint8_t *bytes, size_t length) noexcept {
+		static_cast<std::vector<std::string> *>(target)->emplace_back(reinterpret_cast<const char *>(bytes), length);
+	};
+	if (openttd_rust_tar_files(subdir, FileSpan(tar_filename), visit, &files) == 0) return std::nullopt;
+	return files;
 }
 
-bool TarScanner::AddFile(const std::string &filename, size_t, [[maybe_unused]] const std::string &tar_filename)
+/**
+ * Get the tar that holds a file.
+ * @param subdir The sub directory the tar was scanned for.
+ * @param name The name of the file, as the scan gives it.
+ * @return The name of the tar, or std::nullopt when the file is not in a tar.
+ */
+std::optional<std::string> GetTarOfFile(Subdirectory subdir, std::string_view name)
 {
-	/* No tar within tar. */
-	assert(tar_filename.empty());
-
-	/* The TAR-header, repeated for every file */
-	struct TarHeader {
-		char name[100];      ///< Name of the file
-		char mode[8];
-		char uid[8];
-		char gid[8];
-		char size[12];       ///< Size of the file, in ASCII octals
-		char mtime[12];
-		char chksum[8];
-		char typeflag;
-		char linkname[100];
-		char magic[6];
-		char version[2];
-		char uname[32];
-		char gname[32];
-		char devmajor[8];
-		char devminor[8];
-		char prefix[155];    ///< Path of the file
-
-		char unused[12];
-	};
-	static_assert(sizeof(TarHeader) == 512);
-
-	/* Check if we already seen this file */
-	TarList::iterator it = _tar_list[this->subdir].find(filename);
-	if (it != _tar_list[this->subdir].end()) return false;
-
-	auto of = FileHandle::Open(filename, "rb");
-	/* Although the file has been found there can be
-	 * a number of reasons we cannot open the file.
-	 * Most common case is when we simply have not
-	 * been given read access. */
-	if (!of.has_value()) return false;
-	auto &f = *of;
-
-	_tar_list[this->subdir][filename] = std::string{};
-
-	std::string filename_base = FS2OTTD(std::filesystem::path(OTTD2FS(filename)).filename().native());
-	SimplifyFileName(filename_base);
-
-	TarHeader th;
-	size_t num = 0, pos = 0;
-
-	for (;;) { // Note: feof() always returns 'false' after 'fseek()'. Cool, isn't it?
-		size_t num_bytes_read = fread(&th, 1, sizeof(TarHeader), f);
-		if (num_bytes_read != sizeof(TarHeader)) break;
-		pos += num_bytes_read;
-
-		/* Check if we have the new tar-format (ustar) or the old one (a lot of zeros after 'link' field) */
-		auto last_of_th = &th.unused[std::size(th.unused)];
-		if (std::string_view{th.magic, 5} != "ustar" && std::any_of(th.magic, last_of_th, [](auto c) { return c != 0; })) {
-			/* If we have only zeros in the block, it can be an end-of-file indicator */
-			if (std::all_of(th.name, last_of_th, [](auto c) { return c == 0; })) continue;
-
-			Debug(misc, 0, "The file '{}' isn't a valid tar-file", filename);
-			return false;
-		}
-
-		std::string name;
-
-		/* The prefix contains the directory-name */
-		if (th.prefix[0] != '\0') {
-			name = ExtractString(th.prefix);
-			name += PATHSEP;
-		}
-
-		/* Copy the name of the file in a safe way at the end of 'name' */
-		name += ExtractString(th.name);
-
-		/* The size of the file, for some strange reason, this is stored as a string in octals. */
-		std::string size = ExtractString(th.size);
-		size_t skip = 0;
-		if (!size.empty()) {
-			auto value = ParseInteger<size_t>(size, 8);
-			if (!value.has_value()) {
-				Debug(misc, 0, "The file '{}' has an invalid size for '{}'", filename, name);
-				fclose(f);
-				return false;
-			}
-			skip = *value;
-		}
-
-		switch (th.typeflag) {
-			case '\0':
-			case '0': { // regular file
-				if (name.empty()) break;
-
-				/* Store this entry in the list */
-				TarFileListEntry entry;
-				entry.tar_filename = filename;
-				entry.size         = skip;
-				entry.position     = pos;
-
-				/* Convert to lowercase and our PATHSEPCHAR */
-				SimplifyFileName(name);
-
-				Debug(misc, 6, "Found file in tar: {} ({} bytes, {} offset)", name, skip, pos);
-				if (_tar_filelist[this->subdir].insert(TarFileList::value_type(filename_base + PATHSEPCHAR + name, entry)).second) num++;
-
-				break;
-			}
-
-			case '1': // hard links
-			case '2': { // symbolic links
-				std::string link = ExtractString(th.linkname);
-
-				Debug(misc, 5, "Ignoring link in tar: {} -> {}", name, link);
-				break;
-			}
-
-			case '5': // directory
-				/* Convert to lowercase and our PATHSEPCHAR */
-				SimplifyFileName(name);
-
-				/* Store the first directory name we detect */
-				Debug(misc, 6, "Found dir in tar: {}", name);
-				if (_tar_list[this->subdir][filename].empty()) _tar_list[this->subdir][filename] = std::move(name);
-				break;
-
-			default:
-				/* Ignore other types */
-				break;
-		}
-
-		/* Skip to the next block.. */
-		skip = Align(skip, 512);
-		if (fseek(f, skip, SEEK_CUR) < 0) {
-			Debug(misc, 0, "The file '{}' can't be read as a valid tar-file", filename);
-			return false;
-		}
-		pos += skip;
-	}
-
-	Debug(misc, 4, "Found tar '{}' with {} new files", filename, num);
-
-	return true;
+	std::string tar_filename;
+	if (openttd_rust_tar_of_file(subdir, FileSpan(name), AssignPath, &tar_filename) == 0) return std::nullopt;
+	return tar_filename;
 }
 
 /**
@@ -590,286 +207,17 @@ bool TarScanner::AddFile(const std::string &filename, size_t, [[maybe_unused]] c
  */
 bool ExtractTar(const std::string &tar_filename, Subdirectory subdir)
 {
-	TarList::iterator it = _tar_list[subdir].find(tar_filename);
-	/* We don't know the file. */
-	if (it == _tar_list[subdir].end()) return false;
-
-	const auto &dirname = it->second;
-
-	/* The file doesn't have a sub directory! */
-	if (dirname.empty()) {
-		Debug(misc, 3, "Extracting {} failed; archive rejected, the contents must be in a sub directory", tar_filename);
-		return false;
-	}
-
-	std::string filename = tar_filename;
-	auto p = filename.find_last_of(PATHSEPCHAR);
-	/* The file's path does not have a separator? */
-	if (p == std::string::npos) return false;
-
-	filename.replace(p + 1, std::string::npos, dirname);
-	Debug(misc, 8, "Extracting {} to directory {}", tar_filename, filename);
-	FioCreateDirectory(filename);
-
-	for (auto &it2 : _tar_filelist[subdir]) {
-		if (tar_filename != it2.second.tar_filename) continue;
-
-		/* it2.first is tarball + PATHSEPCHAR + name. */
-		std::string_view name = it2.first;
-		name.remove_prefix(name.find_first_of(PATHSEPCHAR) + 1);
-		filename.replace(p + 1, std::string::npos, name);
-
-		Debug(misc, 9, "  extracting {}", filename);
-
-		/* First open the file in the .tar. */
-		size_t to_copy = 0;
-		auto in = FioFOpenFileTar(it2.second, &to_copy);
-		if (!in.has_value()) {
-			Debug(misc, 6, "Extracting {} failed; could not open {}", filename, tar_filename);
-			return false;
-		}
-
-		/* Now open the 'output' file. */
-		auto out = FileHandle::Open(filename, "wb");
-		if (!out.has_value()) {
-			Debug(misc, 6, "Extracting {} failed; could not open {}", filename, filename);
-			return false;
-		}
-
-		/* Now read from the tar and write it into the file. */
-		char buffer[4096];
-		size_t read;
-		for (; to_copy != 0; to_copy -= read) {
-			read = fread(buffer, 1, std::min(to_copy, lengthof(buffer)), *in);
-			if (read <= 0 || fwrite(buffer, 1, read, *out) != read) break;
-		}
-
-		if (to_copy != 0) {
-			Debug(misc, 6, "Extracting {} failed; still {} bytes to copy", filename, to_copy);
-			return false;
-		}
-	}
-
-	Debug(misc, 9, "  extraction successful");
-	return true;
+	return openttd_rust_extract_tar(FileSpan(tar_filename), subdir) != 0;
 }
 
 #if defined(_WIN32)
 /**
  * Determine the base (personal dir and game data dir) paths
  * @param exe the path from the current path to the executable
- * @note defined in the OS related files (win32.cpp, unix.cpp etc)
+ * @note defined in win32.cpp
  */
 extern void DetermineBasePaths(std::string_view exe);
-
-/** Mimicks the getcwd from POSIX for Windows. */
-char *getcwd(char *buf, size_t size);
-#else /* defined(_WIN32) */
-
-/**
- * Changes the working directory to the path of the give executable.
- * For OSX application bundles '.app' is the required extension of the bundle,
- * so when we crop the path to there, when can remove the name of the bundle
- * in the same way we remove the name from the executable name.
- * @param exe the path to the executable
- */
-static bool ChangeWorkingDirectoryToExecutable(std::string_view exe)
-{
-	std::string path{exe};
-
-#ifdef WITH_COCOA
-	for (size_t pos = path.find_first_of('.'); pos != std::string::npos; pos = path.find_first_of('.', pos + 1)) {
-		if (StrEqualsIgnoreCase(path.substr(pos, 4), ".app")) {
-			path.erase(pos);
-			break;
-		}
-	}
-#endif /* WITH_COCOA */
-
-	size_t pos = path.find_last_of(PATHSEPCHAR);
-	if (pos == std::string::npos) return false;
-
-	path.erase(pos);
-
-	if (chdir(path.c_str()) != 0) {
-		Debug(misc, 0, "Directory with the binary does not exist?");
-		return false;
-	}
-
-	return true;
-}
-
-/**
- * Whether we should scan the working directory.
- * It should not be scanned if it's the root or
- * the home directory as in both cases a big data
- * directory can cause huge amounts of unrelated
- * files scanned. Furthermore there are nearly no
- * use cases for the home/root directory to have
- * OpenTTD directories.
- * @return true if it should be scanned.
- */
-bool DoScanWorkingDirectory()
-{
-	/* No working directory, so nothing to do. */
-	if (_searchpaths[SP_WORKING_DIR].empty()) return false;
-
-	/* Working directory is root, so do nothing. */
-	if (_searchpaths[SP_WORKING_DIR] == PATHSEP) return false;
-
-	/* No personal/home directory, so the working directory won't be that. */
-	if (_searchpaths[SP_PERSONAL_DIR].empty()) return true;
-
-	std::string tmp = _searchpaths[SP_WORKING_DIR] + PERSONAL_DIR;
-	AppendPathSeparator(tmp);
-
-	return _searchpaths[SP_PERSONAL_DIR] != tmp;
-}
-
-/**
- * Gets the home directory of the user.
- * May return an empty string in the unlikely scenario that the home directory cannot be found.
- * @return User's home directory
- */
-static std::string GetHomeDir()
-{
-#ifdef __HAIKU__
-	BPath path;
-	find_directory(B_USER_SETTINGS_DIRECTORY, &path);
-	return std::string(path.Path());
-#else
-	auto home_env = GetEnv("HOME"); // Stack var, shouldn't be freed
-	if (home_env.has_value()) return std::string(*home_env);
-
-	const struct passwd *pw = getpwuid(getuid());
-	if (pw != nullptr) return std::string(pw->pw_dir);
-#endif
-	return {};
-}
-
-/**
- * Determine the base (personal dir and game data dir) paths
- * @param exe the path to the executable
- */
-void DetermineBasePaths(std::string_view exe)
-{
-	std::string tmp;
-	const std::string homedir = GetHomeDir();
-#ifdef USE_XDG
-	if (auto xdg_data_home = GetEnv("XDG_DATA_HOME"); xdg_data_home.has_value()) {
-		tmp = *xdg_data_home;
-		tmp += PATHSEP;
-		tmp += PERSONAL_DIR[0] == '.' ? &PERSONAL_DIR[1] : PERSONAL_DIR;
-		AppendPathSeparator(tmp);
-		_searchpaths[SP_PERSONAL_DIR_XDG] = tmp;
-
-		tmp += "content_download";
-		AppendPathSeparator(tmp);
-		_searchpaths[SP_AUTODOWNLOAD_PERSONAL_DIR_XDG] = tmp;
-	} else if (!homedir.empty()) {
-		tmp = homedir;
-		tmp += PATHSEP ".local" PATHSEP "share" PATHSEP;
-		tmp += PERSONAL_DIR[0] == '.' ? &PERSONAL_DIR[1] : PERSONAL_DIR;
-		AppendPathSeparator(tmp);
-		_searchpaths[SP_PERSONAL_DIR_XDG] = tmp;
-
-		tmp += "content_download";
-		AppendPathSeparator(tmp);
-		_searchpaths[SP_AUTODOWNLOAD_PERSONAL_DIR_XDG] = tmp;
-	} else {
-		_searchpaths[SP_PERSONAL_DIR_XDG].clear();
-		_searchpaths[SP_AUTODOWNLOAD_PERSONAL_DIR_XDG].clear();
-	}
-#endif
-
-#if !defined(WITH_PERSONAL_DIR)
-	_searchpaths[SP_PERSONAL_DIR].clear();
-#else
-	if (!homedir.empty()) {
-		tmp = std::move(homedir);
-		tmp += PATHSEP;
-		tmp += PERSONAL_DIR;
-		AppendPathSeparator(tmp);
-		_searchpaths[SP_PERSONAL_DIR] = tmp;
-
-		tmp += "content_download";
-		AppendPathSeparator(tmp);
-		_searchpaths[SP_AUTODOWNLOAD_PERSONAL_DIR] = tmp;
-	} else {
-		_searchpaths[SP_PERSONAL_DIR].clear();
-		_searchpaths[SP_AUTODOWNLOAD_PERSONAL_DIR].clear();
-	}
-#endif
-
-#if defined(WITH_SHARED_DIR)
-	tmp = SHARED_DIR;
-	AppendPathSeparator(tmp);
-	_searchpaths[SP_SHARED_DIR] = tmp;
-#else
-	_searchpaths[SP_SHARED_DIR].clear();
-#endif
-
-	char cwd[MAX_PATH];
-	if (getcwd(cwd, MAX_PATH) == nullptr) *cwd = '\0';
-
-	if (_config_file.empty()) {
-		/* Get the path to working directory of OpenTTD. */
-		tmp = cwd;
-		AppendPathSeparator(tmp);
-		_searchpaths[SP_WORKING_DIR] = tmp;
-
-		_do_scan_working_directory = DoScanWorkingDirectory();
-	} else {
-		/* Use the folder of the config file as working directory. */
-		size_t end = _config_file.find_last_of(PATHSEPCHAR);
-		if (end == std::string::npos) {
-			/* _config_file is not in a folder, so use current directory. */
-			tmp = cwd;
-		} else {
-			tmp = FS2OTTD(std::filesystem::weakly_canonical(std::filesystem::path(OTTD2FS(_config_file))).parent_path().native());
-		}
-		AppendPathSeparator(tmp);
-		_searchpaths[SP_WORKING_DIR] = tmp;
-	}
-
-	/* Change the working directory to that one of the executable */
-	if (ChangeWorkingDirectoryToExecutable(exe)) {
-		char buf[MAX_PATH];
-		if (getcwd(buf, lengthof(buf)) == nullptr) {
-			tmp.clear();
-		} else {
-			tmp = buf;
-		}
-		AppendPathSeparator(tmp);
-		_searchpaths[SP_BINARY_DIR] = tmp;
-	} else {
-		_searchpaths[SP_BINARY_DIR].clear();
-	}
-
-	if (cwd[0] != '\0') {
-		/* Go back to the current working directory. */
-		if (chdir(cwd) != 0) {
-			Debug(misc, 0, "Failed to return to working directory!");
-		}
-	}
-
-#if !defined(GLOBAL_DATA_DIR)
-	_searchpaths[SP_INSTALLATION_DIR].clear();
-#else
-	tmp = GLOBAL_DATA_DIR;
-	AppendPathSeparator(tmp);
-	_searchpaths[SP_INSTALLATION_DIR] = std::move(tmp);
-#endif
-#ifdef WITH_COCOA
-extern void CocoaSetApplicationBundleDir();
-	CocoaSetApplicationBundleDir();
-#else
-	_searchpaths[SP_APPLICATION_BUNDLE_DIR].clear();
-#endif
-}
 #endif /* defined(_WIN32) */
-
-std::string _personal_dir;
 
 /**
  * Acquire the base paths (personal dir and game data dir),
@@ -880,122 +228,43 @@ std::string _personal_dir;
  */
 void DeterminePaths(std::string_view exe, bool only_local_path)
 {
-	DetermineBasePaths(exe);
-	FillValidSearchPaths(only_local_path);
-
-#ifdef USE_XDG
-	std::string config_home;
-	std::string homedir = GetHomeDir();
-	if (auto xdg_config_home = GetEnv("XDG_CONFIG_HOME"); xdg_config_home.has_value()) {
-		config_home = *xdg_config_home;
-		config_home += PATHSEP;
-		config_home += PERSONAL_DIR[0] == '.' ? &PERSONAL_DIR[1] : PERSONAL_DIR;
-	} else if (!homedir.empty()) {
-		/* Defaults to ~/.config */
-		config_home = std::move(homedir);
-		config_home += PATHSEP ".config" PATHSEP;
-		config_home += PERSONAL_DIR[0] == '.' ? &PERSONAL_DIR[1] : PERSONAL_DIR;
-	}
-	AppendPathSeparator(config_home);
-#endif
-
-	for (Searchpath sp : _valid_searchpaths) {
-		if (sp == SP_WORKING_DIR && !_do_scan_working_directory) continue;
-		Debug(misc, 3, "{} added as search path", _searchpaths[sp]);
-	}
-
-	std::string config_dir;
-	if (!_config_file.empty()) {
-		config_dir = _searchpaths[SP_WORKING_DIR];
-	} else {
-		std::string personal_dir = FioFindFullPath(BASE_DIR, "openttd.cfg");
-		if (!personal_dir.empty()) {
-			auto end = personal_dir.find_last_of(PATHSEPCHAR);
-			if (end != std::string::npos) personal_dir.erase(end + 1);
-			config_dir = std::move(personal_dir);
-		} else {
-#ifdef USE_XDG
-			/* No previous configuration file found. Use the configuration folder from XDG. */
-			config_dir = config_home;
-#else
-			static const Searchpath new_openttd_cfg_order[] = {
-					SP_PERSONAL_DIR, SP_BINARY_DIR, SP_WORKING_DIR, SP_SHARED_DIR, SP_INSTALLATION_DIR
-				};
-
-			config_dir.clear();
-			for (const auto &searchpath : new_openttd_cfg_order) {
-				if (IsValidSearchPath(searchpath)) {
-					config_dir = _searchpaths[searchpath];
-					break;
-				}
-			}
-#endif
-		}
-		_config_file = config_dir + "openttd.cfg";
-	}
-
-	Debug(misc, 1, "{} found as config directory", config_dir);
-
-	_highscore_file = config_dir + "hs.dat";
-	extern std::string _hotkeys_file;
-	_hotkeys_file = config_dir + "hotkeys.cfg";
-	extern std::string _windows_file;
-	_windows_file = config_dir + "windows.cfg";
-	extern std::string _private_file;
-	_private_file = config_dir + "private.cfg";
-	extern std::string _secrets_file;
-	_secrets_file = config_dir + "secrets.cfg";
-	extern std::string _favs_file;
-	_favs_file = config_dir + "favs.cfg";
-
-#ifdef USE_XDG
-	if (config_dir == config_home) {
-		/* We are using the XDG configuration home for the config file,
-		 * then store the rest in the XDG data home folder. */
-		_personal_dir = _searchpaths[SP_PERSONAL_DIR_XDG];
-		if (only_local_path) {
-			/* In case of XDG and we only want local paths and we detected that
-			 * the user either manually indicated the XDG path or didn't use
-			 * "-c" option, we change the working-dir to the XDG personal-dir,
-			 * as this is most likely what the user is expecting. */
-			_searchpaths[SP_WORKING_DIR] = _searchpaths[SP_PERSONAL_DIR_XDG];
-		}
-	} else
-#endif
-	{
-		_personal_dir = config_dir;
-	}
-
-	/* Make the necessary folders */
-	FioCreateDirectory(config_dir);
+	const std::string config_file = _config_file;
+	const OpenTTDPathSetup setup{
 #if defined(WITH_PERSONAL_DIR)
-	FioCreateDirectory(_personal_dir);
+		.personal_dir = FileSpan(PERSONAL_DIR),
+#else
+		.personal_dir = {},
 #endif
-
-	Debug(misc, 1, "{} found as personal directory", _personal_dir);
-
-	static const Subdirectory default_subdirs[] = {
-		SAVE_DIR, AUTOSAVE_DIR, SCENARIO_DIR, HEIGHTMAP_DIR, BASESET_DIR, NEWGRF_DIR, AI_DIR, AI_LIBRARY_DIR, GAME_DIR, GAME_LIBRARY_DIR, SCREENSHOT_DIR, SOCIAL_INTEGRATION_DIR
+#if defined(WITH_SHARED_DIR)
+		.shared_dir = FileSpan(SHARED_DIR),
+#else
+		.shared_dir = {},
+#endif
+#if defined(GLOBAL_DATA_DIR)
+		.global_data_dir = FileSpan(GLOBAL_DATA_DIR),
+#else
+		.global_data_dir = {},
+#endif
+		.config_file = FileSpan(config_file),
+#if defined(_WIN32)
+		.determine_base_paths = [](OpenTTDByteSpan path) noexcept { DetermineBasePaths(FileView(path)); },
+#else
+		.determine_base_paths = [](OpenTTDByteSpan) noexcept {}, // Rust has the body.
+#endif
+		.set_config_dir = [](OpenTTDByteSpan span) noexcept {
+			std::string config_dir{FileView(span)};
+			if (_config_file.empty()) _config_file = config_dir + "openttd.cfg";
+			_highscore_file = config_dir + "hs.dat";
+			_hotkeys_file = config_dir + "hotkeys.cfg";
+			_windows_file = config_dir + "windows.cfg";
+			_private_file = config_dir + "private.cfg";
+			_secrets_file = config_dir + "secrets.cfg";
+			_favs_file = config_dir + "favs.cfg";
+		},
 	};
+	openttd_rust_determine_paths(FileSpan(exe), only_local_path, setup);
 
-	for (const auto &default_subdir : default_subdirs) {
-		FioCreateDirectory(fmt::format("{}{}", _personal_dir, _subdirs[default_subdir]));
-	}
-
-	/* If we have network we make a directory for the autodownloading of content */
-	_searchpaths[SP_AUTODOWNLOAD_DIR] = _personal_dir + "content_download" PATHSEP;
-	Debug(misc, 3, "{} added as search path", _searchpaths[SP_AUTODOWNLOAD_DIR]);
-	FioCreateDirectory(_searchpaths[SP_AUTODOWNLOAD_DIR]);
-	FillValidSearchPaths(only_local_path);
-
-	/* Create the directory for each of the types of content */
-	const Subdirectory subdirs[] = { SCENARIO_DIR, HEIGHTMAP_DIR, BASESET_DIR, NEWGRF_DIR, AI_DIR, AI_LIBRARY_DIR, GAME_DIR, GAME_LIBRARY_DIR, SOCIAL_INTEGRATION_DIR };
-	for (const auto &subdir : subdirs) {
-		FioCreateDirectory(FioGetDirectory(SP_AUTODOWNLOAD_DIR, subdir));
-	}
-
-	extern std::string _log_file;
-	_log_file = _personal_dir + "openttd.log";
+	_log_file = fmt::format("{}openttd.log", RustBytesView(_personal_dir));
 }
 
 /**
@@ -1004,16 +273,7 @@ void DeterminePaths(std::string_view exe, bool only_local_path)
  */
 void SanitizeFilename(std::string &filename)
 {
-	for (auto &c : filename) {
-		switch (c) {
-			/* The following characters are not allowed in filenames
-			 * on at least one of the supported operating systems: */
-			case ':': case '\\': case '*': case '?': case '/':
-			case '<': case '>': case '|': case '"':
-				c = '_';
-				break;
-		}
-	}
+	openttd_rust_sanitize_filename(reinterpret_cast<uint8_t *>(filename.data()), filename.size());
 }
 
 /**
@@ -1026,83 +286,38 @@ void SanitizeFilename(std::string &filename)
  */
 std::unique_ptr<char[]> ReadFileToMem(const std::string &filename, size_t &lenp, size_t maxsize)
 {
-	auto in = FileHandle::Open(filename, "rb");
-	if (!in.has_value()) return nullptr;
-
-	fseek(*in, 0, SEEK_END);
-	size_t len = ftell(*in);
-	fseek(*in, 0, SEEK_SET);
-	if (len > maxsize) return nullptr;
-
-	std::unique_ptr<char[]> mem = std::make_unique<char[]>(len + 1);
-
-	mem.get()[len] = 0;
-	if (fread(mem.get(), len, 1, *in) != 1) return nullptr;
-
-	lenp = len;
+	std::unique_ptr<char[]> mem;
+	auto allocate = [](void *target, size_t len) noexcept {
+		auto &mem = *static_cast<std::unique_ptr<char[]> *>(target);
+		mem = std::make_unique<char[]>(len + 1); // Zeroed, so the data ends in a NUL.
+		return reinterpret_cast<uint8_t *>(mem.get());
+	};
+	if (openttd_rust_read_file_to_mem(FileSpan(filename), &lenp, maxsize, allocate, &mem) == 0) return nullptr;
 	return mem;
 }
 
-/**
- * Helper to see whether a given filename matches the extension.
- * @param extension The extension to look for.
- * @param filename  The filename to look in for the extension.
- * @return True iff the extension is nullptr, or the filename ends with it.
- */
-static bool MatchesExtension(std::string_view extension, const std::string &filename)
-{
-	if (extension.empty()) return true;
-	if (filename.length() < extension.length()) return false;
+/** The frame of one FileScanner::Scan, which the callbacks reach. */
+struct ScanFrame : ScanException {
+	std::function<bool(Subdirectory, OpenTTDByteSpan, size_t, OpenTTDByteSpan)> add_file; ///< FileScanner::AddFile of the scanner.
 
-	std::string_view filename_sv = filename; // String view to avoid making another copy of the substring.
-	return StrCompareIgnoreCase(extension, filename_sv.substr(filename_sv.length() - extension.length())) == 0;
-}
-
-/**
- * Scan a single directory (and recursively its children) and add
- * any graphics sets that are found.
- * @param fs              the file scanner to add the files to
- * @param extension       the extension of files to search for.
- * @param path            full path we're currently at
- * @param basepath_length from where in the path are we 'based' on the search path
- * @param recursive       whether to recursively search the sub directories
- */
-static uint ScanPath(FileScanner *fs, std::string_view extension, const std::filesystem::path &path, size_t basepath_length, bool recursive)
-{
-	uint num = 0;
-
-	std::error_code error_code;
-	for (const auto &dir_entry : std::filesystem::directory_iterator(path, error_code)) {
-		if (dir_entry.is_directory()) {
-			if (!recursive) continue;
-			num += ScanPath(fs, extension, dir_entry.path(), basepath_length, recursive);
-		} else if (dir_entry.is_regular_file()) {
-			std::string file = FS2OTTD(dir_entry.path().native());
-			if (!MatchesExtension(extension, file)) continue;
-			if (fs->AddFile(file, basepath_length, {})) num++;
-		}
+	/** The scanner Rust calls: an exception of AddFile stops the scan and waits in the frame. */
+	OpenTTDFileScanner Scanner()
+	{
+		return {
+			.add_file = [](void *target, Subdirectory subdir, OpenTTDByteSpan filename, size_t basepath_length, OpenTTDByteSpan tar_filename) noexcept -> uint8_t {
+				auto &frame = *static_cast<ScanFrame *>(target);
+				try {
+					return frame.add_file(subdir, filename, basepath_length, tar_filename) ? 1 : 0;
+				} catch (...) {
+					frame.exception = std::current_exception();
+					return 2;
+				}
+			},
+			.failed = [](void *target, uint8_t step, int32_t code, OpenTTDByteSpan path) noexcept { ScanException::Failed(static_cast<ScanException *>(static_cast<ScanFrame *>(target)), step, code, path); },
+			.target = this,
+		};
 	}
-	if (error_code) {
-		Debug(misc, 9, "Unable to read directory {}: {}", path.string(), error_code.message());
-	}
-
-	return num;
-}
-
-/**
- * Scan the given tar and add graphics sets when it finds one.
- * @param fs        the file scanner to scan for
- * @param extension the extension of files to search for.
- * @param tar       the tar to search in.
- */
-static uint ScanTar(FileScanner *fs, std::string_view extension, const TarFileList::value_type &tar)
-{
-	uint num = 0;
-
-	if (MatchesExtension(extension, tar.first) && fs->AddFile(tar.first, 0, tar.second.tar_filename)) num++;
-
-	return num;
-}
+};
 
 /**
  * Scan for files with the given extension in the given search path.
@@ -1117,33 +332,13 @@ uint FileScanner::Scan(std::string_view extension, Subdirectory sd, bool tars, b
 {
 	this->subdir = sd;
 
-	uint num = 0;
-
-	for (Searchpath sp : _valid_searchpaths) {
-		/* Don't search in the working directory */
-		if (sp == SP_WORKING_DIR && !_do_scan_working_directory) continue;
-
-		std::string path = FioGetDirectory(sp, sd);
-		num += ScanPath(this, extension, OTTD2FS(path), path.size(), recursive);
-	}
-
-	if (tars && sd != NO_DIRECTORY) {
-		for (const auto &tar : _tar_filelist[sd]) {
-			num += ScanTar(this, extension, tar);
-		}
-	}
-
-	switch (sd) {
-		case BASESET_DIR:
-			num += this->Scan(extension, OLD_GM_DIR, tars, recursive);
-			[[fallthrough]];
-		case NEWGRF_DIR:
-			num += this->Scan(extension, OLD_DATA_DIR, tars, recursive);
-			break;
-
-		default: break;
-	}
-
+	ScanFrame frame;
+	frame.add_file = [this](Subdirectory subdir, OpenTTDByteSpan filename, size_t basepath_length, OpenTTDByteSpan tar_filename) {
+		this->subdir = subdir;
+		return this->AddFile(std::string{FileView(filename)}, basepath_length, std::string{FileView(tar_filename)});
+	};
+	uint num = openttd_rust_file_scanner_scan(frame.Scanner(), FileSpan(extension), sd, tars, recursive);
+	frame.Rethrow();
 	return num;
 }
 
@@ -1157,9 +352,13 @@ uint FileScanner::Scan(std::string_view extension, Subdirectory sd, bool tars, b
  */
 uint FileScanner::Scan(std::string_view extension, const std::string &directory, bool recursive)
 {
-	std::string path(directory);
-	AppendPathSeparator(path);
-	return ScanPath(this, extension, OTTD2FS(path), path.size(), recursive);
+	ScanFrame frame;
+	frame.add_file = [this](Subdirectory, OpenTTDByteSpan filename, size_t basepath_length, OpenTTDByteSpan tar_filename) {
+		return this->AddFile(std::string{FileView(filename)}, basepath_length, std::string{FileView(tar_filename)});
+	};
+	uint num = openttd_rust_file_scanner_scan_directory(frame.Scanner(), FileSpan(extension), FileSpan(directory), recursive);
+	frame.Rethrow();
+	return num;
 }
 
 /**
@@ -1171,13 +370,19 @@ uint FileScanner::Scan(std::string_view extension, const std::string &directory,
  */
 std::optional<FileHandle> FileHandle::Open(const std::string &filename, std::string_view mode)
 {
-#if defined(_WIN32)
-	/* Windows also requires mode to be wchar_t. */
-	auto f = _wfopen(OTTD2FS(filename).c_str(), OTTD2FS(mode).c_str());
-#else
-	auto f = fopen(filename.c_str(), std::string{mode}.c_str());
-#endif /* _WIN32 */
+	return FileHandle::Adopt(openttd_rust_file_open(FileSpan(filename), FileSpan(mode)));
+}
 
-	if (f == nullptr) return std::nullopt;
-	return FileHandle(f);
+/**
+ * Create the RandomAccesFile.
+ * @param filename Name of the file at the disk.
+ * @param subdir   The sub directory to search this file in.
+ */
+RandomAccessFile::RandomAccessFile(std::string_view filename, Subdirectory subdir)
+{
+	switch (openttd_rust_random_access_file_open(this, FileSpan(filename), subdir)) {
+		case 1: UserError("Cannot open file '{}'", filename);
+		case 2: UserError("Cannot read file '{}'", filename);
+		default: break;
+	}
 }

@@ -463,7 +463,7 @@ public:
 				break;
 
 			default:
-				o_dir.name = _personal_dir;
+				o_dir.name = RustBytesView(_personal_dir);
 		}
 
 		switch (this->fop) {

@@ -120,40 +120,24 @@ bool FillGRFDetails(GRFConfig &config, bool is_static, Subdirectory subdir)
 /** Set this flag to prevent any NewGRF scanning from being done. */
 int _skip_all_newgrf_scanning = 0;
 
-/** Helper for scanning for files with GRF as extension */
-class GRFFileScanner : FileScanner {
-	std::chrono::steady_clock::time_point next_update; ///< The next moment we do update the screen.
-	uint num_scanned; ///< The number of GRFs we have scanned.
+static_assert(sizeof(std::atomic<bool>) == sizeof(bool));
 
-public:
-	GRFFileScanner() : num_scanned(0)
-	{
-		this->next_update = std::chrono::steady_clock::now();
-	}
-
-	bool AddFile(const std::string &filename, size_t basepath_length, const std::string &tar_filename) override;
-
-	/** Do the scan for GRFs. */
-	static uint DoScan()
-	{
-		if (_skip_all_newgrf_scanning > 0) {
-			if (_skip_all_newgrf_scanning == 1) _skip_all_newgrf_scanning = 0;
-			return 0;
-		}
-
-		GRFFileScanner fs;
-		int ret = fs.Scan(".grf", NEWGRF_DIR);
-		/* The number scanned and the number returned may not be the same;
-		 * duplicate NewGRFs and base sets are ignored in the return value. */
-		_settings_client.gui.last_newgrf_count = fs.num_scanned;
-		return ret;
-	}
-};
-
-bool GRFFileScanner::AddFile(const std::string &filename, size_t basepath_length, const std::string &)
+/** Do the scan for GRFs. */
+static uint ScanGRFFiles()
 {
-	std::string_view name = std::string_view{filename}.substr(basepath_length);
-	return openttd_rust_grf_scanner_add_file(&GetRustGrfLoadingServices(), {reinterpret_cast<const uint8_t *>(name.data()), name.size()}, &this->num_scanned, _exit_game) != 0;
+	if (_skip_all_newgrf_scanning > 0) {
+		if (_skip_all_newgrf_scanning == 1) _skip_all_newgrf_scanning = 0;
+		return 0;
+	}
+
+	ScanException raised;
+	uint32_t num_scanned = 0;
+	int ret = openttd_rust_grf_file_scanner_scan(&GetRustGrfLoadingServices(), &_exit_game, &num_scanned, ScanException::Failed, &raised);
+	raised.Rethrow();
+	/* The number scanned and the number returned may not be the same;
+	 * duplicate NewGRFs and base sets are ignored in the return value. */
+	_settings_client.gui.last_newgrf_count = num_scanned;
+	return ret;
 }
 
 /**
@@ -177,7 +161,7 @@ void DoScanNewGRFFiles(NewGRFScanCallback *callback)
 	TarScanner::DoScan(TarScanner::Mode::NewGRF);
 
 	Debug(grf, 1, "Scanning for NewGRFs");
-	uint num = GRFFileScanner::DoScan();
+	uint num = ScanGRFFiles();
 
 	Debug(grf, 1, "Scan complete, found {} files", num);
 	std::ranges::sort(_all_grfs, GRFSorter);

@@ -23,6 +23,5 @@ struct OpenTTDScriptScannerServices {
 	bool (*rescan_dir)(ScriptUnwind *, ScriptScanner *) noexcept OPENTTD_SERVICE_DEFAULT(rescan_dir);
 	void (*scanner_delete)(ScriptScanner *) noexcept OPENTTD_SERVICE_DEFAULT(scanner_delete);
 	void (*script_checksum)(uint8_t, OpenTTDByteSpan, OpenTTDByteSpan, uint8_t (*)[MD5_HASH_BYTES]) noexcept OPENTTD_SERVICE_DEFAULT(script_checksum);
-	void (*tar_scan)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(tar_scan);
 };
 #endif /* RUST_SCRIPT_SCANNER_TABLE_H */

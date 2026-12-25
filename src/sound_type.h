@@ -17,6 +17,7 @@ enum class SoundSource : uint8_t {
 };
 
 /* SoundEntry is defined in Rust (sound_type.rs) and read in place. */
+class RandomAccessFile;
 #include "abi-record-sound_entry.h"
 
 /**

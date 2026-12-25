@@ -88,8 +88,6 @@ pub struct Services {
     /// `ScriptFileChecksumCreator` over a script's files in `dir`: those in its tar, or the
     /// `.nut` files of its main script's directory, combined by exclusive or.
     pub script_checksum: extern "C" fn(Subdirectory, ByteSpan, ByteSpan, *mut MD5Hash),
-    /// `TarScanner::DoScan(modes)`, a scan of the tar files (`fileio.cpp`, phase 4).
-    pub tar_scan: extern "C" fn(crate::fileio_func::TarScannerModes),
 }
 crate::abi::layouts! {
     fn abi_layout;
@@ -103,7 +101,6 @@ crate::abi::layouts! {
         rescan_dir,
         scanner_delete,
         script_checksum,
-        tar_scan,
     };
 }
 impl Services {
@@ -857,7 +854,6 @@ mod tests {
             rescan_dir: unreachable2,
             scanner_delete: unreachable1,
             script_checksum: checksum,
-            tar_scan: unreachable1,
         }
     }
 

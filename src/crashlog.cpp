@@ -67,7 +67,7 @@ std::string CrashLog::CreateFileName(std::string_view ext, bool with_dir) const
 	if (crashname.empty()) {
 		crashname = fmt::format("crash{:%Y%m%d%H%M%S}", fmt::gmtime(time(nullptr)));
 	}
-	return fmt::format("{}{}{}", with_dir ? _personal_dir : std::string{}, crashname, ext);
+	return fmt::format("{}{}{}", with_dir ? RustBytesView(_personal_dir) : std::string_view{}, crashname, ext);
 }
 
 /**

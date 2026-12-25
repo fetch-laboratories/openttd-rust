@@ -7,6 +7,8 @@
 
 //! Shared `sound_type.h` values.
 
+use crate::random_access_file_type::RandomAccessFile;
+
 /// `SoundSource`: where a sound's data comes from.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,12 +24,6 @@ impl SoundSource {
     pub const BasesetNewFormat: Self = Self(1);
     /// `SoundSource::NewGRF`.
     pub const NewGRF: Self = Self(2);
-}
-
-/// `RandomAccessFile`: a C++ record, opaque to Rust.
-#[repr(C)]
-pub struct RandomAccessFile {
-    _private: [u8; 0],
 }
 
 /// `std::shared_ptr<std::vector<std::byte>>`, viewed in place as its two pointers.
@@ -48,7 +44,7 @@ crate::abi::shared_records! {
         /// The loaded samples, shared with the entries and mixer channels that copied them.
         pub data: SoundData => "std::shared_ptr<std::vector<std::byte>>",
         /// The file the sound is loaded from.
-        pub file: *mut RandomAccessFile => class,
+        pub file: *mut RandomAccessFile => "RandomAccessFile *",
         /// The sound's position in `file`.
         pub file_offset: usize,
         /// The sound's size in `file`.

@@ -38,21 +38,13 @@ struct OpenTTDGrfLoadingServices {
 	void (*dup_sprite)(SpriteID, SpriteID) noexcept OPENTTD_SERVICE_DEFAULT(dup_sprite);
 	uint8_t (*get_container_version)(const SpriteFile *) noexcept OPENTTD_SERVICE_DEFAULT(get_container_version);
 	size_t (*get_grf_sprite_offset)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(get_grf_sprite_offset);
-	size_t (*get_pos)(const SpriteFile *) noexcept OPENTTD_SERVICE_DEFAULT(get_pos);
 	bool (*load_next_sprite)(SpriteID, SpriteFile *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(load_next_sprite);
-	void (*read_block)(SpriteFile *, uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(read_block);
-	uint8_t (*read_byte)(SpriteFile *) noexcept OPENTTD_SERVICE_DEFAULT(read_byte);
-	uint32_t (*read_dword)(SpriteFile *) noexcept OPENTTD_SERVICE_DEFAULT(read_dword);
 	void (*read_grf_sprite_offsets)(SpriteFile *) noexcept OPENTTD_SERVICE_DEFAULT(read_grf_sprite_offsets);
-	uint16_t (*read_word)(SpriteFile *) noexcept OPENTTD_SERVICE_DEFAULT(read_word);
-	void (*seek_to)(SpriteFile *, size_t, int) noexcept OPENTTD_SERVICE_DEFAULT(seek_to);
 	void (*set_unicode_glyph)(FontSize, char32_t, SpriteID) noexcept OPENTTD_SERVICE_DEFAULT(set_unicode_glyph);
-	void (*skip_bytes)(SpriteFile *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(skip_bytes);
 	bool (*skip_sprite_data)(SpriteFile *, uint8_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(skip_sprite_data);
 
 	bool (*calc_grf_md5sum)(const uint8_t *, size_t, Subdirectory, MD5Hash *) noexcept OPENTTD_SERVICE_DEFAULT(calc_grf_md5sum);
 	void (*close_temporary)(TemporarySpriteFile *) noexcept OPENTTD_SERVICE_DEFAULT(close_temporary);
-	bool (*exists)(const uint8_t *, size_t, Subdirectory) noexcept OPENTTD_SERVICE_DEFAULT(exists);
 	void (*game_loop_pause)() noexcept OPENTTD_SERVICE_DEFAULT(game_loop_pause);
 	SpriteFile *(*open_cached)(const uint8_t *, size_t, Subdirectory, bool) noexcept OPENTTD_SERVICE_DEFAULT(open_cached);
 	SpriteFile *(*open_temporary)(const uint8_t *, size_t, Subdirectory, bool, TemporarySpriteFile *) noexcept OPENTTD_SERVICE_DEFAULT(open_temporary);

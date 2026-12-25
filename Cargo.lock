@@ -172,6 +172,7 @@ dependencies = [
 name = "openttd-kernels"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "openttd-core",
  "openttd-crypto",
  "openttd-strgen",

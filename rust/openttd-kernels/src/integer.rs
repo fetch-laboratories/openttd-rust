@@ -9,6 +9,7 @@
 //! and native assertions over `openttd-core::integer`.
 
 use crate::services_assert::native_assert;
+use openttd_core::byte_strings::{WHITESPACE_NO_NEWLINE, trim_view};
 pub use openttd_core::integer::IntegerResult;
 pub(crate) use openttd_core::integer::{INTEGER_NEGATIVE_HEX_OUT_OF_RANGE, INTEGER_OUT_OF_RANGE};
 
@@ -27,6 +28,14 @@ pub(crate) fn skip(src: &[u8], base: u8) -> usize {
         native_assert!(false);
     }
     openttd_core::integer::skip(src, base)
+}
+
+/// `ParseInteger<T>(arg, base)` for an integer of `width` bits: the number, with leading and
+/// trailing whitespace accepted, or `None` for any other text around it or no number.
+pub(crate) fn parse_integer(arg: &[u8], base: u8, width: u8, signed: bool) -> Option<u64> {
+    let arg = trim_view(arg, WHITESPACE_NO_NEWLINE);
+    let result = parse(arg, base, width, signed, false);
+    (result.length != 0 && result.length == arg.len()).then_some(result.value_bits)
 }
 
 crate::abi::layouts! {

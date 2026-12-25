@@ -41,13 +41,14 @@ use crate::pathfinder_type::{
 use crate::pbs::{PBSTileInfo, Pbs};
 use crate::rail_map::is_pbs_signal;
 use crate::rail_type::{RailType, RailTypes};
-use crate::services::{ByteSpan, Services};
+use crate::services::Services;
 use crate::services_assert::native_assert;
 use crate::settings_type::SettingAddresses;
 use crate::signal_type::{SignalState, SignalType};
 use crate::station_type::StationAnimationTrigger;
 use crate::station_type::StationRandomTrigger;
 use crate::station_type::{StationID, StationType};
+use crate::stdio::FileHandle;
 use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
 use crate::track_func::{
     diagdir_reaches_tracks, find_first_trackdir, has_trackdir, is_diagonal_trackdir,
@@ -2062,19 +2063,25 @@ fn st_get_global_cache<T: Types>() {
     }
 }
 
-/// `DumpState`: both searches' `DumpBase`, whose texts the native service
-/// writes into `yapf1.txt` and `yapf2.txt`.
-fn dump_state<T: Types>(pf1: &CYapfRailT<'_, T>, pf2: &CYapfRailT<'_, T>) {
+/// The texts of both searches' `DumpBase`.
+fn dump_base_of_both<T: Types>(pf1: &CYapfRailT<'_, T>, pf2: &CYapfRailT<'_, T>) -> [String; 2] {
     let mut dmp1 = DumpTarget::new(pf1.world.dimensions);
     let mut dmp2 = DumpTarget::new(pf2.world.dimensions);
     pf1.base.dump_base(&mut dmp1, &|r| pf1.segment(r));
     pf2.base.dump_base(&mut dmp2, &|r| pf2.segment(r));
-    // SAFETY: Both texts live for the synchronous call, which retains neither.
-    unsafe {
-        (pf1.s.yapf_rail_dump_state)(
-            ByteSpan::of(dmp1.out.as_bytes()),
-            ByteSpan::of(dmp2.out.as_bytes()),
-        );
+    [dmp1.out, dmp2.out]
+}
+
+/// `DumpState`: write both searches' `DumpBase` into `yapf1.txt` and `yapf2.txt`.
+fn dump_state<T: Types>(pf1: &CYapfRailT<'_, T>, pf2: &CYapfRailT<'_, T>) {
+    let [dmp1, dmp2] = dump_base_of_both(pf1, pf2);
+    let f1 = FileHandle::open(b"yapf1.txt", b"wt");
+    let f2 = FileHandle::open(b"yapf2.txt", b"wt");
+    native_assert!(f1.is_some());
+    native_assert!(f2.is_some());
+    if let (Some(mut f1), Some(mut f2)) = (f1, f2) {
+        f1.write(dmp1.as_bytes());
+        f2.write(dmp2.as_bytes());
     }
 }
 
@@ -2711,7 +2718,7 @@ mod tests {
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
     use crate::pbs::PbsServices;
     use crate::rail_type::RailTypes;
-    use crate::services::{ByteSpan, Services};
+    use crate::services::Services;
     use crate::settings_type::SettingAddresses;
     use crate::signal_type::SignalType;
     use crate::tile_type::{TileIndex, TileType};
@@ -3324,15 +3331,6 @@ mod tests {
         pf.add_new_node(n, &follower);
     }
 
-    thread_local! {
-        static DUMPS: std::cell::RefCell<Vec<(String, String)>> =
-            const { std::cell::RefCell::new(Vec::new()) };
-    }
-    unsafe extern "C" fn record_dumps(dmp1: ByteSpan, dmp2: ByteSpan) {
-        // SAFETY: The dump's texts live for the call.
-        let text = |span: ByteSpan| String::from_utf8(unsafe { span.bytes() }.to_vec()).unwrap();
-        DUMPS.with_borrow_mut(|dumps| dumps.push((text(dmp1), text(dmp2))));
-    }
     /// A segment keyed by `tile` and `td`, ending on `last_tile` and `last_td`.
     fn segment(
         (tile, td): (TileIndex, Trackdir),
@@ -3366,17 +3364,15 @@ mod tests {
         n
     }
 
-    /// `DumpState` writes both searches' `DumpBase` in one call to the file
-    /// service, as the original's `DumpTarget` and node, segment and key
+    /// `DumpState` gets both searches' `DumpBase`, as the original's `DumpTarget` and node, segment and key
     /// `Dump`s write them: a root, a child of a known parent, a node whose
     /// parent has a higher index, two nodes on one segment, a global and a
     /// local segment, a segment whose key is not its node's, a node with no
     /// segment, an invalid tile and trackdir, and the new node a rejected
-    /// child left. It observes the text and the service's arguments; no
-    /// scenario reaches the cache mismatch that calls it, nor are the files
-    /// written here.
+    /// child left. It observes the texts; no scenario reaches the cache mismatch
+    /// that writes them into files, nor are the files written here.
     #[test]
-    fn dump_state_writes_the_original_dump_of_both_searches_in_one_call() {
+    fn dump_state_gets_the_original_dump_of_both_searches() {
         type T = CYapfAnySafeTileRailNo90;
         fn at(tile: u32, td: u8) -> (TileIndex, Trackdir) {
             (TileIndex::from_base(tile), Trackdir::from_underlying(td))
@@ -3384,12 +3380,8 @@ mod tests {
         // Other tests read and write the global caches and the change counter.
         let _statics = STATICS.lock().unwrap_or_else(PoisonError::into_inner);
         let f = fixture();
-        let s: &'static Services = Box::leak(Box::new(Services {
-            yapf_rail_dump_state: record_dumps,
-            ..*f.s
-        }));
-        let mut pf1 = CYapfRailT::<T>::new(s, f.v);
-        let mut pf2 = CYapfRailT::<T>::new(s, f.v);
+        let mut pf1 = CYapfRailT::<T>::new(f.s, f.v);
+        let mut pf2 = CYapfRailT::<T>::new(f.s, f.v);
         let local = |index| CachedDataRef {
             global: false,
             index,
@@ -3448,12 +3440,9 @@ mod tests {
         pf2.base.nodes.items.push(root);
         pf2.base.num_steps = 1;
 
-        DUMPS.with_borrow_mut(Vec::clear);
-        super::dump_state(&pf1, &pf2);
-        let dumps = DUMPS.take();
-        assert_eq!(dumps.len(), 1);
+        let dumps = super::dump_base_of_both(&pf1, &pf2);
         let oracle = crate::oracle::parse(include_str!("yapf_base/oracle.txt"));
-        for (name, text) in [("dump1", &dumps[0].0), ("dump2", &dumps[0].1)] {
+        for (name, text) in [("dump1", &dumps[0]), ("dump2", &dumps[1])] {
             // The original's text is its rows, each ending in a line feed.
             let section = &oracle[name];
             let mut expected = String::new();

@@ -154,7 +154,7 @@ static std::string_view MakeScreenshotName(std::string_view default_fn, std::str
 	/* Add extension to screenshot file */
 	format_append(_screenshot_name, ".{}", ext);
 
-	std::string_view screenshot_dir = crashlog ? _personal_dir : FiosGetScreenshotDir();
+	std::string_view screenshot_dir = crashlog ? RustBytesView(_personal_dir) : FiosGetScreenshotDir();
 
 	for (uint serial = 1;; serial++) {
 		_full_screenshot_path = fmt::format("{}{}", screenshot_dir, _screenshot_name);

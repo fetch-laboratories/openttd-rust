@@ -113,9 +113,7 @@ enum Subdirectory : uint8_t {
 enum Searchpath : uint8_t {
 	SP_FIRST_DIR,
 	SP_WORKING_DIR = SP_FIRST_DIR, ///< Search in the working directory
-#ifdef USE_XDG
-	SP_PERSONAL_DIR_XDG,           ///< Search in the personal directory from the XDG specification
-#endif
+	SP_PERSONAL_DIR_XDG,           ///< Search in the personal directory from the XDG specification; empty without XDG
 	SP_PERSONAL_DIR,               ///< Search in the personal directory
 	SP_SHARED_DIR,                 ///< Search in the shared directory, like 'Shared Files' under Windows
 	SP_BINARY_DIR,                 ///< Search in the directory where the binary resides
@@ -133,6 +131,13 @@ class FileHandle {
 public:
 	static std::optional<FileHandle> Open(const std::string &filename, std::string_view mode);
 	static std::optional<FileHandle> Open(std::string_view filename, std::string_view mode) { return FileHandle::Open(std::string{filename}, mode); }
+
+	/** Own a file Rust opened, or std::nullopt when it could not. */
+	static std::optional<FileHandle> Adopt(FILE *f)
+	{
+		if (f == nullptr) return std::nullopt;
+		return FileHandle(f);
+	}
 
 	inline void Close() { this->f.reset(); }
 
