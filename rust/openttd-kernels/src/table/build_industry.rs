@@ -13,14 +13,13 @@ use crate::industry_type::{
     INDUSTRY_ORIGINAL_NUM_OUTPUTS, IndustryGfx, IndustryType,
 };
 use crate::industrytype::{
-    AnimationInfo, CheckProc, EMPTY_INDUSTRY, INDUSTRYLIFE_BLACK_HOLE, IndustryBehaviour,
+    CheckProc, EMPTY_INDUSTRY, EMPTY_TILE, INDUSTRYLIFE_BLACK_HOLE, IndustryBehaviour,
     IndustryBehaviours, IndustryLifeType, IndustryLifeTypes, IndustrySpec, IndustryTileSpec,
     LayoutTile, NativeVec, SubstituteProps,
 };
 use crate::landscape_type::{LandscapeType, LandscapeTypes, NUM_LANDSCAPE};
 use crate::map_type::TileIndexDiffC;
 use crate::newgrf::{CargoLabelChoice, cargo_label};
-use crate::newgrf_animation_type::AnimationStatus;
 use crate::slope_type::Slope;
 use crate::sound_type::SoundFx;
 use crate::strings_type::StringID;
@@ -422,7 +421,7 @@ impl OriginIndustrySpec {
             appear_ingame: self.appear_ingame,
             appear_creation: self.appear_creation,
             enabled: true,
-            grf_prop: SubstituteProps::new(IT_INVALID.base() as u16),
+            grf_prop: SubstituteProps::new(u16::from(IT_INVALID.base())),
             random_sounds: NativeVec::from_vec(sounds.map(|s| s.to_underlying()).collect()),
             produced_cargo_label: self.produced_cargo_label,
             accepts_cargo_label: self.accepts_cargo_label,
@@ -502,7 +501,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
        messages : Closure                      production up                      production down   */
     /* IT_COAL_MINE */
     MI!(TILE_TABLE_COAL_MINE, &[],
-        210, 0xB3333333, 2, 3, 0, 0, 8, 8, 0, 0, 1,
+        210, 0xB333_3333, 2, 3, 0, 0, 8, 8, 0, 0, 1,
         IT_POWER_STATION, IT_INVALID, IT_INVALID, CHECK_NOTHING,
         CT_COAL, 15, CT_INVALID, 0, 5,
         CT_INVALID, 256, CT_INVALID, 256, CT_INVALID, 256,
@@ -512,7 +511,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL),
     /* IT_POWER_STATION */
     MI!(TILE_TABLE_POWER_STATION, &[],
-        240, 0xFFFFFFFF, 2, 2, 0, 0, 5, 5, 0, 0, 184,
+        240, 0xFFFF_FFFF, 2, 2, 0, 0, 5, 5, 0, 0, 184,
         IT_COAL_MINE, IT_INVALID, IT_INVALID, CHECK_NOTHING,
         CT_INVALID, 0, CT_INVALID, 0, 5,
         CT_COAL, 256, CT_INVALID, 256, CT_INVALID, 256,
@@ -522,7 +521,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL),
     /* IT_SAWMILL */
     MI!(TILE_TABLE_SAWMILL, SAWMILL_SOUNDS,
-        224, 0xFFFFFFFF, 2, 0, 0, 0, 5, 0, 0, 0, 194,
+        224, 0xFFFF_FFFF, 2, 0, 0, 0, 5, 0, 0, 0, 194,
         IT_FOREST, IT_INVALID, IT_INVALID, CHECK_NOTHING,
         CT_GOODS, 0, CT_INVALID, 0, 5,
         CT_WOOD, 256, CT_INVALID, 256, CT_INVALID, 256,
@@ -532,7 +531,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL),
     /* IT_FOREST */
     MI!(TILE_TABLE_FOREST, &[],
-        200, 0xBFFFFFFF, 3, 4, 0, 0, 5, 5, 0, 0, 86,
+        200, 0xBFFF_FFFF, 3, 4, 0, 0, 5, 5, 0, 0, 86,
         IT_SAWMILL, IT_PAPER_MILL, IT_INVALID, CHECK_FOREST,
         CT_WOOD, 13, CT_INVALID, 0, 30,
         CT_INVALID, 256, CT_INVALID, 256, CT_INVALID, 256,
@@ -542,7 +541,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_FARM),
     /* IT_OIL_REFINERY */
     MI!(TILE_TABLE_OIL_REFINERY, &[],
-        244, 0xFFFFFFFF, 2, 2, 2, 0, 4, 4, 4, 0, 191,
+        244, 0xFFFF_FFFF, 2, 2, 2, 0, 4, 4, 4, 0, 191,
         IT_OIL_RIG, IT_INVALID, IT_INVALID, CHECK_REFINERY,
         CT_GOODS, 0, CT_INVALID, 0, 5,
         CT_OIL, 256, CT_INVALID, 256, CT_INVALID, 256,
@@ -552,7 +551,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL),
     /* IT_OIL_RIG */
     MI!(TILE_TABLE_OIL_RIG, &[],
-        240, 0x99999999, 6, 0, 0, 0, 0, 0, 0, 0, 152,
+        240, 0x9999_9999, 6, 0, 0, 0, 0, 0, 0, 0, 152,
         IT_OIL_REFINERY, IT_INVALID, IT_INVALID, CHECK_OIL_RIG,
         CT_OIL, 15, CT_PASSENGERS, 2, 5,
         CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, 0,
@@ -562,7 +561,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL),
     /* IT_FACTORY */
     MI!(TILE_TABLE_FACTORY, FACTORY_SOUNDS,
-        208, 0xFFFFFFFF, 2, 0, 0, 0, 5, 0, 0, 0, 174,
+        208, 0xFFFF_FFFF, 2, 0, 0, 0, 5, 0, 0, 0, 174,
         IT_FARM, IT_STEEL_MILL, IT_INVALID, CHECK_NOTHING,
         CT_GOODS, 0, CT_INVALID, 0, 5,
         MCT_LIVESTOCK_FRUIT, 256, MCT_GRAIN_WHEAT_MAIZE, 256, CT_STEEL, 256,
@@ -572,7 +571,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL),
     /* IT_PRINTING_WORKS */
     MI!(TILE_TABLE_PRINTING_WORKS, FACTORY_SOUNDS,
-        208, 0xFFFFFFFF, 0, 2, 0, 0, 0, 5, 0, 0, 174,
+        208, 0xFFFF_FFFF, 0, 2, 0, 0, 0, 5, 0, 0, 174,
         IT_PAPER_MILL, IT_INVALID, IT_INVALID, CHECK_NOTHING,
         CT_GOODS, 0, CT_INVALID, 0, 5,
         CT_PAPER, 256, CT_INVALID, 256, CT_INVALID, 256,
@@ -582,7 +581,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL),
     /* IT_STEEL_MILL */
     MI!(TILE_TABLE_STEEL_MILL, &[],
-        215, 0xFFFFFFFF, 2, 0, 0, 0, 5, 0, 0, 0, 10,
+        215, 0xFFFF_FFFF, 2, 0, 0, 0, 5, 0, 0, 0, 10,
         IT_IRON_MINE, IT_FACTORY, IT_INVALID, CHECK_NOTHING,
         CT_STEEL, 0, CT_INVALID, 0, 5,
         CT_IRON_ORE, 256, CT_INVALID, 256, CT_INVALID, 256,
@@ -592,7 +591,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL),
     /* IT_FARM */
     MI!(TILE_TABLE_FARM, FARM_SOUNDS,
-        250, 0xD9999999, 2, 4, 0, 0, 9, 9, 0, 0, 48,
+        250, 0xD999_9999, 2, 4, 0, 0, 9, 9, 0, 0, 48,
         IT_FACTORY, IT_FOOD_PROCESS, IT_INVALID, CHECK_FARM,
         MCT_GRAIN_WHEAT_MAIZE, 10, MCT_LIVESTOCK_FRUIT, 10, 5,
         CT_INVALID, 256, CT_INVALID, 256, CT_INVALID, 256,
@@ -602,7 +601,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_FARM),
     /* IT_COPPER_MINE */
     MI!(TILE_TABLE_COPPER_MINE, &[],
-        205, 0xB3333333, 0, 0, 3, 0, 0, 0, 4, 0, 10,
+        205, 0xB333_3333, 0, 0, 3, 0, 0, 0, 4, 0, 10,
         IT_FACTORY_2, IT_INVALID, IT_INVALID, CHECK_NOTHING,
         CT_COPPER_ORE, 10, CT_INVALID, 0, 5,
         CT_INVALID, 256, CT_INVALID, 256, CT_INVALID, 256,
@@ -612,7 +611,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL),
     /* IT_OIL_WELL */
     MI!(TILE_TABLE_OIL_WELL, &[],
-        220, 0x99999999, 0, 5, 3, 0, 4, 5, 5, 0, 152,
+        220, 0x9999_9999, 0, 5, 3, 0, 4, 5, 5, 0, 152,
         IT_OIL_REFINERY, IT_INVALID, IT_INVALID, CHECK_NOTHING,
         CT_OIL, 12, CT_INVALID, 0, 5,
         CT_INVALID, 256, CT_INVALID, 256, CT_INVALID, 256,
@@ -622,7 +621,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL),
     /* IT_BANK_TEMP */
     MI!(TILE_TABLE_BANK, &[],
-        255, 0xA6666666, 7, 0, 0, 0, 0, 0, 0, 0, 15,
+        255, 0xA666_6666, 7, 0, 0, 0, 0, 0, 0, 0, 15,
         IT_BANK_TEMP, IT_INVALID, IT_INVALID, CHECK_NOTHING,
         MCT_VALUABLES_GOLD_DIAMONDS, 6, CT_INVALID, 0, 5,
         MCT_VALUABLES_GOLD_DIAMONDS, 0, CT_INVALID, 0, CT_INVALID, 0,
@@ -632,7 +631,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL),
     /* IT_FOOD_PROCESS */
     MI!(TILE_TABLE_FOOD_PROCESS, &[],
-        206, 0xFFFFFFFF, 0, 2, 2, 0, 0, 3, 4, 0, 55,
+        206, 0xFFFF_FFFF, 0, 2, 2, 0, 0, 3, 4, 0, 55,
         IT_FRUIT_PLANTATION, IT_FARM, IT_FARM_2, CHECK_NOTHING,
         CT_FOOD, 0, CT_INVALID, 0, 5,
         MCT_LIVESTOCK_FRUIT, 256, MCT_GRAIN_WHEAT_MAIZE, 256, CT_INVALID, 256,
@@ -642,7 +641,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL),
     /* IT_PAPER_MILL */
     MI!(TILE_TABLE_PAPER_MILL, SAWMILL_SOUNDS,
-        227, 0xFFFFFFFF, 0, 2, 0, 0, 0, 5, 0, 0, 10,
+        227, 0xFFFF_FFFF, 0, 2, 0, 0, 0, 5, 0, 0, 10,
         IT_FOREST, IT_PRINTING_WORKS, IT_INVALID, CHECK_NOTHING,
         CT_PAPER, 0, CT_INVALID, 0, 5,
         CT_WOOD, 256, CT_INVALID, 256, CT_INVALID, 256,
@@ -652,7 +651,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL),
     /* IT_GOLD_MINE */
     MI!(TILE_TABLE_GOLD_MINE, &[],
-        208, 0x99999999, 0, 3, 0, 0, 0, 4, 0, 0, 194,
+        208, 0x9999_9999, 0, 3, 0, 0, 0, 4, 0, 0, 194,
         IT_BANK_TROPIC_ARCTIC, IT_INVALID, IT_INVALID, CHECK_NOTHING,
         MCT_VALUABLES_GOLD_DIAMONDS, 7, CT_INVALID, 0, 5,
         CT_INVALID, 256, CT_INVALID, 256, CT_INVALID, 256,
@@ -662,7 +661,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL),
     /* IT_BANK_TROPIC_ARCTIC */
     MI!(TILE_TABLE_BANK2, &[],
-        151, 0xA6666666, 0, 3, 3, 0, 0, 6, 5, 0, 15,
+        151, 0xA666_6666, 0, 3, 3, 0, 0, 6, 5, 0, 15,
         IT_GOLD_MINE, IT_DIAMOND_MINE, IT_INVALID, CHECK_NOTHING,
         CT_INVALID, 0, CT_INVALID, 0, 5,
         MCT_VALUABLES_GOLD_DIAMONDS, 256, CT_INVALID, 256, CT_INVALID, 256,
@@ -672,7 +671,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL),
     /* IT_DIAMOND_MINE */
     MI!(TILE_TABLE_DIAMOND_MINE, &[],
-        213, 0x99999999, 0, 0, 3, 0, 0, 0, 4, 0, 184,
+        213, 0x9999_9999, 0, 0, 3, 0, 0, 0, 4, 0, 184,
         IT_BANK_TROPIC_ARCTIC, IT_INVALID, IT_INVALID, CHECK_NOTHING,
         MCT_VALUABLES_GOLD_DIAMONDS, 7, CT_INVALID, 0, 5,
         CT_INVALID, 256, CT_INVALID, 256, CT_INVALID, 256,
@@ -682,7 +681,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL),
     /* IT_IRON_MINE */
     MI!(TILE_TABLE_IRON_MINE, &[],
-        220, 0xB3333333, 2, 0, 0, 0, 5, 0, 0, 0, 55,
+        220, 0xB333_3333, 2, 0, 0, 0, 5, 0, 0, 0, 55,
         IT_STEEL_MILL, IT_INVALID, IT_INVALID, CHECK_NOTHING,
         CT_IRON_ORE, 10, CT_INVALID, 0, 5,
         CT_INVALID, 256, CT_INVALID, 256, CT_INVALID, 256,
@@ -692,7 +691,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL),
     /* IT_FRUIT_PLANTATION */
     MI!(TILE_TABLE_FRUIT_PLANTATION, &[],
-        225, 0xBFFFFFFF, 0, 0, 2, 0, 0, 0, 4, 0, 86,
+        225, 0xBFFF_FFFF, 0, 0, 2, 0, 0, 0, 4, 0, 86,
         IT_FOOD_PROCESS, IT_INVALID, IT_INVALID, CHECK_PLANTATION,
         MCT_LIVESTOCK_FRUIT, 10, CT_INVALID, 0, 15,
         CT_INVALID, 256, CT_INVALID, 256, CT_INVALID, 256,
@@ -702,7 +701,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_FARM),
     /* IT_RUBBER_PLANTATION */
     MI!(TILE_TABLE_RUBBER_PLANTATION, &[],
-        218, 0xBFFFFFFF, 0, 0, 3, 0, 0, 0, 4, 0, 39,
+        218, 0xBFFF_FFFF, 0, 0, 3, 0, 0, 0, 4, 0, 39,
         IT_FACTORY_2, IT_INVALID, IT_INVALID, CHECK_PLANTATION,
         CT_RUBBER, 10, CT_INVALID, 0, 15,
         CT_INVALID, 256, CT_INVALID, 256, CT_INVALID, 256,
@@ -712,7 +711,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_FARM),
     /* IT_WATER_SUPPLY */
     MI!(TILE_TABLE_WATER_SUPPLY, &[],
-        199, 0xB3333333, 0, 0, 3, 0, 0, 0, 4, 0, 37,
+        199, 0xB333_3333, 0, 0, 3, 0, 0, 0, 4, 0, 37,
         IT_WATER_TOWER, IT_INVALID, IT_INVALID, CHECK_WATER,
         CT_WATER, 12, CT_INVALID, 0, 5,
         CT_INVALID, 256, CT_INVALID, 256, CT_INVALID, 256,
@@ -722,7 +721,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL),
     /* IT_WATER_TOWER */
     MI!(TILE_TABLE_WATER_TOWER, &[],
-        115, 0xFFFFFFFF, 0, 0, 4, 0, 0, 0, 8, 0, 208,
+        115, 0xFFFF_FFFF, 0, 0, 4, 0, 0, 0, 8, 0, 208,
         IT_WATER_SUPPLY, IT_INVALID, IT_INVALID, CHECK_WATER,
         CT_INVALID, 0, CT_INVALID, 0, 5,
         CT_WATER, 256, CT_INVALID, 256, CT_INVALID, 256,
@@ -732,7 +731,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL),
     /* IT_FACTORY_2 */
     MI!(TILE_TABLE_FACTORY2, FACTORY_SOUNDS,
-        208, 0xFFFFFFFF, 0, 0, 2, 0, 0, 0, 4, 0, 174,
+        208, 0xFFFF_FFFF, 0, 0, 2, 0, 0, 0, 4, 0, 174,
         IT_RUBBER_PLANTATION, IT_COPPER_MINE, IT_LUMBER_MILL, CHECK_PLANTATION,
         CT_GOODS, 0, CT_INVALID, 0, 5,
         CT_RUBBER, 256, CT_COPPER_ORE, 256, CT_WOOD, 256,
@@ -742,7 +741,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL),
     /* IT_FARM_2 */
     MI!(TILE_TABLE_FARM2, &[],
-        250, 0xD9999999, 0, 0, 1, 0, 0, 0, 2, 0, 48,
+        250, 0xD999_9999, 0, 0, 1, 0, 0, 0, 2, 0, 48,
         IT_FOOD_PROCESS, IT_INVALID, IT_INVALID, CHECK_PLANTATION,
         MCT_GRAIN_WHEAT_MAIZE, 11, CT_INVALID, 0, 5,
         CT_INVALID, 256, CT_INVALID, 256, CT_INVALID, 256,
@@ -752,7 +751,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_FARM),
     /* IT_LUMBER_MILL */
     MI!(TILE_TABLE_LUMBER_MILL, &[],
-        135, 0xFFFFFFFF, 0, 0, 0, 0, 0, 0, 0, 0, 194,
+        135, 0xFFFF_FFFF, 0, 0, 0, 0, 0, 0, 0, 0, 194,
         IT_FACTORY_2, IT_INVALID, IT_INVALID, CHECK_LUMBERMILL,
         CT_WOOD, 0, CT_INVALID, 0, 5,
         CT_INVALID, 256, CT_INVALID, 256, CT_INVALID, 256,
@@ -762,7 +761,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL),
     /* IT_COTTON_CANDY */
     MI!(TILE_TABLE_COTTON_CANDY, &[],
-        195, 0xBFFFFFFF, 0, 0, 0, 3, 0, 0, 0, 5, 48,
+        195, 0xBFFF_FFFF, 0, 0, 0, 3, 0, 0, 0, 5, 48,
         IT_CANDY_FACTORY, IT_INVALID, IT_INVALID, CHECK_NOTHING,
         CT_COTTON_CANDY, 13, CT_INVALID, 0, 30,
         CT_INVALID, 256, CT_INVALID, 256, CT_INVALID, 256,
@@ -772,7 +771,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL),
     /* IT_CANDY_FACTORY */
     MI!(TILE_TABLE_CANDY_FACTORY, &[],
-        206, 0xFFFFFFFF, 0, 0, 0, 3, 0, 0, 0, 5, 174,
+        206, 0xFFFF_FFFF, 0, 0, 0, 3, 0, 0, 0, 5, 174,
         IT_COTTON_CANDY, IT_TOFFEE_QUARRY, IT_SUGAR_MINE, CHECK_NOTHING,
         CT_CANDY, 0, CT_INVALID, 0, 5,
         CT_SUGAR, 256, CT_TOFFEE, 256, CT_COTTON_CANDY, 256,
@@ -782,7 +781,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL),
     /* IT_BATTERY_FARM */
     MI!(TILE_TABLE_BATTERY_FARM, &[],
-        187, 0xB3333333, 0, 0, 0, 3, 0, 0, 0, 4, 39,
+        187, 0xB333_3333, 0, 0, 0, 3, 0, 0, 0, 4, 39,
         IT_TOY_FACTORY, IT_INVALID, IT_INVALID, CHECK_NOTHING,
         CT_BATTERIES, 11, CT_INVALID, 0, 30,
         CT_INVALID, 256, CT_INVALID, 256, CT_INVALID, 256,
@@ -792,7 +791,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_FARM),
     /* IT_COLA_WELLS */
     MI!(TILE_TABLE_COLA_WELLS, &[],
-        193, 0x99999999, 0, 0, 0, 3, 0, 0, 0, 5, 55,
+        193, 0x9999_9999, 0, 0, 0, 3, 0, 0, 0, 5, 55,
         IT_FIZZY_DRINK_FACTORY, IT_INVALID, IT_INVALID, CHECK_NOTHING,
         CT_COLA, 12, CT_INVALID, 0, 5,
         CT_INVALID, 256, CT_INVALID, 256, CT_INVALID, 256,
@@ -802,7 +801,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL),
     /* IT_TOY_SHOP */
     MI!(TILE_TABLE_TOY_SHOP, &[],
-        133, 0xFFFFFFFF, 0, 0, 0, 3, 0, 0, 0, 4, 208,
+        133, 0xFFFF_FFFF, 0, 0, 0, 3, 0, 0, 0, 4, 208,
         IT_TOY_FACTORY, IT_INVALID, IT_INVALID, CHECK_NOTHING,
         CT_INVALID, 0, CT_INVALID, 0, 5,
         CT_TOYS, 256, CT_INVALID, 256, CT_INVALID, 256,
@@ -812,7 +811,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL),
     /* IT_TOY_FACTORY */
     MI!(TILE_TABLE_TOY_FACTORY, &[],
-        163, 0xFFFFFFFF, 0, 0, 0, 3, 0, 0, 0, 5, 10,
+        163, 0xFFFF_FFFF, 0, 0, 0, 3, 0, 0, 0, 5, 10,
         IT_PLASTIC_FOUNTAINS, IT_BATTERY_FARM, IT_TOY_SHOP, CHECK_NOTHING,
         CT_TOYS, 0, CT_INVALID, 0, 5,
         CT_PLASTIC, 256, CT_BATTERIES, 256, CT_INVALID, 256,
@@ -822,7 +821,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL),
     /* IT_PLASTIC_FOUNTAINS */
     MI!(TILE_TABLE_PLASTIC_FOUNTAIN, PLASTIC_MINE_SOUNDS,
-        192, 0xA6666666, 0, 0, 0, 3, 0, 0, 0, 5, 37,
+        192, 0xA666_6666, 0, 0, 0, 3, 0, 0, 0, 5, 37,
         IT_TOY_FACTORY, IT_INVALID, IT_INVALID, CHECK_NOTHING,
         CT_PLASTIC, 14, CT_INVALID, 0, 5,
         CT_INVALID, 256, CT_INVALID, 256, CT_INVALID, 256,
@@ -832,7 +831,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL),
     /* IT_FIZZY_DRINK_FACTORY */
     MI!(TILE_TABLE_FIZZY_DRINK, &[],
-        177, 0xFFFFFFFF, 0, 0, 0, 3, 0, 0, 0, 4, 184,
+        177, 0xFFFF_FFFF, 0, 0, 0, 3, 0, 0, 0, 4, 184,
         IT_COLA_WELLS, IT_BUBBLE_GENERATOR, IT_INVALID, CHECK_NOTHING,
         CT_FIZZY_DRINKS, 0, CT_INVALID, 0, 5,
         CT_COLA, 256, CT_BUBBLES, 256, CT_INVALID, 256,
@@ -842,7 +841,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL),
     /* IT_BUBBLE_GENERATOR */
     MI!(TILE_TABLE_BUBBLE_GENERATOR, &[],
-        203, 0xB3333333, 0, 0, 0, 3, 0, 0, 0, 5, 152,
+        203, 0xB333_3333, 0, 0, 0, 3, 0, 0, 0, 5, 152,
         IT_FIZZY_DRINK_FACTORY, IT_INVALID, IT_INVALID, CHECK_BUBBLEGEN,
         CT_BUBBLES, 13, CT_INVALID, 0, 5,
         CT_INVALID, 256, CT_INVALID, 256, CT_INVALID, 256,
@@ -852,7 +851,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL),
     /* IT_TOFFEE_QUARRY */
     MI!(TILE_TABLE_TOFFEE_QUARRY, &[],
-        213, 0xCCCCCCCC, 0, 0, 0, 3, 0, 0, 0, 5, 194,
+        213, 0xCCCC_CCCC, 0, 0, 0, 3, 0, 0, 0, 5, 194,
         IT_CANDY_FACTORY, IT_INVALID, IT_INVALID, CHECK_NOTHING,
         CT_TOFFEE, 10, CT_INVALID, 0, 5,
         CT_INVALID, 256, CT_INVALID, 256, CT_INVALID, 256,
@@ -862,7 +861,7 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL),
     /* IT_SUGAR_MINE */
     MI!(TILE_TABLE_SUGAR_MINE, &[],
-        210, 0xBFFFFFFF, 0, 0, 0, 2, 0, 0, 0, 4, 15,
+        210, 0xBFFF_FFFF, 0, 0, 0, 2, 0, 0, 0, 4, 15,
         IT_CANDY_FACTORY, IT_INVALID, IT_INVALID, CHECK_NOTHING,
         CT_SUGAR, 11, CT_INVALID, 0, 5,
         CT_INVALID, 256, CT_INVALID, 256, CT_INVALID, 256,
@@ -872,7 +871,38 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
         STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL),
 ];
 
-/// Writes the properties of an industry tile into the [`IndustryTileSpec`] struct.
+/// A row of `_origin_industry_tile_specs`: the members of [`IndustryTileSpec`] that the macro
+/// `MT` sets from its parameters.
+pub(crate) struct OriginIndustryTileSpec {
+    acceptance: [i8; INDUSTRY_ORIGINAL_NUM_INPUTS],
+    slopes_refused: Slope,
+    anim_production: u8,
+    anim_next: u8,
+    anim_state: bool,
+    accepts_cargo_label: [CargoLabelChoice; INDUSTRY_ORIGINAL_NUM_INPUTS],
+}
+
+impl OriginIndustryTileSpec {
+    /// The row's `IndustryTileSpec`.
+    pub(crate) fn spec(&self) -> IndustryTileSpec {
+        let mut acceptance = [0; INDUSTRY_NUM_INPUTS];
+        acceptance[..INDUSTRY_ORIGINAL_NUM_INPUTS].copy_from_slice(&self.acceptance);
+        IndustryTileSpec {
+            accepts_cargo: [CargoType::INVALID_CARGO.base(); INDUSTRY_NUM_INPUTS],
+            acceptance,
+            slopes_refused: self.slopes_refused.to_underlying(),
+            anim_production: self.anim_production,
+            anim_next: self.anim_next,
+            anim_state: self.anim_state,
+            enabled: true,
+            grf_prop: SubstituteProps::new(IndustryGfx::INVALID_INDUSTRYTILE.base()),
+            accepts_cargo_label: self.accepts_cargo_label,
+            ..EMPTY_TILE
+        }
+    }
+}
+
+/// Writes the properties of an industry tile into the [`OriginIndustryTileSpec`] struct.
 /// `ca1`, `c1` acceptance and type of first cargo, `ca2`, `c2` of second cargo, `ca3`, `c3` and of
 /// third cargo, those three are in an array, `sl` slope refused upon choosing a place to build,
 /// `a1` animation frame on production, `a2` next frame of animation, `a3` chooses between
@@ -880,301 +910,275 @@ pub(crate) static ORIGIN_INDUSTRY_SPECS:
 macro_rules! MT {
     ($ca1:literal, $c1:ident, $ca2:literal, $c2:ident, $ca3:literal, $c3:ident, $sl:ident,
      $a1:expr, $a2:expr, $a3:literal) => {
-        origin_tile(
-            [$ca1, $ca2, $ca3],
-            [cargo_label!($c1), cargo_label!($c2), cargo_label!($c3)],
-            Slope::$sl,
-            [$a1, $a2],
-            $a3,
-        )
+        OriginIndustryTileSpec {
+            acceptance: [$ca1, $ca2, $ca3],
+            slopes_refused: Slope::$sl,
+            anim_production: $a1,
+            anim_next: $a2,
+            anim_state: $a3,
+            accepts_cargo_label: [cargo_label!($c1), cargo_label!($c2), cargo_label!($c3)],
+        }
     };
 }
 
-/// The original industry tile that a row of [`MT!`] gives.
-const fn origin_tile(
-    [ca1, ca2, ca3]: [i8; INDUSTRY_ORIGINAL_NUM_INPUTS],
-    accepts_cargo_label: [CargoLabelChoice; INDUSTRY_ORIGINAL_NUM_INPUTS],
-    slopes_refused: Slope,
-    [anim_production, anim_next]: [u8; 2],
-    anim_state: bool,
-) -> IndustryTileSpec {
-    IndustryTileSpec {
-        accepts_cargo: [CargoType::INVALID_CARGO.base(); INDUSTRY_NUM_INPUTS],
-        acceptance: [ca1, ca2, ca3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        slopes_refused: slopes_refused.to_underlying(),
-        anim_production,
-        anim_next,
-        anim_state,
-        callback_mask: 0,
-        animation: AnimationInfo {
-            frames: 0,
-            status: AnimationStatus::NoAnimation.to_underlying(),
-            speed: 2,
-            triggers: 0,
-        },
-        special_flags: 0,
-        enabled: true,
-        grf_prop: SubstituteProps::new(IndustryGfx::INVALID_INDUSTRYTILE.base()),
-        badges: NativeVec::new(),
-        accepts_cargo_label,
-    }
-}
+/// `INDUSTRYTILE_NOANIM`, as a row stores it.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the original's store of `INDUSTRYTILE_NOANIM` in the `uint8_t` animation members"
+)]
+const NOANIM: u8 = IndustryGfx::INDUSTRYTILE_NOANIM.base() as u8;
 
 /// `_origin_industry_tile_specs`.
 #[rustfmt::skip]
-pub(crate) const fn origin_industry_tile_specs()
-    -> [IndustryTileSpec; IndustryGfx::NEW_INDUSTRYTILEOFFSET.base() as usize] {
-    /// `INDUSTRYTILE_NOANIM`, stored in a `uint8_t`.
-    const NOANIM: u8 = IndustryGfx::INDUSTRYTILE_NOANIM.base() as u8;
-    [
-        /* Coal Mine */
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, true),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(1, CT_PASSENGERS, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+pub(crate) static ORIGIN_INDUSTRY_TILE_SPECS:
+    [OriginIndustryTileSpec; IndustryGfx::NEW_INDUSTRYTILEOFFSET.base() as usize] = [
+    /* Coal Mine */
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, true),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(1, CT_PASSENGERS, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
 
-        /* Power Station */
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(1, CT_PASSENGERS, 8, CT_COAL, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    /* Power Station */
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(1, CT_PASSENGERS, 8, CT_COAL, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
 
-        /* Sawmill */
-        MT!(1, CT_PASSENGERS, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(1, CT_PASSENGERS, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(1, CT_PASSENGERS, 8, CT_WOOD, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    /* Sawmill */
+    MT!(1, CT_PASSENGERS, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(1, CT_PASSENGERS, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(1, CT_PASSENGERS, 8, CT_WOOD, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
 
-        /* Forest Artic, temperate */
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, 17, NOANIM, false), // Chopping forest
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, 16, false), // Growing forest
+    /* Forest Artic, temperate */
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, 17, NOANIM, false), // Chopping forest
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, 16, false), // Growing forest
 
-        /* Oil refinery */
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 8, CT_OIL, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(1, CT_PASSENGERS, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    /* Oil refinery */
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 8, CT_OIL, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(1, CT_PASSENGERS, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
 
-        /* Oil Rig */
-        MT!(0, CT_INVALID, 8, CT_PASSENGERS, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 8, CT_MAIL, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    /* Oil Rig */
+    MT!(0, CT_INVALID, 8, CT_PASSENGERS, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 8, CT_MAIL, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
 
-        /* Oil Wells artic, temperate and sub-tropical */
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, true),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, true),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, true),
+    /* Oil Wells artic, temperate and sub-tropical */
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, true),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, true),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, true),
 
-        /* Farm tropic, arctic and temperate */
-        MT!(1, CT_PASSENGERS, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(1, CT_PASSENGERS, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    /* Farm tropic, arctic and temperate */
+    MT!(1, CT_PASSENGERS, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(1, CT_PASSENGERS, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
 
-        /* Factory temperate */
-        MT!(8, MCT_GRAIN_WHEAT_MAIZE, 8, MCT_LIVESTOCK_FRUIT, 8, CT_STEEL, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(8, MCT_GRAIN_WHEAT_MAIZE, 8, MCT_LIVESTOCK_FRUIT, 8, CT_STEEL, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(8, MCT_GRAIN_WHEAT_MAIZE, 8, MCT_LIVESTOCK_FRUIT, 8, CT_STEEL, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(8, MCT_GRAIN_WHEAT_MAIZE, 8, MCT_LIVESTOCK_FRUIT, 8, CT_STEEL, SLOPE_STEEP, NOANIM, NOANIM, false),
+    /* Factory temperate */
+    MT!(8, MCT_GRAIN_WHEAT_MAIZE, 8, MCT_LIVESTOCK_FRUIT, 8, CT_STEEL, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(8, MCT_GRAIN_WHEAT_MAIZE, 8, MCT_LIVESTOCK_FRUIT, 8, CT_STEEL, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(8, MCT_GRAIN_WHEAT_MAIZE, 8, MCT_LIVESTOCK_FRUIT, 8, CT_STEEL, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(8, MCT_GRAIN_WHEAT_MAIZE, 8, MCT_LIVESTOCK_FRUIT, 8, CT_STEEL, SLOPE_STEEP, NOANIM, NOANIM, false),
 
-        /* Printing works */
-        MT!(0, CT_INVALID, 8, CT_PAPER, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 8, CT_PAPER, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 8, CT_PAPER, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 8, CT_PAPER, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    /* Printing works */
+    MT!(0, CT_INVALID, 8, CT_PAPER, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 8, CT_PAPER, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 8, CT_PAPER, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 8, CT_PAPER, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
 
-        /* Copper ore mine */
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, true),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(1, CT_PASSENGERS, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(1, CT_PASSENGERS, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    /* Copper ore mine */
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, true),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(1, CT_PASSENGERS, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(1, CT_PASSENGERS, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
 
-        /* Steel mill */
-        MT!(1, CT_PASSENGERS, 8, CT_IRON_ORE, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(1, CT_PASSENGERS, 8, CT_IRON_ORE, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(1, CT_PASSENGERS, 8, CT_IRON_ORE, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(1, CT_PASSENGERS, 8, CT_IRON_ORE, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(1, CT_PASSENGERS, 8, CT_IRON_ORE, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(1, CT_PASSENGERS, 8, CT_IRON_ORE, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    /* Steel mill */
+    MT!(1, CT_PASSENGERS, 8, CT_IRON_ORE, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(1, CT_PASSENGERS, 8, CT_IRON_ORE, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(1, CT_PASSENGERS, 8, CT_IRON_ORE, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(1, CT_PASSENGERS, 8, CT_IRON_ORE, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(1, CT_PASSENGERS, 8, CT_IRON_ORE, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(1, CT_PASSENGERS, 8, CT_IRON_ORE, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
 
-        /* Bank temperate */
-        MT!(1, CT_PASSENGERS, 8, MCT_VALUABLES_GOLD_DIAMONDS, 0, CT_INVALID, SLOPE_E, NOANIM, NOANIM, false),
-        MT!(1, CT_PASSENGERS, 8, MCT_VALUABLES_GOLD_DIAMONDS, 0, CT_INVALID, SLOPE_S, NOANIM, NOANIM, false),
+    /* Bank temperate */
+    MT!(1, CT_PASSENGERS, 8, MCT_VALUABLES_GOLD_DIAMONDS, 0, CT_INVALID, SLOPE_E, NOANIM, NOANIM, false),
+    MT!(1, CT_PASSENGERS, 8, MCT_VALUABLES_GOLD_DIAMONDS, 0, CT_INVALID, SLOPE_S, NOANIM, NOANIM, false),
 
-        /* Food processing plant, tropic and arctic. CT_MAIZE or CT_WHEAT, CT_LIVESTOCK or CT_FRUIT */
-        MT!(8, MCT_GRAIN_WHEAT_MAIZE, 8, MCT_LIVESTOCK_FRUIT, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(8, MCT_GRAIN_WHEAT_MAIZE, 8, MCT_LIVESTOCK_FRUIT, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(8, MCT_GRAIN_WHEAT_MAIZE, 8, MCT_LIVESTOCK_FRUIT, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(8, MCT_GRAIN_WHEAT_MAIZE, 8, MCT_LIVESTOCK_FRUIT, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    /* Food processing plant, tropic and arctic. CT_MAIZE or CT_WHEAT, CT_LIVESTOCK or CT_FRUIT */
+    MT!(8, MCT_GRAIN_WHEAT_MAIZE, 8, MCT_LIVESTOCK_FRUIT, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(8, MCT_GRAIN_WHEAT_MAIZE, 8, MCT_LIVESTOCK_FRUIT, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(8, MCT_GRAIN_WHEAT_MAIZE, 8, MCT_LIVESTOCK_FRUIT, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(8, MCT_GRAIN_WHEAT_MAIZE, 8, MCT_LIVESTOCK_FRUIT, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
 
-        /* Paper mill */
-        MT!(0, CT_INVALID, 8, CT_WOOD, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 8, CT_WOOD, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 8, CT_WOOD, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 8, CT_WOOD, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 8, CT_WOOD, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 8, CT_WOOD, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 8, CT_WOOD, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 8, CT_WOOD, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    /* Paper mill */
+    MT!(0, CT_INVALID, 8, CT_WOOD, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 8, CT_WOOD, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 8, CT_WOOD, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 8, CT_WOOD, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 8, CT_WOOD, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 8, CT_WOOD, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 8, CT_WOOD, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 8, CT_WOOD, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
 
-        /* Gold mine */
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, true),
+    /* Gold mine */
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, true),
 
-        /* Bank Sub Arctic */
-        MT!(0, CT_INVALID, 8, MCT_VALUABLES_GOLD_DIAMONDS, 0, CT_INVALID, SLOPE_E, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 8, MCT_VALUABLES_GOLD_DIAMONDS, 0, CT_INVALID, SLOPE_S, NOANIM, NOANIM, false),
+    /* Bank Sub Arctic */
+    MT!(0, CT_INVALID, 8, MCT_VALUABLES_GOLD_DIAMONDS, 0, CT_INVALID, SLOPE_E, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 8, MCT_VALUABLES_GOLD_DIAMONDS, 0, CT_INVALID, SLOPE_S, NOANIM, NOANIM, false),
 
-        /* Diamond mine */
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    /* Diamond mine */
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
 
-        /* Iron ore Mine */
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    /* Iron ore Mine */
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
 
-        /* Fruit plantation */
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    /* Fruit plantation */
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
 
-        /* Rubber plantation */
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    /* Rubber plantation */
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
 
-        /* Water supply */
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    /* Water supply */
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
 
-        /* Water tower */
-        MT!(0, CT_INVALID, 8, CT_WATER, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    /* Water tower */
+    MT!(0, CT_INVALID, 8, CT_WATER, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
 
-        /* Factory (sub-tropical) */
-        MT!(8, CT_COPPER_ORE, 8, CT_RUBBER, 8, CT_WOOD, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(8, CT_COPPER_ORE, 8, CT_RUBBER, 8, CT_WOOD, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(8, CT_COPPER_ORE, 8, CT_RUBBER, 8, CT_WOOD, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(8, CT_COPPER_ORE, 8, CT_RUBBER, 8, CT_WOOD, SLOPE_STEEP, NOANIM, NOANIM, false),
+    /* Factory (sub-tropical) */
+    MT!(8, CT_COPPER_ORE, 8, CT_RUBBER, 8, CT_WOOD, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(8, CT_COPPER_ORE, 8, CT_RUBBER, 8, CT_WOOD, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(8, CT_COPPER_ORE, 8, CT_RUBBER, 8, CT_WOOD, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(8, CT_COPPER_ORE, 8, CT_RUBBER, 8, CT_WOOD, SLOPE_STEEP, NOANIM, NOANIM, false),
 
-        /* Lumber mill */
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    /* Lumber mill */
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
 
-        /* Candyfloss forest */
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, 130, NOANIM, false), // Chopping candyfloss
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, 129, false), // Growing candyfloss
+    /* Candyfloss forest */
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, 130, NOANIM, false), // Chopping candyfloss
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, 129, false), // Growing candyfloss
 
-        /* Sweet factory */
-        MT!(8, CT_COTTON_CANDY, 8, CT_TOFFEE, 8, CT_SUGAR, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(8, CT_COTTON_CANDY, 8, CT_TOFFEE, 8, CT_SUGAR, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(8, CT_COTTON_CANDY, 8, CT_TOFFEE, 8, CT_SUGAR, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(8, CT_COTTON_CANDY, 8, CT_TOFFEE, 8, CT_SUGAR, SLOPE_STEEP, NOANIM, NOANIM, false),
+    /* Sweet factory */
+    MT!(8, CT_COTTON_CANDY, 8, CT_TOFFEE, 8, CT_SUGAR, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(8, CT_COTTON_CANDY, 8, CT_TOFFEE, 8, CT_SUGAR, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(8, CT_COTTON_CANDY, 8, CT_TOFFEE, 8, CT_SUGAR, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(8, CT_COTTON_CANDY, 8, CT_TOFFEE, 8, CT_SUGAR, SLOPE_STEEP, NOANIM, NOANIM, false),
 
-        /* Battery farm */
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, 136, NOANIM, false), // Reaping batteries
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, 135, false), // Growing batteries
+    /* Battery farm */
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, 136, NOANIM, false), // Reaping batteries
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, 135, false), // Growing batteries
 
-        /* Cola wells */
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    /* Cola wells */
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
 
-        /* Toy shop */
-        MT!(0, CT_INVALID, 8, CT_TOYS, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 8, CT_TOYS, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 8, CT_TOYS, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 8, CT_TOYS, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    /* Toy shop */
+    MT!(0, CT_INVALID, 8, CT_TOYS, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 8, CT_TOYS, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 8, CT_TOYS, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 8, CT_TOYS, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
 
-        /* Toy factory */
-        MT!(8, CT_BATTERIES, 8, CT_PLASTIC, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(8, CT_BATTERIES, 8, CT_PLASTIC, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(8, CT_BATTERIES, 8, CT_PLASTIC, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(8, CT_BATTERIES, 8, CT_PLASTIC, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(8, CT_BATTERIES, 8, CT_PLASTIC, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(8, CT_BATTERIES, 8, CT_PLASTIC, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    /* Toy factory */
+    MT!(8, CT_BATTERIES, 8, CT_PLASTIC, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(8, CT_BATTERIES, 8, CT_PLASTIC, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(8, CT_BATTERIES, 8, CT_PLASTIC, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(8, CT_BATTERIES, 8, CT_PLASTIC, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(8, CT_BATTERIES, 8, CT_PLASTIC, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(8, CT_BATTERIES, 8, CT_PLASTIC, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
 
-        /* Plastic Fountain */
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    /* Plastic Fountain */
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
 
-        /* Fizzy drink factory */
-        MT!(8, CT_BUBBLES, 8, CT_COLA, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(8, CT_BUBBLES, 8, CT_COLA, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(8, CT_BUBBLES, 8, CT_COLA, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(8, CT_BUBBLES, 8, CT_COLA, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    /* Fizzy drink factory */
+    MT!(8, CT_BUBBLES, 8, CT_COLA, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(8, CT_BUBBLES, 8, CT_COLA, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(8, CT_BUBBLES, 8, CT_COLA, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(8, CT_BUBBLES, 8, CT_COLA, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
 
-        /* Bubble generator */
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    /* Bubble generator */
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
 
-        /* Toffee quarry */
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    /* Toffee quarry */
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
 
-        /* Sugar mine */
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-        MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
-    ]
-}
+    /* Sugar mine */
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+    MT!(0, CT_INVALID, 0, CT_INVALID, 0, CT_INVALID, SLOPE_STEEP, NOANIM, NOANIM, false),
+];
 
 #[cfg(test)]
 mod tests {

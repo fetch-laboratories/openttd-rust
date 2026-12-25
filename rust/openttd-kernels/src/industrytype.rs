@@ -15,7 +15,7 @@ use crate::newgrf_badge_type::BadgeID;
 use crate::newgrf_commons::StandardProps;
 use crate::services_assert::native_check;
 use crate::table::build_industry::{
-    ORIGIN_INDUSTRY_SPECS, OriginIndustrySpec, origin_industry_tile_specs,
+    ORIGIN_INDUSTRY_SPECS, ORIGIN_INDUSTRY_TILE_SPECS, OriginIndustrySpec, OriginIndustryTileSpec,
 };
 use std::collections::BTreeMap;
 use std::ffi::c_void;
@@ -664,9 +664,10 @@ pub(crate) fn reset(climate: crate::landscape_type::LandscapeType) {
     }
     // SAFETY: As above.
     let tiles = unsafe { &mut *TILES.get() };
-    let mut origin = origin_industry_tile_specs().into_iter();
-    for spec in tiles {
-        *spec = origin.next().unwrap_or(EMPTY_TILE);
+    for (gfx, spec) in tiles.iter_mut().enumerate() {
+        *spec = ORIGIN_INDUSTRY_TILE_SPECS
+            .get(gfx)
+            .map_or(EMPTY_TILE, OriginIndustryTileSpec::spec);
     }
     // Every `GRFFile`, and with it its override managers' file specs, is reset here.
     // SAFETY: As above.

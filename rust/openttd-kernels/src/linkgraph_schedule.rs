@@ -5,10 +5,10 @@
 //! Safety contract: every entry but the worker's holds the game-state mutex, which serializes
 //! the two queues. A queue borrow ends before any call outside this module. The worker's entry,
 //! [`run`], touches only its own job, through the job's members, and immutable tables. The
-//! table's pointers name the process-lifetime tables and pool members C++ binds, and each queued
-//! pointer names a live record, except between the
-//! `LGRS` chunk's load and its pointer fixing, which read and write the queues in place
-//! ([`instance`]) and leave reference numbers in them meanwhile.
+//! table's pointers name the process-lifetime tables and pool members C++ binds, and each
+//! queued pointer names a live record, except between the `LGRS` chunk's load and its pointer
+//! fixing, which read and write the queues in place ([`instance`]) and leave reference numbers
+//! in them meanwhile.
 use crate::framerate_type::{PerformanceElement, PerformanceMeasurer};
 use crate::game_state::GameState;
 use crate::linkgraph::{
@@ -150,9 +150,9 @@ fn spawn_thread(s: &Services, job: *mut Job) {
     }
 }
 
-/// `LinkGraphSchedule::Run`, on the worker or as [`spawn_thread`]'s fallback. The handlers' abort test comes first, so that a job `Clear`
-/// aborted reads nothing more; then the worker observes the cargo's classes and the map's
-/// dimensions and runs the handlers over its job.
+/// `LinkGraphSchedule::Run`, on the worker or as [`spawn_thread`]'s fallback. The handlers'
+/// abort test comes first, so that a job `Clear` aborted reads nothing more; then the worker
+/// observes the cargo's classes and the map's dimensions and runs the handlers over its job.
 #[expect(unsafe_code, reason = "runs the job's worker")]
 fn run(shared: &crate::services::Services, job: *mut Job) {
     if Job::is_job_aborted(job) {

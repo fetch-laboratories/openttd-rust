@@ -120,12 +120,12 @@ struct Pools {
 
 impl Pools {
     fn new() -> Self {
-        Self::with_shared(crate::test_tables::SHARED)
+        Self::with_shared(&crate::test_tables::SHARED)
     }
 
     /// The pools over the shared table `shared`, with [`SETTINGS`] as the game's settings.
     /// The tables are leaked, as the process-lifetime ones are.
-    fn with_shared(shared: crate::services::Services) -> Self {
+    fn with_shared(shared: &crate::services::Services) -> Self {
         let graph_pool = GraphPool::new(usize::from(LinkGraphID::End.base()));
         let graphs = leak(live::Services {
             pool: graph_pool.descriptor_slot(),
@@ -143,7 +143,7 @@ impl Pools {
                     linkgraph: leak(SETTINGS),
                     ..crate::settings_type::SettingAddresses::NULL
                 }),
-                ..shared
+                ..*shared
             }),
             ..Services::TEST_TABLE
         });
@@ -662,7 +662,7 @@ fn old_saves_take_station_locations_before_jobs_spawn() {
     let codec = TestCodec::new(SaveLoadVersion(190));
     // The worker reads the map's dimensions.
     crate::map_func::fixture::without_tiles(6, 1 << 12, true);
-    let pools = Pools::with_shared(crate::services::Services {
+    let pools = Pools::with_shared(&crate::services::Services {
         map: crate::map_func::fixture::statics(),
         ..crate::test_tables::SHARED
     });

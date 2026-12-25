@@ -216,7 +216,7 @@ impl LinkGraphJob {
     #[expect(unsafe_code, reason = "writes one member of a live job record")]
     pub(crate) fn set_thread(job: *mut Self, thread: JoinHandle<()>) {
         // SAFETY: The module's contract: a live job, whose worker never reads this member.
-        unsafe { *(&raw mut (*job).thread) = Some(thread) };
+        unsafe { (*job).thread = Some(thread) };
     }
 
     /// `LinkGraphJob::JoinThread`: join the calling thread with this job's thread if threading
@@ -224,7 +224,7 @@ impl LinkGraphJob {
     #[expect(unsafe_code, reason = "takes one member of a live job record")]
     pub(crate) fn join_thread(job: *mut Self) {
         // SAFETY: As in `set_thread`; the reference to the member ends before the join.
-        let thread = unsafe { (*(&raw mut (*job).thread)).take() };
+        let thread = unsafe { (*job).thread.take() };
         if let Some(thread) = thread {
             thread.join().expect("a worker that panics ends the game");
         }
@@ -943,6 +943,6 @@ mod tests {
         assert!(FINISHED.load(Ordering::Acquire));
         assert_eq!(JOB_POOL.num_items(), 0);
         assert_eq!(JOB_POOL.pool_size(), 0);
-        assert!(crate::services_assert::failures().is_empty());
+        assert_eq!(crate::services_assert::failure_count(), 0);
     }
 }

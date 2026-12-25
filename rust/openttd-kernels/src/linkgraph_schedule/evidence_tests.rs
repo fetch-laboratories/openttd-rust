@@ -110,7 +110,7 @@ fn observe_jobs() {
     let mut now = Vec::new();
     for job in JOB_POOL.iter() {
         // SAFETY: A live job; the worker touches neither member.
-        let (index, started) = unsafe { ((*job).index, (*(&raw const (*job).thread)).is_some()) };
+        let (index, started) = unsafe { ((*job).index, (*job).thread.is_some()) };
         now.push(SeenJob {
             index,
             graph: Job::link_graph_index(job),

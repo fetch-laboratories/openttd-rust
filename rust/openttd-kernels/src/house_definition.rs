@@ -27,7 +27,7 @@ use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_callbacks::HouseCallbackMasks;
 use crate::newgrf_internal::ChangeInfoResult;
 use crate::table::strings::{STR_NEWGRF_ERROR_INVALID_ID, STR_NEWGRF_ERROR_LIST_PROPERTY_TOO_LONG};
-use crate::table::town_land::original_house_specs;
+use crate::table::town_land::{ORIGINAL_HOUSE_SPECS, OriginalHouseSpec};
 use crate::timer_game_calendar::{CalendarTime, CalendarYear};
 use crate::town::resolver::ResolverServices;
 use crate::{newgrf_loading, override_manager};
@@ -616,7 +616,8 @@ pub(crate) fn reset(resolver: *const ResolverServices) {
     crate::town::resolver::reset_house_classes();
     // Copy default houses.
     // SAFETY: As above; the class reset does not reach the specs.
-    unsafe { crate::house::house_specs() }.edit(|specs| specs.extend(original_house_specs()));
+    unsafe { crate::house::house_specs() }
+        .edit(|specs| specs.extend(ORIGINAL_HOUSE_SPECS.iter().map(OriginalHouseSpec::spec)));
     // Reset any overrides that have been set.
     // SAFETY: The process-wide manager; no reference to it is live.
     unsafe {
