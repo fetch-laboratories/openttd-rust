@@ -5,9 +5,9 @@
 //! `GSTR` loads and saves the raw strings of `game_text.rs`. Each row loads into a local language
 //! that is added once it is complete, so what a broken file held before the fault stays.
 //!
-//! The `GSDT` table addresses this module's statics, the original's `_game_saveload_*` globals:
-//! the original resets only the version for each load, so the name and the settings carry
-//! from the load before when a header lacks them. The configuration is the record of
+//! The tables address this module's statics, the original's `_game_saveload_*` globals: the
+//! original resets only the version for each load, so the name, the settings, the line and the
+//! count of lines carry from before when a header lacks them. The configuration is the record of
 //! `game_config.rs`, reached through the pointer its slot hands out; each borrow of the
 //! record or a static ends before the codec, a script frame or a scanner lookup runs, as
 //! those reenter neither. Every access is serialized by the game-state mutex.
