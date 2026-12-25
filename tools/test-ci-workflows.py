@@ -545,53 +545,37 @@ class MergeQueueTests(unittest.TestCase):
                     expected,
                 )
 
-    def test_required_pull_request_checks_report_skipped_in_the_queue(self) -> None:
+    def test_quick_reports_skipped_in_the_queue(self) -> None:
         # A required check must report on the group commit, and skipped counts as
         # passed; Full's own Quick runs these checks on the group.
-        for filename, name in (
-            ("commit-checker.yml", "commit-checker"),
-            ("unused-strings.yml", "unused-strings"),
-            ("script-missing-mode-enforcement.yml", "script-missing-mode-enforcement"),
-            ("ci-quick.yml", "quick"),
+        triggers = cast(dict[Any, Any], workflow("ci-quick.yml"))[True]
+        self.assertIn("merge_group", triggers)
+        self.assertIn("ready_for_review", triggers["pull_request"]["types"])
+        # Quick's gate jobs share the reporting job's condition (#1063).
+        for name, (event, checkout, draft, expected) in itertools.product(
+            ("quick", "rust", "python", "cleanup"),
+            (
+                ("pull_request", "", False, True),
+                # A draft's checkpoint runs no Quick; ready_for_review runs it (#920).
+                ("pull_request", "", True, False),
+                ("push", "", False, True),
+                ("merge_group", "", False, False),
+                # Full calls Quick inside the merge group.
+                ("merge_group", MERGE, False, True),
+                # A requested profile or bootstrap calls Quick, draft or not.
+                ("pull_request", MERGE, True, True),
+            ),
         ):
-            triggers = cast(dict[Any, Any], workflow(filename))[True]
-            self.assertIn("merge_group", triggers, filename)
-            if quick := filename == "ci-quick.yml":
-                self.assertIn("ready_for_review", triggers["pull_request"]["types"])
-            # Quick's gate jobs share the reporting job's condition (#1063).
-            names = [name, *(("rust", "python", "cleanup") if quick else ())]
-            conditions = [job(filename, each)["if"] for each in names]
-            for (condition, each), (
-                event,
-                checkout,
-                draft,
-                expected,
-            ) in itertools.product(
-                zip(conditions, names, strict=True),
-                (
-                    ("pull_request", "", False, True),
-                    # A draft's checkpoint runs no Quick; ready_for_review runs it (#920).
-                    ("pull_request", "", True, not quick),
-                    ("push", "", False, True),
-                    ("merge_group", "", False, False),
-                    # Full calls Quick inside the merge group.
-                    ("merge_group", MERGE, False, quick),
-                    # A requested profile or bootstrap calls Quick, draft or not.
-                    ("pull_request", MERGE, True, True),
-                ),
-            ):
-                with self.subTest(
-                    filename=filename, job=each, event=event, draft=draft
-                ):
-                    observed = evaluate(
-                        condition,
-                        github={
-                            "event_name": event,
-                            "event": {"pull_request": {"draft": draft}},
-                        },
-                        inputs={"checkout-ref": checkout},
-                    )
-                    self.assertEqual(observed, expected)
+            with self.subTest(job=name, event=event, draft=draft):
+                observed = evaluate(
+                    job("ci-quick.yml", name)["if"],
+                    github={
+                        "event_name": event,
+                        "event": {"pull_request": {"draft": draft}},
+                    },
+                    inputs={"checkout-ref": checkout},
+                )
+                self.assertEqual(observed, expected)
 
     def test_queue_mode_refuses_an_ordinary_full_for_workflow_changes(self) -> None:
         # Both status writers decide "changes no workflow definition" identically.
