@@ -77,8 +77,7 @@ Root's first actions:
 Undispatched work orders ([team](team.md#ready-queue-and-pipelining)); open PRs are in the [checkpoint](#resume-checkpoint). Re-read each plan against current base before dispatch.
 
 Planned and reviewed, waiting on nothing but a slot, in this order. No reviewer has read their last corrections: name them to the PR's behaviour reviewer.
-1. **#1400's random streams** (about 3,400), before #1437 PR 2, which edits the shared table and 27 of the same test files.
-2. **#1399 PR 1** (console, debug output, NewGRF profiler; about 4,550).
+1. **#1399 PR 1** (console, debug output, NewGRF profiler; about 4,550).
 
 Planned and reviewed, waiting on a port that is open:
 1. **#1437 PR 2** (the last pool services and `_current_company`; about 4,200 lines over 115 Rust files), once PR 1 and #1400's random streams have merged, in a gap between simulation ports. Phase 2 cannot exit without it. No reviewer has read its last corrections.
@@ -121,7 +120,7 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 ### Open ports
 
-An agent holds each; the PR's status comment has its state. Six ports and the stocktake's profile fill the seven [slots](team.md#slots).
+An agent holds each; the PR's status comment has its state. They fill the seven [slots](team.md#slots).
 
 | Port | Waits on |
 | --- | --- |
@@ -131,11 +130,12 @@ An agent holds each; the PR's status comment has its state. Six ports and the st
 | #1397 PR 1 (language compiler) | Nothing |
 | #1395 PR 2 (blitters) | Nothing |
 | #1347 PR 2 (signatures, plugins, town data) | Nothing |
+| #1400's random streams | Nothing; before #1437 PR 2 |
 
 | Work | State | Next action |
 | --- | --- | --- |
 | Platform cadence | Passed at merge 337 (run 51717546438) | Running at merge 345; next at merge 355 ([every 10th](root-workflow.md#cadences)) |
-| Speed set & stocktake | Stocktake counts at merge 345; its profile runs in `.local/worktrees/root-stocktake-345` | Next stocktake after merge 357 |
+| Speed set & stocktake | Stocktake counts at merge 345; its profile was stopped at one of six scenarios, starved by the ports' builds | Profile in halves from `.local/worktrees/root-stocktake-345` when the build slots are quiet; the reference counts need two new runs. Next stocktake after merge 357 |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes):
 - Speed & stocktake: `.local/worktrees/root-stocktake-345`, `.local/stocktake-311/`, `.local/stocktake-299/`, `.local/stocktake-287/`, `.local/stocktake-275/`, `.local/stocktake-263/`, `.local/worktrees/root-stocktake-255`, `.local/stocktake-255/`, `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`, `.local/integration-records/`.
