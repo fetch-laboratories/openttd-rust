@@ -167,6 +167,13 @@ pub(crate) unsafe fn langpack<'a>() -> &'a LoadedLanguagePack {
     unsafe { &*LANGPACK.get() }
 }
 
+/// `_current_text_dir`.
+#[expect(unsafe_code, reason = "a load of the static")]
+pub(crate) fn current_text_dir() -> TextDirection {
+    // SAFETY: The module's contract.
+    unsafe { *CURRENT_TEXT_DIR.get() }
+}
+
 /// The ISO code of a valid header.
 pub(crate) fn isocode(header: &LanguagePackHeader) -> &CStr {
     CStr::from_bytes_until_nul(&header.isocode).expect("IsValid checks the ISO code's end")
@@ -523,7 +530,8 @@ pub unsafe extern "C" fn openttd_rust_get_current_locale(
 #[cfg(test)]
 pub(crate) mod testing {
     use super::{
-        ByteSpan, CURRENT_LANGUAGE, LANGPACK, LanguageMetadata, NO_HEADER, NativeVec, TAB_SIZE,
+        ByteSpan, CURRENT_LANGUAGE, CURRENT_TEXT_DIR, LANGPACK, LanguageMetadata, NO_HEADER,
+        NativeVec, TAB_SIZE, TextDirection,
     };
     use crate::control_codes::SCC_NUM;
     use crate::strings_type::StringID;
@@ -558,6 +566,16 @@ pub(crate) mod testing {
             text.extend(code(SCC_NUM));
         }
         (id, text)
+    }
+
+    /// Make right-to-left the direction of the current language.
+    #[expect(
+        unsafe_code,
+        reason = "a store to the static of the test's own process"
+    )]
+    pub(crate) fn set_right_to_left() {
+        // SAFETY: Each test has its own process.
+        unsafe { *CURRENT_TEXT_DIR.get() = TextDirection::TD_RTL };
     }
 
     /// The bytes of a control code.

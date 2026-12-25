@@ -51,7 +51,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.ask_survey = []() noexcept { ShowNetworkAskSurvey(); },
 		.autosave_frequency = [](bool reset) noexcept { ChangeAutosaveFrequency(reset); },
 		.check_caches = []() noexcept { CheckCaches(); },
-		.check_glyphs = []() noexcept { CheckForMissingGlyphs(); },
 		.fix_title_zoom = []() noexcept { FixTitleGameZoom(); },
 		.generate_id = []() noexcept { GenerateSavegameId(); },
 		.get_save_load_error_message = [](OpenTTDRustStringSink sink, void *target) noexcept { EncodedString message = GetSaveLoadErrorMessage(); std::string_view bytes = RustEncodedBytes(message); sink(target, reinterpret_cast<const uint8_t *>(bytes.data()), bytes.size()); },

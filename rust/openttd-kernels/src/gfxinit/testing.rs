@@ -3,9 +3,12 @@
 //! scan: it records its calls, and every call no test expects is unreachable.
 
 use super::{ServiceSlot, Services};
+use crate::blitter::{BlitterKind, openttd_rust_blitter_bind};
+use crate::gfx_type::{FontSize, font_size_to_name};
 use crate::services::ByteSpan;
 use crate::settings_type::settings_client;
 use crate::test_kit::leak;
+use crate::zoom_type::ZoomLevel;
 use std::sync::Mutex;
 
 /// The calls so far, each as its name and argument.
@@ -37,7 +40,6 @@ macro_rules! recorded {
     };
 }
 recorded!(
-    clear_font_caches,
     clear_system_sprites,
     network_after_newgrf_scan,
     reinit_all_windows
@@ -49,8 +51,8 @@ extern "C" fn queue_real_change_blitter(name: ByteSpan) {
 extern "C" fn show_info(message: ByteSpan) {
     record(format!("info {}", text(message)));
 }
-extern "C" fn no_font_aa() -> u8 {
-    0
+extern "C" fn reset_layout_cache(fs: FontSize) {
+    record(format!("reset layout {}", font_size_to_name(fs)));
 }
 /// The answer of an operating system without a comparison of its own.
 extern "C" fn os_string_compare(_: ByteSpan, _: ByteSpan) -> i32 {
@@ -67,16 +69,22 @@ extern "C" fn grf() -> *const crate::newgrf_loading::Services {
 /// The table with the recording entries.
 pub(crate) fn table() -> Services {
     Services {
-        clear_font_caches,
         clear_system_sprites,
-        font_aa_state: no_font_aa,
+        font_zoom: &raw const FONT_ZOOM,
+        gui_scale: &raw const GUI_SCALE,
         network_after_newgrf_scan,
         queue_real_change_blitter,
         reinit_all_windows,
+        reset_layout_cache,
         show_info,
         ..Services::TEST_TABLE
     }
 }
+
+/// `_font_zoom` at an interface scale of 100.
+static FONT_ZOOM: ZoomLevel = ZoomLevel::Normal;
+/// `_gui_scale`.
+static GUI_SCALE: i32 = 100;
 
 /// Bind `services` for the test's process, over a loader's table that `edit` completes and a
 /// shared table with `shared`'s entries. The default palette is the Windows one.
@@ -106,4 +114,29 @@ pub(crate) fn install(
 /// [`install`] of the recording table alone.
 pub(crate) fn install_default() {
     install(&table(), &crate::test_tables::SHARED, |_| {});
+}
+
+extern "C" fn has_anim_buffer() -> u8 {
+    1
+}
+/// Make the blitter the current one.
+#[expect(unsafe_code, reason = "the registry's export over a live name")]
+pub(crate) fn select(name: &str) {
+    // SAFETY: The name lives for the call.
+    let kind =
+        unsafe { crate::blitter::openttd_rust_blitter_select(ByteSpan::of(name.as_bytes())) };
+    assert_ne!(kind, BlitterKind::INVALID, "{name}");
+}
+
+/// Bind a build of the blitters with or without the optional ones.
+#[expect(unsafe_code, reason = "binds a leaked table")]
+pub(crate) fn bind_blitters(with_opengl: bool, with_sse: bool) {
+    let services = leak(crate::blitter::Services {
+        has_anim_buffer,
+        with_opengl,
+        with_sse,
+        ..crate::blitter::Services::TEST_TABLE
+    });
+    // SAFETY: The table is leaked.
+    unsafe { openttd_rust_blitter_bind(services) };
 }

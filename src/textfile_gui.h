@@ -19,7 +19,7 @@
 std::optional<std::string> GetTextfile(TextfileType type, Subdirectory dir, std::string_view filename);
 
 /** Window for displaying a textfile */
-struct TextfileWindow : public Window, MissingGlyphSearcher {
+struct TextfileWindow : public Window {
 	TextfileType file_type{}; ///< Type of textfile to view.
 	Scrollbar *vscroll = nullptr; ///< Vertical scrollbar.
 	Scrollbar *hscroll = nullptr; ///< Horizontal scrollbar.
@@ -35,11 +35,6 @@ struct TextfileWindow : public Window, MissingGlyphSearcher {
 	void OnRealtimeTick(uint delta_ms) override;
 	void OnScrollbarScroll(WidgetID widget) override;
 
-	void Reset() override;
-	FontSize DefaultSize() override;
-	std::optional<std::string_view> NextString() override;
-	bool Monospace() override;
-	void SetFontNames(FontCacheSettings *settings, std::string_view font_name, const void *os_data) override;
 	void ScrollToLine(size_t line);
 	bool IsTextWrapped() const;
 
@@ -104,7 +99,6 @@ protected:
 	void NavigateHistory(int delta);
 
 private:
-	uint search_iterator = 0; ///< Iterator for the font check search.
 	int max_width = 0; ///< Maximum length of unwrapped text line.
 	size_t num_lines = 0; ///< Number of lines of text, taking account of wrapping.
 

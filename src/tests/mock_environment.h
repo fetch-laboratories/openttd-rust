@@ -10,7 +10,7 @@
 #ifndef MOCK_ENVIRONMENT_H
 #define MOCK_ENVIRONMENT_H
 
-#include "mock_fontcache.h"
+#include "../fontcache.h"
 #include "mock_spritecache.h"
 
 /** Singleton class to set up the mock environment once. */
@@ -31,8 +31,8 @@ private:
 		/* Mock SpriteCache initialization is needed for some widget generators. */
 		MockGfxLoadSprites();
 
-		/* Mock FontCache initialization is needed for some NWidgetParts. */
-		MockFontCache::InitializeFontCaches();
+		/* The sprite fonts are needed for some NWidgetParts. */
+		FontCache::LoadFontCaches({});
 	}
 };
 

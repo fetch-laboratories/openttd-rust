@@ -5,22 +5,16 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file font_unix.h Functions related to detecting/finding the right font. */
+//! Test-only: a font setting.
 
-#ifndef FONT_UNIX_H
-#define FONT_UNIX_H
+use super::fcsettings;
 
-#ifdef WITH_FONTCONFIG
-
-#include "../../fontcache.h"
-
-#include <ft2build.h>
-#include FT_FREETYPE_H
-
-FT_Error GetFontByFaceName(std::string_view font_name, FT_Face *face);
-
-bool FontConfigFindFallbackFont(FontCacheSettings *settings, const std::string &language_isocode, MissingGlyphSearcher *callback);
-
-#endif /* WITH_FONTCONFIG */
-
-#endif /* FONT_UNIX_H */
+/// `_fcsettings.global_aa = true`.
+#[expect(
+    unsafe_code,
+    reason = "a store to the static of the test's own process"
+)]
+pub(crate) fn set_global_aa() {
+    // SAFETY: Each test has its own process.
+    unsafe { (*fcsettings()).global_aa = true };
+}

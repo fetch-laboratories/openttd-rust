@@ -7,9 +7,10 @@
 //! sprite file. Each access to `_cur_gps` is a field-sized load or store that ends with its
 //! statement, so no borrow of it lives across a leaf.
 use crate::debug::grf_msg;
+use crate::fontcache::spritefontcache::set_unicode_glyph;
 use crate::gfx_type::FontSize;
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
-use crate::newgrf_loading::{Services, cur_gps};
+use crate::newgrf_loading::cur_gps;
 use crate::sprite_file_type::SpriteFileRef;
 use crate::spritecache::load_next_sprite;
 
@@ -18,10 +19,7 @@ use crate::spritecache::load_next_sprite;
     unsafe_code,
     reason = "the fields of `_cur_gps` (the module's contract)"
 )]
-pub(crate) fn load_font_glyph(
-    s: &Services,
-    buf: &mut ByteReader,
-) -> Result<(), OTTDByteReaderSignal> {
+pub(crate) fn load_font_glyph(buf: &mut ByteReader) -> Result<(), OTTDByteReaderSignal> {
     // <12> <num_def> <font_size> <num_char> <base_char>
     //
     // B num_def      Number of definitions
@@ -57,7 +55,7 @@ pub(crate) fn load_font_glyph(
             if size < FontSize::FS_END {
                 // SAFETY: The module's contract; each access ends with its statement.
                 let spriteid = unsafe { (*gps).spriteid };
-                (s.set_unicode_glyph)(size, u32::from(base_char).wrapping_add(c), spriteid);
+                set_unicode_glyph(size, u32::from(base_char).wrapping_add(c), spriteid);
             }
             // SAFETY: As above.
             let (load_index, file, nfo_line) = unsafe {

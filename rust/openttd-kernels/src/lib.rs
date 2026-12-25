@@ -109,7 +109,14 @@ mod flatset_type;
 mod fleet;
 mod fmt;
 mod follow_track;
+#[cfg(feature = "fontconfig")]
+mod font_unix;
+mod fontcache;
+#[cfg(feature = "fontconfig")]
+mod fontconfig;
 mod framerate_type;
+#[cfg(feature = "freetype")]
+mod freetype;
 mod game;
 mod game_config;
 mod game_info;
@@ -122,6 +129,7 @@ mod genland;
 mod genworld;
 
 mod geometry_type;
+mod gfx_func;
 pub mod gfx_type;
 mod gfxinit;
 mod goal_base;

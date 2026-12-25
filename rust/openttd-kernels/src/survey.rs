@@ -14,6 +14,8 @@
 
 use crate::company::CompanyRef;
 use crate::company_base::CompanyInfrastructure;
+use crate::fontcache::get_font_name;
+use crate::gfx_type::FontSize;
 use crate::json::Value;
 use crate::math::{ceil, ceil_div};
 use crate::newgrf_config::{GRFConfig, GRFConfigFlag, GRFPalette, GRFStatus};
@@ -66,6 +68,18 @@ fn script_name(info: *const Info) -> Value {
     let mut name = unsafe { &(*info).name }.to_vec();
     name.extend_from_slice(format!(".{version}").as_bytes());
     Value::String(name)
+}
+
+/// `SurveyFont`: convert font information to JSON.
+fn survey_font(survey: &mut Value) {
+    for (key, fs) in [
+        ("small", FontSize::FS_SMALL),
+        ("medium", FontSize::FS_NORMAL),
+        ("large", FontSize::FS_LARGE),
+        ("mono", FontSize::FS_MONO),
+    ] {
+        survey.set(key, Value::String(get_font_name(fs)));
+    }
 }
 
 /// `SurveyCompanies`: convert company information to JSON.
@@ -263,6 +277,17 @@ pub unsafe extern "C" fn openttd_rust_survey_companies(
 ) {
     // SAFETY: The module's contract.
     survey_companies(unsafe { &mut *survey }, services);
+}
+
+/// `SurveyFont`.
+///
+/// # Safety
+/// The module's contract.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export over a live value")]
+pub unsafe extern "C" fn openttd_rust_survey_font(survey: *mut Value) {
+    // SAFETY: The module's contract.
+    survey_font(unsafe { &mut *survey });
 }
 
 /// `SurveyGameScript`.

@@ -25,7 +25,7 @@ use crate::engine_type::EngineMiscFlag;
 use crate::fileio_func::fio_check_file_exists;
 use crate::fileio_type::Subdirectory;
 use crate::game_state::GameState;
-use crate::gfx_type::{FontSize, SpriteID};
+use crate::gfx_type::SpriteID;
 use crate::industrytype::NativeVec;
 use crate::landscape_type::LandscapeTypes;
 use crate::livery::LiveryScheme;
@@ -103,7 +103,6 @@ crate::abi::layouts! {
     "OpenTTDGrfLoadingServices" ["grf_loading"] => Services {
         engine, engines, finance,
         generic, houses, objects, stations, types,
-        set_unicode_glyph,
         game_loop_pause, update_newgrf_scan_status, user_error,
         display_opt, set_display_opt,
         add_badge_classes_to_configuration,
@@ -344,9 +343,6 @@ pub struct Services {
     pub(crate) stations: *const crate::station_definitions::Services,
     /// The type registry's table.
     pub(crate) types: *const crate::type_registry::Services,
-
-    /// `SetUnicodeGlyph(size, key, sprite)` (`fontcache/spritefontcache.cpp`).
-    pub(crate) set_unicode_glyph: extern "C" fn(FontSize, u32, SpriteID),
 
     /// `VideoDriver::GetInstance()->GameLoopPause()` (`video/video_driver.cpp`).
     game_loop_pause: extern "C" fn(),
@@ -2370,7 +2366,7 @@ fn invoke_grf_action_handler(
             crate::newgrf_act11::skip_act11(buf)
         }
         (0x11, G::GLS_INIT | G::GLS_ACTIVATION) => crate::newgrf_act11::grf_sound(s, buf),
-        (0x12, G::GLS_ACTIVATION) => crate::newgrf_act12::load_font_glyph(s, buf),
+        (0x12, G::GLS_ACTIVATION) => crate::newgrf_act12::load_font_glyph(buf),
         (
             0x12,
             G::GLS_FILESCAN | G::GLS_SAFETYSCAN | G::GLS_LABELSCAN | G::GLS_INIT | G::GLS_RESERVE,
@@ -3255,8 +3251,6 @@ pub(crate) const TEST_TABLE: Services = Services {
     objects: std::ptr::null(),
     stations: std::ptr::null(),
     types: std::ptr::null(),
-
-    set_unicode_glyph: crate::test_tables::unreachable3,
 
     game_loop_pause: crate::test_tables::unreachable0,
     update_newgrf_scan_status: crate::test_tables::unreachable3,

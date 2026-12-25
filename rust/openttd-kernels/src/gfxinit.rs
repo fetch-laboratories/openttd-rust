@@ -21,8 +21,10 @@ use crate::base_media_sounds::SoundsSet;
 use crate::blitter::{BlitterKind, blitter_of, get_blitter_factory, get_current_blitter};
 use crate::debug::{Bytes, debug, format};
 use crate::fileio_type::Subdirectory;
+use crate::fontcache::spritefontcache::initialize_unicode_glyph_map;
+use crate::fontcache::{clear_font_caches, get_font_aa_state};
 use crate::game_state::{GameState, ServiceSlot};
-use crate::gfx_type::{PaletteType, SpriteID, Support8bpp};
+use crate::gfx_type::{FontSize, FontSizes, PaletteType, SpriteID, Support8bpp};
 use crate::industrytype::NativeVec;
 use crate::landscape_type::LandscapeType;
 use crate::newgrf_config::{
@@ -53,18 +55,14 @@ crate::abi::service_table! {
         pub after_blitter_change: extern "C" fn() -> u8,
         /// `_blitter_autodetected`: was the blitter autodetected or specified by the user?
         pub blitter_autodetected: *const bool,
-        /// `FontCache::ClearFontCaches(FONTSIZES_ALL)`.
-        pub clear_font_caches: extern "C" fn(),
         /// `VideoDriver::GetInstance()->ClearSystemSprites()`.
         pub clear_system_sprites: extern "C" fn(),
-        /// `GetFontAAState`.
-        pub font_aa_state: extern "C" fn() -> u8,
         /// `_font_zoom`: sprite font zoom level (not clamped).
         pub font_zoom: *const ZoomLevel,
         /// The `NewGRF` loader's table, whose sprite file calls this module shares.
         pub grf: extern "C" fn() -> *const crate::newgrf_loading::Services,
-        /// `InitializeUnicodeGlyphMap`.
-        pub init_unicode_glyph_map: extern "C" fn(),
+        /// `_gui_scale`: GUI scale, 100 is 100%.
+        pub gui_scale: *const i32,
         /// `NetworkAfterNewGRFScan`.
         pub network_after_newgrf_scan: extern "C" fn(),
         /// `VideoDriver::GetInstance()->QueueOnMainThread` of
@@ -72,6 +70,8 @@ crate::abi::service_table! {
         pub queue_real_change_blitter: extern "C" fn(ByteSpan),
         /// `ReInitAllWindows(false)`.
         pub reinit_all_windows: extern "C" fn(),
+        /// `Layouter::ResetFontCache`.
+        pub reset_layout_cache: extern "C" fn(FontSize),
         /// `BlitterFactory::SelectBlitter(name) != nullptr`, which also makes the C++ object that
         /// forwards to the blitter.
         pub select_blitter: extern "C" fn(ByteSpan) -> u8,
@@ -341,7 +341,7 @@ fn load_sprite_tables() {
     }
 
     // Initialize the unicode to sprite mapping table
-    (services().init_unicode_glyph_map)();
+    initialize_unicode_glyph_map();
 
     // Load the base and extra NewGRF with OTTD required graphics as first NewGRF.
     // However, we do not want it to show up in the list of used NewGRFs,
@@ -387,7 +387,7 @@ fn current_blitter() -> BlitterKind {
 
 /// Clear caches that might have sprites for another blitter.
 fn clear_caches() {
-    (services().clear_font_caches)();
+    clear_font_caches(FontSizes::ALL);
     gfx_clear_sprite_cache();
     (services().reinit_all_windows)();
 }
@@ -501,7 +501,7 @@ fn get_depth_wanted_by_grf() -> u8 {
         }
     }
     // We need a 32bpp blitter for font anti-alias.
-    if (services().font_aa_state)() != 0 {
+    if get_font_aa_state() {
         depth_wanted_by_grf = 32;
     }
     depth_wanted_by_grf
@@ -605,7 +605,7 @@ pub(crate) fn gfx_load_sprites() {
 
     switch_new_grf_blitter();
     (s.clear_system_sprites)();
-    (s.clear_font_caches)();
+    clear_font_caches(FontSizes::ALL);
     gfx_init_sprite_mem();
     load_sprite_tables();
     gfx_init_palettes();
