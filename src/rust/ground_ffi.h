@@ -57,8 +57,5 @@ struct OpenTTDWaterGroundServices {
 	OpenTTDWaterRegions *(*water_regions)() noexcept OPENTTD_SERVICE_DEFAULT(water_regions);
 };
 const OpenTTDWaterGroundServices &GetRustWaterGroundServices() noexcept;
-extern "C" {
-void openttd_rust_water_tile_loop(uint32_t, const OpenTTDWaterGroundServices *, const OpenTTDSharedServices *);
-}
 extern "C" void openttd_rust_clear_square(uint32_t, const OpenTTDSharedServices *);
 #endif /* RUST_GROUND_FFI_H */

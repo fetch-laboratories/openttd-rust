@@ -746,13 +746,6 @@ pub(crate) fn tile_loop_water_at(c: &Flood<'_>, tile: TileIndex) {
     tile_loop_water(c, tile, tile_type, ambient);
 }
 
-/// `TileLoop_Water` for the native facade.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_water_tile_loop(tile: u32, w: &WaterServices, s: &Services) {
-    tile_loop_water_at(&Flood::new(&World::new(s), w), TileIndex::from_base(tile));
-}
-
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDWaterGroundServices" ["landscape"] => WaterServices {

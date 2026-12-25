@@ -23,10 +23,6 @@ enum FloodingBehaviour : uint8_t {
 	FLOOD_DRYUP,   ///< The tile drys up if it is not constantly flooded from neighboured tiles.
 };
 
-void TileLoop_Water(uint32_t tile) noexcept;
-inline void TileLoop_Water(TileIndex tile) noexcept { TileLoop_Water(tile.base()); }
-
-
 void DrawShipDepotSprite(int x, int y, Axis axis, DepotPart part);
 void DrawWaterClassGround(const struct TileInfo *ti);
 void DrawShoreTile(Slope tileh);

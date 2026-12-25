@@ -241,7 +241,7 @@ static void GetTileDesc_Object(TileIndex tile, TileDesc &td)
 	}
 }
 
-static void TileLoop_Object(uint32_t tile_index) noexcept
+[[maybe_unused]] static void TileLoop_Object(uint32_t tile_index) noexcept
 {
 	openttd_rust_object_tile_loop(&GetRustObjectServices(), tile_index);
 }
@@ -262,7 +262,7 @@ static bool ClickTile_Object(TileIndex tile)
  */
 
 
-static void ChangeTileOwner_Object(TileIndex tile, Owner old_owner, Owner new_owner)
+[[maybe_unused]] static void ChangeTileOwner_Object(TileIndex tile, Owner old_owner, Owner new_owner)
 {
 	/* The shared Rust dispatcher owns object ownership changes. */
 	ChangeTileOwner(tile, old_owner, new_owner);
@@ -284,16 +284,10 @@ static void ChangeTileOwner_Object(TileIndex tile, Owner old_owner, Owner new_ow
 
 extern const TileTypeProcs _tile_type_object_procs = {
 	DrawTile_Object,             // draw_tile_proc
-	nullptr, // Rust movement owner dispatches directly.
 	AddAcceptedCargo_Object,     // add_accepted_cargo_proc
 	GetTileDesc_Object,          // get_tile_desc_proc
-	nullptr, // Rust movement owner dispatches directly.
 	ClickTile_Object,            // click_tile_proc
-	TileLoop_Object,             // tile_loop_proc
-	ChangeTileOwner_Object,      // change_tile_owner_proc
 	AddProducedCargo_Object,     // add_produced_cargo_proc
-	nullptr,                        // vehicle_enter_tile_proc
-	nullptr, // Rust movement owner dispatches directly.
 };
 
 const OpenTTDObjectServices &GetRustObjectServices() noexcept

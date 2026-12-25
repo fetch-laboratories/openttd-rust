@@ -61,19 +61,6 @@ struct TileDesc {
 typedef void DrawTileProc(TileInfo *ti);
 
 /**
- * Tile callback function signature for obtaining the world \c Z coordinate of a given
- * point of a tile.
- *
- * @param tile The queries tile for the Z coordinate.
- * @param x World X coordinate in tile "units".
- * @param y World Y coordinate in tile "units".
- * @param ground_vehicle Whether to get the Z coordinate of the ground vehicle, or the ground.
- * @return World Z coordinate at tile ground (vehicle) level, including slopes and foundations.
- * @see GetSlopePixelZ
- */
-typedef int GetSlopeZProc(TileIndex tile, uint x, uint y, bool ground_vehicle);
-
-/**
  * Tile callback function signature for obtaining cargo acceptance of a tile
  * @param tile            Tile queried for its accepted cargo
  * @param acceptance      Storage destination of the cargo acceptance in 1/8
@@ -89,33 +76,12 @@ typedef void AddAcceptedCargoProc(TileIndex tile, CargoArray &acceptance, CargoT
 typedef void GetTileDescProc(TileIndex tile, TileDesc &td);
 
 /**
- * Tile callback function signature for getting the possible tracks
- * that can be taken on a given tile by a given transport.
- *
- * The return value contains the existing trackdirs and signal states.
- *
- * see track_func.h for usage of TrackStatus.
- *
- * @param tile     the tile to get the track status from
- * @param mode     the mode of transportation
- * @param sub_mode used to differentiate between different kinds within the mode
- * @return the track status information
- */
-typedef TrackStatus GetTileTrackStatusProc(TileIndex tile, TransportType mode, uint sub_mode, DiagDirection side);
-
-/**
  * Tile callback function signature for obtaining the produced cargo of a tile.
  * @param tile      Tile being queried
  * @param produced  Destination array for produced cargo
  */
 typedef void AddProducedCargoProc(TileIndex tile, CargoArray &produced);
 typedef bool ClickTileProc(TileIndex tile);
-/** Scalar native ABI also called directly by the Rust scheduler. */
-using TileLoopProc = void(uint32_t tile) noexcept;
-typedef void ChangeTileOwnerProc(TileIndex tile, Owner old_owner, Owner new_owner);
-
-typedef VehicleEnterTileStates VehicleEnterTileProc(Vehicle *v, TileIndex tile, int x, int y);
-typedef Foundation GetFoundationProc(TileIndex tile, Slope tileh);
 
 /**
  * Set of callback functions for performing tile operations of a given tile type.
@@ -123,16 +89,10 @@ typedef Foundation GetFoundationProc(TileIndex tile, Slope tileh);
  */
 struct TileTypeProcs {
 	DrawTileProc *draw_tile_proc;                  ///< Called to render the tile and its contents to the screen
-	GetSlopeZProc *get_slope_z_proc;
 	AddAcceptedCargoProc *add_accepted_cargo_proc; ///< Adds accepted cargo of the tile to cargo array supplied as parameter
 	GetTileDescProc *get_tile_desc_proc;           ///< Get a description of a tile (for the 'land area information' tool)
-	GetTileTrackStatusProc *get_tile_track_status_proc; ///< Get available tracks and status of a tile
 	ClickTileProc *click_tile_proc;                ///< Called when tile is clicked
-	TileLoopProc *tile_loop_proc;
-	ChangeTileOwnerProc *change_tile_owner_proc;
 	AddProducedCargoProc *add_produced_cargo_proc; ///< Adds produced cargo of the tile to cargo array supplied as parameter
-	VehicleEnterTileProc *vehicle_enter_tile_proc; ///< Called when a vehicle enters a tile
-	GetFoundationProc *get_foundation_proc;
 };
 
 extern const TileTypeProcs * const _tile_type_procs[16];
