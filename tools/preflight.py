@@ -61,7 +61,6 @@ WINDOWS = "Type-check changed platform code for Windows"
 # (checkouts, setup-uv) are skipped too: they only prepare the runner.
 SKIPPED = {
     "Install pinned Rust compiler": "rustup installs the pinned toolchain on use",
-    "Install nested collection probe dependency": "installs valgrind with apt",
     "Check every introduced commit against captured base": (
         f"preflight runs the same pinned checker as {COMMITS!r}"
     ),
