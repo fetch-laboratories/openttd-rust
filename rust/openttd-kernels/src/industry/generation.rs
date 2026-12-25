@@ -327,6 +327,7 @@ mod tests {
     };
     use crate::random_func::testing::GAME;
     use crate::tile_type::{TileIndex, TileType};
+    use crate::town_type::TownID;
     use std::cell::{Cell, RefCell};
 
     use std::ptr;
@@ -487,6 +488,7 @@ mod tests {
         RESTORED_COMPANIES.with_borrow_mut(Vec::clear);
         let towns = crate::town::record::fixture::TestTowns::new();
         towns.add_at(0, |_| ());
+        crate::town::spatial::insert(shared, TownID::from_base(0));
         let _industries = crate::industry::record::fixture::TestIndustries::new();
         crate::window_func::testing::take();
         crate::news_func::testing::take();
@@ -595,6 +597,7 @@ mod tests {
         install_two_types();
         let towns = crate::town::record::fixture::TestTowns::new();
         let town = towns.add_at(0, |_| ());
+        crate::town::spatial::insert(shared, TownID::from_base(0));
         // The cancelling calls, then the industries, the draws for their types, and the calls.
         for (cancel, created, types, calls) in [
             ((1, 0), 0, 0, (1, 0)),

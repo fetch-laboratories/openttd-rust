@@ -1,0 +1,43 @@
+[
+  {
+    "kind": "growth",
+    "added": {
+      "rust/expanded.rs | _interactive_random": 1,
+      "rust/expanded.rs | _random": 1,
+      "rust/expanded.rs | openttd_rust_randomizer_next": 1,
+      "rust/expanded.rs | openttd_rust_set_random_seed": 1
+    },
+    "counter": "exports",
+    "existing_alternatives": "C++ keeping both streams behind the six service tables this PR empties of them; a C++ reference bound to an exported function, which needs dynamic initialisation and gives up the constant address of _random.",
+    "reason": "Both random streams are Rust statics that C++ reads and draws from in place under their original names, with Randomizer::Next and SetRandomSeed behind the inline functions of random_func.hpp.",
+    "retirement_condition": "When no C++ window, video driver, platform main file or console draws from, seeds or reads a stream.",
+    "retiring_owner": "#1448 (C++ windows, video driver and main files); #730 (the desync lines that read _random.state)"
+  },
+  {
+    "kind": "growth",
+    "added": {
+      "rust/expanded.rs | openttd_rust_random_bytes_with_fallback": 1
+    },
+    "counter": "exports",
+    "existing_alternatives": "A C++ copy of RandomBytesWithFallback beside the Rust one that authentication uses.",
+    "reason": "X25519SecretKey::CreateRandom and GenerateUid still call RandomBytesWithFallback from C++.",
+    "retirement_condition": "When X25519SecretKey::CreateRandom and GenerateUid are Rust.",
+    "retiring_owner": "#730 (X25519SecretKey::CreateRandom); #1400 PR 2 (GenerateUid)"
+  },
+  {
+    "kind": "growth",
+    "added": {
+      "abi-table-auth.h": 12,
+      "abi-table-company_identity.h": 17,
+      "abi-table-engine.h": 13,
+      "abi-table-network_frame.h": 34,
+      "abi-table-town_founding.h": 25,
+      "abi-table-vehicle_build.h": 12
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "The hand-written C++ declarations of the same tables, which these replace: a second field list beside Rust's.",
+    "reason": "The generated declarations of the six service tables this PR takes members from, which service_table! writes as the code standards ask.",
+    "retirement_condition": "Each when the last C++ callback it holds is Rust.",
+    "retiring_owner": "#730 (authentication, network frame, the company admin update); #1448 (the engine, vehicle build, founding and company identity callbacks into windows)"
+  }
+]

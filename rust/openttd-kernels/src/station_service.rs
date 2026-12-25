@@ -785,9 +785,7 @@ unsafe fn update_station_waiting(
     let flows = GoodsEntry::flows(ge);
     // SAFETY: The goods entry's flows, null or live, which the draw does not change.
     let next = unsafe {
-        crate::station_base::goods_get_via_source(flows, index, |limit| {
-            random_func::random_range(limit)
-        })
+        crate::station_base::goods_get_via_source(flows, index, random_func::random_range)
     };
     let list = GoodsEntry::get_or_create_cargo(ge);
     let packet = CargoPacket::create(storage.shared(), index, amount as u16, source);

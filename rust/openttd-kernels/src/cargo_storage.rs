@@ -956,7 +956,7 @@ impl<Tlist> CargoReroute<'_, Tlist> {
                 source,
                 self.avoid,
                 self.avoid2,
-                |limit| random_func::random_range(limit),
+                random_func::random_range,
             )
         }
     }
@@ -1412,7 +1412,7 @@ impl VehicleCargoList {
                     cargo_next = if new_shares.get_shares().is_empty() {
                         StationID::Invalid
                     } else {
-                        new_shares.get_via(|limit| random_func::random_range(limit))
+                        new_shares.get_via(random_func::random_range)
                     };
                 } else {
                     cargo_next = StationID::Invalid;
@@ -1429,9 +1429,7 @@ impl VehicleCargoList {
                 let flow_it =
                     flows.and_then(|flows| flows.find(unsafe { (*cp).get_first_station() }));
                 cargo_next = flow_it.map_or(StationID::Invalid, |flow| {
-                    flow.get_via_with_restricted(&mut restricted, |limit| {
-                        random_func::random_range(limit)
-                    })
+                    flow.get_via_with_restricted(&mut restricted, random_func::random_range)
                 });
                 action = Self::choose_action(
                     unsafe { &*cp },
@@ -1445,7 +1443,7 @@ impl VehicleCargoList {
                     // one instead.
                     cargo_next = flow_it
                         .expect("restricted is only set when flow_it is Some")
-                        .get_via(|limit| random_func::random_range(limit));
+                        .get_via(random_func::random_range);
                     action = Self::choose_action(
                         unsafe { &*cp },
                         cargo_next,

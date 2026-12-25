@@ -2843,7 +2843,14 @@ mod tests {
         // Engine 1 has none either and is past its introduction, but is not of this climate, so
         // no company has it.
         let e = get_temp_data_engine(EngineID::from_base(1));
-        assert_eq!(e.intro_date().base(), 12784);
+        // Its introduction is moved by nine bits of the first draw from the seed of its date.
+        let mut random = crate::random_func::Randomizer {
+            state: [12784 + 701_265; 2],
+        };
+        assert_eq!(
+            e.intro_date().base().cast_unsigned(),
+            12784 + (random.next() & 0x1FF)
+        );
         assert!(!e.company_avail().any() && e.flags().test(EngineFlag::Available));
         assert_eq!(calendar_date(), CalendarDate::from_base(13000));
         // The default set is trains, then road vehicles from 116.

@@ -312,7 +312,6 @@ pub(crate) mod testing {
     /// `_interactive_random`.
     pub(crate) static INTERACTIVE: Stream = Stream::new(&INTERACTIVE_RANDOM);
 
-    #[expect(unsafe_code, reason = "copies of the process-wide streams")]
     impl Stream {
         const fn new(live: &'static GameState<Randomizer>) -> Self {
             Self {
@@ -321,11 +320,13 @@ pub(crate) mod testing {
             }
         }
         /// A copy of the stream, whose draws are the ones the stream gives next.
+        #[expect(unsafe_code, reason = "a copy of the process-wide stream")]
         pub(crate) fn copy(&self) -> Randomizer {
             // SAFETY: The module's contract; the state is copied out.
             unsafe { *self.live.get() }
         }
         /// Make `state` the stream's state and forget the draws before it.
+        #[expect(unsafe_code, reason = "stores to the process-wide states")]
         pub(crate) fn store(&self, state: Randomizer) {
             // SAFETY: The module's contract; no borrow of either state is live.
             unsafe {
@@ -349,6 +350,7 @@ pub(crate) mod testing {
             });
         }
         /// The number of draws since the last call, or since the test chose the state.
+        #[expect(unsafe_code, reason = "steps the state last looked at")]
         pub(crate) fn taken(&self) -> u32 {
             let live = self.copy();
             // SAFETY: The module's contract; only this function and `store` use `known`.

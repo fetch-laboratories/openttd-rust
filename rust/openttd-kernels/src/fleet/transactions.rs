@@ -1341,7 +1341,6 @@ pub(crate) struct CmdAutoreplaceVehicle {
 /// `CmdAutoreplaceVehicle`: autoreplaces a vehicle; trains are replaced as a whole chain,
 /// free wagons in depot are replaced on their own. The cost of this operation or an error is
 /// written to `cost`.
-#[allow(unsafe_code, reason = "the random table's save and restore leaves")]
 #[allow(clippy::too_many_lines, reason = "the original command body")]
 #[allow(clippy::many_single_char_names, reason = "the original's names")]
 pub(crate) fn cmd_autoreplace_vehicle(
