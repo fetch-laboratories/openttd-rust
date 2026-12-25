@@ -144,16 +144,9 @@ fn next(name: &CStr) -> *mut c_void {
 }
 
 fn now() -> i64 {
-    CLOCK.read().unwrap_or_else(|| {
-        // The game may read the clock below a call that holds the session.
-        let step = SESSION
-            .try_lock()
-            .ok()
-            .and_then(|session| session.player.step);
-        stop(&format!(
-            "the game reads the clock without sleeping, in step {step:?}"
-        ))
-    })
+    CLOCK
+        .read()
+        .unwrap_or_else(|| stop("the game reads the clock without ever sleeping"))
 }
 
 #[expect(unsafe_code, reason = "replaces the C library's function")]
