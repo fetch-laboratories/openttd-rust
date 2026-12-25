@@ -732,11 +732,7 @@ mod tests {
 
     #[test]
     fn native_asserts_off_retains_header_conversions() {
-        if crate::services_assert::isolate_test_record(
-            "track_func::tests::native_asserts_off_retains_header_conversions",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         crate::services_assert::clear_failures();
         assert_eq!(
             axis_to_track(Axis::from_underlying(2)),
@@ -763,11 +759,7 @@ mod tests {
 
     #[test]
     fn track_bits_to_track_masks_and_asserts_a_single_track() {
-        if crate::services_assert::isolate_test_record(
-            "track_func::tests::track_bits_to_track_masks_and_asserts_a_single_track",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         for (bits, track, failed) in [
             (0, 0, true),
             (255, 0, true),
@@ -789,11 +781,7 @@ mod tests {
     /// `track_func.h` and `table/track_data.h` over their whole valid domain.
     #[test]
     fn trackdir_conversions_follow_the_original_over_their_domain() {
-        if crate::services_assert::isolate_test_record(
-            "track_func::tests::trackdir_conversions_follow_the_original_over_their_domain",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         crate::services_assert::clear_failures();
         for td in valid_trackdirs() {
             // `(Track)(trackdir & 0x7)`.
@@ -858,11 +846,7 @@ mod tests {
     /// before its lookup.
     #[test]
     fn trackdir_conversions_assert_an_invalid_input_first() {
-        if crate::services_assert::isolate_test_record(
-            "track_func::tests::trackdir_conversions_assert_an_invalid_input_first",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         // The invalid inputs. Each helper that only computes records one failed check and
         // keeps the original's computation; each that indexes a table, or calls a helper
         // that asserts, stops at its own assertion first.
@@ -930,11 +914,7 @@ mod tests {
     /// its own predicate, and not the line the nested helper reports alone on the same input.
     #[test]
     fn a_helper_reports_its_own_assertion_before_its_callee() {
-        if crate::services_assert::isolate_test_record(
-            "track_func::tests::a_helper_reports_its_own_assertion_before_its_callee",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let first = |f: &dyn Fn()| {
             crate::services_assert::clear_failures();
             f();
@@ -984,11 +964,7 @@ mod tests {
 
     #[test]
     fn diagdir_reaches_follow_the_original_table_and_assert_the_direction() {
-        if crate::services_assert::isolate_test_record(
-            "track_func::tests::diagdir_reaches_follow_the_original_table_and_assert_the_direction",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         // `_exitdir_reaches_trackdirs`, and its tracks.
         let trackdirs = [0x1009_u16, 0x0016, 0x0520, 0x2a00];
         let tracks = [0x19_u8, 0x16, 0x25, 0x2a];
@@ -1010,11 +986,7 @@ mod tests {
     /// `TrackToTrackBits` can assert on the track.
     #[test]
     fn track_overlaps_tracks_tests_the_bit_before_converting_the_track() {
-        if crate::services_assert::isolate_test_record(
-            "track_func::tests::track_overlaps_tracks_tests_the_bit_before_converting_the_track",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         crate::services_assert::clear_failures();
         assert!(track_overlaps_tracks(
             TrackBits::from_underlying(1 << 6),
@@ -1050,11 +1022,7 @@ mod tests {
 
     #[test]
     fn track_crosses_tracks_follows_the_original_table() {
-        if crate::services_assert::isolate_test_record(
-            "track_func::tests::track_crosses_tracks_follows_the_original_table",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let expected = [
             TrackBits::from_underlying(2),  // TRACK_X: TRACK_BIT_Y
             TrackBits::from_underlying(1),  // TRACK_Y: TRACK_BIT_X
@@ -1073,11 +1041,7 @@ mod tests {
     #[test]
     fn track_direction_to_trackdir_follows_the_original_table() {
         const I: u8 = 0xFF;
-        if crate::services_assert::isolate_test_record(
-            "track_func::tests::track_direction_to_trackdir_follows_the_original_table",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         // `_track_direction_to_trackdir[TRACK_END][DIR_END]`, rows by track, columns
         // DIR_N, DIR_NE, DIR_E, DIR_SE, DIR_S, DIR_SW, DIR_W, DIR_NW.
         let expected: [[u8; 8]; 6] = [
@@ -1107,11 +1071,7 @@ mod tests {
     #[test]
     fn track_enterdir_to_trackdir_follows_the_original_table() {
         const I: u8 = 0xFF;
-        if crate::services_assert::isolate_test_record(
-            "track_func::tests::track_enterdir_to_trackdir_follows_the_original_table",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         // `_track_enterdir_to_trackdir[TRACK_END][DIAGDIR_END]`, rows by track, columns
         // DIAGDIR_NE, DIAGDIR_SE, DIAGDIR_SW, DIAGDIR_NW.
         let expected: [[u8; 4]; 6] = [
@@ -1140,11 +1100,7 @@ mod tests {
 
     #[test]
     fn trackdir_reaches_trackdirs_follows_the_exit_direction_table() {
-        if crate::services_assert::isolate_test_record(
-            "track_func::tests::trackdir_reaches_trackdirs_follows_the_exit_direction_table",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         // `_exitdir_reaches_trackdirs[_trackdir_to_exitdir[trackdir]]`.
         let reaches = [0x1009_u16, 0x0016, 0x0520, 0x2a00];
         let exitdirs = [0, 1, 0, 1, 2, 1, 2, 3, 3, 2, 3, 0];
@@ -1168,12 +1124,7 @@ mod tests {
         ($($name:ident: $call:expr;)*) => {$(
             #[test]
             fn $name() {
-                if crate::services_assert::isolate_test_exit(concat!(
-                    "track_func::tests::",
-                    stringify!($name)
-                )) {
-                    return;
-                }
+                crate::services_assert::isolate_test!(isolate_test_exit);
                 let _ = $call;
             }
         )*};
@@ -1210,13 +1161,7 @@ mod tests {
             }
             std::process::exit(EXIT + 1);
         }
-        if crate::services_assert::isolate_test_ends(
-            "track_func::tests::trackdir_reaches_trackdirs_stops_at_its_own_assertion_first",
-            EXIT,
-            MARKER,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_ends, EXIT, MARKER);
         crate::services_assert::bind_test_check(remember);
         let _ = trackdir_reaches_trackdirs(Trackdir::TRACKDIR_RVREV_NE);
         assert_ne!(

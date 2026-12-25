@@ -408,11 +408,7 @@ fn get_new_engine_type_rear_head() {
 /// Evidence 2: `GetNewEngineType` on an articulated part of a train fails its assertion.
 #[test]
 fn get_new_engine_type_assertion() {
-    if crate::services_assert::isolate_test_exit(
-        "fleet::transactions::tests::get_new_engine_type_assertion",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_exit);
     let w = crate::test_tables::FLEET_TRANSACTIONS;
     let part = vehicle(
         VehicleType::VEH_TRAIN,

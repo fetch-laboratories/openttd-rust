@@ -95,11 +95,7 @@ mod tests {
     /// `Chance16I` asserts `b != 0`.
     #[test]
     fn chance_asserts_a_nonzero_denominator() {
-        if crate::services_assert::isolate_test_exit(
-            "random_func::tests::chance_asserts_a_nonzero_denominator",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let _ = chance16_i(1, 0, 0);
         unreachable!("a zero denominator fails the assertion");
     }
@@ -111,12 +107,7 @@ mod tests {
         extern "C" fn fails(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
             panic!("an assertion was evaluated and failed");
         }
-        if crate::services_assert::isolate_test_check(
-            "random_func::tests::chance_with_the_policy_off_keeps_the_arithmetic",
-            fails,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, fails);
         crate::services_assert::bind_test_table(crate::test_tables::SHARED.not_reached, false);
         assert!(chance16_i(1, 0, 0xffff));
         assert!(!chance16_i(0, 0, 0xffff));

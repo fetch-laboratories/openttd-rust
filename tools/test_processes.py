@@ -16,7 +16,10 @@ hand, outside Cargo, runs its tests as threads as before.
 
 For a test binary (Cargo writes those to a `deps` folder) the script lists the
 selected tests with libtest's own filters, runs each with `--exact NAME`, and
-prints libtest's lines and summary, `test result: ...` included. These run
+prints libtest's lines and summary, `test result: ...` included. Each such
+process has OPENTTD_TEST_PROCESS_ISOLATED=1, so a test that replaces the native
+assertion policy does it there and starts no process of its own
+(`services_assert.rs`); a binary run unchanged never has it. These run
 unchanged: another binary, a run that selects one test or none, and `--list`
 or `--help`. An argument this script does not know would put several tests in
 one process again, so the script refuses it, unless OPENTTD_TEST_IN_PROCESS=1
@@ -58,6 +61,8 @@ THREADS = "--test-threads"
 NO_TESTS = frozenset({"--list", "--help", "-h"})
 # Set to 1, it runs a binary with arguments not known here unchanged.
 IN_PROCESS = "OPENTTD_TEST_IN_PROCESS"
+# Set to 1 only for a process that runs one test, which `services_assert.rs` reads.
+ISOLATED = "OPENTTD_TEST_PROCESS_ISOLATED"
 # Exit status of a run stopped by a signal: 128 + the signal.
 STOPPED = {signal.SIGINT: 130, signal.SIGTERM: 143}
 SUMMARY = re.compile(
@@ -160,6 +165,7 @@ class Stop:
                 stderr=subprocess.STDOUT,
                 text=True,
                 errors="replace",
+                env=os.environ | {ISOLATED: "1"},
             )
             self.running.add(process)
             return process
@@ -360,6 +366,7 @@ def main(argv: Sequence[str]) -> int:
         print("usage: test_processes.py BINARY [ARGUMENTS...]", file=sys.stderr)
         return 2
     binary, args = argv[0], list(argv[1:])
+    os.environ.pop(ISOLATED, None)  # Only `Stop.start` vouches for one test.
     if not is_test_binary(binary):
         return unchanged([binary, *args])
     found = plan(args)  # Reads `--skip --help` as a skip, not as --help.

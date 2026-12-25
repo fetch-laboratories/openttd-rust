@@ -965,13 +965,7 @@ fn queue_asserts_the_graph_is_its_pool_slot() {
     extern "C" fn check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         end_with_queues((0, 0));
     }
-    if crate::services_assert::isolate_test_ends(
-        "linkgraph_schedule::evidence_tests::queue_asserts_the_graph_is_its_pool_slot",
-        ENDED,
-        ENDED_MARKER,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_ends, ENDED, ENDED_MARKER);
     crate::services_assert::bind_test_check(check);
     let _guard = install();
     import(&[], &[]);
@@ -993,13 +987,7 @@ fn pool_get_asserts_the_extent() {
         eprintln!("{ENDED_MARKER}");
         std::process::exit(ENDED);
     }
-    if crate::services_assert::isolate_test_ends(
-        "linkgraph_schedule::evidence_tests::pool_get_asserts_the_extent",
-        ENDED,
-        ENDED_MARKER,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_ends, ENDED, ENDED_MARKER);
     crate::services_assert::bind_test_check(check);
     let _guard = install();
     new_graph(LinkGraphID::from_base(1), 2, 10);
@@ -1017,13 +1005,7 @@ fn spawn_next_asserts_the_graph_is_its_pool_slot() {
     extern "C" fn check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         end_with_queues((1, 0));
     }
-    if crate::services_assert::isolate_test_ends(
-        "linkgraph_schedule::evidence_tests::spawn_next_asserts_the_graph_is_its_pool_slot",
-        ENDED,
-        ENDED_MARKER,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_ends, ENDED, ENDED_MARKER);
     crate::services_assert::bind_test_check(check);
     let _guard = install();
     import(&[], &[]);
@@ -1052,13 +1034,7 @@ fn spawn_next_without_a_free_job_is_not_reached() {
     extern "C" fn check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         panic!("no assertion fails before NOT_REACHED");
     }
-    if crate::services_assert::isolate_test_ends(
-        "linkgraph_schedule::evidence_tests::spawn_next_without_a_free_job_is_not_reached",
-        ENDED,
-        ENDED_MARKER,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_ends, ENDED, ENDED_MARKER);
     let guard = install_with(not_reached);
     let schedule = guard.schedule;
     // SAFETY: The leaked shared table and this thread's map statics live through the child.

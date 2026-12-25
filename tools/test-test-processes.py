@@ -28,7 +28,8 @@ import json, os, resource, signal, sys
 tests = json.loads(os.environ["FAKE_TESTS"])
 args = sys.argv[1:]
 with open(os.environ["FAKE_LOG"], "a") as log:
-    log.write(json.dumps({"pid": os.getpid(), "args": args}) + "\n")
+    isolated = os.environ.get("OPENTTD_TEST_PROCESS_ISOLATED")
+    log.write(json.dumps({"pid": os.getpid(), "args": args, "isolated": isolated}) + "\n")
 if "--format" in args and args[args.index("--format") + 1] == "json":
     print("{}")
     sys.exit(0)
@@ -224,6 +225,21 @@ class TestProcessesTests(unittest.TestCase):
         )
         self.assertEqual(code, 0)
         self.assertEqual(calls[-1]["args"], ["--format", "json"])
+
+    def test_only_a_process_of_one_test_is_marked_isolated(self) -> None:
+        tests = {"a::one": "ok", "a::two": "ok"}
+        inherited = {test_processes.ISOLATED: "1"}
+        _, _, calls = self.run_runner(tests)
+        self.assertEqual([run["isolated"] for run in self.runs(calls)], ["1", "1"])
+        for args, extra in (
+            (("--format", "json"), {"OPENTTD_TEST_IN_PROCESS": "1"}),
+            (("a::one", "--exact"), {}),
+        ):
+            with self.subTest(args=args):
+                self.log.unlink()
+                _, _, calls = self.run_runner(tests, *args, extra=inherited | extra)
+                self.assertEqual(calls[-1]["args"], list(args))
+                self.assertEqual({call["isolated"] for call in calls}, {None})
 
     def test_a_signal_starts_no_further_test_and_ends_the_running_one(self) -> None:
         tests = {"a::one": "sleep", "a::two": "ok", "a::three": "ok"}

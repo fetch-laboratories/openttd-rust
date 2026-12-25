@@ -2789,11 +2789,7 @@ mod tests {
     /// bit 6. No later conversion runs, so each cleared field is seen as this one leaves it.
     #[test]
     fn semaphore_bit_clears_each_arm_s_fields() {
-        if crate::services_assert::isolate_test_record(
-            "afterload::tests::semaphore_bit_clears_each_arm_s_fields",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let s = map([
             (TileType::MP_RAILWAY, 0, 0x45, 0xF3, 0xC0),
             (TileType::MP_RAILWAY, 0, 0x45, 0xF5, 0x01),
@@ -2813,11 +2809,7 @@ mod tests {
     /// converted (`m4` from `m5`'s road bits, `m7` bits 6..7 set to 1), the one after is not.
     #[test]
     fn road_type_bits_rejects_road_tile_type_3_where_the_original_throws() {
-        if crate::services_assert::isolate_test_record(
-            "afterload::tests::road_type_bits_rejects_road_tile_type_3_where_the_original_throws",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let s = map([
             (TileType::MP_ROAD, 0, 0, 0xF0, 0x05),
             (TileType::MP_ROAD, 0, 0, 0, 0x30),
@@ -3228,11 +3220,7 @@ mod tests {
     /// before it is converted, the one after is not.
     #[test]
     fn road_owners_rejects_road_tile_type_3_where_the_original_throws() {
-        if crate::services_assert::isolate_test_record(
-            "afterload::tests::road_owners_rejects_road_tile_type_3_where_the_original_throws",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let s = map([
             (TileType::MP_ROAD, 0, 0, 0x05, 0),
             (TileType::MP_ROAD, 0, 0x80, 0x03, 0xC0),

@@ -1198,11 +1198,7 @@ mod tests {
     /// map.
     #[test]
     fn an_abort_requested_on_another_thread_runs_the_last_callback() {
-        if crate::services_assert::isolate_test_record(
-            "genworld::tests::an_abort_requested_on_another_thread_runs_the_last_callback",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         thread_local! {
             static RAN: Cell<[u32; 2]> = const { Cell::new([0; 2]) };
         }

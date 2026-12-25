@@ -806,11 +806,7 @@ mod control_tests {
     /// owner.
     #[test]
     fn ownership_assertions_precede_error_selection() {
-        if crate::services_assert::isolate_test_record(
-            "company::tests::control_tests::ownership_assertions_precede_error_selection",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let s = services();
         CURRENT.set(0);
         LOCAL.set(CompanyID::COMPANY_SPECTATOR.base());
@@ -2284,11 +2280,7 @@ mod evidence_tests {
     /// assertion.
     #[test]
     fn bankruptcy_takeover_without_an_offer_fails_the_assertion() {
-        if crate::services_assert::isolate_test_exit(
-            "company::tests::evidence_tests::bankruptcy_takeover_without_an_offer_fails_the_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let world = World::new();
         let s = services();
         handle_bankruptcy_takeover(&s, get(&s, 1));
@@ -2453,11 +2445,7 @@ mod evidence_tests {
     /// assertion.
     #[test]
     fn change_ownership_to_the_same_owner_fails_the_assertion() {
-        if crate::services_assert::isolate_test_exit(
-            "company::tests::evidence_tests::change_ownership_to_the_same_owner_fails_the_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let world = World::new();
         let s = services();
         LOCAL.set(2);
@@ -2552,13 +2540,7 @@ mod evidence_tests {
         extern "C" fn holds(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
             panic!("a native assertion failed");
         }
-        if crate::services_assert::isolate_test_ends(
-            "company::tests::evidence_tests::recompute_prices_of_an_unknown_difficulty_is_not_reached",
-            ENDED,
-            ENDED_MARKER,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_ends, ENDED, ENDED_MARKER);
         let mut s = price_services(&COSTS);
         s.shared = leak(crate::services::Services {
             not_reached,
@@ -2575,11 +2557,7 @@ mod evidence_tests {
     /// at the assertion for `INVALID_EXPENSES` with a cost.
     #[test]
     fn subtracting_an_invalid_expense_fails_the_assertion() {
-        if crate::services_assert::isolate_test_exit(
-            "company::tests::evidence_tests::subtracting_an_invalid_expense_fails_the_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let world = World::new();
         let s = services();
         let f = finances_of(1);

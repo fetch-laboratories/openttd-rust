@@ -1182,11 +1182,7 @@ mod assertion_tests {
     #[test]
     fn native_debug_tile_add_reconstructs_and_asserts() {
         use crate::tile_type::TileIndex;
-        if crate::services_assert::isolate_test_record(
-            "map_func::assertion_tests::native_debug_tile_add_reconstructs_and_asserts",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let size = 4096;
         let cases = [
             (650, 65, 715, 0),         // (10,10) + (1,1): inside the map.
@@ -1216,11 +1212,7 @@ mod assertion_tests {
     #[test]
     fn zero_backend_native_debug_uses_map_geometry() {
         use crate::tile_type::TileIndex;
-        if crate::services_assert::isolate_test_record(
-            "map_func::assertion_tests::zero_backend_native_debug_uses_map_geometry",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         for debug in [false, true] {
             let map = native_map(0, 7);
             let result =
@@ -1235,12 +1227,7 @@ mod assertion_tests {
     #[test]
     fn tile_add_wrappers_use_native_policy_and_preserve_results() {
         use crate::tile_type::TileIndex;
-        if crate::services_assert::isolate_test_check(
-            "map_func::assertion_tests::tile_add_wrappers_use_native_policy_and_preserve_results",
-            record_tile_add_assertion,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, record_tile_add_assertion);
         let size = 4096;
         for debug in [false, true] {
             let map = native_map(size, 6);
@@ -1261,29 +1248,17 @@ mod assertion_tests {
     /// used: the isolated child's policy ends the process at the failed assertion.
     #[test]
     fn axis_offset_stops_at_its_assertion() {
-        if crate::services_assert::isolate_test_exit(
-            "map_func::assertion_tests::axis_offset_stops_at_its_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let _ = Map::from_log_x(6).offs_by_axis(Axis::AXIS_END);
     }
     #[test]
     fn diag_direction_offset_stops_at_its_assertion() {
-        if crate::services_assert::isolate_test_exit(
-            "map_func::assertion_tests::diag_direction_offset_stops_at_its_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let _ = tile_index_diff_c_by_diag_dir(DiagDirection::DIAGDIR_END);
     }
     #[test]
     fn direction_offset_stops_at_its_assertion() {
-        if crate::services_assert::isolate_test_exit(
-            "map_func::assertion_tests::direction_offset_stops_at_its_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let _ = tile_index_diff_c_by_dir(Direction::DIR_END);
     }
 }
@@ -1372,11 +1347,7 @@ mod reporting_tests {
     /// predicate, once; a failed `require_range` reports its own predicate, not the type's.
     #[test]
     fn requirements_report_the_requiring_helper_and_their_own_predicate() {
-        if crate::services_assert::isolate_test_record(
-            "map_func::reporting_tests::requirements_report_the_requiring_helper_and_their_own_predicate",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let w = world(&crate::test_tables::MOVEMENT);
         // Tile 0 is clear; tile 1 is water, so `IsSnowTile`'s `IsTileType(t, MP_CLEAR)` fails
         // in the clear-tile reader.
@@ -1408,11 +1379,7 @@ mod reporting_tests {
     /// each failed check and reads on.
     #[test]
     fn only_a_reader_with_a_movement_table_reports() {
-        if crate::services_assert::isolate_test_record(
-            "map_func::reporting_tests::only_a_reader_with_a_movement_table_reports",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let bare = world(std::ptr::null());
         let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             bare.kind(TileIndex::from_base(4))

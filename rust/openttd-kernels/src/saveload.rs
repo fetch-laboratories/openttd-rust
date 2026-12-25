@@ -3358,12 +3358,7 @@ mod tests {
         extern "C" fn fails(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
             panic!("an assertion was evaluated and failed");
         }
-        if crate::services_assert::isolate_test_check(
-            "saveload::tests::table_chunk_without_header_is_corrupt_without_assertions",
-            fails,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, fails);
         crate::services_assert::bind_test_table(crate::test_tables::SHARED.not_reached, false);
         assert_eq!(
             load_table_without_header(),
@@ -3378,11 +3373,7 @@ mod tests {
     /// the expected table header; a policy that continues then rejects the chunk.
     #[test]
     fn table_chunk_without_header_fails_the_header_assertion() {
-        if crate::services_assert::isolate_test_record(
-            "saveload::tests::table_chunk_without_header_fails_the_header_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         assert_eq!(
             load_table_without_header(),
             (

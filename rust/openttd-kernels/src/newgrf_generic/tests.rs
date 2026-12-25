@@ -168,11 +168,7 @@ fn lines() -> Vec<u32> {
 fn the_callback_added_last_answers_first() {
     const STATIONS: GrfSpecFeature = GrfSpecFeature::GSF_STATIONS;
     const NOTHING: (Option<u32>, u16) = (None, CALLBACK_FAILED);
-    if crate::services_assert::isolate_test_record(
-        "newgrf_generic::tests::the_callback_added_last_answers_first",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     crate::cargotype::cargo_spec_get(CARGO).set_bitnum(29);
     let map = TestMap::new(6, 6).with_shared(|s| s.sprite_groups = sprite_groups);
     let (old, new) = (file(1, 7, 11), file(2, 8, 22));
@@ -231,11 +227,7 @@ fn the_callback_added_last_answers_first() {
 #[test]
 #[expect(unsafe_code, reason = "writes a spec of this process's one test")]
 fn an_industry_is_named_by_its_substitute() {
-    if crate::services_assert::isolate_test_record(
-        "newgrf_generic::tests::an_industry_is_named_by_its_substitute",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     let map = TestMap::new(6, 6).with_shared(|s| s.sprite_groups = sprite_groups);
     reset(&map);
     add_generic_callback(GrfSpecFeature::GSF_STATIONS, file(2, 8, 0), group(1));
@@ -330,11 +322,7 @@ fn tile_loops_ask_for_an_ambient_sound() {
     // `Chance16I(1, 200, r)` passes up to 327.
     const PASSES: u32 = 0x00AB_0147;
     const FAILS: u32 = 0x00AB_0148;
-    if crate::services_assert::isolate_test_record(
-        "newgrf_generic::tests::tile_loops_ask_for_an_ambient_sound",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     let ambient: &'static Cell<bool> = leak(Cell::new(true));
     let map = ambient_map(ambient);
     let failed = u32::from(CALLBACK_FAILED);
@@ -416,11 +404,7 @@ fn tile_loops_ask_for_an_ambient_sound() {
 /// grows the grass to density 2 and, as the trees may not spread, plants them anew.
 #[test]
 fn the_tree_loop_reads_the_tree_after_its_ambient_sound() {
-    if crate::services_assert::isolate_test_record(
-        "newgrf_generic::tests::the_tree_loop_reads_the_tree_after_its_ambient_sound",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     let map: &'static TestMap = leak(ambient_map(leak(Cell::new(true))));
     reset(map);
     add_generic_callback(GrfSpecFeature::GSF_SOUNDFX, file(1, 8, 0), group(4));

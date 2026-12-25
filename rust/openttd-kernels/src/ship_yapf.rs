@@ -1308,11 +1308,7 @@ mod tests {
 
     #[test]
     fn lowered_child_estimate_records_pf_calc_estimate_assertion() {
-        if crate::services_assert::isolate_test_record(
-            "ship_yapf::tests::lowered_child_estimate_records_pf_calc_estimate_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let s = shared(&crate::test_tables::VEHICLE);
         let v = vehicle(&s);
         let mut pf = CYapfShip::new(&v, 0);
@@ -1339,11 +1335,7 @@ mod tests {
 
     #[test]
     fn invalid_trackdir_records_curve_cost_assertion() {
-        if crate::services_assert::isolate_test_record(
-            "ship_yapf::tests::invalid_trackdir_records_curve_cost_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let s = shared(&crate::test_tables::VEHICLE);
         let v = vehicle(&s);
         let pf = CYapfShip::new(&v, 0);

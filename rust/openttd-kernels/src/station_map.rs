@@ -967,11 +967,7 @@ mod tests {
     /// `TRACK_BIT_NONE` without the reservation. Both assert `HasStationRail(t)`.
     #[test]
     fn rail_station_reservation_is_m6_bit_2_and_reads_back_as_the_axis_track() {
-        if crate::services_assert::isolate_test_record(
-            "station_map::tests::rail_station_reservation_is_m6_bit_2_and_reads_back_as_the_axis_track",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let world = World::new(map());
         take_checks();
         for (tile, track) in [

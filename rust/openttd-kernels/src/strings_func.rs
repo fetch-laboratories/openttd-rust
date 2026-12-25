@@ -173,11 +173,7 @@ mod tests {
     /// `(64 << 11) + index` either way.
     #[test]
     fn make_string_id_asserts_the_newgrf_tab_size() {
-        if crate::services_assert::isolate_test_record(
-            "strings_func::tests::make_string_id_asserts_the_newgrf_tab_size",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let last = make_string_id(
             StringTab::TEXT_TAB_NEWGRF_START,
             StringIndexInTab::from_base(524_287),

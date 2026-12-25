@@ -356,11 +356,7 @@ mod tests {
     /// `assert(spec != nullptr)` is `AnimateTile`'s first statement.
     #[test]
     fn animate_tile_with_a_null_spec_ends_at_the_native_assertion() {
-        if crate::services_assert::isolate_test_exit(
-            "newgrf_animation_base::tests::animate_tile_with_a_null_spec_ends_at_the_native_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         Base::animate_tile(
             std::ptr::null(),
             std::ptr::null_mut(),

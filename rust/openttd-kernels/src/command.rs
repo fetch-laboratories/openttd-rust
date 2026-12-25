@@ -1445,11 +1445,7 @@ mod lifecycle_tests {
     /// mode: the child ends at that assertion.
     #[test]
     fn allowed_while_paused_asserts_a_valid_command() {
-        if crate::services_assert::isolate_test_exit(
-            "command::lifecycle_tests::allowed_while_paused_asserts_a_valid_command",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         // In the editor the mode test alone would allow the command: the assertion comes first.
         crate::session::set_game_mode(GameMode::GM_EDITOR);
         let s = CommandServices {

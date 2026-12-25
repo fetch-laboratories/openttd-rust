@@ -6245,11 +6245,7 @@ mod docking_tests {
     /// buoy; a neighbour past the map is not valid and is not read.
     #[test]
     fn docking_neighbours_wrap_at_the_north_edge_under_native_debug() {
-        if crate::services_assert::isolate_test_record(
-            "station_cmd::docking_tests::docking_neighbours_wrap_at_the_north_edge_under_native_debug",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let mut base: Vec<_> = (0..64 * 64)
             .map(|_| crate::map_func::BaseTileLayout {
                 r#type: crate::tile_type::TileType::MP_INDUSTRY.to_underlying() << 4,
@@ -6359,11 +6355,7 @@ mod docking_tests {
     /// the check fails under the native assertion policy only.
     #[test]
     fn nearest_town_of_an_airport_asserts_a_town_exists_under_the_policy_only() {
-        if crate::services_assert::isolate_test_record(
-            "station_cmd::docking_tests::nearest_town_of_an_airport_asserts_a_town_exists_under_the_policy_only",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let movement = crate::test_tables::MOVEMENT;
         let mut shared = crate::test_tables::SHARED;
         shared.map = fixture::statics();

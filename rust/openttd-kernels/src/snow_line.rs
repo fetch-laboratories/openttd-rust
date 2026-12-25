@@ -208,11 +208,7 @@ mod tests {
     /// new one is stored, and a clear of nothing deletes nothing.
     #[test]
     fn the_snow_line_follows_the_date_through_its_table() {
-        if crate::services_assert::isolate_test_record(
-            "snow_line::tests::the_snow_line_follows_the_date_through_its_table",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let height: &Cell<u8> = leak(Cell::new(0));
         let s: Services = Services {
             settings: leak(crate::settings_type::SettingAddresses {

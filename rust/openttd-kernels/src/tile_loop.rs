@@ -729,12 +729,7 @@ mod comparison_tests {
     fn zero_cursor_fails_the_native_assertion_before_the_first_visit() {
         // A child process keeps this batch off the process-wide cursor the comparison
         // test drives; the shared table's recording assertion observes the failure.
-        if crate::services_assert::isolate_test_check(
-            "tile_loop::comparison_tests::zero_cursor_fails_the_native_assertion_before_the_first_visit",
-            record_failed_check,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, record_failed_check);
         let size = 1 << 12;
         let mut tiles = map_tiles(size);
         TILES.set(tiles.as_mut_ptr());
@@ -762,12 +757,7 @@ mod comparison_tests {
     /// visit; a returning handler reads the padded tile.
     #[test]
     fn cursor_past_the_map_fails_the_tile_type_assertion() {
-        if crate::services_assert::isolate_test_check(
-            "tile_loop::comparison_tests::cursor_past_the_map_fails_the_tile_type_assertion",
-            record_failed_check,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, record_failed_check);
         // Backing arrays twice the map's size: the original reads past `Map::Size()`.
         let mut tiles = map_tiles(2 << 12);
         TILES.set(tiles.as_mut_ptr());

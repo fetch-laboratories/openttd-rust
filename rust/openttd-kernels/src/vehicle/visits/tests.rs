@@ -393,11 +393,7 @@ fn handle_refit_stores_and_restores_type_and_subtype_in_the_original_order() {
 /// station may be absent.
 #[test]
 fn percent_filled_asserts_that_a_colour_needs_a_valid_station() {
-    if crate::services_assert::isolate_test_record(
-        "vehicle::visits::tests::percent_filled_asserts_that_a_colour_needs_a_valid_station",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     let s = visits(|_, _, _| {});
     // A part without capacity: the colour loop reads no station.
     let v = vehicle(
@@ -463,11 +459,7 @@ fn depot_halt_announces_the_wait_to_the_local_company_and_the_owners_ai() {
     use crate::news_func::testing::{Effect, Param, encoded, take};
     use crate::news_type::{NewsFlag, NewsFlags, NewsReference, NewsStyle, NewsType};
     // The halt adds the vehicle to the process-wide autoreplace map.
-    if crate::services_assert::isolate_test_record(
-        "vehicle::visits::tests::depot_halt_announces_the_wait_to_the_local_company_and_the_owners_ai",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     let s = visits(|_, _, _| {});
     take();
     for owner in [LOCAL, LOCAL + 1] {
@@ -515,11 +507,7 @@ fn depot_refit_result_tells_the_failure_or_shows_the_cost() {
     use crate::news_func::testing::{Effect, Param, encoded, take};
     use crate::news_type::{NewsFlag, NewsFlags, NewsReference, NewsStyle, NewsType};
     // A failure adds the vehicle to the process-wide autoreplace map.
-    if crate::services_assert::isolate_test_record(
-        "vehicle::visits::tests::depot_refit_result_tells_the_failure_or_shows_the_cost",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     let s = visits(|_, _, _| {});
     let cost = crate::services::Cost(
         std::ptr::NonNull::dangling().as_ptr(),
@@ -618,13 +606,7 @@ fn enter_depot_of_a_road_vehicle_invalidates_its_windows_in_order() {
             1
         });
     }
-    if crate::services_assert::isolate_test_ends(
-        "vehicle::visits::tests::enter_depot_of_a_road_vehicle_invalidates_its_windows_in_order",
-        ENDED,
-        ENDED_MARKER,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_ends, ENDED, ENDED_MARKER);
     let s = visits(|_, _, _| {});
     let v = vehicle(
         VehicleType::VEH_ROAD,
@@ -652,13 +634,7 @@ fn enter_depot_of_an_effect_vehicle_is_not_reached_before_any_window_call() {
         eprintln!("windows before NOT_REACHED: {windows:?}");
         std::process::exit(1);
     }
-    if crate::services_assert::isolate_test_ends(
-        "vehicle::visits::tests::enter_depot_of_an_effect_vehicle_is_not_reached_before_any_window_call",
-        ENDED,
-        ENDED_MARKER,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_ends, ENDED, ENDED_MARKER);
     let s = visits(|shared, _, _| shared.not_reached = not_reached);
     // SAFETY: The leaked shared table and this thread's map statics live through the child.
     unsafe { crate::services_assert::bind_test_policy(crate::services_assert::record, s.shared) };
@@ -675,11 +651,7 @@ fn enter_depot_of_an_effect_vehicle_is_not_reached_before_any_window_call() {
 /// link fails the native assertion rather than ending the process another way.
 #[test]
 fn enter_depot_asserts_on_a_null_first_link() {
-    if crate::services_assert::isolate_test_exit(
-        "vehicle::visits::tests::enter_depot_asserts_on_a_null_first_link",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_exit);
     let s = visits(|_, _, _| {});
     let v = vehicle(
         VehicleType::VEH_ROAD,

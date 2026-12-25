@@ -2327,11 +2327,7 @@ mod record_tests {
     /// `Next()`.
     #[test]
     fn next_articulated_part_asserts_that_one_follows() {
-        if crate::services_assert::isolate_test_record(
-            "vehicle_base::record_tests::next_articulated_part_asserts_that_one_follows",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let articulated = crate::ground_vehicle::set_articulated_part(0);
         let records = chain(&[0, articulated, 0]);
         let [engine, part, wagon] = records[..] else {
@@ -2350,11 +2346,7 @@ mod record_tests {
     /// vehicle to itself reaches the native assertion, which here ends the process.
     #[test]
     fn set_next_asserts_against_a_self_link() {
-        if crate::services_assert::isolate_test_exit(
-            "vehicle_base::record_tests::set_next_asserts_against_a_self_link",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let records = chain(&[0]);
         // SAFETY: The record stays live; the failed assertion ends the process.
         unsafe { set_next(records[0].0.as_ptr(), records[0].0.as_ptr()) };
@@ -2364,12 +2356,7 @@ mod record_tests {
     /// Linking two distinct vehicles makes no assertion call.
     #[test]
     fn set_next_of_distinct_vehicles_makes_no_assertion_call() {
-        if crate::services_assert::isolate_test_check(
-            "vehicle_base::record_tests::set_next_of_distinct_vehicles_makes_no_assertion_call",
-            exit_on_any_call,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, exit_on_any_call);
         let records = chain(&[0, 0]);
         assert_eq!(records[0].next(), Some(records[1]));
         release(records);

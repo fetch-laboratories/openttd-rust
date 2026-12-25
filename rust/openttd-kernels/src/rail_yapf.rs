@@ -3094,11 +3094,7 @@ mod tests {
 
     #[test]
     fn child_estimate_below_its_parent_records_the_estimate_assertion() {
-        if crate::services_assert::isolate_test_record(
-            "rail_yapf::tests::child_estimate_below_its_parent_records_the_estimate_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let f = fixture();
         let mut pf = CYapfRailT::<CYapfRail>::new(f.s, f.v);
         pf.dest.dest_tile = TileIndex::from_base(40 + 40 * 64);
@@ -3131,11 +3127,7 @@ mod tests {
 
     #[test]
     fn invalid_trackdir_into_curve_cost_records_its_assertion() {
-        if crate::services_assert::isolate_test_record(
-            "rail_yapf::tests::invalid_trackdir_into_curve_cost_records_its_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let f = fixture();
         // The no-90 search, so that `HasTrackdir` adds no assertion of its own.
         let pf = CYapfRailT::<CYapfRailNo90>::new(f.s, f.v);

@@ -2800,12 +2800,7 @@ mod tests {
     #[test]
     fn fix_tto_engines_remaps_and_starts_the_defaults() {
         // The calendar date is process-wide, so the test runs in its own process.
-        if crate::services_assert::isolate_test_check(
-            "saveload::oldloader_sl::tests::fix_tto_engines_remaps_and_starts_the_defaults",
-            failed,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, failed);
         let v = crate::vehicle::VehicleRef::of(crate::vehicle_base::VehicleRecord::new(
             std::ptr::null_mut(),
             VehicleType::VEH_TRAIN,

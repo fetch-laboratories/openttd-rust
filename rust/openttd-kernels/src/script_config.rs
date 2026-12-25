@@ -981,11 +981,7 @@ pub(crate) mod tests {
         extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
             std::process::abort();
         }
-        if crate::services_assert::isolate_test_record(
-            "script_config::tests::reset_editable_settings_erases_a_dropped_setting_without_assertions",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         crate::services_assert::bind_test_table(not_reached, false);
         let script = info(
             6,

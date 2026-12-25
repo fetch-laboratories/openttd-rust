@@ -26,11 +26,7 @@ const VAR: FaceVar = FaceVar {
 /// `FaceVar::ScaleBits` asserts `val < (1U << length)` and scales any value.
 #[test]
 fn scale_bits_asserts_the_value_fits_its_length() {
-    if crate::services_assert::isolate_test_record(
-        "company_manager_face::tests::scale_bits_asserts_the_value_fits_its_length",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     for (value, scaled, failed) in [(31, 5, 0), (0, 0, 0), (32, 6, 1)] {
         assert_eq!(VAR.scale_bits(value), scaled);
         assert_eq!(
@@ -63,11 +59,7 @@ fn change_bits_truncates_to_int8() {
 /// `SetCompanyManagerFaceStyle` asserts that the style exists.
 #[test]
 fn set_company_manager_face_style_asserts_its_spec() {
-    if crate::services_assert::isolate_test_exit(
-        "company_manager_face::tests::set_company_manager_face_style_asserts_its_spec",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_exit);
     set_company_manager_face_style(&mut CompanyManagerFace::default(), 4);
 }
 

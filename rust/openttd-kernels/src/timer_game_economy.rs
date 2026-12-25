@@ -341,11 +341,7 @@ mod tests {
     /// `SetDate`'s own predicate exactly where the policy asserts.
     #[test]
     fn set_date_asserts_its_fraction_only_where_the_build_asserts() {
-        if crate::services_assert::isolate_test_record(
-            "timer_game_economy::tests::set_date_asserts_its_fraction_only_where_the_build_asserts",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let calendar = clock(calendar);
         for asserting in [false, true] {
             crate::services_assert::bind_test_table(unused_not_reached, asserting);

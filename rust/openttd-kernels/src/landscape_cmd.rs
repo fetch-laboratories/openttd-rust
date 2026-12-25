@@ -1401,12 +1401,7 @@ mod tests {
     #[test]
     #[allow(unsafe_code)]
     fn terraform_tile_height_asserts_the_tile_before_its_height_checks() {
-        if crate::services_assert::isolate_test_check(
-            "landscape_cmd::tests::terraform_tile_height_asserts_the_tile_before_its_height_checks",
-            record_failed_check,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, record_failed_check);
         // A 64x64 map; its tiles' fields are never read.
         let base: Vec<_> = (0..4096)
             .map(|_| BaseTileLayout {

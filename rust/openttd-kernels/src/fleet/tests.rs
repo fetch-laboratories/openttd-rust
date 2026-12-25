@@ -1041,13 +1041,7 @@ fn add_vehicle_to_group_of_an_effect_is_not_reached() {
     extern "C" fn holds(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         panic!("a native assertion failed");
     }
-    if crate::services_assert::isolate_test_ends(
-        "fleet::tests::add_vehicle_to_group_of_an_effect_is_not_reached",
-        NOT_REACHED_EXIT,
-        NOT_REACHED_MARKER,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_ends, NOT_REACHED_EXIT, NOT_REACHED_MARKER);
     let _world = World::new();
     let shared = Box::leak(Box::new(crate::services::Services {
         not_reached,
@@ -1077,11 +1071,7 @@ fn add_vehicle_to_group_of_an_effect_is_not_reached() {
 /// that is not `DEFAULT_GROUP`, and fails the assertion for a valid group.
 #[test]
 fn set_train_group_id_of_a_wagon_fails_the_assertion() {
-    if crate::services_assert::isolate_test_exit(
-        "fleet::tests::set_train_group_id_of_a_wagon_fails_the_assertion",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_exit);
     let _world = World::new();
     let w = table();
     let wagon = vehicle(VehicleType::VEH_TRAIN, 0);

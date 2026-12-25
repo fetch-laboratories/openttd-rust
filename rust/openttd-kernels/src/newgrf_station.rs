@@ -2454,11 +2454,7 @@ mod tests {
     /// `assert(st != nullptr)` is `TriggerStationAnimation`'s first statement after its table.
     #[test]
     fn trigger_station_animation_with_a_null_station_ends_at_the_native_assertion() {
-        if crate::services_assert::isolate_test_exit(
-            "newgrf_station::tests::trigger_station_animation_with_a_null_station_ends_at_the_native_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         trigger_station_animation(
             ptr::null_mut(),
             TileIndex::from_base(5),

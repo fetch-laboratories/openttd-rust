@@ -120,11 +120,7 @@ fn free(v: Ship) {
 
 #[test]
 fn get_effective_water_class_takes_each_arm_and_records_each_assertion() {
-    if crate::services_assert::isolate_test_record(
-        "ship_control::tests::get_effective_water_class_takes_each_arm_and_records_each_assertion",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     #[cfg(test)]
     let _map = install_map();
     let s = shared();
@@ -201,11 +197,7 @@ fn get_vehicle_trackdir_takes_each_arm() {
     reason = "reads and fills the test's live owner and removes its record from the tile index"
 )]
 fn reverse_ship_into_trackdir_turns_onto_the_trackdir_and_stops() {
-    const NAME: &str =
-        "ship_control::tests::reverse_ship_into_trackdir_turns_onto_the_trackdir_and_stops";
-    if crate::services_assert::isolate_test_record(NAME) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     #[cfg(test)]
     thread_local! {
         static VIEWPORTS: Cell<u32> = const { Cell::new(0) };
@@ -327,11 +319,7 @@ fn tick_times_the_controller() {
 #[test]
 #[expect(unsafe_code, reason = "reads the test's live owner")]
 fn reverse_ship_turns_about_and_remembers_its_narrowed_position() {
-    if crate::services_assert::isolate_test_record(
-        "ship_control::tests::reverse_ship_turns_about_and_remembers_its_narrowed_position",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     #[cfg(test)]
     thread_local! {
         static VIEWPORTS: Cell<u32> = const { Cell::new(0) };
@@ -484,11 +472,7 @@ fn a_new_order_to_a_tile_behind_the_ship_reverses_it() {
         assert!(v.current_order().is_type(OrderType::OT_GOTO_DEPOT));
         INVALIDATED.set(INVALIDATED.get() + 1);
     }
-    if crate::services_assert::isolate_test_record(
-        "ship_control::tests::a_new_order_to_a_tile_behind_the_ship_reverses_it",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     let map = sea();
     let shared: &'static Services = Box::leak(Box::new(*map.shared()));
     let vehicles = Box::leak(Box::new(VehicleServices {
@@ -554,11 +538,7 @@ fn a_new_order_to_a_tile_behind_the_ship_reverses_it() {
 #[test]
 #[expect(unsafe_code, reason = "stores to the child's depot")]
 fn find_closest_depot_takes_only_a_ship_depot_of_the_owner() {
-    if crate::services_assert::isolate_test_record(
-        "ship_control::tests::find_closest_depot_takes_only_a_ship_depot_of_the_owner",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     let tile = SEA_TILE;
     let map = sea();
     let leaves = crate::test_tables::SHIP_LEAVES;

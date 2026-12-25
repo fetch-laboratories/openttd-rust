@@ -134,11 +134,7 @@ fn aircraft_get_entry_point_asserts_a_null_airport() {
         assert!(apc.is_null());
         dir
     }
-    if crate::services_assert::isolate_test_record(
-        "aircraft::tests::aircraft_get_entry_point_asserts_a_null_airport",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     let mut leaves = leaves(crate::test_tables::VEHICLE);
     leaves.airport_entry = entry;
     let v = aircraft();
@@ -164,11 +160,7 @@ fn airport_move_past_the_last_position_reports_and_asserts() {
     extern "C" fn heading(_: *const c_void) -> u8 {
         AirportMovementStates::TERM1.to_underlying()
     }
-    if crate::services_assert::isolate_test_record(
-        "aircraft::tests::airport_move_past_the_last_position_reports_and_asserts",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     let mut leaves = leaves(crate::test_tables::VEHICLE);
     leaves.airport_elements = one_element;
     leaves.node = node;
@@ -672,11 +664,7 @@ fn set_aircraft_position_moves_the_aircraft_then_the_shadow_then_the_rotor() {
             calls.push(name);
         });
     }
-    if crate::services_assert::isolate_test_record(
-        "aircraft::tests::set_aircraft_position_moves_the_aircraft_then_the_shadow_then_the_rotor",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     let map = crate::map_func::fixture::TestMap::new(6, 6);
     let mut leaves = crate::test_tables::AIRCRAFT_LEAVES;
     leaves.shared = shared_over(&map);
@@ -840,11 +828,7 @@ fn event_handler_reports_a_destination_out_of_range_once() {
     use crate::news_func::testing::Effect;
     use crate::station_type::StationID;
     use range::{leaves, local, order_station_1, stations};
-    if crate::services_assert::isolate_test_record(
-        "aircraft::tests::event_handler_reports_a_destination_out_of_range_once",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     let _ai = crate::ai::tests::Fixture::new();
     crate::ai::tests::company(3, true);
     SPEED.set(crate::newgrf_callbacks::CALLBACK_FAILED);

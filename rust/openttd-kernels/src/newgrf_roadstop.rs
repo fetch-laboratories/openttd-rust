@@ -1816,11 +1816,7 @@ mod tests {
     /// `assert(st != nullptr)` is `TriggerRoadStopRandomisation`'s first statement.
     #[test]
     fn trigger_road_stop_randomisation_with_a_null_station_ends_at_the_native_assertion() {
-        if crate::services_assert::isolate_test_exit(
-            "newgrf_roadstop::tests::trigger_road_stop_randomisation_with_a_null_station_ends_at_the_native_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         trigger_road_stop_randomisation(
             ptr::null_mut(),
             TileIndex::from_base(5),
@@ -1832,11 +1828,7 @@ mod tests {
     /// `assert(st != nullptr)` is `TriggerRoadStopAnimation`'s first statement.
     #[test]
     fn trigger_road_stop_animation_with_a_null_station_ends_at_the_native_assertion() {
-        if crate::services_assert::isolate_test_exit(
-            "newgrf_roadstop::tests::trigger_road_stop_animation_with_a_null_station_ends_at_the_native_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         trigger_road_stop_animation(
             ptr::null_mut(),
             TileIndex::from_base(5),

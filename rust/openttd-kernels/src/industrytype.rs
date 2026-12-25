@@ -759,11 +759,7 @@ crate::abi::layouts! {
 mod tests {
     #[test]
     fn spec_indices_follow_native_assertion_policy() {
-        if crate::services_assert::isolate_test_record(
-            "industrytype::tests::spec_indices_follow_native_assertion_policy",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let mut values = [0_u8; 2];
         let base = values.as_mut_ptr();
         assert_eq!(super::spec_index(base, 1, 2), base.wrapping_add(1));

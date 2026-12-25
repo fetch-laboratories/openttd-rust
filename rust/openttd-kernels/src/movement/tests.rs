@@ -229,11 +229,7 @@ extern "C" fn foundation_as_height(
 /// bits that choose it show in the heights.
 #[test]
 fn road_slope_pixel_z_reads_under_its_proof_inside_the_map_and_asserts_past_it() {
-    if crate::services_assert::isolate_test_record(
-        "movement::evidence_tests::road_slope_pixel_z_reads_under_its_proof_inside_the_map_and_asserts_past_it",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     // Both tables are finished through their owning raw pointers before the first
     // reference to either is formed, so no write follows a reborrow.
     let shared = Box::into_raw(Box::new(crate::services::fixture(ptr::null_mut(), random)));

@@ -1090,11 +1090,7 @@ mod crossing_tests {
     /// m5 bit set; tile 1 is a normal road.
     #[test]
     fn set_crossing_barred_stores_bit_5_and_asserts_a_level_crossing() {
-        if crate::services_assert::isolate_test_record(
-            "road_map::crossing_tests::set_crossing_barred_stores_bit_5_and_asserts_a_level_crossing",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let road = crate::tile_type::TileType::MP_ROAD.to_underlying();
         let shared = map([0x40 | 0x1F, 0, 0, 0], [road, road, 0, 0], true);
         let world = World::new(shared);
@@ -1150,11 +1146,7 @@ mod crossing_tests {
     #[test]
     fn crossing_reservation_track_bits_follow_bit_4_and_the_rail_axis() {
         use crate::track_type::TrackBits;
-        if crate::services_assert::isolate_test_record(
-            "road_map::crossing_tests::crossing_reservation_track_bits_follow_bit_4_and_the_rail_axis",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let road = crate::tile_type::TileType::MP_ROAD.to_underlying();
         let crossing = 0x40;
         let shared = map(
@@ -1197,11 +1189,7 @@ mod crossing_tests {
     fn town_owned_road_reads_under_its_proof_inside_the_map_and_asserts_past_it() {
         use crate::company_type::Owner;
         use crate::road_type::RoadTramType;
-        if crate::services_assert::isolate_test_record(
-            "road_map::crossing_tests::town_owned_road_reads_under_its_proof_inside_the_map_and_asserts_past_it",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let road = crate::tile_type::TileType::MP_ROAD.to_underlying() << 4;
         let invalid = crate::road_type::RoadType::INVALID_ROADTYPE.to_underlying();
         // `GetRoadTileType`'s bits 6 and 7 of `m5`.

@@ -385,11 +385,7 @@ mod tests {
     /// under `IsTileType`, then the same one under `IsBridge`'s `assert(IsTileType(..))`.
     #[test]
     fn bridge_tile_reads_under_its_proof_inside_the_map_and_asserts_past_it() {
-        if crate::services_assert::isolate_test_record(
-            "bridge_map::tests::bridge_tile_reads_under_its_proof_inside_the_map_and_asserts_past_it",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let tunnel = xy(0, 0);
         let w = map_with(|base| {
             base[tunnel.base() as usize].r#type = 0x90;

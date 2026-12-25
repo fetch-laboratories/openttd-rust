@@ -1229,11 +1229,7 @@ mod tests {
     /// company only where the native build asserts.
     #[test]
     fn company_assertion_is_evaluated_only_with_assertions() {
-        if crate::services_assert::isolate_test_record(
-            "signal::tests::company_assertion_is_evaluated_only_with_assertions",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let mut shared = crate::test_tables::SHARED;
         shared.map = std::ptr::null_mut();
         shared.company_identity = invalid_company;

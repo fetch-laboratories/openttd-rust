@@ -667,12 +667,7 @@ mod tests {
         reason = "the test's raw map access and its writes to the live tile backing"
     )]
     fn water_class_returning_assertions_keep_short_circuit_observations() {
-        if crate::services_assert::isolate_test_check(
-            "water_map::tests::water_class_returning_assertions_keep_short_circuit_observations",
-            returning_assert,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, returning_assert);
         let mut base = std::array::from_fn::<_, 2, _>(|_| BaseTileLayout {
             r#type: 0,
             height: 0,

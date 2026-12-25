@@ -1432,12 +1432,7 @@ mod tests {
                 _ => panic!("unexpected NewGRF"),
             }
         }
-        if crate::services_assert::isolate_test_check(
-            "network_client::tests::each_newgrf_checksum_starts_empty",
-            no_failure,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, no_failure);
         let mut p = PacketState::new(100, std::ptr::null_mut());
         p.send_bytes(&7_u32.to_le_bytes());
         p.send_bytes(&[42; 16]);

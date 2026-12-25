@@ -676,11 +676,7 @@ mod tests {
     /// reads the field in place either way.
     #[test]
     fn readers_assert_the_tile_they_read() {
-        if crate::services_assert::isolate_test_record(
-            "rail_map::tests::readers_assert_the_tile_they_read",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let w = map();
         failed_checks();
         assert_eq!(
@@ -709,11 +705,7 @@ mod tests {
     /// trackdir and `SIGNAL_STATE_RED` for a clear one, after asserting a signal on its track.
     #[test]
     fn signal_state_by_trackdir_follows_the_state_bit() {
-        if crate::services_assert::isolate_test_record(
-            "rail_map::tests::signal_state_by_trackdir_follows_the_state_bit",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let w = map();
         failed_checks();
         assert_eq!(

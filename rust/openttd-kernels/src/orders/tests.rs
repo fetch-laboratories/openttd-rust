@@ -1152,11 +1152,7 @@ fn to_window_number_packs_the_original_fields() {
 /// `ToWindowNumber`'s `assert(this->index < (1 << 20))`.
 #[test]
 fn to_window_number_asserts_an_index_past_twenty_bits() {
-    if crate::services_assert::isolate_test_exit(
-        "orders::tests::to_window_number_asserts_an_index_past_twenty_bits",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_exit);
     let _ = VehicleListIdentifier {
         r#type: VehicleListType::VL_SHARED_ORDERS,
         vtype: VehicleType::VEH_TRAIN,
@@ -1346,11 +1342,7 @@ fn a_backup_carries_the_name_unless_another_vehicle_took_it() {
 /// that sits in slot 1 stops at the native assertion.
 #[test]
 fn deleting_a_loaded_backup_past_slot_0_asserts() {
-    if crate::services_assert::isolate_test_exit(
-        "orders::tests::deleting_a_loaded_backup_past_slot_0_asserts",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_exit);
     let ob = super::allocate_order_backup_at(OrderBackupID::from_base(1)).unwrap();
     ob.delete();
 }
@@ -1363,12 +1355,7 @@ fn a_loaded_backup_frees_its_own_slot_from_another_thread() {
     extern "C" fn unused_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         std::process::abort();
     }
-    if crate::services_assert::isolate_test_check(
-        "orders::tests::a_loaded_backup_frees_its_own_slot_from_another_thread",
-        unused_check,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_check, unused_check);
     // Before the pool's first use, which copies the policy.
     crate::services_assert::bind_test_table(crate::test_tables::SHARED.not_reached, false);
     let users = || -> Vec<(usize, u32)> {

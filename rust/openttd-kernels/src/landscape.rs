@@ -428,11 +428,7 @@ mod slope_z_in_corner_tests {
     /// Neither scenarios nor the rail autoslope callers reach it.
     #[test]
     fn a_halftile_slope_fails_the_original_assertion() {
-        if crate::services_assert::isolate_test_record(
-            "landscape::slope_z_in_corner_tests::a_halftile_slope_fails_the_original_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         assert_eq!(
             super::get_slope_z_in_corner(Slope::SLOPE_N, Corner::CORNER_N),
             1

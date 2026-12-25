@@ -71,7 +71,6 @@ fn word_group_narrows_its_operands_and_result() {
 #[test]
 #[allow(unsafe_code, reason = "binds the child's policy")]
 fn invalid_size_is_not_reached() {
-    const NAME: &str = "newgrf_spritegroup::tests::invalid_size_is_not_reached";
     const EXIT: i32 = 88;
     const MARKER: &str = "newgrf_spritegroup test: DeterministicSpriteGroup reached NOT_REACHED";
     extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
@@ -81,9 +80,7 @@ fn invalid_size_is_not_reached() {
     extern "C" fn abort_on_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         std::process::abort();
     }
-    if crate::services_assert::isolate_test_ends(NAME, EXIT, MARKER) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_ends, EXIT, MARKER);
     // `assert_with` reads only `assertions` of the bound map record.
     let map = Box::leak(Box::new(crate::map::MapStorage {
         assertions: true,
