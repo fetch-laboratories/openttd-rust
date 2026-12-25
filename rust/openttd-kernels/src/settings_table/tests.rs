@@ -9,10 +9,6 @@ const TOO_HIGH_MOUNTAIN: u32 = 0x43D;
 /// `WL_ERROR` of the original's `error.h`.
 const WL_ERROR: u8 = 2;
 
-extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
-    unreachable!("the height check draws no random number")
-}
-
 /// A 4x4 map of clear tiles at height 2 with one tile at height 5.
 fn install_map() {
     crate::map_func::fixture::install(2, 16, 16, true, |base, _| {
@@ -30,7 +26,7 @@ fn install_map() {
 fn check_max_height_level_refuses_below_the_highest_tile() {
     let saved_mode = crate::session::game_mode();
     install_map();
-    let mut shared = crate::services::fixture(std::ptr::null_mut(), random);
+    let mut shared = crate::services::fixture();
     shared.map = crate::map_func::fixture::statics();
     let s = super::Services {
         shared: Box::leak(Box::new(shared)),

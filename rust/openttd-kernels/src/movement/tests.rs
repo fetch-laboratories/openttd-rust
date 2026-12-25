@@ -15,7 +15,6 @@ use crate::services::Services;
 use crate::slope_type::Slope;
 use crate::track_type::TrackBits;
 use std::cell::Cell;
-use std::ffi::c_void;
 use std::ptr;
 
 // Raw slope input bytes used by the retiring native corpus, including the
@@ -93,9 +92,6 @@ fn foundations_match_original() {
 thread_local! {
     static DIMENSIONS: Cell<(u32, u32)> = const { Cell::new((0, 0)) };
 }
-extern "C" fn random(_: *mut c_void) -> u32 {
-    unreachable!()
-}
 extern "C" fn speed(_: RoadType) -> u16 {
     unreachable!()
 }
@@ -147,7 +143,7 @@ fn allocation(log_x: u32, log_y: u32) -> (Vec<BaseTileLayout>, Vec<ExtendedTileL
 
 #[test]
 fn extreme_coordinates_match_original() {
-    let shared = crate::services::fixture(ptr::null_mut(), random);
+    let shared = crate::services::fixture();
     let movement = services(&shared);
     let mut oracle = rows(include_str!("coordinate-oracle.txt"));
     let mut cases = 0;
@@ -223,7 +219,7 @@ fn road_slope_pixel_z_reads_under_its_proof_inside_the_map_and_asserts_past_it()
     crate::services_assert::isolate_test!(isolate_test_record);
     // Both tables are finished through their owning raw pointers before the first
     // reference to either is formed, so no write follows a reborrow.
-    let shared = Box::into_raw(Box::new(crate::services::fixture(ptr::null_mut(), random)));
+    let shared = Box::into_raw(Box::new(crate::services::fixture()));
     // SAFETY: `shared` is the sole pointer to a live leaked table.
     unsafe {
         (*shared).apply_foundation = foundation_as_height;

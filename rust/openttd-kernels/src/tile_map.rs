@@ -714,9 +714,6 @@ mod tests {
     extern "C" fn count_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         ASSERTS.set(ASSERTS.get() + 1);
     }
-    extern "C" fn no_random(_: *mut std::ffi::c_void) -> u32 {
-        std::process::abort()
-    }
 
     /// `Map::Size()` is 4096 of 64 by 64; tile 4096 lies past it but inside
     /// these backing arrays, where the assertion-disabled original reads it.
@@ -942,7 +939,7 @@ mod tests {
         ];
         let shared = crate::services::Services {
             movement: MOVEMENT.with(std::ptr::from_ref),
-            ..crate::services::fixture(std::ptr::null_mut(), no_random)
+            ..crate::services::fixture()
         };
         for assertions in [true, false] {
             let road_cases = ROAD_CASES
@@ -1025,7 +1022,7 @@ mod tests {
         let shared: &'static crate::services::Services =
             Box::leak(Box::new(crate::services::Services {
                 movement: RELABEL.with(std::ptr::from_ref),
-                ..crate::services::fixture(std::ptr::null_mut(), no_random)
+                ..crate::services::fixture()
             }));
         RELABELLED.set(Some(shared));
         for assertions in [true, false] {
@@ -1087,7 +1084,7 @@ mod tests {
         let (base, extended) = tiles();
         let shared = crate::services::Services {
             movement: MOVEMENT.with(std::ptr::from_ref),
-            ..crate::services::fixture(std::ptr::null_mut(), no_random)
+            ..crate::services::fixture()
         };
         let allocation = TileTypeAllocation {
             base: base.as_ptr(),

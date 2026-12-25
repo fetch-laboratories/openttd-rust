@@ -23,6 +23,7 @@ use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
 use crate::newgrf_spritegroup::{
     ResolverObject, ResolverResult, ResultValue, SpriteGroup, native_table,
 };
+use crate::random_func::testing::GAME;
 use crate::test_kit::leak;
 use crate::tile_type::{TileIndex, TileType, TropicZone};
 use crate::tree_map::{TreeGround, TreeGrowthStage, TreeType};
@@ -51,8 +52,6 @@ thread_local! {
         const { Cell::new(std::ptr::null()) };
     /// The tree the next callback changes.
     static MUTATE: Cell<Option<&'static TestMap>> = const { Cell::new(None) };
-    static DRAW: Cell<u32> = const { Cell::new(0) };
-    static DRAWS: Cell<u32> = const { Cell::new(0) };
     static SOUNDS: RefCell<Vec<(u32, u16, u32)>> = const { RefCell::new(Vec::new()) };
 }
 const TILE: TileIndex = TileIndex::from_base(4 * 64 + 4);
@@ -101,10 +100,6 @@ unsafe extern "C" fn answer(group: *const SpriteGroup, ro: *mut ResolverObject) 
 }
 extern "C" fn sprite_groups() -> *const crate::newgrf_spritegroup::Services {
     GROUPS.get()
-}
-extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
-    DRAWS.set(DRAWS.get() + 1);
-    DRAW.get()
 }
 #[expect(unsafe_code, reason = "reads the answering file")]
 extern "C" fn play_tile_sound(file: *const GRFFile, sound: u16, tile: u32) {
@@ -298,7 +293,6 @@ fn ambient_map(ambient: &'static Cell<bool>) -> TestMap {
         .with_shared(|s| {
             s.settings = settings;
             s.sprite_groups = sprite_groups;
-            s.random = random;
             s.play_tile_sound = play_tile_sound;
             s.mark_dirty = crate::test_tables::noop1;
         })
@@ -312,6 +306,10 @@ fn ambient_map(ambient: &'static Cell<bool>) -> TestMap {
     map
 }
 
+/// Draws `Chance16I(1, 200, r)`, which passes up to 327, passes and fails.
+const PASSES: u32 = 0x00AB_0147;
+const FAILS: u32 = 0x00AB_0148;
+
 /// The clear, tree and water tile loops ask the ambient sound callback for one visit in 200:
 /// nothing is drawn while the feature flag is off; one draw is made with the setting off or a
 /// draw that fails; and one that passes plays the answer at the tile. The first parameter
@@ -319,9 +317,6 @@ fn ambient_map(ambient: &'static Cell<bool>) -> TestMap {
 /// bits 16 to 23 of the draw, the water class from version 8 on, and the terrain type.
 #[test]
 fn tile_loops_ask_for_an_ambient_sound() {
-    // `Chance16I(1, 200, r)` passes up to 327.
-    const PASSES: u32 = 0x00AB_0147;
-    const FAILS: u32 = 0x00AB_0148;
     crate::services_assert::isolate_test!(isolate_test_record);
     let ambient: &'static Cell<bool> = leak(Cell::new(true));
     let map = ambient_map(ambient);
@@ -364,16 +359,14 @@ fn tile_loops_ask_for_an_ambient_sound() {
             (true, true, FAILS, 1),
         ] {
             ambient.set(setting);
-            DRAW.set(draw);
-            DRAWS.set(0);
+            GAME.set(draw, 0);
             visit(&map, callback, 0);
-            assert_eq!((DRAWS.get(), lines()), (draws, vec![]), "{kind:?}");
+            assert_eq!((GAME.taken(), lines()), (draws, vec![]), "{kind:?}");
         }
         ambient.set(true);
-        DRAW.set(PASSES);
-        DRAWS.set(0);
+        GAME.set(PASSES, 0);
         visit(&map, true, 0);
-        assert_eq!(DRAWS.get(), 1, "{kind:?}");
+        assert_eq!(GAME.taken(), 1, "{kind:?}");
         let questions = asked();
         assert_eq!(questions.len(), 2);
         assert_eq!((questions[0].0, questions[1].0), (failed, 4));
@@ -419,9 +412,13 @@ fn the_tree_loop_reads_the_tree_after_its_ambient_sound() {
         );
     });
     MUTATE.set(Some(map));
+    GAME.set(PASSES, 0);
     // 11 * 4 + 9 * 4 + 15 is 95: this visit grows both the grass and the trees.
     visit(map, true, 15 << 8);
-    assert_eq!((DRAWS.get(), lines(), SOUNDS.take().len()), (1, vec![4], 1));
+    assert_eq!(
+        (GAME.taken(), lines(), SOUNDS.take().len()),
+        (1, vec![4], 1)
+    );
     let tree = map.with_world(|w| {
         w.asserted(|m| {
             Some((

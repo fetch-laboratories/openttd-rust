@@ -2728,9 +2728,6 @@ mod tests {
     extern "C" fn orders() -> *const crate::orders::Leaves {
         ORDERS.get()
     }
-    extern "C" fn no_draw(_: *mut std::ffi::c_void) -> u32 {
-        0
-    }
     unsafe extern "C" fn save_seeds() -> crate::services::RandomSeeds {
         crate::services::RandomSeeds {
             random: [0; 2],
@@ -2754,7 +2751,7 @@ mod tests {
             ..crate::settings_type::SettingAddresses::NULL
         });
         let shared: &'static Services = leak(Services {
-            random: no_draw,
+            random: crate::test_tables::stream,
             settings,
             ..crate::test_tables::SHARED
         });
@@ -3170,9 +3167,6 @@ mod tests {
         extern "C" fn calendar_units(_: bool) -> bool {
             false
         }
-        extern "C" fn no_random(_: *mut std::ffi::c_void) -> u32 {
-            unreachable!()
-        }
         let _codec = super::super::test_codec::TestCodec::new(
             super::super::SaveLoadVersion::SAVEGAME_VERSION,
         );
@@ -3182,7 +3176,7 @@ mod tests {
         let town = towns.add_at(7, |_| {});
         let shared = crate::test_kit::leak(crate::services::Services {
             sprite_groups: super::super::test_codec::test_sprite_groups,
-            ..crate::services::fixture(std::ptr::null_mut(), no_random)
+            ..crate::services::fixture()
         });
         let previous = crate::animated_tile::exchange(deletion_table(shared));
         let clock = crate::timer_game_common::ClockServices {

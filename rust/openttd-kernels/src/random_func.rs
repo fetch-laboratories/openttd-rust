@@ -1,5 +1,10 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! `core/random_func.hpp` shared arithmetic.
+//! `core/random_func.hpp` and `core/random_func.cpp`: the pseudo random number generators.
+//!
+//! Safety contract: both streams are process-wide statics that the game-state mutex
+//! serializes, and no borrow of a stream outlives one draw or one call that draws from it.
+//! Each `SAFETY` line below cites this contract.
+use crate::game_state::GameState;
 use crate::services_assert::native_assert;
 /// `ScaleToLimit`: scale a `uint32_t` number to be within the range `[0, limit)`, without
 /// changing the caller's RNG observation point.
@@ -69,6 +74,143 @@ impl Randomizer {
     pub fn set_seed(&mut self, seed: u32) {
         self.state[0] = seed;
         self.state[1] = seed;
+    }
+}
+
+/// `_random`: random used in the game state calculations.
+static RANDOM: GameState<Randomizer> = GameState::new(Randomizer { state: [0; 2] });
+
+/// `_interactive_random`: random used everywhere else, where it does not (directly)
+/// influence the game state.
+static INTERACTIVE_RANDOM: GameState<Randomizer> = GameState::new(Randomizer { state: [0; 2] });
+
+/// `&_random`, for a callee that takes the randomizer to draw from.
+pub(crate) fn random_stream() -> *mut Randomizer {
+    RANDOM.get()
+}
+
+/// `&_interactive_random`, for a callee that takes the randomizer to draw from.
+pub(crate) fn interactive_random_stream() -> *mut Randomizer {
+    INTERACTIVE_RANDOM.get()
+}
+
+/// `Random`: one draw from `_random`.
+#[expect(unsafe_code, reason = "one draw from the process-wide stream")]
+pub(crate) fn random() -> u32 {
+    // SAFETY: The module's contract.
+    unsafe { (*random_stream()).next() }
+}
+
+/// `RandomRange`: one draw from `_random`, scaled into `[0, limit)`.
+pub(crate) fn random_range(limit: u32) -> u32 {
+    scale_to_limit(random(), limit)
+}
+
+/// `InteractiveRandom`: one draw from `_interactive_random`.
+#[expect(unsafe_code, reason = "one draw from the process-wide stream")]
+pub(crate) fn interactive_random() -> u32 {
+    // SAFETY: The module's contract.
+    unsafe { (*interactive_random_stream()).next() }
+}
+
+/// `InteractiveRandomRange`: one draw from `_interactive_random`, scaled into `[0, limit)`.
+pub(crate) fn interactive_random_range(limit: u32) -> u32 {
+    scale_to_limit(interactive_random(), limit)
+}
+
+/// The streams as the tests choose and count their draws. It only reads and writes the
+/// statics: a test draws through the production body.
+#[cfg(test)]
+pub(crate) mod testing {
+    use super::{GameState, INTERACTIVE_RANDOM, RANDOM, Randomizer};
+
+    /// One stream, with its state when the test last looked at it.
+    pub(crate) struct Stream {
+        live: &'static GameState<Randomizer>,
+        known: GameState<Randomizer>,
+    }
+    /// `_random`.
+    pub(crate) static GAME: Stream = Stream::new(&RANDOM);
+    /// `_interactive_random`.
+    pub(crate) static INTERACTIVE: Stream = Stream::new(&INTERACTIVE_RANDOM);
+
+    #[expect(unsafe_code, reason = "copies of the process-wide streams")]
+    impl Stream {
+        const fn new(live: &'static GameState<Randomizer>) -> Self {
+            Self {
+                live,
+                known: GameState::new(Randomizer { state: [0; 2] }),
+            }
+        }
+        /// A copy of the stream, whose draws are the ones the stream gives next.
+        pub(crate) fn copy(&self) -> Randomizer {
+            // SAFETY: The module's contract; the state is copied out.
+            unsafe { *self.live.get() }
+        }
+        /// Make `state` the stream's state and forget the draws before it.
+        pub(crate) fn store(&self, state: Randomizer) {
+            // SAFETY: The module's contract; no borrow of either state is live.
+            unsafe {
+                *self.live.get() = state;
+                *self.known.get() = state;
+            }
+        }
+        /// `Randomizer::SetSeed` of the stream.
+        pub(crate) fn seed(&self, seed: u32) {
+            self.store(Randomizer { state: [seed; 2] });
+        }
+        /// Store the one state whose next two draws are `first` and `second`.
+        pub(crate) fn set(&self, first: u32, second: u32) {
+            // `Next` returns `rotr(state[0], 3) - 1`, and `state[1]` only enters the
+            // `state[0]` that the draw after it returns.
+            let before = |draw: u32| draw.wrapping_add(1).rotate_left(3);
+            let state = before(first);
+            let mixed = before(second).wrapping_sub(state).wrapping_sub(1);
+            self.store(Randomizer {
+                state: [state, mixed.rotate_left(7) ^ 0x1234_567F],
+            });
+        }
+        /// The number of draws since the last call, or since the test chose the state.
+        pub(crate) fn taken(&self) -> u32 {
+            let live = self.copy();
+            // SAFETY: The module's contract; only this function and `store` use `known`.
+            let known = unsafe { &mut *self.known.get() };
+            let mut draws = 0;
+            while known.state != live.state {
+                known.next();
+                draws += 1;
+                assert!(draws < 1 << 20, "the stream was reseeded, not drawn from");
+            }
+            draws
+        }
+    }
+
+    /// Feeds `_random` a sequence longer than the two draws a state holds. The test's
+    /// recording callbacks call [`Script::sync`], so no more than two draws may lie between
+    /// two calls.
+    pub(crate) struct Script<I> {
+        next: [u32; 2],
+        rest: I,
+    }
+    impl<I: Iterator<Item = u32>> Script<I> {
+        /// Feed `draws`, which never ends, to `_random` in order.
+        pub(crate) fn new(mut draws: I) -> Self {
+            let next = std::array::from_fn(|_| draws.next().expect("an endless sequence"));
+            GAME.set(next[0], next[1]);
+            Self { next, rest: draws }
+        }
+        /// Feed the two values after the ones drawn since the last call; return how many
+        /// were drawn.
+        pub(crate) fn sync(&mut self) -> u32 {
+            let taken = GAME.taken();
+            assert!(taken <= 2, "{taken} draws between two calls");
+            for _ in 0..taken {
+                let after = self.rest.next().expect("an endless sequence");
+                self.next = [self.next[1], after];
+            }
+            GAME.set(self.next[0], self.next[1]);
+            taken
+        }
     }
 }
 

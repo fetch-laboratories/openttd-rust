@@ -2808,27 +2808,21 @@ mod tests {
     use crate::object_base::{Object, ObjectRef};
     use crate::object_type::ObjectType;
     use crate::pool::RecordPool;
+    use crate::random_func::testing::GAME;
     use crate::settings_type::SettingAddresses;
     use crate::source_type::SourceID;
     use crate::station_type::StationFacilities;
     use crate::town::record::fixture::TestTowns;
     use crate::town_type::TownID;
-    use std::cell::{Cell, RefCell};
+    use std::cell::RefCell;
 
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
         /// The tiles marked dirty.
         static DIRTY: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
-        /// The number of `Random` draws.
-        static DRAWS: Cell<u32> = const { Cell::new(0) };
         /// The fixture map's water regions.
         static REGIONS: RefCell<crate::water_regions::Regions> =
             RefCell::new(crate::water_regions::Regions::new(64, 64));
-    }
-    /// The draws 0xF5, 0xF6 and so on, whose low nibbles are 5, 6 and so on.
-    extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
-        DRAWS.set(DRAWS.get() + 1);
-        0xF4 + DRAWS.get()
     }
     extern "C" fn mark_dirty(tile: u32) {
         DIRTY.with_borrow_mut(|tiles| tiles.push(tile));
@@ -2879,7 +2873,6 @@ mod tests {
         let mut map = TestMap::new(6, 6).with_shared(|s| {
             s.company_identity = company_identity;
             s.mark_dirty = mark_dirty;
-            s.random = random;
             s.water_services = water_services;
         });
         for (tile, r#type, offset, m2) in [
@@ -2998,9 +2991,10 @@ mod tests {
         ] {
             map.with_world(|w| w.set_tile_owner(TileIndex::from_base(tile), owner));
         }
-        DRAWS.set(0);
+        // Two draws, whose low nibbles are 5 and 6.
+        GAME.set(0xF5, 0xF6);
         object_colours(map.shared(), &pool);
-        assert_eq!(DRAWS.get(), 2);
+        assert_eq!(GAME.taken(), 2);
         let green = crate::gfx_type::Colours::COLOUR_GREEN.to_underlying();
         assert_eq!(
             pool.iter()

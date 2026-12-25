@@ -10,6 +10,7 @@ use crate::newgrf_spritegroup::set_register;
 use crate::newgrf_spritegroup::test_groups::{
     calculated, call, callback, number, randomized, read, real, store,
 };
+use crate::random_func::testing::GAME;
 use crate::test_kit::{TestEngines, leak};
 use crate::vehicle::EngineRef;
 use crate::vehicle::lifecycle::tests::tables::{link, load, set_index};
@@ -26,16 +27,9 @@ const WAGON: EngineID = EngineID::from_base(27);
 thread_local! {
     static GROUPS: Cell<*const crate::newgrf_spritegroup::Services> =
         const { Cell::new(ptr::null()) };
-    /// The number of draws, and the value of the next, which each draw inverts.
-    static DRAWS: Cell<u32> = const { Cell::new(0) };
-    static NEXT_DRAW: Cell<u32> = const { Cell::new(0) };
 }
 extern "C" fn sprite_groups() -> *const crate::newgrf_spritegroup::Services {
     GROUPS.get()
-}
-extern "C" fn random(_: *mut c_void) -> u32 {
-    DRAWS.set(DRAWS.get() + 1);
-    NEXT_DRAW.replace(!NEXT_DRAW.get())
 }
 
 /// A train of three parts, an engine and two wagons with a capacity, in vehicles 8 to 10.
@@ -65,7 +59,6 @@ impl Train {
         let wagon = engines.add(WAGON, engine(40));
         let pool = leak(engines).slot();
         let shared = leak(crate::services::Services {
-            random,
             sprite_groups,
             ..crate::test_tables::SHARED
         });
@@ -467,20 +460,19 @@ fn variable_61_reads_other_vehicles_for_callbacks_without_properties() {
 fn a_build_probability_draws_only_for_a_result() {
     let train = Train::new();
     let ask = || {
-        DRAWS.set(0);
         let result = test_vehicle_build_probability(
             train.s,
             Some(train.parts[0]),
             HEAD,
             BuildProbabilityType::Reversed,
         );
-        (result, DRAWS.get())
+        (result, GAME.taken())
     };
     assert_eq!(ask(), (None, 0));
     // `RandomRange(100)` of `UINT32_MAX / 2` is 49.
     for (probability, passes) in [(0, false), (50, false), (51, true), (0x7FFE, true)] {
         Train::give(train.head, callback(probability));
-        NEXT_DRAW.set(u32::MAX / 2);
+        GAME.set(u32::MAX / 2, 0);
         assert_eq!(ask(), (Some(passes), 1), "{probability}");
     }
 }
@@ -518,9 +510,8 @@ fn random_triggers_reseed_the_chain() {
     let outcome = callback(7);
     let two = randomized(0x1F, 3, &[outcome, outcome]);
     let start = |group| {
-        DRAWS.set(0);
-        // The first draw sets the bit and every second one after it.
-        NEXT_DRAW.set(u32::MAX);
+        // Bit 3, the bit reseeded below, alternates in the seed's first four draws from set on.
+        GAME.seed(0);
         for part in train.parts {
             crate::train::Handle::from_vehicle(part).set_cached_override(group);
             part.set_random_bits(0xA5A0);
@@ -545,13 +536,13 @@ fn random_triggers_reseed_the_chain() {
     ] {
         start(two);
         trigger_vehicle_randomisation(train.s, v, trigger);
-        assert_eq!((bits(), DRAWS.get()), (expected, draws));
+        assert_eq!((bits(), GAME.taken()), (expected, draws));
         assert_eq!(waiting(), [0; 3]);
     }
     // One outcome reseeds no bit and still draws.
     start(randomized(0x1F, 3, &[outcome]));
     trigger_vehicle_randomisation(train.s, v, VehicleRandomTrigger::Callback32);
-    assert_eq!((bits(), DRAWS.get()), ([0xA5A0; 3], 1));
+    assert_eq!((bits(), GAME.taken()), ([0xA5A0; 3], 1));
     // A trigger no group asks for waits.
     start(randomized(0, 3, &[outcome, outcome]));
     trigger_vehicle_randomisation(train.s, v, VehicleRandomTrigger::Callback32);

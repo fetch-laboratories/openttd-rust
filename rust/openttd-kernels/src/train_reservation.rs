@@ -1380,7 +1380,6 @@ mod tests {
     use crate::test_tables::{MOVEMENT, ORDERS, PBS, TRAIN_LEAVES, VEHICLE};
     use crate::train_state::State;
     use std::cell::Cell;
-    use std::ffi::c_void;
 
     /// A train record, which the test leaks, with a log of the recording services.
     struct Mock {
@@ -1491,9 +1490,6 @@ mod tests {
     extern "C" fn no_rail90(_: u8, _: u8, _: bool) -> bool {
         false
     }
-    extern "C" fn no_random(_: *mut c_void) -> u32 {
-        std::process::abort()
-    }
     /// `MarkTileDirtyByTile`: the marked tile, with the line's state at the call.
     extern "C" fn mark(tile: u32) {
         current().log.push(("mark", ordinal(tile), line_state()));
@@ -1547,7 +1543,7 @@ mod tests {
                     rail_type_compatible_railtypes: compatible_with_rail,
                     rail_type_info,
                     mark_dirty: mark,
-                    ..crate::services::fixture(std::ptr::null_mut(), no_random)
+                    ..crate::services::fixture()
                 },
                 pbs: PbsServices {
                     show_reservation: crate::test_tables::const_true0,
@@ -1796,7 +1792,7 @@ mod tests {
             };
             let shared = Services {
                 settings: &raw const settings,
-                ..crate::services::fixture(std::ptr::null_mut(), no_random)
+                ..crate::services::fixture()
             };
             let h = TRAIN.get();
             h.set_track(TrackBits::TRACK_BIT_DEPOT);
@@ -1837,7 +1833,7 @@ mod tests {
         Services {
             pbs_services: unreachable_pbs,
             settings: catalog,
-            ..crate::services::fixture(std::ptr::null_mut(), no_random)
+            ..crate::services::fixture()
         }
     }
 

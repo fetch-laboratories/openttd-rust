@@ -24,6 +24,7 @@ use crate::cargotype::CargoSpec;
 use crate::economy_type::{ExpensesType, Price};
 use crate::map_func::fixture::TestMap;
 use crate::news_func::testing as news;
+use crate::random_func::testing::GAME;
 use crate::services::{ByteSpan, CommandCost};
 use crate::table::strings::{STR_ERROR_BRIBE_FAILED, STR_ERROR_STATUE_NO_SUITABLE_PLACE};
 use crate::test_kit::{
@@ -49,8 +50,6 @@ thread_local! {
     static RIGHTS: Cell<bool> = const { Cell::new(true) };
     static BRIBE: Cell<bool> = const { Cell::new(true) };
     pub(super) static EDITOR: Cell<bool> = const { Cell::new(false) };
-    pub(super) static DRAW: Cell<u32> = const { Cell::new(0) };
-    pub(super) static DRAWS: Cell<u32> = const { Cell::new(0) };
     /// Whether every landscape clearance fails.
     pub(super) static CLEAR_FAILS: Cell<bool> = const { Cell::new(false) };
     static COMMANDS: Cell<*const CommandServices> = const { Cell::new(ptr::null()) };
@@ -84,10 +83,6 @@ extern "C" fn bribe() -> bool {
 }
 extern "C" fn editor() -> bool {
     EDITOR.get()
-}
-extern "C" fn random(_: *mut c_void) -> u32 {
-    DRAWS.set(DRAWS.get() + 1);
-    DRAW.get()
 }
 extern "C" fn company_identity() -> *const crate::company_identity::Services {
     IDENTITY.get()
@@ -143,7 +138,6 @@ impl Fixture {
         }
         EDITOR.set(false);
         CLEAR_FAILS.set(false);
-        DRAWS.set(0);
         let companies = TestCompanies::new().leak();
         for id in [COMPANY, RIVAL] {
             companies.add(id, |c| c.finances.clear_limit = u32::MAX);
@@ -164,7 +158,6 @@ impl Fixture {
         let map = TestMap::new(6, 6).with_shared(|s| {
             s.current_company = current_company;
             s.company_identity = company_identity;
-            s.random = random;
             s.settings = settings;
             s.station_pool = stations.slot();
             s.mark_dirty = noop1;
@@ -300,10 +293,14 @@ impl Fixture {
         command: impl Fn(DoCommandFlags, *mut CommandCost),
         state: impl Fn(&mut Town) -> S,
     ) -> RecordedCost {
-        let before = (self.with_town(&state), DRAWS.get());
+        let before = (self.with_town(&state), GAME.copy().state);
         let test = FakeCost::new();
         command(DoCommandFlags::EMPTY, test.as_ptr());
-        assert_eq!((self.with_town(&state), DRAWS.get()), before, "a test run");
+        assert_eq!(
+            (self.with_town(&state), GAME.copy().state),
+            before,
+            "a test run"
+        );
         let execute = FakeCost::new();
         command(
             DoCommandFlags::from_element(DoCommandFlag::Execute),
@@ -607,7 +604,7 @@ fn affordable_actions_follow_the_original() {
         }
     );
     assert_eq!(fixture.with_town(funded).0, 3);
-    assert_eq!(DRAWS.get(), 0);
+    assert_eq!(GAME.taken(), 0);
     crate::economy_func::tests::set_price(Price::PR_TOWN_ACTION, earlier);
 }
 
@@ -622,7 +619,7 @@ fn a_statue_takes_the_last_tile_of_the_search() {
     let stations = TestStations::new();
     let mut fixture = Fixture::new(&stations);
     fixture.set_money(COMPANY, i64::MAX);
-    DRAW.set(0x5A);
+    GAME.set(0x5A, 0);
     let mut sites = Vec::new();
     let mut spiral = crate::spiral::square(32, 32, 9, 64, 64);
     while !spiral.is_end() {
@@ -642,7 +639,7 @@ fn a_statue_takes_the_last_tile_of_the_search() {
             ..RecordedCost::default()
         }
     );
-    assert_eq!((DRAWS.get(), fixture.with_town(statues).base()), (0, 0));
+    assert_eq!((GAME.taken(), fixture.with_town(statues).base()), (0, 0));
 
     let last = sites[80];
     fixture.map.set_tile_type(last, TileType::MP_CLEAR);
@@ -654,7 +651,7 @@ fn a_statue_takes_the_last_tile_of_the_search() {
             ..RecordedCost::default()
         }
     );
-    assert_eq!((DRAWS.get(), fixture.with_town(statues).base()), (1, 1));
+    assert_eq!((GAME.taken(), fixture.with_town(statues).base()), (1, 1));
     assert_eq!(CURRENT.get(), COMPANY.base());
     let world = crate::map_func::World::new(fixture.shared);
     assert_eq!(
@@ -731,12 +728,11 @@ fn a_bribe_changes_what_the_original_changes() {
             }
         }
         LOCAL.set(local);
-        DRAW.set(draw);
-        DRAWS.set(0);
+        GAME.set(draw, 0);
         windows::take();
         news::take();
         assert!(fixture.action(TownAction::Bribe, state).succeeded());
-        assert_eq!((fixture.with_town(state), DRAWS.get()), (expected, 1));
+        assert_eq!((fixture.with_town(state), GAME.taken()), (expected, 1));
         assert_eq!(windows::take(), vec![dirty; repaints]);
         let shown = if draw == 0 && local {
             vec![failed.clone()]

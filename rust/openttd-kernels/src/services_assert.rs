@@ -546,25 +546,44 @@ pub(crate) fn isolate_test_exit(name: &str) -> bool {
     true
 }
 
-/// [`isolate_test_exit`], also requiring the child's standard error to hold `marker` exactly
-/// once, before the policy's marker: an observation the body makes on its way to the
-/// assertion, such as the one random draw that precedes it.
+/// [`exit_on_failure`], first writing the number of draws from `_random` before the failure.
 #[cfg(test)]
-pub(crate) fn isolate_test_exit_after(name: &str, marker: &str) -> bool {
+extern "C" fn exit_with_draws(
+    expression: *const u8,
+    expression_length: usize,
+    file: *const u8,
+    file_length: usize,
+    line: u32,
+) {
+    eprintln!(
+        "{}",
+        draws_marker(crate::random_func::testing::GAME.taken())
+    );
+    exit_on_failure(expression, expression_length, file, file_length, line);
+}
+#[cfg(test)]
+fn draws_marker(draws: u32) -> String {
+    format!("openttd-rust test: {draws} draws before the failure")
+}
+
+/// [`isolate_test_exit`], also requiring the body to have taken `draws` draws from `_random`
+/// on its way to the assertion.
+#[cfg(test)]
+pub(crate) fn isolate_test_exit_after_draws(name: &str, draws: u32) -> bool {
     const CHILD: &str = "OPENTTD_ASSERT_EXIT_TEST_CHILD";
     if std::env::var(CHILD).ok().as_deref() == Some(name) {
-        bind_test_check(exit_on_failure);
+        bind_test_check(exit_with_draws);
         return false;
     }
     let (status, stdout, stderr) = run_isolated_child(CHILD, name);
-    let before = stderr.find(ASSERT_EXIT_MARKER).map(|end| &stderr[..end]);
+    let marker = draws_marker(draws);
     assert!(
         status.code() == Some(ASSERT_EXIT_CODE)
             && stdout.contains("running 1 test")
-            && before.is_some_and(|before| before.matches(marker).count() == 1)
-            && stderr.matches(marker).count() == 1,
-        "isolated native assertion test {name} did not observe {marker:?} once and then end \
-         at a failed native assertion: {status:?}\n{stdout}{stderr}",
+            && stderr.contains(&marker)
+            && stderr.contains(ASSERT_EXIT_MARKER),
+        "isolated native assertion test {name} did not take {draws} draws and then end at a \
+         failed native assertion: {status:?}\n{stdout}{stderr}",
     );
     true
 }

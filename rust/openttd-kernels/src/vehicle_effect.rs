@@ -570,7 +570,6 @@ mod tests {
     use crate::engine::Lifecycle;
     use crate::vehicle_base::{GroundVehicleSubtypeFlags, VehicleRecord};
     use std::cell::{Cell, RefCell};
-    use std::ffi::c_void;
 
     /// One `ShowNewGrfVehicleError` call: engine, the two strings, the bug and `critical`.
     type Error = (u16, u32, u32, GRFBug, bool);
@@ -582,15 +581,12 @@ mod tests {
         static ERRORS: RefCell<Vec<Error>> = const { RefCell::new(Vec::new()) };
     }
 
-    extern "C" fn random(_: *mut c_void) -> u32 {
-        unreachable!("no test draws")
-    }
     /// A shared table over an empty map whose settings catalog holds `SMOKE_AMOUNT`.
     fn shared() -> &'static Services {
         crate::map_func::fixture::without_tiles(0, 0, true);
         let mut settings = crate::settings_type::SettingAddresses::NULL;
         settings.smoke_amount = SMOKE_AMOUNT.with(Cell::as_ptr);
-        let mut shared = crate::services::fixture(std::ptr::null_mut(), random);
+        let mut shared = crate::services::fixture();
         shared.map = crate::map_func::fixture::statics();
         shared.settings = Box::leak(Box::new(settings));
         Box::leak(Box::new(shared))

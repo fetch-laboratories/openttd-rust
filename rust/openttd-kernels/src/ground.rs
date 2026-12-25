@@ -882,10 +882,6 @@ mod tests {
     use super::*;
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
 
-    extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
-        0
-    }
-
     /// A 64x64 map of `kind` tiles, installed as this thread's canonical map.
     struct Map {
         tiles: Vec<BaseTileLayout>,
@@ -926,10 +922,7 @@ mod tests {
 
     /// Shared services over this thread's map whose native assertion records failures.
     fn shared() -> &'static Services {
-        let shared: &'static mut Services = Box::leak(Box::new(crate::services::fixture(
-            std::ptr::null_mut(),
-            random,
-        )));
+        let shared: &'static mut Services = Box::leak(Box::new(crate::services::fixture()));
         shared.map = crate::map_func::fixture::statics();
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             shared: std::ptr::from_ref(shared),

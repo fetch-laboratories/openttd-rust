@@ -2856,13 +2856,6 @@ mod assertion_tests {
             crate::engine::openttd_rust_engine_new(),
         )
     }
-    /// The marker each draw writes, so the isolated test can count the draws before the
-    /// assertion.
-    const DRAW_MARKER: &str = "newgrf_vehicle test random draw";
-    extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
-        eprintln!("{DRAW_MARKER}");
-        0x1234_5678
-    }
 
     /// `assert(v->engine_type == engine_type)`: a wagon override other than `WO_NONE` and
     /// `WO_SELF` of a ground vehicle of another engine than the object's.
@@ -2901,16 +2894,13 @@ mod assertion_tests {
     /// randomisation.
     #[test]
     fn any_new_cargo_as_the_first_trigger_ends_at_the_native_assertion() {
-        crate::services_assert::isolate_test!(isolate_test_exit_after, DRAW_MARKER);
+        crate::services_assert::isolate_test!(isolate_test_exit_after_draws, 1);
         let capabilities: &'static _ = Box::leak(Box::new(
             (crate::engine_capabilities::TEST_TABLE).with_pool(engines()),
         ));
         let s = Services {
             capabilities,
-            shared: Box::leak(Box::new(crate::services::fixture(
-                std::ptr::null_mut(),
-                random,
-            ))),
+            shared: Box::leak(Box::new(crate::services::fixture())),
             ..TEST_TABLE
         }
         .with_inert_randomisation();

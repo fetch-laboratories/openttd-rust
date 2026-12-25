@@ -108,6 +108,16 @@ pub(crate) extern "C" fn unreachable9<A, B, C, D, E, F, G, H, I, R>(
     unreachable!("unexpected 9-argument service call")
 }
 
+/// The shared table's `random` slot, drawing from the stream the tests set.
+pub(crate) extern "C" fn stream(_: *mut std::ffi::c_void) -> u32 {
+    crate::random_func::random()
+}
+
+/// The world table's `interactive_random` slot, drawing from the stream the tests set.
+pub(crate) extern "C" fn interactive_stream() -> u32 {
+    crate::random_func::interactive_random()
+}
+
 /// No-op stub for 0-argument callbacks.
 pub(crate) extern "C" fn noop0() {}
 
@@ -205,7 +215,7 @@ pub(crate) const SHIP_LEAVES: crate::ship_control::Leaves = crate::ship_control:
 pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     // The entry's context and random draw.
     context: ptr::null_mut(),
-    random: unreachable1,
+    random: stream,
     // Tables of other owners.
     command_post: unreachable0,
     company_identity: unreachable0,
@@ -953,7 +963,7 @@ pub(crate) const WORLD: crate::genworld::WorldServices = crate::genworld::WorldS
     dedicated: unreachable0,
     exit_game: unreachable0,
     hide_windows: unreachable0,
-    interactive_random: unreachable0,
+    interactive_random: interactive_stream,
     load_sprites: unreachable0,
     modal: unreachable0,
     place_cursor: unreachable0,

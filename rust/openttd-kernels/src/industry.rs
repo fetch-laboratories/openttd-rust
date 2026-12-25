@@ -2663,10 +2663,10 @@ mod production_policy_tests {
     use super::*;
     use crate::industry_type::{INDUSTRY_NUM_INPUTS, INDUSTRY_NUM_OUTPUTS};
     use crate::newgrf_spritegroup;
+    use crate::random_func::{Randomizer, testing::GAME};
     use std::cell::Cell;
 
     thread_local! {
-        static RNG: Cell<u32> = const { Cell::new(0) };
         /// The station catchment table this thread's test stored: its shared table names
         /// this thread's map statics, so another test thread must not read it.
         static CATCHMENT: Cell<*const crate::station::CatchmentServices> =
@@ -2675,11 +2675,6 @@ mod production_policy_tests {
     /// `Services::station_catchment`: the calling thread's `CATCHMENT`.
     extern "C" fn catchment() -> *const crate::station::CatchmentServices {
         CATCHMENT.get()
-    }
-    extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
-        let value = RNG.get();
-        RNG.set(value + 1);
-        value
     }
     fn services(shared: &crate::services::Services) -> Services {
         Services {
@@ -2714,7 +2709,7 @@ mod production_policy_tests {
         use crate::news_type::{AdviceType, NewsFlag, NewsFlags, NewsReference, NewsStyle};
         let shared = Box::leak(Box::new(crate::services::Services {
             station_catchment: catchment,
-            ..crate::services::fixture(ptr::null_mut(), random)
+            ..crate::services::fixture()
         }));
         CATCHMENT.set(Box::leak(Box::new(crate::station::CatchmentServices {
             shared,
@@ -2769,7 +2764,7 @@ mod production_policy_tests {
         let shared = Box::leak(Box::new(crate::services::Services {
             station_catchment: catchment,
             map: crate::map_func::fixture::statics(),
-            ..crate::services::fixture(ptr::null_mut(), random)
+            ..crate::services::fixture()
         }));
         CATCHMENT.set(Box::leak(Box::new(crate::station::CatchmentServices {
             shared,
@@ -3234,10 +3229,11 @@ mod production_policy_tests {
     /// spec whose behaviour and root group the case sets.
     #[test]
     fn production_callback_matches_complete_original_corpus() {
+        const COUNTER: u32 = 0x1234_5678;
         let shared = crate::services::Services {
             station_catchment: catchment,
             sprite_groups: production_table,
-            ..crate::services::fixture(ptr::null_mut(), random)
+            ..crate::services::fixture()
         };
         let mut services = services(&shared);
         let resolver = resolver::ResolverServices {
@@ -3270,7 +3266,18 @@ mod production_policy_tests {
             let line = section.case(checked).expect("missing Industry policy case");
             let tokens: Vec<_> = line.split_whitespace().collect();
             let expected: Vec<u32> = tokens[..10].iter().map(|v| v.parse().unwrap()).collect();
-            let pairs = parameters(&tokens[10..]);
+            // The probe drew a counter from `COUNTER`: its value `COUNTER + n` is draw `n`.
+            let mut random = Randomizer {
+                state: [COUNTER; 2],
+            };
+            let drawn: [u32; 8] = std::array::from_fn(|_| random.next());
+            let pairs: Vec<_> = parameters(&tokens[10..])
+                .into_iter()
+                .map(|(random, count)| {
+                    let index = random.wrapping_sub(COUNTER) as usize;
+                    (drawn.get(index).copied().unwrap_or(random), count)
+                })
+                .collect();
             assert_eq!(pairs.len(), expected[9] as usize);
             let cargo = if amount == i32::MAX {
                 254
@@ -3287,7 +3294,7 @@ mod production_policy_tests {
             ));
             CASE.set(Some(corpus_case(pairs, version, limit, amount, cargo)));
             let mut industry = corpus_industry(cargo, level);
-            RNG.set(0x1234_5678);
+            GAME.seed(COUNTER);
             industry_production_callback(&raw mut industry, reason, &services);
             let warning = corpus_warning(version, name, industry.location.tile.base());
             let (errors, dirty) = corpus_effects(Some(&warning));
@@ -3298,7 +3305,7 @@ mod production_policy_tests {
                 "case {checked}: truncated callbacks"
             );
             let actual = [
-                RNG.get(),
+                COUNTER + GAME.taken(),
                 errors,
                 dirty,
                 u32::from(industry.accepted[0].waiting),

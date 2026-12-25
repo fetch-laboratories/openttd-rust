@@ -10,9 +10,12 @@
 
 use super::*;
 use crate::map_func::BaseTileLayout;
+use crate::random_func::{
+    Randomizer,
+    testing::{GAME, INTERACTIVE},
+};
 use crate::table::strings::STR_ERROR_CLEARING_LIMIT_REACHED;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_void;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Event {
@@ -59,10 +62,6 @@ fn tree_fields(
 thread_local! {
     static BASE: Cell<*mut BaseTileLayout> = const { Cell::new(std::ptr::null_mut()) };
     static LOG: RefCell<Vec<Event>> = const { RefCell::new(Vec::new()) };
-    static RANDOM: Cell<u32> = const { Cell::new(0) };
-    /// Draws served before `RANDOM`, in order; the last one writes `DRAWN` to stderr.
-    static DRAWS: RefCell<std::collections::VecDeque<u32>> =
-        const { RefCell::new(std::collections::VecDeque::new()) };
     static PROGRESS: Cell<usize> = const { Cell::new(0) };
     static ABORT_AT: Cell<usize> = const { Cell::new(0) };
     /// The finance table's company pool: company 0 while a test gives it finances.
@@ -78,10 +77,18 @@ thread_local! {
     static SNOW_LINE: Cell<u8> = const { Cell::new(4) };
     static COMMANDS: Cell<*const CommandServices> = const { Cell::new(std::ptr::null()) };
 }
+/// Log the draws since the last event, then `event`.
 fn log(event: Event) {
+    log_draws();
     LOG.with_borrow_mut(|l| l.push(event));
 }
+fn log_draws() {
+    for _ in 0..GAME.taken() {
+        LOG.with_borrow_mut(|l| l.push(Event::Draw));
+    }
+}
 pub(crate) fn events() -> Vec<Event> {
+    log_draws();
     LOG.with_borrow_mut(std::mem::take)
 }
 
@@ -102,7 +109,7 @@ pub(crate) fn install(log_x: u32, kind: TileType, assertions: bool) -> TestMap {
     LOG.with_borrow_mut(Vec::clear);
     PROGRESS.set(0);
     ABORT_AT.set(0);
-    RANDOM.set(0);
+    GAME.set(0, 0);
     TestMap { _map: map }
 }
 #[expect(
@@ -157,20 +164,6 @@ pub(crate) fn growth(tile: TileIndex) -> TreeGrowthStage {
     TreeGrowthStage::from_underlying(fields(tile).m5 & 7)
 }
 
-extern "C" fn random(_: *mut c_void) -> u32 {
-    log(Event::Draw);
-    DRAWS
-        .with_borrow_mut(|draws| {
-            let draw = draws.pop_front()?;
-            if draws.is_empty() {
-                eprintln!("{DRAWN}");
-            }
-            Some(draw)
-        })
-        .unwrap_or_else(|| RANDOM.get())
-}
-/// What `random` writes when it serves the last queued draw.
-const DRAWN: &str = "trees test: last queued draw served";
 extern "C" fn dirty(tile: u32) {
     log(Event::Dirty(tile, fields(TileIndex::from_base(tile))));
 }
@@ -245,7 +238,7 @@ fn settings() -> &'static crate::settings_type::SettingAddresses {
     }))
 }
 pub(crate) fn shared() -> &'static Services {
-    let fixture = crate::services::fixture(std::ptr::null_mut(), random);
+    let fixture = crate::services::fixture();
     Box::leak(Box::new(Services {
         settings: settings(),
         movement: Box::leak(Box::new(crate::movement::MovementServices {
@@ -595,7 +588,7 @@ fn arctic_loop_uses_configured_snow_line() {
         TreeGrowthStage::Growing1,
         TreeGround::TREE_GROUND_SNOW_DESERT,
     );
-    RANDOM.set(0x8000_0000);
+    GAME.set(0x8000_0000, 0);
     let c = trees();
     let s = loop_settings(LandscapeType::Arctic, ExtraTreePlacement::ETP_SPREAD_ALL);
     // Height 8 above snow line 4 is full density: the snow sound is the only effect.
@@ -1168,7 +1161,7 @@ fn place_tree_rerandomizes_from_the_ground_read_back() {
 /// the read: the child ends there, after the direction draw.
 #[test]
 fn edge_tree_spread_off_the_map_fails_the_tile_type_assertion() {
-    crate::services_assert::isolate_test!(isolate_test_exit_after, DRAWN);
+    crate::services_assert::isolate_test!(isolate_test_exit_after_draws, 2);
     let _map = install(6, TileType::MP_CLEAR, true);
     tree(
         TileIndex::from_base(1),
@@ -1177,7 +1170,7 @@ fn edge_tree_spread_off_the_map_fails_the_tile_type_assertion() {
         TreeGrowthStage::Grown,
         TreeGround::TREE_GROUND_GRASS,
     );
-    DRAWS.with_borrow_mut(|draws| draws.extend([2, 7]));
+    GAME.set(2, 7);
     let shared = shared();
     let c = Trees {
         t: services(),
@@ -1200,44 +1193,31 @@ fn edge_tree_spread_off_the_map_fails_the_tile_type_assertion() {
     unreachable!("tile 4294967233 is off the map");
 }
 
-#[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
-thread_local! {
-    /// The interactive draws `group` serves, in order.
-    static INTERACTIVE: RefCell<std::collections::VecDeque<u32>> =
-        const { RefCell::new(std::collections::VecDeque::new()) };
+/// The offsets of a group of radius 3 that `count` pairs of draws from `state` give: the four
+/// bytes of a draw sum to less than 171 for -3, 342 for -2, 512 for -1, 683 for 0, 854 for 1.
+fn offsets_of(state: [u32; 2], count: usize) -> Vec<(i32, i32)> {
+    let mut random = Randomizer { state };
+    let mut offset = || {
+        let sum: u32 = random.next().to_le_bytes().map(u32::from).iter().sum();
+        [171, 342, 512, 683, 854]
+            .into_iter()
+            .fold(-3, |offset, from| offset + i32::from(sum >= from))
+    };
+    (0..count).map(|_| (offset(), offset())).collect()
 }
-extern "C" fn interactive_random() -> u32 {
-    INTERACTIVE
-        .with_borrow_mut(std::collections::VecDeque::pop_front)
-        .expect("an interactive draw past the two of each tree tried")
-}
-/// A draw whose four bytes sum to `dist`: with radius 3 the sums 0, 171, 342, 512, 683 and
-/// 854 give the offsets -3 to 2.
-fn sums_to(dist: u32) -> u32 {
-    let mut left = dist;
-    (0..4).fold(0, |draw, byte| {
-        let part = left.min(0xFF);
-        left -= part;
-        draw | part << (8 * byte)
-    })
-}
-/// `PlaceTreeGroupAroundTile` with one pair of draws per tree tried, for the offsets
-/// `offsets` of a group of radius 3; every draw is taken. Returns the trees planted and the
-/// tiles marked dirty with their fields, and no draw of `_random` is made.
+/// `PlaceTreeGroupAroundTile` of a group of radius 3 from the interactive stream's `state`,
+/// whose draws give the trees tried the offsets `offsets`; every draw is taken. Returns the
+/// trees planted and the tiles marked dirty with their fields, and no draw of `_random` is
+/// made.
 fn group(
     c: &Trees,
     center: TileIndex,
     r#type: TreeType,
+    state: [u32; 2],
     offsets: &[(i32, i32)],
 ) -> (u32, Vec<(u32, Fields)>) {
-    const SUMS: [u32; 6] = [0, 171, 342, 512, 683, 854];
-    INTERACTIVE.with_borrow_mut(|draws| {
-        for &(x, y) in offsets {
-            for offset in [x, y] {
-                draws.push_back(sums_to(SUMS[usize::try_from(offset + 3).unwrap()]));
-            }
-        }
-    });
+    assert_eq!(offsets_of(state, offsets.len()), offsets);
+    INTERACTIVE.store(Randomizer { state });
     let planted = place_group(
         c,
         center,
@@ -1255,7 +1235,7 @@ fn group(
         .collect();
     (planted, dirty)
 }
-/// `PlaceTreeGroupAroundTile` with the queued interactive draws, which it empties.
+/// `PlaceTreeGroupAroundTile`, which takes two interactive draws for each tree tried.
 fn place_group(
     c: &Trees,
     center: TileIndex,
@@ -1265,11 +1245,10 @@ fn place_group(
     set_zone: bool,
 ) -> u32 {
     const WORLD: crate::genworld::WorldServices = crate::genworld::WorldServices {
-        interactive_random,
         ..crate::test_tables::WORLD
     };
     let planted = place_tree_group_around_tile(c, &WORLD, center, r#type, radius, count, set_zone);
-    assert!(INTERACTIVE.with_borrow(std::collections::VecDeque::is_empty));
+    assert_eq!(INTERACTIVE.taken(), 2 * count);
     planted
 }
 fn xy(x: u32, y: u32) -> TileIndex {
@@ -1295,7 +1274,13 @@ fn a_tree_group_plants_where_the_original_does() {
     clear(xy(10, 10), ClearGround::CLEAR_ROUGH, 1);
     // x is drawn first, and the second try finds the tree of the first.
     assert_eq!(
-        group(&c, center, temperate, &[(-3, 2), (-3, 2), (0, 0)]),
+        group(
+            &c,
+            center,
+            temperate,
+            [0x80C1_7119, 0x5BAF_38FC],
+            &[(-3, 2), (-3, 2), (0, 0)]
+        ),
         (
             3,
             vec![
@@ -1331,7 +1316,13 @@ fn a_tree_group_plants_where_the_original_does() {
         TreeGround::TREE_GROUND_ROUGH,
     );
     assert_eq!(
-        group(&c, center, temperate, &[(-1, -1), (-1, -1)]),
+        group(
+            &c,
+            center,
+            temperate,
+            [0xFD08_6BAA, 0x526B_89DF],
+            &[(-1, -1), (-1, -1)]
+        ),
         (
             1,
             vec![(
@@ -1366,13 +1357,20 @@ fn a_tree_group_plants_where_the_original_does() {
             &c,
             center,
             temperate,
+            [0x4C08_B182, 0x7A76_C155],
             &[(-2, -2), (-2, -1), (-2, 0), (-2, 1), (-2, 2)]
         ),
         (0, vec![])
     );
     water(xy(8, 12), COAST_M5, false);
     assert_eq!(
-        group(&c, center, temperate, &[(-2, 2)]),
+        group(
+            &c,
+            center,
+            temperate,
+            [0x29A9_709C, 0x5D26_6F15],
+            &[(-2, 2)]
+        ),
         (
             1,
             vec![(
@@ -1385,9 +1383,18 @@ fn a_tree_group_plants_where_the_original_does() {
     // Desert takes a cactus alone.
     clear(xy(11, 11), ClearGround::CLEAR_DESERT, 1);
     let last = TreeType::from_underlying(TreeType::TREE_CACTUS.to_underlying() - 1);
-    assert_eq!(group(&c, center, last, &[(1, 1)]), (0, vec![]));
     assert_eq!(
-        group(&c, center, TreeType::TREE_CACTUS, &[(1, 1)]),
+        group(&c, center, last, [0x66A7_04B3, 0x923A_C6AB], &[(1, 1)]),
+        (0, vec![])
+    );
+    assert_eq!(
+        group(
+            &c,
+            center,
+            TreeType::TREE_CACTUS,
+            [0x66A7_04B3, 0x923A_C6AB],
+            &[(1, 1)]
+        ),
         (
             1,
             vec![(
@@ -1404,7 +1411,10 @@ fn a_tree_group_plants_where_the_original_does() {
     let last = TreeType::from_underlying(
         TreeType::TREE_TOYLAND.to_underlying() + u8::try_from(TREE_COUNT_TOYLAND).unwrap() - 1,
     );
-    assert_eq!(group(&c, center, last, &[(2, 2)]).0, 1);
+    assert_eq!(
+        group(&c, center, last, [0x2F8F_1D7F, 0x1560_B1B7], &[(2, 2)]).0,
+        1
+    );
     assert_eq!(fields(xy(12, 12)).m3, last.to_underlying());
     set_mode(saved);
 }
@@ -1420,13 +1430,14 @@ fn a_tree_group_off_the_map_still_draws() {
     let offsets = [(-3, 0), (0, -2), (-1, 0), (0, -1), (1, 1)];
     for (freeform, planted) in [(true, 1), (false, 3)] {
         FREEFORM.set(freeform);
-        assert_eq!(group(&c, xy(1, 1), r#type, &offsets).0, planted);
+        assert_eq!(
+            group(&c, xy(1, 1), r#type, [0x7929_5869, 0xB7CB_09AE], &offsets).0,
+            planted
+        );
     }
     FREEFORM.set(false);
     // 512 * 2^24 is 0 in 32 bits: the offset is -2^24, not 0.
-    for _ in 0..2 {
-        INTERACTIVE.with_borrow_mut(|draws| draws.push_back(sums_to(512)));
-    }
+    INTERACTIVE.set(0x0002_FFFF, 0x0002_FFFF);
     assert_eq!(place_group(&c, xy(10, 10), r#type, 1 << 24, 1, false), 0);
     assert_eq!(events(), []);
     set_mode(saved);

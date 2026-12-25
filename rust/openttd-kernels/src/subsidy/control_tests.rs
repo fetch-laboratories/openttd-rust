@@ -24,6 +24,7 @@ use crate::industry_type::IndustryID;
 use crate::linkgraph_type::DistributionType;
 use crate::map_func::fixture::TestMap;
 use crate::news_func::testing as news;
+use crate::random_func::{Randomizer, testing::GAME};
 use crate::settings_type::LinkGraphSettings;
 use crate::source_type::{Source, SourceID, SourceType};
 use crate::station_type::StationID;
@@ -35,9 +36,7 @@ use crate::tile_type::{TileIndex, TileType};
 use crate::town::Town;
 use crate::town::record::fixture::TestTowns;
 use crate::town_type::TownID;
-use std::cell::{Cell, RefCell};
-use std::collections::VecDeque;
-use std::ffi::c_void;
+use std::cell::Cell;
 use std::ptr;
 
 const PASSENGERS: CargoType = CargoType::from_base(0);
@@ -54,18 +53,11 @@ thread_local! {
     static MANUAL: Cell<bool> = const { Cell::new(true) };
     static MANUAL_PAX: Cell<bool> = const { Cell::new(true) };
     static DIRTY: Cell<u32> = const { Cell::new(0) };
-    /// The next draws, 0 after the last, and the number taken.
-    static DRAWS: RefCell<VecDeque<u32>> = const { RefCell::new(VecDeque::new()) };
-    static DRAWN: Cell<u32> = const { Cell::new(0) };
     static SUBSIDIES: Cell<*const Services> = const { Cell::new(ptr::null()) };
     static CATCHMENT: Cell<*const crate::station::CatchmentServices> =
         const { Cell::new(ptr::null()) };
     static IDENTITY: Cell<*const crate::company_identity::Services> =
         const { Cell::new(ptr::null()) };
-}
-extern "C" fn random(_: *mut c_void) -> u32 {
-    DRAWN.set(DRAWN.get() + 1);
-    DRAWS.with_borrow_mut(|d| d.pop_front().unwrap_or(0))
 }
 extern "C" fn current_company() -> u8 {
     CURRENT.get()
@@ -175,7 +167,6 @@ impl World {
         }
         IDENTITY.set(companies.identity(&tables::COMPANY_IDENTITY));
         let mut map = TestMap::new(6, 6).with_shared(|s| {
-            s.random = random;
             s.current_company = current_company;
             s.local_company = local_company;
             s.company_identity = identity;
@@ -275,16 +266,13 @@ impl World {
         self.s
             .check_subsidised(cargo, company, src, || self.station)
     }
-    /// Run the monthly loop on these draws; returns how many it took.
-    fn month(&self, draws: &[u32]) -> u32 {
-        DRAWS.with_borrow_mut(|d| *d = draws.iter().copied().collect());
-        DRAWN.set(0);
+    /// Run the monthly loop; returns how many draws it took.
+    fn month(&self) -> u32 {
         let mut scratch = [0_u32; 64];
         self.s.monthly(Cargo {
             data: scratch.as_mut_ptr(),
         });
-        assert!(DRAWS.take().is_empty(), "every given draw is taken");
-        DRAWN.get()
+        GAME.taken()
     }
     /// Replace every subsidy with these: slot, cargo, ends, months left and company.
     fn offers(&self, offers: &[(u16, CargoType, Source, Source, u16, CompanyID)]) {
@@ -367,7 +355,7 @@ fn the_command_checks_its_company_cargo_and_ends() {
     }
     CURRENT.set(COMPANY.base());
     assert!(!world.command(true, COAL, town(0), town(1)));
-    assert_eq!((World::live(), DRAWN.get()), (vec![], 0));
+    assert_eq!((World::live(), GAME.taken()), (vec![], 0));
 
     CURRENT.set(CompanyID::OWNER_DEITY.base());
     for (src, dst) in [(town(0), town(0)), (town(0), town(1)), (town(0), town(1))] {
@@ -504,10 +492,6 @@ fn a_final_delivery_pays_the_subsidy_multiplier() {
 const fn chance(chance: u32) -> u32 {
     chance << 28
 }
-/// The second of two towns or industries in `GetRandom`, and `Chance16(1, 2)` for a town.
-const SECOND: u32 = 0x8000_0000;
-/// `Chance16(1, 2)` for an industry.
-const INDUSTRY: u32 = 0xFFFF;
 
 /// `_economy_subsidies_monthly`'s first part: `remaining` counts down in 16 bits, and what
 /// reaches 0 goes, whatever the settings. Then a duration of 0 or no manual cargo ends the
@@ -516,22 +500,26 @@ const INDUSTRY: u32 = 0xFFFF;
 fn a_month_expires_subsidies_before_it_draws() {
     let world = World::new();
     let route = |slot, months, company| (slot, COAL, town(0), town(1), months, company);
-    let (nobody, unused) = (CompanyID::Invalid, chance(4));
+    let nobody = CompanyID::Invalid;
+    let unused = || GAME.set(chance(4), 0);
     for (duration, manual) in [(0, true), (1, false)] {
         DURATION.set(duration);
         MANUAL.set(manual);
         world.offers(&[route(0, 0, nobody), route(2, 2, COMPANY)]);
-        assert_eq!(world.month(&[]), 0);
+        unused();
+        assert_eq!(world.month(), 0);
         let left = [route(0, u16::MAX, nobody), route(2, 1, COMPANY)];
         assert_eq!((World::live(), DIRTY.get()), (left.to_vec(), 0));
         assert_eq!(news::take(), []);
 
-        assert_eq!(world.month(&[unused]), 1);
+        unused();
+        assert_eq!(world.month(), 1);
         assert_eq!(World::live(), [route(0, u16::MAX - 1, nobody)]);
         assert_eq!(DIRTY.get(), 1);
         assert!(world.parts()[0].0 && world.parts()[1].1);
         world.offers(&[route(1, 1, nobody)]);
-        assert_eq!(world.month(&[unused]), 1);
+        unused();
+        assert_eq!(world.month(), 1);
         assert_eq!((World::live(), DIRTY.get()), (vec![], 1));
         assert_eq!(world.parts(), [(false, false); 4]);
     }
@@ -539,7 +527,8 @@ fn a_month_expires_subsidies_before_it_draws() {
     // is news for everybody. Both send the AI and the game event.
     for (company, items) in [(nobody, 3), (COMPANY, 3), (RIVAL, 2)] {
         world.offers(&[route(0, 1, company)]);
-        world.month(&[unused]);
+        unused();
+        world.month();
         assert_eq!(news::take().len(), items);
     }
 }
@@ -552,36 +541,47 @@ fn a_month_expires_subsidies_before_it_draws() {
 fn a_month_searches_the_route_of_its_chance() {
     let world = World::new();
     let offer = |cargo, src, dst| (0, cargo, src, dst, 12, CompanyID::Invalid);
-    for (draws, made) in [
-        // The first passenger attempt picks town 0 twice.
+    // Each state's draws make the choices its line lists: the month's chance, then the first
+    // or the second of the two towns or industries.
+    for (state, draws, made) in [
+        // 0, passengers, the first town twice; passengers, the first and the second.
         (
-            &[chance(0), 0, 0, 0, 0, 0, SECOND][..],
+            [0x032B_7328, 0x9D19_EE45],
+            7,
             offer(PASSENGERS, town(0), town(1)),
         ),
+        // 1, passengers, the second and the first.
         (
-            &[chance(1), 0, SECOND, 0],
+            [0xD251_1C38, 0xDD94_6658],
+            4,
             offer(PASSENGERS, town(1), town(0)),
         ),
-        // The one other cargo of a house is mail, which the other town's house takes.
-        (&[chance(2), 0, 0, 0, SECOND], offer(MAIL, town(0), town(1))),
-        // The coal of industry 0, which industry 1 takes.
+        // 2, the first town, the one other cargo of a house, which is mail, a town for the
+        // destination, and the second, whose house takes it.
+        ([0x286B_EF29, 0x0C6E_5973], 5, offer(MAIL, town(0), town(1))),
+        // 3, the first industry, its coal, an industry for the destination, and the second,
+        // which takes it.
         (
-            &[chance(3), 0, 0, INDUSTRY, SECOND],
+            [0xB05C_4A59, 0x469A_8A20],
+            5,
             offer(COAL, industry(0), industry(1)),
         ),
     ] {
         world.offers(&[]);
-        assert_eq!(world.month(draws) as usize, draws.len());
+        GAME.store(Randomizer { state });
+        assert_eq!(world.month(), draws);
         assert_eq!((World::live(), DIRTY.get()), (vec![made], 2));
     }
     for unused in 4..16 {
         world.offers(&[]);
-        assert_eq!(world.month(&[chance(unused)]), 1);
+        GAME.set(chance(unused), 0);
+        assert_eq!(world.month(), 1);
         assert_eq!((World::live(), DIRTY.get()), (vec![], 0));
     }
     // Passengers distributed automatically: no search for them.
     MANUAL_PAX.set(false);
-    assert_eq!(world.month(&[chance(1)]), 1);
+    GAME.set(chance(1), 0);
+    assert_eq!(world.month(), 1);
     MANUAL_PAX.set(true);
 
     // Without inhabitants a passenger attempt takes two draws, a town's cargo one.
@@ -589,8 +589,10 @@ fn a_month_searches_the_route_of_its_chance() {
         // SAFETY: The pool's live town; one field-sized store.
         unsafe { (*t).cache.population = 0 };
     }
-    assert_eq!(world.month(&[]), 1 + 2 * 1001);
-    assert_eq!(world.month(&[chance(2)]), 1 + 1001);
+    GAME.set(chance(0), 0);
+    assert_eq!(world.month(), 1 + 2 * 1001);
+    GAME.set(chance(2), 0);
+    assert_eq!(world.month(), 1 + 1001);
     for t in world.towns {
         // SAFETY: As above.
         unsafe { (*t).cache.population = 1000 };
@@ -603,7 +605,8 @@ fn a_month_searches_the_route_of_its_chance() {
         slot += 1;
     }
     for full in [0, 2, 3] {
-        assert_eq!(world.month(&[chance(full)]), 1);
+        GAME.set(chance(full), 0);
+        assert_eq!(world.month(), 1);
     }
     assert_eq!(World::live().len(), usize::from(slot));
 }

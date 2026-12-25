@@ -10,7 +10,6 @@ use crate::saveload::test_codec::{
     CH_ARRAY, CH_SPARSE_TABLE, CH_TABLE, FILE_I32, FILE_U32, TestCodec, array, field, gamma,
 };
 use crate::saveload::{OpenTTDSaveLoadServices, SL_STATUS_CORRUPT, SaveLoadVersion};
-use std::ffi::c_void;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 type Pool = TestPool<PersistentStorageID, PersistentStorageArray<256>, PersistentStorage>;
@@ -49,10 +48,6 @@ extern "C" fn test_sprite_groups() -> *const crate::newgrf_spritegroup::Services
     SPRITE_GROUPS.load(Ordering::SeqCst)
 }
 
-extern "C" fn unused_random(_: *mut c_void) -> u32 {
-    unreachable!()
-}
-
 /// What a load left in the pool: each storage's index, `grfid` and values.
 type Rows = Vec<(usize, u32, Vec<i32>)>;
 
@@ -75,7 +70,7 @@ fn load(version: SaveLoadVersion, chunk: &[u8]) -> (crate::saveload::test_codec:
     );
     let shared = Box::new(crate::services::Services {
         sprite_groups: test_sprite_groups,
-        ..crate::services::fixture(std::ptr::null_mut(), unused_random)
+        ..crate::services::fixture()
     });
     let services = OpenTTDSaveLoadServices {
         shared: &raw const *shared,

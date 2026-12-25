@@ -324,9 +324,10 @@ mod tests {
     use crate::newgrf_spritegroup::{
         self, ResolverObject, ResolverResult, ResultValue, SpriteGroup,
     };
+    use crate::random_func::testing::GAME;
     use crate::tile_type::{TileIndex, TileType};
     use std::cell::{Cell, RefCell};
-    use std::ffi::c_void;
+
     use std::ptr;
 
     const TEST_TYPE: IndustryType = IndustryType::from_base(204);
@@ -338,9 +339,6 @@ mod tests {
         static RESTORED_COMPANIES: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     }
 
-    extern "C" fn zero_random(_: *mut c_void) -> u32 {
-        0
-    }
     extern "C" fn catchment() -> *const crate::station::CatchmentServices {
         CATCHMENT.get()
     }
@@ -475,7 +473,7 @@ mod tests {
             settings: &SETTINGS,
             station_catchment: catchment,
             sprite_groups,
-            ..crate::services::fixture(ptr::null_mut(), zero_random)
+            ..crate::services::fixture()
         });
         CATCHMENT.set(crate::test_kit::leak(crate::station::CatchmentServices {
             shared,
@@ -511,16 +509,11 @@ mod tests {
 
     thread_local! {
         static COMPANY: Cell<u8> = const { Cell::new(0) };
-        static DRAWS: Cell<u32> = const { Cell::new(0) };
         /// The progress calls so far: the totals of one kind, and the number of the other.
         static SETS: RefCell<Vec<(bool, u32)>> = const { RefCell::new(Vec::new()) };
         static INCREASES: Cell<u32> = const { Cell::new(0) };
         /// The call of each kind that cancels, counted from 1.
         static CANCEL: Cell<(usize, u32)> = const { Cell::new((0, 0)) };
-    }
-    extern "C" fn counted_random(_: *mut c_void) -> u32 {
-        DRAWS.set(DRAWS.get() + 1);
-        0
     }
     unsafe extern "C" fn become_none() -> u8 {
         COMPANY.replace(255)
@@ -587,7 +580,7 @@ mod tests {
             settings,
             station_catchment: catchment,
             sprite_groups,
-            ..crate::services::fixture(ptr::null_mut(), counted_random)
+            ..crate::services::fixture()
         });
         CATCHMENT.set(crate::test_kit::leak(crate::station::CatchmentServices {
             shared,
@@ -613,7 +606,7 @@ mod tests {
             let _industries = crate::industry::record::fixture::TestIndustries::new();
             COMPANY.set(9);
             CANCEL.set(cancel);
-            DRAWS.set(0);
+            GAME.seed(1);
             INCREASES.set(0);
             // SAFETY: The builder's live field, which the process's one test reaches.
             unsafe { *crate::industry::wanted_inds() = 123 };
@@ -629,7 +622,7 @@ mod tests {
                 unsafe { (*i).town == town }
             }));
             // The tile, two seeds, the layout and the founding draws of each industry.
-            assert_eq!(DRAWS.get(), types + 5 * u32::try_from(created).unwrap());
+            assert_eq!(GAME.taken(), types + 5 * u32::try_from(created).unwrap());
             let wanted = if complete { 54 << 16 } else { 123 };
             // SAFETY: As above.
             assert_eq!(unsafe { *crate::industry::wanted_inds() }, wanted);

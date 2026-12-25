@@ -1065,12 +1065,12 @@ mod tests {
     };
     use crate::company_type::CompanyID;
     use crate::openttd::{GameMode, SwitchMode};
+    use crate::random_func::testing::INTERACTIVE;
     use std::cell::Cell;
 
     thread_local! {
         static LOCAL: Cell<u8> = const { Cell::new(3) };
         static CURRENT: Cell<u8> = const { Cell::new(3) };
-        static DRAWS: Cell<u32> = const { Cell::new(0) };
         static INITIALIZED: Cell<Option<(GenWorldMode, u32, u32)>> = const { Cell::new(None) };
     }
     extern "C" fn no() -> bool {
@@ -1097,10 +1097,6 @@ mod tests {
         INITIALIZED.set(Some((info.mode.get(), size_x, size_y)));
         false
     }
-    extern "C" fn interactive_random() -> u32 {
-        DRAWS.set(DRAWS.get() + 1);
-        0x8765_4321
-    }
     extern "C" fn setup_begin(_: *mut crate::session::Frame) -> *mut SetupFrame {
         std::ptr::null_mut()
     }
@@ -1108,7 +1104,6 @@ mod tests {
         true
     }
     const WORLD: WorldServices = WorldServices {
-        interactive_random,
         modal: no,
         set_modal,
         initialize,
@@ -1129,7 +1124,7 @@ mod tests {
         for (estimate, limit) in [(7_u8, 30_u8), (100, 115), (250, 255)] {
             LOCAL.set(3);
             CURRENT.set(3);
-            DRAWS.set(0);
+            INTERACTIVE.set(0x8765_4321, 0);
             INITIALIZED.set(None);
             let height_limit: &'static Cell<u8> = Box::leak(Box::new(Cell::new(0)));
             let seed: &'static Cell<u32> = Box::leak(Box::new(Cell::new(GENERATE_NEW_SEED)));
@@ -1182,7 +1177,7 @@ mod tests {
             assert!(INITIALIZED.get() == Some((GenWorldMode::GWM_HEIGHTMAP, 64, 32)));
             assert_eq!(height_limit.get(), limit, "estimate {estimate}");
             assert_eq!(seed.get(), 0x8765_4321);
-            assert_eq!(DRAWS.get(), 1);
+            assert_eq!(INTERACTIVE.taken(), 1);
             assert_eq!(GenWorldInfo::get().lc.get(), CompanyID::from_base(3));
             assert_eq!(
                 CompanyID::from_base(LOCAL.get()),

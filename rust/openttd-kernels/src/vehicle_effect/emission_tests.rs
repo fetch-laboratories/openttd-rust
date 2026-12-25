@@ -11,12 +11,12 @@ use crate::map_func::fixture::{TestMap, statics};
 use crate::newgrf_config::GRFBugs;
 use crate::newgrf_spritegroup::{ResolverObject, ResolverResult, ResultValue, SpriteGroup};
 use crate::rail_type::{RailType, RailTypes};
+use crate::random_func::testing::GAME;
 use crate::test_kit::{TestEngines, leak};
 use crate::tile_type::{TileIndex, TileType};
 use crate::track_type::TrackBits;
 use crate::vehicle_base::VehicleRecord;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_void;
 
 const TILE: TileIndex = TileIndex::from_base(5 + 5 * 64);
 const ENGINE: EngineID = EngineID::from_base(7);
@@ -28,7 +28,6 @@ const UNDER_BRIDGE: u8 = 1 << 2;
 
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
-    static DRAWS: Cell<u32> = const { Cell::new(0) };
     /// The answers of the visual effect callback, and of the spawning one with its registers.
     static VISUAL: Cell<u16> = const { Cell::new(ADVANCED as u16) };
     static SPAWN: Cell<Option<u16>> = const { Cell::new(None) };
@@ -41,10 +40,6 @@ thread_local! {
         const { Cell::new(std::ptr::null()) };
 }
 /// A draw of zero, with which every chance succeeds.
-extern "C" fn random(_: *mut c_void) -> u32 {
-    DRAWS.set(DRAWS.get() + 1);
-    0
-}
 #[expect(unsafe_code, reason = "the evaluating record")]
 extern "C" fn answer(_: *const SpriteGroup, ro: *mut ResolverObject) -> ResultValue {
     // SAFETY: The evaluator passes its live record.
@@ -114,7 +109,6 @@ impl Fixture {
             map: statics(),
             rail_type_info,
             rail_type_powered_railtypes: powered,
-            random,
             settings: leak(crate::settings_type::SettingAddresses {
                 smoke_amount: leak(2_u8),
                 ..crate::settings_type::SettingAddresses::NULL
@@ -198,7 +192,7 @@ impl Fixture {
         CREATED.take();
         SOUNDS.set(0);
         SPAWNED.set(0);
-        DRAWS.set(0);
+        GAME.set(0, 0);
         show_visual_effect(self.vs, self.shared, self.v, || 100);
         let created = CREATED.take().into_iter().map(|u| {
             [
@@ -210,7 +204,7 @@ impl Fixture {
         });
         (
             created.collect(),
-            [SOUNDS.get(), SPAWNED.get(), DRAWS.get()],
+            [SOUNDS.get(), SPAWNED.get(), GAME.taken()],
         )
     }
 }
@@ -384,7 +378,7 @@ fn the_visual_effect_callback_is_normalised() {
                 vec![unknown; usize::from(callback == 0x141)]
             );
         }
-        assert_eq!(DRAWS.get(), 0);
+        assert_eq!(GAME.taken(), 0);
     });
 }
 

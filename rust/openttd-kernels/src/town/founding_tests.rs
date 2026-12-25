@@ -10,7 +10,7 @@
 #![deny(unsafe_code)]
 
 use super::command_tests::{
-    CENTRE, CLEAR_FAILS, COMPANY, CURRENT, DRAW, DRAWS, EDITOR, Fixture, TOWN, cmd_error,
+    CENTRE, CLEAR_FAILS, COMPANY, CURRENT, EDITOR, Fixture, TOWN, cmd_error,
 };
 use super::founding::{
     CmdFoundTown, FoundTownContext, FoundingServices, Frame, TownSize, cmd_found_town,
@@ -21,6 +21,7 @@ use super::*;
 use crate::map_func::fixture::TestMap;
 use crate::news_func::testing::formatted;
 use crate::random_func::Randomizer;
+use crate::random_func::testing::GAME;
 use crate::road::{RoadTypeFlags, RoadTypeInfo};
 use crate::road_type::RoadTypes;
 use crate::services::{ByteSpan, CommandCost};
@@ -70,8 +71,8 @@ extern "C" fn custom_number() -> u16 {
     u16::MAX
 }
 
-/// The founding table over the fixture's, with `random` as `_random`.
-fn founding(fixture: &Fixture, random: *mut Randomizer) -> &'static FoundingServices {
+/// The founding table over the fixture's.
+fn founding(fixture: &Fixture) -> &'static FoundingServices {
     leak(FoundingServices {
         initialize_cost,
         money_deficit,
@@ -79,7 +80,7 @@ fn founding(fixture: &Fixture, random: *mut Randomizer) -> &'static FoundingServ
         increase_progress,
         custom_number,
         set_result: unreachable2,
-        random,
+        random: crate::random_func::random_stream(),
         ..*fixture.founding
     })
 }
@@ -131,8 +132,7 @@ fn found(s: &FoundingServices, place: (TileIndex, TownSize, TownLayout, bool)) -
 fn a_town_that_cannot_be_founded_leaves_nothing() {
     let stations = TestStations::new();
     let fixture = Fixture::new(&stations);
-    let mut random = Randomizer { state: [1, 2] };
-    let s = founding(&fixture, &raw mut random);
+    let s = founding(&fixture);
     fixture.set_money(COMPANY, i64::MAX);
     let (small, original) = (TownSize::TSZ_SMALL, TownLayout::TL_ORIGINAL);
     // 25 tiles from the town of the fixture.
@@ -166,12 +166,13 @@ fn a_town_that_cannot_be_founded_leaves_nothing() {
         }
     );
     assert_eq!((DEFICIT.take(), TOWN_POOL.num_items()), (Some(1500), 1));
-    assert_eq!(DRAWS.get(), 0);
+    assert_eq!(GAME.taken(), 0);
 
     fixture.set_money(COMPANY, i64::MAX);
     EDITOR.set(true);
     CLEAR_FAILS.set(true);
-    DRAW.set(free.base());
+    // The first two attempts are at a free tile.
+    GAME.set(free.base(), free.base());
     assert_eq!(
         found(s, (CENTRE, small, original, true)),
         RecordedCost {
@@ -179,7 +180,7 @@ fn a_town_that_cannot_be_founded_leaves_nothing() {
             ..cmd_error()
         }
     );
-    assert_eq!((TOWN_POOL.num_items(), DRAWS.get()), (1, 20));
+    assert_eq!((TOWN_POOL.num_items(), GAME.taken()), (1, 20));
     assert_eq!(CURRENT.get(), COMPANY.base());
     assert!(!generating_exchange(false) && !crate::genworld::generating());
 }
@@ -238,7 +239,7 @@ fn a_thousand_taken_names_exhaust_the_retries() {
 fn the_default_number_of_towns_scales_with_the_map() {
     let stations = TestStations::new();
     let fixture = Fixture::new(&stations);
-    let s = founding(&fixture, ptr::null_mut());
+    let s = founding(&fixture);
     let numbers = || {
         [0, 1, 2, 3, 4].map(|density| {
             DENSITY.set(density);
@@ -253,24 +254,23 @@ fn the_default_number_of_towns_scales_with_the_map() {
 
 /// `GenerateTowns` cancelled at its first, second and third progress call. The total is
 /// clamped to 1 and 64000 before the first; the city offset is drawn after it; an attempt at
-/// a town, here 20 draws of a tile at the map's edge, comes between the next two.
+/// a town, here a draw for its name and 20 of a tile at the map's edge, comes between the next two.
 #[test]
 #[expect(unsafe_code, reason = "generates over the fixture's live tables")]
 fn a_cancelled_town_generation_leaves_the_draws_it_took() {
     let stations = TestStations::new();
     let fixture = Fixture::new(&stations);
-    DRAW.set(0);
     for (number, total) in [(0, 1), (2, 2), (u32::MAX, 64000)] {
-        for (calls, draws, names) in [(0, 0, 0), (1, 1, 0), (2, 21, 1)] {
+        for (calls, draws) in [(0, 0), (1, 1), (2, 22)] {
             if calls == 2 && total == 1 {
                 continue; // The one attempt has no third progress call.
             }
-            let mut random = Randomizer { state: [3, 4] };
-            let s = founding(&fixture, &raw mut random);
+            let s = founding(&fixture);
             PROGRESS.set(calls);
-            DRAWS.set(0);
+            // The seed's third to 22nd draws are tiles at the map's edge.
+            GAME.seed(4892);
             let mut result = true;
-            // SAFETY: The fixture's live tables and the test's own randomizer.
+            // SAFETY: The fixture's live tables.
             let complete = unsafe {
                 generate_towns(
                     FoundTownContext {
@@ -285,12 +285,7 @@ fn a_cancelled_town_generation_leaves_the_draws_it_took() {
             };
             assert!(!complete);
             assert_eq!(TOTALS.take(), [total]);
-            assert_eq!(DRAWS.get(), draws);
-            let mut after = Randomizer { state: [3, 4] };
-            for _ in 0..names {
-                after.next();
-            }
-            assert_eq!(random.state, after.state);
+            assert_eq!(GAME.taken(), draws);
             assert_eq!((TOWN_POOL.num_items(), CURRENT.get()), (1, COMPANY.base()));
         }
     }

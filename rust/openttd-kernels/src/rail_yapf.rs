@@ -2728,14 +2728,11 @@ mod tests {
     use crate::yapf_base::Yapf;
     use crate::yapf_node::TrackNode;
     use std::cell::Cell;
-    use std::ffi::c_void;
+
     use std::ptr;
 
     thread_local! {
         static PBS: Cell<*const PbsServices> = const { Cell::new(ptr::null()) };
-    }
-    extern "C" fn unexpected_random(_: *mut c_void) -> u32 {
-        unreachable!()
     }
     extern "C" fn pbs_services(_: *const Services) -> *const PbsServices {
         PBS.get()
@@ -2847,7 +2844,7 @@ mod tests {
             movement,
             settings: Box::leak(Box::new(catalog())),
             pbs_services,
-            ..crate::services::fixture(ptr::null_mut(), unexpected_random)
+            ..crate::services::fixture()
         }));
         movement.shared = s;
         PBS.set(Box::leak(Box::new(PbsServices {
@@ -3610,7 +3607,7 @@ mod tests {
             rail_type_info: probe_rail_type_info,
             rail_type_compatible_railtypes: probe_compatible,
             rail_type_max_speed: probe_speed,
-            ..crate::services::fixture(ptr::null_mut(), unexpected_random)
+            ..crate::services::fixture()
         }));
         movement.shared = s;
         PBS.set(Box::leak(Box::new(PbsServices {

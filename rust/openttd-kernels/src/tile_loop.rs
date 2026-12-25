@@ -304,6 +304,7 @@ mod comparison_tests {
     use crate::oracle;
     use crate::station_type::StationType;
     use crate::test_tables::{OBJECTS, SHARED};
+    use crate::water_map::WaterClass;
     use std::cell::{Cell, RefCell};
     use std::ptr;
 
@@ -329,8 +330,8 @@ mod comparison_tests {
         static ENTRY: Cell<Option<(trees::LoopSettings, *const Services)>> =
             const { Cell::new(None) };
         static TICK: Cell<u64> = const { Cell::new(0) };
-        /// The next tile of the running entry's LFSR walk, the one tile that is a buoy or
-        /// belongs to the headquarters.
+        /// The next tile of the running entry's LFSR walk, the one buoy or
+        /// object on a canal.
         static NEXT: Cell<u32> = const { Cell::new(0) };
         /// The feedback term of the batch's map.
         static FEEDBACK: Cell<u32> = const { Cell::new(0) };
@@ -398,19 +399,23 @@ mod comparison_tests {
         let visits_zero = TICK.get().is_multiple_of(u64::from(TILE_UPDATE_FREQUENCY));
         expect(if visits_zero { 0 } else { start });
     }
-    /// The walk's next tile is `tile`: it alone holds object 0, the headquarters, and the other
-    /// object tiles hold object 1, for which the tile loop draws nothing. It alone is a buoy, and
-    /// the other station tiles have no type, for which the tile loop does nothing. A loop that is
-    /// handed another tile makes no visit.
+    /// The walk's next tile is `tile`: it alone, if an object, stands on a canal, and it alone,
+    /// if a station, is a buoy. The other objects stand on land and the other stations have no
+    /// type, for which the tile loop does nothing. Only the field of the tile's own type tells
+    /// it apart, so the other type's handler makes no visit, nor does one handed another tile.
     fn expect(tile: u32) {
-        for (tile, index, station) in [
-            (NEXT.replace(tile), 1, StationType::End),
-            (tile, 0, StationType::Buoy),
-        ] {
+        for (tile, next) in [(NEXT.replace(tile), false), (tile, true)] {
             if tile < SIZE.get() {
                 // SAFETY: A tile inside the live allocations.
                 unsafe {
-                    (*TILES.get().add(tile as usize)).m2 = index;
+                    let base = TILES.get().add(tile as usize);
+                    let kind = TileType::from_underlying((*base).r#type >> 4);
+                    let (water, station) = match kind {
+                        TileType::MP_OBJECT if next => (WaterClass::Canal, StationType::End),
+                        TileType::MP_STATION if next => (WaterClass::Invalid, StationType::Buoy),
+                        _ => (WaterClass::Invalid, StationType::End),
+                    };
+                    (*base).m1 = water_m1(water);
                     (*EXTENDED.get().add(tile as usize)).m6 = station_m6(station);
                 }
             }
@@ -419,19 +424,15 @@ mod comparison_tests {
     thread_local! {
         static WATER: crate::water::WaterServices = crate::water::fixture();
     }
-    /// `GetRustWaterServices`, which the tile loop of a buoy fetches once before
-    /// `TileLoop_Water`: the visit of the walk's next tile. Its water class floods nothing.
-    extern "C" fn station_water() -> *const crate::water::WaterServices {
-        // Each handler visits with the kind it handles, so a misdispatched tile changes the hash.
-        visit(NEXT.get(), TileType::MP_STATION.to_underlying());
+    /// `GetRustWaterServices`, which the tile loop of a buoy and of an object on water fetches
+    /// once before `TileLoop_Water`: the visit of the walk's next tile, the only one of either
+    /// ([`expect`]). Its water class floods nothing.
+    extern "C" fn next_water() -> *const crate::water::WaterServices {
+        let next = NEXT.get();
+        // SAFETY: The walk's next tile, inside the live allocation.
+        let kind = unsafe { (*TILES.get().add(next as usize)).r#type } >> 4;
+        visit(next, kind);
         WATER.with(ptr::from_ref)
-    }
-    /// `Random`, which the object tile loop draws once for each headquarters tile: the visit of
-    /// the walk's next tile, the only one of the headquarters ([`expect`]). The types are past
-    /// the empty specs, so each spec is the empty record. A draw of all ones makes no cargo.
-    extern "C" fn object_random(_: *mut std::ffi::c_void) -> u32 {
-        visit(NEXT.get(), 10);
-        u32::MAX
     }
 
     /// Run one batch from `start` and return the visit hash, count and committed cursor.
@@ -449,8 +450,7 @@ mod comparison_tests {
         TICK.set(tick);
         let mut shared = SHARED;
         shared.tick_counter = tick_counter;
-        shared.random = object_random;
-        shared.water_services = station_water;
+        shared.water_services = next_water;
         // The tiles' station indices, which [`expect`] sets.
         let mut stations = crate::test_kit::TestStations::new();
         for id in [0, 1] {
@@ -468,8 +468,9 @@ mod comparison_tests {
         let mut objects = OBJECTS;
         objects.shared = shared;
         let live_objects = crate::object_base::fixture::TestObjects::new();
-        live_objects.add(|o| o.r#type = crate::object_type::ObjectType::OBJECT_HQ);
-        live_objects.add(|o| o.r#type = crate::object_type::ObjectType::OBJECT_TRANSMITTER);
+        for _ in 0..2 {
+            live_objects.add(|o| o.r#type = crate::object_type::ObjectType::OBJECT_TRANSMITTER);
+        }
         SIZE.set(size);
         FEEDBACK.set(FEEDBACKS[(log_x + log_y - 2 * MIN_MAP_SIZE_BITS) as usize]);
         let services = Services {
@@ -527,6 +528,11 @@ mod comparison_tests {
         kind.to_underlying() << 3
     }
 
+    /// The water class in m1 bits 5 and 6, as `GetWaterClass` reads it.
+    const fn water_m1(class: WaterClass) -> u8 {
+        class.to_underlying() << 5
+    }
+
     /// Stations of no type everywhere; [`expect`] makes the walk's next tile a buoy.
     fn station_tiles(size: u32) -> Vec<ExtendedTileLayout> {
         (0..size)
@@ -545,8 +551,7 @@ mod comparison_tests {
                 r#type: (NATIVE_TYPES[(tile % 4) as usize] << 4) | (tile & 15) as u8,
                 height: 0,
                 m2: 1,
-                // `WaterClass::Invalid`: the fixture's objects and buoys stand on land.
-                m1: 3 << 5,
+                m1: water_m1(WaterClass::Invalid),
                 m3: 0,
                 m4: 0,
                 m5: 0,
@@ -655,8 +660,7 @@ mod comparison_tests {
                 r#type: NATIVE_TYPES[(tile % 4) as usize] << 4,
                 height: 0,
                 m2: 1,
-                // `WaterClass::Invalid`: the fixture's objects and buoys stand on land.
-                m1: 3 << 5,
+                m1: water_m1(WaterClass::Invalid),
                 m3: 0,
                 m4: 0,
                 m5: 0,

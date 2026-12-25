@@ -1320,21 +1320,9 @@ mod tests {
         unreachable!("the height 1 is below the minimum 2");
     }
 
-    /// A map of 64 by 64 tiles with the settings and draws of a Terragenesis world.
+    /// A map of 64 by 64 tiles with the settings of a Terragenesis world.
     fn map_to_generate() -> crate::map_func::fixture::TestMap {
         use crate::test_kit::leak;
-        thread_local! {
-            static STATE: std::cell::Cell<u32> = const { std::cell::Cell::new(1) };
-        }
-        extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
-            STATE.set(
-                STATE
-                    .get()
-                    .wrapping_mul(0x0019_660D)
-                    .wrapping_add(0x3C6E_F35F),
-            );
-            STATE.get()
-        }
         let settings = leak(crate::settings_type::SettingAddresses {
             custom_terrain_type: leak(30),
             freeform_edges: leak(true),
@@ -1353,7 +1341,6 @@ mod tests {
         });
         crate::map_func::fixture::TestMap::new(6, 6).with_shared(|s| {
             s.settings = settings;
-            s.random = random;
         })
     }
 

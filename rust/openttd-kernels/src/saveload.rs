@@ -3287,10 +3287,7 @@ mod tests {
             unsafe { *length = 1 };
             ptr.cast()
         }
-        extern "C" fn unused_random(_: *mut c_void) -> u32 {
-            unreachable!()
-        }
-        let mut shared_services = crate::services::fixture(std::ptr::null_mut(), unused_random);
+        let mut shared_services = crate::services::fixture();
         shared_services.string_data = encoded_data;
         let services = OpenTTDSaveLoadServices {
             shared: &raw const shared_services,

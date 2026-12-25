@@ -626,7 +626,7 @@ const FIXTURE_SETTINGS: crate::settings_type::SettingAddresses =
 #[cfg(test)]
 #[must_use]
 #[allow(clippy::too_many_lines)] // One field per shared service.
-pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) -> Services {
+pub fn fixture() -> Services {
     extern "C" fn tile(_: u32) {}
     extern "C" fn tile_offset(_: u32, _: i32) {}
     extern "C" fn flag0() -> bool {
@@ -650,8 +650,8 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
     }
     Services {
         // The entry's context and random draw.
-        context,
-        random,
+        context: std::ptr::null_mut(),
+        random: crate::test_tables::stream,
         // Tables of other owners.
         command_post: crate::test_tables::unreachable0,
         company_identity: crate::test_kit::no_companies,
