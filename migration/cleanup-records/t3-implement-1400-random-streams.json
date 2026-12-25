@@ -4,25 +4,15 @@
     "added": {
       "rust/expanded.rs | _interactive_random": 1,
       "rust/expanded.rs | _random": 1,
+      "rust/expanded.rs | openttd_rust_random_bytes_with_fallback": 1,
       "rust/expanded.rs | openttd_rust_randomizer_next": 1,
       "rust/expanded.rs | openttd_rust_set_random_seed": 1
     },
     "counter": "exports",
-    "existing_alternatives": "C++ keeping both streams behind the six service tables this PR empties of them; a C++ reference bound to an exported function, which needs dynamic initialisation and gives up the constant address of _random.",
-    "reason": "Both random streams are Rust statics that C++ reads and draws from in place under their original names, with Randomizer::Next and SetRandomSeed behind the inline functions of random_func.hpp.",
-    "retirement_condition": "When no C++ window, video driver, platform main file or console draws from, seeds or reads a stream.",
-    "retiring_owner": "#1448 (C++ windows, video driver and main files); #730 (the desync lines that read _random.state)"
-  },
-  {
-    "kind": "growth",
-    "added": {
-      "rust/expanded.rs | openttd_rust_random_bytes_with_fallback": 1
-    },
-    "counter": "exports",
-    "existing_alternatives": "A C++ copy of RandomBytesWithFallback beside the Rust one that authentication uses.",
-    "reason": "X25519SecretKey::CreateRandom and GenerateUid still call RandomBytesWithFallback from C++.",
-    "retirement_condition": "When X25519SecretKey::CreateRandom and GenerateUid are Rust.",
-    "retiring_owner": "#730 (X25519SecretKey::CreateRandom); #1400 PR 2 (GenerateUid)"
+    "existing_alternatives": "C++ keeping both streams behind the six service tables this PR empties of them; a C++ reference bound to an exported function, which needs dynamic initialisation and gives up the constant address of _random. For the fifth, a C++ copy of RandomBytesWithFallback beside the Rust one that authentication uses.",
+    "reason": "Both random streams are Rust statics that C++ reads and draws from in place under their original names, with Randomizer::Next and SetRandomSeed behind the inline functions of random_func.hpp. The fifth is RandomBytesWithFallback, which X25519SecretKey::CreateRandom and GenerateUid still call from C++.",
+    "retirement_condition": "Each when its last C++ caller is gone: the windows, video drivers, platform main files and consoles that draw from, seed or read a stream; X25519SecretKey::CreateRandom and GenerateUid for the random bytes.",
+    "retiring_owner": "#1448 (C++ windows, video drivers and main files); #730 (the desync lines that read _random.state, and X25519SecretKey::CreateRandom); #1400 PR 2 (GenerateUid)"
   },
   {
     "kind": "growth",
