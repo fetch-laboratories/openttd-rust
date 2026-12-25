@@ -26,6 +26,7 @@ use crate::services_assert::native_assert;
 use crate::session::Session;
 use crate::station::{IndustryList, StationList};
 use crate::station_base::GoodsEntry;
+use crate::station_cmd::CommandServicesTable;
 use crate::subsidy_type::PartsOfSubsidy;
 use crate::tile_type::TileIndex;
 use crate::tilearea::TileArea;
@@ -100,13 +101,6 @@ impl TownCacheCopy {
     }
 }
 
-/// `t->index`.
-#[expect(unsafe_code, reason = "a load from a live town")]
-fn town_index(t: *mut Town) -> u16 {
-    // SAFETY: The module's contract; one load.
-    unsafe { (*t).index }.base()
-}
-
 /// Check the town caches.
 fn check_town_caches(towns: &Leaves, shared: &Services) {
     let old_town_caches: Vec<_> = TOWN_POOL.iter().map(TownCacheCopy::of).collect();
@@ -120,7 +114,7 @@ fn check_town_caches(towns: &Leaves, shared: &Services) {
                 desync,
                 2,
                 "warning: town cache mismatch: town {}",
-                town_index(t)
+                crate::town::index(t).base()
             );
         }
     }
@@ -138,7 +132,7 @@ fn check_infrastructure(shared: &Services) {
 
     for (old, c) in old_infrastructure.iter().zip(CompanyRef::iterate(shared)) {
         // SAFETY: The module's contract; the borrow ends with the comparison.
-        if *old != unsafe { &*c.infrastructure() }.clone() {
+        if old != unsafe { &*c.infrastructure() } {
             debug!(
                 desync,
                 2,
@@ -179,9 +173,8 @@ impl PartCaches {
     /// Copies of the caches of `u`.
     #[expect(unsafe_code, reason = "copies the caches of a live vehicle")]
     fn of(u: VehicleRef) -> Self {
-        let record = u.0.as_ptr();
         // SAFETY: The module's contract; one copy.
-        let grf = unsafe { (*record).grf_cache };
+        let grf = unsafe { u.grf_cache().read() };
         let vehicle = (
             u.cached_max_speed(),
             u.cached_cargo_age_period(),
@@ -190,7 +183,7 @@ impl PartCaches {
         let ground = u
             .is_ground_vehicle()
             // SAFETY: As above: a ground vehicle's record has its ground state.
-            .then(|| unsafe { (*(*record).ground).cache });
+            .then(|| unsafe { (*u.ground()).cache });
         let train = (u.r#type() == VehicleType::VEH_TRAIN).then(|| {
             let t = Handle::from_vehicle(u);
             TrainCache {
@@ -335,13 +328,6 @@ fn town_stations_near(t: *mut Town) -> Vec<*mut BaseStation> {
     copy_stations(crate::town::stations_near(t))
 }
 
-/// `ind->index`.
-#[expect(unsafe_code, reason = "a load from a live industry")]
-fn industry_index(ind: *mut Industry) -> u16 {
-    // SAFETY: The module's contract; one load.
-    unsafe { (*ind).index }.base()
-}
-
 /// `ind->stations_near`.
 fn industry_stations_near(ind: *mut Industry) -> Vec<*mut BaseStation> {
     copy_stations(crate::industry::stations_near(ind))
@@ -369,9 +355,15 @@ fn check_stations(shared: &Services) {
         .map(station_industries_near)
         .collect();
 
+    let world = World::new(shared);
+    let mut commands = None;
     for st in Station::iterate(shared) {
         check_station_cargo(st);
-        check_docking_tiles(shared, st);
+        check_docking_tiles(
+            &world,
+            *commands.get_or_insert_with(|| (shared.station_commands)()),
+            st,
+        );
     }
 
     crate::station::recompute_catchment_for_all(&crate::station::Ctx::from_shared(shared));
@@ -398,7 +390,7 @@ fn check_stations(shared: &Services) {
                 desync,
                 2,
                 "warning: town stations near mismatch: town {}",
-                town_index(t)
+                crate::town::index(t).base()
             );
         }
     }
@@ -408,7 +400,7 @@ fn check_stations(shared: &Services) {
                 desync,
                 2,
                 "warning: industry stations near mismatch: industry {}",
-                industry_index(ind)
+                crate::industry::index(ind).base()
             );
         }
     }
@@ -440,13 +432,16 @@ fn check_station_cargo(st: *mut BaseStation) {
     unsafe_code,
     reason = "copies the docking area of a live station and names a process-lifetime table"
 )]
-fn check_docking_tiles(shared: &Services, st: *mut BaseStation) {
-    let world = World::new(shared);
+fn check_docking_tiles(
+    world: &World<'_>,
+    commands: *const CommandServicesTable,
+    st: *mut BaseStation,
+) {
     let map = world.dimensions;
     // SAFETY: The module's contract; one copy.
     let docking_station = || unsafe { base_station_base::docking_station(st).read() };
     // SAFETY: The shared table's station command table lives for the process.
-    let commands = unsafe { &*(shared.station_commands)() };
+    let commands = unsafe { &*commands };
 
     let mut ta = TileArea::new(TileIndex::INVALID_TILE, 0, 0);
     let mut docking_tiles = BTreeMap::new();

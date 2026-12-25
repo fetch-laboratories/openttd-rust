@@ -47,7 +47,7 @@ fn a_score_takes_its_place() {
         assert_eq!(scores(), expected, "{score}");
     }
 
-    let first = openttd_rust_highscore_get(3, 0);
+    let first = openttd_rust_highscore_get(table_of(SettingsProfile::SP_CUSTOM), 0);
     assert_eq!(
         (first.title, first.score),
         (STR_HIGHSCORE_PERFORMANCE_TITLE_MOGUL.base(), 900)
