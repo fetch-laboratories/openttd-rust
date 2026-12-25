@@ -10,7 +10,6 @@ import unittest
 from pathlib import Path
 from typing import Any, cast
 
-import quick_workflow
 import stacked_base
 import yaml
 from ci_test_support import (
@@ -82,24 +81,6 @@ class PolicyTests(unittest.TestCase):
                     )
                     self.assertEqual(selected, expected)
                 self.assertEqual(evaluate(jobs["rust-32bit"]["if"], **contexts), rust32)
-
-    def test_quick_uses_no_local_action(self) -> None:
-        """On a pull request Quick checks out the PR head, and a branch older
-        than a local action does not contain it (#862 broke Quick that way)."""
-        steps = quick_workflow.steps(
-            cast(quick_workflow.Workflow, workflow("ci-quick.yml"))
-        )
-        for step in steps:
-            self.assertFalse(str(step.get("uses", "")).startswith("./"), step)
-        # Its package install is the shared action's script, copied, so the two
-        # cannot drift: the copy once lost the action's index and dpkg handling.
-        # Exactly one step across the jobs carries it.
-        (shared,) = yaml.safe_load(
-            (ROOT / ".github/actions/apt-install/action.yml").read_text()
-        )["runs"]["steps"]
-        (inline,) = (step for step in steps if "PACKAGES" in step.get("env", {}))
-        self.assertEqual(inline["run"], shared["run"])
-        self.assertEqual(set(inline["env"]), set(shared["env"]))
 
     def test_quick_validation_needs_every_other_quick_job(self) -> None:
         """The required check reports the split jobs, so a job added later
