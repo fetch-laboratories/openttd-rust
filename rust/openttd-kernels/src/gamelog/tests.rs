@@ -1,14 +1,14 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! The bodies whose results no scenario can show, against tables written from `gamelog.cpp`.
-//! Each test holds `GLOBAL_LOCK`, which serializes the process-wide log.
+//! Cargo runs each test in a process of its own, so a test has the process-wide log to itself.
 use super::*;
 use crate::industrytype::NativeVec;
 use crate::newgrf_config::{clear_grf_config_list, new_config};
 
-/// Empty the log and end any action, also one that a failed test left.
-#[expect(unsafe_code, reason = "the log, under the test's lock")]
+/// Empty the log and end any action.
+#[expect(unsafe_code, reason = "the log, which the test has to itself")]
 pub(crate) fn clear() {
-    // SAFETY: The caller holds `GLOBAL_LOCK`; the borrow ends with the statement.
+    // SAFETY: One test runs in a process, on one thread; the borrow ends with the statement.
     unsafe { (*data()).action.clear() };
     write_field!(GAMELOG.get(), has_current_action, false);
     write_field!(GAMELOG.get(), action_type, GamelogActionType::GLAT_NONE);
@@ -78,7 +78,6 @@ fn update(old: Vec<GRFConfig>, new: Vec<GRFConfig>) -> Vec<LoggedChange> {
 /// The table of the original's loop: `+n` moves down, `-n` up.
 #[test]
 fn grf_update_logs_what_the_original_loop_does() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let add = |grfid| LoggedChange::GRFAdd(config(grfid, 0).ident);
     let remove = |grfid: u8| {
         LoggedChange::GRFRemoved(LoggedChangeGRFRemoved {
@@ -133,7 +132,6 @@ fn grf_update_logs_what_the_original_loop_does() {
 /// action in progress, and its entry alone makes `TestEmergency` true.
 #[test]
 fn an_action_is_allocated_at_its_first_change() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     clear();
     // Without an action a change is dropped.
     change(&SERVICES, LoggedChange::EmergencySave);
@@ -191,7 +189,6 @@ fn test_revision_logs_a_revision_unlike_the_last() {
     extern "C" fn build() -> *const RevisionVariables {
         &BUILD
     }
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let release = Services {
         revision: release,
         ..SERVICES
@@ -255,7 +252,6 @@ fn test_revision_logs_a_revision_unlike_the_last() {
 /// `GetOverriddenIdentifier` looks in the last action alone, if it is a load.
 #[test]
 fn info_and_the_overridden_identifier_read_the_log() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     clear();
     let current = config(b'A', 1);
     let overridden = || get_overridden_identifier(&current).md5sum[0];

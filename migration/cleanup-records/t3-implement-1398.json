@@ -33,7 +33,7 @@
     "operation": "gamelog.prepare",
     "source_contract": "The scenario runner's `prepare` hook (`models.Prepare`, called by `game.prepare_scenario`) passes seven positional arguments: scenario, binaries, builds, out, timeout, env and result.",
     "reason": "A scenario family's `prepare` takes the hook's fixed signature; every family that defines one carries the same row in migration/ruff-debt.json (load_errors.py, old_saves.py among them).",
-    "retiring_owner": "#1199",
+    "retiring_owner": "#736 (the harness)",
     "retirement_condition": "When the hook passes one record."
   }
 ]

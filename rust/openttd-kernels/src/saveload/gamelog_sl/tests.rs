@@ -1,7 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Tests of the `GLOG` chunk against rows written from `gamelog_sl.cpp`, through the production
-//! codec over hand-built bytes. The test holds `GLOBAL_LOCK`, which serializes the process-wide
-//! log, then the codec's.
+//! codec over hand-built bytes. Cargo runs each test in a process of its own, so a test
+//! has the process-wide log to itself.
 
 use super::super::SL_STATUS_CORRUPT;
 use super::super::test_codec::{
@@ -231,7 +231,6 @@ fn chunk(version: u16, at: u8) -> Vec<u8> {
 /// table's `at` is not checked.
 #[test]
 fn every_change_loads_from_each_format() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let current = SaveLoadVersion::SAVEGAME_VERSION.0;
     let mut codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
     for version in [98, 292, 293, 294, 295, 299, 300, 313, 314, current] {
@@ -277,7 +276,6 @@ fn every_change_loads_from_each_format() {
 /// The errors of the three type checks.
 #[test]
 fn an_unknown_type_is_corrupt() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let mut codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
     let row = [vec![1, 0, 0], gamma(1), vec![11]].concat();
     let cases: [(u16, Vec<u8>, &[u8]); 3] = [
