@@ -502,7 +502,7 @@ crate::abi::shared_records! {
         /// C++ object's member, or null in a Rust-built object.
         pub default_scope: ScopeResolver,
         /// A pointer the feature owns: the vehicle's, station's, industry's, road stop's,
-        /// airport's or object's state, or the cargo's spec.
+        /// airport's or object's state, the industry tile's graphics, or the cargo's spec.
         pub state: *mut c_void,
     }
     /// `ResolverObject`: interface for `SpriteGroup`s to access the gamestate. Using this

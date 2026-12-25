@@ -116,7 +116,7 @@ static void ResolverBinding(ResolverObject *ro, OpenTTDResolverScopes *out) noex
 		out->resolver_class = OpenTTDResolverClass::Industries;
 		ScopeBinding(&i->industries_scope, &out->self_scope);
 	} else if (auto *it = dynamic_cast<IndustryTileResolverObject *>(ro)) {
-		out->resolver_class = OpenTTDResolverClass::IndustryTile;
+		out->resolver_class = OpenTTDResolverClass::IndustryTile; out->state = &it->gfx;
 		ScopeBinding(&it->indtile_scope, &out->self_scope); ScopeBinding(&it->ind_scope, &out->parent_scope);
 	} else if (auto *rs = dynamic_cast<RoadStopResolverObject *>(ro)) {
 		out->resolver_class = OpenTTDResolverClass::RoadStop; out->state = &rs->roadstop_scope.state;

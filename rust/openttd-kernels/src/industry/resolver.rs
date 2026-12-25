@@ -1599,7 +1599,7 @@ impl<'a> ResolverObjectMethods<'a> for IndustryTileResolverObject<'a> {
     }
     /// The record, with the tile's and the industry's scopes bound where the object is now.
     fn bind(&mut self) -> *mut ResolverObject {
-        let state = (&raw mut *self).cast::<c_void>();
+        let state = (&raw mut self.gfx).cast::<c_void>();
         self.base.base.scopes = ResolverScopes {
             self_scope: ScopeResolver::new(
                 ScopeClass::INDUSTRY_TILE,
@@ -1621,15 +1621,15 @@ impl<'a> ResolverObjectMethods<'a> for IndustryTileResolverObject<'a> {
         &self.base.base
     }
 }
-/// `IndustryTileResolverObject::GetDebugID`: the local ID of the graphics of the Rust-built
-/// object `state`.
+/// `IndustryTileResolverObject::GetDebugID`: the local ID of the tile's graphics, the `gfx`
+/// member of the Rust-built or C++-built object, which `state` is the address of.
 ///
 /// # Safety
-/// `state` is a live `IndustryTileResolverObject`.
+/// `state` is a live object's `gfx`.
 pub(crate) unsafe fn industry_tile_get_debug_id(state: *const c_void) -> u32 {
     // SAFETY: The caller's contract; a spec lives for the process.
     unsafe {
-        let gfx = (*state.cast::<IndustryTileResolverObject<'_>>()).gfx;
+        let gfx = state.cast::<IndustryGfx>().read();
         u32::from((*get_industry_tile_spec(gfx)).grf_prop.props.local_id)
     }
 }
