@@ -17,6 +17,7 @@
 
 use std::mem::MaybeUninit;
 
+use crate::backup_type::CompanyBackup;
 use crate::company_type::CompanyID;
 use crate::fileio_func::tar::tar_scanner_do_scan;
 use crate::fileio_func::{TarScannerMode, TarScannerModes};
@@ -30,7 +31,7 @@ use crate::script_event_types::ScriptEvent;
 use crate::script_host::Host;
 use crate::script_info::Info;
 use crate::script_instance::{
-    CompanyBackup, Raised, ScriptUnwind, Unwound, completed, info_shell, services, shell,
+    Raised, ScriptUnwind, Unwound, completed, info_shell, services, shell,
 };
 use crate::script_scanner::ScriptScanner;
 use crate::window_func::{
@@ -116,7 +117,7 @@ pub(crate) fn game_loop(unwind: *mut ScriptUnwind) -> Unwound {
     // SAFETY: The module's contract; field-sized reads and writes.
     unsafe { (*core).frame_counter = (*core).frame_counter.wrapping_add(1) };
 
-    let cur_company = CompanyBackup::new(s);
+    let cur_company = CompanyBackup::new();
     cur_company.change(CompanyID::OWNER_DEITY);
     completed((l.game_loop)(unwind, shell(instance())))?;
     cur_company.restore();
@@ -194,7 +195,7 @@ pub(crate) fn start_new(unwind: *mut ScriptUnwind) -> Unwound {
     // SAFETY: As above.
     unsafe { (*config).anchor_unchangeable_settings() };
 
-    let cur_company = CompanyBackup::new(s);
+    let cur_company = CompanyBackup::new();
     cur_company.change(CompanyID::OWNER_DEITY);
 
     let core = CORE.get();
@@ -231,7 +232,7 @@ pub extern "C" fn openttd_rust_game_start_new(unwind: *mut ScriptUnwind) {
 /// configurations.
 #[expect(unsafe_code, reason = "the process-wide core")]
 pub(crate) fn uninitialize(unwind: *mut ScriptUnwind, keep_config: bool) -> Unwound {
-    let cur_company = CompanyBackup::new(services().companies());
+    let cur_company = CompanyBackup::new();
 
     reset_instance();
 
@@ -329,7 +330,7 @@ pub(crate) fn new_native_event(event: *mut crate::script_host::ScriptEvent) {
     }
 
     /* Queue the event */
-    let cur_company = CompanyBackup::with(s, CompanyID::OWNER_DEITY);
+    let cur_company = CompanyBackup::with(CompanyID::OWNER_DEITY);
     crate::script_event::insert_event(instance(), event);
     cur_company.restore();
 }
@@ -413,7 +414,7 @@ pub(crate) fn save(sl: &OpenTTDSaveLoadServices) -> Status {
     let s = l.companies();
     let host = instance();
     if !host.is_null() && (!(s.finance.networking)() || (s.network_server)()) {
-        let cur_company = CompanyBackup::with(s, CompanyID::OWNER_DEITY);
+        let cur_company = CompanyBackup::with(CompanyID::OWNER_DEITY);
         completed((l.save)(sl.native_exception, shell(host))).map_err(|Raised| SL_STATUS_NATIVE)?;
         cur_company.restore();
         Ok(())

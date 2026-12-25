@@ -197,16 +197,6 @@ impl ByteSpan {
 
 pub(crate) use crate::game_state::{ffi_slice, ffi_slice_mut};
 
-crate::abi::service_table! {
-    fn abi_service_table;
-    /// Canonical immutable world settings shared by owner tables.
-    #[derive(Clone, Copy)]
-    "OpenTTDEnvironmentServices" ["environment"] => pub struct EnvironmentServices {
-        /// Scenario editor mode.
-        pub editor: extern "C" fn() -> bool,
-    }
-}
-
 /// Immutable call table supplied by the game (or isolated test world).
 ///
 /// No global registration or game symbol imports are needed by standalone Cargo binaries.
@@ -246,47 +236,24 @@ pub struct Services {
     /// static-init cycles.
     pub water_services: extern "C" fn() -> *const crate::water::WaterServices,
     // Companies.
-    /// `_current_company`, read at the original's observation point.
-    pub current_company: extern "C" fn() -> u8,
     /// `_local_company`, read at the original's observation point.
     pub local_company: extern "C" fn() -> u8,
     /// `_local_company = company`.
     pub set_local_company_id: extern "C" fn(u8),
     // Game state, read as values.
-    /// `EconomyIsInRecession()`.
-    pub recession: extern "C" fn() -> bool,
     /// The variables of `rev.h`: a record constant for the process, read through
     /// [`crate::rev::revision`]. It retires with the generated `rev.cpp`.
     pub revision: extern "C" fn() -> *const crate::rev::RevisionVariables,
-    /// `TimerGameTick::counter`.
-    pub tick_counter: extern "C" fn() -> u64,
     // Map reads and writes.
     /// `ApplyFoundationToSlope`, returning the height added and the modified slope.
     pub apply_foundation:
         extern "C" fn(crate::slope_type::Foundation, crate::slope_type::Slope) -> FoundationSlope,
-    // Stations and waypoints.
+    // Pools.
     /// `&_station_pool.descriptor`: the station pool's descriptor, Rust's own record.
     pub station_pool: *const *const crate::pool::PoolDescriptor,
-    // Vehicles.
-    /// The first vehicle of `Vehicle::Iterate(from)`, or none past the end.
-    pub vehicle_next: extern "C" fn(u32) -> Option<crate::vehicle::VehicleRef>,
+    /// `&_vehicle_pool.descriptor`: the vehicle pool's descriptor, Rust's own record.
+    pub vehicle_pool: *const *const crate::pool::PoolDescriptor,
     // NewGRF files and callbacks.
-    /// `_currency_specs[index].code.clear()`.
-    pub currency_spec_code_clear: extern "C" fn(usize),
-    /// Store `_currency_specs[index].name`.
-    pub currency_spec_set_name: extern "C" fn(usize, u32),
-    /// Store `_currency_specs[index].prefix` from validated bytes.
-    pub currency_spec_set_prefix: extern "C" fn(usize, *const u8, usize),
-    /// Store `_currency_specs[index].rate`.
-    pub currency_spec_set_rate: extern "C" fn(usize, u16),
-    /// Store `_currency_specs[index].separator` from validated bytes.
-    pub currency_spec_set_separator: extern "C" fn(usize, *const u8, usize),
-    /// Store `_currency_specs[index].suffix` from validated bytes.
-    pub currency_spec_set_suffix: extern "C" fn(usize, *const u8, usize),
-    /// Store `_currency_specs[index].symbol_pos`.
-    pub currency_spec_set_symbol_pos: extern "C" fn(usize, u8),
-    /// Store `_currency_specs[index].to_euro`.
-    pub currency_spec_set_to_euro: extern "C" fn(usize, i32),
     /// `GetErrorMessageFromLocationCallbackResult(cb_res, textstack, grffile,
     /// default_error)`: the error message of a shape, location or slope check callback
     /// result, written to `out`, with the text parameter stack as an address and length.
@@ -298,14 +265,6 @@ pub struct Services {
         *const crate::newgrf::GRFFile,
         crate::strings_type::StringID,
     ),
-    /// `GetLanguage(newgrflangid)` (`strings.cpp`): the metadata, or null.
-    pub get_language: extern "C" fn(u8) -> *const crate::language::LanguageMetadata,
-    /// `LanguageMetadata::GetCaseIndex(case_str)` of a non-null language.
-    pub language_metadata_get_case_index:
-        extern "C" fn(*const crate::language::LanguageMetadata, *const u8, usize) -> u8,
-    /// `LanguageMetadata::GetGenderIndex(gender_str)` of a non-null language.
-    pub language_metadata_get_gender_index:
-        extern "C" fn(*const crate::language::LanguageMetadata, *const u8, usize) -> u8,
     /// `std::sort(specs, specs + count, &CargoSpecClassSorter)`, which compares names by
     /// `GetString` and can so read `_sorted_cargo_specs`.
     pub sort_cargo_specs: extern "C" fn(*mut *const crate::cargotype::CargoSpec, usize),
@@ -465,32 +424,17 @@ crate::abi::layouts! {
         type_availability,
         water_services,
         // Companies.
-        current_company,
         local_company,
         set_local_company_id,
         // Game state, read as values.
-        recession,
         revision,
-        tick_counter,
         // Map reads and writes.
         apply_foundation,
-        // Stations and waypoints.
+        // Pools.
         station_pool,
-        // Vehicles.
-        vehicle_next,
+        vehicle_pool,
         // NewGRF files and callbacks.
-        currency_spec_code_clear,
-        currency_spec_set_name,
-        currency_spec_set_prefix,
-        currency_spec_set_rate,
-        currency_spec_set_separator,
-        currency_spec_set_suffix,
-        currency_spec_set_symbol_pos,
-        currency_spec_set_to_euro,
         get_error_message_from_location_callback_result,
-        get_language,
-        language_metadata_get_case_index,
-        language_metadata_get_gender_index,
         sort_cargo_specs,
         sound_data_assign,
         sound_entries_construct,
@@ -536,12 +480,6 @@ const FIXTURE_SETTINGS: crate::settings_type::SettingAddresses =
 pub fn fixture() -> Services {
     extern "C" fn tile(_: u32) {}
     extern "C" fn tile_offset(_: u32, _: i32) {}
-    extern "C" fn flag0() -> bool {
-        false
-    }
-    extern "C" fn tick0() -> u64 {
-        0
-    }
     extern "C" fn play_sound(_: u32, _: u16) {}
     extern "C" fn apply_foundation(
         _: crate::slope_type::Foundation,
@@ -549,7 +487,7 @@ pub fn fixture() -> Services {
     ) -> FoundationSlope {
         FoundationSlope { z: 0, slope }
     }
-    extern "C" fn current_company() -> u8 {
+    extern "C" fn local_company() -> u8 {
         u8::MAX
     }
     Services {
@@ -571,32 +509,17 @@ pub fn fixture() -> Services {
         type_availability: crate::test_tables::unreachable0,
         water_services: crate::test_tables::unreachable0,
         // Companies.
-        current_company,
-        local_company: current_company,
+        local_company,
         set_local_company_id: crate::test_tables::unreachable1,
         // Game state, read as values.
-        recession: flag0,
         revision: crate::test_tables::unreachable0,
-        tick_counter: tick0,
         // Map reads and writes.
         apply_foundation,
-        // Stations and waypoints.
+        // Pools.
         station_pool: crate::test_tables::NO_STATIONS,
-        // Vehicles.
-        vehicle_next: crate::test_tables::unreachable1,
+        vehicle_pool: crate::test_tables::NO_VEHICLES,
         // NewGRF files and callbacks.
-        currency_spec_code_clear: crate::test_tables::unreachable1,
-        currency_spec_set_name: crate::test_tables::unreachable2,
-        currency_spec_set_prefix: crate::test_tables::unreachable3,
-        currency_spec_set_rate: crate::test_tables::unreachable2,
-        currency_spec_set_separator: crate::test_tables::unreachable3,
-        currency_spec_set_suffix: crate::test_tables::unreachable3,
-        currency_spec_set_symbol_pos: crate::test_tables::unreachable2,
-        currency_spec_set_to_euro: crate::test_tables::unreachable2,
         get_error_message_from_location_callback_result: crate::test_tables::unreachable6,
-        get_language: crate::test_tables::unreachable1,
-        language_metadata_get_case_index: crate::test_tables::unreachable3,
-        language_metadata_get_gender_index: crate::test_tables::unreachable3,
         sort_cargo_specs: crate::test_tables::unreachable2,
         sound_data_assign: crate::test_tables::unreachable2,
         sound_entries_construct: crate::test_tables::unreachable2,

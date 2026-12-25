@@ -328,7 +328,7 @@ protected:
 	 *  information about.
 	 * @param company The new company.
 	 */
-	static void SetCompany(::CompanyID company) { openttd_rust_script_set_company(&GetStorage(), &GetRustScriptHostServices(), company.base()); }
+	static void SetCompany(::CompanyID company) { openttd_rust_script_set_company(&GetStorage(), company.base()); }
 
 	/**
 	 * Get the current company we are executing commands for or

@@ -160,7 +160,7 @@ void ICURun::Shape(UChar *buff, size_t buff_length)
 	/* Set all the properties of this segment. */
 	hb_buffer_set_direction(hbbuf, (this->level & 1) == 1 ? HB_DIRECTION_RTL : HB_DIRECTION_LTR);
 	hb_buffer_set_script(hbbuf, hb_script_from_string(uscript_getShortName(this->script), -1));
-	hb_buffer_set_language(hbbuf, hb_language_from_string(_current_language->isocode, -1));
+	hb_buffer_set_language(hbbuf, hb_language_from_string(_current_language->header.isocode, -1));
 	hb_buffer_set_cluster_level(hbbuf, HB_BUFFER_CLUSTER_LEVEL_MONOTONE_GRAPHEMES);
 
 	/* Shape the segment. */
@@ -384,7 +384,7 @@ std::vector<ICURun> ItemizeStyle(std::vector<ICURun> &runs_current, FontMap &fon
  */
 /* static */ void ICUParagraphLayoutFactory::InitializeLayouter()
 {
-	auto locale = icu::Locale(_current_language->isocode);
+	auto locale = icu::Locale(_current_language->header.isocode);
 	UErrorCode status = U_ZERO_ERROR;
 	ICUParagraphLayoutFactory::break_iterator.reset(icu::BreakIterator::createLineInstance(locale, status));
 	assert(U_SUCCESS(status));

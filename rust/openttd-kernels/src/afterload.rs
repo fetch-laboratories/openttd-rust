@@ -3440,12 +3440,6 @@ mod tests {
         drop(registry);
     }
 
-    /// The number of `RemoveOrderFromAllVehicles` walks: none, as a depot on another tile than
-    /// a depot's has nothing to clear.
-    extern "C" fn no_vehicle_walk(_: u32) -> Option<crate::vehicle::VehicleRef> {
-        unreachable!("an invalid depot clears no order")
-    }
-
     /// `SLV_128`: a depot on a clear tile is removed and the loop goes on to the next; a rail
     /// depot's tile and both tiles of a ship depot get the depot's index.
     #[test]
@@ -3466,7 +3460,7 @@ mod tests {
         }
         let airport = crate::newgrf_airport::Services::with_shared(map.shared());
         let saved = crate::newgrf_airport::exchange(&raw const airport);
-        let orders = crate::depot_base::fixture::orders_over(&map, &fixture, no_vehicle_walk);
+        let orders = crate::depot_base::fixture::orders_over(&map, &fixture);
         for (index, xy) in [(3, 2), (4, 5), (6, 9)] {
             depots.add_at(index, |d| d.xy = tile(xy));
         }

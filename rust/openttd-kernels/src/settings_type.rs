@@ -501,6 +501,7 @@ crate::abi::shared_records! {
         pub bytes_per_frame_burst: *const u16,
         pub commands_per_frame: *const u16,
         pub commands_per_frame_server: *const u16,
+        pub developer: *const u8,
         pub disaster_sound: *const bool,
         pub frame_freq: *const u8,
         pub loading_indicators: *const u8,
@@ -529,6 +530,7 @@ crate::abi::shared_records! {
         pub server_port: *const u16,
         pub sg_full_load_any: *const bool,
         pub sg_new_nonstop: *const bool,
+        pub show_date_in_logs: *const bool,
         pub show_finances: *const bool,
         pub starting_colour: *const u8,
         pub starting_colour_secondary: *const u8,
@@ -752,6 +754,16 @@ impl SettingAddresses {
         ZoomLevel::from_underlying(unsafe { self.zoom_min.read() })
     }
 
+    /// `_settings_client.gui.developer`; one field-sized load.
+    pub(crate) fn developer(&self) -> u8 {
+        // SAFETY: As `ambient`.
+        unsafe { self.developer.read() }
+    }
+    /// `_settings_client.gui.show_date_in_logs`; one field-sized load.
+    pub(crate) fn show_date_in_logs(&self) -> bool {
+        // SAFETY: As `ambient`.
+        unsafe { self.show_date_in_logs.read() }
+    }
     /// `_settings_client.sound.ambient`; one field-sized load.
     pub(crate) fn ambient(&self) -> bool {
         // SAFETY: The catalog addresses the process-wide setting, serialized by the
@@ -951,6 +963,7 @@ impl SettingAddresses {
         bytes_per_frame_burst: std::ptr::null(),
         commands_per_frame: std::ptr::null(),
         commands_per_frame_server: std::ptr::null(),
+        developer: std::ptr::null(),
         disaster_sound: std::ptr::null(),
         frame_freq: std::ptr::null(),
         loading_indicators: std::ptr::null(),
@@ -979,6 +992,7 @@ impl SettingAddresses {
         server_port: std::ptr::null(),
         sg_full_load_any: std::ptr::null(),
         sg_new_nonstop: std::ptr::null(),
+        show_date_in_logs: std::ptr::null(),
         show_finances: std::ptr::null(),
         starting_colour: std::ptr::null(),
         starting_colour_secondary: std::ptr::null(),

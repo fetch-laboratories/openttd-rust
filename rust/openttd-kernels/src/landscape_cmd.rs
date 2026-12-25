@@ -19,6 +19,7 @@ use crate::bitmath_func::gb;
 use crate::command::with_cost;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
+use crate::company_func::{current_company, set_current_company};
 use crate::company_type::CompanyID;
 use crate::direction_type::DiagDirection;
 use crate::economy_type::Price;
@@ -63,19 +64,19 @@ pub struct LandscapeServices {
 }
 #[cfg(test)]
 pub(crate) mod fixture;
-/// The tables of the Rust tile owners whose clear and terraform procs the dispatches call.
-#[repr(C)]
-pub struct TileServices {
-    /// The industry tiles' cost services.
-    pub industry_costs: *const crate::industry::IndustryCostServices,
-    /// The industry generation services.
-    pub industry_generation: *const crate::industry::GenerationServices,
-    /// The industry tiles' policy services.
-    pub industry_policy: *const crate::industry::TilePolicyServices,
-    /// The tile owners' tables.
-    pub owners: *const crate::tile_owner::Services,
-    /// The trees' tables.
-    pub trees: *const crate::trees::TreeServices,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The tables of the Rust tile owners whose clear and terraform procs the dispatches call.
+    "OpenTTDLandscapeTileServices" ["landscape_tile"] => pub struct TileServices {
+        /// The industry tiles' cost services.
+        pub industry_costs: *const crate::industry::IndustryCostServices,
+        /// The industry tiles' policy services.
+        pub industry_policy: *const crate::industry::TilePolicyServices,
+        /// The tile owners' tables.
+        pub owners: *const crate::tile_owner::Services,
+        /// The trees' tables.
+        pub trees: *const crate::trees::TreeServices,
+    }
 }
 
 /// The arguments of `CmdClearArea`.
@@ -404,7 +405,6 @@ impl<'a> World<'a> {
                     owners.industry,
                     procs.industry_policy,
                     procs.industry_costs,
-                    procs.industry_generation,
                 ),
                 TileType::MP_TUNNELBRIDGE => with_cost(self.c, |ret| {
                     crate::tunnelbridge_cmd::clear_tile_tunnel_bridge(
@@ -596,9 +596,7 @@ impl<'a> World<'a> {
                 return;
             }
             /* Buoy tiles are special as they can be cleared by anyone, but the underlying tile shouldn't be cleared if it has a different owner. */
-            if !self.map.is_buoy_tile(tile)
-                || self.map.owner(tile) == CompanyID::from_base((self.s.current_company)())
-            {
+            if !self.map.is_buoy_tile(tile) || self.map.owner(tile) == current_company() {
                 do_clear = true;
                 cost.add_cost(if self.map.get_water_class(tile) == WaterClass::Canal {
                     crate::company::price(Price::PR_CLEAR_CANAL)
@@ -613,10 +611,7 @@ impl<'a> World<'a> {
         {
             std::ptr::null_mut()
         } else {
-            crate::company::finances_if_valid(
-                self.cmd.finance,
-                CompanyID::from_base((self.s.current_company)()),
-            )
+            crate::company::finances_if_valid(self.cmd.finance, current_company())
         };
         // SAFETY: A valid company's finances; one field-sized load.
         if !c.is_null() && (gb(unsafe { addr_of!((*c).clear_limit).read() }, 16, 16) as i32) < 1 {
@@ -710,8 +705,7 @@ impl<'a> World<'a> {
             return 0;
         }
 
-        let mut money =
-            crate::company::get_available_money_for_command(self.cmd.shared, self.cmd.finance);
+        let mut money = crate::company::get_available_money_for_command(self.cmd.finance);
         // CommandCost cost(EXPENSES_CONSTRUCTION);
         cost.set(0);
         // CommandCost last_error = CMD_ERROR;
@@ -723,10 +717,7 @@ impl<'a> World<'a> {
         {
             std::ptr::null_mut()
         } else {
-            crate::company::finances_if_valid(
-                self.cmd.finance,
-                CompanyID::from_base((self.s.current_company)()),
-            )
+            crate::company::finances_if_valid(self.cmd.finance, current_company())
         };
         let mut limit = if c.is_null() {
             i32::MAX
@@ -1017,10 +1008,7 @@ impl<'a> World<'a> {
             }
         }
 
-        let c = crate::company::finances_if_valid(
-            self.cmd.finance,
-            CompanyID::from_base((self.s.current_company)()),
-        );
+        let c = crate::company::finances_if_valid(self.cmd.finance, current_company());
         // SAFETY: A valid company's finances; one field-sized load.
         if !c.is_null()
             && (gb(unsafe { addr_of!((*c).terraform_limit).read() }, 16, 16) as usize)
@@ -1123,8 +1111,7 @@ impl<'a> World<'a> {
             return (0, TileIndex::INVALID_TILE);
         }
 
-        let mut money =
-            crate::company::get_available_money_for_command(self.cmd.shared, self.cmd.finance);
+        let mut money = crate::company::get_available_money_for_command(self.cmd.finance);
         // CommandCost cost(EXPENSES_CONSTRUCTION);
         cost.set(0);
         last_error.error(if lm == LevelMode::LM_LEVEL {
@@ -1134,10 +1121,7 @@ impl<'a> World<'a> {
         });
         let mut had_success = false;
 
-        let c = crate::company::finances_if_valid(
-            self.cmd.finance,
-            CompanyID::from_base((self.s.current_company)()),
-        );
+        let c = crate::company::finances_if_valid(self.cmd.finance, current_company());
         let mut limit = if c.is_null() {
             i32::MAX
         } else {
@@ -1231,6 +1215,34 @@ pub(crate) fn clear_command(
     // owns its native result and the serialized map for this invocation.
     let world = unsafe { World::new(&*(commands.landscape_commands)()) };
     world.do_landscape_clear(world.cost(out), flags, tile);
+}
+
+/// `Command<CMD_LANDSCAPE_CLEAR>::Do(flags, tile)` whose result the caller discards.
+#[expect(
+    unsafe_code,
+    reason = "a native cost on this stack frame for the nested command"
+)]
+pub(crate) fn landscape_clear(shared: &Services, tile: TileIndex, flags: DoCommandFlags) {
+    let commands = ((shared.command_post)().command)();
+    // SAFETY: The cost lives for the nested command, which keeps no pointer to it.
+    unsafe {
+        with_cost(commands.cost, |cost| {
+            clear_command(commands, cost.0, tile, flags);
+        });
+    }
+}
+
+/// [`landscape_clear`] under `Backup<CompanyID> cur_company(_current_company, company)`.
+pub(crate) fn landscape_clear_as(
+    shared: &Services,
+    tile: TileIndex,
+    company: CompanyID,
+    flags: DoCommandFlags,
+) {
+    let cur_company = current_company();
+    set_current_company(company);
+    landscape_clear(shared, tile, flags);
+    set_current_company(cur_company);
 }
 
 /// `Command<CMD_TERRAFORM_LAND>::Do(flags, tile, slope, dir_up)` for every Rust owner,
@@ -1450,13 +1462,6 @@ crate::abi::layouts! {
         mark_dirty_height,
         shared,
         tile_procs,
-    };
-    "OpenTTDLandscapeTileServices" ["landscape"] => crate::landscape_cmd::TileServices {
-        industry_costs,
-        industry_generation,
-        industry_policy,
-        owners,
-        trees,
     };
 }
 

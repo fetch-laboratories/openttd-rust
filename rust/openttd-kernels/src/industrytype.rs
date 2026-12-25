@@ -207,12 +207,9 @@ impl<T> std::ops::Deref for NativeVec<T> {
 }
 impl<T> std::ops::DerefMut for NativeVec<T> {
     fn deref_mut(&mut self) -> &mut [T] {
-        if self.count == 0 {
-            // A vector that C++ value-initialized has no address.
-            return &mut [];
-        }
-        // SAFETY: mutable access is only used for Rust-owned vectors.
-        unsafe { std::slice::from_raw_parts_mut(self.items, self.count) }
+        // SAFETY: mutable access is only used for Rust-owned vectors; one that C++ made empty has
+        // a null pointer, which this takes.
+        unsafe { crate::services::ffi_slice_mut(self.items, self.count) }
     }
 }
 impl<'a, T> IntoIterator for &'a NativeVec<T> {

@@ -83,7 +83,6 @@ import vcs
 ROOT = Path(__file__).resolve().parents[1]
 RUST = "rust/openttd-kernels/src"
 RUST_ROOT = "rust"
-TOOL_CRATES = frozenset({"openttd-strgen"})
 COMMENTS = ("comment", "line_comment", "block_comment")
 
 
@@ -93,7 +92,6 @@ def is_crate_source(path: str) -> bool:
     return (
         len(parts) >= 4
         and parts[0] == RUST_ROOT
-        and parts[1] not in TOOL_CRATES
         and parts[2] == "src"
         and path.endswith(".rs")
     )
@@ -1051,6 +1049,11 @@ ORIGINAL_STATICS = (
         f"{RUST}/saveload/waypoint_sl.rs",
         "OLD_WAYPOINTS",
         "src/saveload/waypoint_sl.cpp: _old_waypoints",
+    ),
+    OriginalStatic(
+        f"{RUST}/newgrf_profiling.rs",
+        "NEWGRF_PROFILERS",
+        "src/newgrf_profiling.cpp: _newgrf_profilers",
     ),
 )
 # A file's own name for a `Vec` type.

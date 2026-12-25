@@ -364,7 +364,7 @@ fn create_order_lists(vs: &VehicleServices) {
                 /* Creating an OrderList here is safe because the number of vehicles
                  * allowed in these savegames matches the number of OrderLists. As
                  * such each vehicle can get an OrderList and it will (still) fit. */
-                native_assert!((leaves.list_can_allocate_item)() != 0);
+                native_assert!(leaves.can_allocate_list());
                 let list = orders::new_order_list(
                     v,
                     |list| {
@@ -410,7 +410,7 @@ fn convert_loaded_vehicles(vs: &VehicleServices) -> Conversion {
             }
 
             /* As above, allocating OrderList here is safe. */
-            native_assert!((leaves.list_can_allocate_item)() != 0);
+            native_assert!(leaves.can_allocate_list());
             let list = orders::new_shared_order_list(v, leaves);
             let mut u = Some(v);
             while let Some(sharing) = u {
@@ -499,7 +499,7 @@ fn convert_loaded_vehicles(vs: &VehicleServices) -> Conversion {
             }
 
             let date = EconomyDate::from_base(consist.timetable_start() as i32);
-            consist.set_timetable_start(orders::get_start_tick_from_date(date, leaves));
+            consist.set_timetable_start(orders::get_start_tick_from_date(date));
         }
     }
 

@@ -31,7 +31,8 @@ static void Trees()
 {
 	OpenTTDSharedServices shared = OpenTTDFixtureSharedServices();
 	shared.mark_dirty = [](uint32_t) noexcept {};
-	shared.current_company = shared.local_company = []() noexcept -> uint8_t { return 0; };
+	_current_company = CompanyID::Begin();
+	shared.local_company = []() noexcept -> uint8_t { return 0; };
 	/* No company: an empty company pool. */
 	static const RustPoolDescriptor no_companies{};
 	static const RustPoolDescriptor *const no_companies_address = &no_companies;
@@ -68,7 +69,7 @@ static void Trees()
 		_settings_game.construction.extra_tree_placement = extra;
 		tick_shared.map = &tick_map.statics;
 		tick_shared.settings = &fixture.settings;
-		tick_shared.tick_counter = []() noexcept -> uint64_t { return 0; };
+		TimerGameTick::counter = 0;
 		fixture.services.shared = &tick_shared;
 		fixture.services.trees = &tree_probe_services;
 		CHECK(fixture.Run());

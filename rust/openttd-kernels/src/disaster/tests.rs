@@ -7,6 +7,7 @@
 //! Tests of `disaster.rs`. Their unsafe items reach the fixture tables the tests leak, which
 //! live for the process, and the costs the command builds in its own storage.
 use super::{DisasterVehicle, Services, Tables};
+use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, Owner};
 use crate::direction_type::{DiagDirection, Direction};
 use crate::map_func::fixture;
@@ -155,10 +156,13 @@ fn disaster_delay_is_process_wide_across_serialized_threads() {
 /// One effect `DisasterClearSquare` and the command it runs have, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Event {
-    /// `_current_company = company`, with the signal buffer's queued block ends at that point.
-    SetCompany { company: CompanyID, queued: u32 },
-    /// A run of the landscape command's clear, with the current company of that run.
-    Clear { tile: TileIndex, company: CompanyID },
+    /// A run of the landscape command's clear, with the current company of that run and the
+    /// signal buffer's queued block ends at that point.
+    Clear {
+        tile: TileIndex,
+        company: CompanyID,
+        queued: u32,
+    },
     /// `DoClearSquare`'s redraw of the tile that `MakeClear` made clear: the executed clear's
     /// body, which the clear-ground procedure reaches only under `DoCommandFlag::Execute`.
     Cleared(TileIndex),
@@ -167,9 +171,9 @@ enum Event {
 #[cfg(test)]
 thread_local! {
     static EVENTS: RefCell<Vec<Event>> = const { RefCell::new(Vec::new()) };
-    static CURRENT: Cell<u8> = const { Cell::new(0) };
     static SHARED_TABLE: Cell<*const Shared> = const { Cell::new(ptr::null()) };
-    static AIRPLANE: Cell<Option<DisasterVehicle>> = const { Cell::new(None) };
+    static VEHICLES: RefCell<crate::test_kit::TestVehicles> =
+        RefCell::new(crate::test_kit::TestVehicles::new());
     static CLEARING: Cell<TileIndex> = const { Cell::new(TileIndex::from_base(0)) };
     static COMMAND_COST: Cell<*mut CommandCost> = const { Cell::new(ptr::null_mut()) };
     static IDENTITY: Cell<*const crate::company_identity::Services> = const { Cell::new(ptr::null()) };
@@ -179,16 +183,6 @@ fn event(e: Event) {
 }
 fn take_events() -> Vec<Event> {
     EVENTS.with_borrow_mut(std::mem::take)
-}
-extern "C" fn current_company() -> u8 {
-    CURRENT.get()
-}
-extern "C" fn set_current_company(company: u8) {
-    CURRENT.set(company);
-    event(Event::SetCompany {
-        company: CompanyID::from_base(company),
-        queued: crate::signal::queued_blocks(),
-    });
 }
 extern "C" fn water_services() -> *const crate::water::WaterServices {
     static WATER: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
@@ -219,7 +213,8 @@ extern "C" fn landscape_expense_money(cost: *mut CommandCost, expense: u8, _: i6
     let tile = clearing();
     event(Event::Clear {
         tile,
-        company: CompanyID::from_base(CURRENT.get()),
+        company: current_company(),
+        queued: crate::signal::queued_blocks(),
     });
     // SAFETY: The test's shared table outlives the command.
     let shared = unsafe { &*SHARED_TABLE.get() };
@@ -248,13 +243,6 @@ extern "C" fn mark_dirty(tile: u32) {
         crate::industry_type::IndustryID::from_base(7),
     );
 }
-extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
-    if from == 0 {
-        AIRPLANE.get().map(|v| v.v)
-    } else {
-        None
-    }
-}
 
 /// The service table `disaster_clear_square_clears_house_and_human_rail_as_its_owner` runs
 /// under: the real landscape command, whose cost records each clear, the fixture's costs
@@ -272,19 +260,17 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
         id.increment();
     }
     let finance = leak(crate::company::FinanceServices {
-        set_current_company,
         pool: companies.slot(),
         ..crate::test_tables::FINANCE
     });
     let mut shared = crate::services::fixture();
     shared.map = fixture::statics();
-    shared.current_company = current_company;
     let identity = companies.identity(&crate::test_tables::COMPANY_IDENTITY);
     IDENTITY.set(identity);
     shared.company_identity = company_identity;
     shared.water_services = water_services;
     shared.mark_dirty = mark_dirty;
-    shared.vehicle_next = vehicle_next;
+    shared.vehicle_pool = VEHICLES.with_borrow(crate::test_kit::TestVehicles::slot);
     let mut movement_world = crate::test_tables::SHARED;
     movement_world.map = fixture::statics();
     shared.movement = leak(crate::movement::MovementServices {
@@ -370,7 +356,12 @@ fn disaster_clear_square_clears_house_and_human_rail_as_its_owner() {
         .v
         .set_subtype(crate::disaster_vehicle::DisasterSubType::ST_AIRPLANE.to_underlying());
     airplane.v.set_dest_tile(TileIndex::from_base(7));
-    AIRPLANE.set(Some(airplane));
+    crate::raw_field::write_field!(
+        airplane.v.0.as_ptr(),
+        index,
+        crate::vehicle_type::VehicleID::from_base(0)
+    );
+    VEHICLES.with_borrow_mut(|vehicles| vehicles.put(airplane.v));
 
     // One block queued for company 5 on clear ground, before the house clear. The house's
     // clear leaves it queued, and the rail's clear updates it.
@@ -387,26 +378,19 @@ fn disaster_clear_square_clears_house_and_human_rail_as_its_owner() {
         (house, Owner::OWNER_NONE, block_ends),
         (rail, Owner::OWNER_WATER, 0),
     ] {
-        CURRENT.set(saved.base());
+        set_current_company(saved);
         airplane.set_state(1);
         CLEARING.set(tile);
         COMMAND_COST.set(ptr::null_mut());
         super::disaster_clear_square(&t, tile);
-        // The company is restored with the block still queued; the house's clear leaves it
-        // queued, and the rail's updates it after the restoration.
-        let expected = vec![
-            Event::SetCompany {
-                company,
-                queued: block_ends,
-            },
-            Event::Clear { tile, company },
-            Event::Clear { tile, company },
-            Event::Cleared(tile),
-            Event::SetCompany {
-                company: saved,
-                queued: block_ends,
-            },
-        ];
+        // The house's clear leaves the block queued, and the rail's updates it after the
+        // commands.
+        let clear = Event::Clear {
+            tile,
+            company,
+            queued: block_ends,
+        };
+        let expected = vec![clear, clear, Event::Cleared(tile)];
         assert_eq!(take_events(), expected, "tile {}", tile.base());
         assert_eq!(
             crate::signal::queued_blocks(),
@@ -420,7 +404,7 @@ fn disaster_clear_square_clears_house_and_human_rail_as_its_owner() {
             "the nested release, tile {}",
             tile.base()
         );
-        assert_eq!(CURRENT.get(), saved.base());
+        assert_eq!(current_company().base(), saved.base());
     }
 
     for tile in [depot, ai_rail] {
@@ -457,21 +441,16 @@ extern "C" fn company_identity() -> *const crate::company_identity::Services {
 }
 
 /// The service table of the daily timer over this thread's map, with `disasters` as the
-/// setting and `can_allocate` as the vehicle pool's answer.
-fn daily_services(
-    disasters: bool,
-    can_allocate: extern "C" fn(usize) -> bool,
-) -> &'static Services {
+/// setting and `vehicles` as the vehicle pool.
+fn daily_services(disasters: bool, vehicles: &crate::test_kit::TestVehicles) -> &'static Services {
     let mut shared = crate::services::fixture();
     shared.map = fixture::statics();
+    shared.vehicle_pool = vehicles.slot();
     settings_game().difficulty.disasters.set(disasters);
     leak(Services {
         identity: crate::test_kit::no_companies(),
         shared: leak(shared),
-        vehicles: leak(crate::vehicle::VehicleServices {
-            can_allocate,
-            ..*vehicles()
-        }),
+        vehicles: self::vehicles(),
         ..crate::test_tables::DISASTER
     })
 }
@@ -486,23 +465,17 @@ fn daily(services: &Services, delay: u16) -> (u16, u32) {
         (counter.read(), GAME.taken())
     }
 }
-#[cfg(test)]
-thread_local! {
-    /// The number of vehicles the last disaster asked room for.
-    static WANTED: Cell<usize> = const { Cell::new(0) };
-}
-extern "C" fn no_room(count: usize) -> bool {
-    WANTED.set(count);
-    false
-}
 
 /// `_economy_disaster_daily`: the counter wraps below zero without a draw; at zero a new delay of
 /// 730 to 1,241 days takes one draw. With disasters on, another draw picks one of the year's: a
 /// coal mine subsidence draws twice more, for the industry and the direction, and reports the
 /// town of the industry it finds, and each of the seven others asks the pool for its vehicles and
-/// ends without one when there is no room.
+/// ends without one when there is room for one fewer.
 #[test]
-#[expect(unsafe_code, reason = "stores to the isolated child's industry spec")]
+#[expect(
+    unsafe_code,
+    reason = "stores to the isolated child's industry spec and the test's own pool"
+)]
 fn daily_timer_counts_down_then_starts_a_disaster_of_the_year() {
     use crate::news_func::testing::{Effect, Param, encoded, take};
     use crate::timer_game_calendar::CalendarYear;
@@ -512,7 +485,8 @@ fn daily_timer_counts_down_then_starts_a_disaster_of_the_year() {
     // The subsidence finds only sea, which it leaves as it is.
     install_map(TileType::MP_WATER, Owner::OWNER_WATER.base());
     let on = &settings_game().difficulty.disasters;
-    let services = daily_services(false, no_room);
+    let vehicles = crate::test_kit::TestVehicles::new();
+    let services = daily_services(false, &vehicles);
     GAME.set(511, 511);
     assert_eq!(daily(services, 0), (u16::MAX, 0));
     assert_eq!(daily(services, 2), (1, 0));
@@ -530,9 +504,17 @@ fn daily_timer_counts_down_then_starts_a_disaster_of_the_year() {
     ] {
         set_year(year);
         GAME.set(random, random);
-        WANTED.set(0);
+        // SAFETY: The test's own pool; no call runs while either access lasts.
+        unsafe {
+            (*vehicles.descriptor()).assertions = true;
+            (*vehicles.descriptor()).checked = 7;
+        }
+        vehicles.leave_room(wanted - 1);
         assert_eq!(daily(services, 1).1, 2, "year {year}");
-        assert_eq!(WANTED.get(), wanted, "year {year}");
+        // The refused request withdraws the credit.
+        // SAFETY: As above.
+        let checked = unsafe { (*vehicles.descriptor()).checked };
+        assert_eq!(checked, 0, "year {year}");
     }
 
     // Industry 7, of type 0 at tile 0, is town 3's.

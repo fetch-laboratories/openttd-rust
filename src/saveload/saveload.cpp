@@ -201,7 +201,6 @@ const OpenTTDDateAddresses _sl_date_addresses = {
 	.competitor_fired = &_new_competitor_timeout.fired,
 	.competitor_period = &_new_competitor_timeout.period.value,
 	.load_check_current_date = reinterpret_cast<int32_t *>(&_load_check_data.current_date),
-	.tick_counter = &TimerGameTick::counter,
 };
 
 static const OpenTTDSaveLoadServices _sl_services = {
@@ -307,12 +306,10 @@ std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 {
 	/* These define the chunks */
 	extern const ChunkHandlerTable _setting_chunk_handlers;
-	extern const ChunkHandlerTable _game_chunk_handlers;
 
 	/** The native chunks. */
 	static const ChunkHandlerTable _chunk_handler_tables[] = {
 		_setting_chunk_handlers,
-		_game_chunk_handlers,
 	};
 
 	static std::vector<OpenTTDSaveLoadChunk> _chunk_handlers;
@@ -396,6 +393,7 @@ static void SlRaise(OpenTTDRustSaveLoadStatus status)
 			const uint8_t *message = openttd_rust_saveload_error_message(&length);
 			SlErrorCorrupt(std::string(reinterpret_cast<const char *>(message), length));
 		}
+		case OPENTTD_RUST_SL_EXCEPTION: throw std::exception();
 		default: std::rethrow_exception(std::exchange(_sl_native_exception, nullptr));
 	}
 }
@@ -483,27 +481,6 @@ void WriteValue(void *ptr, VarType conv, int64_t val)
 void SlCopy(void *object, size_t length, VarType conv)
 {
 	SlRaise(openttd_rust_saveload_copy(&_sl_services, object, length, conv));
-}
-
-/**
- * Set the length of this list.
- * @param The length of the list.
- */
-void SlSetStructListLength(size_t length)
-{
-	openttd_rust_saveload_set_struct_list_length(&_sl_services, length);
-}
-
-/**
- * Get the length of this list; if it exceeds the limit, error out.
- * @param limit The maximum size the list can be.
- * @return The length of the list.
- */
-size_t SlGetStructListLength(size_t limit)
-{
-	size_t length;
-	SlRaise(openttd_rust_saveload_get_struct_list_length(&_sl_services, limit, &length));
-	return length;
 }
 
 /**

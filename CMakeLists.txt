@@ -106,6 +106,11 @@ endif()
 
 include(AddCustomXXXTimestamp)
 
+# The Rust archive calls ICU's functions where the game does, so it is found first.
+if(NOT OPTION_TOOLS_ONLY AND NOT OPTION_DEDICATED AND NOT WIN32 AND NOT APPLE)
+    find_package(ICU OPTIONAL_COMPONENTS i18n uc)
+endif()
+
 include(Rust)
 
 if(OPTION_TOOLS_ONLY)
@@ -153,7 +158,6 @@ if(NOT OPTION_DEDICATED)
                 find_package(Fontconfig)
             endif()
             find_package(Harfbuzz)
-            find_package(ICU OPTIONAL_COMPONENTS i18n uc)
         endif()
     endif()
     find_package(OpusFile)

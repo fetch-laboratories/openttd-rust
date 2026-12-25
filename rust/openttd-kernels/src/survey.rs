@@ -21,6 +21,7 @@ use crate::raw_field::read_field;
 use crate::script_info::Info;
 use crate::social_integration::{SocialIntegrationPlugin, State};
 use crate::timer_game_common::{self as clock, ClockServices};
+use crate::timer_game_tick::tick_counter;
 use crate::vehicle_type::VehicleType;
 use crate::{timer_game_calendar, timer_game_economy};
 
@@ -117,8 +118,8 @@ fn survey_company(company: &mut Value, c: CompanyRef, info: *const Info) {
 }
 
 /// `SurveyTimers`: convert timer information to JSON.
-fn survey_timers(survey: &mut Value, services: &ClockServices) {
-    let ticks = (services.shared().tick_counter)();
+fn survey_timers(survey: &mut Value) {
+    let ticks = tick_counter();
     survey.set("ticks", Value::NumberUnsigned(ticks));
 
     let ymd = timer_game_economy::convert_date_to_ymd(clock::economy_date());
@@ -325,9 +326,9 @@ pub unsafe extern "C" fn openttd_rust_survey_plugins(survey: *mut Value) {
 /// The module's contract.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_survey_timers(survey: *mut Value, services: &ClockServices) {
+pub unsafe extern "C" fn openttd_rust_survey_timers(survey: *mut Value) {
     // SAFETY: The module's contract.
-    survey_timers(unsafe { &mut *survey }, services);
+    survey_timers(unsafe { &mut *survey });
 }
 
 #[cfg(test)]

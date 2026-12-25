@@ -56,7 +56,6 @@ struct OpenTTDWaterGroundServices;
 enum RoadTramType : bool;
 struct OpenTTDTypeAvailabilityServices;
 struct CargoSpec;
-struct LanguageMetadata;
 struct OpenTTDPbsServices;
 struct OpenTTDMovementServices;
 struct GRFFile;
@@ -77,32 +76,17 @@ struct OpenTTDSharedServices {
 	const OpenTTDTypeAvailabilityServices *(*type_availability)() noexcept OPENTTD_SERVICE_DEFAULT(type_availability);
 	const OpenTTDWaterGroundServices *(*water_services)() noexcept OPENTTD_SERVICE_DEFAULT(water_services); ///< Immutable table; getter avoids recursive static initialization.
 	/* Companies. */
-	uint8_t (*current_company)() noexcept OPENTTD_SERVICE_DEFAULT(current_company);
 	uint8_t (*local_company)() noexcept OPENTTD_SERVICE_DEFAULT(local_company);
 	void (*set_local_company_id)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_local_company_id);
 	/* Game state and settings, read as values. */
-	bool (*recession)() noexcept OPENTTD_SERVICE_DEFAULT(recession);
 	const OpenTTDRevision *(*revision)() noexcept OPENTTD_SERVICE_DEFAULT(revision);
-	uint64_t (*tick_counter)() noexcept OPENTTD_SERVICE_DEFAULT(tick_counter);
 	/* Map reads and writes. */
 	OpenTTDFoundationSlope (*apply_foundation)(Foundation, Slope) noexcept OPENTTD_SERVICE_DEFAULT(apply_foundation);
-	/* Stations and waypoints. */
+	/* Pools. */
 	const RustPoolDescriptor *const *station_pool = nullptr; ///< &_station_pool.descriptor.
-	/* Vehicles. */
-	OpenTTDVehicle *(*vehicle_next)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(vehicle_next);
+	const RustPoolDescriptor *const *vehicle_pool = nullptr; ///< &_vehicle_pool.descriptor.
 	/* NewGRF files and callbacks. */
-	void (*currency_spec_code_clear)(size_t) noexcept OPENTTD_SERVICE_DEFAULT(currency_spec_code_clear);
-	void (*currency_spec_set_name)(size_t, StringID) noexcept OPENTTD_SERVICE_DEFAULT(currency_spec_set_name);
-	void (*currency_spec_set_prefix)(size_t, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(currency_spec_set_prefix);
-	void (*currency_spec_set_rate)(size_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(currency_spec_set_rate);
-	void (*currency_spec_set_separator)(size_t, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(currency_spec_set_separator);
-	void (*currency_spec_set_suffix)(size_t, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(currency_spec_set_suffix);
-	void (*currency_spec_set_symbol_pos)(size_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(currency_spec_set_symbol_pos);
-	void (*currency_spec_set_to_euro)(size_t, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(currency_spec_set_to_euro);
 	void (*get_error_message_from_location_callback_result)(OpenTTDCommandCost *, uint16_t, const int32_t *, size_t, const GRFFile *, StringID) noexcept OPENTTD_SERVICE_DEFAULT(get_error_message_from_location_callback_result);
-	const LanguageMetadata *(*get_language)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(get_language);
-	uint8_t (*language_metadata_get_case_index)(const LanguageMetadata *, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(language_metadata_get_case_index);
-	uint8_t (*language_metadata_get_gender_index)(const LanguageMetadata *, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(language_metadata_get_gender_index);
 	void (*sort_cargo_specs)(const CargoSpec **, size_t) noexcept OPENTTD_SERVICE_DEFAULT(sort_cargo_specs); ///< std::sort with CargoSpecClassSorter; growth record: retires with the strings' owner (phase 4).
 	void (*sound_data_assign)(SoundEntry *, const SoundEntry *) noexcept OPENTTD_SERVICE_DEFAULT(sound_data_assign);
 	void (*sound_entries_construct)(SoundEntry *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(sound_entries_construct);
@@ -126,19 +110,11 @@ struct OpenTTDSharedServices {
 	void (*fatal_error)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(fatal_error);
 	void (*not_reached)(const char *, size_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(not_reached);
 };
-/* Standalone fixtures without a game map: queries return zero. */
-template <typename Result, typename... Args>
-Result OpenTTDFixtureMapService(Args...) noexcept
-{
-	if constexpr (!std::is_void_v<Result>) return Result{};
-}
+/* Standalone fixtures without a game map. */
 inline OpenTTDSharedServices OpenTTDFixtureSharedServices() noexcept
 {
 	return {
 		.snow_line_support = {},
-		.current_company = []() noexcept -> uint8_t { return UINT8_MAX; },
-		.recession = OpenTTDFixtureMapService<bool>,
-		.tick_counter = OpenTTDFixtureMapService<uint64_t>,
 	};
 }
 #endif /* RUST_SHARED_SERVICES_TABLE_H */

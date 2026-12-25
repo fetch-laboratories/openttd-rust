@@ -1,0 +1,17 @@
+[
+  {
+    "added": {
+      "rust/expanded.rs | openttd_rust_game_text_load_translations": 1,
+      "rust/expanded.rs | openttd_rust_game_text_name": 1,
+      "rust/expanded.rs | openttd_rust_game_text_reconsider_language": 1,
+      "rust/expanded.rs | openttd_rust_game_text_set_language": 1,
+      "rust/expanded.rs | openttd_rust_game_text_string": 1
+    },
+    "counter": "exports",
+    "existing_alternatives": "The exports openttd_rust_game_text_bind, openttd_rust_saveload_set_struct_list_length and openttd_rust_saveload_get_struct_list_length and the two callback slots of OpenTTDGameTextServices, all deleted here, served the strings while C++ held them.",
+    "kind": "growth",
+    "reason": "Rust now owns the game script strings. load_translations, name and reconsider_language serve RegisterGameTranslation, whose Squirrel calls can throw and stay in C++; string serves GetGameStringPtr in strings.cpp; set_language gives Rust the stem of _current_language->file, which C++ still owns.",
+    "retirement_condition": "set_language when Rust owns the current language, string when GetStringPtr and GetStringWithArgs are Rust's, the other three when game_instance.cpp is Rust's.",
+    "retiring_owner": "#1396 PR 1 (set_language); #1396 PR 2 (string); phase 6, game_instance.cpp (load_translations, name, reconsider_language)"
+  }
+]

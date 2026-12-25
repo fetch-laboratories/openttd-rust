@@ -41,12 +41,12 @@ public:
 
 	void PrintConsole() const { openttd_rust_gamelog_print_console(); }
 
-	void Emergency() const { openttd_rust_gamelog_emergency(&GetRustSharedServices()); }
+	void Emergency() const { openttd_rust_gamelog_emergency(); }
 	bool TestEmergency() const { return openttd_rust_gamelog_test_emergency() != 0; }
 
-	void Setting(const std::string &name, int32_t oldval, int32_t newval) const { openttd_rust_gamelog_setting(&GetRustSharedServices(), {reinterpret_cast<const uint8_t *>(name.data()), name.size()}, oldval, newval); }
+	void Setting(const std::string &name, int32_t oldval, int32_t newval) const { openttd_rust_gamelog_setting({reinterpret_cast<const uint8_t *>(name.data()), name.size()}, oldval, newval); }
 
-	void GRFUpdate(const GRFConfigList &oldc, const GRFConfigList &newc) const { openttd_rust_gamelog_grf_update(&GetRustSharedServices(), &oldc, &newc); }
+	void GRFUpdate(const GRFConfigList &oldc, const GRFConfigList &newc) const { openttd_rust_gamelog_grf_update(&oldc, &newc); }
 
 	void Info(uint32_t *last_ottd_rev, uint8_t *ever_modified, bool *removed_newgrfs) const { openttd_rust_gamelog_info(last_ottd_rev, ever_modified, removed_newgrfs); }
 	const GRFIdentifier &GetOverriddenIdentifier(const GRFConfig &c) const { return *openttd_rust_gamelog_get_overridden_identifier(&c); }

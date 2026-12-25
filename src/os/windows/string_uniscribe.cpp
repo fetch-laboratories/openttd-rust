@@ -249,7 +249,7 @@ static std::vector<SCRIPT_ITEM> UniscribeItemizeString(UniscribeParagraphLayoutF
 {
 	/* Itemize text. */
 	SCRIPT_CONTROL control{};
-	control.uDefaultLanguage = _current_language->winlangid;
+	control.uDefaultLanguage = _current_language->header.winlangid;
 
 	SCRIPT_STATE state{};
 	state.uBidiLevel = _current_text_dir == TD_RTL ? 1 : 0;

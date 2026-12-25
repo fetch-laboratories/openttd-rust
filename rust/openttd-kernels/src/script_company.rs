@@ -22,6 +22,7 @@ use crate::company::{
     economy,
 };
 use crate::company_base::COMPANY_MAX_LOAN_DEFAULT;
+use crate::company_func::current_company;
 use crate::company_identity::{
     CmdRenameCompany, CmdRenamePresident, CmdSetCompanyColour, CmdSetCompanyManagerFace,
 };
@@ -103,7 +104,7 @@ pub(crate) fn to_script_company_id(company: crate::company_type::CompanyID) -> C
 /// `COMPANY_INVALID`. `_current_company` is read here, not the script's company mode.
 pub(crate) fn resolve_company_id(shared: &Services, company: CompanyID) -> CompanyID {
     if company == CompanyID::COMPANY_SELF {
-        let current = crate::company_type::CompanyID::from_base((shared.current_company)());
+        let current = current_company();
         if !crate::company_base::is_valid_id(shared, current) {
             return CompanyID::COMPANY_INVALID;
         }
@@ -757,11 +758,7 @@ fn own_livery(shared: &Services, scheme: LiveryScheme) -> Option<*const Livery> 
         return None;
     }
 
-    CompanyRef::get_if_valid(
-        shared,
-        crate::company_type::CompanyID::from_base((shared.current_company)()),
-    )
-    .map(|c| c.livery(scheme).cast_const())
+    CompanyRef::get_if_valid(shared, current_company()).map(|c| c.livery(scheme).cast_const())
 }
 
 /// `ScriptCompany::GetPrimaryLiveryColour`: get primary colour of a livery for your company.

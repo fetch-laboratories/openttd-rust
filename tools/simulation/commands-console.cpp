@@ -19,6 +19,10 @@
 #include "string_func.h"
 #include "cargo-pool-fixture.hpp"
 #include "vehicle-record-fixture.hpp"
+#ifdef WITH_RUST
+#include "rust/console_ffi.h"
+#include "rust/debug_ffi.h"
+#endif
 #include <charconv>
 #include <fstream>
 #include <sstream>
@@ -45,19 +49,36 @@ extern "C" void __wrap__ZN10AIInstanceC1Ev(void *instance)
 	if (command_throw) { command_allocated = _current_company; throw CommandStartupFailure{}; }
 	__real__ZN10AIInstanceC1Ev(instance);
 }
+/* Source locations differ between the native and Rust-backed templates. Each backup emits its
+ * diagnostic before restoring: AI::StartNew's under the new company first, then the command's. */
+static std::optional<std::string_view> CommandDiagnostic(std::string_view category, int level, std::string_view message)
+{
+	if (!command_throw || category != "misc" || level != 0 || !message.ends_with(": Backed-up value was not restored!")) return std::nullopt;
+	if (_current_company != (command_diagnostics == 0 ? command_allocated : COMPANY_SPECTATOR)) std::abort();
+	return command_diagnostics++ == 0 ? "AI::StartNew scope: Backed-up value was not restored!" : "command scope: Backed-up value was not restored!";
+}
 extern "C" void __real__Z10DebugPrintSt17basic_string_viewIcSt11char_traitsIcEEiONSt7__cxx1112basic_stringIcS1_SaIcEEE(std::string_view, int, std::string &&);
+#ifdef WITH_RUST
+/* Every debug line of the candidate passes Rust's one print function, C++'s lines included. */
+extern "C" OpenTTDDebugPrint *openttd_test_debug_print_exchange(OpenTTDDebugPrint *print);
+static OpenTTDDebugPrint *command_debug_print = nullptr;
+static void CommandDebugPrint(OpenTTDByteSpan category, int level, OpenTTDByteSpan message) noexcept
+{
+	auto view = [](OpenTTDByteSpan span) { return std::string_view{reinterpret_cast<const char *>(span.data), span.size}; };
+	if (auto text = CommandDiagnostic(view(category), level, view(message)); text.has_value()) message = ConsoleSpan(*text);
+	command_debug_print(category, level, message);
+}
 extern "C" void __wrap__Z10DebugPrintSt17basic_string_viewIcSt11char_traitsIcEEiONSt7__cxx1112basic_stringIcS1_SaIcEEE(std::string_view category, int level, std::string &&message)
 {
-	/* Source locations differ between the native and Rust-backed templates. */
-	if (command_throw && category == "misc" && level == 0 && message.ends_with(": Backed-up value was not restored!")) {
-		/* Each backup emits its diagnostic before restoring: AI::StartNew's under the new
-		 * company first, then the command's. */
-		if (_current_company != (command_diagnostics == 0 ? command_allocated : COMPANY_SPECTATOR)) std::abort();
-		message = command_diagnostics == 0 ? "AI::StartNew scope: Backed-up value was not restored!" : "command scope: Backed-up value was not restored!";
-		command_diagnostics++;
-	}
 	__real__Z10DebugPrintSt17basic_string_viewIcSt11char_traitsIcEEiONSt7__cxx1112basic_stringIcS1_SaIcEEE(category, level, std::move(message));
 }
+#else
+extern "C" void __wrap__Z10DebugPrintSt17basic_string_viewIcSt11char_traitsIcEEiONSt7__cxx1112basic_stringIcS1_SaIcEEE(std::string_view category, int level, std::string &&message)
+{
+	if (auto text = CommandDiagnostic(category, level, message); text.has_value()) message = *text;
+	__real__Z10DebugPrintSt17basic_string_viewIcSt11char_traitsIcEEiONSt7__cxx1112basic_stringIcS1_SaIcEEE(category, level, std::move(message));
+}
+#endif
 static void CommandNeed(bool value, int line)
 {
 	if (!value) { fmt::print(stderr, "INVOCATION failed {}\n", line); std::abort(); }
@@ -265,6 +286,9 @@ extern "C" void __real__Z22IConsoleStdLibRegisterv();
 extern "C" void __wrap__Z22IConsoleStdLibRegisterv()
 {
 	__real__Z22IConsoleStdLibRegisterv();
+#ifdef WITH_RUST
+	command_debug_print = openttd_test_debug_print_exchange(CommandDebugPrint);
+#endif
 	IConsole::CmdRegister("command_scenario", CommandsScenario);
 	IConsole::CmdRegister("command_steps", CommandSteps);
 }

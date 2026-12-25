@@ -22,6 +22,7 @@
 use crate::cargo_type::{CargoArray, CargoLabel, CargoType, CargoTypes};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::{CompanyInfrastructure, get_company_recolour_offset};
+use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, MAX_COMPANIES, Owner};
 use crate::debug::debug;
 use crate::economy_func::scale_by_cargo_scale;
@@ -367,10 +368,6 @@ impl<'a> Ctx<'a> {
     /// A native command result.
     fn cost(self, slot: *mut CommandCost) -> Cost<'a> {
         Cost(slot, table(self.s.cost))
-    }
-    /// `_current_company`.
-    fn current_company(self) -> CompanyID {
-        CompanyID::from_base((self.shared.current_company)())
     }
     /// `Company::Get(index)`.
     fn company_get(self, index: CompanyID) -> crate::company::CompanyRef {
@@ -915,14 +912,14 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
 
     if read_field!(spec, flags).test(ObjectFlag::OnlyInScenedit)
         && ((!crate::genworld::generating() && crate::session::game_mode() != GameMode::GM_EDITOR)
-            || c.current_company() != Owner::OWNER_NONE)
+            || current_company() != Owner::OWNER_NONE)
     {
         return cost.error(StringID::INVALID_STRING_ID);
     }
     if read_field!(spec, flags).test(ObjectFlag::OnlyInGame)
         && (crate::genworld::generating()
             || crate::session::game_mode() != GameMode::GM_NORMAL
-            || c.current_company() > MAX_COMPANIES)
+            || current_company() > MAX_COMPANIES)
     {
         return cost.error(StringID::INVALID_STRING_ID);
     }
@@ -1005,7 +1002,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
                 // When relocating HQ, allow it to be relocated (partial) on itself.
                 if !(r#type == ObjectType::OBJECT_HQ
                     && map.is_tile_type(t, TileType::MP_OBJECT)
-                    && map.is_tile_owner(t, c.current_company())
+                    && map.is_tile_owner(t, current_company())
                     && is_object_type(&map, t, ObjectType::OBJECT_HQ))
                 {
                     landscape_clear(c, tmp, flags.reset(DoCommandFlag::Execute), t);
@@ -1114,7 +1111,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
 
         ObjectType::OBJECT_OWNED_LAND => {
             if map.is_tile_type(tile, TileType::MP_OBJECT)
-                && map.is_tile_owner(tile, c.current_company())
+                && map.is_tile_owner(tile, current_company())
                 && is_object_type(&map, tile, ObjectType::OBJECT_OWNED_LAND)
             {
                 return cost.error(STR_ERROR_YOU_ALREADY_OWN_IT);
@@ -1122,7 +1119,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
         }
 
         ObjectType::OBJECT_HQ => {
-            let company = c.company_get(c.current_company());
+            let company = c.company_get(current_company());
             let location_of_hq = company.location_of_hq();
             if load(location_of_hq) != TileIndex::INVALID_TILE {
                 // Don't relocate HQ on the same location.
@@ -1130,9 +1127,9 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
                     return cost.error(STR_ERROR_ALREADY_BUILT);
                 }
                 // We need to persuade a bit harder to remove the old HQ.
-                (c.company().finance.set_current_company)(Owner::OWNER_WATER.base());
+                set_current_company(Owner::OWNER_WATER);
                 clear_tile_object(c, tmp, aux, load(location_of_hq), flags);
-                (c.company().finance.set_current_company)(company.index().base());
+                set_current_company(company.index());
                 cost.add_cost_from(tmp);
                 crate::witness::hit(crate::witness::OBJECT_HQ_RELOCATE);
             }
@@ -1161,8 +1158,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
     }
 
     // Don't allow building more objects if the company has reached its limit.
-    let company =
-        crate::company::CompanyRef::get_if_valid(c.company().identity, c.current_company());
+    let company = crate::company::CompanyRef::get_if_valid(c.company().identity, current_company());
     let build_object_limit = company.map(build_object_limit);
     if let Some(limit) = build_object_limit
         && crate::bitmath_func::gb(load(limit), 16, 16) < build_object_size
@@ -1171,10 +1167,10 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        let owner = if c.current_company() == Owner::OWNER_DEITY {
+        let owner = if current_company() == Owner::OWNER_DEITY {
             Owner::OWNER_NONE
         } else {
-            c.current_company()
+            current_company()
         };
         build_object(s, r#type, tile, owner, ptr::null_mut(), view);
 
@@ -1276,14 +1272,13 @@ fn cmd_build_object_area(
 
     let mut money = {
         let commands = c.commands();
-        crate::company::get_available_money_for_command(commands.shared, commands.finance)
+        crate::company::get_available_money_for_command(commands.finance)
     };
     cost.set(0);
     last_error.error(StringID::INVALID_STRING_ID);
     let mut had_success = false;
 
-    let company =
-        crate::company::CompanyRef::get_if_valid(c.company().identity, c.current_company());
+    let company = crate::company::CompanyRef::get_if_valid(c.company().identity, current_company());
     let mut limit = company.map_or(i32::MAX, |company| {
         crate::bitmath_func::gb(load(build_object_limit(company)), 16, 16).cast_signed()
     });
@@ -1424,12 +1419,12 @@ fn clear_tile_object(
     }
 
     // Towns can't remove any objects.
-    if c.current_company() == Owner::OWNER_TOWN {
+    if current_company() == Owner::OWNER_TOWN {
         return cost.error(StringID::INVALID_STRING_ID);
     }
 
     // Water can remove everything!
-    if c.current_company() != Owner::OWNER_WATER {
+    if current_company() != Owner::OWNER_WATER {
         if flags.test(DoCommandFlag::NoWater) && map.is_tile_on_water(tile) {
             // There is water under the object, treat it as water tile.
             return cost.error(STR_ERROR_CAN_T_BUILD_ON_WATER);
@@ -2105,7 +2100,7 @@ fn terraform_tile_object(
         if out.succeeded() {
             return out.zero();
         }
-    } else if crate::autoslope::autoslope_enabled(c.shared)
+    } else if crate::autoslope::autoslope_enabled()
         && r#type != ObjectType::OBJECT_TRANSMITTER
         && r#type != ObjectType::OBJECT_LIGHTHOUSE
     {
@@ -2645,7 +2640,7 @@ pub(crate) unsafe fn get_variable(
             }
 
             // Object founder information
-            0x44 => return u32::from(c.current_company().base()),
+            0x44 => return u32::from(current_company().base()),
 
             // Object view
             0x48 => return u32::from(scope.view),

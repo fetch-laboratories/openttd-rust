@@ -134,7 +134,6 @@ pub(crate) fn grf_load_error(
             let message = unsafe { crate::utf8::borrow(message.0, message.1) };
 
             let custom_message = translate_ttdpatch_codes(
-                s.text(),
                 grffile.grfid(),
                 lang,
                 true,
@@ -159,7 +158,6 @@ pub(crate) fn grf_load_error(
         let data = unsafe { crate::utf8::borrow(data.0, data.1) };
 
         let data = translate_ttdpatch_codes(
-            s.text(),
             grffile.grfid(),
             lang,
             true,

@@ -220,6 +220,13 @@ fn fio_find_directory(subdir: Subdirectory) -> Vec<u8> {
     unsafe { (*PERSONAL_DIR.get()).as_slice().to_vec() }
 }
 
+/// `FiosGetScreenshotDir`: the directory for screenshots, found once.
+pub(crate) fn fios_get_screenshot_dir() -> &'static [u8] {
+    static FIOS_SCREENSHOT_PATH: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+
+    FIOS_SCREENSHOT_PATH.get_or_init(|| fio_find_directory(Subdirectory::SCREENSHOT_DIR))
+}
+
 /// `FioFOpenFileSp`: open the file in `subdir` of one search path.
 fn fio_fopen_file_sp(
     filename: &[u8],
@@ -440,6 +447,19 @@ unsafe fn read_file_to_mem(
     (len != 0 && read == len).then_some(len)
 }
 
+/// `ReadFileToMem` into a vector, without the terminating zero of the original's memory.
+#[expect(unsafe_code, reason = "a read into the vector's storage")]
+pub(crate) fn read_file_to_vec(filename: &[u8], maxsize: usize) -> Option<Vec<u8>> {
+    let mut data = Vec::new();
+    let allocate = |len| {
+        data.resize(len, 0);
+        data.as_mut_ptr()
+    };
+    // SAFETY: The vector holds as many bytes as the read asks for.
+    unsafe { read_file_to_mem(filename, maxsize, allocate) }?;
+    Some(data)
+}
+
 /* Exports for the C++ facades of fileio_func.h and fileio_type.h. */
 
 /// Give the bytes of a path to the C++ string `target` through `sink`.
@@ -548,6 +568,13 @@ pub extern "C" fn openttd_rust_fio_find_directory(
     target: *mut c_void,
 ) {
     sink_path(&fio_find_directory(subdir), sink, target);
+}
+
+/// `FiosGetScreenshotDir`, whose bytes live for the process.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_fios_get_screenshot_dir() -> ByteSpan {
+    ByteSpan::of(fios_get_screenshot_dir())
 }
 
 /// `FioCreateDirectory`.

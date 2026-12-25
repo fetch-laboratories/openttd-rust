@@ -202,20 +202,16 @@ fn mappings_call_at_once_and_finalise_in_insertion_order() {
 fn a_mapping_added_on_one_thread_finalises_on_another() {
     take_targets();
     CALLS.lock().unwrap().clear();
-    let services = crate::newgrf_text::test_services();
     crate::newgrf_text::clean_up_strings();
-    let text = crate::newgrf_text::add_grf_string(
-        &services,
-        &crate::newgrf_text::AddGRFString {
-            grfid: 0x1234_5678,
-            stringid: GRFStringID::from_base(0xD000),
-            langid_to_add: 0x7F,
-            new_scheme: true,
-            allow_newlines: false,
-            text_to_add: b"Callback",
-            def_string: STR_UNDEFINED,
-        },
-    );
+    let text = crate::newgrf_text::add_grf_string(&crate::newgrf_text::AddGRFString {
+        grfid: 0x1234_5678,
+        stringid: GRFStringID::from_base(0xD000),
+        langid_to_add: 0x7F,
+        new_scheme: true,
+        allow_newlines: false,
+        text_to_add: b"Callback",
+        def_string: STR_UNDEFINED,
+    });
     assert_ne!(text, STR_UNDEFINED);
     let shared = || -> &'static Shared {
         Box::leak(Box::new(Shared {

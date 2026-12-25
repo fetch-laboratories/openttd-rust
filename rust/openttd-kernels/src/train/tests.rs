@@ -952,9 +952,6 @@ mod bodies {
         extern "C" fn error_owner(_: *mut crate::services::CommandCost, owner: Owner) {
             cost(Cost::ErrorOwner(owner));
         }
-        extern "C" fn current_company() -> u8 {
-            LOCAL.base()
-        }
         /// The fixture's train, `AM_REALISTIC`, and the command tables over it.
         struct Command {
             f: Fixture,
@@ -996,6 +993,7 @@ mod bodies {
                 VehicleRef::of(f.record)
                     .set_engine_type(crate::engine_type::EngineID::from_base(0));
                 TRAIN.set(f.record);
+                crate::company_func::set_current_company(LOCAL);
                 // SAFETY: The fixture's record; `ResetDepotUnbunching` writes its consist.
                 unsafe {
                     let consist = (*f.record).consist;
@@ -1016,10 +1014,7 @@ mod bodies {
                         finance: Box::leak(Box::new(crate::company::FinanceServices {
                             ..crate::test_tables::FINANCE
                         })),
-                        shared: Box::leak(Box::new(crate::services::Services {
-                            current_company,
-                            ..*f.shared
-                        })),
+                        shared: Box::leak(Box::new(crate::services::Services { ..*f.shared })),
                         cost: costs,
                         ..crate::test_tables::COMPANY
                     }));
@@ -1395,10 +1390,10 @@ mod lengths {
 
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
-        static VEHICLES: RefCell<Vec<VehicleRef>> = const { RefCell::new(Vec::new()) };
+        static VEHICLES: RefCell<crate::test_kit::TestVehicles> =
+            RefCell::new(crate::test_kit::TestVehicles::new());
         static NETWORKING: Cell<bool> = const { Cell::new(false) };
         static SHARED: Cell<*const Services> = const { Cell::new(std::ptr::null()) };
-        static CURRENT_COMPANY: Cell<u8> = const { Cell::new(OWNER.base()) };
         /// The executions of `CMD_PAUSE`.
         static PAUSES: Cell<u32> = const { Cell::new(0) };
     }
@@ -1408,9 +1403,6 @@ mod lengths {
         FAILED.fetch_add(1, Ordering::Relaxed);
     }
 
-    extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
-        VEHICLES.with_borrow(|all| all.iter().copied().find(|v| v.index().base() >= from))
-    }
     #[expect(unsafe_code, reason = "the leaked table bound for this thread")]
     fn shared() -> &'static Services {
         // SAFETY: Bound and leaked by the test.
@@ -1419,17 +1411,10 @@ mod lengths {
     extern "C" fn networking() -> bool {
         NETWORKING.get()
     }
-    extern "C" fn current_company() -> u8 {
-        CURRENT_COMPANY.get()
-    }
-    extern "C" fn set_current_company(company: u8) {
-        CURRENT_COMPANY.set(company);
-    }
     extern "C" fn finance() -> &'static crate::company::FinanceServices {
         leak(crate::company::FinanceServices {
             networking,
             pool: crate::test_kit::no_company_pool(),
-            set_current_company,
             ..tt::FINANCE
         })
     }
@@ -1526,7 +1511,7 @@ mod lengths {
         for pair in parts.windows(2) {
             tables::link(pair[0], pair[1]);
         }
-        VEHICLES.with_borrow_mut(|all| all.extend(&parts));
+        VEHICLES.with_borrow_mut(|all| parts.iter().for_each(|&v| all.put(v)));
         parts[0]
     }
 
@@ -1547,12 +1532,12 @@ mod lengths {
             .construction
             .command_pause_level
             .set(CommandPauseLevel::NoActions);
+        crate::company_func::set_current_company(OWNER);
         SHARED.set(leak(Services {
             command_post,
-            current_company,
             map: crate::map_func::fixture::statics(),
             movement: &raw const *movement,
-            vehicle_next,
+            vehicle_pool: VEHICLES.with_borrow(crate::test_kit::TestVehicles::slot),
             ..tt::SHARED
         }));
         movement.shared = shared();

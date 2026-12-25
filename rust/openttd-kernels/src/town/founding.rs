@@ -15,10 +15,14 @@ use super::{
 use crate::cargotype::TownAcceptanceEffect;
 use crate::clear_map::ClearGround;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::company::price;
+use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, CompanyMask, MAX_COMPANIES};
-use crate::economy_type::ExpensesType;
+use crate::economy_type::{ExpensesType, Price};
 use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::landscape_type::LandscapeType;
+use crate::openttd::GameMode;
+use crate::overflowsafe_type::mul_i64;
 use crate::script_object::PackCommand;
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, Services};
 use crate::settings_type::settings_game;
@@ -67,8 +71,6 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The tables and native operations that founding a town uses.
     "OpenTTDTownFoundingServices" ["town_founding"] => pub struct FoundingServices {
-        /// `assert(_game_mode == GM_EDITOR || _generating_world)`.
-        pub assert_random_context: extern "C" fn(),
         /// The command table.
         pub command: *const crate::services::CommandServices,
         /// The town command table, which names this one: a getter, for the deletion of a town
@@ -78,14 +80,10 @@ crate::abi::service_table! {
         pub cost: *const CommandCostServices,
         /// `InvalidateWindowData(WC_TOWN_DIRECTORY, 0, TDIWD_FORCE_REBUILD)`.
         pub directory_rebuild: extern "C" fn(),
-        /// Set `_generating_world` and return its predecessor.
-        pub exchange_generating: extern "C" fn(bool) -> bool,
         /// The town table.
         pub growth: *const Leaves,
         /// `IncreaseGeneratingWorldProgress(GWP_TOWN)`; false when it cancels.
         pub increase_progress: extern "C" fn(*mut c_void) -> bool,
-        /// `CommandCost(EXPENSES_OTHER, _price[PR_BUILD_TOWN])` with `MultiplyCost(multiplier)`.
-        pub initialize_cost: extern "C" fn(*mut CommandCost, i32),
         /// The missing money of `CmdFoundTown`, for its [`Frame`].
         pub money_deficit: extern "C" fn(*mut c_void, *const CommandCost),
         /// `SetGeneratingWorldProgress(GWP_TOWN, total)`; false when it cancels.
@@ -401,7 +399,7 @@ impl<'a> Founding<'a> {
             x = (random_func::random() & 15).wrapping_add(8) as i32;
         }
         // Don't create huge cities when founding town in-game.
-        if args.city && (!args.manual || observed!((self.leaves.environment.editor)())) {
+        if args.city && (!args.manual || crate::session::game_mode() == GameMode::GM_EDITOR) {
             x = x.wrapping_mul(i32::from(settings_game().economy.initial_city_size.get()));
         }
         let engine = self.engine(town);
@@ -478,7 +476,10 @@ impl<'a> Founding<'a> {
     ) -> Option<*mut Town> {
         let world = crate::map_func::World::new(self.shared);
         // These are the preconditions for CMD_DELETE_TOWN
-        observed!((self.s.assert_random_context)());
+        native_assert!(
+            world.assertions() => crate::session::game_mode() == GameMode::GM_EDITOR
+                || crate::genworld::generating()
+        );
         if !TOWN_POOL.can_allocate(1) {
             return None;
         }
@@ -518,11 +519,10 @@ impl<'a> Founding<'a> {
                     return Some(town);
                 }
                 w::hit(w::TOWN_ZERO_GROWTH);
-                let cur_company = observed!((self.leaves.exchange_company)(u32::from(
-                    CompanyID::OWNER_TOWN.base()
-                )));
+                let cur_company = current_company();
+                set_current_company(CompanyID::OWNER_TOWN);
                 self.delete_random_town(super::index(town), &world);
-                observed!((self.leaves.exchange_company)(cur_company));
+                set_current_company(cur_company);
                 // We already know that we can allocate a single town when
                 // entering this function. However, we create and delete
                 // a town which "resets" the allocation checks. As such we
@@ -693,8 +693,8 @@ pub(crate) unsafe fn cmd_found_town(
         w::hit(w::TOWN_INVALID);
         return TownID::Invalid;
     }
-    let editor = observed!((f.leaves.environment.editor)());
-    let company = CompanyID::from_base(observed!((f.shared.current_company)()));
+    let editor = crate::session::game_mode() == GameMode::GM_EDITOR;
+    let company = current_company();
     if editor {
         w::hit(w::TOWN_EDITOR);
     }
@@ -756,15 +756,21 @@ pub(crate) unsafe fn cmd_found_town(
             return TownID::Invalid;
         }
     }
-    observed!((f.s.initialize_cost)(
-        result,
+    let mut cost = price(Price::PR_BUILD_TOWN);
+    mul_i64(
+        &mut cost,
         price_mult[usize::from(city)][usize::from(size.to_underlying())],
+    );
+    observed!((f.cost.expense_money)(
+        result,
+        ExpensesType::EXPENSES_OTHER.to_underlying(),
+        cost
     ));
     // Create the town.
     if execute {
         if observed!((f.cost.money)(result)) > {
             let command = unsafe { &*f.s.command };
-            crate::company::get_available_money_for_command(command.shared, command.finance)
+            crate::company::get_available_money_for_command(command.finance)
         } {
             w::hit(w::TOWN_MONEY);
             observed!((f.s.money_deficit)(frame.cast(), result));
@@ -775,7 +781,8 @@ pub(crate) unsafe fn cmd_found_town(
             ));
             return TownID::Invalid;
         }
-        let previous = observed!((f.s.exchange_generating)(true));
+        let previous = crate::genworld::generating();
+        crate::genworld::set_generating(true);
         unsafe {
             crate::road_cmd::update_nearest_town_for_road_tiles(&*(*road).services, true);
         }
@@ -801,7 +808,7 @@ pub(crate) unsafe fn cmd_found_town(
         unsafe {
             crate::road_cmd::update_nearest_town_for_road_tiles(&*(*road).services, false);
         }
-        observed!((f.s.exchange_generating)(previous));
+        crate::genworld::set_generating(previous);
         let Some(town) = town else {
             observed!((f.cost.error)(result, STR_ERROR_NO_SPACE_FOR_TOWN.base()));
             return TownID::Invalid;
@@ -815,12 +822,12 @@ pub(crate) unsafe fn cmd_found_town(
             // SAFETY: The table's contract: an immutable process-lifetime table.
             observed!((unsafe { &*f.s.growth }.update_virt)(town));
         }
-        if !observed!((f.leaves.environment.editor)()) {
+        if crate::session::game_mode() != GameMode::GM_EDITOR {
             // 't' can't be nullptr since 'random' is false outside scenedit
             let world = crate::map_func::World::new(f.shared);
             native_assert!(world.assertions() => !random_location);
 
-            let current = CompanyID::from_base(observed!((f.shared.current_company)()));
+            let current = current_company();
             found_town_news(current, new_town, tile);
         }
         return new_town;
@@ -979,7 +986,8 @@ pub(crate) unsafe fn generate_towns(
         }
         .is_some();
     // If there are no towns at all and we are generating new game, bail out
-    if !success && TOWN_POOL.num_items() == 0 && !observed!((f.leaves.environment.editor)()) {
+    if !success && TOWN_POOL.num_items() == 0 && crate::session::game_mode() != GameMode::GM_EDITOR
+    {
         show_error_message(
             &get_encoded_string(STR_ERROR_COULD_NOT_CREATE_TOWN, &[]),
             &EncodedString::default(),

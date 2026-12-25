@@ -71,9 +71,6 @@ extern "C" fn sound(_: VehicleRef, event: VehicleSoundEvent) -> bool {
 extern "C" fn error(_: u16, _: u32, _: u32, _: GRFBug, _: bool) {
     ERRORS.set(ERRORS.get() + 1);
 }
-extern "C" fn can_allocate(_: usize) -> bool {
-    true
-}
 extern "C" fn new_vehicle(kind: VehicleType) -> VehicleRef {
     let v = VehicleRef::of(VehicleRecord::new(std::ptr::null_mut(), kind));
     CREATED.with_borrow_mut(|created| created.push(v));
@@ -130,7 +127,6 @@ impl Fixture {
         ));
         let vs = leak(VehicleServices {
             base_viewport: ignore,
-            can_allocate,
             engine_pool: pool,
             new_vehicle,
             newgrf,

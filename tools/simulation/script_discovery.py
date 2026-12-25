@@ -16,13 +16,12 @@ ordinary comparator also compares the full logs and exit saves.
 """
 
 import shutil
-import tarfile
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import core
+from . import core, script_tar
 
 AI_FOLDER = "script-discovery-ai"
 CONSOLE_LOG = "discovery-console.txt"
@@ -226,18 +225,7 @@ def install(scenario: dict[str, Any], run_dir: Path) -> None:
                 shutil.copytree(source, run_dir / kind, dirs_exist_ok=True)
     tarred = run_dir / "ai" / "Tarred"
     if tarred.is_dir():
-        # The main script loads from the tar; the folder goes.
-        with tarfile.open(
-            run_dir / "ai" / "Tarred.tar", "w", format=tarfile.USTAR_FORMAT
-        ) as tar:
-            for path in sorted(tarred.iterdir()):
-                entry = tar.gettarinfo(path, f"Tarred/{path.name}")
-                entry.mtime = 0
-                entry.uid = entry.gid = 0
-                entry.uname = entry.gname = ""
-                with path.open("rb") as data:
-                    tar.addfile(entry, data)
-        shutil.rmtree(tarred)
+        script_tar.pack(tarred)
     if scenario["script_discovery"] == "run":
         (run_dir / SCRIPT).write_text(
             console_script(run_dir, [*STARTS, *AFTER_STARTS, "unpause"])

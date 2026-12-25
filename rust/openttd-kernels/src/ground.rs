@@ -206,8 +206,8 @@ impl<'a> TileLoop<'a> {
         self.settings.climate
     }
     /// `_game_mode == GM_EDITOR`.
-    fn game_mode_editor(&self) -> bool {
-        self.ground.editor
+    fn game_mode_editor() -> bool {
+        crate::session::game_mode() == crate::openttd::GameMode::GM_EDITOR
     }
     /// `_settings_client.sound.ambient`.
     fn sound_ambient(&self) -> bool {
@@ -401,7 +401,7 @@ pub(crate) fn tile_loop_clear<const AMBIENT: bool>(c: &TileLoop<'_>, tile: TileI
                 return;
             }
 
-            if c.game_mode_editor() {
+            if TileLoop::game_mode_editor() {
                 let random = random_func::random();
                 clear.set_clear_ground_density(
                     if crate::bitmath_func::gb(random, 0, 8) > 21 {
@@ -424,7 +424,7 @@ pub(crate) fn tile_loop_clear<const AMBIENT: bool>(c: &TileLoop<'_>, tile: TileI
         ClearGround::CLEAR_FIELDS => {
             update_fences(c, clear);
 
-            if c.game_mode_editor() {
+            if TileLoop::game_mode_editor() {
                 return;
             }
 
@@ -923,7 +923,6 @@ mod tests {
     const NO_TABLES: crate::tile_loop::GroundServices = crate::tile_loop::GroundServices {
         road_command: std::ptr::null(),
         water: std::ptr::null(),
-        editor: false,
     };
 
     /// The batch context `tile_loop::run` builds, over this thread's map.

@@ -7,6 +7,7 @@
 
 //! Functions related to autoslope (`autoslope.h`), including `AutoslopeEnabled`
 //! (`autoslope_enabled`).
+use crate::company_func::current_company;
 use crate::depot_func::can_build_depot_by_tileh;
 use crate::direction_func::{axis_to_diag_dir, reverse_diag_dir};
 use crate::direction_type::{Axis, DiagDirection};
@@ -60,11 +61,11 @@ pub(crate) fn autoslope_check_for_axis(
 /// `AutoslopeEnabled` (`autoslope.h`): tests if autoslope is enabled for `_current_company`.
 ///
 /// Autoslope is disabled for town/industry construction.
-pub(crate) fn autoslope_enabled(shared: &crate::services::Services) -> bool {
+pub(crate) fn autoslope_enabled() -> bool {
     if !settings_game().construction.autoslope.get() {
         return false;
     }
-    let current = crate::company_type::CompanyID::from_base((shared.current_company)());
+    let current = current_company();
     current < crate::company_type::MAX_COMPANIES
         || (current == crate::company_type::Owner::OWNER_NONE
             && crate::session::game_mode() == crate::openttd::GameMode::GM_EDITOR)
@@ -73,14 +74,14 @@ pub(crate) fn autoslope_enabled(shared: &crate::services::Services) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{autoslope_check_for_entrance_edge, autoslope_enabled};
-    use crate::company_type::{MAX_COMPANIES, Owner};
+    use crate::company_func::set_current_company;
+    use crate::company_type::{CompanyID, MAX_COMPANIES, Owner};
     use crate::direction_type::DiagDirection;
     use crate::map_func::World;
     use crate::openttd::GameMode;
     use crate::settings_type::settings_game;
     use crate::slope_type::Slope;
     use crate::tile_type::TileIndex;
-    use std::sync::atomic::{AtomicU8, Ordering};
 
     /// A 64 by 64 map whose tile 65 has its four corners at height 1: its `GetTileMaxZ` is 1.
     #[test]
@@ -138,43 +139,32 @@ mod tests {
             }
         }
 
-        static CURRENT_COMPANY: AtomicU8 = AtomicU8::new(0);
-        extern "C" fn read_company() -> u8 {
-            CURRENT_COMPANY.load(Ordering::Relaxed)
-        }
-
         let _restore = RestoreMode(crate::session::game_mode());
 
-        // Setting false short-circuits before reading `_current_company`.
-        let autoslope_off = false;
-        settings_game().construction.autoslope.set(autoslope_off);
-        let mut shared = crate::services::fixture();
-        shared.current_company = crate::test_tables::unreachable0;
+        settings_game().construction.autoslope.set(false);
         crate::session::set_game_mode(GameMode::GM_EDITOR);
-        assert!(!autoslope_enabled(&shared));
+        assert!(!autoslope_enabled());
 
-        let autoslope_on = true;
-        settings_game().construction.autoslope.set(autoslope_on);
-        shared.current_company = read_company;
+        settings_game().construction.autoslope.set(true);
 
         for company in [0, MAX_COMPANIES - 1] {
-            CURRENT_COMPANY.store(company, Ordering::Relaxed);
+            set_current_company(CompanyID::from_base(company));
             crate::session::set_game_mode(GameMode::GM_NORMAL);
-            assert!(autoslope_enabled(&shared));
+            assert!(autoslope_enabled());
             crate::session::set_game_mode(GameMode::GM_EDITOR);
-            assert!(autoslope_enabled(&shared));
+            assert!(autoslope_enabled());
         }
 
-        CURRENT_COMPANY.store(Owner::OWNER_NONE.base(), Ordering::Relaxed);
+        set_current_company(Owner::OWNER_NONE);
         crate::session::set_game_mode(GameMode::GM_EDITOR);
-        assert!(autoslope_enabled(&shared));
+        assert!(autoslope_enabled());
         crate::session::set_game_mode(GameMode::GM_NORMAL);
-        assert!(!autoslope_enabled(&shared));
+        assert!(!autoslope_enabled());
 
         crate::session::set_game_mode(GameMode::GM_EDITOR);
         for owner in [Owner::OWNER_TOWN, Owner::OWNER_DEITY] {
-            CURRENT_COMPANY.store(owner.base(), Ordering::Relaxed);
-            assert!(!autoslope_enabled(&shared));
+            set_current_company(owner);
+            assert!(!autoslope_enabled());
         }
     }
 }

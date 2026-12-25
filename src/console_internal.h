@@ -31,13 +31,6 @@ enum ConsoleHookResult : uint8_t {
  */
 using IConsoleCmdProc = bool(std::span<std::string_view>);
 using IConsoleHook = ConsoleHookResult(bool);
-struct IConsoleCmd {
-	IConsoleCmd(const std::string &name, IConsoleCmdProc *proc, IConsoleHook *hook) : name(name), proc(proc), hook(hook) {}
-
-	std::string name;         ///< name of command
-	IConsoleCmdProc *proc;    ///< process executed when command is typed
-	IConsoleHook *hook;       ///< any special trigger action that needs executing
-};
 
 /**
  * --Aliases--
@@ -51,27 +44,12 @@ struct IConsoleCmd {
  * - "%!" also lists all parameters but presenting them to the aliased command as one argument
  * - ";" allows for combining commands (see example 'ng')
  */
-struct IConsoleAlias {
-	IConsoleAlias(const std::string &name, std::string_view cmdline) : name(name), cmdline(cmdline) {}
 
-	std::string name;           ///< name of the alias
-	std::string cmdline;        ///< command(s) that is/are being aliased
-};
-
+/** The registry of commands and aliases, which is Rust's (console.rs). */
 struct IConsole
 {
-	typedef std::map<std::string, IConsoleCmd> CommandList;
-	typedef std::map<std::string, IConsoleAlias> AliasList;
-
-	/* console parser */
-	static CommandList &Commands();
-	static AliasList &Aliases();
-
-	/* Commands */
 	static void CmdRegister(const std::string &name, IConsoleCmdProc *proc, IConsoleHook *hook = nullptr);
-	static IConsoleCmd *CmdGet(const std::string &name);
 	static void AliasRegister(const std::string &name, std::string_view cmd);
-	static IConsoleAlias *AliasGet(const std::string &name);
 };
 
 /* console functions */
@@ -79,6 +57,7 @@ void IConsoleClearBuffer();
 
 /* console std lib (register ingame commands/aliases) */
 void IConsoleStdLibRegister();
+ConsoleHookResult ConHookNewGRFDeveloperTool(bool echo);
 
 void IConsoleGUIInit();
 void IConsoleGUIFree();

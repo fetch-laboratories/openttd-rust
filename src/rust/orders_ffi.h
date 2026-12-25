@@ -9,6 +9,7 @@
 #ifndef RUST_ORDERS_FFI_H
 #define RUST_ORDERS_FFI_H
 #include "byte_span_ffi.h"
+#include "../order_type.h"
 
 /** Opaque live native entity, distinct from Rust-owned boundary state. */
 struct OrderList;
@@ -60,8 +61,8 @@ void openttd_rust_list_init(OpenTTDOrderListRecord *, OpenTTDVehicle *);
 void openttd_rust_list_insert(OpenTTDOrderListRecord *, const void *, uint8_t, const OpenTTDOrdersLeaves *);
 uint8_t openttd_rust_list_complete(OpenTTDOrderListRecord *);
 void openttd_rust_delete_implicit(OpenTTDVehicle *, const OpenTTDOrdersLeaves *);
-uint8_t openttd_rust_wait_unbunching(OpenTTDVehicle *, const OpenTTDOrdersLeaves *);
-void openttd_rust_leave_unbunching(OpenTTDVehicle *, const OpenTTDOrdersLeaves *);
+uint8_t openttd_rust_wait_unbunching(OpenTTDVehicle *);
+void openttd_rust_leave_unbunching(OpenTTDVehicle *);
 void openttd_rust_insert_order(OpenTTDVehicle *, const void *, uint8_t, const OpenTTDOrdersLeaves *);
 uint8_t openttd_rust_process_orders(OpenTTDVehicle *, const OpenTTDOrdersLeaves *);
 uint16_t openttd_rust_service_interval_clamped(int32_t, bool);
@@ -85,9 +86,9 @@ void openttd_rust_backup_restore(OpenTTDVehicle *, uint32_t, const OpenTTDOrders
 void openttd_rust_backup_clear_user(uint32_t, uint32_t);
 void openttd_rust_backup_reset(uint32_t, const OpenTTDOrdersLeaves *);
 void openttd_rust_backup_tile_clear(uint32_t, uint8_t, const OpenTTDOrdersLeaves *);
-uint64_t openttd_rust_orders_start_tick(int32_t, const OpenTTDOrdersLeaves *);
-int32_t openttd_rust_orders_start_date(uint64_t, const OpenTTDOrdersLeaves *);
-OpenTTDOrderListRecord *openttd_rust_order_list_new();
+uint64_t openttd_rust_orders_start_tick(int32_t);
+int32_t openttd_rust_orders_start_date(uint64_t);
+OpenTTDOrderListRecord *openttd_rust_order_list_new(uint16_t);
 void openttd_rust_order_list_delete(OpenTTDOrderListRecord *);
 void openttd_rust_order_vector_insert(OpenTTDOrderVector *, size_t, const void *);
 void openttd_rust_order_vector_assign(OpenTTDOrderVector *, const void *, size_t);

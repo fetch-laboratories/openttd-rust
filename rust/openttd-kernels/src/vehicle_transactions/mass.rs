@@ -2,6 +2,7 @@
 //! Depot and list command dispatch with retained, transaction-local selection.
 use super::{CommonServices, SelectionServices, depot_list, generate_list};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::company_func::current_company;
 use crate::company_type::CompanyID;
 use crate::economy_type::ExpensesType;
 use crate::endian_buffer::{Destination, EndianBufferWriter};
@@ -47,11 +48,7 @@ unsafe fn generate(s: &Services, list: &mut List, vli: VehicleListIdentifier) ->
 /// `IsDepotTile(tile) && IsTileOwner(tile, _current_company)`.
 fn depot(s: &Services, tile: TileIndex) -> bool {
     let world = crate::map_func::World::new(s.common.base.shared);
-    world.is_depot_tile(tile)
-        && world.is_tile_owner(
-            tile,
-            crate::company_type::CompanyID::from_base((s.common.base.shared.current_company)()),
-        )
+    world.is_depot_tile(tile) && world.is_tile_owner(tile, current_company())
 }
 /// `Command<CMD_START_STOP_VEHICLE>::Do(flags, v->index, false)`.
 unsafe fn nested_start(s: &Services, cost: *mut CommandCost, flags: DoCommandFlags, id: VehicleID) {

@@ -39,8 +39,10 @@ use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_type::{CargoArray, CargoLabel, CargoType, CargoTypes, is_valid_cargo_type};
 use crate::cargotype::{TOWN_PRODUCTION_DIVISOR, TownProductionEffect};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, Owner};
 use crate::direction_type::DiagDirection;
+use crate::economy_func::economy_is_in_recession;
 use crate::economy_func::scale_by_cargo_scale;
 use crate::economy_type::ExpensesType;
 use crate::history_type::THIS_MONTH;
@@ -56,6 +58,7 @@ use crate::newgrf_callbacks::{
 };
 use crate::newgrf_debug::delete_newgrf_inspect_window;
 use crate::newgrf_spritegroup::ResolverObjectMethods;
+use crate::openttd::GameMode;
 use crate::random_func;
 use crate::random_func::chance16_i;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Services};
@@ -71,6 +74,7 @@ use crate::table::strings::{
     STR_ERROR_MUST_FOUND_TOWN_FIRST,
 };
 use crate::tile_type::{TileIndex, TileType};
+use crate::timer_game_tick::tick_counter;
 use crate::town_type::{
     RATING_HOUSE_MINIMUM, RATING_MAXIMUM, TownCargoGenMode, TownExpandMode, TownExpandModes,
 };
@@ -273,13 +277,13 @@ impl<'a> House<'a> {
     /// `CanDeleteHouse`.
     fn can_delete_house(&self, town: *mut Town, tile: TileIndex, house: HouseID) -> bool {
         let hs = HouseSpec::get(house);
-        let company = CompanyID::from_base((self.s.current_company)());
+        let company = current_company();
         // Humans are always allowed to remove buildings, as is water and disasters and
         // anyone using the scenario editor.
         if crate::company_base::is_valid_human_id(self.s, company)
             || company == CompanyID::OWNER_WATER
             || company == CompanyID::OWNER_NONE
-            || (self.l.environment.editor)()
+            || crate::session::game_mode() == GameMode::GM_EDITOR
             || crate::genworld::generating()
         {
             return true;
@@ -616,7 +620,7 @@ impl<'a> House<'a> {
             return;
         }
         // All production is halved during a recession (except for NewGRF-supplied town cargo).
-        if affected_by_recession && (self.s.recession)() {
+        if affected_by_recession && economy_is_in_recession() {
             witness::hit(W_RECESSION);
             amount = (amount + 1) >> 1;
         }
@@ -795,7 +799,7 @@ impl<'a> House<'a> {
                     // Binomial distribution per tick, by a series of coin flips.
                     // Reduce generation rate to a 1/4, using tile bits to spread out distribution.
                     // As tick counter is incremented by 256 between each call, we ignore the lower 8 bits.
-                    if gb((self.s.tick_counter)() as u32, 8, 2) == gb(tile.base(), 0, 2) {
+                    if gb(tick_counter() as u32, 8, 2) == gb(tile.base(), 0, 2) {
                         self.town_generate_cargo_binomial(
                             t,
                             pax,
@@ -815,7 +819,8 @@ impl<'a> House<'a> {
                 _ => crate::services_assert::not_reached(),
             }
         }
-        let cur_company = (self.l.exchange_company)(u32::from(CompanyID::OWNER_TOWN.base()));
+        let cur_company = current_company();
+        set_current_company(CompanyID::OWNER_TOWN);
         // SAFETY: Immediate owner reads/writes in source short-circuit order;
         // each access ends before the next service.
         let growing = unsafe { (*t).flags }.test(TownFlag::IsGrowing);
@@ -868,7 +873,7 @@ impl<'a> House<'a> {
                     .try_build_town_house(super::index(t), tile, modes);
             }
         }
-        (self.l.exchange_company)(cur_company);
+        set_current_company(cur_company);
     }
     /// `AnimateNewHouseTile` (`newgrf_house.cpp`).
     fn animate_new_house_tile(&self, tile: TileIndex) {
@@ -894,7 +899,7 @@ impl<'a> House<'a> {
             self.animate_new_house_tile(tile);
             return;
         }
-        if (self.s.tick_counter)() & 3 != 0 {
+        if tick_counter() & 3 != 0 {
             return;
         }
         // If the house is not one with a lift anymore, then stop this animating.
@@ -956,7 +961,7 @@ impl<'a> House<'a> {
         );
         // SAFETY: As above.
         let rating = i32::from(unsafe { (*hs).remove_rating_decrease });
-        let company = CompanyID::from_base((self.s.current_company)());
+        let company = current_company();
         if crate::company_base::is_valid_id(self.s, company)
             && !crate::cheat::magic_bulldozer()
             && !flags.test(DoCommandFlag::NoTestTownRating)
@@ -1042,7 +1047,7 @@ impl<'a> House<'a> {
         z_new: i32,
         tileh_new: Slope,
     ) {
-        if crate::autoslope::autoslope_enabled(self.s) {
+        if crate::autoslope::autoslope_enabled() {
             let mut house = self.world().get_house_type(tile);
             // Modifies house to the ID of the north tile.
             self.get_house_north_part(&mut house);
@@ -1098,7 +1103,7 @@ impl<'a> House<'a> {
         let house = args.house;
         let replace = args.replace;
         let c = self.costs();
-        if !(self.l.environment.editor)()
+        if crate::session::game_mode() != GameMode::GM_EDITOR
             && settings_game().economy.place_houses.get() == PlaceHouses::PH_FORBIDDEN
         {
             // CMD_ERROR.

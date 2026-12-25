@@ -38,6 +38,7 @@ use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, VehicleCallbackMask};
 use crate::newgrf_internal::ChangeInfoResult;
 use crate::newgrf_properties::PropertyID;
+use crate::pool::PoolCore;
 use crate::rail_type::RailTypeLabel;
 use crate::services::Services as Shared;
 use crate::services_assert::{native_assert, not_reached};
@@ -52,37 +53,38 @@ use crate::window_type::WindowClass;
 use std::collections::BTreeMap;
 pub(crate) mod properties;
 
-/// The engine loading table: the tables its bodies reach, and the engine
-/// pool's allocation and `NewGRF` file lookups, which stay C++.
-#[repr(C)]
-pub struct Services {
-    /// The engine queries' table, which reaches the engine pool.
-    pub(crate) capabilities: &'static crate::engine_capabilities::Services,
-    /// The company identity table, for `GetEngineLiveryScheme`.
-    identity: &'static crate::company_identity::Services,
-    /// The vehicle resolver table: `GetVehicleCallback`, a vehicle's index, and the rail and
-    /// road types' badges.
-    pub(crate) resolver: *const crate::newgrf_vehicle::Services,
-    /// The shared table.
-    pub(crate) shared: *const Shared,
-
-    /// The after-load table, for `ReloadNewGRFData`, resolved at the call: its initialiser
-    /// reaches this table.
-    after_load: extern "C" fn() -> *const crate::afterload::sequence::Services,
-    /// `_engine_pool.CleanPool()`.
-    clean_pool: extern "C" fn(),
-    /// `new Engine(type, internal_id)`: the new engine's record.
-    construct: extern "C" fn(u8, u16) -> *const Lifecycle,
-    /// `new (index) Engine(type, internal_id)`.
-    construct_at: extern "C" fn(u8, u16, u16),
-    /// `IsValidImageIndex<VEH_AIRCRAFT>` (`aircraft_cmd.cpp`), over `_aircraft_sprite`.
-    pub(crate) is_valid_image_index_aircraft: extern "C" fn(u8) -> bool,
-    /// `IsValidImageIndex<VEH_ROAD>` (`roadveh_cmd.cpp`), over `_roadveh_images`.
-    pub(crate) is_valid_image_index_road: extern "C" fn(u8) -> bool,
-    /// `IsValidImageIndex<VEH_SHIP>` (`ship_cmd.cpp`), over `_ship_sprites`.
-    pub(crate) is_valid_image_index_ship: extern "C" fn(u8) -> bool,
-    /// `IsValidImageIndex<VEH_TRAIN>` (`train_cmd.cpp`), over `_engine_sprite_base`.
-    pub(crate) is_valid_image_index_train: extern "C" fn(u8) -> bool,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The engine loading table: the tables its bodies reach, and the engine
+    /// pool's allocation and `NewGRF` file lookups, which stay C++.
+    "OpenTTDEngineLoadingServices" ["engine_loading_services"] => pub struct Services {
+        /// The after-load table, for `ReloadNewGRFData`, resolved at the call: its initialiser
+        /// reaches this table.
+        pub(crate) after_load: extern "C" fn() -> *const crate::afterload::sequence::Services,
+        /// The engine queries' table, which reaches the engine pool.
+        pub capabilities: &'static crate::engine_capabilities::Services = &crate::engine_capabilities::TEST_TABLE,
+        /// `new Engine(type, internal_id)`: the new engine's record.
+        pub construct: extern "C" fn(u8, u16) -> *const Lifecycle,
+        /// `new (index) Engine(type, internal_id)`.
+        pub construct_at: extern "C" fn(u8, u16, u16),
+        /// The company identity table, for `GetEngineLiveryScheme`.
+        pub identity: &'static crate::company_identity::Services = &crate::test_tables::COMPANY_IDENTITY,
+        /// `IsValidImageIndex<VEH_AIRCRAFT>` (`aircraft_cmd.cpp`), over `_aircraft_sprite`.
+        pub is_valid_image_index_aircraft: extern "C" fn(u8) -> bool,
+        /// `IsValidImageIndex<VEH_ROAD>` (`roadveh_cmd.cpp`), over `_roadveh_images`.
+        pub is_valid_image_index_road: extern "C" fn(u8) -> bool,
+        /// `IsValidImageIndex<VEH_SHIP>` (`ship_cmd.cpp`), over `_ship_sprites`.
+        pub is_valid_image_index_ship: extern "C" fn(u8) -> bool,
+        /// `IsValidImageIndex<VEH_TRAIN>` (`train_cmd.cpp`), over `_engine_sprite_base`.
+        pub is_valid_image_index_train: extern "C" fn(u8) -> bool,
+        /// `&_engine_pool.owner`: the engine pool, Rust's own record.
+        pub pool: *const *mut PoolCore => "RustPoolCore *const *",
+        /// The vehicle resolver table: `GetVehicleCallback`, a vehicle's index, and the rail
+        /// and road types' badges.
+        pub resolver: *const crate::newgrf_vehicle::Services,
+        /// The shared table.
+        pub shared: *const Shared = &crate::test_tables::SHARED,
+    }
 }
 
 impl Services {
@@ -100,23 +102,6 @@ impl Services {
         unsafe { &*self.resolver }
     }
 }
-
-/// Test-only table for `crate::test_tables`; its private fields keep it in this module.
-#[cfg(test)]
-pub(crate) const TEST_TABLE: Services = Services {
-    capabilities: &crate::engine_capabilities::TEST_TABLE,
-    identity: &crate::test_tables::COMPANY_IDENTITY,
-    resolver: std::ptr::null(),
-    shared: &crate::test_tables::SHARED,
-    after_load: crate::test_tables::unreachable0,
-    clean_pool: crate::test_tables::unreachable0,
-    construct: crate::test_tables::unreachable2,
-    construct_at: crate::test_tables::unreachable3,
-    is_valid_image_index_aircraft: crate::test_tables::unreachable1,
-    is_valid_image_index_road: crate::test_tables::unreachable1,
-    is_valid_image_index_ship: crate::test_tables::unreachable1,
-    is_valid_image_index_train: crate::test_tables::unreachable1,
-};
 
 #[cfg(test)]
 impl Services {
@@ -272,9 +257,7 @@ pub(crate) fn set_id(
 /// no vehicles in the game. Returns false if resetting failed due to present vehicles.
 #[expect(unsafe_code, reason = "the process-lifetime after-load table")]
 pub(crate) fn reset_to_current_newgrf_config(s: &Services) -> bool {
-    let mut from = 0_u32;
-    while let Some(v) = (s.shared().vehicle_next)(from) {
-        from = v.index().base() + 1;
+    for v in crate::vehicle_base::vehicles(s.shared()) {
         if crate::vehicle_func::is_company_buildable_vehicle_type(v.r#type()) {
             return false;
         }
@@ -291,9 +274,12 @@ pub(crate) fn reset_to_current_newgrf_config(s: &Services) -> bool {
 }
 
 /// `SetupEngines`: initialise the engine pool with the data from the original vehicles.
+#[expect(unsafe_code, reason = "cleans the process-lifetime engine pool")]
 pub(crate) fn setup_engines(s: &Services) {
     crate::window_func::close_window_by_class(WindowClass::WC_ENGINE_PREVIEW, 0);
-    (s.clean_pool)();
+    // SAFETY: The table binds the address of the process-lifetime pool's owner; no borrow of
+    // an engine is live, and the engines' destructors keep none.
+    unsafe { PoolCore::clean(*s.pool) };
 
     for r#type in VehicleType::range(VehicleType::VEH_BEGIN, VehicleType::VEH_COMPANY_END) {
         // Verify that the engine override manager has at least been set up with the default
@@ -1527,20 +1513,6 @@ pub(crate) fn commit_vehicle_list_order_changes(s: &Services) {
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDEngineLoadingServices" ["engine_loading"] => Services {
-        capabilities,
-        identity,
-        resolver,
-        shared,
-        after_load,
-        clean_pool,
-        construct,
-        construct_at,
-        is_valid_image_index_aircraft,
-        is_valid_image_index_road,
-        is_valid_image_index_ship,
-        is_valid_image_index_train,
-    };
     "EngineIDMapping" ["engine_loading"] => EngineIDMapping { grfid, internal_id, r#type => type, substitute_id, engine };
     "OpenTTDEngineMappingView" ["engine_loading"] => MappingView { data, size };
     "OpenTTDNewGRFCargoLabel" ["engine_loading"] => crate::newgrf::CargoLabelChoice { value, mixed };

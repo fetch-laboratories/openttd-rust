@@ -10,6 +10,7 @@
 use super::{INDUSTRY_POOL, Industry, IndustryControlFlag, IndustryControlFlags};
 use super::{PRODLEVEL_MAXIMUM, PRODLEVEL_MINIMUM};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::company_func::current_company;
 use crate::company_type::{CompanyID, Owner};
 use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::industry_type::IndustryID;
@@ -24,8 +25,8 @@ use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
 
 /// `_current_company == OWNER_DEITY`.
-fn deity(s: &Shared) -> bool {
-    CompanyID::from_base((s.current_company)()) == Owner::OWNER_DEITY
+fn deity() -> bool {
+    current_company() == Owner::OWNER_DEITY
 }
 /// `CmdIndustrySetFlags`'s arguments.
 #[derive(Clone, Copy)]
@@ -44,12 +45,8 @@ impl PackCommand for CmdIndustrySetFlags {
 }
 /// Original `CmdIndustrySetFlags`: set industry control flags. Returns false for
 /// `CMD_ERROR`.
-pub(crate) fn cmd_industry_set_flags(
-    flags: DoCommandFlags,
-    args: CmdIndustrySetFlags,
-    s: &Shared,
-) -> bool {
-    if !deity(s) {
+pub(crate) fn cmd_industry_set_flags(flags: DoCommandFlags, args: CmdIndustrySetFlags) -> bool {
+    if !deity() {
         return false;
     }
     let Some(i) = INDUSTRY_POOL.get_if_valid(args.ind_id) else {
@@ -74,7 +71,6 @@ pub unsafe extern "C" fn openttd_rust_industry_set_flags_command_abi(
     id: u16,
     flags: u16,
     value: u8,
-    services: *const Shared,
 ) -> u8 {
     u8::from(cmd_industry_set_flags(
         DoCommandFlags::from_base(flags),
@@ -82,7 +78,6 @@ pub unsafe extern "C" fn openttd_rust_industry_set_flags_command_abi(
             ind_id: IndustryID::from_base(id),
             ctlflags: IndustryControlFlags::from_base(value),
         },
-        unsafe { &*services },
     ))
 }
 /// `CmdIndustrySetProduction`'s arguments.
@@ -112,10 +107,9 @@ impl PackCommand for CmdIndustrySetProduction<&[u8]> {
 pub(crate) fn cmd_industry_set_production(
     flags: DoCommandFlags,
     args: CmdIndustrySetProduction,
-    s: &Shared,
     production: &super::Services,
 ) -> bool {
-    if !deity(s) {
+    if !deity() {
         return false;
     }
     if args.prod_level < PRODLEVEL_MINIMUM || args.prod_level > PRODLEVEL_MAXIMUM {
@@ -183,7 +177,6 @@ pub unsafe extern "C" fn openttd_rust_industry_set_production_command_abi(
     level: u8,
     show_news: bool,
     custom_news: ByteSpan,
-    services: *const Shared,
     production: *const super::Services,
 ) -> u8 {
     u8::from(cmd_industry_set_production(
@@ -194,7 +187,6 @@ pub unsafe extern "C" fn openttd_rust_industry_set_production_command_abi(
             show_news,
             custom_news,
         },
-        unsafe { &*services },
         unsafe { &*production },
     ))
 }
@@ -224,7 +216,7 @@ pub(crate) fn cmd_industry_set_exclusivity(
     args: CmdIndustrySetExclusivity,
     s: &Shared,
 ) -> bool {
-    if !deity(s) {
+    if !deity() {
         return false;
     }
     let Some(i) = INDUSTRY_POOL.get_if_valid(args.ind_id) else {
@@ -287,12 +279,8 @@ impl PackCommand for CmdIndustrySetText<&[u8]> {
 }
 /// Original `CmdIndustrySetText`: change additional industry text. Returns false for
 /// `CMD_ERROR`.
-pub(crate) fn cmd_industry_set_text(
-    flags: DoCommandFlags,
-    args: CmdIndustrySetText,
-    s: &Shared,
-) -> bool {
-    if !deity(s) {
+pub(crate) fn cmd_industry_set_text(flags: DoCommandFlags, args: CmdIndustrySetText) -> bool {
+    if !deity() {
         return false;
     }
     let Some(i) = INDUSTRY_POOL.get_if_valid(args.ind_id) else {
@@ -320,7 +308,6 @@ pub unsafe extern "C" fn openttd_rust_industry_set_text_command_abi(
     id: u16,
     flags: u16,
     text: ByteSpan,
-    services: *const Shared,
 ) -> u8 {
     u8::from(cmd_industry_set_text(
         DoCommandFlags::from_base(flags),
@@ -328,7 +315,6 @@ pub unsafe extern "C" fn openttd_rust_industry_set_text_command_abi(
             ind_id: IndustryID::from_base(id),
             text,
         },
-        unsafe { &*services },
     ))
 }
 /// Original `ChangeTileOwner_Industry`, after its `Industry::GetByTile` lookup.

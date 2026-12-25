@@ -21,6 +21,7 @@
 use crate::settings_type::settings_game;
 use std::mem::MaybeUninit;
 
+use crate::backup_type::CompanyBackup;
 use crate::bitmath_func::gb;
 use crate::company_type::{CompanyID, MAX_COMPANIES};
 use crate::fileio_func::tar::tar_scanner_do_scan;
@@ -33,7 +34,7 @@ use crate::script_event_types::ScriptEvent;
 use crate::script_host::Host;
 use crate::script_info::{Info, ScriptInfoKind};
 use crate::script_instance::{
-    CompanyBackup, Raised, ScriptUnwind, Unwound, completed, info_shell, services, shell,
+    Raised, ScriptUnwind, Unwound, completed, info_shell, services, shell,
 };
 use crate::script_scanner::ScriptScanner;
 use crate::services_assert::native_assert;
@@ -154,7 +155,7 @@ pub(crate) fn start_new(unwind: *mut ScriptUnwind, company: CompanyID) -> Unwoun
         return Ok(());
     }
 
-    let cur_company = CompanyBackup::with(s, company);
+    let cur_company = CompanyBackup::with(company);
     assert_company_get(company);
 
     let config = crate::ai_config::start(company);
@@ -232,7 +233,7 @@ pub(crate) fn game_loop(unwind: *mut ScriptUnwind) -> Unwound {
         return Ok(());
     }
 
-    let cur_company = CompanyBackup::new(s);
+    let cur_company = CompanyBackup::new();
     let mut result = Ok(());
     crate::company_identity::companies(s.identity, |c| {
         let index = c.index();
@@ -281,7 +282,7 @@ pub(crate) fn stop(company: CompanyID) {
     // SAFETY: Under the game-state mutex, on the thread that runs the original's statement.
     unsafe { PerformanceMeasurer::set_inactive(PerformanceElement::ai(company)) };
 
-    let cur_company = CompanyBackup::with(s, company);
+    let cur_company = CompanyBackup::with(company);
     assert_company_get(company);
 
     release_instance(l, company);
@@ -313,7 +314,6 @@ fn release_instance(l: &crate::script_instance::Services, company: CompanyID) {
 /// `AI::Pause`: suspend the AI and then pause execution of the script.
 pub(crate) fn pause(company: CompanyID) {
     let l = services();
-    let s = l.companies();
     /* The reason why dedicated servers are forbidden to execute this
      * command is not because it is unsafe, but because there is no way
      * for the server owner to unpause the script again. */
@@ -321,7 +321,7 @@ pub(crate) fn pause(company: CompanyID) {
         return;
     }
 
-    let cur_company = CompanyBackup::with(s, company);
+    let cur_company = CompanyBackup::with(company);
     assert_company_get(company);
     crate::script_instance::pause(l, instance(company));
 
@@ -337,8 +337,7 @@ pub extern "C" fn openttd_rust_ai_pause(company: CompanyID) {
 
 /// `AI::Unpause`: resume execution of the AI.
 pub(crate) fn unpause(company: CompanyID) {
-    let s = services().companies();
-    let cur_company = CompanyBackup::with(s, company);
+    let cur_company = CompanyBackup::with(company);
     assert_company_get(company);
     crate::script_instance::unpause(instance(company));
 
@@ -354,8 +353,7 @@ pub extern "C" fn openttd_rust_ai_unpause(company: CompanyID) {
 
 /// `AI::IsPaused`: checks if the AI is paused.
 pub(crate) fn is_paused(company: CompanyID) -> bool {
-    let s = services().companies();
-    let cur_company = CompanyBackup::with(s, company);
+    let cur_company = CompanyBackup::with(company);
     assert_company_get(company);
     let paused = crate::script_instance::is_paused(instance(company));
 
@@ -541,7 +539,7 @@ pub(crate) fn new_native_event(company: CompanyID, event: *mut crate::script_hos
     }
 
     /* Queue the event */
-    let cur_company = CompanyBackup::with(s, company);
+    let cur_company = CompanyBackup::with(company);
     assert_company_get(company);
     crate::script_event::insert_event(instance(company), event);
     cur_company.restore();
@@ -611,7 +609,7 @@ pub(crate) fn save(sl: &OpenTTDSaveLoadServices, company: CompanyID) -> Status {
         /* When doing emergency saving, an AI can be not fully initialised. */
         let host = instance(company);
         if !host.is_null() {
-            let cur_company = CompanyBackup::with(s, company);
+            let cur_company = CompanyBackup::with(company);
             completed((l.save)(sl.native_exception, shell(host)))
                 .map_err(|Raised| SL_STATUS_NATIVE)?;
             cur_company.restore();

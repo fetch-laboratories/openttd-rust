@@ -67,9 +67,7 @@ crate::abi::service_table! {
 /// # Safety
 /// The tables and the readable name span live for this synchronous call.
 pub(crate) unsafe fn unique_name(s: &TransactionServices, name: ByteSpan) -> bool {
-    let mut from = 0_u32;
-    while let Some(v) = (s.shared.vehicle_next)(from) {
-        from = v.index().base().wrapping_add(1);
+    for v in crate::vehicle_base::vehicles(s.shared) {
         let current = v.name();
         if current.size != 0 && current.same_bytes(name) {
             return false;

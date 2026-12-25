@@ -5,12 +5,12 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file base.hpp Base for all blitters. */
+/** @file base.hpp The C++ class of all blitters, which are in Rust; it only forwards. */
 
 #ifndef BLITTER_BASE_HPP
 #define BLITTER_BASE_HPP
 
-#include "abi-record-blitter.h"
+#include "../rust/blitter_ffi.h"
 #include "../spritecache.h"
 #include "../spriteloader/spriteloader.hpp"
 
@@ -24,11 +24,14 @@ enum class BlitterMode : uint8_t {
 	BlackRemap, ///< Perform remapping to a completely blackened sprite
 };
 
-/**
- * How all blitters should look like. Extend this class to make your own.
- */
-class Blitter : public SpriteEncoder {
+/** A blitter, which is in Rust. What it answers alike for its whole life is kept here, so those calls do not cross. */
+class Blitter final : public SpriteEncoder {
+	const OpenTTDBlitterKind kind;
+	const OpenTTDBlitterTraits traits;
+
 public:
+	explicit Blitter(OpenTTDBlitterKind kind) : kind(kind), traits(openttd_rust_blitter_traits(kind)) {}
+
 	/** Parameters related to blitting; Rust declares the record. */
 	using BlitterParams = OpenTTDBlitterParams;
 
@@ -43,7 +46,13 @@ public:
 	 * Get the screen depth this blitter works for.
 	 *  This is either: 8, 16, 24 or 32.
 	 */
-	virtual uint8_t GetScreenDepth() = 0;
+	uint8_t GetScreenDepth() { return this->traits.screen_depth; }
+
+	Sprite *Encode(SpriteType sprite_type, const SpriteLoader::SpriteCollection &sprite, SpriteAllocator &allocator) override
+	{
+		OpenTTDSpriteAllocator rust_allocator{.context = &allocator, .allocate = [](void *context, size_t size) noexcept -> void * { return static_cast<SpriteAllocator *>(context)->Allocate<void>(size); }};
+		return openttd_rust_blitter_encode(this->kind, to_underlying(sprite_type), &sprite, &rust_allocator);
+	}
 
 	bool Is32BppSupported() override
 	{
@@ -53,7 +62,7 @@ public:
 	/**
 	 * Draw an image to the screen, given an amount of params defined above.
 	 */
-	virtual void Draw(Blitter::BlitterParams *bp, BlitterMode mode, ZoomLevel zoom) = 0;
+	void Draw(Blitter::BlitterParams *bp, BlitterMode mode, ZoomLevel zoom) { openttd_rust_blitter_draw(this->kind, bp, to_underlying(mode), to_underlying(zoom)); }
 
 	/**
 	 * Draw a colourtable to the screen. This is: the colour of the screen is read
@@ -64,7 +73,7 @@ public:
 	 * @param height the height of the buffer.
 	 * @param pal the palette to use.
 	 */
-	virtual void DrawColourMappingRect(void *dst, int width, int height, PaletteID pal) = 0;
+	void DrawColourMappingRect(void *dst, int width, int height, PaletteID pal) { openttd_rust_blitter_draw_colour_mapping_rect(this->kind, dst, width, height, pal); }
 
 	/**
 	 * Move the destination pointer the requested amount x and y, keeping in mind
@@ -74,7 +83,7 @@ public:
 	 * @param y How much you want to scroll to the bottom.
 	 * @return A new destination pointer moved the the requested place.
 	 */
-	virtual void *MoveTo(void *video, int x, int y) = 0;
+	void *MoveTo(void *video, int x, int y) { return openttd_rust_blitter_move_to(this->kind, video, x, y); }
 
 	/**
 	 * Draw a pixel with a given colour on the video-buffer.
@@ -83,7 +92,7 @@ public:
 	 * @param y The y position within video-buffer.
 	 * @param colour A pixel colour.
 	 */
-	virtual void SetPixel(void *video, int x, int y, PixelColour colour) = 0;
+	void SetPixel(void *video, int x, int y, PixelColour colour) { openttd_rust_blitter_set_pixel(this->kind, video, x, y, colour.p); }
 
 	/**
 	 * Make a single horizontal line in a single colour on the video-buffer.
@@ -92,7 +101,7 @@ public:
 	 * @param height The height of the line.
 	 * @param colour A pixel colour.
 	 */
-	virtual void DrawRect(void *video, int width, int height, PixelColour colour) = 0;
+	void DrawRect(void *video, int width, int height, PixelColour colour) { openttd_rust_blitter_draw_rect(this->kind, video, width, height, colour.p); }
 
 	/**
 	 * Draw a line with a given colour.
@@ -107,7 +116,11 @@ public:
 	 * @param width Line width.
 	 * @param dash Length of dashes for dashed lines. 0 means solid line.
 	 */
-	virtual void DrawLine(void *video, int x, int y, int x2, int y2, int screen_width, int screen_height, PixelColour colour, int width, int dash = 0) = 0;
+	void DrawLine(void *video, int x, int y, int x2, int y2, int screen_width, int screen_height, PixelColour colour, int width, int dash = 0)
+	{
+		const OpenTTDBlitterLine line{.video = video, .x = x, .y = y, .x2 = x2, .y2 = y2, .screen_width = screen_width, .screen_height = screen_height, .width = width, .dash = dash, .colour = colour.p};
+		openttd_rust_blitter_draw_line(this->kind, &line);
+	}
 
 	/**
 	 * Copy from a buffer to the screen.
@@ -117,7 +130,7 @@ public:
 	 * @param height The height of the buffer.
 	 * @note You can not do anything with the content of the buffer, as the blitter can store non-pixel data in it too!
 	 */
-	virtual void CopyFromBuffer(void *video, const void *src, int width, int height) = 0;
+	void CopyFromBuffer(void *video, const void *src, int width, int height) { openttd_rust_blitter_copy_from_buffer(this->kind, video, src, width, height); }
 
 	/**
 	 * Copy from the screen to a buffer.
@@ -127,7 +140,7 @@ public:
 	 * @param height The height of the buffer.
 	 * @note You can not do anything with the content of the buffer, as the blitter can store non-pixel data in it too!
 	 */
-	virtual void CopyToBuffer(const void *video, void *dst, int width, int height) = 0;
+	void CopyToBuffer(const void *video, void *dst, int width, int height) { openttd_rust_blitter_copy_to_buffer(this->kind, video, dst, width, height); }
 
 	/**
 	 * Copy from the screen to a buffer in a palette format for 8bpp and RGBA format for 32bpp.
@@ -137,7 +150,7 @@ public:
 	 * @param height The height of the buffer.
 	 * @param dst_pitch The pitch (byte per line) of the destination buffer.
 	 */
-	virtual void CopyImageToBuffer(const void *video, void *dst, int width, int height, int dst_pitch) = 0;
+	void CopyImageToBuffer(const void *video, void *dst, int width, int height, int dst_pitch) { openttd_rust_blitter_copy_image_to_buffer(this->kind, video, dst, width, height, dst_pitch); }
 
 	/**
 	 * Scroll the videobuffer some 'x' and 'y' value.
@@ -149,7 +162,15 @@ public:
 	 * @param scroll_x How much to scroll in X.
 	 * @param scroll_y How much to scroll in Y.
 	 */
-	virtual void ScrollBuffer(void *video, int &left, int &top, int &width, int &height, int scroll_x, int scroll_y) = 0;
+	void ScrollBuffer(void *video, int &left, int &top, int &width, int &height, int scroll_x, int scroll_y)
+	{
+		OpenTTDBlitterScroll area{.left = left, .top = top, .width = width, .height = height};
+		openttd_rust_blitter_scroll_buffer(this->kind, video, &area, scroll_x, scroll_y);
+		left = area.left;
+		top = area.top;
+		width = area.width;
+		height = area.height;
+	}
 
 	/**
 	 * Calculate how much memory there is needed for an image of this size in the video-buffer.
@@ -157,44 +178,35 @@ public:
 	 * @param height The height of the buffer-to-be.
 	 * @return The size needed for the buffer.
 	 */
-	virtual size_t BufferSize(uint width, uint height) = 0;
+	size_t BufferSize(uint width, uint height) { return openttd_rust_blitter_buffer_size(this->kind, width, height); }
 
 	/**
 	 * Called when the 8bpp palette is changed; you should redraw all pixels on the screen that
 	 *  are equal to the 8bpp palette indexes 'first_dirty' to 'first_dirty + count_dirty'.
 	 * @param palette The new palette.
 	 */
-	virtual void PaletteAnimate(const Palette &palette) = 0;
+	void PaletteAnimate(const Palette &palette) { openttd_rust_blitter_palette_animate(this->kind, &palette); }
 
 	/**
 	 * Check if the blitter uses palette animation at all.
 	 * @return True if it uses palette animation.
 	 */
-	virtual Blitter::PaletteAnimation UsePaletteAnimation() = 0;
+	Blitter::PaletteAnimation UsePaletteAnimation() { return static_cast<Blitter::PaletteAnimation>(this->traits.palette_animation); }
 
 	/**
 	 * Does this blitter require a separate animation buffer from the video backend?
 	 */
-	virtual bool NeedsAnimationBuffer()
-	{
-		return false;
-	}
+	bool NeedsAnimationBuffer() { return this->traits.needs_animation_buffer; }
 
 	/**
 	 * Get the name of the blitter, the same as the Factory-instance returns.
 	 */
-	virtual std::string_view GetName() = 0;
+	std::string_view GetName() { return {reinterpret_cast<const char *>(this->traits.name), this->traits.name_size}; }
 
 	/**
 	 * Post resize event
 	 */
-	virtual void PostResize() { };
-
-	virtual ~Blitter() = default;
-
-	template <typename SetPixelT> void DrawLineGeneric(int x, int y, int x2, int y2, int screen_width, int screen_height, int width, int dash, SetPixelT set_pixel);
-
-	template <typename T> static void MovePixels(const T *src, T *dst, size_t width, size_t height, ptrdiff_t pitch);
+	void PostResize() { openttd_rust_blitter_post_resize(this->kind); }
 };
 
 #endif /* BLITTER_BASE_HPP */

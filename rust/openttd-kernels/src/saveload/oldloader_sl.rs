@@ -2202,7 +2202,7 @@ fn fix_old_vehicles(ls: State) {
 #[cfg(test)]
 mod tests {
     use super::super::oldloader::{LoadgameState, OldLoaderServices};
-    use super::super::vehicle_sl::tests::{Vehicles, vehicle, vehicle_next};
+    use super::super::vehicle_sl::tests::{Vehicles, vehicle, vehicle_pool};
     use super::*;
     use crate::map_func::fixture::TestMap;
 
@@ -2752,9 +2752,6 @@ mod tests {
         extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
             COMMANDS.get()
         }
-        extern "C" fn no_vehicle_walk(_: u32) -> Option<VehicleRef> {
-            unreachable!("an invalid depot clears no order")
-        }
         #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
         thread_local! {
             static COMMANDS: std::cell::Cell<*const crate::station_cmd::CommandServicesTable> =
@@ -2778,7 +2775,7 @@ mod tests {
         map.set_m2(tile(2), 252);
         let airport = crate::newgrf_airport::Services::with_shared(map.shared());
         let saved = crate::newgrf_airport::exchange(&raw const airport);
-        let orders = crate::depot_base::fixture::orders_over(&map, &fixture, no_vehicle_walk);
+        let orders = crate::depot_base::fixture::orders_over(&map, &fixture);
         ORDERS.set(orders);
         let vehicle = leak(crate::vehicle::VehicleServices {
             orders: orders_leaves,
@@ -3029,7 +3026,7 @@ mod tests {
             let shared = crate::test_kit::leak(Services {
                 map: crate::map_func::fixture::statics(),
                 station_pool: stations.slot(),
-                vehicle_next,
+                vehicle_pool: vehicle_pool(),
                 ..crate::test_tables::SHARED
             });
             let w = World::new(shared);

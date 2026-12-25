@@ -5,6 +5,7 @@
 //! The leaves are `script_instance`'s recording table; the company table is this module's
 //! fixture, whose companies are handles the leaves never dereference.
 
+use crate::company_func::{current_company, set_current_company};
 use std::cell::Cell;
 
 use super::*;
@@ -16,7 +17,6 @@ thread_local! {
     pub(crate) static NETWORKING: Cell<bool> = const { Cell::new(false) };
     pub(crate) static SERVER: Cell<bool> = const { Cell::new(false) };
     static DEDICATED: Cell<bool> = const { Cell::new(false) };
-    pub(crate) static CURRENT: Cell<u8> = const { Cell::new(0x10) };
     /// This thread's leaked company pool.
     static POOL: Cell<*mut crate::test_kit::TestCompanies> = const { Cell::new(std::ptr::null_mut()) };
 }
@@ -48,12 +48,6 @@ extern "C" fn network_server() -> bool {
 extern "C" fn dedicated() -> bool {
     DEDICATED.get()
 }
-extern "C" fn current_company() -> u8 {
-    CURRENT.get()
-}
-extern "C" fn set_current_company(c: u8) {
-    CURRENT.set(c);
-}
 
 /// The info of `company`'s running AI, or null.
 #[expect(unsafe_code, reason = "reads the process-wide core")]
@@ -80,14 +74,12 @@ impl Fixture {
             .set(10_000);
         let companies = leak(crate::company::Services {
             finance: leak(crate::company::FinanceServices {
-                set_current_company,
                 networking,
                 ..crate::test_tables::FINANCE
             }),
             identity: pool().identity(&crate::test_tables::COMPANY_IDENTITY),
             shared: leak(crate::services::Services {
                 company_identity: crate::test_kit::company_identity,
-                current_company,
                 ..crate::test_tables::SHARED
             }),
             network_server,
@@ -103,7 +95,7 @@ impl Fixture {
         NETWORKING.set(false);
         SERVER.set(false);
         DEDICATED.set(false);
-        CURRENT.set(0x10);
+        set_current_company(CompanyID::from_base(0x10));
         let pool = pool();
         for c in 0..15 {
             pool.remove(CompanyID::from_base(c));
@@ -170,7 +162,7 @@ fn game_loop_runs_each_ai_by_the_speed_mask_and_collects_in_turn() {
         let step = 1_u32 << (4 - speed);
         let expected: Vec<u32> = (1..=32).filter(|t| t % step == 0).collect();
         assert_eq!(ticks, expected, "speed {speed}");
-        assert_eq!(CURRENT.get(), 0x10, "restored");
+        assert_eq!(current_company().base(), 0x10, "restored");
     }
 
     // Each tick measures the AI company's element around its frame and marks the human
@@ -282,13 +274,17 @@ fn a_raised_frame_returns_at_once_and_keeps_the_state() {
     // SAFETY: As above.
     let data = unsafe { (*config).to_load_data };
     raise("ai_initialize");
-    CURRENT.set(7);
+    set_current_company(CompanyID::from_base(7));
     assert_eq!(
         start_new(std::ptr::null_mut(), CompanyID::from_base(4)),
         Err(Raised)
     );
     assert_eq!(take(), ["ai_new", "ai_initialize"]);
-    assert_eq!(CURRENT.get(), 7, "the backup restores on the raise");
+    assert_eq!(
+        current_company().base(),
+        7,
+        "the backup restores on the raise"
+    );
     assert!(!instance(CompanyID::from_base(4)).is_null());
     assert_eq!(self::info(CompanyID::from_base(4)), info);
     // SAFETY: As above.
@@ -303,7 +299,7 @@ fn a_raised_frame_returns_at_once_and_keeps_the_state() {
     raise("game_loop");
     assert_eq!(game_loop(std::ptr::null_mut()), Err(Raised));
     assert_eq!(take(), ["game_loop"]);
-    assert_eq!(CURRENT.get(), 7);
+    assert_eq!(current_company().base(), 7);
     openttd_rust_ai_release(CompanyID::from_base(4));
     assert_eq!(
         crate::script_config::tests::freed(),
@@ -378,7 +374,7 @@ fn reset_config_restarts_a_lost_running_ai_with_a_random_pick() {
     let name = unsafe { (*crate::ai_config::running(lost)).name.to_vec() };
     assert_eq!(name, b"Fresh");
     assert_eq!(info(kept), stays, "the found script is relinked");
-    assert_eq!(CURRENT.get(), 0x10);
+    assert_eq!(current_company().base(), 0x10);
     openttd_rust_ai_release(lost);
     openttd_rust_ai_release(kept);
     crate::script_config::tests::free(registry, &[stays, fresh]);
@@ -403,10 +399,10 @@ fn save_without_an_instance_or_as_a_client_is_empty() {
     assert_eq!(save(1), (Ok(()), vec![0]));
     assert_eq!(take(), [""; 0]);
     SERVER.set(true);
-    CURRENT.set(9);
+    set_current_company(CompanyID::from_base(9));
     assert_eq!(save(1), (Ok(()), vec![]));
     assert_eq!(take(), ["save"]);
-    assert_eq!(CURRENT.get(), 9);
+    assert_eq!(current_company().base(), 9);
 }
 
 /// Test 6b: under `SlAutolength`, a raise in the `Save` frame returns the codec's native
@@ -420,7 +416,7 @@ fn a_raised_save_frame_ends_the_autolength_block() {
     );
     company(1, true);
     SERVER.set(true);
-    CURRENT.set(9);
+    set_current_company(CompanyID::from_base(9));
     raise("save");
     let mut passes = 0;
     let mut after = false;
@@ -436,7 +432,7 @@ fn a_raised_save_frame_ends_the_autolength_block() {
     assert_eq!((passes, after), (1, false));
     assert_eq!(bytes, Vec::<u8>::new());
     assert_eq!(take(), ["save"]);
-    assert_eq!(CURRENT.get(), 9);
+    assert_eq!(current_company().base(), 9);
 }
 
 /// Test 7: pause suspends then marks the script paused, except on a dedicated server;
@@ -456,7 +452,11 @@ fn pause_unpause_and_the_paused_read() {
     assert!(is_paused(c));
     unpause(c);
     assert!(!is_paused(c));
-    assert_eq!(CURRENT.get(), 0x10, "each restores the current company");
+    assert_eq!(
+        current_company().base(),
+        0x10,
+        "each restores the current company"
+    );
 }
 
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
@@ -537,5 +537,5 @@ fn events_are_queued_after_the_guards() {
         .filter(|e| matches!(e, crate::news_func::testing::Effect::ScriptEventNew(_)))
         .count();
     assert_eq!(created, 4, "each entry creates its event first");
-    assert_eq!(CURRENT.get(), 0x10);
+    assert_eq!(current_company().base(), 0x10);
 }

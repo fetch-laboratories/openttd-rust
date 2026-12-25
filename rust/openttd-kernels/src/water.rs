@@ -18,7 +18,8 @@
 use crate::base_station_base::{self, Station};
 use crate::company::CompanyRef;
 use crate::company_base::CompanyInfrastructure;
-use crate::company_type::{CompanyID, Owner};
+use crate::company_func::{current_company, set_current_company};
+use crate::company_type::Owner;
 use crate::direction_func::reverse_dir;
 use crate::direction_type::{DiagDirection, Direction, Directions};
 use crate::effect::create_effect_vehicle_rel;
@@ -61,7 +62,7 @@ pub struct WaterServices {
     /// The command table, for `Command<CMD_LANDSCAPE_CLEAR>::Do` and
     /// `DirtyCompanyInfrastructureWindows`.
     pub commands: *const CommandServices,
-    /// The company table, for `_current_company`'s backups and `Company::GetIfValid`.
+    /// The company table, for `Company::GetIfValid`.
     pub company: *const crate::company::Services,
     /// The command result table.
     pub cost: *const CommandCostServices,
@@ -346,16 +347,6 @@ impl<'a> Flood<'a> {
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
         (self.shared().mark_dirty)(tile.base());
     }
-    /// `Backup<CompanyID> cur_company(_current_company, company)`: the company it saved.
-    fn backup_current_company(&self, company: CompanyID) -> CompanyID {
-        let saved = CompanyID::from_base((self.shared().current_company)());
-        (self.water.company().finance.set_current_company)(company.base());
-        saved
-    }
-    /// `cur_company.Restore()`.
-    fn restore_current_company(&self, saved: CompanyID) {
-        (self.water.company().finance.set_current_company)(saved.base());
-    }
 
     /// `MarkTileDirtyIfCanalOrRiver`: marks tile dirty if it is a canal or river tile.
     /// Called to avoid glitches when flooding tiles next to canal tile.
@@ -533,7 +524,8 @@ impl<'a> Flood<'a> {
 
         let mut flooded = false; // Will be set to true if something is changed.
 
-        let cur_company = self.backup_current_company(Owner::OWNER_WATER);
+        let cur_company = current_company();
+        set_current_company(Owner::OWNER_WATER);
 
         let tileh = self.world.tile_slope(target);
         if tileh == Slope::SLOPE_FLAT {
@@ -591,12 +583,13 @@ impl<'a> Flood<'a> {
             hit(Witness::FloodFail);
         }
 
-        self.restore_current_company(cur_company);
+        set_current_company(cur_company);
     }
 
     /// `DoDryUp`: drys a tile up.
     fn do_dry_up(&self, tile: TileIndex) {
-        let cur_company = self.backup_current_company(Owner::OWNER_WATER);
+        let cur_company = current_company();
+        set_current_company(Owner::OWNER_WATER);
 
         match self.world.kind(tile) {
             TileType::MP_RAILWAY => {
@@ -636,7 +629,7 @@ impl<'a> Flood<'a> {
             _ => crate::services_assert::not_reached(),
         }
 
-        self.restore_current_company(cur_company);
+        set_current_company(cur_company);
     }
 }
 

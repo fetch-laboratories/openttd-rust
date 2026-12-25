@@ -14,6 +14,7 @@
 //!
 //! A map save can unwind out of a network call, so where the original runs one in the middle
 //! of a body, the body here is split at the statement `network_action.rs` resumes it at.
+use crate::backup_type::CompanyBackup;
 use crate::company_type::{CompanyID, MAX_COMPANIES};
 use crate::debug::debug;
 use crate::error::{WarningLevel, show_error_message};
@@ -175,8 +176,6 @@ pub struct Services {
     pub rail_gui: extern "C" fn(),
     /// `ReinitGuiAfterToggleElrail(disable)`.
     pub reinit_gui_after_toggle_elrail: extern "C" fn(bool),
-    /// `DebugSendRemoteMessages()`.
-    pub remote_messages: extern "C" fn(),
     /// `_file_to_saveload.SetMode(FIOS_TYPE_INVALID, SLO_INVALID)`.
     pub reset_file_mode: extern "C" fn(),
     /// `_game_session_stats.start_time = std::chrono::steady_clock::now()` and
@@ -200,10 +199,6 @@ pub struct Services {
     /// `CallWindowGameTickEvent()`.
     pub window_tick: extern "C" fn(),
 
-    /// `Backup<CompanyID> cur_company(_current_company, OWNER_NONE)` in the frame.
-    pub company_begin: extern "C" fn(*mut Frame),
-    /// `cur_company.Restore()`.
-    pub company_restore: extern "C" fn(*mut Frame),
     /// The frame's exception slot, which the clocks' scheduled console commands fill.
     pub console_exception:
         extern "C" fn(*mut Frame) -> *mut crate::timer_game_common::ConsoleException,
@@ -213,8 +208,6 @@ pub struct Services {
     pub failed: extern "C" fn(*mut Frame) -> bool,
     /// `MakeHeightmapScreenshot(_file_to_saveload.name)` in the frame.
     pub heightmap_screenshot: extern "C" fn(*mut Frame) -> bool,
-    /// `IConsoleCmdExec(command)` in the frame.
-    pub iconsole_cmd_exec: extern "C" fn(*mut Frame, ByteSpan) -> bool,
     /// `SaveOrLoad("opntitle.dat", SLO_LOAD, DFT_GAME_FILE, BASESET_DIR)` in the frame.
     pub intro_load: extern "C" fn(*mut Frame) -> SaveOrLoadResult,
     /// `SafeLoad`'s `SaveOrLoad` or `LoadWithFilter` in the frame.
@@ -753,11 +746,9 @@ impl<'a> Session<'a> {
         crate::network_lifecycle::on_game_start(s.network().lifecycle, s.network(), s);
 
         /* Execute the game-start script */
-        complete(crate::console_func::iconsole_cmd_exec(
-            s,
-            self.frame,
-            b"exec scripts/game_start.scr 0",
-        ))
+        let exception = (s.console_exception)(self.frame);
+        crate::console_func::iconsole_cmd_exec(b"exec scripts/game_start.scr 0", 0, exception)
+            .map_err(|crate::console::Threw| ())
     }
 
     /// `MakeNewGameDone`.
@@ -827,9 +818,7 @@ impl<'a> Session<'a> {
         // SAFETY: The module's contract: the process-lifetime tables C++ binds.
         crate::engine::check_engines(unsafe { &*world.engines });
         // SAFETY: As above.
-        crate::industry::check_industries(unsafe { &*world.industry }, unsafe {
-            &*world.industry_generation
-        });
+        crate::industry::check_industries(unsafe { &*world.industry });
     }
 
     /// `MakeNewEditorWorldDone`.
@@ -1394,7 +1383,7 @@ impl<'a> Session<'a> {
 
             /* All these actions has to be done from OWNER_NONE
              *  for multiplayer compatibility */
-            (s.company_begin)(self.frame);
+            let cur_company = CompanyBackup::with(CompanyID::OWNER_NONE);
 
             crate::newgrf_storage::switch_mode(
                 crate::newgrf_storage::PersistentStorageMode::PSM_ENTER_GAMELOOP,
@@ -1431,7 +1420,7 @@ impl<'a> Session<'a> {
 
             (s.window_tick)();
             (s.news)();
-            (s.company_restore)(self.frame);
+            cur_company.restore();
         }
 
         native_assert!(crate::company::is_local_company(s.shared()));
@@ -1503,7 +1492,7 @@ impl<'a> Session<'a> {
             (s.network_background)();
         }
 
-        (s.remote_messages)();
+        crate::debug::debug_send_remote_messages();
 
         if (s.company().finance.networking)() && !(self.world().modal)() {
             /* Multiplayer */
@@ -1674,7 +1663,6 @@ crate::abi::layouts! {
         publish_old_settings,
         rail_gui,
         reinit_gui_after_toggle_elrail,
-        remote_messages,
         reset_file_mode,
         reset_session_stats,
         road_gui,
@@ -1686,13 +1674,10 @@ crate::abi::layouts! {
         vehicle_calendar_tables,
         window_tick,
 
-        company_begin,
-        company_restore,
         console_exception,
         desync_save,
         failed,
         heightmap_screenshot,
-        iconsole_cmd_exec,
         intro_load,
         load,
         network_actions,

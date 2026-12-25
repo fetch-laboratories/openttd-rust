@@ -84,10 +84,6 @@ enum Clear {
 extern "C" fn dirty(tile: u32) {
     EVENTS.with_borrow_mut(|e| e.push(Event::Dirty(TileIndex::from_base(tile))));
 }
-/// The tick of every step: a speed of 2 lets it through, a speed of 3 does not.
-extern "C" fn tick() -> u64 {
-    4
-}
 /// Record the callback and clear the triggers [`CLEAR`] names. A speed callback answers 2, a
 /// next-frame callback 9, and any other changes nothing (`0xFD`).
 #[expect(
@@ -183,9 +179,9 @@ fn run(stations: &TestStations, f: impl FnOnce(&TestMap)) {
         GROUPS.get()
     }
     GROUPS.set(groups);
+    crate::timer_game_tick::set_tick_counter(4);
     let map = TestMap::new(6, 6).with_shared(|s| {
         s.mark_dirty = dirty;
-        s.tick_counter = tick;
         s.sprite_groups = sprite_groups;
         s.station_pool = stations.slot();
     });

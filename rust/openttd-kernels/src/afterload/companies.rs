@@ -18,8 +18,9 @@ use crate::bitmath_func::{has_bit, sb_u8};
 use crate::clear_map::ClearGround;
 use crate::company::{CompanyRef, get_first_playable_company_id};
 use crate::company_base::{COMPANY_MAX_LOAN_DEFAULT, is_valid_id};
+use crate::company_func::{current_company, set_current_company};
 use crate::company_identity::{reset_company_livery, update_company_liveries};
-use crate::company_type::{CompanyID, CompanyMask, MAX_COMPANIES, Owner};
+use crate::company_type::{CompanyMask, MAX_COMPANIES, Owner};
 use crate::direction_func::reverse_diag_dir;
 use crate::direction_type::DiagDirection;
 use crate::map_func::{Map, World};
@@ -314,14 +315,13 @@ fn fix_owner_of_rail_track(s: &Services, w: &World<'_>, t: TileIndex) {
     unsafe_code,
     reason = "the tile owner procedures over the caller's context"
 )]
-fn remove_tile_owner(s: &Services, ownership: &Context, t: TileIndex, o: Owner) {
-    let finance = crate::command_post::company(s).finance;
-    let cur_company = CompanyID::from_base((s.current_company)());
-    (finance.set_current_company)(o.base());
+fn remove_tile_owner(ownership: &Context, t: TileIndex, o: Owner) {
+    let cur_company = current_company();
+    set_current_company(o);
     // SAFETY: The native caller's canonical tables and its own scratch, used by one call at a
     // time.
     unsafe { change_tile_owner(ownership, t, o, Owner::INVALID_OWNER) };
-    (finance.set_current_company)(cur_company.base());
+    set_current_company(cur_company);
 }
 
 /// `SLV_87`: tiles of companies that no longer exist lose their owner.
@@ -351,7 +351,7 @@ pub(super) fn dead_company_tiles(ownership: &Context) {
         {
             let o = w.owner(t);
             if dead(o) {
-                remove_tile_owner(s, ownership, t, o);
+                remove_tile_owner(ownership, t, o);
             }
             if w.is_buoy_tile(t) {
                 /* reset buoy owner to OWNER_NONE in the station struct

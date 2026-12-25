@@ -15,14 +15,9 @@
 struct OpenTTDTownLeaves;
 struct OpenTTDStationLifecycleServices;
 
-/* Only existing tables consumed by the industry tile loop; borrowed for a batch. */
-struct OpenTTDIndustryLoopServices {
-	const OpenTTDIndustryServices *production;
-	const OpenTTDIndustryGenerationServices *generation;
-};
-/* Configuration is invariant under the same serialized callback proof as the
+/* The ground configuration is invariant under the same serialized callback proof as the
  * existing tree settings. */
-#include "abi-table-ground_loop.h"
+#include "abi-table-landscape_loop.h"
 /* Native handlers retain their complete original bodies; houses dispatch to the
  * Rust owner with the town table. No generic dispatch slot.
  * World callbacks may mutate/reenter; no cursor borrow spans a callback. Tables are

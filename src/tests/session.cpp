@@ -150,7 +150,6 @@ TEST_CASE("Animated tiles - ordered queue and partial native load publication")
 	clock.shared = &fixture.shared;
 	fixture.services.clock = &clock;
 	fixture.services.check_caches = SessionFixture::Nothing;
-	fixture.services.company_begin = SessionFixture::FrameNothing;
 	fixture.services.console_exception = [](OpenTTDSessionFrame *) noexcept -> OpenTTDConsoleException * { return nullptr; };
 	fixture.services.failed = [](OpenTTDSessionFrame *) noexcept { return false; };
 	fixture.services.tick_timer = [](OpenTTDSessionFrame *) noexcept { return false; };

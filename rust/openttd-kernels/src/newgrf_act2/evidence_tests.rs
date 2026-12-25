@@ -70,7 +70,7 @@ impl Fixture {
         shared.sprite_groups = common;
         let mut f = Box::new(Self {
             shared,
-            engine: crate::engine_loading::TEST_TABLE,
+            engine: crate::engine_loading::Services::TEST_TABLE,
             loading: LOADING_TEST_TABLE,
             file: Box::new(crate::cargo_registry::test_label_file(&[])),
             config: Box::new(GRFConfig::new(crate::industrytype::NativeVec::new())),

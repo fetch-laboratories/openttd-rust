@@ -34,7 +34,7 @@ PATS_TABLES = frozenset(
 
 
 def console_tokens(line: str) -> list[str]:
-    """A console line's tokens as `IConsoleCmdExec` (src/console.cpp) splits
+    """A console line's tokens as `IConsoleCmdExec` (console_func.rs) splits
     them: spaces separate, quotes join and are dropped, `\\"` is a quote."""
     if line.startswith("#"):
         return []

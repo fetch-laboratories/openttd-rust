@@ -9,6 +9,7 @@
 #![deny(unsafe_code)]
 
 use super::*;
+use crate::company_type::CompanyID;
 use crate::map_func::BaseTileLayout;
 use crate::random_func::{
     Randomizer,
@@ -167,12 +168,6 @@ extern "C" fn sound(_: u32, id: u16) {
 extern "C" fn record_assert(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
     log(Event::Assert);
 }
-extern "C" fn tick_counter() -> u64 {
-    0
-}
-extern "C" fn current_company() -> u8 {
-    0
-}
 /// `f` of this thread's leaked pool in `key`, made empty on first use.
 #[expect(unsafe_code, reason = "reborrows the thread's leaked pool")]
 fn with_pool<R>(
@@ -243,8 +238,6 @@ pub(crate) fn shared() -> &'static Services {
         mark_dirty: dirty,
         play_sound: sound,
         water_services,
-        tick_counter,
-        current_company,
         company_identity,
         ..fixture
     }))

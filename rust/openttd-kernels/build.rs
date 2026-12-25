@@ -65,10 +65,26 @@ fn write_strings(out_dir: &Path) -> io::Result<()> {
     )
 }
 
+/// `icu.rs` binds the installed ICU library, which ends each symbol with the suffix `CMake`
+/// passes. Without one, as in a check that links nothing, the names have none.
+fn link_icu() {
+    const SUFFIX: &str = "OPENTTD_ICU_SUFFIX";
+    println!("cargo:rerun-if-env-changed={SUFFIX}");
+    println!(
+        "cargo:rustc-env={SUFFIX}={}",
+        env::var(SUFFIX).unwrap_or_default()
+    );
+    println!("cargo:rustc-link-lib=icui18n");
+    println!("cargo:rustc-link-lib=icuuc");
+}
+
 fn main() -> io::Result<()> {
     println!("cargo:rerun-if-changed=src");
     let out_dir = env::var("OUT_DIR").expect("Cargo sets OUT_DIR for build scripts");
     write_strings(Path::new(&out_dir))?;
+    if env::var_os("CARGO_FEATURE_ICU_I18N").is_some() {
+        link_icu();
+    }
     let mut found = Vec::new();
     collect(Path::new("src"), "", &mut found)?;
     found.sort();

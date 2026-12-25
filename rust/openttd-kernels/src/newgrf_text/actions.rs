@@ -106,18 +106,15 @@ pub(crate) fn translate_grf_strings(
             continue;
         }
 
-        add_grf_string(
-            s.text(),
-            &AddGRFString {
-                grfid,
-                stringid: GRFStringID::from_base(u32::from(first_id) + i),
-                langid_to_add: language,
-                new_scheme: true,
-                allow_newlines: true,
-                text_to_add: string,
-                def_string: STR_UNDEFINED,
-            },
-        );
+        add_grf_string(&AddGRFString {
+            grfid,
+            stringid: GRFStringID::from_base(u32::from(first_id) + i),
+            langid_to_add: language,
+            new_scheme: true,
+            allow_newlines: true,
+            text_to_add: string,
+            def_string: STR_UNDEFINED,
+        });
     }
     Ok(())
 }
@@ -196,18 +193,15 @@ pub(crate) fn feature_new_name(
     };
 
     let add = |stringid: u32, new_scheme: bool, allow_newlines: bool, name: &[u8], def_string| {
-        add_grf_string(
-            s.text(),
-            &AddGRFString {
-                grfid: grffile.grfid(),
-                stringid: GRFStringID::from_base(stringid),
-                langid_to_add: lang,
-                new_scheme,
-                allow_newlines,
-                text_to_add: name,
-                def_string,
-            },
-        )
+        add_grf_string(&AddGRFString {
+            grfid: grffile.grfid(),
+            stringid: GRFStringID::from_base(stringid),
+            langid_to_add: lang,
+            new_scheme,
+            allow_newlines,
+            text_to_add: name,
+            def_string,
+        })
     };
 
     while id < endid && buf.has_data(1) {

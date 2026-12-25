@@ -48,16 +48,12 @@ const RIVAL: CompanyID = CompanyID::from_base(4);
 
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
-    static CURRENT: Cell<u8> = const { Cell::new(0) };
     static DIRTY: Cell<u32> = const { Cell::new(0) };
     static SUBSIDIES: Cell<*const Services> = const { Cell::new(ptr::null()) };
     static CATCHMENT: Cell<*const crate::station::CatchmentServices> =
         const { Cell::new(ptr::null()) };
     static IDENTITY: Cell<*const crate::company_identity::Services> =
         const { Cell::new(ptr::null()) };
-}
-extern "C" fn current_company() -> u8 {
-    CURRENT.get()
 }
 extern "C" fn local_company() -> u8 {
     COMPANY.base()
@@ -146,7 +142,7 @@ struct World {
 impl World {
     #[expect(unsafe_code, reason = "sets the test station's catchment")]
     fn new() -> Self {
-        CURRENT.set(CompanyID::OWNER_DEITY.base());
+        crate::company_func::set_current_company(CompanyID::OWNER_DEITY);
         settings_game().difficulty.subsidy_duration.set(1);
         settings_game().difficulty.subsidy_multiplier.set(0);
         settings_game().linkgraph.set(MANUAL_LINKS);
@@ -159,7 +155,6 @@ impl World {
         }
         IDENTITY.set(companies.identity(&tables::COMPANY_IDENTITY));
         let mut map = TestMap::new(6, 6).with_shared(|s| {
-            s.current_company = current_company;
             s.local_company = local_company;
             s.company_identity = identity;
             s.station_pool = pool.slot();
@@ -337,11 +332,11 @@ fn the_command_checks_its_company_cargo_and_ends() {
     ] {
         assert!(!world.command(true, cargo, src, dst));
     }
-    CURRENT.set(COMPANY.base());
+    crate::company_func::set_current_company(COMPANY);
     assert!(!world.command(true, COAL, town(0), town(1)));
     assert_eq!((World::live(), GAME.taken()), (vec![], 0));
 
-    CURRENT.set(CompanyID::OWNER_DEITY.base());
+    crate::company_func::set_current_company(CompanyID::OWNER_DEITY);
     for (src, dst) in [(town(0), town(0)), (town(0), town(1)), (town(0), town(1))] {
         assert!(world.command(true, COAL, src, dst));
     }

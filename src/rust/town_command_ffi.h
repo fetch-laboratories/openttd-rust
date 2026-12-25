@@ -5,13 +5,11 @@
 #include "town_founding_ffi.h"
 #include "cargo_storage_ffi.h"
 #include "../object_type.h"
-struct OpenTTDObjectServices;
-struct OpenTTDSubsidyServices;
 struct OpenTTDBaseStation;
+#include "abi-table-town_command.h"
 /** All entries are synchronous/noexcept. Towns are borrowed only until deletion;
  * no borrow crosses commands, storage destruction, news or event enqueue.
  * Save/load decoding stays native and commits partially decoded encoded text. */
-#include "abi-table-town_command.h"
 const OpenTTDTownCommandServices &GetRustTownCommandServices() noexcept;
 extern "C" {
 void openttd_rust_town_cargo_goal(const OpenTTDTownCommandServices *, OpenTTDCommandCost *, uint16_t, uint16_t, TownAcceptanceEffect, uint32_t);

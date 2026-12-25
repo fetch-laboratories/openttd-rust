@@ -24,6 +24,7 @@ use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
+use crate::company_func::current_company;
 use crate::company_type::CompanyID;
 use crate::economy_type::ExpensesType;
 use crate::endian_buffer::{Destination, EndianBufferWriter};
@@ -450,8 +451,6 @@ fn get_new_engine_type(
         return e;
     }
 
-    let company = w.company();
-    let groups = company.identity.groups;
     let mut replace_when_old = false;
     e = crate::autoreplace_func::engine_replacement_for_company(
         c,
@@ -469,7 +468,7 @@ fn get_new_engine_type(
     /* Autoreplace, if engine is available */
     let engines = w.engines();
     if e != EngineID::Invalid
-        && crate::engine::is_engine_buildable(engines, e, v.r#type(), groups.current_company())
+        && crate::engine::is_engine_buildable(engines, e, v.r#type(), current_company())
     {
         cost.zero();
         return e;
@@ -482,7 +481,7 @@ fn get_new_engine_type(
 
     /* Nothing to do or all is fine? */
     if e == EngineID::Invalid
-        || crate::engine::is_engine_buildable(engines, e, v.r#type(), groups.current_company())
+        || crate::engine::is_engine_buildable(engines, e, v.r#type(), current_company())
     {
         cost.zero();
         return e;
@@ -517,7 +516,7 @@ fn build_replacement_vehicle(
     let b = w.build();
     let base = b.refit.common.base;
     let groups = base.groups;
-    let c = CompanyRef::get(w.company(), groups.current_company());
+    let c = CompanyRef::get(w.company(), current_company());
     let e = get_new_engine_type(w, cost, old_veh, c, true);
     if cost.failed() {
         return None;
@@ -1369,7 +1368,7 @@ pub(crate) fn cmd_autoreplace_vehicle(
         return cmd_error(cost);
     }
 
-    let c = CompanyRef::get(w.company(), groups.current_company());
+    let c = CompanyRef::get(w.company(), current_company());
     let mut wagon_removal = c.renew_keep_length();
 
     if let Some(g) = GroupRef::get_if_valid(v.group_id()) {
@@ -1507,7 +1506,7 @@ pub(crate) fn cmd_set_auto_replace(
     } = args;
     let identity = w.company().identity;
     let groups = identity.groups;
-    let current_company = groups.current_company();
+    let current_company = current_company();
     let Some(c) = CompanyRef::get_if_valid(identity, current_company) else {
         return cmd_error(cost);
     };

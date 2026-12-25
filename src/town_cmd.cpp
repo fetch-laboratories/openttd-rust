@@ -46,7 +46,6 @@
 #include "rust/services_road.h"
 #include "rust/company_services.h"
 #include "rust/environment_services.h"
-#include "rust/environment_table.h"
 #include "rust/services_cargo.h"
 #include "rust/services_newgrf.h"
 #include "rust/services_station.h"
@@ -259,17 +258,6 @@ static void GetTileDesc_Town(TileIndex tile, TileDesc &td)
 static_assert(MAX_BRIDGES == 13);
 static_assert(OWNER_TOWN.base() == 15 && OWNER_NONE.base() == 16);
 static_assert(CalendarTime::MAX_DATE.base() == 1826212865);
-static int64_t RustTown_terraform_price() noexcept
-{
-	return _price[PR_TERRAFORM];
-}
-static uint32_t RustTown_exchange_company(uint32_t company) noexcept
-{
-	auto old = OpenTTDCurrentCompany();
-	OpenTTDSetCurrentCompany(CompanyID(company));
-	return old.base();
-}
-
 static bool RustTown_build_bridge(uint32_t tile, uint32_t end, uint32_t bridge, uint32_t road_type, uint32_t execute) noexcept
 {
 	auto flags = CommandFlagsToDCFlags(GetCommandFlags<CMD_BUILD_BRIDGE>());
@@ -300,11 +288,8 @@ const OpenTTDTownLeaves &GetRustTownServices() noexcept
 	static const OpenTTDTownLeaves services{
 		.build_bridge = RustTown_build_bridge,
 		.build_tunnel = RustTown_build_tunnel,
-		.environment = GetRustEnvironmentServices(),
-		.exchange_company = RustTown_exchange_company,
 		.houses = &GetRustHouseServices(),
 		.shared = &GetRustSharedServices(),
-		.terraform_price = RustTown_terraform_price,
 		.update_virt = [](Town *t) noexcept { UpdateTownVirtCoord(t); },
 	};
 	return services;
@@ -329,15 +314,12 @@ static_assert(INVALID_STRING_ID == 0xFFFF && MAX_LENGTH_TOWN_NAME_CHARS == 32);
 const OpenTTDTownFoundingServices &GetRustTownFoundingServices() noexcept
 {
 	static const OpenTTDTownFoundingServices services{
-		.assert_random_context = OpenTTDAssertTownGenerationContext,
 		.command = &GetRustCommandServices(),
 		.commands = []() noexcept { return &GetRustTownCommandServices(); },
 		.cost = &GetRustCommandCostServices(),
 		.directory_rebuild = []() noexcept { InvalidateWindowData(WC_TOWN_DIRECTORY, 0, TDIWD_FORCE_REBUILD); },
-		.exchange_generating = OpenTTDExchangeGeneratingWorld,
 		.growth = &GetRustTownServices(),
 		.increase_progress = [](void *frame) noexcept { return RunGenerationProgress(static_cast<OpenTTDTownFoundingFrame *>(frame), [] { RustIncreaseGeneratingWorldProgress(GWP_TOWN); }); },
-		.initialize_cost = [](CommandCost *cost, int32_t multiplier) noexcept { *cost = CommandCost(EXPENSES_OTHER, _price[PR_BUILD_TOWN]); cost->MultiplyCost(multiplier); },
 		.money_deficit = [](void *frame, const CommandCost *cost) noexcept { static_cast<OpenTTDTownFoundingFrame *>(frame)->extra_money = cost->GetCost(); },
 		.set_progress = [](void *frame, uint32_t total) noexcept { return RunGenerationProgress(static_cast<OpenTTDTownFoundingFrame *>(frame), [total] { RustSetGeneratingWorldProgress(GWP_TOWN, total); }); },
 		.shared = &GetRustSharedServices(),
@@ -444,7 +426,6 @@ const OpenTTDTownCommandServices &GetRustTownCommandServices() noexcept
 #endif
 		.founding = &GetRustTownFoundingServices(),
 		.invalidate_view = OpenTTDInvalidateTownView,
-		.local_company = RustIsLocalCompany,
 		.objects = &GetRustObjectServices(),
 		.remove_town_sign = [](Town *t) noexcept { if (t->cache.sign.kdtree_valid) _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeTown(t->index)); },
 		.subsidies = &GetRustSubsidyServices(),
@@ -594,10 +575,9 @@ std::span<const DrawBuildingsTileStruct> GetTownDrawTileData()
 #include "abi-visit-OpenTTDTownCommandServices.hpp"
 #include "abi-visit-OpenTTDTownFoundingServices.hpp"
 #include "abi-visit-OpenTTDHouseServices.hpp"
-#include "abi-visit-OpenTTDEnvironmentServices.hpp"
 bool CheckAbi_town_cmd()
 {
-	return AbiServicesComplete(GetRustTownCommandServices()) && AbiServicesComplete(GetRustTownServices().environment) &&
+	return AbiServicesComplete(GetRustTownCommandServices()) &&
 		AbiServicesComplete(GetRustTownServices()) &&
 		AbiServicesComplete(GetRustTownFoundingServices()) &&
 		AbiServicesComplete(*GetRustTownServices().houses);

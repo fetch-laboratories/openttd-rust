@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 /** @file disaster_adapter.hpp The disaster table, the members Rust runs and the daily timer. */
-#include "disaster_ffi.h"
+#include "disaster_table.h"
 #include "clock_ffi.h"
 #include "vehicle_services.h"
 #include "services_ffi.h"
@@ -17,7 +17,6 @@
  * function-local statics whose initializers name each other would recurse. */
 static const OpenTTDDisasterServices _disaster_services{
 	.aircraft = &GetRustAircraftLeaves(),
-	.environment = &GetRustEnvironmentServices(),
 	.identity = &GetRustCompanyIdentityServices(),
 	.road = &GetRustRoadLeaves(),
 	.scheduler = &GetRustVehicleSchedulerServices(),

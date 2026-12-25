@@ -6,6 +6,7 @@ use super::{Engine, TOWN_POOL, Town, TownAction, TownActions, TownID, engine};
 use crate::base_station_base::{self, Station, Waypoint};
 use crate::command::PostedCommand;
 use crate::command_type::{Commands as CommandID, DoCommandFlag, DoCommandFlags};
+use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, Owner};
 use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::error::{WarningLevel, show_error_message};
@@ -15,6 +16,7 @@ use crate::newgrf_debug::delete_newgrf_inspect_window;
 use crate::news_func::{AddNewsItemArgs, add_news_item};
 use crate::news_type::{CompanyNewsInformation, NewsFlags, NewsReference, NewsStyle, NewsType};
 use crate::objects::ObjectServices;
+use crate::openttd::GameMode;
 use crate::random_func;
 use crate::script_event_types::ScriptEvent;
 use crate::script_object::PackCommand;
@@ -43,13 +45,19 @@ use crate::witness as w;
 use std::cell::OnceCell;
 crate::abi::service_table! {
     fn abi_service_table;
+    /// The tables, settings and native operations of the town commands.
     "OpenTTDTownCommandServices" ["town_command"] => pub struct CommandServices {
+        /// Whether the game asserts.
         pub assertions: bool,
+        /// The founding table.
         pub founding: *const FoundingServices,
+        /// `InvalidateWindowData(WC_TOWN_VIEW, town)`.
         pub invalidate_view: extern "C" fn(u16),
-        pub local_company: extern "C" fn() -> bool,
+        /// The object table.
         pub objects: *const ObjectServices,
+        /// `_viewport_sign_kdtree.Remove` of the town's sign, where the tree holds it.
         pub remove_town_sign: extern "C" fn(*mut Town),
+        /// The subsidy table.
         pub subsidies: *const crate::subsidy::Services,
     }
 }
@@ -151,9 +159,6 @@ impl<'a> Commands<'a> {
     fn resolve(id: TownID) -> *mut Town {
         TOWN_POOL.get_if_valid(id).unwrap_or(std::ptr::null_mut())
     }
-    fn current_company(&self) -> CompanyID {
-        CompanyID::from_base((self.shared.current_company)())
-    }
     fn tile_type(&self, tile: TileIndex) -> TileType {
         crate::map_func::World::new(self.shared).kind(tile)
     }
@@ -183,7 +188,7 @@ impl<'a> Commands<'a> {
         crate::command_func::cmd_error(crate::services::Cost(out, self.cost));
     }
     fn deity(&self, out: *mut CommandCost, id: TownID) -> Option<*mut Town> {
-        if self.current_company() != CompanyID::OWNER_DEITY {
+        if current_company() != CompanyID::OWNER_DEITY {
             self.error(out);
             return None;
         }
@@ -209,12 +214,10 @@ impl<'a> Commands<'a> {
         tile: TileIndex,
         flags: DoCommandFlags,
     ) -> bool {
-        // SAFETY: Immutable table; original Backup scope restores after the command.
-        let command = unsafe { &*self.f.command };
-        let old = (command.shared.current_company)();
-        (command.finance.set_current_company)(Owner::OWNER_NONE.base());
+        let old = current_company();
+        set_current_company(Owner::OWNER_NONE);
         let okay = self.clear(out, tile, flags);
-        (command.finance.set_current_company)(old);
+        set_current_company(old);
         okay
     }
     /// Get a list of available town authority actions (`GetMaskOfTownActions`).
@@ -246,7 +249,7 @@ impl<'a> Commands<'a> {
                     {
                         // SAFETY: The town record's contract: a live town; one field-sized
                         // read.
-                        if unsafe { (*t).exclusivity } == self.current_company() {
+                        if unsafe { (*t).exclusivity } == current_company() {
                             continue;
                         }
                         // SAFETY: The town record's contract: a live town; one field-sized
@@ -375,18 +378,18 @@ impl<'a> Commands<'a> {
                 best_position,
                 DoCommandFlags::from_element(DoCommandFlag::Execute),
             );
-            let company = (self.shared.current_company)();
+            let company = current_company();
             // No town-state borrow spans the object's callbacks.
             crate::objects::build_object(
                 self.objects(),
                 crate::object_type::ObjectType::OBJECT_STATUE,
                 best_position,
-                crate::company_type::CompanyID::from_base(company),
+                company,
                 t,
                 0,
             );
             // Once found and built, "inform" the Town.
-            let company = self.current_company();
+            let company = current_company();
             // SAFETY: The town record's contract: a live town; field writes, with no callback
             // between.
             unsafe {
@@ -401,7 +404,7 @@ impl<'a> Commands<'a> {
     }
     /// Perform the "bribe" town action (`TownActionBribe`) when executing.
     fn town_action_bribe(&self, t: *mut Town) {
-        let company = CompanyID::from_base((self.shared.current_company)());
+        let company = current_company();
         if crate::random_func::chance16_i(1, 14, random_func::random()) {
             // Set as unwanted for 6 months.
             // SAFETY: The town record's contract: a live town; field writes, with no callback
@@ -419,7 +422,7 @@ impl<'a> Commands<'a> {
             // Only show error message to the executing player. All errors are handled
             // command.c but this is special, because it can only 'fail' on a
             // DoCommandFlag::Execute.
-            if (self.s.local_company)() {
+            if crate::company::is_local_company(self.shared) {
                 show_error_message(
                     &get_encoded_string(STR_ERROR_BRIBE_FAILED, &[]),
                     &EncodedString::default(),
@@ -701,7 +704,7 @@ pub(crate) unsafe fn cmd_town_cargo_goal(
         goal,
     } = cmd;
     let c = unsafe { Commands::new(s) };
-    if c.current_company() != CompanyID::OWNER_DEITY {
+    if current_company() != CompanyID::OWNER_DEITY {
         c.error(out);
         return;
     }
@@ -977,8 +980,8 @@ pub(crate) unsafe fn cmd_expand_town(
         modes,
     } = cmd;
     let c = unsafe { Commands::new(s) };
-    if (!(unsafe { &*c.f.growth }.environment.editor)()
-        && c.current_company() != CompanyID::OWNER_DEITY)
+    if (crate::session::game_mode() != GameMode::GM_EDITOR
+        && current_company() != CompanyID::OWNER_DEITY)
         || modes.none()
     {
         c.error(out);
@@ -1024,8 +1027,7 @@ pub(crate) unsafe fn cmd_delete_town(
     cmd: CmdDeleteTown,
 ) {
     let c = unsafe { Commands::new(s) };
-    let growth = unsafe { &*c.f.growth };
-    if !(growth.environment.editor)() && !crate::genworld::generating() {
+    if crate::session::game_mode() != GameMode::GM_EDITOR && !crate::genworld::generating() {
         c.error(out);
         return;
     }
@@ -1079,7 +1081,7 @@ pub(crate) unsafe fn cmd_do_town_action(
     if t.is_null()
         || action.to_underlying() >= TownAction::End.to_underlying()
         || !c
-            .get_mask_of_town_actions(c.current_company(), t)
+            .get_mask_of_town_actions(current_company(), t)
             .test(action)
     {
         c.error(out);
@@ -1126,7 +1128,7 @@ impl Commands<'_> {
                         // SAFETY: The town record's contract: a live town; one field-sized
                         // read.
                         unsafe { super::position(t) },
-                        self.current_company(),
+                        current_company(),
                         [0x40, 0x70, 0xA0][usize::from(action.to_underlying())],
                         [10, 15, 20][usize::from(action.to_underlying())],
                     );
@@ -1148,7 +1150,7 @@ impl Commands<'_> {
 
                     town_action_road_rebuild_news(
                         crate::timer_game_economy::using_wallclock_units(false),
-                        CompanyID::from_base((self.shared.current_company)()),
+                        current_company(),
                         super::index(t),
                     );
                 }
@@ -1188,20 +1190,20 @@ impl Commands<'_> {
                     // callback between.
                     unsafe {
                         (*t).exclusive_counter = 12;
-                        (*t).exclusivity = self.current_company();
+                        (*t).exclusivity = current_company();
                     }
                     crate::station::spatial::modify_station_rating_around(
                         self.shared,
                         // SAFETY: The town record's contract: a live town; one field-sized
                         // read.
                         unsafe { super::position(t) },
-                        self.current_company(),
+                        current_company(),
                         130,
                         17,
                     );
                     set_window_classes_dirty(WindowClass::WC_STATION_VIEW);
                     /* Spawn news message */
-                    let current = CompanyID::from_base((self.shared.current_company)());
+                    let current = current_company();
                     // SAFETY: The process-lifetime command and company tables.
                     let company = unsafe { &*((*self.f.command).company)() };
                     town_action_buy_rights_news(
@@ -1319,7 +1321,7 @@ pub(super) unsafe fn town_post_destructor(s: &CommandServices) {
 pub(super) mod fixture {
     use super::{CommandServices, FoundingServices, Services};
     use crate::test_kit::leak;
-    use crate::test_tables::{self as tables, unreachable0, unreachable1};
+    use crate::test_tables as tables;
     use std::cell::Cell;
     use std::ptr;
 
@@ -1364,13 +1366,10 @@ pub(super) mod fixture {
             ..FoundingServices::TEST_TABLE
         });
         leak(CommandServices {
-            founding,
-            objects: ptr::null(),
-            subsidies: leak(crate::subsidy::Services::TEST_TABLE),
-            invalidate_view: unreachable1,
-            local_company: unreachable0,
-            remove_town_sign: unreachable1,
             assertions: true,
+            founding,
+            subsidies: leak(crate::subsidy::Services::TEST_TABLE),
+            ..CommandServices::TEST_TABLE
         })
     }
 }

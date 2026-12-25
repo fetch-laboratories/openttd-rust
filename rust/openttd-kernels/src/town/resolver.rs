@@ -63,14 +63,14 @@ use crate::house::{
 use crate::services_assert::native_assert;
 use crate::timer_game_tick::TOWN_GROWTH_TICKS;
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct TownScope {
     town: *mut Town,
     readonly: bool,
 }
 /// `HouseScopeResolver`: scope resolver for houses.
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct HouseScope {
     /// %Town containing the house.
     town: TownScope,

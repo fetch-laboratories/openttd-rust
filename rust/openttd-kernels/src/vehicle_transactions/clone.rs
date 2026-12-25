@@ -204,7 +204,7 @@ unsafe fn cmd_clone_vehicle(
             veh_counter += 1;
             part = v.next();
         }
-        if !(c.vehicles.can_allocate)(veh_counter as usize) {
+        if !crate::vehicle_base::can_allocate_item(c.base.shared, veh_counter as usize) {
             total.error(STR_ERROR_TOO_MANY_VEHICLES_IN_GAME);
             return invalid;
         }

@@ -608,7 +608,7 @@ mod tests {
         let mut record = GRFFile::new();
         record.grfid = 0x47_5475;
         record.grf_version = 8;
-        let engine = crate::engine_loading::TEST_TABLE;
+        let engine = crate::engine_loading::Services::TEST_TABLE;
         let s = crate::newgrf_loading::table_with_engine(&engine);
         // SAFETY: The child's loader state; `record` is live for the calls.
         unsafe { (*crate::newgrf_loading::cur_gps()).grffile = &raw mut record };
@@ -715,7 +715,7 @@ mod tests {
         assert_eq!(
             crate::debug::tests::take(),
             [(
-                "GrfMsgI".to_owned(),
+                "grf".to_owned(),
                 1,
                 b"ReadBadgeList: Badge label 65535 out of range (max 0), skipping.".to_vec()
             )]

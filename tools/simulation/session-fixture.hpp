@@ -19,13 +19,17 @@
 #include "../../src/rust/station_service_table.h"
 #include "../../src/rust/town_table.h"
 #include "abi-record-setting_addresses.h"
+#include "../../src/company_func.h"
 #include "../../src/newgrf_storage.h"
 #include "../../src/settings_type.h"
+#include "../../src/timer/timer_game_tick.h"
 /* Narrow owner fixtures enter the production state loop. Unrelated phases use
  * empty typed worlds; each fixture replaces only its observed native services. */
 struct SessionFixture {
 	static inline SessionFixture *active = nullptr;
 	SessionFixture *previous = active;
+	const CompanyID outer_company = _current_company;
+	const TimerGameTick::TickCounter outer_tick = TimerGameTick::counter;
 	/* A 64 by 64 map of station tiles whose station type is End. */
 	OpenTTDFixtureMap map{6, 4096};
 	/* The game settings the constructor found, which the destructor restores: fixtures nest. */
@@ -99,6 +103,8 @@ struct SessionFixture {
 	SessionFixture()
 	{
 		active = this;
+		_current_company = CompanyID::Begin();
+		TimerGameTick::counter = 1;
 		_settings_game.construction.limits = {};
 		_settings_game.construction.extra_tree_placement = 0;
 		_settings_game.difficulty.competitors_interval = 0;
@@ -122,9 +128,9 @@ struct SessionFixture {
 		shared.station_pool = &station_holes_address;
 		station_tiles.shared = &shared;
 		tiles.station = &station_tiles;
-		group.shared = &shared; shared.current_company = shared.local_company = []() noexcept -> uint8_t { return 0; };
-		finance.set_current_company = [](uint8_t) noexcept {}; commands.finance = &finance; transaction.commands = &commands;
-		shared.tick_counter = []() noexcept -> uint64_t { return 1; };
+		group.shared = &shared; stations.shared = &shared; shared.local_company = []() noexcept -> uint8_t { return 0; };
+		shared.vehicle_pool = &empty_pool_address;
+		commands.finance = &finance; transaction.commands = &commands;
 		loop = {{.size_x = 64, .ambient = false, .ambient_callback = false}, &tiles};
 		scheduler.pool = &empty_pool_address;
 		vehicles.newgrf = []() noexcept { return &resolver; };
@@ -134,8 +140,6 @@ struct SessionFixture {
 		tables.scheduler = &scheduler;
 		tables.transaction = &transaction;
 		tables.group = &group;
-		towns.environment.editor = []() noexcept { return true; };
-		stations.environment.editor = []() noexcept { return true; };
 		companies.shared = &shared;
 		companies.finance = &finance;
 		companies.new_competitor_timeout_has_fired = []() noexcept { return false; };
@@ -148,9 +152,7 @@ struct SessionFixture {
 		world.industry = &industries;
 		clock.shared = &shared;
 		services.clock = &clock;
-		services.check_caches = Nothing;
-		services.company_begin = [](OpenTTDSessionFrame *) noexcept { active->BeginAnimation(); };
-		services.company_restore = FrameNothing;
+		services.check_caches = []() noexcept { active->BeginAnimation(); };
 		services.console_exception = [](OpenTTDSessionFrame *) noexcept -> OpenTTDConsoleException * { active->EndAnimation(); return nullptr; };
 		services.failed = [] (OpenTTDSessionFrame *) noexcept { return false; };
 		services.tick_timer = [] (OpenTTDSessionFrame *) noexcept { return true; };
@@ -182,7 +184,7 @@ struct SessionFixture {
 		storage.end_loop = [](OpenTTDGenerationLoopStorage *) noexcept {};
 	}
 	OpenTTDLandscapeGenerationServices storage{};
-	/* Around the production animated tiles: the calls before and after them, company_begin
+	/* Around the production animated tiles: the calls before and after them, check_caches
 	 * and console_exception, enter the loop and install an empty animation queue for the
 	 * fixture when animation is skipped, then restore the queue before the clocks. */
 	void BeginAnimation() noexcept
@@ -208,6 +210,8 @@ struct SessionFixture {
 		_settings_game.construction = saved_construction;
 		_settings_game.economy = saved_economy;
 		_settings_game.linkgraph = saved_linkgraph;
+		_current_company = outer_company;
+		TimerGameTick::counter = outer_tick;
 	}
 	bool Run(GameMode mode = GM_EDITOR, PauseModes paused = {})
 	{

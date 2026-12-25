@@ -11,6 +11,7 @@ use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_registry::get_cargo_type_by_label;
 use crate::cargo_type::{CargoArray, CargoLabel, CargoType, CargoTypes, is_valid_cargo_type};
 use crate::cargotype::{CargoClass, CargoClasses, cargo_spec_get, is_cargo_in_class};
+use crate::company_func::current_company;
 use crate::economy_func::get_price;
 use crate::economy_type::Price;
 use crate::engine::Lifecycle;
@@ -855,7 +856,7 @@ pub(crate) fn count_articulated_parts(
 
     /* If we can't allocate a vehicle now, we can't allocate it in the command
      * either, so it doesn't matter how many articulated parts there are. */
-    if !(s.vehicles.can_allocate)(1) {
+    if !crate::vehicle_base::can_allocate_item(s.shared, 1) {
         return 0;
     }
 
@@ -863,10 +864,7 @@ pub(crate) fn count_articulated_parts(
     if !purchase_window {
         let temporary = (s.vehicles.new_vehicle)(VehicleType::VEH_INVALID);
         temporary.set_engine_type(engine_type);
-        temporary.set_owner(crate::company_type::CompanyID::from_base((s
-            .shared
-            .current_company)(
-        )));
+        temporary.set_owner(current_company());
         v = Some(temporary);
     }
 

@@ -6,7 +6,7 @@
  */
 
 /**
- * @file fleet-console.cpp What the C++ of vehicle resolvers, profilers and company windows does, in both games (#736, phase 5).
+ * @file fleet-console.cpp What the C++ of vehicle resolvers and company windows does, in both games (#736, phase 5).
  * The commands on vehicles are steps for `command_steps` in commands-console.cpp, which fleet.py lists.
  */
 #include "stdafx.h"
@@ -27,7 +27,6 @@
 #include "newgrf.h"
 #include "newgrf_config.h"
 #include "newgrf_engine.h"
-#include "newgrf_profiling.h"
 #include "table/strings.h"
 #include "aircraft.h"
 #include "grf-file-fixture.hpp"
@@ -175,12 +174,6 @@ static void ResolverProbe()
 	file.Change(&grf);
 	ResolverGroup(e);
 	v->InvalidateNewGRFCacheOfChain();
-	/* A started profiler records the callback object's feature and its engine's local ID. */
-	_newgrf_profilers.emplace_back(&grf); _newgrf_profilers.back().Start();
-	GetVehicleCallback(CBID_VEHICLE_MODIFY_PROPERTY, 0, 0, FIXTURE_GET(v, EngineType, engine_type), v);
-	const auto &profile = _newgrf_profilers.back();
-	fmt::print(stderr, "FLEET resolver-profile {} {} {}\n", profile.calls.size() == 1, !profile.calls.empty() && profile.calls[0].feat == GSF_TRAINS, !profile.calls.empty() && profile.calls[0].item == EngineBindings(e).grf_prop.local_id);
-	_newgrf_profilers.back().Abort(); _newgrf_profilers.pop_back();
 	FIXTURE_SET(v, WaitingRandomTriggers, waiting_random_triggers, VehicleRandomTriggers(0x10));
 	FillNewGRFVehicleCache(v);
 	NewGRFCache cache = FIXTURE_FIELD(v, grf_cache);

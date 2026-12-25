@@ -202,7 +202,7 @@ pub(crate) mod tables {
     /// Give `v` an order list of its own that holds `order` alone. The test leaks the list.
     #[expect(unsafe_code, reason = "fills the test's own list and links it")]
     pub(crate) fn one_order(v: VehicleRef, order: crate::orders::Order) {
-        let list = crate::orders::openttd_rust_order_list_new();
+        let list = crate::orders::openttd_rust_order_list_new(0);
         crate::orders::OrderListRef::of(list)
             .orders()
             .push_back(order);
@@ -271,7 +271,8 @@ thread_local! {
         const { Cell::new(std::ptr::null()) };
     static COMPANY: Cell<*const crate::company::Services> = const { Cell::new(std::ptr::null()) };
     static STOP: Cell<*mut crate::roadstop_base::RoadStop> = const { Cell::new(std::ptr::null_mut()) };
-    static VEHICLES: RefCell<Vec<VehicleRef>> = const { RefCell::new(Vec::new()) };
+    static VEHICLES: RefCell<crate::test_kit::TestVehicles> =
+        RefCell::new(crate::test_kit::TestVehicles::new());
 }
 extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
     STATION_COMMANDS.get()
@@ -281,10 +282,6 @@ extern "C" fn company() -> *const crate::company::Services {
 }
 extern "C" fn owner() -> u8 {
     OWNER.base()
-}
-/// `Vehicle::Iterate(from)` over the test's vehicles, in ID order.
-extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
-    VEHICLES.with_borrow(|all| all.iter().copied().find(|v| v.index().base() >= from))
 }
 fn drain() -> Vec<String> {
     LOG.with_borrow_mut(std::mem::take)
@@ -774,13 +771,13 @@ const SERVICE: DepotCommandFlags = DepotCommandFlags::from_element(DepotCommandF
 const HALT: OrderDepotActionFlags = OrderDepotActionFlags::from_element(OrderDepotActionFlag::Halt);
 /// The tables of a depot order without airports, stations or a depot to find.
 fn depot_tables() -> &'static VehicleServices {
+    crate::company_func::set_current_company(OWNER);
     let companies = TestCompanies::new().leak();
     companies.add(OWNER, |_| {});
     let identity = companies.identity(&tt::COMPANY_IDENTITY);
     let shared = bind_company(
         identity,
         &Shared {
-            current_company: owner,
             local_company: owner,
             map: crate::map_func::fixture::statics(),
             station_pool: tt::NO_STATIONS,
@@ -991,7 +988,7 @@ fn a_new_year_reports_the_losses_and_moves_the_profits() {
                 vehicle_income_warn: WARN.as_ptr(),
                 ..crate::settings_type::SettingAddresses::NULL
             }),
-            vehicle_next,
+            vehicle_pool: VEHICLES.with_borrow(crate::test_kit::TestVehicles::slot),
             ..tt::SHARED
         },
     );
@@ -1026,7 +1023,10 @@ fn a_new_year_reports_the_losses_and_moves_the_profits() {
         // Not a primary vehicle: nothing of it changes.
         let shadow = vehicle(VehicleType::VEH_EFFECT, VehicleID::from_base(4));
         shadow.set_profit_this_year(-9);
-        VEHICLES.set([vehicles.clone(), vec![shadow]].concat());
+        VEHICLES.with_borrow_mut(|all| {
+            all.clear();
+            vehicles.iter().chain([&shadow]).for_each(|&v| all.put(v));
+        });
         let recording = Recording::start();
         economy_vehicles_yearly(vs);
         drop(recording);
@@ -1061,6 +1061,5 @@ fn a_new_year_reports_the_losses_and_moves_the_profits() {
         }
         assert_eq!(shadow.profit_this_year(), -9);
     }
-    VEHICLES.take();
     assert_eq!(crate::services_assert::failure_count(), 0);
 }

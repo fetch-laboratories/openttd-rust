@@ -186,7 +186,7 @@ struct OrderList : OrderListPool::PoolItem<&_orderlist_pool> {
 	RustPoolRecord<OrderListPool, OrderList, OpenTTDOrderListRecord, &openttd_rust_order_list_delete> record; ///< The members and orders, Rust's record.
 
 	/** Default constructor producing an invalid order list. */
-	OrderList() : record(_orderlist_pool, this->index.base(), this, openttd_rust_order_list_new()) {}
+	OrderList() : record(_orderlist_pool, this->index.base(), this, openttd_rust_order_list_new(this->index.base())) {}
 
 	/**
 	 * Create an order list with the given order chain for the given vehicle.

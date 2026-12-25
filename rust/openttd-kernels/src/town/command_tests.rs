@@ -21,7 +21,7 @@ use super::*;
 use crate::base_station_base as stations;
 use crate::cargo_registry::TestCargoRegistry;
 use crate::cargotype::CargoSpec;
-use crate::economy_type::{ExpensesType, Price};
+use crate::economy_type::ExpensesType;
 use crate::map_func::fixture::TestMap;
 use crate::news_func::testing as news;
 use crate::random_func::testing::GAME;
@@ -43,9 +43,7 @@ pub(super) const CENTRE: TileIndex = TileIndex::from_base(32 * 64 + 32);
 
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
-    pub(super) static CURRENT: Cell<u8> = const { Cell::new(0) };
     static LOCAL: Cell<bool> = const { Cell::new(true) };
-    pub(super) static EDITOR: Cell<bool> = const { Cell::new(false) };
     /// Whether every landscape clearance fails.
     pub(super) static CLEAR_FAILS: Cell<bool> = const { Cell::new(false) };
     static COMMANDS: Cell<*const CommandServices> = const { Cell::new(ptr::null()) };
@@ -56,17 +54,12 @@ thread_local! {
     static LANDSCAPE: Cell<*const crate::landscape_cmd::LandscapeServices> =
         const { Cell::new(ptr::null()) };
 }
-extern "C" fn current_company() -> u8 {
-    CURRENT.get()
-}
-extern "C" fn set_current_company(company: u8) {
-    CURRENT.set(company);
-}
-extern "C" fn local_company() -> bool {
-    LOCAL.get()
-}
-extern "C" fn editor() -> bool {
-    EDITOR.get()
+extern "C" fn local_company() -> u8 {
+    if LOCAL.get() {
+        current_company().base()
+    } else {
+        CompanyID::COMPANY_SPECTATOR.base()
+    }
 }
 extern "C" fn company_identity() -> *const crate::company_identity::Services {
     IDENTITY.get()
@@ -79,14 +72,6 @@ extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTa
 }
 extern "C" fn commands() -> *const CommandServices {
     COMMANDS.get()
-}
-extern "C" fn exchange_company(company: u32) -> u32 {
-    u32::from(CURRENT.replace(company.to_le_bytes()[0]))
-}
-extern "C" fn exchange_generating(generating: bool) -> bool {
-    let previous = crate::genworld::generating();
-    crate::genworld::set_generating(generating);
-    previous
 }
 /// `cost.AddCost(ret)` of a landscape clearance.
 extern "C" fn clearance_cost(cost: *mut CommandCost, ret: *mut CommandCost) {
@@ -116,7 +101,7 @@ impl Fixture {
     /// The tables, with `stations` as the station pool.
     #[expect(unsafe_code, reason = "copies the deletion fixture's leaked tables")]
     pub(super) fn new(stations: &TestStations) -> Self {
-        CURRENT.set(COMPANY.base());
+        set_current_company(COMPANY);
         LOCAL.set(true);
         let economy = &settings_game().economy;
         for on in [
@@ -127,7 +112,7 @@ impl Fixture {
         ] {
             on.set(true);
         }
-        EDITOR.set(false);
+        crate::session::set_game_mode(GameMode::GM_NORMAL);
         CLEAR_FAILS.set(false);
         let companies = TestCompanies::new().leak();
         for id in [COMPANY, RIVAL] {
@@ -148,8 +133,8 @@ impl Fixture {
         settings.construction.build_on_slopes.set(true);
         settings.game_creation.town_name.set(0);
         let map = TestMap::new(6, 6).with_shared(|s| {
-            s.current_company = current_company;
             s.company_identity = company_identity;
+            s.local_company = local_company;
             s.station_pool = stations.slot();
             s.mark_dirty = noop1;
             s.water_services = water_services;
@@ -160,7 +145,6 @@ impl Fixture {
         });
         let shared: &'static Services = leak(*map.shared());
         let finance = leak(crate::company::FinanceServices {
-            set_current_company,
             pool: companies.slot(),
             ..tables::FINANCE
         });
@@ -188,8 +172,6 @@ impl Fixture {
         }));
         let growth = leak(Leaves {
             shared,
-            environment: crate::services::EnvironmentServices { editor },
-            exchange_company,
             update_virt: noop1,
             houses: leak(house::HouseServices {
                 commands: command,
@@ -226,8 +208,6 @@ impl Fixture {
             cost: &FAKE_COMMAND_COSTS,
             command,
             commands,
-            exchange_generating,
-            assert_random_context: noop0,
             ..*founding
         });
         let commands = leak(CommandServices {
@@ -235,7 +215,6 @@ impl Fixture {
             objects,
             subsidies: base.subsidies,
             invalidate_view: noop1,
-            local_company,
             remove_town_sign: noop1,
             assertions: true,
         });
@@ -421,7 +400,7 @@ fn deity_commands_check_and_store_as_the_original() {
     ] {
         assert_eq!(refused, cmd_error());
     }
-    CURRENT.set(CompanyID::OWNER_DEITY.base());
+    set_current_company(CompanyID::OWNER_DEITY);
     for refused in [
         goal(dead, mail, 1),
         goal(TOWN, food, 1),
@@ -442,11 +421,11 @@ fn deity_commands_check_and_store_as_the_original() {
     let done = RecordedCost::default();
     assert_eq!(expand(TOWN, buildings), done);
     // The scenario editor expands a town for any company.
-    CURRENT.set(COMPANY.base());
-    EDITOR.set(true);
+    set_current_company(COMPANY);
+    crate::session::set_game_mode(GameMode::GM_EDITOR);
     assert_eq!(expand(TOWN, buildings), done);
-    EDITOR.set(false);
-    CURRENT.set(CompanyID::OWNER_DEITY.base());
+    crate::session::set_game_mode(GameMode::GM_NORMAL);
+    set_current_company(CompanyID::OWNER_DEITY);
 
     assert_eq!(goal(TOWN, mail, u32::MAX), done);
     assert_eq!(
@@ -553,10 +532,10 @@ fn affordable_actions_follow_the_original() {
     assert_eq!(fixture.mask(RIVAL), 0x7F);
     fixture.with_town(|t| (t.exclusivity, t.exclusive_counter) = (COMPANY, 12));
     assert_eq!(fixture.mask(RIVAL), 0x3F);
-    CURRENT.set(RIVAL.base());
+    set_current_company(RIVAL);
     assert_eq!(fixture.mask(RIVAL), 0xBF);
     fixture.with_town(|t| t.ratings[1] = 799);
-    CURRENT.set(COMPANY.base());
+    set_current_company(COMPANY);
     assert_eq!(fixture.mask(RIVAL), 0xBF);
     fixture.with_town(|t| {
         (t.exclusivity, t.exclusive_counter) = (CompanyID::Invalid, 0);
@@ -633,7 +612,7 @@ fn a_statue_takes_the_last_tile_of_the_search() {
         }
     );
     assert_eq!((GAME.taken(), fixture.with_town(statues).base()), (1, 1));
-    assert_eq!(CURRENT.get(), COMPANY.base());
+    assert_eq!(current_company().base(), COMPANY.base());
     let world = crate::map_func::World::new(fixture.shared);
     assert_eq!(
         (world.kind(last), world.owner(last)),

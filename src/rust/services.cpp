@@ -11,7 +11,6 @@
 #include "command_post_ffi.h"
 #include "environment_services.h"
 #include "services_ffi.h"
-#include "environment_table.h"
 #include "shared_services_table.h"
 #include "pbs_ffi.h"
 #include "movement_ffi.h"
@@ -53,8 +52,6 @@
 #include "../viewport_func.h"
 #include "../depot_map.h"
 #include "../bridge.h"
-#include "../currency.h"
-#include "../language.h"
 #include "../road_func.h"
 #include "../road_internal.h"
 #include "../spriteloader/sprite_file_type.hpp"
@@ -98,27 +95,10 @@
 ScopeResolver *ResolverObject::GetScope(VarSpriteGroupScope scope, uint8_t relative) { return RustResolverBaseScope(this, scope, relative); }
 
 
-extern "C" uint64_t openttd_orders_tick_counter() noexcept
-{
-	return TimerGameTick::counter;
-}
-
-const OpenTTDEnvironmentServices &GetRustEnvironmentServices() noexcept
-{
-	static const OpenTTDEnvironmentServices services{.editor = OpenTTDEditor};
-	return services;
-}
-
 static SnowLine *CreateSnowLine() noexcept { return new SnowLine(); }
 static void DestroySnowLine(SnowLine *record) noexcept { delete record; }
 
 
-void OpenTTDAssertTownGenerationContext() noexcept { assert(_game_mode == GM_EDITOR || _generating_world); }
-
-
-
-
-static bool SharedRecession() noexcept { return EconomyIsInRecession(); }
 
 /** Stateless STL permutation primitive; storage and tree control flow belong to Rust. */
 static size_t RustKdtreePartition(OpenTTDKdtreeKey *keys, size_t count) noexcept
@@ -156,11 +136,9 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.type_availability = []() noexcept { return &GetRustTypeAvailabilityServices(); },
 	.water_services = []() noexcept { return &GetRustWaterGroundServices(); },
 	/* Companies. */
-	.current_company = RustCurrentCompanyID,
 	.local_company = RustLocalCompanyID,
 	.set_local_company_id = [](uint8_t company) noexcept { _local_company = CompanyID(company); },
 	/* Game state and settings, read as values. */
-	.recession = SharedRecession,
 	.revision = []() noexcept {
 		static const OpenTTDRevision revision{
 			.newgrf_version = _openttd_newgrf_version,
@@ -170,26 +148,13 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 		};
 		return &revision;
 	},
-	.tick_counter = openttd_orders_tick_counter,
 	/* Map reads and writes. */
 	.apply_foundation = RustApplyFoundation,
-	/* Stations and waypoints. */
+	/* Pools. */
 	.station_pool = &_station_pool.descriptor,
-	/* Vehicles. */
-	.vehicle_next = RustNextVehicle,
+	.vehicle_pool = &_vehicle_pool.descriptor,
 	/* NewGRF files and callbacks. */
-	.currency_spec_code_clear = [](size_t index) noexcept { _currency_specs[index].code.clear(); },
-	.currency_spec_set_name = [](size_t index, StringID name) noexcept { _currency_specs[index].name = name; },
-	.currency_spec_set_prefix = [](size_t index, const uint8_t *data, size_t size) noexcept { _currency_specs[index].prefix.assign(reinterpret_cast<const char *>(data), size); },
-	.currency_spec_set_rate = [](size_t index, uint16_t rate) noexcept { _currency_specs[index].rate = rate; },
-	.currency_spec_set_separator = [](size_t index, const uint8_t *data, size_t size) noexcept { _currency_specs[index].separator.assign(reinterpret_cast<const char *>(data), size); },
-	.currency_spec_set_suffix = [](size_t index, const uint8_t *data, size_t size) noexcept { _currency_specs[index].suffix.assign(reinterpret_cast<const char *>(data), size); },
-	.currency_spec_set_symbol_pos = [](size_t index, uint8_t symbol_pos) noexcept { _currency_specs[index].symbol_pos = symbol_pos; },
-	.currency_spec_set_to_euro = [](size_t index, int32_t to_euro) noexcept { _currency_specs[index].to_euro = TimerGameCalendar::Year{to_euro}; },
 	.get_error_message_from_location_callback_result = [](OpenTTDCommandCost *out, uint16_t cb_res, const int32_t *textstack, size_t textstack_len, const GRFFile *grffile, StringID default_error) noexcept { *reinterpret_cast<CommandCost *>(out) = GetErrorMessageFromLocationCallbackResult(cb_res, {textstack, textstack_len}, grffile, default_error); },
-	.get_language = [](uint8_t newgrflangid) noexcept { return GetLanguage(newgrflangid); },
-	.language_metadata_get_case_index = [](const LanguageMetadata *lang, const uint8_t *data, size_t size) noexcept { return lang->GetCaseIndex({reinterpret_cast<const char *>(data), size}); },
-	.language_metadata_get_gender_index = [](const LanguageMetadata *lang, const uint8_t *data, size_t size) noexcept { return lang->GetGenderIndex({reinterpret_cast<const char *>(data), size}); },
 	.sort_cargo_specs = SortCargoSpecs,
 	.sound_data_assign = [](SoundEntry *target, const SoundEntry *source) noexcept { target->data = source->data; },
 	.sound_entries_construct = [](SoundEntry *first, size_t count) noexcept { std::uninitialized_value_construct_n(first, count); },
@@ -223,6 +188,11 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 #	error "The Rust archive's native-assert feature must match this game's assert policy"
 #endif
 
+/* Rust calls ICU (cargo feature icu-i18n) where this game does. */
+#if defined(WITH_ICU_I18N) != defined(OPENTTD_RUST_ICU_I18N)
+#	error "The Rust archive's icu-i18n feature must match this game's WITH_ICU_I18N"
+#endif
+
 /* Game entries also bind the canonical fatal slot; tool-only links keep assertion binding. */
 [[maybe_unused]] static const bool _rust_invariants_bound = (openttd_rust_assert_bind(RustAssertFailed, &_rust_shared_services), true);
 
@@ -237,12 +207,10 @@ const OpenTTDSharedServices &GetRustSharedServices() noexcept
 #include "abi-visit-OpenTTDPbsServices.hpp"
 #include "abi-visit-OpenTTDScheduleServices.hpp"
 #include "abi-visit-OpenTTDLiveGraphServices.hpp"
-#include "abi-visit-OpenTTDEnvironmentServices.hpp"
 extern bool CheckAbi_command_services();
 bool CheckAbi_services()
 {
 	return AbiServicesComplete(GetPbsServices()) && AbiServicesComplete(GetRustLiveGraphServices()) &&
-		AbiServicesComplete(GetRustEnvironmentServices()) &&
 		AbiServicesComplete(GetRustSharedServices()) &&
 		AbiServicesComplete(GetRustSharedServices().snow_line_support) &&
 		AbiServicesComplete(LinkGraphSchedule::services) &&

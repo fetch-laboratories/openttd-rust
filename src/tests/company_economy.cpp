@@ -86,7 +86,6 @@ TEST_CASE("Company identity - process-wide colour alias")
  * use; they are not an oracle for ordinary financial calculations. */
 static std::array<Company *, 3> fixture_companies;
 static bool fixture_networking, fixture_server;
-static uint8_t fixture_current;
 static std::vector<std::string> fixture_trace;
 static OpenTTDCompanyFinanceServices fixture_finance;
 static OpenTTDCompanyServices fixture_services;
@@ -99,8 +98,6 @@ static OpenTTDNetworkTcpServices fixture_network_tcp;
 static OpenTTDNetworkGameSocket fixture_network_socket;
 static OpenTTDCompanyServices fixture_network_company;
 static OpenTTDCompanyIdentityServices fixture_identity;
-static uint8_t FixtureCurrent() noexcept { return fixture_current; }
-static void FixtureSetCurrent(uint8_t id) noexcept { fixture_current = id; }
 static bool FixtureNetworking() noexcept { return fixture_networking; }
 static bool FixtureServer() noexcept { return fixture_server; }
 static uint8_t FixtureLocal() noexcept { return 0; }
@@ -115,15 +112,14 @@ static void FixtureAdminUpdate(OpenTTDCompany *c) noexcept { fixture_trace.push_
 static void FixtureTimeout(uint32_t ticks) noexcept { fixture_trace.push_back(fmt::format("timeout {}", ticks)); }
 static void FixtureReset(bool networking, bool server)
 {
-	fixture_networking = networking; fixture_server = server; fixture_current = 18; fixture_trace.clear();
+	fixture_networking = networking; fixture_server = server; fixture_trace.clear();
 	fixture_finance = GetRustCompanyFinanceServices();
-	fixture_finance.set_current_company = FixtureSetCurrent;
 	fixture_finance.networking = FixtureNetworking;
 	fixture_finance.invalidate_company_windows = FixtureNoop;
 	fixture_services = GetRustCompanyServices();
 	fixture_services.finance = &fixture_finance;
 	fixture_services.network_server = FixtureServer;
-	fixture_shared = GetRustSharedServices(); fixture_shared.local_company = FixtureLocal; fixture_shared.current_company = FixtureCurrent;
+	fixture_shared = GetRustSharedServices(); fixture_shared.local_company = FixtureLocal;
 	fixture_services.shared = &fixture_shared;
 	fixture_post = GetRustCommandPostServices();
 	fixture_shared.command_post = []() noexcept -> const OpenTTDCommandPostServices & { return fixture_post; };
@@ -219,6 +215,7 @@ TEST_CASE("Company economy - session loop posts each competitor through its call
 TEST_CASE("Company economy - server bankrupt deletion posts")
 {
 	FixtureReset(true, true);
+	AutoRestoreBackup<CompanyID> current(_current_company, OWNER_DEITY);
 	auto *economy = new (openttd_rust_economy_state()) Economy{}; economy->max_loan = 300000; economy->fluct = 100;
 	REQUIRE(Company::GetNumItems() == 0);
 	for (uint8_t i = 0; i < fixture_companies.size(); i++) fixture_companies[i] = new (CompanyID(i)) Company();
@@ -234,7 +231,7 @@ TEST_CASE("Company economy - server bankrupt deletion posts")
 	AutoRestoreBackup<bool> fluctuating(_settings_game.difficulty.economy, false);
 	const OpenTTDClockCompany clock{.services = &fixture_services};
 	openttd_rust_clock_economy_month(&clock, nullptr);
-	CHECK(fixture_current == 18);
+	CHECK(_current_company == OWNER_DEITY);
 	CHECK(fixture_trace == std::vector<std::string>{"post 1", "post 2"});
 	for (uint32_t i : {1U, 2U}) CHECK(fixture_companies[i] != nullptr);
 	for (auto &p : fixture_companies) delete std::exchange(p, nullptr);

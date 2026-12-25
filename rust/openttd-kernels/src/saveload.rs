@@ -16,6 +16,7 @@
 //! exception of a native filter, chunk or object handler, or container or table
 //! operation is caught by its named native frame, which keeps the exception and returns
 //! failure; Rust returns [`SL_STATUS_NATIVE`] and the facade rethrows it.
+//! Game strings that do not compile return [`SL_STATUS_EXCEPTION`], for which the facade throws.
 //! `SlError` may reenter the codec through `SlNullPointers` from either point, so no
 //! borrow of the codec is held across a native call.
 
@@ -904,6 +905,9 @@ pub(crate) const SL_STATUS_OK: OpenTTDRustSaveLoadStatus = 0;
 pub(crate) const SL_STATUS_CORRUPT: OpenTTDRustSaveLoadStatus = 1;
 /// A native frame caught an exception and keeps it for the facade to rethrow.
 pub(crate) const SL_STATUS_NATIVE: OpenTTDRustSaveLoadStatus = 2;
+/// Rust code ended the operation where the original throws a plain `std::exception` past the
+/// codec, without `SlError`: no message is set and no pointer cleared.
+pub(crate) const SL_STATUS_EXCEPTION: OpenTTDRustSaveLoadStatus = 3;
 
 pub(crate) type Status = Result<(), OpenTTDRustSaveLoadStatus>;
 
@@ -1998,7 +2002,7 @@ fn reference_to_int(
         SLRefType::REF_ORDERLIST => {
             usize::from(
                 crate::orders::OrderListRef::of(obj.cast_mut().cast())
-                    .index(order_sl::orders(services))
+                    .index()
                     .base(),
             ) + 1
         }
@@ -2705,31 +2709,6 @@ pub unsafe extern "C" fn openttd_rust_saveload_copy(
 ) -> OpenTTDRustSaveLoadStatus {
     // SAFETY: The caller's contract.
     status(unsafe { copy(services, object, length, conv) })
-}
-
-/// `SlSetStructListLength`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_saveload_set_struct_list_length(
-    services: &OpenTTDSaveLoadServices,
-    length: usize,
-) {
-    set_struct_list_length(services, length);
-}
-
-/// `SlGetStructListLength`.
-///
-/// # Safety
-/// `length` is writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_saveload_get_struct_list_length(
-    services: &OpenTTDSaveLoadServices,
-    limit: usize,
-    length: *mut usize,
-) -> OpenTTDRustSaveLoadStatus {
-    status(get_struct_list_length(services, limit).map(|v| {
-        // SAFETY: The caller's contract.
-        unsafe { *length = v }
-    }))
 }
 
 /// `SlSetArrayIndex`.

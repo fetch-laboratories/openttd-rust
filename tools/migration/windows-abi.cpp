@@ -11,6 +11,7 @@
 #include "blitter/base.hpp"
 #include "cargopacket.h"
 #include "company_base.h"
+#include "company_func.h"
 #include "company_manager_face.h"
 #include "economy_base.h"
 #include "roadstop_base.h"
@@ -20,6 +21,9 @@
 #include "misc/history_type.hpp"
 #include "table/strings.h"
 #include "cargotype.h"
+#include "currency.h"
+#include "language.h"
+#include "stringfilter_type.h"
 #include "rust/abi_ffi.h"
 #include "rust/auth_ffi.h"
 #include "rust/alternating_ffi.h"
@@ -147,9 +151,8 @@ static void Calls()
 		OpenTTDSharedServices shared{}; OpenTTDTownLeaves leaves{}; OpenTTDCommandCostServices costs{}; OpenTTDTownFoundingServices founding{};
 		leaves.shared = &shared; founding.shared = &shared; founding.growth = &leaves; founding.cost = &costs;
 		costs.error = [](OpenTTDCommandCost *cost, uint32_t error) noexcept { *reinterpret_cast<uint32_t *>(cost) = error; };
-		leaves.environment.editor = []() noexcept { return false; };
 		shared.utf8_length = [](const uint8_t *data, size_t size) noexcept -> size_t { CHECK(size == 1 && *data == 'x'); return size; };
-		shared.current_company = []() noexcept -> uint8_t { return UINT8_MAX; };
+		_current_company = CompanyID::Invalid();
 		_settings_game.game_creation.town_name = 0; _settings_game.economy.found_town = TF_CUSTOM_LAYOUT;
 		/* TileXY(32, 32) on a 64x64 map is 32 tiles from every edge. */
 		const OpenTTDFixtureMap map{6, 64 * 64};

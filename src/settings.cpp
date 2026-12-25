@@ -610,11 +610,11 @@ void StringSettingDesc::MakeValueValid(std::string &str) const
  */
 void StringSettingDesc::Write(const void *object, std::string_view str) const
 {
-	void *ptr = GetVariableAddress(object, this->save);
+	void *address = GetVariableAddress(object, this->save);
 	if (this->save.cmd == SL_RUSTSTR) {
-		RustBytesAssign(*reinterpret_cast<RustVector<uint8_t> *>(ptr), str);
+		RustBytesAssign(*static_cast<RustVector<uint8_t> *>(address), str);
 	} else {
-		reinterpret_cast<std::string *>(ptr)->assign(str);
+		static_cast<std::string *>(address)->assign(str);
 	}
 }
 
@@ -625,9 +625,9 @@ void StringSettingDesc::Write(const void *object, std::string_view str) const
  */
 std::string_view StringSettingDesc::Read(const void *object) const
 {
-	const void *ptr = GetVariableAddress(object, this->save);
-	if (this->save.cmd == SL_RUSTSTR) return RustBytesView(*reinterpret_cast<const RustVector<uint8_t> *>(ptr));
-	return *reinterpret_cast<const std::string *>(ptr);
+	const void *address = GetVariableAddress(object, this->save);
+	if (this->save.cmd == SL_RUSTSTR) return RustBytesView(*static_cast<const RustVector<uint8_t> *>(address));
+	return *static_cast<const std::string *>(address);
 }
 
 /**

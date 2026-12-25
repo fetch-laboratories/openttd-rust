@@ -17,6 +17,7 @@
 use crate::base_station_base::{self, BaseStation, Station};
 use crate::cargo_type::is_valid_cargo_type;
 use crate::command_type::DoCommandFlag;
+use crate::company_func::current_company;
 use crate::depot_base::{DepotRef, iterate_depots};
 use crate::direction_func::{
     change_dir, diag_dir_to_dir, dir_difference, dir_to_diag_dir, is_valid_diag_direction,
@@ -588,7 +589,7 @@ fn check_ship_stay_in_depot(t: &Tables<'_>, v: Ship) -> bool {
     }
 
     /* Check if we should wait here for unbunching. */
-    if crate::vehicle::is_waiting_for_unbunching(v.v, t.vs.orders(), || v.is_in_depot()) {
+    if crate::vehicle::is_waiting_for_unbunching(v.v, || v.is_in_depot()) {
         return true;
     }
 
@@ -636,7 +637,7 @@ fn check_ship_stay_in_depot(t: &Tables<'_>, v: Ship) -> bool {
     );
 
     maintenance::vehicle_service_in_depot(v.v, t.vs);
-    crate::orders::leave_unbunching_depot(v.v, t.vs.orders());
+    crate::orders::leave_unbunching_depot(v.v);
     (t.vs.play_leave_station_sound)(v.v);
     invalidate_window_data(
         WindowClass::WC_VEHICLE_DEPOT,
@@ -1088,7 +1089,7 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
                             /* We got within 3 tiles of our target buoy, so let's skip to our
                              * next order */
                             crate::witness::hit(crate::witness::SHIP_BUOY);
-                            crate::orders::update_vehicle_timetable(v.v, true, t.vs.orders());
+                            crate::orders::update_vehicle_timetable(v.v, true);
                             crate::orders::increment_real_order_index(v.v, t.vs.orders());
                             crate::orders::make_dummy(v.v);
                         } else if v.v.current_order().is_type(OrderType::OT_GOTO_DEPOT)
@@ -1299,7 +1300,7 @@ pub(crate) unsafe fn cmd_build_ship(
         let tables = Tables::new(refit.ship, base.shared);
         crate::witness::hit(crate::witness::SHIP_BUILD);
 
-        let company = crate::company_type::CompanyID::from_base((base.shared.current_company)());
+        let company = current_company();
         v.v.set_owner(company);
         v.v.set_tile(tile);
         let x = (tables.map().tile_x(tile) * TILE_SIZE + TILE_SIZE / 2) as i32;

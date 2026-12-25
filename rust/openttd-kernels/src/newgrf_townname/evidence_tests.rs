@@ -127,7 +127,7 @@ fn hex(bytes: &[u8]) -> String {
     })
 }
 
-/// The loader's table. The shared, text and engine tables it points at are leaked for the
+/// The loader's table. The shared and engine tables it points at are leaked for the
 /// test process, so none lies inside the fixture that `load_all` borrows mutably.
 struct Fixture {
     loading: LoadingServices,
@@ -138,16 +138,14 @@ struct Fixture {
 impl Fixture {
     fn new() -> Box<Self> {
         let shared: &'static crate::services::Services = Box::leak(Box::new(SHARED));
-        let text: &'static crate::newgrf_text::Services =
-            Box::leak(Box::new(crate::newgrf_text::test_services()));
-        let engine = Box::leak(Box::new(crate::engine_loading::TEST_TABLE));
+        crate::language::testing::install(2, 2);
+        let engine = Box::leak(Box::new(crate::engine_loading::Services::TEST_TABLE));
         engine.shared = shared;
         let mut f = Box::new(Self {
             loading: TEST_TABLE,
             configs: Vec::new(),
         });
         f.loading.engine = engine;
-        f.loading.text = text;
         f
     }
     /// One file's actions in order; a read failure ends the file, as the loader's error frame.

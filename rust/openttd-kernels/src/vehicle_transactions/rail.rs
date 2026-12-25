@@ -8,7 +8,7 @@ use super::{CommonServices, TransactionServices, build, construct, refit};
 use crate::cargo_type::is_valid_cargo_type;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
-use crate::company_type::CompanyID;
+use crate::company_func::current_company;
 use crate::direction_type::DiagDirection;
 use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::engine::Lifecycle;
@@ -48,10 +48,14 @@ use std::ptr;
 /// A nullable canonical record.
 type R = *mut VehicleRecord;
 
-#[repr(C)]
-pub struct Services {
-    pub company_dirty: extern "C" fn(),
-    pub depot_changed: extern "C" fn(u32),
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The native window calls of the rail vehicle commands.
+    "OpenTTDRailConstructionServices" ["rail_construction"] => pub struct Services {
+        /// `InvalidateWindowData(WC_VEHICLE_DEPOT, tile)` and
+        /// `InvalidateWindowClassesData(WC_TRAINS_LIST, 0)`.
+        pub depot_changed: extern "C" fn(u32),
+    }
 }
 
 use crate::economy_type::ExpensesType;
@@ -92,10 +96,6 @@ impl Ctx {
     /// `new Train()`.
     fn new_train(self) -> VehicleRef {
         (self.c.vehicles.new_vehicle)(VehicleType::VEH_TRAIN)
-    }
-    /// `_current_company`.
-    fn current_company(self) -> CompanyID {
-        CompanyID::from_base((self.t.shared.current_company)())
     }
     fn subtype(self, v: R) -> u8 {
         read_field!(v, subtype)
@@ -330,7 +330,7 @@ unsafe fn cmd_build_rail_wagon(
         new.set_z_pos(crate::movement::get_slope_pixel_z(
             x.t.shared, x_pos, y_pos, true,
         ));
-        new.set_owner(x.current_company());
+        new.set_owner(current_company());
         train.set_track(TrackBits::TRACK_BIT_DEPOT);
         new.set_vehstatus(
             VehStates::from_element(VehState::Hidden)
@@ -526,7 +526,7 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
         v = new.0.as_ptr();
         new.set_direction(crate::direction_func::diag_dir_to_dir(dir));
         new.set_tile(tile);
-        let company = x.current_company();
+        let company = current_company();
         new.set_owner(company);
         new.set_x_pos(x_pos);
         new.set_y_pos(y_pos);
@@ -1216,7 +1216,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
         delete_newgrf_inspect_window(GrfSpecFeature::GSF_TRAINS, id.base());
         set_window_dirty(
             WindowClass::WC_COMPANY,
-            WindowNumber::from(CompanyID::from_base((x.t.shared.current_company)())),
+            WindowNumber::from(current_company()),
         );
         if !src_head.is_null() && x.is_front(src_head) {
             /* Cases #?b: Transfer order, unit number and other stuff
@@ -1242,7 +1242,10 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
             Ctx::vref(src),
             crate::group_type::GroupID::DEFAULT_GROUP,
         );
-        (s.company_dirty)();
+        set_window_dirty(
+            WindowClass::WC_COMPANY,
+            WindowNumber::from(current_company()),
+        );
     }
     /* Handle 'new engine' part of cases #1b, #2b, #3b, #4b and #5 in NormaliseTrainHead. */
     normalise_train_head(x, src_head);
@@ -1346,7 +1349,7 @@ pub(crate) unsafe fn cmd_sell_rail_wagon(
         restore_train_backup(x, &original);
         return (cost.error)(out, error.base());
     }
-    if crate::vehicle_base::orders(first).is_null() && (x.c.orders.list_can_allocate_item)() == 0 {
+    if crate::vehicle_base::orders(first).is_null() && !x.c.orders.can_allocate_list() {
         /* Restore the train we had. */
         restore_train_backup(x, &original);
         return (cost.error)(out, STR_ERROR_NO_MORE_SPACE_FOR_ORDERS.base());
@@ -1416,13 +1419,6 @@ pub unsafe extern "C" fn openttd_rust_train_move(
             },
         );
     }
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDRailConstructionServices" ["probe"] => Services {
-        company_dirty, depot_changed,
-    };
 }
 
 #[cfg(test)]

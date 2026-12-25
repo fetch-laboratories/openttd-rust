@@ -246,7 +246,6 @@ fn an_industry_is_named_by_its_substitute() {
 const NO_GROUND: crate::tile_loop::GroundServices = crate::tile_loop::GroundServices {
     road_command: std::ptr::null(),
     water: std::ptr::null(),
-    editor: false,
 };
 /// One visit of [`TILE`] by the tile loop of its type, in the temperate climate, whose loops
 /// make no draw of their own here; `callback` is the batch's `AmbientSoundCallback` flag.

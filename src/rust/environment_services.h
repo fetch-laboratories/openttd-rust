@@ -12,7 +12,6 @@
 #include "../debug.h"
 #include "../network/network.h"
 #include "../town.h"
-#include <utility>
 #include "../map_func.h"
 #include "../openttd.h"
 #include "../progress.h"
@@ -27,9 +26,5 @@ inline bool RustNetworkDedicated() noexcept { return _network_dedicated; }
 inline bool RustNetworkAvailable() noexcept { return _network_available; }
 inline bool RustExitGame() noexcept { return _exit_game; }
 inline void RustSetExitGame() noexcept { _exit_game = true; }
-inline void RustSetTickCounter(uint64_t counter) noexcept { TimerGameTick::counter = counter; }
 inline bool RustHasModalProgress() noexcept { return HasModalProgress(); }
-inline bool OpenTTDEditor() noexcept { return _game_mode == GM_EDITOR; }
-inline bool OpenTTDExchangeGeneratingWorld(bool value) noexcept { return std::exchange(_generating_world, value); }
-void OpenTTDAssertTownGenerationContext() noexcept;
 #endif /* RUST_ENVIRONMENT_SERVICES_H */
