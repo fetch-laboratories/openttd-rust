@@ -20,6 +20,18 @@ FORWARDED = re.compile(r"&?\s*(?:\w+::)*\w*Services\(\)(?:\s*(?:\.|->)\s*\w+)+",
 NOEXCEPT = re.compile(r"\b(\w+)\s*\([^;{}]*?\)\s*(?:const\s*)?noexcept\b")
 
 
+def noexcept_names(source: str) -> set[str]:
+    """The names NOEXCEPT finds. A match holds no `;`, `{` or `}`, so only the
+    stretches between them that say `noexcept` are searched: over a whole file
+    the pattern tried every call."""
+    return {
+        name
+        for part in re.split(r"[;{}]", source)
+        if "noexcept" in part
+        for name in NOEXCEPT.findall(part)
+    }
+
+
 def tables(source: str) -> Iterator[tuple[int, list[str]]]:
     """Top-level entries of every braced initializer, keyed by its opening brace."""
     stack: list[tuple[int, list[str], int]] = []
@@ -43,9 +55,7 @@ def violations(files: dict[str, str]) -> set[str]:
         if path.startswith("src/") and not path.startswith("src/tests/")
     }
     # A commented-out declaration only widens the callee set; lexing is the slow part.
-    functions = {
-        name for text in production.values() for name in NOEXCEPT.findall(text)
-    }
+    functions = {name for text in production.values() for name in noexcept_names(text)}
     masked = {
         path: re.sub(r"(?m)^[ \t]*#.*$", "", without_comments(text, path, True))
         for path, text in production.items()

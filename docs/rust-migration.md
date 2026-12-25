@@ -41,7 +41,7 @@ Via `python3 tools/migration.py <cmd>` unless noted:
 
 ### Quick cleanup checks
 
-[Quick](ci.md#jobs-and-profiles) runs Cargo checks and these gates via `python3 tools/preflight.py` (`--help`: `--fast`, `--step`, `--list`, `--stale-build`, early stop on Rust failure, two build slots). Preserve original casts/control flow (no checked conversions for faithful truncations).
+[Quick](ci.md#jobs-and-profiles) runs Cargo checks and these gates via `python3 tools/preflight.py` (`--help`: `--fast`, `--step`, `--list`, `--stale-build`, early stop on a failure of the Rust checks or, before a slot is asked for, of the gates of a few seconds, two build slots). Preserve original casts/control flow (no checked conversions for faithful truncations).
 
 | Tool (`tools/...`) | Fails on (`--base-ref origin/rust-migration` where taken) |
 | --- | --- |
@@ -75,7 +75,7 @@ Length/nesting/complexity are unmeasured. Use `--write` on failing ratchets or `
 
 ## Compiler cache
 
-Cache outputs only when keys cover all inputs; never cache tests. Worktrees share `.local/reference/openttd`, `.local/build-reference`, `.local/compiler-cache/`; use a fresh build dir after configure-env changes. Preflight's probe step (`tools/compile-check.py`) runs its compiles, never its links, through a cache of its own (role `check`) and prints the hits and misses; its key also covers the names of every header the compile could include, so a new shadowing header compiles again. When a change removes an `#include` from a header under `src/`, the step also compiles the sources behind the Dedicated CI job's options with those options (#1357). C++ tables for Rust live in narrow `src/rust/*_table.h` headers ([porting](porting.md#boundary)).
+Cache outputs only when keys cover all inputs; never cache tests. Worktrees share `.local/reference/openttd`, `.local/build-reference`, `.local/compiler-cache/`; use a fresh build dir after configure-env changes. Preflight's probe step (`tools/compile-check.py`) runs its compiles, never its links, through a cache of its own (role `check`) and prints the hits and misses; its key also covers each header the compile could include whose name another header shares, so a new shadowing header compiles again and any other new file does not (#1452). When a change removes an `#include` from a header under `src/`, the step also compiles the sources behind the Dedicated CI job's options with those options (#1357). C++ tables for Rust live in narrow `src/rust/*_table.h` headers ([porting](porting.md#boundary)).
 
 Real `.local/` dirs live on the SSD: write no `/mnt/storage` paths and do not rebuild `root-profile-*`.
 
@@ -108,6 +108,6 @@ Quick runs all except `port-metrics.py`; baselines only shrink.
 | `orphan-exports.py` | Unused exports/declarations/functions (`--help`). |
 | `port-metrics.py` | Line counts/retirement (`.local/growth-inputs` cache). |
 
-`growth-ratchet.py` and `code-standards-inventory.py --compare` keep what they read from a commit's tree in `.local/commit-results` for every worktree (`commit_cache.py`): a changed commit, tool source or parser version is read again.
+`growth-ratchet.py` and `code-standards-inventory.py` (except `--gate`) keep what they read from a commit's tree in `.local/commit-results` for every worktree (`commit_cache.py`): a changed commit, tool source or parser version is read again. The inventory also keeps what it parsed from each file there, so a new commit parses only the files it changed.
 
 No checker catches copied header helpers/constants. Report `rust_code` vs `rust_text` separately; line metrics never claim behavioral completion.

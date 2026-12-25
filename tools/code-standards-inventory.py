@@ -58,6 +58,8 @@ need it.
 """
 
 import argparse
+import atexit
+import hashlib
 import importlib
 import importlib.util
 import io
@@ -73,9 +75,10 @@ from dataclasses import asdict, dataclass, field
 from functools import cache, partial
 from pathlib import Path, PurePosixPath
 from types import ModuleType
-from typing import Any, Protocol, TypeVar
+from typing import Any, Protocol, TypeGuard, TypeVar
 
 import commit_cache
+import result_store
 import stacked_base
 import vcs
 
@@ -186,16 +189,54 @@ class Function:
 Result = TypeVar("Result")
 
 
+SCRIPTS = ("code-standards-inventory.py", "generate-abi.py")
+PARSER_PACKAGES = ("tree-sitter", "tree-sitter-rust", "tree-sitter-cpp")
+
+
 def kept(revision: str, name: str, compute: Callable[[str], Result]) -> Result:
     """compute(revision), stored under its commit where main() enables that: what
     this script reads from a whole tree, whichever files are measured (#1371)."""
     return commit_cache.result(
         revision,
-        ("code-standards-inventory.py", "generate-abi.py"),
-        ("tree-sitter", "tree-sitter-rust", "tree-sitter-cpp"),
+        SCRIPTS,
+        PARSER_PACKAGES,
         compute,
         name,
     )
+
+
+# What this script and its parsers read from one file, for every commit that holds it.
+FILES: result_store.Store[Any] | None = None
+
+
+def keep_file_results() -> None:
+    """Keep per-file results from this call until exit. A new commit changes few
+    files, and a commit's own results (kept) are read from all of them."""
+    global FILES
+    commit_cache.enable()
+    if commit_cache.FOLDER is None or FILES is not None:
+        return
+    # The name covers the scripts and parsers, as a commit result's does.
+    name = f"files-{commit_cache.tool_key(SCRIPTS, PARSER_PACKAGES)}.sqlite"
+    FILES = result_store.Store(commit_cache.FOLDER / name, anything)
+    atexit.register(FILES.close)
+
+
+def anything(value: object) -> TypeGuard[Any]:
+    return value is not None
+
+
+def per_file(
+    kind: str, path: str, data: bytes, compute: Callable[[], Result]
+) -> Result:
+    """compute(), which reads only the path and data, as JSON gives it back."""
+    if FILES is None:
+        return json.loads(json.dumps(compute()))
+    key = hashlib.sha256(json.dumps([kind, path]).encode() + data).hexdigest()
+    if (value := FILES.get(key)) is None:
+        value = json.loads(json.dumps(compute()))
+        FILES.put(key, value)
+    return value
 
 
 def archive(revision: str, *paths: str) -> dict[str, bytes]:
@@ -210,9 +251,13 @@ def archive(revision: str, *paths: str) -> dict[str, bytes]:
 
 
 def walk(node: Node) -> Iterator[Node]:
-    yield node
-    for child in node.children:
-        yield from walk(child)
+    """Every node, each before its children. A stack, since a generator a level
+    passed each node up through all of them."""
+    waiting = [node]
+    while waiting:
+        node = waiting.pop()
+        yield node
+        waiting += reversed(node.children)
 
 
 def text(node: Node | None, data: bytes) -> str:
@@ -550,15 +595,40 @@ def comment_pairs(
         function
         for path, data in sorted(candidate.items())
         if is_crate_source(path) and path not in (tests or ())
-        for function in functions(path, data, "rust", tests=False)
+        for function in file_functions(path, data, "rust")
     ]
     facades = [
         function
         for path, data in sorted(candidate.items())
         if cpp_source(path) and b"openttd_rust_" in data
-        for function in functions(path, data, "cpp")
+        for function in file_functions(path, data, "cpp")
     ]
     return Matcher(rust, original_functions(baseline), facades).pairs()
+
+
+def file_functions(path: str, data: bytes, language: str) -> list[Function]:
+    """functions() of one file without its Rust test functions."""
+    return restored(
+        per_file(
+            f"{language} functions",
+            path,
+            data,
+            lambda: [
+                asdict(function)
+                for function in functions(path, data, language, language == "cpp")
+            ],
+        )
+    )
+
+
+def restored(rows: list[dict[str, Any]]) -> list[Function]:
+    """Functions from their stored form."""
+    found = []
+    for row in rows:
+        values: dict[str, Any] = {**row}
+        values["remarks"] = [Remark(**remark) for remark in row["remarks"]]
+        found.append(Function(**values))
+    return found
 
 
 def original_functions(baseline: str) -> list[Function]:
@@ -573,9 +643,7 @@ def original_functions(baseline: str) -> list[Function]:
             for function in functions(path, data, "cpp")
         ],
     )
-    for row in rows:
-        row["remarks"] = [Remark(**remark) for remark in row["remarks"]]
-    return [Function(**row) for row in rows]
+    return restored(rows)
 
 
 def baseline_commit(revision: str) -> str:
@@ -762,6 +830,12 @@ def declared_modules(path: str, source: str) -> tuple[bool, set[str], set[str]]:
     return whole, tests, others
 
 
+def module_lists(path: str, source: str) -> tuple[bool, list[str], list[str]]:
+    """declared_modules() in a form that JSON keeps."""
+    whole, tests, others = declared_modules(path, source)
+    return whole, sorted(tests), sorted(others)
+
+
 def test_modules(rust: dict[str, str]) -> set[str]:
     """Paths of the test files: those a test `mod name;` declares (`#[cfg(test)]`
     or `in_test`'s other rules, read from the syntax tree), those `in_test`'s path
@@ -769,9 +843,11 @@ def test_modules(rust: dict[str, str]) -> set[str]:
     found: set[str] = set()
     children: dict[str, set[str]] = {}
     for path, source in rust.items():
-        whole, tests, others = declared_modules(path, source)
-        found |= tests | ({path} if whole else set())
-        children[path] = others
+        whole, tests, others = per_file(
+            "modules", path, source.encode(), partial(module_lists, path, source)
+        )
+        found |= {*tests, *([path] if whole else [])}
+        children[path] = set(others)
     pending = list(found)
     while pending:
         for child in children.get(pending.pop(), set()) - found:
@@ -1376,23 +1452,42 @@ def services(rust: dict[str, str], tests: set[str]) -> Services:
     found = Services()
     for path, source in sorted(rust.items()):
         data = source.encode()
-        root = PARSERS["rust"].parse(data).root_node
-        for node in captures(QUERIES["service field"], root).get("field", []):
-            kind = text(node.child_by_field_name("type"), data)
-            if SERVICE.search(kind):
-                name = text(node.child_by_field_name("name"), data)
-                found.signatures[name].add(" ".join(kind.split()))
-                found.tables[name] += 1
-        for name, kind, _, _ in service_table_fields(root, data):
-            if SERVICE.search(kind):
-                found.signatures[name].add(" ".join(kind.split()))
-                found.tables[name] += 1
-        if path in tests:
-            continue
-        for node in captures(QUERIES["service call"], root).get("field", []):
-            if not in_test(node, data, path):
-                found.calls[text(node, data)].append((path, node.start_point[0] + 1))
+        fields, calls = per_file(
+            "services", path, data, partial(file_services, path, data)
+        )
+        for name, kind in fields:
+            found.signatures[name].add(kind)
+            found.tables[name] += 1
+        for name, line in calls if path not in tests else []:
+            found.calls[name].append((path, line))
     return found
+
+
+def file_services(
+    path: str, data: bytes
+) -> tuple[list[tuple[str, str]], list[tuple[str, int]]]:
+    """One file's service fields with their types, and the calls of any field
+    outside its test code with their lines."""
+    root = PARSERS["rust"].parse(data).root_node
+    declared = [
+        (
+            text(node.child_by_field_name("name"), data),
+            text(node.child_by_field_name("type"), data),
+        )
+        for node in captures(QUERIES["service field"], root).get("field", [])
+    ]
+    declared += [(name, kind) for name, kind, _, _ in service_table_fields(root, data)]
+    fields = [
+        (name, " ".join(kind.split()))
+        for name, kind in declared
+        if SERVICE.search(kind)
+    ]
+    calls = [
+        (text(node, data), node.start_point[0] + 1)
+        for node in captures(QUERIES["service call"], root).get("field", [])
+        if not in_test(node, data, path)
+    ]
+    return fields, calls
 
 
 def one_call_services(found: Services, paths: set[str]) -> list[Site]:
@@ -1719,7 +1814,16 @@ def tree_comments(revision: str, tests: set[str]) -> dict[str, Any]:
         """The comments of a candidate file; none where the file is retired."""
         data = files.get(path, b"")
         language = "rust" if path.endswith(".rs") else "cpp"
-        return remarks(PARSERS[language].parse(data).root_node, data)
+        rows = per_file(
+            "remarks",
+            path,
+            data,
+            lambda: [
+                asdict(remark)
+                for remark in remarks(PARSERS[language].parse(data).root_node, data)
+            ],
+        )
+        return [Remark(**row) for row in rows]
 
     @cache
     def crate_words() -> str:
@@ -1902,17 +2006,30 @@ def unsafe_macros(rust: dict[str, str]) -> frozenset[str]:
     token. A name that also has a definition without one, or that a `use ... as
     NAME` gives another item, is left out: a call is not resolved to its
     definition, so where another callee is possible it keeps its candidate row."""
-    unsafe, other = set(), set()
-    for source in rust.values():
+    unsafe: set[str] = set()
+    other: set[str] = set()
+    for path, source in rust.items():
         data = source.encode()
-        for node in walk(PARSERS["rust"].parse(data).root_node):
-            if node.type == "macro_definition":
-                name = text(node.child_by_field_name("name"), data)
-                found = any(inner.type == "unsafe" for inner in walk(node))
-                (unsafe if found else other).add(name)
-            elif node.type == "use_as_clause":
-                other.add(text(node.child_by_field_name("alias"), data))
+        named = per_file("macros", path, data, partial(file_macros, data))
+        unsafe.update(named[0])
+        other.update(named[1])
     return frozenset(unsafe - other)
+
+
+def file_macros(data: bytes) -> tuple[list[str], list[str]]:
+    """One file's macro names whose definition holds an `unsafe` token, and its
+    other macros' names with the aliases its `use` items give."""
+    unsafe: list[str] = []
+    other: list[str] = []
+    for node in walk(PARSERS["rust"].parse(data).root_node):
+        if node.type == "macro_definition":
+            found = any(inner.type == "unsafe" for inner in walk(node))
+            (unsafe if found else other).append(
+                text(node.child_by_field_name("name"), data)
+            )
+        elif node.type == "use_as_clause":
+            other.append(text(node.child_by_field_name("alias"), data))
+    return unsafe, other
 
 
 def needs_unsafe(node: Node, data: bytes, macros: frozenset[str]) -> bool:
@@ -2120,8 +2237,9 @@ def main() -> int:
     if args.gate:
         return gate(args.gate, args.head)
     if args.compare:
-        commit_cache.enable()
+        keep_file_results()
         return compare(args.compare, args.head, files)
+    keep_file_results()
     tree = rust_sources(args.head)
     if unknown := set(files) - set(tree):
         sys.exit(f"not a Rust source at {args.head}: {', '.join(sorted(unknown))}")

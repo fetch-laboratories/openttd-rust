@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from argparse import Namespace
 from dataclasses import replace
@@ -70,14 +71,21 @@ class RetrospectiveTests(unittest.TestCase):
             f"commits/{'a' * 40}/statuses?per_page=100": [status],
             "pulls/1/files?per_page=100": [{"filename": "tools/shared.py"}],
         }
+        # Breaks unless all five reads are in flight at the same time.
+        reads = threading.Barrier(5, timeout=10)
+
+        def listed(_repo: str, path: str) -> list[dict[str, Any]]:
+            reads.wait()
+            return arrays[path]
+
+        def passed(_repo: str, _head: str) -> str:
+            reads.wait()
+            return status["target_url"]
+
         with (
             mock.patch.object(facts.ci, "api", side_effect=[pull, tip, pull, tip]),
-            mock.patch.object(
-                facts, "pages", side_effect=lambda repo, path: arrays[path]
-            ),
-            mock.patch.object(
-                facts.ci, "passed_run", return_value=status["target_url"]
-            ),
+            mock.patch.object(facts, "pages", side_effect=listed),
+            mock.patch.object(facts.ci, "passed_run", side_effect=passed),
         ):
             result = facts.collect_pull("owner/repo", 1)
         self.assertEqual(result.head, "a" * 40)
@@ -116,6 +124,29 @@ class RetrospectiveTests(unittest.TestCase):
             ):
                 changed = facts.collect_pull("owner/repo", 1)
             self.assertFalse(changed.stable_snapshot)
+
+    def test_readiness_reads_prs_together_and_reports_them_in_order(self) -> None:
+        later_done = threading.Event()
+
+        def collect(_repo: str, number: int) -> facts.PullFacts:
+            if number == 2:
+                self.assertTrue(later_done.wait(10), "PR 1 waited for PR 2")
+            else:
+                later_done.set()
+            return self.pull(number)
+
+        argv = ["retrospective.py", "readiness", "--repo", "owner/repo", "2", "1", "2"]
+        with (
+            mock.patch.object(sys, "argv", argv),
+            mock.patch.object(facts, "collect_pull", side_effect=collect),
+            contextlib.redirect_stdout(io.StringIO()) as output,
+        ):
+            facts.main()
+        result = json.loads(output.getvalue())
+        self.assertEqual([pull["number"] for pull in result["pulls"]], [2, 1])
+        self.assertEqual(
+            result["overlaps"], [{"prs": [2, 1], "files": ["tools/shared.py"]}]
+        )
 
     def test_stocktake_invokes_one_metric_for_both_endpoints(self) -> None:
         first = {

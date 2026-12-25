@@ -378,6 +378,9 @@ def _macro_bodies(
     uncommented: str | None = None,
 ) -> Iterator[str]:
     """Each item-level braced macro invocation's body, comments blanked, strings kept."""
+    # Few sources invoke it, and following every bracket of the others is slow (#1452).
+    if "layouts!" not in source:
+        return
     if code is None or uncommented is None:
         uncommented, code = mask_source(source)
     modules = {match.end() - 1 for match in INLINE_MOD.finditer(code)}
@@ -411,6 +414,8 @@ def layout_bodies(
 
 def _service_table_spans(text: str, code: str) -> Iterator[tuple[str, str]]:
     """Each item-level `service_table!` invocation's `(text, code)` body pair."""
+    if "service_table!" not in code:
+        return
     modules = {match.end() - 1 for match in INLINE_MOD.finditer(code)}
     opaque: list[bool] = []
     skip_until = 0

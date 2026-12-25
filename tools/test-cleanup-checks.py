@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Seed independent cleanup gate failures, including relocations and constant data."""
 
+import argparse
 import contextlib
 import importlib
 import importlib.util
@@ -2435,6 +2436,41 @@ class ExemptUnsafeCodeTests(unittest.TestCase):
                     self.assertEqual(status, 1, shown)
                     self.assertIn("new suppression:", shown)
 
+    def test_attribute_scopes_name_the_next_item_past_comments(self) -> None:
+        text = """#![allow(dead_code)]
+#[first]
+// between
+#[second] /* and */ #[third]
+fn one() { #[inner] let x = 1; }
+mod outer {
+    impl Trait for Kind {
+        #[cfg(test)]
+        #[method]
+        fn go(&self) {}
+        #[trailing]
+    }
+    struct Named { #[field] a: u8 }
+}
+make! { #[inside_a_macro] fn hidden() {} }
+"""
+        found = POLICY.attribute_scopes("rust/a.rs", text)
+        lines = text.splitlines()
+        self.assertEqual(
+            {
+                lines[row][column:].split("]")[0]: at
+                for (row, column), at in found.items()
+            },
+            {
+                "#[first": "fn one",
+                "#[second": "fn one",
+                "#[third": "fn one",
+                "#[inner": "module",
+                "#[cfg(test)": "mod outer > impl Trait for Kind > fn go",
+                "#[method": "mod outer > impl Trait for Kind > fn go",
+                "#[field": "mod outer > struct Named > field a",
+            },
+        )
+
     def test_changed_exempt_unsafe_reports_branch_edits_only(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -2743,32 +2779,75 @@ class OrdinaryRustTests(unittest.TestCase):
                 header + "cause\n  --> b.rs\n",
             )
 
+    def rust_checks(self) -> dict[str, list[str]]:
+        """Each command `migration.py rust-checks` runs, by step name."""
+        import migration
+
+        ran: dict[str, list[str]] = {}
+
+        def run(
+            name: str, command: Sequence[str | Path], cwd: Path = migration.ROOT
+        ) -> Path:
+            ran[name] = [str(part) for part in command]
+            return cwd
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            execution = migration.Execution(
+                args=argparse.Namespace(),
+                simulate_args=[],
+                report={},
+                evidence=root,
+                builds={},
+                cache_executable=None,
+                instruction_mode=False,
+                run=run,
+                select_role=lambda role: {},
+                choose_jobs=lambda: None,
+            )
+            with patch.object(migration, "COMMON_LOCAL", root):
+                migration.command_rust_checks(execution)
+        return ran
+
     def test_four_rust_checks_fail_on_distinct_seeded_violations(self) -> None:
         import migration
 
         env = migration.environment()
         env["RUSTUP_TOOLCHAIN"] = "1.99.0"
+        commands = self.rust_checks()
+        # Clippy checks the test targets; compiling them here too only repeats it.
+        self.assertNotIn("--all-targets", commands["rust-check"])
         cases = [
-            (["fmt", "--all", "--", "--check"], "pub fn x( )->i32{1}\n", "Diff in"),
+            ("rust-fmt", "pub fn x( )->i32{1}\n", "Diff in"),
             (
-                ["check", "--workspace", "--all-targets", "--locked"],
+                "rust-check",
                 "pub fn x() { missing(); }\n",
                 "cannot find function `missing`",
             ),
             (
-                migration.clippy_command()[1:],
+                "rust-check",
+                '#[cfg(not(feature = "native-test-support"))]\npub fn x() { missing(); }\n',
+                "cannot find function `missing`",
+            ),
+            (
+                "rust-clippy",
                 "pub fn x() -> bool { true == true }\n",
                 "equal expressions",
             ),
             (
-                migration.clippy_command()[1:],
+                "rust-clippy",
                 '#[cfg(feature = "native-test-support")]\npub fn x() -> u8 { "x" }\n',
                 "mismatched types",
             ),
             (
-                ["test", "--workspace", "--locked"],
+                "rust-tests",
                 '#[test]\nfn failure() { panic!("seeded"); }\n',
                 "seeded",
+            ),
+            (
+                "rust-tests",
+                '#[cfg(not(feature = "native-test-support"))]\n#[test]\nfn failure() { missing(); }\n',
+                "cannot find function `missing`",
             ),
         ]
         with tempfile.TemporaryDirectory() as directory:
@@ -2786,12 +2865,12 @@ class OrdinaryRustTests(unittest.TestCase):
                 capture_output=True,
             )
             self.assertEqual(lock.returncode, 0, lock.stderr.decode())
-            for command, source, expected in cases:
+            for name, source, expected in cases:
                 (root / "src/lib.rs").write_text(source)
                 result = subprocess.run(
-                    ["cargo", *command], cwd=root, env=env, capture_output=True
+                    commands[name], cwd=root, env=env, capture_output=True
                 )
-                self.assertNotEqual(result.returncode, 0, command)
+                self.assertNotEqual(result.returncode, 0, name)
                 self.assertIn(expected, (result.stdout + result.stderr).decode())
             (root / "migration/lints").mkdir(parents=True)
             (root / "migration/lints/clippy.toml").write_text(

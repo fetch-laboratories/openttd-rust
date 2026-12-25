@@ -161,6 +161,53 @@ class CompileCheckCacheTests(unittest.TestCase):
                 (self.root / shadow).unlink()
                 self.assertEqual(self.compile(), (0, "hit"))
 
+    def test_a_file_with_a_name_of_its_own_leaves_the_entry_in_place(self) -> None:
+        # A port adds and deletes such files in most PRs; none can be read here.
+        self.assertEqual(self.compile(), (0, "miss"))
+        self.write("src/rust/owned_table.h", "#error unread\n")
+        self.write("tools/console.cpp", "#error unread\n")
+        self.assertEqual(self.compile(), (0, "hit"))
+        (self.root / "src/rust/owned_table.h").unlink()
+        self.assertEqual(self.compile(), (0, "hit"))
+
+    def test_a_new_header_shadowing_the_systems_is_compiled(self) -> None:
+        self.write("tools/fixture.cpp", "#include <stdlib.h>\nint used = abs(1);\n")
+        self.assertEqual(self.compile(), (0, "miss"))
+        self.assertEqual(self.compile(), (0, "hit"))
+        self.write("src/stdlib.h", "inline int other = 1;\n")
+        self.assertNotEqual(self.compile()[0], 0)
+
+    def test_a_new_header_shadowing_the_references_is_compiled(self) -> None:
+        reference = self.root / ".local/reference/openttd"
+        self.enterContext(patch.object(probe, "REFERENCE", reference))
+        self.write(".local/reference/openttd/src/pinned.h", "inline int value = 1;\n")
+        self.write("tools/fixture.cpp", '#include "pinned.h"\nint used = value;\n')
+        command = ["g++", "-Isrc", f"-I{reference}/src", "-fsyntax-only"]
+
+        def run() -> int:
+            argv, env = probe.cached(
+                [*command, "tools/fixture.cpp"], self.env, self.root
+            )
+            return subprocess.run(
+                argv, cwd=self.root, env=env, capture_output=True
+            ).returncode
+
+        self.assertEqual((run(), run()), (0, 0))
+        self.assertIn("direct_cache_hit", self.log.read_text().splitlines())
+        self.write("src/pinned.h", "inline int other = 1;\n")
+        self.assertNotEqual(run(), 0)
+
+    def test_a_header_a_compile_asked_for_and_missed_is_compiled(self) -> None:
+        # As tools/simulation/sprite-group-fixture.hpp asks for the original's.
+        self.write(
+            "tools/fixture.cpp",
+            '#if __has_include("late.h")\n#include "late.h"\n#endif\nint used;\n',
+        )
+        self.assertEqual(self.compile(), (0, "miss"))
+        self.assertEqual(self.compile(), (0, "hit"))
+        self.write("src/late.h", "#error read\n")
+        self.assertNotEqual(self.compile()[0], 0)
+
     def test_a_header_shadowing_across_trees_is_compiled(self) -> None:
         # As src/tests/ reaches tools/simulation/: no option or source names it.
         self.write("src/tests/fixture.cpp", '#include "../../tools/sim/shared.h"\n')

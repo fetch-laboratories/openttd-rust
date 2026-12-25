@@ -55,6 +55,11 @@ foo = { workspace = true }
 """
 
 
+def ends(combos: list[tuple[str, ...]]) -> list[tuple[str, ...]]:
+    """What a local run checks of the combinations: no feature, and all of them."""
+    return [combos[0], combos[-1]]
+
+
 class CheckRustWorkspaceTests(unittest.TestCase):
     def test_valid_workspace_passes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -302,7 +307,7 @@ class CheckRustWorkspaceTests(unittest.TestCase):
                 'pub fn f() { let _ = foo::bar(); }\n#[cfg(feature = "alpha")]\npub fn g() {}\n',
                 encoding="utf-8",
             )
-            self.assertEqual(record_checks(base), [expected_combos])
+            self.assertEqual(record_checks(base), [ends(expected_combos)])
 
             # Untracked file with a feature gate triggers locally.
             lib_rs.write_text("pub fn f() { let _ = foo::bar(); }\n", encoding="utf-8")
@@ -310,19 +315,19 @@ class CheckRustWorkspaceTests(unittest.TestCase):
             extra_rs.write_text(
                 '#[cfg(feature = "beta")]\npub fn h() {}\n', encoding="utf-8"
             )
-            self.assertEqual(record_checks(base), [expected_combos])
+            self.assertEqual(record_checks(base), [ends(expected_combos)])
             extra_rs.unlink()
 
             # Manifest edit triggers locally.
             manifest = root / "rust/demo/Cargo.toml"
             manifest.write_text(member_with_features + "# comment\n", encoding="utf-8")
-            self.assertEqual(record_checks(base), [expected_combos])
+            self.assertEqual(record_checks(base), [ends(expected_combos)])
             manifest.write_text(member_with_features, encoding="utf-8")
 
             # build.rs edit triggers locally.
             build_rs = root / "rust/demo/build.rs"
             build_rs.write_text("fn main() { /* edited */ }\n", encoding="utf-8")
-            self.assertEqual(record_checks(base), [expected_combos])
+            self.assertEqual(record_checks(base), [ends(expected_combos)])
             build_rs.write_text("fn main() {}\n", encoding="utf-8")
 
             # Unresolvable base ref fails closed and runs the checks.
@@ -421,18 +426,18 @@ class CheckRustWorkspaceTests(unittest.TestCase):
                 lib_initial.replace("plain() {}", "plain() { let _ = 1; }"),
                 encoding="utf-8",
             )
-            self.assertEqual(record_checks(), [expected_combos])
+            self.assertEqual(record_checks(), [ends(expected_combos)])
             lib_rs.write_text(lib_initial, encoding="utf-8")
 
             # Editing a module file declared behind cfg(feature = "...") triggers checks.
             gated_rs = root / "rust/demo/src/gated.rs"
             gated_rs.write_text("pub fn inside() -> u32 { 2 }\n", encoding="utf-8")
-            self.assertEqual(record_checks(), [expected_combos])
+            self.assertEqual(record_checks(), [ends(expected_combos)])
             gated_rs.write_text(gated_initial, encoding="utf-8")
 
             # Removing the last feature gate in a file still triggers checks via the diff.
             lib_rs.write_text("pub fn f() { let _ = foo::bar(); }\n", encoding="utf-8")
-            self.assertEqual(record_checks(), [expected_combos])
+            self.assertEqual(record_checks(), [ends(expected_combos)])
 
     def test_reverse_dependency_change_invalidates_dependent_crate_features(
         self,
@@ -545,7 +550,7 @@ openttd-core = { workspace = true }
                     MODULE.check_all(root, feature_powerset=True, base_ref=base),
                     [],
                 )
-            self.assertEqual(recorded, [("openttd-kernels", expected_combos)])
+            self.assertEqual(recorded, [("openttd-kernels", ends(expected_combos))])
 
 
 if __name__ == "__main__":

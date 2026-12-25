@@ -502,7 +502,7 @@ def diagnosed(
     command: list[str],
     entry: dict[str, str],
     env: dict[str, str] | None,
-    listings: dict[Path, list[str]] | None,
+    listings: dict[Path, probe.Listing] | None,
 ) -> tuple[bool, list[str]]:
     """Whether one syntax-only compile passed, and its diagnostics."""
     directory = Path(entry["directory"])
@@ -535,7 +535,7 @@ def dedicated(
     entry: dict[str, str],
     fresh: Path,
     env: dict[str, str],
-    listings: dict[Path, list[str]],
+    listings: dict[Path, probe.Listing],
 ) -> list[str]:
     """The errors of one build compile with the Dedicated job's options, by the
     build's own compiler; a compile that passes with warnings has none."""
@@ -554,7 +554,7 @@ def dedicated_pass(fresh: Path, env: dict[str, str]) -> bool:
     env = env | {"CCACHE_STATSLOG": str(statistics)}
     started = time.monotonic()
     entries = dedicated_sources()
-    listings: dict[Path, list[str]] = {}
+    listings: dict[Path, probe.Listing] = {}
     with ThreadPoolExecutor(workers()) as pool:
         results = list(
             pool.map(lambda entry: dedicated(entry, fresh, env, listings), entries)
@@ -575,7 +575,7 @@ def clang(
     fresh: Path,
     touched: set[Path],
     env: dict[str, str] | None = None,
-    listings: dict[Path, list[str]] | None = None,
+    listings: dict[Path, probe.Listing] | None = None,
 ) -> list[str] | None:
     """Clang's diagnostics for one build compile, or None when it reads no touched file."""
     argv = probe.compile_only(shlex.split(entry["command"]), str(fresh)) or []
@@ -604,7 +604,7 @@ def clang_pass(
         if Path(entry["file"]).resolve().is_relative_to(ROOT / "tools")
         or Path(entry["file"]).resolve().is_relative_to(ROOT / "src/tests")
     ]
-    listings: dict[Path, list[str]] = {}
+    listings: dict[Path, probe.Listing] = {}
     with ThreadPoolExecutor(workers()) as pool:
         results = list(
             pool.map(lambda entry: clang(entry, fresh, touched, env, listings), fork)
@@ -654,7 +654,7 @@ def _run_jobs(
         return run(name, command, linked if adapter_job(name) else env)
 
     # Every comparison has written its generated files by now.
-    listings: dict[Path, list[str]] = {}
+    listings: dict[Path, probe.Listing] = {}
 
     def execute_queued(
         job: tuple[str, list[str], str | None, Path],
