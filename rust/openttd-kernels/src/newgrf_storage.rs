@@ -311,12 +311,13 @@ impl PersistentStorageRef {
         }
 
         let this = self.0.as_ptr();
-        // SAFETY (each access): the handle's contract; each ends before the next.
+        // SAFETY: the handle's contract; the load ends here.
         let has_backup = || unsafe { (*this).prev_storage.is_some() };
         /* We do not have made a backup; lets do so */
         if are_changes_persistent() {
             native_assert!(!has_backup());
         } else if !has_backup() {
+            // SAFETY: the handle's contract; the copy and the store end here.
             unsafe { (*this).prev_storage = Some(Box::new((*this).storage)) };
 
             /* We only need to register ourselves when we made the backup
@@ -324,6 +325,7 @@ impl PersistentStorageRef {
             add_changed_persistent_storage(this);
         }
 
+        // SAFETY: the handle's contract; `pos` is in range.
         unsafe { (*this).storage[pos as usize] = value };
     }
 
