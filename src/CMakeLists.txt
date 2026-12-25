@@ -35,10 +35,6 @@ add_files(
 )
 
 add_files(
-    CONDITION ICU_i18n_FOUND AND HARFBUZZ_FOUND
-)
-
-add_files(
     screenshot_png.cpp
     CONDITION PNG_FOUND
 )
