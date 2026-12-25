@@ -19,6 +19,7 @@
 #include "table/strings.h"
 
 #include "rust/cargo_registry_ffi.h"
+#include "rust/strings_ffi.h"
 
 #include "safeguards.h"
 
@@ -90,42 +91,6 @@ std::span<uint8_t, NUM_CARGO> _sorted_cargo_types{openttd_rust_cargo_reverse(), 
 RustVector<const CargoSpec *> &_sorted_cargo_specs = openttd_rust_cargo_spec_lists()->sorted_cargo_specs;
 std::span<const CargoSpec *> &_sorted_standard_cargo_specs = openttd_rust_cargo_spec_lists()->sorted_standard_cargo_specs; ///< Standard cargo specifications sorted alphabetically by name.
 
-/** Sort cargo specifications by their name. */
-static bool CargoSpecNameSorter(const CargoSpec * const &a, const CargoSpec * const &b)
-{
-	std::string a_name = GetString(a->name);
-	std::string b_name = GetString(b->name);
-
-	int res = StrNaturalCompare(a_name, b_name); // Sort by name (natural sorting).
-
-	/* If the names are equal, sort by cargo bitnum. */
-	return (res != 0) ? res < 0 : (a->bitnum < b->bitnum);
-}
-
-/** Sort cargo specifications by their cargo class. */
-static bool CargoSpecClassSorter(const CargoSpec * const &a, const CargoSpec * const &b)
-{
-	int res = b->classes.Test(CargoClass::Passengers) - a->classes.Test(CargoClass::Passengers);
-	if (res == 0) {
-		res = b->classes.Test(CargoClass::Mail) - a->classes.Test(CargoClass::Mail);
-		if (res == 0) {
-			res = a->classes.Test(CargoClass::Special) - b->classes.Test(CargoClass::Special);
-			if (res == 0) {
-				return CargoSpecNameSorter(a, b);
-			}
-		}
-	}
-
-	return res < 0;
-}
-
-/** The sort of InitializeSortedCargoSpecs, for Rust. */
-void SortCargoSpecs(const CargoSpec **specs, size_t count) noexcept
-{
-	if (count == 0) return; // An empty Rust vector has no storage to form a range over.
-	std::sort(specs, specs + count, &CargoSpecClassSorter);
-}
-
 /** Initialize the list of sorted cargo specifications. */
 void InitializeSortedCargoSpecs()
 {
@@ -146,28 +111,7 @@ uint64_t CargoSpec::WeightOfNUnitsInTrain(uint32_t n) const
  */
 std::optional<std::string> BuildCargoAcceptanceString(const CargoArray &acceptance, StringID label)
 {
-	std::string_view list_separator = GetListSeparator();
-
-	std::stringstream line;
-
-	bool found = false;
-	for (const CargoSpec *cs : _sorted_cargo_specs) {
-		CargoType cargo_type = cs->Index();
-		if (acceptance[cargo_type] > 0) {
-			/* Add a comma between each item. */
-			if (found) line << list_separator;
-			found = true;
-
-			/* If the accepted value is less than 8, show it in 1/8:ths */
-			if (acceptance[cargo_type] < 8) {
-				line << GetString(STR_LAND_AREA_INFORMATION_CARGO_EIGHTS, acceptance[cargo_type], cs->name);
-			} else {
-				line << GetString(cs->name);
-			}
-		}
-	}
-
-	if (found) return GetString(label, line.str());
-
-	return std::nullopt;
+	std::string result;
+	if (openttd_rust_build_cargo_acceptance_string(acceptance, label, &result) == 0) return std::nullopt;
+	return result;
 }

@@ -1,10 +1,15 @@
-"""Language packs, collation, search, text cursor, filters and currencies (#1396).
+"""Language packs, collation, search, text cursor, filters, currencies and formatted
+strings (#1396).
 
 `cargo test` has no ICU and no other scenario prints an order, a search or a cursor
 position, so `strings-console.cpp`, linked into both games, calls the functions of
 `string_func.h`, `string_base.h`, `stringfilter_type.h`, `language.h` and `currency.h` in
 every language and prints what they give. Damaged packs beside the games' own show which
 files the list leaves out and which `ReadLanguagePack` refuses.
+
+No other scenario prints most formatted text either. The console formats every string of
+every language with parameters it learns from the types the formatter leaves in them, then
+crafted texts, numbers and units, and, in a saved game, the names of its objects.
 """
 
 import re
@@ -51,9 +56,50 @@ REQUIRED = {
     "new-year 2002 8 2 true": 1,
     "new-year 2001 8 8 false": 1,
     "news ": 1,
+    "text ": 14000,
+    "formatted zh_TW ": 70,
+    "cargoes ": 60,
+    "crafted ": 100,
+    "plural ": 15,
+    "number currency ": 92,
+    "number time ": 16,
+    "speed ": 40,
+    "cargo ": 30,
+    "generated ": 180,
+    "accepted ": 4,
     "complete": 1,
     **{f"refused {iso} true": 1 for iso in REFUSED},
 }
+
+
+# The objects whose names the saved game must show, in each language and before and after the
+# custom names.
+NAMED = (
+    "company",
+    "company-number",
+    "president",
+    "town",
+    "station",
+    "waypoint",
+    "vehicle",
+    "group",
+    "engine",
+    "industry",
+    "sign",
+    "depot",
+)
+REQUIRED_NAMES = {
+    "made others true true true true true": 1,
+    "complete": 1,
+    **{
+        f"name {iso}{custom}{cached} {kind} ": 1
+        for iso in ("en_GB", "pl_PL")
+        for custom in ("", "-custom")
+        for cached in ("", "-cached")
+        for kind in NAMED
+    },
+}
+SAVE = core.ROOT / "migration/saves/padhattan-ridge-2000.sav"
 
 
 def scenarios(_soak: bool) -> list[Scenario]:
@@ -133,12 +179,17 @@ def observations(run: Run) -> tuple[list[str], list[str]]:
     return lines, left_out
 
 
+def lacking(lines: list[str], required: dict[str, int]) -> list[str]:
+    """The starts of lines of which there are fewer than `required` says."""
+    count = Counter(
+        prefix for prefix in required for line in lines if line.startswith(prefix)
+    )
+    return [prefix for prefix, least in required.items() if count[prefix] < least]
+
+
 def blind_spots(lines: list[str], left_out: list[str]) -> list[str]:
     """What the original's observations lack."""
-    count = Counter(
-        prefix for prefix in REQUIRED for line in lines if line.startswith(prefix)
-    )
-    missing = [prefix for prefix, least in REQUIRED.items() if count[prefix] < least]
+    missing = lacking(lines, REQUIRED)
     missing += [
         name
         for name in UNREADABLE
@@ -172,4 +223,27 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
                 f"strings: the games differ: {core.first_difference(ours, theirs)}"
             )
     core.findings(result)["strings_lines"] = len(original[0])
+    core.findings(result)["strings_names"] = len(names(scenario, job, executables))
     return scenario
+
+
+def names(scenario: Scenario, job: core.Job, executables: dict[str, Path]) -> list[str]:
+    """The names of a saved game's objects, which both games must print alike."""
+    folder = job.out / scenario["name"] / "names"
+    source, _ = core.normalize(SAVE, folder / "normalized")
+    capture: Scenario = {
+        **scenario,
+        "kind": "save",
+        "save": str(source),
+        "ticks": 1,
+        "console": ["strings_scenario names"],
+    }
+    captures = job.capture_pair(capture, executables, folder)
+    original, port = (observations(captures[role])[0] for role in core.ROLES)
+    if missing := lacking(original, REQUIRED_NAMES):
+        raise RuntimeError(f"strings: the original did not name {missing}")
+    if original != port:
+        raise RuntimeError(
+            f"strings: the names differ: {core.first_difference(original, port)}"
+        )
+    return original

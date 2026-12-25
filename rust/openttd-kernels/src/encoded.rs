@@ -36,6 +36,9 @@ pub struct Descriptor {
     pub bytes: *const u8,
     /// Borrowed byte length, used only for tag 2.
     pub length: usize,
+    /// `StringParameter::type`: the control code to interpret this data with when it's the first
+    /// parameter, otherwise 0. Encoding does not read it.
+    pub r#type: u32,
     /// 0 empty, 1 unsigned integer, 2 arbitrary string bytes.
     pub kind: u8,
 }
@@ -144,10 +147,10 @@ impl Output {
         });
     }
 
-    fn get_encoded_string_with_args(
+    fn get_encoded_string_with_args<'t>(
         &mut self,
         id: StringID,
-        parameters: &[StringParameterData<'_>],
+        parameters: impl IntoIterator<Item = StringParameterData<'t>>,
         assertions: bool,
     ) {
         self.character(SCC_ENCODED_INTERNAL);
@@ -158,7 +161,7 @@ impl Output {
                 StringParameterData::Empty => {}
                 StringParameterData::Integer(value) => {
                     self.character(SCC_ENCODED_NUMERIC);
-                    self.number(*value);
+                    self.number(value);
                 }
                 StringParameterData::String(bytes) => {
                     if assertions {
@@ -187,9 +190,9 @@ impl Output {
 
 /// `GetEncodedStringWithArgs`: encode a string with its parameters, so it can
 /// be stored and decoded later without storing parameters separately.
-pub(super) fn get_encoded_string_with_args(
+pub(super) fn get_encoded_string_with_args<'t>(
     id: StringID,
-    parameters: &[StringParameterData<'_>],
+    parameters: impl IntoIterator<Item = StringParameterData<'t>>,
     assertions: bool,
 ) -> Output {
     let mut result = Output {
@@ -393,7 +396,7 @@ pub(super) fn replace_param<'a>(
     }
     parameters[index] = replacement;
     let id = StringID::from_base(id.value_bits as u32);
-    result.get_encoded_string_with_args(id, &parameters, string_assertions);
+    result.get_encoded_string_with_args(id, parameters, string_assertions);
     result
 }
 
@@ -403,6 +406,7 @@ crate::abi::layouts! {
         value,
         bytes,
         length,
+        r#type => type,
         kind,
     };
     "OpenTTDRustEncodedView" ["probe"] => View {
@@ -462,19 +466,17 @@ pub unsafe extern "C" fn openttd_rust_encoded_serialize(
     count: usize,
     string_assertions: u8,
 ) -> *mut std::ffi::c_void {
-    let parameters: Vec<_> = (0..count)
-        .map(|index| {
-            // SAFETY: The descriptor contract of this function. MSVC i686 can under-align a
-            // stack array, so no reference or slice is formed over the C++ storage: each
-            // descriptor is copied out with an unaligned read.
-            let descriptor = unsafe { descriptors.add(index).read_unaligned() };
-            // SAFETY: The descriptor contract of this function.
-            unsafe { encoded_parameter(&descriptor) }
-        })
-        .collect();
+    let parameters = (0..count).map(|index| {
+        // SAFETY: The descriptor contract of this function. MSVC i686 can under-align a
+        // stack array, so no reference or slice is formed over the C++ storage: each
+        // descriptor is copied out with an unaligned read.
+        let descriptor = unsafe { descriptors.add(index).read_unaligned() };
+        // SAFETY: The descriptor contract of this function.
+        unsafe { encoded_parameter(&descriptor) }
+    });
     Box::into_raw(Box::new(get_encoded_string_with_args(
         StringID::from_base(id),
-        &parameters,
+        parameters,
         string_assertions != 0,
     )))
     .cast()
@@ -1011,7 +1013,7 @@ mod tests {
                     let first = if mode == "public-replace" { 4 } else { 2 };
                     let parameters: Vec<_> = (first..words.len()).map(param).collect();
                     let encoded = self.copy(
-                        &get_encoded_string_with_args(id, &parameters, self.string()),
+                        &get_encoded_string_with_args(id, parameters, self.string()),
                         &[],
                     )?;
                     let (input, index, replacement) = match mode {

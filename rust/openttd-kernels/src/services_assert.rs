@@ -10,8 +10,9 @@
 //! is: [`asserting`] is the `native-assert` feature, which the build enables exactly where
 //! the game's C++ asserts.
 //!
-//! `SHARED` holds null or a process-lifetime shared table. The game reads it only for the
-//! `not_reached` and `bad_variant_access` slots. Rust unit tests also read [`asserting`]
+//! `SHARED` holds null or a process-lifetime shared table. The game reads it for the
+//! `not_reached` and `bad_variant_access` slots, and through [`shared`] where a string is
+//! formatted, whose callers have no table to pass. Rust unit tests also read [`asserting`]
 //! from its `map`, which there points to valid map statics with an initialized
 //! `assertions` flag at every read; a test that rebinds or writes those statics does so on
 //! the thread that reads them, or before any reader runs.
@@ -221,6 +222,14 @@ macro_rules! native_check {
     };
 }
 pub(crate) use native_check;
+
+/// The shared table, for a body that no table reaches as a parameter: string formatting.
+#[expect(unsafe_code, reason = "a reference to the bound shared table")]
+pub(crate) fn shared() -> &'static crate::services::Services {
+    let shared = SHARED.load(Ordering::Acquire);
+    // SAFETY: the module contract: a non-null `SHARED` is the process-lifetime shared table.
+    unsafe { shared.as_ref() }.expect("the game binds the shared table before main")
+}
 
 /// The canonical native `NOT_REACHED` operation, independent of assertion policy, reporting
 /// its caller's file and line.

@@ -194,17 +194,65 @@ impl<'a> StringConsumer<'a> {
         Some(decoded.codepoint)
     }
 
+    /// `Read(len)`: read the next `len` bytes, or all remaining ones where fewer are left; then
+    /// `log_error` takes the text of `StringConsumer::LogError`. A `len` of `npos`
+    /// (`usize::MAX`) reads all remaining bytes.
+    pub fn read_len(&mut self, len: usize, log_error: impl FnOnce(&str)) -> &'a [u8] {
+        if len != usize::MAX && len > self.src.len() {
+            log_error(&format!(
+                "Source buffer too short: {len} > {}",
+                self.src.len()
+            ));
+        }
+        self.read(len)
+    }
+
+    /// `ReadUint8`: read binary `uint8`, and advance the reader. Without enough data the value is
+    /// zero, and `log_error` takes the text of `StringConsumer::LogError`.
+    pub fn read_uint8(&mut self, log_error: impl FnOnce(&str)) -> u8 {
+        self.read_len(1, log_error).first().copied().unwrap_or(0)
+    }
+
+    /// `ReadUint16LE`: read binary `uint16` using little endian, and advance the reader, even if
+    /// not enough data was present; then the value is zero, and `log_error` takes the text of
+    /// `StringConsumer::LogError`.
+    pub fn read_uint16_le(&mut self, log_error: impl FnOnce(&str)) -> u16 {
+        match *self.read_len(2, log_error) {
+            [low, high] => u16::from_le_bytes([low, high]),
+            _ => 0,
+        }
+    }
+
     /// `ReadUtf8`: read a UTF-8 character, and advance the reader, even if no valid data was
     /// present; then the character is the default `?`. `log_error` takes the text of
     /// `StringConsumer::LogError`, at the end of the data.
     pub fn read_utf8(&mut self, log_error: impl FnOnce(&str)) -> u32 {
+        self.read_utf8_or(u32::from(b'?'), log_error)
+    }
+
+    /// `ReadUtf8(def)`: as [`Self::read_utf8`], with the default `def`.
+    pub fn read_utf8_or(&mut self, def: u32, log_error: impl FnOnce(&str)) -> u32 {
         self.try_read_utf8().unwrap_or_else(|| {
-            if self.src.is_empty() {
-                log_error("Source buffer too short: 1 > 0");
-            }
-            self.read(1); // advance at least one byte
-            u32::from(b'?')
+            self.read_len(1, log_error); // advance at least one byte
+            def
         })
+    }
+
+    /// `PeekUtf8If`: check whether the next UTF-8 char matches `c`.
+    #[must_use]
+    pub fn peek_utf8_if(&self, c: u32) -> bool {
+        let decoded = utf8::decode(self.src);
+        decoded.length > 0 && decoded.codepoint == c
+    }
+
+    /// `ReadUntilUtf8`: read data until the first occurrence of the UTF-8 char `c`, and advance
+    /// the reader. `sep` says whether to include/exclude `c` from the result, and/or skip it.
+    pub fn read_until_utf8(&mut self, c: u32, sep: SeparatorUsage) -> &'a [u8] {
+        let encoded = utf8::encode(c);
+        let lengths = until(self.src, &encoded.bytes[..encoded.length], sep);
+        let result = &self.src[..lengths.result_length];
+        self.read(lengths.consumed_length);
+        result
     }
 
     /// `ReadUtf8If`: check whether the next UTF-8 char matches `c`, and skip it.
