@@ -1,0 +1,97 @@
+[
+  {
+    "added": {
+      "rust/expanded.rs | console::IConsoleCmd.hook": 1,
+      "rust/expanded.rs | console::Services.admin_console": 1,
+      "rust/expanded.rs | console::Services.admin_console_updates": 1,
+      "rust/expanded.rs | console::Services.gui_free": 1,
+      "rust/expanded.rs | console::Services.gui_init": 1,
+      "rust/expanded.rs | console::Services.gui_print": 1,
+      "rust/expanded.rs | console::Services.is_valid_console_colour": 1,
+      "rust/expanded.rs | console::Services.newgrf_developer_tool_hook": 1,
+      "rust/expanded.rs | console::Services.profiling_timeout_abort": 1,
+      "rust/expanded.rs | console::Services.profiling_timeout_reset": 1,
+      "rust/expanded.rs | console::Services.run_command": 1,
+      "rust/expanded.rs | console::Services.server_send_admin_rcon": 1,
+      "rust/expanded.rs | console::Services.server_send_rcon": 1,
+      "rust/expanded.rs | console::Services.sprite_local_id": 1,
+      "rust/expanded.rs | console::Services.std_lib_register": 1,
+      "rust/expanded.rs | newgrf_spritegroup::Services.debug_id": 1,
+      "rust/expanded.rs | newgrf_spritegroup::Services.feature": 1
+    },
+    "counter": "callback_slots",
+    "existing_alternatives": "None: each runs state or a function that is still C++'s and has no Rust form, and none has a slot elsewhere. _network_dedicated is read through a data member, since the world table binds its accessor.",
+    "kind": "growth",
+    "reason": "Fifteen slots of the new console table and two of the sprite-group table, each one original C++ operation. admin_console: NetworkAdminConsole. admin_console_updates: the admin loop of DebugReconsiderSendRemoteMessages. gui_free, gui_init, gui_print, is_valid_console_colour: IConsoleGUIFree, IConsoleGUIInit, IConsoleGUIPrint and IsValidConsoleColour of the console window. newgrf_developer_tool_hook, and IConsoleCmd.hook, which holds the address of any C++ hook: ConHookNewGRFDeveloperTool and the other ConHook functions. profiling_timeout_abort, profiling_timeout_reset: Abort and Reset of _profiling_finish_timeout. run_command: a C++ IConsoleCmdProc with the catch of what it throws. server_send_admin_rcon, server_send_rcon: NetworkServerSendAdminRcon and NetworkServerSendRcon. sprite_local_id: GetSpriteLocalID. std_lib_register: IConsoleStdLibRegister, which the harness consoles wrap. debug_id, feature: the virtual GetDebugID and GetFeature of canals, rail types and road types. They replace the debug table's grf_msg and print, the news table's iconsole_print, the session table's remote_messages and iconsole_cmd_exec, and the four profiler slots.",
+    "retirement_condition": "Each with the C++ it calls: the remaining commands and their hooks, the console window, the remote console, the admin network, the tick timers, the sprite cache, and the unported resolver classes.",
+    "retiring_owner": "#1399 PR 2, then #730 (run_command, std_lib_register, newgrf_developer_tool_hook, IConsoleCmd.hook); phase 5, the console window (gui_free, gui_init, gui_print, is_valid_console_colour); #730 (server_send_rcon); #1199 (server_send_admin_rcon, admin_console, admin_console_updates); #1400 PR 1 (profiling_timeout_abort, profiling_timeout_reset); #1401 (sprite_local_id); #669 (debug_id, feature)"
+  },
+  {
+    "added": {
+      "rust/expanded.rs | _debug_console_level": 1,
+      "rust/expanded.rs | _debug_desync_level": 1,
+      "rust/expanded.rs | _debug_driver_level": 1,
+      "rust/expanded.rs | _debug_fontcache_level": 1,
+      "rust/expanded.rs | _debug_gamelog_level": 1,
+      "rust/expanded.rs | _debug_grf_level": 1,
+      "rust/expanded.rs | _debug_map_level": 1,
+      "rust/expanded.rs | _debug_misc_level": 1,
+      "rust/expanded.rs | _debug_net_level": 1,
+      "rust/expanded.rs | _debug_oldloader_level": 1,
+      "rust/expanded.rs | _debug_script_level": 1,
+      "rust/expanded.rs | _debug_sl_level": 1,
+      "rust/expanded.rs | _debug_sprite_level": 1,
+      "rust/expanded.rs | _debug_yapf_level": 1,
+      "rust/expanded.rs | _redirect_console_to_admin": 1,
+      "rust/expanded.rs | _redirect_console_to_client": 1,
+      "rust/expanded.rs | openttd_rust_console_alias_register": 1,
+      "rust/expanded.rs | openttd_rust_console_bind": 1,
+      "rust/expanded.rs | openttd_rust_console_close_log": 1,
+      "rust/expanded.rs | openttd_rust_console_cmd_exec": 1,
+      "rust/expanded.rs | openttd_rust_console_cmd_register": 1,
+      "rust/expanded.rs | openttd_rust_console_free": 1,
+      "rust/expanded.rs | openttd_rust_console_init": 1,
+      "rust/expanded.rs | openttd_rust_console_print": 1,
+      "rust/expanded.rs | openttd_rust_console_suggestions": 1,
+      "rust/expanded.rs | openttd_rust_debug_facility_names": 1,
+      "rust/expanded.rs | openttd_rust_debug_print": 1,
+      "rust/expanded.rs | openttd_rust_debug_reconsider_send_remote_messages": 1,
+      "rust/expanded.rs | openttd_rust_fios_get_screenshot_dir": 1,
+      "rust/expanded.rs | openttd_rust_newgrf_profilers_clear": 1,
+      "rust/expanded.rs | openttd_rust_newgrf_profilers_finish_all": 1,
+      "rust/expanded.rs | openttd_rust_set_debug_string": 1
+    },
+    "counter": "exports",
+    "existing_alternatives": "A call for each read of a level, which would cost every Debug use one; none for the others, whose bodies moved.",
+    "kind": "growth",
+    "reason": "What C++ callers of the moved code reach. Fourteen debug levels, which the C++ Debug macro reads in place in its 522 uses, and the two console redirects, which the network code writes in place. One entry for each function C++ still calls: IConsoleInit, IConsoleFree, IConsolePrint, IConsoleCmdExec, IConsole::CmdRegister and AliasRegister, CloseConsoleLogIfActive, the names ConsoleAutoCompletion suggests, DebugPrint, SetDebugString, DumpDebugFacilityNames, DebugReconsiderSendRemoteMessages, FiosGetScreenshotDir, the clearing of _newgrf_profilers in InitializeGame and the end of the profiler's timer; and the binding of the console table.",
+    "retirement_condition": "With the last C++ caller of each: the Debug macro and the console's callers, the network code, startup, the console window, screenshots and the music player, and the timer.",
+    "retiring_owner": "#1448 (the debug levels, DebugPrint, the console functions); #730 and #1199 (the redirects); #1400 (startup, InitializeGame, the timer); phase 5 (suggestions, screenshot directory, the Windows crash handler)"
+  },
+  {
+    "added": {
+      "abi-record-setting_addresses.h": 2,
+      "abi-table-console.h": 20,
+      "abi-table-news.h": 20,
+      "abi-table-sprite_group_services.h": 32
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "None: Rust declares each table once, and C++ fills it.",
+    "kind": "growth",
+    "reason": "The generated declaration of the new console table, and those of the news and sprite-group tables, which were written by hand in news_ffi.h and newgrf_spritegroup_table.h and are now service_table! declarations; and the addresses of gui.developer and gui.show_date_in_logs.",
+    "retirement_condition": "With the last slot of each table, and the two addresses when the settings are Rust's.",
+    "retiring_owner": "#1399 PR 2, #730 and phase 5 (console); phase 5 (news); #669 (sprite groups); #1321 (the setting addresses)"
+  },
+  {
+    "added": {
+      "tools/migration/script-list-comparison.cpp": 2,
+      "tools/simulation/commands-console.cpp": 15
+    },
+    "counter": "tools_cpp",
+    "existing_alternatives": "The wrap of DebugPrint alone, which no longer sees the lines Rust prints; or both, which would count the C++ line twice.",
+    "kind": "growth",
+    "reason": "The two fixtures that replaced DebugPrint or its table read Rust's debug lines through its replaceable print function: commands-console.cpp keeps its wrap of DebugPrint for the original and has a sink for the candidate, whose first of two diagnostics is Rust's; script-list-comparison.cpp sets Rust's script level and installs a sink.",
+    "retirement_condition": "When the scenario observes the unwinding without a console of its own, and when the comparison retires.",
+    "retiring_owner": "#736"
+  }
+]
