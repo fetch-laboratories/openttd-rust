@@ -203,7 +203,7 @@ impl PostedCommand for CmdChangeServiceInt {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         // SAFETY: The module's contract: live results and process-lifetime tables.
         unsafe {
-            cmd_change_service_int(crate::command_post::vehicles().base, out.0, flags, *self)
+            cmd_change_service_int(crate::command_post::vehicles().base, out.0, flags, *self);
         };
     }
 }

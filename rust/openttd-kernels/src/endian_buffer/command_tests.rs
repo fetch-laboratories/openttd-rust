@@ -65,7 +65,7 @@ fn traits<'a, C: UnpackCommand<'a>>() -> String {
 
 fn results<'a, C: UnpackCommand<'a>>(buffer: &'a [u8]) -> Vec<u8> {
     EndianBufferWriter::from_value(|w| {
-        C::Results::read(&mut EndianBufferReader::new(buffer)).write(w)
+        C::Results::read(&mut EndianBufferReader::new(buffer)).write(w);
     })
 }
 

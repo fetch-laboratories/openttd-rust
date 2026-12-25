@@ -279,7 +279,7 @@ impl PostedCommand for CmdBuildLongRoad {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
         with_costs(out.1, |[last_error, ret]| {
-            x.cmd_build_long_road(out, last_error, ret, flags, *self)
+            x.cmd_build_long_road(out, last_error, ret, flags, *self);
         });
     }
 }
@@ -331,7 +331,7 @@ impl PostedCommand for CmdBuildRoadDepot {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
         with_costs(out.1, |[ret]| {
-            x.cmd_build_road_depot(out, ret, flags, *self)
+            x.cmd_build_road_depot(out, ret, flags, *self);
         });
     }
 }
@@ -355,7 +355,7 @@ impl PostedCommand for CmdConvertRoad {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
         with_costs(out.1, |[error, ret]| {
-            x.cmd_convert_road(out, error, ret, flags, *self)
+            x.cmd_convert_road(out, error, ret, flags, *self);
         });
     }
 }

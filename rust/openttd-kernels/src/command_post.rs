@@ -60,6 +60,17 @@ pub(crate) fn bind_for_test(
     SERVICES.guard(services)
 }
 
+/// Bind `services` for the process where no test has bound a table: for a fixture that other
+/// fixtures build on.
+#[cfg(test)]
+#[expect(unsafe_code, reason = "reads the process-wide slot")]
+pub(crate) fn bind_if_unbound(services: &'static Services) {
+    // SAFETY: A pointer-sized load of the slot.
+    if unsafe { *SERVICES.get() }.is_null() {
+        bind(services);
+    }
+}
+
 /// The bound table; a call before the native table binds aborts.
 #[expect(unsafe_code, reason = "reads the process-wide slot")]
 pub(crate) fn services() -> &'static Services {

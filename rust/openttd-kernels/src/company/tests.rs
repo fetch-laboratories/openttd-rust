@@ -1191,6 +1191,7 @@ mod startup_tests {
             ..NETWORK_FRAME
         }));
         crate::command_post::bind(leak(crate::command_post::Services {
+            command: crate::script_instance::tests::command,
             network: network_command,
             ..COMMAND_POST
         }));
@@ -2467,7 +2468,10 @@ mod evidence_tests {
     }
     /// The owner scratch's tables: no tile changes owner in the fixture's world.
     extern "C" fn landscape_commands() -> *const crate::landscape_cmd::LandscapeServices {
-        const TILES: crate::landscape_cmd::TileServices = crate::test_tables::LANDSCAPE_TILES;
+        const TILES: crate::landscape_cmd::TileServices = crate::landscape_cmd::TileServices {
+            owners: &crate::tile_owner::Services::TEST_TABLE,
+            ..crate::test_tables::LANDSCAPE_TILES
+        };
         const TABLE: crate::landscape_cmd::LandscapeServices =
             crate::landscape_cmd::LandscapeServices {
                 tile_procs: &TILES,

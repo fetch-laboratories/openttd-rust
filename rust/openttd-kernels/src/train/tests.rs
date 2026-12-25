@@ -1529,7 +1529,6 @@ mod lengths {
             .command_pause_level
             .set(CommandPauseLevel::NoActions);
         crate::company_func::set_current_company(OWNER);
-        crate::command_post::bind(command_post());
         SHARED.set(leak(Services {
             map: crate::map_func::fixture::statics(),
             movement: &raw const *movement,
@@ -1538,6 +1537,8 @@ mod lengths {
         }));
         movement.shared = shared();
         let vs = tables::vehicles(&tables::Parts::new(shared(), |_, _| {}));
+        // The orders fixture has bound its own table.
+        crate::command_post::bind(command_post());
 
         train(0, &[(300, TRACK), (292, TRACK), (284, TRACK)]);
         train(10, &[(300, TRACK), (293, TRACK), (284, TRACK)]); // Two broken pairs.

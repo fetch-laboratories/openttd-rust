@@ -148,7 +148,7 @@ impl PostedCommand for CmdBuildRailWaypoint {
                     flags,
                 },
                 *self,
-            )
+            );
         });
     }
 }
@@ -189,7 +189,7 @@ impl PostedCommand for CmdBuildRoadWaypoint {
                     flags,
                 },
                 *self,
-            )
+            );
         });
     }
 }
@@ -214,7 +214,7 @@ impl PostedCommand for CmdBuildBuoy {
                     flags,
                 },
                 *self,
-            )
+            );
         });
     }
 }

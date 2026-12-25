@@ -3660,7 +3660,7 @@ command_args!(CMD_BUY_COMPANY: CmdBuyCompany { target_company, hostile_takeover 
 impl PostedCommand for CmdBuyCompany {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         crate::tile_owner::with_context(out.1, |ownership| {
-            cmd_buy_company(crate::command_post::company(), ownership, out, flags, *self)
+            cmd_buy_company(crate::command_post::company(), ownership, out, flags, *self);
         });
     }
 }

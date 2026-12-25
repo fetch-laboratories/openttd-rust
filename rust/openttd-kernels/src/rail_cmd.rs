@@ -193,7 +193,7 @@ impl PostedCommand for CmdBuildSingleRail {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
         with_costs(out.1, |[ret, other]| {
-            x.cmd_build_single_rail(out, ret, other, flags, *self)
+            x.cmd_build_single_rail(out, ret, other, flags, *self);
         });
     }
 }
@@ -213,7 +213,7 @@ impl PostedCommand for CmdRemoveSingleRail {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
         with_costs(out.1, |[ret]| {
-            x.cmd_remove_single_rail(out, ret, flags, *self)
+            x.cmd_remove_single_rail(out, ret, flags, *self);
         });
     }
 }
@@ -255,7 +255,7 @@ impl PostedCommand for CmdBuildTrainDepot {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
         with_costs(out.1, |[ret]| {
-            x.cmd_build_train_depot(out, ret, flags, *self)
+            x.cmd_build_train_depot(out, ret, flags, *self);
         });
     }
 }
@@ -298,7 +298,7 @@ impl PostedCommand for CmdBuildSingleSignal {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
         with_costs(out.1, |[ret]| {
-            x.cmd_build_single_signal(out, ret, flags, *self)
+            x.cmd_build_single_signal(out, ret, flags, *self);
         });
     }
 }
@@ -363,7 +363,7 @@ impl PostedCommand for CmdBuildSignalTrack {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
         with_costs(out.1, |[last_error, ret]| {
-            x.cmd_build_signal_track(out, last_error, ret, flags, *self)
+            x.cmd_build_signal_track(out, last_error, ret, flags, *self);
         });
     }
 }
@@ -387,7 +387,7 @@ impl PostedCommand for CmdRemoveSignalTrack {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
         with_costs(out.1, |[last_error, ret]| {
-            x.cmd_remove_signal_track(out, last_error, ret, flags, *self)
+            x.cmd_remove_signal_track(out, last_error, ret, flags, *self);
         });
     }
 }
@@ -429,7 +429,7 @@ impl PostedCommand for CmdConvertRail {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
         with_costs(out.1, |[error, ret]| {
-            x.cmd_convert_rail(out, error, ret, flags, *self)
+            x.cmd_convert_rail(out, error, ret, flags, *self);
         });
     }
 }
@@ -460,7 +460,7 @@ impl PostedCommand for CmdRemoveRailroadTrack {
         };
         let x = Ctx::of_tables();
         with_costs(out.1, |[last_error, ret]| {
-            x.cmd_rail_track_helper(out, last_error, ret, flags, args)
+            x.cmd_rail_track_helper(out, last_error, ret, flags, args);
         });
     }
 }
@@ -499,7 +499,7 @@ impl PostedCommand for CmdBuildRailroadTrack {
         };
         let x = Ctx::of_tables();
         with_costs(out.1, |[last_error, ret]| {
-            x.cmd_rail_track_helper(out, last_error, ret, flags, args)
+            x.cmd_rail_track_helper(out, last_error, ret, flags, args);
         });
     }
 }

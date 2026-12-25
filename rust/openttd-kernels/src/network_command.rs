@@ -324,13 +324,30 @@ macro_rules! callback {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CommandCallback(u8);
 
+/// The position of the callback `name` in the table.
+const fn callback_index(name: &str) -> u8 {
+    let mut index = 0;
+    while !str_equal(CALLBACK_NAMES[index as usize], name) {
+        index += 1;
+    }
+    index
+}
+
+/// `a == b`, in a constant.
+const fn str_equal(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    let mut at = 0;
+    while at < a.len() && at < b.len() && a[at] == b[at] {
+        at += 1;
+    }
+    at == a.len() && at == b.len()
+}
+
 /// The constants of [`CommandCallback`] and [`CALLBACKS`], from one list of rows.
 macro_rules! callbacks {
     ($($(#[$meta:meta])* $name:ident: ($($row:tt)+);)+) => {
-        /// The position of each callback.
-        #[repr(u8)]
-        #[expect(non_camel_case_types, reason = "the original's function names")]
-        enum Index { $($name),+ }
+        /// The original's name of each callback.
+        const CALLBACK_NAMES: &[&str] = &[$(stringify!($name)),+];
         #[expect(
             non_upper_case_globals,
             reason = "the original's function names"
@@ -338,13 +355,10 @@ macro_rules! callbacks {
         #[allow(dead_code, reason = "the callbacks' names, for the windows to post with")]
         impl CommandCallback {
             $($(#[$meta])* #[doc = concat!("`", stringify!($name), "`.")]
-            pub(crate) const $name: Self = Self(Index::$name as u8);)+
+            pub(crate) const $name: Self = Self(callback_index(stringify!($name)));)+
         }
         /// Typed list of all possible callbacks.
         static CALLBACKS: &[Callback] = &[$(callback!($($row)+)),+];
-        /// The original's name of each callback.
-        #[cfg(test)]
-        const CALLBACK_NAMES: &[&str] = &[$(stringify!($name)),+];
     };
 }
 callbacks! {
@@ -1177,6 +1191,7 @@ mod tests {
         }));
         let company = Box::leak(Box::new(crate::company::Services {
             shared,
+            network_server: crate::test_tables::const_true0,
             ..crate::test_tables::COMPANY
         }));
         let command = Box::leak(Box::new(Services {
@@ -1432,8 +1447,9 @@ mod tests {
         fn sanitized_args(&self, _: StringValidationSettings) -> Vec<u8> {
             unreachable!()
         }
-        fn write_results(&self, mut out: &mut PackedResults) {
-            crate::endian_buffer::Destination::append(&mut out, self.results);
+        fn write_results(&self, out: &mut PackedResults) {
+            out.data[..self.results.len()].copy_from_slice(self.results);
+            out.size = self.results.len();
         }
         fn additional_money(&self) -> i64 {
             unreachable!()
@@ -1536,11 +1552,11 @@ mod tests {
             command,
             ..crate::test_tables::COMMAND_POST
         };
-        crate::command_post::bind(&POST);
         const COMPANY: crate::company::Services = crate::company::Services {
             network_server,
             ..crate::test_tables::COMPANY
         };
+        crate::command_post::bind(&POST);
         let s = Services {
             company: &COMPANY,
             ..crate::test_tables::NETWORK_COMMAND

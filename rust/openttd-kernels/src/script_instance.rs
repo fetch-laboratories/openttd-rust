@@ -580,7 +580,8 @@ pub(crate) mod tests {
     extern "C" fn scanner() -> &'static crate::script_scanner::Services {
         TABLES.with(|t| t.0)
     }
-    extern "C" fn command() -> &'static crate::services::CommandServices {
+    /// The command table, whose company table is the one a test sets.
+    pub(crate) extern "C" fn command() -> &'static crate::services::CommandServices {
         TABLES.with(|t| t.1)
     }
     extern "C" fn session() -> &'static crate::session::Services {
@@ -691,7 +692,7 @@ pub(crate) mod tests {
         static BIND: std::sync::Once = std::sync::Once::new();
         BIND.call_once(|| {
             slot().exchange(&raw const RECORDING);
-            crate::command_post::bind(&POST);
+            crate::command_post::bind_if_unbound(&POST);
         });
     }
 

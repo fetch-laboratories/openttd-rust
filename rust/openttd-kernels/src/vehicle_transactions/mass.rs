@@ -126,7 +126,7 @@ impl PostedCommand for CmdMassStartStopVehicle {
                     item.0,
                     flags,
                     *self,
-                )
+                );
             };
         });
     }
@@ -248,7 +248,7 @@ impl PostedCommand for CmdDepotSellAllVehicles {
                     last_error.0,
                     flags,
                     *self,
-                )
+                );
             };
         });
     }
@@ -355,7 +355,7 @@ impl PostedCommand for CmdDepotMassAutoReplace {
                 out.0,
                 flags,
                 *self,
-            )
+            );
         };
     }
 }
@@ -555,7 +555,7 @@ impl PostedCommand for CmdSendVehicleToDepot {
                     item.0,
                     flags,
                     *self,
-                )
+                );
             };
         });
     }

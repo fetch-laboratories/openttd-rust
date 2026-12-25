@@ -10,6 +10,9 @@ use crate::command_type::Commands;
 use crate::endian_buffer::{CommandResults, EndianBufferReader, PackCommand, UnpackCommand};
 use crate::strings_type::EncodedStr;
 
+/// What [`Entry::unpack`] calls with a command.
+type Visitor<'a> = &'a mut dyn FnMut(&mut dyn CommandPosting);
+
 /// One command.
 pub(crate) struct Entry {
     /// The command.
@@ -21,7 +24,7 @@ pub(crate) struct Entry {
     /// The original types of `CommandTraits<cmd>::RetTypes`.
     pub(crate) results: &'static [&'static str],
     /// Reads the arguments from their bytes and visits the command with them.
-    visit: fn(&[u8], &mut dyn FnMut(&mut dyn CommandPosting)),
+    visit: fn(&[u8], Visitor<'_>),
 }
 
 impl Entry {

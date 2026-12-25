@@ -768,7 +768,7 @@ pub(crate) trait PostedCommand: PackCommand {
             assert!(
                 !Self::LOCATION,
                 "a command with a location is posted with post_at"
-            )
+            );
         };
         /* Where to show the message? */
         let tile = self.tile();
@@ -793,7 +793,7 @@ pub(crate) trait PostedCommand: PackCommand {
             assert!(
                 Self::LOCATION,
                 "a command without a location is posted with post"
-            )
+            );
         };
         internal_post_local(&mut Posting::new(self), location, err_message, callback)
     }

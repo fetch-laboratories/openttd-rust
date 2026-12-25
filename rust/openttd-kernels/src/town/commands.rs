@@ -978,7 +978,7 @@ impl PostedCommand for CmdExpandTown {
                     out.0,
                     flags,
                     *self,
-                )
+                );
             };
         });
     }

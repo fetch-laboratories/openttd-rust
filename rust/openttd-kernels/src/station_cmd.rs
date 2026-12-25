@@ -1513,7 +1513,7 @@ impl PostedCommand for CmdBuildRailStation {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let c = Ctx::of_tables();
         with_costs(out.1, |[ret]| {
-            c.cmd_build_rail_station(out, ret, flags, *self)
+            c.cmd_build_rail_station(out, ret, flags, *self);
         });
     }
 }
@@ -4052,7 +4052,7 @@ impl PostedCommand for CmdRemoveRoadStop {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let c = Ctx::of_tables();
         with_costs(out.1, |[ret, error]| {
-            c.cmd_remove_road_stop(out, ret, error, flags, *self)
+            c.cmd_remove_road_stop(out, ret, error, flags, *self);
         });
     }
 }
@@ -4072,7 +4072,7 @@ impl PostedCommand for CmdRemoveFromRoadWaypoint {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let c = Ctx::of_tables();
         with_costs(out.1, |[ret, error]| {
-            c.cmd_remove_from_road_waypoint(out, ret, error, flags, *self)
+            c.cmd_remove_from_road_waypoint(out, ret, error, flags, *self);
         });
     }
 }
@@ -4871,7 +4871,7 @@ impl PostedCommand for CmdRemoveFromRailWaypoint {
         };
         let c = Ctx::of_tables();
         with_costs(out.1, |[ret, error]| {
-            c.cmd_remove_from_rail_base_station(out, ret, error, flags, args)
+            c.cmd_remove_from_rail_base_station(out, ret, error, flags, args);
         });
     }
 }
@@ -4899,7 +4899,7 @@ impl PostedCommand for CmdRemoveFromRailStation {
         };
         let c = Ctx::of_tables();
         with_costs(out.1, |[ret, error]| {
-            c.cmd_remove_from_rail_base_station(out, ret, error, flags, args)
+            c.cmd_remove_from_rail_base_station(out, ret, error, flags, args);
         });
     }
 }

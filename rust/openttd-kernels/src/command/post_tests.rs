@@ -92,11 +92,15 @@ const MESSAGE: StringID = StringID::from_base(0x123);
 /// A single-player game on a flat map whose local company is the deity.
 fn install() {
     crate::map_func::fixture::install(6, 64 * 64, 64 * 64, true, |_, _| {});
+    let movement = Box::leak(Box::new(crate::test_tables::MOVEMENT));
     let shared = leak(crate::services::Services {
+        movement: &raw const *movement,
+        company_identity: crate::test_kit::company_identity,
         cost_animation,
         local_company: deity,
         ..*crate::map_func::fixture::recording()
     });
+    movement.shared = shared;
     let finance = leak(crate::company::FinanceServices {
         networking,
         pool: crate::test_kit::no_company_pool(),
