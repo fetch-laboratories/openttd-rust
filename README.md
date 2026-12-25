@@ -196,9 +196,6 @@ This license applies to all files in this distribution, except as noted below.
 The squirrel implementation in `src/3rdparty/squirrel` is licensed under the Zlib license.
 See `src/3rdparty/squirrel/COPYRIGHT` for the complete license text.
 
-The md5 implementation in `src/3rdparty/md5` is licensed under the Zlib license.
-See the comments in the source files in `src/3rdparty/md5` for the complete license text.
-
 The fmt implementation in `src/3rdparty/fmt` is licensed under the MIT license.
 See `src/3rdparty/fmt/LICENSE.rst` for the complete license text.
 

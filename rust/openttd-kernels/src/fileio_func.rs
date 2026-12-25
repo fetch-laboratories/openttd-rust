@@ -206,7 +206,7 @@ pub(crate) fn fio_get_directory(sp: Searchpath, subdir: Subdirectory) -> Vec<u8>
 
 /// `FioFindDirectory`: the first valid directory of `subdir`.
 #[expect(unsafe_code, reason = "a copy of the static's path")]
-fn fio_find_directory(subdir: Subdirectory) -> Vec<u8> {
+pub(crate) fn fio_find_directory(subdir: Subdirectory) -> Vec<u8> {
     // Find and return the first valid directory
     for sp in valid_searchpaths() {
         let ret = fio_get_directory(sp, subdir);

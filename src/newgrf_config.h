@@ -14,7 +14,7 @@
 #include "fileio_type.h"
 #include "textfile_type.h"
 #include "newgrf_text.h"
-#include "3rdparty/md5/md5.h"
+#include "md5_type.h"
 
 /** GRF config bit flags */
 enum GRFConfigFlag : uint8_t {
