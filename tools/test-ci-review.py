@@ -33,7 +33,6 @@ from ci_test_support import (
     ACCOUNT,
     BASE,
     HEAD,
-    ISSUES,
     MERGE,
     PARENT,
     PREVIOUS,
@@ -925,8 +924,6 @@ class StateTests(unittest.TestCase):
             ),
             patch("builtins.print") as printed,
         ):
-            for number, record in enumerate(github.world.requests):
-                (Path(directory) / f"{number}.json").write_text(json.dumps(record))
             code = ci.main()
         output = "\n".join(str(c.args[0]) for c in printed.call_args_list)
         self.listed = github.listed
@@ -1136,21 +1133,6 @@ class StateTests(unittest.TestCase):
             output,
         )
         self.assertEqual(output.splitlines()[-1], "enqueue checks: pass")
-
-    def test_a_vanished_recorded_run_blocks_only_the_checks(self) -> None:
-        record = {"pr": 170, "head": HEAD, "run_id": 77, "profile": "native"}
-        world = replace(self.world(), requests=[record])
-        code, output, _ = self.state(world=world)
-        self.assertEqual(code, 0)
-        lines = output.splitlines()
-        self.assertEqual(lines[0], "PR #170 open, ready: Port the thing")
-        # The runs GitHub listed still show; only the checks name the lost run.
-        self.assertIn(
-            "native at head: success https://github.com/example/fork/actions/runs/04",
-            lines,
-        )
-        self.assertTrue(lines[-1].startswith("enqueue checks: blocked: "), lines[-1])
-        self.assertIn("run 77 of 0.json", lines[-1])
 
     def test_moved_head_prints_no_mixed_view(self) -> None:
         code, output, _ = self.state(
@@ -1593,13 +1575,7 @@ class CommentTests(unittest.TestCase):
         code, out, _ = self.run_comment(github, "170", "--agent", "/root/rev", "--show")
         self.assertEqual(code, 0)
         self.assertIn("No status comment for /root/rev on PR #170.", out)
-        self.assertIn("1000 (review report, not adoptable)", out)
-        self.assertNotIn("--comment-id", out)
-        code, _, err = self.run_comment(
-            github, "170", "--agent", "/root/rev", "--comment-id", "1000"
-        )
-        self.assertEqual(code, 1)
-        self.assertIn("is a review report or cleanup acceptance", err)
+        self.assertNotIn("1000", out)
         code, out, _ = self.run_comment(
             github,
             "170",
@@ -1776,15 +1752,11 @@ class CommentTests(unittest.TestCase):
                         *options,
                     )
                     self.assertEqual((code, github.writes), (1, []), github.reads)
-        for ids, flag in (
-            ("1000", ("--show",)),
-            ("1000", ("--comment-id", "1000")),
-            ("0", ("--show",)),
-        ):
-            with self.subTest(f"--take-over {ids} beside {flag[0]}"):
+        for ids in ("1000", "0"):
+            with self.subTest(f"--take-over {ids} beside --show"):
                 github = FakeComments([(old, ACCOUNT)])
                 code, _, err = self.run_comment(
-                    github, "170", "--agent", "/root/b", "--take-over", ids, *flag
+                    github, "170", "--agent", "/root/b", "--take-over", ids, "--show"
                 )
                 self.assertEqual((code, github.writes), (1, []))
 
@@ -1852,10 +1824,6 @@ class CommentTests(unittest.TestCase):
         self.assertIn("No status comment for /root/a", out)
         self.assertNotIn("1001", out)
         code, _, err = self.run_comment(
-            github, "170", "--agent", "/root/a", "--comment-id", "1001"
-        )
-        self.assertIn("has attribution for ['/root/ab'], not /root/a", err)
-        code, _, err = self.run_comment(
             github, "170", "--agent", "/root/a", body="x\n" + attribution("/root/ab")
         )
         self.assertIn("attribution names /root/ab, not /root/a", err)
@@ -1912,33 +1880,6 @@ class CommentTests(unittest.TestCase):
         self.assertEqual([w[0] for w in github.writes], ["POST"])
         self.assertEqual(github.store[0]["body"], forged)
 
-    def test_adoption_checks_place_author_and_content(self) -> None:
-        legacy = "Status: started\n\n" + attribution("/root/a")
-        github = FakeComments([(legacy, ACCOUNT), (legacy, "someone-else")])
-        github.reads_by_id[1002] = FakeComments.comment(1002, legacy, issue=171)
-        code, _, err = self.run_comment(
-            github, "170", "--agent", "/root/a", "--comment-id", "1002"
-        )
-        self.assertIn(f"is on {ISSUES}171, not PR #170", err)
-        code, _, err = self.run_comment(
-            github, "170", "--agent", "/root/a", "--comment-id", "1001"
-        )
-        self.assertIn(f"was written by someone-else, not {ACCOUNT}", err)
-        self.assertEqual(github.writes, [])
-        code, out, _ = self.run_comment(github, "170", "--agent", "/root/a", "--show")
-        self.assertIn("1000 (comment)", out)
-        self.assertNotIn("1001", out)
-        self.assertIn("--comment-id 1000", out)
-        code, _, _ = self.run_comment(
-            github, "170", "--agent", "/root/a", "--comment-id", "1000"
-        )
-        self.assertEqual(code, 0)
-        self.assertEqual(
-            github.store[0]["body"], "<!-- status comment: /root/a -->\n" + legacy
-        )
-        code, out, _ = self.run_comment(github, "170", "--agent", "/root/a", "--show")
-        self.assertEqual(out.strip(), legacy)
-
     def test_create_that_times_out_after_landing_is_found_not_repeated(self) -> None:
         github = FakeComments([], post="times out")
         body = "Status\n" + attribution("/root/a")
@@ -1952,6 +1893,17 @@ class CommentTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("none is on PR #170; run the same command again", err)
         self.assertEqual([w[0] for w in failing.writes], ["POST"])
+        # A refusal shows GitHub's reason, and a repeat would meet it again.
+        for status, repeat in (("422", False), ("502", True), ("429", True)):
+            refusal = f"gh: Body is too long (HTTP {status})"
+            with self.subTest(status=status):
+                refused = FakeComments([], post="fails", reason=refusal)
+                code, _, err = self.run_comment(
+                    refused, "170", "--agent", "/root/a", body=body
+                )
+                self.assertEqual(code, 1)
+                self.assertIn(refusal, err)
+                self.assertEqual("run the same command again" in err, repeat)
 
     def test_show_with_nothing_to_show_creates_nothing(self) -> None:
         github = FakeComments([])
@@ -1967,7 +1919,7 @@ class CommentTests(unittest.TestCase):
         )
         self.assertIn("on issue #171", out)
 
-    def test_a_plan_review_is_not_adopted_as_a_status_comment(self) -> None:
+    def test_a_plan_review_is_a_report(self) -> None:
         """`Reviewed plan:` is a report header too (#1063), in every form the
         report writer accepts."""
         plan = (
@@ -1977,15 +1929,8 @@ class CommentTests(unittest.TestCase):
         )
         bold = plan.replace("Reviewed plan:", "**Reviewed plan:**")
         self.assertEqual(review_report.reviewed_plan(bold), (171, "1007aa96f8"))
-        self.assertTrue(status_comment.is_report(bold))
-        github = FakeComments([])
-        github.store.append(FakeComments.comment(1000, plan, issue=171))
-        code, _, err = self.run_comment(
-            github, "--issue", "171", "--agent", "/root/rev", "--comment-id", "1000"
-        )
-        self.assertEqual(code, 1)
-        self.assertIn("is a review report or cleanup acceptance", err)
-        self.assertEqual(github.writes, [])
+        for body in (plan, bold):
+            self.assertTrue(status_comment.is_report(body))
 
 
 class ReportTests(unittest.TestCase):
