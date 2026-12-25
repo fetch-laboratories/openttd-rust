@@ -2624,7 +2624,8 @@ unsafe fn resolve_randomized(
         let var_scope = (*group).var_scope;
         let scope = ResolverObject::get_scope(s, ro, var_scope, (*group).count);
         let groups = vector(&raw const (*group).groups);
-        let lowest_randbit = (*group).lowest_randbit;
+        // An unchecked NewGRF byte: the original's shifts wrap a count past the operand's width.
+        let lowest_randbit = u32::from((*group).lowest_randbit);
         if (*ro).callback == CallbackID::CBID_RANDOM_TRIGGER {
             // Handle triggers
             let triggers = (*group).triggers;
@@ -2642,12 +2643,14 @@ unsafe fn resolve_randomized(
                 let reseed = (&raw mut (*ro).reseed)
                     .cast::<u32>()
                     .add(usize::from(var_scope.0));
-                *reseed |= (groups.len.wrapping_sub(1) << lowest_randbit) as u32;
+                *reseed |= groups.len.wrapping_sub(1).wrapping_shl(lowest_randbit) as u32;
             }
         }
 
-        let mask = (groups.len as u32).wrapping_sub(1) << lowest_randbit;
-        let index = ((scope.get_random_bits(s) & mask) >> lowest_randbit) as u8;
+        let mask = (groups.len as u32)
+            .wrapping_sub(1)
+            .wrapping_shl(lowest_randbit);
+        let index = (scope.get_random_bits(s) & mask).wrapping_shr(lowest_randbit) as u8;
 
         // The original indexes `groups` unchecked.
         SpriteGroup::resolve(s, *groups.data.add(usize::from(index)), ro, false)
