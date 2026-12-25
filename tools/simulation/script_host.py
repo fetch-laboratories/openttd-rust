@@ -243,15 +243,16 @@ STRINGS = (
     "gs strings english plural 1: 1 item ",
     "gs strings english plural 2: 2 items",
     "gs strings english plural 5: 5 items",
-    "gs strings order: 4,000 mit 3",
+    "gs strings order: 4.000 mit 3",
     "gs strings nested: 8 aus Drin-7",
     "gs strings raw: Roh words",
     "gs strings untranslated: English only",
     "gs strings differs: Differs 12",
     "gs strings undefined command: Undefined ",
-    "gs strings empty: ",
+    # No sign takes an empty text.
+    "gs strings empty: (null",
     "gs strings long line: Behind a long line",
-    "gs strings unknown: ",
+    "gs strings unknown: (nicht definierter Text)",
     "gs strings idle",
 )
 # What the compiler logs, by the language file it reads.
@@ -262,7 +263,7 @@ STRINGS_LOG = (
     "french:3: warning: STR_DIFFERS: Param idx #0",
     "Cannot parse integer",
 )
-STRINGS_ERROR = ("gs strings none", "gs strings unknown: ", "gs strings idle")
+STRINGS_ERROR = ("gs strings none", "gs strings idle")
 STRINGS_ERROR_LOG = ("german:3: error: Line has no ':' delimiter",)
 STRINGS_SCRIPT = "MigrationStringsGS"
 

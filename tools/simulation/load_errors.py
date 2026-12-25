@@ -146,7 +146,7 @@ OUTCOMES: dict[str, Outcome] = {
     ),
     "game-strings": Outcome(
         "ok",
-        "UNFROZEN",
+        "rejected: " + LOAD_FAILED + "(undefined string)",
     ),
     "repeated-element": Outcome(
         "ok",

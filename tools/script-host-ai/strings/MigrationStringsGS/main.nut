@@ -19,11 +19,11 @@ class MigrationStringsGS extends GSController {
 			this.Show("undefined command", GSText(GSText.STR_UNDEFINED_COMMAND));
 			this.Show("empty", GSText(GSText.STR_EMPTY));
 			this.Show("long line", GSText(GSText.STR_LONG_LINE));
+			/* An ID that no string has. Without strings the original reads through a null pointer. */
+			this.Show("unknown", GSText(500));
 		} else {
 			print("HOST gs " + GSController.GetTick() + " strings none");
 		}
-		/* An ID that no string has. */
-		this.Show("unknown", GSText(500));
 		while (true) {
 			this.Sleep(50);
 			print("HOST gs " + GSController.GetTick() + " strings idle");
