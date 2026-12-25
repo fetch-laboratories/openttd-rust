@@ -1000,12 +1000,7 @@ fn protocol_matches_fixture_checks() {
 /// assertion of its success, so `check_placement` still sees the four clears.
 #[test]
 fn protocol_matches_fixture_checks_without_assertions() {
-    if crate::services_assert::isolate_test_check(
-        "town::protocol_tests::protocol_matches_fixture_checks_without_assertions",
-        evaluated_and_failed,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_check, evaluated_and_failed);
     protocol_checks(false);
 }
 

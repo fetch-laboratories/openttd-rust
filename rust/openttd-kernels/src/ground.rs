@@ -972,11 +972,7 @@ mod tests {
     /// build does: every fence is already set, so no neighbour is read and nothing is written.
     #[test]
     fn update_fences_on_a_grass_tile_reports_each_failed_assertion() {
-        if crate::services_assert::isolate_test_record(
-            "ground::tests::update_fences_on_a_grass_tile_reports_each_failed_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         crate::services_assert::clear_failures();
         let mut map = Map::new(TileType::MP_CLEAR);
         let tile = TileIndex::from_base(5 * 64 + 5);
@@ -995,11 +991,7 @@ mod tests {
     /// the counter. A failed probe that skipped an assertion or stopped the body fails here.
     #[test]
     fn clear_tile_loop_on_another_tile_type_reports_each_failed_assertion() {
-        if crate::services_assert::isolate_test_record(
-            "ground::tests::clear_tile_loop_on_another_tile_type_reports_each_failed_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         crate::services_assert::clear_failures();
         let map = Map::new(TileType::MP_ROAD);
         let tile = TileIndex::from_base(13 * 64 + 13);
@@ -1057,11 +1049,7 @@ mod tests {
     /// `HasRoadWorks(t)`; after the failed assertion each writes as the release build does.
     #[test]
     fn road_works_report_the_failed_roadside_assertions_and_continue() {
-        if crate::services_assert::isolate_test_record(
-            "ground::tests::road_works_report_the_failed_roadside_assertions_and_continue",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         crate::services_assert::clear_failures();
         let mut map = Map::new(TileType::MP_ROAD);
         let tile = TileIndex::from_base(7 * 64 + 7);

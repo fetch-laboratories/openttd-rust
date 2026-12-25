@@ -532,10 +532,7 @@ mod controller {
     #[test]
     #[allow(unsafe_code, reason = "stores to the fixture's record")]
     fn road_veh_update_cache_of_a_part_asserts_that_it_is_the_front_engine() {
-        const NAME: &str = "road::tests::controller::road_veh_update_cache_of_a_part_asserts_that_it_is_the_front_engine";
-        if crate::services_assert::isolate_test_exit(NAME) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             ..crate::test_tables::MOVEMENT
         }));
@@ -567,10 +564,7 @@ mod controller {
     #[test]
     #[allow(unsafe_code, reason = "stores to the fixture's record")]
     fn road_veh_update_cache_asserts_a_null_first_link_through_the_native_handler() {
-        const NAME: &str = "road::tests::controller::road_veh_update_cache_asserts_a_null_first_link_through_the_native_handler";
-        if crate::services_assert::isolate_test_exit(NAME) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         extern "C" fn newgrf_with_cache() -> *const crate::newgrf_vehicle::Services {
             Box::leak(Box::new(crate::newgrf_vehicle::TEST_TABLE))
         }
@@ -602,11 +596,7 @@ mod controller {
     /// asserts `IsValidTrackdirForRoadVehicle` first.
     #[test]
     fn is_straight_road_trackdir_matches_the_original_over_every_trackdir() {
-        if crate::services_assert::isolate_test_record(
-            "road::tests::controller::is_straight_road_trackdir_matches_the_original_over_every_trackdir",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         for dir in 0..16_u8 {
             let straight =
                 crate::track_func::is_straight_road_trackdir(Trackdir::from_underlying(dir));
@@ -809,11 +799,7 @@ mod controller {
     fn scheduled_bay_arrival_frees_the_entrance_before_loading_begins() {
         /* The ground vehicle flag accessors check the vehicle type through the
          * process-wide native policy, bound in a child process. */
-        if crate::services_assert::isolate_test_record(
-            "road::tests::controller::scheduled_bay_arrival_frees_the_entrance_before_loading_begins",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let _types = DefaultRoadTypes::new();
         let _map = bay_map();
         let bay_station = BayStation::new();
@@ -1016,11 +1002,7 @@ mod controller {
         reason = "reads the bay's owners and the fixture's record"
     )]
     fn a_bay_s_stopping_frame_without_a_station_order_starts_no_loading() {
-        if crate::services_assert::isolate_test_record(
-            "road::tests::controller::a_bay_s_stopping_frame_without_a_station_order_starts_no_loading",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         thread_local! {
             static SOUNDS: Cell<u32> = const { Cell::new(0) };
         }
@@ -1273,11 +1255,7 @@ mod controller {
         /* The ground vehicle accessors check the vehicle type through the process-wide
          * native policy, and the search takes the process-wide YAPF scratch: run in a
          * child process. */
-        if crate::services_assert::isolate_test_record(
-            "road::tests::controller::service_search_orders_the_depot_only_within_the_configured_penalty",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let _types = DefaultRoadTypes::new();
         const VEHICLE_TILE: TileIndex = TileIndex::from_base(32 + 32 * 64);
         let road = |kind: &mut crate::map_func::BaseTileLayout, m5: u8| {
@@ -1411,11 +1389,7 @@ mod controller {
     fn only_a_stationary_chain_wholly_in_the_depot_is_serviced() {
         /* The search statics and the dates are process-wide, and the ground vehicle accessors
          * check through the process-wide native policy: run in a child process. */
-        if crate::services_assert::isolate_test_record(
-            "road::tests::controller::only_a_stationary_chain_wholly_in_the_depot_is_serviced",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         const DEPOT: TileIndex = TileIndex::from_base(3091);
         const IN_DEPOT: u8 = RoadVehicleStates::RVSB_IN_DEPOT.to_underlying();
         let _types = DefaultRoadTypes::new();

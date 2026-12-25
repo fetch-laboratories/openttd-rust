@@ -1869,11 +1869,7 @@ mod tests {
     /// before the depot check reads the depot reservation.
     #[test]
     fn try_path_reserve_asserts_a_front_engine_before_the_depot_check() {
-        if crate::services_assert::isolate_test_exit(
-            "train_reservation::tests::try_path_reserve_asserts_a_front_engine_before_the_depot_check",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let mut m = Mock::new(0);
         let h = m.handle();
         h.set_track(TrackBits::TRACK_BIT_DEPOT);
@@ -1887,11 +1883,7 @@ mod tests {
     #[test]
     fn choose_train_track_asserts_the_track_mask_after_reading_reserve_paths() {
         static RESERVE_PATHS: bool = false;
-        if crate::services_assert::isolate_test_exit(
-            "train_reservation::tests::choose_train_track_asserts_the_track_mask_after_reading_reserve_paths",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let mut m = Mock::new(0);
         let h = m.handle();
         let catalog = crate::settings_type::SettingAddresses {
@@ -1916,11 +1908,7 @@ mod tests {
     #[test]
     fn check_reverse_train_asserts_a_track_before_the_pathfinder() {
         static LINE_REVERSE_MODE: bool = false;
-        if crate::services_assert::isolate_test_exit(
-            "train_reservation::tests::check_reverse_train_asserts_a_track_before_the_pathfinder",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let mut m = Mock::new(0);
         let h = m.handle();
         h.set_track(TrackBits::TRACK_BIT_NONE);

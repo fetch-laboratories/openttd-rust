@@ -224,12 +224,7 @@ const SPARK: i32 = 3;
 /// no effect, an unknown one and a failed callback.
 #[test]
 fn an_advanced_effect_spawns_what_its_callback_lists() {
-    if crate::services_assert::isolate_test_check(
-        "vehicle_effect::emission_tests::an_advanced_effect_spawns_what_its_callback_lists",
-        unused_check,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_check, unused_check);
     let f = Fixture::road();
     for (result, effects) in [
         (
@@ -252,12 +247,7 @@ fn an_advanced_effect_spawns_what_its_callback_lists() {
 /// under it, but not one on its middle, whose tile is the ramp.
 #[test]
 fn hidden_and_covered_vehicles_emit_nothing() {
-    if crate::services_assert::isolate_test_check(
-        "vehicle_effect::emission_tests::hidden_and_covered_vehicles_emit_nothing",
-        unused_check,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_check, unused_check);
     let mut f = Fixture::road();
     SPAWN.set(Some(1));
     let nothing = (vec![], [0, 0, 0]);
@@ -295,12 +285,7 @@ fn hidden_and_covered_vehicles_emit_nothing() {
 /// highest speed, 10 above the vehicle.
 #[test]
 fn stock_effects_follow_the_tick_and_the_speed() {
-    if crate::services_assert::isolate_test_check(
-        "vehicle_effect::emission_tests::stock_effects_follow_the_tick_and_the_speed",
-        unused_check,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_check, unused_check);
     let f = Fixture::road();
     for (model, tick, speed, draws, emits) in [
         (STEAM, 0, 2, 0, true),
@@ -332,12 +317,7 @@ fn stock_effects_follow_the_tick_and_the_speed() {
 /// reversing one, or one without power on the rail, not at all.
 #[test]
 fn a_trains_effects_follow_its_flip_and_length() {
-    if crate::services_assert::isolate_test_check(
-        "vehicle_effect::emission_tests::a_trains_effects_follow_its_flip_and_length",
-        unused_check,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_check, unused_check);
     let f = Fixture::new(
         VehicleType::VEH_TRAIN,
         VehicleInfo {
@@ -373,12 +353,7 @@ fn a_trains_effects_follow_its_flip_and_length() {
 /// a default off for a road vehicle, and takes back a change of a wagon's power it may not make.
 #[test]
 fn the_visual_effect_callback_is_normalised() {
-    if crate::services_assert::isolate_test_check(
-        "vehicle_effect::emission_tests::the_visual_effect_callback_is_normalised",
-        unused_check,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_check, unused_check);
     crate::newgrf_commons::callback_tests::with_config(GRFID, GRFBugs::EMPTY, || {
         let f = Fixture::road();
         for (callback, cache, errors) in [
@@ -417,12 +392,7 @@ fn the_visual_effect_callback_is_normalised() {
 #[test]
 #[expect(unsafe_code, reason = "edits the test's own engine")]
 fn only_train_engines_have_default_effects() {
-    if crate::services_assert::isolate_test_check(
-        "vehicle_effect::emission_tests::only_train_engines_have_default_effects",
-        unused_check,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_check, unused_check);
     let f = Fixture::new(
         VehicleType::VEH_TRAIN,
         VehicleInfo {

@@ -646,11 +646,7 @@ mod tests {
 
     #[test]
     fn zero_height_intersection_reports_the_assertion_and_wraps() {
-        if crate::services_assert::isolate_test_record(
-            "tilearea::tests::zero_height_intersection_reports_the_assertion_and_wraps",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         // The original asserts after its zero-width return; a zero height at row 0 wraps.
         let flat = TileArea::new(TileIndex::from_base(3), 2, 0);
         let one = TileArea::new(TileIndex::from_base(3), 1, 1);
@@ -660,11 +656,7 @@ mod tests {
 
     #[test]
     fn corner_constructor_asserts_both_corners_are_on_the_map() {
-        if crate::services_assert::isolate_test_record(
-            "tilearea::tests::corner_constructor_asserts_both_corners_are_on_the_map",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         // `OrthogonalTileArea(start, end)` asserts `start < Map::Size()` and `end < Map::Size()`.
         let area = TileArea::from_corners(
             MAP,

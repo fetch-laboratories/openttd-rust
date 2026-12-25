@@ -1418,11 +1418,7 @@ mod tests {
     /// for the assertion; under this test's recording policy it then goes on.
     #[test]
     fn needs_autorenewing_asserts_the_owner() {
-        if crate::services_assert::isolate_test_record(
-            "vehicle::maintenance::tests::needs_autorenewing_asserts_the_owner",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let f = Fixture::new();
         set(|n| {
             n.age = 100;
@@ -1495,11 +1491,7 @@ mod tests {
     /// looked up and the new engine's cost is evaluated before the second money read.
     #[test]
     fn needs_servicing_tests_the_reserve_then_twice_the_new_engine_price() {
-        if crate::services_assert::isolate_test_record(
-            "vehicle::maintenance::tests::needs_servicing_tests_the_reserve_then_twice_the_new_engine_price",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let f = due_for_replacement();
         let full = FULL;
 
@@ -1549,11 +1541,7 @@ mod tests {
     /// waits for the vehicle to be old.
     #[test]
     fn needs_servicing_money_reads_infinite_money_first() {
-        if crate::services_assert::isolate_test_record(
-            "vehicle::maintenance::tests::needs_servicing_money_reads_infinite_money_first",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let f = due_for_replacement();
         let full = FULL;
         // Infinite money set by the price callback, which also spends the money: the second

@@ -595,11 +595,7 @@ fn deletion_steps() -> Vec<String> {
 /// vehicle's whole deletion inside the front's, and the shell freed last for each.
 #[test]
 fn a_deletion_runs_each_step_once_and_frees_the_shell_last() {
-    if crate::services_assert::isolate_test_record(
-        "vehicle::lifecycle::tests::a_deletion_runs_each_step_once_and_frees_the_shell_last",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     let road = VehicleType::VEH_ROAD;
     let _cargo = tables::passengers_and_mail();
     let mut map = crate::map_func::fixture::TestMap::new(6, 6);
@@ -727,11 +723,7 @@ fn an_effect_s_deletion_skips_the_company_and_the_news() {
 /// `pass + 1` gives the victims.
 #[test]
 fn a_crash_marks_each_part_counts_the_passengers_and_draws_once() {
-    if crate::services_assert::isolate_test_record(
-        "vehicle::lifecycle::tests::a_crash_marks_each_part_counts_the_passengers_and_draws_once",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
         static DRAWS: Cell<u32> = const { Cell::new(0) };
@@ -881,11 +873,7 @@ fn depot_order(v: VehicleRef, order: OrderDepotTypeFlags, action: OrderDepotActi
 /// hangar to find.
 #[test]
 fn send_to_depot_refuses_before_and_after_the_search() {
-    if crate::services_assert::isolate_test_record(
-        "vehicle::lifecycle::tests::send_to_depot_refuses_before_and_after_the_search",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     let _map = crate::map_func::fixture::TestMap::new(6, 6);
     let vs = depot_tables();
 
@@ -937,11 +925,7 @@ fn send_to_depot_refuses_before_and_after_the_search() {
 fn send_to_depot_changes_and_cancels_the_order_that_is_there() {
     const PART_OF_ORDERS: OrderDepotTypeFlags =
         OrderDepotTypeFlags::from_element(OrderDepotTypeFlag::PartOfOrders);
-    if crate::services_assert::isolate_test_record(
-        "vehicle::lifecycle::tests::send_to_depot_changes_and_cancels_the_order_that_is_there",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     let _map = crate::map_func::fixture::TestMap::new(6, 6);
     let vs = depot_tables();
     let dont_cancel = DepotCommandFlags::from_element(DepotCommandFlag::DontCancel);
@@ -1023,11 +1007,7 @@ fn a_new_year_reports_the_losses_and_moves_the_profits() {
     extern "C" fn days(_: bool) -> bool {
         false
     }
-    if crate::services_assert::isolate_test_record(
-        "vehicle::lifecycle::tests::a_new_year_reports_the_losses_and_moves_the_profits",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     let companies = TestCompanies::new().leak();
     companies.add(OWNER, |_| {});
     companies.add(CompanyID::from_base(2), |_| {});

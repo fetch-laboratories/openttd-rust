@@ -622,10 +622,7 @@ mod tests {
         extern "C" fn no_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
             panic!("no assertion fails");
         }
-        const NAME: &str = "newgrf_act0::tests::defined_industry_tiles_reserve_ids_from_the_offset";
-        if crate::services_assert::isolate_test_check(NAME, no_assertion) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, no_assertion);
         let _managers = crate::override_manager::fixture::Managers::install();
         let mut record = GRFFile::new();
         record.grfid = 0x47_5475;

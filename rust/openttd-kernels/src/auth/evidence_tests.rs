@@ -921,12 +921,7 @@ fn encrypted(run: &mut Run<'_>, case: &Case, public: &str) {
 
 #[test]
 fn endpoints_match_original_transcripts() {
-    if crate::services_assert::isolate_test_check(
-        "auth::evidence_tests::endpoints_match_original_transcripts",
-        check,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_check, check);
     crate::debug::tests::take();
     let oracle = crate::oracle::parse(include_str!("endpoints-oracle.txt"));
     let mut records = 0;

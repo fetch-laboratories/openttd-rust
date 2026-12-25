@@ -561,10 +561,7 @@ mod tests {
     /// `FindContained` asserts `x1 < x2` before `y1 < y2`: an empty x range ends the child.
     #[test]
     fn contained_asserts_x1_below_x2() {
-        if crate::services_assert::isolate_test_exit("kdtree::tests::contained_asserts_x1_below_x2")
-        {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         tree(&[0]).contained([5, 0], [5, 10], &corner, |_| {});
         unreachable!("x1 == x2 fails the first assertion");
     }
@@ -572,10 +569,7 @@ mod tests {
     /// With the x range valid, an empty y range fails the second assertion.
     #[test]
     fn contained_asserts_y1_below_y2() {
-        if crate::services_assert::isolate_test_exit("kdtree::tests::contained_asserts_y1_below_y2")
-        {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         tree(&[0]).contained([0, 6], [10, 5], &corner, |_| {});
         unreachable!("y1 > y2 fails the second assertion");
     }
@@ -584,10 +578,7 @@ mod tests {
     /// visits nothing.
     #[test]
     fn contained_evaluates_no_assertion_with_the_policy_off() {
-        const NAME: &str = "kdtree::tests::contained_evaluates_no_assertion_with_the_policy_off";
-        if crate::services_assert::isolate_test_check(NAME, fails) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, fails);
         crate::services_assert::bind_test_table(crate::test_tables::SHARED.not_reached, false);
         let mut visited = 0;
         tree(&[0, 3]).contained([5, 6], [5, 5], &corner, |_| visited += 1);
@@ -597,11 +588,7 @@ mod tests {
     /// `FindNearest` asserts `Count() > 0`.
     #[test]
     fn nearest_on_an_empty_tree_asserts() {
-        if crate::services_assert::isolate_test_exit(
-            "kdtree::tests::nearest_on_an_empty_tree_asserts",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         Kdtree::<u16>::new().nearest([0, 0], &corner);
         unreachable!("an empty tree fails the assertion");
     }
@@ -609,11 +596,7 @@ mod tests {
     /// `RemoveRecursive` asserts that the descent finds a node before a leaf ends it.
     #[test]
     fn removing_an_absent_element_asserts() {
-        if crate::services_assert::isolate_test_exit(
-            "kdtree::tests::removing_an_absent_element_asserts",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         tree(&[0]).remove(3, &corner, &middle);
         unreachable!("the root has no child on the absent element's side");
     }
@@ -630,13 +613,7 @@ mod tests {
         extern "C" fn holds(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
             panic!("a native assertion failed");
         }
-        if crate::services_assert::isolate_test_ends(
-            "kdtree::tests::nearest_over_an_element_inserted_twice_is_not_reached",
-            EXIT,
-            MARKER,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_ends, EXIT, MARKER);
         crate::services_assert::bind_test_check(holds);
         crate::services_assert::bind_test_table(not_reached, true);
         tree(&[0, 0]).nearest([0, 0], &corner);

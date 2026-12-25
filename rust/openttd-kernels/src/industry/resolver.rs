@@ -1956,11 +1956,7 @@ mod tests {
         reason = "a stand-in industry, the borrowed spec and the process-wide house table in an isolated child"
     )]
     fn rust_built_town_scope_is_built_once_and_reused() {
-        const NAME: &str =
-            "industry::resolver::tests::rust_built_town_scope_is_built_once_and_reused";
-        if crate::services_assert::isolate_test_record(NAME) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         // The borrowed spec's root group, a deterministic group of the parent scope.
         let root = Box::leak(Box::new(crate::newgrf_spritegroup::parent_scope_group()));
         // SAFETY: The spec table, which only this child uses.
@@ -2087,10 +2083,7 @@ mod tests {
             assert_eq!(id, u16::from(last.base()));
         }
 
-        const NAME: &str = "industry::resolver::tests::the_mapped_industry_type_is_shared_across_serialized_threads";
-        if crate::services_assert::isolate_test_record(NAME) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let _managers = crate::override_manager::fixture::Managers::install();
         crate::newgrf_spritegroup::set_register(0x100, 0x47_5475);
         // SAFETY: The child's manager; the last type is below its maximum.
@@ -2119,11 +2112,7 @@ mod tests {
         reason = "a stand-in industry and spec in an isolated child"
     )]
     fn store_psa_creates_the_storage_on_the_first_nonzero_value() {
-        const NAME: &str =
-            "industry::resolver::tests::store_psa_creates_the_storage_on_the_first_nonzero_value";
-        if crate::services_assert::isolate_test_record(NAME) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let four = IndustryID::from_base(4);
         let mut indus = industry(four);
         indus.r#type = IndustryType::from_base(3);

@@ -272,19 +272,56 @@ pub(crate) fn bad_variant_access() -> ! {
 
 /// The environment variable an isolating spawn sets on its child, beside the
 /// `--exact` argument and the one test name it passes. A test binds the
-/// process-wide policy only where it is set: no other test thread exists there,
+/// process-wide policy only where it or [`ISOLATED_BY_RUNNER`] is set: no other test thread exists there,
 /// so no other test reads the tables the binding publishes.
 #[cfg(test)]
 pub(crate) const ISOLATED_CHILD: &str = "OPENTTD_ASSERT_ISOLATED_CHILD";
 
-/// Panic, before any binding, unless this process is an isolating spawn's child.
+/// The environment variable `tools/test_processes.py`, Cargo's test runner, sets on a process
+/// that runs one test. A test binds the policy there in place, with no child of its own.
+#[cfg(test)]
+const ISOLATED_BY_RUNNER: &str = "OPENTTD_TEST_PROCESS_ISOLATED";
+
+/// Whether the test runner gave this process one test to run.
+#[cfg(test)]
+fn isolated_by_runner() -> bool {
+    std::env::var_os(ISOLATED_BY_RUNNER).is_some()
+}
+
+/// Panic, before any binding, unless this process runs one test: the runner's, or an
+/// isolating spawn's child.
 #[cfg(test)]
 fn require_isolated_child() {
     assert!(
-        std::env::var_os(ISOLATED_CHILD).is_some(),
+        isolated_by_runner() || std::env::var_os(ISOLATED_CHILD).is_some(),
         "a test binds the native assertion policy outside an isolated child process"
     );
 }
+
+/// The running test's path, which libtest names it by, from a function item declared in its
+/// body: the item's type name without the crate and the item itself.
+#[cfg(test)]
+pub(crate) fn test_name<T>(_: T) -> &'static str {
+    let name = std::any::type_name::<T>();
+    let (_crate, path) = name.split_once("::").expect("a path in this crate");
+    path.rsplit_once("::").expect("an item of the test").0
+}
+
+/// Give a test the process it needs, as its first statement: `isolate_test!(HELPER, ARGUMENTS)`
+/// calls the `isolate_test_*` function `HELPER` with the test's own name, and returns from the
+/// test where a child ran its body.
+#[cfg(test)]
+macro_rules! isolate_test {
+    ($helper:ident $(, $argument:expr)* $(,)?) => {{
+        fn item() {}
+        let name = $crate::services_assert::test_name(item);
+        if $crate::services_assert::$helper(name $(, $argument)*) {
+            return;
+        }
+    }};
+}
+#[cfg(test)]
+pub(crate) use isolate_test;
 
 /// Replace only the failure entry for a Rust test; retain fatal dispatch.
 #[cfg(test)]
@@ -325,7 +362,7 @@ pub(crate) struct Failure {
 static FAILURES: std::sync::Mutex<Vec<Failure>> = std::sync::Mutex::new(Vec::new());
 
 /// A failure entry that records each failure and returns, as a build whose policy
-/// continues. Bound in an isolated child, where the test is the only one running.
+/// continues. Bound in a process where the test is the only one running.
 ///
 /// # Safety
 /// [`Failed`]'s contract: each pointer addresses its length of initialized bytes.
@@ -376,7 +413,7 @@ pub(crate) fn clear_failures() {
     FAILURES.lock().unwrap().clear();
 }
 
-/// Run a test in an isolated child that binds [`record`]; see [`isolate_test_check`].
+/// Run a test in a process of its own that binds [`record`]; see [`isolate_test_check`].
 #[cfg(test)]
 #[allow(
     unsafe_code,
@@ -436,10 +473,11 @@ pub(crate) fn bind_test_table(not_reached: NotReached, assertions: bool) {
     unsafe { publish_shared(shared) };
 }
 
-/// Run a test with its native assertion policy in a separate process, so binding
+/// Run a test with its native assertion policy in a process of its own, so binding
 /// cannot race with parallel tests that deliberately replace the process-wide policy.
-/// Return true in the parent after the child has run and passed exactly one test;
-/// the child binds `failed` and returns false to execute the existing test body.
+/// A process the test runner gave this one test binds `failed` and returns false to
+/// execute the test body. In any other, such as a test binary run by hand, a child does
+/// that, and this returns true in the parent after it has run and passed exactly one test.
 /// libtest exits successfully when `name` matches no test, so the parent also
 /// reads the child's summary: a renamed test must fail, not pass having run nothing.
 #[cfg(test)]
@@ -447,11 +485,11 @@ pub(crate) fn isolate_test_check(name: &str, failed: Check) -> bool {
     isolate_test_with(name, || bind_test_check(failed))
 }
 
-/// [`isolate_test_check`], whose child runs `bind`.
+/// [`isolate_test_check`], whose own process runs `bind`.
 #[cfg(test)]
 fn isolate_test_with(name: &str, bind: impl FnOnce()) -> bool {
     const CHILD: &str = "OPENTTD_ASSERT_TEST_CHILD";
-    if std::env::var(CHILD).ok().as_deref() == Some(name) {
+    if isolated_by_runner() || std::env::var(CHILD).ok().as_deref() == Some(name) {
         bind();
         return false;
     }
@@ -581,30 +619,88 @@ fn run_isolated_child(variable: &str, name: &str) -> (std::process::ExitStatus, 
 mod tests {
     extern "C" fn unused_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {}
 
-    /// The parent test process has no marker, so the binder panics before binding.
-    #[test]
-    #[should_panic(expected = "outside an isolated child process")]
-    fn binding_the_check_in_the_parent_process_panics() {
-        super::bind_test_check(unused_check);
+    /// Run the test `name` again as a test binary run by hand does, without the runner's mark.
+    /// True in the caller, after that run passed; false in it.
+    fn without_the_runner(name: &str) -> bool {
+        if !super::isolated_by_runner() {
+            return false;
+        }
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name])
+            .env_remove(super::ISOLATED_BY_RUNNER)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("test result: ok. 1 passed;"),
+            "{stdout}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        true
     }
 
+    /// `body` panics with a message that contains `expected`.
+    fn assert_panics(expected: &str, body: impl FnOnce()) {
+        let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(body))
+            .expect_err("the body panics");
+        let message = panic
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| panic.downcast_ref::<&str>().copied());
+        assert!(
+            message.is_some_and(|message| message.contains(expected)),
+            "{message:?}"
+        );
+    }
+
+    /// A process that neither the runner nor an isolating spawn marked may run several tests,
+    /// so the binders panic before binding.
     #[test]
-    #[should_panic(expected = "outside an isolated child process")]
     #[allow(unsafe_code, reason = "Calls the unsafe test binder")]
-    fn binding_the_policy_in_the_parent_process_panics() {
+    fn binding_in_a_process_of_several_tests_panics() {
+        if without_the_runner(
+            "services_assert::tests::binding_in_a_process_of_several_tests_panics",
+        ) {
+            return;
+        }
+        let refusal = "outside an isolated child process";
+        assert_panics(refusal, || super::bind_test_check(unused_check));
         // SAFETY: The guard panics before anything is bound.
-        unsafe {
+        assert_panics(refusal, || unsafe {
             super::bind_test_policy(
                 unused_check,
                 Box::leak(Box::new(crate::test_tables::SHARED)),
             );
-        }
+        });
     }
 
     #[test]
-    #[should_panic(expected = "did not run and pass exactly one test")]
     fn isolating_a_name_that_matches_no_test_fails() {
-        super::isolate_test_check("services_assert::tests::no_such_test", unused_check);
+        if without_the_runner("services_assert::tests::isolating_a_name_that_matches_no_test_fails")
+        {
+            return;
+        }
+        assert_panics("did not run and pass exactly one test", || {
+            super::isolate_test_check("services_assert::tests::no_such_test", unused_check);
+        });
+    }
+
+    /// Without the runner's mark a test still gets a process of its own: the recorder is bound
+    /// in a child, whose failure count its caller does not see.
+    #[test]
+    fn a_test_run_by_hand_binds_in_a_child() {
+        let name = "services_assert::tests::a_test_run_by_hand_binds_in_a_child";
+        if without_the_runner(name) {
+            return;
+        }
+        if super::isolate_test_record(name) {
+            assert!(std::env::var_os(super::ISOLATED_CHILD).is_none());
+            assert_eq!(super::failure_count(), 0);
+            return;
+        }
+        assert!(std::env::var_os(super::ISOLATED_CHILD).is_some());
+        native_check!(super::failure_count() == 1);
+        assert_eq!(super::failure_count(), 1);
     }
 
     #[test]
@@ -618,11 +714,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "did not run and end at a failed native assertion")]
     fn isolating_an_exit_for_a_test_that_makes_no_assertion_fails() {
-        if super::isolate_test_exit(
-            "services_assert::tests::isolating_an_exit_for_a_test_that_makes_no_assertion_fails",
-        ) {
-            return;
-        }
+        isolate_test!(isolate_test_exit);
         std::process::exit(super::ASSERT_EXIT_CODE);
     }
 
@@ -642,11 +734,7 @@ mod tests {
     /// predicate, its own file and its own line.
     #[test]
     fn a_failed_native_assert_reports_its_own_text_file_and_line() {
-        if super::isolate_test_record(
-            "services_assert::tests::a_failed_native_assert_reports_its_own_text_file_and_line",
-        ) {
-            return;
-        }
+        isolate_test!(isolate_test_record);
         let (one, two) = (1, 2);
         let line = line!() + 1;
         native_assert!(one + 1 == two + 1);
@@ -664,11 +752,7 @@ mod tests {
     /// and reports nothing.
     #[test]
     fn native_assert_evaluates_nothing_with_the_policy_off() {
-        if super::isolate_test_record(
-            "services_assert::tests::native_assert_evaluates_nothing_with_the_policy_off",
-        ) {
-            return;
-        }
+        isolate_test!(isolate_test_record);
         super::bind_test_table(unused_not_reached, false);
         let evaluated = std::cell::Cell::new(0);
         let fails = || {
@@ -688,11 +772,7 @@ mod tests {
     /// crosses to the entry.
     #[test]
     fn native_check_evaluates_with_the_policy_off_and_crosses_only_on_failure() {
-        if super::isolate_test_record(
-            "services_assert::tests::native_check_evaluates_with_the_policy_off_and_crosses_only_on_failure",
-        ) {
-            return;
-        }
+        isolate_test!(isolate_test_record);
         super::bind_test_table(unused_not_reached, false);
         let evaluated = std::cell::Cell::new(0);
         let holds = |value| {
@@ -710,11 +790,7 @@ mod tests {
     /// its caller's: `ReverseTrackdir` asserts `IsValidTrackdirForRoadVehicle(trackdir)`.
     #[test]
     fn a_header_helper_reports_its_own_site() {
-        if super::isolate_test_record(
-            "services_assert::tests::a_header_helper_reports_its_own_site",
-        ) {
-            return;
-        }
+        isolate_test!(isolate_test_record);
         let _ = crate::track_func::reverse_trackdir(crate::track_type::Trackdir::INVALID_TRACKDIR);
         let failures = super::failures();
         assert_eq!(failures.len(), 1);
@@ -729,11 +805,7 @@ mod tests {
     /// gate off, and crosses with the gate on.
     #[test]
     fn gated_form_evaluates_only_under_its_gate() {
-        if super::isolate_test_record(
-            "services_assert::tests::gated_form_evaluates_only_under_its_gate",
-        ) {
-            return;
-        }
+        isolate_test!(isolate_test_record);
         let evaluated = std::cell::Cell::new(0);
         let fails = || {
             evaluated.set(evaluated.get() + 1);
@@ -748,18 +820,12 @@ mod tests {
     /// `NOT_REACHED` reports its Rust caller's file and line to the bound slot (#997).
     #[test]
     fn not_reached_reports_its_caller() {
-        const CALL_LINE: u32 = line!() + 13;
+        const CALL_LINE: u32 = line!() + 7;
         let marker = format!(
             "NOT_REACHED at a file name of {} bytes, line {CALL_LINE}",
             file!().len()
         );
-        if super::isolate_test_ends(
-            "services_assert::tests::not_reached_reports_its_caller",
-            NOT_REACHED_EXIT,
-            &marker,
-        ) {
-            return;
-        }
+        isolate_test!(isolate_test_ends, NOT_REACHED_EXIT, &marker);
         super::bind_test_table(write_not_reached, true);
         super::not_reached();
     }

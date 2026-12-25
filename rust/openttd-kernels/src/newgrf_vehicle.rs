@@ -2896,11 +2896,7 @@ mod assertion_tests {
     #[test]
     #[expect(unsafe_code, reason = "the test's own records")]
     fn a_wagon_override_of_another_engine_ends_at_the_native_assertion() {
-        if crate::services_assert::isolate_test_exit(
-            "newgrf_vehicle::assertion_tests::a_wagon_override_of_another_engine_ends_at_the_native_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let capabilities: &'static _ = Box::leak(Box::new(
             (crate::engine_capabilities::TEST_TABLE).with_pool(engines()),
         ));
@@ -2932,12 +2928,7 @@ mod assertion_tests {
     /// randomisation.
     #[test]
     fn any_new_cargo_as_the_first_trigger_ends_at_the_native_assertion() {
-        if crate::services_assert::isolate_test_exit_after(
-            "newgrf_vehicle::assertion_tests::any_new_cargo_as_the_first_trigger_ends_at_the_native_assertion",
-            DRAW_MARKER,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit_after, DRAW_MARKER);
         let capabilities: &'static _ = Box::leak(Box::new(
             (crate::engine_capabilities::TEST_TABLE).with_pool(engines()),
         ));

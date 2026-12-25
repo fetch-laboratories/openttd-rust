@@ -1994,11 +1994,7 @@ mod comparison_tests {
 
     #[test]
     fn packet_bytes_cursors_and_strings_match_original() {
-        if crate::services_assert::isolate_test_record(
-            "packet::comparison_tests::packet_bytes_cursors_and_strings_match_original",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let oracle = oracle::parse(ORACLE);
         assert_eq!(oracle::check(&oracle, "binary", binary_cases()), 4);
         assert_eq!(oracle::check(&oracle, "buffer", buffer_cases()), 4);
@@ -2022,11 +2018,7 @@ mod comparison_tests {
 
     #[test]
     fn packet_transfer_and_native_handler_glue_match_original() {
-        if crate::services_assert::isolate_test_record(
-            "packet::comparison_tests::packet_transfer_and_native_handler_glue_match_original",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let oracle = oracle::parse(ORACLE);
         assert_eq!(oracle::check(&oracle, "transfer", transfer_cases()), 14);
         let mut crypto = crypto_cases();
@@ -2045,11 +2037,7 @@ mod comparison_tests {
     fn packet_release_assertion_paths_match_original() {
         // NDEBUG (the O2 stream's asserts-off cases): a failed check crosses to an entry that
         // returns, as the native one does with the assertion compiled out.
-        if crate::services_assert::isolate_test_record(
-            "packet::comparison_tests::packet_release_assertion_paths_match_original",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let oracle = oracle::parse(ORACLE);
         assert_eq!(
             oracle::check(&oracle, "asserts-off", asserts_off_cases()),

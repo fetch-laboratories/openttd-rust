@@ -724,11 +724,7 @@ fn queued(station: *mut crate::base_station_base::BaseStation) -> Vec<VehicleRef
 #[test]
 #[expect(unsafe_code, reason = "fills the fixture station's queue")]
 fn old_aircraft_leave_the_ground_and_the_loading_queue() {
-    if crate::services_assert::isolate_test_record(
-        "saveload::vehicle_sl::afterload::tests::old_aircraft_leave_the_ground_and_the_loading_queue",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     let vehicles = Vehicles::new();
     let _map = TestMap::new(6, 6);
     let stations = Box::leak(Box::new(TestStations::new()));

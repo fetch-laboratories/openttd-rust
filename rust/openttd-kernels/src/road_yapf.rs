@@ -1099,11 +1099,7 @@ mod tests {
 
     #[test]
     fn lowered_child_estimate_records_pf_calc_estimate_assertion() {
-        if crate::services_assert::isolate_test_record(
-            "road_yapf::tests::lowered_child_estimate_records_pf_calc_estimate_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let s = shared();
         let mut pf = search(&s, input());
         pf.dest_tile = TileIndex::from_base(40 + 40 * 64);
@@ -1134,11 +1130,7 @@ mod tests {
 
     #[test]
     fn best_origin_node_on_another_tile_records_choose_road_track_assertion() {
-        if crate::services_assert::isolate_test_record(
-            "road_yapf::tests::best_origin_node_on_another_tile_records_choose_road_track_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let s = shared();
         // A zeroed 64 by 64 map: every tile is `MP_CLEAR`.
         let base: Vec<_> = (0..4096)

@@ -415,11 +415,7 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "stores to the process-wide hidden mask")]
     fn hidden_types_are_built_for_towns_alone() {
-        if crate::services_assert::isolate_test_record(
-            "road::availability::tests::hidden_types_are_built_for_towns_alone",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let today = crate::timer_game_common::calendar_date().base();
         let flagged = |rt, flags: &[RoadTypeFlag]| {
             let (rt, mut info) = dated(rt, today, &[]);

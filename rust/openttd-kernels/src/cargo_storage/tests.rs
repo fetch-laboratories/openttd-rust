@@ -304,11 +304,7 @@ fn failed_checks(operation: impl FnOnce()) -> usize {
     reason = "the fixture builds, reads or frees raw lists, packets and records"
 )]
 fn cargo_packet_preconditions_call_the_native_check_once() {
-    if crate::services_assert::isolate_test_record(
-        "cargo_storage::tests::cargo_packet_preconditions_call_the_native_check_once",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     let _pool = packets();
     let service = services();
     let shared = service.shared();
@@ -505,11 +501,7 @@ fn check_return_and_reroute_list_assertions(s: &Services) {
 /// child, the only process whose policy counts failed checks.
 #[test]
 fn list_assertions_reach_the_native_policy() {
-    if crate::services_assert::isolate_test_record(
-        "cargo_storage::tests::list_assertions_reach_the_native_policy",
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     let _pool = packets();
     let s = services();
     check_stage_and_append_list_assertions(&s);

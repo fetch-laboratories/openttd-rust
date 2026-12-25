@@ -1132,12 +1132,7 @@ mod tests {
     /// runs in a child process.
     #[test]
     fn create_effect_vehicle_without_room_returns_none() {
-        if crate::services_assert::isolate_test_check(
-            "effect::tests::create_effect_vehicle_without_room_returns_none",
-            unused_check,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, unused_check);
         let creation: &'static CreationServices = Box::leak(Box::new(CreationServices {
             shared: &crate::test_tables::SHARED,
             vehicles: Box::leak(Box::new(VehicleServices {
@@ -1173,12 +1168,7 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "reads the test's live record state")]
     fn created_effect_animation_setters_write_the_record_state() {
-        if crate::services_assert::isolate_test_check(
-            "effect::tests::created_effect_animation_setters_write_the_record_state",
-            unused_check,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, unused_check);
         bind_creation(&tables(None));
         let record = allocate_next();
         let owner = record.effect();
@@ -1198,12 +1188,7 @@ mod tests {
     /// Binds the process-wide creation table, so it runs in a child process.
     #[test]
     fn create_effect_vehicle_initialises_each_type_as_the_original() {
-        if crate::services_assert::isolate_test_check(
-            "effect::tests::create_effect_vehicle_initialises_each_type_as_the_original",
-            unused_check,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, unused_check);
         bind_creation(&tables(None));
         let create = |r#type: u8| {
             let record = allocate_next();
@@ -1266,12 +1251,7 @@ mod tests {
     /// process.
     #[test]
     fn relative_effects_offset_the_vehicle_and_effects_above_clamp_only_the_terrain_query() {
-        if crate::services_assert::isolate_test_check(
-            "effect::tests::relative_effects_offset_the_vehicle_and_effects_above_clamp_only_the_terrain_query",
-            unused_check,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, unused_check);
         let position = |v: EffectVehicle| (v.record.x_pos(), v.record.y_pos(), v.record.z_pos());
         let mut map = TestMap::new(6, 6);
         // The tile the clamped query reads, the map's (0, 63), is the only raised one: its

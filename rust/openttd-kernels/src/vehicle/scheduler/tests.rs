@@ -304,11 +304,7 @@ mod post_tick {
     /// their `case` it holds, so the native policy records no failure on each type's own path.
     #[test]
     fn subtype_casts_assert_their_own_type() {
-        if crate::services_assert::isolate_test_record(
-            "vehicle::scheduler::tests::post_tick::subtype_casts_assert_their_own_type",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         for (kind, subtype) in [
             (TRAIN, ENGINE),
             (ROAD, FRONT),
@@ -1021,11 +1017,7 @@ mod pool {
     )]
     fn tick_dispatches_each_body_and_its_timing_scope_ends_before_the_post_tick_body() {
         use PerformanceElement as E;
-        if crate::services_assert::isolate_test_record(
-            "vehicle::scheduler::tests::pool::tick_dispatches_each_body_and_its_timing_scope_ends_before_the_post_tick_body",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let _pool = new_pool();
         new_vehicle(0);
         expire(0);
@@ -1094,11 +1086,7 @@ mod pool {
     /// policy must end the process at the failed assertion rather than return into it.
     #[test]
     fn a_deleting_tick_that_reports_survival_fails_the_native_assertion() {
-        if crate::services_assert::isolate_test_exit(
-            "vehicle::scheduler::tests::pool::a_deleting_tick_that_reports_survival_fails_the_native_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let _pool = new_pool();
         new_vehicle(0);
         VISIT.set(deleting_survivor_visit);
@@ -1110,11 +1098,7 @@ mod pool {
     /// a `Tick` that reports a deletion it did not make records one.
     #[test]
     fn survival_assertions_run_through_the_native_policy() {
-        if crate::services_assert::isolate_test_record(
-            "vehicle::scheduler::tests::pool::survival_assertions_run_through_the_native_policy",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         // Whether the effect expires, whether its `delete v` deletes it, and the failures.
         let ticks = [(false, true, 0), (true, true, 0), (true, false, 1)];
         VISIT.set(|_| {});
@@ -1354,11 +1338,7 @@ mod pool {
     /// procedure asks no callback, and neither runs outside normal play.
     #[test]
     fn economy_day_visits_every_day_ticks_vehicle_from_the_fraction() {
-        if crate::services_assert::isolate_test_record(
-            "vehicle::scheduler::tests::pool::economy_day_visits_every_day_ticks_vehicle_from_the_fraction",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let _pool = new_pool();
         in_normal_play(3);
         let stride = DAY_TICKS as usize;
@@ -1396,11 +1376,7 @@ mod pool {
         reason = "links the road part VehicleRecord to its front record"
     )]
     fn economy_day_callback_results() {
-        if crate::services_assert::isolate_test_record(
-            "vehicle::scheduler::tests::pool::economy_day_callback_results",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let _pool = new_pool();
         in_normal_play(0);
         let part = road_part(0, EngineID::from_base(7), 32);
@@ -1462,11 +1438,7 @@ mod pool {
     /// Every controller leaf traps.
     #[test]
     fn day_dispatch_skips_vehicles_without_a_handler_or_past_its_guard() {
-        if crate::services_assert::isolate_test_record(
-            "vehicle::scheduler::tests::pool::day_dispatch_skips_vehicles_without_a_handler_or_past_its_guard",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let _pool = new_pool();
         in_normal_play(0);
         let stride = DAY_TICKS as usize;
@@ -1560,11 +1532,7 @@ mod pool {
 
     #[test]
     fn calendar_day_dispatches_a_train() {
-        if crate::services_assert::isolate_test_exit(
-            "vehicle::scheduler::tests::pool::calendar_day_dispatches_a_train",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let vehicle = VehicleServices {
             maintenance: &crate::test_tables::MAINTENANCE,
             ..VEHICLE
@@ -1573,11 +1541,7 @@ mod pool {
     }
     #[test]
     fn economy_day_dispatches_a_train() {
-        if crate::services_assert::isolate_test_exit(
-            "vehicle::scheduler::tests::pool::economy_day_dispatches_a_train",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         // Day counter 0 and an engine type: the 32-day callback runs first and fails. A front
         // engine is primary, so `EconomyAgeVehicle` counts it at its minimum age.
         let vehicle = VehicleServices {
@@ -1593,11 +1557,7 @@ mod pool {
     }
     #[test]
     fn calendar_day_dispatches_an_aircraft() {
-        if crate::services_assert::isolate_test_exit(
-            "vehicle::scheduler::tests::pool::calendar_day_dispatches_an_aircraft",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let vehicle = VehicleServices {
             maintenance: &crate::test_tables::MAINTENANCE,
             ..VEHICLE
@@ -1606,11 +1566,7 @@ mod pool {
     }
     #[test]
     fn economy_day_dispatches_an_aircraft() {
-        if crate::services_assert::isolate_test_exit(
-            "vehicle::scheduler::tests::pool::economy_day_dispatches_an_aircraft",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let vehicle = VehicleServices {
             newgrf: failing_callback_resolver,
             ..economy_age_vehicles()
@@ -1620,11 +1576,7 @@ mod pool {
     /// `Ship::OnNewCalendarDay` is `AgeVehicle(this)`: its first leaf is the details window.
     #[test]
     fn calendar_day_dispatches_a_ship() {
-        if crate::services_assert::isolate_test_exit(
-            "vehicle::scheduler::tests::pool::calendar_day_dispatches_a_ship",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let vehicle = VehicleServices {
             maintenance: &crate::test_tables::MAINTENANCE,
             ..VEHICLE

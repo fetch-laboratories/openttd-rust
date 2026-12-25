@@ -892,12 +892,7 @@ mod tests {
     #[expect(unsafe_code, reason = "the raw reader over this test's arrays only")]
     fn failed_world_preconditions_assert_then_read_raw_bits() {
         use crate::slope_type::Slope;
-        if crate::services_assert::isolate_test_check(
-            "tile_map::tests::failed_world_preconditions_assert_then_read_raw_bits",
-            count_failure,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, count_failure);
         let (base, extended) = tiles();
         let height_cases: [(&str, Read, [i32; 2], u32); 5] = [
             (
@@ -1026,12 +1021,7 @@ mod tests {
     #[test]
     fn tile_type_past_the_map_asserts_then_reads_the_padded_tile() {
         use crate::tile_type::TileType;
-        if crate::services_assert::isolate_test_check(
-            "tile_map::tests::tile_type_past_the_map_asserts_then_reads_the_padded_tile",
-            relabel_padded_tile,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, relabel_padded_tile);
         // The handler writes through the allocation, so it is derived from a unique borrow.
         let (mut base, extended) = tiles();
         let shared: &'static crate::services::Services =
@@ -1109,12 +1099,7 @@ mod tests {
     /// although these backing arrays extend past it, and a returning handler resumes.
     #[test]
     fn setters_assert_the_map_size_range() {
-        if crate::services_assert::isolate_test_check(
-            "tile_map::tests::setters_assert_the_map_size_range",
-            count_failure,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, count_failure);
         let (base, extended) = tiles();
         let shared = crate::services::Services {
             movement: MOVEMENT.with(std::ptr::from_ref),

@@ -1582,11 +1582,7 @@ mod tests {
     /// Outside cleaning, an aborted job takes the native assertion.
     #[test]
     fn aborted_job_outside_cleaning_takes_the_native_assertion() {
-        if crate::services_assert::isolate_test_exit(
-            "cargo_flow::tests::aborted_job_outside_cleaning_takes_the_native_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         apply_without_reading_stations(true, false, true);
     }
 }

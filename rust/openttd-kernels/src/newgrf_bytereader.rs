@@ -296,7 +296,6 @@ mod tests {
         reason = "binds the child's policy and reads a local array"
     )]
     fn read_var_size_three_is_not_reached() {
-        const NAME: &str = "newgrf_bytereader::tests::read_var_size_three_is_not_reached";
         const EXIT: i32 = 87;
         const MARKER: &str = "newgrf_bytereader test: ReadVarSize reached NOT_REACHED";
         extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
@@ -306,9 +305,7 @@ mod tests {
         extern "C" fn abort_on_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
             std::process::abort();
         }
-        if crate::services_assert::isolate_test_ends(NAME, EXIT, MARKER) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_ends, EXIT, MARKER);
         // `assert_with` reads only `assertions` of the bound map record.
         let map = Box::leak(Box::new(crate::map::MapStorage {
             assertions: true,

@@ -1972,11 +1972,7 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "a live record the test owns")]
     fn misc_grf_features_assert_the_local_bit_and_add_the_file_width() {
-        if crate::services_assert::isolate_test_record(
-            "newgrf::tests::misc_grf_features_assert_the_local_bit_and_add_the_file_width",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let shared = crate::test_tables::SHARED;
         let mut global = TEST_TABLE;
         global.shared = &raw const shared;

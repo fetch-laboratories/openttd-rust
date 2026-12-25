@@ -1075,17 +1075,13 @@ mod tests {
     #[test]
     #[allow(unsafe_code)] // The binder's map contract.
     fn a_view_of_another_vehicle_type_ends_through_bad_variant_access() {
-        const NAME: &str =
-            "engine::access::tests::a_view_of_another_vehicle_type_ends_through_bad_variant_access";
         const CODE: i32 = 74;
         const MARKER: &str = "openttd-rust test: bad_variant_access";
         extern "C" fn exit_bad_variant_access() {
             eprintln!("{MARKER}");
             std::process::exit(CODE);
         }
-        if crate::services_assert::isolate_test_ends(NAME, CODE, MARKER) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_ends, CODE, MARKER);
         let shared: &'static crate::services::Services =
             Box::leak(Box::new(crate::services::Services {
                 bad_variant_access: exit_bad_variant_access,

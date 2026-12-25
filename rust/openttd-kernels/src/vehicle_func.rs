@@ -529,12 +529,7 @@ mod tests {
     /// stop replaces, and any other stop it has no road for takes the road type error.
     #[test]
     fn a_road_vehicle_s_reason_is_its_first_obstacle_at_the_stops() {
-        if crate::services_assert::isolate_test_check(
-            "vehicle_func::tests::a_road_vehicle_s_reason_is_its_first_obstacle_at_the_stops",
-            failed,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, failed);
         classify_road_types();
         let _cargo = tables::passengers_and_mail();
         let mut map = crate::map_func::fixture::TestMap::new(6, 6);
@@ -687,12 +682,7 @@ mod tests {
     /// of the road or tram asked for; with a zero limit a vehicle of the company serves instead.
     #[test]
     fn infrastructure_needs_an_available_engine_or_with_a_zero_limit_a_vehicle() {
-        if crate::services_assert::isolate_test_check(
-            "vehicle_func::tests::infrastructure_needs_an_available_engine_or_with_a_zero_limit_a_vehicle",
-            failed,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, failed);
         classify_road_types();
         let company = CompanyID::from_base(1);
         let companies = TestCompanies::new().leak();

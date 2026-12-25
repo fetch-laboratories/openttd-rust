@@ -1065,12 +1065,7 @@ fn money_extremes_keep_original_saturation_order() {
 
 #[test]
 fn planting_an_unsuitable_tile_asserts_once_where_the_build_asserts() {
-    if crate::services_assert::isolate_test_check(
-        "trees::tests::planting_an_unsuitable_tile_asserts_once_where_the_build_asserts",
-        record_assert,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_check, record_assert);
     for assertions in [true, false] {
         let _map = install(6, TileType::MP_VOID, assertions);
         clear(TileIndex::from_base(1), ClearGround::CLEAR_FIELDS, 2);
@@ -1211,12 +1206,7 @@ fn place_tree_rerandomizes_from_the_ground_read_back() {
 /// the read: the child ends there, after the direction draw.
 #[test]
 fn edge_tree_spread_off_the_map_fails_the_tile_type_assertion() {
-    if crate::services_assert::isolate_test_exit_after(
-        "trees::tests::edge_tree_spread_off_the_map_fails_the_tile_type_assertion",
-        DRAWN,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_exit_after, DRAWN);
     let _map = install(6, TileType::MP_CLEAR, true);
     tree(
         TileIndex::from_base(1),

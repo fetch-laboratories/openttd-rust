@@ -829,11 +829,7 @@ mod tests {
     /// kept C++ class test sees only lookups that pass.
     #[test]
     fn get_makes_the_original_bound_assertion() {
-        if crate::services_assert::isolate_test_record(
-            "newgrf_class::tests::get_makes_the_original_bound_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         ObjectClass::reset();
         // ObjectClass::InsertDefaults looks up both default classes.
         assert_eq!(crate::services_assert::failure_count(), 0);
@@ -866,13 +862,11 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "the registry's vectors and a live spec")]
     fn assign_of_a_class_index_past_the_classes_fails_both_assertions() {
-        if crate::services_assert::isolate_test_ends(
-            "newgrf_class::tests::assign_of_a_class_index_past_the_classes_fails_both_assertions",
+        crate::services_assert::isolate_test!(
+            isolate_test_ends,
             SECOND_FAILURE_CODE,
-            SECOND_FAILURE_MARKER,
-        ) {
-            return;
-        }
+            SECOND_FAILURE_MARKER
+        );
         crate::services_assert::bind_test_check(two_failures);
         AirportClass::reset();
         let count = AirportClass::get_class_count() as usize;
@@ -899,11 +893,7 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "live specs the class inserts")]
     fn assign_inserts_into_the_spec_class_and_counts_it_for_the_ui() {
-        if crate::services_assert::isolate_test_record(
-            "newgrf_class::tests::assign_inserts_into_the_spec_class_and_counts_it_for_the_ui",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         AirportClass::reset();
         // AirportClass::InsertDefaults allocates four classes and inserts no spec.
         assert_eq!(AirportClass::get_class_count(), 4);
@@ -939,11 +929,7 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "live specs the class inserts")]
     fn object_assign_counts_only_an_ever_available_spec_for_the_ui() {
-        if crate::services_assert::isolate_test_record(
-            "newgrf_class::tests::object_assign_counts_only_an_ever_available_spec_for_the_ui",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         // A temperate game that is not being generated, outside the editor.
         let landscape = Box::leak(Box::new(0_u8));
         let settings = crate::settings_type::SettingAddresses {

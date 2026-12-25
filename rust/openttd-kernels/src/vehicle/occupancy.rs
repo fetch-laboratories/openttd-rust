@@ -710,11 +710,7 @@ mod index_tests {
     /// links; the isolated child ends at that assertion.
     #[test]
     fn near_advance_on_an_exhausted_cursor_fails_the_native_assertion() {
-        if crate::services_assert::isolate_test_exit(
-            "vehicle::occupancy::index_tests::near_advance_on_an_exhausted_cursor_fails_the_native_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let mut it = Near {
             left: 0,
             top: 0,

@@ -900,11 +900,7 @@ mod tests {
         reason = "the process-wide text table and the native exports under test"
     )]
     fn returning_assertions_read_the_table_after_the_handler() {
-        const NAME: &str =
-            "newgrf_text::tests::returning_assertions_read_the_table_after_the_handler";
-        if crate::services_assert::isolate_test_check(NAME, returning_assert) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, returning_assert);
         clean_up_strings();
         let mut default = 0;
         // SAFETY: The isolated child runs this test alone; `default` is a live local.

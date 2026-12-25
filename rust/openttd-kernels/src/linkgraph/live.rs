@@ -953,7 +953,6 @@ mod evidence_tests;
 mod tests {
     use super::{BaseEdge, LinkGraph};
     use crate::linkgraph_type::{EdgeUpdateMode, EdgeUpdateModes, NodeID};
-    use crate::services_assert::isolate_test_exit;
 
     /// A graph of two nodes with an edge from the first to the second of the given capacity
     /// and usage, built through the constructors.
@@ -972,11 +971,7 @@ mod tests {
 
     #[test]
     fn update_edge_without_capacity_takes_the_native_assertion() {
-        if isolate_test_exit(
-            "linkgraph::live::tests::update_edge_without_capacity_takes_the_native_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         graph(1, 0).nodes[0].update_edge(
             NodeID::from_base(1),
             0,
@@ -988,11 +983,7 @@ mod tests {
 
     #[test]
     fn update_edge_with_usage_above_capacity_takes_the_native_assertion() {
-        if isolate_test_exit(
-            "linkgraph::live::tests::update_edge_with_usage_above_capacity_takes_the_native_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         // No edge exists yet, so only `UpdateEdge`'s own assertion stands before `AddEdge`.
         let mut graph = LinkGraph::new_empty();
         graph.init(2);
@@ -1007,11 +998,7 @@ mod tests {
 
     #[test]
     fn add_edge_to_an_existing_destination_takes_the_native_assertion() {
-        if isolate_test_exit(
-            "linkgraph::live::tests::add_edge_to_an_existing_destination_takes_the_native_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         graph(1, 0).nodes[0].add_edge(
             NodeID::from_base(1),
             1,
@@ -1024,11 +1011,7 @@ mod tests {
     #[test]
     #[allow(unsafe_code, reason = "removes a node of a graph the test owns")]
     fn remove_node_past_the_end_takes_the_native_assertion() {
-        if isolate_test_exit(
-            "linkgraph::live::tests::remove_node_past_the_end_takes_the_native_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let mut graph = graph(1, 0);
         // The assertion comes before the first station call, so no table entry is reached.
         // SAFETY: A graph the test owns.
@@ -1043,21 +1026,13 @@ mod tests {
 
     #[test]
     fn init_of_a_graph_with_nodes_takes_the_native_assertion() {
-        if isolate_test_exit(
-            "linkgraph::live::tests::init_of_a_graph_with_nodes_takes_the_native_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         graph(1, 0).init(1);
     }
 
     #[test]
     fn edge_update_without_capacity_takes_the_native_assertion() {
-        if isolate_test_exit(
-            "linkgraph::live::tests::edge_update_without_capacity_takes_the_native_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         BaseEdge::new(NodeID::from_base(1)).update(
             1,
             0,
@@ -1068,11 +1043,7 @@ mod tests {
 
     #[test]
     fn edge_update_with_usage_above_capacity_takes_the_native_assertion() {
-        if isolate_test_exit(
-            "linkgraph::live::tests::edge_update_with_usage_above_capacity_takes_the_native_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         graph(1, 0).nodes[0].edges[0].update(
             1,
             2,

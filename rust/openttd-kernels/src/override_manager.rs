@@ -731,11 +731,7 @@ mod tests {
     /// an entity type of `max_offset` ends there, with no store.
     #[test]
     fn add_of_the_max_offset_ends_at_its_assertion() {
-        if crate::services_assert::isolate_test_exit(
-            "override_manager::tests::add_of_the_max_offset_ends_at_its_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let mut manager = OverrideManagerBase::new(3, 10, 0xFF);
         manager.add(7, 123, 3);
         unreachable!("Add returned past its failed assertion");
@@ -745,11 +741,7 @@ mod tests {
     /// override can be set only once, so a second `Add` of the type changes nothing.
     #[test]
     fn add_stores_an_override_only_once() {
-        if crate::services_assert::isolate_test_record(
-            "override_manager::tests::add_stores_an_override_only_once",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let mut manager = OverrideManagerBase::new(3, 10, 0xFF);
         manager.add(7, 123, 2);
         manager.add(8, 456, 2);

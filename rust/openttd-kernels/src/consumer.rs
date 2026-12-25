@@ -813,12 +813,7 @@ mod release_search_tests {
     #[test]
     fn empty_pattern_after_disabled_native_assertion() {
         extern "C" fn assertions_disabled(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {}
-        if crate::services_assert::isolate_test_check(
-            "consumer::release_search_tests::empty_pattern_after_disabled_native_assertion",
-            assertions_disabled,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, assertions_disabled);
         assert_eq!(super::find(b"abc", b""), 0);
         assert_eq!(super::find(b"", b""), 0);
         for policy in [

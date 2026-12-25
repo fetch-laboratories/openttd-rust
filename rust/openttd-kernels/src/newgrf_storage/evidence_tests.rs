@@ -47,10 +47,7 @@ fn message(shell: &Shell) -> String {
     reason = "the arrays' exports over the test's live shells"
 )]
 fn store_rollback_and_ownership_policy() {
-    const NAME: &str = "newgrf_storage::evidence_tests::store_rollback_and_ownership_policy";
-    if crate::services_assert::isolate_test_record(NAME) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_record);
     discarded();
     // Two shells in one allocation, so their address order is known. The old array keeps
     // the base members' defaults.

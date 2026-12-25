@@ -909,11 +909,7 @@ mod tests {
     #[test]
     fn a_tile_outside_the_map_takes_every_assertion() {
         const COUNT: u32 = 16;
-        if crate::services_assert::isolate_test_record(
-            "station_base::tests::a_tile_outside_the_map_takes_every_assertion",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let mut tiles: Vec<_> = (0..COUNT + 4)
             .map(|_| BaseTileLayout {
                 r#type: TileType::MP_STATION.to_underlying() << 4,

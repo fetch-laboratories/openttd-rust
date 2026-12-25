@@ -48,15 +48,12 @@ fn persist(variable: u8, parameter: u8, register: u32) -> [DeterministicSpriteGr
     reason = "edits the installed specs and reads the storage"
 )]
 fn the_built_trigger_reaches_the_airport_through_the_parent_scope() {
-    const NAME: &str = "newgrf_airport::evidence_tests::the_built_trigger_reaches_the_airport_through_the_parent_scope";
     const GFX: StationGfx = StationGfx::from_base(35);
     extern "C" fn no_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         panic!("no assertion fails");
     }
     // The storages' stand-in pool is one for the process.
-    if crate::services_assert::isolate_test_check(NAME, no_assertion) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_check, no_assertion);
     let id = StationID::from_base(3);
     let tile = TileIndex::from_base(650);
     let (station_pool, st) = TestStations::one(id, |st| {

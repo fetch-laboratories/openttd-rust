@@ -118,12 +118,7 @@ fn disaster_vehicle() -> DisasterVehicle {
 #[test]
 #[allow(unsafe_code)]
 fn submarine_leaves_row_zero_without_assertion_under_native_debug() {
-    if crate::services_assert::isolate_test_check(
-        "disaster::tests::submarine_leaves_row_zero_without_assertion_under_native_debug",
-        record_assertion,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_check, record_assertion);
     let _map = install_map(TileType::MP_WATER, Owner::OWNER_WATER.base());
     // SAFETY: The small submarine's tick reaches only the shared and vehicle tables and the
     // vehicle table's resolver and maintenance links, which the fixture leaks.
@@ -376,12 +371,7 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
 #[test]
 #[allow(unsafe_code)]
 fn disaster_clear_square_clears_house_and_human_rail_as_its_owner() {
-    if crate::services_assert::isolate_test_check(
-        "disaster::tests::disaster_clear_square_clears_house_and_human_rail_as_its_owner",
-        record_assertion,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_check, record_assertion);
     let house = TileIndex::from_base(100);
     let rail = TileIndex::from_base(200);
     let depot = TileIndex::from_base(300);
@@ -559,12 +549,7 @@ extern "C" fn no_room(count: usize) -> bool {
 fn daily_timer_counts_down_then_starts_a_disaster_of_the_year() {
     use crate::news_func::testing::{Effect, Param, encoded, take};
     use crate::timer_game_calendar::CalendarYear;
-    if crate::services_assert::isolate_test_check(
-        "disaster::tests::daily_timer_counts_down_then_starts_a_disaster_of_the_year",
-        record_assertion,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_check, record_assertion);
     let set_year =
         |year| crate::timer_game_common::set_calendar_year(CalendarYear::from_base(year));
     // The subsidence finds only sea, which it leaves as it is.
@@ -639,12 +624,7 @@ fn daily_timer_counts_down_then_starts_a_disaster_of_the_year() {
 #[test]
 #[expect(unsafe_code, reason = "tables whose reachable links the test leaks")]
 fn helicopter_rotors_step_their_sprite_every_second_tick() {
-    if crate::services_assert::isolate_test_check(
-        "disaster::tests::helicopter_rotors_step_their_sprite_every_second_tick",
-        record_assertion,
-    ) {
-        return;
-    }
+    crate::services_assert::isolate_test!(isolate_test_check, record_assertion);
     #[cfg(test)]
     thread_local! {
         static SPRITES: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };

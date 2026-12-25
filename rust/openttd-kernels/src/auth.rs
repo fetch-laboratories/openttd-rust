@@ -969,12 +969,7 @@ mod tests {
 
     #[test]
     fn pake_handlers_match_upstream_sections() {
-        if crate::services_assert::isolate_test_check(
-            "auth::tests::pake_handlers_match_upstream_sections",
-            check,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_check, check);
         assert!(pake(b"", b"") == ResponseResult::Authenticated);
         assert!(pake(b"sikrit", b"sikrit") == ResponseResult::Authenticated);
         assert!(pake(b"sikrit", b"secret") == ResponseResult::NotAuthenticated);

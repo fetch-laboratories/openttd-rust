@@ -1576,11 +1576,7 @@ mod tests {
         reason = "stand-in town, files and resolvers in an isolated child"
     )]
     fn store_psa_and_read_go_to_the_storage_of_the_grfid() {
-        const NAME: &str =
-            "town::resolver::tests::store_psa_and_read_go_to_the_storage_of_the_grfid";
-        if crate::services_assert::isolate_test_record(NAME) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let shared = Box::leak(Box::new(crate::test_tables::SHARED));
         let s = ResolverServices {
             shared,

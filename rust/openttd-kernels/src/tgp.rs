@@ -1262,11 +1262,7 @@ mod tests {
     /// (`tgp.cpp:452` and `:453`); generation never fails them.
     #[test]
     fn alloc_and_histogram_report_the_original_assertions() {
-        if crate::services_assert::isolate_test_record(
-            "tgp::tests::alloc_and_histogram_report_the_original_assertions",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let s = crate::services::Services {
             map: crate::map_func::fixture::statics(),
             ..crate::test_tables::SHARED
@@ -1320,11 +1316,7 @@ mod tests {
     /// height below the buffer: the child ends at that assertion.
     #[test]
     fn histogram_asserts_each_height_is_at_least_its_minimum() {
-        if crate::services_assert::isolate_test_exit(
-            "tgp::tests::histogram_asserts_each_height_is_at_least_its_minimum",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let hm = super::HeightMap {
             h: vec![2, 1, 3],
             dim_x: 2,
@@ -1418,11 +1410,7 @@ mod tests {
             assert!(stage == GenWorldProgress::GWP_LANDSCAPE);
             progress()
         }
-        if crate::services_assert::isolate_test_record(
-            "tgp::tests::a_cancelled_generation_frees_the_height_map",
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let map = map_to_generate();
         let table = GenerationServices {
             shared: map.shared(),

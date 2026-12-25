@@ -2023,11 +2023,7 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "live station and file in an isolated child")]
     fn store_psa_creates_the_storage_on_the_first_nonzero_value() {
-        const NAME: &str =
-            "newgrf_airport::tests::store_psa_creates_the_storage_on_the_first_nonzero_value";
-        if crate::services_assert::isolate_test_record(NAME) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_record);
         let s = tables();
         let own = 0x3931_2345_u32;
         let record = crate::newgrf::GRFFile {
@@ -2073,10 +2069,7 @@ mod tests {
     /// assertion, before the original's dereference.
     #[test]
     fn tile_scope_constructor_asserts_its_station() {
-        const NAME: &str = "newgrf_airport::tests::tile_scope_constructor_asserts_its_station";
-        if crate::services_assert::isolate_test_exit(NAME) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let st = station();
         let scope = AirportTileScopeResolver::new(ptr::null(), TileIndex::from_base(9), st);
         assert_eq!(
@@ -2094,10 +2087,7 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "stand-in station and file in an isolated child")]
     fn tile_variable_asserts_its_station() {
-        const NAME: &str = "newgrf_airport::tests::tile_variable_asserts_its_station";
-        if crate::services_assert::isolate_test_exit(NAME) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_exit);
         let s = tables();
         let record = crate::newgrf::GRFFile {
             grfid: 0x3931_2345,

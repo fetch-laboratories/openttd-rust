@@ -692,13 +692,7 @@ mod comparison_tests {
         extern "C" fn check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
             panic!("no assertion fails before NOT_REACHED");
         }
-        if crate::services_assert::isolate_test_ends(
-            "history::comparison_tests::industry_query_past_the_range_is_not_reached",
-            ENDED,
-            ENDED_MARKER,
-        ) {
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_ends, ENDED, ENDED_MARKER);
         let shared: &'static _ = Box::leak(Box::new(crate::services::Services {
             map: crate::map_func::fixture::statics(),
             not_reached,
