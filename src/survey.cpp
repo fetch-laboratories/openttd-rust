@@ -224,9 +224,9 @@ void SurveyConfiguration(JsonRef survey)
 {
 	survey["network"] = _networking ? (_network_server ? "server" : "client") : "no";
 	if (_current_language != nullptr) {
-		survey["language"]["filename"] = FS2OTTD(_current_language->file.filename().native());
-		survey["language"]["name"] = _current_language->name;
-		survey["language"]["isocode"] = _current_language->isocode;
+		survey["language"]["filename"] = FS2OTTD(GetLanguageFile(*_current_language).filename().native());
+		survey["language"]["name"] = _current_language->header.name;
+		survey["language"]["isocode"] = _current_language->header.isocode;
 	}
 	if (BlitterFactory::GetCurrentBlitter() != nullptr) {
 		survey["blitter"] = BlitterFactory::GetCurrentBlitter()->GetName();

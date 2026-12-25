@@ -350,7 +350,6 @@ pub(crate) unsafe fn feature_town_name(
                 let name = crate::utf8::borrow(name.0, name.1);
 
                 let lang_name = translate_ttdpatch_codes(
-                    s.text(),
                     grfid,
                     lang,
                     false,
@@ -364,18 +363,15 @@ pub(crate) unsafe fn feature_town_name(
                     Bytes(&lang_name)
                 );
 
-                style = add_grf_string(
-                    s.text(),
-                    &AddGRFString {
-                        grfid,
-                        stringid: GRFStringID::from_base(u32::from(id)),
-                        langid_to_add: lang,
-                        new_scheme,
-                        allow_newlines: false,
-                        text_to_add: name,
-                        def_string: STR_UNDEFINED,
-                    },
-                );
+                style = add_grf_string(&AddGRFString {
+                    grfid,
+                    stringid: GRFStringID::from_base(u32::from(id)),
+                    langid_to_add: lang,
+                    new_scheme,
+                    allow_newlines: false,
+                    text_to_add: name,
+                    def_string: STR_UNDEFINED,
+                });
 
                 lang = buf.read_byte()?;
                 if lang == 0 {
@@ -440,7 +436,6 @@ pub(crate) unsafe fn feature_town_name(
                 } else {
                     let text = buf.read_string();
                     (*part).text = translate_ttdpatch_codes(
-                        s.text(),
                         grfid,
                         0,
                         false,

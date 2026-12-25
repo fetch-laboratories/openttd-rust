@@ -11,6 +11,18 @@
 #define STRINGFILTER_TYPE_H
 
 #include "strings_type.h"
+#include "rust/owned_bytes.h"
+#include "rust/string_services.h"
+
+#include "abi-record-stringfilter.h"
+
+/* stringfilter_type.rs parses the term and matches the lines. */
+extern "C" {
+void openttd_rust_string_filter_add_line(OpenTTDStringFilter &filter, OpenTTDByteSpan str);
+void openttd_rust_string_filter_destroy(OpenTTDStringFilter &filter);
+void openttd_rust_string_filter_reset_state(OpenTTDStringFilter &filter);
+void openttd_rust_string_filter_set_filter_term(OpenTTDStringFilter &filter, OpenTTDByteSpan str);
+}
 
 /**
  * String filter and state.
@@ -27,28 +39,22 @@
  *  2. Pass all lines of the item via AddLine() to the filter.
  *  3. Check the matching-result for the item via GetState().
  */
-struct StringFilter {
-private:
-	/** State of a single filter word */
-	struct WordState {
-		std::string word;                          ///< Word to filter for.
-		bool match;                                ///< Already matched?
-	};
-
-	std::vector<WordState> word_index;             ///< Word index and filter state.
-	uint word_matches = 0;                         ///< Summary of filter state: Number of words matched.
-
-	const bool *case_sensitive;                    ///< Match case-sensitively (usually a static variable).
-	bool locale_aware;                             ///< Match words using the current locale.
-
+struct StringFilter : private OpenTTDStringFilter {
 public:
 	/**
 	 * Constructor for filter.
 	 * @param case_sensitive Pointer to a (usually static) variable controlling the case-sensitivity. nullptr means always case-insensitive.
 	 */
-	StringFilter(const bool *case_sensitive = nullptr, bool locale_aware = true) : case_sensitive(case_sensitive), locale_aware(locale_aware) {}
+	StringFilter(const bool *case_sensitive = nullptr, bool locale_aware = true) : OpenTTDStringFilter{{}, 0, case_sensitive, locale_aware} {}
+	StringFilter(StringFilter &&other) : OpenTTDStringFilter(other) { other.word_index = {}; }
+	StringFilter &operator=(StringFilter &&other) { std::swap<OpenTTDStringFilter>(*this, other); return *this; }
+	~StringFilter() { openttd_rust_string_filter_destroy(*this); }
 
-	void SetFilterTerm(std::string_view str);
+	/**
+	 * Set the term to filter on.
+	 * @param str Filter term
+	 */
+	void SetFilterTerm(std::string_view str) { openttd_rust_string_filter_set_filter_term(*this, RustByteSpan(str)); }
 
 	/**
 	 * Check whether any filter words were entered.
@@ -56,9 +62,18 @@ public:
 	 */
 	bool IsEmpty() const { return this->word_index.empty(); }
 
-	void ResetState();
+	/** Reset the matching state to process a new item. */
+	void ResetState() { openttd_rust_string_filter_reset_state(*this); }
 	void AddLine(const char *) = delete; // prevent implicit construction of string_view from potential nullptr
-	void AddLine(std::string_view str);
+	/**
+	 * Pass another text line from the current item to the filter.
+	 *
+	 * You can call this multiple times for a single item, if the filter shall apply to multiple things.
+	 * Before processing the next item you have to call ResetState().
+	 *
+	 * @param str Another line from the item.
+	 */
+	void AddLine(std::string_view str) { openttd_rust_string_filter_add_line(*this, RustByteSpan(str)); }
 
 	/**
 	 * Get the matching state of the current item.

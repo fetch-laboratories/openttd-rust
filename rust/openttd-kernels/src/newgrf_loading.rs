@@ -100,14 +100,14 @@ crate::abi::layouts! {
     "TemporarySpriteFile" ["grf_loading"] => TemporarySpriteFile { storage };
     "OpenTTDGrfLoadingServices" ["grf_loading"] => Services {
         clocks, engine, engines, finance,
-        generic, houses, industry, objects, stations, text, types,
+        generic, houses, industry, objects, stations, types,
         dup_sprite, get_container_version, get_grf_sprite_offset, load_next_sprite,
         read_grf_sprite_offsets, set_unicode_glyph, skip_sprite_data,
         calc_grf_md5sum, close_temporary, game_loop_pause, open_cached,
         open_temporary, update_newgrf_scan_status, user_error,
         display_opt, set_display_opt, set_tick_counter,
         add_badge_classes_to_configuration,
-        industry_legend, linkstats_legend, reset_currencies, snd_copy_to_pool,
+        industry_legend, linkstats_legend, snd_copy_to_pool,
         sort_industries
     };
 }
@@ -346,8 +346,6 @@ pub struct Services {
     objects: *const crate::objects::ObjectServices,
     /// The station definitions' table.
     pub(crate) stations: *const crate::station_definitions::Services,
-    /// The `NewGRF` text table.
-    pub(crate) text: *const crate::newgrf_text::Services,
     /// The type registry's table.
     pub(crate) types: *const crate::type_registry::Services,
 
@@ -405,8 +403,6 @@ pub struct Services {
     industry_legend: extern "C" fn(),
     /// `BuildLinkStatsLegend` (`smallmap_gui.cpp`).
     linkstats_legend: extern "C" fn(),
-    /// `ResetCurrencies` (`currency.cpp`).
-    reset_currencies: extern "C" fn(),
     /// `SndCopyToPool` (`sound.cpp`), which allocates its entries from the Rust pool.
     pub(crate) snd_copy_to_pool: extern "C" fn(),
     /// `SortIndustryTypes` (`industry_gui.cpp`).
@@ -479,16 +475,6 @@ impl Services {
     pub(crate) fn engine(&self) -> &crate::engine_loading::Services {
         // SAFETY: The module's contract: the table is process-lifetime.
         unsafe { &*self.engine }
-    }
-
-    /// The text table's leaves.
-    #[expect(
-        unsafe_code,
-        reason = "the process-lifetime table the loader table names"
-    )]
-    pub(crate) fn text(&self) -> &crate::newgrf_text::Services {
-        // SAFETY: The module's contract: the table is process-lifetime.
-        unsafe { &*self.text }
     }
 
     /// The type registry's table.
@@ -768,7 +754,7 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
     crate::company::reset_price_base_multipliers();
 
     // Reset the curencies array
-    (s.reset_currencies)();
+    crate::currency::reset_currencies(true);
 
     // Reset the house array
     crate::house_definition::reset(unsafe { &*s.houses });
@@ -1473,7 +1459,7 @@ fn skip_if(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSigna
     unsafe_code,
     reason = "the fields of `_cur_gps` (the module's contract)"
 )]
-fn scan_info(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSignal> {
+fn scan_info(buf: &mut ByteReader) -> Result<(), OTTDByteReaderSignal> {
     let gps = cur_gps();
     let grf_version = buf.read_byte()?;
     let grfid = buf.read_dword()?;
@@ -1502,7 +1488,6 @@ fn scan_info(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSig
 
     // SAFETY: The pseudo sprite's bytes outlive the call, and the config is live.
     crate::newgrf_text::add_grf_text_to_wrapper(
-        s.text(),
         unsafe { &raw mut (*(*gps).grfconfig).name },
         0x7F,
         grfid,
@@ -1514,7 +1499,6 @@ fn scan_info(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSig
         let info = buf.read_string_bytes();
         // SAFETY: As above.
         crate::newgrf_text::add_grf_text_to_wrapper(
-            s.text(),
             unsafe { &raw mut (*(*gps).grfconfig).info },
             0x7F,
             grfid,
@@ -2425,7 +2409,7 @@ fn invoke_grf_action_handler(
         (0x06, G::GLS_INIT | G::GLS_RESERVE | G::GLS_ACTIVATION) => cfg_apply(s, buf),
         (0x07, G::GLS_RESERVE | G::GLS_ACTIVATION)
         | (0x09, G::GLS_INIT | G::GLS_RESERVE | G::GLS_ACTIVATION) => skip_if(s, buf),
-        (0x08, G::GLS_FILESCAN) => scan_info(s, buf),
+        (0x08, G::GLS_FILESCAN) => scan_info(buf),
         (0x08, G::GLS_INIT | G::GLS_RESERVE | G::GLS_ACTIVATION) => grf_info(s, buf),
         (0x0A, G::GLS_ACTIVATION) => crate::newgrf_acta::sprite_replace(s, buf),
         (
@@ -2456,7 +2440,7 @@ fn invoke_grf_action_handler(
             G::GLS_FILESCAN | G::GLS_SAFETYSCAN | G::GLS_LABELSCAN | G::GLS_INIT | G::GLS_RESERVE,
         ) => crate::newgrf_act12::skip_act12(buf),
         (0x13, G::GLS_ACTIVATION) => crate::newgrf_text::actions::translate_grf_strings(s, buf),
-        (0x14, G::GLS_FILESCAN) => crate::newgrf_act14::static_grf_info(s, buf),
+        (0x14, G::GLS_FILESCAN) => crate::newgrf_act14::static_grf_info(buf),
         // The empty handlers of the six stages.
         (
             _,
@@ -3354,7 +3338,6 @@ pub(crate) const TEST_TABLE: Services = Services {
     industry: std::ptr::null(),
     objects: std::ptr::null(),
     stations: std::ptr::null(),
-    text: std::ptr::null(),
     types: std::ptr::null(),
 
     dup_sprite: crate::test_tables::unreachable2,
@@ -3380,7 +3363,6 @@ pub(crate) const TEST_TABLE: Services = Services {
     add_badge_classes_to_configuration: crate::test_tables::unreachable0,
     industry_legend: crate::test_tables::unreachable0,
     linkstats_legend: crate::test_tables::unreachable0,
-    reset_currencies: crate::test_tables::unreachable0,
     snd_copy_to_pool: crate::test_tables::unreachable0,
     sort_industries: crate::test_tables::unreachable0,
 };

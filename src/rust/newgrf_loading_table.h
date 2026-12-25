@@ -5,7 +5,6 @@
 #include "newgrf_loading_ffi.h"
 #include "../gfx_type.h"
 struct OpenTTDObjectServices;
-struct OpenTTDGrfTextServices;
 struct OpenTTDHouseDefinitionServices;
 struct OpenTTDStationDefinitionServices;
 struct OpenTTDEngineLoadingServices;
@@ -29,7 +28,6 @@ struct OpenTTDGrfLoadingServices {
 	const OpenTTDIndustryDefinitionServices *industry;
 	const OpenTTDObjectServices *objects;
 	const OpenTTDStationDefinitionServices *stations;
-	const OpenTTDGrfTextServices *text;
 	const OpenTTDTypeRegistryServices *types;
 
 	void (*dup_sprite)(SpriteID, SpriteID) noexcept OPENTTD_SERVICE_DEFAULT(dup_sprite);
@@ -55,7 +53,6 @@ struct OpenTTDGrfLoadingServices {
 	void (*add_badge_classes_to_configuration)() noexcept OPENTTD_SERVICE_DEFAULT(add_badge_classes_to_configuration);
 	void (*industry_legend)() noexcept OPENTTD_SERVICE_DEFAULT(industry_legend);
 	void (*linkstats_legend)() noexcept OPENTTD_SERVICE_DEFAULT(linkstats_legend);
-	void (*reset_currencies)() noexcept OPENTTD_SERVICE_DEFAULT(reset_currencies);
 	void (*snd_copy_to_pool)() noexcept OPENTTD_SERVICE_DEFAULT(snd_copy_to_pool);
 	void (*sort_industries)() noexcept OPENTTD_SERVICE_DEFAULT(sort_industries);
 };
