@@ -33,7 +33,6 @@ struct OpenTTDTreeServices {
 	float (*sin)(float) noexcept OPENTTD_SERVICE_DEFAULT(sin);
 };
 
-struct OpenTTDWorldServices;
 extern "C" {
 /* Plain synchronous entries; original game preconditions apply. Panics abort. */
 uint32_t openttd_rust_trees_place_group(uint32_t tile, uint8_t type, uint32_t radius, uint32_t count, bool set_zone, const OpenTTDTreeServices *, const OpenTTDSharedServices *);

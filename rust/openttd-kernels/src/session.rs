@@ -40,8 +40,8 @@ use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;
 use std::mem::MaybeUninit;
 
-/// The native exception and resource frame of one session entry . It
-/// lives on its native caller's stack; Rust only passes its address back to the services.
+/// The native exception and resource frame of one session entry. It lives on its native
+/// caller's stack; Rust only passes its address back to the services.
 #[repr(C)]
 pub struct OpenTTDSessionFrame {
     _private: [u8; 0],

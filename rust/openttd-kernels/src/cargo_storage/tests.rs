@@ -13,8 +13,6 @@ use super::*;
 use crate::cargopacket::openttd_rust_cargo_packet_new;
 use crate::random_func::testing::GAME;
 use std::cell::{Cell, RefCell};
-#[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
-thread_local! {}
 /// The production packet pool in a test: it starts empty and is
 /// checked and left empty.
 pub(crate) struct Packets;

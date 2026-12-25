@@ -2352,7 +2352,7 @@ fn trigger_object_animation(
 #[unsafe(no_mangle)]
 #[allow(
     unsafe_code,
-    reason = "the exported symbol and the caller's live table"
+    reason = "the exported symbol and the caller's live object"
 )]
 pub unsafe extern "C" fn openttd_rust_object_trigger_tile_abi(
     o: *mut Object,

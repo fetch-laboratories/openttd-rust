@@ -39,7 +39,6 @@ thread_local! {
     static NEWGRF: Cell<*const crate::newgrf_vehicle::Services> =
         const { Cell::new(std::ptr::null()) };
 }
-/// A draw of zero, with which every chance succeeds.
 #[expect(unsafe_code, reason = "the evaluating record")]
 extern "C" fn answer(_: *const SpriteGroup, ro: *mut ResolverObject) -> ResultValue {
     // SAFETY: The evaluator passes its live record.

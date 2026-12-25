@@ -1296,7 +1296,10 @@ pub(crate) fn do_startup_new_company(
     }
     if randomise_face {
         c.edit_face(|face| {
-            random_func::with_random_stream(|r| randomise_company_manager_face(face, r));
+            // SAFETY: The face draws only from the randomizer it is given.
+            unsafe {
+                random_func::with_random_stream(|r| randomise_company_manager_face(face, r));
+            }
         });
     }
 

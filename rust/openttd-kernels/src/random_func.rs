@@ -123,11 +123,22 @@ pub(crate) fn interactive_random_range(limit: u32) -> u32 {
     scale_to_limit(interactive_random(), limit)
 }
 
-/// `draw(_random)`: `draw` reaches the stream only through the borrow, and draws from no
-/// other function meanwhile.
+/// A copy of `_random`, whose draws leave the stream as it is.
+#[expect(unsafe_code, reason = "a copy of the process-wide stream")]
+pub(crate) fn random_state() -> Randomizer {
+    // SAFETY: The module's contract; the state is copied out.
+    unsafe { *random_stream() }
+}
+
+/// `draw(_random)`.
+///
+/// # Safety
+/// `draw` reaches the stream only through its argument: it calls nothing that draws from,
+/// seeds or reads `_random` by another way.
 #[expect(unsafe_code, reason = "one borrow of the process-wide stream")]
-pub(crate) fn with_random_stream<R>(draw: impl FnOnce(&mut Randomizer) -> R) -> R {
-    // SAFETY: The module's contract: the borrow ends with `draw`.
+pub(crate) unsafe fn with_random_stream<R>(draw: impl FnOnce(&mut Randomizer) -> R) -> R {
+    // SAFETY: The module's contract and this function's: the borrow is the only one, and
+    // ends with `draw`.
     draw(unsafe { &mut *random_stream() })
 }
 
@@ -172,6 +183,10 @@ pub(crate) fn restore_random_seeds(storage: &SavedRandomSeeds) {
 /// The system's cryptographically strong bytes; false when it has none to give.
 #[cfg(windows)]
 #[expect(unsafe_code, reason = "one system call over a live buffer")]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "`static_cast<ULONG>(buf.size())`"
+)]
 fn system_random_bytes(buf: &mut [u8]) -> bool {
     const BCRYPT_USE_SYSTEM_PREFERRED_RNG: u32 = 2;
     #[link(name = "bcrypt")]
@@ -183,10 +198,6 @@ fn system_random_bytes(buf: &mut [u8]) -> bool {
             flags: u32,
         ) -> i32;
     }
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "`static_cast<ULONG>(buf.size())`"
-    )]
     let size = buf.len() as u32;
     // SAFETY: The buffer is live and exclusively borrowed for `size` bytes; the system's own
     // generator takes no algorithm handle.

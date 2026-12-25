@@ -297,7 +297,7 @@ pub(crate) fn random_next(owner: Owner, limit: u32) -> u32 {
 /// changed: each owner is seeded from successive draws of a copy of it.
 #[expect(unsafe_code, reason = "seeds the process-wide states")]
 pub(crate) fn initialize_randomizers() {
-    let mut random = crate::random_func::with_random_stream(|random| *random);
+    let mut random = crate::random_func::random_state();
     let mut owner = Owner::OWNER_BEGIN;
     while owner < Owner::OWNER_END {
         let seed = random.next();

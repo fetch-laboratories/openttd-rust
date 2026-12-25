@@ -26,8 +26,6 @@ use crate::station_type::{
 use crate::test_kit::{TestStations, leak};
 use std::cell::RefCell;
 
-#[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
-thread_local! {}
 /// `_random.state = state`.
 pub(crate) fn seed(state: [u32; 2]) {
     GAME.store(Randomizer { state });

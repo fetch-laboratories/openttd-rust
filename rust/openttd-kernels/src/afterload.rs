@@ -1441,7 +1441,12 @@ pub(crate) fn company_faces(s: &Services) {
                     set_company_manager_face_style(face, style);
                 } else {
                     /* Style no longer exists, pick an entirely new face. */
-                    random_func::with_random_stream(|r| randomise_company_manager_face(face, r));
+                    // SAFETY: The face draws only from the randomizer it is given.
+                    unsafe {
+                        random_func::with_random_stream(|r| {
+                            randomise_company_manager_face(face, r);
+                        });
+                    }
                 }
             });
         }

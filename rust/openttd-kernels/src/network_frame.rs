@@ -207,7 +207,7 @@ pub(crate) fn frame_counter_max() -> u32 {
 
 /// `_random.state[index]`.
 fn random_state(index: usize) -> u32 {
-    random_func::with_random_stream(|random| random.state[index])
+    random_func::random_state().state[index]
 }
 
 /// `NetworkCalculateLag`.

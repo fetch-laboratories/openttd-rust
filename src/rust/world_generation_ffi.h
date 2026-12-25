@@ -7,7 +7,6 @@
 #include "industry_ffi.h"
 #include "object_ffi.h"
 #include "engine_ffi.h"
-#include "disaster_ffi.h"
 #include "clock_ffi.h"
 struct OpenTTDWorldFrame;
 struct ScriptUnwind;

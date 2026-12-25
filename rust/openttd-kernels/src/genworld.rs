@@ -240,7 +240,6 @@ pub struct WorldServices {
     pub exit_game: extern "C" fn() -> bool,
     /// `HideVitalWindows`.
     pub hide_windows: extern "C" fn(),
-    /// `InteractiveRandom`.
     /// `GfxLoadSprites`.
     pub load_sprites: extern "C" fn(),
     /// `HasModalProgress`.
@@ -431,9 +430,9 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
             debug!(net, 3, "Generating map, please wait...");
         }
         /* Set the Random() seed to generation_seed so we produce the same map with the same seed */
-        random_func::with_random_stream(|random| {
-            random.set_seed(parent.shared().settings().generation_seed());
-        });
+        let seed = parent.shared().settings().generation_seed();
+        // SAFETY: `SetSeed` only stores to the randomizer.
+        unsafe { random_func::with_random_stream(|random| random.set_seed(seed)) };
         world.set_generating_world_progress(GenWorldProgress::GWP_MAP_INIT, 2)?;
         (s.place_cursor)();
         crate::script_object::initialize_randomizers();

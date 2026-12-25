@@ -9,10 +9,10 @@
       "rust/expanded.rs | openttd_rust_set_random_seed": 1
     },
     "counter": "exports",
-    "existing_alternatives": "C++ keeping both streams behind the six service tables this PR empties of them; a C++ reference bound to an exported function, which needs dynamic initialisation and gives up the constant address of _random. For the fifth, a C++ copy of RandomBytesWithFallback beside the Rust one that authentication uses.",
+    "existing_alternatives": "C++ keeping both streams behind the ten service tables and address structs this PR takes them from; a C++ reference bound to an exported function, which needs dynamic initialisation and gives up the constant address of _random. For the fifth, a C++ copy of RandomBytesWithFallback beside the Rust one that authentication uses.",
     "reason": "Both random streams are Rust statics that C++ reads and draws from in place under their original names, with Randomizer::Next and SetRandomSeed behind the inline functions of random_func.hpp. The fifth is RandomBytesWithFallback, which X25519SecretKey::CreateRandom and GenerateUid still call from C++.",
     "retirement_condition": "Each when its last C++ caller is gone: the windows, video drivers, platform main files and consoles that draw from, seed or read a stream; X25519SecretKey::CreateRandom and GenerateUid for the random bytes.",
-    "retiring_owner": "#1448 (C++ windows, video drivers and main files); #730 (the desync lines that read _random.state, and X25519SecretKey::CreateRandom); #1400 PR 2 (GenerateUid)"
+    "retiring_owner": "#1448 (C++ windows, video drivers and main files); #730 (the desync lines that read _random.state, and X25519SecretKey::CreateRandom); #1400 PR 2 (GenerateUid); #736 (the consoles)"
   },
   {
     "kind": "growth",

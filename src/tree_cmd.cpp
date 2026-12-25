@@ -39,7 +39,6 @@
 #include "rust/services_landscape.h"
 #include "rust/town_ffi.h"
 #include "rust/trees_ffi.h"
-#include "rust/world_generation_ffi.h"
 #include <exception>
 #include <utility>
 
