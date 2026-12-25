@@ -19,13 +19,21 @@
     "kind": "growth",
     "added": {
       "abi-record-linkgraph_settings.h": 13,
-      "abi-record-settings.h": 233
+      "abi-record-settings.h": 233,
+      "abi-table-clock_services.h": 8,
+      "abi-table-ground_loop.h": 7,
+      "abi-table-rail_command.h": 10,
+      "abi-table-settings_services.h": 25,
+      "abi-table-station_loading.h": 8,
+      "abi-table-town_command.h": 13,
+      "abi-table-vehicle_maintenance.h": 10,
+      "abi-table-vehicle_transaction.h": 11
     },
     "counter": "generated_records",
-    "existing_alternatives": "The hand-written C++ structs of settings_type.h, which these replace: a second member list beside Rust's.",
-    "reason": "The generated declarations of GameSettings, its 12 member records and the link graph settings that both GameSettings and a job hold by value.",
-    "retirement_condition": "When no C++ reads a member of the game settings.",
-    "retiring_owner": "#1448 (the windows and drivers), after #1321 PR 2 and PR 3"
+    "existing_alternatives": "The hand-written C++ structs of settings_type.h and the eight hand-written C++ tables, which these replace: a second member list beside Rust's.",
+    "reason": "The generated declarations of GameSettings, its 12 member records and the link graph settings that both GameSettings and a job hold by value. The eight table headers replace hand-written declarations of tables this change removes members from, as docs/porting.md asks of a touched table (service_table!).",
+    "retirement_condition": "When no C++ reads a member of the game settings, and for each table when C++ fills it no more.",
+    "retiring_owner": "#1448 (the windows and drivers), after #1321 PR 2 and PR 3; the owners of the C++ behind each table's slots"
   },
   {
     "kind": "growth",
