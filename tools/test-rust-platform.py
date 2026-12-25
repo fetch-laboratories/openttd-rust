@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 """Check platform freshness against effective configuration and archive changes."""
 
+import contextlib
 import hashlib
+import io
 import json
 import os
 import runpy
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import migration
 
@@ -114,6 +117,33 @@ class WindowsLinkTests(unittest.TestCase):
             with patch.dict(check_windows_link.__globals__, run=lambda *args: result):
                 with self.assertRaises(FileNotFoundError):
                     check()
+
+
+class MainTests(unittest.TestCase):
+    def test_the_game_is_checked_with_or_without_a_generators_build(self) -> None:
+        """A Windows merge that changes no build rule names no --tools (#1452)."""
+        main = platform["main"]
+        game = ["check_build game", "redirected_console"]
+        generators = ["check_build tools", "refusals", "freshness", "fresh_generators"]
+        names = [step.split()[0] for step in game + generators]
+        for tools, expected in (
+            ([], game),
+            (["--tools", "tools"], game + generators),
+        ):
+            stubs = Mock()
+            with (
+                tempfile.TemporaryDirectory() as directory,
+                patch.dict(main.__globals__, {n: getattr(stubs, n) for n in names}),
+                patch("sys.argv", ["check", "--target", "x86_64-pc-windows-msvc"]),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                sys.argv += ["--build", "build", "--output", directory, *tools]
+                main()
+            called = [
+                f"{name} {args[1]}" if name == "check_build" else name
+                for name, args, _ in stubs.mock_calls
+            ]
+            self.assertEqual(called, expected)
 
 
 class FreshnessTests(unittest.TestCase):
