@@ -166,6 +166,7 @@ fn encode(
 
     // Copy colours and determine flags.
     let mut seen = Seen::default();
+    let palette = PaletteColours::current();
     for z in zoom_levels() {
         let src_sprite = &sprite[z];
         let info = sd.infos[z];
@@ -188,7 +189,11 @@ fn encode(
 
             let mut dst_rgba = dst_rgba_line.wrapping_add(META_LENGTH * size_of::<Colour>());
             for src in row {
-                let (colour, mapping) = seen.encode_pixel(*src);
+                let (colour, mapping) = if src.a == 0 {
+                    (Colour::from_data(0), MapValue::default())
+                } else {
+                    seen.encode_pixel(src, palette)
+                };
                 // SAFETY: As above.
                 unsafe {
                     dst_rgba.cast::<Colour>().write_unaligned(colour);
@@ -221,12 +226,14 @@ struct Seen {
 }
 
 impl Seen {
-    /// The stored colour and map value of a pixel.
+    /// The stored colour and map value of a pixel that is not transparent.
     #[target_feature(enable = "sse2")]
-    fn encode_pixel(&mut self, src: spriteloader::CommonPixel) -> (Colour, MapValue) {
-        if src.a == 0 {
-            return (Colour::from_data(0), MapValue::default());
-        }
+    #[inline]
+    fn encode_pixel(
+        &mut self,
+        src: &spriteloader::CommonPixel,
+        palette: PaletteColours,
+    ) -> (Colour, MapValue) {
         if src.a != 255 {
             self.translucency = true;
         }
@@ -243,7 +250,7 @@ impl Seen {
             v = get_colour_brightness(colour);
 
             // Pre-convert the mapping channel to a RGB value.
-            let mapped = PaletteColours::current().lookup(src.m);
+            let mapped = palette.lookup(src.m);
             colour = Colour {
                 a: src.a,
                 ..adjust_brightness_sse(mapped, v)
