@@ -36,7 +36,7 @@ Commands: `python3 tools/ci.py --help`. Exit 2 from a wait means still running.
 
 ## Merge queue
 
-`rust-migration merge queue`: `MERGE`, 90-min timeout, max 5 entries, `ALLGREEN`. Required checks: `Commit checker`, `Script missing mode enforcement`, `Unused strings`, `Quick validation`, `Full validation`.
+`rust-migration merge queue`: `MERGE`, 90-min timeout, max 5 entries, `ALLGREEN`. Required checks: `Quick validation`, `Full validation`.
 
 - PR heads get placeholder `Full validation` (`Full runs in the merge queue`) unless touching `.github/workflows/` (stays pending for bootstrap Full; [CI admin](root-workflow.md#ci-administration)).
 - `ci-invalidate.yml` runs on `workflow_run` or dispatch (`pull_request_target` blocked on public repos, #1117). Manual dispatch: `gh workflow run ci-invalidate.yml --ref rust-migration -f pr=N`.
