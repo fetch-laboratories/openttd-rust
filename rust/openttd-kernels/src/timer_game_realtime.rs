@@ -33,18 +33,10 @@ use std::num::Wrapping;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PeriodFlags(u8);
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "TimerGameRealtime::PeriodFlags' whole set: C++ declares every timer"
-    )
-)]
 impl PeriodFlags {
     /// Always run, even when paused.
+    #[cfg(test)]
     pub const ALWAYS: Self = Self(0);
-}
-impl PeriodFlags {
     /// Only run when not paused.
     pub const UNPAUSED: Self = Self(1);
     /// Only run when not paused or there was a Command executed recently.

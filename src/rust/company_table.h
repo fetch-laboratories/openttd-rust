@@ -5,41 +5,5 @@
 #include "company_ffi.h"
 #include "service_defaults.hpp"
 #include "abi-table-company_finance.h"
-
-struct CompanySettings;
-struct OpenTTDCompanyRecord;
-struct RustPoolDescriptor;
-/**
- * The tables and the native callees of the company bodies. Every service is a typed
- * noexcept C++ call; environmental failures terminate inside it. Services that
- * reenter or delete (delete_*, allocate_company) run after Rust has ended
- * every raw field access they may invalidate. A slot that takes a company takes the
- * live Company the Rust caller resolved.
- */
-struct OpenTTDCompanyServices {
-	const OpenTTDCommandCostServices *cost;
-	const OpenTTDCompanyFinanceServices *finance;
-	const OpenTTDCompanyIdentityServices *identity;
-	const OpenTTDSharedServices *shared;
-	const OpenTTDEngineServices *(OPENTTD_RUST_CALL *engines)() noexcept OPENTTD_SERVICE_DEFAULT(engines);
-	const OpenTTDObjectivesServices &(*objectives)() noexcept OPENTTD_SERVICE_DEFAULT(objectives);
-	const OpenTTDSettingServices &(*settings)() noexcept OPENTTD_SERVICE_DEFAULT(settings);
-	const OpenTTDStationLifecycleServices *(OPENTTD_RUST_CALL *station_lifecycle)() noexcept OPENTTD_SERVICE_DEFAULT(station_lifecycle);
-	OpenTTDCompanyRecord *(OPENTTD_RUST_CALL *allocate_company)(uint8_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(allocate_company); ///< The new company's bound record.
-	void (OPENTTD_RUST_CALL *change_window_owner)(uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(change_window_owner);
-	void (OPENTTD_RUST_CALL *close_company_windows)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(close_company_windows);
-	void (OPENTTD_RUST_CALL *close_construction_windows)() noexcept OPENTTD_SERVICE_DEFAULT(close_construction_windows);
-	void (OPENTTD_RUST_CALL *company_admin_remove)(uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(company_admin_remove);
-	OpenTTDByteSpan (OPENTTD_RUST_CALL *company_manager_face)() noexcept OPENTTD_SERVICE_DEFAULT(company_manager_face);
-	void (OPENTTD_RUST_CALL *delete_company)(Company *) noexcept OPENTTD_SERVICE_DEFAULT(delete_company);
-	uint16_t (OPENTTD_RUST_CALL *draw_string_company_colour)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(draw_string_company_colour);
-	void (OPENTTD_RUST_CALL *network_admin_company_new)(Company *) noexcept OPENTTD_SERVICE_DEFAULT(network_admin_company_new);
-	void (OPENTTD_RUST_CALL *network_clients_to_spectators)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(network_clients_to_spectators);
-	bool (OPENTTD_RUST_CALL *network_server)() noexcept OPENTTD_SERVICE_DEFAULT(network_server);
-	void (OPENTTD_RUST_CALL *set_default_company_settings)(uint8_t, CompanySettings *) noexcept OPENTTD_SERVICE_DEFAULT(set_default_company_settings);
-	void (OPENTTD_RUST_CALL *show_buy_company_dialog)(uint8_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(show_buy_company_dialog);
-	void (OPENTTD_RUST_CALL *show_company_finances)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(show_company_finances);
-	void (OPENTTD_RUST_CALL *snd_play_fx)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(snd_play_fx);
-	void (OPENTTD_RUST_CALL *sync_company_settings)(const CompanySettings *) noexcept OPENTTD_SERVICE_DEFAULT(sync_company_settings);
-};
+#include "abi-table-company_services.h"
 #endif /* RUST_COMPANY_TABLE_H */

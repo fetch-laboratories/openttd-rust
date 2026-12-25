@@ -230,64 +230,61 @@ crate::abi::service_table! {
         /// `&_company_pool.descriptor`: the company pool's descriptor, Rust's own record.
         pub pool: *const *const crate::pool::PoolDescriptor = crate::test_tables::NO_COMPANIES,
     }
-}
-
-/// The tables and the native callees the company bodies use. A slot that takes a company
-/// takes the live `Company` its caller resolved.
-#[repr(C)]
-pub struct Services {
-    /// The command result table.
-    pub cost: &'static CommandCostServices,
-    /// The finance table.
-    pub finance: &'static FinanceServices,
-    /// The company identity table: the company pool and `Company` members.
-    pub identity: &'static crate::company_identity::Services,
-    /// The shared table.
-    pub shared: &'static crate::services::Services,
-    /// The engine table, resolved at the call.
-    pub engines: extern "C" fn() -> *const crate::engine::Services,
-    /// The objectives table, resolved at the call.
-    pub objectives: extern "C" fn() -> &'static crate::objectives::Services,
-    /// The settings table, resolved at the call.
-    pub settings: extern "C" fn() -> &'static crate::settings_table::Services,
-    /// The station lifecycle table, resolved at the call.
-    pub station_lifecycle: extern "C" fn() -> *const crate::station_lifecycle::Services,
-    /// `new Company(STR_SV_UNNAMED, is_ai)`, or `new (company) Company(...)` for a valid
-    /// `company`: the new company's bound record.
-    pub allocate_company: extern "C" fn(CompanyID, bool) -> *mut crate::company_base::Company,
-    /// `ChangeWindowOwner(old_owner, new_owner)`.
-    pub change_window_owner: extern "C" fn(Owner, Owner),
-    /// `CloseCompanyWindows(company)`.
-    pub close_company_windows: extern "C" fn(CompanyID),
-    /// `CloseConstructionWindows()`.
-    pub close_construction_windows: extern "C" fn(),
-    /// `CompanyAdminRemove(company_id, reason)`.
-    pub company_admin_remove: extern "C" fn(CompanyID, CompanyRemoveReason),
-    /// `_company_manager_face`: the setting's bytes, borrowed until it changes.
-    pub company_manager_face: extern "C" fn() -> ByteSpan,
-    /// `delete c`.
-    pub delete_company: extern "C" fn(*mut OpenTTDCompany),
-    /// `GetDrawStringCompanyColour(company)`.
-    pub draw_string_company_colour: extern "C" fn(CompanyID) -> crate::gfx_type::TextColour,
-    /// `NetworkAdminCompanyNew(c)`.
-    pub network_admin_company_new: extern "C" fn(*mut OpenTTDCompany),
-    /// `NetworkClientsToSpectators(company)`.
-    pub network_clients_to_spectators: extern "C" fn(CompanyID),
-    /// `_network_server`.
-    pub network_server: extern "C" fn() -> bool,
-    /// `SetDefaultCompanySettings(company)`, writing the defaults into `settings`, the
-    /// company's record's settings Rust resolved.
-    pub set_default_company_settings:
-        extern "C" fn(CompanyID, *mut crate::settings_table::CompanySettings),
-    /// `ShowBuyCompanyDialog(company, hostile_takeover)`.
-    pub show_buy_company_dialog: extern "C" fn(CompanyID, bool),
-    /// `ShowCompanyFinances(company)`.
-    pub show_company_finances: extern "C" fn(CompanyID),
-    /// `SndPlayFx(sound)`.
-    pub snd_play_fx: extern "C" fn(SoundFx),
-    /// `SyncCompanySettings()`, comparing `settings`, the current company's record's settings
-    /// Rust resolved, with the client's.
-    pub sync_company_settings: extern "C" fn(*const crate::settings_table::CompanySettings),
+    /// The tables and the native callees the company bodies use. A slot that takes a company
+    /// takes the live `Company` its caller resolved.
+    "OpenTTDCompanyServices" ["company_services"] => pub struct Services {
+        /// `new Company(STR_SV_UNNAMED, is_ai)`, or `new (company) Company(...)` for a valid
+        /// `company`: the new company's bound record.
+        pub allocate_company: extern "C" fn(CompanyID, bool) -> *mut crate::company_base::Company,
+        /// `ChangeWindowOwner(old_owner, new_owner)`.
+        pub change_window_owner: extern "C" fn(Owner, Owner),
+        /// `CloseCompanyWindows(company)`.
+        pub close_company_windows: extern "C" fn(CompanyID),
+        /// `CloseConstructionWindows()`.
+        pub close_construction_windows: extern "C" fn(),
+        /// `CompanyAdminRemove(company_id, reason)`.
+        pub company_admin_remove: extern "C" fn(CompanyID, CompanyRemoveReason),
+        /// `_company_manager_face`: the setting's bytes, borrowed until it changes.
+        pub company_manager_face: extern "C" fn() -> ByteSpan,
+        /// The command result table.
+        pub cost: &'static CommandCostServices = &crate::test_tables::COMMAND_COSTS,
+        /// `delete c`.
+        pub delete_company: extern "C" fn(*mut OpenTTDCompany),
+        /// `GetDrawStringCompanyColour(company)`.
+        pub draw_string_company_colour: extern "C" fn(CompanyID) -> crate::gfx_type::TextColour,
+        /// The engine table, resolved at the call.
+        pub engines: extern "C" fn() -> *const crate::engine::Services,
+        /// The finance table.
+        pub finance: &'static FinanceServices = &crate::test_tables::FINANCE,
+        /// The company identity table: the company pool and `Company` members.
+        pub identity: &'static crate::company_identity::Services = &crate::test_tables::COMPANY_IDENTITY,
+        /// `NetworkAdminCompanyNew(c)`.
+        pub network_admin_company_new: extern "C" fn(*mut OpenTTDCompany),
+        /// `NetworkClientsToSpectators(company)`.
+        pub network_clients_to_spectators: extern "C" fn(CompanyID),
+        /// `_network_server`.
+        pub network_server: extern "C" fn() -> bool,
+        /// The objectives table, resolved at the call.
+        pub objectives: extern "C" fn() -> &'static crate::objectives::Services,
+        /// `SetDefaultCompanySettings(company)`, writing the defaults into `settings`, the
+        /// company's record's settings Rust resolved.
+        pub set_default_company_settings: extern "C" fn(CompanyID, *mut crate::settings_table::CompanySettings),
+        /// The settings table, resolved at the call.
+        pub settings: extern "C" fn() -> &'static crate::settings_table::Services,
+        /// The shared table.
+        pub shared: &'static crate::services::Services = &crate::test_tables::SHARED,
+        /// `ShowBuyCompanyDialog(company, hostile_takeover)`.
+        pub show_buy_company_dialog: extern "C" fn(CompanyID, bool),
+        /// `ShowCompanyFinances(company)`.
+        pub show_company_finances: extern "C" fn(CompanyID),
+        /// `SndPlayFx(sound)`.
+        pub snd_play_fx: extern "C" fn(SoundFx),
+        /// The station lifecycle table, resolved at the call.
+        pub station_lifecycle: extern "C" fn() -> *const crate::station_lifecycle::Services,
+        /// `SyncCompanySettings()`, comparing `settings`, the current company's record's settings
+        /// Rust resolved, with the client's.
+        pub sync_company_settings: extern "C" fn(*const crate::settings_table::CompanySettings),
+    }
 }
 
 /// A live company as the original's `Company *`: its record, resolved once where the original
@@ -4182,32 +4179,6 @@ crate::abi::layouts! {
         inflation_payment,
         old_max_loan_unround,
         old_max_loan_unround_fract,
-    };
-    "OpenTTDCompanyServices" ["company_economy"] => Services {
-        cost,
-        finance,
-        identity,
-        shared,
-        engines,
-        objectives,
-        settings,
-        station_lifecycle,
-        allocate_company,
-        change_window_owner,
-        close_company_windows,
-        close_construction_windows,
-        company_admin_remove,
-        company_manager_face,
-        delete_company,
-        draw_string_company_colour,
-        network_admin_company_new,
-        network_clients_to_spectators,
-        network_server,
-        set_default_company_settings,
-        show_buy_company_dialog,
-        show_company_finances,
-        snd_play_fx,
-        sync_company_settings,
     };
 }
 
