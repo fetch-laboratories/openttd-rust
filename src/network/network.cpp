@@ -156,11 +156,6 @@ uint8_t openttd_rust_authorized_keys_remove(NetworkAuthorizedKeys *, OpenTTDByte
 void openttd_rust_authorized_keys_assign(NetworkAuthorizedKeys *, const OpenTTDByteSpan *, size_t);
 }
 
-static OpenTTDByteSpan KeySpan(std::string_view key)
-{
-	return {reinterpret_cast<const uint8_t *>(key.data()), key.size()};
-}
-
 /**
  * Check whether the given key is contains in these authorized keys.
  * @param key The key to look for.
@@ -178,7 +173,7 @@ bool NetworkAuthorizedKeys::Contains(std::string_view key) const
  */
 bool NetworkAuthorizedKeys::Add(std::string_view key)
 {
-	return openttd_rust_authorized_keys_add(this, KeySpan(key)) != 0;
+	return openttd_rust_authorized_keys_add(this, RustByteSpan(key)) != 0;
 }
 
 /**
@@ -188,7 +183,7 @@ bool NetworkAuthorizedKeys::Add(std::string_view key)
  */
 bool NetworkAuthorizedKeys::Remove(std::string_view key)
 {
-	return openttd_rust_authorized_keys_remove(this, KeySpan(key)) != 0;
+	return openttd_rust_authorized_keys_remove(this, RustByteSpan(key)) != 0;
 }
 
 /**
@@ -198,7 +193,7 @@ bool NetworkAuthorizedKeys::Remove(std::string_view key)
 void NetworkAuthorizedKeys::Assign(std::span<const std::string_view> keys)
 {
 	std::vector<OpenTTDByteSpan> spans;
-	for (std::string_view key : keys) spans.push_back(KeySpan(key));
+	for (std::string_view key : keys) spans.push_back(RustByteSpan(key));
 	openttd_rust_authorized_keys_assign(this, spans.data(), spans.size());
 }
 

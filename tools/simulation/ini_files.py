@@ -173,7 +173,7 @@ CASES = (
                 "private.cfg",
                 b"[server_authorized_keys]\nAB12 = \nab12 = \nCD34 = \n",
             ),
-            ("private.cfg", b"[rcon_authorized_keys]\n\n"),
+            ("private.cfg", b"[rcon_authorized_keys]\n[admin_authorized_keys]\n"),
             ("private.cfg", b"[admin_authorized_keys]\nEF56 = \n"),
             ("secrets.cfg", b"\nserver_password = made-up server\n"),
             ("secrets.cfg", b"\nrcon_password = made-up rcon\n"),

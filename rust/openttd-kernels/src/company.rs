@@ -489,10 +489,10 @@ impl CompanyRef {
 }
 
 /// `NetworkAuthorizedKeys`' members, for the allow list.
-#[expect(unsafe_code, reason = "reads the live record's list")]
 impl CompanyRef {
     /// `c->allow_list.Contains(key)`: check whether the given key is contained in these
     /// authorized keys.
+    #[expect(unsafe_code, reason = "reads the live record's list")]
     pub(crate) fn allow_list_contains(self, key: &[u8]) -> bool {
         // SAFETY: As `edit_face`, with a shared borrow.
         network_type::authorized_keys_contain(unsafe { &(*self.0).allow_list }, key)
