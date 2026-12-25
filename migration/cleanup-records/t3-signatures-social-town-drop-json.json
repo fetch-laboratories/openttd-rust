@@ -18,12 +18,14 @@
     "counter": "generated_records",
     "added": {
       "abi-record-social_integration.h": 8,
-      "abi-table-social_integration.h": 7
+      "abi-table-network_client.h": 26,
+      "abi-table-social_integration.h": 7,
+      "abi-table-town_founding.h": 25
     },
     "existing_alternatives": "A hand-written C++ class and table: second field lists. For the loader, a second one in Rust beside the class that the Windows drivers, fonts and crash log use.",
-    "reason": "OpenTTDSocialIntegrationPlugin, the plugin information that the settings window reads in place, and OpenTTDSocialIntegrationServices are declared once in Rust. The table's three slots (open_library, get_function, close_library) run the original's LibraryLoader, an operation that no Rust code has.",
-    "retiring_owner": "Phase 5 (the settings window, and library_loader.h with its platform files)",
-    "retirement_condition": "The record goes when the settings window is Rust, the table when LibraryLoader is."
+    "reason": "OpenTTDSocialIntegrationPlugin, the plugin information that the settings window reads in place, and OpenTTDSocialIntegrationServices are declared once in Rust. The table's three slots (open_library, get_function, close_library) run the original's LibraryLoader, an operation that no Rust code has. The town founding and network client tables lose a slot each in this change and move from handwritten C++ structs to the generated form.",
+    "retiring_owner": "Phase 5 (the settings window, library_loader.h with its platform files, and the network client's shell); phase 4 (the services of town founding)",
+    "retirement_condition": "The record goes when the settings window is Rust, and each table when the C++ operations it names are."
   },
   {
     "kind": "carry",
