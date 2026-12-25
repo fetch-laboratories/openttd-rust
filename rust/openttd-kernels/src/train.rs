@@ -4250,7 +4250,7 @@ pub(crate) fn check_trains_lengths(vs: &VehicleServices) {
                         CompanyID::Invalid,
                     );
 
-                    if !vs.orders().networking() && first {
+                    if !crate::command_post::networking() && first {
                         first = false;
                         crate::session::CmdPause {
                             mode: PauseMode::Error,

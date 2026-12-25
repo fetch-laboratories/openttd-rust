@@ -672,21 +672,6 @@ impl Leaves {
         // SAFETY: The table names the process-lifetime transaction table.
         unsafe { &*self.vehicle_transactions }
     }
-    /// The company table, for the network flags.
-    #[expect(unsafe_code, reason = "reads the process-lifetime service tables")]
-    fn company(&self) -> &'static crate::company::Services {
-        // SAFETY: The station command table names the process-lifetime command table, whose
-        // getter returns the process-lifetime company table.
-        unsafe { &*((*self.station_commands().command).company)() }
-    }
-    /// `_networking`.
-    pub(crate) fn networking(&self) -> bool {
-        (self.company().finance.networking)()
-    }
-    /// `_network_server`.
-    pub(crate) fn network_server(&self) -> bool {
-        (self.company().network_server)()
-    }
     /// The vehicle visit table.
     fn visits(&self) -> &'static crate::vehicle::visits::Services {
         self.base.visits()
@@ -6675,7 +6660,7 @@ pub(crate) fn cmd_clear_order_backup(
 /// `OrderBackup::ResetUser`: reset an user's `OrderBackup` if needed. `_network_server`;
 /// must not be used from a command.
 pub(crate) fn order_backup_reset_user(user: u32, s: &'static Leaves) {
-    native_assert!(s.network_server());
+    native_assert!(crate::command_post::network_server());
 
     for ob in iterate_order_backups() {
         /* If it's not a backup of us, ignore it. */
@@ -6700,7 +6685,7 @@ pub(crate) fn order_backup_reset(t: TileIndex, from_gui: bool, s: &Leaves) {
      * but compiled it. A network client has its own variable for the unique
      * client/user identifier. Finally if networking isn't compiled in the
      * default is just plain and simple: 0. */
-    let user = if s.networking() && !s.network_server() {
+    let user = if crate::command_post::networking() && !crate::command_post::network_server() {
         crate::command_post::own_client_id().to_underlying()
     } else {
         ClientID::CLIENT_ID_SERVER.to_underlying()
