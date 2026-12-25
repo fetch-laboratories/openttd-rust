@@ -171,7 +171,6 @@ public:
 	inline void SetSpriteCacheLastDirection(Direction direction) { this->record->sprite_cache_last_direction = direction; }
 	inline void SetDirection(Direction direction) { this->record->direction = direction; }
 	inline Owner GetOwner() const { return Owner{this->record->owner}; } ///< Which company owns the vehicle?
-	inline void SetOwner(Owner owner) { this->record->owner = owner.base(); }
 	inline EngineID GetEngineType() const { return EngineID{this->record->engine_type}; } ///< The type of engine used for this vehicle.
 	inline void SetEngineType(EngineID engine) { this->record->engine_type = engine.base(); }
 	inline StationID GetLastStationVisited() const { return StationID{this->record->last_station_visited}; } ///< The last station we stopped at.
@@ -193,11 +192,8 @@ public:
 	inline TimerGameCalendar::Year GetBuildYear() const { return TimerGameCalendar::Year{this->record->build_year}; } ///< Year the vehicle has been built.
 	inline void SetBuildYear(TimerGameCalendar::Year year) { this->record->build_year = year.base(); }
 	inline TimerGameCalendar::Date GetAge() const { return TimerGameCalendar::Date{this->record->age}; } ///< Age in calendar days.
-	/** For `FIXTURE_SET` of tools/simulation/vehicle-record-fixture.hpp, which pastes this name; leaves with its last use in fleet-console.cpp (#656). */
-	inline void SetAge(TimerGameCalendar::Date age) { this->record->age = age.base(); }
 	inline TimerGameEconomy::Date GetEconomyAge() const { return TimerGameEconomy::Date{this->record->economy_age}; } ///< Age in economy days.
 	inline TimerGameCalendar::Date GetMaxAge() const { return TimerGameCalendar::Date{this->record->max_age}; } ///< Maximum age.
-	inline void SetMaxAge(TimerGameCalendar::Date age) { this->record->max_age = age.base(); }
 	/** Last economy date the vehicle had a service at a depot. */
 	inline TimerGameEconomy::Date GetDateOfLastService() const { return TimerGameEconomy::Date{this->record->date_of_last_service}; }
 	inline void SetDateOfLastService(TimerGameEconomy::Date date) { this->record->date_of_last_service = date.base(); }
@@ -741,18 +737,6 @@ public:
 		return v->Next();
 	}
 
-	/**
-	 * Get the previous real (non-articulated part) vehicle in the consist.
-	 * @return Previous vehicle in the consist.
-	 */
-	inline Vehicle *GetPrevVehicle() const
-	{
-		Vehicle *v = this->Previous();
-		while (v != nullptr && v->IsArticulatedPart()) v = v->Previous();
-
-		return v;
-	}
-
 	uint32_t GetDisplayMaxWeight() const;
 	uint32_t GetDisplayMinPowerToWeight() const;
 
@@ -846,12 +830,6 @@ struct SpecializedVehicle : public Vehicle {
 	 * @return Next vehicle in the consist.
 	 */
 	inline T *GetNextVehicle() const { return (T *)this->Vehicle::GetNextVehicle(); }
-
-	/**
-	 * Get the previous real (non-articulated part) vehicle in the consist.
-	 * @return Previous vehicle in the consist.
-	 */
-	inline T *GetPrevVehicle() const { return (T *)this->Vehicle::GetPrevVehicle(); }
 
 	/**
 	 * Tests whether given index is a valid index for vehicle of this type

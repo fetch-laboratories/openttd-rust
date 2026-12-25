@@ -15,9 +15,9 @@ Pursue a complete Rust rewrite through [goal and phases](../../planning.md#goal-
 
 ## Start or resume
 
-1. Read [AGENTS.md](../../../AGENTS.md), [roadmap](../../roadmap.md), [team](../../team.md), [workflow](../../workflow.md), [planning](../../planning.md); apply "Phases" and "Latest steering actions" first.
+1. Read [AGENTS.md](../../../AGENTS.md), [roadmap](../../roadmap.md), [team](../../team.md), [workflow](../../workflow.md), [root workflow](../../root-workflow.md), [planning](../../planning.md); apply "Phases" and "Latest steering actions" first.
 2. Run `python3 docs/skills/steer/issues.py`; place unplaced issues (user's included).
-3. Start the [routine agent](../../team.md#routine-agent). Its housekeeping removes what the tool lists without asking; the user approved that for every session.
+3. Start the [routine agent](../../team.md#routine-agent).
 4. Resume from `gh pr list` and status comments, then roadmap work order/checkpoint (GitHub wins when newer).
 
 ## Work loop (repeat indefinitely)
@@ -33,8 +33,7 @@ Trigger next-phase planning per [goal and phases](../../planning.md#goal-and-pha
 
 ### 4. Refresh course and take stock
 - Before stocktakes/planning, `git fetch`; if `AGENTS.md`, routed docs, ADRs, "Phases" or "Latest steering actions" changed on `origin/rust-migration`, update, reread and apply first.
-- Every 12th merge ([stocktake](../../root-workflow.md#cadences)): update "Where the fork stands" with `port-metrics.py --whole-fork` and `code-standards-inventory.py` HEAD figures (series go in [steering log](../../history/steering.md) or commit body).
-- Rerun `issues.py`, profile the tip ([speed](../../speed.md#policy)), and adjust if fork C++ stalls, residue grows, speed nears ceiling, or review stalls.
+- Take the [stocktake](../../root-workflow.md#cadences) when it is due, update "Where the fork stands" (HEAD figures only), and adjust if fork C++ stalls, residue grows, speed nears its ceiling or review stalls.
 
 ### 5. Preserve checkpoint
 Push milestones; keep one status comment per task (state, next action).

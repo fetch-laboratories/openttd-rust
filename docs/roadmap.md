@@ -4,126 +4,112 @@ Root selects here; `AGENTS.md` and the docs in its routing table define process.
 
 ## Where the fork stands
 
-Snapshot and counts at merge 311 (`e7a77703fc`, 2026-12-24). Zero rollbacks since merge 32. Phases 1 and 3 and the cleanup stage have exited; phase 2 is current. The last stocktake was at merge 311; its baselines and inventories are below the table.
+The tip is merge 326 (`cdbdacf95e`); the counts are of the stocktake at merge 323 (`e360230aba`). Phase 2 is current; phases 1 and 3 have exited.
 
-| Metric (`port-metrics.py --whole-fork`, v5) | Merge 311 |
+| Metric (`port-metrics.py --whole-fork`, v5) | Merge 323 |
 | --- | ---: |
-| Original C++ remaining / retired | 199,068 / 85,287 (29.99%) |
-| Fork source glue (incl. generated records) | 22,633 |
-| Tracked `tools/` C++ / ABI non-record C++ | 14,570 / 2,388 |
-| Measured fork C++ series | 238,659 |
+| Original C++ remaining / retired | 196,583 / 87,772 (30.87%) |
+| Fork source glue (incl. generated records) | 22,333 |
+| Tracked `tools/` C++ / ABI non-record C++ | 12,929 / 2,176 |
+| Measured fork C++ series | 234,021 |
 | Candidate-compiled embedded C++ (`COMMAND_SOURCE`) | 856 |
-| Candidate C++ upper bound | 239,515 |
-| Rust `.rs` code / oracle text | 285,905 / 26,491 |
-| Tooling code lines | 114,539 |
-| Exports / callback slots | 1,888 / 1,027 |
+| Candidate C++ upper bound | 234,877 |
+| Rust `.rs` code / oracle text | 296,540 / 26,491 |
+| Tooling code lines | 114,519 |
+| Exports / callback slots | 2,075 / 901 |
 
-- **Baselines (m288):** 4 shared-accessor hits, 19 rebound-callee, 17 uncalled-member-export, 0 uncalled-function and uncalled-free-function.
-- **Closed cleanup inventories (m311):** 61 missing comment lines (since #1356, which counts a comment that moved to another Rust file), 488 bare-integer sites, 43 export-only >7-param functions, 0 runtime `#892` assertions (`migration/clippy-debt.json`: 1,617 rows / 4,338 diagnostics).
+- **Baselines (m326):** 3 shared-accessor hits, 4 rebound-callee, 14 uncalled-member-export, 0 uncalled-function and uncalled-free-function.
+- **Closed cleanup inventories (m323):** 61 missing comment lines, 67 bare-integer sites outside export shims and 506 in them, 42 export-only >7-param functions, 0 runtime `#892` assertions (`migration/clippy-debt.json`: 1,616 rows / 4,334 diagnostics).
 - **Counting commands:** `python3 tools/port-metrics.py --whole-fork`, `python3 tools/code-standards-inventory.py`, and rule-corpus lines via `cat AGENTS.md $(git ls-files 'docs/*.md' 'docs/**/*.md' | grep -v -E '^docs/(roadmap.md|history/|workflow-lessons/)') | wc -l`.
 - **Coverage & deep checks:** new gaps go on #156's sub-issues (#1038, #1039, #1040, #1126, #1041, #1042, #1043); next all-member deep check runs at phase 2's exit ([deep checks](deep-checks.md#policy)).
 
 ### Speed
 
-Anchored at merge 235 (`674fbd1dbc`, #1274), counted again at merge 299. TGP is 3.80% below its anchor and every play save 4.9% to 5.7% below; all six fell since merge 287, by 1.86% to 2.70%. Nothing is near its band. **No speed pass is owed:** the libraries that make the anchors stale (`libcurl` and four Kerberos ones) run no instruction in any counted loop, so they block only the printed projection. Profile with `--stale-anchor`, and re-anchor when a record nears its band ([policy](speed.md#policy)).
+Counted at merge 326, six of six scenarios equal. Nothing is near its band and no speed pass is owed. The anchors (merge 235, `674fbd1dbc`, #1274) are stale only through libraries that run in no counted loop, so profile with `--stale-anchor`, and re-anchor when a record nears its band ([policy](speed.md#policy)).
 
-| Scenario | Anchor Ir (m235) | Merge 299 Ir | Change | Against the original | Pass mean | Band starts |
+| Scenario | Anchor Ir (m235) | Merge 326 Ir | Change | Against the original | Pass mean | Band starts |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| TGP | 2,636,486,014 | 2,536,345,094 | −3.80% | 1.120 | 1.1501x | 1.235x |
-| Opus | 24,596,402,227 | 23,208,876,856 | −5.64% | 1.066 | 1.2096x | 1.52x |
-| Grok | 23,562,970,531 | 22,297,300,769 | −5.37% | 1.063 | 1.2224x | 1.52x |
-| P1996 | 4,223,936,386 | 4,013,899,275 | −4.97% | 1.114 | 1.2587x | 1.52x |
-| P2000 | 6,963,032,665 | 6,618,983,680 | −4.94% | 1.091 | 1.2984x | 1.52x |
-| P2016 | 12,909,209,661 | 12,221,944,346 | −5.32% | 1.077 | 1.2562x | 1.52x |
+| TGP | 2,636,486,014 | 2,571,370,629 | −2.47% | 1.135 | 1.1501x | 1.235x |
+| Opus | 24,596,402,227 | 23,206,347,630 | −5.65% | 1.066 | 1.2096x | 1.52x |
+| Grok | 23,562,970,531 | 22,288,783,930 | −5.41% | 1.063 | 1.2224x | 1.52x |
+| P1996 | 4,223,936,386 | 4,015,557,465 | −4.93% | 1.112 | 1.2587x | 1.52x |
+| P2000 | 6,963,032,665 | 6,641,616,469 | −4.62% | 1.093 | 1.2984x | 1.52x |
+| P2016 | 12,909,209,661 | 12,256,348,379 | −5.06% | 1.081 | 1.2562x | 1.52x |
 
-"Against the original" is a ratio of instructions; the pass mean is a ratio of wall time. The largest cost nothing owned, a map descriptor rebuilt on every slope and tile query (2.9% of Opus and Grok), goes with #565 ([sites](https://github.com/fetch-laboratories/openttd-rust/issues/275)).
+"Against the original" is a ratio of instructions; the pass mean is a ratio of wall time. #1388 did not lower the play counts: the map view that `get_slope_pixel_z` (`movement.rs`) builds on every call, 2.9% of Opus and Grok at merge 277, is still there (#275).
 
 ## Phases
 
-Execution order: phase 2, then phases 4, 5, 6 ([goal and phases](planning.md#goal-and-phases), [ADR 0057](adr/0057-networking-moves-to-phase-5.md)). Phases 1 and 3 and the cleanup stage have exited; rate history and verdicts live in [navigation log](history/navigation.md).
+Execution order: phase 2, then phases 4, 5, 6 ([goal and phases](planning.md#goal-and-phases), [ADR 0057](adr/0057-networking-moves-to-phase-5.md)). Rate history and verdicts live in [navigation log](history/navigation.md).
 
-| Area (merge 311) | Original | Remaining | Fork glue | Removed by |
+| Area (merge 323) | Original | Remaining | Fork glue | Removed by |
 | --- | ---: | ---: | ---: | --- |
-| Simulation logic | 47,424 | 7,811 | 2,780 | Phase 2 (#716) for pool and map bodies; phase 4 startup; phase 5 drawing (about 3,300) and command facades |
-| Simulation storage | 13,724 | 7,742 | 1,051 | Nearly all headers: phase 2 retires about a fifth, the rest goes with its last C++ reader (phase 5) |
-| Save/load | 13,388 | 3,105 | 626 | Phase 2 for pool and map chunks and afterload; the gamelog, settings and game-script text chunks (`GLOG`, `OPTS`, `PATS`, `GSTR`) in phase 4, and the codec's C++ with them |
-| Script API | 14,908 | 8,956 | 1,573 | Phase 2 for pool APIs (#1345, #635); GUI in phase 5; class declarations, wrappers and VM shims in phase 6 |
-| Network | 12,713 | 9,384 | 1,022 | Phase 5 ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)) |
-| NewGRF | 10,785 | 1,691 | 350 | Phase 4 for text, settings, sound (#1320) and profiling; GUI and drawing resolvers in phase 5 |
-| Support | 21,617 | 19,671 | 675 | Phase 4 |
+| Simulation logic | 47,424 | 7,754 | 2,588 | Phase 2 (#716) for the type tables, airports and the last of `AfterLoadGame`; phase 4 startup; phase 5 drawing (about 3,300) and command facades |
+| Simulation storage | 13,724 | 7,336 | 1,031 | Nearly all headers, which go with their last C++ reader (phase 5) |
+| Save/load | 13,388 | 2,902 | 574 | Phase 2 for the last of afterload (#1351); the gamelog, settings and game-script text chunks (`GLOG`, `OPTS`, `PATS`, `GSTR`) in phase 4, and the codec's C++ with them |
+| Script API | 14,908 | 7,333 | 1,506 | GUI in phase 5; class declarations, wrappers and VM shims in phase 6 |
+| Network | 12,713 | 9,373 | 1,037 | Phase 5 ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)) |
+| NewGRF | 10,785 | 1,687 | 349 | Phase 4 for text, settings, sound (#1320) and profiling; GUI and drawing resolvers in phase 5 |
+| Support | 21,617 | 19,551 | 716 | Phase 4 |
 | Graphics and viewport | 10,985 | 10,907 | 55 | Phase 4 |
 | Data tables | 17,295 | 11,817 | 74 | With last C++ consumer (phases 2–5) |
 | GUI | 52,179 | 51,110 | 1,076 | Phase 5 |
-| Platform | 11,941 | 11,904 | 2 | Phase 5 |
+| Platform | 11,941 | 11,853 | 56 | Phase 5 |
 | Vendored | 55,148 | 52,831 | 0 | `nlohmann` (14,452) from phase 4 (#1347); `fmt`, `opengl`, `catch2` and three small ones (29,605) with their last C++ user; Squirrel (8,774) in phase 6 |
-| Upstream tests & fork test glue | 2,248 | 2,139 | 2,546 | With tested code / pools (#736); Catch2 at last C++ test |
-| Boundary layer | 0 | 0 | 10,803 | Each side's owner; final exit |
-| **Source total** | **284,355** | **199,068** | **22,633** | **221,701 compiled (+16,958 tools/ABI + 856 `COMMAND_SOURCE` = 239,515)** |
+| Upstream tests & fork test glue | 2,248 | 2,129 | 2,505 | With tested code / pools (#736); Catch2 at last C++ test |
+| Boundary layer | 0 | 0 | 10,766 | Each side's owner; final exit |
+| **Source total** | **284,355** | **196,583** | **22,333** | **218,916 compiled (+15,105 tools/ABI + 856 `COMMAND_SOURCE` = 234,877)** |
 
 | Order | Stage | Remaining scope | Exit criterion | Status |
 | ---: | --- | --- | --- | --- |
-| 1 | Phase 2: storage (#716) | All pools with their save/load and afterload parts, the script APIs that waited on them (#1345), #736 pool fixtures, `COMMAND_SOURCE` (#634), and the map (#565), which waits on no pool. About 8,000 to 10,000 original lines ([basis](history/navigation.md)) | Rust owns every simulation pool and the map (the three network pools are phase 5's); no Rust-used field behind a native service | **Current** |
-| 2 | Phase 4: support | ~31,900 lines (support, graphics/viewport, the gamelog and `GSTR` chunks with the save codec's last C++, `newgrf_profiling`, `openttd.cpp` startup) | Per [planning](planning.md#goal-and-phases) | Next. Planned in full on 2026-12-24: [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393), 36,335 lines with the bundled JSON's users and the leaves of phase 2, without the browser build ([ADR 0044](adr/0044-supported-targets-no-releases.md)) |
+| 1 | Phase 2: storage (#716) | Rust owns every simulation pool and the map. Left: the rail and road type tables (#1436), the airport state machines and last pool services (#1437), the old loader (#1351), and the fixtures of #736 with `COMMAND_SOURCE` (#634) | Rust owns every simulation pool and the map (the three network pools are phase 5's); no Rust-used field behind a native service | **Current** |
+| 2 | Phase 4: support | ~31,900 lines (support, graphics/viewport, the gamelog and `GSTR` chunks with the save codec's last C++, `newgrf_profiling`, `openttd.cpp` startup) | Per [planning](planning.md#goal-and-phases) | Begun beside phase 2; plan: [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393), 36,335 lines with the bundled JSON's users and the leaves of phase 2 |
 | 3 | Phase 5: GUI, drawing, networking, platform | ~74,600 lines of its own areas (incl. #730, #1199, #668 reviewed network plans, [ADR 0057](adr/0057-networking-moves-to-phase-5.md)), and about 11,000 phase 2 leaves: type and map headers, command facades, simulation drawing | Per [planning](planning.md#goal-and-phases) | Plan when next |
 | 4 | Phase 6: Squirrel & final retirement | Squirrel with about 7,500 lines of script declarations and VM shims; remaining glue and tests | Zero C++; native candidate targets removed ([ADR 0001](adr/0001-full-rust-rewrite.md)) | Plan when next |
 
 Root's first actions:
-1. Follow the [resume checkpoint](#resume-checkpoint) under the implementer limit the user gives the session: build speed (#1350) has merged. Start planners for the ready-to-plan entries at once; they hold no implementer slot ([slots](team.md#slots)).
-2. Finish phase 2's pools and map; its exit runs the all-member deep check ([deep checks](deep-checks.md#policy)).
-3. Enforce #736 retirement in every phase-2 pool brief (#656, #634, #635, #907, #565): retire each pool's console probes, Catch2 tests and phase-3 `*-fixture.hpp` headers inside the pool port. Add no fixture header for a moved record; extend an existing one.
-4. Phase 4 is planned ([#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393)); dispatch its owners in the order given there as phase 2's owners leave slots free.
+1. Queue the three finished PRs of the [resume checkpoint](#resume-checkpoint), resume the seven unfinished ports of its table, and start planners for the ready-to-plan entries: no reviewed plan waits on nothing.
+2. Finish phase 2: #1351 PR 2, #1436 and #1437, and the open fixture PRs. For the exit, recount, give the simulation lines and tables that pass to phase 5 (about 13,500 and 11,100) named owners, and only then run the all-member deep check ([deep checks](deep-checks.md#policy)). First run `simulate --sanitize` on the 17 scenarios added since merge 210: they have never run sanitized, and `crash-log-survey` aborts its games on purpose.
+3. Dispatch phase 4's owners in the order of [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393) into the slots phase 2 leaves free.
 
 ## Ready queue
 
-Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Phase 2 fills the slots ([selection](planning.md#selection)). Re-read each plan against current base before dispatch.
+Undispatched work orders ([team](team.md#ready-queue-and-pipelining)); open PRs are in the [checkpoint](#resume-checkpoint). Re-read each plan against current base before dispatch.
 
-Planned and reviewed, in dispatch order:
-1. **#565 PR 2** (127 tile and map services; about 4,800 changed lines, a lead and one partner), dispatched 2026-12-24 on #1375's head. After it the map meets phase 2's exit criterion.
-2. **#1345 part 4** (groups, cargo, company, object type; 3,000 to 3,700), dispatched 2026-12-24.
-3. **#656 PR 5c** (the last vehicle consoles; 4,200 to 5,000 changed lines, 1,440 fewer in `tools/`), dispatched 2026-12-24 on #1387's queued head, and **#565 PR 3** (the last map fixtures; 4,300 to 5,000, 1,250 fewer), dispatched 2026-12-24 on #1388's head; beside each other and the next two.
-4. **#634 PR 5** (the station fixtures; 3,900 to 4,600 changed lines, 825 fewer in `tools/`), dispatched 2026-12-24 on #1388's head, and **#635 PR 6** (the town, industry and subsidy fixtures; 3,200 to 4,000, 605 fewer), dispatched 2026-12-24 on #1388's head; beside each other and #656 PR 5c. With 5c they bring `tools/` C++ to about 11,700, below #736's 12,000.
-5. **#1351 PR 1** (the `AfterLoadGame` sequence; about 5,400 changed lines, 1,180 fewer in C++), dispatched 2026-12-24 on #1388's head; it overlaps #1391 in `station.rs` and `station.cpp`.
-6. **#1394 PR 1a** (phase 4: files, tars and scans, 4,400 to 5,100 changed lines), dispatched 2026-12-24, and **PR 1b** (INI files, 1,600 to 2,000), waiting on nothing but 1a's `stdio.rs` commit; they free #1321, #1401 and #1405. PRs 2 and 3 get a plan once 1a is in review.
-7. **#1347 PR 2** (phase 4: signatures, social plugins and town data; deletes the bundled JSON library, 14,452 lines), **#1395** (blitters) and **#1398** (gamelog): planners at work since 2026-12-24. #1347 PR 1 merged as #1410.
+Planned and reviewed, waiting on open PRs:
+1. **#1347 PR 2** (signatures, social plugins and town data; 3,500 to 4,500 changed lines, deletes 14,478 bundled lines), once #1422 is in review and #1420 has merged.
+2. **#1395 PRs 2 and 3** (the other blitters; 4,000 to 4,500 and 5,000 to 5,800), one after the other behind PR 1 (#1431).
 
-Ready to plan now: phase 4's **#1395**, **#1398**, **#1397** with **#1396**, and **#1399 PR 1**, when the entries above run low. Refill from the list below as predecessors reach review ([rule](team.md#ready-queue-and-pipelining)).
+Ready to plan now, in this order; unreviewed drafts are comments on the issues:
+1. **#1436** (rail and road type tables) and **#1437** (airport state machines, last pool services): phase 2 cannot exit without them.
+2. **#1351 PR 2** (the old loader's tables with no pool, and `PersistentStorage`; about 2,100 changed lines), dispatched after #1416 and #1418.
+3. **#1321 PR 1** (setting records), dispatched once #1418 merges: it heads the settings chain (#1321, #1406, #1400 PR 2).
+4. **#1397 PR 1** (language compiler), which waits on nothing; #1396 PR 1 imports its first commits and leads to #1402.
+5. **#1394 PRs 2 and 3** (base media, file lists), once #1422 is in review; then **#1400 PR 1** and **#1399 PR 1**, which nothing early waits on.
 
-Queued behind other work (plan when the predecessor is in review):
-- **#1351 PR 2** (the old loader's tables with no pool, and `PersistentStorage`; about 2,100 changed lines, 1,000 fewer in C++), after #635 PR 6; it needs a plan of its own.
-- **Phase 4** ([#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393), 16 owners, 28 PRs), behind phase 2's owners. Waiting on nothing, in the order of planning: **#1347** (JSON), **#1394** (files, INI, base media), **#1395** (blitters), **#1398** (gamelog), **#1397** (language compiler, `GSTR`) with **#1396** (strings), **#1399 PR 1** (console, debug). Behind them, as the tracker's table says: #1400 (startup), #1401 (sprites), #1402 (fonts), #1403 (drawing primitives), #1404 (viewport), #1405 (screenshots), #1406 (save codec), #1320 and #1321.
+Behind them, as [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393)'s table says: #1401 (sprites), #1402 (fonts), #1403 (drawing primitives), #1404 (viewport), #1405 (screenshots), #1406 (save codec), #1320 and #1321.
 
 Phase plans & standing maintenance:
-- Full phase plans live on [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393) (phase 4), [#669](https://github.com/fetch-laboratories/openttd-rust/issues/669#issuecomment-7590355952) (phase 3) and [#716](https://github.com/fetch-laboratories/openttd-rust/issues/716#issuecomment-7831767431) (phase 2). Phase-5 network plans (#730, #1199, #668) wait for phase 5 ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)). Two small porting points wait on `residue/1000-porting-points` ([#734](https://github.com/fetch-laboratories/openttd-rust/issues/734#issuecomment-6992168925)).
-- **#736 test evidence:** retire pool fixtures inside each Phase-2 pool port; keep #736 updated on any new or moved fixture.
+- Full phase plans: [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393) (phase 4) and [#716](https://github.com/fetch-laboratories/openttd-rust/issues/716#issuecomment-7831767431) (phase 2). Phase-5 network plans (#730, #1199, #668) wait for phase 5 ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)). Two small porting points wait on `residue/1000-porting-points` ([#734](https://github.com/fetch-laboratories/openttd-rust/issues/734#issuecomment-6992168925)).
+- **#736 test evidence:** a fixture retires when a Rust test or scenario observes the same behaviour. #736 is done when each C++ file left names the boundary that removes it, whatever the line count.
 
 ## Latest steering actions
 
-Steering 46 (2026-12-22, after merge 277), the full review that Steering 45 was not; findings and figures are in the [steering log](history/steering.md). Active actions for root on resume:
+Steering 47 (after merge 326); findings and figures are in the [steering log](history/steering.md).
+- **Phase 2 is not finished** when #1351 PR 2 merges: #1436 and #1437 hold what no issue held.
+- **#1420** needs a test of the real house and station animation step before it merges.
 
-1. **#1337 is merged** (merge 279).
-2. **The four drafts have merged** (#1337, #1341, #1342, #1343). A draft stacks on the one before it instead of waiting for the merge: #1342 took its base update and re-check on #1341's branch while #1341 was in review, #1343 did the same on #1342's, and #635 PR 3 started from #1343's queued head.
-3. **Local compute is the largest cost:** 68% and 58% of slot time in the two port sessions. #1350 has merged: a warm full preflight took 139 s and 558 CPU-seconds, against a median of 485 s before. Each open draft takes the base before its next preflight. #1348 has merged: one Rust edit costs 145 CPU-seconds to rebuild, not 260. #1349 has merged; the three build-speed issues are closed.
-4. **Two review rounds, three at most** ([ADR 0059](adr/0059-at-most-three-review-rounds.md), [rule](workflow.md#review)). Enforced by `ci.py reviewer` and `ci.py enqueue` (#1353).
-5. Fill slots under [ADR 0049](adr/0049-two-implementers-waiting-keeps-slot.md): two implementers unless the user lifts the limit for the session. Build-speed PRs count against it.
-6. Ask the user only what [who decides](../AGENTS.md#who-decides) names.
-
-Provisional for Steering 47 to judge:
-- **Review before the full checks** ([rule](implementer-brief.md#starting-reviewers), 2026-12-23): keep it if ports under it take one full preflight and one round of native builds after the first review, with no more review rounds than before. #1355 took 105 of its 172 minutes in two such rounds.
-- **#1350:** on its own tree at one load, an unchanged repeat of the probe step costs under half the CPU-seconds of an empty cache; over the first 20 full runs that reach the step at least 70% of its compiles are hits; and the first `evidence-rust` test in the Linux queue jobs (46 to 74 s now, limit 120 s) has a median under 45 s over five runs.
-- **#1170:** the passing preflight median is under 380 s over 30 runs (485 s before #1352; 282 s over the first 15 runs of the session of 2026-12-23).
-- **#1277:** close it if none of the ten ports after #1340 merges takes a third records review, and no PR passes three rounds (8 of the last 20 ports did).
-- **Base-update reviews:** 0 of 10 found a Major. If the next 10 find none, narrow what triggers one.
-- **The build-speed exception:** what its PRs saved in CPU-seconds against the tooling lines and slot time they took.
-- **#736:** tracked `tools/` C++ (15,778) is below 12,000 once #634 PR 5, #635 PR 6 and #656 PR 5c merge. Those owners hold about 5,975 of its lines, so the earlier line of 15,432 would have passed with most of them kept.
-- **The 8,000-line question** is steering's own figure; correct it if it bites wrongly.
-- **Fidelity:** all 20 ports of merges 256 to 277 have been read. No further audit is due until an area's first ports merge, the review rules or model change, or a divergence reaches `rust-migration`.
+For the next steering to judge:
+- **Fathom cases:** #1438, #1440, #1441 and #1442 have landed, each judged by its own number.
+- **Partners:** seven PRs could not decide whether they help; compare again by size.
+- **Ownership gaps:** when #1436 and #1437 close, no Rust-read simulation field is behind a service.
 
 ## Trackers and exclusions
 
 Active trackers (details live on each issue):
 - **Coverage & verification:** #156 (sub-issues #1038, #1039, #1040, #1126, #1041, #1042, #1043), #503 (deep checks; next at phase-2 exit), #736 (test-evidence retirement).
-- **Speed, CI & host:** #275 (speed), #693 (multiplayer/network scenario flakes; allowance ends when #730 ports `TCPConnecter`), #896 (paid CI spend, [ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)), #710 and #724 (host reliability).
-- **Process & maintenance:** #1411 (tools batch for merges 300 to 311, dispatched 2026-12-24), #1067 (fathom tracker; open: #1170, #1277), #939 (rules-to-checks candidates).
+- **Speed, CI & host:** #275 (speed), #693 (multiplayer/network scenario flakes; allowance ends when #730 ports `TCPConnecter`), #710 and #724 (host reliability).
+- **Process & maintenance:** #1411 (tools batch; ends with #1424), #1067 (fathom tracker; open: #1438, #1440, #1441, #1442), #939 (rules-to-checks candidates).
 
 Exclusions (return condition not yet met: near-full Rust reproduction):
 - #513 (original-default settings for `deferred-improvement` issues #12, #26, #41, #67, #71, #83) is deferred until near-full reproduction, when the first such improvement is accepted.
@@ -131,16 +117,32 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 ## Resume checkpoint
 
-Running since 2026-12-23. The user set no agent limit for this session beyond what the host carries, usually four building agents, and asked for several implementers on the larger work orders.
+### Paused at the user's request
 
-The tip is merge 319 (`575bcf074b`, #1391: the station and airport script API and the lists, #1345 part 5). Merges 299 to 318: #1419 (the inventory counts export shims apart), #1410 (JSON, the survey and the admin conversion, #1347 PR 1, the first port of phase 4), #1417 (test vehicles leave the tile hash before they are freed, #1414), #1415 (`enqueue` compiles the Rust of the joined tree), #1413 (tools batch, #1411 items 1 to 3), #1392 (the script API of orders, dates, base and NewGRF, #1345 part 3), #1390 (the old loader's companies and the company conversions, #907, closed), #1389 (towns, the old loader's towns and the town conversions, #635 PR 4), #1409 (a build chooses its jobs when it gets its slot), #1387 (the fixtures that drove only the Rust vehicles, #656 PR 5b), #1379 (the vehicles of old savegames, #656 PR 4), #1386 (the vehicle script API and its lists, #1345 part 2), #1375 (the station chunks, conversions and old loader, #634 PR 4), #1366 (vehicles are created, crashed, routed and deleted in Rust, #656 PR 5a), #1384 (the whole-tree gates parse a commit once, #1371), #1372 (the script API for towns, industries and subsidies, #635 PR 5), #1374 (the company chunk, the manager face and the allow list, #907 PR 3), #1381 (`enqueue` refuses a PR that conflicts with a queued one; the flaky pool test), #1373 (station names, spec lists and goods data, #634 PR 3) and #1385 (a rerun of the failed preflight steps completes the stamp). Merges 294 to 297: #1377 (a stacked PR may queue behind the one it stacks on), #1369 (bridge specifications), #1370 (tools batch) and #1368 (the engine script API). Merge order of the open ports: #1388 (#565 PR 2), then #1412 (#656 PR 5c, which takes one fix for it) and #1407 (#1345 part 4) by who is ready. Beside them the tools PR #1421; on #1388's head: #1418 (#1351 PR 1), #1416 (#635 PR 6), #1420 (#565 PR 3) and #634 PR 5; from the tip: #1422 (#1394 PR 1a). Read each PR's status comment and head first (GitHub wins). Live state is also in root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328).
+The merge queue is empty, every branch below is pushed and no agent or job runs here. GitHub wins where it differs; each PR's status comment has the details. The rows are in merge order, which needs the fewest conflicting base updates.
+
+| PR | State | Next action |
+| --- | --- | --- |
+| #1430 (race of `crash-log-survey`) | Everything passed | `enqueue` it **first**: until it merges, the race (`"current_company": 18 against 255`) can remove any PR from the queue |
+| #1418 (#1351 PR 1) | Everything passed; three rounds used | `enqueue --override`; what was unread is read, with the command, [on the PR](https://github.com/fetch-laboratories/openttd-rust/pull/1418#issuecomment-8045661051) |
+| #1428 (test fix, #1425) | Everything passed; tests only | `enqueue --override`, command [on the PR](https://github.com/fetch-laboratories/openttd-rust/pull/1428#issuecomment-8045660971) |
+| #1416 (#635 PR 6) | Build, CTest and 9 of 10 scenarios passed; two rounds used | Town-founding scenarios, last round, preflight, `native`, queue |
+| #1420 (#565 PR 3) | Build passed; two rounds used | Base update after the four above, then the [animation test](https://github.com/fetch-laboratories/openttd-rust/pull/1420#issuecomment-8045660990) and the four failing checks (scenarios `generate-heightmap-and-cancellation` and `engines-types-definitions`, Python complexity, new residue), last round, preflight, `native` |
+| #1426 (#634 PR 5) | Build, CTest and ten scenarios passed; first review's fixes are in | Put the three defects back to prove the new tests, compile the consoles; base update after #1416 and #1420; re-check, preflight, `native` |
+| #1422 (#1394 PR 1a) | Build passed; the 17 direct cases match | Base update after #1418 and #1428; console adapters, the scenario, rewrite the PR body, first reviews |
+| #1433 (#1394 PR 1b), on #1422 | Unfinished; its C++ has not been compiled | Compile the C++, write the tests and the scenario; take #1422 again only once it is queued ([taking a PR ahead](workflow.md#integration)) |
+| #1431 (#1395 PR 1) | Written; pixel tests pass; never built | Base update after #1418, then its first native build, scenarios, console adapters, first reviews |
+| #1432 (#1398), on #1418 | Unfinished; the Rust side does not compile yet | `cargo check`, then the C++ side, tests and scenarios |
+| #1424 (tools, #1411 items 8 and 9) | Reviews accepted | Any time: preflight when no port waits for a slot, `native`, queue |
+
+The seven unfinished ports fill the seven [slots](team.md#slots). Start them in this order, as the implementer limit allows: #1416, #1420, #1422, #1431, #1426, #1433, #1432.
 
 | Work | State | Next action |
 | --- | --- | --- |
-| Waiting on the user | Nothing | The user dropped the browser build and approved [housekeeping](root-workflow.md#housekeeping) for every session on 2026-12-22 |
-| Platform cadence | Passed at merge 315 (run 51622179435) | Next at merge 325 ([every 10th](root-workflow.md#cadences)) |
-| Speed set & stocktake | Stocktake counts at merge 311; its tip profile is running. Last profiled at merge 299 (`.local/stocktake-299/`); anchors at m235 (`674fbd1dbc`) | Next stocktake after merge 323; no speed pass is owed |
+| Platform cadence | Passed at merge 325 (run 51649119185) | Next at merge 335 ([every 10th](root-workflow.md#cadences)) |
+| Speed set & stocktake | Stocktake counts at merge 323. Last profiled at merge 326 (`.local/steering-47/speed/`) | Next stocktake after merge 335 |
 
-Retained state for `tools/housekeeping.py` (remove entries once their owning work closes; retired paths moved to [steering log](history/steering.md)):
-- Speed & stocktake: `.local/stocktake-299/`, `.local/stocktake-287/`, `.local/stocktake-275/`, `.local/stocktake-263/`, `.local/worktrees/root-stocktake-255`, `.local/stocktake-255/`, `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`, `.local/integration-records/`.
-- Phase & steering evidence: `.local/phase2-plan/`, `.local/phase3-plan/`, `.local/steering-44/`, `.local/steering-46/`, `.local/retained-network-693`.
+Retained state for `tools/housekeeping.py` (remove entries once their owning work closes):
+- Speed & stocktake: `.local/stocktake-311/`, `.local/stocktake-299/`, `.local/stocktake-287/`, `.local/stocktake-275/`, `.local/stocktake-263/`, `.local/worktrees/root-stocktake-255`, `.local/stocktake-255/`, `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`, `.local/integration-records/`.
+- Phase & steering evidence: `.local/phase2-plan/`, `.local/phase3-plan/`, `.local/steering-44/`, `.local/steering-46/`, `.local/steering-47/`, `.local/retained-network-693`.
+- Finished builds of open PRs, which housekeeping would reclaim after two idle hours: `t3-fef9a0c7-5cc89aa70defcf4a` (#1416), `t3-c40c82e8-cfcd966bb57e5afd` (#1420), `t3-d6f248d9-c18702163847da4a` (#1426), `t3-b0e097e8-87dbaabfa379f232` (#1422), `t3-c7d84c6d-dd510acb0b02dff0` (#1431).

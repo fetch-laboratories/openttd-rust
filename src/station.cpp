@@ -139,7 +139,6 @@ const OpenTTDStationCatchmentServices &GetRustStationCatchmentServices() noexcep
 		.town = &GetRustTownServices(),
 		.station = &GetRustStationServices(),
 		.visits = &GetRustVehicleVisits(),
-		.modified_catchment = RustModifiedCatchment,
 		.spread = RustStationSpread,
 	};
 	return services;

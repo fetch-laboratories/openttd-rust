@@ -179,3 +179,24 @@ impl CargoLabel {
     /// `CT_PASSENGERS` (`cargo_type.h:68`).
     pub const CT_NONE: Self = Self::CT_PASSENGERS;
 }
+
+/// `CargoArray::GetSum<OverflowSafeInt32>()`: the saturating sum of all amounts.
+///
+/// `std::reduce` over random access iterators (libstdc++'s `<numeric>`) adds each four elements
+/// as two pairs before the running total. A pair of `uint` amounts wraps, and only its result
+/// converts to `OverflowSafeInt32`; every later addition saturates.
+#[expect(
+    clippy::cast_possible_wrap,
+    reason = "OverflowSafeInt32's construction from uint"
+)]
+pub(crate) fn get_sum_i32(amounts: &[u32; CargoType::NUM_CARGO.base() as usize]) -> i32 {
+    const { assert!(CargoType::NUM_CARGO.base().is_multiple_of(4)) };
+    amounts
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .fold(0_i32, |sum, &[a, b, c, d]| {
+            let four = (a.wrapping_add(b) as i32).saturating_add(c.wrapping_add(d) as i32);
+            sum.saturating_add(four)
+        })
+}

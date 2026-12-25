@@ -39,6 +39,7 @@ struct OpenTTDWorldServices {
 	bool (*exit_game)() noexcept OPENTTD_SERVICE_DEFAULT(exit_game);
 	void (*hide_windows)() noexcept OPENTTD_SERVICE_DEFAULT(hide_windows);
 	uint32_t (*interactive_random)() noexcept OPENTTD_SERVICE_DEFAULT(interactive_random);
+	void (*load_sprites)() noexcept OPENTTD_SERVICE_DEFAULT(load_sprites);
 	bool (*modal)() noexcept OPENTTD_SERVICE_DEFAULT(modal);
 	void (*place_cursor)() noexcept OPENTTD_SERVICE_DEFAULT(place_cursor);
 	void (*prepare_progress)() noexcept OPENTTD_SERVICE_DEFAULT(prepare_progress);
@@ -68,7 +69,6 @@ struct OpenTTDWorldServices {
 	bool (*initialize)(OpenTTDWorldSetupFrame *, uint32_t, uint32_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(initialize);
 	OpenTTDWorldLandscape (*landscape_begin)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(landscape_begin);
 	bool (*landscape_end)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(landscape_end);
-	bool (*load_sprites)(OpenTTDWorldSetupFrame *) noexcept OPENTTD_SERVICE_DEFAULT(load_sprites);
 	OpenTTDWorldObject (*object_begin)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(object_begin);
 	void (*object_end)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(object_end);
 	void (*restore_company)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(restore_company);

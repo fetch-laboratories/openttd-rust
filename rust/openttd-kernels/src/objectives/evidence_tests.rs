@@ -8,6 +8,8 @@ use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::CompanyID;
 use crate::goal_type::{GoalQuestionType, GoalType};
 use crate::league_type::LeagueTableID;
+use crate::saveload::SaveLoadVersion;
+use crate::saveload::test_codec::TestCodec;
 use crate::story_base::{
     STORY_PAGE_POOL, iterate_story_page_elements, set_story_page_element_next_sort_value,
     set_story_page_next_sort_value, story_page_element_next_sort_value, story_page_next_sort_value,
@@ -100,7 +102,9 @@ fn story_page_deletion_cascades_except_while_cleaning() {
     assert_eq!(elements(), [(1, 0), (3, 0)]);
 
     TestObjectives::add_page(CompanyID::Invalid);
-    crate::afterload::openttd_rust_afterload_trash_story_book();
+    let codec = TestCodec::new(SaveLoadVersion::SLV_184);
+    crate::afterload::after_load_story_book();
+    drop(codec);
     assert_eq!(STORY_PAGE_POOL.num_items(), 0);
     assert_eq!(elements(), []);
     assert_eq!(story_page_next_sort_value(), 50);

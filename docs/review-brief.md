@@ -79,7 +79,6 @@ Classify every candidate issue by its **realistic trigger** and **material impac
 - **Already-settled design decisions** from a reviewed plan, unless live code disproves a stated factual premise (a missed existing owner, unsearched duplicate or missed contract-coupled sibling counts as a false factual premise).
 - Choosing safe `fn` vs `unsafe fn` for a function relying only on the module's game-precondition contract ([where `unsafe` sits](porting.md#where-unsafe-sits)), or reordering reads with no write, call or RNG draw between them ([fidelity](porting.md#fidelity)).
 - Asking for new tests on non-behavioral fixes (prose, comments, renames) or repeating a rule's full matrix at higher layers when a cheaper canonical test or scenario already covers it.
-- **Contrived inputs, synthetic syscall faults, speculative micro-races and scope inflation:** drop completely per [severity calibration](#severity-calibration); prefer the simplest fix that satisfies the work order's invariants.
 - Findings that conflict with a recorded rule.
 
 ## Policy questions

@@ -224,8 +224,6 @@ add_files(
     script_basestation.cpp
     script_bridge.cpp
     script_cargo.cpp
-    script_cargolist.cpp
-    script_cargomonitor.cpp
     script_client.cpp
     script_clientlist.cpp
     script_company.cpp
@@ -253,7 +251,6 @@ add_files(
     script_news.cpp
     script_object.cpp
     script_objecttype.cpp
-    script_objecttypelist.cpp
     script_order.cpp
     script_priorityqueue.cpp
     script_rail.cpp

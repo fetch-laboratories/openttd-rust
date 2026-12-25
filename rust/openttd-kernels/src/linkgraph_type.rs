@@ -104,6 +104,7 @@ impl EdgeUpdateMode {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DistributionType(u8);
+crate::enum_type::impl_underlying!(DistributionType, u8; to_underlying);
 impl DistributionType {
     /// Manual distribution. No link graph calculations are run.
     pub const DT_MANUAL: Self = Self(0);

@@ -156,7 +156,7 @@ fn for_each_industry_catchment_tile(
         return;
     }
 
-    if !(c.c.modified_catchment)() {
+    if !c.s.settings().modified_catchment() {
         radius = i64::from(CA_UNMODIFIED);
     }
 

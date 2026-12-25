@@ -19,13 +19,10 @@ struct OpenTTDGroundPhysicsServices {
 	const OpenTTDRoadLeaves *road;
 	bool assertions;
 	const OpenTTDEngineCapabilitiesServices *capabilities;
-	uint32_t (*steepness)(VehicleType) noexcept OPENTTD_SERVICE_DEFAULT(steepness);
 	void (*viewport)(OpenTTDVehicle *, bool, bool) noexcept OPENTTD_SERVICE_DEFAULT(viewport);
 };
 const OpenTTDGroundPhysicsServices &GetRustGroundPhysicsServices() noexcept;
 extern "C" {
-void openttd_rust_ground_power_changed(const OpenTTDGroundPhysicsServices *, const OpenTTDVehicle *);
-int32_t openttd_rust_ground_acceleration(const OpenTTDGroundPhysicsServices *, const OpenTTDVehicle *);
 uint8_t openttd_rust_ground_chain_in_depot_abi(const OpenTTDGroundPhysicsServices *, const OpenTTDVehicle *);
 extern "C++" inline bool openttd_rust_ground_chain_in_depot(const OpenTTDGroundPhysicsServices *a0, const OpenTTDVehicle *a1) { return openttd_rust_ground_chain_in_depot_abi(a0, a1) != 0; }
 uint16_t openttd_rust_ground_max_weight(const OpenTTDGroundPhysicsServices *, const OpenTTDVehicle *);

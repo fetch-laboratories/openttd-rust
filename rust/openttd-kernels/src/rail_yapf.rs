@@ -2699,12 +2699,6 @@ pub(crate) fn yapf_notify_track_layout_change(_tile: TileIndex, _track: Track) {
     witness::hit(witness::RAIL_INVALIDATIONS);
 }
 
-/// The native track layout notification's [`yapf_notify_track_layout_change`].
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_rail_invalidate(tile: u32, track: u8) {
-    yapf_notify_track_layout_change(TileIndex::from_base(tile), Track::from_underlying(track));
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
@@ -3803,8 +3797,7 @@ mod tests {
         search
     }
 
-    /// The probe's search after `yapf_notify_track_layout_change`, as the native
-    /// cases' `openttd_rust_rail_invalidate(INVALID_TILE, INVALID_TRACK)`.
+    /// The probe's search after `yapf_notify_track_layout_change(INVALID_TILE, INVALID_TRACK)`.
     fn invalidate() {
         yapf_notify_track_layout_change(TileIndex::INVALID_TILE, Track::INVALID_TRACK);
     }

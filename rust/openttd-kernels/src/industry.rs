@@ -132,6 +132,13 @@ pub(crate) fn is_cargo_accepted(i: *mut Industry) -> bool {
     // SAFETY: A live slot of a live industry, under the game-state mutex; one field-sized load.
     (0..accepted_count(i)).any(|slot| is_valid_cargo_type(unsafe { (*accepted(i, slot)).cargo }))
 }
+/// `for (const auto &a : i->accepted)`: visit each accepted slot's cargo in slot order.
+pub(crate) fn for_each_cargo_accepted(i: *mut Industry, mut visit: impl FnMut(CargoType)) {
+    for slot in 0..accepted_count(i) {
+        // SAFETY: A live industry; immediate copy before the visit.
+        visit(unsafe { (*accepted(i, slot)).cargo });
+    }
+}
 /// `Industry::IsCargoProduced()`: any slot holds a valid cargo.
 #[expect(unsafe_code, reason = "field-sized loads of the live industry's slots")]
 pub(crate) fn is_cargo_produced(i: *mut Industry) -> bool {
@@ -275,7 +282,9 @@ impl Services {
     }
     /// `_settings_game.difficulty.industry_density`.
     pub(crate) fn industry_density(&self) -> crate::settings_type::IndustryDensity {
-        crate::settings_type::IndustryDensity::from_underlying(self.setting(|s| s.industry_density))
+        crate::settings_type::IndustryDensity::from_underlying(
+            self.shared().settings().industry_density(),
+        )
     }
     /// `_settings_game.game_creation.custom_industry_number`.
     pub(crate) fn custom_industry_number(&self) -> u16 {

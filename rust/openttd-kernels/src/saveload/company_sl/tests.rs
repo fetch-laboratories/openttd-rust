@@ -446,14 +446,14 @@ fn loaded_faces_get_their_styles() {
 
     let (_, shared) = fixture(&codec);
     add(0, 0, 0x8000_0000, b"");
-    crate::afterload::openttd_rust_afterload_company_faces(shared);
+    crate::afterload::company_faces(shared);
     let converted = convert_from_old_company_manager_face(0x8000_0000);
     assert_eq!(face(0), (1, converted.bits, &b"default/face2"[..]));
 
     codec.set_version(SaveLoadVersion(354));
     let (_, shared) = fixture(&codec);
     add(0, 0, 0x8000_0002, b"");
-    crate::afterload::openttd_rust_afterload_company_faces(shared);
+    crate::afterload::company_faces(shared);
     assert_eq!(face(0), (2, 0x8000_0002, &b"default/face3"[..]));
 
     codec.set_version(SaveLoadVersion::SLV_FACE_STYLES);
@@ -462,7 +462,7 @@ fn loaded_faces_get_their_styles() {
     add(1, 3, 0x10, get_company_manager_face_spec(1).unwrap().label);
     add(2, 0, 5, b"");
     let mut expected = Randomizer { state: [11, 12] };
-    crate::afterload::openttd_rust_afterload_company_faces(shared);
+    crate::afterload::company_faces(shared);
     assert_eq!(face(1), (1, 0x10, &b"default/face2"[..]));
     for id in [0, 2] {
         let mut random = CompanyManagerFace::default();

@@ -242,8 +242,15 @@ def anchored_cache(text: str) -> str:
     return text
 
 
+RECORD = "instruction-build.json"
+
+
 def record_build(build: Path, source: Path, role: str, env: Mapping[str, str]) -> None:
     """Publish only successful builds, bound to the executable being measured."""
+    (build / RECORD).write_text(build_record(build, source, role, env))
+
+
+def build_record(build: Path, source: Path, role: str, env: Mapping[str, str]) -> str:
     import migration
 
     settings = (build / "CMakeCache.txt").read_text()
@@ -276,9 +283,7 @@ def record_build(build: Path, source: Path, role: str, env: Mapping[str, str]) -
         settings = settings.replace(path, labels[path])
     settings = settings.replace("\0", shared)
     binary = build / ("openttd" if role == "reference" else "openttd-rust")
-    (build / "instruction-build.json").write_text(
-        json.dumps(dict(settings=settings, executable=digest(binary.read_bytes())))
-    )
+    return json.dumps(dict(settings=settings, executable=digest(binary.read_bytes())))
 
 
 def flags(

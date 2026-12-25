@@ -35,19 +35,6 @@
  * @return engine to add or EngineID::Invalid()
  */
 
-
-/**
- * Count the number of articulated parts of an engine.
- * @param engine_type The engine to get the number of parts of.
- * @param purchase_window Whether we are in the scope of the purchase window or not, i.e. whether we cannot allocate vehicles.
- * @return The number of parts.
- */
-uint CountArticulatedParts(EngineID engine_type, bool purchase_window)
-{
-	return openttd_rust_articulated_count(&GetRustEngineCapabilitiesServices(), engine_type.base(), purchase_window);
-}
-
-
 /**
  * Returns the default (non-refitted) cargo and capacity of a specific EngineID.
  * @param engine the EngineID of interest
@@ -74,16 +61,6 @@ CargoArray GetCapacityOfArticulatedParts(EngineID engine)
 }
 
 /**
- * Get the cargo mask of the parts of a given engine.
- * @param engine The engine to get the capacities from.
- * @return The cargo mask.
- */
-CargoTypes GetCargoTypesOfArticulatedParts(EngineID engine)
-{
-	return openttd_rust_articulated_cargoes(&GetRustEngineCapabilitiesServices(), engine.base());
-}
-
-/**
  * Checks whether any of the articulated parts is refittable
  * @param engine the first part
  * @return true if refittable
@@ -91,18 +68,6 @@ CargoTypes GetCargoTypesOfArticulatedParts(EngineID engine)
 bool IsArticulatedVehicleRefittable(EngineID engine)
 {
 	return openttd_rust_articulated_refittable(&GetRustEngineCapabilitiesServices(), engine.base());
-}
-
-/**
- * Merges the refit_masks of all articulated parts.
- * @param engine the first part
- * @param include_initial_cargo_type if true the default cargo type of the vehicle is included; if false only the refit_mask
- * @param union_mask returns bit mask of CargoTypes which are a refit option for at least one articulated part
- * @param intersection_mask returns bit mask of CargoTypes which are a refit option for every articulated part (with default capacity > 0)
- */
-void GetArticulatedRefitMasks(EngineID engine, bool include_initial_cargo_type, CargoTypes *union_mask, CargoTypes *intersection_mask)
-{
-	openttd_rust_articulated_refit_masks(&GetRustEngineCapabilitiesServices(), engine.base(), include_initial_cargo_type, union_mask, intersection_mask);
 }
 
 /**
@@ -114,18 +79,6 @@ void GetArticulatedRefitMasks(EngineID engine, bool include_initial_cargo_type, 
 CargoTypes GetUnionOfArticulatedRefitMasks(EngineID engine, bool include_initial_cargo_type)
 {
 	return openttd_rust_articulated_refit_union(&GetRustEngineCapabilitiesServices(), engine.base(), include_initial_cargo_type);
-}
-
-/**
- * Get cargo mask of all cargoes carried by an articulated vehicle.
- * Note: Vehicles not carrying anything are ignored
- * @param v the first vehicle in the chain
- * @param cargo_type returns the common CargoType if needed. (INVALID_CARGO if no part is carrying something or they are carrying different things)
- * @return cargo mask, may be 0 if the no vehicle parts have cargo capacity
- */
-CargoTypes GetCargoTypesOfArticulatedVehicle(const Vehicle *v, CargoType *cargo_type)
-{
-	return openttd_rust_articulated_live_cargoes(&GetRustEngineCapabilitiesServices(), RustVehicle(v), cargo_type);
 }
 
 #include "rust/vehicle_articulated_services.hpp"

@@ -6,7 +6,6 @@ import hashlib
 import json
 import lzma
 import re
-import subprocess
 import tempfile
 from collections import Counter
 from collections.abc import Mapping
@@ -15,6 +14,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from . import core
+from .downloads import fetch_pinned
 
 INPUTS = core.ROOT / "migration/community-ai"
 FIXTURE = core.ROOT / "migration/saves/community-arctic-1970.sav"
@@ -84,34 +84,7 @@ def fetch() -> dict[str, Path]:
     with core.file_lock(cache / "download.lock", label="community AI inputs"):
         for package in packages():
             path = cache / package.filename
-            if not path.exists():
-                with tempfile.TemporaryDirectory(dir=cache) as temporary:
-                    download = Path(temporary) / package.filename
-                    subprocess.run(
-                        [
-                            "curl",
-                            "--fail",
-                            "--location",
-                            "--silent",
-                            "--show-error",
-                            "--max-time",
-                            "120",
-                            package.url,
-                            "--output",
-                            str(download),
-                        ],
-                        check=True,
-                    )
-                    if (
-                        hashlib.sha256(download.read_bytes()).hexdigest()
-                        != package.sha256
-                    ):
-                        raise RuntimeError(
-                            f"download hash mismatch: {package.filename}"
-                        )
-                    download.replace(path)
-            if hashlib.sha256(path.read_bytes()).hexdigest() != package.sha256:
-                raise RuntimeError(f"cached input hash mismatch: {package.filename}")
+            fetch_pinned(package.url, package.sha256, path)
             paths[package.filename] = path
     return paths
 

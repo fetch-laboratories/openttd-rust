@@ -34,6 +34,7 @@ from simulation import (
     community_newgrf,
     configuration,
     console_settings,
+    downloads,
     engines,
     legacy_saves,
     newgrf_loading,
@@ -3572,18 +3573,14 @@ class CommunityInputTests(unittest.TestCase):
             cache = root / ".local/community-ai" / package.filename
             for invalid in (True, False):
 
-                def download(
-                    command: list[str], *, check: bool, invalid: bool = invalid
-                ) -> None:
-                    Path(command[-1]).write_bytes(b"corrupt" if invalid else payload)
+                def download(_url: str, path: Path, invalid: bool = invalid) -> None:
+                    path.write_bytes(b"corrupt" if invalid else payload)
 
                 with (
                     self.subTest(invalid=invalid),
                     patch.object(simulate, "ROOT", root),
                     patch.object(community_ai, "packages", return_value=[package]),
-                    patch.object(
-                        community_ai.subprocess, "run", side_effect=download
-                    ) as curl,
+                    patch.object(downloads, "download", side_effect=download) as curl,
                 ):
                     if invalid:
                         with self.assertRaisesRegex(

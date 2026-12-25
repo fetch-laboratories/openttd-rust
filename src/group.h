@@ -48,12 +48,10 @@ inline bool IsAllGroupID(GroupID id_g)
 }
 
 
-void UpdateGroupChildren();
 uint GetGroupNumEngines(CompanyID company, GroupID id_g, EngineID id_e);
 uint GetGroupNumVehicle(CompanyID company, GroupID id_g, VehicleType type);
 uint GetGroupNumVehicleMinAge(CompanyID company, GroupID id_g, VehicleType type);
 Money GetGroupProfitLastYearMinAge(CompanyID company, GroupID id_g, VehicleType type);
 
-bool GroupIsInGroup(GroupID search, GroupID group);
 
 #endif /* GROUP_H */
