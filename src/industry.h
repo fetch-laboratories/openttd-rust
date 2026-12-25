@@ -144,6 +144,8 @@ inline std::string_view GetIndustryCachedName(const Industry *i)
 
 bool IsTileForestIndustry(TileIndex tile);
 
+extern "C" bool _ignore_industry_restrictions; ///< Whether the scenario editor's fund window ignores the location rules. Rust's static (industry/transaction.rs), stored in place.
+
 /** Special values for the industry list window for the data parameter of #InvalidateWindowData. */
 enum IndustryDirectoryInvalidateWindowData : uint8_t {
 	IDIWD_FORCE_REBUILD,

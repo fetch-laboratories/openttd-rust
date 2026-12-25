@@ -157,9 +157,6 @@ mod tests {
     extern "C" fn utf8_length(_: *const u8, size: usize) -> usize {
         size
     }
-    extern "C" fn current_company() -> u8 {
-        OWNER
-    }
     extern "C" fn local_company() -> u8 {
         0
     }
@@ -173,6 +170,7 @@ mod tests {
     /// A depot table of test doubles over a map whose tile `XY` is a road depot of company
     /// `OWNER` (`MP_ROAD`, `RoadTileType::Depot` in m5 bits 6..7, the owner in m1).
     fn services() -> &'static Services {
+        crate::company_func::set_current_company(crate::company_type::CompanyID::from_base(OWNER));
         crate::map_func::fixture::install(1, 4, 4, true, |base, _| {
             let tile = &mut base[XY as usize];
             tile.r#type = TileType::MP_ROAD.to_underlying() << 4;
@@ -181,7 +179,6 @@ mod tests {
         let shared: &'static crate::services::Services =
             Box::leak(Box::new(crate::services::Services {
                 map: crate::map_func::fixture::statics(),
-                current_company,
                 local_company,
                 utf8_length,
                 ..crate::test_tables::SHARED

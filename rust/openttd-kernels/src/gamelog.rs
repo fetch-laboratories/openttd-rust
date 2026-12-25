@@ -18,6 +18,7 @@
 //! No borrow of the log spans a call to a service: a body reads one record, ends the borrow and
 //! takes the next record by its index.
 
+use crate::timer_game_tick::tick_counter;
 use std::collections::BTreeMap;
 
 use crate::bitmath_func::gb;
@@ -447,14 +448,14 @@ pub(crate) fn print_debug(level: i32) {
 
 /// `Change`: allocates a new `LoggedAction` if needed, and add the change when action is active.
 #[expect(unsafe_code, reason = "accesses of the serialized global")]
-fn change(s: &Services, change: LoggedChange) {
+fn change(change: LoggedChange) {
     if !read_field!(GAMELOG.get(), has_current_action) {
         let at = action_type();
         if at == GamelogActionType::GLAT_NONE {
             return;
         }
 
-        let tick = (s.tick_counter)();
+        let tick = tick_counter();
         // SAFETY: The module's contract; the borrow ends with the statement.
         unsafe { &mut (*data()).action }.push(LoggedAction {
             change: Vec::new(),
@@ -471,11 +472,11 @@ fn change(s: &Services, change: LoggedChange) {
 }
 
 /// `Emergency`: logs a emergency savegame.
-fn emergency(s: &Services) {
+fn emergency() {
     /* Terminate any active action */
     stop_any_action();
     start_action(GamelogActionType::GLAT_EMERGENCY);
-    change(s, LoggedChange::EmergencySave);
+    change(LoggedChange::EmergencySave);
     stop_action();
 }
 
@@ -490,15 +491,12 @@ fn log_revision(s: &Services) {
     native_assert!(at == GamelogActionType::GLAT_START || at == GamelogActionType::GLAT_LOAD);
 
     let rev = revision(s);
-    change(
-        s,
-        LoggedChange::Revision(LoggedChangeRevision {
-            text: get_gamelog_revision_string(rev),
-            newgrf: rev.newgrf_version,
-            slver: SaveLoadVersion::SAVEGAME_VERSION.to_underlying(),
-            modified: rev.revision_modified,
-        }),
-    );
+    change(LoggedChange::Revision(LoggedChangeRevision {
+        text: get_gamelog_revision_string(rev),
+        newgrf: rev.newgrf_version,
+        slver: SaveLoadVersion::SAVEGAME_VERSION.to_underlying(),
+        modified: rev.revision_modified,
+    }));
 }
 
 /// `_game_mode` and `_settings_game.game_creation.landscape`, as a change records them.
@@ -518,11 +516,11 @@ fn log_mode(s: &Services) {
             || at == GamelogActionType::GLAT_CHEAT
     );
 
-    change(s, LoggedChange::Mode(current_mode(s)));
+    change(LoggedChange::Mode(current_mode(s)));
 }
 
 /// `Oldver`: logs loading from savegame without gamelog, a savegame of type `savegame_type`.
-pub(crate) fn oldver(s: &Services, savegame_type: SavegameType) {
+pub(crate) fn oldver(savegame_type: SavegameType) {
     native_assert!(action_type() == GamelogActionType::GLAT_LOAD);
 
     let version = if savegame_type == SavegameType::SGT_OTTD {
@@ -530,27 +528,21 @@ pub(crate) fn oldver(s: &Services, savegame_type: SavegameType) {
     } else {
         crate::saveload::oldloader::ttdp_version()
     };
-    change(
-        s,
-        LoggedChange::OldVersion(LoggedChangeOldVersion {
-            r#type: u32::from(savegame_type.to_underlying()),
-            version,
-        }),
-    );
+    change(LoggedChange::OldVersion(LoggedChangeOldVersion {
+        r#type: u32::from(savegame_type.to_underlying()),
+        version,
+    }));
 }
 
 /// `Setting`: logs change in game settings. Only non-networksafe settings are logged.
-fn setting(s: &Services, name: &[u8], oldval: i32, newval: i32) {
+fn setting(name: &[u8], oldval: i32, newval: i32) {
     native_assert!(action_type() == GamelogActionType::GLAT_SETTING);
 
-    change(
-        s,
-        LoggedChange::SettingChanged(LoggedChangeSettingChanged {
-            name: name.to_vec(),
-            oldval,
-            newval,
-        }),
-    );
+    change(LoggedChange::SettingChanged(LoggedChangeSettingChanged {
+        name: name.to_vec(),
+        oldval,
+        newval,
+    }));
 }
 
 /// `TestRevision`: finds out if current revision is different than last revision stored in the
@@ -592,13 +584,14 @@ pub(crate) fn test_mode(s: &Services) {
 }
 
 /// `GRFBug`: logs triggered GRF bug, with additional data.
-fn grf_bug(s: &Services, grfid: u32, bug: GRFBug, data: u64) {
+fn grf_bug(grfid: u32, bug: GRFBug, data: u64) {
     native_assert!(action_type() == GamelogActionType::GLAT_GRFBUG);
 
-    change(
-        s,
-        LoggedChange::GRFBug(LoggedChangeGRFBug { data, grfid, bug }),
-    );
+    change(LoggedChange::GRFBug(LoggedChangeGRFBug {
+        data,
+        grfid,
+        bug,
+    }));
 }
 
 /// `GRFBugReverse`: logs GRF bug - rail vehicle has different length after reversing. Ensures
@@ -606,7 +599,7 @@ fn grf_bug(s: &Services, grfid: u32, bug: GRFBug, data: u64) {
 /// called pretty seldom, so it doesn't matter that much (ideally it shouldn't be called at all).
 /// `internal_id` is the internal ID of whatever's broken in the `NewGRF`. Returns true iff a
 /// unique record was done.
-pub(crate) fn grf_bug_reverse(s: &Services, grfid: u32, internal_id: u16) -> bool {
+pub(crate) fn grf_bug_reverse(grfid: u32, internal_id: u16) -> bool {
     let logged = LoggedChangeGRFBug {
         data: u64::from(internal_id),
         grfid,
@@ -621,7 +614,7 @@ pub(crate) fn grf_bug_reverse(s: &Services, grfid: u32, internal_id: u16) -> boo
     }
 
     start_action(GamelogActionType::GLAT_GRFBUG);
-    grf_bug(s, grfid, GRFBug::VehLength, u64::from(internal_id));
+    grf_bug(grfid, GRFBug::VehLength, u64::from(internal_id));
     stop_action();
 
     true
@@ -634,18 +627,15 @@ fn is_loggable_grf_config(g: &GRFConfig) -> bool {
 }
 
 /// `GRFRemove`: logs removal of a GRF.
-pub(crate) fn grf_remove(s: &Services, grfid: u32) {
+pub(crate) fn grf_remove(grfid: u32) {
     let at = action_type();
     native_assert!(at == GamelogActionType::GLAT_LOAD || at == GamelogActionType::GLAT_GRF);
 
-    change(
-        s,
-        LoggedChange::GRFRemoved(LoggedChangeGRFRemoved { grfid }),
-    );
+    change(LoggedChange::GRFRemoved(LoggedChangeGRFRemoved { grfid }));
 }
 
 /// `GRFAdd`: logs adding of a GRF.
-fn grf_add(s: &Services, newg: &GRFConfig) {
+fn grf_add(newg: &GRFConfig) {
     let at = action_type();
     native_assert!(
         at == GamelogActionType::GLAT_LOAD
@@ -657,36 +647,35 @@ fn grf_add(s: &Services, newg: &GRFConfig) {
         return;
     }
 
-    change(s, LoggedChange::GRFAdd(newg.ident));
+    change(LoggedChange::GRFAdd(newg.ident));
 }
 
 /// `GRFCompatible`: logs loading compatible GRF (the same ID, but different MD5 hash).
-pub(crate) fn grf_compatible(s: &Services, newg: GRFIdentifier) {
+pub(crate) fn grf_compatible(newg: GRFIdentifier) {
     let at = action_type();
     native_assert!(at == GamelogActionType::GLAT_LOAD || at == GamelogActionType::GLAT_GRF);
 
-    change(s, LoggedChange::GRFChanged(newg));
+    change(LoggedChange::GRFChanged(newg));
 }
 
 /// `GRFMove`: logs changing GRF order. `offset` is how far it is moved, positive = moved down.
-fn grf_move(s: &Services, grfid: u32, offset: i32) {
+fn grf_move(grfid: u32, offset: i32) {
     native_assert!(action_type() == GamelogActionType::GLAT_GRF);
 
-    change(
-        s,
-        LoggedChange::GRFMoved(LoggedChangeGRFMoved { grfid, offset }),
-    );
+    change(LoggedChange::GRFMoved(LoggedChangeGRFMoved {
+        grfid,
+        offset,
+    }));
 }
 
 /// `GRFParameters`: logs change in GRF parameters. Details about parameters changed are not
 /// stored.
-fn grf_parameters(s: &Services, grfid: u32) {
+fn grf_parameters(grfid: u32) {
     native_assert!(action_type() == GamelogActionType::GLAT_GRF);
 
-    change(
-        s,
-        LoggedChange::GRFParameterChanged(LoggedChangeGRFParameterChanged { grfid }),
-    );
+    change(LoggedChange::GRFParameterChanged(
+        LoggedChangeGRFParameterChanged { grfid },
+    ));
 }
 
 /// The configs of the live list `list`, which logging does not change.
@@ -698,12 +687,12 @@ fn configs<'a>(list: *const GRFConfigList) -> impl Iterator<Item = &'a GRFConfig
 
 /// `GRFAddList`: logs adding of list of GRFs. Useful when old savegame is loaded or when new
 /// game is started.
-pub(crate) fn grf_add_list(s: &Services, newg: *const GRFConfigList) {
+pub(crate) fn grf_add_list(newg: *const GRFConfigList) {
     let at = action_type();
     native_assert!(at == GamelogActionType::GLAT_START || at == GamelogActionType::GLAT_LOAD);
 
     for c in configs(newg) {
-        grf_add(s, c);
+        grf_add(c);
     }
 }
 
@@ -713,7 +702,7 @@ pub(crate) fn grf_add_list(s: &Services, newg: *const GRFConfigList) {
     clippy::cast_possible_wrap,
     reason = "GRFMove takes the int of a uint distance within a list of configs"
 )]
-fn grf_update(s: &Services, oldc: *const GRFConfigList, newc: *const GRFConfigList) {
+fn grf_update(oldc: *const GRFConfigList, newc: *const GRFConfigList) {
     // `GenerateGRFList`.
     let generate = |grfc| configs(grfc).filter(|g| is_loggable_grf_config(g));
     let ol: Vec<&GRFConfig> = generate(oldc).collect();
@@ -731,11 +720,11 @@ fn grf_update(s: &Services, oldc: *const GRFConfigList, newc: *const GRFConfigLi
         if og.ident.grfid == ng.ident.grfid {
             if og.ident.md5sum != ng.ident.md5sum {
                 /* md5sum changed, probably loading 'compatible' GRF */
-                grf_compatible(s, ng.ident);
+                grf_compatible(ng.ident);
             }
 
             if og.param[..] != ng.param[..] {
-                grf_parameters(s, og.ident.grfid);
+                grf_parameters(og.ident.grfid);
             }
 
             o += 1;
@@ -751,7 +740,7 @@ fn grf_update(s: &Services, oldc: *const GRFConfigList, newc: *const GRFConfigLi
         }
         if oi == ol.len() {
             /* GRF couldn't be found in the OLD list, GRF was ADDED */
-            grf_add(s, ng);
+            grf_add(ng);
             n += 1;
             continue;
         }
@@ -763,7 +752,7 @@ fn grf_update(s: &Services, oldc: *const GRFConfigList, newc: *const GRFConfigLi
         }
         if ni == nl.len() {
             /* GRF couldn't be found in the NEW list, GRF was REMOVED */
-            grf_remove(s, og.ident.grfid);
+            grf_remove(og.ident.grfid);
             o += 1;
             continue;
         }
@@ -779,21 +768,21 @@ fn grf_update(s: &Services, oldc: *const GRFConfigList, newc: *const GRFConfigLi
         // prefer the one that is moved further
         if ni >= oi {
             /* GRF was moved down */
-            grf_move(s, og.ident.grfid, ni as i32);
+            grf_move(og.ident.grfid, ni as i32);
             o += 1;
         } else {
-            grf_move(s, ng.ident.grfid, -(oi as i32));
+            grf_move(ng.ident.grfid, -(oi as i32));
             n += 1;
         }
     }
 
     // remaining GRFs were removed ...
     for og in &ol[o..] {
-        grf_remove(s, og.ident.grfid);
+        grf_remove(og.ident.grfid);
     }
     // ... or added
     for ng in &nl[n..] {
-        grf_add(s, ng);
+        grf_add(ng);
     }
 }
 
@@ -803,7 +792,7 @@ fn start_new_game(s: &Services) {
     start_action(GamelogActionType::GLAT_START);
     log_revision(s);
     log_mode(s);
-    grf_add_list(s, grfconfig());
+    grf_add_list(grfconfig());
     stop_action();
 }
 
@@ -887,8 +876,8 @@ pub extern "C" fn openttd_rust_gamelog_print_console() {
 /// `_gamelog.Emergency()`.
 #[expect(unsafe_code, reason = "exports the entry under its C name")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_gamelog_emergency(s: &Services) {
-    emergency(s);
+pub extern "C" fn openttd_rust_gamelog_emergency() {
+    emergency();
 }
 
 /// `_gamelog.TestEmergency()`.
@@ -904,14 +893,9 @@ pub extern "C" fn openttd_rust_gamelog_test_emergency() -> u8 {
 /// `name` spans readable bytes for the call.
 #[expect(unsafe_code, reason = "an export over the caller's bytes")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_gamelog_setting(
-    s: &Services,
-    name: ByteSpan,
-    oldval: i32,
-    newval: i32,
-) {
+pub unsafe extern "C" fn openttd_rust_gamelog_setting(name: ByteSpan, oldval: i32, newval: i32) {
     // SAFETY: The caller's contract.
-    setting(s, unsafe { name.bytes() }, oldval, newval);
+    setting(unsafe { name.bytes() }, oldval, newval);
 }
 
 /// `_gamelog.StartNewGame()`.
@@ -928,11 +912,10 @@ pub extern "C" fn openttd_rust_gamelog_start_new_game(s: &Services) {
 #[expect(unsafe_code, reason = "an export over live lists")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_gamelog_grf_update(
-    s: &Services,
     oldc: *const GRFConfigList,
     newc: *const GRFConfigList,
 ) {
-    grf_update(s, oldc, newc);
+    grf_update(oldc, newc);
 }
 
 /// `_gamelog.Info(last_ottd_rev, ever_modified, removed_newgrfs)`.

@@ -79,6 +79,7 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
         env,
         core.ROOT / "tools/simulation/strings-console.cpp",
         "strings",
+        native_test_support=True,
     )
 
 

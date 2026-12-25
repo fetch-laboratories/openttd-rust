@@ -67,11 +67,14 @@ use crate::bridge::MAX_BRIDGES;
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::cargotype::TownAcceptanceEffect;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::company::price;
+use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, Owner};
 use crate::direction_func::{
     change_diag_dir, diag_dir_to_axis, is_valid_diag_direction, reverse_diag_dir,
 };
 use crate::direction_type::{DiagDirDiff, DiagDirection, Direction};
+use crate::economy_type::Price;
 use crate::history_type::LAST_MONTH;
 use crate::house::{
     BuildingFlag, BuildingFlags, HOUSE_NO_CLASS, HouseExtraFlag, HouseSpec, HouseZone, HouseZones,
@@ -83,6 +86,7 @@ use crate::map_func::Map;
 use crate::map_type::TileIndexDiffC;
 use crate::math::{clamp_to_u8, clamp_to_u16, clamp_to_u32, round_div_su};
 use crate::newgrf_callbacks::HouseCallbackMask;
+use crate::openttd::GameMode;
 use crate::road::RoadTypeFlag;
 use crate::road_func::diag_dir_to_road_bits;
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadType};
@@ -712,9 +716,8 @@ pub(crate) unsafe fn check_if_authority_allows_new_station(
         (c.zero)(result);
         return;
     }
-    let company = (s.current_company)();
-    if !crate::company_base::is_valid_id(s, crate::company_type::CompanyID::from_base(company))
-        || flags.test(DoCommandFlag::NoTestTownRating)
+    let company = current_company();
+    if !crate::company_base::is_valid_id(s, company) || flags.test(DoCommandFlag::NoTestTownRating)
     {
         (c.zero)(result);
         return;
@@ -725,7 +728,7 @@ pub(crate) unsafe fn check_if_authority_allows_new_station(
         return;
     }
     // SAFETY: A live town and a valid company; one field-sized load.
-    let rating = unsafe { (*town).ratings[usize::from(company)] };
+    let rating = unsafe { (*town).ratings[usize::from(company.base())] };
     if i32::from(rating) > RATING_VERYPOOR {
         (c.zero)(result);
     } else {
@@ -774,8 +777,8 @@ pub(crate) unsafe fn check_for_town_rating(
         (c.zero)(result);
         return;
     }
-    let company = (s.current_company)();
-    if !crate::company_base::is_valid_id(s, crate::company_type::CompanyID::from_base(company))
+    let company = current_company();
+    if !crate::company_base::is_valid_id(s, company)
         || crate::cheat::magic_bulldozer()
         || flags.test(DoCommandFlag::NoTestTownRating)
     {
@@ -788,7 +791,7 @@ pub(crate) unsafe fn check_for_town_rating(
      */
     let needed = NEEDED_RATING[usize::from(council_tolerance(s))][usize::from(kind.0)];
     // SAFETY: A live town and a valid company; the access ends here.
-    let rating = unsafe { get_rating(town, CompanyID::from_base(company)) };
+    let rating = unsafe { get_rating(town, company) };
     if rating < needed {
         (c.error_param)(
             result,
@@ -811,16 +814,10 @@ crate::abi::service_table! {
         pub build_tunnel: extern "C" fn(u32, u32, u32) -> bool,
         /// `_settings_game.game_creation.landscape`.
         pub climate: extern "C" fn() -> u8,
-        /// The environment table.
-        pub environment: crate::services::EnvironmentServices = crate::services::EnvironmentServices::TEST_TABLE,
-        /// Store `_current_company`, returning the previous one.
-        pub exchange_company: extern "C" fn(u32) -> u32,
         /// The house table.
         pub houses: *const house::HouseServices,
         /// The shared table.
         pub shared: *const Services = &crate::test_tables::SHARED,
-        /// `_price[PR_TERRAFORM]`.
-        pub terraform_price: extern "C" fn() -> i64,
         /// `Town::UpdateVirtCoord`: resize the sign (label) of the town after it changes.
         pub update_virt: extern "C" fn(*mut Town),
     }
@@ -1432,7 +1429,7 @@ impl Engine<'_> {
         native_assert!(self.world().assertions() => tile < self.services.map_size());
 
         let r = self.cmd_terraform_land(DC_AUTO_NO_WATER, tile, edges, dir);
-        if !r.success || r.cost >= ((self.leaves.terraform_price)() + 2) * 8 {
+        if !r.success || r.cost >= (price(Price::PR_TERRAFORM) + 2) * 8 {
             return false;
         }
         self.cmd_terraform_land(DC_EXECUTE_AUTO_NO_WATER, tile, edges, dir);
@@ -2208,7 +2205,7 @@ impl Engine<'_> {
                 {
                     return false;
                 } else if world.is_road_owner(tile, RoadTramType::RTT_ROAD, Owner::OWNER_NONE)
-                    && (self.leaves.environment.editor)()
+                    && crate::session::game_mode() == GameMode::GM_EDITOR
                 {
                     /* If we are in the SE, and this road-piece has no town owner yet, it just found an
                      * owner :) (happy happy happy road now) */
@@ -2258,17 +2255,15 @@ impl Engine<'_> {
         let world = self.world();
         /* Current "company" is a town */
         // Ordinary shared commands are noexcept; restore the original company on each return.
-        // The exchange service carries the saved `CompanyID` in its base integer.
-        let cur_company = CompanyID::from_base((self.leaves.exchange_company)(u32::from(
-            Owner::OWNER_TOWN.base(),
-        )) as u8);
+        let cur_company = current_company();
+        set_current_company(Owner::OWNER_TOWN);
         let mut tile = self.xy(); // The tile we are working with ATM
 
         /* Find a road that we can base the construction on. */
         for ptr in TOWN_COORD_MOD {
             if self.get_town_road_bits(tile) != RoadBits::ROAD_NONE {
                 let success = self.grow_town_at_road(t, tile, modes);
-                (self.leaves.exchange_company)(u32::from(cur_company.base()));
+                set_current_company(cur_company);
                 return success;
             }
             tile = self
@@ -2287,7 +2282,7 @@ impl Engine<'_> {
                 {
                     let rt = get_town_road_type();
                     self.cmd_build_road(DC_EXECUTE_AUTO, tile, Self::gen_random_road_bits(), rt, t);
-                    (self.leaves.exchange_company)(u32::from(cur_company.base()));
+                    set_current_company(cur_company);
                     return true;
                 }
                 tile = self
@@ -2295,7 +2290,7 @@ impl Engine<'_> {
                     .tile_add_xy(tile, i32::from(ptr.x), i32::from(ptr.y));
             }
         }
-        (self.leaves.exchange_company)(u32::from(cur_company.base()));
+        set_current_company(cur_company);
         false
     }
 }
@@ -2526,7 +2521,10 @@ impl Engine<'_> {
         self.set_num_houses(self.num_houses().wrapping_add(1));
         let mut construction_counter = 0;
         let mut construction_stage = 0;
-        if crate::genworld::generating() || (self.leaves.environment.editor)() || house_completed {
+        if crate::genworld::generating()
+            || crate::session::game_mode() == GameMode::GM_EDITOR
+            || house_completed
+        {
             let construction_random = random_func::random();
             construction_stage = TOWN_HOUSE_COMPLETED;
             if crate::genworld::generating()
@@ -2692,7 +2690,7 @@ impl Engine<'_> {
             // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
             let extra_flags = || unsafe { (*hs).extra_flags };
             if !crate::genworld::generating()
-                && !(self.leaves.environment.editor)()
+                && crate::session::game_mode() != GameMode::GM_EDITOR
                 && extra_flags().test(HouseExtraFlag::BuildingIsHistorical)
             {
                 continue;
@@ -2826,7 +2824,7 @@ impl Engine<'_> {
     }
     /// `OnTick_Town`: iterate through all towns and call their tick handler.
     fn on_tick_town(mut self) {
-        if (self.leaves.environment.editor)() {
+        if crate::session::game_mode() == GameMode::GM_EDITOR {
             return;
         }
         for t in TOWN_POOL.iter() {

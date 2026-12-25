@@ -141,7 +141,7 @@ pub(super) fn fixture(
         capabilities,
         identity,
         shared,
-        ..TEST_TABLE
+        ..Services::TEST_TABLE
     }));
     clear_mapping();
     let mut id = EngineID::Begin;

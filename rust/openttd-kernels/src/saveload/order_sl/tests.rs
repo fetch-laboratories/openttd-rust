@@ -39,7 +39,7 @@ thread_local! {
 /// integer `index + 1`.
 #[expect(unsafe_code, reason = "names the fresh record's shell")]
 extern "C" fn allocate_list_at(index: u16) -> *mut OrderList {
-    let record = openttd_rust_order_list_new();
+    let record = openttd_rust_order_list_new(index);
     let shell = ptr::without_provenance_mut::<NativeOrderList>(usize::from(index) + 1);
     // SAFETY: The fresh record, which nothing else reaches yet.
     unsafe { (*record).shell = shell };

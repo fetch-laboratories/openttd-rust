@@ -2170,9 +2170,7 @@ impl Game<'_> {
         }
 
         /* Check if we should wait here for unbunching. */
-        if crate::vehicle::is_waiting_for_unbunching(v.vehicle(), self.vs.orders(), || {
-            v.is_in_depot()
-        }) {
+        if crate::vehicle::is_waiting_for_unbunching(v.vehicle(), || v.is_in_depot()) {
             return true;
         }
 
@@ -2248,7 +2246,7 @@ impl Game<'_> {
 
         crate::witness::hit(crate::witness::TRAIN_DEPOT_START);
         maintenance::vehicle_service_in_depot(v.vehicle(), self.vs);
-        crate::orders::leave_unbunching_depot(v.vehicle(), self.vs.orders());
+        crate::orders::leave_unbunching_depot(v.vehicle());
         (self.vs.play_leave_station_sound)(v.vehicle());
         set_window_classes_dirty(WindowClass::WC_TRAINS_LIST);
 

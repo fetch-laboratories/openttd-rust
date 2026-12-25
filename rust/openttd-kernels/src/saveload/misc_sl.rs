@@ -26,6 +26,7 @@ use crate::game_state::GameState;
 use crate::random_func::Randomizer;
 use crate::timer_game_calendar::{CalendarDate, CalendarTime};
 use crate::timer_game_common::ClockState;
+use crate::timer_game_tick::tick_counter_address;
 use crate::zoom_type::ZoomLevel;
 use std::ffi::c_void;
 use std::mem::offset_of;
@@ -58,8 +59,6 @@ pub struct DateAddresses {
     pub competitor_period: *mut u32,
     /// `&_load_check_data.current_date`.
     pub load_check_current_date: *mut i32,
-    /// `&TimerGameTick::counter`.
-    pub tick_counter: *mut u64,
 }
 
 crate::abi::layouts! {
@@ -69,7 +68,6 @@ crate::abi::layouts! {
         competitor_fired,
         competitor_period,
         load_check_current_date,
-        tick_counter,
     };
 }
 
@@ -156,14 +154,14 @@ fn date_desc(a: &DateAddresses) -> [SaveLoad; 24] {
         ),
         sleg_condvar(
             b"tick_counter",
-            a.tick_counter.cast(),
+            tick_counter_address().cast(),
             VarTypes::SLE_FILE_U16.or(VarTypes::SLE_VAR_U64),
             SaveLoadVersion::SL_MIN_VERSION,
             SaveLoadVersion::SLV_U64_TICK_COUNTER,
         ),
         sleg_condvar(
             b"tick_counter",
-            a.tick_counter.cast(),
+            tick_counter_address().cast(),
             VarTypes::SLE_UINT64,
             SaveLoadVersion::SLV_U64_TICK_COUNTER,
             SaveLoadVersion::SL_MAX_VERSION,
@@ -545,7 +543,6 @@ mod tests {
         competitor_fired: bool,
         competitor_period: u32,
         load_check_current_date: i32,
-        tick_counter: u64,
     }
 
     impl NativeGlobals {
@@ -555,7 +552,6 @@ mod tests {
                 competitor_fired: &raw mut self.competitor_fired,
                 competitor_period: &raw mut self.competitor_period,
                 load_check_current_date: &raw mut self.load_check_current_date,
-                tick_counter: &raw mut self.tick_counter,
             }
         }
     }
@@ -716,7 +712,7 @@ mod tests {
         assert_eq!(loaded.unread, 1);
         assert_eq!(crate::timer_game_common::calendar_date().base(), 0x1234);
         assert_eq!(crate::timer_game_common::calendar_date_fract(), 0x56);
-        assert_eq!(native.tick_counter, 0x78);
+        assert_eq!(crate::timer_game_tick::tick_counter(), 0x78);
         // SAFETY: The process's one test reaches the globals; each read copies one.
         let loaded = unsafe {
             (
@@ -780,9 +776,9 @@ mod tests {
             competitor_fired: true,
             competitor_period: 12,
             load_check_current_date: 13,
-            tick_counter: 16,
         };
         GAME.store(Randomizer { state: [14, 15] });
+        crate::timer_game_tick::set_tick_counter(16);
         let addresses = native.addresses();
         let mut codec = TestCodec::new(SaveLoadVersion(30));
         // The compat order's nulls at version 30, after the date.
@@ -829,7 +825,7 @@ mod tests {
                     native.competitor_fired,
                     native.competitor_period,
                     GAME.copy().state,
-                    native.tick_counter,
+                    crate::timer_game_tick::tick_counter(),
                 ),
                 (11, true, 12, [14, 15], 16),
                 "version {version}"

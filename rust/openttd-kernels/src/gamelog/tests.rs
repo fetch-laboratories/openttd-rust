@@ -42,14 +42,10 @@ fn log(at: GamelogActionType, f: impl FnOnce()) -> Vec<LoggedChange> {
     }
 }
 
-extern "C" fn tick() -> u64 {
-    0x1_2345_6789
-}
+/// `TimerGameTick::counter` of each logged action.
+const TICK: u64 = 0x1_2345_6789;
 
-const SERVICES: Services = Services {
-    tick_counter: tick,
-    ..crate::test_tables::SHARED
-};
+const SERVICES: Services = crate::test_tables::SHARED;
 
 /// A config of the file `grfid`, whose checksum is `md5` repeated.
 fn config(grfid: u8, md5: u8) -> GRFConfig {
@@ -68,7 +64,7 @@ fn update(old: Vec<GRFConfig>, new: Vec<GRFConfig>) -> Vec<LoggedChange> {
         GRFConfigList::from_vec(configs)
     });
     let changes = log(GamelogActionType::GLAT_GRF, || {
-        grf_update(&SERVICES, &raw const old, &raw const new);
+        grf_update(&raw const old, &raw const new);
     });
     clear_grf_config_list(&raw mut old);
     clear_grf_config_list(&raw mut new);
@@ -133,14 +129,15 @@ fn grf_update_logs_what_the_original_loop_does() {
 #[test]
 fn an_action_is_allocated_at_its_first_change() {
     clear();
+    crate::timer_game_tick::set_tick_counter(TICK);
     // Without an action a change is dropped.
-    change(&SERVICES, LoggedChange::EmergencySave);
+    change(LoggedChange::EmergencySave);
     start_action(GamelogActionType::GLAT_SETTING);
     assert_eq!(logged(), []);
-    setting(&SERVICES, b"a.b", -1, 2);
-    setting(&SERVICES, b"\xFF", 0, i32::MIN);
+    setting(b"a.b", -1, 2);
+    setting(b"\xFF", 0, i32::MIN);
     assert!(!test_emergency());
-    emergency(&SERVICES);
+    emergency();
     assert!(test_emergency());
 
     let setting = |name: &[u8], oldval, newval| {
@@ -163,7 +160,7 @@ fn an_action_is_allocated_at_its_first_change() {
             ),
         ]
     );
-    assert_eq!(ticks(), [tick(); 2]);
+    assert_eq!(ticks(), [TICK; 2]);
     assert_eq!(action_type(), GamelogActionType::GLAT_NONE);
     clear();
 }
@@ -207,7 +204,7 @@ fn test_revision_logs_a_revision_unlike_the_last() {
     let test = |s: &Services, logged: &[&LoggedChangeRevision]| {
         let mut changes = log(GamelogActionType::GLAT_LOAD, || {
             for &rev in logged {
-                change(s, LoggedChange::Revision(rev.clone()));
+                change(LoggedChange::Revision(rev.clone()));
             }
             test_revision(s);
         });
@@ -258,7 +255,7 @@ fn info_and_the_overridden_identifier_read_the_log() {
     let act = |at, changes: Vec<LoggedChange>| {
         start_action(at);
         for lc in changes {
-            change(&SERVICES, lc);
+            change(lc);
         }
         stop_action();
     };

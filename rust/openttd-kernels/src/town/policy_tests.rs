@@ -18,7 +18,6 @@ use std::ptr;
 // Callback state is local to this fixture thread; no production storage changes.
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
-    static COMPANY: Cell<u8> = const { Cell::new(0) };
     static VALID: Cell<u32> = const { Cell::new(0) };
     static DIRTY: Cell<u32> = const { Cell::new(0) };
     static COUNCIL: Cell<u8> = const { Cell::new(0) };
@@ -49,13 +48,9 @@ fn dirty(effect: &crate::window_func::testing::Effect) {
     );
     DIRTY.set(DIRTY.get() + 1);
 }
-extern "C" fn company() -> u8 {
-    COMPANY.get()
-}
 fn shared() -> Services {
     let mut services = crate::services::fixture();
     services.company_identity = valid;
-    services.current_company = company;
     services.map = crate::map_func::fixture::statics();
     // The authority cases' tolerance cell and the default 20-tile authority distance.
     services.settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
@@ -369,7 +364,7 @@ fn authority_case(
     let testing = case & 1 != 0;
     let services = shared();
     let costs = costs();
-    COMPANY.set(company);
+    crate::company_func::set_current_company(crate::company_type::CompanyID::from_base(company));
     COUNCIL.set(council);
     let _cheats = crate::cheat::TestCheats::magic_bulldozer(cheat);
     let tile = crate::tile_type::TileIndex::from_base(AUTHORITY_TILE);

@@ -3,7 +3,6 @@
 #ifndef RUST_TOWN_TABLE_H
 #define RUST_TOWN_TABLE_H
 #include "service_defaults.hpp"
-#include "environment_table.h"
 #include "town_ffi.h"
 #include "abi-table-town.h"
 #endif /* RUST_TOWN_TABLE_H */

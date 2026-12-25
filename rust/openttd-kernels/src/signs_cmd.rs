@@ -6,7 +6,8 @@
 //! viewport and window operations over a sign stay native leaves.
 use crate::command::PostedCommand;
 use crate::command_type::{Commands, DoCommandFlag, DoCommandFlags};
-use crate::company_type::{CompanyID, Owner};
+use crate::company_func::current_company;
+use crate::company_type::Owner;
 use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::industrytype::NativeVec;
 use crate::openttd::GameMode;
@@ -38,11 +39,6 @@ crate::abi::service_table! {
     }
 }
 
-/// `_current_company`.
-fn current_company(s: &Services) -> CompanyID {
-    CompanyID::from_base((s.shared.current_company)())
-}
-
 /// `Utf8StringLength(text)`.
 pub(crate) fn utf8_string_length(shared: &Shared, text: ByteSpan) -> usize {
     (shared.utf8_length)(text.data, text.size)
@@ -65,9 +61,9 @@ fn owned_name(name: ByteSpan) -> NativeVec<u8> {
 
 /// `CompanyCanEditSign` (`signs.cpp`): check if the current company can rename or move a given
 /// sign.
-pub(crate) fn company_can_edit_sign(s: &Services, si: SignRef) -> bool {
+pub(crate) fn company_can_edit_sign(si: SignRef) -> bool {
     if si.owner() == Owner::OWNER_DEITY
-        && current_company(s) != Owner::OWNER_DEITY
+        && current_company() != Owner::OWNER_DEITY
         && crate::session::game_mode() != GameMode::GM_EDITOR
     {
         return false;
@@ -140,7 +136,7 @@ pub(crate) fn cmd_place_sign(
             let owner = if crate::session::game_mode() == GameMode::GM_EDITOR {
                 Owner::OWNER_DEITY
             } else {
-                current_company(s)
+                current_company()
             };
             let z = crate::movement::get_slope_pixel_z(s.shared, x, y, false);
             Sign {
@@ -196,7 +192,7 @@ pub(crate) fn cmd_rename_sign(
     let Some(si) = SignRef::get_if_valid(sign_id) else {
         return crate::command_func::cmd_error(out);
     };
-    if !company_can_edit_sign(s, si) {
+    if !company_can_edit_sign(si) {
         return crate::command_func::cmd_error(out);
     }
 
@@ -210,7 +206,7 @@ pub(crate) fn cmd_rename_sign(
             /* Assign the new one */
             si.set_name(text);
             if crate::session::game_mode() != GameMode::GM_EDITOR {
-                si.set_owner(current_company(s));
+                si.set_owner(current_company());
             }
 
             (s.update_virt_coord)(si.0);
@@ -257,7 +253,7 @@ pub(crate) fn cmd_move_sign(s: &Services, out: Cost<'_>, flags: DoCommandFlags, 
     let Some(si) = SignRef::get_if_valid(sign_id) else {
         return crate::command_func::cmd_error(out);
     };
-    if !company_can_edit_sign(s, si) {
+    if !company_can_edit_sign(si) {
         return crate::command_func::cmd_error(out);
     }
 
@@ -270,7 +266,7 @@ pub(crate) fn cmd_move_sign(s: &Services, out: Cost<'_>, flags: DoCommandFlags, 
         let z = crate::movement::get_slope_pixel_z(s.shared, x, y, false);
         si.set_z(z);
         if crate::session::game_mode() != GameMode::GM_EDITOR {
-            si.set_owner(current_company(s));
+            si.set_owner(current_company());
         }
 
         (s.update_virt_coord)(si.0);
@@ -322,8 +318,8 @@ pub extern "C" fn openttd_rust_sign_move(
 /// `CompanyCanEditSign(si)`, for the native callers.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_company_can_edit_sign_abi(s: &Services, si: *const Sign) -> u8 {
-    u8::from(company_can_edit_sign(s, SignRef(si.cast_mut())))
+pub extern "C" fn openttd_rust_company_can_edit_sign_abi(si: *const Sign) -> u8 {
+    u8::from(company_can_edit_sign(SignRef(si.cast_mut())))
 }
 
 #[cfg(test)]

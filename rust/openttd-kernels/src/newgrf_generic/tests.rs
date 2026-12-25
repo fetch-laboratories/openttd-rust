@@ -246,7 +246,6 @@ const NO_GROUND: crate::tile_loop::GroundServices = crate::tile_loop::GroundServ
     road_command: std::ptr::null(),
     water: std::ptr::null(),
     climate: LandscapeType::Temperate,
-    editor: false,
     rebuild: false,
 };
 /// One visit of [`TILE`] by the tile loop of its type, in the temperate climate, whose loops

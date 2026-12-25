@@ -491,18 +491,30 @@ pub(crate) unsafe fn next_vehicle(
     ))
 }
 
-/// `Vehicle::Iterate()`, over the shared table's `vehicle_next`. The next vehicle is looked up
-/// when the caller asks for it, from the index after the visited one, as the pool's iterator
-/// steps.
+/// The vehicle pool of the shared table, read in place.
+#[expect(unsafe_code, reason = "the shared table's process-lifetime descriptor")]
+fn pool(shared: &crate::services::Services) -> Pool {
+    // SAFETY: The table binds the address of the pool's process-lifetime descriptor.
+    unsafe { Pool::from_descriptor(*shared.vehicle_pool) }
+}
+
+/// `Vehicle::CanAllocateItem(count)`: whether `count` more vehicles fit, recording the
+/// assertion credit in the descriptor as `RustPool::CanAllocate` does.
+#[expect(unsafe_code, reason = "updates the live pool descriptor's credit")]
+pub(crate) fn can_allocate_item(shared: &crate::services::Services, count: usize) -> bool {
+    // SAFETY: The process-lifetime descriptor, mutated only under the game-state mutex.
+    unsafe { pool(shared).can_allocate(count) }
+}
+
+/// `Vehicle::Iterate()`. The next vehicle is looked up when the caller asks for it, from the
+/// index after the visited one, as the pool's iterator steps, so the body may delete the
+/// vehicle it visits.
+#[expect(unsafe_code, reason = "iterates the live pool descriptor")]
 pub(crate) fn vehicles(
     shared: &crate::services::Services,
-) -> impl Iterator<Item = crate::vehicle::VehicleRef> + '_ {
-    let mut from = 0_u32;
-    std::iter::from_fn(move || {
-        let v = (shared.vehicle_next)(from)?;
-        from = v.index().base() + 1;
-        Some(v)
-    })
+) -> impl Iterator<Item = crate::vehicle::VehicleRef> {
+    // SAFETY: The process-lifetime descriptor; each step's reads end before the body runs.
+    unsafe { pool(shared).iter() }.map(|(_, _, record)| crate::vehicle::VehicleRef::of(record))
 }
 
 /// `T::Iterate()` for the vehicle type `kind`, or `Vehicle::Iterate()` for `None`, over the
