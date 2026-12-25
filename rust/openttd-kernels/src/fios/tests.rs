@@ -192,18 +192,16 @@ fn the_lists_of_the_window() {
     assert_eq!(list(AbstractFileType::FT_TOWN_DATA, SAVE), [parent, drive]);
 
     let picture = tar_entry("dir/map.png", b'0', b"");
-    let scenario_dir = Subdirectory::SCENARIO_DIR;
-    for (tar, r#type) in [
-        ("scenario/heightmap/in.tar", FiosType::FIOS_TYPE_PNG),
-        ("scenario/out.tar", FiosType::FIOS_TYPE_INVALID),
+    for (folder, tar, r#type) in [
+        ("scenario/heightmap/", "in.tar", FiosType::FIOS_TYPE_PNG),
+        ("scenario/", "out.tar", FiosType::FIOS_TYPE_INVALID),
     ] {
-        let tar = dir.write(tar, &picture);
-        assert!(tar::add_file(scenario_dir, &tar));
-        let name = [&*tar, native("/dir/map.png").as_bytes()].concat();
-        assert_eq!(
-            fios_get_heightmap_list_callback(LOAD, &name, b".PNG").0,
-            r#type
-        );
+        let path = dir.write(&format!("{folder}{tar}"), &picture);
+        assert!(tar::add_file(Subdirectory::SCENARIO_DIR, &path));
+        // The list has a file by the name of its tar, without the folder.
+        let name = native(&format!("{tar}/dir/map.png"));
+        let found = fios_get_heightmap_list_callback(LOAD, name.as_bytes(), b".PNG");
+        assert_eq!(found.0, r#type);
     }
 }
 

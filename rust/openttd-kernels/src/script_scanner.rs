@@ -858,8 +858,8 @@ mod tests {
         set(b"ABCD", b"unknown.tar", &main_script);
         assert!(same(0x4443_4241, Some(loose)));
         let separator = std::path::MAIN_SEPARATOR;
-        let member = format!("{separator}script{separator}main.nut");
-        set(b"ABCD", &tar, &[&*tar, member.as_bytes()].concat());
+        let member = format!("script.tar{separator}script{separator}main.nut");
+        set(b"ABCD", &tar, member.as_bytes());
         assert!(same(0x4443_4241, Some(in_tar)));
         // A short name of more than four bytes uses its first four.
         set(b"ABCDE", b"", &main_script);
