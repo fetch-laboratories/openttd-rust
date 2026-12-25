@@ -18,7 +18,7 @@ use crate::base_media_graphics::{
     BlitterType, GraphicsFileType, GraphicsSet, get_or_create_extra_config,
 };
 use crate::base_media_sounds::SoundsSet;
-use crate::blitter::{BlitterKind, get_blitter_factory, get_current_blitter};
+use crate::blitter::{BlitterKind, blitter_of, get_blitter_factory, get_current_blitter};
 use crate::debug::{Bytes, debug, format};
 use crate::fileio_type::Subdirectory;
 use crate::game_state::{GameState, ServiceSlot};
@@ -69,7 +69,8 @@ crate::abi::service_table! {
         pub queue_real_change_blitter: extern "C" fn(ByteSpan),
         /// `ReInitAllWindows(false)`.
         pub reinit_all_windows: extern "C" fn(),
-        /// `BlitterFactory::SelectBlitter(name) != nullptr`.
+        /// `BlitterFactory::SelectBlitter(name) != nullptr`, which also makes the C++ object that
+        /// forwards to the blitter.
         pub select_blitter: extern "C" fn(ByteSpan) -> u8,
         /// `ShowInfoI(message)`.
         pub show_info: extern "C" fn(ByteSpan),
@@ -527,7 +528,7 @@ fn switch_new_grf_blitter() -> bool {
     }
 
     // Null driver => dedicated server => do nothing.
-    if current_blitter().screen_depth() == 0 {
+    if blitter_of(current_blitter()).screen_depth() == 0 {
         return false;
     }
 

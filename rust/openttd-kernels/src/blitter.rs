@@ -399,12 +399,6 @@ impl BlitterKind {
         Self::REGISTRY[usize::from(self.0)].0
     }
 
-    /// `GetScreenDepth`: the screen depth this blitter works for, or 0 for the null blitter. Every
-    /// blitter that is still a C++ class is a 32bpp one.
-    pub(crate) fn screen_depth(self) -> u8 {
-        self.blitter().map_or(32, Blitter::screen_depth)
-    }
-
     /// Whether this build has the blitter and the computer can run it: whether the original
     /// registers its factory.
     fn is_registered(self, services: &Services) -> bool {
@@ -571,8 +565,8 @@ pub unsafe extern "C" fn openttd_rust_blitters_info(output: *mut c_void) {
     unsafe { crate::string_services::append(output, get_blitters_info(services()).as_bytes()) };
 }
 
-/// The blitter that a C++ `Blitter` names.
-fn blitter_of(kind: BlitterKind) -> &'static dyn Blitter {
+/// The blitter of a kind that was selected.
+pub(crate) fn blitter_of(kind: BlitterKind) -> &'static dyn Blitter {
     kind.blitter()
         .expect("only a registered kind is ever selected")
 }
