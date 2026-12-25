@@ -14,6 +14,7 @@
 //!
 //! A map save can unwind out of a network call, so where the original runs one in the middle
 //! of a body, the body here is split at the statement `network_action.rs` resumes it at.
+use crate::backup_type::CompanyBackup;
 use crate::company_type::{CompanyID, MAX_COMPANIES};
 use crate::debug::debug;
 use crate::error::{WarningLevel, show_error_message};
@@ -202,10 +203,6 @@ pub struct Services {
     /// `CallWindowGameTickEvent()`.
     pub window_tick: extern "C" fn(),
 
-    /// `Backup<CompanyID> cur_company(_current_company, OWNER_NONE)` in the frame.
-    pub company_begin: extern "C" fn(*mut Frame),
-    /// `cur_company.Restore()`.
-    pub company_restore: extern "C" fn(*mut Frame),
     /// The frame's exception slot, which the clocks' scheduled console commands fill.
     pub console_exception:
         extern "C" fn(*mut Frame) -> *mut crate::timer_game_common::ConsoleException,
@@ -832,9 +829,7 @@ impl<'a> Session<'a> {
         // SAFETY: The module's contract: the process-lifetime tables C++ binds.
         crate::engine::check_engines(unsafe { &*world.engines });
         // SAFETY: As above.
-        crate::industry::check_industries(unsafe { &*world.industry }, unsafe {
-            &*world.industry_generation
-        });
+        crate::industry::check_industries(unsafe { &*world.industry });
     }
 
     /// `MakeNewEditorWorldDone`.
@@ -1396,7 +1391,7 @@ impl<'a> Session<'a> {
 
             /* All these actions has to be done from OWNER_NONE
              *  for multiplayer compatibility */
-            (s.company_begin)(self.frame);
+            let cur_company = CompanyBackup::with(CompanyID::OWNER_NONE);
 
             crate::newgrf_storage::switch_mode(
                 crate::newgrf_storage::PersistentStorageMode::PSM_ENTER_GAMELOOP,
@@ -1433,7 +1428,7 @@ impl<'a> Session<'a> {
 
             (s.window_tick)();
             (s.news)();
-            (s.company_restore)(self.frame);
+            cur_company.restore();
         }
 
         native_assert!(crate::company::is_local_company(s.shared()));
@@ -1690,8 +1685,6 @@ crate::abi::layouts! {
         vehicle_calendar_tables,
         window_tick,
 
-        company_begin,
-        company_restore,
         console_exception,
         desync_save,
         failed,

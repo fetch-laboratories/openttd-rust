@@ -50,7 +50,6 @@ struct OpenTTDGrfLoadingServices {
 
 	uint8_t (*display_opt)() noexcept OPENTTD_SERVICE_DEFAULT(display_opt);
 	void (*set_display_opt)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_display_opt);
-	void (*set_tick_counter)(uint64_t) noexcept OPENTTD_SERVICE_DEFAULT(set_tick_counter);
 
 	void (*add_badge_classes_to_configuration)() noexcept OPENTTD_SERVICE_DEFAULT(add_badge_classes_to_configuration);
 	void (*industry_legend)() noexcept OPENTTD_SERVICE_DEFAULT(industry_legend);

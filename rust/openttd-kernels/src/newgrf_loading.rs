@@ -58,6 +58,7 @@ use crate::table::strings::{
 };
 use crate::timer_game_calendar::CalendarTime;
 use crate::timer_game_economy::EconomyYear;
+use crate::timer_game_tick::{set_tick_counter, tick_counter};
 use crate::vehicle_type::VehicleType;
 use std::collections::BTreeMap;
 use std::mem::MaybeUninit;
@@ -105,7 +106,7 @@ crate::abi::layouts! {
         read_grf_sprite_offsets, set_unicode_glyph, skip_sprite_data,
         calc_grf_md5sum, close_temporary, game_loop_pause, open_cached,
         open_temporary, update_newgrf_scan_status, user_error,
-        display_opt, set_display_opt, set_tick_counter,
+        display_opt, set_display_opt,
         add_badge_classes_to_configuration,
         industry_legend, linkstats_legend, reset_currencies, snd_copy_to_pool,
         sort_industries
@@ -395,8 +396,6 @@ pub struct Services {
     display_opt: extern "C" fn() -> u8,
     /// Store `_display_opt`.
     set_display_opt: extern "C" fn(u8),
-    /// Store `TimerGameTick::counter`.
-    set_tick_counter: extern "C" fn(u64),
 
     /// `AddBadgeClassesToConfiguration` (`newgrf_badge_config.cpp`): the configuration of the
     /// badge windows, which retires with them (#3, phase 5).
@@ -3122,7 +3121,7 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
     let economy_year = timer::economy_year();
     let economy_date_fract = timer::economy_date_fract();
 
-    let tick_counter = (s.shared().tick_counter)();
+    let tick_counter = tick_counter();
     let display_opt = (s.display_opt)();
 
     if (s.finance.networking)() {
@@ -3145,7 +3144,7 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
         ));
         timer::set_economy_date_fract(0);
 
-        (s.set_tick_counter)(0);
+        set_tick_counter(0);
         (s.set_display_opt)(0);
     }
 
@@ -3331,7 +3330,7 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
     timer::set_economy_date(economy_date);
     timer::set_economy_date_fract(economy_date_fract);
 
-    (s.set_tick_counter)(tick_counter);
+    set_tick_counter(tick_counter);
     (s.set_display_opt)(display_opt);
 }
 
@@ -3375,7 +3374,6 @@ pub(crate) const TEST_TABLE: Services = Services {
 
     display_opt: crate::test_tables::unreachable0,
     set_display_opt: crate::test_tables::unreachable1,
-    set_tick_counter: crate::test_tables::unreachable1,
 
     add_badge_classes_to_configuration: crate::test_tables::unreachable0,
     industry_legend: crate::test_tables::unreachable0,

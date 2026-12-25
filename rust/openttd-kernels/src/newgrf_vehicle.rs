@@ -24,8 +24,8 @@
 use crate::bitmath_func::{gb, has_bit, set_bit8, set_bit16};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::cargotype::cargo_spec_get;
+use crate::company_func::current_company;
 use crate::company_identity::get_engine_livery;
-use crate::company_type::CompanyID;
 use crate::debug::debug;
 use crate::direction_func::{change_dir_diff, dir_difference};
 use crate::direction_type::{DirDiff, Direction};
@@ -564,7 +564,7 @@ fn livery_helper(
 
     match v {
         None => {
-            let company = CompanyID::from_base((shared.current_company)());
+            let company = current_company();
             if !crate::company_base::is_valid_id(shared, company) {
                 return ptr::null();
             }
@@ -1740,11 +1740,7 @@ pub(crate) unsafe fn get_variable(
             // Owner information
             0x43 => {
                 let livery = livery_helper(s, self_type, None);
-                return crate::newgrf_commons::get_company_info(
-                    shared,
-                    crate::company_type::CompanyID::from_base((shared.current_company)()),
-                    livery,
-                );
+                return crate::newgrf_commons::get_company_info(shared, current_company(), livery);
             }
             0x46 => return 0, // Motion counter
             // Vehicle cargo info

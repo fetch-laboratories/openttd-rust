@@ -26,6 +26,7 @@ use crate::game_state::GameState;
 use crate::random_func::Randomizer;
 use crate::timer_game_calendar::{CalendarDate, CalendarTime};
 use crate::timer_game_common::ClockState;
+use crate::timer_game_tick::tick_counter_address;
 use crate::zoom_type::ZoomLevel;
 use std::ffi::c_void;
 use std::mem::offset_of;
@@ -58,8 +59,6 @@ pub struct DateAddresses {
     pub competitor_period: *mut u32,
     /// `&_load_check_data.current_date`.
     pub load_check_current_date: *mut i32,
-    /// `&TimerGameTick::counter`.
-    pub tick_counter: *mut u64,
 }
 
 crate::abi::layouts! {
@@ -69,7 +68,6 @@ crate::abi::layouts! {
         competitor_fired,
         competitor_period,
         load_check_current_date,
-        tick_counter,
     };
 }
 
@@ -156,14 +154,14 @@ fn date_desc(a: &DateAddresses) -> [SaveLoad; 24] {
         ),
         sleg_condvar(
             b"tick_counter",
-            a.tick_counter.cast(),
+            tick_counter_address().cast(),
             VarTypes::SLE_FILE_U16.or(VarTypes::SLE_VAR_U64),
             SaveLoadVersion::SL_MIN_VERSION,
             SaveLoadVersion::SLV_U64_TICK_COUNTER,
         ),
         sleg_condvar(
             b"tick_counter",
-            a.tick_counter.cast(),
+            tick_counter_address().cast(),
             VarTypes::SLE_UINT64,
             SaveLoadVersion::SLV_U64_TICK_COUNTER,
             SaveLoadVersion::SL_MAX_VERSION,

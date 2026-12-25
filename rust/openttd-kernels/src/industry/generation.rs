@@ -9,11 +9,13 @@
 //! on the invocation stack. Only progress cancellation returns early, to a native stack
 //! exception frame.
 use super::{Services, TYPES, place_industry};
+use crate::company_func::{current_company, set_current_company};
 use crate::company_type::CompanyID;
 use crate::error::{WarningLevel, show_error_message};
 use crate::industry_type::{IndustryID, IndustryType};
 use crate::industrytype::{self, CheckProc, IndustryBehaviour, IndustryBehaviours};
 use crate::newgrf_industries::IndustryAvailabilityCallType;
+use crate::openttd::GameMode;
 use crate::random_func;
 use crate::services_assert::native_assert;
 use crate::settings_type::IndustryDensity;
@@ -31,7 +33,6 @@ pub struct GenerationContext {
 }
 #[repr(C)]
 pub struct GenerationServices {
-    pub environment: crate::services::EnvironmentServices,
     pub set_progress: unsafe extern "C" fn(*mut GenerationContext, bool, u32) -> bool,
     pub increase_progress: unsafe extern "C" fn(*mut GenerationContext, bool) -> bool,
 }
@@ -44,7 +45,6 @@ fn get_scaled_industry_generation_probability(
     water: Option<bool>,
     force_at_least_one: &mut bool,
     s: &Services,
-    g: &GenerationServices,
 ) -> u32 {
     let ind_spc = industrytype::get_industry_spec(it);
     let behaviour = water.map(|_| IndustryBehaviours::from_base(unsafe { (*ind_spc).behaviour }));
@@ -61,7 +61,8 @@ fn get_scaled_industry_generation_probability(
     let chance = unsafe { (*ind_spc).appear_creation[usize::from(landscape.to_underlying())] };
     if !enabled
         || !layouts
-        || (!(g.environment.editor)() && s.industry_density() == IndustryDensity::ID_FUND_ONLY)
+        || (crate::session::game_mode() != GameMode::GM_EDITOR
+            && s.industry_density() == IndustryDensity::ID_FUND_ONLY)
     {
         *force_at_least_one = false;
         return 0;
@@ -94,7 +95,7 @@ fn get_scaled_industry_generation_probability(
         && !behaviour
             .unwrap_or_else(|| IndustryBehaviours::from_base(unsafe { (*ind_spc).behaviour }))
             .test(IndustryBehaviour::NoBuildMapCreation)
-        && !(g.environment.editor)();
+        && crate::session::game_mode() != GameMode::GM_EDITOR;
     chance
 }
 /// Original `IndustryGenerationProbabilities`.
@@ -106,11 +107,7 @@ struct IndustryGenerationProbabilities {
 }
 /// Original `GetScaledProbabilities`: get scaled industry generation probabilities, of land
 /// or water industries.
-fn get_scaled_probabilities(
-    water: bool,
-    s: &Services,
-    g: &GenerationServices,
-) -> IndustryGenerationProbabilities {
+fn get_scaled_probabilities(water: bool, s: &Services) -> IndustryGenerationProbabilities {
     let mut p = IndustryGenerationProbabilities {
         probs: [0; TYPES],
         force_one: [false; TYPES],
@@ -124,7 +121,6 @@ fn get_scaled_probabilities(
             Some(water),
             &mut p.force_one[index],
             s,
-            g,
         );
         p.total = p.total.wrapping_add(u64::from(p.probs[index]));
         if p.force_one[index] {
@@ -134,7 +130,7 @@ fn get_scaled_probabilities(
     p
 }
 /// Original `GetNumberOfIndustries`: get wanted number of industries on the map.
-fn get_number_of_industries(s: &Services, g: &GenerationServices) -> u32 {
+fn get_number_of_industries(s: &Services) -> u32 {
     // Number of industries on a 256x256 map.
     const NUMOF_INDUSTRY_TABLE: [u16; IndustryDensity::ID_END.to_underlying() as usize] = [
         0,  // none
@@ -145,7 +141,7 @@ fn get_number_of_industries(s: &Services, g: &GenerationServices) -> u32 {
         80, // high
         0,  // custom
     ];
-    let difficulty = if (g.environment.editor)() {
+    let difficulty = if crate::session::game_mode() == GameMode::GM_EDITOR {
         IndustryDensity::ID_VERY_LOW
     } else {
         s.industry_density()
@@ -169,10 +165,11 @@ fn place_initial_industry(
     s: &Services,
     g: &GenerationServices,
 ) -> bool {
-    let cur_company = unsafe { (s.company_none)() };
+    let cur_company = current_company();
+    set_current_company(CompanyID::OWNER_NONE);
     if !unsafe { (g.increase_progress)(context, water) } {
         // Native Backup<CompanyID> would restore during cancellation unwinding.
-        unsafe { (s.restore_company)(cur_company) };
+        set_current_company(cur_company);
         return false;
     }
     place_industry(
@@ -181,7 +178,7 @@ fn place_initial_industry(
         try_hard,
         s,
     );
-    unsafe { (s.restore_company)(cur_company) };
+    set_current_company(cur_company);
     true
 }
 /// # Safety
@@ -211,23 +208,23 @@ pub(crate) unsafe fn generate_industries(
     s: &Services,
     g: &GenerationServices,
 ) -> bool {
-    if !(g.environment.editor)() && s.industry_density() == IndustryDensity::ID_FUND_ONLY {
+    if crate::session::game_mode() != GameMode::GM_EDITOR
+        && s.industry_density() == IndustryDensity::ID_FUND_ONLY
+    {
         return true; // No industries in the game.
     }
     // Get the probabilities for all industries. This is done first as we need the total of
     // both land and water for scaling later.
-    let lprob = get_scaled_probabilities(false, s, g);
-    let wprob = get_scaled_probabilities(true, s, g);
+    let lprob = get_scaled_probabilities(false, s);
+    let wprob = get_scaled_probabilities(true, s);
     // Run generation twice, for land and water industries in turn.
     for (water, p) in [(false, &lprob), (true, &wprob)] {
         // Total number of industries scaled by land/water proportion.
         let mut total_amount = 0;
         let total = lprob.total.wrapping_add(wprob.total);
         if total > 0 {
-            total_amount = (p
-                .total
-                .wrapping_mul(u64::from(get_number_of_industries(s, g)))
-                / total) as u32;
+            total_amount =
+                (p.total.wrapping_mul(u64::from(get_number_of_industries(s))) / total) as u32;
         }
         // Scale land-based industries to the land proportion, unless the player has set a custom industry count.
         if !water && s.industry_density() != IndustryDensity::ID_CUSTOM {
@@ -274,7 +271,7 @@ pub(crate) unsafe fn generate_industries(
 /// Original `CheckIndustries`: verify whether the generated industries are complete, and
 /// warn the user if not. The tables and returned immutable specs remain live for
 /// this invocation.
-pub(crate) fn check_industries(s: &Services, g: &GenerationServices) {
+pub(crate) fn check_industries(s: &Services) {
     let mut count = 0;
     for it in 0..IndustryType::NUM_INDUSTRYTYPES.base() {
         if super::get_industry_type_count(IndustryType::from_base(it)) > 0 {
@@ -286,7 +283,6 @@ pub(crate) fn check_industries(s: &Services, g: &GenerationServices) {
             None,
             &mut force_at_least_one,
             s,
-            g,
         );
         if chance == 0 || !force_at_least_one {
             continue; // Types that are not available can be skipped.

@@ -1,13 +1,42 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `timer/timer_game_tick.h`: the types of `TimerGameTick` and the constants of the class
-//! `Ticks`, which this module stands for. `TimerGameTick`'s counter and timer manager are C++.
+//! `Ticks`, which this module stands for, and `TimerGameTick::counter`. `TimerGameTick`'s timer manager is
+//! C++.
+//!
+//! C++ reads and writes the counter in place. The game-state mutex serializes every access, and
+//! no reference to the static is formed: each access is field-sized loads and stores.
 
+use crate::game_state::GameState;
 use crate::gfx_type::MILLISECONDS_PER_TICK;
 
 /// `TimerGameTick::Ticks`: the type to store ticks in.
 pub type Ticks = i32;
 /// `TimerGameTick::TickCounter`: the type that the tick counter is stored in.
 pub type TickCounter = u64;
+
+/// `TimerGameTick::counter`: monotonic counter, in ticks, since start of game.
+#[expect(unsafe_code, reason = "the exported symbol")]
+#[unsafe(export_name = "_rust_tick_counter")]
+static COUNTER: GameState<TickCounter> = GameState::new(0);
+
+/// `TimerGameTick::counter`, read at the original's observation point.
+#[expect(unsafe_code, reason = "a field-sized load of the process-wide static")]
+pub(crate) fn tick_counter() -> TickCounter {
+    // SAFETY: The module's contract.
+    unsafe { COUNTER.get().read() }
+}
+
+/// `TimerGameTick::counter = counter`.
+#[expect(unsafe_code, reason = "a field-sized store of the process-wide static")]
+pub(crate) fn set_tick_counter(counter: TickCounter) {
+    // SAFETY: The module's contract.
+    unsafe { COUNTER.get().write(counter) };
+}
+
+/// `&TimerGameTick::counter`, for the save chunks that load and store it in place.
+pub(crate) fn tick_counter_address() -> *mut TickCounter {
+    COUNTER.get()
+}
 
 /// Representation of an invalid number of ticks.
 pub const INVALID_TICKS: Ticks = -1;

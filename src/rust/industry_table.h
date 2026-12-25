@@ -10,14 +10,9 @@
 extern "C" {
 #endif
 typedef struct OpenTTDIndustryGenerationServices {
-	OpenTTDEnvironmentServices environment;
 	bool (*set_progress)(OpenTTDIndustryGenerationContext *, bool, uint32_t) OPENTTD_INDUSTRY_NOEXCEPT OPENTTD_SERVICE_DEFAULT(set_progress);
 	bool (*increase_progress)(OpenTTDIndustryGenerationContext *, bool) OPENTTD_INDUSTRY_NOEXCEPT OPENTTD_SERVICE_DEFAULT(increase_progress);
 } OpenTTDIndustryGenerationServices;
-typedef struct OpenTTDIndustryConstructionServices {
-	void (*clear_tile)(uint32_t, uint16_t) OPENTTD_INDUSTRY_NOEXCEPT OPENTTD_SERVICE_DEFAULT(clear_tile);
-
-} OpenTTDIndustryConstructionServices;
 typedef struct OpenTTDIndustryCostServices {
 	void (*zero)(OpenTTDIndustryCost *) OPENTTD_INDUSTRY_NOEXCEPT OPENTTD_SERVICE_DEFAULT(zero);
 	void (*error)(OpenTTDIndustryCost *, uint32_t) OPENTTD_INDUSTRY_NOEXCEPT OPENTTD_SERVICE_DEFAULT(error);
@@ -34,11 +29,6 @@ typedef struct OpenTTDIndustryTileServices {
 	uint8_t (*toffee_offset)(uint8_t) OPENTTD_INDUSTRY_NOEXCEPT OPENTTD_SERVICE_DEFAULT(toffee_offset);
 	const struct OpenTTDIndustryResolverServices *(*resolver)(void) OPENTTD_INDUSTRY_NOEXCEPT OPENTTD_SERVICE_DEFAULT(resolver);
 } OpenTTDIndustryTileServices;
-typedef struct OpenTTDIndustryTransactionServices {
-	void (*set_company)(uint8_t) OPENTTD_INDUSTRY_NOEXCEPT OPENTTD_SERVICE_DEFAULT(set_company);
-	bool (*ignore_restrictions)(void) OPENTTD_INDUSTRY_NOEXCEPT OPENTTD_SERVICE_DEFAULT(ignore_restrictions);
-	bool (*local_company)(void) OPENTTD_INDUSTRY_NOEXCEPT OPENTTD_SERVICE_DEFAULT(local_company);
-} OpenTTDIndustryTransactionServices;
 #ifdef __cplusplus
 }
 #endif

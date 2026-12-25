@@ -10,6 +10,7 @@
 //! and holds no reference across a call. A command's text is a span of the caller's encoded
 //! string, readable for the call.
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::company_func::current_company;
 use crate::company_type::{CompanyID, Owner};
 use crate::goal_base::{GOAL_POOL, Goal, GoalRef};
 use crate::goal_type::{
@@ -119,11 +120,6 @@ crate::abi::shared_records! {
         /// Id of the referenced object (`LinkTargetID`)
         pub link_target: u32,
     }
-}
-
-/// `_current_company`.
-fn current_company(s: &Services) -> CompanyID {
-    CompanyID::from_base((s.shared.current_company)())
 }
 
 /// `_local_company`.
@@ -250,7 +246,7 @@ pub(crate) fn cmd_create_goal(
         return (false, GoalID::Invalid);
     }
 
-    if current_company(s) != Owner::OWNER_DEITY {
+    if current_company() != Owner::OWNER_DEITY {
         return (false, GoalID::Invalid);
     }
     if text.size == 0 {
@@ -296,9 +292,9 @@ pub(crate) struct CmdRemoveGoal {
 }
 
 /// `CmdRemoveGoal`: remove a goal.
-pub(crate) fn cmd_remove_goal(s: &Services, flags: DoCommandFlags, cmd: CmdRemoveGoal) -> bool {
+pub(crate) fn cmd_remove_goal(flags: DoCommandFlags, cmd: CmdRemoveGoal) -> bool {
     let CmdRemoveGoal { goal } = cmd;
-    if current_company(s) != Owner::OWNER_DEITY {
+    if current_company() != Owner::OWNER_DEITY {
         return false;
     }
     let Some(g) = GoalRef::get_if_valid(goal) else {
@@ -341,7 +337,7 @@ pub(crate) fn cmd_set_goal_destination(
     cmd: CmdSetGoalDestination,
 ) -> bool {
     let CmdSetGoalDestination { goal, r#type, dest } = cmd;
-    if current_company(s) != Owner::OWNER_DEITY {
+    if current_company() != Owner::OWNER_DEITY {
         return false;
     }
     let Some(g) = GoalRef::get_if_valid(goal) else {
@@ -369,9 +365,9 @@ pub(crate) struct CmdSetGoalText<T = ByteSpan> {
 }
 
 /// `CmdSetGoalText`: update goal text of a goal.
-pub(crate) fn cmd_set_goal_text(s: &Services, flags: DoCommandFlags, cmd: CmdSetGoalText) -> bool {
+pub(crate) fn cmd_set_goal_text(flags: DoCommandFlags, cmd: CmdSetGoalText) -> bool {
     let CmdSetGoalText { goal, text } = cmd;
-    if current_company(s) != Owner::OWNER_DEITY {
+    if current_company() != Owner::OWNER_DEITY {
         return false;
     }
     let Some(g) = GoalRef::get_if_valid(goal) else {
@@ -400,13 +396,9 @@ pub(crate) struct CmdSetGoalProgress<T = ByteSpan> {
 }
 
 /// `CmdSetGoalProgress`: update progress text of a goal.
-pub(crate) fn cmd_set_goal_progress(
-    s: &Services,
-    flags: DoCommandFlags,
-    cmd: CmdSetGoalProgress,
-) -> bool {
+pub(crate) fn cmd_set_goal_progress(flags: DoCommandFlags, cmd: CmdSetGoalProgress) -> bool {
     let CmdSetGoalProgress { goal, text } = cmd;
-    if current_company(s) != Owner::OWNER_DEITY {
+    if current_company() != Owner::OWNER_DEITY {
         return false;
     }
     let Some(g) = GoalRef::get_if_valid(goal) else {
@@ -432,13 +424,9 @@ pub(crate) struct CmdSetGoalCompleted {
 }
 
 /// `CmdSetGoalCompleted`: update completed state of a goal.
-pub(crate) fn cmd_set_goal_completed(
-    s: &Services,
-    flags: DoCommandFlags,
-    cmd: CmdSetGoalCompleted,
-) -> bool {
+pub(crate) fn cmd_set_goal_completed(flags: DoCommandFlags, cmd: CmdSetGoalCompleted) -> bool {
     let CmdSetGoalCompleted { goal, completed } = cmd;
-    if current_company(s) != Owner::OWNER_DEITY {
+    if current_company() != Owner::OWNER_DEITY {
         return false;
     }
     let Some(g) = GoalRef::get_if_valid(goal) else {
@@ -485,7 +473,7 @@ pub(crate) fn cmd_goal_question(s: &Services, flags: DoCommandFlags, cmd: CmdGoa
 
     button_mask &= (1_u32 << GOAL_QUESTION_BUTTON_COUNT) - 1;
 
-    if current_company(s) != Owner::OWNER_DEITY {
+    if current_company() != Owner::OWNER_DEITY {
         return false;
     }
     if text.size == 0 {
@@ -553,7 +541,7 @@ pub(crate) fn cmd_goal_question_answer(
         return false;
     }
 
-    if current_company(s) == Owner::OWNER_DEITY {
+    if current_company() == Owner::OWNER_DEITY {
         /* It has been requested to close this specific question on all clients */
         if flags.test(DoCommandFlag::Execute) {
             close_window_by_id(
@@ -566,7 +554,7 @@ pub(crate) fn cmd_goal_question_answer(
         return true;
     }
 
-    if (s.company.finance.networking)() && local_company(s) == current_company(s) {
+    if (s.company.finance.networking)() && local_company(s) == current_company() {
         /* Somebody in the same company answered the question. Close the window */
         if flags.test(DoCommandFlag::Execute) {
             close_window_by_id(
@@ -584,7 +572,7 @@ pub(crate) fn cmd_goal_question_answer(
     if flags.test(DoCommandFlag::Execute) {
         crate::game::new_event(&ScriptEvent::goal_question_answer(
             uniqueid,
-            current_company(s),
+            current_company(),
             QuestionButton::from_underlying(1 << button),
         ));
     }
@@ -725,7 +713,7 @@ pub(crate) fn cmd_create_story_page(
         return (false, StoryPageID::Invalid);
     }
 
-    if current_company(s) != Owner::OWNER_DEITY {
+    if current_company() != Owner::OWNER_DEITY {
         return (false, StoryPageID::Invalid);
     }
     if company != CompanyID::Invalid && !company_is_valid_id(s, company) {
@@ -792,7 +780,7 @@ pub(crate) fn cmd_create_story_page_element(
         return (false, StoryPageElementID::Invalid);
     }
 
-    if current_company(s) != Owner::OWNER_DEITY {
+    if current_company() != Owner::OWNER_DEITY {
         return (false, StoryPageElementID::Invalid);
     }
     if StoryPageRef::get_if_valid(u32::from(page_id.base())).is_none() {
@@ -858,7 +846,7 @@ pub(crate) fn cmd_update_story_page_element(
         reference,
         text,
     } = cmd;
-    if current_company(s) != Owner::OWNER_DEITY {
+    if current_company() != Owner::OWNER_DEITY {
         return false;
     }
     let Some(pe) = StoryPageElementRef::get_if_valid(page_element_id) else {
@@ -894,13 +882,9 @@ pub(crate) struct CmdSetStoryPageTitle<T = ByteSpan> {
 }
 
 /// `CmdSetStoryPageTitle`: update title of a story page.
-pub(crate) fn cmd_set_story_page_title(
-    s: &Services,
-    flags: DoCommandFlags,
-    cmd: CmdSetStoryPageTitle,
-) -> bool {
+pub(crate) fn cmd_set_story_page_title(flags: DoCommandFlags, cmd: CmdSetStoryPageTitle) -> bool {
     let CmdSetStoryPageTitle { page_id, text } = cmd;
-    if current_company(s) != Owner::OWNER_DEITY {
+    if current_company() != Owner::OWNER_DEITY {
         return false;
     }
     let Some(p) = StoryPageRef::get_if_valid(u32::from(page_id.base())) else {
@@ -930,13 +914,9 @@ pub(crate) struct CmdSetStoryPageDate {
 }
 
 /// `CmdSetStoryPageDate`: update date of a story page.
-pub(crate) fn cmd_set_story_page_date(
-    s: &Services,
-    flags: DoCommandFlags,
-    cmd: CmdSetStoryPageDate,
-) -> bool {
+pub(crate) fn cmd_set_story_page_date(flags: DoCommandFlags, cmd: CmdSetStoryPageDate) -> bool {
     let CmdSetStoryPageDate { page_id, date } = cmd;
-    if current_company(s) != Owner::OWNER_DEITY {
+    if current_company() != Owner::OWNER_DEITY {
         return false;
     }
     let Some(p) = StoryPageRef::get_if_valid(u32::from(page_id.base())) else {
@@ -971,7 +951,7 @@ pub(crate) fn cmd_show_story_page(
     cmd: CmdShowStoryPage,
 ) -> bool {
     let CmdShowStoryPage { page_id } = cmd;
-    if current_company(s) != Owner::OWNER_DEITY {
+    if current_company() != Owner::OWNER_DEITY {
         return false;
     }
     let Some(g) = StoryPageRef::get_if_valid(u32::from(page_id.base())) else {
@@ -998,13 +978,9 @@ pub(crate) struct CmdRemoveStoryPage {
 }
 
 /// `CmdRemoveStoryPage`: remove a story page and associated story page elements.
-pub(crate) fn cmd_remove_story_page(
-    s: &Services,
-    flags: DoCommandFlags,
-    cmd: CmdRemoveStoryPage,
-) -> bool {
+pub(crate) fn cmd_remove_story_page(flags: DoCommandFlags, cmd: CmdRemoveStoryPage) -> bool {
     let CmdRemoveStoryPage { page_id } = cmd;
-    if current_company(s) != Owner::OWNER_DEITY {
+    if current_company() != Owner::OWNER_DEITY {
         return false;
     }
     let Some(p) = StoryPageRef::get_if_valid(u32::from(page_id.base())) else {
@@ -1038,12 +1014,11 @@ pub(crate) struct CmdRemoveStoryPageElement {
 
 /// `CmdRemoveStoryPageElement`: remove a story page element.
 pub(crate) fn cmd_remove_story_page_element(
-    s: &Services,
     flags: DoCommandFlags,
     cmd: CmdRemoveStoryPageElement,
 ) -> bool {
     let CmdRemoveStoryPageElement { page_element_id } = cmd;
-    if current_company(s) != Owner::OWNER_DEITY {
+    if current_company() != Owner::OWNER_DEITY {
         return false;
     }
     let Some(pe) = StoryPageElementRef::get_if_valid(page_element_id) else {
@@ -1094,7 +1069,7 @@ pub(crate) fn cmd_story_page_button(
     /* Check the player belongs to the company that owns the page. */
     let sp = StoryPageRef::get(pe.page());
     let sp_company = sp.company();
-    if sp_company != CompanyID::Invalid && sp_company != current_company(s) {
+    if sp_company != CompanyID::Invalid && sp_company != current_company() {
         return false;
     }
 
@@ -1103,7 +1078,7 @@ pub(crate) fn cmd_story_page_button(
             /* No validation required */
             if flags.test(DoCommandFlag::Execute) {
                 crate::game::new_event(&ScriptEvent::story_page_button_click(
-                    current_company(s),
+                    current_company(),
                     pe.page(),
                     page_element_id,
                 ));
@@ -1115,7 +1090,7 @@ pub(crate) fn cmd_story_page_button(
             }
             if flags.test(DoCommandFlag::Execute) {
                 crate::game::new_event(&ScriptEvent::story_page_tile_select(
-                    current_company(s),
+                    current_company(),
                     pe.page(),
                     page_element_id,
                     tile,
@@ -1128,7 +1103,7 @@ pub(crate) fn cmd_story_page_button(
             }
             if flags.test(DoCommandFlag::Execute) {
                 crate::game::new_event(&ScriptEvent::story_page_vehicle_select(
-                    current_company(s),
+                    current_company(),
                     pe.page(),
                     page_element_id,
                     reference,
@@ -1180,7 +1155,7 @@ pub(crate) fn cmd_create_league_table(
         header,
         footer,
     } = cmd;
-    if current_company(s) != Owner::OWNER_DEITY {
+    if current_company() != Owner::OWNER_DEITY {
         return (false, LeagueTableID::Invalid);
     }
     if !LEAGUE_TABLE_POOL.can_allocate(1) {
@@ -1222,7 +1197,7 @@ pub(crate) fn cmd_create_league_table_element(
         link_type,
         link_target,
     } = cmd;
-    if current_company(s) != Owner::OWNER_DEITY {
+    if current_company() != Owner::OWNER_DEITY {
         return (false, LeagueTableElementID::Invalid);
     }
     if !LEAGUE_TABLE_ELEMENT_POOL.can_allocate(1) {
@@ -1291,7 +1266,7 @@ pub(crate) fn cmd_update_league_table_element_data(
         link_type,
         link_target,
     } = cmd;
-    if current_company(s) != Owner::OWNER_DEITY {
+    if current_company() != Owner::OWNER_DEITY {
         return false;
     }
     let Some(lte) = LeagueTableElementRef::get_if_valid(element) else {
@@ -1335,7 +1310,6 @@ pub(crate) struct CmdUpdateLeagueTableElementScore<T = ByteSpan> {
 
 /// `CmdUpdateLeagueTableElementScore`: update the score of a league table element.
 pub(crate) fn cmd_update_league_table_element_score(
-    s: &Services,
     flags: DoCommandFlags,
     cmd: CmdUpdateLeagueTableElementScore,
 ) -> bool {
@@ -1344,7 +1318,7 @@ pub(crate) fn cmd_update_league_table_element_score(
         rating,
         score,
     } = cmd;
-    if current_company(s) != Owner::OWNER_DEITY {
+    if current_company() != Owner::OWNER_DEITY {
         return false;
     }
     let Some(lte) = LeagueTableElementRef::get_if_valid(element) else {
@@ -1373,12 +1347,11 @@ pub(crate) struct CmdRemoveLeagueTableElement {
 
 /// `CmdRemoveLeagueTableElement`: remove a league table element.
 pub(crate) fn cmd_remove_league_table_element(
-    s: &Services,
     flags: DoCommandFlags,
     cmd: CmdRemoveLeagueTableElement,
 ) -> bool {
     let CmdRemoveLeagueTableElement { element } = cmd;
-    if current_company(s) != Owner::OWNER_DEITY {
+    if current_company() != Owner::OWNER_DEITY {
         return false;
     }
     let Some(lte) = LeagueTableElementRef::get_if_valid(element) else {
@@ -1430,9 +1403,8 @@ pub extern "C" fn openttd_rust_create_goal_abi(
 /// `CmdRemoveGoal`.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_remove_goal_abi(s: &Services, flags: u16, goal: GoalID) -> u8 {
+pub extern "C" fn openttd_rust_remove_goal_abi(flags: u16, goal: GoalID) -> u8 {
     u8::from(cmd_remove_goal(
-        s,
         DoCommandFlags::from_base(flags),
         CmdRemoveGoal { goal },
     ))
@@ -1459,45 +1431,33 @@ pub extern "C" fn openttd_rust_set_goal_destination_abi(
 /// `CmdSetGoalText`.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_set_goal_text_abi(
-    s: &Services,
-    flags: u16,
-    goal: GoalID,
-    text: ByteSpan,
-) -> u8 {
+pub extern "C" fn openttd_rust_set_goal_text_abi(flags: u16, goal: GoalID, text: ByteSpan) -> u8 {
     let cmd = CmdSetGoalText { goal, text };
-    u8::from(cmd_set_goal_text(s, DoCommandFlags::from_base(flags), cmd))
+    u8::from(cmd_set_goal_text(DoCommandFlags::from_base(flags), cmd))
 }
 
 /// `CmdSetGoalProgress`.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol")]
 pub extern "C" fn openttd_rust_set_goal_progress_abi(
-    s: &Services,
     flags: u16,
     goal: GoalID,
     text: ByteSpan,
 ) -> u8 {
     let cmd = CmdSetGoalProgress { goal, text };
-    u8::from(cmd_set_goal_progress(
-        s,
-        DoCommandFlags::from_base(flags),
-        cmd,
-    ))
+    u8::from(cmd_set_goal_progress(DoCommandFlags::from_base(flags), cmd))
 }
 
 /// `CmdSetGoalCompleted`.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol")]
 pub extern "C" fn openttd_rust_set_goal_completed_abi(
-    s: &Services,
     flags: u16,
     goal: GoalID,
     completed: bool,
 ) -> u8 {
     let cmd = CmdSetGoalCompleted { goal, completed };
     u8::from(cmd_set_goal_completed(
-        s,
         DoCommandFlags::from_base(flags),
         cmd,
     ))
@@ -1598,14 +1558,12 @@ pub extern "C" fn openttd_rust_update_story_page_element_abi(
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol")]
 pub extern "C" fn openttd_rust_set_story_page_title_abi(
-    s: &Services,
     flags: u16,
     page_id: StoryPageID,
     text: ByteSpan,
 ) -> u8 {
     let cmd = CmdSetStoryPageTitle { page_id, text };
     u8::from(cmd_set_story_page_title(
-        s,
         DoCommandFlags::from_base(flags),
         cmd,
     ))
@@ -1615,14 +1573,12 @@ pub extern "C" fn openttd_rust_set_story_page_title_abi(
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol")]
 pub extern "C" fn openttd_rust_set_story_page_date_abi(
-    s: &Services,
     flags: u16,
     page_id: StoryPageID,
     date: CalendarDate,
 ) -> u8 {
     let cmd = CmdSetStoryPageDate { page_id, date };
     u8::from(cmd_set_story_page_date(
-        s,
         DoCommandFlags::from_base(flags),
         cmd,
     ))
@@ -1646,13 +1602,8 @@ pub extern "C" fn openttd_rust_show_story_page_abi(
 /// `CmdRemoveStoryPage`.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_remove_story_page_abi(
-    s: &Services,
-    flags: u16,
-    page_id: StoryPageID,
-) -> u8 {
+pub extern "C" fn openttd_rust_remove_story_page_abi(flags: u16, page_id: StoryPageID) -> u8 {
     u8::from(cmd_remove_story_page(
-        s,
         DoCommandFlags::from_base(flags),
         CmdRemoveStoryPage { page_id },
     ))
@@ -1662,12 +1613,10 @@ pub extern "C" fn openttd_rust_remove_story_page_abi(
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol")]
 pub extern "C" fn openttd_rust_remove_story_page_element_abi(
-    s: &Services,
     flags: u16,
     page_element_id: StoryPageElementID,
 ) -> u8 {
     u8::from(cmd_remove_story_page_element(
-        s,
         DoCommandFlags::from_base(flags),
         CmdRemoveStoryPageElement { page_element_id },
     ))
@@ -1767,7 +1716,6 @@ pub extern "C" fn openttd_rust_update_league_table_element_data_abi(
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol")]
 pub extern "C" fn openttd_rust_update_league_table_element_score_abi(
-    s: &Services,
     flags: u16,
     element: LeagueTableElementID,
     rating: i64,
@@ -1779,7 +1727,6 @@ pub extern "C" fn openttd_rust_update_league_table_element_score_abi(
         score,
     };
     u8::from(cmd_update_league_table_element_score(
-        s,
         DoCommandFlags::from_base(flags),
         cmd,
     ))
@@ -1789,12 +1736,10 @@ pub extern "C" fn openttd_rust_update_league_table_element_score_abi(
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol")]
 pub extern "C" fn openttd_rust_remove_league_table_element_abi(
-    s: &Services,
     flags: u16,
     element: LeagueTableElementID,
 ) -> u8 {
     u8::from(cmd_remove_league_table_element(
-        s,
         DoCommandFlags::from_base(flags),
         CmdRemoveLeagueTableElement { element },
     ))

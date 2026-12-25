@@ -22,6 +22,7 @@ use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
 use crate::random_func;
 use crate::services_assert::native_assert;
 use crate::tile_type::TileIndex;
+use crate::timer_game_tick::tick_counter;
 
 /// The animation frame get/set helper of an `AnimationBase` (`Tframehelper`).
 pub trait AnimationFrameHelper<Tobj> {
@@ -150,7 +151,7 @@ pub trait AnimationBase {
         // The property's raw speeds of 64 and more reach the shift: the wrapping shift is the
         // pinned Linux build's masking of the count, and the C++ expression is undefined there.
         // Other targets remain unproved (#156).
-        if !(shared.tick_counter)().is_multiple_of(1_u64.wrapping_shl(u32::from(animation_speed))) {
+        if !tick_counter().is_multiple_of(1_u64.wrapping_shl(u32::from(animation_speed))) {
             return;
         }
 

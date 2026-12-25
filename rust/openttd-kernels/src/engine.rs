@@ -25,6 +25,7 @@ mod tests;
 
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
+use crate::company_func::current_company;
 use crate::company_type::{CompanyID, CompanyMask, MAX_COMPANIES};
 use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::engine_capabilities::{
@@ -902,7 +903,7 @@ fn cmd_set_vehicle_visibility(
     cmd: CmdSetVehicleVisibility,
 ) {
     let CmdSetVehicleVisibility { engine_id, hide } = cmd;
-    let current_company = CompanyID::from_base((s.shared().current_company)());
+    let current_company = current_company();
     let Some(e) = get_if_valid(s.capabilities, engine_id) else {
         return crate::command_func::cmd_error(out);
     };
@@ -943,7 +944,7 @@ fn cmd_want_engine_preview(
     cmd: CmdWantEnginePreview,
 ) {
     let CmdWantEnginePreview { engine_id } = cmd;
-    let current_company = CompanyID::from_base((s.shared().current_company)());
+    let current_company = current_company();
     let Some(e) = get_if_valid(s.capabilities, engine_id) else {
         return crate::command_func::cmd_error(out);
     };
@@ -983,7 +984,7 @@ fn cmd_engine_ctrl(s: &Services, out: Cost<'_>, flags: DoCommandFlags, cmd: CmdE
         company_id,
         allow,
     } = cmd;
-    if CompanyID::from_base((s.shared().current_company)()) != CompanyID::OWNER_DEITY {
+    if current_company() != CompanyID::OWNER_DEITY {
         return crate::command_func::cmd_error(out);
     }
 

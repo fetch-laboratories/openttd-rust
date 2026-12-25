@@ -17,6 +17,7 @@ use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
 use crate::company_base::CompanyInfrastructure;
+use crate::company_func::current_company;
 use crate::company_type::{CompanyID, Owner};
 use crate::depot_base::{DEPOT_POOL, DepotRef};
 use crate::direction_func::{is_valid_axis, reverse_diag_dir};
@@ -236,10 +237,6 @@ impl<'a> Ctx<'a> {
     fn flood(&self) -> Flood<'_> {
         Flood::new(&self.world, self.water)
     }
-    /// `_current_company`.
-    fn current_company(&self) -> CompanyID {
-        CompanyID::from_base((self.shared.current_company)())
-    }
     /// `Company::IsValidID(c)`.
     fn company_is_valid_id(&self, c: CompanyID) -> bool {
         crate::company_base::is_valid_id(self.shared, c)
@@ -380,7 +377,7 @@ impl<'a> Ctx<'a> {
 
         if flags.test(DoCommandFlag::Execute) {
             let depot = DepotRef::allocate(self.shared, tile);
-            let current_company = self.current_company();
+            let current_company = current_company();
 
             let mut new_water_infra = 2 * LOCK_DEPOT_TILE_FACTOR;
             /* Update infrastructure counts after the tile clears earlier.
@@ -596,7 +593,7 @@ impl<'a> Ctx<'a> {
 
         if flags.test(DoCommandFlag::Execute) {
             /* Update company infrastructure counts. */
-            if let Some(c) = self.company_get_if_valid(self.current_company()) {
+            if let Some(c) = self.company_get_if_valid(current_company()) {
                 let infrastructure = c.infrastructure();
                 /* Counts for the water. */
                 if !world.is_water_tile(tile - delta) {
@@ -607,17 +604,10 @@ impl<'a> Ctx<'a> {
                 }
                 /* Count for the lock itself. */
                 Self::add_water(infrastructure, 3 * LOCK_DEPOT_TILE_FACTOR); // Lock is three tiles.
-                self.dirty_company_infrastructure_windows(self.current_company());
+                self.dirty_company_infrastructure_windows(current_company());
             }
 
-            world.make_lock(
-                tile,
-                self.current_company(),
-                dir,
-                wc_lower,
-                wc_upper,
-                wc_middle,
-            );
+            world.make_lock(tile, current_company(), dir, wc_lower, wc_upper, wc_middle);
             self.check_for_docking_tile(tile - delta);
             self.check_for_docking_tile(tile + delta);
             self.mark_tile_dirty_by_tile(tile);
@@ -776,7 +766,7 @@ impl<'a> Ctx<'a> {
                 if water
                     && world.is_canal(current_tile)
                     && !Self::game_mode_editor()
-                    && (world.is_tile_owner(current_tile, self.current_company())
+                    && (world.is_tile_owner(current_tile, current_company())
                         || world.is_tile_owner(current_tile, Owner::OWNER_NONE))
                 {
                     w::hit(w::WATER_CMD_SKIP);
@@ -826,13 +816,13 @@ impl<'a> Ctx<'a> {
                         _ => {
                             self.world.make_canal(
                                 current_tile,
-                                self.current_company(),
+                                current_company(),
                                 random_func::random() as u8,
                                 || self.freeform_edges(),
                             );
-                            if self.company_is_valid_id(self.current_company()) {
-                                self.add_water_infrastructure(self.current_company(), 1);
-                                self.dirty_company_infrastructure_windows(self.current_company());
+                            if self.company_is_valid_id(current_company()) {
+                                self.add_water_infrastructure(current_company(), 1);
+                                self.dirty_company_infrastructure_windows(current_company());
                             }
                         }
                     }
@@ -950,7 +940,7 @@ impl<'a> Ctx<'a> {
                 if flags.test(DoCommandFlag::Auto) {
                     return cost.error(STR_ERROR_BUILDING_MUST_BE_DEMOLISHED);
                 }
-                if self.current_company() == Owner::OWNER_WATER {
+                if current_company() == Owner::OWNER_WATER {
                     return cmd_error(cost);
                 }
                 /* move to the middle tile.. */

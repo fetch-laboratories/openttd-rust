@@ -19,8 +19,6 @@ crate::abi::service_table! {
     "OpenTTDTypeAvailabilityServices" ["type_availability"] => pub struct Services {
         /// The engine table: the engine pool's lookups and `Engine::Iterate`.
         pub capabilities: *const crate::engine_capabilities::Services,
-        /// The environment table, for `_game_mode == GM_EDITOR`.
-        pub environment: *const crate::services::EnvironmentServices,
         /// The company identity table, for `Company::Get` and `Company::GetIfValid`.
         pub identity: *const crate::company_identity::Services,
         /// The shared table.
@@ -40,12 +38,6 @@ pub fn services(shared: &Shared) -> &Services {
 
 #[allow(unsafe_code, reason = "borrows of the process-lifetime tables")]
 impl Services {
-    /// The environment table.
-    pub(crate) fn environment(&self) -> &crate::services::EnvironmentServices {
-        // SAFETY: C++ fills the field with the process-lifetime environment table.
-        unsafe { &*self.environment }
-    }
-
     /// The engine table.
     pub(crate) fn capabilities(&self) -> &crate::engine_capabilities::Services {
         // SAFETY: C++ fills the field with the process-lifetime engine table.

@@ -117,7 +117,7 @@ CommandCost CmdUpdateStoryPageElement(DoCommandFlags flags, TileIndex tile, Stor
  */
 CommandCost CmdSetStoryPageTitle(DoCommandFlags flags, StoryPageID page_id, const EncodedString &text)
 {
-	return openttd_rust_set_story_page_title(&GetRustObjectivesServices(), flags.base(), page_id.base(), RustEncodedSpan(text)) ? CommandCost() : CMD_ERROR;
+	return openttd_rust_set_story_page_title(flags.base(), page_id.base(), RustEncodedSpan(text)) ? CommandCost() : CMD_ERROR;
 }
 
 /**
@@ -129,7 +129,7 @@ CommandCost CmdSetStoryPageTitle(DoCommandFlags flags, StoryPageID page_id, cons
  */
 CommandCost CmdSetStoryPageDate(DoCommandFlags flags, StoryPageID page_id, TimerGameCalendar::Date date)
 {
-	return openttd_rust_set_story_page_date(&GetRustObjectivesServices(), flags.base(), page_id.base(), date.base()) ? CommandCost() : CMD_ERROR;
+	return openttd_rust_set_story_page_date(flags.base(), page_id.base(), date.base()) ? CommandCost() : CMD_ERROR;
 }
 
 /**
@@ -151,7 +151,7 @@ CommandCost CmdShowStoryPage(DoCommandFlags flags, StoryPageID page_id)
  */
 CommandCost CmdRemoveStoryPage(DoCommandFlags flags, StoryPageID page_id)
 {
-	return openttd_rust_remove_story_page(&GetRustObjectivesServices(), flags.base(), page_id.base()) ? CommandCost() : CMD_ERROR;
+	return openttd_rust_remove_story_page(flags.base(), page_id.base()) ? CommandCost() : CMD_ERROR;
 }
 
 /**
@@ -162,7 +162,7 @@ CommandCost CmdRemoveStoryPage(DoCommandFlags flags, StoryPageID page_id)
  */
 CommandCost CmdRemoveStoryPageElement(DoCommandFlags flags, StoryPageElementID page_element_id)
 {
-	return openttd_rust_remove_story_page_element(&GetRustObjectivesServices(), flags.base(), page_element_id.base()) ? CommandCost() : CMD_ERROR;
+	return openttd_rust_remove_story_page_element(flags.base(), page_element_id.base()) ? CommandCost() : CMD_ERROR;
 }
 
 /**

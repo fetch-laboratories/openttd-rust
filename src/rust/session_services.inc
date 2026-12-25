@@ -92,8 +92,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.vehicle_calendar_tables = []() noexcept { return RustVehicleSchedulerTables(); },
 		.window_tick = []() noexcept { CallWindowGameTickEvent(); },
 
-		.company_begin = [](OpenTTDSessionFrame *f) noexcept { f->company.emplace(_current_company, OWNER_NONE); },
-		.company_restore = [](OpenTTDSessionFrame *f) noexcept { f->company->Restore(); },
 		.console_exception = [](OpenTTDSessionFrame *f) noexcept { return reinterpret_cast<OpenTTDConsoleException *>(&f->exception); },
 		.desync_save = [](OpenTTDSessionFrame *f) noexcept { return SessionException(f, RustSaveDesyncGame); },
 		.failed = [](OpenTTDSessionFrame *f) noexcept { return f->exception != nullptr; },

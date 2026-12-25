@@ -7,6 +7,7 @@
 
 //! Functions related to autoslope (`autoslope.h`), including `AutoslopeEnabled`
 //! (`autoslope_enabled`).
+use crate::company_func::current_company;
 use crate::depot_func::can_build_depot_by_tileh;
 use crate::direction_func::{axis_to_diag_dir, reverse_diag_dir};
 use crate::direction_type::{Axis, DiagDirection};
@@ -63,7 +64,7 @@ pub(crate) fn autoslope_enabled(shared: &crate::services::Services) -> bool {
     if !shared.settings().autoslope() {
         return false;
     }
-    let current = crate::company_type::CompanyID::from_base((shared.current_company)());
+    let current = current_company();
     current < crate::company_type::MAX_COMPANIES
         || (current == crate::company_type::Owner::OWNER_NONE
             && crate::session::game_mode() == crate::openttd::GameMode::GM_EDITOR)

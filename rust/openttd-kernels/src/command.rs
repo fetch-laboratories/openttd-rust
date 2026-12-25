@@ -17,6 +17,7 @@ use crate::command_type::{
     DoCommandFlags,
 };
 use crate::company::{check_company_has_money, is_local_company, subtract_money_from_company_cost};
+use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, Owner};
 use crate::game_state::GameState;
 use crate::newgrf_storage::{PersistentStorageMode, switch_mode};
@@ -179,7 +180,7 @@ pub(crate) fn internal_do_after(
     } else {
         /* If top-level, subtract the money. */
         if res.succeeded() && top_level && !flags.test(DoCommandFlag::Bankrupt) {
-            subtract_money_from_company_cost(s.shared, s.finance, res);
+            subtract_money_from_company_cost(s.finance, res);
         }
     }
 }
@@ -349,22 +350,22 @@ fn command_pause_level(shared: &crate::services::Services) -> CommandPauseLevel 
 
 impl CompanyBackup {
     /// `Backup(T &original)`: backup variable.
-    fn new(s: &CommandServices) -> Self {
+    fn new() -> Self {
         Self {
-            original_value: CompanyID::from_base((s.shared.current_company)()),
+            original_value: current_company(),
             valid: 1,
         }
     }
     /// `Change`: change the value of the variable. While this does not touch the backup at
     /// all, it ensures that the variable is only modified while backupped.
-    fn change(&self, s: &CommandServices, new_value: CompanyID) {
+    fn change(&self, new_value: CompanyID) {
         native_assert!(self.valid != 0);
-        (s.finance.set_current_company)(new_value.base());
+        set_current_company(new_value);
     }
     /// `Revert`: revert the variable to its original value, but do not mark it as restored.
-    fn revert(&self, s: &CommandServices) {
+    fn revert(&self) {
         native_assert!(self.valid != 0);
-        (s.finance.set_current_company)(self.original_value.base());
+        set_current_company(self.original_value);
     }
     /// `Trash`: trash the backup. The variable shall not be restored anymore.
     fn trash(&mut self) {
@@ -372,24 +373,24 @@ impl CompanyBackup {
         self.valid = 0;
     }
     /// `Restore`: restore the variable.
-    fn restore(&mut self, s: &CommandServices) {
-        self.revert(s);
+    fn restore(&mut self) {
+        self.revert();
         self.trash();
     }
     /// `Verify`: check whether the variable is currently equals the backup.
-    fn verify(&self, s: &CommandServices) -> bool {
+    fn verify(&self) -> bool {
         native_assert!(self.valid != 0);
-        self.original_value == CompanyID::from_base((s.shared.current_company)())
+        self.original_value == current_company()
     }
 }
 
 /// The spectator rule of `InternalExecuteValidateTestAndPrepExec` and
 /// `InternalExecuteProcessResult`: "Make sure we're not messing things up here."
-fn company_unchanged(s: &CommandServices, execution: &Execution) -> bool {
+fn company_unchanged(execution: &Execution) -> bool {
     if execution.cmd_flags.any(server_or_spectator()) {
-        CompanyID::from_base((s.shared.current_company)()) == CompanyID::COMPANY_SPECTATOR
+        current_company() == CompanyID::COMPANY_SPECTATOR
     } else {
-        execution.cur_company.verify(s)
+        execution.cur_company.verify()
     }
 }
 
@@ -408,7 +409,7 @@ fn internal_execute_prep_test(s: &CommandServices, execution: &Execution) -> boo
     /* If the company isn't valid it may only do server command or start a new company!
      * The server will ditch any server commands a client sends to it, so effectively
      * this guards the server from executing functions for an invalid company. */
-    let current_company = CompanyID::from_base((s.shared.current_company)());
+    let current_company = current_company();
     if crate::session::game_mode() == GameMode::GM_NORMAL
         && !exec_as_spectator
         && !crate::company_base::is_valid_id(s.shared, current_company)
@@ -418,9 +419,7 @@ fn internal_execute_prep_test(s: &CommandServices, execution: &Execution) -> boo
     }
 
     if exec_as_spectator {
-        execution
-            .cur_company
-            .change(s, CompanyID::COMPANY_SPECTATOR);
+        execution.cur_company.change(CompanyID::COMPANY_SPECTATOR);
     }
 
     /* Enter test mode. */
@@ -445,7 +444,7 @@ fn internal_execute_validate_test_and_prep_exec(
     crate::town::set_town_rating_test_mode(s.shared, false);
 
     /* Make sure we're not messing things up here. */
-    native_assert!(company_unchanged(s, execution));
+    native_assert!(company_unchanged(execution));
 
     /* If the command fails, we're doing an estimate
      * or the player does not have enough money
@@ -503,11 +502,11 @@ fn internal_execute_process_result(
         /* We are a new company                  -> Switch to new local company.
          * We were closed down                   -> Switch to spectator
          * Some other company opened/closed down -> The outside function will switch back */
-        (s.finance.set_current_company)((s.shared.local_company)());
+        set_current_company(CompanyID::from_base((s.shared.local_company)()));
     } else {
         /* Make sure nothing bad happened, like changing the current company. */
-        native_assert!(company_unchanged(s, execution));
-        execution.cur_company.restore(s);
+        native_assert!(company_unchanged(execution));
+        execution.cur_company.restore();
     }
 
     /* If the test and execution can differ we have to check the
@@ -543,13 +542,13 @@ fn internal_execute_process_result(
     if execution.tile != 0 {
         // SAFETY: The getter returns the process-lifetime company table.
         let identity = unsafe { &*(s.company)() }.identity;
-        let current = CompanyID::from_base((s.shared.current_company)());
+        let current = current_company();
         if let Some(c) = crate::company::CompanyRef::get_if_valid(identity, current) {
             c.set_last_build_coordinate(execution.tile);
         }
     }
 
-    subtract_money_from_company_cost(s.shared, s.finance, res_exec);
+    subtract_money_from_company_cost(s.finance, res_exec);
 
     /* Record if there was a command issues during pause; ignore pause/other setting related changes. */
     let mut pause_mode = crate::session::pause_mode();
@@ -600,7 +599,7 @@ pub extern "C" fn openttd_rust_command_prepare(
     s: &CommandServices,
     execution: &mut Execution,
 ) -> u8 {
-    execution.cur_company = CompanyBackup::new(s);
+    execution.cur_company = CompanyBackup::new();
     if !internal_execute_prep_test(s, execution) {
         execution.cur_company.trash();
         return 0;
@@ -639,8 +638,8 @@ pub unsafe extern "C" fn openttd_rust_command_tested(
 /// scope ends unrestored.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code)] // The native export over the template's record.
-pub extern "C" fn openttd_rust_command_restore(s: &CommandServices, execution: &mut Execution) {
-    execution.cur_company.restore(s);
+pub extern "C" fn openttd_rust_command_restore(execution: &mut Execution) {
+    execution.cur_company.restore();
 }
 
 /// [`internal_execute_process_result`] for a native template, on the execution result in
@@ -842,7 +841,7 @@ pub(crate) fn log_command_execution(
             .base()
             .cast_unsigned(),
         crate::timer_game_common::economy_date_fract(),
-        (s.shared.current_company)(),
+        current_company().base(),
         cmd.to_underlying(),
         err_message.base(),
         crate::debug::Bytes(&crate::byte_strings::array_as_hex(args)),
@@ -1053,7 +1052,7 @@ fn execute<C: PostedCommand>(
     }
 
     let mut execution = Execution {
-        cur_company: CompanyBackup::new(s),
+        cur_company: CompanyBackup::new(),
         cmd: C::CMD,
         cmd_flags,
         tile,
@@ -1079,7 +1078,7 @@ fn execute<C: PostedCommand>(
         if desync_log {
             log_command_execution(s, C::CMD, err_message, &posting.args.pack(), true);
         }
-        execution.cur_company.restore(s);
+        execution.cur_company.restore();
         return;
     }
 
@@ -1092,14 +1091,14 @@ fn execute<C: PostedCommand>(
             C::CMD,
             err_message,
             std::ptr::null(),
-            CompanyID::from_base((s.shared.current_company)()),
+            current_company(),
             ByteSpan {
                 data: args.as_ptr(),
                 size: args.len(),
             },
         );
         drop(args);
-        execution.cur_company.restore(s);
+        execution.cur_company.restore();
 
         /* Don't return anything special here; no error, no costs.
          * This way it's not handled by DoCommand and only the

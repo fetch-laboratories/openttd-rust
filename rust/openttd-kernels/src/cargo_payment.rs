@@ -21,6 +21,7 @@ use crate::base_station_base::{self, BaseStation, Station};
 use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_type::CargoType;
 use crate::cargopacket::CargoPacket;
+use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, Owner};
 use crate::economy_type::CargoPaymentID;
 use crate::industry::Industry;
@@ -489,11 +490,10 @@ unsafe fn settle(p: *mut CargoPayment, s: &Services) {
     // SAFETY: The table names the immutable process-lifetime tables.
     let (finance, vehicles, shared) = unsafe { (&*s.finance, &*s.vehicles, &*s.shared) };
 
-    let cur_company = (shared.current_company)();
-    (finance.set_current_company)(front.owner().base());
+    let cur_company = current_company();
+    set_current_company(front.owner());
 
     crate::company::subtract_money_from_company(
-        shared,
         finance,
         unsafe { (*p).route_profit }.saturating_neg(),
         front.get_expense_type(true),
@@ -537,7 +537,7 @@ unsafe fn settle(p: *mut CargoPayment, s: &Services) {
         );
     }
 
-    (finance.set_current_company)(cur_company);
+    set_current_company(cur_company);
 }
 
 /// `CargoPayment::PayTransfer`: handle payment for transfer of `count` items of the given

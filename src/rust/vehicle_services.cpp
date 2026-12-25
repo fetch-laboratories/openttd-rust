@@ -119,7 +119,6 @@ static_assert(AIR_SHADOW == 4);
 
 constinit const OpenTTDVehicleServices _rust_vehicle_services{
 	.base_viewport = VehicleSvcBaseViewport,
-	.can_allocate = RustVehicleCanAllocate,
 	.delete_depot_highlight = [](OpenTTDVehicle *v) noexcept { DeleteDepotHighlightOfVehicle(VehicleOf(v)); },
 	.delete_group_highlight = [](OpenTTDVehicle *v) noexcept { DeleteGroupHighlightOfVehicle(VehicleOf(v)); },
 	.destroy = RustVehicleDestroy,

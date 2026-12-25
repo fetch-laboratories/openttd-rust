@@ -16,7 +16,7 @@
 use super::GroupServices;
 use super::transactions::{CmdAutoreplaceVehicle, Services as TransactionServices};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
-use crate::company_type::CompanyID;
+use crate::company_func::{current_company, set_current_company};
 use crate::economy_type::ExpensesType;
 use crate::game_state::GameState;
 use crate::news_type::AdviceType;
@@ -31,11 +31,6 @@ use crate::tile_type::TileIndex;
 use crate::vehicle_base::VehState;
 use crate::vehicle_type::VehicleID;
 use std::collections::BTreeMap;
-
-/// `SetCurrentCompany`, through the command table's finance owner.
-fn set_current_company(finance: &crate::company::FinanceServices, company: CompanyID) {
-    (finance.set_current_company)(company.base());
-}
 
 /// `_vehicles_to_autoreplace`: the vehicles to autoreplace at the end of the tick, each with
 /// whether to start it again after it was stopped on entering the depot.
@@ -126,7 +121,7 @@ pub(crate) unsafe fn drain(w: &TransactionServices, g: &GroupServices) {
     // SAFETY: The command table is immutable for the process lifetime and names the
     // process-lifetime finance table.
     let finance = unsafe { &*w.commands }.finance;
-    let cur_company = g.current_company();
+    let cur_company = current_company();
     let mut tables: Option<Tables> = None;
     let visit = |id: VehicleID, leave_depot: bool| {
         let t = tables.get_or_insert_with(|| {
@@ -145,7 +140,7 @@ pub(crate) unsafe fn drain(w: &TransactionServices, g: &GroupServices) {
             crate::services_assert::not_reached()
         };
         /* Autoreplace needs the current company set as the vehicle owner */
-        set_current_company(finance, v.owner());
+        set_current_company(v.owner());
 
         /* Start vehicle if we stopped them in VehicleEnteredDepotThisTick()
          * We need to stop them between VehicleEnteredDepotThisTick() and here or we risk that
@@ -159,9 +154,8 @@ pub(crate) unsafe fn drain(w: &TransactionServices, g: &GroupServices) {
         let y = v.y_pos();
         let z = v.z_pos();
 
-        let c = crate::company::CompanyRef::get(t.company, g.current_company());
+        let c = crate::company::CompanyRef::get(t.company, current_company());
         crate::company::subtract_money_from_company(
-            base.shared,
             finance,
             i64::from(c.engine_renew_money()),
             ExpensesType::EXPENSES_NEW_VEHICLES,
@@ -186,7 +180,6 @@ pub(crate) unsafe fn drain(w: &TransactionServices, g: &GroupServices) {
                     },
                 );
                 crate::company::subtract_money_from_company(
-                    base.shared,
                     finance,
                     -i64::from(c.engine_renew_money()),
                     ExpensesType::EXPENSES_NEW_VEHICLES,
@@ -239,7 +232,7 @@ pub(crate) unsafe fn drain(w: &TransactionServices, g: &GroupServices) {
     };
     // SAFETY: The caller's serialized access; `visit` holds no map borrow.
     unsafe { for_each_pending(visit) };
-    set_current_company(finance, cur_company);
+    set_current_company(cur_company);
 }
 
 #[cfg(test)]

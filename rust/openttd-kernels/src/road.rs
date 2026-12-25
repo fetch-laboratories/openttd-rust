@@ -28,6 +28,7 @@
 
 use crate::base_station_base::{self, BaseStation, Station};
 use crate::cargo_type::CargoType;
+use crate::company_func::{current_company, set_current_company};
 use crate::company_type::Owner;
 use crate::direction_func::{
     change_dir, diag_dir_to_axis, diag_dir_to_dir, dir_difference, dir_to_diag_dir,
@@ -1143,13 +1144,13 @@ impl<'a> Game<'a> {
     }
     /// `Backup<crate::company_type::CompanyID> cur_company(_current_company, company)`: the company it saved.
     fn backup_current_company(&self, company: Owner) -> crate::company_type::CompanyID {
-        let saved = crate::company_type::CompanyID::from_base((self.ss.current_company)());
-        (self.company().finance.set_current_company)(company.base());
+        let saved = current_company();
+        set_current_company(company);
         saved
     }
     /// `cur_company.Restore()`.
     fn restore_current_company(&self, saved: crate::company_type::CompanyID) {
-        (self.company().finance.set_current_company)(saved.base());
+        set_current_company(saved);
     }
     /// The `RoadDriveEntry` row `_road_drive_data[GetRoadTramType(v->roadtype)][index]`,
     /// at `frame`. The arguments are evaluated in the subscripts' order: callers read and
@@ -2232,7 +2233,7 @@ impl<'a> Game<'a> {
             }
 
             maintenance::vehicle_service_in_depot(v.v, self.vs);
-            crate::orders::leave_unbunching_depot(v.v, self.vs.orders());
+            crate::orders::leave_unbunching_depot(v.v);
 
             self.start_road_veh_sound(v.v);
 
@@ -3090,8 +3091,7 @@ impl<'a> Game<'a> {
 
         if v.is_in_depot() {
             /* Check if we should wait here for unbunching. */
-            if crate::vehicle::is_waiting_for_unbunching(v.v, self.vs.orders(), || v.is_in_depot())
-            {
+            if crate::vehicle::is_waiting_for_unbunching(v.v, || v.is_in_depot()) {
                 return true;
             }
             if self.road_veh_leave_depot(v, true) {

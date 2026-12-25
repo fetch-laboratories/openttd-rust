@@ -6,7 +6,6 @@
 #include "trees_ffi.h"
 struct OpenTTDLandscapeTileServices {
 	const OpenTTDIndustryCostServices *industry_costs;
-	const OpenTTDIndustryGenerationServices *industry_generation;
 	const OpenTTDIndustryTilePolicyServices *industry_policy;
 	const OpenTTDTileOwnerServices *owners;
 	const OpenTTDTreeServices *trees;

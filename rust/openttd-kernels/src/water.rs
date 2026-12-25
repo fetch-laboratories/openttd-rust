@@ -18,6 +18,7 @@
 use crate::base_station_base::{self, Station};
 use crate::company::CompanyRef;
 use crate::company_base::CompanyInfrastructure;
+use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, Owner};
 use crate::direction_func::reverse_dir;
 use crate::direction_type::{DiagDirection, Direction, Directions};
@@ -345,13 +346,13 @@ impl<'a> Flood<'a> {
     }
     /// `Backup<CompanyID> cur_company(_current_company, company)`: the company it saved.
     fn backup_current_company(&self, company: CompanyID) -> CompanyID {
-        let saved = CompanyID::from_base((self.shared().current_company)());
-        (self.water.company().finance.set_current_company)(company.base());
+        let saved = current_company();
+        set_current_company(company);
         saved
     }
     /// `cur_company.Restore()`.
     fn restore_current_company(&self, saved: CompanyID) {
-        (self.water.company().finance.set_current_company)(saved.base());
+        set_current_company(saved);
     }
 
     /// `MarkTileDirtyIfCanalOrRiver`: marks tile dirty if it is a canal or river tile.

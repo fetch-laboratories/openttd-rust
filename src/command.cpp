@@ -165,7 +165,7 @@ CommandExecutionScope::~CommandExecutionScope() noexcept
 		/* We cannot assert here, as missing restoration is 'normal' when exceptions are thrown.
 		 * Exceptions are especially used to abort world generation. */
 		Debug(misc, 0, "{}:{}: Backed-up value was not restored!", this->location.file_name(), this->location.line());
-		openttd_rust_command_restore(&GetRustCommandServices(), &this->execution);
+		openttd_rust_command_restore(&this->execution);
 	}
 }
 

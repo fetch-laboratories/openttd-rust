@@ -16,6 +16,7 @@ use crate::landscape::{TILE_UPDATE_FREQUENCY, TILE_UPDATE_FREQUENCY_LOG};
 use crate::map_type::{MAX_MAP_SIZE_BITS, MIN_MAP_SIZE_BITS};
 use crate::services_assert::native_check;
 use crate::tile_type::{TileIndex, TileType};
+use crate::timer_game_tick::tick_counter;
 use crate::{ground, industry, services, town, trees, water};
 use std::ffi::c_uint;
 use std::mem::MaybeUninit;
@@ -63,7 +64,6 @@ pub extern "C" fn openttd_rust_tile_loop_cursor() -> *mut u32 {
 #[derive(Clone, Copy)]
 pub struct IndustryServices {
     pub production: *const industry::Services,
-    pub generation: *const industry::GenerationServices,
 }
 
 /// Direct ground owners and the batch's settings.
@@ -73,7 +73,6 @@ pub struct GroundServices {
     pub road_command: *const crate::road_cmd::CommandContext,
     pub water: *const water::WaterServices,
     pub climate: crate::landscape_type::LandscapeType,
-    pub editor: bool,
     pub rebuild: bool,
 }
 
@@ -184,7 +183,7 @@ pub(crate) unsafe fn run(settings: trees::LoopSettings, services: *const Service
     // SAFETY: The caller's live immutable table.
     let shared = unsafe { &*(*services).shared };
     let log_y = shared.map_log_y();
-    let tick_counter = (shared.tick_counter)();
+    let tick_counter = tick_counter();
     // SAFETY: Same contract; the gate was read once for the batch.
     unsafe {
         if settings.ambient_callback {
@@ -273,12 +272,10 @@ crate::abi::layouts! {
         road_command,
         water,
         climate,
-        editor,
         rebuild,
     };
     "OpenTTDIndustryLoopServices" ["landscape"] => IndustryServices {
         production,
-        generation,
     };
     "OpenTTDLandscapeLoopServices" ["landscape"] => Services {
         shared,

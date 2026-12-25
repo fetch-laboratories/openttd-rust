@@ -631,7 +631,6 @@ const OpenTTDLandscapeCommandServices &GetRustLandscapeCommandServices() noexcep
 {
 	static const OpenTTDLandscapeTileServices tiles{
 		.industry_costs = &GetIndustryCostServices(),
-		.industry_generation = &GetIndustryGenerationServices(),
 		.industry_policy = &GetIndustryTilePolicyServices(),
 		.owners = &GetRustTileOwnerServices(),
 		.trees = &GetRustTreeServices(),
@@ -654,7 +653,7 @@ OpenTTDLandscapeLoopServices RustLandscapeLoopServices(const OpenTTDRoadCommandC
 		.shared = &GetRustSharedServices(),
 		.trees = &GetRustTreeServices(),
 		.industry = GetRustIndustryLoopServices(),
-		.ground = { .road_command = road, .water = &GetRustWaterGroundServices(), .climate = OpenTTDLandscape(), .editor = OpenTTDEditor(), .rebuild = _settings_game.economy.mod_road_rebuild},
+		.ground = { .road_command = road, .water = &GetRustWaterGroundServices(), .climate = OpenTTDLandscape(), .rebuild = _settings_game.economy.mod_road_rebuild},
 		.town = &GetRustTownServices(),
 		.station = &GetRustStationLifecycleServices(),
 		.objects = &GetRustObjectServices(),

@@ -2,7 +2,9 @@
 //! `road.h` classification and the `road.cpp` road type introduction and construction
 //! availability.
 #![allow(unsafe_code)]
+use crate::company_func::current_company;
 use crate::company_type::{CompanyID, Owner};
+use crate::openttd::GameMode;
 use crate::road::{RoadTypeFlag, get_road_type_info};
 use crate::road_type::{RoadTramType, RoadType, RoadTypes};
 use crate::services::Services as Shared;
@@ -27,7 +29,7 @@ pub fn get_mask_for_road_tram_type(rtt: RoadTramType) -> RoadTypes {
 pub fn has_road_type_avail(s: &Services, company: CompanyID, roadtype: RoadType) -> bool {
     if company == Owner::OWNER_DEITY
         || company == Owner::OWNER_TOWN
-        || (s.environment().editor)()
+        || crate::session::game_mode() == GameMode::GM_EDITOR
         || crate::genworld::generating()
     {
         let rti = get_road_type_info(roadtype);
@@ -69,11 +71,7 @@ pub fn has_any_road_types_avail(s: &Services, company: CompanyID, rtt: RoadTramT
 /// build the road.
 pub fn val_param_road_type(shared: &Shared, roadtype: RoadType) -> bool {
     roadtype < RoadType::ROADTYPE_END
-        && has_road_type_avail(
-            services(shared),
-            CompanyID::from_base((shared.current_company)()),
-            roadtype,
-        )
+        && has_road_type_avail(services(shared), current_company(), roadtype)
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_val_road_type(shared: &Shared, rt: u8) -> u8 {

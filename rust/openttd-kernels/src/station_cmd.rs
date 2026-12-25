@@ -49,6 +49,7 @@ use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_type::CargoType;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
+use crate::company_func::current_company;
 use crate::company_type::{CompanyID, Owner};
 use crate::debug::debug;
 use crate::depot_func::can_build_depot_by_tileh;
@@ -1001,7 +1002,7 @@ impl Ctx<'_> {
                 self.map(),
                 crate::map_func::World::new(self.shared).size_y(),
             );
-            let company = CompanyID::from_base((self.shared.current_company)());
+            let company = current_company();
             let mut closest_station = existing_station;
             /* check around to see if there are any stations there owned by the company */
             for tile_cur in ta.tiles(self.map()) {
@@ -1043,10 +1044,7 @@ impl Ctx<'_> {
         let mut threshold = 8;
         let mut best_station: *mut BaseStation = std::ptr::null_mut();
         crate::station::spatial::for_all_stations_radius(self.shared, tile, threshold, |st| {
-            if is_in_use(st)
-                || base_station_base::owner(st)
-                    != CompanyID::from_base((self.shared.current_company)())
-            {
+            if is_in_use(st) || base_station_base::owner(st) != current_company() {
                 return;
             }
             let cur_dist = self
@@ -1098,8 +1096,7 @@ impl Ctx<'_> {
             }
         }
         if !st.is_null() {
-            if base_station_base::owner(st) != CompanyID::from_base((self.shared.current_company)())
-            {
+            if base_station_base::owner(st) != current_company() {
                 crate::command_func::cmd_error(out);
                 return st;
             }
@@ -1128,7 +1125,7 @@ impl Ctx<'_> {
                         unsafe { &*self.s.lifecycle },
                     ),
                 );
-                let current = CompanyID::from_base((self.shared.current_company)());
+                let current = current_company();
                 if crate::company_base::is_valid_id(self.shared, current) {
                     Self::set_have_rating(st, current);
                 }
@@ -2315,11 +2312,8 @@ impl Ctx<'_> {
                 };
                 tile = tile + tile_delta;
             }
-            self.signals().add_track_to_signal_buffer(
-                tile_track,
-                track,
-                CompanyID::from_base((self.shared.current_company)()),
-            );
+            self.signals()
+                .add_track_to_signal_buffer(tile_track, track, current_company());
             crate::rail_yapf::yapf_notify_track_layout_change(tile_track, track);
             tile_track = tile_track + track_delta;
         }
@@ -2532,7 +2526,7 @@ impl Ctx<'_> {
             if st.is_null() {
                 continue;
             }
-            if CompanyID::from_base((self.shared.current_company)()) != CompanyID::OWNER_WATER {
+            if current_company() != CompanyID::OWNER_WATER {
                 unsafe {
                     self.command.ownership(
                         ret.0,
@@ -2658,7 +2652,7 @@ impl Ctx<'_> {
         waypoint: bool,
     ) {
         /* Current company owns the station? */
-        if CompanyID::from_base((self.shared.current_company)()) != CompanyID::OWNER_WATER {
+        if current_company() != CompanyID::OWNER_WATER {
             unsafe {
                 self.command.ownership(
                     cost.0,
@@ -2712,7 +2706,7 @@ impl Ctx<'_> {
         waypoint: bool,
     ) {
         /* if there is flooding, remove platforms tile by tile */
-        if CompanyID::from_base((self.shared.current_company)()) == CompanyID::OWNER_WATER {
+        if current_company() == CompanyID::OWNER_WATER {
             return self.nested(
                 cost,
                 tile,
@@ -3177,12 +3171,12 @@ impl Ctx<'_> {
         let road_owner = if road_rt != RoadType::INVALID_ROADTYPE {
             world.get_road_owner(cur_tile, RoadTramType::RTT_ROAD)
         } else {
-            CompanyID::from_base((self.shared.current_company)())
+            current_company()
         };
         let tram_owner = if tram_rt != RoadType::INVALID_ROADTYPE {
             world.get_road_owner(cur_tile, RoadTramType::RTT_TRAM)
         } else {
-            CompanyID::from_base((self.shared.current_company)())
+            current_company()
         };
         (road_rt, tram_rt, road_owner, tram_owner)
     }
@@ -3596,7 +3590,7 @@ impl Ctx<'_> {
         crate::witness::hit(crate::witness::STATION_CMD_REMOVE_ROAD_TILE);
         let world = crate::map_func::World::new(self.shared);
         let st = Station::get_if_valid(self.shared, world.get_station_index(tile));
-        if CompanyID::from_base((self.shared.current_company)()) != CompanyID::OWNER_WATER {
+        if current_company() != CompanyID::OWNER_WATER {
             unsafe {
                 self.command.ownership(
                     cost.0,
@@ -3767,7 +3761,7 @@ impl Ctx<'_> {
         let road_world = crate::map_func::World::new(self.shared);
         crate::witness::hit(crate::witness::STATION_CMD_REMOVE_ROAD_TILE);
         let wp = Waypoint::get_if_valid(self.shared, road_world.get_station_index(tile));
-        if CompanyID::from_base((self.shared.current_company)()) != CompanyID::OWNER_WATER {
+        if current_company() != CompanyID::OWNER_WATER {
             unsafe {
                 self.command.ownership(
                     cost.0,
@@ -3884,9 +3878,7 @@ impl Ctx<'_> {
                     }
                     road_owner[i] = world.get_road_owner(cur_tile, rtt);
                     /* If we don't want to preserve our roads then restore only roads of others. */
-                    if remove_road
-                        && road_owner[i] == CompanyID::from_base((self.shared.current_company)())
-                    {
+                    if remove_road && road_owner[i] == current_company() {
                         road_type[i] = RoadType::INVALID_ROADTYPE;
                     }
                 }
@@ -4625,7 +4617,7 @@ impl Ctx<'_> {
         crate::witness::hit(crate::witness::STATION_CMD_REMOVE_AIRPORT);
         let world = crate::map_func::World::new(self.shared);
         let st = Station::get_if_valid(self.shared, world.get_station_index(tile));
-        if CompanyID::from_base((self.shared.current_company)()) != CompanyID::OWNER_WATER {
+        if current_company() != CompanyID::OWNER_WATER {
             unsafe {
                 self.command.ownership(
                     cost.0,
@@ -4639,10 +4631,7 @@ impl Ctx<'_> {
         }
         cost.set(0);
         let index = base_station_base::index(st);
-        let mut from = 0;
-        while let Some(v) = (self.shared.vehicle_next)(from) {
-            let id = v.index();
-            from = id.base() + 1;
+        for v in crate::vehicle_base::vehicles(self.shared) {
             // `Aircraft::Iterate()`.
             if v.r#type() != VehicleType::VEH_AIRCRAFT
                 || !crate::aircraft::is_normal_aircraft(v.subtype())
@@ -5038,10 +5027,7 @@ impl Ctx<'_> {
         if wc == WaterClass::Canal
             && !(world.has_tile_water_class(flat_tile)
                 && world.get_water_class(flat_tile) == WaterClass::Canal
-                && world.is_tile_owner(
-                    flat_tile,
-                    CompanyID::from_base((self.shared.current_company)()),
-                ))
+                && world.is_tile_owner(flat_tile, current_company()))
         {
             unsafe {
                 CompanyInfrastructure::add_water(
@@ -5225,9 +5211,7 @@ impl Ctx<'_> {
     /// `RemoveDock`'s update of all ships going to the station's removed dock.
     fn update_ships_for_removed_dock(&self, st: *mut BaseStation) {
         let index = base_station_base::index(st);
-        let mut from = 0;
-        while let Some(s) = (self.shared.vehicle_next)(from) {
-            from = s.index().base() + 1;
+        for s in crate::vehicle_base::vehicles(self.shared) {
             /* Find all ships going to our dock. */
             if s.r#type() != VehicleType::VEH_SHIP
                 || s.current_order().get_destination().to_station_id() != index
@@ -5668,7 +5652,7 @@ impl Ctx<'_> {
     fn can_remove_road_with_stop(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
         let road_world = crate::map_func::World::new(self.shared);
         /* Water flooding can always clear road stops. */
-        if CompanyID::from_base((self.shared.current_company)()) == CompanyID::OWNER_WATER {
+        if current_company() == CompanyID::OWNER_WATER {
             return cost.zero();
         }
         if road_world.get_road_type(tile, RoadTramType::RTT_TRAM) != RoadType::INVALID_ROADTYPE {

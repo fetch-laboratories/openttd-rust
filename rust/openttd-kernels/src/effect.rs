@@ -813,7 +813,7 @@ pub(crate) fn create_effect_vehicle(
         vehicles: services.vehicles,
         shared: services.shared,
     };
-    if !(tables.vehicles.can_allocate)(1) {
+    if !crate::vehicle_base::can_allocate_item(tables.shared, 1) {
         return None;
     }
 

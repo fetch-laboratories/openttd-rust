@@ -85,8 +85,6 @@ struct OpenTTDSessionServices {
 	OpenTTDVehicleSchedulerTables (*vehicle_calendar_tables)() noexcept OPENTTD_SERVICE_DEFAULT(vehicle_calendar_tables);
 	void (*window_tick)() noexcept OPENTTD_SERVICE_DEFAULT(window_tick);
 
-	void (*company_begin)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(company_begin);
-	void (*company_restore)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(company_restore);
 	OpenTTDConsoleException * (*console_exception)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(console_exception);
 	bool (*desync_save)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(desync_save);
 	bool (*failed)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(failed);

@@ -203,7 +203,7 @@ impl<'a> TileLoop<'a> {
     }
     /// `_game_mode == GM_EDITOR`.
     fn game_mode_editor(&self) -> bool {
-        self.ground.editor
+        crate::session::game_mode() == crate::openttd::GameMode::GM_EDITOR
     }
     /// `_settings_client.sound.ambient`.
     fn sound_ambient(&self) -> bool {

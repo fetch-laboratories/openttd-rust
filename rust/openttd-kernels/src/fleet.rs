@@ -19,6 +19,7 @@ use crate::autoreplace_base::EngineRenewID;
 use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
+use crate::company_func::current_company;
 use crate::company_type::{CompanyID, MAX_COMPANIES};
 use crate::debug::debug;
 use crate::endian_buffer::{Destination, EndianBufferWriter};
@@ -188,10 +189,6 @@ impl GroupServices {
     fn cost(&self, out: *mut CommandCost) -> Cost<'static> {
         // SAFETY: The module's table contract.
         Cost(out, unsafe { &*self.station_commands().cost })
-    }
-    /// `_current_company`.
-    pub(crate) fn current_company(&self) -> CompanyID {
-        CompanyID::from_base((self.shared().current_company)())
     }
     /// `Utf8StringLength(text)`.
     fn utf8_length(&self, text: &[u8]) -> usize {
@@ -575,7 +572,7 @@ pub(crate) fn cmd_create_group(
         return GroupID::Invalid;
     }
 
-    let current_company = w.current_company();
+    let current_company = current_company();
     let pg = GroupRef::get_if_valid(parent_group);
     if let Some(pg) = pg {
         if pg.owner() != current_company {
@@ -656,7 +653,7 @@ pub(crate) fn cmd_delete_group(
     args: CmdDeleteGroup,
 ) {
     let CmdDeleteGroup { group_id } = args;
-    let current_company = w.current_company();
+    let current_company = current_company();
     let Some(g) = GroupRef::get_if_valid(group_id).filter(|g| g.owner() == current_company) else {
         return cmd_error(cost);
     };
@@ -782,7 +779,7 @@ pub(crate) fn cmd_alter_group(
         parent_id,
         text,
     } = args;
-    let current_company = w.current_company();
+    let current_company = current_company();
     let Some(g) = GroupRef::get_if_valid(group_id).filter(|g| g.owner() == current_company) else {
         return cmd_error(cost);
     };
@@ -985,7 +982,7 @@ pub(crate) fn cmd_add_vehicle_group(
         list.push(v);
     }
 
-    let current_company = w.current_company();
+    let current_company = current_company();
     let vtype = list[0].r#type();
     for v in &list {
         if v.owner() != current_company || !v.is_primary_vehicle() {
@@ -1118,7 +1115,7 @@ pub(crate) fn cmd_add_shared_vehicle_group(
 
         invalidate_window_data(
             get_window_class_for_vehicle_type(r#type),
-            group_list(r#type, w.current_company()).to_window_number(),
+            group_list(r#type, current_company()).to_window_number(),
             0,
             false,
         );
@@ -1143,7 +1140,7 @@ pub(crate) fn cmd_remove_all_vehicles_group(
     let CmdRemoveAllVehiclesGroup { group_id } = args;
     let g = GroupRef::get_if_valid(group_id);
 
-    let current_company = w.current_company();
+    let current_company = current_company();
     let Some(g) = g.filter(|g| g.owner() == current_company) else {
         return cmd_error(cost);
     };
@@ -1223,7 +1220,7 @@ pub(crate) fn cmd_set_group_livery(
     } = args;
     let g = GroupRef::get_if_valid(group_id);
 
-    let current_company = w.current_company();
+    let current_company = current_company();
     let Some(g) = g.filter(|g| g.owner() == current_company) else {
         return cmd_error(cost);
     };
@@ -1301,19 +1298,14 @@ impl PackCommand for CmdSetGroupFlag {
 
 /// `CmdSetGroupFlag`: (un)set group flag from a group. The cost of this operation or an error
 /// is written to `cost`.
-pub(crate) fn cmd_set_group_flag(
-    w: &GroupServices,
-    cost: Cost<'_>,
-    flags: DoCommandFlags,
-    args: CmdSetGroupFlag,
-) {
+pub(crate) fn cmd_set_group_flag(cost: Cost<'_>, flags: DoCommandFlags, args: CmdSetGroupFlag) {
     let CmdSetGroupFlag {
         group_id,
         flag,
         value,
         recursive,
     } = args;
-    let current_company = w.current_company();
+    let current_company = current_company();
     let Some(g) = GroupRef::get_if_valid(group_id).filter(|g| g.owner() == current_company) else {
         return cmd_error(cost);
     };
@@ -1899,7 +1891,6 @@ pub extern "C" fn openttd_rust_fleet_flag_command(
     out: *mut CommandCost,
 ) {
     cmd_set_group_flag(
-        w,
         w.cost(out),
         DoCommandFlags::from_base(flags),
         CmdSetGroupFlag {

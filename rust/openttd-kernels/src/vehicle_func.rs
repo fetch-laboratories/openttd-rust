@@ -12,6 +12,7 @@
 use crate::airport::AirportFTAClassFlag;
 use crate::base_station_base::{self, BaseStation};
 use crate::company::CompanyRef;
+use crate::company_func::current_company;
 use crate::company_type::CompanyID;
 use crate::engine_type::{AircraftSubTypeBits, EngineID};
 use crate::map_func::Map;
@@ -65,7 +66,7 @@ pub(crate) fn get_free_unit_number(s: &crate::services::Services, r#type: Vehicl
         _ => crate::services_assert::not_reached(),
     };
 
-    let c = CompanyRef::get(s, CompanyID::from_base((s.current_company)()));
+    let c = CompanyRef::get(s, current_company());
     if c.group_all(r#type).num_vehicle() >= max_veh {
         return u16::MAX; // Currently already at the limit, no room to make a new one.
     }

@@ -98,14 +98,9 @@
 ScopeResolver *ResolverObject::GetScope(VarSpriteGroupScope scope, uint8_t relative) { return RustResolverBaseScope(this, scope, relative); }
 
 
-extern "C" uint64_t openttd_orders_tick_counter() noexcept
-{
-	return TimerGameTick::counter;
-}
-
 const OpenTTDEnvironmentServices &GetRustEnvironmentServices() noexcept
 {
-	static const OpenTTDEnvironmentServices services{.editor = OpenTTDEditor, .freeform_edges = OpenTTDFreeformEdges};
+	static const OpenTTDEnvironmentServices services{.freeform_edges = OpenTTDFreeformEdges};
 	return services;
 }
 
@@ -113,12 +108,6 @@ static SnowLine *CreateSnowLine() noexcept { return new SnowLine(); }
 static void DestroySnowLine(SnowLine *record) noexcept { delete record; }
 
 
-void OpenTTDAssertTownGenerationContext() noexcept { assert(_game_mode == GM_EDITOR || _generating_world); }
-
-
-
-
-static bool SharedRecession() noexcept { return EconomyIsInRecession(); }
 
 /** Stateless STL permutation primitive; storage and tree control flow belong to Rust. */
 static size_t RustKdtreePartition(OpenTTDKdtreeKey *keys, size_t count) noexcept
@@ -156,11 +145,9 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.type_availability = []() noexcept { return &GetRustTypeAvailabilityServices(); },
 	.water_services = []() noexcept { return &GetRustWaterGroundServices(); },
 	/* Companies. */
-	.current_company = RustCurrentCompanyID,
 	.local_company = RustLocalCompanyID,
 	.set_local_company_id = [](uint8_t company) noexcept { _local_company = CompanyID(company); },
 	/* Game state and settings, read as values. */
-	.recession = SharedRecession,
 	.revision = []() noexcept {
 		static const OpenTTDRevision revision{
 			.newgrf_version = _openttd_newgrf_version,
@@ -170,13 +157,11 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 		};
 		return &revision;
 	},
-	.tick_counter = openttd_orders_tick_counter,
 	/* Map reads and writes. */
 	.apply_foundation = RustApplyFoundation,
-	/* Stations and waypoints. */
+	/* Pools. */
 	.station_pool = &_station_pool.descriptor,
-	/* Vehicles. */
-	.vehicle_next = RustNextVehicle,
+	.vehicle_pool = &_vehicle_pool.descriptor,
 	/* NewGRF files and callbacks. */
 	.currency_spec_code_clear = [](size_t index) noexcept { _currency_specs[index].code.clear(); },
 	.currency_spec_set_name = [](size_t index, StringID name) noexcept { _currency_specs[index].name = name; },
