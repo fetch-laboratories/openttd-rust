@@ -427,10 +427,17 @@ class GeneratedAbiTests(unittest.TestCase):
                 + "pub grid: [[u16; 3]; 2],\n"
                 + 'pub kinds: [u8; 3] => "Kind[3]",\n'
                 + 'pub flags: u32 => "Flags",\n'
+                + "pub cell: Cell<u16>,\n"
+                + "pub cells: [std::cell::Cell<u8>; 2],\n"
+                + 'pub kind: Cell<u8> => "Kind",\n'
                 + "pub last: u8,\n    }\n}\n"
             )
             fragments = GENERATOR["generate"](root)
             header = fragments["abi-record-probe.h"]
+            with self.subTest(behavior="a cell is declared as its content"):
+                self.assertIn("\tuint16_t cell;\n", header)
+                self.assertIn("\tuint8_t cells[2];\n", header)
+                self.assertIn("\tKind kind;\n", header)
             with self.subTest(behavior="native type and bounds follow the field name"):
                 self.assertIn("\tstd::array<uint8_t, 4> list;\n", header)
                 self.assertIn("\tuint16_t plain[COUNT];\n", header)
