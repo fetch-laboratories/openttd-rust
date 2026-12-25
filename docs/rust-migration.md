@@ -95,7 +95,7 @@ A `gui-*` scenario gives both games one script of mouse and keyboard input on a 
 - **Add one** to `SCRIPTS`, from `click`, `drag`, `wheel`, `key`, `text`, `move` and `pause`. Give each step a label that says what it does, and name the commands the script must send. Positions are pixels at 640x480.
 - **Read positions** from the images that `python3 -m tools.simulation.gui NAME` writes, one for each step of the original, and look at every image: a missed click gives equal frames too. The check fails a step that changes nothing on the original's screen, unless it is `unseen(...)`, but moving water or vehicles hide a miss from it.
 - **A failure** names the first step that differs, its rectangle, and an image of the original, the candidate and the differing pixels in red. Frames alone point to drawing or layout; frames and commands to input or a click handler; configuration alone to settings or window sizes.
-- **Not observed:** fast forward (it never sleeps, so the library stops the game), threads, OpenGL, full screen, other screen sizes, input methods and the clipboard.
+- **Not observed:** fast forward without a speed limit (it never sleeps, so the library stops the game), threads, OpenGL, full screen, other screen sizes, input methods and the clipboard.
 
 ## Platform linkage
 
