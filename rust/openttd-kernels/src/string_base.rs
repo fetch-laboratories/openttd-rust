@@ -114,6 +114,10 @@ impl Iterate for IcuStringIterator {
         unsafe_code,
         reason = "ICU keeps the address of the iterator's own text"
     )]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the original's casts to UChar of values below 0x10000"
+    )]
     fn set_string(&mut self, s: &[u8]) {
         /* Unfortunately current ICU versions only provide rudimentary support
          * for word break iterators (especially for CJK languages) in combination
@@ -123,10 +127,6 @@ impl Iterate for IcuStringIterator {
         self.utf16_to_utf8.clear();
 
         for (idx, c) in utf8_view(s) {
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "the original's casts to UChar of values below 0x10000"
-            )]
             if c < 0x10000 {
                 self.utf16_str.push(c as u16);
             } else {
