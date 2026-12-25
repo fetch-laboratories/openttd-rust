@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Seed independent cleanup gate failures, including relocations and constant data."""
 
+import argparse
 import contextlib
 import importlib
 import importlib.util
@@ -2744,41 +2745,74 @@ class OrdinaryRustTests(unittest.TestCase):
                 header + "cause\n  --> b.rs\n",
             )
 
+    def rust_checks(self) -> dict[str, list[str]]:
+        """Each command `migration.py rust-checks` runs, by step name."""
+        import migration
+
+        ran: dict[str, list[str]] = {}
+
+        def run(
+            name: str, command: Sequence[str | Path], cwd: Path = migration.ROOT
+        ) -> Path:
+            ran[name] = [str(part) for part in command]
+            return cwd
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            execution = migration.Execution(
+                args=argparse.Namespace(),
+                simulate_args=[],
+                report={},
+                evidence=root,
+                builds={},
+                cache_executable=None,
+                instruction_mode=False,
+                run=run,
+                select_role=lambda role: {},
+                choose_jobs=lambda: None,
+            )
+            with patch.object(migration, "COMMON_LOCAL", root):
+                migration.command_rust_checks(execution)
+        return ran
+
     def test_four_rust_checks_fail_on_distinct_seeded_violations(self) -> None:
         import migration
 
         env = migration.environment()
         env["RUSTUP_TOOLCHAIN"] = "1.99.0"
+        commands = self.rust_checks()
+        # Clippy checks the test targets; compiling them here too only repeats it.
+        self.assertNotIn("--all-targets", commands["rust-check"])
         cases = [
-            (["fmt", "--all", "--", "--check"], "pub fn x( )->i32{1}\n", "Diff in"),
+            ("rust-fmt", "pub fn x( )->i32{1}\n", "Diff in"),
             (
-                ["check", "--workspace", "--locked"],
+                "rust-check",
                 "pub fn x() { missing(); }\n",
                 "cannot find function `missing`",
             ),
             (
-                ["check", "--workspace", "--locked"],
+                "rust-check",
                 '#[cfg(not(feature = "native-test-support"))]\npub fn x() { missing(); }\n',
                 "cannot find function `missing`",
             ),
             (
-                migration.clippy_command()[1:],
+                "rust-clippy",
                 "pub fn x() -> bool { true == true }\n",
                 "equal expressions",
             ),
             (
-                migration.clippy_command()[1:],
+                "rust-clippy",
                 '#[cfg(feature = "native-test-support")]\npub fn x() -> u8 { "x" }\n',
                 "mismatched types",
             ),
             (
-                ["test", "--workspace", "--locked"],
+                "rust-tests",
                 '#[test]\nfn failure() { panic!("seeded"); }\n',
                 "seeded",
             ),
             (
-                ["test", "--workspace", "--locked"],
-                "#[test]\nfn failure() { missing(); }\n",
+                "rust-tests",
+                '#[cfg(not(feature = "native-test-support"))]\n#[test]\nfn failure() { missing(); }\n',
                 "cannot find function `missing`",
             ),
         ]
@@ -2797,12 +2831,12 @@ class OrdinaryRustTests(unittest.TestCase):
                 capture_output=True,
             )
             self.assertEqual(lock.returncode, 0, lock.stderr.decode())
-            for command, source, expected in cases:
+            for name, source, expected in cases:
                 (root / "src/lib.rs").write_text(source)
                 result = subprocess.run(
-                    ["cargo", *command], cwd=root, env=env, capture_output=True
+                    commands[name], cwd=root, env=env, capture_output=True
                 )
-                self.assertNotEqual(result.returncode, 0, command)
+                self.assertNotEqual(result.returncode, 0, name)
                 self.assertIn(expected, (result.stdout + result.stderr).decode())
             (root / "migration/lints").mkdir(parents=True)
             (root / "migration/lints/clippy.toml").write_text(
