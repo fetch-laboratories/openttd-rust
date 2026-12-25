@@ -467,13 +467,12 @@ const fn string_control_code(byte80: u32) -> crate::control_codes::StringControl
     crate::control_codes::StringControlCode::from_underlying(byte80 as u16)
 }
 
-/// A `StringIndexInTab` from a `usize`: the `uint32_t` base the C++ facade widens to the export's
-/// `size_t`, or a text's position in `_grf_text` (`StringIndexInTab id(it -
+/// A `StringIndexInTab` from a text's position in `_grf_text` (`StringIndexInTab id(it -
 /// std::begin(_grf_text))`), below `TAB_SIZE_NEWGRF` since `AddGRFString` allocates no entry
 /// beyond it.
 #[allow(
     clippy::cast_possible_truncation,
-    reason = "GetGRFStringPtr's StringIndexInTab, whose uint32_t base the facade widens to size_t, and AddGRFString's `StringIndexInTab id(it - std::begin(_grf_text))`"
+    reason = "AddGRFString's `StringIndexInTab id(it - std::begin(_grf_text))`"
 )]
 const fn string_index_in_tab(stringid: usize) -> StringIndexInTab {
     StringIndexInTab::from_base(stringid as u32)
@@ -819,10 +818,6 @@ mod tests {
     /// Where assertions return, `GetGRFStringPtr` reads the entry again after each of its two
     /// assertions, and evaluates each operand only when the assertion is taken.
     #[test]
-    #[allow(
-        unsafe_code,
-        reason = "the process-wide text table and the native exports under test"
-    )]
     fn returning_assertions_read_the_table_after_the_handler() {
         crate::services_assert::isolate_test!(isolate_test_check, returning_assert);
         clean_up_strings();

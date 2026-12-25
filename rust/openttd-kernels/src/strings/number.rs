@@ -22,6 +22,7 @@ use crate::table::strings::{
     STR_MONTH_ABBREV_JAN, STR_MONTH_JAN, STR_NULL,
 };
 use crate::timer_game_calendar::{CalendarDate, YearMonthDay, convert_date_to_ymd};
+use openttd_core::string_type::NBSP;
 use std::io::Write;
 
 /// A text of the settings or of a currency.
@@ -188,7 +189,8 @@ pub(super) fn format_bytes(builder: &mut Vec<u8>, mut number: i64) {
     }
 
     native_assert!(id < IEC_PREFIXES.len());
-    put!(builder, "\u{a0}{}B", IEC_PREFIXES[id]);
+    builder.extend_from_slice(NBSP);
+    put!(builder, "{}B", IEC_PREFIXES[id]);
 }
 
 /// The parameter of `string + offset`.

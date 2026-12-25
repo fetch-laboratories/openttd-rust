@@ -165,15 +165,12 @@ pub(crate) unsafe fn get_string_ptr<'a>(string: StringID) -> &'a [u8] {
         tab => {
             // SAFETY: The caller's contract.
             let langpack = unsafe { language::langpack::<'a>() };
-            // A tab past the last one has no strings; the original reads what lies behind its
-            // table there.
+            let start = langpack.langtab_start[usize::from(tab.to_underlying())];
+            let offset = start as usize + get_string_index(string).base() as usize;
+            // The original reads what lies behind its table for an index past the last string.
             langpack
-                .langtab_start
-                .get(usize::from(tab.to_underlying()))
-                .and_then(|&start| {
-                    let offset = start as usize + get_string_index(string).base() as usize;
-                    langpack.strings.get(offset)
-                })
+                .strings
+                .get(offset)
                 .map_or(b"(undefined string)", |text| {
                     // SAFETY: The pack's strings view its own bytes, which live as long as it.
                     unsafe { text.bytes() }
@@ -266,12 +263,8 @@ fn get_string_with_args(
     }
 
     // SAFETY: The module's contract; the borrow ends with the statement.
-    let langtab_num = unsafe { language::langpack() }
-        .langtab_num
-        .get(usize::from(tab.to_underlying()))
-        .copied();
-    // As in `get_string_ptr`, a tab past the last one gives an undefined string.
-    if langtab_num.is_some_and(|langtab_num| index.base() >= langtab_num) {
+    let langtab_num = unsafe { language::langpack() }.langtab_num[usize::from(tab.to_underlying())];
+    if index.base() >= langtab_num {
         if game_script {
             return get_string_with_args(builder, STR_UNDEFINED, args, 0, false);
         }
@@ -918,7 +911,7 @@ impl FormatState<'_, '_> {
             return Ok(());
         };
 
-        let indspec = get_industry_spec(read_field!(i, r#type));
+        let indspec = crate::industry::spec_of(i);
         let name = StringID::from_base(read_field!(indspec, name));
         if flag(&SCAN_FOR_GENDER_DATA) {
             /* Gender is defined by the industry type.
@@ -934,7 +927,7 @@ impl FormatState<'_, '_> {
             });
         } else {
             /* First print the town name and the industry type name. */
-            let town = town::record::index(crate::industry::town(i));
+            let town = crate::industry::town_index(i);
             format_with(
                 self.builder,
                 STR_FORMAT_INDUSTRY_NAME,

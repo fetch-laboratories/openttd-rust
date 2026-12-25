@@ -135,7 +135,7 @@ pub(crate) fn descriptor(parameter: StringParameterData<'_>) -> Descriptor {
     }
 }
 
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the sink reads the native string's bytes during its call"
 )]

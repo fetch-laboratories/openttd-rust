@@ -29,7 +29,7 @@
       "rust/expanded.rs | openttd_rust_get_town_name": 1,
       "rust/expanded.rs | openttd_rust_get_town_name_with_params": 1
     },
-    "existing_alternatives": "Keeping the C++ formatter with its services, which this change deletes: the shared table and the loading and news tables lose more slots than the shared table gains.",
+    "existing_alternatives": "Keeping the C++ formatter with its services, which this change deletes: four slots of the shared and news tables go with it.",
     "reason": "Rust now formats every string. The C++ functions that windows, the console and the script API still call (`GetStringWithArgs`, `GetStringPtr`, `GetTownName`, the four speed conversions, `BuildCargoAcceptanceString`, `GetGRFStringWithTextStack`) became one call each to these entries.",
     "retirement_condition": "With the C++ callers of each function.",
     "retiring_owner": "phase 5 (windows: `#1448`)"
