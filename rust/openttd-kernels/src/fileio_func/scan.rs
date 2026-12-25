@@ -127,47 +127,19 @@ impl<S: FileScanner> Scan<'_, S> {
                 error_message(error)
             );
         };
-        let entries = match std::fs::read_dir(path) {
-            Ok(entries) => entries,
-            Err(error) => {
-                unreadable(&error);
-                return Ok(num);
-            }
-        };
-        for (index, dir_entry) in entries.enumerate() {
-            let dir_entry = match dir_entry {
-                Ok(dir_entry) => dir_entry,
-                // The constructor of the original's iterator reads the first entry and stores
-                // the error; the step to a later one raises it.
-                Err(error) if index == 0 => {
-                    unreadable(&error);
-                    return Ok(num);
-                }
-                Err(error) => {
-                    return Err(ScanEnd::Failed {
-                        step: ScanStep::ADVANCE,
-                        error,
-                        path: PathBuf::new(),
-                    });
-                }
-            };
-            let entry_path = dir_entry.path();
-            let Some(file_type) = status(&dir_entry, &entry_path)? else {
-                continue;
-            };
+        directory_entries(path, unreadable, |entry_path, file_type| {
             if file_type.is_dir() {
-                if !recursive {
-                    continue;
+                if recursive {
+                    num += self.scan_path(subdir, entry_path, basepath_length, recursive)?;
                 }
-                num += self.scan_path(subdir, &entry_path, basepath_length, recursive)?;
             } else if file_type.is_file() {
                 let file = fs2ottd(entry_path.as_os_str());
-                if !matches_extension(self.extension, &file) {
-                    continue;
+                if matches_extension(self.extension, &file) {
+                    num += self.add(subdir, &file, basepath_length, &[])?;
                 }
-                num += self.add(subdir, &file, basepath_length, &[])?;
             }
-        }
+            Ok(())
+        })?;
         Ok(num)
     }
 
@@ -239,6 +211,46 @@ impl<S: FileScanner> Scan<'_, S> {
         let no_directory = Subdirectory::NO_DIRECTORY;
         self.scan_path(no_directory, &ottd2fs(&path), path.len(), recursive)
     }
+}
+
+/// `std::filesystem::directory_iterator(path, error_code)` and the steps of a loop over it: give
+/// `visit` the path and the type of each entry. `unreadable` takes the error when the directory
+/// cannot be read.
+pub(crate) fn directory_entries(
+    path: &Path,
+    unreadable: impl Fn(&io::Error),
+    mut visit: impl FnMut(&Path, std::fs::FileType) -> Result<(), ScanEnd>,
+) -> Result<(), ScanEnd> {
+    let entries = match std::fs::read_dir(path) {
+        Ok(entries) => entries,
+        Err(error) => {
+            unreadable(&error);
+            return Ok(());
+        }
+    };
+    for (index, dir_entry) in entries.enumerate() {
+        let dir_entry = match dir_entry {
+            Ok(dir_entry) => dir_entry,
+            // The constructor of the original's iterator reads the first entry and stores
+            // the error; the step to a later one raises it.
+            Err(error) if index == 0 => {
+                unreadable(&error);
+                return Ok(());
+            }
+            Err(error) => {
+                return Err(ScanEnd::Failed {
+                    step: ScanStep::ADVANCE,
+                    error,
+                    path: PathBuf::new(),
+                });
+            }
+        };
+        let entry_path = dir_entry.path();
+        if let Some(file_type) = status(&dir_entry, &entry_path)? {
+            visit(&entry_path, file_type)?;
+        }
+    }
+    Ok(())
 }
 
 /// `dir_entry.status()`, as `is_directory()` and `is_regular_file()` read it: the type the

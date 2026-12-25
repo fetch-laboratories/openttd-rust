@@ -315,22 +315,6 @@ pub struct Services {
     // NewGRF files and callbacks.
     /// `badges = std::vector<BadgeID>(ids, ids + count)`: a spec's native badge list assigned the list `ReadBadgeList` returned.
     pub badge_list_assign: extern "C" fn(*mut crate::newgrf_specs::BadgeList, *const u32, usize),
-    /// `_currency_specs[index].code.clear()`.
-    pub currency_spec_code_clear: extern "C" fn(usize),
-    /// Store `_currency_specs[index].name`.
-    pub currency_spec_set_name: extern "C" fn(usize, u32),
-    /// Store `_currency_specs[index].prefix` from validated bytes.
-    pub currency_spec_set_prefix: extern "C" fn(usize, *const u8, usize),
-    /// Store `_currency_specs[index].rate`.
-    pub currency_spec_set_rate: extern "C" fn(usize, u16),
-    /// Store `_currency_specs[index].separator` from validated bytes.
-    pub currency_spec_set_separator: extern "C" fn(usize, *const u8, usize),
-    /// Store `_currency_specs[index].suffix` from validated bytes.
-    pub currency_spec_set_suffix: extern "C" fn(usize, *const u8, usize),
-    /// Store `_currency_specs[index].symbol_pos`.
-    pub currency_spec_set_symbol_pos: extern "C" fn(usize, u8),
-    /// Store `_currency_specs[index].to_euro`.
-    pub currency_spec_set_to_euro: extern "C" fn(usize, i32),
     /// `GetErrorMessageFromLocationCallbackResult(cb_res, textstack, grffile,
     /// default_error)`: the error message of a shape, location or slope check callback
     /// result, written to `out`, with the text parameter stack as an address and length.
@@ -342,14 +326,6 @@ pub struct Services {
         *const crate::newgrf::GRFFile,
         crate::strings_type::StringID,
     ),
-    /// `GetLanguage(newgrflangid)` (`strings.cpp`): the metadata, or null.
-    pub get_language: extern "C" fn(u8) -> *const crate::language::LanguageMetadata,
-    /// `LanguageMetadata::GetCaseIndex(case_str)` of a non-null language.
-    pub language_metadata_get_case_index:
-        extern "C" fn(*const crate::language::LanguageMetadata, *const u8, usize) -> u8,
-    /// `LanguageMetadata::GetGenderIndex(gender_str)` of a non-null language.
-    pub language_metadata_get_gender_index:
-        extern "C" fn(*const crate::language::LanguageMetadata, *const u8, usize) -> u8,
     /// `std::sort(specs, specs + count, &CargoSpecClassSorter)`, which compares names by
     /// `GetString` and can so read `_sorted_cargo_specs`.
     pub sort_cargo_specs: extern "C" fn(*mut *const crate::cargotype::CargoSpec, usize),
@@ -563,18 +539,7 @@ crate::abi::layouts! {
         vehicle_next,
         // NewGRF files and callbacks.
         badge_list_assign,
-        currency_spec_code_clear,
-        currency_spec_set_name,
-        currency_spec_set_prefix,
-        currency_spec_set_rate,
-        currency_spec_set_separator,
-        currency_spec_set_suffix,
-        currency_spec_set_symbol_pos,
-        currency_spec_set_to_euro,
         get_error_message_from_location_callback_result,
-        get_language,
-        language_metadata_get_case_index,
-        language_metadata_get_gender_index,
         sort_cargo_specs,
         sound_data_assign,
         sound_entries_construct,
@@ -702,18 +667,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         vehicle_next: crate::test_tables::unreachable1,
         // NewGRF files and callbacks.
         badge_list_assign: crate::test_tables::unreachable3,
-        currency_spec_code_clear: crate::test_tables::unreachable1,
-        currency_spec_set_name: crate::test_tables::unreachable2,
-        currency_spec_set_prefix: crate::test_tables::unreachable3,
-        currency_spec_set_rate: crate::test_tables::unreachable2,
-        currency_spec_set_separator: crate::test_tables::unreachable3,
-        currency_spec_set_suffix: crate::test_tables::unreachable3,
-        currency_spec_set_symbol_pos: crate::test_tables::unreachable2,
-        currency_spec_set_to_euro: crate::test_tables::unreachable2,
         get_error_message_from_location_callback_result: crate::test_tables::unreachable6,
-        get_language: crate::test_tables::unreachable1,
-        language_metadata_get_case_index: crate::test_tables::unreachable3,
-        language_metadata_get_gender_index: crate::test_tables::unreachable3,
         sort_cargo_specs: crate::test_tables::unreachable2,
         sound_data_assign: crate::test_tables::unreachable2,
         sound_entries_construct: crate::test_tables::unreachable2,

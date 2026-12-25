@@ -21,37 +21,7 @@ use crate::services_assert::native_assert;
 use crate::strings_func::make_string_id;
 use crate::strings_type::{StringID, StringIndexInTab, StringTab, TAB_SIZE_NEWGRF};
 use crate::table::strings::{STR_EMPTY, STR_UNDEFINED};
-#[cfg(test)]
-pub(crate) use translation::tests::services as test_services;
 pub(crate) use translation::translate_ttdpatch_codes;
-
-/// The text table's leaves: the current language pack's counts.
-#[repr(C)]
-pub struct Services {
-    /// `_current_language->num_cases`.
-    num_cases: extern "C" fn() -> u8,
-    /// `_current_language->num_genders`.
-    num_genders: extern "C" fn() -> u8,
-}
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDGrfTextServices" ["grf_loading"] => Services {
-        num_cases,
-        num_genders,
-    };
-}
-
-impl Services {
-    /// `_current_language->num_cases`.
-    fn num_cases(&self) -> u8 {
-        (self.num_cases)()
-    }
-
-    /// `_current_language->num_genders`.
-    fn num_genders(&self) -> u8 {
-        (self.num_genders)()
-    }
-}
 
 /// `LanguageMap::GetLanguageMap(grfid, language_id)`: the map of a file, or `None`.
 fn get_language_map(grfid: u32, language_id: u8) -> Option<LanguageMapRef> {
@@ -194,7 +164,6 @@ fn add_grf_text_to_list(list: &mut GRFTextList, langid: u8, text_to_add: &[u8]) 
     reason = "a live list the caller names (the module's contract)"
 )]
 pub(crate) fn add_translated_grf_text_to_list(
-    s: &Services,
     list: *mut GRFTextList,
     langid: u8,
     grfid: u32,
@@ -202,7 +171,6 @@ pub(crate) fn add_translated_grf_text_to_list(
     text_to_add: &[u8],
 ) {
     let text = translate_ttdpatch_codes(
-        s,
         grfid,
         langid,
         allow_newlines,
@@ -221,7 +189,6 @@ pub(crate) fn add_translated_grf_text_to_list(
     reason = "a live wrapper the caller names (the module's contract)"
 )]
 pub(crate) fn add_grf_text_to_wrapper(
-    s: &Services,
     list: *mut GRFTextWrapper,
     langid: u8,
     grfid: u32,
@@ -230,7 +197,7 @@ pub(crate) fn add_grf_text_to_wrapper(
 ) {
     // SAFETY: The caller's wrapper is live; the borrow ends with the statement.
     let list = unsafe { &mut *list }.make_list();
-    add_translated_grf_text_to_list(s, list, langid, grfid, allow_newlines, text_to_add);
+    add_translated_grf_text_to_list(list, langid, grfid, allow_newlines, text_to_add);
 }
 
 /// `GetGRFStringFromGRFText(const GRFTextList &)`: the text of the current language or the
@@ -279,7 +246,7 @@ pub(crate) struct AddGRFString<'a> {
     unsafe_code,
     reason = "the process-wide text table (the module's contract)"
 )]
-pub(crate) fn add_grf_string(s: &Services, args: &AddGRFString<'_>) -> StringID {
+pub(crate) fn add_grf_string(args: &AddGRFString<'_>) -> StringID {
     let &AddGRFString {
         grfid,
         stringid,
@@ -302,14 +269,11 @@ pub(crate) fn add_grf_string(s: &Services, args: &AddGRFString<'_>) -> StringID 
         } else {
             let mut ret = STR_EMPTY;
             let add = |langid_to_add: GRFExtendedLanguages| {
-                add_grf_string(
-                    s,
-                    &AddGRFString {
-                        langid_to_add: langid_to_add.0,
-                        new_scheme: true,
-                        ..*args
-                    },
-                )
+                add_grf_string(&AddGRFString {
+                    langid_to_add: langid_to_add.0,
+                    new_scheme: true,
+                    ..*args
+                })
             };
             if langid_to_add & GRFBaseLanguages::GRFLB_GERMAN.0 != 0 {
                 ret = add(GRFExtendedLanguages::GRFLX_GERMAN);
@@ -351,7 +315,6 @@ pub(crate) fn add_grf_string(s: &Services, args: &AddGRFString<'_>) -> StringID 
     };
 
     let newtext = translate_ttdpatch_codes(
-        s,
         grfid,
         langid_to_add,
         allow_newlines,
@@ -464,7 +427,7 @@ fn get_grf_string_ptr(stringid: StringIndexInTab) -> Result<ByteSpan, StringID> 
     unsafe_code,
     reason = "the process-wide language (the module's contract)"
 )]
-fn set_current_grf_lang_id(language_id: u8) {
+pub(crate) fn set_current_grf_lang_id(language_id: u8) {
     // SAFETY: The module's contract: access is serialized by the game-state mutex.
     unsafe { *CURRENT_LANG_ID.get() = language_id };
 }
@@ -525,7 +488,6 @@ const fn string_index_in_tab(stringid: usize) -> StringIndexInTab {
     reason = "export over a live byte range and output string; positional per root's ruling on #735, which adds no argument record to a cleanup PR"
 )]
 pub unsafe extern "C" fn openttd_rust_grf_text_translate(
-    services: &Services,
     grfid: u32,
     language_id: u8,
     allow_newlines: bool,
@@ -536,7 +498,6 @@ pub unsafe extern "C" fn openttd_rust_grf_text_translate(
     assign: unsafe extern "C" fn(*mut std::ffi::c_void, *const u8, usize),
 ) {
     let result = translate_ttdpatch_codes(
-        services,
         grfid,
         language_id,
         allow_newlines,
@@ -736,19 +697,16 @@ mod tests {
         )
     }
     /// Seeds the table through the production path.
-    fn add(s: &Services, grfid: u32, stringid: u32, langid: u8, text: &[u8], def: u32) -> StringID {
-        add_grf_string(
-            s,
-            &AddGRFString {
-                grfid,
-                stringid: GRFStringID::from_base(stringid),
-                langid_to_add: langid,
-                new_scheme: true,
-                allow_newlines: false,
-                text_to_add: text,
-                def_string: StringID::from_base(def),
-            },
-        )
+    fn add(grfid: u32, stringid: u32, langid: u8, text: &[u8], def: u32) -> StringID {
+        add_grf_string(&AddGRFString {
+            grfid,
+            stringid: GRFStringID::from_base(stringid),
+            langid_to_add: langid,
+            new_scheme: true,
+            allow_newlines: false,
+            text_to_add: text,
+            def_string: StringID::from_base(def),
+        })
     }
     /// A returning assertion handler that fills the table between the two assertions, as a
     /// stand-in the test builds, without a table borrow across the handler.
@@ -799,15 +757,14 @@ mod tests {
         assert_eq!(select(9, &[1, 0]), Some(0));
         assert_eq!(select(9, &[2, 3]), None);
         set_current_grf_lang_id(1);
-        let services = translation::tests::services();
         // SAFETY: The process runs one test; no borrow of it outlives its
         // statement, and the native exports take live locals and the test's tables.
         unsafe {
             clean_up_strings();
-            let first = add(&services, 123, 0xd000, 1, b"English", 42);
+            let first = add(123, 0xd000, 1, b"English", 42);
             assert_eq!(first, newgrf_string_id(0));
             // The same language replaces its text, and the first default stays.
-            assert_eq!(add(&services, 123, 0xd000, 1, b"Replaced", 99), first);
+            assert_eq!(add(123, 0xd000, 1, b"Replaced", 99), first);
             assert_eq!((&*GRF_TEXT.get())[0].textholder.len(), 1);
             assert_eq!((&*GRF_TEXT.get())[0].def_string, StringID::from_base(42));
             for (local, expected) in [
@@ -824,7 +781,6 @@ mod tests {
                 );
             }
             let inline = translate_ttdpatch_codes(
-                &services,
                 123,
                 1,
                 false,
@@ -854,7 +810,7 @@ mod tests {
             );
             // A language the selection does not pick, beside the replaced English text.
             clean_up_strings();
-            add(&services, 123, 0xd000, 2, b"German", 42);
+            add(123, 0xd000, 2, b"German", 42);
             openttd_rust_grf_text_set_language(1);
             let mut default = 0;
             assert!(
@@ -876,7 +832,7 @@ mod tests {
                     assert_eq!(openttd_rust_grf_text_check_language_abi(4, 6), 1);
                     assert_eq!(openttd_rust_grf_text_check_language_abi(1, 7), 0);
                     assert_eq!(openttd_rust_grf_text_check_language_abi(0x7f, 7), 1);
-                    add(&services, 123, 0xd000, 2, b"Deutsch", 42);
+                    add(123, 0xd000, 2, b"Deutsch", 42);
                 })
                 .join()
                 .unwrap();

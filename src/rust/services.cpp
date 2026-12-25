@@ -54,8 +54,6 @@
 #include "../core/random_func.hpp"
 #include "../depot_map.h"
 #include "../bridge.h"
-#include "../currency.h"
-#include "../language.h"
 #include "../road_func.h"
 #include "../road_internal.h"
 #include "../spriteloader/sprite_file_type.hpp"
@@ -201,18 +199,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.vehicle_next = RustNextVehicle,
 	/* NewGRF files and callbacks. */
 	.badge_list_assign = [](std::vector<BadgeID> *badges, const BadgeID *ids, size_t count) noexcept { /* An empty Rust list hands over a dangling pointer: form no range from it. */ if (count == 0) { badges->clear(); } else { badges->assign(ids, ids + count); } },
-	.currency_spec_code_clear = [](size_t index) noexcept { _currency_specs[index].code.clear(); },
-	.currency_spec_set_name = [](size_t index, StringID name) noexcept { _currency_specs[index].name = name; },
-	.currency_spec_set_prefix = [](size_t index, const uint8_t *data, size_t size) noexcept { _currency_specs[index].prefix.assign(reinterpret_cast<const char *>(data), size); },
-	.currency_spec_set_rate = [](size_t index, uint16_t rate) noexcept { _currency_specs[index].rate = rate; },
-	.currency_spec_set_separator = [](size_t index, const uint8_t *data, size_t size) noexcept { _currency_specs[index].separator.assign(reinterpret_cast<const char *>(data), size); },
-	.currency_spec_set_suffix = [](size_t index, const uint8_t *data, size_t size) noexcept { _currency_specs[index].suffix.assign(reinterpret_cast<const char *>(data), size); },
-	.currency_spec_set_symbol_pos = [](size_t index, uint8_t symbol_pos) noexcept { _currency_specs[index].symbol_pos = symbol_pos; },
-	.currency_spec_set_to_euro = [](size_t index, int32_t to_euro) noexcept { _currency_specs[index].to_euro = TimerGameCalendar::Year{to_euro}; },
 	.get_error_message_from_location_callback_result = [](OpenTTDCommandCost *out, uint16_t cb_res, const int32_t *textstack, size_t textstack_len, const GRFFile *grffile, StringID default_error) noexcept { *reinterpret_cast<CommandCost *>(out) = GetErrorMessageFromLocationCallbackResult(cb_res, {textstack, textstack_len}, grffile, default_error); },
-	.get_language = [](uint8_t newgrflangid) noexcept { return GetLanguage(newgrflangid); },
-	.language_metadata_get_case_index = [](const LanguageMetadata *lang, const uint8_t *data, size_t size) noexcept { return lang->GetCaseIndex({reinterpret_cast<const char *>(data), size}); },
-	.language_metadata_get_gender_index = [](const LanguageMetadata *lang, const uint8_t *data, size_t size) noexcept { return lang->GetGenderIndex({reinterpret_cast<const char *>(data), size}); },
 	.sort_cargo_specs = SortCargoSpecs,
 	.sound_data_assign = [](SoundEntry *target, const SoundEntry *source) noexcept { target->data = source->data; },
 	.sound_entries_construct = [](SoundEntry *first, size_t count) noexcept { std::uninitialized_value_construct_n(first, count); },
@@ -244,6 +231,11 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 /* Rust's native_assert! follows this game's assert policy at build time (cargo feature native-assert). */
 #if (!defined(NDEBUG) || defined(WITH_ASSERT)) != defined(OPENTTD_RUST_NATIVE_ASSERT)
 #	error "The Rust archive's native-assert feature must match this game's assert policy"
+#endif
+
+/* Rust calls ICU (cargo feature icu-i18n) where this game does. */
+#if defined(WITH_ICU_I18N) != defined(OPENTTD_RUST_ICU_I18N)
+#	error "The Rust archive's icu-i18n feature must match this game's WITH_ICU_I18N"
 #endif
 
 /* Game entries also bind the canonical fatal slot; tool-only links keep assertion binding. */

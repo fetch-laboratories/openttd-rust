@@ -10,10 +10,8 @@
 #ifndef LANGUAGE_H
 #define LANGUAGE_H
 
-#ifdef WITH_ICU_I18N
-#include <unicode/coll.h>
-#endif /* WITH_ICU_I18N */
 #include "strings_type.h"
+#include "rust/owned_bytes.h"
 #include <filesystem>
 
 static const uint8_t CASE_GENDER_LEN = 16; ///< The (maximum) length of a case/gender string.
@@ -57,7 +55,6 @@ struct LanguagePackHeader {
 	char genders[MAX_NUM_GENDERS][CASE_GENDER_LEN] = {}; ///< the genders used by this translation
 	char cases[MAX_NUM_CASES][CASE_GENDER_LEN] = {}; ///< the cases used by this translation
 
-	bool IsValid() const;
 	bool IsReasonablyFinished() const;
 
 	/**
@@ -85,23 +82,17 @@ struct LanguagePackHeader {
 /** Make sure the size is right. */
 static_assert(sizeof(LanguagePackHeader) % 4 == 0);
 
-/** Metadata about a single language. */
-struct LanguageMetadata : public LanguagePackHeader {
-	std::filesystem::path file; ///< Name of the file we read this data from.
-};
+/* Rust owns the records (`language.rs`), which hold the header above. */
+#include "abi-record-language.h"
 
-/** Type for the list of language meta data. */
-typedef std::vector<LanguageMetadata> LanguageList;
+/* Rust owns the list and the current language; they are read in place. Not const, or the compiler could keep a value over a change of language. */
+extern "C" {
+extern RustVector<LanguageMetadata> _languages; ///< The actual list of language meta data.
+extern const LanguageMetadata *_current_language; ///< The currently loaded language.
+}
 
-/** The actual list of language meta data. */
-extern LanguageList _languages;
-
-/** The currently loaded language. */
-extern const LanguageMetadata *_current_language;
-
-#ifdef WITH_ICU_I18N
-extern std::unique_ptr<icu::Collator> _current_collator;
-#endif /* WITH_ICU_I18N */
+/** The path of the file a language was read from. */
+inline std::filesystem::path GetLanguageFile(const LanguageMetadata &lang) { return OTTD2FS(RustBytesView(lang.file)); }
 
 bool ReadLanguagePack(const LanguageMetadata *lang);
 const LanguageMetadata *GetLanguage(uint8_t newgrflangid);

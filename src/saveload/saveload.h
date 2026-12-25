@@ -710,6 +710,7 @@ enum SaveLoadType : uint8_t {
 	SL_NULL        = 11, ///< Save null-bytes and load to nowhere.
 
 	SL_REFVECTOR   = 12, ///< Save/load a vector of #SL_REF elements.
+	SL_RUSTSTR     = 13, ///< A Rust-owned string, which only the configuration reads and writes.
 };
 
 /** SaveLoad type struct. Do NOT use this directly but use the SLE_ macros defined just below! */
@@ -804,6 +805,7 @@ inline constexpr bool SlCheckVarSize(SaveLoadType cmd, VarType type, size_t leng
 		case SL_VECTOR: return sizeof(std::vector<void *>) == size;
 		case SL_REFLIST: return sizeof(std::list<void *>) == size;
 		case SL_REFVECTOR: return sizeof(std::vector<void *>) == size;
+		case SL_RUSTSTR: return sizeof(RustVector<uint8_t>) == size;
 		case SL_SAVEBYTE: return true;
 		default: NOT_REACHED();
 	}

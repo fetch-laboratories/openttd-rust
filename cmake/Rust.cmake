@@ -146,6 +146,21 @@ if(OPTION_USE_ASSERTS)
     list(APPEND RUST_FEATURES "native-assert")
     add_compile_definitions(OPENTTD_RUST_NATIVE_ASSERT)
 endif()
+# And whether it calls ICU (WITH_ICU_I18N): icu.rs binds the symbols of the installed library,
+# which end in its major version. services.cpp rejects a game that differs from the feature.
+if(ICU_i18n_FOUND)
+    list(APPEND RUST_FEATURES "icu-i18n")
+    add_compile_definitions(OPENTTD_RUST_ICU_I18N)
+    unset(RUST_ICU_VERSION_HEADER CACHE)
+    find_file(RUST_ICU_VERSION_HEADER unicode/uvernum.h HINTS ${ICU_i18n_INCLUDE_DIRS} REQUIRED)
+    file(STRINGS "${RUST_ICU_VERSION_HEADER}" RUST_ICU_SUFFIX REGEX "^#define U_ICU_VERSION_SUFFIX ")
+    string(REGEX REPLACE "^#define U_ICU_VERSION_SUFFIX +" "" RUST_ICU_SUFFIX "${RUST_ICU_SUFFIX}")
+    if(NOT RUST_ICU_SUFFIX MATCHES "^_[0-9]+$")
+        message(FATAL_ERROR "Cannot read ICU's version suffix from ${RUST_ICU_VERSION_HEADER}")
+    endif()
+    list(APPEND RUST_BUILD_ENV "OPENTTD_ICU_SUFFIX=${RUST_ICU_SUFFIX}")
+    string(APPEND RUST_CONFIGURATION "icu=${RUST_ICU_SUFFIX}\n")
+endif()
 # Local builds compile the crate once: the game links the archive that also holds the native
 # oracles, which add code only. CI and instruction builds keep a game archive without them.
 set(RUST_SHARED_TEST_ARCHIVE OFF)

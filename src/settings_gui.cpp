@@ -484,7 +484,7 @@ struct GameOptionsWindow : Window {
 					if (currency.code.empty()) {
 						list.push_back(MakeDropDownListStringItem(currency.name, i, HasBit(disabled, i)));
 					} else {
-						list.push_back(MakeDropDownListStringItem(GetString(STR_GAME_OPTIONS_CURRENCY_CODE, currency.name, currency.code), i, HasBit(disabled, i)));
+						list.push_back(MakeDropDownListStringItem(GetString(STR_GAME_OPTIONS_CURRENCY_CODE, currency.name, RustBytesView(currency.code)), i, HasBit(disabled, i)));
 					}
 				}
 				std::sort(list.begin(), list.end(), DropDownListStringItem::NatSortFunc);
@@ -512,25 +512,25 @@ struct GameOptionsWindow : Window {
 
 			case WID_GO_LANG_DROPDOWN: { // Setup interface language dropdown
 				for (uint i = 0; i < _languages.size(); i++) {
-					bool hide_language = IsReleasedVersion() && !_languages[i].IsReasonablyFinished();
+					bool hide_language = IsReleasedVersion() && !_languages[i].header.IsReasonablyFinished();
 					if (hide_language) continue;
-					bool hide_percentage = IsReleasedVersion() || _languages[i].missing < _settings_client.gui.missing_strings_threshold;
+					bool hide_percentage = IsReleasedVersion() || _languages[i].header.missing < _settings_client.gui.missing_strings_threshold;
 					std::string name;
 					if (&_languages[i] == _current_language) {
 						*selected_index = i;
-						name = _languages[i].own_name;
+						name = _languages[i].header.own_name;
 					} else {
 						/* Especially with sprite-fonts, not all localized
 						 * names can be rendered. So instead, we use the
 						 * international names for anything but the current
 						 * selected language. This avoids showing a few ????
 						 * entries in the dropdown list. */
-						name = _languages[i].name;
+						name = _languages[i].header.name;
 					}
 					if (hide_percentage) {
 						list.push_back(MakeDropDownListStringItem(std::move(name), i));
 					} else {
-						int percentage = (LANGUAGE_TOTAL_STRINGS - _languages[i].missing) * 100 / LANGUAGE_TOTAL_STRINGS;
+						int percentage = (LANGUAGE_TOTAL_STRINGS - _languages[i].header.missing) * 100 / LANGUAGE_TOTAL_STRINGS;
 						list.push_back(MakeDropDownListStringItem(GetString(STR_GAME_OPTIONS_LANGUAGE_PERCENTAGE, std::move(name), percentage), i));
 					}
 				}
@@ -599,7 +599,7 @@ struct GameOptionsWindow : Window {
 			case WID_GO_CURRENCY_DROPDOWN: {
 				const CurrencySpec &currency = _currency_specs[this->opt->locale.currency];
 				if (currency.code.empty()) return GetString(currency.name);
-				return GetString(STR_GAME_OPTIONS_CURRENCY_CODE, currency.name, currency.code);
+				return GetString(STR_GAME_OPTIONS_CURRENCY_CODE, currency.name, RustBytesView(currency.code));
 			}
 
 			case WID_GO_AUTOSAVE_DROPDOWN: {
@@ -611,7 +611,7 @@ struct GameOptionsWindow : Window {
 				return GetString(_autosave_dropdown[index - 1]);
 			}
 
-			case WID_GO_LANG_DROPDOWN:         return _current_language->own_name;
+			case WID_GO_LANG_DROPDOWN:         return _current_language->header.own_name;
 			case WID_GO_BASE_GRF_DROPDOWN:     return GetListLabel(BaseGraphics::GetUsedSet());
 			case WID_GO_BASE_SFX_DROPDOWN:     return GetListLabel(BaseSounds::GetUsedSet());
 			case WID_GO_BASE_MUSIC_DROPDOWN:   return GetListLabel(BaseMusic::GetUsedSet());
@@ -1981,9 +1981,9 @@ struct CustomCurrencyWindow : Window {
 	{
 		switch (widget) {
 			case WID_CC_RATE:      return GetString(STR_CURRENCY_EXCHANGE_RATE, 1, 1);
-			case WID_CC_SEPARATOR: return GetString(STR_CURRENCY_SEPARATOR, GetCustomCurrency().separator);
-			case WID_CC_PREFIX:    return GetString(STR_CURRENCY_PREFIX, GetCustomCurrency().prefix);
-			case WID_CC_SUFFIX:    return GetString(STR_CURRENCY_SUFFIX, GetCustomCurrency().suffix);
+			case WID_CC_SEPARATOR: return GetString(STR_CURRENCY_SEPARATOR, RustBytesView(GetCustomCurrency().separator));
+			case WID_CC_PREFIX:    return GetString(STR_CURRENCY_PREFIX, RustBytesView(GetCustomCurrency().prefix));
+			case WID_CC_SUFFIX:    return GetString(STR_CURRENCY_SUFFIX, RustBytesView(GetCustomCurrency().suffix));
 			case WID_CC_YEAR:
 				return GetString((GetCustomCurrency().to_euro != CF_NOEURO) ? STR_CURRENCY_SWITCH_TO_EURO : STR_CURRENCY_SWITCH_TO_EURO_NEVER, GetCustomCurrency().to_euro);
 
@@ -2049,21 +2049,21 @@ struct CustomCurrencyWindow : Window {
 
 			case WID_CC_SEPARATOR_EDIT:
 			case WID_CC_SEPARATOR:
-				str = GetCustomCurrency().separator;
+				str = RustBytesView(GetCustomCurrency().separator);
 				len = 7;
 				line = WID_CC_SEPARATOR;
 				break;
 
 			case WID_CC_PREFIX_EDIT:
 			case WID_CC_PREFIX:
-				str = GetCustomCurrency().prefix;
+				str = RustBytesView(GetCustomCurrency().prefix);
 				len = 15;
 				line = WID_CC_PREFIX;
 				break;
 
 			case WID_CC_SUFFIX_EDIT:
 			case WID_CC_SUFFIX:
-				str = GetCustomCurrency().suffix;
+				str = RustBytesView(GetCustomCurrency().suffix);
 				len = 15;
 				line = WID_CC_SUFFIX;
 				break;
@@ -2110,15 +2110,15 @@ struct CustomCurrencyWindow : Window {
 			}
 
 			case WID_CC_SEPARATOR: // Thousands separator
-				GetCustomCurrency().separator = std::move(*str);
+				RustBytesAssign(GetCustomCurrency().separator, *str);
 				break;
 
 			case WID_CC_PREFIX:
-				GetCustomCurrency().prefix = std::move(*str);
+				RustBytesAssign(GetCustomCurrency().prefix, *str);
 				break;
 
 			case WID_CC_SUFFIX:
-				GetCustomCurrency().suffix = std::move(*str);
+				RustBytesAssign(GetCustomCurrency().suffix, *str);
 				break;
 
 			case WID_CC_YEAR: { // Year to switch to euro

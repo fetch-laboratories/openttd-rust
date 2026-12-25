@@ -77,6 +77,11 @@ pub(crate) fn native_str_compare_ignore_case(str1: &[u8], str2: &[u8]) -> i32 {
 pub(crate) fn native_str_equals_ignore_case(str1: &[u8], str2: &[u8]) -> bool {
     str_equals_ignore_case(str1, str2, SIGNED_CHAR)
 }
+/// `StrContainsIgnoreCase(str, value)` for Rust callers, with the target's `char` signedness
+/// as `string.cpp`'s facade passes it.
+pub(crate) fn native_str_contains_ignore_case(str: &[u8], value: &[u8]) -> bool {
+    str_contains_ignore_case(str, value, SIGNED_CHAR)
+}
 /// `StrStartsWithIgnoreCase`: compare the prefix only if it fits.
 fn str_starts_with_ignore_case(left: &[u8], right: &[u8], signed_char: bool) -> bool {
     left.len() >= right.len() && str_equals_ignore_case(&left[..right.len()], right, signed_char)

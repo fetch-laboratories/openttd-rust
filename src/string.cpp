@@ -16,27 +16,14 @@
 #include "rust/string_services.h"
 
 #	include "rust/byte_strings_ffi.h"
+#	include "rust/string_ffi.h"
 #	include "rust/string_validation_ffi.h"
 
 #include "table/control_codes.h"
 
-#ifdef _WIN32
-#	include "os/windows/win32.h"
-#endif
-
 #ifdef WITH_UNISCRIBE
 #	include "os/windows/string_uniscribe.h"
 #endif
-
-#ifdef WITH_ICU_I18N
-/* Required by StrNaturalCompare. */
-#	include <unicode/brkiter.h>
-#	include <unicode/stsearch.h>
-#	include <unicode/ustring.h>
-#	include <unicode/utext.h>
-#	include "language.h"
-#	include "gfx_func.h"
-#endif /* WITH_ICU_I18N */
 
 #if defined(WITH_COCOA)
 #	include "os/macosx/string_osx.h"
@@ -52,11 +39,19 @@ static const bool _rust_string_append_bound = [] {
 }();
 
 static_assert(CHAR_BIT == 8 && sizeof(int) == sizeof(int32_t));
+static_assert(StringIterator::ITER_CHARACTER == 0 && StringIterator::ITER_WORD == 1 && StringIterator::END == SIZE_MAX);
+static_assert(CS_ALPHANUMERAL == 0 && CS_NUMERAL == 1 && CS_NUMERAL_SPACE == 2 && CS_NUMERAL_SIGNED == 3 && CS_ALPHA == 4 && CS_HEXADECIMAL == 5);
 
 /** A string_view's bytes as the Rust exports' span pointer. */
 static const uint8_t *RustBytes(std::string_view view)
 {
 	return reinterpret_cast<const uint8_t *>(view.data());
+}
+
+/** A string_view as a Rust export's borrowed span. */
+static OpenTTDByteSpan RustSpan(std::string_view view)
+{
+	return {RustBytes(view), view.size()};
 }
 
 /**
@@ -279,48 +274,7 @@ bool strtolower(std::string &str, std::string::size_type offs)
  */
 bool IsValidChar(char32_t key, CharSetFilter afilter)
 {
-	switch (afilter) {
-		case CS_ALPHANUMERAL:   return IsPrintable(key);
-		case CS_NUMERAL:        return (key >= '0' && key <= '9');
-		case CS_NUMERAL_SPACE:  return (key >= '0' && key <= '9') || key == ' ';
-		case CS_NUMERAL_SIGNED: return (key >= '0' && key <= '9') || key == '-';
-		case CS_ALPHA:          return IsPrintable(key) && !(key >= '0' && key <= '9');
-		case CS_HEXADECIMAL:    return (key >= '0' && key <= '9') || (key >= 'a' && key <= 'f') || (key >= 'A' && key <= 'F');
-		default: NOT_REACHED();
-	}
-}
-
-/**
- * Test if a unicode character is considered garbage to be skipped.
- * @param c Character to test.
- * @returns true iff the character should be skipped.
- */
-static bool IsGarbageCharacter(char32_t c)
-{
-	if (c >= '0' && c <= '9') return false;
-	if (c >= 'A' && c <= 'Z') return false;
-	if (c >= 'a' && c <= 'z') return false;
-	if (c >= SCC_CONTROL_START && c <= SCC_CONTROL_END) return true;
-	if (c >= 0xC0 && c <= 0x10FFFF) return false;
-
-	return true;
-}
-
-/**
- * Skip some of the 'garbage' in the string that we don't want to use
- * to sort on. This way the alphabetical sorting will work better as
- * we would be actually using those characters instead of some other
- * characters such as spaces and tildes at the begin of the name.
- * @param str The string to skip the initial garbage of.
- * @return The string with the garbage skipped.
- */
-static std::string_view SkipGarbage(std::string_view str)
-{
-	Utf8View view(str);
-	auto it = view.begin();
-	const auto end = view.end();
-	while (it != end && IsGarbageCharacter(*it)) ++it;
-	return str.substr(it.GetByteOffset());
+	return openttd_rust_is_valid_char(key, afilter) != 0;
 }
 
 /**
@@ -333,65 +287,8 @@ static std::string_view SkipGarbage(std::string_view str)
  */
 int StrNaturalCompare(std::string_view s1, std::string_view s2, bool ignore_garbage_at_front)
 {
-	if (ignore_garbage_at_front) {
-		s1 = SkipGarbage(s1);
-		s2 = SkipGarbage(s2);
-	}
-
-#ifdef WITH_ICU_I18N
-	if (_current_collator) {
-		UErrorCode status = U_ZERO_ERROR;
-		int result = _current_collator->compareUTF8(icu::StringPiece(s1.data(), s1.size()), icu::StringPiece(s2.data(), s2.size()), status);
-		if (U_SUCCESS(status)) return result;
-	}
-#endif /* WITH_ICU_I18N */
-
-#if defined(_WIN32) && !defined(SETTINGSGEN)
-	int res = OTTDStringCompare(s1, s2);
-	if (res != 0) return res - 2; // Convert to normal C return values.
-#endif
-
-#if defined(WITH_COCOA) && !defined(SETTINGSGEN)
-	int res = MacOSStringCompare(s1, s2);
-	if (res != 0) return res - 2; // Convert to normal C return values.
-#endif
-
-	/* Do a normal comparison if ICU is missing or if we cannot create a collator. */
-	return StrCompareIgnoreCase(s1, s2);
+	return openttd_rust_str_natural_compare(RustSpan(s1), RustSpan(s2), ignore_garbage_at_front);
 }
-
-#ifdef WITH_ICU_I18N
-
-/**
- * Search if a string is contained in another string using the current locale.
- *
- * @param str String to search in.
- * @param value String to search for.
- * @param case_insensitive Search case-insensitive.
- * @return 1 if value was found, 0 if it was not found, or -1 if not supported by the OS.
- */
-static int ICUStringContains(std::string_view str, std::string_view value, bool case_insensitive)
-{
-	if (_current_collator) {
-		std::unique_ptr<icu::RuleBasedCollator> coll(dynamic_cast<icu::RuleBasedCollator *>(_current_collator->clone()));
-		if (coll) {
-			UErrorCode status = U_ZERO_ERROR;
-			coll->setStrength(case_insensitive ? icu::Collator::SECONDARY : icu::Collator::TERTIARY);
-			coll->setAttribute(UCOL_NUMERIC_COLLATION, UCOL_OFF, status);
-
-			auto u_str = icu::UnicodeString::fromUTF8(icu::StringPiece(str.data(), str.size()));
-			auto u_value = icu::UnicodeString::fromUTF8(icu::StringPiece(value.data(), value.size()));
-			icu::StringSearch u_searcher(u_value, u_str, coll.get(), nullptr, status);
-			if (U_SUCCESS(status)) {
-				auto pos = u_searcher.first(status);
-				if (U_SUCCESS(status)) return pos != USEARCH_DONE ? 1 : 0;
-			}
-		}
-	}
-
-	return -1;
-}
-#endif /* WITH_ICU_I18N */
 
 /**
  * Checks if a string is contained in another string with a locale-aware comparison that is case sensitive.
@@ -402,22 +299,7 @@ static int ICUStringContains(std::string_view str, std::string_view value, bool 
  */
 [[nodiscard]] bool StrNaturalContains(std::string_view str, std::string_view value)
 {
-#ifdef WITH_ICU_I18N
-	int res_u = ICUStringContains(str, value, false);
-	if (res_u >= 0) return res_u > 0;
-#endif /* WITH_ICU_I18N */
-
-#if defined(_WIN32) && !defined(SETTINGSGEN)
-	int res = Win32StringContains(str, value, false);
-	if (res >= 0) return res > 0;
-#endif
-
-#if defined(WITH_COCOA) && !defined(SETTINGSGEN)
-	int res = MacOSStringContains(str, value, false);
-	if (res >= 0) return res > 0;
-#endif
-
-	return str.find(value) != std::string_view::npos;
+	return openttd_rust_str_natural_contains(RustSpan(str), RustSpan(value)) != 0;
 }
 
 /**
@@ -429,22 +311,7 @@ static int ICUStringContains(std::string_view str, std::string_view value, bool 
  */
 [[nodiscard]] bool StrNaturalContainsIgnoreCase(std::string_view str, std::string_view value)
 {
-#ifdef WITH_ICU_I18N
-	int res_u = ICUStringContains(str, value, true);
-	if (res_u >= 0) return res_u > 0;
-#endif /* WITH_ICU_I18N */
-
-#if defined(_WIN32) && !defined(SETTINGSGEN)
-	int res = Win32StringContains(str, value, true);
-	if (res >= 0) return res > 0;
-#endif
-
-#if defined(WITH_COCOA) && !defined(SETTINGSGEN)
-	int res = MacOSStringContains(str, value, true);
-	if (res >= 0) return res > 0;
-#endif
-
-	return StrContainsIgnoreCase(str, value);
+	return openttd_rust_str_natural_contains_ignore_case(RustSpan(str), RustSpan(value)) != 0;
 }
 
 
@@ -471,234 +338,22 @@ bool ConvertHexToBytes(std::string_view hex, std::span<uint8_t> bytes)
 	return std::make_unique<UniscribeStringIterator>();
 }
 
-#elif defined(WITH_ICU_I18N)
-
-/** String iterator using ICU as a backend. */
-class IcuStringIterator : public StringIterator
-{
-	std::unique_ptr<icu::BreakIterator> char_itr; ///< ICU iterator for characters.
-	std::unique_ptr<icu::BreakIterator> word_itr; ///< ICU iterator for words.
-
-	std::vector<UChar> utf16_str;      ///< UTF-16 copy of the string.
-	std::vector<size_t> utf16_to_utf8; ///< Mapping from UTF-16 code point position to index in the UTF-8 source string.
-
-public:
-	IcuStringIterator()
-	{
-		UErrorCode status = U_ZERO_ERROR;
-		auto locale = icu::Locale(_current_language != nullptr ? _current_language->isocode : "en");
-		this->char_itr.reset(icu::BreakIterator::createCharacterInstance(locale, status));
-		this->word_itr.reset(icu::BreakIterator::createWordInstance(locale, status));
-
-		this->utf16_str.push_back('\0');
-		this->utf16_to_utf8.push_back(0);
-	}
-
-	~IcuStringIterator() override = default;
-
-	void SetString(std::string_view s) override
-	{
-		/* Unfortunately current ICU versions only provide rudimentary support
-		 * for word break iterators (especially for CJK languages) in combination
-		 * with UTF-8 input. As a work around we have to convert the input to
-		 * UTF-16 and create a mapping back to UTF-8 character indices. */
-		this->utf16_str.clear();
-		this->utf16_to_utf8.clear();
-
-		Utf8View view(s);
-		for (auto it = view.begin(), end = view.end(); it != end; ++it) {
-			size_t idx = it.GetByteOffset();
-			char32_t c = *it;
-			if (c < 0x10000) {
-				this->utf16_str.push_back((UChar)c);
-			} else {
-				/* Make a surrogate pair. */
-				this->utf16_str.push_back((UChar)(0xD800 + ((c - 0x10000) >> 10)));
-				this->utf16_str.push_back((UChar)(0xDC00 + ((c - 0x10000) & 0x3FF)));
-				this->utf16_to_utf8.push_back(idx);
-			}
-			this->utf16_to_utf8.push_back(idx);
-		}
-		this->utf16_str.push_back('\0');
-		this->utf16_to_utf8.push_back(s.size());
-
-		UText text = UTEXT_INITIALIZER;
-		UErrorCode status = U_ZERO_ERROR;
-		utext_openUChars(&text, this->utf16_str.data(), this->utf16_str.size() - 1, &status);
-		this->char_itr->setText(&text, status);
-		this->word_itr->setText(&text, status);
-		this->char_itr->first();
-		this->word_itr->first();
-	}
-
-	size_t SetCurPosition(size_t pos) override
-	{
-		/* Convert incoming position to an UTF-16 string index. */
-		uint utf16_pos = 0;
-		for (uint i = 0; i < this->utf16_to_utf8.size(); i++) {
-			if (this->utf16_to_utf8[i] == pos) {
-				utf16_pos = i;
-				break;
-			}
-		}
-
-		/* isBoundary has the documented side-effect of setting the current
-		 * position to the first valid boundary equal to or greater than
-		 * the passed value. */
-		this->char_itr->isBoundary(utf16_pos);
-		return this->utf16_to_utf8[this->char_itr->current()];
-	}
-
-	size_t Next(IterType what) override
-	{
-		int32_t pos;
-		switch (what) {
-			case ITER_CHARACTER:
-				pos = this->char_itr->next();
-				break;
-
-			case ITER_WORD:
-				pos = this->word_itr->following(this->char_itr->current());
-				/* The ICU word iterator considers both the start and the end of a word a valid
-				 * break point, but we only want word starts. Move to the next location in
-				 * case the new position points to whitespace. */
-				while (pos != icu::BreakIterator::DONE &&
-						IsWhitespace(Utf16DecodeChar((const uint16_t *)&this->utf16_str[pos]))) {
-					int32_t new_pos = this->word_itr->next();
-					/* Don't set it to DONE if it was valid before. Otherwise we'll return END
-					 * even though the iterator wasn't at the end of the string before. */
-					if (new_pos == icu::BreakIterator::DONE) break;
-					pos = new_pos;
-				}
-
-				this->char_itr->isBoundary(pos);
-				break;
-
-			default:
-				NOT_REACHED();
-		}
-
-		return pos == icu::BreakIterator::DONE ? END : this->utf16_to_utf8[pos];
-	}
-
-	size_t Prev(IterType what) override
-	{
-		int32_t pos;
-		switch (what) {
-			case ITER_CHARACTER:
-				pos = this->char_itr->previous();
-				break;
-
-			case ITER_WORD:
-				pos = this->word_itr->preceding(this->char_itr->current());
-				/* The ICU word iterator considers both the start and the end of a word a valid
-				 * break point, but we only want word starts. Move to the previous location in
-				 * case the new position points to whitespace. */
-				while (pos != icu::BreakIterator::DONE &&
-						IsWhitespace(Utf16DecodeChar((const uint16_t *)&this->utf16_str[pos]))) {
-					int32_t new_pos = this->word_itr->previous();
-					/* Don't set it to DONE if it was valid before. Otherwise we'll return END
-					 * even though the iterator wasn't at the start of the string before. */
-					if (new_pos == icu::BreakIterator::DONE) break;
-					pos = new_pos;
-				}
-
-				this->char_itr->isBoundary(pos);
-				break;
-
-			default:
-				NOT_REACHED();
-		}
-
-		return pos == icu::BreakIterator::DONE ? END : this->utf16_to_utf8[pos];
-	}
-};
-
-/* static */ std::unique_ptr<StringIterator> StringIterator::Create()
-{
-	return std::make_unique<IcuStringIterator>();
-}
-
 #else
 
-/** Fallback simple string iterator. */
-class DefaultStringIterator : public StringIterator
-{
-	Utf8View string; ///< Current string.
-	Utf8View::iterator cur_pos; //< Current iteration position.
+/** The iterator Rust owns, over ICU or without it. */
+class RustStringIterator : public StringIterator {
+	OpenTTDStringIterator *iterator = openttd_rust_string_iterator_create();
 
 public:
-	void SetString(std::string_view s) override
-	{
-		this->string = s;
-		this->cur_pos = this->string.begin();
-	}
+	RustStringIterator() = default;
+	RustStringIterator(const RustStringIterator &) = delete;
+	RustStringIterator &operator=(const RustStringIterator &) = delete;
+	~RustStringIterator() override { openttd_rust_string_iterator_destroy(this->iterator); }
 
-	size_t SetCurPosition(size_t pos) override
-	{
-		this->cur_pos = this->string.GetIterAtByte(pos);
-		return this->cur_pos.GetByteOffset();
-	}
-
-	size_t Next(IterType what) override
-	{
-		const auto end = this->string.end();
-		/* Already at the end? */
-		if (this->cur_pos >= end) return END;
-
-		switch (what) {
-			case ITER_CHARACTER:
-				++this->cur_pos;
-				return this->cur_pos.GetByteOffset();
-
-			case ITER_WORD:
-				/* Consume current word. */
-				while (this->cur_pos != end && !IsWhitespace(*this->cur_pos)) {
-					++this->cur_pos;
-				}
-				/* Consume whitespace to the next word. */
-				while (this->cur_pos != end && IsWhitespace(*this->cur_pos)) {
-					++this->cur_pos;
-				}
-				return this->cur_pos.GetByteOffset();
-
-			default:
-				NOT_REACHED();
-		}
-
-		return END;
-	}
-
-	size_t Prev(IterType what) override
-	{
-		const auto begin = this->string.begin();
-		/* Already at the beginning? */
-		if (this->cur_pos == begin) return END;
-
-		switch (what) {
-			case ITER_CHARACTER:
-				--this->cur_pos;
-				return this->cur_pos.GetByteOffset();
-
-			case ITER_WORD:
-				/* Consume preceding whitespace. */
-				do {
-					--this->cur_pos;
-				} while (this->cur_pos != begin && IsWhitespace(*this->cur_pos));
-				/* Consume preceding word. */
-				while (this->cur_pos != begin && !IsWhitespace(*this->cur_pos)) {
-					--this->cur_pos;
-				}
-				/* Move caret back to the beginning of the word. */
-				if (IsWhitespace(*this->cur_pos)) ++this->cur_pos;
-				return this->cur_pos.GetByteOffset();
-
-			default:
-				NOT_REACHED();
-		}
-
-		return END;
-	}
+	void SetString(std::string_view s) override { openttd_rust_string_iterator_set_string(this->iterator, RustSpan(s)); }
+	size_t SetCurPosition(size_t pos) override { return openttd_rust_string_iterator_set_cur_position(this->iterator, pos); }
+	size_t Next(IterType what) override { return openttd_rust_string_iterator_next(this->iterator, what); }
+	size_t Prev(IterType what) override { return openttd_rust_string_iterator_prev(this->iterator, what); }
 };
 
 #if defined(WITH_COCOA) && !defined(SETTINGSGEN)
@@ -707,12 +362,12 @@ public:
 	std::unique_ptr<StringIterator> i = OSXStringIterator::Create();
 	if (i != nullptr) return i;
 
-	return std::make_unique<DefaultStringIterator>();
+	return std::make_unique<RustStringIterator>();
 }
 #else
 /* static */ std::unique_ptr<StringIterator> StringIterator::Create()
 {
-	return std::make_unique<DefaultStringIterator>();
+	return std::make_unique<RustStringIterator>();
 }
 #endif /* defined(WITH_COCOA) && !defined(SETTINGSGEN) */
 

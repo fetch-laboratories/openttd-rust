@@ -490,7 +490,7 @@ int OTTDStringCompare(std::string_view s1, std::string_view s2)
 		if (result != 0) return result;
 	}
 
-	return CompareString(MAKELCID(_current_language->winlangid, SORT_DEFAULT), NORM_IGNORECASE, str_s1.data(), len_s1, str_s2.data(), len_s2);
+	return CompareString(MAKELCID(_current_language->header.winlangid, SORT_DEFAULT), NORM_IGNORECASE, str_s1.data(), len_s1, str_s2.data(), len_s2);
 }
 
 /**
