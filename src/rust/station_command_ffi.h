@@ -35,7 +35,6 @@ struct OpenTTDStationLifecycleServices;
 struct RoadStop;
 struct OpenTTDAirportResolverServices;
 struct AirportSpec;
-struct AirportFTAClass;
 struct OpenTTDStationCommandServices;
 const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept;
 extern "C" {

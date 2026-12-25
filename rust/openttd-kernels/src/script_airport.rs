@@ -245,7 +245,7 @@ fn get_airport_station(s: &Services, tile: TileIndex) -> Option<*mut BaseStation
 #[expect(unsafe_code, reason = "borrows a spec slot for the call")]
 pub(crate) fn get_num_hangars(s: &Services, tile: TileIndex) -> i64 {
     get_airport_station(s, tile).map_or(-1, |st| {
-        let spec = crate::station_base::station_airport_get_spec(st, newgrf_airport::runtime());
+        let spec = crate::station_base::station_airport_get_spec(st);
         // SAFETY: A live spec, under the module's contract.
         i64::from(AirportHangars::get_num_hangars(unsafe { &*spec }))
     })
@@ -345,9 +345,8 @@ pub(crate) fn get_monthly_maintenance_cost(r#type: AirportType) -> i64 {
 #[expect(unsafe_code, reason = "a field-sized load of a spec slot")]
 pub(crate) fn get_airport_num_helipads(r#type: AirportType) -> i64 {
     get_information(r#type).map_or(-1, |r#as| {
-        // The constant state machine of a live spec.
-        let fsm = read_field!(r#as, fsm);
-        i64::from(newgrf_airport::runtime().aircraft().num_helipads(fsm))
+        let fsm = read_field!(r#as, fsm).expect("an available airport has a state machine");
+        i64::from(fsm.num_helipads)
     })
 }
 

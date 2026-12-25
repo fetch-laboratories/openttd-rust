@@ -54,7 +54,7 @@ pub const RIVER_OFFSET_DESERT_DISTANCE: u32 = 5;
 /// The native leaves and tables of the flooding bodies.
 #[repr(C)]
 pub struct WaterServices {
-    /// The aircraft table, for `Aircraft::Crash` and `AirportFTAClass::delta_z`.
+    /// The aircraft table, for `Aircraft::Crash`.
     pub aircraft: *const crate::aircraft::Leaves,
     /// The command table, for `Command<CMD_LANDSCAPE_CLEAR>::Do` and
     /// `DirtyCompanyInfrastructureWindows`.
@@ -442,10 +442,10 @@ impl<'a> Flood<'a> {
 
                 /* We compare v->z_pos against delta_z + 1 because the shadow
                  * is at delta_z and the actual aircraft at delta_z + 1. */
-                let runtime = crate::newgrf_airport::runtime();
                 let st = Station::get_by_tile(self.world, v.tile());
-                let airport = crate::station_base::station_airport_get_fta(st, runtime);
-                if v.z_pos() != i32::from(self.water.aircraft().airport_delta_z(airport)) + 1 {
+                let airport = crate::station_base::station_airport_get_fta(st)
+                    .expect("an airport has a state machine");
+                if v.z_pos() != i32::from(airport.delta_z) + 1 {
                     return;
                 }
 

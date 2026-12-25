@@ -69,7 +69,6 @@ struct HangarTileTable {
 extern "C" AirportSpec *openttd_rust_airport_specs();
 /** Specs of the airports. */
 inline const std::span<AirportSpec, NUM_AIRPORTS> _airport_specs{openttd_rust_airport_specs(), NUM_AIRPORTS};
-extern const AirportSpec _dummy_airport_spec; ///< The dummy airport.
 
 /**
  * Retrieve airport spec for the given airport. If an override is available

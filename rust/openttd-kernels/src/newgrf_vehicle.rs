@@ -229,28 +229,21 @@ impl TTDPAircraftMovementStates {
 
 /// `MapAircraftMovementState`: map OTTD aircraft movement states to `TTDPatch` style movement
 /// states (`VarAction` 2 Variable 0xE2).
-#[expect(
-    unsafe_code,
-    reason = "field-sized loads of the live aircraft's state and its leaf"
-)]
+#[expect(unsafe_code, reason = "field-sized loads of the live aircraft's state")]
 fn map_aircraft_movement_state(s: &Services, v: VehicleRef) -> TTDPAircraftMovementStates {
     use crate::airport::{AirportMovementStates as M, AirportMovingDataFlag};
     type S = TTDPAircraftMovementStates;
-    let leaves = s.aircraft();
-    let st = crate::aircraft::get_target_airport_if_valid(leaves, v);
+    let st = crate::aircraft::get_target_airport_if_valid(s.aircraft(), v);
     if st.is_null() {
         return S::AMS_TTDP_FLIGHT_TO_TOWER;
     }
 
-    let afc = crate::station_base::station_airport_get_fta(
-        st.cast_mut().cast(),
-        crate::newgrf_airport::runtime(),
-    );
+    let afc =
+        crate::station_base::station_airport_get_fta(st).expect("an airport has a state machine");
     let a = v.aircraft_state();
     // SAFETY: A live aircraft's state, one field-sized load each.
     let (pos, state) = unsafe { ((*a).pos, (*a).state) };
-    // SAFETY: The station's live state machine; the leaf asserts the position.
-    let amdflag = unsafe { (leaves.moving)(afc, pos) }.flags;
+    let amdflag = afc.moving_data(pos).flags;
 
     match M::from_underlying(state) {
         M::HANGAR => {
@@ -324,7 +317,7 @@ fn map_aircraft_movement_state(s: &Services, v: VehicleRef) -> TTDPAircraftMovem
 
         // Helicopter is moving to take off position.
         M::HELITAKEOFF => {
-            if leaves.airport_delta_z(afc) == 0 {
+            if afc.delta_z == 0 {
                 if amdflag.test(AirportMovingDataFlag::HeliRaise) {
                     S::AMS_TTDP_HELI_TAKEOFF_AIRPORT
                 } else {
@@ -358,7 +351,7 @@ fn map_aircraft_movement_state(s: &Services, v: VehicleRef) -> TTDPAircraftMovem
         // Helicoptor is descending.
         M::HELILANDING | M::HELIENDLANDING => {
             if amdflag.test(AirportMovingDataFlag::HeliLower) {
-                if leaves.airport_delta_z(afc) == 0 {
+                if afc.delta_z == 0 {
                     S::AMS_TTDP_HELI_LAND_AIRPORT
                 } else {
                     S::AMS_TTDP_HELI_LAND_HELIPORT
@@ -915,8 +908,7 @@ unsafe fn vehicle_get_variable(
                 && crate::station_base::Airport::tile(st)
                     != crate::tile_type::TileIndex::INVALID_TILE
             {
-                let airports = crate::newgrf_airport::runtime();
-                let spec = crate::station_base::station_airport_get_spec(st, airports);
+                let spec = crate::station_base::station_airport_get_spec(st);
                 // SAFETY: A slot of the static array or the dummy constant; a field-sized load.
                 airporttype = unsafe { (*spec).ttd_airport_type }.to_underlying();
             }

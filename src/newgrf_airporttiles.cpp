@@ -22,23 +22,8 @@
 #include "rust/services_station.h"
 
 #include "table/strings.h"
-#include "table/airporttiles.h"
-
-#include "rust/airport_definition_table.h"
 
 #include "safeguards.h"
-
-
-extern const AirportSpec _origin_airport_specs[NEW_AIRPORT_OFFSET];
-
-const OpenTTDAirportDefinitionServices &GetAirportDefinitionServices() noexcept
-{
-	static const OpenTTDAirportDefinitionServices services{
-		.origin = _origin_airport_specs,
-		.origin_tiles = _origin_airporttile_specs,
-	};
-	return services;
-}
 
 
 /**

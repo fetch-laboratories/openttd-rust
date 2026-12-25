@@ -54,7 +54,6 @@ add_files(
     aircraft.h
     aircraft_cmd.cpp
     aircraft_gui.cpp
-    airport.cpp
     airport.h
     airport_cmd.h
     airport_gui.cpp

@@ -5,13 +5,11 @@
 //!
 //! The specs are `newgrf_airport.rs`'s records: a file's specs are Rust boxes in
 //! `GRFFile::airportspec` and `GRFFile::airtspec`, and published specs live in the static
-//! arrays. The default tables stay constant C++ tables of the same records, which Rust only
-//! clones. Every entry holds the game-state mutex; Rust writes each member in place, and no
+//! arrays. The default specs are `table/airport_defaults.rs` and `table/airporttiles.rs`. Every entry holds the game-state mutex; Rust writes each member in place, and no
 //! reference into a spec or a manager survives a call that can reach it. A failed read
 //! returns through Action 0's dispatch; a layout read into a local vector drops on failure.
 use crate::airport::{
-    AirportTypes, INVALID_AIRPORTTILE, NEW_AIRPORTTILE_OFFSET, NUM_AIRPORTTILES,
-    NUM_AIRPORTTILES_PER_GRF,
+    AirportTypes, INVALID_AIRPORTTILE, NEW_AIRPORTTILE_OFFSET, NUM_AIRPORTTILES_PER_GRF,
 };
 use crate::debug::grf_msg;
 use crate::direction_type::Direction;
@@ -28,21 +26,9 @@ use crate::newgrf_internal::ChangeInfoResult;
 use crate::override_manager::{self, OverrideManagerBase};
 use crate::station_map::StationGfx;
 use crate::station_type::AirportAnimationTriggers;
+use crate::table::airport_defaults::origin_airport_specs;
+use crate::table::airporttiles::origin_airporttile_specs;
 use crate::timer_game_calendar::{CalendarTime, CalendarYear};
-
-/// The airport definitions' table, which C++ fills: the addresses of the two default tables.
-#[repr(C)]
-pub struct Services {
-    /// `_origin_airport_specs`, of `NEW_AIRPORT_OFFSET` specs (`table/airport_defaults.h`).
-    pub(crate) origin: *const AirportSpec,
-    /// `_origin_airporttile_specs`, of `NEW_AIRPORTTILE_OFFSET` specs
-    /// (`table/airporttiles.h`).
-    pub(crate) origin_tiles: *const AirportTileSpec,
-}
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDAirportDefinitionServices" ["airport_spec"] => Services { origin, origin_tiles };
-}
 
 /// `AirportChangeInfo`: define properties for airports.
 /// @param first Local ID of the first airport.
@@ -477,24 +463,14 @@ pub(crate) unsafe fn airport_tiles_change_info(
 }
 
 /// `AirportSpec::ResetAirports`: this function initializes the airportspec array.
-///
-/// # Safety
-/// `s` is the definition table, whose default table holds `NEW_AIRPORT_OFFSET` live specs.
-#[expect(unsafe_code, reason = "clones the default table into the spec slots")]
-pub(crate) unsafe fn reset_airports(s: *const Services) {
-    // SAFETY: The caller's contract.
-    let origin = unsafe { (*s).origin };
+#[expect(unsafe_code, reason = "stores the default specs into the spec slots")]
+pub(crate) fn reset_airports() {
     /* std::copy of the defaults, then std::fill of the rest with AirportSpec{}. */
+    let mut origin = origin_airport_specs().into_iter();
     for id in 0..AirportTypes::NUM_AIRPORTS.to_underlying() {
-        let slot = AirportSpec::slot(usize::from(id));
-        // SAFETY: A slot of the static array and an entry of the default table; the default
-        // entry is a C++ constant, which the clone only reads.
+        // SAFETY: A slot of the static array, which nothing borrows; the old spec drops.
         unsafe {
-            if id < AirportTypes::NEW_AIRPORT_OFFSET.to_underlying() {
-                (*slot).clone_from(&*origin.add(usize::from(id)));
-            } else {
-                *slot = AirportSpec::DEFAULT;
-            }
+            *AirportSpec::slot(usize::from(id)) = origin.next().unwrap_or(AirportSpec::DEFAULT);
         }
     }
     // SAFETY: `_airport_mngr` is `override_manager`'s static `AIRPORT_MNGR`.
@@ -503,28 +479,15 @@ pub(crate) unsafe fn reset_airports(s: *const Services) {
 
 /// `AirportTileSpec::ResetAirportTiles`: this function initializes the tile array of
 /// `AirportTileSpec`.
-///
-/// # Safety
-/// `s` is the definition table, whose default table holds `NEW_AIRPORTTILE_OFFSET` live
-/// specs.
-#[expect(unsafe_code, reason = "clones the default table into the spec slots")]
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "every index is below NUM_AIRPORTTILES, which is StationGfx's range"
-)]
-pub(crate) unsafe fn reset_airport_tiles(s: *const Services) {
-    // SAFETY: The caller's contract.
-    let origin = unsafe { (*s).origin_tiles };
+#[expect(unsafe_code, reason = "stores the default specs into the spec slots")]
+pub(crate) fn reset_airport_tiles() {
     /* std::copy of the defaults, then std::fill of the rest with AirportTileSpec{}. */
-    for id in 0..NUM_AIRPORTTILES {
-        let slot = AirportTileSpec::get(StationGfx::from_base(id as u8));
+    let mut origin = origin_airporttile_specs().into_iter();
+    for gfx in 0..=u8::MAX {
         // SAFETY: As in `reset_airports`.
         unsafe {
-            if id < u16::from(NEW_AIRPORTTILE_OFFSET) {
-                (*slot).clone_from(&*origin.add(usize::from(id)));
-            } else {
-                *slot = AirportTileSpec::DEFAULT;
-            }
+            *AirportTileSpec::get(StationGfx::from_base(gfx)) =
+                origin.next().unwrap_or(AirportTileSpec::DEFAULT);
         }
     }
 

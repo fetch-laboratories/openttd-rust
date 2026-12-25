@@ -1,0 +1,16 @@
+[
+  {
+    "added": {
+      "abi-table-aircraft.h": 12,
+      "abi-table-airport_resolver_services.h": 9,
+      "abi-table-station_catchment.h": 15,
+      "abi-table-station_command.h": 42
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "None: `docs/porting.md` asks for `service_table!` on an existing table that a change touches, and it generates the C++ declaration.",
+    "kind": "growth",
+    "reason": "The generated declarations of four service tables that were written out by hand in `aircraft_ffi.h`, `airport_resolver_ffi.h`, `station_catchment_ffi.h` and `station_command_table.h`. No table gains a row: this change deletes 19 rows of them.",
+    "retirement_condition": "Each with its last C++ row: the rotor and viewport drawing, the C++ airport resolver object of the drawing and GUI callers, and the station allocation, window and sign leaves.",
+    "retiring_owner": "phase 5 (drawing, windows and the command facades)"
+  }
+]

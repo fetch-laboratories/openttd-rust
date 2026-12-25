@@ -25,19 +25,15 @@
 #include "rust/services_station.h"
 #include "rust/settings_services.h"
 #include "rust/engine_services.h"
-#include "rust/airport_resolver_ffi.h"
+#include "rust/airport_resolver_table.h"
 
 #include "safeguards.h"
 
 const OpenTTDAirportResolverServices &GetAirportResolverServices() noexcept
 {
 	static const OpenTTDAirportResolverServices services{
-		.dummy_fta = RustDummyAirportFTA(),
-		.dummy_spec = &_dummy_airport_spec,
-		.existing_town = [](ResolverObject *r) noexcept -> TownScopeResolver * { auto &town = static_cast<AirportResolverObject *>(r)->town_scope; return town.has_value() ? &*town : nullptr; },
-		.fta_heading = RustAirportLayoutHeading,
-		.fta_position = [](const AirportFTAClass *fta, uint32_t index) noexcept { return fta->layout[index].position; },
-		.make_town = [](ResolverObject *r, Town *t, bool readonly) noexcept -> TownScopeResolver * { return &static_cast<AirportResolverObject *>(r)->town_scope.emplace(*r, t, readonly); },
+		.existing_town = [](void *r) noexcept -> void * { auto &town = static_cast<AirportResolverObject *>(static_cast<ResolverObject *>(r))->town_scope; return town.has_value() ? &*town : nullptr; },
+		.make_town = [](void *object, Town *t, bool readonly) noexcept -> void * { auto &r = *static_cast<ResolverObject *>(object); return &static_cast<AirportResolverObject &>(r).town_scope.emplace(r, t, readonly); },
 		.shared = &GetRustSharedServices(),
 		.vehicles = &GetRustVehicleServices(),
 	};
