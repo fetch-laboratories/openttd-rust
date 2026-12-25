@@ -24,7 +24,7 @@
     },
     "existing_alternatives": "A hand-written C++ class and table: second field lists. For the loader, a second one in Rust beside the class that the Windows drivers, fonts and crash log use.",
     "reason": "OpenTTDSocialIntegrationPlugin, the plugin information that the settings window reads in place, and OpenTTDSocialIntegrationServices are declared once in Rust. The table's three slots (open_library, get_function, close_library) run the original's LibraryLoader, an operation that no Rust code has. The town founding and network client tables lose a slot each in this change and move from handwritten C++ structs to the generated form.",
-    "retiring_owner": "Phase 5 (the settings window, library_loader.h with its platform files, and the network client's shell); phase 4 (the services of town founding)",
+    "retiring_owner": "Phase 5 (the settings window, library_loader.h with its platform files, the network client's shell, and the town directory that founding rebuilds); phase 4 (the other services of town founding)",
     "retirement_condition": "The record goes when the settings window is Rust, and each table when the C++ operations it names are."
   },
   {
