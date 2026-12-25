@@ -188,7 +188,10 @@ CASES = (
         {"openttd.cfg": b"[misc]\n" + FONTS + FONT_SIZES},
         (
             ("openttd.cfg", b'\nsmall_font =  an "inner" quote \n'),
-            ("openttd.cfg", b"\nmedium_font = \xc3\x9cnkn\xc3\xb6wn Sans, Bold Oblique\n"),
+            (
+                "openttd.cfg",
+                b"\nmedium_font = \xc3\x9cnkn\xc3\xb6wn Sans, Bold Oblique\n",
+            ),
             ("openttd.cfg", b"\nlarge_font = absent/folder/large.ttf\n"),
             ("openttd.cfg", b"\nprefer_sprite_font = true\n"),
         ),
