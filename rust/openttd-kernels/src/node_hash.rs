@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Fixed, unseeded hasher for lookup-only YAPF node maps. The maps stand in for
+//! Fixed, unseeded hasher for lookup-only maps: YAPF's nodes and the fonts' glyphs. YAPF's maps stand in for
 //! the original's open and closed `HashTable`s (`misc/hashtable.hpp`) in YAPF's
 //! `NodeList` (`pathfinder/yapf/nodelist.hpp`); this module has no original
 //! file of its own.

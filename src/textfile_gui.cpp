@@ -10,7 +10,6 @@
 #include "stdafx.h"
 #include "core/backup_type.hpp"
 #include "fileio_func.h"
-#include "fontcache.h"
 #include "gfx_type.h"
 #include "gfx_func.h"
 #include "string_func.h"
@@ -737,36 +736,6 @@ bool TextfileWindow::IsTextWrapped() const
 	return this->IsWidgetLowered(WID_TF_WRAPTEXT);
 }
 
-/* virtual */ void TextfileWindow::Reset()
-{
-	this->search_iterator = 0;
-}
-
-/* virtual */ FontSize TextfileWindow::DefaultSize()
-{
-	return FS_MONO;
-}
-
-/* virtual */ std::optional<std::string_view> TextfileWindow::NextString()
-{
-	if (this->search_iterator >= this->lines.size()) return std::nullopt;
-
-	return this->lines[this->search_iterator++].text;
-}
-
-/* virtual */ bool TextfileWindow::Monospace()
-{
-	return true;
-}
-
-/* virtual */ void TextfileWindow::SetFontNames([[maybe_unused]] FontCacheSettings *settings, [[maybe_unused]] std::string_view font_name, [[maybe_unused]] const void *os_data)
-{
-#if defined(WITH_FREETYPE) || defined(_WIN32) || defined(WITH_COCOA)
-	settings->mono.font = font_name;
-	settings->mono.os_handle = os_data;
-#endif
-}
-
 #if defined(WITH_ZLIB)
 
 /**
@@ -923,7 +892,16 @@ void TextfileWindow::LoadText(std::string_view buf)
 	this->AfterLoadText();
 	this->ReflowContent();
 
-	CheckForMissingGlyphs(this);
+	const OpenTTDTextLines lines{
+		.context = this,
+		.count = this->lines.size(),
+		.line = [](const void *context, size_t index, size_t *size) noexcept {
+			const std::string &text = static_cast<const TextfileWindow *>(context)->lines[index].text;
+			*size = text.size();
+			return reinterpret_cast<const uint8_t *>(text.data());
+		},
+	};
+	CheckForMissingGlyphs(&lines);
 
 	/* The font may have changed when searching for glyphs, so ensure widget sizes are updated just in case. */
 	this->ReInit();

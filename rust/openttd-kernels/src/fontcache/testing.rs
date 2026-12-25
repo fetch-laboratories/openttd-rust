@@ -5,15 +5,16 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/**
- * @file host.h Resolving of hostnames/IPs
- */
+//! Test-only: a font setting.
 
-#ifndef NETWORK_CORE_HOST_H
-#define NETWORK_CORE_HOST_H
+use super::fcsettings;
 
-#include "address.h"
-
-void NetworkFindBroadcastIPs(NetworkAddressList *broadcast);
-
-#endif /* NETWORK_CORE_HOST_H */
+/// `_fcsettings.global_aa = true`.
+#[expect(
+    unsafe_code,
+    reason = "a store to the static of the test's own process"
+)]
+pub(crate) fn set_global_aa() {
+    // SAFETY: Each test has its own process.
+    unsafe { (*fcsettings()).global_aa = true };
+}

@@ -126,7 +126,6 @@ const OpenTTDWorldServices &GetRustWorldServices() noexcept
 		.show_progress = []() noexcept { ShowGenerateWorldProgress(); },
 		.show_windows = []() noexcept { ShowVitalWindows(); },
 		.startup_companies = []() noexcept { StartupCompanies(); },
-		.string_widths = []() noexcept { LoadStringWidthTable(); },
 		.unshow_error = []() noexcept { UnshowCriticalError(); },
 
 		.callback = [](OpenTTDWorldFrame *f, GWDoneProc *proc) noexcept { return WorldException(f, [=] { proc(); }); },

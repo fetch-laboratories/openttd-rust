@@ -192,6 +192,17 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 #	error "The Rust archive's icu-i18n feature must match this game's WITH_ICU_I18N"
 #endif
 
+/* And the font libraries (cargo features freetype, fontconfig and harfbuzz). */
+#if defined(WITH_FREETYPE) != defined(OPENTTD_RUST_FREETYPE)
+#	error "The Rust archive's freetype feature must match this game's WITH_FREETYPE"
+#endif
+#if defined(WITH_FONTCONFIG) != defined(OPENTTD_RUST_FONTCONFIG)
+#	error "The Rust archive's fontconfig feature must match this game's WITH_FONTCONFIG"
+#endif
+#if (defined(WITH_HARFBUZZ) && defined(WITH_FREETYPE) && defined(WITH_ICU_I18N)) != defined(OPENTTD_RUST_HARFBUZZ)
+#	error "The Rust archive's harfbuzz feature must match this game's WITH_HARFBUZZ"
+#endif
+
 /* Game entries also bind the canonical fatal slot; tool-only links keep assertion binding. */
 [[maybe_unused]] static const bool _rust_invariants_bound = (openttd_rust_assert_bind(RustAssertFailed, &_rust_shared_services), true);
 

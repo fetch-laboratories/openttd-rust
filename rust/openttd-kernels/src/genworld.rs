@@ -17,6 +17,8 @@ use crate::company_type::CompanyID;
 use crate::debug::debug;
 use crate::direction_type::DiagDirection;
 use crate::game_state::GameState;
+use crate::gfx_func::load_string_width_table;
+use crate::gfx_type::FontSizes;
 use crate::landscape_generation;
 use crate::openttd::{GameMode, SwitchMode};
 use crate::random_func;
@@ -266,8 +268,6 @@ pub struct WorldServices {
     pub show_windows: extern "C" fn(),
     /// `StartupCompanies`.
     pub startup_companies: extern "C" fn(),
-    /// `LoadStringWidthTable`.
-    pub string_widths: extern "C" fn(),
     /// `UnshowCriticalError`.
     pub unshow_error: extern "C" fn(),
 
@@ -838,7 +838,7 @@ pub(crate) fn generate_world(
                 crate::house::house_specs().len(),
             );
         }
-        (s.string_widths)();
+        load_string_width_table(FontSizes::REQUIRED);
 
         /* Re-init the windowing system */
         (s.reset_windows)();
@@ -1013,7 +1013,6 @@ crate::abi::layouts! {
         show_progress,
         show_windows,
         startup_companies,
-        string_widths,
         unshow_error,
 
         callback,

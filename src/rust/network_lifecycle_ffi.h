@@ -4,9 +4,11 @@
 #define RUST_NETWORK_LIFECYCLE_FFI_H
 #include "network_frame_ffi.h"
 struct OpenTTDSessionServices;
+/** Defined in the generated table header, which only the C++ that fills or calls it includes. */
 struct OpenTTDNetworkLifecycleServices;
 const OpenTTDNetworkLifecycleServices &GetRustNetworkLifecycleServices() noexcept;
 extern "C" {
+size_t openttd_rust_parse_full_connection_string(OpenTTDByteSpan connection_string, uint16_t *port) noexcept;
 void openttd_rust_network_initialize(const OpenTTDNetworkLifecycleServices *, const OpenTTDNetworkFrameServices *, bool close_admins);
 void openttd_rust_network_disconnect(const OpenTTDNetworkLifecycleServices *, const OpenTTDNetworkFrameServices *, bool close_admins, OpenTTDNetworkActionsStorage *);
 uint8_t openttd_rust_network_connect_game(const OpenTTDNetworkLifecycleServices *, const OpenTTDNetworkFrameServices *, const OpenTTDSessionServices * session, OpenTTDByteSpan connection, uint8_t company, const void * password, void * resolved, OpenTTDNetworkActionsStorage *);

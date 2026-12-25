@@ -14,10 +14,22 @@
 #include "../rust/network_dispatch_ffi.h"
 #include "../rust/network_frame_table.h"
 #include "../rust/network_tcp_ffi.h"
+#include "abi-table-network_tcp.h"
 #include "../rust/network_connection_table.h"
 #include "../rust/company_services.h"
 #include "../rust/company_table.h"
 #include "../rust/session_native.hpp"
+
+/** What `recv` returns, and leaves as the system's last error, when there is nothing to read. */
+static intptr_t WouldBlock()
+{
+#ifdef _WIN32
+	WSASetLastError(WSAEWOULDBLOCK);
+#else
+	errno = EWOULDBLOCK;
+#endif
+	return -1;
+}
 
 /* Tests supply transport bytes, while production framing, dispatch and cleanup run. */
 static std::span<const uint8_t> fixture_receive_wire;
@@ -38,14 +50,13 @@ static uint8_t ReceiveFixturePacket(const OpenTTDSessionServices &session, OpenT
 	tcp.receive_packet = [](NetworkTCPSocketHandler *) noexcept -> OpenTTDPacketState * { return fixture_receive_pending ? fixture_receive_pending->Record() : nullptr; };
 	tcp.receive_create = [](NetworkTCPSocketHandler *, OpenTTDPacketState *record) noexcept { fixture_receive_pending = new Packet(*record); return fixture_receive_pending->Record(); };
 	tcp.receive_bytes = [](NetworkTCPSocketHandler *, uint8_t *data, size_t size) noexcept -> intptr_t {
-		if (fixture_receive_wire.empty()) return -1;
+		if (fixture_receive_wire.empty()) return WouldBlock();
 		size_t count = std::min(size, fixture_receive_wire.size());
 		std::copy_n(fixture_receive_wire.data(), count, data);
 		fixture_receive_wire = fixture_receive_wire.subspan(count);
 		return count;
 	};
 	tcp.receive_take = [](NetworkTCPSocketHandler *) noexcept { return std::exchange(fixture_receive_pending, nullptr); };
-	tcp.error_would_block = [](const NetworkError *) noexcept { return true; };
 	tcp.packet_record = [](Packet *packet) noexcept { fixture_receive_position = packet->Record()->position; return packet->Record(); };
 	network.tcp = &tcp;
 	network.packet = &Packet::Services();
@@ -321,14 +332,13 @@ TEST_CASE("Network game receive - encrypted dispatch preserves consumption and n
 			return tcp_receive_packet->Record();
 		};
 		tcp.receive_bytes = [](NetworkTCPSocketHandler *, uint8_t *data, size_t size) noexcept -> intptr_t {
-			if (tcp_read_position == tcp_input.size()) return -1;
+			if (tcp_read_position == tcp_input.size()) return WouldBlock();
 			size_t count = std::min(size, tcp_input.size() - tcp_read_position);
 			std::copy_n(tcp_input.data() + tcp_read_position, count, data);
 			tcp_read_position += count;
 			return count;
 		};
 		tcp.receive_take = [](NetworkTCPSocketHandler *) noexcept { return std::exchange(tcp_receive_packet, nullptr); };
-		tcp.error_would_block = [](const NetworkError *) noexcept { return true; };
 		tcp.packet_record = [](Packet *packet) noexcept { dispatch_position = packet->Record()->position; return packet->Record(); };
 		tcp.packet_delete_shell = [](Packet *packet) noexcept { dispatch_deletes++; dispatch_cleanup_order &= dispatch_ended; Packet::DeleteShell(packet); };
 		auto dispatch = GetRustNetworkDispatchServices();

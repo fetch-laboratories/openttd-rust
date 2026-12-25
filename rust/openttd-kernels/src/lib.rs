@@ -12,6 +12,7 @@
 //! module holds its own exports and layout declarations.
 
 mod abi;
+mod address;
 mod admin_conversion;
 mod afterload;
 mod ai;
@@ -109,7 +110,14 @@ mod flatset_type;
 mod fleet;
 mod fmt;
 mod follow_track;
+#[cfg(feature = "fontconfig")]
+mod font_unix;
+mod fontcache;
+#[cfg(feature = "fontconfig")]
+mod fontconfig;
 mod framerate_type;
+#[cfg(feature = "freetype")]
+mod freetype;
 mod game;
 mod game_config;
 mod game_info;
@@ -122,6 +130,7 @@ mod genland;
 mod genworld;
 
 mod geometry_type;
+mod gfx_func;
 pub mod gfx_type;
 mod gfxinit;
 mod goal_base;
@@ -134,6 +143,7 @@ pub mod group_type;
 mod heightmap;
 mod history;
 mod history_type;
+mod host;
 pub mod house;
 mod house_definition;
 pub mod house_type;
@@ -177,6 +187,7 @@ mod network_command;
 mod network_config;
 mod network_connection;
 mod network_content;
+mod network_core;
 mod network_crypto;
 mod network_crypto_internal;
 mod network_dispatch;
@@ -256,6 +267,7 @@ mod order_backup;
 mod order_func;
 pub mod order_type;
 mod orders;
+mod os_abstraction;
 mod overflowsafe_type;
 mod override_manager;
 mod owned_bytes;

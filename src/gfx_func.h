@@ -41,6 +41,7 @@
 #define GFX_FUNC_H
 
 #include "gfx_type.h"
+#include "rust/fontcache_ffi.h"
 #include "strings_type.h"
 #include "string_type.h"
 
@@ -150,7 +151,8 @@ int GetStringHeight(StringID str, int maxw);
 int GetStringLineCount(std::string_view str, int maxw);
 Dimension GetStringMultiLineBoundingBox(StringID str, const Dimension &suggestion);
 Dimension GetStringMultiLineBoundingBox(std::string_view str, const Dimension &suggestion, FontSize fontsize = FS_NORMAL);
-void LoadStringWidthTable(FontSizes fontsizes = FONTSIZES_REQUIRED);
+/** Clear the fonts of the specified sizes, and measure their often used characters anew. */
+inline void LoadStringWidthTable(FontSizes fontsizes = FONTSIZES_REQUIRED) { openttd_rust_load_string_width_table(fontsizes.base()); }
 
 void DrawDirtyBlocks();
 void AddDirtyBlock(int left, int top, int right, int bottom);
@@ -178,11 +180,27 @@ void SortResolutions();
 bool ToggleFullScreen(bool fs);
 
 /* gfx.cpp */
-uint8_t GetCharacterWidth(FontSize size, char32_t key);
-uint8_t GetDigitWidth(FontSize size = FS_NORMAL);
-std::pair<uint8_t, uint8_t> GetBroadestDigit(FontSize size);
+/**
+ * Return width of character glyph.
+ * @param size  Font of the character
+ * @param key   Character code glyph
+ * @return Width of the character glyph
+ */
+inline uint8_t GetCharacterWidth(FontSize size, char32_t key) { return openttd_rust_get_character_width(size, key); }
 
-int GetCharacterHeight(FontSize size);
+/**
+ * Return the maximum width of single digit.
+ * @param size  Font of the digit
+ * @return Width of the digit.
+ */
+inline uint8_t GetDigitWidth(FontSize size = FS_NORMAL) { return openttd_rust_get_digit_width(size); }
+
+/**
+ * Get height of a character for a given font size.
+ * @param size Font size to get height of
+ * @return     Height of characters in the given font (pixels)
+ */
+inline int GetCharacterHeight(FontSize size) { return _current_fonts[size].metrics.height; }
 
 extern DrawPixelInfo *_cur_dpi;
 

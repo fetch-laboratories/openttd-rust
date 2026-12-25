@@ -1,0 +1,107 @@
+[
+  {
+    "kind": "growth",
+    "counter": "callback_slots",
+    "added": {
+      "rust/expanded.rs | fontcache::truetypefontcache::Services.clear_font": 1,
+      "rust/expanded.rs | fontcache::truetypefontcache::Services.delete_font": 1,
+      "rust/expanded.rs | fontcache::truetypefontcache::Services.find_fallback_font": 1,
+      "rust/expanded.rs | fontcache::truetypefontcache::Services.free_glyph": 1,
+      "rust/expanded.rs | fontcache::truetypefontcache::Services.get_font_name": 1,
+      "rust/expanded.rs | fontcache::truetypefontcache::Services.get_os_handle": 1,
+      "rust/expanded.rs | fontcache::truetypefontcache::Services.load_font": 1,
+      "rust/expanded.rs | fontcache::truetypefontcache::Services.map_char_to_glyph": 1,
+      "rust/expanded.rs | fontcache::truetypefontcache::Services.render_glyph": 1,
+      "rust/expanded.rs | gfxinit::Services.reset_layout_cache": 1,
+      "rust/expanded.rs | strings::glyphs::TextLines.line": 1
+    },
+    "reason": "Six slots go for direct calls: ClearFontCaches, GetFontAAState, InitializeUnicodeGlyphMap, SetUnicodeGlyph, CheckForMissingGlyphs and LoadStringWidthTable. Eleven come. reset_layout_cache is Layouter::ResetFontCache, whose cache is still C++. The nine of OpenTTDFontServices are the virtual functions of the platforms' own fonts (ClearFontCache, InternalGetGlyph, MapCharToGlyph, GetFontName, GetOSHandle, the destructor), the FontProviderManager's LoadFont and FindFallbackFont, and the freeing of a glyph's memory by the side that made it; only Windows and macOS bind them. TextLines.line gives the glyph search a line of a text file window, as TextfileWindow::NextString did. The address gui_scale, of _gui_scale, comes beside font_zoom.",
+    "existing_alternatives": "A second glyph cache in C++ for the platform fonts; a copy of a text file's lines for each search.",
+    "retirement_condition": "reset_layout_cache when Rust owns the line cache, gui_scale with gfx.cpp, the font table with the C++ platform fonts, and the line callback with the C++ text file window.",
+    "retiring_owner": "#1402 PR 2 (reset_layout_cache); #1403 (gui_scale); #1448 (the platform fonts and the text file window)"
+  },
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | _current_fonts": 1,
+      "rust/expanded.rs | _fcsettings": 1,
+      "rust/expanded.rs | openttd_rust_check_for_missing_glyphs": 1,
+      "rust/expanded.rs | openttd_rust_clear_font_caches": 1,
+      "rust/expanded.rs | openttd_rust_fontcache_bind": 1,
+      "rust/expanded.rs | openttd_rust_get_character_width": 1,
+      "rust/expanded.rs | openttd_rust_get_digit_width": 1,
+      "rust/expanded.rs | openttd_rust_get_draw_glyph_shadow": 1,
+      "rust/expanded.rs | openttd_rust_get_font_aa_state": 1,
+      "rust/expanded.rs | openttd_rust_get_font_cache_font_name": 1,
+      "rust/expanded.rs | openttd_rust_get_font_cache_font_size": 1,
+      "rust/expanded.rs | openttd_rust_get_font_name": 1,
+      "rust/expanded.rs | openttd_rust_get_font_os_handle": 1,
+      "rust/expanded.rs | openttd_rust_get_glyph": 1,
+      "rust/expanded.rs | openttd_rust_get_glyph_width": 1,
+      "rust/expanded.rs | openttd_rust_get_param_max_digits": 1,
+      "rust/expanded.rs | openttd_rust_get_param_max_value": 1,
+      "rust/expanded.rs | openttd_rust_initialize_unicode_glyph_map": 1,
+      "rust/expanded.rs | openttd_rust_load_font_caches": 1,
+      "rust/expanded.rs | openttd_rust_load_string_width_table": 1,
+      "rust/expanded.rs | openttd_rust_map_char_to_glyph": 1,
+      "rust/expanded.rs | openttd_rust_set_font": 1,
+      "rust/expanded.rs | openttd_rust_sprite_font_map_char_to_glyph": 1,
+      "rust/expanded.rs | openttd_rust_survey_font": 1,
+      "rust/expanded.rs | openttd_rust_uninitialize_font_caches": 1
+    },
+    "reason": "The faces of the fonts, the character widths and the glyph search for the C++ that still draws, lays out and measures text, and the two statics C++ reads in place. The slots that go and come are in the record of callback_slots.",
+    "existing_alternatives": "The virtual C++ font classes left in place, which Rust would then call through a slot for each operation.",
+    "retirement_condition": "Each export with its last C++ caller.",
+    "retiring_owner": "#1402 PR 2 (the layouts' calls: anti-aliasing, OS handle, glyph lookup); #1403 (gfx.cpp); #1448 (the windows, the font command and the platform fonts)"
+  },
+  {
+    "kind": "growth",
+    "counter": "generated_records",
+    "added": {
+      "abi-record-fontcache.h": 28,
+      "abi-record-strings.h": 6,
+      "abi-table-fontcache.h": 12
+    },
+    "reason": "The font settings, which the settings table reads and writes in place; the measures of each current font; the lines of a text file window for the glyph search; and the table through which Rust calls the GDI and CoreText fonts, bound on Windows and macOS only.",
+    "existing_alternatives": "A call for each setting and each measure; a second copy of the glyph cache in C++ for the platform fonts.",
+    "retirement_condition": "The settings and measures with their last C++ reader, the lines with the text file window, the table with the C++ platform fonts.",
+    "retiring_owner": "#1448 (the windows and the platform fonts); #1321 (the setting catalog)"
+  },
+  {
+    "kind": "growth",
+    "counter": "tools_cpp",
+    "added": {
+      "tools/simulation/fonts-console.cpp": 219
+    },
+    "reason": "The console adapter of the scenario fonts, compiled into both games: measures, glyph IDs, widths and digests of glyph sprites for four fonts at five interface scales, and the search for a fallback font. No scenario printed a measure, a glyph or a font's name.",
+    "existing_alternatives": "Drawing scenarios, which run with sprite fonts and show only what a screen holds; Rust tests, which link no FreeType and have no original to compare with.",
+    "retirement_condition": "With the harness's last C++ console adapters.",
+    "retiring_owner": "#736"
+  },
+  {
+    "kind": "growth",
+    "counter": "outside_cpp",
+    "added": {
+      "generated/abi-layout-fontcache.inc": 5,
+      "generated/abi-layout-strings.inc": 1,
+      "generated/abi-visit-OpenTTDFontServices.hpp": 13
+    },
+    "reason": "The generated layout checks of the font records and of the text lines, and the visitor that checks that the platform's font table is complete.",
+    "existing_alternatives": "None: generate-abi.py writes them for each shared record and service table.",
+    "retirement_condition": "With the records and the table they check.",
+    "retiring_owner": "#1448 (the windows and the platform fonts)"
+  },
+  {
+    "kind": "growth",
+    "counter": "tests_cpp",
+    "added": {
+      "src/tests/mock_environment.h": 1,
+      "src/tests/service_tables.cpp": 2
+    },
+    "reason": "The C++ window tests load the production sprite fonts in place of the deleted mock_fontcache.h, and the table check covers the font table on Windows, the one tested platform that binds it.",
+    "existing_alternatives": "A mock over the virtual font class, which is gone.",
+    "retirement_condition": "With the C++ tests that lay windows out, and with the C++ platform fonts.",
+    "retiring_owner": "#736 (the C++ tests); #1448 (the platform fonts)"
+  }
+]

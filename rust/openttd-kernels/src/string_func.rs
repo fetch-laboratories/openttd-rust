@@ -9,6 +9,9 @@ use crate::game_state::ServiceSlot;
 use crate::services::ByteSpan;
 use crate::utf8;
 pub use openttd_core::string_func::is_printable;
+use openttd_core::string_type::{
+    CHAR_TD_LRE, CHAR_TD_LRM, CHAR_TD_LRO, CHAR_TD_PDF, CHAR_TD_RLE, CHAR_TD_RLM, CHAR_TD_RLO,
+};
 
 crate::abi::service_table! {
     fn abi_service_table;
@@ -83,6 +86,21 @@ pub fn is_valid_char(key: u32, afilter: crate::string_type::CharSetFilter) -> bo
         }
         _ => crate::services_assert::not_reached(),
     }
+}
+
+/// `IsTextDirectionChar`: is the given character a text direction character, i.e. is it used to
+/// influence the text direction?
+pub(crate) const fn is_text_direction_char(c: u32) -> bool {
+    matches!(
+        c,
+        CHAR_TD_LRM
+            | CHAR_TD_RLM
+            | CHAR_TD_LRE
+            | CHAR_TD_RLE
+            | CHAR_TD_LRO
+            | CHAR_TD_RLO
+            | CHAR_TD_PDF
+    )
 }
 
 /// `IsWhitespace`: check whether UNICODE character is whitespace or not, i.e. whether this is a

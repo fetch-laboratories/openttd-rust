@@ -1,13 +1,15 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Session connect, start, reboot and disconnect orchestration. Native pools, address parsing,
+//! Session connect, start, reboot and disconnect orchestration. Native pools,
 //! admin/coordinator protocols, authentication and presentation remain named native operations.
 //! All scalar pointers address canonical native fields. Reconnect constructs native strings in
 //! call-local u64 arrays whose size/alignment is checked natively; no state borrow spans a leaf.
 #![allow(unsafe_code, missing_docs)]
+use crate::address::ServerAddress;
 use crate::company_type::CompanyID;
 use crate::debug::{Bytes, debug};
 use crate::network_action::{Actions, Resume};
 use crate::network_command::next_client;
+use crate::network_config::NETWORK_DEFAULT_PORT;
 use crate::network_frame::Services as FrameServices;
 use crate::network_socket as socket;
 use crate::network_type::{ClientID, NetworkRecvStatus, ServerGameType};
@@ -15,6 +17,7 @@ use crate::openttd::{GameMode, SwitchMode};
 use crate::services::ByteSpan;
 use crate::session::Services as SessionServices;
 use crate::settings_type::settings_client;
+use crate::string_services::append;
 use crate::table::strings::STR_SV_UNNAMED;
 use std::ffi::c_void;
 crate::abi::service_table! {
@@ -67,9 +70,6 @@ crate::abi::service_table! {
         pub listen_admins: extern "C" fn(u16) -> bool,
         /// `ServerNetworkGameSocketHandler::Listen(port)`.
         pub listen_clients: extern "C" fn(u16) -> bool,
-        /// `ServerAddress::Parse(connection, NETWORK_DEFAULT_PORT, company)`, whose connection string
-        /// goes to the native string.
-        pub parse_connection: extern "C" fn(ByteSpan, *mut u8, *mut c_void),
         /// `ChangeNetworkRestartTime(true)`.
         pub reset_restart_time: extern "C" fn(),
         /// `ci->client_playas = company`.
@@ -299,7 +299,7 @@ pub(crate) struct ConnectGame {
     pub default_company: CompanyID,
     /// The password for the server: a native `const std::string *`.
     pub join_server_password: *const c_void,
-    /// Native `std::string` storage for the resolved connection string.
+    /// Empty native `std::string` storage for the resolved connection string.
     pub resolved: *mut c_void,
 }
 
@@ -324,22 +324,26 @@ fn connect_game(
         join_server_password,
         resolved,
     } = args;
+    // SAFETY: The caller's connection string is readable, and nothing changes it before its last
+    // use here, in `ServerAddress::parse`; joining the game may.
+    let connection_string = unsafe { connection_string.bytes() };
     debug!(
         net,
         9,
         "NetworkClientConnectGame(): connection_string={}",
-        Bytes(unsafe { connection_string.bytes() })
+        Bytes(connection_string)
     );
-    // The native parser writes the company through a pointer to its base integer.
-    let mut join_as = default_company.base();
-    (s.parse_connection)(connection_string, &raw mut join_as, resolved);
+    let mut join_as = default_company;
+    let address = ServerAddress::parse(connection_string, NETWORK_DEFAULT_PORT, Some(&mut join_as));
+    // SAFETY: `resolved` is the caller's live, empty string.
+    unsafe { append(resolved, &address.connection_string) };
     if !(session.network_available)() {
         return false;
     }
     if !(s.validate_client_name)() {
         return false;
     }
-    (s.set_join_info)(resolved, join_as, join_server_password);
+    (s.set_join_info)(resolved, join_as.base(), join_server_password);
     if crate::session::game_mode() == GameMode::GM_MENU {
         /* From the menu we can immediately continue with the actual join. */
         join_game(s, f, work);

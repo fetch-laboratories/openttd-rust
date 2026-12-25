@@ -42,6 +42,7 @@ use crate::settings_type::{
     ParticipateSurvey, old_vds, publish_newgame_settings, settings_client, settings_game,
     settings_newgame,
 };
+use crate::strings::check_for_missing_glyphs;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::EncodedString;
 use crate::strings_type::StringID;
@@ -141,8 +142,6 @@ pub struct Services {
     pub autosave_frequency: extern "C" fn(bool),
     /// `CheckCaches()`.
     pub check_caches: extern "C" fn(),
-    /// `CheckForMissingGlyphs()`.
-    pub check_glyphs: extern "C" fn(),
     /// `FixTitleGameZoom()`.
     pub fix_title_zoom: extern "C" fn(),
     /// `GenerateSavegameId()`.
@@ -756,7 +755,7 @@ impl<'a> Session<'a> {
         set_pause_mode(PauseModes::default());
         s.set_cursor_fix_at(false);
 
-        (s.check_glyphs)();
+        check_for_missing_glyphs(None);
 
         (s.music)(); // ensure music is correct
         Ok(())
@@ -1708,7 +1707,6 @@ crate::abi::layouts! {
         ask_survey,
         autosave_frequency,
         check_caches,
-        check_glyphs,
         fix_title_zoom,
         generate_id,
         get_save_load_error_message,
