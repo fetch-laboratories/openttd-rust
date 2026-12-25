@@ -585,11 +585,7 @@ int openttd_main(std::span<std::string_view> arguments)
 			WriteSavegameInfo(title);
 			return 0;
 		}
-		case 'Q': {
-			extern int _skip_all_newgrf_scanning;
-			_skip_all_newgrf_scanning += 1;
-			break;
-		}
+		case 'Q': _skip_all_newgrf_scanning += 1; break;
 		case 'G':
 			if (auto value = ParseInteger(mgo.opt); value.has_value()) {
 				scanner->generation_seed = *value;
@@ -761,7 +757,7 @@ int openttd_main(std::span<std::string_view> arguments)
 	GenerateWorld(GWM_EMPTY, 64, 64); // Make the viewport initialization happy
 	LoadIntroGame(false);
 
-	/* ScanNewGRFFiles now has control over the scanner. */
+	/* The NewGRF scan now has control over the scanner. */
 	RequestNewGRFScan(scanner.release());
 
 	VideoDriver::GetInstance()->MainLoop();

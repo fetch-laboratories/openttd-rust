@@ -93,6 +93,7 @@ crate::abi::shared_records! {
         pub initial_interest: *const u8,
         pub land_generator: *const u8,
         pub landscape: *const u8,
+        pub last_newgrf_count: *const u32,
         pub larger_towns: *const u8,
         pub limits: *const ConstructionLimits,
         pub line_reverse_mode: *const bool,
@@ -1031,6 +1032,7 @@ impl SettingAddresses {
         initial_interest: std::ptr::null(),
         land_generator: std::ptr::null(),
         landscape: std::ptr::null(),
+        last_newgrf_count: std::ptr::null(),
         larger_towns: std::ptr::null(),
         limits: std::ptr::null(),
         line_reverse_mode: std::ptr::null(),
@@ -1288,6 +1290,8 @@ setting_accessors! {
     store set_infrastructure_maintenance(infrastructure_maintenance: bool)
     /// `_settings_game.game_creation.landscape = value`.
     store set_landscape(landscape: LandscapeType)
+    /// `_settings_client.gui.last_newgrf_count = value`.
+    store set_last_newgrf_count(last_newgrf_count: u32)
     /// `_settings_game.construction.max_bridge_length = value`.
     store set_max_bridge_length(max_bridge_length: u16)
     /// `_settings_game.difficulty.max_loan = value`.

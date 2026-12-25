@@ -21,6 +21,7 @@
   "aircraft-controller-zeppelin",
   "aircraft-route-cargodist",
   "aircraft-route-manual",
+  "base-sets",
   "cargo-storage-cargodist",
   "cargo-storage-manual",
   "cargo-storage-no-unload",

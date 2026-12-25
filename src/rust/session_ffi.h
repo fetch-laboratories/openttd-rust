@@ -52,7 +52,6 @@ struct OpenTTDSessionServices {
 	void (*autosave_frequency)(bool) noexcept OPENTTD_SERVICE_DEFAULT(autosave_frequency);
 	void (*check_caches)() noexcept OPENTTD_SERVICE_DEFAULT(check_caches);
 	void (*check_glyphs)() noexcept OPENTTD_SERVICE_DEFAULT(check_glyphs);
-	bool (*fallback_sound_warning)() noexcept OPENTTD_SERVICE_DEFAULT(fallback_sound_warning);
 	void (*fix_title_zoom)() noexcept OPENTTD_SERVICE_DEFAULT(fix_title_zoom);
 	void (*generate_id)() noexcept OPENTTD_SERVICE_DEFAULT(generate_id);
 	void (*get_save_load_error_message)(OpenTTDRustStringSink, void *) noexcept OPENTTD_SERVICE_DEFAULT(get_save_load_error_message);
@@ -78,8 +77,10 @@ struct OpenTTDSessionServices {
 	void (*road_gui)() noexcept OPENTTD_SERVICE_DEFAULT(road_gui);
 	bool (*scripts_enabled)() noexcept OPENTTD_SERVICE_DEFAULT(scripts_enabled);
 	void (*set_company_settings)(CompanySettings *) noexcept OPENTTD_SERVICE_DEFAULT(set_company_settings);
-	void (*set_sound_ini_set)() noexcept OPENTTD_SERVICE_DEFAULT(set_sound_ini_set);
+	void (*set_sound_ini_set)(OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(set_sound_ini_set);
 	void (*sound)() noexcept OPENTTD_SERVICE_DEFAULT(sound);
+	bool (*sound_has_output)() noexcept OPENTTD_SERVICE_DEFAULT(sound_has_output);
+	bool (*sound_ini_set_empty)() noexcept OPENTTD_SERVICE_DEFAULT(sound_ini_set_empty);
 	void (*sprite_lru)() noexcept OPENTTD_SERVICE_DEFAULT(sprite_lru);
 	OpenTTDVehicleSchedulerTables (*vehicle_calendar_tables)() noexcept OPENTTD_SERVICE_DEFAULT(vehicle_calendar_tables);
 	void (*window_tick)() noexcept OPENTTD_SERVICE_DEFAULT(window_tick);
@@ -91,12 +92,12 @@ struct OpenTTDSessionServices {
 	SaveOrLoadResult (*intro_load)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(intro_load);
 	SaveOrLoadResult (*load)(OpenTTDSessionFrame *, OpenTTDSessionLoad *) noexcept OPENTTD_SERVICE_DEFAULT(load);
 	OpenTTDNetworkActionsStorage *(*network_actions)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(network_actions);
+	bool (*newgrfs_scanned)(OpenTTDSessionFrame *, NewGRFScanCallback *) noexcept OPENTTD_SERVICE_DEFAULT(newgrfs_scanned);
 	bool (*post_ai)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(post_ai);
 	bool (*real_time)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(real_time);
 	const OpenTTDRoadCommandContext *(*road_begin)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(road_begin);
 	void (*road_end)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(road_end);
 	SaveOrLoadResult (*save)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(save);
-	bool (*scan)(OpenTTDSessionFrame *, NewGRFScanCallback *) noexcept OPENTTD_SERVICE_DEFAULT(scan);
 	ScriptUnwind *(*script_unwind)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(script_unwind);
 	OpenTTDSessionFrame *(*state_frame_begin)(OpenTTDSessionFrameStorage *) noexcept OPENTTD_SERVICE_DEFAULT(state_frame_begin);
 	bool (*state_frame_end)(OpenTTDSessionFrame *, OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(state_frame_end);

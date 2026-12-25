@@ -11,17 +11,8 @@
 #define BASE_MEDIA_GRAPHICS_H
 
 #include "base_media_base.h"
-
-/** Types of graphics in the base graphics set */
-enum GraphicsFileType : uint8_t {
-	GFT_BASE,     ///< Base sprites for all climates
-	GFT_LOGOS,    ///< Logos, landscape icons and original terrain generator sprites
-	GFT_ARCTIC,   ///< Landscape replacement sprites for arctic
-	GFT_TROPICAL, ///< Landscape replacement sprites for tropical
-	GFT_TOYLAND,  ///< Landscape replacement sprites for toyland
-	GFT_EXTRA,    ///< Extra sprites that were not part of the original sprites
-	MAX_GFT,      ///< We are looking for this amount of GRFs
-};
+#include "gfx_type.h"
+#include "newgrf_config.h"
 
 /** Blitter type for base graphics sets. */
 enum BlitterType : uint8_t {
@@ -29,36 +20,20 @@ enum BlitterType : uint8_t {
 	BLT_32BPP,      ///< Base set has both 8 bpp and 32 bpp sprites.
 };
 
-#include "newgrf_config.h"
-
-template <> struct BaseSetTraits<struct GraphicsSet> {
-	static constexpr size_t num_files = MAX_GFT;
-	static constexpr bool search_in_tars = true;
-	static constexpr std::string_view set_type = "graphics";
-};
+#include "abi-record-base_media_graphics.h"
 
 /** All data of a graphics set. */
-struct GraphicsSet : BaseSet<GraphicsSet> {
-private:
-	mutable GRFConfigPtr extra_cfg; ///< Parameters for extra GRF
-public:
-	PaletteType palette{}; ///< Palette of this graphics set
-	BlitterType blitter{}; ///< Blitter of this graphics set
-
-	GraphicsSet();
-	~GraphicsSet();
-
-	bool FillSetDetails(const IniFile &ini, const std::string &path, const std::string &full_filename);
-	GRFConfig *GetExtraConfig() const { return this->extra_cfg.get(); }
-	GRFConfig &GetOrCreateExtraConfig() const;
-	bool IsConfigurable() const;
-	void CopyCompatibleConfig(const GraphicsSet &src);
-
-	static MD5File::ChecksumResult CheckMD5(const MD5File *file, Subdirectory subdir);
+struct GraphicsSet : BaseSet<OpenTTDGraphicsSet> {
+	/** Parameters for extra GRF, or \c nullptr where nothing asked for them yet. */
+	const GRFConfig *GetExtraConfig() const { return this->extra_cfg; }
+	/** Return configuration for the extra GRF, or lazily create it. */
+	GRFConfig &GetOrCreateExtraConfig() const { return *openttd_rust_graphics_set_extra_config(this); }
+	/** Whether the extra GRF has parameters. */
+	bool IsConfigurable() const { return openttd_rust_graphics_set_is_configurable(this) != 0; }
 };
 
 /** All data/functions related with replacing the base graphics. */
-class BaseGraphics : public BaseMedia<GraphicsSet> {
+class BaseGraphics : public BaseMedia<GraphicsSet, OpenTTDBaseSetKind::Graphics> {
 public:
 	/** Values loaded from config file. */
 	struct Ini {

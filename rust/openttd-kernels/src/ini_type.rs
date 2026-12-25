@@ -12,14 +12,16 @@
 //! original's `std::list` do: C++ holds one while it adds others. A record passed to a function
 //! of this module is live, was made by it, and is used by the calling thread alone.
 
+use crate::fileio_func::fio_fopen_file;
+use crate::fileio_type::Subdirectory;
 use crate::industrytype::NativeVec;
+use crate::owned_record::Owned;
 use crate::services::{ByteSpan, ffi_slice};
 use crate::stdio::{position_to_size, read_line, tell_file};
 pub use openttd_core::ini_load::IniGroupType;
 use openttd_core::ini_load::{IniReader, IniRecords};
 use openttd_core::string_validation::str_make_valid;
 use std::ffi::c_void;
-use std::ptr::NonNull;
 
 crate::abi::shared_records! {
     fn abi_record;
@@ -61,45 +63,6 @@ crate::abi::shared_records! {
     }
 }
 
-/// A record of its own allocation, freed when dropped: a node of the original's `std::list`.
-#[repr(transparent)]
-pub struct Owned<T>(NonNull<T>);
-
-impl<T> Owned<T> {
-    fn new(record: T) -> Self {
-        Self(NonNull::from(Box::leak(Box::new(record))))
-    }
-
-    /// The record's address, for C++ and for a change.
-    fn as_ptr(&self) -> *mut T {
-        self.0.as_ptr()
-    }
-
-    /// The record.
-    #[expect(
-        unsafe_code,
-        reason = "a record C++ also reaches by pointer, which no Box may hold"
-    )]
-    pub(crate) fn get(&self) -> &T {
-        // SAFETY: The pointer owns its record; the module's contract excludes a change now.
-        unsafe { self.0.as_ref() }
-    }
-}
-
-impl<T> Drop for Owned<T> {
-    #[expect(unsafe_code, reason = "frees the record this owns")]
-    fn drop(&mut self) {
-        // SAFETY: `new` took the record from a box, and only this drop frees it.
-        drop(unsafe { Box::from_raw(self.as_ptr()) });
-    }
-}
-
-impl<T: std::fmt::Debug> std::fmt::Debug for Owned<T> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.get().fmt(f)
-    }
-}
-
 impl IniItem {
     /// `IniItem::IniItem(name)`: a new item, which has no value.
     fn new(name: &[u8]) -> Self {
@@ -129,9 +92,13 @@ impl IniGroup {
     }
 
     /// `GetItem`: the first item with the given name.
-    fn get_item(&self, name: &[u8]) -> Option<*mut IniItem> {
-        let item = self.items.iter().find(|item| *item.get().name == *name);
-        item.map(Owned::as_ptr)
+    fn get_item(&self, name: &[u8]) -> Option<&Owned<IniItem>> {
+        self.items.iter().find(|item| *item.get().name == *name)
+    }
+
+    /// `GetItem`, to read the item.
+    pub(crate) fn item(&self, name: &[u8]) -> Option<&IniItem> {
+        self.get_item(name).map(Owned::get)
     }
 
     /// `CreateItem`: create an item with the given name. This does not reuse an existing item
@@ -152,9 +119,13 @@ impl IniGroup {
 
 impl IniLoadFile {
     /// `GetGroup`: the first group with the given name.
-    fn get_group(&self, name: &[u8]) -> Option<*mut IniGroup> {
-        let group = self.groups.iter().find(|group| *group.get().name == *name);
-        group.map(Owned::as_ptr)
+    fn get_group(&self, name: &[u8]) -> Option<&Owned<IniGroup>> {
+        self.groups.iter().find(|group| *group.get().name == *name)
+    }
+
+    /// `GetGroup`, to read the group.
+    pub(crate) fn group(&self, name: &[u8]) -> Option<&IniGroup> {
+        self.get_group(name).map(Owned::get)
     }
 
     /// `CreateGroup`: create a group with the given name. This does not reuse an existing group
@@ -264,6 +235,39 @@ unsafe fn load_from_disk(
     unsafe { (*ini).comment = NativeVec::from_vec(reader.finish()) };
 }
 
+impl IniLoadFile {
+    /// `IniFile ini{}; ini.LoadFromDisk(filename, subdir)`: a file that cannot be opened gives one
+    /// without groups.
+    #[expect(unsafe_code, reason = "loads into this function's own record")]
+    pub(crate) fn from_disk(filename: &[u8], subdir: Subdirectory) -> Self {
+        /// `IniFile::ReportFileError`: `ShowInfo` of the message.
+        extern "C" fn report(_: *mut c_void, message: ByteSpan) {
+            // SAFETY: The reader's message lives for the call.
+            crate::gfxinit::show_info(unsafe { message.bytes() });
+        }
+
+        let mut ini = Self::default();
+        let mut size = 0;
+        // Open the text file in binary mode to prevent end-of-line translations done by ftell()
+        // and friends, as defined by K&R.
+        let Some(file) = fio_fopen_file(filename, b"rb", subdir, Some(&mut size)) else {
+            return ini;
+        };
+        // SAFETY: The record is this function's own and holds no group, the file is open at the
+        // start of its `size` bytes, and `report` reads no target.
+        unsafe {
+            load_from_disk(
+                &raw mut ini,
+                file.as_ptr(),
+                size,
+                report,
+                std::ptr::null_mut(),
+            );
+        }
+        ini
+    }
+}
+
 /// `IniItem::SetValue`: replace the current value with another value.
 ///
 /// # Safety
@@ -311,7 +315,7 @@ pub unsafe extern "C" fn openttd_rust_ini_group_get_item(
 ) -> *mut IniItem {
     // SAFETY: This function's contract.
     let item = group.get_item(unsafe { name.bytes() });
-    item.unwrap_or(std::ptr::null_mut())
+    item.map_or(std::ptr::null_mut(), Owned::as_ptr)
 }
 
 /// `IniGroup::GetOrCreateItem`: get the item with the given name, and if it doesn't exist create
@@ -327,9 +331,8 @@ pub unsafe extern "C" fn openttd_rust_ini_group_get_or_create_item(
 ) -> *mut IniItem {
     // SAFETY: This function's contract.
     let name = unsafe { name.bytes() };
-    group
-        .get_item(name)
-        .unwrap_or_else(|| group.create_item(IniItem::new(name)))
+    let item = group.get_item(name).map(Owned::as_ptr);
+    item.unwrap_or_else(|| group.create_item(IniItem::new(name)))
 }
 
 /// `IniGroup::RemoveItem`.
@@ -394,7 +397,7 @@ pub unsafe extern "C" fn openttd_rust_ini_load_file_get_group(
 ) -> *mut IniGroup {
     // SAFETY: This function's contract.
     let group = ini.get_group(unsafe { name.bytes() });
-    group.unwrap_or(std::ptr::null_mut())
+    group.map_or(std::ptr::null_mut(), Owned::as_ptr)
 }
 
 /// `IniLoadFile::GetOrCreateGroup`: get the group with the given name, and if it doesn't exist
@@ -410,8 +413,8 @@ pub unsafe extern "C" fn openttd_rust_ini_load_file_get_or_create_group(
 ) -> *mut IniGroup {
     // SAFETY: This function's contract.
     let name = unsafe { name.bytes() };
-    ini.get_group(name)
-        .unwrap_or_else(|| ini.create_group(name))
+    let group = ini.get_group(name).map(Owned::as_ptr);
+    group.unwrap_or_else(|| ini.create_group(name))
 }
 
 /// `IniLoadFile::LoadFromDisk`, from where the file is open.
