@@ -90,10 +90,11 @@ mod tests {
         );
     }
 
-    /// No system has half the address space for a stack.
+    /// No process has seven eighths of its address space free in one piece for a stack. A 32-bit
+    /// one on a 64-bit kernel can have half.
     #[test]
     fn a_thread_the_system_refuses_runs_nothing() {
-        let refused = start_with_stack(usize::MAX / 2 + 1, &SHARED, "ottd:test", || ran("body"));
+        let refused = start_with_stack(usize::MAX / 8 * 7, &SHARED, "ottd:test", || ran("body"));
         assert!(refused.is_none());
         assert!(RAN.lock().expect("no recorder panics").is_empty());
     }
