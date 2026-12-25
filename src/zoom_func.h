@@ -37,17 +37,6 @@ inline int UnScaleByZoom(int value, ZoomLevel zoom)
 }
 
 /**
- * Adjust by zoom level; zoom < 0 shifts right, zoom >= 0 shifts left
- * @param value value to shift
- * @param zoom zoom level to shift to
- * @return shifted value
- */
-inline int AdjustByZoom(int value, int zoom)
-{
-	return zoom < 0 ? UnScaleByZoom(value, static_cast<ZoomLevel>(-zoom)) : ScaleByZoom(value, static_cast<ZoomLevel>(zoom));
-}
-
-/**
  * Scale by zoom level, usually shift right (when zoom > ZoomLevel::Min)
  * @param value value to shift
  * @param zoom  zoom level to shift to

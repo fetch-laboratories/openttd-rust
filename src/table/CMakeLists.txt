@@ -13,8 +13,6 @@ add_files(
     industry_land.h
     newgrf_debug_data.h
     object_land.h
-    palette_convert.h
-    palettes.h
     road_land.h
     signal_data.h
     sprites.h

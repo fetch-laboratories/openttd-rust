@@ -3,11 +3,18 @@
 //! blitter, and what a blitter needs to encode it.
 //!
 //! Contract: a [`Sprite`] with a size has the pixels its loader allocated, `width * height` of
-//! them, initialized; they stay unchanged while the sprite is encoded. A [`SpriteAllocator`]
+//! them, initialized; they stay unchanged while the sprite is encoded. There is one set of pixel
+//! buffers, one for each zoom level: allocating the data of a level ends the pixels that a sprite
+//! had there. It is used under the game-state mutex or at startup. A [`SpriteAllocator`]
 //! lives for the call that takes it, and returns memory of the size asked for, aligned for
 //! any record.
+
+pub(crate) mod grf;
+pub(crate) mod makeindexed;
+
+use crate::game_state::GameState;
 use crate::gfx_type::SpriteType;
-use crate::services::ffi_slice;
+use crate::services::{ffi_slice, ffi_slice_mut};
 use crate::spritecache_type::Sprite as CachedSprite;
 use crate::zoom_type::ZoomLevel;
 use std::ffi::c_void;
@@ -34,6 +41,36 @@ openttd_core::impl_enum_bitset!(
     SpriteComponents, SpriteComponent, u8;
     test, set, is_any
 );
+impl SpriteComponents {
+    /// `MASK`: mask of valid values.
+    pub const MASK: u8 = Self(0)
+        .set(SpriteComponent::RGB)
+        .set(SpriteComponent::Alpha)
+        .set(SpriteComponent::Palette)
+        .0;
+    /// `{SpriteComponent::Palette}`: palette data alone.
+    pub const PALETTE: Self = Self(0).set(SpriteComponent::Palette);
+
+    /// `SpriteComponents{data}`: the valid bits of `data`.
+    pub(crate) const fn from_data(data: u8) -> Self {
+        Self(data & Self::MASK)
+    }
+
+    /// The bytes of a pixel with these components in a GRF.
+    pub(crate) fn pixel_size(self) -> usize {
+        let mut bpp = 0;
+        if self.test(SpriteComponent::RGB) {
+            bpp += 3; // Has RGB data.
+        }
+        if self.test(SpriteComponent::Alpha) {
+            bpp += 1; // Has alpha data.
+        }
+        if self.test(SpriteComponent::Palette) {
+            bpp += 1; // Has palette data.
+        }
+        bpp
+    }
+}
 
 /// `SpriteCollMap`: map zoom level to data.
 #[repr(transparent)]
@@ -107,7 +144,54 @@ pub struct Sprite {
     pub data: *mut CommonPixel,
 }
 
+impl Default for Sprite {
+    /// A sprite without a size, before its loader fills it.
+    fn default() -> Self {
+        Self {
+            height: 0,
+            width: 0,
+            x_offs: 0,
+            y_offs: 0,
+            colours: SpriteComponents::default(),
+            data: std::ptr::null_mut(),
+        }
+    }
+}
+
+/// `SpriteLoader::Sprite::buffer`: allocated memory to pass sprite data around. This is to prevent
+/// thousands of malloc + frees just to load a sprite.
+static BUFFER: GameState<[Vec<CommonPixel>; index(ZoomLevel::End)]> =
+    GameState::new([const { Vec::new() }; _]);
+
+/// `buffer[zoom].ZeroAllocate(size)`: `size` empty pixels for a sprite at `zoom`.
+#[expect(unsafe_code, reason = "resizes the static buffer of one zoom level")]
+fn zero_allocate(zoom: ZoomLevel, size: usize) -> *mut CommonPixel {
+    // SAFETY: The module's contract; the borrow ends with this function.
+    let buffer = unsafe { &mut (*BUFFER.get())[index(zoom)] };
+    buffer.clear();
+    buffer.resize(size, CommonPixel::default());
+    buffer.as_mut_ptr()
+}
+
 impl Sprite {
+    /// `AllocateData`: allocate the sprite data of this sprite, as many empty pixels as its size
+    /// has, in the buffer of the zoom level.
+    pub(crate) fn allocate_data(&mut self, zoom: ZoomLevel) {
+        self.data = zero_allocate(zoom, usize::from(self.width) * usize::from(self.height));
+    }
+
+    /// The sprite's pixels, row by row, for the loader that fills them.
+    #[expect(unsafe_code, reason = "a slice over the loader's pixels")]
+    pub(crate) fn pixels_mut(&mut self) -> &mut [CommonPixel] {
+        // SAFETY: The module's contract; the borrow of the sprite covers its buffer.
+        unsafe {
+            ffi_slice_mut(
+                self.data,
+                usize::from(self.width) * usize::from(self.height),
+            )
+        }
+    }
+
     /// The sprite's pixels, row by row.
     #[expect(unsafe_code, reason = "a slice over the loader's pixels")]
     pub(crate) fn pixels(&self) -> &[CommonPixel] {
@@ -133,6 +217,44 @@ crate::abi::shared_records! {
         pub context: *mut c_void,
         /// `AllocatePtr(size)` of the context: memory for a sprite of `size` bytes.
         pub allocate: extern "C" fn(*mut c_void, usize) -> *mut c_void,
+    }
+    /// A C++ `SpriteEncoder`, which encodes into the memory of a C++ allocator: the video backend's
+    /// for its cursors.
+    #[derive(Debug)]
+    "OpenTTDSpriteEncoder" ["spriteloader"] => pub struct NativeSpriteEncoder {
+        /// The encoder.
+        pub context: *mut c_void,
+        /// `Encode` of the context, of a `SpriteCollection` into a `Sprite`.
+        pub encode: extern "C" fn(
+            *mut c_void,
+            SpriteType,
+            *const c_void,
+            *mut SpriteAllocator,
+        ) -> *mut c_void,
+        /// `GetSpriteAlignment()` of the context.
+        pub sprite_alignment: u32,
+        /// `Is32BppSupported()` of the context.
+        pub is_32bpp_supported: bool,
+    }
+}
+
+impl SpriteEncoder for NativeSpriteEncoder {
+    fn is_32bpp_supported(&self) -> bool {
+        self.is_32bpp_supported
+    }
+
+    fn encode(
+        &self,
+        sprite_type: SpriteType,
+        sprite: &SpriteCollection,
+        allocator: &mut SpriteAllocator,
+    ) -> *mut CachedSprite {
+        let sprite = std::ptr::from_ref(sprite).cast();
+        (self.encode)(self.context, sprite_type, sprite, allocator).cast()
+    }
+
+    fn sprite_alignment(&self) -> u32 {
+        self.sprite_alignment
     }
 }
 
@@ -174,6 +296,16 @@ pub trait SpriteEncoder {
     fn sprite_alignment(&self) -> u32 {
         0
     }
+}
+
+/// `SpriteLoader::Sprite::AllocateData` for the font files, which are C++.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_sprite_allocate_data(
+    zoom: ZoomLevel,
+    size: usize,
+) -> *mut CommonPixel {
+    zero_allocate(zoom, size)
 }
 
 crate::abi::layouts! {
