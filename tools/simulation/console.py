@@ -59,11 +59,11 @@ alias odd "echo %a %1"
 odd a
 alias loop "loop"
 loop
-alias two "echo replaced %A"
+alias two "echo replaced; echo %A"
 two one
-alias t_w_o "echo again %A"
+alias t_w_o "echo again; echo %A"
 two one
-alias self "alias self 'echo new'"
+alias self "alias self 'echo renewed'"
 self
 self
 alias
@@ -106,7 +106,7 @@ echo queued
 # The global level turns the snapshots of `-d desync=3` off, so it comes last.
 SECOND = f"""setting developer 1
 setting show_date_in_logs 1
-echo {DATED}
+echo "{DATED}"
 debug_level 5
 debug_level
 debug_level "1 console=2,net=7"
@@ -128,12 +128,11 @@ MARKERS = (
     "Command 'nosuchcommand' not found.",
     # The hook hides it, as a command that does not exist.
     "Command 'newgrf_profile' not found.",
-    "Command '\N{REPLACEMENT CHARACTER}",
+    # The console drops the malformed bytes themselves.
+    "Command 'echo malformed  byte' contains malformed characters.",
+    "Command '' contains malformed characters.",
     "Too many or wrong amount of parameters passed to alias.",
     "Too many alias expansions, recursion limit reached.",
-    "replaced one",
-    "again one",
-    "new",
     "Alias is of special type, please see its execution-line: 'setting %+'.",
     "Command is hooked.",
     "The given command was not found.",
@@ -144,6 +143,8 @@ MARKERS = (
     "Current debug-level: 'driver=1, grf=1, map=1, misc=1, net=7,",
     "Console log file closed.",
 )
+# Whole lines, which `list_aliases` also shows as part of an alias.
+LINES = ("replaced", "again", "renewed", "first", "last")
 
 
 def scenarios(soak: bool) -> list[core.Scenario]:
@@ -207,6 +208,7 @@ def check(
     console = console_lines(run_dir)
     if role == "reference":
         absent = [m for m in MARKERS if not any(m in line for line in console)]
+        absent += [line for line in LINES if line not in console]
         if absent:
             raise ValueError(f"reference console evidence incomplete: {absent}")
     findings = core.findings(result)
