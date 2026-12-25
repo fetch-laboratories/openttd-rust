@@ -14,6 +14,7 @@
 #include "config.h"
 #include "../../company_type.h"
 #include "../../string_func.h"
+#include "../../3rdparty/fmt/format.h"
 
 
 class NetworkAddress;
