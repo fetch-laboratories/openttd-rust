@@ -2,8 +2,8 @@
 
 `ci.py reviewer PR KIND` prints the `delegate_task` call that starts one
 reviewer: the review row's default model, provider and effort from docs/team.md's
-role table (Roles and models), worktree isolation and the fixed message of
-docs/implementer-brief.md. Before printing it, the command counts the PR's
+role table (Roles and models), worktree isolation and a fixed message for its
+kind. Before printing it, the command counts the PR's
 reviews, from the reports on GitHub and the starts it printed in this checkout,
 and refuses a review beyond what docs/workflow.md's Review gives a PR: a second
 whole-PR review of one kind, a second re-check after an accepted one, or any
@@ -63,8 +63,8 @@ PROVIDERS = {
 }
 CELL = re.compile(r"`([^`]+)`,\s*([a-z]+)")
 HELP = """Print the delegate_task call that starts one reviewer of a PR, on the
-review row of docs/team.md with the fixed message of docs/implementer-brief.md,
-or refuse a review beyond the PR's limits (--override passes any limit).
+review row of docs/team.md with a fixed message for its kind, or refuse a
+review beyond the PR's limits (--override passes any limit).
 KIND is behaviour or porting (the first stage), recheck, or a scoped review:
 base (a base update's conflicts), simulation (a CI-found simulation fix) or
 records (the acceptance of any pending cleanup record or unsafe_code item at the head)."""
