@@ -5,29 +5,17 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file debug_ffi.h Native debug levels and print leaves for Rust's Debug and GrfMsg. */
+/** @file debug_ffi.h Rust's debug output (debug.rs), which debug.cpp gives the C++ callers of debug.h. */
 #ifndef RUST_DEBUG_FFI_H
 #define RUST_DEBUG_FFI_H
-#include <cstddef>
-#include <cstdint>
-struct OpenTTDDebugServices {
-	const int *console;
-	const int *desync;
-	const int *driver;
-	const int *fontcache;
-	const int *gamelog;
-	const int *grf;
-	void (*grf_msg)(int severity, const char *message, size_t size) noexcept;
-	const int *map;
-	const int *misc;
-	const int *net;
-	const int *oldloader;
-	void (*print)(const char *category, size_t category_size, int level, const char *message, size_t size) noexcept;
-	const int *script;
-	const int *sl;
-	const int *sprite;
-	const int *yapf;
-};
-/** Bind the table; returns the one bound before. */
-extern "C" const OpenTTDDebugServices *openttd_rust_debug_bind(const OpenTTDDebugServices *services);
+#include "byte_span_ffi.h"
+#include "string_sink_ffi.h"
+/** The function that prints every debug line, which a fixture replaces. */
+using OpenTTDDebugPrint = void(OpenTTDByteSpan category, int level, OpenTTDByteSpan message) noexcept;
+extern "C" {
+void openttd_rust_debug_facility_names(OpenTTDRustStringSink sink, void *target);
+void openttd_rust_debug_print(OpenTTDByteSpan category, int level, OpenTTDByteSpan message);
+void openttd_rust_debug_reconsider_send_remote_messages();
+void openttd_rust_set_debug_string(OpenTTDByteSpan s, OpenTTDRustStringSink error_func, void *target);
+}
 #endif /* RUST_DEBUG_FFI_H */

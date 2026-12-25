@@ -12,5 +12,13 @@ use crate::gfx_type::TextColour;
 /* Colours of the console messages. */
 /// Default colour of the console.
 pub(crate) const CC_DEFAULT: TextColour = TextColour::TC_SILVER;
+/// Colour for error lines.
+pub(crate) const CC_ERROR: TextColour = TextColour::TC_RED;
 /// Colour for warning lines.
 pub(crate) const CC_WARNING: TextColour = TextColour::TC_LIGHT_BLUE;
+/// Colour for help lines.
+pub(crate) const CC_HELP: TextColour = TextColour::TC_LIGHT_BLUE;
+/// Colour for information lines.
+pub(crate) const CC_INFO: TextColour = TextColour::TC_YELLOW;
+/// Colour for debug output.
+pub(crate) const CC_DEBUG: TextColour = TextColour::TC_LIGHT_BROWN;

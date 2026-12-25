@@ -5,17 +5,12 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file 32bpp_simple.hpp Simple 32 bpp blitter. */
+//! `StringBuilder`'s appends to a growing string (`core/string_builder.hpp`).
 
-#ifndef BLITTER_32BPP_SIMPLE_HPP
-#define BLITTER_32BPP_SIMPLE_HPP
+use crate::utf8;
 
-#include "32bpp_base.hpp"
-
-/** The most trivial 32 bpp blitter (without palette animation), which is in Rust, for the C++ classes that extend it. */
-class Blitter_32bppSimple : public Blitter_32bppBase {
-public:
-	explicit Blitter_32bppSimple(OpenTTDBlitterKind kind = OpenTTDBlitterKind::Bpp32Simple) : Blitter_32bppBase(kind) {}
-};
-
-#endif /* BLITTER_32BPP_SIMPLE_HPP */
+/// `StringBuilder::PutUtf8`: append UTF-8 char.
+pub fn put_utf8(builder: &mut Vec<u8>, c: u32) {
+    let encoded = utf8::encode(c);
+    builder.extend_from_slice(&encoded.bytes[..encoded.length]);
+}

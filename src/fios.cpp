@@ -22,6 +22,7 @@
 #include "settings_type.h"
 #include "string_func.h"
 #include "strings_func.h"
+#include "rust/fileio_ffi.h"
 #include <sys/stat.h>
 #include <charconv>
 #include <filesystem>
@@ -582,11 +583,8 @@ void FiosGetTownDataList(SaveLoadOperation fop, bool show_dirs, FileList &file_l
  */
 std::string_view FiosGetScreenshotDir()
 {
-	static std::optional<std::string> fios_screenshot_path;
-
-	if (!fios_screenshot_path) fios_screenshot_path = FioFindDirectory(SCREENSHOT_DIR);
-
-	return *fios_screenshot_path;
+	OpenTTDByteSpan path = openttd_rust_fios_get_screenshot_dir();
+	return {reinterpret_cast<const char *>(path.data), path.size};
 }
 
 /** Basic data to distinguish a scenario. Used in the server list window */

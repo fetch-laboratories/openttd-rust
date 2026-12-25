@@ -219,7 +219,11 @@ def _mode_tasks(
                         *label_flags,
                         *mode_objs,
                         *objects[group],
-                        *(probe.rust(define=False) if label == "candidate" else []),
+                        *(
+                            probe.rust(define=False, test_support=True)
+                            if label == "candidate"
+                            else []
+                        ),
                         "-Wl,--gc-sections",
                         "-o",
                         binary,

@@ -5,95 +5,83 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! `Debug` from `debug.h` and `GrfMsg` from `newgrf.h`.
+//! Handling of printing debug messages (`debug.h`, `debug.cpp`) and `GrfMsg` from `newgrf.h`.
 //!
-//! Each macro reads the native `_debug_<category>_level` in place and formats only when
-//! the level passes, so arguments are evaluated where the original evaluates them. Rust
-//! `format_args!` matches `fmt` for the specifiers in use on unsigned integers, `bool` and
-//! ASCII text. Native bytes, such as file names and `{:c}` arguments, go through [`Bytes`]
-//! and [`Char`], which keep every byte. The bound table lives for the process; level
-//! loads race with console writes exactly as the native macro's do.
-#![allow(unsafe_code)]
-use std::ffi::c_int;
+//! The levels are statics that C++'s `Debug` macro reads in place, as [`debug!`] does here: it
+//! formats only when the level passes, so arguments are evaluated where the original evaluates
+//! them. Rust `format_args!` matches `fmt` for the specifiers in use on unsigned integers,
+//! `bool` and ASCII text. Native bytes, such as file names and `{:c}` arguments, go through
+//! [`Bytes`] and [`Char`], which keep every byte.
+//!
+//! Any thread prints. A level is one atomic, whose loads race with console writes exactly as the
+//! original's do; the queue of remote messages is behind a mutex, and only the game loop's thread
+//! drains it.
+use crate::console_type::CC_DEBUG;
+use crate::fileio_func::fio_fopen_file;
+use crate::fileio_type::Subdirectory;
+use crate::local_time::LocalTime;
+use crate::news_func::Sink;
+use crate::services::ByteSpan;
+use crate::stdio::{self, FileHandle};
+use openttd_core::string_consumer::StringConsumer;
+use std::ffi::{c_int, c_void};
 use std::fmt::{self, Write as _};
-use std::sync::atomic::{AtomicPtr, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 
-/// Native debug levels and the two print leaves.
-#[repr(C)]
-pub struct Services {
-    pub console: *const c_int,
-    pub desync: *const c_int,
-    pub driver: *const c_int,
-    pub fontcache: *const c_int,
-    pub gamelog: *const c_int,
-    pub grf: *const c_int,
-    /// `GrfMsgI`, which adds the `_cur_gps` file and line prefix.
-    pub grf_msg: extern "C" fn(c_int, *const u8, usize),
-    pub map: *const c_int,
-    pub misc: *const c_int,
-    pub net: *const c_int,
-    pub oldloader: *const c_int,
-    /// `DebugPrint(category, level, message)`.
-    pub print: extern "C" fn(*const u8, usize, c_int, *const u8, usize),
-    pub script: *const c_int,
-    pub sl: *const c_int,
-    pub sprite: *const c_int,
-    pub yapf: *const c_int,
-}
-// SAFETY: The levels are process-lifetime native globals; the leaves are thread-safe as
-// the native `DebugPrint` is.
-unsafe impl Sync for Services {}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDDebugServices" ["debug"] => Services { console, desync, driver, fontcache, gamelog, grf, grf_msg, map, misc, net, oldloader, print, script, sl, sprite, yapf };
+/// One element of `_debug_levels`.
+struct DebugLevel {
+    /// The facility's name.
+    name: &'static str,
+    /// Its level.
+    level: &'static AtomicI32,
 }
 
-/// Levels and sinks before the native table binds: nothing above level 0 passes and
-/// output is discarded. Only Rust unit tests that never bind run against it.
-static UNBOUND_LEVEL: c_int = 0;
-extern "C" fn discard_grf_msg(_: c_int, _: *const u8, _: usize) {}
-extern "C" fn discard_print(_: *const u8, _: usize, _: c_int, _: *const u8, _: usize) {}
-static UNBOUND: Services = Services {
-    console: &raw const UNBOUND_LEVEL,
-    desync: &raw const UNBOUND_LEVEL,
-    driver: &raw const UNBOUND_LEVEL,
-    fontcache: &raw const UNBOUND_LEVEL,
-    gamelog: &raw const UNBOUND_LEVEL,
-    grf: &raw const UNBOUND_LEVEL,
-    grf_msg: discard_grf_msg,
-    map: &raw const UNBOUND_LEVEL,
-    misc: &raw const UNBOUND_LEVEL,
-    net: &raw const UNBOUND_LEVEL,
-    oldloader: &raw const UNBOUND_LEVEL,
-    print: discard_print,
-    script: &raw const UNBOUND_LEVEL,
-    sl: &raw const UNBOUND_LEVEL,
-    sprite: &raw const UNBOUND_LEVEL,
-    yapf: &raw const UNBOUND_LEVEL,
-};
-static SERVICES: AtomicPtr<Services> = AtomicPtr::new((&raw const UNBOUND).cast_mut());
-
-/// Bind the native table during static initialization, or a fixture's around one call. Returns
-/// the table bound before.
-///
-/// # Safety
-/// `services` is live until another table is bound, and every level it points to for the process.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_debug_bind(services: *const Services) -> *const Services {
-    SERVICES.swap(services.cast_mut(), Ordering::AcqRel)
+/// Declare the debug levels, in the order of `_debug_levels`.
+macro_rules! debug_levels {
+    ($($name:ident $level:ident $symbol:literal;)*) => {
+        $(
+            #[doc = concat!("`", $symbol, "`, which C++ reads in place.")]
+            #[unsafe(export_name = $symbol)]
+            #[expect(unsafe_code, reason = "a static C++ reads by its symbol")]
+            static $level: AtomicI32 = AtomicI32::new(0);
+        )*
+        /// The level of each category, by the name `Debug` gives it.
+        pub(crate) struct Levels {
+            $(
+                #[doc = concat!("`", $symbol, "`.")]
+                pub(crate) $name: &'static AtomicI32,
+            )*
+        }
+        /// The one [`Levels`].
+        const LEVELS: Levels = Levels { $($name: &$level,)* };
+        /// `_debug_levels`.
+        static DEBUG_LEVELS: &[DebugLevel] = &[
+            $(DebugLevel { name: stringify!($name), level: LEVELS.$name },)*
+        ];
+    };
 }
-
-fn services() -> &'static Services {
-    // SAFETY: Either `UNBOUND` or the live table of the last `openttd_rust_debug_bind`.
-    unsafe { &*SERVICES.load(Ordering::Acquire) }
+debug_levels! {
+    driver DEBUG_DRIVER_LEVEL "_debug_driver_level";
+    grf DEBUG_GRF_LEVEL "_debug_grf_level";
+    map DEBUG_MAP_LEVEL "_debug_map_level";
+    misc DEBUG_MISC_LEVEL "_debug_misc_level";
+    net DEBUG_NET_LEVEL "_debug_net_level";
+    sprite DEBUG_SPRITE_LEVEL "_debug_sprite_level";
+    oldloader DEBUG_OLDLOADER_LEVEL "_debug_oldloader_level";
+    yapf DEBUG_YAPF_LEVEL "_debug_yapf_level";
+    fontcache DEBUG_FONTCACHE_LEVEL "_debug_fontcache_level";
+    script DEBUG_SCRIPT_LEVEL "_debug_script_level";
+    sl DEBUG_SL_LEVEL "_debug_sl_level";
+    gamelog DEBUG_GAMELOG_LEVEL "_debug_gamelog_level";
+    desync DEBUG_DESYNC_LEVEL "_debug_desync_level";
+    console DEBUG_CONSOLE_LEVEL "_debug_console_level";
 }
 
 /// Current `_debug_<category>_level`, loaded at the macro's observation point.
 #[inline]
-pub(crate) fn level(category: fn(&Services) -> *const c_int) -> c_int {
-    // SAFETY: Bound level addresses are native globals that live for the process.
-    unsafe { *category(services()) }
+pub(crate) fn level(category: fn(&Levels) -> &'static AtomicI32) -> c_int {
+    category(&LEVELS).load(Ordering::Relaxed)
 }
 
 /// Bytes at or above 0x80 from [`Bytes`] and [`Char`] travel through `fmt` as these
@@ -149,8 +137,8 @@ impl fmt::LowerHex for SignedHex {
     }
 }
 
-struct Sink(Vec<u8>);
-impl fmt::Write for Sink {
+struct MessageBytes(Vec<u8>);
+impl fmt::Write for MessageBytes {
     fn write_str(&mut self, s: &str) -> fmt::Result {
         for c in s.chars() {
             match u32::from(c).checked_sub(ESCAPE) {
@@ -166,28 +154,140 @@ impl fmt::Write for Sink {
 
 /// The message bytes `fmt::format` would produce.
 pub(crate) fn format(args: fmt::Arguments<'_>) -> Vec<u8> {
-    let mut sink = Sink(Vec::new());
+    let mut sink = MessageBytes(Vec::new());
     // Neither the sink nor any argument's `Display` reports an error.
     let _ = sink.write_fmt(args);
     sink.0
 }
 
-/// `DebugPrint(category, level, fmt::format(...))`.
-pub(crate) fn print(category: &'static str, level: c_int, args: fmt::Arguments<'_>) {
-    let message = format(args);
-    (services().print)(
-        category.as_ptr(),
-        category.len(),
-        level,
-        message.as_ptr(),
-        message.len(),
-    );
+/// `QueuedDebugItem`: element in the queue of debug messages that have to be passed to either
+/// `NetworkAdminConsole` or `IConsolePrint`.
+struct QueuedDebugItem {
+    /// The used debug level.
+    level: &'static [u8],
+    /// The actual formatted message.
+    message: Vec<u8>,
 }
 
-/// `GrfMsgI(severity, fmt::format(...))`.
+/// The queues of [`QueuedDebugItem`]s.
+struct RemoteConsole {
+    /// `_debug_remote_console_queue`: queue for debug messages to be passed to
+    /// `NetworkAdminConsole` or `IConsolePrint`.
+    queue: Vec<QueuedDebugItem>,
+    /// `_debug_remote_console_queue_spare`: spare queue to swap with `queue`.
+    spare: Vec<QueuedDebugItem>,
+}
+
+/// `_debug_remote_console`: whether we need to send data to either `NetworkAdminConsole` or
+/// `IConsolePrint`.
+static DEBUG_REMOTE_CONSOLE: AtomicBool = AtomicBool::new(false);
+/// `_debug_remote_console_mutex` with what it guards.
+static DEBUG_REMOTE_CONSOLE_QUEUES: Mutex<RemoteConsole> = Mutex::new(RemoteConsole {
+    queue: Vec::new(),
+    spare: Vec::new(),
+});
+
+/// `std::lock_guard`. A panic aborts, so no lock is ever poisoned.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// `commands-out.log`, or what became of its one opening.
+static COMMANDS_OUT: OnceLock<Option<Mutex<FileHandle>>> = OnceLock::new();
+
+/// The type of [`debug_print`].
+pub type DebugPrint = extern "C" fn(category: ByteSpan, level: c_int, message: ByteSpan);
+
+/// The function that prints every debug line. A test replaces it to read the lines.
+static DEBUG_PRINT: RwLock<DebugPrint> = RwLock::new(debug_print);
+
+/// Replace the function that prints every debug line, and return the one it replaces.
+#[cfg(any(test, feature = "native-test-support"))]
+pub(crate) fn exchange_debug_print(print: DebugPrint) -> DebugPrint {
+    let mut current = DEBUG_PRINT.write().unwrap_or_else(PoisonError::into_inner);
+    std::mem::replace(&mut current, print)
+}
+
+/// Pass a debug line to [`DEBUG_PRINT`]'s function.
+fn print_line(category: ByteSpan, level: c_int, message: &[u8]) {
+    let print = *DEBUG_PRINT.read().unwrap_or_else(PoisonError::into_inner);
+    print(category, level, ByteSpan::of(message));
+}
+
+/// `DebugPrint(category, level, message)`: internal function for outputting the debug line.
+/// `category` views a string of the program, which the queue keeps.
+#[expect(unsafe_code, reason = "reads the caller's live bytes")]
+extern "C" fn debug_print(category: ByteSpan, level: c_int, message: ByteSpan) {
+    // SAFETY: Every caller passes a category that lives for the process and a message that lives
+    // for the call.
+    let (category, message): (&'static [u8], &[u8]) =
+        unsafe { (category.bytes(), message.bytes()) };
+    let mut line = get_log_prefix(true).into_bytes();
+    if category == b"desync" && level != 0 {
+        let file = COMMANDS_OUT.get_or_init(|| {
+            fio_fopen_file(b"commands-out.log", b"wb", Subdirectory::AUTOSAVE_DIR, None)
+                .map(Mutex::new)
+        });
+        let Some(file) = file else { return };
+        let file = lock(file);
+
+        line.extend_from_slice(message);
+        line.push(b'\n');
+        stdio::print(file.as_ptr(), &line);
+        stdio::flush_file(file.as_ptr());
+    } else {
+        line.extend(format(format_args!(
+            "dbg: [{}:{}] {}\n",
+            Bytes(category),
+            level,
+            Bytes(message)
+        )));
+        stdio::print(stdio::stderr(), &line);
+
+        if DEBUG_REMOTE_CONSOLE.load(Ordering::SeqCst) {
+            // Only add to the queue when there is at least one consumer of the data.
+            lock(&DEBUG_REMOTE_CONSOLE_QUEUES)
+                .queue
+                .push(QueuedDebugItem {
+                    level: category,
+                    message: message.to_vec(),
+                });
+        }
+    }
+}
+
+/// `DebugPrint(category, level, fmt::format(...))`.
+pub(crate) fn print(category: &'static str, level: c_int, args: fmt::Arguments<'_>) {
+    print_line(ByteSpan::of(category.as_bytes()), level, &format(args));
+}
+
+/// `GrfMsgI(severity, fmt::format(...))`: `Debug` function dedicated to newGRF debugging
+/// messages. Function is essentially the same as `Debug(grf, severity, ...)` with the addition of
+/// `file:line` information when parsing grf files.
+/// NOTE: for the above reason(s) `GrfMsg` should ONLY be used for loading/parsing grf files, not
+/// for runtime debug messages as there is no file information available during that time.
+#[expect(
+    unsafe_code,
+    reason = "loads from the loader's `_cur_gps` and its config"
+)]
 pub(crate) fn grf_msg_print(severity: c_int, args: fmt::Arguments<'_>) {
-    let message = format(args);
-    (services().grf_msg)(severity, message.as_ptr(), message.len());
+    let msg = format(args);
+    let config = crate::newgrf_loading::cur_grfconfig();
+    if config.is_null() {
+        debug!(grf, severity, "{}", Bytes(&msg));
+    } else {
+        // SAFETY: A file is loading, so its config is live; `_cur_gps` is a static that only this
+        // thread uses. The borrow of the name ends with the line's text.
+        let line = unsafe {
+            format(format_args!(
+                "[{}:{}] {}",
+                Bytes(&(*config).filename),
+                (*crate::newgrf_loading::cur_gps()).nfo_line,
+                Bytes(&msg)
+            ))
+        };
+        debug!(grf, severity, "{}", Bytes(&line));
+    }
 }
 
 /// `Debug(category, level, format, ...)`: level 0 always prints.
@@ -212,67 +312,234 @@ macro_rules! grf_msg {
 }
 pub(crate) use grf_msg;
 
+/// `DumpDebugFacilityNames`: dump the available debug facility names in the help text.
+fn dump_debug_facility_names() -> String {
+    let names: Vec<&str> = DEBUG_LEVELS.iter().map(|level| level.name).collect();
+    format!("List of debug facility names:\n{}\n\n", names.join(", "))
+}
+
+/// `SetDebugString`: set debugging levels by parsing the text in `s`. For setting individual
+/// levels a string like `net=3,grf=6` should be used. If the string starts with a number, the
+/// number is used as global debugging level. `error_func` takes the text of a parse error.
+pub(crate) fn set_debug_string(s: &[u8], error_func: impl FnOnce(&[u8])) {
+    const LOWERCASE_LETTERS: &[u8] = b"abcdefghijklmnopqrstuvwxyz";
+    const LOWERCASE_LETTERS_AND_DIGITS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
+
+    let mut consumer = StringConsumer::new(s);
+
+    /* Store planned changes into map during parse */
+    let mut new_levels = vec![None; DEBUG_LEVELS.len()];
+
+    /* Global debugging level? */
+    if let Some(level) = consumer.try_read_integer_base::<c_int>(10) {
+        new_levels.fill(Some(level));
+    }
+
+    /* Individual levels */
+    while consumer.any_bytes_left() {
+        consumer.skip_until_char_in(LOWERCASE_LETTERS);
+        if !consumer.any_bytes_left() {
+            break;
+        }
+
+        /* Find the level by name. */
+        let key = consumer.read_until_char_not_in(LOWERCASE_LETTERS);
+        let Some(it) = DEBUG_LEVELS
+            .iter()
+            .position(|level| level.name.as_bytes() == key)
+        else {
+            error_func(&format(format_args!(
+                "Unknown debug level '{}'",
+                Bytes(key)
+            )));
+            return;
+        };
+
+        /* Do not skip lowercase letters, so 'net misc=2' won't be resolved
+         * to setting 'net=2' and leaving misc untouched. */
+        consumer.skip_until_char_in(LOWERCASE_LETTERS_AND_DIGITS);
+        let Some(level) = consumer.try_read_integer_base::<c_int>(10) else {
+            error_func(&format(format_args!(
+                "Level for '{}' must be a valid integer.",
+                Bytes(key)
+            )));
+            return;
+        };
+
+        new_levels[it] = Some(level);
+    }
+
+    /* Apply the changes after parse is successful */
+    for (debug_level, new_level) in DEBUG_LEVELS.iter().zip(new_levels) {
+        if let Some(level) = new_level {
+            debug_level.level.store(level, Ordering::Relaxed);
+        }
+    }
+}
+
+/// `GetDebugString`: print out the current debug-level. Just return a string with the values of
+/// all the debug categories.
+pub(crate) fn get_debug_string() -> String {
+    let levels: Vec<String> = DEBUG_LEVELS
+        .iter()
+        .map(|debug_level| {
+            format!(
+                "{}={}",
+                debug_level.name,
+                debug_level.level.load(Ordering::Relaxed)
+            )
+        })
+        .collect();
+    levels.join(", ")
+}
+
+/// `GetLogPrefix`: get the prefix for logs. If `show_date_in_logs` or `force` is enabled it
+/// returns the date, otherwise it returns an empty string.
+pub(crate) fn get_log_prefix(force: bool) -> String {
+    if force
+        || crate::console::services()
+            .shared()
+            .settings()
+            .show_date_in_logs()
+    {
+        format!("[{}] ", LocalTime::now().date_and_time())
+    } else {
+        String::new()
+    }
+}
+
+/// `DebugSendRemoteMessages`: send the queued `Debug` messages to either `NetworkAdminConsole` or
+/// `IConsolePrint` from the `GameLoop` thread to prevent concurrent accesses to both the
+/// `NetworkAdmin`'s packet queue as well as `IConsolePrint`'s buffers.
+///
+/// This is to be called from the `GameLoop` thread.
+pub(crate) fn debug_send_remote_messages() {
+    if !DEBUG_REMOTE_CONSOLE.load(Ordering::SeqCst) {
+        return;
+    }
+
+    let mut items = {
+        let mut queues = lock(&DEBUG_REMOTE_CONSOLE_QUEUES);
+        let spare = std::mem::take(&mut queues.spare);
+        std::mem::replace(&mut queues.queue, spare)
+    };
+
+    /* The lock is free here: both consumers may print debug messages of their own. */
+    for item in &items {
+        let console = crate::console::services();
+        (console.admin_console)(ByteSpan::of(item.level), ByteSpan::of(&item.message));
+        if console.shared().settings().developer() >= 2 {
+            crate::console_func::iconsole_print!(
+                CC_DEBUG,
+                "dbg: [{}] {}",
+                Bytes(item.level),
+                Bytes(&item.message)
+            );
+        }
+    }
+
+    items.clear();
+    lock(&DEBUG_REMOTE_CONSOLE_QUEUES).spare = items;
+}
+
+/// `DebugReconsiderSendRemoteMessages`: reconsider whether we need to send debug messages to
+/// either `NetworkAdminConsole` or `IConsolePrint`. The former is when they have enabled console
+/// handling whereas the latter depends on the `gui.developer` setting's value.
+///
+/// This is to be called from the `GameLoop` thread.
+fn debug_reconsider_send_remote_messages() {
+    let console = crate::console::services();
+    let enable = console.shared().settings().developer() >= 2 || (console.admin_console_updates)();
+
+    DEBUG_REMOTE_CONSOLE.store(enable, Ordering::SeqCst);
+}
+
+/* Exports for the C++ functions of debug.h. */
+
+/// `DebugPrint`.
+///
+/// # Safety
+/// `category` views bytes that live for the process, `message` live bytes.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export over the caller's live bytes")]
+pub unsafe extern "C" fn openttd_rust_debug_print(
+    category: ByteSpan,
+    level: c_int,
+    message: ByteSpan,
+) {
+    // SAFETY: This function's contract.
+    print_line(category, level, unsafe { message.bytes() });
+}
+
+/// `DumpDebugFacilityNames`, whose text `sink` gives to `target`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_debug_facility_names(sink: Sink, target: *mut c_void) {
+    let names = dump_debug_facility_names();
+    sink(target, names.as_ptr(), names.len());
+}
+
+/// `SetDebugString`, whose parse error `error_func` gives to `target`.
+///
+/// # Safety
+/// `s` views live bytes.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export over the caller's live bytes")]
+pub unsafe extern "C" fn openttd_rust_set_debug_string(
+    s: ByteSpan,
+    error_func: Sink,
+    target: *mut c_void,
+) {
+    // SAFETY: This function's contract.
+    set_debug_string(unsafe { s.bytes() }, |error| {
+        error_func(target, error.as_ptr(), error.len());
+    });
+}
+
+/// `DebugReconsiderSendRemoteMessages`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_debug_reconsider_send_remote_messages() {
+    debug_reconsider_send_remote_messages();
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
-    use super::{Bytes, Char, Services, SignedHex, format};
+    use super::{
+        Bytes, Char, DEBUG_DESYNC_LEVEL, DEBUG_GRF_LEVEL, DEBUG_LEVELS, DEBUG_MISC_LEVEL,
+        DEBUG_NET_LEVEL, DEBUG_REMOTE_CONSOLE, SignedHex, debug_print, exchange_debug_print,
+        format,
+    };
+    use crate::services::ByteSpan;
     use std::cell::RefCell;
     use std::ffi::c_int;
     use std::sync::Once;
+    use std::sync::atomic::Ordering;
 
     thread_local! {
         static LINES: RefCell<Vec<(String, c_int, Vec<u8>)>> = const { RefCell::new(Vec::new()) };
     }
-    extern "C" fn record(
-        category: *const u8,
-        len: usize,
-        level: c_int,
-        data: *const u8,
-        size: usize,
-    ) {
-        let category = unsafe { std::slice::from_raw_parts(category, len) };
-        let message = unsafe { std::slice::from_raw_parts(data, size) }.to_vec();
+    extern "C" fn record(category: ByteSpan, level: c_int, message: ByteSpan) {
+        let category = crate::news_func::testing::bytes(category);
+        let message = crate::news_func::testing::bytes(message);
         LINES.with(|l| {
-            l.borrow_mut().push((
-                String::from_utf8(category.to_vec()).unwrap(),
-                level,
-                message,
-            ));
+            l.borrow_mut()
+                .push((String::from_utf8(category).unwrap(), level, message));
         });
     }
-    extern "C" fn record_grf(severity: c_int, data: *const u8, size: usize) {
-        record(b"GrfMsgI".as_ptr(), 7, severity, data, size);
-    }
-    /// Fixed levels shared by every test thread: desync 2, grf 5, misc 0, net 9, others 1.
-    static DESYNC: c_int = 2;
-    static GRF: c_int = 5;
-    static MISC: c_int = 0;
-    static NET: c_int = 9;
-    static OTHER: c_int = 1;
-    static TABLE: Services = Services {
-        console: &raw const OTHER,
-        desync: &raw const DESYNC,
-        driver: &raw const OTHER,
-        fontcache: &raw const OTHER,
-        gamelog: &raw const OTHER,
-        grf: &raw const GRF,
-        grf_msg: record_grf,
-        map: &raw const OTHER,
-        misc: &raw const MISC,
-        net: &raw const NET,
-        oldloader: &raw const OTHER,
-        print: record,
-        script: &raw const OTHER,
-        sl: &raw const OTHER,
-        sprite: &raw const OTHER,
-        yapf: &raw const OTHER,
-    };
-    /// Bind the recording table once; return and clear this thread's recorded lines.
-    /// `GrfMsg` lines carry the category `GrfMsgI`; recorded levels: desync 2, grf 5,
-    /// misc 0, net 9.
+    /// Record this process's debug lines from the first call on, at the levels desync 2, grf 5,
+    /// misc 0, net 9 and others 1; return and clear this thread's recorded lines.
     pub(crate) fn take() -> Vec<(String, c_int, Vec<u8>)> {
         static BIND: Once = Once::new();
-        BIND.call_once(|| unsafe {
-            super::openttd_rust_debug_bind(&raw const TABLE);
+        BIND.call_once(|| {
+            exchange_debug_print(record);
+            for level in DEBUG_LEVELS {
+                level.level.store(1, Ordering::Relaxed);
+            }
+            DEBUG_DESYNC_LEVEL.store(2, Ordering::Relaxed);
+            DEBUG_GRF_LEVEL.store(5, Ordering::Relaxed);
+            DEBUG_MISC_LEVEL.store(0, Ordering::Relaxed);
+            DEBUG_NET_LEVEL.store(9, Ordering::Relaxed);
         });
         LINES.with(|l| std::mem::take(&mut *l.borrow_mut()))
     }
@@ -304,9 +571,30 @@ pub(crate) mod tests {
                 line("misc", 0, "always 1"),
                 line("grf", 5, "at level"),
                 line("net", 9, "net"),
-                line("GrfMsgI", 0, "grf zero"),
-                line("GrfMsgI", 5, "grf five 2"),
+                line("grf", 0, "grf zero"),
+                line("grf", 5, "grf five 2"),
             ]
+        );
+    }
+
+    /// A line printed on another thread reaches the consumers of the thread that drains the
+    /// queue, once: the queue belongs to the process.
+    #[test]
+    fn a_line_of_another_thread_is_drained_here() {
+        use crate::news_func::testing;
+        testing::take();
+        DEBUG_REMOTE_CONSOLE.store(true, Ordering::SeqCst);
+        std::thread::spawn(|| debug_print(ByteSpan::of(b"net"), 3, ByteSpan::of(b"from afar")))
+            .join()
+            .unwrap();
+        super::debug_send_remote_messages();
+        super::debug_send_remote_messages();
+        assert_eq!(
+            testing::take(),
+            [testing::Effect::NetworkAdminConsole(
+                b"net".to_vec(),
+                b"from afar".to_vec()
+            )]
         );
     }
 

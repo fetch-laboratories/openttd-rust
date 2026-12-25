@@ -5,19 +5,17 @@
 #include "rust/clock_native.hpp"
 #include "rust/debug_ffi.h"
 #include "session-fixture.hpp"
+extern "C" OpenTTDDebugPrint *openttd_test_debug_print_exchange(OpenTTDDebugPrint *print);
 struct ClockFixture : SessionFixture {
 	std::exception_ptr exception;
 	uint checks = 0;
 	bool advanced = false;
-	OpenTTDDebugServices silent{};
-	const OpenTTDDebugServices *debug = nullptr;
+	OpenTTDDebugPrint *print = nullptr;
 	/* The stop drops StateGameLoop's company backup, which prints a line that the reference's
 	 * bare Elapsed has no counterpart of. Nothing else runs before the loop returns. */
 	bool Stop() noexcept
 	{
-		debug = openttd_rust_debug_bind(&silent);
-		silent = *debug;
-		silent.print = [](const char *, size_t, int, const char *, size_t) noexcept {};
+		print = openttd_test_debug_print_exchange([](OpenTTDByteSpan, int, OpenTTDByteSpan) noexcept {});
 		return true;
 	}
 	static ClockFixture &Current() { return *static_cast<ClockFixture *>(active); }
@@ -57,7 +55,7 @@ template <typename Clock> static bool FixtureClockElapsed()
 	if (_game_mode == GM_EDITOR) _game_mode = GM_NORMAL;
 	_pause_mode = {};
 	openttd_rust_session_state_loop(&fixture.services, nullptr);
-	if (fixture.debug != nullptr) openttd_rust_debug_bind(fixture.debug);
+	if (fixture.print != nullptr) openttd_test_debug_print_exchange(fixture.print);
 	// The intentional phase stop leaves storage entered, just like a real
 	// exception. Restore the fixture scope before relaying an exception.
 	openttd_rust_storage_switch_mode(PSM_LEAVE_GAMELOOP, true);
