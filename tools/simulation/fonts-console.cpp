@@ -142,14 +142,9 @@ static void SetAntiAliasing(bool global_aa)
 	FontCache::ClearFontCaches(FONTSIZES_ALL);
 }
 
-static Dimension _screen_before; ///< The size of the screen before #Begin.
-
-/** Choose a blitter that makes glyphs. The null driver has no screen that it could draw to, so leave it nothing to draw. */
+/** Choose a blitter that makes glyphs. The null driver has no screen that this blitter could draw to; the script with #End runs in one step of the game loop, so nothing is drawn before then. */
 static void Begin()
 {
-	_screen_before = {static_cast<uint>(_screen.width), static_cast<uint>(_screen.height)};
-	_screen.width = _screen.height = 0;
-	ScreenSizeChanged();
 	SelectBlitter("32bpp-simple");
 	SetScale(100);
 }
@@ -157,9 +152,6 @@ static void Begin()
 static void End()
 {
 	SelectBlitter("null");
-	_screen.width = _screen_before.width;
-	_screen.height = _screen_before.height;
-	ScreenSizeChanged();
 	SetScale(-1);
 	fmt::print(stderr, "FONTS complete\n");
 }
