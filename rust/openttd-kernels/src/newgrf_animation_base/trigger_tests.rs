@@ -155,8 +155,8 @@ fn animation_table(shared: &'static crate::services::Services) -> crate::animate
     });
     crate::animated_tile::Services {
         industries: leak(crate::industry::Services {
-            shared,
             resolver,
+            shared,
             ..crate::industry::Services::TEST_TABLE
         }),
         industry_tiles: leak(crate::industry::tile::TileServices {
@@ -762,7 +762,7 @@ fn an_object_step_calls_its_own_specification() {
             spec.grf_prop.grffile = std::ptr::from_ref(file()).cast_mut().cast();
             let default = StandardSpriteGroup::Default;
             spec.grf_prop.set_sprite_group(default, native_group());
-            spec.callback_mask = ObjectCallbackMasks::from_base(step.callback_mask.into());
+            spec.callback_mask = ObjectCallbackMasks::from_base(step.callback_mask);
             spec.flags = ObjectFlags::from_base(step.flags | 1 << 6);
             spec.animation.speed = step.speed;
             spec.animation.frames = LAST_FRAME;
