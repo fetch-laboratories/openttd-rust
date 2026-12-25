@@ -76,27 +76,26 @@ fn calc_obj_member_length(
         return Ok(0);
     }
 
+    // No native table has a list or vector member.
+    let rust = matches!(member, Member::Rust(_));
     Ok(match sld.cmd() {
         SaveLoadType::SL_VAR => usize::from(calc_conv_file_len(services, sld.conv())?),
         SaveLoadType::SL_REF => calc_ref_len(),
         SaveLoadType::SL_ARR => calc_array_len(services, usize::from(sld.length()), sld.conv())?,
-        SaveLoadType::SL_REFLIST => containers::calc_ref_list_len(
+        SaveLoadType::SL_REFLIST if rust => containers::calc_ref_list_len(
             services,
             descriptor::variable_address(object, sld),
             sld.conv(),
-            matches!(member, Member::Rust(_)),
         )?,
-        SaveLoadType::SL_REFVECTOR => containers::calc_ref_vector_len(
+        SaveLoadType::SL_REFVECTOR if rust => containers::calc_ref_vector_len(
             services,
             descriptor::variable_address(object, sld),
             sld.conv(),
-            matches!(member, Member::Rust(_)),
         )?,
-        SaveLoadType::SL_VECTOR => containers::calc_vector_len(
+        SaveLoadType::SL_VECTOR if rust => containers::calc_vector_len(
             services,
             descriptor::variable_address(object, sld),
             sld.conv(),
-            matches!(member, Member::Rust(_)),
         )?,
         SaveLoadType::SL_STDSTR => {
             let ptr = descriptor::variable_address(object, sld);
@@ -258,15 +257,16 @@ fn object_member(
         | SaveLoadType::SL_VECTOR
         | SaveLoadType::SL_STDSTR => {
             let ptr = descriptor::variable_address(object, sld);
+            // No native table has a list or vector member.
             let rust = matches!(member, Member::Rust(_));
 
             match sld.cmd() {
                 SaveLoadType::SL_VAR => save_load_conv(services, ptr, conv)?,
                 SaveLoadType::SL_REF => save_load_ref(services, ptr, conv)?,
                 SaveLoadType::SL_ARR => array(services, ptr, usize::from(sld.length()), conv)?,
-                SaveLoadType::SL_REFLIST => containers::ref_list(services, ptr, conv, rust)?,
-                SaveLoadType::SL_REFVECTOR => containers::ref_vector(services, ptr, conv, rust)?,
-                SaveLoadType::SL_VECTOR => containers::vector(services, ptr, conv, rust)?,
+                SaveLoadType::SL_REFLIST if rust => containers::ref_list(services, ptr, conv)?,
+                SaveLoadType::SL_REFVECTOR if rust => containers::ref_vector(services, ptr, conv)?,
+                SaveLoadType::SL_VECTOR if rust => containers::vector(services, ptr, conv)?,
                 SaveLoadType::SL_STDSTR if rust => rust_string(services, ptr.cast(), sld.conv())?,
                 SaveLoadType::SL_STDSTR => std_string(services, ptr, sld.conv())?,
                 _ => not_reached(services),

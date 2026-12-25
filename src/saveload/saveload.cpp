@@ -172,54 +172,6 @@ static void SlCheckVectorLength(size_t length)
 	if (length > std::vector<T>().max_size()) std::vector<T>().reserve(length);
 }
 
-/** std::vector<T>'s operations for the codec. */
-template <typename T>
-static constexpr OpenTTDSaveLoadVector SlVectorOperations()
-{
-	using Vector = std::vector<T>;
-	return {
-		.clear = [](void *vector) noexcept { static_cast<Vector *>(vector)->clear(); },
-		.data = [](void *vector) noexcept -> void * { return static_cast<Vector *>(vector)->data(); },
-		.element_size = sizeof(T),
-		.emplace_back = [](void *vector, void **item) noexcept { return SlNativeFrame([&] { *item = &static_cast<Vector *>(vector)->emplace_back(); }); },
-		.reserve = [](void *vector, size_t length) noexcept { return SlNativeFrame([&] { static_cast<Vector *>(vector)->reserve(length); }); },
-		.size = [](const void *vector) noexcept { return static_cast<const Vector *>(vector)->size(); },
-	};
-}
-
-using SlRefListType = std::list<void *>;
-
-static const OpenTTDSaveLoadContainers _sl_containers = {
-	.ref_list = {
-		.clear = [](void *list) noexcept { static_cast<SlRefListType *>(list)->clear(); },
-		.emplace_back = [](void *list, void **item) noexcept { return SlNativeFrame([&] { *item = &static_cast<SlRefListType *>(list)->emplace_back(); }); },
-		.first = [](void *list, void *cursor) noexcept -> void * {
-			SlRefListType &l = *static_cast<SlRefListType *>(list);
-			SlRefListType::iterator &it = *static_cast<SlRefListType::iterator *>(cursor);
-			it = l.begin();
-			return it == l.end() ? nullptr : &*it;
-		},
-		.next = [](void *list, void *cursor) noexcept -> void * {
-			SlRefListType::iterator &it = *static_cast<SlRefListType::iterator *>(cursor);
-			return ++it == static_cast<SlRefListType *>(list)->end() ? nullptr : &*it;
-		},
-		.size = [](const void *list) noexcept { return static_cast<const SlRefListType *>(list)->size(); },
-		.walk = [](OpenTTDSaveLoadListWalk *walk, void *context) noexcept {
-			SlRefListType::iterator it;
-			return walk(context, &it);
-		},
-	},
-	.vector_i16 = SlVectorOperations<int16_t>(),
-	.vector_i32 = SlVectorOperations<int32_t>(),
-	.vector_i64 = SlVectorOperations<int64_t>(),
-	.vector_i8 = SlVectorOperations<int8_t>(),
-	.vector_string = SlVectorOperations<std::string>(),
-	.vector_u16 = SlVectorOperations<uint16_t>(),
-	.vector_u32 = SlVectorOperations<uint32_t>(),
-	.vector_u64 = SlVectorOperations<uint64_t>(),
-	.vector_u8 = SlVectorOperations<uint8_t>(),
-};
-
 /* The descriptors derive from their Rust-defined bases, which sit at offset 0. The derived
  * structs are not standard-layout, so offsetof is conditionally supported; Itanium and MSVC
  * place a single non-virtual base first. */
@@ -298,7 +250,6 @@ static const OpenTTDSaveLoadServices _sl_services = {
 
 	.compat_name = SL_COMPAT_NAME,
 	.compat_stride = sizeof(SaveLoadCompat),
-	.containers = &_sl_containers,
 	.date_addresses = &_sl_date_addresses,
 	.descriptor_name = SL_DESCRIPTOR_NAME,
 	.descriptor_stride = sizeof(SaveLoad),

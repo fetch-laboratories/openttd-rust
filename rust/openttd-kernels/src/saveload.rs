@@ -998,11 +998,9 @@ pub struct OpenTTDSaveLoadServices {
     pub chunk_load_check: extern "C" fn(ch: *const ChunkHandler, len: usize) -> bool,
     pub chunk_save: extern "C" fn(ch: *const ChunkHandler) -> bool,
 
-    /* The containers `SlStorageHelper` reaches, and the strides of the descriptor tables
-     * with the offsets of their `name` members. */
+    /* The strides of the descriptor tables and the offsets of their `name` members. */
     pub compat_name: usize,
     pub compat_stride: usize,
-    pub containers: *const containers::Containers,
     /// The addresses of the `DATE` chunk's globals that C++ still stores.
     pub date_addresses: *const misc_sl::DateAddresses,
     pub descriptor_name: usize,
@@ -3002,7 +3000,6 @@ crate::abi::layouts! {
         chunk_save,
         compat_name,
         compat_stride,
-        containers,
         date_addresses,
         descriptor_name,
         descriptor_stride,
@@ -3130,7 +3127,6 @@ mod tests {
         chunk_save: unused_chunk,
         compat_name: 0,
         compat_stride: 0,
-        containers: std::ptr::null(),
         date_addresses: std::ptr::null(),
         descriptor_name: 0,
         descriptor_stride: 0,
