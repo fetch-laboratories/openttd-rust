@@ -503,7 +503,8 @@ fn cargo_spec_class_sorter(a: CargoSpecRef, b: CargoSpecRef) -> bool {
 #[expect(unsafe_code, reason = "borrows one list of the static")]
 fn sort_cargo_specs(list: *mut SpecList) {
     // SAFETY: Loading holds the game-state mutex, and formatting a name does not reach the list.
-    std_sort::sort(&mut unsafe { &mut *list }[..], |&a, &b| {
+    let list = unsafe { &mut *list };
+    std_sort::sort(list, |&a, &b| {
         cargo_spec_class_sorter(CargoSpecRef::of(a), CargoSpecRef::of(b))
     });
 }

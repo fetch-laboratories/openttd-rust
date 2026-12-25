@@ -676,6 +676,76 @@ impl FormatState<'_, '_> {
                 self.push_string(substr, args.get_offset());
             }
 
+            SCC_GENDER_LIST | SCC_GENDER_INDEX | SCC_PLURAL_LIST => self.format_choice(b, args),
+
+            // Move argument pointer
+            SCC_ARG_INDEX => {
+                args.set_offset(ref_param_offset + usize::from(consumer.read_uint8(log_error)));
+            }
+
+            // {SET_CASE}
+            SCC_SET_CASE => {
+                /* This is a pseudo command, it's outputted when someone does {STRING.ack}
+                 * The modifier is added to all subsequent GetStringWithArgs that accept the modifier. */
+                self.next_substr_case_index = u32::from(consumer.read_uint8(log_error));
+            }
+
+            // {Used to implement case switching}
+            SCC_SWITCH_CASE => self.push_case(),
+
+            // {REV}
+            SCC_REVISION => self
+                .builder
+                .extend_from_slice(crate::rev::revision(shared()).revision()),
+
+            // {RAW_STRING}
+            SCC_RAW_STRING_POINTER => {
+                let text = args.get_next_parameter_string()?;
+                format_string(self.builder, text, args, 0, false, false);
+            }
+
+            // {STRING}, {STRING1..7}
+            SCC_STRING | SCC_STRING1..=SCC_STRING7 => self.format_sub_string(b, args)?,
+
+            // {CARGO_LIST}
+            SCC_CARGO_LIST => self.format_cargo_list(args)?,
+
+            // {DATE_SHORT}
+            SCC_DATE_SHORT => {
+                number::format_month_and_year(
+                    self.builder,
+                    next_date(args)?,
+                    self.next_substr_case_index,
+                );
+                self.next_substr_case_index = 0;
+            }
+
+            // {DATE_LONG}
+            SCC_DATE_LONG => {
+                number::format_ymd_string(
+                    self.builder,
+                    next_date(args)?,
+                    self.next_substr_case_index,
+                );
+                self.next_substr_case_index = 0;
+            }
+
+            // {INDUSTRY}
+            SCC_INDUSTRY_NAME => self.format_industry_name(args)?,
+
+            _ => format_value(self.builder, b, args)?,
+        }
+        Ok(())
+    }
+
+    /// The codes that choose a text by gender or plural form, and the one that gives a gender.
+    fn format_choice(&mut self, b: u32, args: &mut StringParameters<'_, '_>) {
+        let Some(item) = self.str_stack.last_mut() else {
+            return;
+        };
+        let consumer = &mut item.consumer;
+        let ref_param_offset = item.first_param_offset;
+        match b {
             // {G 0 Der Die Das}
             SCC_GENDER_LIST => {
                 /* First read the meta data from the language file. */
@@ -703,7 +773,7 @@ impl FormatState<'_, '_> {
             }
 
             // {P}
-            SCC_PLURAL_LIST => {
+            _ => {
                 let plural_form = consumer.read_uint8(log_error); // contains the plural form for this string
                 let offset = ref_param_offset + usize::from(consumer.read_uint8(log_error));
                 /* The offset may come from an external NewGRF, and be invalid. */
@@ -722,210 +792,159 @@ impl FormatState<'_, '_> {
                         .extend_from_slice(b"(invalid PLURAL parameter)");
                 }
             }
-
-            // Move argument pointer
-            SCC_ARG_INDEX => {
-                args.set_offset(ref_param_offset + usize::from(consumer.read_uint8(log_error)));
-            }
-
-            // {SET_CASE}
-            SCC_SET_CASE => {
-                /* This is a pseudo command, it's outputted when someone does {STRING.ack}
-                 * The modifier is added to all subsequent GetStringWithArgs that accept the modifier. */
-                self.next_substr_case_index = u32::from(consumer.read_uint8(log_error));
-            }
-
-            // {Used to implement case switching}
-            SCC_SWITCH_CASE => {
-                /* <0x9E> <NUM CASES> <CASE1> <LEN1> <STRING1> <CASE2> <LEN2> <STRING2> <CASE3> <LEN3> <STRING3> <LENDEFAULT> <STRINGDEFAULT>
-                 * Each LEN is printed using 2 bytes in little endian order. */
-                let num = consumer.read_uint8(log_error);
-                let mut found = None;
-                for _ in 0..num {
-                    let index = consumer.read_uint8(log_error);
-                    let len = consumer.read_uint16_le(log_error);
-                    let case_str = consumer.read_len(usize::from(len), log_error);
-                    if u32::from(index) == case_index {
-                        /* Found the case */
-                        found = Some(case_str);
-                    }
-                }
-                let default_len = consumer.read_uint16_le(log_error);
-                let default_str = consumer.read_len(usize::from(default_len), log_error);
-                self.str_stack.push(StrStackItem {
-                    consumer: StringConsumer::new(found.unwrap_or(default_str)),
-                    first_param_offset: ref_param_offset,
-                    case_index,
-                });
-            }
-
-            // {REV}
-            SCC_REVISION => self
-                .builder
-                .extend_from_slice(crate::rev::revision(shared()).revision()),
-
-            // {RAW_STRING}
-            SCC_RAW_STRING_POINTER => {
-                let text = args.get_next_parameter_string()?;
-                format_string(self.builder, text, args, 0, false, false);
-            }
-
-            // {STRING}
-            SCC_STRING => {
-                let string_id = next_string_id(args)?;
-                if self.game_script
-                    && get_string_tab(string_id) != StringTab::TEXT_TAB_GAMESCRIPT_START
-                {
-                    return Ok(());
-                }
-                /* It's prohibited for the included string to consume any arguments. */
-                let size = if self.game_script {
-                    args.get_data_left()
-                } else {
-                    0
-                };
-                get_string_with_args(
-                    self.builder,
-                    string_id,
-                    &mut args.next_parameters(size),
-                    self.next_substr_case_index,
-                    self.game_script,
-                )?;
-                self.next_substr_case_index = 0;
-            }
-
-            // {STRING1..7}
-            SCC_STRING1..=SCC_STRING7 => {
-                /* Strings that consume arguments */
-                let string_id = next_string_id(args)?;
-                if self.game_script
-                    && get_string_tab(string_id) != StringTab::TEXT_TAB_GAMESCRIPT_START
-                {
-                    return Ok(());
-                }
-                let size = (b - SCC_STRING1 + 1) as usize;
-                if size > args.get_data_left() {
-                    self.builder
-                        .extend_from_slice(b"(consumed too many parameters)");
-                } else {
-                    let sub_size = if self.game_script {
-                        args.get_data_left()
-                    } else {
-                        size
-                    };
-                    get_string_with_args(
-                        self.builder,
-                        string_id,
-                        &mut args.next_parameters(sub_size),
-                        self.next_substr_case_index,
-                        self.game_script,
-                    )?;
-                    args.advance_offset(size);
-                }
-                self.next_substr_case_index = 0;
-            }
-
-            // {CARGO_LIST}
-            SCC_CARGO_LIST => {
-                let cmask = CargoTypes::from_base(args.get_next_parameter()?);
-                let mut first = true;
-
-                for cs in crate::cargo_registry::iterate_sorted_cargo_specs() {
-                    if !cmask.has_bit(cs.index()) {
-                        continue;
-                    }
-
-                    if first {
-                        first = false;
-                    } else {
-                        /* Add a comma if this is not the first item */
-                        // SAFETY: The module's contract; the borrow ends with the statement.
-                        self.builder
-                            .extend_from_slice(&unsafe { language::langpack() }.list_separator);
-                    }
-
-                    get_string_with_args(
-                        self.builder,
-                        cs.name(),
-                        args,
-                        self.next_substr_case_index,
-                        self.game_script,
-                    )?;
-                }
-
-                /* If first is still true then no cargo is accepted */
-                if first {
-                    get_string_with_args(
-                        self.builder,
-                        STR_JUST_NOTHING,
-                        args,
-                        self.next_substr_case_index,
-                        self.game_script,
-                    )?;
-                }
-
-                self.next_substr_case_index = 0;
-            }
-
-            // {DATE_SHORT}
-            SCC_DATE_SHORT => {
-                number::format_month_and_year(
-                    self.builder,
-                    next_date(args)?,
-                    self.next_substr_case_index,
-                );
-                self.next_substr_case_index = 0;
-            }
-
-            // {DATE_LONG}
-            SCC_DATE_LONG => {
-                number::format_ymd_string(
-                    self.builder,
-                    next_date(args)?,
-                    self.next_substr_case_index,
-                );
-                self.next_substr_case_index = 0;
-            }
-
-            // {INDUSTRY}
-            SCC_INDUSTRY_NAME => {
-                let index = IndustryID::from_base(next_u16(args)?);
-                let Some(i) = INDUSTRY_POOL.get_if_valid(index) else {
-                    return Ok(());
-                };
-
-                let indspec = industry_spec(read_field!(i, r#type));
-                let name = StringID::from_base(read_field!(indspec, name));
-                if flag(&SCAN_FOR_GENDER_DATA) {
-                    /* Gender is defined by the industry type.
-                     * STR_FORMAT_INDUSTRY_NAME may have the town first, so it would result in the gender of the town name */
-                    format_with(self.builder, name, [], self.next_substr_case_index);
-                } else if flag(&USE_INDUSTRY_CACHE) {
-                    // Use cached version if first call
-                    with_flag(&USE_INDUSTRY_CACHE, false, || {
-                        // SAFETY: A live industry, and the view is copied at once.
-                        self.builder.extend_from_slice(unsafe {
-                            crate::industry::record::get_cached_name(i).bytes()
-                        });
-                    });
-                } else {
-                    /* First print the town name and the industry type name. */
-                    let town = town::record::index(crate::industry::town(i));
-                    format_with(
-                        self.builder,
-                        STR_FORMAT_INDUSTRY_NAME,
-                        [
-                            Integer(u64::from(town.base())),
-                            Integer(u64::from(name.base())),
-                        ],
-                        self.next_substr_case_index,
-                    );
-                }
-                self.next_substr_case_index = 0;
-            }
-
-            _ => format_value(self.builder, b, args)?,
         }
+    }
+
+    /// `{SWITCH_CASE}`: go on with the text of this string's case.
+    fn push_case(&mut self) {
+        let Some(item) = self.str_stack.last_mut() else {
+            return;
+        };
+        let consumer = &mut item.consumer;
+        let case_index = item.case_index;
+        let first_param_offset = item.first_param_offset;
+        /* <0x9E> <NUM CASES> <CASE1> <LEN1> <STRING1> <CASE2> <LEN2> <STRING2> <CASE3> <LEN3> <STRING3> <LENDEFAULT> <STRINGDEFAULT>
+         * Each LEN is printed using 2 bytes in little endian order. */
+        let num = consumer.read_uint8(log_error);
+        let mut found = None;
+        for _ in 0..num {
+            let index = consumer.read_uint8(log_error);
+            let len = consumer.read_uint16_le(log_error);
+            let case_str = consumer.read_len(usize::from(len), log_error);
+            if u32::from(index) == case_index {
+                /* Found the case */
+                found = Some(case_str);
+            }
+        }
+        let default_len = consumer.read_uint16_le(log_error);
+        let default_str = consumer.read_len(usize::from(default_len), log_error);
+        self.str_stack.push(StrStackItem {
+            consumer: StringConsumer::new(found.unwrap_or(default_str)),
+            first_param_offset,
+            case_index,
+        });
+    }
+
+    /// `{STRING}` and `{STRING1}` to `{STRING7}`.
+    fn format_sub_string(
+        &mut self,
+        b: u32,
+        args: &mut StringParameters<'_, '_>,
+    ) -> Result<(), OutOfRange> {
+        let string_id = next_string_id(args)?;
+        if self.game_script && get_string_tab(string_id) != StringTab::TEXT_TAB_GAMESCRIPT_START {
+            return Ok(());
+        }
+        let size = if b == SCC_STRING {
+            /* It's prohibited for the included string to consume any arguments. */
+            0
+        } else {
+            /* Strings that consume arguments */
+            (b - SCC_STRING1 + 1) as usize
+        };
+        if size > args.get_data_left() {
+            self.builder
+                .extend_from_slice(b"(consumed too many parameters)");
+        } else {
+            let sub_size = if self.game_script {
+                args.get_data_left()
+            } else {
+                size
+            };
+            get_string_with_args(
+                self.builder,
+                string_id,
+                &mut args.next_parameters(sub_size),
+                self.next_substr_case_index,
+                self.game_script,
+            )?;
+            args.advance_offset(size);
+        }
+        self.next_substr_case_index = 0;
+        Ok(())
+    }
+
+    /// `{CARGO_LIST}`.
+    fn format_cargo_list(&mut self, args: &mut StringParameters<'_, '_>) -> Result<(), OutOfRange> {
+        let cmask = CargoTypes::from_base(args.get_next_parameter()?);
+        let mut first = true;
+
+        for cs in crate::cargo_registry::iterate_sorted_cargo_specs() {
+            if !cmask.has_bit(cs.index()) {
+                continue;
+            }
+
+            if first {
+                first = false;
+            } else {
+                /* Add a comma if this is not the first item */
+                // SAFETY: The module's contract; the borrow ends with the statement.
+                self.builder
+                    .extend_from_slice(&unsafe { language::langpack() }.list_separator);
+            }
+
+            get_string_with_args(
+                self.builder,
+                cs.name(),
+                args,
+                self.next_substr_case_index,
+                self.game_script,
+            )?;
+        }
+
+        /* If first is still true then no cargo is accepted */
+        if first {
+            get_string_with_args(
+                self.builder,
+                STR_JUST_NOTHING,
+                args,
+                self.next_substr_case_index,
+                self.game_script,
+            )?;
+        }
+
+        self.next_substr_case_index = 0;
+        Ok(())
+    }
+
+    /// `{INDUSTRY}`.
+    fn format_industry_name(
+        &mut self,
+        args: &mut StringParameters<'_, '_>,
+    ) -> Result<(), OutOfRange> {
+        let index = IndustryID::from_base(next_u16(args)?);
+        let Some(i) = INDUSTRY_POOL.get_if_valid(index) else {
+            return Ok(());
+        };
+
+        let indspec = get_industry_spec(read_field!(i, r#type));
+        let name = StringID::from_base(read_field!(indspec, name));
+        if flag(&SCAN_FOR_GENDER_DATA) {
+            /* Gender is defined by the industry type.
+             * STR_FORMAT_INDUSTRY_NAME may have the town first, so it would result in the gender of the town name */
+            format_with(self.builder, name, [], self.next_substr_case_index);
+        } else if flag(&USE_INDUSTRY_CACHE) {
+            // Use cached version if first call
+            with_flag(&USE_INDUSTRY_CACHE, false, || {
+                // SAFETY: A live industry, and the view is copied at once.
+                self.builder.extend_from_slice(unsafe {
+                    crate::industry::record::get_cached_name(i).bytes()
+                });
+            });
+        } else {
+            /* First print the town name and the industry type name. */
+            let town = town::record::index(crate::industry::town(i));
+            format_with(
+                self.builder,
+                STR_FORMAT_INDUSTRY_NAME,
+                [
+                    Integer(u64::from(town.base())),
+                    Integer(u64::from(name.base())),
+                ],
+                self.next_substr_case_index,
+            );
+        }
+        self.next_substr_case_index = 0;
         Ok(())
     }
 
@@ -939,11 +958,6 @@ impl FormatState<'_, '_> {
         });
         self.next_substr_case_index = 0;
     }
-}
-
-/// `GetIndustrySpec(thistype)`.
-fn industry_spec(thistype: IndustryType) -> *const crate::industrytype::IndustrySpec {
-    get_industry_spec(thistype)
 }
 
 /// The gender of the parameter at `offset`, whose type the dry run has set: zero without one.
@@ -1016,7 +1030,12 @@ fn format_value(
 
         // {CURRENCY_LONG}
         SCC_CURRENCY_LONG => {
-            number::format_generic_currency(builder, get_currency(shared()), next_i64(args)?, false)
+            number::format_generic_currency(
+                builder,
+                get_currency(shared()),
+                next_i64(args)?,
+                false,
+            );
         }
 
         // {DATE_TINY}
@@ -1132,10 +1151,6 @@ fn append_raw_string(builder: &mut Vec<u8>, name: ByteSpan) -> Result<(), OutOfR
 
 /// The codes of `FormatString` that print the name of an object, and any code without a meaning
 /// here, which is printed as it is.
-#[expect(
-    unsafe_code,
-    reason = "reads live records of the pools (the module's contract)"
-)]
 fn format_name(
     builder: &mut Vec<u8>,
     b: u32,
@@ -1173,27 +1188,7 @@ fn format_name(
         }
 
         // {DEPOT}
-        SCC_DEPOT_NAME => {
-            let vt = VehicleType::from_underlying(next_u8(args)?);
-            if vt == VehicleType::VEH_AIRCRAFT {
-                return append_string(
-                    builder,
-                    STR_FORMAT_DEPOT_NAME_AIRCRAFT,
-                    [Integer(u64::from(next_u16(args)?))],
-                );
-            }
-
-            let d = DepotRef::get(DepotID::from_base(next_u16(args)?));
-            if d.name().size != 0 {
-                append_raw_string(builder, d.name())
-            } else {
-                let string_id = string_after(
-                    STR_FORMAT_DEPOT_NAME_TRAIN,
-                    2 * u32::from(vt.to_underlying()) + u32::from(d.town_cn() != 0),
-                );
-                append_default_name(builder, string_id, d.town(), d.town_cn())
-            }
-        }
+        SCC_DEPOT_NAME => format_depot_name(builder, args),
 
         // {ENGINE}
         SCC_ENGINE_NAME => format_engine_name(builder, next_i64(args)?),
@@ -1234,135 +1229,16 @@ fn format_name(
         }
 
         // {STATION}
-        SCC_STATION_NAME => {
-            let sid = StationID::from_base(next_u16(args)?);
-            let st = Station::get_if_valid(shared, sid);
-
-            if st.is_null() {
-                /* The station doesn't exist anymore. The only place where we might
-                 * be "drawing" an invalid station is in the case of cargo that is
-                 * in transit. */
-                return append_string(builder, STR_UNKNOWN_STATION, []);
-            }
-
-            if flag(&USE_STATION_CACHE) {
-                // Use cached version if first call
-                with_flag(&USE_STATION_CACHE, false, || {
-                    // SAFETY: A live station, and the view is copied at once.
-                    builder.extend_from_slice(unsafe {
-                        base_station_base::get_cached_name(st).bytes()
-                    });
-                });
-                Ok(())
-            } else if !base_station_base::is_name_empty(st) {
-                append_raw_string(builder, base_station_base::custom_name(st))
-            } else {
-                let mut string_id = base_station_base::string_id(st);
-                if base_station_base::indtype(st) != IndustryType::IT_INVALID {
-                    /* Special case where the industry provides the name for the station */
-                    let indsp = industry_spec(base_station_base::indtype(st));
-                    let station_name = StringID::from_base(read_field!(indsp, station_name));
-
-                    /* Industry GRFs can change which might remove the station name and
-                     * thus cause very strange things. Here we check for that before we
-                     * actually set the station name. */
-                    if station_name != STR_NULL && station_name != STR_UNDEFINED {
-                        string_id = station_name;
-                    }
-                }
-
-                let town = town::record::index(base_station_base::town(st));
-                append_string(
-                    builder,
-                    string_id,
-                    [
-                        Integer(u64::from(STR_TOWN_NAME.base())),
-                        Integer(u64::from(town.base())),
-                        Integer(u64::from(base_station_base::index(st).base())),
-                    ],
-                )
-            }
-        }
+        SCC_STATION_NAME => format_station_name(builder, args),
 
         // {TOWN}
-        SCC_TOWN_NAME => {
-            let index = TownID::from_base(next_u16(args)?);
-            let Some(t) = TOWN_POOL.get_if_valid(index) else {
-                return Ok(());
-            };
-
-            if flag(&USE_TOWN_CACHE) {
-                // Use cached version if first call
-                with_flag(&USE_TOWN_CACHE, false, || {
-                    // SAFETY: A live town, and the view is copied at once.
-                    builder.extend_from_slice(unsafe { town::record::get_cached_name(t).bytes() });
-                });
-                Ok(())
-            } else {
-                // SAFETY: A live town.
-                let name = unsafe { town::names::town_name(t) };
-                if name.size != 0 {
-                    append_raw_string(builder, name)
-                } else {
-                    // SAFETY: As above.
-                    unsafe { town::names::append_town_name_of(builder, t) }
-                }
-            }
-        }
+        SCC_TOWN_NAME => format_town_name(builder, args),
 
         // {WAYPOINT}
-        SCC_WAYPOINT_NAME => {
-            let wp = Waypoint::get_if_valid(shared, StationID::from_base(next_u16(args)?));
-            if wp.is_null() {
-                return Ok(());
-            }
-
-            if !base_station_base::is_name_empty(wp) {
-                append_raw_string(builder, base_station_base::custom_name(wp))
-            } else {
-                let town_cn = base_station_base::town_cn(wp);
-                let mut string_id = if base_station_base::string_id(wp) == STR_SV_STNAME_BUOY {
-                    STR_FORMAT_BUOY_NAME
-                } else {
-                    STR_FORMAT_WAYPOINT_NAME
-                };
-                if town_cn != 0 {
-                    string_id = string_after(string_id, 1);
-                }
-                append_default_name(builder, string_id, base_station_base::town(wp), town_cn)
-            }
-        }
+        SCC_WAYPOINT_NAME => format_waypoint_name(builder, args),
 
         // {VEHICLE}
-        SCC_VEHICLE_NAME => {
-            let index = VehicleID::from_base(next_u32(args)?);
-            let vehicles = shared.vehicles().scheduler().pool();
-            let Some(v) = vehicle_base::get_if_valid(vehicles, index) else {
-                return Ok(());
-            };
-
-            let unitnumber = Integer(u64::from(v.unitnumber()));
-            if v.name().size != 0 {
-                append_raw_string(builder, v.name())
-            } else if v.group_id() != GroupID::DEFAULT_GROUP {
-                /* The vehicle has no name, but is member of a group, so print group name */
-                append_string(
-                    builder,
-                    STR_FORMAT_GROUP_VEHICLE_NAME,
-                    [Integer(u64::from(v.group_id().base())), unitnumber],
-                )
-            } else {
-                let string_id = match v.r#type() {
-                    VehicleType::VEH_TRAIN => STR_SV_TRAIN_NAME,
-                    VehicleType::VEH_ROAD => STR_SV_ROAD_VEHICLE_NAME,
-                    VehicleType::VEH_SHIP => STR_SV_SHIP_NAME,
-                    VehicleType::VEH_AIRCRAFT => STR_SV_AIRCRAFT_NAME,
-                    _ => STR_INVALID_VEHICLE,
-                };
-
-                append_string(builder, string_id, [unitnumber])
-            }
-        }
+        SCC_VEHICLE_NAME => format_vehicle_name(builder, args),
 
         // {SIGN}
         SCC_SIGN_NAME => {
@@ -1382,6 +1258,184 @@ fn format_name(
             Ok(())
         }
     }
+}
+
+/// `{STATION}`.
+#[expect(
+    unsafe_code,
+    reason = "reads live records of the pools (the module's contract)"
+)]
+fn format_station_name(
+    builder: &mut Vec<u8>,
+    args: &mut StringParameters<'_, '_>,
+) -> Result<(), OutOfRange> {
+    let shared = shared();
+    let sid = StationID::from_base(next_u16(args)?);
+    let st = Station::get_if_valid(shared, sid);
+
+    if st.is_null() {
+        /* The station doesn't exist anymore. The only place where we might
+         * be "drawing" an invalid station is in the case of cargo that is
+         * in transit. */
+        return append_string(builder, STR_UNKNOWN_STATION, []);
+    }
+
+    if flag(&USE_STATION_CACHE) {
+        // Use cached version if first call
+        with_flag(&USE_STATION_CACHE, false, || {
+            // SAFETY: A live station, and the view is copied at once.
+            builder.extend_from_slice(unsafe { base_station_base::get_cached_name(st).bytes() });
+        });
+        Ok(())
+    } else if !base_station_base::is_name_empty(st) {
+        append_raw_string(builder, base_station_base::custom_name(st))
+    } else {
+        let mut string_id = base_station_base::string_id(st);
+        if base_station_base::indtype(st) != IndustryType::IT_INVALID {
+            /* Special case where the industry provides the name for the station */
+            let indsp = get_industry_spec(base_station_base::indtype(st));
+            let station_name = StringID::from_base(read_field!(indsp, station_name));
+
+            /* Industry GRFs can change which might remove the station name and
+             * thus cause very strange things. Here we check for that before we
+             * actually set the station name. */
+            if station_name != STR_NULL && station_name != STR_UNDEFINED {
+                string_id = station_name;
+            }
+        }
+
+        let town = town::record::index(base_station_base::town(st));
+        append_string(
+            builder,
+            string_id,
+            [
+                Integer(u64::from(STR_TOWN_NAME.base())),
+                Integer(u64::from(town.base())),
+                Integer(u64::from(base_station_base::index(st).base())),
+            ],
+        )
+    }
+}
+
+/// `{TOWN}`.
+#[expect(
+    unsafe_code,
+    reason = "reads live records of the pools (the module's contract)"
+)]
+fn format_town_name(
+    builder: &mut Vec<u8>,
+    args: &mut StringParameters<'_, '_>,
+) -> Result<(), OutOfRange> {
+    let index = TownID::from_base(next_u16(args)?);
+    let Some(t) = TOWN_POOL.get_if_valid(index) else {
+        return Ok(());
+    };
+
+    if flag(&USE_TOWN_CACHE) {
+        // Use cached version if first call
+        with_flag(&USE_TOWN_CACHE, false, || {
+            // SAFETY: A live town, and the view is copied at once.
+            builder.extend_from_slice(unsafe { town::record::get_cached_name(t).bytes() });
+        });
+        Ok(())
+    } else {
+        // SAFETY: A live town.
+        let name = unsafe { town::names::town_name(t) };
+        if name.size != 0 {
+            append_raw_string(builder, name)
+        } else {
+            // SAFETY: As above.
+            unsafe { town::names::append_town_name_of(builder, t) }
+        }
+    }
+}
+
+/// `{WAYPOINT}`.
+fn format_waypoint_name(
+    builder: &mut Vec<u8>,
+    args: &mut StringParameters<'_, '_>,
+) -> Result<(), OutOfRange> {
+    let shared = shared();
+    let wp = Waypoint::get_if_valid(shared, StationID::from_base(next_u16(args)?));
+    if wp.is_null() {
+        return Ok(());
+    }
+
+    if !base_station_base::is_name_empty(wp) {
+        return append_raw_string(builder, base_station_base::custom_name(wp));
+    }
+
+    let town_cn = base_station_base::town_cn(wp);
+    let mut string_id = if base_station_base::string_id(wp) == STR_SV_STNAME_BUOY {
+        STR_FORMAT_BUOY_NAME
+    } else {
+        STR_FORMAT_WAYPOINT_NAME
+    };
+    if town_cn != 0 {
+        string_id = string_after(string_id, 1);
+    }
+    append_default_name(builder, string_id, base_station_base::town(wp), town_cn)
+}
+
+/// `{VEHICLE}`.
+fn format_vehicle_name(
+    builder: &mut Vec<u8>,
+    args: &mut StringParameters<'_, '_>,
+) -> Result<(), OutOfRange> {
+    let shared = shared();
+    let index = VehicleID::from_base(next_u32(args)?);
+    let vehicles = shared.vehicles().scheduler().pool();
+    let Some(v) = vehicle_base::get_if_valid(vehicles, index) else {
+        return Ok(());
+    };
+
+    let unitnumber = Integer(u64::from(v.unitnumber()));
+    if v.name().size != 0 {
+        append_raw_string(builder, v.name())
+    } else if v.group_id() != GroupID::DEFAULT_GROUP {
+        /* The vehicle has no name, but is member of a group, so print group name */
+        append_string(
+            builder,
+            STR_FORMAT_GROUP_VEHICLE_NAME,
+            [Integer(u64::from(v.group_id().base())), unitnumber],
+        )
+    } else {
+        let string_id = match v.r#type() {
+            VehicleType::VEH_TRAIN => STR_SV_TRAIN_NAME,
+            VehicleType::VEH_ROAD => STR_SV_ROAD_VEHICLE_NAME,
+            VehicleType::VEH_SHIP => STR_SV_SHIP_NAME,
+            VehicleType::VEH_AIRCRAFT => STR_SV_AIRCRAFT_NAME,
+            _ => STR_INVALID_VEHICLE,
+        };
+
+        append_string(builder, string_id, [unitnumber])
+    }
+}
+
+/// `{DEPOT}`.
+fn format_depot_name(
+    builder: &mut Vec<u8>,
+    args: &mut StringParameters<'_, '_>,
+) -> Result<(), OutOfRange> {
+    let vt = VehicleType::from_underlying(next_u8(args)?);
+    if vt == VehicleType::VEH_AIRCRAFT {
+        return append_string(
+            builder,
+            STR_FORMAT_DEPOT_NAME_AIRCRAFT,
+            [Integer(u64::from(next_u16(args)?))],
+        );
+    }
+
+    let d = DepotRef::get(DepotID::from_base(next_u16(args)?));
+    if d.name().size != 0 {
+        return append_raw_string(builder, d.name());
+    }
+
+    let string_id = string_after(
+        STR_FORMAT_DEPOT_NAME_TRAIN,
+        2 * u32::from(vt.to_underlying()) + u32::from(d.town_cn() != 0),
+    );
+    append_default_name(builder, string_id, d.town(), d.town_cn())
 }
 
 /// `GetStringWithArgs(builder, string, MakeParameters(town->index, town_cn + 1))`: the default name

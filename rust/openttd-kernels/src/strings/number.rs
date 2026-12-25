@@ -11,10 +11,11 @@ use super::{format_with, put_utf8};
 use crate::control_codes::{SCC_POP_COLOUR, SCC_PUSH_COLOUR, SCC_RED};
 use crate::currency::{CurrencySpecRef, get_currency};
 use crate::error_func::terminate;
+use crate::math::power_of_ten;
 use crate::services::{ByteSpan, shared};
 use crate::services_assert::{native_assert, not_reached};
 use crate::strings_type::StringID;
-use crate::strings_type::StringParameterData::Integer;
+use crate::strings_type::StringParameterData::{self, Integer};
 use crate::table::strings::{
     STR_CURRENCY_SHORT_GIGA, STR_CURRENCY_SHORT_KILO, STR_CURRENCY_SHORT_MEGA,
     STR_CURRENCY_SHORT_TERA, STR_DAY_NUMBER_1ST, STR_FORMAT_DATE_LONG, STR_FORMAT_DATE_SHORT,
@@ -94,8 +95,11 @@ fn format_number(builder: &mut Vec<u8>, number: i64, separator: &[u8]) {
         }
         tot |= quot;
         if tot != 0 || i == MAX_DIGITS - 1 {
-            #[expect(clippy::cast_possible_truncation, reason = "quot is a single digit")]
-            builder.push(b'0' + quot as u8);
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "the original's narrowing of a single digit to char"
+            )]
+            builder.push(b'0' + quot as u8); // quot is a single digit
             if (i % 3) == THOUSANDS_OFFSET && i < MAX_DIGITS - 1 {
                 builder.extend_from_slice(separator);
             }
@@ -138,16 +142,6 @@ pub(super) fn format_zerofill_number(builder: &mut Vec<u8>, number: i64, count: 
 /// `FormatHexNumber`.
 pub(super) fn format_hex_number(builder: &mut Vec<u8>, number: u64) {
     put!(builder, "0x{number:X}");
-}
-
-/// `PowerOfTen`: computes ten to the given power.
-fn power_of_ten(power: i32) -> u64 {
-    native_assert!((0..=20).contains(&power)); /* digits in uint64_t */
-    let mut result: u64 = 1;
-    for _ in 0..power {
-        result = result.wrapping_mul(10);
-    }
-    result
 }
 
 /// `{DECIMAL}`: `number` with its last `digits` digits behind the decimal separator.
@@ -198,15 +192,12 @@ pub(super) fn format_bytes(builder: &mut Vec<u8>, mut number: i64) {
 }
 
 /// The parameter of `string + offset`.
-fn string_parameter(
-    string: StringID,
-    offset: u8,
-) -> crate::strings_type::StringParameterData<'static> {
+fn string_parameter(string: StringID, offset: u8) -> StringParameterData<'static> {
     Integer(u64::from(string.base() + u32::from(offset)))
 }
 
 /// The parameter of a year.
-fn year_parameter(ymd: &YearMonthDay) -> crate::strings_type::StringParameterData<'static> {
+fn year_parameter(ymd: YearMonthDay) -> StringParameterData<'static> {
     Integer(i64::from(ymd.year.base()).cast_unsigned())
 }
 
@@ -217,7 +208,7 @@ pub(super) fn format_ymd_string(builder: &mut Vec<u8>, date: CalendarDate, case_
     let tmp_params = [
         string_parameter(STR_DAY_NUMBER_1ST, ymd.day - 1),
         string_parameter(STR_MONTH_ABBREV_JAN, ymd.month),
-        year_parameter(&ymd),
+        year_parameter(ymd),
     ];
     format_with(builder, STR_FORMAT_DATE_LONG, tmp_params, case_index);
 }
@@ -228,7 +219,7 @@ pub(super) fn format_month_and_year(builder: &mut Vec<u8>, date: CalendarDate, c
 
     let tmp_params = [
         string_parameter(STR_MONTH_JAN, ymd.month),
-        year_parameter(&ymd),
+        year_parameter(ymd),
     ];
     format_with(builder, STR_FORMAT_DATE_SHORT, tmp_params, case_index);
 }
@@ -243,7 +234,7 @@ pub(super) fn format_tiny_or_iso_date(builder: &mut Vec<u8>, date: CalendarDate,
         Integer(2),
         Integer(u64::from(ymd.month) + 1),
         Integer(2),
-        year_parameter(&ymd),
+        year_parameter(ymd),
     ];
     format_with(builder, str, tmp_params, 0);
 }
@@ -320,19 +311,20 @@ pub(super) fn format_generic_currency(
     }
 }
 
+/// The index of the first condition that holds, or the number of conditions.
+fn first<const N: usize>(conditions: [bool; N]) -> u32 {
+    conditions
+        .iter()
+        .take_while(|&&holds| !holds)
+        .map(|_| 1)
+        .sum()
+}
+
 /// `DeterminePluralForm`: determine the "plural" index given a plural form and a number.
 /// `plural_form` is the plural form we want an index for.
 pub(super) fn determine_plural_form(count: i64, plural_form: u32) -> u32 {
     /* The absolute value determines plurality */
     let n = count.unsigned_abs();
-    /// The index of the first condition that holds, or the number of conditions.
-    fn first<const N: usize>(conditions: [bool; N]) -> u32 {
-        conditions
-            .iter()
-            .take_while(|&&holds| !holds)
-            .map(|_| 1)
-            .sum()
-    }
     // Ends in 1, but not in 11.
     let ends_in_1 = n % 10 == 1 && n % 100 != 11;
     // Does not end in 10 to 19.
@@ -435,7 +427,7 @@ pub(super) fn determine_plural_form(count: i64, plural_form: u32) -> u32 {
         /* Three forms: special cases for 1, 0 and numbers ending in 01 to 19.
          * Used in:
          *   Romanian */
-        14 => first([n == 1, n == 0 || (n % 100 > 0 && n % 100 < 20)]),
+        14 => first([n == 1, n == 0 || (1..20).contains(&(n % 100))]),
 
         _ => not_reached(),
     }

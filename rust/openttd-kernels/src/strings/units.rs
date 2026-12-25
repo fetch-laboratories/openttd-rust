@@ -76,7 +76,7 @@ impl UnitConversion {
 
     /// `FromDisplay`: convert the displayed value back into a value of `OpenTTD`'s internal unit,
     /// rounded, and divided by `divider`. No caller of the original turns the rounding off.
-    fn from_display(self, input: i64, divider: i64) -> i64 {
+    fn internal_from_display(self, input: i64, divider: i64) -> i64 {
         to_int64((input as f64 / self.factor / divider as f64).round())
     }
 }
@@ -289,7 +289,7 @@ fn convert_speed_to_display_speed(speed: u32, r#type: VehicleType) -> u32 {
 fn convert_display_speed_to_speed(speed: u32, r#type: VehicleType) -> u32 {
     get_velocity_units(r#type)
         .c
-        .from_display(i64::from(speed), 1) as u32
+        .internal_from_display(i64::from(speed), 1) as u32
 }
 
 /// `ConvertKmhishSpeedToDisplaySpeed`: convert the given km/h-ish speed to the display speed.
@@ -314,7 +314,7 @@ fn convert_kmhish_speed_to_display_speed(speed: u32, r#type: VehicleType) -> u32
 fn convert_display_speed_to_kmhish_speed(speed: u32, r#type: VehicleType) -> u32 {
     get_velocity_units(r#type)
         .c
-        .from_display(i64::from(speed.wrapping_mul(16)), 10) as u32
+        .internal_from_display(i64::from(speed.wrapping_mul(16)), 10) as u32
 }
 
 /// `_units_weight[_settings_game.locale.units_weight]`.

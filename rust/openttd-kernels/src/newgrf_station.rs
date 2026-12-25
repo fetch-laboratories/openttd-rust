@@ -1895,7 +1895,7 @@ pub(crate) fn perform_station_tile_slope_check(
     }
     get_error_message_from_location_callback_result(
         // SAFETY: As for the failed callback.
-        Cost(out, unsafe { &*(*commands(shared)).cost }),
+        Cost(out, unsafe { &*commands(shared).cost }),
         cb_res,
         &regs100,
         grffile,

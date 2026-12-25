@@ -3,7 +3,7 @@
 //! its strings.
 
 use crate::cargo_registry::get_cargo_translation;
-use crate::cargo_type::CargoType;
+use crate::cargo_type::{CargoType, CargoTypes};
 use crate::control_codes::{
     SCC_ARG_INDEX, SCC_CARGO_LIST, SCC_CARGO_LONG, SCC_CARGO_SHORT, SCC_CARGO_TINY, SCC_COMMA,
     SCC_CURRENCY_LONG, SCC_DATE_LONG, SCC_DATE_SHORT, SCC_FORCE, SCC_GENDER_INDEX, SCC_GENDER_LIST,
@@ -202,12 +202,11 @@ fn process_newgrf_string_control_code(
         SCC_NEWGRF_PRINT_WORD_CARGO_NAME => {
             let cargo =
                 get_cargo_translation(stack.pop_unsigned_word() as u8, stack.grffile, false);
-            let cargoes = if cargo < CargoType::NUM_CARGO {
-                1 << cargo.base()
-            } else {
-                0
-            };
-            params.push(Integer(cargoes).into());
+            let mut cargoes = CargoTypes::from_base(0);
+            if cargo < CargoType::NUM_CARGO {
+                cargoes.set_bit(cargo);
+            }
+            params.push(Integer(cargoes.base()).into());
         }
 
         _ => {}

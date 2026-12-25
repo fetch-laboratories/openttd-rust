@@ -9,6 +9,17 @@
 //! division, the rounded square root and width-aware `SoftClamp`.
 
 use crate::services_assert::{native_assert, native_check};
+
+/// `PowerOfTen`: computes ten to the given power.
+pub(crate) fn power_of_ten(power: i32) -> u64 {
+    native_assert!((0..=20).contains(&power)); /* digits in uint64_t */
+    let mut result: u64 = 1;
+    for _ in 0..power {
+        result = result.wrapping_mul(10);
+    }
+    result
+}
+
 /// `IsInsideMM`: checks if a value is in an interval. Returns true if a value is in the
 /// interval of `[min, max)`.
 pub(crate) const fn is_inside_mm(x: usize, min: usize, max: usize) -> bool {

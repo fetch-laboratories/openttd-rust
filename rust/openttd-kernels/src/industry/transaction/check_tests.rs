@@ -254,6 +254,9 @@ fn candidate(creation_type: IndustryAvailabilityCallType) -> IndustryCandidate {
 #[test]
 #[expect(unsafe_code, reason = "runs the checks over the test's live context")]
 fn a_proposed_industry_reads_and_answers_as_the_original() {
+    const GRFID: u32 = 0x1396;
+    // The loader's messages for the texts below need a bound table.
+    crate::debug::tests::take();
     let _towns = crate::town::record::fixture::TestTowns::new();
     let mut map = TestMap::new(6, 6).with_shared(|s| {
         s.sprite_groups = sprite_groups;
@@ -264,7 +267,10 @@ fn a_proposed_industry_reads_and_answers_as_the_original() {
     let shared: &'static crate::services::Services = leak(*map.shared());
     let production = install_tables(shared);
     let (location, shape) = groups();
-    let file: *mut GRFFile = Box::into_raw(Box::new(GRFFile::new()));
+    let file: *mut GRFFile = Box::into_raw(Box::new(GRFFile {
+        grfid: GRFID,
+        ..GRFFile::new()
+    }));
     let _specs = Specs::install(location, shape, file);
     let context = context(production);
     let accepted = RecordedCost::default();
@@ -276,7 +282,7 @@ fn a_proposed_industry_reads_and_answers_as_the_original() {
     // The file's texts that the results 0 and 1 name print the first six registers.
     let texts = [0, 1].map(|text| {
         crate::newgrf_text::add_grf_string(&crate::newgrf_text::AddGRFString {
-            grfid: 0,
+            grfid: GRFID,
             stringid: crate::newgrf_text_type::GRFStringID::GRFSTR_MISC_GRF_TEXT + text,
             langid_to_add: 1,
             new_scheme: true,

@@ -28,16 +28,6 @@ inline StringTab GetStringTab(StringID str)
 }
 
 /**
- * Extract the StringIndex from a StringID.
- * @param str String identifier
- * @return StringIndex from \a str
- */
-inline StringIndexInTab GetStringIndex(StringID str)
-{
-	return StringIndexInTab{str - (GetStringTab(str) << TAB_SIZE_BITS)};
-}
-
-/**
  * Create a StringID
  * @param tab StringTab
  * @param index Index of the string within the given tab.

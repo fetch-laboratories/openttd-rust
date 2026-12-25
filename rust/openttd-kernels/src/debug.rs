@@ -218,9 +218,11 @@ pub(crate) mod tests {
     use std::ffi::c_int;
     use std::sync::Once;
 
+    /// Sees each message as it is made.
+    type Observer = fn(&[u8]);
     thread_local! {
         static LINES: RefCell<Vec<(String, c_int, Vec<u8>)>> = const { RefCell::new(Vec::new()) };
-        static OBSERVER: std::cell::Cell<Option<fn(&[u8])>> = const { std::cell::Cell::new(None) };
+        static OBSERVER: std::cell::Cell<Option<Observer>> = const { std::cell::Cell::new(None) };
     }
     extern "C" fn record(
         category: *const u8,
@@ -271,7 +273,7 @@ pub(crate) mod tests {
     };
     /// Call `observe` with each message this thread records as it is made, so a test can order it
     /// against its other recorders; `None` stops.
-    pub(crate) fn observe(observe: Option<fn(&[u8])>) {
+    pub(crate) fn observe(observe: Option<Observer>) {
         OBSERVER.set(observe);
     }
     /// Bind the recording table once; return and clear this thread's recorded lines.
