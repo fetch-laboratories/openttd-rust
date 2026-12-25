@@ -116,13 +116,18 @@ static void WrongRequests()
 {
 	/* A number from the original's characters, and one after it. */
 	static constexpr SpriteID GLYPH = SPR_ASCII_SPACE + 33;
+	/* The type is read after the request, which can change it. */
+	auto wrong = [](const char *name, SpriteID id, SpriteType type) {
+		const std::string digests = Decode(id, type);
+		fmt::print(stderr, "SPRITES wrong {}{} {}\n", name, digests, to_underlying(GetSpriteType(id)));
+	};
 	for (int i = 0; i < 2; i++) {
-		fmt::print(stderr, "SPRITES wrong recolour {}\n", Decode(PALETTE_TO_RED, SpriteType::Normal));
+		wrong("recolour", PALETTE_TO_RED, SpriteType::Normal);
 		fmt::print(stderr, "SPRITES wrong normal {}\n", Stored(SPR_IMG_QUERY, SpriteType::Recolour));
-		fmt::print(stderr, "SPRITES wrong missing {}\n", Decode(GetMaxSpriteID() + 5, SpriteType::Normal));
-		fmt::print(stderr, "SPRITES wrong font {} {}\n", Decode(PALETTE_TO_RED, SpriteType::Font), to_underlying(GetSpriteType(PALETTE_TO_RED)));
-		fmt::print(stderr, "SPRITES wrong glyph {} {}\n", Decode(GLYPH, SpriteType::Font), to_underlying(GetSpriteType(GLYPH)));
-		fmt::print(stderr, "SPRITES wrong glyph as normal {} {}\n", Decode(GLYPH, SpriteType::Normal), to_underlying(GetSpriteType(GLYPH)));
+		wrong("missing", GetMaxSpriteID() + 5, SpriteType::Normal);
+		wrong("font", PALETTE_TO_RED, SpriteType::Font);
+		wrong("glyph", GLYPH, SpriteType::Font);
+		wrong("glyph as normal", GLYPH, SpriteType::Normal);
 	}
 	/* Font sprites with another zoom level as the most detailed one. */
 	AutoRestoreBackup zoom(_font_zoom, ZoomLevel::Normal);
