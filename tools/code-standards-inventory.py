@@ -1143,11 +1143,12 @@ def gate(base_ref: str, head: str) -> int:
         base, {renames.get(path, path) for path in files} | set(crate_files(base))
     )
     tests, base_tests = set[str](), set[str]()
-    if base_blobs != {path: head_blobs.get(path) for path in base_blobs}:
-        tests, base_tests = (
-            test_modules({p: s for p, s in blobs.items() if is_crate_source(p)})
-            for blobs in (head_blobs, base_blobs)
-        )
+    sources, base_sources = (
+        {path: text for path, text in blobs.items() if is_crate_source(path)}
+        for blobs in (head_blobs, base_blobs)
+    )
+    if sources != base_sources:
+        tests, base_tests = test_modules(sources), test_modules(base_sources)
     # Each entry keeps one call: a second call of the same callee is new residue.
     kept = Counter((call.path, call.callee) for call in KEPT_FIXTURE_CALLS)
     originals = {(e.path, "scratch pool", e.static) for e in ORIGINAL_STATICS}
