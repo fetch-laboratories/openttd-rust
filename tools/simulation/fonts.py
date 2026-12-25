@@ -509,6 +509,10 @@ def layouts(lines: Sequence[str]) -> list[Layout]:
     return result
 
 
+# The text `hebrew-mixed` of the console adapter.
+HEBREW_MIXED = "Train (\u05e8\u05db\u05d1\u05ea 12) goes"
+
+
 def check_layouts(lines: Sequence[str]) -> None:
     """What the original must have laid out, so that no part of the scenario goes blind."""
     every = layouts(lines)
@@ -542,8 +546,10 @@ def check_layouts(lines: Sequence[str]) -> None:
         and all(len(line) == 1 for line in broken),
         "runs in visual order": left_to_right != sorted(left_to_right),
         "a paragraph from right to left": left_to_right != right_to_left,
-        "the fallback": all(glyph & SPRITE_GLYPH for _, glyph in fallback)
-        and fallback == sorted(fallback),
+        # The sprite font has no Hebrew letters, which get glyph 0, in the text's order.
+        "the fallback": [glyph & SPRITE_GLYPH != 0 for _, glyph in fallback]
+        == [not "\u0590" <= char <= "\u05ff" for char in HEBREW_MIXED]
+        and [char for char, _ in fallback] == list(range(len(HEBREW_MIXED))),
         "no lines without a width": [
             layout.lines for layout in every if layout.text == "no-width"
         ]
