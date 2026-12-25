@@ -15,8 +15,6 @@
 #include "type-reserve-fixture.hpp"
 #include "grf-file-fixture.hpp"
 #include "grf-config-fixture.hpp"
-extern RailTypeInfo _railtypes[RAILTYPE_END];
-extern RoadTypeInfo _roadtypes[ROADTYPE_END];
 #ifdef WITH_RUST
 extern RoadTypes &_roadtypes_road, &_roadtypes_tram;
 #else

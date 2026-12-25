@@ -20,7 +20,7 @@
       "36 transported-percent wrapping/clamping cases": [
         "rust:lib:town::policy_tests::percent_transported_matches_original_policy_corpus"
       ],
-      "1484 of the oracle's 1508 tunnel cases (the other 24 have slopes no corner heights can form, and are asserted to be those): four directions over obstruction and mountain lengths and populations, entrance and mountain slopes, disconnected start, continuation tile types, stops, depots and rail tunnels at both ends, invalid tiles, the crossing setting and road/tunnel test/execute failures, with the result, execute effects, RNG draws and the ordered road-type, road-build and tunnel-build calls": [
+      "1484 of the oracle's 1508 tunnel cases (the other 24 have slopes no corner heights can form, and are asserted to be those): four directions over obstruction and mountain lengths and populations, entrance and mountain slopes, disconnected start, continuation tile types, stops, depots and rail tunnels at both ends, invalid tiles, the crossing setting and road/tunnel test/execute failures, with the result, execute effects, RNG draws and the ordered road-build and tunnel-build calls (not the oracle's road-type queries, field reads since #1436)": [
         "rust:lib:town::tunnel_tests::tunnel_growth_matches_original_fixture_matrix"
       ]
     }

@@ -71,14 +71,9 @@ pub(crate) fn axis_to_road_bits(a: Axis) -> RoadBits {
     clippy::cast_possible_wrap,
     reason = "OverflowSafeInt::operator*(uint)'s conversion of its factor to operator*=(const int)"
 )]
-pub(crate) fn road_maintenance_cost(
-    shared: &crate::services::Services,
-    roadtype: RoadType,
-    num: u32,
-    total_num: u32,
-) -> i64 {
+pub(crate) fn road_maintenance_cost(roadtype: RoadType, num: u32, total_num: u32) -> i64 {
     native_assert!(roadtype < RoadType::ROADTYPE_END);
-    let rti = crate::road::get_road_type_info(crate::type_availability::services(shared), roadtype);
+    let rti = crate::road::get_road_type_info(roadtype);
     crate::company::price(Price::PR_INFRASTRUCTURE_ROAD)
         .saturating_mul(i64::from(rti.maintenance_multiplier()))
         .saturating_mul(i64::from(num as i32))
@@ -92,28 +87,8 @@ mod tests {
     use crate::company::price;
     use crate::company::testing::set_price;
     use crate::economy_type::Price;
-    use crate::road::RoadTypeInfo;
     use crate::road_type::RoadType;
-    use std::cell::Cell;
-
-    /// The one stand-in `RoadTypeInfo`, whose maintenance multiplier `MULTIPLIER` holds.
-    static INFO: u8 = 0;
-    thread_local! {
-        static MULTIPLIER: Cell<u16> = const { Cell::new(0) };
-        static TYPES: Cell<*const crate::type_availability::Services> =
-            const { Cell::new(std::ptr::null()) };
-    }
-    extern "C" fn road_info(rt: RoadType) -> *const RoadTypeInfo {
-        assert_eq!(rt, RoadType::ROADTYPE_TRAM);
-        (&raw const INFO).cast()
-    }
-    extern "C" fn maintenance_multiplier(rti: *const RoadTypeInfo) -> u16 {
-        assert_eq!(rti, (&raw const INFO).cast());
-        MULTIPLIER.with(Cell::get)
-    }
-    extern "C" fn type_availability() -> *const crate::type_availability::Services {
-        TYPES.with(Cell::get)
-    }
+    use crate::type_registry::roadtypes;
 
     /// `RoadMaintenanceCost` is `_price[PR_INFRASTRUCTURE_ROAD]` times `maintenance_multiplier`,
     /// `num` and `1 + IntSqrt(total_num)`, shifted right by 12, in `Money`, worked out by hand:
@@ -122,22 +97,11 @@ mod tests {
     /// saturates before the shift.
     #[test]
     fn road_maintenance_cost_follows_the_original_formula() {
-        TYPES.with(|t| {
-            t.set(Box::leak(Box::new(crate::type_availability::Services {
-                road_info,
-                road_maintenance_multiplier: maintenance_multiplier,
-                ..crate::test_tables::TYPE_AVAILABILITY
-            })));
-        });
-        let s = crate::services::Services {
-            type_availability,
-            ..crate::test_tables::SHARED
-        };
         let saved = price(Price::PR_INFRASTRUCTURE_ROAD);
         let cost = |price: i64, multiplier: u16, num: u32, total_num: u32| {
             set_price(Price::PR_INFRASTRUCTURE_ROAD, price);
-            MULTIPLIER.with(|m| m.set(multiplier));
-            road_maintenance_cost(&s, RoadType::ROADTYPE_TRAM, num, total_num)
+            roadtypes(RoadType::ROADTYPE_TRAM).set_maintenance_multiplier(multiplier);
+            road_maintenance_cost(RoadType::ROADTYPE_TRAM, num, total_num)
         };
         // 1000 * 20 * 5 * (1 + 10) = 1,100,000; >> 12 = 268.
         assert_eq!(cost(1000, 20, 5, 100), 268);

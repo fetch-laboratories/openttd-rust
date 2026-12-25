@@ -874,8 +874,7 @@ impl<'a> Ctx<'a> {
                 /* Pay for *every* tile of the bridge or tunnel */
                 let len = get_tunnel_bridge_length(self.map(), other_end, tile).wrapping_add(2);
                 cost.add_cost(
-                    road_clear_cost(self.shared, existing_rt)
-                        .saturating_mul(i64::from(len.wrapping_mul(2))),
+                    road_clear_cost(existing_rt).saturating_mul(i64::from(len.wrapping_mul(2))),
                 );
                 if flags.test(DoCommandFlag::Execute) {
                     /* A full diagonal road tile has two road bits. */
@@ -914,7 +913,7 @@ impl<'a> Ctx<'a> {
             } else {
                 w::hit(w::ROAD_COMMANDS_REMOVE_STOP);
                 native_assert!(self.world.assertions() => self.world.is_drive_through_stop_tile(tile));
-                cost.add_cost(road_clear_cost(self.shared, existing_rt).saturating_mul(2));
+                cost.add_cost(road_clear_cost(existing_rt).saturating_mul(2));
                 if flags.test(DoCommandFlag::Execute) {
                     /* A full diagonal road tile has two road bits. */
                     self.update_company_road_infrastructure(
@@ -1053,7 +1052,7 @@ impl<'a> Ctx<'a> {
                 }
 
                 cost.set(
-                    road_clear_cost(self.shared, existing_rt)
+                    road_clear_cost(existing_rt)
                         .saturating_mul(i64::from(pieces.to_underlying().count_ones())),
                 );
                 /* If we build a foundation we have to pay for it. */
@@ -1122,7 +1121,7 @@ impl<'a> Ctx<'a> {
                     self.mark_tile_dirty_by_tile(tile);
                     yapf_notify_track_layout_change(tile, railtrack);
                 }
-                cost.set(road_clear_cost(self.shared, existing_rt).saturating_mul(2));
+                cost.set(road_clear_cost(existing_rt).saturating_mul(2));
             }
 
             _ => cmd_error(cost),
@@ -1376,7 +1375,7 @@ impl<'a> Ctx<'a> {
                     }
 
                     RoadTileType::Crossing => {
-                        if road_no_level_crossing(self.shared, rt) {
+                        if road_no_level_crossing(rt) {
                             return cost.error(STR_ERROR_CROSSING_DISALLOWED_ROAD);
                         }
 
@@ -1427,11 +1426,11 @@ impl<'a> Ctx<'a> {
                         break 'do_clear;
                     }
 
-                    if road_no_level_crossing(self.shared, rt) {
+                    if road_no_level_crossing(rt) {
                         return cost.error(STR_ERROR_CROSSING_DISALLOWED_ROAD);
                     }
 
-                    if rail_no_level_crossings(self.shared, self.world.get_rail_type(tile)) {
+                    if rail_no_level_crossings(self.world.get_rail_type(tile)) {
                         return cost.error(STR_ERROR_CROSSING_DISALLOWED_RAIL);
                     }
 
@@ -1527,7 +1526,7 @@ impl<'a> Ctx<'a> {
                         );
                         self.mark_tile_dirty_by_tile(tile);
                     }
-                    return cost.set(road_build_cost(self.shared, rt).saturating_mul(2));
+                    return cost.set(road_build_cost(rt).saturating_mul(2));
                 }
 
                 TileType::MP_STATION => {
@@ -1634,9 +1633,9 @@ impl<'a> Ctx<'a> {
                  * the present road type are powered on the new road type. */
                 let existing_rt = self.world.get_road_type(tile, rtt);
                 if existing_rt != RoadType::INVALID_ROADTYPE && existing_rt != rt {
-                    if has_power_on_road(self.shared, rt, existing_rt) {
+                    if has_power_on_road(rt, existing_rt) {
                         rt = existing_rt;
-                    } else if has_power_on_road(self.shared, existing_rt, rt) {
+                    } else if has_power_on_road(existing_rt, rt) {
                         self.convert_road_command(
                             ret,
                             flags,
@@ -1673,7 +1672,7 @@ impl<'a> Ctx<'a> {
                 pieces.to_underlying().count_ones()
             };
 
-        cost.add_cost(road_build_cost(self.shared, rt).saturating_mul(i64::from(num_pieces)));
+        cost.add_cost(road_build_cost(rt).saturating_mul(i64::from(num_pieces)));
 
         if flags.test(DoCommandFlag::Execute) {
             match self.world.kind(tile) {
@@ -1777,9 +1776,7 @@ impl<'a> Ctx<'a> {
         if existing == RoadType::INVALID_ROADTYPE {
             return false;
         }
-        if !has_power_on_road(self.shared, existing, rt)
-            && !has_power_on_road(self.shared, rt, existing)
-        {
+        if !has_power_on_road(existing, rt) && !has_power_on_road(rt, existing) {
             return false;
         }
 
@@ -2640,9 +2637,7 @@ impl<'a> Ctx<'a> {
                         }
                     }
                     TileType::MP_ROAD => {
-                        if self.world.is_level_crossing(tile)
-                            && road_no_level_crossing(self.shared, to_type)
-                        {
+                        if self.world.is_level_crossing(tile) && road_no_level_crossing(to_type) {
                             error.make_error(STR_ERROR_CROSSING_DISALLOWED_ROAD);
                             break 'next;
                         }
@@ -2694,7 +2689,7 @@ impl<'a> Ctx<'a> {
                 /* Vehicle on the tile when not converting normal <-> powered
                  * Tunnels and bridges have special check later */
                 if tt != TileType::MP_TUNNELBRIDGE {
-                    if !has_power_on_road(self.shared, from_type, to_type) {
+                    if !has_power_on_road(from_type, to_type) {
                         self.ensure_no_vehicle_on_ground(ret, tile);
                         if ret.failed() {
                             error.take(ret);
@@ -2720,8 +2715,7 @@ impl<'a> Ctx<'a> {
 
                     found_convertible_road = true;
                     cost.add_cost(
-                        road_convert_cost(self.shared, from_type, to_type)
-                            .saturating_mul(i64::from(num_pieces)),
+                        road_convert_cost(from_type, to_type).saturating_mul(i64::from(num_pieces)),
                     );
 
                     if flags.test(DoCommandFlag::Execute) {
@@ -2787,7 +2781,7 @@ impl<'a> Ctx<'a> {
                     }
 
                     /* When not converting rail <-> el. rail, any vehicle cannot be in tunnel/bridge */
-                    if !has_power_on_road(self.shared, from_type, to_type) {
+                    if !has_power_on_road(from_type, to_type) {
                         self.tunnel_bridge_is_free(ret, tile, endtile);
                         if ret.failed() {
                             error.take(ret);
@@ -2806,8 +2800,7 @@ impl<'a> Ctx<'a> {
                         .wrapping_mul(2);
                     found_convertible_road = true;
                     cost.add_cost(
-                        road_convert_cost(self.shared, from_type, to_type)
-                            .saturating_mul(i64::from(num_pieces)),
+                        road_convert_cost(from_type, to_type).saturating_mul(i64::from(num_pieces)),
                     );
 
                     if flags.test(DoCommandFlag::Execute) {

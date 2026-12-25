@@ -580,9 +580,7 @@ fn update_road_vehicle(vs: &VehicleServices, w: &World<'_>, rv: VehicleRef) -> C
         }
     };
     let roadtype = rv.get_engine(vs).road_veh_info().roadtype();
-    let compatible_roadtypes =
-        get_road_type_info(crate::type_availability::services(shared), roadtype)
-            .powered_roadtypes();
+    let compatible_roadtypes = get_road_type_info(roadtype).powered_roadtypes();
     let rtt = get_road_tram_type(roadtype);
     let mut part = Some(rv);
     while let Some(u) = part {

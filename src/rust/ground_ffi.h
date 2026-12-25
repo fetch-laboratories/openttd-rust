@@ -30,12 +30,7 @@ enum class LandscapeType : uint8_t;
 enum VehicleType : uint8_t;
 #include "command_services_ffi.h"
 #include "command_cost_ffi.h"
-struct OpenTTDTownLeaves;
 struct OpenTTDRoadCommandContext;
-struct OpenTTDRoadGroundServices {
-	const OpenTTDTownLeaves *town;
-};
-const OpenTTDRoadGroundServices &GetRustRoadGroundServices() noexcept;
 struct OpenTTDWaterGroundServices;
 struct OpenTTDVehicleServices;
 struct OpenTTDCompanyServices;
