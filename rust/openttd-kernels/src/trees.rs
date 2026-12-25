@@ -72,7 +72,6 @@ impl ExtraTreePlacement {
 // Process-wide, initialized without runtime construction. The game-state mutex serializes
 // access; save/load dereferences its address only when no Rust call is active, and no Rust
 // reference to it is formed.
-#[allow(non_upper_case_globals, reason = "the original's name")]
 static mut _trees_tick_ctr: u8 = 0;
 
 /// Default number of attempts for placing trees.

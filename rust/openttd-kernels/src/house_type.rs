@@ -11,10 +11,6 @@ pub type HouseClassID = u16;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HouseRandomTrigger(u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "Preserves HouseRandomTrigger enumerator spelling from house_type.h"
-)]
 impl HouseRandomTrigger {
     /// The tile of the house has been triggered during the tileloop.
     pub const TileLoop: Self = Self(0);

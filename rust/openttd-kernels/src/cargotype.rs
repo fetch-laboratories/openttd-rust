@@ -504,7 +504,6 @@ impl TownProductionEffect {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CargoClass(u8);
 
-#[allow(non_upper_case_globals)]
 impl CargoClass {
     /// Passengers
     pub const Passengers: Self = Self(0);

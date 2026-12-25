@@ -140,7 +140,6 @@ impl RailTypeInfoRef<'_> {
 pub struct RailTypeFlag(u8);
 crate::enum_type::impl_underlying!(RailTypeFlag, u8; #[cfg(test)] to_underlying);
 
-#[allow(non_upper_case_globals, reason = "rail.h's RailTypeFlag enumerators")]
 impl RailTypeFlag {
     /// Bit number for drawing a catenary.
     pub const Catenary: Self = Self(0);

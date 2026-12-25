@@ -23,10 +23,6 @@ use crate::tile_type::TileIndex;
 pub struct CargoPacketID(u32);
 crate::strong_typedef_type::impl_base!(CargoPacketID, u32);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (cargopacket.h)"
-)]
 impl CargoPacketID {
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);

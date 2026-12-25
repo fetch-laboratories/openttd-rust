@@ -55,10 +55,6 @@ impl AirportTypes {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AirportMovingDataFlag(u8);
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class AirportMovingDataFlag` (airport.h)"
-)]
 impl AirportMovingDataFlag {
     /// No speed restrictions.
     pub const NoSpeedClamp: Self = Self(0);
@@ -164,10 +160,6 @@ impl AirportMovementStates {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AirportBlock(u8);
 crate::enum_type::impl_underlying!(AirportBlock, u8; from_underlying);
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class AirportBlock` (airport.h)"
-)]
 impl AirportBlock {
     /// Block belonging to terminal 1.
     pub const Term1: Self = Self(0);
@@ -328,10 +320,6 @@ pub(crate) fn rotate_airport_moving_data(
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AirportFTAClassFlag(u8);
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class AirportFTAClass::Flag` (airport.h)"
-)]
 impl AirportFTAClassFlag {
     /// Can planes land on this airport type?
     pub const Airplanes: Self = Self(0);

@@ -17,19 +17,11 @@ pub const INDUSTRY_ORIGINAL_NUM_OUTPUTS: usize = 2;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryID(u16);
 crate::strong_typedef_type::impl_base!(IndustryID, u16);
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (industry_type.h)"
-)]
 impl IndustryID {
     /// Native invalid sentinel.
     pub const Invalid: Self = Self(u16::MAX);
 }
 
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (industry_type.h)"
-)]
 impl IndustryID {
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);
@@ -80,10 +72,6 @@ pub const INDUSTRY_COMPLETED: i32 = 3;
 pub struct IndustryRandomTrigger(u8);
 crate::enum_type::impl_underlying!(IndustryRandomTrigger, u8; from_underlying);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class IndustryRandomTrigger` (industry_type.h)"
-)]
 impl IndustryRandomTrigger {
     /// The tile of the industry has been triggered during the tileloop.
     pub const TileLoop: Self = Self(0);
@@ -126,10 +114,6 @@ crate::base_bitset_type::impl_bitset_ops!(IndustryRandomTriggers);
 pub struct IndustryAnimationTrigger(u8);
 crate::enum_type::impl_underlying!(IndustryAnimationTrigger, u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class IndustryAnimationTrigger` (industry_type.h)"
-)]
 impl IndustryAnimationTrigger {
     /// Trigger whenever the construction stage changes.
     pub const ConstructionStageChanged: Self = Self(0);

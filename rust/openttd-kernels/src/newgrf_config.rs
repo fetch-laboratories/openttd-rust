@@ -38,10 +38,6 @@ mod tests;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GRFConfigFlag(u8);
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerator names of the original GRFConfigFlag (newgrf_config.h)"
-)]
 impl GRFConfigFlag {
     /// GRF file is an openttd-internal system grf
     pub const System: Self = Self(0);
@@ -90,10 +86,6 @@ impl GRFStatus {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GRFBug(u8);
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerator names of the original GRFBug (newgrf_config.h)"
-)]
 impl GRFBug {
     /// Length of rail vehicle changes when not inside a depot
     pub const VehLength: Self = Self(0);

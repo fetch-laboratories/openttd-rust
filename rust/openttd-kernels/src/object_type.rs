@@ -7,10 +7,6 @@
 pub struct ObjectID(u32);
 crate::strong_typedef_type::impl_base!(ObjectID, u32);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (object_type.h)"
-)]
 impl ObjectID {
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);
@@ -26,10 +22,6 @@ impl ObjectID {
 pub struct ObjectAnimationTrigger(u8);
 crate::enum_type::impl_underlying!(ObjectAnimationTrigger, u8; to_underlying);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "Preserves ObjectAnimationTrigger enumerator spelling from object_type.h"
-)]
 impl ObjectAnimationTrigger {
     /// Triggered when the object is built (for all tiles at the same time).
     pub const Built: Self = Self(0);

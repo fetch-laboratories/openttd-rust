@@ -40,10 +40,6 @@ crate::enum_type::impl_increment!(VehicleType, u8);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehicleID(u32);
 crate::strong_typedef_type::impl_base!(VehicleID, u32);
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (vehicle_type.h)"
-)]
 impl VehicleID {
     /// Native invalid sentinel.
     pub const Invalid: Self = Self(0xFFFFF);
@@ -77,10 +73,6 @@ impl VehicleType {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DepotCommandFlag(u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class DepotCommandFlag` (vehicle_type.h)"
-)]
 impl DepotCommandFlag {
     /// The vehicle will leave the depot right after arrival (service only)
     pub const Service: Self = Self(0);
@@ -96,10 +88,6 @@ impl DepotCommandFlag {
 pub struct VehicleRandomTrigger(u8);
 crate::enum_type::impl_underlying!(VehicleRandomTrigger, u8; #[cfg(test)] to_underlying, from_underlying);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class VehicleRandomTrigger` (vehicle_type.h)"
-)]
 impl VehicleRandomTrigger {
     /// Affected vehicle only: Vehicle is loaded with cargo, after it was empty.
     pub const NewCargo: Self = Self(0);
@@ -155,10 +143,6 @@ impl VehicleRandomTriggers {
     }
 }
 
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (vehicle_type.h)"
-)]
 impl VehicleID {
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);

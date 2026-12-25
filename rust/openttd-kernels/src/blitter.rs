@@ -51,10 +51,6 @@ use std::sync::atomic::{AtomicU8, Ordering};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BlitterMode(u8);
 crate::enum_type::impl_underlying!(BlitterMode, u8);
-#[expect(
-    non_upper_case_globals,
-    reason = "`BlitterMode`'s enumerators (blitter/base.hpp)"
-)]
 impl BlitterMode {
     /// Perform the simple blitting.
     pub const Normal: Self = Self(0);
@@ -74,10 +70,6 @@ impl BlitterMode {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PaletteAnimation(u8);
-#[expect(
-    non_upper_case_globals,
-    reason = "`PaletteAnimation`'s enumerators (blitter/base.hpp)"
-)]
 impl PaletteAnimation {
     /// No palette animation
     pub const None: Self = Self(0);

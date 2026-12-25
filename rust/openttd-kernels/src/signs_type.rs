@@ -6,10 +6,6 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SignID(u16);
 crate::strong_typedef_type::impl_base!(SignID, u16);
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (signs_type.h)"
-)]
 impl SignID {
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);

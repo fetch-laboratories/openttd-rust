@@ -189,10 +189,6 @@ pub struct DrawPixelInfo {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SpriteType(u8);
 crate::enum_type::impl_underlying!(SpriteType, u8);
-#[expect(
-    non_upper_case_globals,
-    reason = "`SpriteType`'s enumerators (gfx_type.h)"
-)]
 impl SpriteType {
     /// The most basic (normal) sprite
     pub const Normal: Self = Self(0);

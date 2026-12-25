@@ -653,7 +653,6 @@ pub(crate) unsafe fn cmd_found_town(
     cmd: CmdFoundTown,
 ) {
     // Multidimensional arrays have to have defined length of non-first dimension.
-    #[allow(non_upper_case_globals)]
     const price_mult: [[i32; TownSize::TSZ_RANDOM.to_underlying() as usize + 1]; 2] =
         [[15, 25, 40, 25], [20, 35, 55, 35]];
     let FoundTownContext { s, road, frame } = context;

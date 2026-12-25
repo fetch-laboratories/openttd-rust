@@ -128,10 +128,6 @@ pub const MAX_TOWN_GROWTH_TICKS: u16 = 930;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TownFlag(u8);
-#[allow(
-    non_upper_case_globals,
-    reason = "original town.h TownFlag enumerators"
-)]
 impl TownFlag {
     /// Conditions for town growth are met. Grow according to `Town::growth_rate`.
     pub const IsGrowing: Self = Self(0);
@@ -170,10 +166,6 @@ impl TownCouncilAttitudes {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TownRatingCheckType(u8);
-#[allow(
-    non_upper_case_globals,
-    reason = "original town.h TownRatingCheckType enumerators"
-)]
 impl TownRatingCheckType {
     /// Removal of a road owned by the town.
     pub const RoadRemove: Self = Self(0);
@@ -189,10 +181,6 @@ impl TownRatingCheckType {
 pub struct TownAction(u8);
 crate::enum_type::impl_underlying!(TownAction, u8);
 crate::enum_type::impl_increment!(TownAction, u8; range);
-#[allow(
-    non_upper_case_globals,
-    reason = "original town.h TownAction enumerators"
-)]
 impl TownAction {
     /// Small advertising campaign.
     pub const AdvertiseSmall: Self = Self(0);
@@ -852,10 +840,6 @@ pub struct CommandResult {
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct TownGrowthResult(i32);
-#[allow(
-    non_upper_case_globals,
-    reason = "original town_cmd.cpp TownGrowthResult enumerators"
-)]
 impl TownGrowthResult {
     const Succeed: Self = Self(0);
     const SearchStopped: Self = Self(1);

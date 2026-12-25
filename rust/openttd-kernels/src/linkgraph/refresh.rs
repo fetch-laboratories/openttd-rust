@@ -13,7 +13,6 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RefreshFlag(u8);
 
-#[allow(non_upper_case_globals, reason = "RefreshFlag enumerator spelling")]
 impl RefreshFlag {
     /// There was a conditional jump. Try to use the given next order when looking for a new one.
     pub const UseNext: Self = Self(0);

@@ -13,10 +13,6 @@
 pub struct GroupID(u16);
 crate::strong_typedef_type::impl_base!(GroupID, u16);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (group_type.h)"
-)]
 impl GroupID {
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);

@@ -21,10 +21,6 @@ use crate::tile_type::TileIndex;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadStopStatusFlag(u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "the original enumerators of `RoadStop::RoadStopStatusFlag`"
-)]
 impl RoadStopStatusFlag {
     /// Non-zero when bay 0 is free.
     pub const Bay0Free: Self = Self(0);

@@ -72,10 +72,6 @@ impl DisplayOptions {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PauseMode(u8);
 crate::enum_type::impl_underlying!(PauseMode, u8; to_underlying, #[cfg(test)] from_underlying);
-#[allow(
-    non_upper_case_globals,
-    reason = "enum class PauseMode (openttd.h) names its values in CamelCase"
-)]
 impl PauseMode {
     /// A game normally paused
     pub const Normal: Self = Self(0);

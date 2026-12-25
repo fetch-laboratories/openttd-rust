@@ -59,10 +59,6 @@ fn road_owner_of(field: u8) -> Owner {
 pub struct RoadTileType(u8);
 crate::enum_type::impl_underlying!(RoadTileType, u8; to_underlying);
 
-#[expect(
-    non_upper_case_globals,
-    reason = "mirrors the original OpenTTD RoadTileType enumerator names"
-)]
 impl RoadTileType {
     /// Normal road
     pub const Normal: Self = Self(0);
@@ -78,10 +74,6 @@ impl RoadTileType {
 pub struct Roadside(u8);
 crate::enum_type::impl_underlying!(Roadside, u8);
 
-#[expect(
-    non_upper_case_globals,
-    reason = "mirrors the original OpenTTD Roadside enumerator names"
-)]
 impl Roadside {
     /// Road on barren land
     pub const Barren: Self = Self(0);

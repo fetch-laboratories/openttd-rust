@@ -689,7 +689,6 @@ pub(crate) unsafe fn set_grf_file(
 pub struct StandardSpriteGroup(i32);
 crate::enum_type::impl_underlying!(StandardSpriteGroup, i32; to_underlying);
 
-#[allow(non_upper_case_globals)]
 impl StandardSpriteGroup {
     /// Default type used when no more-specific group matches.
     pub const Default: Self = Self(0);

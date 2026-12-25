@@ -215,7 +215,6 @@ pub extern "C" fn openttd_rust_house_spec_empty() -> *mut HouseSpec {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BuildingFlag(u8);
 
-#[allow(non_upper_case_globals)]
 impl BuildingFlag {
     /// Native `Size1x1`.
     pub const Size1x1: Self = Self(0);
@@ -271,7 +270,6 @@ crate::base_bitset_type::impl_enum_bitset!(
 pub struct HouseZone(u8);
 crate::enum_type::impl_underlying!(HouseZone, u8; to_underlying, #[cfg(test)] from_underlying);
 
-#[allow(non_upper_case_globals)]
 impl HouseZone {
     /// Town edge.
     pub const TownEdge: Self = Self(0);
@@ -346,7 +344,6 @@ pub const NUM_HOUSE_ZONES: u32 = HouseZone::TownEnd.0 as u32;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HouseExtraFlag(u8);
 
-#[allow(non_upper_case_globals)]
 impl HouseExtraFlag {
     /// This house only appears during town generation in random games, hence historical.
     pub const BuildingIsHistorical: Self = Self(0);

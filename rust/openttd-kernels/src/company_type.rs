@@ -61,10 +61,6 @@ pub struct CompanyID(u8);
 crate::strong_typedef_type::impl_base!(CompanyID, u8);
 crate::enum_type::impl_increment!(CompanyID, u8; increment);
 crate::strong_typedef_type::impl_base_compare!(CompanyID, u8);
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (company_type.h)"
-)]
 impl CompanyID {
     /// Native first company ID.
     pub const Begin: Self = Self(0);
@@ -213,10 +209,6 @@ impl CompanyAllowListCtrlAction {
     pub const CALCA_END: Self = Self(2);
 }
 
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (company_type.h)"
-)]
 impl CompanyID {
     /// Native `PoolID::End()`.
     pub const End: Self = Self(15);

@@ -213,10 +213,8 @@ impl TTDPAircraftMovementStates {
     const AMS_TTDP_TO_TAKEOFF: Self = Self(14);
     const AMS_TTDP_CLIMBING: Self = Self(15);
     const AMS_TTDP_FLIGHT_APPROACH: Self = Self(16);
-    #[expect(non_upper_case_globals, reason = "the original's name")]
     const AMS_TTDP_UNUSED_0x11: Self = Self(17);
     const AMS_TTDP_FLIGHT_TO_TOWER: Self = Self(18);
-    #[expect(non_upper_case_globals, reason = "the original's name")]
     const AMS_TTDP_UNUSED_0x13: Self = Self(19);
     const AMS_TTDP_FLIGHT_FINAL: Self = Self(20);
     const AMS_TTDP_FLIGHT_DESCENT: Self = Self(21);
@@ -2423,7 +2421,6 @@ pub unsafe extern "C" fn openttd_rust_vehicle_property(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct BuildProbabilityType(u8);
 
-#[expect(non_upper_case_globals, reason = "the original's name")]
 impl BuildProbabilityType {
     /// `BuildProbabilityType::Reversed`.
     pub(crate) const Reversed: Self = Self(0);

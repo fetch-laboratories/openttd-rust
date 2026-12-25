@@ -1879,8 +1879,8 @@ class CarryTests(unittest.TestCase):
         reason = 'reason = "original GroupFlag::ReplaceProtection enumerator"'
         source = (
             "pub struct GroupFlag;\n"
-            f"#[allow(non_upper_case_globals, {reason})]\n"
-            "impl GroupFlag { pub const ReplaceProtection: u8 = 1; }\n"
+            f"#[allow(clippy::cast_sign_loss, {reason})]\n"
+            "impl GroupFlag { pub const ReplaceProtection: u8 = -1_i8 as u8; }\n"
             f"#[expect(clippy::cast_possible_truncation, {reason})]\n"
             "pub fn length(x: u32) -> u8 { x as u8 }\n"
         )
@@ -1888,7 +1888,7 @@ class CarryTests(unittest.TestCase):
         self.assertEqual(
             reasoned,
             {
-                "rust/x.rs | impl GroupFlag | allow non_upper_case_globals",
+                "rust/x.rs | impl GroupFlag | allow clippy::cast_sign_loss",
                 "rust/x.rs | fn length | allow clippy::cast_possible_truncation",
             },
         )
@@ -1902,12 +1902,13 @@ class CarryTests(unittest.TestCase):
         for rejected in (
             source.replace(f", {reason}", ""),
             source.split("#[expect", 1)[0].replace(
-                "impl GroupFlag", "#[allow(non_upper_case_globals)]\nimpl GroupFlag"
+                "impl GroupFlag", "#[allow(clippy::cast_sign_loss)]\nimpl GroupFlag"
             ),
             source.replace(reason, 'reason = " "'),
-            f"#![allow(non_upper_case_globals, {reason})]\npub const Original: u8 = 1;\n",
-            f"#[allow(non_upper_case_globals, {reason})]\n"
+            f"#![allow(clippy::cast_sign_loss, {reason})]\npub const Original: u8 = 1;\n",
+            f"#[allow(clippy::cast_sign_loss, {reason})]\n"
             "pub mod nested { pub const Original: u8 = 1; }\n",
+            f"#[allow(non_upper_case_globals, {reason})]\nimpl A {{ const Original: u8 = 1; }}\n",
             f"#[allow(nonstandard_style, {reason})]\nimpl A {{ const Original: u8 = 1; }}\n",
             f"#[allow(clippy::cast_lossless, {reason})]\nfn widen(x: u8) -> u32 {{ x as u32 }}\n",
         ):
@@ -2660,6 +2661,12 @@ class RetiredThresholdTests(unittest.TestCase):
         self.assertTrue(POLICY.permitted_change(key, macros[:1], macros))
         self.assertFalse(POLICY.permitted_change(key, macros, macros[:1]))
         self.assertFalse(POLICY.permitted_change(key, macros, None))
+
+    def test_only_the_original_names_lint_may_be_switched_off(self) -> None:
+        for key, allowed in (("non_upper_case_globals", True), ("missing_docs", False)):
+            self.assertEqual(POLICY.permitted_change(key, None, "allow"), allowed)
+        key = "non_upper_case_globals"
+        self.assertFalse(POLICY.permitted_change(key, "warn", "allow"))
 
     def test_a_new_crate_may_adopt_the_workspace_lints(self) -> None:
         self.assertFalse(

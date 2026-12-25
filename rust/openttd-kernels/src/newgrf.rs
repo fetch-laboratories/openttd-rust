@@ -79,10 +79,6 @@ impl GrfLoadingStage {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GrfMiscBit(u8);
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerator names of the original GrfMiscBit (newgrf.h)"
-)]
 impl GrfMiscBit {
     /// Use 32 pixels per train vehicle in depot gui and vehicle details. Never set in the
     /// global variable; see `GRFFile::traininfo_vehicle_width`.

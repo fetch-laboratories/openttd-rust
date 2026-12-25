@@ -783,7 +783,6 @@ mod tests {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryLifeType(u8);
 
-#[allow(non_upper_case_globals)]
 impl IndustryLifeType {
     /// Like mines
     pub const Extractive: Self = Self(0);
@@ -852,7 +851,6 @@ impl IndustryConstructionType {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryBehaviour(u8);
 
-#[allow(non_upper_case_globals)]
 impl IndustryBehaviour {
     /// periodically plants fields around itself (temp and arctic farms)
     pub const PlantFields: Self = Self(0);
@@ -913,7 +911,6 @@ crate::base_bitset_type::impl_enum_bitset!(
 pub struct IndustryTileSpecialFlag(u8);
 crate::enum_type::impl_underlying!(IndustryTileSpecialFlag, u8; #[cfg(test)] to_underlying);
 
-#[allow(non_upper_case_globals)]
 impl IndustryTileSpecialFlag {
     /// Callback 0x26 needs random bits
     pub const NextFrameRandomBits: Self = Self(0);

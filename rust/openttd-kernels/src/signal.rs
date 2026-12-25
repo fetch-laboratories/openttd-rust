@@ -263,10 +263,6 @@ fn add_to_set<Tdir: SetDir, const ITEMS: usize>(
 #[repr(transparent)]
 #[derive(Clone, Copy)]
 struct SigFlag(u8);
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum class SigFlag` (signal.cpp)"
-)]
 impl SigFlag {
     /// Train found in segment.
     const Train: Self = Self(0);

@@ -11,10 +11,6 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PartOfSubsidy(u8);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "Preserves PartOfSubsidy enumerator spelling from subsidy_type.h"
-)]
 impl PartOfSubsidy {
     /// town/industry is source of subsidised path
     pub const Source: Self = Self(0);
@@ -55,10 +51,6 @@ crate::base_bitset_type::impl_bitset_ops!(PartsOfSubsidy);
 pub struct SubsidyID(u16);
 crate::strong_typedef_type::impl_base!(SubsidyID, u16);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (subsidy_type.h)"
-)]
 impl SubsidyID {
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);

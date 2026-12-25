@@ -88,10 +88,6 @@ pub const RATING_ROAD_NEEDED_PERMISSIVE: i32 = RATING_MINIMUM;
 pub struct TownID(u16);
 crate::strong_typedef_type::impl_base!(TownID, u16);
 
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (town_type.h)"
-)]
 impl TownID {
     /// Native `TownID::Invalid()`.
     pub const Invalid: Self = Self(u16::MAX);
@@ -101,10 +97,6 @@ impl TownID {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TownExpandMode(u8);
-#[allow(
-    non_upper_case_globals,
-    reason = "original town_type.h TownExpandMode enumerators"
-)]
 impl TownExpandMode {
     /// Allow town to place buildings.
     pub const Buildings: Self = Self(0);
@@ -148,10 +140,6 @@ impl std::ops::BitOr for TownExpandMode {
     }
 }
 
-#[allow(
-    non_upper_case_globals,
-    reason = "`PoolID::Begin`, `End` and `Invalid` (town_type.h)"
-)]
 impl TownID {
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);
