@@ -13,7 +13,6 @@
 #include "landscape_type.h"
 #include "gfx_type.h"
 #include "newgrf_config.h"
-#include "gamelog.h"
 #include "network/core/tcp_content_type.h"
 #include "timer/timer_game_calendar.h"
 
@@ -42,8 +41,6 @@ struct LoadCheckData {
 
 	OwnedGRFConfigList grfconfig{}; ///< NewGrf configuration from save.
 	GRFListCompatibility grf_compatibility = GLC_NOT_FOUND; ///< Summary state of NewGrfs, whether missing files or only compatible found.
-
-	Gamelog gamelog{}; ///< Gamelog actions
 
 	/**
 	 * Check whether loading the game resulted in errors.

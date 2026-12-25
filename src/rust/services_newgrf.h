@@ -27,10 +27,7 @@
 #include "../town.h"
 #include "../newgrf_config.h"
 #include "../newgrf/newgrf_internal.h"
-#include "../rev.h"
 inline void RustGRFPlayTileSound(const GRFFile *file, uint16_t sound, uint32_t tile) noexcept { PlayTileSound(file, sound, TileIndex{tile}); }
-
-inline uint32_t RustNewGRFVersion() noexcept { return _openttd_newgrf_version; }
 
 template <typename Spec>
 inline OpenTTDBadgeSpan RustSpecBadgeView(const Spec *spec) noexcept { return {spec->badges.data(), spec->badges.size()}; }

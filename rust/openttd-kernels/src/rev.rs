@@ -49,7 +49,7 @@ impl Revision {
     }
 
     /// `IsReleasedVersion`: is this version a release version?
-    pub(crate) const fn is_released_version(&self) -> bool {
+    pub(crate) fn is_released_version(&self) -> bool {
         has_bit(self.newgrf_version, 19)
     }
 }

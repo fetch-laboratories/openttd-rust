@@ -28,7 +28,6 @@ struct OpenTTDNetworkConnectionServices {
 	void (*map_end)(PacketWriter *) noexcept OPENTTD_SERVICE_DEFAULT(map_end);
 	void (*map_enqueue)(PacketWriter *) noexcept OPENTTD_SERVICE_DEFAULT(map_enqueue);
 	Packet *(*map_front)(PacketWriter *) noexcept OPENTTD_SERVICE_DEFAULT(map_front);
-	uint32_t (*newgrf_version)() noexcept OPENTTD_SERVICE_DEFAULT(newgrf_version);
 	OpenTTDByteSpan (*peer_public_key)(void *) noexcept OPENTTD_SERVICE_DEFAULT(peer_public_key);
 	bool (*revision_compatible)(void *) noexcept OPENTTD_SERVICE_DEFAULT(revision_compatible);
 	uint8_t (*send_client_info)(void *, void *) noexcept OPENTTD_SERVICE_DEFAULT(send_client_info);

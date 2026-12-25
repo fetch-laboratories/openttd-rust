@@ -117,18 +117,20 @@ impl StructHandler for SlGamelogChange {
 /// `SlGamelogMode`.
 static MODE: SlGamelogChange = SlGamelogChange::new(
     record!(Mode),
-    &[
-        sle_var(
-            b"mode.mode",
-            offset_of!(LoggedChangeMode, mode),
-            VarTypes::SLE_UINT8,
-        ),
-        sle_var(
-            b"mode.landscape",
-            offset_of!(LoggedChangeMode, landscape),
-            VarTypes::SLE_UINT8,
-        ),
-    ],
+    const {
+        &[
+            sle_var(
+                b"mode.mode",
+                offset_of!(LoggedChangeMode, mode),
+                VarTypes::SLE_UINT8,
+            ),
+            sle_var(
+                b"mode.landscape",
+                offset_of!(LoggedChangeMode, landscape),
+                VarTypes::SLE_UINT8,
+            ),
+        ]
+    },
     &[slc_var(b"mode.mode"), slc_var(b"mode.landscape")],
 );
 
@@ -149,41 +151,43 @@ struct SlGamelogRevision(SlGamelogChange);
 
 static REVISION: SlGamelogRevision = SlGamelogRevision(SlGamelogChange::new(
     record!(Revision),
-    &[
-        through(
-            revision_text_address,
-            sle_condarr(
-                b"revision.text",
-                0,
-                VarTypes::SLE_UINT8,
-                GAMELOG_REVISION_LENGTH as u16,
-                SaveLoadVersion::SL_MIN_VERSION,
-                SaveLoadVersion::SLV_STRING_GAMELOG,
+    const {
+        &[
+            through(
+                revision_text_address,
+                sle_condarr(
+                    b"revision.text",
+                    0,
+                    VarTypes::SLE_UINT8,
+                    GAMELOG_REVISION_LENGTH as u16,
+                    SaveLoadVersion::SL_MIN_VERSION,
+                    SaveLoadVersion::SLV_STRING_GAMELOG,
+                ),
             ),
-        ),
-        sle_condsstr(
-            b"revision.text",
-            offset_of!(LoggedChangeRevision, text),
-            VarTypes::SLE_STR,
-            SaveLoadVersion::SLV_STRING_GAMELOG,
-            SaveLoadVersion::SL_MAX_VERSION,
-        ),
-        sle_var(
-            b"revision.newgrf",
-            offset_of!(LoggedChangeRevision, newgrf),
-            VarTypes::SLE_UINT32,
-        ),
-        sle_var(
-            b"revision.slver",
-            offset_of!(LoggedChangeRevision, slver),
-            VarTypes::SLE_UINT16,
-        ),
-        sle_var(
-            b"revision.modified",
-            offset_of!(LoggedChangeRevision, modified),
-            VarTypes::SLE_UINT8,
-        ),
-    ],
+            sle_condsstr(
+                b"revision.text",
+                offset_of!(LoggedChangeRevision, text),
+                VarTypes::SLE_STR,
+                SaveLoadVersion::SLV_STRING_GAMELOG,
+                SaveLoadVersion::SL_MAX_VERSION,
+            ),
+            sle_var(
+                b"revision.newgrf",
+                offset_of!(LoggedChangeRevision, newgrf),
+                VarTypes::SLE_UINT32,
+            ),
+            sle_var(
+                b"revision.slver",
+                offset_of!(LoggedChangeRevision, slver),
+                VarTypes::SLE_UINT16,
+            ),
+            sle_var(
+                b"revision.modified",
+                offset_of!(LoggedChangeRevision, modified),
+                VarTypes::SLE_UINT8,
+            ),
+        ]
+    },
     &[
         slc_var(b"revision.text"),
         slc_var(b"revision.newgrf"),
@@ -236,41 +240,45 @@ impl StructHandler for SlGamelogRevision {
 /// `SlGamelogOldver`.
 static OLDVER: SlGamelogChange = SlGamelogChange::new(
     record!(OldVersion),
-    &[
-        sle_var(
-            b"oldver.type",
-            offset_of!(LoggedChangeOldVersion, r#type),
-            VarTypes::SLE_UINT32,
-        ),
-        sle_var(
-            b"oldver.version",
-            offset_of!(LoggedChangeOldVersion, version),
-            VarTypes::SLE_UINT32,
-        ),
-    ],
+    const {
+        &[
+            sle_var(
+                b"oldver.type",
+                offset_of!(LoggedChangeOldVersion, r#type),
+                VarTypes::SLE_UINT32,
+            ),
+            sle_var(
+                b"oldver.version",
+                offset_of!(LoggedChangeOldVersion, version),
+                VarTypes::SLE_UINT32,
+            ),
+        ]
+    },
     &[slc_var(b"oldver.type"), slc_var(b"oldver.version")],
 );
 
 /// `SlGamelogSetting`.
 static SETTING: SlGamelogChange = SlGamelogChange::new(
     record!(SettingChanged),
-    &[
-        sle_sstr(
-            b"setting.name",
-            offset_of!(LoggedChangeSettingChanged, name),
-            VarTypes::SLE_STR,
-        ),
-        sle_var(
-            b"setting.oldval",
-            offset_of!(LoggedChangeSettingChanged, oldval),
-            VarTypes::SLE_INT32,
-        ),
-        sle_var(
-            b"setting.newval",
-            offset_of!(LoggedChangeSettingChanged, newval),
-            VarTypes::SLE_INT32,
-        ),
-    ],
+    const {
+        &[
+            sle_sstr(
+                b"setting.name",
+                offset_of!(LoggedChangeSettingChanged, name),
+                VarTypes::SLE_STR,
+            ),
+            sle_var(
+                b"setting.oldval",
+                offset_of!(LoggedChangeSettingChanged, oldval),
+                VarTypes::SLE_INT32,
+            ),
+            sle_var(
+                b"setting.newval",
+                offset_of!(LoggedChangeSettingChanged, newval),
+                VarTypes::SLE_INT32,
+            ),
+        ]
+    },
     &[
         slc_var(b"setting.name"),
         slc_var(b"setting.oldval"),
@@ -281,101 +289,113 @@ static SETTING: SlGamelogChange = SlGamelogChange::new(
 /// `SlGamelogGrfadd`.
 static GRFADD: SlGamelogChange = SlGamelogChange::new(
     record!(GRFAdd),
-    &[
-        sle_var(
-            b"grfadd.grfid",
-            offset_of!(GRFIdentifier, grfid),
-            VarTypes::SLE_UINT32,
-        ),
-        sle_arr(
-            b"grfadd.md5sum",
-            offset_of!(GRFIdentifier, md5sum),
-            VarTypes::SLE_UINT8,
-            MD5_HASH_BYTES as u16,
-        ),
-    ],
+    const {
+        &[
+            sle_var(
+                b"grfadd.grfid",
+                offset_of!(GRFIdentifier, grfid),
+                VarTypes::SLE_UINT32,
+            ),
+            sle_arr(
+                b"grfadd.md5sum",
+                offset_of!(GRFIdentifier, md5sum),
+                VarTypes::SLE_UINT8,
+                MD5_HASH_BYTES as u16,
+            ),
+        ]
+    },
     &[slc_var(b"grfadd.grfid"), slc_var(b"grfadd.md5sum")],
 );
 
 /// `SlGamelogGrfrem`.
 static GRFREM: SlGamelogChange = SlGamelogChange::new(
     record!(GRFRemoved),
-    &[sle_var(
-        b"grfrem.grfid",
-        offset_of!(LoggedChangeGRFRemoved, grfid),
-        VarTypes::SLE_UINT32,
-    )],
+    const {
+        &[sle_var(
+            b"grfrem.grfid",
+            offset_of!(LoggedChangeGRFRemoved, grfid),
+            VarTypes::SLE_UINT32,
+        )]
+    },
     &[slc_var(b"grfrem.grfid")],
 );
 
 /// `SlGamelogGrfcompat`.
 static GRFCOMPAT: SlGamelogChange = SlGamelogChange::new(
     record!(GRFChanged),
-    &[
-        sle_var(
-            b"grfcompat.grfid",
-            offset_of!(GRFIdentifier, grfid),
-            VarTypes::SLE_UINT32,
-        ),
-        sle_arr(
-            b"grfcompat.md5sum",
-            offset_of!(GRFIdentifier, md5sum),
-            VarTypes::SLE_UINT8,
-            MD5_HASH_BYTES as u16,
-        ),
-    ],
+    const {
+        &[
+            sle_var(
+                b"grfcompat.grfid",
+                offset_of!(GRFIdentifier, grfid),
+                VarTypes::SLE_UINT32,
+            ),
+            sle_arr(
+                b"grfcompat.md5sum",
+                offset_of!(GRFIdentifier, md5sum),
+                VarTypes::SLE_UINT8,
+                MD5_HASH_BYTES as u16,
+            ),
+        ]
+    },
     &[slc_var(b"grfcompat.grfid"), slc_var(b"grfcompat.md5sum")],
 );
 
 /// `SlGamelogGrfparam`.
 static GRFPARAM: SlGamelogChange = SlGamelogChange::new(
     record!(GRFParameterChanged),
-    &[sle_var(
-        b"grfparam.grfid",
-        offset_of!(LoggedChangeGRFParameterChanged, grfid),
-        VarTypes::SLE_UINT32,
-    )],
+    const {
+        &[sle_var(
+            b"grfparam.grfid",
+            offset_of!(LoggedChangeGRFParameterChanged, grfid),
+            VarTypes::SLE_UINT32,
+        )]
+    },
     &[slc_var(b"grfparam.grfid")],
 );
 
 /// `SlGamelogGrfmove`.
 static GRFMOVE: SlGamelogChange = SlGamelogChange::new(
     record!(GRFMoved),
-    &[
-        sle_var(
-            b"grfmove.grfid",
-            offset_of!(LoggedChangeGRFMoved, grfid),
-            VarTypes::SLE_UINT32,
-        ),
-        sle_var(
-            b"grfmove.offset",
-            offset_of!(LoggedChangeGRFMoved, offset),
-            VarTypes::SLE_INT32,
-        ),
-    ],
+    const {
+        &[
+            sle_var(
+                b"grfmove.grfid",
+                offset_of!(LoggedChangeGRFMoved, grfid),
+                VarTypes::SLE_UINT32,
+            ),
+            sle_var(
+                b"grfmove.offset",
+                offset_of!(LoggedChangeGRFMoved, offset),
+                VarTypes::SLE_INT32,
+            ),
+        ]
+    },
     &[slc_var(b"grfmove.grfid"), slc_var(b"grfmove.offset")],
 );
 
 /// `SlGamelogGrfbug`.
 static GRFBUG: SlGamelogChange = SlGamelogChange::new(
     record!(GRFBug),
-    &[
-        sle_var(
-            b"grfbug.data",
-            offset_of!(LoggedChangeGRFBug, data),
-            VarTypes::SLE_UINT64,
-        ),
-        sle_var(
-            b"grfbug.grfid",
-            offset_of!(LoggedChangeGRFBug, grfid),
-            VarTypes::SLE_UINT32,
-        ),
-        sle_var(
-            b"grfbug.bug",
-            offset_of!(LoggedChangeGRFBug, bug),
-            VarTypes::SLE_UINT8,
-        ),
-    ],
+    const {
+        &[
+            sle_var(
+                b"grfbug.data",
+                offset_of!(LoggedChangeGRFBug, data),
+                VarTypes::SLE_UINT64,
+            ),
+            sle_var(
+                b"grfbug.grfid",
+                offset_of!(LoggedChangeGRFBug, grfid),
+                VarTypes::SLE_UINT32,
+            ),
+            sle_var(
+                b"grfbug.bug",
+                offset_of!(LoggedChangeGRFBug, bug),
+                VarTypes::SLE_UINT8,
+            ),
+        ]
+    },
     &[
         slc_var(b"grfbug.data"),
         slc_var(b"grfbug.grfid"),
@@ -397,16 +417,18 @@ struct SlGamelogEmergency(SlGamelogChange);
 /* We need to store something, so store a "true" value. */
 static EMERGENCY: SlGamelogEmergency = SlGamelogEmergency(SlGamelogChange::new(
     |lc| matches!(lc, LoggedChange::EmergencySave).then_some((&raw mut *lc).cast()),
-    &[through(
-        is_emergency_save_address,
-        sle_condvar(
-            b"is_emergency_save",
-            0,
-            VarTypes::SLE_BOOL,
-            SaveLoadVersion::SLV_RIFF_TO_ARRAY,
-            SaveLoadVersion::SL_MAX_VERSION,
-        ),
-    )],
+    const {
+        &[through(
+            is_emergency_save_address,
+            sle_condvar(
+                b"is_emergency_save",
+                0,
+                VarTypes::SLE_BOOL,
+                SaveLoadVersion::SLV_RIFF_TO_ARRAY,
+                SaveLoadVersion::SL_MAX_VERSION,
+            ),
+        )]
+    },
     &[slc_var(b"is_emergency_save")],
 ));
 

@@ -190,7 +190,6 @@ const OpenTTDSpriteGroupServices &GetRustSpriteGroupServices() noexcept
 const OpenTTDGlobalVariableServices &GetRustGlobalVariableServices() noexcept
 {
 	static const OpenTTDGlobalVariableServices services{
-		.openttd_newgrf_version = RustNewGRFVersion,
 		.shared = &GetRustSharedServices(),
 	};
 	return services;

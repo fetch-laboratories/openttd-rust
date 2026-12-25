@@ -107,7 +107,7 @@ impl SaveOrLoadResult {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SavegameType(u8);
-crate::enum_type::impl_underlying!(SavegameType, u8; from_underlying);
+crate::enum_type::impl_underlying!(SavegameType, u8);
 impl SavegameType {
     /// TTD  savegame (can be detected incorrectly)
     pub(crate) const SGT_TTD: Self = Self(0);

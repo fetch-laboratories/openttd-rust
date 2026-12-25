@@ -47,7 +47,6 @@
 #include "bridge_map.h"
 #include "tunnel_map.h"
 #include "depot_map.h"
-#include "gamelog.h"
 #include "linkgraph/linkgraph.h"
 #include "linkgraph/refresh.h"
 #include "framerate_type.h"
@@ -233,22 +232,6 @@ void ShowNewGrfVehicleError(EngineID engine, StringID part1, StringID part2, GRF
 	Debug(grf, 0, "{}", StrMakeValid(GetString(part1, GetName(*grfconfig))));
 
 	Debug(grf, 0, "{}", StrMakeValid(GetString(part2, std::monostate{}, engine)));
-}
-
-/**
- * Logs a bug in GRF and shows a warning message if this
- * is for the first time this happened.
- * @param u first vehicle of chain
- */
-void VehicleLengthChanged(const Vehicle *u)
-{
-	/* show a warning once for each engine in whole game and once for each GRF after each game load */
-	const Engine *engine = u->GetEngine();
-	uint32_t grfid = engine->Record().bindings.grf_prop.grfid;
-	GRFConfig *grfconfig = GetGRFConfig(grfid);
-	if (_gamelog.GRFBugReverse(grfid, engine->Record().bindings.grf_prop.local_id) || !grfconfig->grf_bugs.Test(GRFBug::VehLength)) {
-		ShowNewGrfVehicleError(u->GetEngineType(), STR_NEWGRF_BROKEN, STR_NEWGRF_BROKEN_VEHICLE_LENGTH, GRFBug::VehLength, true);
-	}
 }
 
 /** Bind at record-owner initialization, before subsequent base/member construction. */

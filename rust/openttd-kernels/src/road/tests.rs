@@ -1554,13 +1554,31 @@ mod controller {
         static ANSWERS: Cell<[u16; 3]> = const { Cell::new([0; 3]) };
         static RESOLVER: Cell<*const crate::newgrf_vehicle::Services> =
             const { Cell::new(std::ptr::null()) };
-        static LENGTH_CHANGED: Cell<u32> = const { Cell::new(0) };
+        /// The engines that `VehicleLengthChanged` reported.
+        static LENGTH_ERRORS: std::cell::RefCell<Vec<u16>> =
+            const { std::cell::RefCell::new(Vec::new()) };
     }
     extern "C" fn cache_resolver() -> *const crate::newgrf_vehicle::Services {
         RESOLVER.get()
     }
-    extern "C" fn length_changed(_: VehicleRef) {
-        LENGTH_CHANGED.set(LENGTH_CHANGED.get() + 1);
+    extern "C" fn length_error(
+        engine: u16,
+        part1: u32,
+        part2: u32,
+        bug: crate::newgrf_config::GRFBug,
+        critical: bool,
+    ) {
+        use crate::table::strings::{STR_NEWGRF_BROKEN, STR_NEWGRF_BROKEN_VEHICLE_LENGTH};
+        assert_eq!(
+            (part1, part2, bug, critical),
+            (
+                STR_NEWGRF_BROKEN.base(),
+                STR_NEWGRF_BROKEN_VEHICLE_LENGTH.base(),
+                crate::newgrf_config::GRFBug::VehLength,
+                true
+            )
+        );
+        LENGTH_ERRORS.with_borrow_mut(|errors| errors.push(engine));
     }
     #[expect(unsafe_code, reason = "reads the evaluating record")]
     extern "C" fn answer_property(
@@ -1607,7 +1625,8 @@ mod controller {
     /// the file of that part's engine, and is clamped to 7. A failed speed callback takes the
     /// engine's speed, and an answer is in units of 2 km-ish/h, stored in halves. Each part
     /// keeps its engine's cargo age period. `VehicleLengthChanged` runs only under
-    /// `same_length`, for each part whose length changed.
+    /// `same_length`, for each part whose length changed: the front's file has no config, which
+    /// only the second change of one engine reads.
     #[test]
     #[expect(unsafe_code, reason = "a field-sized store to the fixture's record")]
     fn update_cache_takes_the_callback_results_or_the_engine_s_properties() {
@@ -1662,8 +1681,8 @@ mod controller {
                 f.leaves = Box::leak(Box::new(Leaves {
                     vehicle: Box::leak(Box::new(crate::vehicle::VehicleServices {
                         engine_pool: engines.slot(),
-                        length_changed,
                         newgrf: cache_resolver,
+                        show_newgrf_vehicle_error: length_error,
                         ..VEHICLE
                     })),
                     ..*f.leaves
@@ -1680,7 +1699,6 @@ mod controller {
                 part.set_engine_type(crate::engine_type::EngineID::from_base(9));
                 let mut update = |answers, same_length| {
                     ANSWERS.set(answers);
-                    LENGTH_CHANGED.set(0);
                     let v = f.part();
                     f.game().road_veh_update_cache(v, same_length);
                     (
@@ -1690,14 +1708,17 @@ mod controller {
                             front.gcache().cached_total_length(),
                         ),
                         front.cached_max_speed(),
-                        LENGTH_CHANGED.get(),
+                        LENGTH_ERRORS.take(),
                     )
                 };
-                assert_eq!(update([FAILED, 9, FAILED], true), ((6, 1, 7), 99, 2));
+                assert_eq!(
+                    update([FAILED, 9, FAILED], true),
+                    ((6, 1, 7), 99, vec![0, 9])
+                );
                 assert_eq!(reports(), [(0x11, 9)]);
-                assert_eq!(update([0, 3, 20], false), ((8, 5, 13), 80, 0));
-                assert_eq!(update([0, 3, 20], true), ((8, 5, 13), 80, 0));
-                assert_eq!(update([0, 7, 20], true), ((8, 1, 9), 80, 1));
+                assert_eq!(update([0, 3, 20], false), ((8, 5, 13), 80, vec![]));
+                assert_eq!(update([0, 3, 20], true), ((8, 5, 13), 80, vec![]));
+                assert_eq!(update([0, 7, 20], true), ((8, 1, 9), 80, vec![9]));
                 assert_eq!(reports(), []);
                 assert_eq!(
                     [front, part].map(VehicleRef::cached_cargo_age_period),
