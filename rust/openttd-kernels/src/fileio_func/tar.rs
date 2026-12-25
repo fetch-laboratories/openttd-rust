@@ -205,7 +205,7 @@ fn add_entry(
     clippy::cast_possible_truncation,
     reason = "ParseInteger<size_t> gives a value of size_t's width"
 )]
-fn add_file(subdir: Subdirectory, filename: &[u8]) -> bool {
+pub(crate) fn add_file(subdir: Subdirectory, filename: &[u8]) -> bool {
     // Check if we already seen this file
     if with_tar_list(subdir, |list| list.contains_key(filename)) {
         return false;

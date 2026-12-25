@@ -66,7 +66,6 @@ fn reads_past_the_end_give_zeros_and_keep_the_position() {
 }
 
 #[test]
-#[expect(unsafe_code, reason = "calls the export over live bytes")]
 fn a_file_in_a_tar_starts_at_its_member_and_reads_on_after_it() {
     let dir = TestDir::new();
     let _paths = TestSearchPaths::new(&[&dir]);
@@ -75,13 +74,10 @@ fn a_file_in_a_tar_starts_at_its_member_and_reads_on_after_it() {
         tar_entry("D/File.v1.GRF", b'0', b"grf"),
     ];
     let tar = dir.write("t.tar", &tar.concat());
-    // SAFETY: The name is live for the call.
-    unsafe {
-        crate::fileio_func::tar::openttd_rust_tar_scanner_add_file(
-            Subdirectory::NEWGRF_DIR,
-            ByteSpan::of(&tar),
-        );
-    }
+    assert!(crate::fileio_func::tar::add_file(
+        Subdirectory::NEWGRF_DIR,
+        &tar
+    ));
     let separator = std::path::MAIN_SEPARATOR;
     let name = format!("t.tar{separator}D{separator}File.v1.GRF");
     let mut file = open(name.as_bytes());
