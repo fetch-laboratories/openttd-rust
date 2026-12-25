@@ -299,3 +299,59 @@ fn failed_switch_loads_and_saves_show_the_save_load_error() {
         ]
     );
 }
+
+/// Whether no sound set is configured, whether the driver has output, and the calls so far.
+static SOUND: Mutex<(bool, bool, Vec<String>)> = Mutex::new((false, false, Vec::new()));
+extern "C" fn sound_ini_set_empty() -> bool {
+    let mut sound = SOUND.lock().unwrap();
+    sound.2.push("ini_set".to_owned());
+    sound.0
+}
+extern "C" fn sound_has_output() -> bool {
+    let mut sound = SOUND.lock().unwrap();
+    sound.2.push("output".to_owned());
+    sound.1
+}
+extern "C" fn set_sound_ini_set(name: ByteSpan) {
+    let name = String::from_utf8(bytes(name)).unwrap();
+    SOUND.lock().unwrap().2.push(name);
+}
+
+/// The warning about a fallback sound set needs all three conditions, asks the driver last, and
+/// stores the set's name as the configured one.
+#[test]
+fn a_fallback_sound_set_is_warned_about_when_heard_and_not_chosen() {
+    use crate::base_media_base::Set;
+    use crate::base_media_sounds::SoundsSet;
+    use crate::news_func::testing::{encoded, error_message, take};
+    let services = Services {
+        set_sound_ini_set,
+        sound_has_output,
+        sound_ini_set_empty,
+        ..crate::test_tables::SESSION
+    };
+    let session = super::Session::new(&services, std::ptr::null_mut());
+    let warning = error_message(
+        encoded(super::STR_WARNING_FALLBACK_SOUNDSET.base(), &[]),
+        Vec::new(),
+        crate::error::WarningLevel::WL_CRITICAL.to_underlying(),
+    );
+    take();
+    for fallback in [false, true] {
+        let mut set = SoundsSet::new();
+        set.base.fallback = fallback;
+        set.base.name = crate::industrytype::NativeVec::from_vec(b"NoSound".to_vec());
+        SoundsSet::media().use_new_set(set);
+        for (empty, output) in [(false, true), (true, false), (true, true)] {
+            *SOUND.lock().unwrap() = (empty, output, Vec::new());
+            session.warn_about_fallback_sound_set();
+            let (calls, shown): (&[&str], _) = match (empty, fallback, output) {
+                (true, true, true) => (&["ini_set", "output", "NoSound"], vec![warning.clone()]),
+                (true, true, false) => (&["ini_set", "output"], vec![]),
+                _ => (&["ini_set"], vec![]),
+            };
+            assert_eq!(SOUND.lock().unwrap().2, calls);
+            assert_eq!(take(), shown);
+        }
+    }
+}

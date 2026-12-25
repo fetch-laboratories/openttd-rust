@@ -54,13 +54,13 @@ std::optional<std::string> ContentInfo::GetTextfile(TextfileType type) const
 			break;
 		}
 		case CONTENT_TYPE_BASE_GRAPHICS:
-			tmp = TryGetBaseSetFile(*this, true, BaseGraphics::GetAvailableSets());
+			tmp = BaseGraphics::TryGetBaseSetFile(*this);
 			break;
 		case CONTENT_TYPE_BASE_SOUNDS:
-			tmp = TryGetBaseSetFile(*this, true, BaseSounds::GetAvailableSets());
+			tmp = BaseSounds::TryGetBaseSetFile(*this);
 			break;
 		case CONTENT_TYPE_BASE_MUSIC:
-			tmp = TryGetBaseSetFile(*this, true, BaseMusic::GetAvailableSets());
+			tmp = BaseMusic::TryGetBaseSetFile(*this);
 			break;
 		case CONTENT_TYPE_SCENARIO:
 		case CONTENT_TYPE_HEIGHTMAP:

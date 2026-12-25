@@ -31,6 +31,7 @@ const OpenTTDSettingAddresses _rust_setting_addresses{
 	.developer = &_settings_client.gui.developer,
 	.disaster_sound = &_settings_client.sound.disaster,
 	.frame_freq = &_settings_client.network.frame_freq,
+	.last_newgrf_count = &_settings_client.gui.last_newgrf_count,
 	.loading_indicators = &_settings_client.gui.loading_indicators,
 	.lost_vehicle_warn = &_settings_client.gui.lost_vehicle_warn,
 	.max_clients = &_settings_client.network.max_clients,

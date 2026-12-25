@@ -69,6 +69,7 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(packet) \
 	X(landscape) \
 	X(genworld) \
+	X(gfxinit) \
 	X(session) \
 	X(social_integration) \
 	X(object_cmd) \

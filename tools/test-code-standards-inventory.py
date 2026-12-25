@@ -399,10 +399,10 @@ mod tests {
         for entry in INVENTORY.ORIGINAL_STATICS:
             path, name = entry.original.split(": ")
             source = INVENTORY.show(revision, path)
-            # At the top of the file, or in the function that uses it.
+            # At the top of the file, or in the function or class that holds it.
             self.assertRegex(
                 source or "",
-                rf"(?m)^\t*(?:static )?(?:std::vector|ReusableBuffer)<[\w:<>]+> {name};",
+                rf"(?m)^\t*(?:static (?:inline )?)?(?:std::vector|ReusableBuffer)<[\w:<>]+> {name};",
             )
 
     def test_seeded_violation_fails_in_every_crate_file(self) -> None:

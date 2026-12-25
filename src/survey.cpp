@@ -242,7 +242,7 @@ void SurveyConfiguration(JsonRef survey)
 		survey["video_info"] = VideoDriver::GetInstance()->GetInfoString();
 	}
 	if (BaseGraphics::GetUsedSet() != nullptr) {
-		survey["graphics_set"] = fmt::format("{}.{}", BaseGraphics::GetUsedSet()->name, fmt::join(BaseGraphics::GetUsedSet()->version, "."));
+		survey["graphics_set"] = fmt::format("{}.{}", BaseGraphics::GetUsedSet()->Name(), fmt::join(BaseGraphics::GetUsedSet()->Version(), "."));
 		const GRFConfig *extra_cfg = BaseGraphics::GetUsedSet()->GetExtraConfig();
 		if (extra_cfg != nullptr && !extra_cfg->param.empty()) {
 			survey["graphics_set_parameters"] = std::span<const uint32_t>(extra_cfg->param);
@@ -251,10 +251,10 @@ void SurveyConfiguration(JsonRef survey)
 		}
 	}
 	if (BaseMusic::GetUsedSet() != nullptr) {
-		survey["music_set"] = fmt::format("{}.{}", BaseMusic::GetUsedSet()->name, fmt::join(BaseMusic::GetUsedSet()->version, "."));
+		survey["music_set"] = fmt::format("{}.{}", BaseMusic::GetUsedSet()->Name(), fmt::join(BaseMusic::GetUsedSet()->Version(), "."));
 	}
 	if (BaseSounds::GetUsedSet() != nullptr) {
-		survey["sound_set"] = fmt::format("{}.{}", BaseSounds::GetUsedSet()->name, fmt::join(BaseSounds::GetUsedSet()->version, "."));
+		survey["sound_set"] = fmt::format("{}.{}", BaseSounds::GetUsedSet()->Name(), fmt::join(BaseSounds::GetUsedSet()->Version(), "."));
 	}
 }
 

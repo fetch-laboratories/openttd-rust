@@ -15,6 +15,8 @@
 //! A map save can unwind out of a network call, so where the original runs one in the middle
 //! of a body, the body here is split at the statement `network_action.rs` resumes it at.
 use crate::backup_type::CompanyBackup;
+use crate::base_media_base::Set;
+use crate::base_media_sounds::SoundsSet;
 use crate::company_type::{CompanyID, MAX_COMPANIES};
 use crate::debug::debug;
 use crate::error::{WarningLevel, show_error_message};
@@ -31,9 +33,9 @@ use crate::raw_field::{read_field, write_field};
 use crate::saveload::SaveOrLoadResult;
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
-use crate::settings_type::ParticipateSurvey;
-use crate::settings_type::settings_game;
-use crate::settings_type::{publish_newgame_settings, settings_newgame};
+use crate::settings_type::{
+    ParticipateSurvey, publish_newgame_settings, settings_game, settings_newgame,
+};
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::EncodedString;
 use crate::table::strings::{
@@ -70,7 +72,7 @@ pub struct WorldFrameStorage {
 pub struct Load {
     _opaque: [u8; 0],
 }
-/// The native `NewGRFScanCallback` a scan request passes on to `ScanNewGRFFiles`.
+/// The native `NewGRFScanCallback` a scan request passes on to the scan.
 #[repr(C)]
 pub struct ScanCallback {
     _opaque: [u8; 0],
@@ -134,9 +136,6 @@ pub struct Services {
     pub check_caches: extern "C" fn(),
     /// `CheckForMissingGlyphs()`.
     pub check_glyphs: extern "C" fn(),
-    /// `BaseSounds::ini_set.empty() && BaseSounds::GetUsedSet()->fallback &&
-    /// SoundDriver::GetInstance()->HasOutput()`.
-    pub fallback_sound_warning: extern "C" fn() -> bool,
     /// `FixTitleGameZoom()`.
     pub fix_title_zoom: extern "C" fn(),
     /// `GenerateSavegameId()`.
@@ -188,10 +187,14 @@ pub struct Services {
     /// `c->settings = _settings_client.company`, `settings` being the first company's
     /// `&Company::Get(CompanyID::Begin())->settings`.
     pub set_company_settings: extern "C" fn(*mut crate::settings_table::CompanySettings),
-    /// `BaseSounds::ini_set = BaseSounds::GetUsedSet()->name`.
-    pub set_sound_ini_set: extern "C" fn(),
+    /// `BaseSounds::ini_set = name`.
+    pub set_sound_ini_set: extern "C" fn(ByteSpan),
     /// `SoundDriver::GetInstance()->MainLoop()`.
     pub sound: extern "C" fn(),
+    /// `SoundDriver::GetInstance()->HasOutput()`.
+    pub sound_has_output: extern "C" fn() -> bool,
+    /// `BaseSounds::ini_set.empty()`.
+    pub sound_ini_set_empty: extern "C" fn() -> bool,
     /// `IncreaseSpriteLRU()`.
     pub sprite_lru: extern "C" fn(),
     /// `RustVehicleSchedulerTables()`: the tables of `RunVehicleCalendarDayProc`.
@@ -214,6 +217,8 @@ pub struct Services {
     pub load: extern "C" fn(*mut Frame, *mut Load) -> SaveOrLoadResult,
     /// The frame's network continuation storage.
     pub network_actions: extern "C" fn(*mut Frame) -> *mut crate::network_action::Storage,
+    /// `callback->OnNewGRFsScanned()` in the frame.
+    pub newgrfs_scanned: extern "C" fn(*mut Frame, *mut ScanCallback) -> bool,
     /// `Command<CMD_COMPANY_CTRL>::Post(CCA_NEW_AI, ...)` of `OnTick_Companies` in the frame.
     pub post_ai: extern "C" fn(*mut Frame) -> bool,
     /// The game loop's real-time clock step in the frame.
@@ -224,8 +229,6 @@ pub struct Services {
     pub road_end: extern "C" fn(*mut Frame),
     /// `SaveOrLoad(_file_to_saveload.name, SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY)` in the frame.
     pub save: extern "C" fn(*mut Frame) -> SaveOrLoadResult,
-    /// `ScanNewGRFFiles(callback)` in the frame.
-    pub scan: extern "C" fn(*mut Frame, *mut ScanCallback) -> bool,
     /// The frame's exception slot, for the script cores' frames.
     pub script_unwind: extern "C" fn(*mut Frame) -> *mut crate::script_instance::ScriptUnwind,
     /// Construct the state loop's nested frame in the storage.
@@ -617,6 +620,29 @@ impl<'a> Session<'a> {
     pub(crate) fn world(&self) -> &crate::genworld::WorldServices {
         // SAFETY: The module's contract: C++ binds the process-lifetime table.
         unsafe { &**self.world.get_or_init(|| (self.s.world)()) }
+    }
+    /// The warning of `SM_MENU` where no sound set is configured and the one in use is a fallback
+    /// that can be heard, which then becomes the configured one.
+    fn warn_about_fallback_sound_set(&self) {
+        let s = self.s;
+        if !(s.sound_ini_set_empty)() {
+            return;
+        }
+        let Some(used_set) = SoundsSet::media().used_base_set() else {
+            return;
+        };
+        if used_set.fallback && (s.sound_has_output)() {
+            show_error_message(
+                &get_encoded_string(STR_WARNING_FALLBACK_SOUNDSET, &[]),
+                &EncodedString::default(),
+                WarningLevel::WL_CRITICAL,
+                0,
+                0,
+                &EncodedString::default(),
+                CompanyID::Invalid,
+            );
+            (s.set_sound_ini_set)(ByteSpan::of(&used_set.name));
+        }
     }
     /// The frame's network continuations, bound to this entry.
     #[expect(unsafe_code, reason = "the frame's continuation storage")]
@@ -1195,18 +1221,7 @@ impl<'a> Session<'a> {
             SwitchMode::SM_MENU => {
                 // Switch to game intro menu
                 self.load_intro_game(true)?;
-                if (s.fallback_sound_warning)() {
-                    show_error_message(
-                        &get_encoded_string(STR_WARNING_FALLBACK_SOUNDSET, &[]),
-                        &EncodedString::default(),
-                        WarningLevel::WL_CRITICAL,
-                        0,
-                        0,
-                        &EncodedString::default(),
-                        CompanyID::Invalid,
-                    );
-                    (s.set_sound_ini_set)();
-                }
+                self.warn_about_fallback_sound_set();
                 if settings.participate_survey() == ParticipateSurvey::PS_ASK {
                     /* No matter how often you go back to the main menu, only ask the first time. */
                     // SAFETY: The module's contract; one load and one store.
@@ -1442,9 +1457,13 @@ impl<'a> Session<'a> {
         // SAFETY: The module's contract; each access is one load or store, and none spans the
         // scan.
         if unsafe { *REQUEST_NEWGRF_SCAN.get() } {
-            complete((s.scan)(self.frame, unsafe {
-                *REQUEST_NEWGRF_SCAN_CALLBACK.get()
-            }))?;
+            let callback = unsafe { *REQUEST_NEWGRF_SCAN_CALLBACK.get() };
+            let on_scanned =
+                (!callback.is_null()).then_some(|| (s.newgrfs_scanned)(self.frame, callback));
+            complete(crate::newgrf_config::scan_newgrf_files(
+                self.world(),
+                on_scanned,
+            ))?;
             unsafe {
                 *REQUEST_NEWGRF_SCAN.get() = false;
                 *REQUEST_NEWGRF_SCAN_CALLBACK.get() = std::ptr::null_mut();
@@ -1643,7 +1662,6 @@ crate::abi::layouts! {
         autosave_frequency,
         check_caches,
         check_glyphs,
-        fallback_sound_warning,
         fix_title_zoom,
         generate_id,
         get_save_load_error_message,
@@ -1670,6 +1688,8 @@ crate::abi::layouts! {
         set_company_settings,
         set_sound_ini_set,
         sound,
+        sound_has_output,
+        sound_ini_set_empty,
         sprite_lru,
         vehicle_calendar_tables,
         window_tick,
@@ -1681,12 +1701,12 @@ crate::abi::layouts! {
         intro_load,
         load,
         network_actions,
+        newgrfs_scanned,
         post_ai,
         real_time,
         road_begin,
         road_end,
         save,
-        scan,
         script_unwind,
         state_frame_begin,
         state_frame_end,

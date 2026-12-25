@@ -504,6 +504,7 @@ crate::abi::shared_records! {
         pub developer: *const u8,
         pub disaster_sound: *const bool,
         pub frame_freq: *const u8,
+        pub last_newgrf_count: *const u32,
         pub loading_indicators: *const u8,
         pub lost_vehicle_warn: *const bool,
         pub max_clients: *const u8,
@@ -764,6 +765,11 @@ impl SettingAddresses {
         // SAFETY: As `ambient`.
         unsafe { self.show_date_in_logs.read() }
     }
+    /// `_settings_client.gui.last_newgrf_count = value`; one field-sized store.
+    pub(crate) fn set_last_newgrf_count(&self, value: u32) {
+        // SAFETY: As `ambient`; the setting is a mutable C++ object.
+        unsafe { self.last_newgrf_count.cast_mut().write(value) };
+    }
     /// `_settings_client.sound.ambient`; one field-sized load.
     pub(crate) fn ambient(&self) -> bool {
         // SAFETY: The catalog addresses the process-wide setting, serialized by the
@@ -966,6 +972,7 @@ impl SettingAddresses {
         developer: std::ptr::null(),
         disaster_sound: std::ptr::null(),
         frame_freq: std::ptr::null(),
+        last_newgrf_count: std::ptr::null(),
         loading_indicators: std::ptr::null(),
         lost_vehicle_warn: std::ptr::null(),
         max_clients: std::ptr::null(),

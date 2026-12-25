@@ -422,3 +422,144 @@ fn text_of(text: &GRFTextWrapper) -> Option<Vec<u8>> {
     crate::newgrf_text::get_grf_string_from_grf_text_wrapper(text)
         .map(|span| unsafe { span.bytes() }.to_vec())
 }
+
+/// `SetModalProgress`, `MarkWholeScreenDirty` and the window calls join the calls that
+/// `gfxinit::testing` records.
+extern "C" fn set_modal(state: bool) {
+    crate::gfxinit::testing::record(format!("modal {state}"));
+}
+extern "C" fn screen_dirty() {
+    crate::gfxinit::testing::record("dirty");
+}
+fn window(effect: &Effect) {
+    let name = match effect {
+        Effect::InvalidateWindowClassesData(WindowClass::WC_SAVELOAD, 0, true) => "saveload",
+        Effect::InvalidateWindowData(WindowClass::WC_GAME_OPTIONS, _, 1, true) => "options",
+        Effect::CloseWindowByClass(WindowClass::WC_MODAL_PROGRESS, 0) => "close",
+        _ => "other",
+    };
+    crate::gfxinit::testing::record(name);
+}
+
+/// Scan without a search path, so that no file is found: the result, the calls, and the count
+/// of files in the settings, which was 9 before.
+#[expect(unsafe_code, reason = "the skip flag of the test's process")]
+fn scan(skip: i32, exit_game: bool, scanned: Option<bool>) -> (bool, Vec<String>, u32, i32) {
+    extern "C" fn yes() -> bool {
+        true
+    }
+    extern "C" fn no() -> bool {
+        false
+    }
+    let count: &'static std::cell::Cell<u32> = Box::leak(Box::new(std::cell::Cell::new(9)));
+    crate::gfxinit::testing::install(
+        &crate::gfxinit::testing::table(),
+        &crate::services::Services {
+            screen_dirty,
+            ..crate::test_tables::SHARED
+        },
+        &crate::settings_type::SettingAddresses {
+            last_newgrf_count: count.as_ptr(),
+            ..crate::settings_type::SettingAddresses::NULL
+        },
+        |_| {},
+    );
+    let world = crate::genworld::WorldServices {
+        exit_game: if exit_game { yes } else { no },
+        set_modal,
+        ..crate::test_tables::WORLD
+    };
+    // SAFETY: One thread of the test's process uses the flag.
+    unsafe { *SKIP_ALL_NEWGRF_SCANNING.get() = skip };
+    take();
+    crate::window_func::testing::observe(Some(window));
+    crate::gfxinit::testing::take();
+    let result = scan_newgrf_files(
+        &world,
+        scanned.map(|result| {
+            move || {
+                crate::gfxinit::testing::record("scanned");
+                result
+            }
+        }),
+    );
+    crate::window_func::testing::observe(None);
+    // SAFETY: As above.
+    let skip = unsafe { *SKIP_ALL_NEWGRF_SCANNING.get() };
+    (result, crate::gfxinit::testing::take(), count.get(), skip)
+}
+
+/// What a scan does up to its callback, and after it.
+const BEFORE: [&str; 5] = [
+    "modal true",
+    "dirty",
+    "network_after_newgrf_scan",
+    "saveload",
+    "options",
+];
+const AFTER: [&str; 3] = ["close", "modal false", "dirty"];
+
+/// The calls of a scan with `middle` between them.
+fn calls<'a>(middle: &[&'a str]) -> Vec<&'a str> {
+    [&BEFORE[..], middle, &AFTER].concat()
+}
+
+/// `-Q` skips one scan and `-QQ` every one. The count stays, and all else happens each time.
+#[test]
+fn a_skipped_scan_still_tells_the_windows() {
+    let scanned = calls(&["scanned"]);
+    let (result, made, count, skip) = scan(0, false, Some(true));
+    assert_eq!((result, count, skip), (true, 0, 0));
+    assert_eq!(made, scanned);
+    let (result, made, count, skip) = scan(1, false, Some(true));
+    assert_eq!((result, count, skip), (true, 9, 0));
+    assert_eq!(made, scanned);
+    let (result, made, count, skip) = scan(2, false, Some(true));
+    assert_eq!((result, count, skip), (true, 9, 2));
+    assert_eq!(made, scanned);
+
+    // No callback, and one that a game about to end does not call.
+    assert_eq!(scan(0, false, None).1, calls(&[]));
+    assert_eq!(scan(0, true, Some(true)).1, calls(&[]));
+}
+
+/// The exception leaves the modal progress and its window as they are.
+#[test]
+fn a_callback_that_raises_skips_the_closing_steps() {
+    let (result, made, ..) = scan(0, false, Some(false));
+    assert!(!result);
+    assert_eq!(made, [&BEFORE[..], &["scanned"]].concat());
+}
+
+/// The checksum of a container of version 2 ends with its data section, and that of any other
+/// file with the file.
+#[test]
+fn the_data_section_ends_a_container_of_version_2() {
+    let dir = crate::test_kit::TestDir::new();
+    let size = |contents: &[u8]| {
+        let name = dir.write("file", contents);
+        let mut file = FileHandle::open(&name, b"rb").expect("the file");
+        grf_get_size_of_data_section(&mut file)
+    };
+    let container = |offset: u32| {
+        [
+            &b"\0\0GRF\x82\r\n\x1a\n"[..],
+            &offset.to_le_bytes(),
+            b"data",
+        ]
+        .concat()
+    };
+    assert_eq!(size(&container(0x0102_0304)), 14 + 0x0102_0304);
+    assert_eq!(size(&container((1 << 30) - 1)), 14 + (1 << 30) - 1);
+    assert_eq!(size(&container(1 << 30)), usize::MAX);
+    assert_eq!(size(&container(4)[..13]), usize::MAX);
+    assert_eq!(size(b"\x01\0GRF\x82\r\n\x1a\n\x04\0\0\0data"), usize::MAX);
+}
+
+#[test]
+fn parameters_are_listed_with_spaces() {
+    let mut c = config(1, 1, 1);
+    assert_eq!(grf_build_param_list(&c), "");
+    c.set_params(&[0, 12, u32::MAX]);
+    assert_eq!(grf_build_param_list(&c), "0 12 4294967295");
+}

@@ -9,6 +9,8 @@
 //! the `ContentInfo` base records the native owner allocates and deletes through leaves.
 #![allow(unsafe_code)]
 
+use crate::base_media_base::BaseSetKind;
+use crate::base_media_func::has_set;
 use crate::company_type::CompanyID;
 use crate::consumer::{self, SeparatorUsage};
 use crate::container_func::include;
@@ -61,6 +63,43 @@ pub struct HasContentProc {
     _private: [u8; 0],
 }
 
+/// `HasContentProc`: the check whether we (in)directly have the content of one type.
+enum HasContent {
+    /// `BaseGraphics::HasSet`, `BaseMusic::HasSet` or `BaseSounds::HasSet`.
+    BaseSet(BaseSetKind),
+    /// A function that is still C++, or null for a type without one.
+    Native(*mut HasContentProc),
+}
+
+impl HasContent {
+    /// `GetHasContentProcforContentType`: get the has-content check function for the given content
+    /// type.
+    fn for_content_type(s: &Services, r#type: ContentType) -> Self {
+        match r#type {
+            ContentType::CONTENT_TYPE_BASE_GRAPHICS => Self::BaseSet(BaseSetKind::GRAPHICS),
+            ContentType::CONTENT_TYPE_BASE_MUSIC => Self::BaseSet(BaseSetKind::MUSIC),
+            ContentType::CONTENT_TYPE_BASE_SOUNDS => Self::BaseSet(BaseSetKind::SOUNDS),
+            _ => Self::Native((s.get_has_content_proc_for_content_type)(
+                r#type.to_underlying(),
+            )),
+        }
+    }
+
+    /// Whether the type has no check function.
+    fn is_none(&self) -> bool {
+        matches!(self, Self::Native(proc) if proc.is_null())
+    }
+
+    /// Call the check function for a live `ci`.
+    fn has_content(&self, s: &Services, ci: *const ContentInfo, md5sum: bool) -> bool {
+        match *self {
+            // SAFETY: The module's contract: the record is live, and the check only reads it.
+            Self::BaseSet(kind) => has_set(kind, unsafe { &*ci }, md5sum),
+            Self::Native(proc) => (s.has_content_proc)(proc, ci, md5sum),
+        }
+    }
+}
+
 /// A native `std::vector<ContentID>` viewed for the producing call.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -97,7 +136,7 @@ pub struct Services {
     pub file_write: extern "C" fn(*const u8, usize) -> usize,
     pub filename: extern "C" fn(*mut ContentInfo) -> *mut c_void,
     /// `GetHasContentProcforContentType(type)`: the has-content check function for the given
-    /// content type, or null.
+    /// content type, or null. Rust answers for the base sets itself.
     pub get_has_content_proc_for_content_type: extern "C" fn(u8) -> *mut HasContentProc,
     /// `proc(ci, md5sum)`: whether the content is known.
     pub has_content_proc: extern "C" fn(*mut HasContentProc, *const ContentInfo, bool) -> bool,
@@ -418,14 +457,14 @@ fn receive_server_info(s: &Services, p: *mut PacketState) -> bool {
         return false;
     }
 
-    let proc = (s.get_has_content_proc_for_content_type)(info(ci).r#type().to_underlying());
-    if proc.is_null() {
+    let proc = HasContent::for_content_type(s, info(ci).r#type());
+    if proc.is_none() {
         info_mut(ci).set_state(ContentInfoState::Unselected);
-    } else if (s.has_content_proc)(proc, ci, true) {
+    } else if proc.has_content(s, ci, true) {
         info_mut(ci).set_state(ContentInfoState::AlreadyHere);
     } else {
         info_mut(ci).set_state(ContentInfoState::Unselected);
-        if (s.has_content_proc)(proc, ci, false) {
+        if proc.has_content(s, ci, false) {
             info_mut(ci).upgrade = true;
         }
     }

@@ -15,7 +15,6 @@
 #include "../driver.h"
 #include "../fontcache.h"
 #include "../gfx_func.h"
-#include "../gfxinit.h"
 #include "../progress.h"
 #include "../rev.h"
 #include "../thread.h"

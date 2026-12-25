@@ -8,6 +8,7 @@
 /** @file sound.cpp Handling of playing sounds. */
 
 #include "stdafx.h"
+#include "debug.h"
 #include "landscape.h"
 #include "sound_type.h"
 #include "soundloader_func.h"
@@ -17,7 +18,6 @@
 #include "window_func.h"
 #include "window_gui.h"
 #include "vehicle_base.h"
-#include "base_media_func.h"
 #include "base_media_sounds.h"
 
 #include "safeguards.h"
@@ -90,7 +90,7 @@ static bool SetBankSource(MixerChannel *mc, SoundEntry *sound, SoundID sound_id)
 void InitializeSound()
 {
 	Debug(misc, 1, "Loading sound effects...");
-	OpenBankFile(BaseSounds::GetUsedSet()->files[0].filename);
+	OpenBankFile(std::string{RustBytesView(BaseSounds::GetUsedSet()->base.files[0].filename)});
 }
 
 
@@ -169,7 +169,7 @@ void ChangeSoundSet(int index)
 	if (BaseSounds::GetIndexOfUsedSet() == index) return;
 
 	auto set = BaseSounds::GetSet(index);
-	BaseSounds::ini_set = set->name;
+	BaseSounds::ini_set = set->Name();
 	BaseSounds::SetSet(set);
 
 	MxCloseAllChannels();
@@ -262,43 +262,3 @@ void SndConfirmBeep()
 {
 	if (_settings_client.sound.confirm) SndPlayFx(SND_15_BEEP);
 }
-
-/** Names corresponding to the sound set's files */
-static const std::string_view _sound_file_names[] = { "samples" };
-
-template <>
-/* static */ std::span<const std::string_view> BaseSet<SoundsSet>::GetFilenames()
-{
-	return _sound_file_names;
-}
-
-template <>
-/* static */ std::string_view BaseMedia<SoundsSet>::GetExtension()
-{
-	return ".obs"; // OpenTTD Base Sounds
-}
-
-template <>
-/* static */ bool BaseMedia<SoundsSet>::DetermineBestSet()
-{
-	if (BaseMedia<SoundsSet>::used_set != nullptr) return true;
-
-	const SoundsSet *best = nullptr;
-	for (const auto &c : BaseMedia<SoundsSet>::available_sets) {
-		/* Skip unusable sets */
-		if (c->GetNumMissing() != 0) continue;
-
-		if (best == nullptr ||
-				(best->fallback && !c->fallback) ||
-				best->valid_files < c->valid_files ||
-				(best->valid_files == c->valid_files &&
-					(best->shortname == c->shortname && best->version < c->version))) {
-			best = c.get();
-		}
-	}
-
-	BaseMedia<SoundsSet>::used_set = best;
-	return BaseMedia<SoundsSet>::used_set != nullptr;
-}
-
-template class BaseMedia<SoundsSet>;

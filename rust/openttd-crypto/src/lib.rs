@@ -8,7 +8,8 @@
 //! Pure-Rust Monocypher cryptographic constructions used by `OpenTTD`.
 //!
 //! Covers the maintained-crate replacements for `3rdparty/monocypher/{monocypher,monocypher-ed25519}.cpp`
-//! and the hashing helpers from `misc.cpp` (`GenerateUid`) and `signature.cpp` (`CalculateHashV1`).
+//! and the hashing helpers from `misc.cpp` (`GenerateUid`) and `signature.cpp` (`CalculateHashV1`),
+//! and for `3rdparty/md5/md5.cpp` with the loop its callers read a file in.
 //! Isolates all external cryptographic dependencies in a feature-free crate with zero `unsafe` code
 //! and no C++ FFI boundary; `openttd-kernels` owns assertion handling, key-exchange side dispatch,
 //! session state, and native exports.
@@ -260,9 +261,27 @@ pub fn calculate_hash_v1(
     hash.finish(out);
 }
 
+/// The `Md5` of at most `size` bytes, read a block at a time until `read` returns none, as
+/// `MD5File::CheckMD5` and `CalcGRFMD5Sum` read a file.
+pub fn calculate_md5(size: usize, mut read: impl FnMut(&mut [u8]) -> usize) -> [u8; 16] {
+    let mut checksum = md5::Md5::new();
+    let mut buffer = [0; 1024];
+    let mut left = size;
+    while left != 0 {
+        let block = &mut buffer[..left.min(1024)];
+        let len = read(block);
+        if len == 0 {
+            break;
+        }
+        checksum.update(&block[..len]);
+        left -= len;
+    }
+    checksum.finalize().into()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Hash, calculate_hash_v1, ct_is_zero_key, generate_uid_hash};
+    use super::{Hash, calculate_hash_v1, calculate_md5, ct_is_zero_key, generate_uid_hash};
     use std::cell::Cell;
 
     #[test]
@@ -273,6 +292,32 @@ mod tests {
         for size in [16, 32, 64] {
             assert!(Hash::try_new(size).is_some(), "unexpected None for {size}");
         }
+    }
+
+    /// The digests of RFC 1321's test suite, and a limit below, at and above the data's length,
+    /// over reads that return less than they are asked for.
+    #[test]
+    fn calculate_md5_hashes_at_most_the_size() {
+        let digest = |data: &[u8], size: usize| {
+            let mut left = data;
+            let digest = calculate_md5(size, |block| {
+                let len = left.len().min(block.len()).min(700);
+                block[..len].copy_from_slice(&left[..len]);
+                left = &left[len..];
+                len
+            });
+            digest.map(|byte| format!("{byte:02x}")).concat()
+        };
+        assert_eq!(digest(b"", 9), "d41d8cd98f00b204e9800998ecf8427e");
+        assert_eq!(digest(b"abc", 3), "900150983cd24fb0d6963f7d28e17f72");
+        assert_eq!(digest(b"abcdef", 3), "900150983cd24fb0d6963f7d28e17f72");
+        assert_eq!(
+            digest(b"abc", usize::MAX),
+            "900150983cd24fb0d6963f7d28e17f72"
+        );
+        let long = vec![b'a'; 5000];
+        assert_eq!(digest(&long, 3000), digest(&long[..3000], 3000));
+        assert_ne!(digest(&long, 3000), digest(&long, 5000));
     }
 
     #[test]

@@ -15,7 +15,6 @@
 #include "strings_func.h"
 #include "genworld.h"
 #include "command_func.h"
-#include "gfxinit.h"
 #include "window_func.h"
 #include "network/network.h"
 #include "heightmap.h"
@@ -116,7 +115,6 @@ const OpenTTDWorldServices &GetRustWorldServices() noexcept
 		.dedicated = RustNetworkDedicated,
 		.exit_game = RustExitGame,
 		.hide_windows = []() noexcept { HideVitalWindows(); },
-		.load_sprites = []() noexcept { GfxLoadSprites(); },
 		.modal = RustHasModalProgress,
 		.place_cursor = []() noexcept { SetObjectToPlace(SPR_CURSOR_ZZZ, PAL_NONE, HT_NONE, WC_MAIN_WINDOW, 0); },
 		.prepare_progress = []() noexcept { PrepareGenerateWorldProgress(); },

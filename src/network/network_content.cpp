@@ -14,10 +14,6 @@
 #include "../window_func.h"
 #include "../error.h"
 #include "../fileio_func.h"
-#include "../base_media_base.h"
-#include "../base_media_graphics.h"
-#include "../base_media_music.h"
-#include "../base_media_sounds.h"
 #include "../settings_type.h"
 #include "../strings_func.h"
 #include "../timer/timer.h"
@@ -61,7 +57,7 @@ static bool HasGRFConfig(const ContentInfo &ci, bool md5sum)
 using HasContentProc = bool(const ContentInfo &ci, bool md5sum);
 
 /**
- * Get the has-content check function for the given content type.
+ * Get the has-content check function for the given content type. Rust answers for the base sets itself.
  * @param type Content type to get check function for.
  * @return Check function pointer.
  */
@@ -69,9 +65,6 @@ static HasContentProc *GetHasContentProcforContentType(ContentType type)
 {
 	switch (type) {
 		case CONTENT_TYPE_NEWGRF: return HasGRFConfig;
-		case CONTENT_TYPE_BASE_GRAPHICS: return BaseGraphics::HasSet;
-		case CONTENT_TYPE_BASE_MUSIC: return BaseMusic::HasSet;
-		case CONTENT_TYPE_BASE_SOUNDS: return BaseSounds::HasSet;
 		case CONTENT_TYPE_AI: return AI::HasAI;
 		case CONTENT_TYPE_AI_LIBRARY: return AI::HasAILibrary;
 		case CONTENT_TYPE_GAME: return Game::HasGame;
