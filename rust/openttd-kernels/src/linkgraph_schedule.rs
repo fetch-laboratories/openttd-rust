@@ -46,6 +46,11 @@ pub struct Services {
     /// `StartNewThread(&this->thread, "ottd:linkgraph", &LinkGraphSchedule::Run, this)`.
     start_thread: extern "C" fn(*mut Job) -> bool,
 }
+impl std::fmt::Debug for Services {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Services").finish_non_exhaustive()
+    }
+}
 /// Test-only table for `crate::test_tables`; its private fields keep it in this module.
 #[cfg(test)]
 pub(crate) const TEST_TABLE: Services = Services {

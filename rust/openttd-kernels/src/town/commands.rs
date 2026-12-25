@@ -1178,8 +1178,8 @@ impl Commands<'_> {
             // Perform the "buy exclusive transport rights" town action (`TownActionBuyRights`).
             TownAction::BuyRights => {
                 // Check if it's allowed to buy the rights.
-                // SAFETY: The town record's contract: a live town; one field-sized read.
                 if !settings_game().economy.exclusive_rights.get()
+                    // SAFETY: The town record's contract: a live town; one field-sized read.
                     || unsafe { (*t).exclusivity } != CompanyID::Invalid
                 {
                     self.error(out);
