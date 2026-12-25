@@ -120,6 +120,7 @@ class ServiceTable(NamedTuple):
 class _AbiIndex(NamedTuple):
     scalars: "Scalars"
     headers: dict[str, tuple[str, str]]
+    aliases: dict[str, str]
     declared: list["Declaration"]
     shared_raw: list[tuple[str, str, str, str, str, str]]
     table_raw: list[tuple[str, str, str, str, str, str]]
@@ -171,14 +172,6 @@ def rust_source_paths(root: Path) -> list[Path]:
     """Every Rust source file across workspace crates, in path order."""
     return [
         path for _, src in crate_src_dirs(root) for path in sorted(src.rglob("*.rs"))
-    ]
-
-
-def rust_sources(root: Path) -> list[tuple[Path, str]]:
-    """Comment-stripped Rust sources across every workspace crate, in path order."""
-    return [
-        (path, strip_comments(path.read_text(encoding="utf-8")))
-        for path in rust_source_paths(root)
     ]
 
 
@@ -256,18 +249,6 @@ def literal_spans(text: str) -> Iterator[tuple[int, int]]:
         position = end
 
 
-def strip_comments(text: str) -> str:
-    """`text` without its comments, each block comment leaving a space; literals kept."""
-    out, position = [], 0
-    for start, end in literal_spans(text):
-        if text.startswith(("//", "/*"), start):
-            out.append(text[position:start])
-            out.append(" " if text.startswith("/*", start) else "")
-            position = end
-    out.append(text[position:])
-    return "".join(out)
-
-
 def _blank_non_newlines(text: str) -> str:
     """Replace every non-newline character with a space, preserving offsets and newlines."""
     if "\n" not in text:
@@ -303,17 +284,6 @@ def masked_rust_sources(root: Path) -> list[tuple[Path, str, str]]:
     ]
 
 
-def code_mask(text: str) -> str:
-    """`text` with each comment and literal blanked, offsets kept."""
-    out, position = [], 0
-    for start, end in literal_spans(text):
-        out.append(text[position:start])
-        out.append(_blank_non_newlines(text[start:end]))
-        position = end
-    out.append(text[position:])
-    return "".join(out)
-
-
 BRACE_PAIRS = {
     "{": re.compile(r"[{}]"),
     "(": re.compile(r"[()]"),
@@ -333,12 +303,9 @@ def closing_brace(code: str, opening: int) -> int:
     raise ValueError("unbalanced braces in a Rust source")
 
 
-def module_texts(
-    source: str, module: str, code: str | None = None
-) -> Iterator[tuple[str, str, str]]:
+def module_texts(source: str, module: str, code: str) -> Iterator[tuple[str, str, str]]:
     """Each module of a source with its own text and masked code, its inline modules cut
     out and given under their own paths."""
-    code = code_mask(source) if code is None else code
     own, masked, position = [], [], 0
     while match := INLINE_MOD.search(code, position):
         own.append(source[position : match.start()])
@@ -371,22 +338,18 @@ DELIMITER = re.compile(r"\blayouts!\s*\{|[{}()\[\]]")
 TABLE_DELIMITER = re.compile(r"\bservice_table!\s*\{|[{}()\[\]]")
 
 
-def _macro_bodies(
-    delimiter: re.Pattern[str],
-    source: str,
-    code: str | None = None,
-    uncommented: str | None = None,
-) -> Iterator[str]:
-    """Each item-level braced macro invocation's body, comments blanked, strings kept."""
+def layout_bodies(uncommented: str, code: str) -> Iterator[str]:
+    """Each item-level `layouts!` invocation's body, with its comments blanked and its
+    strings kept: found in masked code, so none in a comment or literal counts, and
+    outside any delimiter but an inline module's, so none in another macro's input
+    or a function body counts (#1221)."""
     # Few sources invoke it, and following every bracket of the others is slow (#1452).
-    if "layouts!" not in source:
+    if "layouts!" not in code:
         return
-    if code is None or uncommented is None:
-        uncommented, code = mask_source(source)
     modules = {match.end() - 1 for match in INLINE_MOD.finditer(code)}
     opaque: list[bool] = []
     skip_until = 0
-    for match in delimiter.finditer(code):
+    for match in DELIMITER.finditer(code):
         if match.start() < skip_until:
             continue
         token = match[0]
@@ -400,16 +363,6 @@ def _macro_bodies(
             if not any(opaque):
                 yield uncommented[match.end() : close]
             skip_until = close + 1
-
-
-def layout_bodies(
-    source: str, code: str | None = None, uncommented: str | None = None
-) -> Iterator[str]:
-    """Each item-level `layouts!` invocation's body, with its comments blanked and its
-    strings kept: found in masked code, so none in a comment or literal counts, and
-    outside any delimiter but an inline module's, so none in another macro's input
-    or a function body counts (#1221)."""
-    yield from _macro_bodies(DELIMITER, source, code, uncommented)
 
 
 def _service_table_spans(text: str, code: str) -> Iterator[tuple[str, str]]:
@@ -447,12 +400,7 @@ class Scalars:
     resolves in the module that declares it, and a module's `pub use` is followed.
     """
 
-    def __init__(
-        self,
-        sources: list[tuple[Path, str]],
-        root: Path,
-        module_entries: list[tuple[str, str, str]] | None = None,
-    ) -> None:
+    def __init__(self, root: Path, module_entries: list[tuple[str, str, str]]) -> None:
         self.types: dict[str, dict[str, str]] = defaultdict(dict)
         self.imports: dict[str, dict[str, tuple[str, str]]] = defaultdict(dict)
         self.modules: defaultdict[str, list[str]] = defaultdict(list)
@@ -460,16 +408,7 @@ class Scalars:
             prefix for prefix, _ in crate_src_dirs(root) if prefix
         }
         self.known: set[str] = {""} | self.crate_roots
-        entries = (
-            module_entries
-            if module_entries is not None
-            else (
-                entry
-                for path, source in sources
-                for entry in module_texts(source, module_path(path, root))
-            )
-        )
-        for module, _, code in entries:
+        for module, _, code in module_entries:
             self.known.add(module)
             for name, inner in TRANSPARENT.findall(code) + ALIAS.findall(code):
                 self.types[module][name] = inner
@@ -584,25 +523,6 @@ def record_blocks(text: str, code: str) -> Iterator[str]:
     comment or literal counts, and read from the text, whose strings RECORD needs."""
     for match in RECORDS.finditer(code):
         yield text[match.start(1) : match.end(1)]
-
-
-def _shared_record_defaults(
-    root: Path,
-    sources: list[tuple[Path, str]] | None,
-    declared: list[Declaration] | None,
-    module_entries: list[tuple[str, str, str]] | None,
-) -> tuple[list[tuple[Path, str]], list[tuple[str, str, str]], list[Declaration]]:
-    if sources is None:
-        sources = rust_sources(root)
-    if module_entries is None:
-        module_entries = [
-            pair
-            for path, source in sources
-            for pair in module_texts(source, module_path(path, root))
-        ]
-    if declared is None:
-        declared = list(declarations(root))
-    return sources, module_entries, list(declared)
 
 
 def _read_native_headers(
@@ -936,7 +856,7 @@ def _layout_modules(
 ) -> dict[str, str]:
     result: dict[str, str] = {}
     for module, text, code in module_entries:
-        for body in layout_bodies(text, code, text):
+        for body in layout_bodies(text, code):
             for name, *_ in DECLARATION.findall(body):
                 result[name] = module
     return result
@@ -973,17 +893,24 @@ def _register_prefixes(
             )
 
 
-def _build_abi_index(
-    sources: list[tuple[Path, str]],
-    root: Path,
-    module_entries: list[tuple[str, str, str]],
-    declared: list[Declaration],
-    headers: dict[str, tuple[str, str]] | None = None,
-) -> _AbiIndex:
-    """Validate unique C++ names across all three macros and build `(module, rust)` index."""
-    scalars = Scalars(sources, root, module_entries=module_entries)
-    if headers is None:
-        headers, _ = _read_native_headers(root)
+def abi_index(root: Path = ROOT) -> _AbiIndex:
+    """Read the tree once: validate unique C++ names across all three macros and
+    build the `(module, rust)` index."""
+    headers, aliases = _read_native_headers(root)
+    masked = masked_rust_sources(root)
+    # Sorted by C++ name, so the output does not depend on the hosting module.
+    try:
+        declared = sorted(declarations(root, masked))
+    except ValueError as error:
+        if str(error) != "no ABI declarations":
+            raise
+        declared = []
+    module_entries = [
+        entry
+        for path, uncommented, code in masked
+        for entry in module_texts(uncommented, module_path(path, root), code)
+    ]
+    scalars = Scalars(root, module_entries)
     shared_raw = _raw_shared_records(module_entries)
     table_raw = _raw_service_tables(module_entries)
     decl_modules = _layout_modules(module_entries)
@@ -1035,6 +962,7 @@ def _build_abi_index(
     return _AbiIndex(
         scalars,
         headers,
+        aliases,
         declared,
         shared_raw,
         table_raw,
@@ -1347,47 +1275,8 @@ def _lower_service_table(
     )
 
 
-def _service_table_defaults(
-    root: Path,
-    sources: list[tuple[Path, str]] | None,
-    declared: list[Declaration] | None,
-    module_entries: list[tuple[str, str, str]] | None,
-) -> tuple[
-    list[tuple[Path, str]],
-    list[Declaration],
-    list[tuple[str, str, str]],
-]:
-    if module_entries is None:
-        masked = masked_rust_sources(root)
-        sources = [(path, uncommented) for path, uncommented, _ in masked]
-        module_entries = [
-            pair
-            for path, uncommented, code in masked
-            for pair in module_texts(uncommented, module_path(path, root), code)
-        ]
-        if declared is None:
-            declared = list(declarations(root, masked))
-    elif sources is None:
-        sources = rust_sources(root)
-    if declared is None:
-        declared = list(declarations(root))
-    return sources, declared, module_entries
-
-
-def service_tables(
-    root: Path = ROOT,
-    *,
-    sources: list[tuple[Path, str]] | None = None,
-    declared: list[Declaration] | None = None,
-    module_entries: list[tuple[str, str, str]] | None = None,
-    index: _AbiIndex | None = None,
-) -> list[ServiceTable]:
+def service_tables(index: _AbiIndex) -> list[ServiceTable]:
     """Parsed, sorted and lowered `service_table!` declarations across workspace crates."""
-    if index is None:
-        sources, declared, module_entries = _service_table_defaults(
-            root, sources, declared, module_entries
-        )
-        index = _build_abi_index(sources, root, module_entries, declared)
     opaque_tags: dict[str, str] = {}
     return [
         _lower_service_table(entry, index, opaque_tags)
@@ -1474,20 +1363,8 @@ def _emit_table_fragments(
     return tables_by_group
 
 
-def shared_records(
-    root: Path = ROOT,
-    sources: list[tuple[Path, str]] | None = None,
-    declared: list[Declaration] | None = None,
-    module_entries: list[tuple[str, str, str]] | None = None,
-    *,
-    index: _AbiIndex | None = None,
-) -> list[SharedRecord]:
+def shared_records(index: _AbiIndex) -> list[SharedRecord]:
     """C++ name, group, Rust name and (field, C++ type) pairs of each shared record."""
-    if index is None:
-        sources, module_entries, declared = _shared_record_defaults(
-            root, sources, declared, module_entries
-        )
-        index = _build_abi_index(sources, root, module_entries, declared)
     scalars, opaque, found = index.scalars, index.opaque_names, index.shared_raw
     names = {rust: cpp for cpp, _, rust, _, _, _ in found}
     lowerer = _TypeLowerer(index, {})
@@ -1626,28 +1503,18 @@ def record_header(group: str, entries: list[SharedRecord]) -> list[str]:
     return lines
 
 
-def _declaration_bodies(
-    root: Path,
-    masked_sources: list[tuple[Path, str, str]] | None,
-) -> Iterator[str]:
-    if masked_sources is None:
-        for path in rust_source_paths(root):
-            source = path.read_text(encoding="utf-8")
-            if "layouts! {" in source:
-                yield from layout_bodies(source)
-        return
-    for _, uncommented, code in masked_sources:
-        if "layouts! {" in code:
-            yield from layout_bodies(uncommented, code, uncommented)
-
-
 def declarations(
     root: Path = ROOT,
     masked_sources: list[tuple[Path, str, str]] | None = None,
 ) -> Iterator[Declaration]:
     """Yield C++ name, probe group, Rust type, field pairs and optional width."""
     seen = set()
-    for body_text in _declaration_bodies(root, masked_sources):
+    bodies = (
+        body
+        for _, uncommented, code in masked_sources or masked_rust_sources(root)
+        for body in layout_bodies(uncommented, code)
+    )
+    for body_text in bodies:
         for name, group, rust, body, width, width_type in DECLARATION.findall(
             body_text
         ):
@@ -1708,29 +1575,13 @@ def _emit_layout_fragments(
 def generate(root: Path = ROOT) -> dict[str, str]:
     """Fragments live only in the build directory; no generated inventory is checked in."""
     output: defaultdict[str, list[str]] = defaultdict(list)
-    headers, aliases = _read_native_headers(root)
-    masked = masked_rust_sources(root)
-    # Sorted by C++ name, so the output does not depend on the hosting module.
-    try:
-        records = sorted(declarations(root, masked))
-    except ValueError as error:
-        if str(error) != "no ABI declarations":
-            raise
-        records = []
-    _emit_layout_fragments(output, records, headers, aliases)
+    index = abi_index(root)
+    headers, records = index.headers, index.declared
+    _emit_layout_fragments(output, records, headers, index.aliases)
     shared: defaultdict[str, list[SharedRecord]] = defaultdict(list)
-    sources = [(path, uncommented) for path, uncommented, _ in masked]
-    texts = [
-        pair
-        for path, uncommented, code in masked
-        for pair in module_texts(uncommented, module_path(path, root), code)
-    ]
-    index = _build_abi_index(sources, root, texts, records, headers)
     if not records and not index.shared_raw and not index.table_raw:
         raise ValueError("no ABI declarations")
-    for record in shared_records(
-        root, sources=sources, declared=records, module_entries=texts, index=index
-    ):
+    for record in shared_records(index):
         name, group, _, fields, _ = record
         shared[group].append(record)
         values = [f"sizeof({name})", f"alignof({name})"]
@@ -1744,12 +1595,7 @@ def generate(root: Path = ROOT) -> dict[str, str]:
         )
     for group, entries in sorted(shared.items()):
         output[f"abi-record-{group}.h"] = record_header(group, entries)
-    tables_by_group = _emit_table_fragments(
-        output,
-        service_tables(
-            root, sources=sources, declared=records, module_entries=texts, index=index
-        ),
-    )
+    tables_by_group = _emit_table_fragments(output, service_tables(index))
     # Layout types need their declaring headers; component fragments add their own.
     output["abi-includes.inc"] = sorted(
         {
