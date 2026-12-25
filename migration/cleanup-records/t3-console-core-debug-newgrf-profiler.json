@@ -66,7 +66,7 @@
     "kind": "growth",
     "reason": "What C++ callers of the moved code reach. Fourteen debug levels, which the C++ Debug macro reads in place in its 522 uses, and the two console redirects, which the network code writes in place. One entry for each function C++ still calls: IConsoleInit, IConsoleFree, IConsolePrint, IConsoleCmdExec, IConsole::CmdRegister and AliasRegister, CloseConsoleLogIfActive, the names ConsoleAutoCompletion suggests, DebugPrint, SetDebugString, DumpDebugFacilityNames, DebugReconsiderSendRemoteMessages, FiosGetScreenshotDir, the clearing of _newgrf_profilers in InitializeGame and the end of the profiler's timer; and the binding of the console table.",
     "retirement_condition": "With the last C++ caller of each: the Debug macro and the console's callers, the network code, startup, the console window, screenshots and the music player, and the timer.",
-    "retiring_owner": "#1448 (the debug levels, DebugPrint, the console functions); #730 and #1199 (the redirects); #1400 (startup, InitializeGame, the timer); phase 5 (suggestions, screenshot directory, the Windows crash handler)"
+    "retiring_owner": "#1448 (the debug levels, DebugPrint, the console functions); #730 and #1199 (the redirects); #1400 (startup, InitializeGame, the timer); #1405 and #1320 (the screenshot directory); phase 5 (suggestions, the Windows crash handler)"
   },
   {
     "added": {
@@ -80,7 +80,7 @@
     "kind": "growth",
     "reason": "The generated declaration of the new console table, and those of the news and sprite-group tables, which were written by hand in news_ffi.h and newgrf_spritegroup_table.h and are now service_table! declarations; and the addresses of gui.developer and gui.show_date_in_logs.",
     "retirement_condition": "With the last slot of each table, and the two addresses when the settings are Rust's.",
-    "retiring_owner": "#1399 PR 2, #730 and phase 5 (console); phase 5 (news); #1447 (sprite groups); #1321 (the setting addresses)"
+    "retiring_owner": "#1399 PR 2, #730, #1199, #1400 PR 1, #1401 and phase 5 (console); phase 5 (news); #1447 (sprite groups); #1321 (the setting addresses)"
   },
   {
     "added": {

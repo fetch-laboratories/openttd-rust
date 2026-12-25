@@ -19,7 +19,7 @@ use crate::fileio_func::{fio_fopen_file, fios_get_screenshot_dir};
 use crate::fileio_type::Subdirectory;
 use crate::game_state::GameState;
 use crate::local_time::LocalTime;
-use crate::newgrf::{GRFFile, GrfSpecFeature};
+use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};
 use crate::newgrf_callbacks::CallbackID;
 use crate::newgrf_spritegroup::{ResolverObject, ResolverResult, Services, result_sprite};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -84,10 +84,16 @@ fn microseconds() -> u32 {
     since.map_or(0, |since| since.as_micros() as u32)
 }
 
+/// The handle of a file the profiler knows, which is live by the module's contract.
+#[expect(unsafe_code, reason = "names a live file")]
+pub(crate) fn grf_file(grffile: *const GRFFile) -> GRFFileRef<'static> {
+    // SAFETY: The module's contract.
+    unsafe { GRFFileRef::of(crate::console::services().shared(), grffile) }
+}
+
 /// `GRFFile::grfid` as the profiler prints it: `std::byteswap(grffile->grfid)`.
-#[expect(unsafe_code, reason = "a load from the live file")]
 pub(crate) fn printed_grfid(grffile: *const GRFFile) -> u32 {
-    crate::raw_field::read_field!(grffile, grfid).swap_bytes()
+    grf_file(grffile).grfid().swap_bytes()
 }
 
 /// The place in the list of the active profiler of `grffile`, if there is one.

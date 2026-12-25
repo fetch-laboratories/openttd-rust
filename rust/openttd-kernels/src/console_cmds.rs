@@ -21,7 +21,7 @@ use crate::console_type::{CC_DEBUG, CC_DEFAULT, CC_ERROR, CC_HELP, CC_INFO, CC_W
 use crate::debug::{Bytes, format};
 use crate::gfx_type::TextColour;
 use crate::newgrf::{GRFFile, grf_file_at, grf_files_size};
-use crate::newgrf_profiling::{self as profiling, Selection, printed_grfid};
+use crate::newgrf_profiling::{self as profiling, Selection, grf_file, printed_grfid};
 use crate::stdio::FileHandle;
 use crate::timer_game_common::ConsoleException;
 use openttd_core::string_consumer::StringConsumer;
@@ -368,7 +368,6 @@ fn con_newgrf_profile(argv: &[&[u8]]) -> bool {
 }
 
 /// The "list" sub-command of `newgrf_profile`.
-#[expect(unsafe_code, reason = "the live files' names")]
 fn list_profilers() {
     iconsole_print(CC_INFO, b"Loaded GRF files:");
     for index in 0..grf_files_size() {
@@ -383,8 +382,7 @@ fn list_profilers() {
             "{}: [{:08X}] {}{}",
             index + 1,
             printed_grfid(grf),
-            // SAFETY: The file is live, and printing its name changes no file.
-            Bytes(unsafe { &(*grf).filename }),
+            Bytes(grf_file(grf).filename()),
             statustext
         );
     }

@@ -276,22 +276,17 @@ pub(crate) fn grf_msg_print(severity: c_int, args: fmt::Arguments<'_>) {
     if config.is_null() {
         debug!(grf, severity, "{}", Bytes(&msg));
     } else {
-        // SAFETY: A file is loading, so its config is live and nothing changes its name while
-        // the line prints; `_cur_gps` is a static that only this thread uses.
-        let (filename, nfo_line) = unsafe {
-            (
-                &(*config).filename,
+        // SAFETY: A file is loading, so its config is live; `_cur_gps` is a static that only this
+        // thread uses. The borrow of the name ends with the line's text.
+        let line = unsafe {
+            format(format_args!(
+                "[{}:{}] {}",
+                Bytes(&(*config).filename),
                 (*crate::newgrf_loading::cur_gps()).nfo_line,
-            )
+                Bytes(&msg)
+            ))
         };
-        debug!(
-            grf,
-            severity,
-            "[{}:{}] {}",
-            Bytes(filename),
-            nfo_line,
-            Bytes(&msg)
-        );
+        debug!(grf, severity, "{}", Bytes(&line));
     }
 }
 

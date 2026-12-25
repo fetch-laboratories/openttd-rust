@@ -15,7 +15,7 @@
 
 use crate::console_type::{CC_ERROR, CC_INFO};
 use crate::debug::{Bytes, get_log_prefix};
-use crate::game_state::GameState;
+use crate::game_state::{GameState, ServiceSlot};
 use crate::network_type::{AdminID, ClientID};
 use crate::news_func::Sink;
 use crate::services::ByteSpan;
@@ -23,7 +23,6 @@ use crate::stdio::{self, FileHandle};
 use crate::timer_game_common::ConsoleException;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
-use std::sync::OnceLock;
 
 /// Return values of console hooks ([`IConsoleHook`]).
 #[repr(transparent)]
@@ -323,14 +322,6 @@ crate::abi::service_table! {
     }
 }
 
-// SAFETY: The table is immutable and lives for the process; its services and the state it names
-// are the game thread's, as the module's contract says.
-#[expect(
-    unsafe_code,
-    reason = "an immutable table of process-lifetime addresses"
-)]
-unsafe impl Sync for Services {}
-
 impl Services {
     /// The shared table.
     #[expect(unsafe_code, reason = "the process-lifetime shared table")]
@@ -347,20 +338,26 @@ impl Services {
     }
 }
 
-/// The bound table.
-static SERVICES: OnceLock<&'static Services> = OnceLock::new();
+/// The bound table; the native table binds before `main`, and a test binds its own.
+static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
 
-/// Bind `services` for the process; the first binding stays.
+/// Bind `services`, a table of a test's own.
+#[cfg(test)]
 pub(crate) fn bind(services: &'static Services) {
-    let _ = SERVICES.set(services);
+    SERVICES.exchange(services);
 }
 
-/// The bound table. C++ binds it before `main`, and nothing uses the console before that.
+/// The bound table; a call before the native table binds aborts.
+#[expect(unsafe_code, reason = "reads the process-wide slot")]
 pub(crate) fn services() -> &'static Services {
-    match SERVICES.get() {
-        Some(services) => services,
-        None => std::process::abort(),
+    // SAFETY: The slot holds null or a table that lives for the process; it is bound before
+    // `main`.
+    let table = unsafe { *SERVICES.get() };
+    if table.is_null() {
+        std::process::abort();
     }
+    // SAFETY: As above.
+    unsafe { &*table }
 }
 
 /// Bind the native table during static initialization.
@@ -373,8 +370,8 @@ pub(crate) fn services() -> &'static Services {
 )]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_console_bind(services: *const Services) {
-    // SAFETY: This function's contract.
-    bind(unsafe { &*services });
+    // The caller's contract: the table lives for the process.
+    SERVICES.exchange(services);
 }
 
 /// `IConsole::CmdRegister` for C++.
@@ -409,8 +406,11 @@ pub unsafe extern "C" fn openttd_rust_console_alias_register(name: ByteSpan, cmd
 /// its list: what `ConsoleAutoCompletion::GetSuggestions` suggests. `sink` takes each of them.
 ///
 /// # Safety
-/// `query` views live bytes.
-#[expect(unsafe_code, reason = "export over the caller's live bytes")]
+/// `query` views live bytes, and `sink` reaches nothing of the console.
+#[expect(
+    unsafe_code,
+    reason = "export over the caller's live bytes and the serialized registry"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_console_suggestions(
     query: ByteSpan,
@@ -424,8 +424,10 @@ pub unsafe extern "C" fn openttd_rust_console_suggestions(
             sink(target, name.as_ptr(), name.len());
         }
     };
-    with_commands(|commands| commands.values().for_each(|command| suggest(&command.name)));
-    with_aliases(|aliases| aliases.values().for_each(|alias| suggest(&alias.name)));
+    // SAFETY: The module's contract; `sink` starts no borrow of the registry, and these end here.
+    let (commands, aliases) = unsafe { (&*COMMANDS.get(), &*ALIASES.get()) };
+    commands.values().for_each(|command| suggest(&command.name));
+    aliases.values().for_each(|alias| suggest(&alias.name));
 }
 
 /// `CloseConsoleLogIfActive` for the Windows crash handler.
