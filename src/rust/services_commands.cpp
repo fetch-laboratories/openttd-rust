@@ -8,6 +8,7 @@
 /** @file services_commands.cpp Native CommandCost and ordinary command lifecycle services for Rust. */
 #include "../stdafx.h"
 #include "command_cost_ffi.h"
+#include "command_post_table.h"
 #include "command_cost_native_services.h"
 #include "command_services.h"
 #include "command_services_ffi.h"
@@ -103,6 +104,7 @@ const OpenTTDCommandServices &GetRustCommandServices() noexcept
 	};
 	return services;
 }
+const OpenTTDCommandServices *RustCommandServices() noexcept { return &GetRustCommandServices(); }
 
 #include "service_table_check.hpp"
 #include "abi-visit-OpenTTDCommandServices.hpp"

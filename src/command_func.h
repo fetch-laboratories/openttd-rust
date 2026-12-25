@@ -262,8 +262,7 @@ public:
 	{
 		const auto packed = PackCommandArguments<Tcmd>(args);
 		const OpenTTDCommandPosting posting = Posting(packed, err_message, callback, location);
-		OpenTTDCommandResults results;
-		results.size = 0;
+		OpenTTDCommandResults results{}; // Rust writes through a reference, which needs initialized bytes.
 		Tret ret{};
 		RunCommandEntry<Tcmd>([&](ScriptUnwind *unwind) { openttd_rust_command_unsafe(&posting, estimate_only, Cost(ret), &results, unwind); });
 		if constexpr (!std::is_same_v<Tret, CommandCost>) {

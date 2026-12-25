@@ -10,7 +10,7 @@
 use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_func::current_company;
-use crate::company_type::Owner;
+use crate::company_type::{CompanyID, Owner};
 use crate::endian_buffer::command_args;
 use crate::network_type::ClientID;
 use crate::services::Cost;
@@ -54,8 +54,8 @@ fn cmd_scroll_viewport(flags: DoCommandFlags, args: CmdScrollViewport) -> bool {
     match target {
         ViewportScrollTarget::VST_EVERYONE => {}
         ViewportScrollTarget::VST_COMPANY => {
-            let local_company = (crate::command_post::shared().local_company)();
-            if local_company != r#ref as u8 {
+            let shared = crate::command_post::shared();
+            if CompanyID::from_base((shared.local_company)()) != CompanyID::from_base(r#ref as u8) {
                 return true;
             }
         }

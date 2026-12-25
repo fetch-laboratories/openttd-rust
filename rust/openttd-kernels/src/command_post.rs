@@ -23,8 +23,6 @@ crate::abi::service_table! {
         pub(crate) session: extern "C" fn() -> &'static crate::session::Services,
         /// The sign table.
         pub(crate) signs: extern "C" fn() -> &'static crate::signs_cmd::Services,
-        /// The town command table.
-        pub(crate) town_commands: extern "C" fn() -> &'static crate::town::commands::CommandServices,
         /// The vehicle clone table, which names the other vehicle tables.
         pub(crate) vehicle_clone: extern "C" fn() -> &'static crate::vehicle_transactions::clone::Services,
     }
@@ -150,12 +148,12 @@ pub(crate) fn roads() -> &'static crate::road_cmd::RoadCommandServices {
 
 /// The town command table.
 pub(crate) fn town_commands() -> &'static crate::town::commands::CommandServices {
-    (services().town_commands)()
+    named((town_founding().commands)())
 }
 
 /// The town founding table.
 pub(crate) fn town_founding() -> &'static crate::town::founding::FoundingServices {
-    named(town_commands().founding)
+    named(world().town)
 }
 
 /// The subsidy table.

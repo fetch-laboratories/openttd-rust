@@ -595,6 +595,7 @@ pub unsafe extern "C" fn openttd_rust_town_default_number(s: *const FoundingServ
 }
 /// Found a town (`town_cmd.cpp::CmdFoundTown`), and return its ID.
 /// # Safety
+/// `extra_money` is initialized.
 /// Tables, native stack frames, command cost and input bytes remain live for this call. Owners are supplied by the pool and no borrow crosses a callback.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_town_found(

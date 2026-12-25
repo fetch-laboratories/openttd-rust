@@ -1831,7 +1831,7 @@ fn plant_random_farm_field(
 /// `GetIndustryRustServices()`.
 fn production() -> &'static Services {
     // SAFETY: The table lives for the process.
-    unsafe { &*crate::command_post::subsidies().industry }
+    unsafe { &*crate::command_post::world().industry }
 }
 pub(crate) fn tick_map(s: &Services) -> Map {
     let world = crate::map_func::World::new(s.shared());

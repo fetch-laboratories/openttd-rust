@@ -22,8 +22,8 @@
     "source_contract": "`_callback_tuple` (src/network/network_command.cpp), whose index goes over the network.",
     "existing_alternatives": "Adding each constant with its first Rust caller: the table and its names would then come from two lists.",
     "reason": "The rows give every callback its name at once; the windows that post with them are still C++.",
-    "retiring_owner": "#1505 (the window owners)",
-    "retirement_condition": "When Rust windows name every callback."
+    "retiring_owner": "#1505 (the window owners); phase 6 for CcAI and CcGame, which script_object.hpp posts with",
+    "retirement_condition": "When Rust windows and scripts name every callback."
   },
   {
     "kind": "suppression",

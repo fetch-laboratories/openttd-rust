@@ -1007,11 +1007,10 @@ fn internal_post_local(
     internal_post(posting, post).unwrap_or(false)
 }
 
-/// `PostFromNet`: execute the queued command `cp` coming from the network.
-pub(crate) fn post_from_net(cp: &crate::network_command::CommandPacket) {
-    /* The command may free the queue its packet is in. */
-    let data = cp.data.as_slice().to_vec();
-    crate::command_table::entry(cp.cmd).unpack(&data, |posting| {
+/// `PostFromNet`: execute the queued command `cp` coming from the network. The packet is the
+/// caller's copy, as the original unpacks one, so no borrow of the queue spans the command.
+pub(crate) fn post_from_net(cp: crate::network_command::CommandPacket) {
+    crate::command_table::entry(cp.cmd).unpack(cp.data.as_slice(), |posting| {
         let post = Post {
             err_message: cp.err_msg,
             callback: cp.callback,
@@ -1244,7 +1243,8 @@ pub unsafe extern "C" fn openttd_rust_command_post(
 /// estimate or also execute the command. An exception goes to `unwind`.
 ///
 /// # Safety
-/// As [`openttd_rust_command_post`]; `out` is a live `CommandCost()` exclusive to the call.
+/// As [`openttd_rust_command_post`]; `out` is a live `CommandCost()` and `results` an initialized
+/// record, each exclusive to the call.
 #[unsafe(no_mangle)]
 #[expect(
     unsafe_code,

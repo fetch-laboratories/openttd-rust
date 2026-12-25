@@ -326,7 +326,7 @@ const OpenTTDTownFoundingServices &GetRustTownFoundingServices() noexcept
 
 std::tuple<CommandCost, Money, TownID> CmdFoundTown(DoCommandFlags flags, TileIndex tile, TownSize size, bool city, TownLayout layout, bool random_location, uint32_t townnameparts, const std::string &text)
 {
-	int64_t extra_money;
+	int64_t extra_money = 0;
 	CommandCost cost;
 	RustRoadCommandContext road;
 	TownID town_id{openttd_rust_town_found(&GetRustTownFoundingServices(), &road.view, &extra_money, RustCommandCost(&cost), tile.base(), size, city, layout, random_location, townnameparts, RustByteSpan(text), flags.base())};

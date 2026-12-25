@@ -67,7 +67,6 @@
 #include "rust/network_command_ffi.h"
 #include "rust/session_ffi.h"
 #include "rust/signs_ffi.h"
-#include "rust/town_command_ffi.h"
 #include "rust/vehicle_refit_ffi.h"
 #include "network/core/tcp_game.h"
 
@@ -186,12 +185,11 @@ CommandCost CommandCostWithParam(StringID str, uint64_t value)
 static_assert(CMD_END == 145);
 /** Constant initialized: the binding below runs in no known order with the other tables. */
 static constinit const OpenTTDCommandPostServices _rust_command_post_services{
-	.command = []() noexcept { return &GetRustCommandServices(); },
+	.command = RustCommandServices,
 	.depots = []() noexcept { return &GetRustDepotServices(); },
 	.network = []() noexcept { return &GetRustNetworkCommandServices(); },
 	.session = []() noexcept { return &GetRustSessionServices(); },
 	.signs = []() noexcept { return &GetRustSignServices(); },
-	.town_commands = []() noexcept { return &GetRustTownCommandServices(); },
 	.vehicle_clone = []() noexcept { return &GetRustVehicleCloneServices(); },
 };
 const OpenTTDCommandPostServices &GetRustCommandPostServices() noexcept { return _rust_command_post_services; }

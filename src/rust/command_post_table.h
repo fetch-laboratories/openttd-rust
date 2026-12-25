@@ -8,9 +8,10 @@ struct OpenTTDDepotServices;
 struct OpenTTDNetworkCommandServices;
 struct OpenTTDSessionServices;
 struct OpenTTDSignServices;
-struct OpenTTDTownCommandServices;
 struct OpenTTDVehicleCloneServices;
 #include "abi-table-command_post.h"
 const OpenTTDCommandPostServices &GetRustCommandPostServices() noexcept;
+/** `&GetRustCommandServices()`, as the table's getter. */
+const OpenTTDCommandServices *RustCommandServices() noexcept;
 extern "C" void openttd_rust_command_post_bind(const OpenTTDCommandPostServices *services);
 #endif /* RUST_COMMAND_POST_TABLE_H */
