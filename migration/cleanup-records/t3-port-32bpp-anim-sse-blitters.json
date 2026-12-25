@@ -1,0 +1,35 @@
+[
+  {
+    "added": {
+      "rust/expanded.rs | blitter::Services.make_dirty": 1
+    },
+    "counter": "callback_slots",
+    "existing_alternatives": "None: no Rust module reaches the video driver, and the blitter decides in the middle of its palette animation whether the screen changed.",
+    "kind": "growth",
+    "reason": "`VideoDriver::GetInstance()->MakeDirty(left, top, width, height)`: the blitters with an animation buffer ask the driver to redraw the screen after a palette animation, as the original does.",
+    "retirement_condition": "When the video driver is Rust.",
+    "retiring_owner": "phase 5 (the video driver)"
+  },
+  {
+    "added": {
+      "abi-table-blitter.h": 1
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "None: the C++ side fills the table that Rust declares.",
+    "kind": "growth",
+    "reason": "The row of the native blitter table for the driver's `MakeDirty`.",
+    "retirement_condition": "When the video driver is Rust.",
+    "retiring_owner": "phase 5 (the video driver)"
+  },
+  {
+    "added": {
+      "generated/abi-visit-OpenTTDBlitterServices.hpp": 1
+    },
+    "counter": "outside_cpp",
+    "existing_alternatives": "None: it fails for a slot left unfilled.",
+    "kind": "growth",
+    "reason": "The same row in the generated completeness visitor of the blitter table.",
+    "retirement_condition": "When the video driver is Rust.",
+    "retiring_owner": "phase 5 (the video driver)"
+  }
+]

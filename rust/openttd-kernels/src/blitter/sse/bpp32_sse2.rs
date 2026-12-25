@@ -183,18 +183,18 @@ fn encode(
             unsafe {
                 dst_rgba_line
                     .cast::<[u32; META_LENGTH]>()
-                    .write_unaligned([left, right])
+                    .write_unaligned([left, right]);
             };
 
-            let mut dst_rgba = dst_rgba_line.cast::<Colour>().wrapping_add(META_LENGTH);
+            let mut dst_rgba = dst_rgba_line.wrapping_add(META_LENGTH * size_of::<Colour>());
             for src in row {
                 let (colour, mapping) = seen.encode_pixel(*src);
                 // SAFETY: As above.
                 unsafe {
-                    dst_rgba.write_unaligned(colour);
+                    dst_rgba.cast::<Colour>().write_unaligned(colour);
                     dst_mv.cast::<MapValue>().write(mapping);
                 }
-                dst_rgba = dst_rgba.wrapping_add(1);
+                dst_rgba = dst_rgba.wrapping_add(size_of::<Colour>());
                 dst_mv = dst_mv.wrapping_add(size_of::<MapValue>());
             }
             dst_rgba_line = dst_rgba_line.wrapping_add(info.sprite_line_size.into());

@@ -22,8 +22,8 @@
 //! sets. Its encoder and its parent class, which draws a giant screenshot, use the current one.
 
 use super::bpp32_base::{
-    Blitter32bppBase, PIXEL_SIZE, PaletteColours, Sprites32bpp, compose_colour,
-    compose_colour_no_check, make_dark, make_grey, make_transparent,
+    Blitter32bppBase, PIXEL_SIZE, PaletteColours, Sprites32bpp, compose_colour_no_check, make_dark,
+    make_grey, make_transparent,
 };
 use super::bpp32_optimized::{Optimized, Run, Target, for_each_run, remap_of};
 use super::common::{copy_rows, count, draw_line_generic, pixel, scroll_buffer};
@@ -224,7 +224,6 @@ impl AnimSprites for ScalarAnim {
             }
         };
         let remap = remap_of(bp);
-        let remapped = |r: u8, v: u8| (r != 0).then(|| adjust_brightness(palette.lookup(r), v));
 
         match mode {
             BlitterMode::Normal => for_each_run(bp, zoom, |run| {
@@ -247,49 +246,8 @@ impl AnimSprites for ScalarAnim {
                     });
                 }
             }),
-            BlitterMode::ColourRemap => for_each_run(bp, zoom, |run| {
-                // In case the m-channel is zero, do not remap this pixel in any way
-                if run.solid {
-                    target(run).draw(run, |src, m, v, _, _| {
-                        if m == 0 {
-                            return (Some(src), Some(0));
-                        }
-                        let r = remap(m);
-                        (remapped(r, v), Some(anim_value(r, v)))
-                    });
-                } else {
-                    target(run).draw(run, |src, m, v, current, _| {
-                        let colour = if m == 0 {
-                            Some(src)
-                        } else {
-                            remapped(remap(m), v)
-                        };
-                        let compose = |colour| compose_colour_no_check(colour, src.a, current);
-                        (colour.map(compose), Some(0))
-                    });
-                }
-            }),
-            BlitterMode::CrashRemap => for_each_run(bp, zoom, |run| {
-                if run.solid {
-                    target(run).draw(run, |src, m, v, _, _| {
-                        if m == 0 {
-                            return (Some(make_dark(src)), Some(0));
-                        }
-                        let r = remap(m);
-                        (remapped(r, v), Some(anim_value(r, v)))
-                    });
-                } else {
-                    target(run).draw(run, |src, m, v, current, _| {
-                        let colour = if m == 0 {
-                            Some(compose_colour(make_dark(src), src.a, current))
-                        } else {
-                            remapped(remap(m), v)
-                                .map(|colour| compose_colour_no_check(colour, src.a, current))
-                        };
-                        (colour, Some(0))
-                    });
-                }
-            }),
+            BlitterMode::ColourRemap => draw_remapped::<false>(bp, zoom, palette, target),
+            BlitterMode::CrashRemap => draw_remapped::<true>(bp, zoom, palette, target),
             BlitterMode::BlackRemap => for_each_run(bp, zoom, |run| {
                 let black = Colour::new(0, 0, 0, 0xFF);
                 target(run).draw(run, |_, _, _, _, _| (Some(black), Some(0)));
@@ -330,6 +288,41 @@ impl AnimSprites for ScalarAnim {
         }
         true
     }
+}
+
+/// `Draw` for `ColourRemap` and, with `CRASH`, for `CrashRemap`, whose bodies in the original differ
+/// in the colour of a pixel without a remap channel.
+fn draw_remapped<const CRASH: bool>(
+    bp: &BlitterParams,
+    zoom: ZoomLevel,
+    palette: PaletteColours,
+    target: impl Fn(&Run) -> Target<u16>,
+) {
+    let remap = remap_of(bp);
+    let remapped = |r: u8, v: u8| (r != 0).then(|| adjust_brightness(palette.lookup(r), v));
+    // In case the m-channel is zero, do not remap this pixel in any way
+    let unmapped = |src: Colour| if CRASH { make_dark(src) } else { src };
+    for_each_run(bp, zoom, |run| {
+        if run.solid {
+            target(run).draw(run, |src, m, v, _, _| {
+                if m == 0 {
+                    return (Some(unmapped(src)), Some(0));
+                }
+                let r = remap(m);
+                (remapped(r, v), Some(anim_value(r, v)))
+            });
+        } else {
+            target(run).draw(run, |src, m, v, current, _| {
+                let colour = if m == 0 {
+                    Some(unmapped(src))
+                } else {
+                    remapped(remap(m), v)
+                };
+                let compose = |colour| compose_colour_no_check(colour, src.a, current);
+                (colour.map(compose), Some(0))
+            });
+        }
+    });
 }
 
 /// Look the animated pixels of a row up in the palette again.

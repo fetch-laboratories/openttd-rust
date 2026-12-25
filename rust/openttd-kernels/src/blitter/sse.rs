@@ -284,15 +284,15 @@ impl<const MARGIN: bool> Rows<MARGIN> {
         // Find where to start reading in the source sprite.
         let sd = bp.sprite.cast::<SpriteData>();
         let info = read_field!(sd, infos)[zoom];
-        let data = sd.wrapping_add(1).cast::<u8>();
+        let data = sd.wrapping_add(1);
         let skipped = |size: u16| bp.skip_top.wrapping_mul(size.into()) as isize;
         let mut src_rgba_line = data
-            .wrapping_add(info.sprite_offset as usize)
-            .wrapping_offset(skipped(info.sprite_line_size))
-            .cast::<Colour>();
+            .cast::<Colour>()
+            .wrapping_byte_add(info.sprite_offset as usize)
+            .wrapping_byte_offset(skipped(info.sprite_line_size));
         let mut src_mv_line = data
-            .wrapping_add(info.mv_offset as usize)
             .cast::<MapValue>()
+            .wrapping_byte_add(info.mv_offset as usize)
             .wrapping_offset(skipped(info.sprite_width));
         if !MARGIN {
             src_rgba_line = src_rgba_line.wrapping_offset(bp.skip_left as isize);

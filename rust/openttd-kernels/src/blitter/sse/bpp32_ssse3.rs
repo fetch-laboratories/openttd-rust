@@ -243,7 +243,7 @@ impl Sprites32bpp for Ssse3 {
                 zoom,
                 PaletteColours::current(),
                 (NoAnim, has_margin),
-            )
+            );
         };
     }
 

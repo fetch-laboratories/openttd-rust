@@ -12,8 +12,8 @@ use super::super::bpp32_anim::{Anim, AnimSprites, Blitter32bppAnim, ScalarAnim};
 use super::super::{BlitterMode, BlitterParams, screen_dst_ptr, screen_pitch};
 use super::adjust_brightness_sse;
 use super::arch::{
-    __m128i, _mm_and_si128, _mm_cmpeq_epi16, _mm_cmpgt_epi16, _mm_load_si128, _mm_movemask_epi8,
-    _mm_set1_epi16, _mm_srli_epi16,
+    __m128i, _mm_and_si128, _mm_cmpeq_epi16, _mm_cmpgt_epi16, _mm_movemask_epi8, _mm_set1_epi16,
+    _mm_srli_epi16,
 };
 use crate::gfx_type::{Colour, PALETTE_ANIM_START};
 use crate::palette_func::DEFAULT_BRIGHTNESS;
@@ -63,9 +63,8 @@ fn palette_animate(anim: Anim) -> bool {
         for x in (0..anim.width).step_by(STEP) {
             let dst = dst_ln.wrapping_offset(x as isize);
             let anim_at = anim_ln.wrapping_offset(x as isize);
-            // SAFETY: The contract of `bpp32_anim`: a row starts at a multiple of 16 bytes, and
-            // it has a multiple of 16 bytes.
-            let data = unsafe { _mm_load_si128(anim_at.cast::<__m128i>()) };
+            // SAFETY: The contract of `bpp32_anim`: a row has a multiple of 16 bytes.
+            let data = unsafe { anim_at.cast::<__m128i>().read_unaligned() };
 
             // low bytes only, shifted into high positions
             let colour_data = _mm_and_si128(data, colour_mask);
