@@ -948,6 +948,7 @@ pub(crate) struct CmdBuildIndustry {
     pub(crate) seed: u32,
 }
 command_args!(CMD_BUILD_INDUSTRY: CmdBuildIndustry { tile, it, first_layout, fund, seed });
+
 impl PostedCommand for CmdBuildIndustry {
     #[expect(
         unsafe_code,
@@ -959,6 +960,7 @@ impl PostedCommand for CmdBuildIndustry {
         unsafe { cmd_build_industry(out.0.cast(), flags, *self, &context) };
     }
 }
+
 /// `CmdBuildIndustry`: build/fund an industry. The result in `out` holds the cost of this
 /// operation or an error.
 ///

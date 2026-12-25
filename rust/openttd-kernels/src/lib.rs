@@ -422,6 +422,7 @@ mod test_kit;
 mod test_tables;
 mod texteff;
 mod tgp;
+mod thread;
 mod tile_cmd;
 mod tile_loop;
 mod tile_map;

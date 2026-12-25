@@ -88,6 +88,7 @@ struct OpenTTDSharedServices {
 	void (*sound_entries_relocate)(SoundEntry *, SoundEntry *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(sound_entries_relocate);
 	const OpenTTDSpriteGroupServices *(*sprite_groups)() noexcept OPENTTD_SERVICE_DEFAULT(sprite_groups);
 	/* Native library operations. */
+	void (*init_thread)(OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(init_thread); ///< SetCurrentThreadName(name), then CrashLog::InitThread(), on the new thread.
 	size_t (*kdtree_partition)(OpenTTDKdtreeKey *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(kdtree_partition);
 	NetworkClientInfo *(*network_client_info)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(network_client_info);
 	const uint8_t *(*string_data)(const void *, size_t *) noexcept OPENTTD_SERVICE_DEFAULT(string_data);

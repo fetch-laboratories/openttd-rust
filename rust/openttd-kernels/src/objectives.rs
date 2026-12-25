@@ -129,6 +129,7 @@ crate::abi::shared_records! {
 command_args!(CMD_GOAL_QUESTION: for<'a> CmdGoalQuestion<EncodedStr<'a>> {
     uniqueid, target, is_client, button_mask, r#type, text,
 });
+
 impl PostedCommand for CmdGoalQuestion<EncodedStr<'_>> {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let cmd = CmdGoalQuestion {
@@ -150,6 +151,7 @@ impl PostedCommand for CmdGoalQuestion<EncodedStr<'_>> {
 command_args!(CMD_CREATE_STORY_PAGE_ELEMENT: for<'a> CmdCreateStoryPageElement<EncodedStr<'a>> {
     tile, page_id, r#type, reference, text,
 } -> (StoryPageElementID,));
+
 impl PostedCommand for CmdCreateStoryPageElement<EncodedStr<'_>> {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let cmd = CmdCreateStoryPageElement {
@@ -169,6 +171,7 @@ impl PostedCommand for CmdCreateStoryPageElement<EncodedStr<'_>> {
 command_args!(CMD_CREATE_LEAGUE_TABLE_ELEMENT: for<'a> CmdCreateLeagueTableElement<EncodedStr<'a>> {
     table, rating, company, text, score, link_type, link_target,
 } -> (LeagueTableElementID,));
+
 impl PostedCommand for CmdCreateLeagueTableElement<EncodedStr<'_>> {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let cmd = CmdCreateLeagueTableElement {
@@ -297,6 +300,7 @@ pub(crate) struct CmdCreateGoal<T = ByteSpan> {
 command_args!(CMD_CREATE_GOAL: for<'a> CmdCreateGoal<EncodedStr<'a>> {
     company, r#type, dest, text,
 } -> (GoalID,));
+
 impl PostedCommand for CmdCreateGoal<EncodedStr<'_>> {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let cmd = CmdCreateGoal {
@@ -374,6 +378,7 @@ pub(crate) struct CmdRemoveGoal {
 }
 
 command_args!(CMD_REMOVE_GOAL: CmdRemoveGoal { goal });
+
 impl PostedCommand for CmdRemoveGoal {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         out.succeed_if(cmd_remove_goal(flags, *self));
@@ -420,6 +425,7 @@ pub(crate) struct CmdSetGoalDestination {
 }
 
 command_args!(CMD_SET_GOAL_DESTINATION: CmdSetGoalDestination { goal, r#type, dest });
+
 impl PostedCommand for CmdSetGoalDestination {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         out.succeed_if(cmd_set_goal_destination(
@@ -465,6 +471,7 @@ pub(crate) struct CmdSetGoalText<T = ByteSpan> {
 }
 
 command_args!(CMD_SET_GOAL_TEXT: for<'a> CmdSetGoalText<EncodedStr<'a>> { goal, text });
+
 impl PostedCommand for CmdSetGoalText<EncodedStr<'_>> {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let cmd = CmdSetGoalText {
@@ -507,6 +514,7 @@ pub(crate) struct CmdSetGoalProgress<T = ByteSpan> {
 }
 
 command_args!(CMD_SET_GOAL_PROGRESS: for<'a> CmdSetGoalProgress<EncodedStr<'a>> { goal, text });
+
 impl PostedCommand for CmdSetGoalProgress<EncodedStr<'_>> {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let cmd = CmdSetGoalProgress {
@@ -546,6 +554,7 @@ pub(crate) struct CmdSetGoalCompleted {
 }
 
 command_args!(CMD_SET_GOAL_COMPLETED: CmdSetGoalCompleted { goal, completed });
+
 impl PostedCommand for CmdSetGoalCompleted {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         out.succeed_if(cmd_set_goal_completed(flags, *self));
@@ -658,6 +667,7 @@ pub(crate) struct CmdGoalQuestionAnswer {
 }
 
 command_args!(CMD_GOAL_QUESTION_ANSWER: CmdGoalQuestionAnswer { uniqueid, button });
+
 impl PostedCommand for CmdGoalQuestionAnswer {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         out.succeed_if(cmd_goal_question_answer(
@@ -842,6 +852,7 @@ pub(crate) struct CmdCreateStoryPage<T = ByteSpan> {
 command_args!(CMD_CREATE_STORY_PAGE: for<'a> CmdCreateStoryPage<EncodedStr<'a>> {
     company, text,
 } -> (StoryPageID,));
+
 impl PostedCommand for CmdCreateStoryPage<EncodedStr<'_>> {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let cmd = CmdCreateStoryPage {
@@ -990,6 +1001,7 @@ pub(crate) struct CmdUpdateStoryPageElement<T = ByteSpan> {
 command_args!(CMD_UPDATE_STORY_PAGE_ELEMENT: for<'a> CmdUpdateStoryPageElement<EncodedStr<'a>> {
     tile, page_element_id, reference, text,
 });
+
 impl PostedCommand for CmdUpdateStoryPageElement<EncodedStr<'_>> {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let cmd = CmdUpdateStoryPageElement {
@@ -1056,6 +1068,7 @@ pub(crate) struct CmdSetStoryPageTitle<T = ByteSpan> {
 command_args!(CMD_SET_STORY_PAGE_TITLE: for<'a> CmdSetStoryPageTitle<EncodedStr<'a>> {
     page_id, text,
 });
+
 impl PostedCommand for CmdSetStoryPageTitle<EncodedStr<'_>> {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let cmd = CmdSetStoryPageTitle {
@@ -1099,6 +1112,7 @@ pub(crate) struct CmdSetStoryPageDate {
 }
 
 command_args!(CMD_SET_STORY_PAGE_DATE: CmdSetStoryPageDate { page_id, date });
+
 impl PostedCommand for CmdSetStoryPageDate {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         out.succeed_if(cmd_set_story_page_date(flags, *self));
@@ -1136,6 +1150,7 @@ pub(crate) struct CmdShowStoryPage {
 }
 
 command_args!(CMD_SHOW_STORY_PAGE: CmdShowStoryPage { page_id });
+
 impl PostedCommand for CmdShowStoryPage {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         out.succeed_if(cmd_show_story_page(
@@ -1181,6 +1196,7 @@ pub(crate) struct CmdRemoveStoryPage {
 }
 
 command_args!(CMD_REMOVE_STORY_PAGE: CmdRemoveStoryPage { page_id });
+
 impl PostedCommand for CmdRemoveStoryPage {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         out.succeed_if(cmd_remove_story_page(flags, *self));
@@ -1223,6 +1239,7 @@ pub(crate) struct CmdRemoveStoryPageElement {
 }
 
 command_args!(CMD_REMOVE_STORY_PAGE_ELEMENT: CmdRemoveStoryPageElement { page_element_id });
+
 impl PostedCommand for CmdRemoveStoryPageElement {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         out.succeed_if(cmd_remove_story_page_element(flags, *self));
@@ -1269,6 +1286,7 @@ pub(crate) struct CmdStoryPageButton {
 }
 
 command_args!(CMD_STORY_PAGE_BUTTON: CmdStoryPageButton { tile, page_element_id, reference });
+
 impl PostedCommand for CmdStoryPageButton {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         out.succeed_if(cmd_story_page_button(
@@ -1374,6 +1392,7 @@ pub(crate) struct CmdCreateLeagueTable<T = ByteSpan> {
 command_args!(CMD_CREATE_LEAGUE_TABLE: for<'a> CmdCreateLeagueTable<EncodedStr<'a>> {
     title, header, footer,
 } -> (LeagueTableID,));
+
 impl PostedCommand for CmdCreateLeagueTable<EncodedStr<'_>> {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let cmd = CmdCreateLeagueTable {
@@ -1501,6 +1520,7 @@ command_args!(CMD_UPDATE_LEAGUE_TABLE_ELEMENT_DATA:
     for<'a> CmdUpdateLeagueTableElementData<EncodedStr<'a>> {
     element, company, text, link_type, link_target,
 });
+
 impl PostedCommand for CmdUpdateLeagueTableElementData<EncodedStr<'_>> {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let cmd = CmdUpdateLeagueTableElementData {
@@ -1577,6 +1597,7 @@ command_args!(CMD_UPDATE_LEAGUE_TABLE_ELEMENT_SCORE:
     for<'a> CmdUpdateLeagueTableElementScore<EncodedStr<'a>> {
     element, rating, score,
 });
+
 impl PostedCommand for CmdUpdateLeagueTableElementScore<EncodedStr<'_>> {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let cmd = CmdUpdateLeagueTableElementScore {
@@ -1626,6 +1647,7 @@ pub(crate) struct CmdRemoveLeagueTableElement {
 }
 
 command_args!(CMD_REMOVE_LEAGUE_TABLE_ELEMENT: CmdRemoveLeagueTableElement { element });
+
 impl PostedCommand for CmdRemoveLeagueTableElement {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         out.succeed_if(cmd_remove_league_table_element(flags, *self));

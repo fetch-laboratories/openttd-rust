@@ -109,6 +109,7 @@ pub(crate) struct CmdRenameVehicle<T = ByteSpan> {
 }
 
 command_args!(CMD_RENAME_VEHICLE: for<'a> CmdRenameVehicle<&'a [u8]> { veh_id, text });
+
 impl PostedCommand for CmdRenameVehicle<&[u8]> {
     #[expect(
         unsafe_code,
@@ -193,6 +194,7 @@ pub(crate) struct CmdChangeServiceInt {
 command_args!(CMD_CHANGE_SERVICE_INT: CmdChangeServiceInt {
     veh_id, serv_int, is_custom, is_percent,
 });
+
 impl PostedCommand for CmdChangeServiceInt {
     #[expect(
         unsafe_code,
@@ -205,6 +207,7 @@ impl PostedCommand for CmdChangeServiceInt {
         };
     }
 }
+
 /// `CmdChangeServiceInt`: change the service interval of a vehicle.
 ///
 /// # Safety
@@ -579,6 +582,7 @@ pub(crate) struct CmdSellVehicle {
 command_args!(CMD_SELL_VEHICLE: CmdSellVehicle {
     v_id, sell_chain, backup_order, client_id,
 }, location);
+
 impl PostedCommand for CmdSellVehicle {
     #[expect(
         unsafe_code,
@@ -672,6 +676,7 @@ pub(crate) struct CmdStartStopVehicle {
 command_args!(CMD_START_STOP_VEHICLE: CmdStartStopVehicle {
     veh_id, evaluate_startstop_cb,
 }, location);
+
 impl PostedCommand for CmdStartStopVehicle {
     #[expect(
         unsafe_code,

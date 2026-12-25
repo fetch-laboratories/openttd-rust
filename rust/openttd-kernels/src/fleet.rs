@@ -542,6 +542,7 @@ pub(crate) struct CmdCreateGroup {
 }
 
 command_args!(CMD_CREATE_GROUP: CmdCreateGroup { vt, parent_group } -> (GroupID,));
+
 impl PostedCommand for CmdCreateGroup {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         (cmd_create_group(
@@ -641,6 +642,7 @@ pub(crate) struct CmdDeleteGroup {
 }
 
 command_args!(CMD_DELETE_GROUP: CmdDeleteGroup { group_id });
+
 impl PostedCommand for CmdDeleteGroup {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_delete_group(crate::command_post::groups(), out, flags, *self);
@@ -755,6 +757,7 @@ pub(crate) struct CmdAlterGroup<'a> {
 }
 
 command_args!(CMD_ALTER_GROUP: for<'a> CmdAlterGroup<'a> { mode, group_id, parent_id, text });
+
 impl PostedCommand for CmdAlterGroup<'_> {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_alter_group(crate::command_post::groups(), out, flags, *self);
@@ -937,6 +940,7 @@ pub(crate) struct CmdAddVehicleGroup {
 command_args!(CMD_ADD_VEHICLE_GROUP: CmdAddVehicleGroup {
     group_id, veh_id, add_shared, vli,
 } -> (GroupID,));
+
 impl PostedCommand for CmdAddVehicleGroup {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         (cmd_add_vehicle_group(
@@ -1071,6 +1075,7 @@ pub(crate) struct CmdAddSharedVehicleGroup {
 }
 
 command_args!(CMD_ADD_SHARED_VEHICLE_GROUP: CmdAddSharedVehicleGroup { id_g, r#type });
+
 impl PostedCommand for CmdAddSharedVehicleGroup {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_add_shared_vehicle_group(crate::command_post::groups(), out, flags, *self);
@@ -1141,6 +1146,7 @@ pub(crate) struct CmdRemoveAllVehiclesGroup {
 }
 
 command_args!(CMD_REMOVE_ALL_VEHICLES_GROUP: CmdRemoveAllVehiclesGroup { group_id });
+
 impl PostedCommand for CmdRemoveAllVehiclesGroup {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_remove_all_vehicles_group(crate::command_post::groups(), out, flags, *self);
@@ -1211,6 +1217,7 @@ pub(crate) struct CmdSetGroupLivery {
 }
 
 command_args!(CMD_SET_GROUP_LIVERY: CmdSetGroupLivery { group_id, primary, colour });
+
 impl PostedCommand for CmdSetGroupLivery {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_set_group_livery(crate::command_post::groups(), out, flags, *self);
@@ -1303,6 +1310,7 @@ pub(crate) struct CmdSetGroupFlag {
 }
 
 command_args!(CMD_SET_GROUP_FLAG: CmdSetGroupFlag { group_id, flag, value, recursive });
+
 impl PostedCommand for CmdSetGroupFlag {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_set_group_flag(out, flags, *self);

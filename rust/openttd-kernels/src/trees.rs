@@ -156,6 +156,7 @@ crate::abi::shared_records! {
 }
 
 command_args!(CMD_PLANT_TREE: CmdPlantTree { tile, start_tile, tree_to_plant, diagonal });
+
 impl PostedCommand for CmdPlantTree {
     #[expect(unsafe_code, reason = "the process-lifetime tables")]
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {

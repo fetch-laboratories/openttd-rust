@@ -1996,6 +1996,7 @@ pub(crate) struct CmdCompanyAllowListCtrl<T = ByteSpan> {
 command_args!(CMD_COMPANY_ALLOW_LIST_CTRL: for<'a> CmdCompanyAllowListCtrl<&'a [u8]> {
     action, public_key,
 });
+
 impl PostedCommand for CmdCompanyAllowListCtrl<&[u8]> {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_company_allow_list_ctrl(
@@ -2110,6 +2111,7 @@ pub(crate) struct CmdGiveMoney {
 }
 
 command_args!(CMD_GIVE_MONEY: CmdGiveMoney { money, dest_company });
+
 impl PostedCommand for CmdGiveMoney {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_give_money(crate::command_post::company(), out, flags, *self);
@@ -3654,6 +3656,7 @@ pub(crate) struct CmdBuyCompany {
 }
 
 command_args!(CMD_BUY_COMPANY: CmdBuyCompany { target_company, hostile_takeover });
+
 impl PostedCommand for CmdBuyCompany {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         crate::tile_owner::with_context(out.1, |ownership| {
@@ -3781,6 +3784,7 @@ pub(crate) struct CmdIncreaseLoan {
 }
 
 command_args!(CMD_INCREASE_LOAN: CmdIncreaseLoan { cmd, amount });
+
 impl PostedCommand for CmdIncreaseLoan {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_increase_loan(crate::command_post::company(), out, flags, *self);
@@ -3799,6 +3803,7 @@ pub(crate) struct CmdDecreaseLoan {
 }
 
 command_args!(CMD_DECREASE_LOAN: CmdDecreaseLoan { cmd, amount });
+
 impl PostedCommand for CmdDecreaseLoan {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_decrease_loan(crate::command_post::company(), out, flags, *self);
@@ -4003,6 +4008,7 @@ pub(crate) struct CmdSetCompanyMaxLoan {
 }
 
 command_args!(CMD_SET_COMPANY_MAX_LOAN: CmdSetCompanyMaxLoan { company, amount });
+
 impl PostedCommand for CmdSetCompanyMaxLoan {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_set_company_max_loan(crate::command_post::company(), out, flags, *self);
@@ -4092,6 +4098,7 @@ pub(crate) struct CmdChangeBankBalance {
 command_args!(CMD_CHANGE_BANK_BALANCE: CmdChangeBankBalance {
     tile, delta, company, expenses_type,
 });
+
 impl PostedCommand for CmdChangeBankBalance {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_change_bank_balance(crate::command_post::company(), out, flags, *self);

@@ -5,10 +5,9 @@
 #include "newgrf_loading_ffi.h"
 #include "../gfx_type.h"
 struct OpenTTDObjectServices;
-struct OpenTTDHouseDefinitionServices;
+struct OpenTTDHouseResolverServices;
 struct OpenTTDStationDefinitionServices;
 struct OpenTTDEngineLoadingServices;
-struct OpenTTDIndustryDefinitionServices;
 struct OpenTTDTypeRegistryServices;
 struct OpenTTDGenericServices;
 struct OpenTTDEngineServices;
@@ -18,8 +17,7 @@ struct OpenTTDGrfLoadingServices {
 	const OpenTTDEngineServices *engines;
 	const OpenTTDCompanyFinanceServices *finance;
 	const OpenTTDGenericServices *generic;
-	const OpenTTDHouseDefinitionServices *houses;
-	const OpenTTDIndustryDefinitionServices *industry;
+	const OpenTTDHouseResolverServices *houses;
 	const OpenTTDObjectServices *objects;
 	const OpenTTDStationDefinitionServices *stations;
 	const OpenTTDTypeRegistryServices *types;

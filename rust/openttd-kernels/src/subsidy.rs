@@ -757,6 +757,7 @@ pub(crate) struct CmdCreateSubsidy {
     pub(crate) dst: Source,
 }
 command_args!(CMD_CREATE_SUBSIDY: CmdCreateSubsidy { cargo_type, src, dst });
+
 impl PostedCommand for CmdCreateSubsidy {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         out.succeed_if(crate::command_post::subsidies().cmd_create_subsidy(flags, *self));

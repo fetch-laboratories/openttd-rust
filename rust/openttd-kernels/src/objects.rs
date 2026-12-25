@@ -20,8 +20,7 @@
 //! and stores through an address at the original's point and holds no reference across a
 //! call, and no address is used after the deletion of its object.
 use crate::cargo_type::{CargoArray, CargoLabel, CargoType, CargoTypes};
-use crate::command::PostedCommand;
-use crate::command::with_costs;
+use crate::command::{PostedCommand, with_costs};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::{CompanyInfrastructure, get_company_recolour_offset};
 use crate::company_func::{current_company, set_current_company};
@@ -872,6 +871,7 @@ fn landscape_clear(c: Ctx<'_>, out: Cost<'_>, flags: DoCommandFlags, tile: TileI
 command_args!(CMD_BUILD_OBJECT_AREA: CmdBuildObjectArea {
     tile, start_tile, r#type, view, diagonal,
 });
+
 impl PostedCommand for CmdBuildObjectArea {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         with_costs(out.1, |[ret, tmp, aux, last]| {
@@ -888,6 +888,7 @@ impl PostedCommand for CmdBuildObjectArea {
 }
 
 command_args!(CMD_BUILD_OBJECT: CmdBuildObject { tile, r#type, view });
+
 impl PostedCommand for CmdBuildObject {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         with_costs(out.1, |[tmp, aux]| {

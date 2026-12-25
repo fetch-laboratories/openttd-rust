@@ -2,8 +2,7 @@
 //! Common build transaction, including speculative construction and RNG rollback.
 use super::{construct, mass, rail, refit};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
-use crate::command::PostedCommand;
-use crate::command::with_costs;
+use crate::command::{PostedCommand, with_costs};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_func::current_company;
 use crate::economy_type::ExpensesType;
@@ -67,6 +66,7 @@ pub(crate) struct CmdBuildVehicle {
 command_args!(CMD_BUILD_VEHICLE: CmdBuildVehicle {
     tile, eid, use_free_vehicles, cargo, client_id,
 } -> (crate::vehicle_type::VehicleID, u32, u16, crate::cargo_type::CargoArray));
+
 impl PostedCommand for CmdBuildVehicle {
     #[expect(
         unsafe_code,

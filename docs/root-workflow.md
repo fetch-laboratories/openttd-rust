@@ -37,7 +37,7 @@ Queue nothing until lifted. Confirmed regressions also trigger [automatic rollba
 | Every 5th merge | Routine agent; root decides | Report `python3 tools/ci.py cadence` and run housekeeping. A failed push `Quick validation` [stops merges](#merge-stops). |
 | Every 10th merge | Routine agent; root decides | `gh workflow run ci-build.yml --ref rust-migration`; `red` [stops merges](#merge-stops). |
 | Every 12th merge | Root | Stocktake: `port-metrics.py --whole-fork`, `retrospective.py stocktake START END`, `found-by PR...`, pace/running hr (`git log --all --format=%at`), background tip profile ([speed](speed.md#instruction-projections); half the scenarios per job, to stay under the 2-hour limit), `docs/skills/steer/issues.py` last line verbatim (claim exclusions re-checked only if read), `code-standards-inventory.py` totals, next [tools batch](planning.md#selection). |
-| Phase-2 exit | Root | All-member deep check ([deep checks](deep-checks.md#policy)) |
+| Phase-2 exit | Root | Memory check of #1533 ([deep checks](deep-checks.md#policy)) |
 
 ## CI administration
 

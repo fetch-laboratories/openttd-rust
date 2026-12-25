@@ -646,6 +646,7 @@ pub(crate) struct CmdFoundTown<T = ByteSpan> {
 command_args!(CMD_FOUND_TOWN: for<'a> CmdFoundTown<&'a [u8]> {
     tile, size, city, layout, random_location, townnameparts, text,
 } -> (i64, TownID));
+
 impl PostedCommand for CmdFoundTown<&[u8]> {
     #[expect(
         unsafe_code,
@@ -671,6 +672,7 @@ impl PostedCommand for CmdFoundTown<&[u8]> {
         })
     }
 }
+
 /// `CmdFoundTown`: create a new town. Returns the missing money, and the ID of the new town,
 /// `TownID::Invalid` where the command makes none.
 /// # Safety
@@ -1040,6 +1042,7 @@ pub(crate) struct CmdRenameTown<T = ByteSpan> {
     pub text: T,
 }
 command_args!(CMD_RENAME_TOWN: for<'a> CmdRenameTown<&'a [u8]> { town_id, text });
+
 impl PostedCommand for CmdRenameTown<&[u8]> {
     #[expect(
         unsafe_code,
@@ -1054,6 +1057,7 @@ impl PostedCommand for CmdRenameTown<&[u8]> {
         unsafe { cmd_rename_town(crate::command_post::town_founding(), out.0, flags, cmd) };
     }
 }
+
 /// `CmdRenameTown`: rename a town (server-only).
 /// # Safety
 /// Live tables, result storage and text bytes for the call.

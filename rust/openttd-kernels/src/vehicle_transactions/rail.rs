@@ -1005,6 +1005,7 @@ pub(crate) struct CmdMoveRailVehicle {
 command_args!(CMD_MOVE_RAIL_VEHICLE: CmdMoveRailVehicle {
     src_veh, dest_veh, move_chain,
 }, location);
+
 impl PostedCommand for CmdMoveRailVehicle {
     #[expect(
         unsafe_code,

@@ -385,6 +385,7 @@ pub(crate) struct CmdSetCompanyManagerFace {
 }
 
 command_args!(CMD_SET_COMPANY_MANAGER_FACE: CmdSetCompanyManagerFace { style, bits });
+
 impl PostedCommand for CmdSetCompanyManagerFace {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_set_company_manager_face(crate::command_post::identity(), out, flags, *self);
@@ -432,6 +433,7 @@ pub(crate) struct CmdSetCompanyColour {
 }
 
 command_args!(CMD_SET_COMPANY_COLOUR: CmdSetCompanyColour { scheme, primary, colour });
+
 impl PostedCommand for CmdSetCompanyColour {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_set_company_colour(crate::command_post::identity(), out, flags, *self);
@@ -597,6 +599,7 @@ pub(crate) struct CmdRenameCompany<'a> {
 }
 
 command_args!(CMD_RENAME_COMPANY: for<'a> CmdRenameCompany<'a> { text });
+
 impl PostedCommand for CmdRenameCompany<'_> {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_rename_company(crate::command_post::identity(), out, flags, *self);
@@ -659,6 +662,7 @@ pub(crate) struct CmdRenamePresident<'a> {
 }
 
 command_args!(CMD_RENAME_PRESIDENT: for<'a> CmdRenamePresident<'a> { text });
+
 impl PostedCommand for CmdRenamePresident<'_> {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_rename_president(crate::command_post::identity(), out, flags, *self);

@@ -2,7 +2,6 @@
 /** @file engine_capabilities_services.hpp Native specs, pooled TEMP shell lifetime and shared services only. */
 #include "engine_services.h"
 #include "engine_loading_ffi.h"
-#include "services_cargo.h"
 const OpenTTDEngineCapabilitiesServices &GetRustEngineCapabilitiesServices() noexcept
 {
 	static const OpenTTDEngineCapabilitiesServices services{

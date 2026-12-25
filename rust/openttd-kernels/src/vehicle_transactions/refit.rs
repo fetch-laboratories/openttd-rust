@@ -4,8 +4,7 @@
 #![allow(clippy::too_many_lines, clippy::many_single_char_names)]
 use super::{CommonServices, vehicle_set};
 use crate::cargo_type::CargoType;
-use crate::command::PostedCommand;
-use crate::command::with_costs;
+use crate::command::{PostedCommand, with_costs};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::economy_func::get_price;
 use crate::economy_type::{ExpensesType, Price};
@@ -426,6 +425,7 @@ pub(crate) struct CmdRefitVehicle {
 command_args!(CMD_REFIT_VEHICLE: CmdRefitVehicle {
     veh_id, new_cargo_type, new_subtype, auto_refit, only_this, num_vehicles,
 }, location -> (u32, u16, crate::cargo_type::CargoArray));
+
 impl PostedCommand for CmdRefitVehicle {
     #[expect(
         unsafe_code,

@@ -19,8 +19,7 @@ use crate::bridge::{
 };
 use crate::bridge_map::MakeRoadBridgeRamp;
 use crate::bridge_type::{BridgePieces, BridgeType};
-use crate::command::PostedCommand;
-use crate::command::with_costs;
+use crate::command::{PostedCommand, with_costs};
 use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::{CompanyRef, price};
@@ -125,6 +124,7 @@ pub(crate) struct CmdBuildBridge {
 command_args!(CMD_BUILD_BRIDGE: CmdBuildBridge {
     tile_end, tile_start, transport_type, bridge_type, road_rail_type,
 });
+
 impl PostedCommand for CmdBuildBridge {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         Ctx::of_tables().build_bridge(out, flags, *self);
@@ -143,6 +143,7 @@ pub(crate) struct CmdBuildTunnel {
 }
 
 command_args!(CMD_BUILD_TUNNEL: CmdBuildTunnel { start_tile, transport_type, road_rail_type });
+
 impl PostedCommand for CmdBuildTunnel {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         Ctx::of_tables().build_tunnel(out, flags, *self);

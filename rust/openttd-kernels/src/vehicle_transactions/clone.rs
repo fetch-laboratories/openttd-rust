@@ -2,8 +2,7 @@
 //! Whole clone assembly, including partial construction and order/cash rollback.
 use super::{build, refit};
 use crate::cargo_type::CargoType;
-use crate::command::PostedCommand;
-use crate::command::with_costs;
+use crate::command::{PostedCommand, with_costs};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::economy_type::ExpensesType;
 use crate::endian_buffer::command_args;
@@ -127,6 +126,7 @@ pub(crate) struct CmdCloneVehicle {
 }
 
 command_args!(CMD_CLONE_VEHICLE: CmdCloneVehicle { tile, veh_id, share_orders } -> (VehicleID,));
+
 impl PostedCommand for CmdCloneVehicle {
     #[expect(
         unsafe_code,

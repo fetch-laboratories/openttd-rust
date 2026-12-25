@@ -38,6 +38,7 @@ pub(crate) struct CmdRenameDepot<T = ByteSpan> {
 }
 
 command_args!(CMD_RENAME_DEPOT: for<'a> CmdRenameDepot<&'a [u8]> { depot_id, text });
+
 impl PostedCommand for CmdRenameDepot<&[u8]> {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_rename_depot(

@@ -46,7 +46,6 @@
 #include "rust/services_road.h"
 #include "rust/company_services.h"
 #include "rust/environment_services.h"
-#include "rust/services_cargo.h"
 #include "rust/services_newgrf.h"
 #include "rust/services_station.h"
 #include "rust/services_landscape.h"

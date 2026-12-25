@@ -3589,6 +3589,7 @@ pub(crate) struct CmdTurnRoadVeh {
 }
 
 command_args!(CMD_TURN_ROADVEH: CmdTurnRoadVeh { veh_id }, location);
+
 impl PostedCommand for CmdTurnRoadVeh {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let entry = entry!(std::ptr::from_ref(

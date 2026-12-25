@@ -45,7 +45,6 @@ template <typename Handle> inline void RustVehicleUpdateDelta(Handle handle) noe
 void RustVehicleDestroy(OpenTTDVehicle *v) noexcept;
 void RustVehicleRemoveFromViewportHash(OpenTTDVehicle *record) noexcept;
 inline void RustVehiclePlayLeaveSound(OpenTTDVehicle *v) noexcept { VehicleOf(v)->PlayLeaveStationSound(); }
-inline void RustVehicleHideFilling(OpenTTDVehicle *v) noexcept { HideFillingPercent(&v->fill_percent_te_id); }
 inline void RustVehicleShowNewGRFError(EngineID engine, StringID first, StringID second, GRFBug bug, bool critical) noexcept { ShowNewGrfVehicleError(engine, first, second, bug, critical); }
 
 /** Shared native field definitions, also used by bundled observations. */

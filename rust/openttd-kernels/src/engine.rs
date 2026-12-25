@@ -900,6 +900,7 @@ pub(crate) struct CmdSetVehicleVisibility {
 }
 
 command_args!(CMD_SET_VEHICLE_VISIBILITY: CmdSetVehicleVisibility { engine_id, hide });
+
 impl PostedCommand for CmdSetVehicleVisibility {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         hit(ENGINE_ENTRIES);
@@ -941,6 +942,7 @@ pub(crate) struct CmdWantEnginePreview {
 }
 
 command_args!(CMD_WANT_ENGINE_PREVIEW: CmdWantEnginePreview { engine_id });
+
 impl PostedCommand for CmdWantEnginePreview {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         hit(ENGINE_ENTRIES);
@@ -982,6 +984,7 @@ pub(crate) struct CmdEngineCtrl {
 }
 
 command_args!(CMD_ENGINE_CTRL: CmdEngineCtrl { engine_id, company_id, allow });
+
 impl PostedCommand for CmdEngineCtrl {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         hit(ENGINE_ENTRIES);
@@ -1215,6 +1218,7 @@ pub(crate) struct CmdRenameEngine<'a> {
 }
 
 command_args!(CMD_RENAME_ENGINE: for<'a> CmdRenameEngine<'a> { engine_id, text });
+
 impl PostedCommand for CmdRenameEngine<'_> {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         hit(ENGINE_ENTRIES);

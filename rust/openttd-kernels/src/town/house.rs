@@ -147,6 +147,7 @@ pub(crate) struct CmdPlaceHouse {
 }
 
 command_args!(CMD_PLACE_HOUSE: CmdPlaceHouse { tile, house, is_protected, replace });
+
 impl PostedCommand for CmdPlaceHouse {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let house = house(

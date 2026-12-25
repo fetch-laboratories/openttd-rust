@@ -248,6 +248,12 @@ def airport_tables(lines: Sequence[str]) -> list[str]:
     return [row for name in names for row in section(name, s[name])]
 
 
+def industry_house_tables(lines: Sequence[str]) -> list[str]:
+    s = streams(lines)
+    names = ("industry", "layout", "tile", "house")
+    return [row for name in names for row in section(name, s[name])]
+
+
 def type_tables(lines: Sequence[str]) -> list[str]:
     s = streams(lines)
     return [row for name in ("rail", "road") for row in section(name, s[name])]
@@ -491,6 +497,21 @@ RECIPE: dict[str, Recipe] = {
                 "\n/**\n * Get the finite state machine",
             ),
         ),
+        # The original's strgen wrote table/strings.h into the reference build. The headers'
+        # unused inline functions name globals that no source here defines.
+        flags=(
+            "-DUNIX",
+            "-DFMT_HEADER_ONLY",
+            "-ffunction-sections",
+            "-Wl,--gc-sections",
+            "-I",
+            str(probe.migration.REFERENCE_BUILD / "generated"),
+        ),
+    ),
+    "industry_house_tables": Recipe(
+        oracle="table/build_industry-oracle.txt",
+        fixture=None,
+        convert=industry_house_tables,
         # The original's strgen wrote table/strings.h into the reference build. The headers'
         # unused inline functions name globals that no source here defines.
         flags=(

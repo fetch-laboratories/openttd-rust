@@ -478,6 +478,7 @@ pub(crate) struct CmdPause {
 }
 
 command_args!(CMD_PAUSE: CmdPause { mode, pause });
+
 impl PostedCommand for CmdPause {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         out.succeed_if(cmd_pause(

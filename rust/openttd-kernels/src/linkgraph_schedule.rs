@@ -3,99 +3,45 @@
 //! for cargo distribution.
 //!
 //! Safety contract: every entry but the worker's holds the game-state mutex, which serializes
-//! the two queues. A queue borrow ends before any call into C++, since `destroy_job` reenters
-//! `queue` and `dequeue`. The worker's entry, [`run`], touches only its own job, through the
-//! job's members, and immutable tables. The table's pointers name the process-lifetime tables
-//! and pool members C++ binds, and each queued pointer names a live record, except between the
-//! `LGRS` chunk's load and its pointer fixing, which read and write the queues in place
-//! ([`instance`]) and leave reference numbers in them meanwhile.
+//! the two queues. A queue borrow ends before any call outside this module. The worker's entry,
+//! [`run`], touches only its own job, through the job's members, and immutable tables. The
+//! table's pointers name the process-lifetime tables and pool members C++ binds, and each
+//! queued pointer names a live record, except between the `LGRS` chunk's load and its pointer
+//! fixing, which read and write the queues in place ([`instance`]) and leave reference numbers
+//! in them meanwhile.
 use crate::command::PostedCommand;
 use crate::framerate_type::{PerformanceElement, PerformanceMeasurer};
 use crate::game_state::GameState;
 use crate::linkgraph::{
-    job::{self, LinkGraphJob as Job},
+    job::{self, JOB_POOL, LinkGraphJob as Job},
     live::{self, LinkGraph as Graph},
 };
 use crate::openttd::PauseMode;
-use crate::pool::PoolDescriptor;
 use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::settings_game;
+use crate::thread::start_new_thread;
 use crate::timer_game_common::{economy_date, economy_date_fract};
 use crate::timer_game_economy::{EconomyDate, EconomyTime};
 use crate::witness;
 use std::{collections::VecDeque, mem::MaybeUninit};
 
-/// `LinkGraphSchedule::services`: what the scheduler reaches of C++.
-#[repr(C)]
-pub struct Services {
-    /// `delete next`, which implicitly joins the job's thread.
-    destroy_job: extern "C" fn(*mut Job),
-    /// The live link graphs' table.
-    graphs: *const live::Services,
-    /// `_link_graph_job_pool.descriptor`.
-    job_pool: *const *const PoolDescriptor,
-    /// `GetSaveLoadFromSettingTable(_linkgraph_settings, saveloads)` into a vector the leaf
-    /// builds on its first call and keeps: the span of the settings rows of `GetLinkGraphJobDesc`.
-    linkgraph_settings: extern "C" fn(*mut crate::saveload::descriptor::Table),
-    /// `new LinkGraphJob(*next)`.
-    new_job: extern "C" fn(*const Graph) -> *mut Job,
-    /// `new (LinkGraphJobID(index)) LinkGraphJob()`, for the loader, which has checked the
-    /// index against the pool's end and its slot first.
-    new_job_at: extern "C" fn(u16) -> *mut Job,
-    /// The shared table.
-    shared: &'static crate::services::Services,
-    /// `StartNewThread(&this->thread, "ottd:linkgraph", &LinkGraphSchedule::Run, this)`.
-    start_thread: extern "C" fn(*mut Job) -> bool,
-}
-impl std::fmt::Debug for Services {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Services").finish_non_exhaustive()
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// `LinkGraphSchedule::services`: what the scheduler reaches of C++.
+    "OpenTTDScheduleServices" ["linkgraph_schedule"] => pub struct Services {
+        /// The live link graphs' table.
+        pub(crate) graphs: *const live::Services = &crate::test_tables::LINK_GRAPHS,
+        /// `GetSaveLoadFromSettingTable(_linkgraph_settings, saveloads)` into a vector the leaf
+        /// builds on its first call and keeps: the span of the settings rows of
+        /// `GetLinkGraphJobDesc`. Growth record: retires with the settings tables' owner (#1321).
+        pub(crate) linkgraph_settings: extern "C" fn(*mut crate::saveload::descriptor::Table),
+        /// The station link table.
+        pub(crate) links: *const crate::station_service::Links = &crate::test_tables::STATION_LINKS,
+        /// The shared table.
+        pub(crate) shared: &'static crate::services::Services = &crate::test_tables::SHARED,
+        /// The station table.
+        pub(crate) stations: *const crate::station_service::World = &crate::test_tables::STATION_WORLD,
     }
-}
-/// Test-only table for `crate::test_tables`; its private fields keep it in this module.
-#[cfg(test)]
-pub(crate) const TEST_TABLE: Services = Services {
-    destroy_job: crate::test_tables::unreachable1,
-    graphs: std::ptr::null(),
-    job_pool: std::ptr::null(),
-    linkgraph_settings: crate::test_tables::unreachable1,
-    new_job: crate::test_tables::unreachable1,
-    new_job_at: crate::test_tables::unreachable1,
-    shared: &crate::test_tables::SHARED,
-    start_thread: crate::test_tables::unreachable1,
-};
-/// A test table over `graphs` and the job pool at `job_pool`, with the given leaves and the
-/// rest of [`TEST_TABLE`], for the tests outside this module.
-#[cfg(test)]
-pub(crate) fn test_table(
-    graphs: *const live::Services,
-    job_pool: *const *const PoolDescriptor,
-    linkgraph_settings: extern "C" fn(*mut crate::saveload::descriptor::Table),
-    new_job_at: extern "C" fn(u16) -> *mut Job,
-    start_thread: extern "C" fn(*mut Job) -> bool,
-) -> Services {
-    Services {
-        graphs,
-        job_pool,
-        linkgraph_settings,
-        new_job_at,
-        start_thread,
-        ..TEST_TABLE
-    }
-}
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDScheduleServices" ["linkgraph_schedule"] => Services {
-        destroy_job,
-        graphs,
-        job_pool,
-        linkgraph_settings,
-        new_job,
-        new_job_at,
-        shared,
-        start_thread,
-    };
-
 }
 impl Services {
     /// The live link graphs' table.
@@ -103,16 +49,6 @@ impl Services {
     pub(crate) fn graphs(&self) -> &live::Services {
         // SAFETY: The module's contract: C++ binds the process-lifetime table.
         unsafe { &*self.graphs }
-    }
-    /// The live link graph job pool.
-    #[expect(unsafe_code, reason = "the pool member C++ binds")]
-    pub(crate) fn job_pool(&self) -> job::Pool {
-        // SAFETY: The module's contract: the binding is the pool's stable descriptor member.
-        unsafe { job::Pool::from_descriptor(*self.job_pool) }
-    }
-    /// `new (LinkGraphJobID(index)) LinkGraphJob()`.
-    pub(crate) fn new_job_at(&self, index: crate::linkgraph_type::LinkGraphJobID) -> *mut Job {
-        (self.new_job_at)(index.base())
     }
     /// The settings rows of `GetLinkGraphJobDesc`, as the native settings table holds them.
     pub(crate) fn linkgraph_settings(&self) -> crate::saveload::descriptor::Table {
@@ -168,10 +104,32 @@ pub(crate) fn dequeue(lg: *mut Graph) {
     access(|q| q.schedule.retain(|&g| g != lg));
 }
 
+/// What a worker receives: its job, and the shared table, whose map it observes.
+struct Worker {
+    job: *mut Job,
+    shared: &'static crate::services::Services,
+}
+// SAFETY: The module's contract: between spawn and join the worker reaches its job as the job's
+// module allows, and the shared table is immutable.
+#[expect(unsafe_code, reason = "moves the worker's job to its thread")]
+unsafe impl Send for Worker {}
+impl Worker {
+    /// `LinkGraphSchedule::Run` of the worker's job.
+    fn run(self) {
+        run(self.shared, self.job);
+    }
+}
+
 /// `LinkGraphJob::SpawnThread`: spawn a thread if possible and run the link graph job in the
 /// thread. If that's not possible run the job right now in the current thread.
 fn spawn_thread(s: &Services, job: *mut Job) {
-    if !(s.start_thread)(job) {
+    let worker = Worker {
+        job,
+        shared: s.shared,
+    };
+    if let Some(thread) = start_new_thread(s.shared, "ottd:linkgraph", move || worker.run()) {
+        Job::set_thread(job, thread);
+    } else {
         /* Of course this will hang a bit.
          * On the other hand, if you want to play games which make this hang noticeably
          * on a platform without threads then you'll probably get other problems first.
@@ -179,31 +137,27 @@ fn spawn_thread(s: &Services, job: *mut Job) {
          * If someone comes and tells me that this hangs for them, I'll implement a
          * smaller grained "Step" method for all handlers and add some more ticks where
          * "Step" is called. No problem in principle. */
-        run(s, job);
+        run(s.shared, job);
     }
 }
 
-/// `LinkGraphSchedule::Run`'s entry on the worker: the native thread's start function and
-/// [`spawn_thread`]'s fallback. The handlers' abort test comes first, so that a job `Clear`
-/// aborted reads nothing more; then the worker observes the cargo's classes and the map's
-/// dimensions and runs the handlers over its job.
-#[allow(unsafe_code, reason = "runs the job's worker")]
-pub(crate) fn run(s: &Services, job: *mut Job) {
+/// `LinkGraphSchedule::Run`, on the worker or as [`spawn_thread`]'s fallback. The handlers'
+/// abort test comes first, so that a job `Clear` aborted reads nothing more; then the worker
+/// observes the cargo's classes and the map's dimensions and runs the handlers over its job.
+#[expect(unsafe_code, reason = "runs the job's worker")]
+fn run(shared: &crate::services::Services, job: *mut Job) {
     if Job::is_job_aborted(job) {
         return;
     }
     let cargo = Job::cargo(job);
     let classes = crate::cargotype::cargo_spec_get(cargo).classes();
-    let (map_max_x, map_max_y) = crate::map::worker_dimensions(s.shared);
+    let (map_max_x, map_max_y) = crate::map::worker_dimensions(shared);
     // SAFETY: The module's contract: `job` is live from its spawn to its join.
     unsafe { job::run(job, classes, map_max_x, map_max_y) };
 }
 
 /// `LinkGraphSchedule::SpawnNext`: start the next job in the schedule.
-#[expect(
-    unsafe_code,
-    reason = "reads queued live graphs and the pools C++ binds"
-)]
+#[expect(unsafe_code, reason = "reads queued live graphs and their pool")]
 fn spawn_next(s: &Services) {
     let Some(mut next) = access(|q| q.schedule.front().copied()) else {
         return;
@@ -223,9 +177,11 @@ fn spawn_next(s: &Services) {
     // SAFETY: As in `queue`.
     native_assert!(unsafe { s.graphs().pool().get((*next).index) } == next);
     access(|q| q.schedule.pop_front());
-    // SAFETY: The module's contract: the job pool's live descriptor.
-    if unsafe { s.job_pool().can_allocate(1) } {
-        let job = (s.new_job)(next);
+    if JOB_POOL.can_allocate(1) {
+        let job = JOB_POOL.allocate(s.shared, |index| {
+            // SAFETY: The module's contract: a live graph, which the constructor only copies.
+            Job::new(index, unsafe { &*next }, settings_game().linkgraph.get())
+        });
         spawn_thread(s, job);
         access(|q| q.running.push_back(job));
         witness::hit(witness::SCHEDULE_SPAWN);
@@ -244,6 +200,19 @@ fn is_join_with_unfinished_job_due() -> bool {
     Job::is_scheduled_to_be_joined(next) && !Job::is_job_completed(next)
 }
 
+/// `delete job`: `LinkGraphJob::~LinkGraphJob`, which joins the job's thread and applies its
+/// flows, then the release of its slot.
+#[expect(unsafe_code, reason = "joins, publishes and frees a live job")]
+fn delete_job(s: &Services, job: *mut Job) {
+    Job::join_thread(job);
+    // SAFETY: The module's contract: the station tables live for the process, and the joined
+    // job is live, off the queue and private to this thread until its deletion.
+    unsafe {
+        crate::cargo_flow::link_graph_job_destruct(&*s.links, &*s.stations, job);
+        JOB_POOL.delete(job);
+    }
+}
+
 /// `LinkGraphSchedule::JoinNext`: join the next finished job, if available.
 fn join_next(s: &Services) {
     let Some(next) = access(|q| q.running.front().copied()) else {
@@ -254,7 +223,7 @@ fn join_next(s: &Services) {
     }
     access(|q| q.running.pop_front());
     let id = Job::link_graph_index(next);
-    (s.destroy_job)(next); // implicitly joins the thread
+    delete_job(s, next); // implicitly joins the thread
     let lg = s.graphs().get(id);
     if !lg.is_null() {
         dequeue(lg); // Dequeue to avoid double-queueing recycled IDs.
@@ -291,7 +260,7 @@ fn clear() {
 /// `LinkGraphSchedule::ShiftDates`: shift all dates (join dates and edge annotations) of link
 /// graphs and link graph jobs by the number of days given. `interval` is the number of days
 /// to be added or subtracted.
-#[expect(unsafe_code, reason = "walks the live graph and job pools C++ binds")]
+#[expect(unsafe_code, reason = "walks the live graph pool C++ binds")]
 pub(crate) fn shift_dates(s: &Services, interval: EconomyDate) {
     // SAFETY: The module's contract: the live pool; shifting a graph's dates calls nothing
     // that grows or resets it.
@@ -299,8 +268,7 @@ pub(crate) fn shift_dates(s: &Services, interval: EconomyDate) {
         // SAFETY: As above; the pooled graph is live and nothing else borrows it.
         unsafe { &mut *lg }.shift_dates(interval);
     }
-    // SAFETY: As for the graphs; shifting a join date calls nothing.
-    for (_, _, lgj) in unsafe { s.job_pool().iter() } {
+    for lgj in JOB_POOL.iter() {
         Job::shift_join_date(lgj, interval);
     }
 }
@@ -389,12 +357,6 @@ pub(crate) fn on_tick_link_graph(s: &Services, company: &crate::company::Service
     }
 }
 
-/// [`run`] as the native thread's start function.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-extern "C" fn openttd_rust_schedule_run(s: &Services, job: *mut Job) {
-    run(s, job);
-}
 /// [`clear`] for `LinkGraphSchedule::Clear`.
 #[allow(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]

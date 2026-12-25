@@ -12,8 +12,7 @@ use super::{
     SignSearch, TileArea,
 };
 use crate::base_station_base::{self, StationRectMode, Waypoint, is_in_use};
-use crate::command::PostedCommand;
-use crate::command::with_costs;
+use crate::command::{PostedCommand, with_costs};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
 use crate::company_func::current_company;
@@ -69,6 +68,7 @@ pub(crate) struct CmdRenameWaypoint<T = ByteSpan> {
 }
 
 command_args!(CMD_RENAME_WAYPOINT: for<'a> CmdRenameWaypoint<&'a [u8]> { waypoint_id, text });
+
 impl PostedCommand for CmdRenameWaypoint<&[u8]> {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let c = Ctx::of_tables();
@@ -97,6 +97,7 @@ pub(crate) struct CmdMoveWaypointName {
 }
 
 command_args!(CMD_MOVE_WAYPOINT_NAME: CmdMoveWaypointName { waypoint_id, tile } -> (StationID,));
+
 impl PostedCommand for CmdMoveWaypointName {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let c = Ctx::of_tables();
@@ -110,6 +111,7 @@ impl PostedCommand for CmdMoveWaypointName {
         ),)
     }
 }
+
 /// `CmdBuildRailWaypoint`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdBuildRailWaypoint {
@@ -134,6 +136,7 @@ pub(crate) struct CmdBuildRailWaypoint {
 command_args!(CMD_BUILD_RAIL_WAYPOINT: CmdBuildRailWaypoint {
     start_tile, axis, width, height, spec_class, spec_index, station_to_join, adjacent,
 });
+
 impl PostedCommand for CmdBuildRailWaypoint {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let c = Ctx::of_tables();
@@ -149,6 +152,7 @@ impl PostedCommand for CmdBuildRailWaypoint {
         });
     }
 }
+
 /// `CmdBuildRoadWaypoint`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdBuildRoadWaypoint {
@@ -173,6 +177,7 @@ pub(crate) struct CmdBuildRoadWaypoint {
 command_args!(CMD_BUILD_ROAD_WAYPOINT: CmdBuildRoadWaypoint {
     start_tile, axis, width, height, spec_class, spec_index, station_to_join, adjacent,
 });
+
 impl PostedCommand for CmdBuildRoadWaypoint {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let c = Ctx::of_tables();
@@ -188,6 +193,7 @@ impl PostedCommand for CmdBuildRoadWaypoint {
         });
     }
 }
+
 /// `CmdBuildBuoy`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdBuildBuoy {
@@ -196,6 +202,7 @@ pub(crate) struct CmdBuildBuoy {
 }
 
 command_args!(CMD_BUILD_BUOY: CmdBuildBuoy { tile });
+
 impl PostedCommand for CmdBuildBuoy {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let c = Ctx::of_tables();
@@ -211,6 +218,7 @@ impl PostedCommand for CmdBuildBuoy {
         });
     }
 }
+
 /// A waypoint command's execution flags and its native result storage.
 #[derive(Clone, Copy)]
 struct WaypointCall<'a> {

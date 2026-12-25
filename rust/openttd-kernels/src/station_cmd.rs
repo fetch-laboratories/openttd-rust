@@ -47,8 +47,7 @@ use crate::base_station_base::{self, BaseStation, Station, StationRectMode, Wayp
 use crate::bitmath_func::find_first_bit;
 use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_type::CargoType;
-use crate::command::PostedCommand;
-use crate::command::with_costs;
+use crate::command::{PostedCommand, with_costs};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
 use crate::company_func::current_company;
@@ -1149,6 +1148,7 @@ pub(crate) struct CmdRenameStation<T = ByteSpan> {
 }
 
 command_args!(CMD_RENAME_STATION: for<'a> CmdRenameStation<&'a [u8]> { station_id, text });
+
 impl PostedCommand for CmdRenameStation<&[u8]> {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let c = Ctx::of_tables();
@@ -1173,12 +1173,14 @@ pub(crate) struct CmdMoveStationName {
 }
 
 command_args!(CMD_MOVE_STATION_NAME: CmdMoveStationName { station_id, tile } -> (StationID,));
+
 impl PostedCommand for CmdMoveStationName {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let c = Ctx::of_tables();
         (c.cmd_move_station_name(out, flags, *self),)
     }
 }
+
 /// `CmdOpenCloseAirport`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdOpenCloseAirport {
@@ -1187,6 +1189,7 @@ pub(crate) struct CmdOpenCloseAirport {
 }
 
 command_args!(CMD_OPEN_CLOSE_AIRPORT: CmdOpenCloseAirport { station_id });
+
 impl PostedCommand for CmdOpenCloseAirport {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let c = Ctx::of_tables();
@@ -1505,6 +1508,7 @@ pub(crate) struct CmdBuildRailStation {
 command_args!(CMD_BUILD_RAIL_STATION: CmdBuildRailStation {
     tile_org, rt, axis, numtracks, plat_len, spec_class, spec_index, station_to_join, adjacent,
 });
+
 impl PostedCommand for CmdBuildRailStation {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let c = Ctx::of_tables();
@@ -4043,6 +4047,7 @@ pub(crate) struct CmdRemoveRoadStop {
 command_args!(CMD_REMOVE_ROAD_STOP: CmdRemoveRoadStop {
     tile, width, height, stop_type, remove_road,
 });
+
 impl PostedCommand for CmdRemoveRoadStop {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let c = Ctx::of_tables();
@@ -4051,6 +4056,7 @@ impl PostedCommand for CmdRemoveRoadStop {
         });
     }
 }
+
 /// `CmdRemoveFromRoadWaypoint`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdRemoveFromRoadWaypoint {
@@ -4061,6 +4067,7 @@ pub(crate) struct CmdRemoveFromRoadWaypoint {
 }
 
 command_args!(CMD_REMOVE_FROM_ROAD_WAYPOINT: CmdRemoveFromRoadWaypoint { start, end });
+
 impl PostedCommand for CmdRemoveFromRoadWaypoint {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let c = Ctx::of_tables();
@@ -4187,6 +4194,7 @@ pub(crate) struct CmdBuildAirport {
 command_args!(CMD_BUILD_AIRPORT: CmdBuildAirport {
     tile, airport_type, layout, station_to_join, allow_adjacent,
 });
+
 impl PostedCommand for CmdBuildAirport {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let c = Ctx::of_tables();
@@ -4832,6 +4840,7 @@ pub(crate) struct CmdBuildDock {
 }
 
 command_args!(CMD_BUILD_DOCK: CmdBuildDock { tile, station_to_join, adjacent });
+
 impl PostedCommand for CmdBuildDock {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let c = Ctx::of_tables();
@@ -4851,6 +4860,7 @@ pub(crate) struct CmdRemoveFromRailWaypoint {
 }
 
 command_args!(CMD_REMOVE_FROM_RAIL_WAYPOINT: CmdRemoveFromRailWaypoint { start, end, keep_rail });
+
 impl PostedCommand for CmdRemoveFromRailWaypoint {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let args = CmdRemoveFromRailBaseStation {
@@ -4878,6 +4888,7 @@ pub(crate) struct CmdRemoveFromRailStation {
 }
 
 command_args!(CMD_REMOVE_FROM_RAIL_STATION: CmdRemoveFromRailStation { start, end, keep_rail });
+
 impl PostedCommand for CmdRemoveFromRailStation {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let args = CmdRemoveFromRailBaseStation {

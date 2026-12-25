@@ -92,6 +92,7 @@ pub(crate) struct CmdClearArea {
 }
 
 command_args!(CMD_CLEAR_AREA: CmdClearArea { tile, start_tile, diagonal } -> (i64,));
+
 impl PostedCommand for CmdClearArea {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let w = World::of_tables();
@@ -100,6 +101,7 @@ impl PostedCommand for CmdClearArea {
         }),)
     }
 }
+
 /// The arguments of `CmdTerraformLand`.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdTerraformLand {
@@ -112,12 +114,14 @@ pub(crate) struct CmdTerraformLand {
 }
 
 command_args!(CMD_TERRAFORM_LAND: CmdTerraformLand { tile, slope, dir_up } -> (i64, TileIndex));
+
 impl PostedCommand for CmdTerraformLand {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let w = World::of_tables();
         (0, w.cmd_terraform_land(out, flags, self))
     }
 }
+
 /// The arguments of `CmdLevelLand`.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdLevelLand {
@@ -132,6 +136,7 @@ pub(crate) struct CmdLevelLand {
 }
 
 command_args!(CMD_LEVEL_LAND: CmdLevelLand { tile, start_tile, diagonal, lm } -> (i64, TileIndex));
+
 impl PostedCommand for CmdLevelLand {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let w = World::of_tables();
@@ -149,6 +154,7 @@ pub(crate) struct CmdLandscapeClear {
 }
 
 command_args!(CMD_LANDSCAPE_CLEAR: CmdLandscapeClear { tile });
+
 impl PostedCommand for CmdLandscapeClear {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let w = World::of_tables();

@@ -4039,6 +4039,7 @@ pub(crate) struct CmdInsertOrder {
 }
 
 command_args!(CMD_INSERT_ORDER: CmdInsertOrder { veh, sel_ord, new_order }, location);
+
 impl PostedCommand for CmdInsertOrder {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_insert_order(crate::command_post::vehicles().orders, out, flags, *self);
@@ -4472,6 +4473,7 @@ pub(crate) struct CmdDeleteOrder {
 }
 
 command_args!(CMD_DELETE_ORDER: CmdDeleteOrder { veh_id, sel_ord }, location);
+
 impl PostedCommand for CmdDeleteOrder {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_delete_order(crate::command_post::vehicles().orders, out, flags, *self);
@@ -4521,6 +4523,7 @@ pub(crate) struct CmdSkipToOrder {
 }
 
 command_args!(CMD_SKIP_TO_ORDER: CmdSkipToOrder { veh_id, sel_ord }, location);
+
 impl PostedCommand for CmdSkipToOrder {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_skip_to_order(crate::command_post::vehicles().orders, out, flags, *self);
@@ -4590,6 +4593,7 @@ pub(crate) struct CmdMoveOrder {
 }
 
 command_args!(CMD_MOVE_ORDER: CmdMoveOrder { veh, moving_order, target_order }, location);
+
 impl PostedCommand for CmdMoveOrder {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_move_order(crate::command_post::vehicles().orders, out, flags, *self);
@@ -4723,6 +4727,7 @@ pub(crate) struct CmdModifyOrder {
 }
 
 command_args!(CMD_MODIFY_ORDER: CmdModifyOrder { veh, sel_ord, mof, data }, location);
+
 impl PostedCommand for CmdModifyOrder {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_modify_order(crate::command_post::vehicles().orders, out, flags, *self);
@@ -5192,6 +5197,7 @@ pub(crate) struct CmdCloneOrder {
 }
 
 command_args!(CMD_CLONE_ORDER: CmdCloneOrder { action, veh_dst, veh_src }, location);
+
 impl PostedCommand for CmdCloneOrder {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_clone_order(crate::command_post::vehicles().orders, out, flags, *self);
@@ -5449,6 +5455,7 @@ pub(crate) struct CmdOrderRefit {
 }
 
 command_args!(CMD_ORDER_REFIT: CmdOrderRefit { veh, order_number, cargo }, location);
+
 impl PostedCommand for CmdOrderRefit {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_order_refit(crate::command_post::vehicles().orders, out, flags, *self);
@@ -5686,6 +5693,7 @@ pub(crate) struct CmdChangeTimetable {
 }
 
 command_args!(CMD_CHANGE_TIMETABLE: CmdChangeTimetable { veh, order_number, mtf, data });
+
 impl PostedCommand for CmdChangeTimetable {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_change_timetable(crate::command_post::vehicles().orders, out, flags, *self);
@@ -5850,6 +5858,7 @@ pub(crate) struct CmdBulkChangeTimetable {
 }
 
 command_args!(CMD_BULK_CHANGE_TIMETABLE: CmdBulkChangeTimetable { veh, mtf, data });
+
 impl PostedCommand for CmdBulkChangeTimetable {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_bulk_change_timetable(crate::command_post::vehicles().orders, out, flags, *self);
@@ -5921,6 +5930,7 @@ pub(crate) struct CmdSetVehicleOnTime {
 }
 
 command_args!(CMD_SET_VEHICLE_ON_TIME: CmdSetVehicleOnTime { veh, apply_to_group });
+
 impl PostedCommand for CmdSetVehicleOnTime {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_set_vehicle_on_time(crate::command_post::vehicles().orders, out, flags, *self);
@@ -6062,6 +6072,7 @@ pub(crate) struct CmdSetTimetableStart {
 }
 
 command_args!(CMD_SET_TIMETABLE_START: CmdSetTimetableStart { veh_id, timetable_all, start_tick });
+
 impl PostedCommand for CmdSetTimetableStart {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_set_timetable_start(crate::command_post::vehicles().orders, out, flags, *self);
@@ -6197,6 +6208,7 @@ pub(crate) struct CmdAutofillTimetable {
 }
 
 command_args!(CMD_AUTOFILL_TIMETABLE: CmdAutofillTimetable { veh, autofill, preserve_wait_time });
+
 impl PostedCommand for CmdAutofillTimetable {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_autofill_timetable(crate::command_post::vehicles().orders, out, flags, *self);
@@ -6629,6 +6641,7 @@ pub(crate) struct CmdClearOrderBackup {
 }
 
 command_args!(CMD_CLEAR_ORDER_BACKUP: CmdClearOrderBackup { tile, user_id });
+
 impl PostedCommand for CmdClearOrderBackup {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_clear_order_backup(crate::command_post::vehicles().orders, out, flags, *self);

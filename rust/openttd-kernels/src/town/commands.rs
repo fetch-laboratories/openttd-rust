@@ -680,6 +680,7 @@ pub(crate) struct CmdTownCargoGoal {
     pub goal: u32,
 }
 command_args!(CMD_TOWN_CARGO_GOAL: CmdTownCargoGoal { town_id, tae, goal });
+
 impl PostedCommand for CmdTownCargoGoal {
     #[expect(
         unsafe_code,
@@ -690,6 +691,7 @@ impl PostedCommand for CmdTownCargoGoal {
         unsafe { cmd_town_cargo_goal(crate::command_post::town_commands(), out.0, flags, *self) };
     }
 }
+
 /// `CmdTownCargoGoal`: change the cargo goal of a town.
 /// # Safety
 /// Live command tables and native result storage for the call.
@@ -762,6 +764,7 @@ pub(crate) struct CmdTownSetText<T = ByteSpan> {
     pub text: T,
 }
 command_args!(CMD_TOWN_SET_TEXT: for<'a> CmdTownSetText<EncodedStr<'a>> { town_id, text });
+
 impl PostedCommand for CmdTownSetText<EncodedStr<'_>> {
     #[expect(
         unsafe_code,
@@ -776,6 +779,7 @@ impl PostedCommand for CmdTownSetText<EncodedStr<'_>> {
         unsafe { cmd_town_set_text(crate::command_post::town_commands(), out.0, flags, cmd) };
     }
 }
+
 /// `CmdTownSetText`: set a custom text in the town window.
 /// # Safety
 /// Live command tables, native result storage and text bytes for the call.
@@ -821,6 +825,7 @@ pub(crate) struct CmdTownGrowthRate {
     pub growth_rate: u16,
 }
 command_args!(CMD_TOWN_GROWTH_RATE: CmdTownGrowthRate { town_id, growth_rate });
+
 impl PostedCommand for CmdTownGrowthRate {
     #[expect(
         unsafe_code,
@@ -831,6 +836,7 @@ impl PostedCommand for CmdTownGrowthRate {
         unsafe { cmd_town_growth_rate(crate::command_post::town_commands(), out.0, flags, *self) };
     }
 }
+
 /// `CmdTownGrowthRate`: change the growth rate of the town.
 /// # Safety
 /// Live command tables and native result storage for the call.
@@ -879,6 +885,7 @@ pub(crate) struct CmdTownRating {
     pub rating: i16,
 }
 command_args!(CMD_TOWN_RATING: CmdTownRating { town_id, company_id, rating });
+
 impl PostedCommand for CmdTownRating {
     #[expect(
         unsafe_code,
@@ -889,6 +896,7 @@ impl PostedCommand for CmdTownRating {
         unsafe { cmd_town_rating(crate::command_post::town_commands(), out.0, flags, *self) };
     }
 }
+
 /// `CmdTownRating`: change the rating of a company in a town.
 /// # Safety
 /// Live command tables and native result storage for the call.
@@ -954,6 +962,7 @@ pub(crate) struct CmdExpandTown {
     pub modes: crate::town_type::TownExpandModes,
 }
 command_args!(CMD_EXPAND_TOWN: CmdExpandTown { town_id, grow_amount, modes });
+
 impl PostedCommand for CmdExpandTown {
     #[expect(
         unsafe_code,
@@ -974,6 +983,7 @@ impl PostedCommand for CmdExpandTown {
         });
     }
 }
+
 /// `CmdExpandTown`: expand a town (scenario editor only).
 /// # Safety
 /// Live command tables, road context and native result storage for the call.
@@ -1029,6 +1039,7 @@ pub(crate) struct CmdDeleteTown {
 }
 
 command_args!(CMD_DELETE_TOWN: CmdDeleteTown { town_id });
+
 impl PostedCommand for CmdDeleteTown {
     #[expect(
         unsafe_code,
@@ -1039,6 +1050,7 @@ impl PostedCommand for CmdDeleteTown {
         unsafe { cmd_delete_town(crate::command_post::town_commands(), out.0, flags, *self) };
     }
 }
+
 /// `CmdDeleteTown`: delete a town (scenario editor or worldgen only).
 /// # Safety
 /// Live command tables and native result storage for the call.
@@ -1081,6 +1093,7 @@ pub(crate) struct CmdDoTownAction {
     pub action: TownAction,
 }
 command_args!(CMD_DO_TOWN_ACTION: CmdDoTownAction { town_id, action }, location);
+
 impl PostedCommand for CmdDoTownAction {
     #[expect(
         unsafe_code,
@@ -1091,6 +1104,7 @@ impl PostedCommand for CmdDoTownAction {
         unsafe { cmd_do_town_action(crate::command_post::town_commands(), out.0, flags, *self) };
     }
 }
+
 /// Do a town action (`CmdDoTownAction`). This performs an action such as advertising,
 /// building a statue, funding buildings, but also bribing the town-council.
 /// # Safety

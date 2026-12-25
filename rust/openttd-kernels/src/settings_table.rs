@@ -92,7 +92,7 @@ crate::abi::service_table! {
         /// The engine-loading table.
         pub engines: &'static crate::engine_loading::Services = &crate::engine_loading::Services::TEST_TABLE,
         /// The link graph schedule's table.
-        pub schedule: &'static crate::linkgraph_schedule::Services = &crate::linkgraph_schedule::TEST_TABLE,
+        pub schedule: &'static crate::linkgraph_schedule::Services = &crate::linkgraph_schedule::Services::TEST_TABLE,
         /// `GetSettingFromName(name)`.
         pub setting: extern "C" fn(ByteSpan) -> *const SettingDesc,
         /// `SlIsObjectCurrentlyValid(sd->save.version_from, sd->save.version_to)`.
@@ -728,6 +728,7 @@ pub(crate) struct CmdChangeSetting<T = ByteSpan> {
 }
 
 command_args!(CMD_CHANGE_SETTING: for<'a> CmdChangeSetting<&'a [u8]> { name, value });
+
 impl PostedCommand for CmdChangeSetting<&[u8]> {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_change_setting(
@@ -793,6 +794,7 @@ pub(crate) struct CmdChangeCompanySetting<T = ByteSpan> {
 command_args!(CMD_CHANGE_COMPANY_SETTING: for<'a> CmdChangeCompanySetting<&'a [u8]> {
     name, value,
 });
+
 impl PostedCommand for CmdChangeCompanySetting<&[u8]> {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_change_company_setting(

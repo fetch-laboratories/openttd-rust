@@ -14,8 +14,7 @@
 //! `CommandCost` pointer is a distinct live native object for the synchronous call.
 #![allow(clippy::too_many_lines, reason = "the original's long command bodies")]
 use crate::bitmath_func::{has_bit, has_exactly_one_bit, kill_first_bit};
-use crate::command::PostedCommand;
-use crate::command::with_costs;
+use crate::command::{PostedCommand, with_costs};
 use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
@@ -233,6 +232,7 @@ pub(crate) struct CmdBuildRoad {
 }
 
 command_args!(CMD_BUILD_ROAD: CmdBuildRoad { tile, pieces, rt, toggle_drd, town_id });
+
 impl PostedCommand for CmdBuildRoad {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
@@ -274,6 +274,7 @@ pub(crate) struct CmdBuildLongRoad {
 command_args!(CMD_BUILD_LONG_ROAD: CmdBuildLongRoad {
     end_tile, start_tile, rt, axis, drd, start_half, end_half, is_ai,
 });
+
 impl PostedCommand for CmdBuildLongRoad {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
@@ -303,6 +304,7 @@ pub(crate) struct CmdRemoveLongRoad {
 command_args!(CMD_REMOVE_LONG_ROAD: CmdRemoveLongRoad {
     end_tile, start_tile, rt, axis, start_half, end_half,
 } -> (i64,));
+
 impl PostedCommand for CmdRemoveLongRoad {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
@@ -324,6 +326,7 @@ pub(crate) struct CmdBuildRoadDepot {
 }
 
 command_args!(CMD_BUILD_ROAD_DEPOT: CmdBuildRoadDepot { tile, rt, dir });
+
 impl PostedCommand for CmdBuildRoadDepot {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
@@ -347,6 +350,7 @@ pub(crate) struct CmdConvertRoad {
 }
 
 command_args!(CMD_CONVERT_ROAD: CmdConvertRoad { tile, area_start, to_type, diagonal });
+
 impl PostedCommand for CmdConvertRoad {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();

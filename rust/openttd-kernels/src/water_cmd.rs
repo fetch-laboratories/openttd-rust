@@ -101,6 +101,7 @@ pub(crate) struct CmdBuildCanal {
 }
 
 command_args!(CMD_BUILD_SHIP_DEPOT: CmdBuildShipDepot { tile, axis });
+
 impl PostedCommand for CmdBuildShipDepot {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
@@ -109,6 +110,7 @@ impl PostedCommand for CmdBuildShipDepot {
 }
 
 command_args!(CMD_BUILD_LOCK: CmdBuildLock { tile });
+
 impl PostedCommand for CmdBuildLock {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
@@ -117,6 +119,7 @@ impl PostedCommand for CmdBuildLock {
 }
 
 command_args!(CMD_BUILD_CANAL: CmdBuildCanal { tile, start_tile, wc, diagonal });
+
 impl PostedCommand for CmdBuildCanal {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();

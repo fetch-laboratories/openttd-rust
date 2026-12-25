@@ -80,6 +80,7 @@ pub(crate) struct CmdPlaceSign<T = ByteSpan> {
 }
 
 command_args!(CMD_PLACE_SIGN: for<'a> CmdPlaceSign<&'a [u8]> { tile, text } -> (SignID,));
+
 impl PostedCommand for CmdPlaceSign<&[u8]> {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         (cmd_place_sign(
@@ -162,6 +163,7 @@ pub(crate) struct CmdRenameSign<T = ByteSpan> {
 }
 
 command_args!(CMD_RENAME_SIGN: for<'a> CmdRenameSign<&'a [u8]> { sign_id, text });
+
 impl PostedCommand for CmdRenameSign<&[u8]> {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_rename_sign(
@@ -243,6 +245,7 @@ pub(crate) struct CmdMoveSign {
 }
 
 command_args!(CMD_MOVE_SIGN: CmdMoveSign { sign_id, tile });
+
 impl PostedCommand for CmdMoveSign {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_move_sign((crate::command_post::services().signs)(), out, flags, *self);

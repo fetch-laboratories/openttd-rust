@@ -20,8 +20,7 @@
 )]
 use crate::autoslope::autoslope_check_for_entrance_edge;
 use crate::bitmath_func::{has_bit, has_exactly_one_bit, kill_first_bit, set_bit8, toggle_bit8};
-use crate::command::PostedCommand;
-use crate::command::with_costs;
+use crate::command::{PostedCommand, with_costs};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
 use crate::company_func::{current_company, set_current_company};
@@ -189,6 +188,7 @@ pub(crate) struct CmdBuildSingleRail {
 command_args!(CMD_BUILD_SINGLE_RAIL: CmdBuildSingleRail {
     tile, railtype, track, auto_remove_signals,
 });
+
 impl PostedCommand for CmdBuildSingleRail {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
@@ -208,6 +208,7 @@ pub(crate) struct CmdRemoveSingleRail {
 }
 
 command_args!(CMD_REMOVE_SINGLE_RAIL: CmdRemoveSingleRail { tile, track });
+
 impl PostedCommand for CmdRemoveSingleRail {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
@@ -249,6 +250,7 @@ pub(crate) struct CmdBuildTrainDepot {
 }
 
 command_args!(CMD_BUILD_TRAIN_DEPOT: CmdBuildTrainDepot { tile, railtype, dir });
+
 impl PostedCommand for CmdBuildTrainDepot {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
@@ -291,6 +293,7 @@ command_args!(CMD_BUILD_SINGLE_SIGNAL: CmdBuildSingleSignal {
     tile, track, sigtype, sigvar, convert_signal, skip_existing_signals, ctrl_pressed, cycle_start,
     cycle_stop, num_dir_cycle, signals_copy,
 });
+
 impl PostedCommand for CmdBuildSingleSignal {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
@@ -355,6 +358,7 @@ pub(crate) struct CmdBuildSignalTrack {
 command_args!(CMD_BUILD_SIGNAL_TRACK: CmdBuildSignalTrack {
     tile, end_tile, track, sigtype, sigvar, mode, autofill, minimise_gaps, signal_density,
 });
+
 impl PostedCommand for CmdBuildSignalTrack {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
@@ -378,6 +382,7 @@ pub(crate) struct CmdRemoveSignalTrack {
 }
 
 command_args!(CMD_REMOVE_SIGNAL_TRACK: CmdRemoveSignalTrack { tile, end_tile, track, autofill });
+
 impl PostedCommand for CmdRemoveSignalTrack {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
@@ -397,6 +402,7 @@ pub(crate) struct CmdRemoveSingleSignal {
 }
 
 command_args!(CMD_REMOVE_SINGLE_SIGNAL: CmdRemoveSingleSignal { tile, track });
+
 impl PostedCommand for CmdRemoveSingleSignal {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
@@ -418,6 +424,7 @@ pub(crate) struct CmdConvertRail {
 }
 
 command_args!(CMD_CONVERT_RAIL: CmdConvertRail { tile, area_start, totype, diagonal });
+
 impl PostedCommand for CmdConvertRail {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let x = Ctx::of_tables();
@@ -439,6 +446,7 @@ pub(crate) struct CmdRemoveRailroadTrack {
 }
 
 command_args!(CMD_REMOVE_RAILROAD_TRACK: CmdRemoveRailroadTrack { end_tile, start_tile, track });
+
 impl PostedCommand for CmdRemoveRailroadTrack {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let args = RailTrackHelper {
@@ -477,6 +485,7 @@ pub(crate) struct CmdBuildRailroadTrack {
 command_args!(CMD_BUILD_RAILROAD_TRACK: CmdBuildRailroadTrack {
     end_tile, start_tile, railtype, track, auto_remove_signals, fail_on_obstacle,
 });
+
 impl PostedCommand for CmdBuildRailroadTrack {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         let args = RailTrackHelper {

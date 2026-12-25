@@ -1322,6 +1322,7 @@ pub(crate) struct CmdAutoreplaceVehicle {
 }
 
 command_args!(CMD_AUTOREPLACE_VEHICLE: CmdAutoreplaceVehicle { veh_id });
+
 impl PostedCommand for CmdAutoreplaceVehicle {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_autoreplace_vehicle(
@@ -1495,6 +1496,7 @@ pub(crate) struct CmdSetAutoReplace {
 command_args!(CMD_SET_AUTOREPLACE: CmdSetAutoReplace {
     id_g, old_engine_type, new_engine_type, when_old,
 });
+
 impl PostedCommand for CmdSetAutoReplace {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_set_auto_replace(
