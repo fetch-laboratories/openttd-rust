@@ -273,14 +273,14 @@ static void Locale()
 	CHECK(previous != -1);
 	CHECK(std::setlocale(LC_CTYPE, ".1252") != nullptr);
 #endif
-	uint8_t byte = 0xC9;
-	uint8_t expected = static_cast<uint8_t>(std::tolower(static_cast<unsigned char>(byte)));
+	const uint8_t byte = 0xC9;
+	const uint8_t expected = static_cast<uint8_t>(std::tolower(static_cast<unsigned char>(byte)));
 #ifdef _WIN32
 	CHECK(expected == 0xE9); // A real non-C mapping is required to distinguish locale state.
 #endif
-	openttd_rust_bytes_lower(&byte, 1, 0);
-	CHECK(byte == expected);
-	std::printf("shared_locale %s lower_C9 %u\n", std::setlocale(LC_CTYPE, nullptr), static_cast<unsigned>(byte));
+	/* Rust compares through the tolower of the same locale state. */
+	CHECK(openttd_rust_str_equals_ignore_case(&byte, 1, &expected, 1, 0) != 0);
+	std::printf("shared_locale %s lower_C9 %u\n", std::setlocale(LC_CTYPE, nullptr), static_cast<unsigned>(expected));
 	CHECK(std::setlocale(LC_CTYPE, "C") != nullptr);
 #ifdef _WIN32
 	CHECK(_configthreadlocale(previous) != -1);

@@ -30,8 +30,6 @@ void StrMakeValidInPlace(std::string &str, StringValidationSettings settings = S
 	return std::move(str);
 }
 
-bool strtolower(std::string &str, std::string::size_type offs = 0);
-
 [[nodiscard]] bool StrValid(std::span<const char> str);
 void StrTrimInPlace(std::string &str);
 [[nodiscard]] std::string_view StrTrimView(std::string_view str, std::string_view characters_to_trim);
