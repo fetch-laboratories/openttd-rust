@@ -10,13 +10,7 @@
 #define OPENTTD_RUST_PBS_FFI_H
 #include "services_ffi.h"
 #include "train_ffi.h"
-struct OpenTTDPbsServices {
-	const OpenTTDSharedServices *shared;
-	const OpenTTDTrainServices *train;
-	bool (*show_reservation)() noexcept OPENTTD_SERVICE_DEFAULT(show_reservation);
-	bool assertions;
-	bool (*rail90)(uint8_t, uint8_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(rail90);
-};
+#include "abi-table-pbs.h"
 const OpenTTDPbsServices &GetPbsServices() noexcept;
 extern "C" {
 uint8_t openttd_rust_pbs_reserved(const OpenTTDPbsServices *, uint32_t);

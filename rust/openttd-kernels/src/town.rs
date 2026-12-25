@@ -14,7 +14,7 @@
 //! depth plus a `BTreeMap` keyed by the town's address).
 //!
 //! Core types and entry points cover `TownFlag`/`TownFlags`, `TownCouncilAttitudes`,
-//! `TownRatingCheckType`, `TownAction`/`TownActions`, `Leaves`, `RoadChoice`, `CommandResult`,
+//! `TownRatingCheckType`, `TownAction`/`TownActions`, `Leaves`, `CommandResult`,
 //! `BuildTownHouse`, `Engine<'_>`, `RatingChange`, authority checks
 //! (`check_if_authority_allows_new_station`, `check_for_town_rating`, `max_town_noise`), rating
 //! test mode and mutations (`set_town_rating_test_mode`, `change_town_rating`), simulation loops
@@ -654,14 +654,6 @@ fn take_house_candidate(mut random: u32) -> (HouseID, u32) {
     candidates.slots[index] = candidates.slots[candidates.len];
     selected
 }
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct RoadChoice {
-    pub introduction_date: crate::timer_game_calendar::CalendarDate,
-    pub max_speed: u16,
-    pub town_build: bool,
-}
-
 /// `_settings_game.difficulty.town_council_tolerance`, from the settings catalog.
 pub(crate) fn council_tolerance(s: &Services) -> u8 {
     // SAFETY: The catalog addresses the process-wide setting; one field-sized load.
@@ -808,21 +800,30 @@ pub(crate) unsafe fn check_for_town_rating(
     }
 }
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Leaves {
-    pub shared: *const Services,
-    pub environment: crate::services::EnvironmentServices,
-    pub climate: extern "C" fn() -> u8,
-    pub road_info: extern "C" fn(u8) -> RoadChoice,
-    pub terraform_price: extern "C" fn() -> i64,
-    pub exchange_company: extern "C" fn(u32) -> u32,
-
-    /// `Town::UpdateVirtCoord`: resize the sign (label) of the town after it changes.
-    pub update_virt: extern "C" fn(*mut Town),
-    pub build_bridge: extern "C" fn(u32, u32, u32, u32, u32) -> bool,
-    pub build_tunnel: extern "C" fn(u32, u32, u32) -> bool,
-    pub houses: *const house::HouseServices,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The town table.
+    #[derive(Clone, Copy)]
+    "OpenTTDTownLeaves" ["town"] => pub struct Leaves {
+        /// `Command<CMD_BUILD_BRIDGE>::Do` of a road bridge, whether it succeeded.
+        pub build_bridge: extern "C" fn(u32, u32, u32, u32, u32) -> bool,
+        /// `Command<CMD_BUILD_TUNNEL>::Do` of a road tunnel, whether it succeeded.
+        pub build_tunnel: extern "C" fn(u32, u32, u32) -> bool,
+        /// `_settings_game.game_creation.landscape`.
+        pub climate: extern "C" fn() -> u8,
+        /// The environment table.
+        pub environment: crate::services::EnvironmentServices = crate::services::EnvironmentServices::TEST_TABLE,
+        /// Store `_current_company`, returning the previous one.
+        pub exchange_company: extern "C" fn(u32) -> u32,
+        /// The house table.
+        pub houses: *const house::HouseServices,
+        /// The shared table.
+        pub shared: *const Services = &crate::test_tables::SHARED,
+        /// `_price[PR_TERRAFORM]`.
+        pub terraform_price: extern "C" fn() -> i64,
+        /// `Town::UpdateVirtCoord`: resize the sign (label) of the town after it changes.
+        pub update_virt: extern "C" fn(*mut Town),
+    }
 }
 impl Leaves {
     pub(crate) fn shared(&self) -> &Services {
@@ -1290,21 +1291,21 @@ impl Engine<'_> {
         for rt in crate::road::get_mask_for_road_tram_type(crate::road_type::RoadTramType::RTT_ROAD)
             .iter()
         {
-            let rti = (self.leaves.road_info)(rt.to_underlying());
+            let rti = crate::road::get_road_type_info(rt);
             /* Can town build this road. */
-            if !rti.town_build {
+            if !rti.flags().test(RoadTypeFlag::TownBuild) {
                 continue;
             }
             /* Not yet introduced at this date. */
-            if crate::timer_game_calendar::is_introduction_date(rti.introduction_date)
-                && rti.introduction_date > crate::timer_game_common::calendar_date()
+            if crate::timer_game_calendar::is_introduction_date(rti.introduction_date())
+                && rti.introduction_date() > crate::timer_game_common::calendar_date()
             {
                 continue;
             }
-            let speed = if rti.max_speed == 0 {
+            let speed = if rti.max_speed() == 0 {
                 ASSUME_MAX_SPEED
             } else {
-                rti.max_speed
+                rti.max_speed()
             };
             if best_speed.is_some_and(|best| speed < best) {
                 continue;
@@ -1842,12 +1843,9 @@ impl Engine<'_> {
             allow = true;
             let road_rt = world.get_road_type_road(cur_tile);
             if road_rt != RoadType::INVALID_ROADTYPE
-                && !crate::road::get_road_type_info(
-                    crate::type_availability::services(self.services),
-                    road_rt,
-                )
-                .flags()
-                .test(RoadTypeFlag::NoHouses)
+                && !crate::road::get_road_type_info(road_rt)
+                    .flags()
+                    .test(RoadTypeFlag::NoHouses)
             {
                 return true;
             }
@@ -1865,7 +1863,7 @@ impl Engine<'_> {
         }
         /* Allow extending on roadtypes which can be built by town, or if the road type matches the type the town will build. */
         let rt = world.get_road_type_road(tile);
-        crate::road::get_road_type_info(crate::type_availability::services(self.services), rt)
+        crate::road::get_road_type_info(rt)
             .flags()
             .test(RoadTypeFlag::TownBuild)
             || self.get_town_road_type() == rt
@@ -3163,11 +3161,6 @@ pub(crate) unsafe fn get_percent_transported(state: *const Town, cargo_type: Car
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDTownRoadChoice" ["probe"] => RoadChoice {
-        introduction_date,
-        max_speed,
-        town_build,
-    };
     "OpenTTDTownStationActivity" ["probe"] => StationActivity {
         time_since_load,
         time_since_unload,
@@ -3177,21 +3170,6 @@ crate::abi::layouts! {
         size,
     };
 
-    "OpenTTDTownLeaves" ["probe"] => crate::town::Leaves {
-        shared,
-
-        environment,
-        climate,
-
-        road_info,
-        terraform_price,
-        exchange_company,
-
-        update_virt,
-        build_bridge,
-        build_tunnel,
-        houses,
-    };
 }
 
 #[cfg(test)]

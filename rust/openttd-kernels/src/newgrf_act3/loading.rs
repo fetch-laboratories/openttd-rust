@@ -701,10 +701,9 @@ impl MapSpriteGroupHandler for RailTypeMapSpriteGroupHandler<'_> {
             return;
         }
 
-        let rail = self.s.types().rail();
-        let rti = (rail.spec)(railtype);
-        (rail.set_grffile)(rti, cid, grffile.as_ptr());
-        (rail.set_group)(rti, cid, group);
+        let rti = crate::type_registry::railtypes(railtype);
+        rti.set_grffile(cid, grffile.as_ptr());
+        rti.set_group(cid, group);
     }
 
     fn map_default(&self, _: u16, _: *const SpriteGroup) {}
@@ -742,10 +741,9 @@ impl MapSpriteGroupHandler for RoadTypeMapSpriteGroupHandler<'_> {
             return;
         }
 
-        let road = self.s.types().road();
-        let rti = (road.spec)(roadtype);
-        (road.set_grffile)(rti, cid, grffile.as_ptr());
-        (road.set_group)(rti, cid, group);
+        let rti = crate::type_registry::roadtypes(roadtype);
+        rti.set_grffile(cid, grffile.as_ptr());
+        rti.set_group(cid, group);
     }
 
     fn map_default(&self, _: u16, _: *const SpriteGroup) {}

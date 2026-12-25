@@ -19,7 +19,7 @@
       "each tile marked on rollback, in order, with the reservations and signals of the three tiles at that mark, two signals set red and two restored after the last release": [
         "rust:lib:rail_yapf::tests::opposing_pbs_signals_are_restored_on_rollback"
       ],
-      "the number of speed limit reads for each of ChooseRailTrack and FindNearestSafeTile with and without a failed follow, and none once the safe tile search has masked every child": [
+      "the number of PfCalcCost calls (each read the speed limit once before #1436 made it a field) for each of ChooseRailTrack and FindNearestSafeTile with and without a failed follow, and none once the safe tile search has masked every child": [
         "rust:lib:rail_yapf::tests::follow_then_optional_masking_then_speed_limits",
         "rust:lib:rail_yapf::tests::choose_rail_track_starts_at_the_end_of_the_trains_reservation"
       ]
@@ -40,7 +40,7 @@
       "found, best node tile and cost, num_steps, open and closed counts and stats_cost_calcs for all 32 limit, distance and max cost rows": [
         "rust:lib:road_yapf::tests::low_limit_timing_and_exit_key_replacement_match_the_unchanged_base"
       ],
-      "the road type limit read once only for the accepted continuation, its cost 417, and the found and cost of the destination, startup, rejected and max cost exits": [
+      "the road type limit charged once only for the accepted continuation, its cost 417 (the read itself is a field read since #1436), and the found and cost of the destination, startup, rejected and max cost exits": [
         "rust:lib:road_yapf::tests::accepted_traversal_is_observed_once_after_transient_exits"
       ]
     }

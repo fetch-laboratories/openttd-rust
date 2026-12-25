@@ -7,7 +7,7 @@
 
 //! Functions related to palettes (`palette_func.h`).
 
-use crate::gfx_type::Colours;
+use crate::gfx_type::{Colours, PixelColour};
 
 /// `DEFAULT_BRIGHTNESS`.
 pub const DEFAULT_BRIGHTNESS: i32 = 128;
@@ -16,3 +16,13 @@ pub const DEFAULT_BRIGHTNESS: i32 = 128;
 pub(crate) fn is_valid_colours(colours: Colours) -> bool {
     colours < Colours::COLOUR_END
 }
+
+/// `GREY_SCALE`: return the colour for a particular greyscale level.
+const fn grey_scale(level: u8) -> PixelColour {
+    PixelColour { p: level }
+}
+
+/// Black palette colour.
+pub const PC_BLACK: PixelColour = grey_scale(1);
+/// Grey palette colour.
+pub const PC_GREY: PixelColour = grey_scale(10);

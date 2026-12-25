@@ -1,140 +1,444 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `rail.cpp` and the `rail.h` helpers over the rail type table.
 //!
-//! `RailTypeInfo` stays a C++ class in `_railtypes` until its storage port. Rust resolves
-//! a rail type once with [`get_rail_type_info`] and reads the members it needs through the
-//! returned [`RailTypeInfoRef`]. A `RailTypeInfoRef` is valid for the call that resolved it.
+//! `_railtypes` is a static of `type_registry.rs`, which C++ reads in place. [`RailTypeInfoRef`]
+//! names one of its elements and reaches each member by one field-sized raw load or store, and a
+//! reference to a vector member lives only inside one accessor call. An element never moves: the
+//! string mappings of Action 0 hold the addresses of its `strings` until `FinaliseStringMapping`.
+//! `NewGRF` loading alone changes the types, outside the game loop and command execution.
 use crate::bitmath_func::SetBitIterator;
 use crate::company_type::CompanyID;
 use crate::economy_type::Price;
 use crate::engine_type::RailVehicleTypes;
 use crate::engine_type::VehicleAccelerationModel;
+use crate::flatset_type;
+use crate::gfx_type::{CursorID, PixelColour, SpriteID};
+use crate::industrytype::NativeVec;
 use crate::map_func::World;
+use crate::newgrf::GRFFile;
+use crate::newgrf_badge_type::BadgeID;
+use crate::newgrf_specs::BadgeSpan;
+use crate::newgrf_spritegroup::SpriteGroup;
 use crate::rail_type::{RailType, RailTypeLabel, RailTypes};
+use crate::raw_field::{record_accessors, write_field};
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
+use crate::signal_type::SignalType;
+use crate::strings_type::StringID;
 use crate::tile_type::{TileIndex, TileType};
 use crate::timer_game_calendar::CalendarDate;
 use crate::timer_game_calendar::CalendarTime;
 use crate::transport_type::TransportType;
 use crate::type_availability::{Services, company_available, services};
-use crate::type_registry::railtypes_hidden_mask;
+use crate::type_registry::{railtypes, railtypes_hidden_mask};
 use crate::vehicle_type::VehicleType;
 
-/// Native `RailTypeInfo`, opaque: Rust holds a `GetRailTypeInfo` result only through a
-/// [`RailTypeInfoRef`].
-#[repr(C)]
-pub struct RailTypeInfo {
-    _private: [u8; 0],
+/// `RTSG_END`, as the bound of a C array.
+pub(crate) const RTSG_END: usize = RailTypeSpriteGroup::RTSG_END.to_underlying() as usize;
+/// `SIGTYPE_END`, as the bound of a C array.
+pub(crate) const SIGTYPE_END: usize = SignalType::SIGTYPE_END.to_underlying() as usize;
+
+crate::abi::shared_records! {
+    fn abi_record;
+    /// `RailTypeInfo::base_sprites`: struct containing the main sprites. Not all sprites are
+    /// listed, but only the ones used directly in the code.
+    #[derive(Clone, Debug, PartialEq)]
+    "OpenTTDRailTypeBaseSprites" ["rail_type_info"] => pub struct RailTypeBaseSprites {
+        /// single piece of rail in Y direction, with ground
+        pub track_y: SpriteID,
+        /// two pieces of rail in North and South corner (East-West direction)
+        pub track_ns: SpriteID,
+        /// ground sprite for a 3-way switch
+        pub ground: SpriteID,
+        /// single piece of rail in X direction, without ground
+        pub single_x: SpriteID,
+        /// single piece of rail in Y direction, without ground
+        pub single_y: SpriteID,
+        /// single piece of rail in the northern corner
+        pub single_n: SpriteID,
+        /// single piece of rail in the southern corner
+        pub single_s: SpriteID,
+        /// single piece of rail in the eastern corner
+        pub single_e: SpriteID,
+        /// single piece of rail in the western corner
+        pub single_w: SpriteID,
+        /// single piece of rail for slopes
+        pub single_sloped: SpriteID,
+        /// level crossing, rail in X direction
+        pub crossing: SpriteID,
+        /// tunnel sprites base
+        pub tunnel: SpriteID,
+        /// bridge deck sprites base
+        pub bridge_deck: SpriteID,
+    }
+    /// `RailTypeInfo::gui_sprites`: struct containing the sprites for the rail GUI. Only sprites
+    /// referred to directly in the code are listed.
+    #[derive(Clone, Debug, PartialEq)]
+    "OpenTTDRailTypeGuiSprites" ["rail_type_info"] => pub struct RailTypeGuiSprites {
+        /// button for building single rail in N-S direction
+        pub build_ns_rail: SpriteID,
+        /// button for building single rail in X direction
+        pub build_x_rail: SpriteID,
+        /// button for building single rail in E-W direction
+        pub build_ew_rail: SpriteID,
+        /// button for building single rail in Y direction
+        pub build_y_rail: SpriteID,
+        /// button for the autorail construction
+        pub auto_rail: SpriteID,
+        /// button for building depots
+        pub build_depot: SpriteID,
+        /// button for building a tunnel
+        pub build_tunnel: SpriteID,
+        /// button for converting rail
+        pub convert_rail: SpriteID,
+        /// signal GUI sprites (type, variant, state)
+        pub signals: [[[SpriteID; 2]; 2]; SIGTYPE_END] => "SpriteID[SIGTYPE_END][2][2]",
+    }
+    /// `RailTypeInfo::cursor`: cursors associated with the rail type.
+    #[derive(Clone, Debug, PartialEq)]
+    "OpenTTDRailTypeCursors" ["rail_type_info"] => pub struct RailTypeCursors {
+        /// Cursor for building rail in N-S direction
+        pub rail_ns: CursorID,
+        /// Cursor for building rail in X direction
+        pub rail_swne: CursorID,
+        /// Cursor for building rail in E-W direction
+        pub rail_ew: CursorID,
+        /// Cursor for building rail in Y direction
+        pub rail_nwse: CursorID,
+        /// Cursor for autorail tool
+        pub autorail: CursorID,
+        /// Cursor for building a depot
+        pub depot: CursorID,
+        /// Cursor for building a tunnel
+        pub tunnel: CursorID,
+        /// Cursor for converting track
+        pub convert: CursorID,
+    }
+    /// `RailTypeInfo::strings`: strings associated with the rail type.
+    #[derive(Clone, Debug, PartialEq)]
+    "OpenTTDRailTypeStrings" ["rail_type_info"] => pub struct RailTypeStrings {
+        /// Name of this rail type.
+        pub name: StringID => "StringID",
+        /// Caption in the construction toolbar GUI for this rail type.
+        pub toolbar_caption: StringID => "StringID",
+        /// Name of this rail type in the main toolbar dropdown.
+        pub menu_text: StringID => "StringID",
+        /// Caption of the build vehicle GUI for this rail type.
+        pub build_caption: StringID => "StringID",
+        /// Text used in the autoreplace GUI.
+        pub replace_text: StringID => "StringID",
+        /// Name of an engine for this type of rail in the engine preview GUI.
+        pub new_loco: StringID => "StringID",
+    }
+    /// `RailTypeInfo`: this struct contains all the info that is needed to draw and construct
+    /// tracks. C++ derives its `RailTypeInfo` from the generated declaration and adds the
+    /// original's member functions, but no data.
+    #[derive(Clone, Debug, PartialEq)]
+    "OpenTTDRailTypeInfo" ["rail_type_info"] => pub struct RailTypeInfo {
+        /// The main sprites.
+        pub base_sprites: RailTypeBaseSprites,
+        /// The sprites for the rail GUI.
+        pub gui_sprites: RailTypeGuiSprites,
+        /// Cursors associated with the rail type.
+        pub cursor: RailTypeCursors,
+        /// Strings associated with the rail type.
+        pub strings: RailTypeStrings,
+        /// sprite number difference between a piece of track on a snowy ground and the
+        /// corresponding one on normal ground
+        pub snow_offset: SpriteID,
+        /// bitmask to the OTHER railtypes on which an engine of THIS railtype generates power
+        pub powered_railtypes: RailTypes => "RailTypes",
+        /// bitmask to the OTHER railtypes on which an engine of THIS railtype can physically
+        /// travel
+        pub compatible_railtypes: RailTypes => "RailTypes",
+        /// Bridge offset
+        pub bridge_offset: u8,
+        /// Original railtype number to use when drawing non-newgrf railtypes, or when drawing
+        /// stations.
+        pub fallback_railtype: u8,
+        /// Multiplier for curve maximum speed advantage
+        pub curve_speed: u8,
+        /// Bit mask of rail type flags
+        pub flags: RailTypeFlags => "RailTypeFlags",
+        /// Cost multiplier for building this rail type
+        pub cost_multiplier: u16,
+        /// Cost multiplier for maintenance of this rail type
+        pub maintenance_multiplier: u16,
+        /// Acceleration type of this rail type
+        pub acceleration_type: VehicleAccelerationModel => "VehicleAccelerationModel",
+        /// Maximum speed for vehicles travelling on this rail type
+        pub max_speed: u16,
+        /// Unique 32 bit rail type identifier
+        pub label: RailTypeLabel => "RailTypeLabel",
+        /// Rail type labels this type provides in addition to the main label: a `FlatSet`,
+        /// ascending and unique.
+        pub alternate_labels: NativeVec<RailTypeLabel> => "RustVector<RailTypeLabel>",
+        /// Colour on mini-map
+        pub map_colour: PixelColour => "PixelColour",
+        /// Introduction date.
+        /// When `INVALID_DATE` or a vehicle using this railtype gets introduced earlier,
+        /// the vehicle's introduction date will be used instead for this railtype.
+        /// The introduction at this date is furthermore limited by the
+        /// `introduction_required_railtypes`.
+        pub introduction_date: CalendarDate => "TimerGameCalendar::Date",
+        /// Bitmask of railtypes that are required for this railtype to be introduced
+        /// at a given `introduction_date`.
+        pub introduction_required_railtypes: RailTypes => "RailTypes",
+        /// Bitmask of which other railtypes are introduced when this railtype is introduced.
+        pub introduces_railtypes: RailTypes => "RailTypes",
+        /// The sorting order of this railtype for the toolbar dropdown.
+        pub sorting_order: u8,
+        /// `NewGRF` providing the Action3 for the railtype. `nullptr` if not available.
+        pub grffile: [*const GRFFile; RTSG_END] => "const GRFFile *[RTSG_END]",
+        /// Sprite groups for resolving sprites
+        pub group: [*const SpriteGroup; RTSG_END] => "const SpriteGroup *[RTSG_END]",
+        /// Badges of the rail type.
+        pub badges: NativeVec<BadgeID> => "RustVector<BadgeID>",
+    }
 }
 
-/// A resolved `const RailTypeInfo *` with the shared table whose readers it calls.
+impl RailTypeInfo {
+    /// `RailTypeInfo{}`.
+    pub(crate) const DEFAULT: Self = Self {
+        base_sprites: RailTypeBaseSprites {
+            track_y: 0,
+            track_ns: 0,
+            ground: 0,
+            single_x: 0,
+            single_y: 0,
+            single_n: 0,
+            single_s: 0,
+            single_e: 0,
+            single_w: 0,
+            single_sloped: 0,
+            crossing: 0,
+            tunnel: 0,
+            bridge_deck: 0,
+        },
+        gui_sprites: RailTypeGuiSprites {
+            build_ns_rail: 0,
+            build_x_rail: 0,
+            build_ew_rail: 0,
+            build_y_rail: 0,
+            auto_rail: 0,
+            build_depot: 0,
+            build_tunnel: 0,
+            convert_rail: 0,
+            signals: [[[0; 2]; 2]; SIGTYPE_END],
+        },
+        cursor: RailTypeCursors {
+            rail_ns: 0,
+            rail_swne: 0,
+            rail_ew: 0,
+            rail_nwse: 0,
+            autorail: 0,
+            depot: 0,
+            tunnel: 0,
+            convert: 0,
+        },
+        strings: RailTypeStrings {
+            name: StringID::from_base(0),
+            toolbar_caption: StringID::from_base(0),
+            menu_text: StringID::from_base(0),
+            build_caption: StringID::from_base(0),
+            replace_text: StringID::from_base(0),
+            new_loco: StringID::from_base(0),
+        },
+        snow_offset: 0,
+        powered_railtypes: RailTypes::EMPTY,
+        compatible_railtypes: RailTypes::EMPTY,
+        bridge_offset: 0,
+        fallback_railtype: 0,
+        curve_speed: 0,
+        flags: RailTypeFlags::EMPTY,
+        cost_multiplier: 0,
+        maintenance_multiplier: 0,
+        acceleration_type: VehicleAccelerationModel::Normal,
+        max_speed: 0,
+        label: RailTypeLabel::from_base(0),
+        alternate_labels: NativeVec::new(),
+        map_colour: PixelColour { p: 0 },
+        introduction_date: CalendarDate::from_base(0),
+        introduction_required_railtypes: RailTypes::EMPTY,
+        introduces_railtypes: RailTypes::EMPTY,
+        sorting_order: 0,
+        grffile: [std::ptr::null(); RTSG_END],
+        group: [std::ptr::null(); RTSG_END],
+        badges: NativeVec::new(),
+    };
+}
+
+/// A `RailTypeInfo *`: an element of `_railtypes`, which lives for the process, so that a handle
+/// may be kept across any call. What a member holds is read again at each call.
 #[derive(Clone, Copy)]
-pub(crate) struct RailTypeInfoRef<'a> {
-    shared: &'a Shared,
-    rti: *const RailTypeInfo,
-}
+pub(crate) struct RailTypeInfoRef(*mut RailTypeInfo);
 
-/// `GetRailTypeInfo`: returns the rail type information for a given rail type, through the
-/// native helper and its `assert(railtype < RAILTYPE_END)`.
+/// `GetRailTypeInfo`: returns a pointer to the Railtype information for a given railtype.
 #[inline]
-pub(crate) fn get_rail_type_info(shared: &Shared, railtype: RailType) -> RailTypeInfoRef<'_> {
-    RailTypeInfoRef {
-        shared,
-        rti: (shared.rail_type_info)(railtype),
+pub(crate) fn get_rail_type_info(railtype: RailType) -> RailTypeInfoRef {
+    native_assert!(railtype < RailType::RAILTYPE_END);
+    railtypes(railtype)
+}
+
+impl RailTypeInfoRef {
+    /// The handle of an element of `_railtypes`.
+    pub(crate) fn of(rti: *mut RailTypeInfo) -> Self {
+        Self(rti)
+    }
+
+    /// The element itself, for the services that take it.
+    pub(crate) fn as_ptr(self) -> *mut RailTypeInfo {
+        self.0
+    }
+
+    record_accessors! {
+        self => self.0;
+        /// `RailTypeInfo::powered_railtypes`: bitmask to the OTHER railtypes on which an engine of
+        /// THIS railtype generates power.
+        both powered_railtypes, set_powered_railtypes: RailTypes;
+        /// `RailTypeInfo::compatible_railtypes`: bitmask to the OTHER railtypes on which an engine
+        /// of THIS railtype can physically travel.
+        both compatible_railtypes, set_compatible_railtypes: RailTypes;
+        /// Store `RailTypeInfo::fallback_railtype`: original railtype number to use when drawing
+        /// non-newgrf railtypes, or when drawing stations.
+        set fallback_railtype, set_fallback_railtype: u8;
+        /// `RailTypeInfo::curve_speed`: multiplier for curve maximum speed advantage.
+        both curve_speed, set_curve_speed: u8;
+        /// `RailTypeInfo::flags`: bit mask of rail type flags.
+        both flags, set_flags: RailTypeFlags;
+        /// `RailTypeInfo::cost_multiplier`: cost multiplier for building this rail type.
+        both cost_multiplier, set_cost_multiplier: u16;
+        /// `RailTypeInfo::maintenance_multiplier`: cost multiplier for maintenance of this rail
+        /// type.
+        both maintenance_multiplier, set_maintenance_multiplier: u16;
+        /// `RailTypeInfo::acceleration_type`: acceleration type of this rail type.
+        both acceleration_type, set_acceleration_type: VehicleAccelerationModel;
+        /// `RailTypeInfo::max_speed`: maximum speed for vehicles travelling on this rail type.
+        both max_speed, set_max_speed: u16;
+        /// `RailTypeInfo::label`: unique 32 bit rail type identifier.
+        both label, set_label: RailTypeLabel;
+        /// Store `RailTypeInfo::map_colour`: colour on mini-map.
+        set map_colour, set_map_colour: PixelColour;
+        /// `RailTypeInfo::introduction_date`: introduction date. When `INVALID_DATE` or a vehicle
+        /// using this railtype gets introduced earlier, the vehicle's introduction date will be
+        /// used instead for this railtype.
+        both introduction_date, set_introduction_date: CalendarDate;
+        /// `RailTypeInfo::introduction_required_railtypes`: bitmask of railtypes that are required
+        /// for this railtype to be introduced at a given `introduction_date`.
+        both introduction_required_railtypes, set_introduction_required_railtypes: RailTypes;
+        /// `RailTypeInfo::introduces_railtypes`: bitmask of which other railtypes are introduced
+        /// when this railtype is introduced.
+        both introduces_railtypes, set_introduces_railtypes: RailTypes;
+        /// `RailTypeInfo::sorting_order`: the sorting order of this railtype for the toolbar
+        /// dropdown.
+        both sorting_order, set_sorting_order: u8;
     }
 }
 
-impl<'a> RailTypeInfoRef<'a> {
-    /// The handle of `&_railtypes[rt]`, for the bodies that index the array without
-    /// `GetRailTypeInfo`'s assertion: `rti` is what the type registry's `spec` returned.
-    #[inline]
-    pub(crate) fn of(shared: &'a Shared, rti: *const RailTypeInfo) -> Self {
-        Self { shared, rti }
+#[expect(
+    unsafe_code,
+    reason = "places in a live element, and the reference to its vectors (the module contract)"
+)]
+impl RailTypeInfoRef {
+    /// The element's value.
+    #[cfg(test)]
+    pub(crate) fn load(self) -> RailTypeInfo {
+        // SAFETY: As for `assign`.
+        unsafe { (*self.0).clone() }
     }
-}
 
-impl RailTypeInfoRef<'_> {
-    /// `RailTypeInfo::acceleration_type`: acceleration type of this rail type.
-    #[inline]
-    pub(crate) fn acceleration_type(self) -> VehicleAccelerationModel {
-        VehicleAccelerationModel::from_underlying((self.shared.rail_type_acceleration_type)(
-            self.rti,
-        ))
+    /// `*this = rti`, which frees the vectors the element held.
+    pub(crate) fn assign(self, rti: RailTypeInfo) {
+        // SAFETY: The module contract: a live element, which always holds a value and to which no
+        // reference is live.
+        unsafe { *self.0 = rti };
     }
-    /// `RailTypeInfo::badges`.
-    #[inline]
-    pub(crate) fn badges(self) -> crate::newgrf_specs::BadgeSpan {
-        (self.shared.rail_type_badges)(self.rti)
+
+    /// `&RailTypeInfo::strings.name`: name of this rail type.
+    pub(crate) fn strings_name(self) -> *mut StringID {
+        // SAFETY: The module contract: a place in a live element.
+        unsafe { &raw mut (*self.0).strings.name }
     }
-    /// `RailTypeInfo::compatible_railtypes`: bit mask of rail type numbers that are
-    /// compatible with this rail type.
-    #[inline]
-    pub(crate) fn compatible_railtypes(self) -> RailTypes {
-        RailTypes::from_base((self.shared.rail_type_compatible_railtypes)(self.rti))
+
+    /// `&RailTypeInfo::strings.toolbar_caption`: caption in the construction toolbar GUI for this
+    /// rail type.
+    pub(crate) fn strings_toolbar_caption(self) -> *mut StringID {
+        // SAFETY: As for `strings_name`.
+        unsafe { &raw mut (*self.0).strings.toolbar_caption }
     }
-    /// `RailTypeInfo::cost_multiplier`: cost multiplier for building this rail type.
-    #[inline]
-    pub(crate) fn cost_multiplier(self) -> u16 {
-        (self.shared.rail_type_cost_multiplier)(self.rti)
+
+    /// `&RailTypeInfo::strings.menu_text`: name of this rail type in the main toolbar dropdown.
+    pub(crate) fn strings_menu_text(self) -> *mut StringID {
+        // SAFETY: As for `strings_name`.
+        unsafe { &raw mut (*self.0).strings.menu_text }
     }
-    /// `RailTypeInfo::curve_speed`: multiplier for curve maximum speed advantage.
-    #[inline]
-    pub(crate) fn curve_speed(self) -> u8 {
-        (self.shared.rail_type_curve_speed)(self.rti)
-    }
-    /// `RailTypeInfo::maintenance_multiplier`: cost multiplier for maintenance of this rail
+
+    /// `&RailTypeInfo::strings.build_caption`: caption of the build vehicle GUI for this rail
     /// type.
-    #[inline]
-    pub(crate) fn maintenance_multiplier(self) -> u16 {
-        (self.shared.rail_type_maintenance_multiplier)(self.rti)
+    pub(crate) fn strings_build_caption(self) -> *mut StringID {
+        // SAFETY: As for `strings_name`.
+        unsafe { &raw mut (*self.0).strings.build_caption }
     }
-    /// `RailTypeInfo::flags`: bit mask of rail type flags.
-    #[inline]
-    pub(crate) fn flags(self) -> RailTypeFlags {
-        RailTypeFlags((self.shared.rail_type_flags)(self.rti))
+
+    /// `&RailTypeInfo::strings.replace_text`: text used in the autoreplace GUI.
+    pub(crate) fn strings_replace_text(self) -> *mut StringID {
+        // SAFETY: As for `strings_name`.
+        unsafe { &raw mut (*self.0).strings.replace_text }
     }
-    /// `RailTypeInfo::introduces_railtypes`: bitmask of which other rail types are
-    /// introduced when this rail type is introduced.
-    #[inline]
-    pub(crate) fn introduces_railtypes(self) -> RailTypes {
-        RailTypes::from_base((self.shared.rail_type_introduces_railtypes)(self.rti))
+
+    /// `&RailTypeInfo::strings.new_loco`: name of an engine for this type of rail in the engine
+    /// preview GUI.
+    pub(crate) fn strings_new_loco(self) -> *mut StringID {
+        // SAFETY: As for `strings_name`.
+        unsafe { &raw mut (*self.0).strings.new_loco }
     }
-    /// `RailTypeInfo::introduction_date`: introduction date. When `INVALID_DATE` or a
-    /// vehicle using this rail type gets introduced earlier, the vehicle's introduction
-    /// date will be used instead for this rail type.
-    #[inline]
-    pub(crate) fn introduction_date(self) -> CalendarDate {
-        CalendarDate::from_base((self.shared.rail_type_introduction_date)(self.rti))
+
+    /// `alternate_labels.clear()`.
+    pub(crate) fn alternate_labels_clear(self) {
+        // SAFETY: The module contract: the one reference to the member, which ends here.
+        unsafe { (*self.0).alternate_labels.clear() };
     }
-    /// `RailTypeInfo::introduction_required_railtypes`: bitmask of rail types that are
-    /// required for this rail type to be introduced at a given `introduction_date`.
-    #[inline]
-    pub(crate) fn introduction_required_railtypes(self) -> RailTypes {
-        RailTypes::from_base((self.shared.rail_type_introduction_required_railtypes)(
-            self.rti,
-        ))
+
+    /// `alternate_labels.contains(label)`.
+    pub(crate) fn alternate_labels_contains(self, label: RailTypeLabel) -> bool {
+        // SAFETY: As for `alternate_labels_clear`.
+        flatset_type::contains(unsafe { (*self.0).alternate_labels.as_slice() }, &label)
     }
-    /// `RailTypeInfo::label`: unique 32 bit rail type identifier.
-    #[inline]
-    pub(crate) fn label(self) -> RailTypeLabel {
-        RailTypeLabel::from_base((self.shared.rail_type_label)(self.rti))
+
+    /// `alternate_labels.insert(label)`.
+    pub(crate) fn alternate_labels_insert(self, label: RailTypeLabel) {
+        // SAFETY: As for `alternate_labels_clear`.
+        unsafe {
+            (*self.0)
+                .alternate_labels
+                .edit(|data| flatset_type::insert(data, label))
+        };
     }
-    /// `RailTypeInfo::max_speed`: maximum speed for vehicles travelling on this rail type.
-    #[inline]
-    pub(crate) fn max_speed(self) -> u16 {
-        (self.shared.rail_type_max_speed)(self.rti)
+
+    /// Store `RailTypeInfo::grffile[rtsg]`: `NewGRF` providing the Action3 for the railtype.
+    pub(crate) fn set_grffile(self, rtsg: u8, grffile: *const GRFFile) {
+        write_field!(self.0, grffile[usize::from(rtsg)], grffile);
     }
-    /// `RailTypeInfo::powered_railtypes`: bit mask of rail type numbers that are powered
-    /// on this rail type.
-    #[inline]
-    pub(crate) fn powered_railtypes(self) -> RailTypes {
-        RailTypes::from_base((self.shared.rail_type_powered_railtypes)(self.rti))
+
+    /// Store `RailTypeInfo::group[rtsg]`: sprite groups for resolving sprites.
+    pub(crate) fn set_group(self, rtsg: u8, group: *const SpriteGroup) {
+        write_field!(self.0, group[usize::from(rtsg)], group);
+    }
+
+    /// `RailTypeInfo::badges`.
+    pub(crate) fn badges(self) -> BadgeSpan {
+        // SAFETY: As for `alternate_labels_clear`.
+        unsafe { &(*self.0).badges }.badge_view()
+    }
+
+    /// `badges = badges`, which frees the list the element held.
+    pub(crate) fn set_badges(self, badges: Vec<BadgeID>) {
+        // SAFETY: As for `alternate_labels_clear`.
+        unsafe { (*self.0).badges = NativeVec::from_vec(badges) };
     }
 }
 
-/// `RailTypeFlag`: enum holding the rail type flags. Rust reads `Catenary`, `NoLevelCrossing`
-/// and `Hidden` only.
+/// `RailTypeFlag`: railtype flag bit numbers. `NoSpriteCombine` joins with its first Rust user.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RailTypeFlag(u8);
@@ -147,15 +451,19 @@ impl RailTypeFlag {
     pub const NoLevelCrossing: Self = Self(1);
     /// Bit number for hiding from selection.
     pub const Hidden: Self = Self(2);
+    /// Bit number for always allowed 90 degree turns, regardless of setting.
+    pub const Allow90Deg: Self = Self(4);
+    /// Bit number for never allowed 90 degree turns, regardless of setting.
+    pub const Disallow90Deg: Self = Self(5);
 }
 
 /// `RailTypeFlags`: the set of [`RailTypeFlag`]s.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct RailTypeFlags(u8);
-crate::strong_typedef_type::impl_base!(RailTypeFlags, u8; from_base);
+crate::strong_typedef_type::impl_base!(RailTypeFlags, u8; #[cfg(test)] base, from_base);
 
-crate::base_bitset_type::impl_enum_bitset!(RailTypeFlags, RailTypeFlag, u8; test);
+crate::base_bitset_type::impl_enum_bitset!(RailTypeFlags, RailTypeFlag, u8; EMPTY, from_element, test);
 
 /// `RailTypeSpriteGroup`: sprite groups for a rail type.
 #[repr(transparent)]
@@ -196,28 +504,28 @@ impl RailTypeSpriteGroup {
 }
 
 /// `GetAllCompatibleRailTypes`: returns all compatible rail types for a set of rail types.
-pub(crate) fn get_all_compatible_rail_types(shared: &Shared, railtypes: RailTypes) -> RailTypes {
+pub(crate) fn get_all_compatible_rail_types(railtypes: RailTypes) -> RailTypes {
     let mut compatible = RailTypes::EMPTY;
     for rt in SetBitIterator::new(railtypes.base()).map(RailType::from_underlying) {
-        compatible = compatible.with(get_rail_type_info(shared, rt).compatible_railtypes());
+        compatible = compatible.with(get_rail_type_info(rt).compatible_railtypes());
     }
     compatible
 }
 
 /// `GetAllPoweredRailTypes`: returns all powered rail types for a set of rail types.
-pub(crate) fn get_all_powered_rail_types(shared: &Shared, railtypes: RailTypes) -> RailTypes {
+pub(crate) fn get_all_powered_rail_types(railtypes: RailTypes) -> RailTypes {
     let mut powered = RailTypes::EMPTY;
     for rt in SetBitIterator::new(railtypes.base()).map(RailType::from_underlying) {
-        powered = powered.with(get_rail_type_info(shared, rt).powered_railtypes());
+        powered = powered.with(get_rail_type_info(rt).powered_railtypes());
     }
     powered
 }
 
 /// `GetAllIntroducesRailTypes`: returns all introduced rail types for a set of rail types.
-pub(crate) fn get_all_introduces_rail_types(shared: &Shared, railtypes: RailTypes) -> RailTypes {
+pub(crate) fn get_all_introduces_rail_types(railtypes: RailTypes) -> RailTypes {
     let mut introduces = RailTypes::EMPTY;
     for rt in SetBitIterator::new(railtypes.base()).map(RailType::from_underlying) {
-        introduces = introduces.with(get_rail_type_info(shared, rt).introduces_railtypes());
+        introduces = introduces.with(get_rail_type_info(rt).introduces_railtypes());
     }
     introduces
 }
@@ -225,62 +533,68 @@ pub(crate) fn get_all_introduces_rail_types(shared: &Shared, railtypes: RailType
 /// `IsCompatibleRail(RailType, RailType)`: checks if an engine of the given `RailType` can
 /// drive on a tile with a given `RailType`. This would normally just be an equality check,
 /// but for electric rails (which also support non-electric engines).
-pub(crate) fn is_compatible_rail(
-    shared: &Shared,
-    enginetype: RailType,
-    tiletype: RailType,
-) -> bool {
-    get_rail_type_info(shared, enginetype)
+pub(crate) fn is_compatible_rail(enginetype: RailType, tiletype: RailType) -> bool {
+    get_rail_type_info(enginetype)
         .compatible_railtypes()
         .test(tiletype)
 }
 
 /// `IsCompatibleRail(RailTypes, RailType)`: checks if an engine of the given `RailTypes`
 /// can drive on a tile with a given `RailType`.
-pub(crate) fn is_compatible_rail_types(
-    shared: &Shared,
-    enginetype: RailTypes,
-    tiletype: RailType,
-) -> bool {
-    get_all_compatible_rail_types(shared, enginetype).test(tiletype)
+pub(crate) fn is_compatible_rail_types(enginetype: RailTypes, tiletype: RailType) -> bool {
+    get_all_compatible_rail_types(enginetype).test(tiletype)
 }
 
 /// `HasPowerOnRail(RailType, RailType)`: checks if an engine of the given `RailType` got
 /// power on a tile with a given `RailType`. This would normally just be an equality check,
 /// but for electric rails (which also support non-electric engines).
-pub(crate) fn has_power_on_rail(shared: &Shared, enginetype: RailType, tiletype: RailType) -> bool {
-    get_rail_type_info(shared, enginetype)
+pub(crate) fn has_power_on_rail(enginetype: RailType, tiletype: RailType) -> bool {
+    get_rail_type_info(enginetype)
         .powered_railtypes()
         .test(tiletype)
 }
 
 /// `HasPowerOnRail(RailTypes, RailType)`: checks if an engine of the given `RailTypes` got
 /// power on a tile with a given `RailType`.
-pub(crate) fn has_power_on_rail_types(
-    shared: &Shared,
-    enginetype: RailTypes,
-    tiletype: RailType,
-) -> bool {
-    get_all_powered_rail_types(shared, enginetype).test(tiletype)
+pub(crate) fn has_power_on_rail_types(enginetype: RailTypes, tiletype: RailType) -> bool {
+    get_all_powered_rail_types(enginetype).test(tiletype)
 }
 
 /// `RailNoLevelCrossings`: test if a rail type disallows building level crossings.
-pub(crate) fn rail_no_level_crossings(shared: &Shared, rt: RailType) -> bool {
-    get_rail_type_info(shared, rt)
+pub(crate) fn rail_no_level_crossings(rt: RailType) -> bool {
+    get_rail_type_info(rt)
         .flags()
         .test(RailTypeFlag::NoLevelCrossing)
 }
 
+/// `Rail90DegTurnDisallowed`: test if 90 degree turns are disallowed between two railtypes.
+/// `def` is the default value to use if the rail type doesn't specify anything.
+pub(crate) fn rail_90_deg_turn_disallowed(rt1: RailType, rt2: RailType, def: bool) -> bool {
+    if rt1 == RailType::INVALID_RAILTYPE || rt2 == RailType::INVALID_RAILTYPE {
+        return def;
+    }
+
+    let flags1 = get_rail_type_info(rt1).flags();
+    let flags2 = get_rail_type_info(rt2).flags();
+
+    let rt1_90deg =
+        flags1.test(RailTypeFlag::Disallow90Deg) || (!flags1.test(RailTypeFlag::Allow90Deg) && def);
+    let rt2_90deg =
+        flags2.test(RailTypeFlag::Disallow90Deg) || (!flags2.test(RailTypeFlag::Allow90Deg) && def);
+
+    rt1_90deg || rt2_90deg
+}
+
 /// `RailBuildCost`: returns the cost of building the specified railtype.
-pub(crate) fn rail_build_cost(shared: &Shared, railtype: RailType) -> i64 {
+pub(crate) fn rail_build_cost(railtype: RailType) -> i64 {
     native_assert!(railtype < RailType::RAILTYPE_END);
-    crate::company::price(Price::PR_BUILD_RAIL).saturating_mul(i64::from(
-        get_rail_type_info(shared, railtype).cost_multiplier(),
-    )) >> 3
+    crate::company::price(Price::PR_BUILD_RAIL)
+        .saturating_mul(i64::from(get_rail_type_info(railtype).cost_multiplier()))
+        >> 3
 }
 
 /// `RailClearCost`: returns the 'cost' of clearing the specified railtype.
-pub(crate) fn rail_clear_cost(shared: &Shared, railtype: RailType) -> i64 {
+pub(crate) fn rail_clear_cost(railtype: RailType) -> i64 {
     /* Clearing rail in fact earns money, but if the build cost is set
      * very low then a loophole exists where money can be made.
      * In this case we limit the removal earnings to 3/4s of the build
@@ -289,28 +603,25 @@ pub(crate) fn rail_clear_cost(shared: &Shared, railtype: RailType) -> i64 {
     native_assert!(railtype < RailType::RAILTYPE_END);
     std::cmp::max(
         crate::company::price(Price::PR_CLEAR_RAIL),
-        rail_build_cost(shared, railtype)
-            .saturating_neg()
-            .saturating_mul(3)
-            / 4,
+        rail_build_cost(railtype).saturating_neg().saturating_mul(3) / 4,
     )
 }
 
 /// `RailConvertCost`: calculates the cost of rail conversion from `from` to `to`, per
 /// `TrackBit`.
-pub(crate) fn rail_convert_cost(shared: &Shared, from: RailType, to: RailType) -> i64 {
+pub(crate) fn rail_convert_cost(from: RailType, to: RailType) -> i64 {
     /* Get the costs for removing and building anew
      * A conversion can never be more costly */
-    let rebuildcost = rail_build_cost(shared, to).saturating_add(rail_clear_cost(shared, from));
+    let rebuildcost = rail_build_cost(to).saturating_add(rail_clear_cost(from));
 
     /* Conversion between somewhat compatible railtypes:
      * Pay 1/8 of the target rail cost (labour costs) and additionally any difference in the
      * build costs, if the target type is more expensive (material upgrade costs).
      * Upgrade can never be more expensive than re-building. */
-    if has_power_on_rail(shared, from, to) || has_power_on_rail(shared, to, from) {
-        let upgradecost = (rail_build_cost(shared, to) / 8).saturating_add(std::cmp::max(
+    if has_power_on_rail(from, to) || has_power_on_rail(to, from) {
+        let upgradecost = (rail_build_cost(to) / 8).saturating_add(std::cmp::max(
             0,
-            rail_build_cost(shared, to).saturating_sub(rail_build_cost(shared, from)),
+            rail_build_cost(to).saturating_sub(rail_build_cost(from)),
         ));
         return std::cmp::min(upgradecost, rebuildcost);
     }
@@ -381,16 +692,11 @@ fn train_engines(s: &Services) -> impl Iterator<Item = crate::vehicle::EngineRef
 
 /// `AddDateIntroducedRailTypes`: add the rail types that are to be introduced at the given
 /// date.
-pub(crate) fn add_date_introduced_rail_types(
-    s: &Services,
-    current: RailTypes,
-    date: CalendarDate,
-) -> RailTypes {
-    let shared = shared_of(s);
+pub(crate) fn add_date_introduced_rail_types(current: RailTypes, date: CalendarDate) -> RailTypes {
     let mut rts = current;
 
     for rt in RailType::range(RailType::RAILTYPE_BEGIN, RailType::RAILTYPE_END) {
-        let rti = get_rail_type_info(shared, rt);
+        let rti = get_rail_type_info(rt);
         /* Unused rail type. */
         if rti.label() == RailTypeLabel::from_base(0) {
             continue;
@@ -421,16 +727,16 @@ pub(crate) fn add_date_introduced_rail_types(
     if rts == current {
         rts
     } else {
-        add_date_introduced_rail_types(s, rts, date)
+        add_date_introduced_rail_types(rts, date)
     }
 }
 
 /// The `RailVehicleInfo::railtypes` of a train engine the caller's gates admitted, or its
 /// introduced rail types, after the original's `assert(rvi->railtypes.Any())`.
-fn engine_rail_types(s: &Services, railtypes: RailTypes, introduces: bool) -> RailTypes {
+fn engine_rail_types(railtypes: RailTypes, introduces: bool) -> RailTypes {
     native_assert!(railtypes.any());
     if introduces {
-        get_all_introduces_rail_types(shared_of(s), railtypes)
+        get_all_introduces_rail_types(railtypes)
     } else {
         railtypes
     }
@@ -452,7 +758,6 @@ pub(crate) fn get_company_rail_types(
             && engine.rail_veh_info().railveh_type() != RailVehicleTypes::RAILVEH_WAGON
         {
             rts = rts.with(engine_rail_types(
-                s,
                 engine.rail_veh_info().railtypes(),
                 introduces,
             ));
@@ -460,7 +765,7 @@ pub(crate) fn get_company_rail_types(
     }
 
     if introduces {
-        return add_date_introduced_rail_types(s, rts, crate::timer_game_common::calendar_date());
+        return add_date_introduced_rail_types(rts, crate::timer_game_common::calendar_date());
     }
     rts
 }
@@ -479,7 +784,6 @@ pub(crate) fn get_rail_types(s: &Services, introduces: bool) -> RailTypes {
 
         if engine.rail_veh_info().railveh_type() != RailVehicleTypes::RAILVEH_WAGON {
             rts = rts.with(engine_rail_types(
-                s,
                 engine.rail_veh_info().railtypes(),
                 introduces,
             ));
@@ -487,7 +791,7 @@ pub(crate) fn get_rail_types(s: &Services, introduces: bool) -> RailTypes {
     }
 
     if introduces {
-        return add_date_introduced_rail_types(s, rts, CalendarTime::MAX_DATE);
+        return add_date_introduced_rail_types(rts, CalendarTime::MAX_DATE);
     }
     rts
 }
@@ -532,17 +836,12 @@ pub extern "C" fn openttd_rust_rail_types(s: &Services, introduces: bool) -> u64
     clippy::cast_possible_wrap,
     reason = "OverflowSafeInt::operator*(uint)'s conversion of its factor to operator*=(const int)"
 )]
-pub(crate) fn rail_maintenance_cost(
-    shared: &Shared,
-    railtype: RailType,
-    num: u32,
-    total_num: u32,
-) -> i64 {
+pub(crate) fn rail_maintenance_cost(railtype: RailType, num: u32, total_num: u32) -> i64 {
     native_assert!(railtype < RailType::RAILTYPE_END);
     // 4 bits fraction for the multiplier and 7 bits scaling.
     crate::company::price(Price::PR_INFRASTRUCTURE_RAIL)
         .saturating_mul(i64::from(
-            get_rail_type_info(shared, railtype).maintenance_multiplier(),
+            get_rail_type_info(railtype).maintenance_multiplier(),
         ))
         .saturating_mul(i64::from(num as i32))
         .saturating_mul(i64::from((1 + crate::math::int_sqrt(total_num)) as i32))
@@ -567,26 +866,12 @@ pub(crate) fn signal_maintenance_cost(num: u32) -> i64 {
 
 #[cfg(test)]
 mod maintenance_tests {
-    use super::{RailTypeInfo, rail_maintenance_cost, signal_maintenance_cost};
+    use super::{rail_maintenance_cost, signal_maintenance_cost};
     use crate::company::price;
     use crate::company::testing::set_price;
     use crate::economy_type::Price;
     use crate::rail_type::RailType;
-    use std::cell::Cell;
-
-    /// The one stand-in `RailTypeInfo`, whose maintenance multiplier `MULTIPLIER` holds.
-    static INFO: u8 = 0;
-    thread_local! {
-        static MULTIPLIER: Cell<u16> = const { Cell::new(0) };
-    }
-    extern "C" fn rail_type_info(rt: RailType) -> *const RailTypeInfo {
-        assert_eq!(rt, RailType::RAILTYPE_MONO);
-        (&raw const INFO).cast()
-    }
-    extern "C" fn maintenance_multiplier(rti: *const RailTypeInfo) -> u16 {
-        assert_eq!(rti, (&raw const INFO).cast());
-        MULTIPLIER.with(Cell::get)
-    }
+    use crate::type_registry::railtypes;
 
     /// `RailMaintenanceCost` is `_price[PR_INFRASTRUCTURE_RAIL]` times `maintenance_multiplier`,
     /// `num` and `1 + IntSqrt(total_num)`, shifted right by 11, in `Money`, worked out by hand:
@@ -595,16 +880,11 @@ mod maintenance_tests {
     /// saturates before the shift.
     #[test]
     fn rail_maintenance_cost_follows_the_original_formula() {
-        let s = crate::services::Services {
-            rail_type_info,
-            rail_type_maintenance_multiplier: maintenance_multiplier,
-            ..crate::test_tables::SHARED
-        };
         let saved = price(Price::PR_INFRASTRUCTURE_RAIL);
         let cost = |price: i64, multiplier: u16, num: u32, total_num: u32| {
             set_price(Price::PR_INFRASTRUCTURE_RAIL, price);
-            MULTIPLIER.with(|m| m.set(multiplier));
-            rail_maintenance_cost(&s, RailType::RAILTYPE_MONO, num, total_num)
+            railtypes(RailType::RAILTYPE_MONO).set_maintenance_multiplier(multiplier);
+            rail_maintenance_cost(RailType::RAILTYPE_MONO, num, total_num)
         };
         // 1000 * 20 * 5 * (1 + 10) = 1,100,000; >> 11 = 537.
         assert_eq!(cost(1000, 20, 5, 100), 537);
@@ -644,86 +924,28 @@ mod tests {
     use crate::engine::Lifecycle;
     use std::cell::RefCell;
 
-    /// One fixture rail type's members.
-    #[derive(Clone, Copy, Default)]
-    struct Info {
-        label: u32,
-        date: i32,
-        required: u64,
-        introduces: u64,
-        compatible: u64,
-        powered: u64,
-        cost: u16,
-        flags: u8,
-    }
-
+    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
-        static TYPES: RefCell<Vec<Info>> = RefCell::new(vec![Info::default(); 64]);
-        /// Each `(rail type, member)` read, in order; member 0 is `GetRailTypeInfo`.
-        static READS: RefCell<Vec<(u8, char)>> = const { RefCell::new(Vec::new()) };
         static ENGINES: RefCell<crate::test_kit::TestEngines> =
             RefCell::new(crate::test_kit::TestEngines::new());
     }
 
-    /// The fixture record of the rail type the handle encodes as its address.
-    fn read(rti: *const RailTypeInfo, member: char) -> Info {
-        let rt = u8::try_from(rti as usize).unwrap();
-        READS.with(|r| r.borrow_mut().push((rt, member)));
-        TYPES.with(|t| t.borrow()[usize::from(rt)])
+    const fn rt(id: u8) -> RailType {
+        RailType::from_underlying(id)
     }
-    extern "C" fn rail_type_info(rt: RailType) -> *const RailTypeInfo {
-        READS.with(|r| r.borrow_mut().push((rt.to_underlying(), 'i')));
-        std::ptr::without_provenance(usize::from(rt.to_underlying()))
+    fn set(bits: &[u8]) -> RailTypes {
+        RailTypes::from_base(bits.iter().fold(0, |m, &b| m | 1 << b))
     }
-    extern "C" fn label(rti: *const RailTypeInfo) -> u32 {
-        read(rti, 'l').label
-    }
-    extern "C" fn date(rti: *const RailTypeInfo) -> i32 {
-        read(rti, 'd').date
-    }
-    extern "C" fn required(rti: *const RailTypeInfo) -> u64 {
-        read(rti, 'r').required
-    }
-    extern "C" fn introduces(rti: *const RailTypeInfo) -> u64 {
-        read(rti, 'n').introduces
-    }
-    extern "C" fn compatible(rti: *const RailTypeInfo) -> u64 {
-        read(rti, 'c').compatible
-    }
-    extern "C" fn powered(rti: *const RailTypeInfo) -> u64 {
-        read(rti, 'p').powered
-    }
-    extern "C" fn cost(rti: *const RailTypeInfo) -> u16 {
-        read(rti, 'm').cost
-    }
-    extern "C" fn flags(rti: *const RailTypeInfo) -> u8 {
-        read(rti, 'f').flags
-    }
-    /// The shared table over the fixture rail types, and an availability table over it and
-    /// the fixture engines, in the temperate climate.
-    fn tables(types: &[(u8, Info)]) -> &'static Services {
+
+    /// An availability table over the fixture engines, in the temperate climate.
+    fn tables() -> &'static Services {
         static TEMPERATE: u8 = 0;
-        TYPES.with(|t| {
-            let mut t = t.borrow_mut();
-            for &(rt, info) in types {
-                t[usize::from(rt)] = info;
-            }
-        });
         let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
             landscape: &raw const TEMPERATE,
             ..crate::settings_type::SettingAddresses::NULL
         }));
         let shared = Box::leak(Box::new(Shared {
             settings,
-            rail_type_compatible_railtypes: compatible,
-            rail_type_cost_multiplier: cost,
-            rail_type_flags: flags,
-            rail_type_info,
-            rail_type_introduces_railtypes: introduces,
-            rail_type_introduction_date: date,
-            rail_type_introduction_required_railtypes: required,
-            rail_type_label: label,
-            rail_type_powered_railtypes: powered,
             ..crate::test_tables::SHARED
         }));
         let mut capabilities = crate::engine_capabilities::TEST_TABLE;
@@ -735,98 +957,63 @@ mod tests {
             ..crate::test_tables::TYPE_AVAILABILITY
         }))
     }
-    fn reads() -> Vec<(u8, char)> {
-        READS.with(|r| std::mem::take(&mut *r.borrow_mut()))
-    }
-    fn set(bits: &[u8]) -> RailTypes {
-        RailTypes::from_base(bits.iter().fold(0, |m, &b| m | 1 << b))
-    }
 
-    /// The `rail.h` unions over a two-type set return the union of each type's member and
-    /// resolve each type once; the compatibility and power tests follow them for either
-    /// overload.
+    /// The `rail.h` unions over a two-type set return the union of each type's member; the
+    /// compatibility and power tests follow them for either overload.
     #[test]
-    fn unions_resolve_each_type_once_and_the_tests_follow_them() {
-        let types = [
-            (
-                1,
-                Info {
-                    compatible: 0b0011,
-                    powered: 0b0100,
-                    introduces: 0b1_0000,
-                    ..Info::default()
-                },
-            ),
-            (
-                2,
-                Info {
-                    compatible: 0b1000,
-                    powered: 0b0110,
-                    introduces: 0b10_0000,
-                    ..Info::default()
-                },
-            ),
-        ];
-        let s = tables(&types);
-        let shared = shared_of(s);
+    fn unions_join_each_type_and_the_tests_follow_them() {
+        for (id, compatible, powered, introduces) in [
+            (1, 0b0011, 0b0100, 0b1_0000),
+            (2, 0b1000, 0b0110, 0b10_0000),
+        ] {
+            let rti = railtypes(rt(id));
+            rti.set_compatible_railtypes(RailTypes::from_base(compatible));
+            rti.set_powered_railtypes(RailTypes::from_base(powered));
+            rti.set_introduces_railtypes(RailTypes::from_base(introduces));
+        }
         let both = set(&[1, 2]);
-        reads();
-        assert_eq!(
-            get_all_compatible_rail_types(shared, both),
-            RailTypes::from_base(0b1011)
-        );
-        assert_eq!(reads(), [(1, 'i'), (1, 'c'), (2, 'i'), (2, 'c')]);
-        assert_eq!(
-            get_all_powered_rail_types(shared, both),
-            RailTypes::from_base(0b0110)
-        );
-        assert_eq!(reads(), [(1, 'i'), (1, 'p'), (2, 'i'), (2, 'p')]);
-        assert_eq!(
-            get_all_introduces_rail_types(shared, both),
-            RailTypes::from_base(0b11_0000)
-        );
-        assert_eq!(reads(), [(1, 'i'), (1, 'n'), (2, 'i'), (2, 'n')]);
+        let union = RailTypes::from_base;
+        assert_eq!(get_all_compatible_rail_types(both), union(0b1011));
+        assert_eq!(get_all_powered_rail_types(both), union(0b0110));
+        assert_eq!(get_all_introduces_rail_types(both), union(0b11_0000));
 
-        assert!(is_compatible_rail(
-            shared,
-            RailType::from_underlying(1),
-            RailType::from_underlying(0)
-        ));
-        assert!(!is_compatible_rail(
-            shared,
-            RailType::from_underlying(1),
-            RailType::from_underlying(3)
-        ));
-        assert!(is_compatible_rail_types(
-            shared,
-            both,
-            RailType::from_underlying(3)
-        ));
-        assert!(!is_compatible_rail_types(
-            shared,
-            both,
-            RailType::from_underlying(2)
-        ));
-        assert!(!has_power_on_rail(
-            shared,
-            RailType::from_underlying(1),
-            RailType::from_underlying(1)
-        ));
-        assert!(has_power_on_rail(
-            shared,
-            RailType::from_underlying(2),
-            RailType::from_underlying(1)
-        ));
-        assert!(has_power_on_rail_types(
-            shared,
-            both,
-            RailType::from_underlying(2)
-        ));
-        assert!(!has_power_on_rail_types(
-            shared,
-            both,
-            RailType::from_underlying(0)
-        ));
+        assert!(is_compatible_rail(rt(1), rt(0)));
+        assert!(!is_compatible_rail(rt(1), rt(3)));
+        assert!(is_compatible_rail_types(both, rt(3)));
+        assert!(!is_compatible_rail_types(both, rt(2)));
+        assert!(!has_power_on_rail(rt(1), rt(1)));
+        assert!(has_power_on_rail(rt(2), rt(1)));
+        assert!(has_power_on_rail_types(both, rt(2)));
+        assert!(!has_power_on_rail_types(both, rt(0)));
+    }
+
+    /// `Rail90DegTurnDisallowed`: a type without either flag follows the default, one with
+    /// `Allow90Deg` allows its half whatever the default, one with `Disallow90Deg` forbids the
+    /// turn whatever the other type says, and an invalid type leaves the default.
+    #[test]
+    fn a_90_deg_turn_follows_both_types_flags() {
+        let (plain, allow, disallow) = (rt(1), rt(2), rt(3));
+        let flags = |flag| RailTypeFlags::from_element(flag);
+        railtypes(allow).set_flags(flags(RailTypeFlag::Allow90Deg));
+        railtypes(disallow).set_flags(flags(RailTypeFlag::Disallow90Deg));
+        let invalid = RailType::INVALID_RAILTYPE;
+        // Each pair, either way round, with the result by default allowed and disallowed.
+        for (a, b, expected) in [
+            (plain, plain, [false, true]),
+            (plain, allow, [false, true]),
+            (allow, allow, [false, false]),
+            (plain, disallow, [true, true]),
+            (allow, disallow, [true, true]),
+            (disallow, disallow, [true, true]),
+            (invalid, plain, [false, true]),
+            (invalid, allow, [false, true]),
+            (invalid, disallow, [false, true]),
+        ] {
+            for (rt1, rt2) in [(a, b), (b, a)] {
+                let result = [false, true].map(|def| rail_90_deg_turn_disallowed(rt1, rt2, def));
+                assert_eq!(result, expected, "{rt1:?} {rt2:?}");
+            }
+        }
     }
 
     /// `rail.h`'s cost helpers: the build cost scales `PR_BUILD_RAIL` by the type's
@@ -836,182 +1023,64 @@ mod tests {
     /// crossing test follows the type's flag.
     #[test]
     fn cost_helpers_follow_rail_h() {
-        let types = [
-            (
-                1,
-                Info {
-                    powered: 0b100,
-                    cost: 8,
-                    flags: 1 << RailTypeFlag::NoLevelCrossing.to_underlying(),
-                    ..Info::default()
-                },
-            ),
-            (
-                2,
-                Info {
-                    cost: 24,
-                    ..Info::default()
-                },
-            ),
-            (
-                3,
-                Info {
-                    cost: 16,
-                    ..Info::default()
-                },
-            ),
-        ];
+        for (id, cost) in [(1, 8), (2, 24), (3, 16)] {
+            railtypes(rt(id)).set_cost_multiplier(cost);
+        }
+        railtypes(rt(1)).set_powered_railtypes(RailTypes::from_base(0b100));
+        railtypes(rt(1)).set_flags(RailTypeFlags::from_element(RailTypeFlag::NoLevelCrossing));
         let set_price = crate::economy_func::tests::set_price;
-        let shared = shared_of(tables(&types));
         let build = set_price(Price::PR_BUILD_RAIL, 800);
         let clear = set_price(Price::PR_CLEAR_RAIL, -100);
 
-        assert_eq!(rail_build_cost(shared, RailType::from_underlying(1)), 800);
-        assert_eq!(rail_build_cost(shared, RailType::from_underlying(2)), 2400);
-        assert_eq!(rail_clear_cost(shared, RailType::from_underlying(1)), -100);
+        assert_eq!(rail_build_cost(rt(1)), 800);
+        assert_eq!(rail_build_cost(rt(2)), 2400);
+        assert_eq!(rail_clear_cost(rt(1)), -100);
         // Upgrade 2400 / 8 + (2400 - 800) is below the rebuild 2400 + -100.
-        assert_eq!(
-            rail_convert_cost(
-                shared,
-                RailType::from_underlying(1),
-                RailType::from_underlying(2)
-            ),
-            1900
-        );
+        assert_eq!(rail_convert_cost(rt(1), rt(2)), 1900);
         // No power either way: build 1600 plus clear max(-100, -1800).
-        assert_eq!(
-            rail_convert_cost(
-                shared,
-                RailType::from_underlying(2),
-                RailType::from_underlying(3)
-            ),
-            1500
-        );
+        assert_eq!(rail_convert_cost(rt(2), rt(3)), 1500);
 
         set_price(Price::PR_CLEAR_RAIL, -1000);
-        assert_eq!(rail_clear_cost(shared, RailType::from_underlying(1)), -600);
+        assert_eq!(rail_clear_cost(rt(1)), -600);
         // The rebuild 2400 + -600 is now below the upgrade 1900.
-        assert_eq!(
-            rail_convert_cost(
-                shared,
-                RailType::from_underlying(1),
-                RailType::from_underlying(2)
-            ),
-            1800
-        );
+        assert_eq!(rail_convert_cost(rt(1), rt(2)), 1800);
 
-        assert!(rail_no_level_crossings(
-            shared,
-            RailType::from_underlying(1)
-        ));
-        assert!(!rail_no_level_crossings(
-            shared,
-            RailType::from_underlying(2)
-        ));
+        assert!(rail_no_level_crossings(rt(1)));
+        assert!(!rail_no_level_crossings(rt(2)));
 
         set_price(Price::PR_BUILD_RAIL, build);
         set_price(Price::PR_CLEAR_RAIL, clear);
     }
 
     /// `AddDateIntroducedRailTypes` skips an unused type, one not date introduced, one not
-    /// yet introduced and one whose required types are missing, reading no member after
-    /// the test that fails, and runs again when a type it introduced enables another.
+    /// yet introduced and one whose required types are missing, and runs again when a type it
+    /// introduced enables another.
     #[test]
     fn date_introduction_skips_each_gate_and_runs_again() {
         let l = u32::from_be_bytes(*b"TEST");
-        let types = [
-            (
-                0,
-                Info {
-                    label: 0,
-                    introduces: set(&[5]).base(),
-                    ..Info::default()
-                },
-            ),
-            (
-                1,
-                Info {
-                    label: l,
-                    date: -1,
-                    introduces: set(&[6]).base(),
-                    ..Info::default()
-                },
-            ),
-            (
-                2,
-                Info {
-                    label: l,
-                    date: CalendarTime::MAX_DATE.base(),
-                    introduces: set(&[6]).base(),
-                    ..Info::default()
-                },
-            ),
-            (
-                3,
-                Info {
-                    label: l,
-                    date: 200,
-                    introduces: set(&[7]).base(),
-                    ..Info::default()
-                },
-            ),
-            (
-                4,
-                Info {
-                    label: l,
-                    date: 50,
-                    required: set(&[9]).base(),
-                    introduces: set(&[8]).base(),
-                    ..Info::default()
-                },
-            ),
-            (
-                5,
-                Info {
-                    label: l,
-                    date: 100,
-                    introduces: set(&[10]).base(),
-                    ..Info::default()
-                },
-            ),
-            (
-                20,
-                Info {
-                    label: l,
-                    date: 50,
-                    required: set(&[21]).base(),
-                    introduces: set(&[22]).base(),
-                    ..Info::default()
-                },
-            ),
-            (
-                30,
-                Info {
-                    label: l,
-                    date: 0,
-                    introduces: set(&[21]).base(),
-                    ..Info::default()
-                },
-            ),
+        // Each type with its label, date, required types and introduced types.
+        let types: [(u8, u32, i32, &[u8], u8); 8] = [
+            (0, 0, 0, &[], 5),
+            (1, l, -1, &[], 6),
+            (2, l, CalendarTime::MAX_DATE.base(), &[], 6),
+            (3, l, 200, &[], 7),
+            (4, l, 50, &[9], 8),
+            (5, l, 100, &[], 10),
+            (20, l, 50, &[21], 22),
+            (30, l, 0, &[], 21),
         ];
-        let s = tables(&types);
-        reads();
-        let rts = add_date_introduced_rail_types(s, RailTypes::EMPTY, CalendarDate::from_base(100));
+        for (id, label, date, required, introduces) in types {
+            let rti = railtypes(rt(id));
+            rti.set_label(RailTypeLabel::from_base(label));
+            rti.set_introduction_date(CalendarDate::from_base(date));
+            rti.set_introduction_required_railtypes(set(required));
+            rti.set_introduces_railtypes(set(&[introduces]));
+        }
+        let rts = add_date_introduced_rail_types(RailTypes::EMPTY, CalendarDate::from_base(100));
         assert_eq!(rts, set(&[10, 21, 22]));
-        let first: String = reads()
-            .into_iter()
-            .filter(|&(rt, m)| rt < 6 && m != 'i')
-            .take(15)
-            .fold(String::new(), |mut out, (rt, m)| {
-                out.push_str(&rt.to_string());
-                out.push(m);
-                out.push(' ');
-                out
-            });
-        assert_eq!(first, "0l 1l 1d 2l 2d 3l 3d 4l 4d 4r 5l 5d 5r 5n 0l ");
         // A fixed point is returned as it is.
         assert_eq!(
-            add_date_introduced_rail_types(s, rts, CalendarDate::from_base(100)),
+            add_date_introduced_rail_types(rts, CalendarDate::from_base(100)),
             rts
         );
     }
@@ -1049,23 +1118,9 @@ mod tests {
                 pool.add(crate::engine_type::EngineID::from_base(id), record);
             }
         });
-        let types = [
-            (
-                0,
-                Info {
-                    introduces: set(&[3]).base(),
-                    ..Info::default()
-                },
-            ),
-            (
-                1,
-                Info {
-                    introduces: set(&[4]).base(),
-                    ..Info::default()
-                },
-            ),
-        ];
-        let s = tables(&types);
+        railtypes(rt(0)).set_introduces_railtypes(set(&[3]));
+        railtypes(rt(1)).set_introduces_railtypes(set(&[4]));
+        let s = tables();
         assert_eq!(
             get_company_rail_types(s, CompanyID::from_base(0), false),
             set(&[1])

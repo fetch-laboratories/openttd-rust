@@ -4,6 +4,7 @@
 #include "../3rdparty/catch2/catch.hpp"
 #include "fixture_map.hpp"
 #include "../rust/movement_ffi.h"
+#include "../rust/movement_table.h"
 #include "../rust/train_ffi.h"
 #include "../rust/train_state_ffi.h"
 #include "../rust/train_reservation_ffi.h"

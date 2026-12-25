@@ -21,7 +21,7 @@ use super::*;
 use crate::map_func::fixture::TestMap;
 use crate::news_func::testing::formatted;
 use crate::random_func::Randomizer;
-use crate::road::{RoadTypeFlags, RoadTypeInfo};
+use crate::road::RoadTypeFlags;
 use crate::road_type::RoadTypes;
 use crate::services::{ByteSpan, CommandCost};
 use crate::table::strings::{STR_ERROR_NO_SPACE_FOR_TOWN, STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP_SUB};
@@ -39,10 +39,6 @@ thread_local! {
     static PROGRESS: Cell<u32> = const { Cell::new(0) };
     /// `_settings_game.difficulty.number_towns`, read through the settings catalog.
     pub(super) static DENSITY: Cell<u8> = const { Cell::new(0) };
-    /// Whether a town may extend road type 1.
-    static TOWN_BUILD: Cell<bool> = const { Cell::new(false) };
-    /// The speed of road type 1; type 0 has 50.
-    static SPEED: Cell<u16> = const { Cell::new(0) };
     static ROADS: RefCell<Vec<(TileIndex, RoadBits, RoadType)>> =
         const { RefCell::new(Vec::new()) };
 }
@@ -296,31 +292,6 @@ fn a_cancelled_town_generation_leaves_the_draws_it_took() {
     }
 }
 
-extern "C" fn road_choice(rt: u8) -> RoadChoice {
-    RoadChoice {
-        introduction_date: crate::timer_game_calendar::CalendarDate::from_base(0),
-        max_speed: if rt == 0 { 50 } else { SPEED.get() },
-        town_build: rt == 0 || TOWN_BUILD.get(),
-    }
-}
-/// The road type itself, as its info's address.
-extern "C" fn road_type_info(rt: RoadType) -> *const RoadTypeInfo {
-    ptr::without_provenance(usize::from(rt.to_underlying()) + 1)
-}
-extern "C" fn road_type_flags(info: *const RoadTypeInfo) -> RoadTypeFlags {
-    if info.addr() == 1 || TOWN_BUILD.get() {
-        RoadTypeFlags::from_element(RoadTypeFlag::TownBuild)
-    } else {
-        RoadTypeFlags::from_base(0)
-    }
-}
-extern "C" fn road_types() -> *const crate::type_availability::Services {
-    leak(crate::type_availability::Services {
-        road_info: road_type_info,
-        road_flags: road_type_flags,
-        ..crate::test_tables::TYPE_AVAILABILITY
-    })
-}
 fn build_road(
     _: *const crate::road_cmd::CommandContext,
     flags: DoCommandFlags,
@@ -338,16 +309,15 @@ fn build_road(
 /// faster type it selects itself, and leaves a type it may not build alone.
 #[test]
 fn a_town_extends_the_other_road_types_it_may_build() {
-    let both = RoadTypes::from_base(0b11);
-    let saved = crate::type_registry::exchange_roadtypes_road(both);
+    let types = [0, 1].map(|rt| crate::type_registry::roadtypes(RoadType::from_underlying(rt)));
+    crate::type_registry::reset_types();
+    crate::type_registry::exchange_roadtypes_road(RoadTypes::from_base(0b11));
+    types[0].set_max_speed(50);
     let stations = TestStations::new();
     let mut fixture = Fixture::new(&stations);
-    let mut shared = *fixture.shared;
-    shared.type_availability = road_types;
-    let shared = leak(shared);
+    let shared = fixture.shared;
     let leaves = leak(Leaves {
         shared,
-        road_info: road_choice,
         ..crate::test_tables::TOWN_LEAVES
     });
     // A straight road along X of type 1, reached from its south-east side.
@@ -358,8 +328,12 @@ fn a_town_extends_the_other_road_types_it_may_build() {
     let town = TOWN_POOL.get(TOWN);
     for (town_build, speed, selected) in [(true, 1, Some(0)), (false, 1, None), (true, 90, Some(1))]
     {
-        TOWN_BUILD.set(town_build);
-        SPEED.set(speed);
+        types[1].set_flags(if town_build {
+            RoadTypeFlags::from_element(RoadTypeFlag::TownBuild)
+        } else {
+            RoadTypeFlags::from_base(0)
+        });
+        types[1].set_max_speed(speed);
         let mut engine = engine(leaves, shared);
         engine.build_road = build_road;
         let mut tile = CENTRE;
@@ -379,5 +353,4 @@ fn a_town_extends_the_other_road_types_it_may_build() {
         };
         assert!(result == expected && tile == CENTRE);
     }
-    crate::type_registry::exchange_roadtypes_road(saved);
 }

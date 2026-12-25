@@ -7,29 +7,12 @@
 #include "../road_type.h"
 #include "../newgrf_badge_type.h"
 #include "abi-record-probe.h"
-class RoadTypeInfo;
 struct Company;
 struct OpenTTDCompanyIdentityServices;
 struct OpenTTDEngineCapabilitiesServices;
-/* Native TypeInfo storage supplies immutable metadata. These leaves neither reset
- * pools nor yield. Engine lifecycle scalar reads end before every callback.
+/* These leaves neither reset pools nor yield. Engine lifecycle scalar reads end before every callback.
  * Panics and environmental exceptions abort; ordinary play has no throwing leaf. */
-struct OpenTTDTypeAvailabilityServices {
-	const OpenTTDEngineCapabilitiesServices *capabilities;
-	const OpenTTDEnvironmentServices *environment;
-	const OpenTTDCompanyIdentityServices *identity;
-	OpenTTDBadgeSpan (*road_badges)(const RoadTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(road_badges);
-	uint16_t (*road_cost_multiplier)(const RoadTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(road_cost_multiplier);
-	uint8_t (*road_flags)(const RoadTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(road_flags);
-	const RoadTypeInfo *(*road_info)(RoadType) noexcept OPENTTD_SERVICE_DEFAULT(road_info);
-	uint64_t (*road_introduces_roadtypes)(const RoadTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(road_introduces_roadtypes);
-	int32_t (*road_introduction_date)(const RoadTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(road_introduction_date);
-	uint64_t (*road_introduction_required_roadtypes)(const RoadTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(road_introduction_required_roadtypes);
-	uint32_t (*road_label)(const RoadTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(road_label);
-	uint16_t (*road_maintenance_multiplier)(const RoadTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(road_maintenance_multiplier);
-	uint64_t (*road_powered_roadtypes)(const RoadTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(road_powered_roadtypes);
-	const OpenTTDSharedServices *shared;
-};
+#include "abi-table-type_availability.h"
 const OpenTTDTypeAvailabilityServices &GetRustTypeAvailabilityServices() noexcept;
 extern "C" {
 /* Pinned Rust 1.99 can return noncanonical bool bytes for the four Has/Val bit predicates.
@@ -39,7 +22,7 @@ uint8_t openttd_rust_val_rail_type(const OpenTTDSharedServices *, RailType);
 uint64_t openttd_rust_company_rail_types( const OpenTTDTypeAvailabilityServices *, uint8_t, bool);
 uint64_t openttd_rust_rail_types( const OpenTTDTypeAvailabilityServices *, bool);
 uint8_t openttd_rust_val_road_type(const OpenTTDSharedServices *, RoadType);
-uint64_t openttd_rust_add_date_road_types(const OpenTTDTypeAvailabilityServices *, uint64_t, int32_t);
+uint64_t openttd_rust_add_date_road_types(uint64_t, int32_t);
 uint64_t openttd_rust_company_road_types( const OpenTTDTypeAvailabilityServices *, uint8_t, bool);
 uint64_t openttd_rust_road_types( const OpenTTDTypeAvailabilityServices *, bool);
 }

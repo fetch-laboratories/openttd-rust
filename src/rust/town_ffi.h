@@ -22,7 +22,6 @@ struct CargoSpec;
 struct OpenTTDHouseServices;
 struct OpenTTDTownSlots { void *data; size_t size; };
 using OpenTTDTownStationActivity = OpenTTDStationActivity;
-struct OpenTTDTownRoadChoice { int32_t introduction_date; uint16_t max_speed; bool town_build; };
 struct OpenTTDTownLeaves;
 struct OpenTTDTownCommandServices;
 /* Services are synchronous noexcept calls. No owner reference spans one. Commands

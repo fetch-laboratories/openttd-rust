@@ -164,7 +164,7 @@ impl<'a> Game<'a> {
     }
     /// `GetAllCompatibleRailTypes(railtypes)`.
     fn get_all_compatible_rail_types(&self, railtypes: RailTypes) -> RailTypes {
-        crate::rail::get_all_compatible_rail_types(self.services, railtypes)
+        crate::rail::get_all_compatible_rail_types(railtypes)
     }
     /// `IsTileType(tile, type)`.
     fn is_tile_type(&self, tile: TileIndex, kind: TileType) -> bool {
@@ -222,11 +222,7 @@ impl<'a> Game<'a> {
     }
     /// `Rail90DegTurnDisallowed(rt1, rt2)` with the default `_settings_game.pf.forbid_90_deg`.
     fn rail_90_deg_turn_disallowed(&self, rt1: RailType, rt2: RailType) -> bool {
-        (self.pbs().0.rail90)(
-            rt1.to_underlying(),
-            rt2.to_underlying(),
-            self.forbid_90_deg(),
-        )
+        crate::rail::rail_90_deg_turn_disallowed(rt1, rt2, self.forbid_90_deg())
     }
     /// `HasDepotReservation(tile)`.
     fn has_depot_reservation(&self, tile: TileIndex) -> bool {
@@ -1480,17 +1476,6 @@ mod tests {
     extern "C" fn pbs_services(_: *const Services) -> *const PbsServices {
         PBS_TABLE.get()
     }
-    /// `GetRailTypeInfo`: any rail type resolves to one stand-in record.
-    extern "C" fn rail_type_info(_: RailType) -> *const crate::rail::RailTypeInfo {
-        std::ptr::NonNull::dangling().as_ptr()
-    }
-    /// `RailTypeInfo::compatible_railtypes`: every rail type is compatible with plain rail.
-    extern "C" fn compatible_with_rail(_: *const crate::rail::RailTypeInfo) -> u64 {
-        1
-    }
-    extern "C" fn no_rail90(_: u8, _: u8, _: bool) -> bool {
-        false
-    }
     extern "C" fn no_random(_: *mut c_void) -> u32 {
         std::process::abort()
     }
@@ -1541,17 +1526,15 @@ mod tests {
     }
     impl Line {
         fn new() -> Box<Self> {
+            crate::type_registry::reset_types();
             let mut line = Box::new(Self {
                 shared: Services {
                     pbs_services,
-                    rail_type_compatible_railtypes: compatible_with_rail,
-                    rail_type_info,
                     mark_dirty: mark,
                     ..crate::services::fixture(std::ptr::null_mut(), no_random)
                 },
                 pbs: PbsServices {
                     show_reservation: crate::test_tables::const_true0,
-                    rail90: no_rail90,
                     // The rollback walks read the PBS assertion policy; the line runs without.
                     assertions: false,
                     ..PBS
