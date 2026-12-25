@@ -82,7 +82,7 @@ impl Train {
         });
         GROUPS.set(leak(
             crate::newgrf_spritegroup::TEST_TABLE
-                .with_global(leak(crate::newgrf::TEST_TABLE.with_shared(shared)))
+                .with_global(leak(crate::newgrf::Services { shared }))
                 .with_vehicle(s),
         ));
         let parts = [HEAD, WAGON, WAGON].map(|engine| {

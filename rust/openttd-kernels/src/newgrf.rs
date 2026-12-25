@@ -1912,19 +1912,11 @@ pub(crate) fn get_active_cargo_label(label: CargoLabelChoice) -> CargoLabel {
     }
 }
 
-/// Test-only global-variable table with every leaf unreachable; its private fields keep it here.
+/// Test-only global-variable table without a shared table.
 #[cfg(test)]
 pub(crate) const TEST_TABLE: Services = Services {
     shared: std::ptr::null(),
 };
-
-#[cfg(test)]
-impl Services {
-    /// This table over the shared table `shared`, for tests outside this module.
-    pub(crate) const fn with_shared(self, shared: *const Shared) -> Self {
-        Self { shared, ..self }
-    }
-}
 
 /// Test access to `_grf_files` and `_loaded_newgrf_features`.
 #[cfg(test)]

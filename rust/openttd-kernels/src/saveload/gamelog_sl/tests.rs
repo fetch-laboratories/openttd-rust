@@ -106,6 +106,9 @@ fn changes(version: u16) -> Vec<(LoggedChange, Record)> {
     ]
 }
 
+/// The members of a struct: the file type and name of each.
+type Fields<'a> = &'a [(u8, &'a [u8])];
+
 /// The headers of a file of `version` with table headers.
 fn header(version: u16) -> Vec<u8> {
     let text = if version >= 314 {
@@ -113,7 +116,6 @@ fn header(version: u16) -> Vec<u8> {
     } else {
         FILE_U8_ARRAY
     };
-    type Fields<'a> = &'a [(u8, &'a [u8])];
     let structs: [(&[u8], Fields); 11] = [
         (
             b"mode",
@@ -266,7 +268,7 @@ fn every_change_loads_from_each_format() {
         if version == current {
             let (status, saved) = codec.save(&GLOG);
             assert_eq!(status, Ok(()));
-            assert_eq!(saved, [b"GLOG", &bytes[..]].concat());
+            assert_eq!(saved, [b"GLOG", &*bytes].concat());
         }
     }
     crate::gamelog::tests::clear();

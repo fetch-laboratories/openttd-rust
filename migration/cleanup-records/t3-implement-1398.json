@@ -1,5 +1,28 @@
 [
   {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | openttd_rust_gamelog_emergency": 1,
+      "rust/expanded.rs | openttd_rust_gamelog_get_overridden_identifier": 1,
+      "rust/expanded.rs | openttd_rust_gamelog_grf_update": 1,
+      "rust/expanded.rs | openttd_rust_gamelog_info": 1,
+      "rust/expanded.rs | openttd_rust_gamelog_print_console": 1,
+      "rust/expanded.rs | openttd_rust_gamelog_reset": 1,
+      "rust/expanded.rs | openttd_rust_gamelog_setting": 1,
+      "rust/expanded.rs | openttd_rust_gamelog_start_action": 1,
+      "rust/expanded.rs | openttd_rust_gamelog_start_new_game": 1,
+      "rust/expanded.rs | openttd_rust_gamelog_stop_action": 1,
+      "rust/expanded.rs | openttd_rust_gamelog_stop_any_action": 1,
+      "rust/expanded.rs | openttd_rust_gamelog_test_emergency": 1,
+      "rust/expanded.rs | openttd_rust_survey_gamelog": 1
+    },
+    "reason": "The gamelog's state is Rust's, and each export is one method of the class in gamelog.h that C++ still calls: loading and saving, the settings, the NewGRF window, the console, the start and end of a game and the crash handlers. The survey entry writes the crash log's game log section.",
+    "existing_alternatives": "Leaving the gamelog in C++ behind the seven after-load slots, which this change removes with four more; one entry with a mode for several methods, which the porting rules refuse.",
+    "retirement_condition": "Each export with its last C++ caller, as the table in decision 6 of #1398's plan lists them.",
+    "retiring_owner": "#1406, #1321, #1399 and #1400; phase 5 (the NewGRF window and the crash handlers)"
+  },
+  {
     "kind": "lint",
     "tool": "ruff",
     "site": "tools/simulation/gamelog.py | prepare | PLR0913",
