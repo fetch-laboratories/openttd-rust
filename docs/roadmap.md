@@ -79,10 +79,11 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)); open PRs 
 Planned and reviewed, waiting on a port that is open:
 1. **#1395 PR 3** (the other blitters; 5,000 to 5,800), behind PR 2.
 2. **#1321 PR 1a** (game settings; about 4,400), in a gap between ports, since it overlaps most of them. It heads the settings chain (#1321, #1406, #1400 PR 2). No reviewer has read its last corrections: name them to the PR's behaviour reviewer.
+3. **#1400 PR 1** (timers, cache check, high scores, CPU test; about 3,300; two implementers can write it), once #1351 PR 2 and #1437 PR 2 have merged. No reviewer has read its last corrections.
 
-Being planned: **#1437 PR 2** (the last pool services and `_current_company`; phase 2 cannot exit without it), **#1394 PRs 2 and 3** (base media, file lists), **#1400 PR 1** and **#1399 PR 1**.
+Being planned: **#1437 PR 2** (the last pool services and `_current_company`; phase 2 cannot exit without it), **#1394 PRs 2 and 3** (base media, file lists), **#1399 PR 1** and **#1396 PR 1** (string formatting, on #1397 PR 1's first commits).
 
-To plan next: **#1396 PR 1** (string formatting) once #1397 PR 1 has pushed its first commits, and **#1321 PR 1b** (client settings, about 2,000) behind PR 1a.
+To plan next: **#1400's random streams** (a PR of its own, before #1400 PR 2), and **#1321 PR 1b** (client settings, about 2,000) behind PR 1a.
 
 Behind them, as [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393)'s table says: #1401 (sprites), #1402 (fonts), #1403 (drawing primitives), #1404 (viewport), #1405 (screenshots), #1406 (save codec), #1320 and #1321.
 
