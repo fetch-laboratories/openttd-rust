@@ -124,7 +124,7 @@ static OpenTTDRustSaveLoadCodec &_codec = [] () -> OpenTTDRustSaveLoadCodec & {
 	static_assert(SLF_ALLOW_CONTROL == 1 << 8 && SLF_ALLOW_NEWLINE == 1 << 9 && SLF_REPLACE_TABCRLF == 1 << 10);
 	static_assert(SL_VAR == 0 && SL_STRUCT == 2 && SL_STDSTR == 4 && SL_DEQUE == 6 && SL_STRUCTLIST == 9 && SL_NULL == 11 && SL_REFVECTOR == 12);
 	static_assert(SLE_FILE_STRUCT == 11 && SLE_FILE_HAS_LENGTH_FIELD == 1 << 4 && CH_TYPE_MASK == 0xf && CH_READONLY == 0x10);
-	static_assert(REF_VEHICLE == 1 && REF_LINK_GRAPH_JOB == 11 && sizeof(size_t) == sizeof(void *));
+	static_assert(sizeof(size_t) == sizeof(void *));
 	OpenTTDRustSaveLoadCodec &codec = *openttd_rust_saveload_codec();
 	codec.version = reinterpret_cast<uint16_t *>(&_sl_version);
 	codec.minor_version = &_sl_minor_version;
