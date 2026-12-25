@@ -1,0 +1,157 @@
+"""Sanitized scenarios of the candidate alone: `simulate --sanitize --candidate-alone`.
+
+Every PR's `native` run compares the two games; a sanitized run looks for memory
+faults of the candidate (#1533). So a scenario's preparation takes the candidate
+in both roles, its two games run the candidate only, and nothing is compared.
+A scenario whose candidate leaves a sanitizer report, fails or writes no exit
+save then runs as usual, with both games: a report the original also makes is
+recorded as original behaviour, and every other one fails the scenario.
+"""
+
+import shutil
+import time
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import cast
+
+from . import sanitizers
+from .configuration import configuration
+from .game import Job, log_lines, prepare_scenario, run_game
+from .models import (
+    CANDIDATE_BOTH,
+    ROLES,
+    ROOT,
+    AloneRecord,
+    Mode,
+    Result,
+    Scenario,
+    empty_stats,
+)
+
+# The games of the candidate alone, beside the scenarios' own folders.
+FOLDER = "candidate-alone"
+MODES: tuple[tuple[Mode, bool], ...] = (("snapshots", True), ("plain", False))
+
+
+def reports(folder: Path) -> sanitizers.Findings:
+    """Every sanitizer report under `folder`, whichever game left it: a module
+    may start games of its own, and reads none of their reports."""
+    config = configuration()
+    roots = (config.reference.resolve(), ROOT)
+    builds = (config.reference_build, config.candidate_build)
+    found = sanitizers.Findings()
+    for log in sorted(folder.rglob("stderr.log")):
+        for key, text in sanitizers.split_log(log_lines(log.parent), roots, builds)[
+            1
+        ].reports.items():
+            found.add(key, text)
+        for line in log.read_text(errors="replace").splitlines():
+            if sanitizers.RUST_CHECK in line:
+                found.add(f"Rust {line.strip()}", line)
+    for reported in sorted(folder.rglob(sanitizers.REPORTS)):
+        sanitizers.file_findings(reported.parent, roots, found, builds)
+    return found
+
+
+def play(scenario: Scenario, job: Job, result: Result) -> list[str]:
+    """Prepare the scenario and run its candidate games; what went wrong."""
+    scenario = prepare_scenario(scenario, job, result)
+    scenario = cast(
+        Scenario,
+        {
+            **scenario,
+            **scenario.get("role_inputs", {}).get("candidate", {}),
+            "witnesses": False,
+        },
+    )
+    problems = []
+    for mode, desync in MODES:
+        run = run_game(
+            scenario,
+            scenario.get("executables", job.binaries)["candidate"],
+            job.builds["candidate"],
+            job.out / scenario["name"] / mode / "candidate",
+            job.timeout,
+            job.env,
+            desync,
+        )
+        if run["exit"] != 0:
+            problems.append(f"{mode}: candidate exited with {run['exit']}")
+        elif not run["snapshots"] or run["snapshots"][-1].name != "exit.sav":
+            problems.append(f"{mode}: an exit save is missing")
+    return problems
+
+
+def run(
+    pair: Callable[..., Result],
+    scenario: Scenario,
+    binaries: dict[str, Path],
+    builds: dict[str, Path],
+    out: Path,
+    limit: int,
+    timeout: int,
+    env: dict[str, str],
+    *options: object,
+) -> Result:
+    """The candidate's own result when it is clean, or else `pair`'s, which runs
+    both games. `options` are the pair's own after its environment."""
+    started = time.monotonic()
+    name = scenario["name"]
+    folder = out / FOLDER / name
+    # A call cut off earlier may have left game folders: read only this call's.
+    shutil.rmtree(folder, ignore_errors=True)
+    result: Result = {
+        "scenario": name,
+        "plain_speed": {"samples": [], "median_candidate_reference_ratio": None},
+        "differences": [],
+        "problems": [],
+        "notes": [],
+        "snapshots": 0,
+        "stats": empty_stats(),
+    }
+    job = Job(
+        {role: binaries["candidate"] for role in ROLES},
+        {role: builds["candidate"] for role in ROLES},
+        out / FOLDER,
+        timeout,
+        {**env, CANDIDATE_BOTH: "1"},
+    )
+    failures: list[str] = []
+    unprepared: list[str] = []
+    try:
+        # The pair prepares the scenario again, so it keeps the unchanged one.
+        failures = play(cast(Scenario, dict(scenario)), job, result)
+    except Exception as error:  # The pair says whether the original fails too.
+        unprepared = [f"{type(error).__name__}: {error}"]
+    found = reports(folder)
+    record = AloneRecord(
+        failures=failures, unprepared=unprepared, reports=sorted(found.reports)
+    )
+    if not failures and not unprepared and not found.reports:
+        shutil.rmtree(folder, ignore_errors=True)
+        result["candidate_alone"] = record
+        result["passed"] = True
+        result["seconds"] = round(time.monotonic() - started, 3)
+        return result
+    paired = pair(scenario, binaries, builds, out, limit, timeout, env, *options)
+    paired["candidate_alone"] = record
+    paired["problems"] += unexplained(record, paired)
+    paired["passed"] = not paired["differences"] and not paired["problems"]
+    if paired["passed"]:
+        shutil.rmtree(folder, ignore_errors=True)
+    paired["seconds"] = round(time.monotonic() - started, 3)
+    return paired
+
+
+def unexplained(record: AloneRecord, paired: Result) -> Sequence[str]:
+    """What the candidate alone did and the pair does not show the original
+    doing. A failed preparation is left to the pair, which prepares again with
+    both games: some modules need two different ones."""
+    original = paired.get("sanitizer", {}).get("original", [])
+    return [
+        f"candidate alone: {text}"
+        for text in (
+            *record["failures"],
+            *(key for key in record["reports"] if key not in original),
+        )
+    ]
