@@ -2472,6 +2472,18 @@ STACK_DATE_TEXTS = (b"\x9a\x16", b"\x9a\x17")
 STACK_REGISTERS = 3
 
 
+def require_text_stacks(observations: list[str], phase: str) -> None:
+    """Require every text of the text stack once for each set of registers."""
+    stacks = [
+        line.split()
+        for line in observations
+        if line.startswith(f"LOADING text {phase} stack ")
+    ]
+    count = len(STACK_TEXTS) * STACK_REGISTERS + len(STACK_DATE_TEXTS) * 2
+    if len({tuple(row[4:6]) for row in stacks}) != count:
+        raise RuntimeError("GRF text stack strings missing: " + phase)
+
+
 def text_observations(
     log: list[str], phases: tuple[str, ...], extended: bool
 ) -> list[str]:
@@ -2529,14 +2541,8 @@ def text_observations(
                 or row[7:9] != ["true", "true"]
             ):
                 raise RuntimeError("GRF text language state or old/new scheme differs")
-        stacks = [
-            line.split()
-            for line in observations
-            if line.startswith(f"LOADING text {phase} stack ")
-        ]
-        count = len(STACK_TEXTS) * STACK_REGISTERS + len(STACK_DATE_TEXTS) * 2
-        if extended and len({tuple(row[4:6]) for row in stacks}) != count:
-            raise RuntimeError("GRF text stack strings missing: " + phase)
+        if extended:
+            require_text_stacks(observations, phase)
         if f"LOADING text {phase} byte80 21" not in observations:
             raise RuntimeError("GRF text custom byte-80 translation missing")
     return observations
