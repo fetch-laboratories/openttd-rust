@@ -39,7 +39,7 @@
     "kind": "growth",
     "counter": "tools_cpp",
     "added": {
-      "tools/simulation/sound-console.cpp": 201,
+      "tools/simulation/sound-console.cpp": 209,
       "tools/simulation/sound-pool-fixture.hpp": 9
     },
     "reason": "sound-console.cpp plays the sounds of generated sets and NewGRFs in both games and prints the mixer's output. In the original only C++ calls reach the mixer, and every run uses the null driver, so no scenario without a console can hear a sound. sound-pool-fixture.hpp declares the pool for it and for newgrf-loading-console.cpp, which lost its SoundPoolSample.",

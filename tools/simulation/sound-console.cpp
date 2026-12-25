@@ -69,11 +69,21 @@ static void Entry(std::string_view set, SoundID id)
 		sound.grf_container_ver, sound.file == nullptr, GetSoundPoolAllocatedMemory() - before, output.Text());
 }
 
+/** The set's name, a function in the candidate alone. */
+static std::string_view NameOf(const auto &set)
+{
+	if constexpr (requires { set.Name(); }) {
+		return set.Name();
+	} else {
+		return set.name;
+	}
+}
+
 /** Use the set with the name, whose place in the list depends on the order of the folder. */
 static void UseSet(std::string_view name)
 {
 	for (int i = 0; i < BaseSounds::GetNumSets(); i++) {
-		if (BaseSounds::GetSet(i)->Name() != name) continue;
+		if (NameOf(*BaseSounds::GetSet(i)) != name) continue;
 		ChangeSoundSet(i);
 		fmt::print(stderr, "SOUND set {} {}\n", name, BaseSounds::GetIndexOfUsedSet() == i && BaseSounds::ini_set == name);
 		return;
