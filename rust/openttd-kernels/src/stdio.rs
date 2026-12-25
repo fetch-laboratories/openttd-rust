@@ -56,7 +56,7 @@ pub(crate) fn tell_file(file: *mut c_void) -> c_long {
 
 /// A position of `ftell`, a `long`, stored in a `size_t`.
 #[cfg_attr(
-    target_pointer_width = "64",
+    all(target_pointer_width = "64", not(windows)),
     expect(
         clippy::cast_possible_truncation,
         reason = "the original stores ftell's long in a size_t"
