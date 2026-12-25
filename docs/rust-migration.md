@@ -62,7 +62,8 @@ Length/nesting/complexity are unmeasured. Use `--write` on failing ratchets or `
 - Exempt from JSON records (module-level suppressions remain forbidden):
   - Item-scoped `allow`/`expect` on `cast_possible_truncation`, `cast_possible_wrap`, or `cast_sign_loss` when `reason` names the preserved original.
   - Item-scoped `#[expect(unsafe_code, reason = "...")]` with a non-empty `reason` below module level. In a `macro_rules!` body the item is the macro.
-- `#[allow(unsafe_code)]`, other suppressions, carries, and growth exceptions keep JSON records (`expect` is keyed as `allow`). Acceptances for non-exempt records (`#[allow(unsafe_code)]`, other suppressions, growth exceptions; carries need none) use a `cleanup-acceptance` fence with a 40-char `head` SHA; wording-field edits keep validity, and `#[allow(unsafe_code)]` requires the item body (sans comments) unchanged. Unaccepted records print `pending review`, pass PR/requested runs, and block merge queue / `ci.py enqueue`.
+- Other suppressions, carries, and growth exceptions keep JSON records (`expect` is keyed as `allow`). Acceptances for non-exempt records (suppressions, growth exceptions; carries need none) use a `cleanup-acceptance` fence with a 40-char `head` SHA; wording-field edits keep validity. Unaccepted records print `pending review`, pass PR/requested runs, and block merge queue / `ci.py enqueue`.
+- No record admits a new `#[allow(unsafe_code)]`. Write the exempt `#[expect(unsafe_code, reason = "...")]`; an old `allow` converts to it without a record.
 
 ### Generated ABI probes and fixture defaults
 
@@ -83,8 +84,8 @@ Real `.local/` dirs live on the SSD: write no `/mnt/storage` paths and do not re
 
 `python3 tools/migration.py simulate` runs `tools/simulate.py` (`--list`, `--instructions`, `--threaded`, `--multiplayer`, `--pass-count`).
 
-- Put scenarios/hooks in `tools/simulation/` (`registry.py`). Log known divergences in `KNOWN_FAILURES`, not new `MASKS`.
-- Run `python3 tools/harness_inventory.py --write` after changing scenarios, cases, `MASKS`, or `KNOWN_FAILURES`; also `python3 tools/run-comparisons.py --record` for comparison cases.
+- Put scenarios/hooks in `tools/simulation/` (`registry.py`). A known divergence fails until fixed: give it an [issue](porting.md), never a new `MASKS` entry.
+- Run `python3 tools/harness_inventory.py --write` after changing scenarios, cases, or `MASKS`; also `python3 tools/run-comparisons.py --record` for comparison cases.
 - Inputs/saves: [community-ai](../migration/community-ai/README.md), [evidence](porting.md#evidence), [saves](../migration/saves/README.md). See [speed](speed.md), [deep checks](deep-checks.md).
 
 ## Platform linkage

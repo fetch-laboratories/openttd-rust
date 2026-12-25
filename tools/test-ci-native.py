@@ -187,7 +187,9 @@ class FrozenRuntimeTests(unittest.TestCase):
                     for role, build in builds.items()
                 }
                 prepared = industries.prepare(
-                    scenario, binaries, builds, output, 10, {}, cast(core.Result, {})
+                    scenario,
+                    core.Job(binaries, builds, output, 10, {}),
+                    cast(core.Result, {}),
                 )
             for role, executable in prepared["executables"].items():
                 self.assertEqual(executable.read_bytes(), role.encode())

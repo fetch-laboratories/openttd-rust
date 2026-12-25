@@ -1,14 +1,12 @@
 """Station service evidence from the existing road/CAPY reference preparation."""
 
-import hashlib
 import struct
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 from typing import NotRequired, cast
 
 from . import core, economy
-from .console_adapter import prepared_console
-from .core import ROOT, SNAPSHOT_TICKS, decode_element, field_spans, read_save
+from .core import ROOT, SNAPSHOT_TICKS, decode_element, read_save
 from .play_saves import DISTRIBUTIONS
 
 PREPARE_ORDER = 5
@@ -30,13 +28,6 @@ class Scenario(economy.Scenario):
     station_service: NotRequired[str]
     station_commands: NotRequired[str]
     station_definition_dir: NotRequired[str]
-
-
-def game_environment(scenario: Scenario) -> Mapping[str, str]:
-    witnessed = (
-        scenario.get("station_service") or scenario.get("station_commands")
-    ) and scenario.get("witnesses")
-    return core.WITNESS_ENVIRONMENT if witnessed else {}
 
 
 def scenarios(soak: bool) -> list[Scenario]:
@@ -124,38 +115,16 @@ def scenarios(soak: bool) -> list[Scenario]:
     return cases
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if "station_commands" in scenario:
-        return prepare_commands(scenario, binaries, builds, out, timeout, env, result)
+        return prepare_commands(scenario, job, result)
     if "station_service" not in scenario:
         return scenario
     original = read_save(Path(scenario["save"]))
-    source = Path(scenario["save"]).read_bytes()
-    data = bytearray(source)
-    patches: list[tuple[str, int, str, int]] = []
+    changes: dict[str, dict[int, dict[str, int]]] = {}
 
     def patch(cid: str, index: int, field: str, value: int) -> None:
-        chunk = original[cid]
-        body = dict(chunk["elements"])[index]
-        # Every patched chunk is a table with a header.
-        header = cast(list[core.Field], chunk["header"])
-        begin, end, kind = field_spans(body, header)[field]
-        if source.count(body, *chunk["span"]) != 1:
-            raise RuntimeError("ambiguous station input row")
-        encoded = struct.pack(core.FILE_TYPES[kind & 15][0], value)
-        if len(encoded) != end - begin:
-            raise RuntimeError("station patch width mismatch")
-        start = source.index(body, *chunk["span"]) + begin
-        data[start : start + len(encoded)] = encoded
-        patches.append((cid, index, field, value))
+        changes.setdefault(cid, {}).setdefault(index, {})[field] = value
 
     findings = core.findings(result)
     mode = scenario["station_service"]
@@ -223,8 +192,8 @@ def prepare(
         # pauses cannot consume its null-driver iteration budget. Cargodist and
         # stale-refresh retain their live-flow preparation and job coverage.
         delay = (scenario["ticks"] + core.TICKS_PER_DAY - 1) // core.TICKS_PER_DAY + 32
-        for index, job in core.rows(original, "LGRJ").items():
-            patch("LGRJ", index, "join_date", job["join_date"] + delay)
+        for index, link in core.rows(original, "LGRJ").items():
+            patch("LGRJ", index, "join_date", link["join_date"] + delay)
     if mode.startswith("stale-"):
         date = core.rows(original, "DATE")[0]["economy_date"]
         old = date - 2000
@@ -264,17 +233,7 @@ def prepare(
             patch("STNN", station, goods + "max_waiting_cargo", 32768)
         findings["station_target"] = (station, 0)
     prepared = Path(scenario["save"]).with_name("station-input.sav")
-    prepared.write_bytes(data)
-    read_save(prepared)
-    findings["station_input"] = {
-        "reference_sha256": hashlib.sha256(source).hexdigest(),
-        "input_sha256": hashlib.sha256(data).hexdigest(),
-        "patches": patches,
-        "loading_queues": {
-            index: row.get(PREFIX + "loading_vehicles", ())
-            for index, row in stations.items()
-        },
-    }
+    findings["station_input"] = core.patch(Path(scenario["save"]), prepared, changes)
     scenario = {**scenario, "save": str(prepared)}
     if mode not in ("manual", "cargodist"):
         del scenario["economy"]
@@ -1553,15 +1512,9 @@ def install(scenario: Scenario, run_dir: Path) -> None:
 
 
 def prepare_commands(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
+    scenario: Scenario, job: core.Job, result: core.Result
 ) -> Scenario:
-    folder = out / scenario["name"] / "input"
+    folder = job.out / scenario["name"] / "input"
     source = Path(scenario["save"])
     read_save(source)
     if scenario["station_commands"].startswith("airport-definitions"):
@@ -1570,8 +1523,8 @@ def prepare_commands(
     if scenario["station_commands"].startswith("definitions"):
         definition_grfs(folder / "grfs")
         scenario = {**scenario, "station_definition_dir": str(folder / "grfs")}
-    executables = prepared_console("stations", adapter, binaries, builds, folder, env)
-    if binaries["candidate"] == binaries["reference"]:
+    executables = job.prepared_console("stations", adapter, folder)
+    if job.binaries["candidate"] == job.binaries["reference"]:
         executables["candidate"] = executables["reference"]
     scenario = {**scenario, "save": str(source), "executables": executables}
     extra = f' "{folder / "grfs"}"' if "station_definition_dir" in scenario else ""
@@ -1589,14 +1542,7 @@ def prepare_commands(
                 ],
             }
 
-        runs = core.capture_pair(
-            capture_scenario,
-            executables,
-            builds,
-            folder,
-            timeout,
-            env,
-        )
+        runs = job.capture_pair(capture_scenario, executables, folder)
         logs = {}
         for role, run in runs.items():
             if (
@@ -1607,13 +1553,7 @@ def prepare_commands(
                 raise RuntimeError("station reload capture failed")
             require_road_stop_clear_cost(capture, run["log"])
             logs[role] = [line for line in run["log"] if line.startswith("STCMD ")]
-        differences = core.compare_saves(
-            saves["reference"],
-            saves["candidate"],
-            scenario["name"],
-            10,
-            result["stats"],
-        )
+        differences = core.compare_pair(saves, stats=result["stats"])
         if differences or logs["reference"] != logs["candidate"]:
             raise RuntimeError("station reload input differs")
         if scenario["station_commands"] == "definitions-reordered":

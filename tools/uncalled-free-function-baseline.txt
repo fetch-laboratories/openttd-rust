@@ -1,2 +1,3 @@
 # C++ free functions that no code calls. A change that deletes a function's last caller
 # deletes the function too; this list only shrinks (tools/orphan-exports.py).
+AB | #1449 deletes this helper of bitmath_func.hpp, which nothing calls

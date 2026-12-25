@@ -933,18 +933,10 @@ def scenarios(soak: bool) -> list[Scenario]:
     ]
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
-    del binaries, builds, timeout, env, result
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
+    del result
     entry = by_name()[scenario["oldloader"]]
-    path = write(entry.name, entry.build(), out / scenario["name"] / "input")
+    path = write(entry.name, entry.build(), job.out / scenario["name"] / "input")
     return {**scenario, "save": str(path)}
 
 
@@ -1040,9 +1032,7 @@ def check(
         result["problems"].append(f"{mode}: oldloader lines differ")
     if title_rows(reference) != title_rows(run_dir):
         result["problems"].append(f"{mode}: list_saves rows differ")
-    for difference in core.compare_saves(
-        other, upgraded, scenario["name"], 10, core.empty_stats()
-    ):
+    for difference in core.compare_saves(other, upgraded):
         result["differences"].append(
             {**difference, "snapshot": f"{mode}/{UPGRADED}.sav"}
         )

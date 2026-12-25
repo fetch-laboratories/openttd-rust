@@ -10,12 +10,14 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Generator, Iterable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any, Literal, cast
 
 from validation_execution import file_lock
 
 from .configuration import configuration
+from .console_adapter import prepared_console
 from .console_settings import refuse_unsaved
 from .instructions import PROFILED_SCREEN, Profiling, prepare_role
 from .models import (
@@ -28,7 +30,6 @@ from .models import (
     GameEnvironment,
     Install,
     Plan,
-    Prepare,
     Result,
     Run,
     Scenario,
@@ -160,22 +161,79 @@ def prepare_run_dir(scenario: Scenario, build: Path, run_dir: Path) -> None:
         )
 
 
-def prepare_scenario(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: Result,
-) -> Scenario:
+@dataclass(frozen=True)
+class Job:
+    """What every preparation game and adapter of one scenario's run shares."""
+
+    binaries: dict[str, Path]
+    builds: dict[str, Path]
+    out: Path
+    timeout: int
+    env: dict[str, str]
+
+    def reference(
+        self,
+        scenario: Mapping[str, Any],
+        folder: Path,
+        *,
+        desync: bool = True,
+        executable: Path | None = None,
+    ) -> Run:
+        """One game of the reference, or of the `executable` linked from it."""
+        return run_game(
+            cast(Scenario, scenario),
+            executable or self.binaries["reference"],
+            self.builds["reference"],
+            folder,
+            self.timeout,
+            self.env,
+            desync,
+        )
+
+    def capture_pair(
+        self,
+        scenario: Mapping[str, Any] | Callable[[str], Mapping[str, Any]],
+        executables: Mapping[str, Path],
+        folder: Path,
+        name: str = "capture",
+    ) -> dict[str, Run]:
+        """One plain preparation game per role in folder/role/name.
+
+        `scenario` is a dictionary or a function of the role."""
+        return {
+            role: run_game(
+                cast(Scenario, scenario(role) if callable(scenario) else scenario),
+                executables[role],
+                self.builds[role],
+                folder / role / name,
+                self.timeout,
+                self.env,
+                False,
+            )
+            for role in ROLES
+        }
+
+    def prepared_console(
+        self,
+        kind: str,
+        adapter: Callable[[Path, Path, dict[str, str]], Path],
+        folder: Path,
+    ) -> dict[str, Path]:
+        """Each role's executable with the console adapter linked in."""
+        return prepared_console(
+            kind, adapter, self.binaries, self.builds, folder, self.env
+        )
+
+
+Prepare = Callable[[Scenario, Job, Result], Scenario]
+
+
+def prepare_scenario(scenario: Scenario, job: Job, result: Result) -> Scenario:
     """Module preparation hooks in PREPARE_ORDER, not scenario-list order."""
     for module in sorted(
         hook_modules(scenario, "prepare"), key=lambda m: getattr(m, "PREPARE_ORDER", 4)
     ):
-        scenario = cast(Prepare, module.prepare)(
-            scenario, binaries, builds, out, timeout, env, result
-        )
+        scenario = cast(Prepare, module.prepare)(scenario, job, result)
     return scenario
 
 
@@ -307,6 +365,8 @@ def prepare_game(
         XDG_CONFIG_HOME=str(run_dir / "xdg-config"),
         XDG_CACHE_HOME=str(run_dir / "xdg-cache"),
     )
+    if scenario.get("witnesses"):
+        env.update(WITNESS_ENVIRONMENT)
     for module in hook_modules(scenario, "game_environment"):
         env.update(cast(GameEnvironment, module.game_environment)(scenario))
     if sanitized():
@@ -408,32 +468,6 @@ def read_game(run: Mapping[str, Any]) -> Run:
     )
 
 
-def capture_pair(
-    scenario: Scenario | Callable[[str], Scenario],
-    executables: Mapping[str, Path],
-    builds: Mapping[str, Path],
-    folder: Path,
-    timeout: int,
-    env: Mapping[str, str] | None,
-    name: str = "capture",
-) -> dict[str, Run]:
-    """One plain preparation game per role in folder/role/name.
-
-    `scenario` is a dictionary or a function of the role."""
-    return {
-        role: run_game(
-            cast(Scenario, scenario(role) if callable(scenario) else scenario),
-            executables[role],
-            builds[role],
-            folder / role / name,
-            timeout,
-            env,
-            False,
-        )
-        for role in ROLES
-    }
-
-
 WITNESS_ENVIRONMENT = {"OPENTTD_WITNESS": "1"}
 
 
@@ -455,8 +489,8 @@ def branch_witnesses(
 ) -> dict[str, int] | None:
     """Return a candidate's `prefix.*` counts; a missing file or zero count fails.
 
-    Scenario modules enable counters through game_environment when
-    scenario["witnesses"] is set; the reference and --self have none."""
+    A game counts when scenario["witnesses"] is set; the reference and --self
+    have none."""
     if not (scenario.get("witnesses") and role == "candidate"):
         return None
     counts = witness_counts(run, prefix)

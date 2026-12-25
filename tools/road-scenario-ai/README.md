@@ -49,17 +49,10 @@ python3 tools/migration.py simulate roads-no-destination roads-level-crossing --
 python3 tools/migration.py simulate roads --jobs 2
 ```
 
-Scratch negatives: save `rust/openttd-kernels/src/road.rs`, apply exactly one
-replacement below, run the named scenario with `python3 tools/migration.py
-simulate <scenario> --jobs 2`, require failure, and restore before the next probe:
-
-| Scenario | Original Rust expression | Scratch replacement | Required failure |
-| --- | --- | --- | --- |
-| `roads-no-destination` | `u64::from(self.random()) * u64::from(tracks.count_ones())` | `u64::from(0_u32) * u64::from(tracks.count_ones())` | track/shared RNG witness; DATE seeds differ |
-| `roads-level-crossing` | `self.tile(IS_CROSSING, uid, u.tile) != 0` | `self.tile(IS_CROSSING, uid, u.tile) == 0` | crossing did not crash the road vehicle |
-| `roads-level-crossing` | `self.q(CRASH_NEWS, id, victims, 0);` | `if victims == u32::MAX { self.q(CRASH_NEWS, id, victims, 0); }` | crash event missing while vehicle still crashes |
-| `roads-flooding` | `if flooded { 2000 } else { 1 }` | `if flooded { 1 } else { 1 }` | flooded crash countdown witness; counter and shared RNG differ |
-| `roads-crash-expiry` | `counter >= 2220 && self.read(id).tick & 31 == 0` | `counter >= 65535 && self.read(id).tick & 31 == 0` | crashed head survived its deletion tick; VEHS differs |
+Scratch negative: in `rust/openttd-kernels/src/road.rs`, replace
+`if flooded { 2000 } else { 1 }` with `if flooded { 1 } else { 1 }`, run
+`python3 tools/migration.py simulate roads-flooding --jobs 2`, require failure at
+the flooded crash countdown witness (counter and shared RNG differ), and restore.
 
 After restoring, rerun `python3 tools/migration.py simulate roads --jobs 2`.
 The flooding fixture uses the same reference constructor and existing bus 21.

@@ -3,13 +3,13 @@
 import shutil
 import statistics
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, cast
 
 from .console_settings import setting_line
-from .game import prepare_scenario, run_game
+from .game import Job, prepare_scenario, run_game
 from .instructions import Profiling
 from .models import (
     CANDIDATE_BOTH,
@@ -34,6 +34,29 @@ from .savegame import (
 )
 
 GameRunner = Callable[..., Run]
+
+
+def setting_problems(scenario: Scenario, runs: Mapping[Role, Run]) -> list[str]:
+    """Each console setting line that had no effect in a run's first snapshot, which
+    is the exit save where no periodic save is written: console output is invisible
+    without a GUI. Values must be written as PATS stores them (numbers, not
+    true/false or names), and only saved game settings qualify."""
+    lines = [
+        found for line in scenario.get("console", []) if (found := setting_line(line))
+    ]
+    problems = []
+    for role, run in runs.items():
+        if not lines or not run["snapshots"]:
+            continue
+        first = run["snapshots"][0]
+        chunk = read_save(first)["PATS"]
+        saved = cast(Row, decode_element(chunk, chunk["elements"][0][1]))
+        problems += [
+            f"{role}: {key} is {saved.get(key)}, not {value}, in {first.name}"
+            for key, value in lines
+            if str(saved.get(key)) != value
+        ]
+    return problems
 
 
 def run_scenario(
@@ -63,7 +86,6 @@ def run_scenario(
         "scenario": name,
         "plain_speed": {"samples": [], "median_candidate_reference_ratio": None},
         "differences": [],
-        "known_failures": [],
         "problems": [],
         "notes": [],
         "snapshots": 0,
@@ -76,21 +98,17 @@ def run_scenario(
         records = compare_saves(
             next(p for p in runs["reference"]["snapshots"] if p.name == snapshot),
             next(p for p in runs["candidate"]["snapshots"] if p.name == snapshot),
-            name,
             limit,
             result["stats"],
         )
         for record in records:
             record["snapshot"] = f"{mode}/{snapshot}"
-            result["known_failures" if "issue" in record else "differences"].append(
-                record
-            )
+            result["differences"].append(record)
 
     try:
         if not prepared:
-            scenario = prepare_scenario(
-                scenario, binaries, builds, out, timeout, env, result
-            )
+            job = Job(binaries, builds, out, timeout, env)
+            scenario = prepare_scenario(scenario, job, result)
         result["requested_ticks"] = scenario["ticks"]
         # Only a distinct candidate counts branches, or the candidate role of a
         # reference stop's second pass; timed runs keep counters off.
@@ -144,19 +162,22 @@ def run_scenario(
             findings(result)[f"{mode}_end_moments"] = moments
             same_end = clean and moments[0] == moments[1]
             for role, run in runs.items():
+                if run["exit"] != 0:
+                    result["problems"].append(
+                        f"{mode}: {role} exited with {run['exit']}"
+                    )
+            for role, run in runs.items():
                 if run.get("sanitizer") is not None:
                     from .sanitizers import Findings
 
                     found = sanitizer_reports.setdefault(role, Findings())
                     for key, text in run["sanitizer"].reports.items():
                         found.add(key, text)
-                for module in hook_modules(scenario, "check"):
-                    cast(Check, module.check)(scenario, run, mode, role, result)
+                # A failed game lacks what its checks read; its exit is recorded.
+                if run["exit"] == 0:
+                    for module in hook_modules(scenario, "check"):
+                        cast(Check, module.check)(scenario, run, mode, role, result)
                 findings(result)[f"{mode}_{role}_seconds"] = run["seconds"]
-                if run["exit"] != 0:
-                    result["problems"].append(
-                        f"{mode}: {role} exited with {run['exit']}"
-                    )
                 # Cache-check mismatches are repaired before the next tick, so they
                 # never reach a save; any desync warning fails the scenario.
                 warning = next(
@@ -186,27 +207,7 @@ def run_scenario(
                     result["problems"].append(
                         "fewer than the required periodic snapshots were written"
                     )
-                # Console output is invisible without a GUI, so confirm each
-                # setting line took effect in the first snapshot of both runs.
-                # Values must be written as PATS stores them (numbers, not
-                # true/false or names), and only saved game settings qualify.
-                for role, run in runs.items():
-                    first = next(
-                        (p for p in run["snapshots"] if p.name != "exit.sav"), None
-                    )
-                    if first is None:
-                        continue
-                    for line in scenario.get("console", []):
-                        if found := setting_line(line):
-                            key, value = found
-                            chunk = read_save(first)["PATS"]
-                            saved = cast(
-                                Row, decode_element(chunk, chunk["elements"][0][1])
-                            ).get(key)
-                            if str(saved) != value:
-                                result["problems"].append(
-                                    f"{role}: {key} is {saved}, not {value}, in {first.name}"
-                                )
+                result["problems"] += setting_problems(scenario, runs)
             for snapshot in common:
                 compare(mode, snapshot)
                 if result["differences"]:
@@ -214,7 +215,7 @@ def run_scenario(
             findings(result)[f"{mode}_exit_compared"] = bool(all(exits))
             if all(exits):
                 compare(mode, "exit.sav")
-            if not same_end and all(exits):
+            if all(exits) and moments[0] != moments[1]:
                 result["problems"].append(
                     f"{mode}: runs ended at different moments: "
                     f"{moments[0]} vs {moments[1]}"
@@ -250,7 +251,6 @@ def run_scenario(
                     if (
                         same_end
                         and not result["differences"]
-                        and not result["known_failures"]
                         and not result["problems"]
                         and reference_seconds > 0
                     )

@@ -639,84 +639,6 @@ class PortMetricsTests(unittest.TestCase):
                 )
                 stray.unlink()
 
-    def test_an_incomplete_result_is_computed_again(self) -> None:
-        """Review finding 10: a stored object lacking a printed field misses,
-        also inside the all-line side."""
-        self.write("src/town_gui.cpp", "int gui = 2;\n")
-        head = self.commit()
-        first, _ = self.run_main("--whole-fork", "--head", head)
-        (stored,) = self.cache.glob("*.json")
-        whole = json.loads(stored.read_text())
-        nested = json.loads(stored.read_text())
-        del nested["all_lines"]["whole_fork_percent"]
-        broken = [{}, {"all_lines": {}}, nested]
-        # #1221: each sub-key main reads, on both sides, misses when it is gone.
-        area = METRICS.AREAS[0]
-        for path in (
-            ("areas", area),
-            ("areas", area, "compiled"),
-            ("totals", "remaining"),
-            ("evidence_cpp", "unresolved"),
-            ("embedded_cpp", "strings"),
-            ("embedded_cpp", "candidate_shared"),
-            ("boundary", "callback_slots"),
-            ("rust_code",),
-        ):
-            for side in ((), ("all_lines",)):
-                truncated = json.loads(json.dumps(whole))
-                parent = truncated
-                for key in (*side, *path[:-1]):
-                    parent = parent[key]
-                del parent[path[-1]]
-                broken.append(truncated)
-        # A fractional count is no count (review of #1229, finding 5).
-        for path in (
-            ("embedded_cpp", "strings"),
-            ("embedded_cpp", "extraction_sites"),
-            ("totals", "compiled"),
-        ):
-            fractional = json.loads(json.dumps(whole))
-            target = fractional[path[0]]
-            if path[0] == "totals":
-                target[path[1]] = 1.5
-            else:
-                target[path[1]] = {"tools/x.py": 1.75}
-            broken.append(fractional)
-        for incomplete in map(json.dumps, broken):
-            with self.subTest(incomplete=incomplete[:80]):
-                stored.write_text(incomplete)
-                again, notice = self.run_main("--whole-fork", "--head", head)
-                self.assertEqual(again, first)
-                self.assertNotIn("from the cache", notice)
-        self.assertIn(
-            "from the cache", self.run_main("--whole-fork", "--head", head)[1]
-        )
-
-    def test_a_truncated_function_row_is_computed_again(self) -> None:
-        """#1221: function rows sit on the code-line side; a whole one is a hit."""
-        self.write("src/town_gui.cpp", "int gui = 2;\n")
-        head = self.commit()
-        first, _ = self.run_main("--functions", "--head", head)
-        (stored,) = self.cache.glob("*.json")
-        whole = json.loads(stored.read_text())
-        self.assertTrue(whole["functions"])
-        self.assertNotIn("functions", whole["all_lines"])
-        self.assertIn("from the cache", self.run_main("--functions", "--head", head)[1])
-        for key in METRICS.FUNCTION_FIELDS:
-            truncated = json.loads(json.dumps(whole))
-            del truncated["functions"][0][key]
-            with self.subTest(key=key):
-                stored.write_text(json.dumps(truncated))
-                again, notice = self.run_main("--functions", "--head", head)
-                self.assertEqual(again, first)
-                self.assertNotIn("from the cache", notice)
-        # The same whole result serves a run without --functions.
-        stored.write_text(json.dumps(whole))
-        with mock.patch.object(METRICS, "cache_key", return_value=stored.stem):
-            self.assertIn(
-                "from the cache", self.run_main("--whole-fork", "--head", head)[1]
-            )
-
     def test_a_big_file_threshold_does_not_change_the_hunks(self) -> None:
         """Review finding 9: the setting no key holds reaches no count."""
         base = METRICS.BASELINE
@@ -796,7 +718,7 @@ class PortMetricsTests(unittest.TestCase):
             "\n".join(
                 (
                     "#[unsafe(no_mangle)]",
-                    "#[allow(unsafe_code)]",
+                    '#[expect(\n    unsafe_code,\n    reason = "reads [x]"\n)]',
                     'pub(crate) unsafe extern "C" fn openttd_rust_call() {}',
                     "#[no_mangle]",
                     'extern "C" fn openttd_rust_old() {}',

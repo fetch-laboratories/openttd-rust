@@ -3,7 +3,6 @@
 import hashlib
 import re
 import struct
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, NotRequired, cast
 
@@ -15,7 +14,6 @@ from .core import (
     decode_element,
     normalize,
     read_save,
-    run_game,
 )
 from .play_saves import DISTRIBUTIONS
 
@@ -217,13 +215,6 @@ def game_args(scenario: Scenario) -> list[str]:
     return ["-d", "yapf=3"] if scenario.get("rail_fixture") else []
 
 
-def game_environment(scenario: Scenario) -> Mapping[str, str]:
-    witnessed = (
-        scenario.get("rail_fixture") or scenario.get("movement_structure")
-    ) and scenario.get("witnesses")
-    return core.WITNESS_ENVIRONMENT if witnessed else {}
-
-
 # train.* witness branches each candidate run must reach, by longest name prefix.
 # Unreached (#156): wormhole_swap, unequal_before/after, red_twoway,
 # force_signal, free_wagon_delete, articulated_move, depot_reentry and
@@ -265,31 +256,15 @@ def train_required(scenario: Scenario) -> tuple[str, ...] | list[str]:
     ]
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if scenario.get("movement_structure"):
         movement: Scenario = {**scenario, "signals": "movement"}
-        prepared = signals.prepare(
-            movement,
-            binaries,
-            builds,
-            out,
-            timeout,
-            env,
-            result,
-        )
+        prepared = signals.prepare(movement, job, result)
         prepared.pop("signals")
         return cast(Scenario, prepared)
     if not scenario.get("rail_fixture"):
         return scenario
-    directory = out / scenario["name"] / "prepare"
+    directory = job.out / scenario["name"] / "prepare"
     normalized, record = normalize(Path(scenario["save"]), directory)
     core.findings(result)["rail_input"] = record
     if scenario.get("owner_structures"):
@@ -308,14 +283,7 @@ def prepare(
         }
     if scenario.get("movement_depot"):
         staging: Scenario = {**scenario, "save": str(normalized), "ticks": 1000}
-        warm = run_game(
-            staging,
-            binaries["reference"],
-            builds["reference"],
-            directory / "depot-warm",
-            timeout,
-            env,
-        )
+        warm = job.reference(staging, directory / "depot-warm")
         normalized, _ = normalize(
             warm["snapshots"][-1], directory / "depot-warm-normalized"
         )
@@ -333,14 +301,7 @@ def prepare(
         # Reach this actual upper-lock pose from the immutable owner save.
         # No position, height, map, RNG or expected-result input is patched.
         setup: Scenario = {**scenario, "ticks": 47000}
-        warm = run_game(
-            setup,
-            binaries["reference"],
-            builds["reference"],
-            directory / "warm",
-            timeout,
-            env,
-        )
+        warm = job.reference(setup, directory / "warm")
         fixture = next(
             (
                 path
@@ -359,14 +320,7 @@ def prepare(
         scenario = {**scenario, "save": str(normalized)}
     if scenario.get("rail_reload"):
         setup = {**scenario, "ticks": 8 * SNAPSHOT_TICKS}
-        run = run_game(
-            setup,
-            binaries["reference"],
-            builds["reference"],
-            directory / "warm",
-            timeout,
-            env,
-        )
+        run = job.reference(setup, directory / "warm")
         if run["exit"] != 0:
             raise RuntimeError("rail reload preparation failed")
         fixture = next(

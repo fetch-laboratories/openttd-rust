@@ -6,7 +6,8 @@ that ends with no job held by `t3_background_wait`, and the process takes its
 background jobs with it. Nothing then wakes the child: its slot sits idle until
 someone notices. `.claude/settings.json` runs this file at each turn end. It
 reads the session's transcript and, in a T3 session, blocks the turn end once
-when a job started with Bash `run_in_background` has no completion notice, was
+when a job started with Bash `run_in_background`, or moved to the background when
+it passed its time limit or the user asked, has no completion notice, was
 not stopped with TaskStop and is not held by `t3_background_wait`. The agent
 then registers the job, stops it, or ends the turn again: a second refusal in
 a row never comes, so the hook cannot trap an agent.
@@ -103,6 +104,8 @@ class Entry:
     message: str = ""
     stop_refused: bool = False
     notification: bool = False
+    # The job a Bash result left running in the background.
+    background: str = ""
 
     @classmethod
     def read(cls, line: str) -> Entry:
@@ -133,6 +136,9 @@ class Entry:
             message=str(message.get("id", "")),
             notification=_mapping(record.get("origin")).get("kind")
             == "task-notification",
+            background=str(
+                _mapping(record.get("toolUseResult")).get("backgroundTaskId") or ""
+            ),
         )
 
 
@@ -152,6 +158,7 @@ class Jobs:
         self.ended: dict[str, Ending] = {}
         self.held: set[str] = set()
         self.starts: set[str] = set()
+        self.commands: set[str] = set()
         self.stops: dict[str, str] = {}
         self.waits: dict[str, bool] = {}
 
@@ -162,24 +169,28 @@ class Jobs:
             if entry.kind == "assistant" and block.kind == "tool_use":
                 self._call(block)
             elif entry.kind == "user" and block.kind == "tool_result":
-                self._result(block, entry.moment)
+                self._result(block, entry.moment, entry.background)
             elif entry.notification and block.kind == "text":
                 self._notices(block.text, entry.moment)
 
     def _call(self, block: Block) -> None:
-        if block.name == "Bash" and block.arguments.get("run_in_background") is True:
-            self.starts.add(block.call)
+        if block.name == "Bash":
+            background = block.arguments.get("run_in_background") is True
+            (self.starts if background else self.commands).add(block.call)
         elif block.name == "TaskStop":
             task = block.arguments.get("task_id") or block.arguments.get("shell_id")
             self.stops[block.call] = str(task)
         elif block.name.endswith(WAIT_TOOL):
             self.waits[block.call] = block.arguments.get("waiting") is not False
 
-    def _result(self, block: Block, moment: str) -> None:
+    def _result(self, block: Block, moment: str, background: str) -> None:
         if block.call in self.starts:
             started = STARTED.match(block.text)
             if started and started.group(1) not in self.ended:
                 self.running[started.group(1)] = None
+        elif block.call in self.commands:
+            if background and background not in self.ended:
+                self.running[background] = None
         elif block.call in self.stops and not block.error:
             job = self.stops[block.call]
             if STOP_SUCCEEDED + job in block.text:

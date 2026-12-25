@@ -1606,7 +1606,7 @@ class StampTests(unittest.TestCase):
                 results = preflight.Results(base, head, [preflight.Step("Rust", [])])
                 for passed, warning, checked, against, expected in (
                     (False, "", head, base, "not passed at this head: Rust"),
-                    (True, "changed", head, base, "tracked files differ"),
+                    (True, "a.py differs", head, base, "no stamp: a.py differs"),
                     (True, "", base, base, "not the checked-out commit"),
                     (True, "", head, head, "is not on origin/rust-migration"),
                     (True, "", head, base, "stamp: recorded"),
@@ -1746,6 +1746,19 @@ class StampTests(unittest.TestCase):
             run("--step", "Q1")
             self.assertTrue(self.stamped())
 
+    def test_a_file_left_out_of_git_is_named_and_gives_no_stamp(self) -> None:
+        with scratch_repo() as repo, self.steps_at(repo) as run:
+            commit(repo, "Add: Work", OWN_STEPS)
+            forgotten = repo / "tools/forgotten.py"
+            forgotten.write_text("x = 1\n")
+            text = run()
+            self.assertIn("no stamp: 1 files are not in Git: tools/forgotten.py", text)
+            self.assertFalse(self.stamped())
+            forgotten.unlink()
+            self.assertIn("no stamp: not passed at this head", run("--step", "Q1"))
+            run()
+            self.assertTrue(self.stamped())
+
     def test_a_run_that_leaves_its_clean_head_gives_no_result(self) -> None:
         """The step dirties the tree or moves HEAD, or --head is another commit."""
         empty = "git -c user.name=t -c user.email=t@t commit -q --allow-empty -m x"
@@ -1853,6 +1866,7 @@ def pending_suppression(repo: Path) -> str:
     }
     files |= OWN_STEPS
     files["rust/x.rs"] = "pub struct Native;\n"
+    files[".gitignore"] = "__pycache__/\n"
     base = commit(repo, "Add: Gate", files)
     preflight_stamp.git("update-ref", "refs/remotes/origin/rust-migration", base)
     site = "rust/x.rs | impl Native | allow non_upper_case_globals"
@@ -1901,6 +1915,35 @@ class BaseTests(unittest.TestCase):
                 vcs.merge_base(tip, run=run)
 
 
+def need_commit_checker(case: unittest.TestCase) -> None:
+    """Skip the test where the pinned checker cannot be fetched, outside CI only;
+    a checkout that is wrong in any other way fails it."""
+    try:
+        preflight.hooks_checkout()
+    except subprocess.CalledProcessError as error:
+        if "fetch" not in error.cmd or os.environ.get("CI"):
+            raise
+        case.skipTest(f"pinned commit checker unavailable: {error}")
+
+
+class CommitCheckerTests(unittest.TestCase):
+    def test_only_a_failed_download_outside_ci_skips_a_test(self) -> None:
+        failed = subprocess.CalledProcessError
+        for error, ci, expected in (
+            (failed(128, ["git", "fetch", "--quiet"]), "", unittest.SkipTest),
+            (failed(128, ["git", "fetch", "--quiet"]), "true", failed),
+            (failed(1, ["git", "checkout"]), "", failed),
+            (ValueError("not at the pinned revision"), "", ValueError),
+        ):
+            with (
+                self.subTest(error=error, ci=ci),
+                patch.object(preflight, "hooks_checkout", side_effect=error),
+                patch.dict(os.environ, {"CI": ci}),
+                self.assertRaises(expected),
+            ):
+                need_commit_checker(self)
+
+
 class PushTests(unittest.TestCase):
     def push(self, repo: Path, sha: str, **environ: str) -> str:
         base = preflight.revision(preflight.PROTECTED)
@@ -1911,10 +1954,7 @@ class PushTests(unittest.TestCase):
             return git_hooks.check_push("refs/heads/seed", sha, base, env, logs)
 
     def test_each_seeded_failure_is_refused_and_named(self) -> None:
-        try:
-            preflight.hooks_checkout()
-        except (OSError, ValueError, subprocess.CalledProcessError) as error:
-            self.skipTest(f"pinned commit checker unavailable: {error}")
+        need_commit_checker(self)
         with scratch_repo() as repo:
             refusal = self.push(repo, seeded_push(repo), PREFLIGHT_CHECKPOINT="seed")
             # The control fixes each seed, so the tools ran and judged the content.
@@ -1952,6 +1992,18 @@ class PushTests(unittest.TestCase):
             self.assertEqual(json.loads(entry)["reason"], "wip")
             preflight_stamp.record("base", code)
             self.assertEqual(self.push(repo, code), "")
+
+    def test_only_githubs_answer_shows_that_a_branch_has_no_ready_pr(self) -> None:
+        ready, draft = ({"number": n, "isDraft": n == 8} for n in (7, 8))
+        for answer, number in (([], None), ([draft], None), ([draft, ready], 7)):
+            with patch.object(git_hooks.vcs, "gh", return_value=json.dumps(answer)):
+                self.assertEqual(git_hooks.ready_pr("work"), number)
+        failed = subprocess.CalledProcessError(1, ["gh"], "", "HTTP 502")
+        with (
+            patch.object(git_hooks.vcs, "gh", side_effect=failed),
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            git_hooks.ready_pr("work")
 
     def hook_push(
         self, repo: Path, sha: str, ref: str, url: str, queue: object
@@ -2080,10 +2132,7 @@ class PushTests(unittest.TestCase):
         reader.assert_not_called()  # A path destination has no merge queue.
 
     def test_pre_commit_runs_the_pinned_diff_rules_on_staged_files(self) -> None:
-        try:
-            preflight.hooks_checkout()
-        except (OSError, ValueError, subprocess.CalledProcessError) as error:
-            self.skipTest(f"pinned commit checker unavailable: {error}")
+        need_commit_checker(self)
         with scratch_repo() as repo:
             for text, code in (("clean\n", 0), ("trailing \n", 1)):
                 (repo / "rust/oracle.txt").parent.mkdir(exist_ok=True)
@@ -2095,10 +2144,7 @@ class PushTests(unittest.TestCase):
     def test_pre_commit_hook_under_gits_variables_in_main_and_linked(self) -> None:
         # #933: git exports GIT_DIR (linked worktree) or an absolute
         # GIT_INDEX_FILE (`commit -a`) to the hook; neither may reach the checker.
-        try:
-            preflight.hooks_checkout()
-        except (OSError, ValueError, subprocess.CalledProcessError) as error:
-            self.skipTest(f"pinned commit checker unavailable: {error}")
+        need_commit_checker(self)
         with tempfile.TemporaryDirectory() as directory:
             main, linked, runner = (Path(directory) / name for name in ("m", "l", "r"))
             runner.write_text(
@@ -2961,6 +3007,8 @@ class CompileCheckTests(unittest.TestCase):
                 self.assertEqual(check.check("base"), 0)
             lines = [call.args[0] for call in printed.call_args_list]
             self.assertTrue(any(line.startswith("SKIP seeded") for line in lines))
+            self.assertTrue(any(line.startswith("0/1 built in ") for line in lines))
+            self.assertTrue(any(", 1 skipped" in line for line in lines), lines)
 
     def test_a_comparison_runs_under_the_shared_candidate_lock(self) -> None:
         """#1221: a concurrent build waits for a comparison that links its archive."""
@@ -3262,10 +3310,7 @@ class CommitMsgTests(unittest.TestCase):
         """A repository on branch work whose commit-msg hook runs this git_hooks,
         with origin/rust-migration one commit ahead of the shared base."""
         if not missing_checker:
-            try:
-                preflight.hooks_checkout()
-            except (OSError, ValueError, subprocess.CalledProcessError) as error:
-                self.skipTest(f"pinned commit checker unavailable: {error}")
+            need_commit_checker(self)
         with tempfile.TemporaryDirectory() as directory:
             repo = Path(directory) / "repo"
             runner = Path(directory) / "runner.py"

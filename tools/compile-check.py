@@ -742,9 +742,9 @@ def checked(base: str) -> int:
     # the fresh ones must still compile, as preflight checked before #1072.
     listed = jobs(probes, roles, harness, bool(abi)) if links else []
     results, direct_jobs = _run_jobs(listed, linked, env)
-    total = len(results)
     labels = {FAILED: "compile failed", RAN: "tried to run a program"}
-    for name, _code, log in (result for result in results if result[1] == MISSING):
+    skipped = [result for result in results if result[1] == MISSING]
+    for name, _code, log in skipped:
         print(
             f"SKIP {name}: needs an input only a full run generates, so its later "
             f"compiles were not checked; see {log}"
@@ -756,7 +756,9 @@ def checked(base: str) -> int:
         print(f"FAIL {labels.get(code, 'error')}: {name}; see {log}")
     elapsed = time.monotonic() - started
     print(
-        f"{total - len(failed)}/{total} built in {elapsed:.0f}s{cache_use(statistics)}"
+        f"{len(results) - len(failed) - len(skipped)}/{len(results)} built in {elapsed:.0f}s"
+        + (f", {len(skipped)} skipped" if skipped else "")
+        + cache_use(statistics)
     )
     if any(adapter_job(name) for name, _command in direct_jobs) and (
         newer := newer_than_build(paths)

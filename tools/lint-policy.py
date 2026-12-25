@@ -17,6 +17,7 @@ from functools import lru_cache, partial
 from pathlib import Path
 from typing import Any
 
+import vcs
 from cleanup_contract import (
     ACCEPTED,
     MISSING,
@@ -42,8 +43,6 @@ from stacked_base import gate_base
 from vcs import git
 
 ROOT = Path(__file__).resolve().parents[1]
-# --same-item's status for an item whose text differs between the two commits.
-ITEM_DIFFERS = 3
 RANK = {"allow": 0, "warn": 1, "deny": 2, "forbid": 3}
 LINT_GROUPS = {
     "all",
@@ -120,6 +119,17 @@ def lint_level(value: object) -> str | None:
     return None
 
 
+def newer_release(before: object, after: object) -> bool:
+    """Whether a pinned toolchain moves to a newer release, whose debt the lint
+    ratchet then compares."""
+    versions = [
+        tuple(map(int, value.split(".")))
+        for value in (before, after)
+        if isinstance(value, str) and re.fullmatch(r"\d+\.\d+\.\d+", value)
+    ]
+    return len(versions) == 2 and versions[0] < versions[1]
+
+
 def permitted_change(key: str, before: object, after: object) -> bool:
     if (
         (key in RETIRED_THRESHOLDS and after is None)
@@ -158,7 +168,7 @@ def permitted_change(key: str, before: object, after: object) -> bool:
         "max-args",
         "max-statements",
     )
-    return (
+    return (key == "channel" and newer_release(before, after)) or (
         key in thresholds
         and isinstance(before, int)
         and isinstance(after, int)
@@ -371,28 +381,6 @@ def suppressions(files: dict[str, str]) -> Counter[str]:
     return rows
 
 
-def _git_blobs(revision: str, paths: list[str]) -> dict[str, str]:
-    """Read many blobs at revision with one `git cat-file --batch` call."""
-    if not paths:
-        return {}
-    request = "".join(f"{revision}:{path}\n" for path in paths).encode()
-    raw = subprocess.check_output(
-        ["git", "cat-file", "--batch"], cwd=ROOT, input=request
-    )
-    blobs: dict[str, str] = {}
-    position = 0
-    for path in paths:
-        newline = raw.index(b"\n", position)
-        header = raw[position:newline].decode()
-        position = newline + 1
-        if header.endswith(" missing"):
-            continue
-        size = int(header.rsplit(" ", 1)[1])
-        blobs[path] = raw[position : position + size].decode()
-        position += size + 1
-    return blobs
-
-
 def inventory(revision: str | None) -> dict[str, str]:
     paths = [
         path
@@ -406,7 +394,7 @@ def inventory(revision: str | None) -> dict[str, str]:
         if path.endswith((".rs", ".py")) and (revision or (ROOT / path).is_file())
     ]
     if revision:
-        return _git_blobs(revision, paths)
+        return vcs.blobs(revision, paths, cwd=ROOT)
     return {path: (ROOT / path).read_text() for path in paths}
 
 
@@ -469,23 +457,6 @@ def item_scoped(site: str) -> bool:
 def carry_rule(site: str) -> tuple[str, bool]:
     """Carries keep the suppression and cannot broaden an item to a module."""
     return site.rsplit(" | ", 1)[1], item_scoped(site)
-
-
-def unchanged_scope(site: str, revision: str, current: str | None = None) -> bool:
-    """Whether the site's item code at `revision` equals `current`'s, comments aside.
-
-    `current` is a commit, or None for the working tree.
-    """
-    path, scope, _ = site.rsplit(" | ", 2)
-    try:
-        old = git("show", f"{revision}:{path}")
-        if current is None:
-            new = (ROOT / path).read_text() if (ROOT / path).is_file() else None
-        else:
-            new = git("show", f"{current}:{path}")
-    except subprocess.CalledProcessError:
-        return False
-    return new is not None and same_code(path, old, new, scope)
 
 
 @lru_cache(maxsize=8)
@@ -785,17 +756,14 @@ def suppression_state(
     after: int,
     contract: tuple[str, list[dict[str, Any]], list[str], str],
 ) -> str:
-    """Review state of a Rust item operation; never a module or lint group.
-
-    An `unsafe_code` acceptance holds only while the item's code is unchanged.
-    """
-    if not item_scoped(site):
+    """Review state of a Rust item operation; never a module or lint group, nor
+    `unsafe_code`, whose one form is the exempt `#[expect(..., reason = ...)]`: no
+    record would bind an acceptance to the item's code."""
+    if not item_scoped(site) or rule_name(site) == UNSAFE:
         return MISSING
     author, proposals, comments, head = contract
     matching = Excepted("suppression", "rust", site, before, after).proposals(proposals)
-    unsafe = rule_name(site) == UNSAFE
-    unchanged = partial(unchanged_scope, site) if unsafe else None
-    state, _ = review_state(matching, comments, author, head, unchanged)
+    state, _ = review_state(matching, comments, author)
     if state == ACCEPTED:
         print(f"reviewed suppression at {head}: {site} ({before} -> {after})")
     return state
@@ -850,7 +818,12 @@ def suppression_errors(
                 continue
             unexplained.append(site)
             if state == MISSING:
-                errors.append(f"new suppression: {site} ({added[site]})")
+                form = (
+                    '; write #[expect(unsafe_code, reason = "...")], which needs no record'
+                    if rule_name(site) == UNSAFE and item_scoped(site)
+                    else ""
+                )
+                errors.append(f"new suppression: {site} ({added[site]}){form}")
             elif pending_fails(event):
                 errors.append(
                     f"new suppression: {site} ({added[site]})"
@@ -891,15 +864,6 @@ def _dispatch_mode(args: argparse.Namespace) -> int | None:
     if args.same_items:
         print(json.dumps(same_items(json.load(sys.stdin))))
         return 0
-    if args.same_item:
-        # 0: the item's code is equal; ITEM_DIFFERS: it differs. An unreadable
-        # file, a crash or a failed start exits otherwise, so a caller never
-        # reads it as a change.
-        site, accepted, head = args.same_item
-        path, scope, _ = site.rsplit(" | ", 2)
-        # Each blob is read once; a failed read raises, exiting 1, never 3.
-        old, new = (git("show", f"{revision}:{path}") for revision in (accepted, head))
-        return 0 if same_code(path, old, new, scope) else ITEM_DIFFERS
     if args.retire_records:
         return retire_records(args.base_ref)
     return None
@@ -924,13 +888,6 @@ def main() -> int:
         default=default_event(),
         help="the CI event (default: GITHUB_EVENT_NAME, else pull_request);"
         " a suppression pending review fails only in merge_group",
-    )
-    parser.add_argument(
-        "--same-item",
-        nargs=3,
-        metavar=("SITE", "ACCEPTED", "HEAD"),
-        help="exit 0 when the suppressed item's code, comments aside, is equal "
-        "at both commits, 3 when it differs",
     )
     parser.add_argument(
         "--same-items",

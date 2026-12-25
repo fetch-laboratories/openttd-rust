@@ -6,14 +6,11 @@ from pathlib import Path
 from typing import Any, NotRequired, cast
 
 from . import core
-from .console_adapter import prepared_console
 from .core import (
     ROOT,
     SNAPSHOT_TICKS,
-    WITNESS_ENVIRONMENT,
     branch_witnesses,
-    capture_pair,
-    compare_saves,
+    compare_pair,
     decode_element,
     read_save,
 )
@@ -87,8 +84,6 @@ def scenarios(soak: bool) -> list[Scenario]:
 
 
 def game_environment(scenario: Scenario) -> Mapping[str, str]:
-    if scenario.get("orders", "").startswith("visits") and scenario.get("witnesses"):
-        return WITNESS_ENVIRONMENT
     return {"OPENTTD_ORDERS_CLIENT": "1"} if scenario.get("orders_client") else {}
 
 
@@ -113,20 +108,12 @@ def adapter(
     )
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if "orders" not in scenario:
         return scenario
 
-    folder = out / scenario["name"] / "input"
-    executables = prepared_console("orders", adapter, binaries, builds, folder, env)
+    folder = job.out / scenario["name"] / "input"
+    executables = job.prepared_console("orders", adapter, folder)
     mode = scenario["orders"]
     if mode.startswith("visits"):
         from .core import normalize
@@ -160,7 +147,7 @@ def prepare(
             "ticks": 1,
         }
 
-    runs = capture_pair(setup, executables, builds, folder, timeout, env)
+    runs = job.capture_pair(setup, executables, folder)
     for role, run in runs.items():
         backup = folder / role / "backups.sav"
         if run["exit"] or "ORDERS backups captured 2" not in run["log"]:
@@ -176,9 +163,7 @@ def prepare(
     if captures["reference"]["witnesses"] != captures["candidate"]["witnesses"]:
         raise RuntimeError("native command/departure witnesses differ")
     core.findings(result)["orders_capture"] = captures
-    records = compare_saves(
-        saves["reference"], saves["candidate"], scenario["name"], 20, result["stats"]
-    )
+    records = compare_pair(saves, limit=20, stats=result["stats"])
     if records:
         result["differences"].extend(records)
         raise RuntimeError("serialized backup preparation states differ")
@@ -192,15 +177,7 @@ def prepare(
                 "ticks": 1,
             }
 
-        runs = capture_pair(
-            active,
-            executables,
-            builds,
-            folder,
-            timeout,
-            env,
-            "active",
-        )
+        runs = job.capture_pair(active, executables, folder, "active")
         for role, run in runs.items():
             if (
                 run["exit"]
@@ -221,13 +198,7 @@ def prepare(
                 ],
             }
         core.findings(result)["orders_active"] = active_inputs
-        records = compare_saves(
-            saves["reference"],
-            saves["candidate"],
-            scenario["name"],
-            20,
-            result["stats"],
-        )
+        records = compare_pair(saves, limit=20, stats=result["stats"])
         if records:
             result["differences"].extend(records)
             raise RuntimeError("active preparation states differ")

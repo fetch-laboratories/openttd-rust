@@ -50,7 +50,9 @@ class GeneratedAbiTests(unittest.TestCase):
                 '        pub bytes: [u8; 3] => "std::array<uint8_t, 3>",\n    }\n}\n'
             )
             header = "\n".join(
-                GENERATOR["record_header"]("test", GENERATOR["shared_records"](root))
+                GENERATOR["record_header"](
+                    "test", GENERATOR["shared_records"](GENERATOR["abi_index"](root))
+                )
             )
             source = root / "record.cpp"
             (root / "record.h").write_text(header)
@@ -85,7 +87,9 @@ class GeneratedAbiTests(unittest.TestCase):
             )
             (root / "ops.h").write_text(
                 "\n".join(
-                    GENERATOR["record_header"]("ops", GENERATOR["shared_records"](root))
+                    GENERATOR["record_header"](
+                        "ops", GENERATOR["shared_records"](GENERATOR["abi_index"](root))
+                    )
                 )
             )
             source = root / "ops.cpp"
@@ -119,8 +123,9 @@ class GeneratedAbiTests(unittest.TestCase):
         fragments = GENERATOR["generate"]()
         generated = layouts(fragments)
         records = list(GENERATOR["declarations"]())
-        shared = GENERATOR["shared_records"]()
-        tables = GENERATOR["service_tables"]()
+        index = GENERATOR["abi_index"]()
+        shared = GENERATOR["shared_records"](index)
+        tables = GENERATOR["service_tables"](index)
         self.assertEqual(
             set(generated),
             {name for name, *_ in records}
@@ -899,7 +904,7 @@ class GeneratedAbiTests(unittest.TestCase):
                 "        pub reexported: CoreId,\n"
                 "    }\n}\n"
             )
-            records = GENERATOR["shared_records"](root)
+            records = GENERATOR["shared_records"](GENERATOR["abi_index"](root))
             self.assertEqual(len(records), 1)
             self.assertEqual(
                 [(f.name, f.cpp_type) for f in records[0].fields],
@@ -1314,7 +1319,9 @@ class GeneratedAbiTests(unittest.TestCase):
                 ),
             }
         )
-        self.assertEqual(GENERATOR["service_tables"](masked), [])
+        self.assertEqual(
+            GENERATOR["service_tables"](GENERATOR["abi_index"](masked)), []
+        )
 
     def test_service_table_layout_pairs_and_ordered_visitor_compile(self) -> None:
         root = self._write_tree(

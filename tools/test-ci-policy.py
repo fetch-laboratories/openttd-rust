@@ -61,7 +61,6 @@ class PolicyTests(unittest.TestCase):
                 "github": {"event_name": event},
                 "needs": {
                     "policy": {"outputs": {"heavy": heavy, "covered": covered}},
-                    "windows-saved": {"result": "skipped", "outputs": {}},
                 },
             }
             with self.subTest(profile=profile, event=event, covered=covered):
@@ -83,23 +82,43 @@ class PolicyTests(unittest.TestCase):
                     self.assertEqual(selected, expected)
                 self.assertEqual(evaluate(jobs["rust-32bit"]["if"], **contexts), rust32)
 
-    def test_quick_uses_no_local_action(self) -> None:
-        """On a pull request Quick checks out the PR head, and a branch older
-        than a local action does not contain it (#862 broke Quick that way)."""
-        steps = quick_workflow.steps(
-            cast(quick_workflow.Workflow, workflow("ci-quick.yml"))
+    def test_quick_names_the_tests_a_passing_file_skipped(self) -> None:
+        """A test file that skips for want of a tool passes, so its line says how
+        many tests did not run (#1471), and Quick installs those tools."""
+        steps = job("ci-quick.yml", "python")["steps"]
+        (packages,) = (
+            step["with"]["packages"]
+            for step in steps
+            if step.get("uses") == "./.github/actions/apt-install"
         )
-        for step in steps:
-            self.assertFalse(str(step.get("uses", "")).startswith("./"), step)
-        # Its package install is the shared action's script, copied, so the two
-        # cannot drift: the copy once lost the action's index and dpkg handling.
-        # Exactly one step across the jobs carries it.
-        (shared,) = yaml.safe_load(
-            (ROOT / ".github/actions/apt-install/action.yml").read_text()
-        )["runs"]["steps"]
-        (inline,) = (step for step in steps if "PACKAGES" in step.get("env", {}))
-        self.assertEqual(inline["run"], shared["run"])
-        self.assertEqual(set(inline["env"]), set(shared["env"]))
+        self.assertEqual(set(packages.split()), {"valgrind", "ccache"})
+        (run,) = (
+            step["run"]
+            for step in steps
+            if step.get("run", "").strip() == quick_workflow.TOOL_TESTS.strip()
+        )
+        suite = """import unittest
+class Tests(unittest.TestCase):
+    def test_run(self): pass
+    @unittest.skipIf({skip}, "no tool")
+    def test_one(self): pass
+    @unittest.skipIf({skip}, "no tool")
+    def test_two(self): pass
+unittest.main()
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            tools = Path(directory) / "tools"
+            tools.mkdir()
+            for name, skip in (("all", False), ("some", True)):
+                (tools / f"test-{name}.py").write_text(suite.format(skip=skip))
+            result = subprocess.run(
+                ["bash", "-c", run], cwd=directory, capture_output=True, text=True
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertRegex(result.stdout, r"(?m)^PASS +[\d.]+s tools/test-all\.py$")
+        self.assertRegex(
+            result.stdout, r"(?m)^PASS +[\d.]+s tools/test-some\.py \(2 skipped\)$"
+        )
 
     def test_quick_validation_needs_every_other_quick_job(self) -> None:
         """The required check reports the split jobs, so a job added later
@@ -307,7 +326,6 @@ class PolicyTests(unittest.TestCase):
                 inputs={"checkout-ref": "", "profile": ""},
                 needs={
                     "policy": {"result": "success", "outputs": outputs},
-                    "windows-saved": {"result": "skipped", "outputs": {}},
                 },
                 github={"event_name": "push"},
             )
@@ -329,8 +347,9 @@ class PolicyTests(unittest.TestCase):
 
     def test_a_covered_push_refreshes_no_cache_the_queue_saved(self) -> None:
         """With CI_QUEUE_SAVES_CACHES the queue's run saves the paid jobs' compiler
-        caches under the commit the queue pushes, and that push refreshes neither
-        once it finds the entry itself; a save that failed leaves none (#896)."""
+        caches under the commit the queue pushes. The native job of that push
+        refreshes nothing once it finds the entry itself; a save that failed
+        leaves none (#896)."""
         protected = "refs/heads/rust-migration"
         queued = "refs/heads/gh-readonly-queue/rust-migration/pr-1-x"
         native = {
@@ -496,73 +515,16 @@ class PolicyTests(unittest.TestCase):
             "${{ steps." + confirmed["id"] + ".outputs.cache-hit }}",
         )
 
-        # Windows: a lookup job reads the key ci-windows.yml saves, for its image.
-        build = workflow("ci-build.yml")["jobs"]
+        # Windows: only a protected push or, with the variable, the queue's run saves.
         windows = {
             step["name"]: step
             for step in job("ci-windows.yml", "windows")["steps"]
             if "name" in step
         }
-        lookup = build["windows-saved"]
-        for covered, variable, event, ref, expected in (
-            ("true", "true", "push", protected, True),
-            ("true", "", "push", protected, False),
-            ("", "true", "push", protected, False),
-            ("true", "true", "pull_request", protected, False),
-            ("true", "true", "push", "refs/heads/master", False),
-        ):
-            looks = evaluate(
-                lookup["if"],
-                needs={"policy": {"outputs": {"covered": covered}}},
-                vars={"CI_QUEUE_SAVES_CACHES": variable},
-                github={"event_name": event, "ref": ref},
-            )
-            self.assertEqual(looks, expected, (covered, variable, event, ref))
-        self.assertEqual(lookup["needs"], "policy")
-        self.assertEqual(lookup["runs-on"], job("ci-windows.yml", "windows")["runs-on"])
-        self.assertIn("windows-saved", build["windows"]["needs"])
-        steps = {step["id"]: step for step in lookup["steps"] if "id" in step}
-        found = steps["compiler-cache"]["with"]
-        self.assertIs(found["lookup-only"], True)
-        self.assertEqual(
-            lookup["outputs"], {"hit": "${{ steps.compiler-cache.outputs.cache-hit }}"}
-        )
-        restore = windows["Restore compiler cache"]["with"]
-        self.assertEqual(found["path"], restore["path"])
-        # On a push the job has no checkout-ref and its one architecture is x64.
-        self.assertEqual(
-            found["key"],
-            restore["key"]
-            .replace("${{ inputs.arch }}", "x64")
-            .replace("inputs.checkout-ref || github.sha", "github.sha"),
-        )
-        self.assertIn(
-            steps["runner-image"]["run"].strip(),
-            windows["Identify runner image"]["run"],
-        )
         self.assertEqual(
             windows["Save compiler cache"]["with"]["key"],
             "${{ steps.compiler-cache.outputs.cache-primary-key }}",
         )
-        # The entry found skips the paid job; a miss, or no lookup, runs it.
-        for found_hit, result, expected in (
-            ("true", "success", False),
-            ("false", "success", True),
-            ("", "success", True),
-            ("", "skipped", True),
-            ("", "failure", True),
-        ):
-            runs_job = evaluate(
-                build["windows"]["if"],
-                inputs={"checkout-ref": "", "profile": ""},
-                needs={
-                    "policy": {"outputs": {"heavy": "false", "covered": "true"}},
-                    "windows-saved": {"result": result, "outputs": {"hit": found_hit}},
-                },
-                github={"event_name": "push"},
-            )
-            self.assertEqual(runs_job, expected, (found_hit, result))
-        # Only a protected push or, with the variable, the queue's run saves.
         found = windows["Look up the saved compiler cache"]
         self.assertEqual(
             found["with"],
@@ -692,7 +654,6 @@ class PolicyTests(unittest.TestCase):
                     "outputs": {"heavy": heavy, "covered": covered_push}
                     | dict.fromkeys(steps, saved)
                 },
-                "windows-saved": {"result": "skipped", "outputs": {}},
             }
             for body in (native, build["windows"]):
                 self.assertEqual(
@@ -705,13 +666,6 @@ class PolicyTests(unittest.TestCase):
                     expected,
                     (heavy, saved, body["name"] if "name" in body else "native"),
                 )
-            looks = evaluate(
-                build["windows-saved"]["if"],
-                needs=needs,
-                vars={"CI_QUEUE_SAVES_CACHES": "true"},
-                github={"event_name": "push", "ref": "refs/heads/rust-migration"},
-            )
-            self.assertEqual(looks, covered_push == "true" and saved != "true")
 
     def recorded_commands(
         self,
@@ -937,7 +891,6 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
                         }
                     }
                     needs["build"] = {"result": "success"}
-                    needs["windows-saved"] = {"result": "skipped", "outputs": {}}
                     with self.subTest(filename=filename, job=name, cancelled=cancelled):
                         result = evaluate(
                             jobs[name]["if"],

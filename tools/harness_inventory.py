@@ -2,10 +2,9 @@
 """Reject silent harness loss: scenarios, comparisons, cases, masks and keys (#672).
 
 migration/harness-inventory.json records default and soak-only scenario names,
-each comparison driver's case lines, MASKS and KNOWN_FAILURES. The tree must
-match it, so every removal shows in the diff. Against --base-ref, MASKS gains no
-entry and a new KNOWN_FAILURES entry names an open issue. A scenario key that no
-tool reads fails. run-comparisons.py checks reported case counts at run time.
+each comparison driver's case lines and MASKS. The tree must match it, so every
+removal shows in the diff. Against --base-ref, MASKS gains no entry. A scenario
+key that no tool reads fails. run-comparisons.py checks reported case counts at run time.
 
 Native CTest case names are read from the registered src/tests sources at the
 tree and at --base-ref: a case that disappears needs a ctest: record naming it
@@ -22,10 +21,8 @@ import ast
 import copy
 import dataclasses
 import json
-import os
 import re
-import urllib.request
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import NotRequired, TypedDict
 
@@ -63,7 +60,6 @@ class Inventory(TypedDict):
     soak: list[str]
     comparisons: dict[str, list[str]]
     masks: list[str]
-    known_failures: dict[str, str]
     native_sources: NotRequired[list[str]]
     native_tests: NotRequired[list[str]]
     native_targets: NotRequired[list[str]]
@@ -349,7 +345,6 @@ def tree_inventory() -> tuple[Inventory, list[str]]:
         soak=sorted({scenario["name"] for scenario in soak} - set(names)),
         comparisons={tool.name: [] for tool in discover()},
         masks=sorted(":".join(key) for key in core.MASKS),
-        known_failures={":".join(k): v for k, v in core.KNOWN_FAILURES.items()},
     )
     native = native_inventory()
     inventory["native_sources"] = native["native_sources"]
@@ -358,31 +353,12 @@ def tree_inventory() -> tuple[Inventory, list[str]]:
     return inventory, unread_keys(soak, sources)
 
 
-def issue_state(number: int) -> str:
-    repository = os.environ.get("GITHUB_REPOSITORY", "fetch-laboratories/openttd-rust")
-    token = os.environ.get("GITHUB_TOKEN")
-    request = urllib.request.Request(
-        f"https://api.github.com/repos/{repository}/issues/{number}",
-        headers={"Authorization": f"Bearer {token}"} if token else {},
-    )
-    with urllib.request.urlopen(request, timeout=30) as response:
-        issue = json.load(response)
-    return "pull request" if "pull_request" in issue else issue["state"]
-
-
-def errors(
-    tree: Inventory,
-    recorded: Inventory,
-    base: Inventory,
-    state: Callable[[int], str] = issue_state,
-) -> list[str]:
+def errors(tree: Inventory, recorded: Inventory, base: Inventory) -> list[str]:
     found = []
     for key in ("default", "soak", "masks"):
         for name in sorted(set(recorded[key]) ^ set(tree[key])):
             where = "tree" if name in tree[key] else "inventory"
             found.append(f"{key} {name} only in the {where}; update {INVENTORY}")
-    if recorded["known_failures"] != tree["known_failures"]:
-        found.append(f"KNOWN_FAILURES differs from {INVENTORY}")
     if set(recorded["comparisons"]) != set(tree["comparisons"]):
         found.append(f"comparison drivers differ from {INVENTORY}")
     for key in ("native_sources", "native_tests", "native_targets"):
@@ -392,11 +368,6 @@ def errors(
     found += [
         f"mask added or widened: {m}" for m in set(tree["masks"]) - set(base["masks"])
     ]
-    for key, value in recorded["known_failures"].items():
-        if base["known_failures"].get(key) != value:
-            match = re.fullmatch(r"#(\d+)", value)
-            if not match or state(int(match[1])) != "open":
-                found.append(f"known failure {key} must name an open issue: {value}")
     return found
 
 

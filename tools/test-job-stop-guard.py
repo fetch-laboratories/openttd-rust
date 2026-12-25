@@ -83,6 +83,72 @@ class JobStopGuardTests(unittest.TestCase):
                 self.assertEqual(code, 2)
                 self.assertIn("task ID", reason)
 
+    def test_kill_fed_through_a_loop_a_variable_or_ps_is_refused(self) -> None:
+        for command in (
+            "for p in $(pgrep -f x); do kill $p; done",
+            "for p in `pidof x`\ndo\n  kill -9 ${p}\ndone",
+            "pgrep -f x | while read p; do kill $p; done",
+            'pgrep x | grep -v $$ | while IFS= read -r p; do kill "$p"; done',
+            "while read p; do kill $p; done < <(pgrep x)",
+            "while read p; do for i in 1 2; do kill $p; done; done < <(pgrep x)",
+            "read p < <(pgrep x); kill $p",
+            "mapfile -t pids < <(pgrep x); kill ${pids[@]}",
+            "pids=$(pgrep x); kill $pids",
+            'pids=($(pgrep x)); kill "${pids[@]}"',
+            "local pids=$(pgrep x)\nkill $pids",
+            "pids+=$(pgrep x); kill $pids",
+            'pids=(); pids+=($(pgrep x)); kill "${pids[@]}"',
+            "pids=$(pgrep x); pids+=' 12'; kill $pids",
+            "pids=$(pgrep x); for p in $pids; do kill $p; done",
+            "pids=$(pgrep x); echo $pids | xargs kill",
+            "pids=$(pgrep x); echo $(kill $pids)",
+            "ps aux | grep x | awk '{print $2}' | xargs kill",
+            "kill $(ps aux | grep x | awk '{print $2}')",
+            "kill $(ps aux | awk '/x/ {print $2}')",
+            "kill $(ps -C x -o pid=)",
+            "kill $(ps -Cx -o pid=)",
+            "kill $(ps -fCx)",
+        ):
+            with self.subTest(command=command):
+                code, reason = run(bash(command))
+                self.assertEqual(code, 2)
+                self.assertIn("task ID", reason)
+
+    def test_a_wrapper_before_the_command_word_is_refused(self) -> None:
+        for command in (
+            "command pkill x",
+            "command -p pkill x",
+            "setsid pkill x",
+            "setsid -f pkill x",
+            "time pkill x",
+            "time -p pkill x",
+            "/usr/bin/time -f %e pkill x",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(run(bash(command))[0], 2)
+
+    def test_stopping_a_known_process_passes(self) -> None:
+        for command in (
+            "sleep 9 & pid=$!; kill $pid",
+            "pids=$(pgrep x); echo $pids",
+            "pid=$(pgrep x); echo $pid; pid=$!; kill $pid",
+            "pgrep x | while read p; do ps -p $p; done; kill 1234",
+            "for p in 12 34; do kill $p; done",
+            "kill $(cat job.pid)",
+            "while read p; do kill $p; done < job.pids",
+            "ps --ppid 1234 -o pid= | awk '{print $1}' | xargs kill",
+            "ps aux | grep x",
+            "pids=12; pids+=' 34'; kill $pids",
+            "kill $(ps -oCMD= -p 12)",
+            "kill $(ps -uCarol -o pid=)",
+            "command -v pkill",
+            "command -p -v pkill",
+            "command -v pgrep || kill 1234",
+            "time -p kill 1234",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(run(bash(command)), (0, ""))
+
     def test_commands_that_only_mention_the_names_pass(self) -> None:
         for command in (
             "kill 1234",

@@ -61,7 +61,6 @@ WINDOWS = "Type-check changed platform code for Windows"
 # (checkouts, setup-uv) are skipped too: they only prepare the runner.
 SKIPPED = {
     "Install pinned Rust compiler": "rustup installs the pinned toolchain on use",
-    "Install nested collection probe dependency": "installs valgrind with apt",
     "Check every introduced commit against captured base": (
         f"preflight runs the same pinned checker as {COMMITS!r}"
     ),
@@ -929,13 +928,25 @@ def bases(options: argparse.Namespace) -> tuple[str, str]:
 
 
 def uncommitted() -> str:
-    """A warning when tracked files differ from HEAD, or nothing."""
-    if git(migration.ROOT, "status", "--porcelain", "--untracked-files=no"):
-        return (
-            "warning: tracked files differ from HEAD; this result describes the "
-            "working tree, not the commit CI tests"
-        )
-    return ""
+    """How the working tree differs from HEAD, or nothing. An untracked file counts:
+    a step that reads it passes here and fails in CI, which has only the commit."""
+    listed = git(migration.ROOT, "status", "--porcelain", "--untracked-files=all")
+    lines = listed.splitlines()
+    untracked = [line[3:] for line in lines if line.startswith("??")]
+    reasons = []
+    if len(untracked) < len(lines):
+        reasons.append("tracked files differ from HEAD")
+    if untracked:
+        named = ", ".join(untracked[:5]) + (", ..." if len(untracked) > 5 else "")
+        reasons.append(f"{len(untracked)} files are not in Git: {named}")
+    return "; ".join(reasons)
+
+
+def warned(difference: str) -> str:
+    return (
+        f"warning: {difference}; this result describes the working tree, not the "
+        "commit CI tests"
+    )
 
 
 def summary(
@@ -954,7 +965,7 @@ def summary(
         for name in stopped:
             print(f"stopped: {name}")
     if warning:
-        print(warning)
+        print(warned(warning))
     return 1 if failed else 0
 
 
@@ -1029,7 +1040,7 @@ def stamp(
     """Record a pass stamp once every step has passed at this clean head, or say
     why there is none."""
     if warning:
-        return "no stamp: tracked files differ from HEAD"
+        return f"no stamp: {warning}"
     if head != revision("HEAD"):
         return "no stamp: --head is not the checked-out commit"
     if missing := results.missing():
@@ -1373,7 +1384,7 @@ def check(options: argparse.Namespace) -> int:
         hooks = checkout(supplied) or pinned_hooks()
         steps.insert(0, commit_step(base, head, hooks))
         if warning := uncommitted():
-            print(warning, flush=True)
+            print(warned(warning), flush=True)
         logs = migration.LOCAL / "preflight" / time.strftime("%Y%m%d-%H%M%S")
         logs.mkdir(parents=True, exist_ok=True)
         chosen = [step for step in steps if step.name in names]
@@ -1383,7 +1394,7 @@ def check(options: argparse.Namespace) -> int:
         verdicts = execute(options, chosen, logs, head, base)
         if options.jobs != 1:
             prune_timings(known)
-        # A step can change tracked files; the summary describes the end state too.
+        # A step can change files; the summary describes the end state too.
         warning = warning or uncommitted()
         results.finish(chosen, verdicts, warning)
         if options.step or not verdicts.failed:

@@ -4,7 +4,6 @@ import hashlib
 import json
 import lzma
 import shutil
-from collections.abc import Mapping
 from pathlib import Path
 from types import ModuleType
 from typing import Any, NotRequired, cast
@@ -168,20 +167,12 @@ def position(row: core.Row) -> tuple[int, ...]:
     return tuple(row[COMMON + name] for name in ("tile", "x_pos", "y_pos"))
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if scenario.get("road_commands"):
-        return prepare_commands(scenario, binaries, builds, out, timeout, env, result)
+        return prepare_commands(scenario, job, result)
     if "roads" not in scenario:
         return scenario
-    folder = out / scenario["name"] / "input"
+    folder = job.out / scenario["name"] / "input"
     folder.mkdir(parents=True, exist_ok=True)
     source = Path(scenario["save"])
     packed = source.read_bytes()
@@ -299,15 +290,7 @@ def prepare(
     )
     if operation == "reload":
         setup: Scenario = {**scenario, "save": str(fixture), "ticks": 1}
-        run = run_game(
-            setup,
-            binaries["reference"],
-            builds["reference"],
-            folder / "reference",
-            timeout,
-            env,
-            False,
-        )
+        run = job.reference(setup, folder / "reference", desync=False)
         if run["exit"] != 0 or not run["snapshots"]:
             raise RuntimeError("road reload reference preparation failed")
         reference = run["snapshots"][-1]
@@ -997,50 +980,25 @@ COMMAND_BRANCHES = (
 )
 
 
-def game_environment(scenario: Scenario) -> Mapping[str, str]:
-    return (
-        core.WITNESS_ENVIRONMENT
-        if (scenario.get("road_commands") or scenario.get("roads"))
-        and scenario.get("witnesses")
-        else {}
-    )
-
-
 def prepare_commands(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
+    scenario: Scenario, job: core.Job, result: core.Result
 ) -> Scenario:
     # Reuse the signal fixture and its frozen-object relinking path.
     probe: Scenario = {**scenario, "signals": "road-commands"}
-    prepared = signals.prepare(
-        probe,
-        binaries,
-        builds,
-        out,
-        timeout,
-        env,
-        result,
-    )
+    prepared = signals.prepare(probe, job, result)
     prepared.pop("signals")
     prepared = cast(Scenario, prepared)
     if scenario["road_commands"] != "reload":
         return prepared
     saves: dict[str, Path] = {}
-    runs = core.capture_pair(
-        prepared, prepared["executables"], builds, out / scenario["name"], timeout, env
+    runs = job.capture_pair(
+        prepared, prepared["executables"], job.out / scenario["name"]
     )
     for role, run in runs.items():
         if run["exit"] or not run["snapshots"]:
             raise RuntimeError("road command reload capture failed")
         saves[role] = run["snapshots"][-1]
-    if core.compare_saves(
-        saves["reference"], saves["candidate"], scenario["name"], 20, result["stats"]
-    ):
+    if core.compare_pair(saves, limit=20, stats=result["stats"]):
         raise RuntimeError("road command reload input differs")
     return {
         **prepared,

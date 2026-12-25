@@ -14,10 +14,10 @@ from .core import (
     SNAPSHOT_TICKS,
     Reader,
     ai_config,
+    compare_pair,
     patch,
     read_save,
     rows,
-    run_game,
     set_ai_slots,
 )
 
@@ -93,18 +93,10 @@ def configure_competitors(path: Path, record: dict[str, Any]) -> None:
     record["sha256"] = hashlib.sha256(prepared).hexdigest()
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if not uses_ai(scenario):
         return scenario
-    folder = out / scenario["name"] / "input"
+    folder = job.out / scenario["name"] / "input"
     folder.mkdir(parents=True, exist_ok=True)
     source = Path(scenario["save"])
     packed = source.read_bytes()
@@ -134,15 +126,7 @@ def prepare(
             "unpause",
         ],
     }
-    built = run_game(
-        setup,
-        binaries["reference"],
-        builds["reference"],
-        folder / "setup",
-        timeout,
-        env,
-        False,
-    )
+    built = job.reference(setup, folder / "setup", desync=False)
     assets = [
         line.split("COMPANY-ASSETS ", 1)[1]
         for line in built["log"]
@@ -279,15 +263,7 @@ def prepare(
     )
     if operation in ("reload", "competitor-reload"):
         reload: Scenario = {**scenario, "save": str(prepared), "ticks": 120}
-        live = run_game(
-            reload,
-            binaries["reference"],
-            builds["reference"],
-            folder / "reload",
-            timeout,
-            env,
-            False,
-        )
+        live = job.reference(reload, folder / "reload", desync=False)
         if live["exit"] or not live["snapshots"]:
             raise RuntimeError("company reference reload failed")
         if operation == "competitor-reload":
@@ -301,12 +277,8 @@ def prepare(
     core.findings(result)["company_input"] = record
     if operation.startswith("identity"):
         from . import fleet
-        from .console_adapter import prepared_console
-        from .core import capture_pair, compare_saves
 
-        executables = prepared_console(
-            "fleet", fleet.adapter, binaries, builds, folder, env
-        )
+        executables = job.prepared_console("fleet", fleet.adapter, folder)
         scenario = {
             **scenario,
             "save": str(prepared),
@@ -315,20 +287,14 @@ def prepare(
             "executables": executables,
         }
         if operation == "identity-reload":
-            runs = capture_pair(scenario, executables, builds, folder, timeout, env)
+            runs = job.capture_pair(scenario, executables, folder)
             saves: dict[str, Path] = {}
             for role, run in runs.items():
                 check(scenario, run, "capture", role, result)
                 if run["exit"] or not run["snapshots"]:
                     raise RuntimeError("company identity capture failed")
                 saves[role] = run["snapshots"][-1]
-            differences = compare_saves(
-                saves["reference"],
-                saves["candidate"],
-                scenario["name"],
-                20,
-                result["stats"],
-            )
+            differences = compare_pair(saves, limit=20, stats=result["stats"])
             traces = [
                 [
                     line
@@ -362,13 +328,10 @@ def prepare(
         return scenario
     if operation == "acquire":
         from . import fleet
-        from .console_adapter import prepared_console
 
         scenario = {
             **scenario,
-            "executables": prepared_console(
-                "fleet", fleet.adapter, binaries, builds, folder, env
-            ),
+            "executables": job.prepared_console("fleet", fleet.adapter, folder),
             "console": ["fleet_scenario company-control-observe"] + scenario["console"],
         }
     return {**scenario, "save": str(prepared)}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only PR readiness, stocktakes, base-update checks and Found-by counts."""
+"""Read-only PR file overlaps, stocktakes, base-update checks and Found-by counts."""
 
 from __future__ import annotations
 
@@ -7,129 +7,32 @@ import argparse
 import json
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from functools import partial
+from itertools import combinations
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import base_update
 import ci
-from review_report import Comment, Review, ReviewReport, review_reports
 
 ROOT = Path(__file__).resolve().parents[1]
-# Each makes up to five GitHub calls at once; GitHub allows 100 for one account.
+# GitHub allows 100 calls at once for one account.
 PULLS_AT_ONCE = 6
 
 
-@dataclass
-class PullFacts:
-    number: int
-    url: str
-    state: str
-    head: str
-    base: str
-    base_ref: str
-    base_tip: str
-    mergeable: bool | None
-    mergeable_state: str
-    stable_snapshot: bool
-    full: dict[str, Any] | None
-    passing_full_url: str | None
-    reports: list[ReviewReport]
-    files: list[str]
-    milestones: list[dict[str, Any]]
+def changed_files(repository: str, number: int) -> list[str]:
+    return [file["filename"] for file in ci.pull_files(repository, number)]
 
 
-def pages(repository: str, path: str) -> list[dict[str, Any]]:
-    """Read paginated REST arrays using the existing authenticated gh helper."""
+def overlaps(files: Mapping[int, list[str]]) -> list[dict[str, Any]]:
+    """The files that two of the PRs both change, a row a pair."""
     return [
-        item
-        for page in json.loads(
-            ci.gh("api", "--paginate", "--slurp", f"repos/{repository}/{path}")
-        )
-        for item in page
-    ]
-
-
-def collect_pull(repository: str, number: int) -> PullFacts:
-    pull = ci.api(repository, f"pulls/{number}")
-    head = pull["head"]["sha"]
-    # The PR's base sha is its last sync point, not the base branch's current tip.
-    branch = f"branches/{pull['base']['ref']}"
-    base_tip = ci.api(repository, branch)["commit"]["sha"]
-    # Each read is a GitHub call of about a second and none needs another's answer.
-    # The head and tip are read before all of them and again after.
-    with ThreadPoolExecutor() as reads:
-        listed = [
-            reads.submit(pages, repository, f"{path}?per_page=100")
-            for path in (
-                f"issues/{number}/comments",
-                f"pulls/{number}/reviews",
-                f"commits/{head}/statuses",
-                f"pulls/{number}/files",
-            )
-        ]
-        passed = reads.submit(ci.passed_run, repository, head)
-    comments, reviews, statuses, changed = (read.result() for read in listed)
-    passing_full_url = passed.result()
-    full = next((s for s in statuses if s["context"] == ci.CONTEXT), None)
-    full_fact = (
-        {
-            key: full.get(key)
-            for key in (
-                "state",
-                "target_url",
-                "description",
-                "created_at",
-                "updated_at",
-                "creator",
-            )
-        }
-        if full
-        else None
-    )
-    milestones = [
-        {"event": key, "at": pull[key], "url": pull["html_url"], "cause": None}
-        for key in ("created_at", "closed_at", "merged_at")
-        if pull.get(key)
-    ]
-    files = [f["filename"] for f in changed]
-    current = ci.api(repository, f"pulls/{number}")
-    current_tip = ci.api(repository, branch)["commit"]["sha"]
-    return PullFacts(
-        number,
-        pull["html_url"],
-        pull["state"],
-        head,
-        pull["base"]["sha"],
-        pull["base"]["ref"],
-        base_tip,
-        pull.get("mergeable"),
-        pull.get("mergeable_state", "unknown"),
-        head == current["head"]["sha"]
-        and pull["base"]["sha"] == current["base"]["sha"]
-        and base_tip == current_tip,
-        full_fact,
-        passing_full_url,
-        review_reports(
-            cast(list[Comment], comments), cast(list[Review], reviews), head
-        ),
-        files,
-        milestones,
-    )
-
-
-def overlaps(pulls: list[PullFacts]) -> list[dict[str, Any]]:
-    return [
-        {
-            "prs": [left.number, right.number],
-            "files": sorted(set(left.files) & set(right.files)),
-        }
-        for index, left in enumerate(pulls)
-        for right in pulls[index + 1 :]
+        {"prs": [left, right], "files": shared}
+        for left, right in combinations(files, 2)
+        if (shared := sorted({*files[left]} & {*files[right]}))
     ]
 
 
@@ -248,7 +151,8 @@ def found_by_rows(
 def found_by(repository: str, numbers: list[int]) -> int:
     for number in dict.fromkeys(numbers):
         reports = ci.posted_reports(
-            ci.listing(repository, f"issues/{number}/comments?per_page=100")
+            ci.listing(repository, f"issues/{number}/comments?per_page=100"),
+            ci.listing(repository, f"pulls/{number}/reviews?per_page=100"),
         )
         commits = ci.listing(repository, f"pulls/{number}/commits?per_page=100")
         for line in found_by_rows(number, reports, commits):
@@ -266,10 +170,11 @@ def repository_of(given: str | None) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    command = commands.add_parser("readiness")
+    command = commands.add_parser(
+        "readiness", help="the files that two PRs both change"
+    )
     command.add_argument("prs", nargs="+", type=int)
     command.add_argument("--repo")
-    command.add_argument("--json", action="store_true")
     command = commands.add_parser("stocktake")
     command.add_argument("start")
     command.add_argument("end")
@@ -294,18 +199,16 @@ def main() -> None:
     else:
         repository = repository_of(args.repo)
         with ThreadPoolExecutor(PULLS_AT_ONCE) as reads:
-            pulls = list(
-                reads.map(partial(collect_pull, repository), dict.fromkeys(args.prs))
-            )
+            numbers = list(dict.fromkeys(args.prs))
+            read = reads.map(partial(changed_files, repository), numbers)
+            files = dict(zip(numbers, read, strict=True))
         result = {
             "repository": repository,
-            "pulls": [asdict(p) for p in pulls],
-            "overlaps": overlaps(pulls),
+            "pulls": [{"number": pr, "files": files[pr]} for pr in files],
+            "overlaps": overlaps(files),
         }
     result.update(schema_version=1, observed_at=datetime.now(timezone.utc).isoformat())
-    if args.json:
-        print(json.dumps(result, indent=2))
-    elif args.command == "stocktake":
+    if args.command == "stocktake" and not args.json:
         print(
             f"Metric v{result['metric_version']}: {result['heads'][0]} -> {result['heads'][1]}"
         )

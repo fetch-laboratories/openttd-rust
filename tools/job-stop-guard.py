@@ -8,9 +8,10 @@ runs this file before each Bash call. It reads `tool_input.command` with a
 scanner of its own that tracks quotes, backslash escapes, `$(...)` and
 backticks, splits simple commands at unquoted `;`, `&&`, `||`, `|`, `&`, `(`
 and newlines, and refuses (exit 2, the reason on stderr) when a command word
-is `pkill` or `killall`, or is `kill` fed by `pgrep` or `pidof` through a
-substitution or `xargs`. Only the command word counts: `grep pkill` or a
-commit message naming `pkill` passes.
+is `pkill` or `killall`, or is `kill` fed by `pgrep`, `pidof`, `ps -C` or `ps`
+piped to a filter, through a substitution, `xargs` or a variable that an
+assignment, a `for` loop or `read` filled from one. Only the command word
+counts: `grep pkill` or a commit message naming `pkill` passes.
 
 The second searches from `/`, `/mnt` or `/mnt/storage`: `find`, `du`, `ls -R`,
 recursive `grep` and `rg` there walk the old hard disk and every snap, and set
@@ -25,7 +26,8 @@ substitution in its target still belongs to the command. Input it cannot read
 passes, so the hook never blocks Bash on its own failure.
 
 Known limits: a start folder from a variable or substitution, `cd / && find .`,
-a path piped to `xargs`, and a command inside `bash -c '...'` pass. The guard
+a path piped to `xargs`, a command inside `bash -c '...'` or `eval`, and
+process IDs passed through a file or a function's arguments pass. The guard
 is for commands agents ordinarily write, not for evasion, and only Claude Code
 runs it.
 
@@ -34,12 +36,13 @@ runs it.
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import posixpath
 import re
 import sys
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence, Set
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
@@ -59,10 +62,22 @@ SEARCH_REASON = (
 ROOTS = {"/", "/mnt", "/mnt/storage"}
 BY_NAME = {"pkill", "killall"}
 FINDERS = {"pgrep", "pidof"}
+# Commands that pick lines of `ps` by a pattern; `awk` and `sed` do so with one
+# in their script, and otherwise only cut out a column.
+FILTERS = {"grep", "egrep", "fgrep", "rg"}
+SCRIPTED_FILTERS = {"awk", "gawk", "mawk", "sed", "perl"}
+SCRIPT_PATTERN = re.compile(r"/.*/|~|==")
+# Builtins that store their input in the variables they name.
+READERS = {"read", "mapfile", "readarray"}
+DECLARERS = {"declare", "export", "local", "readonly", "typeset"}
+VARIABLE = re.compile(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)")
 OPERATORS = ("&&", "||", ";", "|", "&", "(")
-ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\+?=")
+# `-C`, alone or with its value attached, also after letters that take no value.
+PS_BY_NAME = re.compile(r"-[AacdefFHjlLmMNPTwyZ]*C")
+OPTION = re.compile("-.")
 # Words that may precede the command word without being it.
-RESERVED = {"!", "{", "if", "then", "else", "elif", "do", "while", "until", "time"}
+RESERVED = {"!", "{", "if", "then", "else", "elif", "do", "while", "until"}
 # Option letters of a wrapper that take the next word as their value.
 VALUED = {
     "sudo": {"-u", "-g", "-C", "-h", "-p", "-U"},
@@ -71,8 +86,22 @@ VALUED = {
     "xargs": {"-n", "-I", "-L", "-P", "-d", "-E", "-s", "-a"},
     "nice": {"-n", "--adjustment"},
     "ionice": {"-c", "-n", "-p", "-P", "-u", "--class", "--classdata", "--pid"},
+    "exec": {"-a"},
+    "time": {"-f", "-o", "--format", "--output"},
 }
-WRAPPERS = {"sudo", "exec", "nohup", "env", "timeout", "xargs", "nice", "ionice"}
+WRAPPERS = {
+    "sudo",
+    "exec",
+    "nohup",
+    "env",
+    "timeout",
+    "xargs",
+    "nice",
+    "ionice",
+    "command",
+    "setsid",
+    "time",
+}
 
 
 class Unreadable(Exception):
@@ -379,6 +408,9 @@ def command_word(words: list[str]) -> Invocation:
         elif name in WRAPPERS:
             via_xargs = via_xargs or name == "xargs"
             i += 1
+            options = "".join(itertools.takewhile(OPTION.match, words[i:]))
+            if name == "command" and re.search("[vV]", options):
+                return Invocation(name, words[i:], via_xargs)  # only looks it up
             while i < len(words) and (
                 words[i].startswith("-")
                 or (name == "env" and ASSIGNMENT.match(words[i]))
@@ -391,26 +423,101 @@ def command_word(words: list[str]) -> Invocation:
     return Invocation("", [], via_xargs)
 
 
-def found_by_name(commands: list[Command]) -> bool:
-    """Whether any command finds processes by name (`pgrep`, `pidof`)."""
-    return any(command_word(command.words).name in FINDERS for command in commands)
+def pipeline(commands: list[Command], n: int) -> list[Command]:
+    """The commands piped into command `n`, first to last."""
+    start = n
+    while start > 0 and commands[start].after == "|":
+        start -= 1
+    return commands[start:n]
 
 
-def stops_by_name(commands: list[Command], n: int, invocation: Invocation) -> bool:
+def filters(invocation: Invocation) -> bool:
+    """Whether a command picks its input's lines by a pattern."""
+    return invocation.name in FILTERS or (
+        invocation.name in SCRIPTED_FILTERS
+        and any(SCRIPT_PATTERN.search(word) for word in invocation.args)
+    )
+
+
+def found_by_name(commands: list[Command], held: Set[str] = frozenset()) -> bool:
+    """Whether any command finds processes by name: `pgrep`, `pidof`, `ps -C`,
+    `ps` piped to a filter, or a variable in `held`, which holds what one found."""
+    for n, command in enumerate(commands):
+        invocation = command_word(command.words)
+        if (
+            invocation.name in FINDERS
+            or (invocation.name == "ps" and any(map(PS_BY_NAME.match, invocation.args)))
+            or held & set(VARIABLE.findall(" ".join(command.words)))
+            or any(found_by_name(inner, held) for inner in command.substitutions)
+        ):
+            return True
+        if filters(invocation) and any(
+            command_word(earlier.words).name == "ps"
+            for earlier in pipeline(commands, n)
+        ):
+            return True
+    return False
+
+
+def keyword(command: Command) -> str:
+    """The command's first word past the keywords that open a list."""
+    openers = ("do", "then", "else", "{", "!")
+    return next((word for word in command.words if word not in openers), "")
+
+
+def loop_input(commands: list[Command], n: int) -> list[Command]:
+    """The `done` that closes the loop whose condition is command `n`; it holds
+    the substitutions of the loop's redirected input."""
+    depth = 0
+    for command in commands[n:]:
+        depth += keyword(command) in ("while", "until", "for")
+        depth -= keyword(command) == "done"
+        if depth == 0:
+            return [command] if command is not commands[n] else []
+    return []
+
+
+def variables_set(
+    commands: list[Command], n: int, held: Set[str]
+) -> tuple[set[str], bool]:
+    """The variables command `n` sets, and whether from processes found by name."""
+    command = commands[n]
+    words = command.words
+    while words and words[0] in RESERVED:
+        words = words[1:]
+    if words[:1] == ["for"]:
+        return set(words[1:2]), found_by_name(
+            [Command(words[3:], command.substitutions)], held
+        )
+    invocation = command_word(words)
+    if invocation.name in READERS:
+        source = [command, *pipeline(commands, n), *loop_input(commands, n)]
+        return set(invocation.args), found_by_name(source, held)
+    if invocation.name and invocation.name not in DECLARERS:
+        return set(), False
+    targets = {word.partition("=")[0] for word in words if "=" in word}
+    names = {target.rstrip("+") for target in targets}
+    source = [command]
+    if words and words[-1].endswith("=") and n + 1 < len(commands):
+        # `pids=(...)`: the scanner reads the array's words as the next command.
+        source += [commands[n + 1]] if commands[n + 1].after == "(" else []
+    by_name = found_by_name(source, held)
+    if not by_name:  # `x+=` keeps what x held.
+        names = {target for target in targets if not target.endswith("+")}
+    return names, by_name
+
+
+def stops_by_name(
+    commands: list[Command], n: int, invocation: Invocation, held: Set[str]
+) -> bool:
     """Whether command `n` stops processes by a name pattern."""
     if invocation.name in BY_NAME:
         return True
     if invocation.name != "kill":
         return False
-    if any(found_by_name(inner) for inner in commands[n].substitutions):
-        return True
-    if not invocation.via_xargs:
-        return False
-    # The pipeline's earlier commands: back to the first not joined by `|`.
-    start = n
-    while start > 0 and commands[start].after == "|":
-        start -= 1
-    return found_by_name(commands[start:n])
+    return found_by_name([commands[n]], held) or (
+        invocation.via_xargs and found_by_name(pipeline(commands, n), held)
+    )
 
 
 def is_root(word: str) -> bool:
@@ -567,19 +674,23 @@ SEARCHES: dict[str, Callable[[list[str]], list[str]]] = {
 }
 
 
-def refusal(commands: list[Command]) -> str | None:
+def refusal(commands: list[Command], outer: Set[str] = frozenset()) -> str | None:
     """The reason to refuse the first command that stops processes by name
-    or searches from a root, or None."""
+    or searches from a root, or None. `outer` names the variables that hold
+    processes found by name where a substitution stands."""
+    held = set(outer)
     for n, command in enumerate(commands):
         for inner in command.substitutions:
-            if (reason := refusal(inner)) is not None:
+            if (reason := refusal(inner, held)) is not None:
                 return reason
         invocation = command_word(command.words)
-        if stops_by_name(commands, n, invocation):
+        if stops_by_name(commands, n, invocation, held):
             return REASON
         starts = SEARCHES.get(invocation.name, lambda _: [])(invocation.args)
         if any(is_root(start) for start in starts):
             return SEARCH_REASON
+        names, by_name = variables_set(commands, n, held)
+        held = held | names if by_name else held - names
     return None
 
 

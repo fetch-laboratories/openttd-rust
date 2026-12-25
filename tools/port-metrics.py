@@ -273,7 +273,9 @@ def read_ahead(rev: str, paths: Iterable[str]) -> None:
         return
     wanted = [path for path in dict.fromkeys(paths) if (rev, path) not in _TEXTS]
     # `cat-file --batch` reads one name a line.
-    texts = _git_blobs(rev, [path for path in wanted if "\n" not in path])
+    texts = vcs.blobs(
+        rev, [path for path in wanted if "\n" not in path], cwd=ROOT, errors="replace"
+    )
     for path, text in texts.items():
         # As show() reads text: subprocess translates line ends.
         _TEXTS[rev, path] = text.replace("\r\n", "\n").replace("\r", "\n")
@@ -527,28 +529,6 @@ def boundary(head: str) -> BoundaryMetrics:
 
 _EXPANDED: dict[str, str] = {}
 _BOUNDARY_IDENTITIES: dict[str, dict[str, set[str]]] = {}
-
-
-def _git_blobs(rev: str, paths: list[str]) -> dict[str, str]:
-    """Read many blobs at rev with one `git cat-file --batch` call."""
-    if not paths:
-        return {}
-    request = "".join(f"{rev}:{path}\n" for path in paths).encode()
-    raw = subprocess.check_output(
-        ["git", "cat-file", "--batch"], cwd=ROOT, input=request
-    )
-    blobs: dict[str, str] = {}
-    position = 0
-    for path in paths:
-        newline = raw.index(b"\n", position)
-        header = raw[position:newline].decode()
-        position = newline + 1
-        if header.endswith(" missing"):
-            continue
-        size = int(header.rsplit(" ", 1)[1])
-        blobs[path] = raw[position : position + size].decode(errors="replace")
-        position += size + 1
-    return blobs
 
 
 def extract(archive: bytes, destination: Path) -> None:
@@ -850,7 +830,7 @@ def evidence_cpp(head: str, all_lines: bool = False) -> EvidenceMetrics:
         for path in git("ls-tree", "-r", "--name-only", head).splitlines()
         if not path.startswith("src/") and path.endswith(SOURCES)
     ]
-    blobs = _git_blobs(head, paths)
+    blobs = vcs.blobs(head, paths, cwd=ROOT, errors="replace")
     for path in paths:
         text = blobs.get(path, "")
         dependency, reason = (
@@ -1215,127 +1195,18 @@ def cache_key(base: str, head: str, whole_fork: bool, functions: object) -> str:
     return key.hexdigest()
 
 
-# What main prints, by the flags that add it: a stored result lacking any is
-# computed again.
-COUNTS = (
-    "rust",
-    "rust_code",
-    "rust_text",
-    "tooling",
-    "glue",
-    "retired",
-    "glue_removed",
-    "net_glue",
-)
-WHOLE_FORK = (
-    "whole_fork_retired",
-    "original_total",
-    "whole_fork_percent",
-    "simulation_retired",
-    "simulation_total",
-    "simulation_percent",
-    "areas",
-    "totals",
-    "compiled_cpp",
-    "compiled_percent",
-    "evidence_cpp",
-    "embedded_cpp",
-    "fork_cpp",
-    "candidate_cpp_upper_bound",
-    "boundary",
-)
-
-
-def number(value: object) -> bool:
-    return isinstance(value, int | float) and not isinstance(value, bool)
-
-
-def integer(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
-
-
-def counts(value: object, keys: Sequence[str]) -> bool:
-    """Whether value is a dict holding an integer count at each key."""
-    return isinstance(value, dict) and all(integer(value.get(key)) for key in keys)
-
-
-def integers(value: object) -> bool:
-    """Whether value is a dict of names to integer counts."""
-    return isinstance(value, dict) and all(
-        isinstance(key, str) and integer(count) for key, count in value.items()
-    )
-
-
-AREA_COUNTS = ("original", "retired", "remaining", "glue", "compiled")
-EVIDENCE_COUNTS = ("tracked", "generated", "candidate_shared", "unresolved", "total")
-# The whole-fork fields main reads inside a dict, each with its check.
-NESTED: dict[str, Callable[[object], bool]] = {
-    "areas": lambda areas: (
-        isinstance(areas, dict)
-        and set(AREAS) <= set(areas)
-        and all(counts(row, AREA_COUNTS) for row in areas.values())
-    ),
-    "totals": lambda totals: counts(totals, AREA_COUNTS),
-    "evidence_cpp": lambda evidence: counts(evidence, EVIDENCE_COUNTS),
-    "embedded_cpp": lambda embedded: (
-        isinstance(embedded, dict)
-        and counts(embedded, ("candidate_shared", "reference_only"))
-        and all(
-            integers(embedded.get(key))
-            for key in ("strings", "recipes", "extraction_sites")
-        )
-    ),
-    "boundary": lambda boundary: counts(boundary, ("exports", "callback_slots")),
-}
-FUNCTION_FIELDS: dict[str, type | tuple[type, ...]] = {
-    "area": str,
-    "path": str,
-    "function": str,
-    "line": int,
-    "remaining": int,
-    "facade": bool,
-}
-
-
-def function_row(row: object) -> bool:
-    return isinstance(row, dict) and all(
-        isinstance(row.get(key), kind)
-        and (kind is bool or not isinstance(row.get(key), bool))
-        for key, kind in FUNCTION_FIELDS.items()
-    )
-
-
-def complete(
-    value: object, whole_fork: bool, functions: object
-) -> dict[str, Any] | None:
-    """VALUE when it holds every field main prints for these flags, each of
-    the type main reads down to the nested counts, on both the code-line and
-    the all-line side; function rows sit on the code-line side only."""
-    if not isinstance(value, dict) or not isinstance(value.get("all_lines"), dict):
-        return None
-    fields = [*COUNTS, *(WHOLE_FORK if whole_fork else ())]
-    for side in (value, value["all_lines"]):
-        for key in fields:
-            if not NESTED.get(key, number)(side.get(key)):
-                return None
-    if functions is not None and not (
-        isinstance(value.get("functions"), list)
-        and all(function_row(row) for row in value["functions"])
-    ):
-        return None
-    return value
-
-
 def cached(
     key: str,
     compute: Callable[[], dict[str, Any]],
-    check: Callable[[object], dict[str, Any] | None] = lambda value: (
-        value if isinstance(value, dict) else None
-    ),
 ) -> dict[str, Any]:
     """The stored result for KEY, or one computed under the key's lock and stored."""
     path = cache_directory() / f"{key}.json"
-    return commit_cache.stored(path, compute, check, "port-metrics")
+    return commit_cache.stored(
+        path,
+        compute,
+        lambda value: value if isinstance(value, dict) else None,
+        "port-metrics",
+    )
 
 
 def compute(
@@ -1386,7 +1257,6 @@ def main() -> None:
     result = cached(
         cache_key(base, head, args.whole_fork, args.functions),
         lambda: compute(base, head, args.whole_fork, args.functions),
-        lambda value: complete(value, args.whole_fork, args.functions),
     )
     if args.json:
         print(

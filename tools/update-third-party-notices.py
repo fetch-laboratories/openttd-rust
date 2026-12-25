@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import hashlib
 import json
 import re
 import subprocess
@@ -20,6 +21,9 @@ PREAMBLE = (
     "Third-party notices for the pinned Rust dependencies.\n\n"
     "For dual MIT/Apache packages, the MIT option is reproduced below."
 )
+# The hand-written Monocypher credit and licence, which only the notices file holds.
+# Restore it from Git history if it is lost; change this digest with its text.
+MANUAL_SHA256 = "39476a00540689f0cc11200e59744f4696b753bbccf5e081353db161dcda41d6"
 CRATE_HEADER = re.compile(r"^[A-Za-z0-9_-]+-\d+\.\d+\.\d+(?:[-+][A-Za-z0-9._-]+)?$")
 
 
@@ -165,6 +169,13 @@ def check_or_write(root: Path, notices_path: Path, write: bool) -> int:
         notices_path.read_text(encoding="utf-8") if notices_path.is_file() else ""
     )
     manual_tail = extract_manual_tail(existing)
+    if hashlib.sha256(manual_tail.encode()).hexdigest() != MANUAL_SHA256:
+        print(
+            f"{notices_path.name}: the hand-written Monocypher section at its end is "
+            "missing or changed; restore it from Git history",
+            file=sys.stderr,
+        )
+        return 1
     packages = collect_packages(cargo_metadata(root))
     expected = render_notices(packages, manual_tail)
     if write:

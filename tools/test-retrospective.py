@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise read-only evidence binding, stocktakes, base-update checks and Found-by counts."""
+"""Exercise the PR file overlaps, stocktakes, base-update checks and Found-by counts."""
 
 import contextlib
 import io
@@ -11,7 +11,6 @@ import tempfile
 import threading
 import unittest
 from argparse import Namespace
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -23,127 +22,26 @@ SCRIPT = Path(__file__).resolve().with_name("retrospective.py")
 
 
 class RetrospectiveTests(unittest.TestCase):
-    def pull(self, number: int = 1) -> facts.PullFacts:
-        return facts.PullFacts(
-            number,
-            f"https://example.invalid/pull/{number}",
-            "open",
-            "a" * 40,
-            "b" * 40,
-            "rust-migration",
-            "b" * 40,
-            None,
-            "unknown",
-            True,
-            None,
-            None,
-            [],
-            ["tools/shared.py"],
-            [{"event": "created_at", "at": "2026-11-06T00:00:00Z", "cause": None}],
-        )
-
-    def test_current_head_carried_status_and_stale_review_are_separate(self) -> None:
-        pull = {
-            "number": 1,
-            "html_url": "https://example.invalid/pr/1",
-            "state": "open",
-            "head": {"sha": "a" * 40},
-            "base": {"sha": "b" * 40, "ref": "rust-migration"},
-            "mergeable": None,
-            "created_at": "2026-11-06T00:00:00Z",
-        }
-        tip = {"commit": {"sha": "e" * 40}}
-        status = {
-            "context": "Full validation",
-            "state": "success",
-            "description": "Carried from cccccccccc: non-Markdown tree unchanged",
-            "target_url": "https://example.invalid/run/1",
-        }
-        arrays = {
-            "issues/1/comments?per_page=100": [
-                {
-                    "body": "Reviewed commit: `ccccccc`\nAgent: /root/review",
-                    "html_url": "https://example.invalid/report",
-                    "updated_at": "2026-11-06T01:00:00Z",
-                }
-            ],
-            "pulls/1/reviews?per_page=100": [],
-            f"commits/{'a' * 40}/statuses?per_page=100": [status],
-            "pulls/1/files?per_page=100": [{"filename": "tools/shared.py"}],
-        }
-        # Breaks unless all five reads are in flight at the same time.
-        reads = threading.Barrier(5, timeout=10)
-
-        def listed(_repo: str, path: str) -> list[dict[str, Any]]:
-            reads.wait()
-            return arrays[path]
-
-        def passed(_repo: str, _head: str) -> str:
-            reads.wait()
-            return status["target_url"]
-
-        with (
-            mock.patch.object(facts.ci, "api", side_effect=[pull, tip, pull, tip]),
-            mock.patch.object(facts, "pages", side_effect=listed),
-            mock.patch.object(facts.ci, "passed_run", side_effect=passed),
-        ):
-            result = facts.collect_pull("owner/repo", 1)
-        self.assertEqual(result.head, "a" * 40)
-        self.assertEqual((result.base, result.base_tip), ("b" * 40, "e" * 40))
-        self.assertIsNone(result.mergeable)
-        self.assertTrue(result.stable_snapshot)
-        self.assertEqual(result.passing_full_url, status["target_url"])
-        assert result.full is not None
-        self.assertEqual(result.full["description"], status["description"])
-        self.assertFalse(result.reports[0].matches_head)
-        self.assertEqual(result.reports[0].url, "https://example.invalid/report")
-        other = replace(result, number=2, files=["tools/shared.py", "tools/other.py"])
-        self.assertEqual(
-            facts.overlaps([result, other]),
-            [{"prs": [1, 2], "files": ["tools/shared.py"]}],
-        )
-
-        current = dict(pull)
-
-        def changed_files(_repo: str, path: str) -> list[dict[str, Any]]:
-            if path == "pulls/1/files?per_page=100":
-                current["head"] = {"sha": "d" * 40}
-            return arrays[path]
-
-        moved = {"commit": {"sha": "f" * 40}}
-        for responses, listing in (
-            ([pull, tip, current, tip], changed_files),
-            ([pull, tip, pull, moved], lambda _repo, path: arrays[path]),
-        ):
-            with (
-                mock.patch.object(facts.ci, "api", side_effect=responses),
-                mock.patch.object(facts, "pages", side_effect=listing),
-                mock.patch.object(
-                    facts.ci, "passed_run", return_value=status["target_url"]
-                ),
-            ):
-                changed = facts.collect_pull("owner/repo", 1)
-            self.assertFalse(changed.stable_snapshot)
-
     def test_readiness_reads_prs_together_and_reports_them_in_order(self) -> None:
         later_done = threading.Event()
 
-        def collect(_repo: str, number: int) -> facts.PullFacts:
+        def pull_files(_repo: str, number: int) -> list[dict[str, str]]:
             if number == 2:
                 self.assertTrue(later_done.wait(10), "PR 1 waited for PR 2")
             else:
                 later_done.set()
-            return self.pull(number)
+            names = ["tools/shared.py", f"tools/only-{number}.py"]
+            return [{"filename": name} for name in names[number == 3 :]]
 
-        argv = ["retrospective.py", "readiness", "--repo", "owner/repo", "2", "1", "2"]
+        argv = ["retrospective.py", "readiness", "--repo", "owner/repo"]
         with (
-            mock.patch.object(sys, "argv", argv),
-            mock.patch.object(facts, "collect_pull", side_effect=collect),
+            mock.patch.object(sys, "argv", [*argv, "2", "1", "3", "2"]),
+            mock.patch.object(facts.ci, "pull_files", side_effect=pull_files),
             contextlib.redirect_stdout(io.StringIO()) as output,
         ):
             facts.main()
         result = json.loads(output.getvalue())
-        self.assertEqual([pull["number"] for pull in result["pulls"]], [2, 1])
+        self.assertEqual([pull["number"] for pull in result["pulls"]], [2, 1, 3])
         self.assertEqual(
             result["overlaps"], [{"prs": [2, 1], "files": ["tools/shared.py"]}]
         )
@@ -495,8 +393,19 @@ class FoundByTests(unittest.TestCase):
         report = facts.ci.PostedReport(
             "1" * 40, "/root/r", "2026-12-01T00:00:00Z", None
         )
+        submitted = {
+            "html_url": "https://github.com/owner/repo/pull/1204#pullrequestreview-1",
+            "state": "COMMENTED",
+            "body": f"Reviewed commit: {'1' * 40}\n"
+            "Agent: /root/r | Model: m | Reasoning effort: high\n"
+            "Disposition: accepted, whole PR behaviour",
+            "commit_id": "1" * 40,
+            "submitted_at": "2026-12-01T00:00:00Z",
+        }
         listings = {
-            "issues/1204/comments?per_page=100": ["the comments"],
+            "issues/1204/comments?per_page=100": [],
+            # Submitted through GitHub's review form, so no comment holds it.
+            "pulls/1204/reviews?per_page=100": [submitted],
             "pulls/1204/commits?per_page=100": commits,
         }
 
@@ -506,7 +415,6 @@ class FoundByTests(unittest.TestCase):
         output = io.StringIO()
         with (
             mock.patch.object(facts.ci, "listing", side_effect=listing),
-            mock.patch.object(facts.ci, "posted_reports", return_value=[report]),
             mock.patch.object(facts.ci, "api", side_effect=AssertionError("compare")),
             contextlib.redirect_stdout(output),
         ):

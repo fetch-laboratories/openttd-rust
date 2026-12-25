@@ -231,8 +231,7 @@ def acceptances(body: str, where: str) -> list[Acceptance]:
     """A comment's acceptance blocks: objects with `head` and `accept`.
 
     `head` names the commit the reviewer read. It is not compared with the
-    checked head, except for an `unsafe_code` suppression, but it must be a
-    full SHA whatever the payload.
+    checked head, but it must be a full SHA whatever the payload.
     """
     found = []
     for n, text in enumerate(BLOCK.findall(body), 1):
@@ -297,32 +296,12 @@ def rule_name(site: str) -> str:
     return re.sub(r"\s+|r#", "", site.rsplit(" | ", 1)[1].split(" ", 1)[1])
 
 
-def unsafe_site(record: dict[str, Any]) -> bool:
-    """An `unsafe_code` suppression, whose acceptance holds only for its item text."""
-    site = record.get("site")
-    return (
-        record.get("kind") == "suppression"
-        and isinstance(site, str)
-        and site.count(" | ") >= 1
-        and " " in site.rsplit(" | ", 1)[1]
-        and rule_name(site) == UNSAFE
-    )
-
-
-def reviewed(
-    proposal: dict[str, Any],
-    comments: list[str],
-    author: str,
-    head: str,
-    unchanged: Callable[[str], bool] | None = None,
-) -> bool:
+def reviewed(proposal: dict[str, Any], comments: list[str], author: str) -> bool:
     """Require another attributed agent to accept the record's bound fields.
 
     An accepted entry matches the proposal on every field but the WORDING ones,
     so rewording a reason keeps the acceptance, and an edit elsewhere in the
-    excepted file or item keeps it too. With `unchanged`, used only for an
-    `unsafe_code` suppression, the acceptance holds at its own head, or at a
-    later head while `unchanged(accepted_head)` says the item text is the same.
+    excepted file or item keeps it too, at every later head.
     """
     if not author:
         return False
@@ -331,21 +310,16 @@ def reviewed(
         if not attribution or attribution[1] == author:
             continue
         for record in acceptances(body, f"comment {n} by {attribution[1]}"):
-            accepted = record["head"]
             if any(
                 isinstance(entry, dict) and bound(entry) == bound(proposal)
                 for entry in record["accept"]
-            ) and (unchanged is None or accepted == head or unchanged(accepted)):
+            ):
                 return True
     return False
 
 
 def review_state(
-    proposals: Iterable[dict[str, Any]],
-    comments: list[str],
-    author: str,
-    head: str,
-    unchanged: Callable[[str], bool] | None = None,
+    proposals: Iterable[dict[str, Any]], comments: list[str], author: str
 ) -> Review:
     """ACCEPTED with the accepted proposal, PENDING with the first matching
     proposal awaiting it, or MISSING when no proposal matches."""
@@ -353,7 +327,7 @@ def review_state(
     if not matching:
         return Review(MISSING, None)
     for proposal in matching:
-        if reviewed(proposal, comments, author, head, unchanged):
+        if reviewed(proposal, comments, author):
             return Review(ACCEPTED, proposal)
     return Review(PENDING, matching[0])
 
@@ -458,8 +432,10 @@ def commit_pulls(repository: str, sha: str) -> list[dict[str, Any]]:
         return json.loads(
             gh("api", f"repos/{repository}/commits/{sha}/pulls", capture_stderr=True)
         )
-    except subprocess.CalledProcessError:
-        return []
+    except subprocess.CalledProcessError as error:
+        if re.search(r"\bHTTP (?:404|422)\b", error.stderr or ""):
+            return []
+        raise
 
 
 def context(

@@ -7,10 +7,11 @@ from .cli import prune_simulation_runs as prune_simulation_runs
 from .cli import run_simulation as run_simulation
 from .cli import sanitizer_summary as sanitizer_summary
 from .game import WITNESS_ENVIRONMENT as WITNESS_ENVIRONMENT
+from .game import Job as Job
+from .game import Prepare as Prepare
 from .game import _copy_runtime as _copy_runtime
 from .game import benchmark_run as benchmark_run
 from .game import branch_witnesses as branch_witnesses
-from .game import capture_pair as capture_pair
 from .game import copy_runtime as copy_runtime
 from .game import execute_game as execute_game
 from .game import game_slot as game_slot
@@ -39,7 +40,6 @@ from .models import Kind as Kind
 from .models import Mode as Mode
 from .models import PlainSpeed as PlainSpeed
 from .models import Plan as Plan
-from .models import Prepare as Prepare
 from .models import Result as Result
 from .models import Role as Role
 from .models import Run as Run
@@ -58,7 +58,6 @@ from .registry import scenario_list as scenario_list
 from .registry import scenario_modules as scenario_modules
 from .savegame import EMPTY_AI as EMPTY_AI
 from .savegame import FILE_TYPES as FILE_TYPES
-from .savegame import KNOWN_FAILURES as KNOWN_FAILURES
 from .savegame import MASKS as MASKS
 from .savegame import Buffer as Buffer
 from .savegame import Chunk as Chunk
@@ -69,9 +68,9 @@ from .savegame import Reader as Reader
 from .savegame import Row as Row
 from .savegame import ai_config as ai_config
 from .savegame import compare_chunk as compare_chunk
+from .savegame import compare_pair as compare_pair
 from .savegame import compare_saves as compare_saves
 from .savegame import decode_element as decode_element
-from .savegame import failure_key as failure_key
 from .savegame import field_spans as field_spans
 from .savegame import first_difference as first_difference
 from .savegame import gamma as gamma

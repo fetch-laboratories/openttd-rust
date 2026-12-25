@@ -6,7 +6,6 @@ import contextlib
 import io
 import itertools
 import json
-import os
 import shutil
 import subprocess
 import tempfile
@@ -16,6 +15,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, TypedDict, cast
 from unittest.mock import Mock, patch
+from urllib.parse import unquote
 
 import ci
 import ci_log
@@ -571,6 +571,50 @@ class RequestPathTests(unittest.TestCase):
                 self.output = "\n".join(str(c.args[0]) for c in printed.call_args_list)
                 self.calls, self.sleeps = calls, sleep.call_count
         return path, calls, self.output, sleep.call_count
+
+    def test_a_request_older_than_the_newest_page_still_finds_its_run(self) -> None:
+        """Its run left the newest 100 before anyone waited on it."""
+        name = f"{'c' * 32}-{HEAD}"
+        record = {
+            "schema_version": 1,
+            "repository": "example/fork",
+            "pr": 170,
+            "head": HEAD,
+            "profile": "native",
+            "request": name,
+            "bootstrap": False,
+            "created_at": "2026-11-12T00:00:00Z",
+        }
+        own = {
+            "id": 7,
+            "html_url": "own",
+            "display_title": f"CI native PR 170 {name}",
+            "event": "workflow_dispatch",
+            "head_branch": "rust-migration",
+            "created_at": "2026-11-12T00:00:01Z",
+        }
+        for oldest, searched, found in (
+            ("2026-11-13T00:00:00Z", 1, 7),
+            ("2026-11-11T00:00:00Z", 0, None),  # Its run is not listed yet.
+        ):
+            newest = {"workflow_runs": [dict(own, display_title="", created_at=oldest)]}
+            path = self.directory / "request.json"
+            path.write_text(json.dumps(record))
+            with (
+                self.subTest(oldest=oldest),
+                patch.object(ci, "api", return_value=newest),
+                patch.object(
+                    ci, "gh", return_value=json.dumps([{"workflow_runs": [own]}])
+                ) as gh,
+            ):
+                run = ci.recorded_run(path, dict(record))
+                self.assertEqual(gh.call_count, searched)
+                self.assertEqual(run and run["id"], found)
+                self.assertEqual(json.loads(path.read_text()).get("run_id"), found)
+                for call in gh.call_args_list:  # An hour's allowance for clocks.
+                    self.assertIn(
+                        "created=2026-11-11T23:00:00Z", unquote(call.args[-1])
+                    )
 
     def test_pending_then_mergeable_dispatches_the_pinned_head(self) -> None:
         path, calls, output, sleeps = self.request(self.PENDING, self.PENDING, PULL)
@@ -1571,8 +1615,16 @@ class QueueWaitTests(unittest.TestCase):
 
         def answer(*args: str) -> str:
             if args[1].endswith("pulls/170"):
-                return json.dumps({"node_id": "PR_170", "head": {"sha": HEAD}})
+                return json.dumps(
+                    {
+                        "node_id": "PR_170",
+                        "head": {"sha": HEAD},
+                        "created_at": "2026-11-11T00:00:00Z",
+                    }
+                )
             calls.append(args)
+            if args[:2] == ("run", "cancel") and self.cancel_fails:
+                raise subprocess.CalledProcessError(1, args, "", "HTTP 409")
             if f"query={ci.DEQUEUE}" in args or args[:2] == ("run", "cancel"):
                 return ""
             if args[:2] == ("api", "graphql"):
@@ -1583,8 +1635,8 @@ class QueueWaitTests(unittest.TestCase):
                 if self.disarm_fails:
                     raise subprocess.CalledProcessError(1, args, "", "HTTP 500")
                 return ""
-            if "runs?event=merge_group" in args[1]:
-                return json.dumps(self.RUNS)
+            if "runs?event=merge_group" in args[-1]:
+                return json.dumps([self.RUNS])
             if "/runs/7/jobs" in args[-1]:
                 return json.dumps(self.JOBS)
             raise AssertionError(args)
@@ -1635,14 +1687,20 @@ class QueueWaitTests(unittest.TestCase):
     def test_a_pr_leaves_the_queue_once_the_one_below_it_has(self) -> None:
         run = {**self.RUNS["workflow_runs"][0], "status": "in_progress"}
         running = {"workflow_runs": [run]}
-        with patch.object(self, "RUNS", running):
-            code, output, calls = self.run_main(
-                [self.QUEUED, self.REMOVED, self.QUEUED, self.REMOVED], below=[169]
-            )
-        self.assertEqual(code, 3)
-        self.assertIn("#169, which it stacks on, left without merging", output)
-        self.assertEqual(sum(f"query={ci.DEQUEUE}" in call for call in calls), 1)
-        self.assertEqual(calls[-1][:3], ("run", "cancel", "7"))
+        # A run that ends just before it is cancelled refuses, and changes nothing.
+        for refused in (False, True):
+            with (
+                self.subTest(refused=refused),
+                patch.object(self, "RUNS", running),
+                patch.object(self, "cancel_fails", refused),
+            ):
+                code, output, calls = self.run_main(
+                    [self.QUEUED, self.REMOVED, self.QUEUED, self.REMOVED], below=[169]
+                )
+                self.assertEqual(code, 3)
+                self.assertIn("#169, which it stacks on, left without merging", output)
+                self.assertEqual(sum(f"query={ci.DEQUEUE}" in c for c in calls), 1)
+                self.assertEqual(calls[-1][:3], ("run", "cancel", "7"))
 
     def test_a_lower_pr_read_once_as_out_of_the_queue_may_be_merging(self) -> None:
         code, _, calls = self.run_main(
@@ -1709,6 +1767,7 @@ class QueueWaitTests(unittest.TestCase):
         self.assertEqual(output.splitlines()[0], "queued at position 2")
 
     disarm_fails = False
+    cancel_fails = False
 
     def test_pending_auto_merge_keeps_waiting(self) -> None:
         pending = dict(self.REMOVED, autoMergeRequest={"enabledAt": "date"})
@@ -2134,17 +2193,6 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
             self.enqueue(reports=reports, entry={"state": "QUEUED", "position": 1})
         self.assertEqual(self.calls, [])
 
-    def test_request_before_922_is_found_through_its_record(self) -> None:
-        # Its run name has no head; the newest of the record's run and the named
-        # run decides.
-        old = dict(self.REQUESTED, id=9, display_title="CI native PR 170 r")
-        red = dict(old, conclusion="failure", created_at="2026-11-12T04:00:00Z")
-        with self.assertRaisesRegex(ValueError, "runs/2"):
-            self.enqueue(recorded=red)
-        entry = {"state": "QUEUED", "position": 1}
-        reported, _ = self.enqueue(requested=old, recorded=self.REQUESTED, entry=entry)
-        self.assertTrue(reported.startswith("queued"))
-
     def test_only_a_bootstrap_label_run_counts_as_a_request(self) -> None:
         # Every label starts a ci-request.yml run; one whose plan skipped tested
         # nothing and must not displace the passing request.
@@ -2458,42 +2506,6 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
         )
         self.assertTrue(reported.startswith("queued"))
 
-    def test_a_recorded_label_run_is_judged_as_a_listed_one(self) -> None:
-        # A request record can name a label run the listing excluded; it counts
-        # only if it is a bootstrap.
-        label = dict(
-            self.REQUESTED,
-            id=9,
-            event="pull_request",
-            display_title="CI full PR 170 bootstrap-9",
-            head_sha=HEAD,
-            conclusion="failure",
-            created_at="2026-11-12T05:00:00Z",
-            html_url="label",
-        )
-        reported, _ = self.enqueue(
-            recorded=label,
-            recorded_jobs=[{"name": "plan", "conclusion": "skipped"}],
-            entry={"state": "QUEUED", "position": 1},
-        )
-        self.assertTrue(reported.startswith("queued"))
-        with self.assertRaisesRegex(ValueError, "full bootstrap at .*: label"):
-            self.enqueue(
-                recorded=label,
-                recorded_jobs=[{"name": "plan", "conclusion": "success"}],
-            )
-        # GitHub's word on its PR and tested commit decides, not the record's.
-        for other in (
-            dict(label, display_title="CI full PR 171 bootstrap-9"),
-            dict(label, head_sha=PARENT),
-        ):
-            reported, _ = self.enqueue(
-                recorded=other,
-                recorded_jobs=[{"name": "plan", "conclusion": "success"}],
-                entry={"state": "QUEUED", "position": 1},
-            )
-            self.assertTrue(reported.startswith("queued"))
-
     def test_ejected_head_queues_again_once_only_with_retry(self) -> None:
         entry = {"state": "QUEUED", "position": 1}
         with self.assertRaisesRegex(ValueError, "runs/3.*--retry REASON"):
@@ -2543,7 +2555,7 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
             patch.object(ci.preflight_stamp, "stamp_for", return_value=None),
             self.assertRaisesRegex(ValueError, "no preflight stamp"),
         ):
-            ci.requeue_gate("example/fork", 170, HEAD, None)
+            ci.requeue_gate("example/fork", 170, "opened", HEAD, None)
 
     def test_enqueue_refuses_a_body_without_its_attribution_line(self) -> None:
         for body in (
@@ -2828,8 +2840,8 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
         self.assertTrue(reported.startswith("queued"))
         self.assertEqual(calls[0][:2], ("pr", "merge"))
 
-    def test_records_and_an_unsafe_item_are_read_from_commits(self) -> None:
-        site = "rust/x.rs | impl Native | allow unsafe_code"
+    def test_records_are_read_from_commits(self) -> None:
+        site = "rust/x.rs | impl Native | allow clippy::x"
         record = {
             "kind": "suppression",
             "tool": "rust",
@@ -2842,7 +2854,7 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
             "retiring_owner": "w",
             "retirement_condition": "c",
         }
-        item = "#[allow(unsafe_code)]\nimpl Native { pub const N: u8 = 1; }\n"
+        item = "#[allow(clippy::x)]\nimpl Native { pub const N: u8 = 1; }\n"
         records = "migration/cleanup-records/t3-x.json"
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -2872,7 +2884,6 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
                     records: json.dumps([record]),
                 }
             )
-            other = commit({"rust/x.rs": "pub struct Native;\nfn g() {}\n" + item})
             changed = commit(
                 {"rust/x.rs": "pub struct Native;\n" + item.replace("1", "2")}
             )
@@ -2885,17 +2896,11 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
                 + "\n```"
             )
             rooted = partial(vcs.git, cwd=root)
-            for head, refused in (
-                (reviewed, ""),
-                (other, ""),
-                (changed, "item changed"),
-            ):
+            for head in (reviewed, changed):
                 with (
                     self.subTest(head=head),
                     patch.object(ci.cleanup_contract, "git", rooted),
                     patch.object(ci.cleanup_contract, "ROOT", root),
-                    # lint-policy.py runs as a process in this repository.
-                    patch.dict(os.environ, {"GIT_DIR": str(root / ".git")}),
                     patch.object(
                         ci,
                         "api",
@@ -2906,14 +2911,7 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
                     ),
                 ):
                     self.assertEqual(ci.added_records("example/fork", head), [record])
-                    check = partial(
-                        ci.missing_acceptances, "example/fork", 170, PULL, head
-                    )
-                    if refused:
-                        with self.assertRaisesRegex(ValueError, refused):
-                            check()
-                    else:
-                        check()
+                    ci.missing_acceptances("example/fork", 170, PULL, head)
             with (
                 patch.object(ci.cleanup_contract, "git", rooted),
                 patch.object(
@@ -2925,54 +2923,12 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
 
     def test_a_comparator_that_fails_is_an_error_not_a_changed_item(self) -> None:
         site = "rust/x.rs | impl Native | allow unsafe_code"
-        unsafe = {"kind": "suppression", "site": site, "before": 0, "after": 1}
-        comment = (
-            "Agent: /review | Model: m | Reasoning effort: high\n"
-            "```cleanup-acceptance\n"
-            + json.dumps({"head": PREVIOUS, "accept": [unsafe]})
-            + "\n```"
-        )
         crashed = subprocess.CompletedProcess([], 2, "", "ModuleNotFoundError: x")
         with (
-            patch.object(ci, "added_records", return_value=[unsafe]),
-            patch.object(ci.cleanup_contract, "discussion", return_value=[comment]),
-            patch.object(ci.cleanup_contract, "has_commit", return_value=True),
             patch.object(ci.subprocess, "run", return_value=crashed),
-            self.assertRaisesRegex(ValueError, "failed \\(exit 2\\): ModuleNotFound"),
+            self.assertRaisesRegex(ValueError, "failed \\(exit 2\\).*ModuleNotFound"),
         ):
-            ci.missing_acceptances("example/fork", 170, PULL, HEAD)
-
-    def test_an_unreadable_accepted_commit_does_not_hide_other_records(
-        self,
-    ) -> None:
-        site = "rust/x.rs | impl Native | allow unsafe_code"
-        unsafe = {"kind": "suppression", "site": site, "before": 0, "after": 1}
-        growth = {"kind": "growth", "counter": "tools_cpp", "added": {"t.cpp": 1}}
-
-        def block(at: str) -> str:
-            return (
-                "Agent: /review | Model: m | Reasoning effort: high\n"
-                "```cleanup-acceptance\n"
-                + json.dumps({"head": at, "accept": [unsafe]})
-                + "\n```"
-            )
-
-        for comments, expected in (
-            # An older acceptance at a commit this clone lacks, then one at head.
-            ([block(PREVIOUS), block(HEAD)], ["growth tools_cpp"]),
-            ([block(PREVIOUS)], ["growth tools_cpp", f"fetch the accepted {PREVIOUS}"]),
-        ):
-            with (
-                self.subTest(comments=len(comments)),
-                patch.object(ci, "added_records", return_value=[unsafe, growth]),
-                patch.object(ci.cleanup_contract, "discussion", return_value=comments),
-                self.assertRaises(ValueError) as raised,
-            ):
-                ci.missing_acceptances("example/fork", 170, PULL, HEAD)
-            text = str(raised.exception)
-            for part in expected:
-                self.assertIn(part, text)
-            self.assertIn(f"lacks {len(expected)} cleanup", text)
+            ci.same_items([(site, PREVIOUS, HEAD)])
 
     def test_acceptances_command_lists_missing_and_clears_zero(self) -> None:
         for head, missing, unsafe, expected in (

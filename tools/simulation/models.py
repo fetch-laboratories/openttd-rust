@@ -82,7 +82,6 @@ class Difference(TypedDict):
     field: str
     reference: str
     candidate: str
-    issue: NotRequired[str]
 
 
 class Stats(TypedDict):
@@ -136,7 +135,6 @@ class Result(TypedDict):
     scenario: str
     plain_speed: PlainSpeed
     differences: list[Difference]
-    known_failures: list[Difference]
     problems: list[str]
     notes: list[str]
     snapshots: int
@@ -157,10 +155,6 @@ def findings(result: Result) -> dict[str, Any]:
 
 
 Install = Callable[[Scenario, Path], None]
-Prepare = Callable[
-    [Scenario, dict[str, Path], dict[str, Path], Path, int, dict[str, str], Result],
-    Scenario,
-]
 GameArgs = Callable[[Scenario], list[str]]
 GameEnvironment = Callable[[Scenario], Mapping[str, str]]
 Check = Callable[[Scenario, Run, Mode, Role, Result], None]

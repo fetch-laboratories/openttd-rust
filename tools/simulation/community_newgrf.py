@@ -115,14 +115,6 @@ def game_args(scenario: Scenario) -> list[str]:
     return [*community_ai.game_args(scenario), "-d", "grf=1"]
 
 
-def game_environment(scenario: Scenario) -> dict[str, str]:
-    return (
-        core.WITNESS_ENVIRONMENT
-        if scenario.get("community_newgrf") and scenario.get("witnesses")
-        else {}
-    )
-
-
 def saved_newgrfs(path: Path) -> list[NewGRF]:
     return [
         NewGRF(
@@ -134,19 +126,11 @@ def saved_newgrfs(path: Path) -> list[NewGRF]:
     ]
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     if scenario.get("community_ai") != "reload":
         return scenario
     path, record = core.normalize(
-        Path(scenario["save"]), out / scenario["name"] / "input"
+        Path(scenario["save"]), job.out / scenario["name"] / "input"
     )
     provenance = json.loads(FIXTURE.with_suffix(".json").read_text())
     if record["source_sha256"] != provenance["sha256"]:

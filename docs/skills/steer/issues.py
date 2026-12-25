@@ -91,9 +91,25 @@ def mentions(text: str, number: int) -> bool:
     return re.search(rf"#{number}\b", text) is not None
 
 
+def exclusion_lines(lines: list[str]) -> list[str]:
+    """The lines that exclude something by their words, and every item of the list
+    under the roadmap's `Exclusions` paragraph, however it is worded."""
+    found, listing = [], False
+    for line in lines:
+        item = re.match(r"\s*([-*]|\d+\.) ", line) is not None
+        listing = line.startswith("Exclusions") or (
+            listing and (item or not line.strip())
+        )
+        if (listing and item) or (
+            EXCLUSION.search(line) and not re.match(r"#+ ", line)
+        ):
+            found.append(line)
+    return found
+
+
 def classify(issue: Issue, lines: list[str], issues: list[Issue]) -> str:
     named = [line for line in lines if mentions(line, issue.number)]
-    if any(not EXCLUSION.search(line) for line in named):
+    if set(named) - set(exclusion_lines(lines)):
         return "placed: roadmap"
     for other in issues:
         if other.number != issue.number and any(
@@ -119,11 +135,7 @@ def main() -> int:
         parked = status == f"placed: {PARKED_LABEL}"
         stale = " STALE" if issue.days_idle >= STALE_DAYS and not parked else ""
         print(f"#{issue.number:<5} {status:<40}{stale:6} {issue.title[:70]}")
-    exclusions = [
-        line.strip()
-        for line in lines
-        if EXCLUSION.search(line) and not re.match(r"#+ ", line)
-    ]
+    exclusions = [line.strip() for line in exclusion_lines(lines)]
     if exclusions:
         print("\nRoadmap exclusion lines; each needs a return condition, and each")
         print("component it leaves out without an issue number needs an issue:")

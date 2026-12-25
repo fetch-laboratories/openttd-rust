@@ -541,9 +541,7 @@ def recovered_world(
     if not all(save.is_file() for save in saves.values()):
         return [f"{stream.name}: no exit save after the recovery"]
     problems = []
-    differences = core.compare_saves(
-        saves["reference"], saves["candidate"], NAME, 10, core.empty_stats()
-    )
+    differences = core.compare_pair(saves)
     if differences:
         problems.append(f"{stream.name}: recovered worlds differ: {differences}")
     recovered, pristine = (
@@ -593,6 +591,8 @@ def run_stream(
         problems.append(
             f"{stream.name}: original outcome {original} is not the frozen {OUTCOMES.get(stream.name)}"
         )
+    if outcomes["candidate"].load != original.load:
+        return original, problems  # The games left no two saves to compare.
     if original.load == "loaded":
         problems += accepted(stream, source, runs)
     elif original.load.startswith("rejected"):
@@ -605,21 +605,14 @@ def run_stream(
     return original, problems
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     if not scenario.get("load_errors"):
         return scenario
-    folder = out / scenario["name"] / "input"
+    folder = job.out / scenario["name"] / "input"
     folder.mkdir(parents=True, exist_ok=True)
     games: dict[str, Game] = {
-        role: Game(binaries[role], builds[role], timeout, env) for role in core.ROLES
+        role: Game(job.binaries[role], job.builds[role], job.timeout, job.env)
+        for role in core.ROLES
     }
     observed: dict[str, list[str]] = {}
     problems: list[str] = []
@@ -641,9 +634,7 @@ def accepted(stream: Stream, source: bytes, runs: dict[str, core.Run]) -> list[s
     without what the mutation removed."""
     saves = {role: run["dir"] / "save/loaded.sav" for role, run in runs.items()}
     problems = []
-    differences = core.compare_saves(
-        saves["reference"], saves["candidate"], NAME, 10, core.empty_stats()
-    )
+    differences = core.compare_pair(saves)
     if differences:
         problems.append(f"{stream.name}: loaded saves differ: {differences}")
     pristine = parse_save(source)

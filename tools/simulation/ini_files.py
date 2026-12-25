@@ -311,26 +311,18 @@ def run_case(games: Games, case: Case, folder: Path) -> tuple[int, list[str]]:
     return size, problems
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     if not scenario.get("ini_files"):
         return scenario
-    folder = out / scenario["name"] / "input"
-    games = Games(binaries, builds, timeout, env)
+    folder = job.out / scenario["name"] / "input"
+    games = Games(job.binaries, job.builds, job.timeout, job.env)
     observed: dict[str, int] = {}
     problems: list[str] = []
     for case in CASES:
         observed[case.name], found = run_case(games, case, folder)
         problems += found
     for listing in (PAST_THE_END, QUOTED_EMPTY):
-        _, found = files.run_case(listing, binaries, folder, timeout, env)
+        _, found = files.run_case(listing, job.binaries, folder, job.timeout, job.env)
         problems += found
     result["ini_files"] = observed
     if problems:

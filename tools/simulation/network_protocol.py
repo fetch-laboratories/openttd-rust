@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import TypedDict, cast
 
 from . import core, multiplayer
-from .console_adapter import console_adapter, prepared_console
+from .console_adapter import console_adapter
 from .registry import sanitized
 
 NAME = "network-protocol-loopback"
@@ -483,7 +483,7 @@ def observe(peers: list[Peer], rejected: bytes, source: Path) -> Summary:
     saves = [peer.folder / "save/stop.sav" for peer in peers]
     stats: core.Stats = core.empty_stats()
     for save in saves[1:]:
-        if core.compare_saves(saves[0], save, NAME, 10, stats):
+        if core.compare_saves(saves[0], save, stats=stats):
             raise RuntimeError("controlled-tick client/server semantic worlds differ")
     initial, final = core.rows(source, "DATE")[0], core.rows(saves[0], "DATE")[0]
     if final["tick_counter"] != initial["tick_counter"] + 20 or any(
@@ -747,37 +747,23 @@ def sessions(
     return saves, summaries
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     if not scenario.get("network_protocol"):
         return scenario
-    folder = out / NAME / "input"
+    folder = job.out / NAME / "input"
     source, _ = core.normalize(Path(scenario["save"]), folder / "source")
-    executables = prepared_console(
-        "network_protocol", adapter, binaries, builds, folder, env
-    )
+    executables = job.prepared_console("network_protocol", adapter, folder)
     saves, summaries = sessions(
-        lambda where, role: session(executables, source, where, role, timeout, env),
+        lambda where, role: session(
+            executables, source, where, role, job.timeout, job.env
+        ),
         folder,
         result,
     )
     for key in ("command_payloads", "callbacks", "rejected", "rng"):
         if summaries["reference"][key] != summaries["candidate"][key]:
             raise RuntimeError(f"mixed server-role {key} differs")
-    if core.compare_saves(
-        saves["reference"],
-        saves["candidate"],
-        NAME,
-        10,
-        core.empty_stats(),
-    ):
+    if core.compare_pair(saves):
         raise RuntimeError("mixed server-role semantic worlds differ")
     result["network_protocol"] = summaries
     (folder / "observations.json").write_text(json.dumps(summaries, indent=2) + "\n")

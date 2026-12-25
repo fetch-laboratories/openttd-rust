@@ -4,18 +4,15 @@ import hashlib
 import json
 import shutil
 import struct
-from collections.abc import Mapping
 from pathlib import Path
 from types import ModuleType
 from typing import Any, NotRequired, cast
 
 from . import core
-from .console_adapter import prepared_console
 from .core import (
     FILE_TYPES,
     ROOT,
     SNAPSHOT_TICKS,
-    WITNESS_ENVIRONMENT,
     Reader,
     branch_witnesses,
     copy_runtime,
@@ -46,13 +43,6 @@ def uses_ai(scenario: Scenario) -> bool:
 
 def game_args(scenario: Scenario) -> list[str]:
     return ["-d", "yapf=3"] if scenario.get("water") else []
-
-
-def game_environment(scenario: Scenario) -> Mapping[str, str]:
-    witnessed = (
-        scenario.get("water") or scenario.get("water_commands")
-    ) and scenario.get("witnesses")
-    return WITNESS_ENVIRONMENT if witnessed else {}
 
 
 def install(scenario: Scenario, run_dir: Path) -> None:
@@ -237,19 +227,9 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
     )
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if scenario.get("water_commands"):
-        executables = prepared_console(
-            "ships", adapter, binaries, builds, out / scenario["name"], env
-        )
+        executables = job.prepared_console("ships", adapter, job.out / scenario["name"])
         return {**scenario, "executables": executables}
 
     if scenario.get("water_operation") == "class":
@@ -267,7 +247,7 @@ def prepare(
             raise RuntimeError("water-class input is not the expected flat clear canal")
         offset = chunks["MAPO"]["span"][1] - len(chunks["MAPO"]["raw"]) + tile
         data[offset] = 81
-        folder = out / scenario["name"] / "input"
+        folder = job.out / scenario["name"] / "input"
         folder.mkdir(parents=True, exist_ok=True)
         prepared = folder / "river-input.sav"
         prepared.write_bytes(data)
@@ -286,14 +266,7 @@ def prepare(
         "water_operation": "route",
         "ticks": 3 * SNAPSHOT_TICKS,
     }
-    run = run_game(
-        setup,
-        binaries["reference"],
-        builds["reference"],
-        out / scenario["name"] / "prepare",
-        timeout,
-        env,
-    )
+    run = job.reference(setup, job.out / scenario["name"] / "prepare")
     if run["exit"] != 0:
         raise RuntimeError("ship reload preparation failed")
     ship = json.loads(Path(scenario["save"]).with_suffix(".json").read_text())["ship"]

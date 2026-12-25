@@ -394,22 +394,16 @@ def run_case(
     return len(kept(reference.lines)), problems
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    _builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     if not scenario.get("files"):
         return scenario
-    folder = out / scenario["name"] / "input"
+    folder = job.out / scenario["name"] / "input"
     observed: dict[str, int] = {}
     problems: list[str] = []
     for case in CASES:
-        observed[case.name], found = run_case(case, binaries, folder, timeout, env)
+        observed[case.name], found = run_case(
+            case, job.binaries, folder, job.timeout, job.env
+        )
         problems += found
     result["files"] = observed
     if problems:

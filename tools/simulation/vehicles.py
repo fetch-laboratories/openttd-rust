@@ -1,6 +1,5 @@
 """Base scheduler and maintenance evidence over actual transport saves."""
 
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, NotRequired
 
@@ -50,7 +49,7 @@ def scenarios(soak: bool) -> list[Scenario]:
             "ticks": 148,
             "console": [
                 f"setting difficulty.vehicle_breakdowns {breakdowns}",
-                "setting order.no_servicing_if_no_breakdowns false",
+                "setting order.no_servicing_if_no_breakdowns 0",
                 "unpause",
             ],
         }
@@ -58,19 +57,11 @@ def scenarios(soak: bool) -> list[Scenario]:
     ]
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if "vehicle_maintenance" not in scenario:
         return scenario
     kind = scenario["vehicle_maintenance"]
-    folder = out / scenario["name"] / "input"
+    folder = job.out / scenario["name"] / "input"
     source, normalization = core.normalize(Path(scenario["save"]), folder)
     original = rows(source)[3]
     if original["type"] != 1 or original[COMMON + "vehstatus"] & 130:
@@ -118,14 +109,6 @@ def prepare(
 
 def selected(scenario: Scenario) -> bool:
     return scenario.get("name", "").startswith(PREFIXES)
-
-
-def game_environment(scenario: Scenario) -> Mapping[str, str]:
-    return (
-        core.WITNESS_ENVIRONMENT
-        if selected(scenario) and scenario.get("witnesses")
-        else {}
-    )
 
 
 def check(

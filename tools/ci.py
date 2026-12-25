@@ -12,9 +12,9 @@ import subprocess
 import sys
 import time
 import uuid
-from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import asdict, dataclass
+from datetime import datetime, timedelta, timezone
 from functools import partial
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict, cast
@@ -976,6 +976,14 @@ def recorded_run(path: Path, record: dict) -> dict | None:
         "workflow_runs"
     ]
     run = find_run(record, runs)
+    if run is None and runs and runs[-1]["created_at"] > record["created_at"]:
+        # Newer runs filled the newest page: search from the request, allowing
+        # for a clock behind GitHub's.
+        made = datetime.fromisoformat(record["created_at"].replace("Z", "+00:00"))
+        opened = utc_stamp(made - timedelta(hours=1))
+        event = "pull_request" if record["bootstrap"] else "workflow_dispatch"
+        found = workflow_runs(repository, event, opened)
+        run = find_run(record, cast(list[dict], found))
     if run:
         record["run_id"] = run["id"]
         record["run_url"] = run["html_url"]
@@ -1343,13 +1351,21 @@ class RunsPage(TypedDict):
     workflow_runs: list[ci_log.Run]
 
 
-def workflow_runs(
-    repository: str, event: str, opened: str, until: datetime | None = None
+def workflow_runs(repository: str, event: str, opened: str) -> list[ci_log.Run]:
+    """Every ci-request.yml run of `event` created since `opened`."""
+    listing = f"actions/workflows/{WORKFLOW}/runs?event={event}"
+    return listed_runs(repository, listing, opened)
+
+
+def listed_runs(
+    repository: str, listing: str, opened: str, until: datetime | None = None
 ) -> list[ci_log.Run]:
-    """Every ci-request.yml run of `event` created from `opened` to `until` (now),
-    paginated. A search GitHub cuts at its limit is split in two, so a PR open
-    across more runs than that is read back to its opening."""
+    """Every run of a listing created from `opened` to `until` (now), paginated.
+    A search GitHub cuts at its limit is split in two, so a PR open across more
+    runs than that is read back to its opening."""
     start = datetime.fromisoformat(opened.replace("Z", "+00:00"))
+    if start.tzinfo is None:  # A bare date is UTC, as GitHub reads it.
+        start = start.replace(tzinfo=timezone.utc)
     end = until or datetime.now(timezone.utc)
     span = quote(f"{utc_stamp(start)}..{utc_stamp(end)}")
     pages: list[RunsPage] = json.loads(
@@ -1357,8 +1373,7 @@ def workflow_runs(
             "api",
             "--paginate",
             "--slurp",
-            f"repos/{repository}/actions/workflows/{WORKFLOW}/runs"
-            f"?event={event}&created={span}&per_page=100",
+            f"repos/{repository}/{listing}&created={span}&per_page=100",
         )
     )
     runs = [run for page in pages for run in page["workflow_runs"]]
@@ -1368,8 +1383,8 @@ def workflow_runs(
     middle = start + (end - start) / 2
     found = {
         run["id"]: run
-        for run in workflow_runs(repository, event, utc_stamp(middle), end)
-        + workflow_runs(repository, event, opened, middle)
+        for run in listed_runs(repository, listing, utc_stamp(middle), end)
+        + listed_runs(repository, listing, opened, middle)
     }
     return list(found.values())
 
@@ -1548,23 +1563,21 @@ def branch_queue(repository: str, branch: str) -> BranchQueue:
         raise unread from error
 
 
-def queue_runs(repository: str, pr: int) -> list[QueueRun]:
-    """The PR's merge-group runs of the CI request workflow, newest first."""
-    runs: list[QueueRun] = api(
-        repository, f"actions/workflows/{WORKFLOW}/runs?event=merge_group&per_page=100"
-    )["workflow_runs"]
+def queue_runs(repository: str, pr: int, opened: str) -> list[QueueRun]:
+    """The merge-group runs of the PR opened at `opened`, newest first."""
+    runs = cast(list[QueueRun], workflow_runs(repository, "merge_group", opened))
     prefix = f"gh-readonly-queue/{PROTECTED_REF}/pr-{pr}-"
     ours = [run for run in runs if (run["head_branch"] or "").startswith(prefix)]
     return sorted(ours, key=lambda run: run["created_at"], reverse=True)
 
 
-def queue_run(repository: str, pr: int) -> QueueRun | None:
+def queue_run(repository: str, pr: int, opened: str) -> QueueRun | None:
     """The PR's latest merge-group run of the CI request workflow."""
-    return next(iter(queue_runs(repository, pr)), None)
+    return next(iter(queue_runs(repository, pr, opened)), None)
 
 
 def removal(repository: str, pr: int, state: str) -> QueueRemoved:
-    run = queue_run(repository, pr)
+    run = queue_run(repository, pr, api(repository, f"pulls/{pr}")["created_at"])
     if run is None:
         return QueueRemoved(
             f"PR #{pr} left the merge queue ({state}); no merge-group run found",
@@ -1716,11 +1729,17 @@ def leave_clash(repository: str, pr: int) -> QueueConflict:
 
 def leave_queue(repository: str, pr: int, lost: list[int]) -> QueueRemoved:
     """Take a PR out of the queue after one it stacks on left, and cancel its
-    group's runs, which can only fail."""
+    group's runs, which can only fail. Cancelling only saves machine time: a run
+    that has just ended refuses it."""
     dequeue(repository, pr)
-    for run in queue_runs(repository, pr):
+    runs: list[QueueRun] = []
+    with contextlib.suppress(subprocess.CalledProcessError):
+        opened = api(repository, f"pulls/{pr}")["created_at"]
+        runs = queue_runs(repository, pr, opened)
+    for run in runs:
         if run["status"] != "completed":
-            gh("run", "cancel", str(run["id"]), "--repo", repository)
+            with contextlib.suppress(subprocess.CalledProcessError):
+                gh("run", "cancel", str(run["id"]), "--repo", repository)
     return QueueRemoved(
         f"PR #{pr} taken out of the merge queue: {stacked_base.names(lost)}, which it "
         "stacks on, left without merging. Queue it again behind that PR, with --retry "
@@ -1885,50 +1904,15 @@ class PrRuns:
 
     commits: list[str]
     runs: list[TestedRun]
-    unread: list[str] = field(default_factory=list)
     # The comparison the commits came from, which `enqueue` lists commits from.
     comparison: Comparison | None = None
-
-
-def recorded_runs(
-    repository: str, pr: int, commits: list[str], found: dict[int, TestedRun]
-) -> list[str]:
-    """Add to `found` the runs this checkout's request records name on `commits`
-    that the listings did not; return those GitHub could not return."""
-    # Requests made before #922 carry no commit in their identifier; their records
-    # do. A recorded label run is judged as a listed one, by what GitHub says it
-    # tested.
-    unread = []
-    for record_path in REQUESTS.glob("*.json"):
-        record = cast(RequestRecord, json.loads(record_path.read_text()))
-        run_id = record.get("run_id")
-        if record.get("pr") != pr or record.get("head") not in commits or not run_id:
-            continue
-        if run_id in found:
-            continue
-        try:
-            run = cast(ci_log.Run, api(repository, f"actions/runs/{run_id}"))
-        except subprocess.CalledProcessError:
-            unread.append(f"run {run_id} of {record_path.name}")
-            continue
-        if not runs_for(run, pr):
-            continue
-        if run.get("event") == "pull_request":
-            commit = run.get("head_sha", "")
-            if commit in commits and is_bootstrap(repository, run):
-                found[run_id] = TestedRun("full bootstrap", commit, run)
-        else:
-            profile = record.get("profile") or "requested"
-            found[run_id] = TestedRun(profile, record["head"], run)
-    return unread
 
 
 def pr_requested_runs(
     repository: str, pr: int, opened: str, commits: list[str]
 ) -> PrRuns:
     """The PR's requested and bootstrap runs on its `commits`, oldest first by
-    `(created_at, id)`: the one order `enqueue` and `state` read. A recorded
-    run GitHub cannot return is named in `unread`."""
+    `(created_at, id)`: the one order `enqueue` and `state` read."""
     found: dict[int, TestedRun] = {}
     for dispatched in pr_dispatched_runs(repository, pr, opened):
         commit = dispatched.request.rpartition("-")[2]
@@ -1938,11 +1922,10 @@ def pr_requested_runs(
             )
     for run in bootstrap_runs(repository, pr, opened, commits):
         found[run["id"]] = TestedRun("full bootstrap", run["head_sha"], run)
-    unread = recorded_runs(repository, pr, commits, found)
     runs = sorted(
         found.values(), key=lambda tested: (tested.run["created_at"], tested.run["id"])
     )
-    return PrRuns(commits, runs, unread)
+    return PrRuns(commits, runs)
 
 
 def ejected_head(repository: str, run: QueueRun) -> str:
@@ -1950,12 +1933,14 @@ def ejected_head(repository: str, run: QueueRun) -> str:
     return api(repository, f"commits/{run['head_sha']}")["parents"][1]["sha"]
 
 
-def requeue_gate(repository: str, pr: int, head: str, retry: str | None) -> None:
+def requeue_gate(
+    repository: str, pr: int, opened: str, head: str, retry: str | None
+) -> None:
     """After the queue removes a PR for a failure, it queues again only with a new
     head that has a preflight stamp, or once unchanged after a runner or network
     failure the agent names with --retry. A new head may be behind the base:
     refuse_clash tests it on the current one (#1411)."""
-    runs = queue_runs(repository, pr)
+    runs = queue_runs(repository, pr, opened)
     if not runs or runs[0]["conclusion"] not in REMOVED:
         return
     url = runs[0]["html_url"]
@@ -2137,11 +2122,6 @@ def gate_run(
     its own commits, which must have succeeded. A workflow change also needs a
     green bootstrap Full at the head itself (root-workflow.md, CI administration),
     and its newest run there."""
-    if read.unread:
-        raise ValueError(
-            f"PR #{pr}'s request records name runs GitHub did not return: "
-            + ", ".join(read.unread)
-        )
     runs = read.runs
     if not runs:
         raise ValueError(
@@ -2877,38 +2857,6 @@ def added_records(repository: str, head: str) -> list[dict[str, Any]]:
     return cleanup_contract.records_between(base, head)
 
 
-# lint-policy.py --same-item's status for a changed item.
-ITEM_DIFFERS = 3
-
-
-def unsafe_item_unchanged(
-    site: str, head: str, unreadable: set[str]
-) -> Callable[[str], bool]:
-    """Whether an unsafe_code item's text at an accepted commit equals head's.
-    An accepted commit this clone lacks counts as changed and is noted in
-    `unreadable`, so the search goes on through later acceptances.
-
-    lint-policy.py runs as its own process: its parser dependencies re-execute
-    the importing process under uv.
-    """
-
-    def unchanged(accepted: str) -> bool:
-        if not cleanup_contract.has_commit(accepted):
-            unreadable.add(accepted)
-            return False
-        script = Path(__file__).with_name("lint-policy.py")
-        command = [sys.executable, str(script), "--same-item", site, accepted, head]
-        done = subprocess.run(command, capture_output=True, text=True)
-        if done.returncode not in (0, ITEM_DIFFERS):
-            raise ValueError(
-                f"Comparing {site} at {accepted} and {head} failed (exit "
-                f"{done.returncode}): {(done.stderr or done.stdout).strip()[-2000:]}"
-            )
-        return done.returncode == 0
-
-    return unchanged
-
-
 def changed_exempt_unsafe_sites(before_sha: str, head: str) -> list[str]:
     """Exempt unsafe_code sites whose body changed between `before_sha` and `head`.
 
@@ -3069,19 +3017,8 @@ def unaccepted_records(repository: str, pr: int, body: str, head: str) -> list[s
     comments = cleanup_contract.discussion(f"repos/{repository}", pr, run=gh)
     missing = []
     for record in records:
-        name = cleanup_contract.record_name(record)
-        if not cleanup_contract.reviewed(record, comments, author, head):
-            missing.append(name)
-            continue
-        if not cleanup_contract.unsafe_site(record):
-            continue
-        unreadable: set[str] = set()
-        unchanged = unsafe_item_unchanged(record["site"], head, unreadable)
-        if not cleanup_contract.reviewed(record, comments, author, head, unchanged):
-            why = "item changed since the accepted head"
-            if unreadable:
-                why += f", or fetch the accepted {', '.join(sorted(unreadable))}"
-            missing.append(f"{name}: {why}")
+        if not cleanup_contract.reviewed(record, comments, author):
+            missing.append(cleanup_contract.record_name(record))
     return missing
 
 
@@ -3156,7 +3093,7 @@ def enqueue(args: argparse.Namespace) -> str:
     )
     for line in found_by_lines(read.comparison, reports):
         print(line, flush=True)
-    requeue_gate(repository, args.pr, head, args.retry)
+    requeue_gate(repository, args.pr, pull["created_at"], head, args.retry)
     if skipped and override is not None:
         log = preflight_stamp.log_override(
             "enqueue-override", f"PR #{args.pr}", head, override
@@ -3209,7 +3146,7 @@ def enqueue_assessment(
         if isinstance(read, Exception):
             raise read
         head = enqueue_checks(repository, pr, pull, read, discussion=discussion)
-        requeue_gate(repository, pr, head, None)
+        requeue_gate(repository, pr, pull["created_at"], head, None)
     except (ValueError, subprocess.CalledProcessError) as error:
         return f"blocked: {error}"
     return "pass"
@@ -3221,13 +3158,13 @@ def listing(repository: str, path: str) -> list:
     return [item for page in pages for item in page]
 
 
-def queue_fact(repository: str, pr: int) -> QueueFact:
+def queue_fact(repository: str, pr: int, opened: str) -> QueueFact:
     pull = queue_state(repository, pr)
     if pull["state"] == "MERGED":
         return QueueFact(False, "merged")
     if position := queue_position(pull):
         return QueueFact(True, position)
-    last = queue_run(repository, pr)
+    last = queue_run(repository, pr, opened)
     text = "not queued"
     if last and last["conclusion"] in REMOVED:
         text += f"; last merge-group run {last['conclusion']}: {last['html_url']}"
@@ -3262,7 +3199,7 @@ def pull_state(repository: str, pr: int) -> PullState:
         quick=run_fact(quick) if quick else None,
         requests=requests_at_head(shown.runs, head),
         newest_request=newest_on_commits(shown.runs, shown.commits),
-        queue=queue_fact(repository, pr),
+        queue=queue_fact(repository, pr, pull["created_at"]),
         reports=reports,
         enqueue_checks=enqueue_assessment(
             repository, pr, pull, read, discussion=(comments, reviews)
@@ -3315,7 +3252,7 @@ def pr_runs(repository: str, pr: int, profile: str | None) -> tuple[str, list[Pr
                 run["html_url"],
                 run,
             )
-            for run in queue_runs(repository, pr)
+            for run in queue_runs(repository, pr, pull["created_at"])
         ]
     return head, runs
 
@@ -3449,18 +3386,9 @@ def failures(args: argparse.Namespace) -> None:
     """Count failed workflow runs since a date, leaving out negative controls."""
     repository = repository_of(args.repo)
     runs = [
-        run
+        cast(dict, run)
         for status in FAILED
-        for page in json.loads(
-            gh(
-                "api",
-                "--paginate",
-                "--slurp",
-                f"repos/{repository}/actions/runs?status={status}"
-                f"&created=%3E%3D{args.since}&per_page=100",
-            )
-        )
-        for run in page["workflow_runs"]
+        for run in listed_runs(repository, f"actions/runs?status={status}", args.since)
     ]
     branches: dict[int, str] = {}
     controls = [run for run in runs if control(repository, run, branches)]

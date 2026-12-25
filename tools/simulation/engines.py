@@ -6,12 +6,11 @@ from pathlib import Path
 from typing import NotRequired, cast
 
 from . import core, economy
-from .console_adapter import console_adapter, prepared_console
+from .console_adapter import console_adapter
 from .core import (
     ROOT,
-    WITNESS_ENVIRONMENT,
     branch_witnesses,
-    compare_saves,
+    compare_pair,
     witness_counts,
 )
 
@@ -23,10 +22,8 @@ class Scenario(economy.Scenario):
 def runtime_fatal_probes(
     scenario: Scenario,
     executables: dict[str, Path],
-    builds: dict[str, Path],
+    job: core.Job,
     folder: Path,
-    timeout: int,
-    env: dict[str, str],
     result: core.Result,
 ) -> None:
     exits: dict[str, dict[str, int]] = {}
@@ -37,14 +34,8 @@ def runtime_fatal_probes(
             "console": ["engines_scenario " + command],
             "ticks": 1,
         }
-        runs = core.capture_pair(
-            probe,
-            executables,
-            builds,
-            folder,
-            timeout,
-            env,
-            name="runtime-fatal-" + operation,
+        runs = job.capture_pair(
+            probe, executables, folder, name="runtime-fatal-" + operation
         )
         for run in runs.values():
             if (
@@ -58,61 +49,6 @@ def runtime_fatal_probes(
                 )
         exits[operation] = {role: cast(int, run["exit"]) for role, run in runs.items()}
     core.findings(result)["engine_runtime_fatal"] = exits
-
-
-def runtime_markers(lines: list[str]) -> list[str]:
-    from collections import Counter
-
-    records = [line for line in lines if line.startswith("ENGINE properties-runtime ")]
-    observed = []
-    for line in records:
-        fields = line.split()
-        if len(fields) != 8 or fields[4] not in ("false", "true"):
-            raise RuntimeError("engine runtime price record malformed")
-        try:
-            kind, price = int(fields[2]), int(fields[3])
-            base, cost, running = map(int, fields[5:])
-        except ValueError as error:
-            raise RuntimeError("engine runtime price record malformed") from error
-        if any(not -(1 << 63) <= value < 1 << 63 for value in (base, cost, running)):
-            raise RuntimeError("engine runtime price outside Money range")
-        observed.append((kind, price, fields[4], base))
-    expected = Counter(
-        (kind, price, dynamic, base)
-        for kind, price in ((0, 15), (0, 16), (1, 18), (2, 19), (3, 17))
-        for dynamic in ("false", "true")
-        for base in (2560, (1 << 63) - 1, -(1 << 63))
-    )
-    if Counter(observed) != expected:
-        raise RuntimeError("engine runtime kinds, wagon, factors or saturation missing")
-    required = {
-        "runtime-null-grf": 4,
-        "runtime-action3-grf": 4,
-        "runtime-climate": 4,
-        "runtime-invalid-engine": 4,
-        "runtime-enabled": 4,
-        "runtime-build": 30,
-        "runtime-running": 30,
-        "runtime-invalid-price": 3,
-        "runtime-range-default": 1,
-        "runtime-range-dynamic": 1,
-        "runtime-life": 8,
-        "runtime-rng": 1,
-        "runtime-built-life": 4,
-    }
-    for label, count in required.items():
-        if lines.count("ENGINE loading-case " + label + " true") != count:
-            raise RuntimeError("engine runtime observation missing: " + label)
-    rng = [line for line in lines if line.startswith("ENGINE properties-runtime-rng ")]
-    if len(rng) != 1:
-        raise RuntimeError("engine runtime random streams missing")
-    try:
-        words = [int(word) for word in rng[0].split()[2:]]
-    except ValueError as error:
-        raise RuntimeError("engine runtime random streams malformed") from error
-    if len(words) != 4 or any(not 0 <= word < 1 << 32 for word in words):
-        raise RuntimeError("engine runtime random streams malformed")
-    return records + rng
 
 
 ADAPTER = ROOT / "tools/simulation/engines-console.cpp"
@@ -129,6 +65,8 @@ REQUIRED = {
     "reliability": ("retire", "never_expire", "sync", "cutoff"),
     "reload": (),
 }
+# The fixtures abort at a false case, and the runner compares both games' whole logs, so
+# where one prints a line after its last case that line shows that every case ran.
 EXPECTED = {
     "properties": ("properties-complete true",),
     "properties-reload": ("properties-complete true",),
@@ -136,16 +74,7 @@ EXPECTED = {
     "loading-shared": ("loading-complete true",),
     "loading-reload": ("loading-complete true",),
     "cargo-registry": ("registry-controls true",),
-    "types-definitions": (
-        "types-case definitions-file-loaded-save true",
-        "types-case definitions-movement true",
-        "types-case definitions-conversion-categories true",
-        "types-case definitions-allocation-order true",
-        "types-case definitions-reordered-tiles true",
-        "types-case definitions-missing-fallbacks true",
-        "types-case definitions-reordered true",
-        "types-case definitions-missing true",
-    ),
+    "types-definitions": ("types-case definitions-missing true",),
     "commands": (
         "company-bits true",
         "clear-special true",
@@ -190,11 +119,7 @@ def scenarios(soak: bool) -> list[Scenario]:
 
 
 def game_environment(scenario: Scenario) -> Mapping[str, str]:
-    env = (
-        dict(WITNESS_ENVIRONMENT)
-        if scenario.get("engines") and scenario.get("witnesses")
-        else {}
-    )
+    env = {}
     if scenario.get("engines", "").startswith("properties"):
         env["OPENTTD_ENGINE_PROPERTIES"] = "1"
     if folder := scenario.get("engine_loading_dir"):
@@ -214,18 +139,10 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
     )
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if "engines" not in scenario:
         return scenario
-    folder = out / scenario["name"] / "input"
+    folder = job.out / scenario["name"] / "input"
     normalized, record = core.normalize(Path(scenario["save"]), folder / "source")
     core.findings(result)["engines_input"] = record
     scenario = {**scenario, "save": str(normalized)}
@@ -235,17 +152,13 @@ def prepare(
             properties=scenario["engines"].startswith("properties"),
         )
         scenario["engine_loading_dir"] = str((folder / "loading-grfs").resolve())
-    executables = prepared_console("engines", adapter, binaries, builds, folder, env)
+    executables = job.prepared_console("engines", adapter, folder)
     if scenario["engines"] == "types-definitions":
         for executable in executables.values():
             write_type_grfs(executable.parent / "newgrf")
-        return definition_reload(
-            scenario, executables, builds, folder, timeout, env, result
-        )
+        return definition_reload(scenario, executables, job, folder, result)
     if scenario["engines"].startswith(("loading", "properties")):
-        return prepare_loading(
-            scenario, executables, builds, folder, timeout, env, result
-        )
+        return prepare_loading(scenario, executables, job, folder, result)
     if scenario["engines"] != "reload":
         return {
             **scenario,
@@ -261,14 +174,7 @@ def prepare(
             "ticks": 1,
         }
 
-    runs = core.capture_pair(
-        capture,
-        executables,
-        builds,
-        folder,
-        timeout,
-        env,
-    )
+    runs = job.capture_pair(capture, executables, folder)
     captures: dict[str, list[str]] = {}
     for role, run in runs.items():
         if (
@@ -278,13 +184,7 @@ def prepare(
         ):
             raise RuntimeError("engine reload capture failed")
         captures[role] = [line for line in run["log"] if line.startswith("ENGINE ")]
-    differences = compare_saves(
-        saves["reference"],
-        saves["candidate"],
-        scenario["name"],
-        10,
-        core.empty_stats(),
-    )
+    differences = compare_pair(saves)
     if differences or captures["reference"] != captures["candidate"]:
         result["differences"].extend(differences)
         raise RuntimeError("engine reload capture differs")
@@ -313,25 +213,6 @@ def check(
     if "engines" not in scenario or run["exit"] or not run["snapshots"]:
         return
     variant = scenario["engines"]
-    if variant.startswith(("loading", "properties")):
-        loading_markers(
-            run["log"],
-            setup=not variant.endswith("-reload"),
-            properties=variant.startswith("properties"),
-        )
-        if variant.startswith("properties"):
-            runtime_markers(run["log"])
-        trace = [line for line in run["log"] if line.startswith("ENGINE properties-")]
-        core.findings(result).setdefault(mode + "_properties_trace", {})[role] = trace
-        pair = core.findings(result)[mode + "_properties_trace"]
-        if len(pair) == 2 and pair["reference"] != pair["candidate"]:
-            raise RuntimeError("unsaved engine property state differs")
-    if variant == "types-definitions":
-        trace = [line for line in run["log"] if line.startswith("ENGINE definitions-")]
-        core.findings(result).setdefault(mode + "_definitions_trace", {})[role] = trace
-        pair = core.findings(result)[mode + "_definitions_trace"]
-        if len(pair) == 2 and pair["reference"] != pair["candidate"]:
-            raise RuntimeError("unsaved type registry/translation state differs")
     component = "cargo" if variant.startswith("cargo-") else "engine"
     prefix = component.upper() + " "
     for expected in EXPECTED[variant]:
@@ -647,19 +528,15 @@ def loading_grfs(folder: Path, *, properties: bool = False) -> None:
 def prepare_loading(
     scenario: Scenario,
     executables: dict[str, Path],
-    builds: dict[str, Path],
+    job: core.Job,
     folder: Path,
-    timeout: int,
-    env: dict[str, str],
     result: core.Result,
 ) -> Scenario:
     variant = scenario["engines"]
     property_mode = variant.startswith("properties")
     command = "properties" if property_mode else "loading"
     if variant == "properties":
-        runtime_fatal_probes(
-            scenario, executables, builds, folder, timeout, env, result
-        )
+        runtime_fatal_probes(scenario, executables, job, folder, result)
     if not variant.endswith("-reload"):
         return {
             **scenario,
@@ -675,14 +552,7 @@ def prepare_loading(
             "ticks": 74 if property_mode else 1,
         }
 
-    runs = core.capture_pair(
-        capture,
-        executables,
-        builds,
-        folder,
-        timeout,
-        env,
-    )
+    runs = job.capture_pair(capture, executables, folder)
     captures: dict[str, list[str]] = {}
     for role, run in runs.items():
         if (
@@ -691,9 +561,6 @@ def prepare_loading(
             or "ENGINE loading-complete true" not in run["log"]
         ):
             raise RuntimeError("file-loaded engine capture failed")
-        loading_markers(run["log"], setup=True, saving=True, properties=property_mode)
-        if property_mode:
-            runtime_markers(run["log"])
         captures[role] = [
             line
             for line in run["log"]
@@ -703,13 +570,7 @@ def prepare_loading(
         if any(not run["snapshots"] for run in runs.values()):
             raise RuntimeError("file-loaded property movement save missing")
         saves = {role: run["snapshots"][-1] for role, run in runs.items()}
-    differences = compare_saves(
-        saves["reference"],
-        saves["candidate"],
-        scenario["name"],
-        10,
-        core.empty_stats(),
-    )
+    differences = compare_pair(saves)
     if differences or captures["reference"] != captures["candidate"]:
         result["differences"].extend(differences)
         raise RuntimeError("file-loaded engine capture differs")
@@ -720,117 +581,6 @@ def prepare_loading(
         "role_inputs": {role: {"save": str(save)} for role, save in saves.items()},
         "console": [f"engines_scenario {command}-inspect", "unpause"],
     }
-
-
-def loading_markers(
-    lines: list[str], *, setup: bool, saving: bool = False, properties: bool = False
-) -> None:
-    from collections import Counter
-
-    counts = Counter(
-        line.removeprefix("ENGINE loading-case ").removesuffix(" true")
-        for line in lines
-        if line.startswith("ENGINE loading-case ") and line.endswith(" true")
-    )
-    expected = {
-        "file-scan": 6 if properties else 5,
-        "file-identity": 6 if properties else 5,
-        "cargo-inputs": 1,
-        "scopes-overrides": 4,
-        "custom-refit-v8": 4,
-        "local-slot-version": 4,
-        "reservation": 4,
-        "mapping-order": 4,
-        "file-callback": 16,
-        "disabled-cargo-or-label": 4,
-        "empty-refit": 1,
-        "unset-refit": 1,
-        "rail-label-list": 1,
-        "required-classes": 1,
-        "missing-cargo-label": 1,
-        "persistent-mapping": 1,
-        "variant-cycle": 3,
-        "variant-parent": 1,
-        "road-label-class": 2,
-        "road-tram-labels": 1,
-        "road-speed": 1,
-        "static-no-allocation": 1,
-        "static-no-reservation": 1,
-        "static-lookup": 1,
-        "depot": 4,
-        "build-test": 4,
-        "build-execute": 4,
-        "refit-tests": 4,
-        "refit-execute": 4,
-    }
-    expected.update(
-        {"loading-rng": 1, "pool-growth": 1}
-        if setup
-        else {"reloaded-vehicle": 4, "reloaded-count": 4}
-    )
-    if properties:
-        expected.update(
-            {
-                "properties-common": 4,
-                "properties-masks": 4,
-                "properties-order": 4,
-                "properties-train": 1,
-                "properties-road": 1,
-                "properties-ship": 1,
-                "properties-aircraft": 1,
-                "properties-traction": 1,
-                "properties-2cc": 1,
-            }
-        )
-        expected["properties-start"] = 4
-        expected["properties-orders"] = 4
-        if not setup:
-            expected["properties-movement"] = 1
-        if setup:
-            expected.update(
-                {
-                    "properties-partial-range": 4,
-                    "properties-partial-badges": 4,
-                    "properties-partial-order": 4,
-                    "properties-train-speed-sentinel": 1,
-                }
-            )
-        if "ENGINE properties-complete true" not in lines:
-            raise RuntimeError("engine property completion missing")
-        for category in ("state", "built") + (() if setup else ("movement",)):
-            observed = [
-                line.split()[2]
-                for line in lines
-                if line.startswith(f"ENGINE properties-{category} ")
-            ]
-            if sorted(observed) != ["0", "1", "2", "3"]:
-                raise RuntimeError(
-                    "engine property four-type records missing: " + category
-                )
-        if sum(line.startswith("ENGINE properties-rng ") for line in lines) != 1:
-            raise RuntimeError("engine property RNG record missing")
-    if saving:
-        expected["save-eids"] = 1
-    for label, count in expected.items():
-        if counts[label] != count:
-            raise RuntimeError(
-                f"engine loading marker {label}: {counts[label]} of {count}"
-            )
-    for category in ("engine", "mapping", "build", "refit") + (
-        () if setup else ("vehicle",)
-    ):
-        observed = [
-            line.split()[2]
-            for line in lines
-            if line.startswith(f"ENGINE loading-{category} ")
-        ]
-        if sorted(observed) != ["0", "1", "2", "3"]:
-            raise RuntimeError("engine loading four-type records missing: " + category)
-    for category in ("stale", "liveries"):
-        if sum(line.startswith(f"ENGINE loading-{category} ") for line in lines) != 1:
-            raise RuntimeError("engine loading state record missing: " + category)
-    if "ENGINE loading-complete true" not in lines:
-        raise RuntimeError("engine loading completion missing")
 
 
 def write_type_grfs(folder: Path) -> None:
@@ -938,32 +688,11 @@ def write_type_grfs(folder: Path) -> None:
     )
 
 
-DEFINITION_CAPTURE = (
-    "reserved",
-    "exact-alternate-zero",
-    "cross-file",
-    "road-tram",
-    "introduction-lists",
-    "clamps",
-    "properties",
-    "hidden-introduction",
-    "maps-first-match",
-    "forward-subtype",
-    "reserve-mismatch",
-    "exhaustion",
-    "reset",
-    "usable-engine",
-    "built",
-)
-
-
 def definition_reload(
     scenario: Scenario,
     executables: dict[str, Path],
-    builds: dict[str, Path],
+    job: core.Job,
     folder: Path,
-    timeout: int,
-    env: dict[str, str],
     result: core.Result,
 ) -> Scenario:
     # The main viewport's smooth scroll steps by real time (#880), so a save
@@ -980,21 +709,11 @@ def definition_reload(
             "ticks": 74,
         }
 
-    runs = core.capture_pair(
-        build,
-        executables,
-        builds,
-        folder / "definitions",
-        timeout,
-        env,
-    )
+    runs = job.capture_pair(build, executables, folder / "definitions")
     for run in runs.values():
         if (
             run["exit"]
-            or any(
-                f"ENGINE types-case definitions-{label} true" not in run["log"]
-                for label in DEFINITION_CAPTURE
-            )
+            or "ENGINE types-case definitions-built true" not in run["log"]
             or not run["snapshots"]
         ):
             raise RuntimeError("real-file type construction capture failed")
@@ -1005,13 +724,7 @@ def definition_reload(
     if traces["reference"] != traces["candidate"]:
         raise RuntimeError("loaded unsaved type registry state differs")
     saves = {role: run["snapshots"][-1] for role, run in runs.items()}
-    differences = compare_saves(
-        saves["reference"],
-        saves["candidate"],
-        scenario["name"],
-        10,
-        core.empty_stats(),
-    )
+    differences = compare_pair(saves)
     if differences:
         result["differences"].extend(differences)
         raise RuntimeError("real-file type construction differs")

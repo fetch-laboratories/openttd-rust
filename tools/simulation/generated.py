@@ -5,7 +5,6 @@ from pathlib import Path
 from typing import NotRequired
 
 from . import core, objects
-from .console_adapter import prepared_console
 from .core import SNAPSHOT_TICKS, TICKS_PER_DAY
 
 
@@ -200,32 +199,11 @@ def scenarios(soak: bool) -> list[Scenario]:
     return scenarios
 
 
-def game_environment(scenario: Scenario) -> dict[str, str]:
-    return (
-        core.WITNESS_ENVIRONMENT
-        if scenario.get("generation_owner") and scenario.get("witnesses")
-        else {}
-    )
-
-
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     if not scenario.get("generation_owner"):
         return scenario
-    executables = prepared_console(
-        "objects",
-        objects.adapter,
-        binaries,
-        builds,
-        out / scenario["name"] / "input",
-        env,
+    executables = job.prepared_console(
+        "objects", objects.adapter, job.out / scenario["name"] / "input"
     )
     return {
         **scenario,

@@ -769,10 +769,8 @@ class EnqueueWorld:
     """Recorded answers for enqueue on PR 170: quick (its Quick check run),
     requested (its one dispatched run) or dispatched (several) or pages (pages of
     them), labeled (label runs), queue (merge-group runs), ejected (the head they
-    tested), commits and total (the
-    comparison), files (the PR's), recorded and recorded_jobs (the run a request
-    record names), retry, entry and armed (the queue's answer), records and
-    comments (cleanup records and the discussion)."""
+    tested), commits and total (the comparison), files (the PR's), retry, entry
+    and armed (the queue's answer), records and comments (cleanup records and the discussion)."""
 
     quick: ci.CheckRun | None = field(default_factory=lambda: ENQUEUE_QUICK)
     # The head's pull_request runs of ci-quick.yml.
@@ -788,8 +786,6 @@ class EnqueueWorld:
     files: list[dict[str, str]] = field(
         default_factory=lambda: [{"filename": "tools/ci.py"}]
     )
-    recorded: ci_log.Run | None = None
-    recorded_jobs: list[dict[str, str]] = field(default_factory=list)
     # The run `request --diagnose 3` names.
     named: ci_log.Run | None = None
     # The jobs of run 8, or the error GitHub answers for them.
@@ -930,11 +926,8 @@ class EnqueueHarness:
                 "jobs": [{"name": "plan", "conclusion": "success"}]
             },
             "actions/runs/6/jobs": {"jobs": []},
-            "actions/runs/9/jobs": {"jobs": world.recorded_jobs},
-            "event=merge_group": {"workflow_runs": world.queue},
             f"commits/{MERGE}": {"parents": [{"sha": PARENT}, {"sha": world.ejected}]},
             f"compare/rust-migration...{HEAD}": compare,
-            "actions/runs/9": world.recorded,
             "actions/runs/3": world.named,
         }
         listings: dict[str, object] = {
@@ -943,6 +936,7 @@ class EnqueueHarness:
                 for page in (world.pages if world.pages is not None else [dispatched])
             ],
             "event=pull_request": [{"workflow_runs": world.labeled}],
+            "event=merge_group": [{"workflow_runs": world.queue}],
             "pulls/170/files": [world.files],
             "issues/170/comments": [world.reports],
             "pulls/170/reviews": [world.reviews],
@@ -1038,9 +1032,6 @@ class EnqueueHarness:
             ledger_dir = directory / "reviewers"
             ledger_dir.mkdir(parents=True, exist_ok=True)
             (ledger_dir / "170.json").write_text(json.dumps(world.starts))
-        if world.recorded:
-            record = {"pr": 170, "head": HEAD, "run_id": 9}
-            (directory / "old.json").write_text(json.dumps(record))
 
 
 def comment(number: int, body: str, at: str) -> review_report.Comment:
@@ -1103,8 +1094,7 @@ class World:
     dispatched runs), queue (the GraphQL pull request), heads (successive reads
     of the PR's head), comments (pages of comments), group (merge-group runs),
     commits (the PR's own, oldest first), labeled (its bootstrap runs),
-    later_runs (the dispatched runs any later listing sees) and requests (this
-    checkout's request records, whose runs GitHub no longer has)."""
+    and later_runs (the dispatched runs any later listing sees)."""
 
     quick: CheckRun | None = field(default_factory=quick_run)
     runs: list[list[ci_log.Run]] = field(default_factory=list)
@@ -1126,7 +1116,6 @@ class World:
     commits: list[str] = field(default_factory=lambda: [HEAD])
     labeled: list[ci_log.Run] = field(default_factory=list)
     later_runs: list[list[ci_log.Run]] | None = None
-    requests: list[dict[str, object]] = field(default_factory=list)
     quick_runs: list[ci_log.Run] = field(default_factory=list)
 
 
@@ -1147,7 +1136,6 @@ class FakeGitHub:
             "actions/workflows/ci-quick.yml/runs": {
                 "workflow_runs": self.world.quick_runs
             },
-            "event=merge_group": {"workflow_runs": self.world.group},
             "compare/rust-migration...": {
                 "commits": [{"sha": sha} for sha in self.world.commits],
                 "total_commits": len(self.world.commits),
@@ -1183,6 +1171,7 @@ class FakeGitHub:
             "/reviews": [[]],
             "event=workflow_dispatch": [{"workflow_runs": p} for p in runs],
             "event=pull_request": [{"workflow_runs": self.world.labeled}],
+            "event=merge_group": [{"workflow_runs": self.world.group}],
             "pulls/170/files": [[{"filename": "tools/ci.py"}]],
             "/jobs": [{"jobs": []}],
         }
@@ -1200,12 +1189,17 @@ class FakeComments:
     """Comments on example/fork #170 (a PR) as gh answers for them: listed over
     two pages, read by ID, patched and posted. `post` may land and then fail."""
 
-    def __init__(self, bodies: list[tuple[str, str]], post: str = "ok") -> None:
+    def __init__(
+        self,
+        bodies: list[tuple[str, str]],
+        post: str = "ok",
+        reason: str = "HTTP 502",
+    ) -> None:
         self.store = [
             self.comment(1000 + i, body, author)
             for i, (body, author) in enumerate(bodies)
         ]
-        self.post = post
+        self.post, self.reason = post, reason
         self.writes: list[tuple[str, str, dict[str, str]]] = []
         self.reads_by_id: dict[int, status_comment.Comment] = {}
 
@@ -1260,7 +1254,7 @@ class FakeComments:
             comment["updated_at"] = "2026-11-12T02:00:00Z"
             return json.dumps(comment)
         if self.post == "fails":
-            raise subprocess.CalledProcessError(1, ["gh"], "", "HTTP 502")
+            raise subprocess.CalledProcessError(1, ["gh"], "", self.reason)
         comment = self.comment(2000 + len(self.store), data["body"])
         self.store.append(comment)
         if self.post == "times out":

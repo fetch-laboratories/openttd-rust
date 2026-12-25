@@ -34,10 +34,3 @@ python3 tools/migration.py simulate aircraft --jobs 2
 python3 tools/migration.py simulate aircraft --self --soak --jobs 2
 python3 tools/migration.py simulate aircraft --soak --jobs 2
 ```
-
-A scratch negative probe changes `uint spd = v->acceleration * 77;` to
-`uint spd = v->acceleration * 76;` in the candidate's `src/aircraft_cmd.cpp`.
-Run `python3 tools/migration.py simulate aircraft-route-manual --jobs 2`;
-it must report semantic differences at the first desync checkpoint. Restore
-the original source and rerun the clean aircraft pair before committing.
-Never mutate the pinned reference or change fixture fields to fit this probe.

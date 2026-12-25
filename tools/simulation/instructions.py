@@ -456,7 +456,7 @@ def stocktake_record(launch: "Plan | Executed") -> StocktakeRecord:
 
 
 def finish(runs: Mapping["Role", "Run"], result: "Result") -> dict[str, Any]:
-    if result["differences"] or result["known_failures"] or result["problems"]:
+    if result["differences"] or result["problems"]:
         raise ValueError(
             "semantically unequal/unsuccessful profiles are not speed evidence"
         )
@@ -573,16 +573,16 @@ def select_valgrind(env: dict[str, str]) -> Path:
     if valgrind.exists():
         env.update(VALGRIND_LIB=str(root / "libexec/valgrind"))
     else:
-        valgrind = Path(shutil.which("valgrind") or "/missing-valgrind")
+        if (host := shutil.which("valgrind")) is None:
+            raise RuntimeError("valgrind is not installed; profiles need it")
+        valgrind = Path(host)
     if not env.get("VALGRIND_LIB"):
         prefix = valgrind.resolve().parent.parent
-        env["VALGRIND_LIB"] = str(
-            next(
-                p
-                for p in (prefix / "libexec/valgrind", prefix / "lib/valgrind")
-                if list(p.glob("callgrind-*"))
-            )
-        )
+        folders = (prefix / "libexec/valgrind", prefix / "lib/valgrind")
+        library = next((p for p in folders if list(p.glob("callgrind-*"))), None)
+        if library is None:
+            raise RuntimeError(f"{valgrind} has no Callgrind tool in {prefix}")
+        env["VALGRIND_LIB"] = str(library)
     env.pop("OPENTTD_WITNESS", None)
     return valgrind
 

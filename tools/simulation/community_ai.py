@@ -153,18 +153,12 @@ def game_args(scenario: Mapping[str, Any]) -> list[str]:
 
 
 def prepare(
-    scenario: Mapping[str, Any],
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: dict[str, Any],
+    scenario: Mapping[str, Any], job: core.Job, result: dict[str, Any]
 ) -> Mapping[str, Any]:
     if scenario.get("community_ai") != "reload":
         return scenario
     path, record = core.normalize(
-        Path(scenario["save"]), out / scenario["name"] / "input"
+        Path(scenario["save"]), job.out / scenario["name"] / "input"
     )
     provenance = json.loads(FIXTURE.with_suffix(".json").read_text())
     if record["source_sha256"] != provenance["sha256"]:

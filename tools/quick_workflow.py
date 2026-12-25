@@ -77,6 +77,7 @@ TOOL_TESTS = """python3 - <<'PY'
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import time
@@ -107,7 +108,10 @@ with ThreadPoolExecutor(max_workers=workers) as pool:
     for future in as_completed(futures):
         test, code, elapsed, stdout, stderr = future.result()
         status = 'PASS' if code == 0 else f'FAIL (exit {code})'
-        print(f'{status} {elapsed:5.1f}s {test}', flush=True)
+        # unittest's last line, which a passing file's log would otherwise hide.
+        skips = re.findall(r'^OK \\(.*\\bskipped=(\\d+)', stderr, re.MULTILINE)
+        skipped = f' ({skips[-1]} skipped)' if skips else ''
+        print(f'{status} {elapsed:5.1f}s {test}{skipped}', flush=True)
         if code != 0:
             failed.append((test, code, elapsed, stdout, stderr))
 

@@ -2,7 +2,7 @@
 
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -12,6 +12,35 @@ def git(*arguments: str, cwd: Path = ROOT, errors: str = "strict") -> str:
     return subprocess.check_output(
         ["git", *arguments], cwd=cwd, text=True, errors=errors
     )
+
+
+def blobs(
+    revision: str, paths: Iterable[str], cwd: Path = ROOT, errors: str = "strict"
+) -> dict[str, str]:
+    """The text of each path that is a file at revision, in path order, read with
+    one `git cat-file --batch` call."""
+    ordered = sorted(set(paths))
+    if not ordered:
+        return {}
+    raw = subprocess.check_output(
+        ["git", "cat-file", "--batch"],
+        cwd=cwd,
+        input="".join(f"{revision}:{path}\n" for path in ordered).encode(),
+    )
+    found: dict[str, str] = {}
+    position = 0
+    for path in ordered:
+        newline = raw.index(b"\n", position)
+        header = raw[position:newline].decode()
+        position = newline + 1
+        if header.endswith(" missing"):
+            continue
+        _, kind, size = header.rsplit(" ", 2)
+        end = position + int(size)
+        if kind == "blob":
+            found[path] = raw[position:end].decode(errors=errors)
+        position = end + 1  # Past the trailing newline.
+    return found
 
 
 def gh(*arguments: str, cwd: Path | None = None, capture_stderr: bool = False) -> str:

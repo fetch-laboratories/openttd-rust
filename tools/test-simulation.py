@@ -5,11 +5,13 @@ import contextlib
 import fcntl
 import gzip
 import hashlib
+import inspect
 import io
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
@@ -119,7 +121,7 @@ class SimulationDeterminismTests(unittest.TestCase):
                 cand_path = Path(folder) / f"{name}.sav"
                 cand_path.write_bytes(save(*chunks))
                 stats = cast(simulate.Stats, {"chunks": 0, "elements": 0, "masked": {}})
-                records = savegame.compare_saves(ref_path, cand_path, "test", 10, stats)
+                records = savegame.compare_saves(ref_path, cand_path, stats=stats)
                 with self.subTest(name):
                     order = [r for r in records if r["field"] == "chunk order"]
                     if candidate is None:
@@ -129,60 +131,6 @@ class SimulationDeterminismTests(unittest.TestCase):
                             [(r["reference"], r["candidate"]) for r in order],
                             [(repr("AAAA BBBB"), repr(candidate))],
                         )
-
-    def test_engine_runtime_requires_complete_price_matrix_and_rng(self) -> None:
-        records = [
-            f"ENGINE properties-runtime {kind} {price} {dynamic} {base} 0 -1"
-            for kind, price in ((0, 15), (0, 16), (1, 18), (2, 19), (3, 17))
-            for dynamic in ("false", "true")
-            for base in (2560, (1 << 63) - 1, -(1 << 63))
-        ] + ["ENGINE properties-runtime-rng 0 1 2147483648 4294967295"]
-        markers = [
-            f"ENGINE loading-case {label} true"
-            for label, count in (
-                ("runtime-null-grf", 4),
-                ("runtime-action3-grf", 4),
-                ("runtime-climate", 4),
-                ("runtime-invalid-engine", 4),
-                ("runtime-enabled", 4),
-                ("runtime-build", 30),
-                ("runtime-running", 30),
-                ("runtime-invalid-price", 3),
-                ("runtime-range-default", 1),
-                ("runtime-range-dynamic", 1),
-                ("runtime-life", 8),
-                ("runtime-rng", 1),
-                ("runtime-built-life", 4),
-            )
-            for _ in range(count)
-        ]
-        lines = records + markers
-        self.assertEqual(engines.runtime_markers(lines), records)
-        for index in range(len(lines)):
-            with self.subTest(missing=index), self.assertRaises(RuntimeError):
-                engines.runtime_markers(lines[:index] + lines[index + 1 :])
-        for index, line in enumerate(records):
-            for end in range(2, len(line.split())):
-                with (
-                    self.subTest(truncated=index, end=end),
-                    self.assertRaises(RuntimeError),
-                ):
-                    engines.runtime_markers(
-                        lines[:index]
-                        + [" ".join(line.split()[:end])]
-                        + lines[index + 1 :]
-                    )
-        for old, new in (
-            ("0 16 false", "0 15 false"),
-            ("0 15 true", "0 15 false"),
-            ("9223372036854775807", "2560"),
-            (" 0 -1", " 9223372036854775808 -1"),
-            (" 0 -1", " 0 broken"),
-            ("4294967295", "4294967296"),
-            ("4294967295", "-1"),
-        ):
-            with self.subTest(replaced=old, new=new), self.assertRaises(RuntimeError):
-                engines.runtime_markers([line.replace(old, new) for line in lines])
 
     def test_townname_observations_require_every_style(self) -> None:
         lines = [
@@ -395,6 +343,93 @@ class SimulationDeterminismTests(unittest.TestCase):
             ["snapshots/log", "plain/log"],
         )
 
+    def test_a_failed_game_is_reported_by_its_exit_and_its_checks_are_skipped(
+        self,
+    ) -> None:
+        checked: list[str] = []
+
+        def check(
+            scenario: simulate.Scenario,
+            run: dict[str, Any],
+            mode: str,
+            role: str,
+            _: object,
+        ) -> None:
+            checked.append(role)
+            run["snapshots"][-1]
+
+        for saves, problems in (
+            # The game saved, then failed as it shut down: both ended together.
+            (["exit.sav"], ["snapshots: candidate exited with 139"]),
+            (
+                [],
+                [
+                    "snapshots: candidate exited with 139",
+                    "snapshots: an exit save is missing",
+                ],
+            ),
+        ):
+
+            def run(
+                scenario: object,
+                binary: object,
+                build: object,
+                folder: Path,
+                *args: object,
+                saves: list[str] = saves,
+                **kwargs: object,
+            ) -> dict[str, Any]:
+                failed = folder.name == "candidate"
+                return {
+                    "exit": 139 if failed else 0,
+                    "seconds": 0,
+                    "snapshots": [
+                        folder / name for name in (saves if failed else ["exit.sav"])
+                    ],
+                    "log": [],
+                    "stdout": b"",
+                }
+
+            checked.clear()
+            with (
+                self.subTest(saves=saves),
+                patch.object(registry, "scenario_modules", return_value=[]),
+                patch.object(
+                    scenario_runner,
+                    "hook_modules",
+                    lambda _, hook: [SimpleNamespace(check=check)] * (hook == "check"),
+                ),
+                patch.object(scenario_runner, "run_game", side_effect=run),
+                patch.object(scenario_runner, "save_moment", return_value=(1, 0, 74)),
+                patch.object(scenario_runner, "compare_saves", return_value=[]),
+            ):
+                nothing = cast(dict[str, Path], dict.fromkeys(simulate.ROLES))
+                scenario = {"name": "fails", "short_checkpoint": True, "ticks": 1}
+                result = simulate.run_scenario(
+                    cast(simulate.Scenario, scenario),
+                    nothing,
+                    nothing,
+                    Path("unused"),
+                    20,
+                    10,
+                    {},
+                )
+            self.assertFalse(result["passed"])
+            found = [p for p in result["problems"] if p.startswith("snapshots: ")]
+            self.assertEqual(found, problems)
+            self.assertEqual(checked, ["reference"] * 2)
+
+    def test_every_prepare_hook_takes_the_job(self) -> None:
+        # `prepare_scenario` calls the hooks through a cast, so ty checks none.
+        found = 0
+        for module in simulate.scenario_modules():
+            if prepare := getattr(module, "prepare", None):
+                found += 1
+                with self.subTest(module=module.__name__):
+                    names = list(inspect.signature(prepare).parameters)
+                    self.assertEqual(names, ["scenario", "job", "result"])
+        self.assertGreater(found, 0)
+
     @unittest.skipUnless(sys.platform == "linux", "Linux child resource policy")
     def test_launcher_denies_threads_without_changing_parent_limit(self) -> None:
         import resource
@@ -538,7 +573,6 @@ class SimulationRuntimeTests(unittest.TestCase):
                     "snapshots": 1,
                     "stats": {"chunks": 1, "elements": 1, "masked": {}},
                     "differences": [],
-                    "known_failures": [],
                     "problems": [],
                 }
 
@@ -755,7 +789,6 @@ class ContinuedRunTests(unittest.TestCase):
             "snapshots": 1,
             "stats": {"chunks": 1, "elements": 1, "masked": {}},
             "differences": [],
-            "known_failures": [],
             "problems": [] if passed else ["end moments differ"],
             "seconds": 1.0,
         }
@@ -1062,13 +1095,29 @@ class ContinuedRunTests(unittest.TestCase):
             lines.append(line)
             stopped.set()
 
+        watched: list[tuple[continuation.RunDirectory, float]] = []
+        watch = continuation.RunDirectory.watch
+
         def wait() -> None:
+            """The deadline passes while b runs and a's result is saved."""
             if len(self.ran) == 2:
-                self.assertTrue(stopped.wait(5))
+                [(run, deadline)] = watched
+                limit = time.monotonic() + 60
+                while len(run.done()) < 1 and time.monotonic() < limit:
+                    time.sleep(0.01)
+                watch(run, deadline)
+                self.assertTrue(stopped.wait(60))
 
         self.during = wait
-        with patch.object(continuation, "stop", stop):
-            self.main(f"--deadline={time.time() + 0.5:.3f}")
+        with (
+            patch.object(continuation, "stop", stop),
+            patch.object(
+                continuation.RunDirectory,
+                "watch",
+                lambda run, deadline: watched.append((run, deadline)),
+            ),
+        ):
+            self.main(f"--deadline={time.time():.3f}")
         self.assertEqual(lines, ["Unfinished: 4 scenarios"])
 
     def test_run_dir_refuses_profiles_benchmarks_and_fixtures(self) -> None:
@@ -1154,7 +1203,7 @@ class ReferenceCountTests(unittest.TestCase):
         def count(path: Path) -> int:
             return measured if path.parent.name == "reference" else 2000
 
-        clean = dict(scenario="speed", differences=[], known_failures=[], problems=[])
+        clean = dict(scenario="speed", differences=[], problems=[])
         with patch.object(ir, "count", side_effect=count):
             return ir.finish(
                 cast(dict[simulate.Role, simulate.Run], runs),
@@ -1949,8 +1998,8 @@ class InstructionSpeedTests(unittest.TestCase):
             profile.unlink()
             with self.assertRaises(FileNotFoundError):
                 ir.count(profile)
-            for key in ("differences", "known_failures", "problems"):
-                failure = dict(differences=[], known_failures=[], problems=[])
+            for key in ("differences", "problems"):
+                failure = dict(differences=[], problems=[])
                 failure[key] = ["failure"]
                 with self.assertRaises(ValueError):
                     # Reject before extraction/cache writes.
@@ -1979,7 +2028,7 @@ class InstructionSpeedTests(unittest.TestCase):
                 }
                 for role in ("reference", "candidate")
             }
-            clean = dict(differences=[], known_failures=[], problems=[])
+            clean = dict(differences=[], problems=[])
             with (
                 patch.object(Path, "replace", autospec=True, side_effect=same_disk),
                 patch.object(ir, "count", return_value=40),
@@ -2777,6 +2826,64 @@ class SpeedPassTests(unittest.TestCase):
                     hold.release()
             kill.assert_called_once_with(123, speed.signal.SIGCONT)
 
+    @unittest.skipUnless(sys.platform == "linux", "Linux process states")
+    def test_a_stop_from_outside_releases_the_held_processes(self) -> None:
+        """The real collector, whose first timed game never ends, holds one
+        harmless process; the stop must leave that process running."""
+        code = (
+            "import signal, sys, time\n"
+            "signal.signal(signal.SIGHUP, signal.SIG_DFL)  # nohup's is kept\n"
+            "from pathlib import Path\n"
+            "from simulation import core, speed\n"
+            "held = int(sys.argv[2])\n"
+            "real = speed.processes\n"
+            "speed.processes = lambda: {\n"
+            "    pid: dict(row, comm='cc1' if pid == held else 'other')\n"
+            "    for pid, row in real().items()\n"
+            "}\n"
+            "core.prepare_game = lambda *args, **kwargs: None\n"
+            "def play(plan):\n"
+            "    print('playing', flush=True)\n"
+            "    time.sleep(600)\n"
+            "core.execute_game = play\n"
+            "roles = {role: Path(role) for role in speed.ROLES}\n"
+            "speed.collect_games(Path(sys.argv[1]), [{'name': 'a'}], roles, roles, {})\n"
+        )
+
+        def stopped(pid: int, expected: bool) -> bool:
+            """Whether the process gets there; a signal takes a moment to act."""
+            limit = time.monotonic() + 60
+            while time.monotonic() < limit:
+                stat = Path(f"/proc/{pid}/stat").read_text()
+                if (stat[stat.rindex(")") + 2] == "T") == expected:
+                    return True
+                time.sleep(0.01)
+            return False
+
+        for number in (signal.SIGTERM, signal.SIGHUP):
+            with (
+                self.subTest(signal=number),
+                tempfile.TemporaryDirectory() as directory,
+                subprocess.Popen(["sleep", "600"]) as held,
+                subprocess.Popen(
+                    [sys.executable, "-c", code, directory, str(held.pid)],
+                    env=dict(os.environ, PYTHONPATH=str(Path(__file__).parent)),
+                    stdout=subprocess.PIPE,
+                    text=True,
+                ) as collector,
+            ):
+                try:
+                    assert collector.stdout is not None
+                    self.assertEqual(collector.stdout.readline(), "playing\n")
+                    self.assertTrue(stopped(held.pid, True))
+                    collector.send_signal(number)
+                    self.assertEqual(collector.wait(60), 128 + number)
+                    self.assertIn("Released 1 held", collector.stdout.read())
+                    self.assertTrue(stopped(held.pid, False))
+                finally:
+                    collector.kill()
+                    held.kill()
+
     def test_anchor_is_median_of_group_medians(self) -> None:
         from simulation import speed
 
@@ -2967,11 +3074,11 @@ class PassCountTests(unittest.TestCase):
         """A preparation hook that launches a game, as the protocol adapters do."""
 
         def prepare(
-            scenario: simulate.Scenario, binaries: dict[str, Path], *args: object
+            scenario: simulate.Scenario, job: simulate.Job, result: simulate.Result
         ) -> simulate.Scenario:
             game_module.run_game(
                 scenario,
-                binaries["candidate"],
+                job.binaries["candidate"],
                 self.out,
                 self.out / "preparation",
                 10,
@@ -3297,13 +3404,14 @@ class DrawingWorkloadTests(unittest.TestCase):
                 (root / role / "stderr.log").write_text(f"dbg: [driver:1] {loaded}\n")
             builds = {role: root / role for role in ("reference", "candidate")}
             save = simulate.ROOT / "migration/saves/padhattan-ridge-1996.sav"
+            job = simulate.Job({}, builds, root, 1, {})
             prepared = drawing.prepare(
-                dict(scenario, name="draw", save=str(save)), {}, builds, root, 1, {}, {}
+                dict(scenario, name="draw", save=str(save)), job, {}
             )
             self.assertNotIn("GLOG", simulate.read_save(Path(prepared["save"])))
             (root / "candidate/baseset/opengfx.grf").write_bytes(b"other")
             with self.assertRaisesRegex(RuntimeError, "base graphics differ"):
-                drawing.prepare(scenario, {}, builds, root, 1, {}, {})
+                drawing.prepare(scenario, job, {})
             header = bytes(18) + (3).to_bytes(4, "little") + (2).to_bytes(4, "little")
             for candidate, equal in ((b"same", True), (b"diff", False)):
                 result: dict[str, Any] = dict(differences=[])
@@ -3318,11 +3426,75 @@ class DrawingWorkloadTests(unittest.TestCase):
                 self.assertEqual(not result["differences"], equal)
                 self.assertEqual(image.exists(), not equal)
             self.assertEqual(result["differences"][0]["element"], "26")
+            # `coverage` hands the one reference run to both roles.
+            result = dict(differences=[])
+            for role in ("reference", "candidate"):
+                run = dict(dir=root / "reference")
+                drawing.check(scenario, run, "plain", role, result)
+            self.assertEqual(result["differences"], [])
+            self.assertFalse((root / "reference/screenshot/drawing.bmp").exists())
             image.unlink()
             with self.assertRaisesRegex(RuntimeError, "candidate wrote screenshots"):
                 drawing.check(
                     scenario, dict(dir=root / "candidate"), "plain", "candidate", {}
                 )
+
+
+class LoadErrorTests(unittest.TestCase):
+    def test_a_stream_only_one_game_accepts_is_a_recorded_departure(self) -> None:
+        """Neither game's save or recovery is read: there is no pair to compare."""
+        from simulation import load_errors
+
+        stream = load_errors.Stream("odd", Path("odd.sav"), lambda data: data)
+        for loads in (("rejected: x", "loaded"), ("loaded", "rejected: x")):
+            by_role = dict(zip(simulate.ROLES, loads, strict=True))
+            with (
+                self.subTest(loads=loads),
+                tempfile.TemporaryDirectory() as directory,
+                patch.object(load_errors, "uncompressed", return_value=b"save"),
+                patch.object(load_errors, "load_check", return_value=("ok", "")),
+                patch.object(
+                    load_errors,
+                    "load",
+                    side_effect=lambda game, *_: {"role": game, "log": []},
+                ),
+                patch.object(
+                    load_errors,
+                    "load_outcome",
+                    side_effect=lambda run, by_role=by_role: by_role[run["role"]],
+                ),
+                patch.object(load_errors, "accepted", side_effect=AssertionError),
+                patch.object(load_errors, "recovered", side_effect=AssertionError),
+            ):
+                games = cast(Any, {role: role for role in simulate.ROLES})
+                original, problems = load_errors.run_stream(
+                    stream, games, Path(directory)
+                )
+            self.assertEqual(original.load, loads[0])
+            self.assertIn(loads[1], problems[0])
+
+
+class ValgrindTests(unittest.TestCase):
+    def test_a_missing_valgrind_or_tool_is_named(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            host = root / "bin/valgrind"
+            with patch.object(migration, "COMMON_LOCAL", root / "local"):
+                for found, reason in (
+                    (None, "valgrind is not installed"),
+                    (str(host), "has no Callgrind tool"),
+                ):
+                    with (
+                        patch.object(ir.shutil, "which", return_value=found),
+                        self.assertRaisesRegex(RuntimeError, reason),
+                    ):
+                        ir.select_valgrind({})
+                (root / "lib/valgrind").mkdir(parents=True)
+                (root / "lib/valgrind/callgrind-amd64-linux").touch()
+                env: dict[str, str] = {}
+                with patch.object(ir.shutil, "which", return_value=str(host)):
+                    self.assertEqual(ir.select_valgrind(env), host)
+                self.assertEqual(env["VALGRIND_LIB"], str(root / "lib/valgrind"))
 
 
 class PlatformSubsetTests(unittest.TestCase):
@@ -3420,6 +3592,7 @@ class CommunityInputTests(unittest.TestCase):
         scenario = community_ai.scenarios(False)[-1]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            job = simulate.Job({}, {}, root, 1, {})
             manifest = root / "packages.json"
             original = json.loads((community_ai.INPUTS / manifest.name).read_text())
             for change in ("none", "newgrf", "ai"):
@@ -3438,9 +3611,9 @@ class CommunityInputTests(unittest.TestCase):
                 ):
                     if change == "ai":
                         with self.assertRaisesRegex(RuntimeError, "packages differ"):
-                            community_ai.prepare(scenario, {}, {}, root, 1, {}, {})
+                            community_ai.prepare(scenario, job, {})
                     else:
-                        community_ai.prepare(scenario, {}, {}, root, 1, {}, {})
+                        community_ai.prepare(scenario, job, {})
 
     def test_download_and_cached_archive_hashes_are_required(self) -> None:
         payload = b"pinned package bytes"
@@ -3601,6 +3774,7 @@ class CommunityNewGRFSaveTests(unittest.TestCase):
         scenario = community_newgrf.scenarios(False)[0]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            job = simulate.Job({}, {}, root, 1, {})
             manifest = root / "packages.json"
             original = json.loads((community_ai.INPUTS / manifest.name).read_text())
             for change in ("none", "newgrf", "ai"):
@@ -3615,22 +3789,14 @@ class CommunityNewGRFSaveTests(unittest.TestCase):
                     if change == "none":
                         community_newgrf.prepare(
                             scenario,
-                            {},
-                            {},
-                            root,
-                            1,
-                            {},
+                            job,
                             cast(community_newgrf.Result, {}),
                         )
                     else:
                         with self.assertRaisesRegex(RuntimeError, "packages differ"):
                             community_newgrf.prepare(
                                 scenario,
-                                {},
-                                {},
-                                root,
-                                1,
-                                {},
+                                job,
                                 cast(community_newgrf.Result, {}),
                             )
 
@@ -4434,14 +4600,14 @@ class ConsoleSettingTests(unittest.TestCase):
         """A preparation hook that launches a game with its own console."""
 
         def prepare(
-            scenario: simulate.Scenario, binaries: dict[str, Path], *args: object
+            scenario: simulate.Scenario, job: simulate.Job, result: simulate.Result
         ) -> simulate.Scenario:
             if self.prepare_console is not None:
                 game_module.run_game(
                     cast(
                         simulate.Scenario, dict(scenario, console=self.prepare_console)
                     ),
-                    binaries["reference"],
+                    job.binaries["reference"],
                     self.out,
                     self.out / "preparation",
                     10,
@@ -4539,6 +4705,33 @@ class ConsoleSettingTests(unittest.TestCase):
         )
         self.assertEqual(len(self.launched), 4)
 
+    def test_a_setting_is_checked_in_the_exit_save_without_a_periodic_one(
+        self,
+    ) -> None:
+        self.periodic = False
+        for saved, problems in (
+            (1, []),
+            (
+                0,
+                [
+                    f"{role}: difficulty.disasters is 0, not 1, in exit.sav"
+                    for role in simulate.ROLES
+                ],
+            ),
+        ):
+            with (
+                self.subTest(saved=saved),
+                patch.object(
+                    scenario_runner,
+                    "decode_element",
+                    lambda chunk, element, saved=saved: {"difficulty.disasters": saved},
+                ),
+            ):
+                result = self.run_lines(
+                    ["setting difficulty.disasters 1"], preparation=False
+                )
+                self.assertEqual(result["problems"], problems)
+
     def test_the_tables_give_each_entry_its_full_name_and_flag(self) -> None:
         self.assertEqual(
             console_settings.saved_settings(self.tables),
@@ -4587,10 +4780,7 @@ class ConsoleSettingTests(unittest.TestCase):
         )
         run = {
             "exit": 0,
-            "log": [
-                f"ENGINE types-case definitions-{label} true"
-                for label in engines.DEFINITION_CAPTURE
-            ],
+            "log": ["ENGINE types-case definitions-built true"],
             "snapshots": [self.out / "exit.sav"],
         }
         built: list[simulate.Scenario] = []
@@ -4600,16 +4790,14 @@ class ConsoleSettingTests(unittest.TestCase):
             return {role: run for role in simulate.ROLES}
 
         with (
-            patch.object(engines.core, "capture_pair", side_effect=capture),
-            patch.object(engines, "compare_saves", return_value=[]),
+            patch.object(simulate.Job, "capture_pair", side_effect=capture),
+            patch.object(engines, "compare_pair", return_value=[]),
         ):
             reload = engines.definition_reload(
                 cast(engines.Scenario, scenario),
                 {},
-                {},
+                simulate.Job({}, {}, self.out, 10, {}),
                 self.out,
-                10,
-                {},
                 cast(simulate.Result, {}),
             )
         for each in [*built, reload]:
@@ -4783,20 +4971,11 @@ class ReferenceStopTests(unittest.TestCase):
 
     def hooks(self, scenario: simulate.Scenario, hook: str) -> list[Any]:
         def prepare(
-            scenario: simulate.Scenario,
-            binaries: dict[str, Path],
-            builds: dict[str, Path],
-            out: Path,
-            *options: object,  # The timeout, env and result.
+            scenario: simulate.Scenario, job: simulate.Job, result: simulate.Result
         ) -> simulate.Scenario:
             if self.preparation:
-                runs = game_module.capture_pair(
-                    scenario,
-                    binaries,
-                    builds,
-                    out / scenario["name"] / "input",
-                    10,
-                    cast(dict[str, str], options[1]),
+                runs = job.capture_pair(
+                    scenario, job.binaries, job.out / scenario["name"] / "input"
                 )
                 if any(run["exit"] for run in runs.values()):
                     raise RuntimeError("missing landscape command output")
@@ -4811,12 +4990,7 @@ class ReferenceStopTests(unittest.TestCase):
         ) -> None:
             game_module.branch_witnesses(scenario, run, role, "stop", ["branch"])
 
-        def environment(scenario: simulate.Scenario) -> dict[str, str]:
-            return game_module.WITNESS_ENVIRONMENT if scenario.get("witnesses") else {}
-
-        module = SimpleNamespace(
-            prepare=prepare, check=check, game_environment=environment
-        )
+        module = SimpleNamespace(prepare=prepare, check=check)
         return [module] if hasattr(module, hook) else []
 
     def game(
@@ -5260,47 +5434,7 @@ class RuntimeStagingTests(unittest.TestCase):
             self.assertEqual(fallback_dst.read_bytes(), b"adapter")
             self.assertFalse(os.path.samefile(adapter_src, fallback_dst))
 
-    def test_required_adapters_covers_all_prepared_console_calls(self) -> None:
-        sim_dir = Path(simulation_cli.__file__).resolve().parent
-        ast_calls = _simulation_transitive_adapters(sim_dir)
-        adapter_names = {
-            module.__name__.rsplit(".", 1)[1] for module in registry.adapter_modules()
-        }
-        for module_name, kinds in ast_calls.items():
-            expected = ({module_name} & adapter_names) | set(
-                simulation_cli.CROSS_MODULE_ADAPTERS.get(module_name, ())
-            )
-            self.assertEqual(
-                kinds,
-                expected,
-                f"CROSS_MODULE_ADAPTERS mismatch for {module_name}",
-            )
-
-        # Direct and transitive cross-module scenarios must resolve all needed adapters.
-        by_name = {s["name"]: s for s in registry.scenario_list(False)}
-        company_scenarios = [s for s in by_name.values() if "companies" in s]
-        self.assertTrue(company_scenarios)
-        self.assertIn("fleet", simulation_cli.required_adapters(company_scenarios))
-        stockpile = [s for s in by_name.values() if s.get("economy") == "stockpile"]
-        self.assertTrue(stockpile)
-        self.assertIn("engines", simulation_cli.required_adapters(stockpile))
-        gen_owners = [s for s in by_name.values() if s.get("generation_owner")]
-        self.assertTrue(gen_owners)
-        self.assertIn("objects", simulation_cli.required_adapters(gen_owners))
-        self.assertIn(
-            "signals", simulation_cli.required_adapters([by_name["roads-commands"]])
-        )
-        self.assertEqual(
-            simulation_cli.required_adapters([by_name["movement-train-bridge"]]),
-            {"signals"},
-        )
-        self.assertEqual(
-            simulation_cli.required_adapters([by_name["generate-tgp-256-1"]]), set()
-        )
-
-    def test_runtime_copies_scopes_adapters_and_hardlinks_frozen_bundles(
-        self,
-    ) -> None:
+    def test_a_frozen_bundle_is_staged_whole_by_hard_links(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             bundle = root / "bundle"
@@ -5322,112 +5456,22 @@ class RuntimeStagingTests(unittest.TestCase):
 
             parser = simulation_cli.argument_parser()
             args = parser.parse_args(["--frozen-runtimes", str(bundle)])
-            all_scenarios = registry.scenario_list(False)
-            gen_only = [s for s in all_scenarios if s["name"] == "generate-tgp-256-1"]
-            stockpile = [s for s in all_scenarios if s.get("economy") == "stockpile"][
-                :1
-            ]
-            needed_stockpile = simulation_cli.required_adapters(stockpile)
-
-            for label, selected, expected in (
-                ("none", gen_only, set()),
-                ("scoped", stockpile, needed_stockpile),
-                ("empty", [], set(adapters)),
-                ("all", None, set(adapters)),
+            out = root / "out"
+            out.mkdir()
+            builds, binaries, _ = simulation_cli.runtime_copies(
+                args, migration, parser, out
+            )
+            for role, exe_name in (
+                ("reference", "openttd"),
+                ("candidate", "openttd-rust"),
             ):
-                with self.subTest(case=label):
-                    out = root / f"out-{label}"
-                    out.mkdir()
-                    builds, binaries, _ = simulation_cli.runtime_copies(
-                        args, migration, parser, out, selected
+                src_dir = bundle / f"{role}-runtime"
+                self.assertTrue(os.path.samefile(src_dir / exe_name, binaries[role]))
+                for name in adapters:
+                    adapter = f"{name}/openttd-{name}"
+                    self.assertTrue(
+                        os.path.samefile(src_dir / adapter, builds[role] / adapter)
                     )
-                    for role, exe_name in (
-                        ("reference", "openttd"),
-                        ("candidate", "openttd-rust"),
-                    ):
-                        src_dir = bundle / f"{role}-runtime"
-                        self.assertTrue(
-                            os.path.samefile(src_dir / exe_name, binaries[role])
-                        )
-                        present = {
-                            name for name in adapters if (builds[role] / name).is_dir()
-                        }
-                        self.assertEqual(present, expected)
-                        for name in expected:
-                            self.assertTrue(
-                                os.path.samefile(
-                                    src_dir / name / f"openttd-{name}",
-                                    builds[role] / name / f"openttd-{name}",
-                                )
-                            )
-
-
-def _simulation_transitive_adapters(sim_dir: Path) -> dict[str, set[str]]:
-    """Collect direct prepared_console() and transitive sibling .prepare() adapters."""
-    import ast
-
-    sibling_names = {path.stem for path in sim_dir.glob("*.py")}
-    direct: dict[str, set[str]] = {}
-    delegates: dict[str, set[str]] = {}
-    for path in sorted(sim_dir.glob("*.py")):
-        tree = ast.parse(path.read_text(), str(path))
-        aliases = _sibling_import_aliases(tree, sibling_names)
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
-                continue
-            if _is_prepared_console_call(node):
-                arg = node.args[0] if node.args else None
-                assert isinstance(arg, ast.Constant) and isinstance(arg.value, str), (
-                    f"dynamic prepared_console call in {path.name}"
-                )
-                direct.setdefault(path.stem, set()).add(arg.value)
-            elif (
-                isinstance(node.func, ast.Attribute)
-                and node.func.attr == "prepare"
-                and isinstance(node.func.value, ast.Name)
-                and node.func.value.id in aliases
-            ):
-                delegates.setdefault(path.stem, set()).add(aliases[node.func.value.id])
-    return _close_adapter_graph(direct, delegates)
-
-
-def _sibling_import_aliases(tree: object, sibling_names: set[str]) -> dict[str, str]:
-    import ast
-
-    assert isinstance(tree, ast.Module)
-    aliases: dict[str, str] = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.level >= 1 and node.module is None:
-            for item in node.names:
-                if item.name in sibling_names:
-                    aliases[item.asname or item.name] = item.name
-    return aliases
-
-
-def _is_prepared_console_call(node: object) -> bool:
-    import ast
-
-    assert isinstance(node, ast.Call)
-    if isinstance(node.func, ast.Name):
-        return node.func.id == "prepared_console"
-    return isinstance(node.func, ast.Attribute) and node.func.attr == "prepared_console"
-
-
-def _close_adapter_graph(
-    direct: dict[str, set[str]], delegates: dict[str, set[str]]
-) -> dict[str, set[str]]:
-    resolved = {name: set(kinds) for name, kinds in direct.items()}
-    for caller in delegates:
-        resolved.setdefault(caller, set())
-    changed = True
-    while changed:
-        changed = False
-        for caller, callees in delegates.items():
-            for callee in callees:
-                before = len(resolved[caller])
-                resolved[caller].update(resolved.get(callee, ()))
-                changed = changed or len(resolved[caller]) > before
-    return {name: kinds for name, kinds in resolved.items() if kinds}
 
 
 def _rewrite_unlinked(path: Path, data: bytes) -> None:

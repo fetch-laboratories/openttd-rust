@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from . import core
-from .console_adapter import console_adapter, link_target, prepared_console
+from .console_adapter import console_adapter, link_target
 
 
 class Scenario(core.Scenario):
@@ -72,43 +72,22 @@ def observations(run: Run) -> list[str]:
     return lines
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if "objectives" not in scenario:
         return scenario
-    folder = out / scenario["name"] / "input"
+    folder = job.out / scenario["name"] / "input"
     source, _ = core.normalize(Path(scenario["save"]), folder / "normalized")
     scenario = {**scenario, "save": str(source)}
-    executables = prepared_console("objectives", adapter, binaries, builds, folder, env)
+    executables = job.prepared_console("objectives", adapter, folder)
     saves = {role: folder / role / "objectives.sav" for role in executables}
 
     def capture(role: str) -> Scenario:
         console = [f'objectives_scenario commands "{saves[role]}"', "unpause"]
         return {**scenario, "console": console}
 
-    captures = core.capture_pair(
-        capture,
-        executables,
-        builds,
-        folder,
-        timeout,
-        env,
-    )
+    captures = job.capture_pair(capture, executables, folder)
     traces = {role: observations(run) for role, run in captures.items()}
-    differences = core.compare_saves(
-        saves["reference"],
-        saves["candidate"],
-        scenario["name"],
-        10,
-        core.empty_stats(),
-    )
+    differences = core.compare_pair(saves)
     if traces["reference"] != traces["candidate"] or differences:
         raise RuntimeError("objectives production results, events or save state differ")
     # Keep the independently executed original trace for #736's capture-before-retirement.

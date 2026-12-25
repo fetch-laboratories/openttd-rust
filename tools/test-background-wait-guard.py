@@ -65,6 +65,22 @@ def started(job: str) -> list[str]:
     return [call(f"bash-{job}", "Bash", arguments), result(f"bash-{job}", text)]
 
 
+def moved(job: str, limit: bool = True) -> list[str]:
+    """A foreground command that Claude Code moved to the background."""
+    text = (
+        f"partial output\nCommand did not complete within its 120s timeout and was "
+        f"moved to the background (ID: {job})."
+        if limit
+        else f"Command was manually backgrounded by user with ID: {job}."
+    )
+    record = json.loads(result(f"bash-{job}", text))
+    record["toolUseResult"] = {"stdout": "partial output", "backgroundTaskId": job}
+    return [
+        call(f"bash-{job}", "Bash", {"command": "make"}),
+        json.dumps(record),
+    ]
+
+
 def waited(
     *jobs: str, matched: list[str] | None = None, waiting: bool | None = None
 ) -> list[str]:
@@ -122,6 +138,16 @@ def run(arguments: list[str], payload: object, environment: dict[str, str]) -> s
 class UnheldJobsTests(unittest.TestCase):
     def test_a_started_job_with_nothing_after_it_is_unheld(self) -> None:
         self.assertEqual(guard.unheld_jobs(started("bvcyssvvk")), ["bvcyssvvk"])
+
+    def test_a_command_moved_to_the_background_is_a_job(self) -> None:
+        for limit in (True, False):
+            with self.subTest(limit=limit):
+                lines = moved("b7", limit)
+                self.assertEqual(guard.unheld_jobs(lines), ["b7"])
+                self.assertEqual(guard.unheld_jobs([*lines, *waited("b7")]), [])
+                self.assertEqual(guard.unheld_jobs([*lines, notice("b7")]), [])
+        request, reply = moved("b7")
+        self.assertEqual(guard.unheld_jobs([request, notice("b7"), reply]), [])
 
     def test_a_job_the_wait_matched_is_held(self) -> None:
         self.assertEqual(guard.unheld_jobs([*started("b1"), *waited("b1")]), [])

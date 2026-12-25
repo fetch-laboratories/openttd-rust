@@ -12,7 +12,6 @@ from . import community_ai, core
 from .core import (
     SNAPSHOT_TICKS,
     TICKS_PER_DAY,
-    WITNESS_ENVIRONMENT,
     branch_witnesses,
     read_save,
 )
@@ -107,12 +106,6 @@ def install_sets(run_dir: Path) -> None:
 
 def game_args(scenario: Scenario) -> list[str]:
     return ["-d", "script=2", "-d", "grf=1"] if uses_ai(scenario) else []
-
-
-def game_environment(scenario: Scenario) -> dict[str, str]:
-    return (
-        WITNESS_ENVIRONMENT if uses_ai(scenario) and scenario.get("witnesses") else {}
-    )
 
 
 def check(

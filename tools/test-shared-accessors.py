@@ -38,7 +38,23 @@ def test_heads_are_the_whole_file_patterns_matches() -> None:
     assert found > 500, found
 
 
+def test_digit_separators_hide_no_definition() -> None:
+    """An odd number of separators once opened a mask to the next apostrophe."""
+    source = (
+        "int Big() { return 1'000 + 0x1'FFp3 + u8'a'; }\n"
+        "char Quote() { return '}'; }\n"
+        "int Owner(Vehicle *v) { return v->owner; }\n"
+    )
+    found = [(header, line) for header, _, line in ACCESSORS.definitions(source)]
+    assert found == [
+        ("Big()", 1),
+        ("Quote()", 2),
+        ("Owner(Vehicle *v)", 3),
+    ], found
+
+
 test_heads_are_the_whole_file_patterns_matches()
+test_digit_separators_hide_no_definition()
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
     for name in ["src/rust", "tools", "migration"]:
@@ -418,10 +434,6 @@ with tempfile.TemporaryDirectory() as directory:
     git("mv", "src/port.cpp", "src/moved_port.cpp")
     git("commit", "-qm", "Move: Rename port fixture")
     with patch.object(module, "ROOT", root):
-        blobs = module._git_blobs(
-            "HEAD", ["src/moved_port.cpp", "src/missing.cpp", "src"]
-        )
-        assert set(blobs) == {"src/moved_port.cpp"}
         rev_sources = module.sources("HEAD")
         assert "src/moved_port.cpp" in rev_sources
         assert "src/port.cpp" not in rev_sources

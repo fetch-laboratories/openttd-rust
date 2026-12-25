@@ -2,13 +2,11 @@
 
 import struct
 import zlib
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, NotRequired
 
 from . import core, objects
-from .console_adapter import prepared_console
-from .core import ROOT, WITNESS_ENVIRONMENT, branch_witnesses, patch, read_save, rows
+from .core import ROOT, branch_witnesses, patch, read_save, rows
 from .effects import effect_rows
 
 # name, climate, MAPT, M3LO, M3HI, MAP5, MAP2, base height, N/W/E/S slope,
@@ -61,7 +59,7 @@ class Scenario(core.Scenario):
     ground_tile: NotRequired[int]
     landscape_commands: NotRequired[str]
     generation_probe: NotRequired[bool]
-    roads: NotRequired[str]  # roads.Scenario's key, read by game_environment and check.
+    roads: NotRequired[str]  # roads.Scenario's key, read by check.
 
 
 def scenarios(soak: bool) -> list[Scenario]:
@@ -110,33 +108,10 @@ def scenarios(soak: bool) -> list[Scenario]:
     )
 
 
-def game_environment(scenario: Scenario) -> Mapping[str, str]:
-    selected = (
-        scenario.get("generation_probe")
-        or "ground" in scenario
-        or "landscape_commands" in scenario
-        or scenario.get("roads") == "flooding"
-    )
-    return WITNESS_ENVIRONMENT if selected and scenario.get("witnesses") else {}
-
-
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if scenario.get("generation_probe"):
-        executables = prepared_console(
-            "objects",
-            objects.adapter,
-            binaries,
-            builds,
-            out / scenario["name"] / "input",
-            env,
+        executables = job.prepared_console(
+            "objects", objects.adapter, job.out / scenario["name"] / "input"
         )
         return {
             **scenario,
@@ -145,13 +120,11 @@ def prepare(
         }
 
     if "landscape_commands" in scenario:
-        folder = out / scenario["name"] / "input"
+        folder = job.out / scenario["name"] / "input"
         source, record = core.normalize(Path(scenario["save"]), folder / "normalized")
         core.findings(result)["landscape_input"] = record
         scenario = {**scenario, "save": str(source)}
-        executables = prepared_console(
-            "objects", objects.adapter, binaries, builds, folder, env
-        )
+        executables = job.prepared_console("objects", objects.adapter, folder)
         if scenario["landscape_commands"] == "control":
             return {
                 **scenario,
@@ -168,14 +141,7 @@ def prepare(
                 "console": [f'landscape_scenario control "{saves[role]}"', "unpause"],
             }
 
-        runs = core.capture_pair(
-            control,
-            executables,
-            builds,
-            folder,
-            timeout,
-            env,
-        )
+        runs = job.capture_pair(control, executables, folder)
         reload_inputs: dict[str, dict[str, Any]] = {}
         for role, run in runs.items():
             reload_inputs[role] = {
@@ -189,13 +155,7 @@ def prepare(
                 or not any(line.startswith("LANDSCAPE final ") for line in run["log"])
             ):
                 raise RuntimeError("landscape reload setup failed")
-        if core.compare_saves(
-            saves["reference"],
-            saves["candidate"],
-            scenario["name"],
-            10,
-            core.empty_stats(),
-        ):
+        if core.compare_pair(saves):
             raise RuntimeError("landscape reload setup differs")
         return {
             **scenario,
@@ -205,7 +165,7 @@ def prepare(
     if "ground" not in scenario:
         return scenario
     case = scenario["ground"]
-    folder = out / scenario["name"] / "input"
+    folder = job.out / scenario["name"] / "input"
     folder.mkdir(parents=True, exist_ok=True)
     source = Path(scenario["save"])
     chunks = read_save(source)

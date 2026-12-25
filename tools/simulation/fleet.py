@@ -25,8 +25,8 @@ from .commands import (
     do,
     news,
 )
-from .console_adapter import console_adapter, prepared_console
-from .core import ROOT, WITNESS_ENVIRONMENT, branch_witnesses, capture_pair
+from .console_adapter import console_adapter
+from .core import ROOT, branch_witnesses
 
 ADAPTER = ROOT / "tools/simulation/fleet-console.cpp"
 # Rust construction and clone branches each transaction scenario must reach.
@@ -633,11 +633,6 @@ def scenarios(soak: bool) -> list[Scenario]:
     return listing
 
 
-def game_environment(scenario: Scenario) -> Mapping[str, str]:
-    witnessed = scenario.get("fleet") in BRANCHES and scenario.get("witnesses")
-    return WITNESS_ENVIRONMENT if witnessed else {}
-
-
 def install(scenario: Scenario, run_dir: Path) -> None:
     commands.install(scenario, run_dir)
     if scenario.get("fleet", "").startswith("drain"):
@@ -676,33 +671,23 @@ def command_input(scenario: Scenario, folder: Path) -> tuple[Path, dict[str, Any
     return prepared, record
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if "fleet" not in scenario:
         return scenario
-    folder = out / scenario["name"] / "input"
+    folder = job.out / scenario["name"] / "input"
     if "command_steps" in scenario:
         source, record = command_input(scenario, folder / "normalized")
         core.findings(result)["fleet_input"] = record
-        executables = prepared_console(
-            "commands", commands.adapter, binaries, builds, folder, env
-        )
+        executables = job.prepared_console("commands", commands.adapter, folder)
         return {**scenario, "save": str(source), "executables": executables}
     source, record = core.normalize(Path(scenario["save"]), folder / "normalized")
     core.findings(result)["fleet_input"] = record
-    executables = prepared_console("fleet", adapter, binaries, builds, folder, env)
+    executables = job.prepared_console("fleet", adapter, folder)
     scenario = {**scenario, "save": str(source), "executables": executables}
     if scenario["fleet"] != "resolver-reload":
         return scenario
     capture: Scenario = {**scenario, "ticks": 1}
-    runs = capture_pair(capture, executables, builds, folder, timeout, env)
+    runs = job.capture_pair(capture, executables, folder)
     saves: dict[str, Path] = {}
     saved: dict[str, list[Any]] = {}
     for role, run in runs.items():
@@ -723,9 +708,7 @@ def prepare(
         ]
         if not all(saved[role][1:]):
             raise RuntimeError("resolver save has empty random/trigger state")
-    differences = core.compare_saves(
-        saves["reference"], saves["candidate"], scenario["name"], 20, result["stats"]
-    )
+    differences = core.compare_pair(saves, limit=20, stats=result["stats"])
     if differences or resolver_lines(runs["reference"]) != resolver_lines(
         runs["candidate"]
     ):
