@@ -159,6 +159,7 @@ impl Fixture {
             found_town: leak(crate::town_type::TownFounding::TF_CUSTOM_LAYOUT.to_underlying()),
             build_on_slopes: leak(true),
             allow_town_level_crossings: leak(true),
+            number_towns: super::founding_tests::DENSITY.with(Cell::as_ptr),
             ..crate::settings_type::SettingAddresses::NULL
         });
         let map = TestMap::new(6, 6).with_shared(|s| {

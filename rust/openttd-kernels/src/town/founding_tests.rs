@@ -37,7 +37,8 @@ thread_local! {
     static TOTALS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
     /// The progress calls that go on before one cancels the generation.
     static PROGRESS: Cell<u32> = const { Cell::new(0) };
-    static DENSITY: Cell<u8> = const { Cell::new(0) };
+    /// `_settings_game.difficulty.number_towns`, read through the settings catalog.
+    pub(super) static DENSITY: Cell<u8> = const { Cell::new(0) };
     /// Whether a town may extend road type 1.
     static TOWN_BUILD: Cell<bool> = const { Cell::new(false) };
     /// The speed of road type 1; type 0 has 50.
@@ -65,9 +66,6 @@ extern "C" fn set_progress(_: *mut Frame, total: u32) -> bool {
 extern "C" fn increase_progress(_: *mut Frame) -> bool {
     go_on()
 }
-extern "C" fn density() -> u8 {
-    DENSITY.get()
-}
 extern "C" fn custom_number() -> u16 {
     u16::MAX
 }
@@ -79,7 +77,6 @@ fn founding(fixture: &Fixture, random: *mut Randomizer) -> &'static FoundingServ
         money_deficit,
         set_progress,
         increase_progress,
-        town_density: density,
         custom_number,
         set_result: unreachable2,
         random,
