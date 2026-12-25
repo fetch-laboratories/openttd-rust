@@ -1,0 +1,13 @@
+[
+  {
+    "added": {
+      "rust/expanded.rs | blitter::Services.get_anim_buffer": 1
+    },
+    "counter": "callback_slots",
+    "existing_alternatives": "Passing the buffer into each call, which would ask the driver for it for blitters that do not use it; or its address, which the OpenGL backend changes when it maps the buffer for a frame.",
+    "kind": "growth",
+    "reason": "`VideoDriver::GetInstance()->GetAnimBuffer()`: the driver's animation buffer, which 40bpp-anim draws in and asks for once in each call that uses it, as the original does.",
+    "retirement_condition": "When the video driver is Rust.",
+    "retiring_owner": "phase 5 (the video driver)"
+  }
+]
