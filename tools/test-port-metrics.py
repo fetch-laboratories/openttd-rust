@@ -89,6 +89,74 @@ class PortMetricsTests(unittest.TestCase):
         self.assertLess(changed("--diff-algorithm=minimal"), changed())
         self.assertEqual(counted, changed("--diff-algorithm=minimal"))
 
+    def test_one_diff_gives_each_files_own_hunks(self) -> None:
+        body = "".join(f"int v{n} = {n};\n" for n in range(40))
+        self.write("src/town_cmd.cpp", body)
+        self.write("src/moved.cpp", LICENCE + body)
+        self.write("src/gone.cpp", ORIGINAL)
+        (self.root / "src/data.bin").write_bytes(b"\0\1")
+        base = self.commit()
+        # Content that looks like a patch's own lines, a name Git quotes, a
+        # rename with an edit, a file without its last line end and a binary one.
+        self.write(
+            "src/town_cmd.cpp", body.replace("int v3 = 3;\n", "") + "@@ -1 +1 @@"
+        )
+        self.write("src/\u00e9 b.cpp", "diff --git a/x b/x\n@@ -1,2 +3 @@\n--- a\n")
+        (self.root / "src/moved.cpp").rename(self.root / "src/new.cpp")
+        self.write("src/new.cpp", LICENCE + body + "int last = 1;\n")
+        (self.root / "src/gone.cpp").unlink()
+        (self.root / "src/data.bin").write_bytes(b"\0\2")
+        head = self.commit()
+        for renames in (True, False):
+            changed = list(METRICS.changes(base, head, renames))
+            found = METRICS.tree_hunks(base, head, renames)
+            self.assertEqual(set(found), {(old, new) for _, old, new in changed})
+            for _, old, new in changed:
+                each = list(METRICS.hunks(base, head, old, new, renames))
+                self.assertEqual(found[old, new], each, (old, new))
+        self.assertIn("R", {status for status, _, _ in METRICS.changes(base, head)})
+
+    def test_a_file_that_became_a_link_has_its_own_diff(self) -> None:
+        base = self.commit_link("src/link.cpp", "int a = 1;\n", None)
+        head = self.commit_link("src/link.cpp", None, "town_cmd.cpp")
+        self.assertEqual(METRICS.tree_hunks(base, head), {})
+        path = "src/link.cpp"
+        self.assertEqual(
+            METRICS.file_hunks({}, base, head, (path, path)),
+            list(METRICS.hunks(base, head, path, path)),
+        )
+
+    def commit_link(self, path: str, text: str | None, target: str | None) -> str:
+        """A commit where path is a file with this text or a link to target."""
+        (self.root / path).unlink(missing_ok=True)
+        if text is not None:
+            self.write(path, text)
+        if target is not None:
+            (self.root / path).symlink_to(target)
+        return self.commit()
+
+    def test_texts_read_ahead_equal_the_ones_read_alone(self) -> None:
+        texts = {"a.cpp": "x\r\ny\rz\n", "b c.cpp": "", "d.cpp": "\u00e9"}
+        for path, text in texts.items():
+            (self.root / path).write_bytes(text.encode())
+        (self.root / "e.cpp").write_bytes(b"int \xff;\n")
+        head = self.commit()
+        paths = [*texts, "e.cpp", "missing.cpp"]
+        alone = [METRICS.show(head, path) for path in paths]
+        METRICS.read_ahead("HEAD", paths)
+        self.assertNotIn(("HEAD", "a.cpp"), METRICS._TEXTS)
+        METRICS.read_ahead(head, paths)
+        self.assertIn((head, "a.cpp"), METRICS._TEXTS)
+        self.assertEqual([METRICS.show(head, path) for path in paths], alone)
+
+    def test_surviving_lines_shift_by_the_hunks_before_them(self) -> None:
+        # Two lines added after 2, 4 and 5 replaced by one, 9 removed.
+        hunks = [(2, 0, 3, 2), (4, 2, 6, 1), (9, 1, 9, 0)]
+        self.assertEqual(
+            METRICS.surviving(hunks, 10), {1: 1, 2: 2, 3: 5, 6: 7, 7: 8, 8: 9, 10: 10}
+        )
+        self.assertEqual(METRICS.surviving([(0, 0, 1, 3)], 2), {1: 4, 2: 5})
+
     def test_an_old_commits_snapshot_is_newer_than_earlier_output(self) -> None:
         # The fixture's commit is dated 2001; a snapshot extracted from it must
         # still be newer than build output written before the extraction.
