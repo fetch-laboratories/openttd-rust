@@ -28,5 +28,6 @@ struct OpenTTDDebugServices {
 	const int *sprite;
 	const int *yapf;
 };
-extern "C" void openttd_rust_debug_bind(const OpenTTDDebugServices *services);
+/** Bind the table; returns the one bound before. */
+extern "C" const OpenTTDDebugServices *openttd_rust_debug_bind(const OpenTTDDebugServices *services);
 #endif /* RUST_DEBUG_FFI_H */

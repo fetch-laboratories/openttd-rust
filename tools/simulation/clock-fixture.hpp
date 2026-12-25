@@ -3,11 +3,23 @@
 #define SIMULATION_CLOCK_FIXTURE_HPP
 #ifdef WITH_RUST
 #include "rust/clock_native.hpp"
+#include "rust/debug_ffi.h"
 #include "session-fixture.hpp"
 struct ClockFixture : SessionFixture {
 	std::exception_ptr exception;
 	uint checks = 0;
 	bool advanced = false;
+	OpenTTDDebugServices silent{};
+	const OpenTTDDebugServices *debug = nullptr;
+	/* The stop drops StateGameLoop's company backup, which prints a line that the reference's
+	 * bare Elapsed has no counterpart of. Nothing else runs before the loop returns. */
+	bool Stop() noexcept
+	{
+		debug = openttd_rust_debug_bind(&silent);
+		silent = *debug;
+		silent.print = [](const char *, size_t, int, const char *, size_t) noexcept {};
+		return true;
+	}
 	static ClockFixture &Current() { return *static_cast<ClockFixture *>(active); }
 };
 #endif
@@ -25,8 +37,7 @@ template <typename Clock> static bool FixtureClockElapsed()
 	};
 	fixture.services.failed = [](OpenTTDSessionFrame *) noexcept {
 		auto &current = ClockFixture::Current();
-		if (current.exception) return true;
-		if (current.checks++ != 0) return true;
+		if (current.exception || current.checks++ != 0) return current.Stop();
 		// Calendar-only probes freeze the following economy step at its native
 		// menu gate; all calendar callbacks have already returned here.
 		if constexpr (std::is_same_v<Clock, TimerGameCalendar>) _game_mode = GM_MENU;
@@ -46,6 +57,7 @@ template <typename Clock> static bool FixtureClockElapsed()
 	if (_game_mode == GM_EDITOR) _game_mode = GM_NORMAL;
 	_pause_mode = {};
 	openttd_rust_session_state_loop(&fixture.services, nullptr);
+	if (fixture.debug != nullptr) openttd_rust_debug_bind(fixture.debug);
 	// The intentional phase stop leaves storage entered, just like a real
 	// exception. Restore the fixture scope before relaying an exception.
 	openttd_rust_storage_switch_mode(PSM_LEAVE_GAMELOOP, true);

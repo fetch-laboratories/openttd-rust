@@ -74,17 +74,18 @@ static UNBOUND: Services = Services {
 };
 static SERVICES: AtomicPtr<Services> = AtomicPtr::new((&raw const UNBOUND).cast_mut());
 
-/// Bind the native table during static initialization.
+/// Bind the native table during static initialization, or a fixture's around one call. Returns
+/// the table bound before.
 ///
 /// # Safety
-/// `services` and every level it points to live for the process.
+/// `services` is live until another table is bound, and every level it points to for the process.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_debug_bind(services: *const Services) {
-    SERVICES.store(services.cast_mut(), Ordering::Release);
+pub unsafe extern "C" fn openttd_rust_debug_bind(services: *const Services) -> *const Services {
+    SERVICES.swap(services.cast_mut(), Ordering::AcqRel)
 }
 
 fn services() -> &'static Services {
-    // SAFETY: Either `UNBOUND` or a process-lifetime table from `openttd_rust_debug_bind`.
+    // SAFETY: Either `UNBOUND` or the live table of the last `openttd_rust_debug_bind`.
     unsafe { &*SERVICES.load(Ordering::Acquire) }
 }
 
@@ -270,7 +271,9 @@ pub(crate) mod tests {
     /// misc 0, net 9.
     pub(crate) fn take() -> Vec<(String, c_int, Vec<u8>)> {
         static BIND: Once = Once::new();
-        BIND.call_once(|| unsafe { super::openttd_rust_debug_bind(&raw const TABLE) });
+        BIND.call_once(|| unsafe {
+            super::openttd_rust_debug_bind(&raw const TABLE);
+        });
         LINES.with(|l| std::mem::take(&mut *l.borrow_mut()))
     }
 
