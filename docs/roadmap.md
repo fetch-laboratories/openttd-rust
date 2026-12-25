@@ -126,9 +126,9 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 ## Resume checkpoint
 
-### Paused at the user's request
+### Open PRs
 
-The merge queue is empty, every branch below is pushed and no agent or job runs here. GitHub wins where it differs; each PR's status comment has the details. The rows are in merge order, which needs the fewest conflicting base updates.
+A session is running and an agent holds each PR below. Their state is as the session found it: each PR's status comment has the current one, and root's status comment on #3 the whole. The rows are in merge order, which needs the fewest conflicting base updates.
 
 | PR | State | Next action |
 | --- | --- | --- |
@@ -141,7 +141,7 @@ The merge queue is empty, every branch below is pushed and no agent or job runs 
 | #1431 (#1395 PR 1) | Written; pixel tests pass; never built | Base update after #1418, then its first native build, scenarios, console adapters, first reviews |
 | #1432 (#1398), on #1418 | Unfinished; the Rust side does not compile yet | `cargo check`, then the C++ side, tests and scenarios |
 
-The seven unfinished ports fill the seven [slots](team.md#slots). Start them in this order, as the implementer limit allows: #1416, #1420, #1422, #1431, #1426, #1433, #1432.
+These seven ports fill the seven [slots](team.md#slots).
 
 | Work | State | Next action |
 | --- | --- | --- |
