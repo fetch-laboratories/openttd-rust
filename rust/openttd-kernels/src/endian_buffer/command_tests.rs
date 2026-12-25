@@ -23,8 +23,9 @@ struct Observed {
     arguments: fn(&[u8]) -> (Vec<u8>, TileIndex),
     /// The bytes of the results read from a buffer.
     results: fn(&[u8]) -> Vec<u8>,
-    /// Whether zeroed arguments have their client IDs set, before and after `SetClientIds`.
-    client_ids: fn() -> (bool, bool),
+    /// Whether the client IDs of the arguments read from a buffer are set, before and after
+    /// `SetClientIds`, and the arguments' bytes after it.
+    client_ids: fn(&[u8]) -> (bool, bool, Vec<u8>),
 }
 
 /// The arguments read from `buffer`.
@@ -69,11 +70,12 @@ macro_rules! commands {
                 (packed(&args), super::PackCommand::tile(&args))
             },
             results: |buffer| results::<$args>(buffer),
-            client_ids: || {
-                let mut args = unpack::<$args>(&[]);
+            client_ids: |buffer| {
+                let mut args = unpack::<$args>(buffer);
                 let before = super::PackCommand::all_client_ids_set(&args);
                 super::PackCommand::set_client_ids(&mut args);
-                (before, super::PackCommand::all_client_ids_set(&args))
+                let after = super::PackCommand::all_client_ids_set(&args);
+                (before, after, packed(&args))
             },
         }),+]
     };
@@ -297,19 +299,27 @@ fn every_command_has_the_original_arguments_and_results() {
     }
 }
 
-/// `AllClientIdsSet` sees the unset `ClientID` of each of the four commands that have one, and
-/// `SetClientIds` sets it.
+/// `AllClientIdsSet` sees the unset `ClientID` of each of the four commands that have one.
+/// `SetClientIds` makes it the server's, and changes no other argument and no set ID.
 #[test]
 fn client_ids_are_set_in_the_commands_that_have_one() {
     let mut with_client = 0;
     for command in &COMMANDS {
+        let name = command.r#type;
         let has_client = (command.traits)().contains(":ClientID");
         with_client += usize::from(has_client);
+
+        /* `INVALID_CLIENT_ID` is 0 and `CLIENT_ID_SERVER` 1. */
+        let (before, after, bytes) = (command.client_ids)(&[]);
+        assert_eq!((before, after), (!has_client, true), "{name}");
+        let changed: Vec<_> = bytes.into_iter().filter(|&byte| byte != 0).collect();
+        assert_eq!(changed, vec![1; usize::from(has_client)], "{name}");
+
+        let (written, _) = (command.arguments)(&[2; 32]);
         assert_eq!(
-            (command.client_ids)(),
-            (!has_client, true),
-            "{}",
-            command.r#type
+            (command.client_ids)(&[2; 32]),
+            (true, true, written),
+            "{name}"
         );
     }
     assert_eq!(with_client, 4);
