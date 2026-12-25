@@ -390,8 +390,11 @@ pub extern "C" fn openttd_rust_newgrf_profilers_finish_all() {
 
 #[cfg(test)]
 mod tests {
-    use super::{Selection, clear, is_empty, select, selection, unselect};
+    use super::{
+        Selection, clear, end_resolve, is_empty, select, selection, unselect, with_profilers,
+    };
     use crate::newgrf::GRFFile;
+    use crate::newgrf_spritegroup::{NATIVE_GROUP, ResolverResult, SpriteGroup};
 
     /// `newgrf_profile unselect` of a file that is not selected takes the last selected one, and
     /// nothing from an empty list.
@@ -406,5 +409,38 @@ mod tests {
         unselect(file(3));
         assert_eq!(selection(file(1)), Selection::Selected);
         assert_eq!(selection(file(2)), Selection::Unselected);
+    }
+
+    /// The result that `EndResolve` records: a callback's result, the line of a tile layout or of
+    /// an industry production group, and 0 for a failure or for no group.
+    #[test]
+    #[expect(unsafe_code, reason = "calls the unsafe function under test")]
+    fn a_call_records_its_result() {
+        let group = SpriteGroup {
+            nfo_line: 3472,
+            ..NATIVE_GROUP
+        };
+        let null = std::ptr::null();
+        clear();
+        select(std::ptr::without_provenance(1));
+        for (result, recorded) in [
+            (ResolverResult::CallbackResult(254), 254),
+            (
+                ResolverResult::TileLayoutSpriteGroup(&raw const group),
+                3472,
+            ),
+            (
+                ResolverResult::IndustryProductionSpriteGroup(&raw const group),
+                3472,
+            ),
+            (ResolverResult::ResultSpriteGroup(null), 0),
+            (ResolverResult::TileLayoutSpriteGroup(null), 0),
+            (ResolverResult::Monostate, 0),
+        ] {
+            // SAFETY: `group` outlives the call.
+            unsafe { end_resolve(0, result) };
+            let last = with_profilers(|profilers| profilers[0].calls.pop());
+            assert_eq!(last.map(|call| call.result), Some(recorded));
+        }
     }
 }

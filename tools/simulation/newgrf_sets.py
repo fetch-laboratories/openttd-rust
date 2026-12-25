@@ -46,6 +46,7 @@ REQUIRED = {
 # `newgrf-profile`: every sub-command of `newgrf_profile`, in three scripts a month apart. The
 # first profile ends by its tick limit; `stop` ends the second.
 PROFILE_LOG = "profile.txt"
+INDUSTRY_TILES = "0x9"
 PROFILE_SCRIPTS = {
     "profile-1.scr": f"""script <run>/{PROFILE_LOG}
 newgrf_profile what
@@ -203,13 +204,15 @@ def profile_files(run_dir: Path) -> dict[str, list[dict[str, str]]]:
 
 def profile_calls(rows: list[dict[str, str]]) -> list[dict[str, str]]:
     """The calls of a profile that a game repeats: its callbacks in order, then each distinct
-    sprite request (callback 0) once, without its tick and result. The wall clock times the
-    redraws, so the original itself differs between runs in how often it requests a sprite and
-    in which frames of an animation it draws."""
+    sprite request (callback 0) once, without its tick. The wall clock times the redraws, so
+    the original itself differs between runs in how often it requests a sprite and in which
+    frames of an animated industry tile it draws: the result of such a tile is left out."""
     callbacks = [row for row in rows if int(row["CallbackID"], 16)]
     requests = {
         tuple(
-            (key, value) for key, value in row.items() if key not in ("Tick", "Result")
+            (key, value)
+            for key, value in row.items()
+            if key != "Tick" and (key != "Result" or row["Feature"] != INDUSTRY_TILES)
         )
         for row in rows
         if not int(row["CallbackID"], 16)
