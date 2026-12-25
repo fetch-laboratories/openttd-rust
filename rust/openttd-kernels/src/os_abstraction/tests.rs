@@ -106,6 +106,16 @@ fn an_error_that_cannot_be_read_has_its_own_text() {
     assert_eq!(error.as_string(), b"Could not get error for socket");
 }
 
+/// `strerror(code)`.
+#[cfg(unix)]
+#[expect(unsafe_code, reason = "reads the system's static text")]
+fn strerror(code: c_int) -> Vec<u8> {
+    // SAFETY: The text is copied before another call of this process's one thread.
+    unsafe { std::ffi::CStr::from_ptr(libc::strerror(code)) }
+        .to_bytes()
+        .to_vec()
+}
+
 /// The texts are the system's own: on Linux `strerror`'s, and on Windows those of `std` with the
 /// line end it cuts off.
 #[test]
@@ -116,12 +126,7 @@ fn texts_are_the_systems() {
     let codes = [10061, 10035, 10048];
     for code in codes {
         #[cfg(unix)]
-        let expected = {
-            // SAFETY: The text is copied before another call of this process's one thread.
-            #[expect(unsafe_code, reason = "reads the system's static text")]
-            let text = unsafe { std::ffi::CStr::from_ptr(libc::strerror(code)) };
-            text.to_bytes().to_vec()
-        };
+        let expected = strerror(code);
         #[cfg(windows)]
         let expected = {
             let error = std::io::Error::from_raw_os_error(code);
