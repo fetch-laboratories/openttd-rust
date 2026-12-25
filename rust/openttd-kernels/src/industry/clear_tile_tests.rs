@@ -38,7 +38,6 @@ thread_local! {
         cost: ptr::null(),
         rail_commands: ptr::null(),
         road: ptr::null(),
-        signal_context: unreachable0,
         train: ptr::null(),
         vehicles: ptr::null(),
         water_regions,

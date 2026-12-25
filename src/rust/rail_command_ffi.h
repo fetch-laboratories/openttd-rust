@@ -23,7 +23,6 @@ struct OpenTTDRailCommandServices {
 	const OpenTTDSharedServices *shared;
 	const OpenTTDCommandCostServices *cost;
 	const OpenTTDCommandServices *command;
-	const OpenTTDSignalServices *signal;
 	const OpenTTDTrainServices *train;
 	bool (*crossing_with_competitor)() noexcept OPENTTD_SERVICE_DEFAULT(crossing_with_competitor);
 };

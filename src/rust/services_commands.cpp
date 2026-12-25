@@ -101,7 +101,6 @@ const OpenTTDCommandServices &GetRustCommandServices() noexcept
 		.landscape_commands = []() noexcept { return &GetRustLandscapeCommandServices(); },
 		.shared = &GetRustSharedServices(),
 		.shift_pressed = CommandShiftPressed,
-		.signals = &GetRustSignalServices(),
 	};
 	return services;
 }

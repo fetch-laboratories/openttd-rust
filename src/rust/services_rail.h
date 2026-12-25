@@ -23,11 +23,6 @@
 #include "../tunnelbridge.h"
 #include "../pbs.h"
 
-inline OpenTTDSignalContext GetRustSignalContext() noexcept
-{
-	return {&GetRustSharedServices(), &GetRustSignalServices()};
-}
-
 /* Rail command, depot and crossing leaves (rail_cmd.rs). */
 inline void RustSetRailCostMultiplier(RailTypeInfo *info, uint16_t value) noexcept { info->cost_multiplier = value; }
 inline bool RustRail90Disallowed(uint8_t a, uint8_t b, bool def) noexcept { return Rail90DegTurnDisallowed(static_cast<RailType>(a), static_cast<RailType>(b), def); }

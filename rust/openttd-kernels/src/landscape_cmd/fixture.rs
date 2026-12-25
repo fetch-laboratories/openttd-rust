@@ -134,7 +134,6 @@ fn install_tables(
         shared,
         cost,
         command: commands,
-        signal: std::ptr::null(),
         train: leak(tables::TRAIN_LEAVES),
         crossing_with_competitor: tables::unreachable0,
     });
@@ -149,7 +148,6 @@ fn install_tables(
         cost,
         rail_commands: rail,
         road: std::ptr::null(),
-        signal_context: tables::unreachable0,
         train: std::ptr::null(),
         vehicles: std::ptr::null(),
         water_regions,

@@ -1478,7 +1478,6 @@ mod lengths {
             finance: finance(),
             shared: shared(),
             shift_pressed: tt::const_false0,
-            signals: leak(crate::signal::SignalServices { ..tt::SIGNALS }),
             ..tt::COMMANDS
         })
     }

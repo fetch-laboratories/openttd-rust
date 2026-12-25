@@ -17,20 +17,7 @@
 
 #include "safeguards.h"
 
-static const OpenTTDSignalServices _signal_services{
-#ifdef WITH_ASSERT
-	.assertions = true,
-#else
-	.assertions = false,
-#endif
-};
-
-const OpenTTDSignalServices &GetRustSignalServices() noexcept
-{
-	return _signal_services;
-}
-
 void UpdateSignalsInBuffer()
 {
-	openttd_rust_signal_flush(&GetRustSharedServices(), &_signal_services);
+	openttd_rust_signal_flush(&GetRustSharedServices());
 }

@@ -2653,9 +2653,6 @@ mod evidence_tests {
             company: post_company,
             shared,
             cost: &crate::test_kit::FAKE_COMMAND_COSTS,
-            signals: leak(crate::signal::SignalServices {
-                ..crate::test_tables::SIGNALS
-            }),
             shift_pressed: no,
             ..COMMANDS
         }));
@@ -2867,9 +2864,6 @@ mod evidence_tests {
             finance: base.finance,
             company: takeover_company,
             cost: &crate::test_kit::FAKE_COMMAND_COSTS,
-            signals: leak(crate::signal::SignalServices {
-                ..crate::test_tables::SIGNALS
-            }),
             ..COMMANDS
         });
         let transactions = leak(crate::vehicle_transactions::TransactionServices {

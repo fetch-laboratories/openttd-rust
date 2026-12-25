@@ -664,9 +664,6 @@ fn install_session(shared: &'static crate::services::Services, schedule: &'stati
         pool: crate::test_kit::no_company_pool(),
         ..crate::test_tables::FINANCE
     }));
-    let signals: &'static _ = Box::leak(Box::new(crate::signal::SignalServices {
-        ..crate::test_tables::SIGNALS
-    }));
     let commands: &'static CommandServices = Box::leak(Box::new(CommandServices {
         command_flags: pause_flags,
         command_type: pause_type,
@@ -674,7 +671,6 @@ fn install_session(shared: &'static crate::services::Services, schedule: &'stati
         finance,
         shared,
         cost: &crate::test_kit::FAKE_COMMAND_COSTS,
-        signals,
         shift_pressed: no,
         ..crate::test_tables::COMMANDS
     }));

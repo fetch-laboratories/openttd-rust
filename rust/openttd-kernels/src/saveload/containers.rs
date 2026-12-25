@@ -128,9 +128,7 @@ fn save_load(
         SaveLoadAction::SLA_SAVE => {
             write_simple_gamma(helper.size(storage));
 
-            helper.for_each(storage, |item| {
-                save_load_member(services, cmd, item, conv)
-            })
+            helper.for_each(storage, |item| save_load_member(services, cmd, item, conv))
         }
 
         SaveLoadAction::SLA_LOAD_CHECK | SaveLoadAction::SLA_LOAD => {
@@ -181,9 +179,9 @@ fn save_load(
             Ok(())
         }
 
-        SaveLoadAction::SLA_PTRS => helper.for_each(storage, |item| {
-            save_load_member(services, cmd, item, conv)
-        }),
+        SaveLoadAction::SLA_PTRS => {
+            helper.for_each(storage, |item| save_load_member(services, cmd, item, conv))
+        }
 
         SaveLoadAction::SLA_NULL => {
             helper.clear(storage);
@@ -474,7 +472,13 @@ pub(super) fn calc_vector_len(
     conv: VarType,
 ) -> Result<usize, OpenTTDRustSaveLoadStatus> {
     match rust_integer_vector(conv) {
-        Some(helper) => calc_len(services, Storage::Vector(helper), vector, conv, SaveLoadType::SL_VAR),
+        Some(helper) => calc_len(
+            services,
+            Storage::Vector(helper),
+            vector,
+            conv,
+            SaveLoadType::SL_VAR,
+        ),
         // `SLE_VAR_BL` is not supported. Strings are a length-prefixed field type in the
         // savegame table format, these may not be directly stored in another length-prefixed
         // container type.
@@ -489,7 +493,13 @@ pub(super) fn vector(
     conv: VarType,
 ) -> Status {
     if let Some(helper) = rust_integer_vector(conv) {
-        return save_load(services, Storage::Vector(helper), vector, conv, SaveLoadType::SL_VAR);
+        return save_load(
+            services,
+            Storage::Vector(helper),
+            vector,
+            conv,
+            SaveLoadType::SL_VAR,
+        );
     }
     match mem_type(conv) {
         VarTypes::SLE_VAR_STR => {

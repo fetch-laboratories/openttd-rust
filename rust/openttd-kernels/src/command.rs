@@ -477,11 +477,7 @@ fn internal_execute_validate_test_and_prep_exec(
 
 /// `UpdateSignalsInBuffer()`.
 fn update_signals_in_buffer(s: &CommandServices) {
-    crate::signal::Context {
-        shared: s.shared,
-        native: s.signals,
-    }
-    .update_signals_in_buffer();
+    crate::signal::Signals::new(s.shared).update_signals_in_buffer();
 }
 
 /// `CommandHelperBase::InternalExecuteProcessResult`: process the result of a command test

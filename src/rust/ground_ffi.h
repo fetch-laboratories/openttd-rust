@@ -51,7 +51,6 @@ struct OpenTTDWaterGroundServices {
 	const OpenTTDCommandCostServices *cost;
 	const OpenTTDRailCommandServices *rail_commands;
 	const OpenTTDRoadLeaves *road;
-	OpenTTDSignalContext (*signal_context)() noexcept OPENTTD_SERVICE_DEFAULT(signal_context);
 	const OpenTTDTrainServices *train;
 	const OpenTTDVehicleServices *vehicles;
 	OpenTTDWaterRegions *(*water_regions)() noexcept OPENTTD_SERVICE_DEFAULT(water_regions);

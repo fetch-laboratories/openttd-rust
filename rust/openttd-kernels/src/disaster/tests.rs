@@ -280,7 +280,6 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
         pool: companies.slot(),
         ..crate::test_tables::FINANCE
     });
-    let signals = leak(crate::signal::SignalServices { assertions: true });
     let mut shared = crate::services::fixture(ptr::null_mut(), random);
     shared.map = fixture::statics();
     shared.current_company = current_company;
@@ -304,7 +303,6 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
             finance,
             shared: landscape_shared,
             cost: costs,
-            signals,
             landscape_commands,
             ..crate::test_tables::COMMANDS
         });
@@ -380,7 +378,7 @@ fn disaster_clear_square_clears_house_and_human_rail_as_its_owner() {
 
     // One block queued for company 5 on clear ground, before the house clear. The house's
     // clear leaves it queued, and the rail's clear updates it.
-    crate::signal::context(shared).add_track_to_signal_buffer(
+    crate::signal::Signals::new(shared).add_track_to_signal_buffer(
         block,
         crate::track_type::Track::TRACK_X,
         CompanyID::from_base(5),

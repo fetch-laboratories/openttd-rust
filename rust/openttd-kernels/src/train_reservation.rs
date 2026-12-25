@@ -54,8 +54,6 @@ pub(crate) struct Game<'a> {
     world: World<'a>,
     /// The PBS routines, resolved once for the entry at their first use.
     pbs: std::cell::OnceCell<Pbs<'a>>,
-    /// The signal update context, resolved once for the entry at its first use.
-    signals: std::cell::OnceCell<crate::signal::Context>,
 }
 
 impl<'a> Game<'a> {
@@ -68,7 +66,6 @@ impl<'a> Game<'a> {
             vs: unsafe { &*leaves.vehicle },
             world: World::new(services),
             pbs: std::cell::OnceCell::new(),
-            signals: std::cell::OnceCell::new(),
         }
     }
     /// The canonical map descriptor of the entry.
@@ -79,11 +76,9 @@ impl<'a> Game<'a> {
     pub(crate) fn pbs(&self) -> Pbs<'a> {
         *self.pbs.get_or_init(|| Pbs::acquire(self.services))
     }
-    /// The signal update context.
-    pub(crate) fn signals(&self) -> crate::signal::Context {
-        *self
-            .signals
-            .get_or_init(|| crate::signal::context(self.services))
+    /// The signal update entries.
+    pub(crate) fn signals(&self) -> crate::signal::Signals<'_> {
+        crate::signal::Signals::new(self.services)
     }
     /// `v->GetVehicleTrackdir()`.
     fn get_vehicle_trackdir(&self, v: Handle) -> Trackdir {

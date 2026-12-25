@@ -336,7 +336,7 @@ fn disaster_clear_square(t: &Tables<'_>, tile: TileIndex) {
                 landscape_clear_as(t, tile, Owner::OWNER_WATER);
 
                 /* update signals in buffer */
-                crate::signal::context(t.shared).update_signals_in_buffer();
+                crate::signal::Signals::new(t.shared).update_signals_in_buffer();
             }
         }
 

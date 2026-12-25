@@ -12,21 +12,10 @@
 #include "services_ffi.h"
 
 /* Signal work sets have process lifetime. The game-state mutex serializes all
- * entries, including calls from main and game threads. Each native service is
- * synchronous and noexcept. Rust releases every state borrow before a callback;
- * map, occupancy and dirtying cannot unwind ordinary-play exceptions. */
-struct OpenTTDSignalServices {
-	bool assertions;
-};
-
-struct OpenTTDSignalContext {
-	const OpenTTDSharedServices *shared;
-	const OpenTTDSignalServices *native;
-};
-OpenTTDSignalContext GetRustSignalContext() noexcept;
-const OpenTTDSignalServices &GetRustSignalServices() noexcept;
-
+ * entries, including calls from main and game threads. Rust releases every state
+ * borrow before a callback; map, occupancy and dirtying cannot unwind
+ * ordinary-play exceptions. */
 extern "C" {
-void openttd_rust_signal_flush(const OpenTTDSharedServices *, const OpenTTDSignalServices *);
+void openttd_rust_signal_flush(const OpenTTDSharedServices *);
 }
 #endif /* RUST_SIGNAL_FFI_H */

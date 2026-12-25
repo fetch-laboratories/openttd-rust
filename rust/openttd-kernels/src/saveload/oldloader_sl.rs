@@ -3097,7 +3097,6 @@ mod tests {
             shared: orders.shared(),
             cost: leak(tables::COMMAND_COSTS),
             command: leak(tables::COMMANDS),
-            signal: std::ptr::null(),
             train: leak(crate::train::Leaves {
                 vehicle,
                 ..tables::TRAIN_LEAVES

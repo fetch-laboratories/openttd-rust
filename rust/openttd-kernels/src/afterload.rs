@@ -2845,7 +2845,6 @@ mod tests {
                 cost: std::ptr::null(),
                 rail_commands: std::ptr::null(),
                 road: std::ptr::null(),
-                signal_context: crate::test_tables::unreachable0,
                 train: std::ptr::null(),
                 vehicles: std::ptr::null(),
                 water_regions,
