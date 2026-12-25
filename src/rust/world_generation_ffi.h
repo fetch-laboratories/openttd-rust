@@ -37,9 +37,7 @@ struct OpenTTDWorldServices {
 	bool (*modal)() noexcept OPENTTD_SERVICE_DEFAULT(modal);
 	void (*place_cursor)() noexcept OPENTTD_SERVICE_DEFAULT(place_cursor);
 	void (*prepare_progress)() noexcept OPENTTD_SERVICE_DEFAULT(prepare_progress);
-	void (*reset_object)() noexcept OPENTTD_SERVICE_DEFAULT(reset_object);
 	void (*reset_windows)() noexcept OPENTTD_SERVICE_DEFAULT(reset_windows);
-	void (*scroll)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(scroll);
 	void (*set_exit)() noexcept OPENTTD_SERVICE_DEFAULT(set_exit);
 	void (*set_modal)(bool) noexcept OPENTTD_SERVICE_DEFAULT(set_modal);
 	void (*setup_windows)() noexcept OPENTTD_SERVICE_DEFAULT(setup_windows);

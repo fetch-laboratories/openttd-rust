@@ -62,8 +62,13 @@
 #include "table/strings.h"
 
 #include "rust/command_services_ffi.h"
-#include "rust/command_post_ffi.h"
+#include "rust/command_post_table.h"
+#include "rust/depot_ffi.h"
+#include "rust/network_command_ffi.h"
 #include "rust/session_ffi.h"
+#include "rust/signs_ffi.h"
+#include "rust/town_command_ffi.h"
+#include "rust/vehicle_refit_ffi.h"
 #include "network/core/tcp_game.h"
 
 #include "safeguards.h"
@@ -148,27 +153,6 @@ uint8_t GetCommandType(Commands cmd) noexcept
 	return to_underlying(_command_proc_table[cmd].type);
 }
 
-/** Helper to make a desync log for a command; the line is Rust's. */
-void CommandHelperBase::LogCommandExecution(Commands cmd, StringID err_message, std::span<const uint8_t> args, bool failed)
-{
-	openttd_rust_command_log_execution(&GetRustCommandServices(), cmd, err_message, {args.data(), args.size()}, failed);
-}
-
-/**
- * Check whether the backup of \c _current_company was restored on destruction.
- * Missing restoration is 'normal' when exceptions are thrown.
- */
-CommandExecutionScope::~CommandExecutionScope() noexcept
-{
-	/* Check whether restoration was done */
-	if (this->execution.cur_company.valid != 0) {
-		/* We cannot assert here, as missing restoration is 'normal' when exceptions are thrown.
-		 * Exceptions are especially used to abort world generation. */
-		Debug(misc, 0, "{}:{}: Backed-up value was not restored!", this->location.file_name(), this->location.line());
-		openttd_rust_command_restore(&this->execution);
-	}
-}
-
 /**
  * Adds the cost of the given command return value to this cost.
  * Also takes a possible error message when it is set.
@@ -199,17 +183,19 @@ CommandCost CommandCostWithParam(StringID str, uint64_t value)
 	return error;
 }
 
-static_assert(CMD_PAUSE == 71 && CMD_SET_COMPANY_COLOUR == 54 && CMD_COMPANY_CTRL == 90);
-static_assert(CCA_NEW == 0 && CCA_DELETE == 2 && CRR_NONE == 0 && CRR_BANKRUPT == 2);
-const OpenTTDCommandPostServices &GetRustCommandPostServices() noexcept
-{
-	static const OpenTTDCommandPostServices services{
-		.command = GetRustCommandServices,
-		.network = GetRustNetworkCommandServices,
-		.session = GetRustSessionServices,
-	};
-	return services;
-}
+static_assert(CMD_END == 145);
+/** Constant initialized: the binding below runs in no known order with the other tables. */
+static constinit const OpenTTDCommandPostServices _rust_command_post_services{
+	.command = []() noexcept { return &GetRustCommandServices(); },
+	.depots = []() noexcept { return &GetRustDepotServices(); },
+	.network = []() noexcept { return &GetRustNetworkCommandServices(); },
+	.session = []() noexcept { return &GetRustSessionServices(); },
+	.signs = []() noexcept { return &GetRustSignServices(); },
+	.town_commands = []() noexcept { return &GetRustTownCommandServices(); },
+	.vehicle_clone = []() noexcept { return &GetRustVehicleCloneServices(); },
+};
+const OpenTTDCommandPostServices &GetRustCommandPostServices() noexcept { return _rust_command_post_services; }
+[[maybe_unused]] static const bool _rust_command_post_bound = (openttd_rust_command_post_bind(&_rust_command_post_services), true);
 
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDCommandPostServices.hpp"

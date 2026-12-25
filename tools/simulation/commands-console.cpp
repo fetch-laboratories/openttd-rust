@@ -1,6 +1,13 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 /** @file commands-console.cpp Production command entries with native input and unwind observations. */
+#include "command_func.h"
+#include "landscape_cmd.h"
+/* The registered callback of CMD_LANDSCAPE_CLEAR, which nothing here posts with it: its entry holds the observer. */
+static void CommandObserve(Commands cmd, const CommandCost &cost, TileIndex tile);
+#define CcPlaySound_EXPLOSION CommandObserve
 #include "network/network_command.cpp" // Inspect the real server queue; relink replaces this object.
+#undef CcPlaySound_EXPLOSION
+#include "network/network_internal.h"
 #include "ai/ai.hpp"
 #include "clear_map.h"
 #include "company_base.h"
@@ -34,7 +41,10 @@ template <class T> static auto &CompanyMembers(T *c) { return *c; }
 #endif
 #ifdef WITH_RUST
 extern "C" const OpenTTDCommandQueue *openttd_test_network_wait_queue();
-extern "C" void openttd_test_network_wait_queue_clear();
+extern "C" void openttd_test_network_run_queued_commands();
+static void RunQueuedCommands() { openttd_test_network_run_queued_commands(); }
+#else
+static void RunQueuedCommands() { NetworkDistributeCommands(); NetworkExecuteLocalCommandQueue(); }
 #endif
 
 static bool command_throw = false;
@@ -92,8 +102,6 @@ static void CommandObserve(Commands cmd, const CommandCost &cost, TileIndex tile
 	command_callbacks++;
 	fmt::print(stderr, "INVOCATION callback {} {} {} {}\n", cost.Succeeded(), cost.GetCost(), cost.GetErrorMessage(), _current_company.base());
 }
-/* Expose the production entry with a fixture callback absent from the network callback registry. */
-template <Commands Cmd> struct ObservedCommand : Command<Cmd> { using Command<Cmd>::InternalPost; };
 static bool CommandsScenario([[maybe_unused]] std::span<std::string_view> args)
 {
 	if (args.size() != 2 && args.size() != 3) return false;
@@ -118,7 +126,7 @@ static bool CommandsScenario([[maybe_unused]] std::span<std::string_view> args)
 		if (IsTileType(t, MP_CLEAR) && GetTileSlope(t) == SLOPE_FLAT && GetTileZ(t) > 0) { tile = t; break; }
 	}
 	CommandNeed(tile != INVALID_TILE, __LINE__);
-	auto post = [&] { return ObservedCommand<CMD_BUILD_OBJECT>::InternalPost(0, &CommandObserve, true, false, std::make_tuple(tile, OBJECT_OWNED_LAND, uint8_t{0})); };
+	auto post = [&] { return Command<CMD_BUILD_OBJECT>::Post(0, &CommandObserve, tile, OBJECT_OWNED_LAND, uint8_t{0}); };
 	const Money money = finance.money;
 	command_callbacks = 0;
 	_pause_mode = {PauseMode::Normal};
@@ -145,6 +153,11 @@ static bool CommandsScenario([[maybe_unused]] std::span<std::string_view> args)
 	finance.money = money;
 	CommandNeed(Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, tile).Succeeded(), __LINE__);
 	_networking = true;
+	/* The queued command is due in the frame after the last: run it there. */
+	auto run_queued = [] {
+		AutoRestoreBackup<uint32_t> frame(_frame_counter, _frame_counter_max + 1);
+		RunQueuedCommands();
+	};
 #ifdef WITH_RUST
 	/* #628 owns the local wait queue in Rust; each check reads its records afresh, in the reference order. */
 	CommandNeed(openttd_test_network_wait_queue()->size == 0, __LINE__);
@@ -152,11 +165,10 @@ static bool CommandsScenario([[maybe_unused]] std::span<std::string_view> args)
 	CommandNeed(post() && command_callbacks == 1 && IsTileType(tile, MP_CLEAR) && finance.money == before_send, __LINE__);
 	CommandNeed(openttd_test_network_wait_queue()->size == 1, __LINE__);
 	const OpenTTDCommandPacket &packet = openttd_test_network_wait_queue()->data[0];
-	CommandNeed(packet.cmd == CMD_BUILD_OBJECT && packet.company == actor.base() && packet.callback == reinterpret_cast<const void *>(&CommandObserve), __LINE__);
+	CommandNeed(packet.cmd == CMD_BUILD_OBJECT && packet.company == actor.base() && packet.callback == 13, __LINE__);
 	CommandNeed(std::ranges::equal(std::span<const uint8_t>(packet.data.data, packet.data.size), EndianBufferWriter<CommandDataBuffer>::FromValue(std::make_tuple(tile, OBJECT_OWNED_LAND, uint8_t{0}))), __LINE__);
 	fmt::print(stderr, "INVOCATION network-send {} {} {}\n", static_cast<Commands>(packet.cmd), packet.company, packet.frame == _frame_counter_max + 1);
-	openttd_test_network_wait_queue_clear();
-	CommandNeed(Command<CMD_BUILD_OBJECT>::PostFromNet(0, &CommandObserve, true, std::make_tuple(tile, OBJECT_OWNED_LAND, uint8_t{0})), __LINE__);
+	run_queued();
 	CommandNeed(command_callbacks == 2 && IsObjectTypeTile(tile, OBJECT_OWNED_LAND) && openttd_test_network_wait_queue()->size == 0, __LINE__);
 #else
 	CommandNeed(_local_wait_queue.empty(), __LINE__);
@@ -167,8 +179,7 @@ static bool CommandsScenario([[maybe_unused]] std::span<std::string_view> args)
 	CommandNeed(packet.cmd == CMD_BUILD_OBJECT && packet.company == actor && packet.callback == reinterpret_cast<CommandCallback *>(&CommandObserve), __LINE__);
 	CommandNeed(packet.data == EndianBufferWriter<CommandDataBuffer>::FromValue(std::make_tuple(tile, OBJECT_OWNED_LAND, uint8_t{0})), __LINE__);
 	fmt::print(stderr, "INVOCATION network-send {} {} {}\n", packet.cmd, packet.company.base(), packet.frame == _frame_counter_max + 1);
-	_local_wait_queue.clear();
-	CommandNeed(Command<CMD_BUILD_OBJECT>::PostFromNet(0, &CommandObserve, true, std::make_tuple(tile, OBJECT_OWNED_LAND, uint8_t{0})), __LINE__);
+	run_queued();
 	CommandNeed(command_callbacks == 2 && IsObjectTypeTile(tile, OBJECT_OWNED_LAND) && _local_wait_queue.empty(), __LINE__);
 #endif
 	_networking = false;
@@ -177,7 +188,7 @@ static bool CommandsScenario([[maybe_unused]] std::span<std::string_view> args)
 	command_throw = true;
 	bool caught = false;
 	try {
-		ObservedCommand<CMD_COMPANY_CTRL>::InternalPost(0, &CommandObserve, true, false, std::make_tuple(CCA_NEW_AI, CompanyID::Invalid(), CompanyRemoveReason{}, ClientID{1}));
+		Command<CMD_COMPANY_CTRL>::Post(0, &CommandObserve, CCA_NEW_AI, CompanyID::Invalid(), CompanyRemoveReason{}, ClientID{1});
 	} catch (const CommandStartupFailure &) { caught = true; }
 	command_throw = false;
 	CommandNeed(caught && command_diagnostics == 2 && command_callbacks == 2 && _current_company == actor && Company::GetNumItems() == count + 1, __LINE__);

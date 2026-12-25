@@ -17,7 +17,7 @@
 #include "core/backup_type.hpp"
 #include "misc/endian_buffer.hpp"
 #include "rust/command_services_ffi.h"
-#include <source_location>
+#include <exception>
 
 /**
  * Define a default return value for a failed command.
@@ -29,7 +29,7 @@
 static const CommandCost CMD_ERROR = CommandCost(INVALID_STRING_ID);
 
 void NetworkSendCommand(Commands cmd, StringID err_message, CommandCallback *callback, CompanyID company, const CommandDataBuffer &cmd_data);
-bool IsNetworkRegisteredCallback(CommandCallback *callback);
+uint8_t GetNetworkCallbackIndex(CommandCallback *callback);
 
 bool IsValidCommand(Commands cmd);
 CommandFlags GetCommandFlags(Commands cmd);
@@ -67,17 +67,6 @@ private:
 	bool top_level;
 };
 
-/** The context of one \c Execute: its \c Backup<CompanyID> of \c _current_company, which Rust constructs and restores. */
-struct CommandExecutionScope {
-	OpenTTDCommandExecution execution;
-
-	CommandExecutionScope(Commands cmd, CommandFlags cmd_flags, TileIndex tile, std::source_location location = std::source_location::current()) noexcept :
-		execution{{}, to_underlying(cmd), cmd_flags.base(), tile.base()}, location(location) {}
-	~CommandExecutionScope() noexcept;
-private:
-	std::source_location location;
-};
-
 #if defined(__GNUC__) && !defined(__clang__)
 /*
  * We cast specialized function pointers to a generic one, but don't use the
@@ -95,10 +84,46 @@ private:
 
 template <Commands TCmd, typename T, bool THasTile> struct CommandHelper;
 
-class CommandHelperBase {
+/** The packed arguments of a command without a string, in place. */
+class FixedCommandArguments {
 public:
-	static void LogCommandExecution(Commands cmd, StringID err_message, std::span<const uint8_t> args, bool failed);
+	using value_type = uint8_t;
+	void push_back(uint8_t byte) { this->bytes[this->count++] = byte; }
+	const uint8_t *data() const { return this->bytes.data(); }
+	size_t size() const { return this->count; }
+private:
+	std::array<uint8_t, 32> bytes; ///< Every command's arguments without a string fit: 17 bytes at most.
+	size_t count = 0;
 };
+/** The storage of a command's packed arguments: a vector only where a string, which the original copies too, has no size limit. */
+template <typename Ttuple> struct CommandArgumentsHelper;
+template <typename... Targs>
+struct CommandArgumentsHelper<std::tuple<Targs...>> {
+	using Buffer = std::conditional_t<((std::is_same_v<Targs, std::string> || std::is_same_v<Targs, EncodedString>) || ...), CommandDataBuffer, FixedCommandArguments>;
+};
+/** Pack the arguments of a command. */
+template <Commands Tcmd, typename Ttuple>
+inline auto PackCommandArguments(const Ttuple &args)
+{
+	using Buffer = typename CommandArgumentsHelper<typename CommandTraits<Tcmd>::Args>::Buffer;
+	Buffer buffer;
+	EndianBufferWriter<Buffer> writer{buffer};
+	writer << args;
+	return buffer;
+}
+
+/** Run an entry with an exception slot, and raise again what a script raised in it. Only CMD_COMPANY_CTRL starts scripts. */
+template <Commands Tcmd, typename F>
+inline void RunCommandEntry(F &&entry)
+{
+	if constexpr (Tcmd == CMD_COMPANY_CTRL) {
+		std::exception_ptr unwind;
+		entry(reinterpret_cast<ScriptUnwind *>(&unwind));
+		if (unwind) std::rethrow_exception(unwind);
+	} else {
+		entry(nullptr);
+	}
+}
 
 /**
  * Templated wrapper that exposes the command parameter arguments
@@ -108,7 +133,7 @@ public:
  * @tparam Targs The command parameter types.
  */
 template <Commands Tcmd, typename Tret, typename... Targs>
-struct CommandHelper<Tcmd, Tret(*)(DoCommandFlags, Targs...), true> : protected CommandHelperBase {
+struct CommandHelper<Tcmd, Tret(*)(DoCommandFlags, Targs...), true> {
 private:
 	/** Extract the \c CommandCost from a command proc result. */
 	static inline CommandCost &ExtractCommandCost(Tret &ret)
@@ -205,22 +230,7 @@ public:
 	template <typename Tcallback>
 	static bool Post(StringID err_message, Tcallback *callback, Targs... args)
 	{
-		assert(::IsNetworkRegisteredCallback(reinterpret_cast<CommandCallback *>(reinterpret_cast<void(*)()>(callback))));
-		return InternalPost(err_message, callback, true, false, std::forward_as_tuple(args...));
-	}
-
-	/**
-	 * Execute a command coming from the network.
-	 * @param err_message Message prefix to show on error
-	 * @param callback A callback function to call after the command is finished
-	 * @param my_cmd indicator if the command is from a company or server (to display error messages for a user)
-	 * @param args Parameters for the command
-	 * @return \c true if the command succeeded, else \c false.
-	 */
-	template <typename Tcallback>
-	static bool PostFromNet(StringID err_message, Tcallback *callback, bool my_cmd, std::tuple<Targs...> args)
-	{
-		return InternalPost(err_message, callback, my_cmd, true, std::move(args));
+		return InternalPost(err_message, callback, TileIndex{}, std::forward_as_tuple(args...));
 	}
 
 	/**
@@ -248,173 +258,51 @@ public:
 	 * @return the command cost of this function.
 	 */
 	template <typename Tcallback>
-	static Tret Unsafe(StringID err_message, Tcallback *callback, bool my_cmd, bool estimate_only, TileIndex location, std::tuple<Targs...> args)
+	static Tret Unsafe(StringID err_message, Tcallback *callback, [[maybe_unused]] bool my_cmd, bool estimate_only, TileIndex location, std::tuple<Targs...> args)
 	{
-		return Execute(err_message, reinterpret_cast<CommandCallback *>(reinterpret_cast<void(*)()>(callback)), my_cmd, estimate_only, false, location, std::move(args));
+		const auto packed = PackCommandArguments<Tcmd>(args);
+		const OpenTTDCommandPosting posting = Posting(packed, err_message, callback, location);
+		OpenTTDCommandResults results;
+		results.size = 0;
+		Tret ret{};
+		RunCommandEntry<Tcmd>([&](ScriptUnwind *unwind) { openttd_rust_command_unsafe(&posting, estimate_only, Cost(ret), &results, unwind); });
+		if constexpr (!std::is_same_v<Tret, CommandCost>) {
+			EndianBufferReader reader{std::span<const uint8_t>(results.data, results.size)};
+			std::apply([&reader](auto &, auto &... values) { ((reader >> values), ...); }, ret);
+		}
+		return ret;
 	}
 
 protected:
-	/** Helper to process a single ClientID argument. */
-	template <class T>
-	static inline void SetClientIdHelper([[maybe_unused]] T &data)
-	{
-		if constexpr (std::is_same_v<ClientID, T>) {
-			if (data == INVALID_CLIENT_ID) data = CLIENT_ID_SERVER;
-		}
-	}
-
-	/** Set all invalid ClientID's to the proper value. */
-	template <class Ttuple, size_t... Tindices>
-	static inline void SetClientIds(Ttuple &values, std::index_sequence<Tindices...>)
-	{
-		((SetClientIdHelper(std::get<Tindices>(values))), ...);
-	}
-
-	/** Remove the first element of a tuple. */
-	template <template <typename...> typename Tt, typename T1, typename... Ts>
-	static inline Tt<Ts...> RemoveFirstTupleElement(const Tt<T1, Ts...> &tuple)
-	{
-		return std::apply([](auto &&, const auto&... args) { return std::tie(args...); }, tuple);
-	}
-
+	/** What Rust posts: the command with its packed arguments, which the record borrows. */
 	template <typename Tcallback>
-	static bool InternalPost(StringID err_message, Tcallback *callback, bool my_cmd, bool network_command, std::tuple<Targs...> args)
+	static OpenTTDCommandPosting Posting(const auto &packed, StringID err_message, Tcallback *callback, TileIndex location)
 	{
-		/* Where to show the message? */
-		TileIndex tile{};
-		if constexpr (std::is_same_v<TileIndex, std::tuple_element_t<0, decltype(args)>>) {
-			tile = std::get<0>(args);
-		}
-
-		return InternalPost(err_message, callback, my_cmd, network_command, tile, std::move(args));
+		return {
+			.args = {packed.data(), packed.size()},
+			.err_message = err_message,
+			.location = location.base(),
+			.cmd = Tcmd,
+			.callback = ::GetNetworkCallbackIndex(reinterpret_cast<CommandCallback *>(reinterpret_cast<void(*)()>(callback))),
+		};
 	}
 
+	/**
+	 * Post the command in Rust, which owns every step of it.
+	 * @param err_message Message prefix to show on error
+	 * @param callback A callback function to call after the command is finished
+	 * @param location Tile location for user feedback, for a command that has none in its arguments.
+	 * @param args Parameters for the command
+	 * @return \c true if the command succeeded, else \c false.
+	 */
 	template <typename Tcallback>
-	static bool InternalPost(StringID err_message, Tcallback *callback, bool my_cmd, bool network_command, TileIndex tile, std::tuple<Targs...> args)
+	static bool InternalPost(StringID err_message, Tcallback *callback, TileIndex location, std::tuple<const Targs &...> args)
 	{
-		const auto &services = GetRustCommandServices();
-		/* Do not even think about executing out-of-bounds tile-commands. */
-		if (openttd_rust_command_tile_rejected(&services, tile.base(), GetCommandFlags<Tcmd>().Test(CommandFlag::AllTiles)) != 0) return false;
-
-		auto [err, estimate_only, only_sending] = openttd_rust_command_admit(&services, Tcmd, GetCommandFlags<Tcmd>().base(), tile.base(), err_message, network_command);
-		if (err != 0) return false;
-
-		/* Only set client IDs when the command does not come from the network. */
-		if (!network_command && GetCommandFlags<Tcmd>().Test(CommandFlag::ClientID)) SetClientIds(args, std::index_sequence_for<Targs...>{});
-
-		Tret res = Execute(err_message, reinterpret_cast<CommandCallback *>(reinterpret_cast<void(*)()>(callback)), my_cmd, estimate_only != 0, network_command, tile, args);
-		openttd_rust_command_posted(&services, Cost(res), tile.base(), estimate_only != 0, only_sending != 0, err_message, my_cmd);
-
-		if (estimate_only == 0 && only_sending == 0 && callback != nullptr) {
-			if constexpr (std::is_same_v<Tcallback, CommandCallback>) {
-				/* Callback that doesn't need any command arguments. */
-				callback(Tcmd, ExtractCommandCost(res), tile);
-			} else if constexpr (std::is_same_v<Tcallback, CommandCallbackData>) {
-				/* Generic callback that takes packed arguments as a buffer. */
-				if constexpr (std::is_same_v<Tret, CommandCost>) {
-					callback(Tcmd, ExtractCommandCost(res), EndianBufferWriter<CommandDataBuffer>::FromValue(args), {});
-				} else {
-					callback(Tcmd, ExtractCommandCost(res), EndianBufferWriter<CommandDataBuffer>::FromValue(args), EndianBufferWriter<CommandDataBuffer>::FromValue(RemoveFirstTupleElement(res)));
-				}
-			} else if constexpr (!std::is_same_v<Tret, CommandCost> && std::is_same_v<Tcallback *, typename CommandTraits<Tcmd>::RetCallbackProc>) {
-				std::apply(callback, std::tuple_cat(std::make_tuple(Tcmd), res));
-			} else {
-				/* Callback with arguments. We assume that the tile is only interesting if it actually is in the command arguments. */
-				if constexpr (std::is_same_v<Tret, CommandCost>) {
-					std::apply(callback, std::tuple_cat(std::make_tuple(Tcmd, res), args));
-				} else {
-					std::apply(callback, std::tuple_cat(std::make_tuple(Tcmd), res, args));
-				}
-			}
-		}
-
-		return ExtractCommandCost(res).Succeeded();
-	}
-
-	/** Helper to process a single ClientID argument. */
-	template <class T>
-	static inline bool ClientIdIsSet([[maybe_unused]] T &data)
-	{
-		if constexpr (std::is_same_v<ClientID, T>) {
-			return data != INVALID_CLIENT_ID;
-		} else {
-			return true;
-		}
-	}
-
-	/** Check if all ClientID arguments are set to valid values. */
-	template <class Ttuple, size_t... Tindices>
-	static inline bool AllClientIdsSet(Ttuple &values, std::index_sequence<Tindices...>)
-	{
-		return (ClientIdIsSet(std::get<Tindices>(values)) && ...);
-	}
-
-	template <class Ttuple>
-	static inline Money ExtractAdditionalMoney([[maybe_unused]] Ttuple &values)
-	{
-		if constexpr (std::is_same_v<std::tuple_element_t<1, Tret>, Money>) {
-			return std::get<1>(values);
-		} else {
-			return {};
-		}
-	}
-
-	static Tret Execute(StringID err_message, CommandCallback *callback, bool, bool estimate_only, bool network_command, TileIndex tile, std::tuple<Targs...> args)
-	{
-		/* Prevent recursion; it gives a mess over the network */
-		RecursiveCommandCounter counter{};
-		assert(counter.IsTopLevel());
-
-		/* Command flags are used internally */
-		constexpr CommandFlags cmd_flags = GetCommandFlags<Tcmd>();
-
-		if constexpr (cmd_flags.Test(CommandFlag::ClientID)) {
-			/* Make sure arguments are properly set to a ClientID also when processing external commands. */
-			assert(AllClientIdsSet(args, std::index_sequence_for<Targs...>{}));
-		}
-
-		const auto &services = GetRustCommandServices();
-		CommandExecutionScope cur_company{Tcmd, cmd_flags, tile};
-		if (openttd_rust_command_prepare(&services, &cur_company.execution) == 0) return MakeResult(CMD_ERROR);
-
-		/* Test the command. */
-		DoCommandFlags flags = CommandFlagsToDCFlags(cmd_flags);
-		Tret res = std::apply(CommandTraits<Tcmd>::proc, std::tuple_cat(std::make_tuple(flags), args));
-
-		auto [exit_test, desync_log, send_net] = openttd_rust_command_tested(&services, &cur_company.execution, Cost(res), estimate_only, network_command);
-		if (exit_test != 0) {
-			if (desync_log != 0) LogCommandExecution(Tcmd, err_message, EndianBufferWriter<CommandDataBuffer>::FromValue(args), true);
-			openttd_rust_command_restore(&cur_company.execution);
-			return res;
-		}
-
-		/* If we are in network, and the command is not from the network
-		 * send it to the command-queue and abort execution. */
-		if (send_net != 0) {
-			::NetworkSendCommand(Tcmd, err_message, callback, _current_company, EndianBufferWriter<CommandDataBuffer>::FromValue(args));
-			openttd_rust_command_restore(&cur_company.execution);
-
-			/* Don't return anything special here; no error, no costs.
-			 * This way it's not handled by DoCommand and only the
-			 * actual execution of the command causes messages. Also
-			 * reset the storages as we've not executed the command. */
-			return {};
-		}
-
-		if (desync_log != 0) LogCommandExecution(Tcmd, err_message, EndianBufferWriter<CommandDataBuffer>::FromValue(args), false);
-
-		/* Actually try and execute the command. */
-		Tret res2 = std::apply(CommandTraits<Tcmd>::proc, std::tuple_cat(std::make_tuple(flags | DoCommandFlag::Execute), args));
-
-		/* Convention: If the second result element is of type Money,
-		 * this is the additional cash required for the command. */
-		Money additional_money{};
-		if constexpr (!std::is_same_v<Tret, CommandCost>) { // No short-circuiting for 'if constexpr'.
-			additional_money = ExtractAdditionalMoney(res2);
-		}
-
-		openttd_rust_command_finish(&services, &cur_company.execution, Cost(res), Cost(res2), static_cast<int64_t>(additional_money));
-		return res2;
+		const auto packed = PackCommandArguments<Tcmd>(args);
+		const OpenTTDCommandPosting posting = Posting(packed, err_message, callback, location);
+		bool succeeded = false;
+		RunCommandEntry<Tcmd>([&](ScriptUnwind *unwind) { succeeded = openttd_rust_command_post(&posting, unwind) != 0; });
+		return succeeded;
 	}
 };
 
@@ -469,7 +357,7 @@ struct CommandHelper<Tcmd, Tret(*)(DoCommandFlags, Targs...), false> : CommandHe
 	template <typename Tcallback>
 	static inline bool Post(StringID err_message, Tcallback *callback, TileIndex location, Targs... args)
 	{
-		return CommandHelper<Tcmd, Tret(*)(DoCommandFlags, Targs...), true>::InternalPost(err_message, callback, true, false, location, std::forward_as_tuple(args...));
+		return CommandHelper<Tcmd, Tret(*)(DoCommandFlags, Targs...), true>::InternalPost(err_message, callback, location, std::forward_as_tuple(args...));
 	}
 };
 
@@ -479,5 +367,20 @@ struct CommandHelper<Tcmd, Tret(*)(DoCommandFlags, Targs...), false> : CommandHe
 
 template <Commands Tcmd>
 using Command = CommandHelper<Tcmd, typename CommandTraits<Tcmd>::ProcType, !GetCommandFlags<Tcmd>().Test(CommandFlag::Location)>;
+
+/**
+ * Run the procedure of a command whose body is Rust's and has no export of its own.
+ * @param flags Flags for the command and how to execute the command
+ * @param args Parameters for the command
+ * @return The cost of the command or an error.
+ */
+template <Commands Tcmd>
+CommandCost RustCommandProc(DoCommandFlags flags, const typename CommandTraits<Tcmd>::Args &args)
+{
+	const auto packed = PackCommandArguments<Tcmd>(args);
+	CommandCost result;
+	openttd_rust_command_proc(Tcmd, {packed.data(), packed.size()}, flags.base(), reinterpret_cast<OpenTTDCommandCost *>(&result));
+	return result;
+}
 
 #endif /* COMMAND_FUNC_H */

@@ -5,14 +5,24 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The arguments of the news commands (`news_cmd.h`).
+//! The news commands (`news_cmd.h`): `CmdCustomNewsItem` (`news_gui.cpp`).
 
-use crate::company_type::CompanyID;
+use crate::base_station_base::Station;
+use crate::command::PostedCommand;
+use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::company_func::current_company;
+use crate::company_type::{CompanyID, Owner};
 use crate::endian_buffer::command_args;
-use crate::news_type::{NewsReference, NewsType};
-use crate::strings_type::EncodedStr;
+use crate::industry::INDUSTRY_POOL;
+use crate::map_func::World;
+use crate::news_func::{AddNewsItemArgs, add_news_item};
+use crate::news_type::{NewsFlags, NewsReference, NewsStyle, NewsType};
+use crate::services::{Cost, Services};
+use crate::strings_type::{EncodedStr, EncodedString};
+use crate::town::TOWN_POOL;
 
 /// The arguments of `CmdCustomNewsItem`: create a new custom news item.
+#[derive(Clone, Copy)]
 pub(crate) struct CmdCustomNewsItem<'a> {
     /// `NewsType` of the message.
     pub(crate) r#type: NewsType,
@@ -27,6 +37,80 @@ pub(crate) struct CmdCustomNewsItem<'a> {
 command_args!(CMD_CUSTOM_NEWS_ITEM: for<'a> CmdCustomNewsItem<'a> {
     r#type, company, reference, text,
 });
+
+impl PostedCommand for CmdCustomNewsItem<'_> {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        out.succeed_if(cmd_custom_news_item(
+            crate::command_post::shared(),
+            flags,
+            *self,
+        ));
+    }
+}
+
+/// `IsValidNewsReference`: check if the reference of a news item is valid, i.e. whether what
+/// it names exists.
+fn is_valid_news_reference(shared: &Services, reference: NewsReference) -> bool {
+    match reference {
+        NewsReference::None => true,
+        NewsReference::Tile(t) => World::new(shared).is_valid_tile(t),
+        NewsReference::Vehicle(v) => {
+            crate::orders::vehicle_get_if_valid(v, crate::command_post::vehicles().orders).is_some()
+        }
+        NewsReference::Station(s) => Station::is_valid_id(shared, s),
+        NewsReference::Industry(i) => INDUSTRY_POOL.get_if_valid(i).is_some(),
+        NewsReference::Town(t) => TOWN_POOL.get_if_valid(t).is_some(),
+        NewsReference::Engine(e) => {
+            crate::engine_capabilities::is_valid_id(crate::command_post::vehicles().vehicles, e)
+        }
+    }
+}
+
+/// `CmdCustomNewsItem`: create a new custom news item. Returns false for `CMD_ERROR`.
+fn cmd_custom_news_item(
+    shared: &Services,
+    flags: DoCommandFlags,
+    args: CmdCustomNewsItem<'_>,
+) -> bool {
+    let CmdCustomNewsItem {
+        r#type,
+        company,
+        reference,
+        text,
+    } = args;
+    if current_company() != Owner::OWNER_DEITY {
+        return false;
+    }
+
+    if company != Owner::INVALID_OWNER && !crate::company_base::is_valid_id(shared, company) {
+        return false;
+    }
+    if r#type >= NewsType::End {
+        return false;
+    }
+    if text.0.is_empty() {
+        return false;
+    }
+
+    if !is_valid_news_reference(shared, reference) {
+        return false;
+    }
+
+    if company != Owner::INVALID_OWNER && company != CompanyID::from_base((shared.local_company)())
+    {
+        return true;
+    }
+
+    if flags.test(DoCommandFlag::Execute) {
+        let headline = EncodedString::from_encoded(text.0.to_vec());
+        add_news_item(&AddNewsItemArgs {
+            ref1: reference.record(),
+            ..AddNewsItemArgs::new(&headline, r#type, NewsStyle::Normal, NewsFlags::default())
+        });
+    }
+
+    true
+}
 
 #[cfg(test)]
 mod tests {

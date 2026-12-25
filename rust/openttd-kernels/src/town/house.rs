@@ -38,6 +38,7 @@ use super::{
 use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_type::{CargoArray, CargoLabel, CargoType, CargoTypes, is_valid_cargo_type};
 use crate::cargotype::{TOWN_PRODUCTION_DIVISOR, TownProductionEffect};
+use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, Owner};
@@ -62,6 +63,7 @@ use crate::newgrf_spritegroup::ResolverObjectMethods;
 use crate::openttd::GameMode;
 use crate::random_func;
 use crate::random_func::chance16_i;
+use crate::services::Cost;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Services};
 use crate::services_assert::native_assert;
 use crate::settings_type::PlaceHouses;
@@ -145,6 +147,21 @@ pub(crate) struct CmdPlaceHouse {
 }
 
 command_args!(CMD_PLACE_HOUSE: CmdPlaceHouse { tile, house, is_protected, replace });
+impl PostedCommand for CmdPlaceHouse {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let house = house(
+            crate::command_post::town_founding().growth,
+            crate::command_post::shared(),
+        );
+        house.cmd_place_house(
+            HouseCommandCall {
+                result: out.0,
+                flags,
+            },
+            *self,
+        );
+    }
+}
 
 /// Execution flags and result storage for the house command.
 #[derive(Clone, Copy)]

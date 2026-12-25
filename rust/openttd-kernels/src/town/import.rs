@@ -5,12 +5,10 @@
 //! unexpanded.
 #![deny(unsafe_code)]
 
-use super::commands::{CmdExpandTown, ExpandTownContext};
-use super::founding::{
-    CmdFoundTown, FoundTownContext, FoundingServices, Frame, TownSize, cmd_found_town,
-};
+use super::commands::CmdExpandTown;
+use super::founding::{CmdFoundTown, TownSize};
 use super::{TOWN_POOL, Town};
-use crate::command::internal_post;
+use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::CompanyID;
 use crate::error::{WarningLevel, show_error_message};
@@ -18,7 +16,8 @@ use crate::fileio_func::fio_fopen_file;
 use crate::fileio_type::Subdirectory;
 use crate::heightmap::HeightmapRotation;
 use crate::json::{self, Value};
-use crate::services::{ByteSpan, CommandServices, Services};
+use crate::network_command::CommandCallback;
+use crate::services::{ByteSpan, Services};
 use crate::settings_type::settings_game;
 use crate::signs_cmd::CmdPlaceSign;
 use crate::strings_func::get_encoded_string;
@@ -172,12 +171,6 @@ fn named_error(detail: StringID, name: &[u8]) {
 
 /// One `LoadTownData`.
 struct Import<'a> {
-    /// The tables and native frames of `CmdFoundTown`.
-    founding: FoundTownContext,
-    /// The command table.
-    command: &'a CommandServices,
-    /// The table of the sign commands.
-    signs: &'a crate::signs_cmd::Services,
     /// The shared table.
     shared: &'a Services,
 }
@@ -247,15 +240,20 @@ impl Import<'_> {
         // The target might be on water, blocked somehow, or on a steep slope that can't be terraformed by the founding command.
         while !spiral.is_end() {
             let tile = map.tile_xy(spiral.x, spiral.y);
-            town_id = self.found_town(CmdFoundTown {
+            // A tile that `Do` rejects gives the default ID, 0, which is not `TownID::Invalid`.
+            town_id = CmdFoundTown {
                 tile,
                 size: TownSize::TSZ_SMALL,
                 city: feature.is_city,
                 layout,
                 random_location: false,
                 townnameparts: 0,
-                text: ByteSpan::of(feature.name),
-            });
+                text: feature.name,
+            }
+            .run(
+                DoCommandFlags::from_element(DoCommandFlag::Execute),
+                |_, (_, town_id)| town_id,
+            );
             // Check if the command succeeded.
             if town_id != TownID::Invalid {
                 break;
@@ -263,40 +261,6 @@ impl Import<'_> {
             spiral = spiral.advance(map.size_x(), size_y);
         }
         town_id
-    }
-
-    /// `std::get<TownID>(Command<CMD_FOUND_TOWN>::Do(DoCommandFlag::Execute, ...))`. A tile that
-    /// `Do` rejects gives the default ID, 0, which is not `TownID::Invalid`.
-    #[expect(
-        unsafe_code,
-        reason = "the process-lifetime tables and the call-local result"
-    )]
-    fn found_town(&self, cmd: CmdFoundTown) -> TownID {
-        // SAFETY: The tables and the native frames are live for the import; `with_cost`
-        // constructs and destroys the native result around the synchronous command.
-        unsafe {
-            crate::command::with_cost(self.command.cost, |out| {
-                crate::command::command_do(
-                    self.command,
-                    out,
-                    cmd.tile,
-                    DoCommandFlags::from_element(DoCommandFlag::Execute),
-                    |flags| cmd_found_town(self.founding, out.0, flags, cmd),
-                )
-            })
-        }
-    }
-
-    /// `Command<CMD_EXPAND_TOWN>::Post(town_id, grow_amount, modes)`.
-    #[expect(unsafe_code, reason = "the process-lifetime table's getter")]
-    fn expand_town(&self, cmd: CmdExpandTown) {
-        // SAFETY: The founding table is live for the process.
-        let s = unsafe { ((*self.founding.s).commands)() };
-        let context = ExpandTownContext {
-            s,
-            road: self.founding.road,
-        };
-        internal_post((self.shared.command_post)(), &context, cmd);
     }
 
     /// `LoadTownData`: found the towns of the file `filename`, then expand them to their target
@@ -338,7 +302,7 @@ impl Import<'_> {
                     tile: target_tile,
                     text: feature.name,
                 };
-                internal_post((self.shared.command_post)(), self.signs, sign);
+                sign.post(StringID::from_base(0), CommandCallback::NONE);
                 failed_towns = failed_towns.wrapping_add(1);
                 continue;
             }
@@ -372,11 +336,12 @@ impl Import<'_> {
             loop {
                 // SAFETY: The founded town's owner lives through expansion; each read ends before Post.
                 let before = unsafe { super::num_houses(state) };
-                self.expand_town(CmdExpandTown {
+                CmdExpandTown {
                     town_id,
                     grow_amount: HOUSES_TO_GROW,
                     modes: TownExpandMode::Buildings | TownExpandMode::Roads,
-                });
+                }
+                .post(StringID::from_base(0), CommandCallback::NONE);
                 // SAFETY: As above.
                 if unsafe { super::num_houses(state) } <= before {
                     fail_limit -= 1;
@@ -397,36 +362,15 @@ impl Import<'_> {
 /// locations, and expand them to their target populations.
 ///
 /// # Safety
-/// `founding` and `signs` are the process-lifetime tables. `road`, `frame` and the bytes of
-/// `filename` are live for the call.
+/// The bytes of `filename` are live for the call.
 #[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over native tables and frames")]
-pub unsafe extern "C" fn openttd_rust_load_town_data(
-    founding: *const FoundingServices,
-    signs: &crate::signs_cmd::Services,
-    road: *const crate::road_cmd::CommandContext,
-    frame: *mut Frame,
-    filename: ByteSpan,
-    rotation: u8,
-) {
-    // SAFETY: This function's contract, and the founding table's: its tables live as long.
-    let (command, shared, filename) = unsafe {
-        (
-            &*(*founding).command,
-            &*(*founding).shared,
-            filename.bytes(),
-        )
-    };
+#[expect(unsafe_code, reason = "an export over the caller's bytes")]
+pub unsafe extern "C" fn openttd_rust_load_town_data(filename: ByteSpan, rotation: u8) {
     let import = Import {
-        founding: FoundTownContext {
-            s: founding,
-            road,
-            frame,
-        },
-        command,
-        signs,
-        shared,
+        shared: crate::command_post::shared(),
     };
+    // SAFETY: This function's contract.
+    let filename = unsafe { filename.bytes() };
     import.load_town_data(filename, HeightmapRotation::from_underlying(rotation));
 }
 

@@ -21,6 +21,7 @@
 
 use crate::bitmath_func::gb;
 use crate::clear_map::{ClearGround, get_clear_density, get_clear_ground, is_clear_ground};
+use crate::command::PostedCommand;
 use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_func::current_company;
@@ -155,6 +156,19 @@ crate::abi::shared_records! {
 }
 
 command_args!(CMD_PLANT_TREE: CmdPlantTree { tile, start_tile, tree_to_plant, diagonal });
+impl PostedCommand for CmdPlantTree {
+    #[expect(unsafe_code, reason = "the process-lifetime tables")]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        // SAFETY: The tables live for the process.
+        let trees = unsafe {
+            Trees::new(
+                crate::command_post::tile_procs().trees,
+                crate::command_post::shared(),
+            )
+        };
+        cmd_plant_tree(&trees, crate::command_post::command(), flags, self, out);
+    }
+}
 
 /// The immutable service tables of one entry. They are C++ statics, never world storage, so
 /// holding them across reentrant services is sound.

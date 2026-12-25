@@ -2,6 +2,7 @@
 //! Client admission, map transfer and disconnect decisions. Save filters, presentation and
 //! socket transport stay native. Raw field accesses end before callbacks, including map loads.
 #![allow(unsafe_code, missing_docs)]
+use crate::command::PostedCommand;
 use crate::company_type::CompanyID;
 use crate::console_type::CC_DEFAULT;
 use crate::debug::debug;
@@ -684,7 +685,16 @@ pub(crate) fn map_loaded(
             debug!(net, 9, "Client::join_status = REGISTERING");
             set_join_status(s, NetworkJoinStatus::NETWORK_JOIN_STATUS_REGISTERING);
             (s.show_join_window)();
-            crate::command_post::new_company(f.command.company.shared, own_client_id(s));
+            crate::company::CmdCompanyCtrl {
+                cca: crate::company_type::CompanyCtrlAction::CCA_NEW,
+                company_id: CompanyID::Invalid,
+                reason: crate::company_type::CompanyRemoveReason::CRR_NONE,
+                client_id: own_client_id(s),
+            }
+            .post(
+                crate::strings_type::StringID::from_base(0),
+                crate::network_command::CommandCallback::NONE,
+            );
         }
     } else {
         /* take control over an existing company */

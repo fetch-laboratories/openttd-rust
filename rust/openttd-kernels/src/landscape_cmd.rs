@@ -16,7 +16,9 @@
 //! pointer, with no reference formed, since the nested clear commands write the same
 //! fields.
 use crate::bitmath_func::gb;
+use crate::command::PostedCommand;
 use crate::command::with_cost;
+use crate::command::with_costs;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
 use crate::company_func::{current_company, set_current_company};
@@ -90,6 +92,14 @@ pub(crate) struct CmdClearArea {
 }
 
 command_args!(CMD_CLEAR_AREA: CmdClearArea { tile, start_tile, diagonal } -> (i64,));
+impl PostedCommand for CmdClearArea {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let w = World::of_tables();
+        (with_costs(out.1, |[last_error, ret]| {
+            w.cmd_clear_area(out, last_error, ret, flags, self)
+        }),)
+    }
+}
 /// The arguments of `CmdTerraformLand`.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdTerraformLand {
@@ -102,6 +112,12 @@ pub(crate) struct CmdTerraformLand {
 }
 
 command_args!(CMD_TERRAFORM_LAND: CmdTerraformLand { tile, slope, dir_up } -> (i64, TileIndex));
+impl PostedCommand for CmdTerraformLand {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let w = World::of_tables();
+        (0, w.cmd_terraform_land(out, flags, self))
+    }
+}
 /// The arguments of `CmdLevelLand`.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdLevelLand {
@@ -116,6 +132,14 @@ pub(crate) struct CmdLevelLand {
 }
 
 command_args!(CMD_LEVEL_LAND: CmdLevelLand { tile, start_tile, diagonal, lm } -> (i64, TileIndex));
+impl PostedCommand for CmdLevelLand {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let w = World::of_tables();
+        with_costs(out.1, |[last_error, ret]| {
+            w.cmd_level_land(out, last_error, ret, flags, self)
+        })
+    }
+}
 
 /// `CmdLandscapeClear`'s parameters.
 #[derive(Clone, Copy)]
@@ -125,6 +149,12 @@ pub(crate) struct CmdLandscapeClear {
 }
 
 command_args!(CMD_LANDSCAPE_CLEAR: CmdLandscapeClear { tile });
+impl PostedCommand for CmdLandscapeClear {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let w = World::of_tables();
+        w.cmd_landscape_clear(out, flags, self.tile);
+    }
+}
 
 /// Set of tiles.
 type TileIndexSet = BTreeSet<TileIndex>;
@@ -305,6 +335,12 @@ struct World<'a> {
     map: map_func::World<'a>,
 }
 impl<'a> World<'a> {
+    /// The context of a command's procedure, over the process's tables.
+    #[expect(unsafe_code, reason = "the process-lifetime tables")]
+    fn of_tables() -> Self {
+        // SAFETY: The table lives for the process, and the caller runs a command.
+        unsafe { Self::new(crate::command_post::landscape()) }
+    }
     /// # Safety
     /// The module's entry contract.
     #[allow(unsafe_code, reason = "the module's entry contract")]
@@ -1203,8 +1239,8 @@ pub(crate) fn clear_command(
     unsafe_code,
     reason = "a native cost on this stack frame for the nested command"
 )]
-pub(crate) fn landscape_clear(shared: &Services, tile: TileIndex, flags: DoCommandFlags) {
-    let commands = ((shared.command_post)().command)();
+pub(crate) fn landscape_clear(tile: TileIndex, flags: DoCommandFlags) {
+    let commands = crate::command_post::command();
     // SAFETY: The cost lives for the nested command, which keeps no pointer to it.
     unsafe {
         with_cost(commands.cost, |cost| {
@@ -1214,15 +1250,10 @@ pub(crate) fn landscape_clear(shared: &Services, tile: TileIndex, flags: DoComma
 }
 
 /// [`landscape_clear`] under `Backup<CompanyID> cur_company(_current_company, company)`.
-pub(crate) fn landscape_clear_as(
-    shared: &Services,
-    tile: TileIndex,
-    company: CompanyID,
-    flags: DoCommandFlags,
-) {
+pub(crate) fn landscape_clear_as(tile: TileIndex, company: CompanyID, flags: DoCommandFlags) {
     let cur_company = current_company();
     set_current_company(company);
-    landscape_clear(shared, tile, flags);
+    landscape_clear(tile, flags);
     set_current_company(cur_company);
 }
 

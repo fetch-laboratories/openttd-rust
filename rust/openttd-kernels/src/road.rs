@@ -28,6 +28,8 @@
 
 use crate::base_station_base::{self, BaseStation, Station};
 use crate::cargo_type::CargoType;
+use crate::command::PostedCommand;
+use crate::command_type::DoCommandFlags;
 use crate::company_func::{current_company, set_current_company};
 use crate::company_type::Owner;
 use crate::direction_func::{
@@ -3587,6 +3589,14 @@ pub(crate) struct CmdTurnRoadVeh {
 }
 
 command_args!(CMD_TURN_ROADVEH: CmdTurnRoadVeh { veh_id }, location);
+impl PostedCommand for CmdTurnRoadVeh {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let entry = entry!(std::ptr::from_ref(
+            crate::command_post::vehicle_build().refit.road
+        ));
+        entry.cmd_turn_road_veh(out, flags, *self);
+    }
+}
 
 /// `CmdTurnRoadVeh`, over the positional base integers of the command.
 /// # Safety

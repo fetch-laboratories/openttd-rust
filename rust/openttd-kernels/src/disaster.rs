@@ -330,7 +330,6 @@ fn disaster_clear_square(t: &Tables<'_>, tile: TileIndex) {
         TileType::MP_RAILWAY => {
             if is_human_id(t.identity(), world.owner(tile)) && !world.is_rail_depot(tile) {
                 crate::landscape_cmd::landscape_clear_as(
-                    t.shared,
                     tile,
                     Owner::OWNER_WATER,
                     DoCommandFlags::from_element(DoCommandFlag::Execute),
@@ -343,7 +342,6 @@ fn disaster_clear_square(t: &Tables<'_>, tile: TileIndex) {
 
         TileType::MP_HOUSE => {
             crate::landscape_cmd::landscape_clear_as(
-                t.shared,
                 tile,
                 Owner::OWNER_NONE,
                 DoCommandFlags::from_element(DoCommandFlag::Execute),

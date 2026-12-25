@@ -117,9 +117,7 @@ const OpenTTDWorldServices &GetRustWorldServices() noexcept
 		.modal = RustHasModalProgress,
 		.place_cursor = []() noexcept { SetObjectToPlace(SPR_CURSOR_ZZZ, PAL_NONE, HT_NONE, WC_MAIN_WINDOW, 0); },
 		.prepare_progress = []() noexcept { PrepareGenerateWorldProgress(); },
-		.reset_object = []() noexcept { ResetObjectToPlace(); },
 		.reset_windows = RustResetWindowSystem,
-		.scroll = [](uint32_t tile) noexcept { ScrollMainWindowToTile(TileIndex(tile), true); },
 		.set_exit = RustSetExitGame,
 		.set_modal = [](bool value) noexcept { SetModalProgress(value); },
 		.setup_windows = RustSetupColoursAndInitialWindow,
@@ -187,7 +185,5 @@ void HandleGeneratingWorldAbortion()
  */
 void LoadTownData()
 {
-	OpenTTDTownFoundingFrame frame;
-	RustRoadCommandContext road;
-	openttd_rust_load_town_data(&GetRustTownFoundingServices(), &GetRustSignServices(), &road.view, &frame, RustByteSpan(_file_to_saveload.name), _settings_game.game_creation.heightmap_rotation);
+	openttd_rust_load_town_data(RustByteSpan(_file_to_saveload.name), _settings_game.game_creation.heightmap_rotation);
 }

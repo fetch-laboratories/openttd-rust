@@ -393,28 +393,9 @@ pub(crate) const fn slot() -> &'static ServiceSlot<Services> {
 }
 
 impl Services {
-    /// The command post, through the scanner table's shared table.
-    fn command_post(&self) -> &'static crate::command_post::Services {
-        ((self.scanner)().shared().command_post)()
-    }
-
-    /// The company table, through the command post's command table.
-    #[expect(unsafe_code, reason = "the process-lifetime table C++ binds")]
-    pub(crate) fn companies(&self) -> &'static crate::company::Services {
-        // SAFETY: The command table's company table lives for the process.
-        unsafe { &*(((self.command_post().command)()).company)() }
-    }
-
     /// The script scanner table.
     pub(crate) fn scanner(&self) -> &'static crate::script_scanner::Services {
         (self.scanner)()
-    }
-
-    /// The world generation table, through the command post's session table.
-    #[expect(unsafe_code, reason = "the process-lifetime table C++ binds")]
-    pub(crate) fn world(&self) -> &'static crate::genworld::WorldServices {
-        // SAFETY: The world generation table lives for the process.
-        unsafe { &*(((self.command_post().session)()).world)() }
     }
 }
 
@@ -570,18 +551,14 @@ pub(crate) mod tests {
         }
     }
     thread_local! {
-        /// The thread's scanner table, whose only route is the shared table's command post,
-        /// and the command and session tables that post leads to.
+        /// The thread's scanner table, and the command and session tables of the command post.
         static TABLES: (
             &'static crate::script_scanner::Services,
             &'static crate::services::CommandServices,
             &'static crate::session::Services,
         ) = {
             let scanner: &'static _ = Box::leak(Box::new(crate::script_scanner::Services {
-                shared: Box::leak(Box::new(crate::services::Services {
-                    command_post: post,
-                    ..crate::test_tables::SHARED
-                })),
+                shared: &crate::test_tables::SHARED,
                 ..crate::script_scanner::Services::TEST_TABLE
             }));
             let command: &'static _ = Box::leak(Box::new(crate::services::CommandServices {
@@ -595,14 +572,11 @@ pub(crate) mod tests {
             (scanner, command, session)
         };
     }
-    extern "C" fn post() -> &'static crate::command_post::Services {
-        static POST: crate::command_post::Services = crate::command_post::Services {
-            command,
-            session,
-            ..crate::test_tables::COMMAND_POST
-        };
-        &POST
-    }
+    static POST: crate::command_post::Services = crate::command_post::Services {
+        command,
+        session,
+        ..crate::test_tables::COMMAND_POST
+    };
     extern "C" fn scanner() -> &'static crate::script_scanner::Services {
         TABLES.with(|t| t.0)
     }
@@ -717,6 +691,7 @@ pub(crate) mod tests {
         static BIND: std::sync::Once = std::sync::Once::new();
         BIND.call_once(|| {
             slot().exchange(&raw const RECORDING);
+            crate::command_post::bind(&POST);
         });
     }
 

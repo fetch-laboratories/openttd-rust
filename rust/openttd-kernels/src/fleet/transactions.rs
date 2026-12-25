@@ -21,6 +21,7 @@ use super::{
 };
 use crate::bitmath_func::{has_at_most_one_bit, has_bit64};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
+use crate::command::PostedCommand;
 use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
@@ -1321,6 +1322,16 @@ pub(crate) struct CmdAutoreplaceVehicle {
 }
 
 command_args!(CMD_AUTOREPLACE_VEHICLE: CmdAutoreplaceVehicle { veh_id });
+impl PostedCommand for CmdAutoreplaceVehicle {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_autoreplace_vehicle(
+            crate::command_post::vehicles().transactions,
+            out,
+            flags,
+            *self,
+        );
+    }
+}
 
 /// `CmdAutoreplaceVehicle`: autoreplaces a vehicle; trains are replaced as a whole chain,
 /// free wagons in depot are replaced on their own. The cost of this operation or an error is
@@ -1484,6 +1495,16 @@ pub(crate) struct CmdSetAutoReplace {
 command_args!(CMD_SET_AUTOREPLACE: CmdSetAutoReplace {
     id_g, old_engine_type, new_engine_type, when_old,
 });
+impl PostedCommand for CmdSetAutoReplace {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_set_auto_replace(
+            crate::command_post::vehicles().transactions,
+            out,
+            flags,
+            *self,
+        );
+    }
+}
 
 /// `CmdSetAutoReplace`: change engine renewal parameters. The cost of this operation or an
 /// error is written to `cost`.

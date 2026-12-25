@@ -32,6 +32,27 @@ pub struct Context {
     pub error: *mut services::CommandCost,
     pub road: *const road_cmd::CommandContext,
 }
+/// `RustTileOwnerContext`: runs `body` with the context a change of tile owners takes, its three
+/// scratch results constructed in order and destroyed in reverse.
+pub(crate) fn with_context<T>(
+    costs: &services::CommandCostServices,
+    body: impl FnOnce(&Context) -> T,
+) -> T {
+    crate::command::with_costs(costs, |[cost, ret, error]| {
+        let road = road_cmd::CommandContext {
+            services: crate::command_post::roads(),
+            cost: cost.0,
+            ret: ret.0,
+        };
+        body(&Context {
+            services: crate::command_post::tile_owners(),
+            cost: cost.0,
+            ret: ret.0,
+            error: error.0,
+            road: &raw const road,
+        })
+    })
+}
 /// `ChangeTileOwner`: change the owner of a tile from `old_owner` to `new_owner`, through
 /// the tile type's `change_tile_owner_proc`, retaining each original named tile handler.
 ///

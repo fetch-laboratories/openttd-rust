@@ -6,6 +6,7 @@
 #![allow(clippy::many_single_char_names, clippy::too_many_lines)]
 use super::{CommonServices, TransactionServices, build, construct, refit};
 use crate::cargo_type::is_valid_cargo_type;
+use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
 use crate::company_func::current_company;
@@ -1004,6 +1005,16 @@ pub(crate) struct CmdMoveRailVehicle {
 command_args!(CMD_MOVE_RAIL_VEHICLE: CmdMoveRailVehicle {
     src_veh, dest_veh, move_chain,
 }, location);
+impl PostedCommand for CmdMoveRailVehicle {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        // SAFETY: The module's contract: live results and process-lifetime tables.
+        unsafe { cmd_move_rail_vehicle(crate::command_post::vehicle_build(), out.0, flags, *self) };
+    }
+}
 
 /// `CmdMoveRailVehicle`: move a rail vehicle around inside the depot.
 /// `DoCommandFlag::AutoReplace` is set when autoreplace tries to undo its

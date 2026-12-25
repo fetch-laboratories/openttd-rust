@@ -16,6 +16,7 @@ struct OpenTTDCompanyFinanceServices;
 struct OpenTTDCompanyServices;
 struct OpenTTDLandscapeCommandServices;
 struct OpenTTDSharedServices;
+struct ScriptUnwind;
 struct OpenTTDCommandServices {
 	uint16_t (*command_flags)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(command_flags);
 	OpenTTDByteSpan (*command_name)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(command_name);
@@ -40,12 +41,8 @@ uint8_t openttd_rust_command_tile_rejected(const OpenTTDCommandServices *, uint3
 uint8_t openttd_rust_command_do_test(const OpenTTDCommandServices *, bool, uint16_t);
 uint8_t openttd_rust_command_do_tested(const OpenTTDCommandServices *, OpenTTDCommandCost *, uint16_t, bool);
 void openttd_rust_command_do_executed(const OpenTTDCommandServices *, OpenTTDCommandCost *, uint16_t, bool);
-uint8_t openttd_rust_command_prepare(const OpenTTDCommandServices *, OpenTTDCommandExecution *);
-OpenTTDCommandValidation openttd_rust_command_tested(const OpenTTDCommandServices *, const OpenTTDCommandExecution *, OpenTTDCommandCost *, bool, bool);
-void openttd_rust_command_restore(OpenTTDCommandExecution *);
-void openttd_rust_command_finish(const OpenTTDCommandServices *, OpenTTDCommandExecution *, const OpenTTDCommandCost *, OpenTTDCommandCost *, int64_t);
-OpenTTDCommandAdmission openttd_rust_command_admit(const OpenTTDCommandServices *, uint8_t, uint16_t, uint32_t, uint32_t, bool);
-void openttd_rust_command_posted(const OpenTTDCommandServices *, const OpenTTDCommandCost *, uint32_t, bool, bool, uint32_t, bool);
-void openttd_rust_command_log_execution(const OpenTTDCommandServices *, uint8_t, uint32_t, OpenTTDByteSpan, bool);
+uint8_t openttd_rust_command_post(const OpenTTDCommandPosting *posting, ScriptUnwind *unwind);
+void openttd_rust_command_proc(uint8_t cmd, OpenTTDByteSpan args, uint16_t flags, OpenTTDCommandCost *out);
+void openttd_rust_command_unsafe(const OpenTTDCommandPosting *posting, bool estimate_only, OpenTTDCommandCost *out, OpenTTDCommandResults *results, ScriptUnwind *unwind);
 }
 #endif /* RUST_COMMAND_SERVICES_FFI_H */

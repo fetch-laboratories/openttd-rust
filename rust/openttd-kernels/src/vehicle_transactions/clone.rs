@@ -2,6 +2,8 @@
 //! Whole clone assembly, including partial construction and order/cash rollback.
 use super::{build, refit};
 use crate::cargo_type::CargoType;
+use crate::command::PostedCommand;
+use crate::command::with_costs;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::economy_type::ExpensesType;
 use crate::endian_buffer::command_args;
@@ -125,6 +127,30 @@ pub(crate) struct CmdCloneVehicle {
 }
 
 command_args!(CMD_CLONE_VEHICLE: CmdCloneVehicle { tile, veh_id, share_orders } -> (VehicleID,));
+impl PostedCommand for CmdCloneVehicle {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let s = (crate::command_post::services().vehicle_clone)();
+        let id = with_costs(out.1, |[part, temporary, refit_temporary]| {
+            // SAFETY: The module's contract: live results and process-lifetime tables.
+            unsafe {
+                cmd_clone_vehicle(
+                    s,
+                    out.0,
+                    part.0,
+                    temporary.0,
+                    refit_temporary.0,
+                    flags,
+                    *self,
+                )
+            }
+        });
+        (VehicleID::from_base(id),)
+    }
+}
 
 /// `CmdCloneVehicle`: clone a vehicle. If it is a train, it will clone all the
 /// cars too. Returns the new vehicle ID; the cost or error is in `out`.

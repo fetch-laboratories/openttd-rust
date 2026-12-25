@@ -12,6 +12,7 @@ use super::{
     Services, SpecHandle, TileServices,
 };
 use crate::bitmath_func::{gb, has_bit};
+use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, Owner};
@@ -34,6 +35,7 @@ use crate::newgrf_industries::IndustryAvailabilityCallType;
 use crate::newgrf_spritegroup::{RegisterSpan, ResolverObjectMethods};
 use crate::openttd::GameMode;
 use crate::random_func;
+use crate::services::Cost;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
 use crate::slope_func::{complement_slope, is_steep_slope};
@@ -66,6 +68,19 @@ pub struct TransactionContext {
     pub tiles: *const TileServices,
     pub command_checks: *const crate::services::CommandServices,
     pub costs: *const IndustryCostServices,
+}
+impl TransactionContext {
+    /// `GetIndustryTransactionContext()`.
+    fn of_tables() -> Self {
+        let production = super::production();
+        Self {
+            map: super::tick_map(production),
+            production,
+            tiles: crate::command_post::tile_owners().industry,
+            command_checks: crate::command_post::command(),
+            costs: crate::command_post::tile_procs().industry_costs,
+        }
+    }
 }
 /// `_ignore_industry_restrictions`, which the scenario editor's fund window sets around a
 /// build. The game-state mutex serializes every access, and C++ stores it in place.
@@ -908,7 +923,7 @@ unsafe fn engine<'a>(context: *const TransactionContext, out: *mut IndustryCost)
     // SAFETY: The caller's contract covers the nested tables.
     unsafe {
         let s: &Services = &*context.production;
-        let cost = crate::services::Cost(out.cast(), ((s.shared().command_post)().command)().cost);
+        let cost = crate::services::Cost(out.cast(), crate::command_post::command().cost);
         Engine {
             context,
             coordinates: OnceCell::new(),
@@ -933,6 +948,17 @@ pub(crate) struct CmdBuildIndustry {
     pub(crate) seed: u32,
 }
 command_args!(CMD_BUILD_INDUSTRY: CmdBuildIndustry { tile, it, first_layout, fund, seed });
+impl PostedCommand for CmdBuildIndustry {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let context = TransactionContext::of_tables();
+        // SAFETY: The module's contract: live results and process-lifetime tables.
+        unsafe { cmd_build_industry(out.0.cast(), flags, *self, &context) };
+    }
+}
 /// `CmdBuildIndustry`: build/fund an industry. The result in `out` holds the cost of this
 /// operation or an error.
 ///
@@ -1182,7 +1208,7 @@ pub(super) unsafe fn create_new_industry_with_services(
 ) -> *mut Industry {
     let shared = s.shared();
     let world = crate::map_func::World::new(shared);
-    let cmd = ((shared.command_post)().command)();
+    let cmd = crate::command_post::command();
     let context = TransactionContext {
         map: super::Map {
             size_x: world.dimensions.size_x(),

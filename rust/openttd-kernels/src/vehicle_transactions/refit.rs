@@ -4,6 +4,8 @@
 #![allow(clippy::too_many_lines, clippy::many_single_char_names)]
 use super::{CommonServices, vehicle_set};
 use crate::cargo_type::CargoType;
+use crate::command::PostedCommand;
+use crate::command::with_costs;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::economy_func::get_price;
 use crate::economy_type::{ExpensesType, Price};
@@ -11,6 +13,7 @@ use crate::endian_buffer::command_args;
 use crate::engine_type::EngineID;
 use crate::engine_type::RailVehicleTypes;
 use crate::services::CommandCost;
+use crate::services::Cost;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
 use crate::table::strings::{
@@ -423,6 +426,27 @@ pub(crate) struct CmdRefitVehicle {
 command_args!(CMD_REFIT_VEHICLE: CmdRefitVehicle {
     veh_id, new_cargo_type, new_subtype, auto_refit, only_this, num_vehicles,
 }, location -> (u32, u16, crate::cargo_type::CargoArray));
+impl PostedCommand for CmdRefitVehicle {
+    #[expect(
+        unsafe_code,
+        reason = "the synchronous command over process-lifetime tables and live results"
+    )]
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        let refit = with_costs(out.1, |[temporary]| {
+            // SAFETY: The module's contract: live results and process-lifetime tables.
+            unsafe {
+                cmd_refit_vehicle(
+                    crate::command_post::vehicle_build().refit,
+                    out.0,
+                    temporary.0,
+                    flags,
+                    *self,
+                )
+            }
+        });
+        (refit.total, refit.mail, refit.cargo)
+    }
+}
 
 /// `CmdRefitVehicle`: refits a vehicle to the specified cargo type.
 ///

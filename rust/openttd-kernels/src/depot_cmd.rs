@@ -1,5 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Command handling for depots (`depot_cmd.cpp`).
+use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::depot_base::{DepotRef, iterate_depots};
 use crate::depot_type::{DepotID, MAX_LENGTH_DEPOT_NAME_CHARS};
@@ -37,6 +38,19 @@ pub(crate) struct CmdRenameDepot<T = ByteSpan> {
 }
 
 command_args!(CMD_RENAME_DEPOT: for<'a> CmdRenameDepot<&'a [u8]> { depot_id, text });
+impl PostedCommand for CmdRenameDepot<&[u8]> {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        cmd_rename_depot(
+            (crate::command_post::services().depots)(),
+            out,
+            flags,
+            CmdRenameDepot {
+                depot_id: self.depot_id,
+                text: ByteSpan::of(self.text),
+            },
+        );
+    }
+}
 
 /// `IsUniqueDepotName`: check whether the given name is globally unique amongst depots.
 fn is_unique_depot_name(name: ByteSpan) -> bool {

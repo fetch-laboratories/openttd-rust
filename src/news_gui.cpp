@@ -944,31 +944,7 @@ uint32_t SerialiseNewsReference(const NewsReference &reference)
  */
 CommandCost CmdCustomNewsItem(DoCommandFlags flags, NewsType type, CompanyID company, NewsReference reference, const EncodedString &text)
 {
-	if (_current_company != OWNER_DEITY) return CMD_ERROR;
-
-	if (company != INVALID_OWNER && !Company::IsValidID(company)) return CMD_ERROR;
-	if (type >= NewsType::End) return CMD_ERROR;
-	if (text.empty()) return CMD_ERROR;
-
-	struct visitor {
-		bool operator()(const std::monostate &) { return true; }
-		bool operator()(const TileIndex t) { return IsValidTile(t); }
-		bool operator()(const VehicleID v) { return Vehicle::IsValidID(v); }
-		bool operator()(const StationID s) { return Station::IsValidID(s); }
-		bool operator()(const IndustryID i) { return _industry_pool.IsValidID(i.base()); }
-		bool operator()(const TownID t) { return _town_pool.IsValidID(t.base()); }
-		bool operator()(const EngineID e) { return Engine::IsValidID(e); }
-	};
-
-	if (!std::visit(visitor{}, reference)) return CMD_ERROR;
-
-	if (company != INVALID_OWNER && company != _local_company) return CommandCost();
-
-	if (flags.Test(DoCommandFlag::Execute)) {
-		AddNewsItem(EncodedString{text}, type, NewsStyle::Normal, {}, reference, {});
-	}
-
-	return CommandCost();
+	return RustCommandProc<CMD_CUSTOM_NEWS_ITEM>(flags, {type, company, reference, text});
 }
 
 /**

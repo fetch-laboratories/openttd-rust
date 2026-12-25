@@ -302,7 +302,7 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
         }),
         ..crate::test_tables::LANDSCAPE
     }));
-    shared.command_post = command_post;
+    crate::command_post::bind(command_post());
     let vehicles = vehicles();
     STATION_COMMANDS.set(leak(crate::station_cmd::CommandServicesTable {
         vehicle: vehicles,

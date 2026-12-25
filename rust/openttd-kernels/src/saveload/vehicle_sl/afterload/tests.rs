@@ -507,8 +507,8 @@ fn list_tables(vehicles: &Vehicles) -> &'static VehicleServices {
         settings,
         ..tt::COMPANY
     }));
+    crate::command_post::bind(command_post());
     let shared = shared_table(&Services {
-        command_post,
         company_identity: crate::test_kit::company_identity,
         ..tt::SHARED
     });

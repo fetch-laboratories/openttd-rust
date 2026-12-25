@@ -19,6 +19,7 @@
 use crate::base_station_base::BaseStation;
 use crate::cargo_type::{CargoArray, CargoType, CargoTypes, is_valid_cargo_type};
 use crate::cargotype::{TownProductionEffect, cargo_spec_get};
+use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_func::current_company;
 use crate::company_type::{CompanyID, Owner};
@@ -30,6 +31,7 @@ use crate::news_func::{AddNewsItemArgs, add_news_item};
 use crate::news_type::{NewsFlags, NewsStyle, NewsType};
 use crate::random_func;
 use crate::script_event_types::ScriptEvent;
+use crate::services::Cost;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
 use crate::source_type::{Source, SourceType};
@@ -755,6 +757,12 @@ pub(crate) struct CmdCreateSubsidy {
     pub(crate) dst: Source,
 }
 command_args!(CMD_CREATE_SUBSIDY: CmdCreateSubsidy { cargo_type, src, dst });
+impl PostedCommand for CmdCreateSubsidy {
+    fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
+        out.succeed_if(crate::command_post::subsidies().cmd_create_subsidy(flags, *self));
+    }
+}
+
 impl Services {
     /// `CmdCreateSubsidy`: create a new subsidy. Returns false for `CMD_ERROR`.
     pub(crate) fn cmd_create_subsidy(&self, flags: DoCommandFlags, args: CmdCreateSubsidy) -> bool {

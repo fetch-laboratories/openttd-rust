@@ -1529,8 +1529,8 @@ mod lengths {
             .command_pause_level
             .set(CommandPauseLevel::NoActions);
         crate::company_func::set_current_company(OWNER);
+        crate::command_post::bind(command_post());
         SHARED.set(leak(Services {
-            command_post,
             map: crate::map_func::fixture::statics(),
             movement: &raw const *movement,
             vehicle_pool: VEHICLES.with_borrow(crate::test_kit::TestVehicles::slot),
