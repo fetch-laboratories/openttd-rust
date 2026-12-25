@@ -203,8 +203,6 @@ crate::abi::service_table! {
     /// Canonical immutable world settings shared by owner tables.
     #[derive(Clone, Copy)]
     "OpenTTDEnvironmentServices" ["environment"] => pub struct EnvironmentServices {
-        /// Scenario editor mode.
-        pub editor: extern "C" fn() -> bool,
         /// Construction freeform edges.
         pub freeform_edges: extern "C" fn() -> bool,
     }
@@ -255,8 +253,6 @@ pub struct Services {
     /// static-init cycles.
     pub water_services: extern "C" fn() -> *const crate::water::WaterServices,
     // Companies.
-    /// `_current_company`, read at the original's observation point.
-    pub current_company: extern "C" fn() -> u8,
     /// `_local_company`, read at the original's observation point.
     pub local_company: extern "C" fn() -> u8,
     /// `_local_company = company`.
@@ -268,23 +264,18 @@ pub struct Services {
     pub digit_group_separator: extern "C" fn() -> ByteSpan,
     /// `_settings_game.locale.digit_group_separator_currency`, until it is set.
     pub digit_group_separator_currency: extern "C" fn() -> ByteSpan,
-    /// `EconomyIsInRecession()`.
-    pub recession: extern "C" fn() -> bool,
     /// The variables of `rev.h`: a record constant for the process, read through
     /// [`crate::rev::revision`]. It retires with the generated `rev.cpp`.
     pub revision: extern "C" fn() -> *const crate::rev::RevisionVariables,
-    /// `TimerGameTick::counter`.
-    pub tick_counter: extern "C" fn() -> u64,
     // Map reads and writes.
     /// `ApplyFoundationToSlope`, returning the height added and the modified slope.
     pub apply_foundation:
         extern "C" fn(crate::slope_type::Foundation, crate::slope_type::Slope) -> FoundationSlope,
-    // Stations and waypoints.
+    // Pools.
     /// `&_station_pool.descriptor`: the station pool's descriptor, Rust's own record.
     pub station_pool: *const *const crate::pool::PoolDescriptor,
-    // Vehicles.
-    /// The first vehicle of `Vehicle::Iterate(from)`, or none past the end.
-    pub vehicle_next: extern "C" fn(u32) -> Option<crate::vehicle::VehicleRef>,
+    /// `&_vehicle_pool.descriptor`: the vehicle pool's descriptor, Rust's own record.
+    pub vehicle_pool: *const *const crate::pool::PoolDescriptor,
     // NewGRF files and callbacks.
     /// `target->data = source->data`: the native assignment, which counts the owners.
     pub sound_data_assign:
@@ -464,22 +455,18 @@ crate::abi::layouts! {
         vehicles,
         water_services,
         // Companies.
-        current_company,
         local_company,
         set_local_company_id,
         // Game state, read as values.
         digit_decimal_separator,
         digit_group_separator,
         digit_group_separator_currency,
-        recession,
         revision,
-        tick_counter,
         // Map reads and writes.
         apply_foundation,
-        // Stations and waypoints.
+        // Pools.
         station_pool,
-        // Vehicles.
-        vehicle_next,
+        vehicle_pool,
         // NewGRF files and callbacks.
         sound_data_assign,
         sound_entries_construct,
@@ -534,12 +521,6 @@ const FIXTURE_SETTINGS: crate::settings_type::SettingAddresses =
 pub fn fixture() -> Services {
     extern "C" fn tile(_: u32) {}
     extern "C" fn tile_offset(_: u32, _: i32) {}
-    extern "C" fn flag0() -> bool {
-        false
-    }
-    extern "C" fn tick0() -> u64 {
-        0
-    }
     extern "C" fn no_separator() -> ByteSpan {
         ByteSpan::EMPTY
     }
@@ -550,7 +531,7 @@ pub fn fixture() -> Services {
     ) -> FoundationSlope {
         FoundationSlope { z: 0, slope }
     }
-    extern "C" fn current_company() -> u8 {
+    extern "C" fn local_company() -> u8 {
         u8::MAX
     }
     Services {
@@ -574,22 +555,18 @@ pub fn fixture() -> Services {
         vehicles: crate::test_tables::unreachable0,
         water_services: crate::test_tables::unreachable0,
         // Companies.
-        current_company,
-        local_company: current_company,
+        local_company,
         set_local_company_id: crate::test_tables::unreachable1,
         // Game state, read as values.
         digit_decimal_separator: no_separator,
         digit_group_separator: no_separator,
         digit_group_separator_currency: no_separator,
-        recession: flag0,
         revision: crate::test_tables::unreachable0,
-        tick_counter: tick0,
         // Map reads and writes.
         apply_foundation,
-        // Stations and waypoints.
+        // Pools.
         station_pool: crate::test_tables::NO_STATIONS,
-        // Vehicles.
-        vehicle_next: crate::test_tables::unreachable1,
+        vehicle_pool: crate::test_tables::NO_VEHICLES,
         // NewGRF files and callbacks.
         sound_data_assign: crate::test_tables::unreachable2,
         sound_entries_construct: crate::test_tables::unreachable2,

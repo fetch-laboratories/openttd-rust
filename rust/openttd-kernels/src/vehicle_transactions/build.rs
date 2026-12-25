@@ -3,6 +3,7 @@
 use super::{construct, mass, rail, refit};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::company_func::current_company;
 use crate::economy_type::ExpensesType;
 use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::engine_type::EngineID;
@@ -97,7 +98,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
     let c = r.common;
     let b = c.base;
     let value = Cost(out, b.cost);
-    let company = crate::company_type::CompanyID::from_base((b.shared.current_company)());
+    let company = current_company();
     /* Elementary check for valid location. */
     let world = crate::map_func::World::new(b.shared);
     if !world.is_depot_tile(tile) || !world.is_tile_owner(tile, company) {
@@ -160,7 +161,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
             std::process::abort()
         }
     };
-    if !(s.refit.common.vehicles.can_allocate)(count as usize) {
+    if !crate::vehicle_base::can_allocate_item(b.shared, count as usize) {
         value.error(STR_ERROR_TOO_MANY_VEHICLES_IN_GAME);
         return Result::default();
     }
@@ -312,10 +313,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
         if subflags.test(DoCommandFlag::Execute) {
             let record = record();
             crate::fleet::count_engine(b.groups, record, 1);
-            crate::fleet::update_autoreplace(
-                b.groups,
-                crate::company_type::CompanyID::from_base((b.shared.current_company)()),
-            );
+            crate::fleet::update_autoreplace(b.groups, current_company());
             if record.is_primary_vehicle() {
                 crate::fleet::count_vehicle(b.groups, record, 1);
                 if !subflags.test(DoCommandFlag::AutoReplace) {

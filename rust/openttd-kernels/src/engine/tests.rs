@@ -8,6 +8,7 @@ use crate::news_func::testing::{Effect as News, Param, encoded};
 use crate::rail_type::RailType;
 use crate::road_type::RoadTypes;
 use crate::script_event::ScriptEventType;
+use crate::test_kit::TestVehicles;
 use crate::window_func::testing::Effect as Window;
 use std::cell::{Cell, RefCell};
 use std::ptr;
@@ -27,7 +28,7 @@ thread_local! {
     static CALLS: RefCell<Vec<Call>> = const { RefCell::new(Vec::new()) };
     static ENGINES: RefCell<crate::test_kit::TestEngines> =
         RefCell::new(crate::test_kit::TestEngines::new());
-    static VEHICLES: RefCell<Vec<VehicleRef>> = const { RefCell::new(Vec::new()) };
+    static VEHICLES: RefCell<TestVehicles> = RefCell::new(TestVehicles::new());
     static LOCAL: Cell<CompanyID> = const { Cell::new(CompanyID::from_base(0)) };
 }
 
@@ -78,12 +79,6 @@ fn record(r#type: VehicleType) -> Lifecycle {
 extern "C" fn local_company() -> u8 {
     LOCAL.get().base()
 }
-extern "C" fn current_company() -> u8 {
-    CompanyID::OWNER_DEITY.base()
-}
-extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
-    VEHICLES.with(|v| v.borrow().get(from as usize).copied())
-}
 extern "C" fn vehicle_resolver() -> *const crate::newgrf_vehicle::Services {
     const TABLE: crate::newgrf_vehicle::Services = crate::newgrf_vehicle::TEST_TABLE;
     &raw const *Box::leak(Box::new(TABLE))
@@ -128,7 +123,8 @@ fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'sta
     for id in 0..companies {
         pool.add(CompanyID::from_base(u8::try_from(id).unwrap()), |_| {});
     }
-    VEHICLES.with(|v| v.borrow_mut().clear());
+    VEHICLES.with_borrow_mut(TestVehicles::clear);
+    crate::company_func::set_current_company(CompanyID::OWNER_DEITY);
     LOCAL.set(CompanyID::from_base(0));
     let values: &'static Settings = Box::leak(Box::new(Settings {
         climate: Cell::new(LandscapeType::Temperate.to_underlying()),
@@ -159,8 +155,7 @@ fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'sta
         Box::leak(Box::new(crate::services::Services {
             settings,
             local_company,
-            vehicle_next,
-            current_company,
+            vehicle_pool: VEHICLES.with_borrow(TestVehicles::slot),
             company_identity: crate::test_kit::company_identity,
             ..crate::test_tables::SHARED
         }));
@@ -185,7 +180,6 @@ fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'sta
         capabilities,
         identity,
         shared,
-        ..crate::test_tables::TYPE_AVAILABILITY
     }));
     let company = Box::leak(Box::new(crate::company::Services {
         identity,
@@ -419,7 +413,7 @@ fn calendar_engines_daily_offers_by_the_ai_setting_and_the_local_company() {
         (*v).engine_type = EngineID::from_base(0);
         (*v).index = crate::vehicle_type::VehicleID::from_base(0);
     }
-    VEHICLES.with(|vs| vs.borrow_mut().push(VehicleRef::of(v)));
+    VEHICLES.with_borrow_mut(|vs| vs.put(VehicleRef::of(v)));
     let e = engine(EngineID::from_base(1));
     let offer = || {
         e.set_flags(EngineFlags::from_element(EngineFlag::ExclusivePreview));

@@ -568,14 +568,8 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "reads the test's live industry")]
     fn setting_the_text_keeps_every_byte_and_an_empty_text_clears_it() {
-        extern "C" fn deity() -> u8 {
-            Owner::OWNER_DEITY.base()
-        }
+        crate::company_func::set_current_company(Owner::OWNER_DEITY);
         windows::take();
-        let shared = crate::services::Services {
-            current_company: deity,
-            ..crate::test_tables::SHARED
-        };
         let industries = TestIndustries::new();
         let i = industries.add_at(5, |_| ());
         for bytes in [&[0, 0xFF, 0x1E, b'a'][..], &[]] {
@@ -589,9 +583,7 @@ mod tests {
             let execute = crate::command_type::DoCommandFlags::from_element(
                 crate::command_type::DoCommandFlag::Execute,
             );
-            assert!(super::super::commands::cmd_industry_set_text(
-                execute, args, &shared
-            ));
+            assert!(super::super::commands::cmd_industry_set_text(execute, args));
             // SAFETY: The test's live industry; the borrow ends here.
             assert_eq!(unsafe { &(*i).text }[..], *bytes);
         }

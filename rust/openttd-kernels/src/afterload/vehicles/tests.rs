@@ -36,10 +36,6 @@ thread_local! {
     static VEHICLES: RefCell<Vec<VehicleRef>> = const { RefCell::new(Vec::new()) };
     static DESTROYED: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
 }
-/// `Vehicle::Iterate(from)` over the test's vehicles, in ID order.
-extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
-    VEHICLES.with_borrow(|all| all.iter().copied().find(|v| v.index().base() >= from))
-}
 /// Records a freed shell and takes it out of the walk, as the pool does.
 fn slot(name: &str, v: VehicleRef) {
     if name == "destroy" {
@@ -67,7 +63,7 @@ fn small_ufos_without_a_road_vehicle_to_head_for_are_deleted() {
     map.fill_tile_type(crate::tile_type::TileType::MP_CLEAR);
     let shared: &'static Services = leak(Services {
         map: statics(),
-        vehicle_next,
+        vehicle_pool: pool.descriptor_slot(),
         ..SHARED
     });
     let front = vehicle(&mut pool, VehicleType::VEH_ROAD);

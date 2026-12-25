@@ -7,9 +7,10 @@
 //! the helicopter 2 and the plane 4, all buildable by company 0, and the train engine 3.
 
 use super::*;
+use crate::company_func::set_current_company;
 use crate::company_type::CompanyMask;
 use crate::fleet::tests::{
-    COSTS, CURRENT, SHARED_TABLE, World, call, calls, execute, finances, identity, renewals, run,
+    COSTS, SHARED_TABLE, World, call, calls, execute, finances, identity, renewals, run,
     set_renewals, table, vehicle,
 };
 use crate::fleet::{GroupServices, OpenTTDEngineRenew, Renew};
@@ -221,7 +222,7 @@ fn cmd_set_auto_replace_guards_and_windows() {
     );
 
     // An invalid current company.
-    CURRENT.set(9);
+    set_current_company(CompanyID::from_base(9));
     assert_eq!(
         set_auto_replace(
             &w,
@@ -232,7 +233,7 @@ fn cmd_set_auto_replace_guards_and_windows() {
         ),
         error
     );
-    CURRENT.set(0);
+    set_current_company(CompanyID::from_base(0));
 
     // A valid group of another company.
     assert_eq!(

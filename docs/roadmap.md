@@ -44,15 +44,15 @@ Execution order: phase 2, then phases 4, 5, 6 ([goal and phases](planning.md#goa
 
 | Area (merge 358) | Original | Remaining | Fork glue | Removed by |
 | --- | ---: | ---: | ---: | --- |
-| Simulation logic | 47,424 | 7,389 | 2,204 | Phase 2 (#716) for the type tables, airports and the last of `AfterLoadGame`; phase 4 startup; phase 5 drawing (about 3,300) and command facades |
-| Simulation storage | 13,724 | 6,249 | 915 | Nearly all headers, which go with their last C++ reader (phase 5) |
+| Simulation logic | 47,424 | 7,389 | 2,204 | Phase 4 startup (#1400); phase 5 drawing (#1447), window facades (#1448) and command facades (#1501) |
+| Simulation storage | 13,724 | 6,249 | 915 | Phase 5: headers and pool shells (#1502), command headers (#1501); phase 4 startup and timers (#1400) |
 | Save/load | 13,388 | 1,732 | 294 | The settings chunks (`OPTS`, `PATS`) in phase 4, and the codec's C++ with them |
 | Script API | 14,908 | 7,070 | 1,513 | GUI in phase 5; class declarations, wrappers and VM shims in phase 6 |
 | Network | 12,713 | 9,345 | 1,008 | Phase 5 ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)) |
 | NewGRF | 10,785 | 1,447 | 354 | Phase 4 for text, settings, sound (#1320) and profiling; GUI and drawing resolvers in phase 5 |
 | Support | 21,617 | 15,145 | 1,179 | Phase 4 |
 | Graphics and viewport | 10,985 | 7,632 | 146 | Phase 4 |
-| Data tables | 17,295 | 9,822 | 54 | With last C++ consumer (phases 2–5) |
+| Data tables | 17,295 | 9,822 | 54 | #1503, which can start now; #1447 and #1448 in phase 5; the rest with phase 4's owners |
 | GUI | 52,179 | 51,126 | 1,005 | Phase 5 |
 | Platform | 11,941 | 11,828 | 75 | Phase 5 |
 | Vendored | 55,148 | 38,353 | 0 | `fmt`, `opengl`, `catch2` and three small ones (29,605) with their last C++ user; Squirrel (8,774) in phase 6 |
@@ -62,14 +62,14 @@ Execution order: phase 2, then phases 4, 5, 6 ([goal and phases](planning.md#goa
 
 | Order | Stage | Remaining scope | Exit criterion | Status |
 | ---: | --- | --- | --- | --- |
-| 1 | Phase 2: storage (#716) | Rust owns every simulation pool and the map. Left: the last pool services (#1437 PR 2), and the fixtures of #736 (`COMMAND_SOURCE` stays in `stations.py` until phase 5) | Rust owns every simulation pool and the map (the three network pools are phase 5's); no field of a pool or the map that Rust uses is behind a native service. State with a phase 4 owner (settings, `_random`, timers, signs) does not count | **Current** |
+| 1 | Phase 2: storage (#716) | Rust owns every simulation pool and the map. The recount is done and every line left has an owner. Left: two slots that still reach a record or a shell member through C++ (`hide_filling_percent`, #1404; `LinkGraphJob::thread`, #1502), and the memory check, whose form waits for the user ([action 2](#phases)) (`COMMAND_SOURCE` stays in `stations.py` until phase 5) | Rust owns every simulation pool and the map (the three network pools are phase 5's); no field of a pool or the map that Rust uses is behind a native service. State with a phase 4 owner (settings, `_random`, timers, signs) does not count, nor do the sprites and viewport bounds that phase 5's drawing writes (#1447) | **Current** |
 | 2 | Phase 4: support | ~24,000 lines (support, graphics/viewport, the settings chunks with the save codec's last C++, `openttd.cpp` startup) | Per [planning](planning.md#goal-and-phases) | Begun beside phase 2; plan: [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393), 36,335 lines with the bundled JSON's users and the leaves of phase 2 |
-| 3 | Phase 5: GUI, drawing, networking, platform | ~74,600 lines of its own areas (incl. #730, #1199, #668 reviewed network plans, [ADR 0057](adr/0057-networking-moves-to-phase-5.md)), and about 11,000 phase 2 leaves: type and map headers, command facades, simulation drawing | Per [planning](planning.md#goal-and-phases) | Plan when next |
+| 3 | Phase 5: GUI, drawing, networking, platform | ~74,600 lines of its own areas (incl. #730, #1199, #668 reviewed network plans, [ADR 0057](adr/0057-networking-moves-to-phase-5.md)), and about 20,100 phase 2 leaves: #1447 (drawing), #1448 (what windows need), #1501 (command layer), #1502 (headers and pool shells) | Per [planning](planning.md#goal-and-phases) | Plan when next |
 | 4 | Phase 6: Squirrel & final retirement | Squirrel with about 7,500 lines of script declarations and VM shims; remaining glue and tests | Zero C++; native candidate targets removed ([ADR 0001](adr/0001-full-rust-rewrite.md)) | Plan when next |
 
 Root's first actions:
 1. Carry the ports of the [resume checkpoint](#resume-checkpoint) to their merges, and dispatch the [ready queue](#ready-queue) into the slots they free.
-2. Finish phase 2: #1437. For the exit, recount, give the simulation lines and tables that pass to phase 5 (about 13,500 and 11,100) named owners, and only then run the all-member deep check ([deep checks](deep-checks.md#policy)). First run `simulate --sanitize` on the 17 scenarios added since merge 210: they have never run sanitized, and `crash-log-survey` aborts its games on purpose.
+2. Close phase 2: land the two slots its row names, with #1503. **Start neither the sanitizer run nor the all-member deep check until the user answers** root's proposal of 2026-12-25: replace the all-member check by sanitized Cargo tests in several orders, a planted-memory-fault trial, a small sanitized set of games chosen by the code changed since merge 210, and the threaded and multiplayer games. A run over only the scenarios added since merge 210 (34, without `crash-log-survey`, which aborts its games on purpose) would miss most of the changed code.
 3. Dispatch phase 4's owners in the order of [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393) into the slots phase 2 leaves free.
 
 ## Ready queue
@@ -79,11 +79,11 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)); open PRs 
 No reviewer has read the last corrections of the plans below: name them to the PR's behaviour reviewer.
 
 Planned and reviewed, waiting on a port that is open:
-1. **#1400 PR 1** (timers, cache check, high scores, CPU test; about 3,300; two implementers can write it), once #1437 PR 2 has merged. No reviewer has read its last corrections.
-2. **#1321 PR 1b** (client settings; about 2,400), once PR 1a has merged.
-3. **#1402 PR 1** (font caches; about 5,350, with room for one partner), once #1401 and #1396 PR 2 are queued. It changes two workflow files, so root reviews and requests its [bootstrap Full](root-workflow.md#ci-administration) before it queues.
+1. **#1321 PR 1b** (client settings; about 2,400), once PR 1a has merged.
+2. **#1402 PR 1** (font caches; about 5,350, with room for one partner), once #1401 and #1396 PR 2 are queued. It changes two workflow files, so root reviews and requests its [bootstrap Full](root-workflow.md#ci-administration) before it queues.
+3. **#1402 PR 2** (text layout; about 5,000, with room for one partner), on PR 1's head once its first review round has reported and its Major findings are fixed. #1403 waits for it.
 
-Being planned: **#1402 PR 2** (text layout, about 4,300), behind PR 1; #1403 waits for it.
+Being planned: **#1503** (original industry and house definitions; 1,911 original lines) with phase 2's last two slots (`hide_filling_percent`, `LinkGraphJob::thread`). It waits on nothing.
 
 Behind them, as [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393)'s table says: #1401 (sprites), #1402 (fonts), #1403 (drawing primitives), #1404 (viewport), #1405 (screenshots), #1406 (save codec), #1320 and #1321.
 
@@ -119,7 +119,7 @@ An agent holds each; the PR's status comment has its state. They fill the seven 
 
 | Port | Waits on |
 | --- | --- |
-| #1437 PR 2 (last pool services, `_current_company`) | Nothing; phase 2's last port |
+| #1400 PR 1 (timers, cache check, high scores, CPU test) | Nothing |
 | #1401 (sprite cache, sprite files, palettes) | #1394 PR 2, on which it finishes; it heads the drawing chain (#1402, #1403, #1404, #1405) |
 | #1396 PR 2 (formatter, currencies, collation) | Nothing |
 | #1394 PR 2 (base media, music, NewGRF scan) | Nothing; frees #1320 |

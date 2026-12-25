@@ -9,9 +9,7 @@
 //! of [`super::command_tests`].
 #![deny(unsafe_code)]
 
-use super::command_tests::{
-    CENTRE, CLEAR_FAILS, COMPANY, CURRENT, EDITOR, Fixture, TOWN, cmd_error,
-};
+use super::command_tests::{CENTRE, CLEAR_FAILS, COMPANY, Fixture, TOWN, cmd_error};
 use super::founding::{
     CmdFoundTown, FoundTownContext, FoundingServices, TownSize, cmd_found_town, generate_towns,
     openttd_rust_town_default_number,
@@ -41,11 +39,6 @@ thread_local! {
     static ROADS: RefCell<Vec<(TileIndex, RoadBits, RoadType)>> =
         const { RefCell::new(Vec::new()) };
 }
-/// `CommandCost(EXPENSES_OTHER, _price[PR_BUILD_TOWN]); MultiplyCost(multiplier)` at 100.
-extern "C" fn initialize_cost(cost: *mut CommandCost, multiplier: i32) {
-    let other = crate::economy_type::ExpensesType::EXPENSES_OTHER.to_underlying();
-    (FAKE_COMMAND_COSTS.expense_money)(cost, other, i64::from(multiplier) * 100);
-}
 extern "C" fn money_deficit(_: *mut std::ffi::c_void, cost: *const CommandCost) {
     DEFICIT.set(Some((FAKE_COMMAND_COSTS.money)(cost)));
 }
@@ -65,12 +58,12 @@ extern "C" fn custom_number() -> u16 {
     u16::MAX
 }
 
-/// The founding table over the fixture's.
+/// The founding table over the fixture's, with `_price[PR_BUILD_TOWN]` at 100.
 fn founding(fixture: &Fixture) -> &'static FoundingServices {
+    crate::company::testing::set_price(crate::economy_type::Price::PR_BUILD_TOWN, 100);
     leak(FoundingServices {
         custom_number,
         increase_progress,
-        initialize_cost,
         money_deficit,
         set_progress,
         ..*fixture.founding
@@ -161,7 +154,7 @@ fn a_town_that_cannot_be_founded_leaves_nothing() {
     assert_eq!(GAME.taken(), 0);
 
     fixture.set_money(COMPANY, i64::MAX);
-    EDITOR.set(true);
+    crate::session::set_game_mode(crate::openttd::GameMode::GM_EDITOR);
     CLEAR_FAILS.set(true);
     // The first two attempts are at a free tile.
     GAME.set(free.base(), free.base());
@@ -173,7 +166,7 @@ fn a_town_that_cannot_be_founded_leaves_nothing() {
         }
     );
     assert_eq!((TOWN_POOL.num_items(), GAME.taken()), (1, 20));
-    assert_eq!(CURRENT.get(), COMPANY.base());
+    assert_eq!(current_company().base(), COMPANY.base());
     assert!(!generating_exchange(false) && !crate::genworld::generating());
 }
 
@@ -266,6 +259,8 @@ fn a_cancelled_town_generation_leaves_the_draws_it_took() {
             }
             let s = founding(&fixture);
             PROGRESS.set(calls);
+            // World generation founds the towns, which `CreateRandomTown` asserts.
+            crate::genworld::set_generating(true);
             // The seed's third to 22nd draws are tiles at the map's edge.
             GAME.seed(4892);
             let mut result = true;
@@ -285,7 +280,10 @@ fn a_cancelled_town_generation_leaves_the_draws_it_took() {
             assert!(!complete);
             assert_eq!(TOTALS.take(), [total]);
             assert_eq!(GAME.taken(), draws);
-            assert_eq!((TOWN_POOL.num_items(), CURRENT.get()), (1, COMPANY.base()));
+            assert_eq!(
+                (TOWN_POOL.num_items(), current_company().base()),
+                (1, COMPANY.base())
+            );
         }
     }
 }

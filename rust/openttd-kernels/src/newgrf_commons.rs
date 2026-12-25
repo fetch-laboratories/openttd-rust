@@ -986,10 +986,10 @@ pub(crate) mod callback_tests {
         let misc = add(GRFStringID::GRFSTR_MISC_GRF_TEXT + 5);
         let named = add(GRFStringID::from_base(0xD123));
         let default = text::STR_ERROR_SITE_UNSUITABLE;
+        crate::company_func::set_current_company(crate::company_type::CompanyID::from_base(0));
 
         for local in [true, false] {
             let shared = crate::services::Services {
-                current_company: crate::test_tables::const_default0,
                 local_company: if local {
                     crate::test_tables::const_default0
                 } else {

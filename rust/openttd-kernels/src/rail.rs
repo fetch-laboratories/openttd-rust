@@ -7,6 +7,7 @@
 //! string mappings of Action 0 hold the addresses of its `strings` until `FinaliseStringMapping`.
 //! `NewGRF` loading alone changes the types, outside the game loop and command execution.
 use crate::bitmath_func::SetBitIterator;
+use crate::company_func::current_company;
 use crate::company_type::CompanyID;
 use crate::economy_type::Price;
 use crate::engine_type::RailVehicleTypes;
@@ -660,12 +661,7 @@ pub(crate) fn has_any_rail_types_avail(s: &Services, company: CompanyID) -> bool
 
 /// `ValParamRailType`: validate functions for rail building.
 pub(crate) fn val_param_rail_type(shared: &Shared, rail: RailType) -> bool {
-    rail < RailType::RAILTYPE_END
-        && has_rail_type_avail(
-            services(shared),
-            CompanyID::from_base((shared.current_company)()),
-            rail,
-        )
+    rail < RailType::RAILTYPE_END && has_rail_type_avail(services(shared), current_company(), rail)
 }
 
 /// The shared table the availability table names.

@@ -794,15 +794,15 @@ fn deduce_competitor_timeout(a: &Services) {
 
 /// Tell the gamelog which `NewGRF`s of the savegame are missing or replaced.
 #[expect(unsafe_code, reason = "field-sized loads of the live configs")]
-fn log_grf_changes(s: &Shared) {
+fn log_grf_changes() {
     for index in 0..list_len(grfconfig()) {
         let c = list_at(grfconfig(), index);
         // SAFETY: A live config of the list, which the gamelog's calls do not change.
         unsafe {
             if (*c).status == GRFStatus::GCS_NOT_FOUND {
-                gamelog::grf_remove(s, (*c).ident.grfid);
+                gamelog::grf_remove((*c).ident.grfid);
             } else if (*c).flags.test(GRFConfigFlag::Compatible) {
-                gamelog::grf_compatible(s, (*c).ident);
+                gamelog::grf_compatible((*c).ident);
             }
         }
     }
@@ -852,7 +852,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
 
     if version_before(SaveLoadVersion::SLV_98) {
         // SAFETY: The module's contract: the process-lifetime global's address.
-        gamelog::oldver(s, unsafe { a.savegame_type.read() });
+        gamelog::oldver(unsafe { a.savegame_type.read() });
     }
 
     gamelog::test_revision(s);
@@ -868,7 +868,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
     crate::fleet::update_group_children();
 
     if version_before(SaveLoadVersion::SLV_98) {
-        gamelog::grf_add_list(s, grfconfig());
+        gamelog::grf_add_list(grfconfig());
     }
 
     if version_before(SaveLoadVersion::SLV_119) {
@@ -963,7 +963,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
 
     /* Check if all NewGRFs are present, we are very strict in MP mode */
     let gcf_res = is_good_grf_config_list(grfconfig());
-    log_grf_changes(s);
+    log_grf_changes();
 
     if a.networking() && gcf_res != GRFListCompatibility::GLC_ALL_GOOD {
         return Err(Failure::ReturnFalse(

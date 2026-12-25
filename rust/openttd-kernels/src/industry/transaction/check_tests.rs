@@ -13,8 +13,8 @@
 use super::{IndustryCandidate, TransactionContext, engine};
 use crate::cargo_type::CargoType;
 use crate::company_type::Owner;
+use crate::industry::Services;
 use crate::industry::resolver::ResolverServices;
-use crate::industry::{Services, TransactionServices};
 use crate::industry_type::{IndustryGfx, IndustryType};
 use crate::industrytype::{
     IndustrySpec, IndustryTileSpec, NativeVec, get_industry_spec, get_industry_tile_spec,
@@ -212,11 +212,6 @@ fn groups() -> (*const SpriteGroup, *const SpriteGroup) {
 }
 /// The transaction context over `production` and a map of 64 by 64 tiles.
 fn context(production: &'static Services) -> &'static TransactionContext {
-    let transaction = leak(TransactionServices {
-        set_company: tables::unreachable1,
-        ignore_restrictions: tables::unreachable0,
-        local_company: tables::unreachable0,
-    });
     leak(TransactionContext {
         map: crate::industry::Map {
             size_x: 64,
@@ -224,12 +219,9 @@ fn context(production: &'static Services) -> &'static TransactionContext {
             landscape: 0,
         },
         production,
-        generation: ptr::null(),
-        construction: ptr::null(),
         tiles: ptr::null(),
         command_checks: ptr::null(),
         costs: ptr::null(),
-        transaction,
     })
 }
 /// The layout index, of which the location check reads the low 8 bits.
@@ -258,10 +250,10 @@ fn a_proposed_industry_reads_and_answers_as_the_original() {
     // The loader's messages for the texts below need a bound table.
     crate::debug::tests::take();
     let _towns = crate::town::record::fixture::TestTowns::new();
+    crate::company_func::set_current_company(crate::company_type::CompanyID::from_base(0));
     let mut map = TestMap::new(6, 6).with_shared(|s| {
         s.sprite_groups = sprite_groups;
         s.command_post = command_post;
-        s.current_company = tables::const_default0;
         s.local_company = tables::const_default0;
     });
     let shared: &'static crate::services::Services = leak(*map.shared());

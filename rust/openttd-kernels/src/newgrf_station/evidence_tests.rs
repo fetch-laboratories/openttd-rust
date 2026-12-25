@@ -552,8 +552,8 @@ extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTa
 fn the_slope_callback_gets_the_slope_and_chooses_the_error() {
     let north = TileIndex::from_base(10 * 64 + 10);
     let tile = TileIndex::from_base(12 * 64 + 11);
+    crate::company_func::set_current_company(OWNER);
     let mut map = TestMap::new(6, 6).with_shared(|s| {
-        s.current_company = crate::test_tables::const_default0;
         s.local_company = crate::test_tables::const_default0;
         s.station_commands = station_commands;
         s.settings = leak(crate::settings_type::SettingAddresses {

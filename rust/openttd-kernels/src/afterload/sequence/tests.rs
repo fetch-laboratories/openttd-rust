@@ -254,7 +254,6 @@ fn an_older_save_deduces_the_competitor_timeout() {
                 competitor_fired: fired.as_ptr(),
                 competitor_period: period.as_ptr(),
                 load_check_current_date: std::ptr::null_mut(),
-                tick_counter: std::ptr::null_mut(),
             },
             newgame_competitors_interval: &raw const newgame,
             session: &raw const session,

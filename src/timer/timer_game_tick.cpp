@@ -16,8 +16,6 @@
 
 #include "../safeguards.h"
 
-TimerGameTick::TickCounter TimerGameTick::counter = 0;
-
 template <>
 void IntervalTimer<TimerGameTick>::Elapsed(TimerGameTick::TElapsed delta)
 {

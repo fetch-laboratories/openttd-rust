@@ -38,17 +38,8 @@ fn goal_none_destination_matches_original_matrix_without_callbacks() {
 
 #[test]
 fn goal_question_matrix_matches_original_without_side_effects() {
-    extern "C" fn deity() -> u8 {
-        CompanyID::OWNER_DEITY.base()
-    }
-    const SHARED: crate::services::Services = crate::services::Services {
-        current_company: deity,
-        ..crate::test_tables::SHARED
-    };
-    let services = super::Services {
-        shared: &SHARED,
-        ..crate::test_tables::OBJECTIVES
-    };
+    crate::company_func::set_current_company(CompanyID::OWNER_DEITY);
+    let services = crate::test_tables::OBJECTIVES;
     let oracle = crate::oracle::parse(include_str!("question-oracle.txt"));
     let mut actual = Vec::new();
     // Keep the original fixture's kind/button order, global company and test flags.
@@ -114,17 +105,8 @@ fn story_page_deletion_cascades_except_while_cleaning() {
 /// `LeagueTableID::End()` is 255, so 255 tables are created and the next is refused.
 #[test]
 fn league_tables_fill_their_pool() {
-    extern "C" fn deity() -> u8 {
-        CompanyID::OWNER_DEITY.base()
-    }
-    const SHARED: crate::services::Services = crate::services::Services {
-        current_company: deity,
-        ..crate::test_tables::SHARED
-    };
-    let services = super::Services {
-        shared: &SHARED,
-        ..crate::test_tables::OBJECTIVES
-    };
+    crate::company_func::set_current_company(CompanyID::OWNER_DEITY);
+    let services = crate::test_tables::OBJECTIVES;
     let _pools = TestObjectives::new();
     let text = crate::services::ByteSpan::of(b"table");
     let create = || {

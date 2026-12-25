@@ -17,6 +17,7 @@ use crate::bitmath_func::{has_bit, has_exactly_one_bit, kill_first_bit};
 use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
+use crate::company_func::current_company;
 use crate::company_type::{CompanyID, MAX_COMPANIES, Owner};
 use crate::container_func::include;
 use crate::depot_base::{DEPOT_POOL, DepotRef};
@@ -467,7 +468,7 @@ impl<'a> Ctx<'a> {
                 self.shared,
                 t.cast_mut(),
                 RatingChange {
-                    company: self.current_company(),
+                    company: current_company(),
                     add,
                     maximum: max,
                     flags,
@@ -515,10 +516,6 @@ impl<'a> Ctx<'a> {
                 .set(CompanyInfrastructure::get(self.shared, c.id));
         }
         c.infrastructure.get()
-    }
-    /// `_current_company`.
-    fn current_company(&self) -> CompanyID {
-        CompanyID::from_base((self.shared.current_company)())
     }
     /// `Company::IsValidID(c)`.
     fn company_is_valid_id(&self, c: CompanyID) -> bool {
@@ -678,8 +675,8 @@ impl<'a> Ctx<'a> {
         /* Water can always flood and towns can always remove "normal" road pieces.
          * Towns are not be allowed to remove non "normal" road pieces, like tram
          * tracks as that would result in trams that cannot turn. */
-        if self.current_company() == Owner::OWNER_WATER
-            || (rtt == RoadTramType::RTT_ROAD && !self.company_is_valid_id(self.current_company()))
+        if current_company() == Owner::OWNER_WATER
+            || (rtt == RoadTramType::RTT_ROAD && !self.company_is_valid_id(current_company()))
         {
             return out.zero();
         }
@@ -944,7 +941,7 @@ impl<'a> Ctx<'a> {
                 let other = self.world.get_road_bits(tile, other_road_tram_type(rtt));
                 let f = get_road_foundation(tileh, present);
 
-                if self.world.has_road_works(tile) && self.current_company() != Owner::OWNER_WATER {
+                if self.world.has_road_works(tile) && current_company() != Owner::OWNER_WATER {
                     return cost.error(STR_ERROR_ROAD_WORKS_IN_PROGRESS);
                 }
 
@@ -984,7 +981,7 @@ impl<'a> Ctx<'a> {
                 if flags.test(DoCommandFlag::Execute) {
                     if self.world.has_road_works(tile) {
                         /* flooding tile with road works, don't forget to remove the effect vehicle too */
-                        native_assert!(self.world.assertions() => self.current_company() == Owner::OWNER_WATER);
+                        native_assert!(self.world.assertions() => current_company() == Owner::OWNER_WATER);
                         w::hit(w::ROAD_COMMANDS_FLOOD_WORKS);
                         self.delete_effect_vehicles_on(tile);
                     }
@@ -1132,9 +1129,7 @@ impl<'a> Ctx<'a> {
     /// `EffectVehicle::Iterate()` order. The iterator keeps the current index through the
     /// deletion and only then looks up the next live entry from it.
     fn delete_effect_vehicles_on(&self, tile: TileIndex) {
-        let mut from = 0_u32;
-        while let Some(v) = (self.shared.vehicle_next)(from) {
-            let index = v.index().base();
+        for v in crate::vehicle_base::vehicles(self.shared) {
             if v.r#type() == VehicleType::VEH_EFFECT
                 && self
                     .map()
@@ -1143,7 +1138,6 @@ impl<'a> Ctx<'a> {
             {
                 crate::vehicle::lifecycle::delete_vehicle(v, self.s.physics.vehicle);
             }
-            from = index.wrapping_add(1);
         }
     }
 
@@ -1247,7 +1241,7 @@ impl<'a> Ctx<'a> {
             mut town_id,
         } = args;
         w::hit(w::ROAD_COMMANDS_BUILD);
-        let mut company = self.current_company();
+        let mut company = current_company();
         cost.set(0);
 
         let mut existing = RoadBits::ROAD_NONE;
@@ -2156,13 +2150,13 @@ impl<'a> Ctx<'a> {
             } else {
                 let dep = DepotRef::allocate(self.shared, tile);
                 self.world
-                    .make_road_depot(tile, self.current_company(), dep.index(), dir, rt);
+                    .make_road_depot(tile, current_company(), dep.index(), dir, rt);
                 make_default_name(&self.world, dep);
 
                 /* A road depot has two road bits. */
                 self.update_company_road_infrastructure(
                     rt,
-                    self.current_company(),
+                    current_company(),
                     ROAD_DEPOT_TRACKBIT_FACTOR.cast_signed(),
                 );
             }
@@ -2176,7 +2170,7 @@ impl<'a> Ctx<'a> {
     /// `RemoveRoadDepot`.
     fn remove_road_depot(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
         w::hit(w::ROAD_COMMANDS_DEPOT_REMOVE);
-        if self.current_company() != Owner::OWNER_WATER {
+        if current_company() != Owner::OWNER_WATER {
             self.check_tile_ownership(cost, tile);
             if cost.failed() {
                 return;
@@ -2522,7 +2516,7 @@ impl<'a> Ctx<'a> {
         to_type: RoadType,
     ) {
         /* Scenario editor, maybe? Don't touch the owners when converting roadtypes... */
-        if self.current_company() >= MAX_COMPANIES {
+        if current_company() >= MAX_COMPANIES {
             return;
         }
 
@@ -2533,10 +2527,10 @@ impl<'a> Ctx<'a> {
 
         if owner == Owner::OWNER_NONE {
             self.world
-                .set_road_owner(tile, get_road_tram_type(to_type), self.current_company());
+                .set_road_owner(tile, get_road_tram_type(to_type), current_company());
             self.update_company_road_infrastructure(
                 to_type,
-                self.current_company(),
+                current_company(),
                 num_pieces.cast_signed(),
             );
         } else {
@@ -2722,7 +2716,7 @@ impl<'a> Ctx<'a> {
                         // we can safely convert, too
                         w::hit(w::ROAD_COMMANDS_CONVERT_TILE);
                         /* Call ConvertRoadTypeOwner() to update the company infrastructure counters. */
-                        if owner == self.current_company() {
+                        if owner == current_company() {
                             self.convert_road_type_owner(
                                 tile, num_pieces, owner, from_type, to_type,
                             );
@@ -2806,7 +2800,7 @@ impl<'a> Ctx<'a> {
                     if flags.test(DoCommandFlag::Execute) {
                         w::hit(w::ROAD_COMMANDS_CONVERT_WORMHOLE);
                         /* Update the company infrastructure counters. */
-                        if owner == self.current_company() {
+                        if owner == current_company() {
                             /* Each piece should be counted TUNNELBRIDGE_TRACKBIT_FACTOR times
                              * for the infrastructure counters (cause of #8297). */
                             self.convert_road_type_owner(
@@ -2820,7 +2814,7 @@ impl<'a> Ctx<'a> {
                                 &self.world,
                                 tile,
                                 endtile,
-                                self.current_company(),
+                                current_company(),
                             );
                         }
 

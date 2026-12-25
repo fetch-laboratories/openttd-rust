@@ -9,7 +9,7 @@
 //! fixture vehicle pool. Each expectation is read from the original body.
 
 use super::super::super::test_codec::{TestCodec, test_sprite_groups};
-use super::super::tests::{Vehicles, new_vehicle_at, vehicle_next};
+use super::super::tests::{Vehicles, new_vehicle_at, vehicle_pool};
 use super::*;
 use crate::airport::AirportBlock;
 use crate::cargo_payment::CARGO_PAYMENT_POOL;
@@ -128,7 +128,7 @@ fn shared_table(base: &Services) -> &'static Services {
     leak(Services {
         map: crate::map_func::fixture::statics(),
         sprite_groups: test_sprite_groups,
-        vehicle_next,
+        vehicle_pool: vehicle_pool(),
         ..*base
     })
 }
@@ -478,12 +478,9 @@ thread_local! {
     static COMPANY: Cell<*const crate::company::Services> = const { Cell::new(std::ptr::null()) };
 }
 extern "C" fn allocate_list() -> *mut OrderList {
-    let list = openttd_rust_order_list_new();
+    let list = openttd_rust_order_list_new(0);
     LISTS.with_borrow_mut(|lists| lists.push(list));
     list
-}
-extern "C" fn can_allocate() -> u8 {
-    1
 }
 extern "C" fn orders_table() -> *const Orders {
     ORDERS.get()
@@ -533,10 +530,17 @@ fn list_tables(vehicles: &Vehicles) -> &'static VehicleServices {
         orders: orders_table,
         ..*base
     });
+    let lists = leak(crate::pool::fixture::TestPool::<
+        crate::order_type::OrderListID,
+        OrderList,
+        crate::orders::NativeOrderList,
+    >::new(
+        crate::order_type::OrderListID::End.base() as usize
+    ));
     ORDERS.set(leak(Orders {
         allocate_list,
         base: vs,
-        list_can_allocate_item: can_allocate,
+        pool: lists.descriptor_slot(),
         scheduler: base.scheduler(),
         ..tt::ORDERS
     }));

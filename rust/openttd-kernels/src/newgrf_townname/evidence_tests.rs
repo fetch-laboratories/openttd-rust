@@ -141,7 +141,7 @@ impl Fixture {
     fn new() -> Box<Self> {
         let shared: &'static crate::services::Services = Box::leak(Box::new(SHARED));
         crate::language::testing::install(2, 2);
-        let engine = Box::leak(Box::new(crate::engine_loading::TEST_TABLE));
+        let engine = Box::leak(Box::new(crate::engine_loading::Services::TEST_TABLE));
         engine.shared = shared;
         let mut f = Box::new(Self {
             loading: TEST_TABLE,

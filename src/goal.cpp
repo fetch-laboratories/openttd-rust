@@ -57,7 +57,7 @@ std::tuple<CommandCost, GoalID> CmdCreateGoal(DoCommandFlags flags, CompanyID co
  */
 CommandCost CmdRemoveGoal(DoCommandFlags flags, GoalID goal)
 {
-	return openttd_rust_remove_goal(&GetRustObjectivesServices(), flags.base(), goal.base()) ? CommandCost() : CMD_ERROR;
+	return openttd_rust_remove_goal(flags.base(), goal.base()) ? CommandCost() : CMD_ERROR;
 }
 
 /**
@@ -82,7 +82,7 @@ CommandCost CmdSetGoalDestination(DoCommandFlags flags, GoalID goal, GoalType ty
  */
 CommandCost CmdSetGoalText(DoCommandFlags flags, GoalID goal, const EncodedString &text)
 {
-	return openttd_rust_set_goal_text(&GetRustObjectivesServices(), flags.base(), goal.base(), RustEncodedSpan(text)) ? CommandCost() : CMD_ERROR;
+	return openttd_rust_set_goal_text(flags.base(), goal.base(), RustEncodedSpan(text)) ? CommandCost() : CMD_ERROR;
 }
 
 /**
@@ -94,7 +94,7 @@ CommandCost CmdSetGoalText(DoCommandFlags flags, GoalID goal, const EncodedStrin
  */
 CommandCost CmdSetGoalProgress(DoCommandFlags flags, GoalID goal, const EncodedString &text)
 {
-	return openttd_rust_set_goal_progress(&GetRustObjectivesServices(), flags.base(), goal.base(), RustEncodedSpan(text)) ? CommandCost() : CMD_ERROR;
+	return openttd_rust_set_goal_progress(flags.base(), goal.base(), RustEncodedSpan(text)) ? CommandCost() : CMD_ERROR;
 }
 
 /**
@@ -106,7 +106,7 @@ CommandCost CmdSetGoalProgress(DoCommandFlags flags, GoalID goal, const EncodedS
  */
 CommandCost CmdSetGoalCompleted(DoCommandFlags flags, GoalID goal, bool completed)
 {
-	return openttd_rust_set_goal_completed(&GetRustObjectivesServices(), flags.base(), goal.base(), completed) ? CommandCost() : CMD_ERROR;
+	return openttd_rust_set_goal_completed(flags.base(), goal.base(), completed) ? CommandCost() : CMD_ERROR;
 }
 
 /**

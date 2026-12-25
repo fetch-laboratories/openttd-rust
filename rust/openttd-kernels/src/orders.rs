@@ -77,6 +77,7 @@ use crate::tile_type::TileIndex;
 use crate::timer_game_calendar::{CalendarTime, CalendarYear};
 use crate::timer_game_economy::EconomyDate;
 use crate::timer_game_economy::EconomyTime;
+use crate::timer_game_tick::tick_counter;
 use crate::timer_game_tick::{DAY_TICKS, INVALID_TICKS, TICKS_PER_SECOND, TickCounter, Ticks};
 use crate::vehicle::{VehicleRef, VehicleServices};
 use crate::vehicle_base::{VehState, VehStates, VehicleRecord};
@@ -137,8 +138,10 @@ crate::abi::shared_records! {
     /// at its pool index from its constructor until its destructor. It stays at its address
     /// while the list lives, pool growth included.
     "OpenTTDOrderListRecord" ["order_list"] => pub struct OrderList {
-        /// The native shell, which holds the pool identity.
+        /// The native shell.
         pub shell: *mut NativeOrderList => "OrderList *",
+        /// The list's pool index, the shell's `index`.
+        pub index: OrderListID => "OrderListID",
         /// NOSAVE: How many manually added orders are there in the list.
         pub num_manual_orders: u8,
         /// NOSAVE: Number of vehicles that share this order list.
@@ -515,13 +518,14 @@ impl VehicleOrders {
 // The owner exports. Each owner is a live, uniquely owned shell allocation: C++ deletes
 // each exactly once, after its last access, and frees no Rust allocation itself.
 
-/// An `OrderList`'s record, with the members' defaults and no shell: the shell's
-/// constructor publishes itself and binds the record.
+/// The record of the `OrderList` at `index`, with the members' defaults and no shell: the
+/// shell's constructor publishes itself and binds the record.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_order_list_new() -> *mut OrderList {
+pub extern "C" fn openttd_rust_order_list_new(index: u16) -> *mut OrderList {
     Box::into_raw(Box::new(OrderList {
         shell: ptr::null_mut(),
+        index: OrderListID::from_base(index),
         num_manual_orders: 0,
         num_vehicles: 0,
         first_shared: ptr::null_mut(),
@@ -594,10 +598,6 @@ crate::abi::service_table! {
         pub delete_list: unsafe extern "C" fn(list: *mut NativeOrderList),
         /// `InvalidateVehicleOrder(v, data)`.
         pub invalidate_vehicle_order: unsafe extern "C" fn(v: *mut VehicleRecord, data: i32),
-        /// `OrderList::CanAllocateItem()`.
-        pub list_can_allocate_item: extern "C" fn() -> u8,
-        /// `list->index` of a live list's shell.
-        pub list_index: unsafe extern "C" fn(list: *const NativeOrderList) -> u16,
         /// `&_orderlist_pool.descriptor`: the order list pool's descriptor, Rust's own record.
         pub pool: *const *const PoolDescriptor,
         /// The vehicle scheduler's table: the controllers' tables and the vehicle pool.
@@ -619,6 +619,13 @@ impl Leaves {
     pub(crate) fn pool(&self) -> Pool {
         // SAFETY: The table binds the address of the pool's process-lifetime descriptor.
         unsafe { Pool::from_descriptor(*self.pool) }
+    }
+    /// `OrderList::CanAllocateItem()`: whether another list fits, recording the assertion
+    /// credit in the descriptor as `RustPool::CanAllocate` does.
+    #[expect(unsafe_code, reason = "updates the live pool descriptor's credit")]
+    pub(crate) fn can_allocate_list(&self) -> bool {
+        // SAFETY: The process-lifetime descriptor, mutated only under the game-state mutex.
+        unsafe { self.pool().can_allocate(1) }
     }
     /// The shared table.
     #[expect(unsafe_code, reason = "reads the process-lifetime service table")]
@@ -1602,11 +1609,10 @@ impl OrderListRef {
             INVALID_TICKS
         }
     }
-    /// `list->index`: the list's pool index, which its shell holds.
-    #[expect(unsafe_code, reason = "calls the native shell index leaf")]
-    pub(crate) fn index(self, s: &Leaves) -> OrderListID {
-        // SAFETY: The live list's shell.
-        OrderListID::from_base(unsafe { (s.list_index)(self.shell()) })
+    /// `list->index`: the list's pool index.
+    #[expect(unsafe_code, reason = "field-sized access to a live order list owner")]
+    pub(crate) fn index(self) -> OrderListID {
+        read_field!(self.0, index)
     }
     /// `OrderList::GetTotalDuration`: gets the known duration of the vehicles orders,
     /// timetabled or not.
@@ -2075,7 +2081,7 @@ impl OrderListRef {
     /// `OrderList::DebugCheckSanity`: checks for internal consistency of order list. Triggers
     /// assertion if something is wrong. The original compiles it, and its one call, only
     /// under `WITH_ASSERT`.
-    fn debug_check_sanity(self, s: &Leaves) {
+    fn debug_check_sanity(self) {
         let mut check_num_orders = VehicleOrderID::from_base(0);
         let mut check_num_manual_orders = VehicleOrderID::from_base(0);
         let mut check_num_vehicles: u32 = 0;
@@ -2086,7 +2092,7 @@ impl OrderListRef {
             misc,
             6,
             "Checking OrderList {} for sanity...",
-            self.index(s).base()
+            self.index().base()
         );
 
         for index in 0..self.len() {
@@ -2481,7 +2487,7 @@ fn previous_order_is_unbunching(v: VehicleRef, list: Option<OrderListRef>) -> bo
     clippy::cast_sign_loss,
     reason = "the original's conversion to `TickCounter`"
 )]
-pub(crate) fn leave_unbunching_depot(v: VehicleRef, s: &Leaves) {
+pub(crate) fn leave_unbunching_depot(v: VehicleRef) {
     // `this->orders` is resolved once: nothing below replaces the vehicle's list.
     let list = order_list(v);
     /* Don't do anything if this is not our unbunching order. */
@@ -2490,7 +2496,7 @@ pub(crate) fn leave_unbunching_depot(v: VehicleRef, s: &Leaves) {
     }
 
     let c = consist(v);
-    let counter = (s.shared().tick_counter)();
+    let counter = tick_counter();
     /* Set the start point for this round trip time. */
     c.set_depot_unbunching_last_departure(counter);
 
@@ -2526,7 +2532,7 @@ pub(crate) fn leave_unbunching_depot(v: VehicleRef, s: &Leaves) {
     /* Calculate the separation by finding the average travel time, then calculating equal separation (minimum 1 tick) between vehicles. */
     let separation = (total_travel_time / num_vehicles / num_vehicles).max(1);
     // `TickCounter + Ticks`: the `int32_t` separation converts to `uint64_t`.
-    let next_departure = (s.shared().tick_counter)().wrapping_add(separation as u64);
+    let next_departure = tick_counter().wrapping_add(separation as u64);
 
     /* Set the departure time of all vehicles that we share orders with. */
     let mut u = first_shared_in(list, v);
@@ -2552,7 +2558,7 @@ pub(crate) fn leave_unbunching_depot(v: VehicleRef, s: &Leaves) {
 /// `vehicle::is_waiting_for_unbunching` makes: check whether a vehicle inside a depot is
 /// waiting for unbunching. True if the vehicle must continue waiting, or false if it may try
 /// to leave the depot.
-pub(crate) fn is_waiting_for_unbunching(v: VehicleRef, s: &Leaves) -> bool {
+pub(crate) fn is_waiting_for_unbunching(v: VehicleRef) -> bool {
     // `this->orders` is resolved once for the two tests and `PreviousOrderIsUnbunching`.
     let list = order_list(v);
     /* Don't bother if there are no vehicles sharing orders. */
@@ -2570,7 +2576,7 @@ pub(crate) fn is_waiting_for_unbunching(v: VehicleRef, s: &Leaves) -> bool {
         return false;
     }
 
-    consist(v).depot_unbunching_next_departure() > (s.shared().tick_counter)()
+    consist(v).depot_unbunching_next_departure() > tick_counter()
 }
 
 /// The unbunching round-trip measurement of `VehicleEnterDepot`.
@@ -2578,7 +2584,7 @@ pub(crate) fn is_waiting_for_unbunching(v: VehicleRef, s: &Leaves) -> bool {
     clippy::cast_possible_truncation,
     reason = "the original's `Ticks` result"
 )]
-pub(crate) fn measure_unbunching(v: VehicleRef, s: &Leaves) {
+pub(crate) fn measure_unbunching(v: VehicleRef) {
     let c = consist(v);
     if v.current_order()
         .get_depot_action_type()
@@ -2587,7 +2593,7 @@ pub(crate) fn measure_unbunching(v: VehicleRef, s: &Leaves) {
     {
         // `TickCounter - TickCounter` narrowed to `Ticks`.
         let measured_round_trip =
-            (s.shared().tick_counter)().wrapping_sub(c.depot_unbunching_last_departure()) as i32;
+            tick_counter().wrapping_sub(c.depot_unbunching_last_departure()) as i32;
         if c.round_trip_time() == 0 {
             /* This might be our first round trip. */
             c.set_round_trip_time(measured_round_trip);
@@ -2783,7 +2789,7 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Leaves) {
 
         /* Now both order indices point to the destination station, and we can start loading */
         current_order(v).make_loading(true);
-        update_vehicle_timetable(v, true, s);
+        update_vehicle_timetable(v, true);
 
         /* Furthermore add the Non Stop flag to mark that this station
          * is the actual destination of the vehicle, which is (for example)
@@ -2909,7 +2915,7 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Leaves) {
                     }
                 } else if !suppress_implicit_orders
                     && (match list {
-                        None => (s.list_can_allocate_item)() != 0,
+                        None => s.can_allocate_list(),
                         Some(list) => list.get_num_orders() < MAX_VEH_ORDER_ID,
                     })
                 {
@@ -3449,7 +3455,7 @@ pub(crate) fn check_orders(v: VehicleRef, s: &Leaves) {
         if crate::services_assert::asserting()
             && let Some(list) = list
         {
-            list.debug_check_sanity(s);
+            list.debug_check_sanity();
         }
 
         /* We don't have a problem */
@@ -3487,9 +3493,7 @@ pub(crate) fn remove_order_from_all_vehicles(
      */
 
     /* Go through all vehicles */
-    let mut from = 0;
-    while let Some(v) = (s.shared().vehicle_next)(from) {
-        from = v.index().base().wrapping_add(1);
+    for v in crate::vehicle_base::vehicles(s.shared()) {
         let is_aircraft = v.r#type() == VehicleType::VEH_AIRCRAFT;
         if (if is_aircraft && v.current_order().is_type(OrderType::OT_GOTO_DEPOT) && !hangar {
             OrderType::OT_GOTO_STATION
@@ -3713,7 +3717,7 @@ pub(crate) fn update_order_dest(
                 && !crate::vehicle::maintenance::needs_servicing(v, s.base)
             {
                 native_assert!(!pbs_look_ahead);
-                update_vehicle_timetable(v, true, s);
+                update_vehicle_timetable(v, true);
                 increment_real_order_index(v, s);
             } else if v
                 .current_order()
@@ -3766,7 +3770,7 @@ pub(crate) fn update_order_dest(
                         return false;
                     }
 
-                    update_vehicle_timetable(v, true, s);
+                    update_vehicle_timetable(v, true);
                     increment_real_order_index(v, s);
                 }
             } else {
@@ -3807,13 +3811,13 @@ pub(crate) fn update_order_dest(
             native_assert!(!pbs_look_ahead);
             let next_order = process_conditional_order(order, v, s);
             if next_order == VehicleOrderID::INVALID_VEH_ORDER_ID {
-                update_vehicle_timetable(v, true, s);
+                update_vehicle_timetable(v, true);
                 increment_real_order_index(v, s);
             } else {
                 let con = consist(v);
                 /* Jump to next_order. cur_implicit_order_index becomes exactly that order,
                  * cur_real_order_index might come after next_order. */
-                update_vehicle_timetable(v, false, s);
+                update_vehicle_timetable(v, false);
                 con.set_cur_real_order_index(next_order);
                 con.set_cur_implicit_order_index(next_order);
                 update_real_order_index_in(v, list);
@@ -3948,7 +3952,7 @@ pub(crate) fn process_orders(v: VehicleRef, s: &Leaves) -> bool {
          * is a no-non-stop order; in that case not setting the last
          * visited station will cause the vehicle to still stop. */
         v.set_last_station_visited(v.current_order().get_destination().to_station_id());
-        update_vehicle_timetable(v, true, s);
+        update_vehicle_timetable(v, true);
         increment_implicit_order_index(v, s);
     }
 
@@ -4432,7 +4436,7 @@ pub(crate) fn cmd_insert_order(
     if num_orders(list) >= MAX_VEH_ORDER_ID {
         return cost.error(STR_ERROR_TOO_MANY_ORDERS);
     }
-    if list.is_none() && (s.list_can_allocate_item)() == 0 {
+    if list.is_none() && !s.can_allocate_list() {
         return cost.error(STR_ERROR_NO_MORE_SPACE_FOR_ORDERS);
     }
 
@@ -5285,7 +5289,7 @@ pub(crate) fn cmd_clone_order(
                 return cost.error(STR_ERROR_AIRCRAFT_NOT_ENOUGH_RANGE);
             }
 
-            if src_list.is_none() && (s.list_can_allocate_item)() == 0 {
+            if src_list.is_none() && !s.can_allocate_list() {
                 return cost.error(STR_ERROR_NO_MORE_SPACE_FOR_ORDERS);
             }
 
@@ -5369,7 +5373,7 @@ pub(crate) fn cmd_clone_order(
             }
 
             /* make sure there are orders available */
-            if (s.list_can_allocate_item)() == 0 {
+            if !s.can_allocate_list() {
                 return cost.error(STR_ERROR_NO_MORE_SPACE_FOR_ORDERS);
             }
 
@@ -5395,7 +5399,7 @@ pub(crate) fn cmd_clone_order(
                     }
                 }
 
-                native_assert!((s.list_can_allocate_item)() != 0);
+                native_assert!(s.can_allocate_list());
                 let list = new_order_list(
                     dst,
                     // SAFETY: The new list's live vector and the local copies outside it.
@@ -5536,7 +5540,7 @@ pub(crate) fn cmd_order_refit(
     clippy::cast_sign_loss,
     reason = "the original's conversion to `TickCounter`"
 )]
-pub(crate) fn get_start_tick_from_date(start_date: EconomyDate, s: &Leaves) -> TickCounter {
+pub(crate) fn get_start_tick_from_date(start_date: EconomyDate) -> TickCounter {
     /* Calculate the offset in ticks from the current date. */
     let mut tick_offset: Ticks = (start_date - crate::timer_game_common::economy_date())
         .base()
@@ -5548,7 +5552,7 @@ pub(crate) fn get_start_tick_from_date(start_date: EconomyDate, s: &Leaves) -> T
 
     /* Return the current tick plus the offset. */
     // `TickCounter + Ticks`: the `int32_t` offset converts to `uint64_t`.
-    (s.shared().tick_counter)().wrapping_add(tick_offset as TickCounter)
+    tick_counter().wrapping_add(tick_offset as TickCounter)
 }
 
 /// `GetDateFromStartTick`: get a date from a given start tick of timetable. `start_tick` is
@@ -5558,10 +5562,10 @@ pub(crate) fn get_start_tick_from_date(start_date: EconomyDate, s: &Leaves) -> T
     clippy::cast_possible_truncation,
     reason = "the original's `Ticks` result"
 )]
-pub(crate) fn get_date_from_start_tick(start_tick: TickCounter, s: &Leaves) -> EconomyDate {
+pub(crate) fn get_date_from_start_tick(start_tick: TickCounter) -> EconomyDate {
     /* Calculate the offset in ticks from the current counter tick. */
     // `TickCounter - TickCounter` narrowed to `Ticks`.
-    let mut tick_offset = start_tick.wrapping_sub((s.shared().tick_counter)()) as Ticks;
+    let mut tick_offset = start_tick.wrapping_sub(tick_counter()) as Ticks;
 
     /* Compensate for the current date_fract. */
     tick_offset =
@@ -5574,14 +5578,14 @@ pub(crate) fn get_date_from_start_tick(start_tick: TickCounter, s: &Leaves) -> E
 /// `GetStartTickFromDate`, for the C++ callers.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_orders_start_tick(start_date: i32, s: &'static Leaves) -> u64 {
-    get_start_tick_from_date(EconomyDate::from_base(start_date), s)
+pub extern "C" fn openttd_rust_orders_start_tick(start_date: i32) -> u64 {
+    get_start_tick_from_date(EconomyDate::from_base(start_date))
 }
 /// `GetDateFromStartTick`, for the C++ callers.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_orders_start_date(start_tick: u64, s: &'static Leaves) -> i32 {
-    get_date_from_start_tick(start_tick, s).base()
+pub extern "C" fn openttd_rust_orders_start_date(start_tick: u64) -> i32 {
+    get_date_from_start_tick(start_tick).base()
 }
 
 /// `ChangeTimetable`: change/update a particular timetable entry. `order_number` is the index
@@ -6061,7 +6065,7 @@ pub(crate) fn cmd_set_timetable_start(
 
     let total_duration = list.get_timetable_total_duration();
 
-    let start_date = get_date_from_start_tick(start_tick, s);
+    let start_date = get_date_from_start_tick(start_tick);
 
     /* Don't let a timetable start at an invalid date. */
     if start_date < EconomyDate::from_base(0) || start_date > EconomyTime::MAX_DATE {
@@ -6235,7 +6239,7 @@ pub(crate) fn cmd_autofill_timetable(
     clippy::cast_sign_loss,
     reason = "the original's `Ticks` store"
 )]
-pub(crate) fn update_vehicle_timetable(v: VehicleRef, travelling: bool, s: &Leaves) {
+pub(crate) fn update_vehicle_timetable(v: VehicleRef, travelling: bool) {
     let c = consist(v);
     let time_taken = c.current_order_time();
     // `v->orders` is resolved once: nothing below replaces the vehicle's list.
@@ -6277,9 +6281,7 @@ pub(crate) fn update_vehicle_timetable(v: VehicleRef, travelling: bool, s: &Leav
 
         if c.timetable_start() != 0 {
             // `TickCounter - TickCounter` stored in `Ticks`.
-            c.set_lateness_counter(
-                (s.shared().tick_counter)().wrapping_sub(c.timetable_start()) as i32,
-            );
+            c.set_lateness_counter(tick_counter().wrapping_sub(c.timetable_start()) as i32);
             c.set_timetable_start(0);
         }
 
@@ -6476,7 +6478,7 @@ fn order_backup_do_restore(ob: OrderBackupRef, v: VehicleRef, s: &Leaves) {
                 );
             },
         );
-    } else if ob.orders().len() != 0 && (s.list_can_allocate_item)() != 0 {
+    } else if ob.orders().len() != 0 && s.can_allocate_list() {
         let list = new_order_list(
             v,
             // SAFETY: The new list's live vector and the backup's distinct live vector.
@@ -6904,14 +6906,14 @@ pub extern "C" fn openttd_rust_delete_implicit(v: VehicleRef, s: &'static Leaves
 /// `Vehicle::LeaveUnbunchingDepot`, for the orders console's direct call of the Rust body.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_leave_unbunching(v: VehicleRef, s: &'static Leaves) {
-    leave_unbunching_depot(v, s);
+pub extern "C" fn openttd_rust_leave_unbunching(v: VehicleRef) {
+    leave_unbunching_depot(v);
 }
 /// `Vehicle::IsWaitingForUnbunching`, after the facade's `assert(this->IsInDepot())`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_wait_unbunching(v: VehicleRef, s: &'static Leaves) -> u8 {
-    u8::from(is_waiting_for_unbunching(v, s))
+pub extern "C" fn openttd_rust_wait_unbunching(v: VehicleRef) -> u8 {
+    u8::from(is_waiting_for_unbunching(v))
 }
 /// `InsertOrder`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]

@@ -23,6 +23,7 @@ use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::{CompanyRef, price};
 use crate::company_base::CompanyInfrastructure;
+use crate::company_func::current_company;
 use crate::company_type::{CompanyID, Owner};
 use crate::direction_func::{axis_to_diag_dir, diag_dir_to_axis, reverse_diag_dir};
 use crate::direction_type::{Axis, DiagDirection};
@@ -254,7 +255,7 @@ impl<'a> Ctx<'a> {
                 self.shared,
                 t.cast_mut(),
                 RatingChange {
-                    company: self.current_company(),
+                    company: current_company(),
                     add,
                     maximum: max,
                     flags,
@@ -335,10 +336,6 @@ impl<'a> Ctx<'a> {
     /// The station command table.
     fn station_commands(&self) -> *const crate::station_cmd::CommandServicesTable {
         (self.shared.station_commands)()
-    }
-    /// `_current_company`.
-    fn current_company(&self) -> CompanyID {
-        CompanyID::from_base((self.shared.current_company)())
     }
     /// `_local_company`.
     fn local_company(&self) -> CompanyID {
@@ -625,7 +622,7 @@ impl<'a> Ctx<'a> {
             road_rail_type,
         } = args;
         w::hit(w::TB_BUILD_BRIDGE);
-        let mut company = self.current_company();
+        let mut company = current_company();
 
         let mut railtype = RailType::INVALID_RAILTYPE;
         let mut roadtype = RoadType::INVALID_ROADTYPE;
@@ -1187,7 +1184,7 @@ impl<'a> Ctx<'a> {
             road_rail_type,
         } = args;
         w::hit(w::TB_BUILD_TUNNEL);
-        let mut company = self.current_company();
+        let mut company = current_company();
 
         let mut railtype = RailType::INVALID_RAILTYPE;
         let mut roadtype = RoadType::INVALID_ROADTYPE;
@@ -1426,7 +1423,7 @@ impl<'a> Ctx<'a> {
     /// or bridge may be removed, a failed command otherwise, into `out`.
     fn check_allow_remove_tunnel_bridge(&self, out: Cost<'_>, tile: TileIndex) {
         /* Floods can remove anything as well as the scenario editor */
-        if self.current_company() == Owner::OWNER_WATER
+        if current_company() == Owner::OWNER_WATER
             || crate::session::game_mode() == GameMode::GM_EDITOR
         {
             return out.zero();
@@ -1436,8 +1433,8 @@ impl<'a> Ctx<'a> {
             TransportType::TRANSPORT_ROAD => {
                 let road_rt = self.world.get_road_type_road(tile);
                 let tram_rt = self.world.get_road_type_tram(tile);
-                let mut road_owner = self.current_company();
-                let mut tram_owner = self.current_company();
+                let mut road_owner = current_company();
+                let mut tram_owner = current_company();
 
                 if road_rt != RoadType::INVALID_ROADTYPE {
                     road_owner = self
@@ -1452,17 +1449,17 @@ impl<'a> Ctx<'a> {
 
                 /* We can remove unowned road and if the town allows it */
                 if road_owner == Owner::OWNER_TOWN
-                    && self.current_company() != Owner::OWNER_TOWN
+                    && current_company() != Owner::OWNER_TOWN
                     && !((self.road.extra_dynamite)() || crate::cheat::magic_bulldozer())
                 {
                     /* Town does not allow */
                     return self.check_tile_ownership(out, tile);
                 }
                 if road_owner == Owner::OWNER_NONE || road_owner == Owner::OWNER_TOWN {
-                    road_owner = self.current_company();
+                    road_owner = current_company();
                 }
                 if tram_owner == Owner::OWNER_NONE {
-                    tram_owner = self.current_company();
+                    tram_owner = current_company();
                 }
 
                 self.check_ownership(out, road_owner, tile);
@@ -1479,7 +1476,7 @@ impl<'a> Ctx<'a> {
                 /* Always allow to remove aqueducts without owner. */
                 let mut aqueduct_owner = self.world.owner(tile);
                 if aqueduct_owner == Owner::OWNER_NONE {
-                    aqueduct_owner = self.current_company();
+                    aqueduct_owner = current_company();
                 }
                 self.check_ownership(out, aqueduct_owner, TileIndex::from_base(0));
             }

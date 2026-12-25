@@ -5,7 +5,7 @@
 use super::super::strings_sl::{initialize_old_names, reset_old_names, with_old_names};
 use super::super::test_codec::{CH_ARRAY, Loaded, TestCodec, array, test_sprite_groups};
 use super::super::vehicle_sl::new_vehicle_at;
-use super::super::vehicle_sl::tests::{Vehicles, vehicle_next};
+use super::super::vehicle_sl::tests::{Vehicles, vehicle_pool};
 use super::super::{SL_STATUS_CORRUPT, SaveLoadAction};
 use super::*;
 use crate::map_func::fixture::{TestMap, statics};
@@ -96,7 +96,7 @@ impl Fixture {
             station_catchment,
             station_commands,
             station_pool: stations.slot(),
-            vehicle_next,
+            vehicle_pool: vehicle_pool(),
             ..crate::test_tables::SHARED
         });
         STATIONS.set(Some(stations));
@@ -181,7 +181,7 @@ fn old_rail_waypoints_become_waypoints() {
         let v = new_vehicle_at(fixture.vehicles.scheduler, kind, id).unwrap();
         // SAFETY: The new vehicle's order, which nothing else reaches.
         unsafe { *v.current_order_pointer() = waypoint_order() };
-        let record = openttd_rust_order_list_new();
+        let record = openttd_rust_order_list_new(id.base() as u16);
         write_field!(record, first_shared, v.0.as_ptr());
         lists.insert(index, std::ptr::without_provenance_mut(index + 1), record);
         let list = OrderListRef::of(record);

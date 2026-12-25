@@ -80,22 +80,18 @@ struct OpenTTDSharedServices {
 	const OpenTTDVehicleServices *(*vehicles)() noexcept OPENTTD_SERVICE_DEFAULT(vehicles);
 	const OpenTTDWaterGroundServices *(*water_services)() noexcept OPENTTD_SERVICE_DEFAULT(water_services); ///< Immutable table; getter avoids recursive static initialization.
 	/* Companies. */
-	uint8_t (*current_company)() noexcept OPENTTD_SERVICE_DEFAULT(current_company);
 	uint8_t (*local_company)() noexcept OPENTTD_SERVICE_DEFAULT(local_company);
 	void (*set_local_company_id)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_local_company_id);
 	/* Game state and settings, read as values. */
 	OpenTTDByteSpan (*digit_decimal_separator)() noexcept OPENTTD_SERVICE_DEFAULT(digit_decimal_separator);
 	OpenTTDByteSpan (*digit_group_separator)() noexcept OPENTTD_SERVICE_DEFAULT(digit_group_separator);
 	OpenTTDByteSpan (*digit_group_separator_currency)() noexcept OPENTTD_SERVICE_DEFAULT(digit_group_separator_currency);
-	bool (*recession)() noexcept OPENTTD_SERVICE_DEFAULT(recession);
 	const OpenTTDRevision *(*revision)() noexcept OPENTTD_SERVICE_DEFAULT(revision);
-	uint64_t (*tick_counter)() noexcept OPENTTD_SERVICE_DEFAULT(tick_counter);
 	/* Map reads and writes. */
 	OpenTTDFoundationSlope (*apply_foundation)(Foundation, Slope) noexcept OPENTTD_SERVICE_DEFAULT(apply_foundation);
-	/* Stations and waypoints. */
+	/* Pools. */
 	const RustPoolDescriptor *const *station_pool = nullptr; ///< &_station_pool.descriptor.
-	/* Vehicles. */
-	OpenTTDVehicle *(*vehicle_next)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(vehicle_next);
+	const RustPoolDescriptor *const *vehicle_pool = nullptr; ///< &_vehicle_pool.descriptor.
 	/* NewGRF files and callbacks. */
 	void (*sound_data_assign)(SoundEntry *, const SoundEntry *) noexcept OPENTTD_SERVICE_DEFAULT(sound_data_assign);
 	void (*sound_entries_construct)(SoundEntry *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(sound_entries_construct);
@@ -119,12 +115,7 @@ struct OpenTTDSharedServices {
 	void (*fatal_error)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(fatal_error);
 	void (*not_reached)(const char *, size_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(not_reached);
 };
-/* Standalone fixtures without a game map: queries return zero. */
-template <typename Result, typename... Args>
-Result OpenTTDFixtureMapService(Args...) noexcept
-{
-	if constexpr (!std::is_void_v<Result>) return Result{};
-}
+/* Standalone fixtures without a game map. */
 inline OpenTTDSharedServices OpenTTDFixtureSharedServices() noexcept
 {
 	/* Zero snow-line height, matching the former support table default; other settings stay null unless populated. */
@@ -137,9 +128,6 @@ inline OpenTTDSharedServices OpenTTDFixtureSharedServices() noexcept
 	return {
 		.settings = &settings,
 		.snow_line_support = {},
-		.current_company = []() noexcept -> uint8_t { return UINT8_MAX; },
-		.recession = OpenTTDFixtureMapService<bool>,
-		.tick_counter = OpenTTDFixtureMapService<uint64_t>,
 	};
 }
 #endif /* RUST_SHARED_SERVICES_TABLE_H */

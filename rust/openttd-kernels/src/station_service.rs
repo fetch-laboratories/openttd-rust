@@ -49,12 +49,14 @@ use crate::cargo_type::{CargoArray, CargoType, CargoTypes};
 use crate::cargopacket::{CARGOPACKET_POOL, CargoPacket, MoveToAction};
 use crate::cargotype::{CargoClass, CargoClasses, is_cargo_in_class};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, Owner};
 use crate::linkgraph::live::{self, LinkGraph};
 use crate::linkgraph_type::DistributionType;
 use crate::math::{ceil_div, clamp_to_u8, clamp_to_u16};
 use crate::news_func::{AddNewsItemArgs, add_news_item};
 use crate::news_type::{NewsFlag, NewsReference, NewsStyle, NewsType};
+use crate::openttd::GameMode;
 use crate::order_type::{OrderLoadType, OrderType, OrderUnloadType};
 use crate::random_func;
 use crate::services::Services as Shared;
@@ -78,6 +80,7 @@ use crate::table::strings::{
 };
 use crate::tile_type::TILE_SIZE;
 use crate::timer_game_economy::{EconomyDate, EconomyTime};
+use crate::timer_game_tick::tick_counter;
 use crate::timer_game_tick::{
     STATION_ACCEPTANCE_TICKS, STATION_LINKGRAPH_TICKS, STATION_RATING_TICKS,
 };
@@ -1254,13 +1257,13 @@ unsafe fn station_handle_big_tick(st: *mut BaseStation, w: &World) -> bool {
 }
 /// `OnTick_Station`.
 pub(crate) unsafe fn on_tick_station(w: &World, l: &Links, visits: &Visits) {
-    if (w.environment.editor)() {
+    if crate::session::game_mode() == GameMode::GM_EDITOR {
         return;
     }
     for st in BaseStation::iterate(w.shared()) {
         unsafe { station_handle_small_tick(st, w) };
         let index = base_station_base::index(st);
-        let counter = (w.shared().tick_counter)().wrapping_add(u64::from(index.base()));
+        let counter = tick_counter().wrapping_add(u64::from(index.base()));
         /* Clean up the link graph about once a week. */
         if Station::is_expected(st) && counter % STATION_LINKGRAPH_TICKS as u64 == 0 {
             unsafe { delete_stale_links(st, w, l, visits) };
@@ -1645,17 +1648,14 @@ fn handle_station_refit(
     mut new_cargo_type: CargoType,
     c: &LoadingContext<'_>,
 ) {
-    let (w, l) = (c.w, c.l);
+    let l = c.l;
     let v_start = v.first_engine_part();
     // `IsEmptyAction`: the vehicle is either empty or has only reserved cargo.
     if !iterate_vehicle_parts(v_start, |part| VehicleCargo::of(part).stored_count() == 0) {
         return;
     }
-    // SAFETY: The immutable shared and refit tables outlive this entry.
-    let (shared, finance) =
-        unsafe { (&*w.shared, (*c.refit.services).common.base.commands.finance) };
-    let cur_company = (shared.current_company)();
-    (finance.set_current_company)(v.owner().base());
+    let cur_company = current_company();
+    set_current_company(v.owner());
     let mut refit_mask = v.get_engine(unsafe { &*l.vehicle }).info().refit_mask();
     /* Remove old capacity from consist capacity and collect refit mask. */
     // `PrepareRefitAction`.
@@ -1763,7 +1763,7 @@ fn handle_station_refit(
             .wrapping_add(u32::from(part.cargo_cap()).wrapping_sub(remaining));
         true
     });
-    (finance.set_current_company)(cur_company);
+    set_current_company(cur_company);
 }
 /// `LoadUnloadVehicle`'s loading indicator: `ShowFillingPercent` above the front when it has
 /// none (`front->fill_percent_te_id == INVALID_TE_ID`), storing the new ID, else

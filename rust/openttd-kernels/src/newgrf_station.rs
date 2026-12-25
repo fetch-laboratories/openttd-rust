@@ -24,6 +24,7 @@ use crate::bitmath_func::{gb, has_bit, sb, set_bit};
 use crate::bridge_type::BridgeableTileInfo;
 use crate::cargo_registry::get_cargo_translation;
 use crate::cargo_type::{CargoType, CargoTypes, is_valid_cargo_type};
+use crate::company_func::current_company;
 use crate::debug::debug;
 use crate::direction_type::{Axis, DiagDirection, Direction};
 use crate::engine::bindings::GrfProps;
@@ -788,7 +789,7 @@ pub(crate) unsafe fn get_variable(
             0x43 => {
                 return crate::newgrf_commons::get_company_info(
                     shared,
-                    crate::company_type::CompanyID::from_base((shared.current_company)()),
+                    current_company(),
                     ptr::null(),
                 );
             }

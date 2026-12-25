@@ -76,7 +76,6 @@ typedef struct OpenTTDIndustryConstructionRequest {
 	uint16_t random_bits;
 	uint8_t type, founder;
 } OpenTTDIndustryConstructionRequest;
-typedef struct OpenTTDIndustryConstructionServices OpenTTDIndustryConstructionServices;
 void openttd_rust_industry_recompute(Industry *industry);
 /** Native stack cost operations consumed by industry policy. */
 #ifdef __cplusplus
@@ -86,14 +85,14 @@ typedef struct CommandCost OpenTTDIndustryCost;
 #endif
 typedef struct OpenTTDIndustryCostServices OpenTTDIndustryCostServices;
 typedef struct OpenTTDIndustryTilePolicyServices OpenTTDIndustryTilePolicyServices;
-uint8_t openttd_rust_industry_set_flags_command_abi(uint16_t id, uint16_t flags, uint8_t value, const OpenTTDSharedServices *);
-extern "C++" inline bool openttd_rust_industry_set_flags_command(uint16_t a0, uint16_t a1, uint8_t a2, const OpenTTDSharedServices *a3) { return openttd_rust_industry_set_flags_command_abi(a0, a1, a2, a3) != 0; }
-uint8_t openttd_rust_industry_set_production_command_abi(uint16_t id, uint16_t flags, uint8_t level, bool show_news, OpenTTDByteSpan custom_news, const OpenTTDSharedServices *, const OpenTTDIndustryServices *);
-extern "C++" inline bool openttd_rust_industry_set_production_command(uint16_t a0, uint16_t a1, uint8_t a2, bool a3, OpenTTDByteSpan a4, const OpenTTDSharedServices *a5, const OpenTTDIndustryServices *a6) { return openttd_rust_industry_set_production_command_abi(a0, a1, a2, a3, a4, a5, a6) != 0; }
+uint8_t openttd_rust_industry_set_flags_command_abi(uint16_t id, uint16_t flags, uint8_t value);
+extern "C++" inline bool openttd_rust_industry_set_flags_command(uint16_t a0, uint16_t a1, uint8_t a2) { return openttd_rust_industry_set_flags_command_abi(a0, a1, a2) != 0; }
+uint8_t openttd_rust_industry_set_production_command_abi(uint16_t id, uint16_t flags, uint8_t level, bool show_news, OpenTTDByteSpan custom_news, const OpenTTDIndustryServices *);
+extern "C++" inline bool openttd_rust_industry_set_production_command(uint16_t a0, uint16_t a1, uint8_t a2, bool a3, OpenTTDByteSpan a4, const OpenTTDIndustryServices *a5) { return openttd_rust_industry_set_production_command_abi(a0, a1, a2, a3, a4, a5) != 0; }
 uint8_t openttd_rust_industry_set_exclusivity_command_abi(uint16_t id, uint16_t flags, uint8_t company, bool consumer, const OpenTTDSharedServices *);
 extern "C++" inline bool openttd_rust_industry_set_exclusivity_command(uint16_t a0, uint16_t a1, uint8_t a2, bool a3, const OpenTTDSharedServices *a4) { return openttd_rust_industry_set_exclusivity_command_abi(a0, a1, a2, a3, a4) != 0; }
-uint8_t openttd_rust_industry_set_text_command_abi(uint16_t id, uint16_t flags, OpenTTDByteSpan text, const OpenTTDSharedServices *);
-extern "C++" inline bool openttd_rust_industry_set_text_command(uint16_t a0, uint16_t a1, OpenTTDByteSpan a2, const OpenTTDSharedServices *a3) { return openttd_rust_industry_set_text_command_abi(a0, a1, a2, a3) != 0; }
+uint8_t openttd_rust_industry_set_text_command_abi(uint16_t id, uint16_t flags, OpenTTDByteSpan text);
+extern "C++" inline bool openttd_rust_industry_set_text_command(uint16_t a0, uint16_t a1, OpenTTDByteSpan a2) { return openttd_rust_industry_set_text_command_abi(a0, a1, a2) != 0; }
 struct OpenTTDIndustrySpecHandle;
 void openttd_rust_industry_production_callback(Industry *industry, int reason, const OpenTTDIndustryServices *services);
 /** Consumed immutable tile acceptance properties, not a live industry view. */
@@ -106,17 +105,13 @@ typedef struct OpenTTDIndustryTileServices OpenTTDIndustryTileServices;
 void openttd_rust_industry_tile_acceptance(uint32_t tile, uint32_t *acceptance, uint64_t *always_accepted, const OpenTTDIndustryTileServices *);
 /** Industry-owned scratch value, matching the actual shared cleared-object entry. */
 typedef struct OpenTTDIndustryConflictKinds { uint8_t kinds[3]; } OpenTTDIndustryConflictKinds;
-typedef struct OpenTTDIndustryTransactionServices OpenTTDIndustryTransactionServices;
 /** Stack-only immutable service context; no live owner observation. */
 typedef struct OpenTTDIndustryTransactionContext {
 	OpenTTDIndustryMap map;
 	const OpenTTDIndustryServices *production;
-	const OpenTTDIndustryGenerationServices *generation;
-	const OpenTTDIndustryConstructionServices *construction;
 	const OpenTTDIndustryTileServices *tiles;
 	const OpenTTDCommandServices *command_checks;
 	const OpenTTDIndustryCostServices *costs;
-	const OpenTTDIndustryTransactionServices *transaction;
 } OpenTTDIndustryTransactionContext;
 void openttd_rust_industry_build(OpenTTDIndustryCost *, uint32_t tile, uint8_t type, uint16_t flags, uint32_t first_layout, bool fund, uint32_t seed, const OpenTTDIndustryTransactionContext *);
 #ifdef __cplusplus
@@ -127,6 +122,5 @@ const OpenTTDIndustryTileServices &GetIndustryTileServices() noexcept;
 const OpenTTDIndustryTilePolicyServices &GetIndustryTilePolicyServices() noexcept;
 const OpenTTDIndustryCostServices &GetIndustryCostServices() noexcept;
 const OpenTTDIndustryGenerationServices &GetIndustryGenerationServices();
-const OpenTTDIndustryConstructionServices &GetIndustryConstructionServices();
 #endif
 #endif

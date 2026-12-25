@@ -323,20 +323,11 @@ pub(crate) mod test_support {
     /// The company the fixture's company mode executes as; only it is valid.
     pub(crate) const COMPANY: CompanyID = CompanyID::from_base(0);
 
-    extern "C" fn no() -> bool {
-        false
-    }
-    const ENVIRONMENT: crate::services::EnvironmentServices =
-        crate::services::EnvironmentServices {
-            editor: no,
-            freeform_edges: no,
-        };
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
         /// The availability table over the fixture's company pool.
         static TYPES: &'static crate::type_availability::Services =
             crate::test_kit::leak(crate::type_availability::Services {
-                environment: &ENVIRONMENT,
                 identity: identity(),
                 ..crate::test_tables::TYPE_AVAILABILITY
             });

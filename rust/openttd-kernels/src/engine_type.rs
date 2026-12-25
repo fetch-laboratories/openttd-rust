@@ -59,6 +59,7 @@ impl AircraftSubTypeBits {
 
 /// Native identity and formatting shell, released with its last native consumer.
 #[repr(C)]
+#[derive(Debug)]
 pub struct NativeEngine {
     _private: [u8; 0],
 }

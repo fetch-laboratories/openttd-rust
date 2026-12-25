@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::company_base::Company;
+use crate::company_type::CompanyID;
 use crate::saveload::test_codec::TestCodec;
 use crate::test_kit::{TestCompanies, leak};
 use crate::timer_game_common::set_economy_year;

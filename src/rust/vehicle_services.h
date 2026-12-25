@@ -46,15 +46,7 @@ void RustVehicleDestroy(OpenTTDVehicle *v) noexcept;
 void RustVehicleRemoveFromViewportHash(OpenTTDVehicle *record) noexcept;
 inline void RustVehiclePlayLeaveSound(OpenTTDVehicle *v) noexcept { VehicleOf(v)->PlayLeaveStationSound(); }
 inline void RustVehicleHideFilling(OpenTTDVehicle *v) noexcept { HideFillingPercent(&v->fill_percent_te_id); }
-inline bool RustVehicleCanAllocate(size_t count) noexcept { return Vehicle::CanAllocateItem(count); }
 inline void RustVehicleShowNewGRFError(EngineID engine, StringID first, StringID second, GRFBug bug, bool critical) noexcept { ShowNewGrfVehicleError(engine, first, second, bug, critical); }
-
-/** Shared ascending vehicle pool traversal for lifecycle and fleet ports. */
-inline OpenTTDVehicle *RustNextVehicle(uint32_t from) noexcept
-{
-	for (Vehicle *v : Vehicle::Iterate(from)) return RustVehicle(v);
-	return nullptr;
-}
 
 /** Shared native field definitions, also used by bundled observations. */
 inline const OpenTTDEngine *RustEngine(const Engine *e) noexcept { return e == nullptr ? nullptr : &e->Record(); }

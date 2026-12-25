@@ -7,6 +7,7 @@
 
 //! The tables of the landscape, road, tunnel and water commands over a test's map, for the
 //! tests that nest one command in another.
+use crate::company_func::set_current_company;
 use crate::company_type::{CompanyID, Owner};
 use crate::map_func::fixture::TestMap;
 use crate::random_func::testing::GAME;
@@ -30,7 +31,6 @@ struct Tables {
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
     static TABLES: Cell<Option<Tables>> = const { Cell::new(None) };
-    static CURRENT: Cell<Owner> = const { Cell::new(CompanyID::from_base(0)) };
     static LOCAL: Cell<Owner> = const { Cell::new(CompanyID::from_base(0)) };
     static FREEFORM: Cell<bool> = const { Cell::new(true) };
     static MAX_TUNNEL_LENGTH: Cell<u16> = const { Cell::new(u16::MAX) };
@@ -59,14 +59,8 @@ extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTa
 extern "C" fn type_availability() -> *const crate::type_availability::Services {
     installed().types
 }
-extern "C" fn not_in_editor() -> bool {
-    false
-}
 extern "C" fn water_regions() -> *mut crate::water_regions::Regions {
     REGIONS.with_borrow_mut(|r| std::ptr::from_mut(r.as_mut().expect("the fixture's regions")))
-}
-extern "C" fn current_company() -> u8 {
-    CURRENT.get().base()
 }
 extern "C" fn local_company() -> u8 {
     LOCAL.get().base()
@@ -84,7 +78,7 @@ fn test_map(
 ) -> TestMap {
     static FINITE: bool = false;
     static BUILD_ON_SLOPES: bool = true;
-    CURRENT.set(CompanyID::from_base(0));
+    set_current_company(CompanyID::from_base(0));
     LOCAL.set(CompanyID::from_base(0));
     FREEFORM.set(true);
     REGIONS.set(Some(crate::water_regions::Regions::new(
@@ -92,7 +86,6 @@ fn test_map(
         1 << log_y,
     )));
     let map = TestMap::new(log_x, log_y).with_shared(|s| {
-        s.current_company = current_company;
         s.local_company = local_company;
         s.company_identity = crate::test_kit::company_identity;
         s.mark_dirty = mark_dirty;
@@ -274,13 +267,9 @@ impl Commands {
         commands.set_types(&tables::TYPE_AVAILABILITY);
         commands
     }
-    /// The type availability table: `types` for the fixture's companies, out of the editor.
+    /// The type availability table: `types` for the fixture's companies.
     pub(crate) fn set_types(&self, types: &crate::type_availability::Services) {
         let types = leak(crate::type_availability::Services {
-            environment: leak(crate::services::EnvironmentServices {
-                editor: not_in_editor,
-                freeform_edges: not_in_editor,
-            }),
             identity: self.companies.identity(&tables::COMPANY_IDENTITY),
             shared: self.shared,
             ..*types
@@ -297,7 +286,7 @@ impl Commands {
     }
     /// `_current_company = owner`.
     pub(crate) fn act_as(owner: Owner) {
-        CURRENT.set(owner);
+        set_current_company(owner);
     }
     /// `_local_company = owner`.
     pub(crate) fn watch_as(owner: Owner) {
