@@ -29,11 +29,13 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 from collections.abc import Generator, Iterable, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import cache
 from pathlib import Path
 from typing import TypedDict
 
@@ -53,7 +55,7 @@ SCOPED = {"base": "behaviour", "simulation": "behaviour", "records": "porting"}
 FIRST_STAGE = ("behaviour", "porting")
 # The first stage's parallel reviews are one round, each later review another.
 ROUNDS = 3
-GAME_CODE = ("src/", "rust/")
+PROTECTED = "origin/rust-migration"
 # A first-stage name, including legacy numbered names.
 FIRST = re.compile(r"(behaviour|porting)(?:-\d+)?")
 PROVIDERS = {
@@ -515,11 +517,30 @@ def pull_files(repository: str, pr: int) -> list[str]:
     return [item["filename"] for page in pages for item in page]
 
 
-def first_stage(files: list[str]) -> tuple[str, ...]:
+@cache
+def changes_game_rust(head: str) -> bool:
+    """Whether a commit changes more than test code under rust/. One this clone
+    lacks, or whose files cannot be read, is taken to. The check runs as its own
+    process: its parser dependencies re-execute the importing process under uv."""
+    script = vcs.ROOT / "tools/code-standards-inventory.py"
+    command = [sys.executable, str(script), "--game-code", PROTECTED, "--head", head]
+    done = subprocess.run(command, capture_output=True, text=True, check=False)
+    if done.returncode:
+        reason = (done.stderr.strip().splitlines() or ["no output"])[-1]
+        print(f"rust/ at {head[:10]} counted as game code: {reason}", file=sys.stderr)
+        return True
+    return bool(json.loads(done.stdout))
+
+
+def first_stage(files: list[str], head: str) -> tuple[str, ...]:
     """Behaviour and porting for a PR that changes game code, behaviour alone
-    for one that changes only tools, CI or records (docs/workflow.md, Review)."""
-    game = any(name.startswith(GAME_CODE) for name in files)
-    return FIRST_STAGE if game else ("behaviour",)
+    for one that changes only tools, CI, records or the tests under rust/
+    (docs/workflow.md, Review)."""
+    if any(name.startswith("src/") for name in files):
+        return FIRST_STAGE
+    if any(name.startswith("rust/") for name in files) and changes_game_rust(head):
+        return FIRST_STAGE
+    return ("behaviour",)
 
 
 def posting(item: status_comment.Comment | review_report.Review) -> Posted:
@@ -543,7 +564,7 @@ def read_reviews(repository: str, pr: int) -> Facts:
     # text under a header is no review.
     posted = {item["html_url"]: posting(item) for item in [*comments, *submitted]}
     earlier = reviews(pr, found, started(pr), posted)
-    return Facts(head, earlier, first_stage(pull_files(repository, pr)))
+    return Facts(head, earlier, first_stage(pull_files(repository, pr), head))
 
 
 def show(pr: int, facts: Facts) -> None:

@@ -49,7 +49,10 @@ renames followed, a table of every row at the merge base and at the head, then
 each row new or grown at the head; it gates nothing. It also lists, whether new
 or not, each file-level `#![allow(...)]` naming `unsafe_code` in a selected file
 that has no path at the base: new code scopes `unsafe_code` to the items that
-need it.
+need it. `--game-code BASE_REF` prints, as JSON, the files under rust/ whose
+change since the merge base reaches the game: all but those that differ only in
+test code and the comments directly before it. `ci.py` reads it to tell whether a
+pull request needs a porting review (#1449).
 """
 
 import argparse
@@ -914,6 +917,77 @@ def production_code(data: bytes, root: Node) -> str:
 
     visit(root)
     return code.decode("latin-1")
+
+
+def test_marker(node: Node, data: bytes) -> bool:
+    """Whether node is the `[cfg(test)]` or `[test]` of an attribute in a macro."""
+    return node.type == "token_tree" and bool(
+        TEST_ATTRIBUTE.match(f"#{text(node, data)}")
+    )
+
+
+def without_tests(source: str) -> list[str]:
+    """The file's lines, blank ones left out, with each test item, the attributes
+    and comments directly before it, removed. A macro's tokens are no items, so there
+    a test item runs from its attribute to its first `;` or closing brace."""
+    data = source.encode()
+    code = bytearray(data)
+
+    def blank(first: Node, last: Node) -> None:
+        span = slice(first.start_byte, last.end_byte)
+        code[span] = re.sub(rb"[^\n]", b" ", code[span])
+
+    def leading_comments(node: Node) -> Node:
+        """The first of the comments and attributes directly before node, or node."""
+        while (before := node.prev_sibling) and before.type in (
+            *COMMENTS,
+            "attribute_item",
+        ):
+            node = before
+        return node
+
+    def macro(node: Node) -> None:
+        children = iter(node.children)
+        for child in children:
+            if test_marker(child, data) and child.prev_sibling:
+                first = last = leading_comments(child.prev_sibling)
+                for last in children:
+                    if last.type == ";" or text(last, data).startswith("{"):
+                        break
+                blank(first, last)
+
+    waiting = [PARSERS["rust"].parse(data).root_node]
+    while waiting:
+        node = waiting.pop()
+        if test_item(node, data):
+            blank(leading_comments(node), node)
+            continue
+        if node.type in ("token_tree", "token_repetition"):
+            macro(node)
+        waiting += node.children
+    return [line.rstrip() for line in code.decode().splitlines() if line.strip()]
+
+
+def game_code(base_ref: str, head: str) -> list[str]:
+    """The files under rust/ that changed since the merge base in more than tests."""
+    base = vcs.merge_base(base_ref, head, run=partial(vcs.git, cwd=ROOT))
+    changed = vcs.git(
+        *("diff", "--name-only", "--no-renames", "-z", base, head, "--", RUST_ROOT),
+        cwd=ROOT,
+    ).split("\0")[:-1]
+
+    def game_lines(revision: str) -> dict[str, list[str]]:
+        blobs = show_many(revision, {*crate_files(revision), *changed})
+        sources = {path: text for path, text in blobs.items() if path.endswith(".rs")}
+        tests = test_modules(sources)
+        return {
+            path: without_tests(blobs[path]) if path in sources else [blobs[path]]
+            for path in changed
+            if path in blobs and path not in tests
+        }
+
+    before, after = game_lines(base), game_lines(head)
+    return [path for path in changed if before.get(path, []) != after.get(path, [])]
 
 
 # Residue classes the gate checks in every Rust file of the crate (#901, #1221), keyed by identifier, never by line.
@@ -2091,10 +2165,19 @@ def main() -> int:
         metavar="BASE_REF",
         help=f"compare the files given, or else the changed Rust files under {RUST}, at the merge base with BASE_REF and at the head",
     )
+    parser.add_argument(
+        "--game-code",
+        metavar="BASE_REF",
+        help="print the files under rust/ that changed in more than test code",
+    )
     args = parser.parse_args()
     files = [str(PurePosixPath(path)) for path in args.files]
     if args.gate:
         return gate(args.gate, args.head)
+    if args.game_code:
+        keep_file_results()
+        print(json.dumps(game_code(args.game_code, args.head)))
+        return 0
     if args.compare:
         keep_file_results()
         return compare(args.compare, args.head, files)

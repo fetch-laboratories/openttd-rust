@@ -3051,6 +3051,30 @@ class ReviewerTests(unittest.TestCase):
             )
             self.assertEqual(code, 0, err)
 
+    def test_the_first_stage_asks_whether_rust_changes_reach_the_game(self) -> None:
+        both, rust = review_start.FIRST_STAGE, ["tools/x.py", "rust/a.rs"]
+        for output, code, expected in (
+            ('["rust/a.rs"]', 0, both),
+            ("[]", 0, ("behaviour",)),
+            ("", 1, both),
+        ):
+            done = subprocess.CompletedProcess([], code, output, "fatal: no commit")
+            with (
+                self.subTest(output=output, code=code),
+                patch.object(review_start.subprocess, "run", return_value=done) as run,
+                patch("sys.stderr", new_callable=io.StringIO),
+            ):
+                review_start.changes_game_rust.cache_clear()
+                self.addCleanup(review_start.changes_game_rust.cache_clear)
+                self.assertEqual(review_start.first_stage(rust, "abc"), expected)
+                self.assertEqual(run.call_args.args[0][-1], "abc")
+                run.reset_mock()
+                self.assertEqual(review_start.first_stage(["src/a.h"], "abc"), both)
+                self.assertEqual(
+                    review_start.first_stage(["docs/a.md"], "abc"), ("behaviour",)
+                )
+                run.assert_not_called()
+
     def test_an_ambiguous_retry_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             ledger = Path(directory)
