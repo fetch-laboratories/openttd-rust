@@ -30,25 +30,7 @@ struct OpenTTDTownFoundingFrame {
 /** Strong native IDs cross only as their documented wire representations:
  * TileIndex uint32_t, TownID uint16_t, CompanyID uint8_t. Native wrappers
  * explicitly construct IDs and expose .base(); enums retain their native type. */
-struct OpenTTDTownFoundingServices {
-	const OpenTTDSharedServices *shared;
-	const OpenTTDTownLeaves *growth;
-	const OpenTTDCommandCostServices *cost;
-	uint8_t (*initial_city_size)() noexcept OPENTTD_SERVICE_DEFAULT(initial_city_size);
-	uint16_t (*custom_number)() noexcept OPENTTD_SERVICE_DEFAULT(custom_number);
-	void (*directory_rebuild)() noexcept OPENTTD_SERVICE_DEFAULT(directory_rebuild);
-	void (*assert_random_context)() noexcept OPENTTD_SERVICE_DEFAULT(assert_random_context);
-	void (*initialize_cost)(OpenTTDCommandCost *, int) noexcept OPENTTD_SERVICE_DEFAULT(initialize_cost);
-	const OpenTTDCommandServices *command;
-	const OpenTTDTownCommandServices *(*commands)() noexcept OPENTTD_SERVICE_DEFAULT(commands);
-	void (*money_deficit)(OpenTTDTownFoundingFrame *, const OpenTTDCommandCost *) noexcept OPENTTD_SERVICE_DEFAULT(money_deficit);
-	void (*set_result)(OpenTTDTownFoundingFrame *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_result);
-	bool (*exchange_generating)(bool) noexcept OPENTTD_SERVICE_DEFAULT(exchange_generating);
-	void (*update_station_coords)() noexcept OPENTTD_SERVICE_DEFAULT(update_station_coords);
-	bool (*set_progress)(OpenTTDTownFoundingFrame *, uint) noexcept OPENTTD_SERVICE_DEFAULT(set_progress);
-	bool (*increase_progress)(OpenTTDTownFoundingFrame *) noexcept OPENTTD_SERVICE_DEFAULT(increase_progress);
-	Randomizer *random;
-};
+#include "abi-table-town_founding.h"
 const OpenTTDTownFoundingServices &GetRustTownFoundingServices() noexcept;
 extern "C" {
 void openttd_rust_town_found(const OpenTTDTownFoundingServices *, const OpenTTDRoadCommandContext *, OpenTTDTownFoundingFrame *, OpenTTDCommandCost *, uint32_t, TownSize, bool, TownLayout, bool, uint32_t, OpenTTDByteSpan, uint16_t);

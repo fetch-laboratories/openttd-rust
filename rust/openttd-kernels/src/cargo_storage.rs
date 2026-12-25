@@ -22,6 +22,7 @@ use crate::cargo_payment::CargoPayment;
 use crate::cargo_type::CargoType;
 use crate::cargopacket::{CARGOPACKET_POOL, CargoPacketID, MoveToAction};
 use crate::order_type::OrderUnloadType;
+use crate::random_func;
 use crate::raw_field::read_field;
 use crate::services_assert::{native_assert, not_reached};
 use crate::source_type::Source;
@@ -94,10 +95,6 @@ pub struct Services {
     pub(crate) shared: *const crate::services::Services,
 }
 impl Services {
-    /// `RandomRange(limit)`.
-    fn random_range(&self, limit: u32) -> u32 {
-        self.shared().random_range(limit)
-    }
     /// The payment table.
     #[expect(unsafe_code, reason = "reads the process-lifetime payment table")]
     pub(crate) fn payment(&self) -> &crate::cargo_payment::Services {
@@ -952,7 +949,6 @@ impl<Tlist> CargoReroute<'_, Tlist> {
     /// `ge->GetVia(source, avoid, avoid2)`.
     #[expect(unsafe_code, reason = "reads the station's live flows")]
     fn get_via(&self, source: StationID) -> StationID {
-        let s = self.movement.s;
         // SAFETY: The flows of the goods entry the reroute was made for, live for its call.
         unsafe {
             crate::station_base::goods_get_via(
@@ -960,7 +956,7 @@ impl<Tlist> CargoReroute<'_, Tlist> {
                 source,
                 self.avoid,
                 self.avoid2,
-                |limit| s.random_range(limit),
+                |limit| random_func::random_range(limit),
             )
         }
     }
@@ -1416,7 +1412,7 @@ impl VehicleCargoList {
                     cargo_next = if new_shares.get_shares().is_empty() {
                         StationID::Invalid
                     } else {
-                        new_shares.get_via(|limit| s.random_range(limit))
+                        new_shares.get_via(|limit| random_func::random_range(limit))
                     };
                 } else {
                     cargo_next = StationID::Invalid;
@@ -1433,7 +1429,9 @@ impl VehicleCargoList {
                 let flow_it =
                     flows.and_then(|flows| flows.find(unsafe { (*cp).get_first_station() }));
                 cargo_next = flow_it.map_or(StationID::Invalid, |flow| {
-                    flow.get_via_with_restricted(&mut restricted, |limit| s.random_range(limit))
+                    flow.get_via_with_restricted(&mut restricted, |limit| {
+                        random_func::random_range(limit)
+                    })
                 });
                 action = Self::choose_action(
                     unsafe { &*cp },
@@ -1447,7 +1445,7 @@ impl VehicleCargoList {
                     // one instead.
                     cargo_next = flow_it
                         .expect("restricted is only set when flow_it is Some")
-                        .get_via(|limit| s.random_range(limit));
+                        .get_via(|limit| random_func::random_range(limit));
                     action = Self::choose_action(
                         unsafe { &*cp },
                         cargo_next,
@@ -2057,7 +2055,6 @@ impl StationCargoList {
     )]
     pub(crate) unsafe fn truncate(
         this: *mut Self,
-        s: &Services,
         max_move: u32,
         mut cargo_per_source: Option<&mut StationCargoAmountMap>,
     ) -> u32 {
@@ -2072,7 +2069,9 @@ impl StationCargoList {
             while let Some(token) = it {
                 let current = unsafe { (*this).0.node(token) };
                 let cp = current.cp;
-                if prev_count > max_move && s.random_range(prev_count) < prev_count - max_move {
+                if prev_count > max_move
+                    && random_func::random_range(prev_count) < prev_count - max_move
+                {
                     if do_count && r#loop == 0 {
                         add_amount(
                             &mut cargo_per_source,
@@ -2662,16 +2661,15 @@ pub unsafe extern "C" fn openttd_rust_station_cargo_list_append(
 /// `StationCargoList::Truncate(max_move)`, counting no source.
 ///
 /// # Safety
-/// `l` is a live station list and `s` the live table.
+/// `l` is a live station list.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
 pub unsafe extern "C" fn openttd_rust_station_cargo_list_truncate(
     l: *mut CargoList,
-    s: *const Services,
     max_move: u32,
 ) -> u32 {
-    // SAFETY: The caller's live list and table.
-    unsafe { StationCargoList::truncate(StationCargoList::of(l), &*s, max_move, None) }
+    // SAFETY: The caller's live list.
+    unsafe { StationCargoList::truncate(StationCargoList::of(l), max_move, None) }
 }
 /// `StationCargoList::Reserve`, for the orders console.
 ///

@@ -33,7 +33,7 @@ use crate::newgrf_config::GRFBug;
 use crate::newgrf_sound::VehicleSoundEvent;
 use crate::newgrf_spritegroup::RegisterSpan;
 use crate::newgrf_vehicle::get_vehicle_callback;
-use crate::random_func::chance16;
+use crate::random_func;
 use crate::services::Services;
 use crate::services_assert::{native_assert, not_reached};
 use crate::table::strings::{STR_NEWGRF_BROKEN, STR_NEWGRF_BROKEN_POWERED_WAGON};
@@ -205,7 +205,7 @@ const VEHICLE_SMOKE_POS: [i8; 8] = [1, 1, 1, 0, -1, -1, -1, 0];
 /// `SpawnAdvancedVisualEffect`: call `CBID_VEHICLE_SPAWN_VISUAL_EFFECT` and spawn the
 /// requested effects for `v`.
 #[allow(unsafe_code)]
-fn spawn_advanced_visual_effect(vs: &VehicleServices, shared: &Services, v: VehicleRef) {
+fn spawn_advanced_visual_effect(vs: &VehicleServices, v: VehicleRef) {
     // `std::array<int32_t, 4> regs100`. The original leaves it uninitialised; it is
     // zero-filled here, and only the `count` registers of a successful callback are read.
     let mut regs100 = [MaybeUninit::new(0_i32); 4];
@@ -213,7 +213,7 @@ fn spawn_advanced_visual_effect(vs: &VehicleServices, shared: &Services, v: Vehi
         vs.newgrf(),
         CallbackID::CBID_VEHICLE_SPAWN_VISUAL_EFFECT,
         0,
-        shared.random(),
+        random_func::random(),
         v.engine_type(),
         Some(v),
         RegisterSpan::from(&mut regs100[..]),
@@ -367,8 +367,7 @@ fn effect_vehicle_type(
                     - 32_i32.wrapping_shr(gcache.cached_weight() >> 9);
             }
             if u32::from(this.cur_speed()) < (max_speed >> (2 >> shared.settings().smoke_amount()))
-                && chance16(
-                    shared,
+                && random_func::chance16(
                     64_u32
                         .wrapping_sub((u32::from(this.cur_speed()) << 5) / max_speed)
                         .wrapping_add(power_weight_effect as u32),
@@ -387,8 +386,7 @@ fn effect_vehicle_type(
              * REGULATION:
              * - in Chance16 the last value is 360 / 2^smoke_amount (max. sparks when 90 = smoke_amount of 2). */
             if gb(u32::from(v.tick_counter()), 0, 2) == 0
-                && chance16(
-                    shared,
+                && random_func::chance16(
                     6_u32.wrapping_sub((u32::from(this.cur_speed()) << 2) / max_speed),
                     360 >> shared.settings().smoke_amount(),
                 )
@@ -546,7 +544,7 @@ pub(crate) fn show_visual_effect(
 
             if evt != EffectVehicleType::EV_END && advanced {
                 sound = true;
-                spawn_advanced_visual_effect(vs, shared, v);
+                spawn_advanced_visual_effect(vs, v);
             } else if evt != EffectVehicleType::EV_END {
                 sound = true;
 

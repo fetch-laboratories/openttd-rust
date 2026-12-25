@@ -51,7 +51,6 @@
 #include "../water_map.h"
 #include "../landscape.h"
 #include "../viewport_func.h"
-#include "../core/random_func.hpp"
 #include "../depot_map.h"
 #include "../bridge.h"
 #include "../currency.h"
@@ -114,7 +113,6 @@ static SnowLine *CreateSnowLine() noexcept { return new SnowLine(); }
 static void DestroySnowLine(SnowLine *record) noexcept { delete record; }
 
 
-static uint32_t SharedRandom(void *) noexcept { return Random(); }
 void OpenTTDAssertTownGenerationContext() noexcept { assert(_game_mode == GM_EDITOR || _generating_world); }
 
 static bool Shared_road_powered(uint8_t from, uint8_t to) noexcept { return HasPowerOnRoad(static_cast<RoadType>(from), static_cast<RoadType>(to)); }
@@ -145,9 +143,6 @@ static void RustBadVariantAccess() noexcept
 
 
 constinit const OpenTTDSharedServices _rust_shared_services{
-	/* The entry's context and random draw. */
-	.context = nullptr,
-	.random = SharedRandom,
 	/* Tables of other owners. */
 	.command_post = GetRustCommandPostServices,
 	.company_identity = []() noexcept { return &GetRustCompanyIdentityServices(); },
@@ -253,25 +248,8 @@ const OpenTTDSharedServices &GetRustSharedServices() noexcept
 {
 	return _rust_shared_services;
 }
-static OpenTTDRandomSeeds SharedSaveRandomSeeds() noexcept
-{
-	SavedRandomSeeds seeds;
-	SaveRandomSeeds(&seeds);
-	return {.random = {seeds.random.state[0], seeds.random.state[1]}, .interactive = {seeds.interactive_random.state[0], seeds.interactive_random.state[1]}};
-}
-static void SharedRestoreRandomSeeds(OpenTTDRandomSeeds seeds) noexcept
-{
-	RestoreRandomSeeds({{seeds.random[0], seeds.random[1]}, {seeds.interactive[0], seeds.interactive[1]}});
-}
-static void SharedSetRandomSeed(uint32_t seed) noexcept { SetRandomSeed(seed); }
-const OpenTTDRandomServices &GetRustRandomServices() noexcept
-{
-	static const OpenTTDRandomServices services{.restore = SharedRestoreRandomSeeds, .save = SharedSaveRandomSeeds, .set_seed = SharedSetRandomSeed};
-	return services;
-}
 
 #include "service_table_check.hpp"
-#include "abi-visit-OpenTTDRandomServices.hpp"
 #include "abi-visit-OpenTTDSharedServices.hpp"
 #include "abi-visit-OpenTTDSnowLineSupport.hpp"
 #include "abi-visit-OpenTTDPbsServices.hpp"
@@ -283,7 +261,6 @@ bool CheckAbi_services()
 {
 	return AbiServicesComplete(GetPbsServices()) && AbiServicesComplete(GetRustLiveGraphServices()) &&
 		AbiServicesComplete(GetRustEnvironmentServices()) &&
-		AbiServicesComplete(GetRustRandomServices()) &&
 		AbiServicesComplete(GetRustSharedServices()) &&
 		AbiServicesComplete(GetRustSharedServices().snow_line_support) &&
 		AbiServicesComplete(LinkGraphSchedule::services) &&

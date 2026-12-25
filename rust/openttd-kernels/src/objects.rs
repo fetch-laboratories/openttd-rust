@@ -45,6 +45,7 @@ use crate::object_base::{OBJECT_POOL, Object, ObjectRef, iterate_objects};
 use crate::object_map::{get_object_index, get_object_type, is_object_type, is_object_type_tile};
 use crate::object_type::{ObjectAnimationTrigger, ObjectID, ObjectType};
 use crate::openttd::GameMode;
+use crate::random_func;
 use crate::raw_field::read_field;
 use crate::script_object::PackCommand;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
@@ -573,7 +574,7 @@ pub(crate) fn build_object(
     // If nothing owns the object, the colour will be random. Otherwise
     // get the colour from the company's livery settings.
     if owner == Owner::OWNER_NONE {
-        o.set_colour(c.shared.random().to_le_bytes()[0]);
+        o.set_colour(random_func::random().to_le_bytes()[0]);
     } else {
         let company = c.company_get(owner);
         o.set_colour(get_company_recolour_offset(
@@ -639,7 +640,7 @@ pub(crate) fn build_object(
         }
         let remove = map.is_docking_tile(t);
         let index = o.index();
-        map.make_object(t, owner, index, wc, c.shared.random().to_le_bytes()[0]);
+        map.make_object(t, owner, index, wc, random_func::random().to_le_bytes()[0]);
         if remove {
             // SAFETY: The station table is live.
             unsafe { crate::station_cmd::remove_docking_tile((c.shared.station_commands)(), t) };
@@ -1678,7 +1679,7 @@ pub(crate) fn tile_loop_object(s: &ObjectServices, tile: TileIndex) {
     let spec = spec_get_by_tile(&map, tile);
     if read_field!(spec, flags).test(ObjectFlag::Animation) {
         let o = ObjectRef::get_by_tile(&map, tile);
-        trigger_object_tile_animation(c, o.0, tile, ObjectAnimationTrigger::TileLoop, spec);
+        trigger_object_tile_animation(o.0, tile, ObjectAnimationTrigger::TileLoop, spec);
         if o.location_tile() == tile {
             trigger_object_animation(c, o.0, ObjectAnimationTrigger::TileLoopNorth, spec);
         }
@@ -1724,7 +1725,7 @@ pub(crate) fn tile_loop_object(s: &ObjectServices, tile: TileIndex) {
         }
     };
 
-    let r = c.shared.random();
+    let r = random_func::random();
     // Top town buildings generate 250, so the top HQ type makes 256.
     let pass = crate::cargo_registry::get_cargo_type_by_label(CargoLabel::CT_PASSENGERS);
     if crate::cargo_type::is_valid_cargo_type(pass)
@@ -1809,7 +1810,7 @@ fn try_build_light_house(c: Ctx<'_>) -> bool {
     let map = c.map();
     let max_x = map.dimensions.max_x();
     let max_y = Map::max_y(map.size_y());
-    let r = c.shared.random();
+    let r = random_func::random();
 
     // Scatter the lighthouses more evenly around the perimeter
     let mut perimeter =
@@ -1874,7 +1875,7 @@ fn try_build_transmitter(c: Ctx<'_>) -> bool {
     let map = c.map();
     let tile = map
         .dimensions
-        .random_tile_seed(map.size_y(), c.shared.random());
+        .random_tile_seed(map.size_y(), random_func::random());
     if map.is_tile_type(tile, TileType::MP_CLEAR)
         && map.tile_flat_height(tile).is_some_and(|h| h >= 4)
         && !map.is_bridge_above(tile)
@@ -2015,10 +2016,10 @@ pub(crate) unsafe fn generate_objects(
                 }
 
                 _ => {
-                    let view = c.shared.random_range(u32::from(read_field!(spec, views))) as u8;
+                    let view = random_func::random_range(u32::from(read_field!(spec, views))) as u8;
                     let tile = map
                         .dimensions
-                        .random_tile_seed(map.size_y(), c.shared.random());
+                        .random_tile_seed(map.size_y(), random_func::random());
                     cmd_build_object(
                         c,
                         costs,
@@ -2309,13 +2310,12 @@ fn do_trigger_object_tile_animation(
 /// object that got triggered, `tile` the location of the triggered tile, `trigger` the trigger
 /// that is triggered and `spec` the spec associated with the object.
 fn trigger_object_tile_animation(
-    c: Ctx<'_>,
     o: *mut Object,
     tile: TileIndex,
     trigger: ObjectAnimationTrigger,
     spec: *const ObjectSpec,
 ) -> bool {
-    do_trigger_object_tile_animation(o, tile, trigger, spec, c.shared.random())
+    do_trigger_object_tile_animation(o, tile, trigger, spec, random_func::random())
 }
 
 /// `TriggerObjectAnimation`: trigger the update of animation on a whole object. `o` is the
@@ -2336,10 +2336,10 @@ fn trigger_object_animation(
     }
 
     let mut ret = true;
-    let mut random = c.shared.random();
+    let mut random = random_func::random();
     for tile in ObjectRef(o).location().tiles(c.map().dimensions) {
         if do_trigger_object_tile_animation(o, tile, trigger, spec, random) {
-            crate::bitmath_func::sb(&mut random, 0, 16, c.shared.random());
+            crate::bitmath_func::sb(&mut random, 0, 16, random_func::random());
         } else {
             ret = false;
         }
@@ -2355,15 +2355,12 @@ fn trigger_object_animation(
     reason = "the exported symbol and the caller's live table"
 )]
 pub unsafe extern "C" fn openttd_rust_object_trigger_tile_abi(
-    s: *const ObjectServices,
     o: *mut Object,
     tile: TileIndex,
     trigger: ObjectAnimationTrigger,
     spec: *const ObjectSpec,
 ) -> u8 {
-    // SAFETY: The caller passes the installed table.
-    let c = Ctx::new(unsafe { &*s });
-    u8::from(trigger_object_tile_animation(c, o, tile, trigger, spec))
+    u8::from(trigger_object_tile_animation(o, tile, trigger, spec))
 }
 
 /// `TriggerObjectAnimation`, for the native facade.

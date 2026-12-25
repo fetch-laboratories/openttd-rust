@@ -14,6 +14,7 @@ use crate::newgrf_debug::delete_newgrf_inspect_window;
 use crate::news_func::{AddNewsItemArgs, add_news_item};
 use crate::news_type::{CompanyNewsInformation, NewsFlags, NewsReference, NewsStyle, NewsType};
 use crate::objects::ObjectServices;
+use crate::random_func;
 use crate::script_event_types::ScriptEvent;
 use crate::script_object::PackCommand;
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, Services};
@@ -406,7 +407,7 @@ impl<'a> Commands<'a> {
     /// Perform the "bribe" town action (`TownActionBribe`) when executing.
     fn town_action_bribe(&self, t: *mut Town) {
         let company = CompanyID::from_base((self.shared.current_company)());
-        if crate::random_func::chance16_i(1, 14, self.shared.random()) {
+        if crate::random_func::chance16_i(1, 14, random_func::random()) {
             // Set as unwanted for 6 months.
             // SAFETY: The town record's contract: a live town; field writes, with no callback
             // between.
@@ -1321,7 +1322,7 @@ crate::abi::layouts! {
 pub(super) mod fixture {
     use super::{CommandServices, FoundingServices, Services};
     use crate::test_kit::leak;
-    use crate::test_tables::{self as tables, unreachable0, unreachable1, unreachable2};
+    use crate::test_tables::{self as tables, unreachable0, unreachable1};
     use std::cell::Cell;
     use std::ptr;
 
@@ -1376,23 +1377,11 @@ pub(super) mod fixture {
             ..crate::road_cmd::RoadCommandServices::TEST_TABLE
         }));
         let founding = leak(FoundingServices {
-            shared,
-            growth,
             cost,
-            initial_city_size: unreachable0,
-            custom_number: unreachable0,
             directory_rebuild,
-            assert_random_context: unreachable0,
-            initialize_cost: unreachable2,
-            command: ptr::null(),
-            commands: unreachable0,
-            money_deficit: unreachable2,
-            set_result: unreachable2,
-            exchange_generating: unreachable1,
-            update_station_coords: unreachable0,
-            set_progress: unreachable2,
-            increase_progress: unreachable1,
-            random: ptr::null_mut(),
+            growth,
+            shared,
+            ..FoundingServices::TEST_TABLE
         });
         leak(CommandServices {
             founding,

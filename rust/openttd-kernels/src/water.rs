@@ -28,6 +28,7 @@ use crate::map_func::{World, tile_index_diff_c_by_dir};
 use crate::news_func::add_tile_news_item;
 use crate::news_type::NewsType;
 use crate::rail_map::RailGroundType;
+use crate::random_func;
 use crate::script_event_types::{CrashReason, ScriptEvent};
 use crate::services::{CommandCostServices, CommandServices, Services};
 use crate::services_assert::native_assert;
@@ -216,9 +217,11 @@ pub(crate) fn make_water_keeping_class(
     match wc {
         WaterClass::Sea => world.make_sea(tile, || s.settings().freeform_edges()),
         WaterClass::Canal => {
-            world.make_canal(tile, o, s.random() as u8, || s.settings().freeform_edges());
+            world.make_canal(tile, o, random_func::random() as u8, || {
+                s.settings().freeform_edges()
+            });
         }
-        WaterClass::River => world.make_river(tile, s.random() as u8),
+        WaterClass::River => world.make_river(tile, random_func::random() as u8),
         _ => {}
     }
 

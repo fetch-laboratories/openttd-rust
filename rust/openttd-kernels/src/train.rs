@@ -44,6 +44,7 @@ use crate::order_type::{OrderNonStopFlag, OrderStopLocation, OrderType};
 use crate::pathfinder_type::FindDepotData;
 use crate::pbs::Pbs;
 use crate::rail_type::{RailType, RailTypes};
+use crate::random_func;
 use crate::raw_field::{read_field, write_field};
 use crate::script_event_types::{CrashReason, ScriptEvent};
 use crate::script_object::PackCommand;
@@ -3367,7 +3368,7 @@ impl Game<'_> {
             if !v.vehicle().vehstatus().test(VehState::Hidden) {
                 v.vehicle().set_direction(change_dir(
                     v.vehicle().direction(),
-                    DELTA[crate::bitmath_func::gb(self.services.random(), 0, 2) as usize],
+                    DELTA[crate::bitmath_func::gb(random_func::random(), 0, 2) as usize],
                 ));
                 /* Refrain from updating the z position of the vehicle when on
                  * a bridge, because UpdateInclination() will put the vehicle under
@@ -3404,14 +3405,14 @@ impl Game<'_> {
 
         if state <= 200 {
             let mut r = 0;
-            if crate::random_func::chance16r(self.services, 1, 7, &mut r) {
+            if random_func::chance16r(1, 7, &mut r) {
                 let mut index = (r.wrapping_mul(10) >> 16) as i32;
 
                 let mut u = v.vehicle();
                 loop {
                     index -= 1;
                     if index < 0 {
-                        r = self.services.random();
+                        r = random_func::random();
 
                         crate::effect::create_effect_vehicle_rel(
                             u,
@@ -3974,7 +3975,7 @@ impl Game<'_> {
             .current_order()
             .is_type(OrderType::OT_GOTO_DEPOT)
             && v.vehicle().current_order().get_destination() != depot
-            && !crate::random_func::chance16(self.services, 3, 16)
+            && !random_func::chance16(3, 16)
         {
             return;
         }

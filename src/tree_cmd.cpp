@@ -123,7 +123,7 @@ void InitializeTrees() { openttd_rust_trees_initialize(); }
 
 uint PlaceTreeGroupAroundTile(TileIndex tile, TreeType treetype, uint radius, uint count, bool set_zone)
 {
-	return openttd_rust_trees_place_group(tile.base(), treetype, radius, count, set_zone, &TreeServices(), &GetRustSharedServices(), &GetRustWorldServices());
+	return openttd_rust_trees_place_group(tile.base(), treetype, radius, count, set_zone, &TreeServices(), &GetRustSharedServices());
 }
 
 struct TreeListEnt : PalSpriteID {

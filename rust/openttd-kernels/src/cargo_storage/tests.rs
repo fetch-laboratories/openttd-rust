@@ -987,7 +987,6 @@ fn all_forced_unloading_selectors() {
 )]
 fn truncate_fills_the_per_source_map() {
     let _pool = packets();
-    let s = services();
     // SAFETY: `st` is a live station list owned by this test until cleaned at the end.
     unsafe {
         let st = list(false);
@@ -998,7 +997,7 @@ fn truncate_fills_the_per_source_map() {
         GAME.seed(541_757_752);
         let mut map = StationCargoAmountMap::new();
         assert_eq!(
-            StationCargoList::truncate(station(st), &s, 8, Some(&mut map)),
+            StationCargoList::truncate(station(st), 8, Some(&mut map)),
             8
         );
         assert_eq!(GAME.taken(), 6);

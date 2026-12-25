@@ -80,7 +80,6 @@ fn founding(fixture: &Fixture) -> &'static FoundingServices {
         increase_progress,
         custom_number,
         set_result: unreachable2,
-        random: crate::random_func::random_stream(),
         ..*fixture.founding
     })
 }

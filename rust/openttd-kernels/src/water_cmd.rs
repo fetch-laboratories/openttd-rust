@@ -28,6 +28,7 @@ use crate::map_type::TileIndexDiffC;
 use crate::math::is_inside_mm;
 use crate::openttd::GameMode;
 use crate::rail_cmd::RailCommandServices;
+use crate::random_func;
 use crate::script_object::PackCommand;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
 use crate::slope_func::{
@@ -254,10 +255,6 @@ impl<'a> Ctx<'a> {
     /// `_settings_game.construction.freeform_edges`.
     fn freeform_edges(&self) -> bool {
         self.shared.settings().freeform_edges()
-    }
-    /// `Random()`.
-    fn random(&self) -> u32 {
-        self.shared.random()
     }
     /// `MarkTileDirtyByTile`.
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
@@ -679,7 +676,7 @@ impl<'a> Ctx<'a> {
                 }
 
                 if world.get_water_class(tile) == WaterClass::River {
-                    self.make_river(tile, self.random());
+                    self.make_river(tile, random_func::random());
                 } else {
                     self.do_clear_square(tile);
                     self.flood().clear_neighbour_non_flooding_states(tile);
@@ -723,7 +720,7 @@ impl<'a> Ctx<'a> {
     /// `MakeRiverAndModifyDesertZoneAround`: make a river tile and remove desert directly
     /// around it.
     fn make_river_and_modify_desert_zone_around(&self, tile: TileIndex) {
-        self.make_river(tile, self.random());
+        self.make_river(tile, random_func::random());
         self.mark_tile_dirty_by_tile(tile);
 
         /* Remove desert directly around the river tile. */
@@ -809,7 +806,7 @@ impl<'a> Ctx<'a> {
 
                     match wc {
                         WaterClass::River => {
-                            self.make_river(current_tile, self.random());
+                            self.make_river(current_tile, random_func::random());
                             if Self::game_mode_editor() {
                                 /* Remove desert directly around the river tile. */
                                 for t in spiral_tile_sequence(&self.world, current_tile, RIVER_OFFSET_DESERT_DISTANCE) {
@@ -830,7 +827,7 @@ impl<'a> Ctx<'a> {
                             self.world.make_canal(
                                 current_tile,
                                 self.current_company(),
-                                self.random() as u8,
+                                random_func::random() as u8,
                                 || self.freeform_edges(),
                             );
                             if self.company_is_valid_id(self.current_company()) {

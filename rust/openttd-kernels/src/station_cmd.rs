@@ -125,6 +125,7 @@ use crate::newgrf_roadstop::RoadStopSpec;
 use crate::newgrf_station::StationSpec;
 use crate::newgrf_station::{TileFlag, TileFlags};
 use crate::rail_cmd::RailCommandServices;
+use crate::random_func;
 use crate::raw_field::read_field;
 use crate::road_stop::{
     clear_drive_through, get_by_tile as road_stop_by_tile, make_drive_through,
@@ -2253,10 +2254,7 @@ impl Ctx<'_> {
                     (self.s.close_station_inspect)(tile.base());
                 }
                 world.set_custom_station_spec_index(tile, specindex.value);
-                world.set_station_tile_random_bits(
-                    tile,
-                    gb((self.shared.random)(self.shared.context), 0, 4) as u8,
-                );
+                world.set_station_tile_random_bits(tile, gb(random_func::random(), 0, 4) as u8);
                 world.set_animation_frame(tile, 0);
                 if !statspec.is_null() {
                     /* Use a fixed axis for GetPlatformInfo as our platforms / numtracks are always the right way around */
@@ -3568,7 +3566,7 @@ impl Ctx<'_> {
                 base_station_base::set_road_stop_random_bits(
                     st,
                     cur_tile,
-                    gb((self.shared.random)(self.shared.context), 0, 8) as u8,
+                    gb(random_func::random(), 0, 8) as u8,
                 );
                 crate::newgrf_roadstop::trigger_road_stop_animation(
                     st,
@@ -4419,10 +4417,7 @@ impl Ctx<'_> {
                 iter.gfx.base(),
                 crate::water_map::WaterClass::Invalid,
             );
-            world.set_station_tile_random_bits(
-                iter.tile,
-                gb((self.shared.random)(self.shared.context), 0, 4) as u8,
-            );
+            world.set_station_tile_random_bits(iter.tile, gb(random_func::random(), 0, 4) as u8);
             self.airport_area_add(st, iter.tile);
             let ats = crate::newgrf_airport::airport_tile_spec_get_translated(iter.gfx);
             // SAFETY: A slot of the static array; a field-sized load.

@@ -867,14 +867,17 @@ fn airport_triggers_visit_the_listening_tiles() {
             (seen.0, seen.1, answer)
         };
         let visited = |tiles: &[TileIndex]| {
+            let mut stream = Randomizer { state: [SEED; 2] };
+            let mut high = 0;
             tiles
                 .iter()
-                .zip(1..)
-                .map(|(&tile, draw)| {
+                .map(|&tile| {
                     let callback = CallbackID::CBID_AIRPTILE_ANIMATION_TRIGGER;
                     let param2 = u32::from(trigger.to_underlying());
-                    let high: u32 = (1..=draw).fold(0, |high, draw| high | draw);
-                    Event::Callback(callback, tile, high << 16 | draw, param2)
+                    // `SB` clears the low half alone, so the high halves accumulate.
+                    let draw = stream.next();
+                    high |= draw & 0xFFFF_0000;
+                    Event::Callback(callback, tile, high | draw, param2)
                 })
                 .collect::<Vec<_>>()
         };

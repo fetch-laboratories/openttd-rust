@@ -150,6 +150,7 @@ use crate::genworld::{
 use crate::landscape_generation::{Frame, World};
 use crate::landscape_type::{BORDERFLAGS_ALL, BorderFlag, BorderFlags, LandscapeType};
 use crate::map_type::MIN_MAP_SIZE_BITS;
+use crate::random_func;
 use crate::services::Services;
 use crate::services_assert::native_assert;
 use crate::tile_type::TileIndex;
@@ -391,11 +392,12 @@ extern "C" fn free_height_map() {
     clippy::cast_sign_loss,
     reason = "RandomHeight's int 2 * r_max + 1 passed as uint32_t and RandomRange(...) - r_max converted to Amplitude"
 )]
-fn random_height(s: &Services, r_max: Amplitude) -> Height {
+fn random_height(r_max: Amplitude) -> Height {
     // Spread height into range -r_max..+r_max
-    a2h(s
-        .random_range(r_max.wrapping_mul(2).wrapping_add(1) as u32)
-        .wrapping_sub(r_max as u32) as Amplitude)
+    a2h(
+        random_func::random_range(r_max.wrapping_mul(2).wrapping_add(1) as u32)
+            .wrapping_sub(r_max as u32) as Amplitude,
+    )
 }
 
 /// `HeightMapGenerate`: base Perlin noise generator - fills height map with raw Perlin noise.
@@ -434,7 +436,7 @@ fn height_map_generate(hm: &mut HeightMap, s: &Services) {
                 let mut x = 0;
                 while x <= hm.size_x {
                     let height = if amplitude > 0 {
-                        random_height(s, amplitude)
+                        random_height(amplitude)
                     } else {
                         0
                     };
@@ -482,7 +484,7 @@ fn height_map_generate(hm: &mut HeightMap, s: &Services) {
         while y <= hm.size_y {
             let mut x = 0;
             while x <= hm.size_x {
-                let noise = random_height(s, amplitude);
+                let noise = random_height(amplitude);
                 let h = hm.height(x as u32, y as u32);
                 *h = h.wrapping_add(noise);
                 x += step;
@@ -681,7 +683,7 @@ fn height_map_curves(hm: &mut HeightMap, s: &Services, level: u32) {
     let mut c = vec![0_u8; sx as usize * sy as usize];
 
     for i in 0..sx * sy {
-        c[i as usize] = s.random_range(curve_maps.len() as u32) as u8;
+        c[i as usize] = random_func::random_range(curve_maps.len() as u32) as u8;
     }
 
     // Apply curves
@@ -1077,7 +1079,8 @@ fn height_map_normalize(hm: &mut HeightMap, s: &Services) {
         BORDERFLAGS_ALL
     };
     if water_borders == BorderFlags::from_element(BorderFlag::Random) {
-        water_borders = BorderFlags::from_base(crate::bitmath_func::gb(s.random(), 0, 4) as u8);
+        water_borders =
+            BorderFlags::from_base(crate::bitmath_func::gb(random_func::random(), 0, 4) as u8);
     }
 
     height_map_coast_lines(hm, s, water_borders);

@@ -42,6 +42,7 @@ use crate::newgrf_spritegroup::{
     ScopeData, ScopeResolver, SpecializedResolverObject, SpriteGroup, VarSpriteGroupScope,
 };
 use crate::order_type::{OrderLoadType, OrderType, OrderUnloadType};
+use crate::random_func;
 use crate::services_assert;
 use crate::services_assert::{native_assert, native_check};
 use crate::timer_game_calendar::{CalendarDate, CalendarTime};
@@ -2427,7 +2428,7 @@ pub(crate) fn test_vehicle_build_probability(
     }
 
     Some(
-        u32::from(p) + s.shared.random_range(u32::from(PROBABILITY_RANGE))
+        u32::from(p) + random_func::random_range(u32::from(PROBABILITY_RANGE))
             >= u32::from(PROBABILITY_RANGE),
     )
 }
@@ -2472,7 +2473,7 @@ fn do_trigger_vehicle_randomisation(
     );
 
     /* Rerandomise bits. Scopes other than SELF are invalid for rerandomisation. For bug-to-bug-compatibility with TTDP we ignore the scope. */
-    let new_random_bits = s.shared.random() as u16;
+    let new_random_bits = random_func::random() as u16;
     let reseed = object.get_reseed_sum();
     v.set_random_bits(v.random_bits() & !(reseed as u16));
     v.set_random_bits(

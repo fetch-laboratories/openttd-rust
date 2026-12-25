@@ -32,6 +32,7 @@ use crate::landscape_type::LandscapeType;
 use crate::map_func::{Map, TileTypeAccess, World};
 use crate::math::{delta, is_inside_bs, is_inside_mm};
 use crate::openttd::GameMode;
+use crate::random_func;
 use crate::random_func::chance16_i;
 use crate::script_object::PackCommand;
 use crate::services::{CommandCost, CommandServices, Cost, Services};
@@ -398,22 +399,22 @@ fn create_random_star_shaped_polygon(c: &Trees, radius: i32, shape: &mut [Point]
     let harmonics = [
         BlobHarmonic {
             amplitude: radius / 2,
-            phase: f64::from(c.s.random()) as f32 / PHASE_DIVISOR,
+            phase: f64::from(random_func::random()) as f32 / PHASE_DIVISOR,
             frequency: 1,
         },
         BlobHarmonic {
             amplitude: radius / 4,
-            phase: f64::from(c.s.random()) as f32 / PHASE_DIVISOR,
+            phase: f64::from(random_func::random()) as f32 / PHASE_DIVISOR,
             frequency: 2,
         },
         BlobHarmonic {
             amplitude: radius / 8,
-            phase: f64::from(c.s.random()) as f32 / PHASE_DIVISOR,
+            phase: f64::from(random_func::random()) as f32 / PHASE_DIVISOR,
             frequency: 3,
         },
         BlobHarmonic {
             amplitude: radius / 16,
-            phase: f64::from(c.s.random()) as f32 / PHASE_DIVISOR,
+            phase: f64::from(random_func::random()) as f32 / PHASE_DIVISOR,
             frequency: 4,
         },
     ];
@@ -485,7 +486,9 @@ fn place_tree_groups(c: &Trees, num_groups: u32) -> bool {
     let mut num_groups = num_groups;
     loop {
         let w = World::new(c.s);
-        let center_tile = w.dimensions.random_tile_seed(w.size_y(), c.s.random());
+        let center_tile = w
+            .dimensions
+            .random_tile_seed(w.size_y(), random_func::random());
 
         create_random_star_shaped_polygon(c, GROVE_RADIUS.cast_signed(), &mut grove);
 
@@ -495,7 +498,7 @@ fn place_tree_groups(c: &Trees, num_groups: u32) -> bool {
             }
             let w = World::new(c.s);
 
-            let r = c.s.random();
+            let r = random_func::random();
             let x = gb(r, 0, 5).wrapping_sub(GROVE_RADIUS).cast_signed();
             let y = gb(r, 8, 5).wrapping_sub(GROVE_RADIUS).cast_signed();
             let cur_tile = tile_add_wrap(&w, center_tile, x, y);
@@ -526,7 +529,7 @@ fn place_tree_groups(c: &Trees, num_groups: u32) -> bool {
 /// units) of `height`, the height like the one from the tile.
 fn place_tree_at_same_height(c: &Trees, w: &World, tile: TileIndex, height: i32) {
     for _ in 0..DEFAULT_TREE_STEPS {
-        let r = c.s.random();
+        let r = random_func::random();
         let x = gb(r, 0, 5).wrapping_sub(16).cast_signed();
         let y = gb(r, 8, 5).wrapping_sub(16).cast_signed();
         let cur_tile = tile_add_wrap(w, tile, x, y);
@@ -574,7 +577,7 @@ pub(crate) fn place_trees_randomly(c: &Trees) -> bool {
     loop {
         'attempt: {
             let w = World::new(s);
-            let r = s.random();
+            let r = random_func::random();
             let tile = w.dimensions.random_tile_seed(w.size_y(), r);
 
             if (c.t.progress)() {
@@ -633,7 +636,7 @@ pub(crate) fn place_trees_randomly(c: &Trees) -> bool {
 
         loop {
             let w = World::new(s);
-            let r = s.random();
+            let r = random_func::random();
             let tile = w.dimensions.random_tile_seed(w.size_y(), r);
 
             if (c.t.progress)() {
@@ -666,7 +669,6 @@ pub(crate) fn place_trees_randomly(c: &Trees) -> bool {
 /// Returns the number of trees actually placed.
 pub(crate) fn place_tree_group_around_tile(
     c: &Trees,
-    random: &crate::genworld::WorldServices,
     tile: TileIndex,
     treetype: TreeType,
     radius: u32,
@@ -683,7 +685,7 @@ pub(crate) fn place_tree_group_around_tile(
     for _ in 0..count {
         // Simple quasi-normal distribution with range [-radius; radius)
         let mkcoord = || {
-            let rand = (random.interactive_random)();
+            let rand = random_func::interactive_random();
             let dist = gb(rand, 0, 8) + gb(rand, 8, 8) + gb(rand, 16, 8) + gb(rand, 24, 8);
             let scu = dist.wrapping_mul(radius) / 512;
             scu.wrapping_sub(radius).cast_signed()
@@ -770,7 +772,7 @@ pub(crate) fn generate_trees(c: &Trees) -> bool {
     let num_groups = if s.settings().landscape() == LandscapeType::Toyland {
         0
     } else {
-        scale_by_size(gb(s.random(), 0, 5) + 25)
+        scale_by_size(gb(random_func::random(), 0, 5) + 25)
     };
     total = total.wrapping_add(num_groups.wrapping_mul(u32::from(DEFAULT_TREE_STEPS)));
     if (c.t.progress_total)(total) {
@@ -981,8 +983,11 @@ fn cmd_plant_tree(
 
                         if flags.test(DoCommandFlag::Execute) {
                             if treetype == TreeType::TREE_INVALID {
-                                treetype =
-                                    get_random_tree_type(&w, current_tile, gb(s.random(), 24, 8));
+                                treetype = get_random_tree_type(
+                                    &w,
+                                    current_tile,
+                                    gb(random_func::random(), 24, 8),
+                                );
                                 if treetype == TreeType::TREE_INVALID {
                                     treetype = TreeType::TREE_CACTUS;
                                 }
@@ -1099,7 +1104,7 @@ fn tile_loop_trees_desert(c: &Trees, w: &World, tile: TileIndex, settings: LoopS
                 SoundFx::SND_44_RAINFOREST_3,
                 SoundFx::SND_48_RAINFOREST_4,
             ];
-            let r = c.s.random();
+            let r = random_func::random();
 
             if chance16_i(1, 200, r) && settings.ambient {
                 (c.s.play_sound)(
@@ -1145,7 +1150,7 @@ fn tile_loop_trees_alps(c: &Trees, w: &World, tile: TileIndex, settings: LoopSet
             w.set_tree_ground_density(tile, w.asserted(move |m| get_tree_ground(m, tile)), density);
         } else {
             if w.asserted(move |m| get_tree_density(m, tile)) == 3 {
-                let r = c.s.random();
+                let r = random_func::random();
                 if chance16_i(1, 200, r) && settings.ambient {
                     let sound = if r & 0x8000_0000 != 0 {
                         SoundFx::SND_39_ARCTIC_SNOW_2
@@ -1262,7 +1267,7 @@ pub(crate) fn tile_loop_trees(
             {
                 w.add_tree_growth(tile, 1);
             } else {
-                let spread = match gb(c.s.random(), 0, 3) {
+                let spread = match gb(random_func::random(), 0, 3) {
                     // start destructing
                     0 => {
                         w.add_tree_growth(tile, 1);
@@ -1288,7 +1293,7 @@ pub(crate) fn tile_loop_trees(
                     let treetype = w.asserted(move |m| get_tree_type(m, tile));
 
                     let direction = crate::direction_type::Direction::from_underlying(
-                        (c.s.random()
+                        (random_func::random()
                             % u32::from(crate::direction_type::Direction::DIR_END.to_underlying()))
                             as u8,
                     );
@@ -1391,7 +1396,7 @@ fn decrement_tree_counter(w: &World) -> bool {
 /// Place a random tree on a random tile.
 /// If `rainforest` is set the random tile must be in a rainforest zone.
 fn plant_random_tree(c: &Trees, w: &World, rainforest: bool) {
-    let r = c.s.random();
+    let r = random_func::random();
     let tile = w.dimensions.random_tile_seed(w.size_y(), r);
 
     if rainforest
@@ -1510,13 +1515,11 @@ pub unsafe extern "C" fn openttd_rust_trees_place_group(
     set_zone: bool,
     services: *const TreeServices,
     shared: *const Services,
-    random: &crate::genworld::WorldServices,
 ) -> u32 {
     // SAFETY: The caller supplies live immutable tables for this serialized entry.
     let c = unsafe { Trees::new(services, shared) };
     place_tree_group_around_tile(
         &c,
-        random,
         TileIndex::from_base(tile),
         TreeType::from_underlying(treetype),
         radius,

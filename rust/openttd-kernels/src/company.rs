@@ -44,6 +44,7 @@ use crate::network_type::{ClientID, DestType, NetworkAction};
 use crate::news_func::{AddNewsItemArgs, add_company_news_item, add_news_item};
 use crate::news_type::{CompanyNewsInformation, NewsFlags, NewsStyle, NewsType};
 use crate::openttd::GameMode;
+use crate::random_func;
 use crate::raw_field::{read_field, record_accessors, write_field};
 use crate::script_event_types::ScriptEvent;
 use crate::script_instance::{ScriptUnwind, Unwound};
@@ -1295,8 +1296,7 @@ pub(crate) fn do_startup_new_company(
     }
     if randomise_face {
         c.edit_face(|face| {
-            s.identity
-                .with_randomizer(|r| randomise_company_manager_face(face, r));
+            random_func::with_random_stream(|r| randomise_company_manager_face(face, r));
         });
     }
 
@@ -3426,7 +3426,7 @@ fn handle_economy_fluctuations(s: &Services) {
         write_field!(
             e,
             fluct,
-            -(crate::bitmath_func::gb(s.shared.random(), 0, 2) as i16)
+            -(crate::bitmath_func::gb(random_func::random(), 0, 2) as i16)
         );
         add_news_item(&AddNewsItemArgs::new(
             &get_encoded_string(STR_NEWS_BEGIN_OF_RECESSION, &[]),
@@ -3438,7 +3438,7 @@ fn handle_economy_fluctuations(s: &Services) {
         write_field!(
             e,
             fluct,
-            (crate::bitmath_func::gb(s.shared.random(), 0, 8) + 312) as i16
+            (crate::bitmath_func::gb(random_func::random(), 0, 8) + 312) as i16
         );
         add_news_item(&AddNewsItemArgs::new(
             &get_encoded_string(STR_NEWS_END_OF_RECESSION, &[]),
@@ -3508,7 +3508,7 @@ pub(crate) fn startup_economy(s: &Services) {
     write_field!(
         e,
         fluct,
-        (crate::bitmath_func::gb(s.shared.random(), 0, 8) + 168) as i16
+        (crate::bitmath_func::gb(random_func::random(), 0, 8) + 168) as i16
     );
 
     if unsafe { settings.inflation.read() } {

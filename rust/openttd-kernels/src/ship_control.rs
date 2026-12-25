@@ -36,6 +36,7 @@ use crate::order_type::{
     DestinationID, OrderDepotActionFlags, OrderDepotTypeFlag, OrderDepotTypeFlags,
     OrderNonStopFlag, OrderNonStopFlags, OrderType,
 };
+use crate::random_func;
 use crate::raw_field::{read_field, write_field};
 use crate::script_event_types::ScriptEvent;
 use crate::services::Services;
@@ -1348,7 +1349,7 @@ pub(crate) unsafe fn cmd_build_ship(
         v.v.set_date_of_last_service_newgrf(crate::timer_game_common::calendar_date());
         v.v.set_build_year(crate::timer_game_common::calendar_year());
         v.v.set_sprite_seq(crate::sprites::SPR_IMG_QUERY);
-        v.v.set_random_bits(base.shared.random() as u16);
+        v.v.set_random_bits(random_func::random() as u16);
 
         v.v.set_acceleration(svi.acceleration());
         update_cache(&tables, v);

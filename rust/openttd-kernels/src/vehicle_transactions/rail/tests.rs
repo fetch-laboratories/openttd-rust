@@ -72,7 +72,7 @@ extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
 extern "C" fn build_table() -> &'static build::Services {
     BUILD.get().expect("bound by the test")
 }
-extern "C" fn presentation(_: VehicleRef, _: VehicleType) {
+extern "C" fn presentation(_: *mut VehicleRecord, _: VehicleType) {
     unreachable!("nothing is built")
 }
 
@@ -135,7 +135,6 @@ fn context(version: u8) -> Ctx {
             common,
             selection: &crate::test_tables::VEHICLE_SELECTION,
         }),
-        random: &crate::test_tables::RANDOM,
         construct: leak(construct::Services {
             articulated: leak(super::super::articulated::Services { refit }),
         }),

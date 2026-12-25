@@ -81,6 +81,7 @@ use crate::orders::{Leaves, iterate_lists, iterate_order_backups};
 use crate::override_manager::{airport_mngr, industry_mngr};
 use crate::pool::RecordPool;
 use crate::rail_map::RailGroundType;
+use crate::random_func;
 use crate::raw_field::{read_field, write_field};
 use crate::road_map::RoadTileType;
 use crate::road_type::{RoadTramType, RoadType};
@@ -929,7 +930,7 @@ fn canal_water_class(s: &Services) -> Result<(), &'static CStr> {
                 if o == Owner::OWNER_WATER {
                     w.make_sea(t, || s.settings().freeform_edges());
                 } else {
-                    let random_bits = s.random() as u8;
+                    let random_bits = random_func::random() as u8;
                     w.make_canal(t, o, random_bits, || s.settings().freeform_edges());
                 }
             } else if w.is_ship_depot(t) {
@@ -1389,7 +1390,7 @@ fn object_colours(s: &Services, pool: &RecordPool<Object>) {
     for o in pool.iter().map(ObjectRef) {
         let owner = w.owner(o.location_tile());
         o.set_colour(if owner == Owner::OWNER_NONE {
-            gb(s.random(), 0, 4).to_le_bytes()[0]
+            gb(random_func::random(), 0, 4).to_le_bytes()[0]
         } else {
             /* The livery's `colour1`. */
             crate::company_base::get_company_recolour_offset(
@@ -1440,7 +1441,7 @@ pub(crate) fn company_faces(s: &Services) {
                     set_company_manager_face_style(face, style);
                 } else {
                     /* Style no longer exists, pick an entirely new face. */
-                    identity.with_randomizer(|r| randomise_company_manager_face(face, r));
+                    random_func::with_random_stream(|r| randomise_company_manager_face(face, r));
                 }
             });
         }

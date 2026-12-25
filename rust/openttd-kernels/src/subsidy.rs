@@ -27,6 +27,7 @@ use crate::industry_type::IndustryID;
 use crate::linkgraph_type::DistributionType;
 use crate::news_func::{AddNewsItemArgs, add_news_item};
 use crate::news_type::{NewsFlags, NewsStyle, NewsType};
+use crate::random_func;
 use crate::script_event_types::ScriptEvent;
 use crate::script_object::PackCommand;
 use crate::services_assert::native_assert;
@@ -117,9 +118,6 @@ impl Services {
     }
     pub(crate) fn shared(&self) -> &Shared {
         unsafe { &*self.shared }
-    }
-    fn industry(&self) -> &industry::Services {
-        unsafe { &*self.industry }
     }
     /// The `Town::xy` or `Industry::location.tile` of a source, as `CheckSubsidyDistance`
     /// reads it.
@@ -277,9 +275,9 @@ impl Services {
         // Pick a random TPE_PASSENGER type
         let passengers =
             crate::cargo_registry::town_production_cargoes(TownProductionEffect::TPE_PASSENGERS);
-        let r = self.shared().random_range(passengers.len() as u32);
+        let r = random_func::random_range(passengers.len() as u32);
         let cargo_type = passengers.get(r as usize).index();
-        let src = town::spatial::get_random_town(unsafe { &*self.shared });
+        let src = town::spatial::get_random_town();
         // SAFETY: A random town is live, as the original reads it unchecked; field reads.
         if unsafe {
             town::population(src) < SUBSIDY_PAX_MIN_POPULATION
@@ -287,7 +285,7 @@ impl Services {
         } {
             return false;
         }
-        let dst = town::spatial::get_random_town(unsafe { &*self.shared });
+        let dst = town::spatial::get_random_town();
         // SAFETY: As for `src`.
         if unsafe { town::population(dst) < SUBSIDY_PAX_MIN_POPULATION } || src == dst {
             return false;
@@ -363,7 +361,7 @@ impl Services {
             return false;
         }
         // Select a random town.
-        let src = town::spatial::get_random_town(unsafe { &*self.shared });
+        let src = town::spatial::get_random_town();
         // SAFETY: A random town is live, as the original reads it unchecked; one field-sized
         // read.
         if unsafe { town::population(src) < SUBSIDY_CARGO_MIN_POPULATION } {
@@ -386,7 +384,7 @@ impl Services {
             return false;
         }
         // Choose a random cargo that is produced in the town.
-        let mut cargo_number = self.shared().random_range(count);
+        let mut cargo_number = random_func::random_range(count);
         let mut cargo_type = CargoType::from_base(0);
         while cargo_type < CargoType::NUM_CARGO {
             if unsafe { scratch.data.add(usize::from(cargo_type.base())).read() > 0 } {
@@ -414,7 +412,7 @@ impl Services {
             return false;
         }
         // Select a random industry.
-        let Some(src_ind) = industry::random_industry(self.industry()) else {
+        let Some(src_ind) = industry::random_industry() else {
             return false;
         };
         // Randomize cargo type
@@ -424,7 +422,7 @@ impl Services {
         if num_cargos == 0 {
             return false; // industry produces nothing
         }
-        let cargo_num = self.shared().random_range(num_cargos);
+        let cargo_num = random_func::random_range(num_cargos);
         // SAFETY: A live industry under the game-state mutex; the callee keeps no reference to
         // it.
         let slot = unsafe { industry::subsidy_produced_slot(src_ind, cargo_num) };
@@ -462,9 +460,9 @@ impl Services {
         src: Source,
     ) -> bool {
         // Choose a random destination.
-        let dst = if crate::random_func::chance16_i(1, 2, self.shared().random()) {
+        let dst = if crate::random_func::chance16_i(1, 2, random_func::random()) {
             // Select a random town.
-            let dst_town = town::spatial::get_random_town(unsafe { &*self.shared });
+            let dst_town = town::spatial::get_random_town();
             // Calculate cargo acceptance of houses around town center.
             self.scan(scratch, dst_town, true);
             // Check if the town can accept this cargo.
@@ -474,7 +472,7 @@ impl Services {
             Source::town(town::index(dst_town))
         } else {
             // Select a random industry.
-            let Some(dst_ind) = industry::random_industry(self.industry()) else {
+            let Some(dst_ind) = industry::random_industry() else {
                 return false;
             };
             // The industry must accept the cargo
@@ -563,7 +561,7 @@ impl Services {
             // don't need to invalidate the subsidies window.
             return;
         }
-        let random_chance = self.shared().random_range(16);
+        let random_chance = random_func::random_range(16);
         // The original's `do { ... } while (!found && n--)` with `n = 1000` makes up to
         // 1001 attempts.
         if (random_chance < 2 && (self.manual_pax)()) || random_chance == 2 || random_chance == 3 {

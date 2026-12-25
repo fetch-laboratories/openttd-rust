@@ -2,6 +2,7 @@
 //! Simulation town index. The game-state mutex serializes every access, including
 //! load rebuilds. Coordinate services read live records and cannot reenter this index.
 use super::{TOWN_POOL, Town};
+use crate::random_func;
 use crate::services_assert::native_assert;
 use crate::tile_type::{TileIndex, TileType};
 use crate::{game_state::GameState, kdtree::Kdtree, services::Services, town_type::TownID};
@@ -151,12 +152,12 @@ pub(crate) fn closest_town_from_tile_in(
     }
 }
 /// `Town::GetRandom`: a uniformly chosen live town, or null without towns.
-pub(crate) fn get_random_town(s: &Services) -> *mut Town {
+pub(crate) fn get_random_town() -> *mut Town {
     if TOWN_POOL.num_items() == 0 {
         return ptr::null_mut();
     }
     // The iterator yields valid towns only.
-    let num = s.random_range(u32::from(TOWN_POOL.num_items() as u16));
+    let num = random_func::random_range(u32::from(TOWN_POOL.num_items() as u16));
     TOWN_POOL
         .iter()
         .nth(num as usize)

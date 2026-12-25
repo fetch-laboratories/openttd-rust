@@ -68,6 +68,7 @@ use crate::math::{is_inside_bs, is_inside_mm};
 use crate::newgrf_station::commands;
 use crate::order_type::{OrderType, VehicleOrderID};
 use crate::orders::{consist, make_dummy};
+use crate::random_func;
 use crate::raw_field::{read_field, write_field};
 use crate::road::Part;
 use crate::roadveh::RoadVehicleStates;
@@ -168,7 +169,7 @@ fn fix_ttd_map_array(ls: State) {
                 w.set_tile_owner(tile, Owner::OWNER_WATER);
                 m.set_m2(tile, 0);
                 m.set_m3(tile, 2); // WaterClass::River
-                m.set_m4(tile, s.random() as u8);
+                m.set_m4(tile, random_func::random() as u8);
                 m.set_m5(tile, 0);
             }
 
@@ -2728,14 +2729,6 @@ mod tests {
     extern "C" fn orders() -> *const crate::orders::Leaves {
         ORDERS.get()
     }
-    unsafe extern "C" fn save_seeds() -> crate::services::RandomSeeds {
-        crate::services::RandomSeeds {
-            random: [0; 2],
-            interactive: [0; 2],
-        }
-    }
-    unsafe extern "C" fn restore_seeds(_: crate::services::RandomSeeds) {}
-    unsafe extern "C" fn set_seed(_: u32) {}
 
     /// The engine table in the temperate climate, with engines that never expire, and over
     /// `vehicles`.
@@ -2751,7 +2744,6 @@ mod tests {
             ..crate::settings_type::SettingAddresses::NULL
         });
         let shared: &'static Services = leak(Services {
-            random: crate::test_tables::stream,
             settings,
             ..crate::test_tables::SHARED
         });
@@ -2777,11 +2769,6 @@ mod tests {
         });
         leak(crate::engine::Services {
             capabilities: leak(capabilities),
-            rng: leak(crate::services::RandomServices {
-                restore: restore_seeds,
-                save: save_seeds,
-                set_seed,
-            }),
             shared,
             ..crate::test_tables::ENGINE
         })

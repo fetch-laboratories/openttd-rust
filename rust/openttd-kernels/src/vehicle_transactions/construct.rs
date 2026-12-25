@@ -13,6 +13,7 @@ use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::CompanyID;
 use crate::engine::Lifecycle;
 use crate::engine_type::{AircraftSubTypeBits, EngineFlag, EngineID};
+use crate::random_func;
 use crate::roadveh::RoadVehicleStates;
 use crate::services::{ByteSpan, CommandCost};
 use crate::services_assert::native_assert;
@@ -112,7 +113,7 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     v.set_date_of_last_service_newgrf(crate::timer_game_common::calendar_date());
     v.set_build_year(crate::timer_game_common::calendar_year());
     v.set_sprite_seq(crate::sprites::SPR_IMG_QUERY);
-    v.set_random_bits(b.shared.random() as u16);
+    v.set_random_bits(random_func::random() as u16);
     v.set_subtype(crate::ground_vehicle::set_front_engine(v.subtype()));
     // SAFETY: The new road vehicle's live owner.
     unsafe {
@@ -286,8 +287,8 @@ pub(crate) unsafe fn cmd_build_aircraft(
     u.set_build_year(year);
     v.set_sprite_seq(crate::sprites::SPR_IMG_QUERY);
     u.set_sprite_seq(crate::sprites::SPR_IMG_QUERY);
-    v.set_random_bits(b.shared.random() as u16);
-    u.set_random_bits(b.shared.random() as u16);
+    v.set_random_bits(random_func::random() as u16);
+    u.set_random_bits(random_func::random() as u16);
     if engine.flags().test(EngineFlag::ExclusivePreview) {
         v.set_vehicle_flag(VehicleFlag::BuiltAsPrototype, true);
     }
@@ -323,7 +324,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
         w.set_spritenum(0xFF);
         w.set_subtype(AircraftSubType::AIR_ROTOR.to_underlying());
         w.set_sprite_seq(crate::sprites::SPR_ROTOR_STOPPED);
-        w.set_random_bits(b.shared.random() as u16);
+        w.set_random_bits(random_func::random() as u16);
         let hw = crate::aircraft::Vehicle::of(w);
         /* Use rotor's air.state to store the rotor animation frame */
         hw.set_state(HRS_ROTOR_STOPPED);

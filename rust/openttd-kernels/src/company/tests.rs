@@ -1190,7 +1190,6 @@ mod startup_tests {
     use crate::test_kit::leak;
     fn shared() -> &'static crate::services::Services {
         leak(crate::services::Services {
-            random: crate::test_tables::stream,
             utf8_length,
             screen_dirty,
             company_identity,
@@ -1218,7 +1217,6 @@ mod startup_tests {
                 groups
             },
             pool: pool().slot(),
-            randomizer: Box::into_raw(Box::new(crate::random_func::Randomizer::default())),
             build_owner_legend: legend,
             ..COMPANY_IDENTITY
         });

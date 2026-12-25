@@ -27,6 +27,7 @@ use crate::bitmath_func::gb;
 use crate::effectvehicle_func::EffectVehicleType;
 use crate::gfx_type::SpriteID;
 use crate::industry_type::IndustryGfx;
+use crate::random_func;
 use crate::random_func::chance16_i;
 use crate::services::Services;
 use crate::sound_type::{SoundFx, SoundID};
@@ -180,8 +181,8 @@ fn increment_sprite(v: EffectVehicle, last: SpriteID) -> bool {
 }
 
 /// `ChimneySmokeInit`.
-fn chimney_smoke_init(v: EffectVehicle, t: &Tables) {
-    let r = t.shared.random();
+fn chimney_smoke_init(v: EffectVehicle, _: &Tables) {
+    let r = random_func::random();
     v.set_sprite_seq(SPR_CHIMNEY_SMOKE_0 + gb(r, 0, 3));
     v.record.set_progress(gb(r, 16, 3) as u8);
 }
@@ -673,7 +674,7 @@ fn bubble_tick(v: EffectVehicle, t: &Tables) -> bool {
             return true;
         }
         spritenum = if v.animation_substate() != 0 {
-            (gb(t.shared.random(), 0, 2) + 1) as u8
+            (gb(random_func::random(), 0, 2) + 1) as u8
         } else {
             6
         };
@@ -690,7 +691,7 @@ fn bubble_tick(v: EffectVehicle, t: &Tables) -> bool {
     }
 
     if b.y == 4 && b.x == 1 {
-        if v.record.z_pos() > 180 || chance16_i(1, 96, t.shared.random()) {
+        if v.record.z_pos() > 180 || chance16_i(1, 96, random_func::random()) {
             spritenum = 5;
             v.set_spritenum(spritenum);
             if t.shared.settings().ambient() {

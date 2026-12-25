@@ -499,11 +499,13 @@ fn generation_abort_returns_at_the_progress_call() {
     assert_eq!(events(), [Event::Draw, Event::Progress]);
 
     PROGRESS.set(0);
+    GAME.set(0, 0);
     assert!(generate_trees(&trees()));
     assert_eq!(events(), [Event::Draw, Event::Total(6 * 63 + 2 * 1000)]);
 
     PROGRESS.set(0);
     ABORT_AT.set(2);
+    GAME.set(0, 0);
     assert!(generate_trees(&trees()));
     let mut expected = vec![Event::Draw, Event::Total(6 * 63 + 2 * 1000)];
     expected.extend([Event::Draw; 5]); // Centre and four phases.
@@ -1244,10 +1246,7 @@ fn place_group(
     count: u32,
     set_zone: bool,
 ) -> u32 {
-    const WORLD: crate::genworld::WorldServices = crate::genworld::WorldServices {
-        ..crate::test_tables::WORLD
-    };
-    let planted = place_tree_group_around_tile(c, &WORLD, center, r#type, radius, count, set_zone);
+    let planted = place_tree_group_around_tile(c, center, r#type, radius, count, set_zone);
     assert_eq!(INTERACTIVE.taken(), 2 * count);
     planted
 }

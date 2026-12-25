@@ -45,6 +45,7 @@ use crate::newgrf_spritegroup::{
     ResolverScopes, ScopeClass, ScopeData, ScopeResolver, SpecializedResolverObject, SpriteGroup,
     VarSpriteGroupScope,
 };
+use crate::random_func;
 use crate::raw_field::read_field;
 use crate::services::{CommandCost, Services as Shared};
 use crate::services_assert::native_assert;
@@ -1984,7 +1985,7 @@ pub(crate) fn trigger_station_animation(
         return;
     }
 
-    let random_bits = shared.random() as u16;
+    let random_bits = random_func::random() as u16;
 
     /* Check all tiles over the station to check if the specindex is still in use */
     let world = World::new(shared);
@@ -2010,7 +2011,7 @@ pub(crate) fn trigger_station_animation(
                     ss,
                     st,
                     tile,
-                    (u32::from(random_bits) << 16) | gb(shared.random(), 0, 16),
+                    (u32::from(random_bits) << 16) | gb(random_func::random(), 0, 16),
                     u32::from(trigger.to_underlying()) | u32::from(var18_extra),
                     0,
                 );
@@ -2120,7 +2121,7 @@ pub(crate) fn trigger_station_randomisation(
                     /* Set individual tile random bits */
                     let mut random_bits = world.get_station_tile_random_bits(tile);
                     random_bits &= !reseed as u8;
-                    random_bits |= (shared.random() & reseed) as u8;
+                    random_bits |= (random_func::random() & reseed) as u8;
                     world.set_station_tile_random_bits(tile, random_bits);
 
                     (shared.mark_dirty)(tile.base());
@@ -2138,7 +2139,7 @@ pub(crate) fn trigger_station_randomisation(
             st,
             base_station_base::random_bits(st) & !whole_reseed as u16,
         );
-        let random = shared.random() & whole_reseed;
+        let random = random_func::random() & whole_reseed;
         base_station_base::set_random_bits(st, base_station_base::random_bits(st) | random as u16);
     }
 }

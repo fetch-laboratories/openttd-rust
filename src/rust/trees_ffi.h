@@ -36,7 +36,7 @@ struct OpenTTDTreeServices {
 struct OpenTTDWorldServices;
 extern "C" {
 /* Plain synchronous entries; original game preconditions apply. Panics abort. */
-uint32_t openttd_rust_trees_place_group(uint32_t tile, uint8_t type, uint32_t radius, uint32_t count, bool set_zone, const OpenTTDTreeServices *, const OpenTTDSharedServices *, const OpenTTDWorldServices *);
+uint32_t openttd_rust_trees_place_group(uint32_t tile, uint8_t type, uint32_t radius, uint32_t count, bool set_zone, const OpenTTDTreeServices *, const OpenTTDSharedServices *);
 uint8_t openttd_test_trees_generate(const OpenTTDTreeServices *, const OpenTTDSharedServices *);
 uint8_t openttd_rust_trees_place_randomly_abi(const OpenTTDTreeServices *, const OpenTTDSharedServices *);
 extern "C++" inline bool openttd_rust_trees_place_randomly(const OpenTTDTreeServices *a0, const OpenTTDSharedServices *a1) { return openttd_rust_trees_place_randomly_abi(a0, a1) != 0; }

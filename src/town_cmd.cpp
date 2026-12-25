@@ -339,23 +339,22 @@ static_assert(INVALID_STRING_ID == 0xFFFF && MAX_LENGTH_TOWN_NAME_CHARS == 32);
 const OpenTTDTownFoundingServices &GetRustTownFoundingServices() noexcept
 {
 	static const OpenTTDTownFoundingServices services{
-		.shared = &GetRustSharedServices(),
-		.growth = &GetRustTownServices(),
-		.cost = &GetRustCommandCostServices(),
-		.initial_city_size = OpenTTDInitialCitySize,
-		.custom_number = OpenTTDCustomTownNumber,
-		.directory_rebuild = []() noexcept { InvalidateWindowData(WC_TOWN_DIRECTORY, 0, TDIWD_FORCE_REBUILD); },
 		.assert_random_context = OpenTTDAssertTownGenerationContext,
-		.initialize_cost = [](OpenTTDCommandCost *cost, int multiplier) noexcept { auto *native = reinterpret_cast<CommandCost *>(cost); *native = CommandCost(EXPENSES_OTHER, _price[PR_BUILD_TOWN]); native->MultiplyCost(multiplier); },
 		.command = &GetRustCommandServices(),
 		.commands = []() noexcept { return &GetRustTownCommandServices(); },
-		.money_deficit = [](OpenTTDTownFoundingFrame *frame, const OpenTTDCommandCost *cost) noexcept { frame->extra_money = reinterpret_cast<const CommandCost *>(cost)->GetCost(); },
-		.set_result = [](OpenTTDTownFoundingFrame *frame, uint16_t id) noexcept { frame->town_id = TownID(id); },
+		.cost = &GetRustCommandCostServices(),
+		.custom_number = OpenTTDCustomTownNumber,
+		.directory_rebuild = []() noexcept { InvalidateWindowData(WC_TOWN_DIRECTORY, 0, TDIWD_FORCE_REBUILD); },
 		.exchange_generating = OpenTTDExchangeGeneratingWorld,
-		.update_station_coords = []() noexcept { UpdateAllStationVirtCoords(); },
-		.set_progress = [](OpenTTDTownFoundingFrame *frame, uint total) noexcept { return RunGenerationProgress(frame, [total] { RustSetGeneratingWorldProgress(GWP_TOWN, total); }); },
+		.growth = &GetRustTownServices(),
 		.increase_progress = [](OpenTTDTownFoundingFrame *frame) noexcept { return RunGenerationProgress(frame, [] { RustIncreaseGeneratingWorldProgress(GWP_TOWN); }); },
-		.random = &_random,
+		.initial_city_size = OpenTTDInitialCitySize,
+		.initialize_cost = [](CommandCost *cost, int32_t multiplier) noexcept { *cost = CommandCost(EXPENSES_OTHER, _price[PR_BUILD_TOWN]); cost->MultiplyCost(multiplier); },
+		.money_deficit = [](OpenTTDTownFoundingFrame *frame, const CommandCost *cost) noexcept { frame->extra_money = cost->GetCost(); },
+		.set_progress = [](OpenTTDTownFoundingFrame *frame, uint total) noexcept { return RunGenerationProgress(frame, [total] { RustSetGeneratingWorldProgress(GWP_TOWN, total); }); },
+		.set_result = [](OpenTTDTownFoundingFrame *frame, uint16_t id) noexcept { frame->town_id = TownID(id); },
+		.shared = &GetRustSharedServices(),
+		.update_station_coords = []() noexcept { UpdateAllStationVirtCoords(); },
 	};
 	return services;
 }

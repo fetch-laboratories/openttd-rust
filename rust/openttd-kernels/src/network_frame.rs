@@ -21,6 +21,7 @@ use crate::network_server::{self as server, ClientStatus};
 use crate::network_socket as socket;
 use crate::network_type::{NetworkErrorCode, NetworkRecvStatus};
 use crate::packet::{self, State as PacketState};
+use crate::random_func;
 use crate::raw_field::{read_field, write_field};
 use crate::session::Frame;
 use crate::table::strings::STR_NETWORK_ERROR_DESYNC;
@@ -62,39 +63,64 @@ crate::abi::shared_records! {
     }
 }
 
-/// Native leaves of the frame protocol; `game` is a `NetworkGameSocketHandler *`, `socket` a
-/// `NetworkClientSocket *`, and packets are `Packet *` owned until `packet_send`.
-#[repr(C)]
-pub struct Services {
-    pub admins_receive: extern "C" fn(*mut Frame) -> bool,
-    pub admins_send: extern "C" fn(*mut Frame) -> bool,
-    pub auth_owner: extern "C" fn(
-        *const crate::network_crypto::NetworkAuthenticationHandler,
-    ) -> *mut crate::auth::Handler,
-    pub client: &'static crate::network_client::Services,
-    /// `my_client` as a `NetworkGameSocketHandler *`.
-    pub client_game: extern "C" fn() -> *mut socket::GameSocket,
-    pub command: &'static crate::network_command::Services,
-    pub connection: &'static crate::network_connection::Services,
-    pub dispatch: &'static crate::network_dispatch::Services,
-    pub interactive_random_range: extern "C" fn(u32) -> u32,
-    pub lifecycle: &'static crate::network_lifecycle::Services,
-    pub packet: &'static packet::Services,
-    pub query_close: extern "C" fn(*mut c_void, u8) -> u8,
-    /// `_random.state`, read in place.
-    pub random: *const u32,
-    /// The developer-only `DEBUG_DUMP_COMMANDS` replay.
-    pub replay_commands: extern "C" fn(),
-    pub server_accept: extern "C" fn(*mut Frame, u32) -> bool,
-    pub server_accept_next: extern "C" fn(*mut Frame) -> socket::Poll,
-    pub server_poll: extern "C" fn(*mut Frame) -> socket::Poll,
-    pub server_poll_client: extern "C" fn(*mut Frame, *mut socket::GameSocket) -> bool,
-    pub server_poll_end: extern "C" fn(*mut Frame),
-    pub socket_delete: extern "C" fn(*mut c_void),
-    /// The server's daily `sync:` desync log line.
-    pub sync_log: extern "C" fn(),
-    pub tcp: &'static crate::network_tcp::Services,
-    pub text_reset: extern "C" fn(*mut c_void),
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// Native leaves of the frame protocol; `game` is a `NetworkGameSocketHandler *`, `socket` a
+    /// `NetworkClientSocket *`, and packets are `Packet *` owned until `packet_send`.
+    "OpenTTDNetworkFrameServices" ["network_frame"] => pub struct Services {
+        /// `ServerNetworkAdminSocketHandler::Receive()`; false when it threw.
+        pub admins_receive: extern "C" fn(*mut crate::session::OpenTTDSessionFrame) -> bool,
+        /// `ServerNetworkAdminSocketHandler::Send()`; false when it threw.
+        pub admins_send: extern "C" fn(*mut crate::session::OpenTTDSessionFrame) -> bool,
+        /// The Rust handler of a native authentication handler.
+        pub auth_owner: extern "C" fn(*const crate::network_crypto::NetworkAuthenticationHandler) -> *mut crate::auth::OpenTTDAuthHandler,
+        /// The client table.
+        pub client: &'static crate::network_client::Services = &crate::test_tables::NETWORK_CLIENT,
+        /// `my_client` as a `NetworkGameSocketHandler *`.
+        pub client_game: extern "C" fn() -> *mut socket::GameSocket,
+        /// The network command table.
+        pub command: &'static crate::network_command::Services = &crate::test_tables::NETWORK_COMMAND,
+        /// The server connection table.
+        pub connection: &'static crate::network_connection::Services = &crate::test_tables::NETWORK_CONNECTION,
+        /// The packet dispatch table.
+        pub dispatch: &'static crate::network_dispatch::Services = &crate::test_tables::NETWORK_DISPATCH,
+        /// The network start and stop table.
+        pub lifecycle: &'static crate::network_lifecycle::Services = &crate::test_tables::NETWORK_LIFECYCLE,
+        /// The packet table.
+        pub packet: &'static packet::Services = &crate::test_tables::PACKET,
+        /// `CloseConnection(status)`, returning the receive status.
+        pub query_close: extern "C" fn(*mut c_void, u8) -> u8,
+        /// The developer-only `DEBUG_DUMP_COMMANDS` replay.
+        pub replay_commands: extern "C" fn(),
+        /// Accept the connection `server_accept_next` found, under the given client ID.
+        pub server_accept: extern "C" fn(*mut crate::session::OpenTTDSessionFrame, u32) -> bool,
+        /// Whether another connection waits on the listener.
+        pub server_accept_next: extern "C" fn(*mut crate::session::OpenTTDSessionFrame) -> socket::Poll,
+        /// `NetworkClientSocket::SelectReceive`: whether any socket is ready.
+        pub server_poll: extern "C" fn(*mut crate::session::OpenTTDSessionFrame) -> socket::Poll,
+        /// Whether `SelectReceive` found this client readable; stores whether it is writable.
+        pub server_poll_client: extern "C" fn(*mut crate::session::OpenTTDSessionFrame, *mut socket::GameSocket) -> bool,
+        /// Release the frame's poll results.
+        pub server_poll_end: extern "C" fn(*mut crate::session::OpenTTDSessionFrame),
+        /// Delete a native socket handler.
+        pub socket_delete: extern "C" fn(*mut c_void),
+        /// The server's daily `sync:` desync log line.
+        pub sync_log: extern "C" fn(),
+        /// The TCP table.
+        pub tcp: &'static crate::network_tcp::Services = &crate::test_tables::NETWORK_TCP,
+        /// Empty a native `std::string`.
+        pub text_reset: extern "C" fn(*mut c_void),
+    }
+}
+
+impl Services {
+    /// `handler->GetRustHandler()`.
+    pub(crate) fn auth_owner(
+        &self,
+        handler: *const crate::network_crypto::NetworkAuthenticationHandler,
+    ) -> *mut crate::auth::Handler {
+        (self.auth_owner)(handler).cast()
+    }
 }
 
 pub(crate) fn socket_has_quit(s: &Services, game: *mut socket::GameSocket) -> bool {
@@ -179,9 +205,9 @@ pub(crate) fn frame_counter_max() -> u32 {
     state!(frame_counter_max)
 }
 
-fn random_state(s: &Services, index: usize) -> u32 {
-    // SAFETY: `random` addresses the two-word native `_random.state`.
-    unsafe { s.random.add(index).read() }
+/// `_random.state[index]`.
+fn random_state(index: usize) -> u32 {
+    random_func::with_random_stream(|random| random.state[index])
 }
 
 /// `NetworkCalculateLag`.
@@ -230,7 +256,7 @@ pub(crate) unsafe fn send_frame(
     if read_field!(sync, last_token) == 0 {
         // The uint8_t store truncates, as the original's.
         #[allow(clippy::cast_possible_truncation)]
-        let token = ((s.interactive_random_range)(u32::from(u8::MAX - 1)) + 1) as u8;
+        let token = (random_func::interactive_random_range(u32::from(u8::MAX - 1)) + 1) as u8;
         write_field!(sync, last_token, token);
         p.send_uint8(read_field!(sync, last_token));
     }
@@ -458,7 +484,7 @@ fn client_game_loop(
     let sync_frame = state!(sync_frame);
     if sync_frame != 0 {
         if sync_frame == frame_counter() {
-            if state!(sync_seed_1) != random_state(s, 0) {
+            if state!(sync_seed_1) != random_state(0) {
                 show_network_error(STR_NETWORK_ERROR_DESYNC);
                 debug!(
                     desync,
@@ -846,7 +872,7 @@ pub(crate) fn game_loop_received(
         /* Then we make the frame */
         state_loop(session, frame)?;
 
-        state!(sync_seed_1 = random_state(s, 0));
+        state!(sync_seed_1 = random_state(0));
 
         server_tick(s, send_frame, work);
         if work.pending() {
@@ -881,33 +907,4 @@ pub(crate) fn game_loop_received(
 /// `NetworkSend`.
 pub(crate) fn send(s: &Services, frame: *mut Frame, work: Actions) -> Result<(), ()> {
     socket::send_all(s, frame, work)
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDNetworkFrameServices" ["probe"] => Services {
-        admins_receive,
-        admins_send,
-        auth_owner,
-        client,
-        client_game,
-        command,
-        connection,
-        dispatch,
-        interactive_random_range,
-        lifecycle,
-        packet,
-        query_close,
-        random,
-        replay_commands,
-        server_accept,
-        server_accept_next,
-        server_poll,
-        server_poll_client,
-        server_poll_end,
-        socket_delete,
-        sync_log,
-        tcp,
-        text_reset,
-    };
 }

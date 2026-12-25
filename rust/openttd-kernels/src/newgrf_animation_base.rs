@@ -19,6 +19,7 @@ use crate::map_func::World;
 use crate::newgrf::{GRFFile, GRFFileRef};
 use crate::newgrf_animation_type::AnimationStatus;
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
+use crate::random_func;
 use crate::services_assert::native_assert;
 use crate::tile_type::TileIndex;
 
@@ -161,7 +162,11 @@ pub trait AnimationBase {
         if Self::callback_mask(spec).test(Self::CBM_ANIMATION_NEXT_FRAME) {
             let callback = Self::get_callback(
                 Self::CB_ANIMATION_NEXT_FRAME,
-                if random_animation { shared.random() } else { 0 },
+                if random_animation {
+                    random_func::random()
+                } else {
+                    0
+                },
                 0,
                 spec,
                 obj,

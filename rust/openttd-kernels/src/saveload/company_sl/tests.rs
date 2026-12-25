@@ -9,7 +9,7 @@ use super::super::test_codec::{
     gamma,
 };
 use super::*;
-use crate::random_func::Randomizer;
+use crate::random_func::{Randomizer, testing::GAME};
 use crate::test_kit::{TestCompanies, leak};
 use std::cell::RefCell;
 
@@ -62,13 +62,10 @@ extern "C" fn company_table() -> *const crate::company::Services {
 /// The codec's services and the shared table over an empty company pool.
 fn fixture(codec: &TestCodec) -> (OpenTTDSaveLoadServices, &'static Services) {
     COMPANIES.set(TestCompanies::new());
-    let randomizer = Box::into_raw(Box::new(Randomizer { state: [11, 12] }));
-    crate::test_kit::set_company_identity(COMPANIES.with_borrow(|companies| {
-        companies.identity(&crate::company_identity::Services {
-            randomizer,
-            ..crate::test_tables::COMPANY_IDENTITY
-        })
-    }));
+    crate::test_kit::set_company_identity(
+        COMPANIES
+            .with_borrow(|companies| companies.identity(&crate::test_tables::COMPANY_IDENTITY)),
+    );
     let shared = leak(Services {
         command_post,
         company_identity: crate::test_kit::company_identity,
@@ -426,7 +423,6 @@ fn plyr_indices_narrow_then_meet_the_pools_checks() {
 /// was. A company with an unknown label, which has none by then, draws a style and bits from
 /// `_random`, in company order.
 #[test]
-#[expect(unsafe_code, reason = "reads the leaked identity table")]
 fn loaded_faces_get_their_styles() {
     let mut codec = TestCodec::new(SaveLoadVersion(48));
     let add = |id: u8, style: u32, bits: u32, label: &'static [u8]| {
@@ -461,7 +457,8 @@ fn loaded_faces_get_their_styles() {
     add(0, 0, 5, b"");
     add(1, 3, 0x10, get_company_manager_face_spec(1).unwrap().label);
     add(2, 0, 5, b"");
-    let mut expected = Randomizer { state: [11, 12] };
+    GAME.store(Randomizer { state: [11, 12] });
+    let mut expected = GAME.copy();
     crate::afterload::company_faces(shared);
     assert_eq!(face(1), (1, 0x10, &b"default/face2"[..]));
     for id in [0, 2] {
@@ -469,7 +466,5 @@ fn loaded_faces_get_their_styles() {
         crate::company_manager_face::randomise_company_manager_face(&mut random, &mut expected);
         assert_eq!(face(id), (random.style, random.bits, random.label()));
     }
-    // SAFETY: The identity table `fixture` leaked.
-    let identity = unsafe { &*(shared.company_identity)() };
-    assert_eq!(identity.with_randomizer(|r| r.state), expected.state);
+    assert_eq!(GAME.taken(), 4);
 }

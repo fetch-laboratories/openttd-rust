@@ -14,6 +14,7 @@ use crate::error::{WarningLevel, show_error_message};
 use crate::industry_type::{IndustryID, IndustryType};
 use crate::industrytype::{self, CheckProc, IndustryBehaviour, IndustryBehaviours};
 use crate::newgrf_industries::IndustryAvailabilityCallType;
+use crate::random_func;
 use crate::services_assert::native_assert;
 use crate::settings_type::IndustryDensity;
 use crate::strings_func::get_encoded_string;
@@ -254,7 +255,7 @@ pub(crate) unsafe fn generate_industries(
         }
         // Add the remaining industries according to their probabilities
         for _ in 0..total_amount {
-            let mut r = s.shared().random_range(p.total as u32);
+            let mut r = random_func::random_range(p.total as u32);
             let mut it = IndustryType::from_base(0);
             while r >= p.probs[usize::from(it.base())] {
                 r = r.wrapping_sub(p.probs[usize::from(it.base())]);

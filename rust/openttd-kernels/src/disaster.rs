@@ -55,6 +55,7 @@ use crate::map_func::{Map, World};
 use crate::math::{clamp, delta};
 use crate::news_func::{add_industry_news_item, add_tile_news_item};
 use crate::news_type::NewsType;
+use crate::random_func;
 use crate::script_event_types::{CrashReason, ScriptEvent};
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
@@ -275,7 +276,7 @@ impl<'a> Tables<'a> {
     fn random_tile(&self, world: &World<'_>) -> TileIndex {
         world
             .dimensions
-            .random_tile_seed(world.size_y(), self.shared.random())
+            .random_tile_seed(world.size_y(), random_func::random())
     }
     /// `GetSlopePixelZ(x, y)`.
     fn get_slope_pixel_z(&self, x: i32, y: i32) -> i32 {
@@ -659,7 +660,7 @@ fn disaster_tick_zeppeliner(t: &Tables<'_>, v: DisasterVehicle) -> bool {
         v.set_image_override(SPR_BLIMP_CRASHED);
     } else if age <= 300 {
         if gb(u32::from(v.v.tick_counter()), 0, 3) == 0 {
-            let r = t.shared.random();
+            let r = random_func::random();
 
             let _ = create_effect_vehicle_rel(
                 v.v,
@@ -741,7 +742,7 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
             return false;
         }
 
-        n = t.shared.random_range(n); // Choose one of them.
+        n = random_func::random_range(n); // Choose one of them.
         for u in t.iterate(Some(VehicleType::VEH_ROAD)) {
             /* Find (n+1)-th road vehicle. */
             if u.is_front_engine() && {
@@ -920,7 +921,7 @@ fn disaster_tick_aircraft(
             let location = unsafe { crate::industry::location_tile(i) };
             let x = map.tile_x(location) * TILE_SIZE;
             let y = map.tile_y(location) * TILE_SIZE;
-            let r = t.shared.random();
+            let r = random_func::random();
 
             let _ = create_effect_vehicle_above(
                 gb(r, 0, 6).wrapping_add(x) as i32,
@@ -1152,7 +1153,7 @@ fn disaster_tick_big_ufo(t: &Tables<'_>, v: DisasterVehicle) -> bool {
             return false;
         }
 
-        n = t.shared.random_range(n); // Choose one of them.
+        n = random_func::random_range(n); // Choose one of them.
         for u in t.iterate(Some(VehicleType::VEH_TRAIN)) {
             /* Find (n+1)-th train. */
             if is_valid_target(u) && {
@@ -1207,7 +1208,7 @@ fn disaster_tick_big_ufo_destroyer(t: &Tables<'_>, v: DisasterVehicle) -> bool {
         t.delete(u);
 
         for _ in 0..80 {
-            let r = t.shared.random();
+            let r = random_func::random();
             let _ = create_effect_vehicle_above(
                 gb(r, 0, 6)
                     .wrapping_add(v.v.x_pos() as u32)
@@ -1261,7 +1262,7 @@ fn disaster_tick_submarine(t: &Tables<'_>, v: DisasterVehicle) -> bool {
                 0,
                 DiagDirection::INVALID_DIAGDIR,
             ));
-        if trackbits == TrackBits::TRACK_BIT_ALL && !crate::random_func::chance16(t.shared, 1, 90) {
+        if trackbits == TrackBits::TRACK_BIT_ALL && !random_func::chance16(1, 90) {
             let gp = get_new_vehicle_pos(v.v, world.dimensions);
             update_position(t, v, gp.x, gp.y, v.v.z_pos());
             return true;
@@ -1270,7 +1271,7 @@ fn disaster_tick_submarine(t: &Tables<'_>, v: DisasterVehicle) -> bool {
 
     v.v.set_direction(change_dir(
         v.v.direction(),
-        if gb(t.shared.random(), 0, 1) != 0 {
+        if gb(random_func::random(), 0, 1) != 0 {
             DirDiff::DIRDIFF_90RIGHT
         } else {
             DirDiff::DIRDIFF_90LEFT
@@ -1409,7 +1410,7 @@ fn disaster_airplane_init(t: &Tables<'_>) {
     for i in INDUSTRY_POOL.iter() {
         if behaviour(get_industry_spec(crate::industry::industry_type(i)))
             .test(IndustryBehaviour::AirplaneAttacks)
-            && (found.is_none() || crate::random_func::chance16(t.shared, 1, 2))
+            && (found.is_none() || random_func::chance16(1, 2))
         {
             found = Some(i);
         }
@@ -1460,7 +1461,7 @@ fn disaster_helicopter_init(t: &Tables<'_>) {
     for i in INDUSTRY_POOL.iter() {
         if behaviour(get_industry_spec(crate::industry::industry_type(i)))
             .test(IndustryBehaviour::ChopperAttacks)
-            && (found.is_none() || crate::random_func::chance16(t.shared, 1, 2))
+            && (found.is_none() || random_func::chance16(1, 2))
         {
             found = Some(i);
         }
@@ -1550,7 +1551,7 @@ fn disaster_submarine_init(t: &Tables<'_>, subtype: DisasterSubType) {
     let world = t.world();
     let map = world.dimensions;
 
-    let r = t.shared.random();
+    let r = random_func::random();
     let x =
         (map.tile_x(map.random_tile_seed(world.size_y(), r)) * TILE_SIZE + TILE_SIZE / 2) as i32;
 
@@ -1586,7 +1587,7 @@ fn disaster_big_submarine_init(t: &Tables<'_>) {
 /// `Disaster_CoalMine_Init`: coal mine catastrophe, destroys a stretch of 30 tiles of land in a certain direction
 #[allow(unsafe_code)]
 fn disaster_coal_mine_init(t: &Tables<'_>) {
-    let mut index = gb(t.shared.random(), 0, 4) as i32;
+    let mut index = gb(random_func::random(), 0, 4) as i32;
 
     for _m in 0..15 {
         for i in INDUSTRY_POOL.iter() {
@@ -1614,7 +1615,7 @@ fn disaster_coal_mine_init(t: &Tables<'_>) {
                     // SAFETY: An industry `Industry::Get` or the industry walk returned.
                     let mut tile = unsafe { crate::industry::location_tile(i) };
                     let step = map.tile_offs_by_diag_dir(DiagDirection::from_underlying(gb(
-                        t.shared.random(),
+                        random_func::random(),
                         0,
                         2,
                     )
@@ -1701,13 +1702,13 @@ fn do_disaster(t: &Tables<'_>) {
         return;
     }
 
-    available_disasters[t.shared.random_range(available_disasters.len() as u32) as usize](t);
+    available_disasters[random_func::random_range(available_disasters.len() as u32) as usize](t);
 }
 
 /// `ResetDisasterDelay`.
 #[allow(unsafe_code)]
-fn reset_disaster_delay(t: &Tables<'_>) {
-    let delay = (gb(t.shared.random(), 0, 9) + 730) as u16;
+fn reset_disaster_delay() {
+    let delay = (gb(random_func::random(), 0, 9) + 730) as u16;
     // SAFETY: One store to the process-wide counter (its declaration's contract).
     unsafe { _disaster_delay = delay };
 }
@@ -1731,7 +1732,7 @@ pub(crate) unsafe fn economy_disaster_daily(s: *const Services) {
         return;
     }
 
-    reset_disaster_delay(&t);
+    reset_disaster_delay();
 
     if t.shared.settings().disasters() {
         do_disaster(&t);
@@ -1739,13 +1740,8 @@ pub(crate) unsafe fn economy_disaster_daily(s: *const Services) {
 }
 
 /// `StartupDisasters`.
-///
-/// # Safety
-/// As [`economy_disaster_daily`].
-#[allow(unsafe_code)]
-pub(crate) unsafe fn startup_disasters(s: *const Services) {
-    // SAFETY: As this function's contract.
-    reset_disaster_delay(&unsafe { Tables::new(&*s) });
+pub(crate) fn startup_disasters() {
+    reset_disaster_delay();
 }
 
 /// `ReleaseDisastersTargetingIndustry`: marks all disasters targeting the deleted industry

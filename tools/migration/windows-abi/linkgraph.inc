@@ -12,7 +12,6 @@ static void LinkGraphJob()
 	cargo.classes = CargoClass::Passengers;
 	static const OpenTTDFixtureMap map{7, 128 * 128};
 	static const OpenTTDSharedServices shared{
-		.context = nullptr,
 		.map = &map.statics,
 		.snow_line_support = {},
 	};

@@ -135,7 +135,7 @@ fn date_desc(a: &DateAddresses) -> [SaveLoad; 24] {
     let date = clock(offset_of!(ClockState, calendar_date));
     let cursor = crate::tile_loop::cur_tileloop_tile_storage().cast();
     let random_state = |i: usize| {
-        a.random
+        crate::random_func::random_stream()
             .wrapping_byte_add(offset_of!(Randomizer, state) + i * size_of::<u32>())
             .cast()
     };

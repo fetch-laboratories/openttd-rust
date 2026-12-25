@@ -39,6 +39,7 @@ use crate::order_type::{
     OrderDepotActionFlag, OrderDepotActionFlags, OrderDepotTypeFlag, OrderDepotTypeFlags,
     OrderNonStopFlag, OrderNonStopFlags, OrderType,
 };
+use crate::random_func;
 use crate::script_event_types::{CrashReason, ScriptEvent};
 use crate::services::Services;
 use crate::services_assert::{native_assert, native_check};
@@ -585,9 +586,6 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// `GetDirectionTowards(v, x, y)`.
     fn get_direction_towards(v: Vehicle, x: i32, y: i32) -> Direction {
         crate::vehicle::get_direction_towards(v.base(), x, y)
-    }
-    fn random(&self) -> u32 {
-        Self::call(|| self.ss.random())
     }
     /// `CreateEffectVehicleRel(v, x, y, z, type)`.
     fn create_effect_vehicle_rel(v: Vehicle, x: i32, y: i32, z: i32, kind: EffectVehicleType) {
@@ -1814,7 +1812,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
         if v.crashed_counter() < 650 {
             let mut r = 0;
-            if crate::random_func::chance16r(self.ss, 1, 32, &mut r) {
+            if random_func::chance16r(1, 32, &mut r) {
                 const DELTA: [DirDiff; 4] = [
                     DirDiff::DIRDIFF_45LEFT,
                     DirDiff::DIRDIFF_SAME,
@@ -1824,7 +1822,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
                 b.set_direction(change_dir(b.direction(), DELTA[gb(r, 16, 2) as usize]));
                 self.set_aircraft_position(v, b.x_pos(), b.y_pos(), b.z_pos());
-                r = self.random();
+                r = random_func::random();
                 Self::create_effect_vehicle_rel(
                     v,
                     gb(r, 0, 4).wrapping_sub(4).cast_signed(),
@@ -2044,26 +2042,20 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             0x4000_u32.wrapping_shl(u32::from(plane_crashes)) / 1500
         };
 
-        if gb(self.random(), 0, 22) > prob {
+        if gb(random_func::random(), 0, 22) > prob {
             return;
         }
 
         /* Crash the airplane. Remove all goods stored at the station. */
-        let resolver = crate::newgrf_station::services();
         for cargo in 0..crate::cargo_type::CargoType::NUM_CARGO.base() {
             let cargo = crate::cargo_type::CargoType::from_base(cargo);
             let ge = crate::base_station_base::goods(st.cast_mut(), cargo);
             crate::raw_field::write_field!(ge, rating, 1);
             let list = crate::station_base::GoodsEntry::cargo(ge);
             if !list.is_null() {
-                // SAFETY: The goods entry's live list and the immutable storage table.
+                // SAFETY: The goods entry's live list.
                 unsafe {
-                    crate::cargo_storage::StationCargoList::truncate(
-                        list,
-                        &*resolver.cargo,
-                        u32::MAX,
-                        None,
-                    );
+                    crate::cargo_storage::StationCargoList::truncate(list, u32::MAX, None);
                 }
             }
         }

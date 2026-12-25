@@ -202,7 +202,6 @@ const OpenTTDDateAddresses _sl_date_addresses = {
 	.competitor_fired = &_new_competitor_timeout.fired,
 	.competitor_period = &_new_competitor_timeout.period.value,
 	.load_check_current_date = reinterpret_cast<int32_t *>(&_load_check_data.current_date),
-	.random = &_random,
 	.tick_counter = &TimerGameTick::counter,
 };
 

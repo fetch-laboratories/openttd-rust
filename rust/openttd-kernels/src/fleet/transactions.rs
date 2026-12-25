@@ -37,6 +37,7 @@ use crate::group_type::GroupID;
 use crate::network_type::ClientID;
 use crate::news_type::AdviceType;
 use crate::order_type::{CloneOptions, VehicleOrderID};
+use crate::random_func;
 use crate::road::get_road_type_info;
 use crate::script_event_types::ScriptEvent;
 use crate::script_object::PackCommand;
@@ -1437,8 +1438,7 @@ pub(crate) fn cmd_autoreplace_vehicle(
         /* We have to construct the new vehicle chain to test whether it is valid.
          * Vehicle construction needs random bits, so we have to save the random seeds
          * to prevent desyncs and to replay newgrf callbacks during DoCommandFlag::Execute */
-        // SAFETY: The random table saves both streams without a draw.
-        let saved_seeds = unsafe { (b.random.save)() };
+        let saved_seeds = random_func::save_random_seeds();
         add_cost(cost, |ret| {
             if free_wagon {
                 replace_free_unit(
@@ -1459,10 +1459,7 @@ pub(crate) fn cmd_autoreplace_vehicle(
                 );
             }
         });
-        // SAFETY: As the save's.
-        unsafe {
-            (b.random.restore)(saved_seeds);
-        }
+        random_func::restore_random_seeds(&saved_seeds);
 
         if cost.succeeded() && flags.test(DoCommandFlag::Execute) {
             with_cost(cost, |ret| {

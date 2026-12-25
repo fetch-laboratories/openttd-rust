@@ -11,6 +11,7 @@
 #include "core/packet.h"
 #include "../core/random_func.hpp"
 #include "../debug.h"
+#include "../rust/auth_table.h"
 #include "../rust/crypto_ffi.h"
 #include "../string_func.h"
 #include "../safeguards.h"
@@ -23,7 +24,6 @@ const OpenTTDAuthHandlerServices &GetAuthHandlerServices()
 		.authorized_available = [](const NetworkAuthenticationAuthorizedKeyHandler *handler) noexcept -> uint8_t { return handler->CanBeUsed(); },
 		.client_password = [](const RustAuthenticationClientHandler *shell, size_t *size) noexcept { const auto &password = shell->password_handler->password; *size = password.size(); return reinterpret_cast<const uint8_t *>(password.data()); },
 		.packet = &Packet::Services(),
-		.random_bytes = [](uint8_t *data, size_t size) noexcept { RandomBytesWithFallback(std::span(data, size)); },
 		.server_password = [](const NetworkAuthenticationPasswordProvider *provider, size_t *size) noexcept { auto password = provider->GetPassword(); *size = password.size(); return reinterpret_cast<const uint8_t *>(password.data()); },
 	};
 	return services;

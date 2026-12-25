@@ -9,6 +9,7 @@
 #include "../string_func.h"
 #include "../rust/network_client_ffi.h"
 #include "../rust/network_dispatch_ffi.h"
+#include "../rust/network_frame_table.h"
 #include "../rust/network_tcp_ffi.h"
 #include "../rust/network_connection_table.h"
 #include "../rust/company_services.h"

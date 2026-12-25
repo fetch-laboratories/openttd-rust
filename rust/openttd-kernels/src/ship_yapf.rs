@@ -27,6 +27,7 @@ use crate::order_type::OrderType;
 use crate::pathfinder_func::calc_closest_station_tile;
 use crate::pathfinder_type::{YAPF_TILE_CORNER_LENGTH, YAPF_TILE_LENGTH};
 use crate::rail_type::RailTypes;
+use crate::random_func;
 use crate::services::Services;
 use crate::services_assert::native_assert;
 use crate::ship_control::{Ship, get_effective_water_class, is_ship_destination_tile};
@@ -537,10 +538,10 @@ impl Yapf for CYapfShip<'_> {
 }
 
 /// `GetRandomTrackdir`: returns a random trackdir out of a set of trackdirs.
-fn get_random_trackdir(v: &Vehicle<'_>, mut trackdirs: TrackdirBits) -> Trackdir {
+fn get_random_trackdir(mut trackdirs: TrackdirBits) -> Trackdir {
     crate::witness::hit(crate::witness::SHIP_YAPF_RANDOM_DRAWS);
     // RandomRange consumes one complete shared word, including for a zero maximum.
-    let strip_amount = v.s.random_range(trackdirs.to_underlying().count_ones());
+    let strip_amount = random_func::random_range(trackdirs.to_underlying().count_ones());
     for _ in 0..strip_amount {
         remove_first_trackdir(&mut trackdirs);
     }
@@ -568,7 +569,7 @@ fn get_random_follow_up_tile_trackdir(
         if dirs_without_90_degree != TrackdirBits::TRACKDIR_BIT_NONE {
             dirs = dirs_without_90_degree;
         }
-        return (follower.new_tile, get_random_trackdir(v, dirs));
+        return (follower.new_tile, get_random_trackdir(dirs));
     }
     (follower.new_tile, Trackdir::INVALID_TRACKDIR)
 }
@@ -788,7 +789,7 @@ pub(crate) fn check_ship_reverse(v: &Vehicle<'_>, trackdir: Option<&mut Trackdir
         best_origin_dir
     } else {
         crate::witness::hit(crate::witness::SHIP_YAPF_BLOCKED_FALLBACKS);
-        get_random_trackdir(v, reverse_dirs)
+        get_random_trackdir(reverse_dirs)
     };
     true
 }
@@ -1705,7 +1706,8 @@ mod tests {
         let mut p = Probe::new(7, TileType::MP_CLEAR);
         p.carve_river(127);
         p.install();
-        GAME.seed(0x9ABC_DEF0);
+        // Each of the seed's first eight draws takes the second of three trackdirs, straight on.
+        GAME.seed(234_836);
         let v = p.vehicle(
             118 + 128 * 125,
             1 + 128,
