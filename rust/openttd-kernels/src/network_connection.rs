@@ -90,7 +90,6 @@ pub struct Services {
     pub map_end: extern "C" fn(*mut PacketWriter),
     pub map_enqueue: extern "C" fn(*mut PacketWriter),
     pub map_front: extern "C" fn(*mut PacketWriter) -> *mut crate::network_tcp::Packet,
-    pub newgrf_version: extern "C" fn() -> u32,
     /// `ServerNetworkGameSocketHandler::GetPeerPublicKey`, borrowed until the socket's key
     /// changes.
     pub peer_public_key: extern "C" fn(*mut c_void) -> crate::services::ByteSpan,
@@ -127,7 +126,6 @@ crate::abi::layouts! {
         map_end,
         map_enqueue,
         map_front,
-        newgrf_version,
         peer_public_key,
         revision_compatible,
         send_client_info,
@@ -970,7 +968,9 @@ pub(crate) fn receive_join(
     );
 
     /* Check if the client has revision control enabled */
-    if !(s.revision_compatible)(client_revision) || (s.newgrf_version)() != newgrf_version {
+    if !(s.revision_compatible)(client_revision)
+        || crate::rev::revision(f.command.company.shared).newgrf_version != newgrf_version
+    {
         /* Different revisions!! */
         return send_error(
             s,

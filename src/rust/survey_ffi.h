@@ -11,6 +11,7 @@ struct OpenTTDRustJson;
 extern "C" {
 void OPENTTD_RUST_CALL openttd_rust_survey_companies(OpenTTDRustJson *survey, const OpenTTDClockServices *services);
 void OPENTTD_RUST_CALL openttd_rust_survey_game_script(OpenTTDRustJson *survey);
+void OPENTTD_RUST_CALL openttd_rust_survey_gamelog(OpenTTDRustJson *survey);
 void OPENTTD_RUST_CALL openttd_rust_survey_grfs(OpenTTDRustJson *survey);
 void OPENTTD_RUST_CALL openttd_rust_survey_memory_to_text(OpenTTDRustJson *survey, uint64_t memory);
 void OPENTTD_RUST_CALL openttd_rust_survey_timers(OpenTTDRustJson *survey, const OpenTTDClockServices *services);

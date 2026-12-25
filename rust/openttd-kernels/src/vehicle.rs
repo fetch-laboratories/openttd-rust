@@ -6,8 +6,8 @@
  */
 
 //! The shared vehicle boundary: the canonical record and engine handles, the base `Vehicle`
-//! and `GroundVehicle` service tables, and `vehicle.cpp`'s `GetNewVehiclePos` and
-//! `Vehicle::IsWaitingForUnbunching`. The tables are declared in `src/rust/vehicle_ffi.h`
+//! and `GroundVehicle` service tables, and `vehicle.cpp`'s `GetNewVehiclePos`,
+//! `VehicleLengthChanged` and `Vehicle::IsWaitingForUnbunching`. The tables are declared in `src/rust/vehicle_ffi.h`
 //! and filled in `src/rust/vehicle_services.cpp`.
 //!
 //! A handle names a record that stays live until its shell is deleted, and every access to
@@ -24,8 +24,10 @@ use crate::direction_type::{DirDiff, Direction};
 use crate::engine::Lifecycle;
 use crate::map_func::Map;
 use crate::newgrf_callbacks::CallbackID;
+use crate::newgrf_config::GRFBug;
 use crate::newgrf_sound::VehicleSoundEvent;
 use crate::services_assert::native_assert;
+use crate::table::strings::{STR_NEWGRF_BROKEN, STR_NEWGRF_BROKEN_VEHICLE_LENGTH};
 use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_func::GetNewVehiclePosResult;
 use crate::vehicle_type::VehicleType;
@@ -81,7 +83,6 @@ pub struct VehicleServices {
     pub engine_pool: *const *const crate::pool::PoolDescriptor,
     /// Virtual `v->GetImage(v->GetDirection(), EIT_ON_MAP, &v->sprite_cache.sprite_seq)`.
     pub get_image: extern "C" fn(VehicleRef),
-    pub length_changed: extern "C" fn(VehicleRef),
     /// `AfterLoadVehiclesPhase2`'s last statements: `v->coord.left` and
     /// `v->sprite_cache.old_coord.left` become `INVALID_COORD`, then `v->UpdateViewport(false)`.
     pub load_viewport: extern "C" fn(VehicleRef),
@@ -181,6 +182,31 @@ impl VehicleServices {
             crate::engine_capabilities::get_grfid(capabilities, engine),
             callback,
             result,
+        );
+    }
+}
+
+/// `VehicleLengthChanged`: logs a bug in GRF and shows a warning message if this is for the
+/// first time this happened. `u` is the first vehicle of the chain.
+#[expect(
+    unsafe_code,
+    reason = "a field-sized load of the current config of the engine's file"
+)]
+pub(crate) fn vehicle_length_changed(vs: &VehicleServices, u: VehicleRef) {
+    /* show a warning once for each engine in whole game and once for each GRF after each game load */
+    let grf_prop = u.get_engine(vs.newgrf().capabilities).grf_prop();
+    let grfid = grf_prop.grfid();
+    let grfconfig = crate::newgrf_config::get_grf_config(grfid, u32::MAX);
+    if crate::gamelog::grf_bug_reverse(vs.newgrf().shared, grfid, grf_prop.local_id())
+        // SAFETY: As in the original, the engine's file has a live config in the current list.
+        || !unsafe { (*grfconfig).grf_bugs }.test(GRFBug::VehLength)
+    {
+        (vs.show_newgrf_vehicle_error)(
+            u.engine_type().base(),
+            STR_NEWGRF_BROKEN.base(),
+            STR_NEWGRF_BROKEN_VEHICLE_LENGTH.base(),
+            GRFBug::VehLength,
+            true,
         );
     }
 }
@@ -285,7 +311,6 @@ crate::abi::layouts! {
         destroy,
         engine_pool,
         get_image,
-        length_changed,
         load_viewport,
         maintenance,
         mark_all_viewports_dirty,

@@ -115,7 +115,7 @@ const CHUNK_COUNT: usize = 71;
 /// its chunks in order.
 static CHUNK_HANDLERS: [Entry; CHUNK_COUNT] = [
     // _gamelog_chunk_handlers
-    native_entry(*b"GLOG"),
+    Entry::Rust(&super::gamelog_sl::GLOG),
     // _map_chunk_handlers
     Entry::Rust(&super::map_sl::MAPS),
     Entry::Rust(&super::map_sl::MAPT),

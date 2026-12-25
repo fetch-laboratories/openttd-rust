@@ -54,7 +54,6 @@ static const OpenTTDOldLoaderServices &GetRustOldLoaderServices() noexcept
 		.savegame_type = &_savegame_type,
 		.shared = &GetRustSharedServices(),
 		.town_commands = &GetRustTownCommandServices(),
-		.ttdp_version = &_ttdp_version,
 	};
 	return services;
 }

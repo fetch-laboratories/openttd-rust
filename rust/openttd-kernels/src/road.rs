@@ -1037,7 +1037,7 @@ impl<'a> Game<'a> {
             let veh_len = self.get_road_veh_length(u);
             /* Verify length hasn't changed. */
             if same_length && veh_len != u32::from(u.gcache().cached_veh_length()) {
-                service!(self.vs.length_changed)(u);
+                crate::vehicle::vehicle_length_changed(self.vs, u);
             }
 
             let (u_cache, v_cache) = (u.gcache(), v.v.gcache());

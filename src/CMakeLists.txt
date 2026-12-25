@@ -188,9 +188,7 @@ add_files(
     fontcache.h
     framerate_gui.cpp
     framerate_type.h
-    gamelog.cpp
     gamelog.h
-    gamelog_internal.h
     genworld.cpp
     genworld.h
     genworld_gui.cpp

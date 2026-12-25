@@ -6,7 +6,8 @@ a small generated map with two AI companies, one of which built a station, a New
 with parameters and a Game Script. A dedicated server of each build loads a save,
 pauses, and is aborted while it idles. Both `crash*.json.log` files must then hold
 the same bytes, but for the values that name the build or the moment. The parts of
-the log about this host are only compared between the two builds.
+the log about this host are only compared between the two builds. The emergency saves
+hold the same game log, and a game that loaded one leaves no log when it crashes.
 """
 
 import ctypes
@@ -19,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-from . import admin_protocol, companies, core
+from . import admin_protocol, companies, core, savegame
 from .network_protocol import Peer, StepExpired, clean_up
 from .newgrf_loading import grf, info
 
@@ -251,8 +252,8 @@ class Host:
     env: dict[str, str]
 
 
-def crash(binary: Path, save: Path, folder: Path, host: Host) -> str:
-    """The crash log of a server that is aborted while the loaded game is paused."""
+def abort_loaded(binary: Path, save: Path, folder: Path, host: Host) -> int:
+    """The exit code of a server that is aborted while the loaded game is paused."""
     settings: Settings = {
         "network": {
             "participate_survey": "no",
@@ -278,11 +279,42 @@ def crash(binary: Path, save: Path, folder: Path, host: Host) -> str:
         left = clean_up(peers)
     if left:
         raise StepExpired("cleanup: " + "; ".join(left))
-    logs = list(folder.glob("crash*.json.log"))
+    return code
+
+
+def crash(binary: Path, save: Path, folder: Path, host: Host) -> tuple[str, Path]:
+    """The crash log and the emergency save of the server."""
+    code = abort_loaded(binary, save, folder, host)
+    logs, saves = list(folder.glob("crash*.json.log")), list(folder.glob("crash*.sav"))
     # HandleCrash leaves with 2 after it wrote everything.
-    if code != 2 or len(logs) != 1:
-        raise RuntimeError(f"{folder.name}: exit {code} with {len(logs)} crash logs")
-    return logs[0].read_text()
+    if code != 2 or len(logs) != 1 or len(saves) != 1:
+        raise RuntimeError(
+            f"{folder.name}: exit {code} with {len(logs)} crash logs, {len(saves)} saves"
+        )
+    return logs[0].read_text(), saves[0]
+
+
+def compare_emergencies(name: str, saves: dict[str, Path]) -> None:
+    """Both emergency saves end their game log with the emergency, and hold equal logs."""
+    for role, save in saves.items():
+        rows = core.rows(save, "GLOG")
+        last = rows[max(rows)]
+        if last["at"] != 6 or last.get("action[0]/ct") != 10:
+            raise RuntimeError(f"{role} emergency save of {name} ends its log: {last}")
+    glogs = [core.read_save(saves[role])["GLOG"] for role in core.ROLES]
+    stats = core.empty_stats()
+    if found := list(savegame.compare_chunk("GLOG", glogs[0], glogs[1], stats)):
+        raise RuntimeError(f"the emergency saves of {name} differ: {found}")
+
+
+def crash_again(binary: Path, save: Path, folder: Path, host: Host) -> None:
+    """A game that loaded an emergency save writes nothing when it crashes."""
+    code = abort_loaded(binary, save, folder, host)
+    # HandleCrash leaves with 3 before it makes a log.
+    if written := sorted(path.name for path in folder.glob("crash*")):
+        raise RuntimeError(f"{folder.name} crashed again and wrote {written}")
+    if code != 3:
+        raise RuntimeError(f"{folder.name} crashed again with exit {code}")
 
 
 def prepare(
@@ -303,11 +335,19 @@ def prepare(
     made = make_input(binaries["reference"], builds["reference"], folder, timeout, env)
     host = Host(admin_protocol.free_ports()[0], timeout, env)
     for name, save in ((SCRIPTS, made), (VEHICLES, committed)):
-        logs: dict[str, str] = {
+        crashed = {
             role: crash(binaries[role], save, folder / name / role, host)
             for role in core.ROLES
         }
+        logs: dict[str, str] = {role: log for role, (log, _) in crashed.items()}
         compare(name, logs)
+        emergencies: dict[str, Path] = {
+            role: emergency for role, (_, emergency) in crashed.items()
+        }
+        compare_emergencies(name, emergencies)
+        for role, emergency in emergencies.items():
+            again = folder / name / f"{role}-again"
+            crash_again(binaries[role], emergency, again, host)
         core.findings(result)[f"crash_log_{name}_lines"] = len(
             masked(logs["reference"])
         )

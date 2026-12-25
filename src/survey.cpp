@@ -329,6 +329,16 @@ void SurveyGameScript(JsonRef survey)
 }
 
 /**
+ * Writes the gamelog data to the buffer.
+ *
+ * @param survey The JSON object.
+ */
+void SurveyGamelog(JsonRef survey)
+{
+	openttd_rust_survey_gamelog(survey.Get());
+}
+
+/**
  * Convert compiled libraries information to JSON.
  *
  * @param survey The JSON object.

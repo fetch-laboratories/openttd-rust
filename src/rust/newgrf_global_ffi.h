@@ -7,7 +7,6 @@ struct GRFFile;
 enum GameMode : uint8_t;
 #include "cargo_label_ffi.h"
 struct OpenTTDGlobalVariableServices {
-	uint32_t (*openttd_newgrf_version)() noexcept OPENTTD_SERVICE_DEFAULT(openttd_newgrf_version);
 	const OpenTTDSharedServices *shared;
 };
 const OpenTTDGlobalVariableServices &GetRustGlobalVariableServices() noexcept;

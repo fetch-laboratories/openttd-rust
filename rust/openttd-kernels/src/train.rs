@@ -995,7 +995,7 @@ impl Game<'_> {
             } else {
                 /* Verify length hasn't changed. */
                 if veh_len != u.cached_veh_length() {
-                    (self.vs.length_changed)(u.vehicle());
+                    crate::vehicle::vehicle_length_changed(self.vs, u.vehicle());
                 }
             }
 

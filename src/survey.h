@@ -20,6 +20,7 @@ void SurveyGameSession(JsonRef survey);
 void SurveyConfiguration(JsonRef survey);
 void SurveyFont(JsonRef survey);
 void SurveyGameScript(JsonRef survey);
+void SurveyGamelog(JsonRef survey);
 void SurveyGrfs(JsonRef survey);
 void SurveyLibraries(JsonRef survey);
 void SurveyPlugins(JsonRef survey);
