@@ -53,7 +53,6 @@ add_files(
 add_files(
     aircraft.h
     aircraft_cmd.cpp
-    aircraft_cmd.h
     aircraft_gui.cpp
     airport.cpp
     airport.h
@@ -296,7 +295,6 @@ add_files(
     newgrf_airport.h
     newgrf_airporttiles.cpp
     newgrf_airporttiles.h
-    newgrf_animation_base.h
     newgrf_animation_type.h
     newgrf_badge.cpp
     newgrf_badge.h
@@ -531,7 +529,6 @@ add_files(
     textfile_gui.cpp
     textfile_gui.h
     textfile_type.h
-    tgp.h
     thread.h
     tile_cmd.h
     tile_map.cpp

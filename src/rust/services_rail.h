@@ -22,7 +22,6 @@
 #include "../depot_map.h"
 #include "../tunnelbridge.h"
 #include "../pbs.h"
-#include "../pathfinder/follow_track.hpp"
 
 inline OpenTTDSignalContext GetRustSignalContext() noexcept
 {
