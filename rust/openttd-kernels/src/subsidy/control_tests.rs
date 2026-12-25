@@ -158,6 +158,7 @@ struct World {
     _cargoes: TestCargoRegistry,
     _map: TestMap,
 }
+#[cfg(test)] // tools/code-standards-inventory.py reads this file without its parent.
 impl World {
     #[expect(unsafe_code, reason = "sets the test station's catchment")]
     fn new() -> Self {
