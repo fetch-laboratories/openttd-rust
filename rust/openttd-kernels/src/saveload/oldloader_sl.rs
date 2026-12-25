@@ -1,21 +1,17 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! The map parts of `oldloader_sl.cpp`: reading the old map arrays, the `TTDPatch` flags kept in
-//! them, and converting the TTD and TTO map arrays; with `LoadOldOrder`,
-//! `LoadOldCustomString`, `LoadOldTown`, `LoadOldDepot`, `LoadOldStation`, `LoadOldIndustry`, `LoadOldCompany`,
-//! `LoadOldSubsidy`, `LoadTTDPatchExtraChunks`, `LoadOldVehicle`, `FixOldVehicles`, `FixTTOCompanies`, `FixTTDDepots`, `FixOldTowns`, `RemapTown` and the engine procedures.
+//! `oldloader_sl.cpp`: the procedures that read each part of an old savegame, the `TTDPatch` flags
+//! kept in the map, and the conversions of the loaded game. `main_chunk`, which names the
+//! procedures in the order of the file, and `LoadTTDMain` and `LoadTTOMain`, which run them and
+//! the conversions, are in [`main_chunk`].
 //!
 //! The engines are read into the staging of `engine_sl` or, for TTO, into [`OLD_ENGINES`],
 //! from which `FixTTOEngines` fills the staging. No address of a staged engine is kept across
 //! a call that can append to the staging.
 //!
-//! A town's, depot's, station's, company's or vehicle's record is live from its allocation on, and its fields are read and written in
-//! place between the reads of the file.
+//! A town's, depot's, station's, company's or vehicle's record is live from its allocation on,
+//! and its fields are read and written in place between the reads of the file.
 //!
-//! The map, order, custom string, engine, town, depot, station, company, vehicle and extra chunk procedures stand in the native
-//! `main_chunk` as their own exports. `LoadTTDMain` and `LoadTTOMain`, which are still native,
-//! call `FixTTDMapArray`, `FixTTDDepots`, `FixTTOMapArray`, `FixTTOEngines`, `FixOldTowns`, `FixOldVehicles` and
-//! `FixTTOCompanies` through
-//! their exports where the original calls them. Each body reads and writes the map through
+//! Each body reads and writes the map through
 //! one `map_func::World`. The old loader allocates the map before the first part only for TTO,
 //! through `Map::Allocate` in `LoadOldMapPart1`, before that body builds its `World`; nothing
 //! else these bodies call allocates the map or yields the game-state mutex. The calls out are

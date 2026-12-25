@@ -40,7 +40,6 @@ use crate::industrytype::NativeVec;
 use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_storage::PersistentStorageRef;
 use crate::override_manager::{industile_mngr, industry_mngr};
-use crate::services_assert::native_assert;
 use crate::tile_type::TileIndex;
 use crate::timer_game_economy::EconomyDate;
 use std::ffi::c_void;
@@ -829,10 +828,8 @@ impl RustChunkHandler for IndyChunkHandler {
             if version_before(SaveLoadVersion::SLV_161) && !version_before(SaveLoadVersion::SLV_76)
             {
                 /* Store the old persistent storage. The GRFID will be added later. */
-                let storage = shared_services(services).sprite_groups().storage();
-                native_assert!(PersistentStorageRef::can_allocate_item(storage));
                 let psa = PersistentStorageRef::new(
-                    storage,
+                    shared_services(services),
                     0,
                     GrfSpecFeature::GSF_INVALID,
                     TileIndex::from_base(0),
@@ -840,7 +837,7 @@ impl RustChunkHandler for IndyChunkHandler {
                 // SAFETY: The module's contract: the industry being loaded, and one copy
                 // of the staged array.
                 unsafe {
-                    (*i).psa = psa.shell();
+                    (*i).psa = psa.as_ptr();
                     psa.set_first_values(*OLD_IND_PERSISTENT_STORAGE.get());
                 }
             }

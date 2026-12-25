@@ -29,7 +29,7 @@ use crate::table::strings::{STR_ERROR_BRIBE_FAILED, STR_ERROR_STATUE_NO_SUITABLE
 use crate::test_kit::{
     FAKE_COMMAND_COSTS, FakeCost, RecordedCost, TestCompanies, TestStations, leak,
 };
-use crate::test_tables::{self as tables, noop0, noop1, unreachable1};
+use crate::test_tables::{self as tables, noop0, noop1};
 use crate::window_func::testing::{self as windows, Effect};
 use std::cell::Cell;
 use std::ptr;
@@ -172,7 +172,6 @@ impl Fixture {
             s.station_commands = station_commands;
             s.utf8_length = utf8_length;
             s.road_commands = super::commands::fixture::road_commands;
-            s.sprite_groups = super::commands::fixture::sprite_groups;
             s.screen_dirty = noop0;
         });
         let shared: &'static Services = leak(*map.shared());
@@ -239,7 +238,7 @@ impl Fixture {
             shared,
             towns: growth,
         });
-        let base = deletion_commands(shared, noop0, unreachable1);
+        let base = deletion_commands(shared, noop0);
         // SAFETY: The deletion fixture's leaked tables; each copy ends here.
         let founding = unsafe { &*base.founding };
         let founding: &'static FoundingServices = leak(FoundingServices {

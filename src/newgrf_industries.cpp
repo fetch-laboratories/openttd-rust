@@ -50,7 +50,7 @@
 
 /* virtual */ void IndustriesScopeResolver::StorePSA(uint pos, int32_t value)
 {
-	openttd_rust_storage_industry(&GetRustStorageServices(), &this->context, pos, value);
+	openttd_rust_storage_industry(&GetRustSharedServices(), &this->context, pos, value);
 }
 
 /**

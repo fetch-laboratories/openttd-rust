@@ -15,7 +15,7 @@ use crate::newgrf_spritegroup::{
     DeterministicSpriteGroupAdjust, DeterministicSpriteGroupAdjustOperation as Operation,
 };
 use crate::newgrf_station::evidence_tests::{Tables, draws, seed};
-use crate::newgrf_storage::evidence_tests::fixture as storage;
+use crate::newgrf_storage::evidence_tests::fixture::TestStorages;
 use crate::station_type::AirportAnimationTriggers;
 use crate::test_kit::{TestStations, leak};
 use crate::tilearea::TileArea;
@@ -52,8 +52,8 @@ fn the_built_trigger_reaches_the_airport_through_the_parent_scope() {
     extern "C" fn no_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         panic!("no assertion fails");
     }
-    // The storages' stand-in pool is one for the process.
     crate::services_assert::isolate_test!(isolate_test_check, no_assertion);
+    let _storages = TestStorages::new();
     let id = StationID::from_base(3);
     let tile = TileIndex::from_base(650);
     let (station_pool, st) = TestStations::one(id, |st| {
@@ -78,10 +78,7 @@ fn the_built_trigger_reaches_the_airport_through_the_parent_scope() {
         ..*map.shared()
     });
     let _specs = Specs::install();
-    let services = leak(Services {
-        storage: &raw const storage::STORAGE.0,
-        ..Services::with_shared(shared)
-    });
+    let services = leak(Services::with_shared(shared));
     use_airports(services);
     let _installed = Installed(exchange(services));
 
@@ -130,11 +127,9 @@ fn the_built_trigger_reaches_the_airport_through_the_parent_scope() {
     ));
     assert_eq!(draws(), 1);
     assert_eq!(map.with_world(|world| world.get_animation_frame(tile)), 3);
-    let psa = storage::array_of(Airport::psa(st));
     // SAFETY: The storage that the first store created.
-    let stored = (11..16)
-        .map(|at| unsafe { crate::newgrf_storage::openttd_rust_storage256_get(psa, at) })
-        .collect::<Vec<_>>();
+    let psa = unsafe { PersistentStorageRef::of(Airport::psa(st)) }.expect("the storage");
+    let stored = (11..16).map(|at| psa.get_value(at)).collect::<Vec<_>>();
     assert_eq!(stored, [1, 1, 0x0501_0100, 0, 0xFF23]);
     crate::animated_tile::delete_animated_tile(tile, true);
 }

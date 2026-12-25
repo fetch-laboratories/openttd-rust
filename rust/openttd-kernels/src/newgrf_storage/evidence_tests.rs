@@ -4,16 +4,9 @@
 //!
 //! Expectations are read from `PersistentStorageArray::StoreValue`, `ClearChanges`,
 //! `BasePersistentStorageArray::SwitchMode` and `TemporaryStorageArray` of the pinned
-//! original. The shells below stand in for the C++ objects that own the arrays; the
-//! arrays hold the base members.
+//! original.
+use self::fixture::TestStorages;
 use super::*;
-
-/// The base members a test gives an array.
-struct Shell {
-    grfid: u32,
-    feature: u8,
-    tile: TileIndex,
-}
 
 /// The discard messages `SwitchMode` wrote since the last call.
 fn discarded() -> Vec<String> {
@@ -25,61 +18,36 @@ fn discarded() -> Vec<String> {
         })
         .collect()
 }
-fn message(shell: &Shell) -> String {
+fn message(storage: PersistentStorageRef) -> String {
     format!(
         "warning: discarding persistent storage changes: Feature {}, GrfID {:08X}, Tile {}",
-        shell.feature,
-        shell.grfid.swap_bytes(),
-        shell.tile.base()
+        storage.feature().to_underlying(),
+        storage.grfid().swap_bytes(),
+        storage.tile().base()
     )
 }
 
-/// `PersistentStorageArray<int32_t, 256>` and its old 16-entry form across the six mode
-/// switches: changes outside the game loop and command scope, and inside test mode, are
-/// backed up once, registered once and rolled back at the next switch, which writes one
-/// `Debug(desync, 2)` line for each changed array in its shell's address order; changes
-/// inside the game loop or a command stay. A save-time `ClearChanges` rolls back but
-/// leaves the array registered; deletion unregisters it. A failed `SwitchMode`
-/// precondition is asserted through the native policy and the switch goes on.
+/// `PersistentStorageArray<int32_t, 256>` across the six mode switches: changes outside the game
+/// loop and command scope, and inside test mode, are backed up once, registered once and rolled
+/// back at the next switch, which writes one `Debug(desync, 2)` line for each changed storage in
+/// its address order; changes inside the game loop or a command stay. A save-time `ClearChanges`
+/// rolls back but leaves the storage registered. A failed `SwitchMode` precondition is asserted
+/// through the native policy and the switch goes on.
 #[test]
-#[allow(
-    unsafe_code,
-    reason = "the arrays' exports over the test's live shells"
-)]
 fn store_rollback_and_ownership_policy() {
     crate::services_assert::isolate_test!(isolate_test_record);
     discarded();
-    // Two shells in one allocation, so their address order is known. The old array keeps
-    // the base members' defaults.
-    let shells = [
-        Shell {
-            grfid: 0x1234_5678,
-            feature: 10,
-            tile: TileIndex::from_base(7),
-        },
-        Shell {
-            grfid: 0,
-            feature: 0xFF,
-            tile: TileIndex::INVALID_TILE,
-        },
+    let storages = TestStorages::new();
+    let mut both = [
+        storages.add(0x1234_5678, GrfSpecFeature::GSF_INDUSTRIES, 7),
+        storages.add(0, GrfSpecFeature::GSF_INVALID, u32::MAX),
     ];
-    let shell = |index: usize| (&raw const shells[index]).cast_mut();
-    let first = openttd_rust_storage256_new(
-        shell(0).cast(),
-        shells[0].grfid,
-        shells[0].feature,
-        shells[0].tile.base(),
+    both.sort_by_key(|storage| storage.as_ptr());
+    let [first, second] = both;
+    let (store, get) = (
+        |pos, value| first.store_value(pos, value),
+        |pos| first.get_value(pos),
     );
-    let old = openttd_rust_storage16_new(shell(1).cast());
-    // SAFETY: both arrays live until their deletion below.
-    let (store, get, store16, get16) = unsafe {
-        (
-            |pos, value| openttd_rust_storage256_store(first, pos, value),
-            |pos| openttd_rust_storage256_get(first, pos),
-            |pos, value| openttd_rust_storage16_store(old, pos, value),
-            |pos| openttd_rust_storage16_get(old, pos),
-        )
-    };
     switch_mode(PersistentStorageMode::PSM_LEAVE_GAMELOOP, true);
     assert_eq!(discarded(), [] as [String; 0]);
 
@@ -90,15 +58,14 @@ fn store_rollback_and_ownership_policy() {
     assert_eq!(discarded(), [] as [String; 0]);
     store(15, -8);
     store(15, -9);
-    store16(15, 4);
-    store16(16, 5);
+    second.store_value(15, 4);
     assert_eq!(
-        (get(15), get(256), get(u32::MAX), get16(15), get16(16)),
-        (-9, 0, 0, 4, 0)
+        (get(15), get(256), get(u32::MAX), second.get_value(15)),
+        (-9, 0, 0, 4)
     );
     switch_mode(PersistentStorageMode::PSM_ENTER_GAMELOOP, false);
-    assert_eq!(discarded(), [message(&shells[0]), message(&shells[1])]);
-    assert_eq!((get(15), get16(15)), (0, 0));
+    assert_eq!(discarded(), [message(first), message(second)]);
+    assert_eq!((get(15), second.get_value(15)), (0, 0));
 
     // Inside the game loop and a command: persistent, with nothing registered.
     store(255, i32::MIN);
@@ -112,25 +79,18 @@ fn store_rollback_and_ownership_policy() {
     store(255, 8);
     assert_eq!(get(255), 8);
     switch_mode(PersistentStorageMode::PSM_LEAVE_TESTMODE, false);
-    assert_eq!(discarded(), [message(&shells[0])]);
+    assert_eq!(discarded(), [message(first)]);
     assert_eq!((get(255), get(1)), (i32::MIN, i32::MAX));
     switch_mode(PersistentStorageMode::PSM_LEAVE_GAMELOOP, false);
 
     // The saver's `ClearChanges` rolls back and keeps the array in the set.
     store(1, -3);
-    // SAFETY: the array is live.
-    unsafe { PersistentStorageRef::of_live(first) }.clear_changes();
+    first.clear_changes();
     assert_eq!(get(1), i32::MAX);
     switch_mode(PersistentStorageMode::PSM_LEAVE_GAMELOOP, true);
-    assert_eq!(discarded(), [message(&shells[0])]);
+    assert_eq!(discarded(), [message(first)]);
     assert_eq!(get(1), i32::MAX);
 
-    // A deleted array leaves the set.
-    store16(0, 1);
-    // SAFETY: the array is not used again.
-    unsafe { openttd_rust_storage16_delete(old) };
-    switch_mode(PersistentStorageMode::PSM_LEAVE_GAMELOOP, true);
-    assert_eq!(discarded(), [] as [String; 0]);
     assert_eq!(crate::services_assert::failure_count(), 0);
 
     // `assert(ignore_prev_mode || command)` fails outside a command; the flag is still written.
@@ -141,8 +101,36 @@ fn store_rollback_and_ownership_policy() {
     switch_mode(PersistentStorageMode::PSM_LEAVE_COMMAND, false);
     assert_eq!(discarded(), [] as [String; 0]);
     assert_eq!((get(2), crate::services_assert::failure_count()), (3, 1));
-    // SAFETY: the array is not used again.
-    unsafe { openttd_rust_storage256_delete(first) };
+}
+
+/// `~BasePersistentStorageArray` takes a changed storage out of the set, where it is deleted and
+/// where the pool is cleaned: the next switch writes no line and visits none. The next storage
+/// takes the freed slot, and deleting null does nothing.
+#[test]
+fn a_destroyed_storage_leaves_the_set_of_changed_ones() {
+    let storages = TestStorages::new();
+    switch_mode(PersistentStorageMode::PSM_LEAVE_GAMELOOP, true);
+    discarded();
+    let add = |grfid| storages.add(grfid, GrfSpecFeature::GSF_AIRPORTS, 1);
+    let (deleted, kept) = (add(1), add(2));
+    deleted.store_value(0, 1);
+    kept.store_value(0, 1);
+    delete_storage(deleted.as_ptr());
+    delete_storage(std::ptr::null_mut());
+    let expected = message(kept);
+    switch_mode(PersistentStorageMode::PSM_LEAVE_GAMELOOP, true);
+    assert_eq!(discarded(), [expected]);
+
+    add(3).store_value(0, 1);
+    let members = [
+        (3, GrfSpecFeature::GSF_AIRPORTS, 1),
+        (2, GrfSpecFeature::GSF_AIRPORTS, 1),
+    ];
+    assert_eq!(storages.members(), members);
+    kept.store_value(0, 1);
+    STORAGE_POOL.clean();
+    switch_mode(PersistentStorageMode::PSM_LEAVE_GAMELOOP, true);
+    assert_eq!(discarded(), [] as [String; 0]);
 }
 
 /// `TemporaryStorageArray`: a value reads back until the next `ClearChanges`, and after
@@ -171,59 +159,62 @@ fn temporary_storage_key_wraps() {
     assert_eq!(temporary.get_value(0x10F), 0);
 }
 
-/// Stand-in `PersistentStorage` shells for the tests of the `StorePSA` bodies, which
-/// create storages through the storage table and store them in their shells.
+/// The production pool in a test.
 pub(crate) mod fixture {
-    use super::{PersistentStorage, PersistentStorageArray, Services, openttd_rust_storage256_new};
+    use super::{PersistentStorageRef, STORAGE_POOL};
+    use crate::newgrf::GrfSpecFeature;
     use crate::tile_type::TileIndex;
-    use std::sync::Mutex;
 
-    /// The members of each storage `new` created, in a process each test of the bodies
-    /// has to itself.
-    static CREATED: Mutex<Vec<(u32, u8, u32)>> = Mutex::new(Vec::new());
-    extern "C" fn can_allocate_item() -> u8 {
-        1
+    /// The production pool's storages, which are deleted when this is dropped.
+    pub(crate) struct TestStorages(());
+
+    impl TestStorages {
+        /// The production pool, which holds no storage.
+        pub(crate) fn new() -> Self {
+            assert_eq!(STORAGE_POOL.num_items(), 0);
+            Self(())
+        }
+
+        /// A new storage in the lowest free slot.
+        #[expect(
+            clippy::unused_self,
+            reason = "a storage is added only while the pool is the test's"
+        )]
+        pub(crate) fn add(
+            &self,
+            grfid: u32,
+            feature: GrfSpecFeature,
+            tile: u32,
+        ) -> PersistentStorageRef {
+            PersistentStorageRef::new(
+                &crate::test_tables::SHARED,
+                grfid,
+                feature,
+                TileIndex::from_base(tile),
+            )
+        }
+
+        /// The `grfid`, `feature` and `tile` of each storage, in slot order.
+        #[expect(unsafe_code, reason = "reads the pool's live storages")]
+        #[expect(
+            clippy::unused_self,
+            reason = "the pool is read only while it is the test's"
+        )]
+        pub(crate) fn members(&self) -> Vec<(u32, GrfSpecFeature, u32)> {
+            STORAGE_POOL
+                .iter()
+                .map(|storage| {
+                    // SAFETY: A live item, which nothing changes for the reads.
+                    let storage = unsafe { PersistentStorageRef::of_live(storage) };
+                    (storage.grfid(), storage.feature(), storage.tile().base())
+                })
+                .collect()
+        }
     }
-    extern "C" fn new_storage(
-        grfid: u32,
-        feature: u8,
-        tile: u32,
-    ) -> *mut super::PersistentStorageRecord {
-        CREATED.lock().unwrap().push((grfid, feature, tile));
-        storage(grfid, feature, TileIndex::from_base(tile)).cast()
-    }
-    /// The storage table over the stand-in shells, which has no pool.
-    pub(crate) struct Table(pub(crate) Services);
-    // SAFETY: the table's pool pointer is null; its leaves are thread-safe.
-    #[expect(unsafe_code, reason = "a table whose only pointer is null")]
-    unsafe impl Sync for Table {}
-    /// The storage table over the stand-in shells.
-    pub(crate) static STORAGE: Table = Table(Services {
-        can_allocate_item,
-        new_storage,
-        ..Services::TEST_TABLE
-    });
-    /// A storage with these members, which lives for the process, as its record.
-    pub(crate) fn storage(
-        grfid: u32,
-        feature: u8,
-        tile: TileIndex,
-    ) -> *mut PersistentStorageArray<256> {
-        let shell = Box::leak(Box::new(PersistentStorage {
-            index: super::PersistentStorageID::from_base(0),
-            record: std::ptr::null_mut(),
-        }));
-        shell.record = openttd_rust_storage256_new(&raw mut *shell, grfid, feature, tile.base());
-        shell.record
-    }
-    /// The members of each storage the table's `new` created since the last call.
-    pub(crate) fn created() -> Vec<(u32, u8, u32)> {
-        std::mem::take(&mut *CREATED.lock().unwrap())
-    }
-    /// The record of a storage this fixture made, from its shell.
-    #[expect(unsafe_code, reason = "a load of a live stand-in shell")]
-    pub(crate) fn array_of(shell: *mut PersistentStorage) -> *mut PersistentStorageArray<256> {
-        // SAFETY: every shell this fixture hands out is leaked.
-        unsafe { (*shell).record }
+
+    impl Drop for TestStorages {
+        fn drop(&mut self) {
+            STORAGE_POOL.clean();
+        }
     }
 }

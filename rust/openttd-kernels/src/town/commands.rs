@@ -1251,13 +1251,11 @@ pub(super) unsafe fn town_destruct(s: &CommandServices, t: *mut Town) {
         }
     }
     // Clear the persistent storage list.
-    // SAFETY: The live town; each load ends before the storage's deletion, and the table's
-    // storages are process-lifetime tables.
+    // SAFETY: The live town; each load ends before the storage's deletion.
     unsafe {
-        let delete_storage = (*c.shared).sprite_groups().storage().delete_storage;
         let (list, count) = crate::industrytype::NativeVec::raw_parts(&raw const (*t).psa_list);
         for index in 0..count {
-            delete_storage(*list.add(index));
+            crate::newgrf_storage::delete_storage(*list.add(index));
         }
         (*t).psa_list.clear();
     }
@@ -1328,13 +1326,6 @@ pub(super) mod fixture {
     thread_local! {
         static ROAD: Cell<*const crate::road_cmd::RoadCommandServices> =
             const { Cell::new(ptr::null()) };
-        static GROUPS: Cell<*const crate::newgrf_spritegroup::Services> =
-            const { Cell::new(ptr::null()) };
-    }
-    /// The sprite-group table of the last [`deletion_commands`], over its storage table.
-    pub(in crate::town) extern "C" fn sprite_groups() -> *const crate::newgrf_spritegroup::Services
-    {
-        GROUPS.get()
     }
     /// The road command table of the last [`deletion_commands`].
     pub(in crate::town) extern "C" fn road_commands() -> *const crate::road_cmd::RoadCommandServices
@@ -1342,24 +1333,15 @@ pub(super) mod fixture {
         ROAD.get()
     }
 
-    /// The town command table over the map of `shared`, with `PostDestructor`'s first call and
-    /// `delete` of a storage.
+    /// The town command table over the map of `shared`, with `PostDestructor`'s first call.
     /// Every table is leaked.
     pub(in crate::town) fn deletion_commands(
         shared: &Services,
         directory_rebuild: extern "C" fn(),
-        delete_storage: extern "C" fn(*mut crate::newgrf_storage::PersistentStorage),
     ) -> &'static CommandServices {
-        GROUPS.set(leak(crate::newgrf_spritegroup::TEST_TABLE.with_storage(
-            leak(crate::newgrf_storage::Services {
-                delete_storage,
-                ..crate::newgrf_storage::Services::TEST_TABLE
-            }),
-        )));
         let shared = leak(Services {
             road_commands,
             screen_dirty: tables::noop0,
-            sprite_groups,
             ..*shared
         });
         let growth = leak(tables::TOWN_LEAVES);

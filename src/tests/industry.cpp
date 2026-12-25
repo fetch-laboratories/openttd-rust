@@ -60,21 +60,11 @@ TEST_CASE("Industry - native generation handoff retains named cancellation")
 	CHECK(aborted);
 }
 
-#include "../newgrf_storage.h"
-TEST_CASE("NewGRF storage canonical aliases", "[industry][storage]")
+TEST_CASE("NewGRF sprite group records", "[industry]")
 {
-	OldPersistentStorage legacy;
-	CHECK(legacy.storage.data() == openttd_rust_storage16_data(legacy.rust_storage));
 	ABI_LAYOUT_CHECK;
 #include "abi-layout-storage.inc"
 #include "abi-layout-spritegroup.inc"
-	legacy.storage[15] = -7;
-	CHECK(legacy.GetValue(15) == -7);
-	CHECK(legacy.GetValue(16) == 0);
-	legacy.StoreValue(15, 4);
-	CHECK(legacy.GetValue(15) == 4);
-	BasePersistentStorageArray::SwitchMode(PSM_LEAVE_GAMELOOP, true);
-	CHECK(legacy.GetValue(15) == -7);
 }
 
 TEST_CASE("Industry - specification price widths and saturation")
