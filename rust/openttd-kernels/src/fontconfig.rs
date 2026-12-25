@@ -60,8 +60,17 @@ struct FcFontSet {
 const _: [(); 1] =
     [(); (offset_of!(FcFontSet, nfont) == 0 && offset_of!(FcFontSet, fonts) == 8) as usize];
 
-#[expect(unsafe_code, reason = "the Fontconfig library's C functions")]
-unsafe extern "C" {
+/// The library's functions.
+macro_rules! fontconfig_functions {
+    ($($functions:tt)*) => {
+        #[expect(unsafe_code, reason = "the Fontconfig library's C functions")]
+        unsafe extern "C" {
+            $($functions)*
+        }
+    };
+}
+
+fontconfig_functions! {
     fn FcConfigDestroy(config: *mut c_void);
     fn FcConfigReference(config: *mut c_void) -> *mut c_void;
     fn FcConfigSubstitute(config: *mut c_void, p: *mut c_void, kind: c_int) -> c_int;

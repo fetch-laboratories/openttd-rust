@@ -171,8 +171,17 @@ const _: [(); 1] = [(); (size_of::<BitmapSize>() == 32
     && offset_of!(FaceRec, size) == 160
     && offset_of!(TtHeader, lowest_rec_ppem) == 82) as usize];
 
-#[expect(unsafe_code, reason = "the FreeType library's C functions")]
-unsafe extern "C" {
+/// The library's functions.
+macro_rules! freetype_functions {
+    ($($functions:tt)*) => {
+        #[expect(unsafe_code, reason = "the FreeType library's C functions")]
+        unsafe extern "C" {
+            $($functions)*
+        }
+    };
+}
+
+freetype_functions! {
     fn FT_Done_Face(face: *mut FaceRec) -> c_int;
     fn FT_Get_Char_Index(face: *mut FaceRec, charcode: c_ulong) -> c_uint;
     fn FT_Get_Sfnt_Table(face: *mut FaceRec, tag: c_uint) -> *const c_void;

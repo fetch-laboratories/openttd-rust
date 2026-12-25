@@ -170,28 +170,26 @@ pub(crate) enum UpperFont {
 impl UpperFont {
     /// What `ClearFontCache` does besides the glyphs: font scaling might have changed, determine
     /// font size anew if it was automatically selected.
-    #[cfg_attr(
-        not(feature = "freetype"),
-        expect(unused_variables, reason = "a native font knows its own size")
-    )]
     fn clear(self, fs: FontSize, metrics: &mut FontMetrics) {
         match self {
             #[cfg(feature = "freetype")]
             Self::FreeType(font) => font.set_font_size(fs, metrics),
-            Self::Native(font) => (native().clear_font)(font, metrics),
+            Self::Native(font) => {
+                // A native font knows its own size.
+                let _ = fs;
+                (native().clear_font)(font, metrics);
+            }
         }
     }
 
     /// `InternalGetGlyph`, with the font's `ascender`.
-    #[cfg_attr(
-        not(feature = "freetype"),
-        expect(unused_variables, reason = "a native font knows its own size")
-    )]
     fn internal_get_glyph(self, fs: FontSize, ascender: i32, key: GlyphID, aa: bool) -> GlyphEntry {
         match self {
             #[cfg(feature = "freetype")]
             Self::FreeType(font) => font.internal_get_glyph(fs, ascender, key, aa),
             Self::Native(font) => {
+                // A native font knows its own size and ascender.
+                let _ = (fs, ascender);
                 let mut width = 0;
                 let data = (native().render_glyph)(font, key, aa, &raw mut width);
                 GlyphEntry {
@@ -203,15 +201,15 @@ impl UpperFont {
     }
 
     /// `MapCharToGlyph`.
-    #[cfg_attr(
-        not(feature = "freetype"),
-        expect(unused_variables, reason = "a native font knows its own size")
-    )]
     fn map_char_to_glyph(self, fs: FontSize, key: u32, allow_fallback: bool) -> GlyphID {
         match self {
             #[cfg(feature = "freetype")]
             Self::FreeType(font) => font.map_char_to_glyph(fs, key, allow_fallback),
-            Self::Native(font) => (native().map_char_to_glyph)(font, key, allow_fallback),
+            Self::Native(font) => {
+                // A native font knows its own size.
+                let _ = fs;
+                (native().map_char_to_glyph)(font, key, allow_fallback)
+            }
         }
     }
 
