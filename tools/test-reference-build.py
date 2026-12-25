@@ -231,6 +231,55 @@ class SharedLockTests(unittest.TestCase):
         self.assertEqual(self.built, ["exclusive"])
 
 
+class CheckoutTests(unittest.TestCase):
+    """What each run asks of the reference checkout before it starts."""
+
+    def test_a_checkout_that_is_there_needs_the_lock_only_shared(self) -> None:
+        for exists in (True, False):
+            with (
+                self.subTest(exists=exists),
+                tempfile.TemporaryDirectory() as directory,
+                patch.object(migration, "REFERENCE", Path(directory) / "openttd"),
+                patch.object(migration, "reference_lock") as lock,
+                patch.object(migration, "ensure_reference", side_effect=RuntimeError),
+                patch.object(migration, "sanitizer_exec"),
+                patch("sys.argv", ["migration.py", "build"]),
+                self.assertRaises(RuntimeError),
+            ):
+                if exists:
+                    migration.REFERENCE.mkdir()
+                migration.main()
+            lock.assert_called_once_with(shared=exists)
+
+    def test_the_checkout_is_checked_without_a_write(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            def git(*arguments: str) -> str:
+                identity = ("-c", "user.name=t", "-c", "user.email=t@t")
+                command = ["git", *identity, *arguments]
+                return subprocess.check_output(command, cwd=root, text=True).strip()
+
+            git("init", "-q")
+            (root / "a.cpp").write_text("a\n")
+            git("add", "-A")
+            git("commit", "-qm", "x")
+            # A new time for the same text is what makes `git status` write.
+            os.utime(root / "a.cpp", (1, 1))
+            index = root / ".git/index"
+            before = index.read_bytes()
+            commit = {"commit": git("rev-parse", "HEAD")}
+            with (
+                patch.object(migration, "REFERENCE", root),
+                patch.object(migration, "BASELINE", commit),
+            ):
+                migration.ensure_reference()
+                self.assertEqual(index.read_bytes(), before)
+                (root / "b.cpp").write_text("")
+                with self.assertRaisesRegex(RuntimeError, "has changes"):
+                    migration.ensure_reference()
+
+
 class StaleReferenceTests(unittest.TestCase):
     def test_what_a_build_would_do_beyond_ninja_is_a_reason_too(self) -> None:
         build = Path(self.enterContext(tempfile.TemporaryDirectory()))
