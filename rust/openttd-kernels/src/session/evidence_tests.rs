@@ -223,7 +223,6 @@ extern "C" fn save_failed(_: *mut super::Frame) -> crate::saveload::SaveOrLoadRe
     *SAVING.lock().unwrap() = true;
     crate::saveload::SaveOrLoadResult::SL_ERROR
 }
-extern "C" fn social(_: crate::openttd::GameMode) {}
 const WORLD: crate::genworld::WorldServices = crate::genworld::WorldServices {
     reset_windows: nothing,
     dedicated: not_dedicated,
@@ -242,12 +241,19 @@ fn failed_switch_loads_and_saves_show_the_save_load_error() {
     use crate::news_func::testing::take;
     use crate::openttd::{GameMode, SwitchMode};
     let settings: &'static _ = Box::leak(Box::new(crate::settings_type::SettingAddresses::NULL));
-    let shared: &'static _ = Box::leak(Box::new(crate::services::Services {
-        settings,
-        ..crate::test_tables::SHARED
-    }));
+    // The social plugins are told the size of the map after each switch.
+    let map = crate::map_func::fixture::TestMap::new(6, 6).with_shared(|s| s.settings = settings);
+    let shared = crate::test_kit::leak(*map.shared());
+    let company = crate::test_kit::leak(crate::company::Services {
+        finance: crate::test_kit::leak(crate::company::FinanceServices {
+            networking: not_dedicated,
+            ..crate::test_tables::FINANCE
+        }),
+        ..crate::test_tables::COMPANY
+    });
     let services = Services {
         shared,
+        company,
         world,
         autosave_frequency: nothing_bool,
         reset_session_stats: nothing,
@@ -257,7 +263,6 @@ fn failed_switch_loads_and_saves_show_the_save_load_error() {
         failed: no_exception,
         get_save_load_error_type: error_type,
         get_save_load_error_message: error_message,
-        social_mode: social,
         ..crate::test_tables::SESSION
     };
     let saved_mode = super::game_mode();

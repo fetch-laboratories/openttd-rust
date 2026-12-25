@@ -278,9 +278,7 @@ impl Actions {
                     .safe_load_restore(mode);
                 }
                 Resume::JoiningSocial => {
-                    (session
-                        .expect("continuation binds session services")
-                        .joining_social)();
+                    crate::social_integration::event_joining_multiplayer();
                 }
                 Resume::SwitchLoad(mode) => {
                     crate::session::Session::new(

@@ -20,7 +20,6 @@
 #include "../rust/object_resolver_table.h"
 #include "../rust/session_ffi.h"
 #include "../rust/snow_line_ffi.h"
-#include "../rust/town_data_table.h"
 #include "../rust/world_generation_ffi.h"
 #include "../rust/vehicle_maintenance_ffi.h"
 #include "../rust/vehicle_scheduler_table.h"
@@ -72,6 +71,7 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(landscape) \
 	X(genworld) \
 	X(session) \
+	X(social_integration) \
 	X(object_cmd) \
 	X(oldloader) \
 	X(subsidy) \

@@ -33,7 +33,7 @@
 //!   `HouseAnimationBase`.
 //! - `spatial`: simulation town kd-tree index (`GameState<Kdtree<TownID>>`).
 //!
-//! Drawing, the town signs, packed house tile fields, and language/file/JSON I/O remain native
+//! Drawing, the town signs, packed house tile fields, and language I/O remain native
 //! behind `Leaves`. Every entry is serialized by the game-state mutex; `Slots` views end before
 //! any vector resize, the `OnceCell` cache inside `Engine<'_>` is entry-local, and commands and
 //! `NewGRF` callbacks run directly only after all borrows of a record end.

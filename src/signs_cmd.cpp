@@ -20,6 +20,7 @@
 #include "signs_cmd.h"
 #include "rust/command_cost_services.h"
 #include "rust/services_ffi.h"
+#include "rust/string_services.h"
 
 #include "abi-table-signs.h"
 #include "table/strings.h"
@@ -41,8 +42,6 @@ const OpenTTDSignServices &GetRustSignServices() noexcept
 	return services;
 }
 
-static OpenTTDByteSpan RustSpan(const std::string &text) noexcept { return {reinterpret_cast<const uint8_t *>(text.data()), text.size()}; }
-
 /**
  * Place a sign at the given coordinates. Ownership of sign has
  * no effect whatsoever except for the colour the sign gets for easy recognition,
@@ -55,7 +54,7 @@ static OpenTTDByteSpan RustSpan(const std::string &text) noexcept { return {rein
 std::tuple<CommandCost, SignID> CmdPlaceSign(DoCommandFlags flags, TileIndex tile, const std::string &text)
 {
 	CommandCost cost;
-	SignID id{openttd_rust_sign_place(&GetRustSignServices(), RustCommandCost(&cost), flags.base(), tile.base(), RustSpan(text))};
+	SignID id{openttd_rust_sign_place(&GetRustSignServices(), RustCommandCost(&cost), flags.base(), tile.base(), RustByteSpan(text))};
 	return { std::move(cost), id };
 }
 
@@ -71,7 +70,7 @@ std::tuple<CommandCost, SignID> CmdPlaceSign(DoCommandFlags flags, TileIndex til
 CommandCost CmdRenameSign(DoCommandFlags flags, SignID sign_id, const std::string &text)
 {
 	CommandCost cost;
-	openttd_rust_sign_rename(&GetRustSignServices(), RustCommandCost(&cost), flags.base(), sign_id.base(), RustSpan(text));
+	openttd_rust_sign_rename(&GetRustSignServices(), RustCommandCost(&cost), flags.base(), sign_id.base(), RustByteSpan(text));
 	return cost;
 }
 

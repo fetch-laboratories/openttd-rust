@@ -34,20 +34,10 @@ class JsonError : public std::runtime_error {
 	using std::runtime_error::runtime_error;
 };
 
-inline OpenTTDByteSpan RustJsonSpan(std::string_view text)
-{
-	return {reinterpret_cast<const uint8_t *>(text.data()), text.size()};
-}
-
-inline std::string_view RustJsonText(OpenTTDByteSpan span)
-{
-	return {reinterpret_cast<const char *>(span.data), span.size};
-}
-
 /** Throw an error whose \a message ends with the type of \a value. */
 [[noreturn]] inline void ThrowJsonTypeError(const OpenTTDRustJson *value, std::string message)
 {
-	message += RustJsonText(openttd_rust_json_type_name(value));
+	message += RustByteSpanView(openttd_rust_json_type_name(value));
 	throw JsonError(message);
 }
 
@@ -61,8 +51,8 @@ public:
 	/** The member \a key of an object that has it. */
 	JsonView operator[](std::string_view key) const
 	{
-		const OpenTTDRustJson *member = openttd_rust_json_find(this->value, RustJsonSpan(key));
-		if (member == nullptr && RustJsonText(openttd_rust_json_type_name(this->value)) != "object") ThrowJsonTypeError(this->value, "[json.exception.type_error.305] cannot use operator[] with a string argument with ");
+		const OpenTTDRustJson *member = openttd_rust_json_find(this->value, RustByteSpan(key));
+		if (member == nullptr && RustByteSpanView(openttd_rust_json_type_name(this->value)) != "object") ThrowJsonTypeError(this->value, "[json.exception.type_error.305] cannot use operator[] with a string argument with ");
 		assert(member != nullptr);
 		return JsonView{member};
 	}
@@ -78,7 +68,7 @@ public:
 	{
 		OpenTTDByteSpan string = openttd_rust_json_string(this->value);
 		if (string.data == nullptr) ThrowJsonTypeError(this->value, "[json.exception.type_error.302] type must be string, but is ");
-		return std::string{RustJsonText(string)};
+		return std::string{RustByteSpanView(string)};
 	}
 };
 
@@ -101,7 +91,7 @@ public:
 	/** The member \a key, made if it is absent; a null value becomes an object. */
 	JsonRef operator[](std::string_view key) const
 	{
-		OpenTTDRustJson *member = openttd_rust_json_member(this->value, RustJsonSpan(key));
+		OpenTTDRustJson *member = openttd_rust_json_member(this->value, RustByteSpan(key));
 		if (member == nullptr) ThrowJsonTypeError(this->value, "[json.exception.type_error.305] cannot use operator[] with a string argument with ");
 		return JsonRef{member};
 	}
@@ -117,7 +107,7 @@ public:
 	/** Make this an empty array. */
 	void SetArray() const { openttd_rust_json_set_array(this->value); }
 
-	void operator=(std::string_view string) const { openttd_rust_json_set_string(this->value, RustJsonSpan(string)); }
+	void operator=(std::string_view string) const { openttd_rust_json_set_string(this->value, RustByteSpan(string)); }
 	void operator=(const std::string &string) const { *this = std::string_view{string}; }
 	void operator=(const char *string) const { *this = std::string_view{string}; }
 
