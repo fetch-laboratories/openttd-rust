@@ -281,9 +281,10 @@ jobs:
 
     # The two steps after this one test how CMake and Cargo configure, build and link for
     # this target, three minutes of a paid runner in all (#1452). A merge that changes none
-    # of that skips them. The build above compiles the same generators and reads every
+    # of that skips the generators-only build and what is tested on it; the checks of the
+    # game built above always run. That build compiles the same generators and reads every
     # folder's source list, and Linux builds the generators alone each time. The platform
-    # run after every tenth merge names no merge, so it runs both, as any doubt does.
+    # run after every tenth merge names no merge, so it tests everything, as any doubt does.
     - name: Decide whether the build rules changed
       id: build-rules
       if: ${{ !inputs.cache-only }}
@@ -295,6 +296,8 @@ jobs:
         if [ -n "$MERGE" ] && paths=$(git diff --name-only --no-renames HEAD^1 HEAD) && [ -n "$paths" ]; then
           rules='^(src/)?CMakeLists\.txt$|\.cmake(\.in)?$|^cmake/|(^|/)Cargo\.(toml|lock)$|(^|/)build\.rs$|^\.cargo/'
           rules="$rules|^rust-toolchain|^rust/openttd-(core|strgen)/|^src/(strgen|settingsgen)/|^vcpkg|^\.github/"
+          # A generators-only configure and its test read these source lists too.
+          rules="$rules|^src/(script|script/api|table/settings)/CMakeLists\.txt$"
           rules="$rules|^tools/(check-rust-platform|migration|generate-abi)\.py$|^\""
           grep -qE "$rules" <<< "$paths" || changed=false
         fi
@@ -316,13 +319,13 @@ jobs:
         cmake --build .local/build-tools-windows --target tools --parallel 4 -- -d keeprsp
 
     - name: Validate refusals and actual archive freshness
-      if: ${{ !inputs.cache-only && steps.build-rules.outputs.changed != 'false' }}
+      if: ${{ !inputs.cache-only }}
       shell: bash
       env:
         VCPKG_BINARY_SOURCES: clear
       run: |
         export PATH="$(dirname "$(command -v cl.exe)"):$PATH"
-        python tools/check-rust-platform.py --target "$RUST_TARGET" --build build --tools .local/build-tools-windows --output .local/windows-evidence
+        python tools/check-rust-platform.py --target "$RUST_TARGET" --build build --output .local/windows-evidence ${{ steps.build-rules.outputs.changed != 'false' && '--tools .local/build-tools-windows' || '' }}
 
     - uses: actions/download-artifact@v4
       if: inputs.semantic-subset

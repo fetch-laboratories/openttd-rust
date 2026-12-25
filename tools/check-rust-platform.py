@@ -331,17 +331,26 @@ def redirected_console(out: Path, build: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", required=True)
-    for name in ("--build", "--tools", "--output"):
+    for name in ("--build", "--output"):
         parser.add_argument(name, type=Path, required=True)
+    parser.add_argument(
+        "--tools",
+        type=Path,
+        help="a generators-only build; without it only the game's build is checked",
+    )
     args = parser.parse_args()
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=True)
     windows = args.target.endswith("-windows-msvc")
-    tools = args.tools.resolve()
     check_build(out, "game", args.build.resolve(), args.target, windows)
-    configuration = check_build(out, "tools", tools, args.target, windows)
     if windows:
         redirected_console(out, args.build.resolve())
+    if args.tools is None:
+        print(f"Native Rust game build check passed for {args.target}")
+        return
+    tools = args.tools.resolve()
+    configuration = check_build(out, "tools", tools, args.target, windows)
+    if windows:
         refusals(out, configuration)
     freshness(out, tools, configuration)
     fresh_generators(out, tools, ".exe" if windows else "")

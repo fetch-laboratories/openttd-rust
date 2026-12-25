@@ -837,6 +837,9 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
                 (["docs/ci.md", "tools/ci.py", "src/core/CMakeLists.txt"], "false"),
                 (["src/town_cmd.cpp", "cmake/Rust.cmake"], "true"),
                 (["src/CMakeLists.txt"], "true"),
+                (["src/script/CMakeLists.txt"], "true"),
+                (["src/script/api/CMakeLists.txt"], "true"),
+                (["src/table/settings/CMakeLists.txt"], "true"),
                 (["rust/openttd-kernels/Cargo.toml"], "true"),
                 (["rust/openttd-kernels/build.rs"], "true"),
                 (["rust/openttd-strgen/src/lib.rs"], "true"),
@@ -858,17 +861,21 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
             git("mv", "cmake/Rust.cmake", "notes.txt")
             git("commit", "--quiet", "-m", "rename")
             self.assertEqual(changed(), "true")
-        for name in (
-            "Fresh Rust native generators",
-            "Validate refusals and actual archive freshness",
-        ):
-            for value, expected in (("false", False), ("true", True), ("", True)):
-                found = evaluate(
-                    steps[name]["if"],
-                    inputs={"cache-only": False},
-                    steps={"build-rules": {"outputs": {"changed": value}}},
-                )
-                self.assertEqual(bool(found), expected, (name, value))
+        generators = steps["Fresh Rust native generators"]
+        check = steps["Validate refusals and actual archive freshness"]
+        for value, expected in (("false", False), ("true", True), ("", True)):
+            contexts: dict[str, Any] = {
+                "inputs": {"cache-only": False},
+                "steps": {"build-rules": {"outputs": {"changed": value}}},
+            }
+            self.assertEqual(
+                bool(evaluate(generators["if"], **contexts)), expected, value
+            )
+            # The game's own checks run either way, without the generators' build.
+            self.assertTrue(evaluate(check["if"], **contexts), value)
+            command = cast(str, evaluate(check["run"], interpolate=True, **contexts))
+            self.assertIn("--build build ", command)
+            self.assertEqual("--tools .local/build-tools-windows" in command, expected)
 
     def test_every_build_and_quick_job_has_a_limit(self) -> None:
         """A hung job otherwise holds its runner for GitHub's six hours."""
