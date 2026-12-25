@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal, NotRequired
 
 from . import core, generated
-from .console_adapter import console_adapter, prepared_console
+from .console_adapter import console_adapter
 from .core import ROOT, branch_witnesses
 
 
@@ -52,28 +52,18 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
     )
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if "objects" not in scenario:
         return scenario
-    folder = out / scenario["name"] / "input"
+    folder = job.out / scenario["name"] / "input"
     source, _ = core.normalize(Path(scenario["save"]), folder / "normalized")
     scenario = {**scenario, "save": str(source)}
-    executables = prepared_console("objects", adapter, binaries, builds, folder, env)
+    executables = job.prepared_console("objects", adapter, folder)
     if scenario["objects"] == "gaps":
         for kind in ("valid", "header", "partial", "excess", "fixed", "riff"):
             logs: dict[str, list[str]] = {}
             probe: Scenario = {**scenario, "console": ["objects_scenario anit-" + kind]}
-            runs = core.capture_pair(
-                probe, executables, builds, folder, timeout, env, "anit-" + kind
-            )
+            runs = job.capture_pair(probe, executables, folder, "anit-" + kind)
             for role, run in runs.items():
                 logs[role] = [x for x in run["log"] if x.startswith("OBJECT ")]
                 if (
@@ -96,14 +86,7 @@ def prepare(
         console = [f'objects_scenario commands "{saves[role]}"', "unpause"]
         return {**scenario, "console": console}
 
-    runs = core.capture_pair(
-        commands,
-        executables,
-        builds,
-        folder,
-        timeout,
-        env,
-    )
+    runs = job.capture_pair(commands, executables, folder)
     for role, capture in runs.items():
         if (
             capture["exit"]

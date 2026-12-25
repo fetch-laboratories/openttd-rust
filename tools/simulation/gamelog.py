@@ -320,13 +320,7 @@ def scenarios(soak: bool) -> list[Scenario]:
     ]
 
 
-def check_streams(
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    folder: Path,
-    timeout: int,
-    env: dict[str, str],
-) -> dict[str, str]:
+def check_streams(job: core.Job, folder: Path) -> dict[str, str]:
     """`openttd -q` of every stream: both games give the expected outcome and output."""
     observed = {}
     folder.mkdir(parents=True, exist_ok=True)
@@ -335,7 +329,9 @@ def check_streams(
         path.write_bytes(b"OTTN" + struct.pack(">HH", version, 0) + glog + bytes(4))
         found = {
             role: load_errors.load_check(
-                load_errors.Game(binaries[role], builds[role], timeout, env),
+                load_errors.Game(
+                    job.binaries[role], job.builds[role], job.timeout, job.env
+                ),
                 path,
                 folder / role / name,
             )
@@ -348,22 +344,14 @@ def check_streams(
     return observed
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
-    folder = out / scenario["name"] / "input"
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
+    folder = job.out / scenario["name"] / "input"
     if scenario["name"] == LEGACY:
         source = legacy_saves.by_name()["legacy-title-194"]
         data = legacy_saves.materialize(source, folder).read_bytes()
     else:
         core.findings(result)["gamelog_streams"] = check_streams(
-            binaries, builds, folder / "streams", timeout, env
+            job, folder / "streams"
         )
         committed = core.ROOT / "migration/saves/padhattan-ridge-2000.sav"
         data = savegame.uncompressed(committed.read_bytes())

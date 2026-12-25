@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any, NotRequired
 
 from . import core
-from .console_adapter import console_adapter, prepared_console
+from .console_adapter import console_adapter
 
 ADAPTER = core.ROOT / "tools/simulation/signals-console.cpp"
 
@@ -105,25 +105,17 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
     )
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if "signals" not in scenario:
         return scenario
 
     from .core import normalize
 
-    folder = out / scenario["name"] / "input"
+    folder = job.out / scenario["name"] / "input"
     source, record = normalize(Path(scenario["save"]), folder / "normalized")
     core.findings(result)["signals_input"] = record
-    executables = prepared_console("signals", adapter, binaries, builds, folder, env)
-    if binaries["reference"] == binaries["candidate"]:
+    executables = job.prepared_console("signals", adapter, folder)
+    if job.binaries["reference"] == job.binaries["candidate"]:
         # Reuse the identical reference adapter in --self. Distinct output paths
         # would incorrectly make the core expect Rust-only branch witnesses.
         executables["candidate"] = executables["reference"]

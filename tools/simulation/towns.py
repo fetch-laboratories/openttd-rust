@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Any, Literal, NotRequired, TypedDict, cast
 
 from . import core
-from .console_adapter import prepared_console
 from .core import (
     ROOT,
     SNAPSHOT_TICKS,
@@ -96,23 +95,11 @@ TOWN_SEEDS = (
 
 
 def prepare_town_names(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
+    scenario: Scenario, job: core.Job
 ) -> tuple[Scenario, dict[str, Any]]:
     """Patch only CITY name type/parts in a reference-produced input fixture."""
     setup = {k: v for k, v in scenario.items() if k not in ("town_style", "console")}
-    run = run_game(
-        cast(Scenario, setup),
-        binaries["reference"],
-        builds["reference"],
-        out / scenario["name"] / "prepare",
-        timeout,
-        env,
-    )
+    run = job.reference(cast(Scenario, setup), job.out / scenario["name"] / "prepare")
     if run["exit"] != 0 or not run["snapshots"]:
         raise RuntimeError("town-name preparation failed")
     fixture = run["snapshots"][-1]
@@ -194,24 +181,12 @@ def town_growth_rows(chunks: core.Chunks) -> dict[int, core.Row]:
 
 
 def prepare_growth(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
+    scenario: Scenario, job: core.Job
 ) -> tuple[Scenario, dict[str, Any]]:
     """Patch only growth inputs in an unchanged-reference-produced modern save."""
     setup = {k: v for k, v in scenario.items() if k != "town_growth"}
     setup["ticks"] = 2 * SNAPSHOT_TICKS + TICKS_PER_DAY
-    run = run_game(
-        cast(Scenario, setup),
-        binaries["reference"],
-        builds["reference"],
-        out / scenario["name"] / "prepare",
-        timeout,
-        env,
-    )
+    run = job.reference(cast(Scenario, setup), job.out / scenario["name"] / "prepare")
     if run["exit"] != 0 or not run["snapshots"]:
         raise RuntimeError("town-growth preparation failed")
     fixture = run["snapshots"][-1]
@@ -607,17 +582,11 @@ def house_definition_fixtures(folder: Path) -> None:
 
 
 def prepare_house_definitions(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
+    scenario: Scenario, job: core.Job, result: core.Result
 ) -> Scenario:
-    folder = out / scenario["name"] / "input"
+    folder = job.out / scenario["name"] / "input"
     house_definition_fixtures(folder / "grfs")
-    executables = prepared_console("towns", adapter, binaries, builds, folder, env)
+    executables = job.prepared_console("towns", adapter, folder)
     scenario = {
         **scenario,
         "executables": executables,
@@ -634,14 +603,7 @@ def prepare_house_definitions(
             "ticks": 1,
         }
 
-    runs = core.capture_pair(
-        capture_scenario,
-        executables,
-        builds,
-        folder,
-        timeout,
-        env,
-    )
+    runs = job.capture_pair(capture_scenario, executables, folder)
     for role, run in runs.items():
         if (
             run["exit"]
@@ -695,20 +657,12 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
 
 
 def prepare_founding(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
+    scenario: Scenario, job: core.Job, result: core.Result
 ) -> Scenario:
     if scenario["town_founding"] == "definitions":
-        return prepare_house_definitions(
-            scenario, binaries, builds, out, timeout, env, result
-        )
-    folder = out / scenario["name"] / "input"
-    executables = prepared_console("towns", adapter, binaries, builds, folder, env)
+        return prepare_house_definitions(scenario, job, result)
+    folder = job.out / scenario["name"] / "input"
+    executables = job.prepared_console("towns", adapter, folder)
     scenario = {**scenario, "executables": executables}
     if scenario["town_founding"] == "data" and not scenario["town_data_reload"]:
         return {**scenario, "console": ["towns_scenario data", "unpause"]}
@@ -717,14 +671,8 @@ def prepare_founding(
 
         save = folder / "reference" / "town-data.sav"
         setup: Scenario = {**scenario, "console": [f'towns_scenario data "{save}"']}
-        run = run_game(
-            setup,
-            executables["reference"],
-            builds["reference"],
-            folder / "capture",
-            timeout,
-            env,
-            False,
+        run = job.reference(
+            setup, folder / "capture", desync=False, executable=executables["reference"]
         )
         if run["exit"] or not save.is_file():
             raise RuntimeError("town data reload capture failed")
@@ -756,14 +704,7 @@ def prepare_founding(
                 "ticks": 1,
             }
 
-        runs = core.capture_pair(
-            capture_scenario,
-            executables,
-            builds,
-            folder,
-            timeout,
-            env,
-        )
+        runs = job.capture_pair(capture_scenario, executables, folder)
         for role, run in runs.items():
             save = saves[role]
             if (
@@ -794,9 +735,7 @@ def prepare_founding(
             raise RuntimeError(
                 "captured storage payloads or native associations differ"
             )
-        storage_load_probes(
-            scenario, executables, builds, folder, saves["reference"], timeout, env
-        )
+        storage_load_probes(scenario, executables, job, folder, saves["reference"])
         save, core.findings(result)["storage_reload_input"] = normalize(
             saves["reference"], folder / "normalized"
         )
@@ -815,14 +754,8 @@ def prepare_founding(
             "console": [f'towns_scenario authority "{save}"', "unpause"],
             "ticks": 1,
         }
-        run = run_game(
-            setup,
-            executables["reference"],
-            builds["reference"],
-            folder / "capture",
-            timeout,
-            env,
-            False,
+        run = job.reference(
+            setup, folder / "capture", desync=False, executable=executables["reference"]
         )
         if (
             run["exit"]
@@ -852,14 +785,11 @@ def prepare_founding(
                 "console": [f'towns_scenario houses recession "{save}"'],
                 "ticks": 1,
             }
-            run = run_game(
+            run = job.reference(
                 setup,
-                executables["reference"],
-                builds["reference"],
                 folder / "capture",
-                timeout,
-                env,
-                False,
+                desync=False,
+                executable=executables["reference"],
             )
             if (
                 run["exit"]
@@ -890,14 +820,8 @@ def prepare_founding(
         "console": [f'towns_scenario commands "{save}"', "unpause"],
         "ticks": 1,
     }
-    run = run_game(
-        setup,
-        executables["reference"],
-        builds["reference"],
-        folder / "capture",
-        timeout,
-        env,
-        False,
+    run = job.reference(
+        setup, folder / "capture", desync=False, executable=executables["reference"]
     )
     if run["exit"] or not save.is_file() or "TOWN lifetime true true" not in run["log"]:
         raise RuntimeError("town command reload capture failed")
@@ -915,11 +839,9 @@ def prepare_founding(
 def storage_load_probes(
     scenario: Scenario,
     executables: dict[str, Path],
-    builds: dict[str, Path],
+    job: core.Job,
     folder: Path,
     capture: Path,
-    timeout: int,
-    env: dict[str, str],
 ) -> None:
     """Real PSAC header failure, incremental partial publication and 16-word import."""
     from .core import gamma
@@ -955,10 +877,10 @@ def storage_load_probes(
             run = run_game(
                 probe,
                 executable,
-                builds[role],
+                job.builds[role],
                 folder / f"{role}-{case}",
-                timeout,
-                env,
+                job.timeout,
+                job.env,
                 False,
             )
             if run["exit"] or f"STORAGE load {case} true" not in run["log"]:
@@ -1193,24 +1115,14 @@ def scenarios(soak: bool) -> list[Scenario]:
     )
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if "town_founding" in scenario:
-        return prepare_founding(scenario, binaries, builds, out, timeout, env, result)
+        return prepare_founding(scenario, job, result)
     if "town_growth" in scenario:
-        scenario, core.findings(result)["reload_input"] = prepare_growth(
-            scenario, binaries, builds, out, timeout, env
-        )
+        scenario, core.findings(result)["reload_input"] = prepare_growth(scenario, job)
     if scenario.get("town_seeds"):
         scenario, core.findings(result)["town_name_input"] = prepare_town_names(
-            scenario, binaries, builds, out, timeout, env
+            scenario, job
         )
     return scenario
 

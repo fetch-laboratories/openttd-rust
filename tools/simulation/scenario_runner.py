@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from .console_settings import setting_line
-from .game import prepare_scenario, run_game
+from .game import Job, prepare_scenario, run_game
 from .instructions import Profiling
 from .models import (
     CANDIDATE_BOTH,
@@ -107,9 +107,8 @@ def run_scenario(
 
     try:
         if not prepared:
-            scenario = prepare_scenario(
-                scenario, binaries, builds, out, timeout, env, result
-            )
+            job = Job(binaries, builds, out, timeout, env)
+            scenario = prepare_scenario(scenario, job, result)
         result["requested_ticks"] = scenario["ticks"]
         # Only a distinct candidate counts branches, or the candidate role of a
         # reference stop's second pass; timed runs keep counters off.

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, NamedTuple, NotRequired
 
 from . import core
-from .console_adapter import console_adapter, prepared_console
+from .console_adapter import console_adapter
 
 AI_FOLDER = "command-scenario-ai"
 FAMILIES = ("rail", "road", "station", "order", "vehicle", "terraform")
@@ -237,22 +237,12 @@ def install(scenario: Scenario, run_dir: Path) -> None:
     )
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if "command_lifecycle" in scenario:
-        folder = out / scenario["name"] / "input"
+        folder = job.out / scenario["name"] / "input"
         source, _ = core.normalize(Path(scenario["save"]), folder / "normalized")
         scenario = {**scenario, "save": str(source)}
-        executables = prepared_console(
-            "commands", adapter, binaries, builds, folder, env
-        )
+        executables = job.prepared_console("commands", adapter, folder)
         if scenario["command_lifecycle"] == "control":
             return {
                 **scenario,
@@ -265,14 +255,7 @@ def prepare(
             console = [f'command_scenario probe "{saves[role]}"', "unpause"]
             return {**scenario, "console": console}
 
-        runs = core.capture_pair(
-            probe,
-            executables,
-            builds,
-            folder,
-            timeout,
-            env,
-        )
+        runs = job.capture_pair(probe, executables, folder)
         observations = {}
         for role, run in runs.items():
             observations[role] = lifecycle_observations(run["log"])
@@ -291,7 +274,7 @@ def prepare(
         }
     if not uses_ai(scenario):
         return scenario
-    folder = out / scenario["name"] / "input"
+    folder = job.out / scenario["name"] / "input"
     if scenario["kind"] == "generate":
         setup: Scenario = {
             **scenario,
@@ -299,15 +282,7 @@ def prepare(
             "ticks": 1,
             "console": ["start_ai MigrationCommands", "unpause"],
         }
-        run = core.run_game(
-            setup,
-            binaries["reference"],
-            builds["reference"],
-            folder / "generate",
-            timeout,
-            env,
-            False,
-        )
+        run = job.reference(setup, folder / "generate", desync=False)
         if run["exit"] or not run["snapshots"]:
             raise RuntimeError("command map generation did not produce a save")
         source = run["snapshots"][-1]

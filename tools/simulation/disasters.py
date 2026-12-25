@@ -14,7 +14,6 @@ from .core import (
     patch,
     read_save,
     rows,
-    run_game,
     save_moment,
 )
 
@@ -113,32 +112,18 @@ def calendar(year: int) -> int:
     return year * 365 + (year - 1) // 4 - (year - 1) // 100 + (year - 1) // 400 + 1
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if "disasters" not in scenario:
         return scenario
-    folder = out / scenario["name"] / "input"
+    folder = job.out / scenario["name"] / "input"
     folder.mkdir(parents=True, exist_ok=True)
 
     def run(label: str, setup: Mapping[str, Any], ticks: int) -> Path:
-        cache = out / "disaster-fixtures" / label
+        cache = job.out / "disaster-fixtures" / label
         fixture = cache / "save/autosave/exit.sav"
         if not fixture.exists():
-            trial = run_game(
-                cast(Scenario, {**setup, "ticks": ticks}),
-                binaries["reference"],
-                builds["reference"],
-                cache,
-                timeout,
-                env,
-                False,
+            trial = job.reference(
+                cast(Scenario, {**setup, "ticks": ticks}), cache, desync=False
             )
             if trial["exit"] or not fixture.exists():
                 raise RuntimeError(f"disaster preparation {label} failed")
@@ -182,7 +167,7 @@ def prepare(
                 {"kind": "save", "save": str(ROOT / "regression/stationlist/test.sav")},
                 1,
             )
-            script = out / "disaster-fixtures/script.sav"
+            script = job.out / "disaster-fixtures/script.sav"
             patch(initial, script, {}, "observer")
             setup: Scenario = {
                 **scenario,

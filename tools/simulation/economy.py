@@ -87,28 +87,13 @@ def active_monitors(
         path.write_bytes(data)
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if "economy" not in scenario:
         return scenario
     setup: Scenario = {**scenario, "ticks": 8 * SNAPSHOT_TICKS}
     if scenario["economy"] == "stockpile":
         setup["console"] = DISTRIBUTIONS["manual"]
-    run = run_game(
-        setup,
-        binaries["reference"],
-        builds["reference"],
-        out / scenario["name"] / "prepare",
-        timeout,
-        env,
-    )
+    run = job.reference(setup, job.out / scenario["name"] / "prepare")
     candidates = [p for p in run["snapshots"] if read_save(p)["CAPY"]["elements"]]
 
     def witness(path: Path) -> bool:
@@ -136,20 +121,13 @@ def prepare(
             c for c in scenario["console"] if "linkgraph.recalc_time " not in c
         ]
         drain["console"] = ["setting linkgraph.recalc_time 9000", *drain["console"]]
-        drained = run_game(
-            drain,
-            binaries["reference"],
-            builds["reference"],
-            out / scenario["name"] / "drain",
-            timeout,
-            env,
-        )
+        drained = job.reference(drain, job.out / scenario["name"] / "drain")
 
         def future_jobs(path: Path) -> list[tuple[int, core.Buffer]] | bool:
             chunks = read_save(path)
             date = core.save_moment(path)[0]
             return chunks["CAPY"]["elements"] and all(
-                job["join_date"] > date for job in rows(chunks, "LGRJ").values()
+                link["join_date"] > date for link in rows(chunks, "LGRJ").values()
             )
 
         fixture = next((p for p in drained["snapshots"] if future_jobs(p)), None)
@@ -194,8 +172,8 @@ def prepare(
         # Reloaded overdue link jobs can consume the null driver's entire short
         # unload window while waiting for worker threads. Move their input join
         # dates together, retaining relative order, beyond this checkpoint.
-        for index, job in rows(original, "LGRJ").items():
-            patch("LGRJ", index, "join_date", job["join_date"] + 32)
+        for index, link in rows(original, "LGRJ").items():
+            patch("LGRJ", index, "join_date", link["join_date"] + 32)
         front = pending(original)
         prefix = "roadveh[0]/common[0]/"
         # Stop other transport vehicles, make this real staged unload immediate,
@@ -227,18 +205,12 @@ def prepare(
         "patches": patches,
     }
     if scenario["economy"] == "stockpile":
-        from .console_adapter import prepared_console
         from .engines import adapter
 
         scenario = {
             **scenario,
-            "executables": prepared_console(
-                "engines",
-                adapter,
-                binaries,
-                builds,
-                normalized.parent / "monitors",
-                env,
+            "executables": job.prepared_console(
+                "engines", adapter, normalized.parent / "monitors"
             ),
         }
     return {**scenario, "save": str(normalized)}

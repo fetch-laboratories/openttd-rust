@@ -12,7 +12,6 @@ from .core import (
     TICKS_PER_DAY,
     decode_element,
     read_save,
-    run_game,
 )
 
 
@@ -55,26 +54,12 @@ def tree_coverage(path: Path) -> dict[str, Any]:
     }
 
 
-def prepare_trees(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-) -> tuple[Scenario, dict[str, Any]]:
+def prepare_trees(scenario: Scenario, job: core.Job) -> tuple[Scenario, dict[str, Any]]:
     setup = cast(
         Scenario,
         {k: v for k, v in scenario.items() if k not in ("trees", "console")},
     )
-    run = run_game(
-        setup,
-        binaries["reference"],
-        builds["reference"],
-        out / scenario["name"] / "prepare",
-        timeout,
-        env,
-    )
+    run = job.reference(setup, job.out / scenario["name"] / "prepare")
     if run["exit"] != 0 or not run["snapshots"]:
         raise RuntimeError("tree input preparation failed")
     fixture = run["snapshots"][-1]
@@ -303,19 +288,9 @@ def scenarios(soak: bool) -> list[Scenario]:
     return scenarios
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if scenario.get("trees") in ("growth", "commands"):
-        scenario, core.findings(result)["tree_input"] = prepare_trees(
-            scenario, binaries, builds, out, timeout, env
-        )
+        scenario, core.findings(result)["tree_input"] = prepare_trees(scenario, job)
     return scenario
 
 

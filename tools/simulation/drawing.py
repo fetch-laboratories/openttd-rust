@@ -12,6 +12,7 @@ import hashlib
 from pathlib import Path
 from typing import Any
 
+from . import core
 from .core import ROOT, normalize
 
 Scenario = dict[str, Any]
@@ -80,22 +81,16 @@ def file_digest(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: dict[str, Any],
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: dict[str, Any]) -> Scenario:
     """Load a save without GLOG history, which would make only the candidate append
     a load-revision event; both roles must draw with identical base graphics."""
     if scenario.get("draw"):
-        sets = [tree_digest(builds[role] / "baseset") for role in builds]
+        sets = [tree_digest(job.builds[role] / "baseset") for role in job.builds]
         if not sets[0] or sets[0] != sets[-1]:
             raise RuntimeError("reference and candidate base graphics differ")
-        save, _ = normalize(Path(scenario["save"]), out / scenario["name"] / "source")
+        save, _ = normalize(
+            Path(scenario["save"]), job.out / scenario["name"] / "source"
+        )
         scenario = dict(scenario, save=str(save))
     return scenario
 

@@ -238,18 +238,10 @@ def game_args(scenario: dict[str, Any]) -> list[str]:
     return ["-d", "script=4"] if uses_ai(scenario) else []
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if scenario.get("script_discovery") != "reload":
         return scenario
-    folder = out / scenario["name"] / "input"
+    folder = job.out / scenario["name"] / "input"
     setup: Scenario = {
         **scenario,
         "kind": "generate",
@@ -258,15 +250,7 @@ def prepare(
         "ticks": RELOAD_INPUT_TICKS,
         "console": ["start_ai Reload ingame=60,fixed=70", "start_ai Gone", "unpause"],
     }
-    run = core.run_game(
-        setup,
-        binaries["reference"],
-        builds["reference"],
-        folder / "generate",
-        timeout,
-        env,
-        False,
-    )
+    run = job.reference(setup, folder / "generate", desync=False)
     if run["exit"] or not run["snapshots"]:
         raise RuntimeError("script discovery reload input did not produce a save")
     normalized, record = core.normalize(run["snapshots"][-1], folder)

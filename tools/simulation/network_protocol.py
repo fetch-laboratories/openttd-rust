@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import TypedDict, cast
 
 from . import core, multiplayer
-from .console_adapter import console_adapter, prepared_console
+from .console_adapter import console_adapter
 from .registry import sanitized
 
 NAME = "network-protocol-loopback"
@@ -747,24 +747,16 @@ def sessions(
     return saves, summaries
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     if not scenario.get("network_protocol"):
         return scenario
-    folder = out / NAME / "input"
+    folder = job.out / NAME / "input"
     source, _ = core.normalize(Path(scenario["save"]), folder / "source")
-    executables = prepared_console(
-        "network_protocol", adapter, binaries, builds, folder, env
-    )
+    executables = job.prepared_console("network_protocol", adapter, folder)
     saves, summaries = sessions(
-        lambda where, role: session(executables, source, where, role, timeout, env),
+        lambda where, role: session(
+            executables, source, where, role, job.timeout, job.env
+        ),
         folder,
         result,
     )

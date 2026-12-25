@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import NotRequired, cast
 
 from . import core, economy
-from .console_adapter import prepared_console
 from .core import ROOT, SNAPSHOT_TICKS, decode_element, read_save
 from .play_saves import DISTRIBUTIONS
 
@@ -116,17 +115,9 @@ def scenarios(soak: bool) -> list[Scenario]:
     return cases
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if "station_commands" in scenario:
-        return prepare_commands(scenario, binaries, builds, out, timeout, env, result)
+        return prepare_commands(scenario, job, result)
     if "station_service" not in scenario:
         return scenario
     original = read_save(Path(scenario["save"]))
@@ -201,8 +192,8 @@ def prepare(
         # pauses cannot consume its null-driver iteration budget. Cargodist and
         # stale-refresh retain their live-flow preparation and job coverage.
         delay = (scenario["ticks"] + core.TICKS_PER_DAY - 1) // core.TICKS_PER_DAY + 32
-        for index, job in core.rows(original, "LGRJ").items():
-            patch("LGRJ", index, "join_date", job["join_date"] + delay)
+        for index, link in core.rows(original, "LGRJ").items():
+            patch("LGRJ", index, "join_date", link["join_date"] + delay)
     if mode.startswith("stale-"):
         date = core.rows(original, "DATE")[0]["economy_date"]
         old = date - 2000
@@ -1521,15 +1512,9 @@ def install(scenario: Scenario, run_dir: Path) -> None:
 
 
 def prepare_commands(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
+    scenario: Scenario, job: core.Job, result: core.Result
 ) -> Scenario:
-    folder = out / scenario["name"] / "input"
+    folder = job.out / scenario["name"] / "input"
     source = Path(scenario["save"])
     read_save(source)
     if scenario["station_commands"].startswith("airport-definitions"):
@@ -1538,8 +1523,8 @@ def prepare_commands(
     if scenario["station_commands"].startswith("definitions"):
         definition_grfs(folder / "grfs")
         scenario = {**scenario, "station_definition_dir": str(folder / "grfs")}
-    executables = prepared_console("stations", adapter, binaries, builds, folder, env)
-    if binaries["candidate"] == binaries["reference"]:
+    executables = job.prepared_console("stations", adapter, folder)
+    if job.binaries["candidate"] == job.binaries["reference"]:
         executables["candidate"] = executables["reference"]
     scenario = {**scenario, "save": str(source), "executables": executables}
     extra = f' "{folder / "grfs"}"' if "station_definition_dir" in scenario else ""
@@ -1557,14 +1542,7 @@ def prepare_commands(
                 ],
             }
 
-        runs = core.capture_pair(
-            capture_scenario,
-            executables,
-            builds,
-            folder,
-            timeout,
-            env,
-        )
+        runs = job.capture_pair(capture_scenario, executables, folder)
         logs = {}
         for role, run in runs.items():
             if (

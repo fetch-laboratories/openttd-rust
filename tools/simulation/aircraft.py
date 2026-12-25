@@ -391,15 +391,7 @@ def check(
     core.findings(result)[f"{mode}_{role}_aircraft"] = witnesses
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     """Reference-built airport layouts and explicitly declared branch inputs."""
     if not scenario.get("aircraft_control"):
         return scenario
@@ -407,7 +399,7 @@ def prepare(
         kind = scenario["aircraft_control"]
         count = 1 if kind in ("removal", "orphan", "crash", "ownerless") else 8
         folder = (
-            out
+            job.out
             / f"aircraft-controller-fixture-{count}{'-oilrig' if kind == 'ownerless' else ''}"
         )
         source = folder / "save/autosave/exit.sav"
@@ -444,15 +436,7 @@ def prepare(
                 setup["settings"]["difficulty"]["quantity_sea_lakes"] = 2
                 setup["settings"]["construction"] = {"raw_industry_construction": 1}
             # A preparation game outside the scenario list: it has no name.
-            trial = run_game(
-                cast(Scenario, setup),
-                binaries["reference"],
-                builds["reference"],
-                folder,
-                timeout,
-                env,
-                False,
-            )
+            trial = job.reference(cast(Scenario, setup), folder, desync=False)
             if trial["exit"] or not any(
                 "AIRCRAFT-CONTROL-END" in line for line in trial["log"]
             ):
@@ -475,7 +459,7 @@ def prepare(
                 )
                 if landing is not None:
                     break
-                trial = run_game(
+                trial = job.reference(
                     cast(
                         Scenario,
                         {
@@ -485,12 +469,8 @@ def prepare(
                             "console": ["unpause"],
                         },
                     ),
-                    binaries["reference"],
-                    builds["reference"],
                     folder / f"landing-{attempt}",
-                    timeout,
-                    env,
-                    False,
+                    desync=False,
                 )
                 if trial["exit"]:
                     raise RuntimeError("reference landing preparation failed")
@@ -510,7 +490,7 @@ def prepare(
                     for row in current.values()
                 ):
                     break
-                trial = run_game(
+                trial = job.reference(
                     cast(
                         Scenario,
                         {
@@ -520,12 +500,8 @@ def prepare(
                             "console": ["unpause"],
                         },
                     ),
-                    binaries["reference"],
-                    builds["reference"],
                     folder / f"airborne-{attempt}",
-                    timeout,
-                    env,
-                    False,
+                    desync=False,
                 )
                 if trial["exit"]:
                     raise RuntimeError("reference airborne removal preparation failed")
@@ -551,7 +527,7 @@ def prepare(
                     if source != cached:
                         shutil.copyfile(source, cached)
                     break
-                trial = run_game(
+                trial = job.reference(
                     cast(
                         Scenario,
                         {
@@ -561,12 +537,8 @@ def prepare(
                             "console": ["unpause"],
                         },
                     ),
-                    binaries["reference"],
-                    builds["reference"],
                     folder / f"breakdown-loading-{attempt}",
-                    timeout,
-                    env,
-                    False,
+                    desync=False,
                 )
                 if trial["exit"]:
                     raise RuntimeError("reference loading preparation failed")
@@ -659,7 +631,7 @@ def prepare(
             # A second reference run produces a live rotor/FTA reload, rather than
             # changing candidate fields or expectations together.
             resumed = folder / "reload"
-            trial = run_game(
+            trial = job.reference(
                 cast(
                     Scenario,
                     {
@@ -669,12 +641,8 @@ def prepare(
                         "console": ["unpause"],
                     },
                 ),
-                binaries["reference"],
-                builds["reference"],
                 resumed,
-                timeout,
-                env,
-                False,
+                desync=False,
             )
             if trial["exit"]:
                 raise RuntimeError("reference live aircraft reload failed")
@@ -688,7 +656,7 @@ def prepare(
                 }
                 if kind == "landing-event":
                     action = {"aircraft_action": "landing-event"}
-        destination = out / scenario["name"] / "input.sav"
+        destination = job.out / scenario["name"] / "input.sav"
         destination.parent.mkdir(parents=True, exist_ok=True)
         record = patch(source, destination, edits)
         if action:

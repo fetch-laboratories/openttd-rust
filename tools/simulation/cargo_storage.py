@@ -33,15 +33,7 @@ def scenarios(soak: bool) -> list[Scenario]:
     ]
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if "cargo_storage" not in scenario:
         return scenario
     mode = scenario["cargo_storage"]

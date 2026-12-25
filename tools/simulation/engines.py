@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import NotRequired, cast
 
 from . import core, economy
-from .console_adapter import console_adapter, prepared_console
+from .console_adapter import console_adapter
 from .core import (
     ROOT,
     branch_witnesses,
@@ -22,10 +22,8 @@ class Scenario(economy.Scenario):
 def runtime_fatal_probes(
     scenario: Scenario,
     executables: dict[str, Path],
-    builds: dict[str, Path],
+    job: core.Job,
     folder: Path,
-    timeout: int,
-    env: dict[str, str],
     result: core.Result,
 ) -> None:
     exits: dict[str, dict[str, int]] = {}
@@ -36,14 +34,8 @@ def runtime_fatal_probes(
             "console": ["engines_scenario " + command],
             "ticks": 1,
         }
-        runs = core.capture_pair(
-            probe,
-            executables,
-            builds,
-            folder,
-            timeout,
-            env,
-            name="runtime-fatal-" + operation,
+        runs = job.capture_pair(
+            probe, executables, folder, name="runtime-fatal-" + operation
         )
         for run in runs.values():
             if (
@@ -147,18 +139,10 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
     )
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if "engines" not in scenario:
         return scenario
-    folder = out / scenario["name"] / "input"
+    folder = job.out / scenario["name"] / "input"
     normalized, record = core.normalize(Path(scenario["save"]), folder / "source")
     core.findings(result)["engines_input"] = record
     scenario = {**scenario, "save": str(normalized)}
@@ -168,17 +152,13 @@ def prepare(
             properties=scenario["engines"].startswith("properties"),
         )
         scenario["engine_loading_dir"] = str((folder / "loading-grfs").resolve())
-    executables = prepared_console("engines", adapter, binaries, builds, folder, env)
+    executables = job.prepared_console("engines", adapter, folder)
     if scenario["engines"] == "types-definitions":
         for executable in executables.values():
             write_type_grfs(executable.parent / "newgrf")
-        return definition_reload(
-            scenario, executables, builds, folder, timeout, env, result
-        )
+        return definition_reload(scenario, executables, job, folder, result)
     if scenario["engines"].startswith(("loading", "properties")):
-        return prepare_loading(
-            scenario, executables, builds, folder, timeout, env, result
-        )
+        return prepare_loading(scenario, executables, job, folder, result)
     if scenario["engines"] != "reload":
         return {
             **scenario,
@@ -194,14 +174,7 @@ def prepare(
             "ticks": 1,
         }
 
-    runs = core.capture_pair(
-        capture,
-        executables,
-        builds,
-        folder,
-        timeout,
-        env,
-    )
+    runs = job.capture_pair(capture, executables, folder)
     captures: dict[str, list[str]] = {}
     for role, run in runs.items():
         if (
@@ -555,19 +528,15 @@ def loading_grfs(folder: Path, *, properties: bool = False) -> None:
 def prepare_loading(
     scenario: Scenario,
     executables: dict[str, Path],
-    builds: dict[str, Path],
+    job: core.Job,
     folder: Path,
-    timeout: int,
-    env: dict[str, str],
     result: core.Result,
 ) -> Scenario:
     variant = scenario["engines"]
     property_mode = variant.startswith("properties")
     command = "properties" if property_mode else "loading"
     if variant == "properties":
-        runtime_fatal_probes(
-            scenario, executables, builds, folder, timeout, env, result
-        )
+        runtime_fatal_probes(scenario, executables, job, folder, result)
     if not variant.endswith("-reload"):
         return {
             **scenario,
@@ -583,14 +552,7 @@ def prepare_loading(
             "ticks": 74 if property_mode else 1,
         }
 
-    runs = core.capture_pair(
-        capture,
-        executables,
-        builds,
-        folder,
-        timeout,
-        env,
-    )
+    runs = job.capture_pair(capture, executables, folder)
     captures: dict[str, list[str]] = {}
     for role, run in runs.items():
         if (
@@ -729,10 +691,8 @@ def write_type_grfs(folder: Path) -> None:
 def definition_reload(
     scenario: Scenario,
     executables: dict[str, Path],
-    builds: dict[str, Path],
+    job: core.Job,
     folder: Path,
-    timeout: int,
-    env: dict[str, str],
     result: core.Result,
 ) -> Scenario:
     # The main viewport's smooth scroll steps by real time (#880), so a save
@@ -749,14 +709,7 @@ def definition_reload(
             "ticks": 74,
         }
 
-    runs = core.capture_pair(
-        build,
-        executables,
-        builds,
-        folder / "definitions",
-        timeout,
-        env,
-    )
+    runs = job.capture_pair(build, executables, folder / "definitions")
     for run in runs.values():
         if (
             run["exit"]

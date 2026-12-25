@@ -5,14 +5,13 @@ from pathlib import Path
 from typing import Any, NotRequired, cast
 
 from . import companies, core, economy
-from .console_adapter import console_adapter, prepared_console
+from .console_adapter import console_adapter
 from .core import (
     ROOT,
     SNAPSHOT_TICKS,
     TICKS_PER_DAY,
     branch_witnesses,
     read_save,
-    run_game,
 )
 
 AI_FOLDER = "industry-scenario-ai"
@@ -267,26 +266,14 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
     )
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     mode = scenario.get("industry")
     if mode in ("definitions", "definitions-reload"):
-        return prepare_definitions(
-            scenario, binaries, builds, out, timeout, env, result
-        )
+        return prepare_definitions(scenario, job, result)
     if mode == "resolver":
-        folder = out / scenario["name"] / "input"
+        folder = job.out / scenario["name"] / "input"
         source, _ = core.normalize(Path(scenario["save"]), folder / "normalized")
-        executables = prepared_console(
-            "industries", adapter, binaries, builds, folder, env
-        )
+        executables = job.prepared_console("industries", adapter, folder)
         return {
             **scenario,
             "save": str(source),
@@ -317,7 +304,7 @@ def prepare(
         core.findings(result)["industry_chosen"] = chosen
         return {**scenario, "save": str(target)}
     if mode in ("clear", "terraform", "prospect-unlucky", "prospect-exhausted"):
-        folder = out / scenario["name"] / "input"
+        folder = job.out / scenario["name"] / "input"
         setup: Scenario = {
             **scenario,
             "industry": "input",
@@ -326,14 +313,7 @@ def prepare(
                 line for line in scenario["console"] if not line.startswith("start_ai")
             ],
         }
-        run = run_game(
-            setup,
-            binaries["reference"],
-            builds["reference"],
-            folder / "reference",
-            timeout,
-            env,
-        )
+        run = job.reference(setup, folder / "reference")
         if run["exit"] or not run["snapshots"]:
             raise RuntimeError("industry command reference input failed")
         source = run["snapshots"][-1]
@@ -370,20 +350,13 @@ def prepare(
             "ticks": 3 * SNAPSHOT_TICKS,
             "console": [*scenario["console"], "start_ai MigrationIndustries"],
         }
-        run = run_game(
-            setup,
-            binaries["reference"],
-            builds["reference"],
-            out / scenario["name"] / "input" / "reference",
-            timeout,
-            env,
-        )
+        run = job.reference(setup, job.out / scenario["name"] / "input" / "reference")
         if run["exit"] or not any(
             "INDUSTRY-LUMBER ready true" in line for line in run["log"]
         ):
             raise RuntimeError("reference setup AI did not build the lumber mill")
         source = run["snapshots"][-1]
-        target = out / scenario["name"] / "input" / "lumber.sav"
+        target = job.out / scenario["name"] / "input" / "lumber.sav"
         core.findings(result)["industry_input"] = core.patch(source, target, {})
         return {**scenario, "kind": "save", "save": str(target)}
     if mode not in (
@@ -395,16 +368,9 @@ def prepare(
         "builder",
     ):
         return scenario
-    folder = out / scenario["name"] / "input"
+    folder = job.out / scenario["name"] / "input"
     setup: Scenario = {**scenario, "ticks": 2 * SNAPSHOT_TICKS}
-    run = run_game(
-        setup,
-        binaries["reference"],
-        builds["reference"],
-        folder / "reference",
-        timeout,
-        env,
-    )
+    run = job.reference(setup, folder / "reference")
     if run["exit"] or not run["snapshots"]:
         raise RuntimeError("industry reference setup failed")
     source = run["snapshots"][-1]
@@ -866,18 +832,12 @@ def definition_grfs(folder: Path) -> None:
 
 
 def prepare_definitions(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
+    scenario: Scenario, job: core.Job, result: core.Result
 ) -> Scenario:
-    folder = out / scenario["name"] / "input"
+    folder = job.out / scenario["name"] / "input"
     source, _ = core.normalize(Path(scenario["save"]), folder / "normalized")
     definition_grfs(folder / "grfs")
-    executables = prepared_console("industries", adapter, binaries, builds, folder, env)
+    executables = job.prepared_console("industries", adapter, folder)
     command = f'industry_definitions run "{folder / "grfs"}"'
     scenario = {
         **scenario,
@@ -900,14 +860,7 @@ def prepare_definitions(
             "short_checkpoint": True,
         }
 
-    captures = core.capture_pair(
-        capture,
-        executables,
-        builds,
-        folder,
-        timeout,
-        env,
-    )
+    captures = job.capture_pair(capture, executables, folder)
     for role, run in captures.items():
         if (
             run["exit"]

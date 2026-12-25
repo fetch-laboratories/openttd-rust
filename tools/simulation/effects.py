@@ -15,7 +15,6 @@ from .core import (
     decode_element,
     field_spans,
     read_save,
-    run_game,
     save_moment,
     strip_glog,
 )
@@ -70,12 +69,7 @@ def effect_rows(path: Path) -> dict[int, core.Row]:
 
 
 def prepare_effects(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
+    scenario: Scenario, job: core.Job
 ) -> tuple[Scenario, dict[str, Any]]:
     setup: Scenario = {**scenario, "ticks": 600}
     if scenario["effects"] == "breakdown":
@@ -101,7 +95,7 @@ def prepare_effects(
         if scenario["effects"] == "breakdown"
         else cast(str, setup["settings"]["game_creation"]["landscape"])
     )
-    cache = out / "effect-fixtures" / folder
+    cache = job.out / "effect-fixtures" / folder
     fixture = cache / "save/autosave/exit.sav"
     preparation = cache / "preparation.json"
     with EFFECT_PREPARE_LOCK:
@@ -111,15 +105,7 @@ def prepare_effects(
                 (6000, 12000, 24000) if scenario["effects"] == "breakdown" else (600,)
             ):
                 attempt: Scenario = {**setup, "ticks": iterations}
-                run = run_game(
-                    attempt,
-                    binaries["reference"],
-                    builds["reference"],
-                    cache,
-                    timeout,
-                    env,
-                    False,
-                )
+                run = job.reference(attempt, cache, desync=False)
                 if run["exit"] != 0 or not fixture.is_file():
                     raise RuntimeError("effect reference preparation failed")
                 prepared = read_save(fixture)
@@ -357,7 +343,7 @@ def prepare_effects(
             assignments.append([index, label, values])
     if scenario["effects"] == "breakdown" and not road_chosen:
         raise RuntimeError("no moving visible road vehicle for actual breakdown caller")
-    normalized = out / scenario["name"] / "prepare/effect-input.sav"
+    normalized = job.out / scenario["name"] / "prepare/effect-input.sav"
     strip_glog(data, normalized)
     normalized_data = normalized.read_bytes()
     record: dict[str, Any] = {
@@ -380,14 +366,8 @@ def prepare_effects(
             "save": str(normalized),
             "ticks": 16,
         }
-        live = run_game(
-            reload,
-            binaries["reference"],
-            builds["reference"],
-            out / scenario["name"] / "reload",
-            timeout,
-            env,
-            False,
+        live = job.reference(
+            reload, job.out / scenario["name"] / "reload", desync=False
         )
         fixture = live["snapshots"][-1]
         if save_moment(fixture)[2] - save_moment(normalized)[2] != 16 or not any(
@@ -551,19 +531,9 @@ def scenarios(soak: bool) -> list[Scenario]:
     return scenarios
 
 
-def prepare(
-    scenario: Scenario,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    out: Path,
-    timeout: int,
-    env: dict[str, str],
-    result: core.Result,
-) -> Scenario:
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if "effects" in scenario:
-        scenario, core.findings(result)["effect_input"] = prepare_effects(
-            scenario, binaries, builds, out, timeout, env
-        )
+        scenario, core.findings(result)["effect_input"] = prepare_effects(scenario, job)
     return scenario
 
 
