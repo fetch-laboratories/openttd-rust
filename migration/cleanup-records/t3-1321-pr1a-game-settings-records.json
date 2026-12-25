@@ -21,11 +21,11 @@
       "abi-record-linkgraph_settings.h": 13,
       "abi-record-settings.h": 233,
       "abi-table-clock_services.h": 8,
-      "abi-table-ground_loop.h": 7,
+      "abi-table-disaster.h": 14,
       "abi-table-rail_command.h": 10,
       "abi-table-settings_services.h": 25,
       "abi-table-station_loading.h": 8,
-      "abi-table-town_command.h": 13,
+      "abi-table-station_service_world.h": 8,
       "abi-table-vehicle_maintenance.h": 10,
       "abi-table-vehicle_transaction.h": 11
     },
@@ -40,7 +40,7 @@
     "added": {
       "tools/simulation/clock-fixture.hpp": 6,
       "tools/simulation/session-console.cpp": 18,
-      "tools/simulation/session-fixture.hpp": 11
+      "tools/simulation/session-fixture.hpp": 8
     },
     "counter": "tools_cpp",
     "existing_alternatives": "A settings catalog that each fixture fills, which the production code no longer reads.",
