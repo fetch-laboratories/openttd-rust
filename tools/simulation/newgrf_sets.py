@@ -178,25 +178,52 @@ def game_args(scenario: Scenario) -> list[str]:
 
 
 def profile_lines(run_dir: Path) -> list[str]:
-    """The console log of the profiles, without the times they took and the names of their
-    files, which hold the minute they were written in."""
+    """The console log of the profiles, without the times they took, the names of their files,
+    which hold the minute they were written in, and their event counts, which count the
+    redraws (`profile_calls`)."""
     text = (run_dir / PROFILE_LOG).read_text().replace(str(run_dir), "<run>")
     text = re.sub(r"'[^'\n]*grfprofile-\d{8}-\d{4}-", "'grfprofile-", text)
+    text = re.sub(r"writing \d+ events", "writing N events", text)
     text = re.sub(r"processing: \d+ microseconds", "processing: N microseconds", text)
     return text.splitlines()
 
 
-def profile_calls(run_dir: Path) -> dict[str, list[dict[str, str]]]:
-    """The calls of each file's last profile, by its GRF ID, without their times. A profile
+def profile_files(run_dir: Path) -> dict[str, list[dict[str, str]]]:
+    """The rows of each file's last profile, by its GRF ID, without their times. A profile
     written in the minute of the one before replaces its file, so the last name has the last."""
-    calls = {}
+    files = {}
     for path in sorted(run_dir.rglob("grfprofile-*.csv")):
         with path.open(newline="") as file:
             rows = list(csv.DictReader(file))
         for row in rows:
             del row["Microseconds"]
-        calls[path.stem.rsplit("-", 1)[1]] = rows
-    return calls
+        files[path.stem.rsplit("-", 1)[1]] = rows
+    return files
+
+
+def profile_calls(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    """The calls of a profile that a game repeats: its callbacks in order, then each distinct
+    sprite request (callback 0) once, without its tick and result. The wall clock times the
+    redraws, so the original itself differs between runs in how often it requests a sprite and
+    in which frames of an animation it draws."""
+    callbacks = [row for row in rows if int(row["CallbackID"], 16)]
+    requests = {
+        tuple(
+            (key, value) for key, value in row.items() if key not in ("Tick", "Result")
+        )
+        for row in rows
+        if not int(row["CallbackID"], 16)
+    }
+    return callbacks + [dict(request) for request in sorted(requests)]
+
+
+def last_event_counts(run_dir: Path) -> dict[str, int]:
+    """The events the log says each GRF's last profile wrote, by its GRF ID."""
+    log = (run_dir / PROFILE_LOG).read_text()
+    return {
+        grfid: int(count)
+        for grfid, count in re.findall(r"\[(\w+)\], writing (\d+) events", log)
+    }
 
 
 def check_profile(
@@ -204,7 +231,8 @@ def check_profile(
 ) -> None:
     """Both games print the same of each sub-command and record the same calls."""
     folder = Path(run["dir"])
-    lines, calls = profile_lines(folder), profile_calls(folder)
+    lines, files = profile_lines(folder), profile_files(folder)
+    calls = {grfid: profile_calls(rows) for grfid, rows in files.items()}
     rows = [row for file in calls.values() for row in file]
     if role == "reference":
         problems = [m for m in PROFILE_MARKERS if not any(m in line for line in lines)]
@@ -212,8 +240,16 @@ def check_profile(
             problems.append("a call of a group within a group")
         if not any(int(row["CallbackID"], 16) for row in rows):
             problems.append("a callback")
+        if all(int(row["CallbackID"], 16) for row in rows):
+            problems.append("a sprite request")
         if problems:
             raise ValueError(f"reference profile evidence incomplete: {problems}")
+    written = {grfid: len(rows) for grfid, rows in files.items()}
+    logged = last_event_counts(folder)
+    if logged != written:
+        result["problems"].append(
+            f"{mode}: the {role} log counts {logged} events, its files hold {written}"
+        )
     findings = core.findings(result)
     findings[f"{mode}_{role}_profile"] = lines
     findings[f"{mode}_{role}_profile_calls"] = {k: len(v) for k, v in calls.items()}
