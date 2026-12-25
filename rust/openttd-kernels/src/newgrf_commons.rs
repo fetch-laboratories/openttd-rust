@@ -939,6 +939,115 @@ pub(crate) mod callback_tests {
             .collect()
     }
 
+    /// `GetErrorMessageFromLocationCallbackResult`: each standard result has its error; `0x401`
+    /// and an unknown one take the caller's. A result below `0x400` names a text of the file, and
+    /// `0x40F` takes the text's number from the first register and its parameters from the next.
+    /// Only the local company's error is encoded.
+    #[test]
+    #[expect(unsafe_code, reason = "a handle over the test's own file record")]
+    fn location_callback_results_choose_the_original_error() {
+        use crate::newgrf_text::{AddGRFString, add_grf_string};
+        use crate::newgrf_text_type::GRFStringID;
+        use crate::services::{ByteSpan, CommandCost, CommandCostServices, Cost};
+        use crate::strings_func::get_encoded_string_with_args;
+        use crate::strings_type::StringID;
+        use crate::strings_type::StringParameterData::Integer;
+        use crate::table::strings as text;
+        use std::cell::RefCell;
+
+        thread_local! {
+            static ENCODED: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
+        }
+        extern "C" fn set_encoded_message(_cost: *mut CommandCost, message: ByteSpan) {
+            // SAFETY: The caller's message lives for the call.
+            ENCODED.set(Some(unsafe { message.bytes() }.to_vec()));
+        }
+        extern "C" fn other_company() -> u8 {
+            1
+        }
+
+        const GRFID: u32 = 0x603;
+        let costs = CommandCostServices {
+            set_encoded_message,
+            ..crate::test_kit::FAKE_COMMAND_COSTS
+        };
+        // Each text prints one signed 32-bit number of the stack.
+        let add = |stringid| {
+            add_grf_string(&AddGRFString {
+                grfid: GRFID,
+                stringid,
+                langid_to_add: 1,
+                new_scheme: true,
+                allow_newlines: false,
+                text_to_add: b"\x7B",
+                def_string: text::STR_UNDEFINED,
+            })
+        };
+        let misc = add(GRFStringID::GRFSTR_MISC_GRF_TEXT + 5);
+        let named = add(GRFStringID::from_base(0xD123));
+        let default = text::STR_ERROR_SITE_UNSUITABLE;
+
+        for local in [true, false] {
+            let shared = crate::services::Services {
+                current_company: crate::test_tables::const_default0,
+                local_company: if local {
+                    crate::test_tables::const_default0
+                } else {
+                    other_company
+                },
+                ..crate::test_tables::SHARED
+            };
+            let mut record = GRFFile::new();
+            record.grfid = GRFID;
+            record.grf_version = 8;
+            // SAFETY: `record` is live for the loop's body, and only the handle reaches it.
+            let file = unsafe { GRFFileRef::of(&shared, &raw const record) };
+            let check = |cb_res: u16, error: Option<StringID>, numbers: Option<&[i32]>| {
+                ENCODED.set(None);
+                let cost = crate::test_kit::FakeCost::new();
+                super::get_error_message_from_location_callback_result(
+                    Cost(cost.as_ptr(), &costs),
+                    cb_res,
+                    &[0xD123, -7, 9],
+                    file,
+                    default,
+                );
+                let state = cost.state();
+                assert_eq!(state.failed.then_some(state.error), error, "{cb_res:#x}");
+                let message = numbers.filter(|_| local).map(|numbers| {
+                    let params: Vec<_> = numbers
+                        .iter()
+                        .map(|&n| Integer(i64::from(n).cast_unsigned()).into())
+                        .collect();
+                    get_encoded_string_with_args(error.unwrap(), &params)
+                        .as_bytes()
+                        .to_vec()
+                });
+                assert_eq!(ENCODED.take(), message, "{cb_res:#x}, local {local}");
+            };
+            check(0x005, Some(misc), Some(&[0xD123]));
+            check(0x3FF, Some(text::STR_UNDEFINED), Some(&[]));
+            check(0x400, None, None);
+            for (cb_res, error) in [
+                (0x401, default),
+                (0x402, text::STR_ERROR_CAN_ONLY_BE_BUILT_IN_RAINFOREST),
+                (0x403, text::STR_ERROR_CAN_ONLY_BE_BUILT_IN_DESERT),
+                (0x404, text::STR_ERROR_CAN_ONLY_BE_BUILT_ABOVE_SNOW_LINE),
+                (0x405, text::STR_ERROR_CAN_ONLY_BE_BUILT_BELOW_SNOW_LINE),
+                (0x406, text::STR_ERROR_CAN_T_BUILD_ON_SEA),
+                (0x407, text::STR_ERROR_CAN_T_BUILD_ON_CANAL),
+                (0x408, text::STR_ERROR_CAN_T_BUILD_ON_RIVER),
+                (0x409, default),
+                (0x40E, default),
+                (0x410, default),
+                (0xFFFF, default),
+            ] {
+                check(cb_res, Some(error), None);
+            }
+            check(0x40F, Some(named), Some(&[-7]));
+        }
+    }
+
     /// `Convert8bitBooleanCallback`: a version-7 file reads only the result's low byte and
     /// reports nothing; a version-8 file takes 0 and 1 silently, and reports a larger result
     /// once, with the callback and the result, before reading it as true.

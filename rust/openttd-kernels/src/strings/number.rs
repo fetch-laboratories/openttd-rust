@@ -404,8 +404,13 @@ pub(super) fn determine_plural_form(count: i64, plural_form: u32) -> u32 {
             | 8 // pal
             => 0,
 
-            // 2 (i), 4 (sa), 5 (o) and 9 (gu)
-            _ => 1,
+            2 // i
+            | 4 // sa
+            | 5 // o
+            | 9 // gu
+            => 1,
+
+            _ => not_reached(),
         },
 
         /* Four forms: special cases for 1, 0 and numbers ending in 02 to 10, and numbers ending in 11 to 19.
