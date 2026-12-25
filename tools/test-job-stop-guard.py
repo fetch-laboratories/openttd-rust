@@ -96,6 +96,9 @@ class JobStopGuardTests(unittest.TestCase):
             "pids=$(pgrep x); kill $pids",
             'pids=($(pgrep x)); kill "${pids[@]}"',
             "local pids=$(pgrep x)\nkill $pids",
+            "pids+=$(pgrep x); kill $pids",
+            'pids=(); pids+=($(pgrep x)); kill "${pids[@]}"',
+            "pids=$(pgrep x); pids+=' 12'; kill $pids",
             "pids=$(pgrep x); for p in $pids; do kill $p; done",
             "pids=$(pgrep x); echo $pids | xargs kill",
             "pids=$(pgrep x); echo $(kill $pids)",
@@ -103,6 +106,8 @@ class JobStopGuardTests(unittest.TestCase):
             "kill $(ps aux | grep x | awk '{print $2}')",
             "kill $(ps aux | awk '/x/ {print $2}')",
             "kill $(ps -C x -o pid=)",
+            "kill $(ps -Cx -o pid=)",
+            "kill $(ps -fCx)",
         ):
             with self.subTest(command=command):
                 code, reason = run(bash(command))
@@ -133,7 +138,11 @@ class JobStopGuardTests(unittest.TestCase):
             "while read p; do kill $p; done < job.pids",
             "ps --ppid 1234 -o pid= | awk '{print $1}' | xargs kill",
             "ps aux | grep x",
+            "pids=12; pids+=' 34'; kill $pids",
+            "kill $(ps -oCMD= -p 12)",
+            "kill $(ps -uCarol -o pid=)",
             "command -v pkill",
+            "command -p -v pkill",
             "command -v pgrep || kill 1234",
             "time -p kill 1234",
         ):
