@@ -176,7 +176,6 @@ def unseen(step: Step) -> Step:
 
 class Scenario(core.Scenario):
     gui: NotRequired[str]
-    save_config: NotRequired[bool]
     preload: NotRequired[str]
 
 

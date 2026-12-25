@@ -160,7 +160,7 @@ mod tests {
             screen.update(2, 1, &pixels(&words), &[row]),
             [FRAME, 2, 1, 3, 2, 4, 1, 2, 5, 6]
         );
-        assert!(screen.update(3, 1, &pixels(&words), &[row]).is_empty());
+        assert_eq!(screen.update(3, 1, &pixels(&words), &[row]), [0_u32; 0]);
         let rest = Rect {
             x: 0,
             y: 1,

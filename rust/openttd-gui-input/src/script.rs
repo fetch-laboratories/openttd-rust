@@ -281,7 +281,7 @@ mod tests {
         for _ in 0..ROUNDS_AFTER_END {
             assert_eq!(player.poll(), Ok(None));
         }
-        assert!(player.poll().is_err());
+        player.poll().unwrap_err();
     }
 
     #[test]
@@ -343,7 +343,8 @@ mod tests {
                 Some(line)
             );
         }
-        assert!(Player::new(&format!("text {}", "a".repeat(32))).is_err());
+        let long = format!("text {}", "a".repeat(32));
+        assert_eq!(Player::new(&long).err(), Some(long));
     }
 
     #[test]
