@@ -2,10 +2,12 @@
 //! The order of effects of one post, over recording tables: `CmdScrollViewport`, whose first
 //! argument is a tile and whose execution is two window calls.
 use super::PostedCommand;
-use crate::command_type::{CommandFlag, CommandFlags, CommandType, Commands};
+use crate::command_type::{
+    CommandFlag, CommandFlags, CommandType, Commands, DoCommandFlag, DoCommandFlags,
+};
 use crate::company_type::Owner;
 use crate::network_command::CommandCallback;
-use crate::services::{ByteSpan, CommandCost, CommandServices};
+use crate::services::{ByteSpan, CommandCost, CommandServices, Cost};
 use crate::strings_type::StringID;
 use crate::test_kit::{FAKE_COMMAND_COSTS, leak};
 use crate::test_tables::const_true0;
@@ -240,4 +242,27 @@ fn a_post_at_a_tile_outside_the_map_does_nothing() {
     assert!(!action.post_at(outside, MESSAGE, CommandCallback::CcPlaySound_EXPLOSION));
     assert_eq!(LOG.take(), Vec::<String>::new());
     assert_eq!(crate::company_func::current_company(), Owner::OWNER_DEITY);
+}
+
+/// A command that adds to its cost, as the area commands do.
+struct AddsCost {
+    amount: i64,
+}
+crate::endian_buffer::command_args!(CMD_MONEY_CHEAT: AddsCost { amount });
+impl PostedCommand for AddsCost {
+    fn proc(&self, out: Cost<'_>, _: DoCommandFlags) -> Self::Results {
+        out.add_cost(self.amount);
+    }
+}
+
+/// `Do` runs the test and the execution each from an empty `CommandCost`, so an executed
+/// command costs what one run of it adds. `CmdMoneyCheat` gives its amount as income.
+#[test]
+fn a_run_takes_its_cost_from_the_execution_alone() {
+    install();
+    let cost = |out: Cost<'_>, ()| (out.succeeded(), out.get_cost());
+    let execute = DoCommandFlags::from_element(DoCommandFlag::Execute);
+    assert_eq!(AddsCost { amount: 5 }.run(execute, cost), (true, 5));
+    let cheat = crate::misc_cmd::CmdMoneyCheat { amount: 7 };
+    assert_eq!(cheat.run(DoCommandFlags::EMPTY, cost), (true, -7));
 }

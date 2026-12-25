@@ -807,6 +807,8 @@ pub(crate) trait PostedCommand: PackCommand {
         unsafe {
             with_cost(s.cost, |out| {
                 let results = command_do(s, out, self.tile(), flags, |flags| {
+                    /* The test run and the execution each start with `CommandCost()`. */
+                    out.zero();
                     Some(self.proc(out, flags))
                 });
                 /* A rejected tile gives `Tret{}` with the error. */
