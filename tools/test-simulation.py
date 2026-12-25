@@ -3507,10 +3507,12 @@ class GuiTests(unittest.TestCase):
 
     FRAMES = ((1, 1, {0: [9] * 8}), (33, 3, {2: [5]}))
 
-    def problems(self, run: dict[str, Any], hook: str = "check") -> list[str]:
+    def problems(
+        self, run: dict[str, Any], hook: str = "check", mode: str = "snapshots"
+    ) -> list[str]:
         result: dict[str, Any] = {"problems": []}
         scenario = {"gui": "gui-test"}
-        getattr(gui, hook)(scenario, run, "snapshots", run["dir"].name, result)
+        getattr(gui, hook)(scenario, run, mode, run["dir"].name, result)
         return result["problems"]
 
     def test_equal_games_pass_though_the_build_and_the_folders_differ(self) -> None:
@@ -3568,6 +3570,27 @@ class GuiTests(unittest.TestCase):
             ],
         )
 
+    def test_the_mode_without_a_command_log_claims_nothing_about_commands(self) -> None:
+        self.game("reference", self.FRAMES)
+        run = self.game("candidate", self.FRAMES, settings="zoom = 2")
+        self.assertEqual(
+            self.problems(run, mode="plain")[1:], ["plain: equal in both games: frames"]
+        )
+
+    def test_the_games_may_write_their_configuration(self) -> None:
+        written: dict[str, Any] = {**gui.scenarios(False)[0]}
+        for scenario in (written, {}):
+            chosen = {**scenario, "kind": "generate", "seed": 1, "ticks": 1}
+            chosen |= {"map_log2": 6, "land_generator": 0, "preload": ""}
+            plan = simulate.prepare_game(
+                cast(simulate.Scenario, chosen),
+                Path("game"),
+                self.root,
+                self.root / "run",
+                1,
+            )
+            self.assertEqual("-x" in plan["command"], "save_config" not in chosen)
+
     def test_an_input_that_reaches_nothing_in_the_original_fails(self) -> None:
         # The mouse's own frame, on its way there, is not the click's effect.
         frames = (self.FRAMES[0], (31, 2, {2: [5]}))
@@ -3590,9 +3613,18 @@ class GuiTests(unittest.TestCase):
         self.assertIn('candidate ended in step 1 "list: open the first town"', found)
         self.assertIn("its log ends 'the last words'", found)
         self.assertTrue((self.root / "candidate-last.png").is_file())
-        record.unlink()
-        (found,) = self.problems(run, "failed")
-        self.assertIn("candidate ended before it asked for input", found)
+        # Input comes before the first frame of a round.
+        (self.root / "candidate-last.png").unlink()
+        start = self.game("candidate", (), marks=self.MARKS[:1])
+        (found,) = self.problems(start, "failed")
+        self.assertIn('step 0 "the save is loaded" (enter), before it drew', found)
+        self.assertIn("its log ends 'the last words'", found)
+        self.assertFalse((self.root / "candidate-last.png").exists())
+        for remove in (lambda: record.write_bytes(b""), record.unlink):
+            remove()
+            (found,) = self.problems(run, "failed")
+            self.assertIn("candidate ended before it asked for input", found)
+            self.assertIn("its log ends 'the last words'", found)
         # The candidate is compared with no original that stopped.
         self.game("reference", self.FRAMES[:1])
         (self.root / "reference/exit-status.json").write_text('{"exit": 1}')

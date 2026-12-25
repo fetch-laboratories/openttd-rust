@@ -16,6 +16,7 @@ import contextlib
 import filecmp
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -639,8 +640,9 @@ def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
         for index, step in enumerate(steps(name))
         if step.visible and 2 * index + 1 not in shown
     ]
-    if record.entries[-1].mark != 2 * len(steps(name)) - 1:
-        problems.append(f"it ended in {described(name, record.entries[-1].mark)}")
+    last = record.entries[-1].mark if record.entries else 0
+    if last != 2 * len(steps(name)) - 1:
+        problems.append(f"it ended in {described(name, last)}")
     if mode == "snapshots":
         sent = command_lines(run_dir)
         problems += [
@@ -664,13 +666,14 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
     reference, candidate = run["dir"].parent / "reference", run["dir"]
     if json.loads((reference / EXIT_STATUS).read_text())["exit"] != 0:
         return  # There is nothing complete to compare with.
-    parts = {
-        "frames": frame_problem(name, reference, candidate),
-        "commands": first_change(command_lines(reference), command_lines(candidate)),
-        "configuration": first_change(
-            configuration_lines(reference), configuration_lines(candidate)
-        ),
-    }
+    parts = {"frames": frame_problem(name, reference, candidate)}
+    if mode == "snapshots":  # The other mode writes no command log.
+        parts["commands"] = first_change(
+            command_lines(reference), command_lines(candidate)
+        )
+    parts["configuration"] = first_change(
+        configuration_lines(reference), configuration_lines(candidate)
+    )
     if differing := {part: found for part, found in parts.items() if found}:
         equal = [part for part in parts if part not in differing]
         result["problems"] += [
@@ -683,17 +686,22 @@ def failed(
     scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result
 ) -> None:
     """Where a game was that did not end by itself."""
-    if not (run["dir"] / RECORD).is_file():
-        result["problems"].append(f"{mode}: {role} ended before it asked for input")
-        return
-    record = Record(run["dir"])
-    last = record.entries[-1]
-    path = run["dir"].parent / f"{role}-last.png"
-    record.screen_after(last.round).write(path)
     said = f"; its log ends {run['log'][-1]!r}" if run["log"] else ""
+    entries = Record(run["dir"]).entries if (run["dir"] / RECORD).is_file() else []
+    if not entries:
+        result["problems"].append(
+            f"{mode}: {role} ended before it asked for input{said}"
+        )
+        return
+    where = f"{mode}: {role} ended in {described(scenario['gui'], entries[-1].mark)}"
+    frames = [entry.round for entry in entries if entry.size]
+    if not frames:
+        result["problems"].append(f"{where}, before it drew a frame{said}")
+        return
+    path = run["dir"].parent / f"{role}-last.png"
+    Record(run["dir"]).screen_after(frames[-1]).write(path)
     result["problems"].append(
-        f"{mode}: {role} ended in {described(scenario['gui'], last.mark)}, after it last "
-        f"drew in round {last.round} -> {shown_path(path)}{said}"
+        f"{where}, after it last drew in round {frames[-1]} -> {shown_path(path)}{said}"
     )
 
 
@@ -713,13 +721,13 @@ def main() -> int:
         return 2
     name = sys.argv[1]
     out = ROOT / ".local/gui" / name
+    # A library built before an edit of its source must not be used again.
+    shutil.rmtree(out, ignore_errors=True)
     with _original() as (binary, build, env):
         job = core.Job({"reference": binary}, {"reference": build}, out, 300, env)
         found = next(s for s in scenarios(False) if s["name"] == name)
         scenario = prepare(found, job, cast(Result, {}))
         run = job.reference(scenario, out / "run")
-    for old in out.glob("*.png"):
-        old.unlink()
     print(f"exit {run['exit']} after {run['seconds']} s")
     if run["exit"] != 0:
         print("\n".join(run["log"][-5:]))

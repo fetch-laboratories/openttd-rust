@@ -17,12 +17,12 @@ use std::ffi::{CStr, c_char, c_int, c_long, c_uint, c_void};
 use std::fs::File;
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use crate::clock::{Clock, SECOND};
 use crate::screen::{Pixels, Rect, Screen, step_start};
-use crate::script::{Event, EventBytes, Player};
+use crate::script::{Event, EventBytes, Keyboard, Player};
 
 /// The byte that every random byte is.
 const RANDOM: u8 = 0x5A;
@@ -30,8 +30,7 @@ const RANDOM: u8 = 0x5A;
 const RECORD_LIMIT: usize = 512 << 20;
 
 static CLOCK: Clock = Clock::new();
-static MODIFIERS: AtomicU32 = AtomicU32::new(0);
-static KEYS: [AtomicU8; Player::KEYS] = [const { AtomicU8::new(0) }; Player::KEYS];
+static KEYBOARD: Keyboard = Keyboard::new();
 static SESSION: LazyLock<Mutex<Session>> = LazyLock::new(|| Mutex::new(Session::open()));
 
 /// End the game with a message that the scenario's report quotes from its log.
@@ -88,15 +87,8 @@ impl Session {
         if let Some(step) = self.player.step.filter(|_| self.player.step != before) {
             self.write(&step_start(self.player.round, step));
         }
-        if let Some(Event::Key {
-            down,
-            scancode,
-            modifiers,
-            ..
-        }) = &event
-        {
-            KEYS[usize::from(*scancode)].store(u8::from(*down), Relaxed);
-            MODIFIERS.store(u32::from(*modifiers), Relaxed);
+        if let Some(event) = &event {
+            KEYBOARD.follow(event);
         }
         event
     }
@@ -246,7 +238,7 @@ extern "C" fn SDL_PeepEvents(
 #[expect(unsafe_code, reason = "replaces SDL's function")]
 #[unsafe(no_mangle)]
 extern "C" fn SDL_GetModState() -> c_uint {
-    MODIFIERS.load(Relaxed)
+    KEYBOARD.modifiers.load(Relaxed)
 }
 
 #[expect(unsafe_code, reason = "replaces SDL's function")]
@@ -256,7 +248,7 @@ extern "C" fn SDL_GetKeyboardState(count: *mut c_int) -> *const u8 {
         // SAFETY: The module's contract; the caller passes null or a place for the count.
         unsafe { count.write(512) };
     }
-    KEYS.as_ptr().cast()
+    KEYBOARD.keys.as_ptr().cast()
 }
 
 /// Record the update, then let SDL make it.

@@ -22,6 +22,7 @@
 //! A round is one draw tick of the game: its calls for events up to the one that gets none.
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed};
 
 /// Rounds a game may run on after the last instruction, which should have ended it.
 const ROUNDS_AFTER_END: u32 = 600;
@@ -162,6 +163,38 @@ fn instruction(line: &str) -> Option<Instruction> {
     })
 }
 
+/// The keys and modifiers that the game's own questions find held.
+pub struct Keyboard {
+    /// One byte a key by scancode, 1 while it is held, as `SDL_GetKeyboardState` gives them.
+    pub keys: [AtomicU8; Player::KEYS],
+    /// `SDL_Keymod`.
+    pub modifiers: AtomicU32,
+}
+
+impl Keyboard {
+    /// No key is held.
+    pub const fn new() -> Self {
+        Self {
+            keys: [const { AtomicU8::new(0) }; Player::KEYS],
+            modifiers: AtomicU32::new(0),
+        }
+    }
+
+    /// Take over what an event changes.
+    pub fn follow(&self, event: &Event) {
+        if let Event::Key {
+            down,
+            scancode,
+            modifiers,
+            ..
+        } = event
+        {
+            self.keys[usize::from(*scancode)].store(u8::from(*down), Relaxed);
+            self.modifiers.store(u32::from(*modifiers), Relaxed);
+        }
+    }
+}
+
 /// Plays a script to a game, round by round.
 pub struct Player {
     script: VecDeque<Instruction>,
@@ -259,6 +292,38 @@ mod tests {
         assert_eq!(player.poll_motion(), Some(Event::Motion { x: 2, y: 2 }));
         assert_eq!(player.poll_motion(), None);
         assert_eq!(player.poll(), Ok(None));
+    }
+
+    #[test]
+    fn a_held_key_and_its_modifiers_stay_until_they_are_released() {
+        let keyboard = Keyboard::new();
+        let key = |down, scancode, modifiers| Event::Key {
+            down,
+            scancode,
+            keycode: 0,
+            modifiers,
+        };
+        let held = || {
+            let keys = keyboard
+                .keys
+                .iter()
+                .enumerate()
+                .filter(|(_, key)| key.load(Relaxed) == 1);
+            (
+                keys.map(|(scancode, _)| scancode).collect::<Vec<_>>(),
+                keyboard.modifiers.load(Relaxed),
+            )
+        };
+        for (event, expected) in [
+            (key(true, 224, 0x40), (vec![224], 0x40)),
+            (key(true, 79, 0x40), (vec![79, 224], 0x40)),
+            (Event::Motion { x: 1, y: 1 }, (vec![79, 224], 0x40)),
+            (key(false, 224, 0), (vec![79], 0)),
+            (key(false, 79, 0), (vec![], 0)),
+        ] {
+            keyboard.follow(&event);
+            assert_eq!(held(), expected);
+        }
     }
 
     #[test]
