@@ -69,8 +69,17 @@ const _: [(); 1] = [(); (size_of::<GlyphInfo>() == 20
     && offset_of!(GlyphPosition, x_offset) == 8
     && offset_of!(GlyphPosition, y_offset) == 12) as usize];
 
-#[expect(unsafe_code, reason = "the HarfBuzz library's C functions")]
-unsafe extern "C" {
+/// The library's functions.
+macro_rules! harfbuzz_functions {
+    ($($functions:tt)*) => {
+        #[expect(unsafe_code, reason = "the HarfBuzz library's C functions")]
+        unsafe extern "C" {
+            $($functions)*
+        }
+    };
+}
+
+harfbuzz_functions! {
     fn hb_buffer_add_utf16(
         buffer: *mut c_void,
         text: *const u16,
