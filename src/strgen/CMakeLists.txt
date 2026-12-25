@@ -41,13 +41,3 @@ if (NOT HOST_BINARY_DIR)
             "add_executable(strgen IMPORTED)\nset_target_properties(strgen PROPERTIES IMPORTED_LOCATION \"${STRGEN_EXECUTABLE}\")\n")
     add_dependencies(tools strgen_build)
 endif()
-
-if(OPTION_TOOLS_ONLY)
-    return()
-endif()
-
-# Source Files
-add_files(strgen_base.cpp)
-
-# Header Files
-add_files(strgen.h)

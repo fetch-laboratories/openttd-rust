@@ -316,6 +316,8 @@
     "script-discovery-reload": 1.656,
     "script-host-generated": 1.411,
     "script-host-reload": 1.49,
+    "script-host-strings": 1.2,
+    "script-host-strings-error": 1.2,
     "script-infrastructure-tile": 15.313,
     "script-infrastructure-tile-arctic": 12.95,
     "script-infrastructure-tile-tropic": 13.085,

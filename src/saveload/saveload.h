@@ -1105,8 +1105,6 @@ void SlSetArrayIndex(uint index);
 static void SlSetArrayIndex(const ConvertibleThroughBase auto &index) { SlSetArrayIndex(index.base()); }
 int SlIterateArray();
 
-void SlSetStructListLength(size_t length);
-size_t SlGetStructListLength(size_t limit);
 
 void SlScriptSaveEmpty();
 

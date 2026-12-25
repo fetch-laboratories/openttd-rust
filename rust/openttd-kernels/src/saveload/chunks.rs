@@ -211,7 +211,7 @@ static CHUNK_HANDLERS: [Entry; CHUNK_COUNT] = [
     // _ai_chunk_handlers
     Entry::Rust(&super::ai_sl::AIPL),
     // _game_chunk_handlers
-    native_entry(*b"GSTR"),
+    Entry::Rust(&super::game_sl::GSTR),
     Entry::Rust(&super::game_sl::GSDT),
     // _animated_tile_chunk_handlers
     Entry::Rust(&super::animated_tile_sl::ANIT),
