@@ -121,7 +121,7 @@ struct SessionFixture {
 		shared.station_pool = &station_holes_address;
 		station_tiles.shared = &shared;
 		tiles.station = &station_tiles;
-		group.shared = &shared; shared.local_company = []() noexcept -> uint8_t { return 0; };
+		group.shared = &shared; stations.shared = &shared; shared.local_company = []() noexcept -> uint8_t { return 0; };
 		shared.vehicle_pool = &empty_pool_address;
 		commands.finance = &finance; transaction.commands = &commands;
 		loop = {{.size_x = 64, .climate = 0, .extra = 0, .ambient = false, .ambient_callback = false}, &tiles};
