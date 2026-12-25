@@ -95,7 +95,7 @@ Phase plans & standing maintenance:
 
 ## Latest steering actions
 
-**One-time message to the next root; delete it once read.** For your session, plan reviews and PR reviews run on `claude-opus-5-6`, high (`claudeAgent`), not on the models in [team](team.md#roles-and-models)'s table. Leave the table as it is. `ci.py reviewer` still prints the table's model, so tell every planner and implementer you start to change the call before passing it on: `claudeAgent`, the model and the `effort` option in `target`, and the model named in `task`.
+**One-time message to the next root; delete it once read.** For your session, every plan review and PR review runs on `gemini-4-neon`, xhigh, not on the models in [team](team.md#roles-and-models)'s table. Leave the table as it is. `ci.py reviewer` still prints the table's model, so tell every planner and implementer you start to change the call before passing it on: `target` becomes `{"providerInstanceId": "antigravity", "model": "gemini-4-neon", "options": {"thought_level": "xhigh"}}`, and `task` names that model and effort.
 
 Steering 47 (after merge 326); findings and figures are in the [steering log](history/steering.md).
 - **Phase 2 is not finished** when #1351 PR 2 merges: #1436 and #1437 hold what no issue held.
