@@ -1,0 +1,95 @@
+[
+  {
+    "kind": "growth",
+    "counter": "callback_slots",
+    "added": {
+      "rust/expanded.rs | gfxinit::Services.after_blitter_change": 1,
+      "rust/expanded.rs | gfxinit::Services.clear_font_caches": 1,
+      "rust/expanded.rs | gfxinit::Services.clear_sprite_cache": 1,
+      "rust/expanded.rs | gfxinit::Services.clear_system_sprites": 1,
+      "rust/expanded.rs | gfxinit::Services.font_aa_state": 1,
+      "rust/expanded.rs | gfxinit::Services.grf": 1,
+      "rust/expanded.rs | gfxinit::Services.init_palettes": 1,
+      "rust/expanded.rs | gfxinit::Services.init_sprite_mem": 1,
+      "rust/expanded.rs | gfxinit::Services.init_unicode_glyph_map": 1,
+      "rust/expanded.rs | gfxinit::Services.network_after_newgrf_scan": 1,
+      "rust/expanded.rs | gfxinit::Services.queue_real_change_blitter": 1,
+      "rust/expanded.rs | gfxinit::Services.reinit_all_windows": 1,
+      "rust/expanded.rs | gfxinit::Services.select_blitter": 1,
+      "rust/expanded.rs | gfxinit::Services.show_info": 1,
+      "rust/expanded.rs | gfxinit::Services.sprite_count_for_file": 1,
+      "rust/expanded.rs | gfxinit::Services.str_natural_compare": 1,
+      "rust/expanded.rs | gfxinit::Services.update_cursor_size": 1,
+      "rust/expanded.rs | session::Services.newgrfs_scanned": 1,
+      "rust/expanded.rs | session::Services.sound_has_output": 1,
+      "rust/expanded.rs | session::Services.sound_ini_set_empty": 1
+    },
+    "reason": "Each slot runs one original body that is still C++, or reads its state, for gfxinit.cpp, the reading of base sets and the NewGRF scan, which are Rust now: the driver, the blitter's construction, the sprite and font caches, the palettes, the cursor, ShowInfo, StrNaturalCompare, the network's and the windows' notice, and the loader's table. The session's three slots replace two that read a base set or ran the scan in C++: OnNewGRFsScanned in the session's frame, whether BaseSounds::ini_set is empty, and SoundDriver::HasOutput.",
+    "existing_alternatives": "Leaving these bodies behind the C++ gfxinit.cpp, which would call back into Rust for the sets, the configs and the loader. The change deletes GfxLoadSprites, CalcGRFMD5Sum, the fallback sound warning and the scan as slots.",
+    "retirement_condition": "Each slot with the C++ body it runs.",
+    "retiring_owner": "#1395 PR 3 (select_blitter); #1396 (str_natural_compare); #1399 (show_info); #1400 (grf, the sound settings); #1401 (sprite cache, palettes, sprite counts); #1402 (fonts); #1403 (cursor); phase 5 (video driver, windows, network, sound driver, scan callbacks)"
+  },
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | _missing_extra_graphics": 1,
+      "rust/expanded.rs | _skip_all_newgrf_scanning": 1,
+      "rust/expanded.rs | openttd_rust_base_media_find_sets": 1,
+      "rust/expanded.rs | openttd_rust_base_media_get_index_of_used_set": 1,
+      "rust/expanded.rs | openttd_rust_base_media_get_num_sets": 1,
+      "rust/expanded.rs | openttd_rust_base_media_get_set": 1,
+      "rust/expanded.rs | openttd_rust_base_media_get_sets_list": 1,
+      "rust/expanded.rs | openttd_rust_base_media_get_used_set": 1,
+      "rust/expanded.rs | openttd_rust_base_media_set_set": 1,
+      "rust/expanded.rs | openttd_rust_base_media_set_set_by_name": 1,
+      "rust/expanded.rs | openttd_rust_base_media_set_set_by_shortname": 1,
+      "rust/expanded.rs | openttd_rust_base_media_try_get_file": 1,
+      "rust/expanded.rs | openttd_rust_base_set_get_description": 1,
+      "rust/expanded.rs | openttd_rust_check_blitter": 1,
+      "rust/expanded.rs | openttd_rust_get_music_cat_entry_data": 1,
+      "rust/expanded.rs | openttd_rust_gfxinit_bind": 1,
+      "rust/expanded.rs | openttd_rust_graphics_set_extra_config": 1,
+      "rust/expanded.rs | openttd_rust_graphics_set_is_configurable": 1,
+      "rust/expanded.rs | openttd_rust_grf_build_param_list": 1,
+      "rust/expanded.rs | openttd_rust_real_change_blitter": 1
+    },
+    "reason": "The facades of BaseMedia and GraphicsSet for the windows, openttd_main, the settings and the content list, each naming the kind of set as a value; the CAT data for midifile.cpp; CheckBlitter for two windows; the queued change of the blitter; the binding of the table; GRFBuildParamList; and two variables C++ uses by their symbols.",
+    "existing_alternatives": "One export for each kind of set, which triples them. The change deletes openttd_rust_blitter_find, openttd_rust_grf_file_scanner_scan and openttd_rust_grf_load.",
+    "retirement_condition": "Each export with its last C++ caller.",
+    "retiring_owner": "phase 5 (the windows, midifile.cpp, the video driver's queue); #1321 (settings.cpp); #1400 (openttd_main)"
+  },
+  {
+    "kind": "growth",
+    "counter": "generated_records",
+    "added": {
+      "abi-record-base_media.h": 24,
+      "abi-record-base_media_graphics.h": 8,
+      "abi-record-base_media_music.h": 17,
+      "abi-record-base_media_sounds.h": 4,
+      "abi-record-setting_addresses.h": 1,
+      "abi-table-gfxinit.h": 22
+    },
+    "reason": "The records of a base set, its files and descriptions, of the three kinds of set and of a song, which C++ reads in place; the table of gfxinit; and the address of last_newgrf_count in the setting catalog. They replace the hand-written C++ classes.",
+    "existing_alternatives": "A C++ copy of each set, or a call for each field.",
+    "retirement_condition": "The records when no C++ reads a set; the table with its last slot; the address with the catalog.",
+    "retiring_owner": "phase 5 (the windows and music drivers that read the sets); #1321 (the setting catalog); the owners of the table's slots"
+  },
+  {
+    "kind": "growth",
+    "counter": "outside_cpp",
+    "added": {
+      "generated/abi-layout-base_media.inc": 3,
+      "generated/abi-layout-base_media_graphics.inc": 1,
+      "generated/abi-layout-base_media_music.inc": 2,
+      "generated/abi-layout-base_media_sounds.inc": 1,
+      "generated/abi-layout-gfxinit.inc": 1,
+      "generated/abi-visit-OpenTTDGfxInitServices.hpp": 23,
+      "generated/abi-visit-OpenTTDSessionServices.hpp": 1
+    },
+    "reason": "Generated layout checks of the new records and table, and the completeness visitor of the new table and of the session's.",
+    "existing_alternatives": "None: they fail for a field that differs between the languages and for a slot left unfilled.",
+    "retirement_condition": "With the records and the tables.",
+    "retiring_owner": "phase 5, and the owners of the table's slots"
+  }
+]

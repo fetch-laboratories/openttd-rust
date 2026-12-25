@@ -1095,10 +1095,10 @@ fn add_file(
     s: &crate::newgrf_loading::Services,
     filename: &[u8],
     num_scanned: &mut u32,
-    exit_game: extern "C" fn() -> bool,
+    world: &crate::genworld::WorldServices,
 ) -> bool {
     // Abort if the user stopped the game during a scan.
-    if exit_game() {
+    if (world.exit_game)() {
         return false;
     }
 
@@ -1542,8 +1542,8 @@ struct GRFFileScanner<'a> {
     services: &'a crate::newgrf_loading::Services,
     /// The number of GRFs we have scanned.
     num_scanned: u32,
-    /// `_exit_game`, read for each file.
-    exit_game: extern "C" fn() -> bool,
+    /// The table of `_exit_game`, which is read for each file.
+    world: &'a crate::genworld::WorldServices,
 }
 
 impl FileScanner for GRFFileScanner<'_> {
@@ -1558,7 +1558,7 @@ impl FileScanner for GRFFileScanner<'_> {
             self.services,
             &filename[basepath_length..],
             &mut self.num_scanned,
-            self.exit_game,
+            self.world,
         ))
     }
 }
@@ -1569,7 +1569,7 @@ impl GRFFileScanner<'_> {
     #[expect(unsafe_code, reason = "the serialized skip flag")]
     fn do_scan(
         services: &crate::newgrf_loading::Services,
-        exit_game: extern "C" fn() -> bool,
+        world: &crate::genworld::WorldServices,
     ) -> u32 {
         let skip = SKIP_ALL_NEWGRF_SCANNING.get();
         // SAFETY: The module's contract; one load and one store.
@@ -1585,7 +1585,7 @@ impl GRFFileScanner<'_> {
         let mut fs = GRFFileScanner {
             services,
             num_scanned: 0,
-            exit_game,
+            world,
         };
         let mut scan = Scan {
             scanner: &mut fs,
@@ -1634,7 +1634,7 @@ pub(crate) fn scan_newgrf_files(
     tar_scanner_do_scan(TarScannerModes::from_element(TarScannerMode::NewGRF));
 
     debug!(grf, 1, "Scanning for NewGRFs");
-    let num = GRFFileScanner::do_scan(grf, world.exit_game);
+    let num = GRFFileScanner::do_scan(grf, world);
 
     debug!(grf, 1, "Scan complete, found {num} files");
     // The comparison reads the names alone, and no list.
