@@ -107,12 +107,24 @@ class DownloadTests(unittest.TestCase):
             self.assertEqual(server.asked, 6)
         self.assertFalse(self.path.exists())
 
-    def test_no_attempt_starts_past_the_total(self) -> None:
-        with patch.object(downloads, "TOTAL_SECONDS", 3), serve(*[503] * 6) as server:
-            # Patched sleeps take no time, so the 4-second pause is the first past it.
-            with self.assertRaises(subprocess.CalledProcessError):
-                self.fetch(server)
-        self.assertEqual(self.pauses(), [1, 2])
+    def test_the_total_bounds_the_attempts_and_the_pauses(self) -> None:
+        now = [0.0]  # Only a pause takes time.
+
+        def pause(seconds: float) -> None:
+            now[0] += seconds
+
+        self.sleep.side_effect = pause
+        with (
+            patch.object(downloads, "TOTAL_SECONDS", 8),
+            patch.object(downloads.time, "monotonic", side_effect=lambda: now[0]),
+            serve(503, 503, 503, STALL) as server,
+            self.assertRaises(subprocess.CalledProcessError) as raised,
+        ):
+            self.fetch(server)
+        # The fourth attempt starts at 7 and gets the last second; the pause of 8
+        # would end past the total.
+        self.assertEqual(raised.exception.returncode, 28)
+        self.assertEqual(self.pauses(), [1, 2, 4])
 
     def test_a_refused_connection_is_retried(self) -> None:
         with socket.socket() as unused:
