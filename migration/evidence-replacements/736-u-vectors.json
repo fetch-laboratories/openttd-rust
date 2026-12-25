@@ -16,7 +16,7 @@
       "source:tools/integer_probe.cpp",
       "comparison:compare-integers.py"
     ],
-    "oracle": "Original-only capture: the probe and its driver at 305ac20c28 built against the unchanged pinned 14ec60f248547d4d062a1160f0fc26d742319888 tree (GCC 13.3.0, GNU/Linux x86_64); the recipe and the conversion rule are in the oracle header. No candidate output supplies expectations. Oracle rust/openttd-kernels/src/integer/probe-oracle.txt. C++ calling-boundary observations stay in tools/migration/core-boundary-comparison.cpp (tools/core-boundary-comparison.py, batch A), each naming its retiring boundary. Integer section: PutIntegerBase overload resolution for char/enum/implicit-conversion types, STRGEN fatal log-before-commit timing and borrowed-view identity. The strgen/settingsgen output and malformed-pragma comparison never used the probe and continues as tools/generator-comparison.py.",
+    "oracle": "Original-only capture: the probe and its driver at 305ac20c28 built against the unchanged pinned 14ec60f248547d4d062a1160f0fc26d742319888 tree (GCC 13.3.0, GNU/Linux x86_64); the recipe and the conversion rule are in the oracle header. No candidate output supplies expectations. Oracle rust/openttd-kernels/src/integer/probe-oracle.txt. C++ calling-boundary observations stay in tools/migration/core-boundary-comparison.cpp (tools/core-boundary-comparison.py, batch A), each naming its retiring boundary. Integer section: PutIntegerBase overload resolution for char/enum/implicit-conversion types, STRGEN fatal log-before-commit timing and borrowed-view identity. The shipping C++ StringConsumer cursors, defaults and short reads are checked by src/tests/string_consumer.cpp and src/tests/string_consumer_bytes.cpp. The strgen/settingsgen output and malformed-pragma comparison never used the probe and continues as tools/generator-comparison.py.",
     "observations": {
       "PeekIntegerBase, TryReadIntegerBase, ReadIntegerBase with logged diagnostics and positions, SkipIntegerBase and ParseInteger for 8/16/32/64-bit signed and unsigned values, bases 0/8/10/16 and clamp over the bounded corpus (5312 cases)": [
         "rust:lib:integer::tests::integer_probe_api_matches_original"
@@ -27,8 +27,10 @@
       "Ordered sink calls: little-endian 8/16/32/64-bit writers, PutChar, PutUtf8 including the zero-length call, and the one-call versus no-call integer boundary": [
         "rust:lib:builder::tests::integer_probe_ordered_sinks_match_original"
       ],
-      "Consumer short-buffer, borrowed-offset and UTF-8 cursor gaps with logged diagnostics (103 cases)": [
-        "rust:lib:consumer::tests::integer_probe_consumer_gaps_match_original"
+      "Little-endian reads short of their width with the cursor left, the \"Source buffer too short\" diagnostic, and UTF-8 decoding of truncated, surrogate and invalid bytes": [
+        "rust:lib:newgrf_bytereader::tests::reads_leave_the_cursor_where_the_original_does",
+        "rust:lib:newgrf_text::translation::tests::byte_unicode_and_choice_semantics",
+        "rust:lib:utf8::tests::codec_view_and_consumer_match_original"
       ]
     }
   },
