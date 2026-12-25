@@ -140,6 +140,10 @@ pub const SPR_BRIDGE_DECKS_BASE: SpriteID =
 /// (`BRIDGE_DECKS_SPRITE_COUNT`).
 pub const BRIDGE_DECKS_SPRITE_COUNT: u16 = 6 * 4;
 
+/// From where can we start putting `NewGRFs`? (`SPR_NEWGRFS_BASE`)
+pub const SPR_NEWGRFS_BASE: SpriteID =
+    SPR_BRIDGE_DECKS_BASE + BRIDGE_DECKS_SPRITE_COUNT as SpriteID;
+
 /// `SPR_ROAD_DEPOT`.
 pub const SPR_ROAD_DEPOT: SpriteID = 1408;
 /// `SPR_FLAT_GRASS_TILE`.
@@ -160,6 +164,8 @@ pub const PALETTE_TO_TRANSPARENT: PaletteID = 802;
 pub const PALETTE_NEWSPAPER: PaletteID = 803;
 /// Number of bits for the sprite number (`SPRITE_WIDTH`).
 pub const SPRITE_WIDTH: u8 = 24;
+/// Maximum number of sprites that can be loaded at a given time (`MAX_SPRITES`).
+pub const MAX_SPRITES: SpriteID = 1 << SPRITE_WIDTH;
 
 /* These bits are applied to sprite ID */
 /// Toggles transparency in the sprite.

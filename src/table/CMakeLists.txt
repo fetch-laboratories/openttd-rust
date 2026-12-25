@@ -14,7 +14,6 @@ add_files(
     elrail_data.h
     heightmap_colours.h
     industry_land.h
-    landscape_sprite.h
     newgrf_debug_data.h
     object_land.h
     palette_convert.h

@@ -243,8 +243,6 @@ pub struct WorldServices {
     pub hide_windows: extern "C" fn(),
     /// `InteractiveRandom`.
     pub interactive_random: extern "C" fn() -> u32,
-    /// `GfxLoadSprites`.
-    pub load_sprites: extern "C" fn(),
     /// `HasModalProgress`.
     pub modal: extern "C" fn() -> bool,
     /// `SetObjectToPlace(SPR_CURSOR_ZZZ, PAL_NONE, HT_NONE, WC_MAIN_WINDOW, 0)`.
@@ -838,7 +836,7 @@ pub(crate) fn generate_world(
         store_automatic_settings(session);
 
         /* Load the right landscape stuff, and the NewGRFs! */
-        (s.load_sprites)();
+        crate::gfxinit::gfx_load_sprites();
         crate::type_registry::set_current_rail_type_label_list();
         crate::type_registry::set_current_road_type_label_list();
         // SAFETY: The module's contract; the counts are the process-wide ones.
@@ -1011,7 +1009,6 @@ crate::abi::layouts! {
         exit_game,
         hide_windows,
         interactive_random,
-        load_sprites,
         modal,
         place_cursor,
         prepare_progress,

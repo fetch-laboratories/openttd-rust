@@ -1254,8 +1254,8 @@ static void GraphicsSetSaveConfig(IniFile &ini)
 	IniGroup &group = ini.GetOrCreateGroup("graphicsset");
 	group.Clear();
 
-	group.GetOrCreateItem("name").SetValue(used_set->name);
-	group.GetOrCreateItem("shortname").SetValue(fmt::format("{:08X}", std::byteswap(used_set->shortname)));
+	group.GetOrCreateItem("name").SetValue(used_set->Name());
+	group.GetOrCreateItem("shortname").SetValue(fmt::format("{:08X}", std::byteswap(used_set->base.shortname)));
 
 	const GRFConfig *extra_cfg = used_set->GetExtraConfig();
 	if (extra_cfg != nullptr && !extra_cfg->param.empty()) {

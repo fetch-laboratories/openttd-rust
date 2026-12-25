@@ -8,6 +8,9 @@
 /** @file windows-abi.cpp Bounded first-32-bit layout and real C ABI call checks. */
 #include "stdafx.h"
 #include "autoreplace_base.h"
+#include "base_media_graphics.h"
+#include "base_media_music.h"
+#include "base_media_sounds.h"
 #include "blitter/base.hpp"
 #include "cargopacket.h"
 #include "company_base.h"
@@ -35,6 +38,7 @@
 #include "rust/consumer_ffi.h"
 #include "rust/encoded_ffi.h"
 #include "rust/ffi.h"
+#include "rust/gfxinit_table.h"
 #include "rust/history_ffi.h"
 #include "rust/generic_ffi.h"
 #include "rust/ini_ffi.h"

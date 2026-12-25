@@ -374,7 +374,7 @@ void MusicSystem::PlaylistRemove(size_t song_index)
 	auto it = std::end(playlist);
 	if (this->IsShuffle()) {
 		/* Playlist is shuffled, so remove the first instance. */
-		it = std::ranges::find_if(playlist, [&song](const auto &s) { return s.filename == song.filename && s.cat_index == song.cat_index; });
+		it = std::ranges::find_if(playlist, [&song](const auto &s) { return RustBytesView(s.filename) == RustBytesView(song.filename) && s.cat_index == song.cat_index; });
 	} else if (song_index < playlist.size()) {
 		/* Not shuffled, we can remove the entry directly. */
 		it = std::next(std::begin(playlist), song_index);
@@ -462,7 +462,7 @@ void MusicLoop()
 void ChangeMusicSet(int index)
 {
 	if (BaseMusic::GetIndexOfUsedSet() == index) return;
-	_music.ChangeMusicSet(BaseMusic::GetSet(index)->name);
+	_music.ChangeMusicSet(std::string{BaseMusic::GetSet(index)->Name()});
 }
 
 /**
@@ -492,7 +492,7 @@ struct MusicTrackSelectionWindow : public Window {
 				return GetString(STR_PLAYLIST_PROGRAM, STR_MUSIC_PLAYLIST_ALL + _settings_client.music.playlist);
 
 			case WID_MTS_CAPTION:
-				return GetString(STR_PLAYLIST_MUSIC_SELECTION_SETNAME, BaseMusic::GetUsedSet()->name);
+				return GetString(STR_PLAYLIST_MUSIC_SELECTION_SETNAME, BaseMusic::GetUsedSet()->Name());
 
 			default:
 				return this->Window::GetWidgetString(widget, stringid);
@@ -538,7 +538,7 @@ struct MusicTrackSelectionWindow : public Window {
 				Dimension d = {0, 0};
 
 				for (const auto &song : _music.music_set) {
-					d = maxdim(d, GetStringBoundingBox(GetString(STR_PLAYLIST_TRACK_NAME, song.tracknr, 2, song.songname)));
+					d = maxdim(d, GetStringBoundingBox(GetString(STR_PLAYLIST_TRACK_NAME, song.tracknr, 2, RustBytesView(song.songname))));
 				}
 				d.height *= std::max(NUM_SONGS_AVAILABLE, NUM_SONGS_PLAYLIST);
 
@@ -558,7 +558,7 @@ struct MusicTrackSelectionWindow : public Window {
 
 				Rect tr = r.Shrink(WidgetDimensions::scaled.framerect);
 				for (const auto &song : _music.music_set) {
-					DrawString(tr, GetString(STR_PLAYLIST_TRACK_NAME, song.tracknr, 2, song.songname));
+					DrawString(tr, GetString(STR_PLAYLIST_TRACK_NAME, song.tracknr, 2, RustBytesView(song.songname)));
 					tr.top += GetCharacterHeight(FS_SMALL);
 				}
 				break;
@@ -569,7 +569,7 @@ struct MusicTrackSelectionWindow : public Window {
 
 				Rect tr = r.Shrink(WidgetDimensions::scaled.framerect);
 				for (const auto &song : _music.active_playlist) {
-					DrawString(tr, GetString(STR_PLAYLIST_TRACK_NAME, song.tracknr, 2, song.songname));
+					DrawString(tr, GetString(STR_PLAYLIST_TRACK_NAME, song.tracknr, 2, RustBytesView(song.songname)));
 					tr.top += GetCharacterHeight(FS_SMALL);
 				}
 				break;
@@ -720,7 +720,7 @@ struct MusicWindow : public Window {
 			case WID_M_TRACK_NAME: {
 				Dimension d = GetStringBoundingBox(STR_MUSIC_TITLE_NONE);
 				for (const auto &song : _music.music_set) {
-					d = maxdim(d, GetStringBoundingBox(GetString(STR_MUSIC_TITLE_NAME, song.songname)));
+					d = maxdim(d, GetStringBoundingBox(GetString(STR_MUSIC_TITLE_NAME, RustBytesView(song.songname))));
 				}
 				d.width += padding.width;
 				d.height += padding.height + WidgetDimensions::scaled.fullbevel.bottom;
@@ -761,7 +761,7 @@ struct MusicWindow : public Window {
 				if (BaseMusic::GetUsedSet()->num_available == 0) {
 					DrawString(ir, STR_MUSIC_TITLE_NOMUSIC, TC_FROMSTRING, SA_HOR_CENTER);
 				} else if (_music.IsPlaying()) {
-					DrawString(ir, GetString(STR_MUSIC_TITLE_NAME, entry.songname), TC_FROMSTRING, SA_HOR_CENTER);
+					DrawString(ir, GetString(STR_MUSIC_TITLE_NAME, RustBytesView(entry.songname)), TC_FROMSTRING, SA_HOR_CENTER);
 				} else {
 					DrawString(ir, STR_MUSIC_TITLE_NONE, TC_FROMSTRING, SA_HOR_CENTER);
 				}

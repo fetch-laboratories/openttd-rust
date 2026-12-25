@@ -102,8 +102,7 @@ crate::abi::layouts! {
         airports, clocks, engine, engines, finance,
         generic, houses, industry, objects, stations, text, types,
         dup_sprite, get_container_version, get_grf_sprite_offset, load_next_sprite,
-        read_grf_sprite_offsets, set_unicode_glyph, skip_sprite_data,
-        calc_grf_md5sum, close_temporary, game_loop_pause, open_cached,
+        read_grf_sprite_offsets, set_unicode_glyph, skip_sprite_data, close_temporary, game_loop_pause, open_cached,
         open_temporary, update_newgrf_scan_status, user_error,
         display_opt, set_display_opt, set_tick_counter,
         add_badge_classes_to_configuration,
@@ -362,23 +361,19 @@ pub struct Services {
     /// `LoadNextSprite(load_index, file, file_sprite_id)` (`spritecache.cpp`).
     pub(crate) load_next_sprite: extern "C" fn(SpriteID, *mut SpriteFile, u32) -> bool,
     /// `ReadGRFSpriteOffsets` (`spritecache.cpp`).
-    read_grf_sprite_offsets: extern "C" fn(*mut SpriteFile),
+    pub(crate) read_grf_sprite_offsets: extern "C" fn(*mut SpriteFile),
     /// `SetUnicodeGlyph(size, key, sprite)` (`fontcache/spritefontcache.cpp`).
     pub(crate) set_unicode_glyph: extern "C" fn(FontSize, u32, SpriteID),
     /// `SkipSpriteData` (`spritecache.cpp`).
     pub(crate) skip_sprite_data: extern "C" fn(*mut SpriteFile, u8, u16) -> bool,
 
-    /// `CalcGRFMD5Sum(config, subdir)` (`newgrf_config.cpp`), which reads the file named
-    /// `filename` and stores its digest in `*md5sum`: whether the sum was computed.
-    calc_grf_md5sum:
-        extern "C" fn(*const u8, usize, Subdirectory, *mut crate::md5::MD5Hash) -> bool,
     /// The destructor of the `std::optional<SpriteFile>` in `storage`, which `open_temporary`
     /// filled.
     close_temporary: extern "C" fn(*mut TemporarySpriteFile),
     /// `VideoDriver::GetInstance()->GameLoopPause()` (`video/video_driver.cpp`).
     game_loop_pause: extern "C" fn(),
     /// `OpenCachedSpriteFile(filename, subdir, palette_remap)` (`spritecache.cpp`).
-    open_cached: extern "C" fn(*const u8, usize, Subdirectory, bool) -> *mut SpriteFile,
+    pub(crate) open_cached: extern "C" fn(*const u8, usize, Subdirectory, bool) -> *mut SpriteFile,
     /// Construct a `std::optional<SpriteFile>` holding `SpriteFile(filename, subdir,
     /// palette_remap)` in the caller's `storage`: the file.
     open_temporary: extern "C" fn(
@@ -391,10 +386,10 @@ pub struct Services {
     /// `UpdateNewGRFScanStatus(num, name)` (`newgrf_gui.cpp`).
     update_newgrf_scan_status: extern "C" fn(u32, *const u8, usize),
     /// `UserError("{}", message)`, which does not return.
-    user_error: extern "C" fn(*const u8, usize),
+    pub(crate) user_error: extern "C" fn(*const u8, usize),
 
     /// `_display_opt`.
-    display_opt: extern "C" fn() -> u8,
+    pub(crate) display_opt: extern "C" fn() -> u8,
     /// Store `_display_opt`.
     set_display_opt: extern "C" fn(u8),
     /// Store `TimerGameTick::counter`.
@@ -424,21 +419,6 @@ pub struct TemporarySpriteFile {
 }
 
 impl Services {
-    /// `CalcGRFMD5Sum(config, subdir)`: the file named by the config's filename is read and
-    /// its digest stored in the config's `ident.md5sum`. Whether the sum was computed.
-    #[expect(unsafe_code, reason = "a live config (the module's contract)")]
-    pub(crate) fn calc_grf_md5sum(&self, config: *mut GRFConfig, subdir: Subdirectory) -> bool {
-        // SAFETY: The module's contract: the config is live, and the leaf reads the name and
-        // writes the digest, two fields that do not overlap, through their addresses.
-        let (filename, md5sum) = unsafe {
-            (
-                (*config).filename.as_slice(),
-                &raw mut (*config).ident.md5sum,
-            )
-        };
-        (self.calc_grf_md5sum)(filename.as_ptr(), filename.len(), subdir, md5sum)
-    }
-
     /// `UpdateNewGRFScanStatus(num, config->GetName())`.
     #[expect(unsafe_code, reason = "a live config (the module's contract)")]
     pub(crate) fn update_newgrf_scan_status(&self, num: u32, config: *const GRFConfig) {
@@ -3340,13 +3320,6 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
     (s.set_display_opt)(display_opt);
 }
 
-/// [`load_new_grf`] for C++'s `LoadNewGRF` facade.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_grf_load(s: &Services, load_index: SpriteID, num_baseset: u32) {
-    load_new_grf(s, load_index, num_baseset);
-}
-
 /// Test-only table for `crate::test_tables`; its private fields keep it in this module.
 #[cfg(test)]
 pub(crate) const TEST_TABLE: Services = Services {
@@ -3371,7 +3344,6 @@ pub(crate) const TEST_TABLE: Services = Services {
     set_unicode_glyph: crate::test_tables::unreachable3,
     skip_sprite_data: crate::test_tables::unreachable3,
 
-    calc_grf_md5sum: crate::test_tables::unreachable4,
     close_temporary: crate::test_tables::unreachable1,
     game_loop_pause: crate::test_tables::unreachable0,
     open_cached: crate::test_tables::unreachable4,

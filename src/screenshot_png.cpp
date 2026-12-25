@@ -84,7 +84,7 @@ public:
 
 		std::string message;
 		message.reserve(1024);
-		format_append(message, "Graphics set: {} ({})\n", BaseGraphics::GetUsedSet()->name, fmt::join(BaseGraphics::GetUsedSet()->version, "."));
+		format_append(message, "Graphics set: {} ({})\n", BaseGraphics::GetUsedSet()->Name(), fmt::join(BaseGraphics::GetUsedSet()->Version(), "."));
 		message += "NewGRFs:\n";
 		if (_game_mode != GM_MENU) {
 			for (const auto &c : _grfconfig) {

@@ -95,7 +95,10 @@ enum FindGRFConfigMode : uint8_t {
 	FGCM_ANY,         ///< Use first found
 };
 
-extern uint _missing_extra_graphics;  ///< Number of sprites provided by the fallback extra GRF, i.e. missing in the baseset.
+extern "C" {
+extern const uint _missing_extra_graphics; ///< Number of sprites provided by the fallback extra GRF, i.e. missing in the baseset.
+extern int _skip_all_newgrf_scanning;      ///< Set this flag to prevent any NewGRF scanning from being done, 1 for the next scan alone.
+}
 
 /** GRFConfig::MAX_NUM_PARAMS: the number of parameters of a GRF. */
 static constexpr uint8_t GRF_CONFIG_MAX_NUM_PARAMS = 0x80;
@@ -103,6 +106,7 @@ static constexpr uint8_t GRF_CONFIG_MAX_NUM_PARAMS = 0x80;
 /* GRFIdentifier, GRFError, GRFParameterInfo with its value names, and GRFConfig are defined in Rust (newgrf_config.rs). */
 #include "rust/rust_vector.h"
 #include "rust/owned_bytes.h"
+#include "rust/string_services.h"
 #include "abi-record-newgrf_config.h"
 
 /** A list of owned configs, a std::vector<std::unique_ptr<GRFConfig>> in the original. */
@@ -135,6 +139,7 @@ void openttd_rust_grf_config_list_free(GRFConfigList *list);
 void openttd_rust_grf_config_list_copy(GRFConfigList *dst, const GRFConfigList *src, bool init_only);
 void openttd_rust_grf_config_list_append_static(GRFConfigList *dst);
 void openttd_rust_reset_grf_config(bool defaults);
+void openttd_rust_grf_build_param_list(const GRFConfig &c, void (*sink)(void *target, const uint8_t *bytes, size_t length) noexcept, void *target);
 GRFListCompatibility openttd_rust_is_good_grf_config_list(GRFConfigList *grfconfig);
 const GRFConfig *openttd_rust_find_grf_config(uint32_t grfid, FindGRFConfigMode mode, const MD5Hash *md5sum, uint32_t desired_version);
 GRFConfig *openttd_rust_get_grf_config(uint32_t grfid, uint32_t mask);
@@ -262,12 +267,14 @@ struct NewGRFScanCallback {
 	virtual void OnNewGRFsScanned() = 0;
 };
 
-size_t GRFGetSizeOfDataSection(FileHandle &f);
-bool CalcGRFMD5Sum(std::string_view filename, Subdirectory subdir, MD5Hash &md5sum);
-
-void ScanNewGRFFiles(NewGRFScanCallback *callback);
 bool FillGRFDetails(GRFConfig &config, bool is_static, Subdirectory subdir = NEWGRF_DIR);
-std::string GRFBuildParamList(const GRFConfig &c);
+/** Build a string containing space separated parameter values. */
+inline std::string GRFBuildParamList(const GRFConfig &c)
+{
+	std::string result;
+	openttd_rust_grf_build_param_list(c, RustStringAppend, &result);
+	return result;
+}
 
 /* In newgrf_gui.cpp */
 void ShowNewGRFSettings(bool editable, bool show_params, bool exec_changes, GRFConfigList &config);

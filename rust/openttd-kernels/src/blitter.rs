@@ -200,7 +200,7 @@ static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
 
 /// The bound native table.
 #[expect(unsafe_code, reason = "reads the bound native table")]
-fn services() -> &'static Services {
+pub(crate) fn services() -> &'static Services {
     // SAFETY: The module's contract: bound before `main`, for the process.
     unsafe { SERVICES.table() }
 }
@@ -359,8 +359,14 @@ impl BlitterKind {
     ];
 
     /// The name of the blitter.
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         Self::REGISTRY[usize::from(self.0)].0
+    }
+
+    /// `GetScreenDepth`: the screen depth this blitter works for, or 0 for the null blitter. Every
+    /// blitter that is still a C++ class is a 32bpp one.
+    pub(crate) fn screen_depth(self) -> u8 {
+        self.blitter().map_or(32, |blitter| blitter.screen_depth())
     }
 
     /// Whether this build has the blitter and the computer can run it: whether the original
@@ -442,7 +448,7 @@ pub fn get_current_blitter() -> Option<BlitterKind> {
 
 /// `BlitterFactory::GetBlitterFactory`: the blitter with the given name, or the default one for
 /// an empty name. `None` when there isn't one with the wanted name, or it is not usable.
-fn get_blitter_factory(services: &Services, name: &[u8]) -> Option<BlitterKind> {
+pub(crate) fn get_blitter_factory(services: &Services, name: &[u8]) -> Option<BlitterKind> {
     let default_blitter = if services.with_dedicated {
         "null"
     } else if services.with_cocoa {
@@ -488,18 +494,6 @@ fn get_blitters_info(services: &Services) -> String {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_blitter_bind(services: *const Services) {
     SERVICES.exchange(services);
-}
-
-/// [`get_blitter_factory`] for C++, `INVALID` for none.
-///
-/// # Safety
-/// `name` is readable for the call.
-#[expect(unsafe_code, reason = "a C ABI export that reads its name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_blitter_find(name: ByteSpan) -> BlitterKind {
-    // SAFETY: This function's contract.
-    let name = unsafe { name.bytes() };
-    get_blitter_factory(services(), name).unwrap_or(BlitterKind::INVALID)
 }
 
 /// [`select_blitter`] for C++, `INVALID` for none.

@@ -9,7 +9,8 @@
 
 use crate::debug::{Bytes, debug};
 use crate::fileio_func::error_message;
-use crate::ini_type::{IniLoadFile, Owned};
+use crate::ini_type::IniLoadFile;
+use crate::owned_record::Owned;
 use crate::services::ByteSpan;
 use crate::stdio::{FileHandle, ottd2fs};
 
