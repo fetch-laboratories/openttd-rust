@@ -288,12 +288,19 @@ pub extern "C" fn openttd_rust_set_random_seed(seed: u32) {
 /// [`random_bytes_with_fallback`] for C++'s `RandomBytesWithFallback`.
 ///
 /// # Safety
-/// `data` holds `size` initialized bytes that nothing else reaches during the call.
+/// `data` has room for `size` bytes that nothing else reaches during the call. They need not
+/// be initialized: both C++ callers pass a fresh stack array.
 #[expect(unsafe_code, reason = "the exported symbol and the caller's buffer")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_random_bytes_with_fallback(data: *mut u8, size: usize) {
-    // SAFETY: This function's contract.
-    random_bytes_with_fallback(unsafe { crate::game_state::ffi_slice_mut(data, size) });
+    // SAFETY: This function's contract; the zeros initialize every byte the slice covers.
+    let buf = unsafe {
+        if size != 0 {
+            data.write_bytes(0, size);
+        }
+        crate::game_state::ffi_slice_mut(data, size)
+    };
+    random_bytes_with_fallback(buf);
 }
 
 /// The streams as the tests choose and count their draws. It only reads and writes the
