@@ -1993,6 +1993,18 @@ class PushTests(unittest.TestCase):
             preflight_stamp.record("base", code)
             self.assertEqual(self.push(repo, code), "")
 
+    def test_only_githubs_answer_shows_that_a_branch_has_no_ready_pr(self) -> None:
+        ready, draft = ({"number": n, "isDraft": n == 8} for n in (7, 8))
+        for answer, number in (([], None), ([draft], None), ([draft, ready], 7)):
+            with patch.object(git_hooks.vcs, "gh", return_value=json.dumps(answer)):
+                self.assertEqual(git_hooks.ready_pr("work"), number)
+        failed = subprocess.CalledProcessError(1, ["gh"], "", "HTTP 502")
+        with (
+            patch.object(git_hooks.vcs, "gh", side_effect=failed),
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            git_hooks.ready_pr("work")
+
     def hook_push(
         self, repo: Path, sha: str, ref: str, url: str, queue: object
     ) -> tuple[int, str, Mock, Mock]:

@@ -72,16 +72,11 @@ def fast_tier(base: str, head: str, inert: bool) -> list[preflight.Step]:
 
 
 def ready_pr(branch: str) -> int | None:
-    """The number of the open, ready PR from this branch, or None."""
-    try:
-        pull = json.loads(
-            vcs.gh("pr", "view", branch, "--json", "number,isDraft,state")
-        )
-    except (OSError, subprocess.CalledProcessError, ValueError):
-        return None
-    if pull.get("state") == "OPEN" and not pull.get("isDraft"):
-        return int(pull["number"])
-    return None
+    """The number of the open, ready PR from this branch, or None. Raises when
+    GitHub does not answer, which refuses the push."""
+    fields = ("--state", "open", "--json", "number,isDraft")
+    pulls = json.loads(vcs.gh("pr", "list", "--head", branch, *fields))
+    return next((int(pull["number"]) for pull in pulls if not pull["isDraft"]), None)
 
 
 def check_push(ref: str, sha: str, base: str, env: dict[str, str], logs: Path) -> str:

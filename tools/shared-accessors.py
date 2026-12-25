@@ -76,6 +76,8 @@ def _definitions(source: str, with_literals: bool) -> Iterator[tuple[str, str, i
     literals: dict[int, str] = {}
 
     def mask(match: re.Match[str]) -> str:
+        if match["number"]:
+            return match[0]
         if with_literals and match[0][0] in "\"'":
             literals[match.start()] = (
                 "LITERAL_" + hashlib.sha256(match[0].encode()).hexdigest().upper()
@@ -83,7 +85,9 @@ def _definitions(source: str, with_literals: bool) -> Iterator[tuple[str, str, i
         return re.sub(r"[^\n]", " ", match[0])
 
     source = re.sub(
-        r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',
+        # A number's digit separators (1'000'000) start no character literal.
+        r"(?P<number>\b\d[\w.]*(?:'\w[\w.]*)*)"
+        r'|/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',
         mask,
         source,
         flags=re.S,
