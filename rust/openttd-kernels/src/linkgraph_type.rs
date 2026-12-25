@@ -19,7 +19,6 @@ crate::pool::pool_id!(LinkGraphID);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LinkGraphJobID(u16);
 crate::strong_typedef_type::impl_base!(LinkGraphJobID, u16);
-crate::pool::pool_id!(LinkGraphJobID);
 
 /// `EdgeUpdateModes`, the `EnumBitSet<EdgeUpdateMode, uint8_t>` base value.
 #[repr(transparent)]

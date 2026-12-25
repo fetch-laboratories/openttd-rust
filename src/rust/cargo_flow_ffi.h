@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file cargo_flow_ffi.h Rust flows, flow maps and the finished link graph job's application. */
+/** @file cargo_flow_ffi.h Rust flows and flow maps. */
 #ifndef RUST_CARGO_FLOW_FFI_H
 #define RUST_CARGO_FLOW_FFI_H
 #include <stdint.h>
@@ -27,9 +27,6 @@ typedef struct {
 	uint16_t origin;
 	uint8_t found;
 } OpenTTDCargoOrigin;
-/** The finished job's publication table, defined in cargo_flow_table.h. */
-struct OpenTTDCargoFlowServices;
-struct OpenTTDLinkGraphJobRecord;
 /* A flow borrowed from a map is only read, and stays valid until the map next changes. Calls are
  * serial: the game-state mutex for a station's flows, and the joined job for its maps. */
 OpenTTDCargoFlow *openttd_rust_flow_new(uint16_t st, uint32_t flow, uint8_t restricted);
@@ -45,9 +42,6 @@ OpenTTDCargoOrigin openttd_rust_flow_map_next(const OpenTTDCargoFlowMap *map, ui
 uint8_t openttd_rust_flow_map_insert(OpenTTDCargoFlowMap *map, uint16_t origin, const OpenTTDCargoFlow *flow);
 uint32_t openttd_rust_flow_map_get_flow(const OpenTTDCargoFlowMap *map);
 uint32_t openttd_rust_flow_map_get_flow_via(const OpenTTDCargoFlowMap *map, uint16_t via);
-/* LinkGraphJob::~LinkGraphJob after the join: the CleaningPool() return, the abort assertion and
- * the publication of the job's flows to the stations. */
-void openttd_rust_flow_apply(const struct OpenTTDCargoFlowServices *services, struct OpenTTDLinkGraphJobRecord *job);
 #ifdef __cplusplus
 }
 #endif

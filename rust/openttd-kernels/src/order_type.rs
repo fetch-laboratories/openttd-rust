@@ -398,7 +398,7 @@ impl OrderDepotAction {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ModifyTimetableFlags(u8);
-crate::enum_type::impl_underlying!(ModifyTimetableFlags, u8; from_underlying);
+crate::enum_type::impl_underlying!(ModifyTimetableFlags, u8);
 
 impl ModifyTimetableFlags {
     /// Set wait time.

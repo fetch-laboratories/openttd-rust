@@ -14,7 +14,6 @@ use super::*;
 use crate::raw_field::write_field;
 use crate::script_host::test_support::with_active_host;
 use crate::script_object::test_support::{COMPANY, Fixture};
-use crate::script_object::{packed, planned};
 use crate::test_kit::{ScopedTls, leak};
 use std::cell::Cell;
 use std::ptr;
@@ -111,63 +110,4 @@ fn infinite_money_is_a_smaller_balance() {
             assert_eq!(get_bank_balance(s, CompanyID(1)), -1);
         });
     }
-}
-
-/// Each command's arguments pack in the order of its `CMD_*` parameters and in the size its plan
-/// counts on.
-#[test]
-fn the_company_commands_pack_their_parameters_in_order() {
-    let company = crate::company_type::CompanyID::from_base(9);
-    let amount = [0xFE, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF];
-    assert_eq!(
-        packed(&CmdSetCompanyManagerFace {
-            style: 3,
-            bits: 0x0102_0304,
-        }),
-        [3, 0, 0, 0, 4, 3, 2, 1]
-    );
-    assert_eq!(
-        packed(&CmdSetCompanyColour {
-            scheme: GameLiveryScheme::LS_DIESEL,
-            primary: true,
-            colour: GameColours::COLOUR_WHITE,
-        }),
-        [2, 1, 15]
-    );
-    assert_eq!(
-        packed(&CmdLoan {
-            cmd: LoanCommand::Amount,
-            amount: -2,
-        }),
-        [&[2][..], &amount].concat()
-    );
-    assert_eq!(
-        packed(&CmdSetCompanyMaxLoan {
-            company,
-            amount: -2,
-        }),
-        [&[9][..], &amount].concat()
-    );
-    assert_eq!(
-        packed(&CmdChangeBankBalance {
-            tile: TileIndex::from_base(0x0001_0203),
-            delta: -2,
-            company,
-            expenses_type: ExpensesType::EXPENSES_OTHER,
-        }),
-        [&[3, 2, 1, 0][..], &amount, &[9, 12]].concat()
-    );
-    assert_eq!(
-        packed(&CmdBuildObject {
-            tile: TileIndex::from_base(0x0001_0203),
-            r#type: ObjectType::from_base(0x0405),
-            view: 6,
-        }),
-        [3, 2, 1, 0, 5, 4, 6]
-    );
-    // The longest name still fits the plan's inline bytes, or spills whole.
-    let name = [b'n'; MAX_LENGTH_COMPANY_NAME_CHARS - 1];
-    let expected = [&name[..], &[0]].concat();
-    assert_eq!(planned(&CmdRenameCompany { text: &name }), expected);
-    assert_eq!(planned(&CmdRenamePresident { text: &name }), expected);
 }

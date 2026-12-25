@@ -10,7 +10,7 @@ use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
 use crate::company_func::current_company;
 use crate::direction_type::DiagDirection;
-use crate::endian_buffer::{Destination, EndianBufferWriter};
+use crate::endian_buffer::command_args;
 use crate::engine::Lifecycle;
 use crate::engine_type::EngineID;
 use crate::engine_type::RailVehicleTypes;
@@ -22,7 +22,6 @@ use crate::newgrf_callbacks::CALLBACK_FAILED;
 use crate::newgrf_debug::delete_newgrf_inspect_window;
 use crate::newgrf_text_type::GRFStringID;
 use crate::raw_field::{read_field, write_field};
-use crate::script_object::PackCommand;
 use crate::services::{CommandCost, Cost};
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
@@ -1002,14 +1001,9 @@ pub(crate) struct CmdMoveRailVehicle {
     pub(crate) move_chain: bool,
 }
 
-impl PackCommand for CmdMoveRailVehicle {
-    const PACKED_SIZE: usize = 9;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.src_veh.base())
-            .write_u32(self.dest_veh.base())
-            .write_bool(self.move_chain);
-    }
-}
+command_args!(CMD_MOVE_RAIL_VEHICLE: CmdMoveRailVehicle {
+    src_veh, dest_veh, move_chain,
+}, location);
 
 /// `CmdMoveRailVehicle`: move a rail vehicle around inside the depot.
 /// `DoCommandFlag::AutoReplace` is set when autoreplace tries to undo its

@@ -44,7 +44,7 @@ use crate::town_type::TownID;
 use crate::track_type::TrackdirBits;
 use crate::tree_map::TreeGround;
 use crate::tree_map::TreeType;
-use crate::trees::PlantTreeArgs;
+use crate::trees::CmdPlantTree;
 
 /// `ScriptTile::Slope`: enumeration for the slope-type.
 #[repr(transparent)]
@@ -596,9 +596,9 @@ pub(crate) fn plant_tree(w: &World<'_>, tile: TileIndex, plan: &mut CommandPlan)
         return false;
     }
 
-    plan.write(&PlantTreeArgs {
-        tile: tile.base(),
-        start_tile: tile.base(),
+    plan.write(&CmdPlantTree {
+        tile,
+        start_tile: tile,
         tree_to_plant: TreeType::TREE_INVALID.to_underlying(),
         diagonal: false,
     });
@@ -630,9 +630,9 @@ pub(crate) fn plant_tree_rectangle(
         return false;
     }
 
-    plan.write(&PlantTreeArgs {
-        tile: tile.base(),
-        start_tile: end_tile.base(),
+    plan.write(&CmdPlantTree {
+        tile,
+        start_tile: end_tile,
         tree_to_plant: TreeType::TREE_INVALID.to_underlying(),
         diagonal: false,
     });
