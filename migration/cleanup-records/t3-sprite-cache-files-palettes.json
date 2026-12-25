@@ -21,7 +21,7 @@
       "rust/expanded.rs | openttd_rust_sprite_allocate_data": 1,
       "rust/expanded.rs | openttd_rust_sprite_exists": 1
     },
-    "reason": "The facades of the sprite cache, the pixel buffers and the palette for the drawing code, the windows, the font files and the video drivers, and the two statics C++ reads in place. The change deletes four exports of palette.rs and 19 callback slots.",
+    "reason": "The facades of the sprite cache, the pixel buffers and the palette for the drawing code, the windows, the font files and the video drivers, and the two statics C++ reads in place. The change deletes four exports of palette.rs and 17 callback slots and a data pointer.",
     "existing_alternatives": "A C++ copy of the cache's entries or of the palette, or the C++ bodies left where Rust asks them through slots.",
     "retirement_condition": "Each export with its last C++ caller.",
     "retiring_owner": "#1402 (the font files: the pixel buffers, the allocator); #1403 and #1404 (gfx.cpp, sprite.cpp, viewport.cpp); #1321 (_sprite_cache_size in the settings table); phase 5 (windows, video drivers)"
