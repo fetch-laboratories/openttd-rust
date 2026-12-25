@@ -19,6 +19,7 @@ import time
 import unittest
 import unittest.mock
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any, cast
@@ -5172,7 +5173,9 @@ class ReferenceStopTests(unittest.TestCase):
 
         def build(native: Path, target: Path, env: dict[str, str]) -> Path:
             linked.append(native)
-            return target / "adapter"
+            target.mkdir(parents=True)
+            (target / "openttd-towns").write_text(native.name)
+            return target / "openttd-towns"
 
         same: dict[str, Path] = {
             role: self.binaries["candidate"] for role in simulate.ROLES
@@ -5194,8 +5197,12 @@ class ReferenceStopTests(unittest.TestCase):
                 ({}, [trees["REFERENCE_BUILD"]] * 2),
             ):
                 linked.clear()
+                run = self.out / f"run-{len(env)}"
+                builds: dict[str, Path] = {
+                    role: run / f"{role}-runtime" for role in simulate.ROLES
+                }
                 console_adapter.prepared_console(
-                    "towns", build, same, self.builds, self.out / "adapters", env
+                    "towns", build, same, builds, run / "scenario", env
                 )
                 self.assertEqual(linked, expected)
 
@@ -5215,6 +5222,100 @@ class ReferenceStopTests(unittest.TestCase):
         self.assertEqual(
             simulation_cli.sanitizer_summary([result, stopped])["reference_stops"],
             {"S": ["b"]},
+        )
+
+
+class RunAdapterTests(unittest.TestCase):
+    """A run builds each adapter once, however many scenarios need it."""
+
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.out = Path(directory.name)
+        self.builds: dict[str, Path] = {
+            role: self.out / f"{role}-runtime" for role in simulate.ROLES
+        }
+        self.binaries: dict[str, Path] = {
+            role: build / "game" for role, build in self.builds.items()
+        }
+        self.linked: list[str] = []
+        for name in ("reference", "candidate"):
+            tree = self.out / f"native-{name}"
+            self.enterContext(
+                patch.object(migration, f"{name.upper()}_BUILD", tree),
+            )
+            self.enterContext(
+                patch.object(
+                    migration, f"{name}_lock", lambda *_, **__: contextlib.nullcontext()
+                )
+            )
+
+    def build(self, native: Path, folder: Path, env: dict[str, str]) -> Path:
+        self.linked.append(native.name)
+        folder.mkdir(parents=True)
+        binary = folder / "openttd-towns"
+        binary.write_text(f"{native.name} {len(self.linked)}")
+        if "FAIL" in env:
+            raise subprocess.CalledProcessError(1, "link")
+        return binary
+
+    def prepare(self, scenario: str, env: dict[str, str] | None = None) -> list[str]:
+        from simulation import console_adapter
+
+        executables = console_adapter.prepared_console(
+            "towns",
+            self.build,
+            self.binaries,
+            self.builds,
+            self.out / scenario / "input",
+            env or {},
+        )
+        for role, executable in executables.items():
+            self.assertEqual(
+                executable, self.out / scenario / "input" / role / "openttd-towns"
+            )
+        return [executable.read_text() for executable in executables.values()]
+
+    def test_a_second_scenario_takes_the_first_ones_adapters(self) -> None:
+        first = self.prepare("one")
+        self.assertEqual(first, ["native-reference 1", "native-candidate 2"])
+        # A passed scenario's folder is removed while others still run.
+        shutil.rmtree(self.out / "one")
+        self.assertEqual(self.prepare("two"), first)
+        self.assertEqual(self.linked, ["native-reference", "native-candidate"])
+
+    def test_the_original_against_itself_builds_one(self) -> None:
+        self.builds["candidate"] = self.builds["reference"]
+        self.binaries["candidate"] = self.binaries["reference"]
+        self.assertEqual(self.prepare("one"), ["native-reference 1"] * 2)
+
+    def test_scenarios_at_once_wait_for_one_build(self) -> None:
+        together = threading.Barrier(4)
+        build = self.build
+
+        def slow(native: Path, folder: Path, env: dict[str, str]) -> Path:
+            time.sleep(0.05)
+            return build(native, folder, env)
+
+        def scenario(number: int) -> list[str]:
+            together.wait(30)
+            return self.prepare(f"scenario-{number}")
+
+        with (
+            patch.object(self, "build", slow),
+            ThreadPoolExecutor(4) as pool,
+        ):
+            found = list(pool.map(scenario, range(4)))
+        self.assertEqual(len(self.linked), 2)
+        self.assertEqual(found, [found[0]] * 4)
+
+    def test_a_failed_build_leaves_no_adapter(self) -> None:
+        for _ in range(2):  # The next scenario tries again and fails too.
+            with self.assertRaises(subprocess.CalledProcessError):
+                self.prepare("one", {"FAIL": "1"})
+        self.assertEqual(self.linked, ["native-reference"] * 2)
+        self.assertEqual(
+            self.prepare("two"), ["native-reference 3", "native-candidate 4"]
         )
 
 
