@@ -16,7 +16,7 @@ Agent: <agent path> | Model: <exact model> | Reasoning effort: <effort>
 
 ## Residue
 
-<!-- Each item this PR leaves for later, with its reason and owner issue, or "None". -->
+<!-- Each item this PR leaves for later, with its reason and a link to the comment on its owner issue that holds it (docs/planning.md#issue-placement-and-deferral), or "None". -->
 
 ## Checks
 
