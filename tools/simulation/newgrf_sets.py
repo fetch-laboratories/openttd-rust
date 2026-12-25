@@ -229,6 +229,19 @@ def last_event_counts(run_dir: Path) -> dict[str, int]:
     }
 
 
+def check_profile_evidence(lines: list[str], rows: list[dict[str, str]]) -> None:
+    """The original's profiles show each kind of line and call the scenario is for."""
+    problems = [m for m in PROFILE_MARKERS if not any(m in line for line in lines)]
+    if not any(int(row["Depth"]) > 0 for row in rows):
+        problems.append("a call of a group within a group")
+    if not any(int(row["CallbackID"], 16) for row in rows):
+        problems.append("a callback")
+    if all(int(row["CallbackID"], 16) for row in rows):
+        problems.append("a sprite request")
+    if problems:
+        raise ValueError(f"reference profile evidence incomplete: {problems}")
+
+
 def check_profile(
     run: Run, mode: core.Mode, role: core.Role, result: core.Result
 ) -> None:
@@ -238,15 +251,7 @@ def check_profile(
     calls = {grfid: profile_calls(rows) for grfid, rows in files.items()}
     rows = [row for file in calls.values() for row in file]
     if role == "reference":
-        problems = [m for m in PROFILE_MARKERS if not any(m in line for line in lines)]
-        if not any(int(row["Depth"]) > 0 for row in rows):
-            problems.append("a call of a group within a group")
-        if not any(int(row["CallbackID"], 16) for row in rows):
-            problems.append("a callback")
-        if all(int(row["CallbackID"], 16) for row in rows):
-            problems.append("a sprite request")
-        if problems:
-            raise ValueError(f"reference profile evidence incomplete: {problems}")
+        check_profile_evidence(lines, rows)
     written = {grfid: len(rows) for grfid, rows in files.items()}
     logged = last_event_counts(folder)
     if logged != written:
