@@ -5,101 +5,514 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! `openttd-strgen STRINGS_H TABLE_STRINGS_RS...`: fails unless each `table::strings` source a
-//! Rust archive compiled, which `openttd-kernels`' build script writes from the master language
-//! file and copies for this check, holds the `StringID` constants of the `table/strings.h` C++
-//! strgen wrote from the same file, name for name and value for value. Each `CMake` build runs it
-//! on both archives' copies before linking the game and its native tests.
+//! Tool to create computer readable (stand-alone) translation files (`strgen/strgen.cpp`).
 
-use std::collections::BTreeMap;
+use openttd_core::getoptdata::{GetOpt, GetOptData, OptionData, OptionDataType};
+use openttd_core::language::LanguagePackHeader;
+use openttd_core::strings_type::TEXT_TAB_END;
+use openttd_strgen::strgen::FileSource;
+use openttd_strgen::strgen_base::{
+    Fatal, HeaderWriter, LanguageWriter, Location, Reports, StrgenState, StringData, StringReader,
+};
+use openttd_strgen::strgen_tables::{
+    CMD_STRUCTS, CmdFlag, PLURAL_FORMS, PRAGMAS, ParseCmdProc, max_plural_forms,
+};
+use std::borrow::Cow;
+use std::ffi::OsStr;
+use std::fs::{self, File};
+use std::io::{self, BufWriter, Write};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::{env, fs};
 
-use openttd_strgen::table_strings;
+/// Text as a C stream in text mode writes it: with `\r\n` line ends on Windows.
+fn text_mode(text: &[u8]) -> Cow<'_, [u8]> {
+    if cfg!(windows) {
+        Cow::Owned(
+            text.split(|&c| c == b'\n')
+                .collect::<Vec<_>>()
+                .join(&b"\r\n"[..]),
+        )
+    } else {
+        Cow::Borrowed(text)
+    }
+}
 
-/// The `static const StringID NAME = 0xID;` lines of `HeaderFileWriter::WriteStringID`, in file
-/// order.
-fn header_string_ids(header: &str) -> Result<Vec<(String, u32)>, String> {
-    let mut ids = Vec::new();
-    for line in header.lines() {
-        let Some(definition) = line.strip_prefix("static const StringID ") else {
-            continue;
+/// `fmt::print(stdout, ...)`. A stream that cannot be written is ignored.
+fn print(text: &[u8]) {
+    io::stdout().write_all(&text_mode(text)).unwrap_or_default();
+}
+
+/// `fmt::print(stderr, ...)`. A stream that cannot be written is ignored.
+fn print_error(text: &[u8]) {
+    io::stderr().write_all(&text_mode(text)).unwrap_or_default();
+}
+
+/// `LINE_NUM_FMT(kind)`: a message as the compiler of the platform prints its own.
+fn message_line(kind: &str, at: Location<'_>, msg: &[u8]) -> Vec<u8> {
+    let line = at.line.to_string();
+    if cfg!(target_env = "msvc") {
+        [
+            at.file,
+            b" (",
+            line.as_bytes(),
+            b"): warning: ",
+            msg,
+            b" (",
+            kind.as_bytes(),
+            b")\n",
+        ]
+        .concat()
+    } else {
+        [
+            at.file,
+            b":",
+            line.as_bytes(),
+            b": ",
+            kind.as_bytes(),
+            b": ",
+            msg,
+            b"\n",
+        ]
+        .concat()
+    }
+}
+
+/// Prints each message to the standard error stream, and ends the run on an unreadable integer.
+struct Console;
+
+impl Reports for Console {
+    fn warning(&mut self, at: Location<'_>, msg: &[u8]) {
+        let kind = if at.translation { "info" } else { "warning" };
+        print_error(&message_line(kind, at, msg));
+    }
+
+    fn error(&mut self, at: Location<'_>, msg: &[u8]) {
+        print_error(&message_line("error", at, msg));
+    }
+
+    fn fatal(&mut self, at: Location<'_>, msg: &[u8]) {
+        print_error(&message_line("FATAL", at, msg));
+        if cfg!(target_env = "msvc") {
+            print_error(&message_line("warning", at, b"language is not compiled"));
+        }
+    }
+
+    fn log_error(&mut self, at: Location<'_>, msg: &[u8]) -> Result<(), Fatal> {
+        self.fatal(at, msg);
+        Err(Fatal)
+    }
+}
+
+/// A path given as bytes of the command line.
+fn to_path(bytes: &[u8]) -> PathBuf {
+    #[cfg(unix)]
+    let path: &OsStr = std::os::unix::ffi::OsStrExt::from_bytes(bytes);
+    #[cfg(not(unix))]
+    let path = String::from_utf8_lossy(bytes).into_owned();
+    PathBuf::from(AsRef::<OsStr>::as_ref(&path))
+}
+
+/// `path::generic_string`: the path with forward slashes.
+fn generic_string(path: &Path) -> Vec<u8> {
+    let mut text = path.as_os_str().as_encoded_bytes().to_vec();
+    if cfg!(windows) {
+        for c in &mut text {
+            if *c == b'\\' {
+                *c = b'/';
+            }
+        }
+    }
+    text
+}
+
+/// `FileStringReader`: read the strings of the file at `path` into `data`.
+fn parse_file(
+    path: &Path,
+    master: bool,
+    translation: bool,
+    data: &mut StringData,
+    strgen: &mut StrgenState<'_>,
+) -> Result<(), Fatal> {
+    StringReader {
+        /* A file that cannot be read has no lines, as with the original's stream. */
+        source: FileSource::new(fs::read(path).unwrap_or_default()),
+        file: &generic_string(path),
+        master,
+        translation,
+    }
+    .parse_file(data, strgen)?;
+
+    let lang = &strgen.lang;
+    if lang.name[0] == 0 || lang.own_name[0] == 0 || lang.isocode[0] == 0 {
+        return Err(strgen.fatal(b"Language must include ##name, ##ownname and ##isocode"));
+    }
+    Ok(())
+}
+
+/// `CompareFiles`: whether the files are equal, or neither exists.
+fn compare_files(path1: &Path, path2: &Path) -> bool {
+    fs::read(path1).ok() == fs::read(path2).ok()
+}
+
+/// `FileWriter`: yet another base class, for writing data to disk.
+struct FileWriter {
+    /// The stream to write all the output to; `None` when it is closed, or could not be opened.
+    output_stream: Option<BufWriter<File>>,
+    /// The file name we're writing to.
+    path: PathBuf,
+}
+
+impl FileWriter {
+    /// Open a file to write to.
+    fn new(path: PathBuf) -> Self {
+        Self {
+            output_stream: File::create(&path).ok().map(BufWriter::new),
+            path,
+        }
+    }
+
+    /// Write to the stream, which ignores what it cannot write.
+    fn write(&mut self, buffer: &[u8]) {
+        if let Some(stream) = &mut self.output_stream {
+            stream.write_all(buffer).unwrap_or_default();
+        }
+    }
+
+    /// Finalise the writing.
+    fn finalise(&mut self) {
+        drop(self.output_stream.take());
+    }
+}
+
+impl Drop for FileWriter {
+    /// Make sure the file is closed.
+    fn drop(&mut self) {
+        /* If we weren't closed there was a fatal error, so remove the temporary file. */
+        if self.output_stream.is_some() {
+            self.finalise();
+            fs::remove_file(&self.path).unwrap_or_default();
+        }
+    }
+}
+
+/// `HeaderFileWriter`: writes `strings.h`.
+struct HeaderFileWriter {
+    file: FileWriter,
+    /// The real path we eventually want to write to.
+    real_path: PathBuf,
+    /// The previous string ID that was printed.
+    prev: usize,
+    total_strings: usize,
+}
+
+impl HeaderFileWriter {
+    /// Open a file to write to.
+    fn new(path: PathBuf) -> Self {
+        let mut writer = Self {
+            file: FileWriter::new(PathBuf::from("tmp.xxx")),
+            real_path: path,
+            prev: 0,
+            total_strings: 0,
         };
-        let parsed = definition
-            .strip_suffix(';')
-            .and_then(|definition| definition.split_once(" = 0x"))
-            .and_then(|(name, id)| Some((name.to_owned(), u32::from_str_radix(id, 16).ok()?)));
-        ids.push(parsed.ok_or_else(|| format!("unreadable string ID line: {line}"))?);
+        writer.write("/* This file is automatically generated. Do not modify */\n\n");
+        writer.write("#ifndef TABLE_STRINGS_H\n");
+        writer.write("#define TABLE_STRINGS_H\n");
+        writer
     }
-    Ok(ids)
-}
 
-/// One line per name whose ID differs or that only one list has; empty when both lists are equal.
-fn differences(derived: &[(String, u32)], header: &[(String, u32)]) -> Vec<String> {
-    if derived == header {
-        return Vec::new();
+    /// Write to the file, which the original opens in text mode.
+    fn write(&mut self, text: impl AsRef<[u8]>) {
+        self.file.write(&text_mode(text.as_ref()));
     }
-    let derived_ids: BTreeMap<_, _> = derived.iter().map(|(name, id)| (name, *id)).collect();
-    let header_ids: BTreeMap<_, _> = header.iter().map(|(name, id)| (name, *id)).collect();
-    let mut lines = Vec::new();
-    for (name, id) in &derived_ids {
-        match header_ids.get(name) {
-            None => lines.push(format!("{name}: 0x{id:X} in Rust, absent from strings.h")),
-            Some(header_id) if header_id != id => lines.push(format!(
-                "{name}: 0x{id:X} in Rust, 0x{header_id:X} in strings.h"
-            )),
-            Some(_) => {}
-        }
-    }
-    for (name, id) in &header_ids {
-        if !derived_ids.contains_key(name) {
-            lines.push(format!("{name}: absent from Rust, 0x{id:X} in strings.h"));
-        }
-    }
-    if lines.is_empty() {
-        lines.push("the same names and IDs, in a different order or repeated".to_owned());
-    }
-    lines
-}
 
-fn check(strings_h: &str, tables: &[String]) -> Result<(), String> {
-    let read = |path: &str| fs::read(path).map_err(|error| format!("{path}: {error}"));
-    let header = header_string_ids(&String::from_utf8_lossy(&read(strings_h)?))
-        .map_err(|error| format!("{strings_h}: {error}"))?;
-    let mut failures = Vec::new();
-    for table in tables {
-        let compiled = table_strings::read(&String::from_utf8_lossy(&read(table)?))
-            .map_err(|error| format!("{table}: {error}"))?;
-        let lines = differences(&compiled, &header);
-        if !lines.is_empty() {
-            failures.push(format!(
-                "table::strings compiled from {table} differs from {strings_h}:\n{}",
-                lines.join("\n")
+    /// Finalise writing the file.
+    fn finalise(&mut self, data: &StringData, strgen: &mut StrgenState<'_>) -> Result<(), Fatal> {
+        self.write(format!(
+            "\n\
+             static const uint LANGUAGE_PACK_VERSION     = 0x{:X};\n\
+             static const uint LANGUAGE_MAX_PLURAL       = {};\n\
+             static const uint LANGUAGE_MAX_PLURAL_FORMS = {};\n\
+             static const uint LANGUAGE_TOTAL_STRINGS    = {};\n\
+             \n",
+            data.version(strgen)?,
+            PLURAL_FORMS.len(),
+            max_plural_forms(),
+            self.total_strings
+        ));
+
+        self.write("#endif /* TABLE_STRINGS_H */\n");
+
+        self.file.finalise();
+
+        if compare_files(&self.file.path, &self.real_path) {
+            /* files are equal. tmp.xxx is not needed */
+            fs::remove_file(&self.file.path).unwrap_or_default(); // Just ignore the error
+        } else if let Err(error) = fs::rename(&self.file.path, &self.real_path) {
+            /* else rename tmp.xxx into filename */
+            let error = error.to_string();
+            /* error_code::message has no number after the text. */
+            let error = error.split(" (os error").next().unwrap_or(&error);
+            return Err(strgen.fatal(
+                &[
+                    b"rename(",
+                    self.file.path.as_os_str().as_encoded_bytes(),
+                    b", ",
+                    self.real_path.as_os_str().as_encoded_bytes(),
+                    b") failed: ",
+                    error.as_bytes(),
+                ]
+                .concat(),
             ));
         }
-    }
-    if failures.is_empty() {
         Ok(())
-    } else {
-        Err(failures.join("\n"))
     }
+}
+
+impl HeaderWriter for HeaderFileWriter {
+    fn write_string_id(&mut self, name: &[u8], stringid: usize) {
+        if self.prev + 1 != stringid {
+            self.write("\n");
+        }
+        self.write(
+            [
+                b"static const StringID ",
+                name,
+                format!(" = 0x{stringid:X};\n").as_bytes(),
+            ]
+            .concat(),
+        );
+        self.prev = stringid;
+        self.total_strings += 1;
+    }
+}
+
+/// `LanguageFileWriter`: class for writing a language to disk.
+struct LanguageFileWriter(FileWriter);
+
+impl LanguageFileWriter {
+    /// Finalise writing the file.
+    fn finalise(&mut self) {
+        self.0.write(&[0]);
+        self.0.finalise();
+    }
+}
+
+impl LanguageWriter for LanguageFileWriter {
+    fn write_header(&mut self, header: &LanguagePackHeader) {
+        self.0.write(&header.to_bytes());
+    }
+
+    fn write(&mut self, buffer: &[u8]) {
+        self.0.write(buffer);
+    }
+}
+
+/// An option without a value.
+const fn flag(id: u8, shortname: u8, longname: &'static [u8]) -> OptionData {
+    OptionData {
+        r#type: OptionDataType::ODF_NO_VALUE,
+        id,
+        shortname,
+        longname,
+    }
+}
+
+/// An option with a value.
+const fn value(id: u8, shortname: u8, longname: &'static [u8]) -> OptionData {
+    OptionData {
+        r#type: OptionDataType::ODF_HAS_VALUE,
+        id,
+        shortname,
+        longname,
+    }
+}
+
+/// Options of strgen.
+const OPTS: [OptionData; 9] = [
+    flag(b'C', 0, b"-export-commands"),
+    flag(b'L', 0, b"-export-plurals"),
+    flag(b'P', 0, b"-export-pragmas"),
+    flag(b't', b't', b"--todo"),
+    flag(b'w', b'w', b"--warning"),
+    flag(b'h', b'h', b"--help"),
+    flag(b'h', b'?', b""),
+    value(b's', b's', b"--source_dir"),
+    value(b'd', b'd', b"--dest_dir"),
+];
+
+const HELP: &str = "strgen
+ -t | --todo       replace any untranslated strings with '<TODO>'
+ -w | --warning    print a warning for any untranslated strings
+ -h | -? | --help  print this help message and exit
+ -s | --source_dir search for english.txt in the specified directory
+ -d | --dest_dir   put output file in the specified directory, create if needed
+ -export-commands  export all commands and exit
+ -export-plurals   export all plural forms and exit
+ -export-pragmas   export all pragmas and exit
+ Run without parameters and strgen will search for english.txt and parse it,
+ creating strings.h. Passing an argument, strgen will translate that language
+ file using english.txt as a reference and output <language>.lng.
+";
+
+/// `-export-commands`: print the table.
+fn export_commands() {
+    print(b"args\tflags\tcommand\treplacement\n");
+    for cs in &CMD_STRUCTS {
+        let flags = match cs.proc {
+            ParseCmdProc::EmitGender => 'g', // Command needs number of parameters defined by number of genders
+            ParseCmdProc::EmitPlural => 'p', // Command needs number of parameters defined by plural value
+            ParseCmdProc::EmitSingleChar if cs.flags.test(CmdFlag::DontCount) => 'i', // Command may be in the translation when it is not in base
+            ParseCmdProc::EmitSingleChar => '0', // Command needs no parameters
+        };
+        let replacement = if cs.cmd.contains("STRING") {
+            "STRING"
+        } else {
+            cs.cmd
+        };
+        print(
+            format!(
+                "{}\t{flags}\t\"{}\"\t\"{replacement}\"\n",
+                cs.consumes, cs.cmd
+            )
+            .as_bytes(),
+        );
+    }
+}
+
+/// `-export-plurals`: print the table.
+fn export_plurals() {
+    print(b"count\tdescription\tnames\n");
+    for pf in &PLURAL_FORMS {
+        print(
+            format!(
+                "{}\t\"{}\"\t{}\n",
+                pf.plural_count, pf.description, pf.names
+            )
+            .as_bytes(),
+        );
+    }
+}
+
+/// `-export-pragmas`: print the table.
+fn export_pragmas() {
+    print(b"name\tflags\tdefault\tdescription\n");
+    for [name, flags, default, description] in &PRAGMAS {
+        print(format!("\"{name}\"\t{flags}\t\"{default}\"\t\"{description}\"\n").as_bytes());
+    }
+}
+
+/// Compile `english.txt` in `src_dir` to `strings.h`, or with it as a reference each language
+/// file in `arguments`, and return the exit code.
+fn run(
+    src_dir: &Path,
+    dest_dir: &Path,
+    arguments: &[&[u8]],
+    strgen: &mut StrgenState<'_>,
+) -> Result<u8, Fatal> {
+    /* strgen has two modes of operation. If no (free) arguments are passed
+     * strgen generates strings.h to the destination directory. If it is supplied
+     * with a (free) parameter the program will translate that language to destination
+     * directory. As input english.txt is parsed from the source directory */
+    let input_path = src_dir.join("english.txt");
+    let mut data = StringData::new(usize::from(TEXT_TAB_END));
+    /* parse master file and check if target file is correct */
+    parse_file(&input_path, true, false, &mut data, strgen)?;
+
+    if arguments.is_empty() {
+        if strgen.errors != 0 {
+            return Ok(1);
+        }
+
+        /* write strings.h */
+        /* The original's exception for a directory it cannot create, an empty name included,
+         * ends the run without a message. */
+        if dest_dir.as_os_str().is_empty() || fs::create_dir_all(dest_dir).is_err() {
+            return Err(Fatal);
+        }
+
+        let mut writer = HeaderFileWriter::new(dest_dir.join("strings.h"));
+        writer.write_header(&data);
+        writer.finalise(&data, strgen)?;
+        return Ok(u8::from(strgen.errors != 0));
+    }
+
+    for argument in arguments {
+        data.free_translation();
+
+        let lang_file = to_path(argument);
+        let filename = lang_file.file_name().unwrap_or_default();
+        let translation = filename != "english.txt";
+        parse_file(&lang_file, false, translation, &mut data, strgen)?; // target file
+        if strgen.errors != 0 {
+            return Ok(1);
+        }
+
+        /* get the targetfile, strip any directories and append to destination path */
+        let output_file = dest_dir.join(filename).with_extension("lng");
+
+        let mut writer = LanguageFileWriter(FileWriter::new(output_file.clone()));
+        writer.write_lang(&data, strgen)?;
+        writer.finalise();
+
+        /* if showing warnings, print a summary of the language */
+        if strgen.show_warnings {
+            let summary = format!(
+                "{} warnings and {} errors for ",
+                strgen.warnings, strgen.errors
+            );
+            let output_file = output_file.as_os_str().as_encoded_bytes();
+            print(&[summary.as_bytes(), output_file, b"\n"].concat());
+        }
+    }
+    Ok(0)
 }
 
 fn main() -> ExitCode {
-    let arguments: Vec<String> = env::args().skip(1).collect();
-    let Some((strings_h, tables)) = arguments
-        .split_first()
-        .filter(|(_, tables)| !tables.is_empty())
-    else {
-        eprintln!("usage: openttd-strgen STRINGS_H TABLE_STRINGS_RS...");
-        return ExitCode::FAILURE;
-    };
-    match check(strings_h, tables) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(message) => {
-            eprintln!("{message}");
-            ExitCode::FAILURE
+    let mut src_dir = PathBuf::from(".");
+    let mut dest_dir = PathBuf::new();
+    let mut console = Console;
+    let mut strgen = StrgenState::new(&mut console);
+
+    let arguments: Vec<_> = std::env::args_os().skip(1).collect();
+    let params: Vec<_> = arguments.iter().map(|a| a.as_encoded_bytes()).collect();
+    let mut mgo = GetOptData::new(&params, &OPTS);
+    loop {
+        match mgo.get_opt() {
+            GetOpt::End => break,
+            GetOpt::Option(b'C') => {
+                export_commands();
+                return ExitCode::SUCCESS;
+            }
+            GetOpt::Option(b'L') => {
+                export_plurals();
+                return ExitCode::SUCCESS;
+            }
+            GetOpt::Option(b'P') => {
+                export_pragmas();
+                return ExitCode::SUCCESS;
+            }
+            GetOpt::Option(b't') => strgen.annotate_todos = true,
+            GetOpt::Option(b'w') => strgen.show_warnings = true,
+            GetOpt::Option(b's') => src_dir = to_path(mgo.opt),
+            GetOpt::Option(b'd') => dest_dir = to_path(mgo.opt),
+            GetOpt::Option(_) => {
+                print(HELP.as_bytes());
+                return ExitCode::SUCCESS;
+            }
+            GetOpt::Error => {
+                print_error(b"Invalid arguments\n");
+                return ExitCode::SUCCESS;
+            }
         }
+    }
+
+    if dest_dir.as_os_str().is_empty() {
+        dest_dir.clone_from(&src_dir); // if dest_dir is not specified, it equals src_dir
+    }
+
+    match run(&src_dir, &dest_dir, mgo.arguments, &mut strgen) {
+        Ok(code) => ExitCode::from(code),
+        Err(Fatal) => ExitCode::from(2),
     }
 }
 
@@ -107,76 +520,27 @@ fn main() -> ExitCode {
 mod tests {
     use super::*;
 
-    const MASTER: &str = "##id 0x0\nSTR_A :a\nSTR_B :b\n##id 0x10\nSTR_C :c\n";
-
-    fn header(lines: &[&str]) -> String {
-        format!(
-            "/* This file is automatically generated. Do not modify */\n\n\
-             #ifndef TABLE_STRINGS_H\n#define TABLE_STRINGS_H\n{}\n\
-             static const uint LANGUAGE_TOTAL_STRINGS    = 4;\n\n\
-             #endif /* TABLE_STRINGS_H */\n",
-            lines.join("\n")
-        )
-    }
-
-    fn compare(lines: &[&str]) -> Vec<String> {
-        let ids = openttd_strgen::strgen_base::master_string_ids(MASTER.as_bytes()).unwrap();
-        let derived = table_strings::read(&table_strings::write(&ids)).unwrap();
-        differences(&derived, &header_string_ids(&header(lines)).unwrap())
-    }
-
-    /// The header `HeaderFileWriter` writes for `MASTER`, with its blank line before a jump.
+    /// `LINE_NUM_FMT` of each branch of `#ifdef _MSC_VER`, and the text mode of `strings.h` and
+    /// the console on Windows, whose original build no comparison runs.
     #[test]
-    fn matching_header_passes() {
-        assert_eq!(
-            compare(&[
-                "static const StringID STR_A = 0x0;",
-                "static const StringID STR_B = 0x1;",
-                "",
-                "static const StringID STR_C = 0x10;",
-                "static const StringID STR_LAST_STRINGID = 0x10;",
-            ]),
-            Vec::<String>::new()
-        );
-    }
+    fn messages_and_line_ends_follow_the_platform() {
+        let at = Location {
+            file: b"lang/x.txt",
+            line: 7,
+            translation: true,
+        };
+        let line = message_line("info", at, b"text\xFF");
+        if cfg!(target_env = "msvc") {
+            assert_eq!(line, b"lang/x.txt (7): warning: text\xFF (info)\n");
+        } else {
+            assert_eq!(line, b"lang/x.txt:7: info: text\xFF\n");
+        }
 
-    /// A changed value, a missing name and an added name are each reported.
-    #[test]
-    fn differing_header_fails() {
-        assert_eq!(
-            compare(&[
-                "static const StringID STR_A = 0x0;",
-                "static const StringID STR_B = 0x2;",
-                "static const StringID STR_D = 0x11;",
-                "static const StringID STR_LAST_STRINGID = 0x10;",
-            ]),
-            [
-                "STR_B: 0x1 in Rust, 0x2 in strings.h",
-                "STR_C: 0x10 in Rust, absent from strings.h",
-                "STR_D: absent from Rust, 0x11 in strings.h",
-            ]
-        );
-    }
-
-    /// Equal names and IDs in another order still fail.
-    #[test]
-    fn reordered_header_fails() {
-        assert_eq!(
-            compare(&[
-                "static const StringID STR_B = 0x1;",
-                "static const StringID STR_A = 0x0;",
-                "static const StringID STR_C = 0x10;",
-                "static const StringID STR_LAST_STRINGID = 0x10;",
-            ]),
-            ["the same names and IDs, in a different order or repeated"]
-        );
-    }
-
-    #[test]
-    fn unreadable_header_line_fails() {
-        assert_eq!(
-            header_string_ids("static const StringID STR_A = 12;\n"),
-            Err("unreadable string ID line: static const StringID STR_A = 12;".to_owned())
-        );
+        let text = text_mode(b"a\n\nb\n");
+        if cfg!(windows) {
+            assert_eq!(&*text, b"a\r\n\r\nb\r\n");
+        } else {
+            assert_eq!(&*text, b"a\n\nb\n");
+        }
     }
 }

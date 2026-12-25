@@ -80,11 +80,11 @@ class WindowsLinkTests(unittest.TestCase):
             ]
             group = 'kernel32.lib kernel32.lib "C:/Program Files/SDK/native.lib" /defaultlib:libcmt'
             (build / "link.rsp").write_text(
-                '/out:src/strgen/strgen.exe @"inner response.rsp"', encoding="utf-8-sig"
+                '/out:src/settingsgen/settingsgen.exe @"inner response.rsp"', encoding="utf-8-sig"
             )
             result = SimpleNamespace(
                 returncode=0,
-                stdout=b"cl.exe /c strgen.cpp\ncmake -E vs_link_exe -- link.exe @link.rsp\nlink.exe /out:openttd.exe\n",
+                stdout=b"cl.exe /c settingsgen.cpp\ncmake -E vs_link_exe -- link.exe @link.rsp\nlink.exe /out:openttd.exe\n",
             )
             for content, accepted in (
                 (group, True),
@@ -103,8 +103,8 @@ class WindowsLinkTests(unittest.TestCase):
                                 build,
                                 build,
                                 "tools",
-                                "strgen",
-                                "src/strgen/strgen",
+                                "settingsgen",
+                                "src/settingsgen/settingsgen",
                                 {"native_libraries": arguments},
                             )
 

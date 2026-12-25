@@ -15,7 +15,7 @@
 
 #include "../string_func.h"
 
-#if defined(STRGEN) || defined(SETTINGSGEN)
+#if defined(SETTINGSGEN)
 #include "../error_func.h"
 #else
 #include "../debug.h"
@@ -28,7 +28,7 @@
 
 /* static */ void StringConsumer::LogError(std::string &&msg)
 {
-#if defined(STRGEN) || defined(SETTINGSGEN)
+#if defined(SETTINGSGEN)
 	FatalErrorI(std::move(msg));
 #else
 	DebugPrint("misc", 0, std::move(msg));

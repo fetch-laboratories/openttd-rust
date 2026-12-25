@@ -5,9 +5,12 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Ports of the string generator (`src/strgen`). For now this holds only the master file's
-//! string-ID assignment, which `openttd-kernels`' build script runs to define `table::strings`
-//! while C++ strgen still writes `table/strings.h`; the binary holds the two to the same values.
+//! The language compiler, strgen (`src/strgen`).
+//!
+//! The `strgen` binary compiles the language files. `openttd-kernels`' build script runs the same
+//! compiler on the master file to define `table::strings`.
 
+pub mod strgen;
 pub mod strgen_base;
+pub mod strgen_tables;
 pub mod table_strings;
