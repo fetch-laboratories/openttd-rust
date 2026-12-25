@@ -8,6 +8,7 @@
 #include "newgrf_global_ffi.h"
 struct OpenTTDEngineMappingView { const EngineIDMapping *data; size_t size; };
 /** Native leaves do not throw. All IDs returned across the ABI are scalars. */
+struct OpenTTDAfterLoadServices;
 struct OpenTTDCompanyIdentityServices;
 struct OpenTTDEngineCapabilitiesServices;
 struct OpenTTDEngineLoadingServices {
@@ -16,6 +17,7 @@ struct OpenTTDEngineLoadingServices {
 	const OpenTTDVehicleResolverServices *resolver;
 	const OpenTTDSharedServices *shared;
 
+	const OpenTTDAfterLoadServices *(*after_load)() noexcept OPENTTD_SERVICE_DEFAULT(after_load);
 	void (*clean_pool)() noexcept OPENTTD_SERVICE_DEFAULT(clean_pool);
 	const OpenTTDEngine *(*construct)(VehicleType, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(construct);
 	void (*construct_at)(VehicleType, uint16_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(construct_at);
@@ -23,7 +25,6 @@ struct OpenTTDEngineLoadingServices {
 	bool (*is_valid_image_index_road)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(is_valid_image_index_road);
 	bool (*is_valid_image_index_ship)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(is_valid_image_index_ship);
 	bool (*is_valid_image_index_train)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(is_valid_image_index_train);
-	void (*reload_newgrf_data)() noexcept OPENTTD_SERVICE_DEFAULT(reload_newgrf_data);
 };
 const OpenTTDEngineLoadingServices &GetRustEngineLoadingServices() noexcept;
 extern "C" {

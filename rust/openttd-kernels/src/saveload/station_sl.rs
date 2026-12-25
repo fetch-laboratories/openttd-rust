@@ -311,7 +311,7 @@ fn is_old_buoy(st: *const BaseStation) -> bool {
     clippy::cast_possible_truncation,
     reason = "the original stores the difference in the uint16_t `town_cn`"
 )]
-fn move_buoys_to_waypoints(orders: &Leaves) {
+pub(crate) fn move_buoys_to_waypoints(orders: &Leaves) {
     let s = orders.shared();
     let uses_waypoints = |v: VehicleRef| {
         let vt = v.r#type();
@@ -427,13 +427,6 @@ fn move_buoys_to_waypoints(orders: &Leaves) {
     }
 }
 
-/// [`move_buoys_to_waypoints`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_move_buoys_to_waypoints(orders: &Leaves) {
-    move_buoys_to_waypoints(orders);
-}
-
 /// `area.Add(rs->xy)` for each stop of the list at `rs`.
 #[expect(
     unsafe_code,
@@ -448,7 +441,7 @@ fn add_road_stops(map: Map, area: *mut TileArea, mut rs: *const RoadStop) {
 }
 
 /// `AfterLoadStations`.
-fn after_load_stations(s: &Services) {
+pub(crate) fn after_load_stations(s: &Services) {
     /* Update the speclists of all stations to point to the currently loaded custom stations. */
     for st in BaseStation::iterate(s) {
         rebind(st);
@@ -475,13 +468,6 @@ fn after_load_stations(s: &Services) {
             set_rail_station_tile_flags(table, t, get_station_spec(s, t));
         }
     }
-}
-
-/// [`after_load_stations`]'s export: `AfterLoadGame` runs it twice, and a GRF reload once.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_after_load_stations(s: &Services) {
-    after_load_stations(s);
 }
 
 /// The free pool index a save names, with the station pool's two errors, as their texts. The

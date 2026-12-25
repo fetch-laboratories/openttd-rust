@@ -1273,20 +1273,6 @@ pub(crate) fn after_load_label_maps(shared: &Shared, count: u32) {
     set_current_road_type_label_list();
 }
 
-/// [`after_load_label_maps`], for the native callers in `afterload.cpp`.
-///
-/// # Safety
-/// The shared table is the caller's process-lifetime table, and the map is in place.
-#[allow(
-    unsafe_code,
-    reason = "export and the caller's process-lifetime tables"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_after_load_label_maps(shared: *const Shared, count: u32) {
-    // SAFETY: The caller passes the process-lifetime table.
-    after_load_label_maps(unsafe { &*shared }, count);
-}
-
 /// `_railtype_list.reserve(RAILTYPE_END)`, of the `RAIL` chunk's `Load`.
 pub(crate) fn reserve_rail_type_label_list() {
     with_registry(|r| {

@@ -64,6 +64,12 @@ def fixture_commit(root: Path, title: str) -> str:
     return vcs.git("rev-parse", "HEAD", cwd=root).strip()
 
 
+# Passing stand-ins for the steps preflight adds to Quick's.
+OWN_STEPS = dict.fromkeys(
+    ("tools/compile-check.py", "tools/windows-check.py"), "pass\n"
+)
+
+
 class WorkflowTests(unittest.TestCase):
     def test_every_quick_run_step_is_run_or_skipped(self) -> None:
         # Every job's steps, so preflight still runs each gate after the split (#1063).
@@ -1052,9 +1058,9 @@ class RunTests(unittest.TestCase):
         quick = workflow(
             {"name": rust, "run": "false"}, {"name": "Second", "run": "true"}
         )
-        # The commit checker and the Rust checks run; the other two only
+        # The commit checker and the Rust checks run; the other three only
         # with --keep-going.
-        for extra, commands_run in (([], 2), (["--keep-going"], 4)):
+        for extra, commands_run in (([], 2), (["--keep-going"], 5)):
             popen, commands = fake_popen()
             with (
                 tempfile.TemporaryDirectory() as directory,
@@ -1077,8 +1083,9 @@ class RunTests(unittest.TestCase):
             if extra:
                 self.assertNotIn("stopped", lines)
             else:
-                self.assertIn("1/4 passed in", lines)
+                self.assertIn("1/5 passed in", lines)
                 self.assertIn("stopped: Second\n", lines)
+                self.assertIn(f"stopped: {preflight.WINDOWS}", lines)
                 self.assertIn(f"stopped: {preflight.PROBES}", lines)
 
     def test_the_rust_checks_are_a_step_of_quick(self) -> None:
@@ -1103,14 +1110,17 @@ class RunTests(unittest.TestCase):
             patch("builtins.print"),
         ):
             self.assertEqual(preflight.main(), 1)
-            self.assertEqual(len(commands), 4)
+            self.assertEqual(len(commands), 5)
             self.assertIn(["sh", "/hooks/hooks/check-commits.sh", "sha..sha"], commands)
             self.assertEqual(
                 sorted(command[-1] for command in commands),
-                ["false", "sha", "sha..sha", "true"],
+                ["false", "sha", "sha", "sha..sha", "true"],
             )
             self.assertIn(
                 ["python3", "tools/compile-check.py", "--base", "sha"], commands
+            )
+            self.assertIn(
+                ["python3", "tools/windows-check.py", "--base", "sha"], commands
             )
 
     def test_a_stale_build_refuses_the_run_before_any_step(self) -> None:
@@ -1357,7 +1367,7 @@ class SlotTests(unittest.TestCase):
         quick = workflow({"name": "Only", "run": "true"})
         with self.preflight_run([], quick, Popen) as directory:
             self.assertEqual(preflight.main(), 0)
-        self.assertEqual(len(seen), 3)
+        self.assertEqual(len(seen), 4)
         for slot, descriptors in seen:
             self.assertEqual(
                 Path(cast(str, slot)).parent,
@@ -1466,6 +1476,7 @@ class SlotTests(unittest.TestCase):
             "Tests": 30.0,
             preflight.RUST_CHECKS: 12.0,
             preflight.PROBES: 20.0,
+            preflight.WINDOWS: 4.0,
         }
         with patch.object(preflight, "last_timings", return_value=recorded):
             self.assertTrue(needs(None, ["Gate"]), "a full run")
@@ -1476,6 +1487,7 @@ class SlotTests(unittest.TestCase):
             # A failed attempt recorded these under 60 s; they build regardless.
             self.assertTrue(needs(["rust"], [preflight.RUST_CHECKS]))
             self.assertTrue(needs(["probes"], [preflight.PROBES]))
+            self.assertTrue(needs(["windows"], [preflight.WINDOWS]))
 
     def test_the_wait_is_recorded_and_an_older_line_reads_as_none(self) -> None:
         with (
@@ -1662,7 +1674,7 @@ class StampTests(unittest.TestCase):
     def test_rerunning_the_failed_steps_completes_the_stamp(self) -> None:
         """#1383: 60 of 61 steps had passed when a flaky one cost a full rerun."""
         with scratch_repo() as repo, self.steps_at(repo) as run:
-            commit(repo, "Add: Work", {"tools/compile-check.py": "pass\n"})
+            commit(repo, "Add: Work", OWN_STEPS)
             run(failing="Q1 Q2")
             self.assertIn("no stamp: not passed at this head: Q2", run("--step", "Q1"))
             self.assertFalse(self.stamped())
@@ -1673,7 +1685,7 @@ class StampTests(unittest.TestCase):
 
     def test_the_latest_result_of_a_step_counts(self) -> None:
         with scratch_repo() as repo, self.steps_at(repo) as run:
-            commit(repo, "Add: Work", {"tools/compile-check.py": "pass\n"})
+            commit(repo, "Add: Work", OWN_STEPS)
             run(failing="Q1")
             # A rerun that fails names what is missing too.
             self.assertIn(
@@ -1718,7 +1730,7 @@ class StampTests(unittest.TestCase):
                 scratch_repo() as repo,
                 self.steps_at(repo) as run,
             ):
-                commit(repo, "Add: Check", {"tools/compile-check.py": "pass\n"})
+                commit(repo, "Add: Check", OWN_STEPS)
                 commit(repo, "Add: Work", {"tools/z.py": "z = 1\n"})
                 run(failing="Q1")
                 text = run("--step", "Q1", **change(repo))
@@ -1728,7 +1740,7 @@ class StampTests(unittest.TestCase):
 
     def test_a_dirty_tree_neither_gives_nor_takes_a_result(self) -> None:
         with scratch_repo() as repo, self.steps_at(repo) as run:
-            commit(repo, "Add: Work", {"tools/compile-check.py": "pass\n"})
+            commit(repo, "Add: Work", OWN_STEPS)
             run(failing="Q1")
             (repo / "src/a.cpp").write_text("int b;\n")
             self.assertIn("tracked files differ", run("--step", "Q1"))
@@ -1751,7 +1763,7 @@ class StampTests(unittest.TestCase):
                 scratch_repo() as repo,
                 self.steps_at(repo) as run,
             ):
-                commit(repo, "Add: Check", {"tools/compile-check.py": "pass\n"})
+                commit(repo, "Add: Check", OWN_STEPS)
                 head = commit(repo, "Add: Work", {"tools/z.py": "z = 1\n"})
                 run(*argv, body=body)
                 preflight_stamp.git("reset", "-q", "--hard", head)
@@ -1765,7 +1777,7 @@ class StampTests(unittest.TestCase):
     def test_a_stopped_or_unstarted_step_is_not_passed(self) -> None:
         verdicts = preflight.Verdicts([], ["Q2"])
         with scratch_repo() as repo, self.steps_at(repo) as run:
-            commit(repo, "Add: Work", {"tools/compile-check.py": "pass\n"})
+            commit(repo, "Add: Work", OWN_STEPS)
             with patch.object(preflight, "execute", return_value=verdicts):
                 self.assertIn("at this head: Q2", run())
             run()
@@ -1842,7 +1854,7 @@ def pending_suppression(repo: Path) -> str:
         f"tools/{name}.py": (REPO / "tools" / f"{name}.py").read_text()
         for name in modules
     }
-    files["tools/compile-check.py"] = "pass\n"
+    files |= OWN_STEPS
     files["rust/x.rs"] = "pub struct Native;\n"
     base = commit(repo, "Add: Gate", files)
     preflight_stamp.git("update-ref", "refs/remotes/origin/rust-migration", base)

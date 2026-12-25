@@ -18,7 +18,6 @@
 #include "train.h"
 #include "ship.h"
 #include "roadveh.h"
-#include "pathfinder/yapf/yapf_cache.h"
 #include "newgrf_sound.h"
 #include "tunnelbridge_map.h"
 #include "strings_func.h"

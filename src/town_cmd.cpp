@@ -294,7 +294,6 @@ static_assert(RATING_MAXIMUM == 1000 && RATING_HOUSE_MINIMUM == -1000 && PH_ALLO
 static const OpenTTDHouseServices &GetRustHouseServices() noexcept
 {
 	static const OpenTTDHouseServices services{
-		.cargogen_mode = OpenTTDTownCargoGenMode,
 		.commands = &GetRustCommandServices(),
 		.cost = &GetRustCommandCostServices(),
 		.place_houses = OpenTTDPlaceHouses,
@@ -356,7 +355,6 @@ const OpenTTDTownFoundingServices &GetRustTownFoundingServices() noexcept
 		.growth = &GetRustTownServices(),
 		.cost = &GetRustCommandCostServices(),
 		.initial_city_size = OpenTTDInitialCitySize,
-		.town_density = OpenTTDTownDensity,
 		.custom_number = OpenTTDCustomTownNumber,
 		.directory_rebuild = []() noexcept { InvalidateWindowData(WC_TOWN_DIRECTORY, 0, TDIWD_FORCE_REBUILD); },
 		.assert_random_context = OpenTTDAssertTownGenerationContext,

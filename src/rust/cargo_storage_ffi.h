@@ -38,7 +38,6 @@ OpenTTDCargoFlowMap *openttd_rust_goods_entry_flows(const OpenTTDGoodsEntry *);
 void openttd_rust_goods_entry_create_data(OpenTTDGoodsEntry *);
 struct RustPoolCore *openttd_rust_cargo_packet_pool();
 CargoPacket *openttd_rust_cargo_packet_new(const OpenTTDSharedServices *, uint16_t count, uint16_t periods_in_transit, uint16_t first_station, uint32_t source_xy, int64_t feeder_share);
-void openttd_rust_cargo_packet_after_load(const OpenTTDSharedServices *);
 void openttd_rust_cargo_packet_update_loading_tile(CargoPacket *, const OpenTTDCargoStorageServices *, uint32_t);
 uint32_t openttd_rust_cargo_packet_distance(const CargoPacket *, const OpenTTDCargoStorageServices *, uint32_t);
 void openttd_rust_cargo_list_clear(OpenTTDCargoList *);

@@ -699,7 +699,7 @@ pub(crate) fn get_cargo_acceptance(
         tile,
         width as i32,
         height as i32,
-        if (c.c.modified_catchment)() {
+        if c.s.settings().modified_catchment() {
             radius as i32
         } else {
             CA_UNMODIFIED as i32
@@ -740,7 +740,7 @@ pub(crate) fn get_cargo_production(
         tile,
         width as i32,
         height as i32,
-        if (c.c.modified_catchment)() {
+        if c.s.settings().modified_catchment() {
             radius as i32
         } else {
             CA_UNMODIFIED as i32
