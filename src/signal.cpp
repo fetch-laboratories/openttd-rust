@@ -10,12 +10,12 @@
 #include "stdafx.h"
 #include "signal_func.h"
 
+#include "rust/services_rail.h"
+#include "rust/signal_ffi.h"
+
 #include "table/signal_data.h"
 
 #include "safeguards.h"
-
-#include "rust/services_rail.h"
-#include "rust/signal_ffi.h"
 
 static const OpenTTDSignalServices _signal_services{
 #ifdef WITH_ASSERT
