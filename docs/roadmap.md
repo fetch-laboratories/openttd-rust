@@ -62,14 +62,14 @@ Execution order: phase 2, then phases 4, 5, 6 ([goal and phases](planning.md#goa
 
 | Order | Stage | Remaining scope | Exit criterion | Status |
 | ---: | --- | --- | --- | --- |
-| 1 | Phase 2: storage (#716) | Rust owns every simulation pool and the map. Left: the rail and road type tables (#1436), the airport state machines and last pool services (#1437), and the fixtures of #736 (`COMMAND_SOURCE` stays in `stations.py` until phase 5) | Rust owns every simulation pool and the map (the three network pools are phase 5's); no field of a pool or the map that Rust uses is behind a native service. State with a phase 4 owner (settings, `_random`, timers, signs) does not count | **Current** |
+| 1 | Phase 2: storage (#716) | Rust owns every simulation pool and the map. Left: the airport state machines and last pool services (#1437), and the fixtures of #736 (`COMMAND_SOURCE` stays in `stations.py` until phase 5) | Rust owns every simulation pool and the map (the three network pools are phase 5's); no field of a pool or the map that Rust uses is behind a native service. State with a phase 4 owner (settings, `_random`, timers, signs) does not count | **Current** |
 | 2 | Phase 4: support | ~31,900 lines (support, graphics/viewport, the gamelog and `GSTR` chunks with the save codec's last C++, `newgrf_profiling`, `openttd.cpp` startup) | Per [planning](planning.md#goal-and-phases) | Begun beside phase 2; plan: [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393), 36,335 lines with the bundled JSON's users and the leaves of phase 2 |
 | 3 | Phase 5: GUI, drawing, networking, platform | ~74,600 lines of its own areas (incl. #730, #1199, #668 reviewed network plans, [ADR 0057](adr/0057-networking-moves-to-phase-5.md)), and about 11,000 phase 2 leaves: type and map headers, command facades, simulation drawing | Per [planning](planning.md#goal-and-phases) | Plan when next |
 | 4 | Phase 6: Squirrel & final retirement | Squirrel with about 7,500 lines of script declarations and VM shims; remaining glue and tests | Zero C++; native candidate targets removed ([ADR 0001](adr/0001-full-rust-rewrite.md)) | Plan when next |
 
 Root's first actions:
 1. Carry the ports of the [resume checkpoint](#resume-checkpoint) to their merges, and dispatch the [ready queue](#ready-queue) into the slots they free.
-2. Finish phase 2: #1436 and #1437. For the exit, recount, give the simulation lines and tables that pass to phase 5 (about 13,500 and 11,100) named owners, and only then run the all-member deep check ([deep checks](deep-checks.md#policy)). First run `simulate --sanitize` on the 17 scenarios added since merge 210: they have never run sanitized, and `crash-log-survey` aborts its games on purpose.
+2. Finish phase 2: #1437. For the exit, recount, give the simulation lines and tables that pass to phase 5 (about 13,500 and 11,100) named owners, and only then run the all-member deep check ([deep checks](deep-checks.md#policy)). First run `simulate --sanitize` on the 17 scenarios added since merge 210: they have never run sanitized, and `crash-log-survey` aborts its games on purpose.
 3. Dispatch phase 4's owners in the order of [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393) into the slots phase 2 leaves free.
 
 ## Ready queue
@@ -77,9 +77,6 @@ Root's first actions:
 Undispatched work orders ([team](team.md#ready-queue-and-pipelining)); open PRs are in the [checkpoint](#resume-checkpoint). Re-read each plan against current base before dispatch.
 
 No reviewer has read the last corrections of the plans below: name them to the PR's behaviour reviewer.
-
-Planned and reviewed, waiting on nothing but a slot:
-1. **#1397 PR 2** (game script strings, `GSTR`; about 2,900). It may run beside #1396 PR 1.
 
 Planned and reviewed, waiting on a port that is open:
 1. **#1437 PR 2** (the last pool services and `_current_company`; about 4,200 lines over 115 Rust files), once PR 1 and #1400's random streams have merged, in a gap between simulation ports. Phase 2 cannot exit without it. No reviewer has read its last corrections.
@@ -101,7 +98,7 @@ Steering 47 (after merge 326); findings and figures are in the [steering log](hi
 For the next steering to judge:
 - **Fathom cases:** #1438, #1440, #1441 and #1442 have landed, each judged by its own number.
 - **Partners:** seven PRs could not decide whether they help; compare again by size.
-- **Ownership gaps:** when #1436 and #1437 close, no Rust-read simulation field is behind a service.
+- **Ownership gaps:** when #1437 closes, no field of a pool or the map that Rust reads is behind a service.
 
 ## Trackers and exclusions
 
@@ -123,7 +120,7 @@ An agent holds each; the PR's status comment has its state. They fill the seven 
 | Port | Waits on |
 | --- | --- |
 | #1437 PR 1 (airport state machines) | Nothing |
-| #1436 (rail and road type tables) | Nothing |
+| #1397 PR 2 (game script strings, `GSTR`) | Nothing |
 | #1395 PR 3 (last blitters) | Nothing |
 | #1396 PR 1 (string formatting) | Root's bootstrap Full before it queues, for its two workflow files; it leads to #1402 |
 | #1399 PR 1 (console, debug output, profiler) | A Windows run of its `-d` console before review |
