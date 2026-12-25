@@ -102,7 +102,7 @@ crate::abi::layouts! {
     };
     "OpenTTDGrfLoadingServices" ["grf_loading"] => Services {
         engine, engines, finance,
-        generic, houses, industry, objects, stations, types,
+        generic, houses, objects, stations, types,
         game_loop_pause, update_newgrf_scan_status, user_error,
         display_opt, set_display_opt,
         add_badge_classes_to_configuration,
@@ -335,10 +335,8 @@ pub struct Services {
     finance: &'static crate::company::FinanceServices,
     /// The generic callbacks' table.
     generic: *const crate::newgrf_generic::Services,
-    /// The house definitions' table.
-    pub(crate) houses: *const crate::house_definition::Services,
-    /// The industry definitions' table.
-    pub(crate) industry: *const crate::industry::definitions::Services,
+    /// The house resolver table.
+    pub(crate) houses: *const crate::town::resolver::ResolverServices,
     /// The object table.
     objects: *const crate::objects::ObjectServices,
     /// The station definitions' table.
@@ -696,15 +694,10 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
     crate::currency::reset_currencies(true);
 
     // Reset the house array
-    crate::house_definition::reset(unsafe { &*s.houses });
+    crate::house_definition::reset(s.houses);
 
     // Reset the industries structures
-    unsafe {
-        crate::industry::definitions::reset(
-            settings_game().game_creation.landscape.get(),
-            &*s.industry,
-        );
-    }
+    crate::industry::definitions::reset(settings_game().game_creation.landscape.get());
 
     // Reset the objects.
     crate::newgrf_object::ObjectClass::reset();
@@ -3255,7 +3248,6 @@ pub(crate) const TEST_TABLE: Services = Services {
     finance: &crate::test_tables::FINANCE,
     generic: std::ptr::null(),
     houses: std::ptr::null(),
-    industry: std::ptr::null(),
     objects: std::ptr::null(),
     stations: std::ptr::null(),
     types: std::ptr::null(),

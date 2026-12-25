@@ -365,7 +365,7 @@ impl Drop for FileHandle {
 }
 
 /// The part of `name` before its first NUL, where `c_str()` ends for the system.
-fn until_nul(name: &[u8]) -> &[u8] {
+pub(crate) fn until_nul(name: &[u8]) -> &[u8] {
     let end = name.iter().position(|&byte| byte == 0);
     &name[..end.unwrap_or(name.len())]
 }

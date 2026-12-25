@@ -1,17 +1,12 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file animation_ffi.h The Rust animated-tile list and the tables its AnimateTile reaches. */
+/** @file animation_ffi.h The Rust animated-tile list. */
 #ifndef RUST_ANIMATION_FFI_H
 #define RUST_ANIMATION_FFI_H
 #include "services_ffi.h"
 #include "../animated_tile_map.h"
 #include "town_ffi.h"
 #include "industry_ffi.h"
-struct OpenTTDAnimationServices {
-	const OpenTTDIndustryServices *industries;
-	const OpenTTDIndustryTileServices *industry_tiles;
-	const OpenTTDSharedServices *shared;
-	const OpenTTDTownLeaves *town;
-};
+struct OpenTTDAnimationServices;
 extern "C" {
 const OpenTTDAnimationServices *openttd_rust_animation_exchange(const OpenTTDAnimationServices *);
 void openttd_rust_animation_add(uint32_t, bool);

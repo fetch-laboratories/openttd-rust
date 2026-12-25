@@ -977,8 +977,8 @@ pub struct OpenTTDSaveLoadServices {
     /// The orders table, whose pool resolves `REF_ORDERLIST` and whose leaf saves it, and whose
     /// scheduler's vehicle pool resolves `REF_VEHICLE`.
     pub orders: *const crate::orders::Leaves,
-    /// The link graph schedule table, whose pools resolve `REF_LINK_GRAPH` and
-    /// `REF_LINK_GRAPH_JOB` and whose leaves the link graph chunks call.
+    /// The link graph schedule table, whose graph pool resolves `REF_LINK_GRAPH` and whose leaves
+    /// the link graph chunks call.
     pub schedule: *const crate::linkgraph_schedule::Services,
     /// `std::string` at `ptr`: `resize(length)`, then `data()`.
     pub string_resize: extern "C" fn(ptr: *mut c_void, length: usize, data: *mut *mut u8) -> bool,
@@ -2136,33 +2136,23 @@ fn int_to_reference(
     if rt == SLRefType::REF_CARGO_PACKET {
         return record_reference(&crate::cargopacket::CARGOPACKET_POOL, index);
     }
-    if rt == SLRefType::REF_LINK_GRAPH || rt == SLRefType::REF_LINK_GRAPH_JOB {
-        // `T::IsValidID(index) ? T::Get(index) : nullptr` on the full-width index, resolved
-        // to the record.
-        let schedule = linkgraph_sl::schedule(services);
-        // SAFETY: The schedule table's process-lifetime pool descriptors; nothing mutates the
-        // pools while the pointers are fixed.
-        let (record, kind) = unsafe {
-            if rt == SLRefType::REF_LINK_GRAPH {
-                (
-                    schedule
-                        .graphs()
-                        .pool()
-                        .resolve_saveload_record(index.wrapping_add(1))
-                        .map(<*mut crate::linkgraph::live::LinkGraph>::cast::<c_void>),
-                    "LinkGraph",
-                )
-            } else {
-                (
-                    schedule
-                        .job_pool()
-                        .resolve_saveload_record(index.wrapping_add(1))
-                        .map(<*mut crate::linkgraph::job::LinkGraphJob>::cast::<c_void>),
-                    "LinkGraphJob",
-                )
-            }
+    if rt == SLRefType::REF_LINK_GRAPH {
+        // `LinkGraph::IsValidID(index) ? LinkGraph::Get(index) : nullptr` on the full-width
+        // index, resolved to the record.
+        // SAFETY: The schedule table's process-lifetime pool descriptor; nothing mutates the
+        // pool while the pointers are fixed.
+        let record = unsafe {
+            linkgraph_sl::schedule(services)
+                .graphs()
+                .pool()
+                .resolve_saveload_record(index.wrapping_add(1))
         };
-        return record.map_err(|_index| corrupt(format!("Referencing invalid {kind}")));
+        return record
+            .map(<*mut crate::linkgraph::live::LinkGraph>::cast::<c_void>)
+            .map_err(|_index| corrupt("Referencing invalid LinkGraph"));
+    }
+    if rt == SLRefType::REF_LINK_GRAPH_JOB {
+        return record_reference(&crate::linkgraph::job::JOB_POOL, index);
     }
     if rt == SLRefType::REF_STATION {
         // The whole index is tested before it narrows to a `StationID`.

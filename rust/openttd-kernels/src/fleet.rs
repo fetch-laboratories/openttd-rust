@@ -22,7 +22,7 @@ use crate::company::CompanyRef;
 use crate::company_func::current_company;
 use crate::company_type::{CompanyID, MAX_COMPANIES};
 use crate::debug::debug;
-use crate::endian_buffer::{Destination, EndianBufferWriter};
+use crate::endian_buffer::command_args;
 use crate::engine_type::EngineID;
 use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::gfx_type::Colours;
@@ -33,7 +33,6 @@ use crate::group_cmd::AlterGroupMode;
 use crate::group_type::{GroupID, MAX_LENGTH_GROUP_NAME_CHARS};
 use crate::livery::{Livery, LiveryFlag, LiveryFlags, LiveryScheme};
 use crate::raw_field::{read_field, record_accessors, write_field};
-use crate::script_object::PackCommand;
 use crate::services::{CommandCost, Cost};
 use crate::services_assert::native_assert;
 use crate::sprites::PAL_NONE;
@@ -542,13 +541,7 @@ pub(crate) struct CmdCreateGroup {
     pub(crate) parent_group: GroupID,
 }
 
-impl PackCommand for CmdCreateGroup {
-    const PACKED_SIZE: usize = 3;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u8(self.vt.to_underlying())
-            .write_u16(self.parent_group.base());
-    }
-}
+command_args!(CMD_CREATE_GROUP: CmdCreateGroup { vt, parent_group } -> (GroupID,));
 
 /// `CmdCreateGroup`: create a new vehicle group. The cost of this operation or an error is
 /// written to `cost`; returns the new group's ID, or `GroupID::Invalid`.
@@ -637,12 +630,7 @@ pub(crate) struct CmdDeleteGroup {
     pub(crate) group_id: GroupID,
 }
 
-impl PackCommand for CmdDeleteGroup {
-    const PACKED_SIZE: usize = 2;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u16(self.group_id.base());
-    }
-}
+command_args!(CMD_DELETE_GROUP: CmdDeleteGroup { group_id });
 
 /// `CmdDeleteGroup`: add all vehicles in the given group to the default group and then
 /// deletes the group. The cost of this operation or an error is written to `cost`.
@@ -751,16 +739,7 @@ pub(crate) struct CmdAlterGroup<'a> {
     pub(crate) text: &'a [u8],
 }
 
-impl PackCommand for CmdAlterGroup<'_> {
-    const PACKED_SIZE: usize = 6;
-    const HAS_STRINGS: bool = true;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u8(self.mode.to_underlying())
-            .write_u16(self.group_id.base())
-            .write_u16(self.parent_id.base())
-            .write_string(self.text);
-    }
-}
+command_args!(CMD_ALTER_GROUP: for<'a> CmdAlterGroup<'a> { mode, group_id, parent_id, text });
 
 /// `CmdAlterGroup`: alter a group. The cost of this operation or an error is written to
 /// `cost`.
@@ -935,15 +914,9 @@ pub(crate) struct CmdAddVehicleGroup {
     pub(crate) vli: VehicleListIdentifier,
 }
 
-impl PackCommand for CmdAddVehicleGroup {
-    const PACKED_SIZE: usize = 7 + VehicleListIdentifier::PACKED_SIZE;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u16(self.group_id.base())
-            .write_u32(self.veh_id.base())
-            .write_bool(self.add_shared);
-        self.vli.pack(w);
-    }
-}
+command_args!(CMD_ADD_VEHICLE_GROUP: CmdAddVehicleGroup {
+    group_id, veh_id, add_shared, vli,
+} -> (GroupID,));
 
 /// `CmdAddVehicleGroup`: add a vehicle to a group. The cost of this operation or an error is
 /// written to `cost`; returns the group the vehicles were added to, or `GroupID::Invalid`.
@@ -1067,6 +1040,8 @@ pub(crate) struct CmdAddSharedVehicleGroup {
     pub(crate) r#type: VehicleType,
 }
 
+command_args!(CMD_ADD_SHARED_VEHICLE_GROUP: CmdAddSharedVehicleGroup { id_g, r#type });
+
 /// `CmdAddSharedVehicleGroup`: add all shared vehicles of all vehicles from a group. The cost
 /// of this operation or an error is written to `cost`.
 pub(crate) fn cmd_add_shared_vehicle_group(
@@ -1129,6 +1104,8 @@ pub(crate) struct CmdRemoveAllVehiclesGroup {
     /// Index of group.
     pub(crate) group_id: GroupID,
 }
+
+command_args!(CMD_REMOVE_ALL_VEHICLES_GROUP: CmdRemoveAllVehiclesGroup { group_id });
 
 /// `CmdRemoveAllVehiclesGroup`: remove all vehicles from a group. The cost of this operation or
 /// an error is written to `cost`.
@@ -1193,14 +1170,7 @@ pub(crate) struct CmdSetGroupLivery {
     pub(crate) colour: Colours,
 }
 
-impl PackCommand for CmdSetGroupLivery {
-    const PACKED_SIZE: usize = 4;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u16(self.group_id.base())
-            .write_bool(self.primary)
-            .write_u8(self.colour.to_underlying());
-    }
-}
+command_args!(CMD_SET_GROUP_LIVERY: CmdSetGroupLivery { group_id, primary, colour });
 
 /// `CmdSetGroupLivery`: set the livery for a vehicle group. The cost of this operation or an
 /// error is written to `cost`.
@@ -1287,15 +1257,7 @@ pub(crate) struct CmdSetGroupFlag {
     pub(crate) recursive: bool,
 }
 
-impl PackCommand for CmdSetGroupFlag {
-    const PACKED_SIZE: usize = 5;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u16(self.group_id.base())
-            .write_u8(self.flag.to_underlying())
-            .write_bool(self.value)
-            .write_bool(self.recursive);
-    }
-}
+command_args!(CMD_SET_GROUP_FLAG: CmdSetGroupFlag { group_id, flag, value, recursive });
 
 /// `CmdSetGroupFlag`: (un)set group flag from a group. The cost of this operation or an error
 /// is written to `cost`.

@@ -1,11 +1,11 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! `NetworkJoinStatus`, `ShowNetworkError`, `GetNetworkErrorMsg` and `NetworkTextMessage` from
-//! `network_internal.h`.
+//! `NetworkJoinStatus`, `ShowNetworkError`, `GetNetworkErrorMsg`, `NetworkTextMessage` and the
+//! parsers of connection strings from `network_internal.h`.
 //!
 //! `NetworkTextMessage` runs natively (`network.cpp`) until the chat GUI is ported, through the
 //! news table of `news_func.rs`, which is bound once for the process.
 
-use crate::company_type::CompanyID;
+use crate::company_type::{CompanyID, MAX_COMPANIES};
 use crate::error::{WarningLevel, show_error_message};
 use crate::gfx_type::TextColour;
 use crate::network_type::{NetworkAction, NetworkErrorCode};
@@ -28,6 +28,7 @@ use crate::table::strings::{
     STR_NETWORK_ERROR_CLIENT_TOO_MANY_COMMANDS, STR_NETWORK_ERROR_CLIENT_WRONG_PASSWORD,
     STR_NETWORK_ERROR_CLIENT_WRONG_REVISION,
 };
+use openttd_core::string_consumer::StringConsumer;
 
 /// Status of the clients during joining, retaining every underlying byte.
 #[repr(transparent)]
@@ -135,6 +136,92 @@ pub(crate) fn network_text_message(
         span(str),
         &raw const data,
     );
+}
+
+/// `std::from_chars` with base 10 for an unsigned value: the number `text` starts with, unless it
+/// starts with none or its number does not fit. What follows the number is ignored.
+fn from_chars<T: openttd_core::string_consumer::Integer>(text: &[u8]) -> Option<T> {
+    StringConsumer::new(text).try_read_integer_base(10)
+}
+
+/// `ParseCompanyFromConnectionString`: parse the company part ("#company" postfix) of a
+/// connecting string.
+/// - `connection_string`: the string with the connection data.
+/// - `company_id`: the company ID to set, if available.
+///
+/// Returns the connection string without the company part.
+pub(crate) fn parse_company_from_connection_string<'a>(
+    connection_string: &'a [u8],
+    company_id: Option<&mut CompanyID>,
+) -> &'a [u8] {
+    let Some(company_id) = company_id else {
+        return connection_string;
+    };
+
+    let Some(offset) = connection_string.iter().rposition(|&c| c == b'#') else {
+        return connection_string;
+    };
+    if let Some(company_value) = from_chars::<u8>(&connection_string[offset + 1..]) {
+        let company = CompanyID::from_base(company_value);
+        *company_id = if company != CompanyID::COMPANY_NEW_COMPANY
+            && company != CompanyID::COMPANY_SPECTATOR
+        {
+            if company_value > MAX_COMPANIES || company_value == 0 {
+                CompanyID::COMPANY_SPECTATOR
+            } else {
+                /* "#1" means the first company, which has index 0. */
+                CompanyID::from_base(company_value - 1)
+            }
+        } else {
+            company
+        };
+    }
+
+    &connection_string[..offset]
+}
+
+/// `ParseFullConnectionString`: converts a string to ip/port/company. Format: `IP:port#company`
+///
+/// Returns the IP part of the passed string. If there is no port present in the connection
+/// string, the port reference will not be touched. When there is no company ID present in the
+/// connection string or `company_id` is `None`, then company ID will not be touched.
+/// - `connection_string`: the string with the connection data.
+/// - `port`: the port reference to set.
+/// - `company_id`: the company ID to set, if available.
+pub(crate) fn parse_full_connection_string<'a>(
+    connection_string: &'a [u8],
+    port: &mut u16,
+    company_id: Option<&mut CompanyID>,
+) -> &'a [u8] {
+    let ip = parse_company_from_connection_string(connection_string, company_id);
+
+    let Some(port_offset) = ip.iter().rposition(|&c| c == b':') else {
+        return ip;
+    };
+    if let Some(ipv6_close) = ip.iter().rposition(|&c| c == b']')
+        && ipv6_close > port_offset
+    {
+        return ip;
+    }
+    if let Some(value) = from_chars(&ip[port_offset + 1..]) {
+        *port = value;
+    }
+    &ip[..port_offset]
+}
+
+/// `ParseFullConnectionString` for C++ without a company: returns the length of the IP part, which
+/// starts the string.
+///
+/// # Safety
+/// `connection_string` is readable for the call.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub unsafe extern "C" fn openttd_rust_parse_full_connection_string(
+    connection_string: ByteSpan,
+    port: &mut u16,
+) -> usize {
+    // SAFETY: The caller's contract.
+    parse_full_connection_string(unsafe { connection_string.bytes() }, port, None).len()
 }
 
 #[cfg(test)]

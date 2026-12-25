@@ -5,13 +5,12 @@
 //! (`signs_base.rs`), each member loaded or stored in place at the original's point; the
 //! viewport and window operations over a sign stay native leaves.
 use crate::command::PostedCommand;
-use crate::command_type::{Commands, DoCommandFlag, DoCommandFlags};
+use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_func::current_company;
 use crate::company_type::Owner;
-use crate::endian_buffer::{Destination, EndianBufferWriter};
+use crate::endian_buffer::command_args;
 use crate::industrytype::NativeVec;
 use crate::openttd::GameMode;
-use crate::script_object::PackCommand;
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, Cost, Services as Shared};
 use crate::signs_base::{SIGN_POOL, Sign, SignRef};
 use crate::signs_type::{MAX_LENGTH_SIGN_NAME_CHARS, SignID};
@@ -80,27 +79,14 @@ pub(crate) struct CmdPlaceSign<T = ByteSpan> {
     pub text: T,
 }
 
-impl PackCommand for CmdPlaceSign<&[u8]> {
-    const PACKED_SIZE: usize = 5;
-    const HAS_STRINGS: bool = true;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.tile.base()).write_string(self.text);
-    }
-}
+command_args!(CMD_PLACE_SIGN: for<'a> CmdPlaceSign<&'a [u8]> { tile, text } -> (SignID,));
 
 /// `Command<CMD_PLACE_SIGN>::Post`.
 impl PostedCommand for CmdPlaceSign<&[u8]> {
     type Context = Services;
-    const CMD: Commands = Commands::CMD_PLACE_SIGN;
     fn proc(&self, context: &Self::Context, out: Cost<'_>, flags: DoCommandFlags) {
         let (tile, text) = (self.tile, ByteSpan::of(self.text));
         cmd_place_sign(context, out, flags, CmdPlaceSign { tile, text });
-    }
-    fn tile(&self) -> TileIndex {
-        self.tile
-    }
-    fn pack(&self) -> Vec<u8> {
-        EndianBufferWriter::from_value(|w| PackCommand::pack(self, w))
     }
 }
 
@@ -171,13 +157,7 @@ pub(crate) struct CmdRenameSign<T = ByteSpan> {
     pub text: T,
 }
 
-impl PackCommand for CmdRenameSign<&[u8]> {
-    const PACKED_SIZE: usize = 3;
-    const HAS_STRINGS: bool = true;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u16(self.sign_id.base()).write_string(self.text);
-    }
-}
+command_args!(CMD_RENAME_SIGN: for<'a> CmdRenameSign<&'a [u8]> { sign_id, text });
 
 /// `CmdRenameSign`: rename a sign. If the new name of the sign is empty, we assume the user
 /// wanted to delete it. So delete it. Ownership of signs has no meaning/effect whatsoever
@@ -244,6 +224,8 @@ pub(crate) struct CmdMoveSign {
     /// tile to place the sign at
     pub tile: TileIndex,
 }
+
+command_args!(CMD_MOVE_SIGN: CmdMoveSign { sign_id, tile });
 
 /// `CmdMoveSign`: move a sign to the given coordinates. Ownership of signs has no
 /// meaning/effect whatsoever except for eyecandy. `out` starts as `CommandCost()`; only errors

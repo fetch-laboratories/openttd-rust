@@ -176,7 +176,7 @@ pub(crate) fn create(
         r#type: args.r#type.news_type(),
         company: c,
         reference: create_reference(args.ref_type, reference),
-        text: encoded.as_bytes(),
+        text: encoded.as_encoded_str(),
     });
     Ok(true)
 }

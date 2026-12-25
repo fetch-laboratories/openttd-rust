@@ -77,7 +77,6 @@
 
 #include "rust/vehicle_services.h"
 #include "rust/services_station.h"
-#include "rust/services_cargo.h"
 #include "rust/station_command_ffi.h"
 #include "rust/station_command_table.h"
 #include "rust/station_catchment_table.h"

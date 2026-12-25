@@ -3,6 +3,7 @@
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::depot_base::{DepotRef, iterate_depots};
 use crate::depot_type::{DepotID, MAX_LENGTH_DEPOT_NAME_CHARS};
+use crate::endian_buffer::command_args;
 use crate::map_func::World;
 use crate::services::{
     ByteSpan, CommandCost, CommandCostServices, CommandServices, Cost, Services as Shared,
@@ -28,12 +29,14 @@ crate::abi::service_table! {
 
 /// `CmdRenameDepot`'s arguments.
 #[derive(Clone, Copy)]
-struct CmdRenameDepot {
+pub(crate) struct CmdRenameDepot<T = ByteSpan> {
     /// Id of depot.
-    depot_id: DepotID,
+    pub(crate) depot_id: DepotID,
     /// The new name or an empty string when resetting to the default.
-    text: ByteSpan,
+    pub(crate) text: T,
 }
+
+command_args!(CMD_RENAME_DEPOT: for<'a> CmdRenameDepot<&'a [u8]> { depot_id, text });
 
 /// `IsUniqueDepotName`: check whether the given name is globally unique amongst depots.
 fn is_unique_depot_name(name: ByteSpan) -> bool {

@@ -95,9 +95,9 @@ pub(crate) fn new(args: &New<'_>, plan: &mut CommandPlan) -> Result<bool, FatalE
     let encoded_footer = script_text::encode_optional(args.footer)?;
 
     plan.write_with_callback(&CmdCreateLeagueTable {
-        title: encoded_title.as_bytes(),
-        header: encoded_header.as_bytes(),
-        footer: encoded_footer.as_bytes(),
+        title: encoded_title.as_encoded_str(),
+        header: encoded_header.as_encoded_str(),
+        footer: encoded_footer.as_encoded_str(),
     });
     Ok(true)
 }
@@ -164,8 +164,8 @@ pub(crate) fn new_element(
         table: args.table,
         rating: args.rating,
         company: c,
-        text: encoded_text.as_bytes(),
-        score: encoded_score.as_bytes(),
+        text: encoded_text.as_encoded_str(),
+        score: encoded_score.as_encoded_str(),
         link_type: args.link_type.link_type(),
         link_target: link_target_id(args.link_target),
     });
@@ -220,7 +220,7 @@ pub(crate) fn update_element_data(
     plan.write(&CmdUpdateLeagueTableElementData {
         element: args.element,
         company: c,
-        text: encoded_text.as_bytes(),
+        text: encoded_text.as_encoded_str(),
         link_type: args.link_type.link_type(),
         link_target: link_target_id(args.link_target),
     });
@@ -252,7 +252,7 @@ pub(crate) fn update_element_score(
     plan.write(&CmdUpdateLeagueTableElementScore {
         element,
         rating,
-        score: encoded_score.as_bytes(),
+        score: encoded_score.as_encoded_str(),
     });
     Ok(true)
 }

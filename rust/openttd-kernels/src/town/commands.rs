@@ -5,10 +5,10 @@ use super::founding::FoundingServices;
 use super::{Engine, TOWN_POOL, Town, TownAction, TownActions, TownID, engine};
 use crate::base_station_base::{self, Station, Waypoint};
 use crate::command::PostedCommand;
-use crate::command_type::{Commands as CommandID, DoCommandFlag, DoCommandFlags};
+use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, Owner};
-use crate::endian_buffer::{Destination, EndianBufferWriter};
+use crate::endian_buffer::command_args;
 use crate::error::{WarningLevel, show_error_message};
 use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::map_func::Map;
@@ -20,15 +20,14 @@ use crate::objects::ObjectServices;
 use crate::openttd::GameMode;
 use crate::random_func;
 use crate::script_event_types::ScriptEvent;
-use crate::script_object::PackCommand;
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, Cost, Services};
 use crate::services_assert::native_check;
 use crate::settings_type::settings_game;
 use crate::slope_func::is_steep_slope;
 use crate::station_type::StationFacility;
 use crate::strings_func::{get_encoded_string, get_string};
-use crate::strings_type::EncodedString;
 use crate::strings_type::StringParameterData::{self, Integer};
+use crate::strings_type::{EncodedStr, EncodedString};
 use crate::table::strings::{
     STR_COMPANY_NAME, STR_ERROR_BRIBE_FAILED, STR_ERROR_STATUE_NO_SUITABLE_PLACE,
     STR_ERROR_TOO_MANY_OBJECTS, STR_NEWS_EXCLUSIVE_RIGHTS_DESCRIPTION_MINUTES,
@@ -681,14 +680,7 @@ pub(crate) struct CmdTownCargoGoal {
     pub tae: crate::cargotype::TownAcceptanceEffect,
     pub goal: u32,
 }
-impl PackCommand for CmdTownCargoGoal {
-    const PACKED_SIZE: usize = 7;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u16(self.town_id.base())
-            .write_u8(self.tae.to_underlying())
-            .write_u32(self.goal);
-    }
-}
+command_args!(CMD_TOWN_CARGO_GOAL: CmdTownCargoGoal { town_id, tae, goal });
 /// `CmdTownCargoGoal`: change the cargo goal of a town.
 /// # Safety
 /// Live command tables and native result storage for the call.
@@ -760,13 +752,7 @@ pub(crate) struct CmdTownSetText<T = ByteSpan> {
     pub town_id: TownID,
     pub text: T,
 }
-impl PackCommand for CmdTownSetText<&[u8]> {
-    const PACKED_SIZE: usize = 3;
-    const HAS_STRINGS: bool = true;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u16(self.town_id.base()).write_string(self.text);
-    }
-}
+command_args!(CMD_TOWN_SET_TEXT: for<'a> CmdTownSetText<EncodedStr<'a>> { town_id, text });
 /// `CmdTownSetText`: set a custom text in the town window.
 /// # Safety
 /// Live command tables, native result storage and text bytes for the call.
@@ -811,12 +797,7 @@ pub(crate) struct CmdTownGrowthRate {
     pub town_id: TownID,
     pub growth_rate: u16,
 }
-impl PackCommand for CmdTownGrowthRate {
-    const PACKED_SIZE: usize = 4;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u16(self.town_id.base()).write_u16(self.growth_rate);
-    }
-}
+command_args!(CMD_TOWN_GROWTH_RATE: CmdTownGrowthRate { town_id, growth_rate });
 /// `CmdTownGrowthRate`: change the growth rate of the town.
 /// # Safety
 /// Live command tables and native result storage for the call.
@@ -864,14 +845,7 @@ pub(crate) struct CmdTownRating {
     pub company_id: CompanyID,
     pub rating: i16,
 }
-impl PackCommand for CmdTownRating {
-    const PACKED_SIZE: usize = 5;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u16(self.town_id.base())
-            .write_u8(self.company_id.base())
-            .write_u16(self.rating.cast_unsigned());
-    }
-}
+command_args!(CMD_TOWN_RATING: CmdTownRating { town_id, company_id, rating });
 /// `CmdTownRating`: change the rating of a company in a town.
 /// # Safety
 /// Live command tables and native result storage for the call.
@@ -936,14 +910,7 @@ pub(crate) struct CmdExpandTown {
     pub grow_amount: u32,
     pub modes: crate::town_type::TownExpandModes,
 }
-impl PackCommand for CmdExpandTown {
-    const PACKED_SIZE: usize = 7;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u16(self.town_id.base())
-            .write_u32(self.grow_amount)
-            .write_u8(self.modes.base());
-    }
-}
+command_args!(CMD_EXPAND_TOWN: CmdExpandTown { town_id, grow_amount, modes });
 /// The tables of one posted `CmdExpandTown`, live for the call.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ExpandTownContext {
@@ -955,14 +922,10 @@ pub(crate) struct ExpandTownContext {
 /// `Command<CMD_EXPAND_TOWN>::Post`.
 impl PostedCommand for CmdExpandTown {
     type Context = ExpandTownContext;
-    const CMD: CommandID = CommandID::CMD_EXPAND_TOWN;
     #[expect(unsafe_code, reason = "runs the command over its live tables")]
     fn proc(&self, context: &Self::Context, out: Cost<'_>, flags: DoCommandFlags) {
         // SAFETY: The context's contract, and `out` is the post's live result.
         unsafe { cmd_expand_town(&*context.s, context.road, out.0, flags, *self) };
-    }
-    fn pack(&self) -> Vec<u8> {
-        EndianBufferWriter::from_value(|w| PackCommand::pack(self, w))
     }
 }
 /// `CmdExpandTown`: expand a town (scenario editor only).
@@ -1018,6 +981,8 @@ pub unsafe extern "C" fn openttd_rust_town_delete_command(
 pub(crate) struct CmdDeleteTown {
     pub town_id: TownID,
 }
+
+command_args!(CMD_DELETE_TOWN: CmdDeleteTown { town_id });
 /// `CmdDeleteTown`: delete a town (scenario editor or worldgen only).
 /// # Safety
 /// Live command tables and native result storage for the call.
@@ -1059,13 +1024,7 @@ pub(crate) struct CmdDoTownAction {
     pub town_id: TownID,
     pub action: TownAction,
 }
-impl PackCommand for CmdDoTownAction {
-    const PACKED_SIZE: usize = 3;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u16(self.town_id.base())
-            .write_u8(self.action.to_underlying());
-    }
-}
+command_args!(CMD_DO_TOWN_ACTION: CmdDoTownAction { town_id, action }, location);
 /// Do a town action (`CmdDoTownAction`). This performs an action such as advertising,
 /// building a statue, funding buildings, but also bribing the town-council.
 /// # Safety

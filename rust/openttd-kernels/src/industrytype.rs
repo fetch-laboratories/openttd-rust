@@ -15,6 +15,9 @@ use crate::newgrf_badge_type::BadgeID;
 use crate::newgrf_commons::StandardProps;
 use crate::services_assert::native_check;
 use crate::settings_type::settings_game;
+use crate::table::build_industry::{
+    ORIGIN_INDUSTRY_SPECS, ORIGIN_INDUSTRY_TILE_SPECS, OriginIndustrySpec, OriginIndustryTileSpec,
+};
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::ptr::NonNull;
@@ -647,37 +650,28 @@ pub(crate) fn clear_file(file: *const GRFFile) {
 
 /// `ResetIndustries`: copy the original tables and clear the `NewGRF` slots. Every
 /// `GRFFile` is destroyed with the same reset, so its specs go too.
-///
-/// # Safety
-/// `origin` and `origin_tiles` address the native tables of `NEW_INDUSTRYOFFSET` and
-/// `NEW_INDUSTRYTILEOFFSET` records.
-pub(crate) unsafe fn reset(
-    climate: crate::landscape_type::LandscapeType,
-    origin: *const IndustrySpec,
-    origin_tiles: *const IndustryTileSpec,
-) {
+pub(crate) fn reset(climate: crate::landscape_type::LandscapeType) {
+    // SAFETY: Serialized storage; nothing below reaches it again before the borrow ends.
     let specs = unsafe { &mut *SPECS.get() };
     for (id, spec) in specs.iter_mut().enumerate() {
-        *spec = if id < usize::from(IndustryType::NEW_INDUSTRYOFFSET.base()) {
-            unsafe { (*origin.add(id)).clone() }
-        } else {
-            EMPTY_INDUSTRY
-        };
+        *spec = ORIGIN_INDUSTRY_SPECS
+            .get(id)
+            .map_or(EMPTY_INDUSTRY, OriginIndustrySpec::spec);
     }
     // Enable only the current climate industries
     for spec in &mut specs[..usize::from(IndustryType::NEW_INDUSTRYOFFSET.base())] {
         spec.enabled = crate::landscape_type::LandscapeTypes::from_base(spec.climate_availability)
             .test(climate);
     }
+    // SAFETY: As above.
     let tiles = unsafe { &mut *TILES.get() };
     for (gfx, spec) in tiles.iter_mut().enumerate() {
-        *spec = if gfx < usize::from(IndustryGfx::NEW_INDUSTRYTILEOFFSET.base()) {
-            unsafe { (*origin_tiles.add(gfx)).clone() }
-        } else {
-            EMPTY_TILE
-        };
+        *spec = ORIGIN_INDUSTRY_TILE_SPECS
+            .get(gfx)
+            .map_or(EMPTY_TILE, OriginIndustryTileSpec::spec);
     }
     // Every `GRFFile`, and with it its override managers' file specs, is reset here.
+    // SAFETY: As above.
     unsafe { (*FILES.get()).clear() };
 }
 
@@ -802,7 +796,7 @@ impl IndustryLifeType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryLifeTypes(u8);
-crate::strong_typedef_type::impl_base!(IndustryLifeTypes, u8; from_base, #[cfg(test)] base);
+crate::strong_typedef_type::impl_base!(IndustryLifeTypes, u8);
 crate::base_bitset_type::impl_enum_bitset!(
     IndustryLifeTypes, IndustryLifeType, u8;
     EMPTY, from_element, test, any, with
@@ -905,7 +899,7 @@ impl IndustryBehaviour {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryBehaviours(u32);
-crate::strong_typedef_type::impl_base!(IndustryBehaviours, u32; from_base, #[cfg(test)] base);
+crate::strong_typedef_type::impl_base!(IndustryBehaviours, u32);
 crate::base_bitset_type::impl_enum_bitset!(
     IndustryBehaviours, IndustryBehaviour, u32;
     EMPTY, from_element, test, any, with

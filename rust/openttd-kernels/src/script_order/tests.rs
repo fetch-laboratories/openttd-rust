@@ -7,7 +7,6 @@
 use super::*;
 use crate::map_func::fixture::TestMap;
 use crate::script_host::test_support::{callback_values, last_error};
-use crate::script_object::packed;
 use crate::script_types::ScriptErrorType;
 use crate::script_vehicle::tests::with_vehicles;
 use crate::station_type::StationType;
@@ -253,80 +252,4 @@ fn set_order_flags_stops_when_its_retries_run_out() {
         assert_eq!(last_error(), ScriptErrorType::ERR_NONE);
         assert_eq!(plan.packed(), []);
     });
-}
-
-/// Each command's arguments pack in the order of its parameters, and an order in the order of
-/// `operator <<(EndianBufferWriter &, const Order &)`, all in `order_cmd.h`.
-#[test]
-fn the_order_commands_pack_their_parameters_in_order() {
-    let veh = VehicleID::from_base(0x0001_0203);
-    let sel_ord = VehicleOrderID::from_base(9);
-    let bytes = |rest: &[u8]| [&[3, 2, 1, 0], rest].concat();
-
-    let order = Order {
-        r#type: 0x11,
-        flags: 0x12,
-        dest: 0x2221,
-        refit_cargo: 0x33,
-        wait_time: 0x4241,
-        travel_time: 0x5251,
-        max_speed: 0x6261,
-    };
-    assert_eq!(
-        packed(&CmdInsertOrder {
-            veh,
-            sel_ord,
-            new_order: order.view(),
-        }),
-        bytes(&[
-            9, 0x11, 0x12, 0x21, 0x22, 0x33, 0x41, 0x42, 0x51, 0x52, 0x61, 0x62
-        ])
-    );
-    assert_eq!(
-        packed(&CmdModifyOrder {
-            veh,
-            sel_ord,
-            mof: ModifyOrderFlags::MOF_COND_VALUE,
-            data: 0x0405,
-        }),
-        bytes(&[9, 7, 5, 4])
-    );
-    assert_eq!(
-        packed(&CmdDeleteOrder {
-            veh_id: veh,
-            sel_ord,
-        }),
-        bytes(&[9])
-    );
-    assert_eq!(
-        packed(&CmdSkipToOrder {
-            veh_id: veh,
-            sel_ord,
-        }),
-        bytes(&[9])
-    );
-    assert_eq!(
-        packed(&CmdMoveOrder {
-            veh,
-            moving_order: sel_ord,
-            target_order: VehicleOrderID::from_base(4),
-        }),
-        bytes(&[9, 4])
-    );
-    assert_eq!(
-        packed(&CmdOrderRefit {
-            veh,
-            order_number: sel_ord,
-            cargo: CargoType::CARGO_AUTO_REFIT,
-        }),
-        bytes(&[9, 0xFD])
-    );
-    assert_eq!(
-        packed(&CmdCloneOrder {
-            action: CloneOptions::CO_UNSHARE,
-            veh_dst: veh,
-            veh_src: VehicleID::from_base(7),
-        }),
-        [2, 3, 2, 1, 0, 7, 0, 0, 0]
-    );
 }

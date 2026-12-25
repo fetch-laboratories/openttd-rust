@@ -215,6 +215,7 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     sound_entries_relocate: unreachable3,
     sprite_groups: unreachable0,
     // Native library operations.
+    init_thread: unreachable1,
     kdtree_partition: unreachable2,
     network_client_info: unreachable1,
     string_data: unreachable2,
@@ -364,11 +365,7 @@ pub(crate) const OBJECTS: crate::objects::ObjectServices = crate::objects::Objec
 
 /// `crate::industry::tile::TileServices` with every callback unreachable.
 pub(crate) const INDUSTRY_TILES: crate::industry::tile::TileServices =
-    crate::industry::tile::TileServices {
-        shared: ptr::null(),
-        toffee_offset: unreachable1,
-        resolver: unreachable0,
-    };
+    crate::industry::tile::TileServices::TEST_TABLE;
 
 /// `crate::aircraft::Leaves` with every callback unreachable.
 pub(crate) const AIRCRAFT_LEAVES: crate::aircraft::Leaves = crate::aircraft::Leaves::TEST_TABLE;
@@ -378,12 +375,8 @@ pub(crate) const MOVEMENT: crate::movement::MovementServices =
     crate::movement::MovementServices::TEST_TABLE;
 
 /// `crate::animated_tile::Services` with every table null.
-pub(crate) const ANIMATION: crate::animated_tile::Services = crate::animated_tile::Services {
-    industries: ptr::null(),
-    industry_tiles: ptr::null(),
-    shared: ptr::null(),
-    town: ptr::null(),
-};
+pub(crate) const ANIMATION: crate::animated_tile::Services =
+    crate::animated_tile::Services::TEST_TABLE;
 
 /// `crate::fleet::transactions::Services` with every callback unreachable.
 pub(crate) const FLEET_TRANSACTIONS: crate::fleet::transactions::Services =
@@ -522,31 +515,6 @@ pub(crate) const NETWORK_DISPATCH: crate::network_dispatch::Services =
         server_rcon: unreachable3,
         text_begin: unreachable1,
     };
-
-/// `crate::network_tcp::Services` with every callback unreachable.
-pub(crate) const NETWORK_TCP: crate::network_tcp::Services = crate::network_tcp::Services {
-    base_socket: unreachable1,
-    can_send_receive: unreachable1,
-    error_begin: unreachable1,
-    error_end: unreachable1,
-    error_reset: unreachable1,
-    error_text: unreachable1,
-    error_would_block: unreachable1,
-    now: unreachable0,
-    packet: &PACKET,
-    packet_delete_shell: unreachable1,
-    packet_enqueue: unreachable2,
-    packet_record: unreachable1,
-    receive_bytes: unreachable3,
-    receive_create: unreachable2,
-    receive_packet: unreachable1,
-    receive_take: unreachable1,
-    send_bytes: unreachable3,
-    send_front: unreachable1,
-    send_pop: unreachable1,
-    valid: unreachable1,
-    writable: unreachable1,
-};
 
 /// `crate::command_post::Services` with every callback unreachable.
 pub(crate) const COMMAND_POST: crate::command_post::Services = crate::command_post::Services {
@@ -803,15 +771,8 @@ pub(crate) const ROAD_GROUND: crate::vehicle::GroundServices = crate::vehicle::G
 };
 
 /// `crate::vehicle::visits::Services` with every callback unreachable.
-pub(crate) const VISITS: crate::vehicle::visits::Services = crate::vehicle::visits::Services {
-    hide_filling_percent: unreachable1,
-    links: &STATION_LINKS,
-    loading: &STATION_LOADING,
-    refit: &crate::vehicle_transactions::refit::Services::TEST_TABLE,
-    schedule: &crate::linkgraph_schedule::TEST_TABLE,
-    shared: &SHARED,
-    station: &STATION_WORLD,
-};
+pub(crate) const VISITS: crate::vehicle::visits::Services =
+    crate::vehicle::visits::Services::TEST_TABLE;
 
 /// `crate::vehicle_transactions::rail::Services` with every callback unreachable.
 pub(crate) const RAIL_CONSTRUCTION: crate::vehicle_transactions::rail::Services =

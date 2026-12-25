@@ -28,9 +28,9 @@ enum Call {
     /// `Engine::DetermineCapacity` reading the vehicle's cargo type, with the cargo type and
     /// subtype stored when it reads it.
     Capacity(u8, u8),
-    /// `HideFillingPercent`, after the payment's deletion, with the trip occupancy stored when
-    /// it runs.
-    HideFillingPercent(i8),
+    /// `RemoveTextEffect` of `HideFillingPercent`, after the payment's deletion, with the
+    /// effect and the trip occupancy stored when it runs.
+    RemoveTextEffect(TextEffectID, i8),
     /// `Vehicle::MarkDirty`, with the trip occupancy stored when it runs.
     MarkDirty(i8),
     /// `ShowCostOrIncomeAnimation`, with the vehicle's profit this year when it runs.
@@ -120,9 +120,10 @@ extern "C" fn best_fitting_sub_type(v: VehicleRef, _: VehicleRef, cargo: CargoTy
 }
 
 // The visit table's slot.
-extern "C" fn hide_filling_percent(v: VehicleRef) {
+extern "C" fn remove_text_effect(effect_id: TextEffectID) {
+    let v = VehicleRef::of(VEHICLE.get());
     assert!(v.cargo_payment().is_null(), "the payment is deleted first");
-    record(Call::HideFillingPercent(trip_occupancy(v)));
+    record(Call::RemoveTextEffect(effect_id, trip_occupancy(v)));
 }
 
 // The shared table.
@@ -219,13 +220,13 @@ fn visits(
         ..crate::vehicle_transactions::refit::Services::TEST_TABLE
     });
     leak(Services {
-        hide_filling_percent,
         links: leak(crate::station_service::Links {
             vehicle_resolver: resolver,
             ..crate::test_tables::STATION_LINKS
         }),
         loading: leak(loading),
         refit,
+        remove_text_effect,
         shared,
         station: leak(station),
         ..crate::test_tables::VISITS
@@ -439,13 +440,18 @@ fn leave_station_stores_the_fill_as_the_signed_trip_occupancy() {
     }
     assert!(CARGO_PAYMENT_POOL.can_allocate(1));
     v.set_cargo_payment(CargoPayment::create(&crate::test_tables::SHARED, v));
+    // SAFETY: The test's live record.
+    unsafe { v.fill_percent_te_id_address().write(77) };
     calls();
 
     leave_station(v, s);
+    // SAFETY: As above.
+    let te_id = unsafe { v.fill_percent_te_id_address().read() };
+    assert_eq!(te_id, crate::texteff::INVALID_TE_ID);
     assert_eq!(CARGO_PAYMENT_POOL.num_items(), 0);
     assert_eq!(
         calls(),
-        [Call::HideFillingPercent(0), Call::MarkDirty(-56),]
+        [Call::RemoveTextEffect(77, 0), Call::MarkDirty(-56),]
     );
     assert!(v.current_order().is_type(OrderType::OT_LEAVESTATION));
 }

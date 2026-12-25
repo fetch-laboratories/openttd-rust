@@ -1051,6 +1051,11 @@ ORIGINAL_STATICS = (
         "src/blitter/8bpp_optimized.cpp: temp_buffer",
     ),
     OriginalStatic(
+        f"{RUST}/host.rs",
+        "BROADCAST_LIST",
+        "src/network/network.cpp: _broadcast_list",
+    ),
+    OriginalStatic(
         f"{RUST}/social_integration.rs",
         "PLUGINS",
         "src/social_integration.cpp: _plugins",

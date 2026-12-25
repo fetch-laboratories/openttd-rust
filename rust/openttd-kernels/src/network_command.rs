@@ -937,7 +937,8 @@ mod tests {
         let action = reader.read_u8();
         let key = reader.read_str();
         CommandData::from_vec(crate::endian_buffer::EndianBufferWriter::from_value(|w| {
-            w.write_u8(action).write_string(key);
+            crate::endian_buffer::CommandArg::write(&action, w);
+            w.write_string(key);
         }))
     }
     extern "C" fn unpacks(_: u8, _: usize) -> bool {

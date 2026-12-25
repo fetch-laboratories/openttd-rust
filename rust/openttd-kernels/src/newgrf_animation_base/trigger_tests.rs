@@ -150,10 +150,6 @@ fn animation_table(shared: &'static crate::services::Services) -> crate::animate
             shared,
             ..crate::industry::Services::TEST_TABLE
         }),
-        industry_tiles: leak(crate::industry::tile::TileServices {
-            shared,
-            ..crate::test_tables::INDUSTRY_TILES
-        }),
         shared,
         town: leak(crate::town::Leaves {
             houses: leak(crate::town::house::HouseServices {

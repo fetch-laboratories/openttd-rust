@@ -10,7 +10,6 @@
 #include "../train.h"
 #include "../roadveh.h"
 #include "vehicle_services.h"
-#include "services_cargo.h"
 #include "engine_services.h"
 #include "services_rail.h"
 #include "road_ffi.h"

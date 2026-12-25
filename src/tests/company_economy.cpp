@@ -28,6 +28,7 @@
 #include "../rust/fleet_table.h"
 #include "../rust/network_frame_table.h"
 #include "../rust/network_tcp_ffi.h"
+#include "abi-table-network_tcp.h"
 #include "../core/backup_type.hpp"
 #include "../strings_func.h"
 #include "../table/strings.h"

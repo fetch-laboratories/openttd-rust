@@ -19,6 +19,7 @@ use crate::command_type::{
 use crate::company::{check_company_has_money, is_local_company, subtract_money_from_company_cost};
 use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, Owner};
+use crate::endian_buffer::{PackCommand, packed};
 use crate::game_state::GameState;
 use crate::gfx_func::screen::shift_pressed;
 use crate::newgrf_storage::{PersistentStorageMode, switch_mode};
@@ -908,25 +909,11 @@ pub(crate) unsafe fn with_cost<T>(
 
 /// A command a Rust caller posts: its argument struct, whose fields follow the command's
 /// parameters (`CommandTraits<cmd>::Args`).
-pub(crate) trait PostedCommand: Sized {
+pub(crate) trait PostedCommand: PackCommand {
     /// The tables the procedure reads.
     type Context: ?Sized;
-    /// The command.
-    const CMD: Commands;
     /// `CommandTraits<cmd>::proc`: the procedure, its result in `out`.
     fn proc(&self, context: &Self::Context, out: Cost<'_>, flags: DoCommandFlags);
-    /// The first argument, where it is a `TileIndex`.
-    fn tile(&self) -> TileIndex {
-        TileIndex::from_base(0)
-    }
-    /// `SetClientIds`: set all invalid `ClientID`s to the proper value.
-    fn set_client_ids(&mut self) {}
-    /// `AllClientIdsSet`: check if all `ClientID` arguments are set to valid values.
-    fn all_client_ids_set(&self) -> bool {
-        true
-    }
-    /// `EndianBufferWriter::FromValue(args)`.
-    fn pack(&self) -> Vec<u8>;
 }
 
 /// One posted command with the tables of its procedure, as the template instance for the
@@ -1076,7 +1063,7 @@ fn execute<C: PostedCommand>(
     );
     if exit_test {
         if desync_log {
-            log_command_execution(s, C::CMD, err_message, &posting.args.pack(), true);
+            log_command_execution(s, C::CMD, err_message, &packed(&posting.args), true);
         }
         execution.cur_company.restore();
         return;
@@ -1085,7 +1072,7 @@ fn execute<C: PostedCommand>(
     /* If we are in network, and the command is not from the network
      * send it to the command-queue and abort execution. */
     if send_net {
-        let args = posting.args.pack();
+        let args = packed(&posting.args);
         crate::network_command::send_command(
             (posting.p.network)(),
             C::CMD,
@@ -1109,7 +1096,7 @@ fn execute<C: PostedCommand>(
     }
 
     if desync_log {
-        log_command_execution(s, C::CMD, err_message, &posting.args.pack(), false);
+        log_command_execution(s, C::CMD, err_message, &packed(&posting.args), false);
     }
 
     /* Actually try and execute the command. */
