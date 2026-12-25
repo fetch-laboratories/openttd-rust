@@ -935,16 +935,18 @@ def with_leading(node: Node) -> Node:
 
 
 def macro_tests(node: Node, data: bytes) -> Iterator[tuple[Node, Node]]:
-    """The first and last token of each test item among a macro's tokens, which are
-    no items: from its attribute to its first `;` or closing brace."""
+    """The first and last token of each test item among the tokens of a `macro_rules!`
+    body, which are no items: from its attribute to its first `;`, `,` or closing
+    brace. One that reaches none of them stays."""
     children = iter(node.children)
     for child in children:
-        if test_marker(child, data) and child.prev_sibling:
-            first = last = with_leading(child.prev_sibling)
-            for last in children:
-                if last.type == ";" or text(last, data).startswith("{"):
-                    break
-            yield first, last
+        mark = child.prev_sibling
+        if not mark or mark.type != "#" or not test_marker(child, data):
+            continue
+        for last in children:
+            if last.type in (";", ",") or text(last, data).startswith("{"):
+                yield with_leading(mark), last
+                break
 
 
 def without_tests(source: str) -> list[str]:
@@ -953,15 +955,17 @@ def without_tests(source: str) -> list[str]:
     data = source.encode()
     code = bytearray(data)
     tests: list[tuple[Node, Node]] = []
-    waiting = [PARSERS["rust"].parse(data).root_node]
+    waiting = [(PARSERS["rust"].parse(data).root_node, False)]
     while waiting:
-        node = waiting.pop()
+        node, in_macro = waiting.pop()
         if test_item(node, data):
             tests.append((with_leading(node), node))
             continue
-        if node.type in ("token_tree", "token_repetition"):
+        if in_macro:
             tests += macro_tests(node, data)
-        waiting += node.children
+        # A macro call's tokens are arguments, whose meaning the macro gives.
+        in_macro |= node.type == "macro_definition"
+        waiting += [(child, in_macro) for child in node.children]
     for first, last in tests:
         span = slice(first.start_byte, last.end_byte)
         code[span] = re.sub(rb"[^\n]", b" ", code[span])

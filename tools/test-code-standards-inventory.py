@@ -967,8 +967,17 @@ macro_rules! table {
             #[cfg(test)]
             const _: u8 = 1;
         )*
+        pick(all[test], live_index);
+        Record { #[cfg(test)] probe: 1, size: 2 }
+        last(#[cfg(test)] tail)
     };
 }
+
+table!([
+    #[cfg(test)]
+    base,
+    from_base
+]);
 
 /// A fixture.
 #[cfg(test)]
@@ -1022,6 +1031,12 @@ class GameCodeTests(unittest.TestCase):
             ("/// A fixture.\n", "/// A\n/// fixture.\n", False),
             ("const _: u8 = 1;", "const _: u8 = 2;", False),
             ("            // Built in tests.\n", "", False),
+            ("probe: 1", "probe: 3", False),
+            ("size: 2", "size: 4", True),
+            ("live_index", "other_index", True),
+            (" tail)", " end)", True),
+            ("    base,\n", "", True),
+            (",\n    from_base", "", True),
             ('"one"', '"two"', True),
             ("struct $name;", "struct $name(u8);", True),
             ("fn shared() {}", "fn shared() { live(); }", True),
