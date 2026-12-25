@@ -46,7 +46,7 @@ Execution order: phase 2, then phases 4, 5, 6 ([goal and phases](planning.md#goa
 | --- | ---: | ---: | ---: | --- |
 | Simulation logic | 47,424 | 7,504 | 2,358 | Phase 2 (#716) for the type tables, airports and the last of `AfterLoadGame`; phase 4 startup; phase 5 drawing (about 3,300) and command facades |
 | Simulation storage | 13,724 | 6,445 | 933 | Nearly all headers, which go with their last C++ reader (phase 5) |
-| Save/load | 13,388 | 2,044 | 360 | Phase 2 for the last of afterload (#1351); the gamelog, settings and game-script text chunks (`GLOG`, `OPTS`, `PATS`, `GSTR`) in phase 4, and the codec's C++ with them |
+| Save/load | 13,388 | 2,044 | 360 | The settings and game-script text chunks (`OPTS`, `PATS`, `GSTR`) in phase 4, and the codec's C++ with them |
 | Script API | 14,908 | 7,323 | 1,512 | GUI in phase 5; class declarations, wrappers and VM shims in phase 6 |
 | Network | 12,713 | 9,349 | 1,010 | Phase 5 ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)) |
 | NewGRF | 10,785 | 1,603 | 363 | Phase 4 for text, settings, sound (#1320) and profiling; GUI and drawing resolvers in phase 5 |
@@ -81,7 +81,7 @@ No reviewer has read the last corrections of the plans below: name them to the P
 Planned and reviewed, waiting on a port that is open:
 1. **#1437 PR 2** (the last pool services and `_current_company`; about 4,200 lines over 115 Rust files), once PR 1 and #1400's random streams have merged, in a gap between simulation ports. Phase 2 cannot exit without it. No reviewer has read its last corrections.
 2. **#1394 PR 2** (base media, music, the rest of the NewGRF scan; about 5,200, with room for one partner), once #1347 PR 2 has merged. It frees #1320. No reviewer has read its last corrections.
-3. **#1321 PR 1a** (game settings; about 4,400), in a gap between ports, since it overlaps most of them. It heads the settings chain (#1321, #1406, #1400 PR 2). No reviewer has read its last corrections: name them to the PR's behaviour reviewer.
+3. **#1321 PR 1a** (game settings; about 4,400), in a gap between ports, since it overlaps most of them. It heads the settings chain (#1321, #1406, #1400 PR 2); PR 2 also converts the four large service tables, the shared one under #1487. No reviewer has read its last corrections: name them to the PR's behaviour reviewer.
 4. **#1400 PR 1** (timers, cache check, high scores, CPU test; about 3,300; two implementers can write it), once #1437 PR 2 has merged. No reviewer has read its last corrections.
 
 Being planned: **#1397 PR 2** (game script strings, `GSTR`).
