@@ -392,8 +392,8 @@ thread_local! {
 extern "C" fn water_services() -> *const crate::water::WaterServices {
     WATER_TABLE.get()
 }
-extern "C" fn water_regions() -> *mut crate::water_regions::Regions {
-    REGIONS.get()
+extern "C" fn water_regions() -> *mut crate::water_regions::OpenTTDWaterRegions {
+    REGIONS.get().cast()
 }
 extern "C" fn station_catchment() -> *const crate::station::CatchmentServices {
     CATCHMENT_TABLE.get()

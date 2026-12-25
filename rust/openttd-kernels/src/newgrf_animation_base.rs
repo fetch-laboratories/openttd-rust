@@ -426,6 +426,9 @@ mod step_tests {
                 file: GRFFile {
                     grfid: GRFID,
                     grf_version: 7,
+                    // Its local sounds keep their IDs in the pool.
+                    sound_offset: crate::sound_type::ORIGINAL_SAMPLE_COUNT,
+                    num_sounds: 100,
                     ..GRFFile::new()
                 },
                 speed_result: 0,
@@ -528,19 +531,32 @@ mod step_tests {
         assert_eq!(tile, TILE.base());
         record(Event::Dirty(state()));
     }
-    extern "C" fn sound(file: *const GRFFile, sound: u16, tile: u32) {
-        assert!(!file.is_null());
-        assert_eq!(tile, TILE.base());
-        record(Event::Sound(sound, state()));
+    /// A sound at [`TILE`] begins; [`events`] adds its ID.
+    fn sound() {
+        record(Event::Sound(u16::MAX, state()));
+    }
+    /// The events since the last call, each sound with the ID that was heard.
+    fn events() -> Vec<Event> {
+        let mut heard = crate::sound::testing::heard().into_iter();
+        let mut events = EVENTS.take();
+        for event in &mut events {
+            if let Event::Sound(id, _) = event {
+                *id = heard.next().expect("a sound on the tile");
+            }
+        }
+        assert_eq!(heard.next(), None, "a sound without a call");
+        events
     }
 
     /// Run `f` with an object tile on the map, the services above and one config of [`GRFID`].
     fn run(f: impl FnOnce()) {
-        let mut map = TestMap::new(6, 6).with_shared(|s| {
+        let shared = |s: &mut crate::services::Services| {
             s.tick_counter = tick;
             s.mark_dirty = dirty;
-            s.play_tile_sound = sound;
-        });
+        };
+        let mut map = TestMap::new(6, 6).with_shared(shared).with_movement();
+        let place = crate::sound::testing::tile_box(6, 1, 0);
+        crate::sound::testing::listen_at(place, Some(sound));
         map.set_tile_type(TILE, TileType::MP_OBJECT);
         crate::newgrf_commons::callback_tests::with_config(GRFID, GRFBugs::EMPTY, || {
             AMBIENT.set(true);
@@ -570,14 +586,14 @@ mod step_tests {
         add_animated_tile(TILE, false);
         map.set_animation_frame(TILE, frame);
         GAME.set(0x1234_5678, 0);
-        EVENTS.take();
+        events();
     }
     /// The tile's state after `AnimateTile`, and what the call did.
     fn animate(spec: &Spec, random: bool) -> (State, Vec<Event>) {
         Base::animate_tile(spec, std::ptr::null_mut(), TILE, random, 0);
         assert_eq!(animated_tile_indices(), [TILE.base()]);
         record_draws();
-        (state(), EVENTS.take())
+        (state(), events())
     }
 
     /// The next frame without a callback, and with each kind of result: `0xFF` stops the tile
@@ -779,7 +795,7 @@ mod step_tests {
                     if (0x100..0x8000).contains(&result) {
                         wanted.push(Event::Sound(1, after));
                     }
-                    assert_eq!(EVENTS.take(), wanted, "{deleted} {result:#x}");
+                    assert_eq!(events(), wanted, "{deleted} {result:#x}");
                     assert_eq!(state(), after, "{deleted} {result:#x}");
                     assert_eq!(animated_tile_indices(), [TILE.base()]);
                 }

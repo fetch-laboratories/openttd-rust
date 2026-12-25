@@ -406,3 +406,60 @@ pub extern "C" fn openttd_rust_mx_initialize(rate: u32) {
 pub extern "C" fn openttd_rust_set_effect_volume(volume: u8) {
     EFFECT_VOL.store(volume, Ordering::Relaxed);
 }
+
+/// What the mixing thread would play, for the tests of every caller.
+#[cfg(test)]
+pub(crate) mod testing {
+    use super::{ACTIVE_CHANNELS, CHANNELS, channels_of, mx_close_channel};
+    use std::sync::Arc;
+    use std::sync::atomic::Ordering;
+
+    /// Take the samples of the active channels, in the order of the channels, with their volumes
+    /// left and right, and close them. The caller is the mixing thread of the module's contract.
+    #[expect(
+        unsafe_code,
+        reason = "takes the samples of the mixing thread's channels"
+    )]
+    pub(crate) fn take() -> Vec<(Arc<Vec<u8>>, [i32; 2])> {
+        let active = channels_of(ACTIVE_CHANNELS.load(Ordering::Acquire));
+        let taken = active.map(|idx| {
+            // SAFETY: As in `mx_mix_samples`.
+            let mc = unsafe { &mut (*CHANNELS.0.get())[idx] };
+            let memory = mc.memory.take().expect("an active channel has samples");
+            let volume = [mc.volume_left, mc.volume_right];
+            mx_close_channel(idx);
+            (memory, volume)
+        });
+        taken.collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        mx_activate_channel, mx_allocate_channel, mx_set_channel_raw_src, mx_set_channel_volume,
+        openttd_rust_mx_mix_samples, openttd_rust_set_effect_volume,
+    };
+    use std::sync::Arc;
+
+    /// The mixer's state is the process's: a sound that one thread starts is mixed on another. At
+    /// the mixer's first rate a sample of 64 is played as it is, at a volume of 32640 in the
+    /// middle: 64 * (23079 * 127 / 255) >> 8 on each side.
+    #[test]
+    #[expect(unsafe_code, reason = "mixes into the test's own buffer")]
+    fn a_sound_of_one_thread_is_mixed_on_another() {
+        let start = || {
+            openttd_rust_set_effect_volume(127);
+            let mut mc = mx_allocate_channel().expect("a free channel");
+            mx_set_channel_raw_src(&mut mc, &Arc::new(vec![64, 64, 64, 0]), 11025, false);
+            mx_set_channel_volume(&mut mc, 128 * 255, 0.5);
+            mx_activate_channel(mc);
+        };
+        std::thread::spawn(start).join().expect("the game's side");
+        let mut buffer = [0x5555_i16; 10];
+        // SAFETY: Five samples of two channels, on the only thread that mixes.
+        unsafe { openttd_rust_mx_mix_samples(buffer.as_mut_ptr().cast(), 5) };
+        assert_eq!(buffer, [2873, 2873, 2873, 2873, 2873, 2873, 0, 0, 0, 0]);
+        assert!(super::testing::take().is_empty(), "the sound has ended");
+    }
+}

@@ -105,7 +105,7 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.network_server = RustNetworkServer,
 		.new_competitor_timeout_has_fired = []() noexcept { return _new_competitor_timeout.HasFired(); },
 		.new_competitor_timeout_reset = [](uint32_t ticks) noexcept { _new_competitor_timeout.Reset({TimerGameTick::Priority::COMPETITOR_TIMEOUT, ticks}); },
-		.objectives = []() noexcept { return &GetRustObjectivesServices(); },
+		.objectives = RustObjectivesServices,
 		.set_default_company_settings = [](uint8_t company, CompanySettings *settings) noexcept { SetDefaultCompanySettings(CompanyID(company), settings); },
 		.settings = []() noexcept { return &GetRustSettingServices(); },
 		.shared = &GetRustSharedServices(),

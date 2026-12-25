@@ -982,14 +982,15 @@ mod settlement_tests {
 
     /// The fixture's settlement log: (operation, first value, second value). Operations:
     /// 1 current company, 2 select the owner, 3 invalidate its windows, 4 write the
-    /// profit, 5 local company, 6 vehicle sound, 7 cash-till sound, 8 feeder animation,
+    /// profit, 5 local company, 6 a sound, 8 feeder animation,
     /// 9 cost animation, 10 restore the company.
     type Settlement = Vec<(u8, i64, i64)>;
+    /// The front's engine.
+    const ENGINE: crate::engine_type::EngineID = crate::engine_type::EngineID::from_base(7);
     thread_local! {
         static SETTLEMENT: RefCell<Settlement> = const { RefCell::new(Vec::new()) };
         static FINANCES: Cell<*mut crate::company::Finances> = const { Cell::new(ptr::null_mut()) };
         static LOCAL: Cell<bool> = const { Cell::new(false) };
-        static CUSTOM_SOUND: Cell<bool> = const { Cell::new(false) };
         static COMPANY: Cell<Option<(*mut crate::test_kit::TestCompanies, crate::company::CompanyRef)>> = const { Cell::new(None) };
         static CURRENT: Cell<u8> = const { Cell::new(0) };
         /// The settled payment's front, whose `profit_this_year` the settlement stores.
@@ -1023,20 +1024,8 @@ mod settlement_tests {
         );
         log(3, i64::from(id), 0);
     }
-    extern "C" fn play_vehicle_sound(
-        _: VehicleRef,
-        event: crate::newgrf_sound::VehicleSoundEvent,
-    ) -> bool {
-        assert!(event == crate::newgrf_sound::VehicleSoundEvent::VSE_LOAD_UNLOAD);
+    fn sound() {
         log(6, 0, 0);
-        CUSTOM_SOUND.get()
-    }
-    extern "C" fn play_sound(_: VehicleRef, sound: u16) {
-        assert_eq!(
-            sound,
-            u16::from(crate::sound_type::SoundFx::SND_14_CASHTILL.to_underlying())
-        );
-        log(7, 0, 0);
     }
     /// `_local_company`: equal to `_current_company` exactly for a local case.
     extern "C" fn local_company() -> u8 {
@@ -1094,9 +1083,6 @@ mod settlement_tests {
         order.extend([4, 5]);
         if case.local() {
             order.push(6);
-            if !case.custom() {
-                order.push(7);
-            }
         }
         order.push(if case.transfer() { 8 } else { 9 });
         order.push(10);
@@ -1125,7 +1111,7 @@ mod settlement_tests {
         unsafe { FINANCES.get().write(std::mem::zeroed()) };
         CURRENT.set(17);
         LOCAL.set(local);
-        CUSTOM_SOUND.set(custom);
+        crate::sound::testing::set_custom(custom);
         // Company 3, valid or not.
         let (companies, c) = COMPANY.get().expect("the test's company");
         // SAFETY: The test's leaked companies, borrowed for this call.
@@ -1145,6 +1131,7 @@ mod settlement_tests {
             ((*front).x_pos, (*front).y_pos, (*front).z_pos) = (11, 22, 33);
             (*front).profit_this_year = 1000;
         }
+        VehicleRef::of(front).set_engine_type(ENGINE);
         FRONT.set(front);
         assert!(CARGO_PAYMENT_POOL.can_allocate(1));
         let payment = CargoPayment::create(&SHARED, VehicleRef::of(front));
@@ -1183,6 +1170,13 @@ mod settlement_tests {
             assert!(settlement.is_empty(), "{inputs}: cleanup settles nothing");
             return;
         }
+        // `VSE_LOAD_UNLOAD`, or `SND_14_CASHTILL`.
+        let sound = local.then_some(if custom { 9 } else { 18 });
+        assert_eq!(
+            crate::sound::testing::heard(),
+            Vec::from_iter(sound),
+            "{inputs}: sound"
+        );
         let order: Vec<u8> = settlement
             .iter()
             .map(|&(operation, ..)| operation)
@@ -1214,16 +1208,23 @@ mod settlement_tests {
         let companies = crate::test_kit::TestCompanies::new().leak();
         finance.pool = companies.slot();
         finance.invalidate_company_windows = invalidate_company_windows;
-        let mut vehicles = VEHICLE;
-        vehicles.play_vehicle_sound = play_vehicle_sound;
-        vehicles.play_sound = play_sound;
+        crate::sound::testing::listen(Some(sound));
+        let vehicles = crate::sound::testing::with_event_sounds(
+            VEHICLE,
+            crate::services::Services {
+                settings: &crate::settings_type::SettingAddresses::NULL,
+                ..SHARED
+            },
+            ENGINE,
+            crate::vehicle_type::VehicleType::VEH_TRAIN,
+        );
         let mut shared = SHARED;
         shared.cost_animation = cost_animation;
         shared.current_company = current_company;
         shared.local_company = local_company;
         let mut s = CARGO;
         s.finance = &raw const finance;
-        s.vehicles = &raw const vehicles;
+        s.vehicles = vehicles;
         s.shared = &raw const shared;
         s.feeder_animation = feeder_animation;
         // Company 3's finances; every case rewrites them before use.

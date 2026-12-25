@@ -116,7 +116,7 @@ pub(crate) fn do_clear_square(tile: TileIndex, s: &Services) {
     // SAFETY: the table addresses the current serialized map's region owner; no region
     // borrow crosses a leaf.
     unsafe {
-        crate::water_regions::invalidate_water_region(&mut *(water.water_regions)(), s, tile);
+        crate::water_regions::invalidate_water_region(&mut *water.regions(), s, tile);
     }
 }
 

@@ -8,13 +8,11 @@
 //! Unit tests for the vehicle scheduler: the post-`Tick` body, pool traversal against the
 //! unchanged `PoolIterator` oracle, and day/tick dispatch.
 
-/// The body after `Tick` over two live records, a part and its front, with recording sound,
-/// cargo-list leaf. Each test asserts the stores and calls the original makes.
+/// The body after `Tick` over two live records, a part and its front, with sounds the test hears
+/// and cargo-list leaf. Each test asserts the stores and calls the original makes.
 mod post_tick {
     use super::super::*;
-    use crate::newgrf_sound::VehicleSoundEvent;
-
-    use std::cell::RefCell;
+    use crate::sound::testing::heard;
     use std::ptr::{null, null_mut};
 
     const TRAIN: VehicleType = VehicleType::VEH_TRAIN;
@@ -34,29 +32,12 @@ mod post_tick {
     const HIDDEN: VehStates = VehStates::from_element(VehState::Hidden);
     const STOPPED: VehStates = VehStates::from_element(VehState::Stopped);
 
-    /// What the recording leaves saw, and how the running sound changes the records.
-    struct Observed {
-        events: Vec<&'static str>,
-        running: Option<bool>,
-        sound_changes: u8,
-        part: *mut VehicleRecord,
-        front: *mut VehicleRecord,
-    }
-    #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
-    thread_local! {
-        static OBSERVED: RefCell<Observed> = const {
-            RefCell::new(Observed {
-                events: Vec::new(),
-                running: None,
-                sound_changes: 0,
-                part: null_mut(),
-                front: null_mut(),
-            })
-        };
-    }
-    fn observed<T>(f: impl FnOnce(&mut Observed) -> T) -> T {
-        OBSERVED.with(|o| f(&mut o.borrow_mut()))
-    }
+    /// `VSE_RUNNING`, `VSE_RUNNING_16` and `VSE_STOPPED_16`: the engine's file plays the sound with
+    /// the number of the event.
+    const RUNNING: u16 = 4;
+    const RUNNING_16: u16 = 7;
+    const STOPPED_16: u16 = 8;
+    const NOTHING: [u16; 0] = [];
 
     /// A part of type `kind` and its front of type `front_kind`, with the original
     /// constructor defaults; the part's own members start as the old fixture's cells did.
@@ -79,13 +60,6 @@ mod post_tick {
                 (*part).tick_counter = 1;
             }
             VehicleRef::of(part).set_subtype(FRONT);
-            observed(|o| {
-                o.events.clear();
-                o.running = None;
-                o.sound_changes = 0;
-                o.part = part;
-                o.front = front;
-            });
             Self { part, front }
         }
         #[expect(
@@ -109,11 +83,20 @@ mod post_tick {
         }
         /// Run the body after `Tick` over the part.
         fn run(&self) {
-            let vs = VehicleServices {
-                play_vehicle_sound: sound,
-                ..crate::test_tables::VEHICLE
-            };
-            after_tick::<false>(&vs, VehicleRef::of(self.part));
+            let v = VehicleRef::of(self.part);
+            let engine = crate::engine_type::EngineID::from_base(7);
+            v.set_engine_type(engine);
+            crate::sound::testing::listen(None);
+            let vs = crate::sound::testing::with_event_sounds(
+                crate::test_tables::VEHICLE,
+                crate::services::Services {
+                    settings: &crate::settings_type::SettingAddresses::NULL,
+                    ..crate::test_tables::SHARED
+                },
+                engine,
+                v.r#type(),
+            );
+            after_tick::<false>(vs, v);
         }
     }
     impl Drop for Pair {
@@ -143,44 +126,6 @@ mod post_tick {
         }
     }
 
-    /// `PlayVehicleSound`. The running sound applies the test's change to the records.
-    #[expect(
-        unsafe_code,
-        reason = "mutates the pair's live part and front VehicleRecord fields"
-    )]
-    extern "C" fn sound(v: VehicleRef, event: VehicleSoundEvent) -> bool {
-        observed(|o| {
-            assert_eq!(v.0.as_ptr(), o.part);
-            if event != SoundEvent::VSE_RUNNING {
-                assert!(event == SoundEvent::VSE_RUNNING_16 || event == SoundEvent::VSE_STOPPED_16);
-                o.events.push("periodic-sound");
-                o.running = Some(event == SoundEvent::VSE_RUNNING_16);
-                return;
-            }
-            o.events.push("running-sound");
-            // SAFETY: The pair's live records; no reference to them is live.
-            let (part, front) = unsafe { (&mut *o.part, &mut *o.front) };
-            match o.sound_changes {
-                1 => {
-                    front.cur_speed = 0;
-                    part.tick_counter = 0;
-                    front.vehstatus = STOPPED;
-                }
-                2 => {
-                    front.cur_speed = 3;
-                    part.tick_counter = 0;
-                    front.vehstatus = STOPPED;
-                }
-                3 => part.tick_counter = 1,
-                _ => {}
-            }
-        });
-        false
-    }
-    fn events() -> Vec<&'static str> {
-        observed(|o| o.events.clone())
-    }
-
     #[test]
     #[expect(unsafe_code, reason = "appends to and reads the part's cargo list")]
     fn cargo_short_circuit_wrap_clamp_and_period_store() {
@@ -190,7 +135,7 @@ mod post_tick {
         pair.front().vehstatus = CRASHED;
         pair.run();
         assert_eq!(pair.part().cargo_age_counter, 9);
-        assert_eq!(events(), [] as [&str; 0]);
+        assert_eq!(heard(), NOTHING);
         for (counter, expected) in [(0, u16::MAX), (9, 3)] {
             let mut pair = Pair::new(ROAD, ROAD);
             pair.part().cached_cargo_age_period = 4;
@@ -198,7 +143,7 @@ mod post_tick {
             pair.front().vehstatus = CRASHED;
             pair.run();
             assert_eq!(pair.part().cargo_age_counter, expected);
-            assert_eq!(events(), [] as [&str; 0]);
+            assert_eq!(heard(), NOTHING);
         }
         let mut pair = Pair::new(ROAD, ROAD);
         pair.part().cached_cargo_age_period = 4;
@@ -217,7 +162,7 @@ mod post_tick {
         assert_eq!(pair.part().cargo_age_counter, 4); // The period again.
         // SAFETY: The list's live packet, made with 2 periods.
         assert_eq!(unsafe { (*packet).periods_in_transit }, 3);
-        assert_eq!(events(), [] as [&str; 0]);
+        assert_eq!(heard(), NOTHING);
     }
 
     #[test]
@@ -231,7 +176,7 @@ mod post_tick {
             pair.run();
             assert_eq!(pair.part().cargo_age_counter, 3);
             assert_eq!(pair.part().motion_counter, u32::MAX);
-            assert_eq!(events(), [] as [&str; 0]);
+            assert_eq!(heard(), NOTHING);
         }
     }
 
@@ -241,14 +186,14 @@ mod post_tick {
         pair.part().vehstatus = HIDDEN;
         pair.run();
         assert_eq!(pair.part().motion_counter, 0);
-        assert_eq!(events(), [] as [&str; 0]);
+        assert_eq!(heard(), NOTHING);
         for (kind, speed) in [(ROAD, 23), (TRAIN, 0)] {
             let mut pair = Pair::new(kind, kind);
             pair.front().cur_speed = speed;
             pair.front().vehstatus = STOPPED;
             pair.run();
             assert_eq!(pair.part().motion_counter, 0);
-            assert_eq!(events(), [] as [&str; 0]);
+            assert_eq!(heard(), NOTHING);
         }
         for (kind, subtype) in [(ROAD, 0), (TRAIN, 0), (AIRCRAFT, 3)] {
             let mut pair = Pair::new(kind, kind);
@@ -257,30 +202,22 @@ mod post_tick {
             pair.part_ref().set_subtype(subtype);
             pair.run();
             assert_eq!(pair.part().motion_counter, 4); // Original unsigned motion wraps.
-            assert_eq!(events(), [] as [&str; 0]);
+            assert_eq!(heard(), NOTHING);
         }
     }
 
+    /// The running sound plays before the one of every 16 ticks, which tells whether the front
+    /// runs or stands.
     #[test]
-    fn fresh_sound_observations_and_ship_subtype_short_circuit() {
-        let mut pair = Pair::new(ROAD, ROAD);
-        pair.front().cur_speed = 8;
-        pair.part().motion_counter = 252;
-        observed(|o| o.sound_changes = 1);
-        pair.run();
-        assert_eq!(pair.part().motion_counter, 260);
-        assert_eq!(observed(|o| o.running), Some(false));
-        assert_eq!(events(), ["running-sound", "periodic-sound"]);
-        for change in [2, 3] {
+    fn running_and_periodic_sounds_and_ship_subtype_short_circuit() {
+        for (tick, expected) in [(0, vec![RUNNING, RUNNING_16]), (1, vec![RUNNING])] {
             let mut pair = Pair::new(ROAD, ROAD);
             pair.front().cur_speed = 8;
             pair.part().motion_counter = 252;
-            pair.part().tick_counter = 0;
-            observed(|o| o.sound_changes = change);
+            pair.part().tick_counter = tick;
             pair.run();
-            // The changed tick counter of change 3 skips the periodic sound.
-            let expected = (change == 2).then_some(false);
-            assert_eq!(observed(|o| o.running), expected);
+            assert_eq!(pair.part().motion_counter, 260);
+            assert_eq!(heard(), expected);
         }
         let mut pair = Pair::new(SHIP, SHIP);
         pair.front().cur_speed = 5;
@@ -288,7 +225,7 @@ mod post_tick {
         pair.part().tick_counter = 0;
         pair.part_ref().set_subtype(0); // A ship has no subtype gate.
         pair.run();
-        assert_eq!(observed(|o| o.running), Some(true));
+        assert_eq!(heard(), [RUNNING_16]);
         let mut pair = Pair::new(TRAIN, TRAIN);
         pair.front().vehstatus = STOPPED;
         pair.front().cur_speed = 5;
@@ -297,7 +234,7 @@ mod post_tick {
         pair.part().motion_counter = 17;
         pair.run(); // A coasting stopped train still increments its motion.
         assert_eq!(pair.part().motion_counter, 22);
-        assert_eq!(observed(|o| o.running), Some(false));
+        assert_eq!(heard(), [STOPPED_16]);
     }
 
     /// `Train::From`, `RoadVehicle::From` and `Aircraft::From` assert the vehicle's type; inside
@@ -318,7 +255,7 @@ mod post_tick {
             pair.part().motion_counter = 254; // 259 passes 256: GB(259, 0, 8) < 5.
             pair.part_ref().set_subtype(subtype);
             pair.run();
-            assert_eq!(events(), ["running-sound"], "{kind:?} reaches its sounds");
+            assert_eq!(heard(), [RUNNING], "{kind:?} reaches its sounds");
         }
         assert_eq!(crate::services_assert::failure_count(), 0);
     }
@@ -370,7 +307,7 @@ mod pool {
             const { Cell::new(crate::test_tables::NO_STATIONS) };
     }
     /// `CallVehicleTicks`'s observable steps before its vehicle loop ends.
-    #[derive(Debug, PartialEq, Eq)]
+    #[derive(Debug, PartialEq)]
     enum Step {
         Framerate(Effect),
         /// The `load_unload_ticks` of the vehicle at ID 0 when the economy measurer began

@@ -339,15 +339,19 @@ pub(crate) mod testing {
         window_viewport,
     };
 
-    /// Bind the recording table once for the process; return and clear this thread's
-    /// recorded calls. The first binding stays, so a test that binds another table would
-    /// leave it to every later test (#1425).
-    pub(crate) fn take() -> Vec<Effect> {
+    /// Bind the recording table once for the process. The first binding stays, so a test that
+    /// binds another table would leave it to every later test (#1425).
+    pub(crate) fn bind() {
         super::bind(&WINDOWS);
         assert!(
             std::ptr::eq(super::services(), &raw const WINDOWS),
             "a test bound its own window table; record through `testing` instead"
         );
+    }
+
+    /// [`bind`]; return and clear this thread's recorded calls.
+    pub(crate) fn take() -> Vec<Effect> {
+        bind();
         EFFECTS.with(|e| std::mem::take(&mut *e.borrow_mut()))
     }
 }

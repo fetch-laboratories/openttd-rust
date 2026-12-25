@@ -42,7 +42,7 @@ use crate::table::strings::STR_NEWS_DISASTER_FLOOD_VEHICLE;
 use crate::tile_type::{TileIndex, TileType};
 use crate::track_type::TrackBits;
 use crate::tree_map::{TreeGround, get_tree_ground};
-use crate::vehicle::{VehicleRef, VehicleServices};
+use crate::vehicle::VehicleRef;
 use crate::vehicle_base::VehState;
 use crate::vehicle_func::vehicles_on_tile;
 use crate::vehicle_type::VehicleType;
@@ -52,28 +52,28 @@ use crate::witness as w;
 /// `RIVER_OFFSET_DESERT_DISTANCE`: diameter of the non-desert search around a river tile.
 pub const RIVER_OFFSET_DESERT_DISTANCE: u32 = 5;
 
-/// The native leaves and tables of the flooding bodies.
-#[repr(C)]
-pub struct WaterServices {
-    /// The aircraft table, for `Aircraft::Crash`.
-    pub aircraft: *const crate::aircraft::Leaves,
-    /// The command table, for `Command<CMD_LANDSCAPE_CLEAR>::Do` and
-    /// `DirtyCompanyInfrastructureWindows`.
-    pub commands: *const CommandServices,
-    /// The company table, for `_current_company`'s backups and `Company::GetIfValid`.
-    pub company: *const crate::company::Services,
-    /// The command result table.
-    pub cost: *const CommandCostServices,
-    /// The rail command table, for `FloodHalftile`.
-    pub rail_commands: *const crate::rail_cmd::RailCommandServices,
-    /// The road vehicle table, for `RoadVehicle::Crash`.
-    pub road: *const crate::road::Leaves,
-    /// The train table, for `Train::Crash`.
-    pub train: *const crate::train::Leaves,
-    /// The vehicle table, for `SndPlayVehicleFx` and `Vehicle::index`.
-    pub vehicles: *const VehicleServices,
-    /// The current map's water region owner.
-    pub water_regions: extern "C" fn() -> *mut crate::water_regions::Regions,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The native leaves and tables of the flooding bodies.
+    "OpenTTDWaterGroundServices" ["water_ground"] => pub struct WaterServices {
+        /// The aircraft table, for `Aircraft::Crash`.
+        pub aircraft: *const crate::aircraft::Leaves,
+        /// The command table, for `Command<CMD_LANDSCAPE_CLEAR>::Do` and
+        /// `DirtyCompanyInfrastructureWindows`.
+        pub commands: *const CommandServices,
+        /// The company table, for `_current_company`'s backups and `Company::GetIfValid`.
+        pub company: *const crate::company::Services,
+        /// The command result table.
+        pub cost: *const CommandCostServices,
+        /// The rail command table, for `FloodHalftile`.
+        pub rail_commands: *const crate::rail_cmd::RailCommandServices,
+        /// The road vehicle table, for `RoadVehicle::Crash`.
+        pub road: *const crate::road::Leaves,
+        /// The train table, for `Train::Crash`.
+        pub train: *const crate::train::Leaves,
+        /// The current map's water region owner.
+        pub water_regions: extern "C" fn() -> *mut crate::water_regions::OpenTTDWaterRegions,
+    }
 }
 
 /// The nested tables of the water table, each immutable and live for the process.
@@ -82,41 +82,41 @@ pub struct WaterServices {
     reason = "the water table's nested process-lifetime tables and the water region owner"
 )]
 impl WaterServices {
-    fn vehicles(&self) -> &VehicleServices {
-        // SAFETY: The table is immutable and lives for the process.
-        unsafe { &*self.vehicles }
-    }
     fn commands(&self) -> &CommandServices {
-        // SAFETY: as `vehicles`.
+        // SAFETY: The table is immutable and lives for the process.
         unsafe { &*self.commands }
     }
     fn cost(&self) -> &CommandCostServices {
-        // SAFETY: as `vehicles`.
+        // SAFETY: as `commands`.
         unsafe { &*self.cost }
     }
     fn company(&self) -> &crate::company::Services {
-        // SAFETY: as `vehicles`.
+        // SAFETY: as `commands`.
         unsafe { &*self.company }
     }
     fn rail_commands(&self) -> &crate::rail_cmd::RailCommandServices {
-        // SAFETY: as `vehicles`.
+        // SAFETY: as `commands`.
         unsafe { &*self.rail_commands }
     }
     fn train(&self) -> &crate::train::Leaves {
-        // SAFETY: as `vehicles`.
+        // SAFETY: as `commands`.
         unsafe { &*self.train }
     }
     fn road(&self) -> &crate::road::Leaves {
-        // SAFETY: as `vehicles`.
+        // SAFETY: as `commands`.
         unsafe { &*self.road }
     }
     fn aircraft(&self) -> &crate::aircraft::Leaves {
-        // SAFETY: as `vehicles`.
+        // SAFETY: as `commands`.
         unsafe { &*self.aircraft }
+    }
+    /// The current map's water region owner.
+    pub(crate) fn regions(&self) -> *mut crate::water_regions::Regions {
+        (self.water_regions)().cast()
     }
     /// `InvalidateWaterRegion`.
     pub(crate) fn invalidate_water_region(&self, s: &Services, tile: TileIndex) {
-        let regions = (self.water_regions)();
+        let regions = self.regions();
         // SAFETY: the service returns the current map's region owner, exclusively for this
         // call.
         crate::water_regions::invalidate_water_region(unsafe { &mut *regions }, s, tile);
@@ -747,21 +747,6 @@ pub(crate) fn tile_loop_water_at(c: &Flood<'_>, tile: TileIndex) {
     tile_loop_water(c, tile, tile_type, ambient);
 }
 
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDWaterGroundServices" ["landscape"] => WaterServices {
-        aircraft,
-        commands,
-        company,
-        cost,
-        rail_commands,
-        road,
-        train,
-        vehicles,
-        water_regions,
-    };
-}
-
 /// `CanalMaintenanceCost`: calculates the maintenance cost of a number of canal tiles.
 ///
 /// Each factor reaches `Money`'s `operator*=(const int)`, so `num` and `1 + IntSqrt(num)`
@@ -812,15 +797,8 @@ mod maintenance_tests {
 #[cfg(test)]
 pub(crate) fn fixture() -> WaterServices {
     WaterServices {
-        vehicles: std::ptr::null(),
-        commands: std::ptr::null(),
-        cost: std::ptr::null(),
-        company: std::ptr::null(),
-        rail_commands: std::ptr::null(),
-        train: std::ptr::null(),
-        road: std::ptr::null(),
-        aircraft: std::ptr::null(),
         water_regions: fixture_water_regions,
+        ..WaterServices::TEST_TABLE
     }
 }
 
@@ -832,7 +810,7 @@ pub(crate) fn fixture() -> WaterServices {
     unsafe_code,
     reason = "the fixture statics of this thread's installed map"
 )]
-extern "C" fn fixture_water_regions() -> *mut crate::water_regions::Regions {
+extern "C" fn fixture_water_regions() -> *mut crate::water_regions::OpenTTDWaterRegions {
     use std::cell::Cell;
     thread_local! {
         static REGIONS: Cell<(u32, u32, *mut crate::water_regions::Regions)> =
@@ -844,12 +822,12 @@ extern "C" fn fixture_water_regions() -> *mut crate::water_regions::Regions {
     let (size_x, size_y) = (map.size_x(), allocation.count / map.size_x());
     let (x, y, regions) = REGIONS.get();
     if !regions.is_null() && (x, y) == (size_x, size_y) {
-        return regions;
+        return regions.cast();
     }
     // A replaced owner is leaked: a caller may still hold it for this thread's test.
     let regions = Box::into_raw(Box::new(crate::water_regions::Regions::new(size_x, size_y)));
     REGIONS.set((size_x, size_y, regions));
-    regions
+    regions.cast()
 }
 
 /// `FloodingBehaviour`: describes the behaviour of a tile during flooding.

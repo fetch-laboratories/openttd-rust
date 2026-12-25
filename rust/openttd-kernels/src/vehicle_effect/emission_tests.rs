@@ -33,7 +33,6 @@ thread_local! {
     static SPAWN: Cell<Option<u16>> = const { Cell::new(None) };
     static REGISTERS: Cell<[u32; 3]> = const { Cell::new([0; 3]) };
     static SPAWNED: Cell<u32> = const { Cell::new(0) };
-    static SOUNDS: Cell<u32> = const { Cell::new(0) };
     static CREATED: RefCell<Vec<VehicleRef>> = const { RefCell::new(Vec::new()) };
     static ERRORS: Cell<u32> = const { Cell::new(0) };
     static NEWGRF: Cell<*const crate::newgrf_vehicle::Services> =
@@ -45,6 +44,9 @@ extern "C" fn answer(_: *const SpriteGroup, ro: *mut ResolverObject) -> ResultVa
     let callback = unsafe { (*ro).callback };
     let result = if callback == CallbackID::CBID_VEHICLE_VISUAL_EFFECT {
         Some(VISUAL.get()).filter(|&visual| visual != CALLBACK_FAILED)
+    } else if callback == CallbackID::CBID_VEHICLE_SOUND_EFFECT {
+        // SAFETY: As above.
+        Some(u16::try_from(unsafe { (*ro).callback_param1 }).expect("an event"))
     } else {
         assert_eq!(callback, CallbackID::CBID_VEHICLE_SPAWN_VISUAL_EFFECT);
         SPAWNED.set(SPAWNED.get() + 1);
@@ -62,11 +64,6 @@ extern "C" fn groups() -> *const crate::newgrf_spritegroup::Services {
 }
 extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
     NEWGRF.get()
-}
-extern "C" fn sound(_: VehicleRef, event: VehicleSoundEvent) -> bool {
-    assert!(event == VehicleSoundEvent::VSE_VISUAL_EFFECT);
-    SOUNDS.set(SOUNDS.get() + 1);
-    true
 }
 extern "C" fn error(_: u16, _: u32, _: u32, _: GRFBug, _: bool) {
     ERRORS.set(ERRORS.get() + 1);
@@ -103,6 +100,7 @@ impl Fixture {
             map: statics(),
             settings: leak(crate::settings_type::SettingAddresses {
                 smoke_amount: leak(2_u8),
+                vehicle_sound: leak(true),
                 ..crate::settings_type::SettingAddresses::NULL
             }),
             ..crate::test_tables::SHARED
@@ -117,6 +115,9 @@ impl Fixture {
         engine.info.callback_mask = crate::newgrf_callbacks::VehicleCallbackMasks::from_element(
             VehicleCallbackMask::VisualEffect,
         )
+        .with(crate::newgrf_callbacks::VehicleCallbackMasks::from_element(
+            VehicleCallbackMask::SoundEffect,
+        ))
         .base();
         let engine = std::ptr::from_mut(Box::leak(Box::new(engine)));
         let e = crate::vehicle::EngineRef::of(engine);
@@ -137,7 +138,6 @@ impl Fixture {
             engine_pool: pool,
             new_vehicle,
             newgrf,
-            play_vehicle_sound: sound,
             show_newgrf_vehicle_error: error,
             update_delta: ignore,
             ..crate::test_tables::VEHICLE
@@ -182,7 +182,7 @@ impl Fixture {
     /// sounds, spawning callbacks and draws.
     fn show(&self) -> (Vec<[i32; 4]>, [u32; 3]) {
         CREATED.take();
-        SOUNDS.set(0);
+        crate::sound::testing::listen(None);
         SPAWNED.set(0);
         GAME.set(0, 0);
         show_visual_effect(self.vs, self.shared, self.v, || 100);
@@ -194,10 +194,12 @@ impl Fixture {
                 u.z_pos() - self.v.z_pos(),
             ]
         });
-        (
-            created.collect(),
-            [SOUNDS.get(), SPAWNED.get(), GAME.taken()],
-        )
+        let created = created.collect();
+        // The callback answers the event, `VSE_VISUAL_EFFECT`.
+        let sounds = crate::sound::testing::heard();
+        assert!(sounds.iter().all(|&id| id == 6), "{sounds:?}");
+        let sounds = u32::try_from(sounds.len()).unwrap();
+        (created, [sounds, SPAWNED.get(), GAME.taken()])
     }
 }
 

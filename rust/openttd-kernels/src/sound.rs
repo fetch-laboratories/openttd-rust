@@ -404,3 +404,295 @@ pub extern "C" fn openttd_rust_vehicle_play_leave_station_sound(
 ) {
     play_leave_station_sound(vs, v, force);
 }
+
+/// Sounds a test can hear, shared by the tests of every caller.
+///
+/// The pool holds loaded samples that tell their IDs, and one window's viewport covers the places
+/// the test listens to. A sound takes a channel of the mixer, where [`testing::heard`] finds it.
+#[cfg(test)]
+pub(crate) mod testing {
+    use crate::engine_type::EngineID;
+    use crate::geometry_type::Rect;
+    use crate::newgrf_callbacks::CallbackID;
+    use crate::newgrf_spritegroup::{ResolverObject, ResolverResult, ResultValue, SpriteGroup};
+    use crate::sound_type::{SoundEntry, SoundID};
+    use crate::test_kit::leak;
+    use crate::vehicle::VehicleServices;
+    use crate::vehicle_type::VehicleType;
+    use crate::viewport_type::Viewport;
+    use crate::zoom_type::ZoomLevel;
+    use std::cell::{Cell, RefCell};
+    use std::sync::Arc;
+
+    /// The number of sounds in the pool; those past the original ones are a `NewGRF`'s.
+    pub(crate) const NUM_SOUNDS: u32 = 400;
+
+    thread_local! {
+        static HEARD: RefCell<Vec<u16>> = const { RefCell::new(Vec::new()) };
+        static OBSERVER: Cell<Option<fn()>> = const { Cell::new(None) };
+        static NEWGRF: Cell<*const crate::newgrf_vehicle::Services> =
+            const { Cell::new(std::ptr::null()) };
+        static CUSTOM: Cell<bool> = const { Cell::new(true) };
+        static ANSWER: Cell<Option<u16>> = const { Cell::new(None) };
+        static VEHICLE_SOUND: Cell<bool> = const { Cell::new(true) };
+    }
+
+    /// Listen everywhere. `observe` is called as each sound with a place looks for its viewport,
+    /// so that the test can read its own state at that moment.
+    pub(crate) fn listen(observe: Option<fn()>) {
+        let far = i32::MIN / 2;
+        let all = [far, far, i32::MAX, i32::MAX];
+        listen_through(all, observe);
+    }
+
+    /// Listen only to a sound whose box has the centre of `place`, as no box of another tile has:
+    /// a viewport without a size touches a box only from inside.
+    pub(crate) fn listen_at(place: Rect, observe: Option<fn()>) {
+        let x = i32::midpoint(place.left, place.right);
+        let y = i32::midpoint(place.top, place.bottom);
+        listen_through([x, y, 0, 0], observe);
+    }
+
+    fn listen_through([left, top, width, height]: [i32; 4], observe: Option<fn()>) {
+        // Binds the recording window table, without a call of a walk over the windows.
+        crate::window_func::testing::bind();
+        crate::newgrf_sound::testing::fill((0..NUM_SOUNDS).map(|id| {
+            let [low, high, ..] = id.to_le_bytes();
+            SoundEntry {
+                data: Some(Arc::new(vec![low, high, 0])),
+                rate: 11025,
+                bits_per_sample: 8,
+                channels: 1,
+                volume: 128,
+                ..SoundEntry::new()
+            }
+        }));
+        let viewport = viewport([left, top, width, height], ZoomLevel::Normal);
+        OBSERVER.set(observe);
+        crate::window_func::testing::set_viewports(leak([None, Some(viewport)]), Some(walk));
+        heard();
+    }
+
+    /// A viewport of a virtual left and top edge, width and height.
+    pub(crate) const fn viewport(
+        [virtual_left, virtual_top, virtual_width, virtual_height]: [i32; 4],
+        zoom: ZoomLevel,
+    ) -> Viewport {
+        Viewport {
+            left: 0,
+            top: 0,
+            width: 640,
+            height: 480,
+            virtual_left,
+            virtual_top,
+            virtual_width,
+            virtual_height,
+            zoom,
+            overlay: [0; 2],
+        }
+    }
+
+    /// A sound with a place begins: collect the one before it.
+    fn walk() {
+        collect();
+        if let Some(observe) = OBSERVER.get() {
+            observe();
+        }
+    }
+    fn collect() {
+        let sounds = crate::mixer::testing::take();
+        let ids = sounds
+            .iter()
+            .map(|(data, _)| u16::from_le_bytes([data[0], data[1]]));
+        HEARD.with_borrow_mut(|heard| heard.extend(ids));
+    }
+
+    /// The IDs of the sounds that were heard since the last call, in their order.
+    pub(crate) fn heard() -> Vec<u16> {
+        collect();
+        HEARD.take()
+    }
+
+    /// The virtual box of the sounds of a tile whose ground is at the pixel height `z`.
+    pub(crate) fn tile_box(x: i32, y: i32, z: i32) -> Rect {
+        let (x, y) = (x * 16 + 8, y * 16 - 8);
+        let from = crate::landscape::remap_coords(x, y, z);
+        let to = crate::landscape::remap_coords(x, y + 32, z);
+        Rect {
+            left: from.x,
+            top: from.y,
+            right: to.x,
+            bottom: to.y,
+        }
+    }
+
+    /// The stand-in sprite group's answer to the sound effect callback: the number of the event,
+    /// so that event 4 plays sound 4, or a failure after [`set_custom`] turned it off. Every
+    /// other callback fails.
+    #[expect(unsafe_code, reason = "the evaluating record")]
+    pub(crate) extern "C" fn event_sound(
+        _: *const SpriteGroup,
+        ro: *mut ResolverObject,
+    ) -> ResultValue {
+        // SAFETY: The evaluator passes its live record.
+        let (callback, event) = unsafe { ((*ro).callback, (*ro).callback_param1) };
+        if callback == CallbackID::CBID_VEHICLE_SOUND_EFFECT && CUSTOM.get() {
+            let event = u16::try_from(event).expect("a VehicleSoundEvent");
+            ResolverResult::CallbackResult(ANSWER.get().unwrap_or(event)).into()
+        } else {
+            ResolverResult::Monostate.into()
+        }
+    }
+    /// Whether the engine's file chooses a sound for each event.
+    pub(crate) fn set_custom(custom: bool) {
+        CUSTOM.set(custom);
+    }
+    /// Answer the sound effect callback with `answer`, or with the event again for `None`.
+    pub(crate) fn set_answer(answer: Option<u32>) {
+        ANSWER.set(answer.map(|answer| u16::try_from(answer).expect("a SoundID")));
+    }
+    /// `_settings_client.sound.vehicle` of [`with_event_sounds`], which starts on.
+    pub(crate) fn set_vehicle_sound(on: bool) {
+        VEHICLE_SOUND.set(on);
+    }
+    extern "C" fn groups() -> *const crate::newgrf_spritegroup::Services {
+        leak(crate::newgrf_spritegroup::native_table(event_sound))
+    }
+    extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
+        NEWGRF.get()
+    }
+
+    /// `vs` over one engine of the type `kind`, whose file answers the sound callback as
+    /// [`event_sound`] does, with vehicle sounds on in the settings of `shared`.
+    pub(crate) fn with_event_sounds(
+        vs: VehicleServices,
+        shared: crate::services::Services,
+        id: EngineID,
+        kind: VehicleType,
+    ) -> &'static VehicleServices {
+        let shared = leak(crate::services::Services {
+            settings: leak(crate::settings_type::SettingAddresses {
+                vehicle_sound: VEHICLE_SOUND.with(Cell::as_ptr),
+                ..*shared.settings()
+            }),
+            ..shared
+        });
+        let mut engine = crate::engine::Lifecycle::default();
+        engine.r#type = kind;
+        engine.vehicle_info_type = kind;
+        engine.info.callback_mask = crate::newgrf_callbacks::VehicleCallbackMasks::from_element(
+            crate::newgrf_callbacks::VehicleCallbackMask::SoundEffect,
+        )
+        .base();
+        let engine = std::ptr::from_mut(Box::leak(Box::new(engine)));
+        let e = crate::vehicle::EngineRef::of(engine);
+        e.grf_prop()
+            .set_grf_file(leak(crate::newgrf::GRFFile::new()));
+        crate::newgrf_vehicle::give_test_group(engine);
+        let pool = crate::test_kit::TestEngines::one(id, engine);
+        let capabilities = crate::engine_capabilities::test_table_with_shared(shared);
+        NEWGRF.set(leak(
+            crate::newgrf_vehicle::TEST_TABLE
+                .with_capabilities(leak(capabilities.with_pool(pool)))
+                .with_shared(shared)
+                .with_sprite_groups(groups),
+        ));
+        leak(VehicleServices {
+            engine_pool: pool,
+            newgrf,
+            ..vs
+        })
+    }
+
+    /// The ID of a sound, as [`heard`] gives it.
+    pub(crate) fn id(sound: impl Into<SoundID>) -> u16 {
+        sound.into().base()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testing::{heard, listen, set_custom, viewport, with_event_sounds};
+    use super::{play_leave_station_sound, snd_play_screen_coord_fx};
+    use crate::engine_type::{EngineClass, EngineID};
+    use crate::sound_type::SoundID;
+    use crate::vehicle::{EngineRef, VehicleRef};
+    use crate::vehicle_base::VehicleRecord;
+    use crate::vehicle_type::VehicleType;
+    use crate::viewport_type::Viewport;
+    use crate::zoom_type::ZoomLevel;
+
+    const ENGINE: EngineID = EngineID::from_base(7);
+
+    /// The sounds of `PlayLeaveStationSound` for a vehicle of type `kind`, whose engine `prepare`
+    /// changes and whose file has a sound for the event where `custom`.
+    fn leave(kind: VehicleType, custom: bool, prepare: impl FnOnce(EngineRef)) -> Vec<u16> {
+        listen(None);
+        let shared = crate::services::Services {
+            settings: &crate::settings_type::SettingAddresses::NULL,
+            ..crate::test_tables::SHARED
+        };
+        let vs = with_event_sounds(crate::test_tables::VEHICLE, shared, ENGINE, kind);
+        let v = VehicleRef::of(VehicleRecord::new(std::ptr::null_mut(), kind));
+        v.set_engine_type(ENGINE);
+        prepare(v.get_engine(vs));
+        set_custom(custom);
+        play_leave_station_sound(vs, v, false);
+        heard()
+    }
+
+    /// `Train::PlayLeaveStationSound` (`train_cmd.cpp`), `Ship::PlayLeaveStationSound`
+    /// (`ship_cmd.cpp`) and `Vehicle`'s empty one: the sound of the train's engine class or the
+    /// ship's own, unless the engine's file has one for `VSE_START`; nothing for another type.
+    #[test]
+    fn trains_and_ships_have_a_leaving_sound() {
+        // Steam, diesel, electric, monorail and maglev.
+        for (class, sound) in (0..).zip([2, 8, 8, 71, 65]) {
+            let heard = leave(VehicleType::VEH_TRAIN, false, |e| {
+                let class = EngineClass::from_underlying(class);
+                e.rail_veh_info().set_engclass(class);
+            });
+            assert_eq!(heard, [sound], "class {class}");
+        }
+        let ship = |e: EngineRef| e.ship_veh_info().set_sfx(SoundID::from_base(5));
+        assert_eq!(leave(VehicleType::VEH_SHIP, false, ship), [5]);
+        assert_eq!(leave(VehicleType::VEH_SHIP, true, ship), [1]);
+        for kind in [VehicleType::VEH_ROAD, VehicleType::VEH_AIRCRAFT] {
+            assert_eq!(leave(kind, true, |_| ()), Vec::<u16>::new());
+        }
+    }
+
+    /// `SndPlayScreenCoordFx` (`sound.cpp`): the first window from the back whose viewport has a
+    /// part of the sound's box plays it; one without a viewport is skipped, and touching edges
+    /// have no part. The volumes are `MxSetChannelVolume`'s (`mixer.cpp`) for the factor of the
+    /// zoom level and the pan, one of them negative where the sound's middle is outside.
+    #[test]
+    fn the_first_viewport_from_the_back_plays_the_sound() {
+        const NORMAL: ZoomLevel = ZoomLevel::Normal;
+        const FAR: ZoomLevel = ZoomLevel::Out8x;
+        static TOUCHING: [Option<Viewport>; 7] = [
+            None,
+            Some(viewport([0, 300, 100, 100], NORMAL)),
+            Some(viewport([200, 300, 100, 100], NORMAL)),
+            Some(viewport([100, 200, 100, 100], NORMAL)),
+            Some(viewport([100, 400, 100, 100], NORMAL)),
+            // The first that has a part of it, with its middle in the middle.
+            Some(viewport([50, 0, 200, 1000], FAR)),
+            Some(viewport([50, 0, 200, 1000], NORMAL)),
+        ];
+        static LEFT: [Option<Viewport>; 1] = [Some(viewport([175, 0, 100, 1000], NORMAL))];
+        static RIGHT: [Option<Viewport>; 1] = [Some(viewport([25, 0, 100, 1000], NORMAL))];
+        // The sound's box is 100 to 200 and 300 to 400.
+        let volumes = |viewports: &'static [Option<Viewport>]| -> Vec<[i32; 2]> {
+            listen(None);
+            crate::window_func::testing::set_viewports(viewports, None);
+            snd_play_screen_coord_fx(SoundID::from_base(3), 100, 200, 300, 400);
+            let sounds = crate::mixer::testing::take();
+            sounds.iter().map(|(_, volume)| *volume).collect()
+        };
+        assert_eq!(volumes(&TOUCHING), [[7874, 7874]]);
+        assert!(volumes(&TOUCHING[..5]).is_empty());
+        assert_eq!(volumes(&LEFT), [[30155, -12490]]);
+        assert_eq!(volumes(&RIGHT), [[-12490, 30155]]);
+    }
+}

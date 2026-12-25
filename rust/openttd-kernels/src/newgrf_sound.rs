@@ -59,12 +59,6 @@ impl VehicleSoundEvent {
     pub const VSE_LOAD_UNLOAD: Self = Self(9);
 }
 
-crate::abi::layouts! {
-    fn abi_layout;
-    "VehicleSoundEvent" ["maintenance"] => VehicleSoundEvent {
-    };
-}
-
 /// `_sounds`.
 static SOUNDS: GameState<NativeVec<SoundEntry>> = GameState::new(NativeVec::new());
 
@@ -370,13 +364,34 @@ extern "C" fn openttd_rust_sounds() -> *mut NativeVec<SoundEntry> {
     SOUNDS.get()
 }
 
+/// The pool, for the tests that listen to sounds.
+#[cfg(test)]
+pub(crate) mod testing {
+    use crate::sound_type::SoundEntry;
+
+    /// Replace the entries of `_sounds`.
+    pub(crate) fn fill(entries: impl Iterator<Item = SoundEntry>) {
+        super::with_sounds(|sounds| {
+            sounds.clear();
+            sounds.edit(|sounds| sounds.extend(entries));
+        });
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{SOUNDS, allocate_sound, clear, get_new_grf_sound_id, get_num_sounds, get_sound};
+    use super::{
+        VehicleSoundEvent, allocate_sound, get_new_grf_sound_id, get_num_sounds, get_sound,
+        load_new_grf_sound, play_vehicle_sound, with_sounds,
+    };
+    use crate::industrytype::NativeVec;
     use crate::newgrf::{GRFFile, GRFFileRef};
-    use crate::raw_field::read_field;
+    use crate::sound::testing::{NUM_SOUNDS, heard, listen, set_custom, with_event_sounds};
     use crate::sound_type::{ORIGINAL_SAMPLE_COUNT, SoundEntry, SoundID};
-    use std::cell::RefCell;
+    use crate::test_kit::leak;
+    use crate::vehicle::{EngineRef, VehicleRef};
+    use crate::vehicle_type::VehicleType;
+    use std::sync::Arc;
 
     /// `GetNewGRFSoundID` (`newgrf_sound.cpp`): an ID below `ORIGINAL_SAMPLE_COUNT` is global,
     /// also without a file; a local ID below the file's `num_sounds` is offset by its
@@ -402,84 +417,115 @@ mod tests {
         );
     }
 
-    thread_local! {
-        /// The range leaves' calls: the leaf, its first entry (the source of a move) and count.
-        static CALLS: RefCell<Vec<(&'static str, usize, usize)>> = const { RefCell::new(Vec::new()) };
-    }
-    fn record(leaf: &'static str, first: *mut SoundEntry, count: usize) {
-        CALLS.with_borrow_mut(|calls| calls.push((leaf, first.addr(), count)));
-    }
-    #[expect(
-        unsafe_code,
-        reason = "zero entries, as value construction leaves them"
-    )]
-    extern "C" fn construct(first: *mut SoundEntry, count: usize) {
-        record("construct", first, count);
-        // SAFETY: The pool's `count` unused slots.
-        unsafe { first.write_bytes(0, count) };
-    }
-    extern "C" fn destroy(first: *mut SoundEntry, count: usize) {
-        record("destroy", first, count);
-    }
-    #[expect(unsafe_code, reason = "a byte move of entries that own nothing")]
-    extern "C" fn relocate(target: *mut SoundEntry, source: *mut SoundEntry, count: usize) {
-        record("relocate", source, count);
-        // SAFETY: The pool's live entries and the unused slots of its new block.
-        unsafe { target.copy_from_nonoverlapping(source, count) };
-    }
-
-    /// `AllocateSound`'s `_sounds.insert` and `InitializeSoundPool`'s `_sounds.clear`
-    /// (`newgrf_sound.cpp`): growth moves each live entry once and then constructs each new one
-    /// once, entries keep their members at the new address, and the clear ends each live entry
-    /// once and keeps the storage. This is the only test that uses the pool.
+    /// `AllocateSound`'s `_sounds.insert`, `InitializeSoundPool`'s `_sounds.clear` and the
+    /// assignments of Actions 0 and 11 (`newgrf_sound.cpp`): growth keeps an entry's loaded
+    /// sample, an import shares it, the clear releases it and a channel keeps it. The counts are
+    /// those of the original's `std::shared_ptr`.
     #[test]
-    #[expect(unsafe_code, reason = "field reads of the pool's live entries")]
-    fn growth_and_clear_begin_and_end_each_entry_once() {
-        let shared = crate::services::Services {
-            sound_entries_construct: construct,
-            sound_entries_destroy: destroy,
-            sound_entries_relocate: relocate,
-            ..crate::test_tables::SHARED
-        };
-        let first = allocate_sound(&shared, 2);
+    fn growth_shares_and_clear_releases_a_loaded_sample() {
+        let at = |id| get_sound(SoundID::from_base(id));
+        let first = allocate_sound(2);
         first.set_volume(0, 11);
         first.set_priority(1, 12);
-        CALLS.take();
-        let old = first.base;
-        let capacity = read_field!(SOUNDS.get(), capacity);
-        let num = u32::try_from(capacity).unwrap();
+        let sample = Arc::new(vec![0x12, 0x34, 0]);
+        at(1).get().expect("an entry").data = Some(Arc::clone(&sample));
 
-        let added = allocate_sound(&shared, num);
-        let base = get_sound(SoundID::from_base(0)).base;
-        assert_ne!(base, old);
-        assert_eq!(added.base, base.wrapping_add(2));
-        assert_eq!(
-            CALLS.take(),
-            [
-                ("relocate", old.addr(), 2),
-                ("construct", added.base.addr(), capacity)
-            ]
-        );
-        assert_eq!(
-            (
-                read_field!(base, volume),
-                read_field!(base.wrapping_add(1), priority)
-            ),
-            (11, 12)
-        );
-        let count = num + 2;
-        assert_eq!(get_num_sounds(), count);
-        let end = SoundID::from_base(u16::try_from(count).unwrap());
-        assert!(get_sound(end).base.is_null());
+        let num = 1000;
+        let added = allocate_sound(num);
+        assert_eq!(get_num_sounds(), num + 2);
+        assert_eq!(added.base, at(2).base);
+        assert!(at(2).get().expect("a new entry").data.is_none());
+        assert!(at(1002).get().is_none());
+        assert_eq!(at(0).get().expect("an entry").volume, 11);
+        let grown = at(1).get().expect("an entry");
+        assert_eq!(grown.priority, 12);
+        let moved = grown.data.as_ref().expect("the sample");
+        assert!(Arc::ptr_eq(moved, &sample));
+        assert_eq!(Arc::strong_count(&sample), 2);
 
-        clear(&shared);
-        assert_eq!(CALLS.take(), [("destroy", base.addr(), capacity + 2)]);
+        added.assign(5, at(1));
+        assert_eq!(at(7).get().expect("an import").priority, 12);
+        assert_eq!(Arc::strong_count(&sample), 3);
+        let mut mc = crate::mixer::mx_allocate_channel().expect("a free channel");
+        crate::mixer::mx_set_channel_raw_src(&mut mc, &sample, 11025, false);
+        assert_eq!(Arc::strong_count(&sample), 4);
+
+        with_sounds(NativeVec::clear);
         assert_eq!(get_num_sounds(), 0);
-        assert!(get_sound(SoundID::from_base(0)).base.is_null());
-        // The storage stays: the next allocation constructs in it and moves nothing.
-        assert_eq!(allocate_sound(&shared, 1).base, base);
-        assert_eq!(CALLS.take(), [("construct", base.addr(), 1)]);
-        clear(&shared);
-        CALLS.take();
+        assert!(at(0).get().is_none());
+        assert_eq!(Arc::strong_count(&sample), 2);
+    }
+
+    /// `LoadNewGRFSound` returns without a change where there is no file, or no place in it.
+    #[test]
+    fn a_sound_without_a_place_in_a_file_is_not_loaded() {
+        let mut sound = SoundEntry {
+            volume: 7,
+            ..SoundEntry::new()
+        };
+        assert!(!load_new_grf_sound(&mut sound, SoundID::from_base(80)));
+        assert_eq!(sound.volume, 7);
+    }
+
+    /// `PlayVehicleSound` (`newgrf_sound.cpp`): each gate in its order, with its result and the
+    /// sound that is heard.
+    #[test]
+    fn a_vehicle_sound_passes_the_gates_of_its_engine() {
+        const ENGINE: crate::engine_type::EngineID = crate::engine_type::EngineID::from_base(7);
+        const EVENT: VehicleSoundEvent = VehicleSoundEvent::VSE_BREAKDOWN;
+        listen(None);
+        let shared = crate::services::Services {
+            settings: &crate::settings_type::SettingAddresses::NULL,
+            ..crate::test_tables::SHARED
+        };
+        let vs = with_event_sounds(
+            crate::test_tables::VEHICLE,
+            shared,
+            ENGINE,
+            VehicleType::VEH_TRAIN,
+        );
+        let v = VehicleRef::of(crate::vehicle_base::VehicleRecord::new(
+            std::ptr::null_mut(),
+            VehicleType::VEH_TRAIN,
+        ));
+        v.set_engine_type(ENGINE);
+        let engine: EngineRef = v.get_engine(vs);
+        let play = |force| (play_vehicle_sound(vs, v, EVENT, force), heard());
+        let sound = |ids: &[u16]| ids.to_vec();
+
+        assert_eq!(play(false), (true, sound(&[3])), "a valid sound");
+
+        set_custom(false);
+        assert_eq!(play(false), (false, sound(&[])), "a failed callback");
+        set_custom(true);
+
+        // The event as a file's own sound, which it has not.
+        let file = leak(GRFFile::new());
+        engine.grf_prop().set_grf_file(file);
+        crate::sound::testing::set_answer(Some(ORIGINAL_SAMPLE_COUNT + 1));
+        assert_eq!(play(false), (true, sound(&[])), "an invalid sound");
+        // And as one that it has.
+        let mut file = GRFFile::new();
+        file.sound_offset = 200;
+        file.num_sounds = 2;
+        engine.grf_prop().set_grf_file(leak(file));
+        assert_eq!(play(false), (true, sound(&[201])), "a file's own sound");
+        assert!(NUM_SOUNDS > 201);
+        crate::sound::testing::set_answer(None);
+
+        crate::sound::testing::set_vehicle_sound(false);
+        assert_eq!(play(false), (true, sound(&[])), "muted");
+        assert_eq!(play(true), (true, sound(&[3])), "muted, with force");
+        crate::sound::testing::set_vehicle_sound(true);
+
+        let mask = engine.info().callback_mask();
+        engine
+            .info()
+            .set_callback_mask(crate::newgrf_callbacks::VehicleCallbackMasks::EMPTY);
+        assert_eq!(play(false), (false, sound(&[])), "no callback");
+        engine.info().set_callback_mask(mask);
+
+        engine.grf_prop().set_grf_file(std::ptr::null());
+        assert_eq!(play(false), (false, sound(&[])), "no file");
     }
 }

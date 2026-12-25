@@ -167,7 +167,7 @@ impl<'a> Vehicle<'a> {
     ) -> Self {
         // SAFETY: The shared table returns the static water table, whose service
         // returns the current map's region owner.
-        let regions = unsafe { ((*(s.water_services)()).water_regions)() };
+        let regions = unsafe { &*(s.water_services)() }.regions();
         Self {
             s,
             world: World::new(s),
@@ -1438,8 +1438,8 @@ mod tests {
             ..crate::water::fixture()
         };
     }
-    extern "C" fn probe_regions() -> *mut crate::water_regions::Regions {
-        REGIONS.get()
+    extern "C" fn probe_regions() -> *mut crate::water_regions::OpenTTDWaterRegions {
+        REGIONS.get().cast()
     }
     extern "C" fn probe_water_services() -> *const crate::water::WaterServices {
         PROBE_WATER.with(ptr::from_ref)
