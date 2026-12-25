@@ -8,14 +8,14 @@
 //! [`World`] serves a chunk.
 #![deny(unsafe_code)]
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{SaveLoad, SaveLoadCompat, slc_var, sleg_condvar};
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::{
-    ChunkType, OpenTTDRustSaveLoadStatus, OpenTTDSaveLoadServices, SaveLoadVersion, Status,
-    VarType, VarTypes, copy_u8, copy_u16, corrupt, iterate_array, set_array_index, set_length,
-    shared_services, version_before,
+    OpenTTDRustSaveLoadStatus, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarType, VarTypes,
+    copy_u8, copy_u16, corrupt, iterate_array, set_array_index, set_length, shared_services,
+    version_before,
 };
 use crate::bitmath_func::gb_u8;
 use crate::game_state::GameState;
@@ -80,13 +80,7 @@ pub(super) struct MapsChunkHandler;
 pub(super) static MAPS: MapsChunkHandler = MapsChunkHandler;
 
 impl RustChunkHandler for MapsChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"MAPS")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"MAPS", CH_TABLE);
 
     #[expect(unsafe_code, reason = "stores to this module's two statics")]
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
@@ -204,13 +198,7 @@ fn save_tiles<F: TileField>(services: &OpenTTDSaveLoadServices) -> Status {
 }
 
 impl<F: TileField> RustChunkHandler for TileChunkHandler<F> {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(F::ID)
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_RIFF
-    }
+    chunk!(F::ID, CH_RIFF);
 
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         load_tiles::<F>(services)
@@ -273,13 +261,7 @@ tile_field!(/// `MAP8ChunkHandler`'s `Tile::m8`.
 pub(super) struct MapeChunkHandler;
 
 impl RustChunkHandler for MapeChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(M6::ID)
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_RIFF
-    }
+    chunk!(M6::ID, CH_RIFF);
 
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         if !version_before(SaveLoadVersion::SLV_42) {

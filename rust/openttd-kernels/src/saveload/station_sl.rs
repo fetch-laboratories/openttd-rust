@@ -12,18 +12,19 @@
 //! reads.
 #![deny(unsafe_code)]
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{
     LoadDescription, SaveLoad, SaveLoadCompat, StructHandler, slc_null, slc_var, sle_condarr,
     sle_condref, sle_condreflist, sle_condsstr, sle_condvar, sle_condvar_proc, sle_ref,
-    sle_reflist, sle_savebyte, sle_var, sleg_condstructlist, sleg_struct, sleg_structlist, through,
+    sle_reflist, sle_savebyte, sle_var, sleg_condstructlist, sleg_struct, sleg_structlist, tables,
+    through,
 };
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::struct_vector::{load_items, load_vector, save_vector};
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarTypes, corrupt,
-    get_struct_list_length, iterate_array, read_byte, set_array_index, set_struct_list_length,
+    OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarTypes, corrupt,
+    get_struct_list_length, next_row, read_byte, set_array_index, set_struct_list_length,
     shared_services, version_before,
 };
 use crate::base_station_base::{
@@ -542,24 +543,6 @@ fn swap_packets(ge: *mut GoodsEntry) {
         }
         ge_packets.swap_packets(StationID::Invalid, &mut staging.packets);
     });
-}
-
-/// The three methods of a [`StructHandler`] that name its tables, and its load description's
-/// member.
-macro_rules! tables {
-    ($description:expr, $compat:expr) => {
-        fn description(&self) -> &'static [SaveLoad] {
-            $description
-        }
-
-        fn compat_description(&self) -> &'static [SaveLoadCompat] {
-            $compat
-        }
-
-        fn load_description(&self) -> &LoadDescription {
-            &self.0
-        }
-    };
 }
 
 /// `SlStationSpecList<T>::description`.
@@ -1384,19 +1367,8 @@ pub(super) struct StnsChunkHandler;
 pub(super) static STNS: StnsChunkHandler = StnsChunkHandler;
 
 impl RustChunkHandler for StnsChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"STNS")
-    }
+    chunk!(b"STNS", CH_READONLY);
 
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_READONLY
-    }
-
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "`StationID(index)` converts the int to uint16_t"
-    )]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(services, &OLD_STATION_DESC, &OLD_STATION_SL_COMPAT)?;
 
@@ -1406,11 +1378,7 @@ impl RustChunkHandler for StnsChunkHandler {
             staging.cargo_feeder_share = 0;
         });
 
-        loop {
-            let index = iterate_array(services)?;
-            if index == -1 {
-                break;
-            }
+        while let Some(index) = next_row(services)? {
             let st = new_station_at(
                 shared_services(services),
                 StationID::from_base(index as u16),
@@ -1902,13 +1870,7 @@ pub(super) struct StnnChunkHandler;
 pub(super) static STNN: StnnChunkHandler = StnnChunkHandler;
 
 impl RustChunkHandler for StnnChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"STNN")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"STNN", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         sl_table_header(services, &STATION_DESC)?;
@@ -1921,21 +1883,12 @@ impl RustChunkHandler for StnnChunkHandler {
         Ok(())
     }
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "`StationID(index)` converts the int to uint16_t"
-    )]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(services, &STATION_DESC, &STATION_SL_COMPAT)?;
 
         with_staging(|staging| staging.old_num_flows = 0);
 
-        loop {
-            let index = iterate_array(services)?;
-            if index == -1 {
-                break;
-            }
+        while let Some(index) = next_row(services)? {
             let waypoint =
                 StationFacilities::from_base(read_byte(services)?).test(StationFacility::Waypoint);
 
@@ -1999,13 +1952,7 @@ pub(super) struct RoadChunkHandler;
 pub(super) static ROAD: RoadChunkHandler = RoadChunkHandler;
 
 impl RustChunkHandler for RoadChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"ROAD")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"ROAD", CH_TABLE);
 
     #[expect(unsafe_code, reason = "reads each live road stop's index")]
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
@@ -2018,19 +1965,10 @@ impl RustChunkHandler for RoadChunkHandler {
         Ok(())
     }
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "RoadStopID(index) converts the int to uint16_t"
-    )]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(services, &ROADSTOP_DESC, &ROADSTOP_SL_COMPAT)?;
 
-        loop {
-            let index = iterate_array(services)?;
-            if index == -1 {
-                break;
-            }
+        while let Some(index) = next_row(services)? {
             let rs = ROADSTOP_POOL
                 .allocate_at(RoadStopID::from_base(index as u16), |index| {
                     RoadStop::new(index, TileIndex::INVALID_TILE)

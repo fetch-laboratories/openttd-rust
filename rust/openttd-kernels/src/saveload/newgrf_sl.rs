@@ -15,7 +15,7 @@
 //! game-state mutex; the codec loads and stores each field in place and forms no reference.
 #![deny(unsafe_code)]
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{
     SaveLoad, SaveLoadCompat, slc_var, sle_arr, sle_condvar, sle_var, sleg_arr, sleg_sstr, sleg_var,
 };
@@ -23,7 +23,7 @@ use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::{
     ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt, iterate_array,
-    set_array_index, shared_services, version_before,
+    next_row, set_array_index, shared_services, version_before,
 };
 use crate::game_state::GameState;
 use crate::industrytype::NativeVec;
@@ -158,16 +158,13 @@ impl RustChunkHandler for NewGRFMappingChunkHandler {
 
         let max_id = u32::from(Self::max_mapping(mapping));
 
-        loop {
-            let index = iterate_array(services)?;
-            if index == -1 {
-                return Ok(());
-            }
+        while let Some(index) = next_row(services)? {
             if index as u32 >= max_id {
                 return Err(corrupt("Too many NewGRF entity mappings"));
             }
             sl_object(services, Self::row(mapping, index as u16).cast(), &slt)?;
         }
+        Ok(())
     }
 }
 
@@ -331,13 +328,7 @@ impl NgrfChunkHandler {
 }
 
 impl RustChunkHandler for NgrfChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"NGRF")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"NGRF", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let mut filename = Vec::new();

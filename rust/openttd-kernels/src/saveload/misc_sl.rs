@@ -12,14 +12,14 @@
 //! place and forms no reference.
 #![deny(unsafe_code)]
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{
     SaveLoad, SaveLoadCompat, slc_null, slc_var, sleg_condsstr, sleg_condvar, sleg_var,
 };
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt, iterate_array,
+    OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt, iterate_array,
     set_array_index, version_before,
 };
 use crate::game_state::GameState;
@@ -462,13 +462,7 @@ pub(super) struct DateChunkHandler;
 pub(super) static DATE: DateChunkHandler = DateChunkHandler;
 
 impl RustChunkHandler for DateChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"DATE")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"DATE", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let date_desc = date_desc(&date_addresses(services));
@@ -522,13 +516,7 @@ pub(super) struct ViewChunkHandler;
 pub(super) static VIEW: ViewChunkHandler = ViewChunkHandler;
 
 impl RustChunkHandler for ViewChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"VIEW")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"VIEW", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let view_desc = view_desc();

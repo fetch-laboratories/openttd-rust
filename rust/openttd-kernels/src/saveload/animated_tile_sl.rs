@@ -7,13 +7,13 @@
 //! writes leave before the facade raises the error.
 #![deny(unsafe_code)]
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{SaveLoad, SaveLoadCompat, slc_var, sle_vector};
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarType, VarTypes, copy_u32,
-    corrupt, get_field_length, iterate_array, set_array_index, version_before,
+    OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarType, VarTypes, copy_u32, corrupt,
+    get_field_length, iterate_array, set_array_index, version_before,
 };
 use crate::animated_tile::{animated_tile_indices, publish_animated_tiles};
 
@@ -75,13 +75,7 @@ fn load_tiles(services: &OpenTTDSaveLoadServices, animated_tiles: &mut Vec<u32>)
 }
 
 impl RustChunkHandler for AnitChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"ANIT")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"ANIT", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let mut animated_tiles = animated_tile_indices();

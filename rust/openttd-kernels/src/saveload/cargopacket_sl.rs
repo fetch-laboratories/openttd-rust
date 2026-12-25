@@ -5,13 +5,13 @@
 //! `after_load` runs under the contract of `cargo_storage.rs`, once the pointers are fixed.
 #![deny(unsafe_code)]
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{SaveLoad, SaveLoadCompat, slc_null, slc_var, sle_condvar, sle_var};
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt, iterate_array,
-    set_array_index, version_before,
+    OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt, next_row, set_array_index,
+    version_before,
 };
 use crate::base_station_base::{self, BaseStation, Station};
 use crate::cargo_storage::{StationCargoList, VehicleCargoList};
@@ -132,13 +132,7 @@ pub(super) struct CapaChunkHandler;
 pub(super) static CAPA: CapaChunkHandler = CapaChunkHandler;
 
 impl RustChunkHandler for CapaChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"CAPA")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"CAPA", CH_TABLE);
 
     #[expect(unsafe_code, reason = "reads each live packet's index")]
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
@@ -151,18 +145,10 @@ impl RustChunkHandler for CapaChunkHandler {
         Ok(())
     }
 
-    #[expect(
-        clippy::cast_sign_loss,
-        reason = "CargoPacketID(index) converts the int to uint32_t"
-    )]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(services, &CARGOPACKET_DESC, &CARGOPACKET_SL_COMPAT)?;
 
-        loop {
-            let index = iterate_array(services)?;
-            if index == -1 {
-                break;
-            }
+        while let Some(index) = next_row(services)? {
             let cp = CARGOPACKET_POOL
                 .allocate_at(CargoPacketID::from_base(index as u32), CargoPacket::new)
                 .map_err(corrupt)?;

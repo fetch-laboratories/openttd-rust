@@ -5,13 +5,12 @@
 //! index converts to the ID's width before the pool tests it.
 #![deny(unsafe_code)]
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{SaveLoad, SaveLoadCompat, slc_var, sle_condvar, sle_var, sleg_sstr};
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::staged_texts::StagedTexts;
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt, iterate_array,
-    set_array_index,
+    OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt, next_row, set_array_index,
 };
 use crate::story_base::{
     STORY_PAGE_ELEMENT_POOL, STORY_PAGE_POOL, StoryPage, StoryPageElement, StoryPageElementRef,
@@ -92,13 +91,7 @@ pub(super) struct StpeChunkHandler;
 pub(super) static STPE: StpeChunkHandler = StpeChunkHandler;
 
 impl RustChunkHandler for StpeChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"STPE")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"STPE", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let texts = story_page_elements_texts();
@@ -112,22 +105,13 @@ impl RustChunkHandler for StpeChunkHandler {
         Ok(())
     }
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "StoryPageElementID(index) converts the int to uint16_t"
-    )]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let texts = story_page_elements_texts();
         let description = story_page_elements_desc(texts.addresses());
         let slt = sl_compat_table_header(services, &description, &STORY_PAGE_ELEMENTS_SL_COMPAT)?;
 
         let mut max_sort_value = 0;
-        loop {
-            let index = iterate_array(services)?;
-            if index == -1 {
-                break;
-            }
+        while let Some(index) = next_row(services)? {
             let s = STORY_PAGE_ELEMENT_POOL
                 .allocate_at(
                     StoryPageElementID::from_base(index as u16),
@@ -207,13 +191,7 @@ pub(super) struct StpaChunkHandler;
 pub(super) static STPA: StpaChunkHandler = StpaChunkHandler;
 
 impl RustChunkHandler for StpaChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"STPA")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"STPA", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let texts = story_pages_texts();
@@ -227,22 +205,13 @@ impl RustChunkHandler for StpaChunkHandler {
         Ok(())
     }
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "StoryPageID(index) converts the int to uint16_t"
-    )]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let texts = story_pages_texts();
         let description = story_pages_desc(texts.addresses());
         let slt = sl_compat_table_header(services, &description, &STORY_PAGES_SL_COMPAT)?;
 
         let mut max_sort_value = 0;
-        loop {
-            let index = iterate_array(services)?;
-            if index == -1 {
-                break;
-            }
+        while let Some(index) = next_row(services)? {
             let s = STORY_PAGE_POOL
                 .allocate_at(StoryPageID::from_base(index as u16), StoryPage::new)
                 .map_err(corrupt)?;

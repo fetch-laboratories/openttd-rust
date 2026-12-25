@@ -12,7 +12,7 @@
 //! name.
 #![deny(unsafe_code)]
 
-use super::chunks::RustChunkHandler;
+use super::chunks::{RustChunkHandler, chunk};
 use super::descriptor::{
     SaveLoad, SaveLoadCompat, slc_null, slc_var, sle_condvar, sle_var, sleg_condsstr,
 };
@@ -20,8 +20,8 @@ use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::strings_sl::copy_from_old_name;
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarType, VarTypes, copy,
-    iterate_array, set_array_index, version_before,
+    OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarType, VarTypes, copy, next_row,
+    set_array_index, version_before,
 };
 use crate::company_type::{CompanyID, CompanyMask};
 use crate::engine::Lifecycle;
@@ -284,13 +284,7 @@ pub(super) struct EngnChunkHandler;
 pub(super) static ENGN: EngnChunkHandler = EngnChunkHandler;
 
 impl RustChunkHandler for EngnChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"ENGN")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"ENGN", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let mut name = Vec::new();
@@ -306,11 +300,6 @@ impl RustChunkHandler for EngnChunkHandler {
         Ok(())
     }
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "`static_cast<EngineID>(index)` of the `int` array index"
-    )]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let mut name = Vec::new();
         let name = &raw mut name;
@@ -319,11 +308,7 @@ impl RustChunkHandler for EngnChunkHandler {
         /* As engine data is loaded before engines are initialized we need to load
          * this information into a temporary array. This is then copied into the
          * engine pool after processing NewGRFs by CopyTempEngineData(). */
-        loop {
-            let index = iterate_array(services)?;
-            if index == -1 {
-                break;
-            }
+        while let Some(index) = next_row(services)? {
             let e = get_temp_data_engine(EngineID::from_base(index as u16));
             // The engine takes the row's name on the error path too, with what was read.
             set_staged_name(name, e.name());
@@ -363,13 +348,7 @@ pub(super) struct EngsChunkHandler;
 pub(super) static ENGS: EngsChunkHandler = EngsChunkHandler;
 
 impl RustChunkHandler for EngsChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"ENGS")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_READONLY
-    }
+    chunk!(b"ENGS", CH_READONLY);
 
     #[expect(unsafe_code, reason = "copies into the local array")]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
@@ -434,13 +413,7 @@ pub(super) struct EidsChunkHandler;
 pub(super) static EIDS: EidsChunkHandler = EidsChunkHandler;
 
 impl RustChunkHandler for EidsChunkHandler {
-    fn id(&self) -> u32 {
-        u32::from_be_bytes(*b"EIDS")
-    }
-
-    fn r#type(&self) -> ChunkType {
-        ChunkType::CH_TABLE
-    }
+    chunk!(b"EIDS", CH_TABLE);
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         sl_table_header(services, &ENGINE_ID_MAPPING_DESC)?;
@@ -470,11 +443,6 @@ impl RustChunkHandler for EidsChunkHandler {
         Ok(())
     }
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "`static_cast<EngineID>(index)` of the `int` array index"
-    )]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(
             services,
@@ -484,11 +452,7 @@ impl RustChunkHandler for EidsChunkHandler {
 
         crate::engine_loading::clear_mapping();
 
-        loop {
-            let index = iterate_array(services)?;
-            if index == -1 {
-                break;
-            }
+        while let Some(index) = next_row(services)? {
             let mut eid = EngineIDMapping::default();
             sl_object(services, (&raw mut eid).cast(), &slt)?;
             crate::engine_loading::set_id(
