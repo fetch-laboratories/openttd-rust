@@ -2429,8 +2429,7 @@ mod tests {
             read_ttdpatch_flags: false,
             old_extra_chunk_nums: 0,
             bump_assert_value: 0,
-            vehicle_names: std::ptr::null_mut(),
-            vehicle_names_count: 0,
+            vehicle_names: Vec::new(),
         }
     }
 
@@ -2589,8 +2588,7 @@ mod tests {
                 read_ttdpatch_flags: false,
                 old_extra_chunk_nums: 0,
                 bump_assert_value: 0,
-                vehicle_names: std::ptr::null_mut(),
-                vehicle_names_count: 0,
+                vehicle_names: Vec::new(),
             };
             assert_eq!(
                 openttd_rust_oldloader_load_old_custom_string(&raw mut state, index as i32),
@@ -2634,8 +2632,7 @@ mod tests {
             read_ttdpatch_flags: false,
             old_extra_chunk_nums: 0,
             bump_assert_value: 0,
-            vehicle_names: std::ptr::null_mut(),
-            vehicle_names_count: 0,
+            vehicle_names: Vec::new(),
         };
         let result = f(State(&raw mut state));
         (result, state.total_read)
@@ -3411,9 +3408,7 @@ mod tests {
             state.read_ttdpatch_flags = true;
             let ls = State(&raw mut state);
             ls.resize_vehicle_names(rows.len());
-            let result = f(ls);
-            ls.resize_vehicle_names(0);
-            result
+            f(ls)
         }
     }
 
