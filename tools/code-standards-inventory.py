@@ -926,45 +926,45 @@ def test_marker(node: Node, data: bytes) -> bool:
     )
 
 
+def with_leading(node: Node) -> Node:
+    """The first of the comments and attributes directly before node, or node."""
+    leading_types = (*COMMENTS, "attribute_item")
+    while (before := node.prev_sibling) and before.type in leading_types:
+        node = before
+    return node
+
+
+def macro_tests(node: Node, data: bytes) -> Iterator[tuple[Node, Node]]:
+    """The first and last token of each test item among a macro's tokens, which are
+    no items: from its attribute to its first `;` or closing brace."""
+    children = iter(node.children)
+    for child in children:
+        if test_marker(child, data) and child.prev_sibling:
+            first = last = with_leading(child.prev_sibling)
+            for last in children:
+                if last.type == ";" or text(last, data).startswith("{"):
+                    break
+            yield first, last
+
+
 def without_tests(source: str) -> list[str]:
     """The file's lines, blank ones left out, with each test item, the attributes
-    and comments directly before it, removed. A macro's tokens are no items, so there
-    a test item runs from its attribute to its first `;` or closing brace."""
+    and comments directly before it, removed."""
     data = source.encode()
     code = bytearray(data)
-
-    def blank(first: Node, last: Node) -> None:
-        span = slice(first.start_byte, last.end_byte)
-        code[span] = re.sub(rb"[^\n]", b" ", code[span])
-
-    def leading_comments(node: Node) -> Node:
-        """The first of the comments and attributes directly before node, or node."""
-        while (before := node.prev_sibling) and before.type in (
-            *COMMENTS,
-            "attribute_item",
-        ):
-            node = before
-        return node
-
-    def macro(node: Node) -> None:
-        children = iter(node.children)
-        for child in children:
-            if test_marker(child, data) and child.prev_sibling:
-                first = last = leading_comments(child.prev_sibling)
-                for last in children:
-                    if last.type == ";" or text(last, data).startswith("{"):
-                        break
-                blank(first, last)
-
+    tests: list[tuple[Node, Node]] = []
     waiting = [PARSERS["rust"].parse(data).root_node]
     while waiting:
         node = waiting.pop()
         if test_item(node, data):
-            blank(leading_comments(node), node)
+            tests.append((with_leading(node), node))
             continue
         if node.type in ("token_tree", "token_repetition"):
-            macro(node)
+            tests += macro_tests(node, data)
         waiting += node.children
+    for first, last in tests:
+        span = slice(first.start_byte, last.end_byte)
+        code[span] = re.sub(rb"[^\n]", b" ", code[span])
     return [line.rstrip() for line in code.decode().splitlines() if line.strip()]
 
 

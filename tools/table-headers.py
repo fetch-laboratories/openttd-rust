@@ -186,47 +186,52 @@ def violations(
     return hits
 
 
-def late_includes(files: Mapping[PurePosixPath, str]) -> dict[PurePosixPath, set[str]]:
-    """The system headers each source first reaches after `safeguards.h`. An angled
-    name that no project file has is a system header, save a generated `abi-` one."""
-    # What each file includes, in order: a project file, or a system header's name.
-    edges: dict[PurePosixPath, list[PurePosixPath | str]] = {}
+class Reach:
+    """What the includes of a tree's files reach, read in the order written."""
 
-    def included(path: PurePosixPath) -> list[PurePosixPath | str]:
-        if path not in edges:
-            edges[path] = [
+    def __init__(self, files: Mapping[PurePosixPath, str]) -> None:
+        self.files = files
+        self.edges: dict[PurePosixPath, list[PurePosixPath | str]] = {}
+
+    def included(self, path: PurePosixPath) -> list[PurePosixPath | str]:
+        """What a file includes: a project file, or a system header by name. An
+        angled name that no project file has is one, save a generated `abi-` one."""
+        if path not in self.edges:
+            self.edges[path] = [
                 target or name
-                for form, name in include_lines(files.get(path, ""))
-                if (target := resolve(files, path, form, name))
+                for form, name in include_lines(self.files.get(path, ""))
+                if (target := resolve(self.files, path, form, name))
                 or (form == "<" and not name.startswith("abi-"))
             ]
-        return edges[path]
+        return self.edges[path]
 
-    def visit(
-        item: PurePosixPath | str, visited: set[PurePosixPath], system: set[str]
-    ) -> None:
-        if isinstance(item, str):
-            system.add(item)
-        elif item not in visited:
-            visited.add(item)
-            for inner in included(item):
-                visit(inner, visited, system)
+    def system(
+        self, items: Iterable[PurePosixPath | str], visited: set[PurePosixPath]
+    ) -> set[str]:
+        """The system headers the items reach through files not yet visited."""
+        found = set[str]()
+        for item in items:
+            if isinstance(item, str):
+                found.add(item)
+            elif item not in visited:
+                visited.add(item)
+                found |= self.system(self.included(item), visited)
+        return found
 
+
+def late_includes(files: Mapping[PurePosixPath, str]) -> dict[PurePosixPath, set[str]]:
+    """The system headers each source first reaches after `safeguards.h`."""
+    reach = Reach(files)
     found: dict[PurePosixPath, set[str]] = {}
     for source, text in files.items():
         if source.suffix != ".cpp" or SAFEGUARDS.name not in text:
             continue
-        items = included(source)
-        if SAFEGUARDS not in items[:-1]:
+        items = reach.included(source)
+        if SAFEGUARDS not in items:
             continue
-        cut = items.index(SAFEGUARDS)
-        visited, system = {source}, set[str]()
-        for item in items[:cut]:
-            visit(item, visited, system)
-        early = set(system)
-        for item in items[cut:]:
-            visit(item, visited, system)
-        if late := system - early:
+        cut, visited = items.index(SAFEGUARDS), {source}
+        early = reach.system(items[:cut], visited)
+        if late := reach.system(items[cut:], visited) - early:
             found[source] = late
     return found
 
