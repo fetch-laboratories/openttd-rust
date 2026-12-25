@@ -49,10 +49,12 @@ LINES = (
     b'"quoted name" = "  outer spaces  "\n'
     b'"[bracket" = "inner " quotes"\n'
     b'"open = never closed\n'
-    b'one quote = "\n'
-    b'quoted empty = ""\n'
+    b'one-quote = "\n'
+    b'unclosed = "never closed\n'
+    b'closed-only = never opened"\n'
+    b'quoted-empty = ""\n'
     b"absent\n"
-    b"absent too =\n"
+    b"absent-too =\n"
     b"= only a value\n"
     b"separators == \t= many\n"
     b"spaces in the value\n"
@@ -99,6 +101,8 @@ class Case:
     files: dict[str, bytes]
     # What the original's files must hold after the first start, so that no case goes blind.
     expects: tuple[tuple[str, bytes], ...]
+    # What it must report in that start.
+    reports: tuple[str, ...] = ()
 
 
 CASES = (
@@ -124,7 +128,9 @@ CASES = (
             ("favs.cfg", b"01020304|5 = \n"),
             ("hotkeys.cfg", b"console = F5,CTRL+G\nmenu = \n"),
             ("windows.cfg", b"pref_width = 400\n"),
+            ("openttd.cfg", b"\none-quote = \nunclosed = never closed\n"),
         ),
+        ("' is outside of group", "invalid group name '[unclosed'"),
     ),
     Case(
         "old",
@@ -160,6 +166,19 @@ PAST_THE_END = files.Case(
     files={
         "work/baseset/set.tar": files.member("set.obs", sound_set())
         + files.member("next-entry.txt")
+    },
+    env=files.HOME,
+)
+
+
+# An empty value and none are written alike, but only without one does a set say that it has
+# no such file: an empty name is a file whose checksum is missing.
+QUOTED_EMPTY = files.Case(
+    "quoted-empty-value",
+    ("md5s. field missing",),
+    files={
+        "work/baseset/empty.obs": b'[files]\nsamples = ""\n'
+        b"[metadata]\nname = Empty\nshortname = EMPT\nversion = 1\ndescription = Empty\n"
     },
     env=files.HOME,
 )
@@ -272,6 +291,11 @@ def run_case(games: Games, case: Case, folder: Path) -> tuple[int, list[str]]:
                 for name, text in case.expects
                 if text not in written.get(name, b"")
             ]
+            problems += [
+                f"{where}: the original did not report {text!r}"
+                for text in case.reports
+                if not any(text in line for line in seen["reference"].reports)
+            ]
     return size, problems
 
 
@@ -293,8 +317,9 @@ def prepare(
     for case in CASES:
         observed[case.name], found = run_case(games, case, folder)
         problems += found
-    _, found = files.run_case(PAST_THE_END, binaries, folder, timeout, env)
-    problems += found
+    for listing in (PAST_THE_END, QUOTED_EMPTY):
+        _, found = files.run_case(listing, binaries, folder, timeout, env)
+        problems += found
     result["ini_files"] = observed
     if problems:
         raise RuntimeError("ini files: " + "; ".join(problems))
