@@ -1172,16 +1172,10 @@ CommandCost CmdConvertRail(DoCommandFlags flags, TileIndex tile, TileIndex area_
 
 extern const TileTypeProcs _tile_type_rail_procs = {
 	DrawTile_Track,           // draw_tile_proc
-	nullptr, // Rust movement owner dispatches directly.
 	nullptr,                     // add_accepted_cargo_proc
 	GetTileDesc_Track,        // get_tile_desc_proc
-	nullptr, // Rust movement owner dispatches directly.
 	ClickTile_Track,          // click_tile_proc
-	nullptr,                 // Rust scheduler calls the owner directly.
-	nullptr,                 // Rust ownership dispatcher calls the owner directly.
 	nullptr,                     // add_produced_cargo_proc
-	nullptr, // Rust movement owner dispatches directly.
-	nullptr, // Rust movement owner dispatches directly.
 };
 
 #include "rust/service_table_check.hpp"

@@ -496,10 +496,6 @@ const OpenTTDWaterGroundServices &GetRustWaterGroundServices() noexcept
 	};
 	return services;
 }
-void TileLoop_Water(uint32_t tile) noexcept
-{
-	openttd_rust_water_tile_loop(tile, &GetRustWaterGroundServices(), &GetRustSharedServices());
-}
 
 
 static bool ClickTile_Water(TileIndex tile)
@@ -513,14 +509,8 @@ static bool ClickTile_Water(TileIndex tile)
 
 extern const TileTypeProcs _tile_type_water_procs = {
 	DrawTile_Water,           // draw_tile_proc
-	nullptr, // Rust movement owner dispatches directly.
 	nullptr,                     // add_accepted_cargo_proc
 	GetTileDesc_Water,        // get_tile_desc_proc
-	nullptr, // Rust movement owner dispatches directly.
 	ClickTile_Water,          // click_tile_proc
-	TileLoop_Water,           // tile_loop_proc
-	nullptr,                 // Rust ownership dispatcher calls the owner directly.
 	nullptr,                     // add_produced_cargo_proc
-	nullptr, // Rust movement owner dispatches directly.
-	nullptr, // Rust movement owner dispatches directly.
 };

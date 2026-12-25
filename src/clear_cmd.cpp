@@ -162,14 +162,8 @@ static void GetTileDesc_Clear(TileIndex tile, TileDesc &td)
 
 extern const TileTypeProcs _tile_type_clear_procs = {
 	DrawTile_Clear,           ///< draw_tile_proc
-	nullptr, // Rust movement owner dispatches directly.
 	nullptr,                     ///< add_accepted_cargo_proc
 	GetTileDesc_Clear,        ///< get_tile_desc_proc
-	nullptr, // Rust movement owner dispatches directly.
 	nullptr,                     ///< click_tile_proc
-	nullptr,                 // Rust scheduler calls the owner directly.
-	nullptr,                 // Rust ownership dispatcher calls the owner directly.
 	nullptr,                     ///< add_produced_cargo_proc
-	nullptr,                     ///< vehicle_enter_tile_proc
-	nullptr, // Rust movement owner dispatches directly.
 };
