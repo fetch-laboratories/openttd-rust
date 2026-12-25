@@ -49,7 +49,7 @@ crate::abi::service_table! {
 }
 
 /// The platform's table, or null where the platform has no layout of its own.
-static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
+pub(crate) static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
 
 /// The platform's table, if it has a layout of its own.
 #[expect(unsafe_code, reason = "reads the process-wide slot")]

@@ -86,6 +86,7 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 #define OPENTTD_DECLARE_ABI_CHECK(unit) extern bool CheckAbi_##unit();
 OPENTTD_ABI_CHECKED_UNITS(OPENTTD_DECLARE_ABI_CHECK)
 #ifdef _WIN32
+OPENTTD_DECLARE_ABI_CHECK(gfx_layout_native)
 OPENTTD_DECLARE_ABI_CHECK(native_fontcache)
 #endif
 
@@ -94,6 +95,7 @@ TEST_CASE("Rust ABI - actual production callback tables are complete")
 #define OPENTTD_CHECK_ABI(unit) CHECK(CheckAbi_##unit());
 	OPENTTD_ABI_CHECKED_UNITS(OPENTTD_CHECK_ABI)
 #ifdef _WIN32
+	OPENTTD_CHECK_ABI(gfx_layout_native)
 	OPENTTD_CHECK_ABI(native_fontcache)
 #endif
 }

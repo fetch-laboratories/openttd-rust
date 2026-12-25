@@ -17,6 +17,9 @@
 //! resets a font, so the one borrow of the line cache may last while it does. A line is shared
 //! between the cache and the [`Layouter`]s that show it, and does not change once it is made.
 
+#[cfg(test)]
+mod tests;
+
 use crate::control_codes::{
     SCC_BLACK, SCC_BLUE, SCC_FIRST_FONT, SCC_LAST_FONT, SCC_POP_COLOUR, SCC_PUSH_COLOUR,
 };

@@ -35,6 +35,11 @@ add_files(
 )
 
 add_files(
+    gfx_layout_native.cpp
+    CONDITION WIN32 OR APPLE
+)
+
+add_files(
     screenshot_png.cpp
     CONDITION PNG_FOUND
 )
@@ -181,10 +186,7 @@ add_files(
     genworld_gui.cpp
     gfx.cpp
     gfx_func.h
-    gfx_layout.cpp
     gfx_layout.h
-    gfx_layout_fallback.cpp
-    gfx_layout_fallback.h
     gfx_type.h
     gfxinit.cpp
     goal.cpp

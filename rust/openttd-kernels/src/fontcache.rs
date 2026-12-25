@@ -28,8 +28,8 @@ use crate::blitter::{blitter_of, get_current_blitter};
 use crate::fileio_func::fio_find_full_path;
 use crate::fileio_type::Subdirectory;
 use crate::game_state::GameState;
+use crate::gfx_layout::reset_font_cache;
 use crate::gfx_type::{FontSize, FontSizes};
-use crate::gfxinit;
 use crate::industrytype::NativeVec;
 use crate::news_func::Sink;
 use crate::owned_bytes;
@@ -187,11 +187,6 @@ fn publish(fs: FontSize) {
     unsafe { (*CURRENT_FONTS.get())[fs.index()] = font };
 }
 
-/// `Layouter::ResetFontCache`.
-fn reset_layout_cache(fs: FontSize) {
-    (gfxinit::services().reset_layout_cache)(fs);
-}
-
 /// `FontCache::Get(fs)`: the measures of the current font of a size and which font it is.
 #[expect(unsafe_code, reason = "a load of the module's static")]
 fn current_font(fs: FontSize) -> CurrentFont {
@@ -337,7 +332,7 @@ pub(crate) fn load_font_caches(fontsizes: FontSizes) {
     initialize_font_caches();
 
     for fs in fontsizes.iter() {
-        reset_layout_cache(fs);
+        reset_font_cache(fs);
 
         // Unload everything except the sprite font cache.
         unload_upper(fs);
@@ -353,7 +348,7 @@ pub(crate) fn load_font_caches(fontsizes: FontSizes) {
 pub(crate) fn clear_font_caches(fontsizes: FontSizes) {
     for fs in fontsizes.iter() {
         if !truetypefontcache::clear_font_cache(fs) {
-            reset_layout_cache(fs);
+            reset_font_cache(fs);
             let font = SpriteFontCache::new(fs);
             with_caches(fs, |caches| caches.sprite = Some(font));
             publish(fs);
@@ -446,13 +441,6 @@ pub extern "C" fn openttd_rust_clear_font_caches(fontsizes: FontSizes) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_uninitialize_font_caches() {
     uninitialize_font_caches();
-}
-
-/// `GetFontAAState`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_get_font_aa_state() -> u8 {
-    get_font_aa_state().into()
 }
 
 /// `GetFontCacheFontSize`.
