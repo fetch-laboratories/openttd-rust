@@ -38,6 +38,7 @@ class Case:
     name: str
     arguments: Sequence[str | Path]
     files: Mapping[str, bytes] = field(default_factory=dict)
+    runs: int = 1
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,8 @@ class Outcome:
     stdout: bytes
     stderr: bytes
     files: Mapping[str, bytes]
+    # The files the last run did not write: an unchanged strings.h rebuilds nothing.
+    untouched: frozenset[str]
 
 
 def run_case(case: Case, tree: str, env: Mapping[str, str]) -> Outcome:
@@ -56,19 +59,23 @@ def run_case(case: Case, tree: str, env: Mapping[str, str]) -> Outcome:
         path = directory / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(contents)
-    result = subprocess.run(
-        [str(TREES[tree] / "strgen/strgen"), *map(str, case.arguments)],
-        cwd=directory,
-        env=env,
-        capture_output=True,
-        check=False,
+    command = [str(TREES[tree] / "strgen/strgen"), *map(str, case.arguments)]
+    for _run in range(case.runs):
+        for path in directory.rglob("*"):
+            if path.is_file():
+                os.utime(path, (0, 0))
+        result = subprocess.run(
+            command, cwd=directory, env=env, capture_output=True, check=False
+        )
+    paths = [path for path in sorted(directory.rglob("*")) if path.is_file()]
+    names = {path: str(path.relative_to(directory)) for path in paths}
+    return Outcome(
+        result.returncode,
+        result.stdout,
+        result.stderr,
+        {name: path.read_bytes() for path, name in names.items()},
+        frozenset(name for path, name in names.items() if path.stat().st_mtime == 0),
     )
-    files = {
-        str(path.relative_to(directory)): path.read_bytes()
-        for path in sorted(directory.rglob("*"))
-        if path.is_file()
-    }
-    return Outcome(result.returncode, result.stdout, result.stderr, files)
 
 
 def compare_case(case: Case, env: Mapping[str, str]) -> Outcome:
@@ -80,7 +87,8 @@ def compare_case(case: Case, env: Mapping[str, str]) -> Outcome:
             if reference.files.get(name) != candidate.files.get(name)
         ]
         raise RuntimeError(
-            f"strgen differs from the original in {case.name}: files {differing}\n"
+            f"strgen differs from the original in {case.name}: files {differing}, "
+            f"untouched {sorted(reference.untouched ^ candidate.untouched)}\n"
             f"reference: {reference.code} {reference.stdout[-600:]!r} {reference.stderr[-600:]!r}\n"
             f"candidate: {candidate.code} {candidate.stdout[-600:]!r} {candidate.stderr[-600:]!r}"
         )
@@ -274,6 +282,7 @@ def written_cases() -> list[Case]:
         ("option-no-value", ["-s"], good),
     ):
         cases.append(Case(f"tool-{name}", arguments, files))
+    cases.append(Case("tool-strings-unchanged", ["-d", "out"], good, runs=2))
     return cases
 
 
