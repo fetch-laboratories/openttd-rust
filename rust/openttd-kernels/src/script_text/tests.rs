@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::company_type::CompanyID;
-use crate::game_text::test_support::{GameString, bind, param};
+use crate::game_text::test_support::{GameString, param, set};
 use crate::script_log::ScriptLogType;
 use crate::script_object::ObjectServices;
 
@@ -211,7 +211,7 @@ fn log() -> Vec<(ScriptLogType, String)> {
 fn with_fixture(pad: i32, f: impl FnOnce()) {
     crate::window_func::testing::take();
     crate::debug::tests::take();
-    let _strings = bind(strings());
+    set(strings());
     let _objects = crate::script_object::bind_for_test(&OBJECTS);
     take_calls();
     set_pad_parameter_count(pad);

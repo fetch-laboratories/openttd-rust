@@ -177,7 +177,6 @@ def main():
     # STR_LAST_STRINGID is special, and not really a string.
     strings_found.remove("STR_LAST_STRINGID")
     # These are mentioned in comments, not really a string.
-    strings_found.remove("STR_XXX")
     strings_found.remove("STR_NEWS")
     strings_found.remove("STR_CONTENT_TYPE_")
 

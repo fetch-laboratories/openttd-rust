@@ -144,6 +144,10 @@ OUTCOMES: dict[str, Outcome] = {
         "rejected: Broken savegame - Unknown chunk type",
         "rejected: " + LOAD_FAILED + "Broken savegame - Invalid array length",
     ),
+    "game-strings": Outcome(
+        "ok",
+        "rejected: " + LOAD_FAILED + "(undefined string)",
+    ),
     "repeated-element": Outcome(
         "ok",
         "rejected: " + LOAD_FAILED + "Broken savegame - Too many ANIT entries",
@@ -377,6 +381,15 @@ def string_vector_keys(data: bytes) -> bytes:
     )
 
 
+def break_game_string(data: bytes) -> bytes:
+    """A game string whose command has a number without its colon, a fatal error."""
+    chunk = layout(data, "GSTR")
+    strings = data[chunk.start : chunk.end]
+    assert strings.count(b"{COMPANY}") == 1
+    broken = strings.replace(b"{COMPANY}", b"{9COMPAN}")
+    return replace(data, (chunk.start, chunk.end), broken)
+
+
 @dataclass(frozen=True)
 class Stream:
     """One listed mutation of one input."""
@@ -437,6 +450,8 @@ STREAMS = (
     bundled("duplicate-chunk", lambda data: duplicate_chunk(data, "ANIT")),
     # `SlVector` reserves a vector of strings (#1473).
     bundled("string-vector", string_vector_keys),
+    # The game script's string no longer compiles, which ends the load without `SlError`.
+    bundled("game-strings", break_game_string),
     bundled("trailing-bytes", lambda data: data + b"trailing"),
 )
 
