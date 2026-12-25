@@ -797,7 +797,7 @@ impl IndustryLifeType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryLifeTypes(u8);
-crate::strong_typedef_type::impl_base!(IndustryLifeTypes, u8; from_base);
+crate::strong_typedef_type::impl_base!(IndustryLifeTypes, u8; from_base, #[cfg(test)] base);
 crate::base_bitset_type::impl_enum_bitset!(
     IndustryLifeTypes, IndustryLifeType, u8;
     EMPTY, from_element, test, any, with

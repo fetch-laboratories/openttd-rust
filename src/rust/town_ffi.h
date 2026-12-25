@@ -31,24 +31,17 @@ struct OpenTTDTownCommandServices;
 
 extern "C" {
 void openttd_rust_town_rebuild_index(const OpenTTDSharedServices *);
-Town *openttd_rust_town_calc_closest(const OpenTTDSharedServices *, uint32_t, uint32_t);
 Town *openttd_rust_town_closest(const OpenTTDSharedServices *, uint32_t, uint32_t);
 uint8_t openttd_rust_town_radius_group(const Town *, const OpenTTDSharedServices *, uint32_t);
 const CargoSpec *openttd_rust_town_first_cargo(uint8_t);
 uint16_t openttd_rust_town_climate_mask(uint8_t);
-void openttd_rust_town_authority_station(const OpenTTDSharedServices *, const OpenTTDCommandCostServices *, OpenTTDCommandCost *, uint32_t, bool);
-void openttd_rust_town_authority_remove(const OpenTTDSharedServices *, const OpenTTDCommandCostServices *, OpenTTDCommandCost *, const Town *, bool, uint8_t);
-void openttd_rust_town_update_radius(Town *);
 uint32_t openttd_rust_town_world_population();
 OpenTTDTownSlots openttd_rust_town_global_id_counts();
-void openttd_rust_town_rating_test(const OpenTTDSharedServices *, bool);
-void openttd_rust_town_change_rating(const OpenTTDSharedServices *, Town *, uint8_t, int32_t, int32_t, uint16_t);
 RustPoolCore *openttd_rust_town_pool();
 OpenTTDByteSpan openttd_rust_town_cached_name(Town *);
 void openttd_rust_town_clear_cached_names();
 void openttd_rust_town_delete(Town *, const OpenTTDTownCommandServices *);
 void openttd_rust_town_psa_list_assign(Town *, PersistentStorage *const *, size_t);
-uint32_t openttd_rust_town_road_type(const OpenTTDTownLeaves *, const OpenTTDSharedServices *);
 }
 const OpenTTDTownLeaves &GetRustTownServices() noexcept;
 #endif /* RUST_TOWN_FFI_H */

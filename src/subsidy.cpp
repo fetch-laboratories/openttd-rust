@@ -83,19 +83,6 @@ CommandCost CmdCreateSubsidy(DoCommandFlags flags, CargoType cargo_type, Source 
 static const IntervalTimer<TimerGameEconomy> _economy_subsidies_monthly({TimerGameEconomy::MONTH, TimerGameEconomy::Priority::SUBSIDY}, RustClockCallback{openttd_rust_clock_subsidy_monthly, &GetRustSubsidyServices()});
 
 
-/**
- * Tests whether given delivery is subsidised and possibly awards the subsidy to delivering company
- * @param cargo_type type of cargo
- * @param company company delivering the cargo
- * @param src source of cargo
- * @param st station where the cargo is delivered to
- * @return is the delivery subsidised?
- */
-bool CheckSubsidised(CargoType cargo_type, CompanyID company, Source src, const Station *st)
-{
-	return openttd_rust_subsidy_check(&GetRustSubsidyServices(), cargo_type, company.base(), src, st->index.base());
-}
-
 const OpenTTDSubsidyServices &GetRustSubsidyServices() noexcept
 {
 	static const OpenTTDSubsidyServices services = {

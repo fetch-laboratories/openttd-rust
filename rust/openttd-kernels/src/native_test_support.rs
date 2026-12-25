@@ -90,12 +90,6 @@ pub extern "C" fn openttd_test_command_cost_error(
     crate::services::Cost(out, costs).error(crate::strings_type::StringID::from_base(message));
 }
 
-/// Compare production industry removal arithmetic with native `Money` operators.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_test_industry_removal_cost(multiplier: u32) -> i64 {
-    crate::industry::removal_cost(multiplier)
-}
-
 /// `GetTileType` through the shared map descriptor.
 /// # Safety
 /// `TileTypeAccess::raw`'s contract holds for the call, and `tile` is on the
@@ -1018,16 +1012,6 @@ pub extern "C" fn openttd_test_industry_unregister(kind: u8, id: u16) {
         crate::industry_type::IndustryType::from_base(kind),
         crate::industry_type::IndustryID::from_base(id),
     );
-}
-/// `&_economy.industry_daily_change_counter`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_test_industry_daily_counter() -> *mut u32 {
-    crate::industry::daily_counter()
-}
-/// `&_industry_builder.wanted_inds`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_test_industry_wanted_inds() -> *mut u32 {
-    crate::industry::wanted_inds()
 }
 /// `new Subsidy(cargo_type, src, dst, remaining)`, in the production pool's lowest free slot.
 #[unsafe(no_mangle)]

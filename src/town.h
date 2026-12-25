@@ -116,29 +116,12 @@ enum TownCouncilAttitudes {
 	TOWN_COUNCIL_PERMISSIVE = 3,
 };
 
-/**
- * Action types that a company must ask permission for to a town authority.
- * @see CheckforTownRating
- */
-enum class TownRatingCheckType : uint8_t {
-	RoadRemove, ///< Removal of a road owned by the town.
-	TunnelBridgeRemove, ///< Removal of a tunnel or bridge owned by the town.
-	End,
-};
-
 /** Special values for town list window for the data parameter of #InvalidateWindowData. */
 enum TownDirectoryInvalidateWindowData {
 	TDIWD_FORCE_REBUILD,
 	TDIWD_POPULATION_CHANGE,
 	TDIWD_FORCE_RESORT,
 };
-
-CommandCost CheckforTownRating(DoCommandFlags flags, Town *t, TownRatingCheckType type);
-
-
-
-Town *CalcClosestTownFromTile(TileIndex tile, uint threshold = UINT_MAX);
-
 
 /** Town actions of a company. */
 enum class TownAction : uint8_t {
@@ -156,12 +139,8 @@ using TownActions = EnumBitSet<TownAction, uint8_t>;
 
 DECLARE_INCREMENT_DECREMENT_OPERATORS(TownAction);
 
-void UpdateTownRadius(Town *t);
-CommandCost CheckIfAuthorityAllowsNewStation(TileIndex tile, DoCommandFlags flags);
 Town *ClosestTownFromTile(TileIndex tile, uint threshold);
-void ChangeTownRating(Town *t, int add, int max, DoCommandFlags flags);
 HouseZone GetTownRadiusGroup(const Town *t, TileIndex tile);
-void SetTownRatingTestMode(bool mode);
 TownActions GetMaskOfTownActions(CompanyID cid, const Town *t);
 uint GetDefaultTownsForMapSize();
 bool GenerateTowns(TownLayout layout, std::optional<uint> number = std::nullopt);
@@ -170,7 +149,6 @@ CargoArray GetAcceptedCargoOfHouse(const HouseSpec *hs);
 
 uint8_t GetTownActionCost(TownAction action);
 
-RoadType GetTownRoadType();
 std::span<const DrawBuildingsTileStruct> GetTownDrawTileData();
 
 #endif /* TOWN_H */

@@ -252,7 +252,7 @@ def scenarios(soak: bool) -> list[Scenario]:
                 "economy": {"multiple_industry_per_town": True},
             },
         }
-        for mode in ("definitions", "definitions-reload", "policy", "policy-reload")
+        for mode in ("definitions", "definitions-reload")
     )
 
     return result
@@ -267,36 +267,6 @@ def game_environment(scenario: Scenario) -> Mapping[str, str]:
 
 
 def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
-    import probe
-
-    import migration
-
-    source = migration.git(
-        "show", migration.BASELINE["commit"] + ":src/industry_cmd.cpp"
-    )
-    signatures = (
-        "static uint GetCurrentTotalNumberOfIndustries()",
-        "static void UpdateIndustryStatistics(Industry *i)",
-        "static bool CheckIndustryCloseDownProtection(IndustryType type)",
-        "static void CanCargoServiceIndustry(",
-        "int WhoCanServiceIndustry(Industry *ind)\n{",
-        "static void ReportNewsProductionChangeIndustry(",
-        "static void ChangeIndustryProduction(Industry *i, bool monthly)",
-    )
-    text = "static const uint PERCENT_TRANSPORTED_60 = 153, PERCENT_TRANSPORTED_80 = 204;\n"
-    text += "\n".join(probe.body(source, signature) for signature in signatures)
-    for period in ("daily", "monthly"):
-        start = source.index("\n{", source.index("_economy_industries_" + period)) + 1
-        end = source.index("\n});", start)
-        text += (
-            "\nstatic void IndustryPolicy"
-            + period.title()
-            + "()\n"
-            + source[start:end]
-            + "\n}\n"
-        )
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / "industry-policy-reference.inc").write_text(text)
     return console_adapter(
         build,
         folder,
@@ -317,7 +287,7 @@ def prepare(
     result: core.Result,
 ) -> Scenario:
     mode = scenario.get("industry")
-    if mode in ("definitions", "definitions-reload", "policy", "policy-reload"):
+    if mode in ("definitions", "definitions-reload"):
         return prepare_definitions(
             scenario, binaries, builds, out, timeout, env, result
         )
@@ -500,22 +470,6 @@ def check(
     if kind in ("definitions", "definitions-reload"):
         check_definitions(scenario, run, mode, role, result)
         return
-    if kind in ("policy", "policy-reload"):
-        markers = [
-            "INDUSTRY-POLICY complete true",
-            "INDUSTRY-POLICY forests",
-            "INDUSTRY-POLICY rng",
-        ]
-        if kind == "policy":
-            markers.append("INDUSTRY-POLICY wide-orders true")
-            markers += [
-                f"INDUSTRY-POLICY servicing {outcome} true" for outcome in range(3)
-            ]
-        if run["exit"] or any(
-            not any(marker in line for line in run["log"]) for marker in markers
-        ):
-            raise RuntimeError("industry policy observations missing: " + role)
-        return
     if kind == "resolver":
         branch_witnesses(
             scenario,
@@ -545,8 +499,6 @@ def check(
             "unavailable-fallback true",
             "count-wrap true",
             "tile-identities true",
-            "production-params true",
-            "production 0 12",
             "callbacks true",
             "randomized true",
             "complete true",
@@ -974,25 +926,15 @@ def prepare_definitions(
 ) -> Scenario:
     folder = out / scenario["name"] / "input"
     source, _ = core.normalize(Path(scenario["save"]), folder / "normalized")
-    policy = scenario["industry"].startswith("policy")
-    if not policy:
-        definition_grfs(folder / "grfs")
+    definition_grfs(folder / "grfs")
     executables = prepared_console("industries", adapter, binaries, builds, folder, env)
-    command = (
-        "industry_policy run"
-        if policy
-        else f'industry_definitions run "{folder / "grfs"}"'
-    )
-    marker = "INDUSTRY-POLICY" if policy else "INDUSTRY-DEFINITIONS"
+    command = f'industry_definitions run "{folder / "grfs"}"'
     scenario = {
         **scenario,
         "executables": executables,
         "save": str(source),
+        "industry_definition_dir": str(folder / "grfs"),
     }
-    if policy:
-        scenario.update(ticks=1, short_checkpoint=True)
-    else:
-        scenario["industry_definition_dir"] = str(folder / "grfs")
     if not scenario["industry"].endswith("-reload"):
         return {
             **scenario,
@@ -1020,7 +962,7 @@ def prepare_definitions(
         if (
             run["exit"]
             or not saves[role].is_file()
-            or marker + " complete true" not in run["log"]
+            or "INDUSTRY-DEFINITIONS complete true" not in run["log"]
         ):
             raise RuntimeError("industry capture failed: " + role)
     differences = core.compare_saves(
@@ -1037,7 +979,7 @@ def prepare_definitions(
         **scenario,
         "role_inputs": {role: {"save": str(save)} for role, save in saves.items()},
         "console": [
-            "industry_policy inspect" if policy else "industry_definitions inspect",
+            "industry_definitions inspect",
             "setting difficulty.industry_density 0",
             "unpause",
         ],

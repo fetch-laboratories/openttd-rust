@@ -238,27 +238,6 @@ pub(crate) unsafe fn trigger_industry_tile_randomisation(
     // held.
     unsafe { do_reseed_industry(i, reseed_industry, s) };
 }
-/// `TriggerIndustryTileRandomisation`.
-///
-/// # Safety
-/// As `trigger_industry_tile_randomisation`; the tables are live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_randomise_tile(
-    tile: u32,
-    trigger: u8,
-    i: *mut Industry,
-    services: *const Services,
-) {
-    // SAFETY: The caller's live tables and industry, to which no reference is held.
-    unsafe {
-        trigger_industry_tile_randomisation(
-            TileIndex::from_base(tile),
-            IndustryRandomTrigger::from_underlying(trigger),
-            i,
-            &*services,
-        );
-    }
-}
 /// Original `TriggerIndustryRandomisation`: trigger a random trigger for all industry tiles.
 ///
 /// # Safety
@@ -281,27 +260,6 @@ pub(crate) unsafe fn trigger_industry_randomisation(
     // SAFETY: The caller's contract: live tables and a live industry, to which no reference is
     // held.
     unsafe { do_reseed_industry(i, reseed_industry, s) };
-}
-/// `TriggerIndustryRandomisation`.
-///
-/// # Safety
-/// As `trigger_industry_randomisation`; the tables are live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_randomise(
-    i: *mut Industry,
-    trigger: u8,
-    size_x: u32,
-    services: *const Services,
-) {
-    // SAFETY: The caller's live tables and industry, to which no reference is held.
-    unsafe {
-        trigger_industry_randomisation(
-            i,
-            IndustryRandomTrigger::from_underlying(trigger),
-            size_x,
-            &*services,
-        );
-    }
 }
 /// Original `DoTriggerIndustryTileAnimation`.
 unsafe fn do_trigger_industry_tile_animation(
@@ -342,26 +300,6 @@ pub(crate) unsafe fn trigger_industry_tile_animation(
     let random = s.shared().random();
     unsafe { do_trigger_industry_tile_animation(tile, iat, random, extra, s) }
 }
-/// `TriggerIndustryTileAnimation`.
-///
-/// # Safety
-/// As `trigger_industry_tile_animation`; the tables are live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_animate_tile_abi(
-    tile: u32,
-    trigger: u8,
-    extra: u32,
-    services: *const Services,
-) -> u8 {
-    u8::from(unsafe {
-        trigger_industry_tile_animation(
-            TileIndex::from_base(tile),
-            IndustryAnimationTrigger::from_underlying(trigger),
-            extra,
-            &*services,
-        )
-    })
-}
 /// Original `TriggerIndustryAnimation`.
 ///
 /// # Safety
@@ -388,25 +326,4 @@ pub(crate) unsafe fn trigger_industry_animation(
         }
     });
     ret
-}
-/// `TriggerIndustryAnimation`.
-///
-/// # Safety
-/// As `trigger_industry_animation`; the tables are live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_animate_abi(
-    i: *mut Industry,
-    trigger: u8,
-    size_x: u32,
-    services: *const Services,
-) -> u8 {
-    // SAFETY: The caller's live tables and industry, to which no reference is held.
-    u8::from(unsafe {
-        trigger_industry_animation(
-            i,
-            IndustryAnimationTrigger::from_underlying(trigger),
-            size_x,
-            &*services,
-        )
-    })
 }
