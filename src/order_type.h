@@ -37,14 +37,6 @@ struct DestinationID {
 
 /** Invalid vehicle order index (sentinel) */
 static const VehicleOrderID INVALID_VEH_ORDER_ID = 0xFF;
-/** Last valid VehicleOrderID. */
-static const VehicleOrderID MAX_VEH_ORDER_ID     = INVALID_VEH_ORDER_ID - 1;
-
-/**
- * Maximum number of orders in implicit-only lists before we start searching
- * harder for duplicates.
- */
-static const uint IMPLICIT_ORDER_ONLY_CAP = 32;
 
 /** Order types. It needs to be 8bits, because we save and load it as such */
 enum OrderType : uint8_t {

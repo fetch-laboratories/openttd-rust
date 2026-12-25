@@ -210,8 +210,6 @@ public:
 
 	NetworkRecvStatus ReceivePackets();
 
-	bool IsPendingDeletion() const { return this->pending; }
-
 	static void ProcessDeferredDeletions();
 };
 

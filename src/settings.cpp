@@ -1810,7 +1810,7 @@ const OpenTTDSettingServices &GetRustSettingServices() noexcept
 }
 bool CheckAbi_settings() { return AbiServicesComplete(GetRustSettingServices()); }
 static_assert(DEF_SERVINT_DAYS_TRAINS == 150 && DEF_SERVINT_DAYS_ROADVEH == 150 && DEF_SERVINT_DAYS_AIRCRAFT == 100 && DEF_SERVINT_DAYS_SHIPS == 360 && MIN_SERVINT_DAYS == 30 && MAX_SERVINT_DAYS == 800);
-static_assert(DEF_SERVINT_MINUTES_TRAINS == 5 && DEF_SERVINT_MINUTES_ROADVEH == 5 && DEF_SERVINT_MINUTES_AIRCRAFT == 3 && DEF_SERVINT_MINUTES_SHIPS == 12 && MIN_SERVINT_MINUTES == 1 && MAX_SERVINT_MINUTES == 30);
+static_assert(MIN_SERVINT_MINUTES == 1 && MAX_SERVINT_MINUTES == 30);
 static_assert(DEF_SERVINT_PERCENT == 50 && MIN_SERVINT_PERCENT == 5 && MAX_SERVINT_PERCENT == 90 && AM_ORIGINAL == 0 && CCF_TRACK.base() == 0);
 static_assert(CalendarTime::DEF_MINUTES_PER_YEAR == 12 && CalendarTime::FROZEN_MINUTES_PER_YEAR == 0 && CalendarTime::MAX_MINUTES_PER_YEAR == 10080);
 

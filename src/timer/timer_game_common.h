@@ -56,18 +56,6 @@ public:
 	};
 
 	/**
-	 * Checks whether the given year is a leap year or not.
-	 * @param year The year to check.
-	 * @return True if \c year is a leap year, otherwise false.
-	 */
-	static constexpr bool IsLeapYear(Year year)
-	{
-		int32_t year_as_int = year.base();
-		return year_as_int % 4 == 0 && (year_as_int % 100 != 0 || year_as_int % 400 == 0);
-	}
-
-
-	/**
 	 * Calculate the year of a given date.
 	 * @param date The date to consider.
 	 * @return the year.
@@ -146,7 +134,6 @@ class TimerGameConst {
 public:
 	static constexpr int DAYS_IN_YEAR = 365; ///< days per year
 	static constexpr int DAYS_IN_LEAP_YEAR = 366; ///< sometimes, you need one day more...
-	static constexpr int MONTHS_IN_YEAR = 12; ///< months per year
 
 	static constexpr int SECONDS_PER_DAY = 2;   ///< approximate seconds per day, not for precise calculations
 

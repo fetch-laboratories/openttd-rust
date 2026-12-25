@@ -13,8 +13,6 @@
 #include "tile_cmd.h"
 #include "road_type.h"
 
-CommandCost CheckAllowRemoveRoad(TileIndex tile, RoadBits remove, Owner owner, RoadTramType rtt, DoCommandFlags flags, bool town_check = true);
-
 void DrawRoadCatenary(const TileInfo *ti);
 
 #endif /* ROAD_INTERNAL_H */

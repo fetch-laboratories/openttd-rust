@@ -17,8 +17,6 @@
 #include "rust/airport_resolver_ffi.h"
 #include "bitmap_type.h"
 
-static const uint8_t INITIAL_STATION_RATING = 175;
-static const uint8_t MAX_STATION_RATING = 255;
 
 #include "rust/cargo_flow.hpp"
 

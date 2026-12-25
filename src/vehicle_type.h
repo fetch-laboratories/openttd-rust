@@ -16,8 +16,6 @@
 /** The type all our vehicle IDs have. */
 using VehicleID = PoolID<uint32_t, struct VehicleIDTag, 0xFF000, 0xFFFFF>;
 
-static const int GROUND_ACCELERATION = 9800; ///< Acceleration due to gravity, 9.8 m/s^2
-
 /** Available vehicle types. It needs to be 8bits, because we save and load it as such */
 enum VehicleType : uint8_t {
 	VEH_BEGIN,

@@ -30,9 +30,6 @@
 #include "saveload/saveload.h"
 #include "timer/timer_game_calendar.h"
 
-const uint TILE_AXIAL_DISTANCE = 192;  // Logical length of the tile in any DiagDirection used in vehicle movement.
-const uint TILE_CORNER_DISTANCE = 128;  // Logical length of the tile corner crossing in any non-diagonal direction used in vehicle movement.
-
 /** Vehicle state bits in #Vehicle::vehstatus. */
 enum class VehState : uint8_t {
 	Hidden         = 0, ///< Vehicle is not visible.
@@ -45,26 +42,6 @@ enum class VehState : uint8_t {
 	Crashed        = 7, ///< Vehicle is crashed.
 };
 using VehStates = EnumBitSet<VehState, uint8_t>;
-
-/** Bit numbers used to indicate which of the #NewGRFCache values are valid. */
-enum NewGRFCacheValidValues : uint8_t {
-	NCVV_POSITION_CONSIST_LENGTH   = 0, ///< This bit will be set if the NewGRF var 40 currently stored is valid.
-	NCVV_POSITION_SAME_ID_LENGTH   = 1, ///< This bit will be set if the NewGRF var 41 currently stored is valid.
-	NCVV_CONSIST_CARGO_INFORMATION = 2, ///< This bit will be set if the NewGRF var 42 currently stored is valid.
-	NCVV_COMPANY_INFORMATION       = 3, ///< This bit will be set if the NewGRF var 43 currently stored is valid.
-	NCVV_POSITION_IN_VEHICLE       = 4, ///< This bit will be set if the NewGRF var 4D currently stored is valid.
-	NCVV_END,                           ///< End of the bits.
-};
-
-/** Models for spawning visual effects. */
-enum VisualEffectSpawnModel : uint8_t {
-	VESM_NONE              = 0, ///< No visual effect
-	VESM_STEAM,                 ///< Steam model
-	VESM_DIESEL,                ///< Diesel model
-	VESM_ELECTRIC,              ///< Electric model
-
-	VESM_END
-};
 
 /**
  * Enum to handle ground vehicle subtypes.

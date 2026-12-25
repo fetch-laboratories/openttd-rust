@@ -339,7 +339,6 @@ bool IsTileForestIndustry(TileIndex tile)
  * @return Succeeded or failed command.
  */
 
-static_assert(Ticks::INDUSTRY_PRODUCE_TICKS == 256);
 
 /**
  * Are the tiles of the industry free?

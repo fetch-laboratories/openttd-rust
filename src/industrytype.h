@@ -50,14 +50,6 @@ enum CheckProc : uint8_t {
 	CHECK_END,        ///< End marker of the industry check procedures.
 };
 
-/** How was the industry created */
-enum IndustryConstructionType : uint8_t {
-	ICT_UNKNOWN,          ///< in previous game version or without newindustries activated
-	ICT_NORMAL_GAMEPLAY,  ///< either by user or random creation process
-	ICT_MAP_GENERATION,   ///< during random map creation
-	ICT_SCENARIO_EDITOR,  ///< while editing a scenario
-};
-
 /** Various industry behaviours mostly to represent original TTD specialities */
 enum class IndustryBehaviour : uint8_t {
 	PlantFields = 0, ///< periodically plants fields around itself (temp and arctic farms)

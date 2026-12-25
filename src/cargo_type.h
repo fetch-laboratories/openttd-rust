@@ -30,27 +30,19 @@ static constexpr CargoLabel CT_PASSENGERS{'PASS'};
 static constexpr CargoLabel CT_COAL{'COAL'};
 static constexpr CargoLabel CT_MAIL{'MAIL'};
 static constexpr CargoLabel CT_OIL{'OIL_'};
-static constexpr CargoLabel CT_LIVESTOCK{'LVST'};
 static constexpr CargoLabel CT_GOODS{'GOOD'};
-static constexpr CargoLabel CT_GRAIN{'GRAI'};
 static constexpr CargoLabel CT_WOOD{'WOOD'};
 static constexpr CargoLabel CT_IRON_ORE{'IORE'};
 static constexpr CargoLabel CT_STEEL{'STEL'};
-static constexpr CargoLabel CT_VALUABLES{'VALU'};
 
 /* Arctic */
-static constexpr CargoLabel CT_WHEAT{'WHEA'};
 static constexpr CargoLabel CT_PAPER{'PAPR'};
-static constexpr CargoLabel CT_GOLD{'GOLD'};
 static constexpr CargoLabel CT_FOOD{'FOOD'};
 
 /* Tropic */
 static constexpr CargoLabel CT_RUBBER{'RUBR'};
-static constexpr CargoLabel CT_FRUIT{'FRUT'};
-static constexpr CargoLabel CT_MAIZE{'MAIZ'};
 static constexpr CargoLabel CT_COPPER_ORE{'CORE'};
 static constexpr CargoLabel CT_WATER{'WATR'};
-static constexpr CargoLabel CT_DIAMONDS{'DIAM'};
 
 /* Toyland */
 static constexpr CargoLabel CT_SUGAR{'SUGR'};
@@ -64,12 +56,8 @@ static constexpr CargoLabel CT_BUBBLES{'BUBL'};
 static constexpr CargoLabel CT_PLASTIC{'PLST'};
 static constexpr CargoLabel CT_FIZZY_DRINKS{'FZDR'};
 
-/** Dummy label for engines that carry no cargo; they actually carry 0 passengers. */
-static constexpr CargoLabel CT_NONE = CT_PASSENGERS;
-
 static constexpr CargoLabel CT_INVALID{UINT32_MAX}; ///< Invalid cargo type.
 
-static const CargoType NUM_ORIGINAL_CARGO = 12; ///< Original number of cargo types.
 static const CargoType NUM_CARGO = 64; ///< Maximum number of cargo types in a game.
 
 /* CARGO_AUTO_REFIT and CARGO_NO_REFIT are stored in save-games for refit-orders, so should not be changed. */

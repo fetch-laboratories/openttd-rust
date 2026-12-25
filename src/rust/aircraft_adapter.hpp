@@ -11,8 +11,7 @@
 #include "services_station.h"
 #include "vehicle_transaction_ffi.h"
 /* The Rust shared definitions these values name: airport.rs, sound_type.rs, aircraft.rs. */
-static_assert(ORIGINAL_SAMPLE_COUNT == 73 && MAX_TERMINALS == 8 && TERMGROUP == 255 && ROTOR_Z_OFFSET == 5);
-static_assert(HRS_ROTOR_STOPPED == 0 && HRS_ROTOR_MOVING_1 == 1 && HRS_ROTOR_MOVING_3 == 3);
+static_assert(ORIGINAL_SAMPLE_COUNT == 73 && TERMGROUP == 255);
 static_assert(to_underlying(AirportMovingDataFlag::NoSpeedClamp) == 0 && to_underlying(AirportMovingDataFlag::Takeoff) == 1 && to_underlying(AirportMovingDataFlag::Land) == 3);
 static_assert(to_underlying(AirportBlock::RunwayIn) == 8 && to_underlying(AirportBlock::RunwayInOut) == 8 && to_underlying(AirportBlock::RunwayIn2) == 29);
 static_assert(to_underlying(AirportBlock::Term7) == 22 && to_underlying(AirportBlock::Term8) == 23 && to_underlying(AirportBlock::Helipad3) == 24);

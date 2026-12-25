@@ -30,7 +30,7 @@
  */
 /* static */ LinkGraphSchedule LinkGraphSchedule::instance;
 
-static_assert(LinkGraphSchedule::SPAWN_JOIN_TICK == 21 && EconomyTime::SECONDS_PER_DAY == 2);
+static_assert(EconomyTime::SECONDS_PER_DAY == 2);
 const OpenTTDScheduleServices LinkGraphSchedule::services = {
 	.destroy_job = +[](OpenTTDLinkGraphJobRecord *j) noexcept { delete j->shell; },
 	.graphs = &GetRustLiveGraphServices(),

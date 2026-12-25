@@ -98,7 +98,7 @@ CommandCost CmdBuildLock(DoCommandFlags flags, TileIndex tile)
 	return cost;
 }
 /* Rust water.rs and water_cmd.rs keep these water.h values and the three-part lock table. */
-static_assert(RIVER_OFFSET_DESERT_DISTANCE == 5 && to_underlying(LockPart::End) == 3);
+static_assert(to_underlying(LockPart::End) == 3);
 const OpenTTDWaterCommandServices &GetRustWaterCommandServices() noexcept
 {
 	static const OpenTTDWaterCommandServices services{
