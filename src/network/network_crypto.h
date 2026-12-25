@@ -34,6 +34,7 @@
 #define NETWORK_CRYPTO_H
 
 #include "network_type.h"
+#include "../rust/owned_bytes.h"
 
 /**
  * Base class for handling the encryption (or decryption) of a network connection.
@@ -118,16 +119,16 @@ public:
  */
 class NetworkAuthenticationDefaultPasswordProvider : public NetworkAuthenticationPasswordProvider {
 private:
-	const std::string *password; ///< The password to check against.
+	const RustVector<uint8_t> *password; ///< The password to check against.
 public:
 	/**
 	 * Create the provider with the pointer to the password that is to be used. A pointer, so this can handle
 	 * situations where the password gets changed over time.
 	 * @param password The reference to the configured password.
 	 */
-	NetworkAuthenticationDefaultPasswordProvider(const std::string &password) : password(&password) {}
+	NetworkAuthenticationDefaultPasswordProvider(const RustVector<uint8_t> &password) : password(&password) {}
 
-	std::string_view GetPassword() const override { return *this->password; };
+	std::string_view GetPassword() const override { return RustBytesView(*this->password); };
 };
 
 /**

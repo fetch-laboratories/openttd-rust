@@ -33,7 +33,7 @@ use crate::order_type::{OrderDepotTypeFlag, OrderType};
 use crate::random_func;
 use crate::random_func::chance16_i;
 use crate::services_assert::native_assert;
-use crate::settings_type::settings_game;
+use crate::settings_type::{settings_client, settings_game};
 use crate::sound_type::SoundFx;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringParameterData::Integer;
@@ -600,7 +600,7 @@ fn age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) {
 
     // Don't warn if warnings are disabled.
     let shared = m.shared();
-    if !shared.settings().old_vehicle_warn() {
+    if !settings_client().gui.old_vehicle_warn.get() {
         return;
     }
 
@@ -932,17 +932,9 @@ mod tests {
     fn resolver_vehicles() -> &'static crate::vehicle::VehicleServices {
         leak(crate::vehicle::VehicleServices { newgrf, ..VEHICLE })
     }
-    thread_local! {
-        /// `_settings_client.gui.old_vehicle_warn`.
-        static WARN: Cell<bool> = const { Cell::new(false) };
-    }
     fn shared() -> &'static services::Services {
         thread_local! {
             static TABLE: &'static services::Services = leak(services::Services {
-                settings: leak(crate::settings_type::SettingAddresses {
-                    old_vehicle_warn: WARN.with(Cell::as_ptr),
-                    ..crate::settings_type::SettingAddresses::NULL
-                }),
                 local_company,
                 ..SHARED
             });
@@ -1519,7 +1511,7 @@ mod tests {
             (*f.record).subtype =
                 1 << crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_FRONT.to_underlying();
         }
-        WARN.set(true);
+        settings_client().gui.old_vehicle_warn.set(true);
         owner(|o| {
             *o = Owner {
                 renew: false,
@@ -1576,7 +1568,10 @@ mod tests {
             assert_eq!(age(0), advice(STR_NEWS_VEHICLE_IS_GETTING_VERY_OLD));
         };
         // Warnings off.
-        silent(|_| WARN.set(false), |_| WARN.set(true));
+        silent(
+            |_| settings_client().gui.old_vehicle_warn.set(false),
+            |_| settings_client().gui.old_vehicle_warn.set(true),
+        );
         // Not the local company's.
         silent(
             |f| f.set_owner(CompanyID::from_base(1)),

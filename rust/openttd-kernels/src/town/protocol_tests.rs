@@ -56,8 +56,6 @@ thread_local! {
     static OWNER: Cell<*mut Town> = const { Cell::new(ptr::null_mut()) };
     static GROUPS: Cell<*const crate::newgrf_spritegroup::Services> =
         const { Cell::new(ptr::null()) };
-    /// `_settings_client.gui.population_in_label`.
-    static LABEL: Cell<bool> = const { Cell::new(true) };
 }
 fn with<R>(f: impl FnOnce(&mut World) -> R) -> R {
     WORLD.with(|world| f(&mut world.borrow_mut()))
@@ -438,10 +436,10 @@ fn fixture_services() -> *mut Services {
         .economy
         .town_cargogen_mode
         .set(crate::town_type::TownCargoGenMode::from_underlying(0));
-    services.settings = leak(crate::settings_type::SettingAddresses {
-        population_in_label: LABEL.with(Cell::as_ptr),
-        ..crate::settings_type::SettingAddresses::NULL
-    });
+    crate::settings_type::settings_client()
+        .gui
+        .population_in_label
+        .set(true);
 
     let mut movement_world = SHARED;
     movement_world.map = crate::map_func::fixture::statics();
@@ -509,7 +507,6 @@ fn fixture_leaves(services: *const Services) -> &'static Leaves {
     houses.cost = costs;
     houses.commands = commands;
     let mut leaves = TOWN_LEAVES;
-    leaves.shared = services;
     leaves.update_virt = update_virt;
     leaves.build_bridge = no_bridge;
     leaves.build_tunnel = no_tunnel;
@@ -711,7 +708,10 @@ fn check_random_expansion(owner: *mut Town, expand: impl FnOnce()) {
 )]
 fn check_rebuilds(owner: *mut Town, leaves: &Leaves, services: *const Services) {
     with(|w| w.presentation.clear());
-    LABEL.set(false);
+    crate::settings_type::settings_client()
+        .gui
+        .population_in_label
+        .set(false);
     let rebuild = move || {
         // House 2 is an unpopulated, completed old 1x1 house; its rebuild reaches
         // `TryBuildTownHouse`.
@@ -813,7 +813,10 @@ fn check_rebuilds(owner: *mut Town, leaves: &Leaves, services: *const Services) 
 )]
 fn check_placement(owner: *mut Town, leaves: &Leaves, services: *mut Services) {
     with(|w| w.presentation.clear());
-    LABEL.set(true);
+    crate::settings_type::settings_client()
+        .gui
+        .population_in_label
+        .set(true);
     with(|w| {
         w.placing = true;
         w.writes.clear();

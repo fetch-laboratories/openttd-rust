@@ -243,7 +243,6 @@ add_files(
     rust/services_commands.cpp
     rust/services_process.cpp
     rust/services.cpp
-    rust/services_settings.cpp
     rust/witness.cpp
     rust/vehicle_services.cpp
     rust/vehicle_services.h

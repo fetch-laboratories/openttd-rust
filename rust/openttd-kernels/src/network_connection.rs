@@ -44,6 +44,7 @@ use crate::openttd::PauseMode;
 use crate::packet::{self, State as PacketState};
 use crate::raw_field::write_field;
 use crate::services_assert::native_check;
+use crate::settings_type::settings_client;
 use crate::strings_func::get_string;
 use crate::strings_type::StringParameterData;
 use crate::table::strings::{
@@ -280,17 +281,18 @@ fn network_count_active_clients(f: &FrameServices) -> u32 {
 /// `CheckMinActiveClients`: check if the minimum number of active clients has been reached and
 /// pause or unpause the game as appropriate.
 pub(crate) fn check_min_active_clients(session: &crate::session::Services, f: &FrameServices) {
-    let settings = f.command.company.shared.settings();
+    let settings = settings_client();
     let pause_mode = crate::session::pause_mode();
     if pause_mode.test(PauseMode::Error)
         || !(unsafe { &*(session.world)() }.dedicated)()
-        || (settings.min_active_clients() == 0 && !pause_mode.test(PauseMode::ActiveClients))
+        || (settings.network.min_active_clients.get() == 0
+            && !pause_mode.test(PauseMode::ActiveClients))
     {
         return;
     }
     check_pause_helper(
         session,
-        network_count_active_clients(f) < u32::from(settings.min_active_clients()),
+        network_count_active_clients(f) < u32::from(settings.network.min_active_clients.get()),
         PauseMode::ActiveClients,
     );
 }
@@ -311,10 +313,10 @@ fn network_has_joining_client(f: &FrameServices) -> bool {
 
 /// `CheckPauseOnJoin`: check whether we should pause on join.
 pub(crate) fn check_pause_on_join(session: &crate::session::Services, f: &FrameServices) {
-    let settings = f.command.company.shared.settings();
+    let settings = settings_client();
     let pause_mode = crate::session::pause_mode();
     if pause_mode.test(PauseMode::Error)
-        || (!settings.pause_on_join() && !pause_mode.test(PauseMode::Join))
+        || (!settings.network.pause_on_join.get() && !pause_mode.test(PauseMode::Join))
     {
         return;
     }
@@ -934,7 +936,7 @@ pub(crate) fn receive_join(
         );
     }
 
-    if unsafe { s.clients_on.read() } >= f.command.company.shared.settings().max_clients() {
+    if unsafe { s.clients_on.read() } >= settings_client().network.max_clients.get() {
         /* Turns out we are full. Inform the user about this. */
         return send_error(
             s,
@@ -1030,7 +1032,7 @@ pub(crate) fn receive_identify(
         CompanyID::COMPANY_NEW_COMPANY => {
             // New company
             if crate::company_base::get_num_items(f.command.company)
-                >= usize::from(f.command.company.shared.settings().max_companies())
+                >= usize::from(settings_client().network.max_companies.get())
             {
                 return send_error(
                     s,

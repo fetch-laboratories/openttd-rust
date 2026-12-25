@@ -34,7 +34,8 @@ use crate::saveload::SaveOrLoadResult;
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use crate::settings_type::{
-    ParticipateSurvey, publish_newgame_settings, settings_game, settings_newgame,
+    ParticipateSurvey, old_vds, publish_newgame_settings, settings_client, settings_game,
+    settings_newgame,
 };
 use crate::strings::check_for_missing_glyphs;
 use crate::strings_func::get_encoded_string;
@@ -166,8 +167,6 @@ pub struct Services {
     pub pause_query: extern "C" fn(ByteSpan, ByteSpan),
     /// `ProcessAsyncSaveFinish()`.
     pub process_async_save: extern "C" fn(),
-    /// `_old_vds = _settings_client.company.vehicle`.
-    pub publish_old_settings: extern "C" fn(),
     /// `InitializeRailGUI()`.
     pub rail_gui: extern "C" fn(),
     /// `ReinitGuiAfterToggleElrail(disable)`.
@@ -181,9 +180,6 @@ pub struct Services {
     pub road_gui: extern "C" fn(),
     /// Whether the build runs scripts: false under `DEBUG_DUMP_COMMANDS`.
     pub scripts_enabled: extern "C" fn() -> bool,
-    /// `c->settings = _settings_client.company`, `settings` being the first company's
-    /// `&Company::Get(CompanyID::Begin())->settings`.
-    pub set_company_settings: extern "C" fn(*mut crate::settings_table::CompanySettings),
     /// `BaseSounds::ini_set = name`.
     pub set_sound_ini_set: extern "C" fn(ByteSpan),
     /// `SoundDriver::GetInstance()->MainLoop()`.
@@ -553,7 +549,7 @@ pub extern "C" fn openttd_rust_session_pause_abi(
 }
 
 /// `MakeNewgameSettingsLive`.
-pub(crate) fn make_newgame_settings_live(s: &Services) {
+pub(crate) fn make_newgame_settings_live() {
     let mut c = CompanyID::Begin;
     while c < MAX_COMPANIES {
         crate::ai_config::reset_game(c);
@@ -566,13 +562,13 @@ pub(crate) fn make_newgame_settings_live(s: &Services) {
     publish_newgame_settings();
     crate::ai_config::publish_newgame();
     crate::game_config::publish_newgame();
-    (s.publish_old_settings)();
+    old_vds().set(settings_client().company.get().vehicle);
 }
 /// [`make_newgame_settings_live`] for `MakeNewgameSettingsLive`.
 #[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_session_settings(s: &Services) {
-    make_newgame_settings_live(s);
+pub extern "C" fn openttd_rust_session_settings() {
+    make_newgame_settings_live();
 }
 
 /// `Err` means the native frame holds an exception or a network continuation is queued: each
@@ -775,7 +771,7 @@ impl<'a> Session<'a> {
     /// `MakeNewGameDone`.
     pub(crate) fn make_new_game_done(&self) -> Outcome {
         let s = self.s;
-        let settings = s.shared().settings();
+        let settings = settings_client();
         crate::elrail::settings_disable_elrail(
             s,
             i32::from(settings_game().vehicle.disable_elrails.get()),
@@ -784,7 +780,7 @@ impl<'a> Session<'a> {
         /* In a dedicated server, the server does not play */
         if !(s.has_gui)() {
             self.on_start_game(true)?;
-            if settings.pause_on_newgame() {
+            if settings.gui.pause_on_newgame.get() {
                 crate::command_post::pause(s.shared(), PauseMode::Normal, true);
             }
             return Ok(());
@@ -799,24 +795,27 @@ impl<'a> Session<'a> {
         )
         .map_err(|crate::script_instance::Raised| ())?;
 
-        (s.set_company_settings)(
-            crate::company::CompanyRef::get(s.company(), CompanyID::Begin).settings(),
-        );
+        crate::company::CompanyRef::get(s.company(), CompanyID::Begin)
+            .set_settings(settings_client().company.get());
 
         /* Overwrite colour from settings if needed
          * COLOUR_END corresponds to Random colour */
 
-        if settings.starting_colour() != Colours::COLOUR_END {
-            crate::command_post::colour(s.shared(), true, settings.starting_colour());
+        if settings.gui.starting_colour.get() != Colours::COLOUR_END {
+            crate::command_post::colour(s.shared(), true, settings.gui.starting_colour.get());
         }
 
-        if settings.starting_colour_secondary() != Colours::COLOUR_END
+        if settings.gui.starting_colour_secondary.get() != Colours::COLOUR_END
             && crate::bitmath_func::has_bit64(
                 crate::newgrf::used_liveries(),
                 crate::livery::LiveryScheme::LS_DEFAULT.to_underlying(),
             )
         {
-            crate::command_post::colour(s.shared(), false, settings.starting_colour_secondary());
+            crate::command_post::colour(
+                s.shared(),
+                false,
+                settings.gui.starting_colour_secondary.get(),
+            );
         }
 
         self.on_start_game(false)?;
@@ -824,7 +823,7 @@ impl<'a> Session<'a> {
         (s.rail_gui)();
         (s.road_gui)();
 
-        if settings.pause_on_newgame() {
+        if settings.gui.pause_on_newgame.get() {
             crate::command_post::pause(s.shared(), PauseMode::Normal, true);
         }
 
@@ -1023,9 +1022,9 @@ impl<'a> Session<'a> {
                 /* But not if we are going to the menu */
                 if new_mode != SwitchMode::SM_MENU {
                     /* check if we should reload the config */
-                    if s.shared().settings().reload_cfg() {
+                    if settings_client().network.reload_cfg.get() {
                         (s.load_config)();
-                        make_newgame_settings_live(s);
+                        make_newgame_settings_live();
                         crate::newgrf_config::reset_grf_config(false);
                     }
                     if crate::network_lifecycle::server_start(
@@ -1080,7 +1079,7 @@ impl<'a> Session<'a> {
             (s.reset_session_stats)();
         }
 
-        let settings = s.shared().settings();
+        let settings = settings_client();
         match new_mode {
             SwitchMode::SM_EDITOR => {
                 // Switch to scenario editor
@@ -1217,7 +1216,7 @@ impl<'a> Session<'a> {
                 // Switch to game intro menu
                 self.load_intro_game(true)?;
                 self.warn_about_fallback_sound_set();
-                if settings.participate_survey() == ParticipateSurvey::PS_ASK {
+                if settings.network.participate_survey.get() == ParticipateSurvey::PS_ASK {
                     /* No matter how often you go back to the main menu, only ask the first time. */
                     // SAFETY: The module's contract; one load and one store.
                     if !unsafe { *ASKED_ONCE.get() } {
@@ -1671,14 +1670,12 @@ crate::abi::layouts! {
         pause_change,
         pause_query,
         process_async_save,
-        publish_old_settings,
         rail_gui,
         reinit_gui_after_toggle_elrail,
         reset_file_mode,
         reset_session_stats,
         road_gui,
         scripts_enabled,
-        set_company_settings,
         set_sound_ini_set,
         sound,
         sound_has_output,

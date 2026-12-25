@@ -1001,7 +1001,6 @@ static void GetTileDesc_Track(TileIndex tile, TileDesc &td)
 #include "rust/services_newgrf.h"
 #include "rust/command_cost_services.h"
 #include "rust/company_services.h"
-#include "rust/settings_services.h"
 #include "rust/vehicle_services.h"
 #include "window_func.h"
 

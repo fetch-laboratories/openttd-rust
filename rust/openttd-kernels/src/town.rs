@@ -92,7 +92,7 @@ use crate::road_func::diag_dir_to_road_bits;
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadType};
 use crate::services::Services;
 use crate::services_assert::native_assert;
-use crate::settings_type::settings_game;
+use crate::settings_type::{settings_client, settings_game};
 use crate::slope_func::{
     complement_slope, inclined_slope, is_slope_with_one_corner_raised, is_steep_slope,
 };
@@ -496,8 +496,7 @@ unsafe fn change_population(leaves: &Leaves, state: *mut Town, amount: i32) {
         0,
         false,
     );
-    // SAFETY: Canonical client setting; the immediate load ends before the service.
-    if unsafe { leaves.shared().settings().population_in_label.read() } {
+    if settings_client().gui.population_in_label.get() {
         (leaves.update_virt)(state);
     }
     invalidate_window_data(
@@ -808,16 +807,8 @@ crate::abi::service_table! {
         pub build_tunnel: extern "C" fn(u32, u32, u32) -> bool,
         /// The house table.
         pub houses: *const house::HouseServices,
-        /// The shared table.
-        pub shared: *const Services = &crate::test_tables::SHARED,
         /// `Town::UpdateVirtCoord`: resize the sign (label) of the town after it changes.
         pub update_virt: extern "C" fn(*mut Town),
-    }
-}
-impl Leaves {
-    pub(crate) fn shared(&self) -> &Services {
-        // SAFETY: Every town table points at its live immutable shared services.
-        unsafe { &*self.shared }
     }
 }
 pub type StationActivity = crate::station_service::StationActivity;

@@ -3539,6 +3539,10 @@ mod tests {
         yapf.rail_curve45_penalty.set(p.curve);
         yapf.rail_slope_penalty.set(50);
         yapf.rail_look_ahead_max_signals.set(u32::from(!p.cache));
+        crate::settings_type::settings_client()
+            .gui
+            .show_track_reservation
+            .set(true);
         crate::type_registry::reset_types();
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             ..crate::test_tables::MOVEMENT
@@ -3553,7 +3557,6 @@ mod tests {
         PBS.set(Box::leak(Box::new(PbsServices {
             shared: s,
             train: &crate::test_tables::TRAIN_LEAVES,
-            show_reservation: crate::test_tables::const_true0,
             ..crate::test_tables::PBS
         })));
         s

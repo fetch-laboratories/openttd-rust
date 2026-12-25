@@ -972,7 +972,6 @@ fn send_to_depot_changes_and_cancels_the_order_that_is_there() {
 /// primary vehicle's profit moves to last year.
 #[test]
 fn a_new_year_reports_the_losses_and_moves_the_profits() {
-    static WARN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     crate::services_assert::isolate_test!(isolate_test_record);
     let companies = TestCompanies::new().leak();
     companies.add(OWNER, |_| {});
@@ -984,10 +983,6 @@ fn a_new_year_reports_the_losses_and_moves_the_profits() {
         &Shared {
             company_identity: crate::test_kit::company_identity,
             local_company: owner,
-            settings: leak(crate::settings_type::SettingAddresses {
-                vehicle_income_warn: WARN.as_ptr(),
-                ..crate::settings_type::SettingAddresses::NULL
-            }),
             vehicle_pool: VEHICLES.with_borrow(crate::test_kit::TestVehicles::slot),
             ..tt::SHARED
         },
@@ -1009,7 +1004,10 @@ fn a_new_year_reports_the_losses_and_moves_the_profits() {
         (CompanyID::from_base(2), two_years, -1),
     ];
     for warn in [false, true] {
-        WARN.store(warn, std::sync::atomic::Ordering::Relaxed);
+        crate::settings_type::settings_client()
+            .gui
+            .vehicle_income_warn
+            .set(warn);
         let vehicles: Vec<_> = (0..)
             .zip(cases)
             .map(|(id, (owner, age, profit))| {

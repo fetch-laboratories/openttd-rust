@@ -59,7 +59,7 @@ use crate::random_func;
 use crate::script_event_types::{CrashReason, ScriptEvent};
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
-use crate::settings_type::settings_game;
+use crate::settings_type::{settings_client, settings_game};
 use crate::sound_type::{SoundFx, SoundID};
 use crate::sprites::{
     SPR_AH_64A, SPR_AH_64A_FIRING, SPR_BLIMP, SPR_BLIMP_CRASHED, SPR_BLIMP_CRASHING, SPR_F_15,
@@ -298,7 +298,7 @@ impl<'a> Tables<'a> {
     }
     /// `if (_settings_client.sound.disaster) SndPlayVehicleFx(SND_12_EXPLOSION, v)`.
     fn play_explosion(&self, v: VehicleRef) {
-        if self.shared.settings().disaster_sound() {
+        if settings_client().sound.disaster.get() {
             (self.vehicles.play_sound)(v, SoundID::from(SoundFx::SND_12_EXPLOSION).base());
         }
     }
@@ -933,7 +933,7 @@ fn disaster_tick_aircraft(
                 NewsType::Accident,
                 crate::industry::industry_index(i),
             );
-            if t.shared.settings().disaster_sound() {
+            if settings_client().sound.disaster.get() {
                 (t.shared.play_sound)(
                     // SAFETY: An industry `Industry::Get` or the industry walk returned.
                     unsafe { crate::industry::location_tile(i) }.base(),

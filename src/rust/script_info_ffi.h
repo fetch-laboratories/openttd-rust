@@ -30,7 +30,7 @@ void OPENTTD_RUST_CALL openttd_rust_script_info_labels_finish(OpenTTDScriptInfo 
 OpenTTDScriptScanner *OPENTTD_RUST_CALL openttd_rust_script_scanner_new(uint8_t kind);
 void OPENTTD_RUST_CALL openttd_rust_script_scanner_free(OpenTTDScriptScanner *registry);
 void OPENTTD_RUST_CALL openttd_rust_script_scanner_reset(OpenTTDScriptScanner *registry, const OpenTTDScriptScannerServices &services);
-uint8_t OPENTTD_RUST_CALL openttd_rust_script_scanner_register_script(OpenTTDScriptScanner *registry, const OpenTTDScriptScannerServices &services, OpenTTDScriptInfo *info);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_scanner_register_script(OpenTTDScriptScanner *registry, OpenTTDScriptInfo *info);
 void OPENTTD_RUST_CALL openttd_rust_script_scanner_set_dummy_ai(OpenTTDScriptScanner *registry, const OpenTTDScriptScannerServices &services, OpenTTDScriptInfo *info);
 void OPENTTD_RUST_CALL openttd_rust_script_scanner_get_console_list(const OpenTTDScriptScanner *registry, void *output, bool newest_only);
 const OpenTTDScriptInfo *OPENTTD_RUST_CALL openttd_rust_script_scanner_find_main_script(const OpenTTDScriptScanner *registry, const OpenTTDContentInfo *ci, bool md5sum);
@@ -41,7 +41,7 @@ uint8_t OPENTTD_RUST_CALL openttd_rust_script_config_reset_info(ScriptConfig *co
 void OPENTTD_RUST_CALL openttd_rust_script_config_anchor_unchangeable_settings(ScriptConfig *config);
 int32_t OPENTTD_RUST_CALL openttd_rust_script_config_get_setting(const ScriptConfig *config, OpenTTDByteSpan name);
 void OPENTTD_RUST_CALL openttd_rust_script_config_set_setting(ScriptConfig *config, OpenTTDByteSpan name, int32_t value);
-void OPENTTD_RUST_CALL openttd_rust_script_config_reset_editable_settings(ScriptConfig *config, const OpenTTDSharedServices &s, bool yet_to_start);
+void OPENTTD_RUST_CALL openttd_rust_script_config_reset_editable_settings(ScriptConfig *config, bool yet_to_start);
 void OPENTTD_RUST_CALL openttd_rust_script_config_string_to_settings(ScriptConfig *config, OpenTTDByteSpan value);
 void OPENTTD_RUST_CALL openttd_rust_script_config_settings_to_string(const ScriptConfig *config, void *output);
 

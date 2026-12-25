@@ -5,7 +5,6 @@
 use super::testing::{bind_blitters, install, record, select, table, take, text};
 use super::*;
 use crate::gfx_type::SpriteType;
-use crate::settings_type::SettingAddresses;
 use crate::spritecache::testing::{is_loaded, set_sprite};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
@@ -51,7 +50,6 @@ fn install_tables() {
             ..table()
         },
         &crate::test_tables::SHARED,
-        &SettingAddresses::NULL,
         |grf| {
             grf.display_opt = display_opt;
             grf.user_error = user_error;

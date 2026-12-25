@@ -3,6 +3,7 @@
 //! assignment; accesses are serialized by the game-state mutex.
 use crate::industrytype::NativeVec;
 use crate::services::ByteSpan;
+use std::cell::Cell;
 
 /// `std::string{text}`: a copy of `text`'s bytes.
 ///
@@ -12,6 +13,17 @@ use crate::services::ByteSpan;
 pub(crate) unsafe fn copy(text: ByteSpan) -> NativeVec<u8> {
     // SAFETY: The caller's contract; the borrow ends with the copy.
     NativeVec::from_vec(unsafe { text.bytes() }.to_vec())
+}
+
+/// The bytes of a string in its cell: a span live until the next assignment.
+#[expect(
+    unsafe_code,
+    reason = "reads the address and length of a string that C++ shares"
+)]
+pub(crate) const fn span(bytes: &Cell<NativeVec<u8>>) -> ByteSpan {
+    // SAFETY: The cell holds a live vector; two field-sized loads.
+    let (data, size) = unsafe { NativeVec::raw_parts(bytes.as_ptr()) };
+    ByteSpan { data, size }
 }
 
 /// `std::string::operator=`: replace the bytes with a copy of `text`, which may alias them, in

@@ -24,7 +24,6 @@ const OpenTTDPbsServices &GetPbsServices() noexcept
 		.assertions = false,
 #endif
 		.shared = &GetRustSharedServices(),
-		.show_reservation = RustShowTrackReservation,
 		.train = &GetTrainServices(),
 	};
 	return s;
