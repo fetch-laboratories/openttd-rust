@@ -32,7 +32,6 @@ use crate::vehicle::lifecycle::tests::tables;
 use crate::vehicle::scheduler::SchedulerServices;
 use crate::vehicle_base::VehStates;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_void;
 
 /* `GroundVehicleSubtypeFlags` (`ground_vehicle.hpp`), as masks. */
 const FRONT: u8 = 1 << 0;
@@ -639,9 +638,6 @@ fn aircraft_tables(
     vehicles: &Vehicles,
     stations: &TestStations,
 ) -> (&'static VehicleServices, &'static Services) {
-    extern "C" fn entry(_: *const c_void, direction: u8) -> u8 {
-        10 + direction
-    }
     unsafe extern "C" fn viewport(a: aircraft::Vehicle) {
         log("full viewport", a.base());
     }
@@ -652,7 +648,6 @@ fn aircraft_tables(
         log("part viewport", v);
     }
     static BREAKDOWNS: u8 = 0;
-    static DUMMY_AIRPORT: u8 = 0;
 
     let movement = Box::leak(Box::new(crate::movement::MovementServices {
         ..tt::MOVEMENT
@@ -667,8 +662,7 @@ fn aircraft_tables(
         ..tt::SHARED
     });
     movement.shared = shared;
-    let mut airports = crate::newgrf_airport::Services::with_shared(shared);
-    airports.dummy_fta = (&raw const DUMMY_AIRPORT).cast();
+    let airports = crate::newgrf_airport::Services::with_shared(shared);
     crate::newgrf_airport::exchange(leak(airports));
     let info = AircraftVehicleInfo {
         max_speed: 590,
@@ -679,7 +673,6 @@ fn aircraft_tables(
         VehicleInfo { aircraft: info },
     )]);
     let controller = Box::leak(Box::new(aircraft::Leaves {
-        airport_entry: entry,
         rotor_image,
         shared,
         viewport,
@@ -795,7 +788,7 @@ fn old_aircraft_leave_the_ground_and_the_loading_queue() {
     assert_eq!(helicopter[2].cur_speed(), 32);
     assert_eq!(v.tile(), TileIndex::from_base(0));
     assert_eq!((a.pos(), a.previous_pos()), (a.previous_pos(), a.pos()));
-    assert!((10..14).contains(&a.pos()));
+    assert!((0..4).contains(&a.pos()));
     // One pixel to the north-east. Over height 0 the lowest flight level is 120, plus 34 for a
     // helicopter, plus 10 for the direction, less 50 for the speed.
     assert_eq!((v.x_pos(), v.y_pos(), v.z_pos()), (329, 170, 114));

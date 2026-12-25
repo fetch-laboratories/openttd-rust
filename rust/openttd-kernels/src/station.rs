@@ -399,7 +399,6 @@ pub(crate) unsafe fn rect_is_empty(st: *mut BaseStation) -> bool {
 #[repr(C)]
 pub struct CatchmentServices {
     pub shared: *const Services,
-    pub airport: *const crate::newgrf_airport::Services,
     pub industry_tile: *const crate::industry::tile::TileServices,
     pub object: *const crate::objects::ObjectServices,
     pub town: *const crate::town::Leaves,
@@ -475,7 +474,7 @@ fn tile_catchment_radius(
         match kind {
             StationType::Rail => CA_TRAIN,
             StationType::Oilrig => CA_UNMODIFIED,
-            StationType::Airport => airport_catchment(st, c),
+            StationType::Airport => airport_catchment(st),
             StationType::Truck => CA_TRUCK,
             StationType::Bus => CA_BUS,
             StationType::Dock => CA_DOCK,
@@ -490,11 +489,9 @@ fn tile_catchment_radius(
     }
 }
 /// `airport.GetSpec()->catchment`.
-fn airport_catchment(st: *mut BaseStation, c: &Ctx<'_>) -> u32 {
-    // SAFETY: Live immutable airport table.
-    let airport = unsafe { &*c.c.airport };
+fn airport_catchment(st: *mut BaseStation) -> u32 {
     // SAFETY: A slot of the static array or the dummy constant; a field-sized load.
-    u32::from(unsafe { (*crate::station_base::station_airport_get_spec(st, airport)).catchment })
+    u32::from(unsafe { (*crate::station_base::station_airport_get_spec(st)).catchment })
 }
 /// `Station::GetCatchmentRadius`: determines the catchment radius of the
 /// station.
@@ -521,7 +518,7 @@ pub(crate) fn catchment_radius(st: *mut BaseStation, c: &Ctx<'_>) -> u32 {
             ret = ret.max(CA_DOCK);
         }
         if has_airport() {
-            ret = ret.max(airport_catchment(st, c));
+            ret = ret.max(airport_catchment(st));
         }
     } else if has_stops(RoadStopType::Bus)
         || has_stops(RoadStopType::Truck)
@@ -1213,7 +1210,6 @@ crate::abi::layouts! {
     "OpenTTDIndustryListEntry" ["station_service"] => IndustryListEntry { distance, industry, id };
     "OpenTTDStationCatchmentServices" ["station_service"] => CatchmentServices {
         shared,
-        airport,
         industry_tile,
         object,
         town,

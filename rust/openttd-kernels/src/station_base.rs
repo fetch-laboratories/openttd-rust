@@ -6,7 +6,7 @@
 //! A station pointer is a live record under `base_station_base.rs`'s contract. An airport's spec is
 //! a slot of `newgrf_airport.rs`'s static array or the dummy constant: both live for the
 //! process, and what a slot holds changes only while GRFs load, so a spec read here is live
-//! and unchanged for the entry. Its `depots` view a constant table of `table/airport_movement.h`.
+//! and unchanged for the entry. Its `depots` view a constant table of `table/airport_movement.rs`.
 use crate::airport::AirportBlocks;
 use crate::base_station_base::{BaseStation, goods};
 use crate::bitmath_func::{has_bit, set_bit};
@@ -445,23 +445,16 @@ pub(crate) fn has_vehicle_ever_tried_loading(last_speed: u8) -> bool {
 /// airport. If there is no airport (`tile == INVALID_TILE`) then return the
 /// dummy `AirportSpec`. `kind` reads the airport's type, which the original reads only
 /// for an airport.
-pub(crate) fn airport_get_spec(
-    tile: TileIndex,
-    kind: impl FnOnce() -> u8,
-    s: &crate::newgrf_airport::Services,
-) -> *const AirportSpec {
+pub(crate) fn airport_get_spec(tile: TileIndex, kind: impl FnOnce() -> u8) -> *const AirportSpec {
     if tile == TileIndex::INVALID_TILE {
-        return s.dummy_spec;
+        return AirportSpec::dummy();
     }
     AirportSpec::get(kind()).cast_const()
 }
 
 /// `st->airport.GetSpec()`: [`airport_get_spec`] of the airport of the station `st`.
-pub(crate) fn station_airport_get_spec(
-    st: *const BaseStation,
-    s: &crate::newgrf_airport::Services,
-) -> *const AirportSpec {
-    airport_get_spec(Airport::tile(st), || Airport::r#type(st), s)
+pub(crate) fn station_airport_get_spec(st: *const BaseStation) -> *const AirportSpec {
+    airport_get_spec(Airport::tile(st), || Airport::r#type(st))
 }
 
 /// `st->airport.GetFTA()`: get the finite-state machine for this airport or the finite-state
@@ -469,20 +462,16 @@ pub(crate) fn station_airport_get_spec(
 #[expect(unsafe_code, reason = "a field-sized load of the airport's spec")]
 pub(crate) fn station_airport_get_fta(
     st: *const BaseStation,
-    s: &crate::newgrf_airport::Services,
-) -> *const std::ffi::c_void {
+) -> Option<&'static crate::airport::AirportFTAClass> {
     // SAFETY: The module's contract: a live spec; a field-sized load.
-    unsafe { (*station_airport_get_spec(st, s)).fsm }
+    unsafe { (*station_airport_get_spec(st)).fsm }
 }
 
 /// `st->airport.HasHangar()`: check if this airport has at least one hangar.
 #[expect(unsafe_code, reason = "a field-sized load of the airport's spec")]
-pub(crate) fn airport_has_hangar(
-    st: *const BaseStation,
-    s: &crate::newgrf_airport::Services,
-) -> bool {
+pub(crate) fn airport_has_hangar(st: *const BaseStation) -> bool {
     // SAFETY: The module's contract: a live spec; a field-sized load.
-    unsafe { (*station_airport_get_spec(st, s)).depots.len != 0 }
+    unsafe { (*station_airport_get_spec(st)).depots.len != 0 }
 }
 
 /// The members of `struct Airport` that its hangar bodies read besides the spec: the airport's
@@ -506,7 +495,7 @@ impl AirportHangars {
         s: &crate::newgrf_airport::Services,
     ) -> (Self, *const AirportSpec) {
         let tile = Airport::tile(st);
-        let spec = airport_get_spec(tile, || Airport::r#type(st), s);
+        let spec = airport_get_spec(tile, || Airport::r#type(st));
         let airport = Self {
             tile,
             rotation: Airport::rotation(st),
@@ -741,7 +730,7 @@ pub(crate) fn airport_tile_of<'w>(
 pub unsafe extern "C" fn openttd_rust_station_airport_get_spec(
     st: *const BaseStation,
 ) -> *const AirportSpec {
-    station_airport_get_spec(st, crate::newgrf_airport::runtime())
+    station_airport_get_spec(st)
 }
 /// `st->airport.GetHangarTile(hangar_num)`, for C++'s hangar window and scripts.
 ///
@@ -791,7 +780,7 @@ pub unsafe extern "C" fn openttd_rust_station_airport_get_hangar_num(
 pub unsafe extern "C" fn openttd_rust_station_airport_get_num_hangars(
     st: *const BaseStation,
 ) -> u32 {
-    let spec = station_airport_get_spec(st, crate::newgrf_airport::runtime());
+    let spec = station_airport_get_spec(st);
     // SAFETY: As `openttd_rust_station_airport_get_hangar_tile`.
     AirportHangars::get_num_hangars(unsafe { &*spec })
 }

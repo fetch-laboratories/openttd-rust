@@ -13,9 +13,6 @@
 #include "direction_type.h"
 #include "tile_type.h"
 
-static const uint MAX_HELIPADS  =   3;                       ///< maximum number of helipads per airport
-static const uint MAX_ELEMENTS  = 255;                       ///< maximum number of aircraft positions at airport
-
 static const uint NUM_AIRPORTTILES       = 256;              ///< Total number of airport tiles.
 static const uint NEW_AIRPORTTILE_OFFSET = 74;               ///< offset of first newgrf airport tile
 static const uint INVALID_AIRPORTTILE    = NUM_AIRPORTTILES; ///< id for an invalid airport tile
@@ -38,21 +35,6 @@ enum AirportTypes : uint8_t {
 	AT_INVALID         = 254, ///< Invalid airport.
 	AT_DUMMY           = 255, ///< Dummy airport.
 };
-
-/** Flags for airport movement data. */
-enum class AirportMovingDataFlag : uint8_t {
-	NoSpeedClamp, ///< No speed restrictions.
-	Takeoff, ///< Takeoff movement.
-	SlowTurn, ///< Turn slowly (mostly used in the air).
-	Land, ///< Landing onto landing strip.
-	ExactPosition, ///< Go exactly to the destination coordinates.
-	Brake, ///< Taxiing at the airport.
-	HeliRaise, ///< Helicopter take-off.
-	HeliLower, ///< Helicopter landing.
-	Hold, ///< Holding pattern movement (above the airport).
-};
-
-using AirportMovingDataFlags = EnumBitSet<AirportMovingDataFlag, uint16_t>;
 
 /** Movement States on Airports (headings target) */
 enum AirportMovementStates : uint8_t {
@@ -126,72 +108,6 @@ enum class AirportBlock : uint8_t {
 	Zeppeliner       = 62, ///< Block for the zeppeliner disaster vehicle.
 	AirportClosed    = 63, ///< Dummy block for indicating a closed airport.
 };
-using AirportBlocks = EnumBitSet<AirportBlock, uint64_t>;
-
-/** A single location on an airport where aircraft can move to. */
-struct AirportMovingData {
-	int16_t x;             ///< x-coordinate of the destination.
-	int16_t y;             ///< y-coordinate of the destination.
-	AirportMovingDataFlags flags; ///< special flags when moving towards the destination.
-	Direction direction; ///< Direction to turn the aircraft after reaching the destination.
-};
-
-struct AirportFTAbuildup;
-
-/** Internal structure used in openttd - Finite sTate mAchine --> FTA */
-struct AirportFTA {
-	AirportFTA(const AirportFTAbuildup&);
-
-	std::unique_ptr<AirportFTA> next; ///< possible extra movement choices from this position
-	AirportBlocks blocks; ///< bitmap of blocks that could be reserved
-	uint8_t position; ///< the position that an airplane is at
-	uint8_t next_position; ///< next position from this position
-	uint8_t heading; ///< heading (current orders), guiding an airplane to its target on an airport
-};
-
-/** Finite sTate mAchine (FTA) of an airport. */
-struct AirportFTAClass {
-public:
-	/** Bitmask of airport flags. */
-	enum class Flag : uint8_t {
-		Airplanes   = 0, ///< Can planes land on this airport type?
-		Helicopters = 1, ///< Can helicopters land on this airport type?
-		ShortStrip  = 2, ///< This airport has a short landing strip, dangerous for fast aircraft.
-	};
-	using Flags = EnumBitSet<Flag, uint8_t>;
-
-	AirportFTAClass(
-		const AirportMovingData *moving_data,
-		const uint8_t *terminals,
-		const uint8_t num_helipads,
-		const uint8_t *entry_points,
-		Flags flags,
-		const AirportFTAbuildup *apFA,
-		uint8_t delta_z
-	);
-
-	/**
-	 * Get movement data at a position.
-	 * @param position Element number to get movement data about.
-	 * @return Pointer to the movement data.
-	 */
-	const AirportMovingData *MovingData(uint8_t position) const
-	{
-		assert(position < nofelements);
-		return &moving_data[position];
-	}
-
-	const AirportMovingData *moving_data; ///< Movement data.
-	std::vector<AirportFTA> layout; ///< state machine for airport
-	const uint8_t *terminals;                ///< %Array with the number of terminal groups, followed by the number of terminals in each group.
-	const uint8_t num_helipads;              ///< Number of helipads on this airport. When 0 helicopters will go to normal terminals.
-	Flags flags;                          ///< Flags for this airport type.
-	uint8_t nofelements;                     ///< number of positions the airport consists of
-	const uint8_t *entry_points;             ///< when an airplane arrives at this airport, enter it at position entry_point, index depends on direction
-	uint8_t delta_z;                         ///< Z adjustment for helicopter pads
-};
-
-
-const AirportFTAClass *RustDummyAirportFTA() noexcept;
+struct AirportFTAClass; ///< The state machine of an airport, a constant of Rust (airport.rs) that C++ only names.
 
 #endif /* AIRPORT_H */

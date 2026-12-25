@@ -424,7 +424,6 @@ pub(crate) const LANDSCAPE_TILES: crate::landscape_cmd::TileServices =
 /// `crate::station::CatchmentServices` with every callback unreachable.
 pub(crate) const CATCHMENT: crate::station::CatchmentServices = crate::station::CatchmentServices {
     shared: ptr::null(),
-    airport: ptr::null(),
     industry_tile: ptr::null(),
     object: ptr::null(),
     town: ptr::null(),
@@ -460,23 +459,10 @@ pub(crate) const INDUSTRY_TILES: crate::industry::tile::TileServices =
 
 /// `crate::aircraft::Leaves` with every callback unreachable.
 pub(crate) const AIRCRAFT_LEAVES: crate::aircraft::Leaves = crate::aircraft::Leaves {
-    airport_delta_z: unreachable1,
-    airport_elements: unreachable1,
-    airport_entry: unreachable2,
-    airport_flags: unreachable1,
-    fta_blocks: unreachable1,
-    fta_heading: unreachable1,
-    fta_next: unreachable1,
-    fta_next_position: unreachable1,
-    fta_position: unreachable1,
-    helipads: unreachable1,
     mass: ptr::null(),
-    moving: unreachable2,
-    node: unreachable2,
     rotor_image: unreachable1,
     rotor_image_if_changed: unreachable1,
     shared: ptr::null(),
-    terminal_count: unreachable2,
     update_rotor_image: unreachable1,
     vehicle: ptr::null(),
     viewport: unreachable1,
@@ -1021,7 +1007,6 @@ pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
         close_stop_inspect: unreachable1,
         aircraft: ptr::null(),
         airport_runtime: ptr::null(),
-        airport_airplanes: unreachable1,
         town_view_dirty: unreachable1,
         station_list_classes_invalidate: unreachable0,
         new_waypoint: unreachable1,

@@ -2588,7 +2588,7 @@ fn airport_sizes(s: &Services) {
     for st in Station::iterate(s) {
         let area = Airport::area(st);
         if area.tile != TileIndex::INVALID_TILE {
-            let spec = station_airport_get_spec(st, crate::newgrf_airport::runtime());
+            let spec = station_airport_get_spec(st);
             let (w, h) = (read_field!(spec, size_x), read_field!(spec, size_y));
             Airport::set_area(
                 st,

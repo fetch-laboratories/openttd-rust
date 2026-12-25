@@ -12,52 +12,12 @@
 #include "vehicle_transaction_ffi.h"
 /* The Rust shared definitions these values name: airport.rs, sound_type.rs, aircraft.rs. */
 static_assert(ORIGINAL_SAMPLE_COUNT == 73 && TERMGROUP == 255);
-static_assert(to_underlying(AirportMovingDataFlag::NoSpeedClamp) == 0 && to_underlying(AirportMovingDataFlag::Takeoff) == 1 && to_underlying(AirportMovingDataFlag::Land) == 3);
 static_assert(to_underlying(AirportBlock::RunwayIn) == 8 && to_underlying(AirportBlock::RunwayInOut) == 8 && to_underlying(AirportBlock::RunwayIn2) == 29);
 static_assert(to_underlying(AirportBlock::Term7) == 22 && to_underlying(AirportBlock::Term8) == 23 && to_underlying(AirportBlock::Helipad3) == 24);
 static_assert(to_underlying(AirportBlock::Nothing) == 30 && to_underlying(AirportBlock::Zeppeliner) == 62 && to_underlying(AirportBlock::AirportClosed) == 63);
 
 /* Resolve each live shell/private owner once. Disaster helpers retain null State.
  * The record contains opaque pointers only; Rust never views C++ object layout. */
-
-static uint8_t OPENTTD_RUST_CALL Aircraft_airport_elements(const void * airport) noexcept
-{
-	const auto *ap = static_cast<const AirportFTAClass *>(airport);
-	return ap->nofelements;
-}
-
-static uint8_t OPENTTD_RUST_CALL Aircraft_helipads(const void * airport) noexcept
-{
-	const auto *ap = static_cast<const AirportFTAClass *>(airport);
-	return ap->num_helipads;
-}
-
-static const void * OPENTTD_RUST_CALL Aircraft_node(const void * airport, uint8_t pos) noexcept
-{
-	return &static_cast<const AirportFTAClass *>(airport)->layout[pos];
-}
-
-static const void * OPENTTD_RUST_CALL Aircraft_fta_next(const void *node) noexcept { return static_cast<const AirportFTA *>(node)->next.get(); }
-static uint64_t OPENTTD_RUST_CALL Aircraft_fta_blocks(const void *node) noexcept { return static_cast<const AirportFTA *>(node)->blocks.base(); }
-static uint8_t OPENTTD_RUST_CALL Aircraft_fta_position(const void *node) noexcept { return static_cast<const AirportFTA *>(node)->position; }
-static uint8_t OPENTTD_RUST_CALL Aircraft_fta_next_position(const void *node) noexcept { return static_cast<const AirportFTA *>(node)->next_position; }
-static uint8_t OPENTTD_RUST_CALL Aircraft_fta_heading(const void *node) noexcept { return static_cast<const AirportFTA *>(node)->heading; }
-
-static OpenTTDAircraftMoving OPENTTD_RUST_CALL Aircraft_moving(const void * airport, uint8_t pos) noexcept
-{
-	const auto *m = static_cast<const AirportFTAClass *>(airport)->MovingData(pos);
-	return {.x = m->x, .y = m->y, .flags = RustAirportMovingFlags(m), .direction = m->direction};
-}
-
-static uint8_t OPENTTD_RUST_CALL Aircraft_airport_entry(const void * ap, uint8_t direction) noexcept
-{
-	return static_cast<const AirportFTAClass *>(ap)->entry_points[direction];
-}
-
-static uint8_t OPENTTD_RUST_CALL Aircraft_terminal_count(const void * ap, uint32_t index) noexcept
-{
-	return static_cast<const AirportFTAClass *>(ap)->terminals[index];
-}
 
 static void OPENTTD_RUST_CALL Aircraft_viewport(OpenTTDAircraftVehicle vehicle) noexcept
 {
@@ -82,23 +42,10 @@ static void OPENTTD_RUST_CALL Aircraft_update_rotor_image(OpenTTDAircraftVehicle
 }
 
 static const OpenTTDAircraftLeaves _aircraft_leaves{
-	.airport_delta_z = OpenTTDAirportDeltaZ,
-	.airport_elements = Aircraft_airport_elements,
-	.airport_entry = Aircraft_airport_entry,
-	.airport_flags = OpenTTDAirportFlags,
-	.fta_blocks = Aircraft_fta_blocks,
-	.fta_heading = Aircraft_fta_heading,
-	.fta_next = Aircraft_fta_next,
-	.fta_next_position = Aircraft_fta_next_position,
-	.fta_position = Aircraft_fta_position,
-	.helipads = Aircraft_helipads,
 	.mass = &GetVehicleMassServices(),
-	.moving = Aircraft_moving,
-	.node = Aircraft_node,
 	.rotor_image = Aircraft_rotor_image,
 	.rotor_image_if_changed = Aircraft_rotor_image_if_changed,
 	.shared = &GetRustSharedServices(),
-	.terminal_count = Aircraft_terminal_count,
 	.update_rotor_image = Aircraft_update_rotor_image,
 	.vehicle = &GetRustVehicleServices(),
 	.viewport = Aircraft_viewport,

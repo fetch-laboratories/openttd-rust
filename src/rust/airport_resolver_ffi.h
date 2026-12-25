@@ -9,17 +9,13 @@ struct OpenTTDSharedServices;
 struct AirportSpec; struct AirportTileSpec;
 struct Town;
 enum VehicleType : uint8_t;
-struct ScopeResolver; struct TownScopeResolver; struct ResolverObject; struct AirportFTAClass; struct OpenTTDVehicleServices; struct OpenTTDEngine; struct OpenTTDVehicle;
+struct ScopeResolver; struct TownScopeResolver; struct ResolverObject; struct OpenTTDVehicleServices; struct OpenTTDEngine; struct OpenTTDVehicle;
 struct OpenTTDResolverObject;
 /* The scope records, defined once in Rust (`newgrf_airport.rs`); the C++ AirportScopeResolver
  * and AirportTileScopeResolver embed them. Calls hold the game-state mutex. */
 #include "abi-record-airport_resolver.h"
 struct OpenTTDAirportResolverServices {
-	const AirportFTAClass *dummy_fta;
-	const AirportSpec *dummy_spec;
 	TownScopeResolver *(*existing_town)(ResolverObject *) noexcept OPENTTD_SERVICE_DEFAULT(existing_town);
-	uint8_t (*fta_heading)(const AirportFTAClass *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(fta_heading);
-	uint8_t (*fta_position)(const AirportFTAClass *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(fta_position);
 	TownScopeResolver *(*make_town)(ResolverObject *, Town *, bool) noexcept OPENTTD_SERVICE_DEFAULT(make_town);
 	const OpenTTDSharedServices *shared;
 	const OpenTTDStorageServices *storage;

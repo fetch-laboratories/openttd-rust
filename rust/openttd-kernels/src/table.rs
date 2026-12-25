@@ -7,6 +7,10 @@
 
 //! Tables of `src/table` and the build's generated `table` headers.
 
+pub(crate) mod airport_defaults;
+pub(crate) mod airport_movement;
+pub(crate) mod airporttile_ids;
+pub(crate) mod airporttiles;
 pub(crate) mod bridge_land;
 pub(crate) mod cargo_const;
 pub(crate) mod company_face;

@@ -15,7 +15,6 @@
 struct OpenTTDBaseStation;
 struct Industry;
 struct OpenTTDSharedServices;
-struct OpenTTDAirportResolverServices;
 struct OpenTTDIndustryTileServices;
 struct OpenTTDObjectServices;
 struct OpenTTDTownLeaves;
@@ -33,7 +32,6 @@ struct OpenTTDIndustryListView { const OpenTTDIndustryListEntry *data; size_t si
  * call; none unwinds during ordinary play. Rust ends container borrows before each. */
 struct OpenTTDStationCatchmentServices {
 	const OpenTTDSharedServices *shared;
-	const OpenTTDAirportResolverServices *airport;
 	const OpenTTDIndustryTileServices *industry_tile;
 	const OpenTTDObjectServices *object;
 	const OpenTTDTownLeaves *town;

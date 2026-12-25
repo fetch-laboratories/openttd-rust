@@ -9,13 +9,13 @@
 //!
 //! Every entry runs synchronously over live handles. Raw field accesses end before each
 //! `noexcept` callback, and no Rust borrow of an owner survives a callback, including
-//! reentry and `PreDestructor` deletion. Station and `AirportFTAClass` records stay in
-//! C++ and are read through one typed leaf per field.
+//! reentry and `PreDestructor` deletion. The airport state machines are constants of
+//! `airport.rs`, read in place.
 #![allow(unsafe_code)]
 
 use crate::airport::{
-    AirportBlock, AirportBlocks, AirportFTAClassFlag, AirportFTAClassFlags, AirportMovementStates,
-    AirportMovingData, AirportMovingDataFlag, AirportTypes, MAX_TERMINALS,
+    AirportBlock, AirportBlocks, AirportFTAClass, AirportFTAClassFlag, AirportFTANode,
+    AirportMovementStates, AirportMovingDataFlag, AirportTypes, MAX_TERMINALS,
 };
 use crate::base_station_base::{self, BaseStation, Station};
 use crate::bitmath_func::{clr_bit8, gb, has_bit, set_bit8};
@@ -60,7 +60,6 @@ use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_type::{DepotCommandFlag, DepotCommandFlags, VehicleID, VehicleType};
 use crate::window_func::{invalidate_window_data, set_window_classes_dirty, set_window_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
-use std::ffi::c_void;
 use std::mem::MaybeUninit;
 use std::ptr::NonNull;
 
@@ -77,6 +76,9 @@ pub(crate) const AIRCRAFT_MAX_FLYING_ALTITUDE: i32 = 360;
 pub(crate) const PLANE_HOLD_MAX_FLYING_ALTITUDE: i32 = 150;
 /// `HELICOPTER_HOLD_MAX_FLYING_ALTITUDE`: holding flying altitude above tile of helicopters.
 pub(crate) const HELICOPTER_HOLD_MAX_FLYING_ALTITUDE: i32 = 184;
+
+/// Why an airport's machine is there wherever the original dereferences it unchecked.
+const HAS_FTA: &str = "an airport has a state machine";
 
 /// Native `AircraftSubType`: an aircraft can be one of those types.
 #[repr(transparent)]
@@ -331,66 +333,21 @@ fn set_rotor_state(u: VehicleRef, state: HelicopterRotorStates) {
     crate::raw_field::write_field!(u.aircraft_state(), state, state.0);
 }
 
-/// The C++ leaves of the aircraft controller: shared operations and the fields of the
-/// `AirportFTAClass` records, which C++ stores.
+/// The C++ leaves of the aircraft controller: shared operations.
 #[repr(C)]
 pub struct Leaves {
-    /// `AirportFTAClass::delta_z`.
-    pub airport_delta_z: unsafe extern "C" fn(*const c_void) -> u8,
-    /// `AirportFTAClass::nofelements`.
-    pub airport_elements: unsafe extern "C" fn(*const c_void) -> u8,
-    /// `AirportFTAClass::entry_points[dir]`.
-    pub airport_entry: unsafe extern "C" fn(*const c_void, u8) -> u8,
-    /// `AirportFTAClass::flags`.
-    pub airport_flags: unsafe extern "C" fn(*const c_void) -> u8,
-    /// `AirportFTA::blocks`.
-    pub fta_blocks: unsafe extern "C" fn(*const c_void) -> AirportBlocks,
-    /// `AirportFTA::heading`.
-    pub fta_heading: unsafe extern "C" fn(*const c_void) -> u8,
-    /// `AirportFTA::next`, or null.
-    pub fta_next: unsafe extern "C" fn(*const c_void) -> *const c_void,
-    /// `AirportFTA::next_position`.
-    pub fta_next_position: unsafe extern "C" fn(*const c_void) -> u8,
-    /// `AirportFTA::position`.
-    pub fta_position: unsafe extern "C" fn(*const c_void) -> u8,
-    /// `AirportFTAClass::num_helipads`.
-    pub helipads: unsafe extern "C" fn(*const c_void) -> u8,
     /// The depot command's services, for `CMD_SEND_VEHICLE_TO_DEPOT`.
     pub mass: *const crate::vehicle_transactions::mass::Services,
-    /// `AirportFTAClass::MovingData(position)`, with its assertion.
-    pub moving: unsafe extern "C" fn(*const c_void, u8) -> AirportMovingData,
-    /// `&apc->layout[position]`.
-    pub node: unsafe extern "C" fn(*const c_void, u8) -> *const c_void,
     /// `GetRotorImage` into the rotor's sprite.
     pub rotor_image: unsafe extern "C" fn(Vehicle),
     /// `GetRotorImage`; true when the rotor's sprite is unchanged.
     pub rotor_image_if_changed: unsafe extern "C" fn(Vehicle) -> bool,
     pub shared: *const Services,
-    /// `AirportFTAClass::terminals[index]`.
-    pub terminal_count: unsafe extern "C" fn(*const c_void, u32) -> u8,
     /// `GetRotorImage` into a new rotor sprite.
     pub update_rotor_image: unsafe extern "C" fn(Vehicle),
     pub vehicle: *const VehicleServices,
     /// `v->UpdateViewport(true, false)`.
     pub viewport: unsafe extern "C" fn(Vehicle),
-}
-
-impl Leaves {
-    /// `AirportFTAClass::delta_z` of a live airport state machine.
-    pub(crate) fn airport_delta_z(&self, apc: *const c_void) -> u8 {
-        // SAFETY: The caller's live airport state machine; the leaf reads one field.
-        unsafe { (self.airport_delta_z)(apc) }
-    }
-    /// `AirportFTAClass::flags` of a live airport state machine.
-    pub(crate) fn airport_flags(&self, apc: *const c_void) -> crate::airport::AirportFTAClassFlags {
-        // SAFETY: As `airport_delta_z`.
-        crate::airport::AirportFTAClassFlags::from_base(unsafe { (self.airport_flags)(apc) })
-    }
-    /// `AirportFTAClass::num_helipads` of a live airport state machine.
-    pub(crate) fn num_helipads(&self, apc: *const c_void) -> u8 {
-        // SAFETY: As `airport_delta_z`.
-        unsafe { (self.helipads)(apc) }
-    }
 }
 
 /// The tables and entry-local map descriptor the helpers share.
@@ -471,12 +428,12 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         Self::station_call(|| Station::get(self.ss, id).cast_const())
     }
     /// `st->airport.GetFTA()`.
-    fn airport_get_fta(st: *const BaseStation) -> *const c_void {
-        crate::station_base::station_airport_get_fta(st, crate::newgrf_airport::runtime())
+    fn airport_get_fta(st: *const BaseStation) -> Option<&'static AirportFTAClass> {
+        crate::station_base::station_airport_get_fta(st)
     }
     /// `st->airport.HasHangar()`.
     fn airport_has_hangar(st: *const BaseStation) -> bool {
-        crate::station_base::airport_has_hangar(st, crate::newgrf_airport::runtime())
+        crate::station_base::airport_has_hangar(st)
     }
     /// `st->facilities.Test(StationFacility::Airport)`.
     fn station_has_airport(st: *const BaseStation) -> bool {
@@ -485,51 +442,6 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// `CanVehicleUseStation(v, st)`.
     fn can_vehicle_use_station(v: Vehicle, st: *const BaseStation) -> bool {
         crate::vehicle_func::can_vehicle_use_station(v.base(), st, crate::newgrf_airport::runtime())
-    }
-
-    /* AirportFTAClass fields. */
-    fn nofelements(&self, apc: *const c_void) -> u8 {
-        Self::call(|| unsafe { (self.leaves.airport_elements)(apc) })
-    }
-    fn num_helipads(&self, apc: *const c_void) -> u8 {
-        Self::call(|| self.leaves.num_helipads(apc))
-    }
-    /// `AirportFTAClass::flags`.
-    fn fta_flags(&self, apc: *const c_void) -> AirportFTAClassFlags {
-        Self::call(|| self.leaves.airport_flags(apc))
-    }
-    fn delta_z(&self, apc: *const c_void) -> u8 {
-        Self::call(|| self.leaves.airport_delta_z(apc))
-    }
-    fn terminals(&self, apc: *const c_void, index: u32) -> u8 {
-        Self::call(|| unsafe { (self.leaves.terminal_count)(apc, index) })
-    }
-    fn entry_points(&self, apc: *const c_void, dir: DiagDirection) -> u8 {
-        Self::call(|| unsafe { (self.leaves.airport_entry)(apc, dir.to_underlying()) })
-    }
-    fn moving_data(&self, apc: *const c_void, position: u8) -> AirportMovingData {
-        Self::call(|| unsafe { (self.leaves.moving)(apc, position) })
-    }
-    /// `&apc->layout[position]`.
-    fn layout(&self, apc: *const c_void, position: u8) -> *const c_void {
-        Self::call(|| unsafe { (self.leaves.node)(apc, position) })
-    }
-
-    /* AirportFTA fields. */
-    fn next(&self, node: *const c_void) -> *const c_void {
-        Self::call(|| unsafe { (self.leaves.fta_next)(node) })
-    }
-    fn blocks(&self, node: *const c_void) -> AirportBlocks {
-        Self::call(|| unsafe { (self.leaves.fta_blocks)(node) })
-    }
-    fn position(&self, node: *const c_void) -> u8 {
-        Self::call(|| unsafe { (self.leaves.fta_position)(node) })
-    }
-    fn next_position(&self, node: *const c_void) -> u8 {
-        Self::call(|| unsafe { (self.leaves.fta_next_position)(node) })
-    }
-    fn heading(&self, node: *const c_void) -> u8 {
-        Self::call(|| unsafe { (self.leaves.fta_heading)(node) })
     }
 
     /* Vehicle services. */
@@ -700,10 +612,10 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 continue;
             }
 
-            let afc = Self::airport_get_fta(st);
+            let afc = Self::airport_get_fta(st).expect(HAS_FTA);
 
             /* don't crash the plane if we know it can't land at the airport */
-            if self.fta_flags(afc).test(AirportFTAClassFlag::ShortStrip)
+            if afc.flags.test(AirportFTAClassFlag::ShortStrip)
                 && avi.aircraft_veh_info().subtype() & AircraftSubTypeBits::AIR_FAST.to_underlying()
                     != 0
                 && !crate::cheat::no_jetcrash()
@@ -712,7 +624,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             }
 
             /* the plane won't land at any helicopter station */
-            if !self.fta_flags(afc).test(AirportFTAClassFlag::Airplanes)
+            if !afc.flags.test(AirportFTAClassFlag::Airplanes)
                 && avi.aircraft_veh_info().subtype() & AircraftSubTypeBits::AIR_CTOL.to_underlying()
                     != 0
             {
@@ -1263,9 +1175,14 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// through each other or are forced to do 180 degree turns during the approach. The
     /// arrivals are grouped into four sectors dependent on the `DiagDirection` from which
     /// the airport is approached.
-    fn aircraft_get_entry_point(&self, v: Vehicle, apc: *const c_void, rotation: Direction) -> u8 {
+    fn aircraft_get_entry_point(
+        &self,
+        v: Vehicle,
+        apc: Option<&AirportFTAClass>,
+        rotation: Direction,
+    ) -> u8 {
         /* assert(v != nullptr) holds by the type of v. */
-        native_check!(!apc.is_null());
+        native_check!(apc.is_some());
 
         /* In the case the station doesn't exit anymore, set target tile 0.
          * It doesn't hurt much, aircraft will go to next order, nearest hangar
@@ -1316,7 +1233,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             dir,
             diag_dir_difference(DiagDirection::DIAGDIR_NE, dir_to_diag_dir(rotation)),
         );
-        self.entry_points(apc, dir)
+        apc.expect("the assertion above").entry_points[usize::from(dir.to_underlying())]
     }
 
     /// Original `AircraftController`: controls the movement of an aircraft. This function
@@ -1357,19 +1274,17 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         }
         /* DUMMY if there is no station or no airport */
         let afc = if tile == TileIndex::INVALID_TILE {
-            crate::airport::get_airport(
-                crate::airport::AirportTypes::AT_DUMMY.to_underlying(),
-                crate::newgrf_airport::runtime(),
-            )
+            crate::airport::get_airport(AirportTypes::AT_DUMMY.to_underlying())
         } else {
             Self::airport_get_fta(st)
-        };
+        }
+        .expect(HAS_FTA);
 
         /* prevent going to INVALID_TILE if airport is deleted. */
         if st.is_null() || airport_tile == TileIndex::INVALID_TILE {
             /* Jump into our "holding pattern" state machine if possible */
-            if v.pos() >= self.nofelements(afc) {
-                let pos = self.aircraft_get_entry_point(v, afc, Direction::DIR_N);
+            if v.pos() >= afc.nofelements() {
+                let pos = self.aircraft_get_entry_point(v, Some(afc), Direction::DIR_N);
                 v.set_previous_pos(pos);
                 v.set_pos(pos);
             } else if v.targetairport() != Self::order_destination(v) {
@@ -1386,7 +1301,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
         /*  get airport moving data */
         let amd = crate::airport::rotate_airport_moving_data(
-            self.moving_data(afc, v.pos()),
+            afc.moving_data(v.pos()),
             rotation,
             size_x,
             size_y,
@@ -1470,7 +1385,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             b.set_tile(tile);
 
             /* Find altitude of landing position. */
-            let z = self.get_slope_pixel_z(x, y) + 1 + i32::from(self.delta_z(afc));
+            let z = self.get_slope_pixel_z(x, y) + 1 + i32::from(afc.delta_z);
 
             if z == b.z_pos() {
                 let u = next_part(next_part(b));
@@ -2029,8 +1944,9 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     fn maybe_crash_airplane(&self, v: Vehicle) {
         let st = self.station_get(v.targetairport());
 
-        let prob: u32 = if self
-            .fta_flags(Self::airport_get_fta(st))
+        let prob: u32 = if Self::airport_get_fta(st)
+            .expect(HAS_FTA)
+            .flags
             .test(AirportFTAClassFlag::ShortStrip)
             && self.engine_subtype(v) & AircraftSubTypeBits::AIR_FAST.to_underlying() != 0
             && !crate::cheat::no_jetcrash()
@@ -2154,10 +2070,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
         let st = self.get_target_airport_if_valid(v);
         let apc = if st.is_null() {
-            crate::airport::get_airport(
-                crate::airport::AirportTypes::AT_DUMMY.to_underlying(),
-                crate::newgrf_airport::runtime(),
-            )
+            crate::airport::get_airport(AirportTypes::AT_DUMMY.to_underlying())
         } else {
             Self::airport_get_fta(st)
         };
@@ -2209,20 +2122,20 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /* AIRCRAFT MOVEMENT SCHEME */
 
     /// Original `AircraftEventHandler_EnterTerminal`.
-    fn aircraft_event_handler_enter_terminal(&self, v: Vehicle, apc: *const c_void) {
+    fn aircraft_event_handler_enter_terminal(&self, v: Vehicle, apc: &AirportFTAClass) {
         self.aircraft_enters_terminal(v);
-        v.set_state(self.heading(self.layout(apc, v.pos())));
+        v.set_state(apc.layout(v.pos()).heading);
     }
 
     /// Original `AircraftEventHandler_EnterHangar`: aircraft arrived in an airport hangar.
-    fn aircraft_event_handler_enter_hangar(&self, v: Vehicle, apc: *const c_void) {
+    fn aircraft_event_handler_enter_hangar(&self, v: Vehicle, apc: &AirportFTAClass) {
         Self::call(|| self.vs.enter_depot(v.base()));
-        v.set_state(self.heading(self.layout(apc, v.pos())));
+        v.set_state(apc.layout(v.pos()).heading);
     }
 
     /// Original `AircraftEventHandler_InHangar`: handle aircraft movement/decision making
     /// in an airport hangar.
-    fn aircraft_event_handler_in_hangar(&self, v: Vehicle, apc: *const c_void) {
+    fn aircraft_event_handler_in_hangar(&self, v: Vehicle, apc: &AirportFTAClass) {
         /* if we just arrived, execute EnterHangar first */
         if v.previous_pos() != v.pos() {
             self.aircraft_event_handler_enter_hangar(v, apc);
@@ -2259,7 +2172,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         }
 
         /* if the block of the next position is busy, stay put */
-        if self.airport_has_block(v, self.layout(apc, v.pos()), apc) {
+        if self.airport_has_block(v, apc.layout(v.pos()), apc) {
             return;
         }
 
@@ -2298,7 +2211,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     }
 
     /// Original `AircraftEventHandler_AtTerminal`: at one of the Airport's Terminals.
-    fn aircraft_event_handler_at_terminal(&self, v: Vehicle, apc: *const c_void) {
+    fn aircraft_event_handler_at_terminal(&self, v: Vehicle, apc: &AirportFTAClass) {
         /* if we just arrived, execute EnterTerminal first */
         if v.previous_pos() != v.pos() {
             self.aircraft_event_handler_enter_terminal(v, apc);
@@ -2306,7 +2219,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
              * and get serviced at the same time - setting */
             if self.ss.settings().service_at_helipad()
                 && v.base().subtype() == AircraftSubType::AIR_HELICOPTER.to_underlying()
-                && self.num_helipads(apc) > 0
+                && apc.num_helipads > 0
             {
                 let b = v.base();
                 /* an excerpt of ServiceAircraft, without the invisibility stuff */
@@ -2330,7 +2243,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         }
 
         /* if the block of the next position is busy, stay put */
-        if self.airport_has_block(v, self.layout(apc, v.pos()), apc) {
+        if self.airport_has_block(v, apc.layout(v.pos()), apc) {
             return;
         }
 
@@ -2417,7 +2330,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     }
 
     /// Original `AircraftEventHandler_Flying`.
-    fn aircraft_event_handler_flying(&self, v: Vehicle, apc: *const c_void) {
+    fn aircraft_event_handler_flying(&self, v: Vehicle, apc: &AirportFTAClass) {
         let st = self.station_get(v.targetairport());
 
         /* Runway busy, not allowed to use this airstation or closed, circle. */
@@ -2435,9 +2348,9 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 } else {
                     AirportMovementStates::LANDING.to_underlying()
                 };
-            let mut current = self.next(self.layout(apc, v.pos()));
-            while !current.is_null() {
-                if self.heading(current) == landingtype {
+            let mut next = apc.layout(v.pos()).next();
+            while let Some(current) = next {
+                if current.heading == landingtype {
                     /* save speed before, since if AirportHasBlock is false, it resets them to 0
                      * we don't want that for plane in air
                      * hack for speed thingy */
@@ -2453,19 +2366,19 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                         /* it's a bit dirty, but I need to set position to next position, otherwise
                          * if there are multiple runways, plane won't know which one it took (because
                          * they all have heading LANDING). And also occupy that block! */
-                        v.set_pos(self.next_position(current));
-                        let blocks = self.blocks(self.layout(apc, v.pos()));
+                        v.set_pos(current.next_position);
+                        let blocks = apc.layout(v.pos()).blocks;
                         Airport::add_blocks(st, blocks);
                         return;
                     }
                     v.base().set_cur_speed(tcur_speed);
                     v.base().set_subspeed(tsubspeed);
                 }
-                current = self.next(current);
+                next = current.next();
             }
         }
         v.set_state(AirportMovementStates::FLYING.to_underlying());
-        v.set_pos(self.next_position(self.layout(apc, v.pos())));
+        v.set_pos(apc.layout(v.pos()).next_position);
     }
 
     /// Original `AircraftEventHandler_Landing`.
@@ -2489,9 +2402,9 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     }
 
     /// Original `AircraftEventHandler_EndLanding`.
-    fn aircraft_event_handler_end_landing(&self, v: Vehicle, apc: *const c_void) {
+    fn aircraft_event_handler_end_landing(&self, v: Vehicle, apc: &AirportFTAClass) {
         /* next block busy, don't do a thing, just wait */
-        if self.airport_has_block(v, self.layout(apc, v.pos()), apc) {
+        if self.airport_has_block(v, apc.layout(v.pos()), apc) {
             return;
         }
 
@@ -2508,9 +2421,9 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     }
 
     /// Original `AircraftEventHandler_HeliEndLanding`.
-    fn aircraft_event_handler_heli_end_landing(&self, v: Vehicle, apc: *const c_void) {
+    fn aircraft_event_handler_heli_end_landing(&self, v: Vehicle, apc: &AirportFTAClass) {
         /*  next block busy, don't do a thing, just wait */
-        if self.airport_has_block(v, self.layout(apc, v.pos()), apc) {
+        if self.airport_has_block(v, apc.layout(v.pos()), apc) {
             return;
         }
 
@@ -2537,7 +2450,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
     /// `_aircraft_state_handlers[v->state](v, apc)`: the handler function for each target
     /// of the aircraft.
-    fn aircraft_state_handler(&self, v: Vehicle, apc: *const c_void) {
+    fn aircraft_state_handler(&self, v: Vehicle, apc: &AirportFTAClass) {
         match AirportMovementStates::from_underlying(v.state()) {
             AirportMovementStates::HANGAR => self.aircraft_event_handler_in_hangar(v, apc),
             AirportMovementStates::TERM1
@@ -2568,10 +2481,10 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     }
 
     /// Original `AirportClearBlock`.
-    fn airport_clear_block(&self, v: Vehicle, apc: *const c_void) {
-        let previous_blocks = self.blocks(self.layout(apc, v.previous_pos()));
+    fn airport_clear_block(&self, v: Vehicle, apc: &AirportFTAClass) {
+        let previous_blocks = apc.layout(v.previous_pos()).blocks;
         /* we have left the previous block, and entered the new one. Free the previous block */
-        if previous_blocks != self.blocks(self.layout(apc, v.pos())) {
+        if previous_blocks != apc.layout(v.pos()).blocks {
             let st = self.station_get(v.targetairport());
 
             if Airport::blocks(st).test(AirportBlock::Zeppeliner)
@@ -2591,16 +2504,16 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             return;
         }
 
-        let apc = Self::airport_get_fta(self.station_get(v.targetairport()));
+        let apc = Self::airport_get_fta(self.station_get(v.targetairport())).expect(HAS_FTA);
 
         self.airport_clear_block(v, apc);
         self.airport_move(v, apc); // move aircraft to next position
     }
 
     /// Original `AirportMove`: gets pos from vehicle and next orders.
-    fn airport_move(&self, v: Vehicle, apc: *const c_void) -> bool {
+    fn airport_move(&self, v: Vehicle, apc: &AirportFTAClass) -> bool {
         /* error handling */
-        let nofelements = self.nofelements(apc);
+        let nofelements = apc.nofelements();
         if v.pos() >= nofelements {
             crate::debug::debug!(
                 misc,
@@ -2612,9 +2525,9 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             native_assert!(v.pos() < nofelements);
         }
 
-        let mut current = self.layout(apc, v.pos());
+        let mut current = apc.layout(v.pos());
         /* we have arrived in an important state (eg terminal, hangar, etc.) */
-        if self.heading(current) == v.state() {
+        if current.heading == v.state() {
             let prev_pos = v.pos(); // location could be changed in state, so save it before-hand
             let prev_state = v.state();
             self.aircraft_state_handler(v, apc);
@@ -2630,9 +2543,9 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         v.set_previous_pos(v.pos()); // save previous location
 
         /* there is only one choice to move to */
-        if self.next(current).is_null() {
+        if current.next().is_none() {
             if self.airport_set_blocks(v, current, apc) {
-                v.set_pos(self.next_position(current));
+                v.set_pos(current.next_position);
                 self.update_aircraft_cache(v, false);
             } // move to next position
             return false;
@@ -2641,18 +2554,18 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         /* there are more choices to choose from, choose the one that
          * matches our heading */
         loop {
-            let heading = self.heading(current);
+            let heading = current.heading;
             if v.state() == heading || heading == AirportMovementStates::TO_ALL.to_underlying() {
                 if self.airport_set_blocks(v, current, apc) {
-                    v.set_pos(self.next_position(current));
+                    v.set_pos(current.next_position);
                     self.update_aircraft_cache(v, false);
                 } // move to next position
                 return false;
             }
-            current = self.next(current);
-            if current.is_null() {
+            let Some(next) = current.next() else {
                 break;
-            }
+            };
+            current = next;
         }
 
         crate::debug::debug!(
@@ -2671,21 +2584,21 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     fn airport_has_block(
         &self,
         v: Vehicle,
-        current_pos: *const c_void,
-        apc: *const c_void,
+        current_pos: AirportFTANode,
+        apc: &AirportFTAClass,
     ) -> bool {
-        let reference = self.layout(apc, v.pos());
-        let next = self.layout(apc, self.next_position(current_pos));
+        let reference = apc.layout(v.pos());
+        let next = apc.layout(current_pos.next_position);
 
         /* same block, then of course we can move */
-        let next_blocks = self.blocks(next);
-        if self.blocks(self.layout(apc, self.position(current_pos))) != next_blocks {
+        let next_blocks = next.blocks;
+        if apc.layout(current_pos.position).blocks != next_blocks {
             let st = self.station_get(v.targetairport());
             let mut blocks = next_blocks;
 
             /* check additional possible extra blocks */
             if current_pos != reference {
-                let current_blocks = self.blocks(current_pos);
+                let current_blocks = current_pos.blocks;
                 if current_blocks != AirportBlocks::from_element(AirportBlock::Nothing) {
                     blocks.set(current_blocks);
                 }
@@ -2705,40 +2618,37 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     fn airport_set_blocks(
         &self,
         v: Vehicle,
-        current_pos: *const c_void,
-        apc: *const c_void,
+        current_pos: AirportFTANode,
+        apc: &AirportFTAClass,
     ) -> bool {
-        let next = self.layout(apc, self.next_position(current_pos));
-        let reference = self.layout(apc, v.pos());
+        let next = apc.layout(current_pos.next_position);
+        let reference = apc.layout(v.pos());
 
         /* if the next position is in another block, check it and wait until it is free */
-        let next_blocks = self.blocks(next);
-        if !self
-            .blocks(self.layout(apc, self.position(current_pos)))
-            .all(next_blocks)
-        {
+        let next_blocks = next.blocks;
+        if !apc.layout(current_pos.position).blocks.all(next_blocks) {
             let mut blocks = next_blocks;
             /* search for all all elements in the list with the same state, and blocks != N
              * this means more blocks should be checked/set */
-            let mut current = current_pos;
-            if current == reference {
-                current = self.next(current);
+            let mut next = Some(current_pos);
+            if current_pos == reference {
+                next = current_pos.next();
             }
-            let current_pos_heading = self.heading(current_pos);
-            while !current.is_null() {
-                if self.heading(current) == current_pos_heading {
-                    let current_blocks = self.blocks(current);
+            let current_pos_heading = current_pos.heading;
+            while let Some(current) = next {
+                if current.heading == current_pos_heading {
+                    let current_blocks = current.blocks;
                     if current_blocks.is_any() {
                         blocks.set(current_blocks);
                         break;
                     }
                 }
-                current = self.next(current);
+                next = current.next();
             }
 
             /* if the block to be checked is in the next position, then exclude that from
              * checking, because it has been set by the airplane before */
-            if self.blocks(current_pos) == next_blocks {
+            if current_pos.blocks == next_blocks {
                 blocks.flip(next_blocks);
             }
 
@@ -2777,12 +2687,12 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     }
 
     /// Original `GetNumTerminals`: get the number of terminals at the airport.
-    fn get_num_terminals(&self, apc: *const c_void) -> u32 {
+    fn get_num_terminals(&self, apc: &AirportFTAClass) -> u32 {
         let mut num: u32 = 0;
 
-        let mut i = u32::from(self.terminals(apc, 0));
+        let mut i = u32::from(apc.terminals[0]);
         while i > 0 {
-            num = num.wrapping_add(u32::from(self.terminals(apc, i)));
+            num = num.wrapping_add(u32::from(apc.terminals[i as usize]));
             i -= 1;
         }
 
@@ -2795,7 +2705,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         clippy::cast_possible_truncation,
         reason = "FreeTerminal's uint8_t parameters take the uint group bounds"
     )]
-    fn airport_find_free_terminal(&self, v: Vehicle, apc: *const c_void) -> bool {
+    fn airport_find_free_terminal(&self, v: Vehicle, apc: &AirportFTAClass) -> bool {
         /* example of more terminalgroups
          * {0,HANGAR,AirportBlock::Nothing,1}, {0,TERMGROUP,AirportBlock::TermGroup1,0}, {0,TERMGROUP,TERM_GROUP2_ENTER_block,1}, {0,0,N,1},
          * Heading TERMGROUP denotes a group. We see 2 groups here:
@@ -2806,26 +2716,27 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
          * possible groups are checked (in this case group 1, since that is after group 0). If that
          * fails, then attempt fails and plane waits
          */
-        if self.terminals(apc, 0) > 1 {
+        if apc.terminals[0] > 1 {
             let st = self.station_get(v.targetairport());
-            let mut temp = self.next(self.layout(apc, v.pos()));
+            let mut next = apc.layout(v.pos()).next();
 
-            while !temp.is_null() {
-                if self.heading(temp) == AirportMovementStates::TERMGROUP.to_underlying() {
-                    if !Airport::blocks(st).any(self.blocks(temp)) {
+            while let Some(temp) = next {
+                if temp.heading == AirportMovementStates::TERMGROUP.to_underlying() {
+                    if !Airport::blocks(st).any(temp.blocks) {
                         /* read which group do we want to go to?
                          * (the first free group) */
-                        let target_group = u32::from(self.next_position(temp)) + 1;
+                        let target_group = u32::from(temp.next_position) + 1;
 
                         /* at what terminal does the group start?
                          * that means, sum up all terminals of
                          * groups with lower number */
                         let mut group_start: u32 = 0;
                         for i in 1..target_group {
-                            group_start += u32::from(self.terminals(apc, i));
+                            group_start += u32::from(apc.terminals[i as usize]);
                         }
 
-                        let group_end = group_start + u32::from(self.terminals(apc, target_group));
+                        let group_end =
+                            group_start + u32::from(apc.terminals[target_group as usize]);
                         if self.free_terminal(v, group_start as u8, group_end as u8) {
                             return true;
                         }
@@ -2835,7 +2746,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                      * So we cannot move */
                     return false;
                 }
-                temp = self.next(temp);
+                next = temp.next();
             }
         }
 
@@ -2848,9 +2759,9 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         clippy::cast_possible_truncation,
         reason = "FreeTerminal's uint8_t parameters take the uint group bounds"
     )]
-    fn airport_find_free_helipad(&self, v: Vehicle, apc: *const c_void) -> bool {
+    fn airport_find_free_helipad(&self, v: Vehicle, apc: &AirportFTAClass) -> bool {
         /* if an airport doesn't have helipads, use terminals */
-        let num_helipads = self.num_helipads(apc);
+        let num_helipads = apc.num_helipads;
         if num_helipads == 0 {
             return self.airport_find_free_terminal(v, apc);
         }
@@ -3083,9 +2994,9 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     fn release_aircraft_airport_blocks(&self, a: Vehicle) {
         let st = self.get_target_airport_if_valid(a);
         if !st.is_null() {
-            let layout = Self::airport_get_fta(st);
-            let mut blocks = self.blocks(self.layout(layout, a.previous_pos()));
-            blocks.set(self.blocks(self.layout(layout, a.pos())));
+            let apc = Self::airport_get_fta(st).expect(HAS_FTA);
+            let mut blocks = apc.layout(a.previous_pos()).blocks;
+            blocks.set(apc.layout(a.pos()).blocks);
             Airport::reset_blocks(st, blocks);
         }
     }
@@ -3398,32 +3309,13 @@ pub(crate) fn release_aircraft_airport_blocks(leaves: &Leaves, id: Vehicle) {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDAircraftLeaves" ["probe"] => Leaves {
-        airport_delta_z,
-        airport_elements,
-        airport_entry,
-        airport_flags,
-        fta_blocks,
-        fta_heading,
-        fta_next,
-        fta_next_position,
-        fta_position,
-        helipads,
         mass,
-        moving,
-        node,
         rotor_image,
         rotor_image_if_changed,
         shared,
-        terminal_count,
         update_rotor_image,
         vehicle,
         viewport,
-    };
-    "OpenTTDAircraftMoving" ["probe"] => AirportMovingData {
-        x,
-        y,
-        flags,
-        direction,
     };
     "OpenTTDAircraftVehicle" ["probe"] => Vehicle {
         handle,

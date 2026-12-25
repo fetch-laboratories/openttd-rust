@@ -124,7 +124,6 @@ const OpenTTDStationCatchmentServices &GetRustStationCatchmentServices() noexcep
 {
 	static const OpenTTDStationCatchmentServices services = {
 		.shared = &GetRustSharedServices(),
-		.airport = &GetAirportResolverServices(),
 		.industry_tile = &GetIndustryTileServices(),
 		.object = &GetRustObjectServices(),
 		.town = &GetRustTownServices(),

@@ -1141,7 +1141,6 @@ unsafe fn station_get_newgrf_variable(
     use crate::station_service::acceptance_mask;
     let s = services();
     let shared = s.shared();
-    let c = commands(shared);
     match variable {
         // Accepted cargo types
         0x48 => {
@@ -1159,9 +1158,7 @@ unsafe fn station_get_newgrf_variable(
             return if Airport::tile(st) == TileIndex::INVALID_TILE {
                 u32::from(crate::newgrf_airport::TTDPAirportType::ATP_TTDP_LARGE.to_underlying())
             } else {
-                // SAFETY: The command table's airport table lives for the process.
-                let airports = unsafe { &*c.airport_runtime };
-                let spec = crate::station_base::station_airport_get_spec(st, airports);
+                let spec = crate::station_base::station_airport_get_spec(st);
                 // SAFETY: A slot of the static array or the dummy constant; a field-sized load.
                 u32::from(unsafe { (*spec).ttd_airport_type }.to_underlying())
             };

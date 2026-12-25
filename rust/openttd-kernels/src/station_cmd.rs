@@ -284,7 +284,6 @@ pub struct CommandServicesTable {
     pub close_stop_inspect: extern "C" fn(u32),
     pub aircraft: *const crate::aircraft::Leaves,
     pub airport_runtime: *const crate::newgrf_airport::Services,
-    pub airport_airplanes: extern "C" fn(*const std::ffi::c_void) -> bool,
 
     pub town_view_dirty: extern "C" fn(*const crate::town::Town),
     pub station_list_classes_invalidate: extern "C" fn(),
@@ -4290,7 +4289,7 @@ impl Ctx<'_> {
         let id = base_station_base::index(st);
         // `AirportTileIterator(st)`: the airport area's tiles that belong to it.
         self.airport_get_nearest_town(
-            crate::station_base::station_airport_get_spec(st, unsafe { &*self.s.airport_runtime }),
+            crate::station_base::station_airport_get_spec(st),
             rotation,
             airport.tile,
             airport
@@ -4340,9 +4339,7 @@ impl Ctx<'_> {
             {
                 let (nearest, dist) =
                     self.airport_get_nearest_town_of(&crate::map_func::World::new(self.shared), st);
-                let spec = crate::station_base::station_airport_get_spec(st, unsafe {
-                    &*self.s.airport_runtime
-                });
+                let spec = crate::station_base::station_airport_get_spec(st);
                 let noise = self.get_airport_noise_level_for_distance(spec, dist);
                 let noise_reached = Self::noise_reached(nearest);
                 unsafe {
@@ -4567,14 +4564,15 @@ impl Ctx<'_> {
         if st.is_null() && distant_join {
             st = Station::get_if_valid(self.shared, station_to_join);
         }
-        let name_class =
-            if (self.s.airport_airplanes)(crate::airport::get_airport(airport_type, unsafe {
-                &*self.s.airport_runtime
-            })) {
-                StationNaming::STATIONNAMING_AIRPORT
-            } else {
-                StationNaming::STATIONNAMING_HELIPORT
-            };
+        let name_class = if crate::airport::get_airport(airport_type)
+            .expect("an airport has a state machine")
+            .flags
+            .test(crate::airport::AirportFTAClassFlag::Airplanes)
+        {
+            StationNaming::STATIONNAMING_AIRPORT
+        } else {
+            StationNaming::STATIONNAMING_HELIPORT
+        };
         st = self.build_station_part(ret, st, flags, reuse, airport_area, name_class);
         if ret.failed() {
             return cost.take(ret);
@@ -6177,7 +6175,6 @@ crate::abi::layouts! {
         close_stop_inspect,
         aircraft,
         airport_runtime,
-        airport_airplanes,
         town_view_dirty,
         station_list_classes_invalidate,
         new_waypoint,
