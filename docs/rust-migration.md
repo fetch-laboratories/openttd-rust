@@ -29,11 +29,13 @@ Via `python3 tools/migration.py <cmd>` unless noted:
 | `tools` | Native Rust generators. |
 | `simulate` / `coverage` / `deep` | [Sim](#simulation-comparison), [coverage](#original-simulation-coverage), [deep](deep-checks.md). |
 | `exec -- CMD` / `env` | Run command or export driver env. |
-| `slots` | List who holds and who waits for the two build slots, in the order they are served: runs of a PR out of draft or with its reviews accepted, then full preflights, then the longest wait. A holder's agent scope runs at eight times the CPU weight of the others until it lets go; `nice` ranks processes only within one agent (#1357). |
+| `slots` | List who holds and who waits for the two build slots, in the order they are served: reviewed runs, then full preflights, then the longest wait. |
 | `fmt` | Format Rust/Python (`--check`, `--fix`); stages nothing. |
 | `tools/run-comparisons.py` | Run all `tools/*-comparison.py`. |
 | `tools/git_hooks.py install` | Install Git hooks. |
 
+- An ordinary local build compiles the candidate's C and C++ with line tables alone (`-g1`): stacks and sanitizer reports keep file and line, GCC emits the same code, and each compile takes about 20% less CPU. Speed counts (`--instructions`), `tools`, CI and the reference keep CMake's `-g` (#1438).
+- `cargo test` runs each Rust test in a process of its own: `.cargo/config.toml` makes [`tools/test_processes.py`](../tools/test_processes.py) the runner (#1440). Run a test binary by hand with `--exact NAME`; run whole, its tests share one process and can race.
 - Run candidate with `./build-rust/openttd-rust -X`. `openttd-strgen` generates `table::strings`, checked against C++ `table/strings.h`.
 - Targets ([ADR 0044](adr/0044-supported-targets-no-releases.md)): Linux x86-64, [Windows MSVC](#windows-msvc); no cross-compilation.
 
@@ -60,7 +62,6 @@ Length/nesting/complexity are unmeasured. Use `--write` on failing ratchets or `
   - Item-scoped `allow`/`expect` on `non_upper_case_globals`, `cast_possible_truncation`, `cast_possible_wrap`, or `cast_sign_loss` when `reason` names the preserved original.
   - Item-scoped `#[expect(unsafe_code, reason = "...")]` with a non-empty `reason` below module level.
 - `#[allow(unsafe_code)]`, other suppressions, carries, and growth exceptions keep JSON records (`expect` is keyed as `allow`). Acceptances for non-exempt records (`#[allow(unsafe_code)]`, other suppressions, growth exceptions; carries need none) use a `cleanup-acceptance` fence with a 40-char `head` SHA; wording-field edits keep validity, and `#[allow(unsafe_code)]` requires the item body (sans comments) unchanged. Unaccepted records print `pending review`, pass PR/requested runs, and block merge queue / `ci.py enqueue`.
-- Post-review branch edits to exempt `#[expect(unsafe_code)]` item bodies (comments outside macro inputs aside, clean base merges excluded) are detected by `lint-policy.py --changed-exempt-unsafe`, listed by `ci.py acceptances`, and gated by `ci.py enqueue` until a scoped `records` review covers head (no `cleanup-acceptance` fence needed for exempt items) or an accepted base review that lists the item as an `unsafe_item` read it as it is at head ([base review](review-brief.md#a-base-review)).
 
 ### Generated ABI probes and fixture defaults
 

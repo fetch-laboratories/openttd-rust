@@ -918,6 +918,15 @@ crate::abi::layouts! {
     };
 }
 
+/// Bind the process-wide creation table for a test in a child process.
+#[cfg(test)]
+pub(crate) fn bind_for_test(
+    shared: &'static crate::services::Services,
+    vehicles: &'static VehicleServices,
+) {
+    openttd_rust_effect_bind(crate::test_kit::leak(CreationServices { shared, vehicles }));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

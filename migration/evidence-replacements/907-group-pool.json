@@ -14,7 +14,7 @@
       ],
       "a UTF-8 group name keeps its bytes": [
         "rust:lib:group::tests::a_new_group_has_the_member_initialisers",
-        "scenario:fleet-reload"
+        "scenario:fleet-groups"
       ]
     }
   }

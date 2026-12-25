@@ -154,10 +154,11 @@ class CrashStackTests(unittest.TestCase):
             migration.command_rust_checks(execution)
         tests = ran["rust-tests"]
         stacks = self.root / migration.CRASH_STACKS
-        self.assertEqual(tests[:2], ["env", f"CRASH_STACKS_DIR={stacks}"])
-        self.assertIn(str(SCRIPT.resolve()), tests[4])
-        self.assertIn("cfg(target_os", tests[4])
-        self.assertEqual(tests[5:], ["test", "--workspace", "--locked"])
+        self.assertEqual(
+            tests,
+            ["env", f"CRASH_STACKS_DIR={stacks}", "cargo"]
+            + ["test", "--workspace", "--locked"],
+        )
 
     def test_on_ci_the_core_pattern_is_set_then_put_back(self) -> None:
         pattern = self.root / "core_pattern"

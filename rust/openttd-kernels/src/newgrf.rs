@@ -1918,6 +1918,14 @@ pub(crate) const TEST_TABLE: Services = Services {
     shared: std::ptr::null(),
 };
 
+#[cfg(test)]
+impl Services {
+    /// This table over the shared table `shared`, for tests outside this module.
+    pub(crate) const fn with_shared(self, shared: *const Shared) -> Self {
+        Self { shared, ..self }
+    }
+}
+
 /// Test access to `_grf_files` and `_loaded_newgrf_features`.
 #[cfg(test)]
 pub(crate) mod testing {

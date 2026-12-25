@@ -1679,6 +1679,10 @@ mod controller {
                             crate::engine_capabilities::test_table_with_shared(f.game().ss)
                                 .with_pool(engines.slot()),
                         )))
+                        .with_shared(&crate::services::Services {
+                            tick_counter: crate::test_tables::const_default0,
+                            ..crate::test_tables::SHARED
+                        })
                         .with_sprite_groups(property_groups),
                 )));
                 f.leaves = Box::leak(Box::new(Leaves {

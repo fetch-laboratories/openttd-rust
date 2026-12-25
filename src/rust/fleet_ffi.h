@@ -60,8 +60,6 @@ uint32_t openttd_rust_fleet_sum_engines(const OpenTTDFleetGroupServices *, uint8
 uint32_t openttd_rust_fleet_sum_vehicles(const OpenTTDFleetGroupServices *, uint8_t, uint16_t, uint8_t);
 uint32_t openttd_rust_fleet_sum_min_age(const OpenTTDFleetGroupServices *, uint8_t, uint16_t, uint8_t);
 int64_t openttd_rust_fleet_sum_profit(const OpenTTDFleetGroupServices *, uint8_t, uint16_t, uint8_t);
-uint8_t openttd_rust_fleet_contains_abi(uint16_t, uint16_t);
-extern "C++" inline bool openttd_rust_fleet_contains(uint16_t a0, uint16_t a1) { return openttd_rust_fleet_contains_abi(a0, a1) != 0; }
 uint16_t openttd_rust_fleet_replacement(FleetRenewFields *, uint16_t, uint16_t, bool *);
 uint8_t openttd_rust_fleet_valid_abi(const OpenTTDFleetTransactionServices *, uint16_t, uint16_t, uint8_t);
 extern "C++" inline bool openttd_rust_fleet_valid(const OpenTTDFleetTransactionServices *a0, uint16_t a1, uint16_t a2, uint8_t a3) { return openttd_rust_fleet_valid_abi(a0, a1, a2, a3) != 0; }

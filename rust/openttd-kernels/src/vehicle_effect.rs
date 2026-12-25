@@ -564,31 +564,6 @@ pub(crate) fn show_visual_effect(
     }
 }
 
-/// [`update_visual_effect`] for the fleet harness (`tools/simulation/fleet-console.cpp`).
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_visual_update(
-    v: VehicleRef,
-    allow_power_change: bool,
-    vehicle: &VehicleServices,
-    shared: &Services,
-) {
-    update_visual_effect(vehicle, shared, v, allow_power_change);
-}
-
-/// [`show_visual_effect`] for the fleet harness (`tools/simulation/fleet-console.cpp`);
-/// `get_current_max_speed` calls the shell's `GetCurrentMaxSpeed()`, after the gate.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_visual_show(
-    v: VehicleRef,
-    vehicle: &VehicleServices,
-    shared: &Services,
-    get_current_max_speed: extern "C" fn(VehicleRef) -> i32,
-) {
-    show_visual_effect(vehicle, shared, v, || get_current_max_speed(v));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -714,8 +689,7 @@ mod tests {
 
     /// When the visual effect callback flips the powered-wagon bit and the power state may
     /// not change, `UpdateVisualEffect` toggles the bit back and reports the broken `NewGRF`
-    /// once; when it may change, the new bit stays and nothing is reported. The fleet
-    /// harness compares the cache but not the message.
+    /// once; when it may change, the new bit stays and nothing is reported.
     #[test]
     fn update_visual_effect_reports_a_power_change_it_may_not_make() {
         let _lock = crate::newgrf_spritegroup::temp_store_lock();
@@ -760,3 +734,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod emission_tests;
