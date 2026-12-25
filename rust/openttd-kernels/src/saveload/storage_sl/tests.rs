@@ -82,11 +82,11 @@ fn load(version: SaveLoadVersion, chunk: &[u8]) -> (crate::saveload::test_codec:
         ..codec.services()
     };
     let loaded = TestCodec::load_with(&services, &PSAC, chunk);
-    let rows = pool
-        .iter()
-        .map(|(index, _, record)| {
+    let rows = (0..pool.slots_len())
+        .filter(|&index| !pool.slot(index).shell.is_null())
+        .map(|index| {
             // SAFETY: a live slot's record is a live storage.
-            let ps = unsafe { PersistentStorageRef::of_live(record) };
+            let ps = unsafe { PersistentStorageRef::of_live(pool.slot(index).record.cast()) };
             (
                 index,
                 ps.grfid(),
