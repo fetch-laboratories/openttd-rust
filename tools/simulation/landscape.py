@@ -2,6 +2,7 @@
 
 import struct
 import zlib
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, NotRequired
 
@@ -400,7 +401,7 @@ def png_file(
     height: int,
     depth: int,
     colour: int,
-    samples: list[list[int]],
+    samples: Sequence[Sequence[int]],
     palette: list[tuple[int, int, int]] | None = None,
 ) -> bytes:
     """A filter-0 PNG; each row lists its samples, packed to `depth` bits."""

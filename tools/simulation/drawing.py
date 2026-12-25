@@ -9,6 +9,7 @@ through their parents; `40bpp-anim` needs OpenGL and has no scenario.
 """
 
 import hashlib
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -81,17 +82,19 @@ def file_digest(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def prepare(scenario: Scenario, job: core.Job, result: dict[str, Any]) -> Scenario:
-    """Load a save without GLOG history, which would make only the candidate append
+def comparable_save(scenario: Mapping[str, Any], job: core.Job) -> Path:
+    """Copy a save without GLOG history, which would make only the candidate append
     a load-revision event; both roles must draw with identical base graphics."""
+    sets = [tree_digest(job.builds[role] / "baseset") for role in job.builds]
+    if not sets[0] or sets[0] != sets[-1]:
+        raise RuntimeError("reference and candidate base graphics differ")
+    save, _ = normalize(Path(scenario["save"]), job.out / scenario["name"] / "source")
+    return save
+
+
+def prepare(scenario: Scenario, job: core.Job, result: dict[str, Any]) -> Scenario:
     if scenario.get("draw"):
-        sets = [tree_digest(job.builds[role] / "baseset") for role in job.builds]
-        if not sets[0] or sets[0] != sets[-1]:
-            raise RuntimeError("reference and candidate base graphics differ")
-        save, _ = normalize(
-            Path(scenario["save"]), job.out / scenario["name"] / "source"
-        )
-        scenario = dict(scenario, save=str(save))
+        scenario = dict(scenario, save=str(comparable_save(scenario, job)))
     return scenario
 
 
@@ -102,12 +105,12 @@ def image(run: dict[str, Any], mode: str, role: str) -> Path:
     return images[0]
 
 
-def check_blitter(scenario: Scenario, run: dict[str, Any]) -> None:
+def check_blitter(run_dir: Path, blitter: str) -> None:
     """The name comes from the blitter object: the registry's kind and the class that C++
     constructs for it must agree, which equal images of two blitters cannot show."""
-    expected = f"Successfully loaded blitter '{BLITTERS[scenario['name']]}'"
-    if expected not in (run["dir"] / "stderr.log").read_text(errors="replace"):
-        raise RuntimeError(f"{scenario['name']}: no message {expected!r}")
+    expected = f"Successfully loaded blitter '{blitter}'"
+    if expected not in (run_dir / "stderr.log").read_text(errors="replace"):
+        raise RuntimeError(f"{run_dir}: no message {expected!r}")
 
 
 def check(
@@ -120,7 +123,7 @@ def check(
     """Compare the candidate's image with the sibling reference run's, byte for byte."""
     if not scenario.get("draw"):
         return
-    check_blitter(scenario, run)
+    check_blitter(run["dir"], BLITTERS[scenario["name"]])
     path = image(run, mode, role)
     if role == "reference":
         return
