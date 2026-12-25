@@ -118,6 +118,25 @@ fn find_name(names: &[[u8; CASE_GENDER_LEN as usize]], name: &[u8]) -> u8 {
         .unwrap_or(names.len()) as u8
 }
 
+/// The next `N` bytes of `bytes`, which then starts behind them.
+fn take<const N: usize>(bytes: &mut &[u8]) -> Option<[u8; N]> {
+    let (field, rest) = bytes.split_first_chunk()?;
+    *bytes = rest;
+    Some(*field)
+}
+
+/// The next `N` values of `SIZE` bytes each, converted by `value`.
+fn take_each<T: Copy + Default, const SIZE: usize, const N: usize>(
+    bytes: &mut &[u8],
+    value: impl Fn([u8; SIZE]) -> T,
+) -> Option<[T; N]> {
+    let mut values = [T::default(); N];
+    for item in &mut values {
+        *item = value(take(bytes)?);
+    }
+    Some(values)
+}
+
 impl LanguagePackHeader {
     /// Identifier for `OpenTTD` language files, big endian for "LANG"
     pub const IDENT: u32 = 0x474E_414C;
@@ -161,5 +180,33 @@ impl LanguagePackHeader {
         bytes.extend_from_slice(self.genders.as_flattened());
         bytes.extend_from_slice(self.cases.as_flattened());
         bytes
+    }
+
+    /// The header at the start of a language file, the inverse of [`Self::to_bytes`]; `None` when
+    /// `bytes` is too short to hold one.
+    #[must_use]
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        let mut rest = bytes.get(..Self::SIZE)?;
+        Some(Self {
+            ident: u32::from_le_bytes(take(&mut rest)?),
+            version: u32::from_le_bytes(take(&mut rest)?),
+            name: take(&mut rest)?,
+            own_name: take(&mut rest)?,
+            isocode: take(&mut rest)?,
+            offsets: take_each(&mut rest, u16::from_le_bytes)?,
+            digit_group_separator: take(&mut rest)?,
+            digit_group_separator_currency: take(&mut rest)?,
+            digit_decimal_separator: take(&mut rest)?,
+            missing: u16::from_le_bytes(take(&mut rest)?),
+            plural_form: u8::from_le_bytes(take(&mut rest)?),
+            text_dir: u8::from_le_bytes(take(&mut rest)?),
+            winlangid: u16::from_le_bytes(take(&mut rest)?),
+            newgrflangid: u8::from_le_bytes(take(&mut rest)?),
+            num_genders: u8::from_le_bytes(take(&mut rest)?),
+            num_cases: u8::from_le_bytes(take(&mut rest)?),
+            pad: take(&mut rest)?,
+            genders: take_each(&mut rest, |name| name)?,
+            cases: take_each(&mut rest, |name| name)?,
+        })
     }
 }

@@ -1,7 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `newgrf_text.cpp`'s `TranslateTTDPatchCodes` and its helper `UnmappedChoiceList`. Text is
 //! bytes, including surrogate UTF-8 and embedded NULs.
-use super::{LanguageMapRef, Services, get_language_map};
+use super::{LanguageMapRef, get_language_map};
 use crate::consumer;
 use crate::control_codes::{
     SCC_BIGFONT, SCC_BLACK, SCC_BLUE, SCC_BROWN, SCC_BUS, SCC_CHECKMARK, SCC_CITY, SCC_CREAM,
@@ -125,7 +125,7 @@ impl UnmappedChoiceList {
         clippy::cast_sign_loss,
         reason = "the original's PutUint8 of an int, its int count of a uint and ClampTo of a size_t"
     )]
-    fn flush(&mut self, s: &Services, lm: Option<LanguageMapRef>, dest: &mut Vec<u8>) {
+    fn flush(&mut self, lm: Option<LanguageMapRef>, dest: &mut Vec<u8>) {
         if let std::collections::btree_map::Entry::Vacant(entry) = self.strings.entry(0) {
             // In case of a (broken) NewGRF without a default,
             // assume an empty string.
@@ -143,6 +143,10 @@ impl UnmappedChoiceList {
             return;
         };
 
+        // `_current_language`, which every game reads before it loads a file.
+        let language = crate::language::current_language().expect("a language is loaded");
+        let language = &language.header;
+
         put_utf8(builder, self.r#type.codepoint());
 
         if self.r#type == StringControlCode::SCC_SWITCH_CASE {
@@ -152,7 +156,7 @@ impl UnmappedChoiceList {
 
             // "<NUM CASES>"
             let mut count = 0;
-            for i in 0..s.num_cases() {
+            for i in 0..language.num_cases {
                 // Count the ones we have a mapped string for.
                 if self
                     .strings
@@ -173,7 +177,7 @@ impl UnmappedChoiceList {
                 builder.extend_from_slice(&str[..usize::from(len)]);
             };
 
-            for i in 0..s.num_cases() {
+            for i in 0..language.num_cases {
                 // Resolve the string we're looking for.
                 let idx = lm.get_reverse_mapping(i32::from(i), false);
                 let Some(str) = self.strings.get(&idx) else {
@@ -201,7 +205,7 @@ impl UnmappedChoiceList {
 
             // "<NUM CHOICES>"
             let count = (if self.r#type == StringControlCode::SCC_GENDER_LIST {
-                u32::from(s.num_genders())
+                u32::from(language.num_genders)
             } else {
                 LANGUAGE_MAX_PLURAL_FORMS
             }) as i32;
@@ -312,7 +316,6 @@ impl Strings {
     reason = "the original's PutUtf8 of the non-negative int mapped"
 )]
 pub(crate) fn translate_ttdpatch_codes(
-    s: &Services,
     grfid: u32,
     language_id: u8,
     allow_newlines: bool,
@@ -513,11 +516,8 @@ pub(crate) fn translate_ttdpatch_codes(
                             }
                             .expect("at least one choice list is active in else branch");
                             // Now we can start flushing everything and clean everything up.
-                            mapping.flush(
-                                s,
-                                get_language_map(grfid, language_id),
-                                builder.get(new_dest),
-                            );
+                            mapping
+                                .flush(get_language_map(grfid, language_id), builder.get(new_dest));
                             if !pg {
                                 dest_c = None;
                             }
@@ -616,15 +616,6 @@ pub(super) mod tests {
             .map(|(_, level, text)| (level, text))
             .collect()
     }
-    extern "C" fn two() -> u8 {
-        2
-    }
-    pub(crate) fn services() -> Services {
-        Services {
-            num_cases: two,
-            num_genders: two,
-        }
-    }
     /// File 123's maps of language 1: genders 7 and 6 are `OpenTTD`'s 0 and 1, and case 8 is
     /// `OpenTTD`'s 1 forward while the reverse mapping finds 9 for `OpenTTD`'s 1 and 8 for its
     /// 0, the multi-map the original keeps; the plural form is 3.
@@ -650,7 +641,7 @@ pub(super) mod tests {
     #[test]
     fn byte_unicode_and_choice_semantics() {
         let _files = crate::newgrf::testing::install(vec![language_file()], 1);
-        let services = services();
+        crate::language::testing::install(2, 2);
         let cases: &[(&[u8], u8, bool, &[u8])] = &[
             (b"a\x00ignored", 1, true, b"a"),
             (b"\x81\x01", 1, false, b"\xee\x81\xb4\x01"),
@@ -672,7 +663,6 @@ pub(super) mod tests {
         for &(input, language, newlines, expected) in cases {
             assert_eq!(
                 translate_ttdpatch_codes(
-                    &services,
                     123,
                     language,
                     newlines,
@@ -690,7 +680,6 @@ pub(super) mod tests {
         expected.extend_from_slice(&[b'D'; 510]);
         assert_eq!(
             translate_ttdpatch_codes(
-                &services,
                 123,
                 1,
                 false,
@@ -702,7 +691,6 @@ pub(super) mod tests {
         messages();
         assert_eq!(
             translate_ttdpatch_codes(
-                &services,
                 123,
                 1,
                 false,

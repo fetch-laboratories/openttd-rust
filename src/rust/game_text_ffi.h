@@ -19,8 +19,6 @@ OpenTTDByteSpan openttd_rust_game_text_name(uint32_t id);
 OpenTTDByteSpan openttd_rust_game_text_string(uint32_t id);
 /** Choose the strings of the current language. */
 void openttd_rust_game_text_reconsider_language(void);
-/** Store the stem of the current language's file, and choose its strings. */
-void openttd_rust_game_text_set_language(OpenTTDByteSpan language);
 
 #ifdef __cplusplus
 }

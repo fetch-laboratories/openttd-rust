@@ -21,7 +21,6 @@
 #include "error_func.h"
 #include "strings_func.h"
 #include "rev.h"
-#include "core/endian_func.hpp"
 #include "timer/timer_game_calendar.h"
 #include "vehicle_base.h"
 #include "engine_base.h"
@@ -48,19 +47,12 @@
 #include "rust/encoded_adapter.hpp"
 #include "rust/game_text_ffi.h"
 
+#include "rust/language_ffi.h"
 #include "rust/owned_bytes.h"
 #include "rust/string_services.h"
 #include "safeguards.h"
 
 std::string _config_language_file;                ///< The file (name) stored in the configuration.
-LanguageList _languages;                          ///< The actual list of language meta data.
-const LanguageMetadata *_current_language = nullptr; ///< The currently loaded language.
-
-TextDirection _current_text_dir; ///< Text direction of the currently selected language.
-
-#ifdef WITH_ICU_I18N
-std::unique_ptr<icu::Collator> _current_collator;    ///< Collator for the language currently in use.
-#endif /* WITH_ICU_I18N */
 
 /**
  * Get the next parameter from our parameters.
@@ -199,31 +191,7 @@ static void FormatString(StringBuilder &builder, std::string_view str, std::span
 	FormatString(builder, str, tmp_params, case_index, game_script, dry_run);
 }
 
-struct LanguagePack : public LanguagePackHeader {
-	char data[]; // list of strings
-};
-
-struct LanguagePackDeleter {
-	void operator()(LanguagePack *langpack)
-	{
-		/* LanguagePack is in fact reinterpreted char[], we need to reinterpret it back to free it properly. */
-		delete[] reinterpret_cast<char *>(langpack);
-	}
-};
-
-struct LoadedLanguagePack {
-	std::unique_ptr<LanguagePack, LanguagePackDeleter> langpack;
-
-	std::vector<std::string_view> strings;
-
-	std::array<uint, TEXT_TAB_END> langtab_num;   ///< Offset into langpack offs
-	std::array<uint, TEXT_TAB_END> langtab_start; ///< Offset into langpack offs
-
-	std::string list_separator; ///< Current list separator string.
-	std::string ellipsis; ///< Current ellipsis string.
-};
-
-static LoadedLanguagePack _langpack;
+extern "C" LoadedLanguagePack _langpack; ///< The loaded language pack, which Rust owns.
 
 static bool _scan_for_gender_data = false;  ///< Are we scanning for the gender of the current string? (instead of formatting it)
 
@@ -233,7 +201,7 @@ static bool _scan_for_gender_data = false;  ///< Are we scanning for the gender 
  */
 std::string_view GetListSeparator()
 {
-	return _langpack.list_separator;
+	return RustBytesView(_langpack.list_separator);
 }
 
 /**
@@ -242,7 +210,7 @@ std::string_view GetListSeparator()
  */
 std::string_view GetEllipsis()
 {
-	return _langpack.ellipsis;
+	return RustBytesView(_langpack.ellipsis);
 }
 
 /**
@@ -266,7 +234,7 @@ std::string_view GetStringPtr(StringID string)
 		case TEXT_TAB_NEWGRF_START: return GetGRFStringPtr(GetStringIndex(string));
 		default: {
 			const size_t offset = _langpack.langtab_start[GetStringTab(string)] + GetStringIndex(string).base();
-			if (offset < _langpack.strings.size()) return _langpack.strings[offset];
+			if (offset < _langpack.strings.size()) return RustByteSpanView(_langpack.strings[offset]);
 			return "(undefined string)";
 		}
 	}
@@ -416,7 +384,7 @@ std::string GetStringWithArgs(StringID string, std::span<StringParameter> args)
 static std::string_view GetDecimalSeparator()
 {
 	std::string_view decimal_separator = _settings_game.locale.digit_decimal_separator;
-	if (decimal_separator.empty()) decimal_separator = _langpack.langpack->digit_decimal_separator;
+	if (decimal_separator.empty()) decimal_separator = _langpack.header.digit_decimal_separator;
 	return decimal_separator;
 }
 
@@ -457,7 +425,7 @@ static void FormatNumber(StringBuilder &builder, int64_t number, std::string_vie
 static void FormatCommaNumber(StringBuilder &builder, int64_t number)
 {
 	std::string_view separator = _settings_game.locale.digit_group_separator;
-	if (separator.empty()) separator = _langpack.langpack->digit_group_separator;
+	if (separator.empty()) separator = _langpack.header.digit_group_separator;
 	FormatNumber(builder, number, separator);
 }
 
@@ -553,7 +521,7 @@ static void FormatGenericCurrency(StringBuilder &builder, const CurrencySpec *sp
 	/* Add prefix part, following symbol_pos specification.
 	 * Here, it can can be either 0 (prefix) or 2 (both prefix and suffix).
 	 * The only remaining value is 1 (suffix), so everything that is not 1 */
-	if (spec->symbol_pos != 1) builder += spec->prefix;
+	if (spec->symbol_pos != 1) builder += RustBytesView(spec->prefix);
 
 	StringID number_str = STR_NULL;
 
@@ -577,8 +545,8 @@ static void FormatGenericCurrency(StringBuilder &builder, const CurrencySpec *sp
 	}
 
 	std::string_view separator = _settings_game.locale.digit_group_separator_currency;
-	if (separator.empty()) separator = GetCurrency().separator;
-	if (separator.empty()) separator = _langpack.langpack->digit_group_separator_currency;
+	if (separator.empty()) separator = RustBytesView(GetCurrency().separator);
+	if (separator.empty()) separator = _langpack.header.digit_group_separator_currency;
 	FormatNumber(builder, number, separator);
 	if (number_str != STR_NULL) {
 		FormatString(builder, GetStringPtr(number_str), {});
@@ -587,7 +555,7 @@ static void FormatGenericCurrency(StringBuilder &builder, const CurrencySpec *sp
 	/* Add suffix part, following symbol_pos specification.
 	 * Here, it can can be either 1 (suffix) or 2 (both prefix and suffix).
 	 * The only remaining value is 1 (prefix), so everything that is not 0 */
-	if (spec->symbol_pos != 0) builder += spec->suffix;
+	if (spec->symbol_pos != 0) builder += RustBytesView(spec->suffix);
 
 	if (negative) {
 		builder.PutUtf8(SCC_POP_COLOUR);
@@ -1963,33 +1931,11 @@ static bool GetSpecialNameString(StringBuilder &builder, StringID string, String
 }
 
 /**
- * Check whether the header is a valid header for OpenTTD.
- * @return true iff the header is deemed valid.
- */
-bool LanguagePackHeader::IsValid() const
-{
-	return this->ident        == TO_LE32(LanguagePackHeader::IDENT) &&
-	       this->version      == TO_LE32(LANGUAGE_PACK_VERSION) &&
-	       this->plural_form  <  LANGUAGE_MAX_PLURAL &&
-	       this->text_dir     <= 1 &&
-	       this->newgrflangid < MAX_LANG &&
-	       this->num_genders  < MAX_NUM_GENDERS &&
-	       this->num_cases    < MAX_NUM_CASES &&
-	       StrValid(this->name) &&
-	       StrValid(this->own_name) &&
-	       StrValid(this->isocode) &&
-	       StrValid(this->digit_group_separator) &&
-	       StrValid(this->digit_group_separator_currency) &&
-	       StrValid(this->digit_decimal_separator);
-}
-
-/**
  * Check whether a translation is sufficiently finished to offer it to the public.
  */
 bool LanguagePackHeader::IsReasonablyFinished() const
 {
-	/* "Less than 25% missing" is "sufficiently finished". */
-	return 4 * this->missing < LANGUAGE_TOTAL_STRINGS;
+	return openttd_rust_language_is_reasonably_finished(*this) != 0;
 }
 
 /**
@@ -1999,87 +1945,25 @@ bool LanguagePackHeader::IsReasonablyFinished() const
  */
 bool ReadLanguagePack(const LanguageMetadata *lang)
 {
-	/* Current language pack */
-	size_t total_len = 0;
-	std::unique_ptr<LanguagePack, LanguagePackDeleter> lang_pack(reinterpret_cast<LanguagePack *>(ReadFileToMem(FS2OTTD(lang->file.native()), total_len, 1U << 20).release()));
-	if (!lang_pack) return false;
+	/* Rust reads and publishes the pack and opens the collator of the language. */
+	if (openttd_rust_read_language_pack(*lang) == 0) return false;
 
-	/* End of read data (+ terminating zero added in ReadFileToMem()) */
-	const char *end = (char *)lang_pack.get() + total_len + 1;
-
-	/* We need at least one byte of lang_pack->data */
-	if (end <= lang_pack->data || !lang_pack->IsValid()) {
-		return false;
-	}
-
-	std::array<uint, TEXT_TAB_END> tab_start, tab_num;
-
-	uint count = 0;
-	for (uint i = 0; i < TEXT_TAB_END; i++) {
-		uint16_t num = FROM_LE16(lang_pack->offsets[i]);
-		if (num > TAB_SIZE) return false;
-
-		tab_start[i] = count;
-		tab_num[i] = num;
-		count += num;
-	}
-
-	/* Allocate offsets */
-	std::vector<std::string_view> strings;
-
-	/* Fill offsets */
-	char *s = lang_pack->data;
-	for (uint i = 0; i < count; i++) {
-		size_t len = static_cast<uint8_t>(*s++);
-		if (s + len >= end) return false;
-
-		if (len >= 0xC0) {
-			len = ((len & 0x3F) << 8) + static_cast<uint8_t>(*s++);
-			if (s + len >= end) return false;
-		}
-		strings.emplace_back(s, len);
-		s += len;
-	}
-	assert(strings.size() == count);
-
-	_langpack.langpack = std::move(lang_pack);
-	_langpack.strings = std::move(strings);
-	_langpack.langtab_num = tab_num;
-	_langpack.langtab_start = tab_start;
-
-	_current_language = lang;
-	_current_text_dir = (TextDirection)_current_language->text_dir;
-	_config_language_file = FS2OTTD(_current_language->file.filename().native());
-	SetCurrentGrfLangID(_current_language->newgrflangid);
-	_langpack.list_separator = GetString(STR_LIST_SEPARATOR);
-	_langpack.ellipsis = GetString(STR_TRUNCATION_ELLIPSIS);
+	_config_language_file = FS2OTTD(GetLanguageFile(*_current_language).filename().native());
 
 #ifdef _WIN32
 	extern void Win32SetCurrentLocaleName(std::string iso_code);
-	Win32SetCurrentLocaleName(_current_language->isocode);
+	Win32SetCurrentLocaleName(_current_language->header.isocode);
 #endif
 
 #ifdef WITH_COCOA
 	extern void MacOSSetCurrentLocaleName(std::string_view iso_code);
-	MacOSSetCurrentLocaleName(_current_language->isocode);
+	MacOSSetCurrentLocaleName(_current_language->header.isocode);
 #endif
-
-#ifdef WITH_ICU_I18N
-	/* Create a collator instance for our current locale. */
-	UErrorCode status = U_ZERO_ERROR;
-	_current_collator.reset(icu::Collator::createInstance(icu::Locale(_current_language->isocode), status));
-	/* Sort number substrings by their numerical value. */
-	if (_current_collator) _current_collator->setAttribute(UCOL_NUMERIC_COLLATION, UCOL_ON, status);
-	/* Avoid using the collator if it is not correctly set. */
-	if (U_FAILURE(status)) {
-		_current_collator.reset();
-	}
-#endif /* WITH_ICU_I18N */
 
 	Layouter::Initialize();
 
 	/* Some lists need to be sorted again after a language change. */
-	openttd_rust_game_text_set_language(RustByteSpan(FS2OTTD(_current_language->file.stem().native())));
+	openttd_rust_game_text_reconsider_language();
 	InitializeSortedCargoSpecs();
 	SortIndustryTypes();
 	BuildIndustriesLegend();
@@ -2108,21 +1992,10 @@ bool ReadLanguagePack(const LanguageMetadata *lang)
  */
 std::optional<std::string> GetCurrentLocale(const char *param)
 {
-	auto env = GetEnv("LANGUAGE");
-	if (env.has_value()) return std::string{*env};
-
-	env = GetEnv("LC_ALL");
-	if (env.has_value()) return std::string{*env};
-
-	if (param != nullptr) {
-		env = GetEnv(param);
-		if (env.has_value()) return std::string{*env};
-	}
-
-	env = GetEnv("LANG");
-	if (env.has_value()) return std::string{*env};
-
-	return std::nullopt;
+	std::string locale;
+	auto assign = [](void *target, const uint8_t *bytes, size_t length) noexcept { static_cast<std::string *>(target)->assign(reinterpret_cast<const char *>(bytes), length); };
+	if (openttd_rust_get_current_locale(param, assign, &locale) == 0) return std::nullopt;
+	return locale;
 }
 #else
 std::optional<std::string> GetCurrentLocale(const char *param);
@@ -2135,63 +2008,7 @@ std::optional<std::string> GetCurrentLocale(const char *param);
  */
 const LanguageMetadata *GetLanguage(uint8_t newgrflangid)
 {
-	for (const LanguageMetadata &lang : _languages) {
-		if (newgrflangid == lang.newgrflangid) return &lang;
-	}
-
-	return nullptr;
-}
-
-/**
- * Reads the language file header and checks compatibility.
- * @param file the file to read
- * @param hdr  the place to write the header information to
- * @return true if and only if the language file is of a compatible version
- */
-static bool GetLanguageFileHeader(const std::string &file, LanguagePackHeader *hdr)
-{
-	auto f = FileHandle::Open(file, "rb");
-	if (!f.has_value()) return false;
-
-	size_t read = fread(hdr, sizeof(*hdr), 1, *f);
-
-	bool ret = read == 1 && hdr->IsValid();
-
-	/* Convert endianness for the windows language ID */
-	if (ret) {
-		hdr->missing = FROM_LE16(hdr->missing);
-		hdr->winlangid = FROM_LE16(hdr->winlangid);
-	}
-	return ret;
-}
-
-/**
- * Search for the languages in the given directory and add them to the #_languages list.
- * @param path the base directory to search in
- */
-static void FillLanguageList(const std::string &path)
-{
-	std::error_code error_code;
-	for (const auto &dir_entry : std::filesystem::directory_iterator(OTTD2FS(path), error_code)) {
-		if (!dir_entry.is_regular_file()) continue;
-		if (dir_entry.path().extension() != ".lng") continue;
-
-		LanguageMetadata lmd;
-		lmd.file = dir_entry.path();
-
-		/* Check whether the file is of the correct version */
-		std::string file = FS2OTTD(lmd.file.native());
-		if (!GetLanguageFileHeader(file, &lmd)) {
-			Debug(misc, 3, "{} is not a valid language file", file);
-		} else if (GetLanguage(lmd.newgrflangid) != nullptr) {
-			Debug(misc, 3, "{}'s language ID is already known", file);
-		} else {
-			_languages.push_back(std::move(lmd));
-		}
-	}
-	if (error_code) {
-		Debug(misc, 9, "Unable to open directory {}: {}", path, error_code.message());
-	}
+	return openttd_rust_get_language(newgrflangid);
 }
 
 /**
@@ -2200,46 +2017,13 @@ static void FillLanguageList(const std::string &path)
  */
 void InitializeLanguagePacks()
 {
-	for (Searchpath sp : _valid_searchpaths) {
-		FillLanguageList(FioGetDirectory(sp, LANG_DIR));
-	}
-	if (_languages.empty()) UserError("No available language packs (invalid versions?)");
-
 	/* Acquire the locale of the current system */
-	auto str_lang = GetCurrentLocale("LC_MESSAGES");
-	std::string_view lang = str_lang.has_value() ? std::string_view{*str_lang} : "en_GB";
+	auto locale = GetCurrentLocale("LC_MESSAGES");
 
-	const LanguageMetadata *chosen_language   = nullptr; ///< Matching the language in the configuration file or the current locale
-	const LanguageMetadata *language_fallback = nullptr; ///< Using pt_PT for pt_BR locale when pt_BR is not available
-	const LanguageMetadata *en_GB_fallback    = _languages.data(); ///< Fallback when no locale-matching language has been found
+	const LanguageMetadata *chosen_language = openttd_rust_choose_language(RustByteSpan(_config_language_file), locale.has_value() ? RustByteSpan(*locale) : OpenTTDByteSpan{});
+	if (chosen_language == nullptr) UserError("No available language packs (invalid versions?)");
 
-	/* Find a proper language. */
-	for (const LanguageMetadata &lng : _languages) {
-		/* We are trying to find a default language. The priority is by
-		 * configuration file, local environment and last, if nothing found,
-		 * English. */
-		if (_config_language_file == FS2OTTD(lng.file.filename().native())) {
-			chosen_language = &lng;
-			break;
-		}
-
-		std::string_view iso_code = lng.isocode;
-		if (iso_code == "en_GB") en_GB_fallback = &lng;
-
-		/* Only auto-pick finished translations */
-		if (!lng.IsReasonablyFinished()) continue;
-
-		if (iso_code.starts_with(lang.substr(0, 5))) chosen_language = &lng;
-		if (iso_code.starts_with(lang.substr(0, 2))) language_fallback = &lng;
-	}
-
-	/* We haven't found the language in the config nor the one in the locale.
-	 * Now we set it to one of the fallback languages */
-	if (chosen_language == nullptr) {
-		chosen_language = (language_fallback != nullptr) ? language_fallback : en_GB_fallback;
-	}
-
-	if (!ReadLanguagePack(chosen_language)) UserError("Can't read language pack '{}'", FS2OTTD(chosen_language->file.native()));
+	if (!ReadLanguagePack(chosen_language)) UserError("Can't read language pack '{}'", RustBytesView(chosen_language->file));
 }
 
 /**
@@ -2248,7 +2032,7 @@ void InitializeLanguagePacks()
  */
 std::string_view GetCurrentLanguageIsoCode()
 {
-	return _langpack.langpack->isocode;
+	return _langpack.header.isocode;
 }
 
 /**
@@ -2297,7 +2081,7 @@ class LanguagePackGlyphSearcher : public MissingGlyphSearcher {
 	{
 		if (this->i >= TEXT_TAB_END) return std::nullopt;
 
-		std::string_view ret = _langpack.strings[_langpack.langtab_start[this->i] + this->j];
+		std::string_view ret = RustByteSpanView(_langpack.strings[_langpack.langtab_start[this->i] + this->j]);
 
 		this->j++;
 		while (this->i < TEXT_TAB_END && this->j >= _langpack.langtab_num[this->i]) {
@@ -2354,7 +2138,7 @@ void CheckForMissingGlyphs(MissingGlyphSearcher *searcher)
 		_fcsettings.mono.os_handle = nullptr;
 		_fcsettings.medium.os_handle = nullptr;
 
-		bad_font = !FontProviderManager::FindFallbackFont(&_fcsettings, _langpack.langpack->isocode, searcher);
+		bad_font = !FontProviderManager::FindFallbackFont(&_fcsettings, _langpack.header.isocode, searcher);
 
 		_fcsettings = std::move(backup);
 

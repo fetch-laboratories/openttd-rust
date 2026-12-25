@@ -500,7 +500,6 @@ add_files(
     string_base.h
     string_func.h
     string_type.h
-    stringfilter.cpp
     stringfilter_type.h
     strings.cpp
     strings_func.h

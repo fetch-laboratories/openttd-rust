@@ -80,11 +80,11 @@ No reviewer has read the last corrections of the plans below: name them to the P
 
 Planned and reviewed, waiting on a port that is open:
 1. **#1400 PR 1** (timers, cache check, high scores, CPU test; about 3,300; two implementers can write it), once #1437 PR 2 has merged. No reviewer has read its last corrections.
-2. **#1320** (sound, mixer, sound loaders; about 4,650, with room for one partner), once #1394 PR 2 and #1396 PR 1 have merged. It changes two workflow files and an action, so root reviews and requests its [bootstrap Full](root-workflow.md#ci-administration) before it queues.
-3. **#1394 PR 3** (file lists, script checksum, `3rdparty/md5`; about 3,550), once #1394 PR 2 and #1396 PR 1 have merged. #1399 PR 2 waits for it.
+2. **#1320** (sound, mixer, sound loaders; about 4,650, with room for one partner), once #1394 PR 2 is queued. It changes two workflow files and an action, so root reviews and requests its [bootstrap Full](root-workflow.md#ci-administration) before it queues.
+3. **#1394 PR 3** (file lists, script checksum, `3rdparty/md5`; about 3,550), once #1394 PR 2 is queued. #1399 PR 2 waits for it.
 4. **#1321 PR 1b** (client settings; about 2,400), once PR 1a has merged.
 
-To plan next: **#1402** (font caches, text layout) once #1401 or #1396 PR 1 has merged.
+Being planned: **#1402** (font caches, text layout), behind #1401.
 
 Behind them, as [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393)'s table says: #1401 (sprites), #1402 (fonts), #1403 (drawing primitives), #1404 (viewport), #1405 (screenshots), #1406 (save codec), #1320 and #1321.
 
@@ -122,8 +122,7 @@ An agent holds each; the PR's status comment has its state. The stocktake's prof
 | --- | --- |
 | #1437 PR 2 (last pool services, `_current_company`) | Nothing; phase 2's last port |
 | #1401 (sprite cache, sprite files, palettes) | #1394 PR 2, on which it finishes; it heads the drawing chain (#1402, #1403, #1404, #1405) |
-| #1396 PR 1 (string formatting) | Root's bootstrap Full before it queues, for its two workflow files; it leads to #1402 |
-| #1396 PR 2 (formatter, currencies, collation) | PR 1, on whose reviewed head it starts |
+| #1396 PR 2 (formatter, currencies, collation) | Nothing |
 | #1394 PR 2 (base media, music, NewGRF scan) | Nothing; frees #1320 |
 | #1321 PR 1a (game settings) | Merges after the ports above, which it overlaps. It heads the settings chain (#1321, #1406, #1400 PR 2); #1400 PR 2 also converts the four large service tables, the shared one under #1487 |
 

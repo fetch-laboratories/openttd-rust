@@ -56,7 +56,6 @@ struct OpenTTDWaterGroundServices;
 enum RoadTramType : bool;
 struct OpenTTDTypeAvailabilityServices;
 struct CargoSpec;
-struct LanguageMetadata;
 struct OpenTTDPbsServices;
 struct OpenTTDMovementServices;
 struct GRFFile;
@@ -87,18 +86,7 @@ struct OpenTTDSharedServices {
 	const RustPoolDescriptor *const *station_pool = nullptr; ///< &_station_pool.descriptor.
 	const RustPoolDescriptor *const *vehicle_pool = nullptr; ///< &_vehicle_pool.descriptor.
 	/* NewGRF files and callbacks. */
-	void (*currency_spec_code_clear)(size_t) noexcept OPENTTD_SERVICE_DEFAULT(currency_spec_code_clear);
-	void (*currency_spec_set_name)(size_t, StringID) noexcept OPENTTD_SERVICE_DEFAULT(currency_spec_set_name);
-	void (*currency_spec_set_prefix)(size_t, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(currency_spec_set_prefix);
-	void (*currency_spec_set_rate)(size_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(currency_spec_set_rate);
-	void (*currency_spec_set_separator)(size_t, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(currency_spec_set_separator);
-	void (*currency_spec_set_suffix)(size_t, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(currency_spec_set_suffix);
-	void (*currency_spec_set_symbol_pos)(size_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(currency_spec_set_symbol_pos);
-	void (*currency_spec_set_to_euro)(size_t, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(currency_spec_set_to_euro);
 	void (*get_error_message_from_location_callback_result)(OpenTTDCommandCost *, uint16_t, const int32_t *, size_t, const GRFFile *, StringID) noexcept OPENTTD_SERVICE_DEFAULT(get_error_message_from_location_callback_result);
-	const LanguageMetadata *(*get_language)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(get_language);
-	uint8_t (*language_metadata_get_case_index)(const LanguageMetadata *, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(language_metadata_get_case_index);
-	uint8_t (*language_metadata_get_gender_index)(const LanguageMetadata *, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(language_metadata_get_gender_index);
 	void (*sort_cargo_specs)(const CargoSpec **, size_t) noexcept OPENTTD_SERVICE_DEFAULT(sort_cargo_specs); ///< std::sort with CargoSpecClassSorter; growth record: retires with the strings' owner (phase 4).
 	void (*sound_data_assign)(SoundEntry *, const SoundEntry *) noexcept OPENTTD_SERVICE_DEFAULT(sound_data_assign);
 	void (*sound_entries_construct)(SoundEntry *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(sound_entries_construct);

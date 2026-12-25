@@ -1,7 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 /** @file newgrf_loading_services.inc Typed native loading services. */
 #include "newgrf_loading_table.h"
-#include "newgrf_text_table.h"
 #include "../newgrf/newgrf_internal.h"
 #include "clock_ffi.h"
 #include "engine_ffi.h"
@@ -36,7 +35,6 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 		.industry = &GetIndustryDefinitionServices(),
 		.objects = &GetRustObjectServices(),
 		.stations = &GetStationDefinitionServices(),
-		.text = &GetRustGrfTextServices(),
 		.types = &GetRustTypeRegistryServices(),
 
 		.dup_sprite = [](SpriteID old_spr, SpriteID new_spr) noexcept { DupSprite(old_spr, new_spr); },
@@ -61,17 +59,15 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 		.add_badge_classes_to_configuration = []() noexcept { AddBadgeClassesToConfiguration(); },
 		.industry_legend = []() noexcept { BuildIndustriesLegend(); },
 		.linkstats_legend = []() noexcept { BuildLinkStatsLegend(); },
-		.reset_currencies = []() noexcept { ResetCurrencies(); },
 		.snd_copy_to_pool = []() noexcept { SndCopyToPool(); },
 		.sort_industries = []() noexcept { SortIndustryTypes(); },
 	};
 	return services;
 }
 #include "abi-visit-OpenTTDGrfLoadingServices.hpp"
-#include "abi-visit-OpenTTDGrfTextServices.hpp"
 #include "abi-visit-OpenTTDTypeRegistryServices.hpp"
 bool CheckAbi_grf_loading()
 {
 	const auto &s = GetRustGrfLoadingServices();
-	return AbiServicesComplete(s) && AbiServicesComplete(*s.text) && AbiServicesComplete(*s.types);
+	return AbiServicesComplete(s) && AbiServicesComplete(*s.types);
 }

@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file services_process.cpp Process-lifetime encoded-string, news, script-event, script-object, window and framerate tables bound once for Rust. */
+/** @file services_process.cpp Process-lifetime encoded-string, news, script-event, script-object, text-collation, window and framerate tables bound once for Rust. */
 #include "../stdafx.h"
 #include "encoded_adapter.hpp"
 #include "framerate_ffi.h"
@@ -14,6 +14,8 @@
 #include "script_object_table.h"
 #include "service_table_check.hpp"
 #include "session_ffi.h"
+#include "string_services.h"
+#include "string_table.h"
 #include "window_ffi.h"
 #include "../console_func.h"
 #include "../console_type.h"
@@ -36,6 +38,12 @@
 #include "../widgets/vehicle_widget.h"
 #include "../window_func.h"
 #include "../window_type.h"
+#ifdef _WIN32
+#	include "../os/windows/win32.h"
+#endif
+#ifdef WITH_COCOA
+#	include "../os/macosx/string_osx.h"
+#endif
 #include "../safeguards.h"
 
 /** An EncodedString that Rust encoded with GetEncodedStringWithArgs's encoding. */
@@ -201,6 +209,29 @@ static const OpenTTDScriptObjectServices _rust_script_object_services{
 [[maybe_unused]] static const bool _rust_script_object_bound = (openttd_rust_script_object_bind(&_rust_script_object_services), true);
 #include "abi-visit-OpenTTDScriptObjectServices.hpp"
 
+static const OpenTTDStringServices _rust_string_services{
+	.os_string_compare = []([[maybe_unused]] OpenTTDByteSpan s1, [[maybe_unused]] OpenTTDByteSpan s2) noexcept -> int32_t {
+#if defined(_WIN32)
+		return OTTDStringCompare(RustByteSpanView(s1), RustByteSpanView(s2));
+#elif defined(WITH_COCOA)
+		return MacOSStringCompare(RustByteSpanView(s1), RustByteSpanView(s2));
+#else
+		return 0;
+#endif
+	},
+	.os_string_contains = []([[maybe_unused]] OpenTTDByteSpan str, [[maybe_unused]] OpenTTDByteSpan value, [[maybe_unused]] bool case_insensitive) noexcept -> int32_t {
+#if defined(_WIN32)
+		return Win32StringContains(RustByteSpanView(str), RustByteSpanView(value), case_insensitive);
+#elif defined(WITH_COCOA)
+		return MacOSStringContains(RustByteSpanView(str), RustByteSpanView(value), case_insensitive);
+#else
+		return -1;
+#endif
+	},
+};
+[[maybe_unused]] static const bool _rust_string_bound = (openttd_rust_string_bind(&_rust_string_services), true);
+#include "abi-visit-OpenTTDStringServices.hpp"
+
 static_assert(WC_GOAL_QUESTION == 13 && WC_TOWN_AUTHORITY == 22 && WC_VEHICLE_DETAILS == 23 && WC_VEHICLE_REFIT == 24 && WC_VEHICLE_ORDERS == 25 && WC_VEHICLE_TIMETABLE == 27);
 static_assert(WC_COMPANY_COLOUR == 28 && WC_SELECT_STATION == 30 && WC_TOWN_DIRECTORY == 32 && WC_SIGN_LIST == 36 && WC_GOALS_LIST == 38 && WC_STORY_BOOK == 39);
 static_assert(WC_STATION_LIST == 40 && WC_TRAINS_LIST == 41 && WC_ROADVEH_LIST == 42 && WC_SHIPS_LIST == 43 && WC_AIRCRAFT_LIST == 44 && WC_TOWN_VIEW == 45);
@@ -246,4 +277,4 @@ const OpenTTDFramerateServices &GetRustFramerateServices() noexcept { return _ru
 [[maybe_unused]] static const bool _rust_framerate_bound = (openttd_rust_framerate_bind(&_rust_framerate_services), true);
 #include "abi-visit-OpenTTDFramerateServices.hpp"
 /** The tables bound once for the process. */
-bool CheckAbi_process() { return AbiServicesComplete(_rust_framerate_services) && AbiServicesComplete(_rust_news_services) && AbiServicesComplete(_rust_script_event_services) && AbiServicesComplete(_rust_script_object_services) && AbiServicesComplete(_rust_window_services); }
+bool CheckAbi_process() { return AbiServicesComplete(_rust_framerate_services) && AbiServicesComplete(_rust_news_services) && AbiServicesComplete(_rust_script_event_services) && AbiServicesComplete(_rust_script_object_services) && AbiServicesComplete(_rust_string_services) && AbiServicesComplete(_rust_window_services); }

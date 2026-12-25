@@ -85,20 +85,6 @@ inline char32_t Utf16DecodeSurrogate(uint lead, uint trail)
 }
 
 /**
- * Decode an UTF-16 character.
- * @param c Pointer to one or two UTF-16 code points.
- * @return Decoded Unicode character.
- */
-inline char32_t Utf16DecodeChar(const uint16_t *c)
-{
-	if (Utf16IsLeadSurrogate(c[0])) {
-		return Utf16DecodeSurrogate(c[0], c[1]);
-	} else {
-		return *c;
-	}
-}
-
-/**
  * Is the given character a text direction character.
  * @param c The character to test.
  * @return true iff the character is used to influence

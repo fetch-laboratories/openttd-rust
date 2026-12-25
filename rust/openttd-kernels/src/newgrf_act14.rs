@@ -17,7 +17,7 @@ use crate::newgrf_config::{
     GRFConfig, GRFPalette, GRFParameterInfo, GRFParameterType, GRFParameterValueName,
     OptionalGRFParameterInfo,
 };
-use crate::newgrf_loading::{Services, cur_grfconfig};
+use crate::newgrf_loading::cur_grfconfig;
 use crate::newgrf_text::{add_grf_text_to_wrapper, add_translated_grf_text_to_list};
 use crate::newgrf_text_type::{GRFTextList, GRFTextWrapper};
 use std::ptr;
@@ -28,9 +28,9 @@ type Handled = Result<bool, OTTDByteReaderSignal>;
 /// `DataHandler`: type of callback function for binary nodes.
 type DataHandler = fn(usize, &mut ByteReader) -> Handled;
 /// `TextHandler`: type of callback function for text nodes.
-type TextHandler = fn(&Services, u8, &[u8]) -> bool;
+type TextHandler = fn(u8, &[u8]) -> bool;
 /// `BranchHandler`: type of callback function for branch nodes.
-type BranchHandler = fn(&Services, &mut ByteReader) -> Handled;
+type BranchHandler = fn(&mut ByteReader) -> Handled;
 
 /// The handler of an [`AllowedSubtags`] node, the original's `std::variant`.
 #[derive(Clone, Copy)]
@@ -94,7 +94,6 @@ fn cur_grfid() -> u32 {
 /// of the config's three texts.
 #[expect(unsafe_code, reason = "the scanned config (the module's contract)")]
 fn add_config_text(
-    s: &Services,
     field: fn(*mut GRFConfig) -> *mut GRFTextWrapper,
     langid: u8,
     allow_newlines: bool,
@@ -103,7 +102,7 @@ fn add_config_text(
     let config = cur_grfconfig();
     // SAFETY: The module's contract.
     let grfid = unsafe { (*config).ident.grfid };
-    add_grf_text_to_wrapper(s.text(), field(config), langid, grfid, allow_newlines, str);
+    add_grf_text_to_wrapper(field(config), langid, grfid, allow_newlines, str);
 }
 
 /// The address of a live config's `name`.
@@ -126,20 +125,20 @@ fn url_of(config: *mut GRFConfig) -> *mut GRFTextWrapper {
 }
 
 /// Callback function for 'INFO'->'NAME' to add a translation to the newgrf name.
-fn change_grf_name(s: &Services, langid: u8, str: &[u8]) -> bool {
-    add_config_text(s, name_of, langid, false, str);
+fn change_grf_name(langid: u8, str: &[u8]) -> bool {
+    add_config_text(name_of, langid, false, str);
     true
 }
 
 /// Callback function for 'INFO'->'DESC' to add a translation to the newgrf description.
-fn change_grf_description(s: &Services, langid: u8, str: &[u8]) -> bool {
-    add_config_text(s, info_of, langid, true, str);
+fn change_grf_description(langid: u8, str: &[u8]) -> bool {
+    add_config_text(info_of, langid, true, str);
     true
 }
 
 /// Callback function for 'INFO'->'URL_' to set the newgrf url.
-fn change_grf_url(s: &Services, langid: u8, str: &[u8]) -> bool {
-    add_config_text(s, url_of, langid, false, str);
+fn change_grf_url(langid: u8, str: &[u8]) -> bool {
+    add_config_text(url_of, langid, false, str);
     true
 }
 
@@ -299,7 +298,7 @@ fn change_grf_min_version(len: usize, buf: &mut ByteReader) -> Handled {
 /// `AddGRFTextToList(_cur_parameter->FIELD, langid, grfid, allow_newlines, str)` for the
 /// parameter's name or description.
 #[expect(unsafe_code, reason = "the current parameter (the module's contract)")]
-fn add_parameter_text(s: &Services, desc: bool, langid: u8, str: &[u8]) {
+fn add_parameter_text(desc: bool, langid: u8, str: &[u8]) {
     let grfid = cur_grfid();
     let parameter = cur_parameter();
     // SAFETY: The module's contract: the address only.
@@ -310,19 +309,19 @@ fn add_parameter_text(s: &Services, desc: bool, langid: u8, str: &[u8]) {
             &raw mut (*parameter).name
         }
     };
-    add_translated_grf_text_to_list(s.text(), list, langid, grfid, desc, str);
+    add_translated_grf_text_to_list(list, langid, grfid, desc, str);
 }
 
 /// Callback function for 'INFO'->'PARAM'->`param_num`->'NAME' to set the name of a parameter.
-fn change_grf_param_name(s: &Services, langid: u8, str: &[u8]) -> bool {
-    add_parameter_text(s, false, langid, str);
+fn change_grf_param_name(langid: u8, str: &[u8]) -> bool {
+    add_parameter_text(false, langid, str);
     true
 }
 
 /// Callback function for 'INFO'->'PARAM'->`param_num`->'DESC' to set the description of a
 /// parameter.
-fn change_grf_param_description(s: &Services, langid: u8, str: &[u8]) -> bool {
-    add_parameter_text(s, true, langid, str);
+fn change_grf_param_description(langid: u8, str: &[u8]) -> bool {
+    add_parameter_text(true, langid, str);
     true
 }
 
@@ -457,7 +456,7 @@ fn change_grf_param_default(len: usize, buf: &mut ByteReader) -> Handled {
 /// values (type uint/enum) or the names of some bits (type bitmask). In both cases the format is
 /// the same: each subnode should be a text node with the value/bit number as id.
 #[expect(unsafe_code, reason = "the current parameter (the module's contract)")]
-fn change_grf_param_value_names(s: &Services, buf: &mut ByteReader) -> Handled {
+fn change_grf_param_value_names(buf: &mut ByteReader) -> Handled {
     let mut r#type = buf.read_byte()?;
     while r#type != 0 {
         let id = buf.read_dword()?;
@@ -494,7 +493,7 @@ fn change_grf_param_value_names(s: &Services, buf: &mut ByteReader) -> Handled {
             }
             &raw mut (*value_names.as_mut_ptr().add(it)).second
         };
-        add_translated_grf_text_to_list(s.text(), list, langid, cur_grfid(), false, name_string);
+        add_translated_grf_text_to_list(list, langid, cur_grfid(), false, name_string);
 
         r#type = buf.read_byte()?;
     }
@@ -545,7 +544,7 @@ static TAGS_PARAMETERS: [AllowedSubtags; 7] = [
     clippy::cast_possible_truncation,
     reason = "GRFParameterInfo(uint nr)'s uint8_t param_nr(nr) (newgrf_config.h)"
 )]
-fn handle_parameter_info(s: &Services, buf: &mut ByteReader) -> Handled {
+fn handle_parameter_info(buf: &mut ByteReader) -> Handled {
     let mut r#type = buf.read_byte()?;
     while r#type != 0 {
         let id = buf.read_dword()?;
@@ -582,7 +581,7 @@ fn handle_parameter_info(s: &Services, buf: &mut ByteReader) -> Handled {
         // SAFETY: The module's static, written under the game-state mutex.
         unsafe { *CUR_PARAMETER.get() = cur };
         // Read all parameter-data and process each node.
-        if !handle_nodes(s, buf, &TAGS_PARAMETERS)? {
+        if !handle_nodes(buf, &TAGS_PARAMETERS)? {
             return Ok(false);
         }
         r#type = buf.read_byte()?;
@@ -670,13 +669,7 @@ fn skip_unknown_info(buf: &mut ByteReader, r#type: u8) -> Handled {
 
 /// `HandleNode`: handle the node of `type` and `id` of an Action14 with its allowed `subtags`.
 /// Returns whether all tags could be handled.
-fn handle_node(
-    s: &Services,
-    r#type: u8,
-    id: u32,
-    buf: &mut ByteReader,
-    subtags: &[AllowedSubtags],
-) -> Handled {
+fn handle_node(r#type: u8, id: u32, buf: &mut ByteReader, subtags: &[AllowedSubtags]) -> Handled {
     for tag in subtags {
         // Visitor to get a subtag handler's type.
         if tag.id != id.swap_bytes() || tag.handler.type_letter() != r#type {
@@ -693,10 +686,10 @@ fn handle_node(
             }
             Handler::Text(handler) => {
                 let langid = buf.read_byte()?;
-                Ok(handler(s, langid, buf.read_string_bytes()))
+                Ok(handler(langid, buf.read_string_bytes()))
             }
-            Handler::Branch(handler) => handler(s, buf),
-            Handler::Span(subtags) => handle_nodes(s, buf, subtags),
+            Handler::Branch(handler) => handler(buf),
+            Handler::Span(subtags) => handle_nodes(buf, subtags),
         };
     }
 
@@ -711,11 +704,11 @@ fn handle_node(
 
 /// `HandleNodes`: handle the contents of a 'C' choice of an Action14 with its `subtags`.
 /// Returns whether the nodes could all be handled.
-fn handle_nodes(s: &Services, buf: &mut ByteReader, subtags: &[AllowedSubtags]) -> Handled {
+fn handle_nodes(buf: &mut ByteReader, subtags: &[AllowedSubtags]) -> Handled {
     let mut r#type = buf.read_byte()?;
     while r#type != 0 {
         let id = buf.read_dword()?;
-        if !handle_node(s, r#type, id, buf, subtags)? {
+        if !handle_node(r#type, id, buf, subtags)? {
             return Ok(false);
         }
         r#type = buf.read_byte()?;
@@ -724,11 +717,8 @@ fn handle_nodes(s: &Services, buf: &mut ByteReader, subtags: &[AllowedSubtags]) 
 }
 
 /// `StaticGRFInfo`: handle Action 0x14.
-pub(crate) fn static_grf_info(
-    s: &Services,
-    buf: &mut ByteReader,
-) -> Result<(), OTTDByteReaderSignal> {
+pub(crate) fn static_grf_info(buf: &mut ByteReader) -> Result<(), OTTDByteReaderSignal> {
     // <14> <type> <id> <text/data...>
-    handle_nodes(s, buf, &TAGS_ROOT)?;
+    handle_nodes(buf, &TAGS_ROOT)?;
     Ok(())
 }

@@ -91,7 +91,7 @@ inline int64_t PackVelocity(uint speed, VehicleType type)
 uint64_t GetParamMaxValue(uint64_t max_value, uint min_count = 0, FontSize size = FS_NORMAL);
 uint64_t GetParamMaxDigits(uint count, FontSize size = FS_NORMAL);
 
-extern TextDirection _current_text_dir; ///< Text direction of the currently selected language
+extern "C" TextDirection _current_text_dir; ///< Text direction of the currently selected language, which Rust owns.
 
 void InitializeLanguagePacks();
 std::string_view GetCurrentLanguageIsoCode();

@@ -129,9 +129,10 @@ def clippy_command(*options: str, targets: str = "--all-targets") -> list[str]:
         "--workspace",
         targets,
         "--locked",
-        # Native-test callers compile only with this feature (#807, #891).
+        # Native-test callers (#807, #891) and the ICU calls compile only with these
+        # features. Clippy links nothing, so it needs no ICU.
         "--features",
-        "openttd-kernels/native-test-support",
+        "openttd-kernels/native-test-support,openttd-kernels/icu-i18n",
         *options,
         "--",
         "-D",
