@@ -180,6 +180,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "openttd-gui-input"
+version = "0.1.0"
+
+[[package]]
 name = "openttd-kernels"
 version = "0.1.0"
 dependencies = [

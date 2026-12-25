@@ -33,6 +33,7 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         fleet,
         gamelog,
         generated,
+        gui,
         industries,
         ini_files,
         landscape,
@@ -114,6 +115,7 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         orders,
         vehicles,
         drawing,
+        gui,
     )
 
 
@@ -129,7 +131,7 @@ def probe_modules() -> list[ModuleType]:
     return [module for module in scenario_modules() if hasattr(module, "probes")]
 
 
-Hook = Literal["install", "prepare", "game_args", "game_environment", "check"]
+Hook = Literal["install", "prepare", "game_args", "game_environment", "check", "failed"]
 
 # Hooks that also act on other families' scenarios. Each runs for every
 # scenario and gates on the scenario's own keys; every other hook runs only for
