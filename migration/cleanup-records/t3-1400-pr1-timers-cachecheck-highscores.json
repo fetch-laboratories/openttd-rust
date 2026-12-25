@@ -1,0 +1,27 @@
+[
+  {
+    "kind": "growth",
+    "added": {
+      "abi-record-highscore.h": 6,
+      "abi-table-company_services.h": 37
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "The handwritten C++ declaration of the company table, which the generated one replaces; for a highscore, three exports that each return one member.",
+    "reason": "The generated declaration of the company service table, which loses two slots here and which service_table! then writes as the code standards ask, and the view of one highscore row for HighScoreWindow.",
+    "retirement_condition": "The table when the last C++ callback it holds is Rust; the row view with the highscore window.",
+    "retiring_owner": "#1448 (C++ windows); #730 (the table's network callbacks); #1321 (its settings callbacks)"
+  },
+  {
+    "kind": "growth",
+    "added": {
+      "tools/simulation/clock-fixture.hpp": 1,
+      "tools/simulation/house-resolver-console.inc": 1,
+      "tools/simulation/session-fixture.hpp": 4
+    },
+    "counter": "tools_cpp",
+    "existing_alternatives": "The check_caches and tick_timer slots, which the fixtures used as hooks and which no longer exist; for the console, keeping Station::RecomputeCatchmentForAll in src/ for its one fixture caller.",
+    "reason": "The fixtures start their empty animation queue before the state loop, and offset and restore the tick counter that the Rust tick clock now advances. The console calls the catchment export directly in the candidate.",
+    "retirement_condition": "When the C++ consoles and ABI probes that enter the session loop retire.",
+    "retiring_owner": "#736"
+  }
+]
