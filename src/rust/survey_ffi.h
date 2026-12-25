@@ -14,6 +14,7 @@ void OPENTTD_RUST_CALL openttd_rust_survey_game_script(OpenTTDRustJson *survey);
 void OPENTTD_RUST_CALL openttd_rust_survey_gamelog(OpenTTDRustJson *survey);
 void OPENTTD_RUST_CALL openttd_rust_survey_grfs(OpenTTDRustJson *survey);
 void OPENTTD_RUST_CALL openttd_rust_survey_memory_to_text(OpenTTDRustJson *survey, uint64_t memory);
+void OPENTTD_RUST_CALL openttd_rust_survey_plugins(OpenTTDRustJson *survey);
 void OPENTTD_RUST_CALL openttd_rust_survey_timers(OpenTTDRustJson *survey, const OpenTTDClockServices *services);
 }
 #endif /* RUST_SURVEY_FFI_H */

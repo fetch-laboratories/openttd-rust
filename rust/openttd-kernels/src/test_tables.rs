@@ -580,35 +580,6 @@ pub(crate) const PACKET: crate::packet::Services = crate::packet::Services {
     stream: unreachable1,
 };
 
-/// `crate::network_client::Services` with every callback unreachable.
-pub(crate) const NETWORK_CLIENT: crate::network_client::Services =
-    crate::network_client::Services {
-        auth: unreachable1,
-        auth_create: unreachable1,
-        check_grf: unreachable2,
-        client_name: unreachable0,
-        delete_info: unreachable1,
-        emergency_save: unreachable0,
-        enable_encryption: unreachable3,
-        enter_multiplayer: unreachable0,
-        join_bytes: ptr::null_mut(),
-        join_bytes_total: ptr::null_mut(),
-        join_company: ptr::null(),
-        join_status: ptr::null_mut(),
-        join_waiting: ptr::null_mut(),
-        map_append_data: unreachable2,
-        map_create: unreachable1,
-        map_exists: unreachable1,
-        map_load_prepare: unreachable2,
-        map_release: unreachable1,
-        own_client_id: ptr::null_mut(),
-        reconnect: ptr::null_mut(),
-        revision: unreachable0,
-        show_client_list: unreachable0,
-        show_join_window: unreachable0,
-        wait_for_quit_packets: unreachable0,
-    };
-
 /// `crate::network_connection::Services` with every callback unreachable.
 pub(crate) const NETWORK_CONNECTION: crate::network_connection::Services =
     crate::network_connection::Services {
@@ -791,7 +762,7 @@ pub(crate) const NETWORK_FRAME: crate::network_frame::Services = crate::network_
     admins_receive: unreachable1,
     admins_send: unreachable1,
     auth_owner: unreachable1,
-    client: &NETWORK_CLIENT,
+    client: &crate::network_client::Services::TEST_TABLE,
     client_game: unreachable0,
     command: &NETWORK_COMMAND,
     connection: &NETWORK_CONNECTION,
@@ -869,7 +840,6 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     get_save_load_error_message: unreachable2,
     get_save_load_error_type: unreachable2,
     has_gui: unreachable0,
-    joining_social: unreachable0,
     leave_survey: unreachable0,
     load_arguments: unreachable1,
     load_config: unreachable0,
@@ -892,8 +862,6 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     scripts_enabled: unreachable0,
     set_company_settings: unreachable1,
     set_sound_ini_set: unreachable0,
-    social_callbacks: unreachable0,
-    social_mode: unreachable1,
     sound: unreachable0,
     sprite_lru: unreachable0,
     vehicle_calendar_tables: unreachable0,
@@ -1167,18 +1135,6 @@ pub(crate) const TYPE_AVAILABILITY: crate::type_availability::Services =
         road_powered_roadtypes: unreachable1,
         shared: ptr::null(),
     };
-
-/// `crate::subsidy::Services` with every callback unreachable.
-pub(crate) const SUBSIDY: crate::subsidy::Services = crate::subsidy::Services {
-    shared: ptr::null(),
-    town: ptr::null(),
-    industry: ptr::null(),
-    duration: unreachable0,
-    multiplier: unreachable0,
-    manual_pax: unreachable0,
-    any_manual: unreachable0,
-    dirty: unreachable0,
-};
 
 // The crate compiles this module only for tests; the attribute marks the state as test-only.
 #[cfg(test)]

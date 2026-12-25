@@ -47,9 +47,9 @@
 #include "strings_internal.h"
 #include "rust/encoded_adapter.hpp"
 
-#include "rust/fileio_ffi.h"
 #include "rust/language_ffi.h"
 #include "rust/owned_bytes.h"
+#include "rust/string_services.h"
 #include "safeguards.h"
 
 std::string _config_language_file;                ///< The file (name) stored in the configuration.
@@ -222,7 +222,7 @@ std::string_view GetStringPtr(StringID string)
 		case TEXT_TAB_NEWGRF_START: return GetGRFStringPtr(GetStringIndex(string));
 		default: {
 			const size_t offset = _langpack.langtab_start[GetStringTab(string)] + GetStringIndex(string).base();
-			if (offset < _langpack.strings.size()) return RustBytesView(_langpack.strings[offset]);
+			if (offset < _langpack.strings.size()) return RustByteSpanView(_langpack.strings[offset]);
 			return "(undefined string)";
 		}
 	}
@@ -2008,7 +2008,7 @@ void InitializeLanguagePacks()
 	/* Acquire the locale of the current system */
 	auto locale = GetCurrentLocale("LC_MESSAGES");
 
-	const LanguageMetadata *chosen_language = openttd_rust_choose_language(FileSpan(_config_language_file), locale.has_value() ? FileSpan(*locale) : OpenTTDByteSpan{});
+	const LanguageMetadata *chosen_language = openttd_rust_choose_language(RustByteSpan(_config_language_file), locale.has_value() ? RustByteSpan(*locale) : OpenTTDByteSpan{});
 	if (chosen_language == nullptr) UserError("No available language packs (invalid versions?)");
 
 	if (!ReadLanguagePack(chosen_language)) UserError("Can't read language pack '{}'", RustBytesView(chosen_language->file));
@@ -2069,7 +2069,7 @@ class LanguagePackGlyphSearcher : public MissingGlyphSearcher {
 	{
 		if (this->i >= TEXT_TAB_END) return std::nullopt;
 
-		std::string_view ret = RustBytesView(_langpack.strings[_langpack.langtab_start[this->i] + this->j]);
+		std::string_view ret = RustByteSpanView(_langpack.strings[_langpack.langtab_start[this->i] + this->j]);
 
 		this->j++;
 		while (this->i < TEXT_TAB_END && this->j >= _langpack.langtab_num[this->i]) {

@@ -190,12 +190,10 @@ fn install_tables(shared: &'static crate::services::Services) -> &'static Servic
         shared,
         ..tables::INDUSTRY_RESOLVER
     });
-    let mut global = crate::newgrf::TEST_TABLE;
-    global.shared = shared;
     GROUPS.set(leak(
         newgrf_spritegroup::native_table(answer)
             .with_industry(resolver)
-            .with_global(leak(global)),
+            .with_shared(shared),
     ));
     leak(Services {
         resolver,

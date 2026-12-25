@@ -942,8 +942,7 @@ mod startup_tests {
     use crate::news_func::testing::Effect;
     use crate::test_tables::{
         COMMAND_COSTS, COMMAND_POST, COMPANY, COMPANY_IDENTITY, ENGINE, FINANCE, MOVEMENT,
-        NETWORK_CLIENT, NETWORK_COMMAND, NETWORK_FRAME, NETWORK_TCP, OBJECTIVES, SHARED,
-        TYPE_AVAILABILITY,
+        NETWORK_COMMAND, NETWORK_FRAME, NETWORK_TCP, OBJECTIVES, SHARED, TYPE_AVAILABILITY,
     };
     use std::cell::{Cell, RefCell};
 
@@ -1293,7 +1292,7 @@ mod startup_tests {
             }),
             client: leak(crate::network_client::Services {
                 own_client_id: OWN_CLIENT.with(Cell::as_ptr),
-                ..NETWORK_CLIENT
+                ..crate::network_client::Services::TEST_TABLE
             }),
             ..NETWORK_FRAME
         }));

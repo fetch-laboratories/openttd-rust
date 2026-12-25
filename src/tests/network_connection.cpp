@@ -8,6 +8,7 @@
 #include "../network/network_crypto_internal.h"
 #include "../string_func.h"
 #include "../rust/network_client_ffi.h"
+#include "abi-table-network_client.h"
 #include "../rust/network_dispatch_ffi.h"
 #include "../rust/network_tcp_ffi.h"
 #include "../rust/network_connection_table.h"
@@ -61,7 +62,7 @@ TEST_CASE("Network map load - recorded exception stops cleanup and reaches nativ
 	client.map_exists = [](void *) noexcept { return true; };
 	uint8_t join_status = 0;
 	client.join_status = &join_status;
-	client.map_load_prepare = [](void *, OpenTTDSessionLoad *) noexcept {};
+	client.map_load_prepare = [](void *, void *) noexcept {};
 	auto session = GetRustSessionServices();
 	session.load = [](OpenTTDSessionFrame *frame, OpenTTDSessionLoad *) noexcept {
 		SessionException(frame, [] { throw 574; });

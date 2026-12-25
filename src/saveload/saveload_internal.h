@@ -18,18 +18,10 @@
 #include "abi-record-misc_sl.h"
 
 extern "C" OpenTTDSavedScrollPosition *openttd_rust_saved_scrollpos();
-extern "C" uint8_t *openttd_rust_age_cargo_skip_counter();
 extern "C" void openttd_rust_reset_old_waypoints();
 
 /** Initialize the old names table memory. */
 inline void InitializeOldNames() { openttd_rust_old_names_initialize(); }
-
-/**
- * Remap a string ID from the old format to the new format
- * @param s StringID that requires remapping
- * @return translated ID
- */
-inline StringID RemapOldStringID(StringID s) { return openttd_rust_old_string_remap(s); }
 
 std::span<const OpenTTDSaveLoadChunk> ChunkHandlers();
 
@@ -41,9 +33,6 @@ void ResetViewportAfterLoadGame();
 #define _saved_scrollpos_x (openttd_rust_saved_scrollpos()->x)
 #define _saved_scrollpos_y (openttd_rust_saved_scrollpos()->y)
 #define _saved_scrollpos_zoom (openttd_rust_saved_scrollpos()->zoom)
-
-/** Skip aging of cargo? Used before savegame version 162. Rust stores it (saveload/misc_sl.rs). */
-#define _age_cargo_skip_counter (*openttd_rust_age_cargo_skip_counter())
 
 extern SavegameType _savegame_type;
 

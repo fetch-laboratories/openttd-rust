@@ -31,8 +31,6 @@
 #include "base_media_sounds.h"
 #include "blitter/factory.hpp"
 
-#include "social_integration.h"
-
 #include "rust/clock_ffi.h"
 #include "rust/survey_ffi.h"
 
@@ -74,21 +72,6 @@
 #endif
 
 #include "safeguards.h"
-
-/** The text of each SocialIntegrationPlugin::State. */
-static std::string_view PluginStateToString(SocialIntegrationPlugin::State state)
-{
-	switch (state) {
-		default:
-		case SocialIntegrationPlugin::State::RUNNING: return "running";
-		case SocialIntegrationPlugin::State::FAILED: return "failed";
-		case SocialIntegrationPlugin::State::PLATFORM_NOT_RUNNING: return "platform_not_running";
-		case SocialIntegrationPlugin::State::UNLOADED: return "unloaded";
-		case SocialIntegrationPlugin::State::DUPLICATE: return "duplicate";
-		case SocialIntegrationPlugin::State::UNSUPPORTED_API: return "unsupported_api";
-		case SocialIntegrationPlugin::State::INVALID_SIGNATURE: return "invalid_signature";
-	}
-}
 
 /**
  * List of all the generic setting tables.
@@ -412,16 +395,7 @@ void SurveyLibraries(JsonRef survey)
  */
 void SurveyPlugins(JsonRef survey)
 {
-	auto _plugins = SocialIntegration::GetPlugins();
-
-	for (auto &plugin : _plugins) {
-		auto platform = survey[plugin->social_platform];
-		auto entry = platform.Append();
-		entry["name"] = plugin->name;
-		entry["version"] = plugin->version;
-		entry["basepath"] = plugin->basepath;
-		entry["state"] = PluginStateToString(plugin->state);
-	}
+	openttd_rust_survey_plugins(survey.Get());
 }
 
 /**

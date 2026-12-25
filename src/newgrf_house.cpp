@@ -24,6 +24,7 @@
 #include "viewport_func.h"
 #include "rust/house_definition_table.h"
 #include "rust/house_ffi.h"
+#include "rust/house_resolver_table.h"
 #include "rust/services_newgrf.h"
 #include "rust/services_cargo.h"
 #include "rust/settings_services.h"
@@ -35,9 +36,8 @@
 const OpenTTDHouseResolverServices &GetHouseResolverServices() noexcept
 {
 	static const OpenTTDHouseResolverServices services{
-		.towns = &GetRustTownServices(),
 		.shared = &GetRustSharedServices(),
-		.storage = &GetRustStorageServices(),
+		.towns = &GetRustTownServices(),
 	};
 	return services;
 }

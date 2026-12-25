@@ -349,9 +349,7 @@ add_files(
     rust/newgrf_global_ffi.h
     rust/cargo_label_ffi.h
     rust/rust_vector.h
-    rust/newgrf_storage_services.cpp
     rust/newgrf_storage_ffi.h
-    rust/newgrf_storage_table.h
     newgrf_storage.cpp
     newgrf_storage.h
     newgrf_text.cpp
@@ -448,8 +446,6 @@ add_files(
     signal.cpp
     signal_func.h
     signal_type.h
-    signature.cpp
-    signature.h
     signs.cpp
     signs_base.h
     signs_cmd.cpp

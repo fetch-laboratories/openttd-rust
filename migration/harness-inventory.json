@@ -842,6 +842,7 @@
   "tools/simulation/station-spatial-console.hpp",
   "tools/simulation/station-spec-fixture.hpp",
   "tools/simulation/storage-console.inc",
+  "tools/simulation/storage-fixture.hpp",
   "tools/simulation/subsidies-console.inc",
   "tools/simulation/threaded-console.cpp",
   "tools/simulation/town-reference-gaps.cpp",

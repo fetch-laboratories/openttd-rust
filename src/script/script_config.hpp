@@ -53,7 +53,7 @@ public:
 	 * @param force_exact_match If true try to find the exact same version
 	 *   as specified. If false any compatible version is ok.
 	 */
-	void Change(std::optional<std::string_view> name, int version = -1, bool force_exact_match = false) { openttd_rust_script_config_change(this, ScriptInfoSpan(name.value_or(std::string_view{})), name.has_value(), version, force_exact_match); }
+	void Change(std::optional<std::string_view> name, int version = -1, bool force_exact_match = false) { openttd_rust_script_config_change(this, RustByteSpan(name.value_or(std::string_view{})), name.has_value(), version, force_exact_match); }
 
 	/**
 	 * Get the ScriptInfo linked to this ScriptConfig.
@@ -98,12 +98,12 @@ public:
 	 * @return The (default) value of the setting, or -1 if the setting was not
 	 *  found.
 	 */
-	int GetSetting(std::string_view name) const { return openttd_rust_script_config_get_setting(this, ScriptInfoSpan(name)); }
+	int GetSetting(std::string_view name) const { return openttd_rust_script_config_get_setting(this, RustByteSpan(name)); }
 
 	/**
 	 * Set the value of a setting for this config.
 	 */
-	void SetSetting(std::string_view name, int value) { openttd_rust_script_config_set_setting(this, ScriptInfoSpan(name), value); }
+	void SetSetting(std::string_view name, int value) { openttd_rust_script_config_set_setting(this, RustByteSpan(name), value); }
 
 	/**
 	 * Reset only editable and visible settings to their default value.
@@ -130,7 +130,7 @@ public:
 	 * Convert a string which is stored in the config file or savegames to
 	 *  custom settings of this Script.
 	 */
-	void StringToSettings(std::string_view value) { openttd_rust_script_config_string_to_settings(this, ScriptInfoSpan(value)); }
+	void StringToSettings(std::string_view value) { openttd_rust_script_config_string_to_settings(this, RustByteSpan(value)); }
 
 	/**
 	 * Convert the custom settings to a string that can be stored in the config

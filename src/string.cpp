@@ -48,12 +48,6 @@ static const uint8_t *RustBytes(std::string_view view)
 	return reinterpret_cast<const uint8_t *>(view.data());
 }
 
-/** A string_view as a Rust export's borrowed span. */
-static OpenTTDByteSpan RustSpan(std::string_view view)
-{
-	return {RustBytes(view), view.size()};
-}
-
 /**
  * Format a byte array into a continuous hex string.
  * @param data Array to format
@@ -260,11 +254,6 @@ size_t Utf8StringLength(std::string_view str)
 	return std::distance(view.begin(), view.end());
 }
 
-bool strtolower(std::string &str, std::string::size_type offs)
-{
-	return openttd_rust_bytes_lower(reinterpret_cast<uint8_t *>(str.data()), str.size(), offs) != 0;
-}
-
 /**
  * Only allow certain keys. You can define the filter to be used. This makes
  *  sure no invalid keys can get into an editbox, like BELL.
@@ -287,7 +276,7 @@ bool IsValidChar(char32_t key, CharSetFilter afilter)
  */
 int StrNaturalCompare(std::string_view s1, std::string_view s2, bool ignore_garbage_at_front)
 {
-	return openttd_rust_str_natural_compare(RustSpan(s1), RustSpan(s2), ignore_garbage_at_front);
+	return openttd_rust_str_natural_compare(RustByteSpan(s1), RustByteSpan(s2), ignore_garbage_at_front);
 }
 
 /**
@@ -299,7 +288,7 @@ int StrNaturalCompare(std::string_view s1, std::string_view s2, bool ignore_garb
  */
 [[nodiscard]] bool StrNaturalContains(std::string_view str, std::string_view value)
 {
-	return openttd_rust_str_natural_contains(RustSpan(str), RustSpan(value)) != 0;
+	return openttd_rust_str_natural_contains(RustByteSpan(str), RustByteSpan(value)) != 0;
 }
 
 /**
@@ -311,7 +300,7 @@ int StrNaturalCompare(std::string_view s1, std::string_view s2, bool ignore_garb
  */
 [[nodiscard]] bool StrNaturalContainsIgnoreCase(std::string_view str, std::string_view value)
 {
-	return openttd_rust_str_natural_contains_ignore_case(RustSpan(str), RustSpan(value)) != 0;
+	return openttd_rust_str_natural_contains_ignore_case(RustByteSpan(str), RustByteSpan(value)) != 0;
 }
 
 
@@ -350,7 +339,7 @@ public:
 	RustStringIterator &operator=(const RustStringIterator &) = delete;
 	~RustStringIterator() override { openttd_rust_string_iterator_destroy(this->iterator); }
 
-	void SetString(std::string_view s) override { openttd_rust_string_iterator_set_string(this->iterator, RustSpan(s)); }
+	void SetString(std::string_view s) override { openttd_rust_string_iterator_set_string(this->iterator, RustByteSpan(s)); }
 	size_t SetCurPosition(size_t pos) override { return openttd_rust_string_iterator_set_cur_position(this->iterator, pos); }
 	size_t Next(IterType what) override { return openttd_rust_string_iterator_next(this->iterator, what); }
 	size_t Prev(IterType what) override { return openttd_rust_string_iterator_prev(this->iterator, what); }

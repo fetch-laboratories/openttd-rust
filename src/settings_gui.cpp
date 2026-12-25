@@ -254,21 +254,21 @@ public:
 	 * @param member The member to check with.
 	 * @return The plugin that has the widest value (in pixels) for the given member.
 	 */
-	template <typename T>
-	std::string &GetWidestPlugin(T SocialIntegrationPlugin::*member) const
+	std::string_view GetWidestPlugin(RustVector<uint8_t> OpenTTDSocialIntegrationPlugin::*member) const
 	{
-		std::string *longest = &(this->plugins[0]->*member);
+		std::string_view longest = RustBytesView(this->plugins[0]->*member);
 		int longest_length = 0;
 
 		for (auto *plugin : this->plugins) {
-			int length = GetStringBoundingBox(plugin->*member).width;
+			std::string_view text = RustBytesView(plugin->*member);
+			int length = GetStringBoundingBox(text).width;
 			if (length > longest_length) {
 				longest_length = length;
-				longest = &(plugin->*member);
+				longest = text;
 			}
 		}
 
-		return *longest;
+		return longest;
 	}
 
 	std::string GetWidgetString(WidgetID widget, StringID) const
@@ -281,18 +281,18 @@ public:
 				}
 
 				if (this->plugins[this->current_index]->name.empty()) {
-					return this->plugins[this->current_index]->basepath;
+					return std::string{RustBytesView(this->plugins[this->current_index]->basepath)};
 				}
 
-				return GetString(STR_GAME_OPTIONS_SOCIAL_PLUGIN_TITLE, this->plugins[this->current_index]->name, this->plugins[this->current_index]->version);
+				return GetString(STR_GAME_OPTIONS_SOCIAL_PLUGIN_TITLE, RustBytesView(this->plugins[this->current_index]->name), RustBytesView(this->plugins[this->current_index]->version));
 
 			case WID_GO_SOCIAL_PLUGIN_PLATFORM:
 				/* For SetupSmallestSize, use the longest string we have. */
 				if (this->current_index < 0) {
-					return GetWidestPlugin(&SocialIntegrationPlugin::social_platform);
+					return std::string{GetWidestPlugin(&SocialIntegrationPlugin::social_platform)};
 				}
 
-				return this->plugins[this->current_index]->social_platform;
+				return std::string{RustBytesView(this->plugins[this->current_index]->social_platform)};
 
 			case WID_GO_SOCIAL_PLUGIN_STATE: {
 				static const std::pair<SocialIntegrationPlugin::State, StringID> state_to_string[] = {
@@ -328,12 +328,12 @@ public:
 				/* Find the string for the state. */
 				for (const auto &[state, string] : state_to_string) {
 					if (plugin->state == state) {
-						return GetString(string, plugin->social_platform);
+						return GetString(string, RustBytesView(plugin->social_platform));
 					}
 				}
 
 				/* Default string, in case no state matches. */
-				return GetString(STR_GAME_OPTIONS_SOCIAL_PLUGIN_STATE_FAILED, plugin->social_platform);
+				return GetString(STR_GAME_OPTIONS_SOCIAL_PLUGIN_STATE_FAILED, RustBytesView(plugin->social_platform));
 			}
 
 			default: NOT_REACHED();

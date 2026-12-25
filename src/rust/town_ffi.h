@@ -40,7 +40,6 @@ OpenTTDTownSlots openttd_rust_town_global_id_counts();
 RustPoolCore *openttd_rust_town_pool();
 OpenTTDByteSpan openttd_rust_town_cached_name(Town *);
 void openttd_rust_town_clear_cached_names();
-void openttd_rust_town_psa_list_assign(Town *, PersistentStorage *const *, size_t);
 }
 const OpenTTDTownLeaves &GetRustTownServices() noexcept;
 #endif /* RUST_TOWN_FFI_H */

@@ -16,6 +16,7 @@
 #include "script_object_table.h"
 #include "service_table_check.hpp"
 #include "session_ffi.h"
+#include "string_services.h"
 #include "string_table.h"
 #include "window_ffi.h"
 #include "../console_func.h"
@@ -247,18 +248,18 @@ static const OpenTTDScriptObjectServices _rust_script_object_services{
 static const OpenTTDStringServices _rust_string_services{
 	.os_string_compare = []([[maybe_unused]] OpenTTDByteSpan s1, [[maybe_unused]] OpenTTDByteSpan s2) noexcept -> int32_t {
 #if defined(_WIN32)
-		return OTTDStringCompare(RustBytesView(s1), RustBytesView(s2));
+		return OTTDStringCompare(RustByteSpanView(s1), RustByteSpanView(s2));
 #elif defined(WITH_COCOA)
-		return MacOSStringCompare(RustBytesView(s1), RustBytesView(s2));
+		return MacOSStringCompare(RustByteSpanView(s1), RustByteSpanView(s2));
 #else
 		return 0;
 #endif
 	},
 	.os_string_contains = []([[maybe_unused]] OpenTTDByteSpan str, [[maybe_unused]] OpenTTDByteSpan value, [[maybe_unused]] bool case_insensitive) noexcept -> int32_t {
 #if defined(_WIN32)
-		return Win32StringContains(RustBytesView(str), RustBytesView(value), case_insensitive);
+		return Win32StringContains(RustByteSpanView(str), RustByteSpanView(value), case_insensitive);
 #elif defined(WITH_COCOA)
-		return MacOSStringContains(RustBytesView(str), RustBytesView(value), case_insensitive);
+		return MacOSStringContains(RustByteSpanView(str), RustByteSpanView(value), case_insensitive);
 #else
 		return -1;
 #endif

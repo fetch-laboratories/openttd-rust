@@ -141,6 +141,17 @@ pub(crate) fn array_as_hex(data: &[u8]) -> Vec<u8> {
     hex
 }
 
+/// `ConvertHexToBytes(hex, bytes)`: whether `hex` holds exactly the hexadecimal digits of
+/// `bytes`, which it is written to.
+pub(crate) fn hex_as_array(hex: &[u8], bytes: &mut [u8]) -> bool {
+    convert_hex_to_bytes(
+        hex.len(),
+        bytes.len(),
+        |index| hex[index],
+        |index, byte| bytes[index] = byte,
+    )
+}
+
 /// `ConvertHexToBytes`: the hex string must have exactly twice the output
 /// length. Read each pair before writing, preserving partial writes on failure.
 /// Call-local byte accessors retain defined overlapping-span behavior without
@@ -290,25 +301,6 @@ pub unsafe extern "C" fn openttd_rust_str_contains_ignore_case(
     u8::from(str_contains_ignore_case(str, value, signed_char != 0))
 }
 
-/// Lowercase [offset,length), returning one if a byte changed.
-///
-/// # Safety
-/// Nonempty data is initialized writable bytes in one allocation of length <=
-/// `isize::MAX`, exclusively accessible during this call; empty permits null.
-/// offset <= length. Native C locale must not change concurrently. No pointer is
-/// retained, ownership is unchanged, and panic aborts without unwinding.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_bytes_lower(
-    data: *mut u8,
-    length: usize,
-    offset: usize,
-) -> u8 {
-    // SAFETY: Caller provides the exclusive initialized writable allocation.
-    let bytes = unsafe { crate::services::ffi_slice_mut(data, length) };
-    u8::from(strtolower(bytes, offset))
-}
-
 /// Encode uppercase hex into caller-owned storage.
 ///
 /// # Safety
@@ -389,10 +381,10 @@ mod comparison_tests {
     //! Original-only `byte-strings-comparison.cpp` observations (#736 U) through the
     //! production exports, under each captured glibc locale; see the oracle header.
     use super::{
-        openttd_rust_bytes_hex_decode, openttd_rust_bytes_hex_encode, openttd_rust_bytes_lower,
-        openttd_rust_bytes_trim, openttd_rust_str_compare_ignore_case,
-        openttd_rust_str_contains_ignore_case, openttd_rust_str_ends_with_ignore_case,
-        openttd_rust_str_equals_ignore_case, openttd_rust_str_starts_with_ignore_case,
+        openttd_rust_bytes_hex_decode, openttd_rust_bytes_hex_encode, openttd_rust_bytes_trim,
+        openttd_rust_str_compare_ignore_case, openttd_rust_str_contains_ignore_case,
+        openttd_rust_str_ends_with_ignore_case, openttd_rust_str_equals_ignore_case,
+        openttd_rust_str_starts_with_ignore_case,
     };
     use crate::oracle;
     use std::collections::HashSet;
@@ -661,9 +653,7 @@ mod comparison_tests {
                 }
                 "lower" => {
                     let offset = fields[2].parse().unwrap();
-                    // SAFETY: Exclusive initialized span; offset <= length.
-                    let changed =
-                        unsafe { openttd_rust_bytes_lower(left.as_mut_ptr(), left.len(), offset) };
+                    let changed = u8::from(super::strtolower(&mut left, offset));
                     format!("{changed} {}", to_hex(&left))
                 }
                 "encode" => {

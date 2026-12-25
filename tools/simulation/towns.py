@@ -13,11 +13,9 @@ from .core import (
     ROOT,
     SNAPSHOT_TICKS,
     TICKS_PER_DAY,
-    Reader,
     branch_witnesses,
     decode_element,
     read_save,
-    run_game,
 )
 
 
@@ -638,7 +636,6 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
     local = folder / "towns-console.cpp"
     local.write_bytes((ROOT / "tools/simulation/towns-console.cpp").read_bytes())
     shutil.copy2(ROOT / "tools/simulation/storage-console.inc", folder)
-    shutil.copy2(ROOT / "tools/simulation/saveload-codec-console.hpp", folder)
     shutil.copy2(ROOT / "tools/simulation/house-resolver-console.inc", folder)
     from .console_adapter import console_adapter
 
@@ -651,7 +648,6 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
         wraps=(
             "_Z16ShowErrorMessageO13EncodedStringS0_12WarningLeveliiS0_6PoolIDIh12CompanyIDTagLh15ELh255EE",
         ),
-        replace_objects=("saveload.cpp.o",),
         native_test_support=True,
     )
 
@@ -709,7 +705,7 @@ def prepare_founding(
             save = saves[role]
             if (
                 run["exit"]
-                or "STORAGE reuse saved true" not in run["log"]
+                or "STORAGE saved true" not in run["log"]
                 or not save.is_file()
             ):
                 raise RuntimeError(f"{role} nonempty storage capture failed")
@@ -735,7 +731,6 @@ def prepare_founding(
             raise RuntimeError(
                 "captured storage payloads or native associations differ"
             )
-        storage_load_probes(scenario, executables, job, folder, saves["reference"])
         save, core.findings(result)["storage_reload_input"] = normalize(
             saves["reference"], folder / "normalized"
         )
@@ -834,59 +829,6 @@ def prepare_founding(
         "save": str(save),
         "console": ["towns_scenario inspect", "unpause"],
     }
-
-
-def storage_load_probes(
-    scenario: Scenario,
-    executables: dict[str, Path],
-    job: core.Job,
-    folder: Path,
-    capture: Path,
-) -> None:
-    """Real PSAC header failure, incremental partial publication and 16-word import."""
-    from .core import gamma
-
-    chunk = read_save(capture)["PSAC"]
-    data = capture.read_bytes()
-    reader = Reader(data, chunk["span"][0] + 5)
-    reader.take(reader.gamma() - 1)
-    header = data[chunk["span"][0] + 4 : reader.pos]
-    body = chunk["elements"][0][1]
-    partial = struct.pack(">I", 0xAABBCCDD) + gamma(256) + struct.pack(">i", -7)
-    bad_header = bytearray(header + b"\0")
-    bad_header[len(gamma(len(header) - 1)) + 1] = 5
-    old_body = struct.pack(">I16i", 0x39312345, -(1 << 31), *([0] * 14), -393)
-    inputs = {
-        "header": bad_header,
-        "partial": header
-        + gamma(len(body) + 1)
-        + body
-        + gamma(len(body) + 1)
-        + partial,
-        "legacy16": b"\1" + gamma(len(old_body) + 1) + old_body + b"\0",
-    }
-    for case, raw in inputs.items():
-        path = folder / f"PSAC-{case}.bin"
-        path.write_bytes(raw)
-        for role, executable in executables.items():
-            probe: Scenario = {
-                **scenario,
-                "console": [f'towns_scenario storage-load "{path}" {case}'],
-                "ticks": 1,
-            }
-            run = run_game(
-                probe,
-                executable,
-                job.builds[role],
-                folder / f"{role}-{case}",
-                job.timeout,
-                job.env,
-                False,
-            )
-            if run["exit"] or f"STORAGE load {case} true" not in run["log"]:
-                raise RuntimeError(
-                    f"{role} native PSAC/{case} publication probe failed"
-                )
 
 
 def founding_scenarios(soak: bool) -> list[Scenario]:
@@ -1003,6 +945,30 @@ TOWN_DATA_INPUTS: tuple[tuple[str, str | None, int, int, int], ...] = (
         0,
         1,
     ),
+    (
+        # The conversions of numbers that no uint32_t holds: a target of 0, as for a number
+        # past 2^63, and of 1. The byte order mark is skipped, and a NUL ends the text.
+        "numbers-cw.json",
+        "\ufeff"
+        + json.dumps(
+            [
+                town("Import Kappa", 1e30, False, 0.55, 0.75),
+                town("Import Lambda", 4294967297.5, False, 0.2, 0.75),
+            ]
+        )
+        + "\0]",
+        2,
+        0,
+        0,
+    ),
+    (
+        # As a float it is 1.
+        "rounded-coordinate.json",
+        json.dumps([town("Import Mu", 10, False, 0.99999999, 0.5)]),
+        0,
+        0,
+        1,
+    ),
     ("not-array.json", json.dumps({"name": "Import"}), 0, 0, 1),
     ("syntax.json", "[{", 0, 0, 1),
     ("not-object.json", "[5]", 0, 0, 1),
@@ -1033,7 +999,7 @@ def check_town_data(run: core.Run) -> None:
         errors for _, _, _, _, errors in TOWN_DATA_INPUTS
     ):
         raise RuntimeError("import error messages missing")
-    if sum(line.startswith("TOWN data-town ") for line in run["log"]) != 6:
+    if sum(line.startswith("TOWN data-town ") for line in run["log"]) != 8:
         raise RuntimeError("imported town records missing")
 
 
@@ -1147,7 +1113,7 @@ def check(
 ) -> None:
     if scenario.get("town_founding") == "data":
         if scenario["town_data_reload"]:
-            if "TOWN data-reloaded 6 2" not in run["log"]:
+            if "TOWN data-reloaded 8 2" not in run["log"]:
                 raise RuntimeError("reloaded imported towns or signs missing")
         else:
             check_town_data(run)
@@ -1182,7 +1148,7 @@ def check(
             if scenario["town_commands_reload"]
             else (
                 "oilrig-refusal true true",
-                "deleted-dependencies true true true",
+                "deleted-dependencies true true",
                 "deletion true true true",
                 "deletion-reuse true",
                 "final-town 0 0",

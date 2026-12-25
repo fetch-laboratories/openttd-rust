@@ -12,6 +12,7 @@
 
 #include "strings_type.h"
 #include "rust/owned_bytes.h"
+#include "rust/string_services.h"
 
 #include "abi-record-stringfilter.h"
 
@@ -39,9 +40,6 @@ void openttd_rust_string_filter_set_filter_term(OpenTTDStringFilter &filter, Ope
  *  3. Check the matching-result for the item via GetState().
  */
 struct StringFilter : private OpenTTDStringFilter {
-private:
-	static OpenTTDByteSpan Span(std::string_view str) { return {reinterpret_cast<const uint8_t *>(str.data()), str.size()}; }
-
 public:
 	/**
 	 * Constructor for filter.
@@ -56,7 +54,7 @@ public:
 	 * Set the term to filter on.
 	 * @param str Filter term
 	 */
-	void SetFilterTerm(std::string_view str) { openttd_rust_string_filter_set_filter_term(*this, Span(str)); }
+	void SetFilterTerm(std::string_view str) { openttd_rust_string_filter_set_filter_term(*this, RustByteSpan(str)); }
 
 	/**
 	 * Check whether any filter words were entered.
@@ -75,7 +73,7 @@ public:
 	 *
 	 * @param str Another line from the item.
 	 */
-	void AddLine(std::string_view str) { openttd_rust_string_filter_add_line(*this, Span(str)); }
+	void AddLine(std::string_view str) { openttd_rust_string_filter_add_line(*this, RustByteSpan(str)); }
 
 	/**
 	 * Get the matching state of the current item.

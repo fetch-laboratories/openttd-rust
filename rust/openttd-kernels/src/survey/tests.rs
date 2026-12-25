@@ -84,3 +84,52 @@ fn a_grf_shows_its_id_in_file_order() {
         )
     );
 }
+
+/// Plugins of a platform share an array, in the order of the list; without plugins the value
+/// stays null.
+#[test]
+fn plugins_are_listed_by_platform_with_the_text_of_their_state() {
+    let mut survey = Value::Null;
+    survey_plugins(&mut survey);
+    assert_eq!(text(&survey), "null");
+
+    let bytes = |text: &str| NativeVec::from_vec(text.into());
+    let states = [
+        State::RUNNING,
+        State::FAILED,
+        State::PLATFORM_NOT_RUNNING,
+        State::UNLOADED,
+        State::DUPLICATE,
+        State::UNSUPPORTED_API,
+        State::INVALID_SIGNATURE,
+        State::UNLISTED,
+    ];
+    for (index, state) in states.into_iter().enumerate() {
+        let plugin = SocialIntegrationPlugin {
+            basepath: bytes(&format!("{index}.so")),
+            social_platform: bytes(if index == 1 { "Steam" } else { "Discord" }),
+            name: bytes("A name"),
+            version: bytes("1.2"),
+            state,
+        };
+        survey_plugin(&mut survey, &plugin);
+    }
+    let plugin = |index: usize, state: &str| {
+        format!(r#"{{"basepath":"{index}.so","name":"A name","state":"{state}","version":"1.2"}}"#)
+    };
+    let discord = [
+        plugin(0, "running"),
+        plugin(2, "platform_not_running"),
+        plugin(3, "unloaded"),
+        plugin(4, "duplicate"),
+        plugin(5, "unsupported_api"),
+        plugin(6, "invalid_signature"),
+        plugin(7, "running"),
+    ]
+    .join(",");
+    let steam = plugin(1, "failed");
+    assert_eq!(
+        text(&survey),
+        format!(r#"{{"Discord":[{discord}],"Steam":[{steam}]}}"#)
+    );
+}

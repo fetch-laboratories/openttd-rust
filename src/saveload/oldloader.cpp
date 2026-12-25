@@ -12,78 +12,39 @@
 #include "../strings_type.h"
 #include "../fileio_func.h"
 #include "saveload_internal.h"
-#include "oldloader.h"
 
 #include "table/strings.h"
 
 #include "../rust/clock_ffi.h"
+#include "../rust/engine_ffi.h"
 #include "../rust/oldloader_table.h"
 #include "../rust/services_ffi.h"
+#include "../rust/signs_ffi.h"
 #include "../rust/town_command_ffi.h"
 #include "../rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDOldLoaderServices.hpp"
 
 #include "../safeguards.h"
 
-static_assert(OC_SIMPLE == 0 && OC_NULL == 1 && OC_CHUNK == 2 && OC_ASSERT == 3 && OC_TTD == 1 << 4 && OC_TTO == 1 << 5 && OC_END == 0);
-static_assert(OC_VAR_I8 == 1 << 8 && OC_VAR_U8 == 2 << 8 && OC_VAR_I16 == 3 << 8 && OC_VAR_U16 == 4 << 8 && OC_VAR_I32 == 5 << 8 && OC_VAR_U32 == 6 << 8 && OC_VAR_I64 == 7 << 8 && OC_VAR_U64 == 8 << 8);
-static_assert(OC_FILE_I8 == 1 << 16 && OC_FILE_U8 == 2 << 16 && OC_FILE_I16 == 3 << 16 && OC_FILE_U16 == 4 << 16 && OC_FILE_I32 == 5 << 16 && OC_FILE_U32 == 6 << 16);
 static_assert(SGT_TTD == 0 && SGT_TTDP1 == 1 && SGT_TTDP2 == 2 && SGT_TTO == 4 && SGT_INVALID == 0xFF);
 static_assert(std::is_same_v<StringID, uint32_t> && STR_NULL == 0);
 
-/**
- * Run LoadTTDMain or LoadTTOMain, an original sequence C++ still owns, for Rust's load, which no exception may cross.
- * @return Whether the procedure returned true or false, or that it threw.
- */
-template <bool (*Main)(LoadgameState &ls)>
-static uint8_t OPENTTD_RUST_CALL OldMainFrame(LoadgameState *ls) noexcept
-{
-	try {
-		return Main(*ls) ? OPENTTD_RUST_OLD_CHUNK_DONE : OPENTTD_RUST_OLD_CHUNK_FAILED;
-	} catch (...) {
-		return OPENTTD_RUST_OLD_CHUNK_THREW;
-	}
-}
+extern const OpenTTDDateAddresses _sl_date_addresses;
 
 static const OpenTTDOldLoaderServices &GetRustOldLoaderServices() noexcept
 {
 	static const OpenTTDOldLoaderServices services{
 		.clock = &GetRustClockServices(),
-		.load_ttd_main = OldMainFrame<LoadTTDMain>,
-		.load_tto_main = OldMainFrame<LoadTTOMain>,
+		.date_addresses = &_sl_date_addresses,
+		.engines = &EngineServices(),
 		.savegame_type = &_savegame_type,
 		.shared = &GetRustSharedServices(),
+		.signs = &GetRustSignServices(),
 		.town_commands = &GetRustTownCommandServices(),
 	};
 	return services;
 }
 bool CheckAbi_oldloader() { return AbiServicesComplete(GetRustOldLoaderServices()); }
-
-/**
- *
- * Reads a byte from the buffer and decompress if needed
- *
- */
-uint8_t ReadByte(LoadgameState &ls)
-{
-	uint8_t value;
-	if (openttd_rust_oldloader_read_byte(&ls, &value) == 0) throw std::exception(); // As the original's read throws.
-	return value;
-}
-
-/**
- *
- * Loads a chunk from the old savegame
- *
- */
-bool LoadChunk(LoadgameState &ls, void *base, const OldChunks *chunks)
-{
-	switch (openttd_rust_oldloader_load_chunk(&ls, base, chunks)) {
-		case OPENTTD_RUST_OLD_CHUNK_DONE: return true;
-		case OPENTTD_RUST_OLD_CHUNK_FAILED: return false;
-		default: throw std::exception();
-	}
-}
 
 bool LoadOldSaveGame(std::string_view file)
 {

@@ -35,65 +35,58 @@ use crate::tcp_game::PacketGameType;
 use crate::window_func::{invalidate_window_data, set_window_dirty};
 use crate::window_type::{WindowClass, WindowNumber, WindowNumberEnum};
 use std::ffi::c_void;
-#[repr(C)]
-pub struct Services {
-    pub auth:
-        extern "C" fn(*mut c_void) -> *const crate::network_crypto::NetworkAuthenticationHandler,
-    pub auth_create: extern "C" fn(*mut c_void),
-    pub check_grf: extern "C" fn(u32, *const u8) -> bool,
-    pub client_name: extern "C" fn() -> crate::services::ByteSpan,
-    pub delete_info: extern "C" fn(*mut c_void),
-    pub emergency_save: extern "C" fn(),
-    pub enable_encryption:
-        extern "C" fn(*mut c_void, *mut crate::auth::Stream, *mut crate::auth::Stream),
-    pub enter_multiplayer: extern "C" fn(),
-    pub join_bytes: *mut u32,
-    pub join_bytes_total: *mut u32,
-    pub join_company: *const u8,
-    pub join_status: *mut u8,
-    pub join_waiting: *mut u8,
-    pub map_append_data: extern "C" fn(*mut c_void, crate::services::ByteSpan) -> u32,
-    pub map_create: extern "C" fn(*mut c_void),
-    pub map_exists: extern "C" fn(*mut c_void) -> bool,
-    pub map_load_prepare: extern "C" fn(*mut c_void, *mut crate::session::Load),
-    pub map_release: extern "C" fn(*mut c_void),
-    pub own_client_id: *mut u32,
-    pub reconnect: *mut u8,
-    pub revision: extern "C" fn() -> crate::services::ByteSpan,
-    pub show_client_list: extern "C" fn(),
-    pub show_join_window: extern "C" fn(),
-    pub wait_for_quit_packets: extern "C" fn(),
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The native state and operations of the client game socket.
+    "OpenTTDNetworkClientServices" ["network_client"] => pub struct Services {
+        /// The socket's `authentication_handler`.
+        pub auth: extern "C" fn(*mut c_void) -> *const crate::network_crypto::NetworkAuthenticationHandler,
+        /// Create the `authentication_handler` for a game password.
+        pub auth_create: extern "C" fn(*mut c_void),
+        /// Whether `FindGRFConfig` has the `NewGRF` of this ID and checksum; logs one that is missing.
+        pub check_grf: extern "C" fn(u32, *const u8) -> bool,
+        /// `_settings_client.network.client_name`.
+        pub client_name: extern "C" fn() -> crate::services::ByteSpan,
+        /// Delete a `NetworkClientInfo`.
+        pub delete_info: extern "C" fn(*mut c_void),
+        /// `ClientNetworkEmergencySave()`.
+        pub emergency_save: extern "C" fn(),
+        /// Install the encryption handlers of both directions and drop the authentication.
+        pub enable_encryption: extern "C" fn(*mut c_void, *mut c_void, *mut c_void),
+        /// `_network_join_bytes`.
+        pub join_bytes: *mut u32,
+        /// `_network_join_bytes_total`.
+        pub join_bytes_total: *mut u32,
+        /// `_network_join.company`.
+        pub join_company: *const u8,
+        /// `_network_join_status`.
+        pub join_status: *mut u8,
+        /// `_network_join_waiting`.
+        pub join_waiting: *mut u8,
+        /// Append data to the `savegame`'s buffer and return its size.
+        pub map_append_data: extern "C" fn(*mut c_void, crate::services::ByteSpan) -> u32,
+        /// Make a new `savegame`.
+        pub map_create: extern "C" fn(*mut c_void),
+        /// Whether there is a `savegame`.
+        pub map_exists: extern "C" fn(*mut c_void) -> bool,
+        /// Rewind the `savegame` and make it the filter of the load.
+        pub map_load_prepare: extern "C" fn(*mut c_void, *mut c_void),
+        /// Drop the `savegame`.
+        pub map_release: extern "C" fn(*mut c_void),
+        /// `_network_own_client_id`.
+        pub own_client_id: *mut u32,
+        /// `_network_reconnect`.
+        pub reconnect: *mut u8,
+        /// `GetNetworkRevisionString()`.
+        pub revision: extern "C" fn() -> crate::services::ByteSpan,
+        /// `ShowClientList()`.
+        pub show_client_list: extern "C" fn(),
+        /// `ShowJoinStatusWindow()`.
+        pub show_join_window: extern "C" fn(),
+        /// `CSleep(3 * MILLISECONDS_PER_TICK)`.
+        pub wait_for_quit_packets: extern "C" fn(),
+    }
 }
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDNetworkClientServices" ["probe"] => Services {
-        auth,
-        auth_create,
-        check_grf,
-        client_name,
-        delete_info,
-        emergency_save,
-        enable_encryption,
-        enter_multiplayer,
-        join_bytes,
-        join_bytes_total,
-        join_company,
-        join_status,
-        join_waiting,
-        map_append_data,
-        map_create,
-        map_exists,
-        map_load_prepare,
-        map_release,
-        own_client_id,
-        reconnect,
-        revision,
-        show_client_list,
-        show_join_window,
-        wait_for_quit_packets,
-    };
-}
-
 /// `ClientNetworkGameSocketHandler::ServerStatus`: status of the connection with the server,
 /// retaining every underlying byte.
 #[repr(transparent)]
@@ -619,7 +612,7 @@ pub(crate) fn receive_server_map_done(
 
     /* The map is done downloading, load it */
     /* Set the abstract filetype. This is read during savegame load. */
-    (s.map_load_prepare)(socket::shell(game), load);
+    (s.map_load_prepare)(socket::shell(game), load.cast());
 
     let Ok(load_success) = crate::session::Session::new(session, frame)
         .safe_load(load, crate::openttd::GameMode::GM_NORMAL)
@@ -696,7 +689,7 @@ pub(crate) fn map_loaded(
         crate::company::set_local_company(f.command.company, join_company(s));
     }
 
-    (s.enter_multiplayer)();
+    crate::social_integration::event_enter_multiplayer(f.command.company.shared);
 
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
@@ -1201,7 +1194,7 @@ mod tests {
             };
         pub(super) const CLIENT: Services = Services {
             delete_info,
-            ..crate::test_tables::NETWORK_CLIENT
+            ..Services::TEST_TABLE
         };
         (
             FrameServices {
@@ -1354,8 +1347,7 @@ mod tests {
         let receive = |bytes: &[u8]| {
             let mut p = PacketState::new(100, std::ptr::null_mut());
             p.send_bytes(bytes);
-            let status =
-                receive_server_error(&crate::test_tables::NETWORK_CLIENT, &f, game, &raw mut p);
+            let status = receive_server_error(&Services::TEST_TABLE, &f, game, &raw mut p);
             assert_eq!(status, NetworkRecvStatus::NETWORK_RECV_STATUS_SERVER_ERROR);
             p.position
         };

@@ -59,7 +59,7 @@ thread_local! {
             }),
             ..crate::test_tables::CATCHMENT
         });
-    static SUBSIDIES: &'static crate::subsidy::Services = leak(crate::test_tables::SUBSIDY);
+    static SUBSIDIES: &'static crate::subsidy::Services = leak(crate::subsidy::Services::TEST_TABLE);
 }
 fn step() {
     STEPS.with_borrow_mut(|steps| steps.push((take(), INDUSTRY_POOL.num_items())));

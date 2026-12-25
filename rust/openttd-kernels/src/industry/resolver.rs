@@ -22,8 +22,8 @@
 //! (`openttd_rust_storage_industry`, `openttd_rust_industry_*`,
 //! `openttd_rust_industries_scope_new`, `openttd_rust_industry_tile_*`). `IndustrySpec` and
 //! `IndustryTileSpec` (`crate::industrytype`) and `GRFFile` (`crate::newgrf`) records live in
-//! Rust and are viewed in place by C++; town pool shells, persistent-storage backing
-//! objects, and C++-constructed resolver objects (bridged via `NativeTownHolder`) stay native.
+//! Rust and are viewed in place by C++; C++-constructed resolver objects (bridged via
+//! `NativeTownHolder`) stay native.
 //!
 //! There are no module-level mutable statics; contexts are stack values and `ResolverServices`
 //! tables are immutable for each synchronous entry. Under the game-state mutex, industry state,
@@ -151,7 +151,7 @@ impl ResolverServices {
 /// `industry` is a live industry, whose storage stays live while the handle is used.
 unsafe fn psa(industry: *const Industry) -> Option<PersistentStorageRef> {
     // SAFETY: the caller's contract.
-    unsafe { PersistentStorageRef::of_shell((*industry).psa) }
+    unsafe { PersistentStorageRef::of((*industry).psa) }
 }
 /// `Town::xy`.
 fn xy(town: *const Town) -> TileIndex {
@@ -930,7 +930,7 @@ pub(crate) fn industry_tile_get_variable(
 /// # Safety
 /// `c` is a live scope's context, whose industry and storage stay live for the call.
 pub(crate) unsafe fn store_psa(
-    storage: &crate::newgrf_storage::Services,
+    shared: &crate::services::Services,
     c: ResolverContext,
     pos: u32,
     value: i32,
@@ -952,9 +952,8 @@ pub(crate) unsafe fn store_psa(
         /* Create storage on first modification. */
         // SAFETY: a valid industry's owner and spec are live.
         let indsp = unsafe { &*get_industry_spec(super::industry_type(c.industry)) };
-        native_assert!(PersistentStorageRef::can_allocate_item(storage));
         let psa = PersistentStorageRef::new(
-            storage,
+            shared,
             indsp.grf_prop.grfid,
             GrfSpecFeature::GSF_INDUSTRIES,
             // SAFETY: A live industry under the game-state mutex; the callee keeps no reference
@@ -962,7 +961,7 @@ pub(crate) unsafe fn store_psa(
             unsafe { super::location_tile(c.industry) },
         );
         // SAFETY: the caller's contract; `psa` is the storage just created.
-        unsafe { (*c.industry).psa = psa.shell() };
+        unsafe { (*c.industry).psa = psa.as_ptr() };
         psa
     };
 
@@ -975,13 +974,13 @@ pub(crate) unsafe fn store_psa(
 /// As [`store_psa`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_storage_industry(
-    storage: &crate::newgrf_storage::Services,
+    shared: &crate::services::Services,
     c: *const ResolverContext,
     pos: u32,
     value: i32,
 ) {
     // SAFETY: the caller's contract.
-    unsafe { store_psa(storage, *c, pos, value) }
+    unsafe { store_psa(shared, *c, pos, value) }
 }
 
 /// # Safety
@@ -1934,7 +1933,8 @@ mod tests {
     use crate::industry::record::fixture::industry;
     use crate::industry_type::{IndustryID, IndustryType};
     use crate::industrytype::get_industry_spec;
-    use crate::newgrf_storage::evidence_tests::fixture;
+    use crate::newgrf_storage::PersistentStorageRef;
+    use crate::newgrf_storage::evidence_tests::fixture::TestStorages;
     use std::ptr;
     use std::sync::atomic::Ordering;
 
@@ -2113,6 +2113,7 @@ mod tests {
     )]
     fn store_psa_creates_the_storage_on_the_first_nonzero_value() {
         crate::services_assert::isolate_test!(isolate_test_record);
+        let storages = TestStorages::new();
         let four = IndustryID::from_base(4);
         let mut indus = industry(four);
         indus.r#type = IndustryType::from_base(3);
@@ -2138,38 +2139,44 @@ mod tests {
         // SAFETY: the live local industry; one field-sized store.
         let set_index = |index| unsafe { (*indus).index = index };
         // SAFETY (each call): the context's industry lives for the test, and each storage
-        // the fixture creates lives for the process.
+        // lives in the test's pool.
         // A scope that captured a valid index, of an industry whose index is now invalid.
         set_index(IndustryID::Invalid);
         unsafe {
-            store_psa(&fixture::STORAGE.0, context(four), 15, 7);
+            store_psa(&crate::test_tables::SHARED, context(four), 15, 7);
         }
-        assert_eq!((psa(), fixture::created()), (ptr::null_mut(), vec![]));
+        assert_eq!((psa(), storages.members()), (ptr::null_mut(), vec![]));
         set_index(four);
         unsafe {
-            store_psa(&fixture::STORAGE.0, context(four), 15, 0);
+            store_psa(&crate::test_tables::SHARED, context(four), 15, 0);
         }
         assert_eq!(psa(), ptr::null_mut());
-        assert_eq!(fixture::created(), []);
+        assert_eq!(storages.members(), []);
         unsafe {
-            store_psa(&fixture::STORAGE.0, context(four), 256, 7);
+            store_psa(&crate::test_tables::SHARED, context(four), 256, 7);
         }
-        assert_eq!(fixture::created(), [(0x4142_4344, 10, 0x0102)]);
+        let created = [(
+            0x4142_4344,
+            crate::newgrf::GrfSpecFeature::GSF_INDUSTRIES,
+            0x0102,
+        )];
+        assert_eq!(storages.members(), created);
         let storage = psa();
         assert!(!storage.is_null());
         // SAFETY: the storage just created.
-        let get = |pos| unsafe {
-            crate::newgrf_storage::openttd_rust_storage256_get(fixture::array_of(storage), pos)
-        };
-        assert_eq!(get(256), 0);
+        let array = unsafe { PersistentStorageRef::of_live(storage) };
+        assert_eq!(array.get_value(256), 0);
         unsafe {
-            store_psa(&fixture::STORAGE.0, context(four), 15, 7);
+            store_psa(&crate::test_tables::SHARED, context(four), 15, 7);
         }
         unsafe {
-            store_psa(&fixture::STORAGE.0, context(four), 16, -1);
+            store_psa(&crate::test_tables::SHARED, context(four), 16, -1);
         }
-        assert_eq!(fixture::created(), []);
-        assert_eq!((get(15), get(16), psa()), (7, -1, storage));
+        assert_eq!(storages.members(), created);
+        assert_eq!(
+            (array.get_value(15), array.get_value(16), psa()),
+            (7, -1, storage)
+        );
         assert_eq!(crate::services_assert::failure_count(), 0);
     }
 }

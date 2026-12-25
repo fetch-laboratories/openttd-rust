@@ -105,8 +105,6 @@ crate::abi::service_table! {
         pub invalidate_all_picker_windows: extern "C" fn(),
         /// `&_settings_newgame.difficulty.competitors_interval`.
         pub newgame_competitors_interval: *const u16,
-        /// `&_old_units`.
-        pub old_units: *const u8,
         /// `&_old_vds`.
         pub old_vds: *const VehicleDefaults => "const VehicleDefaultSettings *",
         /// `RebuildViewportKdtree()`.
@@ -315,27 +313,27 @@ fn clear_all_cached_names(s: &Shared) {
 fn identify_storage_owners(s: &Shared) {
     for i in INDUSTRY_POOL.iter() {
         // SAFETY: A live industry, whose storage is live or null; field-sized loads.
-        if let Some(psa) = unsafe { PersistentStorageRef::of_shell((*i).psa) } {
+        if let Some(psa) = unsafe { PersistentStorageRef::of((*i).psa) } {
+            psa.set_feature(GrfSpecFeature::GSF_INDUSTRIES);
             // SAFETY: As above.
-            psa.set_owner(GrfSpecFeature::GSF_INDUSTRIES, unsafe {
-                (*i).location.tile
-            });
+            psa.set_tile(unsafe { (*i).location.tile });
         }
     }
     for st in crate::base_station_base::Station::iterate(s) {
         // SAFETY: A live station, whose storage is live or null.
-        if let Some(psa) = unsafe { PersistentStorageRef::of_shell(Airport::psa(st)) } {
-            psa.set_owner(GrfSpecFeature::GSF_AIRPORTS, Airport::tile(st));
+        if let Some(psa) = unsafe { PersistentStorageRef::of(Airport::psa(st)) } {
+            psa.set_feature(GrfSpecFeature::GSF_AIRPORTS);
+            psa.set_tile(Airport::tile(st));
         }
     }
     for t in TOWN_POOL.iter() {
         // SAFETY: A live town, whose list nothing changes in the loop and names live storages.
-        for &shell in unsafe { &(*t).psa_list }.as_slice() {
+        for &psa in unsafe { &(*t).psa_list }.as_slice() {
             // SAFETY: As above.
-            let psa = unsafe { PersistentStorageRef::of_shell(shell) }
-                .expect("a town's storage list holds no null");
+            let psa = unsafe { PersistentStorageRef::of_live(psa) };
+            psa.set_feature(GrfSpecFeature::GSF_FAKE_TOWNS);
             // SAFETY: As above; one field-sized load.
-            psa.set_owner(GrfSpecFeature::GSF_FAKE_TOWNS, unsafe { (*t).xy });
+            psa.set_tile(unsafe { (*t).xy });
         }
     }
 }
@@ -1661,7 +1659,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
         /* Before savegame version 161, persistent storages were not stored in a pool. */
 
         if !version_before(SaveLoadVersion::SLV_76) {
-            super::industry_storages(s);
+            super::industry_storages();
         }
 
         if !version_before(SaveLoadVersion::SLV_145) {
@@ -1717,8 +1715,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
         super::blocked_station_reservations(s);
     }
 
-    // SAFETY: The module's contract: the process-lifetime old setting.
-    convert_units(settings, unsafe { a.old_units.read() });
+    convert_units(settings, settings.old_units());
 
     if version_before(SaveLoadVersion::SLV_186) {
         /* Move ObjectType from map to pool */

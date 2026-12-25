@@ -1796,13 +1796,6 @@ pub(crate) fn disaster_delay_storage() -> *mut u16 {
     &raw mut _disaster_delay
 }
 
-/// [`disaster_delay_storage`].
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_disaster_delay() -> *mut u16 {
-    disaster_delay_storage()
-}
-
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDDisasterServices" ["probe"] => Services {
