@@ -139,7 +139,7 @@ LISTED = tuple(
         (
             "complete",
             (
-                "Adding Pictures (1) as base graphics set",
+                "Adding Pictures ([1]) as base graphics set",
                 "Adding Noises ([1, 20, 3]) as base sounds set",
                 "Adding Tunes ([1]) as base music set",
                 "            Noises: In short",
@@ -151,7 +151,7 @@ LISTED = tuple(
                         "Noises",
                         "NOIS",
                         version="1.20.3",
-                        description="In full\ndescription.de = Kurz\ndescription. = In short",
+                        description="In full\ndescription.de = Kurz\ndescription. = In short\ndescription.de = Knapp",
                         url="https://example.invalid",
                     ),
                     "c.obm": base_set((), "Tunes", "TUNE").replace(
@@ -285,7 +285,7 @@ LISTED = tuple(
         (
             "wide-names",
             (
-                "        \u4e2d\u6587\u97f3: A set",
+                "            \u4e2d\u6587\u97f3: A set",
                 "A name of more than 18 columns: A set",
             ),
             loose(
@@ -432,7 +432,7 @@ def corrupt_graphics(build: Path) -> dict[str, bytes]:
 
 def use(case: Used, role: str, folder: Path, job: core.Job) -> tuple[int, list[str]]:
     """Reach the title screen with the case's set: the exit, and what the game reports, in
-    which the folder and the time of a debug line are left out."""
+    which the folders and the time of a debug line are left out."""
     run = folder / case.name.replace(" ", "-") / role
     binary = job.binaries[role]
     game = files.personal_name(run, binary, job.timeout, job.env)
@@ -458,9 +458,8 @@ def use(case: Used, role: str, folder: Path, job: core.Job) -> tuple[int, list[s
         timeout=job.timeout,
         check=False,
     )
-    output = completed.stderr.decode(errors="surrogateescape").replace(
-        str(run), "<RUN>"
-    )
+    output = completed.stderr.decode(errors="surrogateescape")
+    output = output.replace(str(run), "<RUN>").replace(f"/.{game}/", "/.openttd/")
     return completed.returncode, files.kept(output.splitlines())
 
 
