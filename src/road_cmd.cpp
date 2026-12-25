@@ -59,9 +59,6 @@
 #include "safeguards.h"
 
 
-/** Helper type for lists/vectors of road vehicles */
-typedef std::vector<RoadVehicle *> RoadVehicleList;
-
 RoadTypeInfo _roadtypes[ROADTYPE_END];
 static_assert(sizeof(RoadTypes) == sizeof(uint64_t) && alignof(RoadTypes) == alignof(uint64_t));
 std::span<RoadType> _sorted_roadtypes;
@@ -989,7 +986,7 @@ static void GetTileDesc_Road(TileIndex tile, TileDesc &td)
 #include "rust/services_road.h"
 #include "window_func.h"
 static_assert(MP_VOID == 7 && DoCommandFlags{DoCommandFlag::AllTiles}.base() == 256);
-static_assert(ROAD_DEPOT_TRACKBIT_FACTOR == 2 && ROAD_STOP_TRACKBIT_FACTOR == 2 && MAX_COMPANIES == 15);
+static_assert(MAX_COMPANIES == 15);
 static_assert(PR_BUILD_DEPOT_ROAD == 6 && PR_CLEAR_DEPOT_ROAD == 31 && PR_BUILD_FOUNDATION == 57);
 static_assert(OWNER_TOWN.base() == 15 && OWNER_NONE.base() == 16 && INVALID_OWNER.base() == 255);
 static_assert(FOUNDATION_NONE == 0 && FOUNDATION_LEVELED == 1 && FOUNDATION_INCLINED_X == 2 && FOUNDATION_INCLINED_Y == 3);

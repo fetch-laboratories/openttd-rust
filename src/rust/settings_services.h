@@ -45,8 +45,5 @@ inline bool OpenTTDFundRoads() noexcept { return _settings_game.economy.fund_roa
 inline bool OpenTTDFundBuildings() noexcept { return _settings_game.economy.fund_buildings; }
 inline bool OpenTTDExclusiveRights() noexcept { return _settings_game.economy.exclusive_rights; }
 inline bool OpenTTDBribe() noexcept { return _settings_game.economy.bribe; }
-/** Adapt legacy callback widths and unused context arguments to a canonical setting read. */
-template <typename Result, auto Read, typename... Args>
-inline Result RustSettingRead(Args...) noexcept { return Read(); }
 inline bool RustUsingWallclockUnits(bool newgame) noexcept { return (newgame ? _settings_newgame : _settings_game).economy.timekeeping_units == TKU_WALLCLOCK; }
 #endif /* RUST_SETTINGS_SERVICES_H */

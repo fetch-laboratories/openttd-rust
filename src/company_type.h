@@ -21,12 +21,10 @@ static constexpr CompanyID COMPANY_NEW_COMPANY{254}; ///< The client wants a new
 static constexpr CompanyID COMPANY_SPECTATOR{255}; ///< The client is spectating
 
 using Owner = CompanyID;
-static constexpr Owner OWNER_BEGIN = Owner::Begin(); ///< First owner
 static constexpr Owner OWNER_TOWN{0x0F}; ///< A town owns the tile, or a town is expanding
 static constexpr Owner OWNER_NONE{0x10}; ///< The tile has no ownership
 static constexpr Owner OWNER_WATER{0x11}; ///< The tile/execution is done by "water"
 static constexpr Owner OWNER_DEITY{0x12}; ///< The object is owned by a superuser / goal script
-static constexpr Owner OWNER_END{0x13}; ///< Last + 1 owner
 static constexpr Owner INVALID_OWNER = Owner::Invalid(); ///< An invalid owner
 
 static const uint8_t MAX_COMPANIES = CompanyID::End().base();

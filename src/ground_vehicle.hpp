@@ -18,12 +18,6 @@
 #include "widgets/vehicle_widget.h"
 #include "rust/ground_vehicle_ffi.h"
 
-/** What is the status of our acceleration? */
-enum AccelStatus : uint8_t {
-	AS_ACCEL, ///< We want to go faster, if possible of course.
-	AS_BRAKE, ///< We want to stop.
-};
-
 #include "abi-record-ground.h"
 
 extern "C" uint8_t openttd_rust_ground_cache_equal(const GroundVehicleCache *, const GroundVehicleCache *);

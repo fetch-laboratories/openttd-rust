@@ -23,8 +23,8 @@ extern "C" {
 #endif
 struct Industry;
 struct RustPoolCore;
-typedef struct IndustryTileSpec OpenTTDIndustryTileSpec;
 struct IndustrySpec;
+struct IndustryTileSpec;
 RustPoolCore *openttd_rust_industry_pool(void);
 /* `delete industry`, for the scenario editor's remove-all button. */
 void openttd_rust_industry_delete(Industry *industry);

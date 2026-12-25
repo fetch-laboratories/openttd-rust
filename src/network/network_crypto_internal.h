@@ -12,9 +12,7 @@
 #include "../rust/auth_owner.hpp"
 
 constexpr size_t X25519_KEY_SIZE = 32;
-constexpr size_t X25519_NONCE_SIZE = 24;
 constexpr size_t X25519_MAC_SIZE = 16;
-constexpr size_t X25519_KEY_EXCHANGE_MESSAGE_SIZE = 8;
 
 struct X25519Key : std::array<uint8_t, X25519_KEY_SIZE> { ~X25519Key(); };
 struct X25519PublicKey : X25519Key {};

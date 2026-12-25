@@ -14,15 +14,6 @@
 #include "vehicle_base.h"
 #include "rust/aircraft_ffi.h"
 
-/**
- * Base values for flight levels above ground level for 'normal' flight and holding patterns.
- * Due to speed and direction, the actual flight level may be higher.
- */
-static constexpr int AIRCRAFT_MIN_FLYING_ALTITUDE = 120; ///< Minimum flying altitude above tile.
-static constexpr int AIRCRAFT_MAX_FLYING_ALTITUDE = 360; ///< Maximum flying altitude above tile.
-static constexpr int PLANE_HOLD_MAX_FLYING_ALTITUDE = 150; ///< holding flying altitude above tile of planes.
-static constexpr int HELICOPTER_HOLD_MAX_FLYING_ALTITUDE = 184; ///< holding flying altitude above tile of helicopters.
-
 struct Aircraft;
 
 /** An aircraft can be one of those types. */
@@ -45,8 +36,6 @@ enum AirVehicleFlags : uint8_t {
 
 	VAF_HELI_DIRECT_DESCENT      = 3, ///< The helicopter is descending directly at its destination (helipad or in front of hangar)
 };
-
-static const int ROTOR_Z_OFFSET         = 5;    ///< Z Offset between helicopter- and rotorsprite.
 
 void GetAircraftSpriteSize(EngineID engine, uint &width, uint &height, int &xoffs, int &yoffs, EngineImageType image_type);
 void UpdateAircraftCache(Aircraft *v, bool update_range = false);

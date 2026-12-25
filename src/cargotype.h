@@ -68,8 +68,6 @@ using CargoClasses = EnumBitSet<CargoClass, uint16_t>;
 
 static const uint8_t INVALID_CARGO_BITNUM = 0xFF; ///< Constant representing invalid cargo
 
-static const uint TOWN_PRODUCTION_DIVISOR = 256;
-
 struct CargoSpec;
 struct GRFFile;
 struct SpriteGroup;

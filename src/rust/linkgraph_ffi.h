@@ -14,7 +14,6 @@
 class LinkGraph;
 class LinkGraphJob;
 struct OpenTTDBaseStation;
-using OpenTTDLinkGraph = LinkGraph;
 #endif
 #include <stdint.h>
 #include <stddef.h>

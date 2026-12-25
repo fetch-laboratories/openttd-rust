@@ -45,8 +45,6 @@ enum RoadTramTypes : uint8_t {
 };
 DECLARE_ENUM_AS_BIT_SET(RoadTramTypes)
 
-static const RoadTramType _roadtramtypes[] = { RTT_ROAD, RTT_TRAM };
-
 /**
  * Enumeration for the road parts on a tile.
  *

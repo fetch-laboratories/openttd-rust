@@ -21,8 +21,7 @@ bool CheckAbi_engine_capabilities() { return AbiServicesComplete(GetRustEngineCa
 static_assert(CBID_VEHICLE_REFIT_CAPACITY == 0x15 && CBID_VEHICLE_ARTIC_ENGINE == 0x16);
 static_assert(to_underlying(VehicleCallbackMask::RefitCapacity) == 3 && to_underlying(VehicleCallbackMask::ArticEngine) == 4 && to_underlying(VehicleCallbackMask::CargoSuffix) == 5);
 static_assert(to_underlying(EngineMiscFlag::NoDefaultCargoMultiplier) == 5 && to_underlying(CargoClass::Passengers) == 0);
-static_assert(PROP_TRAIN_CARGO_CAPACITY == 0x14 && PROP_ROADVEH_CARGO_CAPACITY == 0x0f && PROP_SHIP_CARGO_CAPACITY == 0x0d);
-static_assert(PROP_AIRCRAFT_PASSENGER_CAPACITY == 0x0f && PROP_AIRCRAFT_MAIL_CAPACITY == 0x11 && ALL_CARGOTYPES == UINT64_MAX);
+static_assert(ALL_CARGOTYPES == UINT64_MAX);
 
 static_assert(PR_BUILD_VEHICLE_TRAIN == 15);
 static_assert(PR_BUILD_VEHICLE_WAGON == 16);

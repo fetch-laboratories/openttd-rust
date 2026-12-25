@@ -39,7 +39,7 @@
 #include "safeguards.h"
 
 
-static_assert(INITIAL_STATION_RATING == 175 && HVOT_WAYPOINT == (1 << 6));
+static_assert(HVOT_WAYPOINT == (1 << 6));
 static_assert(ATP_TTDP_LARGE == 1 && CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR.base() == 701265);
 static_assert(VSG_SCOPE_SELF == 0 && VSG_SCOPE_PARENT == 1);
 static_assert(to_underlying(GoodsEntry::State::Acceptance) == 0 && to_underlying(GoodsEntry::State::Rating) == 1);

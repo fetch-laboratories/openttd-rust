@@ -16,7 +16,6 @@
 typedef LinkGraph::BaseNode Node;
 typedef OpenTTDLiveEdge Edge;
 
-typedef const LinkGraph::BaseNode ConstNode;
 typedef const OpenTTDLiveEdge ConstEdge;
 
 

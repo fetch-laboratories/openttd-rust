@@ -284,14 +284,6 @@ public:
 		return ret;
 	}
 
-	/**
-	 * Count the number of ranges with equal keys in this MultiMap.
-	 * @return Number of ranges with equal keys.
-	 */
-	size_t MapSize() const
-	{
-		return this->Map::size();
-	}
 };
 
 #endif /* MULTIMAP_HPP */
