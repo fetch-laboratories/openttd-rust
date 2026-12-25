@@ -62,7 +62,7 @@ Execution order: phase 2, then phases 4, 5, 6 ([goal and phases](planning.md#goa
 
 | Order | Stage | Remaining scope | Exit criterion | Status |
 | ---: | --- | --- | --- | --- |
-| 1 | Phase 2: storage (#716) | Rust owns every simulation pool and the map. Left: the airport state machines and last pool services (#1437), and the fixtures of #736 (`COMMAND_SOURCE` stays in `stations.py` until phase 5) | Rust owns every simulation pool and the map (the three network pools are phase 5's); no field of a pool or the map that Rust uses is behind a native service. State with a phase 4 owner (settings, `_random`, timers, signs) does not count | **Current** |
+| 1 | Phase 2: storage (#716) | Rust owns every simulation pool and the map. Left: the last pool services (#1437 PR 2), and the fixtures of #736 (`COMMAND_SOURCE` stays in `stations.py` until phase 5) | Rust owns every simulation pool and the map (the three network pools are phase 5's); no field of a pool or the map that Rust uses is behind a native service. State with a phase 4 owner (settings, `_random`, timers, signs) does not count | **Current** |
 | 2 | Phase 4: support | ~31,900 lines (support, graphics/viewport, the gamelog and `GSTR` chunks with the save codec's last C++, `newgrf_profiling`, `openttd.cpp` startup) | Per [planning](planning.md#goal-and-phases) | Begun beside phase 2; plan: [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393), 36,335 lines with the bundled JSON's users and the leaves of phase 2 |
 | 3 | Phase 5: GUI, drawing, networking, platform | ~74,600 lines of its own areas (incl. #730, #1199, #668 reviewed network plans, [ADR 0057](adr/0057-networking-moves-to-phase-5.md)), and about 11,000 phase 2 leaves: type and map headers, command facades, simulation drawing | Per [planning](planning.md#goal-and-phases) | Plan when next |
 | 4 | Phase 6: Squirrel & final retirement | Squirrel with about 7,500 lines of script declarations and VM shims; remaining glue and tests | Zero C++; native candidate targets removed ([ADR 0001](adr/0001-full-rust-rewrite.md)) | Plan when next |
@@ -79,9 +79,9 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)); open PRs 
 No reviewer has read the last corrections of the plans below: name them to the PR's behaviour reviewer.
 
 Planned and reviewed, waiting on a port that is open:
-1. **#1437 PR 2** (the last pool services and `_current_company`; about 4,200 lines over 115 Rust files), once PR 1 and #1400's random streams have merged, in a gap between simulation ports. Phase 2 cannot exit without it. No reviewer has read its last corrections.
-2. **#1321 PR 1a** (game settings; about 4,400), in a gap between ports, since it overlaps most of them. It heads the settings chain (#1321, #1406, #1400 PR 2); PR 2 also converts the four large service tables, the shared one under #1487. No reviewer has read its last corrections: name them to the PR's behaviour reviewer.
-3. **#1400 PR 1** (timers, cache check, high scores, CPU test; about 3,300; two implementers can write it), once #1437 PR 2 has merged. No reviewer has read its last corrections.
+1. **#1400 PR 1** (timers, cache check, high scores, CPU test; about 3,300; two implementers can write it), once #1437 PR 2 has merged. No reviewer has read its last corrections.
+
+Being planned: **#1401** (sprite cache, sprite files, palettes), which heads the drawing chain (#1402, #1403, #1404, #1405) and waits on nothing; **#1320** (sound), behind #1394 PR 2; **#1396 PR 2** (currencies, collation), behind PR 1.
 
 To plan next: **#1394 PR 3** (file lists, script checksum, `3rdparty/md5`; about 3,300) once PR 2 is in review, and **#1321 PR 1b** (client settings, about 2,000) behind PR 1a.
 
@@ -119,13 +119,13 @@ An agent holds each; the PR's status comment has its state. They fill the seven 
 
 | Port | Waits on |
 | --- | --- |
-| #1437 PR 1 (airport state machines) | Nothing |
+| #1437 PR 2 (last pool services, `_current_company`) | Nothing; phase 2's last port |
 | #1397 PR 2 (game script strings, `GSTR`) | Nothing |
 | #1395 PR 3 (last blitters) | Nothing |
 | #1396 PR 1 (string formatting) | Root's bootstrap Full before it queues, for its two workflow files; it leads to #1402 |
 | #1399 PR 1 (console, debug output, profiler) | A Windows run of its `-d` console before review |
 | #1394 PR 2 (base media, music, NewGRF scan) | Nothing; frees #1320 |
-| #1400's random streams | Nothing; before #1437 PR 2 |
+| #1321 PR 1a (game settings) | Merges after the ports above, which it overlaps. It heads the settings chain (#1321, #1406, #1400 PR 2); #1400 PR 2 also converts the four large service tables, the shared one under #1487 |
 
 | Work | State | Next action |
 | --- | --- | --- |
