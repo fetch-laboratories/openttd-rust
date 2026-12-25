@@ -14,6 +14,7 @@ use crate::company_type::CompanyID;
 use crate::debug::{Bytes, debug};
 use crate::error::{WarningLevel, show_error_message};
 use crate::gfx_type::SpriteType;
+use crate::settings_type::settings_client;
 use crate::sprite_file_type::SpriteFileRef;
 use crate::spritecache_type::{SpriteCacheCtrlFlag, SpriteCacheCtrlFlags};
 use crate::spriteloader::{
@@ -411,7 +412,7 @@ impl SpriteSource {
         let zoom_min = if self.sprite_type == SpriteType::Font {
             ZoomLevel::Min
         } else {
-            crate::blitter::settings().sprite_zoom_min()
+            settings_client().gui.sprite_zoom_min.get()
         };
         let (allow_2x, allow_1x) = if load_32bpp {
             (

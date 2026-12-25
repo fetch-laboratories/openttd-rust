@@ -32,8 +32,7 @@ use crate::saveload::strings_sl::copy_from_old_name;
 use crate::saveload::{SaveLoadVersion, version_before};
 use crate::services::{ByteSpan, Services};
 use crate::services_assert::native_assert;
-use crate::settings_table::{CompanySettings, VehicleDefaults};
-use crate::settings_type::settings_game;
+use crate::settings_type::{CompanySettings, VehicleDefaultSettings, settings_game};
 use crate::strings_type::SPECSTR_PRESIDENT_NAME;
 use crate::table::strings::STR_SV_UNNAMED;
 use crate::tile_map::set_tile_type;
@@ -84,7 +83,7 @@ pub(super) fn company_headquarters(s: &Services) {
 ///
 /// The renewal head is overwritten, as the original does: an older savegame has no list.
 #[expect(unsafe_code, reason = "stores to the live records")]
-pub(super) fn company_renewal(s: &Services, client_settings: Option<&CompanySettings>) {
+pub(super) fn company_renewal(s: &Services, client_settings: Option<CompanySettings>) {
     for c in CompanyRef::iterate(s) {
         // SAFETY: A live company's member; one field-sized store.
         unsafe { c.renewal_head().write(std::ptr::null_mut()) };
@@ -104,9 +103,7 @@ pub(super) fn company_renewal(s: &Services, client_settings: Option<&CompanySett
         get_first_playable_company_id(crate::command_post::company(s)),
     );
     if let (Some(settings), Some(c)) = (client_settings, c) {
-        // SAFETY: The live record's settings, which `_settings_client` does not overlap; they
-        // are plain values.
-        unsafe { std::ptr::copy_nonoverlapping(settings, c.settings(), 1) };
+        c.set_settings(settings);
     }
 }
 
@@ -162,11 +159,10 @@ pub(super) fn company_bankrupt_asked(s: &Services) {
 
 /// `SLV_120`: the vehicle defaults, `old_vds`, moved from the game's settings to each company's.
 #[expect(unsafe_code, reason = "stores to the live records")]
-pub(super) fn company_vehicle_defaults(s: &Services, old_vds: &VehicleDefaults) {
+pub(super) fn company_vehicle_defaults(s: &Services, old_vds: VehicleDefaultSettings) {
     for c in CompanyRef::iterate(s) {
-        // SAFETY: The live record's settings, which `_old_vds` does not overlap; they are plain
-        // values.
-        unsafe { std::ptr::copy_nonoverlapping(old_vds, c.vehicle_defaults(), 1) };
+        // SAFETY: A live company's member; one store.
+        unsafe { c.vehicle_defaults().write(old_vds) };
     }
 }
 

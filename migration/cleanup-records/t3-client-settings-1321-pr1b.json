@@ -1,0 +1,46 @@
+[
+  {
+    "from": "rust/openttd-kernels/src/settings_table.rs | struct VehicleDefaults | allow clippy::struct_field_names",
+    "kind": "carry",
+    "to": "rust/openttd-kernels/src/settings_type.rs | struct VehicleDefaultSettings | allow clippy::struct_field_names",
+    "tool": "rust"
+  },
+  {
+    "kind": "growth",
+    "added": {
+      "rust/expanded.rs | _old_vds": 1,
+      "rust/expanded.rs | _settings_client": 1,
+      "rust/expanded.rs | openttd_rust_authorized_keys_add": 1,
+      "rust/expanded.rs | openttd_rust_authorized_keys_assign": 1,
+      "rust/expanded.rs | openttd_rust_authorized_keys_remove": 1
+    },
+    "counter": "exports",
+    "existing_alternatives": "For the objects, C++ keeping both behind the address catalog this change deletes: a moved field behind a service. For the keys, openttd_rust_owned_bytes_assign replaces one string and cannot grow, shrink or replace a list, and the company allow list's export only tests for a key.",
+    "reason": "_settings_client and _old_vds are Rust statics that C++ reads and writes in place under their original names. The three lists of authorized keys in NetworkSettings are Rust vectors, so the console command's Add and Remove and the configuration's load, which keeps duplicates that Add refuses, change them through Rust.",
+    "retirement_condition": "_settings_client with the last C++ reader of a client setting; _old_vds with the native descriptors that name it; assign with the C++ load of openttd.cfg; add and remove with the authorized_key console command.",
+    "retiring_owner": "#1321 PR 2 (_old_vds) and PR 3 (assign); #1448 (_settings_client, with the windows); #730 (add and remove, with the network console commands)"
+  },
+  {
+    "kind": "growth",
+    "added": {
+      "abi-record-settings.h": 205,
+      "abi-table-network_lifecycle.h": 36
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "The hand-written C++ structs of settings_type.h and the hand-written lifecycle table of network_lifecycle_ffi.h, which these replace: a second member list beside Rust's.",
+    "reason": "The generated declarations of ClientSettings and its seven member records. The table header replaces the hand-written declaration of a table this change removes three members from, as docs/porting.md asks of a touched table (service_table!).",
+    "retirement_condition": "When no C++ reads a member of the client settings, and when C++ no longer fills the lifecycle table.",
+    "retiring_owner": "#1448 (the windows and drivers), after #1321 PR 2 and PR 3; #730 and the owners of the C++ behind the lifecycle table's slots"
+  },
+  {
+    "kind": "growth",
+    "added": {
+      "src/tests/test_network_crypto.cpp": 19
+    },
+    "counter": "tests_cpp",
+    "existing_alternatives": "NetworkAuthorizedKeys::Add in the test, as before: it would allocate in Rust what the test's C++ list never frees.",
+    "reason": "The kept test of the C++ authentication providers passes them passwords and key lists, which are now Rust vectors. It builds them as borrowed views without capacity over its own strings.",
+    "retirement_condition": "With the C++ provider classes the test exercises.",
+    "retiring_owner": "#730"
+  }
+]

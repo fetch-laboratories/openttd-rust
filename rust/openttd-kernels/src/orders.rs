@@ -58,6 +58,7 @@ use crate::raw_field::{read_field, record_accessors, write_field};
 use crate::script_object::PackCommand;
 use crate::services::{ByteSpan, CommandCost, Cost};
 use crate::services_assert::{native_assert, not_reached};
+use crate::settings_type::settings_client;
 use crate::station_type::StationID;
 use crate::strings_type::StringID;
 use crate::table::strings::{
@@ -3365,12 +3366,10 @@ fn check_aircraft_order_distance(v_new: VehicleRef, v_order: VehicleRef, s: &Lea
 
 /// `CheckOrders`: check the orders of a vehicle, to see if there are invalid orders and
 /// stuff.
-#[expect(unsafe_code, reason = "reads the process-wide order review setting")]
 pub(crate) fn check_orders(v: VehicleRef, s: &Leaves) {
-    // SAFETY: The settings catalogue addresses the process-wide setting; one field-sized load.
-    let order_review_system = || unsafe { s.shared().settings().order_review_system.read() };
+    let order_review_system = &settings_client().gui.order_review_system;
     /* Does the user wants us to check things? */
-    if order_review_system() == 0 {
+    if order_review_system.get() == 0 {
         return;
     }
 
@@ -3380,7 +3379,7 @@ pub(crate) fn check_orders(v: VehicleRef, s: &Leaves) {
     }
 
     /* Do nothing for stopped vehicles if setting is '1' */
-    if order_review_system() == 1 && v.vehstatus().test(VehState::Stopped) {
+    if order_review_system.get() == 1 && v.vehstatus().test(VehState::Stopped) {
         return;
     }
 

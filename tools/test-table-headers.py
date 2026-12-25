@@ -89,17 +89,6 @@ class TableHeaderTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(self.hits(tree({"src/map_func.h": text})), [])
 
-    def test_generated_setting_addresses_record_is_a_table(self) -> None:
-        files = tree(
-            {
-                "src/settings_type.h": '#include "abi-record-settings.h"\n#include <abi-record-setting_addresses.h>\n',
-            }
-        )
-        self.assertEqual(
-            self.hits(files),
-            ["src/settings_type.h -> generated-abi/abi-record-setting_addresses.h"],
-        )
-
     def test_generated_service_table_is_refused_from_core_headers(self) -> None:
         for name, extra, expected in (
             (

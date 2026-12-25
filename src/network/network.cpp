@@ -44,7 +44,6 @@
 #include "../rust/network_frame_table.h"
 #include "../rust/session_native.hpp"
 #include "../rust/string_services.h"
-#include "../rust/settings_services.h"
 #ifdef DEBUG_DUMP_COMMANDS
 #	include "../fileio_func.h"
 #	include "../core/string_consumer.hpp"
@@ -52,6 +51,8 @@
 #include <charconv>
 
 #include "table/strings.h"
+#include "../rust/network_lifecycle_table.h"
+#include "../rust/owned_bytes.h"
 
 #include "../safeguards.h"
 
@@ -148,15 +149,11 @@ bool NetworkCanJoinCompany(CompanyID company_id)
 }
 
 
-/**
- * Simple helper to find the location of the given authorized key in the authorized keys.
- * @param authorized_keys The keys to look through.
- * @param authorized_key The key to look for.
- * @return The iterator to the location of the authorized key, or \c authorized_keys.end().
- */
-static auto FindKey(auto *authorized_keys, std::string_view authorized_key)
-{
-	return std::ranges::find_if(*authorized_keys, [authorized_key](auto &value) { return StrEqualsIgnoreCase(value, authorized_key); });
+/* Rust owns the keys: it adds and removes them, and frees them (network_type.rs). */
+extern "C" {
+uint8_t openttd_rust_authorized_keys_add(NetworkAuthorizedKeys *, OpenTTDByteSpan);
+uint8_t openttd_rust_authorized_keys_remove(NetworkAuthorizedKeys *, OpenTTDByteSpan);
+void openttd_rust_authorized_keys_assign(NetworkAuthorizedKeys *, const OpenTTDByteSpan *, size_t);
 }
 
 /**
@@ -166,7 +163,7 @@ static auto FindKey(auto *authorized_keys, std::string_view authorized_key)
  */
 bool NetworkAuthorizedKeys::Contains(std::string_view key) const
 {
-	return FindKey(this, key) != this->end();
+	return std::ranges::any_of(*this, [key](const auto &value) { return StrEqualsIgnoreCase(RustBytesView(value), key); });
 }
 
 /**
@@ -176,13 +173,7 @@ bool NetworkAuthorizedKeys::Contains(std::string_view key) const
  */
 bool NetworkAuthorizedKeys::Add(std::string_view key)
 {
-	if (key.empty()) return false;
-
-	auto iter = FindKey(this, key);
-	if (iter != this->end()) return false;
-
-	this->emplace_back(key);
-	return true;
+	return openttd_rust_authorized_keys_add(this, RustByteSpan(key)) != 0;
 }
 
 /**
@@ -192,11 +183,18 @@ bool NetworkAuthorizedKeys::Add(std::string_view key)
  */
 bool NetworkAuthorizedKeys::Remove(std::string_view key)
 {
-	auto iter = FindKey(this, key);
-	if (iter == this->end()) return false;
+	return openttd_rust_authorized_keys_remove(this, RustByteSpan(key)) != 0;
+}
 
-	this->erase(iter);
-	return true;
+/**
+ * Replace the authorized keys with the given ones, duplicates included.
+ * @param keys The new keys.
+ */
+void NetworkAuthorizedKeys::Assign(std::span<const std::string_view> keys)
+{
+	std::vector<OpenTTDByteSpan> spans;
+	for (std::string_view key : keys) spans.push_back(RustByteSpan(key));
+	openttd_rust_authorized_keys_assign(this, spans.data(), spans.size());
 }
 
 
@@ -271,7 +269,7 @@ void NetworkTextMessage(NetworkAction action, TextColour colour, bool self_send,
 /* Calculate the frame-lag of a client */
 uint NetworkCalculateLag(const NetworkClientSocket *cs)
 {
-	return openttd_rust_network_calculate_lag(&GetRustNetworkFrameServices(), cs);
+	return openttd_rust_network_calculate_lag(cs);
 }
 
 
@@ -686,18 +684,22 @@ bool NetworkValidateServerName(std::string &server_name)
 static void CheckClientAndServerName()
 {
 	static const std::string fallback_client_name = "Unnamed Client";
-	StrTrimInPlace(_settings_client.network.client_name);
-	if (_settings_client.network.client_name.empty() || _settings_client.network.client_name == fallback_client_name) {
+	std::string client_name{RustBytesView(_settings_client.network.client_name)};
+	StrTrimInPlace(client_name);
+	if (client_name.empty() || client_name == fallback_client_name) {
 		Debug(net, 1, "No \"client_name\" has been set, using \"{}\" instead. Please set this now using the \"name <new name>\" command", fallback_client_name);
-		_settings_client.network.client_name = fallback_client_name;
+		client_name = fallback_client_name;
 	}
+	RustBytesAssign(_settings_client.network.client_name, client_name);
 
 	static const std::string fallback_server_name = "Unnamed Server";
-	StrTrimInPlace(_settings_client.network.server_name);
-	if (_settings_client.network.server_name.empty() || _settings_client.network.server_name == fallback_server_name) {
+	std::string server_name{RustBytesView(_settings_client.network.server_name)};
+	StrTrimInPlace(server_name);
+	if (server_name.empty() || server_name == fallback_server_name) {
 		Debug(net, 1, "No \"server_name\" has been set, using \"{}\" instead. Please set this now using the \"server_name <new name>\" command", fallback_server_name);
-		_settings_client.network.server_name = fallback_server_name;
+		server_name = fallback_server_name;
 	}
+	RustBytesAssign(_settings_client.network.server_name, server_name);
 }
 
 
@@ -997,7 +999,6 @@ const OpenTTDNetworkLifecycleServices &GetRustNetworkLifecycleServices() noexcep
 {
 	static_assert(SERVER_GAME_TYPE_LOCAL == 0 && CLIENT_ID_SERVER == 1);
 	static const OpenTTDNetworkLifecycleServices services{
-		.admin_auth_configured = RustNetworkAdminAuthenticationConfigured,
 		.admins_close = []() noexcept {
 			for (ServerNetworkAdminSocketHandler *as : ServerNetworkAdminSocketHandler::Iterate()) {
 				as->CloseConnection(true);
@@ -1020,10 +1021,16 @@ const OpenTTDNetworkLifecycleServices &GetRustNetworkLifecycleServices() noexcep
 			assert(NetworkClientInfo::CanAllocateItem());
 			auto *ci = new NetworkClientInfo(CLIENT_ID_SERVER);
 			ci->client_playas = COMPANY_SPECTATOR;
-			ci->client_name = _settings_client.network.client_name;
+			ci->client_name = RustBytesView(_settings_client.network.client_name);
 			return ci;
 		},
-		.auth_client_key = []() noexcept { NetworkAuthenticationClientHandler::EnsureValidSecretKeyAndUpdatePublicKey(_settings_client.network.client_secret_key, _settings_client.network.client_public_key); },
+		.auth_client_key = []() noexcept {
+			std::string secret_key{RustBytesView(_settings_client.network.client_secret_key)};
+			std::string public_key{RustBytesView(_settings_client.network.client_public_key)};
+			NetworkAuthenticationClientHandler::EnsureValidSecretKeyAndUpdatePublicKey(secret_key, public_key);
+			RustBytesAssign(_settings_client.network.client_secret_key, secret_key);
+			RustBytesAssign(_settings_client.network.client_public_key, public_key);
+		},
 		.check_names = []() noexcept { CheckClientAndServerName(); },
 		.close_admin_listeners = []() noexcept { ServerNetworkAdminSocketHandler::CloseListeners(); },
 		.close_client_listeners = []() noexcept { ServerNetworkGameSocketHandler::CloseListeners(); },
@@ -1040,7 +1047,6 @@ const OpenTTDNetworkLifecycleServices &GetRustNetworkLifecycleServices() noexcep
 		.initialize_pools = [](bool close_admins) noexcept { InitializeNetworkPools(close_admins); },
 		.join_connection = []() noexcept -> OpenTTDByteSpan { const auto &connection = _network_join.connection_string; return {reinterpret_cast<const uint8_t *>(connection.data()), connection.size()}; },
 		.kill_connecters = []() noexcept { TCPConnecter::KillAll(); },
-		.last_joined = RustNetworkLastJoined,
 		.listen_admins = [](uint16_t port) noexcept -> bool { return ServerNetworkAdminSocketHandler::Listen(port); },
 		.listen_clients = [](uint16_t port) noexcept -> bool { return ServerNetworkGameSocketHandler::Listen(port); },
 		.parse_connection = [](OpenTTDByteSpan connection, uint8_t *company, void *resolved) noexcept {
@@ -1048,7 +1054,6 @@ const OpenTTDNetworkLifecycleServices &GetRustNetworkLifecycleServices() noexcep
 			*static_cast<std::string *>(resolved) = ServerAddress::Parse(std::string_view(reinterpret_cast<const char *>(connection.data), connection.size), NETWORK_DEFAULT_PORT, &join_as).connection_string;
 			*company = join_as.base();
 		},
-		.remember_joined_server = RustNetworkSetLastJoined,
 		.reset_restart_time = []() noexcept { ChangeNetworkRestartTime(true); },
 		.set_info_company = [](void *info, uint8_t company) noexcept { static_cast<NetworkClientInfo *>(info)->client_playas = CompanyID(company); },
 		.set_join_info = [](void *resolved, uint8_t company, const void *password) noexcept {
@@ -1058,7 +1063,7 @@ const OpenTTDNetworkLifecycleServices &GetRustNetworkLifecycleServices() noexcep
 		},
 		.set_network_server = RustSetNetworkServer,
 		.set_networking = RustSetNetworking,
-		.set_server_info_key = [](void *info) noexcept { static_cast<NetworkClientInfo *>(info)->public_key = _settings_client.network.client_public_key; },
+		.set_server_info_key = [](void *info) noexcept { static_cast<NetworkClientInfo *>(info)->public_key = RustBytesView(_settings_client.network.client_public_key); },
 		.udp_initialize = []() noexcept { NetworkUDPInitialize(); },
 		.udp_listen = []() noexcept { NetworkUDPServerListen(); },
 		.update_client_info = [](uint32_t client_id) noexcept { NetworkUpdateClientInfo(static_cast<ClientID>(client_id)); },

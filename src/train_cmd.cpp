@@ -45,7 +45,6 @@
 #include "rust/vehicle_refit_ffi.h"
 #include "rust/command_cost_services.h"
 #include "rust/engine_services.h"
-#include "rust/settings_services.h"
 OpenTTDTrainHandle TrainHandle(const Train *v) noexcept
 {
 	return {RustVehicle(v), v == nullptr ? nullptr : v->GetRustState()};

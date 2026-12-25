@@ -1,27 +1,31 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! `settings_type.h`: the settings records and the game settings' storage.
+//! `settings_type.h`: the settings records and their storage.
 //!
-//! [`settings_game`] and [`settings_newgame`] are the process-wide objects `_settings_game` and
-//! `_settings_newgame`. C++ declares both and reads and writes their members in place, so every
+//! [`settings_game`], [`settings_newgame`] and [`settings_client`] are the process-wide objects
+//! `_settings_game`, `_settings_newgame` and `_settings_client`. C++ declares them and reads and
+//! writes their members in place, so every
 //! member either language can write is a [`Cell`], which has the layout of its content; only the
 //! nested records are plain. One read is one field-sized load at the point where the original
 //! reads the setting.
 //!
 //! **Contract.** The game-state mutex serializes every access. No reference to a cell's content
-//! outlives the statement that takes it. A link graph worker reads its job's copy.
-//!
-//! `_settings_client` is C++ storage until #1321's PR 1b: [`SettingAddresses`] holds the
-//! process-lifetime addresses of the client settings that Rust reads.
+//! outlives the statement that takes it. A link graph worker reads its job's copy. One read is
+//! outside the mutex, as in the original: a debug line printed off the game thread loads
+//! `gui.show_date_in_logs`.
 use crate::cargo_type::CargoType;
 use crate::cargotype::{CargoClass, CargoClasses, cargo_spec_get};
 use crate::command_type::CommandPauseLevel;
 use crate::economy_type::EconomyType;
 use crate::game_state::GameState;
 use crate::genworld::LandscapeGenerator;
+use crate::gfx_type::Colours;
 use crate::heightmap::HeightmapRotation;
 use crate::industrytype::NativeVec;
 use crate::landscape_type::{BorderFlags, LandscapeType};
 use crate::linkgraph_type::DistributionType;
+use crate::network_type::{NetworkAuthorizedKeys, ServerGameType};
+use crate::order_type::OrderStopLocation;
+use crate::signal_type::SignalType;
 use crate::timer_game_calendar::CalendarYear;
 use crate::town_type::{TownCargoGenMode, TownFounding, TownLayout};
 use crate::trees::ExtraTreePlacement;
@@ -493,53 +497,403 @@ crate::abi::shared_records! {
         /// Settings related to used currency/unit system in the current game.
         pub locale: LocaleSettings,
     }
-    /// Process-lifetime addresses of canonical settings, shared by simulation owners.
-    "OpenTTDSettingAddresses" ["setting_addresses"] => pub struct SettingAddresses {
-        pub ai_developer_tools: *const bool,
-        pub ambient: *const bool,
-        pub bytes_per_frame: *const u16,
-        pub bytes_per_frame_burst: *const u16,
-        pub commands_per_frame: *const u16,
-        pub commands_per_frame_server: *const u16,
-        pub developer: *const u8,
-        pub disaster_sound: *const bool,
-        pub frame_freq: *const u8,
-        pub last_newgrf_count: *const u32,
-        pub loading_indicators: *const u8,
-        pub lost_vehicle_warn: *const bool,
-        pub max_clients: *const u8,
-        pub max_commands_in_queue: *const u16,
-        pub max_companies: *const u8,
-        pub max_download_time: *const u16,
-        pub max_init_time: *const u16,
-        pub max_join_time: *const u16,
-        pub max_lag_time: *const u16,
-        pub max_password_time: *const u16,
-        pub min_active_clients: *const u8,
-        pub new_nonstop: *const bool,
-        pub new_year: *const bool,
-        pub newgrf_default_palette: *const u8,
-        pub old_vehicle_warn: *const bool,
-        pub order_review_system: *const u8,
-        pub participate_survey: *const u8,
-        pub pause_on_join: *const bool,
-        pub pause_on_newgame: *const bool,
-        pub population_in_label: *const bool,
-        pub reload_cfg: *const bool,
-        pub server_admin_port: *const u16,
-        pub server_game_type: *const u8,
-        pub server_port: *const u16,
-        pub sg_full_load_any: *const bool,
-        pub sg_new_nonstop: *const bool,
-        pub show_date_in_logs: *const bool,
-        pub show_finances: *const bool,
-        pub sprite_zoom_min: *const i8,
-        pub starting_colour: *const u8,
-        pub starting_colour_secondary: *const u8,
-        pub sync_freq: *const u16,
-        pub vehicle_income_warn: *const bool,
-        pub zoom_max: *const i8,
-        pub zoom_min: *const i8,
+    /// Settings related to the GUI and other stuff that is not saved in the savegame.
+    "GUISettings" ["settings"] => pub struct GUISettings {
+        /// New full load calculation, any cargo must be full read from pre v93 savegames.
+        pub sg_full_load_any: Cell<bool>,
+        /// If a vehicle can't find its destination, show a warning.
+        pub lost_vehicle_warn: Cell<bool>,
+        /// Perform order reviews on vehicles.
+        pub order_review_system: Cell<u8>,
+        /// If a vehicle isn't generating income, show a warning.
+        pub vehicle_income_warn: Cell<bool>,
+        /// If a vehicle is getting old, show a warning.
+        pub old_vehicle_warn: Cell<bool>,
+        /// Show finances at end of year.
+        pub show_finances: Cell<bool>,
+        /// `TTDPatch` compatible nonstop handling read from pre v93 savegames.
+        pub sg_new_nonstop: Cell<bool>,
+        /// `TTDPatch` compatible nonstop handling.
+        pub new_nonstop: Cell<bool>,
+        /// What is the default stop location of trains?
+        pub stop_location: Cell<OrderStopLocation> => "OrderStopLocation",
+        /// Scroll when moving mouse to the edge (see `ViewportAutoscrolling`).
+        pub auto_scrolling: Cell<u8>,
+        /// Duration of error message.
+        pub errmsg_duration: Cell<u8>,
+        /// Time required to activate a hover event, in milliseconds.
+        pub hover_delay_ms: Cell<u16>,
+        /// Display terraform toolbar when displaying rail, road, water and airport toolbars.
+        pub link_terraform_toolbar: Cell<bool>,
+        /// Colour used for land and heightmap at the smallmap.
+        pub smallmap_land_colour: Cell<u8>,
+        /// Linkgraph overlay colours.
+        pub linkgraph_colours: Cell<u8>,
+        /// Viewport scroll mode.
+        pub scroll_mode: Cell<u8>,
+        /// Smooth scroll viewports.
+        pub smooth_scroll: Cell<bool>,
+        /// Show a permanent tooltip when dragging tools.
+        pub measure_tooltip: Cell<bool>,
+        /// Options for displaying company liveries, 0=none, 1=self, 2=all.
+        pub liveries: Cell<u8>,
+        /// Choose the chat message target with `<ENTER>`, true=all clients, false=your team.
+        pub prefer_teamchat: Cell<bool>,
+        /// Use the "advanced" vehicle list.
+        pub advanced_vehicle_list: Cell<u8>,
+        /// Show loading indicators.
+        pub loading_indicators: Cell<u8>,
+        /// The default rail type for the rail GUI.
+        pub default_rail_type: Cell<u8>,
+        /// Position of toolbars, 0=left, 1=center, 2=right.
+        pub toolbar_pos: Cell<u8>,
+        /// Position of statusbar, 0=left, 1=center, 2=right.
+        pub statusbar_pos: Cell<u8>,
+        /// Windows snap at each other if closer than this.
+        pub window_snap_radius: Cell<u8>,
+        /// Soft limit of maximum number of non-stickied non-vital windows (0 = no limit).
+        pub window_soft_limit: Cell<u8>,
+        /// Minimum zoom out level.
+        pub zoom_min: Cell<ZoomLevel> => "ZoomLevel",
+        /// Maximum zoom out level.
+        pub zoom_max: Cell<ZoomLevel> => "ZoomLevel",
+        /// Maximum zoom level at which higher-resolution alternative sprites will be used (if
+        /// available) instead of scaling a lower resolution sprite.
+        pub sprite_zoom_min: Cell<ZoomLevel> => "ZoomLevel",
+        /// How often should we do autosaves?
+        pub autosave_interval: Cell<u32>,
+        /// Should we do threaded saves?
+        pub threaded_saves: Cell<bool>,
+        /// Name the autosave in a different way.
+        pub keep_all_autosave: Cell<bool>,
+        /// Save an autosave when you quit the game, but do not ask "Do you really want to quit?".
+        pub autosave_on_exit: Cell<bool>,
+        /// Save an autosave when you get disconnected from a network game with an error?
+        pub autosave_on_network_disconnect: Cell<bool>,
+        /// Should the default savegame/screenshot name use long dates (31th Dec 2008), short dates
+        /// (31-12-2008) or ISO dates (2008-12-31).
+        pub date_format_in_default_names: Cell<u8>,
+        /// Controls how many autosavegames are made before the game starts to overwrite (names them
+        /// 0 to `max_num_autosaves` - 1).
+        pub max_num_autosaves: Cell<u8>,
+        /// Show the population of a town in its label?
+        pub population_in_label: Cell<bool>,
+        /// Should we emulate right mouse clicking?
+        pub right_mouse_btn_emulation: Cell<u8>,
+        /// Scrolling using the scroll wheel?
+        pub scrollwheel_scrolling: Cell<u8>,
+        /// How much 'wheel' per incoming event from the OS?
+        pub scrollwheel_multiplier: Cell<u8>,
+        /// Show arrivals and departures in vehicle timetables.
+        pub timetable_arrival_departure: Cell<bool>,
+        /// Close window with right click.
+        pub right_click_wnd_close: Cell<u8> => "RightClickClose",
+        /// Should toolbar dropdown buttons autoselect when releasing the mouse button.
+        pub toolbar_dropdown_autoselect: Cell<bool>,
+        /// Whether to start new games paused or not.
+        pub pause_on_newgame: Cell<bool>,
+        /// Select which signal types are shown in the signal GUI.
+        pub signal_gui_mode: Cell<u8> => "SignalGUISettings",
+        /// Which signal types to cycle with the build signal tool.
+        pub cycle_signal_types: Cell<u8> => "SignalCycleSettings",
+        /// The default signal type, which is set automatically by the last signal used. Not
+        /// available in Settings.
+        pub default_signal_type: Cell<SignalType> => "SignalType",
+        /// When does newspaper become coloured?
+        pub coloured_news_year: Cell<CalendarYear> => "TimerGameCalendar::Year",
+        /// Time units for timetables: days, seconds, or ticks.
+        pub timetable_mode: Cell<u8> => "TimetableMode",
+        /// Allow quick access to 'goto button' in vehicle orders window.
+        pub quick_goto: Cell<bool>,
+        /// Automatically switch to euro in 2002.
+        pub auto_euro: Cell<bool>,
+        /// Many signals density.
+        pub drag_signals_density: Cell<u8>,
+        /// Keep fixed distance between signals when dragging.
+        pub drag_signals_fixed_distance: Cell<bool>,
+        /// Build semaphore signals automatically before this year.
+        pub semaphore_build_before: Cell<CalendarYear> => "TimerGameCalendar::Year",
+        /// How much longer than the news message "age" should we keep the message in the history.
+        pub news_message_timeout: Cell<u8>,
+        /// Highlight reserved tracks.
+        pub show_track_reservation: Cell<bool>,
+        /// The number of platforms to default on for rail stations.
+        pub station_numtracks: Cell<u8>,
+        /// The platform length, in tiles, for rail stations.
+        pub station_platlength: Cell<u8>,
+        /// Whether drag and drop is enabled for stations.
+        pub station_dragdrop: Cell<bool>,
+        /// Whether to highlight coverage area.
+        pub station_show_coverage: Cell<bool>,
+        /// Keep the building tools active after usage.
+        pub persistent_buildingtools: Cell<bool>,
+        /// Layout of expenses window.
+        pub expenses_layout: Cell<bool>,
+        /// The numbers of `NewGRF`s we found during the last scan.
+        pub last_newgrf_count: Cell<u32>,
+        /// The number of missing strings before showing the warning.
+        pub missing_strings_threshold: Cell<u8>,
+        /// The thickness of the lines in the various graph guis.
+        pub graph_line_thickness: Cell<u8>,
+        /// Mouse gesture to trigger the OSK.
+        pub osk_activation: Cell<u8>,
+        /// Default colour scheme for the company to start a new game with.
+        pub starting_colour: Cell<Colours> => "Colours",
+        /// Default secondary colour scheme for the company to start a new game with.
+        pub starting_colour_secondary: Cell<Colours> => "Colours",
+        /// Show the name of the `NewGRF` in the build vehicle window.
+        pub show_newgrf_name: Cell<bool>,
+        /// Show the cargoes the vehicles can carry in the list windows.
+        pub show_cargo_in_vehicle_lists: Cell<bool>,
+        /// Automatically remove signals when in the way during rail construction.
+        pub auto_remove_signals: Cell<bool>,
+        /// How often we refresh the screen (time between draw-ticks).
+        pub refresh_rate: Cell<u16>,
+        /// Game speed to use when fast-forward is enabled.
+        pub fast_forward_speed_limit: Cell<u16>,
+        /// The minimum amount of time items should be in the console backlog before they will be
+        /// removed in ~3 seconds granularity.
+        pub console_backlog_timeout: Cell<u16>,
+        /// The minimum amount of items in the console backlog before items will be removed.
+        pub console_backlog_length: Cell<u16>,
+        /// The order of grouping cargo entries in the station gui.
+        pub station_gui_group_order: Cell<u8>,
+        /// Sort cargo entries in the station gui by station name or amount.
+        pub station_gui_sort_by: Cell<u8>,
+        /// The sort order of entries in the station gui - ascending or descending.
+        pub station_gui_sort_order: Cell<u8>,
+        /// Width of the chat box in percent.
+        pub network_chat_box_width_pct: Cell<u16>,
+        /// Height of the chat box in lines.
+        pub network_chat_box_height: Cell<u8>,
+        /// Timeout of chat messages in seconds.
+        pub network_chat_timeout: Cell<u16>,
+        /// Print non-fatal warnings in console (>= 1), copy debug output to console (== 2).
+        pub developer: Cell<u8>,
+        /// Whether to show dates in console logs.
+        pub show_date_in_logs: Cell<bool>,
+        /// Activate `NewGRF` developer tools and allow modifying `NewGRF`s in an existing game.
+        pub newgrf_developer_tools: Cell<bool>,
+        /// Activate AI/GS developer tools.
+        pub ai_developer_tools: Cell<bool>,
+        /// Activate scenario developer: allow modifying `NewGRF`s in an existing game.
+        pub scenario_developer: Cell<bool>,
+        /// Selected restriction mode in adv. settings GUI. @see `RestrictionMode`.
+        pub settings_restriction_mode: Cell<u8>,
+        /// Whether to show old versions in the `NewGRF` list.
+        pub newgrf_show_old_versions: Cell<bool>,
+        /// Default palette to use for `NewGRF`s without action 14 palette information.
+        pub newgrf_default_palette: Cell<u8>,
+        /// Bevels are scaled with GUI scale.
+        pub scale_bevels: Cell<bool>,
+    }
+    /// Settings related to sound effects.
+    "SoundSettings" ["settings"] => pub struct SoundSettings {
+        /// Play a ticker sound when a news item is published.
+        pub news_ticker: Cell<bool>,
+        /// Play sound effects associated to certain news types.
+        pub news_full: Cell<bool>,
+        /// Play sound on new year, summarising the performance during the last year.
+        pub new_year: Cell<bool>,
+        /// Play sound effect on successful constructions or other actions.
+        pub confirm: Cell<bool>,
+        /// Beep on a random selection of buttons.
+        pub click_beep: Cell<bool>,
+        /// Play disaster and accident sounds.
+        pub disaster: Cell<bool>,
+        /// Play vehicle sound effects.
+        pub vehicle: Cell<bool>,
+        /// Play ambient, industry and town sounds.
+        pub ambient: Cell<bool>,
+    }
+    /// Settings related to music.
+    "MusicSettings" ["settings"] => pub struct MusicSettings {
+        /// The playlist (number) to play.
+        pub playlist: Cell<u8>,
+        /// The requested music volume.
+        pub music_vol: Cell<u8>,
+        /// The requested effects volume.
+        pub effect_vol: Cell<u8>,
+        /// The order of the first custom playlist.
+        pub custom_1: [Cell<u8>; 33],
+        /// The order of the second custom playlist.
+        pub custom_2: [Cell<u8>; 33],
+        /// Whether music is playing.
+        pub playing: Cell<bool>,
+        /// Whether to shuffle the music.
+        pub shuffle: Cell<bool>,
+    }
+    /// Settings related to news.
+    "NewsSettings" ["settings"] => pub struct NewsSettings {
+        /// `NewsDisplay` of vehicles arriving at new stations of current player.
+        pub arrival_player: Cell<u8>,
+        /// `NewsDisplay` of vehicles arriving at new stations of other players.
+        pub arrival_other: Cell<u8>,
+        /// `NewsDisplay` of accidents that occur.
+        pub accident: Cell<u8>,
+        /// `NewsDisplay` if a vehicle from another company is involved in an accident.
+        pub accident_other: Cell<u8>,
+        /// `NewsDisplay` of general company information.
+        pub company_info: Cell<u8>,
+        /// `NewsDisplay` on new industry constructions.
+        pub open: Cell<u8>,
+        /// `NewsDisplay` about closing industries.
+        pub close: Cell<u8>,
+        /// `NewsDisplay` on economical changes.
+        pub economy: Cell<u8>,
+        /// `NewsDisplay` of production changes of industries affecting current player.
+        pub production_player: Cell<u8>,
+        /// `NewsDisplay` of production changes of industries affecting competitors.
+        pub production_other: Cell<u8>,
+        /// `NewsDisplay` of production changes of industries affecting no one.
+        pub production_nobody: Cell<u8>,
+        /// `NewsDisplay` on advice affecting the player's vehicles.
+        pub advice: Cell<u8>,
+        /// `NewsDisplay` of new vehicles becoming available.
+        pub new_vehicles: Cell<u8>,
+        /// `NewsDisplay` on changes affecting the acceptance of cargo at stations.
+        pub acceptance: Cell<u8>,
+        /// `NewsDisplay` of changes on subsidies.
+        pub subsidies: Cell<u8>,
+        /// `NewsDisplay` of other topics.
+        pub general: Cell<u8>,
+    }
+    /// All settings related to the network.
+    "NetworkSettings" ["settings"] => pub struct NetworkSettings {
+        /// How often do we check whether we are still in-sync.
+        pub sync_freq: Cell<u16>,
+        /// How often do we send commands to the clients.
+        pub frame_freq: Cell<u8>,
+        /// How many commands may be sent each `frame_freq` frames?
+        pub commands_per_frame: Cell<u16>,
+        /// How many commands may be sent each `frame_freq` frames? (server-originating commands).
+        pub commands_per_frame_server: Cell<u16>,
+        /// How many commands may there be in the incoming queue before dropping the connection?
+        pub max_commands_in_queue: Cell<u16>,
+        /// How many bytes may, over a long period, be received per frame?
+        pub bytes_per_frame: Cell<u16>,
+        /// How many bytes may, over a short period, be received?
+        pub bytes_per_frame_burst: Cell<u16>,
+        /// Maximum amount of time, in game ticks, a client may take to initiate joining.
+        pub max_init_time: Cell<u16>,
+        /// Maximum amount of time, in game ticks, a client may take to sync up during joining.
+        pub max_join_time: Cell<u16>,
+        /// Maximum amount of time, in game ticks, a client may take to download the map.
+        pub max_download_time: Cell<u16>,
+        /// Maximum amount of time, in game ticks, a client may take to enter the password.
+        pub max_password_time: Cell<u16>,
+        /// Maximum amount of time, in game ticks, a client may be lagging behind the server.
+        pub max_lag_time: Cell<u16>,
+        /// Pause the game when people join.
+        pub pause_on_join: Cell<bool>,
+        /// Port the server listens on.
+        pub server_port: Cell<u16>,
+        /// Port the server listens on for the admin network.
+        pub server_admin_port: Cell<u16>,
+        /// Allow private chat for the server to be distributed to the admin network.
+        pub server_admin_chat: Cell<bool>,
+        /// Server type: local / public / invite-only.
+        pub server_game_type: Cell<ServerGameType> => "ServerGameType",
+        /// Invite code to use when registering as server.
+        pub server_invite_code: Cell<NativeVec<u8>> => "RustVector<uint8_t>",
+        /// Secret to proof we got this invite code from the Game Coordinator.
+        pub server_invite_code_secret: Cell<NativeVec<u8>> => "RustVector<uint8_t>",
+        /// Name of the server.
+        pub server_name: Cell<NativeVec<u8>> => "RustVector<uint8_t>",
+        /// Password for joining this server.
+        pub server_password: Cell<NativeVec<u8>> => "RustVector<uint8_t>",
+        /// Public keys of clients that are authorized to connect to the game.
+        pub server_authorized_keys: Cell<NetworkAuthorizedKeys> => "NetworkAuthorizedKeys",
+        /// Password for rconsole (server side).
+        pub rcon_password: Cell<NativeVec<u8>> => "RustVector<uint8_t>",
+        /// Public keys of clients that are authorized to use the rconsole (server side).
+        pub rcon_authorized_keys: Cell<NetworkAuthorizedKeys> => "NetworkAuthorizedKeys",
+        /// Whether to allow logging in as admin using the insecure old JOIN packet.
+        pub allow_insecure_admin_login: Cell<bool>,
+        /// Password for the admin network.
+        pub admin_password: Cell<NativeVec<u8>> => "RustVector<uint8_t>",
+        /// Public keys of clients that are authorized to use the admin network.
+        pub admin_authorized_keys: Cell<NetworkAuthorizedKeys> => "NetworkAuthorizedKeys",
+        /// Name of the player (as client).
+        pub client_name: Cell<NativeVec<u8>> => "RustVector<uint8_t>",
+        /// The secret key of the client for authorized key logins.
+        pub client_secret_key: Cell<NativeVec<u8>> => "RustVector<uint8_t>",
+        /// The public key of the client for authorized key logins.
+        pub client_public_key: Cell<NativeVec<u8>> => "RustVector<uint8_t>",
+        /// Default for the "Add server" query.
+        pub connect_to_ip: Cell<NativeVec<u8>> => "RustVector<uint8_t>",
+        /// Automatically remove companies that are not in use.
+        pub autoclean_companies: Cell<bool>,
+        /// Remove companies after this many months.
+        pub autoclean_protected: Cell<u8>,
+        /// Remove companies with no vehicles after this many months.
+        pub autoclean_novehicles: Cell<u8>,
+        /// Maximum amount of companies.
+        pub max_companies: Cell<u8>,
+        /// Maximum amount of clients.
+        pub max_clients: Cell<u8>,
+        /// Year the server restarts.
+        pub restart_game_year: Cell<CalendarYear> => "TimerGameCalendar::Year",
+        /// Number of hours to run the server before automatic restart.
+        pub restart_hours: Cell<u16>,
+        /// Minimum amount of active clients to unpause the game.
+        pub min_active_clients: Cell<u8>,
+        /// Reload the config file before restarting.
+        pub reload_cfg: Cell<bool>,
+        /// Last joined server.
+        pub last_joined: Cell<NativeVec<u8>> => "RustVector<uint8_t>",
+        /// Use relay service?
+        pub use_relay_service: Cell<u8> => "UseRelayService",
+        /// Participate in the automated survey.
+        pub participate_survey: Cell<ParticipateSurvey> => "ParticipateSurvey",
+    }
+    /// Default settings for vehicles.
+    #[derive(Clone, Copy, Debug, Default)]
+    #[expect(
+        clippy::struct_field_names,
+        reason = "the original's member names, which the C++ declaration and the setting tables use"
+    )]
+    "VehicleDefaultSettings" ["settings"] => pub struct VehicleDefaultSettings {
+        /// Service intervals are in percents.
+        pub servint_ispercent: bool,
+        /// Service interval for trains.
+        pub servint_trains: u16,
+        /// Service interval for road vehicles.
+        pub servint_roadveh: u16,
+        /// Service interval for aircraft.
+        pub servint_aircraft: u16,
+        /// Service interval for ships.
+        pub servint_ships: u16,
+    }
+    /// Settings that can be set per company: a member of the company record and of the client's
+    /// settings.
+    #[derive(Clone, Copy, Debug, Default)]
+    "CompanySettings" ["settings"] => pub struct CompanySettings {
+        /// Is autorenew enabled.
+        pub engine_renew: bool,
+        /// Months before/after the maximum vehicle age a vehicle should be renewed.
+        pub engine_renew_months: i16,
+        /// Minimum amount of money before autorenew is used.
+        pub engine_renew_money: u32,
+        /// Sell some wagons if after autoreplace the train is longer than before.
+        pub renew_keep_length: bool,
+        /// Default settings for vehicles.
+        pub vehicle: VehicleDefaultSettings,
+    }
+    /// All settings that are only important for the local client.
+    "ClientSettings" ["settings"] => pub struct ClientSettings {
+        /// Settings related to the GUI.
+        pub gui: GUISettings,
+        /// Settings related to the network.
+        pub network: NetworkSettings,
+        /// Default values for per-company settings.
+        pub company: Cell<CompanySettings>,
+        /// Sound effect settings.
+        pub sound: SoundSettings,
+        /// Settings related to music/sound.
+        pub music: MusicSettings,
+        /// News display settings.
+        pub news_display: NewsSettings,
     }
     /// `LinkGraphSettings`: settings related to link graph calculations, copied into each job.
     #[derive(Clone, Copy)]
@@ -594,6 +948,22 @@ static SETTINGS_GAME: GameState<GameSettings> = GameState::new(GameSettings::zer
 #[expect(unsafe_code, reason = "exports the storage under its C++ name")]
 #[unsafe(export_name = "_settings_newgame")]
 static SETTINGS_NEWGAME: GameState<GameSettings> = GameState::new(GameSettings::zeroed());
+/// The current settings for this game: `_settings_client`, which C++ also reads and writes.
+#[expect(unsafe_code, reason = "exports the storage under its C++ name")]
+#[unsafe(export_name = "_settings_client")]
+static SETTINGS_CLIENT: GameState<ClientSettings> = GameState::new(ClientSettings::zeroed());
+/// Old vehicle settings, which were game settings before, and are company settings now. (Needed
+/// for savegame conversion)
+#[expect(unsafe_code, reason = "exports the storage under its C++ name")]
+#[unsafe(export_name = "_old_vds")]
+static OLD_VDS: GameState<Cell<VehicleDefaultSettings>> =
+    GameState::new(Cell::new(VehicleDefaultSettings {
+        servint_ispercent: false,
+        servint_trains: 0,
+        servint_roadveh: 0,
+        servint_aircraft: 0,
+        servint_ships: 0,
+    }));
 /// Old units from old savegames.
 #[expect(unsafe_code, reason = "exports the storage under its C++ name")]
 #[unsafe(export_name = "_old_units")]
@@ -615,6 +985,18 @@ pub(crate) fn settings_game() -> &'static GameSettings {
 pub(crate) fn settings_newgame() -> &'static GameSettings {
     // SAFETY: As `settings_game`.
     unsafe { &*SETTINGS_NEWGAME.get() }
+}
+/// `_settings_client`.
+#[expect(unsafe_code, reason = "borrows the process-wide settings")]
+pub(crate) fn settings_client() -> &'static ClientSettings {
+    // SAFETY: As `settings_game`.
+    unsafe { &*SETTINGS_CLIENT.get() }
+}
+/// `_old_vds`.
+#[expect(unsafe_code, reason = "borrows the process-wide value")]
+pub(crate) fn old_vds() -> &'static Cell<VehicleDefaultSettings> {
+    // SAFETY: As `settings_game`.
+    unsafe { &*OLD_VDS.get() }
 }
 /// `_old_diff_level`.
 #[expect(unsafe_code, reason = "borrows the process-wide value")]
@@ -643,6 +1025,37 @@ impl GameSettings {
         self.linkgraph
             .get()
             .get_distribution_type(cargo_spec_get(cargo).classes())
+    }
+}
+
+impl ClientSettings {
+    /// The value-initialized settings: zeroes, and strings and lists without storage.
+    #[expect(unsafe_code, reason = "a zeroed record of integers and empty vectors")]
+    const fn zeroed() -> Self {
+        // SAFETY: As `GameSettings::zeroed`.
+        unsafe { std::mem::MaybeUninit::zeroed().assume_init() }
+    }
+
+    /// `&company.vehicle`, for field-sized accesses.
+    #[expect(unsafe_code, reason = "projects a member of the record in the cell")]
+    pub(crate) const fn vehicle_defaults(&self) -> *mut VehicleDefaultSettings {
+        // SAFETY: The cell's live record; no reference to it is made.
+        unsafe { &raw mut (*self.company.as_ptr()).vehicle }
+    }
+}
+
+impl NetworkSettings {
+    /// `AdminAuthenticationConfigured`.
+    #[expect(
+        unsafe_code,
+        reason = "tests the lengths of two vectors in their cells"
+    )]
+    pub(crate) fn admin_authentication_configured(&self) -> bool {
+        // SAFETY: The module's contract: each borrow ends with its test.
+        unsafe {
+            !(*self.admin_password.as_ptr()).is_empty()
+                || !(*self.admin_authorized_keys.as_ptr()).is_empty()
+        }
     }
 }
 
@@ -733,285 +1146,6 @@ pub extern "C" fn openttd_rust_game_settings_free_strings(settings: &GameSetting
     settings.locale.digit_group_separator.take();
     settings.locale.digit_group_separator_currency.take();
     settings.locale.digit_decimal_separator.take();
-}
-
-#[allow(
-    unsafe_code,
-    reason = "Field-sized loads and stores through the process-lifetime setting addresses"
-)]
-impl SettingAddresses {
-    /// `_settings_client.gui.sprite_zoom_min`: maximum zoom level at which higher-resolution
-    /// alternative sprites will be used (if available) instead of scaling a lower resolution sprite.
-    /// One field-sized load.
-    pub(crate) fn sprite_zoom_min(&self) -> ZoomLevel {
-        // SAFETY: The catalog names the canonical setting for the process.
-        ZoomLevel::from_underlying(unsafe { self.sprite_zoom_min.read() })
-    }
-    /// `_settings_client.gui.zoom_max`; one field-sized load.
-    pub(crate) fn zoom_max(&self) -> ZoomLevel {
-        // SAFETY: The catalog names the canonical setting for the process.
-        ZoomLevel::from_underlying(unsafe { self.zoom_max.read() })
-    }
-    /// `_settings_client.gui.zoom_min`; one field-sized load.
-    pub(crate) fn zoom_min(&self) -> ZoomLevel {
-        // SAFETY: The catalog names the canonical setting for the process.
-        ZoomLevel::from_underlying(unsafe { self.zoom_min.read() })
-    }
-
-    /// `_settings_client.gui.developer`; one field-sized load.
-    pub(crate) fn developer(&self) -> u8 {
-        // SAFETY: As `ambient`.
-        unsafe { self.developer.read() }
-    }
-    /// `_settings_client.gui.show_date_in_logs`; one field-sized load.
-    pub(crate) fn show_date_in_logs(&self) -> bool {
-        // SAFETY: As `ambient`.
-        unsafe { self.show_date_in_logs.read() }
-    }
-    /// `_settings_client.gui.last_newgrf_count = value`; one field-sized store.
-    pub(crate) fn set_last_newgrf_count(&self, value: u32) {
-        // SAFETY: As `ambient`; the setting is a mutable C++ object.
-        unsafe { self.last_newgrf_count.cast_mut().write(value) };
-    }
-    /// `_settings_client.sound.ambient`; one field-sized load.
-    pub(crate) fn ambient(&self) -> bool {
-        // SAFETY: The catalog addresses the process-wide setting, serialized by the
-        // game-state mutex.
-        unsafe { self.ambient.read() }
-    }
-    /// `_settings_client.gui.loading_indicators`; one field-sized load.
-    pub(crate) fn loading_indicators(&self) -> u8 {
-        // SAFETY: As `ambient`.
-        unsafe { self.loading_indicators.read() }
-    }
-    /// `_settings_client.gui.lost_vehicle_warn`; one field-sized load.
-    pub(crate) fn lost_vehicle_warn(&self) -> bool {
-        // SAFETY: As `ambient`.
-        unsafe { self.lost_vehicle_warn.read() }
-    }
-    /// `_settings_client.gui.vehicle_income_warn`; one field-sized load.
-    pub(crate) fn vehicle_income_warn(&self) -> bool {
-        // SAFETY: As `ambient`.
-        unsafe { self.vehicle_income_warn.read() }
-    }
-    /// `_settings_client.gui.newgrf_default_palette`; one field-sized load.
-    pub(crate) fn newgrf_default_palette(&self) -> u8 {
-        // SAFETY: As `ambient`.
-        unsafe { self.newgrf_default_palette.read() }
-    }
-    /// `_settings_client.gui.new_nonstop`: ttdpatch compatible nonstop handling. One field-sized load.
-    pub(crate) fn new_nonstop(&self) -> bool {
-        // SAFETY: As `ambient`.
-        unsafe { self.new_nonstop.read() }
-    }
-    /// `_settings_client.gui.sg_full_load_any`: new full load calculation, any cargo must be full read from pre v93 savegames. One field-sized load.
-    pub(crate) fn sg_full_load_any(&self) -> bool {
-        // SAFETY: As `ambient`.
-        unsafe { self.sg_full_load_any.read() }
-    }
-    /// `_settings_client.gui.sg_new_nonstop`: ttdpatch compatible nonstop handling read from pre v93 savegames. One field-sized load.
-    pub(crate) fn sg_new_nonstop(&self) -> bool {
-        // SAFETY: As `ambient`.
-        unsafe { self.sg_new_nonstop.read() }
-    }
-    /// `_settings_client.gui.old_vehicle_warn`; one field-sized load.
-    pub(crate) fn old_vehicle_warn(&self) -> bool {
-        // SAFETY: As `ambient`.
-        unsafe { self.old_vehicle_warn.read() }
-    }
-    /// `_settings_client.gui.ai_developer_tools`; one field-sized load.
-    pub(crate) fn ai_developer_tools(&self) -> bool {
-        // SAFETY: As `ambient`.
-        unsafe { self.ai_developer_tools.read() }
-    }
-    /// `_settings_client.gui.pause_on_newgame`; one field-sized load.
-    pub(crate) fn pause_on_newgame(&self) -> bool {
-        // SAFETY: As `ambient`.
-        unsafe { self.pause_on_newgame.read() }
-    }
-    /// `_settings_client.gui.starting_colour`; one field-sized load.
-    pub(crate) fn starting_colour(&self) -> crate::gfx_type::Colours {
-        // SAFETY: As `ambient`.
-        crate::gfx_type::Colours::from_underlying(unsafe { self.starting_colour.read() })
-    }
-    /// `_settings_client.gui.starting_colour_secondary`; one field-sized load.
-    pub(crate) fn starting_colour_secondary(&self) -> crate::gfx_type::Colours {
-        // SAFETY: As `ambient`.
-        crate::gfx_type::Colours::from_underlying(unsafe { self.starting_colour_secondary.read() })
-    }
-    /// `_settings_client.network.reload_cfg`; one field-sized load.
-    pub(crate) fn reload_cfg(&self) -> bool {
-        // SAFETY: As `ambient`.
-        unsafe { self.reload_cfg.read() }
-    }
-    /// `_settings_client.network.participate_survey`; one field-sized load.
-    pub(crate) fn participate_survey(&self) -> ParticipateSurvey {
-        // SAFETY: As `ambient`.
-        ParticipateSurvey(unsafe { self.participate_survey.read() })
-    }
-    /// `_settings_client.network.bytes_per_frame`: how many bytes may, over a long period, be received per frame? One field-sized load.
-    pub(crate) fn bytes_per_frame(&self) -> u16 {
-        // SAFETY: As `ambient`.
-        unsafe { self.bytes_per_frame.read() }
-    }
-    /// `_settings_client.network.bytes_per_frame_burst`: how many bytes may, over a short period, be received? One field-sized load.
-    pub(crate) fn bytes_per_frame_burst(&self) -> u16 {
-        // SAFETY: As `ambient`.
-        unsafe { self.bytes_per_frame_burst.read() }
-    }
-    /// `_settings_client.network.commands_per_frame`: how many commands may be sent each `frame_freq` frames? One field-sized load.
-    pub(crate) fn commands_per_frame(&self) -> u16 {
-        // SAFETY: As `ambient`.
-        unsafe { self.commands_per_frame.read() }
-    }
-    /// `_settings_client.network.commands_per_frame_server`: how many commands may be sent each `frame_freq` frames? (server-originating commands) One field-sized load.
-    pub(crate) fn commands_per_frame_server(&self) -> u16 {
-        // SAFETY: As `ambient`.
-        unsafe { self.commands_per_frame_server.read() }
-    }
-    /// `_settings_client.network.frame_freq`: how often do we send commands to the clients One field-sized load.
-    pub(crate) fn frame_freq(&self) -> u8 {
-        // SAFETY: As `ambient`.
-        unsafe { self.frame_freq.read() }
-    }
-    /// `_settings_client.network.max_clients`: maximum amount of clients One field-sized load.
-    pub(crate) fn max_clients(&self) -> u8 {
-        // SAFETY: As `ambient`.
-        unsafe { self.max_clients.read() }
-    }
-    /// `_settings_client.network.max_commands_in_queue`: how many commands may there be in the incoming queue before dropping the connection? One field-sized load.
-    pub(crate) fn max_commands_in_queue(&self) -> u16 {
-        // SAFETY: As `ambient`.
-        unsafe { self.max_commands_in_queue.read() }
-    }
-    /// `_settings_client.network.max_download_time`: maximum amount of time, in game ticks, a client may take to download the map One field-sized load.
-    pub(crate) fn max_download_time(&self) -> u16 {
-        // SAFETY: As `ambient`.
-        unsafe { self.max_download_time.read() }
-    }
-    /// `_settings_client.network.max_init_time`: maximum amount of time, in game ticks, a client may take to initiate joining One field-sized load.
-    pub(crate) fn max_init_time(&self) -> u16 {
-        // SAFETY: As `ambient`.
-        unsafe { self.max_init_time.read() }
-    }
-    /// `_settings_client.network.max_join_time`: maximum amount of time, in game ticks, a client may take to sync up during joining One field-sized load.
-    pub(crate) fn max_join_time(&self) -> u16 {
-        // SAFETY: As `ambient`.
-        unsafe { self.max_join_time.read() }
-    }
-    /// `_settings_client.network.max_lag_time`: maximum amount of time, in game ticks, a client may be lagging behind the server One field-sized load.
-    pub(crate) fn max_lag_time(&self) -> u16 {
-        // SAFETY: As `ambient`.
-        unsafe { self.max_lag_time.read() }
-    }
-    /// `_settings_client.network.max_password_time`: maximum amount of time, in game ticks, a client may take to enter the password One field-sized load.
-    pub(crate) fn max_password_time(&self) -> u16 {
-        // SAFETY: As `ambient`.
-        unsafe { self.max_password_time.read() }
-    }
-    /// `_settings_client.network.min_active_clients`: minimum amount of active clients to unpause the game One field-sized load.
-    pub(crate) fn min_active_clients(&self) -> u8 {
-        // SAFETY: As `ambient`.
-        unsafe { self.min_active_clients.read() }
-    }
-    /// `_settings_client.network.pause_on_join`: pause the game when people join One field-sized load.
-    pub(crate) fn pause_on_join(&self) -> bool {
-        // SAFETY: As `ambient`.
-        unsafe { self.pause_on_join.read() }
-    }
-    /// `_settings_client.network.server_admin_port`: port the server listens on for the admin network One field-sized load.
-    pub(crate) fn server_admin_port(&self) -> u16 {
-        // SAFETY: As `ambient`.
-        unsafe { self.server_admin_port.read() }
-    }
-    /// `_settings_client.network.server_game_type`: Server type: local / public / invite-only. One field-sized load.
-    pub(crate) fn server_game_type(&self) -> crate::network_type::ServerGameType {
-        // SAFETY: As `ambient`.
-        crate::network_type::ServerGameType::from_underlying(unsafe {
-            self.server_game_type.read()
-        })
-    }
-    /// `_settings_client.network.server_port`: port the server listens on One field-sized load.
-    pub(crate) fn server_port(&self) -> u16 {
-        // SAFETY: As `ambient`.
-        unsafe { self.server_port.read() }
-    }
-    /// `_settings_client.network.sync_freq`: how often do we check whether we are still in-sync One field-sized load.
-    pub(crate) fn sync_freq(&self) -> u16 {
-        // SAFETY: As `ambient`.
-        unsafe { self.sync_freq.read() }
-    }
-    /// `_settings_client.network.max_companies`: maximum amount of companies. One field-sized
-    /// load.
-    pub(crate) fn max_companies(&self) -> u8 {
-        // SAFETY: As `ambient`.
-        unsafe { self.max_companies.read() }
-    }
-}
-
-impl SettingAddresses {
-    /// `_settings_client.sound.disaster`; one field-sized load.
-    #[expect(
-        unsafe_code,
-        reason = "reads the process-wide C++ setting address while serialized by the game-state mutex"
-    )]
-    pub(crate) fn disaster_sound(&self) -> bool {
-        // SAFETY: The catalog addresses the process-wide setting, serialized by the
-        // game-state mutex.
-        unsafe { self.disaster_sound.read() }
-    }
-}
-
-#[cfg(test)]
-impl SettingAddresses {
-    /// A catalog with every address null; tests fill the fields their entry reads.
-    pub(crate) const NULL: Self = Self {
-        ai_developer_tools: std::ptr::null(),
-        ambient: std::ptr::null(),
-        bytes_per_frame: std::ptr::null(),
-        bytes_per_frame_burst: std::ptr::null(),
-        commands_per_frame: std::ptr::null(),
-        commands_per_frame_server: std::ptr::null(),
-        developer: std::ptr::null(),
-        disaster_sound: std::ptr::null(),
-        frame_freq: std::ptr::null(),
-        last_newgrf_count: std::ptr::null(),
-        loading_indicators: std::ptr::null(),
-        lost_vehicle_warn: std::ptr::null(),
-        max_clients: std::ptr::null(),
-        max_commands_in_queue: std::ptr::null(),
-        max_companies: std::ptr::null(),
-        max_download_time: std::ptr::null(),
-        max_init_time: std::ptr::null(),
-        max_join_time: std::ptr::null(),
-        max_lag_time: std::ptr::null(),
-        max_password_time: std::ptr::null(),
-        min_active_clients: std::ptr::null(),
-        new_nonstop: std::ptr::null(),
-        new_year: std::ptr::null(),
-        newgrf_default_palette: std::ptr::null(),
-        old_vehicle_warn: std::ptr::null(),
-        order_review_system: std::ptr::null(),
-        participate_survey: std::ptr::null(),
-        pause_on_join: std::ptr::null(),
-        pause_on_newgame: std::ptr::null(),
-        population_in_label: std::ptr::null(),
-        reload_cfg: std::ptr::null(),
-        server_admin_port: std::ptr::null(),
-        server_game_type: std::ptr::null(),
-        server_port: std::ptr::null(),
-        sg_full_load_any: std::ptr::null(),
-        sg_new_nonstop: std::ptr::null(),
-        show_date_in_logs: std::ptr::null(),
-        show_finances: std::ptr::null(),
-        sprite_zoom_min: std::ptr::null(),
-        starting_colour: std::ptr::null(),
-        starting_colour_secondary: std::ptr::null(),
-        sync_freq: std::ptr::null(),
-        vehicle_income_warn: std::ptr::null(),
-        zoom_max: std::ptr::null(),
-        zoom_min: std::ptr::null(),
-    };
 }
 
 /// Possible values for the `place_houses` setting (`settings_type.h`), retaining every underlying byte.

@@ -14,10 +14,10 @@
 #include "../newgrf_badge_type.h"
 #include "abi-record-probe.h"
 
-/* What C++ lends one tile-loop batch; Rust reads the game settings. */
+/* What C++ lends one tile-loop batch; Rust reads the settings. */
 struct OpenTTDTreeLoopSettings {
 	uint32_t size_x;
-	bool ambient, ambient_callback;
+	bool ambient_callback;
 };
 /* The same-named tree_map.h/clear_map.h writers, the native sinf/cosf, and the generation
  * progress updates. progress/progress_total return true when world generation was aborted: the

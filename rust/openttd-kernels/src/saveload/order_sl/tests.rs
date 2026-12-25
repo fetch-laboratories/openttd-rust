@@ -745,16 +745,10 @@ fn convert_from_old_savegame_moves_every_flag() {
         ),
     ] {
         let _codec = TestCodec::new(SaveLoadVersion(version));
-        let settings = crate::settings_type::SettingAddresses {
-            new_nonstop: &raw const new_nonstop,
-            sg_full_load_any: &raw const sg_full_load_any,
-            sg_new_nonstop: &raw const sg_new_nonstop,
-            ..crate::settings_type::SettingAddresses::NULL
-        };
-        let shared = crate::services::Services {
-            settings: &raw const settings,
-            ..crate::test_tables::SHARED
-        };
+        let gui = &crate::settings_type::settings_client().gui;
+        gui.new_nonstop.set(new_nonstop);
+        gui.sg_full_load_any.set(sg_full_load_any);
+        gui.sg_new_nonstop.set(sg_new_nonstop);
         // The order type, the stop location it gets and its flags.
         for (kind, location, flags) in [
             (OrderType::OT_GOTO_STATION, 0x20, stop),
@@ -764,7 +758,7 @@ fn convert_from_old_savegame_moves_every_flag() {
         ] {
             for old in 0..16_u8 {
                 let mut order = Order::new(kind.to_underlying(), old, DestinationID::from_base(9));
-                super::convert_from_old_savegame(order.edit(), &shared, savegame);
+                super::convert_from_old_savegame(order.edit(), savegame);
                 assert_eq!(
                     (order.r#type, order.flags, order.dest),
                     (

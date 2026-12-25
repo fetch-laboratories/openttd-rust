@@ -15,6 +15,7 @@ use crate::network_type::{ClientID, NetworkAction, NetworkErrorCode, NetworkRecv
 use crate::openttd::{GameMode, SwitchMode};
 use crate::packet::{self, State as PacketState};
 use crate::services_assert::{native_assert, native_check};
+use crate::settings_type::settings_client;
 use crate::string_type::{StringValidationSetting, StringValidationSettings};
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::{EncodedString, StringID, StringParameterData};
@@ -45,8 +46,6 @@ crate::abi::service_table! {
         pub auth_create: extern "C" fn(*mut c_void),
         /// Whether `FindGRFConfig` has the `NewGRF` of this ID and checksum; logs one that is missing.
         pub check_grf: extern "C" fn(u32, *const u8) -> bool,
-        /// `_settings_client.network.client_name`.
-        pub client_name: extern "C" fn() -> crate::services::ByteSpan,
         /// Delete a `NetworkClientInfo`.
         pub delete_info: extern "C" fn(*mut c_void),
         /// `ClientNetworkEmergencySave()`.
@@ -184,7 +183,10 @@ pub(crate) fn send_identify(s: &Services, f: &FrameServices) -> NetworkRecvStatu
 
     let my_client = (f.client_game)();
     let mut p = packet_new(f, my_client, PacketGameType::PACKET_CLIENT_IDENTIFY);
-    packet_send_string(&mut p, (s.client_name)()); // Client name
+    packet_send_string(
+        &mut p,
+        crate::owned_bytes::span(&settings_client().network.client_name),
+    ); // Client name
     p.send_uint8(join_company(s).base()); // PlayAs
     packet_send(f, my_client, &mut p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
