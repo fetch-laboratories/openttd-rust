@@ -105,8 +105,6 @@ crate::abi::service_table! {
         pub invalidate_all_picker_windows: extern "C" fn(),
         /// `&_settings_newgame.difficulty.competitors_interval`.
         pub newgame_competitors_interval: *const u16,
-        /// `&_old_units`.
-        pub old_units: *const u8,
         /// `&_old_vds`.
         pub old_vds: *const VehicleDefaults => "const VehicleDefaultSettings *",
         /// `RebuildViewportKdtree()`.
@@ -1717,8 +1715,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
         super::blocked_station_reservations(s);
     }
 
-    // SAFETY: The module's contract: the process-lifetime old setting.
-    convert_units(settings, unsafe { a.old_units.read() });
+    convert_units(settings, settings.old_units());
 
     if version_before(SaveLoadVersion::SLV_186) {
         /* Move ObjectType from map to pool */

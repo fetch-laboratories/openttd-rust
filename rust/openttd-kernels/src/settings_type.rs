@@ -133,6 +133,10 @@ crate::abi::shared_records! {
         pub no_servicing_if_no_breakdowns: *const bool,
         pub number_towns: *const u8,
         pub oil_refinery_limit: *const u8,
+        /// `_old_diff_level`: old difficulty level from old savegames.
+        pub old_diff_level: *const u8,
+        /// `_old_units`: old units from old savegames.
+        pub old_units: *const u8,
         pub old_vehicle_warn: *const bool,
         pub order_review_system: *const u8,
         pub participate_survey: *const u8,
@@ -202,6 +206,7 @@ crate::abi::shared_records! {
         pub starting_year: *const i32,
         pub station_noise_level: *const bool,
         pub station_serve_neutral: *const bool,
+        pub subsidy_multiplier: *const u8,
         pub sync_freq: *const u16,
         pub terrain_type: *const u8,
         pub tgen_smoothness: *const u8,
@@ -1064,6 +1069,8 @@ impl SettingAddresses {
         no_servicing_if_no_breakdowns: std::ptr::null(),
         number_towns: std::ptr::null(),
         oil_refinery_limit: std::ptr::null(),
+        old_diff_level: std::ptr::null(),
+        old_units: std::ptr::null(),
         old_vehicle_warn: std::ptr::null(),
         order_review_system: std::ptr::null(),
         participate_survey: std::ptr::null(),
@@ -1133,6 +1140,7 @@ impl SettingAddresses {
         starting_year: std::ptr::null(),
         station_noise_level: std::ptr::null(),
         station_serve_neutral: std::ptr::null(),
+        subsidy_multiplier: std::ptr::null(),
         sync_freq: std::ptr::null(),
         terrain_type: std::ptr::null(),
         tgen_smoothness: std::ptr::null(),
@@ -1226,8 +1234,14 @@ setting_accessors! {
     load modified_catchment(modified_catchment: bool)
     /// `_settings_game.difficulty.number_towns`.
     load number_towns(number_towns: u8)
+    /// `_old_diff_level`.
+    load old_diff_level(old_diff_level: u8)
+    /// `_old_units`.
+    load old_units(old_units: u8)
     /// `_settings_game.vehicle.roadveh_slope_steepness`.
     load roadveh_slope_steepness(roadveh_slope_steepness: u8)
+    /// `_settings_game.difficulty.subsidy_multiplier`.
+    load subsidy_multiplier(subsidy_multiplier: u8)
     /// `_settings_game.economy.town_cargogen_mode`.
     load town_cargogen_mode(town_cargogen_mode: TownCargoGenMode)
     /// `_settings_game.vehicle.train_slope_steepness`.

@@ -1397,7 +1397,7 @@ pub(super) mod fixture {
         leak(CommandServices {
             founding,
             objects: ptr::null(),
-            subsidies: leak(tables::SUBSIDY),
+            subsidies: leak(crate::subsidy::Services::TEST_TABLE),
             fund_roads: unreachable0,
             fund_buildings: unreachable0,
             exclusive_rights: unreachable0,
