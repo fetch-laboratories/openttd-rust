@@ -303,9 +303,10 @@ fn compare_part(v: VehicleRef, length: usize, old: &PartCaches, new: &PartCaches
     }
 }
 
-/// Check whether the caches of the vehicles' cargo are still valid.
+/// Check the caches of the vehicles' cargo.
 #[expect(unsafe_code, reason = "rebuilds the live vehicles' cargo caches")]
 fn check_vehicle_cargo(shared: &Services) {
+    // Check whether the caches are still valid
     for v in vehicles(shared) {
         let cargo = v.cargo();
         // SAFETY: The module's contract: the live vehicle's list; each borrow ends with its call.
@@ -413,7 +414,7 @@ fn check_stations(shared: &Services) {
     }
 }
 
-/// Check whether the caches of the station's cargo are still valid.
+/// Check the caches of the station's cargo.
 #[expect(unsafe_code, reason = "rebuilds the live station's cargo caches")]
 fn check_station_cargo(st: *mut BaseStation) {
     for cargo in 0..CargoType::NUM_CARGO.base() {

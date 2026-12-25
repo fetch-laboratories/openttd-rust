@@ -117,10 +117,6 @@ struct TimeoutState {
     fired: bool,
 }
 
-#[expect(
-    unsafe_code,
-    reason = "field-sized loads and stores of the serialised statics"
-)]
 impl TimeoutTimer {
     /// Create a new timeout timer. The timeout starts aborted; you will have to call
     /// [`Self::reset`] before it starts.
@@ -139,7 +135,13 @@ impl TimeoutTimer {
     fn address(&'static self) -> usize {
         std::ptr::from_ref(self) as usize
     }
+}
 
+#[expect(
+    unsafe_code,
+    reason = "field-sized loads and stores of the serialised statics"
+)]
+impl TimeoutTimer {
     /// `this->period`.
     fn period(&self) -> TPeriod {
         // SAFETY: The module's contract; one load.
