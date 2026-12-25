@@ -26,7 +26,6 @@ use crate::road_type::RoadTypes;
 use crate::services::{ByteSpan, CommandCost};
 use crate::table::strings::{STR_ERROR_NO_SPACE_FOR_TOWN, STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP_SUB};
 use crate::test_kit::{FAKE_COMMAND_COSTS, FakeCost, RecordedCost, TestStations, leak};
-use crate::test_tables::unreachable2;
 use crate::townname_type::{TownNameParams, TownNames};
 use std::cell::{Cell, RefCell};
 use std::ptr;
@@ -73,12 +72,11 @@ extern "C" fn custom_number() -> u16 {
 /// The founding table over the fixture's, with `random` as `_random`.
 fn founding(fixture: &Fixture, random: *mut Randomizer) -> &'static FoundingServices {
     leak(FoundingServices {
+        custom_number,
         initialize_cost,
         money_deficit,
         set_progress,
         increase_progress,
-        custom_number,
-        set_result: unreachable2,
         random,
         ..*fixture.founding
     })

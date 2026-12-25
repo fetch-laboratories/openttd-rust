@@ -74,7 +74,6 @@ pub struct FoundingServices {
     /// that does not grow.
     pub commands: extern "C" fn() -> *const super::commands::CommandServices,
     pub money_deficit: extern "C" fn(*mut Frame, *const CommandCost),
-    pub set_result: extern "C" fn(*mut Frame, TownID),
     pub exchange_generating: extern "C" fn(bool) -> bool,
     pub update_station_coords: extern "C" fn(),
     pub set_progress: extern "C" fn(*mut Frame, u32) -> bool,
@@ -582,7 +581,7 @@ unsafe fn initialize_layout(state: *mut Town, layout: TownLayout, map: crate::ma
 pub unsafe extern "C" fn openttd_rust_town_default_number(s: *const FoundingServices) -> u32 {
     unsafe { Founding::new(&*s) }.get_default_towns_for_map_size()
 }
-/// Found a town (`town_cmd.cpp::CmdFoundTown`).
+/// Found a town (`town_cmd.cpp::CmdFoundTown`), and return its ID.
 /// # Safety
 /// Tables, native stack frames, command cost and input bytes remain live for this call. Owners are supplied by the pool and no borrow crosses a callback.
 #[unsafe(no_mangle)]
@@ -599,7 +598,7 @@ pub unsafe extern "C" fn openttd_rust_town_found(
     townnameparts: u32,
     text: ByteSpan,
     flags: u16,
-) {
+) -> TownID {
     let context = FoundTownContext { s, road, frame };
     let cmd = CmdFoundTown {
         tile,
@@ -610,7 +609,7 @@ pub unsafe extern "C" fn openttd_rust_town_found(
         townnameparts,
         text,
     };
-    unsafe { cmd_found_town(context, result, DoCommandFlags::from_base(flags), cmd) };
+    unsafe { cmd_found_town(context, result, DoCommandFlags::from_base(flags), cmd) }
 }
 /// The tables and native frames of one `CmdFoundTown` invocation.
 #[derive(Clone, Copy)]
@@ -643,7 +642,8 @@ impl PackCommand for CmdFoundTown<&[u8]> {
             .write_string(self.text);
     }
 }
-/// `CmdFoundTown`: create a new town.
+/// `CmdFoundTown`: create a new town. Returns the ID of the new town, `TownID::Invalid` where
+/// the command makes none. The missing money goes to the native frame.
 /// # Safety
 /// Live tables, native frames, result storage and text bytes for the call.
 pub(crate) unsafe fn cmd_found_town(
@@ -651,7 +651,7 @@ pub(crate) unsafe fn cmd_found_town(
     result: *mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdFoundTown,
-) {
+) -> TownID {
     // Multidimensional arrays have to have defined length of non-first dimension.
     const price_mult: [[i32; TownSize::TSZ_RANDOM.to_underlying() as usize + 1]; 2] =
         [[15, 25, 40, 25], [20, 35, 55, 35]];
@@ -676,7 +676,7 @@ pub(crate) unsafe fn cmd_found_town(
     )));
     if size >= TownSize::TSZ_END || layout >= TownLayout::NUM_TLS {
         w::hit(w::TOWN_INVALID);
-        return;
+        return TownID::Invalid;
     }
     let editor = observed!((f.leaves.environment.editor)());
     let company = CompanyID::from_base(observed!((f.shared.current_company)()));
@@ -690,15 +690,15 @@ pub(crate) unsafe fn cmd_found_town(
     if !editor && company != CompanyID::OWNER_DEITY {
         let setting = f.shared.settings().found_town();
         if setting == TownFounding::TF_FORBIDDEN || size == TownSize::TSZ_LARGE || random_location {
-            return;
+            return TownID::Invalid;
         }
         if setting != TownFounding::TF_CUSTOM_LAYOUT && layout != f.shared.settings().town_layout()
         {
-            return;
+            return TownID::Invalid;
         }
     } else if company == CompanyID::OWNER_DEITY && random_location {
         // Random parameter is not allowed for Game Scripts.
-        return;
+        return TownID::Invalid;
     }
     if text.size == 0 {
         // If supplied name is empty, townnameparts has to generate unique automatic name.
@@ -713,31 +713,31 @@ pub(crate) unsafe fn cmd_found_town(
         } {
             w::hit(w::TOWN_DUPLICATE);
             observed!((f.cost.error)(result, STR_ERROR_NAME_MUST_BE_UNIQUE.base()));
-            return;
+            return TownID::Invalid;
         }
     } else {
         // If name is not empty, it has to be unique custom name.
         if observed!((f.shared.utf8_length)(text.data, text.size))
             >= MAX_LENGTH_TOWN_NAME_CHARS as usize
         {
-            return;
+            return TownID::Invalid;
         }
         // SAFETY: The caller's text lives for the call.
         if !unsafe { names::is_unique_town_name(text) } {
             w::hit(w::TOWN_DUPLICATE);
             observed!((f.cost.error)(result, STR_ERROR_NAME_MUST_BE_UNIQUE.base()));
-            return;
+            return TownID::Invalid;
         }
     }
     // Allocate town struct.
     if !TOWN_POOL.can_allocate(1) {
         observed!((f.cost.error)(result, STR_ERROR_TOO_MANY_TOWNS.base()));
-        return;
+        return TownID::Invalid;
     }
     if !random_location {
         if let Some(error) = f.town_can_be_placed_here(tile, false) {
             observed!((f.cost.error)(result, error.base()));
-            return;
+            return TownID::Invalid;
         }
     }
     observed!((f.s.initialize_cost)(
@@ -757,7 +757,7 @@ pub(crate) unsafe fn cmd_found_town(
                 ExpensesType::EXPENSES_OTHER.to_underlying(),
                 0
             ));
-            return;
+            return TownID::Invalid;
         }
         let previous = observed!((f.s.exchange_generating)(true));
         unsafe {
@@ -788,9 +788,9 @@ pub(crate) unsafe fn cmd_found_town(
         observed!((f.s.exchange_generating)(previous));
         let Some(town) = town else {
             observed!((f.cost.error)(result, STR_ERROR_NO_SPACE_FOR_TOWN.base()));
-            return;
+            return TownID::Invalid;
         };
-        observed!((f.s.set_result)(frame, super::index(town)));
+        let new_town = super::index(town);
         if text.size != 0 {
             // SAFETY: The live town created above and the caller's text.
             unsafe {
@@ -805,9 +805,11 @@ pub(crate) unsafe fn cmd_found_town(
             native_assert!(world.assertions() => !random_location);
 
             let current = CompanyID::from_base(observed!((f.shared.current_company)()));
-            found_town_news(current, super::index(town), tile);
+            found_town_news(current, new_town, tile);
         }
+        return new_town;
     }
+    TownID::Invalid
 }
 /// `CmdFoundTown`'s news item and script events for `town`, founded at `tile` by `current`.
 fn found_town_news(current: CompanyID, town: TownID, tile: Tile) {
@@ -1074,7 +1076,6 @@ crate::abi::layouts! {
         command,
         commands,
         money_deficit,
-        set_result,
         exchange_generating,
         update_station_coords,
         set_progress,
