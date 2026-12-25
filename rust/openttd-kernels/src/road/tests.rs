@@ -336,12 +336,6 @@ mod controller {
         EXPLOSIONS.set(EXPLOSIONS.get() + 1);
     }
 
-    /// The command that runs the named test alone in a child, with `case` in `var`.
-    fn child(name: &str, var: &str, case: &str) -> std::process::Command {
-        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
-        command.args(["--exact", name]).env(var, case);
-        command
-    }
     /// The station whose rating the crash lowers.
     const RATED: StationID = StationID::from_base(7);
     /// `RoadVehCrash`: the crash counts the driver, then the AI event of the owner and
@@ -359,7 +353,11 @@ mod controller {
         const CHILD: &str = "OPENTTD_ROAD_CRASH_CHILD";
         let Some(case) = std::env::var_os(CHILD) else {
             for case in ["0 3", "0 4", "4 3", "4 4"] {
-                let status = child(NAME, CHILD, case).status().unwrap();
+                let status = std::process::Command::new(std::env::current_exe().unwrap())
+                    .args(["--exact", NAME])
+                    .env(CHILD, case)
+                    .status()
+                    .unwrap();
                 assert_eq!(status.code(), Some(0), "case {case}");
             }
             return;
@@ -483,44 +481,22 @@ mod controller {
         assert_eq!(EXPLOSIONS.get(), 1);
     }
 
-    extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
-        std::process::exit(NOT_REACHED_EXIT);
-    }
-    extern "C" fn no_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {}
-    const NOT_REACHED_EXIT: i32 = 41;
-
     /// `RoadVehicle::UpdateSpeed`: an acceleration model other than `AM_ORIGINAL` and
-    /// `AM_REALISTIC` takes the switch's `default: NOT_REACHED()`. The native unreachable
-    /// path ends the process, so the call runs in a child whose `NOT_REACHED` service
-    /// exits with a code the parent checks.
+    /// `AM_REALISTIC` takes the switch's `default: NOT_REACHED()`. The child ends there.
     #[test]
-    #[allow(unsafe_code, reason = "binds the native assertion policy in the child")]
     fn update_speed_of_an_unknown_acceleration_model_takes_the_native_unreachable_path() {
-        const NAME: &str = "road::tests::controller::update_speed_of_an_unknown_acceleration_model_takes_the_native_unreachable_path";
-        const CHILD: &str = "OPENTTD_ROAD_UPDATE_SPEED_CHILD";
         static MODEL: u8 = 2;
-        if std::env::var_os(CHILD).is_none() {
-            let status = child(NAME, CHILD, "1")
-                .env(crate::services_assert::ISOLATED_CHILD, "1")
-                .status()
-                .unwrap();
-            assert_eq!(status.code(), Some(NOT_REACHED_EXIT));
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
         let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
             roadveh_acceleration_model: &raw const MODEL,
             ..crate::settings_type::SettingAddresses::NULL
         }));
         let shared = crate::services::Services {
             settings,
-            not_reached,
             map: crate::map_func::fixture::statics(),
             ..SHARED
         };
         let mut f = Fixture::new(LOCAL, &shared);
-        // SAFETY: `Fixture::new` leaks the shared table, so it lives for the process, and
-        // its map statics belong to this thread, which runs every assertion in the child.
-        unsafe { crate::services_assert::bind_test_policy(no_assertion, &*f.leaves.shared) };
         let part = f.part();
         f.game().update_speed(part);
     }

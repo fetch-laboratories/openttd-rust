@@ -1027,29 +1027,12 @@ pub(super) fn vehicle(kind: VehicleType, subtype: u8) -> VehicleRef {
     }
     VehicleRef::of(record)
 }
-const NOT_REACHED_EXIT: i32 = 87;
-const NOT_REACHED_MARKER: &str = "openttd-rust test: fleet reached the native NOT_REACHED";
 
 /// Evidence 3: `AddVehicleToGroup` on an effect vehicle ends at the native unreachable path.
 #[test]
-#[allow(unsafe_code, reason = "the fixture's owners, built and read in place")]
 fn add_vehicle_to_group_of_an_effect_is_not_reached() {
-    extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
-        eprintln!("{NOT_REACHED_MARKER}");
-        std::process::exit(NOT_REACHED_EXIT);
-    }
-    extern "C" fn holds(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        panic!("a native assertion failed");
-    }
-    crate::services_assert::isolate_test!(isolate_test_ends, NOT_REACHED_EXIT, NOT_REACHED_MARKER);
+    crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
     let _world = World::new();
-    let shared = Box::leak(Box::new(crate::services::Services {
-        not_reached,
-        map: crate::map_func::fixture::statics(),
-        ..SHARED_TABLE
-    }));
-    // SAFETY: The leaked shared table and this thread's map statics live through the child.
-    unsafe { crate::services_assert::bind_test_policy(holds, shared) };
     let w = Box::leak(Box::new(GroupServices {
         vehicles: Box::leak(Box::new(VehicleServices {
             maintenance: Box::leak(Box::new(crate::vehicle::maintenance::Services {

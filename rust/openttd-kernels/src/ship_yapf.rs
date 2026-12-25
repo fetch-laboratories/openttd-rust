@@ -1350,40 +1350,12 @@ mod tests {
         assert_eq!(crate::services_assert::failure_count(), 2);
     }
 
-    const NOT_REACHED_EXIT: i32 = 87;
-    extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
-        std::process::exit(NOT_REACHED_EXIT);
-    }
-    extern "C" fn no_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {}
-
     #[test]
-    #[allow(
-        unsafe_code,
-        reason = "binds the test assertion policy and builds a native vehicle record"
-    )]
     fn closed_node_bettered_by_a_new_node_takes_the_native_unreachable_path() {
-        // The native unreachable path ends the process, so the search runs in a
-        // child whose `NOT_REACHED` service exits with a code the parent checks.
-        const NAME: &str = "ship_yapf::tests::closed_node_bettered_by_a_new_node_takes_the_native_unreachable_path";
-        const CHILD: &str = "OPENTTD_SHIP_YAPF_NOT_REACHED_CHILD";
-        if std::env::var_os(CHILD).is_none() {
-            let status = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", NAME])
-                .env(CHILD, "1")
-                .env(crate::services_assert::ISOLATED_CHILD, "1")
-                .status()
-                .unwrap();
-            assert_eq!(status.code(), Some(NOT_REACHED_EXIT));
-            return;
-        }
-        let s: &'static Services = Box::leak(Box::new(Services {
-            not_reached,
-            ..shared(&crate::test_tables::VEHICLE)
-        }));
-        // SAFETY: The fixture's map statics belong to this thread, which runs every
-        // assertion in the child.
-        unsafe { crate::services_assert::bind_test_policy(no_assertion, s) };
-        let v = vehicle(s);
+        // The parent is the closed node, so `PfCalcEstimate` asserts the lower estimate first.
+        crate::services_assert::isolate_test!(isolate_test_not_reached, 1);
+        let s = shared(&crate::test_tables::VEHICLE);
+        let v = vehicle(&s);
         let mut pf = CYapfShip::new(&v, 0);
         let destination = TileIndex::from_base(10 + 10 * 64);
         pf.dest_tile = destination;

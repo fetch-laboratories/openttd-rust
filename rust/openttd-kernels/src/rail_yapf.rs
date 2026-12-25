@@ -3230,37 +3230,11 @@ mod tests {
         assert_eq!(earlier.segment(n.segment).cost, 123);
     }
 
-    const NOT_REACHED_EXIT: i32 = 86;
-    extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
-        std::process::exit(NOT_REACHED_EXIT);
-    }
-    extern "C" fn no_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {}
-
     #[test]
     fn closed_node_bettered_by_a_new_node_takes_the_native_unreachable_path() {
-        // The native unreachable path ends the process, so the search runs in a
-        // child whose `NOT_REACHED` service exits with a code the parent checks.
-        const NAME: &str = "rail_yapf::tests::closed_node_bettered_by_a_new_node_takes_the_native_unreachable_path";
-        const CHILD: &str = "OPENTTD_RAIL_YAPF_NOT_REACHED_CHILD";
-        if std::env::var_os(CHILD).is_none() {
-            let status = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", NAME])
-                .env(CHILD, "1")
-                .env(crate::services_assert::ISOLATED_CHILD, "1")
-                .status()
-                .unwrap();
-            assert_eq!(status.code(), Some(NOT_REACHED_EXIT));
-            return;
-        }
+        crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
         let f = fixture();
-        let s: &'static Services = Box::leak(Box::new(Services {
-            not_reached,
-            ..*f.s
-        }));
-        // SAFETY: The fixture's map statics belong to this thread, which runs every
-        // assertion in the child.
-        unsafe { crate::services_assert::bind_test_policy(no_assertion, s) };
-        let mut pf = CYapfRailT::<CYapfAnyDepotRail>::new(s, f.v);
+        let mut pf = CYapfRailT::<CYapfAnyDepotRail>::new(f.s, f.v);
         // No look-ahead signals, so that the new node takes its global segment.
         pf.sig_look_ahead_costs.clear();
         let destination = TileIndex::from_base(10 + 10 * 64);

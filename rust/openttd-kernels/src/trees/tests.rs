@@ -1094,67 +1094,29 @@ fn planting_an_unsuitable_tile_asserts_once_where_the_build_asserts() {
     }
 }
 
-/// Run `body` in a child test process whose `NOT_REACHED` exits with status 73, and
-/// check that it does.
-#[expect(
-    unsafe_code,
-    reason = "binds the isolated child's assertion test policy to the leaked shared services"
-)]
-fn takes_native_unreachable(name: &str, body: fn()) {
-    const CHILD: &str = "OPENTTD_TREES_UNREACHABLE_CHILD";
-    extern "C" fn exit_not_reached(_: *const u8, _: usize, _: u32) {
-        std::process::exit(73);
-    }
-    if std::env::var(CHILD).ok().as_deref() == Some(name) {
-        let shared: &'static Services = Box::leak(Box::new(Services {
-            not_reached: exit_not_reached,
-            ..*shared()
-        }));
-        // SAFETY: The fixture's map statics belong to this thread, which runs every
-        // assertion in the child.
-        unsafe { crate::services_assert::bind_test_policy(record_assert, shared) };
-        body();
-        std::process::exit(0);
-    }
-    let status = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", name])
-        .env(CHILD, name)
-        .env(crate::services_assert::ISOLATED_CHILD, "1")
-        .status()
-        .unwrap();
-    assert_eq!(status.code(), Some(73), "{name}");
-}
-
 #[test]
 fn planting_a_tile_of_another_type_is_not_reached() {
-    takes_native_unreachable(
-        "trees::tests::planting_a_tile_of_another_type_is_not_reached",
-        || {
-            let _map = install(6, TileType::MP_TREES, true);
-            let c = trees();
-            let w = World::new(c.s);
-            plant_trees_on_tile(
-                &c,
-                &w,
-                TileIndex::from_base(1),
-                TreeType::from_underlying(0),
-                0,
-                TreeGrowthStage::Growing1,
-            );
-        },
+    // `CanPlantTreesOnTile` is asserted first.
+    crate::services_assert::isolate_test!(isolate_test_not_reached, 1);
+    let _map = install(6, TileType::MP_TREES, true);
+    let c = trees();
+    let w = World::new(c.s);
+    plant_trees_on_tile(
+        &c,
+        &w,
+        TileIndex::from_base(1),
+        TreeType::from_underlying(0),
+        0,
+        TreeGrowthStage::Growing1,
     );
 }
 
 #[test]
 fn an_unknown_tree_placer_is_not_reached() {
-    takes_native_unreachable(
-        "trees::tests::an_unknown_tree_placer_is_not_reached",
-        || {
-            let _map = install(6, TileType::MP_TREES, true);
-            PLACER.set(3);
-            generate_trees(&trees());
-        },
-    );
+    crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
+    let _map = install(6, TileType::MP_TREES, true);
+    PLACER.set(3);
+    generate_trees(&trees());
 }
 
 /// `WaterTileType::Coast` in `m5`'s bits 4 to 7.

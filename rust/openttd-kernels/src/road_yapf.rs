@@ -1216,37 +1216,12 @@ mod tests {
         shared();
     }
 
-    const NOT_REACHED_EXIT: i32 = 86;
-    extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
-        std::process::exit(NOT_REACHED_EXIT);
-    }
-    extern "C" fn no_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {}
-
     #[test]
     fn closed_node_bettered_by_a_new_node_takes_the_native_unreachable_path() {
-        // The native unreachable path ends the process, so the search runs in a
-        // child whose `NOT_REACHED` service exits with a code the parent checks.
-        const NAME: &str = "road_yapf::tests::closed_node_bettered_by_a_new_node_takes_the_native_unreachable_path";
-        const CHILD: &str = "OPENTTD_ROAD_YAPF_NOT_REACHED_CHILD";
-        if std::env::var_os(CHILD).is_none() {
-            let status = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", NAME])
-                .env(CHILD, "1")
-                .env(crate::services_assert::ISOLATED_CHILD, "1")
-                .status()
-                .unwrap();
-            assert_eq!(status.code(), Some(NOT_REACHED_EXIT));
-            return;
-        }
-        let s: &'static Services = Box::leak(Box::new(Services {
-            not_reached,
-            ..shared()
-        }));
-        // SAFETY: The fixture's map statics belong to this thread, which runs every
-        // assertion in the child.
-        unsafe { crate::services_assert::bind_test_policy(no_assertion, s) };
+        crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
+        let s = shared();
         let destination = TileIndex::from_base(10 + 10 * 64);
-        let mut pf = search(s, input());
+        let mut pf = search(&s, input());
         pf.dest_tile = destination;
         pf.dest_trackdirs = TrackdirBits::INVALID_TRACKDIR_BIT;
         // A closed node keyed by the destination tile and the north-east exit.

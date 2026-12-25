@@ -589,6 +589,41 @@ pub(crate) fn isolate_test_ends(name: &str, code: i32, marker: &str) -> bool {
     true
 }
 
+/// Exit code of `isolate_test_not_reached`'s child at the native `NOT_REACHED`.
+#[cfg(test)]
+const NOT_REACHED_EXIT_CODE: i32 = 87;
+
+/// What the exiting `NOT_REACHED` writes before it ends the child, after `failures` failed
+/// native assertions.
+#[cfg(test)]
+fn not_reached_marker(failures: usize) -> String {
+    format!("openttd-rust test: native NOT_REACHED after {failures} failed assertions")
+}
+
+#[cfg(test)]
+extern "C" fn exit_at_not_reached(_: *const u8, _: usize, _: u32) {
+    eprintln!("{}", not_reached_marker(failure_count()));
+    std::process::exit(NOT_REACHED_EXIT_CODE);
+}
+
+/// Run a test in a separate process that must end at the process-wide [`not_reached`], after
+/// exactly `failures` failed native assertions. Return true in the parent; the child binds
+/// [`record`] and the exiting `NOT_REACHED`, and returns false to execute the test body.
+#[cfg(test)]
+#[expect(
+    unsafe_code,
+    reason = "binds `record`, which reads the text it is passed"
+)]
+pub(crate) fn isolate_test_not_reached(name: &str, failures: usize) -> bool {
+    if isolate_test_ends(name, NOT_REACHED_EXIT_CODE, &not_reached_marker(failures)) {
+        return true;
+    }
+    // SAFETY: `record` reads each span as `Failed`'s contract allows, and nothing more.
+    unsafe { bind_test_failed(record) };
+    bind_test_table(exit_at_not_reached, true);
+    false
+}
+
 /// Run the one test `name` in a child of this test binary, with `variable` naming it, and
 /// return its status and output. A child that does not end within a minute is killed.
 #[cfg(test)]
@@ -656,7 +691,7 @@ mod tests {
     /// A process that neither the runner nor an isolating spawn marked may run several tests,
     /// so the binders panic before binding.
     #[test]
-    #[allow(unsafe_code, reason = "Calls the unsafe test binder")]
+    #[expect(unsafe_code, reason = "Calls the unsafe test binder")]
     fn binding_in_a_process_of_several_tests_panics() {
         if without_the_runner(
             "services_assert::tests::binding_in_a_process_of_several_tests_panics",

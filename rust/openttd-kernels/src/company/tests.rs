@@ -2527,28 +2527,12 @@ mod evidence_tests {
         write_field!(e, inflation_payment, saved.2);
     }
 
-    const ENDED: i32 = 87;
-    const ENDED_MARKER: &str = "openttd-rust test: NOT_REACHED";
     /// Evidence 6: A difficulty of 3 ends at the native unreachable path.
     #[test]
     fn recompute_prices_of_an_unknown_difficulty_is_not_reached() {
         static COSTS: u8 = 3;
-        extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
-            eprintln!("{ENDED_MARKER}");
-            std::process::exit(ENDED);
-        }
-        extern "C" fn holds(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-            panic!("a native assertion failed");
-        }
-        crate::services_assert::isolate_test!(isolate_test_ends, ENDED, ENDED_MARKER);
-        let mut s = price_services(&COSTS);
-        s.shared = leak(crate::services::Services {
-            not_reached,
-            map: crate::map_func::fixture::statics(),
-            ..*s.shared
-        });
-        // SAFETY: The leaked shared table and this thread's map statics live through the child.
-        unsafe { crate::services_assert::bind_test_policy(holds, s.shared) };
+        crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
+        let s = price_services(&COSTS);
         recompute_prices(&s);
         unreachable!("NOT_REACHED ends the child");
     }

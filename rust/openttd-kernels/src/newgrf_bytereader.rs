@@ -289,40 +289,14 @@ mod tests {
     }
 
     /// `ReadVarSize`'s `default: NOT_REACHED()`: a size of 3 ends at the native
-    /// unreachable path, in a child whose bound `NOT_REACHED` writes a marker and exits.
+    /// unreachable path.
     #[test]
-    #[allow(
-        unsafe_code,
-        reason = "binds the child's policy and reads a local array"
-    )]
+    #[allow(unsafe_code, reason = "reads a local array")]
     fn read_var_size_three_is_not_reached() {
-        const EXIT: i32 = 87;
-        const MARKER: &str = "newgrf_bytereader test: ReadVarSize reached NOT_REACHED";
-        extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
-            eprintln!("{MARKER}");
-            std::process::exit(EXIT);
-        }
-        extern "C" fn abort_on_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-            std::process::abort();
-        }
-        crate::services_assert::isolate_test!(isolate_test_ends, EXIT, MARKER);
-        // `assert_with` reads only `assertions` of the bound map record.
-        let map = Box::leak(Box::new(crate::map::MapStorage {
-            assertions: true,
-            ..crate::map::MapStorage::EMPTY
-        }));
-        let shared = Box::leak(Box::new(crate::services::Services {
-            map,
-            not_reached,
-            ..crate::test_tables::SHARED
-        }));
-        // SAFETY: The leaked map record lives through the child's last assertion.
-        unsafe { crate::services_assert::bind_test_policy(abort_on_failure, shared) };
+        crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
         let data = [1, 2, 3];
         // SAFETY: `data` outlives the reader and is not written.
         let mut reader = unsafe { ByteReader::new(data.as_ptr(), data.len()) };
         let _ = reader.read_var_size(3);
-        // Reaching this line would mean the unreachable path returned.
-        std::process::exit(0);
     }
 }

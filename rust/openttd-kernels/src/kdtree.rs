@@ -604,18 +604,7 @@ mod tests {
     /// `SelectNearestNodeDistance` reaches `NOT_REACHED()` for one element inserted twice.
     #[test]
     fn nearest_over_an_element_inserted_twice_is_not_reached() {
-        const EXIT: i32 = 87;
-        const MARKER: &str = "kdtree test: not reached";
-        extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
-            eprintln!("{MARKER}");
-            std::process::exit(EXIT);
-        }
-        extern "C" fn holds(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-            panic!("a native assertion failed");
-        }
-        crate::services_assert::isolate_test!(isolate_test_ends, EXIT, MARKER);
-        crate::services_assert::bind_test_check(holds);
-        crate::services_assert::bind_test_table(not_reached, true);
+        crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
         tree(&[0, 0]).nearest([0, 0], &corner);
         unreachable!("two equal candidates reach the unreachable binding");
     }
