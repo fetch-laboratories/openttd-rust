@@ -1348,7 +1348,7 @@ fn plan_insert_order(
     plan.write(&CmdInsertOrder {
         veh: v.index(),
         sel_ord: real_order_id(v, order_position),
-        new_order: order.view(),
+        new_order: order,
     });
     true
 }
@@ -1388,7 +1388,7 @@ fn plan_insert_conditional_order(
     plan.write(&CmdInsertOrder {
         veh: v.index(),
         sel_ord: real_order_id(v, order_position),
-        new_order: order.view(),
+        new_order: order,
     });
     true
 }

@@ -101,7 +101,7 @@ pub(crate) fn set_text(
     let text = script_text::encode_optional(text)?;
     plan.write(&CmdIndustrySetText {
         ind_id: industry_id,
-        text: text.as_bytes(),
+        text: text.as_encoded_str(),
     });
     Ok(true)
 }
@@ -472,7 +472,7 @@ pub(crate) fn set_production_level(
         ind_id: industry_id,
         prod_level: prod_level as u8,
         show_news,
-        custom_news: custom_news.as_bytes(),
+        custom_news: custom_news.as_encoded_str(),
     });
     Ok(true)
 }
@@ -779,58 +779,4 @@ pub unsafe extern "C" fn openttd_rust_script_industry_set_production_level(
         plan,
     );
     plan.status(result).base()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::industry::transaction::CmdBuildIndustry;
-    use crate::script_object::{packed, planned};
-
-    /// The industry commands' arguments in the order of `industry_cmd.h`.
-    #[test]
-    fn industry_commands_pack_in_command_order() {
-        let ind_id = IndustryID::from_base(0x0201);
-        assert_eq!(
-            packed(&CmdIndustrySetFlags {
-                ind_id,
-                ctlflags: IndustryControlFlags::from_base(0x0B),
-            }),
-            [1, 2, 0x0B]
-        );
-        assert_eq!(
-            packed(&CmdIndustrySetExclusivity {
-                ind_id,
-                company_id: Owner::from_base(7),
-                consumer: true,
-            }),
-            [1, 2, 7, 1]
-        );
-        assert_eq!(
-            planned(&CmdIndustrySetText {
-                ind_id,
-                text: b"ab" as &[u8],
-            }),
-            *b"\x01\x02ab\0"
-        );
-        assert_eq!(
-            planned(&CmdIndustrySetProduction {
-                ind_id,
-                prod_level: 16,
-                show_news: true,
-                custom_news: b"c" as &[u8],
-            }),
-            *b"\x01\x02\x10\x01c\0"
-        );
-        assert_eq!(
-            packed(&CmdBuildIndustry {
-                tile: TileIndex::from_base(0x0403_0201),
-                it: IndustryType::from_base(5),
-                first_layout: 0x0908_0706,
-                fund: true,
-                seed: 0x0D0C_0B0A,
-            }),
-            [1, 2, 3, 4, 5, 6, 7, 8, 9, 1, 10, 11, 12, 13]
-        );
-    }
 }

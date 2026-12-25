@@ -8,11 +8,11 @@
 //! world state crosses a native call or a procedure that can delete a company.
 use crate::command::PostedCommand;
 use crate::command_func::cmd_error;
-use crate::command_type::{Commands, DoCommandFlags};
+use crate::command_type::DoCommandFlags;
 use crate::company::CmdCompanyCtrl;
-use crate::company_identity::CmdSetCompanyColour;
+use crate::company_identity::{CmdSetCompanyColour, CmdSetCompanyManagerFace};
 use crate::company_type::{CompanyCtrlAction, CompanyID, CompanyManagerFace, CompanyRemoveReason};
-use crate::endian_buffer::EndianBufferWriter;
+use crate::endian_buffer::{PackCommand, packed};
 use crate::gfx_type::Colours;
 use crate::network_type::ClientID;
 use crate::openttd::PauseMode;
@@ -49,18 +49,12 @@ pub(crate) fn pause(shared: &crate::services::Services, mode: PauseMode, pause: 
 
 impl PostedCommand for CmdPause {
     type Context = crate::session::Services;
-    const CMD: Commands = Commands::CMD_PAUSE;
     fn proc(&self, context: &Self::Context, out: Cost<'_>, flags: DoCommandFlags) {
         if crate::session::cmd_pause(context, flags, *self) {
             out.zero();
         } else {
             cmd_error(out);
         }
-    }
-    fn pack(&self) -> Vec<u8> {
-        EndianBufferWriter::from_value(|w| {
-            w.write_u8(self.mode.to_underlying()).write_bool(self.pause);
-        })
     }
 }
 
@@ -93,12 +87,13 @@ pub(crate) fn send_company_manager_face(
     company: CompanyID,
     cmf: &CompanyManagerFace,
 ) {
-    let data = EndianBufferWriter::from_value(|w| {
-        w.write_u32(cmf.style).write_u32(cmf.bits);
+    let data = packed(&CmdSetCompanyManagerFace {
+        style: cmf.style,
+        bits: cmf.bits,
     });
     crate::network_command::send_command(
         ((shared.command_post)().network)(),
-        Commands::CMD_SET_COMPANY_MANAGER_FACE,
+        CmdSetCompanyManagerFace::CMD,
         STR_NULL,
         std::ptr::null(),
         company,
@@ -108,16 +103,8 @@ pub(crate) fn send_company_manager_face(
 
 impl PostedCommand for CmdSetCompanyColour {
     type Context = crate::company_identity::Services;
-    const CMD: Commands = Commands::CMD_SET_COMPANY_COLOUR;
     fn proc(&self, context: &Self::Context, out: Cost<'_>, flags: DoCommandFlags) {
         crate::company_identity::cmd_set_company_colour(context, out, flags, *self);
-    }
-    fn pack(&self) -> Vec<u8> {
-        EndianBufferWriter::from_value(|w| {
-            w.write_u8(self.scheme.to_underlying())
-                .write_bool(self.primary)
-                .write_u8(self.colour.to_underlying());
-        })
     }
 }
 
@@ -144,31 +131,8 @@ pub(crate) fn clear_order_backup_unsafe(
 
 impl PostedCommand for CmdClearOrderBackup {
     type Context = crate::orders::Leaves;
-    const CMD: Commands = Commands::CMD_CLEAR_ORDER_BACKUP;
     fn proc(&self, context: &Self::Context, out: Cost<'_>, flags: DoCommandFlags) {
         crate::orders::cmd_clear_order_backup(context, out, flags, *self);
-    }
-    fn tile(&self) -> TileIndex {
-        self.tile
-    }
-    fn set_client_ids(&mut self) {
-        set_client_id(&mut self.user_id);
-    }
-    fn all_client_ids_set(&self) -> bool {
-        self.user_id != ClientID::INVALID_CLIENT_ID
-    }
-    fn pack(&self) -> Vec<u8> {
-        EndianBufferWriter::from_value(|w| {
-            w.write_u32(self.tile.base())
-                .write_u32(self.user_id.to_underlying());
-        })
-    }
-}
-
-/// `SetClientIdHelper`: helper to process a single `ClientID` argument.
-fn set_client_id(data: &mut ClientID) {
-    if *data == ClientID::INVALID_CLIENT_ID {
-        *data = ClientID::CLIENT_ID_SERVER;
     }
 }
 
@@ -216,25 +180,10 @@ fn control_cost(s: &CommandServices, out: Cost<'_>, flags: DoCommandFlags, args:
 
 impl PostedCommand for CmdCompanyCtrl {
     type Context = CommandServices;
-    const CMD: Commands = Commands::CMD_COMPANY_CTRL;
     /// `CmdCompanyCtrl` executed for a `Post`; human creation and deletion never request the
     /// AI startup action, so the call needs no exception slot.
     fn proc(&self, context: &Self::Context, out: Cost<'_>, flags: DoCommandFlags) {
         control_cost(context, out, flags, *self);
-    }
-    fn set_client_ids(&mut self) {
-        set_client_id(&mut self.client_id);
-    }
-    fn all_client_ids_set(&self) -> bool {
-        self.client_id != ClientID::INVALID_CLIENT_ID
-    }
-    fn pack(&self) -> Vec<u8> {
-        EndianBufferWriter::from_value(|w| {
-            w.write_u8(self.cca.to_underlying())
-                .write_u8(self.company_id.base())
-                .write_u8(self.reason.to_underlying())
-                .write_u32(self.client_id.to_underlying());
-        })
     }
 }
 
@@ -268,45 +217,4 @@ pub(crate) fn delete_company(shared: &crate::services::Services, company: Compan
             client_id: ClientID::INVALID_CLIENT_ID,
         },
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The bytes each argument struct packs, written out from `misc/endian_buffer.hpp`: a
-    /// `bool` as one byte, an enum or strong type through its base, and each value of more
-    /// than one byte in little-endian order.
-    #[test]
-    fn arguments_pack_as_the_endian_buffer_writes_them() {
-        let pause = CmdPause {
-            mode: PauseMode::LinkGraph,
-            pause: true,
-        };
-        assert_eq!(pause.pack(), [PauseMode::LinkGraph.to_underlying(), 1]);
-
-        let colour = CmdSetCompanyColour {
-            scheme: crate::livery::LiveryScheme::from_underlying(3),
-            primary: false,
-            colour: Colours::from_underlying(9),
-        };
-        assert_eq!(colour.pack(), [3, 0, 9]);
-
-        let control = CmdCompanyCtrl {
-            cca: CompanyCtrlAction::CCA_DELETE,
-            company_id: CompanyID::from_base(5),
-            reason: CompanyRemoveReason::CRR_BANKRUPT,
-            client_id: ClientID::from_underlying(0x0102_0304),
-        };
-        assert_eq!(control.pack(), [2, 5, 2, 0x04, 0x03, 0x02, 0x01]);
-
-        let backup = CmdClearOrderBackup {
-            tile: TileIndex::from_base(0x00AB_CDEF),
-            user_id: ClientID::from_underlying(0x1234),
-        };
-        assert_eq!(
-            backup.pack(),
-            [0xEF, 0xCD, 0xAB, 0x00, 0x34, 0x12, 0x00, 0x00]
-        );
-    }
 }

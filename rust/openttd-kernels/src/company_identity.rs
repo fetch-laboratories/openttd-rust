@@ -14,7 +14,7 @@ use crate::company_type::{
     CompanyID, CompanyManagerFace, MAX_COMPANIES, MAX_LENGTH_COMPANY_NAME_CHARS,
     MAX_LENGTH_PRESIDENT_NAME_CHARS, OpenTTDCompany,
 };
-use crate::endian_buffer::{Destination, EndianBufferWriter};
+use crate::endian_buffer::command_args;
 use crate::engine_type::EngineID;
 use crate::gfx_type::Colours;
 use crate::group::GroupRef;
@@ -25,7 +25,6 @@ use crate::news_type::{CompanyNewsInformation, NewsFlags, NewsReference, NewsSty
 use crate::random_func;
 use crate::raw_field::{read_field, write_field};
 use crate::script_event::ScriptTextEvent;
-use crate::script_object::PackCommand;
 use crate::services::{ByteSpan, CommandCost, CommandServices, Cost, Services as Shared};
 use crate::services_assert::{native_assert, not_reached};
 use crate::strings_func::{get_encoded_string, get_string};
@@ -384,12 +383,7 @@ pub(crate) struct CmdSetCompanyManagerFace {
     pub bits: u32,
 }
 
-impl PackCommand for CmdSetCompanyManagerFace {
-    const PACKED_SIZE: usize = 8;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.style).write_u32(self.bits);
-    }
-}
+command_args!(CMD_SET_COMPANY_MANAGER_FACE: CmdSetCompanyManagerFace { style, bits });
 
 /// Change the company manager's face.
 pub(crate) fn cmd_set_company_manager_face(
@@ -431,14 +425,7 @@ pub(crate) struct CmdSetCompanyColour {
     pub colour: Colours,
 }
 
-impl PackCommand for CmdSetCompanyColour {
-    const PACKED_SIZE: usize = 3;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u8(self.scheme.to_underlying())
-            .write_bool(self.primary)
-            .write_u8(self.colour.to_underlying());
-    }
-}
+command_args!(CMD_SET_COMPANY_COLOUR: CmdSetCompanyColour { scheme, primary, colour });
 
 /// Change the company's company-colour.
 #[allow(unsafe_code)] // The field-sized livery accesses and the vehicle cache stores.
@@ -598,13 +585,7 @@ pub(crate) struct CmdRenameCompany<'a> {
     pub text: &'a [u8],
 }
 
-impl PackCommand for CmdRenameCompany<'_> {
-    const PACKED_SIZE: usize = 1;
-    const HAS_STRINGS: bool = true;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_string(self.text);
-    }
-}
+command_args!(CMD_RENAME_COMPANY: for<'a> CmdRenameCompany<'a> { text });
 
 /// Change the name of the company.
 pub(crate) fn cmd_rename_company(
@@ -661,13 +642,7 @@ pub(crate) struct CmdRenamePresident<'a> {
     pub text: &'a [u8],
 }
 
-impl PackCommand for CmdRenamePresident<'_> {
-    const PACKED_SIZE: usize = 1;
-    const HAS_STRINGS: bool = true;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_string(self.text);
-    }
-}
+command_args!(CMD_RENAME_PRESIDENT: for<'a> CmdRenamePresident<'a> { text });
 
 /// Change the name of the president.
 #[allow(unsafe_code)] // The nested command's result storage.

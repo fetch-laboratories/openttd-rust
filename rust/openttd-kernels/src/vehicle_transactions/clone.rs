@@ -4,10 +4,9 @@ use super::{build, refit};
 use crate::cargo_type::CargoType;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::economy_type::ExpensesType;
-use crate::endian_buffer::{Destination, EndianBufferWriter};
+use crate::endian_buffer::command_args;
 use crate::network_type::ClientID;
 use crate::order_type::CloneOptions;
-use crate::script_object::PackCommand;
 use crate::services::{ByteSpan, CommandCost, Cost};
 use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
@@ -125,14 +124,7 @@ pub(crate) struct CmdCloneVehicle {
     pub(crate) share_orders: bool,
 }
 
-impl PackCommand for CmdCloneVehicle {
-    const PACKED_SIZE: usize = 9;
-    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
-        w.write_u32(self.tile.base())
-            .write_u32(self.veh_id.base())
-            .write_bool(self.share_orders);
-    }
-}
+command_args!(CMD_CLONE_VEHICLE: CmdCloneVehicle { tile, veh_id, share_orders } -> (VehicleID,));
 
 /// `CmdCloneVehicle`: clone a vehicle. If it is a train, it will clone all the
 /// cars too. Returns the new vehicle ID; the cost or error is in `out`.

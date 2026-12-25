@@ -760,7 +760,7 @@ fn order_errors_construct_the_original_command_costs() {
             CmdInsertOrder {
                 veh: VehicleID::from_base(veh),
                 sel_ord: VehicleOrderID::from_base(0),
-                new_order: view(&order),
+                new_order: order,
             },
         );
     }

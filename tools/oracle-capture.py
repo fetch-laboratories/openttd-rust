@@ -16,6 +16,7 @@ that changes an oracle, a recipe or the pin reruns it for the oracles it touches
 import argparse
 import importlib.util
 import itertools
+import re
 import subprocess
 import sys
 from collections.abc import Callable, Iterable, Iterator, Sequence
@@ -261,6 +262,91 @@ def std_sort(lines: Sequence[str]) -> list[str]:
     return [row for name, rows in streams(lines).items() for row in section(name, rows)]
 
 
+# The original's command headers and bodies name these parameters differently; the port's
+# structs follow the bodies.
+BODY_NAMES = {
+    ("CmdIndustrySetProduction", "text"): "custom_news",
+    ("CmdPlaceHouse", "house_protected"): "is_protected",
+}
+
+
+def spelled(name: str) -> str:
+    """A C++ type as its prototype spells it, without `const &`; `Owner` is an alias."""
+    name = name.removeprefix("const ").rstrip(" &")
+    return "CompanyID" if name == "Owner" else name
+
+
+def command_arguments(lines: Sequence[str]) -> list[str]:
+    """Each command's parameter names and types and its result types, the bytes read and
+    written back, and the callbacks it accepts.
+
+    The program prints the types it compiled; an integer by its width and any other as the
+    compiler names it, after `?`. The prototypes give the parameters' names, and those other
+    types' names, each of which must stand for one compiled type.
+    """
+    headers = "\n".join(
+        path.read_text() for path in sorted((probe.REFERENCE / "src").glob("*_cmd.h"))
+    )
+    prototypes = {
+        name: (result, parameters)
+        for result, name, parameters in re.findall(
+            r"^(CommandCost|std::tuple<[^;()]*>) (Cmd\w+)\(DoCommandFlags flags"
+            r"(?:, )?([^;]*)\);",
+            headers,
+            re.MULTILINE,
+        )
+    }
+    s = streams(lines)
+    names: list[str] = []
+    commands: list[str] = []
+    compiled_as: dict[str, str] = {}
+    for index, row in enumerate(s["command"]):
+        number, name, location, *types = row.split()
+        assert int(number) == index
+        names.append(name)
+        result, parameters = prototypes[name]
+        declared = [p.rsplit(maxsplit=1) for p in parameters.split(", ") if p]
+        fields = [parameter.lstrip("&") for _, parameter in declared]
+        spellings = [spelled(kind) for kind, _ in declared]
+        results = result.removeprefix("std::tuple<").removesuffix(">").split(", ")[1:]
+        arrow = types.index("->")
+        assert arrow == len(fields) and len(types) == arrow + 1 + len(results)
+        for i, spelling in enumerate([*spellings, "->", *map(spelled, results)]):
+            if types[i].startswith("?"):
+                assert compiled_as.setdefault(spelling, types[i]) == types[i], spelling
+                types[i] = spelling
+        named = [
+            f"{BODY_NAMES.get((name, parameter), parameter)}:{kind}"
+            for parameter, kind in zip(fields, types[:arrow], strict=True)
+        ]
+        commands.append(" ".join([name, location, *named, *types[arrow:]]))
+    assert len(set(compiled_as.values())) == len(compiled_as)
+    tuples = [
+        section(
+            stream,
+            (
+                " ".join([names[int(n)], *rest])
+                for n, *rest in map(str.split, s[stream])
+            ),
+        )
+        for stream in ("arguments", "results")
+    ]
+    callbacks = (probe.REFERENCE / "src/network/network_command.cpp").read_text()
+    callbacks = callbacks[callbacks.index("_callback_tuple = std::make_tuple(") :]
+    callbacks = callbacks[: callbacks.index(");")]
+    return [
+        *section("command", commands),
+        *itertools.chain(*tuples),
+        *section(
+            "callback",
+            re.findall(
+                r"^\t(?:\(CommandCallback \*\)|&)(\w+)", callbacks, re.MULTILINE
+            ),
+        ),
+        *section("accepted", (row.partition(" ")[2] for row in s["accepted"])),
+    ]
+
+
 @dataclass(frozen=True)
 class Recipe:
     oracle: str
@@ -278,6 +364,58 @@ class Recipe:
 
 
 RECIPE: dict[str, Recipe] = {
+    "command_arguments": Recipe(
+        oracle="endian_buffer/command-arguments-oracle.txt",
+        fixture=None,
+        convert=command_arguments,
+        extract=tuple(
+            (include, "src/network/network_command.cpp", start, end)
+            for include, start, end in (
+                (
+                    "command-callbacks-original.inc",
+                    "/** Typed list of all possible callbacks. */",
+                    "\n#ifdef SILENCE_GCC_FUNCTION_POINTER_CAST",
+                ),
+                (
+                    "command-unpack-original.inc",
+                    "inline constexpr size_t _callback_tuple_size",
+                    "\n\ntemplate <size_t... i>",
+                ),
+                (
+                    "command-unpack-original.inc",
+                    "template <typename T> struct CallbackArgsHelper;",
+                    "\n\n/* Helpers to generate the command dispatch table",
+                ),
+                (
+                    "command-unpack-original.inc",
+                    "template <Commands Tcmd, size_t cb> static void UnpackNetworkCommand(",
+                    "\ntemplate <Commands Tcmd> static void NetworkReplaceCommandClientId(",
+                ),
+                (
+                    "command-unpack-original.inc",
+                    "using UnpackNetworkCommandProc =",
+                    "\nusing UnpackDispatchT",
+                ),
+                (
+                    "command-unpack-original.inc",
+                    "template <Commands Tcmd, size_t Tcb>\nconstexpr",
+                    "\n\ntemplate <Commands Tcmd, size_t... i>",
+                ),
+            )
+        ),
+        # The original's strgen wrote table/strings.h into the reference build. No callback
+        # or command body is linked: the program compares their types alone.
+        flags=(
+            "-DUNIX",
+            "-DFMT_HEADER_ONLY",
+            "-Wno-multichar",
+            "-ffunction-sections",
+            "-fdata-sections",
+            "-Wl,--gc-sections",
+            "-I",
+            str(probe.migration.REFERENCE_BUILD / "generated"),
+        ),
+    ),
     "blitters": Recipe(
         oracle="blitter/oracle.txt",
         fixture=None,
