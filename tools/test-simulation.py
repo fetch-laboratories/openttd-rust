@@ -1065,12 +1065,15 @@ class ContinuedRunTests(unittest.TestCase):
         kept["run.json"] = (self.run_dir / "run.json").read_bytes()
         self.assertEqual(self.files(), kept)
 
-    def test_windows_imports_the_child_without_fcntl(self) -> None:
-        """Review finding 1: `simulate.py platform` imports these modules."""
+    def test_windows_imports_the_scenarios_without_unix_modules(self) -> None:
+        """`simulate.py platform` imports every scenario module on Windows, which has
+        none of these modules (#1481)."""
+        missing = "fcntl grp pty pwd readline resource syslog termios".split()
         code = (
-            "import sys; sys.modules['fcntl'] = None; "
+            f"import sys; sys.modules.update(dict.fromkeys({missing!r})); "
             f"sys.path.insert(0, {str(Path(__file__).resolve().parent)!r}); "
-            "import simulation.cli, simulation.reference_counts"
+            "import simulation.reference_counts; from simulation import platform_subset; "
+            "platform_subset.core.scenario_list(False)"
         )
         imported = subprocess.run(
             [sys.executable, "-c", code], capture_output=True, text=True, check=False
