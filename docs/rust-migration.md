@@ -6,7 +6,7 @@ Local builds, checks, and harness. CI: [ci.md](ci.md).
 
 - Fork/`origin`: `https://github.com/fetch-laboratories/openttd-rust`; `upstream`: `https://github.com/OpenTTD/OpenTTD.git`; branch: `rust-migration`.
 - Original: OpenTTD 15.3 (`14ec60f248547d4d062a1160f0fc26d742319888`, `migration/baseline.json`). Reference: `.local/reference/openttd`, `.local/build-reference` (main checkout). Candidate: `build-rust/openttd-rust`.
-- Crates: `openttd-core`, `openttd-kernels` (staticlib), `openttd-strgen` (string IDs).
+- Crates: `openttd-core`, `openttd-crypto` (network auth/encryption), `openttd-kernels` (staticlib), `openttd-strgen` (string IDs).
 - Read original: `python3 tools/migration.py original show FILE[:A-B] | grep PATTERN [PATH ...] | path`. Direct CMake needs `git fetch --no-tags --depth=1 origin 14ec60f248547d4d062a1160f0fc26d742319888`.
 
 ## Prerequisites and host
