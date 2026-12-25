@@ -790,12 +790,12 @@ fn event_handler_reports_a_destination_out_of_range_once() {
     use crate::news_func::testing::Effect;
     use crate::station_type::StationID;
     use range::{leaves, local, order_station_1, stations};
+    static MACHINE: AirportFTAClass = machine(&[&[node(AirportMovementStates::TO_ALL)]]);
     crate::services_assert::isolate_test!(isolate_test_record);
     let _ai = crate::ai::tests::Fixture::new();
     crate::ai::tests::company(3, true);
     SPEED.set(crate::newgrf_callbacks::CALLBACK_FAILED);
     let map = crate::map_func::fixture::TestMap::new(6, 6);
-    static MACHINE: AirportFTAClass = machine(&[&[node(AirportMovementStates::TO_ALL)]]);
     // SAFETY: The child's own static array of specs.
     unsafe {
         let spec = crate::newgrf_airport::AirportSpec::get_without_override(0);
