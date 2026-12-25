@@ -48,6 +48,8 @@ import migration
 HOOKS_REVISION = "eeb3791aadf0aded5a7cd634c80823f17e87af9c"
 HOOKS_URL = "https://github.com/OpenTTD/OpenTTD-git-hooks.git"
 WORKFLOW = quick_workflow.WORKFLOW
+# Runs one tools/test-*.py, or finds that it has passed with the same inputs.
+TOOL_TEST = "tools/tool_test.py"
 COMMITS = "Check introduced commits with the pinned inherited checker"
 # Preflight's own step after Quick's (#923): CI compiles these in its native jobs.
 # It also builds the probes scenarios compile (#1104); the name stays, as the
@@ -226,9 +228,10 @@ def workflow_steps(workflow: quick_workflow.Workflow, base: str) -> list[Step]:
 def tool_test_steps(name: str, env: dict[str, str]) -> list[Step]:
     """Quick's step of every tools/test-*.py as one step a file, named after
     it, so the files run beside the other steps instead of one after another,
-    the longest of the run before (#1170)."""
+    the longest of the run before (#1170). A test that has passed with the same
+    inputs passes at once (#1452); Quick runs every one."""
     return [
-        Step(f"{name}: {test.name}", ["python3", str(test)], env)
+        Step(f"{name}: {test.name}", ["python3", TOOL_TEST, str(test)], env)
         for test in quick_workflow.tool_tests()
     ]
 

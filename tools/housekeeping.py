@@ -40,6 +40,7 @@ OUTPUT = ("simulation", "verification", "coverage", "deep")
 KEPT = {
     "reference": "pinned reference checkout",
     "compiler-cache": "cache",
+    "tool-test-passes": "cache, bounded by tools/tool_test.py",
     "instruction-cache": "cache",
     "cargo": "toolchain",
     "rustup": "toolchain",

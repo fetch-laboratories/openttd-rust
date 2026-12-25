@@ -77,6 +77,8 @@ Length/nesting/complexity are unmeasured. Use `--write` on failing ratchets or `
 
 Cache outputs only when keys cover all inputs; never cache tests. Worktrees share `.local/reference/openttd`, `.local/build-reference`, `.local/compiler-cache/`; use a fresh build dir after configure-env changes. Preflight's probe step (`tools/compile-check.py`) runs its compiles, never its links, through a cache of its own (role `check`) and prints the hits and misses; its key also covers the names of every header the compile could include, so a new shadowing header compiles again. When a change removes an `#include` from a header under `src/`, the step also compiles the sources behind the Dedicated CI job's options with those options (#1357). C++ tables for Rust live in narrow `src/rust/*_table.h` headers ([porting](porting.md#boundary)).
 
+The one exception to never caching tests: preflight passes a `tools/test-*.py` at once when [`tools/tool_test.py`](../tools/tool_test.py) recorded a pass with the same contents of every input that the test read (#1452). Quick runs each of them on every PR.
+
 Real `.local/` dirs live on the SSD: write no `/mnt/storage` paths and do not rebuild `root-profile-*`.
 
 ## Simulation comparison

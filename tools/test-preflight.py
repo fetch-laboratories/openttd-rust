@@ -137,7 +137,7 @@ class WorkflowTests(unittest.TestCase):
         )
         self.assertEqual(
             [step.command for step in steps[1:]],
-            [["python3", str(test)] for test in tests],
+            [["python3", "tools/tool_test.py", str(test)] for test in tests],
         )
         self.assertTrue(all(step.env == {"A": "1"} for step in steps[1:]))
         self.assertEqual(
