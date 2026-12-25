@@ -17,6 +17,7 @@ from unittest.mock import patch
 import ci
 import ci_log
 import review_report
+import review_start
 import status_comment
 import yaml
 
@@ -985,6 +986,7 @@ class EnqueueHarness:
             return json.dumps({"data": {"repository": {"pullRequest": state}}})
 
         with (
+            patch.object(review_start, "changes_game_rust", return_value=True),
             contextlib.ExitStack() as stack,
             tempfile.TemporaryDirectory() as directory,
             patch.object(ci, "api", side_effect=api),

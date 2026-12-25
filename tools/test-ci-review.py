@@ -428,7 +428,7 @@ class BaseCoverageTests(BaseReviewRepo):
             rows.append(
                 {
                     "sha": sha,
-                    "commit": {"message": "x"},
+                    "commit": {"message": self.git("log", "-1", "--format=%B", sha)},
                     "parents": [{"sha": parent} for parent in parents],
                 }
             )
@@ -484,6 +484,9 @@ class BaseCoverageTests(BaseReviewRepo):
         self.git("reset", "-q", "--hard", "base")
         self.ref("base")
         self.start = self.add({"tools/mine.py": "mine\n"}, "Feature: Mine")
+        self.game = self.enterContext(
+            patch.object(review_start, "changes_game_rust", return_value=True)
+        )
 
     def gate(
         self, reviewed: str, named: list[str], disposition: str = "accepted"
@@ -508,19 +511,24 @@ class BaseCoverageTests(BaseReviewRepo):
             records, [merged, adopted, records], disposition="findings to remediate"
         )
 
-    def test_a_later_commit_and_one_foreign_to_the_merge_are_not(self) -> None:
+    def test_a_later_commit_and_a_review_fix_are_not(self) -> None:
         merged = self.base_merge({"tools/x.py": "base\n"})
         later = self.add({"tools/x.py": "later\n"})
         self.refused(merged, [merged, later])
         self.gate(later, [merged, later])
-        foreign = self.add({"tools/mine.py": "a review fix\n"})
-        self.refused(foreign, [merged, later, foreign])
+        # The merge changed no file of this one, which the reviewer read all the same.
+        apart = self.add({"tools/mine.py": "moved onto the base's name\n"})
+        self.refused(apart, [merged, later])
+        self.gate(apart, [merged, later, apart])
+        fix = self.add(
+            {"tools/x.py": "fixed\n"}, "Fix: Bound\n\nFound-by: review\nX-By: y"
+        )
+        self.refused(fix, [merged, later, apart, fix])
 
-    def test_only_a_commit_of_cleanup_records_alone_needs_no_shared_file(self) -> None:
+    def test_a_commit_before_every_named_merge_is_not(self) -> None:
+        early = self.add({"tools/mine.py": "early\n"})
         merged = self.base_merge({"tools/x.py": "base\n"})
-        records = {"migration/cleanup-records/b.json": "[]\n"}
-        mixed = self.add({**records, "docs/design/x.md": "words\n"})
-        self.refused(mixed, [merged, mixed])
+        self.refused(merged, [early, merged])
 
     def pending(self, reviewed: str, named: list[str], *items: str) -> list[str]:
         ctx, _ = self.facts(reviewed, named, items)
@@ -532,6 +540,21 @@ class BaseCoverageTests(BaseReviewRepo):
             ),
         ):
             return ci.changed_unsafe_since_review(ctx)[1]
+
+    def test_a_sole_behaviour_review_is_the_one_that_read_the_items(self) -> None:
+        self.add({self.PATH: self.text(read=1)})
+        ctx, _ = self.facts(self.start, [])
+        reports = [r for r in ctx.reports or () if r.agent.endswith("-behaviour")][:1]
+        for game, pending in ((True, []), (False, [self.SITE])):
+            self.game.return_value = game
+            with (
+                self.subTest(game=game),
+                patch.object(
+                    ci, "changed_exempt_unsafe_sites", return_value=[self.SITE]
+                ),
+            ):
+                found = ci.changed_unsafe_since_review(replace(ctx, reports=reports))
+                self.assertEqual(found[1], pending)
 
     def test_a_listed_item_a_named_merge_changed_is_judged(self) -> None:
         merged = self.base_merge({self.PATH: self.text(read=1, other=1)})
@@ -2503,6 +2526,7 @@ class ReviewerTests(unittest.TestCase):
             patch.object(status_comment, "gh", side_effect=gh),
             patch.object(review_start, "LEDGER", ledger),
             patch.object(review_start, "review_row", return_value=self.fixture_row()),
+            patch.object(review_start, "changes_game_rust", return_value=True),
             patch.dict(os.environ, {"CLAUDECODE": "1"}),
             patch(
                 "sys.argv",
@@ -3045,6 +3069,30 @@ class ReviewerTests(unittest.TestCase):
                 pr=ReviewerFixture(files=("tools/x.py",)),
             )
             self.assertEqual(code, 0, err)
+
+    def test_the_first_stage_asks_whether_rust_changes_reach_the_game(self) -> None:
+        both, rust = review_start.FIRST_STAGE, ["tools/x.py", "rust/a.rs"]
+        for output, code, expected in (
+            ('["rust/a.rs"]', 0, both),
+            ("[]", 0, ("behaviour",)),
+            ("", 1, both),
+        ):
+            done = subprocess.CompletedProcess([], code, output, "fatal: no commit")
+            with (
+                self.subTest(output=output, code=code),
+                patch.object(review_start.subprocess, "run", return_value=done) as run,
+                patch("sys.stderr", new_callable=io.StringIO),
+            ):
+                review_start.changes_game_rust.cache_clear()
+                self.addCleanup(review_start.changes_game_rust.cache_clear)
+                self.assertEqual(review_start.first_stage(rust, "abc"), expected)
+                self.assertEqual(run.call_args.args[0][-1], "abc")
+                run.reset_mock()
+                self.assertEqual(review_start.first_stage(["src/a.h"], "abc"), both)
+                self.assertEqual(
+                    review_start.first_stage(["docs/a.md"], "abc"), ("behaviour",)
+                )
+                run.assert_not_called()
 
     def test_an_ambiguous_retry_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

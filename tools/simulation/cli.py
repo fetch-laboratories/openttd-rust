@@ -91,7 +91,7 @@ def argument_parser(prog: str | None = None) -> argparse.ArgumentParser:
         action="store_true",
         help=(
             "count the candidate's loop instructions in the named scenarios, "
-            "for a pass's base and head (docs/implementer-brief.md, Speed check); "
+            "for a pass's base and head (docs/speed.md, Instruction projections); "
             "no anchor"
         ),
     )
