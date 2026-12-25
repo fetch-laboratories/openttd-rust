@@ -33,25 +33,8 @@ impl StringValidationSetting {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StringValidationSettings(u8);
 crate::impl_base!(StringValidationSettings, u8);
-
-impl StringValidationSettings {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Native `EnumBitSet` construction from one element (a bit position).
-    #[must_use]
-    pub const fn from_element(element: StringValidationSetting) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, element.0))
-    }
-    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: StringValidationSetting) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-}
-
-crate::impl_bitset_ops!(StringValidationSettings);
+crate::impl_enum_bitset!(
+    StringValidationSettings, StringValidationSetting, u8;
+    EMPTY, from_element, test, with;
+    bitset_ops
+);
