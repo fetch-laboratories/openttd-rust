@@ -1544,12 +1544,6 @@ mod tests {
     use crate::town_type::TownID;
     use std::ffi::c_void;
     use std::ptr;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    static FAILED_ASSERTIONS: AtomicUsize = AtomicUsize::new(0);
-    extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        FAILED_ASSERTIONS.fetch_add(1, Ordering::SeqCst);
-    }
 
     /// `AllocateHouseClassID`: the class IDs of a file are its own, in the order the files ask
     /// for them from 1 on, and start over at `ResetHouseClassIDs`.
@@ -1584,7 +1578,7 @@ mod tests {
     fn store_psa_and_read_go_to_the_storage_of_the_grfid() {
         const NAME: &str =
             "town::resolver::tests::store_psa_and_read_go_to_the_storage_of_the_grfid";
-        if crate::services_assert::isolate_test_check(NAME, record_assertion) {
+        if crate::services_assert::isolate_test_record(NAME) {
             return;
         }
         let shared = Box::leak(Box::new(crate::test_tables::SHARED));
@@ -1682,6 +1676,6 @@ mod tests {
         assert_eq!(read(&no_file), (99, true));
         set_register(0x100, 0x1234);
         assert_eq!(read(&own_file), (0, true));
-        assert_eq!(FAILED_ASSERTIONS.load(Ordering::SeqCst), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
     }
 }

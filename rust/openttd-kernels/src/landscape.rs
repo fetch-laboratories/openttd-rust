@@ -397,12 +397,6 @@ mod water_edges_tests {
 #[cfg(test)]
 mod slope_z_in_corner_tests {
     use crate::slope_type::{Corner, Slope};
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    static FAILED_CHECKS: AtomicU32 = AtomicU32::new(0);
-    extern "C" fn count_failed_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        FAILED_CHECKS.fetch_add(1, Ordering::Relaxed);
-    }
 
     /// `GetSlopeZInCorner` is `(tileh & SlopeWithOneCornerRaised(corner)) != 0` plus
     /// `tileh == SteepSlope(corner)`: here the corner's bit and its steep slope, written
@@ -434,9 +428,8 @@ mod slope_z_in_corner_tests {
     /// Neither scenarios nor the rail autoslope callers reach it.
     #[test]
     fn a_halftile_slope_fails_the_original_assertion() {
-        if crate::services_assert::isolate_test_check(
+        if crate::services_assert::isolate_test_record(
             "landscape::slope_z_in_corner_tests::a_halftile_slope_fails_the_original_assertion",
-            count_failed_check,
         ) {
             return;
         }
@@ -444,7 +437,7 @@ mod slope_z_in_corner_tests {
             super::get_slope_z_in_corner(Slope::SLOPE_N, Corner::CORNER_N),
             1
         );
-        assert_eq!(FAILED_CHECKS.load(Ordering::Relaxed), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
         // SLOPE_HALFTILE_N on SLOPE_N: the assertion fails once, and the value follows.
         assert_eq!(
             super::get_slope_z_in_corner(
@@ -453,7 +446,7 @@ mod slope_z_in_corner_tests {
             ),
             1
         );
-        assert_eq!(FAILED_CHECKS.load(Ordering::Relaxed), 1);
+        assert_eq!(crate::services_assert::failure_count(), 1);
     }
 }
 

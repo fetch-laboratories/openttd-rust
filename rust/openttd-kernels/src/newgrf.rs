@@ -1966,22 +1966,14 @@ mod tests {
         GRFFile, GRFFileRef, GrfMiscBit, GrfMiscBits, TEST_TABLE, get_global_variable,
         set_misc_grf_features,
     };
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    static FAILED_ASSERTIONS: AtomicU32 = AtomicU32::new(0);
-
-    extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        FAILED_ASSERTIONS.fetch_add(1, Ordering::Relaxed);
-    }
 
     /// `newgrf/newgrf_act0_globalvar.cpp`'s variable `0x1E` asserts that the stored bits lack
     /// `TrainWidth32Pixels` and then sets it only for a file of the full width, 32.
     #[test]
     #[expect(unsafe_code, reason = "a live record the test owns")]
     fn misc_grf_features_assert_the_local_bit_and_add_the_file_width() {
-        if crate::services_assert::isolate_test_check(
+        if crate::services_assert::isolate_test_record(
             "newgrf::tests::misc_grf_features_assert_the_local_bit_and_add_the_file_width",
-            record_assertion,
         ) {
             return;
         }
@@ -1998,7 +1990,7 @@ mod tests {
         set_misc_grf_features(GrfMiscBits(ambient | local));
         file.set_traininfo_vehicle_width(29);
         let value = get_global_variable(&global, 0x1E, Some(file));
-        assert_eq!(FAILED_ASSERTIONS.load(Ordering::Relaxed), 1);
+        assert_eq!(crate::services_assert::failure_count(), 1);
         assert_eq!(value, Some(u32::from(ambient | local)));
 
         set_misc_grf_features(GrfMiscBits(ambient));
@@ -2011,7 +2003,7 @@ mod tests {
             get_global_variable(&global, 0x1E, Some(file)),
             Some(u32::from(ambient | local))
         );
-        assert_eq!(FAILED_ASSERTIONS.load(Ordering::Relaxed), 1);
+        assert_eq!(crate::services_assert::failure_count(), 1);
     }
 
     /// Variable `0x0D`, the TTD version: the use bit of the palette of the current file's

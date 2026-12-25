@@ -285,23 +285,16 @@ fn split_denied_preserves_packet_before_share_arithmetic() {
     unsafe { CargoPacket::delete(held) };
 }
 
-#[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
-thread_local! {
-    static FAILED_CHECKS: Cell<u32> = const { Cell::new(0) };
-}
-extern "C" fn record_failed_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-    FAILED_CHECKS.with(|failed| failed.set(failed.get() + 1));
-}
 /// Failed native checks while running `operation`. None may fail between two
 /// operations: the count is zero on entry, and taking it resets it.
-fn failed_checks(operation: impl FnOnce()) -> u32 {
+fn failed_checks(operation: impl FnOnce()) -> usize {
     assert_eq!(
-        FAILED_CHECKS.get(),
+        crate::services_assert::failure_count(),
         0,
         "a native check failed outside an operation"
     );
     operation();
-    FAILED_CHECKS.replace(0)
+    crate::services_assert::take_failure_count()
 }
 
 /// Runs in an isolated child, the only process whose policy counts failed checks.
@@ -311,9 +304,8 @@ fn failed_checks(operation: impl FnOnce()) -> u32 {
     reason = "the fixture builds, reads or frees raw lists, packets and records"
 )]
 fn cargo_packet_preconditions_call_the_native_check_once() {
-    if crate::services_assert::isolate_test_check(
+    if crate::services_assert::isolate_test_record(
         "cargo_storage::tests::cargo_packet_preconditions_call_the_native_check_once",
-        record_failed_check,
     ) {
         return;
     }
@@ -377,7 +369,7 @@ fn cargo_packet_preconditions_call_the_native_check_once() {
             CargoPacket::delete(made.get());
         }
     }
-    assert_eq!(FAILED_CHECKS.get(), 0);
+    assert_eq!(crate::services_assert::failure_count(), 0);
 }
 
 #[expect(
@@ -513,9 +505,8 @@ fn check_return_and_reroute_list_assertions(s: &Services) {
 /// child, the only process whose policy counts failed checks.
 #[test]
 fn list_assertions_reach_the_native_policy() {
-    if crate::services_assert::isolate_test_check(
+    if crate::services_assert::isolate_test_record(
         "cargo_storage::tests::list_assertions_reach_the_native_policy",
-        record_failed_check,
     ) {
         return;
     }
@@ -523,7 +514,7 @@ fn list_assertions_reach_the_native_policy() {
     let s = services();
     check_stage_and_append_list_assertions(&s);
     check_return_and_reroute_list_assertions(&s);
-    assert_eq!(FAILED_CHECKS.get(), 0);
+    assert_eq!(crate::services_assert::failure_count(), 0);
 }
 
 #[test]

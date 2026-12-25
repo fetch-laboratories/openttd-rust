@@ -6,15 +6,8 @@
 
 use super::*;
 use crate::saveload::company_sl::convert_from_old_company_manager_face;
-use std::sync::atomic::{AtomicU32, Ordering};
 
-/// The native assertions that failed.
-static FAILED: AtomicU32 = AtomicU32::new(0);
 /// The bound native check, which `assert_with` calls only on a failure.
-extern "C" fn record_failed_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-    FAILED.fetch_add(1, Ordering::Relaxed);
-}
-
 /// A sprite variable at bits 3 to 7 with six valid values.
 const VAR: FaceVar = FaceVar {
     r#type: FaceVarType::Sprite,
@@ -33,15 +26,18 @@ const VAR: FaceVar = FaceVar {
 /// `FaceVar::ScaleBits` asserts `val < (1U << length)` and scales any value.
 #[test]
 fn scale_bits_asserts_the_value_fits_its_length() {
-    if crate::services_assert::isolate_test_check(
+    if crate::services_assert::isolate_test_record(
         "company_manager_face::tests::scale_bits_asserts_the_value_fits_its_length",
-        record_failed_check,
     ) {
         return;
     }
     for (value, scaled, failed) in [(31, 5, 0), (0, 0, 0), (32, 6, 1)] {
         assert_eq!(VAR.scale_bits(value), scaled);
-        assert_eq!(FAILED.swap(0, Ordering::Relaxed), failed, "value {value}");
+        assert_eq!(
+            crate::services_assert::take_failure_count(),
+            failed,
+            "value {value}"
+        );
     }
 }
 

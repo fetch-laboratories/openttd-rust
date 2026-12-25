@@ -14,7 +14,6 @@ use crate::orders::Order;
 use crate::vehicle_base::VehicleRecord;
 use crate::window_func::testing::Effect as Window;
 use std::cell::{Cell, RefCell};
-use std::sync::atomic::{AtomicU32, Ordering};
 
 /// The fixture vehicle's `index`.
 const INDEX: u32 = 17;
@@ -263,11 +262,6 @@ const fn order(kind: OrderType, flags: u8, refit: u8) -> Order {
     }
 }
 
-static FAILED_CHECKS: AtomicU32 = AtomicU32::new(0);
-extern "C" fn count_failed_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-    FAILED_CHECKS.fetch_add(1, Ordering::Relaxed);
-}
-
 #[test]
 fn autorefit_restore_reuses_storage_and_restores_payload() {
     // These identities are only compared, never dereferenced by restore.
@@ -399,9 +393,8 @@ fn handle_refit_stores_and_restores_type_and_subtype_in_the_original_order() {
 /// station may be absent.
 #[test]
 fn percent_filled_asserts_that_a_colour_needs_a_valid_station() {
-    if crate::services_assert::isolate_test_check(
+    if crate::services_assert::isolate_test_record(
         "vehicle::visits::tests::percent_filled_asserts_that_a_colour_needs_a_valid_station",
-        count_failed_check,
     ) {
         return;
     }
@@ -416,9 +409,9 @@ fn percent_filled_asserts_that_a_colour_needs_a_valid_station() {
     let mut colour = StringID::from_base(0);
     assert_eq!(percent_filled(v, Some(&mut colour), s), 100);
     assert_eq!(colour, STR_PERCENT_NONE);
-    assert_eq!(FAILED_CHECKS.load(Ordering::Relaxed), 1);
+    assert_eq!(crate::services_assert::failure_count(), 1);
     assert_eq!(percent_filled(v, None, s), 100);
-    assert_eq!(FAILED_CHECKS.load(Ordering::Relaxed), 1);
+    assert_eq!(crate::services_assert::failure_count(), 1);
 }
 
 /// `Vehicle::LeaveStation` stores `CalcPercentVehicleFilled`'s `uint8_t` in the `int8_t`
@@ -470,9 +463,8 @@ fn depot_halt_announces_the_wait_to_the_local_company_and_the_owners_ai() {
     use crate::news_func::testing::{Effect, Param, encoded, take};
     use crate::news_type::{NewsFlag, NewsFlags, NewsReference, NewsStyle, NewsType};
     // The halt adds the vehicle to the process-wide autoreplace map.
-    if crate::services_assert::isolate_test_check(
+    if crate::services_assert::isolate_test_record(
         "vehicle::visits::tests::depot_halt_announces_the_wait_to_the_local_company_and_the_owners_ai",
-        count_failed_check,
     ) {
         return;
     }
@@ -511,7 +503,7 @@ fn depot_halt_announces_the_wait_to_the_local_company_and_the_owners_ai() {
         ));
         assert_eq!(take(), expected, "owner {owner}");
     }
-    assert_eq!(FAILED_CHECKS.load(Ordering::Relaxed), 0);
+    assert_eq!(crate::services_assert::failure_count(), 0);
 }
 
 /// The outcome of the depot refit (`vehicle.cpp:1603-1614`): a failure tells the local
@@ -523,9 +515,8 @@ fn depot_refit_result_tells_the_failure_or_shows_the_cost() {
     use crate::news_func::testing::{Effect, Param, encoded, take};
     use crate::news_type::{NewsFlag, NewsFlags, NewsReference, NewsStyle, NewsType};
     // A failure adds the vehicle to the process-wide autoreplace map.
-    if crate::services_assert::isolate_test_check(
+    if crate::services_assert::isolate_test_record(
         "vehicle::visits::tests::depot_refit_result_tells_the_failure_or_shows_the_cost",
-        count_failed_check,
     ) {
         return;
     }
@@ -583,7 +574,7 @@ fn depot_refit_result_tells_the_failure_or_shows_the_cost() {
         assert_eq!(v.profit_this_year(), 1000 - (5 << 8));
         assert_eq!(take(), []);
     }
-    assert_eq!(FAILED_CHECKS.load(Ordering::Relaxed), 0);
+    assert_eq!(crate::services_assert::failure_count(), 0);
 }
 
 /// What the ending children write before they exit with `ENDED`.
@@ -670,7 +661,7 @@ fn enter_depot_of_an_effect_vehicle_is_not_reached_before_any_window_call() {
     }
     let s = visits(|shared, _, _| shared.not_reached = not_reached);
     // SAFETY: The leaked shared table and this thread's map statics live through the child.
-    unsafe { crate::services_assert::bind_test_policy(count_failed_check, s.shared) };
+    unsafe { crate::services_assert::bind_test_policy(crate::services_assert::record, s.shared) };
     let v = vehicle(
         VehicleType::VEH_EFFECT,
         crate::company_type::CompanyID::from_base(LOCAL),

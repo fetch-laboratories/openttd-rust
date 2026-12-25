@@ -304,14 +304,8 @@ mod post_tick {
     /// their `case` it holds, so the native policy records no failure on each type's own path.
     #[test]
     fn subtype_casts_assert_their_own_type() {
-        use std::sync::atomic::{AtomicU32, Ordering};
-        static FAILURES: AtomicU32 = AtomicU32::new(0);
-        extern "C" fn record(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-            FAILURES.fetch_add(1, Ordering::Relaxed);
-        }
-        if crate::services_assert::isolate_test_check(
+        if crate::services_assert::isolate_test_record(
             "vehicle::scheduler::tests::post_tick::subtype_casts_assert_their_own_type",
-            record,
         ) {
             return;
         }
@@ -330,7 +324,7 @@ mod post_tick {
             pair.run();
             assert_eq!(events(), ["running-sound"], "{kind:?} reaches its sounds");
         }
-        assert_eq!(FAILURES.load(Ordering::Relaxed), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
     }
 }
 
@@ -1027,9 +1021,8 @@ mod pool {
     )]
     fn tick_dispatches_each_body_and_its_timing_scope_ends_before_the_post_tick_body() {
         use PerformanceElement as E;
-        if crate::services_assert::isolate_test_check(
+        if crate::services_assert::isolate_test_record(
             "vehicle::scheduler::tests::pool::tick_dispatches_each_body_and_its_timing_scope_ends_before_the_post_tick_body",
-            record_failure,
         ) {
             return;
         }
@@ -1054,12 +1047,12 @@ mod pool {
         STEPS.with(|s| s.borrow_mut().clear());
         VISIT.set(ordered_visit);
         framerate::take();
-        FAILURES.store(0, Ordering::Relaxed);
+        crate::services_assert::clear_failures();
         framerate::observe(Some(record_framerate_and_count));
         run_ticks_with(&VEHICLES, day_scheduler(VEHICLES).road);
         framerate::observe(None);
         assert_eq!(
-            FAILURES.load(Ordering::Relaxed),
+            crate::services_assert::failure_count(),
             0,
             "no failed native assertion"
         );
@@ -1089,13 +1082,6 @@ mod pool {
     }
 
     use crate::engine_type::EngineID;
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    /// The failed native assertions an isolated child records.
-    static FAILURES: AtomicU32 = AtomicU32::new(0);
-    extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        FAILURES.fetch_add(1, Ordering::Relaxed);
-    }
 
     /// An effect's tick that deletes its own vehicle from the pool, keeping its record and
     /// owner allocated for the rest of its procedure, which then reports survival.
@@ -1124,9 +1110,8 @@ mod pool {
     /// a `Tick` that reports a deletion it did not make records one.
     #[test]
     fn survival_assertions_run_through_the_native_policy() {
-        if crate::services_assert::isolate_test_check(
+        if crate::services_assert::isolate_test_record(
             "vehicle::scheduler::tests::pool::survival_assertions_run_through_the_native_policy",
-            record_failure,
         ) {
             return;
         }
@@ -1140,9 +1125,9 @@ mod pool {
                 expire(0);
             }
             DELETES.set(deletes);
-            FAILURES.store(0, Ordering::Relaxed);
+            crate::services_assert::clear_failures();
             run_ticks();
-            assert_eq!(FAILURES.load(Ordering::Relaxed), failures);
+            assert_eq!(crate::services_assert::failure_count(), failures);
             clean();
         }
     }
@@ -1369,9 +1354,8 @@ mod pool {
     /// procedure asks no callback, and neither runs outside normal play.
     #[test]
     fn economy_day_visits_every_day_ticks_vehicle_from_the_fraction() {
-        if crate::services_assert::isolate_test_check(
+        if crate::services_assert::isolate_test_record(
             "vehicle::scheduler::tests::pool::economy_day_visits_every_day_ticks_vehicle_from_the_fraction",
-            record_failure,
         ) {
             return;
         }
@@ -1400,7 +1384,7 @@ mod pool {
         run_economy_vehicle_day_proc::<false>(&scheduler);
         run_vehicle_calendar_day_proc::<false>(&scheduler);
         assert_eq!(take_days(), Vec::<Day>::new());
-        assert_eq!(FAILURES.load(Ordering::Relaxed), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
     }
 
     /// The 32-day callback's result: bit 0 triggers the randomisation (trigger 10, waiting
@@ -1412,9 +1396,8 @@ mod pool {
         reason = "links the road part VehicleRecord to its front record"
     )]
     fn economy_day_callback_results() {
-        if crate::services_assert::isolate_test_check(
+        if crate::services_assert::isolate_test_record(
             "vehicle::scheduler::tests::pool::economy_day_callback_results",
-            record_failure,
         ) {
             return;
         }
@@ -1470,7 +1453,7 @@ mod pool {
             run_economy_vehicle_day_proc::<false>(&scheduler);
             assert_eq!(take_days(), expected, "callback result {answer}");
         }
-        assert_eq!(FAILURES.load(Ordering::Relaxed), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
     }
 
     /// The day virtuals' dispatch: effect and disaster vehicles keep the base class's empty
@@ -1479,9 +1462,8 @@ mod pool {
     /// Every controller leaf traps.
     #[test]
     fn day_dispatch_skips_vehicles_without_a_handler_or_past_its_guard() {
-        if crate::services_assert::isolate_test_check(
+        if crate::services_assert::isolate_test_record(
             "vehicle::scheduler::tests::pool::day_dispatch_skips_vehicles_without_a_handler_or_past_its_guard",
-            record_failure,
         ) {
             return;
         }
@@ -1497,7 +1479,7 @@ mod pool {
         let scheduler = day_scheduler(VEHICLE);
         run_vehicle_calendar_day_proc::<false>(&scheduler);
         run_economy_vehicle_day_proc::<false>(&scheduler);
-        assert_eq!(FAILURES.load(Ordering::Relaxed), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
     }
 
     /// One day arm for a vehicle no scenario shows: the production day procedure over a live

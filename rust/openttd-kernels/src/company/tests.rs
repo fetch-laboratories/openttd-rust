@@ -531,9 +531,6 @@ mod control_tests {
         static LOCAL: Cell<u8> = const { Cell::new(0) };
         static ERRORS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     }
-    /// The isolated child's native assertion results, in order.
-    static FAILED: std::sync::Mutex<Vec<bool>> = std::sync::Mutex::new(Vec::new());
-
     /// The thread's company pool.
     fn pool() -> &'static mut crate::test_kit::TestCompanies {
         // SAFETY: The thread's leaked pool, borrowed for one call at a time.
@@ -571,10 +568,6 @@ mod control_tests {
     extern "C" fn error_owner(_: *mut crate::services::CommandCost, owner: Owner) {
         log(format!("owner {}", owner.base()));
     }
-    extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        FAILED.lock().unwrap().push(false);
-    }
-
     use crate::test_kit::leak;
     fn identity() -> crate::company_identity::Services {
         crate::company_identity::Services {
@@ -813,9 +806,8 @@ mod control_tests {
     /// owner.
     #[test]
     fn ownership_assertions_precede_error_selection() {
-        if crate::services_assert::isolate_test_check(
+        if crate::services_assert::isolate_test_record(
             "company::tests::control_tests::ownership_assertions_precede_error_selection",
-            record_failure,
         ) {
             return;
         }
@@ -826,15 +818,20 @@ mod control_tests {
             (Owner::OWNER_END, TileIndex::from_base(1)),
             (Owner::OWNER_TOWN, TileIndex::from_base(0)),
         ] {
-            FAILED.lock().unwrap().clear();
+            crate::services_assert::clear_failures();
             assert_eq!(
                 check(&s, owner, tile),
                 [format!("error {}", STR_ERROR_OWNED_BY.base())]
             );
-            assert_eq!(*FAILED.lock().unwrap(), [false], "owner {}", owner.base());
+            assert_eq!(
+                crate::services_assert::failure_count(),
+                1,
+                "owner {}",
+                owner.base()
+            );
         }
         LOCAL.set(0);
-        FAILED.lock().unwrap().clear();
+        crate::services_assert::clear_failures();
         assert_eq!(
             check(&s, Owner::OWNER_TOWN, TileIndex::from_base(0)),
             [
@@ -842,7 +839,7 @@ mod control_tests {
                 format!("encode {} 0", Owner::OWNER_TOWN.base()),
             ]
         );
-        assert_eq!(*FAILED.lock().unwrap(), [false]);
+        assert_eq!(crate::services_assert::failure_count(), 1);
     }
 }
 

@@ -824,30 +824,25 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     static FAILED_ASSERTIONS: AtomicU32 = AtomicU32::new(0);
-    extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        FAILED_ASSERTIONS.fetch_add(1, Ordering::Relaxed);
-    }
-
     /// `NewGRFClass::Get` asserts `class_index < classes.size()`, for the default classes and
     /// for any other lookup, and an assertion-free build goes on to index past the end. The
     /// kept C++ class test sees only lookups that pass.
     #[test]
     fn get_makes_the_original_bound_assertion() {
-        if crate::services_assert::isolate_test_check(
+        if crate::services_assert::isolate_test_record(
             "newgrf_class::tests::get_makes_the_original_bound_assertion",
-            record_assertion,
         ) {
             return;
         }
         ObjectClass::reset();
         // ObjectClass::InsertDefaults looks up both default classes.
-        assert_eq!(FAILED_ASSERTIONS.load(Ordering::Relaxed), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
         let count = u16::try_from(ObjectClass::get_class_count()).unwrap();
         assert_eq!(count, 2);
         ObjectClass::get(ObjectClassID::from_underlying(count - 1));
-        assert_eq!(FAILED_ASSERTIONS.load(Ordering::Relaxed), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
         ObjectClass::get(ObjectClassID::from_underlying(count));
-        assert_eq!(FAILED_ASSERTIONS.load(Ordering::Relaxed), 1);
+        assert_eq!(crate::services_assert::failure_count(), 1);
     }
 
     /// Exit code and marker of `two_failures`, which ends the process at the second failed
@@ -904,9 +899,8 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "live specs the class inserts")]
     fn assign_inserts_into_the_spec_class_and_counts_it_for_the_ui() {
-        if crate::services_assert::isolate_test_check(
+        if crate::services_assert::isolate_test_record(
             "newgrf_class::tests::assign_inserts_into_the_spec_class_and_counts_it_for_the_ui",
-            record_assertion,
         ) {
             return;
         }
@@ -936,7 +930,7 @@ mod tests {
         assert_eq!(class.get_spec(1), &raw const second);
         assert_eq!(class.get_spec(2), ptr::null());
         assert_eq!(AirportClass::get_ui_class_count(), 1);
-        assert_eq!(FAILED_ASSERTIONS.load(Ordering::Relaxed), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
     }
 
     /// `ObjectClass::IsUIAvailable` is `GetSpec(index)->IsEverAvailable()`: `Assign` inserts
@@ -945,9 +939,8 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "live specs the class inserts")]
     fn object_assign_counts_only_an_ever_available_spec_for_the_ui() {
-        if crate::services_assert::isolate_test_check(
+        if crate::services_assert::isolate_test_record(
             "newgrf_class::tests::object_assign_counts_only_an_ever_available_spec_for_the_ui",
-            record_assertion,
         ) {
             return;
         }
@@ -985,6 +978,6 @@ mod tests {
         assert_eq!(class.get_ui_spec_count(), 1);
         assert_eq!(class.get_spec(1), (&raw const shown).cast());
         assert_eq!(ObjectClass::get_ui_class_count(), 1);
-        assert_eq!(FAILED_ASSERTIONS.load(Ordering::Relaxed), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
     }
 }
