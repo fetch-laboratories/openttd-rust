@@ -21,6 +21,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import stacked_base
+import vcs
 from baseline_ratchet import debt_errors, exceeds
 from cleanup_contract import (
     ACCEPTED,
@@ -317,29 +318,6 @@ def fits(values: list[int], limit: list[int]) -> bool:
     return not exceeds(values, limit)
 
 
-def _git_blobs(revision: str, paths: set[str]) -> dict[str, str]:
-    """Read many blobs at revision with one `git cat-file --batch` call."""
-    if not paths:
-        return {}
-    ordered = sorted(paths)
-    request = "".join(f"{revision}:{path}\n" for path in ordered).encode()
-    raw = subprocess.check_output(
-        ["git", "cat-file", "--batch"], cwd=ROOT, input=request
-    )
-    blobs: dict[str, str] = {}
-    position = 0
-    for path in ordered:
-        newline = raw.index(b"\n", position)
-        header = raw[position:newline].decode()
-        position = newline + 1
-        if header.endswith(" missing"):
-            continue
-        size = int(header.rsplit(" ", 1)[1])
-        blobs[path] = raw[position : position + size].decode()
-        position += size + 1  # trailing newline
-    return blobs
-
-
 _PREFETCHED: dict[tuple[str, str], str] = {}
 
 
@@ -490,7 +468,7 @@ def rekeyed(sites: dict[str, list[int]], base: str) -> dict[str, list[int]]:
             r"(.+)::(mod|enum|trait|struct|impl|fn) (\w+|=)", item
         ):
             invented[key] = found
-    texts = _git_blobs(base, {key.split(" | ")[0] for key in invented})
+    texts = vcs.blobs(base, {key.split(" | ")[0] for key in invented}, cwd=ROOT)
     rows: dict[str, list[int]] = defaultdict(list)
     for key, values in sites.items():
         path = key.split(" | ")[0]
@@ -539,7 +517,7 @@ def check(
             for key in previous
             if key.split(" | ")[1] not in ("module", "")
         }
-        for path, text in _git_blobs(base, needed).items():
+        for path, text in vcs.blobs(base, needed, cwd=ROOT).items():
             _PREFETCHED[(base, path)] = text
     live = (
         previous

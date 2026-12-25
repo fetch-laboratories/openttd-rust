@@ -434,10 +434,6 @@ with tempfile.TemporaryDirectory() as directory:
     git("mv", "src/port.cpp", "src/moved_port.cpp")
     git("commit", "-qm", "Move: Rename port fixture")
     with patch.object(module, "ROOT", root):
-        blobs = module._git_blobs(
-            "HEAD", ["src/moved_port.cpp", "src/missing.cpp", "src"]
-        )
-        assert set(blobs) == {"src/moved_port.cpp"}
         rev_sources = module.sources("HEAD")
         assert "src/moved_port.cpp" in rev_sources
         assert "src/port.cpp" not in rev_sources

@@ -37,7 +37,7 @@ import argparse
 import bisect
 import re
 import subprocess
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass
 from functools import cache, partial
 from pathlib import Path
@@ -696,39 +696,15 @@ def uncalled_errors(found: dict[str, str], baseline: str, previous: str) -> list
     return errors
 
 
-def _git_blobs(revision: str, paths: Iterable[str]) -> dict[str, str]:
-    """Read many blobs at revision with one `git cat-file --batch` call."""
-    ordered = sorted(set(paths))
-    if not ordered:
-        return {}
-    request = "".join(f"{revision}:{path}\n" for path in ordered).encode()
-    raw = subprocess.check_output(
-        ["git", "cat-file", "--batch"], cwd=ROOT, input=request
-    )
-    blobs: dict[str, str] = {}
-    position = 0
-    for path in ordered:
-        newline = raw.index(b"\n", position)
-        header = raw[position:newline].decode()
-        position = newline + 1
-        if header.endswith(" missing"):
-            continue
-        _, kind, size_text = header.rsplit(" ", 2)
-        size = int(size_text)
-        blob = raw[position : position + size]
-        position += size + 1  # trailing newline
-        if kind == "blob":
-            blobs[path] = blob.decode()
-    return blobs
-
-
 def baselines(
     base_ref: str, relative: str, base_blobs: dict[str, str] | None = None
 ) -> tuple[str, str]:
     """A baseline's text in the tree and at base_ref; an absent base seeds once."""
     path = ROOT / relative
     baseline = path.read_text() if path.exists() else ""
-    blobs = _git_blobs(base_ref, (relative,)) if base_blobs is None else base_blobs
+    blobs = (
+        vcs.blobs(base_ref, (relative,), cwd=ROOT) if base_blobs is None else base_blobs
+    )
     return baseline, blobs.get(relative, baseline)
 
 
@@ -770,7 +746,9 @@ def check_uncalled(base_ref: str, files: dict[str, str], prepared: PreparedScan)
         for row, members in _scan_prepared(prepared, files, broad=True).items()
         if row not in enforced
     }
-    base_blobs = _git_blobs(base_ref, (UNCALLED, UNCALLED_FUNCTIONS, UNCALLED_FREE))
+    base_blobs = vcs.blobs(
+        base_ref, (UNCALLED, UNCALLED_FUNCTIONS, UNCALLED_FREE), cwd=ROOT
+    )
     baseline, previous = baselines(base_ref, UNCALLED, base_blobs)
     errors = uncalled_errors(rows, baseline, previous)
     for error in errors:
