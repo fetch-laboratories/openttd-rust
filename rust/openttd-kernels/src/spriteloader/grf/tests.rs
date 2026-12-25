@@ -49,11 +49,16 @@ const CORRUPT: &[u8] = b"[126] Loading corrupted sprite from a at position 0";
 
 #[test]
 fn a_row_table_longer_than_the_data_is_corrupt() {
-    // One row: its offset, and a last run without pixels.
-    let row = [2, 0, 0x80, 0];
-    assert!(decode(1, &row, 1).is_empty());
-    // The table's second and third entries lie in the run and behind the data.
-    assert_eq!(decode(3, &row, 1), [CORRUPT]);
+    // Each entry is the offset 128, and what lies there is one too: a last run without pixels. So
+    // every row is valid whose entry is in the data.
+    let short = [0x80, 0].repeat(65);
+    assert!(decode(65, &short, 1).is_empty());
+    assert_eq!(decode(66, &short, 1), [CORRUPT]);
+
+    // Data of more than 64 KiB has offsets of four bytes.
+    let long = [0x80, 0, 0, 0].repeat(0x4001);
+    assert!(decode(0x4001, &long, 2).is_empty());
+    assert_eq!(decode(0x4002, &long, 2), [CORRUPT]);
 }
 
 #[test]
