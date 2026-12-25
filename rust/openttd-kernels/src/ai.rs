@@ -401,11 +401,11 @@ pub(crate) fn initialize(unwind: *mut ScriptUnwind) -> Unwound {
         let sc = services().scanner();
         tar_scanner_do_scan(TarScannerModes::from_element(TarScannerMode::AI));
         // SAFETY: As above; the leaf stores the new shell in the slot before it scans.
-        completed((sc.ai_scanner_info_new)(unwind, unsafe { &raw mut (*core).scanner_info }) != 0)?;
+        let scanner_info = unsafe { &raw mut (*core).scanner_info };
+        completed((sc.ai_scanner_info_new)(unwind, scanner_info) != 0)?;
         // SAFETY: As above.
-        completed(
-            (sc.ai_scanner_library_new)(unwind, unsafe { &raw mut (*core).scanner_library }) != 0,
-        )?;
+        let scanner_library = unsafe { &raw mut (*core).scanner_library };
+        completed((sc.ai_scanner_library_new)(unwind, scanner_library) != 0)?;
     }
     Ok(())
 }

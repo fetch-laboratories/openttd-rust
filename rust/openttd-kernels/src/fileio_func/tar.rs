@@ -421,6 +421,7 @@ pub(crate) fn tar_files(subdir: Subdirectory, tar_filename: &[u8]) -> Option<Vec
         return None;
     }
     Some(with_tar_filelist(subdir, |list| {
+        // Leave out a file that is not in the same tar.
         list.iter()
             .filter(|(_, entry)| entry.tar_filename == tar_filename)
             .map(|(name, _)| name.clone())
