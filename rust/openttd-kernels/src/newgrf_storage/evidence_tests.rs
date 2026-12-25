@@ -161,47 +161,41 @@ fn temporary_storage_key_wraps() {
 
 /// The production pool in a test.
 pub(crate) mod fixture {
-    use super::{PersistentStorageRef, STORAGE_POOL};
+    use super::{PersistentStorage, PersistentStorageRef, STORAGE_POOL};
     use crate::newgrf::GrfSpecFeature;
+    use crate::pool::RecordPool;
     use crate::tile_type::TileIndex;
 
     /// The production pool's storages, which are deleted when this is dropped.
-    pub(crate) struct TestStorages(());
+    pub(crate) struct TestStorages(&'static RecordPool<PersistentStorage>);
 
     impl TestStorages {
         /// The production pool, which holds no storage.
         pub(crate) fn new() -> Self {
             assert_eq!(STORAGE_POOL.num_items(), 0);
-            Self(())
+            Self(&STORAGE_POOL)
         }
 
         /// A new storage in the lowest free slot.
-        #[expect(
-            clippy::unused_self,
-            reason = "a storage is added only while the pool is the test's"
-        )]
+        #[expect(unsafe_code, reason = "the new storage")]
         pub(crate) fn add(
             &self,
             grfid: u32,
             feature: GrfSpecFeature,
             tile: u32,
         ) -> PersistentStorageRef {
-            PersistentStorageRef::new(
-                &crate::test_tables::SHARED,
-                grfid,
-                feature,
-                TileIndex::from_base(tile),
-            )
+            assert!(self.0.can_allocate(1));
+            let storage = self.0.allocate(&crate::test_tables::SHARED, |index| {
+                PersistentStorage::new(index, grfid, feature, TileIndex::from_base(tile))
+            });
+            // SAFETY: The allocation's live item.
+            unsafe { PersistentStorageRef::of_live(storage) }
         }
 
         /// The `grfid`, `feature` and `tile` of each storage, in slot order.
         #[expect(unsafe_code, reason = "reads the pool's live storages")]
-        #[expect(
-            clippy::unused_self,
-            reason = "the pool is read only while it is the test's"
-        )]
         pub(crate) fn members(&self) -> Vec<(u32, GrfSpecFeature, u32)> {
-            STORAGE_POOL
+            self.0
                 .iter()
                 .map(|storage| {
                     // SAFETY: A live item, which nothing changes for the reads.
@@ -214,7 +208,7 @@ pub(crate) mod fixture {
 
     impl Drop for TestStorages {
         fn drop(&mut self) {
-            STORAGE_POOL.clean();
+            self.0.clean();
         }
     }
 }

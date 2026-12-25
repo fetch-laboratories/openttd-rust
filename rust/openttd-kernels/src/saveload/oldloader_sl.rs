@@ -2336,7 +2336,7 @@ mod tests {
             let data: Vec<u8> = (1..=length).collect();
             super::super::strings_sl::with_old_names(|names| names[index] = vec![b'x'; 40]);
             // One literal run of the cell and one byte past it.
-            let mut state = reading(&services, &[&data[..], &[0xEE]].concat());
+            let mut state = reading(&services, &[data.as_slice(), &[0xEE]].concat());
             assert_eq!(
                 load_old_custom_string(State(&raw mut state), index as i32),
                 Ok(true)

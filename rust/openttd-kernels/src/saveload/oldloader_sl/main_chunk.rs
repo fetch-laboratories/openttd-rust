@@ -456,9 +456,12 @@ mod tests {
         std::fs::remove_file(path).expect("the empty file goes");
     }
 
-    /// The position, owner and name of the sign in slot `index`.
+    /// A sign's position, owner and name.
+    type SignFields = ((i32, i32, i32), Owner, Vec<u8>);
+
+    /// The fields of the sign in slot `index`.
     #[expect(unsafe_code, reason = "reads the loaded sign")]
-    fn sign(index: u16) -> Option<((i32, i32, i32), Owner, Vec<u8>)> {
+    fn sign(index: u16) -> Option<SignFields> {
         let si = SIGN_POOL.get_if_valid(SignID::from_base(index))?;
         // SAFETY: The loaded sign, which nothing changes for the borrow.
         let si = unsafe { &*si };

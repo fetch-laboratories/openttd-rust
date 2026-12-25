@@ -726,10 +726,6 @@ pub unsafe extern "C" fn openttd_rust_oldloader_save_game_name(
 mod tests {
     use super::*;
 
-    fn failing_proc(_: State, _: i32) -> Result<bool, Threw> {
-        Ok(false)
-    }
-
     /// `LoadChunk` over `chunks` from an in-memory state whose buffer holds every byte.
     fn load(chunks: &[OldChunks]) -> (Result<bool, Threw>, u32) {
         let mut savegame_type = SavegameType::SGT_TTD;
@@ -759,7 +755,7 @@ mod tests {
         assert!(matches!(result, Err(Threw)));
         assert_eq!(read, 2);
 
-        let (result, _) = load(&[skip, ocl_chunk(1, failing_proc)]);
+        let (result, _) = load(&[skip, ocl_chunk(1, |_, _| Ok(false))]);
         assert!(matches!(result, Ok(false)));
     }
 

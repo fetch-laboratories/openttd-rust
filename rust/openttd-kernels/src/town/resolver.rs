@@ -987,13 +987,13 @@ impl TownScope {
         Self { town: t, readonly }
     }
 }
-/// [`TEST_TABLE`] over the town tables `towns` and the shared table `shared`.
+/// The table over the town tables `towns` and the shared table `shared`.
 #[cfg(test)]
 pub(crate) const fn town_scope_table(
     towns: *const Leaves,
     shared: *const Services,
 ) -> ResolverServices {
-    ResolverServices { towns, shared }
+    ResolverServices { shared, towns }
 }
 #[cfg(test)]
 impl HouseScope {
