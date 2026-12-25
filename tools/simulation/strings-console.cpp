@@ -196,19 +196,39 @@ static void CurrencyChanges()
 	for (int year : {2000, 2001}) {
 		for (uint8_t currency : {CURRENCY_DEM, CURRENCY_CHF, CURRENCY_EUR}) {
 			_settings_game.locale.currency = currency;
-			size_t news = GetNews().size();
+			/* The day's other timers may announce a vehicle too. */
+			auto economy_news = [] { return std::ranges::count(GetNews(), NewsType::Economy, &NewsItem::type); };
+			const auto news = economy_news();
 			C::SetDate(C::ConvertYMDToDate(C::Year{year}, 11, 31), Ticks::DAY_TICKS - 1);
 			FixtureClockElapsed<C>();
-			bool added = GetNews().size() != news;
+			const bool added = economy_news() != news;
 			fmt::print(stderr, "STRINGS new-year {} {} {} {}\n", C::year, currency, _settings_game.locale.currency, added);
-			if (added) fmt::print(stderr, "STRINGS news {} {} {}\n", static_cast<int>(GetNews().front().type), static_cast<int>(GetNews().front().style), Hex(GetNews().front().GetStatusText()));
+			if (!added) continue;
+			auto item = std::ranges::find(GetNews(), NewsType::Economy, &NewsItem::type);
+			fmt::print(stderr, "STRINGS news {} {}\n", static_cast<int>(item->style), Hex(item->GetStatusText()));
 		}
+	}
+}
+
+/** Which characters each filter of an edit box takes: runs of taken ones, up to the private use area's end. */
+static void ValidCharacters()
+{
+	for (CharSetFilter filter : {CS_ALPHANUMERAL, CS_NUMERAL, CS_NUMERAL_SPACE, CS_NUMERAL_SIGNED, CS_ALPHA, CS_HEXADECIMAL}) {
+		std::string runs;
+		bool taken = false;
+		for (char32_t c = 0; c <= 0xF900; c++) {
+			if (IsValidChar(c, filter) == taken) continue;
+			taken = !taken;
+			runs += fmt::format(" {}{:x}", taken ? '+' : '-', static_cast<uint32_t>(c));
+		}
+		fmt::print(stderr, "STRINGS valid {}{}\n", static_cast<int>(filter), runs);
 	}
 }
 
 static bool StringsScenario(std::span<std::string_view> args)
 {
 	if (args.size() != 1) return false;
+	ValidCharacters();
 	Languages();
 	CurrencyChanges();
 	fmt::print(stderr, "STRINGS complete\n");

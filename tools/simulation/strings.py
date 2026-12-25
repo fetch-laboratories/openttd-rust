@@ -45,6 +45,7 @@ REQUIRED = {
     "order tr_TR ": 40,
     "cursor th_TH ": 40,
     "filter zh_TW ": 52,
+    "valid ": 6,
     "unknown-language true": 1,
     "allowed ": 7,
     "new-year 2002 8 2 true": 1,
