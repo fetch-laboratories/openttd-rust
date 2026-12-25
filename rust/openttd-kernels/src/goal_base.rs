@@ -19,7 +19,7 @@ use crate::goal_type::{GoalID, GoalType, GoalTypeID};
 use crate::industrytype::NativeVec;
 use crate::owned_bytes;
 use crate::pool::{PoolCore, PoolId, PoolRecord, RecordPool};
-use crate::raw_field::{read_field, write_field};
+use crate::raw_field::record_accessors;
 use crate::services::ByteSpan;
 
 crate::abi::shared_records! {
@@ -118,21 +118,13 @@ impl GoalRef {
 
 #[expect(unsafe_code, reason = "field-sized access to a live goal")]
 impl GoalRef {
-    /// `index`.
-    pub(crate) fn index(self) -> GoalID {
-        read_field!(self.0, index)
-    }
-    /// `company`.
-    pub(crate) fn company(self) -> CompanyID {
-        read_field!(self.0, company)
-    }
-    /// `type = value`.
-    pub(crate) fn set_type(self, value: GoalType) {
-        write_field!(self.0, r#type, value);
-    }
-    /// `dst = value`.
-    pub(crate) fn set_dst(self, value: GoalTypeID) {
-        write_field!(self.0, dst, value);
+    record_accessors! {
+        self => self.0;
+        get index: GoalID;
+        get company: CompanyID;
+        set r#type, set_type: GoalType;
+        set dst, set_dst: GoalTypeID;
+        both completed, set_completed: bool;
     }
     /// `text = value`, whose bytes may be the text's own.
     pub(crate) fn set_text(self, value: ByteSpan) {
@@ -143,14 +135,6 @@ impl GoalRef {
     pub(crate) fn set_progress(self, value: ByteSpan) {
         // SAFETY: The live record's text; the command's span is readable for the call.
         unsafe { owned_bytes::assign(&raw mut (*self.0).progress, value) };
-    }
-    /// `completed`.
-    pub(crate) fn completed(self) -> bool {
-        read_field!(self.0, completed)
-    }
-    /// `completed = value`.
-    pub(crate) fn set_completed(self, value: bool) {
-        write_field!(self.0, completed, value);
     }
     /// `delete this`: the record is dead afterwards.
     pub(crate) fn delete(self) {

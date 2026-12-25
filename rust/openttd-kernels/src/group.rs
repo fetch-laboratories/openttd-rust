@@ -19,7 +19,7 @@ use crate::industrytype::NativeVec;
 use crate::livery::Livery;
 use crate::owned_bytes;
 use crate::pool::{PoolCore, PoolId, PoolRecord, RecordPool};
-use crate::raw_field::{read_field, write_field};
+use crate::raw_field::record_accessors;
 use crate::services::ByteSpan;
 use crate::vehicle_type::VehicleType;
 
@@ -242,50 +242,19 @@ impl GroupRef {
 
 #[expect(unsafe_code, reason = "field-sized access to a live group")]
 impl GroupRef {
-    /// `index`.
-    pub(crate) fn index(self) -> GroupID {
-        read_field!(self.0, index)
-    }
-    /// `owner`.
-    pub(crate) fn owner(self) -> Owner {
-        read_field!(self.0, owner)
-    }
-    /// `owner = value`.
-    pub(crate) fn set_owner(self, value: Owner) {
-        write_field!(self.0, owner, value);
-    }
-    /// `vehicle_type`.
-    pub(crate) fn vehicle_type(self) -> VehicleType {
-        read_field!(self.0, vehicle_type)
-    }
-    /// `flags`.
-    pub(crate) fn flags(self) -> GroupFlags {
-        read_field!(self.0, flags)
-    }
-    /// `flags = value`.
-    pub(crate) fn set_flags(self, value: GroupFlags) {
-        write_field!(self.0, flags, value);
+    record_accessors! {
+        self => self.0;
+        get index: GroupID;
+        both owner, set_owner: Owner;
+        get vehicle_type: VehicleType;
+        both flags, set_flags: GroupFlags;
+        both parent, set_parent: GroupID;
+        both number, set_number: u16;
     }
     /// `&livery`.
     pub(crate) fn livery(self) -> *mut Livery {
         // SAFETY: A place of the live record; no reference is made.
         unsafe { &raw mut (*self.0).livery }
-    }
-    /// `parent`.
-    pub(crate) fn parent(self) -> GroupID {
-        read_field!(self.0, parent)
-    }
-    /// `parent = value`.
-    pub(crate) fn set_parent(self, value: GroupID) {
-        write_field!(self.0, parent, value);
-    }
-    /// `number`.
-    pub(crate) fn number(self) -> u16 {
-        read_field!(self.0, number)
-    }
-    /// `number = value`.
-    pub(crate) fn set_number(self, value: u16) {
-        write_field!(self.0, number, value);
     }
     /// `statistics`.
     pub(crate) fn statistics(self) -> GroupStatisticsRef {
@@ -331,49 +300,14 @@ pub(crate) struct GroupStatisticsRef(pub(crate) *mut GroupStatistics);
 
 #[expect(unsafe_code, reason = "field-sized access to live statistics")]
 impl GroupStatisticsRef {
-    /// `profit_last_year`.
-    pub(crate) fn profit_last_year(self) -> i64 {
-        read_field!(self.0, profit_last_year)
-    }
-    /// `profit_last_year = value`.
-    pub(crate) fn set_profit_last_year(self, value: i64) {
-        write_field!(self.0, profit_last_year, value);
-    }
-    /// `profit_last_year_min_age`.
-    pub(crate) fn profit_last_year_min_age(self) -> i64 {
-        read_field!(self.0, profit_last_year_min_age)
-    }
-    /// `profit_last_year_min_age = value`.
-    pub(crate) fn set_profit_last_year_min_age(self, value: i64) {
-        write_field!(self.0, profit_last_year_min_age, value);
-    }
-    /// `num_vehicle`.
-    pub(crate) fn num_vehicle(self) -> u16 {
-        read_field!(self.0, num_vehicle)
-    }
-    /// `num_vehicle = value`.
-    pub(crate) fn set_num_vehicle(self, value: u16) {
-        write_field!(self.0, num_vehicle, value);
-    }
-    /// `num_vehicle_min_age`.
-    pub(crate) fn num_vehicle_min_age(self) -> u16 {
-        read_field!(self.0, num_vehicle_min_age)
-    }
-    /// `num_vehicle_min_age = value`.
-    pub(crate) fn set_num_vehicle_min_age(self, value: u16) {
-        write_field!(self.0, num_vehicle_min_age, value);
-    }
-    /// `autoreplace_defined`.
-    pub(crate) fn autoreplace_defined(self) -> bool {
-        read_field!(self.0, autoreplace_defined)
-    }
-    /// `autoreplace_defined = value`.
-    pub(crate) fn set_autoreplace_defined(self, value: bool) {
-        write_field!(self.0, autoreplace_defined, value);
-    }
-    /// `autoreplace_finished = value`.
-    pub(crate) fn set_autoreplace_finished(self, value: bool) {
-        write_field!(self.0, autoreplace_finished, value);
+    record_accessors! {
+        self => self.0;
+        both profit_last_year, set_profit_last_year: i64;
+        both profit_last_year_min_age, set_profit_last_year_min_age: i64;
+        both num_vehicle, set_num_vehicle: u16;
+        both num_vehicle_min_age, set_num_vehicle_min_age: u16;
+        both autoreplace_defined, set_autoreplace_defined: bool;
+        set autoreplace_finished, set_autoreplace_finished: bool;
     }
     /// `num_engines[engine] += delta`, which inserts a zero entry first and wraps at the
     /// `uint16_t` width.

@@ -20,7 +20,7 @@ use crate::company_type::Owner;
 use crate::industrytype::NativeVec;
 use crate::owned_bytes;
 use crate::pool::{PoolCore, PoolId, PoolRecord, RecordPool};
-use crate::raw_field::{read_field, write_field};
+use crate::raw_field::record_accessors;
 use crate::services::ByteSpan;
 use crate::signs_type::SignID;
 use crate::viewport_type::TrackedViewportSign;
@@ -150,9 +150,13 @@ impl SignRef {
 
 #[expect(unsafe_code, reason = "field-sized access to a live sign")]
 impl SignRef {
-    /// `index`.
-    pub(crate) fn index(self) -> SignID {
-        read_field!(self.0, index)
+    record_accessors! {
+        self => self.0;
+        get index: SignID;
+        both x, set_x: i32;
+        both y, set_y: i32;
+        set z, set_z: i32;
+        both owner, set_owner: Owner;
     }
     /// `name = value`, whose bytes may be the name's own.
     pub(crate) fn set_name(self, value: ByteSpan) {
@@ -164,37 +168,9 @@ impl SignRef {
         // SAFETY: The live record's name, whose old bytes the assignment frees.
         unsafe { (*self.0).name = NativeVec::from_vec(value) };
     }
-    /// `sign.kdtree_valid`.
-    pub(crate) fn kdtree_valid(self) -> bool {
-        read_field!(self.0, sign.kdtree_valid)
-    }
-    /// `x`.
-    pub(crate) fn x(self) -> i32 {
-        read_field!(self.0, x)
-    }
-    /// `x = value`.
-    pub(crate) fn set_x(self, value: i32) {
-        write_field!(self.0, x, value);
-    }
-    /// `y`.
-    pub(crate) fn y(self) -> i32 {
-        read_field!(self.0, y)
-    }
-    /// `y = value`.
-    pub(crate) fn set_y(self, value: i32) {
-        write_field!(self.0, y, value);
-    }
-    /// `z = value`.
-    pub(crate) fn set_z(self, value: i32) {
-        write_field!(self.0, z, value);
-    }
-    /// `owner`.
-    pub(crate) fn owner(self) -> Owner {
-        read_field!(self.0, owner)
-    }
-    /// `owner = value`.
-    pub(crate) fn set_owner(self, value: Owner) {
-        write_field!(self.0, owner, value);
+    record_accessors! {
+        self => self.0, sign;
+        get kdtree_valid: bool;
     }
     /// `PoolItem::operator delete`, after the destructor's body.
     fn free(self) {

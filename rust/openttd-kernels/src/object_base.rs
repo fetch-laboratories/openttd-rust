@@ -17,7 +17,7 @@
 use crate::map_func::World;
 use crate::object_type::{ObjectID, ObjectType};
 use crate::pool::{PoolCore, PoolId, PoolRecord, RecordPool};
-use crate::raw_field::{read_field, write_field};
+use crate::raw_field::{read_field, record_accessors};
 use crate::tile_type::TileIndex;
 use crate::tilearea::TileArea;
 use crate::timer_game_calendar::CalendarDate;
@@ -121,57 +121,19 @@ impl ObjectRef {
 
 #[expect(unsafe_code, reason = "field-sized access to a live object")]
 impl ObjectRef {
-    /// `index`.
-    pub(crate) fn index(self) -> ObjectID {
-        read_field!(self.0, index)
-    }
-    /// `type`.
-    pub(crate) fn r#type(self) -> ObjectType {
-        read_field!(self.0, r#type)
-    }
-    /// `type = value`.
-    pub(crate) fn set_type(self, value: ObjectType) {
-        write_field!(self.0, r#type, value);
-    }
-    /// `town`.
-    pub(crate) fn town(self) -> *mut Town {
-        read_field!(self.0, town)
-    }
-    /// `town = value`.
-    pub(crate) fn set_town(self, value: *mut Town) {
-        write_field!(self.0, town, value);
-    }
-    /// `location`.
-    pub(crate) fn location(self) -> TileArea {
-        read_field!(self.0, location)
-    }
-    /// `location = value`.
-    pub(crate) fn set_location(self, value: TileArea) {
-        write_field!(self.0, location, value);
+    record_accessors! {
+        self => self.0;
+        get index: ObjectID;
+        both r#type, set_type: ObjectType;
+        both town, set_town: *mut Town;
+        both location, set_location: TileArea;
+        both build_date, set_build_date: CalendarDate;
+        both colour, set_colour: u8;
+        get view: u8;
     }
     /// `location.tile`.
     pub(crate) fn location_tile(self) -> TileIndex {
         read_field!(self.0, location.tile)
-    }
-    /// `build_date`.
-    pub(crate) fn build_date(self) -> CalendarDate {
-        read_field!(self.0, build_date)
-    }
-    /// `build_date = value`.
-    pub(crate) fn set_build_date(self, value: CalendarDate) {
-        write_field!(self.0, build_date, value);
-    }
-    /// `colour`.
-    pub(crate) fn colour(self) -> u8 {
-        read_field!(self.0, colour)
-    }
-    /// `colour = value`.
-    pub(crate) fn set_colour(self, value: u8) {
-        write_field!(self.0, colour, value);
-    }
-    /// `view`.
-    pub(crate) fn view(self) -> u8 {
-        read_field!(self.0, view)
     }
     /// `delete this`: the object is dead afterwards.
     pub(crate) fn delete(self) {

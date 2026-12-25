@@ -19,7 +19,7 @@ use crate::direction_func::dir_to_diag_dir;
 use crate::direction_type::{Axis, DiagDirection};
 use crate::map_func::Map;
 use crate::map_func::World;
-use crate::raw_field::{read_field, write_field};
+use crate::raw_field::record_accessors;
 use crate::road::State as RoadState;
 use crate::roadstop_base::{
     Entries, Entry, ROADSTOP_POOL, RoadStop, RoadStopStatusFlag as StatusFlag,
@@ -97,37 +97,13 @@ fn accessible(s: &Services, mut stop: *mut RoadStop, v: VehicleRef) -> *mut Road
 // game-state mutex serialises the access (the module's contract), which each copies or stores
 // whole through `raw_field.rs`.
 
-/// `RoadStop::xy`.
-#[expect(unsafe_code, reason = "reads one field of the live stop")]
-pub(crate) fn xy(stop: *const RoadStop) -> TileIndex {
-    read_field!(stop, xy)
-}
-/// `RoadStop::next`.
-#[expect(unsafe_code, reason = "reads one field of the live stop")]
-pub(crate) fn next(stop: *const RoadStop) -> *mut RoadStop {
-    read_field!(stop, next)
-}
-/// `stop->next = next`.
-#[expect(unsafe_code, reason = "writes one field of the live stop")]
-pub(crate) fn set_next(stop: *mut RoadStop, next: *mut RoadStop) {
-    write_field!(stop, next, next);
-}
-/// `RoadStop::status`.
-#[expect(unsafe_code, reason = "reads one field of the live stop")]
-pub(crate) fn status(stop: *const RoadStop) -> StatusFlags {
-    read_field!(stop, status)
-}
-#[expect(unsafe_code, reason = "writes one field of the live stop")]
-fn set_status(stop: *mut RoadStop, status: StatusFlags) {
-    write_field!(stop, status, status);
-}
-#[expect(unsafe_code, reason = "reads one field of the live stop")]
-fn entries(stop: *const RoadStop) -> *mut Entries {
-    read_field!(stop, entries)
-}
-#[expect(unsafe_code, reason = "writes one field of the live stop")]
-fn set_entries(stop: *mut RoadStop, entries: *mut Entries) {
-    write_field!(stop, entries, entries);
+record_accessors! {
+    stop: RoadStop => stop;
+    get xy: TileIndex;
+    both next, set_next: *mut RoadStop;
+    get status: StatusFlags;
+    @private set status, set_status: StatusFlags;
+    @private both entries, set_entries: *mut Entries;
 }
 /// `&entries->east` or `&entries->west`.
 fn side(entries: *mut Entries, east: bool) -> *mut Entry {
@@ -798,7 +774,7 @@ mod tests {
 
             assert!(ROADSTOP_POOL.can_allocate(1));
             let reused = RoadStop::create(s, tiles[1]);
-            assert_eq!(read_field!(reused, index).base(), 0);
+            assert_eq!(crate::raw_field::read_field!(reused, index).base(), 0);
             assert_eq!(status(reused).base(), 0b11);
             assert!(entries(reused).is_null() && next(reused).is_null());
             ROADSTOP_POOL.clean();

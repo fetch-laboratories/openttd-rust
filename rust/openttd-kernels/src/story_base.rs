@@ -17,7 +17,7 @@ use crate::gfx_type::Colours;
 use crate::industrytype::NativeVec;
 use crate::owned_bytes;
 use crate::pool::{PoolCore, PoolId, PoolRecord, RecordPool};
-use crate::raw_field::{read_field, write_field};
+use crate::raw_field::{read_field, record_accessors, write_field};
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use crate::story_type::{StoryPageElementID, StoryPageID};
@@ -384,25 +384,13 @@ impl StoryPageElementRef {
     reason = "field-sized access to a live story page element"
 )]
 impl StoryPageElementRef {
-    /// `index`.
-    pub(crate) fn index(self) -> StoryPageElementID {
-        read_field!(self.0, index)
-    }
-    /// `sort_value`.
-    pub(crate) fn sort_value(self) -> u32 {
-        read_field!(self.0, sort_value)
-    }
-    /// `page`.
-    pub(crate) fn page(self) -> StoryPageID {
-        read_field!(self.0, page)
-    }
-    /// `type`.
-    pub(crate) fn r#type(self) -> StoryPageElementType {
-        read_field!(self.0, r#type)
-    }
-    /// `referenced_id = value`.
-    pub(crate) fn set_referenced_id(self, value: u32) {
-        write_field!(self.0, referenced_id, value);
+    record_accessors! {
+        self => self.0;
+        get index: StoryPageElementID;
+        get sort_value: u32;
+        get page: StoryPageID;
+        get r#type: StoryPageElementType;
+        set referenced_id, set_referenced_id: u32;
     }
     /// `text = value`, whose bytes may be the text's own.
     pub(crate) fn set_text(self, value: ByteSpan) {
@@ -451,25 +439,12 @@ impl StoryPageRef {
 
 #[expect(unsafe_code, reason = "field-sized access to a live story page")]
 impl StoryPageRef {
-    /// `index`.
-    pub(crate) fn index(self) -> StoryPageID {
-        read_field!(self.0, index)
-    }
-    /// `sort_value`.
-    pub(crate) fn sort_value(self) -> u32 {
-        read_field!(self.0, sort_value)
-    }
-    /// `date`.
-    pub(crate) fn date(self) -> CalendarDate {
-        read_field!(self.0, date)
-    }
-    /// `date = value`.
-    pub(crate) fn set_date(self, value: CalendarDate) {
-        write_field!(self.0, date, value);
-    }
-    /// `company`.
-    pub(crate) fn company(self) -> CompanyID {
-        read_field!(self.0, company)
+    record_accessors! {
+        self => self.0;
+        get index: StoryPageID;
+        get sort_value: u32;
+        both date, set_date: CalendarDate;
+        get company: CompanyID;
     }
     /// `title = value`, whose bytes may be the text's own.
     pub(crate) fn set_title(self, value: ByteSpan) {
