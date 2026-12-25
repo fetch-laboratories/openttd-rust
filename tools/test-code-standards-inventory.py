@@ -13,6 +13,9 @@ from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
+import result_store
+from rust_syntax import Node
+
 SPEC = importlib.util.spec_from_file_location(
     "inventory", Path(__file__).with_name("code-standards-inventory.py")
 )
@@ -20,6 +23,14 @@ assert SPEC and SPEC.loader
 INVENTORY = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(INVENTORY)
 RUST = f"{INVENTORY.RUST}/tile_cmd.rs"
+
+
+def setUpModule() -> None:
+    """Tests run main() on made-up trees: keep them out of the clone's own store."""
+    stored = patch.object(INVENTORY.commit_cache, "enable")
+    stored.start()
+    unittest.addModuleCleanup(stored.stop)
+
 
 ORIGINAL = b"""
 CommandCost CmdBuildThing(DoCommandFlags flags, TileIndex tile)
@@ -1234,6 +1245,50 @@ impl B { fn update(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, g: u8, h: u8) {} }
                     )
                 for files, expected in zip(selections, plain, strict=True):
                     self.assertEqual(self.compare(trees, files), expected)
+
+    def test_a_new_commit_parses_only_the_files_it_changed(self) -> None:
+        """Per-file results give a new commit's rows as a run without them does."""
+        other = RUST.replace(".rs", "_other.rs")
+        table = 'struct S { one: extern "C" fn(u8) }\nfn g(s: &S) { (s.one)(1); }\n'
+        kept = "macro_rules! m { () => { unsafe { f() } }; }\n"
+        trees = {"base": {RUST: self.BASE}}
+        for commit, added in (
+            ("one", ""),
+            ("two", "#[allow(unsafe_code)]\nfn h() {}\n"),
+        ):
+            trees[commit] = {RUST: self.BASE + table + added, other: kept}
+        plain = {
+            commit: self.compare({"base": trees["base"], "head": trees[commit]}, [])
+            for commit in ("one", "two")
+        }
+        self.assertNotEqual(plain["one"], plain["two"])
+        read: list[str] = []
+        lists = INVENTORY.module_lists
+
+        def module_lists(path: str, source: str) -> tuple[bool, list[str], list[str]]:
+            read.append(path)
+            return lists(path, source)
+
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            contextlib.closing(
+                result_store.Store(Path(folder, "files"), INVENTORY.anything)
+            ) as store,
+            patch.object(INVENTORY, "FILES", store),
+            patch.object(INVENTORY, "module_lists", module_lists),
+        ):
+            for commit in ("one", "two"):
+                found = self.compare({"base": trees["base"], "head": trees[commit]}, [])
+                self.assertEqual(found, plain[commit])
+        # The base's file, both files of the first commit, the changed one of the next.
+        self.assertEqual(read, [RUST, RUST, other, RUST])
+
+    def test_a_walk_yields_each_node_before_its_children_in_order(self) -> None:
+        def nested(node: Node) -> list[Node]:
+            return [node, *(n for child in node.children for n in nested(child))]
+
+        root = INVENTORY.PARSERS["rust"].parse(self.BASE.encode()).root_node
+        self.assertEqual(list(INVENTORY.walk(root)), nested(root))
 
     def changed(self, lines: list[str]) -> list[str]:
         start = next(i for i, line in enumerate(lines) if "new or grown" in line)
