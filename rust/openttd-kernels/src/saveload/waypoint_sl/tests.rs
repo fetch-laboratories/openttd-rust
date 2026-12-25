@@ -12,6 +12,7 @@ use crate::map_func::fixture::{TestMap, statics};
 use crate::order_type::{DestinationID, OrderListID};
 use crate::orders::{NativeOrderList, Order, OrderList, OrderListRef, openttd_rust_order_list_new};
 use crate::raw_field::write_field;
+use crate::settings_type::settings_game;
 use crate::test_kit::{TestPool, TestStations, leak};
 use crate::town::record::fixture::TestTowns;
 use crate::vehicle::VehicleRef;
@@ -85,13 +86,10 @@ impl Fixture {
         }
         let mut stations = TestStations::new();
         stations.add(StationID::from_base(0), |_| ());
+        settings_game().construction.freeform_edges.set(false);
         let shared = leak(Services {
             map: statics(),
             // The waypoints lie on the map's playable northern edge.
-            settings: leak(crate::settings_type::SettingAddresses {
-                freeform_edges: leak(false),
-                ..crate::settings_type::SettingAddresses::NULL
-            }),
             sprite_groups: test_sprite_groups,
             station_catchment,
             station_commands,

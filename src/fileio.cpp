@@ -163,35 +163,6 @@ void AppendPathSeparator(std::string &buf)
 }
 
 /**
- * Get the files in a tar.
- * @param subdir The sub directory the tar was scanned for.
- * @param tar_filename The name of the tar.
- * @return The names of the files in the order of the list, or std::nullopt when the tar is not known.
- */
-std::optional<std::vector<std::string>> GetTarFiles(Subdirectory subdir, std::string_view tar_filename)
-{
-	std::vector<std::string> files;
-	auto visit = [](void *target, const uint8_t *bytes, size_t length) noexcept {
-		static_cast<std::vector<std::string> *>(target)->emplace_back(reinterpret_cast<const char *>(bytes), length);
-	};
-	if (openttd_rust_tar_files(subdir, RustByteSpan(tar_filename), visit, &files) == 0) return std::nullopt;
-	return files;
-}
-
-/**
- * Get the tar that holds a file.
- * @param subdir The sub directory the tar was scanned for.
- * @param name The name of the file, as the scan gives it.
- * @return The name of the tar, or std::nullopt when the file is not in a tar.
- */
-std::optional<std::string> GetTarOfFile(Subdirectory subdir, std::string_view name)
-{
-	std::string tar_filename;
-	if (openttd_rust_tar_of_file(subdir, RustByteSpan(name), AssignPath, &tar_filename) == 0) return std::nullopt;
-	return tar_filename;
-}
-
-/**
  * Extract the tar with the given filename in the directory
  * where the tar resides.
  * @param tar_filename the name of the tar to extract.

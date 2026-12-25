@@ -52,6 +52,7 @@ use crate::script_instance::{ScriptUnwind, Unwound};
 use crate::script_object::PackCommand;
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, Cost};
 use crate::services_assert::{native_assert, not_reached};
+use crate::settings_type::settings_game;
 use crate::sound_type::SoundFx;
 use crate::strings_func::{get_encoded_string, get_string};
 use crate::strings_type::StringID;
@@ -872,15 +873,10 @@ pub extern "C" fn openttd_rust_company_set_local(s: &Services, new_company: Comp
 /// if there is no such valid company.
 #[expect(
     unsafe_code,
-    reason = "reads live settings catalog fields and accesses live Finances fields under the module contract"
+    reason = "accesses live Finances fields under the module contract"
 )]
-pub(crate) fn get_available_money(
-    shared: &crate::services::Services,
-    f: &FinanceServices,
-    company: CompanyID,
-) -> i64 {
-    // SAFETY: The catalog's address of a live setting.
-    if unsafe { shared.settings().infinite_money.read() } {
+pub(crate) fn get_available_money(f: &FinanceServices, company: CompanyID) -> i64 {
+    if settings_game().difficulty.infinite_money.get() {
         return i64::MAX;
     }
     let Some(c) = CompanyRef::get_if_valid(f, company) else {
@@ -896,7 +892,7 @@ pub(crate) fn get_available_money(
     reason = "the native export and its conversion of the native arguments"
 )]
 pub extern "C" fn openttd_rust_company_available_money(s: &Services, company: CompanyID) -> i64 {
-    get_available_money(s.shared, s.finance, company)
+    get_available_money(s.finance, company)
 }
 
 /// Expenses types whose cost is income: `EXPENSES_TRAIN_REVENUE` to `EXPENSES_SHIP_REVENUE`.
@@ -1007,11 +1003,8 @@ pub(crate) fn subtract_money_from_company_cost(f: &FinanceServices, cost: Cost<'
 /// execute a command. This is either the money of the current company, or `INT64_MAX` if
 /// infinite money is enabled or there is no such a company "at the moment" like the server
 /// itself. Returns the available money of the current company or `INT64_MAX`.
-pub(crate) fn get_available_money_for_command(
-    shared: &crate::services::Services,
-    f: &FinanceServices,
-) -> i64 {
-    get_available_money(shared, f, current_company())
+pub(crate) fn get_available_money_for_command(f: &FinanceServices) -> i64 {
+    get_available_money(f, current_company())
 }
 
 /// `CheckCompanyHasMoney`: verify whether the company can pay the bill. `cost` is the money to
@@ -1019,7 +1012,7 @@ pub(crate) fn get_available_money_for_command(
 /// if the company has enough money or infinite money is enabled, else `false`.
 #[expect(
     unsafe_code,
-    reason = "reads live settings catalog fields and accesses live Finances fields under the module contract"
+    reason = "accesses live Finances fields under the module contract"
 )]
 #[expect(
     clippy::cast_sign_loss,
@@ -1033,8 +1026,7 @@ pub(crate) fn check_company_has_money(
     if cost.get_cost() <= 0 {
         return true;
     }
-    // SAFETY: The catalog's address of a live setting.
-    if unsafe { shared.settings().infinite_money.read() } {
+    if settings_game().difficulty.infinite_money.get() {
         return true;
     }
 
@@ -1115,7 +1107,7 @@ fn update_landscaping_limit(limit: u32, per_64k_frames: u64, burst: u64) -> u32 
     reason = "field-sized access to live native records, under the module contract"
 )]
 pub(crate) fn update_landscaping_limits(s: &Services) {
-    let limits = s.shared.settings().limits;
+    let limits = &settings_game().construction.limits;
     companies(s, |c| {
         let c = c.finances();
         write_field!(
@@ -1123,8 +1115,8 @@ pub(crate) fn update_landscaping_limits(s: &Services) {
             terraform_limit,
             update_landscaping_limit(
                 read_field!(c, terraform_limit),
-                u64::from(read_field!(limits, terraform_per_64k_frames)),
-                u64::from(read_field!(limits, terraform_frame_burst))
+                u64::from(limits.terraform_per_64k_frames.get()),
+                u64::from(limits.terraform_frame_burst.get())
             )
         );
         write_field!(
@@ -1132,8 +1124,8 @@ pub(crate) fn update_landscaping_limits(s: &Services) {
             clear_limit,
             update_landscaping_limit(
                 read_field!(c, clear_limit),
-                u64::from(read_field!(limits, clear_per_64k_frames)),
-                u64::from(read_field!(limits, clear_frame_burst))
+                u64::from(limits.clear_per_64k_frames.get()),
+                u64::from(limits.clear_frame_burst.get())
             )
         );
         write_field!(
@@ -1141,8 +1133,8 @@ pub(crate) fn update_landscaping_limits(s: &Services) {
             tree_limit,
             update_landscaping_limit(
                 read_field!(c, tree_limit),
-                u64::from(read_field!(limits, tree_per_64k_frames)),
-                u64::from(read_field!(limits, tree_frame_burst))
+                u64::from(limits.tree_per_64k_frames.get()),
+                u64::from(limits.tree_frame_burst.get())
             )
         );
         write_field!(
@@ -1150,8 +1142,8 @@ pub(crate) fn update_landscaping_limits(s: &Services) {
             build_object_limit,
             update_landscaping_limit(
                 read_field!(c, build_object_limit),
-                u64::from(read_field!(limits, build_object_per_64k_frames)),
-                u64::from(read_field!(limits, build_object_frame_burst))
+                u64::from(limits.build_object_per_64k_frames.get()),
+                u64::from(limits.build_object_frame_burst.get())
             )
         );
     });
@@ -1352,21 +1344,21 @@ pub extern "C" fn openttd_rust_company_startup(
 /// asks the caller to send the command to all clients that starts up a new AI.
 #[expect(
     unsafe_code,
-    reason = "reads live settings catalog fields under the module contract"
+    reason = "reads a live client setting under the module contract"
 )]
 pub(crate) fn new_competitor_timeout(s: &Services) -> bool {
     let settings = s.shared.settings();
     if crate::session::game_mode() == GameMode::GM_MENU || !crate::ai::can_start_new(s) {
         return false;
     }
-    // SAFETY: The catalog's addresses of live settings, here and below.
+    // SAFETY: The catalog's addresses of live client settings, here and below.
     if (s.finance.networking)()
         && crate::company_base::get_num_items(s)
             >= usize::from(unsafe { settings.max_companies.read() })
     {
         return false;
     }
-    if unsafe { settings.competitors_interval.read() } == 0 {
+    if settings_game().difficulty.competitors_interval.get() == 0 {
         return false;
     }
 
@@ -1378,7 +1370,7 @@ pub(crate) fn new_competitor_timeout(s: &Services) -> bool {
         }
     });
 
-    if n >= unsafe { settings.max_no_competitors.read() } {
+    if n >= settings_game().difficulty.max_no_competitors.get() {
         return false;
     }
 
@@ -1414,7 +1406,7 @@ pub(crate) fn num_vehicle(c: CompanyRef, r#type: VehicleType) -> u16 {
 /// `cbig` and `csmall` are the IDs of live companies, which `Company::Get` resolves.
 #[expect(
     unsafe_code,
-    reason = "calls unsafe vehicle-count helper on live companies and reads live settings catalog fields"
+    reason = "calls unsafe vehicle-count helper on live companies"
 )]
 pub(crate) unsafe fn check_takeover_vehicle_limit(
     s: &Services,
@@ -1423,21 +1415,24 @@ pub(crate) unsafe fn check_takeover_vehicle_limit(
 ) -> bool {
     let c1 = CompanyRef::get(s, cbig);
     let c2 = CompanyRef::get(s, csmall);
-    let settings = s.shared.settings();
     let within = |kind: VehicleType, max: u16| {
         i32::from(num_vehicle(c1, kind)) + i32::from(num_vehicle(c2, kind)) <= i32::from(max)
     };
 
     // Do the combined vehicle counts stay within the limits?
-    // SAFETY: The catalog's addresses of live settings.
-    within(VehicleType::VEH_TRAIN, unsafe {
-        settings.max_trains.read()
-    }) && within(VehicleType::VEH_ROAD, unsafe {
-        settings.max_roadveh.read()
-    }) && within(VehicleType::VEH_SHIP, unsafe { settings.max_ships.read() })
-        && within(VehicleType::VEH_AIRCRAFT, unsafe {
-            settings.max_aircraft.read()
-        })
+    within(
+        VehicleType::VEH_TRAIN,
+        settings_game().vehicle.max_trains.get(),
+    ) && within(
+        VehicleType::VEH_ROAD,
+        settings_game().vehicle.max_roadveh.get(),
+    ) && within(
+        VehicleType::VEH_SHIP,
+        settings_game().vehicle.max_ships.get(),
+    ) && within(
+        VehicleType::VEH_AIRCRAFT,
+        settings_game().vehicle.max_aircraft.get(),
+    )
 }
 
 /// `HandleBankruptcyTakeover`: handle the bankruptcy take over of a company. Companies going
@@ -1557,7 +1552,7 @@ pub(crate) struct Tick {
 )]
 #[expect(
     unsafe_code,
-    reason = "reads/writes Rust-owned static mut CUR_COMPANY_TICK_INDEX, reads live settings catalog fields, and reads live Finances fields"
+    reason = "reads/writes Rust-owned static mut CUR_COMPANY_TICK_INDEX, and reads live Finances fields"
 )]
 pub(crate) fn on_tick_companies(s: &Services, t: &mut Tick) -> bool {
     let settings = s.shared.settings();
@@ -1582,8 +1577,7 @@ pub(crate) fn on_tick_companies(s: &Services, t: &mut Tick) -> bool {
             && crate::session::game_mode() != GameMode::GM_MENU
             && crate::ai::can_start_new(s)
         {
-            // SAFETY: The catalog's address of a live setting, here and below.
-            t.timeout = i32::from(unsafe { settings.competitors_interval.read() })
+            t.timeout = i32::from(settings_game().difficulty.competitors_interval.get())
                 .wrapping_mul(60)
                 .wrapping_mul(TICKS_PER_SECOND);
             t.stage = TICK_RESET;
@@ -1610,7 +1604,7 @@ pub(crate) fn on_tick_companies(s: &Services, t: &mut Tick) -> bool {
         // the caller posts between them; the increment of a resumed iteration has run before
         // this check.
         'iteration: {
-            if t.i >= i32::from(unsafe { settings.max_no_competitors.read() }) {
+            if t.i >= i32::from(settings_game().difficulty.max_no_competitors.get()) {
                 break 'iteration;
             }
             if (s.finance.networking)() {
@@ -1622,7 +1616,7 @@ pub(crate) fn on_tick_companies(s: &Services, t: &mut Tick) -> bool {
             }
             let num_ais = t.num_ais;
             t.num_ais = num_ais.wrapping_add(1);
-            if num_ais >= unsafe { settings.max_no_competitors.read() } {
+            if num_ais >= settings_game().difficulty.max_no_competitors.get() {
                 break 'iteration;
             }
             t.i += 1;
@@ -1661,7 +1655,7 @@ pub(crate) fn on_tick_companies(s: &Services, t: &mut Tick) -> bool {
 /// data of all companies, and perhaps show the financial overview window of the local company.
 #[expect(
     unsafe_code,
-    reason = "reads live settings catalog fields and accesses live Finances fields under the module contract"
+    reason = "accesses live Finances fields under the module contract"
 )]
 pub(crate) fn economy_companies_yearly(s: &Services) {
     // Copy statistics
@@ -1685,7 +1679,7 @@ pub(crate) fn economy_companies_yearly(s: &Services) {
 
     let settings = s.shared.settings();
     let local_company = CompanyID::from_base((s.shared.local_company)());
-    // SAFETY: The catalog's addresses of live settings.
+    // SAFETY: The catalog's addresses of live client settings.
     if unsafe { settings.show_finances.read() } && local_company != CompanyID::COMPANY_SPECTATOR {
         (s.show_company_finances)(local_company);
         let c = CompanyRef::get(s.identity, local_company).finances();
@@ -2104,7 +2098,7 @@ pub(crate) struct CmdGiveMoney {
 /// loan (either explicitly, or implicitly given the fact that you have more money than loan).
 #[expect(
     unsafe_code,
-    reason = "reads live settings catalog fields and accesses live Finances fields under the module contract"
+    reason = "accesses live Finances fields under the module contract"
 )]
 pub(crate) fn cmd_give_money(
     s: &Services,
@@ -2116,8 +2110,7 @@ pub(crate) fn cmd_give_money(
         money,
         dest_company,
     } = args;
-    // SAFETY: The catalog's address of a live setting.
-    if !unsafe { s.shared.settings().give_money.read() } {
+    if !settings_game().economy.give_money.get() {
         crate::command_func::cmd_error(out);
         return;
     }
@@ -2936,13 +2929,12 @@ pub extern "C" fn openttd_rust_company_change_ownership(
 /// `CompanyCheckBankrupt`: check for bankruptcy of a company. Called every three months.
 #[expect(
     unsafe_code,
-    reason = "reads live settings catalog fields and accesses live Finances fields under the module contract"
+    reason = "accesses live Finances fields under the module contract"
 )]
 fn company_check_bankrupt(s: &Services, c: CompanyRef) {
     let f = c.finances();
     // If "Infinite money" setting is on, companies should not go bankrupt.
-    // SAFETY: The catalog's address of a live setting.
-    if unsafe { s.shared.settings().infinite_money.read() } {
+    if settings_game().difficulty.infinite_money.get() {
         return;
     }
 
@@ -3040,7 +3032,7 @@ fn company_check_bankrupt(s: &Services, c: CompanyRef) {
 /// update the history graph, update ratings and company values, and deal with bankruptcy.
 #[expect(
     unsafe_code,
-    reason = "reads live settings catalog fields, borrows the process-lifetime station lifecycle table, reads live company infrastructure, zero-initializes cur_economy, and accesses live Finances fields"
+    reason = "borrows the process-lifetime station lifecycle table, reads live company infrastructure, zero-initializes cur_economy, and accesses live Finances fields"
 )]
 fn companies_gen_statistics(s: &Services) {
     // Check for bankruptcy each month
@@ -3049,8 +3041,7 @@ fn companies_gen_statistics(s: &Services) {
     let cur_company = current_company();
 
     // Pay Infrastructure Maintenance, if enabled
-    // SAFETY: The catalog's address of a live setting.
-    if unsafe { s.shared.settings().infrastructure_maintenance.read() } {
+    if settings_game().economy.infrastructure_maintenance.get() {
         // Improved monthly infrastructure costs.
         companies(s, |c| {
             set_current_company(c.index());
@@ -3238,16 +3229,17 @@ pub(crate) fn add_inflation(check_year: bool) -> bool {
 /// `RecomputePrices`: computes all prices, payments and maximum loan.
 #[expect(
     unsafe_code,
-    reason = "reads live settings catalog fields and accesses Rust-owned static mut ECONOMY and PRICE_BASE_MULTIPLIER"
+    reason = "accesses Rust-owned static mut ECONOMY and PRICE_BASE_MULTIPLIER"
 )]
-pub(crate) fn recompute_prices(s: &Services) {
-    let settings = s.shared.settings();
+pub(crate) fn recompute_prices() {
     let e = economy();
     // Setup maximum loan as a rounded down multiple of LOAN_INTERVAL.
     write_field!(
         e,
         max_loan,
-        ((u64::from(settings.max_loan()).wrapping_mul(read_field!(e, inflation_prices)) >> 16)
+        ((u64::from(settings_game().difficulty.max_loan.get())
+            .wrapping_mul(read_field!(e, inflation_prices))
+            >> 16)
             / u64::from(LOAN_INTERVAL.cast_unsigned())
             * u64::from(LOAN_INTERVAL.cast_unsigned()))
         .cast_signed()
@@ -3262,12 +3254,11 @@ pub(crate) fn recompute_prices(s: &Services) {
         let mut r#mod = 1_u32;
         match spec.category {
             PriceCategory::PCAT_RUNNING => {
-                // SAFETY: The catalog's addresses of live settings, here and below.
-                r#mod = u32::from(unsafe { settings.vehicle_costs.read() });
+                r#mod = u32::from(settings_game().difficulty.vehicle_costs.get());
             }
 
             PriceCategory::PCAT_CONSTRUCTION => {
-                r#mod = u32::from(unsafe { settings.construction_cost.read() });
+                r#mod = u32::from(settings_game().difficulty.construction_cost.get());
             }
 
             _ => {}
@@ -3362,7 +3353,7 @@ fn companies_pay_interest(s: &Services) {
         let interest_rate = i64::from(read_field!(e, interest_rate));
         let mut yearly_fee =
             read_field!(c.finances(), current_loan).saturating_mul(interest_rate) / 100;
-        let available_money = get_available_money(s.shared, s.finance, c.index());
+        let available_money = get_available_money(s.finance, c.index());
         if available_money < 0 {
             yearly_fee =
                 yearly_fee.saturating_add(neg(available_money).saturating_mul(interest_rate) / 100);
@@ -3393,12 +3384,11 @@ fn companies_pay_interest(s: &Services) {
 )]
 #[expect(
     unsafe_code,
-    reason = "reads live settings catalog fields and reads/writes Rust-owned static mut ECONOMY fields"
+    reason = "reads/writes Rust-owned static mut ECONOMY fields"
 )]
-fn handle_economy_fluctuations(s: &Services) {
+fn handle_economy_fluctuations() {
     let e = economy();
-    // SAFETY: The catalog's address of a live setting.
-    if unsafe { s.shared.settings().economy.read() } {
+    if settings_game().difficulty.economy.get() {
         // When economy is Fluctuating, decrease counter
         write_field!(e, fluct, read_field!(e, fluct).wrapping_sub(1));
     } else if crate::economy_func::economy_is_in_recession() {
@@ -3478,13 +3468,11 @@ pub(crate) fn set_price_base_multiplier(price: Price, factor: i32) {
 )]
 #[expect(
     unsafe_code,
-    reason = "reads live settings catalog fields, writes Rust-owned static mut ECONOMY fields, and passes the caller's live writable industry builder to unsafe startup_industry_daily_changes"
+    reason = "writes Rust-owned static mut ECONOMY fields, and passes the caller's live writable industry builder to unsafe startup_industry_daily_changes"
 )]
 pub(crate) fn startup_economy(s: &Services) {
-    let settings = s.shared.settings();
     let e = economy();
-    // SAFETY: The catalog's addresses of live settings.
-    let initial_interest = unsafe { settings.initial_interest.read() };
+    let initial_interest = settings_game().difficulty.initial_interest.get();
     write_field!(e, interest_rate, initial_interest);
     write_field!(e, infl_amount, initial_interest);
     write_field!(
@@ -3498,7 +3486,7 @@ pub(crate) fn startup_economy(s: &Services) {
         (crate::bitmath_func::gb(random_func::random(), 0, 8) + 168) as i16
     );
 
-    if unsafe { settings.inflation.read() } {
+    if settings_game().economy.inflation.get() {
         // Apply inflation that happened before our game start year.
         let months = (std::cmp::min(
             crate::timer_game_common::calendar_year(),
@@ -3512,7 +3500,7 @@ pub(crate) fn startup_economy(s: &Services) {
     }
 
     // Set up prices
-    recompute_prices(s);
+    recompute_prices();
 
     // As we are starting a new game, initialize the counter too
     crate::industry::startup_industry_daily_changes(
@@ -3546,15 +3534,10 @@ pub extern "C" fn openttd_rust_economy_initialize() {
 
 /// The calendar-month timer body (`_calendar_inflation_monthly`): every calendar month update
 /// of inflation.
-#[expect(
-    unsafe_code,
-    reason = "reads live settings catalog fields under the module contract"
-)]
-pub(crate) fn calendar_inflation_monthly(s: &Services) {
-    // SAFETY: The catalog's address of a live setting.
-    if unsafe { s.shared.settings().inflation.read() } {
+pub(crate) fn calendar_inflation_monthly() {
+    if settings_game().economy.inflation.get() {
         add_inflation(true);
-        recompute_prices(s);
+        recompute_prices();
     }
 }
 
@@ -3563,7 +3546,7 @@ pub(crate) fn calendar_inflation_monthly(s: &Services) {
 pub(crate) fn economy_companies_monthly(s: &Services) {
     companies_gen_statistics(s);
     companies_pay_interest(s);
-    handle_economy_fluctuations(s);
+    handle_economy_fluctuations();
 }
 
 /// `DoAcquireCompany`.
@@ -3862,7 +3845,7 @@ pub(crate) fn cmd_decrease_loan(s: &Services, out: Cost<'_>, flags: DoCommandFla
         // Pay back as much as possible
         LoanCommand::Max => {
             let mut loan = read_field!(c, current_loan)
-                .min(get_available_money(s.shared, s.finance, current))
+                .min(get_available_money(s.finance, current))
                 .max(interval);
             loan = loan.saturating_sub(loan % interval);
             loan
@@ -3884,7 +3867,7 @@ pub(crate) fn cmd_decrease_loan(s: &Services, out: Cost<'_>, flags: DoCommandFla
         }
     };
 
-    if get_available_money(s.shared, s.finance, current) < loan {
+    if get_available_money(s.finance, current) < loan {
         (s.cost.error_param)(
             out.0,
             STR_ERROR_CURRENCY_REQUIRED.base(),

@@ -62,7 +62,7 @@ int32_t OPENTTD_RUST_CALL openttd_rust_company_update_rating(const OpenTTDCompan
 void OPENTTD_RUST_CALL openttd_rust_company_change_ownership(const OpenTTDCompanyServices *, const OpenTTDTileOwnerContext *, uint8_t, uint8_t);
 void OPENTTD_RUST_CALL openttd_rust_economy_initialize();
 int64_t OPENTTD_RUST_CALL openttd_rust_economy_get_price(const OpenTTDSharedServices *, uint8_t, uint32_t, const GRFFile *, int32_t);
-uint32_t OPENTTD_RUST_CALL openttd_rust_economy_scale_by_inverse_cargo_scale(const OpenTTDSharedServices *, uint32_t, bool);
+uint32_t OPENTTD_RUST_CALL openttd_rust_economy_scale_by_inverse_cargo_scale(uint32_t, bool);
 void OPENTTD_RUST_CALL openttd_rust_company_buy(const OpenTTDCompanyServices *, const OpenTTDTileOwnerContext *, OpenTTDCommandCost *, uint16_t, uint8_t, bool);
 void OPENTTD_RUST_CALL openttd_rust_company_increase_loan(const OpenTTDCompanyServices *, OpenTTDCommandCost *, uint16_t, uint8_t, int64_t);
 void OPENTTD_RUST_CALL openttd_rust_company_decrease_loan(const OpenTTDCompanyServices *, OpenTTDCommandCost *, uint16_t, uint8_t, int64_t);

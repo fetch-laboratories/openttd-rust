@@ -173,7 +173,6 @@ const OpenTTDAfterLoadServices &GetRustAfterLoadServices() noexcept
 		.client_company_settings = &_settings_client.company,
 		.delete_invalid_engine_news = []() noexcept { DeleteInvalidEngineNews(); },
 		.invalidate_all_picker_windows = []() noexcept { InvalidateAllPickerWindows(); },
-		.newgame_competitors_interval = &_settings_newgame.difficulty.competitors_interval,
 		.old_vds = &_old_vds,
 		.rebuild_viewport_kdtree = []() noexcept { RebuildViewportKdtree(); },
 		.reset_signal_handlers = []() noexcept { ResetSignalHandlers(); },

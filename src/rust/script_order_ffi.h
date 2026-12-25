@@ -10,11 +10,9 @@
 #define OPENTTD_RUST_SCRIPT_ORDER_FFI_H
 #include <stdint.h>
 #include "call_ffi.h"
-struct OpenTTDClockServices;
 struct OpenTTDScriptCommandPlan;
 struct OpenTTDScriptHostServices;
 struct OpenTTDScriptList;
-const OpenTTDClockServices &GetRustClockServices() noexcept;
 extern "C" {
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_order_are_order_flags_valid(const OpenTTDScriptHostServices *, uint32_t, uint32_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_order_is_valid_conditional_order(int32_t, int32_t);
@@ -58,10 +56,10 @@ int64_t OPENTTD_RUST_CALL openttd_rust_script_order_get_order_distance(const Ope
 
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_date_is_valid_date(int32_t);
 int32_t OPENTTD_RUST_CALL openttd_rust_script_date_get_current_date();
-int64_t OPENTTD_RUST_CALL openttd_rust_script_date_get_year(const OpenTTDClockServices *, int32_t);
-int64_t OPENTTD_RUST_CALL openttd_rust_script_date_get_month(const OpenTTDClockServices *, int32_t);
-int64_t OPENTTD_RUST_CALL openttd_rust_script_date_get_day_of_month(const OpenTTDClockServices *, int32_t);
-int32_t OPENTTD_RUST_CALL openttd_rust_script_date_get_date(const OpenTTDClockServices *, int64_t, int64_t, int64_t);
+int64_t OPENTTD_RUST_CALL openttd_rust_script_date_get_year(int32_t);
+int64_t OPENTTD_RUST_CALL openttd_rust_script_date_get_month(int32_t);
+int64_t OPENTTD_RUST_CALL openttd_rust_script_date_get_day_of_month(int32_t);
+int32_t OPENTTD_RUST_CALL openttd_rust_script_date_get_date(int64_t, int64_t, int64_t);
 int64_t OPENTTD_RUST_CALL openttd_rust_script_date_get_system_time();
 
 uint32_t OPENTTD_RUST_CALL openttd_rust_script_base_rand();

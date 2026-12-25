@@ -15,6 +15,8 @@
 //! A map save can unwind out of a network call, so where the original runs one in the middle
 //! of a body, the body here is split at the statement `network_action.rs` resumes it at.
 use crate::backup_type::CompanyBackup;
+use crate::base_media_base::Set;
+use crate::base_media_sounds::SoundsSet;
 use crate::company_type::{CompanyID, MAX_COMPANIES};
 use crate::debug::debug;
 use crate::error::{WarningLevel, show_error_message};
@@ -31,7 +33,9 @@ use crate::raw_field::{read_field, write_field};
 use crate::saveload::SaveOrLoadResult;
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
-use crate::settings_type::ParticipateSurvey;
+use crate::settings_type::{
+    ParticipateSurvey, publish_newgame_settings, settings_game, settings_newgame,
+};
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::EncodedString;
 use crate::table::strings::{
@@ -69,7 +73,7 @@ pub struct WorldFrameStorage {
 pub struct Load {
     _opaque: [u8; 0],
 }
-/// The native `NewGRFScanCallback` a scan request passes on to `ScanNewGRFFiles`.
+/// The native `NewGRFScanCallback` a scan request passes on to the scan.
 #[repr(C)]
 pub struct ScanCallback {
     _opaque: [u8; 0],
@@ -124,8 +128,6 @@ pub struct Services {
     pub file_to_saveload_abstract: *const AbstractFileType,
     /// `&_is_network_server`.
     pub is_network_server: *mut bool,
-    /// `&_settings_newgame.game_creation.starting_year`.
-    pub newgame_starting_year: *mut i32,
 
     /// `ShowNetworkAskSurvey()`.
     pub ask_survey: extern "C" fn(),
@@ -133,9 +135,6 @@ pub struct Services {
     pub autosave_frequency: extern "C" fn(bool),
     /// `CheckForMissingGlyphs()`.
     pub check_glyphs: extern "C" fn(),
-    /// `BaseSounds::ini_set.empty() && BaseSounds::GetUsedSet()->fallback &&
-    /// SoundDriver::GetInstance()->HasOutput()`.
-    pub fallback_sound_warning: extern "C" fn() -> bool,
     /// `FixTitleGameZoom()`.
     pub fix_title_zoom: extern "C" fn(),
     /// `GenerateSavegameId()`.
@@ -171,8 +170,6 @@ pub struct Services {
     pub process_async_save: extern "C" fn(),
     /// `_old_vds = _settings_client.company.vehicle`.
     pub publish_old_settings: extern "C" fn(),
-    /// `_settings_game = _settings_newgame`.
-    pub publish_settings: extern "C" fn(),
     /// `InitializeRailGUI()`.
     pub rail_gui: extern "C" fn(),
     /// `ReinitGuiAfterToggleElrail(disable)`.
@@ -189,10 +186,14 @@ pub struct Services {
     /// `c->settings = _settings_client.company`, `settings` being the first company's
     /// `&Company::Get(CompanyID::Begin())->settings`.
     pub set_company_settings: extern "C" fn(*mut crate::settings_table::CompanySettings),
-    /// `BaseSounds::ini_set = BaseSounds::GetUsedSet()->name`.
-    pub set_sound_ini_set: extern "C" fn(),
+    /// `BaseSounds::ini_set = name`.
+    pub set_sound_ini_set: extern "C" fn(ByteSpan),
     /// `SoundDriver::GetInstance()->MainLoop()`.
     pub sound: extern "C" fn(),
+    /// `SoundDriver::GetInstance()->HasOutput()`.
+    pub sound_has_output: extern "C" fn() -> bool,
+    /// `BaseSounds::ini_set.empty()`.
+    pub sound_ini_set_empty: extern "C" fn() -> bool,
     /// `IncreaseSpriteLRU()`.
     pub sprite_lru: extern "C" fn(),
     /// `RustVehicleSchedulerTables()`: the tables of `RunVehicleCalendarDayProc`.
@@ -215,6 +216,8 @@ pub struct Services {
     pub load: extern "C" fn(*mut Frame, *mut Load) -> SaveOrLoadResult,
     /// The frame's network continuation storage.
     pub network_actions: extern "C" fn(*mut Frame) -> *mut crate::network_action::Storage,
+    /// `callback->OnNewGRFsScanned()` in the frame.
+    pub newgrfs_scanned: extern "C" fn(*mut Frame, *mut ScanCallback) -> bool,
     /// `Command<CMD_COMPANY_CTRL>::Post(CCA_NEW_AI, ...)` of `OnTick_Companies` in the frame.
     pub post_ai: extern "C" fn(*mut Frame) -> bool,
     /// The road command context of `OnTick_Town`, built in the frame.
@@ -223,8 +226,6 @@ pub struct Services {
     pub road_end: extern "C" fn(*mut Frame),
     /// `SaveOrLoad(_file_to_saveload.name, SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY)` in the frame.
     pub save: extern "C" fn(*mut Frame) -> SaveOrLoadResult,
-    /// `ScanNewGRFFiles(callback)` in the frame.
-    pub scan: extern "C" fn(*mut Frame, *mut ScanCallback) -> bool,
     /// The frame's exception slot, for the script cores' frames.
     pub script_unwind: extern "C" fn(*mut Frame) -> *mut crate::script_instance::ScriptUnwind,
     /// Construct the state loop's nested frame in the storage.
@@ -310,12 +311,6 @@ impl Services {
     fn set_is_network_server(&self, value: bool) {
         // SAFETY: As `set_cursor_fix_at`.
         unsafe { self.is_network_server.write(value) }
-    }
-    /// `_settings_newgame.game_creation.starting_year = value`; one field-sized store.
-    #[expect(unsafe_code, reason = "a store through the address C++ binds")]
-    fn set_newgame_starting_year(&self, value: crate::timer_game_calendar::CalendarYear) {
-        // SAFETY: As `set_cursor_fix_at`.
-        unsafe { self.newgame_starting_year.write(value.base()) }
     }
 }
 
@@ -570,7 +565,7 @@ pub(crate) fn make_newgame_settings_live(s: &Services) {
 
     /* Copy newgame settings to active settings.
      * Also initialise old settings needed for savegame conversion. */
-    (s.publish_settings)();
+    publish_newgame_settings();
     crate::ai_config::publish_newgame();
     crate::game_config::publish_newgame();
     (s.publish_old_settings)();
@@ -622,6 +617,29 @@ impl<'a> Session<'a> {
     pub(crate) fn world(&self) -> &crate::genworld::WorldServices {
         // SAFETY: The module's contract: C++ binds the process-lifetime table.
         unsafe { &**self.world.get_or_init(|| (self.s.world)()) }
+    }
+    /// The warning of `SM_MENU` where no sound set is configured and the one in use is a fallback
+    /// that can be heard, which then becomes the configured one.
+    fn warn_about_fallback_sound_set(&self) {
+        let s = self.s;
+        if !(s.sound_ini_set_empty)() {
+            return;
+        }
+        let Some(used_set) = SoundsSet::media().used_base_set() else {
+            return;
+        };
+        if used_set.fallback && (s.sound_has_output)() {
+            show_error_message(
+                &get_encoded_string(STR_WARNING_FALLBACK_SOUNDSET, &[]),
+                &EncodedString::default(),
+                WarningLevel::WL_CRITICAL,
+                0,
+                0,
+                &EncodedString::default(),
+                CompanyID::Invalid,
+            );
+            (s.set_sound_ini_set)(ByteSpan::of(&used_set.name));
+        }
     }
     /// The frame's network continuations, bound to this entry.
     #[expect(unsafe_code, reason = "the frame's continuation storage")]
@@ -760,7 +778,10 @@ impl<'a> Session<'a> {
     pub(crate) fn make_new_game_done(&self) -> Outcome {
         let s = self.s;
         let settings = s.shared().settings();
-        crate::elrail::settings_disable_elrail(s, i32::from(settings.disable_elrails()));
+        crate::elrail::settings_disable_elrail(
+            s,
+            i32::from(settings_game().vehicle.disable_elrails.get()),
+        );
 
         /* In a dedicated server, the server does not play */
         if !(s.has_gui)() {
@@ -842,7 +863,7 @@ impl<'a> Session<'a> {
         crate::genworld::generate_world_set_callback(Some(GWDoneProc::Session(|session| {
             session.make_new_game_done()
         })));
-        let settings = s.shared().settings();
+        let settings = settings_game();
         crate::genworld::generate_world(
             self,
             if from_heightmap {
@@ -850,8 +871,8 @@ impl<'a> Session<'a> {
             } else {
                 GenWorldMode::GWM_NEWGAME
             },
-            1 << settings.map_x(),
-            1 << settings.map_y(),
+            1 << settings.game_creation.map_x.get(),
+            1 << settings.game_creation.map_y.get(),
             reset_settings,
         )
     }
@@ -869,12 +890,12 @@ impl<'a> Session<'a> {
             session.make_new_editor_world_done();
             Ok(())
         })));
-        let settings = s.shared().settings();
+        let settings = settings_game();
         crate::genworld::generate_world(
             self,
             GenWorldMode::GWM_EMPTY,
-            1 << settings.map_x(),
-            1 << settings.map_y(),
+            1 << settings.game_creation.map_x.get(),
+            1 << settings.game_creation.map_y.get(),
             true,
         )
     }
@@ -1149,8 +1170,8 @@ impl<'a> Session<'a> {
                 crate::genworld::generate_world(
                     self,
                     GenWorldMode::GWM_HEIGHTMAP,
-                    1 << settings.map_x(),
-                    1 << settings.map_y(),
+                    1 << settings_game().game_creation.map_x.get(),
+                    1 << settings_game().game_creation.map_y.get(),
                     true,
                 )?;
                 (s.generate_id)();
@@ -1168,7 +1189,10 @@ impl<'a> Session<'a> {
                 if loaded {
                     crate::company::set_local_company(s.company(), CompanyID::OWNER_NONE);
                     (s.generate_id)();
-                    s.set_newgame_starting_year(crate::timer_game_common::calendar_year());
+                    settings_newgame()
+                        .game_creation
+                        .starting_year
+                        .set(crate::timer_game_common::calendar_year());
                     /* Cancel the saveload pausing */
                     crate::command_post::pause(s.shared(), PauseMode::SaveLoad, false);
                 } else {
@@ -1194,18 +1218,7 @@ impl<'a> Session<'a> {
             SwitchMode::SM_MENU => {
                 // Switch to game intro menu
                 self.load_intro_game(true)?;
-                if (s.fallback_sound_warning)() {
-                    show_error_message(
-                        &get_encoded_string(STR_WARNING_FALLBACK_SOUNDSET, &[]),
-                        &EncodedString::default(),
-                        WarningLevel::WL_CRITICAL,
-                        0,
-                        0,
-                        &EncodedString::default(),
-                        CompanyID::Invalid,
-                    );
-                    (s.set_sound_ini_set)();
-                }
+                self.warn_about_fallback_sound_set();
                 if settings.participate_survey() == ParticipateSurvey::PS_ASK {
                     /* No matter how often you go back to the main menu, only ask the first time. */
                     // SAFETY: The module's contract; one load and one store.
@@ -1252,8 +1265,8 @@ impl<'a> Session<'a> {
                 crate::genworld::generate_world(
                     self,
                     GenWorldMode::GWM_RANDOM,
-                    1 << settings.map_x(),
-                    1 << settings.map_y(),
+                    1 << settings_game().game_creation.map_x.get(),
+                    1 << settings_game().game_creation.map_y.get(),
                     true,
                 )?;
                 /* XXX: set date */
@@ -1390,7 +1403,7 @@ impl<'a> Session<'a> {
             );
             crate::animated_tile::animate_animated_tiles();
             let exception = (s.console_exception)(self.frame);
-            let elapsed = crate::timer_game_calendar::elapsed(s.clock(), 1, exception);
+            let elapsed = crate::timer_game_calendar::elapsed(1, exception);
             self.checked()?;
             if elapsed {
                 self.run_vehicle_calendar_day_proc();
@@ -1461,9 +1474,13 @@ impl<'a> Session<'a> {
         // SAFETY: The module's contract; each access is one load or store, and none spans the
         // scan.
         if unsafe { *REQUEST_NEWGRF_SCAN.get() } {
-            complete((s.scan)(self.frame, unsafe {
-                *REQUEST_NEWGRF_SCAN_CALLBACK.get()
-            }))?;
+            let callback = unsafe { *REQUEST_NEWGRF_SCAN_CALLBACK.get() };
+            let on_scanned =
+                (!callback.is_null()).then_some(|| (s.newgrfs_scanned)(self.frame, callback));
+            complete(crate::newgrf_config::scan_newgrf_files(
+                self.world(),
+                on_scanned,
+            ))?;
             unsafe {
                 *REQUEST_NEWGRF_SCAN.get() = false;
                 *REQUEST_NEWGRF_SCAN_CALLBACK.get() = std::ptr::null_mut();
@@ -1657,12 +1674,10 @@ crate::abi::layouts! {
         display_opt,
         file_to_saveload_abstract,
         is_network_server,
-        newgame_starting_year,
 
         ask_survey,
         autosave_frequency,
         check_glyphs,
-        fallback_sound_warning,
         fix_title_zoom,
         generate_id,
         get_save_load_error_message,
@@ -1680,7 +1695,6 @@ crate::abi::layouts! {
         pause_query,
         process_async_save,
         publish_old_settings,
-        publish_settings,
         rail_gui,
         reinit_gui_after_toggle_elrail,
         reset_file_mode,
@@ -1690,6 +1704,8 @@ crate::abi::layouts! {
         set_company_settings,
         set_sound_ini_set,
         sound,
+        sound_has_output,
+        sound_ini_set_empty,
         sprite_lru,
         vehicle_calendar_tables,
         window_tick,
@@ -1701,11 +1717,11 @@ crate::abi::layouts! {
         intro_load,
         load,
         network_actions,
+        newgrfs_scanned,
         post_ai,
         road_begin,
         road_end,
         save,
-        scan,
         script_unwind,
         state_frame_begin,
         state_frame_end,

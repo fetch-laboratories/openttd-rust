@@ -32,6 +32,7 @@ use crate::random_func;
 use crate::script_event_types::ScriptEvent;
 use crate::script_object::PackCommand;
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::source_type::{Source, SourceType};
 use crate::strings_func::{get_encoded_string, get_string};
 use crate::strings_type::StringParameterData::{self, Integer};
@@ -64,11 +65,8 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The tables and leaves of the subsidies.
     "OpenTTDSubsidyServices" ["subsidy"] => pub struct Services {
-        pub any_manual: extern "C" fn() -> bool,
         pub dirty: extern "C" fn(),
-        pub duration: extern "C" fn() -> u16,
         pub industry: *const crate::industry::Services,
-        pub manual_pax: extern "C" fn() -> bool,
         pub shared: *const crate::services::Services,
         pub town: *const crate::town::Leaves,
     }
@@ -84,11 +82,18 @@ fn town_part_of_subsidy(index: TownID) -> PartsOfSubsidy {
     // SAFETY: A live town; one field-sized read.
     unsafe { (*TOWN_POOL.get(index)).cache.part_of_subsidy }
 }
+/// Whether any cargo is distributed manually (`_economy_subsidies_monthly`).
+fn any_manual() -> bool {
+    let linkgraph = settings_game().linkgraph.get();
+    [
+        linkgraph.distribution_pax,
+        linkgraph.distribution_mail,
+        linkgraph.distribution_armoured,
+        linkgraph.distribution_default,
+    ]
+    .contains(&DistributionType::DT_MANUAL)
+}
 impl Services {
-    /// `_settings_game.linkgraph.GetDistributionType(cargo_type) == DT_MANUAL`.
-    fn manual(&self, cargo_type: CargoType) -> bool {
-        self.shared().settings().distribution_type(cargo_type) == DistributionType::DT_MANUAL
-    }
     /// `cs->name, src.GetFormat(), src.id, dst.GetFormat(), dst.id`, the route parameters of
     /// every subsidy headline.
     fn route_parameters(
@@ -214,7 +219,7 @@ impl Services {
         let headline = get_encoded_string(STR_NEWS_SERVICE_SUBSIDY_OFFERED, &{
             let [name, src_format, src_id, dst_format, dst_id] =
                 Self::route_parameters(cargo_type, src, dst);
-            let duration = Integer(u64::from((self.duration)()));
+            let duration = Integer(u64::from(settings_game().difficulty.subsidy_duration.get()));
             [name, src_format, src_id, dst_format, dst_id, duration]
         });
         Self::add_news_item(&headline, src, dst);
@@ -234,7 +239,8 @@ impl Services {
         // This private callee is reached after the original IsAwarded test.
         // SAFETY: A live subsidy; one field-sized store.
         unsafe { (*s).awarded = company };
-        let remaining = i32::from((self.duration)()) * CalendarTime::MONTHS_IN_YEAR;
+        let remaining = i32::from(settings_game().difficulty.subsidy_duration.get())
+            * CalendarTime::MONTHS_IN_YEAR;
         // SAFETY: As above.
         unsafe { (*s).remaining = remaining as u16 };
         let company_name = get_string(STR_COMPANY_NAME, [Integer(u64::from(company.base()))]);
@@ -245,7 +251,7 @@ impl Services {
             unsafe { ((*s).index, (*s).cargo_type, (*s).src, (*s).dst) };
         let [name, src_format, src_id, dst_format, dst_id] =
             Self::route_parameters(cargo_type, src, dst);
-        let duration = Integer(u64::from((self.duration)()));
+        let duration = Integer(u64::from(settings_game().difficulty.subsidy_duration.get()));
         let parameters = [
             StringParameterData::String(&company_name),
             name,
@@ -256,11 +262,9 @@ impl Services {
             duration,
         ];
         let headline = get_encoded_string(
-            StringID::from_base(
-                STR_NEWS_SERVICE_SUBSIDY_AWARDED_HALF
-                    .base()
-                    .wrapping_add(u32::from(self.shared().settings().subsidy_multiplier())),
-            ),
+            StringID::from_base(STR_NEWS_SERVICE_SUBSIDY_AWARDED_HALF.base().wrapping_add(
+                u32::from(settings_game().difficulty.subsidy_multiplier.get()),
+            )),
             &parameters,
         );
         Self::add_news_item(&headline, src, dst);
@@ -398,7 +402,9 @@ impl Services {
             cargo_type = CargoType::from_base(cargo_type.base() + 1);
         }
         // Avoid using invalid NewGRF cargoes.
-        if !cargo_spec_get(cargo_type).is_valid() || !self.manual(cargo_type) {
+        if !cargo_spec_get(cargo_type).is_valid()
+            || settings_game().distribution_type(cargo_type) != DistributionType::DT_MANUAL
+        {
             return false;
         }
         // Quit if the percentage transported is large enough.
@@ -444,7 +450,7 @@ impl Services {
         if total == 0
             || trans > SUBSIDY_MAX_PCT_TRANSPORTED
             || !is_valid_cargo_type(cargo_type)
-            || !self.manual(cargo_type)
+            || settings_game().distribution_type(cargo_type) != DistributionType::DT_MANUAL
         {
             return false;
         }
@@ -555,10 +561,10 @@ impl Services {
         }
         if modified {
             Self::rebuild_subsidised_source_and_destination_cache();
-        } else if (self.duration)() == 0 {
+        } else if settings_game().difficulty.subsidy_duration.get() == 0 {
             // If subsidy duration is set to 0, subsidies are disabled, so bail out.
             return;
-        } else if !(self.any_manual)() {
+        } else if !any_manual() {
             // Return early if there are no manually distributed cargoes and if we
             // don't need to invalidate the subsidies window.
             return;
@@ -566,7 +572,11 @@ impl Services {
         let random_chance = random_func::random_range(16);
         // The original's `do { ... } while (!found && n--)` with `n = 1000` makes up to
         // 1001 attempts.
-        if (random_chance < 2 && (self.manual_pax)()) || random_chance == 2 || random_chance == 3 {
+        if (random_chance < 2
+            && (settings_game().linkgraph.get().distribution_pax == DistributionType::DT_MANUAL))
+            || random_chance == 2
+            || random_chance == 3
+        {
             for _ in 0..=1000 {
                 let found = if random_chance < 2 {
                     // There is a 1/8 chance each month of generating a passenger subsidy.
@@ -821,7 +831,7 @@ mod tests {
     use crate::news_func::testing::{Effect, Param, encoded, formatted, take};
     use crate::news_type::{AdviceType, NewsFlags, NewsReference, NewsStyle, NewsType};
     use crate::script_event_types::ScriptEvent;
-    use crate::settings_type::SettingAddresses;
+    use crate::settings_type::settings_game;
     use crate::strings_type::StringID;
     use crate::subsidy_base::fixture::TestSubsidies;
     use crate::subsidy_type::SubsidyID;
@@ -846,20 +856,12 @@ mod tests {
             })
     }
     extern "C" fn nothing() {}
-    extern "C" fn duration() -> u16 {
-        2
-    }
     fn services() -> Services {
-        let shared = leak(crate::services::Services {
-            settings: leak(SettingAddresses {
-                subsidy_multiplier: leak(3),
-                ..SettingAddresses::NULL
-            }),
-            ..crate::test_tables::SHARED
-        });
+        settings_game().difficulty.subsidy_multiplier.set(3);
+        settings_game().difficulty.subsidy_duration.set(2);
+        let shared = leak(crate::test_tables::SHARED);
         Services {
             dirty: nothing,
-            duration,
             shared,
             ..Services::TEST_TABLE
         }

@@ -609,8 +609,6 @@ mod payment {
         static TOWN: Cell<*mut crate::town::Town> = const { Cell::new(std::ptr::null_mut()) };
         static SUBSIDIES: Cell<*const crate::subsidy::Services> = const { Cell::new(std::ptr::null()) };
         static CATCHMENT: Cell<*const crate::station::CatchmentServices> = const { Cell::new(std::ptr::null()) };
-        /// `_settings_game.economy.feeder_payment_share`.
-        static FEEDER_PAYMENT_SHARE: Cell<u8> = const { Cell::new(100) };
     }
     #[expect(
         unsafe_code,
@@ -670,12 +668,11 @@ mod payment {
     ) {
         INCOME.with(|calls| calls.borrow_mut().clear());
         TOWN.set(Box::into_raw(Box::default()));
-        let settings: &'static _ = Box::leak(Box::new(crate::settings_type::SettingAddresses {
-            feeder_payment_share: FEEDER_PAYMENT_SHARE.with(Cell::as_ptr),
-            ..crate::settings_type::SettingAddresses::NULL
-        }));
+        crate::settings_type::settings_game()
+            .economy
+            .feeder_payment_share
+            .set(100);
         let mut shared = crate::services::fixture();
-        shared.settings = settings;
         shared.station_catchment = station_catchment;
         shared.sprite_groups = sprite_groups;
         let (station_pool, station) =

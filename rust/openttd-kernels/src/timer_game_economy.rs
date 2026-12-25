@@ -24,6 +24,7 @@
 use crate::openttd::GameMode;
 use crate::pool::PoolId;
 use crate::services_assert::native_assert;
+use crate::settings_type::{TimekeepingUnits, settings_game, settings_newgame};
 use crate::timer_game_common::{
     self as common, ClockServices, ConsoleException, DateFract, Day, Month, TElapsed, Trigger,
 };
@@ -57,8 +58,13 @@ impl EconomyTime {
 
 /// `TimerGameEconomy::UsingWallclockUnits`: whether the game, or with `newgame` the settings for
 /// a new game, use wallclock units.
-pub(crate) fn using_wallclock_units(services: &ClockServices, newgame: bool) -> bool {
-    (services.using_wallclock_units)(newgame)
+pub(crate) fn using_wallclock_units(newgame: bool) -> bool {
+    let settings = if newgame {
+        settings_newgame()
+    } else {
+        settings_game()
+    };
+    settings.economy.timekeeping_units.get() == TimekeepingUnits::TKU_WALLCLOCK
 }
 
 /// `TimerGameEconomy::ConvertDateToYMD`: converts a Date to a Year, Month & Day.
@@ -67,9 +73,9 @@ pub(crate) fn using_wallclock_units(services: &ClockServices, newgame: bool) -> 
     clippy::cast_sign_loss,
     reason = "the int month and day are stored into the uint8_t members"
 )]
-pub fn convert_date_to_ymd(services: &ClockServices, date: EconomyDate) -> YearMonthDay {
+pub fn convert_date_to_ymd(date: EconomyDate) -> YearMonthDay {
     // If we're not using wallclock units, we keep the economy date in sync with the calendar.
-    if !using_wallclock_units(services, false) {
+    if !using_wallclock_units(false) {
         return calendar_convert_date_to_ymd(date);
     }
 
@@ -85,14 +91,9 @@ pub fn convert_date_to_ymd(services: &ClockServices, date: EconomyDate) -> YearM
 
 /// `TimerGameEconomy::ConvertYMDToDate`: converts a tuple of Year, Month and Day to a Date. The
 /// year is a number between `0..MAX_YEAR`, the month between 0..11 and the day between 1..31.
-pub fn convert_ymd_to_date(
-    services: &ClockServices,
-    year: EconomyYear,
-    month: Month,
-    day: Day,
-) -> EconomyDate {
+pub fn convert_ymd_to_date(year: EconomyYear, month: Month, day: Day) -> EconomyDate {
     // If we're not using wallclock units, we keep the economy date in sync with the calendar.
-    if !using_wallclock_units(services, false) {
+    if !using_wallclock_units(false) {
         return calendar_convert_ymd_to_date(year, month, day);
     }
 
@@ -113,25 +114,21 @@ pub fn convert_ymd_to_date(
 
 /// `TimerGameEconomy::SetDate`: set the date; `fract` is the number of ticks that have passed on
 /// this date.
-pub fn set_date(services: &ClockServices, date: EconomyDate, fract: DateFract) {
+pub fn set_date(date: EconomyDate, fract: DateFract) {
     native_assert!(i32::from(fract) < DAY_TICKS);
 
     common::set_economy_date(date);
     common::set_economy_date_fract(fract);
-    let ymd = convert_date_to_ymd(services, date);
+    let ymd = convert_date_to_ymd(date);
     common::set_economy_year(ymd.year);
     common::set_economy_month(ymd.month);
 }
 
 /// `TimerGameEconomy::ConvertDateToYMD` for C++.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the native clock table")]
-pub unsafe extern "C" fn openttd_rust_economy_date_to_ymd(
-    services: *const ClockServices,
-    date: i32,
-) -> crate::services::CalendarYmd {
-    // SAFETY: C++ passes its process-lifetime clock table.
-    let ymd = convert_date_to_ymd(unsafe { &*services }, EconomyDate(date));
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
+pub extern "C" fn openttd_rust_economy_date_to_ymd(date: i32) -> crate::services::CalendarYmd {
+    let ymd = convert_date_to_ymd(EconomyDate(date));
     crate::services::CalendarYmd {
         year: ymd.year.base(),
         month: ymd.month,
@@ -141,27 +138,16 @@ pub unsafe extern "C" fn openttd_rust_economy_date_to_ymd(
 
 /// `TimerGameEconomy::ConvertYMDToDate` for C++.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the native clock table")]
-pub unsafe extern "C" fn openttd_rust_economy_ymd_to_date(
-    services: *const ClockServices,
-    year: i32,
-    month: u8,
-    day: u8,
-) -> i32 {
-    // SAFETY: C++ passes its process-lifetime clock table.
-    convert_ymd_to_date(unsafe { &*services }, EconomyYear(year), month, day).base()
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
+pub extern "C" fn openttd_rust_economy_ymd_to_date(year: i32, month: u8, day: u8) -> i32 {
+    convert_ymd_to_date(EconomyYear(year), month, day).base()
 }
 
 /// `TimerGameEconomy::SetDate` for C++.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the native clock table")]
-pub unsafe extern "C" fn openttd_rust_economy_set_date(
-    services: *const ClockServices,
-    date: i32,
-    fract: u16,
-) {
-    // SAFETY: C++ passes its process-lifetime clock table.
-    set_date(unsafe { &*services }, EconomyDate(date), fract);
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
+pub extern "C" fn openttd_rust_economy_set_date(date: i32, fract: u16) {
+    set_date(EconomyDate(date), fract);
 }
 
 /// `TimerManager<TimerGameEconomy>::Elapsed`. It returns false where the original returns false,
@@ -195,7 +181,7 @@ pub(crate) fn elapsed(
     common::set_economy_date(date);
     common::set_days_since_last_month(common::days_since_last_month().wrapping_add(1));
 
-    let ymd = convert_date_to_ymd(services, date);
+    let ymd = convert_date_to_ymd(date);
 
     // check if we entered a new month?
     let new_month = ymd.month != common::economy_month();
@@ -278,17 +264,8 @@ pub(crate) fn elapsed(
 mod tests {
     use super::*;
 
-    extern "C" fn wallclock(_: bool) -> bool {
-        true
-    }
-    extern "C" fn calendar(_: bool) -> bool {
-        false
-    }
-    const fn clock(using_wallclock_units: extern "C" fn(bool) -> bool) -> ClockServices {
-        ClockServices {
-            using_wallclock_units,
-            ..crate::test_tables::CLOCK
-        }
+    fn set_units(units: TimekeepingUnits) {
+        settings_game().economy.timekeeping_units.set(units);
     }
     const fn ymd(year: i32, month: Month, day: Day) -> YearMonthDay {
         YearMonthDay {
@@ -304,29 +281,23 @@ mod tests {
     /// the original's expressions. The editor scenarios reach only the start of year 1.
     #[test]
     fn wallclock_conversions_count_economy_months_and_years() {
-        let wallclock = clock(wallclock);
+        set_units(TimekeepingUnits::TKU_WALLCLOCK);
         for (date, expected) in [
             (3 * 360, ymd(3, 0, 1)),
             (3 * 360 + 359, ymd(3, 11, 30)),
             (30, ymd(0, 1, 1)),
         ] {
-            assert_eq!(convert_date_to_ymd(&wallclock, EconomyDate(date)), expected);
+            assert_eq!(convert_date_to_ymd(EconomyDate(date)), expected);
             assert_eq!(
-                convert_ymd_to_date(&wallclock, expected.year, expected.month, expected.day),
+                convert_ymd_to_date(expected.year, expected.month, expected.day),
                 EconomyDate(date)
             );
         }
 
         // Without wallclock units the economy date is the calendar's: day 30 is January 31.
-        let calendar = clock(calendar);
-        assert_eq!(
-            convert_date_to_ymd(&calendar, EconomyDate(30)),
-            ymd(0, 0, 31)
-        );
-        assert_eq!(
-            convert_ymd_to_date(&calendar, EconomyYear(0), 0, 31),
-            EconomyDate(30)
-        );
+        set_units(TimekeepingUnits::TKU_CALENDAR);
+        assert_eq!(convert_date_to_ymd(EconomyDate(30)), ymd(0, 0, 31));
+        assert_eq!(convert_ymd_to_date(EconomyYear(0), 0, 31), EconomyDate(30));
     }
 
     extern "C" fn unused_not_reached(_: *const u8, _: usize, _: u32) {
@@ -339,14 +310,14 @@ mod tests {
     #[test]
     fn set_date_asserts_its_fraction_only_where_the_build_asserts() {
         crate::services_assert::isolate_test!(isolate_test_record);
-        let calendar = clock(calendar);
+        set_units(TimekeepingUnits::TKU_CALENDAR);
         for asserting in [false, true] {
             crate::services_assert::bind_test_table(unused_not_reached, asserting);
             crate::services_assert::clear_failures();
             let fract = DateFract::try_from(DAY_TICKS).unwrap();
             // A fraction left by the other policy's call cannot stand in for this one's store.
             common::set_economy_date_fract(0);
-            set_date(&calendar, EconomyDate(3), fract);
+            set_date(EconomyDate(3), fract);
             assert_eq!(common::economy_date_fract(), fract);
             let failures = crate::services_assert::failures();
             assert_eq!(failures.len(), usize::from(asserting), "{failures:?}");

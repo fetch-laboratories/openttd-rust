@@ -69,14 +69,11 @@ fn the_built_trigger_reaches_the_airport_through_the_parent_scope() {
         let owner = CompanyID::from_base(0);
         world.make_airport(tile, owner, id, GFX.base(), WaterClass::Invalid);
     });
-    let settings = leak(crate::settings_type::SettingAddresses {
-        landscape: leak(0_u8),
-        ..crate::settings_type::SettingAddresses::NULL
-    });
-    let (_tables, shared) = Tables::install(&crate::services::Services {
-        settings,
-        ..*map.shared()
-    });
+    settings_game()
+        .game_creation
+        .landscape
+        .set(crate::landscape_type::LandscapeType::from_underlying(0_u8));
+    let (_tables, shared) = Tables::install(&crate::services::Services { ..*map.shared() });
     let _specs = Specs::install();
     let services = leak(Services::with_shared(shared));
     use_airports(services);

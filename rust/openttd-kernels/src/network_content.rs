@@ -9,11 +9,14 @@
 //! the `ContentInfo` base records the native owner allocates and deletes through leaves.
 #![allow(unsafe_code)]
 
+use crate::base_media_base::BaseSetKind;
+use crate::base_media_func::has_set;
 use crate::company_type::CompanyID;
 use crate::consumer::{self, SeparatorUsage};
 use crate::container_func::include;
 use crate::debug::{Bytes, debug};
 use crate::error::{WarningLevel, show_error_message};
+use crate::fios::has_scenario;
 use crate::game_state::GameState;
 use crate::network_config::{
     NETWORK_CONTENT_DESC_LENGTH, NETWORK_CONTENT_FILENAME_LENGTH, NETWORK_CONTENT_NAME_LENGTH,
@@ -21,7 +24,10 @@ use crate::network_config::{
     TCP_MTU,
 };
 use crate::network_tcp::{self as tcp, NetworkTCPSocketHandler, Packet};
+use crate::newgrf_config::{FindGRFConfigMode, find_grf_config};
 use crate::packet::{self, State as PacketState};
+use crate::script_info::ScriptInfoKind;
+use crate::script_scanner::has_script;
 use crate::services::ByteSpan;
 use crate::services_assert::{native_assert, native_check};
 use crate::string_services::append;
@@ -46,84 +52,134 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub struct ContentCallback {
     _private: [u8; 0],
 }
-pub struct ContentVector {
-    _private: [u8; 0],
-}
-pub struct ConstContentVector {
-    _private: [u8; 0],
-}
-
-/// A native `HasContentProc`: check whether we (in)directly have this content, matching on
-/// the unique ID and possibly the MD5 checksum. Rust tests it for null and calls it through
-/// `has_content_proc`.
-#[repr(C)]
-pub struct HasContentProc {
-    _private: [u8; 0],
-}
-
-/// A native `std::vector<ContentID>` viewed for the producing call.
-#[repr(C)]
+/// `HasContentProc`: the check whether we (in)directly have the content of one type, matching on
+/// the unique ID and possibly the MD5 checksum.
 #[derive(Clone, Copy)]
-pub struct IdSpan {
-    pub data: *const u32,
-    pub size: usize,
+enum HasContent {
+    /// `BaseGraphics::HasSet`, `BaseMusic::HasSet` or `BaseSounds::HasSet`.
+    BaseSet(BaseSetKind),
+    /// `HasGRFConfig`.
+    NewGRF,
+    /// `AI::HasAI`, `AI::HasAILibrary`, `Game::HasGame` or `Game::HasGameLibrary`.
+    Script(ScriptInfoKind),
+    /// `HasScenario`, also for heightmaps.
+    Scenario,
 }
 
-#[repr(C)]
-pub struct Services {
-    pub callback_complete: extern "C" fn(*mut ContentCallback, u32),
-    pub callback_connect: extern "C" fn(*mut ContentCallback, bool),
-    pub callback_disconnect: extern "C" fn(*mut ContentCallback),
-    pub callback_progress: extern "C" fn(*mut ContentCallback, *const ContentInfo, i32),
-    pub callback_receive: extern "C" fn(*mut ContentCallback, *const ContentInfo),
-    /// `_network_content_client`.
-    pub client: *mut NetworkTCPSocketHandler,
-    /// `CloseSocket`.
-    pub close_socket: extern "C" fn(),
-    /// `TCPConnecter::Create<NetworkContentConnecter>` for the configured server.
-    pub connect: extern "C" fn(),
-    /// `_openttd_content_version`.
-    pub content_version: extern "C" fn() -> ByteSpan,
-    pub dependencies: extern "C" fn(*const ContentInfo) -> IdSpan,
-    pub dependency_push: extern "C" fn(*mut ContentInfo, u32),
-    pub description: extern "C" fn(*mut ContentInfo) -> *mut c_void,
-    /// `GunzipFile`, then remove the archive, scan the tar and extract music.
-    pub extract: extern "C" fn(*const ContentInfo) -> bool,
-    pub file_close: extern "C" fn(),
-    /// Open the compressed download file for writing.
-    pub file_create: extern "C" fn(*const ContentInfo) -> bool,
-    pub file_open: extern "C" fn() -> bool,
-    /// `fwrite` to the current file.
-    pub file_write: extern "C" fn(*const u8, usize) -> usize,
-    pub filename: extern "C" fn(*mut ContentInfo) -> *mut c_void,
-    /// `GetHasContentProcforContentType(type)`: the has-content check function for the given
-    /// content type, or null.
-    pub get_has_content_proc_for_content_type: extern "C" fn(u8) -> *mut HasContentProc,
-    /// `proc(ci, md5sum)`: whether the content is known.
-    pub has_content_proc: extern "C" fn(*mut HasContentProc, *const ContentInfo, bool) -> bool,
-    /// `NetworkHTTPSocketHandler::Connect` for a file URL.
-    pub http_get: extern "C" fn(ByteSpan),
-    /// `NetworkHTTPSocketHandler::Connect` to the mirror with a request body.
-    pub http_mirror: extern "C" fn(ByteSpan),
-    pub info_assign: extern "C" fn(*mut ContentInfo, *const ContentInfo),
-    pub info_delete: extern "C" fn(*mut ContentInfo),
-    pub info_new: extern "C" fn() -> *mut ContentInfo,
-    pub list_get: extern "C" fn(*mut ContentVector, usize) -> *mut ContentInfo,
-    pub list_release: extern "C" fn(*mut ContentVector, usize) -> *mut ContentInfo,
-    pub list_size: extern "C" fn(*const ContentVector) -> usize,
-    pub name: extern "C" fn(*mut ContentInfo) -> *mut c_void,
-    /// `_request_queue_timeout.Reset()`.
-    pub queue_reset: extern "C" fn(),
-    pub string_assign: extern "C" fn(*mut c_void, *const c_void),
-    pub string_empty: extern "C" fn(*const c_void) -> bool,
-    /// Append an empty tag and return it.
-    pub tag: extern "C" fn(*mut ContentInfo) -> *mut c_void,
-    pub tcp: &'static tcp::Services,
-    /// `NetworkTCPSocketHandler::CloseConnection`.
-    pub tcp_close: extern "C" fn(),
-    pub tree_push: extern "C" fn(*mut ConstContentVector, *const ContentInfo),
-    pub url: extern "C" fn(*mut ContentInfo) -> *mut c_void,
-    pub version: extern "C" fn(*mut ContentInfo) -> *mut c_void,
+impl HasContent {
+    /// `GetHasContentProcforContentType`: get the has-content check function for the given content
+    /// type.
+    fn for_content_type(r#type: ContentType) -> Option<Self> {
+        Some(match r#type {
+            ContentType::CONTENT_TYPE_BASE_GRAPHICS => Self::BaseSet(BaseSetKind::GRAPHICS),
+            ContentType::CONTENT_TYPE_BASE_MUSIC => Self::BaseSet(BaseSetKind::MUSIC),
+            ContentType::CONTENT_TYPE_BASE_SOUNDS => Self::BaseSet(BaseSetKind::SOUNDS),
+            ContentType::CONTENT_TYPE_NEWGRF => Self::NewGRF,
+            ContentType::CONTENT_TYPE_AI => Self::Script(ScriptInfoKind::AI_INFO),
+            ContentType::CONTENT_TYPE_AI_LIBRARY => Self::Script(ScriptInfoKind::AI_LIBRARY),
+            ContentType::CONTENT_TYPE_GAME => Self::Script(ScriptInfoKind::GAME_INFO),
+            ContentType::CONTENT_TYPE_GAME_LIBRARY => Self::Script(ScriptInfoKind::GAME_LIBRARY),
+            ContentType::CONTENT_TYPE_SCENARIO | ContentType::CONTENT_TYPE_HEIGHTMAP => {
+                Self::Scenario
+            }
+            _ => return None,
+        })
+    }
+
+    /// Call the check function.
+    fn has_content(self, ci: &ContentInfo, md5sum: bool) -> bool {
+        match self {
+            Self::BaseSet(kind) => has_set(kind, ci, md5sum),
+            Self::NewGRF => {
+                let (mode, md5sum) = if md5sum {
+                    (FindGRFConfigMode::FGCM_EXACT, Some(&ci.md5sum))
+                } else {
+                    (FindGRFConfigMode::FGCM_ANY, None)
+                };
+                !find_grf_config(ci.unique_id.swap_bytes(), mode, md5sum, 0).is_null()
+            }
+            Self::Script(kind) => has_script(kind, ci, md5sum),
+            Self::Scenario => has_scenario(ci, md5sum),
+        }
+    }
+}
+
+crate::abi::shared_records! {
+    fn abi_record;
+    /// A native `std::vector<ContentID>` viewed for the producing call.
+    #[derive(Clone, Copy)]
+    "OpenTTDContentIdSpan" ["content_ids"] => pub struct IdSpan {
+        pub data: *const u32,
+        pub size: usize,
+    }
+}
+
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The socket shell, the records' text and lists, files, HTTP transfers and timers, which are
+    /// native.
+    "OpenTTDContentServices" ["network_content"] => pub struct Services {
+        pub callback_complete: extern "C" fn(*mut ContentCallback, u32),
+        pub callback_connect: extern "C" fn(*mut ContentCallback, bool),
+        pub callback_disconnect: extern "C" fn(*mut ContentCallback),
+        pub callback_progress: extern "C" fn(*mut ContentCallback, *const ContentInfo, i32),
+        pub callback_receive: extern "C" fn(*mut ContentCallback, *const ContentInfo),
+        /// `_network_content_client`.
+        pub client: *mut NetworkTCPSocketHandler,
+        /// `CloseSocket`.
+        pub close_socket: extern "C" fn(),
+        /// `TCPConnecter::Create<NetworkContentConnecter>` for the configured server.
+        pub connect: extern "C" fn(),
+        /// `_openttd_content_version`.
+        pub content_version: extern "C" fn() -> ByteSpan,
+        pub dependencies: extern "C" fn(*const ContentInfo) -> IdSpan,
+        pub dependency_push: extern "C" fn(*mut ContentInfo, u32),
+        pub description: extern "C" fn(*mut ContentInfo) -> *mut c_void,
+        /// `GunzipFile`, then remove the archive, scan the tar and extract music.
+        pub extract: extern "C" fn(*const ContentInfo) -> u8,
+        pub file_close: extern "C" fn(),
+        /// Open the compressed download file for writing.
+        pub file_create: extern "C" fn(*const ContentInfo) -> u8,
+        pub file_open: extern "C" fn() -> u8,
+        /// `fwrite` to the current file.
+        pub file_write: extern "C" fn(*const u8, usize) -> usize,
+        pub filename: extern "C" fn(*mut ContentInfo) -> *mut c_void,
+        /// `NetworkHTTPSocketHandler::Connect` for a file URL.
+        pub http_get: extern "C" fn(ByteSpan),
+        /// `NetworkHTTPSocketHandler::Connect` to the mirror with a request body.
+        pub http_mirror: extern "C" fn(ByteSpan),
+        pub info_assign: extern "C" fn(*mut ContentInfo, *const ContentInfo),
+        pub info_delete: extern "C" fn(*mut ContentInfo),
+        pub info_new: extern "C" fn() -> *mut ContentInfo,
+        /// The record at an index of a `ContentVector`.
+        pub list_get: extern "C" fn(*mut c_void, usize) -> *mut ContentInfo,
+        /// The record at an index of a `ContentVector`, which gives it up.
+        pub list_release: extern "C" fn(*mut c_void, usize) -> *mut ContentInfo,
+        /// The size of a `ContentVector`.
+        pub list_size: extern "C" fn(*const c_void) -> usize,
+        pub name: extern "C" fn(*mut ContentInfo) -> *mut c_void,
+        /// `_request_queue_timeout.Reset()`.
+        pub queue_reset: extern "C" fn(),
+        pub string_assign: extern "C" fn(*mut c_void, *const c_void),
+        pub string_empty: extern "C" fn(*const c_void) -> u8,
+        /// Append an empty tag and return it.
+        pub tag: extern "C" fn(*mut ContentInfo) -> *mut c_void,
+        /// Only [`Services::tcp`] dereferences it.
+        pub tcp: *const tcp::Services,
+        /// `NetworkTCPSocketHandler::CloseConnection`.
+        pub tcp_close: extern "C" fn(),
+        /// Append a record to a `ConstContentVector`.
+        pub tree_push: extern "C" fn(*mut c_void, *const ContentInfo),
+        pub url: extern "C" fn(*mut ContentInfo) -> *mut c_void,
+        pub version: extern "C" fn(*mut ContentInfo) -> *mut c_void,
+    }
+}
+impl Services {
+    /// The TCP layer's table.
+    fn tcp(&self) -> &'static tcp::Services {
+        // SAFETY: C++ fills the field with the process-lifetime table.
+        unsafe { &*self.tcp }
+    }
 }
 
 /// `ClientNetworkContentSocketHandler::IDLE_TIMEOUT`.
@@ -184,7 +240,7 @@ fn info_mut<'a>(ci: *mut ContentInfo) -> &'a mut ContentInfo {
 }
 
 fn socket(s: &Services) -> *mut packet::NetworkSocketHandler {
-    (s.tcp.base_socket)(s.client)
+    (s.tcp().base_socket)(s.client)
 }
 
 impl Client {
@@ -233,11 +289,11 @@ fn on_download_complete(s: &Services, cid: ContentID) {
 }
 
 fn new_packet(s: &Services, kind: PacketContentType, limit: usize) -> PacketState {
-    unsafe { packet::new_outgoing(socket(s), s.tcp.packet, kind.to_underlying(), limit) }
+    unsafe { packet::new_outgoing(socket(s), s.tcp().packet, kind.to_underlying(), limit) }
 }
 fn send_packet(s: &Services, mut p: PacketState) {
-    unsafe { packet::prepare_to_send(&raw mut p, s.tcp.packet) };
-    (s.tcp.packet_enqueue)(s.client, &raw mut p);
+    unsafe { packet::prepare_to_send(&raw mut p, s.tcp().packet) };
+    (s.tcp().packet_enqueue)(s.client, &raw mut p);
 }
 
 fn recv_string(
@@ -251,7 +307,7 @@ fn recv_string(
         packet::recv_string_into(
             packet::ReceiveContext {
                 state: p,
-                services: s.tcp.packet,
+                services: s.tcp().packet,
             },
             length,
             settings,
@@ -263,7 +319,7 @@ fn recv_string(
 }
 
 fn connect(s: &Services) {
-    if (s.tcp.valid)(s.client) || with(|c| c.is_connecting) {
+    if (s.tcp().valid)(s.client) || with(|c| c.is_connecting) {
         return;
     }
     CANCELLED.store(false, Ordering::Relaxed);
@@ -273,7 +329,7 @@ fn connect(s: &Services) {
 
 fn close_connection(s: &Services) {
     (s.tcp_close)();
-    if !(s.tcp.valid)(s.client) {
+    if !(s.tcp().valid)(s.client) {
         return;
     }
     (s.close_socket)();
@@ -281,8 +337,8 @@ fn close_connection(s: &Services) {
 }
 
 fn handle_packet(s: &Services, p: *mut PacketState) -> bool {
-    let kind = PacketContentType::from_underlying(unsafe { packet::recv_uint8(p, s.tcp.packet) });
-    let quit = unsafe { (s.tcp.packet.has_quit)(socket(s)) };
+    let kind = PacketContentType::from_underlying(unsafe { packet::recv_uint8(p, s.tcp().packet) });
+    let quit = unsafe { (s.tcp().packet.has_quit)(socket(s)) };
     match if quit {
         PacketContentType::PACKET_CONTENT_END
     } else {
@@ -323,7 +379,7 @@ fn handle_packet(s: &Services, p: *mut PacketState) -> bool {
 fn receive_packet(s: &Services) -> *mut Packet {
     match unsafe {
         tcp::receive_packet(tcp::Context {
-            services: s.tcp,
+            services: s.tcp(),
             socket: s.client,
         })
     } {
@@ -333,8 +389,8 @@ fn receive_packet(s: &Services) -> *mut Packet {
             std::ptr::null_mut()
         }
         tcp::Receive::Ready => {
-            let p = (s.tcp.receive_packet)(s.client);
-            if !unsafe { packet::prepare_to_read(p, s.tcp.packet) } {
+            let p = (s.tcp().receive_packet)(s.client);
+            if !unsafe { packet::prepare_to_read(p, s.tcp().packet) } {
                 debug!(
                     net,
                     0, "Invalid packet received (too small / decryption error)"
@@ -342,7 +398,7 @@ fn receive_packet(s: &Services) -> *mut Packet {
                 close_connection(s);
                 return std::ptr::null_mut();
             }
-            (s.tcp.receive_take)(s.client)
+            (s.tcp().receive_take)(s.client)
         }
     }
 }
@@ -365,8 +421,8 @@ fn receive_packets(s: &Services) -> bool {
         if p.is_null() {
             break;
         }
-        let cont = handle_packet(s, (s.tcp.packet_record)(p));
-        tcp::destroy_packet(s.tcp, p);
+        let cont = handle_packet(s, (s.tcp().packet_record)(p));
+        tcp::destroy_packet(s.tcp(), p);
         if !cont {
             return true;
         }
@@ -375,7 +431,7 @@ fn receive_packets(s: &Services) -> bool {
 }
 
 fn receive_server_info(s: &Services, p: *mut PacketState) -> bool {
-    let packets = s.tcp.packet;
+    let packets = s.tcp().packet;
     let ci = (s.info_new)();
     unsafe {
         info_mut(ci).r#type = packet::recv_uint8(p, packets);
@@ -418,16 +474,18 @@ fn receive_server_info(s: &Services, p: *mut PacketState) -> bool {
         return false;
     }
 
-    let proc = (s.get_has_content_proc_for_content_type)(info(ci).r#type().to_underlying());
-    if proc.is_null() {
-        info_mut(ci).set_state(ContentInfoState::Unselected);
-    } else if (s.has_content_proc)(proc, ci, true) {
-        info_mut(ci).set_state(ContentInfoState::AlreadyHere);
+    let proc = HasContent::for_content_type(info(ci).r#type());
+    if let Some(proc) = proc {
+        if proc.has_content(info(ci), true) {
+            info_mut(ci).set_state(ContentInfoState::AlreadyHere);
+        } else {
+            info_mut(ci).set_state(ContentInfoState::Unselected);
+            if proc.has_content(info(ci), false) {
+                info_mut(ci).upgrade = true;
+            }
+        }
     } else {
         info_mut(ci).set_state(ContentInfoState::Unselected);
-        if (s.has_content_proc)(proc, ci, false) {
-            info_mut(ci).upgrade = true;
-        }
     }
 
     // Something we do not have with file size 0 does not exist in the system.
@@ -446,7 +504,7 @@ fn receive_server_info(s: &Services, p: *mut PacketState) -> bool {
     });
     if let Some(ici) = stub {
         // Preserve the name if possible.
-        if (s.string_empty)((s.name)(ci)) {
+        if (s.string_empty)((s.name)(ci)) != 0 {
             (s.string_assign)((s.name)(ci), (s.name)(ici));
         }
         if info(ici).is_selected() {
@@ -533,7 +591,7 @@ fn request_content_list_ids(s: &Services, content_ids: &[ContentID]) {
     }
 }
 
-fn request_content_list_vector(s: &Services, cv: *mut ContentVector, send_md5sum: bool) {
+fn request_content_list_vector(s: &Services, cv: *mut c_void, send_md5sum: bool) {
     if cv.is_null() {
         return;
     }
@@ -661,12 +719,12 @@ fn replace_cur_info(s: &Services) -> *mut ContentInfo {
 }
 
 fn receive_server_content(s: &Services, p: *mut PacketState) -> bool {
-    if (s.file_open)() {
+    if (s.file_open)() != 0 {
         return receive_content_data(s, p);
     }
     {
         // Without an open file this is the first packet, with metadata.
-        let packets = s.tcp.packet;
+        let packets = s.tcp().packet;
         let ci = replace_cur_info(s);
         unsafe {
             info_mut(ci).r#type = packet::recv_uint8(p, packets);
@@ -759,7 +817,7 @@ fn before_download(s: &Services) -> bool {
     }
 
     // A nonzero file size means a download.
-    if info(ci).filesize != 0 && !(s.file_create)(ci) {
+    if info(ci).filesize != 0 && (s.file_create)(ci) == 0 {
         show_not_writable();
         return false;
     }
@@ -771,7 +829,7 @@ fn after_download(s: &Services) {
     (s.file_close)();
 
     let ci = with(|c| c.cur_info);
-    if (s.extract)(ci) {
+    if (s.extract)(ci) != 0 {
         on_download_complete(s, info(ci).id());
     } else {
         show_error_message(
@@ -793,7 +851,7 @@ fn on_failure(s: &Services) {
         c.http_response_index = -2;
     });
 
-    if (s.file_open)() {
+    if (s.file_open)() != 0 {
         let ci = with(|c| c.cur_info);
         on_download_progress(s, ci, -1);
         (s.file_close)();
@@ -845,7 +903,7 @@ fn on_receive_data(s: &Services, data: &[u8], has_data: bool) {
         return;
     }
 
-    if (s.file_open)() {
+    if (s.file_open)() != 0 {
         /* We've finished downloading a file. */
         after_download(s);
     }
@@ -1037,7 +1095,7 @@ fn request_queued_content_info(s: &Services) {
     }
 
     // Wait until data briefly stops arriving before making the request.
-    if (s.tcp.now)() <= with(|c| c.last_activity).wrapping_add(CONTENT_QUEUE_TIMEOUT) {
+    if (s.tcp().now)() <= with(|c| c.last_activity).wrapping_add(CONTENT_QUEUE_TIMEOUT) {
         (s.queue_reset)();
         return;
     }
@@ -1224,7 +1282,7 @@ fn check_dependency_state(s: &Services, ci: *mut ContentInfo) {
 
 /// Construction of `_network_content_client`.
 fn init(s: &Services) {
-    let now = (s.tcp.now)();
+    let now = (s.tcp().now)();
     with(|c| c.last_activity = now);
 }
 
@@ -1241,7 +1299,7 @@ pub extern "C" fn openttd_rust_content_connect(s: &Services) {
 /// `NetworkContentConnecter`; on success the native socket is already open.
 fn connected(s: &Services, success: bool) {
     if success {
-        let now = (s.tcp.now)();
+        let now = (s.tcp().now)();
         with(|c| c.last_activity = now);
     }
     with(|c| c.is_connecting = false);
@@ -1269,26 +1327,26 @@ pub extern "C" fn openttd_rust_content_cancel(s: &Services) {
 }
 
 fn send_receive(s: &Services) {
-    if !(s.tcp.valid)(s.client) || with(|c| c.is_connecting) {
+    if !(s.tcp().valid)(s.client) || with(|c| c.is_connecting) {
         return;
     }
 
     // Close the connection after inactivity; HTTP downloads can still be pending.
-    if (s.tcp.now)() > with(|c| c.last_activity).wrapping_add(IDLE_TIMEOUT) {
+    if (s.tcp().now)() > with(|c| c.last_activity).wrapping_add(IDLE_TIMEOUT) {
         close_connection(s);
         return;
     }
 
     // Activity counts once a packet arrives, not on every attempt.
-    if (s.tcp.can_send_receive)(s.client) && receive_packets(s) {
-        let now = (s.tcp.now)();
+    if (s.tcp().can_send_receive)(s.client) && receive_packets(s) {
+        let now = (s.tcp().now)();
         with(|c| c.last_activity = now);
     }
 
     if unsafe {
         tcp::send_packets(
             tcp::Context {
-                services: s.tcp,
+                services: s.tcp(),
                 socket: s.client,
             },
             false,
@@ -1328,7 +1386,7 @@ pub unsafe extern "C" fn openttd_rust_content_request_ids(
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_content_request_vector(
     s: &Services,
-    cv: *mut ContentVector,
+    cv: *mut c_void,
     send_md5sum: bool,
 ) {
     request_content_list_vector(s, cv, send_md5sum);
@@ -1399,7 +1457,7 @@ pub extern "C" fn openttd_rust_content_toggle(s: &Services, ci: *const ContentIn
 }
 
 /// `ReverseLookupTreeDependency` into a native vector; its only caller passes it empty.
-fn tree_dependency(s: &Services, tree: *mut ConstContentVector, child: *const ContentInfo) {
+fn tree_dependency(s: &Services, tree: *mut c_void, child: *const ContentInfo) {
     for ci in reverse_lookup_tree_dependency(child.cast_mut()) {
         (s.tree_push)(tree, ci);
     }
@@ -1408,7 +1466,7 @@ fn tree_dependency(s: &Services, tree: *mut ConstContentVector, child: *const Co
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_content_tree(
     s: &Services,
-    tree: *mut ConstContentVector,
+    tree: *mut c_void,
     child: *const ContentInfo,
 ) {
     tree_dependency(s, tree, child);
@@ -1500,20 +1558,6 @@ fn is_cancelled() -> bool {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_content_http_cancelled() -> u8 {
     u8::from(is_cancelled())
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDContentServices" ["probe"] => Services {
-        callback_complete, callback_connect, callback_disconnect, callback_progress,
-        callback_receive, client, close_socket, connect, content_version, dependencies,
-        dependency_push, description, extract, file_close,
-        file_create, file_open, file_write, filename, get_has_content_proc_for_content_type,
-        has_content_proc, http_get, http_mirror,
-        info_assign, info_delete, info_new, list_get, list_release, list_size, name,
-        queue_reset, string_assign,
-        string_empty, tag, tcp, tcp_close, tree_push, url, version,
-    };
 }
 
 #[cfg(test)]

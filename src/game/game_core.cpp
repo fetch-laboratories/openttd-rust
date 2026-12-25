@@ -100,22 +100,6 @@
 	openttd_rust_game_reset_instance();
 }
 
-/**
- * Check whether we have an Game (library) with the exact characteristics as ci.
- * @param ci the characteristics to search on (shortname and md5sum)
- * @param md5sum whether to check the MD5 checksum
- * @return true iff we have an Game (library) matching.
- */
-/* static */ bool Game::HasGame(const ContentInfo &ci, bool md5sum)
-{
-	return Game::GetScannerInfo()->HasScript(ci, md5sum);
-}
-
-/* static */ bool Game::HasGameLibrary(const ContentInfo &ci, bool md5sum)
-{
-	return Game::GetScannerLibrary()->HasScript(ci, md5sum);
-}
-
 /* static */ GameScannerInfo *Game::GetScannerInfo()
 {
 	return static_cast<GameScannerInfo *>(RustGameCore().scanner_info);

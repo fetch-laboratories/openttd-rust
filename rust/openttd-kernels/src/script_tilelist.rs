@@ -23,6 +23,7 @@ use crate::map_func::{Map, World};
 use crate::script_host::{self, Services};
 use crate::script_list::List;
 use crate::script_station::{StationType, get_valid_station};
+use crate::settings_type::settings_game;
 use crate::station::{Ctx, acceptance_around_tiles};
 use crate::station_type::{CA_UNMODIFIED, StationID, StationType as GameStationType};
 use crate::tile_type::{TileIndex, TileType};
@@ -133,7 +134,6 @@ fn fill_industry_catchment(
 )]
 fn for_each_industry_catchment_tile(
     w: &World<'_>,
-    c: &Ctx<'_>,
     industry_id: IndustryID,
     mut radius: i64,
     has_cargo: impl FnOnce(*mut Industry) -> bool,
@@ -148,7 +148,9 @@ fn for_each_industry_catchment_tile(
     }
 
     // Check if this industry is only served by its neutral station
-    if !industry::neutral_station(i).is_null() && !w.shared.settings().station_serve_neutral() {
+    if !industry::neutral_station(i).is_null()
+        && !settings_game().station.serve_neutral_industries.get()
+    {
         return;
     }
 
@@ -156,7 +158,7 @@ fn for_each_industry_catchment_tile(
         return;
     }
 
-    if !c.s.settings().modified_catchment() {
+    if !settings_game().station.modified_catchment.get() {
         radius = i64::from(CA_UNMODIFIED);
     }
 
@@ -193,7 +195,6 @@ pub(crate) fn script_tile_list_industry_accepting(
     let c = Ctx::from_world(&w);
     for_each_industry_catchment_tile(
         &w,
-        &c,
         industry_id,
         radius,
         // Check if this industry accepts anything
@@ -236,7 +237,6 @@ pub(crate) fn script_tile_list_industry_producing(
     let w = script_host::world(s);
     for_each_industry_catchment_tile(
         &w,
-        &Ctx::from_world(&w),
         industry_id,
         radius,
         // Check if this industry produces anything

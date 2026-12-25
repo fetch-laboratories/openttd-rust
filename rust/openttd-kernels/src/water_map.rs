@@ -22,6 +22,7 @@ use crate::direction_func::xyns_to_diag_dir;
 use crate::direction_type::{Axis, DiagDirection};
 use crate::map_func::{TileTypeAccess, World};
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::tile_type::{TileIndex, TileType};
 
 /* Bit field layout of m5 for water tiles. */
@@ -442,7 +443,7 @@ impl World<'_> {
             Owner::OWNER_WATER,
             WaterClass::River,
             random_bits,
-            || self.shared.settings().freeform_edges(),
+            || settings_game().construction.freeform_edges.get(),
         );
     }
 

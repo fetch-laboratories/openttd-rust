@@ -30,7 +30,7 @@ use crate::saveload::oldloader::{
     ocl_var, read_uint16,
 };
 use crate::saveload::strings_sl::{copy_from_old_name, remap_old_string_id};
-use crate::settings_type::SettingAddresses;
+use crate::settings_type::{GameSettings, old_diff_level, old_units, settings_game};
 use crate::signs_base::{SIGN_POOL, Sign, SignRef};
 use crate::signs_type::SignID;
 use crate::strings_type::StringID;
@@ -106,32 +106,39 @@ fn load_old_sign(ls: State, num: i32) -> Result<bool, Threw> {
 /// `LoadOldGameDifficulty`, over `game_difficulty_chunk`.
 fn load_old_game_difficulty(ls: State, _: i32) -> Result<bool, Threw> {
     const SETTING: OldChunkType = OldChunkType::OC_FILE_U16.or(OldChunkType::OC_VAR_U8);
-    let settings = ls.shared().settings();
+    let settings = settings_game();
     let game_difficulty_chunk = [
-        ocl_var(SETTING, 1, settings.max_no_competitors.cast_mut()),
+        ocl_var(SETTING, 1, settings.difficulty.max_no_competitors.as_ptr()),
         ocl_null(2), // competitor_start_time
-        ocl_var(SETTING, 1, settings.number_towns.cast_mut()),
-        ocl_var(SETTING, 1, settings.industry_density.cast_mut()),
+        ocl_var(SETTING, 1, settings.difficulty.number_towns.as_ptr()),
+        ocl_var(
+            SETTING,
+            1,
+            settings.difficulty.industry_density.as_ptr().cast::<u8>(),
+        ),
         ocl_var(
             OldChunkType::OC_FILE_U16.or(OldChunkType::OC_VAR_U32),
             1,
-            settings.max_loan.cast_mut(),
+            settings.difficulty.max_loan.as_ptr(),
         ),
-        ocl_var(SETTING, 1, settings.initial_interest.cast_mut()),
-        ocl_var(SETTING, 1, settings.vehicle_costs.cast_mut()),
-        ocl_var(SETTING, 1, settings.competitor_speed.cast_mut()),
+        ocl_var(SETTING, 1, settings.difficulty.initial_interest.as_ptr()),
+        ocl_var(SETTING, 1, settings.difficulty.vehicle_costs.as_ptr()),
+        ocl_var(SETTING, 1, settings.difficulty.competitor_speed.as_ptr()),
         ocl_null(2), // competitor_intelligence
-        ocl_var(SETTING, 1, settings.vehicle_breakdowns.cast_mut()),
-        ocl_var(SETTING, 1, settings.subsidy_multiplier.cast_mut()),
-        ocl_var(SETTING, 1, settings.construction_cost.cast_mut()),
-        ocl_var(SETTING, 1, settings.terrain_type.cast_mut()),
-        ocl_var(SETTING, 1, settings.quantity_sea_lakes.cast_mut()),
-        ocl_var(SETTING, 1, settings.economy.cast_mut()),
-        ocl_var(SETTING, 1, settings.line_reverse_mode.cast_mut()),
-        ocl_var(SETTING, 1, settings.disasters.cast_mut()),
+        ocl_var(SETTING, 1, settings.difficulty.vehicle_breakdowns.as_ptr()),
+        ocl_var(SETTING, 1, settings.difficulty.subsidy_multiplier.as_ptr()),
+        ocl_var(SETTING, 1, settings.difficulty.construction_cost.as_ptr()),
+        ocl_var(SETTING, 1, settings.difficulty.terrain_type.as_ptr()),
+        ocl_var(SETTING, 1, settings.difficulty.quantity_sea_lakes.as_ptr()),
+        ocl_var(SETTING, 1, settings.difficulty.economy.as_ptr()),
+        ocl_var(SETTING, 1, settings.difficulty.line_reverse_mode.as_ptr()),
+        ocl_var(SETTING, 1, settings.difficulty.disasters.as_ptr()),
     ];
     let ret = load_chunk(ls, &game_difficulty_chunk)?;
-    settings.set_max_loan(settings.max_loan().wrapping_mul(1000));
+    settings
+        .difficulty
+        .max_loan
+        .set(settings.difficulty.max_loan.get().wrapping_mul(1000));
     Ok(ret)
 }
 
@@ -145,7 +152,7 @@ fn load_old_game_difficulty(ls: State, _: i32) -> Result<bool, Threw> {
     reason = "the original's table of 106 entries, one constructor each"
 )]
 fn load_main_chunk(ls: State) -> Result<bool, Threw> {
-    let settings = ls.shared().settings();
+    let settings = settings_game();
     let clock = clock_storage();
     let economy = economy();
     let scrollpos = saved_scrollpos();
@@ -273,8 +280,8 @@ fn load_main_chunk(ls: State) -> Result<bool, Threw> {
             ocl_cnull(OldChunkType::OC_TTD, 144), // AI cargo-stuff
             ocl_null(2),                          // Company indexes of companies, no longer in use
             ocl_null(1),                          // Station tick counter, no longer in use
-            ocl_var(OldChunkType::OC_UINT8, 1, settings.currency.cast_mut()),
-            ocl_var(OldChunkType::OC_UINT8, 1, settings.old_units.cast_mut()),
+            ocl_var(OldChunkType::OC_UINT8, 1, settings.locale.currency.as_ptr()),
+            ocl_var(OldChunkType::OC_UINT8, 1, old_units().as_ptr()),
             ocl_var(
                 OldChunkType::OC_FILE_U8.or(OldChunkType::OC_VAR_U32),
                 1,
@@ -290,19 +297,23 @@ fn load_main_chunk(ls: State) -> Result<bool, Threw> {
             ),
             ocl_var(OldChunkType::OC_UINT8, 1, &raw mut (*economy).interest_rate),
             ocl_null(1), // available airports
-            ocl_var(OldChunkType::OC_UINT8, 1, settings.road_side.cast_mut()),
-            ocl_var(OldChunkType::OC_UINT8, 1, settings.town_name.cast_mut()),
-            ocl_chunk(1, load_old_game_difficulty),
-            ocl_assert(OldChunkType::OC_TTD, 0x77130),
             ocl_var(
                 OldChunkType::OC_UINT8,
                 1,
-                settings.old_diff_level.cast_mut(),
+                settings.vehicle.road_side.as_ptr(),
             ),
+            ocl_var(
+                OldChunkType::OC_UINT8,
+                1,
+                settings.game_creation.town_name.as_ptr(),
+            ),
+            ocl_chunk(1, load_old_game_difficulty),
+            ocl_assert(OldChunkType::OC_TTD, 0x77130),
+            ocl_var(OldChunkType::OC_UINT8, 1, old_diff_level().as_ptr()),
             ocl_var(
                 OldChunkType::OC_TTD.or(OldChunkType::OC_UINT8),
                 1,
-                settings.landscape.cast_mut(),
+                settings.game_creation.landscape.as_ptr(),
             ),
             ocl_var(
                 OldChunkType::OC_TTD.or(OldChunkType::OC_UINT8),
@@ -313,7 +324,7 @@ fn load_main_chunk(ls: State) -> Result<bool, Threw> {
             ocl_var(
                 OldChunkType::OC_TTD.or(OldChunkType::OC_UINT8),
                 1,
-                settings.snow_line_height.cast_mut(),
+                settings.game_creation.snow_line_height.as_ptr(),
             ),
             ocl_cnull(OldChunkType::OC_TTD, 32), // new_industry_randtable, no longer used (because of new design)
             ocl_cnull(OldChunkType::OC_TTD, 36), // cargo-stuff
@@ -330,9 +341,12 @@ fn load_main_chunk(ls: State) -> Result<bool, Threw> {
 }
 
 /// `_settings_game.difficulty.town_council_tolerance = Clamp(_old_diff_level, 0, 2)`.
-fn convert_diff_level(settings: &SettingAddresses) {
+fn convert_diff_level(settings: &GameSettings) {
     /* We have a new difficulty setting */
-    settings.set_town_council_tolerance(clamp(settings.old_diff_level(), 0, 2));
+    settings
+        .difficulty
+        .town_council_tolerance
+        .set(clamp(old_diff_level().get(), 0, 2));
 }
 
 /// `LoadTTDMain`.
@@ -351,13 +365,16 @@ pub(in crate::saveload) fn load_ttd_main(ls: State) -> Result<bool, Threw> {
     fix_ttd_depots(ls);
 
     /* Fix some general stuff */
-    let settings = ls.shared().settings();
-    if settings.landscape().to_underlying() >= NUM_LANDSCAPE {
-        settings.set_landscape(LandscapeType::Temperate);
+    let settings = settings_game();
+    if settings.game_creation.landscape.get().to_underlying() >= NUM_LANDSCAPE {
+        settings
+            .game_creation
+            .landscape
+            .set(LandscapeType::Temperate);
     }
 
     /* Fix the game to be compatible with OpenTTD */
-    fix_old_towns(ls);
+    fix_old_towns();
     fix_old_vehicles(ls);
 
     convert_diff_level(settings);
@@ -383,12 +400,21 @@ pub(in crate::saveload) fn load_tto_main(ls: State) -> Result<bool, Threw> {
     }
     debug!(oldloader, 3, "Done, converting game data...");
 
-    let settings = ls.shared().settings();
-    if settings.town_name() != 0 {
-        settings.set_town_name(settings.town_name().wrapping_add(1));
+    let settings = settings_game();
+    if settings.game_creation.town_name.get() != 0 {
+        settings.game_creation.town_name.set(
+            settings_game()
+                .game_creation
+                .town_name
+                .get()
+                .wrapping_add(1),
+        );
     }
 
-    settings.set_landscape(LandscapeType::Temperate);
+    settings
+        .game_creation
+        .landscape
+        .set(LandscapeType::Temperate);
     // SAFETY: The process-wide counter, serialized by the game-state mutex.
     unsafe { trees_tick_ctr_storage().write(0xFF) };
 
@@ -398,7 +424,7 @@ pub(in crate::saveload) fn load_tto_main(ls: State) -> Result<bool, Threw> {
         return Ok(false);
     }
 
-    fix_old_towns(ls);
+    fix_old_towns();
     fix_old_vehicles(ls);
     fix_tto_companies(ls);
 

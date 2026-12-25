@@ -8,19 +8,18 @@
 //! Everything to query and manipulate game settings (`script_gamesettings.cpp`): the disabled
 //! vehicle types.
 
-use crate::script_host;
 use crate::script_vehicle::VehicleType;
-use crate::services::Services;
+use crate::settings_type::settings_game;
 
 /// `ScriptGameSettings::IsDisabledVehicleType`: checks whether the given vehicle-type is
 /// disabled for companies.
-pub(crate) fn is_disabled_vehicle_type(shared: &Services, vehicle_type: VehicleType) -> bool {
-    let settings = shared.settings();
+pub(crate) fn is_disabled_vehicle_type(vehicle_type: VehicleType) -> bool {
+    let settings = settings_game();
     match vehicle_type {
-        VehicleType::VT_RAIL => settings.ai_disable_veh_train(),
-        VehicleType::VT_ROAD => settings.ai_disable_veh_roadveh(),
-        VehicleType::VT_WATER => settings.ai_disable_veh_ship(),
-        VehicleType::VT_AIR => settings.ai_disable_veh_aircraft(),
+        VehicleType::VT_RAIL => settings.ai.ai_disable_veh_train.get(),
+        VehicleType::VT_ROAD => settings.ai.ai_disable_veh_roadveh.get(),
+        VehicleType::VT_WATER => settings.ai.ai_disable_veh_ship.get(),
+        VehicleType::VT_AIR => settings.ai.ai_disable_veh_aircraft.get(),
         _ => true,
     }
 }
@@ -30,8 +29,7 @@ pub(crate) fn is_disabled_vehicle_type(shared: &Services, vehicle_type: VehicleT
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_game_settings_is_disabled_vehicle_type(
-    s: &script_host::Services,
     vehicle_type: VehicleType,
 ) -> u8 {
-    u8::from(is_disabled_vehicle_type(s.command.shared, vehicle_type))
+    u8::from(is_disabled_vehicle_type(vehicle_type))
 }

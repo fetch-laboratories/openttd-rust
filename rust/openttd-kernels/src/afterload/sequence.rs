@@ -64,7 +64,9 @@ use crate::script_instance::{Raised, ScriptUnwind, Unwound};
 use crate::services::Services as Shared;
 use crate::session::{self, pause_mode, set_pause_mode};
 use crate::settings_table::{CompanySettings, VehicleDefaults};
-use crate::settings_type::{SettingAddresses, TimekeepingUnits};
+use crate::settings_type::{
+    GameSettings, IndustryDensity, TimekeepingUnits, old_units, settings_game, settings_newgame,
+};
 use crate::station_base::Airport;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::{EncodedString, StringID};
@@ -88,6 +90,7 @@ use crate::town_type::{TownCargoGenMode, TownID, TownLayout};
 use crate::track_type::{Track, TrackBits};
 use crate::transport_type::TransportType;
 use crate::vehicle::VehicleServices;
+use crate::vehicle_type::AccelerationModel;
 use crate::window_func::{invalidate_window_classes_data, invalidate_window_data};
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::zoom_type::{ZOOM_BASE, ZOOM_BASE_SHIFT};
@@ -103,8 +106,6 @@ crate::abi::service_table! {
         pub delete_invalid_engine_news: extern "C" fn(),
         /// `InvalidateAllPickerWindows()`.
         pub invalidate_all_picker_windows: extern "C" fn(),
-        /// `&_settings_newgame.difficulty.competitors_interval`.
-        pub newgame_competitors_interval: *const u16,
         /// `&_old_vds`.
         pub old_vds: *const VehicleDefaults => "const VehicleDefaultSettings *",
         /// `RebuildViewportKdtree()`.
@@ -288,8 +289,11 @@ const CONVERT_CURRENCY: [u8; 23] = [
 ];
 
 /// `UpdateCurrencies`: since savegame version 4.2 the currencies are arranged differently.
-fn update_currencies(settings: &SettingAddresses) {
-    settings.set_currency(CONVERT_CURRENCY[usize::from(settings.currency())]);
+fn update_currencies(settings: &GameSettings) {
+    settings
+        .locale
+        .currency
+        .set(CONVERT_CURRENCY[usize::from(settings.locale.currency.get())]);
 }
 
 /// `UpdateRailType`.
@@ -368,7 +372,7 @@ fn initialize_windows_and_caches(a: &Services) {
     identify_storage_owners(s);
     vehicles::road_cargo_changed(a.vehicles());
 
-    recompute_prices(session.company());
+    recompute_prices();
 
     crate::fleet::update_after_load(session.company().identity.groups);
 
@@ -413,103 +417,107 @@ fn start_scripts(a: &Services, unwind: *mut ScriptUnwind) -> Unwound {
     clippy::cast_sign_loss,
     reason = "`*=` of SECONDS_PER_DAY converts back to the uint16_t settings"
 )]
-#[expect(
-    unsafe_code,
-    reason = "field-sized accesses of the link graph settings"
-)]
-fn force_old_behaviour(settings: &SettingAddresses) {
+fn force_old_behaviour(settings: &GameSettings) {
     if version_before_minor(SaveLoadVersion::SLV_4, 2) {
-        settings.set_modified_catchment(false);
+        settings.station.modified_catchment.set(false);
     }
     if version_before_minor(SaveLoadVersion::SLV_6, 1) {
-        settings.set_forbid_90_deg(false);
+        settings.pf.forbid_90_deg.set(false);
     }
     if version_before(SaveLoadVersion::SLV_21) {
-        settings.set_train_acceleration_model(0);
+        settings
+            .vehicle
+            .train_acceleration_model
+            .set(AccelerationModel::AM_ORIGINAL);
     }
     if version_before(SaveLoadVersion::SLV_90) {
-        settings.set_plane_speed(4);
+        settings.vehicle.plane_speed.set(4);
     }
     if version_before(SaveLoadVersion::SLV_95) {
-        settings.set_dynamic_engines(false);
+        settings.vehicle.dynamic_engines.set(false);
     }
     if version_before(SaveLoadVersion::SLV_96) {
-        settings.set_station_noise_level(false);
+        settings.economy.station_noise_level.set(false);
     }
     if version_before(SaveLoadVersion::SLV_133) {
-        settings.set_train_slope_steepness(3);
+        settings.vehicle.train_slope_steepness.set(3);
     }
     if version_before(SaveLoadVersion::SLV_134) {
-        settings.set_feeder_payment_share(75);
+        settings.economy.feeder_payment_share.set(75);
     }
     if version_before(SaveLoadVersion::SLV_138) {
-        settings.set_plane_crashes(2);
+        settings.vehicle.plane_crashes.set(2);
     }
     if version_before(SaveLoadVersion::SLV_139) {
-        settings.set_roadveh_acceleration_model(0);
-        settings.set_roadveh_slope_steepness(7);
+        settings
+            .vehicle
+            .roadveh_acceleration_model
+            .set(AccelerationModel::AM_ORIGINAL);
+        settings.vehicle.roadveh_slope_steepness.set(7);
     }
     if version_before(SaveLoadVersion::SLV_143) {
-        settings.set_allow_town_level_crossings(true);
+        settings.economy.allow_town_level_crossings.set(true);
     }
     if version_before(SaveLoadVersion::SLV_159) {
-        settings.set_max_train_length(50);
-        settings.set_max_bridge_length(64);
-        settings.set_max_tunnel_length(64);
+        settings.vehicle.max_train_length.set(50);
+        settings.construction.max_bridge_length.set(64);
+        settings.construction.max_tunnel_length.set(64);
     }
     if version_before(SaveLoadVersion::SLV_166) {
-        settings.set_infrastructure_maintenance(false);
+        settings.economy.infrastructure_maintenance.set(false);
     }
-    let linkgraph = settings.linkgraph.cast_mut();
+    let mut linkgraph = settings.linkgraph.get();
     if version_before(SaveLoadVersion::SLV_183) {
-        write_field!(linkgraph, distribution_pax, DistributionType::DT_MANUAL);
-        write_field!(linkgraph, distribution_mail, DistributionType::DT_MANUAL);
-        write_field!(
-            linkgraph,
-            distribution_armoured,
-            DistributionType::DT_MANUAL
-        );
-        write_field!(linkgraph, distribution_default, DistributionType::DT_MANUAL);
+        linkgraph.distribution_pax = DistributionType::DT_MANUAL;
+        linkgraph.distribution_mail = DistributionType::DT_MANUAL;
+        linkgraph.distribution_armoured = DistributionType::DT_MANUAL;
+        linkgraph.distribution_default = DistributionType::DT_MANUAL;
     }
 
     if version_before(SaveLoadVersion::SLV_ENDING_YEAR) {
-        settings.set_ending_year(CalendarTime::DEF_END_YEAR);
+        settings
+            .game_creation
+            .ending_year
+            .set(CalendarTime::DEF_END_YEAR);
     }
 
     /* Convert linkgraph update settings from days to seconds. */
     if version_before(SaveLoadVersion::SLV_LINKGRAPH_SECONDS) {
-        let interval = read_field!(linkgraph, recalc_interval);
-        write_field!(
-            linkgraph,
-            recalc_interval,
-            (i32::from(interval) * CalendarTime::SECONDS_PER_DAY) as u16
-        );
-        let time = read_field!(linkgraph, recalc_time);
-        write_field!(
-            linkgraph,
-            recalc_time,
-            (i32::from(time) * CalendarTime::SECONDS_PER_DAY) as u16
-        );
+        linkgraph.recalc_interval =
+            (i32::from(linkgraph.recalc_interval) * CalendarTime::SECONDS_PER_DAY) as u16;
+        linkgraph.recalc_time =
+            (i32::from(linkgraph.recalc_time) * CalendarTime::SECONDS_PER_DAY) as u16;
     }
+    settings.linkgraph.set(linkgraph);
 }
 
 /// The `industry_density` statement of `SLV_58` and `SLV_160`.
-fn bump_industry_density(settings: &SettingAddresses) {
-    if settings.industry_density() > 0 {
-        settings.set_industry_density(settings.industry_density().wrapping_add(1));
+fn bump_industry_density(settings: &GameSettings) {
+    let density = settings.difficulty.industry_density.get().to_underlying();
+    if density > 0 {
+        settings
+            .difficulty
+            .industry_density
+            .set(IndustryDensity::from_underlying(density.wrapping_add(1)));
     }
 }
 
 /// `SLV_113`: `allow_town_roads` is added, set it if `town_layout` wasn't `TL_NO_ROADS`.
-fn split_town_layout(settings: &SettingAddresses) {
-    let layout = settings.town_layout();
+fn split_town_layout(settings: &GameSettings) {
+    let layout = settings.economy.town_layout.get();
     if layout.to_underlying() == 0 {
         // was TL_NO_ROADS
-        settings.set_allow_town_roads(false);
-        settings.set_town_layout(TownLayout::TL_BETTER_ROADS);
+        settings.economy.allow_town_roads.set(false);
+        settings
+            .economy
+            .town_layout
+            .set(TownLayout::TL_BETTER_ROADS);
     } else {
-        settings.set_allow_town_roads(true);
-        settings.set_town_layout(TownLayout::from_underlying(layout.to_underlying() - 1));
+        settings.economy.allow_town_roads.set(true);
+        settings
+            .economy
+            .town_layout
+            .set(TownLayout::from_underlying(layout.to_underlying() - 1));
     }
 }
 
@@ -517,12 +525,12 @@ fn split_town_layout(settings: &SettingAddresses) {
 /// settings did not mean "disabled". As such everything before then did reverse. To simplify
 /// stuff we disable all turning around or we do not disable anything at all. So, if some
 /// reversing was disabled we will keep reversing disabled, otherwise it'll be turned on.
-fn convert_reverse_at_signals(settings: &SettingAddresses) {
-    settings.set_reverse_at_signals(
+fn convert_reverse_at_signals(settings: &GameSettings) {
+    settings.pf.reverse_at_signals.set(
         version_before(SaveLoadVersion::SLV_100)
-            || (settings.wait_oneway_signal() != 255
-                && settings.wait_twoway_signal() != 255
-                && settings.wait_for_pbs_path() != 255),
+            || (settings.pf.wait_oneway_signal.get() != 255
+                && settings.pf.wait_twoway_signal.get() != 255
+                && settings.pf.wait_for_pbs_path.get() != 255),
     );
 }
 
@@ -531,30 +539,37 @@ fn convert_reverse_at_signals(settings: &SettingAddresses) {
     clippy::cast_possible_truncation,
     reason = "`/=` of TILE_HEIGHT converts back to the uint8_t setting"
 )]
-fn convert_snow_line_height(settings: &SettingAddresses) {
+fn convert_snow_line_height(settings: &GameSettings) {
     /* This triggers only when old snow_lines were copied into the snow_line_height. */
     if version_before(SaveLoadVersion::SLV_164)
-        && u32::from(settings.snow_line_height()) >= MIN_SNOWLINE_HEIGHT * TILE_HEIGHT
+        && u32::from(settings.game_creation.snow_line_height.get())
+            >= MIN_SNOWLINE_HEIGHT * TILE_HEIGHT
     {
-        settings.set_snow_line_height((u32::from(settings.snow_line_height()) / TILE_HEIGHT) as u8);
+        settings
+            .game_creation
+            .snow_line_height
+            .set((u32::from(settings.game_creation.snow_line_height.get()) / TILE_HEIGHT) as u8);
     }
 }
 
 /// The unit settings; `old_units` is `_old_units`.
-fn convert_units(settings: &SettingAddresses, old_units: u8) {
+fn convert_units(settings: &GameSettings, old_units: u8) {
     if version_before(SaveLoadVersion::SLV_184) {
         /* The global units configuration is split up in multiple configurations. */
-        settings.set_units_velocity(clamp(old_units, 0, 2));
-        settings.set_units_power(clamp(old_units, 0, 2));
-        settings.set_units_weight(clamp(old_units, 1, 2));
-        settings.set_units_volume(clamp(old_units, 1, 2));
-        settings.set_units_force(2);
-        settings.set_units_height(clamp(old_units, 0, 2));
+        settings.locale.units_velocity.set(clamp(old_units, 0, 2));
+        settings.locale.units_power.set(clamp(old_units, 0, 2));
+        settings.locale.units_weight.set(clamp(old_units, 1, 2));
+        settings.locale.units_volume.set(clamp(old_units, 1, 2));
+        settings.locale.units_force.set(2);
+        settings.locale.units_height.set(clamp(old_units, 0, 2));
     }
 
     if version_before(SaveLoadVersion::SLV_VELOCITY_NAUTICAL) {
         /* Match nautical velocity with land velocity units. */
-        settings.set_units_velocity_nautical(settings.units_velocity());
+        settings
+            .locale
+            .units_velocity_nautical
+            .set(settings.locale.units_velocity.get());
     }
 }
 
@@ -622,9 +637,9 @@ fn convert_bridge_tile(s: &Shared, w: &World<'_>, t: TileIndex) {
         } else if !w.tile_flat(t) {
             w.make_shore(t);
         } else if w.owner(t) == Owner::OWNER_WATER {
-            w.make_sea(t, || s.settings().freeform_edges());
+            w.make_sea(t, || settings_game().construction.freeform_edges.get());
         } else {
-            make_canal(s, w, t);
+            make_canal(w, t);
         }
         w.set_bridge_middle(t, axis);
     } else {
@@ -642,9 +657,9 @@ fn convert_bridge_tile(s: &Shared, w: &World<'_>, t: TileIndex) {
     clippy::cast_possible_truncation,
     reason = "MakeCanal takes the uint32_t Random() as its uint8_t random_bits"
 )]
-fn make_canal(s: &Shared, w: &World<'_>, t: TileIndex) {
+fn make_canal(w: &World<'_>, t: TileIndex) {
     w.make_canal(t, w.owner(t), random_func::random() as u8, || {
-        s.settings().freeform_edges()
+        settings_game().construction.freeform_edges.get()
     });
 }
 
@@ -673,7 +688,7 @@ fn convert_map_rail_types(s: &Shared, min_rail: RailType) {
     clippy::cast_sign_loss,
     reason = "the int64_t quotient is stored into the uint64_t aimed_inflation"
 )]
-fn recompute_inflation(settings: &SettingAddresses) {
+fn recompute_inflation(settings: &GameSettings) {
     /* Recompute inflation based on old unround loan limit
      * Note: Max loan is 500000. With an inflation of 4% across 170 years
      *       that results in a max loan of about 0.7 * 2^31.
@@ -683,7 +698,7 @@ fn recompute_inflation(settings: &SettingAddresses) {
     let e = economy();
     let mut aimed_inflation = ((read_field!(e, old_max_loan_unround) << 16
         | i64::from(read_field!(e, old_max_loan_unround_fract)))
-        / i64::from(settings.max_loan())) as u64;
+        / i64::from(settings.difficulty.max_loan.get())) as u64;
 
     /* ... well, just clamp it then. */
     if aimed_inflation > MAX_INFLATION {
@@ -771,15 +786,14 @@ fn refresh_level_crossings(a: &Services) {
 }
 
 /// `SLV_AI_START_DATE`: the competitors' interval and the state of their timeout.
-#[expect(
-    unsafe_code,
-    reason = "a setting's address, and field-sized accesses of the serialized timeout"
-)]
-fn deduce_competitor_timeout(a: &Services) {
+#[expect(unsafe_code, reason = "field-sized accesses of the serialized timeout")]
+fn deduce_competitor_timeout() {
     /* For older savegames, we don't now the actual interval; so set it to the newgame value. */
-    // SAFETY: The module's contract: the process-lifetime setting's address.
-    let interval = unsafe { a.newgame_competitors_interval.read() };
-    a.shared().settings().set_competitors_interval(interval);
+    let interval = settings_newgame().difficulty.competitors_interval.get();
+    settings_game()
+        .difficulty
+        .competitors_interval
+        .set(interval);
 
     /* We did load the "period" of the timer, but not the fired/elapsed. We can deduce that here. */
     // SAFETY: The module's contract: the serialized timeout.
@@ -835,7 +849,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
     let session = a.session();
     let company = session.company();
     let s = a.shared();
-    let settings = s.settings();
+    let settings = settings_game();
     let vs = a.vehicles();
     let orders = a.orders();
 
@@ -854,7 +868,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
     }
 
     gamelog::test_revision(s);
-    gamelog::test_mode(s);
+    gamelog::test_mode();
 
     crate::town::spatial::rebuild_town_kdtree(s);
     crate::station::spatial::rebuild_station_kdtree(s);
@@ -906,7 +920,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
     }
 
     if version_before(SaveLoadVersion::SLV_194) {
-        settings.set_map_height_limit(15);
+        settings.construction.map_height_limit.set(15);
 
         /* In old savegame versions, the heightlevel was coded in bits 0..3 of the type field */
         super::move_height_level(s);
@@ -940,7 +954,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
 
         super::station_names(s);
 
-        super::town_names(s);
+        super::town_names();
     }
 
     /* From this point the old names array is cleared. */
@@ -955,8 +969,8 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
     }
 
     /* convert road side to my format. */
-    if settings.road_side() != 0 {
-        settings.set_road_side(1);
+    if settings.vehicle.road_side.get() != 0 {
+        settings.vehicle.road_side.set(1);
     }
 
     /* Check if all NewGRFs are present, we are very strict in MP mode */
@@ -994,24 +1008,28 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
 
     /* Only new games can use wallclock units. */
     if version_before(SaveLoadVersion::SLV_ECONOMY_MODE_TIMEKEEPING_UNITS) {
-        settings.set_timekeeping_units(TimekeepingUnits::TKU_CALENDAR);
+        settings
+            .economy
+            .timekeeping_units
+            .set(TimekeepingUnits::TKU_CALENDAR);
     }
 
     /* Set the correct default for 'minutes per year' if the savegame was created before the setting existed. */
     if version_before(SaveLoadVersion::SLV_CALENDAR_SUB_DATE_FRACT) {
-        settings.set_minutes_per_calendar_year(DEF_MINUTES_PER_YEAR);
+        settings
+            .economy
+            .minutes_per_calendar_year
+            .set(DEF_MINUTES_PER_YEAR);
     }
 
     /* Update economy year. If we don't have a separate economy date saved, follow the calendar date. */
-    let clock = session.clock();
     if version_before(SaveLoadVersion::SLV_ECONOMY_DATE) {
         timer_game_economy::set_date(
-            clock,
             EconomyDate::from_base(calendar_date().base()),
             calendar_date_fract(),
         );
     } else {
-        timer_game_economy::set_date(clock, economy_date(), economy_date_fract());
+        timer_game_economy::set_date(economy_date(), economy_date_fract());
     }
 
     /*
@@ -1031,7 +1049,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
 
     /* Load the sprites */
     let world = a.world();
-    (world.load_sprites)();
+    crate::gfxinit::gfx_load_sprites();
     (world.string_widths)();
 
     /* Copy temporary data to Engine pool */
@@ -1103,13 +1121,13 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
 
     /* Force the freeform edges to false for old savegames. */
     if version_before(SaveLoadVersion::SLV_111) {
-        settings.set_freeform_edges(false);
+        settings.construction.freeform_edges.set(false);
     }
 
     /* From version 9.0, we update the max passengers of a town (was sometimes negative
      *  before that. */
     if version_before(SaveLoadVersion::SLV_9) {
-        super::town_max_pass(a.town());
+        super::town_max_pass();
     }
 
     /* From version 16.0, we included autorenew on engines, which are now saved, but
@@ -1234,13 +1252,13 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
     /* from version 38 we have optional elrails, since we cannot know the
      * preference of a user, let elrails enabled; it can be disabled manually */
     if version_before(SaveLoadVersion::SLV_38) {
-        settings.set_disable_elrails(false);
+        settings.vehicle.disable_elrails.set(false);
     }
     /* do the same as when elrails were enabled/disabled manually just now */
     crate::elrail::update_disable_elrail_setting_state(
         session,
         vs.scheduler(),
-        settings.disable_elrails(),
+        settings.vehicle.disable_elrails.get(),
         false,
     );
     (session.rail_gui)();
@@ -1291,7 +1309,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
      * fast was added in version 54. From version 56 this is now saved in the
      * town as cities can be built specifically in the scenario editor. */
     if version_before(SaveLoadVersion::SLV_56) {
-        super::larger_towns(s);
+        super::larger_towns();
     }
 
     if version_before(SaveLoadVersion::SLV_57) {
@@ -1308,7 +1326,10 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
         bump_industry_density(settings);
 
         /* Same goes for number of towns, although no test is needed, just an increment */
-        settings.set_number_towns(settings.number_towns().wrapping_add(1));
+        settings
+            .difficulty
+            .number_towns
+            .set(settings.difficulty.number_towns.get().wrapping_add(1));
     }
 
     if version_before(SaveLoadVersion::SLV_64) {
@@ -1645,7 +1666,13 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
     if version_before(SaveLoadVersion::SLV_159) {
         convert_reverse_at_signals(settings);
 
-        settings.set_max_train_length(vehicles::max_train_length(s, settings.max_train_length()));
+        settings
+            .vehicle
+            .max_train_length
+            .set(vehicles::max_train_length(
+                s,
+                settings.vehicle.max_train_length.get(),
+            ));
     }
 
     if version_before(SaveLoadVersion::SLV_160) {
@@ -1674,7 +1701,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
     }
 
     if version_before(SaveLoadVersion::SLV_165) {
-        super::town_goals(s);
+        super::town_goals();
     }
 
     if version_before(SaveLoadVersion::SLV_165) {
@@ -1714,7 +1741,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
         super::blocked_station_reservations(s);
     }
 
-    convert_units(settings, settings.old_units());
+    convert_units(settings, old_units().get());
 
     if version_before(SaveLoadVersion::SLV_186) {
         /* Move ObjectType from map to pool */
@@ -1778,12 +1805,15 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
 
     if version_before(SaveLoadVersion::SLV_TOWN_CARGOGEN) {
         /* Ensure the original cargo generation mode is used */
-        settings.set_town_cargogen_mode(TownCargoGenMode::TCGM_ORIGINAL);
+        settings
+            .economy
+            .town_cargogen_mode
+            .set(TownCargoGenMode::TCGM_ORIGINAL);
     }
 
     if version_before(SaveLoadVersion::SLV_SERVE_NEUTRAL_INDUSTRIES) {
         /* Ensure the original neutral industry/station behaviour is used */
-        settings.set_station_serve_neutral(true);
+        settings.station.serve_neutral_industries.set(true);
 
         /* Link oil rigs to their industry and back. */
         super::oil_rig_links(s);
@@ -1851,7 +1881,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
     }
 
     if version_before(SaveLoadVersion::SLV_AI_START_DATE) {
-        deduce_competitor_timeout(a);
+        deduce_competitor_timeout();
     }
 
     if version_before(SaveLoadVersion::SLV_NEWGRF_LAST_SERVICE) {
@@ -1961,9 +1991,9 @@ pub(crate) fn reload_newgrf_data(a: &Services) -> Result<(), &'static CStr> {
     let company = a.session().company();
     let vs = a.vehicles();
     /* reload grf data */
-    (a.world().load_sprites)();
+    crate::gfxinit::gfx_load_sprites();
     (a.world().string_widths)();
-    recompute_prices(company);
+    recompute_prices();
     /* reload vehicles */
     a.reset_vehicle_hash();
     /* Perform rail type and road type conversion if necessary (AfterLoadLabelMaps). */

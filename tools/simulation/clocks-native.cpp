@@ -29,16 +29,16 @@ class GameConfig {};
 ScriptConfigSettings::ScriptConfigSettings() = default;
 ScriptConfigSettings::~ScriptConfigSettings() = default;
 GameMode _game_mode = GM_NORMAL;
-#endif
 GameSettings _settings_game{}, _settings_newgame{};
+#endif
 #ifdef WITH_RUST
 #include "rust/clock_native.hpp"
+#include "rust/clock_table.h"
 #include "rust/linkgraph_table.h"
 #include "rust/pool_ffi.h"
 #include "rust/services_assert.h"
 #include "rust/shared_services_table.h"
 #include "rust/vehicle_scheduler_table.h"
-#include "abi-record-setting_addresses.h"
 /* The probe has no vehicles or link graphs: both pools are empty. */
 static const RustPoolDescriptor no_items{};
 static const RustPoolDescriptor *const empty_pool = &no_items;
@@ -46,15 +46,11 @@ static const OpenTTDLiveGraphServices graphs{.pool = &empty_pool};
 static const OpenTTDVehicleSchedulerServices scheduler{.pool = &empty_pool};
 const OpenTTDClockServices &GetRustClockServices() noexcept
 {
-	static OpenTTDSettingAddresses settings{};
 	static OpenTTDSharedServices shared{};
-	settings.minutes_per_calendar_year = &_settings_game.economy.minutes_per_calendar_year;
-	shared.settings = &settings;
 	static const OpenTTDClockServices services{
 		.graphs = &graphs,
 		.scheduler = &scheduler,
 		.shared = &shared,
-		.using_wallclock_units = [](bool newgame) noexcept { return (newgame ? _settings_newgame : _settings_game).economy.timekeeping_units == TKU_WALLCLOCK; },
 	};
 	return services;
 }

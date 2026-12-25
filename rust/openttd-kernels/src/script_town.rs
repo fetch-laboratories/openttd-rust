@@ -26,6 +26,7 @@ use crate::script_object::{self, CommandPlan, FatalError};
 use crate::script_text::{self, TextInput};
 use crate::script_types::ScriptErrorType;
 use crate::services::ByteSpan;
+use crate::settings_type::settings_game;
 use crate::signs_cmd::utf8_string_length;
 use crate::snow_line::get_snow_line;
 use crate::station_base::Airport;
@@ -358,10 +359,9 @@ pub(crate) fn get_cargo_goal(s: &Services, town_id: TownID, towneffect_id: TownE
     let world = script_host::world(s);
 
     match goal {
-        TOWN_GROWTH_WINTER => i64::from(
-            tile_height_in(&world, xy) >= u32::from(get_snow_line(s.command.shared))
-                && population > 90,
-        ),
+        TOWN_GROWTH_WINTER => {
+            i64::from(tile_height_in(&world, xy) >= u32::from(get_snow_line()) && population > 90)
+        }
         TOWN_GROWTH_DESERT => i64::from(
             world.asserted(move |m| get_tropic_zone(m, xy)) == TropicZone::TROPICZONE_DESERT
                 && population > 60,
@@ -613,7 +613,7 @@ fn generate_name_parts(s: &Services) -> Option<u32> {
     // the script's randomizer, from which nothing else draws; the parameters and the result
     // live for the call, and no name set is given.
     unsafe {
-        let par = TownNameParams::new(shared.settings().town_name());
+        let par = TownNameParams::new(settings_game().game_creation.town_name.get());
         generate_town_name(
             shared,
             script_object::get_randomizer(script_host::get_root_company()),
@@ -643,13 +643,14 @@ pub(crate) fn found_town(
         mut layout,
         name,
     } = args;
-    let settings = s.command.shared.settings();
+    let settings = settings_game();
 
     if !enforce_deity_or_company_mode_valid(s.command.shared) {
         return Ok(false);
     }
     if !enforce_precondition(
-        script_companymode::is_deity() || settings.found_town() != TownFounding::TF_FORBIDDEN,
+        script_companymode::is_deity()
+            || settings.economy.found_town.get() != TownFounding::TF_FORBIDDEN,
     ) {
         return Ok(false);
     }
@@ -666,7 +667,9 @@ pub(crate) fn found_town(
     if !enforce_precondition(script_companymode::is_deity() || size != TownSize::TOWN_SIZE_LARGE) {
         return Ok(false);
     }
-    if script_companymode::is_deity() || settings.found_town() == TownFounding::TF_CUSTOM_LAYOUT {
+    if script_companymode::is_deity()
+        || settings.economy.found_town.get() == TownFounding::TF_CUSTOM_LAYOUT
+    {
         if !enforce_precondition(
             layout >= RoadLayout::ROAD_LAYOUT_ORIGINAL && layout <= RoadLayout::ROAD_LAYOUT_RANDOM,
         ) {
@@ -674,7 +677,7 @@ pub(crate) fn found_town(
         }
     } else {
         /* The layout parameter is ignored for AIs when custom layouts is disabled. */
-        layout = RoadLayout::of(settings.town_layout());
+        layout = RoadLayout::of(settings.economy.town_layout.get());
     }
 
     let Some(text) = decoded_name(s, name)? else {
@@ -807,9 +810,9 @@ pub(crate) fn get_allowed_noise(s: &Services, town_id: TownID) -> i64 {
         return -1;
     };
 
-    if shared.settings().station_noise_level() {
+    if settings_game().economy.station_noise_level.get() {
         // SAFETY: The module's contract: a live town; field-sized loads.
-        let (maximum, reached) = unsafe { (max_town_noise(shared, t), (*t).noise_reached) };
+        let (maximum, reached) = unsafe { (max_town_noise(t), (*t).noise_reached) };
         return i64::from(maximum) - i64::from(reached);
     }
 
@@ -1179,7 +1182,6 @@ mod tests {
     use crate::airport::AirportTypes;
     use crate::base_station_base::{BaseStation, set_facilities, set_town};
     use crate::script_object::{packed, planned};
-    use crate::settings_type::SettingAddresses;
     use crate::station_type::{StationFacilities, StationID};
     use crate::test_kit::{TestStations, leak};
     use crate::town::record::fixture::TestTowns;
@@ -1210,13 +1212,9 @@ mod tests {
         );
         add(2, here, StationFacility::Train, airport);
         let slot = {
-            let settings = leak(SettingAddresses {
-                station_noise_level: leak(false),
-                ..SettingAddresses::NULL
-            });
+            settings_game().economy.station_noise_level.set(false);
             move |station_pool| {
                 leak(crate::services::Services {
-                    settings,
                     station_pool,
                     ..crate::test_tables::SHARED
                 })

@@ -147,7 +147,7 @@ TEST_CASE("Animated tiles - ordered queue and partial native load publication")
 	SessionFixture fixture;
 	fixture.animate = true;
 	auto clock = GetRustClockServices();
-	clock.shared = &fixture.shared; // The fixture's settings catalog freezes the calendar.
+	clock.shared = &fixture.shared;
 	fixture.services.clock = &clock;
 	fixture.services.console_exception = [](OpenTTDSessionFrame *) noexcept -> OpenTTDConsoleException * { return nullptr; };
 	fixture.services.failed = [](OpenTTDSessionFrame *) noexcept { return true; };

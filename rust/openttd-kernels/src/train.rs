@@ -50,6 +50,7 @@ use crate::script_event_types::{CrashReason, ScriptEvent};
 use crate::script_object::PackCommand;
 use crate::services::Services;
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::signal_func::SigSegState;
 use crate::signal_type::SignalType;
 use crate::sound_type::{SoundFx, SoundID};
@@ -628,10 +629,6 @@ impl<'a> Game<'a> {
             .get()
             .get_tile_track_status(tile, TransportType::TRANSPORT_RAIL, 0, side)
     }
-    /// `Rail90DegTurnDisallowed(rt1, rt2)` with the default `_settings_game.pf.forbid_90_deg`.
-    fn rail_90_deg_turn_disallowed(&self, rt1: RailType, rt2: RailType) -> bool {
-        crate::rail::rail_90_deg_turn_disallowed(rt1, rt2, self.services.settings().forbid_90_deg())
-    }
     /// `GetTileRailType(tile)`.
     fn get_tile_rail_type(&self, tile: TileIndex) -> RailType {
         self.world().get_tile_rail_type(tile)
@@ -713,38 +710,6 @@ impl<'a> Game<'a> {
     fn ambient(&self) -> bool {
         // SAFETY: The catalog addresses the process-wide setting; one field-sized load.
         unsafe { self.services.settings().ambient.read() }
-    }
-    /// `_settings_game.vehicle.train_acceleration_model`.
-    fn train_acceleration_model(&self) -> AccelerationModel {
-        // SAFETY: As above.
-        AccelerationModel::from_underlying(unsafe {
-            self.services.settings().train_acceleration_model.read()
-        })
-    }
-    /// `_settings_game.pf.yapf.maximum_go_to_depot_penalty`.
-    fn maximum_go_to_depot_penalty(&self) -> u32 {
-        // SAFETY: As above.
-        unsafe { self.services.settings().maximum_go_to_depot_penalty.read() }
-    }
-    /// `_settings_game.pf.reverse_at_signals`.
-    fn reverse_at_signals(&self) -> bool {
-        // SAFETY: As above.
-        unsafe { self.services.settings().reverse_at_signals.read() }
-    }
-    /// `_settings_game.pf.reserve_paths`.
-    fn reserve_paths(&self) -> bool {
-        // SAFETY: As above.
-        unsafe { self.services.settings().reserve_paths.read() }
-    }
-    /// `_settings_game.pf.path_backoff_interval`.
-    fn path_backoff_interval(&self) -> u8 {
-        // SAFETY: As above.
-        unsafe { self.services.settings().path_backoff_interval.read() }
-    }
-    /// `_settings_game.vehicle.wagon_speed_limits`.
-    fn wagon_speed_limits(&self) -> bool {
-        // SAFETY: As above.
-        unsafe { self.services.settings().wagon_speed_limits.read() }
     }
     /// `SetWindowDirty(WC_VEHICLE_VIEW, v->index)`.
     fn set_vehicle_view_dirty(v: Handle) {
@@ -896,7 +861,7 @@ impl Game<'_> {
 
                 /* max speed is the minimum of the speed limits of all vehicles in the consist */
                 if (e_u.rail_veh_info().railveh_type() != RailVehicleTypes::RAILVEH_WAGON
-                    || self.wagon_speed_limits())
+                    || settings_game().vehicle.wagon_speed_limits.get())
                     && !crate::newgrf_vehicle::uses_wagon_override(u.vehicle())
                 {
                     let speed = self.get_vehicle_property(
@@ -1134,7 +1099,8 @@ impl Game<'_> {
 
         let mut max_speed = ABSOLUTE_MAX_SPEED;
 
-        if self.train_acceleration_model() == AccelerationModel::AM_ORIGINAL {
+        if settings_game().vehicle.train_acceleration_model.get() == AccelerationModel::AM_ORIGINAL
+        {
             return max_speed as u16;
         }
 
@@ -1225,13 +1191,15 @@ impl Game<'_> {
         // No call below writes the front's cache (the platform and bridge spec lookups only read),
         // so the original's two reads of `gcache.cached_max_track_speed` share this one.
         let cached_max_track_speed = i32::from(this.vehicle().gcache().cached_max_track_speed());
-        let mut max_speed = if self.train_acceleration_model() == AccelerationModel::AM_ORIGINAL {
+        let mut max_speed = if settings_game().vehicle.train_acceleration_model.get()
+            == AccelerationModel::AM_ORIGINAL
+        {
             cached_max_track_speed
         } else {
             i32::from(this.cached_max_curve_speed())
         };
 
-        if self.train_acceleration_model() == AccelerationModel::AM_REALISTIC
+        if settings_game().vehicle.train_acceleration_model.get() == AccelerationModel::AM_REALISTIC
             && self.is_rail_station_tile(this.vehicle().tile())
         {
             let sid = self.get_station_index(this.vehicle().tile());
@@ -1261,7 +1229,8 @@ impl Game<'_> {
 
         let mut u = this;
         while u != Handle::NONE {
-            if self.train_acceleration_model() == AccelerationModel::AM_REALISTIC
+            if settings_game().vehicle.train_acceleration_model.get()
+                == AccelerationModel::AM_REALISTIC
                 && u.track() == TrackBits::TRACK_BIT_DEPOT
             {
                 max_speed = max_speed.min(61);
@@ -1778,7 +1747,7 @@ impl Game<'_> {
 
         if self.update_signals_on_segment(v.vehicle().tile(), dir, v.vehicle().owner())
             == SigSegState::SIGSEG_PBS
-            || self.reserve_paths()
+            || settings_game().pf.reserve_paths.get()
         {
             /* If we are currently on a tile with conventional signals, we can't treat the
              * current tile as a safe tile or we would enter a PBS block without a reservation. */
@@ -2040,7 +2009,8 @@ impl Game<'_> {
                 v.set_force_proceed(TrainForceProceeding::TFP_NONE);
                 Self::set_vehicle_view_dirty(v);
 
-                if self.train_acceleration_model() != AccelerationModel::AM_ORIGINAL
+                if settings_game().vehicle.train_acceleration_model.get()
+                    != AccelerationModel::AM_ORIGINAL
                     && v.vehicle().cur_speed() != 0
                 {
                     v.set_flags(v.flags().flip(VehicleRailFlag::Reversing));
@@ -2186,7 +2156,7 @@ impl Game<'_> {
 
             v.set_wait_counter(0);
 
-            seg_state = if self.reserve_paths() {
+            seg_state = if settings_game().pf.reserve_paths.get() {
                 SigSegState::SIGSEG_PBS
             } else {
                 self.update_signals_on_segment(
@@ -2203,7 +2173,7 @@ impl Game<'_> {
                 return true;
             }
         } else {
-            seg_state = if self.reserve_paths() {
+            seg_state = if settings_game().pf.reserve_paths.get() {
                 SigSegState::SIGSEG_PBS
             } else {
                 self.update_signals_on_segment(
@@ -2302,7 +2272,7 @@ impl Game<'_> {
         let o = crate::ground_vehicle::Owner::of(this.vehicle());
         let braking = crate::ground_vehicle::get_acceleration_status_owned(this.vehicle(), o)
             == AccelStatus::AS_BRAKE;
-        match self.train_acceleration_model() {
+        match settings_game().vehicle.train_acceleration_model.get() {
             AccelerationModel::AM_ORIGINAL => crate::ground_vehicle::do_update_speed(
                 this.vehicle(),
                 (i32::from(this.vehicle().acceleration()) * if braking { -4 } else { 2 }) as u32,
@@ -2391,7 +2361,8 @@ impl Game<'_> {
     #[inline]
     fn affect_speed_by_z_change(&self, v: Handle, old_z: i32) {
         if old_z == v.vehicle().z_pos()
-            || self.train_acceleration_model() != AccelerationModel::AM_ORIGINAL
+            || settings_game().vehicle.train_acceleration_model.get()
+                != AccelerationModel::AM_ORIGINAL
         {
             return;
         }
@@ -2725,9 +2696,10 @@ impl Game<'_> {
 
                             let mut bits =
                                 crate::track_func::trackdir_bits_to_track_bits(trackdirbits);
-                            if self.rail_90_deg_turn_disallowed(
+                            if crate::rail::rail_90_deg_turn_disallowed(
                                 self.get_tile_rail_type(gp.old_tile),
                                 self.get_tile_rail_type(gp.new_tile),
+                                settings_game().pf.forbid_90_deg.get(),
                             ) && prev == Handle::NONE
                             {
                                 /* We allow wagons to make 90 deg turns, because forbid_90_deg
@@ -2820,11 +2792,11 @@ impl Game<'_> {
                                         v.vehicle().set_subspeed(0);
                                         v.vehicle().set_progress(255); // make sure that every bit of acceleration will hit the signal again, so speed stays 0.
                                         crate::witness::hit(crate::witness::TRAIN_RED_ONEWAY);
-                                        if !self.reverse_at_signals() || {
+                                        if !settings_game().pf.reverse_at_signals.get() || {
                                             v.set_wait_counter(v.wait_counter().wrapping_add(1));
                                             i32::from(v.wait_counter())
                                                 < i32::from(
-                                                    self.services.settings().wait_oneway_signal(),
+                                                    settings_game().pf.wait_oneway_signal.get(),
                                                 ) * crate::timer_game_tick::DAY_TICKS
                                                     * 2
                                         } {
@@ -2835,11 +2807,11 @@ impl Game<'_> {
                                         v.vehicle().set_subspeed(0);
                                         v.vehicle().set_progress(255); // make sure that every bit of acceleration will hit the signal again, so speed stays 0.
                                         crate::witness::hit(crate::witness::TRAIN_RED_TWOWAY);
-                                        if !self.reverse_at_signals() || {
+                                        if !settings_game().pf.reverse_at_signals.get() || {
                                             v.set_wait_counter(v.wait_counter().wrapping_add(1));
                                             i32::from(v.wait_counter())
                                                 < i32::from(
-                                                    self.services.settings().wait_twoway_signal(),
+                                                    settings_game().pf.wait_twoway_signal.get(),
                                                 ) * crate::timer_game_tick::DAY_TICKS
                                                     * 2
                                         } {
@@ -2893,7 +2865,7 @@ impl Game<'_> {
                                      * reversing of stuck trains is disabled, don't reverse.
                                      * This does not apply if the reason for reversing is a one-way
                                      * signal blocking us, because a train would then be stuck forever. */
-                                    if !self.reverse_at_signals()
+                                    if !settings_game().pf.reverse_at_signals.get()
                                         && !self
                                             .world()
                                             .has_oneway_signal_blocking_trackdir(gp.new_tile, i)
@@ -3048,7 +3020,7 @@ impl Game<'_> {
 
                             if chosen_dir != v.vehicle().direction() {
                                 if prev == Handle::NONE
-                                    && self.train_acceleration_model()
+                                    && settings_game().vehicle.train_acceleration_model.get()
                                         == AccelerationModel::AM_ORIGINAL
                                 {
                                     let asp = &ACCEL_SLOWDOWN[usize::from(
@@ -3185,7 +3157,7 @@ impl Game<'_> {
                     if v.is_front_engine()
                         && v.vehicle()
                             .tick_counter()
-                            .is_multiple_of(self.path_backoff_interval())
+                            .is_multiple_of(settings_game().pf.path_backoff_interval.get())
                     {
                         reservation::check_next_train_tile(self.reservation(), v);
                     }
@@ -3592,9 +3564,10 @@ impl Game<'_> {
 
         /* mask unreachable track bits if we are forbidden to do 90deg turns */
         let mut bits = crate::track_func::trackdir_bits_to_track_bits(trackdirbits);
-        if self.rail_90_deg_turn_disallowed(
+        if crate::rail::rail_90_deg_turn_disallowed(
             self.get_tile_rail_type(v.vehicle().tile()),
             self.get_tile_rail_type(tile),
+            settings_game().pf.forbid_90_deg.get(),
         ) {
             bits &= !crate::track_func::track_crosses_tracks(crate::track_func::find_first_track(
                 v.track(),
@@ -3678,7 +3651,7 @@ impl Game<'_> {
 
             if self.update_signals_on_segment(v.vehicle().tile(), dir, v.vehicle().owner())
                 == SigSegState::SIGSEG_PBS
-                || self.reserve_paths()
+                || settings_game().pf.reserve_paths.get()
             {
                 reservation::try_path_reserve(self.reservation(), v, true, true);
             }
@@ -3713,13 +3686,15 @@ impl Game<'_> {
 
             /* Should we try reversing this tick if still stuck? */
             let turn_around = i32::from(v.wait_counter())
-                % (i32::from(self.services.settings().wait_for_pbs_path())
+                % (i32::from(settings_game().pf.wait_for_pbs_path.get())
                     * crate::timer_game_tick::DAY_TICKS)
                 == 0
-                && self.reverse_at_signals();
+                && settings_game().pf.reverse_at_signals.get();
 
             if !turn_around
-                && i32::from(v.wait_counter()) % i32::from(self.path_backoff_interval()) != 0
+                && i32::from(v.wait_counter())
+                    % i32::from(settings_game().pf.path_backoff_interval.get())
+                    != 0
                 && v.force_proceed() == TrainForceProceeding::TFP_NONE
             {
                 return true;
@@ -3733,7 +3708,7 @@ impl Game<'_> {
 
                 if v.flags().test(VehicleRailFlag::Stuck)
                     && i32::from(v.wait_counter())
-                        > 2 * i32::from(self.services.settings().wait_for_pbs_path())
+                        > 2 * i32::from(settings_game().pf.wait_for_pbs_path.get())
                             * crate::timer_game_tick::DAY_TICKS
                 {
                     /* Show message to player. */
@@ -3942,7 +3917,7 @@ impl Game<'_> {
             return;
         }
 
-        let max_penalty = self.maximum_go_to_depot_penalty();
+        let max_penalty = settings_game().pf.yapf.maximum_go_to_depot_penalty.get();
 
         let tfdd = self.find_closest_train_depot(v, max_penalty as i32);
         /* Only go to the depot if it is not too far out of our way. */
@@ -4010,7 +3985,7 @@ impl Game<'_> {
         }
 
         if this.is_front_engine() {
-            maintenance::check_vehicle_breakdown(this.vehicle(), self.vs);
+            maintenance::check_vehicle_breakdown(this.vehicle());
 
             self.check_if_train_needs_service(this);
 

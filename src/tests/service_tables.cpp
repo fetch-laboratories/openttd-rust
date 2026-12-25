@@ -4,11 +4,11 @@
 #include "../3rdparty/catch2/catch.hpp"
 #include "../rust/services_ffi.h"
 #include "../rust/shared_services_table.h"
-#include "../rust/environment_table.h"
+#include "../rust/subsidy_table.h"
 #include "../rust/service_table_check.hpp"
 #include "../company_type.h"
 #include "../newgrf_text_type.h"
-#include "abi-visit-OpenTTDEnvironmentServices.hpp"
+#include "abi-visit-OpenTTDSubsidyServices.hpp"
 #include "../settings_type.h"
 #include "abi-record-setting_addresses.h"
 #include "../rust/settings_table_ffi.h"
@@ -37,7 +37,6 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(industry_cmd) \
 	X(town_cmd) \
 	X(station_cmd) \
-	X(rail_cmd) \
 	X(road_cmd) \
 	X(order_cmd) \
 	X(tree_cmd) \
@@ -69,7 +68,9 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(network_tcp) \
 	X(packet) \
 	X(landscape) \
+	X(fios) \
 	X(genworld) \
+	X(gfxinit) \
 	X(session) \
 	X(social_integration) \
 	X(object_cmd) \
@@ -92,13 +93,13 @@ TEST_CASE("Rust ABI - actual production callback tables are complete")
 }
 TEST_CASE("Rust ABI - omitted and explicit null callbacks fail completeness")
 {
-	static_assert(std::is_standard_layout_v<OpenTTDEnvironmentServices>);
-	static_assert(std::is_trivially_copyable_v<OpenTTDEnvironmentServices>);
-	OpenTTDEnvironmentServices table{};
+	static_assert(std::is_standard_layout_v<OpenTTDSubsidyServices>);
+	static_assert(std::is_trivially_copyable_v<OpenTTDSubsidyServices>);
+	OpenTTDSubsidyServices table{};
 	CHECK_FALSE(AbiServicesComplete(table));
-	table = {.freeform_edges = []() noexcept { return false; }};
+	table.dirty = []() noexcept {};
 	CHECK(AbiServicesComplete(table));
-	table.freeform_edges = nullptr;
+	table.dirty = nullptr;
 	CHECK_FALSE(AbiServicesComplete(table));
 }
 TEST_CASE("Rust ABI - setting callback records")

@@ -72,6 +72,7 @@ use crate::script_event_types::{CrashReason, ScriptEvent};
 use crate::script_object::PackCommand;
 use crate::services::{Cost, Services};
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::slope_type::Slope;
 use crate::sound_type::{SoundFx, SoundID};
 use crate::station_type::RoadStopType;
@@ -1121,11 +1122,6 @@ impl<'a> Game<'a> {
     fn map(&self) -> Map {
         self.world().dimensions
     }
-    /// `_settings_game.pf.roadveh_queue`.
-    fn roadveh_queue(&self) -> bool {
-        // SAFETY: The catalog addresses the process-wide setting; one field-sized load.
-        unsafe { self.ss.settings().roadveh_queue.read() }
-    }
     /// `GetTileTrackStatus(tile, TRANSPORT_ROAD, GetRoadTramType(v->roadtype))`.
     fn get_road_vehicle_track_status(&self, v: VehicleRef, tile: TileIndex) -> TrackStatus {
         let rtt = get_road_tram_type(v.roadtype());
@@ -1147,11 +1143,6 @@ impl<'a> Game<'a> {
     /// classify `v->roadtype` before computing the row index and the frame.
     fn road_drive_entry(rtt: RoadTramType, index: usize, frame: usize) -> RoadDriveEntry {
         crate::road_data::_ROAD_DRIVE_DATA[usize::from(rtt.to_underlying())][index][frame]
-    }
-    /// `_settings_game.vehicle.road_side << RVS_DRIVE_SIDE`.
-    fn drive_side(&self) -> usize {
-        usize::from(self.ss.settings().road_side())
-            << RoadVehicleStates::RVS_DRIVE_SIDE.to_underlying()
     }
     /// `v->UpdatePosition()`.
     fn update_position(&self, v: VehicleRef) {
@@ -1787,12 +1778,12 @@ impl<'a> Game<'a> {
     /// moving a step on the map.
     #[inline]
     fn update_speed(&self, v: Part) -> i32 {
-        match self.ss.settings().roadveh_acceleration_model() {
+        match settings_game().vehicle.roadveh_acceleration_model.get() {
             AccelerationModel::AM_ORIGINAL => crate::ground_vehicle::do_update_speed(
                 v.v,
                 if v.overtaking() != 0 { 512 } else { 256 },
                 0,
-                get_current_max_speed(self.ss, || self.world(), v),
+                get_current_max_speed(|| self.world(), v),
             ) as i32,
 
             AccelerationModel::AM_REALISTIC => {
@@ -1811,7 +1802,7 @@ impl<'a> Game<'a> {
                     v.v,
                     accel as u32,
                     min_speed,
-                    get_current_max_speed(self.ss, || self.world(), v),
+                    get_current_max_speed(|| self.world(), v),
                 ) as i32
             }
             _ => crate::services_assert::not_reached(),
@@ -1927,15 +1918,15 @@ impl<'a> Game<'a> {
         /* Can't overtake a vehicle that is moving faster than us. If the vehicle in front is
          * accelerating, take the maximum speed for the comparison, else the current speed.
          * Original acceleration always accelerates, so always use the maximum speed. */
-        let u_speed = if self.ss.settings().roadveh_acceleration_model()
+        let u_speed = if settings_game().vehicle.roadveh_acceleration_model.get()
             == AccelerationModel::AM_ORIGINAL
             || self.get_acceleration(u) > 0
         {
-            get_current_max_speed(self.ss, || self.world(), u)
+            get_current_max_speed(|| self.world(), u)
         } else {
             i32::from(u.v.cur_speed())
         };
-        if u_speed >= get_current_max_speed(self.ss, || self.world(), v)
+        if u_speed >= get_current_max_speed(|| self.world(), v)
             && !u.v.vehstatus().test(VehState::Stopped)
             && u.v.cur_speed() != 0
         {
@@ -1982,9 +1973,10 @@ impl<'a> Game<'a> {
 
     /// `RoadZPosAffectSpeed`.
     #[inline]
-    fn road_z_pos_affect_speed(&self, v: Part, old_z: i32) {
+    fn road_z_pos_affect_speed(v: Part, old_z: i32) {
         if old_z == v.v.z_pos()
-            || self.ss.settings().roadveh_acceleration_model() != AccelerationModel::AM_ORIGINAL
+            || settings_game().vehicle.roadveh_acceleration_model.get()
+                != AccelerationModel::AM_ORIGINAL
         {
             return;
         }
@@ -2064,7 +2056,7 @@ impl<'a> Game<'a> {
                     trackdirs = TrackdirBits::TRACKDIR_BIT_NONE;
                 } else {
                     /* Proper station type, check if there is free loading bay */
-                    if !self.roadveh_queue()
+                    if !settings_game().pf.roadveh_queue.get()
                         && self.world().is_bay_road_stop_tile(tile)
                         && !crate::road_stop::has_free_bay(crate::road_stop::get_by_tile(
                             self.ss, tile, rstype,
@@ -2199,7 +2191,9 @@ impl<'a> Game<'a> {
         let tdir = diag_dir_to_diag_trackdir(dir);
         let rdp = Self::road_drive_entry(
             get_road_tram_type(v.v.roadtype()),
-            self.drive_side() + usize::from(tdir.to_underlying()),
+            (usize::from(settings_game().vehicle.road_side.get())
+                << RoadVehicleStates::RVS_DRIVE_SIDE.to_underlying())
+                + usize::from(tdir.to_underlying()),
             usize::from(RVC_DEPOT_START_FRAME),
         );
 
@@ -2484,7 +2478,8 @@ impl<'a> Game<'a> {
                 } else {
                     v.state()
                 },
-            ) + self.drive_side())
+            ) + (usize::from(settings_game().vehicle.road_side.get())
+                << RoadVehicleStates::RVS_DRIVE_SIDE.to_underlying()))
                 ^ usize::from(v.overtaking()),
             usize::from(v.frame()) + 1,
         );
@@ -2610,7 +2605,9 @@ impl<'a> Game<'a> {
                 /* Get position data for first frame on the new tile */
                 let rdp = Self::road_drive_entry(
                     get_road_tram_type(v.v.roadtype()),
-                    (usize::from(dir.to_underlying()) + self.drive_side())
+                    (usize::from(dir.to_underlying())
+                        + (usize::from(settings_game().vehicle.road_side.get())
+                            << RoadVehicleStates::RVS_DRIVE_SIDE.to_underlying()))
                         ^ usize::from(v.overtaking()),
                     usize::from(start_frame),
                 );
@@ -2708,7 +2705,7 @@ impl<'a> Game<'a> {
                 }
                 if new_dir != v.v.direction() {
                     v.v.set_direction(new_dir);
-                    if self.ss.settings().roadveh_acceleration_model()
+                    if settings_game().vehicle.roadveh_acceleration_model.get()
                         == AccelerationModel::AM_ORIGINAL
                     {
                         v.v.set_cur_speed(v.v.cur_speed() - (v.v.cur_speed() >> 2));
@@ -2717,7 +2714,7 @@ impl<'a> Game<'a> {
                 v.v.set_x_pos(x);
                 v.v.set_y_pos(y);
                 self.update_position(v.v);
-                self.road_z_pos_affect_speed(v, self.update_inclination(v, true, true));
+                Self::road_z_pos_affect_speed(v, self.update_inclination(v, true, true));
                 return true;
             }
         }
@@ -2770,7 +2767,9 @@ impl<'a> Game<'a> {
 
             let rdp = Self::road_drive_entry(
                 get_road_tram_type(v.v.roadtype()),
-                self.drive_side() + usize::from(dir.to_underlying()),
+                (usize::from(settings_game().vehicle.road_side.get())
+                    << RoadVehicleStates::RVS_DRIVE_SIDE.to_underlying())
+                    + usize::from(dir.to_underlying()),
                 usize::from(turn_around_start_frame),
             );
 
@@ -2798,7 +2797,8 @@ impl<'a> Game<'a> {
 
             if new_dir != v.v.direction() {
                 v.v.set_direction(new_dir);
-                if self.ss.settings().roadveh_acceleration_model() == AccelerationModel::AM_ORIGINAL
+                if settings_game().vehicle.roadveh_acceleration_model.get()
+                    == AccelerationModel::AM_ORIGINAL
                 {
                     v.v.set_cur_speed(v.v.cur_speed() - (v.v.cur_speed() >> 2));
                 }
@@ -2807,7 +2807,7 @@ impl<'a> Game<'a> {
             v.v.set_x_pos(x);
             v.v.set_y_pos(y);
             self.update_position(v.v);
-            self.road_z_pos_affect_speed(v, self.update_inclination(v, true, true));
+            Self::road_z_pos_affect_speed(v, self.update_inclination(v, true, true));
             return true;
         }
 
@@ -2893,7 +2893,9 @@ impl<'a> Game<'a> {
         let old_dir = v.v.direction();
         if new_dir != old_dir {
             v.v.set_direction(new_dir);
-            if self.ss.settings().roadveh_acceleration_model() == AccelerationModel::AM_ORIGINAL {
+            if settings_game().vehicle.roadveh_acceleration_model.get()
+                == AccelerationModel::AM_ORIGINAL
+            {
                 v.v.set_cur_speed(v.v.cur_speed() - (v.v.cur_speed() >> 2));
             }
 
@@ -2917,7 +2919,10 @@ impl<'a> Game<'a> {
                 usize::from(RoadVehicleStates::RVSB_IN_ROAD_STOP_END.to_underlying()),
             ) && crate::road_data::_ROAD_STOP_STOP_FRAME[usize::from(
                 v.state() - crate::roadveh::RoadVehicleStates::RVSB_IN_ROAD_STOP.to_underlying(),
-            ) + self.drive_side()]
+            ) + (usize::from(
+                settings_game().vehicle.road_side.get(),
+            )
+                << RoadVehicleStates::RVS_DRIVE_SIDE.to_underlying())]
                 == v.frame())
                 || (is_inside_mm(
                     usize::from(v.state()),
@@ -2963,7 +2968,7 @@ impl<'a> Game<'a> {
                         v.v.set_x_pos(x);
                         v.v.set_y_pos(y);
                         self.update_position(v.v);
-                        self.road_z_pos_affect_speed(v, self.update_inclination(v, true, false));
+                        Self::road_z_pos_affect_speed(v, self.update_inclination(v, true, false));
                         return true;
                     }
                 }
@@ -3045,7 +3050,7 @@ impl<'a> Game<'a> {
         v.v.set_x_pos(x);
         v.v.set_y_pos(y);
         self.update_position(v.v);
-        self.road_z_pos_affect_speed(v, self.update_inclination(v, false, true));
+        Self::road_z_pos_affect_speed(v, self.update_inclination(v, false, true));
         true
     }
 
@@ -3091,7 +3096,7 @@ impl<'a> Game<'a> {
         }
 
         crate::vehicle_effect::show_visual_effect(self.vs, self.ss, v.v, || {
-            get_current_max_speed(self.ss, || self.world(), v)
+            get_current_max_speed(|| self.world(), v)
         });
 
         /* Check how far the vehicle needs to proceed */
@@ -3216,8 +3221,7 @@ impl<'a> Game<'a> {
             return;
         }
 
-        // SAFETY: The catalog addresses the process-wide setting; one field-sized load.
-        let max_penalty = unsafe { self.ss.settings().maximum_go_to_depot_penalty.read() };
+        let max_penalty = settings_game().pf.yapf.maximum_go_to_depot_penalty.get();
 
         let rfdd = self.find_closest_road_depot(v, max_penalty as i32);
         /* Only go to the depot if it is not too far out of our way. */
@@ -3292,7 +3296,7 @@ impl<'a> Game<'a> {
             maintenance::decrease_vehicle_value(v.v);
         }
         if v.blocked_ctr() == 0 {
-            maintenance::check_vehicle_breakdown(v.v, self.vs);
+            maintenance::check_vehicle_breakdown(v.v);
         }
 
         self.check_if_road_veh_needs_service(v);
@@ -3370,11 +3374,7 @@ impl<'a> Game<'a> {
     reason = "Specialize the existing loop at each speed observation."
 )]
 #[inline(always)]
-fn get_current_max_speed<'w, 'a: 'w>(
-    ss: &Services,
-    world: impl Fn() -> &'w World<'a>,
-    v: Part,
-) -> i32 {
+fn get_current_max_speed<'w, 'a: 'w>(world: impl Fn() -> &'w World<'a>, v: Part) -> i32 {
     // The loop only reads the map and the bridge spec; the cache stays this part's.
     let gcache = v.v.gcache();
     let cached_max_track_speed = || i32::from(gcache.cached_max_track_speed());
@@ -3383,7 +3383,9 @@ fn get_current_max_speed<'w, 'a: 'w>(
     /* Limit speed to 50% while reversing, 75% in curves. */
     let mut part = Some(v);
     while let Some(u) = part {
-        if ss.settings().roadveh_acceleration_model() == AccelerationModel::AM_REALISTIC {
+        if settings_game().vehicle.roadveh_acceleration_model.get()
+            == AccelerationModel::AM_REALISTIC
+        {
             if v.state() <= RoadVehicleStates::RVSB_TRACKDIR_MASK.to_underlying()
                 && is_reversing_road_trackdir(Trackdir::from_underlying(v.state()))
             {
@@ -3411,7 +3413,7 @@ fn get_current_max_speed<'w, 'a: 'w>(
 /// `RoadVehicle::GetCurrentMaxSpeed` of the road vehicle record `v`.
 pub(crate) fn current_max_speed(ss: &Services, v: VehicleRef) -> i32 {
     let world = std::cell::OnceCell::new();
-    get_current_max_speed(ss, || world.get_or_init(|| World::new(ss)), Part::of(v))
+    get_current_max_speed(|| world.get_or_init(|| World::new(ss)), Part::of(v))
 }
 
 /// `RoadVehicle::SetDestTile` on a live road vehicle record, for the Rust dispatch of the

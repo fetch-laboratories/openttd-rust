@@ -121,7 +121,7 @@ static OpenTTDRustSaveLoadCodec &_codec = [] () -> OpenTTDRustSaveLoadCodec & {
 	static_assert(SLV_101 == 101 && SLV_108 == 108 && SLV_136 == 136 && SLV_151 == 151 && SLV_SCRIPT_INT64 == 296 && SLV_AI_LOCAL_CONFIG == 332);
 	static_assert(SLV_EXTEND_CARGOTYPES == 199 && SLV_FIX_CARGO_MONITOR == 207 && SLV_RIFF_TO_ARRAY == 294 && SLV_EXTEND_ENTITY_MAPPING == 311);
 	static_assert(SLF_ALLOW_CONTROL == 1 << 8 && SLF_ALLOW_NEWLINE == 1 << 9 && SLF_REPLACE_TABCRLF == 1 << 10);
-	static_assert(SL_VAR == 0 && SL_STRUCT == 2 && SL_STDSTR == 4 && SL_DEQUE == 6 && SL_STRUCTLIST == 9 && SL_NULL == 11 && SL_REFVECTOR == 12);
+	static_assert(SL_VAR == 0 && SL_STRUCT == 2 && SL_STDSTR == 4 && SL_DEQUE == 6 && SL_STRUCTLIST == 9 && SL_NULL == 11 && SL_REFVECTOR == 12 && SL_RUSTSTR == 13);
 	static_assert(SLE_FILE_STRUCT == 11 && SLE_FILE_HAS_LENGTH_FIELD == 1 << 4 && CH_TYPE_MASK == 0xf && CH_READONLY == 0x10);
 	static_assert(sizeof(size_t) == sizeof(void *));
 	OpenTTDRustSaveLoadCodec &codec = *openttd_rust_saveload_codec();
@@ -1612,7 +1612,7 @@ void FileToSaveLoad::SetMode(const FiosType &ft, SaveLoadOperation fop)
 void FileToSaveLoad::Set(const FiosItem &item)
 {
 	this->SetMode(item.type);
-	this->name = item.name;
+	this->name = RustBytesView(item.name);
 	this->title = item.title;
 }
 

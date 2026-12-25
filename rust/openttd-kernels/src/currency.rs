@@ -17,7 +17,8 @@ use crate::news_func::{AddNewsItemArgs, add_news_item};
 use crate::news_type::{NewsFlags, NewsStyle, NewsType};
 use crate::owned_bytes;
 use crate::raw_field::record_accessors;
-use crate::services::{ByteSpan, Services as Shared};
+use crate::services::ByteSpan;
+use crate::settings_type::settings_game;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringID;
 use crate::table::strings::{
@@ -286,8 +287,8 @@ pub(crate) fn currency_spec(index: usize) -> CurrencySpecRef {
 }
 
 /// `_currency_specs[_settings_game.locale.currency]`.
-fn current_currency_spec(shared: &Shared) -> CurrencySpecRef {
-    currency_spec(usize::from(shared.settings().currency()))
+fn current_currency_spec() -> CurrencySpecRef {
+    currency_spec(usize::from(settings_game().locale.currency.get()))
 }
 
 impl CurrencySpecRef {
@@ -345,10 +346,10 @@ fn get_mask_of_allowed_currencies() -> u64 {
 
 /// `_check_switch_to_euro`: verify if the currency chosen by the user is about to be converted
 /// to Euro.
-fn check_switch_to_euro(shared: &Shared) {
-    let to_euro = current_currency_spec(shared).to_euro();
+fn check_switch_to_euro() {
+    let to_euro = current_currency_spec().to_euro();
     if to_euro != CF_NOEURO && to_euro != CF_ISEURO && calendar_year() >= to_euro {
-        shared.settings().set_currency(2); // this is the index of euro above.
+        settings_game().locale.currency.set(2); // this is the index of euro above.
         add_news_item(&AddNewsItemArgs::new(
             &get_encoded_string(STR_NEWS_EURO_INTRODUCTION, &[]),
             NewsType::Economy,
@@ -393,17 +394,13 @@ pub extern "C" fn openttd_rust_reset_currencies(preserve_custom: bool) {
     reset_currencies(preserve_custom);
 }
 
-/// `_check_switch_to_euro` (`currency.cpp`), on its registered context.
-///
-/// # Safety
-/// `context` is the shared table.
+/// `_check_switch_to_euro` (`currency.cpp`), as its timer calls it.
 #[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the registered context")]
-pub unsafe extern "C" fn openttd_rust_clock_check_switch_to_euro(
-    context: *const c_void,
+#[expect(unsafe_code, reason = "exports the entry under its C name")]
+pub extern "C" fn openttd_rust_clock_check_switch_to_euro(
+    _: *const c_void,
     _: *mut ConsoleException,
 ) -> u8 {
-    // SAFETY: This function's contract; the table lives for the process.
-    check_switch_to_euro(unsafe { &*context.cast::<Shared>() });
+    check_switch_to_euro();
     1
 }

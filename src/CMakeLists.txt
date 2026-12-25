@@ -74,7 +74,6 @@ add_files(
     autoreplace_type.h
     base_consist.h
     base_media_base.h
-    base_media_func.h
     base_media_graphics.h
     base_media_music.h
     base_media_sounds.h
@@ -192,7 +191,6 @@ add_files(
     gfx_layout_fallback.h
     gfx_type.h
     gfxinit.cpp
-    gfxinit.h
     goal.cpp
     goal_base.h
     goal_cmd.h
@@ -253,6 +251,7 @@ add_files(
     rust/clock_native.hpp
     rust/clock_registration.hpp
     rust/clock_state.h
+    rust/clock_table.h
     rust/clock_timer.h
     rust/services_ffi.h
     rust/command_cost_ffi.h
@@ -281,13 +280,13 @@ add_files(
     map.cpp
     map_func.h
     map_type.h
+    md5_type.h
     misc.cpp
     misc_cmd.cpp
     misc_cmd.h
     misc_gui.cpp
     mixer.cpp
     mixer.h
-    music.cpp
     music_gui.cpp
     newgrf.cpp
     newgrf.h

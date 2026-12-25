@@ -31,6 +31,18 @@ impl WindowNumberEnum {
     pub const WN_GAME_OPTIONS_NEWGRF_STATE: Self = Self(3);
 }
 
+/// Native `GameOptionsInvalidationData`: the data of `InvalidateData` for the game options and
+/// `NewGRF` windows.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct GameOptionsInvalidationData(u8);
+crate::enum_type::impl_underlying!(GameOptionsInvalidationData, u8; to_underlying);
+
+impl GameOptionsInvalidationData {
+    /// `NewGRFs` were just rescanned.
+    pub(crate) const GOID_NEWGRF_RESCANNED: Self = Self(1);
+}
+
 /// Native `WindowClass`, retaining every underlying `u16` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

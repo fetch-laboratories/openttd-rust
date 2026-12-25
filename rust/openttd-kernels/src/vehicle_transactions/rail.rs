@@ -25,6 +25,7 @@ use crate::raw_field::{read_field, write_field};
 use crate::script_object::PackCommand;
 use crate::services::{CommandCost, Cost};
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::station_type::StationID;
 use crate::strings_type::StringID;
 use crate::tile_type::TILE_SIZE;
@@ -75,7 +76,6 @@ struct Ctx {
     c: &'static CommonServices,
     t: &'static TransactionServices,
     g: &'static GroupServices,
-    w: &'static crate::fleet::transactions::Services,
 }
 // Field reads keep the original member-call shape at each use.
 #[allow(clippy::unused_self)]
@@ -91,7 +91,6 @@ impl Ctx {
             c,
             t: c.base,
             g: c.base.groups,
-            w: c.transactions,
         }
     }
     /// `new Train()`.
@@ -553,10 +552,7 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
 
         new.set_reliability(engine.reliability());
         new.set_reliability_spd_dec(engine.reliability_spd_dec());
-        Ctx::vref(v).set_max_age(crate::engine_capabilities::get_life_length_in_days(
-            x.r.capabilities,
-            engine,
-        ));
+        Ctx::vref(v).set_max_age(crate::engine_capabilities::get_life_length_in_days(engine));
         crate::train::Handle::from_record(v).set_railtypes(engine.rail_veh_info().railtypes());
         Ctx::vref(v)
             .set_service_interval(x.t.interval_default(company, VehicleType::VEH_TRAIN) as u16);
@@ -734,7 +730,7 @@ fn check_new_train(x: Ctx, original_dst: R, dst: R, original_src: R, src: R) -> 
     /* Get a free unit number and check whether it's within the bounds.
      * There will always be a maximum of one new train. */
     if get_free_unit_number(x.t.shared, VehicleType::VEH_TRAIN)
-        <= x.t.shared.settings().max_trains()
+        <= settings_game().vehicle.max_trains.get()
     {
         return None;
     }
@@ -751,7 +747,7 @@ fn check_train_attachment(x: Ctx, mut t: R) -> Option<StringID> {
     /* The maximum length for a train. For each part we decrease this by one
      * and if the result is negative the train is simply too long. */
     // Unsigned `uint8_t * uint` arithmetic, then the original's `int` conversion.
-    let mut allowed_len = (u32::from(x.w.max_train_length()) * TILE_SIZE)
+    let mut allowed_len = (u32::from(settings_game().vehicle.max_train_length.get()) * TILE_SIZE)
         .wrapping_sub(u32::from(x.length(t)))
         .cast_signed();
     /* For free-wagon chains, check if they are within the max_train_length limit. */

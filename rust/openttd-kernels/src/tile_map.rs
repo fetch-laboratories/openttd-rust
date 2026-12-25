@@ -9,6 +9,7 @@
 //! `None` denotes an unavailable raw backend or a failed native precondition.
 use crate::map_func::TileTypeAccess;
 use crate::services_assert::{native_assert, native_check};
+use crate::settings_type::settings_game;
 use crate::slope_type::Slope;
 use crate::tile_type::TileIndex;
 use crate::tile_type::TileType;
@@ -684,7 +685,9 @@ impl crate::map_func::World<'_> {
     /// inner-tile assertion in asserting builds.
     #[inline]
     pub(crate) fn set_tile_type(&self, t: TileIndex, kind: TileType) {
-        set_tile_type(self, t, kind, || self.shared.settings().freeform_edges());
+        set_tile_type(self, t, kind, || {
+            settings_game().construction.freeform_edges.get()
+        });
     }
 
     /// `SetTropicZone`: set the tropic zone. Requires `tile < Map::Size()`.

@@ -17,13 +17,12 @@
 #include "script_fatalerror.hpp"
 
 #include "../network/network_content.h"
-#include "../3rdparty/md5/md5.h"
 #include "../ai/ai_scanner.hpp"
 #include "../game/game_scanner.hpp"
 #include "../fileio_func.h"
-#include "../rust/script_scanner_table.h"
 #include "../rust/services_ffi.h"
 #include "../rust/service_table_check.hpp"
+#include "abi-table-script_scanner.h"
 #include "abi-visit-OpenTTDScriptScannerServices.hpp"
 
 #include "../safeguards.h"
@@ -92,78 +91,6 @@ void ScriptScanner::RegisterScript(std::unique_ptr<ScriptInfo> &&info)
 	if (openttd_rust_script_scanner_register_script(this->registry.get(), GetRustScriptScannerServices(), &info->Record()) != 0) info.release();
 }
 
-struct ScriptFileChecksumCreator : FileScanner {
-	MD5Hash md5sum; ///< The final md5sum.
-	Subdirectory dir; ///< The directory to look in.
-
-	/**
-	 * Initialise the md5sum to be all zeroes,
-	 * so we can easily xor the data.
-	 */
-	ScriptFileChecksumCreator(Subdirectory dir) : dir(dir) {}
-
-	/* Add the file and calculate the md5 sum. */
-	bool AddFile(const std::string &filename, size_t, const std::string &) override
-	{
-		Md5 checksum;
-		uint8_t buffer[1024];
-		size_t len, size;
-
-		/* Open the file ... */
-		auto f = FioFOpenFile(filename, "rb", this->dir, &size);
-		if (!f.has_value()) return false;
-
-		/* ... calculate md5sum... */
-		while ((len = fread(buffer, 1, (size > sizeof(buffer)) ? sizeof(buffer) : size, *f)) != 0 && size != 0) {
-			size -= len;
-			checksum.Append(buffer, len);
-		}
-
-		MD5Hash tmp_md5sum;
-		checksum.Finish(tmp_md5sum);
-
-		/* ... and xor it to the overall md5sum. */
-		this->md5sum ^= tmp_md5sum;
-
-		return true;
-	}
-};
-
-/**
- * The checksum IsSameScript compares: of the script's files in its tar, or of the `.nut` files beside its main script.
- * @param subdir The directory to look in.
- * @param tar_file The tar file the script was in, if any.
- * @param main_script_span The full path of the script.
- * @param[out] md5sum The checksum.
- */
-static void ScriptChecksum(uint8_t subdir, OpenTTDByteSpan tar_file, OpenTTDByteSpan main_script_span, uint8_t (*md5sum)[MD5_HASH_BYTES]) noexcept
-{
-	Subdirectory dir = static_cast<Subdirectory>(subdir);
-	ScriptFileChecksumCreator checksum(dir);
-	std::string_view tar_filename(reinterpret_cast<const char *>(tar_file.data), tar_file.size);
-	std::optional<std::vector<std::string>> tar_files;
-	if (!tar_filename.empty() && (tar_files = GetTarFiles(dir, tar_filename)).has_value()) {
-		/* The main script is in a tar file, so find all files that
-		 * are in the same tar and add them to the MD5 checksumming. */
-		for (const std::string &name : *tar_files) {
-			/* Check the extension. */
-			auto ext = name.rfind('.');
-			if (ext == std::string_view::npos || !StrEqualsIgnoreCase(name.substr(ext), ".nut")) continue;
-
-			checksum.AddFile(name, 0, {});
-		}
-	} else {
-		/* There'll always be at least 1 path separator character in a script
-		 * main script name as the search algorithm requires the main script to
-		 * be in a subdirectory of the script directory; so <dir>/<path>/main.nut. */
-		std::string_view main_script(reinterpret_cast<const char *>(main_script_span.data), main_script_span.size);
-		std::string path{main_script.substr(0, main_script.find_last_of(PATHSEPCHAR))};
-		checksum.Scan(".nut", path);
-	}
-
-	std::ranges::copy(checksum.md5sum, *md5sum);
-}
-
 /**
  * `std::make_unique<T>()` stored in the slot, then its `Initialize`, which scans: what that
  * raises goes to the unwind slot, and the published scanner and the scripts registered stay.
@@ -172,7 +99,7 @@ static void ScriptChecksum(uint8_t subdir, OpenTTDByteSpan tar_file, OpenTTDByte
  * @return Whether it returned without raising.
  */
 template <typename T>
-static bool NewScanner(ScriptUnwind *unwind, ScriptScanner **slot) noexcept
+static uint8_t NewScanner(ScriptUnwind *unwind, ScriptScanner **slot) noexcept
 {
 	try {
 		T *scanner = new T();
@@ -188,14 +115,12 @@ static bool NewScanner(ScriptUnwind *unwind, ScriptScanner **slot) noexcept
 const OpenTTDScriptScannerServices &GetRustScriptScannerServices() noexcept
 {
 	static const OpenTTDScriptScannerServices services{
-		.shared = &GetRustSharedServices(),
-
 		.ai_scanner_info_new = NewScanner<AIScannerInfo>,
 		.ai_scanner_library_new = NewScanner<AIScannerLibrary>,
 		.game_scanner_info_new = NewScanner<GameScannerInfo>,
 		.game_scanner_library_new = NewScanner<GameScannerLibrary>,
 		.info_delete = [](ScriptInfo *info) noexcept { delete info; },
-		.rescan_dir = [](ScriptUnwind *unwind, ScriptScanner *scanner) noexcept {
+		.rescan_dir = [](ScriptUnwind *unwind, ScriptScanner *scanner) noexcept -> uint8_t {
 			try {
 				scanner->RescanDir();
 			} catch (...) {
@@ -205,21 +130,16 @@ const OpenTTDScriptScannerServices &GetRustScriptScannerServices() noexcept
 			return true;
 		},
 		.scanner_delete = [](ScriptScanner *scanner) noexcept { delete scanner; },
-		.script_checksum = ScriptChecksum,
+		.shared = &GetRustSharedServices(),
 	};
 	return services;
 }
 
 bool CheckAbi_script_scanner() { return AbiServicesComplete(GetRustScriptScannerServices()); }
 
-bool ScriptScanner::HasScript(const ContentInfo &ci, bool md5sum)
-{
-	return openttd_rust_script_scanner_has_script(this->registry.get(), GetRustScriptScannerServices(), &ci, md5sum, to_underlying(this->GetDirectory())) != 0;
-}
-
 std::optional<std::string_view> ScriptScanner::FindMainScript(const ContentInfo &ci, bool md5sum)
 {
-	const OpenTTDScriptInfo *info = openttd_rust_script_scanner_find_main_script(this->registry.get(), GetRustScriptScannerServices(), &ci, md5sum, to_underlying(this->GetDirectory()));
+	const OpenTTDScriptInfo *info = openttd_rust_script_scanner_find_main_script(this->registry.get(), &ci, md5sum);
 	if (info == nullptr) return std::nullopt;
 	return RustBytesView(info->main_script);
 }

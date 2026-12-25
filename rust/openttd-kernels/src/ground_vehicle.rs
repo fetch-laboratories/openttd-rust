@@ -25,6 +25,7 @@ use crate::map_func::World;
 use crate::newgrf_properties::PropertyID;
 use crate::raw_field::{read_field, write_field};
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::tile_type::{TILE_SIZE, TILE_UNIT_MASK};
 use crate::track_func::track_status_to_track_bits;
 use crate::track_type::{TrackBits, Trackdir};
@@ -347,7 +348,7 @@ pub(crate) trait GroundVehicleType {
         w: &World<'_>,
         v: VehicleRef,
     ) -> VehicleAccelerationModel;
-    fn get_slope_steepness(s: &Services) -> u32;
+    fn get_slope_steepness() -> u32;
     fn get_display_max_speed(v: VehicleRef) -> i32;
     fn get_max_track_speed(w: &World<'_>, v: VehicleRef) -> u16;
     fn tile_may_have_sloped_track(
@@ -420,8 +421,7 @@ impl GroundVehicleType for Train {
     )]
     fn get_weight(s: &Services, v: VehicleRef, o: Owner) -> u16 {
         let mut weight = cargo_spec_get(v.cargo_type())
-            .weight_of_n_units_in_train(s.shared().settings(), Services::stored_count(v))
-            as u16;
+            .weight_of_n_units_in_train(Services::stored_count(v)) as u16;
         /* Vehicle weight is not added for articulated parts. */
         if !v.is_articulated_part() {
             let engine = v.get_engine(s.vehicle);
@@ -449,8 +449,7 @@ impl GroundVehicleType for Train {
     fn get_max_weight(s: &Services, v: VehicleRef, o: Owner) -> u16 {
         hit(witness::GROUND_FULL_WEIGHT);
         let mut weight = cargo_spec_get(v.cargo_type())
-            .weight_of_n_units_in_train(s.shared().settings(), s.determine_capacity(v))
-            as u16;
+            .weight_of_n_units_in_train(s.determine_capacity(v)) as u16;
         /* Vehicle weight is not added for articulated parts. */
         if !v.is_articulated_part() {
             let engine = v.get_engine(s.vehicle);
@@ -537,8 +536,8 @@ impl GroundVehicleType for Train {
     }
     /// Returns the slope steepness used by this vehicle.
     #[inline]
-    fn get_slope_steepness(s: &Services) -> u32 {
-        u32::from(s.shared().settings().train_slope_steepness())
+    fn get_slope_steepness() -> u32 {
+        u32::from(settings_game().vehicle.train_slope_steepness.get())
     }
     /// `Train::GetDisplayMaxSpeed`.
     #[inline]
@@ -725,8 +724,8 @@ impl GroundVehicleType for RoadVehicle {
     }
     /// Returns the slope steepness used by this vehicle.
     #[inline]
-    fn get_slope_steepness(s: &Services) -> u32 {
-        u32::from(s.shared().settings().roadveh_slope_steepness())
+    fn get_slope_steepness() -> u32 {
+        u32::from(settings_game().vehicle.roadveh_slope_steepness.get())
     }
     /// `RoadVehicle::GetDisplayMaxSpeed`.
     #[inline]
@@ -928,7 +927,7 @@ impl<T: GroundVehicleType> GroundVehicle<T> {
                 uo.state,
                 cache.cached_slope_resistance,
                 current_weight
-                    .wrapping_mul(T::get_slope_steepness(s))
+                    .wrapping_mul(T::get_slope_steepness())
                     .wrapping_mul(100)
             );
             part = u.next();
@@ -1497,7 +1496,7 @@ mod tests {
         ) -> VehicleAccelerationModel {
             unreachable!()
         }
-        fn get_slope_steepness(_: &Services) -> u32 {
+        fn get_slope_steepness() -> u32 {
             2
         }
         fn get_display_max_speed(_: VehicleRef) -> i32 {

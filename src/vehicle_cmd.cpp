@@ -62,16 +62,14 @@
 
 /* Synchronous native storage/presentation leaves only. No Rust borrow crosses
  * these calls; allocation or formatting failures terminate in noexcept leaves. */
-static uint16_t VehicleTransactionClampInterval(int32_t interval, bool percent) noexcept { return GetServiceIntervalClamped(interval, percent); }
 const OpenTTDVehicleTransactionServices &GetRustVehicleTransactionServices() noexcept
 {
 	static const OpenTTDVehicleTransactionServices services{
-		.shared = &GetRustSharedServices(),
 		.commands = &GetRustCommandServices(),
 		.cost = &GetRustCommandCostServices(),
 		.groups = &FleetGroupServices(),
-		.interval_clamp = VehicleTransactionClampInterval,
 		.max_name = MAX_LENGTH_VEHICLE_NAME_CHARS,
+		.shared = &GetRustSharedServices(),
 	};
 	return services;
 }
@@ -360,7 +358,6 @@ CommandCost CmdChangeServiceInt(DoCommandFlags flags, VehicleID veh_id, uint16_t
 }
 
 #include "rust/service_table_check.hpp"
-#include "abi-visit-OpenTTDVehicleTransactionServices.hpp"
 #include "abi-visit-OpenTTDVehicleBuildServices.hpp"
 #include "abi-visit-OpenTTDVehicleCloneServices.hpp"
-bool CheckAbi_vehicle_cmd() { return AbiServicesComplete(GetRustVehicleTransactionServices()) && AbiServicesComplete(GetRustVehicleBuildServices()) && AbiServicesComplete(GetRustVehicleCloneServices()); }
+bool CheckAbi_vehicle_cmd() { return AbiServicesComplete(GetRustVehicleBuildServices()) && AbiServicesComplete(GetRustVehicleCloneServices()); }

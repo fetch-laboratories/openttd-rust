@@ -73,6 +73,7 @@ use crate::rail_type::RailType;
 use crate::road::{road_type_is_road, road_type_is_tram};
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadType};
 use crate::script_object::PackCommand;
+use crate::settings_type::settings_game;
 use crate::slope_type::Slope;
 use crate::station_base::{Airport, get_primary_road_stop};
 use crate::station_type::AirportAnimationTrigger;
@@ -275,7 +276,6 @@ crate::abi::service_table! {
         pub command: *const CommandServices,
         pub cost: *const CommandCostServices,
         pub default_bridge_info: extern "C" fn(u8) -> BridgeSpan,
-        pub distant_join: extern "C" fn() -> bool,
         pub lifecycle: *const crate::station_lifecycle::Services,
         pub links: *const crate::station_service::Links,
         pub new_station: extern "C" fn(u32) -> *mut BaseStation,
@@ -287,11 +287,8 @@ crate::abi::service_table! {
         pub orders_dirty: extern "C" fn(),
         pub rail: *const RailCommandServices,
         pub shared: *const Services,
-        pub spread: extern "C" fn() -> u8,
         pub station: *const World,
         pub station_list_classes_invalidate: extern "C" fn(),
-        pub stop_on_competitor_road: extern "C" fn() -> bool,
-        pub stop_on_town_road: extern "C" fn() -> bool,
         pub town_view_dirty: extern "C" fn(*const crate::town::Town),
         pub train: *const crate::train::Leaves,
         pub vehicle: *const crate::vehicle::VehicleServices,
@@ -701,7 +698,7 @@ impl<'a> Ctx<'a> {
          *   2) The tile is non-flat and the build_on_slopes switch is disabled.
          */
         if (!allow_steep && is_steep_slope(tileh))
-            || (!self.shared.settings().build_on_slopes() && tileh != Slope::SLOPE_FLAT)
+            || (!settings_game().construction.build_on_slopes.get() && tileh != Slope::SLOPE_FLAT)
         {
             return out.error(STR_ERROR_FLAT_LAND_REQUIRED);
         }
@@ -1541,7 +1538,7 @@ impl Ctx<'_> {
                 i32::from(w) - 1,
                 i32::from(h) - 1,
                 crate::map_func::World::new(self.shared).size_y(),
-                (self.world().environment.freeform_edges)(),
+                settings_game().construction.freeform_edges.get(),
             ) != TileIndex::INVALID_TILE
     }
     /// The path reservation context of the train table.
@@ -2003,12 +2000,12 @@ impl Ctx<'_> {
         }
         let distant_join = station_to_join != StationID::Invalid;
         if distant_join
-            && (!(self.s.distant_join)()
+            && (!settings_game().station.distant_join_stations.get()
                 || Station::get_if_valid(self.shared, station_to_join).is_null())
         {
             return crate::command_func::cmd_error(cost);
         }
-        let station_spread = (self.s.spread)();
+        let station_spread = settings_game().station.station_spread.get();
         if h_org > station_spread || w_org > station_spread {
             return crate::command_func::cmd_error(cost);
         }
@@ -2904,10 +2901,15 @@ impl Ctx<'_> {
         if road_rt != RoadType::INVALID_ROADTYPE {
             let road_owner = world.get_road_owner(cur_tile, RoadTramType::RTT_ROAD);
             if road_owner == CompanyID::OWNER_TOWN {
-                if !(self.s.stop_on_town_road)() {
+                if !settings_game().construction.road_stop_on_town_road.get() {
                     return cost.error(STR_ERROR_DRIVE_THROUGH_ON_TOWN_ROAD);
                 }
-            } else if !(self.s.stop_on_competitor_road)() && road_owner != CompanyID::OWNER_NONE {
+            } else if !settings_game()
+                .construction
+                .road_stop_on_competitor_road
+                .get()
+                && road_owner != CompanyID::OWNER_NONE
+            {
                 unsafe {
                     self.command
                         .ownership(ret.0, road_owner, TileIndex::from_base(0));
@@ -2950,7 +2952,7 @@ impl Ctx<'_> {
         if tram_rt != RoadType::INVALID_ROADTYPE {
             let tram_owner = world.get_road_owner(cur_tile, RoadTramType::RTT_TRAM);
             if crate::company_base::is_valid_id(self.shared, tram_owner)
-                && (!(self.s.stop_on_competitor_road)()
+                && (!settings_game().construction.road_stop_on_competitor_road.get()
                     /* Disallow breaking end-of-line of someone else
                      * so trams can still reverse on this tile. */
                     || world
@@ -3304,7 +3306,7 @@ impl Ctx<'_> {
             return crate::command_func::cmd_error(cost);
         }
         /* Check if the requested road stop is too big */
-        let station_spread = (self.s.spread)();
+        let station_spread = settings_game().station.station_spread.get();
         if width > station_spread || length > station_spread {
             return cost.error(STR_ERROR_STATION_TOO_SPREAD_OUT);
         }
@@ -3322,7 +3324,7 @@ impl Ctx<'_> {
             h: u16::from(length),
         };
         if distant_join
-            && (!(self.s.distant_join)()
+            && (!settings_game().station.distant_join_stations.get()
                 || Station::get_if_valid(self.shared, station_to_join).is_null())
         {
             return crate::command_func::cmd_error(cost);
@@ -4293,7 +4295,7 @@ impl Ctx<'_> {
     /// `GetAirportNoiseLevelForDistance`: get a possible noise reduction factor
     /// based on distance from town center. The further you get, the less noise
     /// you generate.
-    fn get_airport_noise_level_for_distance(&self, spec: *const AirportSpec, distance: u32) -> u8 {
+    fn get_airport_noise_level_for_distance(spec: *const AirportSpec, distance: u32) -> u8 {
         // SAFETY: A slot of the static array or the dummy constant; a field-sized load.
         let noise_level = unsafe { (*spec).noise_level };
         /* 0 cannot be accounted, and 1 is the lowest that can be reduced from town.
@@ -4305,9 +4307,8 @@ impl Ctx<'_> {
          * adding the town_council_tolerance 4 times, as a way to graduate, depending of the tolerance.
          * Basically, it says that the less tolerant a town is, the bigger the distance before
          * an actual decrease can be granted */
-        let town_tolerance_distance = 8_u8.wrapping_add(
-            crate::town::council_tolerance(unsafe { &*self.s.shared }).wrapping_mul(4),
-        );
+        let town_tolerance_distance =
+            8_u8.wrapping_add(crate::town::council_tolerance().wrapping_mul(4));
         /* now, we want to have the distance segmented using the distance judged bareable by town
          * This will give us the coefficient of reduction the distance provides. */
         let noise_reduction = distance / u32::from(town_tolerance_distance);
@@ -4333,7 +4334,7 @@ impl Ctx<'_> {
                 let (nearest, dist) =
                     self.airport_get_nearest_town_of(&crate::map_func::World::new(self.shared), st);
                 let spec = crate::station_base::station_airport_get_spec(st);
-                let noise = self.get_airport_noise_level_for_distance(spec, dist);
+                let noise = Self::get_airport_noise_level_for_distance(spec, dist);
                 let noise_reached = Self::noise_reached(nearest);
                 unsafe {
                     noise_reached.write(noise_reached.read().wrapping_add(u16::from(noise)));
@@ -4356,22 +4357,20 @@ impl Ctx<'_> {
     ) -> (StringID, *const crate::town::Town) {
         let mut authority_refuse_message = STR_NULL;
         let mut authority_refuse_town = std::ptr::null();
-        // SAFETY: The entry's live shared table.
-        if unsafe { (*self.s.shared).settings() }.station_noise_level() {
+        if settings_game().economy.station_noise_level.get() {
             /* do not allow to build a new airport if this raise the town noise over the maximum allowed by town */
             // `nearest` is read only with the setting on: with no towns the original
             // returns the estimate without dereferencing it.
             let noise_reached = Self::noise_reached(nearest);
             // SAFETY: The airport's live nearest town.
             if u32::from(unsafe { noise_reached.read() }) + newnoise_level
-                > u32::from(unsafe { crate::town::max_town_noise(self.shared, nearest) })
+                > u32::from(unsafe { crate::town::max_town_noise(nearest) })
             {
                 authority_refuse_message = STR_ERROR_LOCAL_AUTHORITY_REFUSES_NOISE;
                 authority_refuse_town = nearest;
             }
-        } else if TownCouncilAttitudes::from_underlying(crate::town::council_tolerance(unsafe {
-            &*self.s.shared
-        })) != TownCouncilAttitudes::TOWN_COUNCIL_PERMISSIVE
+        } else if TownCouncilAttitudes::from_underlying(crate::town::council_tolerance())
+            != TownCouncilAttitudes::TOWN_COUNCIL_PERMISSIVE
         {
             let t = crate::town::spatial::closest_town_from_tile(self.shared, tile, u32::MAX);
             let mut num = 0_u32;
@@ -4448,7 +4447,7 @@ impl Ctx<'_> {
         }
         let distant_join = station_to_join != StationID::Invalid;
         if distant_join
-            && (!(self.s.distant_join)()
+            && (!settings_game().station.distant_join_stations.get()
                 || Station::get_if_valid(self.shared, station_to_join).is_null())
         {
             return crate::command_func::cmd_error(cost);
@@ -4466,7 +4465,7 @@ impl Ctx<'_> {
         // SAFETY: A slot of the static array; the reads below are field-sized loads, and the
         // two methods read the slot alone.
         unsafe {
-            if !AirportSpec::is_available(spec, runtime)
+            if !AirportSpec::is_available(spec)
                 || usize::from(layout) >= (*spec).layouts.len()
                 || !AirportSpec::is_within_map_bounds(spec, layout, tile, runtime)
             {
@@ -4491,7 +4490,7 @@ impl Ctx<'_> {
             w: u16::from(w),
             h: u16::from(h),
         };
-        let station_spread = (self.s.spread)();
+        let station_spread = settings_game().station.station_spread.get();
         if w > station_spread || h > station_spread {
             return cost.error(STR_ERROR_STATION_TOO_SPREAD_OUT);
         }
@@ -4525,7 +4524,7 @@ impl Ctx<'_> {
             tile,
             self.airport_tiles(spec, layout, tile).map(|t| t.tile),
         );
-        let newnoise_level = u32::from(self.get_airport_noise_level_for_distance(spec, dist));
+        let newnoise_level = u32::from(Self::get_airport_noise_level_for_distance(spec, dist));
         /* Check if local auth would allow a new airport */
         let (authority_refuse_message, authority_refuse_town) =
             self.check_local_authority_allows_airport(tile, nearest, newnoise_level);
@@ -4601,7 +4600,7 @@ impl Ctx<'_> {
         };
         self.after_station_tile_set_change(st, true, StationType::Airport);
         station_view_invalidation(st);
-        if unsafe { (*self.s.shared).settings() }.station_noise_level() {
+        if settings_game().economy.station_noise_level.get() {
             (self.s.town_view_dirty)(nearest);
         }
     }
@@ -4670,12 +4669,12 @@ impl Ctx<'_> {
              * And as for construction, always remove it, even if the setting is not set, in order to avoid the
              * need of recalculation */
             let (nearest, dist) = self.airport_get_nearest_town_of(&world, st);
-            let noise = self.get_airport_noise_level_for_distance(spec, dist);
+            let noise = Self::get_airport_noise_level_for_distance(spec, dist);
             let noise_reached = Self::noise_reached(nearest);
             unsafe {
                 noise_reached.write(noise_reached.read().wrapping_sub(u16::from(noise)));
             }
-            if unsafe { (*self.s.shared).settings() }.station_noise_level() {
+            if settings_game().economy.station_noise_level.get() {
                 (self.s.town_view_dirty)(nearest);
             }
         }
@@ -4732,7 +4731,7 @@ pub(crate) fn airport_noise_level_at(
     let (c, rotation) = unsafe { (Ctx::new(s), (&(*spec).layouts)[0].rotation) };
     let it = c.airport_tiles(spec, 0, tile).map(|t| t.tile);
     let (_, dist) = c.airport_get_nearest_town(spec, rotation, tile, it);
-    c.get_airport_noise_level_for_distance(spec, dist)
+    Ctx::get_airport_noise_level_for_distance(spec, dist)
 }
 /// `AirportGetNearestTown(...)->index`, as [`airport_noise_level_at`].
 #[expect(unsafe_code, reason = "reads a spec slot's first layout in place")]
@@ -5076,7 +5075,7 @@ impl Ctx<'_> {
         }
         let distant_join = station_to_join != StationID::Invalid;
         if distant_join
-            && (!(self.s.distant_join)()
+            && (!settings_game().station.distant_join_stations.get()
                 || Station::get_if_valid(self.shared, station_to_join).is_null())
         {
             return crate::command_func::cmd_error(cost);
@@ -5375,7 +5374,7 @@ impl Ctx<'_> {
         /* An industry tile has now been replaced with a station tile, this may change the overlap between station catchments and industry tiles.
          * Recalculate the station catchment for all stations currently in the industry's nearby list.
          * Clear the industry's station nearby list first because Station::RecomputeCatchment cannot remove nearby industries in this case. */
-        if self.shared.settings().station_serve_neutral() {
+        if settings_game().station.serve_neutral_industries.get() {
             let industry = base_station_base::industry(st);
             let list = crate::industry::stations_near(industry);
             // SAFETY: Live industry owner; the set is moved into a local before the visits.
@@ -5748,8 +5747,8 @@ impl Ctx<'_> {
     ) {
         crate::witness::hit(crate::witness::STATION_CMD_TERRAFORM);
         let world = crate::map_func::World::new(self.shared);
-        if self.shared.settings().build_on_slopes()
-            && crate::autoslope::autoslope_enabled(self.shared)
+        if settings_game().construction.build_on_slopes.get()
+            && crate::autoslope::autoslope_enabled()
             /* TODO: If you implement newgrf callback 149 'land slope check', you have to decide what to do with it here.
              *       TTDP does not call it.
              */
@@ -6122,7 +6121,7 @@ impl Ctx<'_> {
                 .wrapping_sub(y)) as u16,
         };
         /* make sure the final size is not too big. */
-        let station_spread = (self.s.spread)();
+        let station_spread = settings_game().station.station_spread.get();
         if new_ta.w > u16::from(station_spread) || new_ta.h > u16::from(station_spread) {
             out.error(STR_ERROR_STATION_TOO_SPREAD_OUT);
         } else {

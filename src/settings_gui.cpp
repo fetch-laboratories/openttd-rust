@@ -101,7 +101,7 @@ struct BaseSetTextfileWindow : public TextfileWindow {
 	const std::string name; ///< Name of the content.
 	const StringID content_type; ///< STR_CONTENT_TYPE_xxx for title.
 
-	BaseSetTextfileWindow(Window *parent, TextfileType file_type, const std::string &name, const std::string &textfile, StringID content_type) : TextfileWindow(parent, file_type), name(name), content_type(content_type)
+	BaseSetTextfileWindow(Window *parent, TextfileType file_type, std::string_view name, const std::string &textfile, StringID content_type) : TextfileWindow(parent, file_type), name(name), content_type(content_type)
 	{
 		this->ConstructWindow();
 		this->LoadTextfile(textfile, BASESET_DIR);
@@ -127,7 +127,7 @@ template <class TBaseSet>
 void ShowBaseSetTextfileWindow(Window *parent, TextfileType file_type, const TBaseSet *baseset, StringID content_type)
 {
 	parent->CloseChildWindowById(WC_TEXTFILE, file_type);
-	new BaseSetTextfileWindow(parent, file_type, baseset->name, *baseset->GetTextfile(file_type), content_type);
+	new BaseSetTextfileWindow(parent, file_type, baseset->Name(), *baseset->GetTextfile(file_type), content_type);
 }
 
 /**
@@ -139,8 +139,8 @@ void ShowBaseSetTextfileWindow(Window *parent, TextfileType file_type, const TBa
 template <typename TBaseSet>
 static std::string GetListLabel(const TBaseSet *baseset)
 {
-	if (baseset->GetNumInvalid() == 0) return GetString(STR_JUST_RAW_STRING, baseset->name);
-	return GetString(STR_BASESET_STATUS, baseset->name, baseset->GetNumInvalid());
+	if (baseset->GetNumInvalid() == 0) return GetString(STR_JUST_RAW_STRING, baseset->Name());
+	return GetString(STR_BASESET_STATUS, baseset->Name(), baseset->GetNumInvalid());
 }
 
 template <class T>
@@ -1126,18 +1126,18 @@ struct GameOptionsWindow : Window {
 			}
 
 			case WID_GO_BASE_GRF_OPEN_URL:
-				if (BaseGraphics::GetUsedSet() == nullptr || BaseGraphics::GetUsedSet()->url.empty()) return;
-				OpenBrowser(BaseGraphics::GetUsedSet()->url);
+				if (BaseGraphics::GetUsedSet() == nullptr || BaseGraphics::GetUsedSet()->Url().empty()) return;
+				OpenBrowser(std::string{BaseGraphics::GetUsedSet()->Url()});
 				break;
 
 			case WID_GO_BASE_SFX_OPEN_URL:
-				if (BaseSounds::GetUsedSet() == nullptr || BaseSounds::GetUsedSet()->url.empty()) return;
-				OpenBrowser(BaseSounds::GetUsedSet()->url);
+				if (BaseSounds::GetUsedSet() == nullptr || BaseSounds::GetUsedSet()->Url().empty()) return;
+				OpenBrowser(std::string{BaseSounds::GetUsedSet()->Url()});
 				break;
 
 			case WID_GO_BASE_MUSIC_OPEN_URL:
-				if (BaseMusic::GetUsedSet() == nullptr || BaseMusic::GetUsedSet()->url.empty()) return;
-				OpenBrowser(BaseMusic::GetUsedSet()->url);
+				if (BaseMusic::GetUsedSet() == nullptr || BaseMusic::GetUsedSet()->Url().empty()) return;
+				OpenBrowser(std::string{BaseMusic::GetUsedSet()->Url()});
 				break;
 
 			case WID_GO_BASE_GRF_CONTENT_DOWNLOAD:
@@ -1550,9 +1550,9 @@ struct GameOptionsWindow : Window {
 
 		this->SetWidgetDisabledState(WID_GO_BASE_GRF_PARAMETERS, BaseGraphics::GetUsedSet() == nullptr || !BaseGraphics::GetUsedSet()->IsConfigurable());
 
-		this->SetWidgetDisabledState(WID_GO_BASE_GRF_OPEN_URL, BaseGraphics::GetUsedSet() == nullptr || BaseGraphics::GetUsedSet()->url.empty());
-		this->SetWidgetDisabledState(WID_GO_BASE_SFX_OPEN_URL, BaseSounds::GetUsedSet() == nullptr || BaseSounds::GetUsedSet()->url.empty());
-		this->SetWidgetDisabledState(WID_GO_BASE_MUSIC_OPEN_URL, BaseMusic::GetUsedSet() == nullptr || BaseMusic::GetUsedSet()->url.empty());
+		this->SetWidgetDisabledState(WID_GO_BASE_GRF_OPEN_URL, BaseGraphics::GetUsedSet() == nullptr || BaseGraphics::GetUsedSet()->Url().empty());
+		this->SetWidgetDisabledState(WID_GO_BASE_SFX_OPEN_URL, BaseSounds::GetUsedSet() == nullptr || BaseSounds::GetUsedSet()->Url().empty());
+		this->SetWidgetDisabledState(WID_GO_BASE_MUSIC_OPEN_URL, BaseMusic::GetUsedSet() == nullptr || BaseMusic::GetUsedSet()->Url().empty());
 
 		for (TextfileType tft = TFT_CONTENT_BEGIN; tft < TFT_CONTENT_END; tft++) {
 			this->SetWidgetDisabledState(WID_GO_BASE_GRF_TEXTFILE + tft, BaseGraphics::GetUsedSet() == nullptr || !BaseGraphics::GetUsedSet()->GetTextfile(tft).has_value());

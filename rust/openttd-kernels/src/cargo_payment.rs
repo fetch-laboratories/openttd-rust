@@ -30,6 +30,7 @@ use crate::math::{clamp_to_u8, clamp_to_u16};
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, CargoCallbackMask};
 use crate::pool::{PoolCore, RecordPool, pool_record};
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::source_type::{Source, SourceType};
 use crate::station_type::StationID;
 use crate::tile_type::TileIndex;
@@ -399,7 +400,7 @@ fn deliver_goods(ctx: &FinalDelivery<'_>, args: DeliverGoods) -> i64 {
     // SAFETY: The immutable process-lifetime subsidy table.
     let subsidies = unsafe { &*(s.subsidies)() };
     if subsidies.check_subsidised(cargo_type, company, src, || st) {
-        profit = match subsidies.shared().settings().subsidy_multiplier() {
+        profit = match settings_game().difficulty.subsidy_multiplier.get() {
             0 => profit.saturating_add(profit >> 1),
             1 => profit.saturating_mul(2),
             2 => profit.saturating_mul(3),
@@ -577,7 +578,9 @@ pub(crate) unsafe fn pay_transfer(
             cargo,
         ));
 
-    let profit = profit.saturating_mul(i64::from(shared.settings().feeder_payment_share())) / 100;
+    let profit = profit.saturating_mul(i64::from(
+        settings_game().economy.feeder_payment_share.get(),
+    )) / 100;
 
     // SAFETY: The caller's live payment.
     unsafe {
@@ -727,7 +730,6 @@ mod income_tests {
         static CALLS: Cell<u32> = const { Cell::new(0) };
         /// The last callback's `var18`; like the fixture's global, never reset.
         static ARGUMENT: Cell<u32> = const { Cell::new(0) };
-        static SHARE: Cell<u8> = const { Cell::new(0) };
     }
     /// `CargoSpec::Get(0)`: the profit callback is enabled.
     fn set_spec(bitnum: u8, current_payment: i64, transit_periods: [u8; 2]) {
@@ -858,12 +860,7 @@ mod income_tests {
     fn transfer_cases() -> Vec<(String, String)> {
         // A 256 by 256 map: the packet was loaded on tile (0, 0) and is paid on (250, 0).
         crate::map_func::fixture::without_tiles(8, 256 * 256, true);
-        let settings = crate::settings_type::SettingAddresses {
-            feeder_payment_share: SHARE.with(Cell::as_ptr),
-            ..crate::settings_type::SettingAddresses::NULL
-        };
-        let mut shared = crate::services::fixture();
-        shared.settings = &raw const settings;
+        let shared = crate::services::fixture();
         let radices = [SHARES.len(), EXTREMES.len(), EXTREMES.len()];
         (0..radices.iter().product())
             .map(|index| {
@@ -882,7 +879,7 @@ mod income_tests {
         feeder: i64,
         share: u8,
     ) -> (String, String) {
-        SHARE.set(share);
+        settings_game().economy.feeder_payment_share.set(share);
         CALLS.set(0);
         let mut payment = CargoPayment {
             route_profit: i64::MIN,

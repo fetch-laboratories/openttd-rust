@@ -1,5 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! `newgrf_config.h` and `newgrf_config.cpp`: finding `NewGRFs` and configuring them.
+//! `newgrf_config.h` and `newgrf_config.cpp`: finding `NewGRFs` and configuring them, with the
+//! scan for all of them.
 //!
 //! `GRFConfig`, `GRFError`, `GRFParameterInfo` and `GRFIdentifier` are defined here and read in
 //! place by C++ through their generated declarations, with the four config lists
@@ -16,20 +17,24 @@ use crate::base_bitset_type;
 use crate::bitmath_func::{gb, sb, sb_u8};
 use crate::debug::{Bytes, debug};
 use crate::fileio_func::fio_check_file_exists;
-use crate::fileio_func::scan::{FileScanner, Scan, ScanFailed, report};
+use crate::fileio_func::scan::{FileScanner, Scan};
+use crate::fileio_func::tar::tar_scanner_do_scan;
+use crate::fileio_func::{TarScannerMode, TarScannerModes, fio_fopen_file};
 use crate::fileio_type::Subdirectory;
 use crate::game_state::GameState;
 use crate::industrytype::NativeVec;
-use crate::md5::MD5Hash;
+use crate::md5::{MD5Hash, md5_of_file};
 use crate::newgrf::GrfLoadingStage;
 use crate::newgrf_text::get_grf_string_from_grf_text_wrapper;
 use crate::newgrf_text_type::{GRFTextList, GRFTextWrapper};
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
+use crate::stdio::{FileHandle, SEEK_SET, position_to_size};
 use crate::strings_type::StringID;
-use crate::window_type::{WindowClass, WindowNumber, WindowNumberEnum};
+use crate::window_type::{
+    GameOptionsInvalidationData, WindowClass, WindowNumber, WindowNumberEnum,
+};
 use std::ops::ControlFlow;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(test)]
 mod tests;
@@ -973,6 +978,59 @@ pub(crate) fn get_grf_config(grfid: u32, mask: u32) -> *mut GRFConfig {
     std::ptr::null_mut()
 }
 
+/// `GRFGetSizeOfDataSection`: get the data section size of a GRF, or `SIZE_MAX` if the file has
+/// no separate data section.
+pub(crate) fn grf_get_size_of_data_section(f: &mut FileHandle) -> usize {
+    /// `_grf_cont_v2_sig`, behind the two zero bytes no version 1 file starts with.
+    const SIGNATURE: [u8; 10] = [0, 0, b'G', b'R', b'F', 0x82, 0x0D, 0x0A, 0x1A, 0x0A];
+    const HEADER_LEN: usize = 14;
+
+    let mut data = [0; HEADER_LEN];
+    if f.read(&mut data) == HEADER_LEN
+        && let Some(&offset) = data.strip_prefix(&SIGNATURE).and_then(<[u8]>::as_array)
+    {
+        // Valid container version 2, get data section size.
+        let offset = u32::from_le_bytes(offset) as usize;
+        if offset >= 1024 * 1024 * 1024 {
+            debug!(grf, 0, "Unexpectedly large offset for NewGRF");
+            // Having more than 1 GiB of data is very implausible. Mostly because then
+            // all pools in OpenTTD are flooded already. Or it's just Action C all over.
+            // In any case, the offsets to graphics will likely not work either.
+            return usize::MAX;
+        }
+        return HEADER_LEN + offset;
+    }
+
+    usize::MAX
+}
+
+/// `CalcGRFMD5Sum`: calculate the MD5 sum for a GRF, and store it in the config. `subdir` is the
+/// subdirectory to look in. Returns whether the MD5 sum was successfully computed.
+#[expect(unsafe_code, reason = "a live config (the module's contract)")]
+fn calc_grf_md5sum(config: *mut GRFConfig, subdir: Subdirectory) -> bool {
+    let mut size = 0;
+
+    // open the file
+    // SAFETY: The module's contract; the borrow ends with the call, which reads no config.
+    let filename = unsafe { &(*config).filename };
+    let Some(mut f) = fio_fopen_file(filename, b"rb", subdir, Some(&mut size)) else {
+        return false;
+    };
+
+    let start = f.tell();
+    size = size.min(grf_get_size_of_data_section(&mut f));
+
+    if start < 0 || f.seek(position_to_size(start), SEEK_SET) < 0 {
+        return false;
+    }
+
+    // calculate md5sum
+    // SAFETY: As above.
+    unsafe { (*config).ident.md5sum = md5_of_file(&mut f, size) };
+
+    true
+}
+
 /// `FillGRFDetails`: find the GRFID of a given grf, and calculate its md5sum. `is_static`
 /// when the grf is static; `subdir` is the subdirectory to search in. Returns whether the
 /// operation was successfully completed.
@@ -1027,20 +1085,20 @@ pub(crate) fn fill_grf_details(
         }
     }
 
-    s.calc_grf_md5sum(config, subdir)
+    calc_grf_md5sum(config, subdir)
 }
 
 /// `GRFFileScanner::AddFile`: scan one file found by the scanner and add its config to
 /// `_all_grfs` unless the same GRF is there already; `num_scanned` counts it either way.
-/// `exit_game` is `_exit_game` at entry. Returns whether the config was added.
+/// Returns whether the config was added.
 fn add_file(
     s: &crate::newgrf_loading::Services,
     filename: &[u8],
     num_scanned: &mut u32,
-    exit_game: bool,
+    world: &crate::genworld::WorldServices,
 ) -> bool {
     // Abort if the user stopped the game during a scan.
-    if exit_game {
+    if (world.exit_game)() {
         return false;
     }
 
@@ -1076,8 +1134,23 @@ fn same_grf(c: *const GRFConfig, gc: *const GRFConfig) -> bool {
 
 /// The config of a live list `position`, which the list takes, inserted before the element at
 /// `position`.
-fn insert_grf_config(list: *mut GRFConfigList, position: usize, config: *mut GRFConfig) {
+pub(crate) fn insert_grf_config(list: *mut GRFConfigList, position: usize, config: *mut GRFConfig) {
     edit_list(list, |list| list.insert(position, config));
+}
+
+/// `list.erase(list.begin() + first, list.begin() + end)`: the erased configs are freed.
+pub(crate) fn erase_grf_configs(list: *mut GRFConfigList, first: usize, end: usize) {
+    edit_list(list, |list| {
+        for config in list.drain(first..end) {
+            delete_config(config);
+        }
+    });
+}
+
+/// `GRFBuildParamList`: build a string containing space separated parameter values.
+fn grf_build_param_list(c: &GRFConfig) -> String {
+    let values: Vec<_> = c.param.iter().map(u32::to_string).collect();
+    values.join(" ")
 }
 
 /* Exports for the C++ facades of newgrf_config.h. */
@@ -1316,11 +1389,7 @@ pub unsafe extern "C" fn openttd_rust_grf_config_list_erase(
     first: usize,
     end: usize,
 ) {
-    edit_list(list, |list| {
-        for config in list.drain(first..end) {
-            delete_config(config);
-        }
-    });
+    erase_grf_configs(list, first, end);
 }
 
 /// `ClearGRFConfigList`.
@@ -1443,6 +1512,18 @@ pub unsafe extern "C" fn openttd_rust_fill_grf_details(
     u8::from(fill_grf_details(s, config, is_static, subdir))
 }
 
+/// `GRFBuildParamList`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export")]
+pub extern "C" fn openttd_rust_grf_build_param_list(
+    c: &GRFConfig,
+    sink: crate::news_func::Sink,
+    target: *mut std::ffi::c_void,
+) {
+    let result = grf_build_param_list(c);
+    sink(target, result.as_ptr(), result.len());
+}
+
 /// `UpdateNewGRFConfigPalette`.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export")]
@@ -1450,13 +1531,19 @@ pub extern "C" fn openttd_rust_update_newgrf_config_palette(s: &crate::services:
     update_newgrf_config_palette(s);
 }
 
+/// `_skip_all_newgrf_scanning`: set this flag to prevent any `NewGRF` scanning from being done, 1
+/// for the next scan alone. The command line raises it.
+#[unsafe(export_name = "_skip_all_newgrf_scanning")]
+#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
+static SKIP_ALL_NEWGRF_SCANNING: GameState<i32> = GameState::new(0);
+
 /// `GRFFileScanner`: helper for scanning for files with GRF as extension.
 struct GRFFileScanner<'a> {
     services: &'a crate::newgrf_loading::Services,
     /// The number of GRFs we have scanned.
     num_scanned: u32,
-    /// `_exit_game`, read for each file.
-    exit_game: &'a AtomicBool,
+    /// The table of `_exit_game`, which is read for each file.
+    world: &'a crate::genworld::WorldServices,
 }
 
 impl FileScanner for GRFFileScanner<'_> {
@@ -1471,36 +1558,108 @@ impl FileScanner for GRFFileScanner<'_> {
             self.services,
             &filename[basepath_length..],
             &mut self.num_scanned,
-            self.exit_game.load(Ordering::SeqCst),
+            self.world,
         ))
     }
 }
 
-/// `GRFFileScanner::DoScan` after its skip flag: scan for GRFs, and store the number scanned in
-/// `num_scanned`. Returns the number added; duplicate `NewGRFs` and base sets are ignored in it.
-///
-/// # Safety
-/// `num_scanned` is writable.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export that stores the caller's count")]
-pub unsafe extern "C" fn openttd_rust_grf_file_scanner_scan(
-    s: &crate::newgrf_loading::Services,
-    exit_game: &AtomicBool,
-    num_scanned: *mut u32,
-    failed: ScanFailed,
-    target: *mut std::ffi::c_void,
-) -> u32 {
-    let mut scanner = GRFFileScanner {
-        services: s,
-        num_scanned: 0,
-        exit_game,
-    };
-    let mut scan = Scan {
-        scanner: &mut scanner,
-        extension: b".grf",
-    };
-    let result = scan.scan(Subdirectory::NEWGRF_DIR, true, true);
-    // SAFETY: This function's contract.
-    unsafe { num_scanned.write(scanner.num_scanned) };
-    report(result, failed, target)
+impl GRFFileScanner<'_> {
+    /// `DoScan`: do the scan for GRFs. Returns the number added. An entry whose status cannot be
+    /// read ends the program, as the original's exception does, which the game loop lets pass.
+    #[expect(unsafe_code, reason = "the serialized skip flag")]
+    fn do_scan(
+        services: &crate::newgrf_loading::Services,
+        world: &crate::genworld::WorldServices,
+    ) -> u32 {
+        let skip = SKIP_ALL_NEWGRF_SCANNING.get();
+        // SAFETY: The module's contract; one load and one store.
+        unsafe {
+            if *skip > 0 {
+                if *skip == 1 {
+                    *skip = 0;
+                }
+                return 0;
+            }
+        }
+
+        let mut fs = GRFFileScanner {
+            services,
+            num_scanned: 0,
+            world,
+        };
+        let mut scan = Scan {
+            scanner: &mut fs,
+            extension: b".grf",
+        };
+        let ret = match scan.scan(Subdirectory::NEWGRF_DIR, true, true) {
+            Ok(num) => num,
+            Err(end) => end.terminate(),
+        };
+        // The number scanned and the number returned may not be the same;
+        // duplicate NewGRFs and base sets are ignored in the return value.
+        let settings = services.shared().settings();
+        settings.set_last_newgrf_count(fs.num_scanned);
+        ret
+    }
+}
+
+/// `GRFSorter`: simple sorter for GRFS. Returns true if the name of the first `NewGRF` is before
+/// the name of the second.
+#[expect(unsafe_code, reason = "two live configs (the module's contract)")]
+fn grf_sorter(c1: *const GRFConfig, c2: *const GRFConfig) -> bool {
+    // SAFETY: The module's contract; the names live during the comparison, which reads them only.
+    let (name1, name2) = unsafe { ((*c1).get_name().bytes(), (*c2).get_name().bytes()) };
+    crate::string_func::str_natural_compare(name1, name2, false) < 0
+}
+
+/// `ScanNewGRFFiles` and `DoScanNewGRFFiles`: scan for all `NewGRFs`. `on_scanned` is the call of
+/// the callback, which there may be none of, after the scanning is complete: it returns false
+/// where the callback raised an exception, and then so does this function, without the steps
+/// that follow the call.
+pub(crate) fn scan_newgrf_files(
+    world: &crate::genworld::WorldServices,
+    on_scanned: Option<impl FnOnce() -> bool>,
+) -> bool {
+    let grf = crate::gfxinit::grf_services();
+    let mark_whole_screen_dirty = || (grf.shared().screen_dirty)();
+
+    // First set the modal progress. This ensures that it will eventually let go of the paint
+    // mutex.
+    (world.set_modal)(true);
+    // Only then can we really start, especially by marking the whole screen dirty. Get those
+    // other windows hidden!.
+    mark_whole_screen_dirty();
+
+    clear_grf_config_list(ALL_GRFS.get());
+    tar_scanner_do_scan(TarScannerModes::from_element(TarScannerMode::NewGRF));
+
+    debug!(grf, 1, "Scanning for NewGRFs");
+    let num = GRFFileScanner::do_scan(grf, world);
+
+    debug!(grf, 1, "Scan complete, found {num} files");
+    // The comparison reads the names alone, and no list.
+    edit_list(ALL_GRFS.get(), |all| {
+        crate::std_sort::sort(all, |&c1, &c2| grf_sorter(c1, c2));
+    });
+    (crate::gfxinit::services().network_after_newgrf_scan)();
+
+    // Yes... these are the NewGRF windows
+    crate::window_func::invalidate_window_classes_data(WindowClass::WC_SAVELOAD, 0, true);
+    crate::window_func::invalidate_window_data(
+        WindowClass::WC_GAME_OPTIONS,
+        WindowNumber::from(WindowNumberEnum::WN_GAME_OPTIONS_NEWGRF_STATE),
+        i32::from(GameOptionsInvalidationData::GOID_NEWGRF_RESCANNED.to_underlying()),
+        true,
+    );
+    if !(world.exit_game)()
+        && let Some(on_scanned) = on_scanned
+        && !on_scanned()
+    {
+        return false;
+    }
+
+    crate::window_func::close_window_by_class(WindowClass::WC_MODAL_PROGRESS, 0);
+    (world.set_modal)(false);
+    mark_whole_screen_dirty();
+    true
 }
