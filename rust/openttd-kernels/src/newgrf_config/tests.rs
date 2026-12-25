@@ -453,12 +453,12 @@ fn scan(skip: i32, exit_game: bool, scanned: Option<bool>) -> (bool, Vec<String>
     }
     let count: &'static std::cell::Cell<u32> = Box::leak(Box::new(std::cell::Cell::new(9)));
     crate::gfxinit::testing::install(
-        crate::gfxinit::testing::table(),
-        crate::services::Services {
+        &crate::gfxinit::testing::table(),
+        &crate::services::Services {
             screen_dirty,
             ..crate::test_tables::SHARED
         },
-        crate::settings_type::SettingAddresses {
+        &crate::settings_type::SettingAddresses {
             last_newgrf_count: count.as_ptr(),
             ..crate::settings_type::SettingAddresses::NULL
         },

@@ -179,12 +179,12 @@ fn an_index_past_the_sets_is_fatal() {
         "Basesounds::GetSet(): index 2 out of range",
     );
     crate::gfxinit::testing::install(
-        crate::gfxinit::testing::table(),
-        crate::services::Services {
+        &crate::gfxinit::testing::table(),
+        &crate::services::Services {
             fatal_error,
             ..crate::test_tables::SHARED
         },
-        SettingAddresses::NULL,
+        &SettingAddresses::NULL,
         |_| {},
     );
     let media = SoundsSet::media();
@@ -216,13 +216,10 @@ fn a_description_falls_back_to_the_language_and_the_default() {
 /// The text of a set with one entry in `[metadata]` for each kind's need, every file of which is
 /// `file` with the checksum `md5`.
 pub(crate) fn set_text(kind: &[&str], version: &str, file: &str, md5: &str) -> Vec<u8> {
-    let files: String = kind
-        .iter()
-        .map(|name| format!("{name} = {file}\n"))
-        .collect();
+    let files = kind.join(&format!(" = {file}\n"));
     format!(
         "[metadata]\nname = Set\nshortname = SETS\nversion = {version}\ndescription = A set\npalette = DOS\n\
-         [files]\n{files}[md5s]\n{file} = {md5}\n[origin]\ndefault = Look elsewhere\n"
+         [files]\n{files} = {file}\n[md5s]\n{file} = {md5}\n[origin]\ndefault = Look elsewhere\n"
     )
     .into_bytes()
 }

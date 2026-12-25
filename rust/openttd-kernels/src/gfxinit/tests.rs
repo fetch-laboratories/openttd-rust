@@ -72,7 +72,7 @@ fn bind_blitters(with_opengl: bool, with_sse: bool) {
 
 fn install_tables() {
     install(
-        Services {
+        &Services {
             after_blitter_change,
             blitter_autodetected: AUTODETECTED.as_ptr(),
             font_aa_state,
@@ -80,8 +80,8 @@ fn install_tables() {
             support8bpp: SUPPORT8BPP.as_ptr().cast(),
             ..table()
         },
-        crate::test_tables::SHARED,
-        SettingAddresses::NULL,
+        &crate::test_tables::SHARED,
+        &SettingAddresses::NULL,
         |grf| {
             grf.display_opt = display_opt;
             grf.user_error = user_error;

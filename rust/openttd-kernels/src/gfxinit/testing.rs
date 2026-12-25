@@ -87,30 +87,33 @@ static DEFAULT_PALETTE: u8 = 1;
 /// Bind `services` for the test's process, over a loader's table that `edit` completes and a
 /// shared table with `shared`'s entries and `settings`.
 pub(crate) fn install(
-    services: Services,
-    shared: crate::services::Services,
-    settings: SettingAddresses,
+    services: &Services,
+    shared: &crate::services::Services,
+    settings: &SettingAddresses,
     edit: impl FnOnce(&mut crate::newgrf_loading::Services),
 ) {
     let settings = leak(SettingAddresses {
         newgrf_default_palette: &raw const DEFAULT_PALETTE,
-        ..settings
+        ..*settings
     });
-    let shared = leak(crate::services::Services { settings, ..shared });
+    let shared = leak(crate::services::Services {
+        settings,
+        ..*shared
+    });
     let mut engine = crate::engine_loading::TEST_TABLE;
     engine.shared = shared;
     let mut table = crate::newgrf_loading::table_with_engine(leak(engine));
     edit(&mut table);
     GRF.exchange(leak(table));
-    super::SERVICES.exchange(leak(Services { grf, ..services }));
+    super::SERVICES.exchange(leak(Services { grf, ..*services }));
 }
 
 /// [`install`] of the recording table alone.
 pub(crate) fn install_default() {
     install(
-        table(),
-        crate::test_tables::SHARED,
-        SettingAddresses::NULL,
+        &table(),
+        &crate::test_tables::SHARED,
+        &SettingAddresses::NULL,
         |_| {},
     );
 }

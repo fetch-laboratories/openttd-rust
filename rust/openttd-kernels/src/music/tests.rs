@@ -36,7 +36,7 @@ fn music_set(dir: &TestDir, songs: &[(&str, &str)], rest: &str) -> Option<Box<Mu
     }
     text += "[md5s]\n";
     for (_, song) in songs {
-        text += &format!("{song} = 00000000000000000000000000000000\n");
+        text.extend([*song, " = 00000000000000000000000000000000\n"]);
     }
     dir.write("gm/sub/set.obm", (text + rest).as_bytes());
     let ini = IniLoadFile::from_disk(b"sub/set.obm", Subdirectory::OLD_GM_DIR);
