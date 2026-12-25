@@ -2853,7 +2853,9 @@ def added_records(repository: str, head: str) -> list[dict[str, Any]]:
     for commit in (head, base):
         if not cleanup_contract.has_commit(commit):
             raise ValueError(f"Commit {commit} is not in this clone; fetch it")
-    base = stacked_base.gate_base(base, head, run=cleanup_contract.git)
+    base = stacked_base.gate_base(
+        base, head, run=cleanup_contract.git, queued_only=True
+    )
     return cleanup_contract.records_between(base, head)
 
 

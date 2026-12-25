@@ -83,9 +83,23 @@ class Stack(unittest.TestCase):
     def leave(self, number: int, parent: str) -> None:
         self.git("push", "-q", "origin", f":{stacked_base.QUEUE}pr-{number}-{parent}")
 
-    def gate_base(self, head: str, base: str = "") -> str:
-        with contextlib.redirect_stderr(io.StringIO()) as printed:
-            found = stacked_base.gate_base(base or self.base, head, run=self.git)
+    # The PRs `gh` says are open, or None where it fails.
+    opened: tuple[int, ...] | None = ()
+
+    def gh(self, *arguments: str) -> str:
+        if self.opened is None:
+            raise subprocess.CalledProcessError(1, "gh")
+        number = int(arguments[-1].rsplit("/", 1)[1])
+        return json.dumps({"state": "open" if number in self.opened else "closed"})
+
+    def gate_base(self, head: str, base: str = "", **options: bool) -> str:
+        with (
+            contextlib.redirect_stderr(io.StringIO()) as printed,
+            patch.object(vcs, "gh", self.gh),
+        ):
+            found = stacked_base.gate_base(
+                base or self.base, head, run=self.git, **options
+            )
         self.printed = printed.getvalue()
         return found
 
@@ -117,6 +131,36 @@ class GateBaseTests(Stack):
         self.assertEqual(self.gate_base(upper, lower), lower)
         self.leave(1, self.base)
         self.assertEqual(self.gate_base(upper), self.base)
+
+    def test_a_local_gate_takes_an_open_lower_pr_and_the_others_do_not(self) -> None:
+        lower = self.commit("lower", self.base)
+        abandoned = self.commit("abandoned", lower)
+        upper = self.commit("upper", abandoned)
+        self.git("checkout", "-qB", "work", upper)
+        self.pull(1, lower)
+        self.pull(2, abandoned)
+        self.pull(3, upper)
+        # A closed PR's commits, here #2's, stay this change's.
+        self.opened = (1, 3)
+        self.assertEqual(self.gate_base("HEAD"), lower)
+        self.assertEqual(self.gate_base("HEAD", queued_only=True), self.base)
+        with self.event("pull_request", {"number": 3}):
+            self.assertEqual(self.gate_base("HEAD"), self.base)
+        self.opened = None
+        self.assertEqual(self.gate_base("HEAD"), self.base)
+        self.assertIn("not read", self.printed)
+        # Without a branch name nothing tells the change's own PR from a lower one.
+        self.opened = (1, 3)
+        self.git("checkout", "-q", "--detach")
+        self.assertEqual(self.gate_base("HEAD"), self.base)
+
+    def test_a_window_of_the_protected_branch_keeps_its_base(self) -> None:
+        lower = self.commit("lower", self.base)
+        tip = self.merge(self.base, lower)
+        self.pull(1, lower)
+        self.push(tip, TIP)
+        self.assertEqual(self.gate_base(tip), self.base)
+        self.assertEqual(self.gate_base(self.commit("own", tip)), tip)
 
     def test_an_unrelated_queued_pr_or_the_pr_itself_changes_nothing(self) -> None:
         own, other = self.commit("own", self.base), self.commit("other", self.base)
