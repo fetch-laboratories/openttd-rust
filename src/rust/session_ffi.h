@@ -58,7 +58,6 @@ struct OpenTTDSessionServices {
 	void (*get_save_load_error_message)(OpenTTDRustStringSink, void *) noexcept OPENTTD_SERVICE_DEFAULT(get_save_load_error_message);
 	void (*get_save_load_error_type)(OpenTTDRustStringSink, void *) noexcept OPENTTD_SERVICE_DEFAULT(get_save_load_error_type);
 	bool (*has_gui)() noexcept OPENTTD_SERVICE_DEFAULT(has_gui);
-	void (*joining_social)() noexcept OPENTTD_SERVICE_DEFAULT(joining_social);
 	void (*leave_survey)() noexcept OPENTTD_SERVICE_DEFAULT(leave_survey);
 	OpenTTDSessionLoadArguments (*load_arguments)(OpenTTDSessionLoad *) noexcept OPENTTD_SERVICE_DEFAULT(load_arguments);
 	void (*load_config)() noexcept OPENTTD_SERVICE_DEFAULT(load_config);
@@ -80,8 +79,6 @@ struct OpenTTDSessionServices {
 	bool (*scripts_enabled)() noexcept OPENTTD_SERVICE_DEFAULT(scripts_enabled);
 	void (*set_company_settings)(CompanySettings *) noexcept OPENTTD_SERVICE_DEFAULT(set_company_settings);
 	void (*set_sound_ini_set)() noexcept OPENTTD_SERVICE_DEFAULT(set_sound_ini_set);
-	void (*social_callbacks)() noexcept OPENTTD_SERVICE_DEFAULT(social_callbacks);
-	void (*social_mode)(GameMode) noexcept OPENTTD_SERVICE_DEFAULT(social_mode);
 	void (*sound)() noexcept OPENTTD_SERVICE_DEFAULT(sound);
 	void (*sprite_lru)() noexcept OPENTTD_SERVICE_DEFAULT(sprite_lru);
 	OpenTTDVehicleSchedulerTables (*vehicle_calendar_tables)() noexcept OPENTTD_SERVICE_DEFAULT(vehicle_calendar_tables);

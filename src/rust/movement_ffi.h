@@ -23,16 +23,7 @@ struct OpenTTDIndustryTileServices;
 struct OpenTTDObjectServices;
 struct OpenTTDTownLeaves;
 struct OpenTTDTrainServices;
-struct OpenTTDMovementServices {
-	const OpenTTDSharedServices *shared;
-	const OpenTTDOrdersLeaves *orders;
-	const OpenTTDTrainServices *train;
-	const OpenTTDVehicleServices *vehicle;
-	uint16_t (*road_type_speed)(RoadType) noexcept OPENTTD_SERVICE_DEFAULT(road_type_speed);
-	const OpenTTDObjectServices *objects;
-	const OpenTTDTownLeaves *town;
-	const OpenTTDIndustryTileServices *industry_tiles;
-};
+struct OpenTTDMovementServices;
 extern const OpenTTDMovementServices _rust_movement_services;
 const OpenTTDMovementServices &GetRustMovementServices() noexcept;
 extern "C" {

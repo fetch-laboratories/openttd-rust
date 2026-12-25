@@ -12,10 +12,9 @@
 
 #include "debug.h"
 #include "fileio_func.h"
+#include "rust/string_services.h"
 #include "rust/ini_ffi.h"
 
-/** The bytes of a name, a value or a comment. */
-inline OpenTTDByteSpan IniSpan(std::string_view text) { return {reinterpret_cast<const uint8_t *>(text.data()), text.size()}; }
 
 /** The items of a group or the groups of a file, in their order, as references to \a T. */
 template <typename T, typename Record>
@@ -51,7 +50,7 @@ struct IniItem : OpenTTDIniItem {
 	/** The value of this item, valid until it is set. */
 	std::optional<std::string_view> Value() const { return this->has_value ? std::make_optional(RustBytesView(this->value)) : std::nullopt; }
 	/** Replace the current value with another value. */
-	void SetValue(std::string_view value) { openttd_rust_ini_item_set_value(this, IniSpan(value)); }
+	void SetValue(std::string_view value) { openttd_rust_ini_item_set_value(this, RustByteSpan(value)); }
 };
 
 /** A group within an ini file. Rust makes and owns it. */
@@ -70,13 +69,13 @@ struct IniGroup : OpenTTDIniGroup {
 	void SetComment(std::string_view comment) { RustBytesAssign(this->comment, comment); }
 
 	/** Get the item with the given name, or \c nullptr if not found. */
-	const IniItem *GetItem(std::string_view name) const { return static_cast<const IniItem *>(openttd_rust_ini_group_get_item(*this, IniSpan(name))); }
+	const IniItem *GetItem(std::string_view name) const { return static_cast<const IniItem *>(openttd_rust_ini_group_get_item(*this, RustByteSpan(name))); }
 	/** Get the item with the given name, and if it doesn't exist create a new item. */
-	IniItem &GetOrCreateItem(std::string_view name) { return static_cast<IniItem &>(*openttd_rust_ini_group_get_or_create_item(*this, IniSpan(name))); }
+	IniItem &GetOrCreateItem(std::string_view name) { return static_cast<IniItem &>(*openttd_rust_ini_group_get_or_create_item(*this, RustByteSpan(name))); }
 	/** Create an item with the given name. This does not reuse an existing item of the same name. */
-	IniItem &CreateItem(std::string_view name) { return static_cast<IniItem &>(*openttd_rust_ini_group_create_item(*this, IniSpan(name))); }
+	IniItem &CreateItem(std::string_view name) { return static_cast<IniItem &>(*openttd_rust_ini_group_create_item(*this, RustByteSpan(name))); }
 	/** Remove the item with the given name. */
-	void RemoveItem(std::string_view name) { openttd_rust_ini_group_remove_item(*this, IniSpan(name)); }
+	void RemoveItem(std::string_view name) { openttd_rust_ini_group_remove_item(*this, RustByteSpan(name)); }
 	/** Clear all items in the group. */
 	void Clear() { openttd_rust_ini_group_clear(*this); }
 };
@@ -96,8 +95,8 @@ struct IniLoadFile : OpenTTDIniLoadFile {
 	IniLoadFile(const IniGroupNameList &list_group_names = {}, const IniGroupNameList &seq_group_names = {})
 	{
 		std::vector<OpenTTDByteSpan> list_names, seq_names;
-		for (std::string_view name : list_group_names) list_names.push_back(IniSpan(name));
-		for (std::string_view name : seq_group_names) seq_names.push_back(IniSpan(name));
+		for (std::string_view name : list_group_names) list_names.push_back(RustByteSpan(name));
+		for (std::string_view name : seq_group_names) seq_names.push_back(RustByteSpan(name));
 		openttd_rust_ini_load_file_construct(this, list_names.data(), list_names.size(), seq_names.data(), seq_names.size());
 	}
 	IniLoadFile(const IniLoadFile &) = delete;
@@ -108,13 +107,13 @@ struct IniLoadFile : OpenTTDIniLoadFile {
 	IniRange<const IniGroup, OpenTTDIniGroup> Groups() const { return IniRange<const IniGroup, OpenTTDIniGroup>(this->groups); }
 
 	/** Get the group with the given name, or \c nullptr if not found. */
-	const IniGroup *GetGroup(std::string_view name) const { return static_cast<const IniGroup *>(openttd_rust_ini_load_file_get_group(*this, IniSpan(name))); }
+	const IniGroup *GetGroup(std::string_view name) const { return static_cast<const IniGroup *>(openttd_rust_ini_load_file_get_group(*this, RustByteSpan(name))); }
 	/** Get the group with the given name, or \c nullptr if not found. */
-	IniGroup *GetGroup(std::string_view name) { return static_cast<IniGroup *>(openttd_rust_ini_load_file_get_group(*this, IniSpan(name))); }
+	IniGroup *GetGroup(std::string_view name) { return static_cast<IniGroup *>(openttd_rust_ini_load_file_get_group(*this, RustByteSpan(name))); }
 	/** Get the group with the given name, and if it doesn't exist create a new group. */
-	IniGroup &GetOrCreateGroup(std::string_view name) { return static_cast<IniGroup &>(*openttd_rust_ini_load_file_get_or_create_group(*this, IniSpan(name))); }
+	IniGroup &GetOrCreateGroup(std::string_view name) { return static_cast<IniGroup &>(*openttd_rust_ini_load_file_get_or_create_group(*this, RustByteSpan(name))); }
 	/** Remove the groups whose name starts with the given name. */
-	void RemoveGroup(std::string_view name) { openttd_rust_ini_load_file_remove_group(*this, IniSpan(name)); }
+	void RemoveGroup(std::string_view name) { openttd_rust_ini_load_file_remove_group(*this, RustByteSpan(name)); }
 
 	/**
 	 * Load the Ini file's data from the disk.
@@ -166,7 +165,7 @@ struct IniFile : IniLoadFile {
 	 * @param filename the file to save to.
 	 * @return true if saving succeeded.
 	 */
-	bool SaveToDisk(const std::string &filename) { return openttd_rust_ini_file_save_to_disk(*this, IniSpan(filename)) != 0; }
+	bool SaveToDisk(const std::string &filename) { return openttd_rust_ini_file_save_to_disk(*this, RustByteSpan(filename)) != 0; }
 
 	std::optional<FileHandle> OpenFile(std::string_view filename, Subdirectory subdir, size_t *size) override
 	{

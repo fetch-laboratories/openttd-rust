@@ -1,112 +1,204 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! `LoadTownData`: ordered validation and partial import, coordinates, founding
-//! attempts, failure signs and bounded expansion. File reading, JSON parsing and
-//! each feature's typed extraction stay native; Rust asks for one feature at a
-//! time, so a malformed later feature leaves earlier towns founded and unexpanded.
-use super::founding::{FoundingServices, TownLayout, TownSize};
+//! `LoadTownData` (`genworld.cpp`): ordered validation and partial import of a JSON file of towns,
+//! coordinates, founding attempts, failure signs and bounded expansion. Each town is checked when
+//! the import reaches it, so a malformed later one leaves the earlier towns founded and
+//! unexpanded.
+#![deny(unsafe_code)]
+
+use super::commands::{CmdExpandTown, ExpandTownContext};
+use super::founding::{
+    CmdFoundTown, FoundTownContext, FoundingServices, Frame, TownSize, cmd_found_town,
+};
 use super::{TOWN_POOL, Town};
+use crate::command::internal_post;
+use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::CompanyID;
 use crate::error::{WarningLevel, show_error_message};
+use crate::fileio_func::fio_fopen_file;
+use crate::fileio_type::Subdirectory;
 use crate::heightmap::HeightmapRotation;
-use crate::services::Services;
+use crate::json::{self, Value};
+use crate::services::{ByteSpan, CommandServices, Services};
+use crate::signs_cmd::CmdPlaceSign;
 use crate::strings_func::get_encoded_string;
-use crate::strings_type::{EncodedString, StringParameterData};
+use crate::strings_type::{EncodedString, StringID, StringParameterData};
 use crate::table::strings::{
     STR_TOWN_DATA_ERROR_BAD_COORDINATE, STR_TOWN_DATA_ERROR_FAILED_TO_FOUND_TOWN,
     STR_TOWN_DATA_ERROR_JSON_FORMATTED_INCORRECTLY, STR_TOWN_DATA_ERROR_LOAD_FAILED,
     STR_TOWN_DATA_ERROR_TOWN_FORMATTED_INCORRECTLY,
 };
 use crate::tile_type::TileIndex;
-use crate::town_type::TownExpandMode;
-use crate::town_type::TownID;
+use crate::town_type::{TownExpandMode, TownID};
 
-#[repr(C)]
-pub struct Frame {
-    _private: [u8; 0],
+/// One town of the file, after every type check.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Feature<'a> {
+    /// The name of the town.
+    name: &'a [u8],
+    /// The target population of the town when created in `OpenTTD`.
+    population: u32,
+    /// Should it be created as a city in `OpenTTD`?
+    is_city: bool,
+    /// The X coordinate of the town, as a proportion 0..1 of the maximum X coordinate.
+    x_proportion: f32,
+    /// The Y coordinate of the town, as a proportion 0..1 of the maximum Y coordinate.
+    y_proportion: f32,
 }
 
-/// One validated feature; the native frame keeps its name until the next `feature` call.
-#[repr(C)]
-pub struct Feature {
-    /// Target population; original `population`.
-    pub population: u32,
-    /// Original `x_proportion`: proportion 0..1 of the maximum X coordinate.
-    pub x: f32,
-    /// Original `y_proportion`: proportion 0..1 of the maximum Y coordinate.
-    pub y: f32,
-    /// Original `is_city`: whether to create a city.
-    pub city: bool,
+/// Why a feature is refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Malformed<'a> {
+    /// It is no object, or its name is missing or no string.
+    Name,
+    /// Another field of the town of this name is missing or has another type.
+    Field(&'a [u8]),
 }
 
-/// The feature passed every type check.
-pub const FEATURE_OK: u8 = 0;
-/// Past the last array element; status 2 is a non-object or a missing or non-string name.
-pub const FEATURE_END: u8 = 1;
-/// Another field is missing or mistyped; the native frame retains the town name.
-pub const FEATURE_NAMED_MALFORMED: u8 = 3;
-
-#[repr(C)]
-pub struct ImportServices {
-    /// `Command<CMD_EXPAND_TOWN>::Post`.
-    pub expand: extern "C" fn(u16, u32, u8),
-    pub feature: extern "C" fn(*mut Frame, usize, *mut Feature) -> u8,
-    /// `Command<CMD_FOUND_TOWN>::Do(DoCommandFlag::Execute, ...)`, returning the town ID.
-    pub found: extern "C" fn(*const Frame, u32, TownSize, bool, TownLayout, bool, u32) -> u16,
-    pub founding: *const FoundingServices,
-    /// Read and parse `_file_to_saveload`; false for any file, parse or non-array failure.
-    pub load: extern "C" fn(*mut Frame) -> bool,
-    /// The current feature's `name`, which the frame keeps until the next feature call.
-    pub name: extern "C" fn(*const Frame) -> crate::services::ByteSpan,
-    /// `Command<CMD_PLACE_SIGN>::Post`.
-    pub place_sign: extern "C" fn(u32, *const Frame),
-    pub shared: *const Services,
-}
-
-impl ImportServices {
-    /// `ShowErrorMessage(GetEncodedString(STR_TOWN_DATA_ERROR_LOAD_FAILED),
-    /// GetEncodedString(detail, name), WL_ERROR)` for the frame's current feature name.
-    fn named_error(&self, detail: crate::strings_type::StringID, frame: *const Frame) {
-        let name = (self.name)(frame);
-        // SAFETY: The frame keeps the name's bytes until the next feature call.
-        let name = unsafe { name.bytes() };
-        show_error_message(
-            &get_encoded_string(STR_TOWN_DATA_ERROR_LOAD_FAILED, &[]),
-            &get_encoded_string(detail, &[StringParameterData::String(name)]),
-            WarningLevel::WL_ERROR,
-            0,
-            0,
-            &EncodedString::default(),
-            CompanyID::Invalid,
-        );
+/// `get_to(uint32_t)` of a number: `static_cast<uint32_t>` of the type it is held as.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the original's static_cast<uint32_t>"
+)]
+fn get_u32(number: &Value) -> Option<u32> {
+    match *number {
+        Value::NumberInteger(value) => Some(value as u32),
+        Value::NumberUnsigned(value) => Some(value as u32),
+        // x86-64 compilers truncate to a signed 64-bit integer and keep its low 32 bits. The
+        // integer of a number outside its range has the sign bit alone.
+        Value::NumberFloat(value) if value.abs() < 9_223_372_036_854_775_808.0 => {
+            Some(value as i64 as u32)
+        }
+        Value::NumberFloat(_) => Some(0),
+        _ => None,
     }
-    fn format_error() {
-        show_error_message(
-            &get_encoded_string(STR_TOWN_DATA_ERROR_LOAD_FAILED, &[]),
-            &get_encoded_string(STR_TOWN_DATA_ERROR_JSON_FORMATTED_INCORRECTLY, &[]),
-            WarningLevel::WL_ERROR,
-            0,
-            0,
-            &EncodedString::default(),
-            CompanyID::Invalid,
-        );
-    }
+}
 
+/// `get_to(float)` of a number: one rounding of the value held.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    reason = "the original's static_cast<float>"
+)]
+fn get_f32(number: &Value) -> Option<f32> {
+    match *number {
+        Value::NumberInteger(value) => Some(value as f32),
+        Value::NumberUnsigned(value) => Some(value as f32),
+        Value::NumberFloat(value) => Some(value as f32),
+        _ => None,
+    }
+}
+
+impl<'a> Feature<'a> {
+    /// The checks of `LoadTownData` that all fields exist and are of the correct type, and
+    /// their conversions.
+    fn read(feature: &'a Value) -> Result<Self, Malformed<'a>> {
+        // Ensure JSON is formatted properly.
+        let Value::Object(members) = feature else {
+            return Err(Malformed::Name);
+        };
+        let member = |key: &str| members.get(key.as_bytes()).map(|member| &**member);
+
+        // Check to ensure all fields exist and are of the correct type.
+        // If the town name is formatted wrong, all we can do is give a general warning.
+        let Some(Value::String(name)) = member("name") else {
+            return Err(Malformed::Name);
+        };
+
+        // If other fields are formatted wrong, we can actually inform the player which town is the problem.
+        let malformed = Malformed::Field(name);
+        let Some(&Value::Boolean(is_city)) = member("city") else {
+            return Err(malformed);
+        };
+        let number = |key: &str| member(key).ok_or(malformed);
+        Ok(Self {
+            // Set town properties.
+            name,
+            population: number("population").and_then(|n| get_u32(n).ok_or(malformed))?,
+            is_city,
+            // Set town coordinates.
+            x_proportion: number("x").and_then(|n| get_f32(n).ok_or(malformed))?,
+            y_proportion: number("y").and_then(|n| get_f32(n).ok_or(malformed))?,
+        })
+    }
+}
+
+/// Read and parse the town data file: its array of towns, or `None` for a file that cannot be
+/// read whole or is no JSON array.
+fn read_town_data(filename: &[u8]) -> Option<Value> {
+    // Load the JSON file as a string initially. We'll parse it soon.
+    let mut filesize = 0;
+    let heightmap_dir = Subdirectory::HEIGHTMAP_DIR;
+    let mut f = fio_fopen_file(filename, b"rb", heightmap_dir, Some(&mut filesize))?;
+    let text = f.read_text(filesize)?;
+    drop(f);
+
+    // Now parse the JSON.
+    let town_data = json::parse(&text)?;
+
+    // Check for JSON formatting errors with the array of towns.
+    matches!(town_data, Value::Array(_)).then_some(town_data)
+}
+
+/// `ShowErrorMessage(GetEncodedString(STR_TOWN_DATA_ERROR_LOAD_FAILED), detail, WL_ERROR)`.
+fn load_error(detail: &EncodedString) {
+    show_error_message(
+        &get_encoded_string(STR_TOWN_DATA_ERROR_LOAD_FAILED, &[]),
+        detail,
+        WarningLevel::WL_ERROR,
+        0,
+        0,
+        &EncodedString::default(),
+        CompanyID::Invalid,
+    );
+}
+
+/// The general warning about the file's format.
+fn format_error() {
+    load_error(&get_encoded_string(
+        STR_TOWN_DATA_ERROR_JSON_FORMATTED_INCORRECTLY,
+        &[],
+    ));
+}
+
+/// The error `detail` about the town `name`.
+fn named_error(detail: StringID, name: &[u8]) {
+    load_error(&get_encoded_string(
+        detail,
+        &[StringParameterData::String(name)],
+    ));
+}
+
+/// One `LoadTownData`.
+struct Import<'a> {
+    /// The tables and native frames of `CmdFoundTown`.
+    founding: FoundTownContext,
+    /// The command table.
+    command: &'a CommandServices,
+    /// The table of the sign commands.
+    signs: &'a crate::signs_cmd::Services,
+    /// The shared table.
+    shared: &'a Services,
+}
+
+impl Import<'_> {
     /// `LoadTownData`: find the target tile with the original float products and unsigned conversions.
-    #[allow(
+    #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
-        clippy::cast_precision_loss
+        clippy::cast_precision_loss,
+        reason = "the original's float products and its conversions to uint"
     )]
-    pub(crate) fn target(
-        &self,
+    fn target(
+        shared: &Services,
         rotation: HeightmapRotation,
         x_proportion: f32,
         y_proportion: f32,
     ) -> TileIndex {
-        let s = unsafe { &*self.shared };
-        let map = s.map();
+        let map = shared.map();
         let max_x = map.max_x() as f32;
-        let max_y = crate::map_func::Map::max_y(crate::map_func::World::new(s).size_y()) as f32;
+        let max_y =
+            crate::map_func::Map::max_y(crate::map_func::World::new(shared).size_y()) as f32;
         match rotation {
             HeightmapRotation::HM_CLOCKWISE => {
                 // Tile coordinates align with what we expect.
@@ -128,15 +220,15 @@ impl ImportServices {
                 map.tile_xy(tile_x, (x_proportion * max_y) as u32)
             }
             _ => {
-                crate::services_assert::not_reached_through(s.not_reached);
+                crate::services_assert::not_reached_through(shared.not_reached);
                 TileIndex::from_base(0)
             }
         }
     }
 
     /// `LoadTownData`'s founding loop over `SpiralTileSequence(target_tile, 16, 0, 0)`.
-    fn found(&self, frame: *mut Frame, target_tile: TileIndex, feature: &Feature) -> TownID {
-        let s = unsafe { &*self.shared };
+    fn found(&self, target_tile: TileIndex, feature: &Feature<'_>) -> TownID {
+        let s = self.shared;
         let layout = s.settings().town_layout();
         let map = s.map();
         let size_y = crate::map_func::World::new(s).size_y();
@@ -154,15 +246,15 @@ impl ImportServices {
         // The target might be on water, blocked somehow, or on a steep slope that can't be terraformed by the founding command.
         while !spiral.is_end() {
             let tile = map.tile_xy(spiral.x, spiral.y);
-            town_id = TownID::from_base((self.found)(
-                frame,
-                tile.base(),
-                TownSize::TSZ_SMALL,
-                feature.city,
+            town_id = self.found_town(CmdFoundTown {
+                tile,
+                size: TownSize::TSZ_SMALL,
+                city: feature.is_city,
                 layout,
-                false,
-                0,
-            ));
+                random_location: false,
+                townnameparts: 0,
+                text: ByteSpan::of(feature.name),
+            });
             // Check if the command succeeded.
             if town_id != TownID::Invalid {
                 break;
@@ -172,55 +264,80 @@ impl ImportServices {
         town_id
     }
 
-    /// `genworld.cpp::LoadTownData`: found towns, then expand to target populations.
-    fn load_town_data(&self, frame: *mut Frame, rotation: HeightmapRotation) {
-        // Load the JSON file as a string initially. We'll parse it soon.
-        // Now parse the JSON.
-        // Check for JSON formatting errors with the array of towns.
-        if !(self.load)(frame) {
-            Self::format_error();
-            return;
+    /// `std::get<TownID>(Command<CMD_FOUND_TOWN>::Do(DoCommandFlag::Execute, ...))`. A tile that
+    /// `Do` rejects gives the default ID, 0, which is not `TownID::Invalid`.
+    #[expect(
+        unsafe_code,
+        reason = "the process-lifetime tables and the call-local result"
+    )]
+    fn found_town(&self, cmd: CmdFoundTown) -> TownID {
+        // SAFETY: The tables and the native frames are live for the import; `with_cost`
+        // constructs and destroys the native result around the synchronous command.
+        unsafe {
+            crate::command::with_cost(self.command.cost, |out| {
+                crate::command::command_do(
+                    self.command,
+                    out,
+                    cmd.tile,
+                    DoCommandFlags::from_element(DoCommandFlag::Execute),
+                    |flags| cmd_found_town(self.founding, out.0, flags, cmd),
+                )
+            })
         }
+    }
+
+    /// `Command<CMD_EXPAND_TOWN>::Post(town_id, grow_amount, modes)`.
+    #[expect(unsafe_code, reason = "the process-lifetime table's getter")]
+    fn expand_town(&self, cmd: CmdExpandTown) {
+        // SAFETY: The founding table is live for the process.
+        let s = unsafe { ((*self.founding.s).commands)() };
+        let context = ExpandTownContext {
+            s,
+            road: self.founding.road,
+        };
+        internal_post((self.shared.command_post)(), &context, cmd);
+    }
+
+    /// `LoadTownData`: found the towns of the file `filename`, then expand them to their target
+    /// populations.
+    #[expect(unsafe_code, reason = "reads the founded town's live record")]
+    fn load_town_data(&self, filename: &[u8], rotation: HeightmapRotation) {
+        let Some(town_data) = read_town_data(filename) else {
+            format_error();
+            return;
+        };
         let mut towns: Vec<(TownID, *mut Town, u32)> = Vec::new();
         let mut failed_towns: u32 = 0;
-        let mut index = 0;
         // Iterate through towns and attempt to found them.
-        loop {
-            let mut feature = Feature {
-                population: 0,
-                x: 0.0,
-                y: 0.0,
-                city: false,
+        for feature in town_data.iter() {
+            let feature = match Feature::read(feature) {
+                Ok(feature) => feature,
+                Err(Malformed::Field(name)) => {
+                    named_error(STR_TOWN_DATA_ERROR_TOWN_FORMATTED_INCORRECTLY, name);
+                    return;
+                }
+                Err(Malformed::Name) => {
+                    format_error();
+                    return;
+                }
             };
-            // Ensure JSON is formatted properly.
-            // Check to ensure all fields exist and are of the correct type.
-            match (self.feature)(frame, index, &raw mut feature) {
-                FEATURE_OK => {}
-                FEATURE_END => break,
-                FEATURE_NAMED_MALFORMED => {
-                    // If other fields are formatted wrong, we can actually inform the player which town is the problem.
-                    self.named_error(STR_TOWN_DATA_ERROR_TOWN_FORMATTED_INCORRECTLY, frame);
-                    return;
-                }
-                _ => {
-                    // If the town name is formatted wrong, all we can do is give a general warning.
-                    Self::format_error();
-                    return;
-                }
-            }
-            index += 1;
+            let (x, y) = (feature.x_proportion, feature.y_proportion);
             // Check for improper coordinates and warn the player.
-            if feature.x <= 0.0 || feature.y <= 0.0 || feature.x >= 1.0 || feature.y >= 1.0 {
-                self.named_error(STR_TOWN_DATA_ERROR_BAD_COORDINATE, frame);
+            if x <= 0.0 || y <= 0.0 || x >= 1.0 || y >= 1.0 {
+                named_error(STR_TOWN_DATA_ERROR_BAD_COORDINATE, feature.name);
                 return;
             }
             // Find the target tile for the town.
-            let target_tile = self.target(rotation, feature.x, feature.y);
-            let town_id = self.found(frame, target_tile, &feature);
+            let target_tile = Self::target(self.shared, rotation, x, y);
+            let town_id = self.found(target_tile, &feature);
             if town_id == TownID::Invalid {
                 // If we still fail to found the town, we'll create a sign at the intended location and tell the player how many towns we failed to create in an error message.
                 // This allows the player to diagnose a heightmap misalignment, if towns end up in the sea, or place towns manually, if in rough terrain.
-                (self.place_sign)(target_tile.base(), frame);
+                let sign = CmdPlaceSign {
+                    tile: target_tile,
+                    text: feature.name,
+                };
+                internal_post((self.shared.command_post)(), self.signs, sign);
                 failed_towns = failed_towns.wrapping_add(1);
                 continue;
             }
@@ -254,20 +371,20 @@ impl ImportServices {
             loop {
                 // SAFETY: The founded town's owner lives through expansion; each read ends before Post.
                 let before = unsafe { super::num_houses(state) };
-                (self.expand)(
-                    town_id.base(),
-                    HOUSES_TO_GROW,
-                    (TownExpandMode::Buildings | TownExpandMode::Roads).base(),
-                );
+                self.expand_town(CmdExpandTown {
+                    town_id,
+                    grow_amount: HOUSES_TO_GROW,
+                    modes: TownExpandMode::Buildings | TownExpandMode::Roads,
+                });
+                // SAFETY: As above.
                 if unsafe { super::num_houses(state) } <= before {
                     fail_limit -= 1;
                 }
                 let tries = try_limit;
                 try_limit -= 1;
-                if !(fail_limit > 0
-                    && tries > 0
-                    && unsafe { super::population(state) } < population)
-                {
+                // SAFETY: As above.
+                let grown = || unsafe { super::population(state) } >= population;
+                if fail_limit <= 0 || tries <= 0 || grown() {
                     break;
                 }
             }
@@ -275,32 +392,50 @@ impl ImportServices {
     }
 }
 
-/// `LoadTownData`.
+/// `LoadTownData`: load town data from the file `filename`, place towns at the appropriate
+/// locations, and expand them to their target populations.
+///
 /// # Safety
-/// Live services and a native frame for this synchronous call; no exception
-/// leaves a service.
+/// `founding` and `signs` are the process-lifetime tables. `road`, `frame` and the bytes of
+/// `filename` are live for the call.
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export over native tables and frames")]
 pub unsafe extern "C" fn openttd_rust_load_town_data(
-    services: *const ImportServices,
+    founding: *const FoundingServices,
+    signs: &crate::signs_cmd::Services,
+    road: *const crate::road_cmd::CommandContext,
     frame: *mut Frame,
+    filename: ByteSpan,
     rotation: u8,
 ) {
-    unsafe { &*services }.load_town_data(frame, HeightmapRotation::from_underlying(rotation));
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDTownDataFeature" ["genworld"] => Feature { population, x, y, city, };
-    "OpenTTDTownDataServices" ["genworld"] => ImportServices { expand, feature, found, founding, load, name, place_sign, shared, };
+    // SAFETY: This function's contract, and the founding table's: its tables live as long.
+    let (command, shared, filename) = unsafe {
+        (
+            &*(*founding).command,
+            &*(*founding).shared,
+            filename.bytes(),
+        )
+    };
+    let import = Import {
+        founding: FoundTownContext {
+            s: founding,
+            road,
+            frame,
+        },
+        command,
+        signs,
+        shared,
+    };
+    import.load_town_data(filename, HeightmapRotation::from_underlying(rotation));
 }
 
 // AArch64 converts a negative float to 0, as the original does there.
 #[cfg(all(test, not(target_arch = "aarch64")))]
 mod tests {
-    use super::ImportServices;
+    use super::{Feature, Import, Malformed};
     use crate::heightmap::HeightmapRotation;
+    use crate::json::parse;
     use crate::map_func::fixture::TestMap;
-    use crate::test_tables::{unreachable1, unreachable2, unreachable3, unreachable7};
 
     /// `LoadTownData`'s target tile for the same proportion on both axes of maps 64, 128 and
     /// 4096 tiles wide and 64 tiles high: the smallest counter-clockwise proportions whose
@@ -336,24 +471,77 @@ mod tests {
         ];
         for (log_x, bits, clockwise, counter_clockwise) in TARGETS {
             let map = TestMap::new(log_x, 6);
-            let import = ImportServices {
-                expand: unreachable3,
-                feature: unreachable3,
-                found: unreachable7,
-                founding: std::ptr::null(),
-                load: unreachable1,
-                name: unreachable1,
-                place_sign: unreachable2,
-                shared: map.shared(),
-            };
             let proportion = f32::from_bits(bits);
             for (rotation, tile) in [
                 (HeightmapRotation::HM_CLOCKWISE, clockwise),
                 (HeightmapRotation::HM_COUNTER_CLOCKWISE, counter_clockwise),
             ] {
-                let target = import.target(rotation, proportion, proportion);
+                let target = Import::target(map.shared(), rotation, proportion, proportion);
                 assert_eq!(target.base(), tile, "{log_x} {bits:#x} {rotation:?}");
             }
+        }
+    }
+
+    /// What the library of the original converts a population and a coordinate to on x86-64.
+    #[test]
+    fn numbers_convert_as_the_library_converts_them() {
+        for (population, expected) in [
+            ("-1", 4_294_967_295),
+            ("4294967296", 0),
+            ("18446744073709551615", 4_294_967_295),
+            ("1.9", 1),
+            ("-0.5", 0),
+            ("-1.5", 4_294_967_295),
+            ("4294967297.5", 1),
+            ("9223372036854774784.0", 4_294_966_272),
+            ("9223372036854775808.0", 0),
+            ("-9223372036854775808.0", 0),
+            ("1e19", 0),
+            ("-1e30", 0),
+        ] {
+            let text = format!(
+                r#"{{"name": "A", "population": {population}, "city": true, "x": 1, "y": 0.1}}"#
+            );
+            let value = parse(text.as_bytes()).expect("valid");
+            let feature = Feature::read(&value).expect("every field");
+            assert_eq!(feature.population, expected, "{population}");
+            assert!(feature.is_city);
+        }
+        for (x, expected) in [
+            ("1", 1.0_f32),
+            ("-1", -1.0),
+            ("16777217", 16_777_216.0),
+            ("0.1", 0.1),
+            ("0.99999999", 1.0),
+            ("1e-46", 0.0),
+            ("18446744073709551615", 18_446_744_073_709_551_616.0),
+        ] {
+            let text =
+                format!(r#"{{"name": "", "population": 0, "city": false, "x": 0.5, "y": {x}}}"#);
+            let value = parse(text.as_bytes()).expect("valid");
+            let feature = Feature::read(&value).expect("every field");
+            let coordinates = [feature.x_proportion, feature.y_proportion].map(f32::to_bits);
+            assert_eq!(coordinates, [0.5_f32, expected].map(f32::to_bits), "{x}");
+        }
+    }
+
+    /// A feature without a readable name gets the general warning, any other field one that
+    /// names the town.
+    #[test]
+    fn a_malformed_field_names_its_town() {
+        let valid = r#"{"name": "A", "population": 1, "city": false, "x": 0.1, "y": 0.2}"#;
+        for (from, to, expected) in [
+            (valid, "[]", Malformed::Name),
+            (r#""name""#, r#""Name""#, Malformed::Name),
+            (r#""A""#, "null", Malformed::Name),
+            ("1,", "true,", Malformed::Field(b"A")),
+            (r#""population""#, r#""p""#, Malformed::Field(b"A")),
+            ("false", "0", Malformed::Field(b"A")),
+            ("0.1", r#""0.1""#, Malformed::Field(b"A")),
+            (r#""y""#, r#""z""#, Malformed::Field(b"A")),
+        ] {
+            let value = parse(valid.replacen(from, to, 1).as_bytes()).expect("valid");
+            assert_eq!(Feature::read(&value), Err(expected), "{from} {to}");
         }
     }
 }

@@ -189,12 +189,6 @@ fn run(stations: &TestStations, f: impl FnOnce(&TestMap)) {
     extern "C" fn sprite_groups() -> *const crate::newgrf_spritegroup::Services {
         GROUPS.get()
     }
-    extern "C" fn rail_type_info(_: RailType) -> *const crate::rail::RailTypeInfo {
-        std::ptr::dangling()
-    }
-    extern "C" fn one_rail_type(_: *const crate::rail::RailTypeInfo) -> u64 {
-        1
-    }
     GROUPS.set(groups);
     let map = TestMap::new(6, 6).with_shared(|s| {
         s.random = random;
@@ -202,11 +196,9 @@ fn run(stations: &TestStations, f: impl FnOnce(&TestMap)) {
         s.tick_counter = tick;
         s.sprite_groups = sprite_groups;
         s.station_pool = stations.slot();
-        s.rail_type_info = rail_type_info;
-        s.rail_type_compatible_railtypes = one_rail_type;
     });
     let map = map.with_movement();
-    let _masks = crate::test_kit::RoadTypeMasks::install();
+    crate::type_registry::reset_types();
     let shared = leak(*map.shared());
     let station =
         crate::newgrf_station::exchange(leak(crate::newgrf_station::Services::with_shared(shared)));

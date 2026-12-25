@@ -945,6 +945,30 @@ TOWN_DATA_INPUTS: tuple[tuple[str, str | None, int, int, int], ...] = (
         0,
         1,
     ),
+    (
+        # The conversions of numbers that no uint32_t holds: a target of 0, as for a number
+        # past 2^63, and of 1. The byte order mark is skipped, and a NUL ends the text.
+        "numbers-cw.json",
+        "\ufeff"
+        + json.dumps(
+            [
+                town("Import Kappa", 1e30, False, 0.55, 0.75),
+                town("Import Lambda", 4294967297.5, False, 0.2, 0.75),
+            ]
+        )
+        + "\0]",
+        2,
+        0,
+        0,
+    ),
+    (
+        # As a float it is 1.
+        "rounded-coordinate.json",
+        json.dumps([town("Import Mu", 10, False, 0.99999999, 0.5)]),
+        0,
+        0,
+        1,
+    ),
     ("not-array.json", json.dumps({"name": "Import"}), 0, 0, 1),
     ("syntax.json", "[{", 0, 0, 1),
     ("not-object.json", "[5]", 0, 0, 1),
@@ -975,7 +999,7 @@ def check_town_data(run: core.Run) -> None:
         errors for _, _, _, _, errors in TOWN_DATA_INPUTS
     ):
         raise RuntimeError("import error messages missing")
-    if sum(line.startswith("TOWN data-town ") for line in run["log"]) != 6:
+    if sum(line.startswith("TOWN data-town ") for line in run["log"]) != 8:
         raise RuntimeError("imported town records missing")
 
 
@@ -1089,7 +1113,7 @@ def check(
 ) -> None:
     if scenario.get("town_founding") == "data":
         if scenario["town_data_reload"]:
-            if "TOWN data-reloaded 6 2" not in run["log"]:
+            if "TOWN data-reloaded 8 2" not in run["log"]:
                 raise RuntimeError("reloaded imported towns or signs missing")
         else:
             check_town_data(run)

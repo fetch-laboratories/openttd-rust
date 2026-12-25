@@ -609,7 +609,6 @@ impl crate::map_func::World<'_> {
         self.is_rail_station_tile(test_tile)
             && !self.is_station_tile_blocked(test_tile)
             && crate::rail::is_compatible_rail(
-                self.shared,
                 self.get_rail_type(test_tile),
                 self.get_rail_type(station_tile),
             )

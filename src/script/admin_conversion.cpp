@@ -38,7 +38,7 @@ static bool RunAdminConversion(const AdminConversion &engine, HSQUIRRELVM vm)
 	uint64_t response = 0;
 	std::string_view text;
 	for (;;) {
-		const OpenTTDRustAdminAction action = openttd_rust_admin_conversion_advance(engine.get(), response, RustJsonSpan(text));
+		const OpenTTDRustAdminAction action = openttd_rust_admin_conversion_advance(engine.get(), response, RustByteSpan(text));
 		response = 0;
 		text = {};
 		switch (action.kind) {
@@ -68,12 +68,12 @@ static bool RunAdminConversion(const AdminConversion &engine, HSQUIRRELVM vm)
 			case OTTD_ADMIN_PUSH_NULL: sq_pushnull(vm); break;
 			case OTTD_ADMIN_PUSH_BOOL: sq_pushbool(vm, action.value); break;
 			case OTTD_ADMIN_PUSH_INTEGER: sq_pushinteger(vm, action.value); break;
-			case OTTD_ADMIN_PUSH_STRING: sq_pushstring(vm, RustJsonText(action.bytes)); break;
+			case OTTD_ADMIN_PUSH_STRING: sq_pushstring(vm, RustByteSpanView(action.bytes)); break;
 			case OTTD_ADMIN_NEW_TABLE: sq_newtable(vm); break;
 			case OTTD_ADMIN_NEW_ARRAY: sq_newarray(vm, 0); break;
 			case OTTD_ADMIN_RAW_SET: sq_rawset(vm, -3); break;
 			case OTTD_ADMIN_ARRAY_APPEND: sq_arrayappend(vm, -2); break;
-			case OTTD_ADMIN_LOG_ERROR: ScriptLog::Error(std::string{RustJsonText(action.bytes)}); break;
+			case OTTD_ADMIN_LOG_ERROR: ScriptLog::Error(std::string{RustByteSpanView(action.bytes)}); break;
 			default: NOT_REACHED();
 		}
 	}
@@ -104,6 +104,6 @@ std::optional<std::string> ScriptAdminMakeJSON(HSQUIRRELVM vm, SQInteger index, 
  */
 void ScriptAdminGetObject(HSQUIRRELVM vm, std::string_view text)
 {
-	AdminConversion engine{openttd_rust_admin_conversion_get_object(RustJsonSpan(text))};
+	AdminConversion engine{openttd_rust_admin_conversion_get_object(RustByteSpan(text))};
 	RunAdminConversion(engine, vm);
 }

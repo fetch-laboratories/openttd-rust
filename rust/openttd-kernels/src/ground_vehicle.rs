@@ -361,7 +361,7 @@ pub(crate) trait GroundVehicleType {
     ) -> VehicleAccelerationModel;
     fn get_slope_steepness(s: &Services) -> u32;
     fn get_display_max_speed(v: VehicleRef) -> i32;
-    fn get_max_track_speed(s: &Services, w: &World<'_>, v: VehicleRef) -> u16;
+    fn get_max_track_speed(w: &World<'_>, v: VehicleRef) -> u16;
     fn tile_may_have_sloped_track(
         movement: &crate::movement::CachedTable<'_>,
         v: VehicleRef,
@@ -386,11 +386,7 @@ impl GroundVehicleType for Train {
     fn get_power(s: &Services, w: &World<'_>, v: VehicleRef, o: Owner) -> u16 {
         /* Power is not added for articulated parts */
         if !v.is_articulated_part()
-            && crate::rail::has_power_on_rail_types(
-                s.shared(),
-                o.train.railtypes(),
-                w.get_rail_type(v.tile()),
-            )
+            && crate::rail::has_power_on_rail_types(o.train.railtypes(), w.get_rail_type(v.tile()))
         {
             let engine = v.get_engine(s.vehicle);
             let mut power = s.property(
@@ -419,7 +415,6 @@ impl GroundVehicleType for Train {
         /* For powered wagons the engine defines the type of engine (i.e. railtype) */
         if o.train.flags().test(VehicleRailFlag::PoweredWagon)
             && crate::rail::has_power_on_rail_types(
-                s.shared(),
                 head.train.railtypes(),
                 w.get_rail_type(v.tile()),
             )
@@ -550,7 +545,7 @@ impl GroundVehicleType for Train {
         w: &World<'_>,
         v: VehicleRef,
     ) -> VehicleAccelerationModel {
-        crate::rail::get_rail_type_info(w.shared, w.get_rail_type(v.tile())).acceleration_type()
+        crate::rail::get_rail_type_info(w.get_rail_type(v.tile())).acceleration_type()
     }
     /// Returns the slope steepness used by this vehicle.
     #[inline]
@@ -564,8 +559,8 @@ impl GroundVehicleType for Train {
     }
     /// Gets the maximum speed allowed by the track for this vehicle.
     #[inline]
-    fn get_max_track_speed(_: &Services, w: &World<'_>, v: VehicleRef) -> u16 {
-        crate::rail::get_rail_type_info(w.shared, w.get_rail_type(v.tile())).max_speed()
+    fn get_max_track_speed(w: &World<'_>, v: VehicleRef) -> u16 {
+        crate::rail::get_rail_type_info(w.get_rail_type(v.tile())).max_speed()
     }
     /// Checks if the vehicle is at a tile that can be sloped.
     #[inline]
@@ -752,10 +747,10 @@ impl GroundVehicleType for RoadVehicle {
     }
     /// Gets the maximum speed allowed by the road type of the tile for this vehicle.
     #[inline]
-    fn get_max_track_speed(s: &Services, w: &World<'_>, v: VehicleRef) -> u16 {
+    fn get_max_track_speed(w: &World<'_>, v: VehicleRef) -> u16 {
         let rtt = crate::road::availability::get_road_tram_type(v.roadtype());
         let roadtype = w.get_road_type(v.tile(), rtt);
-        (crate::movement::table(s.shared()).road_type_speed)(roadtype)
+        crate::road::get_road_type_info(roadtype).max_speed()
     }
     /// Checks if the vehicle is at a tile that can be sloped.
     #[inline]
@@ -849,7 +844,7 @@ impl<T: GroundVehicleType> GroundVehicle<T> {
             number_of_parts = number_of_parts.wrapping_add(1);
 
             /* Get minimum max speed for this track. */
-            let track_speed = T::get_max_track_speed(s, &w, u);
+            let track_speed = T::get_max_track_speed(&w, u);
             if track_speed > 0 {
                 max_track_speed = max_track_speed.min(track_speed);
             }
@@ -1523,7 +1518,7 @@ mod tests {
         fn get_display_max_speed(_: VehicleRef) -> i32 {
             DISPLAY_MAX_SPEED.get()
         }
-        fn get_max_track_speed(_: &Services, _: &World<'_>, _: VehicleRef) -> u16 {
+        fn get_max_track_speed(_: &World<'_>, _: VehicleRef) -> u16 {
             0
         }
         fn tile_may_have_sloped_track(
@@ -1728,17 +1723,11 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "fills the test's own ground states")]
     fn acceleration_passes_32_bits() {
-        extern "C" fn rail_type_info(
-            _: crate::rail_type::RailType,
-        ) -> *const crate::rail::RailTypeInfo {
-            std::ptr::without_provenance(1)
-        }
         let mut map = crate::map_func::fixture::TestMap::new(6, 6);
         map.fill_tile_type(crate::tile_type::TileType::MP_RAILWAY);
         let mut shared = crate::services::fixture(std::ptr::null_mut(), random);
         shared.map = crate::map_func::fixture::statics();
-        shared.rail_type_info = rail_type_info;
-        shared.rail_type_acceleration_type = crate::test_tables::const_default1;
+        crate::type_registry::reset_types();
         let s = services(Box::new(shared), true);
         for (kind, rows) in [
             (

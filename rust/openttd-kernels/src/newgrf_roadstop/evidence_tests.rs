@@ -23,7 +23,6 @@ const TILES: [TileIndex; 2] = [TileIndex::from_base(650), TileIndex::from_base(6
 struct Stops {
     map: TestMap,
     st: *mut BaseStation,
-    _masks: crate::type_registry::DefaultRoadTypeMasks,
     _tables: Tables,
 }
 
@@ -37,7 +36,7 @@ impl Stops {
         });
         let map = TestMap::new(6, 6).with_shared(|s| s.station_pool = pool);
         let (tables, _) = Tables::install(map.shared());
-        let masks = crate::type_registry::DefaultRoadTypeMasks::new();
+        crate::type_registry::reset_types();
         map.with_world(|world| {
             for tile in TILES {
                 world.make_road_stop(
@@ -56,7 +55,6 @@ impl Stops {
         Self {
             map,
             st,
-            _masks: masks,
             _tables: tables,
         }
     }

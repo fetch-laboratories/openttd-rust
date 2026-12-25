@@ -144,8 +144,6 @@ pub struct Services {
     pub get_save_load_error_type: extern "C" fn(crate::news_func::Sink, *mut c_void),
     /// `VideoDriver::GetInstance()->HasGUI()`.
     pub has_gui: extern "C" fn() -> bool,
-    /// `SocialIntegration::EventJoiningMultiplayer()`.
-    pub joining_social: extern "C" fn(),
     /// `_survey.Transmit(NetworkSurveyHandler::Reason::LEAVE)`.
     pub leave_survey: extern "C" fn(),
     /// The arguments of a `SafeLoad`: those of the native argument object, or of
@@ -191,10 +189,6 @@ pub struct Services {
     pub set_company_settings: extern "C" fn(*mut crate::settings_table::CompanySettings),
     /// `BaseSounds::ini_set = BaseSounds::GetUsedSet()->name`.
     pub set_sound_ini_set: extern "C" fn(),
-    /// `SocialIntegration::RunCallbacks()`.
-    pub social_callbacks: extern "C" fn(),
-    /// `UpdateSocialIntegration(game_mode)`.
-    pub social_mode: extern "C" fn(GameMode),
     /// `SoundDriver::GetInstance()->MainLoop()`.
     pub sound: extern "C" fn(),
     /// `IncreaseSpriteLRU()`.
@@ -1080,7 +1074,7 @@ impl<'a> Session<'a> {
                 self.make_new_editor_world()?;
                 (s.generate_id)();
 
-                (s.social_mode)(GameMode::GM_EDITOR);
+                self.update_social_integration(GameMode::GM_EDITOR);
             }
 
             SwitchMode::SM_RELOADGAME => {
@@ -1108,7 +1102,7 @@ impl<'a> Session<'a> {
                 self.make_new_game(false, new_mode == SwitchMode::SM_NEWGAME)?;
                 (s.generate_id)();
 
-                (s.social_mode)(GameMode::GM_NORMAL);
+                self.update_social_integration(GameMode::GM_NORMAL);
             }
 
             SwitchMode::SM_RESTARTGAME | SwitchMode::SM_NEWGAME => {
@@ -1117,7 +1111,7 @@ impl<'a> Session<'a> {
                 self.make_new_game(false, new_mode == SwitchMode::SM_NEWGAME)?;
                 (s.generate_id)();
 
-                (s.social_mode)(GameMode::GM_NORMAL);
+                self.update_social_integration(GameMode::GM_NORMAL);
             }
 
             SwitchMode::SM_LOAD_GAME => {
@@ -1140,7 +1134,7 @@ impl<'a> Session<'a> {
                     crate::command_post::pause(s.shared(), PauseMode::SaveLoad, false);
                 }
 
-                (s.social_mode)(GameMode::GM_NORMAL);
+                self.update_social_integration(GameMode::GM_NORMAL);
             }
 
             SwitchMode::SM_RESTART_HEIGHTMAP | SwitchMode::SM_START_HEIGHTMAP => {
@@ -1149,7 +1143,7 @@ impl<'a> Session<'a> {
                 self.make_new_game(true, new_mode == SwitchMode::SM_START_HEIGHTMAP)?;
                 (s.generate_id)();
 
-                (s.social_mode)(GameMode::GM_NORMAL);
+                self.update_social_integration(GameMode::GM_NORMAL);
             }
 
             SwitchMode::SM_LOAD_HEIGHTMAP => {
@@ -1168,7 +1162,7 @@ impl<'a> Session<'a> {
                 (s.generate_id)();
                 (s.shared().screen_dirty)();
 
-                (s.social_mode)(GameMode::GM_EDITOR);
+                self.update_social_integration(GameMode::GM_EDITOR);
             }
 
             SwitchMode::SM_LOAD_SCENARIO => {
@@ -1187,7 +1181,7 @@ impl<'a> Session<'a> {
                     self.show_save_load_error(WarningLevel::WL_CRITICAL);
                 }
 
-                (s.social_mode)(GameMode::GM_EDITOR);
+                self.update_social_integration(GameMode::GM_EDITOR);
             }
 
             SwitchMode::SM_JOIN_GAME => {
@@ -1200,7 +1194,7 @@ impl<'a> Session<'a> {
                     return Err(());
                 }
 
-                (s.joining_social)();
+                crate::social_integration::event_joining_multiplayer();
             }
 
             SwitchMode::SM_MENU => {
@@ -1227,7 +1221,7 @@ impl<'a> Session<'a> {
                     }
                 }
 
-                (s.social_mode)(GameMode::GM_MENU);
+                self.update_social_integration(GameMode::GM_MENU);
             }
 
             SwitchMode::SM_SAVE_GAME => {
@@ -1281,7 +1275,17 @@ impl<'a> Session<'a> {
     pub(crate) fn switch_to_mode_load_failed(&self, game_mode: GameMode) {
         self.show_save_load_error(WarningLevel::WL_CRITICAL);
 
-        (self.s.social_mode)(game_mode);
+        self.update_social_integration(game_mode);
+    }
+
+    /// `UpdateSocialIntegration(game_mode)`.
+    fn update_social_integration(&self, game_mode: GameMode) {
+        let networking = self.s.company().finance.networking;
+        crate::social_integration::update_social_integration(
+            self.s.shared(),
+            networking,
+            game_mode,
+        );
     }
 
     /// `RunVehicleCalendarDayProc`.
@@ -1545,7 +1549,7 @@ impl<'a> Session<'a> {
 
         (s.sound)();
         (s.music)();
-        (s.social_callbacks)();
+        crate::social_integration::run_callbacks();
     }
 }
 
@@ -1651,7 +1655,6 @@ crate::abi::layouts! {
         get_save_load_error_message,
         get_save_load_error_type,
         has_gui,
-        joining_social,
         leave_survey,
         load_arguments,
         load_config,
@@ -1673,8 +1676,6 @@ crate::abi::layouts! {
         scripts_enabled,
         set_company_settings,
         set_sound_ini_set,
-        social_callbacks,
-        social_mode,
         sound,
         sprite_lru,
         vehicle_calendar_tables,

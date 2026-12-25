@@ -12,7 +12,6 @@
 
 use super::*;
 use crate::oracle;
-use crate::road_type::RoadTypes;
 use crate::test_tables::{SHARED, TOWN_LEAVES};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -83,14 +82,6 @@ fn trace(entry: [u32; 7]) {
     with(|w| w.trace.push(entry));
 }
 
-extern "C" fn road_info(id: u8) -> RoadChoice {
-    trace([24, u32::from(id), 0, 0, 0, 0, 0]);
-    RoadChoice {
-        introduction_date: crate::timer_game_calendar::CalendarDate::from_base(0),
-        max_speed: 50,
-        town_build: true,
-    }
-}
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
     static OWNER: RefCell<Town> = RefCell::new(Town::default());
@@ -315,7 +306,6 @@ fn run(world: World) -> String {
         owner.borrow_mut().cache.population = population;
     });
     let mut leaves = TOWN_LEAVES;
-    leaves.road_info = road_info;
     leaves.build_tunnel = build_tunnel;
     let mut services = SHARED;
     services.map = crate::map_func::fixture::statics();
@@ -497,13 +487,16 @@ fn cases() -> Vec<Case> {
         .collect()
 }
 
+/// An oracle row without its road-type queries (kind 24), which are field reads here.
+fn without_road_type_queries(row: &str) -> String {
+    let entries = row.split(" | ").filter(|entry| !entry.starts_with("24 "));
+    entries.collect::<Vec<_>>().join(" | ")
+}
+
 #[test]
 fn tunnel_growth_matches_original_fixture_matrix() {
     // The fixture's road-type registry and clock: one road type, 1950-01-01 at date 0.
-    // The registry mask is a process-wide scalar.
-    let saved_mask = crate::type_registry::exchange_roadtypes_road(RoadTypes::from_element(
-        RoadType::ROADTYPE_ROAD,
-    ));
+    crate::type_registry::reset_types();
     let saved_date = crate::timer_game_common::calendar_date();
     let saved_year = crate::timer_game_common::calendar_year();
     crate::timer_game_common::set_calendar_date(
@@ -520,10 +513,10 @@ fn tunnel_growth_matches_original_fixture_matrix() {
             skipped.push(inputs);
             continue;
         }
-        assert_eq!(Some(run(world).as_str()), original.case(case), "{inputs}");
+        let expected = original.case(case).map(without_road_type_queries);
+        assert_eq!(Some(run(world)), expected, "{inputs}");
         compared += 1;
     }
-    crate::type_registry::exchange_roadtypes_road(saved_mask);
     crate::timer_game_common::set_calendar_date(saved_date);
     crate::timer_game_common::set_calendar_year(saved_year);
     // The rows without an input a map can give: three slopes, two places, four directions.

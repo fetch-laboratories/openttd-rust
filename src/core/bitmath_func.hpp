@@ -63,31 +63,6 @@ constexpr T SB(T &x, const uint8_t s, const uint8_t n, const U d)
 }
 
 /**
- * Add \a i to \a n bits of \a x starting at bit \a s.
- *
- * This adds the value of \a i on \a n bits of \a x starting at bit \a s. The parameters \a x,
- * \a s, \a i are similar to #GB. Besides, \ a x must be a variable as the result are
- * saved there. An overflow does not affect the following bits of the given
- * bit window and is simply ignored.
- *
- * @note Parameter x must be a variable as the result is saved there.
- * @param x The variable to add some bits at some position
- * @param s The start position of the addition
- * @param n The size/window for the addition
- * @pre n < sizeof(T) * 8
- * @pre s + n <= sizeof(T) * 8
- * @param i The value to add at the given start position in the given window.
- * @return The new value of \a x
- */
-template <typename T, typename U>
-constexpr T AB(T &x, const uint8_t s, const uint8_t n, const U i)
-{
-	const T mask = ((((T)1U << n) - 1) << s);
-	x = (T)((x & ~mask) | ((x + (i << s)) & mask));
-	return x;
-}
-
-/**
  * Checks if a bit in a value is set.
  *
  * This function checks if a bit inside a value is set or not.

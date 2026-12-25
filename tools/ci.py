@@ -13,7 +13,7 @@ import sys
 import time
 import uuid
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from pathlib import Path
@@ -2604,22 +2604,16 @@ class BaseCoverage:
     adoptions: list[str]
 
 
-def is_adoption(commit: str, merges: list[str]) -> bool:
-    """Whether a commit moves the branch onto what one of `merges`, base merges
-    before it, brought: it changes a non-docs file that merge's base side also
-    changed, or only cleanup records, whose acceptances are checked apart. A
-    review fix that shares such a file is the reviewer's to leave unnamed."""
-    changed = changed_paths(f"{commit}^", commit)
-    if not merges or not changed:
+def is_adoption(row: CommitRow, merges: list[str]) -> bool:
+    """Whether a commit that a base review names may be one that moves the branch
+    onto what one of `merges`, base merges before it, brought. The reviewer read it
+    and says so; the files it changes do not tell, since a merge can break a file
+    it leaves alone (#1416, #1449). A fix of a review finding, which its
+    `Found-by: review` marks, needs a re-check whoever names it."""
+    if not merges or len(row["parents"]) != 1:
         return False
-    if all(path.startswith("migration/cleanup-records/") for path in changed):
-        return True
-    paths = {path for path in changed if not preflight_stamp.inert(path)}
-    for merge in merges:
-        fork = base_update.git(CHECKOUT, "merge-base", f"{merge}^1", f"{merge}^2")
-        if paths & changed_paths(fork, f"{merge}^2"):
-            return True
-    return False
+    found_by = found_by_lines_of(row["commit"]["message"])
+    return not any(re.match(r"(?i)found-by:\s*review\b", line) for line in found_by)
 
 
 def base_coverage(
@@ -2647,7 +2641,7 @@ def base_coverage(
         for sha in ci_review_gate.named_commits(report, comparison.rows, line):
             if is_base_update_merge(rows[sha]):
                 merges.append(sha)
-            elif len(rows[sha]["parents"]) == 1 and is_adoption(sha, merges):
+            elif is_adoption(rows[sha], merges):
                 adoptions.append(sha)
         found.append(BaseCoverage(report, reviewed, merges, adoptions))
     return found
@@ -2853,7 +2847,9 @@ def added_records(repository: str, head: str) -> list[dict[str, Any]]:
     for commit in (head, base):
         if not cleanup_contract.has_commit(commit):
             raise ValueError(f"Commit {commit} is not in this clone; fetch it")
-    base = stacked_base.gate_base(base, head, run=cleanup_contract.git)
+    base = stacked_base.gate_base(
+        base, head, run=cleanup_contract.git, queued_only=True
+    )
     return cleanup_contract.records_between(base, head)
 
 
@@ -2952,6 +2948,7 @@ def changed_unsafe_since_review(ctx: ReviewContext) -> tuple[str, list[str]]:
         reports = independent_reviews(
             ctx.pr, comments, reviews, ctx.head, author_of(ctx.pull.get("body") or "")
         ).reports
+    required = ci_review_gate.required_stages(replace(ctx, files=files))
     inspecting = [
         report
         for report in reports
@@ -2964,6 +2961,7 @@ def changed_unsafe_since_review(ctx: ReviewContext) -> tuple[str, list[str]]:
                 report.url or None,
                 report.disposition,
             ),
+            required,
         )
     ]
     if not inspecting:

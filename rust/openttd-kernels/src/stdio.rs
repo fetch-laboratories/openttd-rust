@@ -317,6 +317,29 @@ impl FileHandle {
         unsafe { read_file(self.as_ptr(), buffer.as_mut_ptr(), buffer.len()) }
     }
 
+    /// `fread(text.data(), filesize, 1, file)` into a new `std::string` of `filesize` bytes: the
+    /// file's contents, or `None` when that one item could not be read whole, as it cannot be
+    /// when it is empty.
+    pub(crate) fn read_text(&mut self, filesize: usize) -> Option<Vec<u8>> {
+        let mut text = Vec::new();
+        if text.try_reserve_exact(filesize).is_err() {
+            // The size of a directory, which can be opened, is the largest `long`.
+            crate::error_func::terminate("basic_string::_M_create");
+        }
+        text.resize(filesize, 0);
+        (filesize != 0 && self.read(&mut text) == filesize).then_some(text)
+    }
+
+    /// `feof(file)`: whether a read met the end of the file.
+    #[expect(unsafe_code, reason = "a C runtime call on the open file")]
+    pub(crate) fn eof(&self) -> bool {
+        unsafe extern "C" {
+            fn feof(file: *mut c_void) -> c_int;
+        }
+        // SAFETY: The handle owns its open file.
+        unsafe { feof(self.as_ptr()) != 0 }
+    }
+
     /// `fwrite(buffer, 1, buffer.len(), file)`: the number of bytes written.
     pub(crate) fn write(&mut self, buffer: &[u8]) -> usize {
         write_file(self.as_ptr(), buffer)

@@ -127,8 +127,8 @@ void LoadNewGRF(SpriteID load_index, uint num_baseset)
 const OpenTTDTypeRegistryServices &GetRustTypeRegistryServices() noexcept
 {
 	static const OpenTTDTypeRegistryServices table = {
-		.rail = &GetRustRailRegistryServices(),
-		.road = &GetRustRoadRegistryServices(),
+		.resolve_rail_type_gui_sprites = [](OpenTTDRailTypeInfo *rti) noexcept { ResolveRailTypeGUISprites(static_cast<RailTypeInfo *>(rti)); },
+		.resolve_road_type_gui_sprites = [](OpenTTDRoadTypeInfo *rti) noexcept { ResolveRoadTypeGUISprites(static_cast<RoadTypeInfo *>(rti)); },
 		.shared = &GetRustSharedServices(),
 	};
 	return table;

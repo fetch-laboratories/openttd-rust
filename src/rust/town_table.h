@@ -5,17 +5,5 @@
 #include "service_defaults.hpp"
 #include "environment_table.h"
 #include "town_ffi.h"
-struct OpenTTDTownLeaves {
-	const OpenTTDSharedServices *shared;
-	OpenTTDEnvironmentServices environment;
-	uint8_t (*climate)() noexcept OPENTTD_SERVICE_DEFAULT(climate);
-	OpenTTDTownRoadChoice (*road_info)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(road_info);
-	int64_t (*terraform_price)() noexcept OPENTTD_SERVICE_DEFAULT(terraform_price);
-	uint32_t (*exchange_company)(uint32_t company) noexcept OPENTTD_SERVICE_DEFAULT(exchange_company);
-
-	void (*update_virt)(Town *) noexcept OPENTTD_SERVICE_DEFAULT(update_virt);
-	bool (*build_bridge)(uint32_t tile, uint32_t end, uint32_t bridge, uint32_t road_type, uint32_t execute) noexcept OPENTTD_SERVICE_DEFAULT(build_bridge);
-	bool (*build_tunnel)(uint32_t tile, uint32_t road_type, uint32_t execute) noexcept OPENTTD_SERVICE_DEFAULT(build_tunnel);
-	const OpenTTDHouseServices *houses;
-};
+#include "abi-table-town.h"
 #endif /* RUST_TOWN_TABLE_H */

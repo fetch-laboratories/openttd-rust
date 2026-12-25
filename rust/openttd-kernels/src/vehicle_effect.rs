@@ -534,7 +534,6 @@ pub(crate) fn show_visual_effect(
                 || world.is_tunnel_tile(v.tile())
                 || (v.r#type() == VehicleType::VEH_TRAIN
                     && !crate::rail::has_power_on_rail_types(
-                        shared,
                         Train::from_vehicle(v).railtypes(),
                         world.get_tile_rail_type(v.tile()),
                     ))

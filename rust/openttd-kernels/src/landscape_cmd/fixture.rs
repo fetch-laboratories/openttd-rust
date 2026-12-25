@@ -214,7 +214,6 @@ pub(crate) struct Commands {
     pub(crate) water: &'static crate::water_cmd::WaterCommandServices,
     pub(crate) ground: &'static crate::water::WaterServices,
     previous_animation: *const crate::animated_tile::Services,
-    _masks: crate::test_kit::RoadTypeMasks,
 }
 
 impl Commands {
@@ -226,6 +225,7 @@ impl Commands {
         stations: &TestStations,
         configure: impl FnOnce(&mut Services),
     ) -> Self {
+        crate::type_registry::reset_types();
         let companies = crate::test_kit::valid_companies(&[0, 1]);
         for id in [0, 1] {
             // SAFETY: The fixture's own fresh record.
@@ -276,7 +276,6 @@ impl Commands {
             water,
             ground,
             previous_animation,
-            _masks: crate::test_kit::RoadTypeMasks::install(),
         };
         commands.set_types(&tables::TYPE_AVAILABILITY);
         commands

@@ -683,7 +683,7 @@ mod tests {
         let client = Box::leak(Box::new(crate::network_client::Services {
             own_client_id: Box::leak(Box::new(0_u32)),
             reconnect: Box::leak(Box::new(0_u8)),
-            ..crate::test_tables::NETWORK_CLIENT
+            ..crate::network_client::Services::TEST_TABLE
         }));
         let connection = Box::leak(Box::new(crate::network_connection::Services {
             clients_connected: Box::leak(Box::new(0_u8)),

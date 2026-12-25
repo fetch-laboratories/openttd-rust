@@ -4,7 +4,8 @@
 //! Contract: a command runs with the game-state mutex held. The signs are the pool's records
 //! (`signs_base.rs`), each member loaded or stored in place at the original's point; the
 //! viewport and window operations over a sign stay native leaves.
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command::PostedCommand;
+use crate::command_type::{Commands, DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
 use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::industrytype::NativeVec;
@@ -88,6 +89,22 @@ impl PackCommand for CmdPlaceSign<&[u8]> {
     const HAS_STRINGS: bool = true;
     fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
         w.write_u32(self.tile.base()).write_string(self.text);
+    }
+}
+
+/// `Command<CMD_PLACE_SIGN>::Post`.
+impl PostedCommand for CmdPlaceSign<&[u8]> {
+    type Context = Services;
+    const CMD: Commands = Commands::CMD_PLACE_SIGN;
+    fn proc(&self, context: &Self::Context, out: Cost<'_>, flags: DoCommandFlags) {
+        let (tile, text) = (self.tile, ByteSpan::of(self.text));
+        cmd_place_sign(context, out, flags, CmdPlaceSign { tile, text });
+    }
+    fn tile(&self) -> TileIndex {
+        self.tile
+    }
+    fn pack(&self) -> Vec<u8> {
+        EndianBufferWriter::from_value(|w| PackCommand::pack(self, w))
     }
 }
 

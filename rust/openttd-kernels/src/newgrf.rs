@@ -1625,7 +1625,7 @@ pub(crate) fn get_global_variable(
         // Rail track type cost factors
         0x0F => {
             let mut value = 0;
-            let cost_multiplier = |rt| u32::from(get_rail_type_info(shared, rt).cost_multiplier());
+            let cost_multiplier = |rt| u32::from(get_rail_type_info(rt).cost_multiplier());
             sb(&mut value, 0, 8, cost_multiplier(RailType::RAILTYPE_RAIL)); // normal rail
             if shared.settings().disable_elrails() {
                 // skip elrail multiplier - disabled

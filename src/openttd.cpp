@@ -803,28 +803,6 @@ bool SafeLoad(const std::string &filename, SaveLoadOperation fop, DetailedFileTy
 	return result;
 }
 
-static void UpdateSocialIntegration(GameMode game_mode)
-{
-	switch (game_mode) {
-		case GM_BOOTSTRAP:
-		case GM_MENU:
-			SocialIntegration::EventEnterMainMenu();
-			break;
-
-		case GM_NORMAL:
-			if (_networking) {
-				SocialIntegration::EventEnterMultiplayer(Map::SizeX(), Map::SizeY());
-			} else {
-				SocialIntegration::EventEnterSingleplayer(Map::SizeX(), Map::SizeY());
-			}
-			break;
-
-		case GM_EDITOR:
-			SocialIntegration::EventEnterScenarioEditor(Map::SizeX(), Map::SizeY());
-			break;
-	}
-}
-
 void SwitchToMode(SwitchMode new_mode)
 {
 	OpenTTDSessionFrame frame;

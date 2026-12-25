@@ -64,6 +64,7 @@
 #include "rust/environment_services.h"
 
 #include "rust/movement_ffi.h"
+#include "rust/movement_table.h"
 #include "rust/services_movement.h"
 #include "rust/train_ffi.h"
 #include "rust/services_station.h"
@@ -653,7 +654,7 @@ OpenTTDLandscapeLoopServices RustLandscapeLoopServices(const OpenTTDRoadCommandC
 		.shared = &GetRustSharedServices(),
 		.trees = &GetRustTreeServices(),
 		.industry = GetRustIndustryLoopServices(),
-		.ground = { .road = &GetRustRoadGroundServices(), .road_command = road, .water = &GetRustWaterGroundServices(), .climate = OpenTTDLandscape(), .editor = OpenTTDEditor(), .rebuild = _settings_game.economy.mod_road_rebuild},
+		.ground = { .road_command = road, .water = &GetRustWaterGroundServices(), .climate = OpenTTDLandscape(), .editor = OpenTTDEditor(), .rebuild = _settings_game.economy.mod_road_rebuild},
 		.town = &GetRustTownServices(),
 		.station = &GetRustStationLifecycleServices(),
 		.objects = &GetRustObjectServices(),
@@ -716,14 +717,13 @@ bool CheckAbi_landscape()
 /* Namespace scope: the constinit shared table holds this address, so Rust loads
  * it instead of calling. Its nested getters initialize before main. */
 const OpenTTDMovementServices _rust_movement_services{
-	.shared = &GetRustSharedServices(),
+	.industry_tiles = &GetIndustryTileServices(),
+	.objects = &GetRustObjectServices(),
 	.orders = &GetRustOrdersLeaves(),
+	.shared = &GetRustSharedServices(),
+	.town = &GetRustTownServices(),
 	.train = &GetTrainServices(),
 	.vehicle = &GetRustVehicleServices(),
-	.road_type_speed = RustRoadTypeMaxSpeed,
-	.objects = &GetRustObjectServices(),
-	.town = &GetRustTownServices(),
-	.industry_tiles = &GetIndustryTileServices(),
 };
 const OpenTTDMovementServices &GetRustMovementServices() noexcept
 {

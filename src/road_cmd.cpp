@@ -43,7 +43,6 @@
 #include "rail_cmd.h"
 
 #include "table/strings.h"
-#include "table/roadtypes.h"
 
 #include "rust/ground_ffi.h"
 #include "rust/road_command_services.h"
@@ -59,16 +58,12 @@
 #include "safeguards.h"
 
 
-RoadTypeInfo _roadtypes[ROADTYPE_END];
+RoadTypeInfo (&_roadtypes)[ROADTYPE_END] = *reinterpret_cast<RoadTypeInfo (*)[ROADTYPE_END]>(openttd_rust_roadtypes());
 static_assert(sizeof(RoadTypes) == sizeof(uint64_t) && alignof(RoadTypes) == alignof(uint64_t));
-std::span<RoadType> _sorted_roadtypes;
+RustVector<RoadType> &_sorted_roadtypes = *openttd_rust_sorted_roadtypes();
 RoadTypes &_roadtypes_hidden_mask = *reinterpret_cast<RoadTypes *>(openttd_rust_road_hidden_mask());
 RoadTypes &_roadtypes_road = *reinterpret_cast<RoadTypes *>(openttd_rust_road_mask());
 RoadTypes &_roadtypes_tram = *reinterpret_cast<RoadTypes *>(openttd_rust_tram_mask());
-
-/**
- * Reset all road type information to its default values.
- */
 
 void ResolveRoadTypeGUISprites(RoadTypeInfo *rti)
 {
@@ -88,65 +83,6 @@ void ResolveRoadTypeGUISprites(RoadTypeInfo *rti)
 		rti->cursor.convert_road      = cursors_base + 11;
 	}
 }
-
-/**
- * Compare roadtypes based on their sorting order.
- * @param first  The roadtype to compare to.
- * @param second The roadtype to compare.
- * @return True iff the first should be sorted before the second.
- */
-static bool CompareRoadTypes(const RoadType &first, const RoadType &second)
-{
-	if (RoadTypeIsRoad(first) == RoadTypeIsRoad(second)) {
-		return GetRoadTypeInfo(first)->sorting_order < GetRoadTypeInfo(second)->sorting_order;
-	}
-	return RoadTypeIsTram(first) < RoadTypeIsTram(second);
-}
-
-
-/**
- * Allocate a new road type label
- */
-
-const OpenTTDRoadRegistryServices &GetRustRoadRegistryServices() noexcept
-{
-	static const OpenTTDRoadRegistryServices table = {
-		.clear = [](RoadTypeInfo *rti) noexcept { *rti = RoadTypeInfo{}; },
-		.copy_default = [](RoadTypeInfo *rti, RoadType source) noexcept { *rti = _original_roadtypes[source]; },
-		.default_count = std::size(_original_roadtypes),
-		.resolve_road_type_gui_sprites = [](RoadTypeInfo *rti) noexcept { ResolveRoadTypeGUISprites(rti); },
-		.set_sorted_roadtypes = [](RoadType *data, size_t count) noexcept { _sorted_roadtypes = {data, count}; },
-		.sort = [](RoadType *data, size_t count) noexcept { std::sort(data, data + count, CompareRoadTypes); },
-		.spec = [](RoadType rt) noexcept { return &_roadtypes[rt]; },
-		.alternate_labels_clear = [](RoadTypeInfo *rti) noexcept { rti->alternate_labels.clear(); },
-		.alternate_labels_contains = [](const RoadTypeInfo *rti, uint32_t label) noexcept { return rti->alternate_labels.contains(label); },
-		.alternate_labels_insert = [](RoadTypeInfo *rti, uint32_t label) noexcept { rti->alternate_labels.insert(label); },
-		.badges = [](RoadTypeInfo *rti) noexcept { return &rti->badges; },
-		.introduces_roadtypes_set = [](RoadTypeInfo *rti, RoadType rt) noexcept { rti->introduces_roadtypes.Set(rt); },
-		.introduction_required_roadtypes_set = [](RoadTypeInfo *rti, RoadType rt) noexcept { rti->introduction_required_roadtypes.Set(rt); },
-		.powered_roadtypes_set = [](RoadTypeInfo *rti, RoadType rt) noexcept { rti->powered_roadtypes.Set(rt); },
-		.set_cost_multiplier = [](RoadTypeInfo *rti, uint16_t value) noexcept { rti->cost_multiplier = value; },
-		.set_flags = [](RoadTypeInfo *rti, uint8_t value) noexcept { rti->flags = static_cast<RoadTypeFlags>(value); },
-		.set_grffile = [](RoadTypeInfo *rti, uint8_t rotsg, const GRFFile *grffile) noexcept { rti->grffile[rotsg] = grffile; },
-		.set_group = [](RoadTypeInfo *rti, uint8_t rotsg, const SpriteGroup *group) noexcept { rti->group[rotsg] = group; },
-		.set_introduces_roadtypes = [](RoadTypeInfo *rti, uint64_t value) noexcept { rti->introduces_roadtypes = RoadTypes{value}; },
-		.set_introduction_date = [](RoadTypeInfo *rti, int32_t value) noexcept { rti->introduction_date = TimerGameCalendar::Date(value); },
-		.set_label = [](RoadTypeInfo *rti, uint32_t value) noexcept { rti->label = value; },
-		.set_maintenance_multiplier = [](RoadTypeInfo *rti, uint16_t value) noexcept { rti->maintenance_multiplier = value; },
-		.set_map_colour = [](RoadTypeInfo *rti, uint8_t value) noexcept { rti->map_colour = PixelColour{value}; },
-		.set_max_speed = [](RoadTypeInfo *rti, uint16_t value) noexcept { rti->max_speed = value; },
-		.set_powered_roadtypes = [](RoadTypeInfo *rti, uint64_t value) noexcept { rti->powered_roadtypes = RoadTypes{value}; },
-		.set_sorting_order = [](RoadTypeInfo *rti, uint8_t value) noexcept { rti->sorting_order = value; },
-		.strings_build_caption = [](RoadTypeInfo *rti) noexcept { return &rti->strings.build_caption; },
-		.strings_menu_text = [](RoadTypeInfo *rti) noexcept { return &rti->strings.menu_text; },
-		.strings_name = [](RoadTypeInfo *rti) noexcept { return &rti->strings.name; },
-		.strings_new_engine = [](RoadTypeInfo *rti) noexcept { return &rti->strings.new_engine; },
-		.strings_replace_text = [](RoadTypeInfo *rti) noexcept { return &rti->strings.replace_text; },
-		.strings_toolbar_caption = [](RoadTypeInfo *rti) noexcept { return &rti->strings.toolbar_caption; },
-	};
-	return table;
-}
-
 
 /** Invalid RoadBits on slopes.  */
 
@@ -861,16 +797,6 @@ void DrawRoadDepotSprite(int x, int y, DiagDirection dir, RoadType rt)
  * @pre invalidate == true implies _generating_world == true
  */
 
-
-const OpenTTDRoadGroundServices &GetRustRoadGroundServices() noexcept
-{
-	static_assert(SND_21_ROAD_WORKS == 31 && OWNER_TOWN.base() == 15);
-	static const OpenTTDRoadGroundServices services{
-		.town = &GetRustTownServices(),
-	};
-	return services;
-}
-
 static bool ClickTile_Road(TileIndex tile)
 {
 	if (!IsRoadDepot(tile)) return false;
@@ -989,6 +915,7 @@ static_assert(MP_VOID == 7 && DoCommandFlags{DoCommandFlag::AllTiles}.base() == 
 static_assert(MAX_COMPANIES == 15);
 static_assert(PR_BUILD_DEPOT_ROAD == 6 && PR_CLEAR_DEPOT_ROAD == 31 && PR_BUILD_FOUNDATION == 57);
 static_assert(OWNER_TOWN.base() == 15 && OWNER_NONE.base() == 16 && INVALID_OWNER.base() == 255);
+static_assert(SND_21_ROAD_WORKS == 31);
 static_assert(FOUNDATION_NONE == 0 && FOUNDATION_LEVELED == 1 && FOUNDATION_INCLINED_X == 2 && FOUNDATION_INCLINED_Y == 3);
 const OpenTTDRoadCommandServices &GetRustRoadCommandServices() noexcept
 {
