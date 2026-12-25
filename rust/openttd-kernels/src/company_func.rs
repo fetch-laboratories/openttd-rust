@@ -1,0 +1,29 @@
+/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
+//! `company_func.h`: `_current_company`, the company that the running command, script or loop
+//! acts for.
+//!
+//! C++ reads and writes the static in place. The game-state mutex serializes every access, and
+//! no reference to the static is formed: each access is one load or store of its byte.
+#![deny(unsafe_code)]
+
+use crate::company_type::CompanyID;
+use crate::game_state::GameState;
+
+/// `_current_company`: company currently doing an action.
+#[expect(unsafe_code, reason = "the exported symbol")]
+#[unsafe(export_name = "_current_company")]
+static CURRENT_COMPANY: GameState<CompanyID> = GameState::new(CompanyID::from_base(0));
+
+/// `_current_company`, read at the original's observation point.
+#[expect(unsafe_code, reason = "a field-sized load of the process-wide static")]
+pub(crate) fn current_company() -> CompanyID {
+    // SAFETY: The module's contract.
+    unsafe { CURRENT_COMPANY.get().read() }
+}
+
+/// `_current_company = company`.
+#[expect(unsafe_code, reason = "a field-sized store of the process-wide static")]
+pub(crate) fn set_current_company(company: CompanyID) {
+    // SAFETY: The module's contract.
+    unsafe { CURRENT_COMPANY.get().write(company) };
+}

@@ -159,14 +159,9 @@ const fn tile(x: u32, y: u32) -> TileIndex {
 
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
-    static VEHICLE: Cell<*mut VehicleRecord> = const { Cell::new(ptr::null_mut()) };
     static STATION_LIST: Cell<*mut CargoList> = const { Cell::new(ptr::null_mut()) };
     static CATCHMENT: Cell<*const crate::station::CatchmentServices> =
         const { Cell::new(ptr::null()) };
-}
-
-extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
-    (from == 0).then(|| VehicleRef::of(VEHICLE.get()))
 }
 
 /// A packet as an old save loads it, in no vehicle: its first station, source tile, count and
@@ -200,7 +195,6 @@ fn converted(_: &Packets, version: SaveLoadVersion) -> ([Converted; 4], [(u32, u
     let vehicle = VehicleRecord::new(ptr::null_mut(), crate::vehicle_type::VehicleType::VEH_TRAIN);
     write_field!(vehicle, tile, VEHICLE_TILE);
     write_field!(vehicle, index, crate::vehicle_type::VehicleID::from_base(0));
-    VEHICLE.set(vehicle);
     let mut stations = crate::test_kit::TestStations::new();
     // Only cargo 2 has data at the station.
     let st = stations.add(StationID::from_base(5), |st| {
@@ -218,7 +212,7 @@ fn converted(_: &Packets, version: SaveLoadVersion) -> ([Converted; 4], [(u32, u
     let shared = crate::services::Services {
         map: crate::map_func::fixture::statics(),
         station_pool: stations.slot(),
-        vehicle_next,
+        vehicle_pool: crate::test_kit::TestVehicles::leaked([VehicleRef::of(vehicle)]),
         ..crate::test_tables::SHARED
     };
 

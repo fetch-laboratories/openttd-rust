@@ -301,7 +301,7 @@ void ScriptInstance::GameLoop()
 		this->Died();
 		return;
 	}
-	OpenTTDScriptStep step = openttd_rust_script_loop(this->host.get(), &GetRustScriptHostServices());
+	OpenTTDScriptStep step = openttd_rust_script_loop(this->host.get());
 
 	/* If there is a callback to call, call that first */
 	if (step == OpenTTDScriptStep::Callback || step == OpenTTDScriptStep::PopCallback) {

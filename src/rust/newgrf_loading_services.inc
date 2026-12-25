@@ -43,7 +43,6 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 
 		.display_opt = []() noexcept { return _display_opt; },
 		.set_display_opt = [](uint8_t display_opt) noexcept { _display_opt = display_opt; },
-		.set_tick_counter = RustSetTickCounter,
 
 		.add_badge_classes_to_configuration = []() noexcept { AddBadgeClassesToConfiguration(); },
 		.industry_legend = []() noexcept { BuildIndustriesLegend(); },

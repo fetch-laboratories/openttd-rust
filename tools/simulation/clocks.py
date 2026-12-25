@@ -34,7 +34,12 @@ def scenarios(soak: bool) -> list[Scenario]:
 
 def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
     return console_adapter(
-        build, folder, env, ROOT / "tools/simulation/clocks-console.cpp", "clocks"
+        build,
+        folder,
+        env,
+        ROOT / "tools/simulation/clocks-console.cpp",
+        "clocks",
+        native_test_support=True,
     )
 
 
@@ -157,7 +162,8 @@ def build_native_probes(
                 str(target / "probe"),
             ]
             probe.compile(
-                command + (probe.rust() if label == "candidate" else []),
+                command
+                + (probe.rust(test_support=True) if label == "candidate" else []),
                 target / "build.log",
                 env,
             )

@@ -4,13 +4,7 @@
 #define RUST_LANDSCAPE_COMMAND_FFI_H
 #include "tile_owner_ffi.h"
 #include "trees_ffi.h"
-struct OpenTTDLandscapeTileServices {
-	const OpenTTDIndustryCostServices *industry_costs;
-	const OpenTTDIndustryGenerationServices *industry_generation;
-	const OpenTTDIndustryTilePolicyServices *industry_policy;
-	const OpenTTDTileOwnerServices *owners;
-	const OpenTTDTreeServices *trees;
-};
+#include "abi-table-landscape_tile.h"
 /* Immutable tables and stack costs outlive synchronous serialized calls. Native
  * leaves neither throw nor retain pointers. No VM/save service is invoked. */
 struct OpenTTDLandscapeCommandServices {

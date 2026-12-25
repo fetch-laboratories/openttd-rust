@@ -14,6 +14,8 @@
 
 #include <chrono>
 
+extern "C" uint64_t _rust_tick_counter; ///< #TimerGameTick::counter, Rust's static (timer_game_tick.rs).
+
 /**
  * Timer that represents the game-ticks. It will pause when the game is paused.
  *
@@ -57,7 +59,7 @@ public:
 		uint elapsed;
 	};
 
-	static TickCounter counter; ///< Monotonic counter, in ticks, since start of game.
+	static inline TickCounter &counter = _rust_tick_counter; ///< Monotonic counter, in ticks, since start of game.
 };
 
 /**

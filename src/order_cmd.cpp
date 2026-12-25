@@ -61,8 +61,6 @@ static const OpenTTDOrdersLeaves _rust_orders_leaves{
 	.base = &GetRustVehicleServices(),
 	.delete_list = [](NativeOrderList *list) noexcept { delete reinterpret_cast<OrderList *>(list); },
 	.invalidate_vehicle_order = [](OpenTTDVehicle *v, int32_t data) noexcept { InvalidateVehicleOrder(VehicleOf(v), data); },
-	.list_can_allocate_item = []() noexcept -> uint8_t { return OrderList::CanAllocateItem(); },
-	.list_index = [](const NativeOrderList *list) noexcept { return reinterpret_cast<const OrderList *>(list)->index.base(); },
 	.pool = &_orderlist_pool.descriptor,
 	.scheduler = &GetRustVehicleSchedulerServices(),
 	.station_commands = &GetRustStationCommandServices(),

@@ -733,6 +733,70 @@ impl TestStations {
     }
 }
 
+/// Vehicles for a test, in a `TestPool` at their IDs, each record standing for its shell.
+/// The shared table reaches the pool through [`Self::slot`].
+pub(crate) struct TestVehicles {
+    pool: TestPool<
+        crate::vehicle_type::VehicleID,
+        crate::vehicle_base::VehicleRecord,
+        std::ffi::c_void,
+    >,
+}
+
+impl TestVehicles {
+    /// An empty vehicle pool, with the original's maximum.
+    pub(crate) fn new() -> Self {
+        Self {
+            pool: TestPool::new(crate::vehicle_type::VehicleID::End.base() as usize),
+        }
+    }
+
+    /// Count the pool's items as if `room` more vehicles fit; its slots stay as they are.
+    pub(crate) fn leave_room(&self, room: usize) {
+        self.pool.leave_room(room);
+    }
+
+    /// Place `v` at its index.
+    pub(crate) fn put(&mut self, v: crate::vehicle::VehicleRef) {
+        let record = v.0.as_ptr();
+        self.pool
+            .insert(v.index().base() as usize, record.cast(), record);
+    }
+
+    /// Free the slot of `v`, whose record stays the test's.
+    pub(crate) fn remove(&mut self, v: crate::vehicle::VehicleRef) {
+        self.pool.insert(
+            v.index().base() as usize,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        );
+    }
+
+    /// The pool's descriptor slot, as the shared table's pool member holds it.
+    pub(crate) fn slot(&self) -> *const *const crate::pool::PoolDescriptor {
+        self.pool.descriptor_slot()
+    }
+
+    /// The pool's descriptor, whose size and assertion credit a test may set.
+    pub(crate) fn descriptor(&self) -> *mut crate::pool::PoolDescriptor {
+        self.pool.descriptor_mut()
+    }
+
+    /// Remove every vehicle; their records stay readable.
+    pub(crate) fn clear(&mut self) {
+        self.pool.clear();
+    }
+
+    /// The descriptor slot of a leaked pool of `vehicles`.
+    pub(crate) fn leaked(
+        vehicles: impl IntoIterator<Item = crate::vehicle::VehicleRef>,
+    ) -> *const *const crate::pool::PoolDescriptor {
+        let pool = Box::leak(Box::new(Self::new()));
+        vehicles.into_iter().for_each(|v| pool.put(v));
+        pool.slot()
+    }
+}
+
 /// Engines for a test, in a `TestPool` at their IDs, each with a distinct dangling shell
 /// handle. Tables reach the pool through [`Self::slot`].
 pub(crate) struct TestEngines {

@@ -14,7 +14,10 @@
 use crate::base_station_base::BaseStation;
 use crate::bitmath_func::{gb, has_bit, sb};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
+use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, Owner};
+use crate::economy_func::economy_is_in_recession;
 use crate::economy_type::EconomyType;
 use crate::game_state::GameState;
 use crate::history::{get_and_reset_accumulated_average, rotate_history, update_valid_history};
@@ -51,6 +54,7 @@ use crate::table::strings::{
 };
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::TileArea;
+use crate::timer_game_tick::tick_counter;
 use crate::timer_game_tick::{DAY_TICKS, INDUSTRY_CUT_TREE_TICKS, INDUSTRY_PRODUCE_TICKS};
 use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
@@ -64,7 +68,7 @@ pub(crate) use record::{
 };
 pub mod resolver;
 pub(crate) mod transaction;
-pub use transaction::{ConflictKinds, TransactionContext, TransactionServices};
+pub use transaction::{ConflictKinds, TransactionContext};
 pub(crate) mod commands;
 pub(crate) use commands::change_tile_owner_industry;
 pub use commands::{IndustryCost, IndustryCostServices};
@@ -75,12 +79,10 @@ pub(crate) use tile::{
 };
 pub use tile::{TileAcceptance, TilePolicyServices, TileServices};
 mod construction;
-pub use construction::{
-    CargoLists, ConstructionRequest, ConstructionServices, LayoutHandle, LayoutTile,
-};
+pub use construction::{CargoLists, ConstructionRequest, LayoutHandle, LayoutTile};
 pub(crate) use construction::{do_create_new_industry, layout_tile};
-mod generation;
-pub use generation::{GenerationContext, GenerationServices, SpecHandle};
+pub(crate) mod generation;
+pub use generation::{GenerationServices, OpenTTDIndustryGenerationContext, SpecHandle};
 pub(crate) use generation::{check_industries, generate_industries};
 pub(crate) mod policy;
 pub use policy::Servicing;
@@ -236,16 +238,11 @@ crate::abi::service_table! {
     /// Typed `noexcept` C++ services. Each is a world leaf;
     /// construction and commands return values at the original call site.
     "OpenTTDIndustryServices" ["industry"] => pub struct Services {
-        pub company_none: unsafe extern "C" fn() -> u8,
-        pub construction: *const ConstructionServices,
         pub directory_dirty: unsafe extern "C" fn(u8),
         pub environment: *const crate::services::EnvironmentServices,
-        pub harvest: unsafe extern "C" fn(u32),
         pub resolver: *const resolver::ResolverServices,
-        pub restore_company: unsafe extern "C" fn(u8),
         pub scale_cargo: unsafe extern "C" fn(u32) -> u32,
         pub shared: *const crate::services::Services,
-        pub transaction: *const TransactionServices,
     }
 }
 impl Services {
@@ -663,7 +660,7 @@ pub(crate) unsafe fn on_tick_industry(services: *const Services) {
     for i in INDUSTRY_POOL.iter() {
         produce_industry_goods(i, s);
         let index = u64::from(industry_index(i).base());
-        if (s.shared().tick_counter)().wrapping_add(index) % DAY_TICKS as u64 == 0 {
+        if tick_counter().wrapping_add(index) % DAY_TICKS as u64 == 0 {
             for n in 0..accepted_count(i) {
                 let a = accepted(i, n);
                 unsafe {
@@ -1498,7 +1495,7 @@ fn try_build_new_industry(s: &Services) {
         }
     }
     // Skip creation of an industry.
-    if (s.shared().recession)()
+    if economy_is_in_recession()
         || (forced_build == IndustryType::NUM_INDUSTRYTYPES && (missing <= 0 || total_prob == 0))
     {
         count = 0;
@@ -1597,7 +1594,8 @@ pub(crate) unsafe fn economy_industries_daily(services: *const Services) {
     if change_loop == 0 {
         return;
     }
-    let cur_company = unsafe { (s.company_none)() };
+    let cur_company = current_company();
+    set_current_company(CompanyID::OWNER_NONE);
     // perform the required industry changes for the day
     // Between 3% and 9% chance of creating a new industry.
     let mut perc = 3;
@@ -1616,8 +1614,8 @@ pub(crate) unsafe fn economy_industries_daily(services: *const Services) {
             );
         }
     }
+    set_current_company(cur_company);
     unsafe {
-        (s.restore_company)(cur_company);
         // production-change
         (s.directory_dirty)(IndustryDirectoryInvalidateWindowData::IDIWD_PRODUCTION_CHANGE.0);
     }
@@ -1629,7 +1627,8 @@ pub(crate) unsafe fn economy_industries_daily(services: *const Services) {
 /// after statistics and with all Rust borrows of the industry ended; next ID matches pool order.
 pub(crate) unsafe fn economy_industries_monthly(services: *const Services) {
     let s = unsafe { &*services };
-    let cur_company = unsafe { (s.company_none)() };
+    let cur_company = current_company();
+    set_current_company(CompanyID::OWNER_NONE);
     industry_build_data_economy_monthly_loop(s);
     for i in INDUSTRY_POOL.iter() {
         update_industry_statistics(i);
@@ -1645,8 +1644,8 @@ pub(crate) unsafe fn economy_industries_monthly(services: *const Services) {
             );
         }
     }
+    set_current_company(cur_company);
     unsafe {
-        (s.restore_company)(cur_company);
         // production-change
         (s.directory_dirty)(IndustryDirectoryInvalidateWindowData::IDIWD_PRODUCTION_CHANGE.0);
     }
@@ -1925,14 +1924,21 @@ fn chop_lumber_mill_trees(i: *mut Industry, id: IndustryID, map: Map, s: &Servic
         {
             // found a tree
             let b = build_fields();
-            // SAFETY: The builder is process-lifetime state under the game-state mutex; no
-            // reference to it is held across the clear.
+            // SAFETY: The builder is process-lifetime state under the game-state mutex; two
+            // field-sized stores.
             unsafe {
                 (*b).sound_ctr = 1;
                 (*b).sound_tile = tile.base();
-                // SND_38_LUMBER_MILL_1 and the CMD_LANDSCAPE_CLEAR as OWNER_NONE.
-                (s.harvest)(tile.base());
             }
+            tile::ambient_sound(tile, SoundFx::SND_38_LUMBER_MILL_1, s);
+
+            crate::landscape_cmd::landscape_clear_as(
+                s.shared(),
+                tile,
+                CompanyID::OWNER_NONE,
+                DoCommandFlags::from_element(DoCommandFlag::Execute),
+            );
+
             // Add according value to waiting cargo.
             let amount = unsafe { (s.scale_cargo)(45) };
             // SAFETY: A live, in-bounds slot of a live industry, under the game-state mutex.
@@ -2406,20 +2412,12 @@ crate::abi::layouts! {
     "OpenTTDIndustryConflictKinds" ["industry"] => crate::industry::ConflictKinds {
         kinds,
     };
-    "OpenTTDIndustryTransactionServices" ["industry"] => crate::industry::TransactionServices {
-        set_company,
-        ignore_restrictions,
-        local_company,
-    };
     "OpenTTDIndustryTransactionContext" ["industry"] => crate::industry::TransactionContext {
         map,
         production,
-        generation,
-        construction,
         tiles,
         command_checks,
         costs,
-        transaction,
     };
     "OpenTTDIndustryTilePolicyServices" ["industry"] => crate::industry::TilePolicyServices {
         object_in_way,
@@ -2462,14 +2460,6 @@ crate::abi::layouts! {
         random_bits,
         kind => type,
         founder,
-    };
-    "OpenTTDIndustryConstructionServices" ["industry"] => crate::industry::ConstructionServices {
-        clear_tile,
-    };
-    "OpenTTDIndustryGenerationServices" ["industry"] => crate::industry::GenerationServices {
-        environment,
-        set_progress,
-        increase_progress,
     };
     "OpenTTDIndustryLifecycleServices" ["industry"] => crate::industry::LifecycleServices {
         subsidies,
@@ -2768,11 +2758,6 @@ mod production_policy_tests {
             unhandled: unreachable4,
             existing_town: unreachable1,
             make_town: unreachable3,
-        }));
-        s.transaction = Box::leak(Box::new(TransactionServices {
-            set_company: unreachable1,
-            ignore_restrictions: crate::test_tables::unreachable0,
-            local_company: crate::test_tables::unreachable0,
         }));
         s
     }

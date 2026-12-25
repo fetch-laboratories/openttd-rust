@@ -26,7 +26,7 @@ Money GetAvailableMoney(CompanyID company);
 CommandCost CheckOwnership(Owner owner, TileIndex tile = {});
 
 extern CompanyID _local_company;
-extern CompanyID _current_company;
+extern "C" CompanyID _current_company; ///< Company currently doing an action. Rust's static (company_func.rs), read and written in place.
 
 extern TypedIndexContainer<std::array<Colours, MAX_COMPANIES>, CompanyID> &_company_colours;
 extern std::string _company_manager_face;

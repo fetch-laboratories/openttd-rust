@@ -39,7 +39,7 @@ struct Loader {
 impl Loader {
     fn new() -> Self {
         badges::fill(3);
-        let engine = Box::new(crate::engine_loading::TEST_TABLE);
+        let engine = Box::new(crate::engine_loading::Services::TEST_TABLE);
         let mut services = crate::newgrf_loading::table_with_engine(&engine);
         services.stations = crate::test_kit::leak(crate::station_definitions::TEST_TABLE);
         let mut record = GRFFile::new();

@@ -22,6 +22,7 @@ use crate::local_time::LocalTime;
 use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};
 use crate::newgrf_callbacks::CallbackID;
 use crate::newgrf_spritegroup::{ResolverObject, ResolverResult, Services, result_sprite};
+use crate::timer_game_tick::tick_counter;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// `NewGRFProfiler::Call`: measurement of a single sprite group resolution
@@ -67,11 +68,6 @@ static NEWGRF_PROFILERS: GameState<Vec<NewGRFProfiler>> = GameState::new(Vec::ne
 fn with_profilers<R>(use_list: impl FnOnce(&mut Vec<NewGRFProfiler>) -> R) -> R {
     // SAFETY: The module's contract; the borrow ends with `use_list`.
     use_list(unsafe { &mut *NEWGRF_PROFILERS.get() })
-}
-
-/// `TimerGameTick::counter`.
-fn tick_counter() -> u64 {
-    (crate::console::services().shared().tick_counter)()
 }
 
 /// The microseconds since the epoch, in the 32 bits the original keeps of them.

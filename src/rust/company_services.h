@@ -16,9 +16,6 @@
 #include "../vehicle_base.h"
 
 inline CompanyID OpenTTDCurrentCompany() noexcept { return _current_company; }
-inline void OpenTTDSetCurrentCompany(CompanyID company) noexcept { _current_company = company; }
-inline uint8_t RustCurrentCompanyID() noexcept { return OpenTTDCurrentCompany().base(); }
-inline void RustSetCurrentCompanyID(uint8_t company) noexcept { OpenTTDSetCurrentCompany(CompanyID(company)); }
 inline void RustInfrastructureDirty(uint8_t owner) noexcept { DirtyCompanyInfrastructureWindows(CompanyID(owner)); }
 inline bool RustIsLocalCompany() noexcept { return IsLocalCompany(); }
 inline uint8_t RustLocalCompanyID() noexcept { return _local_company.base(); }

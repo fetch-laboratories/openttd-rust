@@ -384,7 +384,7 @@ protected:
 		auto [exit_test, desync_log, send_net] = openttd_rust_command_tested(&services, &cur_company.execution, Cost(res), estimate_only, network_command);
 		if (exit_test != 0) {
 			if (desync_log != 0) LogCommandExecution(Tcmd, err_message, EndianBufferWriter<CommandDataBuffer>::FromValue(args), true);
-			openttd_rust_command_restore(&services, &cur_company.execution);
+			openttd_rust_command_restore(&cur_company.execution);
 			return res;
 		}
 
@@ -392,7 +392,7 @@ protected:
 		 * send it to the command-queue and abort execution. */
 		if (send_net != 0) {
 			::NetworkSendCommand(Tcmd, err_message, callback, _current_company, EndianBufferWriter<CommandDataBuffer>::FromValue(args));
-			openttd_rust_command_restore(&services, &cur_company.execution);
+			openttd_rust_command_restore(&cur_company.execution);
 
 			/* Don't return anything special here; no error, no costs.
 			 * This way it's not handled by DoCommand and only the

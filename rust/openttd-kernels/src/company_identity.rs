@@ -8,6 +8,7 @@
 //! that name.
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
+use crate::company_func::current_company;
 use crate::company_manager_face::{is_valid_company_manager_face, set_company_manager_face_style};
 use crate::company_type::{
     CompanyID, CompanyManagerFace, MAX_COMPANIES, MAX_LENGTH_COMPANY_NAME_CHARS,
@@ -71,11 +72,6 @@ impl Services {
     pub(crate) fn capabilities(&self) -> &crate::engine_capabilities::Services {
         // SAFETY: The native table names the canonical, immutable process-lifetime table.
         unsafe { &*self.capabilities }
-    }
-
-    /// `_current_company`.
-    fn current_company(&self) -> CompanyID {
-        CompanyID::from_base((self.shared.current_company)())
     }
 }
 
@@ -414,7 +410,7 @@ pub(crate) fn cmd_set_company_manager_face(
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        CompanyRef::get(s, s.current_company()).edit_face(|cmf| {
+        CompanyRef::get(s, current_company()).edit_face(|cmf| {
             set_company_manager_face_style(cmf, tmp_face.style);
             cmf.bits = tmp_face.bits;
         });
@@ -474,7 +470,7 @@ pub(crate) fn cmd_set_company_colour(
         return;
     }
 
-    let c = CompanyRef::get(s, s.current_company());
+    let c = CompanyRef::get(s, current_company());
 
     // Ensure no two companies have the same primary colour
     if scheme == LiveryScheme::LS_DEFAULT
@@ -503,7 +499,7 @@ pub(crate) fn cmd_set_company_colour(
             // original and cached company colours too.
             if scheme == LiveryScheme::LS_DEFAULT {
                 update_company_liveries(s, c);
-                set_company_colour(s.current_company(), colour);
+                set_company_colour(current_company(), colour);
                 c.set_colour(colour);
                 (s.admin_update)(c.company());
             }
@@ -574,10 +570,8 @@ pub(crate) fn cmd_set_company_colour(
         );
 
         // Company colour data is indirectly cached.
-        let mut from = 0;
-        while let Some(v) = (s.shared.vehicle_next)(from) {
-            from = v.index().base() + 1;
-            if v.owner() == s.current_company() {
+        for v in crate::vehicle_base::vehicles(s.shared) {
+            if v.owner() == current_company() {
                 crate::newgrf_vehicle::invalidate_newgrf_cache(v);
             }
         }
@@ -634,7 +628,7 @@ pub(crate) fn cmd_rename_company(
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        let c = CompanyRef::get(s, s.current_company());
+        let c = CompanyRef::get(s, current_company());
         // An empty text clears the name (`c->name.clear()`), resetting it to the default.
         c.set_name(span(text));
         (s.shared.screen_dirty)();
@@ -698,7 +692,7 @@ pub(crate) fn cmd_rename_president(
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        let c = CompanyRef::get(s, s.current_company());
+        let c = CompanyRef::get(s, current_company());
 
         // An empty text clears the name (`c->president_name.clear()`).
         c.set_president_name(span(text));

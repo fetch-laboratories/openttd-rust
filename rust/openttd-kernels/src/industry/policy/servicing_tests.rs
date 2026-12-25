@@ -20,7 +20,7 @@ use crate::map_func::fixture::TestMap;
 use crate::order_type::OrderUnloadType;
 use crate::orders::{Order, OrderList, openttd_rust_order_list_new};
 use crate::station_type::StationID;
-use crate::test_kit::{TestStations, leak};
+use crate::test_kit::{TestStations, TestVehicles, leak};
 use crate::test_tables as tables;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_base::VehicleRecord;
@@ -38,7 +38,7 @@ const FAR: StationID = StationID::from_base(4);
 
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
-    static VEHICLES: RefCell<Vec<*mut VehicleRecord>> = const { RefCell::new(Vec::new()) };
+    static VEHICLES: RefCell<TestVehicles> = RefCell::new(TestVehicles::new());
     static STATIONS: Cell<*const crate::station_cmd::CommandServicesTable> =
         const { Cell::new(ptr::null()) };
 }
@@ -48,10 +48,6 @@ extern "C" fn local_company() -> u8 {
 extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
     STATIONS.get()
 }
-extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
-    let record = VEHICLES.with_borrow(|v| v.get(from as usize).copied());
-    record.map(VehicleRef::of)
-}
 fn go_to(station: StationID, unload: OrderUnloadType) -> Order {
     let mut order = Order::default();
     order.edit().make_go_to_station(station);
@@ -60,23 +56,21 @@ fn go_to(station: StationID, unload: OrderUnloadType) -> Order {
 }
 /// Add a road vehicle of `owner` that carries `cargo` along `orders`; its records are leaked.
 #[expect(unsafe_code, reason = "fills the test's own vehicle and order records")]
-fn add(owner: CompanyID, cargo: CargoType, orders: Vec<Order>) {
-    let list: *mut OrderList = openttd_rust_order_list_new();
+fn add(index: u32, owner: CompanyID, cargo: CargoType, orders: Vec<Order>) {
+    let list: *mut OrderList = openttd_rust_order_list_new(0);
     let v = VehicleRecord::new(ptr::null_mut(), VehicleType::VEH_ROAD);
     let orders = Box::leak(orders.into_boxed_slice());
-    VEHICLES.with_borrow_mut(|vehicles| {
-        // SAFETY: The records allocated above, which nothing else reaches yet.
-        unsafe {
-            (*list).orders.data = orders.as_mut_ptr();
-            (*list).orders.length = orders.len();
-            (*list).orders.capacity = orders.len();
-            (*v).index = VehicleID::from_base(u32::try_from(vehicles.len()).unwrap());
-            (*v).owner = owner;
-            (*v).cargo_type = cargo;
-            (*(*v).orders).orders = list;
-        }
-        vehicles.push(v);
-    });
+    // SAFETY: The records allocated above, which nothing else reaches yet.
+    unsafe {
+        (*list).orders.data = orders.as_mut_ptr();
+        (*list).orders.length = orders.len();
+        (*list).orders.capacity = orders.len();
+        (*v).index = VehicleID::from_base(index);
+        (*v).owner = owner;
+        (*v).cargo_type = cargo;
+        (*(*v).orders).orders = list;
+    }
+    VEHICLES.with_borrow_mut(|vehicles| vehicles.put(VehicleRef::of(v)));
 }
 
 /// Without a nearby station nobody services the industry, whatever the orders say. A vehicle
@@ -94,7 +88,7 @@ fn the_orders_of_every_vehicle_decide_who_services_an_industry() {
         s.local_company = local_company;
         s.station_commands = station_commands;
         s.station_pool = stations.slot();
-        s.vehicle_next = vehicle_next;
+        s.vehicle_pool = VEHICLES.with_borrow(TestVehicles::slot);
     });
     let shared: &'static crate::services::Services = leak(*map.shared());
     STATIONS.set(leak(crate::station_cmd::CommandServicesTable {
@@ -115,9 +109,9 @@ fn the_orders_of_every_vehicle_decide_who_services_an_industry() {
         i.accepted.push(AcceptedCargo::new(WOOD));
     });
     let who = |vehicles: Vec<(CompanyID, CargoType, Vec<Order>)>| {
-        VEHICLES.take();
-        for (owner, cargo, orders) in vehicles {
-            add(owner, cargo, orders);
+        VEHICLES.with_borrow_mut(TestVehicles::clear);
+        for (index, (owner, cargo, orders)) in (0..).zip(vehicles) {
+            add(index, owner, cargo, orders);
         }
         match servicing(industry, &services) {
             Servicing::Nobody => 0,
@@ -167,7 +161,7 @@ fn the_orders_of_every_vehicle_decide_who_services_an_industry() {
     let mut wide = vec![Order::default(); 256];
     wide.push(go_to(NEAR, load));
     assert_eq!(who(vec![(LOCAL, COAL, wide)]), 2);
-    VEHICLES.take();
+    VEHICLES.with_borrow_mut(TestVehicles::clear);
 }
 
 /// `IsTileForestIndustry`: a tile of an organic industry that produces wood, whatever else it

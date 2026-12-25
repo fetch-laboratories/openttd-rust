@@ -13,6 +13,7 @@
 //! (`ScriptObject::ActiveInstance`), and no other reference to it is live during a Rust
 //! entry. Exported predicates return `u8` 0 or 1 (see `command.rs`).
 
+use crate::company_func::set_current_company;
 use std::collections::VecDeque;
 
 use crate::command_type::Commands;
@@ -541,7 +542,7 @@ pub enum Step {
 /// # Safety
 /// `host` is the live host of the active instance.
 #[allow(unsafe_code, reason = "the native host pointer's owner")]
-unsafe fn game_loop(host: *mut Host, s: &Services) -> Step {
+unsafe fn game_loop(host: *mut Host) -> Step {
     {
         // SAFETY: caller contract; the borrow ends before `GetCompany` and the native setter.
         let h = unsafe { &mut owner(host).host };
@@ -562,7 +563,7 @@ unsafe fn game_loop(host: *mut Host, s: &Services) -> Step {
         }
     }
 
-    (s.command.finance.set_current_company)(get_company().base());
+    set_current_company(get_company());
 
     // SAFETY: caller contract; no other borrow is live.
     let h = unsafe { &mut owner(host).host };
@@ -608,13 +609,13 @@ fn continue_(h: &mut Host) {
 
 /// `ScriptObject::SetCompany`: set the current company to execute commands for or request
 /// information about.
-fn set_company(h: &mut Host, s: &Services, company: CompanyID) {
+fn set_company(h: &mut Host, company: CompanyID) {
     if h.root_company == crate::company_type::Owner::INVALID_OWNER {
         h.root_company = company;
     }
     h.company = company;
 
-    (s.command.finance.set_current_company)(company.base());
+    set_current_company(company);
 }
 
 /// `ScriptObject::SetCallbackVariable`: set the value of one of the callback variables, in the
@@ -796,9 +797,9 @@ fn is_event_waiting(o: &Owner) -> bool {
 /// `host` is the live host of the active instance.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_script_loop(host: *mut Host, s: &Services) -> Step {
+pub unsafe extern "C" fn openttd_rust_script_loop(host: *mut Host) -> Step {
     // SAFETY: caller contract.
-    unsafe { game_loop(host, s) }
+    unsafe { game_loop(host) }
 }
 
 /// `ScriptInstance::GameLoop` after its callback returned.
@@ -840,13 +841,9 @@ pub unsafe extern "C" fn openttd_rust_script_continue(host: *mut Host) {
 /// `host` is live.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_script_set_company(
-    host: *mut Host,
-    s: &Services,
-    company: CompanyID,
-) {
+pub unsafe extern "C" fn openttd_rust_script_set_company(host: *mut Host, company: CompanyID) {
     // SAFETY: caller contract; the company setter leaf does not reach the host.
-    set_company(unsafe { &mut owner(host).host }, s, company);
+    set_company(unsafe { &mut owner(host).host }, company);
 }
 
 /// `ScriptObject::SetCallbackVariable`.

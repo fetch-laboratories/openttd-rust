@@ -59,7 +59,6 @@
 #include "rust/ground_ffi.h"
 #include "rust/company_services.h"
 #include "rust/environment_services.h"
-#include "rust/environment_table.h"
 #include "rust/services_cargo.h"
 #include "rust/services_newgrf.h"
 #include "rust/industry_resolver_ffi.h"
@@ -68,11 +67,9 @@
 #include "rust/command_cost_native_services.h"
 #include "rust/orders_ffi.h"
 #include "rust/session_ffi.h"
-const OpenTTDIndustryConstructionServices &GetIndustryConstructionServices();
 const OpenTTDIndustryGenerationServices &GetIndustryGenerationServices();
 const OpenTTDIndustryCostServices &GetIndustryCostServices() noexcept;
 const OpenTTDIndustryTilePolicyServices &GetIndustryTilePolicyServices() noexcept;
-static const OpenTTDIndustryTransactionServices &GetIndustryTransactionServices();
 static OpenTTDIndustryTransactionContext GetIndustryTransactionContext();
 
 #include "rust/settings_services.h"
@@ -93,7 +90,6 @@ static OpenTTDIndustryTransactionContext GetIndustryTransactionContext();
 static RustRecordPoolBase _industry_pool_base(PoolType::Normal, openttd_rust_industry_pool());
 
 void ShowIndustryViewWindow(IndustryID industry);
-extern bool _ignore_industry_restrictions;
 
 
 /**
@@ -310,7 +306,6 @@ const OpenTTDIndustryLoopServices &GetRustIndustryLoopServices() noexcept
 {
 	static const OpenTTDIndustryLoopServices services{
 		.production = &GetIndustryRustServices(),
-		.generation = &GetIndustryGenerationServices(),
 	};
 	return services;
 }
@@ -377,7 +372,7 @@ CommandCost CmdBuildIndustry(DoCommandFlags flags, TileIndex tile, IndustryType 
  */
 CommandCost CmdIndustrySetFlags(DoCommandFlags flags, IndustryID ind_id, IndustryControlFlags ctlflags)
 {
-	return openttd_rust_industry_set_flags_command(ind_id.base(), flags.base(), ctlflags.base(), &GetRustSharedServices()) ? CommandCost() : CMD_ERROR;
+	return openttd_rust_industry_set_flags_command(ind_id.base(), flags.base(), ctlflags.base()) ? CommandCost() : CMD_ERROR;
 }
 
 /**
@@ -391,7 +386,7 @@ CommandCost CmdIndustrySetFlags(DoCommandFlags flags, IndustryID ind_id, Industr
  */
 CommandCost CmdIndustrySetProduction(DoCommandFlags flags, IndustryID ind_id, uint8_t prod_level, bool show_news, const EncodedString &custom_news)
 {
-	return openttd_rust_industry_set_production_command(ind_id.base(), flags.base(), prod_level, show_news, RustEncodedSpan(custom_news), &GetRustSharedServices(), &GetIndustryRustServices()) ? CommandCost() : CMD_ERROR;
+	return openttd_rust_industry_set_production_command(ind_id.base(), flags.base(), prod_level, show_news, RustEncodedSpan(custom_news), &GetIndustryRustServices()) ? CommandCost() : CMD_ERROR;
 }
 
 /**
@@ -417,7 +412,7 @@ CommandCost CmdIndustrySetExclusivity(DoCommandFlags flags, IndustryID ind_id, O
  */
 CommandCost CmdIndustrySetText(DoCommandFlags flags, IndustryID ind_id, const EncodedString &text)
 {
-	return openttd_rust_industry_set_text_command(ind_id.base(), flags.base(), RustEncodedSpan(text), &GetRustSharedServices()) ? CommandCost() : CMD_ERROR;
+	return openttd_rust_industry_set_text_command(ind_id.base(), flags.base(), RustEncodedSpan(text)) ? CommandCost() : CMD_ERROR;
 }
 
 /**
@@ -520,24 +515,11 @@ extern const TileTypeProcs _tile_type_industry_procs = {
 
 /** One typed noexcept slot per original operation, in sorted abi-table-industry.h order. */
 static const OpenTTDIndustryServices _industry_services = {
-	.company_none = []() noexcept -> uint8_t {
-		CompanyID old = OpenTTDCurrentCompany();
-		OpenTTDSetCurrentCompany(OWNER_NONE);
-		return old.base();
-	},
-	.construction = &GetIndustryConstructionServices(),
 	.directory_dirty = [](uint8_t reason) noexcept { InvalidateWindowData(WC_INDUSTRY_DIRECTORY, 0, reason); },
 	.environment = &GetRustEnvironmentServices(),
-	.harvest = [](uint32_t tile) noexcept {
-		if (_settings_client.sound.ambient) RustPlayTileSound(tile, SND_38_LUMBER_MILL_1);
-		AutoRestoreBackup<CompanyID> current(_current_company, OWNER_NONE);
-		Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, TileIndex(tile));
-	},
 	.resolver = &GetIndustryResolverServices(),
-	.restore_company = [](uint8_t company) noexcept { OpenTTDSetCurrentCompany(CompanyID(company)); },
 	.scale_cargo = OpenTTDScaleIndustryCargo,
 	.shared = &GetRustSharedServices(),
-	.transaction = &GetIndustryTransactionServices(),
 };
 const OpenTTDIndustryServices &GetIndustryRustServices() { return _industry_services; }
 
@@ -552,23 +534,14 @@ const OpenTTDIndustryLifecycleServices &GetIndustryLifecycleRustServices() { ret
 const OpenTTDIndustryGenerationServices &GetIndustryGenerationServices()
 {
 	static const OpenTTDIndustryGenerationServices services = {
-		.environment = GetRustEnvironmentServices(),
 		/* Only AbortGenerateWorldSignal is ordinary here. Retain the native
 		 * exception on this stack frame and rethrow after the Rust entry returns. */
-		.set_progress = [](OpenTTDIndustryGenerationContext *context, bool water, uint32_t total) noexcept -> bool {
-			return RunGenerationProgress(context, [&] { RustSetGeneratingWorldProgress(water ? GWP_WATER_INDUSTRY : GWP_LAND_INDUSTRY, total); });
-		},
 		.increase_progress = [](OpenTTDIndustryGenerationContext *context, bool water) noexcept -> bool {
 			return RunGenerationProgress(context, [&] { RustIncreaseGeneratingWorldProgress(water ? GWP_WATER_INDUSTRY : GWP_LAND_INDUSTRY); });
 		},
-	};
-	return services;
-}
-
-const OpenTTDIndustryConstructionServices &GetIndustryConstructionServices()
-{
-	static const OpenTTDIndustryConstructionServices services = {
-		.clear_tile = [](uint32_t tile, uint16_t flags) noexcept { Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlags{flags}, TileIndex(tile)); },
+		.set_progress = [](OpenTTDIndustryGenerationContext *context, bool water, uint32_t total) noexcept -> bool {
+			return RunGenerationProgress(context, [&] { RustSetGeneratingWorldProgress(water ? GWP_WATER_INDUSTRY : GWP_LAND_INDUSTRY, total); });
+		},
 	};
 	return services;
 }
@@ -602,26 +575,14 @@ const OpenTTDIndustryTilePolicyServices &GetIndustryTilePolicyServices() noexcep
 	return services;
 }
 
-static const OpenTTDIndustryTransactionServices &GetIndustryTransactionServices()
-{
-	static const OpenTTDIndustryTransactionServices services = {
-		.set_company = [](uint8_t company) noexcept { OpenTTDSetCurrentCompany(CompanyID(company)); },
-		.ignore_restrictions = []() noexcept -> bool { return _ignore_industry_restrictions; },
-		.local_company = []() noexcept -> bool { return IsLocalCompany(); },
-	};
-	return services;
-}
 static OpenTTDIndustryTransactionContext GetIndustryTransactionContext()
 {
 	return {
 		.map = {Map::SizeX(), Map::SizeY(), to_underlying(_settings_game.game_creation.landscape)},
 		.production = &GetIndustryRustServices(),
-		.generation = &GetIndustryGenerationServices(),
-		.construction = &GetIndustryConstructionServices(),
 		.tiles = &GetIndustryTileServices(),
 		.command_checks = &GetRustCommandServices(),
 		.costs = &GetIndustryCostServices(),
-		.transaction = &GetIndustryTransactionServices(),
 	};
 }
 
@@ -630,22 +591,16 @@ static OpenTTDIndustryTransactionContext GetIndustryTransactionContext()
 #include "abi-visit-OpenTTDIndustryServices.hpp"
 #include "abi-visit-OpenTTDIndustryLifecycleServices.hpp"
 #include "abi-visit-OpenTTDIndustryGenerationServices.hpp"
-#include "abi-visit-OpenTTDIndustryConstructionServices.hpp"
 #include "abi-visit-OpenTTDIndustryTileServices.hpp"
 #include "abi-visit-OpenTTDIndustryCostServices.hpp"
 #include "abi-visit-OpenTTDIndustryTilePolicyServices.hpp"
-#include "abi-visit-OpenTTDIndustryTransactionServices.hpp"
-#include "abi-visit-OpenTTDEnvironmentServices.hpp"
 bool CheckAbi_industry_cmd()
 {
-	return AbiServicesComplete(GetIndustryGenerationServices().environment) &&
-		AbiServicesComplete(GetIndustryResolverServices()) &&
+	return AbiServicesComplete(GetIndustryResolverServices()) &&
 		AbiServicesComplete(GetIndustryRustServices()) &&
 		AbiServicesComplete(GetIndustryLifecycleRustServices()) &&
 		AbiServicesComplete(GetIndustryGenerationServices()) &&
-		AbiServicesComplete(GetIndustryConstructionServices()) &&
 		AbiServicesComplete(GetIndustryTileServices()) &&
 		AbiServicesComplete(GetIndustryCostServices()) &&
-		AbiServicesComplete(GetIndustryTilePolicyServices()) &&
-		AbiServicesComplete(GetIndustryTransactionServices());
+		AbiServicesComplete(GetIndustryTilePolicyServices());
 }

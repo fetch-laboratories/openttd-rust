@@ -7,7 +7,7 @@ use std::cell::{Cell, RefCell};
 
 use super::*;
 use crate::engine_type::EngineID;
-use crate::test_kit::{TestCompanies, TestEngines, leak};
+use crate::test_kit::{TestCompanies, TestEngines, TestVehicles, leak};
 use crate::vehicle::VehicleRef;
 use crate::vehicle_base::VehicleRecord;
 
@@ -19,13 +19,10 @@ const MONO: RailTypes = RailTypes::from_element(RailType::RAILTYPE_MONO);
 thread_local! {
     /// The argument of the last `ReinitGuiAfterToggleElrail`.
     static REINITIALIZED: Cell<Option<bool>> = const { Cell::new(None) };
-    static TRAINS: RefCell<Vec<VehicleRef>> = const { RefCell::new(Vec::new()) };
+    static TRAINS: RefCell<TestVehicles> = RefCell::new(TestVehicles::new());
 }
 extern "C" fn reinit(disable: bool) {
     REINITIALIZED.set(Some(disable));
-}
-extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
-    TRAINS.with_borrow(|trains| trains.get(from as usize).copied())
 }
 extern "C" fn availability() -> *const crate::type_availability::Services {
     leak(crate::test_tables::TYPE_AVAILABILITY)
@@ -41,7 +38,7 @@ fn train(index: u32, types: RailTypes) -> Handle {
         crate::vehicle_type::VehicleID::from_base(index)
     );
     let v = VehicleRef::of(record);
-    TRAINS.with_borrow_mut(|trains| trains.push(v));
+    TRAINS.with_borrow_mut(|trains| trains.put(v));
     let t = Handle::from_vehicle(v);
     t.set_railtypes(types);
     t.set_compatible_railtypes(types);
@@ -64,7 +61,7 @@ fn the_setting_moves_electric_engines_and_trains_to_rail() {
     });
     let mut capabilities = crate::engine_capabilities::TEST_TABLE;
     capabilities.pool = engines.slot();
-    let mut loading = crate::engine_loading::TEST_TABLE;
+    let mut loading = crate::engine_loading::Services::TEST_TABLE;
     loading.capabilities = leak(capabilities);
     crate::test_kit::set_company_identity(
         TestCompanies::new()
@@ -77,7 +74,7 @@ fn the_setting_moves_electric_engines_and_trains_to_rail() {
         shared: leak(crate::services::Services {
             company_identity: crate::test_kit::company_identity,
             type_availability: availability,
-            vehicle_next,
+            vehicle_pool: TRAINS.with_borrow(TestVehicles::slot),
             ..crate::test_tables::SHARED
         }),
         ..crate::test_tables::SESSION
@@ -111,5 +108,4 @@ fn the_setting_moves_electric_engines_and_trains_to_rail() {
         assert_eq!(state(rail), (RAIL, RAIL, false));
         assert_eq!(REINITIALIZED.take(), Some(disable));
     }
-    TRAINS.take();
 }
