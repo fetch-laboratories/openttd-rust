@@ -25,9 +25,7 @@ struct OpenTTDIndustryLoopServices {
 struct OpenTTDGroundLoopServices {
 	const OpenTTDRoadCommandContext *road_command;
 	const OpenTTDWaterGroundServices *water;
-	LandscapeType climate;
 	bool editor;
-	bool rebuild;
 };
 /* Native handlers retain their complete original bodies; houses dispatch to the
  * Rust owner with the town table. No generic dispatch slot.

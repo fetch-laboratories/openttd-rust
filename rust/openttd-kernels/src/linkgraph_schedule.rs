@@ -18,6 +18,7 @@ use crate::linkgraph::{
 use crate::openttd::PauseMode;
 use crate::pool::PoolDescriptor;
 use crate::services_assert::{native_assert, not_reached};
+use crate::settings_type::settings_game;
 use crate::timer_game_common::{economy_date, economy_date_fract};
 use crate::timer_game_economy::{EconomyDate, EconomyTime};
 use crate::witness;
@@ -300,10 +301,8 @@ pub(crate) fn shift_dates(s: &Services, interval: EconomyDate) {
 
 /// `recalc_interval / EconomyTime::SECONDS_PER_DAY`, as both tick entries compute it from
 /// `_settings_game.linkgraph`.
-#[allow(unsafe_code, reason = "reads the live setting C++ binds")]
-fn recalc_interval_days(s: &Services) -> i32 {
-    // SAFETY: The module's contract: the shared table's settings are live.
-    i32::from(unsafe { s.shared.settings().recalc_interval.read() }) / EconomyTime::SECONDS_PER_DAY
+fn recalc_interval_days() -> i32 {
+    i32::from(settings_game().linkgraph.get().recalc_interval) / EconomyTime::SECONDS_PER_DAY
 }
 
 /// `StateGameLoop_LinkGraphPauseControl`: pause the game if in 2
@@ -321,7 +320,7 @@ pub(crate) fn state_game_loop_link_graph_pause_control(s: &Services) {
         }
     } else if pause_mode.none()
         && u32::from(economy_date_fract()) == SPAWN_JOIN_TICK - 2
-        && economy_date().base() % recalc_interval_days(s) == recalc_interval_days(s) / 2
+        && economy_date().base() % recalc_interval_days() == recalc_interval_days() / 2
         && is_join_with_unfinished_job_due()
     {
         /* Perform check two TimerGameEconomy::date_fract ticks before we would join, to make
@@ -349,10 +348,10 @@ pub(crate) fn on_tick_link_graph(s: &Services, company: &crate::company::Service
     if u32::from(economy_date_fract()) != SPAWN_JOIN_TICK {
         return;
     }
-    let offset = EconomyDate::from_base(economy_date().base() % recalc_interval_days(s));
+    let offset = EconomyDate::from_base(economy_date().base() % recalc_interval_days());
     if offset == 0 {
         spawn_next(s);
-    } else if offset == recalc_interval_days(s) / 2 {
+    } else if offset == recalc_interval_days() / 2 {
         if !(company.finance.networking)() || (company.network_server)() {
             // SAFETY: The game loop's statement, serialized by the game-state mutex.
             unsafe {

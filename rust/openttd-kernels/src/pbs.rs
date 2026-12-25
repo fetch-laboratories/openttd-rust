@@ -21,6 +21,7 @@ use crate::map_func::World;
 use crate::rail_type::RailTypes;
 use crate::services::Services;
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::signal_type::SignalType;
 use crate::station_type::StationAnimationTrigger;
 use crate::station_type::StationRandomTrigger;
@@ -485,7 +486,7 @@ impl<'a> Pbs<'a> {
             ftoti.res.tile,
             ftoti.res.trackdir,
             true,
-            s.settings().forbid_90_deg(),
+            settings_game().pf.forbid_90_deg.get(),
         );
         if let Some(train_on_res) = train_on_res {
             let res_tile = ftoti.res.tile;
@@ -769,6 +770,7 @@ mod tests {
     use crate::map_func::World;
     use crate::map_func::fixture::TestMap;
     use crate::rail_type::{RailType, RailTypes};
+    use crate::settings_type::settings_game;
     use crate::signal_func::{signal_along_trackdir, signal_on_track};
     use crate::signal_type::SignalType;
     use crate::station_type::StationID;
@@ -820,10 +822,7 @@ mod tests {
                 s.movement = leak(crate::test_tables::MOVEMENT);
                 s.pbs_services = pbs_services;
                 s.mark_dirty = crate::test_tables::noop1;
-                s.settings = leak(crate::settings_type::SettingAddresses {
-                    forbid_90_deg: &raw const FORBID_90_DEG,
-                    ..crate::settings_type::SettingAddresses::NULL
-                });
+                settings_game().pf.forbid_90_deg.set(FORBID_90_DEG);
             });
             let pbs: &'static PbsServices = leak(PbsServices {
                 shared: leak(*map.shared()),

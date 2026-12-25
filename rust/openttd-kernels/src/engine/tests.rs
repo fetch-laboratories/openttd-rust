@@ -8,6 +8,7 @@ use crate::news_func::testing::{Effect as News, Param, encoded};
 use crate::rail_type::RailType;
 use crate::road_type::RoadTypes;
 use crate::script_event::ScriptEventType;
+use crate::settings_type::GameSettings;
 use crate::window_func::testing::Effect as Window;
 use std::cell::{Cell, RefCell};
 use std::ptr;
@@ -43,20 +44,6 @@ fn on_news(effect: &News) {
 /// This thread's calls since the last take.
 fn calls() -> Vec<Call> {
     CALLS.with(|c| std::mem::take(&mut *c.borrow_mut()))
-}
-
-/// The settings the bodies read, each a cell the catalog points at.
-struct Settings {
-    climate: Cell<u8>,
-    max_trains: Cell<u16>,
-    max_roadveh: Cell<u16>,
-    max_ships: Cell<u16>,
-    max_aircraft: Cell<u16>,
-    ai_disable_veh_train: Cell<bool>,
-    ai_disable_veh_roadveh: Cell<bool>,
-    ai_disable_veh_ship: Cell<bool>,
-    ai_disable_veh_aircraft: Cell<bool>,
-    never_expire_vehicles: Cell<bool>,
 }
 
 /// The fixture engine `id`.
@@ -103,7 +90,7 @@ extern "C" fn category_name(engine: EngineID) -> StringID {
 
 /// The engine table over `engines`, the fixture's settings in the temperate climate,
 /// `companies` companies and no vehicles; the window and news recorders observed in order.
-fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'static Settings) {
+fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'static GameSettings) {
     crate::window_func::testing::take();
     crate::news_func::testing::take();
     crate::window_func::testing::observe(Some(on_window));
@@ -130,34 +117,22 @@ fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'sta
     }
     VEHICLES.with(|v| v.borrow_mut().clear());
     LOCAL.set(CompanyID::from_base(0));
-    let values: &'static Settings = Box::leak(Box::new(Settings {
-        climate: Cell::new(LandscapeType::Temperate.to_underlying()),
-        max_trains: Cell::new(500),
-        max_roadveh: Cell::new(500),
-        max_ships: Cell::new(300),
-        max_aircraft: Cell::new(200),
-        ai_disable_veh_train: Cell::new(false),
-        ai_disable_veh_roadveh: Cell::new(false),
-        ai_disable_veh_ship: Cell::new(false),
-        ai_disable_veh_aircraft: Cell::new(false),
-        never_expire_vehicles: Cell::new(false),
-    }));
-    let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
-        landscape: values.climate.as_ptr(),
-        max_trains: values.max_trains.as_ptr(),
-        max_roadveh: values.max_roadveh.as_ptr(),
-        max_ships: values.max_ships.as_ptr(),
-        max_aircraft: values.max_aircraft.as_ptr(),
-        ai_disable_veh_train: values.ai_disable_veh_train.as_ptr(),
-        ai_disable_veh_roadveh: values.ai_disable_veh_roadveh.as_ptr(),
-        ai_disable_veh_ship: values.ai_disable_veh_ship.as_ptr(),
-        ai_disable_veh_aircraft: values.ai_disable_veh_aircraft.as_ptr(),
-        never_expire_vehicles: values.never_expire_vehicles.as_ptr(),
-        ..crate::settings_type::SettingAddresses::NULL
-    }));
+    let settings = settings_game();
+    settings
+        .game_creation
+        .landscape
+        .set(LandscapeType::Temperate);
+    settings.vehicle.max_trains.set(500);
+    settings.vehicle.max_roadveh.set(500);
+    settings.vehicle.max_ships.set(300);
+    settings.vehicle.max_aircraft.set(200);
+    settings.vehicle.never_expire_vehicles.set(false);
+    settings.ai.ai_disable_veh_train.set(false);
+    settings.ai.ai_disable_veh_roadveh.set(false);
+    settings.ai.ai_disable_veh_ship.set(false);
+    settings.ai.ai_disable_veh_aircraft.set(false);
     let shared: &'static crate::services::Services =
         Box::leak(Box::new(crate::services::Services {
-            settings,
             local_company,
             vehicle_next,
             current_company,
@@ -201,7 +176,7 @@ fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'sta
         show_engine_preview_window: show_preview,
         types,
     }));
-    (s, values)
+    (s, settings)
 }
 
 /// The fixture's recorders stop observing.
@@ -299,7 +274,7 @@ fn new_vehicle_available_orders_its_windows_event_and_news() {
     // Neither for a road vehicle no company may build, though it has news.
     let (s, settings) = fixture(vec![train(true), train(true), road()], 0);
     let e = engine(EngineID::from_base(2));
-    settings.max_roadveh.set(0);
+    settings.vehicle.max_roadveh.set(0);
     new_vehicle_available(s, e);
     assert_eq!(calls(), [refresh, toolbar, close]);
 
@@ -441,11 +416,11 @@ fn calendar_engines_daily_offers_by_the_ai_setting_and_the_local_company() {
     let window = Call::ShowEnginePreviewWindow(EngineID::from_base(1));
 
     assert_eq!(offer(), [event.clone(), window.clone()]);
-    settings.ai_disable_veh_train.set(true);
+    settings.ai.ai_disable_veh_train.set(true);
     assert_eq!(offer(), [window]);
     LOCAL.set(CompanyID::from_base(0));
     assert_eq!(offer(), []);
-    settings.ai_disable_veh_train.set(false);
+    settings.ai.ai_disable_veh_train.set(false);
     assert_eq!(offer(), [event]);
 
     // The offer runs out.
@@ -534,22 +509,19 @@ fn is_variant_hidden_tests_each_parents_display_variant() {
     finish();
 }
 
-/// `Engine::IsEnabled`: an engine with the invalid name is disabled before the climate is
-/// read, which the table with no settings shows; any other is enabled in its climates.
+/// `Engine::IsEnabled`: an engine with the invalid name is disabled in its own
+/// climate; any other is enabled in its climates.
 #[test]
-fn is_enabled_tests_the_name_before_the_climate() {
+fn is_enabled_tests_the_name_and_the_climate() {
     let mut e = road();
     e.info.string_id = STR_NEWGRF_INVALID_ENGINE.base();
-    assert!(!is_enabled(
-        &crate::test_tables::ENGINE,
-        EngineRef::of(&raw const e)
-    ));
-    let (s, settings) = fixture(vec![road()], 0);
+    assert!(!is_enabled(EngineRef::of(&raw const e)));
+    let (_, settings) = fixture(vec![road()], 0);
     finish();
     let e = engine(EngineID::from_base(0));
-    assert!(is_enabled(s, e));
-    settings.climate.set(LandscapeType::Arctic.to_underlying());
-    assert!(!is_enabled(s, e));
+    assert!(is_enabled(e));
+    settings.game_creation.landscape.set(LandscapeType::Arctic);
+    assert!(!is_enabled(e));
 }
 
 /// `CmdEngineCtrl` by the deity gives a company the types of the engine it allows, and takes

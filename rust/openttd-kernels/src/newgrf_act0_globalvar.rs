@@ -21,6 +21,7 @@ use crate::newgrf_stringmapping::{MappingFunc, add_string_for_mapping_func};
 use crate::newgrf_text_type::{GRFStringID, NFO_UTF8_IDENTIFIER};
 use crate::newgrf_translation::load_translation_table;
 use crate::services::Services as Shared;
+use crate::settings_type::settings_game;
 use crate::snow_line::{
     SNOW_LINE_DAYS, SNOW_LINE_MONTHS, SnowLine, is_snow_line_set, set_snow_line,
 };
@@ -368,7 +369,7 @@ fn snow_line_table(
                 if grffile.grf_version() >= 8 {
                     if level != 0xFF {
                         level = (i32::from(level)
-                            * (1 + i32::from(shared.settings().map_height_limit()))
+                            * (1 + i32::from(settings_game().construction.map_height_limit.get()))
                             / 256) as u8;
                     }
                 } else if level >= 128 {
@@ -376,7 +377,7 @@ fn snow_line_table(
                     level = 0xFF;
                 } else {
                     level = (i32::from(level)
-                        * (1 + i32::from(shared.settings().map_height_limit()))
+                        * (1 + i32::from(settings_game().construction.map_height_limit.get()))
                         / 128) as u8;
                 }
 

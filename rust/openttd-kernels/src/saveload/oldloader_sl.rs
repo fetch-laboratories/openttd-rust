@@ -66,6 +66,7 @@ use crate::raw_field::{read_field, write_field};
 use crate::road::Part;
 use crate::roadveh::RoadVehicleStates;
 use crate::services::{ByteSpan, Services};
+use crate::settings_type::settings_game;
 use crate::ship_control::Ship;
 use crate::source_type::SourceID;
 use crate::station_base::{Airport, GoodsEntry, goods_entry};
@@ -100,11 +101,11 @@ mod main_chunk;
 pub(super) use main_chunk::{load_ttd_main, load_tto_main};
 
 /// `FixOldMapArray`.
-fn fix_old_map_array(ls: State, w: &World<'_>) {
+fn fix_old_map_array(w: &World<'_>) {
     /* TTO/TTD/TTDP savegames could have buoys at tile 0
      * (without assigned station struct) */
     w.make_sea(TileIndex::from_base(0), || {
-        ls.shared().settings().freeform_edges()
+        settings_game().construction.freeform_edges.get()
     });
 }
 
@@ -160,7 +161,7 @@ fn fix_ttd_map_array(ls: State) {
             /* if water class == 3, make river there */
             TileType::MP_WATER if gb_u8(World::byte(m.m3(tile)), 0, 2) == 3 => {
                 set_tile_type(&w, tile, TileType::MP_WATER, || {
-                    s.settings().freeform_edges()
+                    settings_game().construction.freeform_edges.get()
                 });
                 w.set_tile_owner(tile, Owner::OWNER_WATER);
                 m.set_m2(tile, 0);
@@ -173,7 +174,7 @@ fn fix_ttd_map_array(ls: State) {
         }
     }
 
-    fix_old_map_array(ls, &w);
+    fix_old_map_array(&w);
 }
 
 /// `FixTTOMapArray`'s rail arm: false where TTO has no such rail tile.
@@ -287,7 +288,7 @@ fn convert_tto_tunnelbridge(w: &World<'_>, tile: TileIndex) {
 }
 
 /// `FixTTOMapArray`'s body for one tile: false at a type TTO does not have.
-fn convert_tto_tile(s: &Services, w: &World<'_>, tile: TileIndex) -> bool {
+fn convert_tto_tile(w: &World<'_>, tile: TileIndex) -> bool {
     let m = &w.types;
     let byte = World::byte;
     let mut tt = w.kind(tile);
@@ -296,7 +297,7 @@ fn convert_tto_tile(s: &Services, w: &World<'_>, tile: TileIndex) -> bool {
          * Instead of using bits in m3 it uses a different tile type. */
         m.set_m3(tile, 1); // rail type = monorail (in TTD)
         set_tile_type(w, tile, TileType::MP_RAILWAY, || {
-            s.settings().freeform_edges()
+            settings_game().construction.freeform_edges.get()
         });
         m.set_m2(tile, 1); // set monorail ground to RailGroundType::Grass
         tt = TileType::MP_RAILWAY;
@@ -360,12 +361,12 @@ fn fix_tto_map_array(ls: State) -> bool {
     let s = ls.shared();
     let w = World::new(s);
     for tile in Map::iterate(w.types.count()) {
-        if !convert_tto_tile(s, &w, tile) {
+        if !convert_tto_tile(&w, tile) {
             return false;
         }
     }
 
-    fix_old_map_array(ls, &w);
+    fix_old_map_array(&w);
 
     true
 }
@@ -929,13 +930,13 @@ fn remap_old_town_name(townnameparts: u32, old_town_name_type: u8) -> u32 {
     clippy::cast_possible_truncation,
     reason = "townnametype is the uint16_t part of a StringID"
 )]
-fn fix_old_towns(ls: State) {
+fn fix_old_towns() {
     /* Convert town-names if needed */
     for town in TOWN_POOL.iter() {
         // SAFETY: A live town, to which no reference is held; field-sized accesses.
         unsafe {
             if is_inside_mm(usize::from((*town).townnametype), 0x20C1, 0x20C3) {
-                let town_name = ls.shared().settings().town_name();
+                let town_name = settings_game().game_creation.town_name.get();
                 (*town).townnametype =
                     (SPECSTR_TOWNNAME_START.base() + u32::from(town_name)) as u16;
                 (*town).townnameparts = remap_old_town_name((*town).townnameparts, town_name);
@@ -1652,7 +1653,6 @@ fn load_old_industry(ls: State, num: i32) -> Result<bool, Threw> {
             (*i).r#type = IndustryType::from_base(kind);
 
             (*i).last_prod_year = crate::timer_game_economy::convert_date_to_ymd(
-                &*ls.services().clock,
                 crate::timer_game_common::economy_date(),
             )
             .year;
@@ -2461,15 +2461,17 @@ mod tests {
         vehicles: &[crate::vehicle::VehicleRef],
     ) -> &'static crate::engine::Services {
         use crate::test_kit::leak;
-        let settings = leak(crate::settings_type::SettingAddresses {
-            generation_seed: leak(0),
-            landscape: leak(LandscapeType::Temperate.to_underlying()),
-            never_expire_vehicles: leak(true),
-            starting_year: leak(1950),
-            ..crate::settings_type::SettingAddresses::NULL
-        });
+        settings_game().game_creation.generation_seed.set(0);
+        settings_game()
+            .game_creation
+            .landscape
+            .set(LandscapeType::Temperate);
+        settings_game().vehicle.never_expire_vehicles.set(true);
+        settings_game()
+            .game_creation
+            .starting_year
+            .set(crate::timer_game_calendar::CalendarYear::from_base(1950));
         let shared: &'static Services = leak(Services {
-            settings,
             ..crate::test_tables::SHARED
         });
         let mut capabilities = crate::engine_capabilities::test_table_with_shared(shared);
@@ -2731,23 +2733,8 @@ mod tests {
                 t.townnameparts = 10;
             })
         });
-        let town_name = 4;
-        let settings = crate::settings_type::SettingAddresses {
-            town_name: &raw const town_name,
-            ..crate::settings_type::SettingAddresses::NULL
-        };
-        let shared = Services {
-            settings: &raw const settings,
-            ..crate::test_tables::SHARED
-        };
-        let mut savegame_type = SavegameType::SGT_TTD;
-        let services = OldLoaderServices {
-            savegame_type: &raw mut savegame_type,
-            shared: &raw const shared,
-            ..OldLoaderServices::TEST_TABLE
-        };
-        let mut state = reading(&services, &[0]);
-        fix_old_towns(State(&raw mut state));
+        settings_game().game_creation.town_name.set(4);
+        fix_old_towns();
         // SAFETY: The test's live towns.
         let fixed = added.map(|t| unsafe { ((*t).townnametype, (*t).townnameparts) });
         assert_eq!(
@@ -2809,7 +2796,6 @@ mod tests {
                 vehicle,
                 ..tables::TRAIN_LEAVES
             }),
-            crossing_with_competitor: tables::unreachable0,
         });
         COMMANDS.set(leak(crate::station_cmd::CommandServicesTable {
             rail,
@@ -2872,9 +2858,6 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "reads the loaded industries")]
     fn tto_industries_remap_type_year_and_colour() {
-        extern "C" fn calendar_units(_: bool) -> bool {
-            false
-        }
         let _codec = super::super::test_codec::TestCodec::new(
             super::super::SaveLoadVersion::SAVEGAME_VERSION,
         );
@@ -2887,10 +2870,7 @@ mod tests {
             ..crate::services::fixture()
         });
         let previous = crate::animated_tile::exchange(deletion_table(shared));
-        let clock = crate::timer_game_common::ClockServices {
-            using_wallclock_units: calendar_units,
-            ..crate::test_tables::CLOCK
-        };
+        let clock = crate::test_tables::CLOCK;
         let mut savegame_type = SavegameType::SGT_TTO;
         let services = OldLoaderServices {
             clock: &raw const clock,
@@ -2899,7 +2879,6 @@ mod tests {
             ..OldLoaderServices::TEST_TABLE
         };
         let year = crate::timer_game_economy::convert_date_to_ymd(
-            &clock,
             crate::timer_game_common::economy_date(),
         )
         .year;

@@ -483,7 +483,7 @@ bool IsRawIndustry(const IndustrySpec *spec)
  */
 Money GetConstructionCost(const IndustrySpec *spec)
 {
-	return openttd_rust_industry_construction_cost(spec, &GetRustSharedServices());
+	return openttd_rust_industry_construction_cost(spec);
 }
 
 /**
@@ -492,7 +492,7 @@ Money GetConstructionCost(const IndustrySpec *spec)
  */
 bool UsesOriginalEconomy(const IndustrySpec *spec)
 {
-	return openttd_rust_industry_original_economy(spec, &GetRustSharedServices());
+	return openttd_rust_industry_original_economy(spec);
 }
 
 const OpenTTDIndustryDefinitionServices &GetIndustryDefinitionServices() noexcept
@@ -535,7 +535,6 @@ static const OpenTTDIndustryServices _industry_services = {
 	},
 	.resolver = &GetIndustryResolverServices(),
 	.restore_company = [](uint8_t company) noexcept { OpenTTDSetCurrentCompany(CompanyID(company)); },
-	.scale_cargo = OpenTTDScaleIndustryCargo,
 	.shared = &GetRustSharedServices(),
 	.transaction = &GetIndustryTransactionServices(),
 };
@@ -614,7 +613,7 @@ static const OpenTTDIndustryTransactionServices &GetIndustryTransactionServices(
 static OpenTTDIndustryTransactionContext GetIndustryTransactionContext()
 {
 	return {
-		.map = {Map::SizeX(), Map::SizeY(), to_underlying(_settings_game.game_creation.landscape)},
+		.map = {Map::SizeX(), Map::SizeY()},
 		.production = &GetIndustryRustServices(),
 		.generation = &GetIndustryGenerationServices(),
 		.construction = &GetIndustryConstructionServices(),

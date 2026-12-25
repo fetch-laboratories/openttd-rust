@@ -27,7 +27,6 @@ static_assert(sizeof(std::optional<SpriteFile>) <= sizeof(TemporarySpriteFile) &
 const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 {
 	static const OpenTTDGrfLoadingServices services{
-		.clocks = &GetRustClockServices(),
 		.engine = &GetRustEngineLoadingServices(),
 		.engines = &EngineServices(),
 		.finance = &GetRustCompanyFinanceServices(),

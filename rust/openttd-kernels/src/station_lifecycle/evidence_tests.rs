@@ -23,21 +23,10 @@ const OWNER: CompanyID = CompanyID::from_base(0);
 
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
-    /// `_settings_game.game_creation.landscape` and `snow_line_height`.
-    static LANDSCAPE: Cell<u8> = const { Cell::new(0) };
-    static SNOW_LINE: Cell<u8> = const { Cell::new(0) };
     /// The link graph deleted, and the one vehicle.
     static DELETED: Cell<*mut crate::linkgraph::live::LinkGraph> = const { Cell::new(ptr::null_mut()) };
     static VEHICLE: Cell<Option<VehicleRef>> = const { Cell::new(None) };
     static REMOVED_SIGN: Cell<Option<StationID>> = const { Cell::new(None) };
-}
-
-fn settings() -> *const crate::settings_type::SettingAddresses {
-    leak(crate::settings_type::SettingAddresses {
-        landscape: LANDSCAPE.with(Cell::as_ptr),
-        snow_line_height: SNOW_LINE.with(Cell::as_ptr),
-        ..crate::settings_type::SettingAddresses::NULL
-    })
 }
 
 /// A map of 64 by 64 tiles with one town at `town`, whose stations are `stations`.
@@ -50,7 +39,6 @@ impl Site {
     fn new(town: TileIndex, configure: impl FnOnce(&mut Shared)) -> Self {
         let stations = Box::leak(Box::new(TestStations::new()));
         let map = TestMap::new(6, 6).with_shared(|s| {
-            s.settings = settings();
             s.station_pool = stations.slot();
             s.kdtree_partition = crate::kdtree::test_partition;
             configure(s);
@@ -83,7 +71,6 @@ impl Site {
         let world = leak(crate::station_service::World {
             shared,
             environment: crate::services::EnvironmentServices {
-                freeform_edges: tt::const_false0,
                 ..crate::services::EnvironmentServices::TEST_TABLE
             },
             ..tt::STATION_WORLD
@@ -216,14 +203,20 @@ fn names_follow_the_surroundings_the_industry_and_the_names_in_use() {
 
     assert_eq!(name(at(5, 5), rail), unnamed(STR_SV_STNAME_LAKESIDE));
     assert_eq!(name(at(25, 5), rail), unnamed(STR_SV_STNAME_WOODS));
-    LANDSCAPE.set(LandscapeType::Tropic.to_underlying());
+    settings_game()
+        .game_creation
+        .landscape
+        .set(LandscapeType::Tropic);
     assert_eq!(name(at(25, 5), rail), unnamed(STR_SV_STNAME_FOREST));
     let forest = site.station(3, |st| {
         base_station_base::set_string_id(st, STR_SV_STNAME_FOREST);
     });
     assert_ne!(name(at(25, 5), rail), unnamed(STR_SV_STNAME_FOREST));
     base_station_base::set_string_id(forest, STR_SV_STNAME_FALLBACK);
-    LANDSCAPE.set(LandscapeType::Temperate.to_underlying());
+    settings_game()
+        .game_creation
+        .landscape
+        .set(LandscapeType::Temperate);
 
     let extractive = IndustryLifeTypes::from_element(IndustryLifeType::Extractive);
     let spec = SpecBackup::set(STR_UNDEFINED, extractive);
@@ -284,8 +277,8 @@ fn a_road_waypoint_takes_the_ground_of_its_climate_and_town() {
     }
     let s = site.services();
     for climate in [LandscapeType::Arctic, LandscapeType::Tropic] {
-        LANDSCAPE.set(climate.to_underlying());
-        SNOW_LINE.set(0);
+        settings_game().game_creation.landscape.set(climate);
+        settings_game().game_creation.snow_line_height.set(0);
         let set_radii = |radius| {
             // SAFETY: The fixture's live town; a field-sized store.
             unsafe { (*Site::town()).cache.squared_town_zone_radius = [radius; 5] };
@@ -323,7 +316,7 @@ fn a_road_waypoint_takes_the_ground_of_its_climate_and_town() {
         .enumerate()
         {
             if step == 2 {
-                SNOW_LINE.set(2);
+                settings_game().game_creation.snow_line_height.set(2);
                 site.map.set_tile_type(tile, TileType::MP_STATION);
             }
             if step == 4 {

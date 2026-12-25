@@ -48,14 +48,10 @@ static void Trees()
 	map.base[2].type = MP_TREES << 4;
 	map.base[2].m5 = 3 << 6;
 	shared.map = &map.statics;
-	static const uint8_t climate = 1, placer = 1, height_limit = 15;
-	static const bool freeform_edges = true;
-	OpenTTDSettingAddresses settings{};
-	settings.landscape = &climate;
-	settings.freeform_edges = &freeform_edges;
-	settings.map_height_limit = &height_limit;
-	settings.tree_placer = &placer;
-	shared.settings = &settings;
+	_settings_game.game_creation.landscape = LandscapeType::Arctic;
+	_settings_game.game_creation.tree_placer = 1;
+	_settings_game.construction.freeform_edges = true;
+	_settings_game.construction.map_height_limit = 15;
 
 	uint8_t *counter = openttd_rust_tree_counter();
 	openttd_rust_trees_initialize();
@@ -66,7 +62,7 @@ static void Trees()
 		auto tick_shared = shared;
 		OpenTTDFixtureMap tick_map{6};
 		tick_map.size = size;
-		fixture.extra_tree_placement = extra;
+		_settings_game.construction.extra_tree_placement = extra;
 		tick_shared.map = &tick_map.statics;
 		tick_shared.settings = &fixture.settings;
 		tick_shared.tick_counter = []() noexcept -> uint64_t { return 0; };

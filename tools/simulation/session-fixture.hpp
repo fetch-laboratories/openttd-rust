@@ -19,6 +19,7 @@
 #include "../../src/rust/town_table.h"
 #include "abi-record-setting_addresses.h"
 #include "../../src/newgrf_storage.h"
+#include "../../src/settings_type.h"
 /* Narrow owner fixtures enter the production state loop. Unrelated phases use
  * empty typed worlds; each fixture replaces only its observed native services. */
 struct SessionFixture {
@@ -26,11 +27,14 @@ struct SessionFixture {
 	SessionFixture *previous = active;
 	/* A 64 by 64 map of station tiles whose station type is End. */
 	OpenTTDFixtureMap map{6, 4096};
-	OpenTTDConstructionLimits limits{};
+	/* The game settings the constructor found, which the destructor restores: fixtures nest. */
+	const DifficultySettings saved_difficulty = _settings_game.difficulty;
+	const GameCreationSettings saved_game_creation = _settings_game.game_creation;
+	const ConstructionSettings saved_construction = _settings_game.construction;
+	const EconomySettings saved_economy = _settings_game.economy;
+	const LinkGraphSettings saved_linkgraph = _settings_game.linkgraph;
 	OpenTTDSettingAddresses settings{};
-	uint8_t climate = 0, extra_tree_placement = 0, max_competitors = 0, max_companies = 15;
-	uint16_t competitor_interval = 0, minutes_per_calendar_year = CalendarTime::FROZEN_MINUTES_PER_YEAR;
-	uint16_t recalc_interval = 4, industry_cargo_scale = 100;
+	uint8_t max_companies = 15;
 	bool ambient = false;
 	OpenTTDSharedServices shared{};
 	OpenTTDClockServices clock{};
@@ -94,16 +98,18 @@ struct SessionFixture {
 	SessionFixture()
 	{
 		active = this;
-		settings.limits = &limits;
-		settings.landscape = &climate;
+		_settings_game.construction.limits = {};
+		_settings_game.construction.extra_tree_placement = 0;
+		_settings_game.difficulty.competitors_interval = 0;
+		_settings_game.difficulty.max_no_competitors = 0;
+		_settings_game.economy.industry_cargo_scale = 100;
+		_settings_game.economy.minutes_per_calendar_year = CalendarTime::FROZEN_MINUTES_PER_YEAR;
+		_settings_game.economy.mod_road_rebuild = false;
+		_settings_game.economy.timekeeping_units = TKU_WALLCLOCK;
+		_settings_game.game_creation.landscape = LandscapeType::Temperate;
+		_settings_game.linkgraph.recalc_interval = 4;
 		settings.max_companies = &max_companies;
-		settings.max_no_competitors = &max_competitors;
-		settings.competitors_interval = &competitor_interval;
 		settings.ambient = &ambient;
-		settings.industry_cargo_scale = &industry_cargo_scale;
-		settings.recalc_interval = &recalc_interval;
-		settings.extra_tree_placement = &extra_tree_placement;
-		settings.minutes_per_calendar_year = &minutes_per_calendar_year;
 		shared.settings = &settings;
 		shared.map = &map.statics;
 		/* Station tiles enter the Rust tile loop, which resolves their station: a hole of the pool. */
@@ -118,7 +124,7 @@ struct SessionFixture {
 		group.shared = &shared; shared.current_company = shared.local_company = []() noexcept -> uint8_t { return 0; };
 		finance.set_current_company = [](uint8_t) noexcept {}; commands.finance = &finance; transaction.commands = &commands;
 		shared.tick_counter = []() noexcept -> uint64_t { return 1; };
-		loop = {{.size_x = 64, .climate = 0, .extra = 0, .ambient = false, .ambient_callback = false}, &tiles};
+		loop = {{.size_x = 64, .ambient = false, .ambient_callback = false}, &tiles};
 		scheduler.pool = &empty_pool_address;
 		vehicles.newgrf = []() noexcept { return &resolver; };
 		scheduler.vehicle = &vehicles;
@@ -140,7 +146,6 @@ struct SessionFixture {
 		industries.shared = &shared;
 		world.industry = &industries;
 		clock.shared = &shared;
-		clock.using_wallclock_units = [](bool) noexcept { return true; };
 		services.clock = &clock;
 		services.check_caches = Nothing;
 		services.company_begin = [](OpenTTDSessionFrame *) noexcept { active->BeginAnimation(); };
@@ -194,7 +199,15 @@ struct SessionFixture {
 		this->animation_queue.reset();
 		this->skip_animation = false;
 	}
-	~SessionFixture() { active = previous; }
+	~SessionFixture()
+	{
+		active = previous;
+		_settings_game.difficulty = saved_difficulty;
+		_settings_game.game_creation = saved_game_creation;
+		_settings_game.construction = saved_construction;
+		_settings_game.economy = saved_economy;
+		_settings_game.linkgraph = saved_linkgraph;
+	}
 	bool Run(GameMode mode = GM_EDITOR, PauseModes paused = {})
 	{
 		// Nested tile probes enter a fresh session while their outer fixture is

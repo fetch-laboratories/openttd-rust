@@ -327,10 +327,7 @@ pub(crate) mod test_support {
         false
     }
     const ENVIRONMENT: crate::services::EnvironmentServices =
-        crate::services::EnvironmentServices {
-            editor: no,
-            freeform_edges: no,
-        };
+        crate::services::EnvironmentServices { editor: no };
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
         /// The availability table over the fixture's company pool.

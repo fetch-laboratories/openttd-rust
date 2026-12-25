@@ -41,6 +41,7 @@ use crate::saveload::SavegameType;
 use crate::saveload::order_sl::convert_from_old_savegame;
 use crate::services::Services;
 use crate::services_assert::{native_assert, not_reached};
+use crate::settings_type::settings_game;
 use crate::slope_func::get_inclined_slope_direction;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::EncodedString;
@@ -522,7 +523,7 @@ pub(super) fn road_stop_entered(s: &Services) {
             order.is_type(OrderType::OT_LOADING) || order.is_type(OrderType::OT_LEAVESTATION);
         let stop_frame = if has_bit(state, RoadVehicleStates::RVS_IN_ROAD_STOP.to_underlying()) {
             let bay = state - RoadVehicleStates::RVSB_IN_ROAD_STOP.to_underlying();
-            let side = usize::from(s.settings().road_side())
+            let side = usize::from(settings_game().vehicle.road_side.get())
                 << RoadVehicleStates::RVS_DRIVE_SIDE.to_underlying();
             _ROAD_STOP_STOP_FRAME[usize::from(bay) + side]
         } else if has_bit(
@@ -791,7 +792,7 @@ pub(super) fn aircraft_acceleration(vs: &VehicleServices) {
 /// So, make articulated parts catch up. `road` is the caller's native command slot.
 pub(super) fn articulated_curves(vs: &VehicleServices, road: *mut CommandSlot) {
     let c = vs.scheduler();
-    let roadside = c.shared().settings().road_side() == 1;
+    let roadside = settings_game().vehicle.road_side.get() == 1;
     let mut skip_frames: Vec<u32> = Vec::new();
     for v in vehicles_of(c.shared(), Some(VehicleType::VEH_ROAD)) {
         if !v.is_front_engine() {

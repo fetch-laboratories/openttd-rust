@@ -160,7 +160,7 @@ public:
 	 * @param cargo_type The cargo to check on.
 	 * @return The cargo distribution type for the given cargo.
 	 */
-	static DistributionType GetDistributionType(CargoType cargo_type) { return static_cast<DistributionType>(openttd_rust_script_cargo_distribution_type(&GetRustScriptHostServices(), cargo_type)); }
+	static DistributionType GetDistributionType(CargoType cargo_type) { return static_cast<DistributionType>(openttd_rust_script_cargo_distribution_type(cargo_type)); }
 
 	/**
 	 * Get the weight in tonnes for the given amount of

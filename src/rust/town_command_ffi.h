@@ -11,17 +11,11 @@ struct OpenTTDBaseStation;
 /** All entries are synchronous/noexcept. Towns are borrowed only until deletion;
  * no borrow crosses commands, storage destruction, news or event enqueue.
  * Save/load decoding stays native and commits partially decoded encoded text. */
-struct OpenTTDClockServices;
 struct OpenTTDTownCommandServices {
 	const OpenTTDTownFoundingServices *founding;
 	const OpenTTDObjectServices *objects;
 	const OpenTTDSubsidyServices *subsidies;
-	bool (*fund_roads)() noexcept OPENTTD_SERVICE_DEFAULT(fund_roads);
-	bool (*fund_buildings)() noexcept OPENTTD_SERVICE_DEFAULT(fund_buildings);
-	bool (*exclusive_rights)() noexcept OPENTTD_SERVICE_DEFAULT(exclusive_rights);
-	bool (*bribe)() noexcept OPENTTD_SERVICE_DEFAULT(bribe);
 	void (*invalidate_view)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(invalidate_view);
-	const OpenTTDClockServices *clock;
 	bool (*local_company)() noexcept OPENTTD_SERVICE_DEFAULT(local_company);
 	void (*remove_town_sign)(Town *) noexcept OPENTTD_SERVICE_DEFAULT(remove_town_sign);
 	bool assertions;

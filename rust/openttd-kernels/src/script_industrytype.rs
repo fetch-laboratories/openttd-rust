@@ -25,6 +25,7 @@ use crate::script_host::{self, Services};
 use crate::script_list::List;
 use crate::script_map::is_valid_tile;
 use crate::script_object::CommandPlan;
+use crate::settings_type::settings_game;
 use crate::tile_type::TileIndex;
 
 /// `ScriptIndustryType::SpecialIndustryType::INDUSTRYTYPE_UNKNOWN`: unknown/unspecific
@@ -87,24 +88,24 @@ fn has_behaviour(industry_type: IndustryType, behaviour: IndustryBehaviour) -> b
 }
 
 /// `ScriptIndustryType::ProductionCanIncrease`: can the production of this industry increase?
-pub(crate) fn production_can_increase(s: &Services, industry_type: IndustryType) -> bool {
+pub(crate) fn production_can_increase(industry_type: IndustryType) -> bool {
     if !is_valid_industry_type(industry_type) {
         return false;
     }
 
-    if s.command.shared.settings().landscape() != LandscapeType::Temperate {
+    if settings_game().game_creation.landscape.get() != LandscapeType::Temperate {
         return true;
     }
     !has_behaviour(industry_type, IndustryBehaviour::DontIncrProd)
 }
 
 /// `ScriptIndustryType::GetConstructionCost`: get the cost for building this industry-type.
-pub(crate) fn get_construction_cost(s: &Services, industry_type: IndustryType) -> i64 {
-    let settings = s.command.shared.settings();
+pub(crate) fn get_construction_cost(industry_type: IndustryType) -> i64 {
+    let settings = settings_game();
     if !is_valid_industry_type(industry_type) {
         return -1;
     }
-    if is_raw_spec(industry_type) && settings.raw_industry_construction() == 0 {
+    if is_raw_spec(industry_type) && settings.construction.raw_industry_construction.get() == 0 {
         return -1;
     }
 
@@ -113,7 +114,7 @@ pub(crate) fn get_construction_cost(s: &Services, industry_type: IndustryType) -
     industry::get_construction_cost(
         cost_multiplier,
         IndustryLifeTypes::from_base(life_type),
-        settings.raw_industry_construction(),
+        settings.construction.raw_industry_construction.get(),
     )
 }
 
@@ -156,7 +157,7 @@ fn probability(industry_type: IndustryType, deity: bool) -> u32 {
 }
 
 /// `ScriptIndustryType::CanBuildIndustry`: can you build this type of industry?
-pub(crate) fn can_build_industry(s: &Services, industry_type: IndustryType) -> bool {
+pub(crate) fn can_build_industry(industry_type: IndustryType) -> bool {
     if !is_valid_industry_type(industry_type) {
         return false;
     }
@@ -173,11 +174,11 @@ pub(crate) fn can_build_industry(s: &Services, industry_type: IndustryType) -> b
     }
 
     /* raw_industry_construction == 1 means "Build as other industries" */
-    s.command.shared.settings().raw_industry_construction() == 1
+    settings_game().construction.raw_industry_construction.get() == 1
 }
 
 /// `ScriptIndustryType::CanProspectIndustry`: can you prospect this type of industry?
-pub(crate) fn can_prospect_industry(s: &Services, industry_type: IndustryType) -> bool {
+pub(crate) fn can_prospect_industry(industry_type: IndustryType) -> bool {
     if !is_valid_industry_type(industry_type) {
         return false;
     }
@@ -191,7 +192,7 @@ pub(crate) fn can_prospect_industry(s: &Services, industry_type: IndustryType) -
     }
 
     /* raw_industry_construction == 2 means "prospect" */
-    deity || s.command.shared.settings().raw_industry_construction() == 2
+    deity || settings_game().construction.raw_industry_construction.get() == 2
 }
 
 /// `ScriptIndustryType::BuildIndustry`: builds an industry of the specified type.
@@ -208,7 +209,7 @@ pub(crate) fn build_industry(
     if !enforce_deity_or_company_mode_valid(s.command.shared) {
         return false;
     }
-    if !enforce_precondition(can_build_industry(s, industry_type)) {
+    if !enforce_precondition(can_build_industry(industry_type)) {
         return false;
     }
     if !enforce_precondition(is_valid_tile(&script_host::world(s), tile)) {
@@ -238,7 +239,7 @@ pub(crate) fn prospect_industry(
     if !enforce_deity_or_company_mode_valid(s.command.shared) {
         return false;
     }
-    if !enforce_precondition(can_prospect_industry(s, industry_type)) {
+    if !enforce_precondition(can_prospect_industry(industry_type)) {
         return false;
     }
 
@@ -322,40 +323,36 @@ pub extern "C" fn openttd_rust_script_industrytype_is_processing_industry(
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_industrytype_production_can_increase(
-    s: &Services,
     industry_type: IndustryType,
 ) -> u8 {
-    u8::from(production_can_increase(s, industry_type))
+    u8::from(production_can_increase(industry_type))
 }
 
 /// `ScriptIndustryType::GetConstructionCost`.
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_industrytype_get_construction_cost(
-    s: &Services,
     industry_type: IndustryType,
 ) -> i64 {
-    get_construction_cost(s, industry_type)
+    get_construction_cost(industry_type)
 }
 
 /// `ScriptIndustryType::CanBuildIndustry`.
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_industrytype_can_build_industry(
-    s: &Services,
     industry_type: IndustryType,
 ) -> u8 {
-    u8::from(can_build_industry(s, industry_type))
+    u8::from(can_build_industry(industry_type))
 }
 
 /// `ScriptIndustryType::CanProspectIndustry`.
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_industrytype_can_prospect_industry(
-    s: &Services,
     industry_type: IndustryType,
 ) -> u8 {
-    u8::from(can_prospect_industry(s, industry_type))
+    u8::from(can_prospect_industry(industry_type))
 }
 
 /// `ScriptIndustryType::BuildIndustry`.

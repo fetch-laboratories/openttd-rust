@@ -30,6 +30,7 @@ use crate::openttd::GameMode;
 use crate::script_object::PackCommand;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::slope_type::Slope;
 use crate::strings_type::StringID;
 use crate::table::strings::{
@@ -225,7 +226,7 @@ fn terraform_tile_height(
         total_cost.error(STR_ERROR_ALREADY_AT_SEA_LEVEL);
         return TileIndex::INVALID_TILE;
     }
-    if height > i32::from(w.s.settings().map_height_limit()) {
+    if height > i32::from(settings_game().construction.map_height_limit.get()) {
         total_cost.error(STR_ERROR_TOO_HIGH);
         return TileIndex::INVALID_TILE;
     }
@@ -245,7 +246,7 @@ fn terraform_tile_height(
     let map = w.map.dimensions;
     let mut x = map.tile_x(tile);
     let mut y = map.tile_y(tile);
-    if !w.s.settings().freeform_edges()
+    if !settings_game().construction.freeform_edges.get()
         && ((x <= 1) || (y <= 1) || (x >= map.max_x() - 1) || (y >= Map::max_y(w.map.size_y()) - 1))
     {
         /*
@@ -957,7 +958,10 @@ impl<'a> World<'a> {
                         /* Is the bridge above not too high afterwards? */
                         if direction == -1
                             && bridge_height
-                                > (z_min + i32::from(self.s.settings().max_bridge_height()))
+                                > (z_min
+                                    + i32::from(
+                                        settings_game().construction.max_bridge_height.get(),
+                                    ))
                         {
                             total_cost.error(STR_ERROR_BRIDGE_TOO_HIGH_AFTER_LOWER_LAND);
                             return t;
@@ -1110,7 +1114,7 @@ impl<'a> World<'a> {
         }
 
         /* Check range of destination height */
-        if h > u32::from(self.s.settings().map_height_limit()) {
+        if h > u32::from(settings_game().construction.map_height_limit.get()) {
             cost.error(if oldh == 0 {
                 STR_ERROR_ALREADY_AT_SEA_LEVEL
             } else {

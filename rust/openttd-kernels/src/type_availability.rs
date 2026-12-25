@@ -107,7 +107,6 @@ mod tests {
         let s: &'static Services = leak(Services {
             environment: leak(crate::services::EnvironmentServices {
                 editor: not_in_editor,
-                freeform_edges: not_in_editor,
             }),
             identity: companies.identity(&crate::test_tables::COMPANY_IDENTITY),
             ..crate::test_tables::TYPE_AVAILABILITY

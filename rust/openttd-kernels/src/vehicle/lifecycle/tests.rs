@@ -14,6 +14,7 @@ use std::cell::{Cell, RefCell};
 /// The tables the bodies reach from the base vehicle table, whose native slots record.
 pub(crate) mod tables {
     use super::*;
+    use crate::settings_type::settings_game;
 
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
@@ -49,7 +50,6 @@ pub(crate) mod tables {
     pub(crate) struct Parts {
         /// The base vehicle table, whose deletion, order and visit slots are replaced.
         pub(crate) base: VehicleServices,
-        pub(crate) clock: &'static crate::timer_game_common::ClockServices,
         pub(crate) shared: &'static Shared,
         pub(crate) groups: &'static crate::fleet::GroupServices,
         pub(crate) identity: &'static crate::company_identity::Services,
@@ -62,7 +62,6 @@ pub(crate) mod tables {
         pub(crate) fn new(shared: &'static Shared, slot: fn(&str, VehicleRef)) -> Self {
             Self {
                 base: tt::VEHICLE,
-                clock: &tt::CLOCK,
                 shared,
                 groups: &tt::FLEET_GROUPS,
                 identity: &tt::COMPANY_IDENTITY,
@@ -93,7 +92,6 @@ pub(crate) mod tables {
             delete_group_highlight,
             destroy,
             maintenance: leak(maintenance::Services {
-                clock: parts.clock,
                 company: parts.identity,
                 group: parts.groups,
                 shared: parts.shared,
@@ -149,13 +147,10 @@ pub(crate) mod tables {
     pub(crate) fn train_leaves(
         viewport: extern "C" fn(VehicleRef, bool, bool),
     ) -> &'static crate::train::Leaves {
+        settings_game().vehicle.roadveh_slope_steepness.set(0);
         let shared: &'static Shared = leak(Shared {
             map: crate::map_func::fixture::statics(),
             movement: leak(tt::MOVEMENT),
-            settings: leak(crate::settings_type::SettingAddresses {
-                roadveh_slope_steepness: leak(0),
-                ..crate::settings_type::SettingAddresses::NULL
-            }),
             sprite_groups: crate::saveload::test_codec::test_sprite_groups,
             ..tt::SHARED
         });
@@ -981,9 +976,6 @@ fn send_to_depot_changes_and_cancels_the_order_that_is_there() {
 #[test]
 fn a_new_year_reports_the_losses_and_moves_the_profits() {
     static WARN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    extern "C" fn days(_: bool) -> bool {
-        false
-    }
     crate::services_assert::isolate_test!(isolate_test_record);
     let companies = TestCompanies::new().leak();
     companies.add(OWNER, |_| {});
@@ -1004,10 +996,6 @@ fn a_new_year_reports_the_losses_and_moves_the_profits() {
         },
     );
     let vs = tables::vehicles(&tables::Parts {
-        clock: leak(crate::timer_game_common::ClockServices {
-            using_wallclock_units: days,
-            ..tt::CLOCK
-        }),
         identity,
         groups: leak(crate::fleet::GroupServices {
             shared,

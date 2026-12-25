@@ -1020,7 +1020,6 @@ const OpenTTDRailCommandServices &GetRustRailCommandServices() noexcept
 		.cost = &GetRustCommandCostServices(),
 		.command = &GetRustCommandServices(),
 		.train = &GetTrainServices(),
-		.crossing_with_competitor = RustCrossingWithCompetitor,
 	};
 	return services;
 }
@@ -1110,7 +1109,3 @@ extern const TileTypeProcs _tile_type_rail_procs = {
 	ClickTile_Track,          // click_tile_proc
 	nullptr,                     // add_produced_cargo_proc
 };
-
-#include "rust/service_table_check.hpp"
-#include "abi-visit-OpenTTDRailCommandServices.hpp"
-bool CheckAbi_rail_cmd() { return AbiServicesComplete(GetRustRailCommandServices()); }

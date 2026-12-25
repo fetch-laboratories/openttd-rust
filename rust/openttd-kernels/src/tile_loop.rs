@@ -72,9 +72,7 @@ pub struct IndustryServices {
 pub struct GroundServices {
     pub road_command: *const crate::road_cmd::CommandContext,
     pub water: *const water::WaterServices,
-    pub climate: crate::landscape_type::LandscapeType,
     pub editor: bool,
-    pub rebuild: bool,
 }
 
 /// Each native handler remains separately typed; map reads use the shared table.
@@ -171,7 +169,8 @@ pub(crate) unsafe fn dispatch<const AMBIENT: bool>(
 /// reached pointers/tables are immutable and live; each native entry owns its lazy
 /// result context independently. Calls are serialized with reset and
 /// save/load. Callbacks are noexcept; reentry sees the cursor before this batch.
-pub(crate) unsafe fn run(settings: trees::LoopSettings, services: *const Services) {
+pub(crate) unsafe fn run(inputs: trees::LoopInputs, services: *const Services) {
+    let settings = trees::LoopSettings::new(inputs);
     let mut storage = MaybeUninit::uninit();
     // SAFETY: `RunTileLoop` runs in the game loop or world generation, serialized by the
     // game-state mutex; the guard drops at the end of this body.
@@ -272,9 +271,7 @@ crate::abi::layouts! {
     "OpenTTDGroundLoopServices" ["landscape"] => GroundServices {
         road_command,
         water,
-        climate,
         editor,
-        rebuild,
     };
     "OpenTTDIndustryLoopServices" ["landscape"] => IndustryServices {
         production,
@@ -325,7 +322,7 @@ mod comparison_tests {
         static RUN: RefCell<Run> = RefCell::new(Run::default());
         static TILES: Cell<*mut BaseTileLayout> = const { Cell::new(ptr::null_mut()) };
         static EXTENDED: Cell<*mut ExtendedTileLayout> = const { Cell::new(ptr::null_mut()) };
-        static ENTRY: Cell<Option<(trees::LoopSettings, *const Services)>> =
+        static ENTRY: Cell<Option<(trees::LoopInputs, *const Services)>> =
             const { Cell::new(None) };
         static TICK: Cell<u64> = const { Cell::new(0) };
         /// The next tile of the running entry's LFSR walk, the one buoy or
@@ -481,18 +478,14 @@ mod comparison_tests {
             ground: GroundServices {
                 road_command: ptr::null(),
                 water: ptr::null(),
-                climate: crate::landscape_type::LandscapeType::from_underlying(0),
                 editor: false,
-                rebuild: false,
             },
             town: ptr::null(),
             station: &raw const station,
             objects: &raw const objects,
         };
-        let settings = trees::LoopSettings {
+        let settings = trees::LoopInputs {
             size_x: 1 << log_x,
-            climate: crate::landscape_type::LandscapeType::Temperate,
-            extra: trees::ExtraTreePlacement::ETP_NO_SPREAD,
             ambient: false,
             ambient_callback: false,
         };
@@ -822,9 +815,7 @@ mod comparison_tests {
                 ground: GroundServices {
                     road_command: ptr::null(),
                     water: ptr::null(),
-                    climate: crate::landscape_type::LandscapeType::from_underlying(0),
                     editor: false,
-                    rebuild: false,
                 },
                 town: ptr::null(),
                 station: ptr::null(),

@@ -16,8 +16,10 @@ use crate::bitmath_func::gb;
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
+use crate::economy_func::scale_by_cargo_scale;
 use crate::gfx_type::Colours;
 use crate::newgrf_commons::error_unknown_callback_result;
+use crate::settings_type::settings_game;
 use crate::water_map::WaterClass;
 use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
@@ -84,7 +86,7 @@ pub struct ConstructionServices {
 fn populate(i: *mut Industry, id: IndustryID, s: &Services) {
     let cc = crate::station::Ctx::from_shared(s.shared());
     let neutral = super::neutral_station(i);
-    if !neutral.is_null() && !s.shared().settings().station_serve_neutral() {
+    if !neutral.is_null() && !settings_game().station.serve_neutral_industries.get() {
         // Industry has a neutral station. Use it and ignore any other nearby stations.
         // SAFETY: Live industry and station; immediate mutations.
         unsafe {
@@ -324,7 +326,7 @@ pub(crate) unsafe fn do_create_new_industry(
     let callbacks = IndustryCallbackMasks::from_base(unsafe { (*indspec).callback_mask });
     // Randomize initial production if non-original economy is used and there are no
     // production related callbacks.
-    if !super::uses_original_economy(callbacks, prod.economy_type()) {
+    if !super::uses_original_economy(callbacks, settings_game().economy.r#type.get()) {
         for slot in 0..super::produced_count(i) {
             let random = random_func::random_range(256);
             let p = produced(i, slot);
@@ -415,7 +417,7 @@ pub(crate) unsafe fn do_create_new_industry(
                 // field-sized load.
                 if is_valid_cargo_type(unsafe { (*p).cargo }) {
                     let waiting = unsafe { u32::from((*p).waiting) };
-                    let production = unsafe { (prod.scale_cargo)(waiting.wrapping_mul(8)) };
+                    let production = scale_by_cargo_scale(waiting.wrapping_mul(8), false);
                     // SAFETY: A live, in-bounds slot of a live industry, under the game-state mutex.
                     unsafe {
                         (*produced(i, slot)).history[usize::from(LAST_MONTH)].production =
@@ -434,7 +436,7 @@ pub(crate) unsafe fn do_create_new_industry(
             // field-sized load.
             if is_valid_cargo_type(unsafe { (*p).cargo }) {
                 let rate = unsafe { u32::from((*p).rate) };
-                let production = unsafe { (prod.scale_cargo)(rate.wrapping_mul(8)) };
+                let production = scale_by_cargo_scale(rate.wrapping_mul(8), false);
                 let p = produced(i, slot);
                 // SAFETY: A live, in-bounds slot of a live industry, under the game-state mutex.
                 unsafe {
@@ -565,13 +567,12 @@ pub(crate) unsafe fn do_create_new_industry(
         let map = super::Map {
             size_x: req.size_x,
             size_y: req.size_y,
-            landscape: 0,
         };
         for _ in 0..50 {
             // Only the shared service table is borrowed across map/RNG calls.
             // Initialization observes landscape at the original plant branches.
             super::plant_random_farm_field(i, id, map, prod, &|| {
-                prod.shared().settings().landscape()
+                settings_game().game_creation.landscape.get()
             });
         }
     }

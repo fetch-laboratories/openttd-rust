@@ -18,6 +18,7 @@ use crate::map_func::Map;
 use crate::road::availability::{get_road_tram_type, has_any_road_types_avail, road_type_is_road};
 use crate::road_type::RoadTramType;
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::station_type::{StationFacilities, StationFacility};
 use crate::strings_type::StringID;
 use crate::table::strings::{
@@ -56,12 +57,12 @@ impl CustomVehicleSpriteNum {
 /// unit number for the given type of vehicle if it is allowed to build one, else `UINT16_MAX`.
 pub(crate) fn get_free_unit_number(s: &crate::services::Services, r#type: VehicleType) -> u16 {
     /* Check whether it is allowed to build another vehicle. */
-    let settings = s.settings();
+    let settings = settings_game();
     let max_veh = match r#type {
-        VehicleType::VEH_TRAIN => settings.max_trains(),
-        VehicleType::VEH_ROAD => settings.max_roadveh(),
-        VehicleType::VEH_SHIP => settings.max_ships(),
-        VehicleType::VEH_AIRCRAFT => settings.max_aircraft(),
+        VehicleType::VEH_TRAIN => settings.vehicle.max_trains.get(),
+        VehicleType::VEH_ROAD => settings.vehicle.max_roadveh.get(),
+        VehicleType::VEH_SHIP => settings.vehicle.max_ships.get(),
+        VehicleType::VEH_AIRCRAFT => settings.vehicle.max_aircraft.get(),
         _ => crate::services_assert::not_reached(),
     };
 
@@ -233,22 +234,22 @@ pub(crate) fn can_build_vehicle_infrastructure(
         return false;
     }
 
-    let settings = shared.settings();
+    let settings = settings_game();
     let max = match r#type {
         VehicleType::VEH_TRAIN => {
             if !crate::rail::has_any_rail_types_avail(availability, local_company) {
                 return false;
             }
-            settings.max_trains()
+            settings.vehicle.max_trains.get()
         }
         VehicleType::VEH_ROAD => {
             if !has_any_road_types_avail(availability, local_company, subtype) {
                 return false;
             }
-            settings.max_roadveh()
+            settings.vehicle.max_roadveh.get()
         }
-        VehicleType::VEH_SHIP => settings.max_ships(),
-        VehicleType::VEH_AIRCRAFT => settings.max_aircraft(),
+        VehicleType::VEH_SHIP => settings.vehicle.max_ships.get(),
+        VehicleType::VEH_AIRCRAFT => settings.vehicle.max_aircraft.get(),
         _ => crate::services_assert::not_reached(),
     };
 
@@ -406,7 +407,6 @@ pub(crate) fn has_vehicle_near_tile_xy(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings_type::SettingAddresses;
     use crate::test_kit::{TestCompanies, company_identity, install_company_identity, leak};
     use crate::vehicle::lifecycle::tests::tables;
 
@@ -423,16 +423,13 @@ mod tests {
         let _identity =
             install_company_identity(companies.identity(&crate::test_tables::COMPANY_IDENTITY));
         let limits = [2_u16, 3, 4, 5];
+        settings_game().vehicle.max_trains.set(limits[0]);
+        settings_game().vehicle.max_roadveh.set(limits[1]);
+        settings_game().vehicle.max_ships.set(limits[2]);
+        settings_game().vehicle.max_aircraft.set(limits[3]);
         let shared = crate::services::Services {
             company_identity,
             current_company,
-            settings: leak(SettingAddresses {
-                max_trains: &raw const limits[0],
-                max_roadveh: &raw const limits[1],
-                max_ships: &raw const limits[2],
-                max_aircraft: &raw const limits[3],
-                ..SettingAddresses::NULL
-            }),
             ..crate::test_tables::SHARED
         };
         let types = [
@@ -459,8 +456,6 @@ mod tests {
             const { std::cell::RefCell::new(Vec::new()) };
         static NEWGRF: std::cell::Cell<*const crate::newgrf_vehicle::Services> =
             const { std::cell::Cell::new(std::ptr::null()) };
-        static LIMITS: [std::cell::Cell<u16>; 4] =
-            const { [const { std::cell::Cell::new(0) }; 4] };
     }
     extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
         NEWGRF.get()
@@ -708,17 +703,15 @@ mod tests {
         let ship = engine(0, VehicleType::VEH_SHIP);
         let tram = engine(1, VehicleType::VEH_ROAD);
         tram.road_veh_info().set_roadtype(TRAM);
-        let address = |i: usize| LIMITS.with(|l| l[i].as_ptr().cast_const());
-        let set_limits = |max| LIMITS.with(|l| l.iter().for_each(|c| c.set(max)));
+        let limits = &settings_game().vehicle;
+        let set_limits = |max| {
+            limits.max_trains.set(max);
+            limits.max_roadveh.set(max);
+            limits.max_ships.set(max);
+            limits.max_aircraft.set(max);
+        };
         let shared = leak(crate::services::Services {
             local_company: company_one,
-            settings: leak(SettingAddresses {
-                max_trains: address(0),
-                max_roadveh: address(1),
-                max_ships: address(2),
-                max_aircraft: address(3),
-                ..SettingAddresses::NULL
-            }),
             type_availability: availability,
             vehicle_next,
             ..crate::test_tables::SHARED

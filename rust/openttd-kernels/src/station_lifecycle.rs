@@ -18,6 +18,7 @@ use crate::map_func::TileTypeAccess;
 use crate::math::is_inside_mm;
 use crate::road_map::Roadside;
 use crate::services::Services as Shared;
+use crate::settings_type::settings_game;
 use crate::station_base::GoodsEntry;
 use crate::station_cmd::StationNaming;
 use crate::station_type::{
@@ -206,7 +207,7 @@ pub(crate) fn generate_station_name(
     let m = s.map_access();
     let map = s.shared.map();
     let size_y = crate::map_func::World::new(s.shared).size_y();
-    let freeform = (unsafe { &*s.catchment.station }.environment.freeform_edges)();
+    let freeform = settings_game().construction.freeform_edges.get();
     let town = base_station_base::town(st);
     let mut sni = station_name_information(st, town, s);
     let mut spiral =
@@ -285,7 +286,7 @@ pub(crate) fn generate_station_name(
                 )
             }) >= 2)
     {
-        return if s.shared.settings().landscape() == LandscapeType::Tropic {
+        return if settings_game().game_creation.landscape.get() == LandscapeType::Tropic {
             STR_SV_STNAME_FOREST
         } else {
             STR_SV_STNAME_WOODS
@@ -438,12 +439,12 @@ pub(crate) unsafe fn tile_loop_station(
                     crate::station_map::is_road_waypoint_on_snow_or_desert(m, tile)
                 })
             };
-            let change = match s.shared.settings().landscape() {
+            let change = match settings_game().game_creation.landscape.get() {
                 LandscapeType::Arctic => {
                     on_snow_or_desert()
                         != (crate::tile_map::get_tile_z(m, tile, size_x, size_y)
                             .expect("road waypoint tile is within map bounds")
-                            > i32::from(crate::snow_line::get_snow_line(s.shared)))
+                            > i32::from(crate::snow_line::get_snow_line()))
                 }
                 LandscapeType::Tropic => {
                     crate::tile_map::get_tropic_zone(m, tile)

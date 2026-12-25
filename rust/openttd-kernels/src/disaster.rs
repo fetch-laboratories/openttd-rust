@@ -59,6 +59,7 @@ use crate::random_func;
 use crate::script_event_types::{CrashReason, ScriptEvent};
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::sound_type::{SoundFx, SoundID};
 use crate::sprites::{
     SPR_AH_64A, SPR_AH_64A_FIRING, SPR_BLIMP, SPR_BLIMP_CRASHED, SPR_BLIMP_CRASHING, SPR_F_15,
@@ -242,12 +243,6 @@ impl<'a> Tables<'a> {
     fn aircraft(&self) -> &'a aircraft::Leaves {
         // SAFETY: As `new`'s contract, for the bodies that reach this table.
         unsafe { &*self.s.aircraft }
-    }
-    /// The environment table.
-    #[allow(unsafe_code)]
-    fn environment(&self) -> &'a crate::services::EnvironmentServices {
-        // SAFETY: As `aircraft`.
-        unsafe { &*self.s.environment }
     }
     /// The company identity table.
     #[allow(unsafe_code)]
@@ -1223,7 +1218,7 @@ fn disaster_tick_big_ufo_destroyer(t: &Tables<'_>, v: DisasterVehicle) -> bool {
 
         for dy in -3..3 {
             for dx in -3..3 {
-                let freeform_edges = (t.environment().freeform_edges)();
+                let freeform_edges = settings_game().construction.freeform_edges.get();
                 let tile = map.tile_add_wrap(v.v.tile(), dx, dy, world.size_y(), freeform_edges);
                 if tile != TileIndex::INVALID_TILE {
                     disaster_clear_square(t, tile);
@@ -1562,7 +1557,7 @@ fn disaster_submarine_init(t: &Tables<'_>, subtype: DisasterSubType) {
         )
     } else {
         let mut y = (TILE_SIZE / 2) as i32;
-        if (t.environment().freeform_edges)() {
+        if settings_game().construction.freeform_edges.get() {
             y += TILE_SIZE as i32;
         }
         (y, Direction::DIR_SE)
@@ -1734,7 +1729,7 @@ pub(crate) unsafe fn economy_disaster_daily(s: *const Services) {
 
     reset_disaster_delay();
 
-    if t.shared.settings().disasters() {
+    if settings_game().difficulty.disasters.get() {
         do_disaster(&t);
     }
 }

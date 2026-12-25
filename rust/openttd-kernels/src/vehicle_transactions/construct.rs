@@ -17,6 +17,7 @@ use crate::random_func;
 use crate::roadveh::RoadVehicleStates;
 use crate::services::{ByteSpan, CommandCost};
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::station_type::StationID;
 use crate::table::strings::STR_ERROR_DEPOT_WRONG_DEPOT_TYPE;
 use crate::tile_type::{TILE_SIZE, TileIndex};
@@ -102,10 +103,7 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     v.gcache().set_first_engine(EngineID::Invalid); // needs to be set before first callback
     v.set_reliability(engine.reliability());
     v.set_reliability_spd_dec(engine.reliability_spd_dec());
-    v.set_max_age(crate::engine_capabilities::get_life_length_in_days(
-        r.capabilities,
-        engine,
-    ));
+    v.set_max_age(crate::engine_capabilities::get_life_length_in_days(engine));
     v.set_service_interval(b.interval_default(company, VehicleType::VEH_ROAD) as u16);
     v.set_date_of_last_service(crate::timer_game_common::economy_date());
     v.set_date_of_last_service_newgrf(crate::timer_game_common::calendar_date());
@@ -144,7 +142,7 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
         crate::road::road_veh_update_cache(r.road, v, false);
     }
     /* Initialize cached values for realistic acceleration. */
-    if r.common.base.shared.settings().roadveh_acceleration_model()
+    if settings_game().vehicle.roadveh_acceleration_model.get()
         != crate::vehicle_type::AccelerationModel::AM_ORIGINAL
     {
         crate::ground_vehicle::cargo_changed(r.road_ground.physics, v.first());
@@ -265,10 +263,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
     (c.vehicles.update_delta)(u);
     v.set_reliability(engine.reliability());
     v.set_reliability_spd_dec(engine.reliability_spd_dec());
-    v.set_max_age(crate::engine_capabilities::get_life_length_in_days(
-        r.capabilities,
-        engine,
-    ));
+    v.set_max_age(crate::engine_capabilities::get_life_length_in_days(engine));
     let hv = crate::aircraft::Vehicle::of(v);
     let pos = crate::airport::get_vehicle_pos_on_build(tile, crate::newgrf_airport::runtime());
     hv.set_pos(pos);

@@ -11,6 +11,7 @@ use crate::depot_func::can_build_depot_by_tileh;
 use crate::direction_func::{axis_to_diag_dir, reverse_diag_dir};
 use crate::direction_type::{Axis, DiagDirection};
 use crate::map_func::World;
+use crate::settings_type::settings_game;
 use crate::slope_func::get_slope_max_z;
 use crate::slope_type::Slope;
 use crate::tile_type::TileIndex;
@@ -60,7 +61,7 @@ pub(crate) fn autoslope_check_for_axis(
 ///
 /// Autoslope is disabled for town/industry construction.
 pub(crate) fn autoslope_enabled(shared: &crate::services::Services) -> bool {
-    if !shared.settings().autoslope() {
+    if !settings_game().construction.autoslope.get() {
         return false;
     }
     let current = crate::company_type::CompanyID::from_base((shared.current_company)());
@@ -76,7 +77,7 @@ mod tests {
     use crate::direction_type::DiagDirection;
     use crate::map_func::World;
     use crate::openttd::GameMode;
-    use crate::settings_type::SettingAddresses;
+    use crate::settings_type::settings_game;
     use crate::slope_type::Slope;
     use crate::tile_type::TileIndex;
     use std::sync::atomic::{AtomicU8, Ordering};
@@ -146,22 +147,14 @@ mod tests {
 
         // Setting false short-circuits before reading `_current_company`.
         let autoslope_off = false;
-        let off_settings = SettingAddresses {
-            autoslope: &raw const autoslope_off,
-            ..SettingAddresses::NULL
-        };
+        settings_game().construction.autoslope.set(autoslope_off);
         let mut shared = crate::services::fixture();
-        shared.settings = &raw const off_settings;
         shared.current_company = crate::test_tables::unreachable0;
         crate::session::set_game_mode(GameMode::GM_EDITOR);
         assert!(!autoslope_enabled(&shared));
 
         let autoslope_on = true;
-        let on_settings = SettingAddresses {
-            autoslope: &raw const autoslope_on,
-            ..SettingAddresses::NULL
-        };
-        shared.settings = &raw const on_settings;
+        settings_game().construction.autoslope.set(autoslope_on);
         shared.current_company = read_company;
 
         for company in [0, MAX_COMPANIES - 1] {

@@ -32,6 +32,7 @@ use crate::road_type::{RoadType, RoadTypeLabel};
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
 use crate::settings_type::SettingsProfile;
+use crate::settings_type::settings_game;
 use crate::tile_type::TILE_HEIGHT;
 use crate::timer_game_calendar::{
     CalendarDate, CalendarTime, convert_date_to_ymd, convert_ymd_to_date, is_leap_year,
@@ -1562,6 +1563,7 @@ pub(crate) fn get_global_variable(
     param: u8,
     grffile: Option<GRFFileRef<'_>>,
 ) -> Option<u32> {
+    let settings = settings_game();
     // The cases that dereference the file take it as the original does.
     let file = || grffile.expect("global variable requires active GRFFile");
     let value = match param {
@@ -1592,10 +1594,10 @@ pub(crate) fn get_global_variable(
         }
 
         // current climate, 0=temp, 1=arctic, 2=trop, 3=toyland
-        0x03 => u32::from(shared.settings().landscape().to_underlying()),
+        0x03 => u32::from(settings.game_creation.landscape.get().to_underlying()),
 
         // road traffic side, bit 4 clear=left, set=right
-        0x06 => u32::from(shared.settings().road_side()) << 4,
+        0x06 => u32::from(settings.vehicle.road_side.get()) << 4,
 
         // date fraction
         0x09 => u32::from(calendar_date_fract()) * 885,
@@ -1627,7 +1629,7 @@ pub(crate) fn get_global_variable(
             let mut value = 0;
             let cost_multiplier = |rt| u32::from(get_rail_type_info(rt).cost_multiplier());
             sb(&mut value, 0, 8, cost_multiplier(RailType::RAILTYPE_RAIL)); // normal rail
-            if shared.settings().disable_elrails() {
+            if settings.vehicle.disable_elrails.get() {
                 // skip elrail multiplier - disabled
                 sb(&mut value, 8, 8, cost_multiplier(RailType::RAILTYPE_MONO)); // monorail
             } else {
@@ -1686,9 +1688,9 @@ pub(crate) fn get_global_variable(
 
         // snow line height
         0x20 => {
-            let snowline = crate::snow_line::get_snow_line(shared);
-            if shared.settings().landscape() == LandscapeType::Arctic
-                && snowline <= shared.settings().map_height_limit()
+            let snowline = crate::snow_line::get_snow_line();
+            if settings.game_creation.landscape.get() == LandscapeType::Arctic
+                && snowline <= settings.construction.map_height_limit.get()
             {
                 let height = u32::from(snowline)
                     * if file().grf_version() >= 8 {

@@ -23,6 +23,7 @@ use crate::newgrf_storage::{PersistentStorageMode, switch_mode};
 use crate::openttd::{GameMode, PauseMode};
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, CommandServices, Cost};
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_ERROR_NOT_ALLOWED_WHILE_PAUSED, STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY,
@@ -337,14 +338,12 @@ pub(crate) fn is_command_allowed_while_paused(s: &CommandServices, cmd: Commands
     native_assert!((s.command_valid)(cmd.to_underlying()));
     crate::session::game_mode() == GameMode::GM_EDITOR
         || COMMAND_TYPE_LOOKUP[usize::from((s.command_type)(cmd.to_underlying()))]
-            <= command_pause_level(s.shared)
+            <= command_pause_level()
 }
 
 /// `_settings_game.construction.command_pause_level`.
-#[allow(unsafe_code, reason = "a field-sized load of a live setting")]
-fn command_pause_level(shared: &crate::services::Services) -> CommandPauseLevel {
-    // SAFETY: The catalog's address of a live setting.
-    CommandPauseLevel::from_underlying(unsafe { shared.settings().command_pause_level.read() })
+fn command_pause_level() -> CommandPauseLevel {
+    settings_game().construction.command_pause_level.get()
 }
 
 impl CompanyBackup {
@@ -1167,20 +1166,10 @@ mod money_tests {
         // SAFETY: Every fixture cost is a live `Result` of the test.
         unsafe { (&raw mut (*cost.cast::<Result>()).ok).write(false) };
     }
-    static FINITE: bool = false;
-    static INFINITE: bool = true;
-    /// The shared table whose settings catalog holds `infinite_money` at `value`, whose
-    /// current company is the fixture's and whose local company is another.
+    /// The shared table with the `infinite_money` setting at `value`, whose current company is the fixture's and whose local company is another.
     fn with_infinite_money(value: bool) -> &'static crate::services::Services {
+        settings_game().difficulty.infinite_money.set(value);
         leak(crate::services::Services {
-            settings: leak(crate::settings_type::SettingAddresses {
-                infinite_money: if value {
-                    &raw const INFINITE
-                } else {
-                    &raw const FINITE
-                },
-                ..crate::settings_type::SettingAddresses::NULL
-            }),
             current_company,
             local_company,
             ..crate::test_tables::SHARED

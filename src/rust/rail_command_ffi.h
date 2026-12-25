@@ -23,7 +23,6 @@ struct OpenTTDRailCommandServices {
 	const OpenTTDCommandCostServices *cost;
 	const OpenTTDCommandServices *command;
 	const OpenTTDTrainServices *train;
-	bool (*crossing_with_competitor)() noexcept OPENTTD_SERVICE_DEFAULT(crossing_with_competitor);
 };
 const OpenTTDRailCommandServices &GetRustRailCommandServices() noexcept;
 

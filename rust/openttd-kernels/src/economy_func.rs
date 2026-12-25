@@ -9,8 +9,11 @@
 //! A setting address is a process-lifetime native field, read under the game-state mutex.
 use crate::economy_type::Price;
 use crate::newgrf::GRFFileRef;
+use crate::openttd::GameMode;
+use crate::random_func::chance16;
 use crate::services::Services;
-use crate::settings_type::SettingAddresses;
+use crate::session::game_mode;
+use crate::settings_type::settings_game;
 use std::ffi::c_void;
 
 /// Determine a certain price.
@@ -76,34 +79,60 @@ pub extern "C" fn openttd_rust_economy_get_price(
     )
 }
 
+/// `ScaleByCargoScale`: scale a number by the cargo scale setting. `town` says whether town or
+/// industry production is scaled. Returns the number scaled by the current cargo scale setting;
+/// may be 0.
+pub(crate) fn scale_by_cargo_scale(num: u32, town: bool) -> u32 {
+    // Don't bother scaling in the menu, especially since settings don't exist when starting
+    // OpenTTD and trying to read them crashes the game.
+    if game_mode() == GameMode::GM_MENU {
+        return num;
+    }
+
+    if num == 0 {
+        return num;
+    }
+
+    let percentage = cargo_scale(town);
+
+    // We might not need to do anything.
+    if percentage == 100 {
+        return num;
+    }
+
+    let scaled = num.wrapping_mul(u32::from(percentage)) / 100;
+
+    // We might round down to 0, so we compensate with a random chance approximately equal to
+    // the economy scale, e.g. at 25% scale there's a 1/4 chance to round up to 1.
+    if scaled == 0 && chance16(1, scale_by_inverse_cargo_scale(1, town)) {
+        return 1;
+    }
+
+    scaled
+}
+
+/// The town or the industry cargo scale setting, a percentage.
+fn cargo_scale(town: bool) -> u16 {
+    let economy = &settings_game().economy;
+    if town {
+        economy.town_cargo_scale.get()
+    } else {
+        economy.industry_cargo_scale.get()
+    }
+}
+
 /// `ScaleByInverseCargoScale` for its native caller, `ScaleByCargoScale` (`economy_func.h`).
 #[unsafe(no_mangle)]
 #[allow(unsafe_code)] // Export attribute only.
-pub extern "C" fn openttd_rust_economy_scale_by_inverse_cargo_scale(
-    shared: &Services,
-    num: u32,
-    town: bool,
-) -> u32 {
-    scale_by_inverse_cargo_scale(shared.settings(), num, town)
+pub extern "C" fn openttd_rust_economy_scale_by_inverse_cargo_scale(num: u32, town: bool) -> u32 {
+    scale_by_inverse_cargo_scale(num, town)
 }
 
 /// Scale a number by the inverse of the cargo scale setting, e.g. a scale of 25% multiplies
 /// the number by 4. `town` says whether town or industry production is scaled. Returns the
 /// number scaled by the inverse of the cargo scale setting, minimum of 1.
-#[allow(unsafe_code)] // The two setting reads.
-pub(crate) fn scale_by_inverse_cargo_scale(
-    settings: &SettingAddresses,
-    num: u32,
-    town: bool,
-) -> u32 {
-    // SAFETY: The module contract: both addresses are live native settings.
-    let percentage = unsafe {
-        if town {
-            settings.town_cargo_scale.read()
-        } else {
-            settings.industry_cargo_scale.read()
-        }
-    };
+pub(crate) fn scale_by_inverse_cargo_scale(num: u32, town: bool) -> u32 {
+    let percentage = cargo_scale(town);
     // We might not need to do anything.
     if percentage == 100 {
         return num;
@@ -189,16 +218,33 @@ pub(crate) mod tests {
     /// `num` at 100% and never less than 1.
     #[test]
     fn scale_by_inverse_cargo_scale_reads_the_selected_setting() {
-        let town_scale: u16 = 25;
-        let industry_scale: u16 = 400;
-        let mut settings = crate::settings_type::SettingAddresses::NULL;
-        settings.town_cargo_scale = &raw const town_scale;
-        settings.industry_cargo_scale = &raw const industry_scale;
-        assert_eq!(scale_by_inverse_cargo_scale(&settings, 256, true), 1024);
-        assert_eq!(scale_by_inverse_cargo_scale(&settings, 256, false), 64);
-        assert_eq!(scale_by_inverse_cargo_scale(&settings, 3, false), 1);
-        let hundred: u16 = 100;
-        settings.town_cargo_scale = &raw const hundred;
-        assert_eq!(scale_by_inverse_cargo_scale(&settings, 0, true), 0);
+        let economy = &settings_game().economy;
+        economy.town_cargo_scale.set(25);
+        economy.industry_cargo_scale.set(400);
+        assert_eq!(scale_by_inverse_cargo_scale(256, true), 1024);
+        assert_eq!(scale_by_inverse_cargo_scale(256, false), 64);
+        assert_eq!(scale_by_inverse_cargo_scale(3, false), 1);
+        economy.town_cargo_scale.set(100);
+        assert_eq!(scale_by_inverse_cargo_scale(0, true), 0);
+    }
+
+    /// `ScaleByCargoScale` draws only for a product that rounds down to 0, which it raises to 1
+    /// with the chance of the scale: at 25% one of four, by the draw's low 16 bits.
+    #[test]
+    fn scale_by_cargo_scale_draws_only_for_a_product_of_zero() {
+        use crate::random_func::testing::GAME;
+        crate::session::set_game_mode(GameMode::GM_NORMAL);
+        settings_game().economy.town_cargo_scale.set(25);
+        settings_game().economy.industry_cargo_scale.set(100);
+        GAME.set(0, 0);
+        assert_eq!(scale_by_cargo_scale(8, true), 2);
+        assert_eq!(scale_by_cargo_scale(0, true), 0);
+        assert_eq!(scale_by_cargo_scale(3, false), 3);
+        assert_eq!(GAME.taken(), 0);
+        for (draw, scaled) in [(0, 1), (0x3FFF, 1), (0x4000, 0), (0xFFFF, 0)] {
+            GAME.set(draw, 0);
+            assert_eq!(scale_by_cargo_scale(3, true), scaled, "{draw:#X}");
+            assert_eq!(GAME.taken(), 1);
+        }
     }
 }

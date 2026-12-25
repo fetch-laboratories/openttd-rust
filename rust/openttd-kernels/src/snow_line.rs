@@ -16,6 +16,7 @@
 
 use crate::game_state::GameState;
 use crate::services::Services;
+use crate::settings_type::settings_game;
 use std::ptr;
 
 /// Number of months in the snow line table.
@@ -83,10 +84,10 @@ pub(crate) unsafe fn set_snow_line(support: &Support, snow_line: *mut SnowLine) 
 
 /// `GetSnowLine`: get the current snow line, either variable or static.
 #[allow(unsafe_code)]
-pub(crate) fn get_snow_line(s: &Services) -> u8 {
+pub(crate) fn get_snow_line() -> u8 {
     let snow_line = snow_line();
     if snow_line.is_null() {
-        return s.settings().snow_line_height();
+        return settings_game().game_creation.snow_line_height.get();
     }
 
     let ymd =
@@ -99,10 +100,10 @@ pub(crate) fn get_snow_line(s: &Services) -> u8 {
 
 /// `HighestSnowLine`: get the highest possible snow line height, either variable or static.
 #[allow(unsafe_code)]
-pub(crate) fn highest_snow_line(s: &Services) -> u8 {
+pub(crate) fn highest_snow_line() -> u8 {
     let snow_line = snow_line();
     if snow_line.is_null() {
-        s.settings().snow_line_height()
+        settings_game().game_creation.snow_line_height.get()
     } else {
         // SAFETY: As `get_snow_line`.
         unsafe { ptr::addr_of!((*snow_line).highest_value).read() }
@@ -111,10 +112,10 @@ pub(crate) fn highest_snow_line(s: &Services) -> u8 {
 
 /// `LowestSnowLine`: get the lowest possible snow line height, either variable or static.
 #[allow(unsafe_code)]
-pub(crate) fn lowest_snow_line(s: &Services) -> u8 {
+pub(crate) fn lowest_snow_line() -> u8 {
     let snow_line = snow_line();
     if snow_line.is_null() {
-        s.settings().snow_line_height()
+        settings_game().game_creation.snow_line_height.get()
     } else {
         // SAFETY: As `get_snow_line`.
         unsafe { ptr::addr_of!((*snow_line).lowest_value).read() }
@@ -145,15 +146,15 @@ pub extern "C" fn openttd_rust_snow_line_clear(s: &Services) {
 /// Export of `GetSnowLine` for its C++ facade.
 #[allow(unsafe_code)] // Only the exported symbol attribute.
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_snow_line_get(s: &Services) -> u8 {
-    get_snow_line(s)
+pub extern "C" fn openttd_rust_snow_line_get() -> u8 {
+    get_snow_line()
 }
 
 /// Export of `LowestSnowLine` for its C++ facade.
 #[allow(unsafe_code)] // Only the exported symbol attribute.
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_snow_line_lowest(s: &Services) -> u8 {
-    lowest_snow_line(s)
+pub extern "C" fn openttd_rust_snow_line_lowest() -> u8 {
+    lowest_snow_line()
 }
 
 crate::abi::layouts! {
@@ -169,10 +170,9 @@ mod tests {
         lowest_snow_line, set_snow_line,
     };
     use crate::services::Services;
-    use crate::test_kit::leak;
+    use crate::settings_type::settings_game;
     use crate::timer_game_calendar::{CalendarYear, convert_date_to_ymd, convert_ymd_to_date};
     use crate::timer_game_common::set_calendar_date;
-    use std::cell::Cell;
     use std::sync::atomic::{AtomicU32, Ordering};
 
     static DELETED: AtomicU32 = AtomicU32::new(0);
@@ -192,12 +192,12 @@ mod tests {
         // SAFETY: `destroy` frees the box that this passes on.
         unsafe { set_snow_line(&s.snow_line_support, Box::into_raw(Box::new(snow_line))) };
     }
-    fn lines(s: &Services) -> (bool, u8, u8, u8) {
+    fn lines() -> (bool, u8, u8, u8) {
         (
             is_snow_line_set(),
-            get_snow_line(s),
-            highest_snow_line(s),
-            lowest_snow_line(s),
+            get_snow_line(),
+            highest_snow_line(),
+            lowest_snow_line(),
         )
     }
 
@@ -209,19 +209,15 @@ mod tests {
     #[test]
     fn the_snow_line_follows_the_date_through_its_table() {
         crate::services_assert::isolate_test!(isolate_test_record);
-        let height: &Cell<u8> = leak(Cell::new(0));
+        let height = &settings_game().game_creation.snow_line_height;
         let s: Services = Services {
-            settings: leak(crate::settings_type::SettingAddresses {
-                snow_line_height: height.as_ptr(),
-                ..crate::settings_type::SettingAddresses::NULL
-            }),
             snow_line_support: Support { create, destroy },
             ..crate::test_tables::SHARED
         };
         let day = |year, month, day| convert_ymd_to_date(CalendarYear::from_base(year), month, day);
         for value in [0, 255, 19] {
             height.set(value);
-            assert_eq!(lines(&s), (false, value, value, value));
+            assert_eq!(lines(), (false, value, value, value));
         }
 
         let entry = |month: usize, day: usize| u8::try_from((month * 37 + day * 11) % 256).unwrap();
@@ -253,7 +249,7 @@ mod tests {
                 set_calendar_date(date);
                 let ymd = convert_date_to_ymd(date);
                 let value = entry(usize::from(ymd.month), usize::from(ymd.day));
-                assert_eq!(lines(&s), (true, value, 3, 249));
+                assert_eq!(lines(), (true, value, 3, 249));
                 date = date + 1;
                 days += 1;
             }
@@ -270,11 +266,11 @@ mod tests {
         set_calendar_date(day(2000, 0, 1));
         install(&s, table);
         assert_eq!(DELETED.load(Ordering::Relaxed), 1);
-        assert_eq!(lines(&s), (true, 255, 0, 255));
+        assert_eq!(lines(), (true, 255, 0, 255));
         for _ in 0..2 {
             clear_snow_line(&s);
             assert_eq!(DELETED.load(Ordering::Relaxed), 2);
-            assert_eq!(lines(&s), (false, 19, 19, 19));
+            assert_eq!(lines(), (false, 19, 19, 19));
         }
     }
 }

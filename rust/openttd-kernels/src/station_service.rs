@@ -59,6 +59,7 @@ use crate::order_type::{OrderLoadType, OrderType, OrderUnloadType};
 use crate::random_func;
 use crate::services::Services as Shared;
 use crate::services_assert::{native_assert, native_check};
+use crate::settings_type::settings_game;
 use crate::station_base::goods_entry::{
     self, State as GoodsState, States as GoodsStates, convert_state,
 };
@@ -268,12 +269,6 @@ pub struct World {
     pub(crate) shared: *const crate::services::Services,
 }
 impl World {
-    /// `_settings_game.linkgraph.GetDistributionType(cargo)`, read at each call.
-    #[expect(unsafe_code, reason = "one borrow of the process-lifetime table")]
-    pub(crate) fn distribution_type(&self, cargo: CargoType) -> DistributionType {
-        // SAFETY: The station table names the process-lifetime shared table.
-        unsafe { &*self.shared }.settings().distribution_type(cargo)
-    }
     /// The shared table.
     #[expect(unsafe_code, reason = "one borrow of the process-lifetime table")]
     pub(crate) fn shared(&self) -> &Shared {
@@ -285,11 +280,6 @@ impl World {
         // SAFETY: The shared table is immutable for the process lifetime.
         let local = unsafe { ((*self.shared).local_company)() };
         base_station_base::owner(st) == CompanyID::from_base(local)
-    }
-    /// `_settings_game.order.selectgoods`, from the settings catalog.
-    fn selectgoods(&self) -> bool {
-        // SAFETY: The catalog addresses the process-wide setting; one field-sized load.
-        unsafe { (*self.shared).settings().selectgoods.read() }
     }
 }
 // Field-sized operations avoid owner borrows while C++ aliases are live. A copied
@@ -535,7 +525,7 @@ unsafe fn update_station_rating(st: *mut BaseStation, w: &World) {
         // SAFETY: The module's contract: the live, serialized station record; no reference is created.
         byte_inc_sat(unsafe { &raw mut (*ge).time_since_pickup });
         /* If this cargo hasn't been picked up in a long time, get rid of it. */
-        if GoodsEntry::time_since_pickup(ge) == 255 && w.selectgoods() {
+        if GoodsEntry::time_since_pickup(ge) == 255 && settings_game().order.selectgoods.get() {
             let mut status = GoodsEntry::status(ge);
             status.reset(GoodsState::Rating);
             set_goods_status(ge, status);
@@ -838,12 +828,7 @@ unsafe fn update_station_waiting(
     amount
 }
 /// `CanMoveGoodsToStation`, after the caller's observation of the station's owner.
-fn can_move_goods_to_station(
-    st: *mut BaseStation,
-    owner: Owner,
-    cargo: CargoType,
-    w: &World,
-) -> bool {
+fn can_move_goods_to_station(st: *mut BaseStation, owner: Owner, cargo: CargoType) -> bool {
     /* Is the station reserved exclusively for somebody else? */
     if owner != Owner::OWNER_NONE && exclusive_to_other(st, owner) {
         return false;
@@ -854,7 +839,9 @@ fn can_move_goods_to_station(
         return false;
     }
     /* Selectively servicing stations, and not this one. */
-    if w.selectgoods() && !has_vehicle_ever_tried_loading(unsafe { (*ge).last_speed }) {
+    if settings_game().order.selectgoods.get()
+        && !has_vehicle_ever_tried_loading(unsafe { (*ge).last_speed })
+    {
         return false;
     }
     let facilities = base_station_base::facilities(st);
@@ -902,7 +889,7 @@ pub(crate) unsafe fn move_goods_to_station(
             if exclusivity != Owner::INVALID_OWNER && exclusivity != owner {
                 return;
             }
-            if !can_move_goods_to_station(st, owner, cargo, w) {
+            if !can_move_goods_to_station(st, owner, cargo) {
                 return;
             }
             /* Avoid allocating a vector if there is only one station to significantly
@@ -1047,7 +1034,8 @@ pub(crate) unsafe fn reroute_cargo(
 unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visits: &Visits) {
     let map = crate::map_func::World::new(unsafe { &*w.shared });
     for cargo in (0..CargoType::NUM_CARGO.base()).map(CargoType::from_base) {
-        let auto_distributed = w.distribution_type(cargo) != DistributionType::DT_MANUAL;
+        let auto_distributed =
+            settings_game().distribution_type(cargo) != DistributionType::DT_MANUAL;
         let lg = live::station_graph(from, cargo, l.graphs);
         if lg.is_null() {
             continue;
@@ -1305,7 +1293,6 @@ pub struct Loading {
     /// `ShowFillingPercent(x, y, z, percent, colour)`.
     pub(crate) show_filling_percent:
         extern "C" fn(i32, i32, i32, u8, u32) -> crate::texteff::TextEffectID,
-    pub(crate) station_length_penalty: extern "C" fn() -> bool,
     /// `UpdateFillingPercent(te_id, percent, colour)`.
     pub(crate) update_filling_percent: extern "C" fn(crate::texteff::TextEffectID, u8, u32),
     pub(crate) vehicle: *const crate::vehicle::VehicleServices,
@@ -1494,7 +1481,7 @@ fn get_load_amount(
     if air_mail {
         load_amount = ceil_div(load_amount, 4);
     }
-    if shared.settings().gradual_loading() {
+    if settings_game().order.gradual_loading.get() {
         let mut cb_load_amount = crate::newgrf_callbacks::CALLBACK_FAILED;
         if e.get_grf(shared)
             .is_some_and(|file| file.grf_version() >= 8)
@@ -1857,14 +1844,10 @@ pub(crate) fn prepare_unload(front_v: VehicleRef, w: &World, l: &Loading) {
 /// `UpdateLoadUnloadTicks`: update the vehicle's `load_unload_ticks`, the time it will wait
 /// until it tries to load or unload again. Adjust for overhang of trains and set it at least
 /// to 1.
-fn update_load_unload_ticks(
-    front: VehicleRef,
-    st: *mut BaseStation,
-    mut ticks: i32,
-    w: &World,
-    l: &Loading,
-) {
-    if front.r#type() == VehicleType::VEH_TRAIN && (l.station_length_penalty)() {
+fn update_load_unload_ticks(front: VehicleRef, st: *mut BaseStation, mut ticks: i32, w: &World) {
+    if front.r#type() == VehicleType::VEH_TRAIN
+        && settings_game().order.station_length_loading_penalty.get()
+    {
         /* Each platform tile is worth 2 rail vehicles. */
         let cached_length = u32::from(front.get_ground_vehicle_cache().cached_total_length());
         let tile = front.tile();
@@ -1899,11 +1882,10 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
     let next_station = next_station.as_slice();
     // The front's order and the settings, read in place where the original reads them.
     let order = front.current_order();
-    // SAFETY: The immutable shared table outlives the entry.
-    let settings = unsafe { &*w.shared }.settings();
+    let settings = settings_game();
     let use_autorefit = order.is_refit() && order.refit_cargo() == CargoType::CARGO_AUTO_REFIT;
     let mut consist_capleft: CargoArray = [0; CargoType::NUM_CARGO.base() as usize];
-    if if settings.improved_load() && use_autorefit {
+    if if settings.order.improved_load.get() && use_autorefit {
         front.cargo_payment().is_null()
     } else {
         order.is_full_load()
@@ -1970,7 +1952,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
             && order.unload_type() != OrderUnloadType::NoUnload
         {
             let cargo_count = v_cargo.unload_count();
-            let mut amount_unloaded = if settings.gradual_loading() {
+            let mut amount_unloaded = if settings.order.gradual_loading.get() {
                 if cargo_count > 0 {
                     crate::witness::hit(crate::witness::STATION_GRADUAL_UNLOAD);
                 }
@@ -2068,7 +2050,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
                     (&raw mut (*st).members.time_since_unload).write(0);
                 }
             }
-            if settings.gradual_loading() && remaining {
+            if settings.order.gradual_loading.get() && remaining {
                 completely_emptied = false;
             } else {
                 /* We have finished unloading (cargo count == 0) */
@@ -2140,7 +2122,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
                         crate::vehicle_type::VehicleRandomTrigger::NewCargo,
                     );
                 }
-                if settings.gradual_loading() {
+                if settings.order.gradual_loading.get() {
                     cap_left =
                         cap_left.min(get_load_amount(v, l, vehicle_grf, unsafe { &*w.shared }));
                 }
@@ -2266,7 +2248,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
     }
     front.set_vehicle_flag(VehicleFlag::StopLoading, false);
     if anything_loaded || anything_unloaded {
-        if settings.gradual_loading() {
+        if settings.order.gradual_loading.get() {
             /* The time it takes to load one 'slice' of cargo or passengers depends
              * on the vehicle type - the values here are those found in TTDPatch */
             const GRADUAL_LOADING_WAIT_TIME: [i32; 4] = [40, 20, 10, 20];
@@ -2286,9 +2268,9 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
         {
             front.set_vehicle_flag(VehicleFlag::StopLoading, true);
         }
-        update_load_unload_ticks(front, st, new_load_unload_ticks, w, l);
+        update_load_unload_ticks(front, st, new_load_unload_ticks, w);
     } else {
-        update_load_unload_ticks(front, st, 20, w, l); // We need the ticks for link refreshing.
+        update_load_unload_ticks(front, st, 20, w); // We need the ticks for link refreshing.
         let mut finished_loading = true;
         if order.is_full_load() {
             if order.load_type() == OrderLoadType::FullLoadAny {
@@ -2610,7 +2592,6 @@ crate::abi::layouts! {
     };
     "OpenTTDStationLoading" ["probe"] => Loading {
         show_filling_percent,
-        station_length_penalty,
         update_filling_percent,
         vehicle,
     };

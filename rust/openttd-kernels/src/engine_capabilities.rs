@@ -20,6 +20,7 @@ use crate::newgrf_properties::PropertyID;
 use crate::newgrf_vehicle::{get_engine_property, get_vehicle_callback};
 use crate::pool::{PoolDescriptor, TypedPool};
 use crate::services_assert::{native_assert, not_reached};
+use crate::settings_type::settings_game;
 use crate::timer_game_calendar::CalendarDate;
 use crate::vehicle::{EngineRef, VehicleRef};
 use crate::vehicle_base::VehicleRecord;
@@ -684,13 +685,8 @@ pub(crate) fn get_display_max_tractive_effort(s: &Services, e: EngineRef) -> u32
 }
 
 /// `Engine::GetLifeLengthInDays`: returns the vehicle's (not model's!) life length in days.
-#[expect(
-    unsafe_code,
-    reason = "one load of the process-lifetime settings catalog's field"
-)]
-pub(crate) fn get_life_length_in_days(s: &Services, e: EngineRef) -> CalendarDate {
-    // SAFETY: The shared table names the process-wide settings catalog.
-    let extend_vehicle_life = unsafe { s.shared.settings().extend_vehicle_life.read() };
+pub(crate) fn get_life_length_in_days(e: EngineRef) -> CalendarDate {
+    let extend_vehicle_life = settings_game().vehicle.extend_vehicle_life.get();
     /* Assume leap years; this gives the player a bit more than the given amount of years, but never less. */
     CalendarDate::from_base(
         e.info()
@@ -1233,8 +1229,8 @@ pub extern "C" fn openttd_rust_engine_display_max_te(s: &Services, e: *const Lif
 /// [`get_life_length_in_days`] for `Engine::GetLifeLengthInDays`.
 #[expect(unsafe_code, reason = "export attribute only")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_life_days(s: &Services, e: *const Lifecycle) -> i32 {
-    get_life_length_in_days(s, EngineRef::of(e)).base()
+pub extern "C" fn openttd_rust_engine_life_days(e: *const Lifecycle) -> i32 {
+    get_life_length_in_days(EngineRef::of(e)).base()
 }
 
 /// [`get_range`] for `Engine::GetRange`.

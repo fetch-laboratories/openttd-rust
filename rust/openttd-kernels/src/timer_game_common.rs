@@ -849,8 +849,6 @@ pub struct ClockServices {
     pub scheduler: *const crate::vehicle::scheduler::SchedulerServices,
     /// The shared table.
     pub shared: *const crate::services::Services,
-    /// `TimerGameEconomy::UsingWallclockUnits`.
-    pub using_wallclock_units: extern "C" fn(bool) -> bool,
 }
 #[allow(
     unsafe_code,
@@ -1053,17 +1051,12 @@ pub unsafe extern "C" fn openttd_rust_clock_economy_month(
 }
 /// `_calendar_inflation_monthly` (`economy.cpp`), on its registered context.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the registered context and the owner's entry")]
-pub unsafe extern "C" fn openttd_rust_clock_economy_calendar_month(
-    context: *const c_void,
+#[expect(unsafe_code, reason = "exports the entry under its C name")]
+pub extern "C" fn openttd_rust_clock_economy_calendar_month(
+    _: *const c_void,
     _: *mut ConsoleException,
 ) -> u8 {
-    // SAFETY: The module's contract: the context is the registration's table.
-    let c = unsafe { &*context.cast::<ClockCompany>() };
-    // SAFETY: The owner's entry, on the tables its registration names.
-    unsafe {
-        crate::company::calendar_inflation_monthly(&*c.services);
-    }
+    crate::company::calendar_inflation_monthly();
     1
 }
 /// `_economy_companies_yearly` (`company_cmd.cpp`), on its registered context.
@@ -1092,7 +1085,7 @@ crate::abi::layouts! {
     "OpenTTDEconomyClockPeriod" ["clocks"] => TPeriod { trigger, priority };
     "RustClockCallback" ["clocks"] => Callback { invoke, context };
     "RustClockBinding" ["clocks"] => Binding { callback, fired };
-    "OpenTTDClockServices" ["clocks"] => ClockServices { graphs, scheduler, shared, using_wallclock_units };
+    "OpenTTDClockServices" ["clocks"] => ClockServices { graphs, scheduler, shared };
 }
 
 #[cfg(test)]

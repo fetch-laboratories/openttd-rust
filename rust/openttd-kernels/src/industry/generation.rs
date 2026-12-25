@@ -17,6 +17,7 @@ use crate::newgrf_industries::IndustryAvailabilityCallType;
 use crate::random_func;
 use crate::services_assert::native_assert;
 use crate::settings_type::IndustryDensity;
+use crate::settings_type::settings_game;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::{EncodedString, StringParameterData};
 use crate::table::strings::{
@@ -57,11 +58,14 @@ fn get_scaled_industry_generation_probability(
         return 0; // The original leaves `force_at_least_one` untouched here.
     }
     let (enabled, layouts) = unsafe { ((*ind_spc).enabled, !(*ind_spc).layouts.is_empty()) };
-    let landscape = s.shared().settings().landscape();
+    let landscape = settings_game().game_creation.landscape.get();
     let chance = unsafe { (*ind_spc).appear_creation[usize::from(landscape.to_underlying())] };
     if !enabled
         || !layouts
-        || (!(g.environment.editor)() && s.industry_density() == IndustryDensity::ID_FUND_ONLY)
+        || (!(g.environment.editor)()
+            && crate::settings_type::IndustryDensity::from_underlying(
+                settings_game().difficulty.industry_density.get(),
+            ) == IndustryDensity::ID_FUND_ONLY)
     {
         *force_at_least_one = false;
         return 0;
@@ -148,10 +152,13 @@ fn get_number_of_industries(s: &Services, g: &GenerationServices) -> u32 {
     let difficulty = if (g.environment.editor)() {
         IndustryDensity::ID_VERY_LOW
     } else {
-        s.industry_density()
+        crate::settings_type::IndustryDensity::from_underlying(
+            settings_game().difficulty.industry_density.get(),
+        )
     };
     if difficulty == IndustryDensity::ID_CUSTOM {
-        u32::from(s.custom_industry_number()).min(u32::from(IndustryID::End.base()))
+        u32::from(settings_game().game_creation.custom_industry_number.get())
+            .min(u32::from(IndustryID::End.base()))
     } else {
         s.scale_by_map_size(u32::from(
             NUMOF_INDUSTRY_TABLE[usize::from(difficulty.to_underlying())],
@@ -211,7 +218,11 @@ pub(crate) unsafe fn generate_industries(
     s: &Services,
     g: &GenerationServices,
 ) -> bool {
-    if !(g.environment.editor)() && s.industry_density() == IndustryDensity::ID_FUND_ONLY {
+    if !(g.environment.editor)()
+        && crate::settings_type::IndustryDensity::from_underlying(
+            settings_game().difficulty.industry_density.get(),
+        ) == IndustryDensity::ID_FUND_ONLY
+    {
         return true; // No industries in the game.
     }
     // Get the probabilities for all industries. This is done first as we need the total of
@@ -230,7 +241,11 @@ pub(crate) unsafe fn generate_industries(
                 / total) as u32;
         }
         // Scale land-based industries to the land proportion, unless the player has set a custom industry count.
-        if !water && s.industry_density() != IndustryDensity::ID_CUSTOM {
+        if !water
+            && crate::settings_type::IndustryDensity::from_underlying(
+                settings_game().difficulty.industry_density.get(),
+            ) != IndustryDensity::ID_CUSTOM
+        {
             total_amount =
                 crate::map_func::World::new(s.shared()).scale_by_land_proportion(total_amount);
         }
@@ -357,9 +372,6 @@ mod tests {
     extern "C" fn no() -> bool {
         false
     }
-    extern "C" fn yes() -> bool {
-        true
-    }
     extern "C" fn commands() -> &'static crate::services::CommandServices {
         const COMMANDS: crate::services::CommandServices = crate::services::CommandServices {
             cost: &crate::test_kit::FAKE_COMMAND_COSTS,
@@ -418,10 +430,9 @@ mod tests {
     fn make_placement_services(
         shared: &'static crate::services::Services,
     ) -> (Services, GenerationServices) {
-        let environment = crate::test_kit::leak(crate::services::EnvironmentServices {
-            editor: no,
-            freeform_edges: yes,
-        });
+        settings_game().construction.freeform_edges.set(true);
+        let environment =
+            crate::test_kit::leak(crate::services::EnvironmentServices { editor: no });
         let resolver = crate::test_kit::leak(resolver::ResolverServices {
             shared,
             ..crate::test_tables::INDUSTRY_RESOLVER
@@ -458,21 +469,11 @@ mod tests {
     /// for both forced (`try_hard`) and weighted initial placements.
     #[test]
     fn place_initial_industry_passes_map_generation_creation_type() {
-        const SETTINGS: crate::settings_type::SettingAddresses =
-            crate::settings_type::SettingAddresses {
-                economy_type: &0,
-                industry_platform: &0,
-                land_generator: &0,
-                landscape: &0,
-                multiple_industry_per_town: &true,
-                station_serve_neutral: &false,
-                ..crate::settings_type::SettingAddresses::NULL
-            };
+        settings_game().economy.multiple_industry_per_town.set(true);
         let mut map = crate::map_func::fixture::TestMap::new(6, 6);
         map.set_tile_type(TileIndex::from_base(0), TileType::MP_HOUSE);
         let shared = crate::test_kit::leak(crate::services::Services {
             command_post,
-            settings: &SETTINGS,
             station_catchment: catchment,
             sprite_groups,
             ..crate::services::fixture()
@@ -568,19 +569,27 @@ mod tests {
     fn a_cancelled_industry_generation_keeps_what_it_built() {
         let mut map = crate::map_func::fixture::TestMap::new(8, 8);
         map.set_tile_type(TileIndex::from_base(0), TileType::MP_HOUSE);
-        let settings = crate::test_kit::leak(crate::settings_type::SettingAddresses {
-            economy_type: &0,
-            industry_density: crate::test_kit::leak(IndustryDensity::ID_NORMAL.to_underlying()),
-            industry_platform: &0,
-            land_generator: &0,
-            landscape: &0,
-            multiple_industry_per_town: &true,
-            station_serve_neutral: &false,
-            ..crate::settings_type::SettingAddresses::NULL
-        });
+        settings_game()
+            .economy
+            .r#type
+            .set(crate::economy_type::EconomyType::from_underlying(0));
+        settings_game()
+            .difficulty
+            .industry_density
+            .set(IndustryDensity::ID_NORMAL.to_underlying());
+        settings_game().construction.industry_platform.set(0);
+        settings_game()
+            .game_creation
+            .land_generator
+            .set(crate::genworld::LandscapeGenerator::from_underlying(0));
+        settings_game()
+            .game_creation
+            .landscape
+            .set(crate::landscape_type::LandscapeType::from_underlying(0));
+        settings_game().economy.multiple_industry_per_town.set(true);
+        settings_game().station.serve_neutral_industries.set(false);
         let shared = crate::test_kit::leak(crate::services::Services {
             command_post,
-            settings,
             station_catchment: catchment,
             sprite_groups,
             ..crate::services::fixture()

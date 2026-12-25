@@ -22,7 +22,6 @@ use crate::order_type::DestinationID;
 use crate::orders::{Leaves as Orders, Order, OrderList, openttd_rust_order_list_new};
 use crate::road_type::RoadTypes;
 use crate::services::Services;
-use crate::settings_type::SettingAddresses;
 use crate::station_service::loading_vehicles_push_back;
 use crate::station_type::StationID;
 use crate::test_kit::{TestCompanies, TestEngines, TestStations, leak};
@@ -393,13 +392,10 @@ fn phase_2_deletes_the_second_ufo_of_one_road_vehicle_and_goes_on() {
     let vehicles = Vehicles::new();
     let mut map = TestMap::new(6, 6);
     map.fill_tile_type(TileType::MP_ROAD);
-    let shared = shared_table(&Services {
-        settings: leak(SettingAddresses {
-            roadveh_acceleration_model: &raw const MODEL,
-            ..SettingAddresses::NULL
-        }),
-        ..tt::SHARED
-    });
+    settings_game().vehicle.roadveh_acceleration_model.set(
+        crate::vehicle_type::AccelerationModel::from_underlying(MODEL),
+    );
+    let shared = shared_table(&Services { ..tt::SHARED });
     let road = RoadVehicleInfo {
         max_speed: 112,
         ..RoadVehicleInfo::default()
@@ -634,17 +630,13 @@ fn aircraft_tables(
     extern "C" fn base_viewport(v: VehicleRef) {
         log("part viewport", v);
     }
-    static BREAKDOWNS: u8 = 0;
 
     let movement = Box::leak(Box::new(crate::movement::MovementServices {
         ..tt::MOVEMENT
     }));
+    settings_game().difficulty.vehicle_breakdowns.set(0);
     let shared = shared_table(&Services {
         movement: &raw const *movement,
-        settings: leak(SettingAddresses {
-            vehicle_breakdowns: &raw const BREAKDOWNS,
-            ..SettingAddresses::NULL
-        }),
         station_pool: stations.slot(),
         ..tt::SHARED
     });

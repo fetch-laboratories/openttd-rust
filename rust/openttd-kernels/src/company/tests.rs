@@ -176,18 +176,18 @@ mod financial_command_tests {
         identity()
     }
     use crate::test_kit::leak;
-    /// The company table whose settings catalog holds `give_money` and `infinite_money`.
-    fn services(give_money: &'static bool, infinite_money: &'static bool) -> Services {
+    /// The company table, with the settings `give_money` and `infinite_money`.
+    fn services(give_money: bool, infinite_money: bool) -> Services {
+        settings_game().economy.give_money.set(give_money);
+        settings_game()
+            .difficulty
+            .infinite_money
+            .set(infinite_money);
         let shared = leak(crate::services::Services {
             current_company,
             company_identity,
             cost_animation: animation,
             map: crate::map_func::fixture::statics(),
-            settings: leak(crate::settings_type::SettingAddresses {
-                give_money,
-                infinite_money,
-                ..crate::settings_type::SettingAddresses::NULL
-            }),
             ..crate::test_tables::SHARED
         });
         Services {
@@ -279,12 +279,7 @@ mod financial_command_tests {
         }
 
         fn invoke(&self, variant: u8) -> Recorded {
-            static ON: bool = true;
-            static OFF: bool = false;
-            let s = services(
-                if variant == 13 { &OFF } else { &ON },
-                if variant == 3 { &ON } else { &OFF },
-            );
+            let s = services(variant != 13, variant == 3);
             let id = if (self.op == 21 || self.op >= 24) && variant == 255 {
                 255
             } else {
@@ -799,9 +794,7 @@ mod competitor_tests {
 
     thread_local! {
         static TRACE: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-        static MAX_COMPETITORS: Cell<u8> = const { Cell::new(0) };
         static COMPANY_LIMIT: Cell<u8> = const { Cell::new(15) };
-        static INTERVAL: Cell<u16> = const { Cell::new(0) };
     }
     extern "C" fn yes() -> bool {
         true
@@ -816,9 +809,7 @@ mod competitor_tests {
     fn services() -> Services {
         let shared = leak(crate::services::Services {
             settings: leak(crate::settings_type::SettingAddresses {
-                max_no_competitors: MAX_COMPETITORS.with(Cell::as_ptr),
                 max_companies: COMPANY_LIMIT.with(Cell::as_ptr),
-                competitors_interval: INTERVAL.with(Cell::as_ptr),
                 ..crate::settings_type::SettingAddresses::NULL
             }),
             ..SHARED
@@ -848,8 +839,8 @@ mod competitor_tests {
             TRACE.with(|t| t.borrow_mut().clear());
             // SAFETY: The process-wide tick cursor, which the process's one test reaches.
             let cursor = unsafe { *openttd_rust_company_tick() };
-            MAX_COMPETITORS.set(2);
-            INTERVAL.set(0);
+            settings_game().difficulty.max_no_competitors.set(2);
+            settings_game().difficulty.competitors_interval.set(0);
             // The timeout draws once from OWNER_NONE's script state: seeded [0x01234567,
             // 0x89ABCDEF], `Randomizer::Next` gives 0xE02468AB, which scales to 4859 of the
             // 22200 / 4 = 5550 range, so the timeout is 22200 + 4859 - 22200 / 8 = 24284.
@@ -867,18 +858,18 @@ mod competitor_tests {
                 );
                 posts += 1;
                 if change_limit {
-                    MAX_COMPETITORS.set(1);
+                    settings_game().difficulty.max_no_competitors.set(1);
                 }
             }
             assert_eq!(posts, if change_limit { 1 } else { 2 });
             // The competitor timeout reads the same settings and game mode in place.
-            INTERVAL.set(1);
-            MAX_COMPETITORS.set(1);
+            settings_game().difficulty.competitors_interval.set(1);
+            settings_game().difficulty.max_no_competitors.set(1);
             assert_eq!(openttd_rust_company_competitor_timeout_abi(&s), 1);
-            MAX_COMPETITORS.set(0);
+            settings_game().difficulty.max_no_competitors.set(0);
             assert_eq!(openttd_rust_company_competitor_timeout_abi(&s), 0);
-            MAX_COMPETITORS.set(1);
-            INTERVAL.set(0);
+            settings_game().difficulty.max_no_competitors.set(1);
+            settings_game().difficulty.competitors_interval.set(0);
             assert_eq!(openttd_rust_company_competitor_timeout_abi(&s), 0);
             assert_eq!(TRACE.with(|t| t.borrow().clone()), ["timeout 24284"]);
             // SAFETY: As above.
@@ -1573,6 +1564,7 @@ mod bankruptcy_tests {
             owner(pool, 1, -500_000, 100_000, 9),
             owner(pool, 2, -500_000, 100_000, 9),
         ];
+        settings_game().difficulty.infinite_money.set(FINITE);
         let s = Services {
             identity: leak(crate::company_identity::Services {
                 admin_update,
@@ -1581,10 +1573,6 @@ mod bankruptcy_tests {
             }),
             shared: leak(crate::services::Services {
                 local_company: local,
-                settings: leak(crate::settings_type::SettingAddresses {
-                    infinite_money: &raw const FINITE,
-                    ..crate::settings_type::SettingAddresses::NULL
-                }),
                 ..SHARED
             }),
             finance: leak(FinanceServices {
@@ -1809,6 +1797,11 @@ mod evidence_tests {
     fn statics() -> crate::services::Services {
         static MAX: u16 = 500;
         static FINITE: bool = false;
+        settings_game().difficulty.infinite_money.set(FINITE);
+        settings_game().vehicle.max_trains.set(MAX);
+        settings_game().vehicle.max_roadveh.set(MAX);
+        settings_game().vehicle.max_ships.set(MAX);
+        settings_game().vehicle.max_aircraft.set(MAX);
         crate::services::Services {
             current_company,
             local_company,
@@ -1818,14 +1811,6 @@ mod evidence_tests {
             station_pool: station_pool(),
             station_commands,
             map: crate::map_func::fixture::statics(),
-            settings: leak(crate::settings_type::SettingAddresses {
-                infinite_money: &raw const FINITE,
-                max_trains: &raw const MAX,
-                max_roadveh: &raw const MAX,
-                max_ships: &raw const MAX,
-                max_aircraft: &raw const MAX,
-                ..crate::settings_type::SettingAddresses::NULL
-            }),
             ..SHARED
         }
     }
@@ -2383,21 +2368,12 @@ mod evidence_tests {
         unreachable!("the assertion ends the child");
     }
 
-    fn price_services(costs: &'static u8) -> Services {
-        static LOAN: u32 = 300_000;
-        static CONSTRUCTION: u8 = 1;
-        Services {
-            shared: leak(crate::services::Services {
-                settings: leak(crate::settings_type::SettingAddresses {
-                    max_loan: &raw const LOAN,
-                    vehicle_costs: costs,
-                    construction_cost: &raw const CONSTRUCTION,
-                    ..crate::settings_type::SettingAddresses::NULL
-                }),
-                ..SHARED
-            }),
-            ..COMPANY
-        }
+    /// The settings `RecomputePrices` reads, with `costs` as the vehicle costs.
+    fn set_price_settings(costs: u8) {
+        let difficulty = &settings_game().difficulty;
+        difficulty.max_loan.set(300_000);
+        difficulty.vehicle_costs.set(costs);
+        difficulty.construction_cost.set(1);
     }
 
     /// Evidence 6: `RecomputePrices` never stores a zero price. With the original's rows and
@@ -2405,8 +2381,7 @@ mod evidence_tests {
     /// 1, `PR_CLEAR_RAIL`'s −70 rounds down to −1, and `PR_BUILD_ROAD`'s 95 is unchanged.
     #[test]
     fn recompute_prices_keeps_each_price_off_zero() {
-        static COSTS: u8 = 1;
-        let s = price_services(&COSTS);
+        set_price_settings(1);
         let e = economy();
         let saved = (
             read_field!(e, max_loan),
@@ -2430,7 +2405,7 @@ mod evidence_tests {
         crate::window_func::testing::take();
         {
             let _no_cargo = crate::cargo_registry::TestCargoRegistry::new();
-            recompute_prices(&s);
+            recompute_prices();
         }
         crate::window_func::testing::take();
         assert_eq!(
@@ -2454,10 +2429,9 @@ mod evidence_tests {
     /// Evidence 6: A difficulty of 3 ends at the native unreachable path.
     #[test]
     fn recompute_prices_of_an_unknown_difficulty_is_not_reached() {
-        static COSTS: u8 = 3;
         crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
-        let s = price_services(&COSTS);
-        recompute_prices(&s);
+        set_price_settings(3);
+        recompute_prices();
         unreachable!("NOT_REACHED ends the child");
     }
 
@@ -2563,15 +2537,15 @@ mod evidence_tests {
     fn month_services() -> &'static Services {
         static FINITE: bool = false;
         let base = services();
+        settings_game().difficulty.infinite_money.set(FINITE);
+        settings_game()
+            .economy
+            .infrastructure_maintenance
+            .set(FINITE);
+        settings_game().difficulty.economy.set(FINITE);
         let shared = leak(crate::services::Services {
             command_post,
             road_commands,
-            settings: leak(crate::settings_type::SettingAddresses {
-                infinite_money: &raw const FINITE,
-                infrastructure_maintenance: &raw const FINITE,
-                economy: &raw const FINITE,
-                ..crate::settings_type::SettingAddresses::NULL
-            }),
             ..*base.shared
         });
         let s = leak(Services {
@@ -3038,6 +3012,7 @@ mod cash_error_tests {
     use crate::company::{Finances, check_company_has_money};
     use crate::control_codes::{SCC_ENCODED_INTERNAL, SCC_ENCODED_NUMERIC, SCC_RECORD_SEPARATOR};
     use crate::services::{ByteSpan, CommandCost, Cost};
+    use crate::settings_type::settings_game;
     use crate::table::strings::STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY;
     use std::cell::{Cell, RefCell};
 
@@ -3092,13 +3067,10 @@ mod cash_error_tests {
     #[test]
     fn cash_error_encodes_only_for_the_local_company() {
         static FINITE: bool = false;
+        settings_game().difficulty.infinite_money.set(FINITE);
         let shared: &'static _ = Box::leak(Box::new(crate::services::Services {
             current_company,
             local_company,
-            settings: Box::leak(Box::new(crate::settings_type::SettingAddresses {
-                infinite_money: &raw const FINITE,
-                ..crate::settings_type::SettingAddresses::NULL
-            })),
             ..crate::test_tables::SHARED
         }));
         // Company 0, which holds 20.

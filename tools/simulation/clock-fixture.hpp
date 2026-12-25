@@ -8,6 +8,12 @@ struct ClockFixture : SessionFixture {
 	std::exception_ptr exception;
 	uint checks = 0;
 	bool advanced = false;
+	/* The clocks run with the caller's units and calendar speed. */
+	ClockFixture()
+	{
+		_settings_game.economy.minutes_per_calendar_year = this->saved_economy.minutes_per_calendar_year;
+		_settings_game.economy.timekeeping_units = this->saved_economy.timekeeping_units;
+	}
 	static ClockFixture &Current() { return *static_cast<ClockFixture *>(active); }
 };
 #endif
@@ -38,7 +44,7 @@ template <typename Clock> static bool FixtureClockElapsed()
 		return current.tables;
 	};
 	if constexpr (std::is_same_v<Clock, TimerGameEconomy>) {
-		/* The session fixture's settings catalog freezes the calendar. */
+		_settings_game.economy.minutes_per_calendar_year = CalendarTime::FROZEN_MINUTES_PER_YEAR;
 		fixture.clock.shared = &fixture.shared;
 	}
 	const auto saved_mode = _game_mode;

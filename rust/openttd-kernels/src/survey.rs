@@ -121,7 +121,7 @@ fn survey_timers(survey: &mut Value, services: &ClockServices) {
     let ticks = (services.shared().tick_counter)();
     survey.set("ticks", Value::NumberUnsigned(ticks));
 
-    let ymd = timer_game_economy::convert_date_to_ymd(services, clock::economy_date());
+    let ymd = timer_game_economy::convert_date_to_ymd(clock::economy_date());
     let fract = clock::economy_date_fract();
     let economy = format_date(ymd.year.base(), ymd.month, ymd.day, fract);
     survey.set("economy", economy.into());

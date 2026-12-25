@@ -14,10 +14,9 @@
 #include "../newgrf_badge_type.h"
 #include "abi-record-probe.h"
 
-/* Settings of one tile-loop batch. climate is a LandscapeType and extra an ExtraTreePlacement. */
+/* What C++ lends one tile-loop batch; Rust reads the game settings. */
 struct OpenTTDTreeLoopSettings {
 	uint32_t size_x;
-	uint8_t climate, extra;
 	bool ambient, ambient_callback;
 };
 /* The same-named tree_map.h/clear_map.h writers, the native sinf/cosf, and the generation

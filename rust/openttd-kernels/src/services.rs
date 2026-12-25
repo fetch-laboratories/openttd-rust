@@ -204,8 +204,6 @@ crate::abi::service_table! {
     "OpenTTDEnvironmentServices" ["environment"] => pub struct EnvironmentServices {
         /// Scenario editor mode.
         pub editor: extern "C" fn() -> bool,
-        /// Construction freeform edges.
-        pub freeform_edges: extern "C" fn() -> bool,
     }
 }
 
@@ -524,20 +522,11 @@ crate::abi::layouts! {
     };
 }
 
-/// The catalog of a standalone fixture: the snow line's fallback height and the eight
-/// zeroed/`false` settings that `fixture()` previously returned from callbacks.
+/// The client settings of a standalone fixture.
 #[cfg(test)]
 const FIXTURE_SETTINGS: crate::settings_type::SettingAddresses =
     crate::settings_type::SettingAddresses {
-        autoslope: &false,
-        build_on_slopes: &false,
         disaster_sound: &false,
-        forbid_90_deg: &false,
-        plane_crashes: &0,
-        plane_speed: &0,
-        service_at_helipad: &false,
-        snow_line_height: &0,
-        station_serve_neutral: &false,
         ..crate::settings_type::SettingAddresses::NULL
     };
 /// Standalone test table: queries return zero and writes do nothing.

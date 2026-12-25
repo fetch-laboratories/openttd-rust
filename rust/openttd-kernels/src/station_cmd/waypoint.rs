@@ -24,6 +24,7 @@ use crate::rail_map::RailTileType;
 use crate::road_type::{RoadBits, RoadTramType, RoadType};
 use crate::script_object::PackCommand;
 use crate::services::ByteSpan;
+use crate::settings_type::settings_game;
 use crate::slope_type::Slope;
 use crate::station_map::StationGfx;
 use crate::station_type::{
@@ -450,7 +451,7 @@ impl Ctx<'_> {
         }
         let tileh = world.tile_slope(tile);
         if tileh != Slope::SLOPE_FLAT
-            && (!self.shared.settings().build_on_slopes()
+            && (!settings_game().construction.build_on_slopes.get()
                 || crate::slope_func::is_steep_slope(tileh)
                 || tileh.to_underlying() & (0x3 << axis.to_underlying()) == 0
                 || tileh.to_underlying() & !(0x3 << axis.to_underlying()) == 0)
@@ -479,7 +480,7 @@ impl Ctx<'_> {
         let count = if axis == Axis::AXIS_X { height } else { width };
         if (if axis == Axis::AXIS_X { width } else { height }) != 1
             || count == 0
-            || count > (self.s.spread)()
+            || count > settings_game().station.station_spread.get()
         {
             return None;
         }
@@ -490,7 +491,7 @@ impl Ctx<'_> {
         }
         let distant_join = station_to_join != StationID::Invalid;
         if distant_join
-            && (!(self.s.distant_join)()
+            && (!settings_game().station.distant_join_stations.get()
                 || Waypoint::get_if_valid(self.shared, station_to_join).is_null())
         {
             return None;

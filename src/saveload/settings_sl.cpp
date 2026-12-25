@@ -164,8 +164,12 @@ struct PATSChunkHandler : ChunkHandler {
 
 	void LoadCheck(size_t) const override
 	{
-		GameSettings settings{};
-		LoadSettings(GetSaveLoadSettingTable(), &settings, _settings_sl_compat);
+		/* SlErrorCorrupt can throw past the settings, whose strings Rust allocates. */
+		struct LoadedSettings : GameSettings {
+			LoadedSettings() : GameSettings{} {}
+			~LoadedSettings() { openttd_rust_game_settings_free_strings(this); }
+		} settings;
+		LoadSettings(GetSaveLoadSettingTable(), static_cast<GameSettings *>(&settings), _settings_sl_compat);
 		/* We're only interested in landscape and starting year. */
 		_load_check_data.landscape = settings.game_creation.landscape;
 		_load_check_data.starting_year = settings.game_creation.starting_year;

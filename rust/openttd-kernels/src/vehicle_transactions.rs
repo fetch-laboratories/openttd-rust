@@ -26,6 +26,7 @@ use crate::fleet::GroupServices;
 use crate::group_type::GroupID;
 use crate::network_type::ClientID;
 use crate::newgrf_text_type::GRFStringID;
+use crate::order_func::get_service_interval_clamped;
 use crate::order_type::{OrderDepotActionFlag, OrderType};
 use crate::script_object::PackCommand;
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, CommandServices, Services};
@@ -56,7 +57,6 @@ pub struct TransactionServices {
     pub commands: &'static CommandServices,
     pub cost: &'static CommandCostServices,
     pub groups: &'static GroupServices,
-    pub interval_clamp: extern "C" fn(i32, bool) -> u16,
     pub max_name: usize,
 }
 
@@ -205,7 +205,7 @@ pub(crate) unsafe fn cmd_change_service_int(
         is_percent = TransactionServices::interval_is_percent_of(company);
     }
     if is_custom {
-        if serv_int != (s.interval_clamp)(i32::from(serv_int), is_percent) {
+        if serv_int != get_service_interval_clamped(i32::from(serv_int), is_percent) {
             return crate::command_func::cmd_error(crate::services::Cost(cost, s.cost));
         }
     } else {
@@ -843,7 +843,7 @@ crate::abi::layouts! {
     };
     "OpenTTDVehicleTransactionServices" ["probe"] => TransactionServices {
         shared, commands, cost, groups,
-        interval_clamp, max_name,
+        max_name,
     };
 }
 

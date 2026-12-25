@@ -32,6 +32,7 @@ use crate::random_func;
 use crate::script_event_types::{CrashReason, ScriptEvent};
 use crate::services::{CommandCostServices, CommandServices, Services};
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::slope_func::{get_inclined_slope_direction, is_slope_with_one_corner_raised};
 use crate::slope_type::Slope;
 use crate::sound_type::{SoundFx, SoundID};
@@ -215,10 +216,12 @@ pub(crate) fn make_water_keeping_class(
 
     /* Maybe change to water */
     match wc {
-        WaterClass::Sea => world.make_sea(tile, || s.settings().freeform_edges()),
+        WaterClass::Sea => {
+            world.make_sea(tile, || settings_game().construction.freeform_edges.get());
+        }
         WaterClass::Canal => {
             world.make_canal(tile, o, random_func::random() as u8, || {
-                s.settings().freeform_edges()
+                settings_game().construction.freeform_edges.get()
             });
         }
         WaterClass::River => world.make_river(tile, random_func::random() as u8),
@@ -540,7 +543,7 @@ impl<'a> Flood<'a> {
             /* flood flat tile */
             if self.water.landscape_clear_succeeded(target) {
                 self.world
-                    .make_sea(target, || self.shared().settings().freeform_edges());
+                    .make_sea(target, || settings_game().construction.freeform_edges.get());
                 self.mark_tile_dirty_by_tile(target);
                 flooded = true;
             }

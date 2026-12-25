@@ -7,6 +7,7 @@ use crate::road::{RoadTypeFlag, get_road_type_info};
 use crate::road_type::{RoadTramType, RoadType, RoadTypes};
 use crate::services::Services as Shared;
 use crate::services_assert::native_check;
+use crate::settings_type::settings_game;
 use crate::timer_game_calendar::CalendarDate;
 use crate::timer_game_calendar::CalendarTime;
 use crate::type_availability::{Services, company_available, services};
@@ -131,9 +132,7 @@ fn engine_road_types(s: &Services, company: Option<CompanyID>, introduces: bool)
     let mut rts = RoadTypes::EMPTY;
     for engine in crate::engine_capabilities::iterate_type(s.capabilities(), VehicleType::VEH_ROAD)
     {
-        // SAFETY: The availability table points at the process-lifetime shared table.
-        let shared = unsafe { &*s.shared };
-        let climate = shared.settings().landscape();
+        let climate = settings_game().game_creation.landscape.get();
         if !engine.info().climates().test(climate) {
             continue;
         }
@@ -236,6 +235,10 @@ mod tests {
         engines: &TestEngines,
         companies: &'static crate::test_kit::TestCompanies,
     ) -> &'static Services {
+        settings_game()
+            .game_creation
+            .landscape
+            .set(crate::landscape_type::LandscapeType::from_underlying(0));
         for &(rt, info) in types {
             let rti = crate::type_registry::roadtypes(RoadType::from_underlying(rt));
             rti.set_label(RoadTypeLabel::from_base(info.label));
@@ -244,22 +247,14 @@ mod tests {
             rti.set_introduces_roadtypes(RoadTypes::from_base(info.introduces));
             rti.set_flags(crate::road::RoadTypeFlags::from_base(info.flags));
         }
-        let settings = leak(crate::settings_type::SettingAddresses {
-            landscape: leak(0),
-            ..crate::settings_type::SettingAddresses::NULL
-        });
         leak(Services {
             capabilities: leak(crate::engine_capabilities::Services {
                 pool: engines.slot(),
                 ..crate::engine_capabilities::TEST_TABLE
             }),
-            environment: leak(crate::services::EnvironmentServices {
-                editor,
-                freeform_edges: editor,
-            }),
+            environment: leak(crate::services::EnvironmentServices { editor }),
             identity: companies.identity(&crate::test_tables::COMPANY_IDENTITY),
             shared: leak(Shared {
-                settings,
                 ..crate::test_tables::SHARED
             }),
         })

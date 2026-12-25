@@ -21,6 +21,8 @@ use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::landscape_type::LandscapeType;
 use crate::script_object::PackCommand;
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, Services};
+use crate::settings_type::settings_game;
+use crate::settings_type::settings_newgame;
 use crate::tile_type::{TileIndex, TileType};
 use crate::timer_game_tick::TOWN_GROWTH_TICKS;
 use crate::town_type::{MAX_LENGTH_TOWN_NAME_CHARS, RATING_INITIAL, TownExpandMode, TownID};
@@ -74,8 +76,6 @@ crate::abi::service_table! {
         pub commands: extern "C" fn() -> *const super::commands::CommandServices,
         /// The command cost table.
         pub cost: *const CommandCostServices,
-        /// `_settings_newgame.game_creation.custom_town_number`.
-        pub custom_number: extern "C" fn() -> u16,
         /// `InvalidateWindowData(WC_TOWN_DIRECTORY, 0, TDIWD_FORCE_REBUILD)`.
         pub directory_rebuild: extern "C" fn(),
         /// Set `_generating_world` and return its predecessor.
@@ -84,8 +84,6 @@ crate::abi::service_table! {
         pub growth: *const Leaves,
         /// `IncreaseGeneratingWorldProgress(GWP_TOWN)`; false when it cancels.
         pub increase_progress: extern "C" fn(*mut c_void) -> bool,
-        /// `_settings_game.economy.initial_city_size`.
-        pub initial_city_size: extern "C" fn() -> u8,
         /// `CommandCost(EXPENSES_OTHER, _price[PR_BUILD_TOWN])` with `MultiplyCost(multiplier)`.
         pub initialize_cost: extern "C" fn(*mut CommandCost, i32),
         /// The missing money of `CmdFoundTown`, for its [`Frame`].
@@ -334,7 +332,7 @@ impl<'a> Founding<'a> {
         // `Town::new` initialized `show_zone` to false.
         super::spatial::insert(self.shared, super::index(town));
         // Set the default cargo requirement for town growth.
-        match LandscapeType::from_underlying(observed!((self.leaves.climate)())) {
+        match settings_game().game_creation.landscape.get() {
             LandscapeType::Arctic => {
                 if crate::cargo_registry::find_first_cargo_with_town_acceptance_effect(
                     TownAcceptanceEffect::TAE_FOOD,
@@ -386,7 +384,7 @@ impl<'a> Founding<'a> {
         }
         // SAFETY: The game-state mutex serializes the `NewGRF` town-name list.
         let parameters = unsafe {
-            crate::townname_type::TownNameParams::new(self.shared.settings().town_name())
+            crate::townname_type::TownNameParams::new(settings_game().game_creation.town_name.get())
         };
         // SAFETY: The town just allocated; field writes, with no callback between.
         unsafe {
@@ -404,7 +402,7 @@ impl<'a> Founding<'a> {
         }
         // Don't create huge cities when founding town in-game.
         if args.city && (!args.manual || observed!((self.leaves.environment.editor)())) {
-            x = x.wrapping_mul(i32::from(observed!((self.s.initial_city_size)())));
+            x = x.wrapping_mul(i32::from(settings_game().economy.initial_city_size.get()));
         }
         let engine = self.engine(town);
         engine.set_num_houses(engine.num_houses().wrapping_add(x as u32));
@@ -433,7 +431,7 @@ impl<'a> Founding<'a> {
             update_town_radius(town);
         }
         engine.update_town_growth_rate(super::index(town));
-        super::policy::update_town_max_pass(self.leaves, town);
+        super::policy::update_town_max_pass(town);
         // SAFETY: The shared table's getter returns the process-lifetime station command table.
         unsafe {
             crate::station_cmd::update_airports_noise((self.shared.station_commands)());
@@ -542,9 +540,9 @@ impl<'a> Founding<'a> {
     /// Calculate the map-size-scaled town density, or return the custom newgame count.
     fn get_default_towns_for_map_size(&self) -> u32 {
         const NUM_INITIAL_TOWNS: [u32; 4] = [5, 11, 23, 46]; // Very low, low, normal, high.
-        let number_towns = observed!(self.shared.settings().number_towns());
+        let number_towns = observed!(settings_game().difficulty.number_towns.get());
         if u32::from(number_towns) == super::CUSTOM_TOWN_NUMBER_DIFFICULTY {
-            return u32::from(observed!((self.s.custom_number)()));
+            return u32::from(settings_newgame().game_creation.custom_town_number.get());
         }
         // SAFETY: The setting's domain is the array's; the original indexes it unchecked.
         let value = unsafe { *NUM_INITIAL_TOWNS.get_unchecked(usize::from(number_towns)) };
@@ -558,7 +556,7 @@ impl<'a> Founding<'a> {
     ) -> bool {
         // SAFETY: The game-state mutex serializes the `NewGRF` town-name list.
         let parameters = unsafe {
-            crate::townname_type::TownNameParams::new(self.shared.settings().town_name())
+            crate::townname_type::TownNameParams::new(settings_game().game_creation.town_name.get())
         };
         // SAFETY: The caller's contract; the live scratch and result.
         unsafe {
@@ -685,7 +683,9 @@ pub(crate) unsafe fn cmd_found_town(
     f.road = road;
     w::hit(w::TOWN_ENTRIES);
     // SAFETY: The game-state mutex serializes the `NewGRF` town-name list.
-    let par = unsafe { crate::townname_type::TownNameParams::new(f.shared.settings().town_name()) };
+    let par = unsafe {
+        crate::townname_type::TownNameParams::new(settings_game().game_creation.town_name.get())
+    };
     observed!(crate::command_func::cmd_error(crate::services::Cost(
         result, f.cost
     )));
@@ -703,11 +703,12 @@ pub(crate) unsafe fn cmd_found_town(
     }
     // Some things are allowed only in the scenario editor and for game scripts.
     if !editor && company != CompanyID::OWNER_DEITY {
-        let setting = f.shared.settings().found_town();
+        let setting = settings_game().economy.found_town.get();
         if setting == TownFounding::TF_FORBIDDEN || size == TownSize::TSZ_LARGE || random_location {
             return TownID::Invalid;
         }
-        if setting != TownFounding::TF_CUSTOM_LAYOUT && layout != f.shared.settings().town_layout()
+        if setting != TownFounding::TF_CUSTOM_LAYOUT
+            && layout != settings_game().economy.town_layout.get()
         {
             return TownID::Invalid;
         }
@@ -894,7 +895,7 @@ pub(crate) unsafe fn generate_towns(
     let mut current_number = 0_u32;
     let mut total = if let Some(number) = number {
         number
-    } else if u32::from(observed!(f.shared.settings().number_towns()))
+    } else if u32::from(observed!(settings_game().difficulty.number_towns.get()))
         == super::CUSTOM_TOWN_NUMBER_DIFFICULTY
     {
         f.get_default_towns_for_map_size()
@@ -919,7 +920,7 @@ pub(crate) unsafe fn generate_towns(
     }
     // Randomised offset for city status. This means with e.g. 1-in-4 towns being cities, a map with 10 towns
     // may have 2 or 3 cities, instead of always 3.
-    let larger_towns = f.shared.settings().larger_towns();
+    let larger_towns = settings_game().economy.larger_towns.get();
     let city_random_offset = if larger_towns == 0 {
         w::hit(w::TOWN_NO_CITIES);
         0
@@ -930,7 +931,7 @@ pub(crate) unsafe fn generate_towns(
     // Note that this is really a suggested value, not a required one.
     // We would not like the system to lock up just because the user wanted 100 cities on a 64*64 map, would we?
     loop {
-        let larger_towns = f.shared.settings().larger_towns();
+        let larger_towns = settings_game().economy.larger_towns.get();
         let city = larger_towns != 0
             && city_random_offset.wrapping_add(current_number) % u32::from(larger_towns) == 0;
         if !observed!((f.s.increase_progress)(frame.cast())) {
@@ -972,7 +973,7 @@ pub(crate) unsafe fn generate_towns(
                 10000,
                 townnameparts,
                 TownSize::TSZ_RANDOM,
-                f.shared.settings().larger_towns() != 0,
+                settings_game().economy.larger_towns.get() != 0,
                 layout,
             )
         }

@@ -38,7 +38,6 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(industry_cmd) \
 	X(town_cmd) \
 	X(station_cmd) \
-	X(rail_cmd) \
 	X(road_cmd) \
 	X(order_cmd) \
 	X(tree_cmd) \
@@ -96,7 +95,7 @@ TEST_CASE("Rust ABI - omitted and explicit null callbacks fail completeness")
 	static_assert(std::is_trivially_copyable_v<OpenTTDEnvironmentServices>);
 	OpenTTDEnvironmentServices table{};
 	CHECK_FALSE(AbiServicesComplete(table));
-	table = {.editor = []() noexcept { return false; }, .freeform_edges = []() noexcept { return false; }};
+	table = {.editor = []() noexcept { return false; }};
 	CHECK(AbiServicesComplete(table));
 	table.editor = nullptr;
 	CHECK_FALSE(AbiServicesComplete(table));

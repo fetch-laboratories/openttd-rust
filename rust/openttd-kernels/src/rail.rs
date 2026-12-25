@@ -23,6 +23,7 @@ use crate::rail_type::{RailType, RailTypeLabel, RailTypes};
 use crate::raw_field::{record_accessors, write_field};
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::signal_type::SignalType;
 use crate::strings_type::StringID;
 use crate::tile_type::{TileIndex, TileType};
@@ -668,13 +669,6 @@ pub(crate) fn val_param_rail_type(shared: &Shared, rail: RailType) -> bool {
         )
 }
 
-/// The shared table the availability table names.
-#[allow(unsafe_code)]
-fn shared_of(s: &Services) -> &Shared {
-    // SAFETY: The availability table names the process-lifetime shared table.
-    unsafe { &*s.shared }
-}
-
 /// `Engine::IterateType(VEH_TRAIN)`: each train engine in ascending ID order.
 fn train_engines(s: &Services) -> impl Iterator<Item = crate::vehicle::EngineRef> + '_ {
     crate::engine_capabilities::iterate_type(s.capabilities(), VehicleType::VEH_TRAIN)
@@ -743,7 +737,7 @@ pub(crate) fn get_company_rail_types(
         if engine
             .info()
             .climates()
-            .test(shared_of(s).settings().landscape())
+            .test(settings_game().game_creation.landscape.get())
             && company_available(engine, company)
             && engine.rail_veh_info().railveh_type() != RailVehicleTypes::RAILVEH_WAGON
         {
@@ -767,7 +761,7 @@ pub(crate) fn get_rail_types(s: &Services, introduces: bool) -> RailTypes {
         if !engine
             .info()
             .climates()
-            .test(shared_of(s).settings().landscape())
+            .test(settings_game().game_creation.landscape.get())
         {
             continue;
         }
@@ -930,12 +924,10 @@ mod tests {
     /// An availability table over the fixture engines, in the temperate climate.
     fn tables() -> &'static Services {
         static TEMPERATE: u8 = 0;
-        let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
-            landscape: &raw const TEMPERATE,
-            ..crate::settings_type::SettingAddresses::NULL
-        }));
+        settings_game().game_creation.landscape.set(
+            crate::landscape_type::LandscapeType::from_underlying(TEMPERATE),
+        );
         let shared = Box::leak(Box::new(Shared {
-            settings,
             ..crate::test_tables::SHARED
         }));
         let mut capabilities = crate::engine_capabilities::TEST_TABLE;

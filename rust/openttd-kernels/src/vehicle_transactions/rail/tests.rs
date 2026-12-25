@@ -93,11 +93,8 @@ fn context(version: u8) -> Ctx {
         }
     }
     let pool = leak(engines).slot();
+    settings_game().vehicle.max_train_length.set(7);
     let shared = leak(crate::services::Services {
-        settings: leak(crate::settings_type::SettingAddresses {
-            max_train_length: leak(7_u8),
-            ..crate::settings_type::SettingAddresses::NULL
-        }),
         ..crate::test_tables::SHARED
     });
     let capabilities =

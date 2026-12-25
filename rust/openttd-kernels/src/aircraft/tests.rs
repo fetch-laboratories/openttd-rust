@@ -384,7 +384,7 @@ fn tick_times_a_normal_aircraft_only() {
 fn helicopter_at_terminal_honors_service_at_helipad() {
     use crate::engine::Lifecycle;
     use crate::order_type::OrderType;
-    use crate::settings_type::SettingAddresses;
+    use crate::settings_type::settings_game;
     use crate::window_func::testing::{Effect, take};
     use crate::window_type::{WindowClass, WindowNumber};
 
@@ -395,13 +395,8 @@ fn helicopter_at_terminal_honors_service_at_helipad() {
     engine_record.reliability = 0x1234;
     let mut engines = crate::test_kit::TestEngines::new();
     engines.add(crate::engine_type::EngineID::from_base(0), engine_record);
-    let service_at_helipad = std::cell::Cell::new(false);
-    let settings = SettingAddresses {
-        service_at_helipad: service_at_helipad.as_ptr().cast_const(),
-        ..SettingAddresses::NULL
-    };
-    let mut shared = *shared();
-    shared.settings = &raw const settings;
+    let service_at_helipad = &settings_game().order.serviceathelipad;
+    let shared = *shared();
     let mut vehicle_services = crate::test_tables::VEHICLE;
     vehicle_services.engine_pool = engines.slot();
     let mut leaves = leaves(vehicle_services);
@@ -415,7 +410,7 @@ fn helicopter_at_terminal_honors_service_at_helipad() {
     v.set_previous_pos(1);
     v.set_pos(2);
 
-    // SAFETY: `leaves`, `shared`, and `settings` stay live for the duration of `w`.
+    // SAFETY: `leaves` and `shared` stay live for the duration of `w`.
     let w = unsafe { World::<false>::new(&raw const leaves) };
 
     // The four service fields hold values the arrival can be told apart from.

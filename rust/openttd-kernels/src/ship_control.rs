@@ -41,6 +41,7 @@ use crate::raw_field::{read_field, write_field};
 use crate::script_event_types::ScriptEvent;
 use crate::services::Services;
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::ship_yapf::ShipPathCache;
 use crate::slope_func::get_inclined_slope_direction;
 use crate::station_type::{StationFacility, StationHadVehicleOfType, StationID};
@@ -410,8 +411,7 @@ fn check_if_ship_needs_service(t: &Tables<'_>, v: Ship) {
         return;
     }
 
-    // SAFETY: The catalog addresses the process-wide setting; one field-sized load.
-    let max_distance = unsafe { t.ss.settings().maximum_go_to_depot_penalty.read() }
+    let max_distance = settings_game().pf.yapf.maximum_go_to_depot_penalty.get()
         / crate::pathfinder_type::YAPF_TILE_LENGTH.cast_unsigned();
 
     let Some(depot) = find_closest_ship_depot(t, v.v, max_distance) else {
@@ -482,7 +482,6 @@ pub(crate) fn scheduler_tick(v: VehicleRef, leaves: &Leaves, shared: &Services) 
 }
 
 /// `Ship::OnNewEconomyDay`: economy day handler.
-#[allow(unsafe_code)]
 pub(crate) fn on_new_economy_day(v: VehicleRef, leaves: &Leaves, shared: &Services) {
     let t = Tables::new(leaves, shared);
     let v = Ship::of(v);
@@ -494,7 +493,7 @@ pub(crate) fn on_new_economy_day(v: VehicleRef, leaves: &Leaves, shared: &Servic
         maintenance::decrease_vehicle_value(v.v);
     }
 
-    maintenance::check_vehicle_breakdown(v.v, t.vs);
+    maintenance::check_vehicle_breakdown(v.v);
     check_if_ship_needs_service(&t, v);
 
     crate::orders::check_orders(v.v, t.vs.orders());
@@ -1335,10 +1334,7 @@ pub(crate) unsafe fn cmd_build_ship(
 
         v.v.set_reliability(engine.reliability());
         v.v.set_reliability_spd_dec(engine.reliability_spd_dec());
-        v.v.set_max_age(crate::engine_capabilities::get_life_length_in_days(
-            refit.capabilities,
-            engine,
-        ));
+        v.v.set_max_age(crate::engine_capabilities::get_life_length_in_days(engine));
 
         v.set_state(TrackBits::TRACK_BIT_DEPOT);
 

@@ -456,7 +456,6 @@ pub(crate) const FLEET_GROUPS: crate::fleet::GroupServices = crate::fleet::Group
 /// `crate::vehicle::maintenance::Services` with every callback unreachable.
 pub(crate) const MAINTENANCE: crate::vehicle::maintenance::Services =
     crate::vehicle::maintenance::Services {
-        clock: ptr::null(),
         company: ptr::null(),
         group: ptr::null(),
         shared: ptr::null(),
@@ -551,8 +550,6 @@ pub(crate) const SETTINGS: crate::settings_table::Services = crate::settings_tab
     transactions: &VEHICLE_TRANSACTION,
 
     client_vehicle_defaults: ptr::null_mut(),
-    newgame_minutes_per_calendar_year: ptr::null_mut(),
-    newgame_timekeeping_units: ptr::null_mut(),
 
     change_company_setting: unreachable3,
     change_game_setting: unreachable2,
@@ -569,7 +566,6 @@ pub(crate) const CLOCK: crate::timer_game_common::ClockServices =
         graphs: ptr::null(),
         scheduler: ptr::null(),
         shared: ptr::null(),
-        using_wallclock_units: unreachable1,
     };
 
 /// `crate::network_dispatch::Services` with every callback unreachable.
@@ -732,7 +728,6 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     display_opt: ptr::null(),
     file_to_saveload_abstract: ptr::null(),
     is_network_server: ptr::null_mut(),
-    newgame_starting_year: ptr::null_mut(),
 
     ask_survey: unreachable0,
     autosave_frequency: unreachable1,
@@ -756,7 +751,6 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     pause_query: unreachable2,
     process_async_save: unreachable0,
     publish_old_settings: unreachable0,
-    publish_settings: unreachable0,
     rail_gui: unreachable0,
     reinit_gui_after_toggle_elrail: unreachable1,
     remote_messages: unreachable0,
@@ -908,7 +902,6 @@ pub(crate) const STATION_WORLD: crate::station_service::World = crate::station_s
 /// `crate::station_service::Loading` with every callback unreachable.
 pub(crate) const STATION_LOADING: crate::station_service::Loading =
     crate::station_service::Loading {
-        station_length_penalty: unreachable0,
         vehicle: ptr::null(),
         cargo: ptr::null(),
         show_filling_percent: unreachable5,
@@ -929,7 +922,6 @@ pub(crate) const VEHICLE_TRANSACTION: crate::vehicle_transactions::TransactionSe
         commands: &COMMANDS,
         cost: &COMMAND_COSTS,
         groups: &FLEET_GROUPS,
-        interval_clamp: unreachable2,
         max_name: 0,
     };
 

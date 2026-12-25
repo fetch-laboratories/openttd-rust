@@ -15,6 +15,7 @@ use crate::base_station_base::BaseStation;
 use crate::bitmath_func::{gb, has_bit, sb};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::company_type::{CompanyID, Owner};
+use crate::economy_func::scale_by_cargo_scale;
 use crate::economy_type::EconomyType;
 use crate::game_state::GameState;
 use crate::history::{get_and_reset_accumulated_average, rotate_history, update_valid_history};
@@ -38,6 +39,7 @@ use crate::news_type::NewsType;
 use crate::random_func::chance16_i;
 use crate::script_event_types::ScriptEvent;
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::sound_type::SoundFx;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringParameterData::Integer;
@@ -229,7 +231,6 @@ pub struct Observation {
 pub struct Map {
     pub size_x: u32,
     pub size_y: u32,
-    pub landscape: u8,
 }
 crate::abi::service_table! {
     fn abi_service_table;
@@ -243,7 +244,6 @@ crate::abi::service_table! {
         pub harvest: unsafe extern "C" fn(u32),
         pub resolver: *const resolver::ResolverServices,
         pub restore_company: unsafe extern "C" fn(u8),
-        pub scale_cargo: unsafe extern "C" fn(u32) -> u32,
         pub shared: *const crate::services::Services,
         pub transaction: *const TransactionServices,
     }
@@ -267,49 +267,6 @@ impl Services {
     /// of `native_assert!(s.assertions() => …)`.
     pub(crate) fn assertions(&self) -> bool {
         crate::map_func::World::new(self.shared()).assertions()
-    }
-    /// Reads one catalog setting with a field-sized load at the observation point.
-    fn setting<T: Copy>(
-        &self,
-        field: impl FnOnce(&crate::settings_type::SettingAddresses) -> *const T,
-    ) -> T {
-        // SAFETY: The catalog addresses process-wide settings; one field-sized load.
-        unsafe { field(self.shared().settings()).read() }
-    }
-    /// `_settings_game.economy.type`.
-    pub(crate) fn economy_type(&self) -> EconomyType {
-        EconomyType::from_underlying(self.setting(|s| s.economy_type))
-    }
-    /// `_settings_game.difficulty.industry_density`.
-    pub(crate) fn industry_density(&self) -> crate::settings_type::IndustryDensity {
-        crate::settings_type::IndustryDensity::from_underlying(
-            self.shared().settings().industry_density(),
-        )
-    }
-    /// `_settings_game.game_creation.custom_industry_number`.
-    pub(crate) fn custom_industry_number(&self) -> u16 {
-        self.setting(|s| s.custom_industry_number)
-    }
-    /// `_settings_game.construction.raw_industry_construction`.
-    pub(crate) fn raw_industry_construction(&self) -> u8 {
-        self.shared().settings().raw_industry_construction()
-    }
-    /// `_settings_game.economy.multiple_industry_per_town`.
-    pub(crate) fn multiple_industry_per_town(&self) -> bool {
-        self.setting(|s| s.multiple_industry_per_town)
-    }
-    /// `_settings_game.game_creation.oil_refinery_limit`.
-    pub(crate) fn oil_refinery_limit(&self) -> u8 {
-        self.setting(|s| s.oil_refinery_limit)
-    }
-    /// `_settings_game.game_creation.land_generator == LG_TERRAGENESIS`.
-    pub(crate) fn terragenesis(&self) -> bool {
-        self.shared().settings().land_generator()
-            == crate::genworld::LandscapeGenerator::LG_TERRAGENESIS
-    }
-    /// `_settings_game.construction.industry_platform`.
-    pub(crate) fn industry_platform(&self) -> u8 {
-        self.setting(|s| s.industry_platform)
     }
     /// `ScaleByMapSize`: `Map::ScaleBySize(n)`.
     pub(crate) fn scale_by_map_size(&self, n: u32) -> u32 {
@@ -478,7 +435,7 @@ impl ProducedHistory {
     clippy::cast_possible_truncation,
     reason = "ProduceIndustryGoodsHelper keeps the original's implicit C++ integer conversions"
 )]
-fn produce_industry_goods_helper(i: *mut Industry, s: &Services, scale: bool) {
+fn produce_industry_goods_helper(i: *mut Industry, scale: bool) {
     for n in 0..produced_count(i) {
         let p = produced(i, n);
         // SAFETY: A live, in-bounds slot of a live industry, under the game-state mutex.
@@ -489,7 +446,7 @@ fn produce_industry_goods_helper(i: *mut Industry, s: &Services, scale: bool) {
         }
         let mut amount = unsafe { u16::from((*p).rate) };
         if scale {
-            amount = unsafe { (s.scale_cargo)(u32::from(amount)) } as u16;
+            amount = scale_by_cargo_scale(u32::from(amount), false) as u16;
         }
         // SAFETY: A live, in-bounds slot of a live industry, under the game-state mutex.
         unsafe {
@@ -541,7 +498,6 @@ fn produce_industry_goods(i: *mut Industry, svc: &Services) {
         && unsafe {
             u32::from((*i).counter)
                 % crate::economy_func::scale_by_inverse_cargo_scale(
-                    svc.shared().settings(),
                     INDUSTRY_PRODUCE_TICKS.cast_unsigned(),
                     false,
                 )
@@ -549,7 +505,7 @@ fn produce_industry_goods(i: *mut Industry, svc: &Services) {
         }
     {
         industry_production_callback(i, 1, svc);
-        produce_industry_goods_helper(i, svc, false);
+        produce_industry_goods_helper(i, false);
     }
     // All other production and special effects happen every 256 ticks, and cargo
     // production is just scaled by the cargo scale percentage. This keeps a slow trickle of
@@ -561,7 +517,7 @@ fn produce_industry_goods(i: *mut Industry, svc: &Services) {
     }
     // Handle non-callback cargo production.
     if !callback {
-        produce_industry_goods_helper(i, svc, true);
+        produce_industry_goods_helper(i, true);
     }
     let indbehav = behaviour(spec_of(i));
     // The two special effects share one shape: CBID_INDUSTRY_SPECIAL_EFFECT with parameter
@@ -746,7 +702,7 @@ fn recompute_production_multipliers(i: *mut Industry, svc: &Services) {
         crate::newgrf_callbacks::IndustryCallbackMasks::from_base(unsafe {
             (*indspec).callback_mask
         }),
-        svc.economy_type(),
+        settings_game().economy.r#type.get(),
     ));
     recompute_production_rates(i);
 }
@@ -814,10 +770,10 @@ fn update_industry_statistics(i: *mut Industry) {
 /// `CanCloseLastInstance` must be set (which, by default, it is not) and the count of
 /// industries of this type must one (or lower) in order to be protected against closure.
 /// Returns true if protection is on, false otherwise (except for oil wells).
-fn check_industry_close_down_protection(o: Observation, s: &Services) -> bool {
+fn check_industry_close_down_protection(o: Observation) -> bool {
     // oil wells (or the industries with that flag set) are always allowed to closedown
     if o.behaviour.test(IndustryBehaviour::DontIncrProd)
-        && s.shared().settings().landscape() == LandscapeType::Temperate
+        && settings_game().game_creation.landscape.get() == LandscapeType::Temperate
     {
         return false;
     }
@@ -848,7 +804,8 @@ fn change_industry_production(i: *mut Industry, svc: &Services, monthly: bool) {
     // reinitialize production_rate to match prod_level
     let mut recalculate_multipliers = false;
     // use original economy for industries using production related callbacks
-    let original_economy = uses_original_economy(obs.callbacks, svc.economy_type());
+    let original_economy =
+        uses_original_economy(obs.callbacks, settings_game().economy.r#type.get());
     let mut div = 0u8;
     let mut mul = 0u8;
     let mut increment = 0i8;
@@ -930,7 +887,7 @@ fn change_industry_production(i: *mut Industry, svc: &Services, monthly: bool) {
             }
         }
     } else if monthly == original_economy
-        || (!original_economy && svc.economy_type() == EconomyType::ET_FROZEN)
+        || (!original_economy && settings_game().economy.r#type.get() == EconomyType::ET_FROZEN)
         || obs.life == INDUSTRYLIFE_BLACK_HOLE
     {
         return;
@@ -945,7 +902,7 @@ fn change_industry_production(i: *mut Industry, svc: &Services, monthly: bool) {
     {
         // decrease or increase
         let only_decrease = obs.behaviour.test(IndustryBehaviour::DontIncrProd)
-            && svc.shared().settings().landscape() == LandscapeType::Temperate;
+            && settings_game().game_creation.landscape.get() == LandscapeType::Temperate;
         if original_economy {
             if only_decrease || random_func::chance16(1, 3) {
                 // SAFETY: A live, in-bounds slot of a live industry, under the game-state mutex.
@@ -962,7 +919,7 @@ fn change_industry_production(i: *mut Industry, svc: &Services, monthly: bool) {
                     div = 1;
                 }
             }
-        } else if svc.economy_type() == EconomyType::ET_SMOOTH {
+        } else if settings_game().economy.r#type.get() == EconomyType::ET_SMOOTH {
             closeit = !ctlflags(i).any(
                 IndustryControlFlags::from_element(IndustryControlFlag::NoClosure).with(
                     IndustryControlFlags::from_element(IndustryControlFlag::NoProductionDecrease),
@@ -1130,7 +1087,7 @@ fn change_industry_production(i: *mut Industry, svc: &Services, monthly: bool) {
     }
     // Close if needed and allowed
     if closeit
-        && !check_industry_close_down_protection(obs, svc)
+        && !check_industry_close_down_protection(obs)
         && !ctlflags(i).test(IndustryControlFlag::NoClosure)
     {
         // SAFETY: A live industry under the game-state mutex; no reference spans a call.
@@ -1262,11 +1219,18 @@ fn get_industry_type_data(f: *mut BuildFields, it: IndustryType, s: &Services) -
     reason = "GetIndustryGamePlayProbability keeps the original's implicit C++ integer conversions"
 )]
 fn get_industry_game_play_probability(it: IndustryType, s: &Services) -> (u16, u8) {
-    if s.industry_density() == crate::settings_type::IndustryDensity::ID_FUND_ONLY {
+    if crate::settings_type::IndustryDensity::from_underlying(
+        settings_game().difficulty.industry_density.get(),
+    ) == crate::settings_type::IndustryDensity::ID_FUND_ONLY
+    {
         return (0, 0);
     }
     let ind_spc = get_industry_spec(it);
-    let climate = s.shared().settings().landscape().to_underlying();
+    let climate = settings_game()
+        .game_creation
+        .landscape
+        .get()
+        .to_underlying();
     let (behaviour, enabled, layouts, chance) = unsafe {
         (
             IndustryBehaviours::from_base((*ind_spc).behaviour),
@@ -1351,7 +1315,10 @@ const NEWINDS_PER_MONTH: u32 = 0x38000 / (10 * 12);
 /// `IndustryBuildData::EconomyMonthlyLoop`: monthly update of industry build data.
 fn industry_build_data_economy_monthly_loop(s: &Services) {
     // 'no industries' setting.
-    if s.industry_density() == crate::settings_type::IndustryDensity::ID_FUND_ONLY {
+    if crate::settings_type::IndustryDensity::from_underlying(
+        settings_game().difficulty.industry_density.get(),
+    ) == crate::settings_type::IndustryDensity::ID_FUND_ONLY
+    {
         return;
     }
     let b = build_fields();
@@ -1770,7 +1737,7 @@ fn plant_farm_field(
 ) {
     let world = crate::map_func::World::new(svc.shared());
     if landscape() == LandscapeType::Arctic
-        && world.tile_z(tile) + 2 >= i32::from(crate::snow_line::get_snow_line(svc.shared()))
+        && world.tile_z(tile) + 2 >= i32::from(crate::snow_line::get_snow_line())
     {
         return;
     }
@@ -1864,7 +1831,7 @@ fn plant_random_farm_field(
         x,
         y,
         map.size_y,
-        (unsafe { &*s.environment }.freeform_edges)(),
+        settings_game().construction.freeform_edges.get(),
     );
     if tile != TileIndex::INVALID_TILE {
         plant_farm_field(tile, id, map, s, landscape);
@@ -1875,7 +1842,6 @@ pub(crate) fn tick_map(s: &Services) -> Map {
     Map {
         size_x: world.dimensions.size_x(),
         size_y: world.size_y(),
-        landscape: s.shared().settings().landscape().to_underlying(),
     }
 }
 /// `PlantRandomFarmField`, reading the landscape from the game settings.
@@ -1885,7 +1851,9 @@ pub(crate) fn plant_random_farm_field_with_settings(
     map: Map,
     s: &Services,
 ) {
-    plant_random_farm_field(i, id, map, s, &|| s.shared().settings().landscape());
+    plant_random_farm_field(i, id, map, s, &|| {
+        settings_game().game_creation.landscape.get()
+    });
 }
 /// Perform a circular search around the Lumber Mill in order to find trees to cut.
 #[allow(
@@ -1934,7 +1902,7 @@ fn chop_lumber_mill_trees(i: *mut Industry, id: IndustryID, map: Map, s: &Servic
                 (s.harvest)(tile.base());
             }
             // Add according value to waiting cargo.
-            let amount = unsafe { (s.scale_cargo)(45) };
+            let amount = scale_by_cargo_scale(45, false);
             // SAFETY: A live, in-bounds slot of a live industry, under the game-state mutex.
             unsafe {
                 let p = produced(i, 0);
@@ -2478,7 +2446,6 @@ crate::abi::layouts! {
     "OpenTTDIndustryMap" ["industry"] => Map {
         size_x,
         size_y,
-        landscape,
     };
 }
 

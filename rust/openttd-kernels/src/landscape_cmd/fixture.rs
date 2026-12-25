@@ -11,7 +11,7 @@ use crate::company_type::{CompanyID, Owner};
 use crate::map_func::fixture::TestMap;
 use crate::random_func::testing::GAME;
 use crate::services::{CommandServices, Services};
-use crate::settings_type::SettingAddresses;
+use crate::settings_type::settings_game;
 use crate::test_kit::{FAKE_COMMAND_COSTS, TestCompanies, TestStations, leak};
 use crate::test_tables as tables;
 use crate::tile_type::TileIndex;
@@ -32,8 +32,6 @@ thread_local! {
     static TABLES: Cell<Option<Tables>> = const { Cell::new(None) };
     static CURRENT: Cell<Owner> = const { Cell::new(CompanyID::from_base(0)) };
     static LOCAL: Cell<Owner> = const { Cell::new(CompanyID::from_base(0)) };
-    static FREEFORM: Cell<bool> = const { Cell::new(true) };
-    static MAX_TUNNEL_LENGTH: Cell<u16> = const { Cell::new(u16::MAX) };
     static DIRTY: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
     static REGIONS: RefCell<Option<crate::water_regions::Regions>> =
         const { RefCell::new(None) };
@@ -82,11 +80,9 @@ fn test_map(
     stations: &TestStations,
     configure: impl FnOnce(&mut Services),
 ) -> TestMap {
-    static FINITE: bool = false;
-    static BUILD_ON_SLOPES: bool = true;
     CURRENT.set(CompanyID::from_base(0));
     LOCAL.set(CompanyID::from_base(0));
-    FREEFORM.set(true);
+    settings_game().construction.freeform_edges.set(true);
     REGIONS.set(Some(crate::water_regions::Regions::new(
         1 << log_x,
         1 << log_y,
@@ -101,13 +97,9 @@ fn test_map(
         s.station_pool = stations.slot();
         s.type_availability = type_availability;
         s.water_services = water_services;
-        s.settings = leak(SettingAddresses {
-            build_on_slopes: &raw const BUILD_ON_SLOPES,
-            freeform_edges: FREEFORM.with(Cell::as_ptr).cast_const(),
-            infinite_money: &raw const FINITE,
-            max_tunnel_length: MAX_TUNNEL_LENGTH.with(Cell::as_ptr).cast_const(),
-            ..SettingAddresses::NULL
-        });
+        settings_game().construction.build_on_slopes.set(true);
+        settings_game().construction.max_tunnel_length.set(u16::MAX);
+        settings_game().difficulty.infinite_money.set(false);
         configure(s);
     });
     map.with_movement()
@@ -129,7 +121,6 @@ fn install_tables(
         cost,
         command: commands,
         train: leak(tables::TRAIN_LEAVES),
-        crossing_with_competitor: tables::unreachable0,
     });
     let road = leak(crate::road_cmd::RoadCommandServices {
         rail_commands: rail,
@@ -279,7 +270,6 @@ impl Commands {
         let types = leak(crate::type_availability::Services {
             environment: leak(crate::services::EnvironmentServices {
                 editor: not_in_editor,
-                freeform_edges: not_in_editor,
             }),
             identity: self.companies.identity(&tables::COMPANY_IDENTITY),
             shared: self.shared,
@@ -305,7 +295,7 @@ impl Commands {
     }
     /// `_settings_game.construction.freeform_edges = freeform`.
     pub(crate) fn set_freeform_edges(freeform: bool) {
-        FREEFORM.set(freeform);
+        settings_game().construction.freeform_edges.set(freeform);
     }
     /// The number of `Random` draws since the last call.
     pub(crate) fn draws() -> u32 {

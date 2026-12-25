@@ -105,7 +105,7 @@ extern "C" uint64_t openttd_orders_tick_counter() noexcept
 
 const OpenTTDEnvironmentServices &GetRustEnvironmentServices() noexcept
 {
-	static const OpenTTDEnvironmentServices services{.editor = OpenTTDEditor, .freeform_edges = OpenTTDFreeformEdges};
+	static const OpenTTDEnvironmentServices services{.editor = OpenTTDEditor};
 	return services;
 }
 

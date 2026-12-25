@@ -16,7 +16,6 @@ struct OpenTTDFleetGroupServices;
 struct OpenTTDFleetTransactionServices;
 struct OpenTTDSharedServices;
 struct OpenTTDVehicleMaintenanceServices {
-	const OpenTTDClockServices *clock;
 	const OpenTTDCompanyIdentityServices *company;
 	const OpenTTDFleetGroupServices *group;
 	const OpenTTDSharedServices *shared;

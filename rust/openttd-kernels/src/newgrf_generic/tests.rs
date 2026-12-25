@@ -24,6 +24,7 @@ use crate::newgrf_spritegroup::{
     ResolverObject, ResolverResult, ResultValue, SpriteGroup, native_table,
 };
 use crate::random_func::testing::GAME;
+use crate::settings_type::settings_game;
 use crate::test_kit::leak;
 use crate::tile_type::{TileIndex, TileType, TropicZone};
 use crate::tree_map::{TreeGround, TreeGrowthStage, TreeType};
@@ -245,9 +246,7 @@ fn an_industry_is_named_by_its_substitute() {
 const NO_GROUND: crate::tile_loop::GroundServices = crate::tile_loop::GroundServices {
     road_command: std::ptr::null(),
     water: std::ptr::null(),
-    climate: LandscapeType::Temperate,
     editor: false,
-    rebuild: false,
 };
 /// One visit of [`TILE`] by the tile loop of its type, in the temperate climate, whose loops
 /// make no draw of their own here; `callback` is the batch's `AmbientSoundCallback` flag.
@@ -282,10 +281,13 @@ fn visit(map: &TestMap, callback: bool, tick: u64) {
 /// A map at height 19 whose tiles are desert, in the tropic climate, with ambient sounds on
 /// while `ambient` is.
 fn ambient_map(ambient: &'static Cell<bool>) -> TestMap {
+    settings_game()
+        .game_creation
+        .landscape
+        .set(crate::landscape_type::LandscapeType::from_underlying(2));
+    settings_game().construction.freeform_edges.set(false);
     let settings = leak(crate::settings_type::SettingAddresses {
         ambient: ambient.as_ptr(),
-        landscape: leak(2),
-        freeform_edges: leak(false),
         ..crate::settings_type::SettingAddresses::NULL
     });
     let map = TestMap::new(6, 6)

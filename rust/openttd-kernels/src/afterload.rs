@@ -40,6 +40,7 @@ pub(crate) mod companies;
 pub(crate) mod sequence;
 pub(crate) mod vehicles;
 
+use crate::settings_type::settings_game;
 use std::ffi::CStr;
 
 use crate::airport::AirportTypes;
@@ -118,8 +119,8 @@ use crate::town::policy::update_town_max_pass;
 use crate::town::record::{TOWN_POOL, Town};
 use crate::town::spatial::calc_closest_town_from_tile;
 use crate::town::{
-    self, DefaultName, Leaves as TownLeaves, TOWN_GROWTH_DESERT, TOWN_GROWTH_RATE_NONE,
-    TOWN_GROWTH_WINTER, TownFlag, town_ticks_to_game_ticks,
+    self, DefaultName, TOWN_GROWTH_DESERT, TOWN_GROWTH_RATE_NONE, TOWN_GROWTH_WINTER, TownFlag,
+    town_ticks_to_game_ticks,
 };
 use crate::town_type::{RATING_INITIAL, TownID, TownLayout};
 use crate::track_type::{Track, TrackBits};
@@ -303,11 +304,13 @@ fn update_void_tiles(s: &Services) {
     let map = w.dimensions;
     let max_y = Map::max_y(w.size_y());
     for x in 0..map.size_x() {
-        crate::void_map::make_void(&w, map.tile_xy(x, max_y), || s.settings().freeform_edges());
+        crate::void_map::make_void(&w, map.tile_xy(x, max_y), || {
+            settings_game().construction.freeform_edges.get()
+        });
     }
     for y in 0..w.size_y() {
         crate::void_map::make_void(&w, map.tile_xy(map.max_x(), y), || {
-            s.settings().freeform_edges()
+            settings_game().construction.freeform_edges.get()
         });
     }
 }
@@ -928,10 +931,12 @@ fn canal_water_class(s: &Services) -> Result<(), &'static CStr> {
             if w.is_water(t) {
                 let o = w.owner(t);
                 if o == Owner::OWNER_WATER {
-                    w.make_sea(t, || s.settings().freeform_edges());
+                    w.make_sea(t, || settings_game().construction.freeform_edges.get());
                 } else {
                     let random_bits = random_func::random() as u8;
-                    w.make_canal(t, o, random_bits, || s.settings().freeform_edges());
+                    w.make_canal(t, o, random_bits, || {
+                        settings_game().construction.freeform_edges.get()
+                    });
                 }
             } else if w.is_ship_depot(t) {
                 let o = Owner::from_base(World::byte(w.types.m4(t))); // Original water owner
@@ -1906,7 +1911,7 @@ fn update_exclusive_rights() {
     clippy::cast_possible_truncation,
     reason = "townnametype is the uint16_t part of a StringID"
 )]
-fn town_names(s: &Services) {
+fn town_names() {
     for t in TOWN_POOL.iter() {
         // SAFETY: A live item, to which no reference is held; `copy_from_old_name` reads no town.
         unsafe {
@@ -1914,8 +1919,9 @@ fn town_names(s: &Services) {
                 (*t).townnametype,
             ))));
             if !(*t).name.is_empty() {
-                (*t).townnametype =
-                    (SPECSTR_TOWNNAME_START.base() + u32::from(s.settings().town_name())) as u16;
+                (*t).townnametype = (SPECSTR_TOWNNAME_START.base()
+                    + u32::from(settings_game().game_creation.town_name.get()))
+                    as u16;
             }
         }
     }
@@ -1967,9 +1973,9 @@ fn town_indices(s: &Services) {
 
 /// `SLV_9`: from version 9.0, we update the max passengers of a town (was sometimes negative
 /// before that.
-fn town_max_pass(leaves: &TownLeaves) {
+fn town_max_pass() {
     for t in TOWN_POOL.iter() {
-        update_town_max_pass(leaves, t);
+        update_town_max_pass(t);
     }
 }
 
@@ -2105,9 +2111,9 @@ fn statue_towns(s: &Services) {
 /// version 54. From version 56 this is now saved in the town as cities can be built specifically
 /// in the scenario editor.
 #[expect(unsafe_code, reason = "field access of the live towns")]
-fn larger_towns(s: &Services) {
+fn larger_towns() {
     for t in TOWN_POOL.iter() {
-        let larger_towns = u16::from(s.settings().larger_towns());
+        let larger_towns = u16::from(settings_game().economy.larger_towns.get());
         if larger_towns != 0 && town::index(t).base().is_multiple_of(larger_towns) {
             // SAFETY: A live item, to which no reference is held.
             unsafe { (*t).larger_town = true };
@@ -2140,7 +2146,7 @@ fn town_ratings() {
 fn town_layouts(s: &Services) {
     let map = s.map();
     for t in TOWN_POOL.iter() {
-        let town_layout = s.settings().town_layout();
+        let town_layout = settings_game().economy.town_layout.get();
         let layout = if town_layout == TownLayout::TL_RANDOM {
             // SAFETY: A live item; one field-sized read.
             let xy = unsafe { town::position(t) };
@@ -2238,7 +2244,7 @@ fn convert_subsidy(shared: &Services, s: &mut Subsidy) -> bool {
 
 /// `SLV_165`'s town statements: set the default cargo requirement for town growth.
 #[expect(unsafe_code, reason = "field access of the live towns")]
-fn town_goals(s: &Services) {
+fn town_goals() {
     let set_goal = |t: *mut Town, effect: TownAcceptanceEffect, goal| {
         if find_first_cargo_with_town_acceptance_effect(effect).is_some() {
             // SAFETY: A live item, to which no reference is held.
@@ -2246,7 +2252,7 @@ fn town_goals(s: &Services) {
         }
     };
     for t in TOWN_POOL.iter() {
-        match s.settings().landscape() {
+        match settings_game().game_creation.landscape.get() {
             LandscapeType::Arctic => {
                 set_goal(t, TownAcceptanceEffect::TAE_FOOD, TOWN_GROWTH_WINTER);
             }
@@ -2732,6 +2738,7 @@ fn station_acceptance(s: &Services) {
 mod tests {
     use super::{road_type_bits, semaphore_bit};
     use crate::services::Services;
+    use crate::settings_type::settings_game;
     use crate::tile_type::{TileIndex, TileType};
 
     /// A 2 by 2 map of `(kind, m2, m3, m4, m5)` tiles, asserting, and a shared table over it.
@@ -2815,7 +2822,6 @@ mod tests {
     use crate::object_type::ObjectType;
     use crate::pool::RecordPool;
     use crate::random_func::testing::GAME;
-    use crate::settings_type::SettingAddresses;
     use crate::source_type::SourceID;
     use crate::station_type::StationFacilities;
     use crate::town::record::fixture::TestTowns;
@@ -3279,14 +3285,10 @@ mod tests {
             let towns = TestTowns::new();
             let town = towns.add_at(3, |_| {});
             let landscape = landscape.to_underlying();
-            let settings = SettingAddresses {
-                landscape: &raw const landscape,
-                ..SettingAddresses::NULL
-            };
-            town_goals(&Services {
-                settings: &raw const settings,
-                ..crate::test_tables::SHARED
-            });
+            settings_game().game_creation.landscape.set(
+                crate::landscape_type::LandscapeType::from_underlying(landscape),
+            );
+            town_goals();
             // SAFETY: The test's live town.
             assert_eq!(unsafe { (*town).goal }, [0, 0, 0, 0, water, food]);
             drop(registry);
@@ -3298,7 +3300,7 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "reads the test's live towns")]
     fn town_layouts_follow_the_setting_or_the_old_hash() {
-        let mut map = TestMap::new(8, 8);
+        let map = TestMap::new(8, 8);
         let towns = TestTowns::new();
         // Each town's position and the hash's remainder: 0, 1, 2, 3, 5, and 3 of 0xFFFFFFFF.
         let cases = [
@@ -3316,12 +3318,7 @@ mod tests {
             })
             .collect();
         for setting in [TownLayout::TL_2X2_GRID, TownLayout::TL_RANDOM] {
-            let town_layout = setting.to_underlying();
-            let settings = SettingAddresses {
-                town_layout: &raw const town_layout,
-                ..SettingAddresses::NULL
-            };
-            map = map.with_shared(|s| s.settings = &raw const settings);
+            settings_game().economy.town_layout.set(setting);
             town_layouts(map.shared());
             for (&t, (_, hashed)) in added.iter().zip(cases) {
                 let random = setting == TownLayout::TL_RANDOM;

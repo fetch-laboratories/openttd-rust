@@ -43,6 +43,7 @@ use crate::script_event_types::ScriptEvent;
 use crate::script_object::PackCommand;
 use crate::services::{CommandServices, Cost};
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::strings_type::StringID;
 use crate::strings_type::StringParameterData::Integer;
 use crate::table::strings::{
@@ -121,16 +122,6 @@ impl Services {
     /// The vehicle resolver table, for the cargo storage and engine tables.
     fn newgrf(&self) -> &'static crate::newgrf_vehicle::Services {
         self.vehicles.newgrf()
-    }
-    /// `_settings_game.vehicle.max_train_length`, from the settings catalog.
-    pub(crate) fn max_train_length(&self) -> u8 {
-        self.build()
-            .refit
-            .common
-            .base
-            .shared
-            .settings()
-            .max_train_length()
     }
     /// `IsLocalCompany`, through the command layer's company and finance owners.
     pub(crate) fn is_local_company(&self) -> bool {
@@ -1172,7 +1163,7 @@ fn replace_chain(
             if cost.succeeded() && wagon_removal {
                 native_assert!(
                     u32::from(cached_total_length(new_head))
-                        <= u32::from(w.max_train_length()) * TILE_SIZE
+                        <= u32::from(settings_game().vehicle.max_train_length.get()) * TILE_SIZE
                 );
                 for it in replacements.iter_mut().skip(1) {
                     let Some(wagon) = it.new_veh else {

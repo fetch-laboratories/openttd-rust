@@ -57,6 +57,7 @@
 
 #include "linkgraph/linkgraphschedule.h"
 #include "vehicle_base.h"
+#include "rust/owned_bytes.h"
 #include "rust/settings_table_ffi.h"
 #include "order_func.h"
 #include "train.h"
@@ -74,8 +75,6 @@
 #include "safeguards.h"
 
 ClientSettings _settings_client;
-GameSettings _settings_game;     ///< Game settings of a running game or the scenario editor.
-GameSettings _settings_newgame;  ///< Game settings for new games (updated from the intro screen).
 VehicleDefaultSettings _old_vds; ///< Used for loading default vehicles settings from old savegames.
 std::string _config_file; ///< Configuration file of OpenTTD.
 std::string _private_file; ///< Private configuration file of OpenTTD.
@@ -611,7 +610,12 @@ void StringSettingDesc::MakeValueValid(std::string &str) const
  */
 void StringSettingDesc::Write(const void *object, std::string_view str) const
 {
-	reinterpret_cast<std::string *>(GetVariableAddress(object, this->save))->assign(str);
+	void *ptr = GetVariableAddress(object, this->save);
+	if (this->save.cmd == SL_RUSTSTR) {
+		RustBytesAssign(*reinterpret_cast<RustVector<uint8_t> *>(ptr), str);
+	} else {
+		reinterpret_cast<std::string *>(ptr)->assign(str);
+	}
 }
 
 /**
@@ -619,9 +623,11 @@ void StringSettingDesc::Write(const void *object, std::string_view str) const
  * @param object The object the setting is to be saved in.
  * @return The value of the saved string.
  */
-const std::string &StringSettingDesc::Read(const void *object) const
+std::string_view StringSettingDesc::Read(const void *object) const
 {
-	return *reinterpret_cast<std::string *>(GetVariableAddress(object, this->save));
+	const void *ptr = GetVariableAddress(object, this->save);
+	if (this->save.cmd == SL_RUSTSTR) return RustBytesView(*reinterpret_cast<const RustVector<uint8_t> *>(ptr));
+	return *reinterpret_cast<const std::string *>(ptr);
 }
 
 /**
@@ -786,13 +792,13 @@ void IntSettingDesc::ResetToDefault(void *object) const
 
 std::string StringSettingDesc::FormatValue(const void *object) const
 {
-	const std::string &str = this->Read(object);
+	std::string_view str = this->Read(object);
 	switch (GetVarMemType(this->save.conv)) {
-		case SLE_VAR_STR: return str;
+		case SLE_VAR_STR: return std::string{str};
 
 		case SLE_VAR_STRQ:
 			if (str.empty()) {
-				return str;
+				return {};
 			}
 			return fmt::format("\"{}\"", str);
 
@@ -806,13 +812,13 @@ bool StringSettingDesc::IsSameValue(const IniItem *item, void *object) const
 	 * so those values are always different in the parsed ini item than they should be. */
 	if (GetVarMemType(this->save.conv) == SLE_VAR_STRQ) return false;
 
-	const std::string &str = this->Read(object);
+	std::string_view str = this->Read(object);
 	return item->Value()->compare(str) == 0;
 }
 
 bool StringSettingDesc::IsDefaultValue(void *object) const
 {
-	const std::string &str = this->Read(object);
+	std::string_view str = this->Read(object);
 	return this->def == str;
 }
 
@@ -1795,8 +1801,6 @@ const OpenTTDSettingServices &GetRustSettingServices() noexcept
 		.transactions = &GetRustVehicleTransactionServices(),
 
 		.client_vehicle_defaults = &_settings_client.company.vehicle,
-		.newgame_minutes_per_calendar_year = &_settings_newgame.economy.minutes_per_calendar_year,
-		.newgame_timekeeping_units = &_settings_newgame.economy.timekeeping_units,
 
 		.change_company_setting = [](const SettingDesc *sd, CompanySettings *settings, int32_t value) noexcept { sd->AsIntSetting()->ChangeValue(settings, value); },
 		.change_game_setting = [](const SettingDesc *sd, int32_t value) noexcept { sd->AsIntSetting()->ChangeValue(&GetGameSettings(), value); },

@@ -21,7 +21,6 @@ thread_local! {
     static COMPANY: Cell<u8> = const { Cell::new(0) };
     static VALID: Cell<u32> = const { Cell::new(0) };
     static DIRTY: Cell<u32> = const { Cell::new(0) };
-    static COUNCIL: Cell<u8> = const { Cell::new(0) };
 }
 /// The company pool, companies 0 and 4, counting each read through the shared table.
 extern "C" fn valid() -> *const crate::company_identity::Services {
@@ -58,11 +57,7 @@ fn shared() -> Services {
     services.current_company = company;
     services.map = crate::map_func::fixture::statics();
     // The authority cases' tolerance cell and the default 20-tile authority distance.
-    services.settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
-        town_council_tolerance: COUNCIL.with(Cell::as_ptr),
-        dist_local_authority: Box::leak(Box::new(20_u8)),
-        ..crate::settings_type::SettingAddresses::NULL
-    }));
+    settings_game().economy.dist_local_authority.set(20);
     services
 }
 
@@ -370,7 +365,10 @@ fn authority_case(
     let services = shared();
     let costs = costs();
     COMPANY.set(company);
-    COUNCIL.set(council);
+    settings_game()
+        .difficulty
+        .town_council_tolerance
+        .set(council);
     let _cheats = crate::cheat::TestCheats::magic_bulldozer(cheat);
     let tile = crate::tile_type::TileIndex::from_base(AUTHORITY_TILE);
     // The town of its house, or none of the absent town's road.

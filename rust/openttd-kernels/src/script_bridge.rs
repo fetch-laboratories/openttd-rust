@@ -24,6 +24,7 @@ use crate::script_host::{self, Services};
 use crate::script_object::CommandPlan;
 use crate::script_vehicle::VehicleType;
 use crate::services_assert::not_reached;
+use crate::settings_type::settings_game;
 use crate::tile_type::TileIndex;
 use crate::town_type::TownID;
 use crate::transport_type::TransportType;
@@ -241,7 +242,7 @@ pub(crate) fn get_price(bridge_type: BridgeType, length: i64) -> i64 {
 }
 
 /// `ScriptBridge::GetMaxLength`: get the maximum length of a bridge.
-pub(crate) fn get_max_length(shared: &crate::services::Services, bridge_type: BridgeType) -> i64 {
+pub(crate) fn get_max_length(bridge_type: BridgeType) -> i64 {
     if !is_valid_bridge(bridge_type) {
         return -1;
     }
@@ -249,7 +250,7 @@ pub(crate) fn get_max_length(shared: &crate::services::Services, bridge_type: Br
     i64::from(
         get_bridge_spec(bridge_type)
             .max_length()
-            .min(shared.settings().max_bridge_length()),
+            .min(settings_game().construction.max_bridge_length.get()),
     ) + 2
 }
 
@@ -377,11 +378,8 @@ pub extern "C" fn openttd_rust_script_bridge_price(bridge_type: BridgeType, leng
 /// `ScriptBridge::GetMaxLength`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_bridge_max_length(
-    s: &Services,
-    bridge_type: BridgeType,
-) -> i64 {
-    get_max_length(s.command.shared, bridge_type)
+pub extern "C" fn openttd_rust_script_bridge_max_length(bridge_type: BridgeType) -> i64 {
+    get_max_length(bridge_type)
 }
 
 /// `ScriptBridge::GetMinLength`.

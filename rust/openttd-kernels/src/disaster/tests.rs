@@ -12,6 +12,7 @@ use crate::direction_type::{DiagDirection, Direction};
 use crate::map_func::fixture;
 use crate::random_func::testing::GAME;
 use crate::services::{CommandCost, Services as Shared};
+use crate::settings_type::settings_game;
 use crate::tile_type::{TileIndex, TileType};
 use crate::vehicle::VehicleRef;
 use crate::vehicle_type::VehicleType;
@@ -458,15 +459,12 @@ extern "C" fn company_identity() -> *const crate::company_identity::Services {
 /// The service table of the daily timer over this thread's map, with `disasters` as the
 /// setting and `can_allocate` as the vehicle pool's answer.
 fn daily_services(
-    disasters: &'static Cell<bool>,
+    disasters: bool,
     can_allocate: extern "C" fn(usize) -> bool,
 ) -> &'static Services {
     let mut shared = crate::services::fixture();
     shared.map = fixture::statics();
-    shared.settings = leak(crate::settings_type::SettingAddresses {
-        disasters: disasters.as_ptr().cast_const(),
-        ..crate::settings_type::SettingAddresses::NULL
-    });
+    settings_game().difficulty.disasters.set(disasters);
     leak(Services {
         identity: crate::test_kit::no_companies(),
         shared: leak(shared),
@@ -513,8 +511,8 @@ fn daily_timer_counts_down_then_starts_a_disaster_of_the_year() {
         |year| crate::timer_game_common::set_calendar_year(CalendarYear::from_base(year));
     // The subsidence finds only sea, which it leaves as it is.
     install_map(TileType::MP_WATER, Owner::OWNER_WATER.base());
-    let on = leak(Cell::new(false));
-    let services = daily_services(on, no_room);
+    let on = &settings_game().difficulty.disasters;
+    let services = daily_services(false, no_room);
     GAME.set(511, 511);
     assert_eq!(daily(services, 0), (u16::MAX, 0));
     assert_eq!(daily(services, 2), (1, 0));

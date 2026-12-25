@@ -13,8 +13,9 @@ use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::industry_type::{IndustryID, IndustryType};
 use crate::news_func::testing::{Effect, take};
 use crate::script_event_types::ScriptEvent;
+use crate::settings_type::settings_game;
 use crate::test_kit::leak;
-use crate::test_tables::{const_default0, unreachable0, unreachable1, unreachable2, unreachable3};
+use crate::test_tables::{const_default0, unreachable1, unreachable2, unreachable3};
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::TileArea;
 use crate::window_func::testing as windows;
@@ -140,10 +141,7 @@ fn clear_tile(shared: &crate::services::Services) {
         success: unreachable1,
     };
     let generation = GenerationServices {
-        environment: crate::services::EnvironmentServices {
-            editor: yes,
-            freeform_edges: unreachable0,
-        },
+        environment: crate::services::EnvironmentServices { editor: yes },
         set_progress: unreachable3,
         increase_progress: unreachable2,
     };
@@ -169,10 +167,7 @@ fn clear_tile_industry_closes_before_destroying() {
         s.current_company = const_default0;
         s.mark_dirty = mark_dirty;
         // The tile lies on the map's playable north-eastern edge.
-        s.settings = leak(crate::settings_type::SettingAddresses {
-            freeform_edges: leak(false),
-            ..crate::settings_type::SettingAddresses::NULL
-        });
+        settings_game().construction.freeform_edges.set(false);
         s.sprite_groups = crate::saveload::test_codec::test_sprite_groups;
         s.station_catchment = station_catchment;
         s.station_commands = station_commands;

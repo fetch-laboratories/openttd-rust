@@ -63,7 +63,7 @@ Engine::Engine(VehicleType type, uint16_t local_id) : record(_engine_pool, this-
  */
 bool Engine::IsEnabled() const
 {
-	return openttd_rust_engine_enabled(&EngineServices(), RustEngine(this));
+	return openttd_rust_engine_enabled(RustEngine(this));
 }
 
 /**
@@ -163,7 +163,7 @@ uint Engine::GetDisplayMaxTractiveEffort() const
  */
 TimerGameCalendar::Date Engine::GetLifeLengthInDays() const
 {
-	return TimerGameCalendar::Date{openttd_rust_engine_life_days(&GetRustEngineCapabilitiesServices(), RustEngine(this))};
+	return TimerGameCalendar::Date{openttd_rust_engine_life_days(RustEngine(this))};
 }
 
 /**

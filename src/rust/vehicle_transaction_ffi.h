@@ -23,7 +23,6 @@ struct OpenTTDVehicleTransactionServices {
 	const OpenTTDCommandServices *commands;
 	const OpenTTDCommandCostServices *cost;
 	const OpenTTDFleetGroupServices *groups;
-	uint16_t (*interval_clamp)(int32_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(interval_clamp);
 	size_t max_name;
 };
 struct OpenTTDVehicleSelectionServices {

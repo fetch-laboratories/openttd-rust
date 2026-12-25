@@ -18,6 +18,7 @@
 //! No borrow of the log spans a call to a service: a body reads one record, ends the borrow and
 //! takes the next record by its index.
 
+use crate::settings_type::settings_game;
 use std::collections::BTreeMap;
 
 use crate::bitmath_func::gb;
@@ -502,10 +503,10 @@ fn log_revision(s: &Services) {
 }
 
 /// `_game_mode` and `_settings_game.game_creation.landscape`, as a change records them.
-fn current_mode(s: &Services) -> LoggedChangeMode {
+fn current_mode() -> LoggedChangeMode {
     LoggedChangeMode {
         mode: crate::session::game_mode().to_underlying(),
-        landscape: s.settings().landscape(),
+        landscape: settings_game().game_creation.landscape.get(),
     }
 }
 
@@ -518,7 +519,7 @@ fn log_mode(s: &Services) {
             || at == GamelogActionType::GLAT_CHEAT
     );
 
-    change(s, LoggedChange::Mode(current_mode(s)));
+    change(s, LoggedChange::Mode(current_mode()));
 }
 
 /// `Oldver`: logs loading from savegame without gamelog, a savegame of type `savegame_type`.
@@ -577,7 +578,7 @@ pub(crate) fn test_revision(s: &Services) {
 
 /// `TestMode`: finds last stored game mode or landscape. Any change is logged.
 pub(crate) fn test_mode(s: &Services) {
-    let current = current_mode(s);
+    let current = current_mode();
     let mut mode = None;
 
     for lc in changes() {

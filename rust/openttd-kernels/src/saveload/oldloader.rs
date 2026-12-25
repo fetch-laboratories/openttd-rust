@@ -18,6 +18,7 @@ use super::oldloader_sl::{load_ttd_main, load_tto_main};
 use crate::debug::{Bytes, debug};
 use crate::openttd::{PauseMode, PauseModes};
 use crate::services_assert::not_reached;
+use crate::settings_type::settings_game;
 use crate::stdio::{SEEK_SET, read_file, seek_file, tell_file};
 use crate::strings_type::StringID;
 use crate::table::strings::{
@@ -651,11 +652,10 @@ fn determine_old_savegame_type_and_name(f: *mut c_void) -> (SavegameType, Vec<u8
 fn load_old_save_game(services: &OldLoaderServices, file: *mut c_void, name: &[u8]) -> StringID {
     let mut state = LoadgameState::new(services, file);
     let ls = State(&raw mut state);
-    let shared = ls.shared();
 
     debug!(oldloader, 3, "Trying to load a TTD(Patch) savegame");
 
-    shared.settings().set_freeform_edges(false); // disable so we can convert map array (SetTileType is still used)
+    settings_game().construction.freeform_edges.set(false); // disable so we can convert map array (SetTileType is still used)
 
     /* Open file */
     if file.is_null() {

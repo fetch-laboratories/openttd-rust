@@ -43,6 +43,7 @@ use crate::road_type::{ROADTRAMTYPES, RoadType};
 use crate::script_object::PackCommand;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::slope_func::{complement_slope, get_inclined_slope_direction};
 use crate::slope_type::{Foundation, Slope};
 use crate::table::strings::{
@@ -352,18 +353,6 @@ impl<'a> Ctx<'a> {
     fn company_get_if_valid(&self, c: CompanyID) -> Option<CompanyRef> {
         CompanyRef::get_if_valid(self.company.identity, c)
     }
-    /// `_settings_game.construction.max_bridge_length`.
-    fn max_bridge_length(&self) -> u16 {
-        self.shared.settings().max_bridge_length()
-    }
-    /// `_settings_game.construction.max_tunnel_length`.
-    fn max_tunnel_length(&self) -> u16 {
-        self.shared.settings().max_tunnel_length()
-    }
-    /// `_settings_game.construction.max_bridge_height`.
-    fn max_bridge_height(&self) -> u8 {
-        self.shared.settings().max_bridge_height()
-    }
     /// `DirtyCompanyInfrastructureWindows`.
     fn dirty_company_infrastructure_windows(&self, company: CompanyID) {
         (self.command.infrastructure_dirty)(company.base());
@@ -512,14 +501,13 @@ impl<'a> Ctx<'a> {
     /// bridge. Writes a succeeded (the requested bridge is available) or failed (it cannot be
     /// built) command into `out`.
     fn check_bridge_availability(
-        &self,
         out: Cost<'_>,
         bridge_type: BridgeType,
         bridge_len: u32,
         flags: DoCommandFlags,
     ) {
         if flags.test(DoCommandFlag::QueryCost) {
-            if bridge_len <= u32::from(self.max_bridge_length()) {
+            if bridge_len <= u32::from(settings_game().construction.max_bridge_length.get()) {
                 return out.zero();
             }
             return out.error(STR_ERROR_BRIDGE_TOO_LONG);
@@ -534,7 +522,9 @@ impl<'a> Ctx<'a> {
             return cmd_error(out);
         }
 
-        let max = b.max_length().min(self.max_bridge_length());
+        let max = b
+            .max_length()
+            .min(settings_game().construction.max_bridge_length.get());
 
         if u32::from(b.min_length()) > bridge_len {
             return cmd_error(out);
@@ -704,11 +694,11 @@ impl<'a> Ctx<'a> {
         let mut bridge_len = get_tunnel_bridge_length(self.map(), tile_start, tile_end);
         if transport_type != TransportType::TRANSPORT_WATER {
             /* set and test bridge length, availability */
-            self.check_bridge_availability(ret, bridge_type, bridge_len, flags);
+            Self::check_bridge_availability(ret, bridge_type, bridge_len, flags);
             if ret.failed() {
                 return cost.take(ret);
             }
-        } else if bridge_len > u32::from(self.max_bridge_length()) {
+        } else if bridge_len > u32::from(settings_game().construction.max_bridge_length.get()) {
             return cost.error(STR_ERROR_BRIDGE_TOO_LONG);
         }
         bridge_len = bridge_len.wrapping_add(2); // begin and end tiles/ramps
@@ -861,7 +851,7 @@ impl<'a> Ctx<'a> {
             /* Build a new bridge. */
             w::hit(w::TB_NEW_BRIDGE);
 
-            let allow_on_slopes = self.shared.settings().build_on_slopes()
+            let allow_on_slopes = settings_game().construction.build_on_slopes.get()
                 && transport_type != TransportType::TRANSPORT_WATER;
 
             /* Try and clear the start landscape */
@@ -920,10 +910,9 @@ impl<'a> Ctx<'a> {
                 }
 
                 if z_start
-                    >= self
-                        .world
-                        .tile_z(tile)
-                        .wrapping_add(i32::from(self.max_bridge_height()))
+                    >= self.world.tile_z(tile).wrapping_add(i32::from(
+                        settings_game().construction.max_bridge_height.get(),
+                    ))
                 {
                     /*
                      * Disallow too high bridges.
@@ -1309,7 +1298,7 @@ impl<'a> Ctx<'a> {
         /* if the command fails from here on we want the end tile to be highlighted */
         BUILD_TUNNEL_ENDTILE.store(end_tile.base(), Ordering::Relaxed);
 
-        if tiles > i32::from(self.max_tunnel_length()) {
+        if tiles > i32::from(settings_game().construction.max_tunnel_length.get()) {
             return cost.error(STR_ERROR_TUNNEL_TOO_LONG);
         }
 
@@ -1453,7 +1442,8 @@ impl<'a> Ctx<'a> {
                 /* We can remove unowned road and if the town allows it */
                 if road_owner == Owner::OWNER_TOWN
                     && self.current_company() != Owner::OWNER_TOWN
-                    && !((self.road.extra_dynamite)() || crate::cheat::magic_bulldozer())
+                    && !(settings_game().construction.extra_dynamite.get()
+                        || crate::cheat::magic_bulldozer())
                 {
                     /* Town does not allow */
                     return self.check_tile_ownership(out, tile);
@@ -1912,7 +1902,7 @@ impl<'a> Ctx<'a> {
         mut z_new: i32,
         mut tileh_new: Slope,
     ) {
-        if self.shared.settings().build_on_slopes()
+        if settings_game().construction.build_on_slopes.get()
             && crate::autoslope::autoslope_enabled(self.shared)
             && self.world.is_bridge(tile)
             && self.world.get_tunnel_bridge_transport_type(tile) != TransportType::TRANSPORT_WATER
@@ -2024,7 +2014,7 @@ pub extern "C" fn openttd_rust_bridge_available(
     flags: u16,
 ) {
     let x = Ctx::new(s);
-    x.check_bridge_availability(
+    Ctx::check_bridge_availability(
         x.c(cost),
         bridge_type,
         bridge_len,

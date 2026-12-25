@@ -57,34 +57,25 @@ pub(crate) fn record(kind: GameVehicleType, vehicle_info: VehicleInfo) -> Lifecy
 /// The host table over `record` as engine [`ENGINE`], in the temperate climate, with
 /// [`COMPANY`] the only company; the fixture keeps the map installed.
 fn host(fixture: &Fixture, record: Lifecycle) -> (Services, EngineRef) {
-    host_with(
-        fixture,
-        record,
-        &crate::settings_type::SettingAddresses::NULL,
-        crate::test_tables::VEHICLE.orders,
-    )
+    host_with(fixture, record, crate::test_tables::VEHICLE.orders)
 }
 
-/// [`host`] over the other settings `settings` addresses, with `orders` the vehicle table's
+/// [`host`] with `orders` the vehicle table's
 /// orders getter.
 #[expect(unsafe_code, reason = "the fixture's leaked company identity table")]
 pub(crate) fn host_with(
     fixture: &Fixture,
     record: Lifecycle,
-    settings: &crate::settings_type::SettingAddresses,
     orders: extern "C" fn() -> *const crate::orders::Leaves,
 ) -> (Services, EngineRef) {
     let mut pool = TestEngines::new();
     let e = pool.add(ENGINE, record);
     let pool = leak(pool).slot();
-    let settings = leak(crate::settings_type::SettingAddresses {
-        landscape: leak(LandscapeType::Temperate.to_underlying()),
-        ..*settings
-    });
-    let shared = leak(crate::services::Services {
-        settings,
-        ..*fixture.shared
-    });
+    settings_game()
+        .game_creation
+        .landscape
+        .set(LandscapeType::Temperate);
+    let shared = leak(*fixture.shared);
     let vehicles = leak(crate::vehicle::VehicleServices {
         newgrf: resolver,
         engine_pool: pool,

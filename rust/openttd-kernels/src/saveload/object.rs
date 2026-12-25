@@ -20,6 +20,7 @@ use super::{
     set_struct_list_length, shared, skip_bytes, std_string, version_before, write_byte,
 };
 use crate::bitmath_func::gb;
+use crate::industrytype::NativeVec;
 use crate::services_assert::native_assert;
 use std::ffi::c_void;
 
@@ -46,6 +47,34 @@ pub(super) fn rust_string(
 ) -> Status {
     // SAFETY: As `rust_string_len`.
     unsafe { super::rust_string(services, ptr, conv) }
+}
+
+/// `SlCalcStdStringLen` of a Rust-owned string that a native table names.
+#[expect(unsafe_code, reason = "a field-sized load of the string's length")]
+fn owned_string_len(ptr: *const NativeVec<u8>) -> usize {
+    // SAFETY: An `SL_RUSTSTR` address names a live string that the codec alone reaches.
+    let (_, len) = unsafe { NativeVec::raw_parts(ptr) };
+    len + gamma_length(len) as usize
+}
+
+/// `SlStdString` of a Rust-owned string that a native table names. The text is taken out for the
+/// call and put back whatever its status, so a failed read leaves the string it had resized.
+#[expect(unsafe_code, reason = "takes and stores the string the address names")]
+fn owned_string(
+    services: &OpenTTDSaveLoadServices,
+    ptr: *mut NativeVec<u8>,
+    conv: VarType,
+) -> Status {
+    // A null-variable has no address; its text is skipped.
+    if mem_type(conv) == VarTypes::SLE_VAR_NULL {
+        return rust_string(services, std::ptr::null_mut(), conv);
+    }
+    // SAFETY: As `owned_string_len`; each access ends before the codec's call.
+    let mut text = unsafe { std::mem::take(&mut *ptr) }.into_vec();
+    let status = rust_string(services, &raw mut text, conv);
+    // SAFETY: As above.
+    unsafe { *ptr = NativeVec::from_vec(text) };
+    status
 }
 
 /// `SlCalcObjLength`: calculate the size of an object.
@@ -103,6 +132,9 @@ fn calc_obj_member_length(
                 Member::Native(_) => calc_std_string_len(services, ptr),
                 Member::Rust(_) => rust_string_len(ptr.cast()),
             }
+        }
+        SaveLoadType::SL_RUSTSTR => {
+            owned_string_len(descriptor::variable_address(object, sld).cast())
         }
         SaveLoadType::SL_SAVEBYTE => 1, // a byte is logically of size 1
         // `uint8_t * uint16_t` cannot overflow the `int` it is computed in.
@@ -255,6 +287,7 @@ fn object_member(
         | SaveLoadType::SL_REFLIST
         | SaveLoadType::SL_REFVECTOR
         | SaveLoadType::SL_VECTOR
+        | SaveLoadType::SL_RUSTSTR
         | SaveLoadType::SL_STDSTR => {
             let ptr = descriptor::variable_address(object, sld);
             // No native table has a list or vector member.
@@ -269,6 +302,7 @@ fn object_member(
                 SaveLoadType::SL_VECTOR if rust => containers::vector(services, ptr, conv)?,
                 SaveLoadType::SL_STDSTR if rust => rust_string(services, ptr.cast(), sld.conv())?,
                 SaveLoadType::SL_STDSTR => std_string(services, ptr, sld.conv())?,
+                SaveLoadType::SL_RUSTSTR => owned_string(services, ptr.cast(), sld.conv())?,
                 _ => not_reached(services),
             }
         }
@@ -397,10 +431,12 @@ mod tests {
     use super::super::test_codec::{TestCodec, gamma};
     use super::super::{
         ChunkType, OpenTTDSaveLoadServices, SL_STATUS_CORRUPT, SL_STATUS_NATIVE, SaveLoadAction,
-        SaveLoadVersion, Status, VarTypes, corrupt, iterate_array, set_array_index,
+        SaveLoadType, SaveLoadVersion, Status, VarType, VarTypes, corrupt, iterate_array,
+        set_array_index,
     };
     use super::sl_object;
     use crate::game_state::GameState;
+    use crate::industrytype::NativeVec;
     use std::sync::Mutex;
 
     /// The string the probe chunk saves and loads.
@@ -526,6 +562,85 @@ mod tests {
         );
         assert_eq!(status, Ok(()));
         assert_eq!(string, b"a?b");
+    }
+
+    /// The Rust-owned string that [`OwnedProbe`] saves.
+    static OWNED: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
+
+    /// One field of a Rust-owned string at `string`, as the settings table describes it, or with
+    /// no address the null-variable of its field.
+    fn owned_table(string: Option<*mut NativeVec<u8>>) -> [SaveLoad; 1] {
+        let mut slt = table(string.unwrap_or_default().cast(), VarTypes(0));
+        slt[0].base.cmd = SaveLoadType::SL_RUSTSTR;
+        if string.is_none() {
+            slt[0].base.conv = VarType::from(VarTypes::SLE_FILE_STRING.or(VarTypes::SLE_VAR_NULL));
+            slt[0].base.address_proc = None;
+        }
+        slt
+    }
+
+    /// [`Probe`] of [`OWNED`].
+    struct OwnedProbe;
+    impl RustChunkHandler for OwnedProbe {
+        fn id(&self) -> u32 {
+            PROBE.id()
+        }
+        fn r#type(&self) -> ChunkType {
+            PROBE.r#type()
+        }
+        fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
+            let slt = owned_table(Some(OWNED.get()));
+            sl_table_header(services, &slt)?;
+            set_array_index(0);
+            sl_object(services, std::ptr::null_mut(), &slt)
+        }
+        fn load(&self, _: &OpenTTDSaveLoadServices) -> Status {
+            unreachable!("the test loads the row itself")
+        }
+    }
+
+    /// `SL_RUSTSTR` saves and loads a Rust-owned string as `SL_STDSTR` does a `std::string`: the
+    /// loaded text is made valid, a stream that ends inside it leaves a string of the new length,
+    /// and a null-variable's text is skipped without an address.
+    #[test]
+    #[expect(
+        unsafe_code,
+        reason = "the probe's statics, in a process with one test"
+    )]
+    fn an_owned_string_follows_the_std_string_codec() {
+        static HANDLER: OwnedProbe = OwnedProbe;
+        let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
+        let read = |string: Option<&mut NativeVec<u8>>, bytes: &[u8]| {
+            let slt = owned_table(string.map(std::ptr::from_mut));
+            TestCodec::read_with(
+                &codec.services(),
+                SaveLoadAction::SLA_LOAD,
+                bytes,
+                |services| sl_object(services, std::ptr::null_mut(), &slt),
+            )
+            .status
+        };
+
+        // SAFETY: The process runs one test; no borrow of the probe's string is live.
+        unsafe { *OWNED.get() = NativeVec::from_vec(b"\xC2\xA0.".to_vec()) };
+        let (status, bytes) = codec.save(&HANDLER);
+        assert_eq!(status, Ok(()));
+        let row = [gamma(3), b"\xC2\xA0.".to_vec()].concat();
+        assert_eq!(bytes[bytes.len() - row.len() - 1..bytes.len() - 1], row);
+        // SAFETY: As above.
+        assert_eq!(unsafe { &*OWNED.get() }.as_slice(), b"\xC2\xA0.");
+
+        let mut string = NativeVec::new();
+        assert_eq!(read(Some(&mut string), &row), Ok(()));
+        assert_eq!(string.as_slice(), b"\xC2\xA0.");
+        let invalid = [gamma(4).as_slice(), b"a\x01b\xFF"].concat();
+        assert_eq!(read(Some(&mut string), &invalid), Ok(()));
+        assert_eq!(string.as_slice(), b"a?b");
+        let short = [gamma(5).as_slice(), b"ab"].concat();
+        assert_eq!(read(Some(&mut string), &short), Err(SL_STATUS_CORRUPT));
+        assert_eq!((string.len(), &string[..2]), (5, b"ab".as_slice()));
+
+        assert_eq!(read(None, &row), Ok(()));
     }
 
     /// A length the native `std::string` check refuses returns its throw before the string

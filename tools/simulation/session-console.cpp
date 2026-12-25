@@ -348,7 +348,26 @@ static bool SessionScenario(std::span<std::string_view> args)
 	}
 	SessionCheck("scan-replacement", session_scans == 2);
 	_game_mode = GM_BOOTSTRAP; GameLoop(); SessionObserve("bootstrap"); _game_mode = GM_NORMAL;
-	_settings_newgame = _settings_game;
+	/* A whole copy would share the separators' storage, which each object of the Rust build owns. */
+	_settings_newgame.difficulty = _settings_game.difficulty;
+	_settings_newgame.game_creation = _settings_game.game_creation;
+	_settings_newgame.construction = _settings_game.construction;
+	_settings_newgame.ai = _settings_game.ai;
+	_settings_newgame.script = _settings_game.script;
+	_settings_newgame.pf = _settings_game.pf;
+	_settings_newgame.order = _settings_game.order;
+	_settings_newgame.vehicle = _settings_game.vehicle;
+	_settings_newgame.economy = _settings_game.economy;
+	_settings_newgame.linkgraph = _settings_game.linkgraph;
+	_settings_newgame.station = _settings_game.station;
+	_settings_newgame.locale.currency = _settings_game.locale.currency;
+	_settings_newgame.locale.units_velocity = _settings_game.locale.units_velocity;
+	_settings_newgame.locale.units_velocity_nautical = _settings_game.locale.units_velocity_nautical;
+	_settings_newgame.locale.units_power = _settings_game.locale.units_power;
+	_settings_newgame.locale.units_weight = _settings_game.locale.units_weight;
+	_settings_newgame.locale.units_volume = _settings_game.locale.units_volume;
+	_settings_newgame.locale.units_force = _settings_game.locale.units_force;
+	_settings_newgame.locale.units_height = _settings_game.locale.units_height;
 	_settings_newgame.game_creation.map_x = 6; _settings_newgame.game_creation.map_y = 7;
 	_settings_newgame.game_creation.generation_seed = 12345;
 	_settings_newgame.game_creation.starting_year = TimerGameCalendar::Year{1950};

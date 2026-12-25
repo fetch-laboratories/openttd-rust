@@ -1,8 +1,9 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Remaining town policies over canonical owners and shared native operations.
-use super::{Leaves, Town};
+use super::Town;
 use crate::cargotype::{CargoSpec, CargoSpecRef, TownAcceptanceEffect, TownProductionEffect};
 use crate::company_type::CompanyID;
+use crate::economy_func::scale_by_cargo_scale;
 use crate::error::{WarningLevel, show_error_message};
 use crate::road_type::RoadTramType;
 use crate::strings_func::get_encoded_string;
@@ -19,7 +20,7 @@ use crate::{cargo_registry, services::Services};
 
 /// Update the maximum amount of monthly passengers and mail for a town, based on its
 /// population (`UpdateTownMaxPass`).
-pub(crate) fn update_town_max_pass(leaves: &Leaves, owner: *mut Town) {
+pub(crate) fn update_town_max_pass(owner: *mut Town) {
     for (effect, shift) in [
         (TownProductionEffect::TPE_PASSENGERS, 3),
         (TownProductionEffect::TPE_MAIL, 4),
@@ -28,7 +29,7 @@ pub(crate) fn update_town_max_pass(leaves: &Leaves, owner: *mut Town) {
         let mut i = 0;
         while i < town_production_cargoes.len() {
             let population = unsafe { super::population(owner) };
-            let production = (unsafe { &*leaves.houses }.scale_cargo)(population >> shift);
+            let production = scale_by_cargo_scale(population >> shift, true);
             if production != 0 {
                 let cargo = town_production_cargoes.get(i).index();
                 // GetOrCreateCargoSupplied can relocate the vector; no borrow spans scaling.

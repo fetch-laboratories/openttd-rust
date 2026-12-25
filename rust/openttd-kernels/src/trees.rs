@@ -11,8 +11,7 @@
 //! entries but cannot reset or load the map, so a view lives for its entry. A world-generation
 //! progress update yields the game-state mutex: generation builds a new view after each one. A
 //! generation abort is the one C++ exception: its progress service reports it and the entry
-//! returns. Settings are read through the catalog's process-wide addresses, one field-sized
-//! load at the original's observation point.
+//! returns. Each setting is read at the original's observation point.
 #![allow(
     unsafe_code,
     clippy::many_single_char_names,
@@ -38,6 +37,7 @@ use crate::script_object::PackCommand;
 use crate::services::{CommandCost, CommandServices, Cost, Services};
 use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::TreePlacer;
+use crate::settings_type::settings_game;
 use crate::sound_type::SoundFx;
 use crate::strings_type::StringID;
 use crate::table::strings::{
@@ -94,9 +94,17 @@ pub extern "C" fn openttd_rust_tree_counter() -> *mut u8 {
     trees_tick_ctr_storage()
 }
 
-/// `TileLoop_Trees` settings of one tile-loop batch. `ambient` is the client sound setting;
+/// What C++ lends one tile-loop batch. `ambient` is the client sound setting;
 /// `ambient_callback` is the `NewGRF` feature gate of `AmbientSoundEffect`.
 #[repr(C)]
+#[derive(Clone, Copy)]
+pub struct LoopInputs {
+    pub size_x: u32,
+    pub ambient: bool,
+    pub ambient_callback: bool,
+}
+
+/// The settings of one tile-loop batch, which no handler changes.
 #[derive(Clone, Copy)]
 pub struct LoopSettings {
     pub size_x: u32,
@@ -104,6 +112,20 @@ pub struct LoopSettings {
     pub extra: ExtraTreePlacement,
     pub ambient: bool,
     pub ambient_callback: bool,
+}
+
+impl LoopSettings {
+    /// The batch's settings: [`LoopInputs`] and the game settings, each read once.
+    pub(crate) fn new(inputs: LoopInputs) -> Self {
+        let settings = settings_game();
+        Self {
+            size_x: inputs.size_x,
+            climate: settings.game_creation.landscape.get(),
+            extra: settings.construction.extra_tree_placement.get(),
+            ambient: inputs.ambient,
+            ambient_callback: inputs.ambient_callback,
+        }
+    }
 }
 
 /// Tree services: the native `sinf` and `cosf` that keep grove shapes identical across
@@ -277,7 +299,7 @@ fn get_random_tree_type(w: &World, tile: TileIndex, seed: u32) -> TreeType {
                 .wrapping_add(u32::from(base.to_underlying())) as u8,
         )
     };
-    match w.shared.settings().landscape() {
+    match settings_game().game_creation.landscape.get() {
         LandscapeType::Temperate => tree(TREE_COUNT_TEMPERATE, TreeType::TREE_TEMPERATE),
         LandscapeType::Arctic => tree(TREE_COUNT_SUB_ARCTIC, TreeType::TREE_SUB_ARCTIC),
         LandscapeType::Tropic => {
@@ -466,8 +488,7 @@ fn is_point_in_star_shaped_polygon(x: i32, y: i32, shape: &[Point]) -> bool {
 
 /// `TileAddWrap`, with `construction.freeform_edges` read at the call.
 fn tile_add_wrap(w: &World, tile: TileIndex, x: i32, y: i32) -> TileIndex {
-    // SAFETY: The module's settings contract.
-    let freeform = unsafe { w.shared.settings().freeform_edges.read() };
+    let freeform = settings_game().construction.freeform_edges.get();
     w.dimensions.tile_add_wrap(tile, x, y, w.size_y(), freeform)
 }
 
@@ -564,7 +585,7 @@ fn place_tree_at_same_height(c: &Trees, w: &World, tile: TileIndex, height: i32)
 /// abort.
 pub(crate) fn place_trees_randomly(c: &Trees) -> bool {
     let s = c.s;
-    let max_height = s.settings().map_height_limit();
+    let max_height = settings_game().construction.map_height_limit.get();
 
     let w = World::new(s);
     let mut i = w
@@ -587,7 +608,7 @@ pub(crate) fn place_trees_randomly(c: &Trees) -> bool {
 
             if can_plant_trees_on_tile(&w, tile, true) {
                 place_tree(c, &w, tile, r, false);
-                if s.settings().tree_placer() != TreePlacer::TP_IMPROVED {
+                if settings_game().game_creation.tree_placer.get() != TreePlacer::TP_IMPROVED {
                     break 'attempt;
                 }
 
@@ -598,8 +619,8 @@ pub(crate) fn place_trees_randomly(c: &Trees) -> bool {
                 // The higher we get, the more trees we plant
                 let mut j = w.tile_z(tile) * 2;
                 // Above snowline more trees!
-                if s.settings().landscape() == LandscapeType::Arctic
-                    && ht > i32::from(crate::snow_line::get_snow_line(s))
+                if settings_game().game_creation.landscape.get() == LandscapeType::Arctic
+                    && ht > i32::from(crate::snow_line::get_snow_line())
                 {
                     j *= 3;
                 }
@@ -624,7 +645,7 @@ pub(crate) fn place_trees_randomly(c: &Trees) -> bool {
     }
 
     // place extra trees at rainforest area
-    if s.settings().landscape() == LandscapeType::Tropic {
+    if settings_game().game_creation.landscape.get() == LandscapeType::Tropic {
         let w = World::new(s);
         i = w
             .dimensions
@@ -738,7 +759,7 @@ pub(crate) fn place_tree_group_around_tile(
 /// for a new game. Returns true on world-generation abort.
 pub(crate) fn generate_trees(c: &Trees) -> bool {
     let s = c.s;
-    let tree_placer = || s.settings().tree_placer();
+    let tree_placer = || settings_game().game_creation.tree_placer.get();
 
     if tree_placer() == TreePlacer::TP_NONE {
         return false;
@@ -746,14 +767,14 @@ pub(crate) fn generate_trees(c: &Trees) -> bool {
 
     let mut i: u32 = match tree_placer() {
         TreePlacer::TP_ORIGINAL => {
-            if s.settings().landscape() == LandscapeType::Arctic {
+            if settings_game().game_creation.landscape.get() == LandscapeType::Arctic {
                 15
             } else {
                 6
             }
         }
         TreePlacer::TP_IMPROVED => {
-            if s.settings().landscape() == LandscapeType::Arctic {
+            if settings_game().game_creation.landscape.get() == LandscapeType::Arctic {
                 4
             } else {
                 2
@@ -765,11 +786,11 @@ pub(crate) fn generate_trees(c: &Trees) -> bool {
     let w = World::new(s);
     let scale_by_size = |n: u32| w.dimensions.scale_by_size(w.size_y(), n);
     let mut total = scale_by_size(u32::from(DEFAULT_TREE_STEPS));
-    if s.settings().landscape() == LandscapeType::Tropic {
+    if settings_game().game_creation.landscape.get() == LandscapeType::Tropic {
         total = total.wrapping_add(scale_by_size(u32::from(DEFAULT_RAINFOREST_TREE_STEPS)));
     }
     total = total.wrapping_mul(i);
-    let num_groups = if s.settings().landscape() == LandscapeType::Toyland {
+    let num_groups = if settings_game().game_creation.landscape.get() == LandscapeType::Toyland {
         0
     } else {
         scale_by_size(gb(random_func::random(), 0, 5) + 25)
@@ -812,7 +833,13 @@ fn cmd_plant_tree(
         return;
     }
     // Check the tree type within the current climate
-    let climate = usize::from(s.settings().landscape().to_underlying());
+    let climate = usize::from(
+        settings_game()
+            .game_creation
+            .landscape
+            .get()
+            .to_underlying(),
+    );
     if TreeType::from_underlying(args.tree_to_plant) != TreeType::TREE_INVALID
         && !is_inside_bs(
             usize::from(args.tree_to_plant),
@@ -910,7 +937,7 @@ fn cmd_plant_tree(
                     let zone =
                         || w.asserted(move |m| crate::tile_map::get_tropic_zone(m, current_tile));
                     // Be a bit picky about which trees go where.
-                    if s.settings().landscape() == LandscapeType::Tropic
+                    if settings_game().game_creation.landscape.get() == LandscapeType::Tropic
                         && treetype != TreeType::TREE_INVALID
                         && (
                             // No cacti outside the desert
@@ -969,7 +996,7 @@ fn cmd_plant_tree(
                             let t = crate::town::spatial::closest_town_from_tile(
                                 s,
                                 current_tile,
-                                u32::from(crate::town::authority_distance(s)),
+                                u32::from(crate::town::authority_distance()),
                             );
                             if !t.is_null() {
                                 c.change_town_rating(
@@ -1055,7 +1082,7 @@ pub(crate) fn clear_tile_trees(c: &Trees, tile: TileIndex, flags: DoCommandFlags
         let t = crate::town::spatial::closest_town_from_tile(
             s,
             tile,
-            u32::from(crate::town::authority_distance(s)),
+            u32::from(crate::town::authority_distance()),
         );
         if !t.is_null() {
             c.change_town_rating(
@@ -1121,7 +1148,7 @@ fn tile_loop_trees_desert(c: &Trees, w: &World, tile: TileIndex, settings: LoopS
 /// `TileLoopTreesAlps`.
 #[allow(clippy::cast_sign_loss, reason = "std::min<uint> of a nonnegative int")]
 fn tile_loop_trees_alps(c: &Trees, w: &World, tile: TileIndex, settings: LoopSettings) {
-    let k = w.tile_z(tile) - i32::from(crate::snow_line::get_snow_line(c.s)) + 1;
+    let k = w.tile_z(tile) - i32::from(crate::snow_line::get_snow_line()) + 1;
 
     if k < 0 {
         match w.asserted(move |m| get_tree_ground(m, tile)) {
@@ -1420,9 +1447,7 @@ fn plant_random_tree(c: &Trees, w: &World, rainforest: bool) {
 /// `OnTick_Trees`.
 pub(crate) fn on_tick_trees(c: &Trees) {
     let s = c.s;
-    // SAFETY: The module's settings contract.
-    let extra_tree_placement =
-        || ExtraTreePlacement(unsafe { s.settings().extra_tree_placement.read() });
+    let extra_tree_placement = || settings_game().construction.extra_tree_placement.get();
 
     // Don't spread trees if that's not allowed
     if extra_tree_placement() == ExtraTreePlacement::ETP_NO_SPREAD
@@ -1441,7 +1466,7 @@ pub(crate) fn on_tick_trees(c: &Trees) {
     }
 
     // place a tree at a random rainforest spot
-    if s.settings().landscape() == LandscapeType::Tropic {
+    if settings_game().game_creation.landscape.get() == LandscapeType::Tropic {
         let mut c_ = w.dimensions.scale_by_size(w.size_y(), 1);
         while c_ > 0 {
             plant_random_tree(c, &w, true);
@@ -1562,10 +1587,8 @@ crate::abi::layouts! {
         progress_total,
         sin,
     };
-    "OpenTTDTreeLoopSettings" ["probe"] => LoopSettings {
+    "OpenTTDTreeLoopSettings" ["probe"] => LoopInputs {
         size_x,
-        climate,
-        extra,
         ambient,
         ambient_callback,
     };

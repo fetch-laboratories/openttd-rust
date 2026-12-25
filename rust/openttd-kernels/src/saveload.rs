@@ -207,6 +207,9 @@ impl SaveLoadType {
     const SL_NULL: Self = Self(11);
     /// Save/load a vector of `SL_REF` elements.
     const SL_REFVECTOR: Self = Self(12);
+    /// Save/load the bytes of a Rust-owned string that a native table names, a `NativeVec<u8>`,
+    /// as `SL_STDSTR` saves a `std::string`.
+    const SL_RUSTSTR: Self = Self(13);
 
     /// `SL_STRUCT` or `SL_STRUCTLIST`: an entry with a handler and a sub-table.
     fn is_struct(self) -> bool {

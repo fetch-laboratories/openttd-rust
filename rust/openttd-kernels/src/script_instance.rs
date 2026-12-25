@@ -27,6 +27,7 @@
 //! Rust borrow of a core, a configuration or a registry is live across a leaf, since the
 //! VM and the shells' destructors reenter Rust.
 
+use crate::settings_type::settings_game;
 use std::panic::Location;
 
 use crate::company::FinanceServices;
@@ -454,10 +455,7 @@ pub(crate) fn pause(l: &Services, host: *mut Host) {
     /* Suspend script. */
     (l.decrease_ops)(
         shell(host),
-        l.companies()
-            .shared
-            .settings()
-            .script_max_opcode_till_suspend(),
+        settings_game().script.script_max_opcode_till_suspend.get(),
     );
 
     // SAFETY: `host` is a running instance's live host; a field-sized write.

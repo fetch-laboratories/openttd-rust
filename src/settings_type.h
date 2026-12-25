@@ -10,7 +10,6 @@
 #ifndef SETTINGS_TYPE_H
 #define SETTINGS_TYPE_H
 
-#include "abi-record-settings.h"
 #include "command_type.h"
 #include "timer/timer_game_calendar.h"
 #include "economy_type.h"
@@ -25,6 +24,7 @@
 #include "rail_gui.h"
 #include "signal_type.h"
 #include "timetable.h"
+#include "rust/rust_vector.h"
 
 /* Used to validate sizes of "max" value in settings. */
 const size_t MAX_SLE_UINT8 = UINT8_MAX;
@@ -107,31 +107,19 @@ enum PlaceHouses : uint8_t {
 	PH_ALLOWED_CONSTRUCTED,
 };
 
-/** Settings related to the difficulty of the game */
-struct DifficultySettings {
-	uint8_t competitor_start_time;            ///< Unused value, used to load old savegames.
-	uint8_t competitor_intelligence;          ///< Unused value, used to load old savegames.
+/* The game settings' records, which Rust defines (settings_type.rs). */
+#include "abi-record-linkgraph_settings.h"
+#include "abi-record-settings.h"
+using LinkGraphSettings = OpenTTDLinkGraphJobSettings;
 
-	uint8_t max_no_competitors;               ///< the number of competitors (AIs)
-	uint16_t competitors_interval;             ///< the interval (in minutes) between adding competitors
-	uint8_t number_towns;                     ///< the amount of towns
-	uint8_t industry_density;                 ///< The industry density. @see IndustryDensity
-	uint32_t max_loan;                         ///< the maximum initial loan
-	uint8_t initial_interest;                 ///< amount of interest (to pay over the loan)
-	uint8_t vehicle_costs;                    ///< amount of money spent on vehicle running cost
-	uint8_t competitor_speed;                 ///< the speed at which the AI builds
-	uint8_t vehicle_breakdowns;               ///< likelihood of vehicles breaking down
-	uint8_t subsidy_multiplier;               ///< payment multiplier for subsidized deliveries
-	uint16_t subsidy_duration;                 ///< duration of subsidies
-	uint8_t construction_cost;                ///< how expensive is building
-	uint8_t terrain_type;                     ///< the mountainousness of the landscape
-	uint8_t quantity_sea_lakes;               ///< the amount of seas/lakes
-	bool   economy;                          ///< how volatile is the economy
-	bool   line_reverse_mode;                ///< reversing at stations or not
-	bool   disasters;                        ///< are disasters enabled
-	uint8_t town_council_tolerance;           ///< minimum required town ratings to be allowed to demolish stuff
-	bool   infinite_money;                   ///< whether spending money despite negative balance is allowed
-};
+/** The distribution type that \a settings give a cargo. */
+inline DistributionType GetDistributionType(const LinkGraphSettings &settings, CargoType cargo)
+{
+	if (IsCargoInClass(cargo, CargoClass::Passengers)) return static_cast<DistributionType>(settings.distribution_pax);
+	if (IsCargoInClass(cargo, CargoClass::Mail)) return static_cast<DistributionType>(settings.distribution_mail);
+	if (IsCargoInClass(cargo, CargoClass::Armoured)) return static_cast<DistributionType>(settings.distribution_armoured);
+	return static_cast<DistributionType>(settings.distribution_default);
+}
 
 /** Settings relating to viewport/smallmap scrolling. */
 enum ViewportScrollMode : uint8_t {
@@ -280,21 +268,6 @@ struct MusicSettings {
 	bool shuffle;      ///< Whether to shuffle the music
 };
 
-/** Settings related to currency/unit systems. */
-struct LocaleSettings {
-	uint8_t      currency;                        ///< currency we currently use
-	uint8_t      units_velocity;                  ///< unit system for velocity of trains and road vehicles
-	uint8_t      units_velocity_nautical;         ///< unit system for velocity of ships and aircraft
-	uint8_t      units_power;                     ///< unit system for power
-	uint8_t      units_weight;                    ///< unit system for weight
-	uint8_t      units_volume;                    ///< unit system for volume
-	uint8_t      units_force;                     ///< unit system for force
-	uint8_t      units_height;                    ///< unit system for height
-	std::string digit_group_separator;            ///< thousand separator for non-currencies
-	std::string digit_group_separator_currency;   ///< thousand separator for currencies
-	std::string digit_decimal_separator;          ///< decimal separator
-};
-
 /** Settings related to news */
 struct NewsSettings {
 	uint8_t arrival_player;                                 ///< NewsDisplay of vehicles arriving at new stations of current player
@@ -364,222 +337,6 @@ struct NetworkSettings {
 	bool AdminAuthenticationConfigured() const { return !this->admin_password.empty() || !this->admin_authorized_keys.empty(); }
 };
 
-/** Settings related to the creation of games. */
-struct GameCreationSettings {
-	uint32_t generation_seed;                  ///< noise seed for world generation
-	TimerGameCalendar::Year starting_year;   ///< starting date
-	TimerGameCalendar::Year ending_year;     ///< scoring end date
-	uint8_t  map_x;                            ///< X size of map
-	uint8_t  map_y;                            ///< Y size of map
-	uint8_t land_generator;                   ///< the landscape generator
-	uint8_t oil_refinery_limit;               ///< distance oil refineries allowed from map edge
-	uint8_t snow_line_height;                 ///< the configured snow line height (deduced from "snow_coverage")
-	uint8_t snow_coverage;                    ///< the amount of snow coverage on the map
-	uint8_t desert_coverage;                  ///< the amount of desert coverage on the map
-	uint8_t heightmap_height;                 ///< highest mountain for heightmap (towards what it scales)
-	uint8_t tgen_smoothness;                  ///< how rough is the terrain from 0-3
-	uint8_t tree_placer;                      ///< the tree placer algorithm
-	uint8_t heightmap_rotation;               ///< rotation director for the heightmap
-	uint8_t se_flat_world_height;             ///< land height a flat world gets in SE
-	uint8_t town_name;                        ///< the town name generator used for town names
-	LandscapeType landscape;                        ///< the landscape we're currently in
-	BorderFlags water_borders;                    ///< bitset of the borders that are water
-	BorderFlagPresets water_border_presets;    ///< presets for map border options
-	uint16_t custom_town_number;               ///< manually entered number of towns
-	uint16_t custom_industry_number;           ///< manually entered number of industries
-	uint8_t variety;                          ///< variety level applied to TGP
-	uint8_t custom_terrain_type;              ///< manually entered height for TGP to aim for
-	uint8_t custom_sea_level;                 ///< manually entered percentage of water in the map
-	uint8_t min_river_length;                 ///< the minimum river length
-	uint8_t river_route_random;               ///< the amount of randomicity for the route finding
-	uint8_t amount_of_rivers;                 ///< the amount of rivers
-};
-
-/** Settings related to construction in-game */
-struct ConstructionSettings {
-	uint8_t  map_height_limit;                 ///< the maximum allowed heightlevel
-	bool   build_on_slopes;                  ///< allow building on slopes
-	bool   autoslope;                        ///< allow terraforming under things
-	uint16_t max_bridge_length;                ///< maximum length of bridges
-	uint8_t max_bridge_height;                ///< maximum height of bridges
-	uint16_t max_tunnel_length;                ///< maximum length of tunnels
-	uint8_t train_signal_side;                ///< show signals on left / driving / right side
-	bool   extra_dynamite;                   ///< extra dynamite
-	bool   road_stop_on_town_road;           ///< allow building of drive-through road stops on town owned roads
-	bool   road_stop_on_competitor_road;     ///< allow building of drive-through road stops on roads owned by competitors
-	bool   crossing_with_competitor;         ///< allow building of level crossings with competitor roads or rails
-	uint8_t  raw_industry_construction;        ///< type of (raw) industry construction (none, "normal", prospecting)
-	uint8_t  industry_platform;                ///< the amount of flat land around an industry
-	bool   freeform_edges;                   ///< allow terraforming the tiles at the map edges
-	uint8_t  extra_tree_placement;             ///< (dis)allow building extra trees in-game
-	CommandPauseLevel command_pause_level; ///< level/amount of commands that can't be executed while paused
-
-	OpenTTDConstructionLimits limits;
-};
-
-/** Settings related to the AI. */
-struct AISettings {
-	bool   ai_in_multiplayer;                ///< so we allow AIs in multiplayer
-	bool   ai_disable_veh_train;             ///< disable types for AI
-	bool   ai_disable_veh_roadveh;           ///< disable types for AI
-	bool   ai_disable_veh_aircraft;          ///< disable types for AI
-	bool   ai_disable_veh_ship;              ///< disable types for AI
-};
-
-/** Settings related to scripts. */
-struct ScriptSettings {
-	uint32_t script_max_opcode_till_suspend;   ///< max opcode calls till scripts will suspend
-	uint32_t script_max_memory_megabytes;      ///< limit on memory a single script instance may have allocated
-};
-
-/** Settings related to the yet another pathfinder. */
-struct YAPFSettings {
-	uint32_t max_search_nodes;                 ///< stop path-finding when this number of nodes visited
-	uint32_t maximum_go_to_depot_penalty;      ///< What is the maximum penalty that may be endured for going to a depot
-	uint32_t road_slope_penalty;               ///< penalty for up-hill slope
-	uint32_t road_curve_penalty;               ///< penalty for curves
-	uint32_t road_crossing_penalty;            ///< penalty for level crossing
-	uint32_t road_stop_penalty;                ///< penalty for going through a drive-through road stop
-	uint32_t road_stop_occupied_penalty;       ///< penalty multiplied by the fill percentage of a drive-through road stop
-	uint32_t road_stop_bay_occupied_penalty;   ///< penalty multiplied by the fill percentage of a road bay
-	bool   rail_firstred_twoway_eol;         ///< treat first red two-way signal as dead end
-	uint32_t rail_firstred_penalty;            ///< penalty for first red signal
-	uint32_t rail_firstred_exit_penalty;       ///< penalty for first red exit signal
-	uint32_t rail_lastred_penalty;             ///< penalty for last red signal
-	uint32_t rail_lastred_exit_penalty;        ///< penalty for last red exit signal
-	uint32_t rail_station_penalty;             ///< penalty for non-target station tile
-	uint32_t rail_slope_penalty;               ///< penalty for up-hill slope
-	uint32_t rail_curve45_penalty;             ///< penalty for curve
-	uint32_t rail_curve90_penalty;             ///< penalty for 90-deg curve
-	uint32_t rail_depot_reverse_penalty;       ///< penalty for reversing in the depot
-	uint32_t rail_crossing_penalty;            ///< penalty for level crossing
-	uint32_t rail_look_ahead_max_signals;      ///< max. number of signals taken into consideration in look-ahead load balancer
-	int32_t  rail_look_ahead_signal_p0;        ///< constant in polynomial penalty function
-	int32_t  rail_look_ahead_signal_p1;        ///< constant in polynomial penalty function
-	int32_t  rail_look_ahead_signal_p2;        ///< constant in polynomial penalty function
-	uint32_t rail_pbs_cross_penalty;           ///< penalty for crossing a reserved tile
-	uint32_t rail_pbs_station_penalty;         ///< penalty for crossing a reserved station tile
-	uint32_t rail_pbs_signal_back_penalty;     ///< penalty for passing a pbs signal from the backside
-	uint32_t rail_doubleslip_penalty;          ///< penalty for passing a double slip switch
-
-	uint32_t rail_longer_platform_penalty;           ///< penalty for longer  station platform than train
-	uint32_t rail_longer_platform_per_tile_penalty;  ///< penalty for longer  station platform than train (per tile)
-	uint32_t rail_shorter_platform_penalty;          ///< penalty for shorter station platform than train
-	uint32_t rail_shorter_platform_per_tile_penalty; ///< penalty for shorter station platform than train (per tile)
-	uint32_t ship_curve45_penalty;                   ///< penalty for 45-deg curve for ships
-	uint32_t ship_curve90_penalty;                   ///< penalty for 90-deg curve for ships
-};
-
-/** Settings related to all pathfinders. */
-struct PathfinderSettings {
-	bool   roadveh_queue;                    ///< buggy road vehicle queueing
-	bool   forbid_90_deg;                    ///< forbid trains to make 90 deg turns
-
-	bool   reverse_at_signals;               ///< whether to reverse at signals at all
-	uint8_t wait_oneway_signal;               ///< waitingtime in days before a oneway signal
-	uint8_t wait_twoway_signal;               ///< waitingtime in days before a twoway signal
-
-	bool   reserve_paths;                    ///< always reserve paths regardless of signal type.
-	uint8_t wait_for_pbs_path;                ///< how long to wait for a path reservation.
-	uint8_t path_backoff_interval;            ///< ticks between checks for a free path.
-
-	YAPFSettings yapf;                       ///< pathfinder settings for the yet another pathfinder
-};
-
-/** Settings related to orders. */
-struct OrderSettings {
-	bool   improved_load;                    ///< improved loading algorithm
-	bool   gradual_loading;                  ///< load vehicles gradually
-	bool   selectgoods;                      ///< only send the goods to station if a train has been there
-	bool   no_servicing_if_no_breakdowns;    ///< don't send vehicles to depot when breakdowns are disabled
-	bool   serviceathelipad;                 ///< service helicopters at helipads automatically (no need to send to depot)
-	bool   station_length_loading_penalty;   ///< make trains longer than the station load more slowly
-};
-
-/** Settings related to vehicles. */
-struct VehicleSettings {
-	uint8_t  max_train_length;                 ///< maximum length for trains
-	uint8_t  smoke_amount;                     ///< amount of smoke/sparks locomotives produce
-	uint8_t  train_acceleration_model;         ///< realistic acceleration for trains
-	uint8_t  roadveh_acceleration_model;       ///< realistic acceleration for road vehicles
-	uint8_t  train_slope_steepness;            ///< Steepness of hills for trains when using realistic acceleration
-	uint8_t  roadveh_slope_steepness;          ///< Steepness of hills for road vehicles when using realistic acceleration
-	bool   wagon_speed_limits;               ///< enable wagon speed limits
-	bool   disable_elrails;                  ///< when true, the elrails are disabled
-	UnitID max_trains;                       ///< max trains in game per company
-	UnitID max_roadveh;                      ///< max trucks in game per company
-	UnitID max_aircraft;                     ///< max planes in game per company
-	UnitID max_ships;                        ///< max ships in game per company
-	uint8_t  plane_speed;                      ///< divisor for speed of aircraft
-	uint8_t  freight_trains;                   ///< value to multiply the weight of cargo by
-	bool   dynamic_engines;                  ///< enable dynamic allocation of engine data
-	bool   never_expire_vehicles;            ///< never expire vehicles
-	uint8_t extend_vehicle_life;              ///< extend vehicle life by this many years
-	uint8_t road_side;                        ///< the side of the road vehicles drive on
-	uint8_t  plane_crashes;                    ///< number of plane crashes, 0 = none, 1 = reduced, 2 = normal
-};
-
-/** Settings related to the economy. */
-struct EconomySettings {
-	bool   inflation;                        ///< disable inflation
-	bool   bribe;                            ///< enable bribing the local authority
-	EconomyType type;                        ///< economy type (original/smooth/frozen)
-	uint8_t  feeder_payment_share;             ///< percentage of leg payment to virtually pay in feeder systems
-	uint8_t dist_local_authority;             ///< distance for town local authority, default 20
-	bool   exclusive_rights;                 ///< allow buying exclusive rights
-	bool   fund_buildings;                   ///< allow funding new buildings
-	bool   fund_roads;                       ///< allow funding local road reconstruction
-	bool   give_money;                       ///< allow giving other companies money
-	bool   mod_road_rebuild;                 ///< roadworks remove unnecessary RoadBits
-	bool   multiple_industry_per_town;       ///< allow many industries of the same type per town
-	uint8_t  town_growth_rate;                 ///< town growth rate
-	uint8_t  larger_towns;                     ///< the number of cities to build. These start off larger and grow twice as fast
-	uint8_t  initial_city_size;                ///< multiplier for the initial size of the cities compared to towns
-	TownLayout town_layout;                  ///< select town layout, @see TownLayout
-	TownCargoGenMode town_cargogen_mode;     ///< algorithm for generating cargo from houses, @see TownCargoGenMode
-	bool   allow_town_roads;                 ///< towns are allowed to build roads (always allowed when generating world / in SE)
-	TownFounding found_town;                 ///< town founding.
-	PlaceHouses place_houses;                ///< players are allowed to place town houses.
-	bool   station_noise_level;              ///< build new airports when the town noise level is still within accepted limits
-	uint16_t town_noise_population[4];         ///< population to base decision on noise evaluation (@see town_council_tolerance)
-	bool   allow_town_level_crossings;       ///< towns are allowed to build level crossings
-	bool   infrastructure_maintenance;       ///< enable monthly maintenance fee for owner infrastructure
-	TimekeepingUnits timekeeping_units;      ///< time units to use for the game economy, either calendar or wallclock
-	uint16_t minutes_per_calendar_year;      ///< minutes per calendar year. Special value 0 means that calendar time is frozen.
-	uint16_t town_cargo_scale;               ///< scale cargo production of towns by this percentage.
-	uint16_t industry_cargo_scale;           ///< scale cargo production of industries by this percentage.
-};
-
-struct LinkGraphSettings {
-	uint16_t recalc_time;                     ///< time (in days) for recalculating each link graph component.
-	uint16_t recalc_interval;                 ///< time (in days) between subsequent checks for link graphs to be calculated.
-	DistributionType distribution_pax;      ///< distribution type for passengers
-	DistributionType distribution_mail;     ///< distribution type for mail
-	DistributionType distribution_armoured; ///< distribution type for armoured cargo class
-	DistributionType distribution_default;  ///< distribution type for all other goods
-	uint8_t accuracy;                         ///< accuracy when calculating things on the link graph. low accuracy => low running time
-	uint8_t demand_size;                      ///< influence of supply ("station size") on the demand function
-	uint8_t demand_distance;                  ///< influence of distance between stations on the demand function
-	uint8_t short_path_saturation;            ///< percentage up to which short paths are saturated before saturating most capacious paths
-
-	inline DistributionType GetDistributionType(CargoType cargo) const
-	{
-		if (IsCargoInClass(cargo, CargoClass::Passengers)) return this->distribution_pax;
-		if (IsCargoInClass(cargo, CargoClass::Mail)) return this->distribution_mail;
-		if (IsCargoInClass(cargo, CargoClass::Armoured)) return this->distribution_armoured;
-		return this->distribution_default;
-	}
-};
-
-/** Settings related to stations. */
-struct StationSettings {
-	bool   modified_catchment;               ///< different-size catchment areas
-	bool   serve_neutral_industries;         ///< company stations can serve industries with attached neutral stations
-	bool   distant_join_stations;            ///< allow to join non-adjacent stations
-	bool   never_expire_airports;            ///< never expire airports
-	uint8_t station_spread;                  ///< amount a station may spread
-};
-
 /** Default settings for vehicles. */
 struct VehicleDefaultSettings {
 	bool   servint_ispercent = false; ///< service intervals are in percents
@@ -598,22 +355,6 @@ struct CompanySettings {
 	VehicleDefaultSettings vehicle{}; ///< default settings for vehicles
 };
 
-/** All settings together for the game. */
-struct GameSettings {
-	DifficultySettings   difficulty;         ///< settings related to the difficulty
-	GameCreationSettings game_creation;      ///< settings used during the creation of a game (map)
-	ConstructionSettings construction;       ///< construction of things in-game
-	AISettings           ai;                 ///< what may the AI do?
-	ScriptSettings       script;             ///< settings for scripts
-	PathfinderSettings   pf;                 ///< settings for all pathfinders
-	OrderSettings        order;              ///< settings related to orders
-	VehicleSettings      vehicle;            ///< options for vehicles
-	EconomySettings      economy;            ///< settings to change the economy
-	LinkGraphSettings    linkgraph;          ///< settings for link graph calculations
-	StationSettings      station;            ///< settings related to station management
-	LocaleSettings       locale;             ///< settings related to used currency/unit system in the current game
-};
-
 /** All settings that are only important for the local client. */
 struct ClientSettings {
 	GUISettings          gui;                ///< settings related to the GUI
@@ -627,11 +368,20 @@ struct ClientSettings {
 /** The current settings for this game. */
 extern ClientSettings _settings_client;
 
+/* Rust's storage, which both languages read and write in place. */
+extern "C" {
 /** The current settings for this game. */
 extern GameSettings _settings_game;
 
 /** The settings values that are used for new games and/or modified in config file. */
 extern GameSettings _settings_newgame;
+
+extern uint8_t _old_diff_level; ///< Old difficulty level from old savegames.
+extern uint8_t _old_units; ///< Old units from old savegames.
+
+/** Free the strings of a local GameSettings that a load filled. */
+void openttd_rust_game_settings_free_strings(const GameSettings *);
+}
 
 /** Old vehicle settings, which were game settings before, and are company settings now. (Needed for savegame conversion) */
 extern VehicleDefaultSettings _old_vds;

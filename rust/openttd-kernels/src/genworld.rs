@@ -18,6 +18,7 @@ use crate::game_state::GameState;
 use crate::landscape_generation;
 use crate::openttd::{GameMode, SwitchMode};
 use crate::random_func;
+use crate::settings_type::settings_game;
 use crate::tile_type::{DEF_SNOWLINE_HEIGHT, MAX_MAP_HEIGHT_LIMIT, TileIndex, TileType};
 use std::cell::Cell;
 
@@ -430,7 +431,7 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
             debug!(net, 3, "Generating map, please wait...");
         }
         /* Set the Random() seed to generation_seed so we produce the same map with the same seed */
-        let seed = parent.shared().settings().generation_seed();
+        let seed = settings_game().game_creation.generation_seed.get();
         // SAFETY: `SetSeed` only stores to the randomizer.
         unsafe { random_func::with_random_stream(|random| random.set_seed(seed)) };
         world.set_generating_world_progress(GenWorldProgress::GWP_MAP_INIT, 2)?;
@@ -469,19 +470,19 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
         if !landscape_generated {
             world.set_generating_world_progress(GenWorldProgress::GWP_OBJECT, 1)?;
 
-            let settings = parent.shared().settings();
+            let settings = settings_game();
             /* Make sure the tiles at the north border are void tiles if needed. */
-            if settings.freeform_edges() {
+            if settings.construction.freeform_edges.get() {
                 let view = crate::map_func::World::new(parent.shared());
                 let map = view.dimensions;
                 for x in 0..map.size_x() {
                     crate::void_map::make_void(&view, map.tile_xy(x, 0), || {
-                        settings.freeform_edges()
+                        settings.construction.freeform_edges.get()
                     });
                 }
                 for y in 0..view.size_y() {
                     crate::void_map::make_void(&view, map.tile_xy(0, y), || {
-                        settings.freeform_edges()
+                        settings.construction.freeform_edges.get()
                     });
                 }
             }
@@ -492,7 +493,7 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
                 unsafe {
                     landscape_generation::flat_empty_world(
                         s.landscape,
-                        settings.se_flat_world_height(),
+                        settings.game_creation.se_flat_world_height.get(),
                     );
                 }
             }
@@ -502,7 +503,10 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
             crate::map_func::World::new(parent.shared()).count_land_tiles();
             world.increase_generating_world_progress(GenWorldProgress::GWP_OBJECT)?;
 
-            settings.set_snow_line_height(DEF_SNOWLINE_HEIGHT);
+            settings
+                .game_creation
+                .snow_line_height
+                .set(DEF_SNOWLINE_HEIGHT);
         } else {
             generate_clear_tile(&world)?;
             crate::map_func::World::new(parent.shared()).count_land_tiles();
@@ -519,7 +523,7 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
                             road: call.road,
                             frame: call.frame,
                         },
-                        parent.shared().settings().town_layout(),
+                        settings_game().economy.town_layout.get(),
                         None,
                         &mut result,
                     )
@@ -638,7 +642,7 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
             desync,
             1,
             "new_map: {:08x}",
-            parent.shared().settings().generation_seed()
+            settings_game().game_creation.generation_seed.get()
         );
 
         if crate::debug::level(|l| l.desync) > 0 {
@@ -755,22 +759,23 @@ pub extern "C" fn openttd_rust_world_handle_abort_abi(s: &WorldServices, frame: 
 )]
 fn store_automatic_settings(session: &crate::session::Session<'_>) {
     let shared = session.services().shared();
-    let settings = shared.settings();
+    let settings = settings_game();
     let info = GenWorldInfo::get();
-    if settings.map_height_limit() == 0 {
+    if settings.construction.map_height_limit.get() == 0 {
         let estimated_height = if info.mode.get() == GenWorldMode::GWM_EMPTY
             && crate::session::game_mode() != GameMode::GM_MENU
         {
-            u32::from(settings.se_flat_world_height())
+            u32::from(settings.game_creation.se_flat_world_height.get())
         } else if info.mode.get() == GenWorldMode::GWM_HEIGHTMAP {
-            u32::from(settings.heightmap_height())
-        } else if settings.land_generator() == LandscapeGenerator::LG_TERRAGENESIS {
+            u32::from(settings.game_creation.heightmap_height.get())
+        } else if settings.game_creation.land_generator.get() == LandscapeGenerator::LG_TERRAGENESIS
+        {
             crate::tgp::get_estimation_tgp_map_height(shared)
         } else {
             0
         };
 
-        settings.set_map_height_limit(
+        settings.construction.map_height_limit.set(
             MAP_HEIGHT_LIMIT_AUTO_MINIMUM.max(
                 MAX_MAP_HEIGHT_LIMIT
                     .min(estimated_height.wrapping_add(MAP_HEIGHT_LIMIT_AUTO_CEILING_ROOM)),
@@ -778,8 +783,11 @@ fn store_automatic_settings(session: &crate::session::Session<'_>) {
         );
     }
 
-    if settings.generation_seed() == GENERATE_NEW_SEED {
-        settings.set_generation_seed(random_func::interactive_random());
+    if settings.game_creation.generation_seed.get() == GENERATE_NEW_SEED {
+        settings
+            .game_creation
+            .generation_seed
+            .set(random_func::interactive_random());
     }
 }
 
@@ -1053,6 +1061,7 @@ mod tests {
     use crate::company_type::CompanyID;
     use crate::openttd::{GameMode, SwitchMode};
     use crate::random_func::testing::INTERACTIVE;
+    use crate::settings_type::settings_game;
     use std::cell::Cell;
 
     thread_local! {
@@ -1113,22 +1122,18 @@ mod tests {
             CURRENT.set(3);
             INTERACTIVE.set(0x8765_4321, 0);
             INITIALIZED.set(None);
-            let height_limit: &'static Cell<u8> = Box::leak(Box::new(Cell::new(0)));
-            let seed: &'static Cell<u32> = Box::leak(Box::new(Cell::new(GENERATE_NEW_SEED)));
-            let heightmap_height: &'static u8 = Box::leak(Box::new(estimate));
-            let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
-                map_height_limit: height_limit.as_ptr(),
-                generation_seed: seed.as_ptr(),
-                heightmap_height,
-                ..crate::settings_type::SettingAddresses::NULL
-            }));
+            let game_creation = &settings_game().game_creation;
+            let height_limit = &settings_game().construction.map_height_limit;
+            let seed = &game_creation.generation_seed;
+            height_limit.set(0);
+            seed.set(GENERATE_NEW_SEED);
+            game_creation.heightmap_height.set(estimate);
             let shared: &'static _ = Box::leak(Box::new(crate::services::Services {
                 company_identity: crate::test_kit::no_companies,
                 current_company,
                 local_company,
                 screen_dirty: nothing,
                 set_local_company_id,
-                settings,
                 ..crate::test_tables::SHARED
             }));
             let finance: &'static _ = Box::leak(Box::new(crate::company::FinanceServices {
