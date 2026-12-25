@@ -12,8 +12,8 @@
 //! what a slot holds changes only in the resets, Action 0's property 08 with `0xFF` and
 //! publication, all while GRFs load (`airport_definitions.rs`). A file's specs are Rust boxes
 //! in `GRFFile::airportspec` and `GRFFile::airtspec` until publication moves them into their
-//! slots. The default tables and the dummy spec stay constant C++ records, which Rust clones or
-//! reads. Rust takes a spec's pointer once per entry and reads its fields by field-sized loads;
+//! slots. The default tables are `table/airport_defaults.rs` and `table/airporttiles.rs`. Rust
+//! takes a spec's pointer once per entry and reads its fields by field-sized loads;
 //! no reference into either array survives a reset, a publication or a callback.
 //!
 //! # The resolvers
@@ -31,7 +31,9 @@
 //! static arrays, the dummy constant, or a file's box, which lives while its `GRFFile` does. A scope's record is live for its object's
 //! evaluation, which may reenter a scope function with the same record, so the record is read
 //! through its pointer, field by field, and no Rust reference to it lives across a call.
-use crate::airport::{AirportTypes, INVALID_AIRPORTTILE, NEW_AIRPORTTILE_OFFSET, NUM_AIRPORTTILES};
+use crate::airport::{
+    AirportFTAClass, AirportTypes, INVALID_AIRPORTTILE, NEW_AIRPORTTILE_OFFSET, NUM_AIRPORTTILES,
+};
 use crate::base_station_base::{self, BaseStation, Station};
 use crate::bitmath_func::{has_bit, sb};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
@@ -54,11 +56,13 @@ use crate::newgrf_spritegroup::{
     ScopeData, ScopeResolver, VarSpriteGroupScope,
 };
 use crate::newgrf_storage::PersistentStorageRef;
+use crate::random_func;
 use crate::services_assert::native_assert;
 use crate::station_base::Airport;
 use crate::station_map::StationGfx;
 use crate::station_type::{AirportAnimationTrigger, StationID};
 use crate::strings_type::StringID;
+use crate::table::airport_defaults::DUMMY_AIRPORT_SPEC;
 use crate::table::strings::{
     STR_AIRPORT_CLASS_HELIPORTS, STR_AIRPORT_CLASS_HUB, STR_AIRPORT_CLASS_LARGE,
     STR_AIRPORT_CLASS_SMALL,
@@ -105,8 +109,7 @@ impl TTDPAirportType {
     pub const ATP_TTDP_OILRIG: Self = Self(3);
 }
 
-/// `AirportTileTable`: tile-offset / `AirportTileID` pair. A C++ struct, because the constant
-/// tables build it by aggregate.
+/// `AirportTileTable`: tile-offset / `AirportTileID` pair.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct AirportTileTable {
@@ -116,8 +119,7 @@ pub struct AirportTileTable {
     pub gfx: StationGfx,
 }
 
-/// `HangarTileTable`: a list of all hangar tiles in an airport. A C++ struct, because the
-/// constant tables of `table/airport_movement.h` build it by aggregate.
+/// `HangarTileTable`: a list of all hangar tiles in an airport.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct HangarTileTable {
@@ -161,7 +163,7 @@ impl AirportSpec {
     pub const DEFAULT: Self = Self {
         class_index: AirportClassID::APC_BEGIN,
         index: 0,
-        fsm: ptr::null(),
+        fsm: None,
         layouts: NativeVec::new(),
         depots: NativeSpan::EMPTY,
         size_x: 0,
@@ -234,6 +236,11 @@ impl AirportSpec {
     /// array (`ResetAirports`' traversal, `SetEntitySpec`'s destination).
     pub(crate) fn slot(index: usize) -> *mut Self {
         spec_slot(index)
+    }
+
+    /// `&AirportSpec::dummy`, which nothing changes.
+    pub(crate) fn dummy() -> *const Self {
+        DUMMY.get().cast_const()
     }
 
     /// `AirportSpec::GetWithoutOverride`: retrieve airport spec for the given airport, without
@@ -381,6 +388,8 @@ pub(crate) fn add_badge_to_airport_tile_specs(file: GRFFileRef<'_>, badge: Badge
 /// `AirportSpec::specs`: the specs of the airports.
 static SPECS: GameState<[AirportSpec; AirportTypes::NUM_AIRPORTS.to_underlying() as usize]> =
     GameState::new([AirportSpec::DEFAULT; AirportTypes::NUM_AIRPORTS.to_underlying() as usize]);
+/// `AirportSpec::dummy`: the dummy airport.
+static DUMMY: GameState<AirportSpec> = GameState::new(DUMMY_AIRPORT_SPEC);
 /// `AirportTileSpec::tiles`: the specs of the airport tiles.
 static TILES: GameState<[AirportTileSpec; NUM_AIRPORTTILES as usize]> =
     GameState::new([AirportTileSpec::DEFAULT; NUM_AIRPORTTILES as usize]);
@@ -405,41 +414,28 @@ pub extern "C" fn openttd_rust_airport_tile_specs() -> *mut AirportTileSpec {
     TILES.get().cast()
 }
 
-/// The airport table, which C++ fills.
-#[repr(C)]
-pub struct Services {
-    /// `GetAirport(AT_DUMMY)`: the dummy airport's finite state machine.
-    pub(crate) dummy_fta: *const c_void,
-    /// `&AirportSpec::dummy`.
-    pub(crate) dummy_spec: *const AirportSpec,
-    /// `AirportResolverObject::town_scope` of a C++ object: its scope, or null.
-    existing_town: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
-    /// `AirportFTAClass::layout[index].heading`.
-    pub(crate) fta_heading: extern "C" fn(*const c_void, u32) -> u8,
-    /// `AirportFTAClass::layout[index].position`.
-    pub(crate) fta_position: extern "C" fn(*const c_void, u32) -> u8,
-    /// `AirportResolverObject::town_scope.emplace(*this, t, readonly)` of a C++ object.
-    make_town: unsafe extern "C" fn(*mut c_void, *mut Town, bool) -> *mut c_void,
-    /// The shared table.
-    shared: *const crate::services::Services,
-    /// The vehicle table.
-    pub(crate) vehicles: *const crate::vehicle::VehicleServices,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The airport table, which C++ fills.
+    "OpenTTDAirportResolverServices" ["airport_resolver_services"] => pub struct Services {
+        /// `AirportResolverObject::town_scope` of a C++ object: its scope, or null.
+        pub existing_town: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
+        /// `AirportResolverObject::town_scope.emplace(*this, t, readonly)` of a C++ object.
+        pub make_town: unsafe extern "C" fn(*mut c_void, *mut Town, bool) -> *mut c_void,
+        /// The shared table.
+        pub shared: *const crate::services::Services,
+        /// The vehicle table.
+        pub vehicles: *const crate::vehicle::VehicleServices,
+    }
 }
 static REGISTRY: GameState<*const Services> = GameState::new(ptr::null());
 #[cfg(test)]
 impl Services {
     /// A table whose only reachable entry is `shared`, the shared table.
     pub(crate) const fn with_shared(shared: *const crate::services::Services) -> Self {
-        use crate::test_tables::{unreachable1, unreachable2, unreachable3};
         Self {
-            dummy_fta: ptr::null(),
-            dummy_spec: ptr::null(),
-            existing_town: unreachable1,
-            fta_heading: unreachable2,
-            fta_position: unreachable2,
-            make_town: unreachable3,
             shared,
-            vehicles: ptr::null(),
+            ..Self::TEST_TABLE
         }
     }
 }
@@ -490,12 +486,6 @@ impl Services {
     pub(crate) fn commands(&self) -> &crate::station_cmd::CommandServicesTable {
         // SAFETY: The shared table returns the process-lifetime command table.
         unsafe { &*(self.shared().station_commands)() }
-    }
-    /// The aircraft leaves, which the station command table names.
-    #[expect(unsafe_code, reason = "the process-lifetime aircraft leaves")]
-    pub(crate) fn aircraft(&self) -> &crate::aircraft::Leaves {
-        // SAFETY: The command table points at the process-lifetime aircraft leaves.
-        unsafe { &*self.commands().aircraft }
     }
     /// The engine capabilities, which the vehicle table's resolver table names.
     #[expect(unsafe_code, reason = "the process-lifetime vehicle table")]
@@ -613,7 +603,7 @@ crate::abi::shared_records! {
         /// Index within class of this spec, invalid until inserted into class.
         pub index: u16,
         /// the finite statemachine for the default airports
-        pub fsm: *const c_void => "const AirportFTAClass *",
+        pub fsm: Option<&'static AirportFTAClass> => "const AirportFTAClass *",
         /// List of layouts composing the airport.
         pub layouts: NativeVec<AirportTileLayout> => "RustVector<AirportTileLayout>",
         /// Position of the depots on the airports.
@@ -1613,7 +1603,7 @@ pub(crate) fn trigger_airport_tile_animation(
     tile: TileIndex,
     trigger: AirportAnimationTrigger,
 ) -> bool {
-    do_trigger_airport_tile_animation(st, tile, trigger, runtime().shared().random(), 0)
+    do_trigger_airport_tile_animation(st, tile, trigger, random_func::random(), 0)
 }
 
 /// [`trigger_airport_tile_animation`], for the C++ facade.
@@ -1650,7 +1640,7 @@ pub(crate) fn trigger_airport_animation(
     }
 
     let mut ret = true;
-    let mut random = shared.random();
+    let mut random = random_func::random();
     let world = World::new(shared);
     let index = base_station_base::index(st);
     // The loop's range is read where the original's range-for reads it.
@@ -1676,7 +1666,7 @@ pub(crate) fn trigger_airport_animation(
         }
 
         if do_trigger_airport_tile_animation(st, tile, trigger, random, u32::from(var18_extra)) {
-            sb(&mut random, 0, 16, shared.random());
+            sb(&mut random, 0, 16, random_func::random());
         } else {
             ret = false;
         }
@@ -1760,16 +1750,6 @@ crate::abi::layouts! {
     fn abi_layout;
     "AirportTileTable" ["airport_spec"] => AirportTileTable { ti, gfx };
     "HangarTileTable" ["airport_spec"] => HangarTileTable { ti, dir, hangar_num };
-    "OpenTTDAirportResolverServices" ["probe"] => Services {
-        dummy_fta,
-        dummy_spec,
-        existing_town,
-        fta_heading,
-        fta_position,
-        make_town,
-        shared,
-        vehicles,
-    };
 }
 
 /// `CanVehicleUseStation`, for the C++ facade, by engine.
@@ -2114,105 +2094,6 @@ mod tests {
         unreachable!("a null station passed the native assertion");
     }
 
-    /// Every member of two airport specs, the layouts' and badges' elements included, without
-    /// comparing where their buffers are.
-    fn assert_airport_members(a: &super::AirportSpec, b: &super::AirportSpec, what: &str) {
-        assert_eq!(a.class_index, b.class_index, "{what}");
-        assert_eq!((a.index, a.fsm), (b.index, b.fsm), "{what}");
-        assert_eq!(a.layouts.len(), b.layouts.len(), "{what}");
-        for (x, y) in a.layouts.iter().zip(b.layouts.iter()) {
-            assert_eq!(x.rotation, y.rotation, "{what}");
-            let tiles = |l: &super::AirportTileLayout| -> Vec<(i16, i16, u8)> {
-                l.tiles
-                    .iter()
-                    .map(|t| (t.ti.x, t.ti.y, t.gfx.base()))
-                    .collect()
-            };
-            assert_eq!(tiles(x), tiles(y), "{what}");
-        }
-        assert_eq!(
-            (a.depots.data, a.depots.len),
-            (b.depots.data, b.depots.len),
-            "{what}"
-        );
-        assert_eq!(
-            (a.size_x, a.size_y, a.noise_level, a.catchment),
-            (b.size_x, b.size_y, b.noise_level, b.catchment),
-            "{what}"
-        );
-        assert_eq!(
-            (a.min_year, a.max_year, a.name),
-            (b.min_year, b.max_year, b.name),
-            "{what}"
-        );
-        assert_eq!(
-            (
-                a.ttd_airport_type,
-                a.preview_sprite,
-                a.maintenance_cost,
-                a.enabled
-            ),
-            (
-                b.ttd_airport_type,
-                b.preview_sprite,
-                b.maintenance_cost,
-                b.enabled
-            ),
-            "{what}"
-        );
-        assert_grf_prop(&a.grf_prop, &b.grf_prop, what);
-        assert_eq!(a.badges.as_slice(), b.badges.as_slice(), "{what}");
-    }
-
-    /// Every member of two airport tile specs, the badges' elements included.
-    fn assert_tile_members(a: &AirportTileSpec, b: &AirportTileSpec, what: &str) {
-        assert_eq!(
-            (
-                a.animation.frames,
-                a.animation.status,
-                a.animation.speed,
-                a.animation.triggers
-            ),
-            (
-                b.animation.frames,
-                b.animation.status,
-                b.animation.speed,
-                b.animation.triggers
-            ),
-            "{what}"
-        );
-        assert_eq!(
-            (a.name, a.callback_mask),
-            (b.name, b.callback_mask),
-            "{what}"
-        );
-        assert_eq!(
-            (a.animation_special_flags, a.enabled),
-            (b.animation_special_flags, b.enabled),
-            "{what}"
-        );
-        assert_grf_prop(&a.grf_prop, &b.grf_prop, what);
-        assert_eq!(a.badges.as_slice(), b.badges.as_slice(), "{what}");
-    }
-
-    /// Every member of two `SubstituteGRFFileProps`.
-    fn assert_grf_prop(
-        a: &crate::industrytype::SubstituteProps,
-        b: &crate::industrytype::SubstituteProps,
-        what: &str,
-    ) {
-        assert_eq!(
-            (a.local_id, a.grfid, a.grffile, a.spritegroups),
-            (b.local_id, b.grfid, b.grffile, b.spritegroups),
-            "{what}"
-        );
-        assert_eq!(
-            (a.subst_id, a.override_id),
-            (b.subst_id, b.override_id),
-            "{what}"
-        );
-    }
-
     /// A layout of `rotation` with two tiles from `gfx`.
     fn two_tile_layout(
         rotation: crate::direction_type::Direction,
@@ -2246,52 +2127,17 @@ mod tests {
         )
     }
 
-    /// Default tables of the full `NEW_AIRPORT_OFFSET` and `NEW_AIRPORTTILE_OFFSET` entries, two
-    /// entries of each distinct and populated.
-    fn reset_default_tables() -> (Vec<super::AirportSpec>, Vec<AirportTileSpec>) {
-        use super::AirportSpec;
-        use crate::airport::{AirportTypes, NEW_AIRPORTTILE_OFFSET};
-        use crate::direction_type::Direction;
-        use crate::industrytype::NativeVec;
-        use crate::station_type::AirportAnimationTriggers;
-        let offset = usize::from(AirportTypes::NEW_AIRPORT_OFFSET.to_underlying());
-        let mut origin = vec![AirportSpec::DEFAULT; offset];
-        origin[0] = AirportSpec {
-            layouts: NativeVec::from_vec(vec![
-                two_tile_layout(Direction::DIR_E, 3),
-                two_tile_layout(Direction::DIR_N, 9),
-            ]),
-            size_x: 3,
-            size_y: 4,
-            catchment: 5,
-            noise_level: 6,
-            enabled: true,
-            badges: badge_list(&[7]),
-            ..AirportSpec::DEFAULT
-        };
-        origin[offset - 1] = AirportSpec {
-            layouts: NativeVec::from_vec(vec![two_tile_layout(Direction::DIR_W, 20)]),
-            maintenance_cost: 99,
-            badges: badge_list(&[1, 2]),
-            ..AirportSpec::DEFAULT
-        };
-        let mut origin_tiles = vec![AirportTileSpec::DEFAULT; usize::from(NEW_AIRPORTTILE_OFFSET)];
-        origin_tiles[0].animation.frames = 19;
-        origin_tiles[0].badges = badge_list(&[4]);
-        origin_tiles[0].enabled = true;
-        let last = usize::from(NEW_AIRPORTTILE_OFFSET) - 1;
-        origin_tiles[last].animation.triggers = AirportAnimationTriggers::from_base(3);
-        origin_tiles[last].animation_special_flags = 1;
-        (origin, origin_tiles)
-    }
-
     /// The undefined slots after a reset hold the original's `AirportSpec{}` and
     /// `AirportTileSpec{}`, written out member by member.
     fn assert_undefined_slots(slot: &super::AirportSpec, tile: &AirportTileSpec) {
         // `AirportSpec{}`: every member zero or empty, and `SubstituteGRFFileProps()`, both IDs 0.
         assert_eq!(
-            (slot.class_index.to_underlying(), slot.index, slot.fsm),
-            (0, 0, ptr::null())
+            (
+                slot.class_index.to_underlying(),
+                slot.index,
+                slot.fsm.is_none()
+            ),
+            (0, 0, true)
         );
         assert_eq!(
             (slot.layouts.len(), slot.depots.len, slot.badges.len()),
@@ -2349,12 +2195,12 @@ mod tests {
     /// `std::fill` of the rest with `AirportSpec{}` and `AirportTileSpec{}`, then
     /// `ResetOverride` of each live manager. A slot past each offset that held a defined spec
     /// with a layout and a badge equals the default record member by member (speed 2 and
-    /// `NoAnimation` for the tile); each default slot holds its table entry's members, its
-    /// layouts and their tiles in buffers of its own, as an element copy makes them; and each
-    /// manager's override is gone. The consoles read published and default slots only.
+    /// `NoAnimation` for the tile), and each manager's override is gone. What the default slots
+    /// hold is `table/airport_movement.rs`'s oracle test's. The consoles read published and
+    /// default slots only.
     #[test]
     #[expect(unsafe_code, reason = "the installed slots and the live managers")]
-    fn resets_copy_the_defaults_and_clear_the_rest() {
+    fn resets_clear_the_undefined_slots_and_overrides() {
         use super::AirportSpec;
         use crate::airport::AirportTypes;
         use crate::direction_type::Direction;
@@ -2381,7 +2227,6 @@ mod tests {
         }
         assert_eq!(overrides(), ((5, 0x4142_4344), (9, 0x4142_4344)));
 
-        let (origin, origin_tiles) = reset_default_tables();
         let defined = 20;
         let defined_tile = StationGfx::from_base(100);
         // SAFETY: The fixture's slots, which nothing else reaches in a process with one test.
@@ -2396,15 +2241,8 @@ mod tests {
             (*AirportTileSpec::get(defined_tile)).animation.speed = 0;
         }
 
-        let s = crate::airport_definitions::Services {
-            origin: origin.as_ptr(),
-            origin_tiles: origin_tiles.as_ptr(),
-        };
-        // SAFETY: The table's default tables hold the full offsets of live specs.
-        unsafe {
-            crate::airport_definitions::reset_airports(&raw const s);
-            crate::airport_definitions::reset_airport_tiles(&raw const s);
-        }
+        crate::airport_definitions::reset_airports();
+        crate::airport_definitions::reset_airport_tiles();
 
         // SAFETY: The fixture's slots, which nothing else reaches; no call comes in between.
         let (slot, tile) = unsafe {
@@ -2418,26 +2256,6 @@ mod tests {
             (tile.animation.speed, tile.animation.status),
             (2, AnimationStatus::NoAnimation)
         );
-        for (id, entry) in origin.iter().enumerate() {
-            // SAFETY: As above.
-            let slot = unsafe {
-                &*AirportSpec::get_without_override(u8::try_from(id).expect("an airport"))
-            };
-            assert_airport_members(slot, entry, "default airport slot");
-            if !entry.layouts.is_empty() {
-                assert_ne!(slot.layouts.as_mut_ptr(), entry.layouts.as_mut_ptr());
-                for (x, y) in slot.layouts.iter().zip(entry.layouts.iter()) {
-                    assert_ne!(x.tiles.as_mut_ptr(), y.tiles.as_mut_ptr());
-                }
-            }
-        }
-        for (gfx, entry) in origin_tiles.iter().enumerate() {
-            // SAFETY: As above.
-            let slot = unsafe {
-                &*AirportTileSpec::get(StationGfx::from_base(u8::try_from(gfx).expect("a gfx")))
-            };
-            assert_tile_members(slot, entry, "default tile slot");
-        }
         assert_eq!(overrides(), ((invalid, 0), (super::INVALID_AIRPORTTILE, 0)));
     }
 }

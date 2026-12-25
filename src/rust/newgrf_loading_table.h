@@ -9,7 +9,6 @@ struct OpenTTDHouseDefinitionServices;
 struct OpenTTDStationDefinitionServices;
 struct OpenTTDEngineLoadingServices;
 struct OpenTTDIndustryDefinitionServices;
-struct OpenTTDAirportDefinitionServices;
 struct OpenTTDTypeRegistryServices;
 struct OpenTTDGenericServices;
 struct OpenTTDEngineServices;
@@ -20,7 +19,6 @@ struct alignas(16) TemporarySpriteFile {
 	std::byte storage[1024];
 };
 struct OpenTTDGrfLoadingServices {
-	const OpenTTDAirportDefinitionServices *airports;
 	const OpenTTDClockServices *clocks;
 	const OpenTTDEngineLoadingServices *engine;
 	const OpenTTDEngineServices *engines;

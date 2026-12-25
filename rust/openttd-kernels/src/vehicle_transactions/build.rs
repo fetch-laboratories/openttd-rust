@@ -8,14 +8,15 @@ use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::engine_type::EngineID;
 use crate::engine_type::RailVehicleTypes;
 use crate::network_type::ClientID;
+use crate::random_func;
 use crate::script_object::PackCommand;
-use crate::services::{CommandCost, Cost, RandomServices};
+use crate::services::{CommandCost, Cost};
 use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_ERROR_RAIL_VEHICLE_NOT_AVAILABLE, STR_ERROR_TOO_MANY_VEHICLES_IN_GAME,
 };
 use crate::tile_type::TileIndex;
-use crate::vehicle::VehicleRef;
+use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_type::VehicleType;
 #[repr(C)]
 pub struct Result {
@@ -30,14 +31,20 @@ impl Default for Result {
         }
     }
 }
-#[repr(C)]
-pub struct Services {
-    pub refit: &'static refit::Services,
-    pub mass: &'static mass::Services,
-    pub random: &'static RandomServices,
-    pub construct: &'static construct::Services,
-    pub rail: &'static rail::Services,
-    pub presentation: extern "C" fn(VehicleRef, VehicleType),
+crate::abi::service_table! {
+    fn abi_service_table;
+    "OpenTTDVehicleBuildServices" ["vehicle_build"] => pub struct Services {
+        /// The construction table.
+        pub construct: &'static construct::Services = &crate::test_tables::VEHICLE_CONSTRUCT,
+        /// The vehicle mass table.
+        pub mass: &'static mass::Services = &crate::test_tables::VEHICLE_MASS,
+        /// The depot, company and autoreplace window updates of a built vehicle.
+        pub presentation: extern "C" fn(*mut VehicleRecord, VehicleType),
+        /// The rail construction table.
+        pub rail: &'static rail::Services = &crate::test_tables::RAIL_CONSTRUCTION,
+        /// The refit table.
+        pub refit: &'static refit::Services = &refit::Services::TEST_TABLE,
+    }
 }
 
 /// `CmdBuildVehicle`'s arguments.
@@ -184,7 +191,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
     };
     /* Vehicle construction needs random bits, so we have to save the random
      * seeds to prevent desyncs. */
-    let seeds = unsafe { (s.random.save)() };
+    let seeds = random_func::save_random_seeds();
     // The new vehicle, which an executed build has; the original dereferences it.
     let built = match kind {
         VehicleType::VEH_TRAIN => unsafe {
@@ -300,7 +307,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
                 // The speculative-build result in `temporary` was consumed above.
                 unsafe { rail::normalize_train_veh_in_depot(s, temporary, record()) };
             }
-            (s.presentation)(record(), kind);
+            (s.presentation)(record().0.as_ptr(), kind);
         }
         if subflags.test(DoCommandFlag::Execute) {
             let record = record();
@@ -350,7 +357,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
     /* Only restore if we actually did some refitting */
     if flags != subflags {
         crate::witness::hit(crate::witness::VT_RESTORE);
-        unsafe { (s.random.restore)(seeds) };
+        random_func::restore_random_seeds(&seeds);
     }
     result
 }
@@ -391,9 +398,4 @@ pub unsafe extern "C" fn openttd_rust_vehicle_build(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDVehicleBuildResult" ["probe"] => Result { id, capacity, };
-    "OpenTTDVehicleBuildServices" ["probe"] => Services {
-        refit, mass, random,
-        construct, rail,
-        presentation,
-    };
 }

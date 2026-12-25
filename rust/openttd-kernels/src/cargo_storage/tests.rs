@@ -11,12 +11,8 @@
 
 use super::*;
 use crate::cargopacket::openttd_rust_cargo_packet_new;
+use crate::random_func::testing::GAME;
 use std::cell::{Cell, RefCell};
-#[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
-thread_local! {
-    /// The raw draws `random_range` scales, in order; zero once they run out.
-    static DRAWS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
-}
 /// The production packet pool in a test: it starts empty and is
 /// checked and left empty.
 pub(crate) struct Packets;
@@ -69,15 +65,9 @@ fn flow_fixture<const N: usize>(flows: [(u16, u16); N]) -> GoodsEntry {
     }
     ge
 }
-extern "C" fn draw(_: *mut c_void) -> u32 {
-    DRAWS.with(|draws| {
-        let mut draws = draws.borrow_mut();
-        if draws.is_empty() { 0 } else { draws.remove(0) }
-    })
-}
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
-    static SHARED: crate::services::Services = crate::services::fixture(std::ptr::null_mut(), draw);
+    static SHARED: crate::services::Services = crate::services::fixture();
 }
 fn install_map() {
     crate::map_func::fixture::without_tiles(8, 256 * 256, true);
@@ -684,7 +674,7 @@ mod payment {
             feeder_payment_share: FEEDER_PAYMENT_SHARE.with(Cell::as_ptr),
             ..crate::settings_type::SettingAddresses::NULL
         }));
-        let mut shared = crate::services::fixture(std::ptr::null_mut(), draw);
+        let mut shared = crate::services::fixture();
         shared.settings = settings;
         shared.station_catchment = station_catchment;
         shared.sprite_groups = sprite_groups;
@@ -995,23 +985,20 @@ fn all_forced_unloading_selectors() {
 )]
 fn truncate_fills_the_per_source_map() {
     let _pool = packets();
-    let s = services();
     // SAFETY: `st` is a live station list owned by this test until cleaned at the end.
     unsafe {
         let st = list(false);
         for (count, first, via) in [(1, 10, 100), (5, 11, 200), (3, 10, 300), (2, 11, 400)] {
             append_to(st, station_cargo(count, first, 0), via);
         }
-        // `RandomRange(11)` scales a draw: 0 gives 0, `UINT32_MAX` gives 10.
-        DRAWS.with(|draws| {
-            *draws.borrow_mut() = vec![0, u32::MAX, 0, 0, u32::MAX, u32::MAX];
-        });
+        // The seed's first six draws of `RandomRange(11)` are 0, 10, 0, 0, 10 and 10.
+        GAME.seed(541_757_752);
         let mut map = StationCargoAmountMap::new();
         assert_eq!(
-            StationCargoList::truncate(station(st), &s, 8, Some(&mut map)),
+            StationCargoList::truncate(station(st), 8, Some(&mut map)),
             8
         );
-        DRAWS.with(|draws| assert!(draws.borrow().is_empty()));
+        assert_eq!(GAME.taken(), 6);
         assert_eq!(
             map.into_iter().collect::<Vec<_>>(),
             [(StationID::from_base(10), 1), (StationID::from_base(11), 2)]

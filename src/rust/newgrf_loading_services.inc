@@ -8,7 +8,6 @@
 #include "house_definition_table.h"
 #include "station_definition_table.h"
 #include "industry_definition_ffi.h"
-#include "airport_definition_table.h"
 #include "type_registry_ffi.h"
 #include "newgrf_global_ffi.h"
 #include "generic_ffi.h"
@@ -27,7 +26,6 @@ static_assert(sizeof(std::optional<SpriteFile>) <= sizeof(TemporarySpriteFile) &
 const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 {
 	static const OpenTTDGrfLoadingServices services{
-		.airports = &GetAirportDefinitionServices(),
 		.clocks = &GetRustClockServices(),
 		.engine = &GetRustEngineLoadingServices(),
 		.engines = &EngineServices(),

@@ -302,6 +302,14 @@ impl<T> NativeSpan<T> {
         len: 0,
     };
 
+    /// `std::span<const T>{items}` over a constant table.
+    pub(crate) const fn of(items: &'static [T]) -> Self {
+        Self {
+            data: items.as_ptr(),
+            len: items.len(),
+        }
+    }
+
     /// `std::span<T>{data, len}`, whose elements [`Self::as_mut_ptr`] writes.
     pub(crate) const fn of_mut(data: *mut T, len: usize) -> Self {
         Self { data, len }

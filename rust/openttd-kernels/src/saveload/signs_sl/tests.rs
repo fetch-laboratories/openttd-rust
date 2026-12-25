@@ -14,7 +14,6 @@ use crate::signs_base::fixture::TestSigns;
 use crate::signs_base::{SignRef, iterate_signs};
 use crate::test_kit::leak;
 use std::cell::Cell;
-use std::ffi::c_void;
 
 /// The table header of `_sign_desc`.
 fn header() -> Vec<u8> {
@@ -105,9 +104,6 @@ extern "C" fn command_post() -> &'static crate::command_post::Services {
 /// `SLV_84` the name is the old custom name its string ID names, or empty.
 #[test]
 fn sign_owners_and_names_follow_the_version() {
-    extern "C" fn unused_random(_: *mut c_void) -> u32 {
-        unreachable!()
-    }
     for (version, file_type, owners) in [
         (6, AbstractFileType::FT_SAVEGAME, [16, 16, 16]),
         (6, AbstractFileType::FT_SCENARIO, [18, 18, 18]),
@@ -123,7 +119,7 @@ fn sign_owners_and_names_follow_the_version() {
         with_old_names(|names| names[5] = b"Old".to_vec());
         let shared = crate::services::Services {
             command_post,
-            ..crate::services::fixture(std::ptr::null_mut(), unused_random)
+            ..crate::services::fixture()
         };
         let services = OpenTTDSaveLoadServices {
             shared: &raw const shared,

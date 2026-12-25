@@ -21,6 +21,7 @@ use crate::group_type::GroupID;
 use crate::livery::{LIT_ALL, LIT_COMPANY, Livery, LiveryFlag, LiveryFlags, LiveryScheme};
 use crate::news_func::{AddNewsItemArgs, add_news_item};
 use crate::news_type::{CompanyNewsInformation, NewsFlags, NewsReference, NewsStyle, NewsType};
+use crate::random_func;
 use crate::raw_field::{read_field, write_field};
 use crate::script_event::ScriptTextEvent;
 use crate::script_object::PackCommand;
@@ -41,40 +42,30 @@ use crate::vehicle::VehicleRef;
 use crate::vehicle_base::VehicleRecord;
 use crate::window_type::{WindowClass, WindowNumber};
 
-/// The tables and the native `Company` members the identity bodies use.
-#[repr(C)]
-pub struct Services {
-    /// The engine capabilities table, for engines, cargo classes and the vehicle table.
-    pub capabilities: *const crate::engine_capabilities::Services,
-    /// The command table, for the nested `CMD_RENAME_COMPANY`.
-    pub commands: &'static CommandServices,
-    /// The group table.
-    pub groups: &'static crate::fleet::GroupServices,
-    /// `_random`, the game state's randomizer.
-    pub randomizer: *mut crate::random_func::Randomizer,
-    /// The shared table.
-    pub shared: &'static Shared,
-    /// `CompanyAdminUpdate(c)`.
-    pub admin_update: extern "C" fn(*mut OpenTTDCompany) -> (),
-    /// `BuildOwnerLegend()`.
-    pub build_owner_legend: extern "C" fn() -> (),
-    /// The object table, resolved at the call: its initialiser reaches this table.
-    pub objects: extern "C" fn() -> *const crate::objects::ObjectServices,
-    /// `&_company_pool.descriptor`: the company pool's descriptor, Rust's own record.
-    pub pool: *const *const crate::pool::PoolDescriptor,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The tables and the native `Company` members the identity bodies use.
+    "OpenTTDCompanyIdentityServices" ["company_identity"] => pub struct Services {
+        /// `CompanyAdminUpdate(c)`.
+        pub admin_update: extern "C" fn(*mut OpenTTDCompany),
+        /// `BuildOwnerLegend()`.
+        pub build_owner_legend: extern "C" fn(),
+        /// The engine capabilities table, for engines, cargo classes and the vehicle table.
+        pub capabilities: *const crate::engine_capabilities::Services = &crate::engine_capabilities::TEST_TABLE,
+        /// The command table, for the nested `CMD_RENAME_COMPANY`.
+        pub commands: &'static CommandServices = &crate::test_tables::COMMANDS,
+        /// The group table.
+        pub groups: &'static crate::fleet::GroupServices = &crate::test_tables::FLEET_GROUPS,
+        /// The object table, resolved at the call: its initialiser reaches this table.
+        pub objects: extern "C" fn() -> *const crate::objects::ObjectServices,
+        /// `&_company_pool.descriptor`: the company pool's descriptor, Rust's own record.
+        pub pool: *const *const crate::pool::PoolDescriptor = crate::test_tables::NO_COMPANIES,
+        /// The shared table.
+        pub shared: &'static Shared = &crate::test_tables::SHARED,
+    }
 }
 
 impl Services {
-    /// `draw(_random)`: `draw` reaches the randomizer only through the borrow.
-    #[expect(unsafe_code, reason = "one borrow of the native randomizer")]
-    pub(crate) fn with_randomizer<R>(
-        &self,
-        draw: impl FnOnce(&mut crate::random_func::Randomizer) -> R,
-    ) -> R {
-        // SAFETY: The table names the live randomizer the game-state mutex serializes; the
-        // borrow ends with `draw`.
-        draw(unsafe { &mut *self.randomizer })
-    }
     /// The engine capabilities table.
     #[allow(unsafe_code)] // One borrow of the process-lifetime table.
     pub(crate) fn capabilities(&self) -> &crate::engine_capabilities::Services {
@@ -171,7 +162,7 @@ pub(crate) fn generate_company_colour(s: &Services) -> Colours {
 
     // And randomize it
     for _ in 0..100 {
-        let r = s.shared.random();
+        let r = random_func::random();
         colours.swap(
             crate::bitmath_func::gb(r, 0, 4) as usize,
             crate::bitmath_func::gb(r, 4, 4) as usize,
@@ -275,7 +266,7 @@ pub(crate) fn generate_company_name(s: &Services, c: CompanyRef) {
             let name = get_string(str, [Integer(u64::from(strp))]);
             break 'set_name (str, strp, name);
         }
-        candidate = Some((SPECSTR_ANDCO_NAME, s.shared.random()));
+        candidate = Some((SPECSTR_ANDCO_NAME, random_func::random()));
     };
 
     // set_name:
@@ -317,7 +308,7 @@ pub(crate) fn generate_company_name(s: &Services, c: CompanyRef) {
 pub(crate) fn generate_president_name(s: &Services, c: CompanyRef) {
     // restart:
     'restart: loop {
-        c.set_president_name_2(s.shared.random());
+        c.set_president_name_2(random_func::random());
         c.set_president_name_1(SPECSTR_PRESIDENT_NAME);
 
         // Reserve space for extra unicode character. We need to do this to be able
@@ -1116,18 +1107,3 @@ pub extern "C" fn openttd_rust_engine_livery_scheme(
 #[allow(unsafe_code)] // The tests' fixture records and recording services.
 #[cfg(test)]
 mod tests;
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDCompanyIdentityServices" ["company_economy"] => Services {
-        capabilities,
-        commands,
-        groups,
-        randomizer,
-        shared,
-        admin_update,
-        build_owner_legend,
-        objects,
-        pool,
-    };
-}

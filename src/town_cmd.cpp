@@ -344,7 +344,6 @@ const OpenTTDTownFoundingServices &GetRustTownFoundingServices() noexcept
 		.initial_city_size = OpenTTDInitialCitySize,
 		.initialize_cost = [](CommandCost *cost, int32_t multiplier) noexcept { *cost = CommandCost(EXPENSES_OTHER, _price[PR_BUILD_TOWN]); cost->MultiplyCost(multiplier); },
 		.money_deficit = [](void *frame, const CommandCost *cost) noexcept { static_cast<OpenTTDTownFoundingFrame *>(frame)->extra_money = cost->GetCost(); },
-		.random = &_random,
 		.set_progress = [](void *frame, uint32_t total) noexcept { return RunGenerationProgress(static_cast<OpenTTDTownFoundingFrame *>(frame), [total] { RustSetGeneratingWorldProgress(GWP_TOWN, total); }); },
 		.shared = &GetRustSharedServices(),
 		.update_station_coords = []() noexcept { UpdateAllStationVirtCoords(); },

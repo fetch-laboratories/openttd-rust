@@ -3415,11 +3415,9 @@ pub(crate) fn check_orders(v: VehicleRef, s: &Leaves) {
                         && (v.get_engine(s.base).aircraft_veh_info().subtype()
                             & crate::engine_type::AircraftSubTypeBits::AIR_FAST.to_underlying())
                             != 0
-                        && airports
-                            .aircraft()
-                            .airport_flags(crate::station_base::station_airport_get_fta(
-                                st, airports,
-                            ))
+                        && crate::station_base::station_airport_get_fta(st)
+                            .expect("an airport has a state machine")
+                            .flags
                             .test(crate::airport::AirportFTAClassFlag::ShortStrip)
                         && !crate::cheat::no_jetcrash()
                         && message == StringID::INVALID_STRING_ID
@@ -4198,7 +4196,7 @@ pub(crate) fn cmd_insert_order(
 
                     let airports = crate::newgrf_airport::runtime();
                     if !crate::vehicle_func::can_vehicle_use_station(v, st, airports)
-                        || !crate::station_base::airport_has_hangar(st, airports)
+                        || !crate::station_base::airport_has_hangar(st)
                     {
                         return crate::command_func::cmd_error(cost);
                     }

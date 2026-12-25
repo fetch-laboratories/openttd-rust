@@ -1,0 +1,66 @@
+--- /dev/null
++++ b/capture.in
+@@ -0,0 +1,63 @@
++/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
++/** @file capture.cpp Every original airport's state machine and spec, the dummy airport and every original airport tile. */
++#include "stdafx.h"
++#include "station_base.h"
++#include "newgrf_airporttiles.h"
++#include <cstdio>
++#include "table/strings.h"
++#include "table/airport_movement.h"
++#include "table/airporttile_ids.h"
++#include "airport-original.inc"
++#include "table/airporttiles.h"
++[[noreturn]] void AssertFailedError(std::string_view, const std::source_location) { abort(); }
++static void Machine(size_t id, const AirportFTAClass &fta)
++{
++	printf("machine %zu %u %u %u %u", id, fta.num_helipads, fta.flags.base(), fta.nofelements, fta.delta_z);
++	for (DiagDirection dir = DIAGDIR_BEGIN; dir < DIAGDIR_END; dir++) printf(" %u", fta.entry_points[dir]);
++	/* The number of terminal groups, then the terminals of each. */
++	if (fta.terminals != nullptr) for (uint i = 0; i <= fta.terminals[0]; i++) printf(" %u", fta.terminals[i]);
++	printf("\n");
++	for (uint pos = 0; pos < fta.nofelements; pos++) {
++		const AirportMovingData *amd = fta.MovingData(pos);
++		printf("position %zu %u %d %d %u %u", id, pos, amd->x, amd->y, amd->flags.base(), amd->direction);
++		for (const AirportFTA *node = &fta.layout[pos]; node != nullptr; node = node->next.get()) {
++			printf(" %u %u %llu %u", node->position, node->heading, static_cast<unsigned long long>(node->blocks.base()), node->next_position);
++		}
++		printf("\n");
++	}
++}
++static void Props(const SubstituteGRFFileProps &props, size_t badges)
++{
++	printf(" %u %u %d %u %u %zu", props.local_id, props.grfid, props.grffile != nullptr, props.subst_id, props.override_id, badges);
++}
++static void Spec(size_t id, const AirportSpec &as)
++{
++	printf("spec %zu %u %u %u %u %u %u", id, as.class_index, as.index, as.size_x, as.size_y, as.noise_level, as.catchment);
++	printf(" %d %d %u %u %u %u %d", as.min_year.base(), as.max_year.base(), as.name, as.ttd_airport_type, as.preview_sprite, as.maintenance_cost, as.enabled);
++	Props(as.grf_prop, as.badges.size());
++	printf(" %zu", as.depots.size());
++	for (const HangarTileTable &depot : as.depots) printf(" %d %d %u %u", depot.ti.x, depot.ti.y, depot.dir, depot.hangar_num);
++	printf(" %zu", as.layouts.size());
++	for (const AirportTileLayout &layout : as.layouts) {
++		printf(" %u %zu", layout.rotation, layout.tiles.size());
++		for (const AirportTileTable &tile : layout.tiles) printf(" %d %d %u", tile.ti.x, tile.ti.y, tile.gfx);
++	}
++	printf("\n");
++}
++int main()
++{
++	/* The original airports, then the dummy airport. */
++	for (size_t id = 0; id <= std::size(_origin_airport_specs); id++) {
++		const AirportSpec &as = id < std::size(_origin_airport_specs) ? _origin_airport_specs[id] : AirportSpec::dummy;
++		Machine(id, *as.fsm);
++		Spec(id, as);
++	}
++	for (size_t gfx = 0; gfx < std::size(_origin_airporttile_specs); gfx++) {
++		const AirportTileSpec &ats = _origin_airporttile_specs[gfx];
++		printf("tile %zu %u %u %u %u", gfx, ats.animation.frames, to_underlying(ats.animation.status), ats.animation.speed, ats.animation.triggers.base());
++		printf(" %u %u %u %d", ats.name, ats.callback_mask.base(), ats.animation_special_flags, ats.enabled);
++		Props(ats.grf_prop, ats.badges.size());
++		printf("\n");
++	}
++	return 0;
++}

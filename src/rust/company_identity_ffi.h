@@ -12,19 +12,8 @@ struct OpenTTDCommandServices;
 struct OpenTTDEngineCapabilitiesServices;
 struct OpenTTDObjectServices;
 struct OpenTTDCompanyRecord;
-struct Randomizer;
 struct RustPoolDescriptor;
-struct OpenTTDCompanyIdentityServices {
-	const OpenTTDEngineCapabilitiesServices *capabilities;
-	const OpenTTDCommandServices *commands;
-	const OpenTTDFleetGroupServices *groups;
-	Randomizer *randomizer;
-	const OpenTTDSharedServices *shared;
-	void (OPENTTD_RUST_CALL *admin_update)(const Company *c) noexcept OPENTTD_SERVICE_DEFAULT(admin_update);
-	void (OPENTTD_RUST_CALL *build_owner_legend)() noexcept OPENTTD_SERVICE_DEFAULT(build_owner_legend);
-	const OpenTTDObjectServices * (OPENTTD_RUST_CALL *objects)() noexcept OPENTTD_SERVICE_DEFAULT(objects);
-	const RustPoolDescriptor *const *pool; ///< `&_company_pool.descriptor`.
-};
+#include "abi-table-company_identity.h"
 const OpenTTDCompanyIdentityServices &GetRustCompanyIdentityServices() noexcept;
 extern "C" {
 uint8_t *OPENTTD_RUST_CALL openttd_rust_company_colours();

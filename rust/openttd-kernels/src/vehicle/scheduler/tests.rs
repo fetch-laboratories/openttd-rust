@@ -766,7 +766,7 @@ mod pool {
             set_current_company: crate::test_tables::noop1,
             ..crate::test_tables::FINANCE
         };
-        let mut shared = crate::services::fixture(null_mut(), crate::test_tables::const_default1);
+        let mut shared = crate::services::fixture();
         shared.station_pool = STATION_POOL.get();
         let station = crate::station_service::World {
             shared: &raw const shared,
@@ -1244,7 +1244,7 @@ mod pool {
             static SHARED: &'static crate::services::Services = {
                 crate::map_func::fixture::without_tiles(6, 0, true);
                 let mut shared =
-                    crate::services::fixture(null_mut(), crate::test_tables::const_default1);
+                    crate::services::fixture();
                 shared.map = crate::map_func::fixture::statics();
                 Box::leak(Box::new(shared))
             };

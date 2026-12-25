@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file shared_services_table.h The shared and random service tables C++ fills for Rust; only the C++ that fills or calls them includes this header. */
+/** @file shared_services_table.h The shared service table C++ fills for Rust; only the C++ that fills or calls them includes this header. */
 #ifndef RUST_SHARED_SERVICES_TABLE_H
 #define RUST_SHARED_SERVICES_TABLE_H
 #include "services_ffi.h"
@@ -42,10 +42,9 @@ struct OpenTTDStationCatchmentServices;
 struct OpenTTDRoadCommandServices;
 enum class RoadTileType : uint8_t;
 
-/* Immutable table of world services; context may be null in the game, while test fixtures supply
- * their own world. Map predicates take a TileIndex value and return the original accessor's
+/* Immutable table of world services. Map predicates take a TileIndex value and return the original accessor's
  * underlying type (TileType, TropicZone and Slope are uint8_t, GetTileZ is int). Train reservation
- * services can reenter the Rust train owners. Random debug logging names this wrapper's location.
+ * services can reenter the Rust train owners.
  * mark_dirty is MarkTileDirtyByTile and industry_gfx GetIndustryGfx. */
 enum Foundation : uint8_t;
 enum DiagDirection : uint8_t;
@@ -63,9 +62,6 @@ struct GRFFile;
 struct OpenTTDCommandPostServices;
 struct OpenTTDCompanyIdentityServices;
 struct OpenTTDSharedServices {
-	/* The entry's context and random draw. */
-	void *context;
-	uint32_t (*random)(void *) noexcept OPENTTD_SERVICE_DEFAULT(random);
 	/* Tables of other owners. */
 	const OpenTTDCommandPostServices &(*command_post)() noexcept OPENTTD_SERVICE_DEFAULT(command_post);
 	const OpenTTDCompanyIdentityServices *(*company_identity)() noexcept OPENTTD_SERVICE_DEFAULT(company_identity);
@@ -118,20 +114,13 @@ struct OpenTTDSharedServices {
 	void (*fatal_error)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(fatal_error);
 	void (*not_reached)(const char *, size_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(not_reached);
 };
-/** Shared save/reseed/restore of BOTH original RNG streams. */
-struct OpenTTDRandomSeeds { uint32_t random[2], interactive[2]; };
-struct OpenTTDRandomServices {
-	void (*restore)(OpenTTDRandomSeeds) noexcept OPENTTD_SERVICE_DEFAULT(restore);
-	OpenTTDRandomSeeds (*save)() noexcept OPENTTD_SERVICE_DEFAULT(save);
-	void (*set_seed)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_seed);
-};
 /* Standalone fixtures without a game map: queries return zero. */
 template <typename Result, typename... Args>
 Result OpenTTDFixtureMapService(Args...) noexcept
 {
 	if constexpr (!std::is_void_v<Result>) return Result{};
 }
-inline OpenTTDSharedServices OpenTTDFixtureSharedServices(void *context, uint32_t (*random)(void *) noexcept) noexcept
+inline OpenTTDSharedServices OpenTTDFixtureSharedServices() noexcept
 {
 	/* Zero snow-line height, matching the former support table default; other settings stay null unless populated. */
 	static const uint8_t zero_byte = 0;
@@ -141,8 +130,6 @@ inline OpenTTDSharedServices OpenTTDFixtureSharedServices(void *context, uint32_
 		return catalog;
 	}();
 	return {
-		.context = context,
-		.random = random,
 		.settings = &settings,
 		.snow_line_support = {},
 		.current_company = []() noexcept -> uint8_t { return UINT8_MAX; },

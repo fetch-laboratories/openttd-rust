@@ -27,6 +27,7 @@ use crate::bitmath_func::gb;
 use crate::effectvehicle_func::EffectVehicleType;
 use crate::gfx_type::SpriteID;
 use crate::industry_type::IndustryGfx;
+use crate::random_func;
 use crate::random_func::chance16_i;
 use crate::services::Services;
 use crate::sound_type::{SoundFx, SoundID};
@@ -180,8 +181,8 @@ fn increment_sprite(v: EffectVehicle, last: SpriteID) -> bool {
 }
 
 /// `ChimneySmokeInit`.
-fn chimney_smoke_init(v: EffectVehicle, t: &Tables) {
-    let r = t.shared.random();
+fn chimney_smoke_init(v: EffectVehicle, _: &Tables) {
+    let r = random_func::random();
     v.set_sprite_seq(SPR_CHIMNEY_SMOKE_0 + gb(r, 0, 3));
     v.record.set_progress(gb(r, 16, 3) as u8);
 }
@@ -673,7 +674,7 @@ fn bubble_tick(v: EffectVehicle, t: &Tables) -> bool {
             return true;
         }
         spritenum = if v.animation_substate() != 0 {
-            (gb(t.shared.random(), 0, 2) + 1) as u8
+            (gb(random_func::random(), 0, 2) + 1) as u8
         } else {
             6
         };
@@ -690,7 +691,7 @@ fn bubble_tick(v: EffectVehicle, t: &Tables) -> bool {
     }
 
     if b.y == 4 && b.x == 1 {
-        if v.record.z_pos() > 180 || chance16_i(1, 96, t.shared.random()) {
+        if v.record.z_pos() > 180 || chance16_i(1, 96, random_func::random()) {
             spritenum = 5;
             v.set_spritenum(spritenum);
             if t.shared.settings().ambient() {
@@ -932,9 +933,9 @@ mod tests {
     use super::*;
     use crate::animated_tile_map::AnimatedTileState;
     use crate::map_func::fixture::TestMap;
+    use crate::random_func::testing::GAME;
     use crate::vehicle_base::VehicleRecord;
     use std::cell::{Cell, RefCell};
-    use std::ffi::c_void;
 
     /// What one test's services observed.
     #[derive(Default)]
@@ -943,24 +944,17 @@ mod tests {
         dirty: Vec<u32>,
         /// The sounds `play_sound` played.
         sounds: Vec<u16>,
-        /// The number of random draws.
-        draws: u32,
         /// The number of viewport updates.
         viewports: u32,
     }
     thread_local! {
         static OBSERVED: RefCell<Observed> = RefCell::default();
-        static RANDOM: Cell<u32> = const { Cell::new(0) };
         static AMBIENT: Cell<bool> = const { Cell::new(false) };
     }
     fn observe<R>(f: impl FnOnce(&mut Observed) -> R) -> R {
         OBSERVED.with(|o| f(&mut o.borrow_mut()))
     }
 
-    extern "C" fn random(_: *mut c_void) -> u32 {
-        observe(|o| o.draws += 1);
-        RANDOM.get()
-    }
     extern "C" fn mark_dirty(tile: u32) {
         observe(|o| o.dirty.push(tile));
     }
@@ -996,7 +990,7 @@ mod tests {
     fn tables_over_the_map() -> Tables<'static> {
         let mut settings = crate::settings_type::SettingAddresses::NULL;
         settings.ambient = AMBIENT.with(Cell::as_ptr);
-        let mut shared = crate::services::fixture(std::ptr::null_mut(), random);
+        let mut shared = crate::services::fixture();
         shared.map = crate::map_func::fixture::statics();
         shared.mark_dirty = mark_dirty;
         shared.settings = Box::leak(Box::new(settings));
@@ -1092,21 +1086,17 @@ mod tests {
         AMBIENT.set(false);
         let t = tables(None);
         // `_bubble_float_sw[4]` is `ME(1)`; a zero draw bursts the bubble.
-        RANDOM.set(0);
+        GAME.set(0, 0);
         let v = bubble(10, 20, 180, 1, 3);
         assert!(bubble_tick(v, &t));
-        observe(|o| {
-            assert_eq!(o.draws, 1);
-            assert_eq!(o.sounds, Vec::<u16>::new());
-        });
+        assert_eq!(GAME.taken(), 1);
+        observe(|o| assert_eq!(o.sounds, Vec::<u16>::new()));
         assert_eq!(v.record.spritenum(), 5);
         // `_bubble_absorb[78]` is `ME(2)`.
         let v = bubble(10, 20, 100, 6, 77);
         assert!(bubble_tick(v, &t));
-        observe(|o| {
-            assert_eq!(o.draws, 0);
-            assert_eq!(o.sounds, Vec::<u16>::new());
-        });
+        assert_eq!(GAME.taken(), 0);
+        observe(|o| assert_eq!(o.sounds, Vec::<u16>::new()));
     }
 
     extern "C" fn unused_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
@@ -1202,7 +1192,7 @@ mod tests {
             assert_eq!(created.unwrap().vehicle(), record);
             v
         };
-        RANDOM.set(u32::MAX);
+        GAME.set(u32::MAX, u32::MAX);
         for (r#type, (sprite, progress)) in (0_u8..).zip([
             (3708, 7),
             (3079, 12),
@@ -1236,11 +1226,10 @@ mod tests {
             };
             assert_eq!((v.animation_state(), v.animation_substate()), animation);
             assert_eq!(v.spritenum(), if r#type == 9 { 0 } else { 99 });
-            observe(|o| {
-                assert_eq!((o.draws, o.viewports), (u32::from(r#type == 0), 1));
-            });
+            assert_eq!(GAME.taken(), u32::from(r#type == 0));
+            observe(|o| assert_eq!(o.viewports, 1));
         }
-        RANDOM.set(0x0005_0002);
+        GAME.set(0x0005_0002, 0);
         let v = create(EffectVehicleType::EV_CHIMNEY_SMOKE.to_underlying());
         assert_eq!((v.first_sprite(), v.record.progress()), (3703, 5));
     }
@@ -1375,13 +1364,11 @@ mod tests {
             (180, 65536, 1, true),
             (181, 683, 0, true),
         ] {
-            RANDOM.set(random);
+            GAME.set(random, 0);
             let v = bubble(10, 20, z, 1, 3);
             assert!(v.tick(&t));
-            observe(|o| {
-                assert_eq!(o.draws, draws, "z {z}, random {random}");
-                assert_eq!(o.sounds, if burst { vec![fail] } else { vec![] });
-            });
+            assert_eq!(GAME.taken(), draws, "z {z}, random {random}");
+            observe(|o| assert_eq!(o.sounds, if burst { vec![fail] } else { vec![] }));
             assert_eq!(
                 v.spritenum(),
                 if burst { 5 } else { 1 },

@@ -27,6 +27,7 @@ use crate::order_type::OrderType;
 use crate::pathfinder_func::calc_closest_station_tile;
 use crate::pathfinder_type::{YAPF_TILE_CORNER_LENGTH, YAPF_TILE_LENGTH};
 use crate::rail_type::RailTypes;
+use crate::random_func;
 use crate::services::Services;
 use crate::services_assert::native_assert;
 use crate::ship_control::{Ship, get_effective_water_class, is_ship_destination_tile};
@@ -537,10 +538,10 @@ impl Yapf for CYapfShip<'_> {
 }
 
 /// `GetRandomTrackdir`: returns a random trackdir out of a set of trackdirs.
-fn get_random_trackdir(v: &Vehicle<'_>, mut trackdirs: TrackdirBits) -> Trackdir {
+fn get_random_trackdir(mut trackdirs: TrackdirBits) -> Trackdir {
     crate::witness::hit(crate::witness::SHIP_YAPF_RANDOM_DRAWS);
     // RandomRange consumes one complete shared word, including for a zero maximum.
-    let strip_amount = v.s.random_range(trackdirs.to_underlying().count_ones());
+    let strip_amount = random_func::random_range(trackdirs.to_underlying().count_ones());
     for _ in 0..strip_amount {
         remove_first_trackdir(&mut trackdirs);
     }
@@ -568,7 +569,7 @@ fn get_random_follow_up_tile_trackdir(
         if dirs_without_90_degree != TrackdirBits::TRACKDIR_BIT_NONE {
             dirs = dirs_without_90_degree;
         }
-        return (follower.new_tile, get_random_trackdir(v, dirs));
+        return (follower.new_tile, get_random_trackdir(dirs));
     }
     (follower.new_tile, Trackdir::INVALID_TRACKDIR)
 }
@@ -788,7 +789,7 @@ pub(crate) fn check_ship_reverse(v: &Vehicle<'_>, trackdir: Option<&mut Trackdir
         best_origin_dir
     } else {
         crate::witness::hit(crate::witness::SHIP_YAPF_BLOCKED_FALLBACKS);
-        get_random_trackdir(v, reverse_dirs)
+        get_random_trackdir(reverse_dirs)
     };
     true
 }
@@ -1126,6 +1127,7 @@ pub(crate) fn find_water_region_path(
 mod tests {
     use super::{CYapfShip, CYapfShipNode, Input, ShipPathCache, Vehicle, Yapf, ship_input};
     use crate::direction_type::Direction;
+    use crate::random_func::testing::GAME;
     use crate::services::Services;
     use crate::tile_type::TileIndex;
     use crate::tile_type::TileType;
@@ -1135,12 +1137,8 @@ mod tests {
     use crate::witness;
     use crate::yapf_node::CYapfNodeKeyExitDir;
     use std::cell::Cell;
-    use std::ffi::c_void;
-    use std::ptr::{self, NonNull};
 
-    extern "C" fn unexpected_random(_: *mut c_void) -> u32 {
-        unreachable!()
-    }
+    use std::ptr::{self, NonNull};
 
     thread_local! {
         static WATER: crate::water::WaterServices = crate::water::fixture();
@@ -1165,7 +1163,7 @@ mod tests {
         let s = Services {
             movement,
             water_services,
-            ..crate::services::fixture(ptr::null_mut(), unexpected_random)
+            ..crate::services::fixture()
         };
         movement.shared = Box::leak(Box::new(s));
         s
@@ -1433,17 +1431,12 @@ mod tests {
     }
 
     thread_local! {
-        static DRAWS: Cell<u32> = const { Cell::new(0) };
         /// The probe's region owner, installed per map.
         static REGIONS: Cell<*mut crate::water_regions::Regions> = const { Cell::new(ptr::null_mut()) };
         static PROBE_WATER: crate::water::WaterServices = crate::water::WaterServices {
             water_regions: probe_regions,
             ..crate::water::fixture()
         };
-    }
-    extern "C" fn probe_random(_: *mut c_void) -> u32 {
-        DRAWS.set(DRAWS.get() + 1);
-        0x9abc_def0
     }
     extern "C" fn probe_regions() -> *mut crate::water_regions::Regions {
         REGIONS.get()
@@ -1454,8 +1447,8 @@ mod tests {
 
     /// A probe's map, shared table and region owner: a
     /// `2^log` square map whose every tile is `kind` inside the void border a
-    /// map with freeform edges has on all four sides, a fresh owner, and a
-    /// random draw that counts. No fixture tile is a lock.
+    /// map with freeform edges has on all four sides, and a fresh
+    /// owner. No fixture tile is a lock.
     struct Probe {
         map: crate::map_func::fixture::TestMap,
         s: &'static Services,
@@ -1471,13 +1464,12 @@ mod tests {
             let s: &'static Services = Box::leak(Box::new(Services {
                 movement,
                 water_services: probe_water_services,
-                ..crate::services::fixture(ptr::null_mut(), probe_random)
+                ..crate::services::fixture()
             }));
             movement.shared = s;
             let mut probe = Self { map, s, width };
             probe.fill(kind);
             probe.install();
-            DRAWS.set(0);
             probe
         }
         /// A fresh region owner for the map, as `Map::Allocate` makes; the
@@ -1611,7 +1603,7 @@ mod tests {
         assert_eq!(td, Trackdir::TRACKDIR_Y_SE);
         assert_eq!(best_origin_dir, Trackdir::TRACKDIR_Y_SE);
         assert!(path.empty());
-        assert_eq!(DRAWS.get(), 0);
+        assert_eq!(GAME.taken(), 0);
         // The destination four tiles behind: the reverse origin is the better one.
         let v = p.vehicle(
             tile,
@@ -1620,7 +1612,7 @@ mod tests {
             Trackdir::TRACKDIR_Y_SE,
         );
         assert!(super::check_ship_reverse(&v, None));
-        assert_eq!(DRAWS.get(), 0);
+        assert_eq!(GAME.taken(), 0);
         // A blocked ship may reverse into Y_NW, LOWER_W or RIGHT_N. The water
         // beside it is land, so that only Y_NW leads anywhere, as the reverse
         // trackdir the case observes.
@@ -1643,7 +1635,7 @@ mod tests {
         let mut trackdir = Trackdir::INVALID_TRACKDIR;
         assert!(super::check_ship_reverse(&v, Some(&mut trackdir)));
         assert_eq!(trackdir, Trackdir::TRACKDIR_Y_NW);
-        assert_eq!(DRAWS.get(), 0);
+        assert_eq!(GAME.taken(), 0);
         let patches = super::find_water_region_path(&v, TileIndex::from_base(tile), 5);
         assert_eq!(patches.len(), 1);
         assert!(patches[0].label == crate::water_regions::WaterRegionPatchLabel::from_base(1));
@@ -1679,7 +1671,7 @@ mod tests {
             }
         }
         p.carve_river(255);
-        DRAWS.set(0);
+        GAME.seed(0x9ABC_DEF0);
         let v = p.vehicle(
             1 + 256,
             1 + 256 * 101,
@@ -1703,7 +1695,7 @@ mod tests {
         );
         let random_draws = stats.get(witness::SHIP_YAPF_RANDOM_DRAWS);
         assert!((1..=8).contains(&random_draws), "{random_draws}");
-        assert_eq!(u64::from(DRAWS.get()), random_draws);
+        assert_eq!(u64::from(GAME.taken()), random_draws);
     }
 
     /// The map-derived high-level node limit: on 128 by 128 tiles the river is
@@ -1714,7 +1706,8 @@ mod tests {
         let mut p = Probe::new(7, TileType::MP_CLEAR);
         p.carve_river(127);
         p.install();
-        DRAWS.set(0);
+        // Each of the seed's first eight draws takes the second of three trackdirs, straight on.
+        GAME.seed(234_836);
         let v = p.vehicle(
             118 + 128 * 125,
             1 + 128,
@@ -1730,6 +1723,6 @@ mod tests {
         assert_eq!(stats.get(witness::SHIP_YAPF_TRACK_NODES), 0);
         assert_eq!(stats.get(witness::SHIP_YAPF_LOST), 1);
         assert_eq!(stats.get(witness::SHIP_YAPF_RANDOM_DRAWS), 8);
-        assert_eq!(DRAWS.get(), 8);
+        assert_eq!(GAME.taken(), 8);
     }
 }

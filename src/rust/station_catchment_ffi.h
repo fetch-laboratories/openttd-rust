@@ -15,7 +15,6 @@
 struct OpenTTDBaseStation;
 struct Industry;
 struct OpenTTDSharedServices;
-struct OpenTTDAirportResolverServices;
 struct OpenTTDIndustryTileServices;
 struct OpenTTDObjectServices;
 struct OpenTTDTownLeaves;
@@ -29,18 +28,7 @@ struct OpenTTDIndustryListEntry { uint32_t distance; Industry *industry; uint16_
 /** Borrowed ordered members, valid until the list next changes. */
 struct OpenTTDIndustryListView { const OpenTTDIndustryListEntry *data; size_t size; };
 
-/* Serialized by the game-state mutex. Every leaf is a direct synchronous noexcept
- * call; none unwinds during ordinary play. Rust ends container borrows before each. */
-struct OpenTTDStationCatchmentServices {
-	const OpenTTDSharedServices *shared;
-	const OpenTTDAirportResolverServices *airport;
-	const OpenTTDIndustryTileServices *industry_tile;
-	const OpenTTDObjectServices *object;
-	const OpenTTDTownLeaves *town;
-	const OpenTTDStationServices *station;
-	const OpenTTDVehicleVisits *visits;
-	uint8_t (*spread)() noexcept OPENTTD_SERVICE_DEFAULT(spread);
-};
+struct OpenTTDStationCatchmentServices;
 const OpenTTDStationCatchmentServices &GetRustStationCatchmentServices() noexcept;
 
 extern "C" {

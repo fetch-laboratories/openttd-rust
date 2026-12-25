@@ -42,6 +42,7 @@ use crate::newgrf_spritegroup::{
     ScopeData, ScopeResolver, SpecializedResolverObject, SpriteGroup, VarSpriteGroupScope,
 };
 use crate::order_type::{OrderLoadType, OrderType, OrderUnloadType};
+use crate::random_func;
 use crate::services_assert;
 use crate::services_assert::{native_assert, native_check};
 use crate::timer_game_calendar::{CalendarDate, CalendarTime};
@@ -229,28 +230,21 @@ impl TTDPAircraftMovementStates {
 
 /// `MapAircraftMovementState`: map OTTD aircraft movement states to `TTDPatch` style movement
 /// states (`VarAction` 2 Variable 0xE2).
-#[expect(
-    unsafe_code,
-    reason = "field-sized loads of the live aircraft's state and its leaf"
-)]
+#[expect(unsafe_code, reason = "field-sized loads of the live aircraft's state")]
 fn map_aircraft_movement_state(s: &Services, v: VehicleRef) -> TTDPAircraftMovementStates {
     use crate::airport::{AirportMovementStates as M, AirportMovingDataFlag};
     type S = TTDPAircraftMovementStates;
-    let leaves = s.aircraft();
-    let st = crate::aircraft::get_target_airport_if_valid(leaves, v);
+    let st = crate::aircraft::get_target_airport_if_valid(s.aircraft(), v);
     if st.is_null() {
         return S::AMS_TTDP_FLIGHT_TO_TOWER;
     }
 
-    let afc = crate::station_base::station_airport_get_fta(
-        st.cast_mut().cast(),
-        crate::newgrf_airport::runtime(),
-    );
+    let afc =
+        crate::station_base::station_airport_get_fta(st).expect("an airport has a state machine");
     let a = v.aircraft_state();
     // SAFETY: A live aircraft's state, one field-sized load each.
     let (pos, state) = unsafe { ((*a).pos, (*a).state) };
-    // SAFETY: The station's live state machine; the leaf asserts the position.
-    let amdflag = unsafe { (leaves.moving)(afc, pos) }.flags;
+    let amdflag = afc.moving_data(pos).flags;
 
     match M::from_underlying(state) {
         M::HANGAR => {
@@ -324,7 +318,7 @@ fn map_aircraft_movement_state(s: &Services, v: VehicleRef) -> TTDPAircraftMovem
 
         // Helicopter is moving to take off position.
         M::HELITAKEOFF => {
-            if leaves.airport_delta_z(afc) == 0 {
+            if afc.delta_z == 0 {
                 if amdflag.test(AirportMovingDataFlag::HeliRaise) {
                     S::AMS_TTDP_HELI_TAKEOFF_AIRPORT
                 } else {
@@ -358,7 +352,7 @@ fn map_aircraft_movement_state(s: &Services, v: VehicleRef) -> TTDPAircraftMovem
         // Helicoptor is descending.
         M::HELILANDING | M::HELIENDLANDING => {
             if amdflag.test(AirportMovingDataFlag::HeliLower) {
-                if leaves.airport_delta_z(afc) == 0 {
+                if afc.delta_z == 0 {
                     S::AMS_TTDP_HELI_LAND_AIRPORT
                 } else {
                     S::AMS_TTDP_HELI_LAND_HELIPORT
@@ -915,8 +909,7 @@ unsafe fn vehicle_get_variable(
                 && crate::station_base::Airport::tile(st)
                     != crate::tile_type::TileIndex::INVALID_TILE
             {
-                let airports = crate::newgrf_airport::runtime();
-                let spec = crate::station_base::station_airport_get_spec(st, airports);
+                let spec = crate::station_base::station_airport_get_spec(st);
                 // SAFETY: A slot of the static array or the dummy constant; a field-sized load.
                 airporttype = unsafe { (*spec).ttd_airport_type }.to_underlying();
             }
@@ -2423,7 +2416,7 @@ pub(crate) fn test_vehicle_build_probability(
     }
 
     Some(
-        u32::from(p) + s.shared.random_range(u32::from(PROBABILITY_RANGE))
+        u32::from(p) + random_func::random_range(u32::from(PROBABILITY_RANGE))
             >= u32::from(PROBABILITY_RANGE),
     )
 }
@@ -2468,7 +2461,7 @@ fn do_trigger_vehicle_randomisation(
     );
 
     /* Rerandomise bits. Scopes other than SELF are invalid for rerandomisation. For bug-to-bug-compatibility with TTDP we ignore the scope. */
-    let new_random_bits = s.shared.random() as u16;
+    let new_random_bits = random_func::random() as u16;
     let reseed = object.get_reseed_sum();
     v.set_random_bits(v.random_bits() & !(reseed as u16));
     v.set_random_bits(
@@ -2852,13 +2845,6 @@ mod assertion_tests {
             crate::engine::openttd_rust_engine_new(),
         )
     }
-    /// The marker each draw writes, so the isolated test can count the draws before the
-    /// assertion.
-    const DRAW_MARKER: &str = "newgrf_vehicle test random draw";
-    extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
-        eprintln!("{DRAW_MARKER}");
-        0x1234_5678
-    }
 
     /// `assert(v->engine_type == engine_type)`: a wagon override other than `WO_NONE` and
     /// `WO_SELF` of a ground vehicle of another engine than the object's.
@@ -2897,16 +2883,13 @@ mod assertion_tests {
     /// randomisation.
     #[test]
     fn any_new_cargo_as_the_first_trigger_ends_at_the_native_assertion() {
-        crate::services_assert::isolate_test!(isolate_test_exit_after, DRAW_MARKER);
+        crate::services_assert::isolate_test!(isolate_test_exit_after_draws, 1);
         let capabilities: &'static _ = Box::leak(Box::new(
             (crate::engine_capabilities::TEST_TABLE).with_pool(engines()),
         ));
         let s = Services {
             capabilities,
-            shared: Box::leak(Box::new(crate::services::fixture(
-                std::ptr::null_mut(),
-                random,
-            ))),
+            shared: Box::leak(Box::new(crate::services::fixture())),
             ..TEST_TABLE
         }
         .with_inert_randomisation();

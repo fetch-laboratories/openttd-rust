@@ -61,6 +61,7 @@ use crate::math::{is_inside_bs, is_inside_mm};
 use crate::newgrf_station::commands;
 use crate::order_type::{OrderType, VehicleOrderID};
 use crate::orders::{consist, make_dummy};
+use crate::random_func;
 use crate::raw_field::{read_field, write_field};
 use crate::road::Part;
 use crate::roadveh::RoadVehicleStates;
@@ -164,7 +165,7 @@ fn fix_ttd_map_array(ls: State) {
                 w.set_tile_owner(tile, Owner::OWNER_WATER);
                 m.set_m2(tile, 0);
                 m.set_m3(tile, 2); // WaterClass::River
-                m.set_m4(tile, s.random() as u8);
+                m.set_m4(tile, random_func::random() as u8);
                 m.set_m5(tile, 0);
             }
 
@@ -2453,17 +2454,6 @@ mod tests {
     extern "C" fn orders() -> *const crate::orders::Leaves {
         ORDERS.get()
     }
-    extern "C" fn no_draw(_: *mut std::ffi::c_void) -> u32 {
-        0
-    }
-    unsafe extern "C" fn save_seeds() -> crate::services::RandomSeeds {
-        crate::services::RandomSeeds {
-            random: [0; 2],
-            interactive: [0; 2],
-        }
-    }
-    unsafe extern "C" fn restore_seeds(_: crate::services::RandomSeeds) {}
-    unsafe extern "C" fn set_seed(_: u32) {}
 
     /// The engine table in the temperate climate, with engines that never expire, and over
     /// `vehicles`.
@@ -2479,7 +2469,6 @@ mod tests {
             ..crate::settings_type::SettingAddresses::NULL
         });
         let shared: &'static Services = leak(Services {
-            random: no_draw,
             settings,
             ..crate::test_tables::SHARED
         });
@@ -2505,11 +2494,6 @@ mod tests {
         });
         leak(crate::engine::Services {
             capabilities: leak(capabilities),
-            rng: leak(crate::services::RandomServices {
-                restore: restore_seeds,
-                save: save_seeds,
-                set_seed,
-            }),
             shared,
             ..crate::test_tables::ENGINE
         })
@@ -2584,7 +2568,14 @@ mod tests {
         // Engine 1 has none either and is past its introduction, but is not of this climate, so
         // no company has it.
         let e = get_temp_data_engine(EngineID::from_base(1));
-        assert_eq!(e.intro_date().base(), 12784);
+        // Its introduction is moved by nine bits of the first draw from the seed of its date.
+        let mut random = crate::random_func::Randomizer {
+            state: [12784 + 701_265; 2],
+        };
+        assert_eq!(
+            e.intro_date().base().cast_unsigned(),
+            12784 + (random.next() & 0x1FF)
+        );
         assert!(!e.company_avail().any() && e.flags().test(EngineFlag::Available));
         assert_eq!(calendar_date(), CalendarDate::from_base(13000));
         // The default set is trains, then road vehicles from 116.
@@ -2884,9 +2875,6 @@ mod tests {
         extern "C" fn calendar_units(_: bool) -> bool {
             false
         }
-        extern "C" fn no_random(_: *mut std::ffi::c_void) -> u32 {
-            unreachable!()
-        }
         let _codec = super::super::test_codec::TestCodec::new(
             super::super::SaveLoadVersion::SAVEGAME_VERSION,
         );
@@ -2896,7 +2884,7 @@ mod tests {
         let town = towns.add_at(7, |_| {});
         let shared = crate::test_kit::leak(crate::services::Services {
             sprite_groups: super::super::test_codec::test_sprite_groups,
-            ..crate::services::fixture(std::ptr::null_mut(), no_random)
+            ..crate::services::fixture()
         });
         let previous = crate::animated_tile::exchange(deletion_table(shared));
         let clock = crate::timer_game_common::ClockServices {

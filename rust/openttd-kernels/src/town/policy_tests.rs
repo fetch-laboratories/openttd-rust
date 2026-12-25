@@ -49,14 +49,11 @@ fn dirty(effect: &crate::window_func::testing::Effect) {
     );
     DIRTY.set(DIRTY.get() + 1);
 }
-extern "C" fn unused_random(_: *mut std::ffi::c_void) -> u32 {
-    unreachable!()
-}
 extern "C" fn company() -> u8 {
     COMPANY.get()
 }
 fn shared() -> Services {
-    let mut services = crate::services::fixture(ptr::null_mut(), unused_random);
+    let mut services = crate::services::fixture();
     services.company_identity = valid;
     services.current_company = company;
     services.map = crate::map_func::fixture::statics();

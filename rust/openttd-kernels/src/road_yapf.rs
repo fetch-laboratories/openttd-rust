@@ -828,12 +828,8 @@ mod tests {
     use crate::vehicle::VehicleRef;
     use crate::yapf_base::Yapf;
     use crate::yapf_node::TrackNode;
-    use std::ffi::c_void;
-    use std::ptr::{self, NonNull};
 
-    extern "C" fn unexpected_random(_: *mut c_void) -> u32 {
-        unreachable!()
-    }
+    use std::ptr::{self, NonNull};
 
     thread_local! {
         /// The pool of the stations below, their signs at tile 7 and without a tile area:
@@ -868,7 +864,7 @@ mod tests {
         let s = Services {
             movement,
             station_pool: STATIONS.with(|pool| *pool),
-            ..crate::services::fixture(ptr::null_mut(), unexpected_random)
+            ..crate::services::fixture()
         };
         movement.shared = Box::leak(Box::new(s));
         s

@@ -634,11 +634,10 @@ fn order_destination(world: &World<'_>, v: VehicleRef, order_position: OrderPosi
             }
             /* Aircraft's hangars are referenced by StationID, not DepotID */
             let st = Station::get(shared, order.get_destination().to_station_id());
-            let runtime = crate::newgrf_airport::runtime();
-            if !airport_has_hangar(st, runtime) {
+            if !airport_has_hangar(st) {
                 return TileIndex::INVALID_TILE;
             }
-            let (airport, spec) = AirportHangars::of_station(st, runtime);
+            let (airport, spec) = AirportHangars::of_station(st, crate::newgrf_airport::runtime());
             // SAFETY: The live station's airport spec, which nothing changes during the call.
             airport.get_hangar_tile(0, unsafe { &*spec })
         }

@@ -21,7 +21,6 @@ static Result TreeUnused(Args...) noexcept
 {
 	if constexpr (!std::is_void_v<Result>) return {};
 }
-static uint32_t TreeRandom(void *) noexcept { return UINT32_MAX; }
 static const OpenTTDTreeServices tree_probe_services{
 	.cos = [](float value) noexcept { return value; },
 	.progress = []() noexcept { return tree_probe.abort; },
@@ -30,7 +29,7 @@ static const OpenTTDTreeServices tree_probe_services{
 };
 static void Trees()
 {
-	OpenTTDSharedServices shared = OpenTTDFixtureSharedServices(nullptr, TreeRandom);
+	OpenTTDSharedServices shared = OpenTTDFixtureSharedServices();
 	shared.mark_dirty = [](uint32_t) noexcept {};
 	shared.current_company = shared.local_company = []() noexcept -> uint8_t { return 0; };
 	/* No company: an empty company pool. */

@@ -43,9 +43,6 @@ unsafe extern "C" fn visit_text(
         .unwrap()
         .push((grfid, language, returned, bytes));
 }
-extern "C" fn random(_: *mut c_void) -> u32 {
-    unreachable!()
-}
 
 fn text(prob: u8, value: &[u8]) -> Vec<u8> {
     [&[prob], value, &[0]].concat()
@@ -320,7 +317,7 @@ fn action_0f_parsing_and_generation_match_the_original() {
     reason = "visits the process-wide text table and runs the built-in generator"
 )]
 fn check_oracle(list: &[StringID]) {
-    let builtin = crate::services::fixture(null_mut(), random);
+    let builtin = crate::services::fixture();
     let mut styles = 0;
     let mut samples = 0;
     TEXT_ROWS.lock().unwrap().clear();

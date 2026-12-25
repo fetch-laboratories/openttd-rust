@@ -5,6 +5,7 @@ use super::*;
 use crate::cargo_registry::TestCargoRegistry;
 use crate::cargotype::CargoSpec;
 use crate::newgrf_callbacks::VehicleCallbackMasks;
+use crate::random_func::testing::GAME;
 use crate::vehicle::lifecycle::tests::tables::{self, link};
 use std::cell::RefCell;
 
@@ -41,7 +42,6 @@ const ANSWERS: Answers = Answers {
 thread_local! {
     static CURRENT: Cell<Answers> = const { Cell::new(ANSWERS) };
     static REFITS: Cell<u32> = const { Cell::new(0) };
-    static DRAWS: Cell<u32> = const { Cell::new(0) };
     /// The first parameter and the vehicle's type of each articulated part's callback.
     static PARTS: RefCell<Vec<(u32, Option<VehicleType>)>> = const { RefCell::new(Vec::new()) };
     /// The calls for the temporary vehicle.
@@ -500,11 +500,6 @@ fn a_live_articulated_vehicle_has_a_common_cargo_or_none() {
     assert_eq!(query(), (4, MAIL));
 }
 
-extern "C" fn draw(_: *mut std::ffi::c_void) -> u32 {
-    DRAWS.set(DRAWS.get() + 1);
-    0xABCD_1234
-}
-
 /// `AddArticulatedParts` hangs each part the callback names behind the vehicle: its engine, cargo,
 /// capacity and mirrored sprite, the front's place and state, and one draw for its random bits. A
 /// part that carries nothing takes the front's cargo. The rows of a train with cargo are the
@@ -540,7 +535,6 @@ fn articulated_parts_are_built_behind_their_front() {
         f.callbacks(&[VehicleCallbackMask::ArticEngine]);
         let shared = leak(crate::services::Services {
             map: crate::map_func::fixture::statics(),
-            random: draw,
             ..crate::test_tables::SHARED
         });
         let s = articulated::Services {
@@ -581,11 +575,11 @@ fn articulated_parts_are_built_behind_their_front() {
                 crate::vehicle_base::VehState::Stopped,
             ));
             PARTS.take();
-            DRAWS.set(0);
+            GAME.set(0xABCD_1234, 0);
             // SAFETY: The test's own live front, engines and tables.
             unsafe { articulated::add_articulated_parts(&s, first) };
             assert_eq!(PARTS.take(), [(1, Some(kind)), (2, Some(kind))]);
-            assert_eq!(DRAWS.get(), 1);
+            assert_eq!(GAME.taken(), 1);
             let part = first.next().expect("one part");
             assert!(part.next().is_none());
             assert_eq!((part.r#type(), part.engine_type()), (kind, PART));

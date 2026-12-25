@@ -3,6 +3,7 @@
 //! `vehicle.cpp`. [`tables`] also serves the tests of the controllers that delete or crash.
 use super::*;
 use crate::company_type::CompanyID;
+use crate::random_func::testing::GAME;
 use crate::services::Services as Shared;
 use crate::test_kit::{FAKE_COMMAND_COSTS, FakeCost, TestCompanies, TestStations, leak};
 use crate::test_tables as tt;
@@ -197,10 +198,10 @@ pub(crate) mod tables {
         map
     }
 
-    /// A shared table's `random` that draws `UINT32_MAX`, so that `RandomRange(limit)` gives
-    /// `limit - 1`: with it a crash kills every passenger.
-    pub(crate) extern "C" fn random_max(_: *mut std::ffi::c_void) -> u32 {
-        u32::MAX
+    /// Make the next two draws `UINT32_MAX`, so that `RandomRange(limit)` gives `limit - 1`:
+    /// with it a crash kills every passenger.
+    pub(crate) fn draw_max() {
+        crate::random_func::testing::GAME.set(u32::MAX, u32::MAX);
     }
 
     /// Give `v` an order list of its own that holds `order` alone. The test leaks the list.
@@ -607,7 +608,6 @@ fn a_deletion_runs_each_step_once_and_frees_the_shell_last() {
             company_identity: crate::test_kit::company_identity,
             local_company: owner,
             map: crate::map_func::fixture::statics(),
-            random: tables::random_max,
             station_pool: stations.slot(),
             ..tt::SHARED
         },
@@ -718,25 +718,8 @@ fn an_effect_s_deletion_skips_the_company_and_the_news() {
 #[test]
 fn a_crash_marks_each_part_counts_the_passengers_and_draws_once() {
     crate::services_assert::isolate_test!(isolate_test_record);
-    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
-    thread_local! {
-        static DRAWS: Cell<u32> = const { Cell::new(0) };
-        static DRAW: Cell<u32> = const { Cell::new(0) };
-    }
-    extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
-        assert_eq!(
-            crate::cargo_payment::CARGO_PAYMENT_POOL.num_items(),
-            0,
-            "the payment's deletion precedes the draw"
-        );
-        DRAWS.set(DRAWS.get() + 1);
-        DRAW.get()
-    }
     let _cargo = tables::passengers_and_mail();
-    let shared = leak(Shared {
-        random,
-        ..tt::SHARED
-    });
+    let shared = &tt::SHARED;
     let vs = tables::vehicles(&tables::Parts::new(shared, log_slot));
     // `(draw * (30 + 12 + 1)) >> 32`.
     for (draw, victims) in [(0, 0), (0x8000_0000, 21), (u32::MAX, 42)] {
@@ -753,12 +736,12 @@ fn a_crash_marks_each_part_counts_the_passengers_and_draws_once() {
         parts[0].set_subtype(crate::ground_vehicle::set_front_engine(0));
         assert!(crate::cargo_payment::CARGO_PAYMENT_POOL.can_allocate(1));
         parts[0].set_cargo_payment(CargoPayment::create(shared, parts[0]));
-        DRAW.set(draw);
-        DRAWS.set(0);
+        GAME.set(draw, 0);
         let recording = Recording::start();
         assert_eq!(crash(parts[0], vs), victims);
         drop(recording);
-        assert_eq!(DRAWS.get(), 1);
+        assert_eq!(GAME.taken(), 1);
+        assert_eq!(crate::cargo_payment::CARGO_PAYMENT_POOL.num_items(), 0);
         assert!(parts[0].cargo_payment().is_null());
         let crashed = VehStates::from_element(VehState::Crashed);
         assert_eq!(

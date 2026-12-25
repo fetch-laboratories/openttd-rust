@@ -17,7 +17,6 @@ use crate::saveload::test_codec::{
     array, field, gamma,
 };
 use crate::saveload::{OpenTTDSaveLoadServices, SL_STATUS_CORRUPT, SaveLoadVersion};
-use std::ffi::c_void;
 
 /// Read each live industry.
 #[expect(unsafe_code, reason = "reads the production pool's live records")]
@@ -64,17 +63,11 @@ fn indy_rejects_out_of_range_and_repeated_indices() {
     }
 }
 
-extern "C" fn unused_random(_: *mut c_void) -> u32 {
-    unreachable!()
-}
-
 /// `INDY` of `chunk` in a file of `version`, into an empty pool.
 fn load(version: u16, chunk: &[u8]) -> TestIndustries {
     let pool = TestIndustries::new();
     let codec = TestCodec::new(SaveLoadVersion(version));
-    let shared = crate::services::Services {
-        ..crate::services::fixture(std::ptr::null_mut(), unused_random)
-    };
+    let shared = crate::services::fixture();
     let services = OpenTTDSaveLoadServices {
         shared: &raw const shared,
         ..codec.services()

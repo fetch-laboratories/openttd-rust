@@ -15,7 +15,6 @@ use crate::saveload::{
     OpenTTDSaveLoadServices, SL_STATUS_CORRUPT, SaveLoadAction, SaveLoadVersion,
 };
 use crate::tile_type::{TileIndex, TileType};
-use std::ffi::c_void;
 
 /// The table header of `_object_desc`.
 fn header() -> Vec<u8> {
@@ -105,16 +104,13 @@ fn objs_rejects_out_of_range_and_repeated_indices() {
 /// stays null.
 #[test]
 fn objs_pointer_fixing_deletes_stale_objects() {
-    extern "C" fn unused_random(_: *mut c_void) -> u32 {
-        unreachable!()
-    }
     let _objects = TestObjects::new();
     let mut map = TestMap::new(6, 6);
     map.set_tile_type(TileIndex::from_base(18), TileType::MP_OBJECT);
     let codec = TestCodec::new(SaveLoadVersion(147));
     let shared = crate::services::Services {
         map: map.shared().map,
-        ..crate::services::fixture(std::ptr::null_mut(), unused_random)
+        ..crate::services::fixture()
     };
     let services = OpenTTDSaveLoadServices {
         shared: &raw const shared,

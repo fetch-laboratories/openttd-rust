@@ -17,31 +17,7 @@ struct OpenTTDNetworkLifecycleServices;
 #include "abi-record-probe.h"
 enum class OpenTTDNetworkPoll : uint8_t { Error, Ready, Exception };
 /** Native leaves of the frame protocol: `game` is a NetworkGameSocketHandler, `socket` a NetworkClientSocket, packets are owned until sent. */
-struct OpenTTDNetworkFrameServices {
-	bool (*admins_receive)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(admins_receive);
-	bool (*admins_send)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(admins_send);
-	OpenTTDAuthHandler *(*auth_owner)(const NetworkAuthenticationHandler *) noexcept OPENTTD_SERVICE_DEFAULT(auth_owner);
-	const OpenTTDNetworkClientServices *client;
-	OpenTTDNetworkGameSocket *(*client_game)() noexcept OPENTTD_SERVICE_DEFAULT(client_game);
-	const OpenTTDNetworkCommandServices *command;
-	const OpenTTDNetworkConnectionServices *connection;
-	const OpenTTDNetworkDispatchServices *dispatch;
-	uint32_t (*interactive_random_range)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(interactive_random_range);
-	const OpenTTDNetworkLifecycleServices *lifecycle;
-	const OpenTTDPacketServices *packet;
-	uint8_t (*query_close)(void *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(query_close);
-	const uint32_t *random;
-	void (*replay_commands)() noexcept OPENTTD_SERVICE_DEFAULT(replay_commands);
-	bool (*server_accept)(OpenTTDSessionFrame *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(server_accept);
-	OpenTTDNetworkPoll (*server_accept_next)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(server_accept_next);
-	OpenTTDNetworkPoll (*server_poll)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(server_poll);
-	bool (*server_poll_client)(OpenTTDSessionFrame *, OpenTTDNetworkGameSocket *) noexcept OPENTTD_SERVICE_DEFAULT(server_poll_client);
-	void (*server_poll_end)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(server_poll_end);
-	void (*socket_delete)(void *) noexcept OPENTTD_SERVICE_DEFAULT(socket_delete);
-	void (*sync_log)() noexcept OPENTTD_SERVICE_DEFAULT(sync_log);
-	const OpenTTDNetworkTcpServices *tcp;
-	void (*text_reset)(void *) noexcept OPENTTD_SERVICE_DEFAULT(text_reset);
-};
+struct OpenTTDNetworkFrameServices;
 const OpenTTDNetworkFrameServices &GetRustNetworkFrameServices() noexcept;
 void RustNetworkCompleteActions(OpenTTDSessionFrame *);
 extern "C" {
