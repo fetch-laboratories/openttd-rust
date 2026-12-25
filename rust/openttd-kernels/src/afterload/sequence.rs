@@ -64,7 +64,7 @@ use crate::services::Services as Shared;
 use crate::session::{self, pause_mode, set_pause_mode};
 use crate::settings_table::{CompanySettings, VehicleDefaults};
 use crate::settings_type::{
-    GameSettings, TimekeepingUnits, old_units, settings_game, settings_newgame,
+    GameSettings, IndustryDensity, TimekeepingUnits, old_units, settings_game, settings_newgame,
 };
 use crate::station_base::Airport;
 use crate::strings_func::get_encoded_string;
@@ -494,11 +494,12 @@ fn force_old_behaviour(settings: &GameSettings) {
 
 /// The `industry_density` statement of `SLV_58` and `SLV_160`.
 fn bump_industry_density(settings: &GameSettings) {
-    if settings.difficulty.industry_density.get() > 0 {
+    let density = settings.difficulty.industry_density.get().to_underlying();
+    if density > 0 {
         settings
             .difficulty
             .industry_density
-            .set(settings.difficulty.industry_density.get().wrapping_add(1));
+            .set(IndustryDensity::from_underlying(density.wrapping_add(1)));
     }
 }
 

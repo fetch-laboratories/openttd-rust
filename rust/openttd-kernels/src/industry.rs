@@ -1219,9 +1219,8 @@ fn get_industry_type_data(f: *mut BuildFields, it: IndustryType, s: &Services) -
     reason = "GetIndustryGamePlayProbability keeps the original's implicit C++ integer conversions"
 )]
 fn get_industry_game_play_probability(it: IndustryType, s: &Services) -> (u16, u8) {
-    if crate::settings_type::IndustryDensity::from_underlying(
-        settings_game().difficulty.industry_density.get(),
-    ) == crate::settings_type::IndustryDensity::ID_FUND_ONLY
+    if settings_game().difficulty.industry_density.get()
+        == crate::settings_type::IndustryDensity::ID_FUND_ONLY
     {
         return (0, 0);
     }
@@ -1315,9 +1314,8 @@ const NEWINDS_PER_MONTH: u32 = 0x38000 / (10 * 12);
 /// `IndustryBuildData::EconomyMonthlyLoop`: monthly update of industry build data.
 fn industry_build_data_economy_monthly_loop(s: &Services) {
     // 'no industries' setting.
-    if crate::settings_type::IndustryDensity::from_underlying(
-        settings_game().difficulty.industry_density.get(),
-    ) == crate::settings_type::IndustryDensity::ID_FUND_ONLY
+    if settings_game().difficulty.industry_density.get()
+        == crate::settings_type::IndustryDensity::ID_FUND_ONLY
     {
         return;
     }

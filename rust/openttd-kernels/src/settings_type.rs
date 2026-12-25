@@ -44,13 +44,22 @@ crate::abi::shared_records! {
     fn abi_record;
     /// Canonical construction-rate settings, embedded in `ConstructionSettings`.
     "OpenTTDConstructionLimits" ["settings"] => pub struct ConstructionLimits {
+        /// How many tile heights may, over a long period, be terraformed per 65536 frames?
         pub terraform_per_64k_frames: Cell<u32>,
+        /// How many tile heights may, over a short period, be terraformed?
         pub terraform_frame_burst: Cell<u16>,
+        /// How many tiles may, over a long period, be cleared per 65536 frames?
         pub clear_per_64k_frames: Cell<u32>,
+        /// How many tiles may, over a short period, be cleared?
         pub clear_frame_burst: Cell<u16>,
+        /// How many trees may, over a long period, be planted per 65536 frames?
         pub tree_per_64k_frames: Cell<u32>,
+        /// How many trees may, over a short period, be planted?
         pub tree_frame_burst: Cell<u16>,
+        /// How many tiles may, over a long period, be purchased or have objects built on them
+        /// per 65536 frames?
         pub build_object_per_64k_frames: Cell<u32>,
+        /// How many tiles may, over a short period, be purchased or have objects built on them?
         pub build_object_frame_burst: Cell<u16>,
     }
     /// Settings related to the difficulty of the game.
@@ -66,7 +75,7 @@ crate::abi::shared_records! {
         /// The amount of towns.
         pub number_towns: Cell<u8>,
         /// The industry density. @see [`IndustryDensity`].
-        pub industry_density: Cell<u8>,
+        pub industry_density: Cell<IndustryDensity>,
         /// The maximum initial loan.
         pub max_loan: Cell<u32>,
         /// Amount of interest (to pay over the loan).
@@ -637,13 +646,22 @@ impl GameSettings {
 /// each string into the running game's own storage.
 #[expect(unsafe_code, reason = "copies whole records of integers, and strings")]
 pub(crate) fn publish_newgame_settings() {
-    /// Copy a record without strings.
-    fn copy<T>(to: &T, from: &T) {
-        const { assert!(!std::mem::needs_drop::<T>()) };
-        // SAFETY: Two objects of the module's contract, whose members are all in cells.
-        unsafe { std::ptr::copy_nonoverlapping(from, std::ptr::from_ref(to).cast_mut(), 1) };
+    /// Copy the records without strings, through the statics' own addresses: a pointer from a
+    /// shared reference may write the cells, but not the padding between them.
+    macro_rules! copy {
+        ($($record:ident),*) => {$({
+            let (to, from) = (SETTINGS_GAME.get(), SETTINGS_NEWGAME.get());
+            const fn plain<T>(_: *const T) {
+                const { assert!(!std::mem::needs_drop::<T>()) };
+            }
+            // SAFETY: Two live objects of the module's contract; no reference to either is held.
+            unsafe {
+                plain(&raw const (*from).$record);
+                (&raw mut (*to).$record).copy_from_nonoverlapping(&raw const (*from).$record, 1);
+            }
+        })*};
     }
-    let GameSettings {
+    copy!(
         difficulty,
         game_creation,
         construction,
@@ -654,21 +672,23 @@ pub(crate) fn publish_newgame_settings() {
         vehicle,
         economy,
         linkgraph,
-        station,
+        station
+    );
+    // A new member fails to compile here until its copy is added above or below.
+    let GameSettings {
+        difficulty: _,
+        game_creation: _,
+        construction: _,
+        ai: _,
+        script: _,
+        pf: _,
+        order: _,
+        vehicle: _,
+        economy: _,
+        linkgraph: _,
+        station: _,
         locale,
     } = settings_game();
-    let from = settings_newgame();
-    copy(difficulty, &from.difficulty);
-    copy(game_creation, &from.game_creation);
-    copy(construction, &from.construction);
-    copy(ai, &from.ai);
-    copy(script, &from.script);
-    copy(pf, &from.pf);
-    copy(order, &from.order);
-    copy(vehicle, &from.vehicle);
-    copy(economy, &from.economy);
-    copy(linkgraph, &from.linkgraph);
-    copy(station, &from.station);
     let LocaleSettings {
         currency,
         units_velocity,
@@ -682,7 +702,7 @@ pub(crate) fn publish_newgame_settings() {
         digit_group_separator_currency,
         digit_decimal_separator,
     } = locale;
-    let from = &from.locale;
+    let from = &settings_newgame().locale;
     currency.set(from.currency.get());
     units_velocity.set(from.units_velocity.get());
     units_velocity_nautical.set(from.units_velocity_nautical.get());

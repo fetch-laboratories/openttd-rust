@@ -30,9 +30,15 @@ fn units(settings: &GameSettings) -> [&Cell<u8>; 7] {
 fn industry_density_and_town_layout_keep_their_zeros_apart() {
     let settings = settings_game();
     for (before, after) in [(0, 0), (1, 2), (3, 4)] {
-        settings.difficulty.industry_density.set(before);
+        settings
+            .difficulty
+            .industry_density
+            .set(IndustryDensity::from_underlying(before));
         bump_industry_density(settings);
-        assert_eq!(settings.difficulty.industry_density.get(), after);
+        assert_eq!(
+            settings.difficulty.industry_density.get().to_underlying(),
+            after
+        );
     }
     for (before, layout, roads) in [(0, 1, false), (1, 0, true), (4, 3, true)] {
         settings

@@ -110,7 +110,11 @@ fn load_old_game_difficulty(ls: State, _: i32) -> Result<bool, Threw> {
         ocl_var(SETTING, 1, settings.difficulty.max_no_competitors.as_ptr()),
         ocl_null(2), // competitor_start_time
         ocl_var(SETTING, 1, settings.difficulty.number_towns.as_ptr()),
-        ocl_var(SETTING, 1, settings.difficulty.industry_density.as_ptr()),
+        ocl_var(
+            SETTING,
+            1,
+            settings.difficulty.industry_density.as_ptr().cast::<u8>(),
+        ),
         ocl_var(
             OldChunkType::OC_FILE_U16.or(OldChunkType::OC_VAR_U32),
             1,

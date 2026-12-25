@@ -63,9 +63,7 @@ fn get_scaled_industry_generation_probability(
     if !enabled
         || !layouts
         || (!(g.environment.editor)()
-            && crate::settings_type::IndustryDensity::from_underlying(
-                settings_game().difficulty.industry_density.get(),
-            ) == IndustryDensity::ID_FUND_ONLY)
+            && settings_game().difficulty.industry_density.get() == IndustryDensity::ID_FUND_ONLY)
     {
         *force_at_least_one = false;
         return 0;
@@ -152,9 +150,7 @@ fn get_number_of_industries(s: &Services, g: &GenerationServices) -> u32 {
     let difficulty = if (g.environment.editor)() {
         IndustryDensity::ID_VERY_LOW
     } else {
-        crate::settings_type::IndustryDensity::from_underlying(
-            settings_game().difficulty.industry_density.get(),
-        )
+        settings_game().difficulty.industry_density.get()
     };
     if difficulty == IndustryDensity::ID_CUSTOM {
         u32::from(settings_game().game_creation.custom_industry_number.get())
@@ -219,9 +215,7 @@ pub(crate) unsafe fn generate_industries(
     g: &GenerationServices,
 ) -> bool {
     if !(g.environment.editor)()
-        && crate::settings_type::IndustryDensity::from_underlying(
-            settings_game().difficulty.industry_density.get(),
-        ) == IndustryDensity::ID_FUND_ONLY
+        && settings_game().difficulty.industry_density.get() == IndustryDensity::ID_FUND_ONLY
     {
         return true; // No industries in the game.
     }
@@ -241,10 +235,7 @@ pub(crate) unsafe fn generate_industries(
                 / total) as u32;
         }
         // Scale land-based industries to the land proportion, unless the player has set a custom industry count.
-        if !water
-            && crate::settings_type::IndustryDensity::from_underlying(
-                settings_game().difficulty.industry_density.get(),
-            ) != IndustryDensity::ID_CUSTOM
+        if !water && settings_game().difficulty.industry_density.get() != IndustryDensity::ID_CUSTOM
         {
             total_amount =
                 crate::map_func::World::new(s.shared()).scale_by_land_proportion(total_amount);
@@ -576,7 +567,7 @@ mod tests {
         settings_game()
             .difficulty
             .industry_density
-            .set(IndustryDensity::ID_NORMAL.to_underlying());
+            .set(IndustryDensity::ID_NORMAL);
         settings_game().construction.industry_platform.set(0);
         settings_game()
             .game_creation
