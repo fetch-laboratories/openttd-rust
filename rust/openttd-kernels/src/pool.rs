@@ -473,6 +473,18 @@ pub trait PoolId: Copy {
     fn index(self) -> usize;
 }
 
+/// Implements [`PoolId`] for an original ID type by its `base()`.
+macro_rules! pool_id {
+    ($id:ty) => {
+        impl $crate::pool::PoolId for $id {
+            fn index(self) -> usize {
+                self.base() as usize
+            }
+        }
+    };
+}
+pub(crate) use pool_id;
+
 /// `GetRawIndex(size_t)`.
 impl PoolId for usize {
     fn index(self) -> usize {
@@ -480,11 +492,7 @@ impl PoolId for usize {
     }
 }
 
-impl PoolId for crate::vehicle_type::VehicleID {
-    fn index(self) -> usize {
-        self.base() as usize
-    }
-}
+pool_id!(crate::vehicle_type::VehicleID);
 
 /// Nonowning typed access, invalidated when the owner is destroyed.
 pub struct TypedPool<I, R, S> {
@@ -835,6 +843,41 @@ pub(crate) trait PoolRecord: Sized + 'static {
     /// The address of `PoolItem::index` in the record at `item`, which may be uninitialised.
     fn index_address(item: *mut Self) -> *mut Self::Index;
 }
+
+/// Implements [`PoolRecord`] for a record with its ID in the field `index`, and [`PoolId`] for
+/// that ID, from what the original's `Pool<Titem, Tindex, Tgrowth_step, Tpool_type, Tcache>`
+/// and pool name state: `pool_record!(Depot, DepotID(u16), "Depot", 64)`, with the ID's base
+/// type in brackets and a last `cache` where `Tcache` is set.
+macro_rules! pool_record {
+    ($record:ty, $id:ident($base:ty), $name:literal, $growth_step:literal $(, $cache:ident)?) => {
+        impl $crate::pool::PoolRecord for $record {
+            type Index = $id;
+            const NAME: &'static str = $name;
+            const MAX_SIZE: usize = $id::End.base() as usize;
+            const GROWTH_STEP: usize = $growth_step;
+            $(const CACHE: bool = $crate::pool::pool_record!(@$cache);)?
+
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
+            )]
+            fn id(index: usize) -> $id {
+                $id::from_base(index as $base)
+            }
+
+            #[expect(unsafe_code, reason = "the address of the pool item's field")]
+            fn index_address(item: *mut Self) -> *mut $id {
+                // SAFETY: The pool passes the address of an item; no reference is formed.
+                unsafe { &raw mut (*item).index }
+            }
+        }
+        $crate::pool::pool_id!($id);
+    };
+    (@cache) => {
+        true
+    };
+}
+pub(crate) use pool_record;
 
 /// The process-wide pool of a [`PoolRecord`], made at its first use and never freed, as the
 /// original's static, with no `PostDestructor`. Every operation runs under the

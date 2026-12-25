@@ -18,7 +18,7 @@ use crate::company_type::CompanyID;
 use crate::goal_type::{GoalID, GoalType, GoalTypeID};
 use crate::industrytype::NativeVec;
 use crate::owned_bytes;
-use crate::pool::{PoolCore, PoolId, PoolRecord, RecordPool};
+use crate::pool::{PoolCore, RecordPool, pool_record};
 use crate::raw_field::record_accessors;
 use crate::services::ByteSpan;
 
@@ -58,32 +58,7 @@ impl Goal {
     }
 }
 
-impl PoolRecord for Goal {
-    type Index = GoalID;
-    const NAME: &'static str = "Goal";
-    const MAX_SIZE: usize = GoalID::End.base() as usize;
-    const GROWTH_STEP: usize = 64;
-
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
-    )]
-    fn id(index: usize) -> GoalID {
-        GoalID::from_base(index as u16)
-    }
-
-    #[expect(unsafe_code, reason = "the address of the pool item's field")]
-    fn index_address(item: *mut Self) -> *mut GoalID {
-        // SAFETY: The pool passes the address of an item; no reference is formed.
-        unsafe { &raw mut (*item).index }
-    }
-}
-
-impl PoolId for GoalID {
-    fn index(self) -> usize {
-        usize::from(self.base())
-    }
-}
+pool_record!(Goal, GoalID(u16), "Goal", 64);
 
 /// `_goal_pool`: the pool with all goals.
 pub(crate) static GOAL_POOL: RecordPool<Goal> = RecordPool::new();

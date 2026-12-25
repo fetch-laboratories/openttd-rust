@@ -25,7 +25,7 @@ use crate::industry_type::{IndustryID, IndustryType};
 use crate::industrytype::NativeVec;
 use crate::map_func::TileTypeAccess;
 use crate::newgrf_storage::PersistentStorage;
-use crate::pool::{PoolCore, PoolId, PoolRecord, RecordPool};
+use crate::pool::{PoolCore, RecordPool, pool_record};
 use crate::services::ByteSpan;
 use crate::station::StationList;
 use crate::strings_type::StringParameterData::Integer;
@@ -228,32 +228,7 @@ impl Industry {
     }
 }
 
-impl PoolRecord for Industry {
-    type Index = IndustryID;
-    const NAME: &'static str = "Industry";
-    const MAX_SIZE: usize = IndustryID::End.base() as usize;
-    const GROWTH_STEP: usize = 64;
-
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
-    )]
-    fn id(index: usize) -> IndustryID {
-        IndustryID::from_base(index as u16)
-    }
-
-    #[expect(unsafe_code, reason = "the address of the pool item's field")]
-    fn index_address(item: *mut Self) -> *mut IndustryID {
-        // SAFETY: The pool passes the address of an item; no reference is formed.
-        unsafe { &raw mut (*item).index }
-    }
-}
-
-impl PoolId for IndustryID {
-    fn index(self) -> usize {
-        usize::from(self.base())
-    }
-}
+pool_record!(Industry, IndustryID(u16), "Industry", 64);
 
 /// `_industry_pool`: the pool of industries.
 pub(crate) static INDUSTRY_POOL: RecordPool<Industry> = RecordPool::new();

@@ -16,7 +16,7 @@
 
 use crate::map_func::World;
 use crate::object_type::{ObjectID, ObjectType};
-use crate::pool::{PoolCore, PoolId, PoolRecord, RecordPool};
+use crate::pool::{PoolCore, RecordPool, pool_record};
 use crate::raw_field::{read_field, record_accessors};
 use crate::tile_type::TileIndex;
 use crate::tilearea::TileArea;
@@ -65,32 +65,7 @@ impl Object {
     }
 }
 
-impl PoolRecord for Object {
-    type Index = ObjectID;
-    const NAME: &'static str = "Object";
-    const MAX_SIZE: usize = ObjectID::End.base() as usize;
-    const GROWTH_STEP: usize = 64;
-
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
-    )]
-    fn id(index: usize) -> ObjectID {
-        ObjectID::from_base(index as u32)
-    }
-
-    #[expect(unsafe_code, reason = "the address of the pool item's field")]
-    fn index_address(item: *mut Self) -> *mut ObjectID {
-        // SAFETY: The pool passes the address of an item; no reference is formed.
-        unsafe { &raw mut (*item).index }
-    }
-}
-
-impl PoolId for ObjectID {
-    fn index(self) -> usize {
-        self.base() as usize
-    }
-}
+pool_record!(Object, ObjectID(u32), "Object", 64);
 
 /// `_object_pool`: the pool with all objects.
 pub(crate) static OBJECT_POOL: RecordPool<Object> = RecordPool::new();

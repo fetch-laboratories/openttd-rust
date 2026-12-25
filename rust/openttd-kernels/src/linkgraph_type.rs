@@ -12,22 +12,14 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LinkGraphID(u16);
 crate::strong_typedef_type::impl_base!(LinkGraphID, u16);
-impl crate::pool::PoolId for LinkGraphID {
-    fn index(self) -> usize {
-        usize::from(self.0)
-    }
-}
+crate::pool::pool_id!(LinkGraphID);
 
 /// `LinkGraphJobID`, with the source u16 index/end/null representation.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LinkGraphJobID(u16);
 crate::strong_typedef_type::impl_base!(LinkGraphJobID, u16);
-impl crate::pool::PoolId for LinkGraphJobID {
-    fn index(self) -> usize {
-        usize::from(self.0)
-    }
-}
+crate::pool::pool_id!(LinkGraphJobID);
 
 /// `EdgeUpdateModes`, the `EnumBitSet<EdgeUpdateMode, uint8_t>` base value.
 #[repr(transparent)]

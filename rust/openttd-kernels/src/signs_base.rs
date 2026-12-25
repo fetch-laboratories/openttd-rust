@@ -19,7 +19,7 @@
 use crate::company_type::Owner;
 use crate::industrytype::NativeVec;
 use crate::owned_bytes;
-use crate::pool::{PoolCore, PoolId, PoolRecord, RecordPool};
+use crate::pool::{PoolCore, RecordPool, pool_record};
 use crate::raw_field::record_accessors;
 use crate::services::ByteSpan;
 use crate::signs_type::SignID;
@@ -62,32 +62,7 @@ impl Sign {
     }
 }
 
-impl PoolRecord for Sign {
-    type Index = SignID;
-    const NAME: &'static str = "Sign";
-    const MAX_SIZE: usize = SignID::End.base() as usize;
-    const GROWTH_STEP: usize = 16;
-
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
-    )]
-    fn id(index: usize) -> SignID {
-        SignID::from_base(index as u16)
-    }
-
-    #[expect(unsafe_code, reason = "the address of the pool item's field")]
-    fn index_address(item: *mut Self) -> *mut SignID {
-        // SAFETY: The pool passes the address of an item; no reference is formed.
-        unsafe { &raw mut (*item).index }
-    }
-}
-
-impl PoolId for SignID {
-    fn index(self) -> usize {
-        usize::from(self.base())
-    }
-}
+pool_record!(Sign, SignID(u16), "Sign", 16);
 
 /// `_sign_pool`: the pool with all signs.
 pub(crate) static SIGN_POOL: RecordPool<Sign> = RecordPool::new();

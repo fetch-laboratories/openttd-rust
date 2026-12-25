@@ -16,7 +16,7 @@ use crate::game_state::GameState;
 use crate::gfx_type::Colours;
 use crate::industrytype::NativeVec;
 use crate::owned_bytes;
-use crate::pool::{PoolCore, PoolId, PoolRecord, RecordPool};
+use crate::pool::{PoolCore, RecordPool, pool_record};
 use crate::raw_field::{read_field, record_accessors, write_field};
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
@@ -245,59 +245,14 @@ impl StoryPage {
     }
 }
 
-impl PoolRecord for StoryPageElement {
-    type Index = StoryPageElementID;
-    const NAME: &'static str = "StoryPageElement";
-    const MAX_SIZE: usize = StoryPageElementID::End.base() as usize;
-    const GROWTH_STEP: usize = 64;
+pool_record!(
+    StoryPageElement,
+    StoryPageElementID(u16),
+    "StoryPageElement",
+    64
+);
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
-    )]
-    fn id(index: usize) -> StoryPageElementID {
-        StoryPageElementID::from_base(index as u16)
-    }
-
-    #[expect(unsafe_code, reason = "the address of the pool item's field")]
-    fn index_address(item: *mut Self) -> *mut StoryPageElementID {
-        // SAFETY: The pool passes the address of an item; no reference is formed.
-        unsafe { &raw mut (*item).index }
-    }
-}
-
-impl PoolId for StoryPageElementID {
-    fn index(self) -> usize {
-        usize::from(self.base())
-    }
-}
-
-impl PoolRecord for StoryPage {
-    type Index = StoryPageID;
-    const NAME: &'static str = "StoryPage";
-    const MAX_SIZE: usize = StoryPageID::End.base() as usize;
-    const GROWTH_STEP: usize = 64;
-
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
-    )]
-    fn id(index: usize) -> StoryPageID {
-        StoryPageID::from_base(index as u16)
-    }
-
-    #[expect(unsafe_code, reason = "the address of the pool item's field")]
-    fn index_address(item: *mut Self) -> *mut StoryPageID {
-        // SAFETY: The pool passes the address of an item; no reference is formed.
-        unsafe { &raw mut (*item).index }
-    }
-}
-
-impl PoolId for StoryPageID {
-    fn index(self) -> usize {
-        usize::from(self.base())
-    }
-}
+pool_record!(StoryPage, StoryPageID(u16), "StoryPage", 64);
 
 /// `_story_page_element_pool`: the pool with all story page elements.
 pub(crate) static STORY_PAGE_ELEMENT_POOL: RecordPool<StoryPageElement> = RecordPool::new();

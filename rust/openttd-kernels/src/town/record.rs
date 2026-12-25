@@ -24,7 +24,7 @@ use crate::house::NUM_HOUSE_ZONES;
 use crate::industrytype::NativeVec;
 use crate::map_func::World;
 use crate::newgrf_storage::PersistentStorage;
-use crate::pool::{PoolCore, PoolId, PoolRecord, RecordPool};
+use crate::pool::{PoolCore, RecordPool, pool_record};
 use crate::services::ByteSpan;
 use crate::station::StationList;
 use crate::subsidy_type::PartsOfSubsidy;
@@ -207,32 +207,7 @@ impl Town {
     }
 }
 
-impl PoolRecord for Town {
-    type Index = TownID;
-    const NAME: &'static str = "Town";
-    const MAX_SIZE: usize = TownID::End.base() as usize;
-    const GROWTH_STEP: usize = 64;
-
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
-    )]
-    fn id(index: usize) -> TownID {
-        TownID::from_base(index as u16)
-    }
-
-    #[expect(unsafe_code, reason = "the address of the pool item's field")]
-    fn index_address(item: *mut Self) -> *mut TownID {
-        // SAFETY: The pool passes the address of an item; no reference is formed.
-        unsafe { &raw mut (*item).index }
-    }
-}
-
-impl PoolId for TownID {
-    fn index(self) -> usize {
-        usize::from(self.base())
-    }
-}
+pool_record!(Town, TownID(u16), "Town", 64);
 
 /// `_town_pool`: the pool of towns.
 pub(crate) static TOWN_POOL: RecordPool<Town> = RecordPool::new();

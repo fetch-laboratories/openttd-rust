@@ -27,7 +27,7 @@ use crate::industry::Industry;
 use crate::industry_type::IndustryID;
 use crate::math::{clamp_to_u8, clamp_to_u16};
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, CargoCallbackMask};
-use crate::pool::{PoolCore, PoolRecord, RecordPool};
+use crate::pool::{PoolCore, RecordPool, pool_record};
 use crate::services_assert::native_assert;
 use crate::source_type::{Source, SourceType};
 use crate::station_type::StationID;
@@ -66,26 +66,7 @@ crate::abi::shared_records! {
     }
 }
 
-impl PoolRecord for CargoPayment {
-    type Index = CargoPaymentID;
-    const NAME: &'static str = "CargoPayment";
-    const MAX_SIZE: usize = CargoPaymentID::End.base() as usize;
-    const GROWTH_STEP: usize = 512;
-
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
-    )]
-    fn id(index: usize) -> CargoPaymentID {
-        CargoPaymentID::from_base(index as u32)
-    }
-
-    #[expect(unsafe_code, reason = "the address of the pool item's field")]
-    fn index_address(item: *mut Self) -> *mut CargoPaymentID {
-        // SAFETY: The pool passes the address of an item; no reference is formed.
-        unsafe { &raw mut (*item).index }
-    }
-}
+pool_record!(CargoPayment, CargoPaymentID(u32), "CargoPayment", 512);
 
 /// `_cargo_payment_pool`: the actual pool to store cargo payments in.
 pub(crate) static CARGO_PAYMENT_POOL: RecordPool<CargoPayment> = RecordPool::new();

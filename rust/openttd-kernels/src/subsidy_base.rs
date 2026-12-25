@@ -19,7 +19,7 @@
 
 use crate::cargo_type::CargoType;
 use crate::company_type::CompanyID;
-use crate::pool::{PoolCore, PoolId, PoolRecord, RecordPool};
+use crate::pool::{PoolCore, RecordPool, pool_record};
 use crate::source_type::Source;
 use crate::subsidy_type::SubsidyID;
 
@@ -76,32 +76,7 @@ impl Subsidy {
     }
 }
 
-impl PoolRecord for Subsidy {
-    type Index = SubsidyID;
-    const NAME: &'static str = "Subsidy";
-    const MAX_SIZE: usize = SubsidyID::End.base() as usize;
-    const GROWTH_STEP: usize = 1;
-
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
-    )]
-    fn id(index: usize) -> SubsidyID {
-        SubsidyID::from_base(index as u16)
-    }
-
-    #[expect(unsafe_code, reason = "the address of the pool item's field")]
-    fn index_address(item: *mut Self) -> *mut SubsidyID {
-        // SAFETY: The pool passes the address of an item; no reference is formed.
-        unsafe { &raw mut (*item).index }
-    }
-}
-
-impl PoolId for SubsidyID {
-    fn index(self) -> usize {
-        usize::from(self.base())
-    }
-}
+pool_record!(Subsidy, SubsidyID(u16), "Subsidy", 1);
 
 /// `_subsidy_pool`: pool for the subsidies.
 pub(crate) static SUBSIDY_POOL: RecordPool<Subsidy> = RecordPool::new();

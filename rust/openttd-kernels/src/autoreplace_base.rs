@@ -12,7 +12,7 @@
 //! game-state mutex serializes every entry.
 
 use crate::fleet::{EngineRenewRef, GroupServices, OpenTTDEngineRenew, Renew};
-use crate::pool::{PoolId, TypedPool};
+use crate::pool::TypedPool;
 
 /// `EngineRenewID`: `PoolID<uint16_t, struct EngineRenewIDTag, 64000, 0xFFFF>`.
 #[repr(transparent)]
@@ -26,11 +26,7 @@ impl EngineRenewID {
     pub const Invalid: Self = Self(0xFFFF);
 }
 
-impl PoolId for EngineRenewID {
-    fn index(self) -> usize {
-        usize::from(self.base())
-    }
-}
+crate::pool::pool_id!(EngineRenewID);
 
 /// Typed view of the renewal pool: its slots hold each renewal's shell and record.
 pub(crate) type Pool = TypedPool<EngineRenewID, Renew, OpenTTDEngineRenew>;

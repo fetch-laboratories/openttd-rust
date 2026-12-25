@@ -141,11 +141,7 @@ impl SpriteGroupID {
     pub const Invalid: Self = Self(0xFFFF_FFFF);
 }
 
-impl crate::pool::PoolId for SpriteGroupID {
-    fn index(self) -> usize {
-        self.0 as usize
-    }
-}
+crate::pool::pool_id!(SpriteGroupID);
 
 /// `CallbackResult`.
 pub type CallbackResult = u16;

@@ -18,7 +18,7 @@ use crate::group_type::GroupID;
 use crate::industrytype::NativeVec;
 use crate::livery::Livery;
 use crate::owned_bytes;
-use crate::pool::{PoolCore, PoolId, PoolRecord, RecordPool};
+use crate::pool::{PoolCore, RecordPool, pool_record};
 use crate::raw_field::record_accessors;
 use crate::services::ByteSpan;
 use crate::vehicle_type::VehicleType;
@@ -134,32 +134,7 @@ impl Group {
     }
 }
 
-impl PoolRecord for Group {
-    type Index = GroupID;
-    const NAME: &'static str = "Group";
-    const MAX_SIZE: usize = GroupID::End.base() as usize;
-    const GROWTH_STEP: usize = 16;
-
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
-    )]
-    fn id(index: usize) -> GroupID {
-        GroupID::from_base(index as u16)
-    }
-
-    #[expect(unsafe_code, reason = "the address of the pool item's field")]
-    fn index_address(item: *mut Self) -> *mut GroupID {
-        // SAFETY: The pool passes the address of an item; no reference is formed.
-        unsafe { &raw mut (*item).index }
-    }
-}
-
-impl PoolId for GroupID {
-    fn index(self) -> usize {
-        usize::from(self.base())
-    }
-}
+pool_record!(Group, GroupID(u16), "Group", 16);
 
 /// `_group_pool`: pool of groups.
 pub(crate) static GROUP_POOL: RecordPool<Group> = RecordPool::new();

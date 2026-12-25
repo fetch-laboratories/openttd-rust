@@ -187,11 +187,7 @@ crate::base_bitset_type::impl_enum_bitset!(
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderListID(u16);
 crate::strong_typedef_type::impl_base!(OrderListID, u16);
-impl crate::pool::PoolId for OrderListID {
-    fn index(self) -> usize {
-        usize::from(self.0)
-    }
-}
+crate::pool::pool_id!(OrderListID);
 
 impl OrderListID {
     /// Native `PoolID::Begin()`.

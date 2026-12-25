@@ -30,7 +30,7 @@ use crate::industrytype::NativeVec;
 use crate::map_func::World;
 use crate::newgrf_roadstop::RoadStopSpec;
 use crate::newgrf_station::StationSpec;
-use crate::pool::{PoolId, TypedPool};
+use crate::pool::TypedPool;
 use crate::raw_field::{record_accessors, write_field};
 use crate::roadstop_base::RoadStop;
 use crate::services::{ByteSpan, Services};
@@ -735,11 +735,7 @@ pub(crate) fn is_in_use(st: *const BaseStation) -> bool {
     )
 }
 
-impl PoolId for StationID {
-    fn index(self) -> usize {
-        usize::from(self.base())
-    }
-}
+crate::pool::pool_id!(StationID);
 
 /// Typed view of the station pool: its slots hold each shell and its record.
 pub(crate) type Pool = TypedPool<StationID, BaseStation, BaseStationShell>;

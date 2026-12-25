@@ -19,7 +19,7 @@ use crate::company_type::CompanyID;
 use crate::industrytype::NativeVec;
 use crate::league_type::{LeagueTableElementID, LeagueTableID, Link, LinkType};
 use crate::owned_bytes;
-use crate::pool::{PoolCore, PoolId, PoolRecord, RecordPool};
+use crate::pool::{PoolCore, RecordPool, pool_record};
 use crate::raw_field::{read_field, record_accessors};
 use crate::services::ByteSpan;
 
@@ -87,59 +87,14 @@ impl LeagueTable {
     }
 }
 
-impl PoolRecord for LeagueTableElement {
-    type Index = LeagueTableElementID;
-    const NAME: &'static str = "LeagueTableElement";
-    const MAX_SIZE: usize = LeagueTableElementID::End.base() as usize;
-    const GROWTH_STEP: usize = 64;
+pool_record!(
+    LeagueTableElement,
+    LeagueTableElementID(u16),
+    "LeagueTableElement",
+    64
+);
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
-    )]
-    fn id(index: usize) -> LeagueTableElementID {
-        LeagueTableElementID::from_base(index as u16)
-    }
-
-    #[expect(unsafe_code, reason = "the address of the pool item's field")]
-    fn index_address(item: *mut Self) -> *mut LeagueTableElementID {
-        // SAFETY: The pool passes the address of an item; no reference is formed.
-        unsafe { &raw mut (*item).index }
-    }
-}
-
-impl PoolId for LeagueTableElementID {
-    fn index(self) -> usize {
-        usize::from(self.base())
-    }
-}
-
-impl PoolRecord for LeagueTable {
-    type Index = LeagueTableID;
-    const NAME: &'static str = "LeagueTable";
-    const MAX_SIZE: usize = LeagueTableID::End.base() as usize;
-    const GROWTH_STEP: usize = 4;
-
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
-    )]
-    fn id(index: usize) -> LeagueTableID {
-        LeagueTableID::from_base(index as u8)
-    }
-
-    #[expect(unsafe_code, reason = "the address of the pool item's field")]
-    fn index_address(item: *mut Self) -> *mut LeagueTableID {
-        // SAFETY: The pool passes the address of an item; no reference is formed.
-        unsafe { &raw mut (*item).index }
-    }
-}
-
-impl PoolId for LeagueTableID {
-    fn index(self) -> usize {
-        usize::from(self.base())
-    }
-}
+pool_record!(LeagueTable, LeagueTableID(u8), "LeagueTable", 4);
 
 /// `_league_table_element_pool`: the pool with all league table elements.
 pub(crate) static LEAGUE_TABLE_ELEMENT_POOL: RecordPool<LeagueTableElement> = RecordPool::new();
