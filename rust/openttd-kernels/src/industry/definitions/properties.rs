@@ -1,7 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Action0 industry and tile property interpretation (`newgrf_act0_industries.cpp`),
 //! including incremental failure effects.
-use super::Services;
 use crate::bitmath_func::{gb, sb};
 use crate::cargo_registry::get_cargo_translation;
 use crate::cargo_type::{CargoLabel, CargoType};
@@ -18,6 +17,7 @@ use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_internal::ChangeInfoResult;
 use crate::newgrf_text_type::GRFStringID;
+use crate::table::build_industry::ORIGIN_INDUSTRY_SPECS;
 use crate::table::strings::{
     STR_NEWGRF_ERROR_INVALID_ID, STR_NEWGRF_ERROR_LIST_PROPERTY_TOO_LONG, STR_NULL,
 };
@@ -148,7 +148,6 @@ unsafe fn read_industry_layouts(
     indsp: *mut IndustrySpec,
     grffile: GRFFileRef<'_>,
     buf: &mut ByteReader,
-    s: &Services,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     let new_num_layouts = buf.read_byte()?;
     let mut definition_size = buf.read_dword()?;
@@ -192,8 +191,7 @@ unsafe fn read_industry_layouts(
                     newgrf_loading::disable_grf(STR_NEWGRF_ERROR_INVALID_ID, None);
                     return Ok(ChangeInfoResult::CIR_DISABLED);
                 }
-                let originals =
-                    unsafe { (*s.origin.add(usize::from(kind.base()))).layouts.as_slice() };
+                let originals = ORIGIN_INDUSTRY_SPECS[usize::from(kind.base())].layouts;
                 if usize::from(laynbr) >= originals.len() {
                     grf_msg!(
                         1,
@@ -204,7 +202,7 @@ unsafe fn read_industry_layouts(
                     return Ok(ChangeInfoResult::CIR_DISABLED);
                 }
                 // `k == 0`, so the layout is still empty and this replaces it.
-                layout.extend_from_slice(originals[usize::from(laynbr)].as_slice());
+                layout.extend_from_slice(originals[usize::from(laynbr)]);
                 break;
             }
             // Or table definition finalisation
@@ -484,7 +482,6 @@ pub(crate) unsafe fn industries_change_info(
         );
         return Ok(ChangeInfoResult::CIR_INVALID_ID);
     }
-    let s = unsafe { &*loading.industry };
     let shared = loading.shared();
     // Allocate industry specs if they haven't been allocated already.
     let specs = unsafe { industrytype::file_specs(grffile.as_ptr()) };
@@ -525,7 +522,7 @@ pub(crate) unsafe fn industries_change_info(
                 // Only need to do it once. If ever it is called again, it should not
                 // do anything
                 if indsp.is_null() {
-                    let mut industry = unsafe { (*s.origin.add(usize::from(subs_id))).clone() };
+                    let mut industry = ORIGIN_INDUSTRY_SPECS[usize::from(subs_id)].spec();
                     industry.enabled = true;
                     industry.grf_prop.local_id = id as u16;
                     industry.grf_prop.subst_id = u16::from(subs_id);
@@ -562,7 +559,7 @@ pub(crate) unsafe fn industries_change_info(
             }
             // Set industry layout(s)
             0x0A => {
-                let status = unsafe { read_industry_layouts(id, indsp, grffile, buf, s) }?;
+                let status = unsafe { read_industry_layouts(id, indsp, grffile, buf) }?;
                 if status == ChangeInfoResult::CIR_DISABLED {
                     return Ok(status);
                 }

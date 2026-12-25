@@ -368,11 +368,7 @@ pub(crate) const OBJECTS: crate::objects::ObjectServices = crate::objects::Objec
 
 /// `crate::industry::tile::TileServices` with every callback unreachable.
 pub(crate) const INDUSTRY_TILES: crate::industry::tile::TileServices =
-    crate::industry::tile::TileServices {
-        shared: ptr::null(),
-        toffee_offset: unreachable1,
-        resolver: unreachable0,
-    };
+    crate::industry::tile::TileServices::TEST_TABLE;
 
 /// `crate::aircraft::Leaves` with every callback unreachable.
 pub(crate) const AIRCRAFT_LEAVES: crate::aircraft::Leaves = crate::aircraft::Leaves::TEST_TABLE;
@@ -382,12 +378,8 @@ pub(crate) const MOVEMENT: crate::movement::MovementServices =
     crate::movement::MovementServices::TEST_TABLE;
 
 /// `crate::animated_tile::Services` with every table null.
-pub(crate) const ANIMATION: crate::animated_tile::Services = crate::animated_tile::Services {
-    industries: ptr::null(),
-    industry_tiles: ptr::null(),
-    shared: ptr::null(),
-    town: ptr::null(),
-};
+pub(crate) const ANIMATION: crate::animated_tile::Services =
+    crate::animated_tile::Services::TEST_TABLE;
 
 /// `crate::fleet::transactions::Services` with every callback unreachable.
 pub(crate) const FLEET_TRANSACTIONS: crate::fleet::transactions::Services =

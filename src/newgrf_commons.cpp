@@ -31,7 +31,6 @@
 
 #include "table/strings.h"
 
-#include "rust/industry_definition_ffi.h"
 #include "rust/services_ffi.h"
 
 /* GetTerrainType, ErrorUnknownCallbackResult and the two boolean converters are defined in Rust (newgrf_commons.rs). */

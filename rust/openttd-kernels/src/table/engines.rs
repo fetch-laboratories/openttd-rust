@@ -7,7 +7,7 @@
 
 //! `table/engines.h`: all the data for vehicles.
 
-use crate::cargo_type::{CargoLabel, CargoType, MixedCargoType};
+use crate::cargo_type::CargoType;
 use crate::economy_type::Price;
 use crate::engine::records::{
     AircraftVehicleInfo, EngineInfo, RailVehicleInfo, RoadVehicleInfo, ShipVehicleInfo,
@@ -17,7 +17,7 @@ use crate::engine_type::{
     RailVehicleTypes, VisualEffect,
 };
 use crate::landscape_type::{LandscapeType, LandscapeTypes};
-use crate::newgrf::CargoLabelChoice;
+use crate::newgrf::{CargoLabelChoice, cargo_label};
 use crate::newgrf_callbacks::VehicleCallbackMasks;
 use crate::rail_type::{RailType, RailTypes};
 use crate::road_type::RoadType;
@@ -72,28 +72,6 @@ const fn engine_info(
     }
 }
 
-/// A row's `std::variant<CargoLabel, MixedCargoType>`.
-macro_rules! engine_cargo_label {
-    (MCT_GRAIN_WHEAT_MAIZE) => {
-        engine_cargo_label!(@mixed MixedCargoType::MCT_GRAIN_WHEAT_MAIZE)
-    };
-    (MCT_VALUABLES_GOLD_DIAMONDS) => {
-        engine_cargo_label!(@mixed MixedCargoType::MCT_VALUABLES_GOLD_DIAMONDS)
-    };
-    (@mixed $cargo:expr) => {
-        CargoLabelChoice {
-            value: $cargo.to_underlying() as u32,
-            mixed: true,
-        }
-    };
-    ($label:ident) => {
-        CargoLabelChoice {
-            value: CargoLabel::$label.base(),
-            mixed: false,
-        }
-    };
-}
-
 /// Writes the properties of a train into the `EngineInfo` struct.
 /// `a` base introduction date (days since 1920-01-01), `b` decay speed, `c` life length
 /// (years), `d` base life (years), `e` cargo type, `f` the climates.
@@ -104,7 +82,7 @@ macro_rules! MT {
             $b,
             [CalendarYear::from_base($c), CalendarYear::from_base($d)],
             5,
-            engine_cargo_label!($e),
+            cargo_label!($e),
             &$f,
             EngineMiscFlags::EMPTY,
         )
@@ -121,7 +99,7 @@ macro_rules! MM {
             $b,
             [CalendarYear::from_base($c), CalendarYear::from_base($d)],
             5,
-            engine_cargo_label!($e),
+            cargo_label!($e),
             &$f,
             EngineMiscFlags::from_element(EngineMiscFlag::RailIsMU),
         )
@@ -138,7 +116,7 @@ macro_rules! MW {
             $b,
             [CalendarYear::from_base($c), CalendarYear::from_base($d)],
             5,
-            engine_cargo_label!($e),
+            cargo_label!($e),
             &$f,
             EngineMiscFlags::EMPTY,
         )
@@ -155,7 +133,7 @@ macro_rules! MR {
             $b,
             [CalendarYear::from_base($c), CalendarYear::from_base($d)],
             5,
-            engine_cargo_label!($e),
+            cargo_label!($e),
             &$f,
             EngineMiscFlags::EMPTY,
         )
@@ -172,7 +150,7 @@ macro_rules! MS {
             $b,
             [CalendarYear::from_base($c), CalendarYear::from_base($d)],
             10,
-            engine_cargo_label!($e),
+            cargo_label!($e),
             &$f,
             EngineMiscFlags::EMPTY,
         )
@@ -189,7 +167,7 @@ macro_rules! MA {
             $b,
             [CalendarYear::from_base($c), CalendarYear::from_base($d)],
             20,
-            engine_cargo_label!(CT_INVALID),
+            cargo_label!(CT_INVALID),
             &$e,
             EngineMiscFlags::EMPTY,
         )

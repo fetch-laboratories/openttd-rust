@@ -5,9 +5,8 @@
 #include "clock_ffi.h"
 #include "engine_ffi.h"
 #include "company_adapter.h"
-#include "house_definition_table.h"
+#include "house_resolver_table.h"
 #include "station_definition_table.h"
-#include "industry_definition_ffi.h"
 #include "type_registry_ffi.h"
 #include "newgrf_global_ffi.h"
 #include "generic_ffi.h"
@@ -31,8 +30,7 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 		.engines = &EngineServices(),
 		.finance = &GetRustCompanyFinanceServices(),
 		.generic = &GetRustGenericServices(),
-		.houses = &GetHouseDefinitionServices(),
-		.industry = &GetIndustryDefinitionServices(),
+		.houses = &GetHouseResolverServices(),
 		.objects = &GetRustObjectServices(),
 		.stations = &GetStationDefinitionServices(),
 		.types = &GetRustTypeRegistryServices(),

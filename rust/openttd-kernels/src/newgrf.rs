@@ -1758,6 +1758,33 @@ pub struct CargoLabelChoice {
     pub mixed: bool,
 }
 
+/// The [`CargoLabelChoice`] of a constant by its name in the original's tables: a `CT_` label or
+/// an `MCT_` mixed cargo type.
+macro_rules! cargo_label {
+    (MCT_LIVESTOCK_FRUIT) => {
+        $crate::newgrf::cargo_label!(@mixed MCT_LIVESTOCK_FRUIT)
+    };
+    (MCT_GRAIN_WHEAT_MAIZE) => {
+        $crate::newgrf::cargo_label!(@mixed MCT_GRAIN_WHEAT_MAIZE)
+    };
+    (MCT_VALUABLES_GOLD_DIAMONDS) => {
+        $crate::newgrf::cargo_label!(@mixed MCT_VALUABLES_GOLD_DIAMONDS)
+    };
+    (@mixed $cargo:ident) => {
+        $crate::newgrf::CargoLabelChoice {
+            value: $crate::cargo_type::MixedCargoType::$cargo.to_underlying() as u32,
+            mixed: true,
+        }
+    };
+    ($label:ident) => {
+        $crate::newgrf::CargoLabelChoice {
+            value: $crate::cargo_type::CargoLabel::$label.base(),
+            mixed: false,
+        }
+    };
+}
+pub(crate) use cargo_label;
+
 /// `GetActiveCargoLabel(const std::initializer_list<CargoLabel> &)`: the first label of
 /// `labels` that has a cargo type, or `CT_INVALID`.
 pub(crate) fn get_active_cargo_label_of(labels: &[CargoLabel]) -> CargoLabel {

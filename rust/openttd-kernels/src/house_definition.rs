@@ -27,28 +27,10 @@ use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_callbacks::HouseCallbackMasks;
 use crate::newgrf_internal::ChangeInfoResult;
 use crate::table::strings::{STR_NEWGRF_ERROR_INVALID_ID, STR_NEWGRF_ERROR_LIST_PROPERTY_TOO_LONG};
+use crate::table::town_land::original_house_specs;
 use crate::timer_game_calendar::{CalendarTime, CalendarYear};
+use crate::town::resolver::ResolverServices;
 use crate::{newgrf_loading, override_manager};
-
-/// The native inputs of the house definitions: the resolver table, which `ResetHouses`
-/// installs, and `_original_house_specs`, which it copies.
-#[repr(C)]
-pub struct Services {
-    origin: *const HouseSpec,
-    resolver: *const crate::town::resolver::ResolverServices,
-}
-impl Services {
-    /// The shared table.
-    #[expect(unsafe_code, reason = "reads the process-lifetime resolver table")]
-    fn shared(&self) -> &crate::services::Services {
-        // SAFETY: The resolver table and its shared table are process-lifetime.
-        unsafe { (*self.resolver).shared() }
-    }
-}
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDHouseDefinitionServices" ["house_definition"] => Services { origin, resolver };
-}
 
 /// Ignore a house property, retaining its original byte consumption.
 fn ignore_property(
@@ -103,7 +85,7 @@ fn ignore_property(
     reason = "cargo_acceptance[prop - 0x0D], error->param_value[1] = prop and Clamp()'s int as uint8_t"
 )]
 pub(crate) fn town_house_change_info(
-    s: &Services,
+    s: &ResolverServices,
     grffile: GRFFileRef<'_>,
     first: u32,
     last: u32,
@@ -623,23 +605,18 @@ fn ensure_early_house(bitmask: HouseZones) {
     }
 }
 
-/// `ResetHouses`: reset and initialise house specs.
-#[expect(
-    unsafe_code,
-    reason = "fills the canonical specs from the native default table"
-)]
-pub fn reset(s: &Services) {
+/// `ResetHouses`: reset and initialise house specs. `resolver` is the resolver table to install.
+#[expect(unsafe_code, reason = "fills the canonical specs")]
+pub(crate) fn reset(resolver: *const ResolverServices) {
     // SAFETY: Serialized storage; the borrow ends before the class reset.
     let specs = unsafe { crate::house::house_specs() };
     specs.clear();
     specs.reserve(usize::from(NEW_HOUSE_OFFSET));
-    crate::town::resolver::exchange(s.resolver);
+    crate::town::resolver::exchange(resolver);
     crate::town::resolver::reset_house_classes();
     // Copy default houses.
-    // SAFETY: `origin` addresses `_original_house_specs`, of `NEW_HOUSE_OFFSET` records.
-    let origin = unsafe { std::slice::from_raw_parts(s.origin, usize::from(NEW_HOUSE_OFFSET)) };
     // SAFETY: As above; the class reset does not reach the specs.
-    unsafe { crate::house::house_specs() }.edit(|specs| specs.extend_from_slice(origin));
+    unsafe { crate::house::house_specs() }.edit(|specs| specs.extend(original_house_specs()));
     // Reset any overrides that have been set.
     // SAFETY: The process-wide manager; no reference to it is live.
     unsafe {
@@ -714,7 +691,7 @@ pub fn set_entity_spec(hs: *mut HouseSpec) {
     clippy::cast_possible_truncation,
     reason = "HouseSpec::Get(i) of the size_t i, below NUM_HOUSES"
 )]
-pub fn finalise(s: &Services) {
+pub(crate) fn finalise(s: &ResolverServices) {
     // If there are no houses with start dates before 1930, then all houses with start dates
     // of 1930 have them reset to 0. This is in order to be compatible with TTDPatch, where
     // if no houses have start dates before 1930 and the date is before 1930, the game

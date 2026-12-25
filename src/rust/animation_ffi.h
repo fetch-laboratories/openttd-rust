@@ -6,12 +6,7 @@
 #include "../animated_tile_map.h"
 #include "town_ffi.h"
 #include "industry_ffi.h"
-struct OpenTTDAnimationServices {
-	const OpenTTDIndustryServices *industries;
-	const OpenTTDIndustryTileServices *industry_tiles;
-	const OpenTTDSharedServices *shared;
-	const OpenTTDTownLeaves *town;
-};
+#include "abi-table-animation.h"
 extern "C" {
 const OpenTTDAnimationServices *openttd_rust_animation_exchange(const OpenTTDAnimationServices *);
 void openttd_rust_animation_add(uint32_t, bool);

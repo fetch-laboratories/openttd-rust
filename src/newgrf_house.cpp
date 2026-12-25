@@ -22,7 +22,6 @@
 #include "newgrf_cargo.h"
 #include "station_base.h"
 #include "viewport_func.h"
-#include "rust/house_definition_table.h"
 #include "rust/house_ffi.h"
 #include "rust/house_resolver_table.h"
 #include "rust/services_newgrf.h"
@@ -38,18 +37,6 @@ const OpenTTDHouseResolverServices &GetHouseResolverServices() noexcept
 	static const OpenTTDHouseResolverServices services{
 		.shared = &GetRustSharedServices(),
 		.towns = &GetRustTownServices(),
-	};
-	return services;
-}
-
-
-extern const HouseSpec _original_house_specs[NEW_HOUSE_OFFSET];
-
-const OpenTTDHouseDefinitionServices &GetHouseDefinitionServices() noexcept
-{
-	static const OpenTTDHouseDefinitionServices services{
-		.origin = _original_house_specs,
-		.resolver = &GetHouseResolverServices(),
 	};
 	return services;
 }
