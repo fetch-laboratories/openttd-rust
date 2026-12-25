@@ -86,7 +86,7 @@ Planned and reviewed, waiting on a port that is open:
 Planned and reviewed, waiting only for a slot; it goes first, because phase 2's exit needs it:
 - **#1503** (original industry and house definitions) with phase 2's last two slots (`hide_filling_percent`, `LinkGraphJob::thread`); about 6,050 changed lines, some 4,500 of them table and oracle rows. It overlaps #1321 PR 1a most.
 
-Being planned: **#1506** (phase 5's input-driven comparison of windows; a tools PR, which holds no slot). It also observes text, sprites and the cursor for #1402 to #1404, so it is wanted before #1403.
+Running beside the ports, without a slot: **#1506** (phase 5's input-driven comparison of windows, a tools PR of about 1,950 lines). It also observes text, sprites and the cursor for #1402 to #1404, so it is wanted before #1403. The window descriptor table moved to #1507.
 
 Behind them, as [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393)'s table says: #1401 (sprites), #1402 (fonts), #1403 (drawing primitives), #1404 (viewport), #1405 (screenshots), #1406 (save codec), #1320 and #1321.
 
