@@ -31,5 +31,16 @@
     "reason": "The same row in the generated completeness visitor of the blitter table.",
     "retirement_condition": "When the video driver is Rust.",
     "retiring_owner": "phase 5 (the video driver)"
+  },
+  {
+    "added": {
+      "rust/expanded.rs | openttd_rust_blitter_post_resize": 1
+    },
+    "counter": "exports",
+    "existing_alternatives": "None: `Blitter::PostResize` had a C++ body until its last class was ported.",
+    "kind": "growth",
+    "reason": "`Blitter::PostResize`: the video drivers tell the blitter that the screen has a new size, and the blitters with an animation buffer allocate it then.",
+    "retirement_condition": "When the video drivers are Rust.",
+    "retiring_owner": "phase 5 (the video driver)"
   }
 ]
