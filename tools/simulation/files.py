@@ -40,22 +40,19 @@ class Result(core.Result, total=False):
     files: dict[str, int]
 
 
-def member(
-    name: str,
-    contents: bytes = b"",
-    kind: bytes = b"0",
-    prefix: str = "",
-    link: str = "",
-    magic: bytes = b"ustar",
-) -> bytes:
-    """One entry of a tar: its header, and its contents with their padding."""
+# Where a tar header holds the fields the cases vary.
+FIELDS = {"kind": 156, "link": 157, "magic": 257, "prefix": 345}
+
+
+def member(name: str, contents: bytes = b"", **fields: bytes) -> bytes:
+    """One entry of a tar: its header, and its contents with their padding. It is a
+    regular file of the `ustar` format where `fields` does not say otherwise."""
     header = bytearray(512)
     header[: len(name)] = name.encode()
     header[124:135] = f"{len(contents):011o}".encode()
-    header[156:157] = kind
-    header[157 : 157 + len(link)] = link.encode()
-    header[257 : 257 + len(magic)] = magic
-    header[345 : 345 + len(prefix)] = prefix.encode()
+    for field_name, value in {"kind": b"0", "magic": b"ustar", **fields}.items():
+        start = FIELDS[field_name]
+        header[start : start + len(value)] = value
     return bytes(header) + contents + bytes(-len(contents) % 512)
 
 
@@ -65,9 +62,9 @@ MEMBERS = b"".join(
         member("Folder/", kind=b"5"),
         member("Folder/Upper.OBG", SET % (b"InTar", b"INTR")),
         member("./dotted/./file.obs", b"[metadata]\n"),
-        member("name.obm", b"[metadata]\n", prefix="long/prefix"),
-        member("hard", kind=b"1", link="Folder/Upper.OBG"),
-        member("soft", kind=b"2", link="Folder/Upper.OBG"),
+        member("name.obm", b"[metadata]\n", prefix=b"long/prefix"),
+        member("hard", kind=b"1", link=b"Folder/Upper.OBG"),
+        member("soft", kind=b"2", link=b"Folder/Upper.OBG"),
         bytes(512),
         member("after-zeros.obg", SET % (b"After", b"AFTR")),
         member("folder/upper.obg", b"a second entry of one name"),

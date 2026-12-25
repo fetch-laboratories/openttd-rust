@@ -54,5 +54,19 @@
     "reason": "RandomAccessFile is a Rust record that SpriteFile starts with and C++ constructs in place. OpenTTDFileScanner holds the two callbacks and the target of a C++ FileScanner. OpenTTDPathSetup holds the compiled-in directories, the configuration file's name and the two callbacks of DeterminePaths.",
     "retirement_condition": "OpenTTDRandomAccessFile when no C++ holds one; OpenTTDFileScanner with the last C++ class derived from FileScanner; OpenTTDPathSetup when the file names and the Windows paths are Rust's.",
     "retiring_owner": "#1401, #1394 PR 2, #1320 and #1405 (OpenTTDRandomAccessFile: sprites, music, sounds and height maps); #1394 PR 2 and PR 3 and phase 5 (OpenTTDFileScanner's base sets, file lists, scripts, languages and social plugins); #1321 and #1400 (OpenTTDPathSetup's configuration file names); phase 5 (its Windows paths)"
+  },
+  {
+    "kind": "lint",
+    "tool": "ruff",
+    "site": "tools/simulation/files.py | prepare | PLR0913",
+    "before": [],
+    "after": [
+      6
+    ],
+    "operation": "files.prepare",
+    "source_contract": "The scenario runner's `prepare` hook (`models.Prepare`, called by `game.prepare_scenario`) passes seven positional arguments: scenario, binaries, builds, out, timeout, env and result; Ruff leaves out the unused `_builds`.",
+    "reason": "A scenario family's `prepare` takes the hook's fixed signature; every family that defines one carries the same row in migration/ruff-debt.json (load_errors.py, old_saves.py among them).",
+    "retiring_owner": "#1199",
+    "retirement_condition": "When the hook passes one record."
   }
 ]
