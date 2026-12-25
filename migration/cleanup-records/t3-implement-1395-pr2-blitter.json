@@ -9,5 +9,27 @@
     "reason": "`VideoDriver::GetInstance()->GetAnimBuffer()`: the driver's animation buffer, which 40bpp-anim draws in and asks for once in each call that uses it, as the original does.",
     "retirement_condition": "When the video driver is Rust.",
     "retiring_owner": "phase 5 (the video driver)"
+  },
+  {
+    "added": {
+      "abi-table-blitter.h": 4
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "None: the C++ side fills the table that Rust declares.",
+    "kind": "growth",
+    "reason": "Three rows of the native blitter table, with the forward declaration of `Palette`: the driver's animation buffer, and the addresses of `_cur_palette` and `_screen_disable_anim`, which the 32bpp and 40bpp blitters read as the original does.",
+    "retirement_condition": "With the state each row reaches: the current palette, the drawing state and the video driver.",
+    "retiring_owner": "#1401 (_cur_palette); #1403 (_screen_disable_anim); phase 5 (the video driver)"
+  },
+  {
+    "added": {
+      "generated/abi-visit-OpenTTDBlitterServices.hpp": 3
+    },
+    "counter": "outside_cpp",
+    "existing_alternatives": "None: it fails for a slot left unfilled.",
+    "kind": "growth",
+    "reason": "The same three rows in the generated completeness visitor of the blitter table.",
+    "retirement_condition": "With the rows of the table.",
+    "retiring_owner": "#1401, #1403 and phase 5"
   }
 ]

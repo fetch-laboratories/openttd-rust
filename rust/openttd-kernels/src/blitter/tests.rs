@@ -74,18 +74,20 @@ extern "C" fn recolour_sprite(sprite: PaletteID, sprite_type: SpriteType) -> *co
 
 /// The stand-ins of the state outside the blitters. Each test has a process of its own, and no
 /// reference to one outlives the statement that asks for it.
-#[expect(unsafe_code, reason = "one test at a time uses the statics")]
 mod native {
     use super::{ANIM, CUR_PALETTE, Palette, SCREEN};
 
+    #[expect(unsafe_code, reason = "one test at a time uses the static")]
     pub(super) fn anim() -> &'static mut Vec<u8> {
         // SAFETY: The module's contract.
         unsafe { &mut *ANIM.get() }
     }
+    #[expect(unsafe_code, reason = "one test at a time uses the static")]
     pub(super) fn cur_palette() -> &'static mut Palette {
         // SAFETY: The module's contract.
         unsafe { &mut *CUR_PALETTE.get() }
     }
+    #[expect(unsafe_code, reason = "one test at a time uses the static")]
     pub(super) fn set_screen(pixels: &mut [u8]) {
         // SAFETY: The module's contract.
         unsafe { (*SCREEN.get()).dst_ptr = pixels.as_mut_ptr().cast() };

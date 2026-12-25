@@ -39,9 +39,10 @@ pub(super) struct Optimized;
 
 /// `SpriteData`: data stored about a (single) sprite. The data of all zoomlevels follows it.
 #[repr(C)]
+#[derive(Default)]
 struct SpriteData {
     /// Offsets (from .data) to streams for different zoom levels, and the normal and remap image
-    /// information.
+    /// information. Those of a zoom level that was not encoded are 0.
     offset: [SpriteCollMap<u32>; 2],
 }
 
@@ -382,9 +383,8 @@ pub(super) fn encode(
 
     let dest_sprite = allocator.allocate_sprite(sprite.root(), size_of::<SpriteData>() + len);
 
-    // `data`, the address after the header.
-    let dst = dest_sprite.wrapping_add(1).cast::<SpriteData>();
-    let data = dst.wrapping_add(1).cast::<u8>();
+    let mut dst = SpriteData::default();
+    let data = Sprite::data(dest_sprite);
     let mut offset = 0;
     for z in zoom_levels() {
         let Some(Streams { px, n }) = &streams[z] else {
@@ -395,17 +395,20 @@ pub(super) fn encode(
             (n.as_ptr().cast::<u8>(), size_of_val(&**n)),
         ];
         for (stream, (bytes, length)) in level.into_iter().enumerate() {
-            // SAFETY: The contract of `spriteloader`: the memory has room for the offsets, which
-            // the allocator filled with zeros, and for `len` bytes after them.
+            dst.offset[stream][z] = offset as u32;
+            // SAFETY: The contract of `spriteloader`: the memory has room for `len` bytes after
+            // the offsets.
             unsafe {
-                (&raw mut (*dst).offset[stream])
-                    .cast::<u32>()
-                    .offset(z.to_underlying().into())
-                    .write(offset as u32);
-                std::ptr::copy_nonoverlapping(bytes, data.add(offset), length);
+                let dst = data.add(size_of::<SpriteData>() + offset);
+                std::ptr::copy_nonoverlapping(bytes, dst, length);
             }
             offset += length;
         }
+    }
+    // SAFETY: As above; the offsets come first.
+    unsafe {
+        let dst = (&raw const dst).cast::<u8>();
+        std::ptr::copy_nonoverlapping(dst, data, size_of::<SpriteData>());
     }
 
     dest_sprite
