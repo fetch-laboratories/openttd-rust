@@ -75,13 +75,25 @@ class MultiplayerTests(unittest.TestCase):
             ("client", "MIXED_FIXTURE", "missing identity"),
             ("client", "sync_frame=124", "sync_frame=125"),
             ("client", "sync_seed_1=20", "sync_seed_1=21"),
-            ("client", "Client::SendQuit()", "Sync error detected"),
-            ("server", "Receive_CLIENT_QUIT()", "SendError(): error=8"),
         ):
             path = Path(self.session.directory) / side / "stderr.log"
             old = path.read_text()
             path.write_text(old.replace(before, after))
             with self.subTest(before=before), self.assertRaises(RuntimeError):
+                multiplayer.check(self.session, self.source)
+            path.write_text(old)
+        # Beside complete logs, so only the search for these errors can fail them.
+        for side, line in (
+            ("client", "Sync error detected"),
+            ("server", "SendError(): error=8"),
+        ):
+            path = Path(self.session.directory) / side / "stderr.log"
+            old = path.read_text()
+            path.write_text(f"{old}{line}\n")
+            with (
+                self.subTest(line=line),
+                self.assertRaisesRegex(RuntimeError, "desync"),
+            ):
                 multiplayer.check(self.session, self.source)
             path.write_text(old)
         for code in (-9, 1):

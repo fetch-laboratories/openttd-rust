@@ -47,23 +47,6 @@ byte is unwritten, so the five-byte term deliberately reports a maximum.
 Warm queries use Rust-owned cached labels without map crossings. Counts include
 startup and all simulation work; elapsed times include startup/save output.
 
-Negative connectivity probe (temporary candidate edit; restore before committing):
-
-```sh
-cp src/pathfinder/water_regions.cpp /tmp/water-regions-original.cpp
-python3 - <<'PYTHON'
-from pathlib import Path
-p = Path("src/pathfinder/water_regions.cpp")
-s = p.read_text().replace("\tCFollowTrackWater ft;", "\tif (tile == 48809) return INVALID_TILE.base();\n\tCFollowTrackWater ft;", 1)
-p.write_text(s)
-PYTHON
-python3 tools/migration.py simulate water-structures-route --jobs 2 # must fail
-cp /tmp/water-regions-original.cpp src/pathfinder/water_regions.cpp
-python3 tools/migration.py build --jobs 2
-```
-
-This removes the source fixture's west aqueduct ramp from candidate region
-connectivity. It must break the route witness and/or produce semantic differences.
 Ship YAPF ownership reuses this corpus. Every water scenario enables ship
 controller and YAPF branch witnesses for a distinct candidate and fails when a
 profile is missing or a required branch is zero (not in `--self`/`--benchmark`);
@@ -80,7 +63,4 @@ The 5,120-node track and map-derived region limits are exercised with injected
 native graph leaves and unchanged CYapfBaseT timing checks. These synthetic
 fixtures do not claim reachable-map coverage.
 
-Negative cache probe: temporarily replace Rust's `if path[0] == end` with
-`if !cache.0.is_empty() || path[0] == end`, run the paired ferry scenario and require
-VEHS path differences, then restore and rerun it. The reference and masks remain
-unchanged. #86's remaining aircraft corpus is separate work.
+#86's remaining aircraft corpus is separate work.

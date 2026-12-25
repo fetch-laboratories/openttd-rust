@@ -3100,7 +3100,7 @@ class ReviewerTests(unittest.TestCase):
                 "review-170-records-porting-3, review-170-records-porting-4)",
                 out,
             )
-            self.assertFalse((Path(directory) / "171.json").exists())
+            self.assertFalse((Path(directory) / "170.json").exists())
 
     def test_report_accepts_any_model_and_still_checks_format(self) -> None:
         other = (
