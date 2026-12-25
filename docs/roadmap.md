@@ -4,22 +4,22 @@ Root selects here; `AGENTS.md` and the docs in its routing table define process.
 
 ## Where the fork stands
 
-The tip and the counts are merge 358 (`38b7950340`). Phase 2 is current; phases 1 and 3 have exited.
+The tip and the counts are merge 370 (`c6b5567b61`). Phase 2 is current: its last port has merged and its memory check (#1533) is left; phases 1 and 3 have exited.
 
-| Metric (`port-metrics.py --whole-fork`, v5) | Merge 358 |
+| Metric (`port-metrics.py --whole-fork`, v5) | Merge 370 |
 | --- | ---: |
-| Original C++ remaining / retired | 168,662 / 115,693 (40.69%) |
-| Fork source glue (incl. generated records) | 21,019 |
-| Tracked `tools/` C++ / ABI non-record C++ | 10,068 / 1,983 |
-| Measured fork C++ series | 201,732 |
+| Original C++ remaining / retired | 160,154 / 124,201 (43.68%) |
+| Fork source glue (incl. generated records) | 21,342 |
+| Tracked `tools/` C++ / ABI non-record C++ | 10,915 / 1,968 |
+| Measured fork C++ series | 194,379 |
 | Candidate-compiled embedded C++ (`COMMAND_SOURCE`) | 720 |
-| Candidate C++ upper bound | 202,452 |
-| Rust `.rs` code / oracle text | 316,114 / 30,119 |
-| Tooling code lines | 113,099 |
-| Exports / callback slots | 1,933 / 737 |
+| Candidate C++ upper bound | 195,099 |
+| Rust `.rs` code / oracle text | 328,373 / 31,203 |
+| Tooling code lines | 116,769 |
+| Exports / callback slots | 2,031 / 666 |
 
 - **Baselines (m358):** 3 shared-accessor hits, 4 rebound-callee, 14 uncalled-member-export, 0 uncalled-function and uncalled-free-function.
-- **Closed cleanup inventories (m358):** 110 missing comment lines, 58 bare-integer sites outside export shims and 412 in them, 38 export-only >7-param functions (`migration/clippy-debt.json`: 1,394 rows / 3,727 diagnostics).
+- **Closed cleanup inventories (m370):** 137 missing comment lines, 56 bare-integer sites outside export shims and 412 in them, 38 export-only >7-param functions (`migration/clippy-debt.json`: 1,394 rows / 3,727 diagnostics).
 - **Counting commands:** `python3 tools/port-metrics.py --whole-fork`, `python3 tools/code-standards-inventory.py`, and rule-corpus lines via `cat AGENTS.md $(git ls-files 'docs/*.md' 'docs/**/*.md' | grep -v -E '^docs/(roadmap.md|history/|workflow-lessons/)') | wc -l`.
 - **Coverage & deep checks:** new gaps go on #156's sub-issues (#1038, #1039, #1040, #1126, #1041, #1042, #1043); #1533's memory check runs at phase 2's exit ([deep checks](deep-checks.md#policy)).
 
@@ -42,23 +42,23 @@ Counted at merge 356, six of six scenarios equal. Nothing is near its band and n
 
 Execution order: phase 2, then phases 4, 5, 6 ([goal and phases](planning.md#goal-and-phases), [ADR 0057](adr/0057-networking-moves-to-phase-5.md)). Rate history and verdicts live in [navigation log](history/navigation.md).
 
-| Area (merge 358) | Original | Remaining | Fork glue | Removed by |
+| Area (merge 370) | Original | Remaining | Fork glue | Removed by |
 | --- | ---: | ---: | ---: | --- |
-| Simulation logic | 47,424 | 7,389 | 2,204 | Phase 4 startup (#1400); phase 5 drawing (#1447), window facades (#1448) and command facades (#1501) |
-| Simulation storage | 13,724 | 6,249 | 915 | Phase 5: headers and pool shells (#1502), command headers (#1501); phase 4 startup and timers (#1400) |
-| Save/load | 13,388 | 1,732 | 294 | The settings chunks (`OPTS`, `PATS`) in phase 4, and the codec's C++ with them |
-| Script API | 14,908 | 7,070 | 1,513 | GUI in phase 5; class declarations, wrappers and VM shims in phase 6 |
-| Network | 12,713 | 9,345 | 1,008 | Phase 5 ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)) |
-| NewGRF | 10,785 | 1,447 | 354 | Phase 4 for text, settings, sound (#1320) and profiling; GUI and drawing resolvers in phase 5 |
-| Support | 21,617 | 15,145 | 1,179 | Phase 4 |
-| Graphics and viewport | 10,985 | 7,632 | 146 | Phase 4 |
-| Data tables | 17,295 | 9,822 | 54 | #1503, which can start now; #1447 and #1448 in phase 5; the rest with phase 4's owners |
-| GUI | 52,179 | 51,126 | 1,005 | Phase 5 |
-| Platform | 11,941 | 11,828 | 75 | Phase 5 |
-| Vendored | 55,148 | 38,353 | 0 | `fmt`, `opengl`, `catch2` and three small ones (29,605) with their last C++ user; Squirrel (8,774) in phase 6 |
-| Upstream tests & fork test glue | 2,248 | 1,524 | 1,839 | With tested code / pools (#736); Catch2 at last C++ test |
-| Boundary layer | 0 | 0 | 10,433 | Each side's owner; final exit |
-| **Source total** | **284,355** | **168,662** | **21,019** | **189,681 compiled (+12,051 tools/ABI + 720 `COMMAND_SOURCE` = 202,452)** |
+| Simulation logic | 47,424 | 7,299 | 2,072 | Phase 4 startup (#1400); phase 5 drawing (#1447), window facades (#1448) and command facades (#1501) |
+| Simulation storage | 13,724 | 6,234 | 908 | Phase 5: headers and pool shells (#1502), command headers (#1501); phase 4 startup and timers (#1400) |
+| Save/load | 13,388 | 1,724 | 290 | The settings chunks (`OPTS`, `PATS`) in phase 4, and the codec's C++ with them |
+| Script API | 14,908 | 7,026 | 1,491 | GUI in phase 5; class declarations, wrappers and VM shims in phase 6 |
+| Network | 12,713 | 8,760 | 1,175 | Phase 5 ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)) |
+| NewGRF | 10,785 | 1,107 | 341 | Phase 4 for text, settings, sound (#1320) and profiling; GUI and drawing resolvers in phase 5 |
+| Support | 21,617 | 12,075 | 1,264 | Phase 4 |
+| Graphics and viewport | 10,985 | 5,930 | 341 | Phase 4 |
+| Data tables | 17,295 | 7,587 | 43 | #1447 and #1448 in phase 5; the rest with phase 4's owners |
+| GUI | 52,179 | 51,054 | 1,050 | Phase 5 |
+| Platform | 11,941 | 11,709 | 85 | Phase 5 |
+| Vendored | 55,148 | 38,180 | 0 | `fmt`, `opengl`, `catch2` and two small ones (29,406) with their last C++ user; Squirrel (8,774) in phase 6 |
+| Upstream tests & fork test glue | 2,248 | 1,469 | 1,799 | With tested code / pools (#736); Catch2 at last C++ test |
+| Boundary layer | 0 | 0 | 10,483 | Each side's owner; final exit |
+| **Source total** | **284,355** | **160,154** | **21,342** | **181,496 compiled (+12,883 tools/ABI + 720 `COMMAND_SOURCE` = 195,099)** |
 
 | Order | Stage | Remaining scope | Exit criterion | Status |
 | ---: | --- | --- | --- | --- |
@@ -135,8 +135,8 @@ An agent holds each; the PR's status comment has its state. They fill the seven 
 | Work | State | Next action |
 | --- | --- | --- |
 | Platform cadence | Running at merge 365 | Next at merge 375 ([every 10th](root-workflow.md#cadences)) |
-| Tools batch | [#1528](https://github.com/fetch-laboratories/openttd-rust/issues/1528) collects items | Pick at the stocktake after merge 370 |
-| Speed set & stocktake | Stocktake counts at merge 358, profile at merge 356 (`.local/worktrees/root-stocktake-345`). In a busy session run it in halves | Next stocktake after merge 370 |
+| Tools batch | [#1528](https://github.com/fetch-laboratories/openttd-rust/issues/1528) collects items | Pick when #1525 and #1520 PR B have merged, since two items change workflow files |
+| Speed set & stocktake | Stocktake counts at merge 370, profile at merge 356 and owed for merge 370, in a slot that a port frees (`.local/worktrees/root-stocktake-345`). In a busy session run it in halves | Next stocktake after merge 382 |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes):
 - Speed & stocktake: `.local/worktrees/root-stocktake-345`, `.local/stocktake-311/`, `.local/stocktake-299/`, `.local/stocktake-287/`, `.local/stocktake-275/`, `.local/stocktake-263/`, `.local/worktrees/root-stocktake-255`, `.local/stocktake-255/`, `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`, `.local/integration-records/`.
