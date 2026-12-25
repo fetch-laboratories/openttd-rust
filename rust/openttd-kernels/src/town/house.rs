@@ -43,6 +43,7 @@ use crate::company_func::{current_company, set_current_company};
 use crate::company_type::{CompanyID, Owner};
 use crate::direction_type::DiagDirection;
 use crate::economy_func::economy_is_in_recession;
+use crate::economy_func::scale_by_cargo_scale;
 use crate::economy_type::ExpensesType;
 use crate::history_type::THIS_MONTH;
 use crate::house::{BuildingFlag, BuildingFlags, HouseExtraFlag, HouseSpec, NEW_HOUSE_OFFSET};
@@ -63,6 +64,7 @@ use crate::random_func::chance16_i;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Services};
 use crate::services_assert::native_assert;
 use crate::settings_type::PlaceHouses;
+use crate::settings_type::settings_game;
 use crate::slope_func::{flattening_foundation, get_slope_max_z, is_steep_slope};
 use crate::slope_type::{Foundation, Slope};
 use crate::table::strings::{
@@ -104,8 +106,6 @@ crate::abi::service_table! {
     "OpenTTDHouseServices" ["house"] => pub struct HouseServices {
         pub commands: *const CommandServices,
         pub cost: *const CommandCostServices,
-        pub place_houses: extern "C" fn() -> u8,
-        pub scale_cargo: extern "C" fn(u32) -> u32,
     }
 }
 
@@ -625,7 +625,7 @@ impl<'a> House<'a> {
             amount = (amount + 1) >> 1;
         }
         // Scale by cargo scale setting.
-        amount = (self.h.scale_cargo)(amount);
+        amount = scale_by_cargo_scale(amount, true);
         if amount == 0 {
             return;
         }
@@ -777,7 +777,7 @@ impl<'a> House<'a> {
         } else {
             let pax = TownProductionEffect::TPE_PASSENGERS;
             let mail = TownProductionEffect::TPE_MAIL;
-            match self.s.settings().town_cargogen_mode() {
+            match settings_game().economy.town_cargogen_mode.get() {
                 TownCargoGenMode::TCGM_ORIGINAL => {
                     // Original (quadratic) cargo generation algorithm.
                     self.town_generate_cargo_original(
@@ -866,7 +866,7 @@ impl<'a> House<'a> {
                     }
                 }
                 let mut modes = TownExpandModes::from_element(TownExpandMode::Buildings);
-                if unsafe { self.s.settings().allow_town_roads.read() } {
+                if settings_game().economy.allow_town_roads.get() {
                     modes = modes.with(TownExpandModes::from_element(TownExpandMode::Roads));
                 }
                 self.engine(t)
@@ -975,7 +975,7 @@ impl<'a> House<'a> {
             // SAFETY: Valid company; immediate canonical (not scratch) rating read.
             let current = i32::from(unsafe { (*t).ratings[usize::from(company.base())] });
             if rating > current
-                && TownCouncilAttitudes::from_underlying(crate::town::council_tolerance(self.s))
+                && TownCouncilAttitudes::from_underlying(crate::town::council_tolerance())
                     != TownCouncilAttitudes::TOWN_COUNCIL_PERMISSIVE
             {
                 witness::hit(W_CLEAR_REFUSED);
@@ -1047,7 +1047,7 @@ impl<'a> House<'a> {
         z_new: i32,
         tileh_new: Slope,
     ) {
-        if crate::autoslope::autoslope_enabled(self.s) {
+        if crate::autoslope::autoslope_enabled() {
             let mut house = self.world().get_house_type(tile);
             // Modifies house to the ID of the north tile.
             self.get_house_north_part(&mut house);
@@ -1104,7 +1104,7 @@ impl<'a> House<'a> {
         let replace = args.replace;
         let c = self.costs();
         if crate::session::game_mode() != GameMode::GM_EDITOR
-            && PlaceHouses::from_underlying((self.h.place_houses)()) == PlaceHouses::PH_FORBIDDEN
+            && settings_game().economy.place_houses.get() == PlaceHouses::PH_FORBIDDEN
         {
             // CMD_ERROR.
             crate::command_func::cmd_error(crate::services::Cost(call.result, c));
@@ -1206,8 +1206,8 @@ impl<'a> House<'a> {
                 }
             }
             let town = crate::town::spatial::closest_town_from_tile(self.s, tile, u32::MAX);
-            let house_completed = PlaceHouses::from_underlying((self.h.place_houses)())
-                == PlaceHouses::PH_ALLOWED_CONSTRUCTED;
+            let house_completed =
+                settings_game().economy.place_houses.get() == PlaceHouses::PH_ALLOWED_CONSTRUCTED;
             // `BuildTownHouse` takes `uint8_t random_bits`.
             let random_bits = gb(random_func::random(), 0, 8) as u8;
             self.engine(town.cast_mut()).build_town_house(
@@ -1304,7 +1304,7 @@ impl<'a> House<'a> {
                     &mut *a,
                     &mut *always,
                 );
-                if LandscapeType::from_underlying((self.l.climate)()) != LandscapeType::Temperate
+                if settings_game().game_creation.landscape.get() != LandscapeType::Temperate
                     && has_bit(callback, 12)
                 {
                     // The 'S' bit indicates food instead of goods.

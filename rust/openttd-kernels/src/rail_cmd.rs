@@ -51,6 +51,7 @@ use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadTyp
 use crate::script_object::PackCommand;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::signal_func::{signal_against_trackdir, signal_along_trackdir, signal_on_track};
 use crate::signal_type::{SignalType, SignalVariant};
 use crate::slope_func::{
@@ -90,18 +91,18 @@ use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::witness as w;
 
-/// Immutable native service table: the native callees of the rail commands that have no
-/// Rust port, and those of the road, tunnel, water, depot and station commands that share
-/// the table.
-#[repr(C)]
-pub struct RailCommandServices {
-    pub shared: *const Services,
-    pub cost: *const CommandCostServices,
-    pub command: *const CommandServices,
-    /// The train table, for the reservation and level crossing owners.
-    pub train: *const crate::train::Leaves,
-    /// `construction.crossing_with_competitor`.
-    pub crossing_with_competitor: extern "C" fn() -> bool,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// Immutable native service table: the native callees of the rail commands that have no
+    /// Rust port, and those of the road, tunnel, water, depot and station commands that share
+    /// the table.
+    "OpenTTDRailCommandServices" ["rail_command"] => pub struct RailCommandServices {
+        pub command: *const CommandServices,
+        pub cost: *const CommandCostServices,
+        pub shared: *const Services,
+        /// The train table, for the reservation and level crossing owners.
+        pub train: *const crate::train::Leaves,
+    }
 }
 
 impl RailCommandServices {
@@ -626,7 +627,8 @@ impl<'a> Ctx<'a> {
 
         /* check track/slope combination */
         if f_new == Foundation::FOUNDATION_INVALID
-            || (f_new != Foundation::FOUNDATION_NONE && !self.shared.settings().build_on_slopes())
+            || (f_new != Foundation::FOUNDATION_NONE
+                && !settings_game().construction.build_on_slopes.get())
         {
             return out.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
         }
@@ -794,7 +796,7 @@ impl<'a> Ctx<'a> {
                         return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
                     }
 
-                    if !(self.s.crossing_with_competitor)()
+                    if !settings_game().construction.crossing_with_competitor.get()
                         && current_company() != Owner::OWNER_DEITY
                     {
                         ret.tile_ownership(self.command, tile);
@@ -1449,7 +1451,9 @@ impl<'a> Ctx<'a> {
          */
 
         if tileh != Slope::SLOPE_FLAT {
-            if !self.shared.settings().build_on_slopes() || !can_build_depot_by_tileh(dir, tileh) {
+            if !settings_game().construction.build_on_slopes.get()
+                || !can_build_depot_by_tileh(dir, tileh)
+            {
                 return cost.error(STR_ERROR_FLAT_LAND_REQUIRED);
             }
             cost.add_cost(crate::company::price(Price::PR_BUILD_FOUNDATION));
@@ -1804,7 +1808,7 @@ impl<'a> Ctx<'a> {
                     v.vehicle().tile(),
                     crate::train::get_vehicle_trackdir(self.train, self.shared, v),
                     true,
-                    self.shared.settings().forbid_90_deg(),
+                    settings_game().pf.forbid_90_deg.get(),
                 )
             {
                 w::hit(w::RAIL_CMD_SIGNAL_RESERVE);
@@ -2408,7 +2412,7 @@ impl<'a> Ctx<'a> {
 
                 /* Converting to the same type or converting 'hidden' elrail -> rail */
                 if r#type == totype
-                    || (self.shared.settings().disable_elrails()
+                    || (settings_game().vehicle.disable_elrails.get()
                         && totype == RailType::RAILTYPE_RAIL
                         && r#type == RailType::RAILTYPE_ELECTRIC)
                 {
@@ -2879,8 +2883,8 @@ impl<'a> Ctx<'a> {
             mut tileh_new,
             rail_bits,
         } = args;
-        if !self.shared.settings().build_on_slopes()
-            || !crate::autoslope::autoslope_enabled(self.shared)
+        if !settings_game().construction.build_on_slopes.get()
+            || !crate::autoslope::autoslope_enabled()
         {
             return cost.error(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
         }
@@ -3023,8 +3027,8 @@ impl<'a> Ctx<'a> {
             } else {
                 0
             });
-        } else if self.shared.settings().build_on_slopes()
-            && crate::autoslope::autoslope_enabled(self.shared)
+        } else if settings_game().construction.build_on_slopes.get()
+            && crate::autoslope::autoslope_enabled()
             && autoslope_check_for_entrance_edge(
                 &self.world,
                 tile,
@@ -3455,17 +3459,6 @@ pub unsafe extern "C" fn openttd_rust_rail_convert(
             diagonal,
         },
     );
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDRailCommandServices" ["probe"] => RailCommandServices {
-        shared,
-        cost,
-        command,
-        train,
-        crossing_with_competitor,
-    };
 }
 
 #[cfg(test)]

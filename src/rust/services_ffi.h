@@ -37,8 +37,6 @@ enum Slope : uint8_t;
 struct OpenTTDKdtreeKey { uint16_t coordinate; uint16_t id; };
 struct OpenTTDCalendarYMD { int32_t year; uint8_t month, day; };
 struct OpenTTDFoundationSlope { int32_t z; Slope slope; };
-struct OpenTTDEnvironmentServices;
-const OpenTTDEnvironmentServices &GetRustEnvironmentServices() noexcept;
 /* The tables C++ fills for Rust are defined in shared_services_table.h, which only the C++ that fills or calls them includes. */
 struct OpenTTDSharedServices;
 extern const OpenTTDSharedServices _rust_shared_services;

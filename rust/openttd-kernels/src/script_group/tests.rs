@@ -15,7 +15,6 @@ use crate::group::fixture::TestGroups;
 use crate::script_object::test_support::COMPANY;
 use crate::script_object::{packed, planned};
 use crate::script_vehicle::tests::with_vehicles;
-use crate::settings_type::SettingAddresses;
 use crate::test_kit::leak;
 use crate::vehicle_type::VehicleType as GameVehicleType;
 use crate::vehiclelist::VehicleListType;
@@ -25,7 +24,7 @@ use crate::vehiclelist::VehicleListType;
 /// without a primary vehicle has no usage.
 #[test]
 fn the_usage_is_the_mean_of_the_primary_vehicles() {
-    with_vehicles(&SettingAddresses::NULL, |s| {
+    with_vehicles(|s| {
         let shared = leak(crate::services::Services {
             vehicle_pool: crate::orders::tests::vehicle_pool(),
             ..*s.command.shared

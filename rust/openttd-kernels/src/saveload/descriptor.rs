@@ -234,6 +234,7 @@ pub(super) fn savegame_file_type(services: &OpenTTDSaveLoadServices, sld: Sld) -
         SaveLoadType::SL_VAR => super::file_type(sld.conv()).0 as u8,
 
         SaveLoadType::SL_STDSTR
+        | SaveLoadType::SL_RUSTSTR
         | SaveLoadType::SL_ARR
         | SaveLoadType::SL_VECTOR
         | SaveLoadType::SL_DEQUE => {

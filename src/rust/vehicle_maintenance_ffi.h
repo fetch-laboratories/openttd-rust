@@ -10,17 +10,6 @@
 #define RUST_VEHICLE_MAINTENANCE_FFI_H
 #include "service_defaults.hpp"
 #include "services_ffi.h"
-struct OpenTTDClockServices;
-struct OpenTTDCompanyIdentityServices;
-struct OpenTTDFleetGroupServices;
-struct OpenTTDFleetTransactionServices;
-struct OpenTTDSharedServices;
-struct OpenTTDVehicleMaintenanceServices {
-	const OpenTTDClockServices *clock;
-	const OpenTTDCompanyIdentityServices *company;
-	const OpenTTDFleetGroupServices *group;
-	const OpenTTDSharedServices *shared;
-	const OpenTTDFleetTransactionServices *transaction;
-};
+#include "abi-table-vehicle_maintenance.h"
 extern const OpenTTDVehicleMaintenanceServices _rust_vehicle_maintenance_services;
 #endif /* RUST_VEHICLE_MAINTENANCE_FFI_H */

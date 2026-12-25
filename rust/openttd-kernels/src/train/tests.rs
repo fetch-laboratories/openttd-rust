@@ -230,6 +230,9 @@ mod bodies {
     #[allow(unsafe_code, reason = "binds the native assertion policy in the child")]
     fn update_speed_of_an_unknown_acceleration_model_takes_the_native_unreachable_path() {
         static MODEL: u8 = 2;
+        settings_game().vehicle.train_acceleration_model.set(
+            crate::vehicle_type::AccelerationModel::from_underlying(MODEL),
+        );
         if in_child(
             "train::tests::bodies::update_speed_of_an_unknown_acceleration_model_takes_the_native_unreachable_path",
             "model 2",
@@ -239,15 +242,10 @@ mod bodies {
         {
             return;
         }
-        let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
-            train_acceleration_model: &raw const MODEL,
-            ..crate::settings_type::SettingAddresses::NULL
-        }));
         let f = Fixture::new(
             LOCAL,
             front_engine(),
             &Services {
-                settings,
                 not_reached,
                 ..SHARED
             },
@@ -306,25 +304,10 @@ mod bodies {
     #[expect(unsafe_code, reason = "stores to the fixture's ground cache")]
     fn current_max_speed_in_a_depot_and_on_a_bridge() {
         const BRIDGE_TYPE: u8 = 9;
-        thread_local! {
-            static MODEL: Cell<u8> = const { Cell::new(0) };
-        }
         let bridge = crate::bridge::bridge_spec(u32::from(BRIDGE_TYPE));
         let bridge_speed = bridge.speed();
         bridge.set_speed(90);
-        let settings = crate::settings_type::SettingAddresses {
-            train_acceleration_model: MODEL.with(Cell::as_ptr).cast_const(),
-            ..crate::settings_type::SettingAddresses::NULL
-        };
-        let f = Fixture::new(
-            LOCAL,
-            front_engine(),
-            &Services {
-                settings: &raw const settings,
-                ..SHARED
-            },
-            &VEHICLE,
-        );
+        let f = Fixture::new(LOCAL, front_engine(), &Services { ..SHARED }, &VEHICLE);
         let mut map = crate::map_func::fixture::TestMap::new(6, 6);
         // A bridge head: the bridge bit of `m5`, and the type in bits 2 to 5 of `m6`.
         map.set_tile_type(TILE, TileType::MP_TUNNELBRIDGE);
@@ -337,7 +320,9 @@ mod bodies {
         v.set_cached_max_curve_speed(180);
         crate::orders::current_order(v.vehicle()).set_max_speed(160);
         for (model, in_depot) in [(0, 160), (1, 61)] {
-            MODEL.set(model);
+            settings_game().vehicle.train_acceleration_model.set(
+                crate::vehicle_type::AccelerationModel::from_underlying(model),
+            );
             for (track, hidden, speed) in [
                 (TrackBits::TRACK_BIT_X, false, 160),
                 (TrackBits::TRACK_BIT_WORMHOLE, true, 160),
@@ -977,15 +962,13 @@ mod bodies {
             fn new(owner: Owner, subtype: u8) -> Self {
                 static MODEL: u8 =
                     crate::vehicle_type::AccelerationModel::AM_REALISTIC.to_underlying();
-                let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
-                    train_acceleration_model: &raw const MODEL,
-                    ..crate::settings_type::SettingAddresses::NULL
-                }));
+                settings_game().vehicle.train_acceleration_model.set(
+                    crate::vehicle_type::AccelerationModel::from_underlying(MODEL),
+                );
                 let mut f = Fixture::new(
                     owner,
                     subtype,
                     &Services {
-                        settings,
                         local_company,
                         ..SHARED
                     },
@@ -1538,7 +1521,6 @@ mod lengths {
     /// parts in the depot are not checked.
     #[test]
     fn each_broken_train_is_reported_once_and_the_game_pauses_once() {
-        static PAUSE_LEVEL: u8 = CommandPauseLevel::NoActions.to_underlying();
         crate::services_assert::isolate_test!(isolate_test_check, record_failure);
         let mut map = crate::map_func::fixture::TestMap::new(6, 6);
         map.set_tile_type(DEPOT, TileType::MP_RAILWAY);
@@ -1546,15 +1528,15 @@ mod lengths {
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             ..tt::MOVEMENT
         }));
+        settings_game()
+            .construction
+            .command_pause_level
+            .set(CommandPauseLevel::NoActions);
         crate::company_func::set_current_company(OWNER);
         SHARED.set(leak(Services {
             command_post,
             map: crate::map_func::fixture::statics(),
             movement: &raw const *movement,
-            settings: leak(crate::settings_type::SettingAddresses {
-                command_pause_level: &raw const PAUSE_LEVEL,
-                ..crate::settings_type::SettingAddresses::NULL
-            }),
             vehicle_pool: VEHICLES.with_borrow(crate::test_kit::TestVehicles::slot),
             ..tt::SHARED
         }));

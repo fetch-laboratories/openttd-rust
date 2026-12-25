@@ -35,7 +35,7 @@ inline void FixtureSetNext(Vehicle *v, Vehicle *next) { openttd_rust_vehicle_set
 #define FIXTURE_NEW_CARGO(st, ct) (openttd_rust_goods_entry_create_data(&FIXTURE_FIELD(st, goods)[ct]), FIXTURE_CARGO(st, ct))
 #define FIXTURE_TOTAL_COUNT(st, ct) TotalCount(FIXTURE_FIELD(st, goods)[ct])
 #define FIXTURE_CATCHMENT_TILES(st) GetStationCatchmentTiles(st)
-#define FIXTURE_CATCHMENT_RADIUS(st) openttd_rust_station_catchment_radius((st)->record, &GetRustStationCatchmentServices())
+#define FIXTURE_CATCHMENT_RADIUS(st) openttd_rust_station_catchment_radius((st)->record)
 #define FIXTURE_INDUSTRIES_NEAR(st) GetStationIndustriesNear(st)
 /** A typed value as the candidate record stores it. */
 template <typename T>

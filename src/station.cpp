@@ -126,7 +126,6 @@ const OpenTTDStationCatchmentServices &GetRustStationCatchmentServices() noexcep
 		.industry_tile = &GetIndustryTileServices(),
 		.object = &GetRustObjectServices(),
 		.shared = &GetRustSharedServices(),
-		.spread = RustStationSpread,
 		.station = &GetRustStationServices(),
 		.town = &GetRustTownServices(),
 		.visits = &GetRustVehicleVisits(),

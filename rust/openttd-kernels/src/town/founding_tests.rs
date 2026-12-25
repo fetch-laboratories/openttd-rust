@@ -23,6 +23,7 @@ use crate::random_func::testing::GAME;
 use crate::road::RoadTypeFlags;
 use crate::road_type::RoadTypes;
 use crate::services::{ByteSpan, CommandCost};
+use crate::settings_type::settings_newgame;
 use crate::table::strings::{STR_ERROR_NO_SPACE_FOR_TOWN, STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP_SUB};
 use crate::test_kit::{FAKE_COMMAND_COSTS, FakeCost, RecordedCost, TestStations, leak};
 use crate::townname_type::{TownNameParams, TownNames};
@@ -35,8 +36,6 @@ thread_local! {
     static TOTALS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
     /// The progress calls that go on before one cancels the generation.
     static PROGRESS: Cell<u32> = const { Cell::new(0) };
-    /// `_settings_game.difficulty.number_towns`, read through the settings catalog.
-    pub(super) static DENSITY: Cell<u8> = const { Cell::new(0) };
     static ROADS: RefCell<Vec<(TileIndex, RoadBits, RoadType)>> =
         const { RefCell::new(Vec::new()) };
 }
@@ -55,15 +54,14 @@ extern "C" fn set_progress(_: *mut std::ffi::c_void, total: u32) -> bool {
 extern "C" fn increase_progress(_: *mut std::ffi::c_void) -> bool {
     go_on()
 }
-extern "C" fn custom_number() -> u16 {
-    u16::MAX
-}
-
 /// The founding table over the fixture's, with `_price[PR_BUILD_TOWN]` at 100.
 fn founding(fixture: &Fixture) -> &'static FoundingServices {
+    settings_newgame()
+        .game_creation
+        .custom_town_number
+        .set(u16::MAX);
     crate::company::testing::set_price(crate::economy_type::Price::PR_BUILD_TOWN, 100);
     leak(FoundingServices {
-        custom_number,
         increase_progress,
         money_deficit,
         set_progress,
@@ -228,7 +226,7 @@ fn the_default_number_of_towns_scales_with_the_map() {
     let s = founding(&fixture);
     let numbers = || {
         [0, 1, 2, 3, 4].map(|density| {
-            DENSITY.set(density);
+            settings_game().difficulty.number_towns.set(density);
             // SAFETY: The fixture's live tables.
             unsafe { openttd_rust_town_default_number(s) }
         })

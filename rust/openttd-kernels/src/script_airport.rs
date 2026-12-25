@@ -32,6 +32,7 @@ use crate::script_station::{
     STATION_JOIN_ADJACENT, STATION_NEW, StationType, get_station_with_type, is_valid_station,
 };
 use crate::script_tile::is_station_tile;
+use crate::settings_type::settings_game;
 use crate::station_base::{Airport, AirportHangars};
 use crate::station_cmd::{self, CmdBuildAirport};
 use crate::station_map::is_hangar_in;
@@ -88,8 +89,7 @@ fn get_information(r#type: AirportType) -> Option<*const AirportSpec> {
 #[expect(unsafe_code, reason = "reads a spec slot in place")]
 fn get_available(r#type: AirportType) -> Option<*const AirportSpec> {
     // SAFETY: A slot of the static array, under the module's contract.
-    get_information(r#type)
-        .filter(|&r#as| unsafe { AirportSpec::is_available(r#as, newgrf_airport::runtime()) })
+    get_information(r#type).filter(|&r#as| unsafe { AirportSpec::is_available(r#as) })
 }
 
 /// `ScriptAirport::IsValidAirportType`: checks whether the given `AirportType` is valid and
@@ -148,10 +148,9 @@ pub(crate) fn get_airport_height(r#type: AirportType) -> i64 {
 
 /// `ScriptAirport::GetAirportCoverageRadius`: get the coverage radius of this type of airport.
 #[expect(unsafe_code, reason = "a field-sized load of a spec slot")]
-pub(crate) fn get_airport_coverage_radius(s: &Services, r#type: AirportType) -> i64 {
+pub(crate) fn get_airport_coverage_radius(r#type: AirportType) -> i64 {
     get_information(r#type).map_or(-1, |r#as| {
-        let c = crate::station::Ctx::from_shared(s.command.shared);
-        i64::from(if c.s.settings().modified_catchment() {
+        i64::from(if settings_game().station.modified_catchment.get() {
             u32::from(read_field!(r#as, catchment))
         } else {
             CA_UNMODIFIED
@@ -306,7 +305,7 @@ pub(crate) fn get_noise_level_increase(s: &Services, tile: TileIndex, r#type: Ai
         return -1;
     };
 
-    if s.command.shared.settings().station_noise_level() {
+    if settings_game().economy.station_noise_level.get() {
         return i64::from(station_cmd::airport_noise_level_at(
             newgrf_airport::runtime().commands(),
             r#as,
@@ -405,11 +404,8 @@ pub extern "C" fn openttd_rust_script_airport_height(r#type: AirportType) -> i64
 /// `ScriptAirport::GetAirportCoverageRadius`.
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_airport_coverage_radius(
-    s: &Services,
-    r#type: AirportType,
-) -> i64 {
-    get_airport_coverage_radius(s, r#type)
+pub extern "C" fn openttd_rust_script_airport_coverage_radius(r#type: AirportType) -> i64 {
+    get_airport_coverage_radius(r#type)
 }
 
 /// `ScriptAirport::GetNumHangars`.

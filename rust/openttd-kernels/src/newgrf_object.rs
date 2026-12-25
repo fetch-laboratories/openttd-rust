@@ -117,7 +117,7 @@ impl ClassSpec for ObjectSpec {
     }
     /// `ObjectClass::IsUIAvailable`.
     fn is_ui_available(class: crate::newgrf_class::ClassRef<Self>, index: u32) -> bool {
-        crate::objects::is_ever_available(crate::objects::services(), class.get_spec(index))
+        crate::objects::is_ever_available(class.get_spec(index))
     }
     /// `ObjectClass::InsertDefaults`.
     fn insert_defaults() {

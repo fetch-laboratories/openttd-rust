@@ -24,7 +24,7 @@ uint32_t openttd_rust_engine_display_max_speed(const OpenTTDEngineCapabilitiesSe
 uint32_t openttd_rust_engine_power(const OpenTTDEngineCapabilitiesServices *, const OpenTTDEngine *);
 uint32_t openttd_rust_engine_display_weight(const OpenTTDEngineCapabilitiesServices *, const OpenTTDEngine *);
 uint32_t openttd_rust_engine_display_max_te(const OpenTTDEngineCapabilitiesServices *, const OpenTTDEngine *);
-int32_t openttd_rust_engine_life_days(const OpenTTDEngineCapabilitiesServices *, const OpenTTDEngine *);
+int32_t openttd_rust_engine_life_days(const OpenTTDEngine *);
 uint16_t openttd_rust_engine_range(const OpenTTDEngineCapabilitiesServices *, const OpenTTDEngine *);
 uint8_t openttd_rust_engine_can_carry_abi(const OpenTTDEngineCapabilitiesServices *, const OpenTTDEngine *);
 extern "C++" inline bool openttd_rust_engine_can_carry(const OpenTTDEngineCapabilitiesServices *a0, const OpenTTDEngine *a1) { return openttd_rust_engine_can_carry_abi(a0, a1) != 0; }

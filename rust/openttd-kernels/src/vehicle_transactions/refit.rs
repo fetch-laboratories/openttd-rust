@@ -13,6 +13,7 @@ use crate::engine_type::RailVehicleTypes;
 use crate::script_object::PackCommand;
 use crate::services::CommandCost;
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::table::strings::{
     STR_ERROR_TRAIN_MUST_BE_STOPPED_INSIDE_DEPOT, STR_ERROR_VEHICLE_IS_DESTROYED,
 };
@@ -555,7 +556,7 @@ pub(crate) unsafe fn cmd_refit_vehicle(
                 unsafe {
                     crate::road::road_veh_update_cache(s.road, front_handle, auto_refit);
                 }
-                if s.common.base.shared.settings().roadveh_acceleration_model()
+                if settings_game().vehicle.roadveh_acceleration_model.get()
                     != crate::vehicle_type::AccelerationModel::AM_ORIGINAL
                 {
                     crate::ground_vehicle::cargo_changed(

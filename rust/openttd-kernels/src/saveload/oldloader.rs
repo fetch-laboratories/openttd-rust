@@ -20,6 +20,7 @@ use crate::fileio_func::fio_fopen_file;
 use crate::fileio_type::Subdirectory;
 use crate::openttd::{PauseMode, PauseModes};
 use crate::services_assert::not_reached;
+use crate::settings_type::settings_game;
 use crate::stdio::{SEEK_SET, read_file, seek_file, tell_file};
 use crate::strings_type::StringID;
 use crate::table::strings::{
@@ -663,11 +664,10 @@ pub(crate) fn get_old_save_game_name(file: &[u8]) -> Vec<u8> {
 fn load_old_save_game(services: &OldLoaderServices, file: *mut c_void, name: &[u8]) -> StringID {
     let mut state = LoadgameState::new(services, file);
     let ls = State(&raw mut state);
-    let shared = ls.shared();
 
     debug!(oldloader, 3, "Trying to load a TTD(Patch) savegame");
 
-    shared.settings().set_freeform_edges(false); // disable so we can convert map array (SetTileType is still used)
+    settings_game().construction.freeform_edges.set(false); // disable so we can convert map array (SetTileType is still used)
 
     /* Open file */
     if file.is_null() {

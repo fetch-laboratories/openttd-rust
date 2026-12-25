@@ -29,6 +29,7 @@ use crate::industrytype::NativeVec;
 use crate::map_func::Map;
 use crate::services::Services;
 use crate::services_assert::{native_assert, native_check};
+use crate::settings_type::settings_game;
 use crate::station_base::{Airport, get_primary_road_stop};
 use crate::station_type::RoadStopType;
 use crate::station_type::StationID;
@@ -94,7 +95,8 @@ impl StationRect {
             let w = rect_width(new_rect.left, new_rect.right);
             let h = rect_height(new_rect.top, new_rect.bottom);
             if mode != RectMode::ADD_FORCE
-                && (w > i32::from((c.c.spread)()) || h > i32::from((c.c.spread)()))
+                && (w > i32::from(settings_game().station.station_spread.get())
+                    || h > i32::from(settings_game().station.station_spread.get()))
             {
                 native_check!(mode != RectMode::ADD_TRY);
                 return false;
@@ -119,7 +121,8 @@ impl StationRect {
         c: &Ctx<'_>,
     ) -> bool {
         if mode == RectMode::ADD_FORCE
-            || (w <= i32::from((c.c.spread)()) && h <= i32::from((c.c.spread)()))
+            || (w <= i32::from(settings_game().station.station_spread.get())
+                && h <= i32::from(settings_game().station.station_spread.get()))
         {
             // Important when the old rect is completely inside the new rect, resp. the old one was empty.
             let ok = self.before_add_tile(tile, mode, c);
@@ -402,7 +405,6 @@ crate::abi::service_table! {
         pub industry_tile: *const crate::industry::tile::TileServices,
         pub object: *const crate::objects::ObjectServices,
         pub shared: *const Services,
-        pub spread: extern "C" fn() -> u8,
         /// `MoveGoodsToStation`'s station services.
         pub station: *const crate::station_service::World,
         pub town: *const crate::town::Leaves,
@@ -468,11 +470,10 @@ fn tile_catchment_radius(
     world: &crate::map_func::World<'_>,
     tile: TileIndex,
     st: *mut BaseStation,
-    c: &Ctx<'_>,
 ) -> u32 {
     native_assert!(world.is_tile_type(tile, TileType::MP_STATION));
     let kind = world.get_station_type(tile);
-    if c.s.settings().modified_catchment() {
+    if settings_game().station.modified_catchment.get() {
         match kind {
             StationType::Rail => CA_TRAIN,
             StationType::Oilrig => CA_UNMODIFIED,
@@ -497,7 +498,7 @@ fn airport_catchment(st: *mut BaseStation) -> u32 {
 }
 /// `Station::GetCatchmentRadius`: determines the catchment radius of the
 /// station.
-pub(crate) fn catchment_radius(st: *mut BaseStation, c: &Ctx<'_>) -> u32 {
+pub(crate) fn catchment_radius(st: *mut BaseStation) -> u32 {
     let has_stops = |r#type| !get_primary_road_stop(st, r#type).is_null();
     let has_train = || base_station_base::train_station(st).tile != TileIndex::INVALID_TILE;
     let has_ship = || {
@@ -506,7 +507,7 @@ pub(crate) fn catchment_radius(st: *mut BaseStation, c: &Ctx<'_>) -> u32 {
     };
     let has_airport = || Airport::tile(st) != TileIndex::INVALID_TILE;
     let mut ret = CA_NONE;
-    if c.s.settings().modified_catchment() {
+    if settings_game().station.modified_catchment.get() {
         if has_stops(RoadStopType::Bus) {
             ret = ret.max(CA_BUS);
         }
@@ -539,7 +540,7 @@ fn catchment_rect(st: *mut BaseStation, c: &Ctx<'_>) -> StationRect {
     // SAFETY: Live owner; immediate copy.
     let r = unsafe { *rect(st) };
     native_assert!(!r.is_empty());
-    let radius = catchment_radius(st, c) as i32;
+    let radius = catchment_radius(st) as i32;
     /* Compute acceptance rectangle */
     StationRect {
         left: (r.left - radius).max(0),
@@ -670,7 +671,7 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
         return;
     }
     let industry = base_station_base::industry(st);
-    if !c.s.settings().station_serve_neutral() && !industry.is_null() {
+    if !settings_game().station.serve_neutral_industries.get() && !industry.is_null() {
         // The station is associated with an industry, so it only delivers there.
         let location = crate::industry::location(industry);
         // SAFETY: Live owner; immediate mutation.
@@ -727,7 +728,7 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
         if !world.is_tile_type(tile, TileType::MP_STATION) || world.get_station_index(tile) != id {
             continue;
         }
-        let radius = tile_catchment_radius(&world, tile, st, c);
+        let radius = tile_catchment_radius(&world, tile, st);
         if radius == CA_NONE {
             continue;
         }
@@ -760,7 +761,7 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
         if kind == TileType::MP_INDUSTRY {
             let i = crate::industry::get_by_tile(&world.types, tile);
             // An industry with a neutral station cannot be served by this station.
-            if c.s.settings().station_serve_neutral()
+            if settings_game().station.serve_neutral_industries.get()
                 || crate::industry::neutral_station(i).is_null()
             {
                 // SAFETY: Live industry owner; immediate mutation.
@@ -803,7 +804,7 @@ pub(crate) fn for_all_stations_around_tiles(
     let mut seen = Vec::new();
     /* Scan an area around the building covering the maximum possible station
      * to find the possible nearby stations. */
-    let max_c = if c.s.settings().modified_catchment() {
+    let max_c = if settings_game().station.modified_catchment.get() {
         u32::from(MAX_CATCHMENT)
     } else {
         CA_UNMODIFIED
@@ -824,7 +825,9 @@ pub(crate) fn for_all_stations_around_tiles(
             continue; // Waypoint.
         }
         /* Check if station is attached to an industry */
-        if !c.s.settings().station_serve_neutral() && !base_station_base::industry(st).is_null() {
+        if !settings_game().station.serve_neutral_industries.get()
+            && !base_station_base::industry(st).is_null()
+        {
             continue;
         }
         for tile in ta.tiles(c.map) {
@@ -927,7 +930,8 @@ pub(crate) fn production_around_tiles(
     for industry in industries {
         let i = INDUSTRY_POOL.get(industry);
         // Skip industry with neutral station.
-        if !crate::industry::neutral_station(i).is_null() && !c.s.settings().station_serve_neutral()
+        if !crate::industry::neutral_station(i).is_null()
+            && !settings_game().station.serve_neutral_industries.get()
         {
             continue;
         }
@@ -965,7 +969,7 @@ pub(crate) fn acceptance_around_tiles(
     ta.expand(rad, c.map, c.size_y);
     for tile in ta.tiles(c.map) {
         // Ignore industry if it has a neutral station.
-        if !c.s.settings().station_serve_neutral()
+        if !settings_game().station.serve_neutral_industries.get()
             && world.is_tile_type(tile, TileType::MP_INDUSTRY)
             && !crate::industry::neutral_station(crate::industry::get_by_tile(&world.types, tile))
                 .is_null()
@@ -1148,13 +1152,10 @@ pub unsafe extern "C" fn openttd_rust_station_recompute_catchment_for_all(
 }
 /// Native `Station::GetCatchmentRadius`.
 /// # Safety
-/// `st` is a live station; `c` is the live catchment table.
+/// `st` is a live station.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_catchment_radius(
-    st: *mut BaseStation,
-    c: *const CatchmentServices,
-) -> u32 {
-    catchment_radius(st, &unsafe { Ctx::new(c) })
+pub unsafe extern "C" fn openttd_rust_station_catchment_radius(st: *mut BaseStation) -> u32 {
+    catchment_radius(st)
 }
 /// Native `GetProductionAroundTiles`, writing the caller's `CargoArray`.
 /// # Safety

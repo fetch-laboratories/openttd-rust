@@ -58,6 +58,7 @@ use crate::newgrf_spritegroup::{
 use crate::newgrf_storage::PersistentStorageRef;
 use crate::random_func;
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::station_base::Airport;
 use crate::station_map::StationGfx;
 use crate::station_type::{AirportAnimationTrigger, StationID};
@@ -258,7 +259,7 @@ impl AirportSpec {
         unsafe_code,
         reason = "field-sized loads of a live spec and the settings"
     )]
-    pub(crate) unsafe fn is_available(this: *const Self, s: &Services) -> bool {
+    pub(crate) unsafe fn is_available(this: *const Self) -> bool {
         // SAFETY: The caller's contract; field-sized loads.
         let (enabled, min_year, max_year) =
             unsafe { ((*this).enabled, (*this).min_year, (*this).max_year) };
@@ -268,8 +269,7 @@ impl AirportSpec {
         if crate::timer_game_common::calendar_year() < min_year {
             return false;
         }
-        // SAFETY: The settings table names the live game settings.
-        if unsafe { s.shared().settings().never_expire_airports.read() } {
+        if settings_game().station.never_expire_airports.get() {
             return true;
         }
         crate::timer_game_common::calendar_year() <= max_year
@@ -504,15 +504,12 @@ pub extern "C" fn openttd_rust_airport_spec(r#type: u8) -> *const AirportSpec {
 /// `AirportSpec::IsAvailable`, for the C++ facade.
 ///
 /// # Safety
-/// `s` is the installed airport table.
-#[expect(unsafe_code, reason = "the caller's airport table")]
+/// `spec` is a live spec.
+#[expect(unsafe_code, reason = "the export and its caller's live spec")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_airport_available_abi(
-    spec: *const AirportSpec,
-    s: *const Services,
-) -> u8 {
-    // SAFETY: The caller's contract: a live spec and the installed table.
-    u8::from(unsafe { AirportSpec::is_available(spec, &*s) })
+pub unsafe extern "C" fn openttd_rust_airport_available_abi(spec: *const AirportSpec) -> u8 {
+    // SAFETY: The caller's contract: a live spec.
+    u8::from(unsafe { AirportSpec::is_available(spec) })
 }
 /// `AirportSpec::IsWithinMapBounds`, for the C++ facade.
 ///

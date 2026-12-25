@@ -226,7 +226,6 @@ fn context(production: &'static Services) -> &'static TransactionContext {
         map: crate::industry::Map {
             size_x: 64,
             size_y: 64,
-            landscape: 0,
         },
         production,
         tiles: ptr::null(),
