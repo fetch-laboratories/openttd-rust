@@ -136,6 +136,17 @@ pub(crate) fn array_as_hex(data: &[u8]) -> Vec<u8> {
     hex
 }
 
+/// `ConvertHexToBytes(hex, bytes)`: whether `hex` holds exactly the hexadecimal digits of
+/// `bytes`, which it is written to.
+pub(crate) fn hex_as_array(hex: &[u8], bytes: &mut [u8]) -> bool {
+    convert_hex_to_bytes(
+        hex.len(),
+        bytes.len(),
+        |index| hex[index],
+        |index, byte| bytes[index] = byte,
+    )
+}
+
 /// `ConvertHexToBytes`: the hex string must have exactly twice the output
 /// length. Read each pair before writing, preserving partial writes on failure.
 /// Call-local byte accessors retain defined overlapping-span behavior without

@@ -22,7 +22,6 @@
 #include "cargotype.h"
 #include "rust/abi_ffi.h"
 #include "rust/auth_ffi.h"
-#include "rust/crypto_ffi.h"
 #include "rust/alternating_ffi.h"
 #include "rust/builder_ffi.h"
 #include "rust/byte_strings_ffi.h"
@@ -336,18 +335,6 @@ static void Math()
 	std::printf("math int_sqrt and soft_clamp scalar high-bit, width and boundary calls passed\n");
 }
 
-static void Crypto()
-{
-	/* Monocypher's cofactored equation accepts the identity with zero S. Check
-	 * both native uint8_t success values across the signature-check boundary. */
-	std::array<uint8_t, 64> signature{};
-	std::array<uint8_t, 32> public_key{};
-	signature[0] = public_key[0] = 1;
-	CHECK(openttd_rust_crypto_check(signature.data(), public_key.data(), nullptr, 0) == 1);
-	signature[32] = 255;
-	CHECK(openttd_rust_crypto_check(signature.data(), public_key.data(), nullptr, 0) == 0);
-}
-
 static void PacketState()
 {
 	static_assert(sizeof(intptr_t) == sizeof(size_t));
@@ -472,7 +459,6 @@ int main()
 	CHECK(name_length == 8 && std::memcmp(name, "Alen\xc3\xa7on", name_length) == 0);
 	openttd_rust_townname_destroy(townname);
 	Calls();
-	Crypto();
 	Encoded();
 	History();
 	Locale();

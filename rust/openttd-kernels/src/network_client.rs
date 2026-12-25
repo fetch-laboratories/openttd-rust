@@ -46,7 +46,6 @@ pub struct Services {
     pub emergency_save: extern "C" fn(),
     pub enable_encryption:
         extern "C" fn(*mut c_void, *mut crate::auth::Stream, *mut crate::auth::Stream),
-    pub enter_multiplayer: extern "C" fn(),
     pub join_bytes: *mut u32,
     pub join_bytes_total: *mut u32,
     pub join_company: *const u8,
@@ -74,7 +73,6 @@ crate::abi::layouts! {
         delete_info,
         emergency_save,
         enable_encryption,
-        enter_multiplayer,
         join_bytes,
         join_bytes_total,
         join_company,
@@ -696,7 +694,7 @@ pub(crate) fn map_loaded(
         crate::company::set_local_company(f.command.company, join_company(s));
     }
 
-    (s.enter_multiplayer)();
+    crate::social_integration::event_enter_multiplayer(f.command.company.shared);
 
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }

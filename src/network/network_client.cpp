@@ -31,7 +31,6 @@
 #include "network_gamelist.h"
 #include "../core/backup_type.hpp"
 #include "../thread.h"
-#include "../social_integration.h"
 
 #include "table/strings.h"
 
@@ -614,7 +613,6 @@ const OpenTTDNetworkClientServices &GetRustNetworkClientServices() noexcept
 			cs->send_encryption_handler = MakeNetworkEncryptionHandler(send);
 			cs->authentication_handler = nullptr;
 		},
-		.enter_multiplayer = []() noexcept { SocialIntegration::EventEnterMultiplayer(Map::SizeX(), Map::SizeY()); },
 		.join_bytes = &_network_join_bytes,
 		.join_bytes_total = &_network_join_bytes_total,
 		.join_company = reinterpret_cast<const uint8_t *>(&_network_join.company),

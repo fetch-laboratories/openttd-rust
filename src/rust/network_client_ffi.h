@@ -15,7 +15,6 @@ struct OpenTTDNetworkClientServices {
 	void (*delete_info)(void *) noexcept OPENTTD_SERVICE_DEFAULT(delete_info);
 	void (*emergency_save)() noexcept OPENTTD_SERVICE_DEFAULT(emergency_save);
 	void (*enable_encryption)(void *, OpenTTDAuthStream *, OpenTTDAuthStream *) noexcept OPENTTD_SERVICE_DEFAULT(enable_encryption);
-	void (*enter_multiplayer)() noexcept OPENTTD_SERVICE_DEFAULT(enter_multiplayer);
 	uint32_t *join_bytes;
 	uint32_t *join_bytes_total;
 	const uint8_t *join_company;

@@ -965,6 +965,11 @@ ORIGINAL_STATICS = (
         "src/blitter/8bpp_optimized.cpp: temp_buffer",
     ),
     OriginalStatic(
+        f"{RUST}/social_integration.rs",
+        "PLUGINS",
+        "src/social_integration.cpp: _plugins",
+    ),
+    OriginalStatic(
         f"{RUST}/saveload/waypoint_sl.rs",
         "OLD_WAYPOINTS",
         "src/saveload/waypoint_sl.cpp: _old_waypoints",
