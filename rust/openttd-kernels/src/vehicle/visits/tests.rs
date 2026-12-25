@@ -446,10 +446,8 @@ fn leave_station_stores_the_fill_as_the_signed_trip_occupancy() {
 
     leave_station(v, s);
     // SAFETY: As above.
-    assert_eq!(
-        unsafe { v.fill_percent_te_id_address().read() },
-        crate::texteff::INVALID_TE_ID
-    );
+    let te_id = unsafe { v.fill_percent_te_id_address().read() };
+    assert_eq!(te_id, crate::texteff::INVALID_TE_ID);
     assert_eq!(CARGO_PAYMENT_POOL.num_items(), 0);
     assert_eq!(
         calls(),
