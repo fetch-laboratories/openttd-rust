@@ -15,7 +15,6 @@ writes there.
 """
 
 import os
-import pwd
 import re
 import shutil
 import subprocess
@@ -328,6 +327,8 @@ def observe(
 ) -> Observation:
     """What the game does in its tree, and the tree it leaves, with the folders and the
     game's personal folder replaced by names."""
+    import pwd  # Unix only: Windows imports this module and never runs these cases
+
     game = personal_name(run, binary, timeout, env)
     lay_out(case, run, binary, game)
     status, lines = start(case, run, timeout, env)
