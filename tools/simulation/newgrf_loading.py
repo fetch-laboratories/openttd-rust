@@ -2484,6 +2484,35 @@ def require_text_stacks(observations: list[str], phase: str) -> None:
         raise RuntimeError("GRF text stack strings missing: " + phase)
 
 
+def require_text_languages(observations: list[str], phase: str) -> None:
+    """Require the state of each language switch and both language schemes."""
+    languages = [
+        line.split()
+        for line in observations
+        if line.startswith(f"LOADING text {phase} language ")
+    ]
+    if len(languages) != 6 or {int(row[4]) for row in languages} != {
+        0,
+        1,
+        2,
+        7,
+        96,
+        127,
+    }:
+        raise RuntimeError("GRF text language switch missing or duplicated")
+    for row in languages:
+        language = int(row[4])
+        mask = {2: 4, 3: 8, 4: 16}.get(language, 3)
+        expected_mask = sum(1 << value for value in range(32) if value & mask)
+        if (
+            len(row) != 10
+            or int(row[5]) != language
+            or int(row[6]) != expected_mask
+            or row[7:9] != ["true", "true"]
+        ):
+            raise RuntimeError("GRF text language state or old/new scheme differs")
+
+
 def text_observations(
     log: list[str], phases: tuple[str, ...], extended: bool
 ) -> list[str]:
@@ -2516,31 +2545,7 @@ def text_observations(
                 raise RuntimeError("GRF text return ID or bytes missing")
             if row[9] != "-":
                 bytes.fromhex(row[9])
-        languages = [
-            line.split()
-            for line in observations
-            if line.startswith(f"LOADING text {phase} language ")
-        ]
-        if len(languages) != 6 or {int(row[4]) for row in languages} != {
-            0,
-            1,
-            2,
-            7,
-            96,
-            127,
-        }:
-            raise RuntimeError("GRF text language switch missing or duplicated")
-        for row in languages:
-            language = int(row[4])
-            mask = {2: 4, 3: 8, 4: 16}.get(language, 3)
-            expected_mask = sum(1 << value for value in range(32) if value & mask)
-            if (
-                len(row) != 10
-                or int(row[5]) != language
-                or int(row[6]) != expected_mask
-                or row[7:9] != ["true", "true"]
-            ):
-                raise RuntimeError("GRF text language state or old/new scheme differs")
+        require_text_languages(observations, phase)
         if extended:
             require_text_stacks(observations, phase)
         if f"LOADING text {phase} byte80 21" not in observations:
