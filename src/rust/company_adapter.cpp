@@ -22,7 +22,6 @@
 #include "../settings_func.h"
 #include "../sound_func.h"
 #include "../table/strings.h"
-#include "../timer/timer.h"
 #include "../timer/timer_game_tick.h"
 #include "../vehicle_base.h"
 #include "../waypoint_base.h"
@@ -102,7 +101,7 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.network_admin_company_new = [](OpenTTDCompany *c) noexcept { NetworkAdminCompanyNew(reinterpret_cast<const Company *>(c)); },
 		.network_clients_to_spectators = [](uint8_t company) noexcept { NetworkClientsToSpectators(CompanyID(company)); },
 		.network_server = RustNetworkServer,
-		.objectives = []() noexcept { return &GetRustObjectivesServices(); },
+		.objectives = RustObjectivesServices,
 		.set_default_company_settings = [](uint8_t company, CompanySettings *settings) noexcept { SetDefaultCompanySettings(CompanyID(company), settings); },
 		.settings = []() noexcept { return &GetRustSettingServices(); },
 		.shared = &GetRustSharedServices(),
