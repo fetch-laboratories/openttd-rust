@@ -47,18 +47,22 @@ fn decode(height: u16, data: &[u8], container_format: u8) -> Vec<Vec<u8>> {
 
 const CORRUPT: &[u8] = b"[126] Loading corrupted sprite from a at position 0";
 
+// In the row tables of these two tests each entry is the offset 128, and what lies there is one too: a
+// last run without pixels. So every row is valid whose entry is in the data. Only the first warning of
+// a process is shown, so each corrupt sprite has a test of its own.
+
 #[test]
 fn a_row_table_longer_than_the_data_is_corrupt() {
-    // Each entry is the offset 128, and what lies there is one too: a last run without pixels. So
-    // every row is valid whose entry is in the data.
-    let short = [0x80, 0].repeat(65);
-    assert!(decode(65, &short, 1).is_empty());
-    assert_eq!(decode(66, &short, 1), [CORRUPT]);
+    let data = [0x80, 0].repeat(65);
+    assert!(decode(65, &data, 1).is_empty());
+    assert_eq!(decode(66, &data, 1), [CORRUPT]);
+}
 
-    // Data of more than 64 KiB has offsets of four bytes.
-    let long = [0x80, 0, 0, 0].repeat(0x4001);
-    assert!(decode(0x4001, &long, 2).is_empty());
-    assert_eq!(decode(0x4002, &long, 2), [CORRUPT]);
+#[test]
+fn a_row_table_of_long_offsets_longer_than_the_data_is_corrupt() {
+    let data = [0x80, 0, 0, 0].repeat(0x4001);
+    assert!(decode(0x4001, &data, 2).is_empty());
+    assert_eq!(decode(0x4002, &data, 2), [CORRUPT]);
 }
 
 #[test]
