@@ -32,7 +32,7 @@ import subprocess
 import tarfile
 import tempfile
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from difflib import SequenceMatcher
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
@@ -201,6 +201,11 @@ def diff(*args: str) -> str:
 
 def classify(text: str) -> list[str]:
     """Tag every line 'cpp' (only without WITH_RUST), 'rust' or 'common'."""
+    return list(_classified(text))
+
+
+@lru_cache(maxsize=None)
+def _classified(text: str) -> tuple[str, ...]:
     stack: list[Guard] = []
     tags: list[str] = []
     # Split only on "\n", as git numbers lines, so tags line up with diff hunks.
@@ -243,7 +248,7 @@ def classify(text: str) -> list[str]:
             tags.append("rust" if frame else state(stack))
             continue
         tags.append(state(stack))
-    return tags
+    return tuple(tags)
 
 
 def state(stack: list[Guard]) -> str:
@@ -253,8 +258,34 @@ def state(stack: list[Guard]) -> str:
     return "rust" if "rust" in frames else "common"
 
 
-@lru_cache(maxsize=512)
+# File texts by full commit and path, read ahead by read_ahead().
+_TEXTS: dict[tuple[str, str], str] = {}
+COMMIT = re.compile(r"[0-9a-f]{40}")
+
+
+def read_ahead(rev: str, paths: Iterable[str]) -> None:
+    """Read files at a commit with one Git process, for show() to return.
+
+    A `git show` a file was most of this metric's time: thousands of processes.
+    Only a full commit hash is kept, since any other name can move.
+    """
+    if not COMMIT.fullmatch(rev):
+        return
+    wanted = [path for path in dict.fromkeys(paths) if (rev, path) not in _TEXTS]
+    # `cat-file --batch` reads one name a line.
+    texts = _git_blobs(rev, [path for path in wanted if "\n" not in path])
+    for path, text in texts.items():
+        # As show() reads text: subprocess translates line ends.
+        _TEXTS[rev, path] = text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 def show(rev: str, path: str) -> str:
+    text = _TEXTS.get((rev, path))
+    return _show(rev, path) if text is None else text
+
+
+@lru_cache(maxsize=512)
+def _show(rev: str, path: str) -> str:
     result = subprocess.run(
         ["git", "show", f"{rev}:{path}"],
         cwd=ROOT,
@@ -291,6 +322,47 @@ def hunks(
             yield a, b, c, d
 
 
+FileHunks = dict[tuple[str, str], list[Hunk]]
+
+
+def tree_hunks(base: str, head: str, renames: bool = True) -> FileHunks:
+    """hunks() of every changed file, by (old path, new path), from one diff.
+
+    Empty when the patch does not hold exactly one section a changed file, as
+    for a file that became a symlink; file_hunks() then asks for each file.
+    """
+    pairs = [(old, new) for _, old, new in changes(base, head, renames)]
+    patch = diff(
+        "-U0",
+        "-M" if renames else "--no-renames",
+        "--diff-algorithm=minimal",
+        base,
+        head,
+    )
+    # Every line of a file's content is prefixed, so only a header starts so.
+    sections = re.split(r"(?m)^diff --git ", patch)[1:]
+    if len(sections) != len(pairs):
+        return {}
+    return {
+        pair: [
+            (int(a), int(b or 1), int(c), int(d or 1))
+            for a, b, c, d in HUNK.findall(section)
+        ]
+        for pair, section in zip(pairs, sections, strict=True)
+    }
+
+
+HUNK = re.compile(r"(?m)^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+
+
+def file_hunks(
+    found: FileHunks, base: str, head: str, pair: tuple[str, str], renames: bool = True
+) -> list[Hunk]:
+    """One file's hunks out of tree_hunks(), or its own diff when they lack it."""
+    known = found.get(pair)
+    return list(hunks(base, head, *pair, renames)) if known is None else known
+
+
 def added_lines(changes: Sequence[Hunk]) -> list[int]:
     """Return 1-based new-side line numbers added by the hunks."""
     return [n for _, _, start, count in changes for n in range(start, start + count)]
@@ -298,20 +370,17 @@ def added_lines(changes: Sequence[Hunk]) -> list[int]:
 
 def surviving(changes: Sequence[Hunk], length: int) -> dict[int, int]:
     """Map each unchanged old-side line number to its new-side line number."""
-    removed: set[int] = set()
-    shift: list[tuple[int, int]] = []
     mapping: dict[int, int] = {}
+    kept = 1  # The first old-side line that no hunk so far accounts for.
+    shift = 0
+    # Git lists a file's hunks in order, and they do not overlap.
     for old_start, old_count, _new_start, new_count in changes:
-        removed.update(range(old_start, old_start + old_count))
-        shift.append(
-            (
-                old_start + old_count - 1 if old_count else old_start,
-                new_count - old_count,
-            )
-        )
-    for n in range(1, length + 1):
-        if n not in removed:
-            mapping[n] = n + sum(delta for end, delta in shift if end < n)
+        # A hunk that removes nothing adds its lines after old_start.
+        first = old_start if old_count else old_start + 1
+        mapping.update((n, n + shift) for n in range(kept, min(first, length + 1)))
+        kept = first + old_count
+        shift += new_count - old_count
+    mapping.update((n, n + shift) for n in range(kept, length + 1))
     return mapping
 
 
@@ -435,7 +504,9 @@ def area(path: str) -> str:
 
 def boundary(head: str) -> BoundaryMetrics:
     exports = slots = 0
-    for path in git("ls-tree", "-r", "--name-only", head, "rust/").splitlines():
+    paths = git("ls-tree", "-r", "--name-only", head, "rust/").splitlines()
+    read_ahead(head, (path for path in paths if path.endswith(".rs")))
+    for path in paths:
         if not path.endswith(".rs"):
             continue
         text = without_comments(show(head, path), path, strings=True)
@@ -674,7 +745,11 @@ def source_metrics(
         "simulation": 0,
     }
     sources = SOURCES
-    for status, old, new in changes(base, head, renames):
+    changed = list(changes(base, head, renames))
+    read_ahead(base, (old for status, old, _ in changed if status != "A"))
+    read_ahead(head, (new for status, _, new in changed if status != "D"))
+    found = tree_hunks(base, head, renames)
+    for status, old, new in changed:
         if not new.startswith(("rust/", "tools/")) and not (
             (old.startswith("src/") or new.startswith("src/")) and new.endswith(sources)
         ):
@@ -693,7 +768,9 @@ def source_metrics(
             if all_lines
             else code_lines(after, new)
         )
-        diff = [] if status == "D" else list(hunks(base, head, old, new, renames))
+        diff = (
+            [] if status == "D" else file_hunks(found, base, head, (old, new), renames)
+        )
         # Lines of `new` that do not come from `old` (all of them for an added file).
         numbers = added_lines(diff)
         if new.startswith(("rust/", "tools/")) and status != "D":
@@ -835,7 +912,9 @@ def embedded_cpp(head: str, all_lines: bool = False) -> EmbeddedMetrics:
         "candidate_shared": 0,
         "reference_only": 0,
     }
-    for path in git("ls-tree", "-r", "--name-only", head, "tools/").splitlines():
+    paths = git("ls-tree", "-r", "--name-only", head, "tools/").splitlines()
+    read_ahead(head, (path for path in paths if path.endswith((".patch", ".py"))))
+    for path in paths:
         if path.startswith("tools/oracle-recipes/") and path.endswith(".patch"):
             added = [
                 line[1:]
@@ -929,6 +1008,7 @@ def metrics(
     )
     # Compare fork line identities, excluding restored original lines and
     # including unchanged fork lines whose WITH_RUST compilation state changes.
+    found = tree_hunks(base, head)
     for status, old, new in changes(base, head):
         old_lines, new_lines = before_glue.get(old, set()), after_glue.get(new, set())
         if not old_lines and not new_lines:
@@ -937,7 +1017,8 @@ def metrics(
             {}
             if status in ("A", "D")
             else surviving(
-                list(hunks(base, head, old, new)), len(classify(show(base, old)))
+                file_hunks(found, base, head, (old, new)),
+                len(classify(show(base, old))),
             )
         )
         retained = {kept[n] for n in old_lines if n in kept and kept[n] in new_lines}
@@ -946,6 +1027,7 @@ def metrics(
     result.pop("simulation")
     if whole_fork:
         paths = git("ls-tree", "-r", "--name-only", BASELINE, "src/").splitlines()
+        read_ahead(BASELINE, (path for path in paths if path.endswith(SOURCES)))
         total = simulation_total = 0
         for path in paths:
             if not path.endswith(SOURCES):
