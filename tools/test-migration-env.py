@@ -59,8 +59,9 @@ class MigrationEnvTests(unittest.TestCase):
         patch = mock.patch.dict(os.environ)
         patch.start()
         self.addCleanup(patch.stop)
-        for name in CHECKOUT:
-            os.environ.pop(name, None)
+        for name in list(os.environ):
+            if name in CHECKOUT or name.startswith("CCACHE_"):
+                del os.environ[name]
 
     def bootstrap(self) -> None:
         for directory in ("cargo/bin", "rustup", "deps/usr/bin", LIBRARIES):
@@ -108,12 +109,13 @@ class MigrationEnvTests(unittest.TestCase):
         self.assertIn(str(self.local / LIBRARIES), exports["LD_LIBRARY_PATH"])
 
     def test_checkout_values_are_exported_unless_already_correct(self) -> None:
-        for name, path in CHECKOUT.items():
+        checkout = {name: str(path) for name, path in CHECKOUT.items()}
+        for name, value in (checkout | self.cache()).items():
             os.environ[name] = "/elsewhere"
-            self.assertEqual(self.exports()[name], str(path))
-            os.environ[name] = str(path)
+            self.assertEqual(self.exports()[name], value)
+            os.environ[name] = value
             self.assertNotIn(name, self.exports())
-            self.assertEqual(migration.environment()[name], str(path))
+            self.assertEqual(migration.driver_environment()[name], value)
 
     def test_shell_eval_reproduces_exports(self) -> None:
         self.bootstrap()
