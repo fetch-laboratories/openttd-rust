@@ -5,7 +5,7 @@
 use super::{
     PATHSEPCHAR, PERSONAL_DIR, VALID_SEARCHPATHS, do_scan_working_directory, fio_create_directory,
     fio_find_full_path, fio_get_directory, searchpath, set_searchpath, valid_searchpaths,
-    with_pathsep,
+    with_pathsep, with_searchpath,
 };
 use crate::debug::{Bytes, debug};
 use crate::fileio_type::{Searchpath, Subdirectory};
@@ -55,7 +55,7 @@ struct Setup<'a> {
 
 /// `IsValidSearchPath`: whether the given search path is a valid search path.
 fn is_valid_search_path(sp: Searchpath) -> bool {
-    !searchpath(sp).is_empty()
+    !with_searchpath(sp, <[u8]>::is_empty)
 }
 
 /// `FillValidSearchPaths`.
@@ -113,6 +113,7 @@ mod unix {
     use crate::error_func::terminate;
     use crate::fileio_func::{append_path_separator, error_message};
     use crate::stdio::{fs2ottd, ottd2fs};
+    use crate::string_func::get_env;
     use std::ffi::CStr;
     use std::os::unix::ffi::OsStrExt;
     use std::path::{Component, Path};
@@ -142,12 +143,6 @@ mod unix {
         };
         append_path_separator(&mut config_home);
         Some(config_home)
-    }
-
-    /// `GetEnv`: the environment variable, and nothing when it is empty.
-    fn get_env(variable: &str) -> Option<Vec<u8>> {
-        let value = fs2ottd(&std::env::var_os(variable)?);
-        (!value.is_empty()).then_some(value)
     }
 
     /// `GetHomeDir`: gets the home directory of the user. May return an empty string in the

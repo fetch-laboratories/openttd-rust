@@ -109,11 +109,16 @@ pub(crate) fn do_scan_working_directory() -> bool {
     unsafe { *DO_SCAN_WORKING_DIRECTORY.get() }
 }
 
-/// `_searchpaths[sp]`.
-#[expect(unsafe_code, reason = "a copy of the static's path")]
+/// Read `_searchpaths[sp]` in place; `read` stores no search path.
+#[expect(unsafe_code, reason = "a borrow of the static's path")]
+fn with_searchpath<R>(sp: Searchpath, read: impl FnOnce(&[u8]) -> R) -> R {
+    // SAFETY: As `do_scan_working_directory`; the borrow ends with `read`.
+    read(unsafe { &(&*SEARCHPATHS.get())[sp.index()] })
+}
+
+/// A copy of `_searchpaths[sp]`.
 fn searchpath(sp: Searchpath) -> Vec<u8> {
-    // SAFETY: As `do_scan_working_directory`; the borrow ends with the copy.
-    unsafe { (&*SEARCHPATHS.get())[sp.index()].clone() }
+    with_searchpath(sp, <[u8]>::to_vec)
 }
 
 /// `_searchpaths[sp] = path`.
@@ -179,7 +184,9 @@ fn fio_find_full_path(subdir: Subdirectory, filename: &[u8]) -> Vec<u8> {
         }
         // Be, as opening files, aware that sometimes the filename might be in uppercase when it
         // is in lowercase on the disk. Of course Windows doesn't care about casing.
-        if cfg!(not(windows)) && strtolower(&mut buf, searchpath(sp).len() - 1) && file_exists(&buf)
+        if cfg!(not(windows))
+            && strtolower(&mut buf, with_searchpath(sp, <[u8]>::len) - 1)
+            && file_exists(&buf)
         {
             return buf;
         }
@@ -191,6 +198,7 @@ fn fio_find_full_path(subdir: Subdirectory, filename: &[u8]) -> Vec<u8> {
 /// `FioGetDirectory`: the directory of `subdir` in the search path.
 pub(crate) fn fio_get_directory(sp: Searchpath, subdir: Subdirectory) -> Vec<u8> {
     native_assert!(subdir < Subdirectory::NUM_SUBDIRS);
+    native_assert!(sp.index() < Searchpath::NUM_SEARCHPATHS);
 
     let mut directory = searchpath(sp);
     directory.extend(with_pathsep(SUBDIRS[subdir.index()]));
@@ -239,7 +247,7 @@ fn fio_fopen_file_sp(
         let offset = if subdir == Subdirectory::NO_DIRECTORY {
             0
         } else {
-            searchpath(sp).len() - 1
+            with_searchpath(sp, <[u8]>::len) - 1
         };
         if strtolower(&mut buf, offset) {
             f = FileHandle::open(&buf, mode);
@@ -370,7 +378,12 @@ fn fio_remove(filename: &[u8]) -> bool {
     });
     match removed {
         Ok(()) => true,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
             debug!(
                 misc,
                 0,
