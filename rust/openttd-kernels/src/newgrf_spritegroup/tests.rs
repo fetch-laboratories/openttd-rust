@@ -253,7 +253,6 @@ fn a_random_bit_past_the_operand_wraps() {
     extern "C" fn random_bits(_: *const super::NativeScopeResolver) -> u32 {
         0b0110
     }
-    let _temp_store = super::temp_store_lock();
     let table = Services {
         random_bits,
         ..TABLE
