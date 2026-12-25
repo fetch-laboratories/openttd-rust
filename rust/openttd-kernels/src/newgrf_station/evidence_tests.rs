@@ -300,13 +300,13 @@ fn rail_areas_cover_the_tile_its_platform_or_the_station() {
 /// the whole station; the other tiles keep their frame.
 #[test]
 fn an_animation_trigger_draws_once_for_each_covered_tile() {
+    use StationAnimationTrigger as Trigger;
     const FRAME: u8 = 0x80;
     let rail = Rail::new(Axis::AXIS_X);
     let mut adjusts = [read(0x18, 0), store(0x100)].to_vec();
     adjusts.push(adjust(Operation::DSGA_OP_RST, 0x10, 0, 0x7F));
     let group = calculated(VarSpriteGroupScope::VSG_SCOPE_SELF, adjusts, ptr::null());
     let platform = |n: usize| n < 3;
-    use StationAnimationTrigger as Trigger;
     let tile = std::array::from_fn(|n| n == 1);
     let open = std::array::from_fn(platform);
     let blocked = std::array::from_fn(|n| platform(n) && n != 2);
