@@ -15,15 +15,11 @@ use crate::sound_type::SoundEntry;
 
 const DEFAULT_SAMPLE_RATE: u16 = 11025;
 
-/// `std::byteswap<uint32_t>` of the multi-character constant `tag`: what `ReadDword` gives for it.
-const fn tag(tag: [u8; 4]) -> u32 {
-    u32::from_le_bytes(tag)
-}
-
-const RIFF: u32 = tag(*b"RIFF");
-const WAVE: u32 = tag(*b"WAVE");
-const FMT: u32 = tag(*b"fmt ");
-const DATA: u32 = tag(*b"data");
+// `std::byteswap<uint32_t>` of the multi-character constants: what `ReadDword` gives for them.
+const RIFF: u32 = u32::from_le_bytes(*b"RIFF");
+const WAVE: u32 = u32::from_le_bytes(*b"WAVE");
+const FMT: u32 = u32::from_le_bytes(*b"fmt ");
+const DATA: u32 = u32::from_le_bytes(*b"data");
 
 /// `SoundLoader_Wav::Load`: wav file (RIFF/WAVE) sound loader.
 pub(super) fn load(
@@ -143,7 +139,7 @@ fn load_samples(
             // 16-bit samples in wav files are little endian, and may need to be converted to
             // native endian.
             if cfg!(target_endian = "big") {
-                for sample in data.chunks_exact_mut(2) {
+                for sample in data.as_chunks_mut::<2>().0 {
                     sample.swap(0, 1);
                 }
             }

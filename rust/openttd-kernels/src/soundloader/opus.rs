@@ -28,15 +28,6 @@ const MIN_OPUS_FILE_SIZE: usize = 57;
 /// Smaller buffers will simply return less data, possibly consuming more memory to buffer the data internally.
 const DECODE_BUFFER_SAMPLES: usize = 5760 * 2;
 
-#[expect(unsafe_code, reason = "the opusfile library's C functions")]
-unsafe extern "C" {
-    fn op_channel_count(of: *const c_void, li: c_int) -> c_int;
-    fn op_free(of: *mut c_void);
-    fn op_open_memory(data: *const u8, size: usize, error: *mut c_int) -> *mut c_void;
-    fn op_read(of: *mut c_void, pcm: *mut i16, buf_size: c_int, li: *mut c_int) -> c_int;
-    fn op_test(head: *mut c_void, initial_data: *const u8, initial_bytes: usize) -> c_int;
-}
-
 /// `AutoRelease<OggOpusFile, op_free>`: an open stream, which reads the bytes it borrows until it
 /// is freed.
 struct OggOpusFile<'a> {
@@ -51,6 +42,9 @@ struct OggOpusFile<'a> {
 impl<'a> OggOpusFile<'a> {
     /// `op_open_memory`: `None` where it reports an error.
     fn open_memory(data: &'a [u8]) -> Option<Self> {
+        unsafe extern "C" {
+            fn op_open_memory(data: *const u8, size: usize, error: *mut c_int) -> *mut c_void;
+        }
         let mut error = 0;
         // SAFETY: `data` is readable for its length and outlives the stream.
         let of = unsafe { op_open_memory(data.as_ptr(), data.len(), &raw mut error) };
@@ -66,16 +60,22 @@ impl<'a> OggOpusFile<'a> {
     ///
     /// The library counts the size of the buffer in values. The original passes its size in
     /// bytes, which no packet of one or two channels reaches; a sound with more is refused.
-    fn read(&mut self, buffer: &mut [i16; DECODE_BUFFER_SAMPLES]) -> (c_int, c_int) {
-        const SIZE: c_int = DECODE_BUFFER_SAMPLES as c_int;
+    fn read(&mut self, buffer: &mut [i16]) -> (c_int, c_int) {
+        unsafe extern "C" {
+            fn op_read(of: *mut c_void, pcm: *mut i16, buf_size: c_int, li: *mut c_int) -> c_int;
+        }
+        let size = c_int::try_from(buffer.len()).unwrap_or(c_int::MAX);
         let mut link_index = 0;
-        // SAFETY: The stream is open, and `buffer` is writable for `SIZE` values.
-        let read = unsafe { op_read(self.of, buffer.as_mut_ptr(), SIZE, &raw mut link_index) };
+        // SAFETY: The stream is open, and `buffer` is writable for `size` values.
+        let read = unsafe { op_read(self.of, buffer.as_mut_ptr(), size, &raw mut link_index) };
         (read, link_index)
     }
 
     /// `op_channel_count`: the number of channels of the link.
     fn channel_count(&self, link_index: c_int) -> c_int {
+        unsafe extern "C" {
+            fn op_channel_count(of: *const c_void, li: c_int) -> c_int;
+        }
         // SAFETY: The stream is open.
         unsafe { op_channel_count(self.of, link_index) }
     }
@@ -84,6 +84,9 @@ impl<'a> OggOpusFile<'a> {
 impl Drop for OggOpusFile<'_> {
     #[expect(unsafe_code, reason = "frees the stream this value owns")]
     fn drop(&mut self) {
+        unsafe extern "C" {
+            fn op_free(of: *mut c_void);
+        }
         // SAFETY: The value owns the stream and frees it once; the library ignores a null one.
         unsafe { op_free(self.of) };
     }
@@ -100,6 +103,10 @@ pub(super) fn load(
     new_format: bool,
     data: &mut Vec<u8>,
 ) -> bool {
+    unsafe extern "C" {
+        fn op_test(head: *mut c_void, initial_data: *const u8, initial_bytes: usize) -> c_int;
+    }
+
     if !new_format {
         return false;
     }
@@ -128,7 +135,7 @@ pub(super) fn load(
         return false;
     };
 
-    let mut buffer = Box::new([0; DECODE_BUFFER_SAMPLES]);
+    let mut buffer = vec![0; DECODE_BUFFER_SAMPLES];
     loop {
         let (read, link_index) = of.read(&mut buffer);
         if read == 0 {

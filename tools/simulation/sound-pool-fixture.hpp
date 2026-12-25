@@ -13,12 +13,12 @@
 class RandomAccessFile;
 enum class SoundSource : uint8_t { BasesetOldFormat, BasesetNewFormat, NewGRF };
 #include "abi-record-sound_entry.h"
-extern "C" RustVector<SoundEntry> *openttd_rust_sounds();
+extern "C" RustVector<SoundEntry> *openttd_test_sounds();
 inline SoundEntry *GetSound(SoundID index)
 {
-	auto &sounds = *openttd_rust_sounds();
+	auto &sounds = *openttd_test_sounds();
 	return index >= sounds.size() ? nullptr : &sounds[index];
 }
-inline uint GetNumSounds() { return static_cast<uint>(openttd_rust_sounds()->size()); }
+inline uint GetNumSounds() { return static_cast<uint>(openttd_test_sounds()->size()); }
 #endif
 #endif /* SOUND_POOL_FIXTURE_HPP */

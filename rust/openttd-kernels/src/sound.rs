@@ -17,8 +17,8 @@ use crate::fileio_type::Subdirectory;
 use crate::game_state::GameState;
 use crate::landscape::remap_coords;
 use crate::mixer::{
-    FreeChannel, mx_activate_channel, mx_allocate_channel, mx_close_all_channels,
-    mx_set_channel_raw_src, mx_set_channel_volume,
+    FreeChannel, mx_allocate_channel, mx_close_all_channels, mx_set_channel_raw_src,
+    mx_set_channel_volume,
 };
 use crate::movement::get_slope_pixel_z;
 use crate::newgrf_sound::{VehicleSoundEvent, allocate_sound, get_sound, play_vehicle_sound};
@@ -168,10 +168,10 @@ fn start_sound(sound_id: SoundID, pan: f32, volume: u32) {
     let volume = u32::from(sound.volume) * volume;
 
     mx_set_channel_volume(&mut mc, volume, pan);
-    mx_activate_channel(mc);
+    mc.mx_activate();
 }
 
-const VOL_FACTOR_BY_ZOOM: [u8; ZoomLevel::End.to_underlying() as usize] =
+const VOL_FACTOR_BY_ZOOM: [u8; ZoomLevel::End.to_underlying().cast_unsigned() as usize] =
     [255, 255, 255, 190, 134, 87];
 
 #[rustfmt::skip]
@@ -265,6 +265,10 @@ fn change_sound_set(set_ini_set: extern "C" fn(ByteSpan), index: i32) {
 /// Note: Callers must determine if sound effects are enabled. This plays a sound regardless of
 /// the setting. `sound` is the sound effect to play, and `left`, `right`, `top` and `bottom` the
 /// edges of the virtual coordinates where the sound is produced.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "SndPlayScreenCoordFx's (float)screen_x / width (sound.cpp)"
+)]
 fn snd_play_screen_coord_fx(sound: SoundID, left: i32, right: i32, top: i32, bottom: i32) {
     // Iterate from back, so that main viewport is checked first
     for vp in viewports_from_back() {
@@ -279,16 +283,8 @@ fn snd_play_screen_coord_fx(sound: SoundID, left: i32, right: i32, top: i32, bot
             } else {
                 vp.virtual_width
             };
-            #[expect(
-                clippy::cast_precision_loss,
-                reason = "the original's (float)screen_x / width (sound.cpp)"
-            )]
             let panning = screen_x as f32 / width as f32;
-            #[expect(
-                clippy::cast_sign_loss,
-                reason = "the original's to_underlying(vp.zoom) as an index (sound.cpp)"
-            )]
-            let zoom = vp.zoom.to_underlying() as usize;
+            let zoom = usize::from(vp.zoom.to_underlying().cast_unsigned());
 
             start_sound(sound, panning, u32::from(VOL_FACTOR_BY_ZOOM[zoom]));
             return;
@@ -379,19 +375,19 @@ extern "C" fn openttd_rust_initialize_sound() {
 /// `SndPlayFx`.
 #[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
-extern "C" fn openttd_rust_snd_play_fx(sound: u16) {
-    snd_play_fx(SoundID::from_base(sound));
+extern "C" fn openttd_rust_snd_play_fx(sound: SoundID) {
+    snd_play_fx(sound);
 }
 
 /// `SndPlayTileFx`.
 #[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_snd_play_tile_fx(shared: &Services, sound: u16, tile: u32) {
-    snd_play_tile_fx(
-        shared,
-        SoundID::from_base(sound),
-        TileIndex::from_base(tile),
-    );
+pub extern "C" fn openttd_rust_snd_play_tile_fx(
+    shared: &Services,
+    sound: SoundID,
+    tile: TileIndex,
+) {
+    snd_play_tile_fx(shared, sound, tile);
 }
 
 /// `Vehicle::PlayLeaveStationSound(force)`, for the horn of the vehicle window.
@@ -565,8 +561,8 @@ pub(crate) mod testing {
     /// `vs` over one engine of the type `kind`, whose file answers the sound callback as
     /// [`event_sound`] does, with vehicle sounds on in the settings of `shared`.
     pub(crate) fn with_event_sounds(
-        vs: VehicleServices,
-        shared: crate::services::Services,
+        vs: &VehicleServices,
+        shared: &crate::services::Services,
         id: EngineID,
         kind: VehicleType,
     ) -> &'static VehicleServices {
@@ -575,7 +571,7 @@ pub(crate) mod testing {
                 vehicle_sound: VEHICLE_SOUND.with(Cell::as_ptr),
                 ..*shared.settings()
             }),
-            ..shared
+            ..*shared
         });
         let mut engine = crate::engine::Lifecycle::default();
         engine.r#type = kind;
@@ -600,7 +596,7 @@ pub(crate) mod testing {
         leak(VehicleServices {
             engine_pool: pool,
             newgrf,
-            ..vs
+            ..*vs
         })
     }
 
@@ -632,7 +628,7 @@ mod tests {
             settings: &crate::settings_type::SettingAddresses::NULL,
             ..crate::test_tables::SHARED
         };
-        let vs = with_event_sounds(crate::test_tables::VEHICLE, shared, ENGINE, kind);
+        let vs = with_event_sounds(&crate::test_tables::VEHICLE, &shared, ENGINE, kind);
         let v = VehicleRef::of(VehicleRecord::new(std::ptr::null_mut(), kind));
         v.set_engine_type(ENGINE);
         prepare(v.get_engine(vs));
@@ -691,7 +687,7 @@ mod tests {
             sounds.iter().map(|(_, volume)| *volume).collect()
         };
         assert_eq!(volumes(&TOUCHING), [[7874, 7874]]);
-        assert!(volumes(&TOUCHING[..5]).is_empty());
+        assert_eq!(volumes(&TOUCHING[..5]), Vec::<[i32; 2]>::new());
         assert_eq!(volumes(&LEFT), [[30155, -12490]]);
         assert_eq!(volumes(&RIGHT), [[-12490, 30155]]);
     }

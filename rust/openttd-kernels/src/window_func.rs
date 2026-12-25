@@ -289,10 +289,11 @@ pub(crate) mod testing {
             widget_index,
         ));
     }
+    type Walk = (&'static [Option<Viewport>], Option<fn()>);
     thread_local! {
-        /// The viewports of the windows from back to front, null for a window without one, and
+        /// The viewports of the windows from back to front, none for a window without one, and
         /// what is called where the walk begins.
-        static VIEWPORTS: Cell<(&'static [Option<Viewport>], Option<fn()>)> =
+        static VIEWPORTS: Cell<Walk> =
             const { Cell::new((&[], None)) };
     }
     /// Give this thread's windows, from back to front, these viewports. `observe` is called as

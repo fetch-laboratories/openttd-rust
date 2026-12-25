@@ -968,8 +968,8 @@ mod controller {
         let mut f = Fixture::new(LOCAL, &world);
         f.leaves = Box::leak(Box::new(Leaves {
             vehicle: crate::sound::testing::with_event_sounds(
-                crate::vehicle::VehicleServices { ..*f.game().vs },
-                world,
+                f.game().vs,
+                &world,
                 f.part().v.engine_type(),
                 VehicleType::VEH_ROAD,
             ),

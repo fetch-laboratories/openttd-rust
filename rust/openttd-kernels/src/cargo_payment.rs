@@ -1210,8 +1210,8 @@ mod settlement_tests {
         finance.invalidate_company_windows = invalidate_company_windows;
         crate::sound::testing::listen(Some(sound));
         let vehicles = crate::sound::testing::with_event_sounds(
-            VEHICLE,
-            crate::services::Services {
+            &VEHICLE,
+            &crate::services::Services {
                 settings: &crate::settings_type::SettingAddresses::NULL,
                 ..SHARED
             },

@@ -154,12 +154,16 @@ fn mix_int16<T: Sample>(sc: &mut MixerChannel, buffer: &mut [i16], effect_vol: u
 
     let mix = |out: &mut i16, data: i32, volume: i32| {
         *out = clamp(
-            i32::from(*out) + (data * volume >> shift),
+            i32::from(*out) + ((data * volume) >> shift),
             -MAX_VOLUME,
             MAX_VOLUME,
         ) as i16;
     };
-    let frames = buffer.chunks_exact_mut(2).take(samples as usize);
+    let frames = buffer
+        .as_chunks_mut::<2>()
+        .0
+        .iter_mut()
+        .take(samples as usize);
 
     if frac_speed == 0x10000 {
         // Special case when frac_speed is 0x10000
@@ -211,6 +215,10 @@ fn channels_of(mask: MixerChannelMask) -> impl Iterator<Item = usize> {
     unsafe_code,
     reason = "fills the driver's buffer and mixes the channels that the mask hands over"
 )]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "MxMixSamples' uint8_t effect_vol of an int quotient (mixer.cpp)"
+)]
 unsafe fn mx_mix_samples(buffer: *mut i16, samples: u32) {
     static LAST_SAMPLES: AtomicU32 = AtomicU32::new(0);
     let mut storage = MaybeUninit::uninit();
@@ -249,10 +257,6 @@ unsafe fn mx_mix_samples(buffer: *mut i16, samples: u32) {
      * is expected to be in the range 0-127 hence the division by 127 * 127 to
      * get back into range. */
     let effect_vol_setting = u32::from(EFFECT_VOL.load(Ordering::Relaxed));
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "the uint8_t effect_vol of an int quotient (mixer.cpp)"
-    )]
     let effect_vol =
         (effect_vol_setting * effect_vol_setting * effect_vol_setting / (127 * 127)) as u8;
 
@@ -272,7 +276,7 @@ unsafe fn mx_mix_samples(buffer: *mut i16, samples: u32) {
 }
 
 /// `MixerChannel *`: a channel that [`mx_allocate_channel`] gave to the game's side, until
-/// [`mx_activate_channel`] takes it.
+/// [`FreeChannel::mx_activate`] takes it.
 pub(crate) struct FreeChannel {
     channel_index: usize,
 }
@@ -336,14 +340,14 @@ pub(crate) fn mx_set_channel_raw_src(
 
 /// `MxSetChannelVolume`: set volume and pan parameters for a sound. `volume` is the volume level
 /// for sound, range is 0..16384, and `pan` the pan position for sound, range is 0..1.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "MxSetChannelVolume's (uint) of a double, stored to an int (mixer.cpp)"
+)]
 pub(crate) fn mx_set_channel_volume(mc: &mut FreeChannel, volume: u32, pan: f32) {
     use std::f64::consts::PI;
     /* The conversion to `uint` keeps the low bits of the 64 bit integer, so the negative volume
      * of a pan outside its range stays a negative number. */
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "the original's (uint) of a double, stored to an int (mixer.cpp)"
-    )]
     let convert = |volume: f64| volume as i64 as i32;
 
     let mc = mc.get();
@@ -354,14 +358,12 @@ pub(crate) fn mx_set_channel_volume(mc: &mut FreeChannel, volume: u32, pan: f32)
     mc.volume_right = convert((pan * PI / 2.0).sin() * volume);
 }
 
-/// `MxActivateChannel`: hand the channel to the mixing thread.
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "the channel is the mixing thread's after the call"
-)]
-pub(crate) fn mx_activate_channel(mc: FreeChannel) {
-    STOP_CHANNELS.fetch_and(!(1 << mc.channel_index), Ordering::Release);
-    ACTIVE_CHANNELS.fetch_or(1 << mc.channel_index, Ordering::Release);
+impl FreeChannel {
+    /// `MxActivateChannel`: hand the channel to the mixing thread.
+    pub(crate) fn mx_activate(self) {
+        STOP_CHANNELS.fetch_and(!(1 << self.channel_index), Ordering::Release);
+        ACTIVE_CHANNELS.fetch_or(1 << self.channel_index, Ordering::Release);
+    }
 }
 
 /* Exports for the C++ sound drivers, music driver and volume sliders (mixer.h). They retire with
@@ -437,7 +439,7 @@ pub(crate) mod testing {
 #[cfg(test)]
 mod tests {
     use super::{
-        mx_activate_channel, mx_allocate_channel, mx_set_channel_raw_src, mx_set_channel_volume,
+        mx_allocate_channel, mx_set_channel_raw_src, mx_set_channel_volume,
         openttd_rust_mx_mix_samples, openttd_rust_set_effect_volume,
     };
     use std::sync::Arc;
@@ -453,7 +455,7 @@ mod tests {
             let mut mc = mx_allocate_channel().expect("a free channel");
             mx_set_channel_raw_src(&mut mc, &Arc::new(vec![64, 64, 64, 0]), 11025, false);
             mx_set_channel_volume(&mut mc, 128 * 255, 0.5);
-            mx_activate_channel(mc);
+            mc.mx_activate();
         };
         std::thread::spawn(start).join().expect("the game's side");
         let mut buffer = [0x5555_i16; 10];

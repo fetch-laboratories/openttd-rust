@@ -99,6 +99,7 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
         env,
         core.ROOT / "tools/simulation/sound-console.cpp",
         "sound",
+        native_test_support=True,
     )
 
 

@@ -358,9 +358,8 @@ extern "C" fn openttd_rust_sound_pool_allocated_memory() -> usize {
 }
 
 /// `_sounds`, for the consoles that print the pool.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-extern "C" fn openttd_rust_sounds() -> *mut NativeVec<SoundEntry> {
+#[cfg(feature = "native-test-support")]
+pub(crate) fn sounds() -> *mut NativeVec<SoundEntry> {
     SOUNDS.get()
 }
 
@@ -386,7 +385,7 @@ mod tests {
     };
     use crate::industrytype::NativeVec;
     use crate::newgrf::{GRFFile, GRFFileRef};
-    use crate::sound::testing::{NUM_SOUNDS, heard, listen, set_custom, with_event_sounds};
+    use crate::sound::testing::{heard, listen, set_custom, with_event_sounds};
     use crate::sound_type::{ORIGINAL_SAMPLE_COUNT, SoundEntry, SoundID};
     use crate::test_kit::leak;
     use crate::vehicle::{EngineRef, VehicleRef};
@@ -479,8 +478,8 @@ mod tests {
             ..crate::test_tables::SHARED
         };
         let vs = with_event_sounds(
-            crate::test_tables::VEHICLE,
-            shared,
+            &crate::test_tables::VEHICLE,
+            &shared,
             ENGINE,
             VehicleType::VEH_TRAIN,
         );
@@ -510,7 +509,6 @@ mod tests {
         file.num_sounds = 2;
         engine.grf_prop().set_grf_file(leak(file));
         assert_eq!(play(false), (true, sound(&[201])), "a file's own sound");
-        assert!(NUM_SOUNDS > 201);
         crate::sound::testing::set_answer(None);
 
         crate::sound::testing::set_vehicle_sound(false);
