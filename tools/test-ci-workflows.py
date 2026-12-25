@@ -307,13 +307,10 @@ class MergeQueueTests(unittest.TestCase):
                 [],
             ),
             (
-                "marker tree differs",
+                # Every earlier comparison holds: only the trees' files differ.
+                "carried marker tree differs",
                 {
-                    "statuses": {
-                        EARLIER: validation(
-                            run=EARLIER_RUN, marker_run=EARLIER_RUN, tree=PREVIOUS
-                        )
-                    },
+                    **chain(),
                     "trees": {
                         TREE: tree(CODE),
                         BASE: INVENTORY,
