@@ -384,46 +384,15 @@ const SEEDS: [u32; 4] = [0, 1, 0x1234_5678, u32::MAX];
 const MASKS: [u32; 7] = [0, 1, 0x55, 0xFFFF, 0x10000, 0x1234_5678, u32::MAX];
 
 /// A 4x4 map, installed for this thread, whose tiles `belongs` accepts are tiles of
-/// industry 0 and whose others are clear. The returned layouts back the map.
-fn install_map(
-    belongs: impl Fn(u32) -> bool,
-) -> (
-    Vec<crate::map_func::BaseTileLayout>,
-    Vec<crate::map_func::ExtendedTileLayout>,
-) {
-    let mut base: Vec<_> = (0..16_u32)
-        .map(|tile| crate::map_func::BaseTileLayout {
-            r#type: if belongs(tile) {
-                crate::tile_type::TileType::MP_INDUSTRY.to_underlying()
-            } else {
-                crate::tile_type::TileType::MP_CLEAR.to_underlying()
-            } << 4,
-            height: 0,
-            m2: 0,
-            m1: 0,
-            m3: 0,
-            m4: 0,
-            m5: 0,
-        })
-        .collect();
-    let mut extended: Vec<_> = (0..16)
-        .map(|_| crate::map_func::ExtendedTileLayout {
-            m6: 0,
-            m7: 0,
-            m8: 0,
-        })
-        .collect();
-    crate::map_func::fixture::set(
-        crate::map_func::TileTypeAllocation {
-            // Write-capable: production stores through the descriptor.
-            base: base.as_mut_ptr().cast_const(),
-            extended: extended.as_mut_ptr().cast_const(),
-            count: 16,
-            assertions: true,
-        },
-        2,
-    );
-    (base, extended)
+/// industry 0 and whose others are clear.
+fn install_map(belongs: impl Fn(u32) -> bool) {
+    crate::map_func::fixture::install(2, 16, 16, true, |base, _| {
+        for (tile, layout) in (0..).zip(base) {
+            if belongs(tile) {
+                layout.r#type = crate::tile_type::TileType::MP_INDUSTRY.to_underlying() << 4;
+            }
+        }
+    });
 }
 
 /// One lifecycle case on the fixture's industry: `[seed, mask, variant]`, the trigger and
@@ -466,7 +435,7 @@ fn lifecycle_case(
     }
     // The map: the industry's tiles are industry 0's, except tile 1 and, in variant 7,
     // tile 4, which `TileBelongsToIndustry` rejects.
-    let _map = install_map(|tile| tile != 1 && (variant != 7 || tile != 4));
+    install_map(|tile| tile != 1 && (variant != 7 || tile != 4));
     with_map(|map| {
         for number in 0..7_u32 {
             let (tile, m) = (TileIndex::from_base(number), &map.types);
@@ -728,7 +697,7 @@ fn builtin_animation_matches_original() {
     let t = tables();
     crate::animated_tile::exchange(t.animation);
     // Tile 2 is industry 0's.
-    let _map = install_map(|tile| tile == 2);
+    install_map(|tile| tile == 2);
     let sections = oracle::parse(ORACLE);
     let toffee_section = &sections["toffee"];
     let toffee: Vec<u8> = (0..toffee_section.len())
@@ -876,7 +845,7 @@ fn tile_acceptance_matches_original() {
     };
     let t = tables();
     // `GetIndustryTileCallback` asserts that the tile is a valid industry tile.
-    let _map = install_map(|_| true);
+    install_map(|_| true);
     with_map(|map| map.set_industry_gfx(TileIndex::from_base(2), IndustryGfx::from_base(2)));
     install_roots(2..3);
     let sections = oracle::parse(ORACLE);

@@ -594,35 +594,17 @@ fn set_company_colour_invalidates_in_order() {
 }
 
 /// A 64x64 map whose tile 5 is a house of town 3, named by the town name generator 7.
-fn house_map() -> (Vec<crate::map_func::BaseTileLayout>, TestTowns) {
-    let mut base: Vec<_> = (0..4096)
-        .map(|_| crate::map_func::BaseTileLayout {
-            r#type: 0,
-            height: 0,
-            m2: 0,
-            m1: 0,
-            m3: 0,
-            m4: 0,
-            m5: 0,
-        })
-        .collect();
-    base[5].r#type = crate::tile_type::TileType::MP_HOUSE.to_underlying() << 4;
-    base[5].m2 = 3;
-    crate::map_func::fixture::set(
-        crate::map_func::TileTypeAllocation {
-            base: base.as_ptr(),
-            extended: std::ptr::null(),
-            count: 4096,
-            assertions: true,
-        },
-        6,
-    );
+fn house_map() -> TestTowns {
+    crate::map_func::fixture::install(6, 4096, 4096, true, |base, _| {
+        base[5].r#type = crate::tile_type::TileType::MP_HOUSE.to_underlying() << 4;
+        base[5].m2 = 3;
+    });
     let towns = TestTowns::new();
     towns.add_at(3, |t| {
         t.townnametype = u16::try_from(SPECSTR_TOWNNAME_START.base() + 7).unwrap();
         t.townnameparts = 0x55;
     });
-    (base, towns)
+    towns
 }
 
 /// `GenerateCompanyName` names an AI company after its closest town and launches its news:

@@ -9,7 +9,7 @@
 use super::{DisasterVehicle, Services, Tables};
 use crate::company_type::{CompanyID, Owner};
 use crate::direction_type::{DiagDirection, Direction};
-use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, fixture};
+use crate::map_func::fixture;
 use crate::services::{CommandCost, Services as Shared};
 use crate::tile_type::{TileIndex, TileType};
 use crate::vehicle::VehicleRef;
@@ -57,35 +57,12 @@ fn vehicles() -> &'static crate::vehicle::VehicleServices {
 }
 
 /// A 64 by 64 map with every tile of `kind`, installed for this thread.
-fn install_map(kind: TileType, m1: u8) -> (Vec<BaseTileLayout>, Vec<ExtendedTileLayout>) {
-    let base: Vec<_> = (0..4096)
-        .map(|_| BaseTileLayout {
-            r#type: kind.to_underlying() << 4,
-            height: 0,
-            m2: 0,
-            m1,
-            m3: 0,
-            m4: 0,
-            m5: 0,
-        })
-        .collect();
-    let extended: Vec<_> = (0..4096)
-        .map(|_| ExtendedTileLayout {
-            m6: 0,
-            m7: 0,
-            m8: 0,
-        })
-        .collect();
-    fixture::set(
-        TileTypeAllocation {
-            base: base.as_ptr(),
-            extended: extended.as_ptr(),
-            count: 4096,
-            assertions: true,
-        },
-        6,
-    );
-    (base, extended)
+fn install_map(kind: TileType, m1: u8) {
+    fixture::install(6, 4096, 4096, true, |base, _| {
+        for tile in base {
+            (tile.r#type, tile.m1) = (kind.to_underlying() << 4, m1);
+        }
+    });
 }
 
 /// The submarine test's service table: the shared table over this thread's map, and the
@@ -119,7 +96,7 @@ fn disaster_vehicle() -> DisasterVehicle {
 #[allow(unsafe_code)]
 fn submarine_leaves_row_zero_without_assertion_under_native_debug() {
     crate::services_assert::isolate_test!(isolate_test_check, record_assertion);
-    let _map = install_map(TileType::MP_WATER, Owner::OWNER_WATER.base());
+    install_map(TileType::MP_WATER, Owner::OWNER_WATER.base());
     // SAFETY: The small submarine's tick reaches only the shared and vehicle tables and the
     // vehicle table's resolver and maintenance links, which the fixture leaks.
     let t = unsafe { Tables::new(submarine_services()) };
@@ -553,7 +530,7 @@ fn daily_timer_counts_down_then_starts_a_disaster_of_the_year() {
     let set_year =
         |year| crate::timer_game_common::set_calendar_year(CalendarYear::from_base(year));
     // The subsidence finds only sea, which it leaves as it is.
-    let _map = install_map(TileType::MP_WATER, Owner::OWNER_WATER.base());
+    install_map(TileType::MP_WATER, Owner::OWNER_WATER.base());
     let on = leak(Cell::new(false));
     let services = daily_services(on, no_room);
     RANDOM.set(511);
@@ -633,7 +610,7 @@ fn helicopter_rotors_step_their_sprite_every_second_tick() {
         assert!(!v.hash_tile_current().is_null());
         SPRITES.with_borrow_mut(|sprites| sprites.push(v.first_sprite()));
     }
-    let _map = install_map(TileType::MP_CLEAR, 0);
+    install_map(TileType::MP_CLEAR, 0);
     let mut shared = crate::services::fixture(ptr::null_mut(), random);
     shared.map = fixture::statics();
     let services = leak(Services {

@@ -80,15 +80,7 @@ thread_local! {
     static SHARED: crate::services::Services = crate::services::fixture(std::ptr::null_mut(), draw);
 }
 fn install_map() {
-    crate::map_func::fixture::set(
-        crate::map_func::TileTypeAllocation {
-            base: std::ptr::null(),
-            extended: std::ptr::null(),
-            count: 256 * 256,
-            assertions: true,
-        },
-        8,
-    );
+    crate::map_func::fixture::without_tiles(8, 256 * 256, true);
 }
 pub(crate) fn services() -> Services {
     install_map();
@@ -516,15 +508,7 @@ fn list_assertions_reach_the_native_policy() {
 )]
 fn canonical_packet_defaults_and_rectangular_map_coordinates() {
     let service = services();
-    crate::map_func::fixture::set(
-        crate::map_func::TileTypeAllocation {
-            base: std::ptr::null(),
-            extended: std::ptr::null(),
-            count: 512 * 256,
-            assertions: true,
-        },
-        9,
-    );
+    crate::map_func::fixture::without_tiles(9, 512 * 256, true);
     let shared = service.shared();
     let mut observed = CargoPacket::new(CargoPacketID::Begin);
     let packet = &raw mut observed;

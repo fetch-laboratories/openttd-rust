@@ -127,34 +127,7 @@ mod bodies {
             shared: &Services,
             vehicle: &crate::vehicle::VehicleServices,
         ) -> Self {
-            let base: Box<[crate::map_func::BaseTileLayout]> = (0..256)
-                .map(|_| crate::map_func::BaseTileLayout {
-                    r#type: 0,
-                    height: 0,
-                    m2: 0,
-                    m1: 0,
-                    m3: 0,
-                    m4: 0,
-                    m5: 0,
-                })
-                .collect();
-            let extended: Box<[crate::map_func::ExtendedTileLayout]> = (0..256)
-                .map(|_| crate::map_func::ExtendedTileLayout {
-                    m6: 0,
-                    m7: 0,
-                    m8: 0,
-                })
-                .collect();
-            let base: *mut crate::map_func::BaseTileLayout = Box::into_raw(base).cast();
-            crate::map_func::fixture::set(
-                crate::map_func::TileTypeAllocation {
-                    base,
-                    extended: Box::into_raw(extended).cast(),
-                    count: 256,
-                    assertions: false,
-                },
-                4,
-            );
+            let (base, _) = crate::map_func::fixture::install(4, 256, 256, false, |_, _| {});
             let shared = Box::leak(Box::new(Services {
                 map: crate::map_func::fixture::statics(),
                 movement: Box::leak(Box::new(crate::movement::MovementServices {

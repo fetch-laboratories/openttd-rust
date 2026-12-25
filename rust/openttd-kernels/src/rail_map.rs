@@ -612,7 +612,7 @@ impl World<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
+    use crate::map_func::World;
     use crate::signal_type::{SignalState, SignalType};
     use crate::tile_type::{TileIndex, TileType};
     use crate::track_type::{Track, TrackBits, Trackdir};
@@ -634,41 +634,13 @@ mod tests {
             (0x41, 4, 0x80, 0x80),
             (0x41, 4, 0x80, 0),
         ];
-        let base: Box<[BaseTileLayout]> = tiles
-            .iter()
-            .map(|&(m5, m2, m3, m4)| BaseTileLayout {
-                r#type: rail,
-                height: 0,
-                m2,
-                m1: 0,
-                m3,
-                m4,
-                m5,
-            })
-            .collect();
-        let extended: Box<[ExtendedTileLayout]> = (0..4)
-            .map(|_| ExtendedTileLayout {
-                m6: 0,
-                m7: 0,
-                m8: 0,
-            })
-            .collect();
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: Box::into_raw(base).cast::<BaseTileLayout>(),
-                extended: Box::into_raw(extended).cast::<ExtendedTileLayout>(),
-                count: 4,
-                assertions: true,
-            },
-            1,
-        );
-        World::new(Box::leak(Box::new(crate::services::Services {
-            map: crate::map_func::fixture::statics(),
-            movement: Box::leak(Box::new(crate::movement::MovementServices {
-                ..crate::test_tables::MOVEMENT
-            })),
-            ..crate::test_tables::SHARED
-        })))
+        crate::map_func::fixture::install(1, 4, 4, true, |base, _| {
+            for (tile, (m5, m2, m3, m4)) in base.iter_mut().zip(tiles) {
+                tile.r#type = rail;
+                (tile.m2, tile.m3, tile.m4, tile.m5) = (m2, m3, m4, m5);
+            }
+        });
+        World::new(crate::map_func::fixture::recording())
     }
 
     /// `GetTrackBits` asserts `IsPlainRailTile` and `GetSignalType` asserts a signal tile:

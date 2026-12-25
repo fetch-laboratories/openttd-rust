@@ -1268,15 +1268,7 @@ mod tests {
             ..crate::test_tables::SHARED
         };
         // A 64 by 128 map: `Map::SizeX()` from its width, `Map::SizeY()` from its size.
-        crate::map_func::fixture::set(
-            crate::map_func::TileTypeAllocation {
-                base: std::ptr::null(),
-                extended: std::ptr::null(),
-                count: 64 * 128,
-                assertions: true,
-            },
-            6,
-        );
+        crate::map_func::fixture::without_tiles(6, 64 * 128, true);
 
         let mut hm = super::HeightMap {
             h: Vec::new(),

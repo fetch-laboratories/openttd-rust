@@ -2725,47 +2725,18 @@ fn station_acceptance(s: &Services) {
 #[cfg(test)]
 mod tests {
     use super::{road_type_bits, semaphore_bit};
-    use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
     use crate::services::Services;
     use crate::tile_type::{TileIndex, TileType};
 
     /// A 2 by 2 map of `(kind, m2, m3, m4, m5)` tiles, asserting, and a shared table over it.
     fn map(tiles: [(TileType, u16, u8, u8, u8); 4]) -> &'static Services {
-        let base: Box<[BaseTileLayout]> = tiles
-            .iter()
-            .map(|&(kind, m2, m3, m4, m5)| BaseTileLayout {
-                r#type: kind.to_underlying() << 4,
-                height: 0,
-                m2,
-                m1: 0,
-                m3,
-                m4,
-                m5,
-            })
-            .collect();
-        let extended: Box<[ExtendedTileLayout]> = (0..4)
-            .map(|_| ExtendedTileLayout {
-                m6: 0,
-                m7: 0,
-                m8: 0,
-            })
-            .collect();
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: Box::into_raw(base).cast::<BaseTileLayout>(),
-                extended: Box::into_raw(extended).cast::<ExtendedTileLayout>(),
-                count: 4,
-                assertions: true,
-            },
-            1,
-        );
-        Box::leak(Box::new(Services {
-            map: crate::map_func::fixture::statics(),
-            movement: Box::leak(Box::new(crate::movement::MovementServices {
-                ..crate::test_tables::MOVEMENT
-            })),
-            ..crate::test_tables::SHARED
-        }))
+        crate::map_func::fixture::install(1, 4, 4, true, |base, _| {
+            for (tile, (kind, m2, m3, m4, m5)) in base.iter_mut().zip(tiles) {
+                tile.r#type = kind.to_underlying() << 4;
+                (tile.m2, tile.m3, tile.m4, tile.m5) = (m2, m3, m4, m5);
+            }
+        });
+        crate::map_func::fixture::recording()
     }
 
     /// `(m2, m3, m4, m5, m7)` of a tile of the fixture map.

@@ -189,15 +189,7 @@ fn check_station(s: &Services, size: u32) {
 #[test]
 fn large_lists_keep_identity_order_and_bounded_reads() {
     let _pool = super::tests::packets();
-    crate::map_func::fixture::set(
-        crate::map_func::TileTypeAllocation {
-            base: std::ptr::null(),
-            extended: std::ptr::null(),
-            count: 65536,
-            assertions: false,
-        },
-        8,
-    );
+    crate::map_func::fixture::without_tiles(8, 65536, false);
     let mut shared = SHARED;
     shared.map = crate::map_func::fixture::statics();
     let mut s = CARGO_STORAGE;

@@ -986,7 +986,6 @@ mod tests {
                 }
             }
         }
-        reset_fixture_map();
     }
 
     thread_local! {
@@ -1062,7 +1061,6 @@ mod tests {
             }
         }
         RELABELLED.set(None);
-        reset_fixture_map();
     }
 
     /// `GetTileType` is the high half of the type byte, whatever the byte, on the first and the
@@ -1079,19 +1077,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    /// Leave the thread's fixture map empty, as each test found it.
-    fn reset_fixture_map() {
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: std::ptr::null(),
-                extended: std::ptr::null(),
-                count: 0,
-                assertions: true,
-            },
-            6,
-        );
     }
 
     /// `IsInnerTile`, `SetTileHeight` and `SetTileType` assert `tile < Map::Size()`
@@ -1150,14 +1135,5 @@ mod tests {
                 "IsInnerTile setting reads, tile {tile}"
             );
         }
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: std::ptr::null(),
-                extended: std::ptr::null(),
-                count: 0,
-                assertions: true,
-            },
-            6,
-        );
     }
 }

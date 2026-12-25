@@ -212,20 +212,7 @@ mod financial_command_tests {
                     .finances()
             }));
             // A flat 64x64 map of clear tiles for `GetTilePixelZ` of the animation tile.
-            let tiles = 1 << 12;
-            let base: Box<[crate::map_func::BaseTileLayout]> =
-                (0..tiles).map(|_| unsafe { std::mem::zeroed() }).collect();
-            let extended: Box<[crate::map_func::ExtendedTileLayout]> =
-                (0..tiles).map(|_| unsafe { std::mem::zeroed() }).collect();
-            crate::map_func::fixture::set(
-                crate::map_func::TileTypeAllocation {
-                    base: Box::leak(base).as_ptr(),
-                    extended: Box::leak(extended).as_ptr(),
-                    count: tiles,
-                    assertions: true,
-                },
-                6,
-            );
+            crate::map_func::fixture::install(6, 4096, 4096, true, |_, _| {});
             crate::news_func::testing::take();
             crate::news_func::testing::observe(Some(message));
             let old_max_loan = read_field!(super::super::economy(), max_loan);

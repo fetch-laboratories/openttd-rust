@@ -6228,7 +6228,7 @@ pub(crate) fn closest_deleted_station_fixture(
 #[cfg(test)]
 mod docking_tests {
     use crate::direction_type::DiagDirection;
-    use crate::map_func::{TileTypeAllocation, fixture};
+    use crate::map_func::fixture;
     use crate::tile_type::TileIndex;
 
     /// The docking area of a live station.
@@ -6250,37 +6250,14 @@ mod docking_tests {
     #[test]
     fn docking_neighbours_wrap_at_the_north_edge_under_native_debug() {
         crate::services_assert::isolate_test!(isolate_test_record);
-        let mut base: Vec<_> = (0..64 * 64)
-            .map(|_| crate::map_func::BaseTileLayout {
-                r#type: crate::tile_type::TileType::MP_INDUSTRY.to_underlying() << 4,
-                height: 0,
-                m2: 0,
-                m1: 0,
-                m3: 0,
-                m4: 0,
-                m5: 0,
-            })
-            .collect();
-        let mut extended: Vec<_> = (0..64 * 64)
-            .map(|_| crate::map_func::ExtendedTileLayout {
-                m6: 0,
-                m7: 0,
-                m8: 0,
-            })
-            .collect();
-        // The buoys themselves are clear tiles.
-        base[320].r#type = crate::tile_type::TileType::MP_CLEAR.to_underlying() << 4;
-        base[0].r#type = crate::tile_type::TileType::MP_CLEAR.to_underlying() << 4;
-        fixture::set(
-            TileTypeAllocation {
-                // Write-capable: production stores through the descriptor.
-                base: base.as_mut_ptr().cast_const(),
-                extended: extended.as_mut_ptr().cast_const(),
-                count: 64 * 64,
-                assertions: true,
-            },
-            6,
-        );
+        fixture::install(6, 64 * 64, 64 * 64, true, |base, _| {
+            for tile in base.iter_mut() {
+                tile.r#type = crate::tile_type::TileType::MP_INDUSTRY.to_underlying() << 4;
+            }
+            // The buoys themselves are clear tiles.
+            base[320].r#type = crate::tile_type::TileType::MP_CLEAR.to_underlying() << 4;
+            base[0].r#type = crate::tile_type::TileType::MP_CLEAR.to_underlying() << 4;
+        });
         let movement = crate::test_tables::MOVEMENT;
         let mut shared = crate::test_tables::SHARED;
         shared.map = fixture::statics();
@@ -6344,15 +6321,6 @@ mod docking_tests {
                 .tile_add_by_diag_dir(TileIndex::from_base(320), DiagDirection::DIAGDIR_NE);
         });
         assert_eq!(crate::services_assert::failure_count(), 1);
-        fixture::set(
-            TileTypeAllocation {
-                base: std::ptr::null(),
-                extended: std::ptr::null(),
-                count: 0,
-                assertions: true,
-            },
-            6,
-        );
     }
 
     /// `IsPossibleDockingTile` and `ClearDockingTilesCheckingNeighbours` assert
@@ -6423,15 +6391,7 @@ mod docking_tests {
             ..crate::newgrf_airport::AirportSpec::DEFAULT
         };
         for assertions in [true, false] {
-            fixture::set(
-                TileTypeAllocation {
-                    base: std::ptr::null(),
-                    extended: std::ptr::null(),
-                    count: 0,
-                    assertions,
-                },
-                6,
-            );
+            fixture::without_tiles(6, 0, assertions);
             crate::services_assert::clear_failures();
             // SAFETY: Every table outlives the context; no map reset occurs.
             let ctx = unsafe { super::Ctx::new(&raw const table) };
@@ -6448,15 +6408,6 @@ mod docking_tests {
                 "policy {assertions}"
             );
         }
-        fixture::set(
-            TileTypeAllocation {
-                base: std::ptr::null(),
-                extended: std::ptr::null(),
-                count: 0,
-                assertions: true,
-            },
-            6,
-        );
     }
 }
 
