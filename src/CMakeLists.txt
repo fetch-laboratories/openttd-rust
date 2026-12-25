@@ -381,7 +381,6 @@ add_files(
     order_gui.cpp
     order_type.h
     osk_gui.cpp
-    palette.cpp
     palette_func.h
     pbs.cpp
     pbs.h
@@ -472,9 +471,7 @@ add_files(
     source_type.h
     sprite.cpp
     sprite.h
-    spritecache.cpp
     spritecache.h
-    spritecache_internal.h
     spritecache_type.h
     station.cpp
     station_base.h

@@ -5,7 +5,8 @@
 use super::testing::{install, record, table, take, text};
 use super::*;
 use crate::blitter::openttd_rust_blitter_bind;
-use crate::gfx_type::{Colour, Palette};
+use crate::gfx_type::SpriteType;
+use crate::spritecache::testing::{is_loaded, set_sprite};
 use crate::test_kit::leak;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
@@ -60,14 +61,7 @@ fn select(name: &str) {
 /// Bind a build of the blitters with or without the optional ones.
 #[expect(unsafe_code, reason = "binds a leaked table")]
 fn bind_blitters(with_opengl: bool, with_sse: bool) {
-    // The animated blitters copy the current palette when they are made.
-    let cur_palette = leak(Palette {
-        palette: [Colour::default(); 256],
-        first_dirty: 0,
-        count_dirty: 0,
-    });
     let services = leak(crate::blitter::Services {
-        cur_palette,
         has_anim_buffer,
         with_opengl,
         with_sse,
@@ -233,11 +227,12 @@ fn a_chosen_or_null_blitter_stays() {
     assert_eq!(switch(BASE8, "32bpp-simple"), (false, vec![]));
 }
 
-/// The caches a change of the blitter clears, in the original's order.
+/// The caches a change of the blitter clears, in the original's order. `GfxClearSpriteCache` clears
+/// the system sprites too.
 const CLEARED: [&str; 4] = [
     "clear_system_sprites",
     "clear_font_caches",
-    "clear_sprite_cache",
+    "clear_system_sprites",
     "reinit_all_windows",
 ];
 
@@ -251,7 +246,9 @@ fn a_change_the_driver_refuses_returns_to_the_old_blitter() {
     real_change_blitter(b"8bpp-simple");
     assert_eq!(take(), [""; 0]);
 
+    set_sprite(1, SpriteType::Normal, 1, &[0; 8]);
     real_change_blitter(b"32bpp-anim");
+    assert!(!is_loaded(1));
     assert_eq!(
         take(),
         [&["select 32bpp-anim", "after"], &CLEARED[..]].concat()

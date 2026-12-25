@@ -30,6 +30,7 @@ use crate::newgrf_text_type::{GRFTextList, GRFTextWrapper};
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_client;
+use crate::sprite_file_type::GRF_CONT_V2_SIG;
 use crate::stdio::{FileHandle, SEEK_SET, position_to_size};
 use crate::strings_type::StringID;
 use crate::window_type::{
@@ -982,13 +983,15 @@ pub(crate) fn get_grf_config(grfid: u32, mask: u32) -> *mut GRFConfig {
 /// `GRFGetSizeOfDataSection`: get the data section size of a GRF, or `SIZE_MAX` if the file has
 /// no separate data section.
 pub(crate) fn grf_get_size_of_data_section(f: &mut FileHandle) -> usize {
-    /// `_grf_cont_v2_sig`, behind the two zero bytes no version 1 file starts with.
-    const SIGNATURE: [u8; 10] = [0, 0, b'G', b'R', b'F', 0x82, 0x0D, 0x0A, 0x1A, 0x0A];
     const HEADER_LEN: usize = 14;
 
     let mut data = [0; HEADER_LEN];
     if f.read(&mut data) == HEADER_LEN
-        && let Some(&offset) = data.strip_prefix(&SIGNATURE).and_then(<[u8]>::as_array)
+        // The signature stands behind the two zero bytes no version 1 file starts with.
+        && let Some(&offset) = data
+            .strip_prefix(&[0; 2])
+            .and_then(|data| data.strip_prefix(&GRF_CONT_V2_SIG))
+            .and_then(<[u8]>::as_array)
     {
         // Valid container version 2, get data section size.
         let offset = u32::from_le_bytes(offset) as usize;

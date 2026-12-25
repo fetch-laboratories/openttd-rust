@@ -315,8 +315,6 @@ crate::abi::service_table! {
         pub server_send_rcon: extern "C" fn(u32, u16, ByteSpan),
         /// The shared table, for the settings and the tick counter.
         pub shared: *const crate::services::Services,
-        /// `GetSpriteLocalID(sprite)`.
-        pub sprite_local_id: extern "C" fn(u32) -> u32,
         /// `IConsoleStdLibRegister`: the commands that are C++'s.
         pub std_lib_register: extern "C" fn(),
     }

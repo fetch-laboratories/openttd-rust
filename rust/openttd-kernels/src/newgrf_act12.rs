@@ -10,6 +10,8 @@ use crate::debug::grf_msg;
 use crate::gfx_type::FontSize;
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_loading::{Services, cur_gps};
+use crate::sprite_file_type::SpriteFileRef;
+use crate::spritecache::load_next_sprite;
 
 /// `LoadFontGlyph`: Action 0x12.
 #[allow(
@@ -64,7 +66,7 @@ pub(crate) fn load_font_glyph(
                 (*gps).spriteid = load_index.wrapping_add(1);
                 (load_index, (*gps).file, (*gps).nfo_line)
             };
-            (s.load_next_sprite)(load_index, file, nfo_line);
+            load_next_sprite(load_index, SpriteFileRef::at(file), nfo_line);
         }
     }
     Ok(())

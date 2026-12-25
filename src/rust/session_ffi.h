@@ -62,7 +62,6 @@ struct OpenTTDSessionServices {
 	bool (*network_available)() noexcept OPENTTD_SERVICE_DEFAULT(network_available);
 	void (*network_background)() noexcept OPENTTD_SERVICE_DEFAULT(network_background);
 	void (*news)() noexcept OPENTTD_SERVICE_DEFAULT(news);
-	void (*palette)() noexcept OPENTTD_SERVICE_DEFAULT(palette);
 	void (*pause_change)(uint8_t, PauseMode) noexcept OPENTTD_SERVICE_DEFAULT(pause_change);
 	void (*pause_query)(OpenTTDByteSpan, OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(pause_query);
 	void (*process_async_save)() noexcept OPENTTD_SERVICE_DEFAULT(process_async_save);
@@ -76,7 +75,6 @@ struct OpenTTDSessionServices {
 	void (*sound)() noexcept OPENTTD_SERVICE_DEFAULT(sound);
 	bool (*sound_has_output)() noexcept OPENTTD_SERVICE_DEFAULT(sound_has_output);
 	bool (*sound_ini_set_empty)() noexcept OPENTTD_SERVICE_DEFAULT(sound_ini_set_empty);
-	void (*sprite_lru)() noexcept OPENTTD_SERVICE_DEFAULT(sprite_lru);
 	OpenTTDVehicleSchedulerTables (*vehicle_calendar_tables)() noexcept OPENTTD_SERVICE_DEFAULT(vehicle_calendar_tables);
 	void (*window_tick)() noexcept OPENTTD_SERVICE_DEFAULT(window_tick);
 

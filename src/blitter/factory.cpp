@@ -9,9 +9,7 @@
 
 #include "../stdafx.h"
 #include "../gfx_func.h"
-#include "../palette_func.h"
 #include "../settings_type.h"
-#include "../spritecache.h"
 #include "../video/video_driver.hpp"
 #include "factory.hpp"
 #include "../rust/blitter_table.h"
@@ -21,9 +19,7 @@
 
 /** The state outside the blitters that Rust reads, and what this build has. */
 static const OpenTTDBlitterServices _rust_blitter_services{
-	.cur_palette = &_cur_palette,
 	.get_anim_buffer = []() noexcept { return VideoDriver::GetInstance()->GetAnimBuffer(); },
-	.get_non_sprite = [](uint32_t sprite, uint8_t type) noexcept { return GetNonSprite(sprite, static_cast<SpriteType>(type)); },
 	.has_anim_buffer = []() noexcept -> uint8_t { return VideoDriver::GetInstance() == nullptr || VideoDriver::GetInstance()->HasAnimBuffer(); },
 	.make_dirty = [](int32_t left, int32_t top, int32_t width, int32_t height) noexcept { VideoDriver::GetInstance()->MakeDirty(left, top, width, height); },
 	.screen = &_screen,
