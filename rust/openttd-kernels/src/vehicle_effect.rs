@@ -37,6 +37,7 @@ use crate::newgrf_vehicle::get_vehicle_callback;
 use crate::random_func;
 use crate::services::Services;
 use crate::services_assert::{native_assert, not_reached};
+use crate::settings_type::settings_game;
 use crate::table::strings::{STR_NEWGRF_BROKEN, STR_NEWGRF_BROKEN_POWERED_WAGON};
 use crate::train::{Handle as Train, VehicleRailFlag};
 use crate::vehicle::{VehicleRef, VehicleServices};
@@ -327,7 +328,6 @@ const _: () = assert!(
 /// `ShowVisualEffect`'s `switch (effect_model)`: the effect part `v` of `this`'s chain emits
 /// on this tick under its spawning model, or `EV_END` for none.
 fn effect_vehicle_type(
-    shared: &Services,
     this: VehicleRef,
     v: VehicleRef,
     effect_model: VisualEffectSpawnModel,
@@ -341,7 +341,7 @@ fn effect_vehicle_type(
              * third of its maximum speed spectrum. Steam emission finally normalises at very close to vehicle's maximum speed.
              * REGULATION:
              * - instead of 1, 4 / 2^smoke_amount (max. 2) is used to provide sufficient regulation to steam puffs' amount. */
-            let n = (4_u32 >> shared.settings().smoke_amount())
+            let n = (4_u32 >> settings_game().vehicle.smoke_amount.get())
                 + (u32::from(this.cur_speed()) * 3) / max_speed;
             if gb(u32::from(v.tick_counter()), 0, n as u8) == 0 {
                 evt = EffectVehicleType::EV_STEAM_SMOKE;
@@ -367,12 +367,13 @@ fn effect_vehicle_type(
                 power_weight_effect = 32_i32.wrapping_shr(gcache.cached_power() >> 10)
                     - 32_i32.wrapping_shr(gcache.cached_weight() >> 9);
             }
-            if u32::from(this.cur_speed()) < (max_speed >> (2 >> shared.settings().smoke_amount()))
+            if u32::from(this.cur_speed())
+                < (max_speed >> (2 >> settings_game().vehicle.smoke_amount.get()))
                 && random_func::chance16(
                     64_u32
                         .wrapping_sub((u32::from(this.cur_speed()) << 5) / max_speed)
                         .wrapping_add(power_weight_effect as u32),
-                    512 >> shared.settings().smoke_amount(),
+                    512 >> settings_game().vehicle.smoke_amount.get(),
                 )
             {
                 evt = EffectVehicleType::EV_DIESEL_SMOKE;
@@ -389,7 +390,7 @@ fn effect_vehicle_type(
             if gb(u32::from(v.tick_counter()), 0, 2) == 0
                 && random_func::chance16(
                     6_u32.wrapping_sub((u32::from(this.cur_speed()) << 2) / max_speed),
-                    360 >> shared.settings().smoke_amount(),
+                    360 >> settings_game().vehicle.smoke_amount.get(),
                 )
             {
                 evt = EffectVehicleType::EV_ELECTRIC_SPARK;
@@ -447,7 +448,7 @@ pub(crate) fn show_visual_effect(
      * - the vehicle is slowing down or stopped (by the player)
      * - the vehicle is moving very slowly
      */
-    if shared.settings().smoke_amount() == 0
+    if settings_game().vehicle.smoke_amount.get() == 0
         || this.vehstatus().any(
             VehStates::from_element(VehState::TrainSlowing)
                 .with(VehStates::from_element(VehState::Stopped)),
@@ -540,7 +541,7 @@ pub(crate) fn show_visual_effect(
                 break 'part;
             }
 
-            let evt = effect_vehicle_type(shared, this, v, effect_model, max_speed);
+            let evt = effect_vehicle_type(this, v, effect_model, max_speed);
 
             if evt != EffectVehicleType::EV_END && advanced {
                 sound = true;
@@ -572,21 +573,17 @@ mod tests {
     /// One `ShowNewGrfVehicleError` call: engine, the two strings, the bug and `critical`.
     type Error = (u16, u32, u32, GRFBug, bool);
     thread_local! {
-        static SMOKE_AMOUNT: Cell<u8> = const { Cell::new(0) };
         static ENGINE: Cell<*mut Lifecycle> = const { Cell::new(std::ptr::null_mut()) };
         /// The visual effect callback's answer.
         static ANSWER: Cell<u16> = const { Cell::new(CALLBACK_FAILED) };
         static ERRORS: RefCell<Vec<Error>> = const { RefCell::new(Vec::new()) };
     }
 
-    /// A shared table over an empty map whose settings catalog holds `SMOKE_AMOUNT`.
+    /// A shared table over an empty map.
     fn shared() -> &'static Services {
         crate::map_func::fixture::without_tiles(0, 0, true);
-        let mut settings = crate::settings_type::SettingAddresses::NULL;
-        settings.smoke_amount = SMOKE_AMOUNT.with(Cell::as_ptr);
         let mut shared = crate::services::fixture();
         shared.map = crate::map_func::fixture::statics();
-        shared.settings = Box::leak(Box::new(settings));
         Box::leak(Box::new(shared))
     }
     /// A live record of `kind` and `subtype`, its own first part, with `cache` as its
@@ -613,7 +610,7 @@ mod tests {
         for smoke_amount in [0, 1, 2] {
             for status in [0, 1, 2, 16, 128] {
                 for cur_speed in [0, 1, 2] {
-                    SMOKE_AMOUNT.set(smoke_amount);
+                    settings_game().vehicle.smoke_amount.set(smoke_amount);
                     v.set_vehstatus(VehStates::from_base(status));
                     v.set_cur_speed(cur_speed);
                     let mut asked = 0;

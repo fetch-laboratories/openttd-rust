@@ -34,6 +34,7 @@ use crate::script_error::{
 use crate::script_host::{self, Services};
 use crate::script_map;
 use crate::script_object::CommandPlan;
+use crate::settings_type::settings_game;
 use crate::slope_type::Slope as GameSlope;
 use crate::station::{Ctx, acceptance_around_tiles, production_around_tiles};
 use crate::station_type::CA_UNMODIFIED;
@@ -650,7 +651,7 @@ fn tile_add_wrap(w: &World<'_>, tile: TileIndex, x: i64, y: i64) -> TileIndex {
         x as i32,
         y as i32,
         w.size_y(),
-        w.shared.settings().freeform_edges(),
+        settings_game().construction.freeform_edges.get(),
     )
 }
 
@@ -699,7 +700,7 @@ pub(crate) fn get_cargo_acceptance(
         tile,
         width as i32,
         height as i32,
-        if c.s.settings().modified_catchment() {
+        if settings_game().station.modified_catchment.get() {
             radius as i32
         } else {
             CA_UNMODIFIED as i32
@@ -740,7 +741,7 @@ pub(crate) fn get_cargo_production(
         tile,
         width as i32,
         height as i32,
-        if c.s.settings().modified_catchment() {
+        if settings_game().station.modified_catchment.get() {
             radius as i32
         } else {
             CA_UNMODIFIED as i32
@@ -769,7 +770,7 @@ pub(crate) fn get_town_authority(w: &World<'_>, tile: TileIndex) -> TownID {
     let town = crate::town::spatial::closest_town_from_tile_in(
         w,
         tile,
-        u32::from(crate::town::authority_distance(w.shared)),
+        u32::from(crate::town::authority_distance()),
     );
     town_index(town)
 }

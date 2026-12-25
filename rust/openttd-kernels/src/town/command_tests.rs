@@ -44,10 +44,6 @@ pub(super) const CENTRE: TileIndex = TileIndex::from_base(32 * 64 + 32);
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
     static LOCAL: Cell<bool> = const { Cell::new(true) };
-    static FUND_ROADS: Cell<bool> = const { Cell::new(true) };
-    static FUND_BUILDINGS: Cell<bool> = const { Cell::new(true) };
-    static RIGHTS: Cell<bool> = const { Cell::new(true) };
-    static BRIBE: Cell<bool> = const { Cell::new(true) };
     /// Whether every landscape clearance fails.
     pub(super) static CLEAR_FAILS: Cell<bool> = const { Cell::new(false) };
     static COMMANDS: Cell<*const CommandServices> = const { Cell::new(ptr::null()) };
@@ -64,18 +60,6 @@ extern "C" fn local_company() -> u8 {
     } else {
         CompanyID::COMPANY_SPECTATOR.base()
     }
-}
-extern "C" fn fund_roads() -> bool {
-    FUND_ROADS.get()
-}
-extern "C" fn fund_buildings() -> bool {
-    FUND_BUILDINGS.get()
-}
-extern "C" fn exclusive_rights() -> bool {
-    RIGHTS.get()
-}
-extern "C" fn bribe() -> bool {
-    BRIBE.get()
 }
 extern "C" fn company_identity() -> *const crate::company_identity::Services {
     IDENTITY.get()
@@ -118,7 +102,14 @@ impl Fixture {
     #[expect(unsafe_code, reason = "copies the deletion fixture's leaked tables")]
     pub(super) fn new(stations: &TestStations) -> Self {
         set_current_company(COMPANY);
-        for on in [&LOCAL, &FUND_ROADS, &FUND_BUILDINGS, &RIGHTS, &BRIBE] {
+        LOCAL.set(true);
+        let economy = &settings_game().economy;
+        for on in [
+            &economy.fund_roads,
+            &economy.fund_buildings,
+            &economy.exclusive_rights,
+            &economy.bribe,
+        ] {
             on.set(true);
         }
         crate::session::set_game_mode(GameMode::GM_NORMAL);
@@ -129,21 +120,21 @@ impl Fixture {
         }
         let identity = companies.identity(&tables::COMPANY_IDENTITY);
         IDENTITY.set(identity);
-        let settings = leak(crate::settings_type::SettingAddresses {
-            infinite_money: leak(false),
-            town_growth_rate: leak(1),
-            town_name: leak(0),
-            larger_towns: leak(4),
-            found_town: leak(crate::town_type::TownFounding::TF_CUSTOM_LAYOUT.to_underlying()),
-            build_on_slopes: leak(true),
-            allow_town_level_crossings: leak(true),
-            number_towns: super::founding_tests::DENSITY.with(Cell::as_ptr),
-            ..crate::settings_type::SettingAddresses::NULL
-        });
+        let settings = settings_game();
+        settings.difficulty.infinite_money.set(false);
+        settings.difficulty.number_towns.set(0);
+        settings.economy.town_growth_rate.set(1);
+        settings.economy.larger_towns.set(4);
+        settings
+            .economy
+            .found_town
+            .set(crate::town_type::TownFounding::TF_CUSTOM_LAYOUT);
+        settings.economy.allow_town_level_crossings.set(true);
+        settings.construction.build_on_slopes.set(true);
+        settings.game_creation.town_name.set(0);
         let map = TestMap::new(6, 6).with_shared(|s| {
             s.company_identity = company_identity;
             s.local_company = local_company;
-            s.settings = settings;
             s.station_pool = stations.slot();
             s.mark_dirty = noop1;
             s.water_services = water_services;
@@ -181,12 +172,10 @@ impl Fixture {
         }));
         let growth = leak(Leaves {
             shared,
-            climate: tables::const_default0,
             update_virt: noop1,
             houses: leak(house::HouseServices {
                 commands: command,
                 cost: &FAKE_COMMAND_COSTS,
-                ..house::HouseServices::TEST_TABLE
             }),
             ..tables::TOWN_LEAVES
         });
@@ -225,12 +214,7 @@ impl Fixture {
             founding,
             objects,
             subsidies: base.subsidies,
-            fund_roads,
-            fund_buildings,
-            exclusive_rights,
-            bribe,
             invalidate_view: noop1,
-            clock: ptr::null(),
             remove_town_sign: noop1,
             assertions: true,
         });
@@ -521,11 +505,12 @@ fn affordable_actions_follow_the_original() {
     }
 
     assert_eq!(fixture.mask(CompanyID::COMPANY_SPECTATOR), 0);
+    let economy = &settings_game().economy;
     for (setting, without) in [
-        (&FUND_ROADS, !(1 << 3)),
-        (&FUND_BUILDINGS, !(1 << 5)),
-        (&RIGHTS, !(1 << 6)),
-        (&BRIBE, !(1 << 7)),
+        (&economy.fund_roads, !(1 << 3)),
+        (&economy.fund_buildings, !(1 << 5)),
+        (&economy.exclusive_rights, !(1 << 6)),
+        (&economy.bribe, !(1 << 7)),
     ] {
         setting.set(false);
         assert_eq!(fixture.mask(COMPANY), without);
@@ -538,9 +523,9 @@ fn affordable_actions_follow_the_original() {
     fixture.with_town(|t| t.unwanted[0] = 1);
     assert_eq!((fixture.mask(COMPANY), fixture.mask(RIVAL)), (0, 0xFF));
     // An unwanted company may act again while bribes are off.
-    BRIBE.set(false);
+    economy.bribe.set(false);
     assert_eq!(fixture.mask(COMPANY), 0x6F);
-    BRIBE.set(true);
+    economy.bribe.set(true);
 
     // The rival's best rating: no bribe without rights, nor while the current company has them.
     fixture.with_town(|t| t.ratings[1] = 800);

@@ -11,13 +11,7 @@ struct ContentCallback;
 using ContentVector = std::vector<std::unique_ptr<ContentInfo>>;
 /** Vector with constant content info */
 using ConstContentVector = std::vector<const ContentInfo *>;
-/** A native HasContentProc, opaque to Rust. */
-struct OpenTTDHasContentProc;
-struct OpenTTDContentIdSpan {
-	const ContentID *data;
-	size_t size;
-};
-/** The content client table, defined in network_content_table.h. */
+/** The content client table, generated from `network_content.rs`. */
 struct OpenTTDContentServices;
 const OpenTTDContentServices &GetRustContentServices() noexcept;
 extern "C" {

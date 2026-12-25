@@ -133,6 +133,7 @@
   "engines-types",
   "engines-types-definitions",
   "engines-types-reload",
+  "file-lists",
   "files-search-and-scan",
   "fleet-aircraft",
   "fleet-capabilities",

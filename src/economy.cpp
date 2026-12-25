@@ -198,7 +198,7 @@ Money GetPrice(Price index, uint cost_factor, const GRFFile *grf_file, int shift
 
 uint ScaleByInverseCargoScale(uint num, bool town)
 {
-	return openttd_rust_economy_scale_by_inverse_cargo_scale(&GetRustSharedServices(), num, town);
+	return openttd_rust_economy_scale_by_inverse_cargo_scale(num, town);
 }
 
 /* Leaves only read/write canonical world storage or call existing shared services.
@@ -224,9 +224,6 @@ static_assert(to_underlying(VehicleCallbackMask::LoadAmount) == 2);
 static const OpenTTDStationLoading _rust_station_loading = {
 	.cargo = CargoStorageServices(),
 	.show_filling_percent = [](int32_t x, int32_t y, int32_t z, uint8_t percent, uint32_t colour) noexcept -> TextEffectID { return ShowFillingPercent(x, y, z, percent, StringID{colour}); },
-	.station_length_penalty = []() noexcept -> bool {
-		return _settings_game.order.station_length_loading_penalty;
-	},
 	.update_filling_percent = [](TextEffectID te_id, uint8_t percent, uint32_t colour) noexcept { UpdateFillingPercent(te_id, percent, StringID{colour}); },
 	.vehicle = &GetRustVehicleServices(),
 };

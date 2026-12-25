@@ -102,7 +102,7 @@ public:
 	 * @pre IsValidBridge(bridge_type).
 	 * @returns The maximum length the bridge has.
 	 */
-	static SQInteger GetMaxLength(BridgeType bridge_type) { return openttd_rust_script_bridge_max_length(&GetRustScriptHostServices(), bridge_type); }
+	static SQInteger GetMaxLength(BridgeType bridge_type) { return openttd_rust_script_bridge_max_length(bridge_type); }
 
 	/**
 	 * Get the minimum length of a bridge.

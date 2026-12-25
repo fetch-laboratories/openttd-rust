@@ -17,6 +17,7 @@
 #include "company_func.h"
 #include "company_manager_face.h"
 #include "economy_base.h"
+#include "fios.h"
 #include "roadstop_base.h"
 #include "tests/fixture_map.hpp"
 #include "ground_vehicle.hpp"
@@ -158,8 +159,7 @@ static void Calls()
 		costs.error = [](OpenTTDCommandCost *cost, uint32_t error) noexcept { *reinterpret_cast<uint32_t *>(cost) = error; };
 		shared.utf8_length = [](const uint8_t *data, size_t size) noexcept -> size_t { CHECK(size == 1 && *data == 'x'); return size; };
 		_current_company = CompanyID::Invalid();
-		const uint8_t style = 0, found_town = TF_CUSTOM_LAYOUT;
-		OpenTTDSettingAddresses settings{}; settings.town_name = &style; settings.found_town = &found_town; shared.settings = &settings;
+		_settings_game.game_creation.town_name = 0; _settings_game.economy.found_town = TF_CUSTOM_LAYOUT;
 		/* TileXY(32, 32) on a 64x64 map is 32 tiles from every edge. */
 		const OpenTTDFixtureMap map{6, 64 * 64};
 		shared.map = &map.statics;

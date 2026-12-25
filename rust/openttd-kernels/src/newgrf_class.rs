@@ -931,14 +931,8 @@ mod tests {
     fn object_assign_counts_only_an_ever_available_spec_for_the_ui() {
         crate::services_assert::isolate_test!(isolate_test_record);
         // A temperate game that is not being generated, outside the editor.
-        let landscape = Box::leak(Box::new(0_u8));
-        let settings = crate::settings_type::SettingAddresses {
-            landscape,
-            ..crate::settings_type::SettingAddresses::NULL
-        };
-        let mut shared = crate::test_tables::SHARED;
-        shared.settings = Box::leak(Box::new(settings));
-        let shared: &'static crate::services::Services = Box::leak(Box::new(shared));
+        let shared: &'static crate::services::Services =
+            Box::leak(Box::new(crate::test_tables::SHARED));
         let mut objects = crate::test_tables::OBJECTS;
         objects.shared = shared;
         let objects: &'static crate::objects::ObjectServices = Box::leak(Box::new(objects));

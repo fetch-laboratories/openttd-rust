@@ -32,6 +32,7 @@ use crate::script_map;
 use crate::script_object::CommandPlan;
 use crate::script_station::{STATION_JOIN_ADJACENT, STATION_NEW, is_valid_station};
 use crate::script_tile;
+use crate::settings_type::settings_game;
 use crate::slope_type::Slope;
 use crate::station_cmd::{CmdBuildRoadStop, CmdRemoveRoadStop};
 use crate::station_type::RoadStopType;
@@ -636,7 +637,7 @@ pub(crate) fn can_build_connected_road_parts(
 
     /* Without build on slopes the characteristics are vastly different, so use
      * a different helper function (one that is much simpler). */
-    i64::from(if w.shared.settings().build_on_slopes() {
+    i64::from(if settings_game().construction.build_on_slopes.get() {
         lookup_with_build_on_slopes(
             slope,
             &existing_orientations,

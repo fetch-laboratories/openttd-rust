@@ -389,11 +389,8 @@ fn sea() -> crate::map_func::fixture::TestMap {
     }
     map.with_shared(|s| {
         s.water_services = water;
-        s.settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
-            ship_curve45_penalty: &20,
-            ship_curve90_penalty: &100,
-            ..crate::settings_type::SettingAddresses::NULL
-        }));
+        settings_game().pf.yapf.ship_curve45_penalty.set(20);
+        settings_game().pf.yapf.ship_curve90_penalty.set(100);
         s.movement = Box::leak(Box::new(crate::movement::MovementServices {
             shared: Box::leak(Box::new(*s)),
             ..crate::test_tables::MOVEMENT

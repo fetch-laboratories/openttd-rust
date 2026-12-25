@@ -162,11 +162,8 @@ impl Fixture {
         let part = engines.add(PART, record(VehicleType::VEH_TRAIN, rail(7), MAIL));
         crate::engine_loading::set_id(kind, LOCAL_PART, crate::newgrf::INVALID_GRFID, 0, PART);
         let pool = leak(engines).slot();
+        settings_game().vehicle.dynamic_engines.set(false);
         let shared = leak(crate::services::Services {
-            settings: leak(crate::settings_type::SettingAddresses {
-                dynamic_engines: leak(false),
-                ..crate::settings_type::SettingAddresses::NULL
-            }),
             ..crate::test_tables::SHARED
         });
         let vehicles = leak(crate::vehicle::VehicleServices {

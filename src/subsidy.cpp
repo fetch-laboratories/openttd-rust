@@ -87,11 +87,8 @@ static const IntervalTimer<TimerGameEconomy> _economy_subsidies_monthly({TimerGa
 const OpenTTDSubsidyServices &GetRustSubsidyServices() noexcept
 {
 	static const OpenTTDSubsidyServices services = {
-		.any_manual = []() noexcept { return _settings_game.linkgraph.distribution_pax == DT_MANUAL || _settings_game.linkgraph.distribution_mail == DT_MANUAL || _settings_game.linkgraph.distribution_armoured == DT_MANUAL || _settings_game.linkgraph.distribution_default == DT_MANUAL; },
 		.dirty = []() noexcept { InvalidateWindowData(WC_SUBSIDIES_LIST, 0); },
-		.duration = OpenTTDSubsidyDuration,
 		.industry = &GetIndustryRustServices(),
-		.manual_pax = OpenTTDManualPassengerDistribution,
 		.shared = &GetRustSharedServices(),
 		.town = &GetRustTownServices(),
 	};

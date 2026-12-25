@@ -19,7 +19,7 @@ use crate::services::{CommandCost, CommandCostStorage};
 use crate::test_kit::leak;
 use crate::test_tables::{
     ANIMATION, CATCHMENT, COMMAND_COSTS, COMMANDS, LANDSCAPE, LANDSCAPE_TILES, MOVEMENT, SHARED,
-    TOWN_LEAVES, const_default0, const_default1,
+    TOWN_LEAVES, const_default1,
 };
 use crate::timer_game_tick::set_tick_counter;
 use crate::window_func::testing::Effect;
@@ -328,10 +328,6 @@ extern "C" fn landscape_add(cost: *mut CommandCost, other: *mut CommandCost) {
     add(cost, other);
 }
 
-extern "C" fn place_houses() -> u8 {
-    2
-}
-
 /// The callback reenters the town owner through the direct resolver entry; the original
 /// fixture's mutation and success are preserved.
 /// Every house group: counts an animation trigger callback, marks the owner for any
@@ -427,13 +423,23 @@ fn fixture_services() -> *mut Services {
     set_current_company(CompanyID::OWNER_NONE);
     let mut services = crate::services::fixture();
     // Town roads and level crossings are disabled; growth uses the normal rate.
+    settings_game().economy.allow_town_roads.set(false);
+    settings_game().construction.build_on_slopes.set(false);
+    settings_game().economy.town_growth_rate.set(2);
+    settings_game()
+        .economy
+        .place_houses
+        .set(crate::settings_type::PlaceHouses::PH_ALLOWED_CONSTRUCTED);
+    settings_game()
+        .economy
+        .allow_town_level_crossings
+        .set(false);
+    settings_game()
+        .economy
+        .town_cargogen_mode
+        .set(crate::town_type::TownCargoGenMode::from_underlying(0));
     services.settings = leak(crate::settings_type::SettingAddresses {
-        allow_town_roads: leak(false),
-        build_on_slopes: leak(false),
-        town_growth_rate: leak(2),
-        allow_town_level_crossings: leak(false),
         population_in_label: LABEL.with(Cell::as_ptr),
-        town_cargogen_mode: leak(0),
         ..crate::settings_type::SettingAddresses::NULL
     });
 
@@ -502,10 +508,8 @@ fn fixture_leaves(services: *const Services) -> &'static Leaves {
     let mut houses = crate::town::house::HouseServices::TEST_TABLE;
     houses.cost = costs;
     houses.commands = commands;
-    houses.place_houses = place_houses;
     let mut leaves = TOWN_LEAVES;
     leaves.shared = services;
-    leaves.climate = const_default0;
     leaves.update_virt = update_virt;
     leaves.build_bridge = no_bridge;
     leaves.build_tunnel = no_tunnel;

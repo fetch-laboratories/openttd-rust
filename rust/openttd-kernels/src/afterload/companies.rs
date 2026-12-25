@@ -33,6 +33,7 @@ use crate::saveload::{SaveLoadVersion, version_before};
 use crate::services::{ByteSpan, Services};
 use crate::services_assert::native_assert;
 use crate::settings_table::{CompanySettings, VehicleDefaults};
+use crate::settings_type::settings_game;
 use crate::strings_type::SPECSTR_PRESIDENT_NAME;
 use crate::table::strings::STR_SV_UNNAMED;
 use crate::tile_map::set_tile_type;
@@ -172,17 +173,17 @@ pub(super) fn company_vehicle_defaults(s: &Services, old_vds: &VehicleDefaults) 
 /// `SLV_156`: introduced terraform/clear limits.
 #[expect(unsafe_code, reason = "field-sized access to the live records")]
 pub(super) fn company_landscaping_limits(s: &Services) {
-    let limits = s.settings().limits;
+    let limits = &settings_game().construction.limits;
     for c in CompanyRef::iterate(s) {
         write_field!(
             c.finances(),
             terraform_limit,
-            u32::from(read_field!(limits, terraform_frame_burst)) << 16
+            u32::from(limits.terraform_frame_burst.get()) << 16
         );
         write_field!(
             c.finances(),
             clear_limit,
-            u32::from(read_field!(limits, clear_frame_burst)) << 16
+            u32::from(limits.clear_frame_burst.get()) << 16
         );
     }
 }
@@ -190,12 +191,12 @@ pub(super) fn company_landscaping_limits(s: &Services) {
 /// `SLV_175`: introduced tree planting limit.
 #[expect(unsafe_code, reason = "field-sized access to the live records")]
 pub(super) fn company_tree_limits(s: &Services) {
-    let limits = s.settings().limits;
+    let limits = &settings_game().construction.limits;
     for c in CompanyRef::iterate(s) {
         write_field!(
             c.finances(),
             tree_limit,
-            u32::from(read_field!(limits, tree_frame_burst)) << 16
+            u32::from(limits.tree_frame_burst.get()) << 16
         );
     }
 }
@@ -221,7 +222,7 @@ pub(super) fn company_max_loans(s: &Services) {
 /// `SLV_COMPANY_INAUGURATED_PERIOD_V2`: the calendar year of starting each company.
 pub(super) fn company_calendar_years(s: &Services) {
     for c in CompanyRef::iterate(s) {
-        c.set_inaugurated_year_calendar(s.settings().starting_year());
+        c.set_inaugurated_year_calendar(settings_game().game_creation.starting_year.get());
     }
 }
 
@@ -289,7 +290,9 @@ fn fix_owner_of_rail_track(s: &Services, w: &World<'_>, t: TileIndex) {
         let hastram = has_bit(u32::from(World::byte(m.m7(t))), 7);
 
         /* MakeRoadNormal */
-        set_tile_type(w, t, TileType::MP_ROAD, || s.settings().freeform_edges());
+        set_tile_type(w, t, TileType::MP_ROAD, || {
+            settings_game().construction.freeform_edges.get()
+        });
         w.set_tile_owner(t, road);
         m.set_m3(t, if hasroad { bits } else { 0 });
         m.set_m5(

@@ -81,7 +81,7 @@ uint8_t OPENTTD_RUST_CALL openttd_rust_script_cargo_is_valid_town_effect(int32_t
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_cargo_is_freight(uint8_t);
 int32_t OPENTTD_RUST_CALL openttd_rust_script_cargo_town_effect(uint8_t);
 int64_t OPENTTD_RUST_CALL openttd_rust_script_cargo_income(uint8_t, int64_t, int64_t);
-uint32_t OPENTTD_RUST_CALL openttd_rust_script_cargo_distribution_type(const OpenTTDScriptHostServices *, uint8_t);
+uint32_t OPENTTD_RUST_CALL openttd_rust_script_cargo_distribution_type(uint8_t);
 int64_t OPENTTD_RUST_CALL openttd_rust_script_cargo_weight(uint8_t, int64_t);
 
 void OPENTTD_RUST_CALL openttd_rust_script_cargo_list(OpenTTDScriptList *);

@@ -93,10 +93,10 @@ impl Fixture {
         let mut map = TestMap::new(6, 6);
         map.set_tile_type(TILE, land);
         map.set_m5(TILE, TrackBits::TRACK_BIT_X.to_underlying());
+        settings_game().vehicle.smoke_amount.set(2);
         let shared: &'static Services = leak(Services {
             map: statics(),
             settings: leak(crate::settings_type::SettingAddresses {
-                smoke_amount: leak(2_u8),
                 vehicle_sound: leak(true),
                 ..crate::settings_type::SettingAddresses::NULL
             }),

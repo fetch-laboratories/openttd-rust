@@ -21,8 +21,8 @@
 /* Initialize the link-graph-job-pool */
 LinkGraphJobPool _link_graph_job_pool("LinkGraphJob");
 
-LinkGraphJob::LinkGraphJob() : record(_link_graph_job_pool, this->index.base(), this, openttd_rust_linkgraph_job_new(nullptr, reinterpret_cast<const OpenTTDLinkGraphJobSettings *>(&_settings_game.linkgraph))) { this->record->index = this->index.base(); }
-LinkGraphJob::LinkGraphJob(const LinkGraph &orig) : record(_link_graph_job_pool, this->index.base(), this, openttd_rust_linkgraph_job_new(orig.RustState(), reinterpret_cast<const OpenTTDLinkGraphJobSettings *>(&_settings_game.linkgraph))) { this->record->index = this->index.base(); }
+LinkGraphJob::LinkGraphJob() : record(_link_graph_job_pool, this->index.base(), this, openttd_rust_linkgraph_job_new(nullptr, &_settings_game.linkgraph)) { this->record->index = this->index.base(); }
+LinkGraphJob::LinkGraphJob(const LinkGraph &orig) : record(_link_graph_job_pool, this->index.base(), this, openttd_rust_linkgraph_job_new(orig.RustState(), &_settings_game.linkgraph)) { this->record->index = this->index.base(); }
 
 /** Start the native worker; Rust executes the synchronous failure fallback. */
 bool LinkGraphJob::StartThread()

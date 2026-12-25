@@ -34,6 +34,7 @@ use crate::order_type::{OrderDepotTypeFlag, OrderType};
 use crate::random_func;
 use crate::random_func::chance16_i;
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::sound::snd_play_vehicle_fx;
 use crate::sound_type::SoundFx;
 use crate::strings_func::get_encoded_string;
@@ -52,14 +53,15 @@ use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::{fleet, services};
 
-/// The maintenance services: the tables the bodies reach.
-#[repr(C)]
-pub struct Services {
-    pub clock: *const crate::timer_game_common::ClockServices,
-    pub company: *const crate::company_identity::Services,
-    pub group: *const fleet::GroupServices,
-    pub shared: *const services::Services,
-    pub transaction: *const fleet::transactions::Services,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The maintenance services: the tables the bodies reach.
+    "OpenTTDVehicleMaintenanceServices" ["vehicle_maintenance"] => pub struct Services {
+        pub company: *const crate::company_identity::Services,
+        pub group: *const fleet::GroupServices,
+        pub shared: *const services::Services,
+        pub transaction: *const fleet::transactions::Services,
+    }
 }
 
 /// One C call of this file: a `crossings` hit and its result's size in `bytes`.
@@ -88,10 +90,6 @@ impl Services {
     pub(crate) fn of(base: &VehicleServices) -> &Self {
         // SAFETY: The module's table contract.
         unsafe { &*base.maintenance }
-    }
-    pub(crate) fn clock(&self) -> &crate::timer_game_common::ClockServices {
-        // SAFETY: The module's table contract.
-        unsafe { &*self.clock }
     }
     pub(crate) fn company(&self) -> &crate::company_identity::Services {
         // SAFETY: The module's table contract.
@@ -155,7 +153,6 @@ fn needs_autorenewing<const C: bool>(
 /// the vehicle or vehicle chain being serviced.
 fn vehicle_service_in_depot_impl<const C: bool>(mut v: VehicleRef, base: &VehicleServices) {
     // The original's `assert(v != nullptr)` holds for every `VehicleRef`.
-    let m = Services::of(base);
     // Ensure that last service date and reliability are updated.
     set_vehicle_window_dirty(WindowClass::WC_VEHICLE_DETAILS, v);
 
@@ -168,7 +165,7 @@ fn vehicle_service_in_depot_impl<const C: bool>(mut v: VehicleRef, base: &Vehicl
         // Prevent vehicles from breaking down directly after exiting the depot.
         let chance = v.breakdown_chance() / 4;
         v.set_breakdown_chance(chance);
-        if m.shared().settings().vehicle_breakdowns() == 1 {
+        if settings_game().difficulty.vehicle_breakdowns.get() == 1 {
             // On reduced breakdown.
             v.set_breakdown_chance(0);
             branch!(C, VEHICLE_MAINT_RESET_REDUCED);
@@ -213,7 +210,7 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
         if reliability >= i32::from(engine.reliability()).wrapping_mul(100 - interval) / 100 {
             return false;
         }
-    } else if svc!(C, m.clock().using_wallclock_units, false) {
+    } else if crate::timer_game_economy::using_wallclock_units(false) {
         // Service interval is in minutes.
         branch!(C, VEHICLE_MAINT_MINUTES);
         let interval = i32::from(v.get_service_interval());
@@ -233,8 +230,10 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
 
     // If we're servicing anyway, because we have not disabled servicing when
     // there are no breakdowns or we are playing with breakdowns, bail out.
-    let settings = m.shared().settings();
-    if !settings.no_servicing_if_no_breakdowns() || settings.vehicle_breakdowns() != 0 {
+    let settings = settings_game();
+    if !settings.order.no_servicing_if_no_breakdowns.get()
+        || settings.difficulty.vehicle_breakdowns.get() != 0
+    {
         return true;
     }
 
@@ -243,7 +242,7 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
     // There are a lot more reasons for autoreplace to fail than we can test here reasonably.
     let mut pending_replace = false;
     let mut needed_money = i64::from(c.engine_renew_money());
-    if needed_money > get_available_money(m.commands().shared, m.commands().finance, c.index()) {
+    if needed_money > get_available_money(m.commands().finance, c.index()) {
         return false;
     }
 
@@ -322,9 +321,7 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
             crate::overflowsafe_type::mul_i64(&mut doubled, 2);
             crate::overflowsafe_type::add_i64(&mut needed_money, doubled);
             branch!(C, VEHICLE_MAINT_REPLACE);
-            if needed_money
-                > get_available_money(m.commands().shared, m.commands().finance, c.index())
-            {
+            if needed_money > get_available_money(m.commands().finance, c.index()) {
                 return false;
             }
         }
@@ -384,13 +381,14 @@ const BREAKDOWN_CHANCE: [u8; 64] = [
     clippy::cast_sign_loss,
     reason = "the original's int-to-uint8_t and int-to-uint16_t stores of in-range values"
 )]
-fn check_vehicle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) {
-    let m = Services::of(base);
-    let settings = m.shared().settings();
+fn check_vehicle_breakdown_impl<const C: bool>(v: VehicleRef) {
+    let settings = settings_game();
     branch!(C, VEHICLE_MAINT_CHECK);
 
     // Decrease reliability.
-    if !settings.no_servicing_if_no_breakdowns() || settings.vehicle_breakdowns() != 0 {
+    if !settings.order.no_servicing_if_no_breakdowns.get()
+        || settings.difficulty.vehicle_breakdowns.get() != 0
+    {
         let rel_old = i32::from(v.reliability());
         let rel = (rel_old - i32::from(v.reliability_spd_dec())).max(0);
         v.set_reliability(rel as u16);
@@ -401,7 +399,7 @@ fn check_vehicle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServ
 
     if v.breakdown_ctr() != 0
         || v.vehstatus().test(VehState::Stopped)
-        || settings.vehicle_breakdowns() < 1
+        || settings.difficulty.vehicle_breakdowns.get() < 1
         || v.cur_speed() < 5
         || crate::session::game_mode() == GameMode::GM_MENU
     {
@@ -425,7 +423,7 @@ fn check_vehicle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServ
     }
 
     // Reduced breakdowns?
-    if settings.vehicle_breakdowns() == 1 {
+    if settings.difficulty.vehicle_breakdowns.get() == 1 {
         rel += 0x6666;
     }
 
@@ -471,7 +469,7 @@ fn handle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -
                 if !play_vehicle_sound(base, v, SoundEvent::VSE_BREAKDOWN, false) {
                     let train_or_ship =
                         v.r#type() == VehicleType::VEH_TRAIN || v.r#type() == VehicleType::VEH_SHIP;
-                    let landscape = Services::of(base).shared().settings().landscape();
+                    let landscape = settings_game().game_creation.landscape.get();
                     let sound = if landscape != LandscapeType::Toyland {
                         if train_or_ship {
                             SoundFx::SND_10_BREAKDOWN_TRAIN_SHIP
@@ -671,11 +669,15 @@ entry!(
     age_vehicle,
     age_vehicle_impl
 );
-entry!(
-    /// `CheckVehicleBreakdown`.
-    check_vehicle_breakdown,
-    check_vehicle_breakdown_impl
-);
+/// `CheckVehicleBreakdown`.
+pub(crate) fn check_vehicle_breakdown(v: VehicleRef) {
+    if crate::witness::enabled() {
+        crate::witness::hit(crate::witness::VEHICLE_MAINT_ENTRIES);
+        check_vehicle_breakdown_impl::<true>(v);
+    } else {
+        check_vehicle_breakdown_impl::<false>(v);
+    }
+}
 /// `DecreaseVehicleValue`.
 pub(crate) fn decrease_vehicle_value(v: VehicleRef) {
     if crate::witness::enabled() {
@@ -737,17 +739,6 @@ pub(crate) fn needs_autorenewing_counted(
     }
 }
 
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDVehicleMaintenanceServices" ["maintenance"] => Services {
-        clock,
-        company,
-        group,
-        shared,
-        transaction,
-    };
-}
-
 /// The maintenance bodies over recording services: the fixture's record holds the `Native` members,
 /// the counter, tick, speed, type, status, consist flags and current order. Expectations are `vehicle.cpp`'s.
 #[cfg(test)]
@@ -764,8 +755,7 @@ mod tests {
     use crate::news_func::testing::{Effect as News, Param, encoded};
     use crate::orders::Order;
     use crate::test_tables::{
-        CLOCK, COMMANDS, COMPANY_IDENTITY, FINANCE, FLEET_GROUPS, FLEET_TRANSACTIONS, SHARED,
-        VEHICLE,
+        COMMANDS, COMPANY_IDENTITY, FINANCE, FLEET_GROUPS, FLEET_TRANSACTIONS, SHARED, VEHICLE,
     };
     use crate::vehicle::lifecycle::tests::tables;
     use crate::vehicle_base::VehicleRecord;
@@ -904,10 +894,6 @@ mod tests {
         unsafe { (*RECORD.get()).r#type = VehicleType::VEH_AIRCRAFT };
     }
 
-    /// Service intervals in days.
-    extern "C" fn using_wallclock_units(_: bool) -> bool {
-        false
-    }
     /// The breakdown sound sees the zeroed speed, the started counter and the saturated count.
     fn breakdown_sound() {
         let v = VehicleRef::of(RECORD.get());
@@ -940,17 +926,16 @@ mod tests {
     fn resolver_vehicles() -> &'static crate::vehicle::VehicleServices {
         leak(crate::vehicle::VehicleServices { newgrf, ..VEHICLE })
     }
+    thread_local! {
+        /// `_settings_client.gui.old_vehicle_warn`.
+        static WARN: Cell<bool> = const { Cell::new(false) };
+    }
     fn shared() -> &'static services::Services {
         thread_local! {
-            static SETTINGS: Settings = const { Settings::new() };
             static TABLE: &'static services::Services = leak(services::Services {
                 settings: leak(crate::settings_type::SettingAddresses {
-                    landscape: SETTINGS.with(|s| s.climate.as_ptr()),
-                    no_servicing_if_no_breakdowns: SETTINGS.with(|s| s.no_service.as_ptr()),
-                    old_vehicle_warn: SETTINGS.with(|s| s.warn.as_ptr()),
-                    vehicle_breakdowns: SETTINGS.with(|s| s.breakdowns.as_ptr()),
+                    old_vehicle_warn: WARN.with(Cell::as_ptr),
                     vehicle_sound: leak(true),
-                    infinite_money: SETTINGS.with(|s| s.infinite.as_ptr()),
                     ..crate::settings_type::SettingAddresses::NULL
                 }),
                 local_company,
@@ -958,32 +943,6 @@ mod tests {
             });
         }
         TABLE.with(|t| *t)
-    }
-    /// The settings the bodies read.
-    struct Settings {
-        climate: Cell<u8>,
-        no_service: Cell<bool>,
-        warn: Cell<bool>,
-        breakdowns: Cell<u8>,
-        infinite: Cell<bool>,
-    }
-    impl Settings {
-        const fn new() -> Self {
-            Self {
-                climate: Cell::new(0),
-                no_service: Cell::new(false),
-                warn: Cell::new(false),
-                breakdowns: Cell::new(0),
-                infinite: Cell::new(false),
-            }
-        }
-    }
-    fn settings(f: impl FnOnce(&crate::settings_type::SettingAddresses)) {
-        f(shared().settings());
-    }
-    fn store<T>(address: *const T, value: T) {
-        // SAFETY: Each address is one of this thread's `Settings` cells.
-        unsafe { address.cast_mut().write(value) };
     }
     extern "C" fn local_company() -> u8 {
         0
@@ -999,10 +958,6 @@ mod tests {
     }
     fn maintenance() -> Services {
         Services {
-            clock: leak(crate::timer_game_common::ClockServices {
-                using_wallclock_units,
-                ..CLOCK
-            }),
             company: companies(),
             group: &FLEET_GROUPS,
             shared: shared(),
@@ -1423,10 +1378,11 @@ mod tests {
             crate::timer_game_economy::EconomyDate::from_base(100),
         );
         set(|n| n.service_interval = 1);
-        settings(|s| {
-            store(s.no_servicing_if_no_breakdowns, true);
-            store(s.vehicle_breakdowns, 0);
-        });
+        settings_game()
+            .order
+            .no_servicing_if_no_breakdowns
+            .set(true);
+        settings_game().difficulty.vehicle_breakdowns.set(0);
         crate::company::testing::set_price(
             crate::economy_type::Price::PR_BUILD_VEHICLE_ROAD,
             25_600,
@@ -1507,7 +1463,7 @@ mod tests {
             factor: 17,
             then: || {
                 swap(-1);
-                settings(|s| store(s.infinite_money, true));
+                settings_game().difficulty.infinite_money.set(true);
             },
         });
         let (due, seen) = servicing(&f);
@@ -1525,7 +1481,7 @@ mod tests {
         owner(|o| {
             o.id = CompanyID::COMPANY_SPECTATOR;
         });
-        settings(|s| store(s.infinite_money, false));
+        settings_game().difficulty.infinite_money.set(false);
         let (due, seen) = servicing(&f);
         assert!(due);
         assert_eq!(seen, full);
@@ -1563,7 +1519,7 @@ mod tests {
             (*f.record).subtype =
                 1 << crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_FRONT.to_underlying();
         }
-        settings(|s| store(s.old_vehicle_warn, true));
+        WARN.set(true);
         owner(|o| {
             *o = Owner {
                 renew: false,
@@ -1620,10 +1576,7 @@ mod tests {
             assert_eq!(age(0), advice(STR_NEWS_VEHICLE_IS_GETTING_VERY_OLD));
         };
         // Warnings off.
-        silent(
-            |_| settings(|s| store(s.old_vehicle_warn, false)),
-            |_| settings(|s| store(s.old_vehicle_warn, true)),
-        );
+        silent(|_| WARN.set(false), |_| WARN.set(true));
         // Not the local company's.
         silent(
             |f| f.set_owner(CompanyID::from_base(1)),
@@ -1668,7 +1621,10 @@ mod tests {
             (*f.engine).reliability = 0x9876;
         };
         for (breakdowns, chance) in [(2, 3), (1, 0)] {
-            settings(|s| store(s.vehicle_breakdowns, breakdowns));
+            settings_game()
+                .difficulty
+                .vehicle_breakdowns
+                .set(breakdowns);
             set(|n| {
                 n.breakdown_chance = 12;
                 n.breakdowns_since_last_service = 9;

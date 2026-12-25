@@ -18,6 +18,7 @@
 //! No borrow of the log spans a call to a service: a body reads one record, ends the borrow and
 //! takes the next record by its index.
 
+use crate::settings_type::settings_game;
 use crate::timer_game_tick::tick_counter;
 use std::collections::BTreeMap;
 
@@ -500,15 +501,15 @@ fn log_revision(s: &Services) {
 }
 
 /// `_game_mode` and `_settings_game.game_creation.landscape`, as a change records them.
-fn current_mode(s: &Services) -> LoggedChangeMode {
+fn current_mode() -> LoggedChangeMode {
     LoggedChangeMode {
         mode: crate::session::game_mode().to_underlying(),
-        landscape: s.settings().landscape(),
+        landscape: settings_game().game_creation.landscape.get(),
     }
 }
 
 /// `Mode`: logs a change in game mode (scenario editor or game).
-fn log_mode(s: &Services) {
+fn log_mode() {
     let at = action_type();
     native_assert!(
         at == GamelogActionType::GLAT_START
@@ -516,7 +517,7 @@ fn log_mode(s: &Services) {
             || at == GamelogActionType::GLAT_CHEAT
     );
 
-    change(LoggedChange::Mode(current_mode(s)));
+    change(LoggedChange::Mode(current_mode()));
 }
 
 /// `Oldver`: logs loading from savegame without gamelog, a savegame of type `savegame_type`.
@@ -568,8 +569,8 @@ pub(crate) fn test_revision(s: &Services) {
 }
 
 /// `TestMode`: finds last stored game mode or landscape. Any change is logged.
-pub(crate) fn test_mode(s: &Services) {
-    let current = current_mode(s);
+pub(crate) fn test_mode() {
+    let current = current_mode();
     let mut mode = None;
 
     for lc in changes() {
@@ -579,7 +580,7 @@ pub(crate) fn test_mode(s: &Services) {
     }
 
     if mode != Some(&current) {
-        log_mode(s);
+        log_mode();
     }
 }
 
@@ -791,7 +792,7 @@ fn start_new_game(s: &Services) {
     reset();
     start_action(GamelogActionType::GLAT_START);
     log_revision(s);
-    log_mode(s);
+    log_mode();
     grf_add_list(grfconfig());
     stop_action();
 }

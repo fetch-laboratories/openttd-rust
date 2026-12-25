@@ -34,7 +34,7 @@ uint64_t GetMaskOfAllowedCurrencies()
 /**
  * Verify if the currency chosen by the user is about to be converted to Euro
  */
-static const IntervalTimer<TimerGameCalendar> _check_switch_to_euro({TimerGameCalendar::YEAR, TimerGameCalendar::Priority::NONE}, RustClockCallback{openttd_rust_clock_check_switch_to_euro, &GetRustSharedServices()});
+static const IntervalTimer<TimerGameCalendar> _check_switch_to_euro({TimerGameCalendar::YEAR, TimerGameCalendar::Priority::NONE}, RustClockCallback{openttd_rust_clock_check_switch_to_euro, nullptr});
 
 /**
  * Will fill _currency_specs array with

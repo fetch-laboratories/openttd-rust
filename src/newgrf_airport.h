@@ -84,7 +84,7 @@ inline const AirportSpec *GetAirportSpec(uint8_t type)
 /** Check whether this airport is available to build. */
 inline bool IsAirportSpecAvailable(const AirportSpec *spec)
 {
-	return openttd_rust_airport_available(spec, &GetAirportResolverServices());
+	return openttd_rust_airport_available(spec);
 }
 
 /**

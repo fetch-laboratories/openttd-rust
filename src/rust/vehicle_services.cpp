@@ -182,7 +182,6 @@ static_assert(to_underlying(LandscapeType::Toyland) == 3);
 static_assert(EconomyTime::DAYS_IN_ECONOMY_MONTH == 30 && CalendarTime::DAYS_IN_LEAP_YEAR == 366);
 static_assert(SND_0F_BREAKDOWN_ROADVEHICLE == 13 && SND_10_BREAKDOWN_TRAIN_SHIP == 14 && SND_35_BREAKDOWN_ROADVEHICLE_TOYLAND == 53 && SND_3A_BREAKDOWN_TRAIN_SHIP_TOYLAND == 58);
 const OpenTTDVehicleMaintenanceServices _rust_vehicle_maintenance_services{
-	.clock = &GetRustClockServices(),
 	.company = &GetRustCompanyIdentityServices(),
 	.group = &FleetGroupServices(),
 	.shared = &GetRustSharedServices(),

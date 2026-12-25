@@ -75,12 +75,10 @@ void FiosGetDrives(FileList &file_list)
 
 	GetLogicalDriveStrings(static_cast<DWORD>(std::size(drives)), drives);
 	for (s = drives; *s != '\0';) {
-		FiosItem *fios = &file_list.emplace_back();
-		fios->type = FIOS_TYPE_DRIVE;
-		fios->mtime = 0;
-		fios->name += (char)(s[0] & 0xFF);
-		fios->name += ':';
-		fios->title = GetEncodedString(STR_JUST_RAW_STRING, fios->name);
+		std::string name;
+		name += (char)(s[0] & 0xFF);
+		name += ':';
+		openttd_rust_file_list_add_drive(&file_list, RustByteSpan(name));
 		while (*s++ != '\0') { /* Nothing */ }
 	}
 }

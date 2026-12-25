@@ -7,6 +7,11 @@
 
 //! The service interval defaults and limits of `order_func.h`, each a `static const uint`.
 
+use crate::math::clamp;
+use crate::openttd::GameMode;
+use crate::session::game_mode;
+use crate::timer_game_economy::using_wallclock_units;
+
 /// Default service interval of trains, in days.
 pub const DEF_SERVINT_DAYS_TRAINS: u32 = 150;
 /// Default service interval of road vehicles, in days.
@@ -39,3 +44,34 @@ pub const DEF_SERVINT_PERCENT: u32 = 50;
 pub const MIN_SERVINT_PERCENT: u32 = 5;
 /// Largest service interval in percent.
 pub const MAX_SERVINT_PERCENT: u32 = 90;
+
+/// `GetServiceIntervalClamped`: clamp the service interval to the correct min/max. The actual
+/// min/max values depend on whether it's in days, minutes, or percent.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "every bound fits the `uint16_t` the original returns"
+)]
+pub(crate) fn get_service_interval_clamped(interval: i32, ispercent: bool) -> u16 {
+    let within = |min: u32, max: u32| clamp(interval, min.cast_signed(), max.cast_signed()) as u16;
+
+    // Service intervals are in percents.
+    if ispercent {
+        return within(MIN_SERVINT_PERCENT, MAX_SERVINT_PERCENT);
+    }
+
+    // Service intervals are in minutes.
+    if using_wallclock_units(game_mode() == GameMode::GM_MENU) {
+        return within(MIN_SERVINT_MINUTES, MAX_SERVINT_MINUTES);
+    }
+
+    // Service intervals are in days.
+    within(MIN_SERVINT_DAYS, MAX_SERVINT_DAYS)
+}
+
+/// [`get_service_interval_clamped`] for `GetServiceIntervalClamped`.
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_service_interval_clamped(interval: i32, ispercent: bool) -> u16 {
+    get_service_interval_clamped(interval, ispercent)
+}

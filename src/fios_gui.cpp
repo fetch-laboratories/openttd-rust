@@ -317,7 +317,7 @@ static void SortSaveGameList(FileList &file_list)
 		}
 	}
 
-	std::sort(file_list.begin() + sort_start, file_list.end() - sort_end);
+	openttd_rust_fios_sort(file_list.begin() + sort_start, file_list.size() - sort_start - sort_end);
 }
 
 struct SaveLoadWindow : public Window {
@@ -328,7 +328,7 @@ private:
 	AbstractFileType abstract_filetype{}; /// Type of file to select.
 	SaveLoadOperation fop{}; ///< File operation to perform.
 	FileList fios_items{}; ///< Item list.
-	FiosItem o_dir{}; ///< Original dir (home dir for this browser)
+	std::string o_dir{}; ///< Original dir (home dir for this browser)
 	const FiosItem *selected = nullptr; ///< Selected item in #fios_items, or \c nullptr.
 	const FiosItem *highlighted = nullptr; ///< Item in fios_items highlighted by mouse pointer, or \c nullptr.
 	Scrollbar *vscroll = nullptr;
@@ -356,7 +356,7 @@ private:
 		assert(save_load_window->selected != nullptr);
 
 		if (confirmed) {
-			if (!FioRemove(save_load_window->selected->name)) {
+			if (!FioRemove(std::string{RustBytesView(save_load_window->selected->name)})) {
 				ShowErrorMessage(GetEncodedString(STR_ERROR_UNABLE_TO_DELETE_FILE), {}, WL_ERROR);
 			} else {
 				save_load_window->InvalidateData(SLIWD_RESCAN_FILES);
@@ -447,23 +447,22 @@ public:
 		ResetObjectToPlace();
 
 		/* Select the initial directory. */
-		o_dir.type = FIOS_TYPE_DIRECT;
 		switch (this->abstract_filetype) {
 			case FT_SAVEGAME:
-				o_dir.name = FioFindDirectory(SAVE_DIR);
+				o_dir = FioFindDirectory(SAVE_DIR);
 				break;
 
 			case FT_SCENARIO:
-				o_dir.name = FioFindDirectory(SCENARIO_DIR);
+				o_dir = FioFindDirectory(SCENARIO_DIR);
 				break;
 
 			case FT_HEIGHTMAP:
 			case FT_TOWN_DATA:
-				o_dir.name = FioFindDirectory(HEIGHTMAP_DIR);
+				o_dir = FioFindDirectory(HEIGHTMAP_DIR);
 				break;
 
 			default:
-				o_dir.name = RustBytesView(_personal_dir);
+				o_dir = RustBytesView(_personal_dir);
 		}
 
 		switch (this->fop) {
@@ -682,7 +681,7 @@ public:
 				break;
 
 			case WID_SL_HOME_BUTTON: // OpenTTD 'button', jumps to OpenTTD directory
-				FiosBrowseTo(&o_dir);
+				FiosBrowseTo(DFT_FIOS_DIRECT, o_dir);
 				this->InvalidateData(SLIWD_RESCAN_FILES);
 				break;
 
@@ -739,7 +738,7 @@ public:
 
 						if (file->type.detailed == DFT_GAME_FILE) {
 							/* Other detailed file types cannot be checked before. */
-							SaveOrLoad(file->name, SLO_CHECK, DFT_GAME_FILE, NO_DIRECTORY, false);
+							SaveOrLoad(std::string{RustBytesView(file->name)}, SLO_CHECK, DFT_GAME_FILE, NO_DIRECTORY, false);
 						}
 
 						this->InvalidateData(SLIWD_SELECTION_CHANGES);

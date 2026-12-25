@@ -45,6 +45,7 @@ use crate::random_func;
 use crate::script_event_types::{CrashReason, ScriptEvent};
 use crate::services::Services;
 use crate::services_assert::{native_assert, native_check};
+use crate::settings_type::settings_game;
 use crate::sound::snd_play_vehicle_fx;
 use crate::sound_type::{ORIGINAL_SAMPLE_COUNT, SoundFx, SoundID};
 use crate::station_base::{Airport, airport_has_hangar, station_airport_get_fta};
@@ -456,9 +457,6 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     fn order_destination(v: Vehicle) -> StationID {
         v.base().current_order().get_destination().to_station_id()
     }
-    fn plane_speed(&self) -> u8 {
-        self.ss.settings().plane_speed()
-    }
     /// `v->NeedsAutomaticServicing()`.
     fn needs_automatic_servicing(&self, v: Vehicle) -> bool {
         maintenance::needs_automatic_servicing(v.base(), self.vs)
@@ -744,7 +742,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
         crate::orders::check_orders(b, self.vs.orders());
 
-        maintenance::check_vehicle_breakdown(b, self.vs);
+        maintenance::check_vehicle_breakdown(b);
         self.check_if_aircraft_needs_service(v);
 
         if b.running_ticks() == 0 {
@@ -961,7 +959,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         clippy::cast_possible_truncation,
         reason = "UpdateAircraftSpeed's (uint8_t)spd, its uint16_t cur_speed store and its (uint8_t) progress store"
     )]
-    fn update_aircraft_speed(&self, v: Vehicle, mut speed_limit: u32, mut hard_limit: bool) -> i32 {
+    fn update_aircraft_speed(v: Vehicle, mut speed_limit: u32, mut hard_limit: bool) -> i32 {
         let b = v.base();
         /*
          * 'acceleration' has the unit 3/8 mph/tick. This function is called twice per tick.
@@ -971,7 +969,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
          *                               ~ acceleration * 77 (km-ish/h / 256)
          */
         let mut spd = u32::from(b.acceleration()).wrapping_mul(77);
-        let plane_speed = self.plane_speed();
+        let plane_speed = settings_game().vehicle.plane_speed.get();
 
         /* Adjust speed limits by plane speed factor to prevent taxiing
          * and take-off speeds being too low. */
@@ -1330,7 +1328,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 }
             } else {
                 u.set_cur_speed(32);
-                let count = self.update_aircraft_speed(v, u32::from(SPEED_LIMIT_NONE), true);
+                let count = Self::update_aircraft_speed(v, u32::from(SPEED_LIMIT_NONE), true);
                 if count > 0 {
                     b.set_tile(TileIndex::from_base(0));
 
@@ -1392,7 +1390,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 }
                 u.set_cur_speed(u.cur_speed().wrapping_add(4));
             } else {
-                let count = self.update_aircraft_speed(v, u32::from(SPEED_LIMIT_NONE), true);
+                let count = Self::update_aircraft_speed(v, u32::from(SPEED_LIMIT_NONE), true);
                 if count > 0 {
                     if b.z_pos() > z {
                         self.set_aircraft_position(
@@ -1442,7 +1440,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 return true;
             }
 
-            if self.update_aircraft_speed(v, u32::from(SPEED_LIMIT_TAXI), true) == 0 {
+            if Self::update_aircraft_speed(v, u32::from(SPEED_LIMIT_TAXI), true) == 0 {
                 return false;
             }
 
@@ -1462,7 +1460,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
         if amd.flags.test(AirportMovingDataFlag::Brake)
             && i32::from(b.cur_speed())
-                > i32::from(SPEED_LIMIT_TAXI) * i32::from(self.plane_speed())
+                > i32::from(SPEED_LIMIT_TAXI) * i32::from(settings_game().vehicle.plane_speed.get())
         {
             self.maybe_crash_airplane(v);
             if vehstatus_test(b, VehState::Crashed) {
@@ -1489,7 +1487,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             hard_limit = false;
         }
 
-        let mut count = self.update_aircraft_speed(v, speed_limit, hard_limit);
+        let mut count = Self::update_aircraft_speed(v, speed_limit, hard_limit);
         if count == 0 {
             return false;
         }
@@ -1550,7 +1548,9 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                                         v.number_consecutive_turns().wrapping_add(1),
                                     );
                                 }
-                                v.set_turn_counter(2_u8.wrapping_mul(self.plane_speed()));
+                                v.set_turn_counter(
+                                    2_u8.wrapping_mul(settings_game().vehicle.plane_speed.get()),
+                                );
                                 v.set_last_direction(b.direction());
                                 b.set_direction(newdir);
                             }
@@ -1943,7 +1943,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         {
             3276
         } else {
-            let plane_crashes = self.ss.settings().plane_crashes();
+            let plane_crashes = settings_game().vehicle.plane_crashes.get();
             if plane_crashes == 0 {
                 return;
             }
@@ -2196,7 +2196,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             self.aircraft_event_handler_enter_terminal(v, apc);
             /* on an airport with helipads, a helicopter will always land there
              * and get serviced at the same time - setting */
-            if self.ss.settings().service_at_helipad()
+            if settings_game().order.serviceathelipad.get()
                 && v.base().subtype() == AircraftSubType::AIR_HELICOPTER.to_underlying()
                 && apc.num_helipads > 0
             {

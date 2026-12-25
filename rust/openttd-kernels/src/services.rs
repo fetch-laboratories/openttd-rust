@@ -197,16 +197,6 @@ impl ByteSpan {
 
 pub(crate) use crate::game_state::{ffi_slice, ffi_slice_mut};
 
-crate::abi::service_table! {
-    fn abi_service_table;
-    /// Canonical immutable world settings shared by owner tables.
-    #[derive(Clone, Copy)]
-    "OpenTTDEnvironmentServices" ["environment"] => pub struct EnvironmentServices {
-        /// Construction freeform edges.
-        pub freeform_edges: extern "C" fn() -> bool,
-    }
-}
-
 /// Immutable call table supplied by the game (or isolated test world).
 ///
 /// No global registration or game symbol imports are needed by standalone Cargo binaries.
@@ -452,20 +442,11 @@ crate::abi::layouts! {
     };
 }
 
-/// The catalog of a standalone fixture: the snow line's fallback height and the eight
-/// zeroed/`false` settings that `fixture()` previously returned from callbacks.
+/// The client settings of a standalone fixture.
 #[cfg(test)]
 const FIXTURE_SETTINGS: crate::settings_type::SettingAddresses =
     crate::settings_type::SettingAddresses {
-        autoslope: &false,
-        build_on_slopes: &false,
         disaster_sound: &false,
-        forbid_90_deg: &false,
-        plane_crashes: &0,
-        plane_speed: &0,
-        service_at_helipad: &false,
-        snow_line_height: &0,
-        station_serve_neutral: &false,
         ..crate::settings_type::SettingAddresses::NULL
     };
 /// Standalone test table: queries return zero and writes do nothing.

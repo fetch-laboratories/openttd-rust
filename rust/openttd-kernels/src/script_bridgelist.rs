@@ -11,7 +11,6 @@
 //! the call.
 
 use crate::script_bridge;
-use crate::script_host::Services;
 use crate::script_list::List;
 
 /// `ScriptBridgeList::ScriptBridgeList`: create a list of bridges.
@@ -25,15 +24,11 @@ pub(crate) fn script_bridge_list(list: &mut List) {
 
 /// `ScriptBridgeList_Length::ScriptBridgeList_Length`: create a list of bridges that can be
 /// built on a specific length.
-pub(crate) fn script_bridge_list_length(
-    shared: &crate::services::Services,
-    list: &mut List,
-    length: i64,
-) {
+pub(crate) fn script_bridge_list_length(list: &mut List, length: i64) {
     for j in 0..crate::bridge::MAX_BRIDGES {
         if script_bridge::is_valid_bridge(j)
             && length >= script_bridge::get_min_length(j)
-            && length <= script_bridge::get_max_length(shared, j)
+            && length <= script_bridge::get_max_length(j)
         {
             list.add_item(i64::from(j), 0);
         }
@@ -55,11 +50,7 @@ pub unsafe extern "C" fn openttd_rust_script_bridge_list(owner: *mut List) {
 /// `owner` is the live list of the constructing object.
 #[allow(unsafe_code, reason = "the native facade's export and its list owner")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_script_bridge_list_length(
-    s: &Services,
-    owner: *mut List,
-    length: i64,
-) {
+pub unsafe extern "C" fn openttd_rust_script_bridge_list_length(owner: *mut List, length: i64) {
     // SAFETY: caller contract.
-    script_bridge_list_length(s.command.shared, unsafe { &mut *owner }, length);
+    script_bridge_list_length(unsafe { &mut *owner }, length);
 }

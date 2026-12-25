@@ -29,6 +29,7 @@ use crate::script_object::CommandPlan;
 use crate::script_road::{self, RoadType};
 use crate::script_town;
 use crate::services::Services;
+use crate::settings_type::settings_game;
 use crate::station_base::{Airport, GoodsEntry, get_primary_road_stop};
 use crate::station_cmd::CmdOpenCloseAirport;
 use crate::station_type::{
@@ -241,7 +242,7 @@ pub(crate) fn get_cargo_rating(
 }
 
 /// `ScriptStation::GetCoverageRadius`: get the coverage radius of this type of station.
-pub(crate) fn get_coverage_radius(shared: &Services, station_type: StationType) -> i64 {
+pub(crate) fn get_coverage_radius(station_type: StationType) -> i64 {
     if station_type == StationType::STATION_AIRPORT {
         return -1;
     }
@@ -249,11 +250,7 @@ pub(crate) fn get_coverage_radius(shared: &Services, station_type: StationType) 
         return -1;
     }
 
-    if !(crate::station::Ctx::from_shared(shared)
-        .s
-        .settings()
-        .modified_catchment())
-    {
+    if !settings_game().station.modified_catchment.get() {
         return i64::from(CA_UNMODIFIED);
     }
 
@@ -268,12 +265,8 @@ pub(crate) fn get_coverage_radius(shared: &Services, station_type: StationType) 
 
 /// `ScriptStation::GetStationCoverageRadius`: get the coverage radius of this station.
 pub(crate) fn get_station_coverage_radius(shared: &Services, station_id: StationID) -> i64 {
-    get_valid_station(shared, station_id).map_or(-1, |st| {
-        i64::from(crate::station::catchment_radius(
-            st,
-            &crate::station::Ctx::from_shared(shared),
-        ))
-    })
+    get_valid_station(shared, station_id)
+        .map_or(-1, |st| i64::from(crate::station::catchment_radius(st)))
 }
 
 /// `ScriptStation::GetDistanceManhattanToTile`: get the manhattan distance from the tile to the
@@ -510,11 +503,8 @@ pub extern "C" fn openttd_rust_script_station_cargo_rating(
 /// `ScriptStation::GetCoverageRadius`.
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_station_coverage_radius(
-    s: &script_host::Services,
-    station_type: StationType,
-) -> i64 {
-    get_coverage_radius(s.command.shared, station_type)
+pub extern "C" fn openttd_rust_script_station_coverage_radius(station_type: StationType) -> i64 {
+    get_coverage_radius(station_type)
 }
 
 /// `ScriptStation::GetStationCoverageRadius`.

@@ -12,13 +12,12 @@
 #include "call_ffi.h"
 struct OpenTTDScriptCommandPlan;
 struct OpenTTDScriptHostServices;
-struct OpenTTDClockServices;
 extern "C" {
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_subsidy_is_valid_subsidy(uint16_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_subsidy_is_awarded(uint16_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_subsidy_create(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint8_t, uint32_t, int64_t, uint32_t, int64_t);
 int32_t OPENTTD_RUST_CALL openttd_rust_script_subsidy_get_awarded_to(uint16_t);
-int32_t OPENTTD_RUST_CALL openttd_rust_script_subsidy_get_expire_date(const OpenTTDClockServices *, uint16_t);
+int32_t OPENTTD_RUST_CALL openttd_rust_script_subsidy_get_expire_date(uint16_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_subsidy_get_cargo_type(uint16_t);
 uint32_t OPENTTD_RUST_CALL openttd_rust_script_subsidy_get_source_type(uint16_t);
 int64_t OPENTTD_RUST_CALL openttd_rust_script_subsidy_get_source_index(uint16_t);
