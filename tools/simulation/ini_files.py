@@ -149,7 +149,9 @@ CASES = (
             b"server_name = " + LONG_NAME + b"\n"
             b"connect_to_ip = example.invalid:3979\n"
             b"last_joined = example.invalid:3980#1\n"
-            b"[bans]\n192.0.2.3\n" + b"".join(KEYS) + b"[admin_authorized_keys]\nEF56\n",
+            b"[bans]\n192.0.2.3\n"
+            + b"".join(KEYS)
+            + b"[admin_authorized_keys]\nEF56\n",
             "secrets.cfg": b"[secrets]\n[network]\nserver_password = made-up server\n"
             b"rcon_password = made-up rcon\nadmin_password = made-up admin\n"
             b"server_invite_code = +madeup\n",
