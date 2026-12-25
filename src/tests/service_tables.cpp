@@ -4,10 +4,11 @@
 #include "../3rdparty/catch2/catch.hpp"
 #include "../rust/services_ffi.h"
 #include "../rust/shared_services_table.h"
+#include "../rust/environment_table.h"
 #include "../rust/service_table_check.hpp"
 #include "../company_type.h"
 #include "../newgrf_text_type.h"
-#include "abi-visit-OpenTTDRandomServices.hpp"
+#include "abi-visit-OpenTTDEnvironmentServices.hpp"
 #include "../settings_type.h"
 #include "abi-record-setting_addresses.h"
 #include "../rust/settings_table_ffi.h"
@@ -91,13 +92,13 @@ TEST_CASE("Rust ABI - actual production callback tables are complete")
 }
 TEST_CASE("Rust ABI - omitted and explicit null callbacks fail completeness")
 {
-	static_assert(std::is_standard_layout_v<OpenTTDRandomServices>);
-	static_assert(std::is_trivially_copyable_v<OpenTTDRandomServices>);
-	OpenTTDRandomServices table{};
+	static_assert(std::is_standard_layout_v<OpenTTDEnvironmentServices>);
+	static_assert(std::is_trivially_copyable_v<OpenTTDEnvironmentServices>);
+	OpenTTDEnvironmentServices table{};
 	CHECK_FALSE(AbiServicesComplete(table));
-	table = {.restore = [](OpenTTDRandomSeeds) noexcept {}, .save = []() noexcept { return OpenTTDRandomSeeds{}; }, .set_seed = [](uint32_t) noexcept {}};
+	table = {.editor = []() noexcept { return false; }, .freeform_edges = []() noexcept { return false; }};
 	CHECK(AbiServicesComplete(table));
-	table.restore = nullptr;
+	table.editor = nullptr;
 	CHECK_FALSE(AbiServicesComplete(table));
 }
 TEST_CASE("Rust ABI - setting callback records")

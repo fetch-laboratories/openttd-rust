@@ -13,6 +13,7 @@
 use crate::direction_type::DiagDirection;
 use crate::landscape_generation::{World, river_flows_down};
 use crate::nodelist::NodeList;
+use crate::random_func;
 use crate::services_assert::{native_assert, not_reached};
 use crate::tile_type::TileIndex;
 use crate::track_type::Trackdir;
@@ -146,11 +147,9 @@ impl Yapf for YapfRiverBuilder<'_, '_> {
         // `parent->cost + 1 + RandomRange(…)` is unsigned arithmetic stored in the int.
         n.cost = (self.base.nodes.items[parent].cost + 1)
             .cast_unsigned()
-            .wrapping_add(
-                self.world
-                    .s
-                    .random_range(u32::from(self.world.s.settings().river_route_random())),
-            )
+            .wrapping_add(random_func::random_range(u32::from(
+                self.world.s.settings().river_route_random(),
+            )))
             .cast_signed();
         true
     }

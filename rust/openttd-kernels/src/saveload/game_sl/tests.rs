@@ -1,12 +1,15 @@
-//! Tests of the `GSDT` chunk against expectations written from `game_sl.cpp`, through the
-//! production codec over hand-built bytes. Each test holds the AI core's fixture, which owns
+//! Tests of the `GSDT` and `GSTR` chunks against expectations written from `game_sl.cpp`, through the
+//! production codec over hand-built bytes. Each `GSDT` test holds the AI core's fixture, which owns
 //! the company table; the scripts are
 //! `script_config`'s test registry.
 
-use super::super::test_codec::{CH_TABLE, FILE_STRING, FILE_U32, TestCodec, array, field, gamma};
+use super::super::test_codec::{
+    CH_ARRAY, CH_TABLE, FILE_STRING, FILE_U32, TestCodec, array, field, gamma,
+};
 use super::super::{SL_STATUS_CORRUPT, SaveLoadVersion};
-use super::GSDT;
+use super::{GSDT, GSTR};
 use crate::ai::tests::Fixture;
+use crate::game_text::{LanguageStrings, test_support::take_raw_strings};
 use crate::openttd::GameMode;
 use crate::script_config::ScriptSettingSource;
 use crate::script_config::tests::{free, registry, settings_script};
@@ -120,4 +123,34 @@ fn a_missing_script_leaves_the_config_empty_and_reads_the_data() {
         assert_eq!(loaded.status, Ok(()));
         assert_eq!(config(), (story, 1, true));
     });
+}
+
+/// Before `SLV_SAVELOAD_LIST_LENGTH` a row of `GSTR` counts its lines in `count`, and the list
+/// has no length of its own; a control code in a line stays, and a line end becomes a space.
+#[test]
+fn an_old_row_counts_its_lines_in_a_field() {
+    let codec = TestCodec::new(SaveLoadVersion(
+        SaveLoadVersion::SLV_SAVELOAD_LIST_LENGTH.0 - 1,
+    ));
+    let row = |language: &[u8], lines: &[&[u8]]| {
+        let count = u32::try_from(lines.len()).unwrap();
+        let mut row = [string(language), count.to_be_bytes().to_vec()].concat();
+        row.extend(lines.iter().flat_map(|line| string(line)));
+        row
+    };
+    let english = row(b"english", &[b"GS_A :One", b"", "# \u{E000}\n".as_bytes()]);
+    let german = row(b"german", &[b"GS_A :Eins"]);
+    let loaded = codec.load(&GSTR, &array(CH_ARRAY, None, &[&english, &german]));
+    assert_eq!((loaded.status, loaded.unread), (Ok(()), 0));
+    let language = |language: &[u8], lines: &[&[u8]]| LanguageStrings {
+        language: language.to_vec(),
+        lines: lines.iter().map(|line| line.to_vec()).collect(),
+    };
+    assert_eq!(
+        take_raw_strings(),
+        [
+            language(b"english", &[b"GS_A :One", b"", "# \u{E000} ".as_bytes()]),
+            language(b"german", &[b"GS_A :Eins"]),
+        ]
+    );
 }

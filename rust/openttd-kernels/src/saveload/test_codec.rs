@@ -44,16 +44,13 @@ pub(crate) struct Loaded {
 impl TestCodec {
     /// Take the codec for a file of `version`.
     pub(crate) fn new(version: SaveLoadVersion) -> Self {
-        extern "C" fn unused_random(_: *mut c_void) -> u32 {
-            unreachable!()
-        }
         crate::debug::tests::take();
         let mut codec = Self {
             version: Box::new(version.0),
             minor_version: Box::new(0),
             shared_services: Box::new(crate::services::Services {
                 sprite_groups: test_sprite_groups,
-                ..crate::services::fixture(std::ptr::null_mut(), unused_random)
+                ..crate::services::fixture()
             }),
         };
         let (version, minor) = (&raw mut *codec.version, &raw const *codec.minor_version);

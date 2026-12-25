@@ -203,9 +203,6 @@ pub(crate) const SHIP_LEAVES: crate::ship_control::Leaves = crate::ship_control:
 
 /// `crate::services::Services` with every callback unreachable.
 pub(crate) const SHARED: crate::services::Services = crate::services::Services {
-    // The entry's context and random draw.
-    context: ptr::null_mut(),
-    random: unreachable1,
     // Tables of other owners.
     command_post: unreachable0,
     company_identity: unreachable0,
@@ -353,7 +350,8 @@ struct EmptyPoolBinding(*const crate::pool::PoolDescriptor);
 unsafe impl Sync for EmptyPoolBinding {}
 static EMPTY_POOL_BINDING: EmptyPoolBinding = EmptyPoolBinding(&raw const EMPTY_POOL.0);
 /// The tables' default company pool: no companies.
-const NO_COMPANIES: *const *const crate::pool::PoolDescriptor = &raw const EMPTY_POOL_BINDING.0;
+pub(crate) const NO_COMPANIES: *const *const crate::pool::PoolDescriptor =
+    &raw const EMPTY_POOL_BINDING.0;
 /// The tables' default station pool: no stations.
 pub(crate) const NO_STATIONS: *const *const crate::pool::PoolDescriptor =
     &raw const EMPTY_POOL_BINDING.0;
@@ -387,16 +385,8 @@ pub(crate) const LANDSCAPE_TILES: crate::landscape_cmd::TileServices =
     };
 
 /// `crate::station::CatchmentServices` with every callback unreachable.
-pub(crate) const CATCHMENT: crate::station::CatchmentServices = crate::station::CatchmentServices {
-    shared: ptr::null(),
-    airport: ptr::null(),
-    industry_tile: ptr::null(),
-    object: ptr::null(),
-    town: ptr::null(),
-    station: ptr::null(),
-    visits: ptr::null(),
-    spread: unreachable0,
-};
+pub(crate) const CATCHMENT: crate::station::CatchmentServices =
+    crate::station::CatchmentServices::TEST_TABLE;
 
 /// `crate::newgrf_roadstop::Services` with every callback unreachable.
 pub(crate) const ROAD_STOPS: crate::newgrf_roadstop::Services = crate::newgrf_roadstop::Services {
@@ -424,28 +414,7 @@ pub(crate) const INDUSTRY_TILES: crate::industry::tile::TileServices =
     };
 
 /// `crate::aircraft::Leaves` with every callback unreachable.
-pub(crate) const AIRCRAFT_LEAVES: crate::aircraft::Leaves = crate::aircraft::Leaves {
-    airport_delta_z: unreachable1,
-    airport_elements: unreachable1,
-    airport_entry: unreachable2,
-    airport_flags: unreachable1,
-    fta_blocks: unreachable1,
-    fta_heading: unreachable1,
-    fta_next: unreachable1,
-    fta_next_position: unreachable1,
-    fta_position: unreachable1,
-    helipads: unreachable1,
-    mass: ptr::null(),
-    moving: unreachable2,
-    node: unreachable2,
-    rotor_image: unreachable1,
-    rotor_image_if_changed: unreachable1,
-    shared: ptr::null(),
-    terminal_count: unreachable2,
-    update_rotor_image: unreachable1,
-    vehicle: ptr::null(),
-    viewport: unreachable1,
-};
+pub(crate) const AIRCRAFT_LEAVES: crate::aircraft::Leaves = crate::aircraft::Leaves::TEST_TABLE;
 
 /// `crate::movement::MovementServices` with every callback unreachable.
 pub(crate) const MOVEMENT: crate::movement::MovementServices =
@@ -496,17 +465,7 @@ pub(crate) const MAINTENANCE: crate::vehicle::maintenance::Services =
 
 /// `crate::company_identity::Services` with every callback unreachable.
 pub(crate) const COMPANY_IDENTITY: crate::company_identity::Services =
-    crate::company_identity::Services {
-        capabilities: &crate::engine_capabilities::TEST_TABLE,
-        commands: &COMMANDS,
-        groups: &FLEET_GROUPS,
-        randomizer: ptr::null_mut(),
-        shared: &SHARED,
-        admin_update: unreachable1,
-        build_owner_legend: unreachable0,
-        objects: unreachable0,
-        pool: NO_COMPANIES,
-    };
+    crate::company_identity::Services::TEST_TABLE;
 
 /// `crate::company::Services` with every callback unreachable.
 pub(crate) const COMPANY: crate::company::Services = crate::company::Services {
@@ -726,31 +685,8 @@ pub(crate) const NETWORK_COMMAND: crate::network_command::Services =
     };
 
 /// `crate::network_frame::Services` with every callback unreachable.
-pub(crate) const NETWORK_FRAME: crate::network_frame::Services = crate::network_frame::Services {
-    admins_receive: unreachable1,
-    admins_send: unreachable1,
-    auth_owner: unreachable1,
-    client: &crate::network_client::Services::TEST_TABLE,
-    client_game: unreachable0,
-    command: &NETWORK_COMMAND,
-    connection: &NETWORK_CONNECTION,
-    dispatch: &NETWORK_DISPATCH,
-    interactive_random_range: unreachable1,
-    lifecycle: &NETWORK_LIFECYCLE,
-    packet: &PACKET,
-    query_close: unreachable2,
-    random: ptr::null(),
-    replay_commands: unreachable0,
-    server_accept: unreachable2,
-    server_accept_next: unreachable1,
-    server_poll: unreachable1,
-    server_poll_client: unreachable2,
-    server_poll_end: unreachable1,
-    socket_delete: unreachable1,
-    sync_log: unreachable0,
-    tcp: &NETWORK_TCP,
-    text_reset: unreachable1,
-};
+pub(crate) const NETWORK_FRAME: crate::network_frame::Services =
+    crate::network_frame::Services::TEST_TABLE;
 
 /// `crate::objectives::Services` with every callback unreachable.
 pub(crate) const OBJECTIVES: crate::objectives::Services = crate::objectives::Services {
@@ -863,7 +799,6 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
 
 /// `crate::genworld::WorldServices` with every callback unreachable.
 pub(crate) const WORLD: crate::genworld::WorldServices = crate::genworld::WorldServices {
-    disasters: ptr::null(),
     engines: ptr::null(),
     industry: ptr::null(),
     industry_generation: ptr::null(),
@@ -876,13 +811,10 @@ pub(crate) const WORLD: crate::genworld::WorldServices = crate::genworld::WorldS
     dedicated: unreachable0,
     exit_game: unreachable0,
     hide_windows: unreachable0,
-    interactive_random: unreachable0,
     load_sprites: unreachable0,
     modal: unreachable0,
     place_cursor: unreachable0,
     prepare_progress: unreachable0,
-    random: ptr::null(),
-    random_seed: unreachable1,
     reset_object: unreachable0,
     reset_windows: unreachable0,
     scroll: unreachable1,
@@ -921,36 +853,7 @@ pub(crate) const WORLD: crate::genworld::WorldServices = crate::genworld::WorldS
 
 /// `crate::station_cmd::CommandServicesTable` with every callback unreachable.
 pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
-    crate::station_cmd::CommandServicesTable {
-        shared: ptr::null(),
-        station: ptr::null(),
-        rail: ptr::null(),
-        cost: ptr::null(),
-        command: ptr::null(),
-        spread: unreachable0,
-        default_bridge_info: unreachable1,
-        links: ptr::null(),
-        virtual_coord: unreachable1,
-        catchment_dirty: unreachable0,
-        new_station: unreachable1,
-        lifecycle: ptr::null(),
-        distant_join: unreachable0,
-        train: ptr::null(),
-        close_station_inspect: unreachable1,
-        orders_dirty: unreachable0,
-        vehicle: ptr::null(),
-        stop_on_town_road: unreachable0,
-        stop_on_competitor_road: unreachable0,
-        close_stop_inspect: unreachable1,
-        aircraft: ptr::null(),
-        airport_runtime: ptr::null(),
-        airport_airplanes: unreachable1,
-        town_view_dirty: unreachable1,
-        station_list_classes_invalidate: unreachable0,
-        new_waypoint: unreachable1,
-        new_station_at: unreachable2,
-        new_waypoint_at: unreachable2,
-    };
+    crate::station_cmd::CommandServicesTable::TEST_TABLE;
 
 /// `crate::disaster::Services` with every callback unreachable.
 pub(crate) const DISASTER: crate::disaster::Services = crate::disaster::Services {
@@ -1064,24 +967,30 @@ pub(crate) const VISITS: crate::vehicle::visits::Services = crate::vehicle::visi
     station: &STATION_WORLD,
 };
 
-/// `crate::services::RandomServices` with every callback unreachable.
-pub(crate) const RANDOM: crate::services::RandomServices = crate::services::RandomServices {
-    save: unreachable0,
-    restore: unreachable1,
-    set_seed: unreachable1,
-};
+/// `crate::vehicle_transactions::rail::Services` with every callback unreachable.
+pub(crate) const RAIL_CONSTRUCTION: crate::vehicle_transactions::rail::Services =
+    crate::vehicle_transactions::rail::Services {
+        company_dirty: unreachable0,
+        depot_changed: unreachable1,
+    };
+
+/// `crate::vehicle_transactions::construct::Services` naming the refit table.
+pub(crate) const VEHICLE_CONSTRUCT: crate::vehicle_transactions::construct::Services =
+    crate::vehicle_transactions::construct::Services {
+        articulated: &crate::vehicle_transactions::articulated::Services {
+            refit: &crate::vehicle_transactions::refit::Services::TEST_TABLE,
+        },
+    };
+
+/// `crate::vehicle_transactions::mass::Services` naming its two tables.
+pub(crate) const VEHICLE_MASS: crate::vehicle_transactions::mass::Services =
+    crate::vehicle_transactions::mass::Services {
+        common: &VEHICLE_COMMON,
+        selection: &VEHICLE_SELECTION,
+    };
 
 /// `crate::engine::Services` with every callback unreachable.
-pub(crate) const ENGINE: crate::engine::Services = crate::engine::Services {
-    add_remove_engine_from_autoreplace_and_build_windows: unreachable1,
-    capabilities: &crate::engine_capabilities::TEST_TABLE,
-    company: &COMPANY,
-    get_engine_category_name: unreachable1,
-    rng: &RANDOM,
-    shared: ptr::null(),
-    show_engine_preview_window: unreachable1,
-    types: &TYPE_AVAILABILITY,
-};
+pub(crate) const ENGINE: crate::engine::Services = crate::engine::Services::TEST_TABLE;
 
 /// `crate::type_availability::Services` with every callback unreachable.
 pub(crate) const TYPE_AVAILABILITY: crate::type_availability::Services =

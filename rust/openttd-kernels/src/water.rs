@@ -28,6 +28,7 @@ use crate::map_func::{World, tile_index_diff_c_by_dir};
 use crate::news_func::add_tile_news_item;
 use crate::news_type::NewsType;
 use crate::rail_map::RailGroundType;
+use crate::random_func;
 use crate::script_event_types::{CrashReason, ScriptEvent};
 use crate::services::{CommandCostServices, CommandServices, Services};
 use crate::services_assert::native_assert;
@@ -54,7 +55,7 @@ pub const RIVER_OFFSET_DESERT_DISTANCE: u32 = 5;
 /// The native leaves and tables of the flooding bodies.
 #[repr(C)]
 pub struct WaterServices {
-    /// The aircraft table, for `Aircraft::Crash` and `AirportFTAClass::delta_z`.
+    /// The aircraft table, for `Aircraft::Crash`.
     pub aircraft: *const crate::aircraft::Leaves,
     /// The command table, for `Command<CMD_LANDSCAPE_CLEAR>::Do` and
     /// `DirtyCompanyInfrastructureWindows`.
@@ -216,9 +217,11 @@ pub(crate) fn make_water_keeping_class(
     match wc {
         WaterClass::Sea => world.make_sea(tile, || s.settings().freeform_edges()),
         WaterClass::Canal => {
-            world.make_canal(tile, o, s.random() as u8, || s.settings().freeform_edges());
+            world.make_canal(tile, o, random_func::random() as u8, || {
+                s.settings().freeform_edges()
+            });
         }
-        WaterClass::River => world.make_river(tile, s.random() as u8),
+        WaterClass::River => world.make_river(tile, random_func::random() as u8),
         _ => {}
     }
 
@@ -442,10 +445,10 @@ impl<'a> Flood<'a> {
 
                 /* We compare v->z_pos against delta_z + 1 because the shadow
                  * is at delta_z and the actual aircraft at delta_z + 1. */
-                let runtime = crate::newgrf_airport::runtime();
                 let st = Station::get_by_tile(self.world, v.tile());
-                let airport = crate::station_base::station_airport_get_fta(st, runtime);
-                if v.z_pos() != i32::from(self.water.aircraft().airport_delta_z(airport)) + 1 {
+                let airport = crate::station_base::station_airport_get_fta(st)
+                    .expect("an airport has a state machine");
+                if v.z_pos() != i32::from(airport.delta_z) + 1 {
                     return;
                 }
 

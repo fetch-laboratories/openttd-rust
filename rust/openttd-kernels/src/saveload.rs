@@ -16,6 +16,7 @@
 //! exception of a native filter, chunk or object handler, or container or table
 //! operation is caught by its named native frame, which keeps the exception and returns
 //! failure; Rust returns [`SL_STATUS_NATIVE`] and the facade rethrows it.
+//! Game strings that do not compile return [`SL_STATUS_EXCEPTION`], for which the facade throws.
 //! `SlError` may reenter the codec through `SlNullPointers` from either point, so no
 //! borrow of the codec is held across a native call.
 
@@ -901,6 +902,9 @@ pub(crate) const SL_STATUS_OK: OpenTTDRustSaveLoadStatus = 0;
 pub(crate) const SL_STATUS_CORRUPT: OpenTTDRustSaveLoadStatus = 1;
 /// A native frame caught an exception and keeps it for the facade to rethrow.
 pub(crate) const SL_STATUS_NATIVE: OpenTTDRustSaveLoadStatus = 2;
+/// Rust code ended the operation where the original throws a plain `std::exception` past the
+/// codec, without `SlError`: no message is set and no pointer cleared.
+pub(crate) const SL_STATUS_EXCEPTION: OpenTTDRustSaveLoadStatus = 3;
 
 pub(crate) type Status = Result<(), OpenTTDRustSaveLoadStatus>;
 
@@ -2704,31 +2708,6 @@ pub unsafe extern "C" fn openttd_rust_saveload_copy(
     status(unsafe { copy(services, object, length, conv) })
 }
 
-/// `SlSetStructListLength`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_saveload_set_struct_list_length(
-    services: &OpenTTDSaveLoadServices,
-    length: usize,
-) {
-    set_struct_list_length(services, length);
-}
-
-/// `SlGetStructListLength`.
-///
-/// # Safety
-/// `length` is writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_saveload_get_struct_list_length(
-    services: &OpenTTDSaveLoadServices,
-    limit: usize,
-    length: *mut usize,
-) -> OpenTTDRustSaveLoadStatus {
-    status(get_struct_list_length(services, limit).map(|v| {
-        // SAFETY: The caller's contract.
-        unsafe { *length = v }
-    }))
-}
-
 /// `SlSetArrayIndex`.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_saveload_set_array_index(index: u32) {
@@ -3268,10 +3247,7 @@ mod tests {
             unsafe { *length = 1 };
             ptr.cast()
         }
-        extern "C" fn unused_random(_: *mut c_void) -> u32 {
-            unreachable!()
-        }
-        let mut shared_services = crate::services::fixture(std::ptr::null_mut(), unused_random);
+        let mut shared_services = crate::services::fixture();
         shared_services.string_data = encoded_data;
         let services = OpenTTDSaveLoadServices {
             shared: &raw const shared_services,

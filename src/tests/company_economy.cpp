@@ -26,7 +26,7 @@
 #include "../rust/command_services.h"
 #include "../rust/command_post_ffi.h"
 #include "../rust/fleet_table.h"
-#include "../rust/network_frame_ffi.h"
+#include "../rust/network_frame_table.h"
 #include "../rust/network_tcp_ffi.h"
 #include "../core/backup_type.hpp"
 #include "../strings_func.h"
@@ -111,7 +111,7 @@ static uint32_t FixtureIndex(const Company *c) noexcept
 	for (const Company *company : Company::Iterate()) if (company == c) return company->index.base();
 	NOT_REACHED();
 }
-static void FixtureAdminUpdate(const Company *c) noexcept { fixture_trace.push_back(fmt::format("admin {}", FixtureIndex(c))); }
+static void FixtureAdminUpdate(OpenTTDCompany *c) noexcept { fixture_trace.push_back(fmt::format("admin {}", FixtureIndex(reinterpret_cast<const Company *>(c)))); }
 static void FixtureTimeout(uint32_t ticks) noexcept { fixture_trace.push_back(fmt::format("timeout {}", ticks)); }
 static void FixtureReset(bool networking, bool server)
 {

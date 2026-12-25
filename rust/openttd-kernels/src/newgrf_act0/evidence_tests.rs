@@ -5,6 +5,7 @@
 //! cases of the station consoles made of the original.
 #![deny(unsafe_code)]
 use super::invoke_grf_change_info_handler;
+use crate::airport::{AIRPORTFTA_CITY, AIRPORTFTA_COUNTRY};
 use crate::direction_type::Direction;
 use crate::industrytype::NativeVec;
 use crate::newgrf::{GRFFile, GrfLoadingStage, GrfSpecFeature, GrfSpecFeatures};
@@ -191,10 +192,11 @@ fn airport_properties_keep_what_was_read() {
     let _specs = crate::newgrf_airport::fixture::Specs::install();
     let _managers = crate::override_manager::fixture::Managers::install();
     // The two first original airports: each has one layout, of its own size and state machine.
+    let machines = [&AIRPORTFTA_COUNTRY, &AIRPORTFTA_CITY];
     for (id, size) in [(0_u8, 4), (1, 6)] {
         // SAFETY: The installed specs, in a process with one test.
         let spec = unsafe { &mut *AirportSpec::get_without_override(id) };
-        spec.fsm = ptr::without_provenance(usize::from(id) + 1);
+        spec.fsm = Some(machines[usize::from(id)]);
         (spec.size_x, spec.size_y) = (size, size);
         spec.layouts = NativeVec::from_vec(vec![crate::newgrf_airport::AirportTileLayout {
             tiles: NativeVec::new(),
@@ -215,11 +217,13 @@ fn airport_properties_keep_what_was_read() {
     let spec = loader.file().airportspec[0];
     let state = || {
         // SAFETY: The defined spec of the live file; field-sized loads.
-        unsafe { ((*spec).grf_prop.subst_id, (*spec).fsm.addr()) }
+        let (subst_id, fsm) = unsafe { ((*spec).grf_prop.subst_id, (*spec).fsm) };
+        (subst_id, fsm.map(std::ptr::from_ref))
     };
-    assert_eq!(state(), (0, 1));
+    let first = Some(std::ptr::from_ref(machines[0]));
+    assert_eq!(state(), (0, first));
     assert_eq!(airport(0x08, &[1]), DONE);
-    assert_eq!((loader.file().airportspec[0], state()), (spec, (0, 1)));
+    assert_eq!((loader.file().airportspec[0], state()), (spec, (0, first)));
     let disable = loader.read(GrfSpecFeature::GSF_AIRPORTS, [7, 8], 0x08, &[255]);
     assert_eq!(disable, DONE);
     // SAFETY: As above.

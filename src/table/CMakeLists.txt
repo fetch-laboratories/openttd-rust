@@ -1,10 +1,7 @@
 add_subdirectory(settings)
 
 add_files(
-    airport_defaults.h
-    airport_movement.h
     airporttile_ids.h
-    airporttiles.h
     animcursors.h
     autorail.h
     bridge_land.h
@@ -23,7 +20,6 @@ add_files(
     signal_data.h
     sprites.h
     station_land.h
-    strgen_tables.h
     string_colours.h
     town_land.h
     track_data.h

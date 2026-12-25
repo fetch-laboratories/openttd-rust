@@ -81,6 +81,7 @@ use crate::orders::{Leaves, iterate_lists, iterate_order_backups};
 use crate::override_manager::{airport_mngr, industry_mngr};
 use crate::pool::RecordPool;
 use crate::rail_map::RailGroundType;
+use crate::random_func;
 use crate::raw_field::{read_field, write_field};
 use crate::road_map::RoadTileType;
 use crate::road_type::{RoadTramType, RoadType};
@@ -929,7 +930,7 @@ fn canal_water_class(s: &Services) -> Result<(), &'static CStr> {
                 if o == Owner::OWNER_WATER {
                     w.make_sea(t, || s.settings().freeform_edges());
                 } else {
-                    let random_bits = s.random() as u8;
+                    let random_bits = random_func::random() as u8;
                     w.make_canal(t, o, random_bits, || s.settings().freeform_edges());
                 }
             } else if w.is_ship_depot(t) {
@@ -1389,7 +1390,7 @@ fn object_colours(s: &Services, pool: &RecordPool<Object>) {
     for o in pool.iter().map(ObjectRef) {
         let owner = w.owner(o.location_tile());
         o.set_colour(if owner == Owner::OWNER_NONE {
-            gb(s.random(), 0, 4).to_le_bytes()[0]
+            gb(random_func::random(), 0, 4).to_le_bytes()[0]
         } else {
             /* The livery's `colour1`. */
             crate::company_base::get_company_recolour_offset(
@@ -1440,7 +1441,12 @@ pub(crate) fn company_faces(s: &Services) {
                     set_company_manager_face_style(face, style);
                 } else {
                     /* Style no longer exists, pick an entirely new face. */
-                    identity.with_randomizer(|r| randomise_company_manager_face(face, r));
+                    // SAFETY: The face draws only from the randomizer it is given.
+                    unsafe {
+                        random_func::with_random_stream(|r| {
+                            randomise_company_manager_face(face, r);
+                        });
+                    }
                 }
             });
         }
@@ -2588,7 +2594,7 @@ fn airport_sizes(s: &Services) {
     for st in Station::iterate(s) {
         let area = Airport::area(st);
         if area.tile != TileIndex::INVALID_TILE {
-            let spec = station_airport_get_spec(st, crate::newgrf_airport::runtime());
+            let spec = station_airport_get_spec(st);
             let (w, h) = (read_field!(spec, size_x), read_field!(spec, size_y));
             Airport::set_area(
                 st,
@@ -2808,27 +2814,21 @@ mod tests {
     use crate::object_base::{Object, ObjectRef};
     use crate::object_type::ObjectType;
     use crate::pool::RecordPool;
+    use crate::random_func::testing::GAME;
     use crate::settings_type::SettingAddresses;
     use crate::source_type::SourceID;
     use crate::station_type::StationFacilities;
     use crate::town::record::fixture::TestTowns;
     use crate::town_type::TownID;
-    use std::cell::{Cell, RefCell};
+    use std::cell::RefCell;
 
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
         /// The tiles marked dirty.
         static DIRTY: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
-        /// The number of `Random` draws.
-        static DRAWS: Cell<u32> = const { Cell::new(0) };
         /// The fixture map's water regions.
         static REGIONS: RefCell<crate::water_regions::Regions> =
             RefCell::new(crate::water_regions::Regions::new(64, 64));
-    }
-    /// The draws 0xF5, 0xF6 and so on, whose low nibbles are 5, 6 and so on.
-    extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
-        DRAWS.set(DRAWS.get() + 1);
-        0xF4 + DRAWS.get()
     }
     extern "C" fn mark_dirty(tile: u32) {
         DIRTY.with_borrow_mut(|tiles| tiles.push(tile));
@@ -2879,7 +2879,6 @@ mod tests {
         let mut map = TestMap::new(6, 6).with_shared(|s| {
             s.company_identity = company_identity;
             s.mark_dirty = mark_dirty;
-            s.random = random;
             s.water_services = water_services;
         });
         for (tile, r#type, offset, m2) in [
@@ -2998,9 +2997,10 @@ mod tests {
         ] {
             map.with_world(|w| w.set_tile_owner(TileIndex::from_base(tile), owner));
         }
-        DRAWS.set(0);
+        // Two draws, whose low nibbles are 5 and 6.
+        GAME.set(0xF5, 0xF6);
         object_colours(map.shared(), &pool);
-        assert_eq!(DRAWS.get(), 2);
+        assert_eq!(GAME.taken(), 2);
         let green = crate::gfx_type::Colours::COLOUR_GREEN.to_underlying();
         assert_eq!(
             pool.iter()

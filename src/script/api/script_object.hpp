@@ -29,7 +29,6 @@
 #include <utility>
 
 extern "C" Randomizer *OPENTTD_RUST_CALL openttd_rust_script_object_randomizer(uint8_t owner);
-extern "C" void OPENTTD_RUST_CALL openttd_rust_script_object_initialize_randomizers(const Randomizer *random);
 
 /**
  * Simple counted object. Use it as base of your struct/class if you want to use
@@ -131,12 +130,6 @@ public:
 	 * @param owner The owner/script to get the randomizer for. This defaults to ScriptObject::GetRootCompany()
 	 */
 	static Randomizer &GetRandomizer(Owner owner = ScriptObject::GetRootCompany()) { return *openttd_rust_script_object_randomizer(owner.base()); }
-
-	/**
-	 * Initialize/reset the script random states. The state of the scripts are
-	 * based on the current _random seed, but _random does not get changed.
-	 */
-	static void InitializeRandomizers() { openttd_rust_script_object_initialize_randomizers(&_random); }
 
 	/**
 	 * Used when trying to instantiate ScriptObject from squirrel.

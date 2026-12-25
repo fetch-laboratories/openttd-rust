@@ -58,7 +58,7 @@ pub(crate) fn send_auth_request(
         (s.auth_create)(native);
     }
 
-    let owner = (f.auth_owner)((s.auth)(native));
+    let owner = f.auth_owner((s.auth)(native));
     let mut p = packet_new(f, socket, PacketGameType::PACKET_SERVER_AUTH_REQUEST);
     unsafe {
         auth::send_request(owner, &raw mut p);
@@ -74,7 +74,7 @@ pub(crate) fn send_auth_response(f: &Services) -> NetworkRecvStatus {
     debug!(net, 9, "Client::SendAuthResponse()");
 
     let my_client = (f.client_game)();
-    let owner = (f.auth_owner)((s.auth)(socket::shell(my_client)));
+    let owner = f.auth_owner((s.auth)(socket::shell(my_client)));
     let mut p = packet_new(f, my_client, PacketGameType::PACKET_CLIENT_AUTH_RESPONSE);
     unsafe {
         auth::send_response(owner, &raw mut p);
@@ -106,7 +106,7 @@ pub(crate) fn receive_server_auth_request(
     if (s.auth)(native).is_null() {
         (s.auth_create)(native);
     }
-    let owner = (f.auth_owner)((s.auth)(native));
+    let owner = f.auth_owner((s.auth)(native));
     match unsafe { auth::receive_request(owner, p) } {
         RequestResult::ReadyForResponse => send_auth_response(f),
 
@@ -131,7 +131,7 @@ pub(crate) fn receive_server_enable_encryption(
     if handler.is_null() {
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
-    let owner = (f.auth_owner)(handler);
+    let owner = f.auth_owner(handler);
 
     debug!(net, 9, "Client::Receive_SERVER_ENABLE_ENCRYPTION()");
 
@@ -221,7 +221,7 @@ pub(crate) fn receive_client_auth_response(
         (f.dispatch.client_id)(socket)
     );
 
-    let owner = (f.auth_owner)((s.auth)(native));
+    let owner = f.auth_owner((s.auth)(native));
     let authentication_method = unsafe { (*owner).method() };
     match unsafe { auth::receive_response(owner, p) } {
         ResponseResult::Authenticated => (),

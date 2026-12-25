@@ -10,12 +10,9 @@
 
 use super::*;
 
-extern "C" fn fixture_random(_: *mut std::ffi::c_void) -> u32 {
-    0
-}
 /// Shared services over the static fixture map, for the rating test mode.
 fn fixture_shared() -> Services {
-    crate::services::fixture(std::ptr::null_mut(), fixture_random)
+    crate::services::fixture()
 }
 
 #[test]

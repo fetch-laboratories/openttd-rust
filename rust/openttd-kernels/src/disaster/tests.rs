@@ -10,6 +10,7 @@ use super::{DisasterVehicle, Services, Tables};
 use crate::company_type::{CompanyID, Owner};
 use crate::direction_type::{DiagDirection, Direction};
 use crate::map_func::fixture;
+use crate::random_func::testing::GAME;
 use crate::services::{CommandCost, Services as Shared};
 use crate::tile_type::{TileIndex, TileType};
 use crate::vehicle::VehicleRef;
@@ -20,15 +21,9 @@ use std::ptr;
 #[cfg(test)]
 thread_local! {
     static FAILED_ASSERTIONS: Cell<u32> = const { Cell::new(0) };
-    static RANDOM: Cell<u32> = const { Cell::new(0) };
-    static DRAWS: Cell<u32> = const { Cell::new(0) };
 }
 extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
     FAILED_ASSERTIONS.set(FAILED_ASSERTIONS.get() + 1);
-}
-extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
-    DRAWS.set(DRAWS.get() + 1);
-    RANDOM.get()
 }
 #[cfg(test)]
 thread_local! {
@@ -69,7 +64,7 @@ fn install_map(kind: TileType, m1: u8) {
 /// vehicle table with its resolver and maintenance links, all leaked; its other links are
 /// null.
 fn submarine_services() -> &'static Services {
-    let mut shared = crate::services::fixture(ptr::null_mut(), random);
+    let mut shared = crate::services::fixture();
     shared.map = fixture::statics();
     leak(Services {
         shared: leak(shared),
@@ -105,7 +100,7 @@ fn submarine_leaves_row_zero_without_assertion_under_native_debug() {
     v.v.set_tile(TileIndex::from_base(10)); // (10, 0)
     v.v.set_direction(Direction::DIR_NW);
     v.v.set_tick_counter(0); // Incremented to an odd tick, which moves.
-    RANDOM.set(0xFFFF);
+    GAME.set(0xFFFF, 0);
     FAILED_ASSERTIONS.set(0);
     let alive = crate::map_func::with_native_debug(true, || super::tick(&t, v));
     assert!(alive);
@@ -116,7 +111,7 @@ fn submarine_leaves_row_zero_without_assertion_under_native_debug() {
         "the submarine stays where it is"
     );
     // One draw: the turn. Random bit 0 is set: DIRDIFF_90RIGHT turns north-west to north-east.
-    assert_eq!(DRAWS.get(), 1);
+    assert_eq!(GAME.taken(), 1);
     assert_eq!(v.v.direction(), Direction::DIR_NE);
     assert_eq!(v.v.age().base(), 1);
     // The same step through TileAdd fails the y and wrap assertions.
@@ -280,7 +275,7 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
         pool: companies.slot(),
         ..crate::test_tables::FINANCE
     });
-    let mut shared = crate::services::fixture(ptr::null_mut(), random);
+    let mut shared = crate::services::fixture();
     shared.map = fixture::statics();
     shared.current_company = current_company;
     let identity = companies.identity(&crate::test_tables::COMPANY_IDENTITY);
@@ -460,23 +455,13 @@ extern "C" fn company_identity() -> *const crate::company_identity::Services {
     IDENTITY.get()
 }
 
-#[cfg(test)]
-thread_local! {
-    /// The draws still to answer, before [`RANDOM`]'s value repeats.
-    static SCRIPT: RefCell<std::collections::VecDeque<u32>> =
-        const { RefCell::new(std::collections::VecDeque::new()) };
-}
-extern "C" fn scripted_random(context: *mut std::ffi::c_void) -> u32 {
-    let next = random(context);
-    SCRIPT.with_borrow_mut(|script| script.pop_front().unwrap_or(next))
-}
 /// The service table of the daily timer over this thread's map, with `disasters` as the
 /// setting and `can_allocate` as the vehicle pool's answer.
 fn daily_services(
     disasters: &'static Cell<bool>,
     can_allocate: extern "C" fn(usize) -> bool,
 ) -> &'static Services {
-    let mut shared = crate::services::fixture(ptr::null_mut(), scripted_random);
+    let mut shared = crate::services::fixture();
     shared.map = fixture::statics();
     shared.settings = leak(crate::settings_type::SettingAddresses {
         disasters: disasters.as_ptr().cast_const(),
@@ -495,13 +480,12 @@ fn daily_services(
 /// One day of the timer, with the delay at `delay`; returns the delay after it and its draws.
 #[expect(unsafe_code, reason = "the child's own counter and tables")]
 fn daily(services: &Services, delay: u16) -> (u16, u32) {
-    DRAWS.set(0);
     let counter = super::disaster_delay_storage();
     // SAFETY: The isolated child's counter, and tables whose reachable links it leaks.
     unsafe {
         counter.write(delay);
         super::economy_disaster_daily(services);
-        (counter.read(), DRAWS.get())
+        (counter.read(), GAME.taken())
     }
 }
 #[cfg(test)]
@@ -531,7 +515,7 @@ fn daily_timer_counts_down_then_starts_a_disaster_of_the_year() {
     install_map(TileType::MP_WATER, Owner::OWNER_WATER.base());
     let on = leak(Cell::new(false));
     let services = daily_services(on, no_room);
-    RANDOM.set(511);
+    GAME.set(511, 511);
     assert_eq!(daily(services, 0), (u16::MAX, 0));
     assert_eq!(daily(services, 2), (1, 0));
     assert_eq!(daily(services, 1), (1241, 1));
@@ -547,7 +531,7 @@ fn daily_timer_counts_down_then_starts_a_disaster_of_the_year() {
         (2000, u32::MAX, 1),    // Big submarine.
     ] {
         set_year(year);
-        RANDOM.set(random);
+        GAME.set(random, random);
         WANTED.set(0);
         assert_eq!(daily(services, 1).1, 2, "year {year}");
         assert_eq!(WANTED.get(), wanted, "year {year}");
@@ -573,7 +557,8 @@ fn daily_timer_counts_down_then_starts_a_disaster_of_the_year() {
     set_year(1955);
     take();
     // The new delay, the third of the three disasters of 1955, the first mine and north-east.
-    SCRIPT.set([0, u32::MAX, 0, 0].into());
+    // These are the choices of the seed's first four draws.
+    GAME.seed(57_352);
     assert_eq!(daily(services, 1), (730, 4));
     let news = take();
     let [Effect::News { headline, ref1, .. }] = news.as_slice() else {
@@ -609,7 +594,7 @@ fn helicopter_rotors_step_their_sprite_every_second_tick() {
         SPRITES.with_borrow_mut(|sprites| sprites.push(v.first_sprite()));
     }
     install_map(TileType::MP_CLEAR, 0);
-    let mut shared = crate::services::fixture(ptr::null_mut(), random);
+    let mut shared = crate::services::fixture();
     shared.map = fixture::statics();
     let services = leak(Services {
         shared: leak(shared),
@@ -630,6 +615,6 @@ fn helicopter_rotors_step_their_sprite_every_second_tick() {
     }
     assert_eq!(v.v.tick_counter(), 5);
     assert_eq!(SPRITES.take(), [3904, 3902]);
-    assert_eq!(DRAWS.get(), 0);
+    assert_eq!(GAME.taken(), 0);
     assert_eq!(FAILED_ASSERTIONS.get(), 0);
 }

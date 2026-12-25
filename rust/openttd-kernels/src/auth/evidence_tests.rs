@@ -10,7 +10,9 @@
 //! This test regenerates the driver's commands and replays each case in the same three pairings
 //! (candidate client, candidate server, both candidates). A candidate endpoint is the probe's
 //! command interpreter over the production `openttd_rust_auth_*` entries, with fixture-owned
-//! provider, password-request, entropy and debug tables in place of the program's globals. The
+//! provider, password-request, entropy and debug functions in place of the program's globals. It
+//! calls the constructors `client_new` and `server_new` themselves, which take the entropy;
+//! `network-protocol-loopback` observes their two exports, which pass the system's. The
 //! driver always receives the original's recorded result, so every candidate is fed the original
 //! peer's recorded output, never another candidate's, and each candidate result is compared with
 //! the original's.
@@ -286,19 +288,18 @@ static ACTIVE: AtomicPtr<Endpoint> = AtomicPtr::new(null_mut());
 /// The probe's `RandomBytesWithFallback`.
 #[allow(
     unsafe_code,
-    reason = "reads the running endpoint and writes the entropy buffer"
+    reason = "reads the running endpoint and records the size"
 )]
-extern "C" fn random_bytes(data: *mut u8, size: usize) {
+fn random_bytes(data: &mut [u8]) {
     let endpoint = ACTIVE.load(Ordering::Relaxed);
-    // SAFETY: The module's contract: `ACTIVE` is the running endpoint, and `data` holds `size`
-    // bytes.
+    // SAFETY: The module's contract: `ACTIVE` is the running endpoint.
     unsafe {
-        for i in 0..size {
+        for (i, byte) in data.iter_mut().enumerate() {
             let value =
                 usize::from((*endpoint).random_seed) + i + (*endpoint).random_sizes.len() * 31;
-            data.add(i).write(value.to_le_bytes()[0]);
+            *byte = value.to_le_bytes()[0];
         }
-        (*endpoint).random_sizes.push(size);
+        (*endpoint).random_sizes.push(data.len());
     }
 }
 /// `PasswordProvider::GetPassword`.
@@ -457,7 +458,6 @@ impl Endpoint {
                 authorized_available,
                 client_password,
                 packet: packet::test_services(),
-                random_bytes,
                 server_password,
             },
             client: null_mut(),
@@ -552,15 +552,19 @@ impl Endpoint {
                 } else {
                     this.cast_const().cast()
                 };
-                (*this).server =
-                    openttd_rust_auth_server_new(services, provider, authorized, number(c));
+                (*this).server = server_new(
+                    services,
+                    random_bytes,
+                    provider,
+                    authorized,
+                    NetworkAuthenticationMethodMask::from_base(number(c)),
+                );
             } else {
                 (*this).random_seed = u8::try_from(number(c)).unwrap();
                 (*this).reenter = d == "1";
                 (*this).reply = unhex(b);
                 let secret: X25519SecretKey = unhex(a).try_into().unwrap();
-                (*this).client =
-                    openttd_rust_auth_client_new(services, secret.as_ptr(), this.cast());
+                (*this).client = client_new(services, random_bytes, &secret, this.cast());
             }
         }
         "ok".into()

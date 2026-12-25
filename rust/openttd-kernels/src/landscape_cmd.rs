@@ -1389,9 +1389,6 @@ mod tests {
     extern "C" fn error(_: *mut CommandCost, message: u32) {
         CALLS.with_borrow_mut(|calls| calls.push(Call::Error(message)));
     }
-    extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
-        unreachable!("the test draws nothing")
-    }
 
     /// `TerraformTileHeight` asserts `tile < Map::Size()` before its range checks of the
     /// height (`terraform_cmd.cpp:101`). The commands never pass such a tile: with a
@@ -1404,7 +1401,7 @@ mod tests {
         crate::services_assert::isolate_test!(isolate_test_check, record_failed_check);
         // A 64x64 map; its tiles' fields are never read.
         fixture::install(6, 4096, 4096, true, |_, _| {});
-        let mut shared = crate::services::fixture(std::ptr::null_mut(), random);
+        let mut shared = crate::services::fixture();
         shared.map = fixture::statics();
         let costs = crate::services::CommandCostServices {
             error,

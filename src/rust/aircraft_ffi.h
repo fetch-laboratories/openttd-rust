@@ -20,36 +20,7 @@ OpenTTDAircraftVehicle RustAircraftVehicle(Vehicle *) noexcept;
 
 extern "C" {
 struct OpenTTDAircraftVehicle { OpenTTDVehicle *handle; OpenTTDAircraftState *state; };
-struct OpenTTDAircraftMoving { int16_t x, y; uint16_t flags; uint8_t direction; };
 struct OpenTTDVehicleMassServices;
-/* Immutable callback table, borrowed for synchronous entries. Handles retain the
- * original pool identity; only raw field-sized State access occurs in Rust.
- * No borrow survives a callback, including reentry and PreDestructor deletion.
- * All native services are noexcept; environmental failures and Rust panics abort.
- * Flight helpers accept actual Vehicle identity, with null state for disasters.
- * AirportFTAClass fields cross one typed leaf per field. */
-struct OpenTTDAircraftLeaves {
-	uint8_t (OPENTTD_RUST_CALL *airport_delta_z)(const void *) noexcept OPENTTD_SERVICE_DEFAULT(airport_delta_z);
-	uint8_t (OPENTTD_RUST_CALL *airport_elements)(const void *) noexcept OPENTTD_SERVICE_DEFAULT(airport_elements);
-	uint8_t (OPENTTD_RUST_CALL *airport_entry)(const void *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(airport_entry);
-	uint8_t (OPENTTD_RUST_CALL *airport_flags)(const void *) noexcept OPENTTD_SERVICE_DEFAULT(airport_flags);
-	uint64_t (OPENTTD_RUST_CALL *fta_blocks)(const void *) noexcept OPENTTD_SERVICE_DEFAULT(fta_blocks);
-	uint8_t (OPENTTD_RUST_CALL *fta_heading)(const void *) noexcept OPENTTD_SERVICE_DEFAULT(fta_heading);
-	const void *(OPENTTD_RUST_CALL *fta_next)(const void *) noexcept OPENTTD_SERVICE_DEFAULT(fta_next);
-	uint8_t (OPENTTD_RUST_CALL *fta_next_position)(const void *) noexcept OPENTTD_SERVICE_DEFAULT(fta_next_position);
-	uint8_t (OPENTTD_RUST_CALL *fta_position)(const void *) noexcept OPENTTD_SERVICE_DEFAULT(fta_position);
-	uint8_t (OPENTTD_RUST_CALL *helipads)(const void *) noexcept OPENTTD_SERVICE_DEFAULT(helipads);
-	const OpenTTDVehicleMassServices *mass;
-	OpenTTDAircraftMoving (OPENTTD_RUST_CALL *moving)(const void *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(moving);
-	const void * (OPENTTD_RUST_CALL *node)(const void *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(node);
-	void (OPENTTD_RUST_CALL *rotor_image)(OpenTTDAircraftVehicle) noexcept OPENTTD_SERVICE_DEFAULT(rotor_image);
-	bool (OPENTTD_RUST_CALL *rotor_image_if_changed)(OpenTTDAircraftVehicle) noexcept OPENTTD_SERVICE_DEFAULT(rotor_image_if_changed);
-	const OpenTTDSharedServices *shared;
-	uint8_t (OPENTTD_RUST_CALL *terminal_count)(const void *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(terminal_count);
-	void (OPENTTD_RUST_CALL *update_rotor_image)(OpenTTDAircraftVehicle) noexcept OPENTTD_SERVICE_DEFAULT(update_rotor_image);
-	const OpenTTDVehicleServices *vehicle;
-	void (OPENTTD_RUST_CALL *viewport)(OpenTTDAircraftVehicle) noexcept OPENTTD_SERVICE_DEFAULT(viewport);
-};
 void OPENTTD_RUST_CALL openttd_rust_aircraft_cache(const OpenTTDAircraftLeaves *, OpenTTDAircraftVehicle, bool);
 }
 #endif /* OPENTTD_RUST_AIRCRAFT_FFI_H */

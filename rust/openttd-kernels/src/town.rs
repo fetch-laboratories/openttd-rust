@@ -83,7 +83,6 @@ use crate::map_func::Map;
 use crate::map_type::TileIndexDiffC;
 use crate::math::{clamp_to_u8, clamp_to_u16, clamp_to_u32, round_div_su};
 use crate::newgrf_callbacks::HouseCallbackMask;
-use crate::random_func::chance16;
 use crate::road::RoadTypeFlag;
 use crate::road_func::diag_dir_to_road_bits;
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadType};
@@ -210,6 +209,7 @@ crate::strong_typedef_type::impl_base!(TownActions, u8; base);
 crate::base_bitset_type::impl_enum_bitset!(TownActions, TownAction, u8; EMPTY, set_mut, test);
 
 use crate::game_state::GameState;
+use crate::random_func;
 use crate::raw_field::{read_field, write_field};
 use crate::table::strings::STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS;
 pub(crate) use record::{SuppliedCargo, SuppliedHistory, TOWN_POOL, Town, index, is_valid_id};
@@ -957,12 +957,10 @@ impl<'a> Engine<'a> {
         world.get_any_road_bits(tile, RoadTramType::RTT_ROAD, true)
     }
     /// `RandomDiagDir`.
-    fn random_diag_dir(&self) -> DiagDirection {
-        DiagDirection::from_underlying(
-            self.services
-                .random_range(u32::from(DiagDirection::DIAGDIR_END.to_underlying()))
-                as u8,
-        )
+    fn random_diag_dir() -> DiagDirection {
+        DiagDirection::from_underlying(random_func::random_range(u32::from(
+            DiagDirection::DIAGDIR_END.to_underlying(),
+        )) as u8)
     }
 }
 /// The bound town's fields, each read or written at its original observation point.
@@ -1258,7 +1256,7 @@ impl Engine<'_> {
         }
         if self.fund_buildings_months() == 0
             && self.count_active_stations() == 0
-            && !chance16(self.services, 1, 12)
+            && !random_func::chance16(1, 12)
         {
             return;
         }
@@ -1407,11 +1405,11 @@ impl Engine<'_> {
             Slope::SLOPE_NE
         };
         if desired_slope != cur_slope && complement_slope(desired_slope) != cur_slope {
-            if chance16(self.services, 1, 8) {
+            if random_func::chance16(1, 8) {
                 let mut res = false;
-                if !crate::genworld::generating() && chance16(self.services, 1, 10) {
+                if !crate::genworld::generating() && random_func::chance16(1, 10) {
                     /* Note: Do not replace "^ SLOPE_ELEVATED" with ComplementSlope(). The slope might be steep. */
-                    let edges = if chance16(self.services, 1, 16) {
+                    let edges = if random_func::chance16(1, 16) {
                         cur_slope
                     } else {
                         cur_slope ^ Slope::SLOPE_ELEVATED
@@ -1420,7 +1418,7 @@ impl Engine<'_> {
                         .cmd_terraform_land(DC_EXECUTE_AUTO_NO_WATER, tile, edges, false)
                         .success;
                 }
-                if !res && chance16(self.services, 1, 3) {
+                if !res && random_func::chance16(1, 3) {
                     /* We can consider building on the slope, though. */
                     return ret;
                 }
@@ -1715,7 +1713,7 @@ impl Engine<'_> {
             }
         }
         for _times in 0..=22_u8 {
-            let bridge_type = self.services.random_range(MAX_BRIDGES - 1);
+            let bridge_type = random_func::random_range(MAX_BRIDGES - 1);
             /* Can we actually build the bridge? */
             let rt = get_town_road_type();
             if (self.leaves.build_bridge)(
@@ -1938,7 +1936,7 @@ impl Engine<'_> {
                 return TownGrowthResult::SearchStopped;
             }
             /* Remove hills etc */
-            if !self.services.settings().build_on_slopes() || chance16(self.services, 1, 6) {
+            if !self.services.settings().build_on_slopes() || random_func::chance16(1, 6) {
                 self.level_town_land(tile);
             }
             /* Is a road allowed here? */
@@ -1954,11 +1952,11 @@ impl Engine<'_> {
                         return TownGrowthResult::SearchStopped;
                     }
                     let source_dir = reverse_diag_dir(target_dir);
-                    if chance16(self.services, 1, 4) {
+                    if random_func::chance16(1, 4) {
                         /* Randomize a new target dir */
-                        target_dir = self.random_diag_dir();
+                        target_dir = Self::random_diag_dir();
                         while target_dir == source_dir {
-                            target_dir = self.random_diag_dir();
+                            target_dir = Self::random_diag_dir();
                         }
                     }
                     let next_tile = self.map().tile_add_by_diag_dir(tile, target_dir);
@@ -2015,7 +2013,7 @@ impl Engine<'_> {
              * it is the starting tile. Half the time, we stay on this side then.*/
             if world.is_tile_type(tile, TileType::MP_TUNNELBRIDGE) {
                 if world.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_ROAD
-                    && (target_dir != DiagDirection::DIAGDIR_END || chance16(self.services, 1, 2))
+                    && (target_dir != DiagDirection::DIAGDIR_END || random_func::chance16(1, 2))
                 {
                     *tile_ptr = world.get_other_tunnel_bridge_end(tile);
                 }
@@ -2023,7 +2021,7 @@ impl Engine<'_> {
             }
             /* Possibly extend the road in a direction.
              * Randomize a direction and if it has a road, bail out. */
-            target_dir = self.random_diag_dir();
+            target_dir = Self::random_diag_dir();
             let target_rb = diag_dir_to_road_bits(target_dir);
             // position of a possible house
             let house_tile = if cur_rb & target_rb == RoadBits::ROAD_NONE {
@@ -2084,7 +2082,7 @@ impl Engine<'_> {
                          * always ok if no road allowed. */
                         rcmd = target_rb;
                         allow_house = !self.is_road_allowed_here(t1, house_tile, target_dir)
-                            || chance16(self.services, 6, 10);
+                            || random_func::chance16(6, 10);
                     }
                     _ => crate::services_assert::not_reached(),
                 }
@@ -2094,7 +2092,7 @@ impl Engine<'_> {
                 /* Build a house, but not if there already is a house there. */
                 if !world.is_tile_type(house_tile, TileType::MP_HOUSE) {
                     /* Level the land if possible */
-                    if chance16(self.services, 1, 6) {
+                    if random_func::chance16(1, 6) {
                         self.level_town_land(house_tile);
                     }
                     /* And build a house.
@@ -2187,7 +2185,7 @@ impl Engine<'_> {
                         return false;
                     }
                     let target_bits = loop {
-                        target_dir = self.random_diag_dir();
+                        target_dir = Self::random_diag_dir();
                         let target_bits = diag_dir_to_road_bits(target_dir);
                         if cur_rb & target_bits != RoadBits::ROAD_NONE {
                             break target_bits;
@@ -2228,8 +2226,8 @@ impl Engine<'_> {
     }
     /// `GenRandomRoadBits`: a random road block. The probability of a straight
     /// road is somewhat higher than a curved.
-    fn gen_random_road_bits(&self) -> RoadBits {
-        let r = self.services.random();
+    fn gen_random_road_bits() -> RoadBits {
+        let r = random_func::random();
         let a = gb(r, 0, 2);
         let mut b = gb(r, 8, 2);
         if a == b {
@@ -2288,7 +2286,7 @@ impl Engine<'_> {
                     && self.cmd_landscape_clear(DC_AUTO_NO_WATER, tile).success
                 {
                     let rt = get_town_road_type();
-                    self.cmd_build_road(DC_EXECUTE_AUTO, tile, self.gen_random_road_bits(), rt, t);
+                    self.cmd_build_road(DC_EXECUTE_AUTO, tile, Self::gen_random_road_bits(), rt, t);
                     (self.leaves.exchange_company)(u32::from(cur_company.base()));
                     return true;
                 }
@@ -2529,13 +2527,13 @@ impl Engine<'_> {
         let mut construction_counter = 0;
         let mut construction_stage = 0;
         if crate::genworld::generating() || (self.leaves.environment.editor)() || house_completed {
-            let construction_random = self.services.random();
+            let construction_random = random_func::random();
             construction_stage = TOWN_HOUSE_COMPLETED;
             if crate::genworld::generating()
                 // SAFETY: The spec storage's contract (`house.rs`); `hs` is the caller's live
                 // spec, which the construction callbacks do not move; field-sized loads.
                 && !unsafe { (*hs).extra_flags }.test(HouseExtraFlag::BuildingIsHistorical)
-                && chance16(self.services, 1, 7)
+                && random_func::chance16(1, 7)
             {
                 construction_stage = gb(construction_random, 0, 2) as u8;
             }
@@ -2686,7 +2684,7 @@ impl Engine<'_> {
             tile = base_tile;
             /* remove tested house from the set */
             let (house, probability) =
-                take_house_candidate(self.services.random_range(probability_max));
+                take_house_candidate(random_func::random_range(probability_max));
             probability_max -= probability;
             let hs = HouseSpec::get(house);
             // SAFETY (each load of `hs` below): The spec storage's contract (`house.rs`):
@@ -2748,7 +2746,7 @@ impl Engine<'_> {
             } else {
                 /* 1x1 house checks are already done */
             }
-            let random_bits = self.services.random() as u8;
+            let random_bits = random_func::random() as u8;
             // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
             if unsafe { (*hs).callback_mask }.test(HouseCallbackMask::AllowConstruction)
                 // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
@@ -2798,10 +2796,9 @@ impl Engine<'_> {
     fn expand_town(&self, t: TownID, grow_amount: u32, modes: TownExpandModes) {
         /* The more houses, the faster we grow */
         if grow_amount == 0 {
-            let amount = self
-                .services
-                .random_range(u32::from(clamp_to_u16(i64::from(self.num_houses() / 10))))
-                + 3;
+            let amount = random_func::random_range(u32::from(clamp_to_u16(i64::from(
+                self.num_houses() / 10,
+            )))) + 3;
             self.set_num_houses(self.num_houses().wrapping_add(amount));
             // SAFETY: Pure immediate owner mutation, without native callbacks.
             unsafe {

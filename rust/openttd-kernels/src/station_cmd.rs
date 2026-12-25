@@ -125,6 +125,7 @@ use crate::newgrf_roadstop::RoadStopSpec;
 use crate::newgrf_station::StationSpec;
 use crate::newgrf_station::{TileFlag, TileFlags};
 use crate::rail_cmd::RailCommandServices;
+use crate::random_func;
 use crate::raw_field::read_field;
 use crate::road_stop::{
     clear_drive_through, get_by_tile as road_stop_by_tile, make_drive_through,
@@ -259,39 +260,42 @@ pub struct AirportTile {
     pub tile: TileIndex,
     pub gfx: crate::station_map::StationGfx,
 }
-#[repr(C)]
-pub struct CommandServicesTable {
-    pub shared: *const Services,
-    pub station: *const World,
-    pub rail: *const RailCommandServices,
-    pub cost: *const CommandCostServices,
-    pub command: *const CommandServices,
-    pub spread: extern "C" fn() -> u8,
-    pub default_bridge_info: extern "C" fn(u8) -> BridgeSpan,
-    pub links: *const crate::station_service::Links,
-    pub virtual_coord: extern "C" fn(*mut BaseStation),
-    pub catchment_dirty: extern "C" fn(),
-    pub new_station: extern "C" fn(u32) -> *mut BaseStation,
-    pub lifecycle: *const crate::station_lifecycle::Services,
-    pub distant_join: extern "C" fn() -> bool,
-    pub train: *const crate::train::Leaves,
-    pub close_station_inspect: extern "C" fn(u32),
-    pub orders_dirty: extern "C" fn(),
-    pub vehicle: *const crate::vehicle::VehicleServices,
-    pub stop_on_town_road: extern "C" fn() -> bool,
-    pub stop_on_competitor_road: extern "C" fn() -> bool,
-
-    pub close_stop_inspect: extern "C" fn(u32),
-    pub aircraft: *const crate::aircraft::Leaves,
-    pub airport_runtime: *const crate::newgrf_airport::Services,
-    pub airport_airplanes: extern "C" fn(*const std::ffi::c_void) -> bool,
-
-    pub town_view_dirty: extern "C" fn(*const crate::town::Town),
-    pub station_list_classes_invalidate: extern "C" fn(),
-    pub new_waypoint: extern "C" fn(u32) -> *mut BaseStation,
-    // The same allocations at a free index, for loading saves.
-    pub new_station_at: extern "C" fn(StationID, TileIndex) -> *mut BaseStation,
-    pub new_waypoint_at: extern "C" fn(StationID, TileIndex) -> *mut BaseStation,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The station command table. Each pointer is borrowed synchronously under the game-state
+    /// mutex. Specs and bridge tables stay native and immutable during the entry, and no reference
+    /// to station or map storage survives a callback: a nested command may reenter Rust.
+    "OpenTTDStationCommandServices" ["station_command"] => pub struct CommandServicesTable {
+        pub aircraft: *const crate::aircraft::Leaves,
+        pub airport_runtime: *const crate::newgrf_airport::Services,
+        pub catchment_dirty: extern "C" fn(),
+        pub close_station_inspect: extern "C" fn(u32),
+        pub close_stop_inspect: extern "C" fn(u32),
+        pub command: *const CommandServices,
+        pub cost: *const CommandCostServices,
+        pub default_bridge_info: extern "C" fn(u8) -> BridgeSpan,
+        pub distant_join: extern "C" fn() -> bool,
+        pub lifecycle: *const crate::station_lifecycle::Services,
+        pub links: *const crate::station_service::Links,
+        pub new_station: extern "C" fn(u32) -> *mut BaseStation,
+        /// `new_station` at a free index, for loading saves.
+        pub new_station_at: extern "C" fn(StationID, TileIndex) -> *mut BaseStation,
+        pub new_waypoint: extern "C" fn(u32) -> *mut BaseStation,
+        /// `new_waypoint` at a free index, for loading saves.
+        pub new_waypoint_at: extern "C" fn(StationID, TileIndex) -> *mut BaseStation,
+        pub orders_dirty: extern "C" fn(),
+        pub rail: *const RailCommandServices,
+        pub shared: *const Services,
+        pub spread: extern "C" fn() -> u8,
+        pub station: *const World,
+        pub station_list_classes_invalidate: extern "C" fn(),
+        pub stop_on_competitor_road: extern "C" fn() -> bool,
+        pub stop_on_town_road: extern "C" fn() -> bool,
+        pub town_view_dirty: extern "C" fn(*const crate::town::Town),
+        pub train: *const crate::train::Leaves,
+        pub vehicle: *const crate::vehicle::VehicleServices,
+        pub virtual_coord: extern "C" fn(*mut BaseStation),
+    }
 }
 // Call-local helper contexts contain the original inputs and live native result
 // slots. Mutable terrain/station scratch is reborrowed for one helper invocation;
@@ -2253,10 +2257,7 @@ impl Ctx<'_> {
                     (self.s.close_station_inspect)(tile.base());
                 }
                 world.set_custom_station_spec_index(tile, specindex.value);
-                world.set_station_tile_random_bits(
-                    tile,
-                    gb((self.shared.random)(self.shared.context), 0, 4) as u8,
-                );
+                world.set_station_tile_random_bits(tile, gb(random_func::random(), 0, 4) as u8);
                 world.set_animation_frame(tile, 0);
                 if !statspec.is_null() {
                     /* Use a fixed axis for GetPlatformInfo as our platforms / numtracks are always the right way around */
@@ -3568,7 +3569,7 @@ impl Ctx<'_> {
                 base_station_base::set_road_stop_random_bits(
                     st,
                     cur_tile,
-                    gb((self.shared.random)(self.shared.context), 0, 8) as u8,
+                    gb(random_func::random(), 0, 8) as u8,
                 );
                 crate::newgrf_roadstop::trigger_road_stop_animation(
                     st,
@@ -4290,7 +4291,7 @@ impl Ctx<'_> {
         let id = base_station_base::index(st);
         // `AirportTileIterator(st)`: the airport area's tiles that belong to it.
         self.airport_get_nearest_town(
-            crate::station_base::station_airport_get_spec(st, unsafe { &*self.s.airport_runtime }),
+            crate::station_base::station_airport_get_spec(st),
             rotation,
             airport.tile,
             airport
@@ -4340,9 +4341,7 @@ impl Ctx<'_> {
             {
                 let (nearest, dist) =
                     self.airport_get_nearest_town_of(&crate::map_func::World::new(self.shared), st);
-                let spec = crate::station_base::station_airport_get_spec(st, unsafe {
-                    &*self.s.airport_runtime
-                });
+                let spec = crate::station_base::station_airport_get_spec(st);
                 let noise = self.get_airport_noise_level_for_distance(spec, dist);
                 let noise_reached = Self::noise_reached(nearest);
                 unsafe {
@@ -4419,10 +4418,7 @@ impl Ctx<'_> {
                 iter.gfx.base(),
                 crate::water_map::WaterClass::Invalid,
             );
-            world.set_station_tile_random_bits(
-                iter.tile,
-                gb((self.shared.random)(self.shared.context), 0, 4) as u8,
-            );
+            world.set_station_tile_random_bits(iter.tile, gb(random_func::random(), 0, 4) as u8);
             self.airport_area_add(st, iter.tile);
             let ats = crate::newgrf_airport::airport_tile_spec_get_translated(iter.gfx);
             // SAFETY: A slot of the static array; a field-sized load.
@@ -4567,14 +4563,15 @@ impl Ctx<'_> {
         if st.is_null() && distant_join {
             st = Station::get_if_valid(self.shared, station_to_join);
         }
-        let name_class =
-            if (self.s.airport_airplanes)(crate::airport::get_airport(airport_type, unsafe {
-                &*self.s.airport_runtime
-            })) {
-                StationNaming::STATIONNAMING_AIRPORT
-            } else {
-                StationNaming::STATIONNAMING_HELIPORT
-            };
+        let name_class = if crate::airport::get_airport(airport_type)
+            .expect("an airport has a state machine")
+            .flags
+            .test(crate::airport::AirportFTAClassFlag::Airplanes)
+        {
+            StationNaming::STATIONNAMING_AIRPORT
+        } else {
+            StationNaming::STATIONNAMING_HELIPORT
+        };
         st = self.build_station_part(ret, st, flags, reuse, airport_area, name_class);
         if ret.failed() {
             return cost.take(ret);
@@ -6154,36 +6151,6 @@ impl Ctx<'_> {
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDStationCommandServices" ["probe"] => CommandServicesTable {
-        shared,
-        station,
-        rail,
-        cost,
-        command,
-        spread,
-        default_bridge_info,
-        links,
-        virtual_coord,
-        catchment_dirty,
-        new_station,
-        lifecycle,
-        distant_join,
-        train,
-        close_station_inspect,
-        orders_dirty,
-        vehicle,
-        stop_on_town_road,
-        stop_on_competitor_road,
-        close_stop_inspect,
-        aircraft,
-        airport_runtime,
-        airport_airplanes,
-        town_view_dirty,
-        station_list_classes_invalidate,
-        new_waypoint,
-        new_station_at,
-        new_waypoint_at,
-    };
     "OpenTTDStationArea" ["probe"] => TileArea {
         tile,
         w,

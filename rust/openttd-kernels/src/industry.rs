@@ -326,6 +326,7 @@ use crate::clear_map::{ClearGround, ClearTile};
 use crate::direction_func::{diag_dir_to_axis, other_axis, reverse_diag_dir};
 use crate::direction_type::DiagDirection;
 use crate::landscape_type::LandscapeType;
+use crate::random_func;
 use crate::town::Town;
 use crate::tree_map::{TreeGround, TreeGrowthStage, get_tree_ground, get_tree_growth};
 /// `Industry::type`.
@@ -357,14 +358,6 @@ fn observe(i: *mut Industry) -> Observation {
             closure_text: StringID::from_base((*spec).closure_text),
         }
     }
-}
-/// `Random()`.
-fn random(s: &Services) -> u32 {
-    s.shared().random()
-}
-/// `RandomRange(limit)`.
-fn random_range(s: &Services, limit: u32) -> u32 {
-    s.shared().random_range(limit)
 }
 /// `i->last_prod_year = year` of the live industry `i`.
 pub(crate) fn set_last_prod_year(i: *mut Industry, year: crate::timer_game_economy::EconomyYear) {
@@ -515,7 +508,7 @@ fn produce_industry_goods(i: *mut Industry, svc: &Services) {
     // play a sound?
     // SAFETY: A live industry under the game-state mutex; one field-sized load.
     if gb(u32::from(unsafe { (*i).counter }), 0, 6) == 0 {
-        let r = random(svc);
+        let r = random_func::random();
         if chance16_i(1, 14, r) {
             let sounds = unsafe { (*indsp).random_sounds.len() } as u16;
             if sounds != 0
@@ -581,7 +574,7 @@ fn produce_industry_goods(i: *mut Industry, svc: &Services) {
             continue;
         }
         let cb_res = if callbacks.test(IndustryCallbackMask::SpecialEffect) {
-            let random = random(svc);
+            let random = random_func::random();
             resolver::get_industry_callback(
                 svc.resolver(),
                 &resolver::IndustriesResolverArgs {
@@ -608,7 +601,7 @@ fn produce_industry_goods(i: *mut Industry, svc: &Services) {
             };
             convert_boolean_callback(file, CallbackID::CBID_INDUSTRY_SPECIAL_EFFECT, cb_res)
         } else if parameter == 0 {
-            crate::random_func::chance16(svc.shared(), 1, 8)
+            random_func::chance16(1, 8)
         } else {
             // SAFETY: A live industry under the game-state mutex; one field-sized load.
             unsafe { i32::from((*i).counter) % INDUSTRY_CUT_TREE_TICKS == 0 }
@@ -865,7 +858,7 @@ fn change_industry_production(i: *mut Industry, svc: &Services, monthly: bool) {
         IndustryCallbackMask::ProductionChange
     });
     if callback_enabled {
-        let random = random(svc);
+        let random = random_func::random();
         let mut reg = [0i32; 1];
         let result = resolver::get_industry_callback(
             svc.resolver(),
@@ -954,17 +947,14 @@ fn change_industry_production(i: *mut Industry, svc: &Services, monthly: bool) {
         let only_decrease = obs.behaviour.test(IndustryBehaviour::DontIncrProd)
             && svc.shared().settings().landscape() == LandscapeType::Temperate;
         if original_economy {
-            if only_decrease || crate::random_func::chance16(svc.shared(), 1, 3) {
+            if only_decrease || random_func::chance16(1, 3) {
                 // SAFETY: A live, in-bounds slot of a live industry, under the game-state mutex.
                 let pct = u32::from(unsafe {
                     (*get_produced(obs.i, 0)).history[usize::from(LAST_MONTH)].pct_transported()
                 });
                 // If more than 60% transported, 66% chance of increase, else 33% chance of
                 // increase
-                if !only_decrease
-                    && (pct > PERCENT_TRANSPORTED_60)
-                        != crate::random_func::chance16(svc.shared(), 1, 3)
-                {
+                if !only_decrease && (pct > PERCENT_TRANSPORTED_60) != random_func::chance16(1, 3) {
                     // Increase production
                     mul = 1;
                 } else {
@@ -985,7 +975,7 @@ fn change_industry_production(i: *mut Industry, svc: &Services, monthly: bool) {
                 if unsafe { !is_valid_cargo_type((*p).cargo) } {
                     continue;
                 }
-                let r = random(svc);
+                let r = random_func::random();
                 let pct =
                     u32::from(unsafe { (*p).history[usize::from(LAST_MONTH)] }.pct_transported());
                 // If over 60% is transported, mult is 1, else mult is -1.
@@ -1006,8 +996,8 @@ fn change_industry_production(i: *mut Industry, svc: &Services, monthly: bool) {
                 // decreases.
                 if chance16_i(1, 22, r >> 16) {
                     new_prod = new_prod.wrapping_add(
-                        mult * (((random_range(svc, 50) + 10) * old_prod as u32) >> 8).max(1)
-                            as i32,
+                        mult * (((random_func::random_range(50) + 10) * old_prod as u32) >> 8)
+                            .max(1) as i32,
                     );
                 }
                 // Prevent production to overflow or Oil Rig passengers to be over-"produced"
@@ -1081,7 +1071,7 @@ fn change_industry_production(i: *mut Industry, svc: &Services, monthly: bool) {
             crate::timer_game_common::economy_year() - (*i).last_prod_year
                 >= PROCESSING_INDUSTRY_ABANDONMENT_YEARS
         }
-        && crate::random_func::chance16(svc.shared(), 1, if original_economy { 2 } else { 180 })
+        && random_func::chance16(1, if original_economy { 2 } else { 180 })
     {
         closeit = true;
     }
@@ -1417,7 +1407,7 @@ fn setup_target_count(s: &Services) {
     // Assign number of industries that should be aimed for, by using the probability as a
     // weight.
     while total_amount > 0 {
-        let mut r = random_range(s, total_prob);
+        let mut r = random_func::random_range(total_prob);
         let mut it = IndustryType::from_base(0);
         while r >= unsafe { (*builddata(b, it)).probability } {
             r -= unsafe { (*builddata(b, it)).probability };
@@ -1455,7 +1445,7 @@ fn place_industry(
         // CreateNewIndustry(RandomTile(), type, creation_type)
         let tile = world
             .dimensions
-            .random_tile_seed(world.size_y(), s.shared().random());
+            .random_tile_seed(world.size_y(), random_func::random());
         // SAFETY: `s` is live for the synchronous creation attempt.
         let ind =
             unsafe { transaction::create_new_industry_with_services(tile, kind, creation_type, s) };
@@ -1519,7 +1509,7 @@ fn try_build_new_industry(s: &Services) {
         let it = if forced_build == IndustryType::NUM_INDUSTRYTYPES {
             // Non-forced, select an industry type to build (weighted random).
             let mut r = if count > 1 {
-                random_range(s, total_prob)
+                random_func::random_range(total_prob)
             } else {
                 0
             };
@@ -1616,9 +1606,9 @@ pub(crate) unsafe fn economy_industries_daily(services: *const Services) {
         perc = (perc + wanted - total()).min(9);
     }
     for _ in 0..change_loop {
-        if crate::random_func::chance16(s.shared(), perc, 100) {
+        if random_func::chance16(perc, 100) {
             try_build_new_industry(s);
-        } else if let Some(i) = random_industry(s) {
+        } else if let Some(i) = random_industry() {
             change_industry_production(i, s, false);
             set_window_dirty(
                 WindowClass::WC_INDUSTRY_VIEW,
@@ -1751,7 +1741,7 @@ fn setup_farm_field_fence(
                 // Add fence as long as neighbouring tile does not already have a fence in the
                 // same position.
                 let mut or = kind;
-                if or == 1 && crate::random_func::chance16(s.shared(), 1, 7) {
+                if or == 1 && random_func::chance16(1, 7) {
                     or = 2;
                 }
                 world.set_fence(tile, side, u32::from(or));
@@ -1785,7 +1775,7 @@ fn plant_farm_field(
         return;
     }
     // determine field size
-    let mut r = (random(svc) & 0x303) + 0x404;
+    let mut r = (random_func::random() & 0x303) + 0x404;
     if landscape() == LandscapeType::Arctic {
         r += 0x404;
     }
@@ -1815,7 +1805,7 @@ fn plant_farm_field(
         return;
     }
     // determine type of field
-    r = random(svc);
+    r = random_func::random();
     let counter = gb(r, 5, 3);
     let field_type = (gb(r, 8, 8) * 9) >> 8;
     // make field
@@ -1828,7 +1818,7 @@ fn plant_farm_field(
     }
     let mut kind = 3;
     if landscape() != LandscapeType::Arctic && landscape() != LandscapeType::Tropic {
-        kind = PLANTFARMFIELD_TYPE[(random(svc) & 0xF) as usize];
+        kind = PLANTFARMFIELD_TYPE[(random_func::random() & 0xF) as usize];
     }
     let (width, height) = (u32::from(ta.w), u32::from(ta.h));
     setup_farm_field_fence(ta.tile, height, kind, DiagDirection::DIAGDIR_NE, map, svc);
@@ -1864,10 +1854,10 @@ fn plant_random_farm_field(
 ) {
     let location = location(i);
     let x = (u32::from(location.w) / 2)
-        .wrapping_add(random(s) % 31)
+        .wrapping_add(random_func::random() % 31)
         .wrapping_sub(16) as i32;
     let y = (u32::from(location.h) / 2)
-        .wrapping_add(random(s) % 31)
+        .wrapping_add(random_func::random() % 31)
         .wrapping_sub(16) as i32;
     let tile = map.coordinates().tile_add_wrap(
         location.tile,
@@ -2138,7 +2128,7 @@ pub(crate) fn industry_production_callback(i: *mut Industry, reason: i32, s: &Se
         &resolver::IndustriesResolverArgs::new(unsafe { location_tile(i) }, i, industry_type(i)),
     );
     if behaviour.test(IndustryBehaviour::ProdCallbackRandom) {
-        object.base.callback_param1 = random(s);
+        object.base.callback_param1 = random_func::random();
     }
     let mut multiplier = 1;
     if behaviour.test(IndustryBehaviour::ProdMultiHandling) {
@@ -2663,10 +2653,10 @@ mod production_policy_tests {
     use super::*;
     use crate::industry_type::{INDUSTRY_NUM_INPUTS, INDUSTRY_NUM_OUTPUTS};
     use crate::newgrf_spritegroup;
+    use crate::random_func::{Randomizer, testing::GAME};
     use std::cell::Cell;
 
     thread_local! {
-        static RNG: Cell<u32> = const { Cell::new(0) };
         /// The station catchment table this thread's test stored: its shared table names
         /// this thread's map statics, so another test thread must not read it.
         static CATCHMENT: Cell<*const crate::station::CatchmentServices> =
@@ -2675,11 +2665,6 @@ mod production_policy_tests {
     /// `Services::station_catchment`: the calling thread's `CATCHMENT`.
     extern "C" fn catchment() -> *const crate::station::CatchmentServices {
         CATCHMENT.get()
-    }
-    extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
-        let value = RNG.get();
-        RNG.set(value + 1);
-        value
     }
     fn services(shared: &crate::services::Services) -> Services {
         Services {
@@ -2714,7 +2699,7 @@ mod production_policy_tests {
         use crate::news_type::{AdviceType, NewsFlag, NewsFlags, NewsReference, NewsStyle};
         let shared = Box::leak(Box::new(crate::services::Services {
             station_catchment: catchment,
-            ..crate::services::fixture(ptr::null_mut(), random)
+            ..crate::services::fixture()
         }));
         CATCHMENT.set(Box::leak(Box::new(crate::station::CatchmentServices {
             shared,
@@ -2769,7 +2754,7 @@ mod production_policy_tests {
         let shared = Box::leak(Box::new(crate::services::Services {
             station_catchment: catchment,
             map: crate::map_func::fixture::statics(),
-            ..crate::services::fixture(ptr::null_mut(), random)
+            ..crate::services::fixture()
         }));
         CATCHMENT.set(Box::leak(Box::new(crate::station::CatchmentServices {
             shared,
@@ -3234,10 +3219,11 @@ mod production_policy_tests {
     /// spec whose behaviour and root group the case sets.
     #[test]
     fn production_callback_matches_complete_original_corpus() {
+        const COUNTER: u32 = 0x1234_5678;
         let shared = crate::services::Services {
             station_catchment: catchment,
             sprite_groups: production_table,
-            ..crate::services::fixture(ptr::null_mut(), random)
+            ..crate::services::fixture()
         };
         let mut services = services(&shared);
         let resolver = resolver::ResolverServices {
@@ -3270,7 +3256,18 @@ mod production_policy_tests {
             let line = section.case(checked).expect("missing Industry policy case");
             let tokens: Vec<_> = line.split_whitespace().collect();
             let expected: Vec<u32> = tokens[..10].iter().map(|v| v.parse().unwrap()).collect();
-            let pairs = parameters(&tokens[10..]);
+            // The probe drew a counter from `COUNTER`: its value `COUNTER + n` is draw `n`.
+            let mut random = Randomizer {
+                state: [COUNTER; 2],
+            };
+            let drawn: [u32; 8] = std::array::from_fn(|_| random.next());
+            let pairs: Vec<_> = parameters(&tokens[10..])
+                .into_iter()
+                .map(|(random, count)| {
+                    let index = random.wrapping_sub(COUNTER) as usize;
+                    (drawn.get(index).copied().unwrap_or(random), count)
+                })
+                .collect();
             assert_eq!(pairs.len(), expected[9] as usize);
             let cargo = if amount == i32::MAX {
                 254
@@ -3287,7 +3284,7 @@ mod production_policy_tests {
             ));
             CASE.set(Some(corpus_case(pairs, version, limit, amount, cargo)));
             let mut industry = corpus_industry(cargo, level);
-            RNG.set(0x1234_5678);
+            GAME.seed(COUNTER);
             industry_production_callback(&raw mut industry, reason, &services);
             let warning = corpus_warning(version, name, industry.location.tile.base());
             let (errors, dirty) = corpus_effects(Some(&warning));
@@ -3298,7 +3295,7 @@ mod production_policy_tests {
                 "case {checked}: truncated callbacks"
             );
             let actual = [
-                RNG.get(),
+                COUNTER + GAME.taken(),
                 errors,
                 dirty,
                 u32::from(industry.accepted[0].waiting),

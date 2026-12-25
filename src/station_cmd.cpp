@@ -81,6 +81,7 @@
 #include "rust/settings_services.h"
 #include "rust/station_command_ffi.h"
 #include "rust/station_command_table.h"
+#include "rust/station_catchment_table.h"
 #include "rust/station_service_table.h"
 #include "rust/tile_owner_services.h"
 #include "rust/command_services.h"

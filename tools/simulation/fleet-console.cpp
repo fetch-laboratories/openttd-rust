@@ -20,7 +20,6 @@
 #include "core/random_func.hpp"
 #include "train.h"
 #include "station_base.h"
-#include "newgrf_airport.h"
 #include "engine_func.h"
 #include "group_cmd.h"
 #include "settings_type.h"
@@ -95,29 +94,28 @@ static void ResolverAircraft(Aircraft *v)
 	const Station *st = GetTargetAirportIfValid(v);
 	if (st == nullptr) FixtureAbort(__LINE__);
 #endif
-	const AirportFTAClass *airport = FIXTURE_AIRPORT_SPEC(st)->fsm;
+	const uint8_t positions = std::to_array<uint8_t>({22, 30, 9, 28, 53, 38, 18, 77, 33, 9}).at(FIXTURE_FIELD(st, airport).type); // The positions of each original airport's state machine, which the candidate keeps in Rust.
 #ifdef WITH_RUST
 	Backup<uint8_t> state(v->Record().aircraft->state), pos(v->Record().aircraft->pos);
 #else
+	if (st->airport.GetFTA()->nofelements != positions) FixtureAbort(__LINE__);
 	Backup<uint8_t> state(v->state), pos(v->pos);
 #endif
 	Backup<Order> order(FIXTURE_GET(v, CurrentOrder, current_order));
 	VehicleResolverObject ro(FIXTURE_GET(v, EngineType, engine_type), v, VehicleResolverObject::WO_NONE);
 	uint64_t digest = 0;
-	uint count = 0;
 	for (bool loading : {false, true}) {
 		if (loading) FIXTURE_GET(v, CurrentOrder, current_order).MakeLoading(false); else FIXTURE_GET(v, CurrentOrder, current_order).MakeGoToDepot(DepotID(0), OrderDepotTypeFlags{});
-		for (uint p = 0; p < airport->nofelements; ++p) for (uint s = 0; s < 256; ++s) {
+		for (uint p = 0; p < positions; ++p) for (uint s = 0; s < 256; ++s) {
 			state.Change(s); pos.Change(p);
 			bool available = true;
 			digest = digest * 31337 + ro.self_scope.GetVariable(0xE2, 0, available);
 			digest = digest * 31337 + ro.self_scope.GetVariable(0xE6, 0, available);
 			if (!available) FixtureAbort(__LINE__);
-			++count;
 		}
 	}
 	order.Restore(); pos.Restore(); state.Restore();
-	fmt::print(stderr, "FLEET resolver-aircraft {} {}\n", count, digest);
+	fmt::print(stderr, "FLEET resolver-aircraft {} {}\n", 2 * 256 * positions, digest);
 }
 
 /* The relative scopes of every selector at the bounds of the register that counts, which the native object keeps. */

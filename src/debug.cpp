@@ -9,15 +9,10 @@
 
 #include "stdafx.h"
 #include "debug.h"
-#include "fileio_func.h"
 #include "rust/console_ffi.h"
 #include "rust/debug_ffi.h"
 
 #include "safeguards.h"
-
-#ifdef RANDOM_DEBUG
-int _debug_random_level;
-#endif
 
 /**
  * Dump the available debug facility names in the help text.
@@ -38,16 +33,6 @@ void DumpDebugFacilityNames(std::back_insert_iterator<std::string> &output_itera
  */
 void DebugPrint(std::string_view category, int level, std::string &&message)
 {
-#ifdef RANDOM_DEBUG
-	if (category == "random") {
-		static auto f = FioFOpenFile("random-out.log", "wb", AUTOSAVE_DIR);
-		if (!f.has_value()) return;
-
-		fmt::print(*f, "{}\n", message);
-		fflush(*f);
-		return;
-	}
-#endif
 	openttd_rust_debug_print(ConsoleSpan(category), level, ConsoleSpan(message));
 }
 

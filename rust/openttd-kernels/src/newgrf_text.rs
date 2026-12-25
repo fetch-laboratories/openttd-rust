@@ -722,11 +722,8 @@ mod tests {
 
     static ASSERTIONS: AtomicUsize = AtomicUsize::new(0);
 
-    extern "C" fn unused_random(_: *mut std::ffi::c_void) -> u32 {
-        std::process::abort()
-    }
     fn shared() -> crate::services::Services {
-        crate::services::fixture(std::ptr::null_mut(), unused_random)
+        crate::services::fixture()
     }
     /// `MakeStringID(TEXT_TAB_NEWGRF_START, index)`.
     fn newgrf_string_id(index: u32) -> StringID {

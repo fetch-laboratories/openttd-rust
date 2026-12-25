@@ -42,6 +42,7 @@
 #include "../core/string_builder.hpp"
 #include "../rust/network_tcp_ffi.h"
 #include "../rust/network_dispatch_ffi.h"
+#include "../rust/network_frame_table.h"
 #include "../rust/session_native.hpp"
 #include "../rust/string_services.h"
 #include "../rust/settings_services.h"
@@ -920,25 +921,23 @@ const OpenTTDNetworkFrameServices &GetRustNetworkFrameServices() noexcept
 		.command = &GetRustNetworkCommandServices(),
 		.connection = &GetRustNetworkConnectionServices(),
 		.dispatch = &GetRustNetworkDispatchServices(),
-		.interactive_random_range = [](uint32_t limit) noexcept { return InteractiveRandomRange(limit); },
 		.lifecycle = &GetRustNetworkLifecycleServices(),
 		/* Execute script for, e.g. MOTD */
 		.packet = &Packet::Services(),
 		.query_close = [](void *game, uint8_t result) noexcept -> uint8_t { return static_cast<NetworkGameSocketHandler *>(game)->CloseConnection(static_cast<NetworkRecvStatus>(result)); },
-		.random = _random.state,
 		.replay_commands = []() noexcept { NetworkReplayCommands(); },
 		.server_accept = [](OpenTTDSessionFrame *f, uint32_t client_id) noexcept {
 			return SessionException(f, [&] { auto &accepted = *f->socket_accept; NetworkClientSocket::AcceptConnection(accepted.first, accepted.second, client_id); f->socket_accept.reset(); });
 		},
 		.server_accept_next = [](OpenTTDSessionFrame *f) noexcept {
 			bool ready = false;
-			if (!SessionException(f, [&] { auto &accepted = f->socket_accept.emplace(); accepted.first = NetworkClientSocket::AcceptReady(f->socket_poll->first, f->socket_listener, accepted.second); ready = accepted.first != INVALID_SOCKET; })) return OpenTTDNetworkPoll::Exception;
-			return ready ? OpenTTDNetworkPoll::Ready : OpenTTDNetworkPoll::Error;
+			if (!SessionException(f, [&] { auto &accepted = f->socket_accept.emplace(); accepted.first = NetworkClientSocket::AcceptReady(f->socket_poll->first, f->socket_listener, accepted.second); ready = accepted.first != INVALID_SOCKET; })) return to_underlying(OpenTTDNetworkPoll::Exception);
+			return to_underlying(ready ? OpenTTDNetworkPoll::Ready : OpenTTDNetworkPoll::Error);
 		},
 		.server_poll = [](OpenTTDSessionFrame *f) noexcept {
 			bool ready = false;
-			if (!SessionException(f, [&] { auto &sets = f->socket_poll.emplace(); f->socket_listener = 0; ready = NetworkClientSocket::SelectReceive(sets.first, sets.second); })) return OpenTTDNetworkPoll::Exception;
-			return ready ? OpenTTDNetworkPoll::Ready : OpenTTDNetworkPoll::Error;
+			if (!SessionException(f, [&] { auto &sets = f->socket_poll.emplace(); f->socket_listener = 0; ready = NetworkClientSocket::SelectReceive(sets.first, sets.second); })) return to_underlying(OpenTTDNetworkPoll::Exception);
+			return to_underlying(ready ? OpenTTDNetworkPoll::Ready : OpenTTDNetworkPoll::Error);
 		},
 		.server_poll_client = [](OpenTTDSessionFrame *f, OpenTTDNetworkGameSocket *game) noexcept {
 			auto *socket = static_cast<NetworkGameSocketHandler *>(game->game);

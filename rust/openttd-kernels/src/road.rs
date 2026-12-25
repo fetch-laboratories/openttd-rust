@@ -59,6 +59,7 @@ use crate::order_type::{
     OrderNonStopFlag, OrderNonStopFlags, OrderType,
 };
 use crate::pathfinder_type::FindDepotData;
+use crate::random_func;
 use crate::raw_field::{read_field, record_accessors, write_field};
 use crate::road_type::{RoadBits, RoadTramType, RoadType, RoadTypeLabel, RoadTypes};
 use crate::roadveh::{
@@ -1453,7 +1454,7 @@ impl<'a> Game<'a> {
 
         let mut part = Some(v);
         while let Some(v) = part {
-            let r = self.ss.random();
+            let r = random_func::random();
 
             v.set_direction(change_dir(v.direction(), DELTA[(r & 3) as usize]));
             (self.gs.physics.viewport)(v, true, true);
@@ -2009,9 +2010,9 @@ impl<'a> Game<'a> {
 
     /// `PickRandomBit`.
     #[inline]
-    fn pick_random_bit(&self, mut bits: u32) -> u32 {
+    fn pick_random_bit(mut bits: u32) -> u32 {
         let mut i = 0;
-        let mut num = self.ss.random_range(bits.count_ones());
+        let mut num = random_func::random_range(bits.count_ones());
 
         while (bits & 1) == 0 || {
             num = num.wrapping_sub(1);
@@ -2126,7 +2127,7 @@ impl<'a> Game<'a> {
             if desttile == TileIndex::from_base(0) {
                 /* We've got no destination, pick a random track */
                 break 'found_best_track Trackdir::from_underlying(
-                    self.pick_random_bit(u32::from(trackdirs.to_underlying())) as u8,
+                    Self::pick_random_bit(u32::from(trackdirs.to_underlying())) as u8,
                 );
             }
 
@@ -3252,7 +3253,7 @@ impl<'a> Game<'a> {
                 .current_order()
                 .get_non_stop_type()
                 .test(OrderNonStopFlag::NoIntermediate)
-            && !crate::random_func::chance16(self.ss, 1, 20)
+            && !random_func::chance16(1, 20)
         {
             return;
         }

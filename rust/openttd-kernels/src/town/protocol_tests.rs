@@ -13,6 +13,7 @@
 
 use super::record::fixture::TestTowns;
 use super::*;
+use crate::random_func::testing::GAME;
 use crate::road_type::RoadTypes;
 use crate::services::{CommandCost, CommandCostStorage};
 use crate::test_kit::leak;
@@ -28,7 +29,6 @@ use std::ptr;
 #[derive(Default)]
 struct World {
     population: u32,
-    draws: u32,
     company: u32,
     square_clears: u32,
     /// The tiles marked dirty.
@@ -209,10 +209,8 @@ extern "C" fn no_bridge(_: u32, _: u32, _: u32, _: u32, _: u32) -> bool {
 extern "C" fn no_tunnel(_: u32, _: u32, _: u32) -> bool {
     false
 }
-extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
-    with(|w| w.draws += 1);
-    0xABCD_EF01
-}
+/// Every draw a check depends on.
+const DRAW: u32 = 0xABCD_EF01;
 /// The fixture's road command: count it; a test succeeds and an execution fails.
 fn build_road(
     _: *const crate::road_cmd::CommandContext,
@@ -440,7 +438,7 @@ fn fixture_services() -> *mut Services {
     extern "C" fn owner_none() -> u8 {
         crate::company_type::Owner::OWNER_NONE.base()
     }
-    let mut services = crate::services::fixture(ptr::null_mut(), random);
+    let mut services = crate::services::fixture();
     services.current_company = owner_none;
     // Town roads and level crossings are disabled; growth uses the normal rate.
     services.settings = leak(crate::settings_type::SettingAddresses {
@@ -643,7 +641,8 @@ fn a_panic_after_install_callbacks_restores_the_registries() {
     reason = "restores simulation radii on the fixture's live owner pointer"
 )]
 fn check_expansions(owner: *mut Town, expand: impl Fn(u8)) {
-    let counts = || with(|w| (w.roads, w.draws, w.company));
+    let counts = || with(|w| (w.roads, GAME.taken(), w.company));
+    GAME.set(DRAW, DRAW);
 
     // town_protocol.hpp:301: buildings only.
     expand(1);
@@ -661,8 +660,8 @@ fn check_expansions(owner: *mut Town, expand: impl Fn(u8)) {
     });
     expand(2);
     assert_eq!(
-        with(|w| (w.clears, w.company, w.draws)),
-        (25 * 13, 7, 1),
+        with(|w| (w.clears, w.company, GAME.taken())),
+        (25 * 13, 7, 0),
         "failing clears: clears, company, draws"
     );
     with(|w| w.clear_fails = false);
@@ -682,21 +681,18 @@ fn check_random_expansion(owner: *mut Town, expand: impl FnOnce()) {
         (*owner).cache.num_houses = 40;
         saved
     };
-    let draws = with(|w| {
+    with(|w| {
         w.clears = 0;
         w.clear_fails = true;
-        std::mem::take(&mut w.draws)
     });
+    GAME.set(DRAW, DRAW);
     expand();
     assert_eq!(
-        with(|w| (w.draws, w.clears, w.seen, w.company)),
+        with(|w| (GAME.taken(), w.clears, w.seen, w.company)),
         (1, (2 + 3) * 10 * 13, (45, [81, 0, 25, 0, 9]), 7),
         "random amount: draws, clears, houses and radii meanwhile, company"
     );
-    with(|w| {
-        w.clear_fails = false;
-        w.draws = draws;
-    });
+    with(|w| w.clear_fails = false);
     // SAFETY: As above.
     unsafe {
         let cache = &raw mut (*owner).cache;
@@ -727,6 +723,7 @@ fn check_rebuilds(owner: *mut Town, leaves: &Leaves, services: *const Services) 
             (*owner).cache.num_houses += 1;
             (*owner).flags.set(TownFlag::IsGrowing);
         }
+        GAME.set(DRAW, DRAW);
         // SAFETY: Live fixture tables and owner.
         unsafe { house::tile_loop(leaves, services, TileIndex::from_base(2080)) };
     };
@@ -736,8 +733,8 @@ fn check_rebuilds(owner: *mut Town, leaves: &Leaves, services: *const Services) 
     unsafe { (&mut (*owner).cache.building_counts.id_count)[0] = u16::MAX };
     rebuild();
     assert_eq!(
-        with(|w| (w.writes.len(), w.draws, w.company)),
-        (0, 2, 7),
+        with(|w| (w.writes.len(), GAME.taken(), w.company)),
+        (0, 1, 7),
         "full house id: writes, draws, company"
     );
     assert_eq!(
@@ -754,8 +751,8 @@ fn check_rebuilds(owner: *mut Town, leaves: &Leaves, services: *const Services) 
     sync_specs();
     rebuild();
     assert_eq!(
-        with(|w| (w.writes.len(), w.draws)),
-        (0, 3),
+        with(|w| (w.writes.len(), GAME.taken())),
+        (0, 1),
         "full class: writes, draws"
     );
     // SAFETY: As above.
@@ -912,12 +909,12 @@ fn check_skipped_lift(leaves: &Leaves, services: *mut Services) {
     let lift = || with_map(|map| (map.types.m6(tile), map.types.m7(tile)));
     let animate = |tick: extern "C" fn() -> u64| {
         with(|w| w.dirty = 0);
-        let draws = with(|w| w.draws);
+        GAME.set(DRAW, DRAW);
         // SAFETY: The test's own services; no table reads them during this write.
         unsafe { (*services).tick_counter = tick };
         // SAFETY: Live fixture tables and owner.
         unsafe { house::animate(leaves, services, tile) };
-        with(|w| (w.draws - draws, w.dirty))
+        (GAME.taken(), with(|w| w.dirty))
     };
     let at_rest = lift();
     assert_eq!(animate(second_tick), (0, 0), "skipped lift: draws, dirty");
@@ -1147,6 +1144,7 @@ fn the_house_tile_loop_reseeds_and_destroys_as_the_original() {
             m.set_house_random_bits(tile, bits);
             m.set_house_random_triggers(tile, crate::house_type::HouseRandomTriggers::from_base(0));
         });
+        GAME.set(DRAW, DRAW);
         // SAFETY: Live fixture tables and owner.
         unsafe { house::tile_loop(leaves, services, tile) };
         with_map(|m| {

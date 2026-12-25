@@ -36,7 +36,7 @@
 #include "rust/orders_ffi.h"
 #include "rust/industry_ffi.h"
 #include "rust/settings_services.h"
-#include "rust/airport_resolver_ffi.h"
+#include "rust/station_catchment_table.h"
 #include "rust/object_resolver_ffi.h"
 #include "rust/town_ffi.h"
 #include "rust/vehicle_visits_ffi.h"
@@ -123,14 +123,13 @@ CommandCost StationRect::BeforeAddRect(TileIndex tile, int w, int h, StationRect
 const OpenTTDStationCatchmentServices &GetRustStationCatchmentServices() noexcept
 {
 	static const OpenTTDStationCatchmentServices services = {
-		.shared = &GetRustSharedServices(),
-		.airport = &GetAirportResolverServices(),
 		.industry_tile = &GetIndustryTileServices(),
 		.object = &GetRustObjectServices(),
-		.town = &GetRustTownServices(),
-		.station = &GetRustStationServices(),
-		.visits = &GetRustVehicleVisits(),
+		.shared = &GetRustSharedServices(),
 		.spread = RustStationSpread,
+		.station = &GetRustStationServices(),
+		.town = &GetRustTownServices(),
+		.visits = &GetRustVehicleVisits(),
 	};
 	return services;
 }

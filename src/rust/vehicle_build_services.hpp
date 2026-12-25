@@ -7,20 +7,22 @@ static const OpenTTDVehicleConstructServices &GetVehicleConstructServices() noex
 	};
 	return services;
 }
-static void VehicleBuildPresentation(OpenTTDVehicle *record, VehicleType type) noexcept
+static void VehicleBuildPresentation(OpenTTDVehicle *record, uint8_t type) noexcept
 {
 	Vehicle *v = VehicleOf(record);
 	RustVehicleInvalidateDepot(v);
-	InvalidateWindowClassesData(GetWindowClassForVehicleType(type), 0);
+	InvalidateWindowClassesData(GetWindowClassForVehicleType(VehicleType(type)), 0);
 	SetWindowDirty(WC_COMPANY, OpenTTDCurrentCompany());
 	if (RustIsLocalCompany()) InvalidateAutoreplaceWindow(v->GetEngineType(), v->GetGroupID());
 }
 const OpenTTDVehicleBuildServices &GetRustVehicleBuildServices() noexcept
 {
 	static const OpenTTDVehicleBuildServices services{
-		.refit = &GetRustVehicleRefitServices(), .mass = &GetVehicleMassServices(), .random = &GetRustRandomServices(),
-		.construct = &GetVehicleConstructServices(), .rail = &GetRustRailConstructionServices(),
+		.construct = &GetVehicleConstructServices(),
+		.mass = &GetVehicleMassServices(),
 		.presentation = VehicleBuildPresentation,
+		.rail = &GetRustRailConstructionServices(),
+		.refit = &GetRustVehicleRefitServices(),
 	};
 	return services;
 }

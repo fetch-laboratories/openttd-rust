@@ -12,6 +12,7 @@
 
 use super::*;
 use crate::oracle;
+use crate::random_func::testing::GAME;
 use crate::test_tables::{SHARED, TOWN_LEAVES};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -58,7 +59,6 @@ struct World {
     allow_crossings: bool,
     trace: Vec<[u32; 7]>,
     effects: u32,
-    draws: u32,
 }
 
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
@@ -95,10 +95,6 @@ extern "C" fn build_tunnel(tile: u32, road_type: u32, execute: u32) -> bool {
         }
         w.failure != Some(if execute != 0 { 2 } else { 1 })
     })
-}
-extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
-    with(|w| w.draws += 1);
-    0
 }
 fn build_road(
     _: *const crate::road_cmd::CommandContext,
@@ -313,7 +309,6 @@ fn run(world: World) -> String {
         allow_town_level_crossings: Box::leak(Box::new(with(|w| w.allow_crossings))),
         ..crate::settings_type::SettingAddresses::NULL
     }));
-    services.random = random;
     // The heights give the slopes the case asks for.
     let map = crate::map_func::World::new(&services);
     for (distance, slope) in with(|w| [(0, w.entrance), (2, w.mountain)]) {
@@ -328,6 +323,7 @@ fn run(world: World) -> String {
     let mut engine = engine(&raw const leaves, &raw const services);
     engine.build_road = build_road;
     let t = TownID::from_base(TOWN as u16);
+    GAME.set(0, 0);
     let result = engine
         .bind(OWNER.with(RefCell::as_ptr))
         .grow_town_with_tunnel(
@@ -336,7 +332,7 @@ fn run(world: World) -> String {
             DiagDirection::from_underlying(direction as u8),
         );
     let world = WORLD.with(|slot| slot.borrow_mut().take().expect("fixture world"));
-    let mut text = format!("{} {} {}", u8::from(result), world.effects, world.draws);
+    let mut text = format!("{} {} {}", u8::from(result), world.effects, GAME.taken());
     for entry in &world.trace {
         text += " |";
         for value in entry {
@@ -359,7 +355,6 @@ fn fixture(direction: u32, length: u32, mountain: bool) -> World {
         allow_crossings: true,
         trace: Vec::new(),
         effects: 0,
-        draws: 0,
     };
     tile(&mut w, -1).roads = 1 << (3 - direction);
     if !mountain {

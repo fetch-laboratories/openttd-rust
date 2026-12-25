@@ -47,7 +47,6 @@ thread_local! {
     static COMPANIES: Cell<*mut crate::test_kit::TestCompanies> = const { Cell::new(std::ptr::null_mut()) };
     static TRACE: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     static CURRENT: Cell<u8> = const { Cell::new(0) };
-    static DRAWS: Cell<u32> = const { Cell::new(0) };
     /// The vehicle whose colour map the fixture's pool walk resets.
     static COLOURED: Cell<Option<crate::vehicle::VehicleRef>> = const { Cell::new(None) };
     static VEHICLES: RefCell<Vec<VehicleRef>> = const { RefCell::new(Vec::new()) };
@@ -104,11 +103,6 @@ extern "C" fn current_company() -> u8 {
 }
 extern "C" fn utf8_length(_: *const u8, size: usize) -> usize {
     size
-}
-extern "C" fn draw(_: *mut std::ffi::c_void) -> u32 {
-    let draw = DRAWS.get();
-    DRAWS.set(draw + 1);
-    draw
 }
 /// The fixture's `CommandCost`: success and the error message.
 #[derive(Clone, Copy)]
@@ -221,12 +215,10 @@ fn services(companies: Vec<Record>, current: u8) -> &'static Services {
     COMPANIES.set(pool);
     TRACE.with(|t| t.borrow_mut().clear());
     CURRENT.set(current);
-    DRAWS.set(0);
     let mut shared = SHARED;
     shared.current_company = current_company;
     shared.screen_dirty = screen_dirty;
     shared.utf8_length = utf8_length;
-    shared.random = draw;
     shared.vehicle_next = vehicle_next;
     shared.map = crate::map_func::fixture::statics();
     shared.station_commands = station_commands;

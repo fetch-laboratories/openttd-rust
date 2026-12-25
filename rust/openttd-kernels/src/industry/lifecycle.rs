@@ -22,6 +22,7 @@ use crate::newgrf_animation_base::AnimationBase;
 use crate::newgrf_callbacks::CallbackID;
 use crate::newgrf_debug::delete_newgrf_inspect_window;
 use crate::newgrf_spritegroup::{ResolverObjectMethods, VarSpriteGroupScope};
+use crate::random_func;
 use crate::services_assert::native_assert;
 use crate::tile_type::{TileIndex, TileType};
 use crate::window_func::close_window_by_id;
@@ -190,7 +191,7 @@ unsafe fn do_trigger_industry_tile_randomisation(
     map.set_industry_random_triggers(tile, waiting_random_triggers);
 
     // Rerandomise tile bits
-    let new_random_bits = s.shared().random() as u8;
+    let new_random_bits = random_func::random() as u8;
     let mut random_bits = map.get_industry_random_bits(tile);
     let own = object.reseed(VarSpriteGroupScope::VSG_SCOPE_SELF);
     random_bits &= !(own as u8);
@@ -205,11 +206,11 @@ unsafe fn do_trigger_industry_tile_randomisation(
     clippy::cast_possible_truncation,
     reason = "DoReseedIndustry keeps the original's implicit C++ integer conversions"
 )]
-unsafe fn do_reseed_industry(ind: *mut Industry, reseed: u32, s: &Services) {
+unsafe fn do_reseed_industry(ind: *mut Industry, reseed: u32) {
     if reseed == 0 || ind.is_null() {
         return;
     }
-    let random_bits = s.shared().random() as u16;
+    let random_bits = random_func::random() as u16;
     // SAFETY: A live industry under the game-state mutex; no reference spans a call.
     unsafe {
         let field = ptr::addr_of_mut!((*ind).random);
@@ -233,7 +234,7 @@ pub(crate) unsafe fn trigger_industry_tile_randomisation(
     let reseed_industry = unsafe { do_trigger_industry_tile_randomisation(tile, trigger, i, s) };
     // SAFETY: The caller's contract: live tables and a live industry, to which no reference is
     // held.
-    unsafe { do_reseed_industry(i, reseed_industry, s) };
+    unsafe { do_reseed_industry(i, reseed_industry) };
 }
 /// Original `TriggerIndustryRandomisation`: trigger a random trigger for all industry tiles.
 ///
@@ -256,7 +257,7 @@ pub(crate) unsafe fn trigger_industry_randomisation(
     });
     // SAFETY: The caller's contract: live tables and a live industry, to which no reference is
     // held.
-    unsafe { do_reseed_industry(i, reseed_industry, s) };
+    unsafe { do_reseed_industry(i, reseed_industry) };
 }
 /// Original `DoTriggerIndustryTileAnimation`.
 unsafe fn do_trigger_industry_tile_animation(
@@ -294,7 +295,7 @@ pub(crate) unsafe fn trigger_industry_tile_animation(
     extra: u32,
     s: &Services,
 ) -> bool {
-    let random = s.shared().random();
+    let random = random_func::random();
     unsafe { do_trigger_industry_tile_animation(tile, iat, random, extra, s) }
 }
 /// Original `TriggerIndustryAnimation`.
@@ -309,14 +310,14 @@ pub(crate) unsafe fn trigger_industry_animation(
 ) -> bool {
     let id = super::industry_index(i);
     let mut ret = true;
-    let mut random = s.shared().random();
+    let mut random = random_func::random();
     // SAFETY: The caller's contract: live tables and a live industry, to which no reference is
     // held.
     tiles(super::location(i), size_x, |tile| unsafe {
         if super::tile_belongs_to_industry(&crate::map_func::World::new(s.shared()), tile, id) {
             if do_trigger_industry_tile_animation(tile, iat, random, 0, s) {
                 // SB does not mask its input, so the draw can set high bits too.
-                crate::bitmath_func::sb(&mut random, 0, 16, s.shared().random());
+                crate::bitmath_func::sb(&mut random, 0, 16, random_func::random());
             } else {
                 ret = false;
             }

@@ -23,16 +23,7 @@ struct OpenTTDCommandCost;
 /** The tables and the unported GUI callees the engine bodies use. Every callback is
  * noexcept; script events only enqueue, no VM executes. No owner borrow survives any
  * callback. */
-struct OpenTTDEngineServices {
-	void (*add_remove_engine_from_autoreplace_and_build_windows)(VehicleType) noexcept OPENTTD_SERVICE_DEFAULT(add_remove_engine_from_autoreplace_and_build_windows);
-	const OpenTTDEngineCapabilitiesServices *capabilities;
-	const OpenTTDCompanyServices *company;
-	uint32_t (*get_engine_category_name)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(get_engine_category_name);
-	const OpenTTDRandomServices *rng;
-	const OpenTTDSharedServices *shared;
-	void (*show_engine_preview_window)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(show_engine_preview_window);
-	const OpenTTDTypeAvailabilityServices *types;
-};
+#include "abi-table-engine.h"
 const OpenTTDEngineServices &EngineServices() noexcept;
 extern "C" {
 uint8_t openttd_rust_engine_enabled_abi(const OpenTTDEngineServices *, const OpenTTDEngine *);

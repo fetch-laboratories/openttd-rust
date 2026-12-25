@@ -21,15 +21,7 @@ struct OpenTTDPacketState;
 struct OpenTTDAuthHandler;
 struct OpenTTDAuthStream;
 
-struct OpenTTDAuthHandlerServices {
-	uint8_t (*allowed)(const NetworkAuthenticationAuthorizedKeyHandler *, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(allowed);
-	void (*ask_password)(RustAuthenticationClientHandler *) noexcept OPENTTD_SERVICE_DEFAULT(ask_password);
-	uint8_t (*authorized_available)(const NetworkAuthenticationAuthorizedKeyHandler *) noexcept OPENTTD_SERVICE_DEFAULT(authorized_available);
-	const uint8_t *(*client_password)(const RustAuthenticationClientHandler *, size_t *) noexcept OPENTTD_SERVICE_DEFAULT(client_password);
-	const OpenTTDPacketServices *packet;
-	void (*random_bytes)(uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(random_bytes);
-	const uint8_t *(*server_password)(const NetworkAuthenticationPasswordProvider *, size_t *) noexcept OPENTTD_SERVICE_DEFAULT(server_password);
-};
+struct OpenTTDAuthHandlerServices;
 const OpenTTDAuthHandlerServices &GetAuthHandlerServices();
 
 /* Calls are serialized. Services, native providers and password callback objects

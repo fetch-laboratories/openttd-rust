@@ -819,10 +819,7 @@ mod generator_tests {
     ];
 
     fn generate(lang: usize, seed: u32) -> String {
-        extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
-            0
-        }
-        let shared = crate::services::fixture(std::ptr::null_mut(), random);
+        let shared = crate::services::fixture();
         let mut output = String::new();
         GENERATORS[lang](&mut output, seed, &shared);
         output
