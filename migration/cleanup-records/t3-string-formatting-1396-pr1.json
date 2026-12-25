@@ -35,7 +35,7 @@
     "kind": "growth",
     "reason": "C++ reads the language list, the current language, its text direction, the loaded pack and the currencies in place by five data symbols, and keeps thin functions that call Rust: `strings.cpp` (languages), `currency.cpp`, `string.cpp` (natural order, character filter, text cursor) and the `StringFilter` of the windows. One entry is the yearly timer's callback and one binds the operating system's comparison and search. Fifteen service entries go.",
     "retirement_condition": "With the C++ callers of each function.",
-    "retiring_owner": "phase 5 (windows, text boxes and the platform layer: `#1448`); `#1400` (the timer's registration); `#1321` (`openttd_rust_reset_currencies`)"
+    "retiring_owner": "phase 5 (windows, text boxes and the platform layer: `#1448`); `#1396` PR 2 and `#1402` (`_langpack`); `#1400` (the timer's registration); `#1321` (`openttd_rust_reset_currencies`)"
   },
   {
     "added": {
@@ -47,7 +47,7 @@
     "counter": "generated_records",
     "existing_alternatives": "Handwritten C++ declarations beside the Rust ones.",
     "kind": "growth",
-    "reason": "The one declaration of each record that both languages use in place: `CurrencySpec`, `LanguageMetadata`, `LoadedLanguagePack` and the string filter with its words, which replace handwritten C++ declarations, and the table of the two operating-system functions.",
+    "reason": "The one declaration of each record that both languages use in place: `CurrencySpec`, `LanguageMetadata`, `LoadedLanguagePack` and the string filter with its words, which replace handwritten C++ declarations, and the table of the two operating-system functions: comparison (`OTTDStringCompare`, `MacOSStringCompare`) and search (`Win32StringContains`, `MacOSStringContains`).",
     "retirement_condition": "When no C++ reads the record.",
     "retiring_owner": "`#1396` PR 2 (the pack's strings and separators); phase 5 (`#1448`: the rest)"
   },

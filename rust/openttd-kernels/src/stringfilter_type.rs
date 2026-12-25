@@ -190,3 +190,20 @@ pub unsafe extern "C" fn openttd_rust_string_filter_add_line(
     // SAFETY: This function's contract.
     filter.add_line(unsafe { str.bytes() });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::StringFilter;
+
+    /// The C++ constructor gives Rust a list of words with a null pointer. Windows reset and use
+    /// such a filter before anyone enters a term, and it then matches every item.
+    #[test]
+    #[expect(unsafe_code, reason = "the record as C++ zero-initializes it")]
+    fn a_filter_without_a_term_matches_every_item() {
+        // SAFETY: Null pointers, zeros and `false` are what the C++ constructor stores.
+        let mut filter: StringFilter = unsafe { std::mem::zeroed() };
+        filter.reset_state();
+        filter.add_line(b"any line");
+        assert_eq!(filter.word_matches as usize, filter.word_index.len());
+    }
+}

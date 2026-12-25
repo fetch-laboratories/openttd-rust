@@ -305,7 +305,7 @@ fn read_language_pack(lang: &'static LanguageMetadata) -> bool {
 /// default values, after this one we passed ourselves and if none exist return the value for
 /// `$LANG`. `param` is the environment variable to check conditionally if default ones are not
 /// set, or `None` if you don't want additional checks. `None` if not determinable.
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 fn get_current_locale(param: Option<&str>) -> Option<Vec<u8>> {
     use crate::string_func::get_env;
     get_env("LANGUAGE")
@@ -483,7 +483,7 @@ pub unsafe extern "C" fn openttd_rust_choose_language(
 ///
 /// # Safety
 /// `param` is null or a live terminated string.
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export over the caller's terminated string")]
 pub unsafe extern "C" fn openttd_rust_get_current_locale(

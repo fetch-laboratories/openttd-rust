@@ -280,9 +280,9 @@ pub(crate) struct CurrencySpecRef(*mut CurrencySpec);
 /// `_currency_specs[index]`, for an index below `CURRENCY_END`.
 #[expect(unsafe_code, reason = "the address of the static's element")]
 pub(crate) fn currency_spec(index: usize) -> CurrencySpecRef {
-    // SAFETY: The static is live, and the borrow ends with the taking of the address; an index
-    // past the end stops the program.
-    CurrencySpecRef(unsafe { &raw mut (&mut *CURRENCY_SPECS.get())[index] })
+    // SAFETY: The static is live, and only an address is taken; an index past the end stops the
+    // program.
+    CurrencySpecRef(unsafe { &raw mut (*CURRENCY_SPECS.get())[index] })
 }
 
 /// `_currency_specs[_settings_game.locale.currency]`.
