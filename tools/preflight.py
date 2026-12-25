@@ -5,10 +5,11 @@ The steps come from .github/workflows/ci-quick.yml itself, so the two cannot
 drift. The steps read the tree and write nothing a later step reads, so --jobs
 of them run at once: Quick's Rust checks first, then the longest of the last
 run. Quick's step of every tools/test-*.py runs as one step a file (#1170).
-A failure of the Rust checks stops the run and lists the steps it stopped;
-any other failure lets every step run, and the result lists each failed step.
---keep-going runs every step after the Rust checks fail too (diagnostic only;
-it bypasses the early stop and spends a full run on every Rust failure).
+A few gates of seconds each (FIRST_GATES) run before the run asks for a build
+slot. A failure of one, or of the Rust checks, stops the run and lists the steps
+it stopped; any other failure lets every step run, and the result lists each
+failed step. --keep-going runs every step whatever fails (diagnostic only; it
+spends a full run on every early failure).
 
 --fast runs, in seconds, the pre-push hook's fast tier (the pinned commit
 checker, cargo fmt --check and Quick's Ruff lines) and Quick's ty line, and
@@ -90,6 +91,19 @@ RUST_CHECKS = "Rust formatting, check, warnings and tests"
 # finishes so the two never contend on Cargo's target lock and Cargo replays
 # the warm check (#1170).
 FORCE_WARN = "Force-warn Rust lint debt ratchet"
+# Gates of a few seconds that stop a full run before it asks for a build slot,
+# unless --keep-going: started among the other steps, longest first, they failed
+# last. 14 of 35 failed runs of 2026-12-23 to 25 failed one, after 1,387
+# CPU-seconds on average (#1452). Only steps under about 10 s belong here, since
+# every run waits for them (#1170).
+FIRST_GATES = frozenset(
+    {
+        COMMITS,
+        "Python formatting and lint",
+        "Python complexity debt and lint policy",
+        "Reject new residue in finished files",
+    }
+)
 # Steps at once by default: half the host's threads, at most four. The probe
 # compile, the longest step, sizes its own compiler pool to the free threads.
 JOBS = min(4, max(1, (os.cpu_count() or 2) // 2))
@@ -655,7 +669,8 @@ def report_runs(since: str) -> int:
 
 
 class Verdicts(NamedTuple):
-    """The failed steps, and the steps a failure of the Rust checks stopped."""
+    """The failed steps, and the steps that an early failure stopped: one of the
+    first gates or the Rust checks."""
 
     failed: list[str]
     stopped: list[str]
@@ -867,8 +882,8 @@ def arguments() -> argparse.Namespace:
         "--keep-going",
         action="store_true",
         help=(
-            f"diagnostic only: run every step after {RUST_CHECKS!r} fails "
-            "instead of stopping early (spends a full run on every Rust failure)"
+            f"diagnostic only: run every step after a first gate or {RUST_CHECKS!r} "
+            "fails instead of stopping early (spends a full run on every such failure)"
         ),
     )
     parser.add_argument(
@@ -933,8 +948,8 @@ def summary(
         print(f"failed: {name}; rerun: python3 tools/preflight.py --step {name!r}")
     if stopped:
         print(
-            f"stopped {len(stopped)} steps when {RUST_CHECKS!r} failed: fix it, "
-            "then run preflight again"
+            f"stopped {len(stopped)} steps when {', '.join(map(repr, failed))} "
+            "failed: fix it, then run preflight again"
         )
         for name in stopped:
             print(f"stopped: {name}")
@@ -1124,7 +1139,7 @@ def _step_env(base: str | None) -> dict[str, str]:
 
 def _execute_early_rust(
     options: argparse.Namespace,
-    chosen: list[Step],
+    indexed: list[tuple[int, Step]],
     logs: Path,
     base: str | None,
 ) -> tuple[Verdicts, float, int]:
@@ -1134,28 +1149,82 @@ def _execute_early_rust(
     builds (#1170), bounded to 2 threads as it overlaps both; it keeps its place
     among the waiters for a slot, which it takes for the other steps."""
     since = time.time()
-    rust_idx = next(i for i, step in enumerate(chosen) if step.name == RUST_CHECKS)
+    rust = next(entry for entry in indexed if entry[1].name == RUST_CHECKS)
+    remaining = [entry for entry in indexed if entry is not rust]
     lane = migration.COMMON_LOCAL / migration.BUILD_SLOTS / validation_execution.LANE
     with migration.build_slot("preflight", preflight=True, lane=lane) as held:
         waited = held.waited if held else 0
         started = time.monotonic()
         env = _step_env(base)
         if held is None or not held.lane:
-            verdicts = _run_batch(options, list(enumerate(chosen)), env, logs)
+            verdicts = _run_batch(options, indexed, env, logs)
             return verdicts, time.monotonic() - started, waited
         env |= {"CARGO_BUILD_JOBS": "2", "RUST_TEST_THREADS": "2"}
-        rust_verdict = _run_batch(options, [(rust_idx, chosen[rust_idx])], env, logs)
+        rust_verdict = _run_batch(options, [rust], env, logs)
     elapsed = time.monotonic() - started
     if rust_verdict.failed:
-        stopped = [step.name for i, step in enumerate(chosen) if i != rust_idx]
+        stopped = [step.name for _, step in remaining]
         return Verdicts(rust_verdict.failed, stopped), elapsed, waited
-    remaining_indexed = [(i, step) for i, step in enumerate(chosen) if i != rust_idx]
-    remaining = [step for _, step in remaining_indexed]
-    with slot(options, remaining, since, held.reviewed) as build_waited:
+    steps = [step for _, step in remaining]
+    with slot(options, steps, since, held.reviewed) as build_waited:
         rest_started = time.monotonic()
-        rest_verdict = _run_batch(options, remaining_indexed, _step_env(base), logs)
+        rest_verdict = _run_batch(options, remaining, _step_env(base), logs)
         elapsed += time.monotonic() - rest_started
     return rest_verdict, elapsed, waited + build_waited
+
+
+def _first_gates(
+    options: argparse.Namespace,
+    indexed: list[tuple[int, Step]],
+    env: dict[str, str],
+    logs: Path,
+) -> tuple[Verdicts, float, list[tuple[int, Step]]]:
+    """Run a full run's FIRST_GATES, without a build slot, and give their
+    verdicts, their seconds and the steps left to run: none after a failure."""
+    gates = [entry for entry in indexed if entry[1].name in FIRST_GATES]
+    if options.step or options.keep_going or options.jobs == 1 or not gates:
+        return Verdicts([], []), 0.0, indexed
+    rest = [entry for entry in indexed if entry not in gates]
+    started = time.monotonic()
+    failed = _run_batch(options, gates, env, logs).failed
+    elapsed = time.monotonic() - started
+    if failed:
+        return Verdicts(failed, [step.name for _, step in rest]), elapsed, []
+    return Verdicts([], []), elapsed, rest
+
+
+def _execute_rest(
+    options: argparse.Namespace,
+    indexed: list[tuple[int, Step]],
+    logs: Path,
+    base: str | None,
+) -> tuple[Verdicts, float, int]:
+    """Run the steps under a build slot if they need one: their verdicts, their
+    seconds and the seconds waited."""
+    steps = [step for _, step in indexed]
+    can_early = (
+        not options.step
+        and not options.keep_going
+        and needs_slot(options, steps)
+        and not os.environ.get(validation_execution.SLOT_VARIABLE)
+        and any(step.name == RUST_CHECKS for step in steps)
+    )
+    if can_early:
+        with validation_execution.try_build_slot(
+            migration.COMMON_LOCAL / migration.BUILD_SLOTS,
+            label=f"preflight in {migration.ROOT}",
+            request=migration.slot_request(preflight=True),
+        ) as immediate:
+            if immediate is not None:
+                started = time.monotonic()
+                verdicts = _run_batch(options, indexed, _step_env(base), logs)
+                return verdicts, time.monotonic() - started, immediate.waited
+        return _execute_early_rust(options, indexed, logs, base)
+    with slot(options, steps) as waited:
+        # Built inside the slot, so each step's environment names it.
+        started = time.monotonic()
+        verdicts = _run_batch(options, indexed, _step_env(base), logs)
+        return verdicts, time.monotonic() - started, waited
 
 
 def execute(
@@ -1171,40 +1240,16 @@ def execute(
 
     When both build slots are busy on a normal full run containing RUST_CHECKS,
     run RUST_CHECKS first under one dedicated early-rust slot so Rust failures
-    do not wait out two full builds (#1170)."""
+    do not wait out two full builds (#1170). FIRST_GATES come before either."""
     indexed = list(enumerate(chosen))
     STEP_CPU.clear()
     cpu_before = children_cpu()
-    can_early = (
-        not options.step
-        and not options.keep_going
-        and needs_slot(options, chosen)
-        and not os.environ.get(validation_execution.SLOT_VARIABLE)
-        and any(step.name == RUST_CHECKS for step in chosen)
-    )
-    if can_early:
-        with validation_execution.try_build_slot(
-            migration.COMMON_LOCAL / migration.BUILD_SLOTS,
-            label=f"preflight in {migration.ROOT}",
-            request=migration.slot_request(preflight=True),
-        ) as immediate:
-            if immediate is not None:
-                started = time.monotonic()
-                verdicts = _run_batch(options, indexed, _step_env(base), logs)
-                elapsed = time.monotonic() - started
-                waited = immediate.waited
-            else:
-                verdicts = None
-                elapsed = 0.0
-                waited = 0
-        if verdicts is None:
-            verdicts, elapsed, waited = _execute_early_rust(options, chosen, logs, base)
-    else:
-        with slot(options, chosen) as waited:
-            # Built inside the slot, so each step's environment names it.
-            started = time.monotonic()
-            verdicts = _run_batch(options, indexed, _step_env(base), logs)
-            elapsed = time.monotonic() - started
+    verdicts, elapsed, indexed = _first_gates(options, indexed, _step_env(base), logs)
+    waited = 0
+    if indexed:
+        # The first gates passed, or there were none.
+        verdicts, seconds, waited = _execute_rest(options, indexed, logs, base)
+        elapsed += seconds
     if not options.step:
         entry = Run(
             at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),

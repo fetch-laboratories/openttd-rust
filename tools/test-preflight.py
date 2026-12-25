@@ -1368,6 +1368,8 @@ class SlotTests(unittest.TestCase):
         with self.preflight_run([], quick, Popen) as directory:
             self.assertEqual(preflight.main(), 0)
         self.assertEqual(len(seen), 4)
+        # The commit check is one of the FIRST_GATES, which run before the wait.
+        self.assertEqual(seen.pop(0), (None, ()))
         for slot, descriptors in seen:
             self.assertEqual(
                 Path(cast(str, slot)).parent,
@@ -3697,6 +3699,68 @@ class Fathom1170RegressionTests(unittest.TestCase):
                     runs, _ = preflight.read_runs(Path(directory) / preflight.RUNS)
                     self.assertEqual(runs[0]["waited"], 0)
                     self.assertFalse(runs[0]["keep_going"])
+
+    def first_gates(
+        self, gate: str, *, jobs: int = 2, keep_going: bool = False
+    ) -> tuple[preflight.Verdicts, list[str], list[str]]:
+        """A full run whose first gate runs GATE: its verdicts, what ran and
+        asked for a slot in turn, and its logs."""
+        events: list[str] = []
+
+        @contextmanager
+        def slot(*_args: object, **_kwargs: object) -> Generator[int]:
+            events.append("slot")
+            yield 0
+
+        name = "Python formatting and lint"
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(preflight.migration, "COMMON_LOCAL", Path(directory)),
+            patch.object(preflight, "slot", slot),
+            patch("builtins.print"),
+        ):
+            log = Path(directory, "events")
+
+            def writes(word: str) -> list[str]:
+                return [*preflight.SHELL, f"echo {word} >> {log}"]
+
+            chosen = [
+                preflight.Step("Slow", writes("slow")),
+                preflight.Step(name, [*preflight.SHELL, gate]),
+                preflight.Step("Other", writes("other")),
+            ]
+            options = argparse.Namespace(jobs=jobs, keep_going=keep_going, step=None)
+            verdicts = preflight.execute(options, chosen, Path(directory), "head")
+            ran = log.read_text().split() if log.is_file() else []
+            logs = sorted(path.name for path in Path(directory).glob("*.log"))
+            (entry,), _ = preflight.read_runs(Path(directory) / preflight.RUNS)
+            self.assertEqual(entry["failed"], verdicts.failed)
+        return verdicts, events + sorted(ran), logs
+
+    def test_a_failed_first_gate_stops_the_run_before_its_slot(self) -> None:
+        gate = "Python formatting and lint"
+        verdicts, events, logs = self.first_gates("false")
+        self.assertEqual(verdicts, ([gate], ["Slow", "Other"]))
+        self.assertEqual((events, logs), ([], ["02.log"]))
+        # Once it passes, the others run in the slot under their own numbers.
+        verdicts, events, logs = self.first_gates("true")
+        self.assertEqual(verdicts, ([], []))
+        self.assertEqual(events, ["slot", "other", "slow"])
+        self.assertEqual(logs, ["01.log", "02.log", "03.log"])
+        # --keep-going and --jobs 1 keep every step in its place.
+        for jobs, keep_going in ((2, True), (1, False)):
+            with self.subTest(jobs=jobs, keep_going=keep_going):
+                verdicts, events, _ = self.first_gates(
+                    "false", jobs=jobs, keep_going=keep_going
+                )
+                self.assertEqual(verdicts, ([gate], []))
+                self.assertEqual(events, ["slot", "other", "slow"])
+
+    def test_quick_still_names_the_first_gates(self) -> None:
+        quick = preflight.yaml.safe_load(preflight.WORKFLOW.read_text())
+        steps = preflight.workflow_steps(quick, "base")
+        names = {preflight.COMMITS, *(step.name for step in steps)}
+        self.assertLessEqual(preflight.FIRST_GATES, names)
 
     def test_each_run_asks_for_its_slot_with_its_place_in_the_queue(self) -> None:
         """The order and the CPU weight come from what preflight passes on."""
