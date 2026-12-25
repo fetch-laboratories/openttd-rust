@@ -13,7 +13,7 @@ use crate::oracle::{self, Section};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-/// Bind the original's `_palette`, which the oracle holds. Every binding is of the same colours.
+/// Bind the original's `_palette`, which the oracle holds.
 #[expect(unsafe_code, reason = "binds a palette that lives for the process")]
 fn bind(oracle: &HashMap<&str, Section<'_>>) {
     static ONCE: OnceLock<Palette> = OnceLock::new();
@@ -34,13 +34,10 @@ fn bind(oracle: &HashMap<&str, Section<'_>>) {
     unsafe { openttd_rust_palette_bind(palette) };
 }
 
-/// Every key of both lookup tables. One test uses the tables, so nothing else fills them.
-#[test]
-fn every_nearest_colour_is_the_originals() {
-    let oracle = oracle::parse(ORACLE);
-    bind(&oracle);
+/// Every key of both lookup tables.
+fn check_nearest(oracle: &HashMap<&str, Section<'_>>) {
     oracle::check(
-        &oracle,
+        oracle,
         "nearest",
         (0u8..64).map(|b| {
             let mut digest = Digest::new();
@@ -59,10 +56,28 @@ fn every_nearest_colour_is_the_originals() {
         .map(|b| get_nearest_colour_reshade_index(b).to_string())
         .collect();
     oracle::check(
-        &oracle,
+        oracle,
         "reshade",
         [("brightness 255 to 0".to_owned(), reshade.join(" "))],
     );
+}
+
+/// The game thread searches the palette that the main thread bound, and the main thread then
+/// finds every colour in the tables: a search of the black palette would not give it.
+#[test]
+#[expect(unsafe_code, reason = "binds a palette that lives for the process")]
+fn every_nearest_colour_is_the_originals() {
+    static BLACK: Palette = Palette {
+        palette: [Colour::new(0, 0, 0, 0); 256],
+        first_dirty: 0,
+        count_dirty: 0,
+    };
+    let oracle = oracle::parse(ORACLE);
+    bind(&oracle);
+    std::thread::scope(|scope| scope.spawn(|| check_nearest(&oracle)).join().unwrap());
+    // SAFETY: The palette is a static and never changes.
+    unsafe { openttd_rust_palette_bind(&raw const BLACK) };
+    check_nearest(&oracle);
 }
 
 #[test]

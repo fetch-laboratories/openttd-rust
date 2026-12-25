@@ -14,14 +14,11 @@ use crate::game_state::GameState;
 use crate::gfx_type::Colour;
 use crate::oracle;
 use crate::spriteloader::{self, CommonPixel, SpriteCollMap, SpriteComponent, SpriteComponents};
-use crate::test_kit::{FixtureGuard, FixtureLock};
 use crate::zoom_func::un_scale_by_zoom;
 use std::sync::atomic::AtomicI8;
 
 pub(crate) const ORACLE: &str = include_str!("oracle.txt");
 
-/// Held by each test that uses the bound table, its statics or the static encoding buffer.
-static LOCK: FixtureLock = FixtureLock::new();
 static SCREEN: GameState<DrawPixelInfo> = GameState::new(DrawPixelInfo {
     dst_ptr: std::ptr::null_mut(),
     left: 0,
@@ -47,10 +44,13 @@ static TABLE: GameState<Services> = GameState::new(Services {
 static RECOLOUR: GameState<[u8; 257]> = GameState::new([0; 257]);
 
 /// The recolour sprite of a palette: 256 colours after the first byte.
-#[expect(unsafe_code, reason = "fills the static under the fixture's lock")]
+#[expect(
+    unsafe_code,
+    reason = "fills the static, which one test at a time uses"
+)]
 extern "C" fn recolour_sprite(sprite: PaletteID, sprite_type: SpriteType) -> *const u8 {
     assert_eq!(sprite_type, SpriteType::Recolour);
-    // SAFETY: The caller holds `LOCK`.
+    // SAFETY: Each test has a process of its own, and no caller keeps the table.
     let table = unsafe { &mut *RECOLOUR.get() };
     for (i, entry) in (0u32..).zip(&mut table[1..]) {
         *entry = low_byte(i.wrapping_mul(37).wrapping_add(sprite));
@@ -58,10 +58,8 @@ extern "C" fn recolour_sprite(sprite: PaletteID, sprite_type: SpriteType) -> *co
     table.as_ptr()
 }
 
-fn fixture() -> FixtureGuard {
-    let guard = LOCK.lock();
+fn bind_table() {
     SERVICES.exchange(TABLE.get());
-    guard
 }
 
 fn set_zoom_range(min: ZoomLevel, max: ZoomLevel) {
@@ -298,7 +296,7 @@ const PORTED: [BlitterKind; 3] = [
 
 #[test]
 fn encoded_sprites_are_the_originals() {
-    let _guard = fixture();
+    bind_table();
     let oracle = oracle::parse(ORACLE);
     let cases = [
         (SpriteType::Font, ZoomLevel::Min, ZoomLevel::Max),
@@ -390,7 +388,7 @@ fn draw(
 
 #[test]
 fn drawn_sprites_are_the_originals() {
-    let _guard = fixture();
+    bind_table();
     set_zoom_range(ZoomLevel::Min, ZoomLevel::Max);
     let oracle = oracle::parse(ORACLE);
     for kind in PORTED.into_iter().filter(|&kind| kind != BlitterKind::NULL) {
@@ -605,7 +603,7 @@ impl Calls {
 
 #[test]
 fn the_other_calls_leave_the_originals_pixels() {
-    let _guard = fixture();
+    bind_table();
     let oracle = oracle::parse(ORACLE);
     let palette = Palette {
         palette: [Colour::default(); 256],
@@ -721,11 +719,16 @@ fn a_blitter_is_found_by_its_name_in_any_case() {
 
 #[test]
 fn only_a_found_blitter_becomes_the_current_one() {
-    let _guard = LOCK.lock();
-    let selected = select_blitter(&EVERYTHING, b"8bpp-simple");
+    // The main thread binds and selects, and the game thread sees both.
+    bind_table();
+    let selected = select_blitter(services(), b"8bpp-simple");
     assert_eq!(selected, Some(BlitterKind::BPP8_SIMPLE));
-    assert_eq!(get_current_blitter(), selected);
-    assert_eq!(select_blitter(&EVERYTHING, b"9bpp"), None);
+    std::thread::spawn(move || {
+        assert_eq!(get_current_blitter(), selected);
+        assert_eq!(select_blitter(services(), b"9bpp"), None);
+    })
+    .join()
+    .unwrap();
     assert_eq!(get_current_blitter(), selected);
 }
 
