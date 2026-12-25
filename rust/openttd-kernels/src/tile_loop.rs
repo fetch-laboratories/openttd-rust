@@ -302,6 +302,7 @@ mod comparison_tests {
     use crate::framerate_type::testing::{self as framerate, Effect};
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
     use crate::oracle;
+    use crate::station_type::StationType;
     use crate::test_tables::{OBJECTS, SHARED};
     use std::cell::{Cell, RefCell};
     use std::ptr;
@@ -324,12 +325,12 @@ mod comparison_tests {
     thread_local! {
         static RUN: RefCell<Run> = RefCell::new(Run::default());
         static TILES: Cell<*mut BaseTileLayout> = const { Cell::new(ptr::null_mut()) };
-        static EXTENDED: Cell<*const ExtendedTileLayout> = const { Cell::new(ptr::null()) };
+        static EXTENDED: Cell<*mut ExtendedTileLayout> = const { Cell::new(ptr::null_mut()) };
         static ENTRY: Cell<Option<(trees::LoopSettings, *const Services)>> =
             const { Cell::new(None) };
         static TICK: Cell<u64> = const { Cell::new(0) };
-        /// The next tile of the running entry's LFSR walk, the one tile that belongs to the
-        /// headquarters.
+        /// The next tile of the running entry's LFSR walk, the one tile that is a buoy or
+        /// belongs to the headquarters.
         static NEXT: Cell<u32> = const { Cell::new(0) };
         /// The feedback term of the batch's map.
         static FEEDBACK: Cell<u32> = const { Cell::new(0) };
@@ -398,13 +399,20 @@ mod comparison_tests {
         expect(if visits_zero { 0 } else { start });
     }
     /// The walk's next tile is `tile`: it alone holds object 0, the headquarters, and the other
-    /// object tiles hold object 1, for which the tile loop draws nothing. A loop that is handed
-    /// another object tile makes no visit.
+    /// object tiles hold object 1, for which the tile loop draws nothing. It alone is a buoy, and
+    /// the other station tiles have no type, for which the tile loop does nothing. A loop that is
+    /// handed another tile makes no visit.
     fn expect(tile: u32) {
-        for (tile, index) in [(NEXT.replace(tile), 1), (tile, 0)] {
+        for (tile, index, station) in [
+            (NEXT.replace(tile), 1, StationType::End),
+            (tile, 0, StationType::Buoy),
+        ] {
             if tile < SIZE.get() {
-                // SAFETY: A tile inside the live allocation.
-                unsafe { (*TILES.get().add(tile as usize)).m2 = index };
+                // SAFETY: A tile inside the live allocations.
+                unsafe {
+                    (*TILES.get().add(tile as usize)).m2 = index;
+                    (*EXTENDED.get().add(tile as usize)).m6 = station_m6(station);
+                }
             }
         }
     }
@@ -514,11 +522,16 @@ mod comparison_tests {
         })
     }
 
-    /// Raw station tiles store `StationType::Buoy` in m6 bits 3..6, as `GetStationType` reads them.
-    fn buoy_tiles(size: u32) -> Vec<ExtendedTileLayout> {
+    /// Raw station tiles store their `StationType` in m6 bits 3..6, as `GetStationType` reads them.
+    const fn station_m6(kind: StationType) -> u8 {
+        kind.to_underlying() << 3
+    }
+
+    /// Stations of no type everywhere; [`expect`] makes the walk's next tile a buoy.
+    fn station_tiles(size: u32) -> Vec<ExtendedTileLayout> {
         (0..size)
             .map(|_| ExtendedTileLayout {
-                m6: crate::station_type::StationType::Buoy.to_underlying() << 3,
+                m6: station_m6(StationType::End),
                 m7: 0,
                 m8: 0,
             })
@@ -546,8 +559,8 @@ mod comparison_tests {
         let size = 1_u32 << (log_x + log_y);
         let mut tiles = map_tiles(size);
         TILES.set(tiles.as_mut_ptr());
-        let extended = buoy_tiles(size);
-        EXTENDED.set(extended.as_ptr());
+        let mut extended = station_tiles(size);
+        EXTENDED.set(extended.as_mut_ptr());
         let mut cases = Vec::new();
         for tick in [0, 1, 255, 256, u64::MAX] {
             for start in [1, size - 1, 0x5A5] {
@@ -571,7 +584,7 @@ mod comparison_tests {
     #[test]
     fn tile_type_reader_without_storage_panics() {
         let mut tiles = map_tiles(4096);
-        let extended = buoy_tiles(4096);
+        let extended = station_tiles(4096);
         let allocation = TileTypeAllocation {
             base: tiles.as_mut_ptr(),
             extended: extended.as_ptr(),
@@ -651,8 +664,8 @@ mod comparison_tests {
             })
             .collect();
         TILES.set(tiles.as_mut_ptr());
-        let extended = buoy_tiles(4096);
-        EXTENDED.set(extended.as_ptr());
+        let mut extended = station_tiles(4096);
+        EXTENDED.set(extended.as_mut_ptr());
         RUN.with(|run| {
             let mut run = run.borrow_mut();
             (run.reenter, run.mutate, run.feedback) = (true, true, 0xD8F);
@@ -740,8 +753,8 @@ mod comparison_tests {
         let size = 1 << 12;
         let mut tiles = map_tiles(size);
         TILES.set(tiles.as_mut_ptr());
-        let extended = buoy_tiles(size);
-        EXTENDED.set(extended.as_ptr());
+        let mut extended = station_tiles(size);
+        EXTENDED.set(extended.as_mut_ptr());
         for (tick, start, failures) in [(1, 0, &[0][..]), (256, 0, &[0]), (256, 1, &[])] {
             FAILED_AT.with(|failed| failed.borrow_mut().clear());
             let output = batch(6, 6, tick, start);
@@ -773,8 +786,10 @@ mod comparison_tests {
         // Backing arrays twice the map's size: the original reads past `Map::Size()`.
         let mut tiles = map_tiles(2 << 12);
         TILES.set(tiles.as_mut_ptr());
-        let extended = buoy_tiles(2 << 12);
-        EXTENDED.set(extended.as_ptr());
+        let mut extended = station_tiles(2 << 12);
+        // The start is a buoy, which `expect` does not mark past the map.
+        extended[4100].m6 = station_m6(StationType::Buoy);
+        EXTENDED.set(extended.as_mut_ptr());
         FAILED_AT.with(|failed| failed.borrow_mut().clear());
         // Tile 4100 is a station tile; the LFSR's next tile is back on the map.
         batch(6, 6, 1, 4100);
