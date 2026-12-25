@@ -38,7 +38,23 @@ def test_heads_are_the_whole_file_patterns_matches() -> None:
     assert found > 500, found
 
 
+def test_digit_separators_hide_no_definition() -> None:
+    """An odd number of separators once opened a mask to the next apostrophe."""
+    source = (
+        "int Big() { return 1'000 + 0x1'FFp3 + u8'a'; }\n"
+        "char Quote() { return '}'; }\n"
+        "int Owner(Vehicle *v) { return v->owner; }\n"
+    )
+    found = [(header, line) for header, _, line in ACCESSORS.definitions(source)]
+    assert found == [
+        ("Big()", 1),
+        ("Quote()", 2),
+        ("Owner(Vehicle *v)", 3),
+    ], found
+
+
 test_heads_are_the_whole_file_patterns_matches()
+test_digit_separators_hide_no_definition()
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
     for name in ["src/rust", "tools", "migration"]:

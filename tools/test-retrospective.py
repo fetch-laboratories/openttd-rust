@@ -495,8 +495,19 @@ class FoundByTests(unittest.TestCase):
         report = facts.ci.PostedReport(
             "1" * 40, "/root/r", "2026-12-01T00:00:00Z", None
         )
+        submitted = {
+            "html_url": "https://github.com/owner/repo/pull/1204#pullrequestreview-1",
+            "state": "COMMENTED",
+            "body": f"Reviewed commit: {'1' * 40}\n"
+            "Agent: /root/r | Model: m | Reasoning effort: high\n"
+            "Disposition: accepted, whole PR behaviour",
+            "commit_id": "1" * 40,
+            "submitted_at": "2026-12-01T00:00:00Z",
+        }
         listings = {
-            "issues/1204/comments?per_page=100": ["the comments"],
+            "issues/1204/comments?per_page=100": [],
+            # Submitted through GitHub's review form, so no comment holds it.
+            "pulls/1204/reviews?per_page=100": [submitted],
             "pulls/1204/commits?per_page=100": commits,
         }
 
@@ -506,7 +517,6 @@ class FoundByTests(unittest.TestCase):
         output = io.StringIO()
         with (
             mock.patch.object(facts.ci, "listing", side_effect=listing),
-            mock.patch.object(facts.ci, "posted_reports", return_value=[report]),
             mock.patch.object(facts.ci, "api", side_effect=AssertionError("compare")),
             contextlib.redirect_stdout(output),
         ):

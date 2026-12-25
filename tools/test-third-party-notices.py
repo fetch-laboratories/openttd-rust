@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import sys
 import tempfile
@@ -89,10 +90,25 @@ class UpdateThirdPartyNoticesTests(unittest.TestCase):
             )
             notices.write_text(f"{MOD.PREAMBLE}\n\n\n{manual}", encoding="utf-8")
 
-            with patch.object(MOD, "cargo_metadata", return_value=metadata):
+            digest = hashlib.sha256(manual.strip().encode()).hexdigest()
+            with (
+                patch.object(MOD, "cargo_metadata", return_value=metadata),
+                patch.object(MOD, "MANUAL_SHA256", digest),
+            ):
                 self.assertEqual(MOD.check_or_write(root, notices, write=False), 1)
                 self.assertEqual(MOD.check_or_write(root, notices, write=True), 0)
                 self.assertEqual(MOD.check_or_write(root, notices, write=False), 0)
+                # Without its hand-written section, or with another, it fails.
+                whole = notices.read_text(encoding="utf-8")
+                for damaged in (
+                    whole.replace(manual, ""),
+                    whole.replace("Hand-written", "Edited"),
+                ):
+                    notices.write_text(damaged, encoding="utf-8")
+                    for write in (False, True):
+                        self.assertEqual(MOD.check_or_write(root, notices, write), 1)
+                    self.assertEqual(notices.read_text(encoding="utf-8"), damaged)
+                notices.write_text(whole, encoding="utf-8")
 
             rendered = notices.read_text(encoding="utf-8")
             self.assertNotIn("local-crate-0.1.0", rendered)

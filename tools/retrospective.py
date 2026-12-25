@@ -248,7 +248,8 @@ def found_by_rows(
 def found_by(repository: str, numbers: list[int]) -> int:
     for number in dict.fromkeys(numbers):
         reports = ci.posted_reports(
-            ci.listing(repository, f"issues/{number}/comments?per_page=100")
+            ci.listing(repository, f"issues/{number}/comments?per_page=100"),
+            ci.listing(repository, f"pulls/{number}/reviews?per_page=100"),
         )
         commits = ci.listing(repository, f"pulls/{number}/commits?per_page=100")
         for line in found_by_rows(number, reports, commits):
