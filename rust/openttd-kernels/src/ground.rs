@@ -162,12 +162,6 @@ pub(crate) fn hit(branch: Witness) {
     crate::witness::hit(crate::witness::LANDSCAPE + branch as usize);
 }
 
-/// The town table the road tile loop reads.
-#[repr(C)]
-pub struct RoadServices {
-    pub town: *const crate::town::Leaves,
-}
-
 /// The tile loop batch's inputs for the ground tile types, built once per batch by
 /// `tile_loop::run`.
 pub(crate) struct TileLoop<'a> {
@@ -725,8 +719,6 @@ fn adjust_road_ground_type(c: &TileLoop<'_>, tile: TileIndex, grp: HouseZone) {
 fn terminate_town_road_works(c: &TileLoop<'_>, tile: TileIndex) {
     let w = &c.world;
     let s = c.s();
-    // SAFETY: the batch's table is immutable and lives for the process.
-    let leaves = unsafe { &*c.ground.road };
     w.asserted(move |m| crate::road_map::terminate_road_works(m, tile));
     hit(Witness::RoadWorkEnd);
 
@@ -766,8 +758,7 @@ fn terminate_town_road_works(c: &TileLoop<'_>, tile: TileIndex) {
 
     /* Possibly change road type */
     if w.get_road_owner(tile, RoadTramType::RTT_ROAD) == crate::company_type::Owner::OWNER_TOWN {
-        // SAFETY: the immutable town table is live; road selection borrows no owner.
-        let rt = unsafe { crate::town::get_town_road_type(leaves.town, s) };
+        let rt = crate::town::get_town_road_type();
         if rt != w.get_road_type_road(tile) {
             w.set_road_type_road(tile, rt);
         }
@@ -867,13 +858,6 @@ pub(crate) fn tile_loop_road(c: &TileLoop<'_>, tile: TileIndex) {
     }
 }
 
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDRoadGroundServices" ["landscape"] => RoadServices {
-        town,
-    };
-}
-
 #[cfg(test)]
 mod clear_tests;
 
@@ -940,7 +924,6 @@ mod tests {
     }
 
     const NO_TABLES: crate::tile_loop::GroundServices = crate::tile_loop::GroundServices {
-        road: std::ptr::null(),
         road_command: std::ptr::null(),
         water: std::ptr::null(),
         climate: LandscapeType::Temperate,

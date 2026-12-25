@@ -426,7 +426,9 @@ mod tests {
     use super::ORIGINAL_RAILTYPES;
     use crate::oracle;
     use crate::rail::RailTypeInfo;
+    use crate::rail_type::RailTypes;
     use crate::road::RoadTypeInfo;
+    use crate::road_type::RoadTypes;
     use crate::strings_type::StringID;
     use crate::table::roadtypes::ORIGINAL_ROADTYPES;
 
@@ -447,92 +449,113 @@ mod tests {
 
     /// Every member of `rti`, in declaration order.
     fn rail(rti: &RailTypeInfo) -> Members {
-        let mut m = Members::default();
-        let b = &rti.base_sprites;
-        m.add([b.track_y, b.track_ns, b.ground, b.single_x, b.single_y]);
-        m.add([b.single_n, b.single_s, b.single_e, b.single_w]);
-        m.add([b.single_sloped, b.crossing, b.tunnel, b.bridge_deck]);
-        let g = &rti.gui_sprites;
-        m.add([
-            g.build_ns_rail,
-            g.build_x_rail,
-            g.build_ew_rail,
-            g.build_y_rail,
+        let mut members = Members::default();
+        let base = &rti.base_sprites;
+        members.add([
+            base.track_y,
+            base.track_ns,
+            base.ground,
+            base.single_x,
+            base.single_y,
         ]);
-        m.add([g.auto_rail, g.build_depot, g.build_tunnel, g.convert_rail]);
-        m.add(g.signals.iter().flatten().flatten());
-        let c = &rti.cursor;
-        m.add([c.rail_ns, c.rail_swne, c.rail_ew, c.rail_nwse]);
-        m.add([c.autorail, c.depot, c.tunnel, c.convert]);
+        members.add([base.single_n, base.single_s, base.single_e, base.single_w]);
+        members.add([
+            base.single_sloped,
+            base.crossing,
+            base.tunnel,
+            base.bridge_deck,
+        ]);
+        let gui = &rti.gui_sprites;
+        members.add([
+            gui.build_ns_rail,
+            gui.build_x_rail,
+            gui.build_ew_rail,
+            gui.build_y_rail,
+        ]);
+        members.add([
+            gui.auto_rail,
+            gui.build_depot,
+            gui.build_tunnel,
+            gui.convert_rail,
+        ]);
+        members.add(gui.signals.iter().flatten().flatten());
+        let cursor = &rti.cursor;
+        members.add([
+            cursor.rail_ns,
+            cursor.rail_swne,
+            cursor.rail_ew,
+            cursor.rail_nwse,
+        ]);
+        members.add([cursor.autorail, cursor.depot, cursor.tunnel, cursor.convert]);
         let s = &rti.strings;
-        m.strings([s.name, s.toolbar_caption, s.menu_text]);
-        m.strings([s.build_caption, s.replace_text, s.new_loco]);
-        m.add([rti.snow_offset]);
-        m.add([rti.powered_railtypes, rti.compatible_railtypes].map(|types| types.base()));
-        m.add([rti.bridge_offset, rti.fallback_railtype, rti.curve_speed]);
-        m.add([rti.flags.base()]);
-        m.add([rti.cost_multiplier, rti.maintenance_multiplier]);
-        m.add([rti.acceleration_type.to_underlying()]);
-        m.add([rti.max_speed]);
-        m.add([rti.label.base()]);
-        m.add([rti.alternate_labels.len()]);
-        m.add([rti.map_colour.p]);
-        m.add([rti.introduction_date.base()]);
-        m.add(
+        members.strings([s.name, s.toolbar_caption, s.menu_text]);
+        members.strings([s.build_caption, s.replace_text, s.new_loco]);
+        members.add([rti.snow_offset]);
+        members.add([rti.powered_railtypes, rti.compatible_railtypes].map(RailTypes::base));
+        members.add([rti.bridge_offset, rti.fallback_railtype, rti.curve_speed]);
+        members.add([rti.flags.base()]);
+        members.add([rti.cost_multiplier, rti.maintenance_multiplier]);
+        members.add([rti.acceleration_type.to_underlying()]);
+        members.add([rti.max_speed]);
+        members.add([rti.label.base()]);
+        members.add([rti.alternate_labels.len()]);
+        members.add([rti.map_colour.p]);
+        members.add([rti.introduction_date.base()]);
+        members.add(
             [
                 rti.introduction_required_railtypes,
                 rti.introduces_railtypes,
             ]
-            .map(|t| t.base()),
+            .map(RailTypes::base),
         );
-        m.add([rti.sorting_order]);
-        m.count_set(&rti.grffile);
-        m.count_set(&rti.group);
-        m.add([rti.badges.len()]);
-        m
+        members.add([rti.sorting_order]);
+        members.count_set(&rti.grffile);
+        members.count_set(&rti.group);
+        members.add([rti.badges.len()]);
+        members
     }
 
     /// Every member of `rti`, in declaration order.
     fn road(rti: &RoadTypeInfo) -> Members {
-        let mut m = Members::default();
-        let g = &rti.gui_sprites;
-        m.add([g.build_x_road, g.build_y_road, g.auto_road]);
-        m.add([g.build_depot, g.build_tunnel, g.convert_road]);
-        let c = &rti.cursor;
-        m.add([c.road_swne, c.road_nwse, c.autoroad]);
-        m.add([c.depot, c.tunnel, c.convert_road]);
+        let mut members = Members::default();
+        let gui = &rti.gui_sprites;
+        members.add([gui.build_x_road, gui.build_y_road, gui.auto_road]);
+        members.add([gui.build_depot, gui.build_tunnel, gui.convert_road]);
+        let cursor = &rti.cursor;
+        members.add([cursor.road_swne, cursor.road_nwse, cursor.autoroad]);
+        members.add([cursor.depot, cursor.tunnel, cursor.convert_road]);
         let s = &rti.strings;
-        m.strings([s.name, s.toolbar_caption, s.menu_text]);
-        m.strings([s.build_caption, s.replace_text, s.new_engine]);
-        m.strings([s.err_build_road, s.err_remove_road, s.err_depot]);
-        m.strings(s.err_build_station);
-        m.strings(s.err_remove_station);
-        m.strings([s.err_convert_road]);
-        m.strings(s.picker_title);
-        m.strings(s.picker_tooltip);
-        m.add([rti.powered_roadtypes.base()]);
-        m.add([rti.flags.base()]);
-        m.add([
+        members.strings([s.name, s.toolbar_caption, s.menu_text]);
+        members.strings([s.build_caption, s.replace_text, s.new_engine]);
+        members.strings([s.err_build_road, s.err_remove_road, s.err_depot]);
+        members.strings(s.err_build_station);
+        members.strings(s.err_remove_station);
+        members.strings([s.err_convert_road]);
+        members.strings(s.picker_title);
+        members.strings(s.picker_tooltip);
+        members.add([rti.powered_roadtypes.base()]);
+        members.add([rti.flags.base()]);
+        members.add([
             rti.cost_multiplier,
             rti.maintenance_multiplier,
             rti.max_speed,
         ]);
-        m.add([rti.label.base()]);
-        m.add([rti.alternate_labels.len()]);
-        m.add([rti.map_colour.p]);
-        m.add([rti.introduction_date.base()]);
-        m.add(
+        members.add([rti.label.base()]);
+        members.add([rti.alternate_labels.len()]);
+        members.add([rti.map_colour.p]);
+        members.add([rti.introduction_date.base()]);
+        members.add(
             [
                 rti.introduction_required_roadtypes,
                 rti.introduces_roadtypes,
             ]
-            .map(|t| t.base()),
+            .map(RoadTypes::base),
         );
-        m.add([rti.sorting_order]);
-        m.count_set(&rti.grffile);
-        m.count_set(&rti.group);
-        m.add([rti.badges.len()]);
-        m
+        members.add([rti.sorting_order]);
+        members.count_set(&rti.grffile);
+        members.count_set(&rti.group);
+        members.add([rti.badges.len()]);
+        members
     }
 
     /// Every member of the default rail and road types.

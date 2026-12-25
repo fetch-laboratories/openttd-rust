@@ -797,16 +797,6 @@ void DrawRoadDepotSprite(int x, int y, DiagDirection dir, RoadType rt)
  * @pre invalidate == true implies _generating_world == true
  */
 
-
-const OpenTTDRoadGroundServices &GetRustRoadGroundServices() noexcept
-{
-	static_assert(SND_21_ROAD_WORKS == 31 && OWNER_TOWN.base() == 15);
-	static const OpenTTDRoadGroundServices services{
-		.town = &GetRustTownServices(),
-	};
-	return services;
-}
-
 static bool ClickTile_Road(TileIndex tile)
 {
 	if (!IsRoadDepot(tile)) return false;
@@ -925,6 +915,7 @@ static_assert(MP_VOID == 7 && DoCommandFlags{DoCommandFlag::AllTiles}.base() == 
 static_assert(MAX_COMPANIES == 15);
 static_assert(PR_BUILD_DEPOT_ROAD == 6 && PR_CLEAR_DEPOT_ROAD == 31 && PR_BUILD_FOUNDATION == 57);
 static_assert(OWNER_TOWN.base() == 15 && OWNER_NONE.base() == 16 && INVALID_OWNER.base() == 255);
+static_assert(SND_21_ROAD_WORKS == 31);
 static_assert(FOUNDATION_NONE == 0 && FOUNDATION_LEVELED == 1 && FOUNDATION_INCLINED_X == 2 && FOUNDATION_INCLINED_Y == 3);
 const OpenTTDRoadCommandServices &GetRustRoadCommandServices() noexcept
 {

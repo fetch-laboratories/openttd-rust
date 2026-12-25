@@ -1147,7 +1147,7 @@ impl<'a> Ctx<'a> {
                 }
 
                 TransportType::TRANSPORT_RAIL => {
-                    cost.add_cost(rail_build_cost(railtype).saturating_mul(i64::from(bridge_len)))
+                    cost.add_cost(rail_build_cost(railtype).saturating_mul(i64::from(bridge_len)));
                 }
                 _ => {}
             }

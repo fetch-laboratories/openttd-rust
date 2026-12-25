@@ -293,8 +293,8 @@ impl RoadTypeInfoRef {
         unsafe {
             (*self.0)
                 .alternate_labels
-                .edit(|data| flatset_type::insert(data, label))
-        };
+                .edit(|data| flatset_type::insert(data, label));
+        }
     }
 
     /// Store `RoadTypeInfo::grffile[rotsg]`: `NewGRF` providing the Action3 for the roadtype.

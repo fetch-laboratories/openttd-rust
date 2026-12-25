@@ -401,8 +401,8 @@ impl RailTypeInfoRef {
         unsafe {
             (*self.0)
                 .alternate_labels
-                .edit(|data| flatset_type::insert(data, label))
-        };
+                .edit(|data| flatset_type::insert(data, label));
+        }
     }
 
     /// Store `RailTypeInfo::grffile[rtsg]`: `NewGRF` providing the Action3 for the railtype.

@@ -671,6 +671,16 @@ mod tests {
         run(8, &[], |_, _| Ok(ChangeInfoResult::CIR_SUCCESS));
         road_type().load()
     }
+    /// Both types before a run, but for `targets`.
+    #[expect(unsafe_code, reason = "stores to members of the test's own types")]
+    fn with_undefined(targets: &[*mut StringID]) -> (RailTypeInfo, RoadTypeInfo) {
+        run(8, &[], |_, _| Ok(ChangeInfoResult::CIR_SUCCESS));
+        for &target in targets {
+            // SAFETY: A member of a live element, to which no reference is live.
+            unsafe { target.write(crate::table::strings::STR_UNDEFINED) };
+        }
+        (rail_type().load(), road_type().load())
+    }
     fn badges(ids: &[u32]) -> crate::industrytype::NativeVec<BadgeID> {
         let ids = ids.iter().map(|&id| BadgeID::from_base(id)).collect();
         crate::industrytype::NativeVec::from_vec(ids)
@@ -705,16 +715,6 @@ mod tests {
             (8, 0x0D, &[road.strings_new_engine()]),
             (8, 0x1B, &[road.strings_name()]),
         ];
-        /// Both types before a run, but for `targets`.
-        #[expect(unsafe_code, reason = "stores to members of the test's own types")]
-        fn with_undefined(targets: &[*mut StringID]) -> (RailTypeInfo, RoadTypeInfo) {
-            run(8, &[], |_, _| Ok(ChangeInfoResult::CIR_SUCCESS));
-            for &target in targets {
-                // SAFETY: A member of a live element, to which no reference is live.
-                unsafe { target.write(crate::table::strings::STR_UNDEFINED) };
-            }
-            (rail_type().load(), road_type().load())
-        }
         let check = |run: Run, targets: &[*mut StringID], at: String| {
             assert_eq!(run.result, Some(ChangeInfoResult::CIR_SUCCESS), "{at}");
             assert_eq!(run.left, 0, "{at}");
@@ -774,6 +774,7 @@ mod tests {
     /// marks the badge it read as seen by the feature but leaves the type its old list.
     #[test]
     fn a_property_cut_short_keeps_what_it_read() {
+        type Change = fn(&mut RailTypeInfo, &mut RoadTypeInfo);
         type Handler = fn(
             GRFFileRef<'_>,
             u32,
@@ -787,7 +788,6 @@ mod tests {
         let road_reserve: Handler = |file, a, b, prop, buf| {
             road_type_reserve_info(file, a, b, prop, buf, RoadTramType::RTT_ROAD)
         };
-        type Change = fn(&mut RailTypeInfo, &mut RoadTypeInfo);
         let rail_labelled = RailType::from_underlying(LABELLED);
         let road_labelled = RoadType::from_underlying(LABELLED);
         let rows: [(&str, Handler, i32, &[u8], Change); 7] = [

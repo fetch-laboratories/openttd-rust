@@ -262,7 +262,6 @@ mod tests {
                 settings,
                 ..crate::test_tables::SHARED
             }),
-            ..crate::test_tables::TYPE_AVAILABILITY
         })
     }
     fn set(bits: &[u8]) -> RoadTypes {
